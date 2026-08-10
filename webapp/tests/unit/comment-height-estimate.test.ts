@@ -118,6 +118,16 @@ describe('estimateEventHeights', () => {
     expect(long).toBeGreaterThan(short)
   })
 
+  it('任意携带 content 的非评论事件按 Markdown 正文预估高度', () => {
+    const [withoutContent, withContent] = estimateEventHeights([
+      { type: 'agents_updated' },
+      { type: 'agents_updated', content: '## 分工说明\n\n- 负责前端'.repeat(10) },
+    ])
+
+    expect(withoutContent).toBe(56)
+    expect(withContent).toBeGreaterThan(withoutContent)
+  })
+
   it('混合事件正确区分', () => {
     const heights = estimateEventHeights([
       { type: 'comment', content: '文字' },

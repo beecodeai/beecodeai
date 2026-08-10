@@ -10,6 +10,7 @@
 
 import { memo } from 'react'
 import type { AttachmentPreviewRequestHandler } from '@/components/attachment-preview/types'
+import type { MentionInfo } from '@/components/markdown/markdown-renderer.js'
 import { CommentCard } from '@/components/tasks/comment-card.js'
 import type { CommentEvent, PullRequestLink, TaskEvent } from '@/lib/schemas/task-events.js'
 import {
@@ -18,6 +19,7 @@ import {
   type WorkflowAction,
 } from '@/lib/task-workflow.js'
 import type { PullRequestProjectionState } from '@/services/pull-request-projection.js'
+import { hasTaskEventContent } from '@/utils/task-event-content.js'
 import { formatDateTime } from '@/utils/time-format.js'
 
 interface SystemEventCardProps {
@@ -27,6 +29,7 @@ interface SystemEventCardProps {
   getStageName?: (id: string) => string
   /** 当前查看的任务 ID，传递给 CommentCard 用于跨任务标签 */
   currentTaskId?: string
+  onMentionClick?: (mention: MentionInfo) => void
   onPullRequestClick?: (link: PullRequestLink) => void
   pullRequestStates?: PullRequestProjectionState
   onRetry?: (comment: CommentEvent, workflowAction?: WorkflowAction) => void
@@ -115,6 +118,7 @@ export const SystemEventCard = memo(function SystemEventCard({
   getAgentName,
   getStageName: getStageNameProp,
   currentTaskId,
+  onMentionClick,
   onPullRequestClick,
   pullRequestStates,
   onRetry,
@@ -126,9 +130,7 @@ export const SystemEventCard = memo(function SystemEventCard({
   const text = formatEventText(event, getAgentName, getStageName)
   if (!text) return null
 
-  // stage_changed 的 content（auto_comment）使用 CommentCard 展示
-  const content =
-    event.type === 'stage_changed' || event.type === 'workflow_action' ? event.content : undefined
+  const content = hasTaskEventContent(event) ? event.content : null
 
   // 构造 CommentEvent 对象用于 CommentCard 展示
   const contentAsComment: CommentEvent | null = content
@@ -141,10 +143,7 @@ export const SystemEventCard = memo(function SystemEventCard({
         author_task_id: (event as { author_task_id?: string | null }).author_task_id,
         created_at: event.created_at,
         content,
-        pull_request_links:
-          event.type === 'stage_changed' || event.type === 'workflow_action'
-            ? event.pull_request_links
-            : undefined,
+        pull_request_links: 'pull_request_links' in event ? event.pull_request_links : undefined,
         optimisticStatus: event.type === 'workflow_action' ? event.optimisticStatus : undefined,
         optimisticKey: event.type === 'workflow_action' ? event.optimisticKey : undefined,
       }
@@ -163,6 +162,7 @@ export const SystemEventCard = memo(function SystemEventCard({
           <CommentCard
             comment={contentAsComment}
             currentTaskId={currentTaskId}
+            onMentionClick={onMentionClick}
             onPullRequestClick={onPullRequestClick}
             pullRequestStates={pullRequestStates}
             onPreviewRequest={onPreviewRequest}

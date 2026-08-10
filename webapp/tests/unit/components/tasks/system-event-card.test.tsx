@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import type { AttachmentPreviewRequestHandler } from '@/components/attachment-preview/types'
+import type { MentionInfo } from '@/components/markdown/markdown-renderer'
 import { SystemEventCard } from '@/components/tasks/system-event-card'
 import type { TaskEvent } from '@/lib/schemas/task-events'
 
@@ -14,14 +15,20 @@ const baseEvent = {
   created_at: timestamp,
 }
 
-function renderEvent(event: TaskEvent, onPreviewRequest?: AttachmentPreviewRequestHandler) {
+interface RenderEventOptions {
+  onMentionClick?: (mention: MentionInfo) => void
+  onPreviewRequest?: AttachmentPreviewRequestHandler
+}
+
+function renderEvent(event: TaskEvent, options: RenderEventOptions = {}) {
   return render(
     <MemoryRouter>
       <SystemEventCard
         event={event}
         getAgentName={(agentId) => agentId}
         getStageName={(stage) => stage}
-        onPreviewRequest={onPreviewRequest}
+        onMentionClick={options.onMentionClick}
+        onPreviewRequest={options.onPreviewRequest}
       />
     </MemoryRouter>,
   )
@@ -106,7 +113,7 @@ describe('SystemEventCard', () => {
     ],
   ])('delegates image previews from %s content to the task host', (_label, event) => {
     const onPreviewRequest = vi.fn()
-    renderEvent(event, onPreviewRequest)
+    renderEvent(event, { onPreviewRequest })
 
     fireEvent.click(screen.getByRole('button', { name: /截图/ }))
 
@@ -116,6 +123,43 @@ describe('SystemEventCard', () => {
       alt: expect.stringMatching(/截图$/),
     })
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('keeps agent mentions interactive in workflow content', () => {
+    const onMentionClick = vi.fn()
+    renderEvent(
+      {
+        ...baseEvent,
+        type: 'workflow_action',
+        workflow_action: 'approve-proposal',
+        old_stage: 'proposed',
+        new_stage: 'developing',
+        content: '[@example](mention://agent/example) 请审查，[@code1](mention://agent/code1) 请修改',
+      },
+      { onMentionClick },
+    )
+
+    const exampleMention = screen.getByRole('link', { name: '@example' })
+    const code1Mention = screen.getByRole('link', { name: '@code1' })
+    fireEvent.click(exampleMention)
+    fireEvent.click(code1Mention)
+
+    expect(onMentionClick).toHaveBeenNthCalledWith(1, { type: 'agent', id: 'example' })
+    expect(onMentionClick).toHaveBeenNthCalledWith(2, { type: 'agent', id: 'code1' })
+  })
+
+  it('renders markdown content carried by a non-whitelisted system event', () => {
+    const event = {
+      ...baseEvent,
+      type: 'agents_updated',
+      changes: [{ action: 'assign_agent', agent_id: 'alpha' }],
+      content: '## 分工说明\n\n- 负责前端',
+    } as TaskEvent
+
+    renderEvent(event)
+
+    expect(screen.getByRole('heading', { name: '分工说明' })).toBeInTheDocument()
+    expect(screen.getByRole('list')).toHaveTextContent('负责前端')
   })
 
   it('renders an empty workflow action without a comment bubble', () => {

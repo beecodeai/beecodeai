@@ -9,6 +9,8 @@
  * 真实高度替换预估值。关键是让初始估计足够接近，避免大幅修正。
  */
 
+import { hasTaskEventContent } from './task-event-content.js'
+
 /** 每条事件渲染时固定的 chrome 高度（padding + 头像行 + 气泡 padding） */
 const FIXED_CHROME = 48
 
@@ -90,10 +92,7 @@ export function estimateEventHeights(
   events: { type: string; content?: string; author_type?: string }[],
 ): number[] {
   return events.map((e) => {
-    const hasCommentCard =
-      e.type === 'comment' ||
-      (e.type === 'workflow_action' && Boolean(e.content)) ||
-      (e.type === 'stage_changed' && Boolean(e.content))
+    const hasCommentCard = hasTaskEventContent(e)
     if (!hasCommentCard) return 56
     const height = estimateCommentHeight(e.content ?? '')
     // Agent 长评论默认折叠，预估高度不超过折叠上限
