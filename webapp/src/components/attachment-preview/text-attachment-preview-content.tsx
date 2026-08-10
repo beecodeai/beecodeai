@@ -1,5 +1,5 @@
 import * as PopoverPrimitive from '@radix-ui/react-popover'
-import { Check, Copy, Download, ExternalLink, MoreHorizontal } from 'lucide-react'
+import { Check, Copy, Download, ExternalLink, FileWarning, MoreHorizontal } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { MarkdownContent } from '@/components/markdown/markdown-content'
 import { useClipboard } from '@/hooks/use-clipboard'
@@ -158,16 +158,48 @@ export function TextAttachmentPreviewContent({
   onClose,
   onFallback,
 }: TextAttachmentPreviewContentProps) {
-  const { loading, content, fileSize } = useTextAttachment(target.url, onFallback)
+  const attachment = useTextAttachment(target.url, onFallback)
+  const { content, fileSize, status } = attachment
   const [mode, setMode] = useState<PreviewMode>('reading')
   const previewType = getPreviewType(target.typeFilename)
   const supportsModeSwitch = previewType === 'md' || previewType === 'code'
 
   let body: React.ReactNode = null
-  if (loading) {
+  if (status === 'loading') {
     body = (
       <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
         加载中...
+      </div>
+    )
+  } else if (status === 'too-large') {
+    body = (
+      <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
+        <div className="flex size-12 items-center justify-center rounded-full bg-muted">
+          <FileWarning className="size-6 text-muted-foreground" aria-hidden="true" />
+        </div>
+        <div className="space-y-1.5">
+          <p className="font-medium">文件过大，无法在应用内预览</p>
+          <p className="text-sm text-muted-foreground">应用内预览支持最大 2 MiB 的文本文件</p>
+        </div>
+        <div className="flex flex-wrap justify-center gap-2">
+          <button
+            type="button"
+            className="rounded-md border border-border px-3 py-2 text-sm font-medium transition-colors hover:bg-muted"
+            onClick={() => {
+              onClose()
+              void openLinkInBrowser(target.url)
+            }}
+          >
+            用浏览器打开
+          </button>
+          <button
+            type="button"
+            className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
+            onClick={() => void downloadPreviewFile(target.url, target.filename)}
+          >
+            下载文件
+          </button>
+        </div>
       </div>
     )
   } else if (content !== null) {
@@ -205,7 +237,7 @@ export function TextAttachmentPreviewContent({
           <PreviewActions
             target={target}
             onClose={onClose}
-            mode={!loading && supportsModeSwitch ? mode : null}
+            mode={status === 'ready' && supportsModeSwitch ? mode : null}
             onModeChange={setMode}
           />
         }

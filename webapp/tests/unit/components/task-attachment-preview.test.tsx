@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskAttachmentPreview } from '@/components/attachment-preview/task-attachment-preview'
 import { enqueueDownload } from '@/plugins/file-download'
-import { openAttachment } from '@/utils/open-link'
+import { openAttachment, openLinkInBrowser } from '@/utils/open-link'
 
 vi.mock('@/lib/shiki', () => ({
   getHighlighter: () => Promise.resolve(null),
@@ -15,6 +15,7 @@ vi.mock('@/utils/open-link', () => ({
 }))
 const mockEnqueueDownload = vi.mocked(enqueueDownload)
 const mockOpenAttachment = vi.mocked(openAttachment)
+const mockOpenLinkInBrowser = vi.mocked(openLinkInBrowser)
 vi.mock('@/hooks/use-clipboard', () => ({
   useClipboard: () => ({ copy: vi.fn(), copied: false }),
 }))
@@ -23,6 +24,8 @@ describe('TaskAttachmentPreview', () => {
   beforeEach(() => {
     mockEnqueueDownload.mockReset()
     mockEnqueueDownload.mockResolvedValue({ downloadId: 1, status: 'enqueued' })
+    mockOpenAttachment.mockClear()
+    mockOpenLinkInBrowser.mockClear()
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
@@ -58,7 +61,7 @@ describe('TaskAttachmentPreview', () => {
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
-      headers: new Headers(),
+      headers: new Headers({ 'Content-Length': '116901' }),
       text: () => Promise.resolve('# Preview title'),
     })
 
@@ -147,12 +150,12 @@ describe('TaskAttachmentPreview', () => {
     expect(screen.queryByLabelText('更多操作')).not.toBeInTheDocument()
   })
 
-  it('closes the inline preview and preserves the existing WebView fallback for oversized files', async () => {
+  it('keeps an oversized text attachment inline and explains the 2 MiB boundary', async () => {
     const onClose = vi.fn()
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
-      headers: new Headers({ 'Content-Length': String(100 * 1024 + 1) }),
+      headers: new Headers({ 'Content-Length': String(2 * 1024 * 1024 + 1) }),
     })
 
     render(
@@ -168,8 +171,14 @@ describe('TaskAttachmentPreview', () => {
       />,
     )
 
-    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
-    expect(mockOpenAttachment).toHaveBeenCalledWith('http://localhost/uploads/large.txt')
+    expect(await screen.findByText('文件过大，无法在应用内预览')).toBeInTheDocument()
+    expect(screen.getByText('应用内预览支持最大 2 MiB 的文本文件')).toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled()
+    expect(mockOpenAttachment).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: '用浏览器打开' }))
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(mockOpenLinkInBrowser).toHaveBeenCalledWith('http://localhost/uploads/large.txt')
   })
 
   it('clears stale text while a replacement target is loading', async () => {
