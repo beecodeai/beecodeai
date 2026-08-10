@@ -40,7 +40,7 @@ function readCgroupProcs(cgroupPath: string): number[] {
 async function main() {
   console.log('=== verify-codex-fix: 验证 child process attach 修复 ===\n')
 
-  const delegatedRoot = '/sys/fs/cgroup/system.slice/beecodeai-daemon-v5.service'
+  const delegatedRoot = '/sys/fs/cgroup/system.slice/beecodeai-daemon-v6.service'
   const testCgroupName = `test-codex-fix-${Date.now()}`
   const testCgroupPath = join(delegatedRoot, testCgroupName)
 

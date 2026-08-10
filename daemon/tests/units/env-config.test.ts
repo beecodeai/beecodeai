@@ -216,9 +216,9 @@ describe('getTaskDataTtlMs', () => {
   })
 })
 
-describe('v5 deployment defaults', () => {
-  it('uses isolated v5 environment and port', () => {
-    expect(DEPLOY_ENV).toBe('v5')
-    expect(DEPLOY_PORT).toBe(9689)
+describe('v6 deployment defaults', () => {
+  it('uses isolated v6 environment and port', () => {
+    expect(DEPLOY_ENV).toBe('v6')
+    expect(DEPLOY_PORT).toBe(9690)
   })
 })

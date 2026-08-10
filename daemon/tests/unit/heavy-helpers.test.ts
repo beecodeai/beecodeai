@@ -178,7 +178,7 @@ describe('runInWorkload exit cleanup', () => {
     await new Promise<void>((resolve) => child.on('exit', () => resolve()))
 
     // 迁回（模拟 runInWorkload 的 exit handler）
-    const origPath = '/sys/fs/cgroup/system.slice/beecodeai-daemon-v5.service/sessions/fake'
+    const origPath = '/sys/fs/cgroup/system.slice/beecodeai-daemon-v6.service/sessions/fake'
     try {
       await writeFile(join(origPath, 'cgroup.procs'), String(process.pid))
     } catch {
@@ -215,8 +215,8 @@ describe('NAME_RE', () => {
 describe('parseDelegatedRoot', () => {
   it('从 sessions/<id> 解析 daemon delegated root', () => {
     expect(
-      parseDelegatedRoot('0::/system.slice/beecodeai-daemon-v5.service/sessions/abc-123'),
-    ).toBe('/sys/fs/cgroup/system.slice/beecodeai-daemon-v5.service')
+      parseDelegatedRoot('0::/system.slice/beecodeai-daemon-v6.service/sessions/abc-123'),
+    ).toBe('/sys/fs/cgroup/system.slice/beecodeai-daemon-v6.service')
   })
 
   it('拒绝不在 sessions 域内的进程', () => {

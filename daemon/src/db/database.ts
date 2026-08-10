@@ -3,7 +3,7 @@
  *
  * 环境隔离（Secure by Default）：
  * - BEECODEAI_ENV=dev 或不设 → 数据库 = <daemon>/data/beecodeai-dev.db（项目本地，安全默认）
- * - BEECODEAI_ENV=v4/v5/... → 数据库 = ~/.beecodeai-{env}/beecodeai-{env}.db
+ * - BEECODEAI_ENV=v4/v5/v6/... → 数据库 = ~/.beecodeai-{env}/beecodeai-{env}.db
  * - BEECODEAI_ENV=prod → 数据库 = ~/.beecodeai/beecodeai.db（无后缀）
  * - BEECODEAI_DB_PATH 可覆盖路径（测试用），但 dev 环境不允许指向任何 ~/.beecodeai* 路径
  *
@@ -57,7 +57,7 @@ export function resolveDbPath(): { dataDir: string; dbPath: string } {
       console.error(
         `[database] 拒绝启动: BEECODEAI_ENV=${env} 但 BEECODEAI_DB_PATH 指向生产路径 ${envPath}\n` +
           '  开发环境请用 npm run dev（默认使用 dev 库）\n' +
-          '  生产环境请设置 BEECODEAI_ENV=v5（systemd 已自动设置）',
+          '  生产环境请设置 BEECODEAI_ENV=v6（systemd 已自动设置）',
       )
       process.exit(1)
     }

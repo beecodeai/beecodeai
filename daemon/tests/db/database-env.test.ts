@@ -1,7 +1,7 @@
 /**
  * resolveDbPath 环境隔离测试（Secure by Default）
  *
- * 覆盖：dev / prod / v4 / v5 + 大小写 + 防呆守卫前缀匹配
+ * 覆盖：dev / prod / v4 / v5 / v6 + 大小写 + 防呆守卫前缀匹配
  */
 
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -65,7 +65,7 @@ describe('resolveDbPath 环境隔离', () => {
     expect(result.dbPath).toContain('/data/beecodeai-dev.db')
   })
 
-  // ─── v4 / v5 环境 ────────────────────────────────────────────
+  // ─── v4 / v5 / v6 环境 ────────────────────────────────────────────
 
   it('ENV=v4 → ~/.beecodeai-v4/beecodeai-v4.db', async () => {
     delete process.env[DB_PATH_ENV]
@@ -83,6 +83,15 @@ describe('resolveDbPath 环境隔离', () => {
     const result = await callResolveDbPath()
     expect(result.dbPath).toContain(join(homedir(), '.beecodeai-v5'))
     expect(result.dbPath).toContain('beecodeai-v5.db')
+  })
+
+  it('ENV=v6 → ~/.beecodeai-v6/beecodeai-v6.db', async () => {
+    delete process.env[DB_PATH_ENV]
+    process.env.BEECODEAI_ENV = 'v6'
+
+    const result = await callResolveDbPath()
+    expect(result.dbPath).toContain(join(homedir(), '.beecodeai-v6'))
+    expect(result.dbPath).toContain('beecodeai-v6.db')
   })
 
   // ─── prod 环境（无后缀） ─────────────────────────────────────

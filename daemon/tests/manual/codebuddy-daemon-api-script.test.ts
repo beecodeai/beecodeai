@@ -17,6 +17,7 @@ describe('CodeBuddy daemon API e2e script helpers', () => {
 
     expect(() => buildConfig({ DAEMON_URL: 'http://127.0.0.1:9688' })).toThrow(/production/i)
     expect(() => buildConfig({ DAEMON_URL: 'http://127.0.0.1:9689' })).toThrow(/production/i)
+    expect(() => buildConfig({ DAEMON_URL: 'http://127.0.0.1:9690' })).toThrow(/production/i)
   })
 
   it('rejects remote daemon URLs unless explicitly allowed', async () => {
@@ -33,6 +34,8 @@ describe('CodeBuddy daemon API e2e script helpers', () => {
     const { assertSafeDaemonStatus } = await import(libPath)
 
     expect(() => assertSafeDaemonStatus({ env: 'v4' })).toThrow(/production/i)
+    expect(() => assertSafeDaemonStatus({ env: 'v5' })).toThrow(/production/i)
+    expect(() => assertSafeDaemonStatus({ env: 'v6' })).toThrow(/production/i)
     expect(() => assertSafeDaemonStatus({ env: 'prod' })).toThrow(/production/i)
     expect(() => assertSafeDaemonStatus({ env: 'dev' })).not.toThrow()
   })

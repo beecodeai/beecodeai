@@ -7,7 +7,7 @@
  *   3. SIGKILL grandchild (background sleep)
  *
  * Usage:
- *   RUNTIME_WORKER_VERIFY_CGROUP_ROOT=/sys/fs/cgroup/system.slice/beecodeai-daemon-v5.service \
+ *   RUNTIME_WORKER_VERIFY_CGROUP_ROOT=/sys/fs/cgroup/system.slice/beecodeai-daemon-v6.service \
  *   pnpm --dir daemon run verify:goose-terminal-sigkill
  */
 import { strict as assert } from 'node:assert'

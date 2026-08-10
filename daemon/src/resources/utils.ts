@@ -26,7 +26,7 @@ export function safeSessionId(sessionId: string): string {
  * 如果 basename 是 'daemon'（DelegateSubgroup 配置），
  * 返回 parent 作为 delegated root；否则返回自身。
  *
- * @param cgroupPath — /proc/self/cgroup 中的路径（如 /system.slice/beecodeai-daemon-v5.service/daemon）
+ * @param cgroupPath — /proc/self/cgroup 中的路径（如 /system.slice/beecodeai-daemon-v6.service/daemon）
  * @returns 文件系统上的 delegated root 绝对路径
  */
 export function detectDelegatedRoot(cgroupPath: string): string {

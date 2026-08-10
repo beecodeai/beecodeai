@@ -49,10 +49,10 @@ Markdown	react-markdown + remark-gfm	latest
 
 | Flavor | 包名 (applicationId) | 应用名 |
 |--------|----------------------|--------|
-| **prod** | `com.beecodeai.app.v5` | 艺爪编程V5 |
+| **prod** | `com.beecodeai.app.v6` | 艺爪编程V6 |
 | **dev** | `com.beecodeai.app.dev` | 艺爪编程DEV |
 
-包名和应用名由 `src/constants/env.ts`（APP_ENV）和 `build.gradle`（appEnv）统一控制；当前发布环境为 v5。
+包名和应用名由 `src/constants/env.ts`（APP_ENV）和 `build.gradle`（appEnv）统一控制；当前发布环境为 v6。
 
 ### 一键打包与上传
 
@@ -96,8 +96,8 @@ adb devices                                    # 查看已连接设备
 
 # 正式包
 adb install -r android/app/build/outputs/apk/prod/debug/app-prod-debug.apk
-adb shell am start -n com.beecodeai.app.v5/com.beecodeai.app.MainActivity
-adb uninstall com.beecodeai.app.v5
+adb shell am start -n com.beecodeai.app.v6/com.beecodeai.app.MainActivity
+adb uninstall com.beecodeai.app.v6
 
 # 测试包
 adb install -r android/app/build/outputs/apk/dev/debug/app-dev-debug.apk
@@ -116,7 +116,7 @@ adb devices
 # 2. 安装 APK（以 dev 为例；正式包路径见上面 APK 安装节）
 adb install -r android/app/build/outputs/apk/dev/debug/app-dev-debug.apk
 
-# 3. 启动 APP（包名和 flavor 对应：dev→com.beecodeai.app.dev，prod→com.beecodeai.app.v5）
+# 3. 启动 APP（包名和 flavor 对应：dev→com.beecodeai.app.dev，prod→com.beecodeai.app.v6）
 adb shell am start -n com.beecodeai.app.dev/com.beecodeai.app.MainActivity
 
 # 4. Chrome DevTools 调试 WebView

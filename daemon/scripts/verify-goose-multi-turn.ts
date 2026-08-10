@@ -9,7 +9,7 @@
  *
  * Usage:
  *   source .env.acceptance
- *   RUNTIME_WORKER_VERIFY_CGROUP_ROOT=/sys/fs/cgroup/system.slice/beecodeai-daemon-v5.service \
+ *   RUNTIME_WORKER_VERIFY_CGROUP_ROOT=/sys/fs/cgroup/system.slice/beecodeai-daemon-v6.service \
  *   pnpm run verify:goose-multi-turn
  */
 import { strict as assert } from 'node:assert'
