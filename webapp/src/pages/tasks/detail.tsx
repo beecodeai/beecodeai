@@ -308,6 +308,7 @@ export function TaskDetail() {
                       event={item}
                       getAgentName={getAgentName}
                       currentTaskId={id}
+                      onMentionClick={handleMentionClick}
                       onPullRequestClick={setPullRequestLink}
                       pullRequestStates={pullRequestStates}
                       onRetry={handleRetry}
