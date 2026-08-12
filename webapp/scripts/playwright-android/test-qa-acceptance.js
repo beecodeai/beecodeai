@@ -1,4 +1,6 @@
 import { execFile } from 'node:child_process'
+import http from 'node:http'
+import https from 'node:https'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { promisify } from 'node:util'
 import { _android as android } from 'playwright'
@@ -34,20 +36,37 @@ async function tapAndroidLocator(locator) {
   ])
 }
 
-async function requestServer(requestContext, path, method = 'GET') {
-  const response = await requestContext.fetch(new URL(path, config.serverUrl).toString(), {
-    method,
+async function requestServer(path, method = 'GET') {
+  const url = new URL(path, config.serverUrl)
+  const request = url.protocol === 'https:' ? https.request : http.request
+  return await new Promise((resolve, reject) => {
+    const req = request(url, { method }, (res) => {
+      let body = ''
+      res.setEncoding('utf8')
+      res.on('data', (chunk) => {
+        body += chunk
+      })
+      res.on('end', () => {
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          reject(new Error(`${method} ${url.pathname} failed with ${res.statusCode}: ${body}`))
+          return
+        }
+        try {
+          resolve(body ? JSON.parse(body) : null)
+        } catch (error) {
+          reject(error)
+        }
+      })
+    })
+    req.on('error', reject)
+    req.end()
   })
-  if (!response.ok()) {
-    throw new Error(`${method} ${path} failed with ${response.status()}: ${await response.text()}`)
-  }
-  return await response.json()
 }
 
-async function waitForUsageEvidence(requestContext) {
+async function waitForUsageEvidence() {
   const deadline = Date.now() + 30_000
   while (Date.now() < deadline) {
-    const requests = await requestServer(requestContext, '/__test/requests')
+    const requests = await requestServer('/__test/requests')
     const usageRequests = requests.filter(
       (request) => request.method === 'POST' && request.path === '/api/usage/generate',
     )
@@ -224,9 +243,9 @@ async function runQATest() {
     await computerOption.waitFor({ state: 'visible' })
     if (await computerOption.isDisabled()) throw new Error('Seeded Computer option is disabled')
     await targetPage.waitForTimeout(500)
-    await requestServer(targetPage.request, '/__test/reset-requests', 'POST')
+    await requestServer('/__test/reset-requests', 'POST')
     await tapAndroidLocator(computerOption)
-    await waitForUsageEvidence(targetPage.request)
+    await waitForUsageEvidence()
     await targetPage.getByRole('button', { name: 'BPR 5 验收电脑' }).waitFor({ state: 'visible' })
     await targetPage.getByText('BPR 5 APK 验收', { exact: true }).waitFor({ state: 'visible' })
     results.passed.push('Profile -> Usage with target Computer identity')
