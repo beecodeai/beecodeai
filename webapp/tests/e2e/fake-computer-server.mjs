@@ -1,13 +1,59 @@
 import http from 'node:http'
 
 const port = Number(process.env.FAKE_SERVER_PORT || 19630)
+const host = process.env.FAKE_SERVER_HOST || '127.0.0.1'
+const acceptance = process.env.FAKE_SERVER_ACCEPTANCE === '1'
 let offline = false
 let ownership = false
 let computer = null
-let computers = []
-let agents = []
-let repos = []
-let taskSession = false
+let computers = acceptance
+  ? [
+      {
+        id: 'computer-qa',
+        display_name: 'BPR 5 验收电脑',
+        deleted_at: null,
+        created_at: 1,
+        updated_at: 1,
+      },
+    ]
+  : []
+let agents = acceptance
+  ? [
+      {
+        id: 'agent-qa',
+        computer_id: 'computer-qa',
+        display_name: 'BPR 5 Agent',
+        description: '中心 Agent 验收数据',
+        runtime_type: 'claude',
+        provider_id: null,
+        builtin_model: null,
+        message_delivery_script: null,
+        order: 1,
+        created_at: 1,
+        updated_at: 1,
+      },
+    ]
+  : []
+let repos = acceptance
+  ? [
+      {
+        id: 'repo-qa',
+        repo_type: 'git',
+        computer_id: null,
+        git_url: 'https://example.invalid/bpr5.git',
+        branch: 'main',
+        description: 'BPR 5 acceptance',
+        subdirectory: null,
+        allow_init_script: false,
+        init_source: 'repo_file',
+        workdir_cache_source: 'repo_file',
+        credential_ids: [],
+        created_at: 1,
+        updated_at: 1,
+      },
+    ]
+  : []
+let taskSession = acceptance
 let taskEventVersion = 1
 const requests = []
 
@@ -67,6 +113,17 @@ function readBody(req) {
   })
 }
 
+function sendAttachment(res) {
+  const body = 'central Attachment acceptance content\n'
+  res.writeHead(200, {
+    'content-type': 'text/plain; charset=utf-8',
+    'content-length': Buffer.byteLength(body),
+    'content-disposition': 'inline; filename=acceptance.txt',
+    'access-control-allow-origin': '*',
+  })
+  res.end(body)
+}
+
 function send(res, status, value) {
   res.writeHead(status, {
     'content-type': 'application/json',
@@ -81,13 +138,14 @@ http
     if (req.method === 'OPTIONS') {
       res.writeHead(204, {
         'access-control-allow-origin': '*',
-        'access-control-allow-methods': 'POST,OPTIONS',
+        'access-control-allow-methods': 'GET,POST,OPTIONS',
         'access-control-allow-headers': 'content-type,x-request-id',
       })
       return res.end()
     }
 
     const params = await readBody(req)
+    const requestUrl = new URL(req.url, `http://${req.headers.host || `${host}:${port}`}`)
     requests.push({ method: req.method, path: req.url, body: params, headers: req.headers })
 
     if (req.url === '/__test/reset') {
@@ -181,12 +239,82 @@ http
       return send(res, 200, { ok: true })
     }
     if (req.url === '/__test/requests') return send(res, 200, requests)
+    if (acceptance && req.method === 'GET' && requestUrl.pathname === '/api/attachment/download') {
+      return requestUrl.searchParams.get('id') === 'attachment-qa'
+        ? sendAttachment(res)
+        : send(res, 404, { code: 'ObjectNotFound', message: 'Attachment not found' })
+    }
     if (req.method !== 'POST') {
       return send(res, 405, { code: 'MethodNotAllowed', message: 'POST only' })
     }
     if (req.url === '/api/server/health') {
       return send(res, 200, { service: 'beecodeai-server', version: 'test', ready: true })
     }
+    if (acceptance && req.url === '/api/collection/list')
+      return send(res, 200, [
+        {
+          id: 101,
+          name: 'BPR 5 验收清单',
+          repo_ids: ['repo-qa'],
+          order: 1,
+          created_at: 1,
+          updated_at: 1,
+        },
+      ])
+    if (acceptance && req.url === '/api/memory/list')
+      return send(res, 200, {
+        effective_context: { capacity_chars: 20000, used_chars: 18 },
+        memories: [
+          {
+            id: 1,
+            agent_id: 'agent-qa',
+            content: '中心 Memory 验收数据',
+            maintained_by: 'human',
+            created_task_id: 'task-qa',
+            last_used_task_id: 'task-qa',
+            last_activated_at: 1,
+            created_at: 1,
+            updated_at: 1,
+            deleted_at: null,
+            status: 'active',
+            rank: 1,
+            content_chars: 18,
+          },
+        ],
+      })
+    if (acceptance && req.url === '/api/usage/generate')
+      return send(res, 200, {
+        generated_at: Date.now(),
+        duration_ms: 10,
+        since: '2026-08-07',
+        until: '2026-08-13',
+        timezone: 'Asia/Shanghai',
+        ccusage_version: 'acceptance',
+        sources: [],
+        task_usage: [
+          {
+            task_id: 'task-qa',
+            task_title: 'BPR 5 APK 验收',
+            agent_id: 'agent-qa',
+            agent_display_name: 'BPR 5 Agent',
+            runtime_type: 'claude',
+            session_count: 1,
+            input_tokens: 100,
+            output_tokens: 20,
+            cache_read_tokens: 0,
+            cache_creation_tokens: 0,
+            total_tokens: 120,
+            cache_hit_rate: 0,
+          },
+        ],
+        attribution: {
+          matched_sessions: 1,
+          total_sessions: 1,
+          matched_tokens: 120,
+          total_session_tokens: 120,
+          session_token_coverage: 1,
+        },
+      })
     if (req.url === '/api/computer/list')
       return send(res, 200, computers.length ? computers : computer ? [computer] : [])
     if (req.url === '/api/computer/create') {
@@ -216,6 +344,28 @@ http
       return send(res, 200, { deleted: true })
     }
 
+    if (acceptance && req.url === '/api/task/list') {
+      return send(res, 200, [
+        {
+          id: 'task-qa',
+          num: 462,
+          repo_id: 'repo-qa',
+          title: 'BPR 5 APK 验收',
+          description: '[acceptance.txt](attachment://attachment-qa)',
+          status: 'open',
+          agent_ids: ['agent-qa'],
+          paused_agent_ids: [],
+          executor_agent_id: 'agent-qa',
+          reviewer_agent_id: null,
+          workflow_stage: 'developing',
+          privileged_mode: false,
+          last_event_id: 1,
+          created_at: 1,
+          updated_at: 1,
+          closed_at: null,
+        },
+      ])
+    }
     if (taskSession && req.url === '/api/task/list') {
       return send(
         res,
@@ -238,6 +388,26 @@ http
           closed_at: null,
         })),
       )
+    }
+    if (acceptance && req.url === '/api/task/get' && params.id === 'task-qa') {
+      return send(res, 200, {
+        id: 'task-qa',
+        num: 462,
+        repo_id: 'repo-qa',
+        title: 'BPR 5 APK 验收',
+        description: '[acceptance.txt](attachment://attachment-qa)',
+        status: 'open',
+        agent_ids: ['agent-qa'],
+        paused_agent_ids: [],
+        executor_agent_id: 'agent-qa',
+        reviewer_agent_id: null,
+        workflow_stage: 'developing',
+        privileged_mode: false,
+        last_event_id: 1,
+        created_at: 1,
+        updated_at: 1,
+        closed_at: null,
+      })
     }
     if (taskSession && req.url === '/api/task/get') {
       const local = params.id === 'task-local'
@@ -308,6 +478,7 @@ http
         updated_at: 2,
         closed_at: null,
       })
+    if (acceptance && req.url === '/api/session/list') return send(res, 200, [])
     if (taskSession && req.url === '/api/session/list')
       return send(res, 200, [
         {
@@ -446,4 +617,4 @@ http
       data: { requests },
     })
   })
-  .listen(port, '127.0.0.1', () => console.log(`fake computer server ${port}`))
+  .listen(port, host, () => console.log(`fake computer server ${host}:${port}`))
