@@ -23,7 +23,6 @@ export interface ServerDependencies {
   readonly statusProjector: StatusProjector
   readonly globalEvents: GlobalEventPublisher
   readonly taskEvents: TaskEventPublisher
-  readonly daemonStreamTimeoutMs: number
 }
 export function createServerDependencies(
   db: ServerDatabase,
@@ -89,6 +88,5 @@ export function createServerDependencies(
     statusProjector,
     globalEvents,
     taskEvents,
-    daemonStreamTimeoutMs: options.daemonTimeoutMs ?? 5000,
   }
 }

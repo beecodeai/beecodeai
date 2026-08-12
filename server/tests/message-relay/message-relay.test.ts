@@ -12,6 +12,8 @@ import { createRouter } from '../../src/router-setup.js'
 import { attachStreamWebSocket } from '../../src/ws-stream.js'
 
 let root: string, db: ServerDatabase, deps: ServerDependencies, server: Server, base: string
+let closeRelay: () => Promise<void>
+let sendHook: ((ws: WebSocket, value: unknown) => Promise<void>) | undefined
 const peers: Server[] = [],
   sockets: WebSocket[] = []
 beforeEach(async () => {
@@ -23,13 +25,23 @@ beforeEach(async () => {
     daemonTimeoutMs: 100,
   })
   server = createServer(toNodeHandler(buildApp({ deps, router: createRouter(), version: 'test' })))
-  attachStreamWebSocket(server, deps)
+  const relay = attachStreamWebSocket(server, deps, {
+    send: (ws, value) =>
+      sendHook
+        ? sendHook(ws, value)
+        : new Promise<void>((resolve, reject) =>
+            ws.send(JSON.stringify(value), (error) => (error ? reject(error) : resolve())),
+          ),
+  })
+  closeRelay = relay.close
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
   const a = server.address()
   if (!a || typeof a === 'string') throw 0
   base = `http://127.0.0.1:${a.port}`
 })
 afterEach(async () => {
+  sendHook = undefined
+  await closeRelay()
   for (const socket of sockets) socket.terminate()
   sockets.length = 0
   await new Promise<void>((r) => server.close(() => r()))
@@ -236,6 +248,100 @@ describe('message relay', () => {
     await waitFor(() => got.some((x) => x.type === 'session-event'))
     ws.close()
     await waitFor(() => closed)
+  })
+  it('keeps live delivery beyond the ordinary Daemon RPC timeout', async () => {
+    const endpoint = await fake(async (req, res) => {
+      for await (const _ of req) {
+      }
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write(sse(2, 'early'))
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      res.end(sse(3, 'late'))
+    })
+    fixture(endpoint)
+    const ws = await connect(),
+      got = frames(ws)
+    ws.send(JSON.stringify({ type: 'subscribe', requestId: 'long', sessionId: 's', lastSeq: 0 }))
+    await waitFor(() => got.filter((x) => x.type === 'session-event').length === 2)
+    expect(
+      got.filter((x) => x.type === 'session-event').map((x) => (x.event as { seq: number }).seq),
+    ).toEqual([2, 3])
+  })
+  it('serializes the shared WS send lane and backpressures Session events', async () => {
+    let release!: () => void
+    const blocked = new Promise<void>((resolve) => (release = resolve))
+    let sessionSends = 0
+    sendHook = async (ws, value) => {
+      if ((value as { type?: string }).type === 'session-event' && ++sessionSends === 1)
+        await blocked
+      await new Promise<void>((resolve, reject) =>
+        ws.send(JSON.stringify(value), (error) => (error ? reject(error) : resolve())),
+      )
+    }
+    const endpoint = await fake(async (req, res) => {
+      for await (const _ of req) {
+      }
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.end(sse(2, 'one') + sse(3, 'two'))
+    })
+    fixture(endpoint)
+    const ws = await connect(),
+      got = frames(ws)
+    ws.send(JSON.stringify({ type: 'subscribe', requestId: 'slow', sessionId: 's', lastSeq: 0 }))
+    await waitFor(() => sessionSends === 1)
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(sessionSends).toBe(1)
+    release()
+    await waitFor(() => got.filter((x) => x.type === 'session-event').length === 2)
+  })
+  it('server relay shutdown aborts and drains the Daemon stream', async () => {
+    let closed = false
+    const endpoint = await fake(async (req, res) => {
+      for await (const _ of req) {
+      }
+      res.on('close', () => (closed = true))
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write(sse(2, 'live'))
+    })
+    fixture(endpoint)
+    const ws = await connect(),
+      got = frames(ws)
+    ws.send(JSON.stringify({ type: 'subscribe', requestId: 'stop', sessionId: 's', lastSeq: 0 }))
+    await waitFor(() => got.some((x) => x.type === 'session-event'))
+    await closeRelay()
+    await waitFor(() => closed)
+  })
+  it('rejects invalid UTF-8 and logs only structured relay metadata', async () => {
+    const canary = 'MUST_NOT_LOG_BODY_455'
+    const logs: string[] = []
+    const original = console.error
+    console.error = (...args: unknown[]) => logs.push(args.map(String).join(' '))
+    try {
+      const endpoint = await fake(async (req, res) => {
+        for await (const _ of req) {
+        }
+        res.writeHead(200, { 'content-type': 'text/event-stream' })
+        res.write(
+          Buffer.from(
+            `id: 2\nevent: session-message\ndata: {"sessionId":"s","seq":2,"type":"UserPrompt","data":{"text":"${canary}`,
+            'utf8',
+          ),
+        )
+        res.end(Buffer.from([0xff, 0x0a, 0x7d, 0x7d, 0x0a, 0x0a]))
+      })
+      fixture(endpoint)
+      const ws = await connect(),
+        got = frames(ws)
+      ws.send(JSON.stringify({ type: 'subscribe', requestId: 'utf8', sessionId: 's', lastSeq: 0 }))
+      await waitFor(() => logs.length === 1)
+      expect(got.filter((x) => x.type === 'session-event')).toEqual([])
+      expect(logs[0]).toContain('InvalidUtf8')
+      expect(logs[0]).toContain('request_id')
+      expect(logs[0]).toContain('session_id')
+      expect(logs[0]).not.toContain(canary)
+    } finally {
+      console.error = original
+    }
   })
   it('does not persist body canary', async () => {
     const canary = 'BODY_CANARY_455_中🙂'

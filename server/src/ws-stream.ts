@@ -73,6 +73,49 @@ function send(ws: WebSocket, value: unknown) {
     ws.send(JSON.stringify(value), (error) => (error ? reject(error) : resolve()))
   })
 }
+class SendLane {
+  private tail = Promise.resolve()
+  constructor(
+    private readonly ws: WebSocket,
+    private readonly sender: (ws: WebSocket, value: unknown) => Promise<void> = send,
+  ) {}
+  send(value: unknown) {
+    const next = this.tail.then(() => this.sender(this.ws, value))
+    this.tail = next.catch(() => {})
+    return next
+  }
+}
+class RelayProtocolError extends Error {
+  constructor(
+    public readonly code: string,
+    public readonly metadata: Record<string, string | number>,
+  ) {
+    super(code)
+  }
+}
+function logRelayError(input: {
+  requestId: string
+  sessionId: string
+  endpoint: string
+  phase: 'connect' | 'stream'
+  error: unknown
+}) {
+  const protocol = input.error instanceof RelayProtocolError ? input.error : undefined
+  console.error(
+    JSON.stringify({
+      level: 'error',
+      relay: 'session-message',
+      request_id: input.requestId,
+      session_id: input.sessionId,
+      endpoint: new URL(input.endpoint).origin,
+      phase: input.phase,
+      error_code:
+        protocol?.code ?? (input.error instanceof Error ? input.error.name : 'UnknownError'),
+      ...(protocol?.metadata ?? {}),
+    }),
+  )
+}
+
 function wireTaskEvent(row: Record<string, unknown>) {
   const payload = JSON.parse(String(row.payload ?? '{}')) as object
   return { ...row, ...payload, payload: undefined }
@@ -81,7 +124,11 @@ class SseParser {
   private decoder = new TextDecoder('utf-8', { fatal: true })
   private text = ''
   push(chunk: Uint8Array, final = false) {
-    this.text += this.decoder.decode(chunk, { stream: !final })
+    try {
+      this.text += this.decoder.decode(chunk, { stream: !final })
+    } catch {
+      throw new RelayProtocolError('InvalidUtf8', {})
+    }
     const out: string[] = []
     while (true) {
       const m = /\r?\n\r?\n/.exec(this.text)
@@ -89,7 +136,7 @@ class SseParser {
       out.push(this.text.slice(0, m.index))
       this.text = this.text.slice(m.index + m[0].length)
     }
-    if (final && this.text.trim()) throw new Error('IncompleteSseEvent')
+    if (final && this.text.trim()) throw new RelayProtocolError('IncompleteSseEvent', {})
     return out
   }
 }
@@ -106,7 +153,8 @@ function parseBlock(block: string) {
     else if (field === 'event') event = value
     else if (field === 'data') data.push(value)
   }
-  if (!id || event !== 'session-message' || data.length === 0) throw new Error('InvalidSseEvent')
+  if (!id || event !== 'session-message' || data.length === 0)
+    throw new RelayProtocolError('InvalidSseEvent', {})
   return { id, data: data.join('\n') }
 }
 function daemonError(error: unknown) {
@@ -115,12 +163,12 @@ function daemonError(error: unknown) {
   return ['ComputerOffline', 'Daemon is unreachable'] as const
 }
 async function openRelay(
-  ws: WebSocket,
   deps: ServerDependencies,
   sessionId: string,
   lastSeq: number,
   requestId: string,
   controller: AbortController,
+  sendFrame: (value: unknown) => Promise<void>,
 ) {
   const row = deps.db.sqlite
     .prepare(
@@ -128,15 +176,13 @@ async function openRelay(
     )
     .get(sessionId) as { last_status: string; daemon_endpoint: string | null } | undefined
   if (!row) {
-    await send(
-      ws,
+    await sendFrame(
       errorFrame('subscribe-response', requestId, 'SessionNotFound', 'Session not found'),
     )
     return
   }
   if (!row.daemon_endpoint) {
-    await send(
-      ws,
+    await sendFrame(
       errorFrame('subscribe-response', requestId, 'ComputerOffline', 'Computer is offline'),
     )
     return
@@ -153,16 +199,13 @@ async function openRelay(
           'x-request-id': requestId,
         },
         body: JSON.stringify({ session_id: sessionId, after_seq: lastSeq }),
-        signal: AbortSignal.any([
-          controller.signal,
-          AbortSignal.timeout(deps.daemonStreamTimeoutMs),
-        ]),
+        signal: controller.signal,
       },
     )
   } catch (error) {
     if (controller.signal.aborted) return
     const [code, message] = daemonError(error)
-    await send(ws, errorFrame('subscribe-response', requestId, code, message))
+    await sendFrame(errorFrame('subscribe-response', requestId, code, message))
     return
   }
   if (controller.signal.aborted) return
@@ -174,8 +217,7 @@ async function openRelay(
       body = null
     }
     const parsed = z.object({ code: z.string(), message: z.string() }).safeParse(body)
-    await send(
-      ws,
+    await sendFrame(
       errorFrame(
         'subscribe-response',
         requestId,
@@ -190,8 +232,7 @@ async function openRelay(
     !response.headers.get('content-type')?.toLowerCase().startsWith('text/event-stream') ||
     !response.body
   ) {
-    await send(
-      ws,
+    await sendFrame(
       errorFrame(
         'subscribe-response',
         requestId,
@@ -212,7 +253,7 @@ async function openRelay(
         not_running: 'idle',
       } as Record<string, string>
     )[row.last_status] ?? 'idle'
-  await send(ws, { type: 'subscribe-response', requestId, ok: true, result: { status } })
+  await sendFrame({ type: 'subscribe-response', requestId, ok: true, result: { status } })
   const parser = new SseParser(),
     reader = response.body.getReader()
   let last = lastSeq
@@ -223,15 +264,24 @@ async function openRelay(
       for (const block of blocks) {
         const parsed = parseBlock(block)
         const id = Number(parsed.id)
-        const event = streamEvent.parse(JSON.parse(parsed.data))
+        let json: unknown
+        try {
+          json = JSON.parse(parsed.data)
+        } catch {
+          throw new RelayProtocolError('InvalidSseJson', {})
+        }
+        const event = streamEvent.parse(json)
         if (
           !Number.isSafeInteger(id) ||
           id !== event.seq ||
           event.sessionId !== sessionId ||
           event.seq <= last
         )
-          throw new Error('InvalidSseSequence')
-        await send(ws, { type: 'session-event', event })
+          throw new RelayProtocolError('InvalidSseSequence', {
+            expected_after_seq: last,
+            actual_seq: event.seq,
+          })
+        await sendFrame({ type: 'session-event', event })
         last = event.seq
       }
       if (done) break
@@ -240,7 +290,11 @@ async function openRelay(
     reader.releaseLock()
   }
 }
-export function attachStreamWebSocket(server: Server, deps: ServerDependencies) {
+export function attachStreamWebSocket(
+  server: Server,
+  deps: ServerDependencies,
+  options: { send?: (ws: WebSocket, value: unknown) => Promise<void> } = {},
+) {
   const wss = new WebSocketServer({ noServer: true })
   server.on('upgrade', (req, socket, head) => {
     const path = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`).pathname
@@ -252,9 +306,10 @@ export function attachStreamWebSocket(server: Server, deps: ServerDependencies) 
   })
   wss.on('connection', (ws: WebSocket, _req: IncomingMessage) => {
     const subscriptions = new Map<string, Subscription>(),
-      tasks = new Map<string, TaskSubscription>()
+      tasks = new Map<string, TaskSubscription>(),
+      lane = new SendLane(ws, options.send)
     const cancelGlobal = deps.globalEvents.subscribe((event) => {
-      void send(ws, { type: 'global-event', event }).catch(() => ws.terminate())
+      void lane.send({ type: 'global-event', event }).catch(() => ws.terminate())
     })
     ws.on('message', (raw) => {
       let value: unknown
@@ -267,7 +322,7 @@ export function attachStreamWebSocket(server: Server, deps: ServerDependencies) 
       if (!parsed.success) return
       const msg = parsed.data
       if (msg.type === 'ping') {
-        void send(ws, { type: 'pong' })
+        void lane.send({ type: 'pong' })
         return
       }
       if (msg.type === 'unsubscribe') {
@@ -275,10 +330,10 @@ export function attachStreamWebSocket(server: Server, deps: ServerDependencies) 
         old?.controller.abort()
         subscriptions.delete(msg.sessionId)
         void old?.done.finally(() =>
-          send(ws, { type: 'unsubscribe-response', requestId: msg.requestId, ok: true }),
+          lane.send({ type: 'unsubscribe-response', requestId: msg.requestId, ok: true }),
         )
         if (!old)
-          void send(ws, { type: 'unsubscribe-response', requestId: msg.requestId, ok: true })
+          void lane.send({ type: 'unsubscribe-response', requestId: msg.requestId, ok: true })
         return
       }
       if (msg.type === 'subscribe') {
@@ -287,10 +342,28 @@ export function attachStreamWebSocket(server: Server, deps: ServerDependencies) 
         const controller = new AbortController()
         const start = async () => {
           await previous?.done.catch(() => {})
-          await openRelay(ws, deps, msg.sessionId, msg.lastSeq, msg.requestId, controller)
+          await openRelay(deps, msg.sessionId, msg.lastSeq, msg.requestId, controller, (value) =>
+            lane.send(value),
+          )
         }
         const done = start()
-          .catch(() => {})
+          .catch((error) => {
+            if (!controller.signal.aborted) {
+              const row = deps.db.sqlite
+                .prepare(
+                  `SELECT c.daemon_endpoint FROM sessions s JOIN computers c ON c.id=s.computer_id WHERE s.id=?`,
+                )
+                .get(msg.sessionId) as { daemon_endpoint: string | null } | undefined
+              if (row?.daemon_endpoint)
+                logRelayError({
+                  requestId: msg.requestId,
+                  sessionId: msg.sessionId,
+                  endpoint: row.daemon_endpoint,
+                  phase: 'stream',
+                  error,
+                })
+            }
+          })
           .finally(() => {
             if (subscriptions.get(msg.sessionId)?.controller === controller)
               subscriptions.delete(msg.sessionId)
@@ -301,15 +374,14 @@ export function attachStreamWebSocket(server: Server, deps: ServerDependencies) 
       if (msg.type === 'unsubscribe-task') {
         tasks.get(msg.taskId)?.cancel()
         tasks.delete(msg.taskId)
-        void send(ws, { type: 'unsubscribe-task-response', requestId: msg.requestId, ok: true })
+        void lane.send({ type: 'unsubscribe-task-response', requestId: msg.requestId, ok: true })
         return
       }
       const task = deps.db.sqlite.prepare('SELECT * FROM tasks WHERE id=?').get(msg.taskId) as
         | Record<string, unknown>
         | undefined
       if (!task) {
-        void send(
-          ws,
+        void lane.send(
           errorFrame('subscribe-task-response', msg.requestId, 'TaskNotFound', 'Task not found'),
         )
         return
@@ -322,9 +394,9 @@ export function attachStreamWebSocket(server: Server, deps: ServerDependencies) 
       const cancel = deps.taskEvents.subscribe(msg.taskId, (event) => {
         if (replaying) buffered.push(event)
         else
-          void send(ws, { type: 'task-event', event: wireTaskEvent(event) }).catch(() =>
-            ws.terminate(),
-          )
+          void lane
+            .send({ type: 'task-event', event: wireTaskEvent(event) })
+            .catch(() => ws.terminate())
       })
       tasks.set(msg.taskId, { cancel, generation })
       const rows = deps.db.sqlite
@@ -337,7 +409,7 @@ export function attachStreamWebSocket(server: Server, deps: ServerDependencies) 
             .get(msg.taskId) as { id: number | null }
         ).id ?? 0
       void (async () => {
-        await send(ws, {
+        await lane.send({
           type: 'subscribe-task-response',
           requestId: msg.requestId,
           ok: true,
@@ -345,10 +417,10 @@ export function attachStreamWebSocket(server: Server, deps: ServerDependencies) 
         })
         if (tasks.get(msg.taskId)?.generation !== generation) return
         const ids = new Set(rows.map((x) => Number(x.id)))
-        for (const row of rows) await send(ws, { type: 'task-event', event: wireTaskEvent(row) })
+        for (const row of rows) await lane.send({ type: 'task-event', event: wireTaskEvent(row) })
         for (const row of buffered)
           if (!ids.has(Number(row.id)))
-            await send(ws, { type: 'task-event', event: wireTaskEvent(row) })
+            await lane.send({ type: 'task-event', event: wireTaskEvent(row) })
         replaying = false
       })().catch(() => ws.terminate())
     })
