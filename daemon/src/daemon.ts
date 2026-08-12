@@ -149,6 +149,9 @@ import { getBeecodeaiDir } from './env-config'
 import { LegacyCenterLifecycle as LegacyCenterLifecycleOwner } from './legacy/legacy-center-lifecycle'
 import { createRouter } from './router-setup'
 import { DaemonRuntimeHost as RuntimeHost } from './runtime/daemon-runtime-host'
+import { SessionCredentialWriter } from './session-manager/credential-writer'
+import { createSessionComposition } from './session-manager/session-composition'
+import type { SessionManager } from './session-manager/session-manager'
 import { DaemonTransport as Transport } from './transport/daemon-transport'
 
 const require = createRequire(import.meta.url)
@@ -170,19 +173,38 @@ export class Daemon {
   constructor(config?: Partial<DaemonConfig>) {
     const resolved = { ...DEFAULT_CONFIG, ...config }
     const runtimeHost = new RuntimeHost(resolved.idleTimeoutMs)
+    let sessionManager!: SessionManager
     const stopCoordinator = new RuntimeStopCoordinator({
-      listActive: () => runtimeHost.registry.listActiveIds(),
+      beginDrain: () => sessionManager.beginDrain(),
+      listActive: () => sessionManager.listSessionIds(),
       close: async (sessionId, reason) => {
-        await runtimeHost.registry.close(sessionId, { closeCause: reason })
+        await sessionManager.stop({ session_id: sessionId, reason })
       },
     })
     const computerControl = new ComputerControl({
       configPath: resolved.computerConfigPath ?? join(getBeecodeaiDir(), 'computer.json'),
       stopRuntimes: (reason) => stopCoordinator.drain(reason),
     })
+    const credentials = new SessionCredentialWriter(
+      join(getBeecodeaiDir(), 'session-materializations'),
+    )
+    sessionManager = createSessionComposition({
+      db: getDatabase(),
+      registry: runtimeHost.registry,
+      getComputerConfig: () => {
+        const snapshot = computerControl.store.snapshot()
+        return snapshot.valid ? snapshot.config : null
+      },
+      materialize: (request, credential, signal) =>
+        credentials.materialize(request, credential, signal),
+      rollback: (sessionId) => credentials.rollback(sessionId),
+    }).manager
     const app = buildApp({
       registry: runtimeHost.registry,
-      router: createRouter({ getComputerConfig: () => computerControl.store.snapshot() }),
+      router: createRouter({
+        getComputerConfig: () => computerControl.store.snapshot(),
+        sessionManager,
+      }),
       pkg,
       getResourceMonitorHealth: () => runtimeHost.getResourceMonitorHealth(),
       getComputerControlStatus: () => computerControl.snapshot(),

@@ -18,7 +18,7 @@ import {
 } from '../db/agents'
 import { getDatabase } from '../db/database'
 import { createRepo, getRepo } from '../db/repos'
-import { listSessions } from '../db/sessions'
+import { closeSessionIfNull, listSessions } from '../db/sessions'
 import { closeTask, createTask } from '../db/tasks'
 import { errorMessage } from '../error-utils'
 import type { RpcHandler } from '../rpc'
@@ -41,7 +41,6 @@ import {
 } from '../services/external-agent'
 import { runMessageDeliveryScript } from '../services/external-agent-delivery'
 import { sessionFailedEmitter } from '../services/session-failure'
-import { getTaskSessionCoordinator } from '../services/task-session-coordinator'
 import type { ProjectedSessionLifecycleEvent } from '../session/registry'
 import { handleCommentCreate } from './comment'
 import { registerTaskEventListener, unregisterTaskEventListener } from './ws-stream'
@@ -480,7 +479,7 @@ export const handleAgentSelfTest: RpcHandler = async (ctx, rawParams) => {
         content: `[@${agent.id}](mention://agent/${agent.id}) 请评论回复"收到"`,
         author_type: 'human',
       })
-      await getTaskSessionCoordinator(ctx.registry).ensureAgentSessionReady(task!.id, agent.id)
+      throw new Error('Agent self-test requires a Server-managed Daemon Session')
     } catch (e) {
       settle({
         ok: false,
@@ -526,7 +525,7 @@ export const handleAgentSelfTest: RpcHandler = async (ctx, rawParams) => {
     }
     try {
       if (sessionId) {
-        await getTaskSessionCoordinator(ctx.registry).stopSession(sessionId, 'close')
+        closeSessionIfNull(db, sessionId)
       }
     } catch {
       /* best-effort */

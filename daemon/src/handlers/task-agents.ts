@@ -14,7 +14,6 @@ import {
   planAgentChanges,
   type RequestedTaskAgentChange,
 } from '../services/task-agent-changes'
-import { getTaskSessionCoordinator } from '../services/task-session-coordinator'
 import { handleTaskEvent } from './task-event'
 
 export const handleTaskUpdateAgents: RpcHandler = async (ctx, rawParams) => {
@@ -96,9 +95,6 @@ export const handleTaskUpdateAgents: RpcHandler = async (ctx, rawParams) => {
       changes: plan.changes,
     }
     await handleTaskEvent(event, { registry: ctx.registry })
-  } else {
-    // A retried no-op has no committed event to drive convergence.
-    await getTaskSessionCoordinator(ctx.registry).reconcileTaskMembership(params.id)
   }
 
   const updatedTask = getTask(db, params.id)!

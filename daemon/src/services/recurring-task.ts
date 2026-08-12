@@ -29,7 +29,6 @@ import type { TaskEvent } from '../schemas/task-events'
 import type { SessionRegistry } from '../session/registry'
 import { advanceAndCalcNext } from './recurring-rule'
 import { planAgentChanges } from './task-agent-changes'
-import { getTaskSessionCoordinator } from './task-session-coordinator'
 import { assertTaskStorageCanCreate } from './task-storage-capacity'
 
 /**
@@ -99,9 +98,7 @@ export async function triggerRecurringTask(
   })
 
   if (events.length > 0) {
-    const sessionSync = getTaskSessionCoordinator(ctx.registry).onTaskEventsCommitted(events)
     for (const event of events) broadcastTaskEvent(event)
-    await sessionSync
   }
 
   return getTask(db, taskId)!

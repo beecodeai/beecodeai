@@ -20,11 +20,10 @@ import { RpcError } from '../rpc'
 import type { TaskEvent } from '../schemas/task-events'
 import { TaskCopyParamsSchema } from '../schemas/wire-inbound/task'
 import { TaskRowSchema } from '../schemas/wire-outbound/tasks'
-import { getTaskSessionCoordinator } from '../services/task-session-coordinator'
 import { broadcastTaskCreated, broadcastTaskEvent } from './broadcast'
 import { handleTaskEventSync, listTaskEvents } from './task-event'
 
-export const handleTaskCopy: RpcHandler = async (ctx, rawParams) => {
+export const handleTaskCopy: RpcHandler = async (_ctx, rawParams) => {
   const params = parseInbound('task/copy', TaskCopyParamsSchema, rawParams)
   const db = getDatabase()
 
@@ -172,17 +171,11 @@ export const handleTaskCopy: RpcHandler = async (ctx, rawParams) => {
 
     return created
   })
-
-  const sessionSync = getTaskSessionCoordinator(ctx.registry).onTaskEventsCommitted(
-    eventsToBroadcast,
-    { wakeAgents: false },
-  )
   // === 事务提交后广播 ===
   for (const event of eventsToBroadcast) {
     broadcastTaskEvent(event)
   }
   broadcastTaskCreated(TaskRowSchema.parse(newTask))
-  await sessionSync
 
   return TaskRowSchema.parse(newTask)
 }

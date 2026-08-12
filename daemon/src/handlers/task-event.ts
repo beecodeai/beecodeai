@@ -14,10 +14,6 @@ import type { DrizzleDb } from '../db/database'
 import { getDatabase } from '../db/database'
 import { taskEvents, tasks } from '../db/schema'
 import type { TaskEvent } from '../schemas/task-events'
-import {
-  coordinateCommittedTaskEvents,
-  getTaskSessionCoordinator,
-} from '../services/task-session-coordinator'
 import { assertTaskStorageCanCreate } from '../services/task-storage-capacity'
 import type { SessionRegistry } from '../session/registry'
 import { broadcastTaskEvent } from './broadcast'
@@ -121,7 +117,7 @@ export function handleTaskEventSync(
  */
 export async function handleTaskEvent(
   event: TaskEvent,
-  opts?: { wakeAgents?: boolean; registry?: SessionRegistry },
+  _opts?: { wakeAgents?: boolean; registry?: SessionRegistry },
 ): Promise<TaskEvent> {
   const createsAgentWorkdir =
     (event.type === 'agents_updated' &&
@@ -133,11 +129,7 @@ export async function handleTaskEvent(
     await assertTaskStorageCanCreate(getDatabase(), event.task_id)
   }
   const eventWithId = handleTaskEventSync(event)
-  const sessionSync = opts?.registry
-    ? getTaskSessionCoordinator(opts.registry).onTaskEventsCommitted([eventWithId], opts)
-    : coordinateCommittedTaskEvents([eventWithId], opts)
   // Broadcast after delivery has started, without waiting for session preparation.
   broadcastTaskEvent(eventWithId)
-  await sessionSync
   return eventWithId
 }

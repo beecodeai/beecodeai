@@ -17,7 +17,6 @@ import { TaskTriggerParamsSchema } from '../schemas/wire-inbound/task'
 import { TaskRowSchema } from '../schemas/wire-outbound/tasks'
 import { calculateNextRunAt } from '../services/recurring-rule'
 import { hasRunningSessionsForTask, triggerRecurringTask } from '../services/recurring-task'
-import { getTaskSessionCoordinator } from '../services/task-session-coordinator'
 import { assertTaskStorageCanCreate } from '../services/task-storage-capacity'
 import { broadcastTaskCreated, broadcastTaskEvent } from './broadcast'
 import { handleTaskEventSync } from './task-event'
@@ -116,7 +115,7 @@ export function createNextRecurringInstance(
  * @param taskId 要关闭的任务 ID
  */
 export async function closeAndChainRecurringTask(
-  ctx: HandlerCtx,
+  _ctx: HandlerCtx,
   taskId: string,
 ): Promise<ReturnType<typeof getTask>> {
   const db = getDatabase()
@@ -142,10 +141,6 @@ export async function closeAndChainRecurringTask(
     eventsToBroadcast[0] = evt
     return createNextRecurringInstance(txa, task, evt, eventsToBroadcast)
   })
-
-  const sessionSync = getTaskSessionCoordinator(ctx.registry).onTaskEventsCommitted(
-    eventsToBroadcast,
-  )
   // 2. 事务提交后统一广播
   for (const event of eventsToBroadcast) {
     broadcastTaskEvent(event)
@@ -153,7 +148,6 @@ export async function closeAndChainRecurringTask(
   if (newTask) {
     broadcastTaskCreated(TaskRowSchema.parse(newTask))
   }
-  await sessionSync
 
   // 注：task 数据不在 close/滚动时清理，由 TTL 清理器统一按 closed_at + TTL 删除。
   return newTask

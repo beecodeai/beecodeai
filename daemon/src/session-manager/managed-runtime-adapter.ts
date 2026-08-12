@@ -1,4 +1,5 @@
 import type { RuntimeResourceScope } from '../resources/interface'
+import type { ManagedRuntimeType } from '../runtime/managed-runtime-manifest'
 import type { AgentContext } from '../services/system-prompt'
 import type { SessionRegistry } from '../session/registry'
 import type { EnsureSessionRequest, PreparedRuntime } from './session-manager'
@@ -19,7 +20,7 @@ interface ManagedRuntimeRegistry {
     sessionId: string
     agentId: string
     taskId: string
-    runtimeType: string
+    runtimeType: ManagedRuntimeType
     runtimeSession: ManagedWorker['handle']
     messageStorePath: string
   }): unknown
@@ -42,7 +43,7 @@ export interface OpenManagedRuntimeOptions {
     providerEnv: Record<string, string>
     modelProviderId: string
     runtimeSessionId: string | undefined
-    runtimeType: string
+    runtimeType: ManagedRuntimeType
     onScopeCleanup(sessionId: string): void
   }): Promise<ManagedWorker>
   createScope(sessionId: string): Promise<RuntimeResourceScope>

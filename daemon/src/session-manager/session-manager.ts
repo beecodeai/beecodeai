@@ -40,16 +40,20 @@ interface SessionEntry extends EnsureSessionRequest {
 export interface SessionManagerOptions {
   prepare(request: EnsureSessionRequest, signal: AbortSignal): Promise<PreparedRuntime>
   now?: () => number
+  onStatusChanged?(sessionId: string, status: PublicSessionStatus): void
 }
 
 export class SessionManager {
   private readonly entries = new Map<string, SessionEntry>()
   private readonly prepare: SessionManagerOptions['prepare']
   private readonly now: () => number
+  private accepting = true
+  private readonly onStatusChanged: NonNullable<SessionManagerOptions['onStatusChanged']>
 
   constructor(options: SessionManagerOptions) {
     this.prepare = options.prepare
     this.now = options.now ?? Date.now
+    this.onStatusChanged = options.onStatusChanged ?? (() => undefined)
   }
 
   async ensure(
@@ -58,6 +62,7 @@ export class SessionManager {
     | { status: 'accepted'; last_status: 'preparing' }
     | { status: 'already_exists'; last_status: 'idle' | 'turn_running' }
   > {
+    if (!this.accepting) throw new RpcError('SessionUnavailable', 'Daemon Sessions are draining')
     const existing = this.entries.get(request.session_id)
     if (existing) {
       this.assertSameRelationship(existing, request)
@@ -80,6 +85,7 @@ export class SessionManager {
     const background = this.runPrepare(entry, abort.signal)
     entry.background = background
     this.entries.set(request.session_id, entry)
+    this.onStatusChanged(request.session_id, 'preparing')
     return { status: 'accepted', last_status: 'preparing' }
   }
 
@@ -131,6 +137,10 @@ export class SessionManager {
     }
   }
 
+  beginDrain(): void {
+    this.accepting = false
+  }
+
   listSessionIds(): string[] {
     return [...this.entries.keys()].sort()
   }
@@ -159,6 +169,7 @@ export class SessionManager {
       }
       entry.runtime = runtime
       entry.state = 'active'
+      this.onStatusChanged(entry.session_id, runtime.status())
     } catch {
       if (entry.state === 'stopping' && signal.aborted) return
       entry.state = 'terminal'
@@ -167,6 +178,7 @@ export class SessionManager {
         ended_at: this.now(),
         ended_reason: 'prepare_failed',
       }
+      this.onStatusChanged(entry.session_id, 'failed')
     }
   }
 
@@ -180,6 +192,7 @@ export class SessionManager {
       ended_at: this.now(),
       ended_reason: 'stopped',
     }
+    this.onStatusChanged(entry.session_id, 'ended')
     return { status: 'stopped' }
   }
 

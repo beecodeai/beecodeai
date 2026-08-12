@@ -1,4 +1,5 @@
 export interface RuntimeStopDeps {
+  beginDrain?(): void
   listActive(): string[]
   close(id: string, reason: 'computer_deleted' | 'daemon_shutdown'): Promise<void>
 }
@@ -15,6 +16,7 @@ export class RuntimeStopCoordinator {
     return this.inFlight
   }
   private async attempt(reason: 'computer_deleted' | 'daemon_shutdown') {
+    this.deps.beginDrain?.()
     const ids = this.deps.listActive()
     const settled = await Promise.allSettled(ids.map((id) => this.deps.close(id, reason)))
     const errors: Array<{ id: string; message: string }> = []
