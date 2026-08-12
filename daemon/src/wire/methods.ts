@@ -78,6 +78,7 @@ export const Methods = {
     ensure: 'daemon/session/ensure',
     stop: 'daemon/session/stop',
     status: 'daemon/session/status',
+    eventsAvailable: 'daemon/session/events-available',
   },
   collection: {
     list: 'collection/list',

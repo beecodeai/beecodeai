@@ -18,6 +18,15 @@ import { formatBatch, formatTaskEvent } from '../../src/services/event-formatter
 const BASE_TIME = new Date(2026, 5, 16, 14, 30, 30).getTime()
 const BASE_TIME_STR = '2026-06-16 14:30:30'
 
+function attachmentPaths(...refs: string[]): Record<string, string> {
+  return Object.fromEntries(
+    refs.map((ref) => [
+      ref,
+      `/session-event-cache/s1/uploads/${ref.slice('attachment://'.length)}`,
+    ]),
+  )
+}
+
 function makeEvent(overrides: Partial<TaskEvent> & { type: TaskEvent['type'] }): TaskEvent {
   return {
     id: 1,
@@ -79,7 +88,6 @@ describe('formatTaskEvent — XML 格式化', () => {
         tag: 'stage-changed',
       },
       { event: makeEvent({ type: 'task_triggered' }), tag: 'task-triggered' },
-      { event: makeEvent({ type: 'unknown_type' as TaskEvent['type'] }), tag: 'unknown-event' },
     ]
 
     events.forEach(({ event, tag }, index) => {
@@ -422,11 +430,10 @@ describe('formatTaskEvent — XML 格式化', () => {
     expect(out).toBe(`<task-triggered id="1" author="system" time="${BASE_TIME_STR}" />`)
   })
 
-  it('未知事件类型 → 输出 <unknown-event> 标签', () => {
+  it('未知事件类型 fail closed', () => {
     const event = makeEvent({ type: 'unknown_type' as TaskEvent['type'] })
-    const out = formatTaskEvent(event, 'agent-a')
-    expect(out).toBe(
-      `<unknown-event id="1" author="boss" type="unknown_type" time="${BASE_TIME_STR}" />`,
+    expect(() => formatTaskEvent(event, 'agent-a')).toThrow(
+      'Unsupported Task Event type: unknown_type',
     )
   })
 
@@ -439,7 +446,12 @@ describe('formatTaskEvent — XML 格式化', () => {
         content:
           '看这个截图：\n\n![](attachment://20260617/0197e1a2-b3c4-7568-9abc-def012345678.png)',
       })
-      const out = formatTaskEvent(event, 'agent-a')
+      const out = formatTaskEvent(
+        event,
+        'agent-a',
+        false,
+        attachmentPaths('attachment://20260617/0197e1a2-b3c4-7568-9abc-def012345678.png'),
+      )
       // 原文 markdown 完整：](attachment://…png) 右括号紧贴路径，未被破坏
       expect(out).toContain('![](attachment://20260617/0197e1a2-b3c4-7568-9abc-def012345678.png)')
       // 绝不把 (file:) 内联进原文
@@ -458,7 +470,12 @@ describe('formatTaskEvent — XML 格式化', () => {
         content:
           '图片1：![](attachment://20260617/uuid1.png)\n图片2：![](attachment://20260617/uuid2.jpg)',
       })
-      const out = formatTaskEvent(event, 'agent-a')
+      const out = formatTaskEvent(
+        event,
+        'agent-a',
+        false,
+        attachmentPaths('attachment://20260617/uuid1.png', 'attachment://20260617/uuid2.jpg'),
+      )
       // 两个原文链接都保持完整
       expect(out).toContain('![](attachment://20260617/uuid1.png)')
       expect(out).toContain('![](attachment://20260617/uuid2.jpg)')
@@ -474,9 +491,46 @@ describe('formatTaskEvent — XML 格式化', () => {
         author_type: 'human',
         content: '见 ![](attachment://20260617/uuid.png) 再见 ![](attachment://20260617/uuid.png)',
       })
-      const out = formatTaskEvent(event, 'agent-a')
+      const out = formatTaskEvent(
+        event,
+        'agent-a',
+        false,
+        attachmentPaths('attachment://20260617/uuid.png'),
+      )
       const matches = out.match(/attachment:\/\/20260617\/uuid\.png → /g)
       expect(matches).toHaveLength(1)
+    })
+
+    it('同一 ref 在两个 Session 的最终 prompt 中使用各自隔离路径', () => {
+      const ref = 'attachment://20260617/shared.png'
+      const event = makeEvent({
+        type: 'comment',
+        author_id: 'boss',
+        author_type: 'human',
+        content: `![shared](${ref})`,
+      })
+      const first = formatBatch([event], 'agent-a', undefined, undefined, false, {
+        [ref]: '/session-event-cache/session-a/uploads/20260617/shared.png',
+      })
+      const second = formatBatch([event], 'agent-a', undefined, undefined, false, {
+        [ref]: '/session-event-cache/session-b/uploads/20260617/shared.png',
+      })
+      expect(first).toContain('/session-event-cache/session-a/uploads/20260617/shared.png')
+      expect(first).not.toContain('/session-event-cache/session-b/')
+      expect(second).toContain('/session-event-cache/session-b/uploads/20260617/shared.png')
+      expect(second).not.toContain('/session-event-cache/session-a/')
+    })
+
+    it('有 AST attachment ref 但缺少本批 mapping 时 fail closed', () => {
+      const event = makeEvent({
+        type: 'comment',
+        author_id: 'boss',
+        author_type: 'human',
+        content: '![missing](attachment://20260617/missing.png)',
+      })
+      expect(() => formatTaskEvent(event, 'agent-a', false, {})).toThrow(
+        'Missing materialized attachment path',
+      )
     })
 
     it('不含 attachment:// 链接 → 不输出 <attachment-paths> 节点', () => {
@@ -510,7 +564,12 @@ describe('formatTaskEvent — XML 格式化', () => {
         content:
           '示例：\n```ts\nconst u = "attachment://20260630/fake.png"\n```\n真实图：![](attachment://20260630/real.png)',
       })
-      const out = formatTaskEvent(event, 'agent-a')
+      const out = formatTaskEvent(
+        event,
+        'agent-a',
+        false,
+        attachmentPaths('attachment://20260630/real.png'),
+      )
       const node = out.slice(out.indexOf('<attachment-paths>'))
       // 真实图片生成映射
       expect(node).toContain('attachment://20260630/real.png → ')
@@ -526,7 +585,12 @@ describe('formatTaskEvent — XML 格式化', () => {
         content:
           '行内 `attachment://20260630/inline.png`，真实：![](attachment://20260630/real.png)',
       })
-      const out = formatTaskEvent(event, 'agent-a')
+      const out = formatTaskEvent(
+        event,
+        'agent-a',
+        false,
+        attachmentPaths('attachment://20260630/real.png'),
+      )
       const node = out.slice(out.indexOf('<attachment-paths>'))
       expect(node).toContain('attachment://20260630/real.png → ')
       expect(node).not.toContain('inline.png')
@@ -653,7 +717,12 @@ describe('formatTaskEvent — XML 格式化', () => {
         author_type: 'human',
         content: '[@agent-a](mention://agent/agent-a) 看图：![](attachment://20260617/uuid.png)',
       })
-      const out = formatTaskEvent(event, 'agent-a')
+      const out = formatTaskEvent(
+        event,
+        'agent-a',
+        false,
+        attachmentPaths('attachment://20260617/uuid.png'),
+      )
       expect(out).toContain('<attachment-paths>')
       expect(out).toContain('<mention-targets>agent-a(你)</mention-targets>')
     })
@@ -707,7 +776,12 @@ describe('formatTaskEvent — XML 格式化', () => {
         new_stage: 'review',
         content: '截图: ![img](attachment://20260617/uuid.png)',
       })
-      const out = formatTaskEvent(event, 'agent-a')
+      const out = formatTaskEvent(
+        event,
+        'agent-a',
+        false,
+        attachmentPaths('attachment://20260617/uuid.png'),
+      )
       // 原文 markdown 完整
       expect(out).toContain('![img](attachment://20260617/uuid.png)')
       expect(out).not.toContain('(file: ')

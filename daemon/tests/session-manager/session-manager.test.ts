@@ -184,10 +184,12 @@ describe('SessionManager', () => {
 describe('SessionManager runtime observations', () => {
   it('retains an unexpected Runtime terminal until acknowledgement, then returns not_running', async () => {
     const changes: Array<[string, string]> = []
+    const onSessionClosing = vi.fn()
     const manager = new SessionManager({
       prepare: async () => ({ status: () => 'idle', close: async () => undefined }),
       now: () => 456,
       onStatusChanged: (sessionId, status) => changes.push([sessionId, status]),
+      onSessionClosing,
     })
     await manager.ensure({ session_id: 'observed', task_id: 't1', agent_id: 'a1' })
     await manager.waitForBackground('observed')
@@ -200,11 +202,34 @@ describe('SessionManager runtime observations', () => {
       ended_reason: 'runtime_failed',
     })
     expect(changes.at(-1)).toEqual(['observed', 'failed'])
+    expect(onSessionClosing).toHaveBeenCalledOnce()
+    expect(onSessionClosing).toHaveBeenCalledWith('observed')
     manager.acknowledgeStatus('observed', 'failed')
     expect(manager.status(['observed']).sessions[0]).toEqual({
       session_id: 'observed',
       runtime_present: false,
       last_status: 'not_running',
+    })
+  })
+
+  it('closes the catch-up admission gate before failing an active Runtime', async () => {
+    const onSessionClosing = vi.fn()
+    const manager = new SessionManager({
+      prepare: async () => ({ status: () => 'idle' as const, close: async () => undefined }),
+      onSessionClosing,
+      now: () => 456,
+    })
+    await manager.ensure({ session_id: 'failed', task_id: 't1', agent_id: 'a1' })
+    await manager.waitForBackground('failed')
+
+    await manager.failRuntime('failed')
+
+    expect(onSessionClosing).toHaveBeenCalledOnce()
+    expect(onSessionClosing).toHaveBeenCalledWith('failed')
+    expect(manager.status(['failed']).sessions[0]).toMatchObject({
+      runtime_present: false,
+      last_status: 'failed',
+      ended_reason: 'runtime_failed',
     })
   })
 
@@ -258,5 +283,20 @@ describe('SessionManager runtime observations', () => {
       last_status: 'ended',
       ended_reason: reason,
     })
+  })
+})
+
+describe('SessionManager event wake ownership', () => {
+  it('wakes catch-up after prepare and coalesces explicit events-available through its callback', async () => {
+    const wakeEvents = vi.fn()
+    const manager = new SessionManager({
+      prepare: async () => ({ status: () => 'idle', close: async () => undefined }),
+      onEventsAvailable: wakeEvents,
+    })
+    await manager.ensure({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
+    await manager.waitForBackground('s1')
+    expect(wakeEvents).toHaveBeenCalledWith({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
+    expect(manager.eventsAvailable('s1')).toEqual({ accepted: true })
+    expect(wakeEvents).toHaveBeenCalledTimes(2)
   })
 })

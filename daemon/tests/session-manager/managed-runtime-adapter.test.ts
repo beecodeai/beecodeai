@@ -39,6 +39,7 @@ describe('openManagedRuntime', () => {
       createScope: vi.fn(async () => ({}) as never),
       unregisterScope: vi.fn(),
       setRuntimeSessionId: setHint,
+      startEventDriver: vi.fn(),
       request: { session_id: 's1', task_id: 't1', agent_id: 'a1' },
       materialization: {
         context: {
@@ -56,7 +57,7 @@ describe('openManagedRuntime', () => {
       signal: new AbortController().signal,
     })
     expect(reg.registerPlaceholder).toHaveBeenCalledWith('s1')
-    expect(reg.attachTurnQueue).toHaveBeenCalledWith('s1', [])
+    expect(reg.attachTurnQueue).toHaveBeenCalledWith('s1')
     expect(setHint).toHaveBeenCalledWith('s1', 'runtime-2')
     expect(worker.activate).toHaveBeenCalledOnce()
     expect(worker.activate.mock.invocationCallOrder[0]).toBeLessThan(
@@ -85,6 +86,7 @@ describe('openManagedRuntime', () => {
         createScope: vi.fn(async () => ({}) as never),
         unregisterScope: vi.fn(),
         setRuntimeSessionId: setHint,
+        startEventDriver: vi.fn(),
         request: { session_id: 's1', task_id: 't1', agent_id: 'a1' },
         materialization: {
           context: {
@@ -139,6 +141,7 @@ describe('openManagedRuntime', () => {
         createScope: vi.fn(async () => ({}) as never),
         unregisterScope: vi.fn(),
         setRuntimeSessionId: vi.fn(),
+        startEventDriver: vi.fn(),
         request: { session_id: 's1', task_id: 't1', agent_id: 'a1' },
         materialization: {
           context: {
@@ -197,6 +200,7 @@ describe('openManagedRuntime', () => {
         setRuntimeSessionId: vi.fn(() => {
           throw checkpointError
         }),
+        startEventDriver: vi.fn(),
         request: { session_id: 's1', task_id: 't1', agent_id: 'a1' },
         materialization: {
           context: {
@@ -244,6 +248,7 @@ describe('openManagedRuntime', () => {
         createScope: vi.fn(async () => ({}) as never),
         unregisterScope,
         setRuntimeSessionId: vi.fn(),
+        startEventDriver: vi.fn(),
         request: { session_id: 's1', task_id: 't1', agent_id: 'a1' },
         materialization: {
           context: {
@@ -310,6 +315,7 @@ it('converges a managed Worker close failure to failed after the Worker is alrea
         createScope: vi.fn(async () => ({}) as never),
         unregisterScope,
         setRuntimeSessionId: vi.fn(),
+        startEventDriver: vi.fn(),
         request,
         materialization: {
           context: {
@@ -387,6 +393,7 @@ it('exposes managed Worker shutdown failure to explicit stop callers', async () 
     createScope: vi.fn(async () => ({}) as never),
     unregisterScope: vi.fn(),
     setRuntimeSessionId: vi.fn(),
+    startEventDriver: vi.fn(),
     request: { session_id: 's1', task_id: 't1', agent_id: 'a1' },
     materialization: {
       context: {
@@ -512,6 +519,7 @@ it('composes supervisor shutdown failure through Registry and Manager terminal s
         createScope: vi.fn(async () => graph.scope as never),
         unregisterScope: graph.unregisterScope,
         setRuntimeSessionId: vi.fn(),
+        startEventDriver: vi.fn(),
         request,
         materialization: {
           context: {

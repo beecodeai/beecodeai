@@ -244,6 +244,7 @@ describe('consumeEvents — synthetic-prompt watermark', () => {
   let prevEnv: string | undefined
   let dbModule: typeof import('../../src/db/database.js')
   let sessionsModule: typeof import('../../src/db/sessions.js')
+  let checkpointsModule: typeof import('../../src/db/session-checkpoints.js')
   let turnQueueModule: typeof import('../../src/session/turn-queue.js')
   let eventConsumerModule: typeof import('../../src/services/event-consumer.js')
   let taskEventModule: typeof import('../../src/handlers/task-event.js')
@@ -257,6 +258,7 @@ describe('consumeEvents — synthetic-prompt watermark', () => {
 
     dbModule = await import('../../src/db/database.js')
     sessionsModule = await import('../../src/db/sessions.js')
+    checkpointsModule = await import('../../src/db/session-checkpoints.js')
     turnQueueModule = await import('../../src/session/turn-queue.js')
     eventConsumerModule = await import('../../src/services/event-consumer.js')
     taskEventModule = await import('../../src/handlers/task-event.js')
@@ -308,7 +310,10 @@ describe('consumeEvents — synthetic-prompt watermark', () => {
       runtime_type: 'claude',
     })
 
-    const initialWatermark = sessionsModule.getLastConsumedEventId(db, sessionId)
+    const initialWatermark = checkpointsModule.getOrCreateSessionCheckpoint(
+      db,
+      sessionId,
+    ).last_consumed_event_id
 
     const turnQueue = new turnQueueModule.TurnQueue()
     // Push 合成 prompt
@@ -350,7 +355,10 @@ describe('consumeEvents — synthetic-prompt watermark', () => {
     expect(results[0].maxEventId).toBe(initialWatermark)
 
     // commit 后 DB watermark 也不应变化
-    const afterWatermark = sessionsModule.getLastConsumedEventId(db, sessionId)
+    const afterWatermark = checkpointsModule.getOrCreateSessionCheckpoint(
+      db,
+      sessionId,
+    ).last_consumed_event_id
     expect(afterWatermark).toBe(initialWatermark)
   })
 
@@ -391,7 +399,7 @@ describe('consumeEvents — synthetic-prompt watermark', () => {
         created_at: Date.now(),
         content: 'Boss 真实评论',
       },
-      source: 'live',
+      source: 'history',
     })
 
     const gen = eventConsumerModule.consumeEvents({
@@ -430,7 +438,10 @@ describe('consumeEvents — synthetic-prompt watermark', () => {
     expect(results[0].maxEventId).toBeGreaterThan(initialWatermark)
 
     // commit 后水位应推进到 1
-    const afterWatermark = sessionsModule.getLastConsumedEventId(db, sessionId)
+    const afterWatermark = checkpointsModule.getOrCreateSessionCheckpoint(
+      db,
+      sessionId,
+    ).last_consumed_event_id
     expect(afterWatermark).toBe(1)
   })
 
@@ -480,7 +491,10 @@ describe('consumeEvents — synthetic-prompt watermark', () => {
     }
 
     // DB watermark 不变
-    const afterWatermark = sessionsModule.getLastConsumedEventId(db, sessionId)
+    const afterWatermark = checkpointsModule.getOrCreateSessionCheckpoint(
+      db,
+      sessionId,
+    ).last_consumed_event_id
     expect(afterWatermark).toBe(initialWatermark)
   })
 
@@ -517,7 +531,7 @@ describe('consumeEvents — synthetic-prompt watermark', () => {
         created_at: Date.now(),
         content: '第一条评论',
       },
-      source: 'live',
+      source: 'history',
     })
 
     const gen = eventConsumerModule.consumeEvents({
@@ -564,7 +578,7 @@ describe('consumeEvents — synthetic-prompt watermark', () => {
         created_at: Date.now(),
         content: '第二条评论',
       },
-      source: 'live',
+      source: 'history',
     })
     turnQueue.close()
 

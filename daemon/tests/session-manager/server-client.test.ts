@@ -224,3 +224,286 @@ describe('SessionServerClient', () => {
     await expect(client.materializeProvider('s1', 'p1')).rejects.toThrow('Malformed Server error')
   })
 })
+
+describe('SessionServerClient task event catch-up', () => {
+  const event = {
+    id: 7,
+    task_id: 't1',
+    type: 'comment',
+    author_id: null,
+    author_type: 'human',
+    author_task_id: null,
+    created_at: 3,
+    content: 'hello',
+  }
+
+  it('posts only the per-request cursor and strictly accepts a catch-up page', async () => {
+    const request = vi.fn(async () =>
+      json({ events: [event], read_through_event_id: 7, has_more: false }),
+    )
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 'c1',
+      fetch: request,
+    })
+
+    await expect(client.catchUpTaskEvents('s1', 5, 100)).resolves.toEqual({
+      events: [event],
+      read_through_event_id: 7,
+      has_more: false,
+    })
+    expect(request).toHaveBeenCalledOnce()
+    expect(JSON.parse(request.mock.calls[0][1]!.body as string)).toEqual({
+      session_id: 's1',
+      after_event_id: 5,
+      limit: 100,
+    })
+    expect(request.mock.calls[0][0]).toBe(
+      'https://server.example/api/daemon/session/task-events-catch-up',
+    )
+  })
+
+  it('accepts mixed legacy and canonical agents_updated history', async () => {
+    const { content: _content, ...eventBase } = event
+    const legacy = {
+      ...eventBase,
+      id: 6,
+      type: 'agents_updated',
+      added: ['a1'],
+      paused: [],
+      removed: [],
+    }
+    const canonical = {
+      ...eventBase,
+      id: 7,
+      type: 'agents_updated',
+      changes: [{ action: 'assign_agent', agent_id: 'a2' }],
+    }
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 'c1',
+      fetch: async () =>
+        json({ events: [legacy, canonical], read_through_event_id: 7, has_more: false }),
+    })
+    await expect(client.catchUpTaskEvents('s1', 0, 100)).resolves.toMatchObject({
+      events: [legacy, canonical],
+    })
+  })
+
+  it.each([
+    [
+      'unknown page field',
+      { events: [event], read_through_event_id: 7, has_more: false, cursor: 7 },
+    ],
+    [
+      'unknown event type',
+      { events: [{ ...event, type: 'future' }], read_through_event_id: 7, has_more: false },
+    ],
+    [
+      'unknown nested pull request link field',
+      {
+        events: [
+          {
+            ...event,
+            pull_request_links: [
+              {
+                href: 'https://github.com/o/r/pull/1',
+                canonical_url: 'https://github.com/o/r/pull/1',
+                platform: 'github',
+                host: 'github.com',
+                repository_path: 'o/r',
+                number: 1,
+                secret: 'forbidden',
+              },
+            ],
+          },
+        ],
+        read_through_event_id: 7,
+        has_more: false,
+      },
+    ],
+    [
+      'unsafe read-through',
+      { events: [], read_through_event_id: Number.MAX_SAFE_INTEGER + 1, has_more: false },
+    ],
+  ])('fails closed for malformed catch-up response: %s', async (_name, response) => {
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 'c1',
+      fetch: async () => json(response),
+    })
+    await expect(client.catchUpTaskEvents('s1', 0, 100)).rejects.toThrow(
+      'Invalid task event catch-up response',
+    )
+  })
+
+  it.each([
+    [-1, 100],
+    [0, 0],
+    [0, 1001],
+  ])('rejects invalid catch-up request cursor=%s limit=%s before transport', async (after, limit) => {
+    const request = vi.fn()
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 'c1',
+      fetch: request,
+    })
+    await expect(client.catchUpTaskEvents('s1', after, limit)).rejects.toThrow(
+      'Invalid task event catch-up request',
+    )
+    expect(request).not.toHaveBeenCalled()
+  })
+})
+
+describe('SessionServerClient attachment download', () => {
+  it('strictly downloads binary bytes and validates metadata and length headers', async () => {
+    const request = vi.fn(
+      async () =>
+        new Response(Buffer.from('hello'), {
+          status: 200,
+          headers: {
+            'content-type': 'application/octet-stream',
+            'content-length': '5',
+            'x-attachment-filename': 'note.txt',
+            'x-attachment-media-type': 'text/plain',
+          },
+        }),
+    )
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 'c1',
+      fetch: request,
+    })
+
+    await expect(
+      client.downloadAttachment('s1', 'attachment://20260813/note.txt'),
+    ).resolves.toEqual({
+      bytes: Buffer.from('hello'),
+      contentLength: 5,
+      filename: 'note.txt',
+      mediaType: 'text/plain',
+    })
+    expect(JSON.parse(request.mock.calls[0][1]!.body as string)).toEqual({
+      session_id: 's1',
+      attachment_ref: 'attachment://20260813/note.txt',
+    })
+    expect(request.mock.calls[0][0]).toBe('https://server.example/api/daemon/attachment/download')
+  })
+
+  it.each([
+    [
+      'wrong content type',
+      {
+        'content-type': 'application/json',
+        'content-length': '5',
+        'x-attachment-filename': 'note.txt',
+        'x-attachment-media-type': 'text/plain',
+      },
+      'hello',
+    ],
+    [
+      'missing filename',
+      {
+        'content-type': 'application/octet-stream',
+        'content-length': '5',
+        'x-attachment-media-type': 'text/plain',
+      },
+      'hello',
+    ],
+    [
+      'unsafe filename',
+      {
+        'content-type': 'application/octet-stream',
+        'content-length': '5',
+        'x-attachment-filename': '../note.txt',
+        'x-attachment-media-type': 'text/plain',
+      },
+      'hello',
+    ],
+    [
+      'invalid length',
+      {
+        'content-type': 'application/octet-stream',
+        'content-length': '6',
+        'x-attachment-filename': 'note.txt',
+        'x-attachment-media-type': 'text/plain',
+      },
+      'hello',
+    ],
+  ])('fails closed for %s', async (_name, headers, body) => {
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 'c1',
+      fetch: async () => new Response(body, { status: 200, headers }),
+    })
+    await expect(client.downloadAttachment('s1', 'attachment://20260813/note.txt')).rejects.toThrow(
+      'Invalid attachment download response',
+    )
+  })
+
+  it.each([
+    '0x5',
+    '1e3',
+    '+5',
+  ])('rejects non-canonical Content-Length %j', async (contentLength) => {
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 'c1',
+      fetch: async () =>
+        new Response('hello', {
+          status: 200,
+          headers: {
+            'content-type': 'application/octet-stream',
+            'content-length': contentLength,
+            'x-attachment-filename': 'note.txt',
+            'x-attachment-media-type': 'text/plain',
+          },
+        }),
+    })
+    await expect(client.downloadAttachment('s1', 'attachment://20260813/note.txt')).rejects.toThrow(
+      'Invalid attachment download response',
+    )
+  })
+
+  it('rejects whitespace-wrapped Content-Length before numeric conversion', async () => {
+    const body = new Response('hello').body
+    const response = {
+      ok: true,
+      status: 200,
+      body,
+      headers: {
+        get(name: string) {
+          return (
+            (
+              {
+                'content-type': 'application/octet-stream',
+                'content-length': ' 5 ',
+                'x-attachment-filename': 'note.txt',
+                'x-attachment-media-type': 'text/plain',
+              } as Record<string, string>
+            )[name.toLowerCase()] ?? null
+          )
+        },
+      },
+    } as Response
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 'c1',
+      fetch: async () => response,
+    })
+    await expect(client.downloadAttachment('s1', 'attachment://20260813/note.txt')).rejects.toThrow(
+      'Invalid attachment download response',
+    )
+  })
+
+  it('rejects a structured Server error without treating it as binary', async () => {
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 'c1',
+      fetch: async () => json({ code: 'AttachmentNotFound', message: 'missing' }, 404),
+    })
+    await expect(
+      client.downloadAttachment('s1', 'attachment://20260813/missing.txt'),
+    ).rejects.toThrow('Server request rejected: AttachmentNotFound')
+  })
+})

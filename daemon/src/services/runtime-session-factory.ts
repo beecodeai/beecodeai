@@ -6,7 +6,7 @@
  *   启动 driver 循环: consumeEvents → session.prompt() → accepted → commit 水位。
  *
  * prompt() 取代了构造期 input 参数，consumeEvents 的全部逻辑原样保留
- * （批量合并/自回声过滤/水位延迟提交/首批 buildFirstPrompt）。
+ * （批量合并/本地 checkpoint 延迟提交/首批 buildFirstPrompt）。
  */
 
 import type { DrizzleDb } from '../db/database'
@@ -165,14 +165,13 @@ export async function createRuntimeSession(opts: RuntimeSessionCreateOpts): Prom
     runtimeSession: scopedSession,
     runtimeType,
     firstPromptContext,
-    initialEvents: [],
   })
 
   startDriver(registry, sessionId, agentId, turnQueue, firstPromptContext, entry.session, true)
   return []
 }
 
-function startDriver(
+export function startDriver(
   registry: SessionRegistry,
   sessionId: string,
   agentId: string,
@@ -180,14 +179,23 @@ function startDriver(
   firstPromptContext: FirstPromptContext,
   session: RuntimeSessionHandle,
   writeUserPrompt: boolean,
+  onCommitted?: (maxEventId: number) => void,
+  onFailure?: (error: unknown) => void | Promise<void>,
 ): void {
-  const promptStream = consumeEvents({ sessionId, agentId, turnQueue, firstPromptContext })
+  const promptStream = consumeEvents({
+    sessionId,
+    agentId,
+    turnQueue,
+    firstPromptContext,
+    onCommitted,
+  })
   const driverHandle = startPromptDriver(
     promptStream,
     session,
     sessionId,
     registry,
     writeUserPrompt,
+    onFailure,
   )
   registry.setPromptDriver(sessionId, driverHandle)
   void driverHandle.done.catch(async (err) => {
@@ -218,6 +226,7 @@ export function startPromptDriver(
   sessionId: string,
   registry: SessionRegistry,
   writeUserPrompt = true,
+  onFailure?: (error: unknown) => void | Promise<void>,
 ): PromptDriverHandle {
   let cancelled = false
   const abort = new AbortController()
@@ -236,18 +245,27 @@ export function startPromptDriver(
           registry.markTurnRunning(sessionId)
         }
 
-        // dropped → session 在关闭/死亡，不 commit（消息可 resume 重读）
-        if (result.disposition === 'dropped') continue
+        // dropped 仍未被 Runtime 接受。必须 fail closed，避免 generator 的内存水位和
+        // admission ledger 让后续 Event 越过这个未 commit batch；恢复时从 durable cursor 重投。
+        if (result.disposition === 'dropped') {
+          const error = new Error(`prompt() dropped before acceptance: ${result.reason}`)
+          registry.markSessionFailed(sessionId, error.message, error)
+          await onFailure?.(error)
+          return
+        }
 
         // failed → 标记 session failed，通知 registry 清理
         if (result.disposition === 'failed') {
-          registry.markSessionFailed(sessionId, `prompt() failed: ${result.reason}`)
+          const error = new Error(`prompt() failed: ${result.reason}`)
+          registry.markSessionFailed(sessionId, error.message, error)
+          await onFailure?.(error)
           return
         }
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       registry.markSessionFailed(sessionId, `driver error: ${message}`, err)
+      await onFailure?.(err)
     }
   })()
 

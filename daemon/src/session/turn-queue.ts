@@ -4,12 +4,16 @@ import type { TaskEvent } from '../schemas/task-events'
  * TurnQueue 元素类型 — 支持两种投递来源。
  *
  * - task-event：DB 真实事件
- *   - 'history'：DB 历史回放（attachTurnQueue 从 listTaskEvents 加载）→ 不过滤自己的事件
- *   - 'live'：实时 push（Coordinator → registry.enqueue）→ 需防回声死循环
+ *   - 'history'：中心 Event Log catch-up 经附件整批物化后 admission
  * - synthetic-prompt：系统合成提醒（如 reply-reminder），不参与 DB 水位推进
  */
 export type QueuedTaskEvent =
-  | { kind: 'task-event'; event: TaskEvent; source: 'live' | 'history' }
+  | {
+      kind: 'task-event'
+      event: TaskEvent
+      source: 'history'
+      attachmentPaths?: Readonly<Record<string, string>>
+    }
   | {
       kind: 'synthetic-prompt'
       text: string
@@ -35,6 +39,15 @@ export class TurnQueue<E> {
   private readonly queue: E[] = []
   private resolveNext: (() => void) | null = null
   private closed = false
+
+  pushBatch(items: readonly E[]): void {
+    if (this.closed) throw new Error('TurnQueue is closed')
+    if (items.length === 0) return
+    this.queue.push(...items)
+    const r = this.resolveNext
+    this.resolveNext = null
+    r?.()
+  }
 
   push(item: E): void {
     if (this.closed) {

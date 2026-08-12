@@ -152,7 +152,7 @@ describe('RuntimeSessionHandle local factory → registry integration', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     const turnQueue = new TurnQueue<QueuedTaskEvent>()
     registry.registerPlaceholder(`s-${runtimeType}`)
-    registry.attachTurnQueue(`s-${runtimeType}`, [])
+    registry.attachTurnQueue(`s-${runtimeType}`)
     await createRuntimeSession({
       registry,
       sessionId: `s-${runtimeType}`,
@@ -212,7 +212,7 @@ describe('RuntimeSessionHandle local factory → registry integration', () => {
 
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     registry.registerPlaceholder('s-kimi')
-    registry.attachTurnQueue('s-kimi', [])
+    registry.attachTurnQueue('s-kimi')
     await createRuntimeSession({
       registry,
       sessionId: 's-kimi',
@@ -259,7 +259,7 @@ describe('RuntimeSessionHandle local factory → registry integration', () => {
 
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     registry.registerPlaceholder('s-opencode')
-    registry.attachTurnQueue('s-opencode', [])
+    registry.attachTurnQueue('s-opencode')
     await createRuntimeSession({
       registry,
       sessionId: 's-opencode',
@@ -315,7 +315,7 @@ describe('RuntimeSessionHandle local factory → registry integration', () => {
 
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     registry.registerPlaceholder('s-goose')
-    registry.attachTurnQueue('s-goose', [])
+    registry.attachTurnQueue('s-goose')
     await createRuntimeSession({
       registry,
       sessionId: 's-goose',
@@ -377,7 +377,7 @@ describe('RuntimeSessionHandle local factory → registry integration', () => {
 
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     registry.registerPlaceholder('s-pi')
-    registry.attachTurnQueue('s-pi', [])
+    registry.attachTurnQueue('s-pi')
     vi.spyOn(registry, 'openWorkerSession').mockImplementation(() => {
       throw new Error('readonly projection failed')
     })

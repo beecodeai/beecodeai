@@ -43,6 +43,8 @@ export interface SessionManagerOptions {
   prepare(request: EnsureSessionRequest, signal: AbortSignal): Promise<PreparedRuntime>
   now?: () => number
   onStatusChanged?(sessionId: string, status: PublicSessionStatus): void
+  onEventsAvailable?(request: EnsureSessionRequest): void
+  onSessionClosing?(sessionId: string): void
 }
 
 export class SessionManager {
@@ -51,11 +53,15 @@ export class SessionManager {
   private readonly now: () => number
   private accepting = true
   private readonly onStatusChanged: NonNullable<SessionManagerOptions['onStatusChanged']>
+  private readonly onEventsAvailable: NonNullable<SessionManagerOptions['onEventsAvailable']>
+  private readonly onSessionClosing: NonNullable<SessionManagerOptions['onSessionClosing']>
 
   constructor(options: SessionManagerOptions) {
     this.prepare = options.prepare
     this.now = options.now ?? Date.now
     this.onStatusChanged = options.onStatusChanged ?? (() => undefined)
+    this.onEventsAvailable = options.onEventsAvailable ?? (() => undefined)
+    this.onSessionClosing = options.onSessionClosing ?? (() => undefined)
   }
 
   async ensure(
@@ -92,12 +98,25 @@ export class SessionManager {
     return { status: 'accepted', last_status: 'preparing' }
   }
 
+  eventsAvailable(sessionId: string): { accepted: true } {
+    const entry = this.entries.get(sessionId)
+    if (!entry || (entry.state !== 'preparing' && entry.state !== 'active'))
+      throw new RpcError('SessionNotFound', `Session ${sessionId} is not available`)
+    this.onEventsAvailable({
+      session_id: entry.session_id,
+      task_id: entry.task_id,
+      agent_id: entry.agent_id,
+    })
+    return { accepted: true }
+  }
+
   stop(request: StopSessionRequest): Promise<{ status: 'stopped' | 'already_stopped' }> {
     const entry = this.entries.get(request.session_id)
     if (!entry) return Promise.resolve({ status: 'already_stopped' })
     if (entry.state === 'terminal') return Promise.resolve({ status: 'already_stopped' })
     if (entry.stopPromise) return entry.stopPromise
     entry.state = 'stopping'
+    this.onSessionClosing(entry.session_id)
     entry.abort.abort()
     const stopping = this.performStop(entry, request.reason)
     entry.stopPromise = stopping
@@ -116,6 +135,7 @@ export class SessionManager {
   observeRuntimeTerminal(sessionId: string, _reason: string, failed = false): void {
     const entry = this.entries.get(sessionId)
     if (!entry || entry.state === 'terminal' || entry.state === 'stopping') return
+    this.onSessionClosing(entry.session_id)
     entry.runtime = null
     entry.state = 'terminal'
     entry.terminal = {
@@ -132,6 +152,7 @@ export class SessionManager {
     if (entry.state === 'stopping' && entry.stoppingTerminal !== 'failed') return
     entry.state = 'stopping'
     entry.stoppingTerminal = 'failed'
+    this.onSessionClosing(entry.session_id)
     entry.abort.abort()
     await entry.background
     if (entry.runtime) await entry.runtime.close('runtime_failed')
@@ -211,6 +232,11 @@ export class SessionManager {
       entry.runtime = runtime
       entry.state = 'active'
       this.onStatusChanged(entry.session_id, runtime.status())
+      this.onEventsAvailable({
+        session_id: entry.session_id,
+        task_id: entry.task_id,
+        agent_id: entry.agent_id,
+      })
     } catch {
       if (entry.state === 'stopping' && signal.aborted) return
       entry.state = 'terminal'

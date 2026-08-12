@@ -151,7 +151,7 @@ describe('openAgentSessionSlot', () => {
   it('DB active session with registry entry → returns session, no extra action', async () => {
     // 注册占位 + attach turnQueue 模拟活跃 session
     reg.registerPlaceholder('s-active')
-    reg.attachTurnQueue('s-active', [])
+    reg.attachTurnQueue('s-active')
 
     mockListSessions.mockReturnValue([makeSessionRow({ id: 's-active' })])
 

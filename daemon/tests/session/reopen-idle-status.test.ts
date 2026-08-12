@@ -35,17 +35,6 @@ function makeMockRuntimeSession(): IRuntimeSession {
   } as any
 }
 
-const COMMENT_EVENT = {
-  id: 100,
-  task_id: 'task1',
-  type: 'comment',
-  author_id: 'boss',
-  author_type: 'human',
-  author_task_id: null,
-  created_at: 1000,
-  content: 'hello agent',
-} as never
-
 describe('reopen session 后状态变化', () => {
   it('正常流程：openSession → idle → markTurnRunning → turn-running', async () => {
     const statuses: string[] = []
@@ -57,7 +46,7 @@ describe('reopen session 后状态变化', () => {
     // 模拟 doOpen 中的 attachTurnQueue + openSession
     registry.registerPlaceholder('s1')
     registry.get('s1')!.status = 'opening' // openSessionRuntime 设置
-    registry.attachTurnQueue('s1', [COMMENT_EVENT])
+    registry.attachTurnQueue('s1')
 
     // registry.openSession → startSession → entry.status = 'idle'
     registry.openSession({
@@ -88,7 +77,7 @@ describe('reopen session 后状态变化', () => {
 
     registry.registerPlaceholder('s1')
     registry.get('s1')!.status = 'opening'
-    registry.attachTurnQueue('s1', [COMMENT_EVENT])
+    registry.attachTurnQueue('s1')
 
     // 模拟 SDK 在 openSession 之前就开始消费 prompt（query() 立即启动 subprocess）
     // 此时 entry.status = 'opening'
@@ -116,7 +105,7 @@ describe('reopen session 后状态变化', () => {
   it('markTurnRunning 从 preparing → turn-running 也应该工作', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     registry.registerPlaceholder('s1')
-    registry.attachTurnQueue('s1', [COMMENT_EVENT])
+    registry.attachTurnQueue('s1')
     // status 仍然是 'preparing'
 
     registry.markTurnRunning('s1')

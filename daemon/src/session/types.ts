@@ -6,7 +6,6 @@
  */
 
 import type { RuntimeSessionHandle } from '../runtime/interface'
-import type { TaskEvent } from '../schemas/task-events'
 import type { FirstPromptContext } from '../services/event-first-prompt'
 import type { SessionStreamBuffer } from './buffer'
 import type {
@@ -144,7 +143,6 @@ export interface OpenSessionArgs {
   agentId?: string
   taskId?: string
   firstPromptContext?: FirstPromptContext
-  initialEvents?: TaskEvent[]
 }
 
 export interface OpenWorkerSessionArgs {

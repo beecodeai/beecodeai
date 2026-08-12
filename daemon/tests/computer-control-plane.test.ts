@@ -22,15 +22,18 @@ describe('ComputerControlPlane', () => {
       listen_port: 19628,
     })
     const client = vi.fn(async () => ({ kind: 'success' as const, computer_id: 'c1' }))
+    const onRegistered = vi.fn()
     const plane = new ComputerControlPlane({
       configPath: path,
       client,
       stopRuntimes: async () => [],
+      onRegistered,
     })
     await plane.start()
     expect(client).not.toHaveBeenCalled()
     plane.listenerReady(19628)
     await waitFor(() => plane.snapshot().register.state === 'registered')
+    expect(onRegistered).toHaveBeenCalledOnce()
     expect(plane.snapshot()).toMatchObject({
       configuration: { valid: true, generation: 1, computer_id: 'c1' },
       register: { state: 'registered' },

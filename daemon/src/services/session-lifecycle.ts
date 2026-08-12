@@ -15,13 +15,11 @@ import {
   abandonSession,
   closeSession,
   createSession,
-  getLastConsumedEventId,
   getSession,
   openSession as openSessionDb,
 } from '../db/sessions'
 import { getTask } from '../db/tasks'
 import { broadcastSessionCreated, broadcastSessionUpdated } from '../handlers/broadcast'
-import { listTaskEvents } from '../handlers/task-event-query'
 import { isManagedRuntimeType } from '../runtime/managed-runtime-manifest'
 import {
   BUILTIN_MODEL_RUNTIME_TYPES,
@@ -270,14 +268,9 @@ async function doOpen(
     }
   }
 
-  // 拉历史事件（新建 session 从头拉，恢复 session 从消费点之后拉）
-  const lastConsumedId = getLastConsumedEventId(db, sessionId)
-  const initialEvents = listTaskEvents(session.task_id, lastConsumedId)
-
-  // ★ 早挂 turnQueue（紧跟 listTaskEvents 的同步原子段）：让 turnQueue 在后续 async
-  //   SDK 构建（runtime.createSession）之前就绑定到 entry，
-  //   Coordinator 才能立即 enqueue，消除 opening 丢事件窗口。
-  const turnQueue = registry.attachTurnQueue(sessionId, initialEvents)
+  // Task Event content is admitted only by the per-Session catch-up coordinator after
+  // strict page validation and whole-batch attachment materialization.
+  const turnQueue = registry.attachTurnQueue(sessionId)
 
   // Runtime 路由 + resume 判断
   const runtimeManager: RuntimeManager = getRuntimeManager()

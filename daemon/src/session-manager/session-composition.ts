@@ -3,12 +3,16 @@ import { join } from 'node:path'
 import type { ComputerConfig } from '../computer/config'
 import type { DrizzleDb } from '../db/database'
 import {
+  getOrCreateSessionCheckpoint,
   getSessionCheckpoint,
   resetSessionCheckpointForFreshExecution,
   setRuntimeSessionId,
 } from '../db/session-checkpoints'
+import { getBeecodeaiDir } from '../env-config'
 import { getResourceGuard } from '../resources/resource-guard-singleton'
 import { createRuntimeWorkerSession } from '../runtime/worker/runtime-worker-factory'
+import type { FirstPromptContext } from '../services/event-first-prompt'
+import { startDriver } from '../services/runtime-session-factory'
 import { taskSessionsDir } from '../services/task-paths'
 import {
   prepareLocalPath,
@@ -17,6 +21,8 @@ import {
   resolveSubdir,
 } from '../services/workdir'
 import type { SessionRegistry } from '../session/registry'
+import { SessionAttachmentMaterializer } from './attachment-materializer'
+import { EventAdmissionCoordinator } from './event-admission-coordinator'
 import { openManagedRuntime } from './managed-runtime-adapter'
 import { SessionServerClient } from './server-client'
 import { SessionManager } from './session-manager'
@@ -89,8 +95,26 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     materializeProvider: (sessionId: string, providerId: string) =>
       configuredClient(options).materializeProvider(sessionId, providerId),
   }
+  const attachmentMaterializer = new SessionAttachmentMaterializer({
+    root: join(getBeecodeaiDir(), 'session-event-cache'),
+    download: (sessionId, attachmentRef) =>
+      configuredClient(options).downloadAttachment(sessionId, attachmentRef),
+  })
+  const coordinator = new EventAdmissionCoordinator({
+    persistedCursor: (sessionId) =>
+      getOrCreateSessionCheckpoint(options.db, sessionId).last_consumed_event_id,
+    fetchPage: ({ session_id, afterEventId }) =>
+      configuredClient(options).catchUpTaskEvents(session_id, afterEventId, 100),
+    materialize: (sessionId, refs) => attachmentMaterializer.materialize(sessionId, refs),
+    uploadsRoot: (sessionId) =>
+      join(getBeecodeaiDir(), 'session-event-cache', sessionId, 'uploads'),
+    queueForSession: (sessionId) => options.registry.get(sessionId)?.turnQueue,
+    onError: (sessionId, error) =>
+      console.error(`[event-catch-up] session ${sessionId} failed:`, error),
+  })
   let notifier!: StatusNotifier
-  const manager = new SessionManager({
+  let manager!: SessionManager
+  manager = new SessionManager({
     prepare: createSessionPrepare({
       server,
       preflight: (request) => resumableRuntimeId(options, request.session_id, request.task_id),
@@ -109,6 +133,37 @@ export function createSessionComposition(options: SessionCompositionOptions): {
           unregisterScope: (sessionId) => guard.unregisterScope(sessionId),
           setRuntimeSessionId: (sessionId, nextRuntimeSessionId) =>
             setRuntimeSessionId(options.db, sessionId, nextRuntimeSessionId),
+          startEventDriver: (sessionId, turnQueue, session) => {
+            const context = materialization.context
+            const firstPromptContext: FirstPromptContext = {
+              task: {
+                id: context.task.id,
+                title: context.task.title,
+                description: context.task.description || undefined,
+                workflow_stage: context.task.workflow_stage,
+                privileged_mode: context.task.privileged_mode,
+                is_recurring: context.task.is_recurring,
+                recurrence_rule: context.task.recurrence_rule,
+                executor_agent_id: context.task.executor_agent_id,
+                reviewer_agent_id: context.task.reviewer_agent_id,
+              },
+              repoCredentialIds: context.repo.credential_ids,
+              taskCredentialIds: context.task.credential_ids,
+              taskReferencedRepoIds: context.task.referenced_repo_ids,
+              isResume: runtimeSessionId !== null,
+            }
+            startDriver(
+              options.registry,
+              sessionId,
+              request.agent_id,
+              turnQueue,
+              firstPromptContext,
+              session,
+              false,
+              (maxEventId) => coordinator.committed(sessionId, maxEventId),
+              () => manager.failRuntime(sessionId),
+            )
+          },
           request,
           materialization,
           workdir,
@@ -119,6 +174,8 @@ export function createSessionComposition(options: SessionCompositionOptions): {
       },
     }),
     onStatusChanged: (sessionId, status) => notifier.changed(sessionId, status),
+    onEventsAvailable: (request) => coordinator.wake(request),
+    onSessionClosing: (sessionId) => void coordinator.close(sessionId),
   })
   notifier = new StatusNotifier({
     send: (sessionId) => configuredClient(options).notifyStatusChanged(sessionId),
