@@ -18,24 +18,28 @@ async function navigateInApp(page, path) {
 }
 
 async function getAndroidTapGeometry(locator) {
-  await locator.evaluate((element) => {
-    for (const ancestor of [element, ...element.querySelectorAll('*')]) {
-      if (ancestor.getAnimations().length > 0) {
-        throw new Error('Android tap target still has an active animation')
-      }
-    }
-    const sheet = element.closest('[role="dialog"]')?.firstElementChild
-    if (!(sheet instanceof HTMLElement)) throw new Error('Android tap target has no picker sheet')
-    sheet.style.transition = 'none'
-    sheet.style.transform = 'none'
-  })
   const geometry = await locator.evaluate((element) => {
     const rect = element.getBoundingClientRect()
+    const sheet = element.closest('[role="dialog"]')?.firstElementChild
+    if (!(sheet instanceof HTMLElement)) throw new Error('Android tap target has no picker sheet')
+    const optionStyle = getComputedStyle(element)
+    const sheetStyle = getComputedStyle(sheet)
     return {
       rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
       viewport: { width: innerWidth, height: innerHeight },
+      transitions: {
+        optionDuration: optionStyle.transitionDuration,
+        sheetDuration: sheetStyle.transitionDuration,
+        optionAnimation: optionStyle.animationDuration,
+        sheetAnimation: sheetStyle.animationDuration,
+      },
     }
   })
+  const { transitions } = geometry
+  const disabledDurations = new Set(['0s', '0ms'])
+  if (Object.values(transitions).some((duration) => !disabledDurations.has(duration))) {
+    throw new Error(`Android QA motion suppression failed: ${JSON.stringify(transitions)}`)
+  }
   const { rect, viewport } = geometry
   const locatorCenter = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
   for (const [label, value] of Object.entries({
@@ -226,7 +230,9 @@ async function runQATest() {
     }
     const targetPage = await targetWebviews[0].page()
     console.log(`  Found WebView: ${targetPage.url()}`)
-    await targetPage.emulateMedia({ reducedMotion: 'reduce' })
+    await targetPage.addStyleTag({
+      content: '*,*::before,*::after { transition: none !important; animation: none !important; }',
+    })
     results.passed.push('WebView connection')
 
     // Set up console monitoring
