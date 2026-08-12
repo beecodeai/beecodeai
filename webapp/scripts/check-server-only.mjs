@@ -43,6 +43,8 @@ const transportAllow = new Set([
   'tests/helpers/fake-relay-ws.ts',
   'tests/unit/lib/sdk/computer.test.ts',
   'tests/unit/lib/sdk/http-transport-upload.test.ts',
+  // Acceptance fake Server contract test probes only its local test process.
+  'tests/unit/scripts/fake-computer-server.test.ts',
   'tests/unit/lib/sdk/ws-transport.test.ts',
   'tests/unit/services/session-relay-ws.acceptance.test.ts',
   // These strings are user-authored Agent delivery scripts executed by Server, not Webapp transport.
