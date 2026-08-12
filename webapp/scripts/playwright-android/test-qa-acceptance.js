@@ -161,6 +161,8 @@ async function runQATest() {
     await targetPage.getByText('用量分析', { exact: true }).click()
     await targetPage.waitForURL(/\/usage/)
     await targetPage.getByRole('button', { name: '选择电脑' }).click()
+    await targetPage.getByText('BPR 5 验收电脑', { exact: true }).click()
+    await targetPage.getByRole('button', { name: 'BPR 5 验收电脑' }).waitFor({ state: 'visible' })
     const usageRequest = targetPage.waitForRequest((request) => {
       if (!request.url().endsWith('/api/usage/generate')) return false
       try {
@@ -169,7 +171,7 @@ async function runQATest() {
         return false
       }
     })
-    await targetPage.getByText('BPR 5 验收电脑', { exact: true }).click()
+    await targetPage.getByRole('button', { name: '生成' }).click()
     await usageRequest
     await targetPage.getByText('BPR 5 APK 验收', { exact: true }).waitFor({ state: 'visible' })
     results.passed.push('Profile -> Usage with target Computer identity')
