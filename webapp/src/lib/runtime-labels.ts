@@ -1,7 +1,7 @@
 /**
  * Runtime Type → 显示名称工具函数
  *
- * runtime 元数据由 daemon/info API 下发（useDaemonStore）。
+ * runtime 元数据由 Server 的 Computer runtime_info API 下发。
  * 本模块仅提供纯函数，不维护硬编码映射表。
  */
 

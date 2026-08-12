@@ -8,17 +8,17 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "lint": "biome check src/ tests/",
+    "lint": "biome check src/ tests/ && npm run check:server-only",
     "lint:fix": "biome check --write src/ tests/",
     "format": "biome format --write src/ tests/",
     "preview": "vite preview",
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:integration": "vitest run --config vitest.integration.config.ts",
-    "test:e2e": "npm --prefix ../daemon run acceptance:webapp-e2e --",
+    "test:e2e": "npm run build && node tests/e2e/run-computer-e2e.mjs",
     "check:zustand": "node scripts/check-zustand-selectors.mjs",
-    "postinstall": "ln -sf ../../.husky/pre-commit ../.git/hooks/pre-commit && ln -sf ../../.husky/commit-msg ../.git/hooks/commit-msg"
+    "postinstall": "ln -sf ../../.husky/pre-commit ../.git/hooks/pre-commit && ln -sf ../../.husky/commit-msg ../.git/hooks/commit-msg",
+    "check:server-only": "node scripts/check-server-only.mjs"
   },
   "dependencies": {
     "@capacitor-community/bluetooth-le": "^8.2.0",

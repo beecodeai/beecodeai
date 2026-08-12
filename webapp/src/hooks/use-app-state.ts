@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ensureConnected, getClient, initClient } from '@/services/agent-client'
+import { getClient, initClient } from '@/services/agent-client'
 import { useComputerStore } from '@/services/computer-store'
 import { getServerUrl } from '@/services/server-url'
 
@@ -28,9 +28,6 @@ export function useAppState(): AppState {
       if (!client) throw new Error('Server client 初始化失败')
       await client.server.health()
       await useComputerStore.getState().fetchComputers()
-      void ensureConnected().catch((cause) =>
-        console.warn('[App] Server WebSocket unavailable', cause),
-      )
       setStatus('ready')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '初始化失败')
