@@ -165,6 +165,7 @@ async function openRelay(
     await send(ws, errorFrame('subscribe-response', requestId, code, message))
     return
   }
+  if (controller.signal.aborted) return
   if (!response.ok) {
     let body: unknown
     try {
@@ -184,6 +185,7 @@ async function openRelay(
     )
     return
   }
+  if (controller.signal.aborted) return
   if (
     !response.headers.get('content-type')?.toLowerCase().startsWith('text/event-stream') ||
     !response.body
