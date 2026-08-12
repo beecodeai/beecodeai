@@ -110,7 +110,7 @@ export class SessionManager {
     this.onStatusChanged(sessionId, status)
   }
 
-  observeRuntimeTerminal(sessionId: string, reason: string, failed = false): void {
+  observeRuntimeTerminal(sessionId: string, _reason: string, failed = false): void {
     const entry = this.entries.get(sessionId)
     if (!entry || entry.state === 'terminal' || entry.state === 'stopping') return
     entry.runtime = null
@@ -118,9 +118,26 @@ export class SessionManager {
     entry.terminal = {
       last_status: failed ? 'failed' : 'ended',
       ended_at: this.now(),
-      ended_reason: reason,
+      ended_reason: failed ? 'runtime_failed' : 'runtime_ended',
     }
     this.onStatusChanged(sessionId, entry.terminal.last_status)
+  }
+
+  async failRuntime(sessionId: string): Promise<void> {
+    const entry = this.entries.get(sessionId)
+    if (!entry || entry.state === 'terminal' || entry.state === 'stopping') return
+    entry.state = 'stopping'
+    entry.abort.abort()
+    await entry.background
+    if (entry.runtime) await entry.runtime.close('runtime_failed')
+    entry.runtime = null
+    entry.state = 'terminal'
+    entry.terminal = {
+      last_status: 'failed',
+      ended_at: this.now(),
+      ended_reason: 'runtime_failed',
+    }
+    this.onStatusChanged(sessionId, 'failed')
   }
 
   status(sessionIds: string[]): {

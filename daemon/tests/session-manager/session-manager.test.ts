@@ -197,7 +197,7 @@ describe('SessionManager runtime observations', () => {
       runtime_present: false,
       last_status: 'failed',
       ended_at: 456,
-      ended_reason: 'RUNTIME_WORKER_EXITED',
+      ended_reason: 'runtime_failed',
     })
     expect(changes.at(-1)).toEqual(['observed', 'failed'])
     manager.acknowledgeStatus('observed', 'failed')
