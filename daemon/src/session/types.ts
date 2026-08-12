@@ -26,6 +26,7 @@ export type SessionCloseCause =
   | 'resource_killed'
   | 'stalled'
   | 'daemon_shutdown'
+  | 'computer_deleted'
 
 export interface SessionCloseInfo {
   closeCause: SessionCloseCause

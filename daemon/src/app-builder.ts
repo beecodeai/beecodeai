@@ -15,6 +15,8 @@ import { join } from 'node:path'
 import type { Context as HonoContext } from 'hono'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
+import type { ComputerConfigSnapshot } from './computer/config-store'
+import type { RegisterSnapshot } from './computer/register-controller'
 import { getBeecodeaiDir, getEnv } from './env-config'
 import { errorMessage } from './error-utils'
 import type { ErrorCodeValue } from './errors'
@@ -80,6 +82,10 @@ export interface AppDeps {
   pkg: { version: string; dependencies: Record<string, string> }
   /** 可选：获取 ResourceMonitor PSI 健康状态（monitor 未启动时不传） */
   getResourceMonitorHealth?: () => PsiHealth | null
+  getComputerControlStatus?: () => {
+    configuration: ComputerConfigSnapshot
+    register: RegisterSnapshot
+  }
 }
 
 function buildErrorBody(code: ErrorCodeValue, message: string, data?: unknown): unknown {
@@ -118,6 +124,8 @@ export function buildApp(deps: AppDeps): Hono {
       active_queries: registry.activeCount,
       env: getEnv(),
     }
+    const computerControl = deps.getComputerControlStatus?.()
+    if (computerControl) body.computer_control = computerControl
     const health = deps.getResourceMonitorHealth?.()
     if (health) {
       body.resource_monitor = { psi: health }
@@ -192,22 +200,22 @@ export function buildApp(deps: AppDeps): Hono {
     }
   })
 
-  // /api/:module/:action — 通用 RPC 分发
-  const handleRpcRoute = async (c: HonoContext) => {
-    return dispatchRpc(c, registry, router)
+  // /api RPC routes
+  const handleRpcRoute = async (c: HonoContext) => dispatchRpc(c, registry, router)
+  const handleMethodNotAllowed = (c: HonoContext) => {
+    const requestId = c.req.raw.headers.get('X-Request-Id') ?? randomUUID()
+    const start = Date.now()
+    const path = new URL(c.req.url).pathname
+    logHttpIn(requestId, c.req.method, path, null, getClientIp(c.req.raw))
+    const body = buildErrorBody('MethodNotAllowed', 'Method not allowed')
+    logHttpOut(requestId, 405, Date.now() - start, body)
+    return c.json(body, 405, { 'X-Request-Id': requestId, Allow: 'POST' })
   }
   app.post('/api/:module/:action', handleRpcRoute)
-  // 405 for non-POST on the same path
+  app.post('/api/:scope/:module/:action', handleRpcRoute)
   for (const verb of ['get', 'put', 'delete', 'patch'] as const) {
-    app[verb]('/api/:module/:action', (c) => {
-      const requestId = c.req.raw.headers.get('X-Request-Id') ?? randomUUID()
-      const start = Date.now()
-      const path = new URL(c.req.url).pathname
-      logHttpIn(requestId, c.req.method, path, null, getClientIp(c.req.raw))
-      const body = buildErrorBody('MethodNotAllowed', 'Method not allowed')
-      logHttpOut(requestId, 405, Date.now() - start, body)
-      return c.json(body, 405, { 'X-Request-Id': requestId, Allow: 'POST' })
-    })
+    app[verb]('/api/:module/:action', handleMethodNotAllowed)
+    app[verb]('/api/:scope/:module/:action', handleMethodNotAllowed)
   }
 
   app.notFound((c) => {
@@ -246,9 +254,10 @@ async function dispatchRpc(
   router: Router,
 ): Promise<Response> {
   const start = Date.now()
+  const scope = c.req.param('scope')
   const moduleName = c.req.param('module') ?? ''
   const action = c.req.param('action') ?? ''
-  const method = `${moduleName}/${action}`
+  const method = scope ? `${scope}/${moduleName}/${action}` : `${moduleName}/${action}`
   const requestId = c.req.raw.headers.get('X-Request-Id') ?? randomUUID()
   const path = new URL(c.req.url).pathname
   const clientIp = getClientIp(c.req.raw)

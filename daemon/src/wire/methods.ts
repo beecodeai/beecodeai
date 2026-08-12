@@ -9,6 +9,7 @@ export const Methods = {
     ping: 'daemon/ping',
     info: 'daemon/info',
     resource: 'daemon/resource',
+    computerHealth: 'daemon/computer/health',
   },
   modelProvider: {
     list: 'model-provider/list',

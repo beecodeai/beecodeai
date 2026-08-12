@@ -15,6 +15,11 @@ function harness(overrides: Partial<DaemonLifecycleDependencies> = {}) {
       stopKeepalive: vi.fn(() => calls.push('keepalive:stop')),
       stop: vi.fn(async () => calls.push('transport:stop')),
     },
+    computerControl: {
+      start: vi.fn(async () => calls.push('computer:start')),
+      listenerReady: vi.fn((port) => calls.push(`computer:ready:${port}`)),
+      stop: vi.fn(async () => calls.push('computer:stop')),
+    },
     runtimeHost: {
       setDaemonBaseUrl: vi.fn((port) => calls.push(`runtime:url:${port}`)),
       prepareResources: vi.fn(async () => calls.push('runtime:prepare')),
@@ -43,14 +48,17 @@ describe('Daemon lifecycle', () => {
 
     expect(calls).toEqual([
       'db:start',
+      'computer:start',
       'transport:start',
       'runtime:url:19628',
+      'computer:ready:19628',
       'keepalive:start',
       'runtime:prepare',
       'legacy:restore',
       'legacy:schedulers:start',
       'legacy:cleaners:start',
       'runtime:monitor:start',
+      'computer:stop',
       'keepalive:stop',
       'legacy:schedulers:stop',
       'legacy:cleaners:stop',
@@ -70,14 +78,17 @@ describe('Daemon lifecycle', () => {
 
     expect(calls).toEqual([
       'db:start',
+      'computer:start',
       'transport:start',
       'runtime:url:19628',
+      'computer:ready:19628',
       'keepalive:start',
       'runtime:prepare',
       'legacy:restore',
       'legacy:schedulers:start',
       'legacy:cleaners:start',
       'runtime:monitor:start',
+      'computer:stop',
       'keepalive:stop',
       'legacy:schedulers:stop',
       'legacy:cleaners:stop',
@@ -110,7 +121,14 @@ describe('Daemon lifecycle', () => {
     const daemon = new DaemonLifecycle(dependencies)
 
     await expect(daemon.start()).rejects.toBe(listenError)
-    expect(calls).toEqual(['db:start', 'transport:start', 'db:stop', 'transport:stop'])
+    expect(calls).toEqual([
+      'db:start',
+      'computer:start',
+      'transport:start',
+      'computer:stop',
+      'db:stop',
+      'transport:stop',
+    ])
   })
 
   it('releases acquired resources when startup fails after listen', async () => {
@@ -125,11 +143,14 @@ describe('Daemon lifecycle', () => {
     await expect(daemon.start()).rejects.toBe(startError)
     expect(calls).toEqual([
       'db:start',
+      'computer:start',
       'transport:start',
       'runtime:url:19628',
+      'computer:ready:19628',
       'keepalive:start',
       'runtime:prepare',
       'legacy:restore',
+      'computer:stop',
       'keepalive:stop',
       'db:stop',
       'transport:stop',
