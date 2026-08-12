@@ -27,7 +27,6 @@ vi.mock('@/lib/sdk/client', () => ({
         _status = s
       },
       onStatus: vi.fn(),
-      onTaskEvent: vi.fn(),
       onEvent: vi.fn(),
       onGlobalEvent: vi.fn(),
     }
@@ -44,11 +43,6 @@ vi.mock('@/services/app-lifecycle', () => ({
 vi.mock('@/services/global-events', () => ({
   initGlobalEvents: vi.fn(),
   cleanupGlobalEvents: vi.fn(),
-}))
-
-vi.mock('@/services/task-events', () => ({
-  initTaskEvents: vi.fn(),
-  cleanupTaskEvents: vi.fn(),
 }))
 
 vi.mock('@/services/session-events', () => ({

@@ -65,6 +65,7 @@ try {
       'tests/e2e/fixtures.spec.ts',
       'tests/e2e/computers.spec.ts',
       'tests/e2e/ownership.spec.ts',
+      'tests/e2e/task-session.spec.ts',
       ...process.argv.slice(2),
     ],
     {

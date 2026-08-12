@@ -137,5 +137,6 @@ it('OutcomeUnknown removes the optimistic body, reloads central facts, and never
   expect(result).toEqual({ ok: false, error: '操作结果未知；已读取中心状态，未自动重试' })
   expect(createComment).toHaveBeenCalledTimes(1)
   expect(taskGet).toHaveBeenCalledTimes(1)
+  expect(getEvents).toHaveBeenCalledWith({ task_id: 'task1', after_event_id: 0 })
   expect(useTaskStore.getState().eventLogs.task1).toEqual([expect.objectContaining({ id: 11 })])
 })

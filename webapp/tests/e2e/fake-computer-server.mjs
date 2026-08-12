@@ -7,6 +7,9 @@ let computer = null
 let computers = []
 let agents = []
 let repos = []
+let taskSession = false
+let taskEventVersion = 1
+let sessionCloseUnknown = true
 const requests = []
 
 const resource = {
@@ -95,6 +98,9 @@ http
       computers = []
       agents = []
       repos = []
+      taskSession = false
+      taskEventVersion = 1
+      sessionCloseUnknown = true
       requests.length = 0
       return send(res, 200, { ok: true })
     }
@@ -119,6 +125,57 @@ http
       ]
       agents = []
       repos = []
+      return send(res, 200, { ok: true })
+    }
+    if (req.url === '/__test/task-session') {
+      taskSession = true
+      computers = [
+        { id: 'computer-a', display_name: 'Alpha', deleted_at: null, created_at: 1, updated_at: 1 },
+        { id: 'computer-b', display_name: 'Beta', deleted_at: null, created_at: 1, updated_at: 1 },
+      ]
+      agents = [
+        {
+          id: 'agent-a',
+          computer_id: 'computer-a',
+          display_name: 'Agent A',
+          runtime_type: 'claude',
+          created_at: 1,
+          updated_at: 1,
+        },
+        {
+          id: 'agent-b',
+          computer_id: 'computer-b',
+          display_name: 'Agent B',
+          runtime_type: 'claude',
+          created_at: 1,
+          updated_at: 1,
+        },
+      ]
+      repos = [
+        {
+          id: 'repo-git',
+          repo_type: 'git',
+          computer_id: null,
+          git_url: 'git@example/repo.git',
+          branch: 'main',
+          credential_ids: [],
+          created_at: 1,
+          updated_at: 1,
+        },
+        {
+          id: 'repo-local',
+          repo_type: 'local_path',
+          computer_id: 'computer-a',
+          local_path: '/srv/repo',
+          credential_ids: [],
+          created_at: 1,
+          updated_at: 1,
+        },
+      ]
+      return send(res, 200, { ok: true })
+    }
+    if (req.url === '/__test/advance-task') {
+      taskEventVersion = 2
       return send(res, 200, { ok: true })
     }
     if (req.url === '/__test/offline') {
@@ -161,6 +218,148 @@ http
       return send(res, 200, { deleted: true })
     }
 
+    if (taskSession && req.url === '/api/task/list') {
+      return send(
+        res,
+        200,
+        ['task-git', 'task-local'].map((id, index) => ({
+          id,
+          num: index + 1,
+          repo_id: id === 'task-git' ? 'repo-git' : 'repo-local',
+          title: id === 'task-git' ? 'Git Task' : 'Local Task',
+          status: 'open',
+          agent_ids: ['agent-a'],
+          paused_agent_ids: [],
+          executor_agent_id: 'agent-a',
+          reviewer_agent_id: null,
+          workflow_stage: 'developing',
+          privileged_mode: false,
+          last_event_id: taskEventVersion,
+          created_at: 1,
+          updated_at: taskEventVersion,
+          closed_at: null,
+        })),
+      )
+    }
+    if (taskSession && req.url === '/api/task/get') {
+      const local = params.id === 'task-local'
+      return send(res, 200, {
+        id: params.id,
+        num: local ? 2 : 1,
+        repo_id: local ? 'repo-local' : 'repo-git',
+        title: local ? 'Local Task' : 'Git Task',
+        status: 'open',
+        agent_ids: ['agent-a'],
+        paused_agent_ids: [],
+        executor_agent_id: 'agent-a',
+        reviewer_agent_id: null,
+        workflow_stage: 'developing',
+        privileged_mode: false,
+        last_event_id: taskEventVersion,
+        created_at: 1,
+        updated_at: taskEventVersion,
+        closed_at: null,
+      })
+    }
+    if (taskSession && req.url === '/api/task/getEvents') {
+      const events = [
+        {
+          id: 1,
+          task_id: params.task_id,
+          type: 'comment',
+          author_id: 'boss',
+          author_type: 'human',
+          created_at: 1,
+          content: 'central event one',
+        },
+        ...(taskEventVersion > 1
+          ? [
+              {
+                id: 2,
+                task_id: params.task_id,
+                type: 'comment',
+                author_id: 'boss',
+                author_type: 'human',
+                created_at: 2,
+                content: 'central event two',
+              },
+            ]
+          : []),
+      ]
+      return send(
+        res,
+        200,
+        events.filter((event) => event.id > (params.after_event_id ?? 0)),
+      )
+    }
+    if (taskSession && req.url === '/api/task/updateAgents')
+      return send(res, 200, {
+        id: params.id,
+        num: 1,
+        repo_id: 'repo-git',
+        title: 'Git Task',
+        status: 'open',
+        agent_ids: ['agent-a', 'agent-b'],
+        paused_agent_ids: [],
+        executor_agent_id: 'agent-a',
+        reviewer_agent_id: null,
+        workflow_stage: 'developing',
+        privileged_mode: false,
+        last_event_id: taskEventVersion,
+        created_at: 1,
+        updated_at: 2,
+        closed_at: null,
+      })
+    if (taskSession && req.url === '/api/session/list')
+      return send(res, 200, [
+        {
+          id: 'session-1',
+          task_id: 'task-git',
+          agent_id: 'agent-a',
+          computer_id: 'computer-b',
+          desired_state: 'active',
+          desired_reason: 'task_lifecycle',
+          last_status: 'failed',
+          last_status_at: 1000,
+          created_at: 1,
+          updated_at: 2,
+          desired_ended_at: null,
+        },
+      ])
+    if (taskSession && req.url === '/api/session/get')
+      return send(res, 200, {
+        id: 'session-1',
+        task_id: 'task-git',
+        agent_id: 'agent-a',
+        computer_id: 'computer-b',
+        desired_state: 'active',
+        desired_reason: 'task_lifecycle',
+        last_status: 'failed',
+        last_status_at: 1000,
+        created_at: 1,
+        updated_at: 2,
+        desired_ended_at: null,
+      })
+    if (taskSession && req.url === '/api/session/close') {
+      if (sessionCloseUnknown) {
+        sessionCloseUnknown = false
+        return send(res, 408, { code: 'OutcomeUnknown', message: 'unknown' })
+      }
+      return send(res, 200, { closed: true })
+    }
+    if (taskSession && req.url === '/api/session/getMessages')
+      return send(res, 200, { messages: [], snapshotSeq: 0 })
+    if (
+      taskSession &&
+      (req.url === '/api/session/gitStatus' || req.url === '/api/session/getContextUsage')
+    )
+      return send(
+        res,
+        200,
+        req.url.endsWith('gitStatus')
+          ? { status: 'not_git' }
+          : { status: 'unavailable', runtime: 'claude', reason: 'not_running' },
+      )
     if (req.url === '/api/provider/list') return send(res, 200, [])
     if (req.url === '/api/credential/list') return send(res, 200, [])
     if (req.url === '/api/agent/list') return send(res, 200, agents)
@@ -216,6 +415,8 @@ http
       return send(res, 200, created)
     }
     if (req.url === '/api/computer/status') {
+      if (taskSession && params.computer_id === 'computer-b')
+        return send(res, 503, { code: 'ComputerOffline', message: 'offline' })
       return offline
         ? send(res, 503, { code: 'ComputerOffline', message: 'offline' })
         : send(res, 200, { online: true })

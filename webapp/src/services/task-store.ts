@@ -263,7 +263,10 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       params.dtstart = data.dtstart ?? null
       params.recurring_agent_ids = data.recurringAgentIds ?? []
     }
-    const res = await client.task.create(params)
+    const res = await executeCentralMutation({
+      mutate: () => client.task.create(params),
+      reconcile: () => get().fetchTasks(),
+    })
     const config = fromApi(res)
     set((s) => ({ tasks: { ...s.tasks, [config.id]: config } }))
     return config
@@ -357,7 +360,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
           author_id: 'boss',
           author_type: 'human',
         }),
-      reconcile: () => get().loadTask(id),
+      reconcile: () => get().fetchTasks(),
     })
     const config = fromApi(res)
     set((state) => ({ tasks: { ...state.tasks, [config.id]: config } }))

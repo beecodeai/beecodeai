@@ -13,7 +13,7 @@ import type {
 import { getWorkflowActionTarget } from '@/lib/task-workflow.js'
 import { getClient } from '@/services/agent-client.js'
 import { isOutcomeUnknown } from '@/services/central-mutation.js'
-import { decrementOptimisticId, fromApi } from '@/services/task-store-types.js'
+import { decrementOptimisticId } from '@/services/task-store-types.js'
 
 type TaskState = {
   tasks: Record<string, TaskConfig>
@@ -28,6 +28,7 @@ type SetFn = (
 ) => void
 type GetFn = () => TaskState & {
   applyEvent: (event: TaskEvent) => void
+  loadTask: (taskId: string) => Promise<void>
 }
 
 /**
@@ -128,18 +129,7 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
               ),
             },
           }))
-          const clientAfterUnknown = getClient()
-          if (clientAfterUnknown) {
-            const taskResponse = await clientAfterUnknown.task.get({ id: params.task_id })
-            const events = await clientAfterUnknown.task.getEvents({
-              task_id: params.task_id,
-              after_event_id: 0,
-            })
-            set((state) => ({
-              tasks: { ...state.tasks, [params.task_id]: fromApi(taskResponse) },
-              eventLogs: { ...state.eventLogs, [params.task_id]: events },
-            }))
-          }
+          await get().loadTask(params.task_id)
           return { ok: false as const, error: '操作结果未知；已读取中心状态，未自动重试' }
         }
         set((state) => {

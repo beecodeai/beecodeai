@@ -25,6 +25,11 @@ import { RepoCreate } from './pages/repos/create'
 import { RepoDetail } from './pages/repos/detail'
 import { ReposList } from './pages/repos/list'
 import { SetupScreen } from './pages/setup'
+import { TabsLayout } from './pages/tabs-layout'
+import { TaskCreate } from './pages/tasks/create'
+import { TaskDetail } from './pages/tasks/detail'
+import { TaskEdit } from './pages/tasks/edit'
+import { SessionDetail } from './pages/tasks/session-detail'
 import { clearServerUrl } from './services/server-url'
 
 export default function App() {
@@ -48,6 +53,13 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Navigate to="/computers" replace />} />
         <Route element={<Layout />}>
+          <Route path="/home" element={<TabsLayout />}>
+            <Route index element={null} />
+            <Route path="tasks/create" element={<TaskCreate />} />
+            <Route path="tasks/:id" element={<TaskDetail />} />
+            <Route path="tasks/:id/edit" element={<TaskEdit />} />
+            <Route path="tasks/:id/sessions/:sessionId" element={<SessionDetail />} />
+          </Route>
           <Route path="/agents" element={<AgentsList />} />
           <Route path="/agents/create" element={<AgentCreate />} />
           <Route path="/agents/:id" element={<AgentDetail />} />
