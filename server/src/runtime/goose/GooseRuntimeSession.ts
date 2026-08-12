@@ -1,0 +1,354 @@
+/**
+ * GooseRuntimeSession — IRuntimeSession 的 Goose ACP 实现
+ *
+ * 临时桥接：内部 InputInbox 接收 prompt() push →
+ * 现有 per-turn 逻辑继续从 queue drain。
+ * ACP 协议不支持 steer，完整实现见 #185 讨论的缓冲降级方案。
+ */
+
+import type { ChildProcess } from 'node:child_process'
+import type { ClientSideConnection } from '@agentclientprotocol/sdk'
+import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { RawContentType } from '../../session/message-store/types'
+import type { IRuntimeSession, PromptResult, RuntimeInput } from '../interface'
+import { InputInbox } from '../shared/input-inbox'
+import { toSDKMessage } from '../types'
+import { ChunkAggregator } from './chunk-aggregator'
+import type { SessionUpdateHandler } from './client-connection'
+import {
+  GOOSE_PROCESS_SIGNAL_GRACE_MS,
+  GooseRequestTimeoutError,
+  terminateGooseProcess,
+  withGooseTimeout,
+} from './process-cleanup'
+import type { TerminalManager } from './terminal-manager'
+
+export interface GooseSessionInit {
+  sessionId: string
+  extSessionId: string
+  conn: ClientSideConnection
+  proc: ChildProcess
+  terminalManager: TerminalManager
+  onUpdate(handler: SessionUpdateHandler): void
+}
+
+export class GooseRuntimeSession implements IRuntimeSession {
+  readonly sessionId: string
+  readonly runtimeSessionId: string
+  readonly extSessionId: string
+  private readonly conn: ClientSideConnection
+  private readonly proc: ChildProcess
+  private readonly terminalManager: TerminalManager
+  private readonly onUpdateConnection: (handler: SessionUpdateHandler) => void
+  readonly #inputQueue = new InputInbox<SDKUserMessage>()
+
+  private _status: 'idle' | 'turn-running' | 'closing' | 'dead' = 'idle'
+  private _interrupted = false
+  private closeRequested = false
+  private closePromise: Promise<void> | undefined
+  private cleanupPromise: Promise<void> | undefined
+
+  constructor(init: GooseSessionInit) {
+    this.sessionId = init.sessionId
+    this.runtimeSessionId = init.extSessionId
+    this.extSessionId = init.extSessionId
+    this.conn = init.conn
+    this.proc = init.proc
+    this.terminalManager = init.terminalManager
+
+    this.onUpdateConnection = init.onUpdate
+  }
+
+  async prompt(input: RuntimeInput): Promise<PromptResult> {
+    if (this._status === 'closing') return { disposition: 'dropped', reason: 'session-closing' }
+    if (this._status === 'dead') return { disposition: 'dropped', reason: 'session-dead' }
+    const accepted = await this.#inputQueue.push({
+      type: 'user',
+      message: { role: 'user', content: input.text },
+      parent_tool_use_id: null,
+    } as unknown as SDKUserMessage)
+    if (!accepted) {
+      return {
+        disposition: 'dropped',
+        reason: this.currentDropReason(),
+      }
+    }
+    return { disposition: 'started-turn' }
+  }
+
+  async *messages(): AsyncGenerator<import('../interface').RuntimeOutput> {
+    let shutdownResolve: (() => void) | null = null
+    const shutdownPromise = new Promise<void>((resolve) => {
+      shutdownResolve = resolve
+    })
+
+    const onProcError = (): void => {
+      if (this._status !== 'dead') {
+        this._status = 'dead'
+        shutdownResolve?.()
+      }
+    }
+    this.proc.on('exit', onProcError)
+    this.proc.on('error', onProcError)
+    this.conn.signal.addEventListener('abort', onProcError)
+
+    try {
+      while (this._status !== 'dead') {
+        const { value: userMsg, done } = await Promise.race([
+          this.#inputQueue[Symbol.asyncIterator]().next(),
+          shutdownPromise.then((): { value: undefined; done: true } => ({
+            value: undefined,
+            done: true,
+          })),
+        ])
+        if (done) break
+        if (!userMsg) continue
+
+        const text = extractTextContent(userMsg)
+        if (!text) continue
+
+        this._status = 'turn-running'
+        type PendingItem = { msg: SDKMessage; raw?: unknown; rawContentType?: RawContentType }
+
+        const pendingMessages: PendingItem[] = []
+        let turnCompleted = false
+        let usage: unknown
+        const aggregator = new ChunkAggregator()
+
+        const handleUpdate: SessionUpdateHandler = (update) => {
+          aggregator.put(update)
+          if ((update as Record<string, unknown>).sessionUpdate === 'usage_update') {
+            const u = update as Record<string, unknown>
+            if (u.used !== undefined || u.size !== undefined) {
+              usage = { input_tokens: u.used, total: u.size }
+            }
+          }
+        }
+        this.onUpdateConnection(handleUpdate)
+
+        this.conn
+          .prompt({ sessionId: this.extSessionId, prompt: [{ type: 'text', text }] })
+          .then((result) => {
+            const flushed = aggregator.flushAndDrain()
+            for (const out of flushed.outputs) {
+              pendingMessages.push({
+                msg: out.msg,
+                raw: out.raw,
+                rawContentType: 'aggregated_text',
+              })
+            }
+            const stopReason = (result as Record<string, unknown>).stopReason as string | undefined
+            if (stopReason === 'cancelled') {
+              pendingMessages.push({
+                msg: toSDKMessage({ type: 'interrupted' }),
+                rawContentType: 'sdk_message',
+              })
+            } else if (stopReason === 'end_turn' || stopReason === 'max_turn_requests') {
+              pendingMessages.push({
+                msg: toSDKMessage({
+                  type: 'result',
+                  status: 'success',
+                  text: 'Turn completed',
+                  usage,
+                }),
+                rawContentType: 'sdk_message',
+              })
+            } else {
+              pendingMessages.push({
+                msg: toSDKMessage({
+                  type: 'result',
+                  status: 'error',
+                  text: stopReason ?? 'unknown stop reason',
+                  usage,
+                }),
+                rawContentType: 'error',
+              })
+            }
+            turnCompleted = true
+          })
+          .catch((err) => {
+            const flushed = aggregator.flushAndDrain()
+            for (const out of flushed.outputs) {
+              pendingMessages.push({
+                msg: out.msg,
+                raw: out.raw,
+                rawContentType: 'aggregated_text',
+              })
+            }
+            const msg = err instanceof Error ? err.message : String(err)
+            pendingMessages.push({
+              msg: toSDKMessage({ type: 'result', status: 'error', text: msg }),
+              rawContentType: 'error',
+            })
+            turnCompleted = true
+          })
+
+        while (this._status === 'turn-running') {
+          for (const batch of aggregator.takeReady()) {
+            if (batch.isDelta) {
+              const msg = toSDKMessage(batch.message)
+              pendingMessages.push({
+                raw: {
+                  type: 'aggregated_text',
+                  kind: batch.message.type,
+                  messageId: batch.meta.messageId,
+                  chunkCount: batch.meta.chunkCount,
+                  reason: 'non_delta_flush',
+                },
+                msg,
+                rawContentType: 'aggregated_text',
+              })
+            } else {
+              // Non-delta: use original Goose ACP update as raw (carried in batch.raw)
+              pendingMessages.push({
+                msg: toSDKMessage(batch.message),
+                raw: batch.raw,
+                rawContentType: 'durable_event',
+              })
+            }
+          }
+          // Yield raw-only for each delta_chunk
+          for (
+            let chunk = aggregator.takeRawChunk();
+            chunk !== null;
+            chunk = aggregator.takeRawChunk()
+          ) {
+            yield { raw: chunk, normalized: [], rawContentType: 'delta_chunk' }
+          }
+          while (pendingMessages.length > 0) {
+            const item = pendingMessages.shift()!
+            yield {
+              raw: item.raw ?? item.msg,
+              normalized: [item.msg],
+              rawContentType: item.rawContentType ?? 'sdk_message',
+            }
+          }
+          if (turnCompleted) break
+          if (this._interrupted) {
+            this._interrupted = false
+          }
+          await new Promise((resolve) => setTimeout(resolve, 20))
+        }
+        for (const out of aggregator.flushAndDrain().outputs) {
+          yield { raw: out.raw, normalized: [out.msg], rawContentType: 'aggregated_text' }
+        }
+        while (pendingMessages.length > 0) {
+          const item = pendingMessages.shift()!
+          yield {
+            raw: item.raw ?? item.msg,
+            normalized: [item.msg],
+            rawContentType: item.rawContentType ?? 'sdk_message',
+          }
+        }
+        if (this._status === 'turn-running') {
+          this._status = 'idle'
+        }
+      }
+      if (this._status === 'dead') {
+        const terminatedMsg = toSDKMessage({ type: 'terminated', reason: 'process_died' })
+        yield { raw: terminatedMsg, normalized: [terminatedMsg], rawContentType: 'error' }
+        if (!this.closeRequested) {
+          throw new Error('Goose ACP process terminated unexpectedly')
+        }
+      }
+    } finally {
+      this.proc.off('exit', onProcError)
+      this.proc.off('error', onProcError)
+      if (!this.closeRequested) await this._cleanup()
+    }
+  }
+
+  async interrupt(): Promise<void> {
+    if (this._status !== 'turn-running') return
+    this._interrupted = true
+    try {
+      await withGooseTimeout(this.conn.cancel({ sessionId: this.extSessionId }), 'session/cancel')
+    } catch (error) {
+      if (!(error instanceof GooseRequestTimeoutError)) throw error
+      // Cancel timeout is fail-closed: terminate the session so pending requests
+      // drain via process death, and the output consumer enters fatal cleanup.
+      try {
+        await this._cleanup()
+      } catch (cleanupError) {
+        throw new AggregateError([error, cleanupError], 'Goose cancel timed out and cleanup failed')
+      }
+      throw error
+    }
+  }
+
+  async close(): Promise<void> {
+    if (!this.closePromise) this.closePromise = this.performClose()
+    return this.closePromise
+  }
+
+  private async performClose(): Promise<void> {
+    if (this._status === 'dead') {
+      await this._cleanup()
+      return
+    }
+    this.closeRequested = true
+    this._status = 'closing'
+    this.#inputQueue.close()
+    const errors: unknown[] = []
+    try {
+      await withGooseTimeout(
+        this.conn.closeSession({ sessionId: this.extSessionId }),
+        'session/close',
+      )
+    } catch (error) {
+      errors.push(error)
+    }
+    try {
+      await this._cleanup()
+    } catch (error) {
+      if (error instanceof AggregateError) errors.push(...error.errors)
+      else errors.push(error)
+    }
+    if (errors.length === 1) throw errors[0]
+    if (errors.length > 1) throw new AggregateError(errors, 'Goose session close failed')
+  }
+
+  private _cleanup(): Promise<void> {
+    if (!this.cleanupPromise) this.cleanupPromise = this.performCleanup()
+    return this.cleanupPromise
+  }
+
+  private async performCleanup(): Promise<void> {
+    this._status = 'dead'
+    this.#inputQueue.close()
+    const errors: unknown[] = []
+    try {
+      await this.terminalManager.shutdown()
+    } catch (error) {
+      errors.push(error)
+    }
+    try {
+      await terminateGooseProcess(this.proc, GOOSE_PROCESS_SIGNAL_GRACE_MS)
+    } catch (error) {
+      errors.push(error)
+    }
+    if (errors.length === 1) throw errors[0]
+    if (errors.length > 1) throw new AggregateError(errors, 'Goose session cleanup failed')
+  }
+
+  private currentDropReason(): 'session-closing' | 'session-dead' {
+    return this._status === 'dead' ? 'session-dead' : 'session-closing'
+  }
+}
+
+function extractTextContent(msg: SDKUserMessage): string {
+  const content = (msg as unknown as Record<string, unknown>)?.message
+  if (!content) return ''
+  const msgContent = (content as Record<string, unknown>)?.content
+  if (typeof msgContent === 'string') return msgContent
+  if (!Array.isArray(msgContent)) return ''
+  const parts: string[] = []
+  for (const block of msgContent) {
+    if (block && typeof block === 'object' && 'type' in block) {
+      if (block.type === 'text' && 'text' in block) {
+        parts.push(block.text as string)
+      }
+    }
+  }
+  return parts.join('\n')
+}

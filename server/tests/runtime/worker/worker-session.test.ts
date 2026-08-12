@@ -1,0 +1,502 @@
+import { describe, expect, it, vi } from 'vitest'
+import { toSDKMessage } from '../../../src/runtime/types'
+import { WorkerSession } from '../../../src/runtime/worker/worker-session'
+
+describe('WorkerSession', () => {
+  it('requires an explicit managed runtime type instead of using a hidden default', () => {
+    expect(
+      () =>
+        new WorkerSession({
+          session: {} as never,
+          writer: {} as never,
+          notifyCommitted: vi.fn(),
+        } as never),
+    ).toThrow(/runtimeType/)
+  })
+
+  it('durably writes the user prompt before invoking the Runtime and returns acceptance unchanged', async () => {
+    const order: string[] = []
+    const writer = {
+      append: vi.fn(() => {
+        order.push('write')
+        return { committedThrough: 7 }
+      }),
+    }
+    const session = {
+      runtimeSessionId: 'pi-1',
+      prompt: vi.fn(async () => {
+        order.push('prompt')
+        return { disposition: 'started-turn' as const }
+      }),
+    }
+    const notifyCommitted = vi.fn().mockResolvedValue(undefined)
+    const worker = new WorkerSession({
+      session: session as never,
+      runtimeType: 'pi',
+      writer: writer as never,
+      notifyCommitted,
+    })
+
+    await expect(worker.input({ text: 'first prompt' })).resolves.toEqual({
+      disposition: 'started-turn',
+    })
+    expect(order).toEqual(['write', 'prompt'])
+    expect(notifyCommitted).toHaveBeenCalledWith(7)
+  })
+
+  it('does not call the Runtime when persisting the user prompt fails', async () => {
+    const session = { runtimeSessionId: 'pi-1', prompt: vi.fn() }
+    const worker = new WorkerSession({
+      session: session as never,
+      runtimeType: 'pi',
+      writer: {
+        append: vi.fn(() => {
+          throw new Error('disk full')
+        }),
+      } as never,
+      notifyCommitted: vi.fn(),
+    })
+
+    await expect(worker.input({ text: 'must remain durable' })).rejects.toThrow('disk full')
+    expect(session.prompt).not.toHaveBeenCalled()
+  })
+
+  it('consumes Runtime output into raw and normalized rows and notifies the committed watermark', async () => {
+    async function* messages() {
+      yield {
+        raw: { type: 'message_update', delta: 1n },
+        rawContentType: 'durable_event' as const,
+        normalized: [{ type: 'assistant', message: { role: 'assistant', content: 'hello' } }],
+      }
+    }
+    const writer = {
+      append: vi.fn().mockReturnValue({ committedThrough: 2 }),
+      close: vi.fn(),
+    }
+    const notifyCommitted = vi.fn().mockResolvedValue(undefined)
+    const worker = new WorkerSession({
+      session: {
+        runtimeSessionId: 'pi-1',
+        messages,
+        close: vi.fn(),
+      } as never,
+      runtimeType: 'pi',
+      writer: writer as never,
+      notifyCommitted,
+    })
+
+    await worker.startOutputConsumer()
+
+    expect(writer.append).toHaveBeenCalledWith(
+      expect.objectContaining({ contentType: 'durable_event', content: expect.any(String) }),
+      [expect.objectContaining({ contentType: 'sdk_message' })],
+    )
+    expect(JSON.parse(writer.append.mock.calls[0][0].content)).toMatchObject({
+      type: 'message_update',
+      delta: '__bigint__:1',
+    })
+    expect(notifyCommitted).toHaveBeenCalledWith(2)
+  })
+
+  it('persists exotic normalized data with explicit serialization markers instead of dropping raw', async () => {
+    const circular: Record<string, unknown> = { value: 2n }
+    circular.self = circular
+    async function* messages() {
+      yield {
+        raw: { type: 'unknown', payload: Buffer.from('raw') },
+        rawContentType: 'unknown' as const,
+        normalized: [circular as never],
+      }
+    }
+    const writer = {
+      append: vi.fn().mockReturnValue({ committedThrough: 2 }),
+      close: vi.fn(),
+    }
+    const worker = new WorkerSession({
+      session: { runtimeSessionId: 'pi-1', messages } as never,
+      runtimeType: 'pi',
+      writer: writer as never,
+      notifyCommitted: vi.fn().mockResolvedValue(undefined),
+    })
+
+    await worker.startOutputConsumer()
+
+    expect(JSON.parse(writer.append.mock.calls[0][0].content)).toEqual({
+      type: 'unknown',
+      payload: '__base64__:cmF3',
+    })
+    expect(JSON.parse(writer.append.mock.calls[0][1][0].content)).toEqual({
+      value: '__bigint__:2',
+      self: '__circular__:Object',
+    })
+  })
+
+  it('close drains output, writes the final terminal fact, closes the writer, and returns its watermark', async () => {
+    let releaseOutput!: () => void
+    async function* messages() {
+      await new Promise<void>((resolve) => {
+        releaseOutput = resolve
+      })
+      yield { raw: { type: 'late' }, rawContentType: 'durable_event' as const, normalized: [] }
+    }
+    let seq = 0
+    const writer = {
+      append: vi.fn(() => ({ committedThrough: ++seq })),
+      close: vi.fn(),
+    }
+    const session = {
+      runtimeSessionId: 'pi-1',
+      messages,
+      close: vi.fn(async () => releaseOutput()),
+    }
+    const notifyCommitted = vi.fn().mockResolvedValue(undefined)
+    const worker = new WorkerSession({
+      session: session as never,
+      runtimeType: 'pi',
+      writer: writer as never,
+      notifyCommitted,
+    })
+    const consumer = worker.startOutputConsumer()
+
+    await expect(worker.close()).resolves.toEqual({ committedThrough: 2 })
+    await consumer
+
+    expect(writer.append.mock.calls[0][0]).toMatchObject({ contentType: 'durable_event' })
+    expect(writer.append.mock.calls[1][0]).toMatchObject({ contentType: 'control_fact' })
+    expect(writer.append.mock.calls[1][1]).toEqual([
+      expect.objectContaining({ contentType: 'session_terminated' }),
+    ])
+    expect(writer.close).toHaveBeenCalledOnce()
+    // The close response is the final-watermark barrier. Sending the terminal
+    // through messageCommitted as well would let the daemon tear down its reader
+    // before it can validate the /close response.
+    expect(notifyCommitted.mock.calls.map(([watermark]) => watermark)).toEqual([1])
+  })
+
+  it.each([
+    'pi',
+    'kimicode',
+    'opencode',
+    'mimocode',
+    'goose',
+    'qwencode',
+    'codebuddy',
+    'claude',
+    'codex',
+  ])('%s close interrupts an active turn and persists its terminal before native close', async (runtimeType) => {
+    let releaseInterruptedTurn!: () => void
+    let releaseMessages!: () => void
+    const interrupted = new Promise<void>((resolve) => {
+      releaseInterruptedTurn = resolve
+    })
+    const closed = new Promise<void>((resolve) => {
+      releaseMessages = resolve
+    })
+    const order: string[] = []
+    async function* messages() {
+      await interrupted
+      yield {
+        raw: { type: 'turn/interrupted' },
+        rawContentType: 'durable_event' as const,
+        normalized: [{ type: 'result', subtype: 'success', is_error: false }],
+      }
+      await closed
+    }
+    let seq = 0
+    const writer = {
+      append: vi.fn(() => {
+        const labels = ['user_prompt', 'turn/interrupted', 'turn-ended', 'session-terminal']
+        order.push(labels[seq])
+        return { committedThrough: ++seq }
+      }),
+      close: vi.fn(() => order.push('writer-close')),
+    }
+    const session = {
+      runtimeSessionId: 'pi-1',
+      messages,
+      prompt: vi.fn().mockResolvedValue({ disposition: 'started-turn' }),
+      interrupt: vi.fn(async () => {
+        order.push('interrupt')
+        releaseInterruptedTurn()
+      }),
+      close: vi.fn(async () => {
+        order.push('native-close')
+        releaseMessages()
+      }),
+    }
+    const worker = new WorkerSession({
+      session: session as never,
+      runtimeType,
+      writer: writer as never,
+      notifyCommitted: vi.fn().mockResolvedValue(undefined),
+    })
+    worker.startOutputConsumer()
+    await worker.input({ text: 'long turn' })
+
+    await expect(
+      worker.close({
+        closeInfo: {
+          closeCause: 'task_lifecycle',
+          status: 'turn-running',
+          lastActiveAt: 10,
+          lastTurnAt: 9,
+          lastRuntimeOutputAt: 8,
+        },
+        details: { source: 'task-close' },
+      }),
+    ).resolves.toEqual({ committedThrough: 4 })
+
+    expect(order).toEqual([
+      'user_prompt',
+      'interrupt',
+      'turn/interrupted',
+      'turn-ended',
+      'native-close',
+      'session-terminal',
+      'writer-close',
+    ])
+    expect(JSON.parse(writer.append.mock.calls[3][0].content)).toEqual({
+      type: 'session-terminal',
+      reason: 'closed',
+      closeInfo: {
+        closeCause: 'task_lifecycle',
+        status: 'turn-running',
+        lastActiveAt: 10,
+        lastTurnAt: 9,
+        lastRuntimeOutputAt: 8,
+      },
+      details: { source: 'task-close' },
+    })
+  })
+
+  it('writes a durable turn-ended control fact after a Runtime result message', async () => {
+    async function* messages() {
+      yield {
+        raw: { type: 'turn_end' },
+        rawContentType: 'durable_event' as const,
+        normalized: [{ type: 'result', subtype: 'success', is_error: false }],
+      }
+    }
+    const writer = {
+      append: vi
+        .fn()
+        .mockReturnValueOnce({ committedThrough: 2 })
+        .mockReturnValueOnce({ committedThrough: 3 }),
+      close: vi.fn(),
+    }
+    const notifyCommitted = vi.fn().mockResolvedValue(undefined)
+    const worker = new WorkerSession({
+      session: { runtimeSessionId: 'pi-1', messages } as never,
+      runtimeType: 'pi',
+      writer: writer as never,
+      notifyCommitted,
+    })
+
+    await worker.startOutputConsumer()
+
+    expect(writer.append).toHaveBeenCalledTimes(2)
+    expect(writer.append.mock.calls[1]).toEqual([
+      expect.objectContaining({
+        contentType: 'control_fact',
+        content: JSON.stringify({ type: 'turn-ended', outcome: 'completed' }),
+      }),
+      [],
+    ])
+    expect(notifyCommitted.mock.calls.map(([watermark]) => watermark)).toEqual([2, 3])
+  })
+
+  it('writes Kimi successful results as completed turns through the shared normalizer', async () => {
+    async function* messages() {
+      yield {
+        raw: { type: 'turn.ended' },
+        rawContentType: 'aggregated_text' as const,
+        normalized: [toSDKMessage({ type: 'result', status: 'success', text: 'done' })],
+      }
+    }
+    const writer = {
+      append: vi
+        .fn()
+        .mockReturnValueOnce({ committedThrough: 2 })
+        .mockReturnValueOnce({ committedThrough: 3 }),
+      close: vi.fn(),
+    }
+    const worker = new WorkerSession({
+      session: { runtimeSessionId: 'kimi-native-1', messages } as never,
+      runtimeType: 'kimicode',
+      writer: writer as never,
+      notifyCommitted: vi.fn().mockResolvedValue(undefined),
+    })
+
+    await worker.startOutputConsumer()
+
+    expect(writer.append.mock.calls[0][0]).toMatchObject({ runtimeType: 'kimicode' })
+    expect(writer.append.mock.calls[1][0]).toMatchObject({
+      runtimeType: 'kimicode',
+      content: JSON.stringify({ type: 'turn-ended', outcome: 'completed' }),
+    })
+  })
+
+  it('writes Kimi failed results as turn-error through the shared normalizer', async () => {
+    async function* messages() {
+      yield {
+        raw: { type: 'turn.ended', error: 'provider rejected request' },
+        rawContentType: 'error' as const,
+        normalized: [
+          toSDKMessage({
+            type: 'result',
+            status: 'error',
+            text: 'provider rejected request',
+          }),
+        ],
+      }
+    }
+    const writer = {
+      append: vi
+        .fn()
+        .mockReturnValueOnce({ committedThrough: 2 })
+        .mockReturnValueOnce({ committedThrough: 3 }),
+      close: vi.fn(),
+    }
+    const worker = new WorkerSession({
+      session: { runtimeSessionId: 'kimi-native-1', messages } as never,
+      runtimeType: 'kimicode',
+      writer: writer as never,
+      notifyCommitted: vi.fn().mockResolvedValue(undefined),
+    })
+
+    await worker.startOutputConsumer()
+
+    expect(JSON.parse(writer.append.mock.calls[1][0].content)).toEqual({
+      type: 'turn-ended',
+      outcome: 'turn-error',
+      errorMessage: 'provider rejected request',
+    })
+  })
+
+  it('persists an event-stream failure terminal and releases the writer lease', async () => {
+    const writer = {
+      append: vi.fn().mockReturnValue({ committedThrough: 2 }),
+      close: vi.fn(),
+    }
+    const notifyCommitted = vi.fn().mockResolvedValue(undefined)
+    const worker = new WorkerSession({
+      session: { runtimeSessionId: 'pi-1', close: vi.fn() } as never,
+      runtimeType: 'pi',
+      writer: writer as never,
+      notifyCommitted,
+    })
+
+    await expect(worker.fail(new Error('Runtime event stream broke'))).resolves.toEqual({
+      committedThrough: 2,
+    })
+
+    expect(writer.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        contentType: 'control_fact',
+        content: expect.stringContaining('Runtime event stream broke'),
+      }),
+      [expect.objectContaining({ contentType: 'session_terminated' })],
+    )
+    expect(writer.close).toHaveBeenCalledOnce()
+  })
+
+  it('coalesces concurrent fatal cleanup into one terminal and one writer close', async () => {
+    const writer = {
+      append: vi.fn().mockReturnValue({ committedThrough: 2 }),
+      close: vi.fn(),
+    }
+    const worker = new WorkerSession({
+      session: { runtimeSessionId: 'pi-1', close: vi.fn() } as never,
+      runtimeType: 'pi',
+      writer: writer as never,
+      notifyCommitted: vi.fn().mockResolvedValue(undefined),
+    })
+
+    await Promise.all([worker.fail(new Error('first')), worker.fail(new Error('second'))])
+
+    expect(writer.append).toHaveBeenCalledOnce()
+    expect(writer.close).toHaveBeenCalledOnce()
+  })
+
+  it('drains the output consumer before closing the writer when runtime close fails', async () => {
+    let releaseOutput!: () => void
+    let releaseNotify!: () => void
+    const outputReady = new Promise<void>((resolve) => {
+      releaseOutput = resolve
+    })
+    const notifyBlocked = new Promise<void>((resolve) => {
+      releaseNotify = resolve
+    })
+    async function* messages() {
+      await outputReady
+      yield { raw: { type: 'late' }, rawContentType: 'durable_event' as const, normalized: [] }
+    }
+    const cleanupError = new Error('mimo server close failed')
+    const writer = {
+      append: vi.fn().mockReturnValue({ committedThrough: 1 }),
+      close: vi.fn(),
+    }
+    const worker = new WorkerSession({
+      session: {
+        runtimeSessionId: 'mimo-1',
+        messages,
+        close: vi.fn(async () => {
+          releaseOutput()
+          await Promise.resolve()
+          throw cleanupError
+        }),
+      } as never,
+      runtimeType: 'mimocode',
+      writer: writer as never,
+      notifyCommitted: vi.fn(() => notifyBlocked),
+    })
+    worker.startOutputConsumer()
+
+    const closing = worker.close()
+    const closeOutcome = closing.then(
+      () => 'resolved' as const,
+      () => 'rejected' as const,
+    )
+    await vi.waitFor(() => expect(writer.append).toHaveBeenCalledOnce())
+
+    await expect(
+      Promise.race([
+        closeOutcome,
+        new Promise<'pending'>((resolve) => setImmediate(() => resolve('pending'))),
+      ]),
+    ).resolves.toBe('pending')
+    expect(writer.close).not.toHaveBeenCalled()
+
+    releaseNotify()
+    await expect(closing).rejects.toBe(cleanupError)
+    expect(writer.close).toHaveBeenCalledOnce()
+  })
+
+  it('closes the writer when both closed and failure terminal persistence fail', async () => {
+    const diskError = new Error('terminal disk write failed')
+    const writer = {
+      append: vi.fn(() => {
+        throw diskError
+      }),
+      close: vi.fn(),
+    }
+    const worker = new WorkerSession({
+      session: {
+        runtimeSessionId: 'mimo-1',
+        close: vi.fn().mockResolvedValue(undefined),
+      } as never,
+      runtimeType: 'mimocode',
+      writer: writer as never,
+      notifyCommitted: vi.fn(),
+    })
+
+    await expect(worker.close()).rejects.toSatisfy(
+      (error: unknown) =>
+        error instanceof AggregateError &&
+        error.errors.length === 2 &&
+        error.errors.every((item) => item === diskError),
+    )
+    expect(writer.append).toHaveBeenCalledTimes(2)
+    expect(writer.close).toHaveBeenCalledOnce()
+  })
+})

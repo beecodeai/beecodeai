@@ -1,0 +1,178 @@
+/**
+ * session 子命令组 — Session 管理
+ *
+ * beecodeai session list      [--task-id <id>] [--agent-id <id>] [--status <status>]
+ * beecodeai session get        --id <id>
+ * beecodeai session messages   --id <id> [--before-seq <n>] [--limit <n>]
+ * beecodeai session interrupt  --id <id>
+ * beecodeai session close      --id <id>
+ * beecodeai session abandon    --id <id>
+ *
+ * 定位为 Agent 专用工具：
+ * - 监工场景：list 看同 task 下所有 session 状态，interrupt/close/abandon 干预
+ * - 排查问题：get 拿 store_path + workdir，Agent 自行 sqlite3 读 raw message
+ * - 快速查看：messages 读 normalized 消息了解会话情况
+ */
+
+import type { Command } from 'commander'
+import { formatDetail, formatTable, formatTimestamp } from '../formatter'
+import { apiCall, getAuthorTaskId, output, withErrorHandling } from '../shared'
+
+// ============================================================================
+// 列/字段定义
+// ============================================================================
+
+const SESSION_LIST_COLUMNS = [
+  { header: 'ID', key: 'id' },
+  { header: 'AGENT', key: 'agent_id' },
+  { header: 'STATUS', key: 'status' },
+  {
+    header: 'ENDED',
+    key: 'ended_at',
+    format: (v: unknown) => (v ? formatTimestamp(v) : '-'),
+  },
+  {
+    header: 'REASON',
+    key: 'ended_reason',
+    format: (v: unknown) => (v ? String(v) : '-'),
+  },
+]
+
+const SESSION_DETAIL_FIELDS: [string, string][] = [
+  ['id', 'ID'],
+  ['task_id', '任务'],
+  ['agent_id', 'Agent'],
+  ['workdir', '工作目录'],
+  ['store_path', '消息存储'],
+  ['status', '状态'],
+  ['created_at', '创建时间'],
+  ['ended_at', '结束时间'],
+  ['ended_reason', '结束原因'],
+]
+
+// ============================================================================
+// 命令注册
+// ============================================================================
+
+export function registerSessionCommands(program: Command): void {
+  const session = program.command('session').description('Session 管理')
+
+  // session list
+  session
+    .command('list')
+    .description('列出 Session')
+    .option('--task-id <id>', '按任务 ID 筛选（session 内默认使用当前 task）')
+    .option('--agent-id <id>', '按 Agent ID 筛选')
+    .option(
+      '--status <status>',
+      '按状态筛选: preparing|opening|idle|turn-running|turn-error|closing|ended|failed',
+    )
+    .action(
+      withErrorHandling(async (opts: { taskId?: string; agentId?: string; status?: string }) => {
+        const taskId = opts.taskId ?? getAuthorTaskId()
+        if (!taskId) throw new Error('session list 必须提供 --task-id 或 session context')
+        const params: Record<string, unknown> = { task_id: taskId }
+        if (opts.agentId) params.agent_id = opts.agentId
+        if (opts.status) params.status = opts.status
+        const result = await apiCall('session/list', params)
+        output(result, (data) => {
+          formatTable(data as Record<string, unknown>[], SESSION_LIST_COLUMNS)
+        })
+      }),
+    )
+
+  // session get
+  session
+    .command('get')
+    .description('获取 Session 详情（含 workdir 和 store_path）')
+    .requiredOption('--id <id>', 'Session ID')
+    .action(
+      withErrorHandling(async (opts: { id: string }) => {
+        const result = await apiCall('session/get', { id: opts.id })
+        output(result, (data) => {
+          formatDetail(data as Record<string, unknown>, SESSION_DETAIL_FIELDS)
+        })
+      }),
+    )
+
+  // session messages
+  session
+    .command('messages')
+    .description('查看 Session 消息（normalized，界面展示用）')
+    .requiredOption('--id <id>', 'Session ID')
+    .option('--before-seq <n>', '翻页锚点：只返回 seq 小于此值的消息', parseNumericOption)
+    .option('--limit <n>', '每页条数（默认 50）', parseNumericOption)
+    .action(
+      withErrorHandling(async (opts: { id: string; beforeSeq?: number; limit?: number }) => {
+        const params: Record<string, unknown> = { session_id: opts.id }
+        if (opts.beforeSeq !== undefined) params.beforeSeq = opts.beforeSeq
+        if (opts.limit !== undefined) params.limit = opts.limit
+        const result = await apiCall('session/getMessages', params)
+        output(result, (data) => {
+          const envelope = data as {
+            messages: unknown[]
+            snapshotSeq: number
+            hasMore?: boolean
+          }
+          if (envelope.messages.length === 0) {
+            console.log('(无消息)')
+            return
+          }
+          console.log(`snapshotSeq: ${envelope.snapshotSeq}  hasMore: ${envelope.hasMore ?? false}`)
+          console.log('---')
+          for (const msg of envelope.messages) {
+            console.log(JSON.stringify(msg, null, 2))
+            console.log('---')
+          }
+        })
+      }),
+    )
+
+  // session interrupt
+  session
+    .command('interrupt')
+    .description('中断 Session 当前 turn')
+    .requiredOption('--id <id>', 'Session ID')
+    .action(
+      withErrorHandling(async (opts: { id: string }) => {
+        const result = await apiCall('session/interrupt', { session_id: opts.id })
+        output(result, (data) => {
+          console.log(data)
+        })
+      }),
+    )
+
+  // session close
+  session
+    .command('close')
+    .description('关闭 Session')
+    .requiredOption('--id <id>', 'Session ID')
+    .action(
+      withErrorHandling(async (opts: { id: string }) => {
+        const result = await apiCall('session/close', { id: opts.id })
+        output(result, (data) => {
+          formatDetail(data as Record<string, unknown>, SESSION_DETAIL_FIELDS)
+        })
+      }),
+    )
+
+  // session abandon
+  session
+    .command('abandon')
+    .description('废弃 Session（永久关闭，不可 reopen）')
+    .requiredOption('--id <id>', 'Session ID')
+    .action(
+      withErrorHandling(async (opts: { id: string }) => {
+        const result = await apiCall('session/abandon', { id: opts.id })
+        output(result, (data) => {
+          formatDetail(data as Record<string, unknown>, SESSION_DETAIL_FIELDS)
+        })
+      }),
+    )
+}
+
+/** 将 Commander 字符串选项转为 number（未提供时返回 undefined） */
+function parseNumericOption(v: string): number | undefined {
+  const n = parseInt(v, 10)
+  return Number.isNaN(n) ? undefined : n
+}

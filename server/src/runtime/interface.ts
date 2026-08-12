@@ -1,0 +1,239 @@
+/**
+ * Runtime 抽象接口 — 多 Runtime 支持的基础层
+ *
+ * IRuntime: 工厂，创建 IRuntimeSession
+ * IRuntimeSession: 统一的 push 模型 session 接口
+ *
+ * 输入通过 prompt() 方法 push（不是构造期 AsyncIterable），
+ * Runtime 内部根据 turn 状态决定起新 turn 还是 steer 注入活跃 turn。
+ * 输出通过 messages() 持久流（跨 turn，非 per-turn）。
+ *
+ * 两族实现：
+ * - 直接 IRuntimeSession 实现 (Claude/QwenCode/Goose): prompt() push 到
+ *   内部 inbox → SDK/ACP streamInput drain
+ * - TurnOrientedSession 子类 (Codex/KimiCode/OpenCode/CodeBuddy): 显式状态机，
+ *   prompt() → idle 起 launchTurn / running 走 steer / 竞态兜底
+ *
+ * Runtime-specific 扩展方法（如 getContextUsage）作为可选方法进通用接口，
+ * 由各 Runtime 自行实现统一语义的 RuntimeContextUsageResult。不实现者
+ * LongLivedSession 的鸭子兜底自动返回 unavailable。
+ */
+
+import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { RuntimeCapabilities, ScopeCleanupOutcome } from '../resources/interface'
+import type { RawContentType } from '../session/message-store/types'
+
+/** 默认 Runtime 能力声明（P2 接入 ResourceScope 后更新为 'attach-pid'） */
+export const DEFAULT_RUNTIME_CAPABILITIES: RuntimeCapabilities = {
+  processIsolation: 'unsupported',
+  hardKill: false,
+  resourceStats: false,
+}
+
+export interface IRuntime {
+  /** Runtime 标识符: 'claude' | 'codex' | 'opencode' | ... */
+  readonly id: string
+  /** 人类可读名称 */
+  readonly name: string
+  /** 资源管控能力声明（必填，避免 silent unsupported） */
+  readonly capabilities: RuntimeCapabilities
+  /**
+   * 获取 Runtime SDK/CLI 版本号（通过 CLI 命令或 SDK API 获取）。
+   * 未实现时返回 undefined。
+   */
+  getVersion?(): Promise<string | undefined>
+
+  /**
+   * 创建并启动 session。
+   *
+   * 输入通过 prompt() 方法 push 注入，Runtime 内部根据 turn 状态
+   * 决定起新 turn 还是 steer 注入活跃 turn。
+   *
+   * @returns 已启动的 session（创建即就绪，不需要额外 start()）
+   */
+  createSession(options: RuntimeSessionOptions): Promise<IRuntimeSession>
+
+  /**
+   * 检查是否可以恢复已有 session（可选，仅对已有 DB session 调用）。
+   * 未实现时默认走"新建"路径。
+   */
+  canResume?(runtimeSessionId: string, workdir: string, taskId?: string): Promise<boolean>
+}
+
+// ─── Context Usage 统一类型 ─────────────────────────────────────
+
+export interface ContextUsagePayload {
+  totalTokens: number
+  maxTokens: number
+  percentage: number
+  rawMaxTokens?: number
+  categories?: Array<{ name: string; tokens: number; color: string; isDeferred?: boolean }>
+  gridRows?: unknown
+  model?: string
+  source?: string
+}
+
+export interface RuntimeContextUsageAvailable {
+  status: 'available'
+  level: 'full' | 'basic'
+  usage: ContextUsagePayload
+}
+
+export interface RuntimeContextUsageUnavailable {
+  status: 'unavailable'
+  reason: 'sdk_not_supported' | 'no_data'
+  message: string
+  detail?: string
+}
+
+export type RuntimeContextUsageResult =
+  | RuntimeContextUsageAvailable
+  | RuntimeContextUsageUnavailable
+
+// ─── RuntimeOutput ──────────────────────────────────────────────
+
+/**
+ * Runtime adapter 产出的 envelope。
+ * raw: 单条原始事实（上游 ThreadItem/Part/delta/Error 等）
+ * normalized: 0..N 条对外 SDKMessage（dropped/delta-only 时空数组）
+ * rawContentType: raw 的类型标签，与 message-store/types.ts 的 RawContentType 对齐。
+ *   每个 Runtime 必须提供，sink 直接使用不做 fallback。
+ */
+export interface RuntimeOutput {
+  raw: unknown
+  normalized: SDKMessage[]
+  rawContentType: RawContentType
+  /** Framework synthetic prompt to enqueue only after this turn reaches the terminal sink. */
+  continuationPrompt?: string
+}
+
+// ─── Prompt 输入/输出类型 ───────────────────────────────────────
+
+/**
+ * 中性输入类型——不再是 Claude 的 SDKUserMessage。
+ * text 是 consumeEvents 格式化后的批量提示词文本。
+ */
+export interface RuntimeInput {
+  text: string
+}
+
+/** prompt() 返回结果——仅用于可观测性（log/telemetry），daemon 不据此分支。 */
+export type PromptResult =
+  | { disposition: 'started-turn' }
+  | { disposition: 'steered-turn' }
+  | { disposition: 'dropped'; reason: 'session-closing' | 'session-dead' }
+  | { disposition: 'failed'; reason: string }
+
+export interface RuntimeSessionCloseContext {
+  closeInfo?: {
+    closeCause: string
+    status: string
+    lastActiveAt: number
+    lastTurnAt?: number
+    lastRuntimeOutputAt: number
+  }
+  details?: Record<string, unknown>
+}
+
+/**
+ * Daemon 编排 Runtime Session 所需的最小控制面。
+ *
+ * 它有意不暴露输出流或 Runtime/进程内部状态：local 实现通过组合
+ * IRuntimeSession 消费 messages()；未来 Worker 实现则通过组合控制 HTTP client。
+ */
+export interface RuntimeSessionHandle {
+  /** Runtime 自己使用的会话 ID；由 factory 持久化到 sessions.runtime_session_id。 */
+  readonly runtimeSessionId: string
+  prompt(input: RuntimeInput): Promise<PromptResult>
+  interrupt(): Promise<void>
+  close(context?: RuntimeSessionCloseContext): Promise<void>
+  /** cgroup cleanup outcome, when this runtime is resource-scoped. */
+  getCleanupOutcome?(): ScopeCleanupOutcome | undefined
+  getContextUsage?(): Promise<RuntimeContextUsageResult>
+}
+
+// ─── IRuntimeSession ────────────────────────────────────────────
+
+export interface IRuntimeSession {
+  /** SDK 层面的 session ID */
+  readonly sessionId: string
+  /** Runtime 自己使用的会话 ID；由 factory 持久化到 sessions.runtime_session_id。 */
+  readonly runtimeSessionId: string
+
+  /**
+   * 提交一条输入。语义由 session 内部状态决定：
+   *  - idle → 起新 turn → 返回 started-turn
+   *  - turn-running → steer 进当前 turn → 返回 steered-turn
+   *  - closing / dead → 返回 dropped（不抛异常）
+   *  - 原生调用失败 → 返回 failed
+   *
+   * 返回值仅用于可观测性，daemon 不据此分支控制流。
+   */
+  prompt(input: RuntimeInput): Promise<PromptResult>
+
+  /**
+   * 持久输出流（跨 turn，整个 session 生命周期）。
+   *
+   * 调用方通过 for-await 消费，持续产出 RuntimeOutput 直到 session 关闭或死亡。
+   */
+  messages(): AsyncIterable<RuntimeOutput>
+
+  /** 中断当前 turn */
+  interrupt(): Promise<void>
+
+  /** 关闭 session，释放资源 */
+  close(): Promise<void>
+
+  /** cgroup cleanup outcome, when this runtime is resource-scoped. */
+  getCleanupOutcome?(): ScopeCleanupOutcome | undefined
+
+  /**
+   * 获取当前上下文窗口用量（可选扩展能力）。
+   *
+   * 各 Runtime 负责把 SDK 原始数据适配为统一的 RuntimeContextUsageResult：
+   * - Claude/QwenCode: 返回 SDK 原生 getContextUsage() 数据，level='full'
+   * - Codex: 缓存 app-server 的 thread/tokenUsage/updated，level='full'
+   * - KimiCode: 映射 getStatus()，level='basic'
+   * - 其他 Runtime: 不实现此方法即可（LongLivedSession 鸭子兜底返回 unavailable）
+   */
+  getContextUsage?(): Promise<RuntimeContextUsageResult>
+}
+
+export interface RuntimeSessionOptions {
+  /** DB sessions.id — daemon 预生成的 UUID */
+  sessionId: string
+  /** 工作目录 */
+  workdir: string
+  /** Agent ID */
+  agentId: string
+  /** 当前 session 所属 Task ID（通过 Worker bootstrap config 传递） */
+  taskId: string
+  /** Agent 上下文（身份 + Repo 信息），用于构建系统提示词 */
+  agentContext?: AgentContext
+  /** Provider 环境变量（API key、base URL、model 等，opaque 配置袋） */
+  providerEnv: Record<string, string>
+  /** Model Provider 的唯一 ID，用于 runtime 隔离 provider 级本地资源。 */
+  modelProviderId?: string
+  /** 已持久化的 Runtime 会话 ID，用于恢复。 */
+  runtimeSessionId?: string
+  /** SDK resume 信号，由 computeSdkResume() 计算后传入。
+   *  true → resume 已有 session；false → 新建。 */
+  isResume: boolean
+  /** 资源管控 scope（框架注入，Runtime 用 attachPid 挂根进程） */
+  resourceScope?: import('../resources/interface').RuntimeResourceScope
+}
+
+export interface AgentContext {
+  agent: { id: string; display_name: string; description: string }
+  repo: {
+    id: string
+    repo_type: string
+    git_url: string | null
+    branch: string
+    description: string | null
+    subdirectory: string | null
+    local_path: string | null
+  }
+  /** 当前任务 ID，用于锚定 Agent 分身所在的任务 */
+  taskId: string
+}

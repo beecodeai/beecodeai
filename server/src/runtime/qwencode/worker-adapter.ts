@@ -1,0 +1,160 @@
+import type { Query, SDKUserMessage as QwenSDKUserMessage } from '@qwen-code/sdk'
+import { resolveProviderModelInfo } from '../../services/model-utils'
+import { InputInbox } from '../shared/input-inbox'
+import {
+  type ResolvedWorkerConfig,
+  RuntimeWorkerResumeInvalidError,
+} from '../worker/worker-protocol'
+import { QwenCodeRuntimeSession } from './QwenCodeRuntimeSession'
+
+const STARTUP_CLOSE_TIMEOUT_MS = 500
+
+function assertCompleteProtocolConfig(env: Record<string, string>): void {
+  const protocols = [
+    ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_MODEL'],
+    ['OPENAI_BASE_URL', 'OPENAI_API_KEY', 'OPENAI_MODEL'],
+  ] as const
+  for (const keys of protocols) {
+    const values = keys.map((key) => env[key])
+    if (!values.some(Boolean)) continue
+    const missingKey = keys.find((key) => !env[key]?.trim())
+    if (missingKey) throw new Error(`${missingKey} is required for configured provider`)
+  }
+}
+
+/** Loaded only after the managed Worker is attached and has received its bootstrap config. */
+export async function createQwenWorkerSession(
+  config: ResolvedWorkerConfig,
+): Promise<QwenCodeRuntimeSession> {
+  const providerEnv = config.providerEnv
+  if (!providerEnv) throw new Error('Qwen Worker start config is missing providerEnv')
+  assertCompleteProtocolConfig(providerEnv)
+
+  const info = resolveProviderModelInfo(providerEnv)
+  const authType = info?.format === 'anthropic' ? 'anthropic' : 'openai'
+  const env = {
+    ...config.runtimeEnv,
+    ...providerEnv,
+  }
+  if (authType === 'anthropic' && env.ANTHROPIC_AUTH_TOKEN && !env.ANTHROPIC_API_KEY) {
+    env.ANTHROPIC_API_KEY = env.ANTHROPIC_AUTH_TOKEN
+  }
+
+  const inbox = new InputInbox<QwenSDKUserMessage>()
+  const stderrMessages: string[] = []
+  let rejectStartupExit!: (error: Error) => void
+  const startupExit = new Promise<never>((_resolve, reject) => {
+    rejectStartupExit = reject
+  })
+  const stderr = (message: string): void => {
+    stderrMessages.push(message)
+    if (isProcessExitSignal(message)) {
+      rejectStartupExit(new Error(message.trim()))
+    }
+    for (const line of message.replace(/\n$/, '').split('\n')) {
+      if (line && !line.includes('[DEBUG]')) {
+        console.error(`[qwencode:stderr session=${config.sessionId}] ${line}`)
+      }
+    }
+  }
+
+  let q: Query | undefined
+  try {
+    const { query } = await import('@qwen-code/sdk')
+    q = query({
+      prompt: inbox,
+      options: {
+        cwd: config.workdir,
+        model: info?.modelID,
+        authType,
+        env,
+        systemPrompt: config.systemPrompt
+          ? { type: 'preset', preset: 'qwen_code', append: config.systemPrompt }
+          : undefined,
+        permissionMode: 'yolo',
+        includePartialMessages: false,
+        ...(config.runtimeSessionId
+          ? { resume: config.runtimeSessionId, sessionId: undefined }
+          : { sessionId: config.sessionId, resume: undefined }),
+        stderr,
+        logLevel: 'debug',
+        excludeTools: ['ask_user_question', 'exit_plan_mode'],
+      },
+    })
+    await Promise.race([q.initialized, startupExit])
+    return new QwenCodeRuntimeSession({
+      sessionId: config.sessionId,
+      runtimeSessionId: q.getSessionId(),
+      query: q,
+      inbox,
+    })
+  } catch (error) {
+    inbox.close()
+    const missingResume =
+      config.runtimeSessionId &&
+      hasExactMissingSessionSignal(stderrMessages, config.runtimeSessionId)
+    const errors: unknown[] = []
+    if (q) {
+      try {
+        await closeAfterStartupFailure(q)
+      } catch (closeError) {
+        // The real SDK can leave close() pending after the CLI has already exited
+        // for a missing resume. The Worker process boundary is the final cleanup
+        // owner, so this one bounded timeout must not hide the exact not-found signal.
+        if (!(missingResume && closeError instanceof QwenStartupCloseTimeoutError)) {
+          errors.push(closeError)
+        }
+      }
+    }
+    if (errors.length > 0) {
+      throw new AggregateError([error, ...errors], 'Qwen Worker startup cleanup failed')
+    }
+    if (config.runtimeSessionId && missingResume) {
+      throw new RuntimeWorkerResumeInvalidError(
+        'not_found',
+        `Qwen session ${config.runtimeSessionId} was not found`,
+        error,
+      )
+    }
+    throw error
+  }
+}
+
+function isProcessExitSignal(message: string): boolean {
+  return (
+    message.includes('[ERROR] [ProcessTransport] CLI process exited') ||
+    message.includes('[ERROR] [ProcessTransport] CLI process terminated') ||
+    message.includes('[ERROR] [ProcessTransport] CLI process error')
+  )
+}
+
+class QwenStartupCloseTimeoutError extends Error {
+  constructor() {
+    super(`Qwen SDK startup cleanup timed out after ${STARTUP_CLOSE_TIMEOUT_MS}ms`)
+    this.name = 'QwenStartupCloseTimeoutError'
+  }
+}
+
+async function closeAfterStartupFailure(query: Query): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([
+      query.close(),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(
+          () => reject(new QwenStartupCloseTimeoutError()),
+          STARTUP_CLOSE_TIMEOUT_MS,
+        )
+      }),
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
+function hasExactMissingSessionSignal(messages: string[], runtimeSessionId: string): boolean {
+  const signal =
+    `No saved session found with ID ${runtimeSessionId}. ` +
+    'Run `qwen --resume` without an ID to choose from existing sessions.'
+  return messages.some((message) => message.includes(signal))
+}

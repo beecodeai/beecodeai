@@ -1,0 +1,336 @@
+import { serializeRawForStore } from '../../session/message-store/schema'
+import type { SessionMessageWriter } from '../../session/message-store/sqlite-store'
+import type {
+  IRuntimeSession,
+  PromptResult,
+  RuntimeInput,
+  RuntimeOutput,
+  RuntimeSessionCloseContext,
+} from '../interface'
+import { assertManagedRuntimeType, type ManagedRuntimeType } from '../managed-runtime-manifest'
+
+export interface WorkerSessionOptions {
+  session: IRuntimeSession
+  runtimeType: ManagedRuntimeType
+  writer: Pick<SessionMessageWriter, 'append' | 'close'>
+  notifyCommitted(committedThrough: number): Promise<void>
+}
+
+/** Worker-owned input boundary: durable user input always precedes Runtime acceptance. */
+export class WorkerSession {
+  private readonly session: IRuntimeSession
+  private readonly runtimeType: ManagedRuntimeType
+  private readonly writer: Pick<SessionMessageWriter, 'append' | 'close'>
+  private readonly notifyCommitted: (committedThrough: number) => Promise<void>
+  private consumerDone: Promise<void> | undefined
+  private committedThrough = 0
+  private closing = false
+  private activeTurn = false
+  private readonly inFlightInputs = new Set<Promise<PromptResult>>()
+  private readonly turnTerminalWaiters = new Set<() => void>()
+  private closePromise: Promise<{ committedThrough: number }> | undefined
+  private failurePromise: Promise<{ committedThrough: number }> | undefined
+
+  constructor(options: WorkerSessionOptions) {
+    this.session = options.session
+    const runtimeType: string | undefined = options.runtimeType
+    if (!runtimeType) throw new Error('runtimeType is required for a managed Worker session')
+    assertManagedRuntimeType(runtimeType)
+    this.runtimeType = runtimeType
+    this.writer = options.writer
+    this.notifyCommitted = options.notifyCommitted
+  }
+
+  input(input: RuntimeInput): Promise<PromptResult> {
+    if (this.closing) {
+      return Promise.resolve({ disposition: 'dropped', reason: 'session-closing' })
+    }
+    const pending = this.performInput(input)
+    this.inFlightInputs.add(pending)
+    void pending.finally(() => this.inFlightInputs.delete(pending)).catch(() => undefined)
+    return pending
+  }
+
+  private async performInput(input: RuntimeInput): Promise<PromptResult> {
+    const result = this.writer.append(
+      {
+        runtimeType: this.runtimeType,
+        kind: 'raw',
+        contentType: 'user_prompt',
+        refSeq: null,
+        content: JSON.stringify({ role: 'user', content: input.text }),
+      },
+      [
+        {
+          runtimeType: this.runtimeType,
+          kind: 'normalized',
+          contentType: 'user_prompt',
+          refSeq: null,
+          content: JSON.stringify({ text: input.text }),
+        },
+      ],
+    )
+    this.committedThrough = Math.max(this.committedThrough, result.committedThrough)
+    await this.notifyCommitted(result.committedThrough)
+    const acceptance = await this.session.prompt(input)
+    if (acceptance.disposition === 'started-turn' || acceptance.disposition === 'steered-turn') {
+      this.activeTurn = true
+    }
+    return acceptance
+  }
+
+  startOutputConsumer(): Promise<void> {
+    if (!this.consumerDone) this.consumerDone = this.consumeOutputs()
+    return this.consumerDone
+  }
+
+  async close(options: RuntimeSessionCloseContext = {}): Promise<{ committedThrough: number }> {
+    if (this.failurePromise) return this.failurePromise
+    if (!this.closePromise) this.closePromise = this.performClose(options)
+    return this.closePromise
+  }
+
+  private async performClose(
+    options: RuntimeSessionCloseContext,
+  ): Promise<{ committedThrough: number }> {
+    this.closing = true
+    const errors: unknown[] = []
+    if (this.inFlightInputs.size > 0) {
+      await Promise.allSettled([...this.inFlightInputs])
+    }
+    if (this.activeTurn) {
+      const turnTerminal = this.waitForTurnTerminal()
+      try {
+        await this.session.interrupt()
+        await turnTerminal
+      } catch (error) {
+        errors.push(error)
+      }
+    }
+    try {
+      await this.session.close()
+    } catch (error) {
+      errors.push(error)
+    }
+    try {
+      if (this.consumerDone) await this.consumerDone
+    } catch (error) {
+      errors.push(error)
+    }
+    if (errors.length === 0) {
+      try {
+        const timestamp = Date.now()
+        const result = this.writer.append(
+          {
+            runtimeType: this.runtimeType,
+            kind: 'raw',
+            contentType: 'control_fact',
+            refSeq: null,
+            content: JSON.stringify({
+              type: 'session-terminal',
+              reason: 'closed',
+              ...(options.closeInfo ? { closeInfo: options.closeInfo } : {}),
+              ...(options.details ? { details: options.details } : {}),
+            }),
+            createdAt: timestamp,
+          },
+          [
+            {
+              runtimeType: this.runtimeType,
+              kind: 'normalized',
+              contentType: 'session_terminated',
+              refSeq: null,
+              content: JSON.stringify({ reason: 'closed' }),
+              createdAt: timestamp,
+            },
+          ],
+        )
+        this.committedThrough = Math.max(this.committedThrough, result.committedThrough)
+      } catch (error) {
+        errors.push(error)
+      }
+    }
+    if (errors.length > 0) {
+      const closeFailure = errors.length === 1 ? errors[0] : { errors: [...errors] }
+      try {
+        await this.appendFailureTerminal(
+          closeFailure,
+          'RUNTIME_WORKER_CLOSE_FAILED',
+          `runtime close failed: ${errors.map((error) => this.errorMessage(error)).join('; ')}`,
+        )
+      } catch (persistError) {
+        errors.push(persistError)
+      }
+    }
+
+    try {
+      this.writer.close()
+    } catch (closeError) {
+      errors.push(closeError)
+    }
+    if (errors.length === 1) throw errors[0]
+    if (errors.length > 1) throw new AggregateError(errors, 'worker session close failed')
+    return { committedThrough: this.committedThrough }
+  }
+
+  async fail(error: unknown): Promise<{ committedThrough: number }> {
+    if (this.closePromise) return this.closePromise
+    if (!this.failurePromise) this.failurePromise = this.performFail(error)
+    return this.failurePromise
+  }
+
+  private async performFail(error: unknown): Promise<{ committedThrough: number }> {
+    this.closing = true
+    const errors: unknown[] = []
+    try {
+      await this.session.close()
+    } catch (closeError) {
+      errors.push(closeError)
+    }
+    try {
+      await this.appendFailureTerminal(
+        error,
+        'RUNTIME_WORKER_EVENT_STREAM_FAILED',
+        this.errorMessage(error),
+      )
+    } catch (persistError) {
+      errors.push(persistError)
+    }
+    try {
+      this.writer.close()
+    } catch (writerCloseError) {
+      errors.push(writerCloseError)
+    }
+    if (errors.length === 1) throw errors[0]
+    if (errors.length > 1) throw new AggregateError(errors, 'worker session failure cleanup failed')
+    return { committedThrough: this.committedThrough }
+  }
+
+  private async appendFailureTerminal(
+    error: unknown,
+    code: 'RUNTIME_WORKER_CLOSE_FAILED' | 'RUNTIME_WORKER_EVENT_STREAM_FAILED',
+    message: string,
+  ): Promise<void> {
+    const timestamp = Date.now()
+    const result = this.writer.append(
+      {
+        runtimeType: this.runtimeType,
+        kind: 'raw',
+        contentType: 'control_fact',
+        refSeq: null,
+        content: JSON.stringify({
+          type: 'session-terminal',
+          reason: 'dead',
+          code,
+          message,
+          cause: JSON.parse(serializeRawForStore(error)),
+        }),
+        createdAt: timestamp,
+      },
+      [
+        {
+          runtimeType: this.runtimeType,
+          kind: 'normalized',
+          contentType: 'session_terminated',
+          refSeq: null,
+          content: JSON.stringify({ reason: 'dead', code, message }),
+          createdAt: timestamp,
+        },
+      ],
+    )
+    this.committedThrough = Math.max(this.committedThrough, result.committedThrough)
+    await this.notifyCommitted(this.committedThrough)
+  }
+
+  private errorMessage(error: unknown): string {
+    return error instanceof Error ? error.message : String(error)
+  }
+
+  private async consumeOutputs(): Promise<void> {
+    for await (const output of this.session.messages()) {
+      await this.persistOutput(output)
+    }
+  }
+
+  private async persistOutput(output: RuntimeOutput): Promise<void> {
+    const result = this.writer.append(
+      {
+        runtimeType: this.runtimeType,
+        kind: 'raw',
+        contentType: output.rawContentType,
+        refSeq: null,
+        content: serializeRawForStore(output.raw),
+      },
+      output.normalized.map((message) => ({
+        runtimeType: this.runtimeType,
+        kind: 'normalized' as const,
+        contentType: 'sdk_message' as const,
+        refSeq: null,
+        content: serializeRawForStore(message),
+      })),
+    )
+    this.committedThrough = Math.max(this.committedThrough, result.committedThrough)
+    await this.notifyCommitted(result.committedThrough)
+    await this.persistTurnTerminal(output)
+  }
+
+  private async persistTurnTerminal(output: RuntimeOutput): Promise<void> {
+    for (const message of output.normalized) {
+      const resultMessage = message as unknown as {
+        type?: string
+        subtype?: string
+        is_error?: boolean
+        result?: unknown
+        errors?: unknown
+      }
+      if (resultMessage.type !== 'result') continue
+      const failed = resultMessage.is_error === true || resultMessage.subtype !== 'success'
+      const fact: Record<string, unknown> = {
+        type: 'turn-ended',
+        outcome: failed ? 'turn-error' : 'completed',
+      }
+      if (failed) {
+        const errorMessage = this.resultErrorMessage(resultMessage)
+        if (errorMessage) fact.errorMessage = errorMessage
+      } else if (output.continuationPrompt) {
+        fact.continuationPrompt = output.continuationPrompt
+      }
+      const committed = this.writer.append(
+        {
+          runtimeType: this.runtimeType,
+          kind: 'raw',
+          contentType: 'control_fact',
+          refSeq: null,
+          content: JSON.stringify(fact),
+        },
+        [],
+      )
+      this.committedThrough = Math.max(this.committedThrough, committed.committedThrough)
+      await this.notifyCommitted(committed.committedThrough)
+      this.finishActiveTurn()
+      return
+    }
+  }
+
+  private waitForTurnTerminal(): Promise<void> {
+    if (!this.activeTurn) return Promise.resolve()
+    return new Promise<void>((resolve) => this.turnTerminalWaiters.add(resolve))
+  }
+
+  private finishActiveTurn(): void {
+    this.activeTurn = false
+    for (const resolve of this.turnTerminalWaiters) resolve()
+    this.turnTerminalWaiters.clear()
+  }
+
+  private resultErrorMessage(message: { result?: unknown; errors?: unknown }): string | undefined {
+    if (Array.isArray(message.errors) && message.errors.length > 0) {
+      const first = message.errors[0]
+      if (typeof first === 'string' && first.length > 0) return first
+      if (first != null) return String(first)
+    }
+    return typeof message.result === 'string' && message.result.length > 0
+      ? message.result
+      : undefined
+  }
+}

@@ -1,0 +1,173 @@
+/**
+ * agent 子命令组 — Agent 管理
+ *
+ * beecodeai agent list
+ * beecodeai agent get --id <slug>
+ * beecodeai agent create --id <slug> [--display-name <name>] [--provider-id <id>] [--builtin-model <model>] [--description <desc>] [--runtime-type <type>] [--message-delivery-script <script>] [--order <n>]
+ * beecodeai agent update --id <slug> [--display-name <name>] [--provider-id <id>] [--builtin-model <model>] [--description <desc>] [--message-delivery-script <script>] [--order <n>]
+ * beecodeai agent self-test --agent-id <slug>
+ *
+ * Agent 真实返回字段（来自 AgentWithPathsSchema + DB description 列）：
+ * id, display_name, provider_id, description, deleted_at, created_at, updated_at
+ */
+
+import type { Command } from 'commander'
+import { formatDetail, formatTable, formatTimestamp } from '../formatter'
+import { apiCall, output, withErrorHandling } from '../shared'
+
+export const AGENT_LIST_COLUMNS = [
+  { header: 'ID', key: 'id' },
+  { header: 'NAME', key: 'display_name', format: (v: unknown) => (v ? String(v) : '-') },
+  { header: 'PROVIDER', key: 'provider_id', format: (v: unknown) => (v ? String(v) : '-') },
+  { header: 'UPDATED', key: 'updated_at', format: (v: unknown) => formatTimestamp(v) },
+]
+
+export const AGENT_DETAIL_FIELDS: [string, string][] = [
+  ['id', 'ID'],
+  ['display_name', '名称'],
+  ['provider_id', 'Provider'],
+  ['runtime_type', 'Runtime'],
+  ['description', '描述'],
+  ['created_at', '创建时间'],
+  ['updated_at', '更新时间'],
+]
+
+export function registerAgentCommands(program: Command): void {
+  const agent = program.command('agent').description('Agent 管理')
+
+  // agent list
+  agent
+    .command('list')
+    .description('列出 Agents')
+    .action(
+      withErrorHandling(async () => {
+        const result = await apiCall('agent/list')
+        output(result, (data) => {
+          formatTable(data as Record<string, unknown>[], AGENT_LIST_COLUMNS)
+        })
+      }),
+    )
+
+  // agent get
+  agent
+    .command('get')
+    .description('获取 Agent 详情')
+    .requiredOption('--id <slug>', 'Agent ID')
+    .action(
+      withErrorHandling(async (opts: { id: string }) => {
+        const result = await apiCall('agent/get', { id: opts.id })
+        output(result, (data) => {
+          formatDetail(data as Record<string, unknown>, AGENT_DETAIL_FIELDS)
+        })
+      }),
+    )
+
+  // agent create
+  agent
+    .command('create')
+    .description('创建 Agent')
+    .requiredOption('--id <slug>', 'Agent ID（slug 格式）')
+    .option('--display-name <name>', '显示名称')
+    .option('--provider-id <id>', '模型供应商 ID')
+    .option('--builtin-model <model>', 'Runtime 内置模型名称')
+    .option('--description <desc>', '描述')
+    .option('--runtime-type <type>', 'Runtime 类型（含 external）')
+    .option('--message-delivery-script <script>', 'External Agent 消息投递脚本')
+    .option('--order <n>', '排序序号')
+    .action(
+      withErrorHandling(
+        async (opts: {
+          id: string
+          displayName?: string
+          providerId?: string
+          builtinModel?: string
+          description?: string
+          runtimeType?: string
+          messageDeliveryScript?: string
+          order?: string
+        }) => {
+          const params: Record<string, unknown> = { id: opts.id }
+          if (opts.displayName !== undefined) params.display_name = opts.displayName
+          if (opts.providerId !== undefined) params.provider_id = opts.providerId
+          if (opts.builtinModel !== undefined) params.builtin_model = opts.builtinModel
+          if (opts.description !== undefined) params.description = opts.description
+          if (opts.runtimeType !== undefined) params.runtime_type = opts.runtimeType
+          if (opts.messageDeliveryScript !== undefined) {
+            params.message_delivery_script = opts.messageDeliveryScript
+          }
+          if (opts.order !== undefined) params.order = parseInt(opts.order, 10)
+          const result = await apiCall('agent/create', params)
+          output(result, (data) => {
+            formatDetail(data as Record<string, unknown>, AGENT_DETAIL_FIELDS)
+          })
+        },
+      ),
+    )
+
+  // agent update
+  agent
+    .command('update')
+    .description('更新 Agent')
+    .requiredOption('--id <slug>', 'Agent ID')
+    .option('--display-name <name>', '显示名称')
+    .option('--provider-id <id>', '模型供应商 ID')
+    .option('--builtin-model <model>', 'Runtime 内置模型名称')
+    .option('--description <desc>', '描述')
+    .option('--message-delivery-script <script>', 'External Agent 消息投递脚本')
+    .option('--order <n>', '排序序号')
+    .action(
+      withErrorHandling(
+        async (opts: {
+          id: string
+          displayName?: string
+          providerId?: string
+          builtinModel?: string
+          description?: string
+          messageDeliveryScript?: string
+          order?: string
+        }) => {
+          const params: Record<string, unknown> = { id: opts.id }
+          if (opts.displayName !== undefined) params.display_name = opts.displayName
+          if (opts.providerId !== undefined) params.provider_id = opts.providerId
+          if (opts.builtinModel !== undefined) params.builtin_model = opts.builtinModel
+          if (opts.description !== undefined) params.description = opts.description
+          if (opts.messageDeliveryScript !== undefined) {
+            params.message_delivery_script = opts.messageDeliveryScript
+          }
+          if (opts.order !== undefined) params.order = parseInt(opts.order, 10)
+          const result = await apiCall('agent/update', params)
+          output(result, (data) => {
+            formatDetail(data as Record<string, unknown>, AGENT_DETAIL_FIELDS)
+          })
+        },
+      ),
+    )
+
+  // agent self-test
+  agent
+    .command('self-test')
+    .description('测试 Agent（向 Agent 发送一条测试消息）')
+    .requiredOption('--agent-id <slug>', 'Agent ID')
+    .action(
+      withErrorHandling(async (opts: { agentId: string }) => {
+        const result = await apiCall('agent/selfTest', { agent_id: opts.agentId })
+        output(result, (data) => {
+          const d = data as Record<string, unknown>
+          if (d.ok) {
+            console.log(`✅ 自检通过 (${d.duration_ms}ms)`)
+            if (d.agent_comment) {
+              console.log(`回复: ${d.agent_comment}`)
+            }
+          } else {
+            console.log(`❌ 自检失败: ${d.error || '未知错误'}`)
+          }
+          if (d.session_id) {
+            console.log(`Session: ${d.session_id}`)
+          }
+          if (d.task_id) {
+            console.log(`Task: ${d.task_id}`)
+          }
+        })
+      }),
+    )
+}

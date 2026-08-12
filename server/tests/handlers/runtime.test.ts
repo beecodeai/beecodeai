@@ -1,0 +1,187 @@
+/**
+ * handlers/runtime.ts 单元测试 — listModels + TTL 缓存
+ *
+ * Mock @tencent-ai/agent-sdk 避免实际启动 CLI 进程。
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+// 构造 mock session，每个测试动态控制其行为
+let mockSession: {
+  connect: ReturnType<typeof vi.fn>
+  getAvailableModelsRaw: ReturnType<typeof vi.fn>
+  getAvailableModels: ReturnType<typeof vi.fn>
+  close: ReturnType<typeof vi.fn>
+}
+
+const mockSessionFactory = vi.fn(() => mockSession)
+
+vi.mock('@tencent-ai/agent-sdk', () => ({
+  unstable_v2_createSession: (...args: unknown[]) => mockSessionFactory(...args),
+}))
+
+import type { HandlerCtx } from '../../src/rpc'
+import type { SessionRegistry } from '../../src/session/registry'
+
+// 延迟导入，确保 mock 先生在模块加载前生效
+async function loadModule() {
+  const mod = await import('../../src/handlers/runtime.js')
+  return mod
+}
+
+function makeCtx(): HandlerCtx {
+  return {
+    registry: {} as SessionRegistry,
+    requestId: 'test-request-id',
+  }
+}
+
+/** 构造成功响应的原始模型数据 */
+function fakeRawModels() {
+  return [
+    { id: 'model-a', name: 'Model A', description: 'desc-a', modelType: 'built-in' },
+    { id: 'model-b', name: 'Model B', description: 'desc-b' },
+  ]
+}
+
+/** 构造成功响应期望的返回结果 */
+function expectedSuccessResult() {
+  return {
+    supported: true,
+    loggedIn: true,
+    account: null,
+    models: [
+      { value: '', displayName: '默认模型', description: '使用 CodeBuddy 登录后的默认模型' },
+      { value: 'model-a', displayName: 'Model A', description: 'desc-a' },
+      { value: 'model-b', displayName: 'Model B', description: 'desc-b' },
+    ],
+    emptyMessage: '',
+  }
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  mockSession = {
+    connect: vi.fn().mockResolvedValue(undefined),
+    getAvailableModelsRaw: vi.fn().mockResolvedValue(fakeRawModels()),
+    getAvailableModels: vi.fn().mockResolvedValue([]),
+    close: vi.fn(),
+  }
+})
+
+// ──────────────────────────────────────────────────────────────────────
+// 缓存行为
+// ──────────────────────────────────────────────────────────────────────
+
+describe('handleRuntimeListModels — 缓存', () => {
+  it('首次调用走完整流程并写入缓存', async () => {
+    const { handleRuntimeListModels, clearModelListCache } = await loadModule()
+    clearModelListCache()
+
+    const result = await handleRuntimeListModels(makeCtx(), { runtime_type: 'codebuddy' })
+
+    expect(result).toEqual(expectedSuccessResult())
+    expect(mockSessionFactory).toHaveBeenCalledTimes(1)
+    expect(mockSession.connect).toHaveBeenCalledTimes(1)
+    expect(mockSession.getAvailableModelsRaw).toHaveBeenCalledTimes(1)
+    expect(mockSession.close).toHaveBeenCalledTimes(1)
+  })
+
+  it('缓存命中后不调用 SDK', async () => {
+    const { handleRuntimeListModels, clearModelListCache } = await loadModule()
+    clearModelListCache()
+
+    // 首次 → 写入缓存
+    await handleRuntimeListModels(makeCtx(), { runtime_type: 'codebuddy' })
+    expect(mockSessionFactory).toHaveBeenCalledTimes(1)
+
+    // 第二次 → 命中缓存
+    const result2 = await handleRuntimeListModels(makeCtx(), { runtime_type: 'codebuddy' })
+
+    expect(result2).toEqual(expectedSuccessResult())
+    // SDK 只调用了一次
+    expect(mockSessionFactory).toHaveBeenCalledTimes(1)
+  })
+
+  it('失败结果不缓存，下次重试走完整流程', async () => {
+    const { handleRuntimeListModels, clearModelListCache } = await loadModule()
+    clearModelListCache()
+
+    // 模拟 SDK 抛出非 auth 错误
+    mockSession.connect.mockRejectedValue(new Error('Boom'))
+
+    const result1 = await handleRuntimeListModels(makeCtx(), { runtime_type: 'codebuddy' })
+    expect(result1.supported).toBe(true)
+    expect(result1.loggedIn).toBe(false)
+    expect(result1.emptyMessage).toContain('Boom')
+
+    // 修复错误
+    mockSession.connect.mockResolvedValue(undefined)
+
+    // 第二次 → 没命中缓存，重新走完整流程
+    const result2 = await handleRuntimeListModels(makeCtx(), { runtime_type: 'codebuddy' })
+    expect(result2).toEqual(expectedSuccessResult())
+    expect(mockSessionFactory).toHaveBeenCalledTimes(2)
+  })
+
+  it('auth 错误返回 NOT_LOGGED_IN 且不缓存', async () => {
+    const { handleRuntimeListModels, clearModelListCache } = await loadModule()
+    clearModelListCache()
+
+    mockSession.connect.mockRejectedValue(new Error('Authentication failed: unauthorized'))
+
+    const result = await handleRuntimeListModels(makeCtx(), { runtime_type: 'codebuddy' })
+    expect(result).toEqual({
+      supported: true,
+      loggedIn: false,
+      account: null,
+      models: [],
+      emptyMessage: '请先在终端执行 codebuddy login 登录，登录后可使用内置模型',
+    })
+  })
+})
+
+// ──────────────────────────────────────────────────────────────────────
+// 不支持的 runtime
+// ──────────────────────────────────────────────────────────────────────
+
+describe('handleRuntimeListModels — 不支持的内置模型', () => {
+  it('claude 返回 NOT_SUPPORTED 且不触发 SDK', async () => {
+    const { handleRuntimeListModels } = await loadModule()
+
+    const result = await handleRuntimeListModels(makeCtx(), { runtime_type: 'claude' })
+
+    expect(result).toEqual({
+      supported: false,
+      loggedIn: false,
+      account: null,
+      models: [],
+      emptyMessage: '当前 Runtime 不支持内置模型，请使用自配模型',
+    })
+    expect(mockSessionFactory).not.toHaveBeenCalled()
+  })
+})
+
+// ──────────────────────────────────────────────────────────────────────
+// getAvailableModelsRaw 降级
+// ──────────────────────────────────────────────────────────────────────
+
+describe('handleRuntimeListModels — 降级到 getAvailableModels', () => {
+  it('getAvailableModelsRaw 失败时降级到 getAvailableModels', async () => {
+    const { handleRuntimeListModels, clearModelListCache } = await loadModule()
+    clearModelListCache()
+
+    mockSession.getAvailableModelsRaw.mockRejectedValue(new Error('not supported'))
+    mockSession.getAvailableModels.mockResolvedValue([
+      { modelId: 'fallback-model', name: 'Fallback', description: 'fb' },
+    ])
+
+    const result = await handleRuntimeListModels(makeCtx(), { runtime_type: 'codebuddy' })
+
+    expect(result.models).toHaveLength(2) // 默认模型 + fallback
+    expect(result.models[1]).toEqual({
+      value: 'fallback-model',
+      displayName: 'Fallback',
+      description: 'fb',
+    })
+  })
+})

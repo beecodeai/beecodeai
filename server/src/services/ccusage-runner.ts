@@ -1,0 +1,141 @@
+import { spawn } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
+import type { UsageCommandRunner } from './usage-report'
+
+const DEFAULT_TIMEOUT_MS = 15_000
+const MAX_OUTPUT_BYTES = 32 * 1024 * 1024
+
+export const CCUSAGE_VERSION = '20.0.19'
+const require = createRequire(import.meta.url)
+
+type ExecuteCommand = (command: string, args: string[], timeoutMs: number) => Promise<string>
+
+interface CcusageRunnerOptions {
+  cliPath?: string
+  execute?: ExecuteCommand
+  timeoutMs?: number
+  spawnCommand?: SpawnCommand
+}
+
+interface SpawnedCommand {
+  stdout: NodeJS.ReadableStream
+  stderr: NodeJS.ReadableStream
+  kill(signal?: NodeJS.Signals): boolean
+  on(event: 'error', listener: (error: Error) => void): unknown
+  on(
+    event: 'close',
+    listener: (code: number | null, signal: NodeJS.Signals | null) => void,
+  ): unknown
+}
+
+type SpawnCommand = (
+  command: string,
+  args: string[],
+  options: { shell: false; stdio: ['ignore', 'pipe', 'pipe'] },
+) => SpawnedCommand
+
+export function createCcusageRunner(options: CcusageRunnerOptions = {}): UsageCommandRunner {
+  const cliPath = options.cliPath ?? resolveCcusageCliPath()
+  const execute =
+    options.execute ??
+    ((command, args, commandTimeoutMs) =>
+      executeCommand(
+        command,
+        args,
+        commandTimeoutMs,
+        options.spawnCommand ?? (spawn as SpawnCommand),
+      ))
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
+
+  return async (source, report, range) => {
+    const until =
+      source === 'claude' && report === 'session' ? nextCalendarDay(range.until) : range.until
+    const args = [
+      cliPath,
+      source,
+      report,
+      '--since',
+      range.since,
+      '--until',
+      until,
+      '--timezone',
+      range.timezone,
+      '--offline',
+      '--no-cost',
+      '--json',
+    ]
+    const output = await execute(process.execPath, args, timeoutMs)
+    try {
+      return JSON.parse(output) as unknown
+    } catch (error) {
+      throw new Error(`ccusage ${source} ${report} returned invalid JSON`, { cause: error })
+    }
+  }
+}
+
+function nextCalendarDay(date: string): string {
+  const value = new Date(`${date}T00:00:00.000Z`)
+  value.setUTCDate(value.getUTCDate() + 1)
+  return value.toISOString().slice(0, 10)
+}
+
+export function resolveCcusageCliPath(): string {
+  return join(dirname(require.resolve('ccusage/package.json')), 'src', 'cli.js')
+}
+
+function executeCommand(
+  command: string,
+  args: string[],
+  timeoutMs: number,
+  spawnCommand: SpawnCommand,
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawnCommand(command, args, {
+      shell: false,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    const stdout: Buffer[] = []
+    const stderr: Buffer[] = []
+    let stdoutBytes = 0
+    let settled = false
+
+    const finish = (callback: () => void) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timeout)
+      callback()
+    }
+
+    const timeout = setTimeout(() => {
+      child.kill('SIGTERM')
+      finish(() => reject(new Error(`ccusage timed out after ${timeoutMs}ms`)))
+    }, timeoutMs)
+
+    child.stdout.on('data', (chunk: Buffer) => {
+      stdoutBytes += chunk.length
+      if (stdoutBytes > MAX_OUTPUT_BYTES) {
+        child.kill('SIGTERM')
+        finish(() => reject(new Error('ccusage output exceeded 32 MiB')))
+        return
+      }
+      stdout.push(chunk)
+    })
+    child.stderr.on('data', (chunk: Buffer) => stderr.push(chunk))
+    child.on('error', (error) => finish(() => reject(error)))
+    child.on('close', (code, signal) => {
+      finish(() => {
+        if (code === 0) {
+          resolve(Buffer.concat(stdout).toString('utf8'))
+          return
+        }
+        const detail = Buffer.concat(stderr).toString('utf8').trim()
+        reject(
+          new Error(
+            `ccusage exited with ${signal ? `signal ${signal}` : `code ${code}`}${detail ? `: ${detail}` : ''}`,
+          ),
+        )
+      })
+    })
+  })
+}

@@ -1,0 +1,70 @@
+{
+  "daily": {
+    "daily": [
+      {
+        "cacheCreationTokens": 0,
+        "cacheReadTokens": 73881472,
+        "date": "2026-08-01",
+        "inputTokens": 3106566,
+        "modelBreakdowns": [
+          {
+            "cacheCreationTokens": 0,
+            "cacheReadTokens": 1163840,
+            "inputTokens": 252087,
+            "modelName": "mimo-v2.5-pro",
+            "outputTokens": 1324
+          },
+          {
+            "cacheCreationTokens": 0,
+            "cacheReadTokens": 72717632,
+            "inputTokens": 2854479,
+            "modelName": "glm-5.2",
+            "outputTokens": 536268
+          }
+        ],
+        "modelsUsed": ["mimo-v2.5-pro", "glm-5.2"],
+        "outputTokens": 537592,
+        "totalTokens": 77525630
+      }
+    ],
+    "totals": {
+      "cacheCreationTokens": 0,
+      "cacheReadTokens": 73881472,
+      "inputTokens": 3106566,
+      "outputTokens": 537592,
+      "totalTokens": 77525630
+    }
+  },
+  "session": {
+    "sessions": [
+      {
+        "cacheCreationTokens": 0,
+        "cacheReadTokens": 503040,
+        "firstActivity": "2026-07-31T03:33:18.109Z",
+        "inputTokens": 370032,
+        "lastActivity": "2026-07-31T03:40:41.975Z",
+        "modelBreakdowns": [
+          {
+            "cacheCreationTokens": 0,
+            "cacheReadTokens": 503040,
+            "inputTokens": 370032,
+            "modelName": "kimi-k3",
+            "outputTokens": 4396
+          }
+        ],
+        "modelsUsed": ["kimi-k3"],
+        "outputTokens": 4396,
+        "projectPath": "-home-ubuntu--beecodeai-v5-tasks-example-example-develop-106-workdirs-cckimi3",
+        "sessionId": "b31021d0-8a81-42d1-9455-5245ca02bf08",
+        "totalTokens": 877468
+      }
+    ],
+    "totals": {
+      "cacheCreationTokens": 0,
+      "cacheReadTokens": 503040,
+      "inputTokens": 370032,
+      "outputTokens": 4396,
+      "totalTokens": 877468
+    }
+  }
+}

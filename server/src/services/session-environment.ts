@@ -1,0 +1,30 @@
+import { delimiter } from 'node:path'
+import { BIN_DIR } from './exec-utils'
+
+export interface SessionEnvironmentContext {
+  wrappersDir: string
+}
+
+export function buildSessionEnvironment(
+  loginEnv: NodeJS.ProcessEnv,
+  context: SessionEnvironmentContext,
+): Record<string, string> {
+  const env = Object.fromEntries(
+    Object.entries(loginEnv).filter((entry): entry is [string, string] => entry[1] !== undefined),
+  )
+
+  const wrappersDir = context.wrappersDir
+  const loginPath = [...new Set((loginEnv.PATH ?? '').split(delimiter))].filter(
+    (entry) => entry && entry !== wrappersDir && entry !== BIN_DIR,
+  )
+  env.PATH = [wrappersDir, BIN_DIR, ...loginPath].join(delimiter)
+  return env
+}
+
+export function installSessionEnvironment(
+  target: NodeJS.ProcessEnv,
+  sessionEnv: Readonly<Record<string, string>>,
+): void {
+  for (const key of Object.keys(target)) delete target[key]
+  Object.assign(target, sessionEnv)
+}

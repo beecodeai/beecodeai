@@ -1,0 +1,1 @@
+ALTER TABLE `sessions` ADD `last_consumed_event_id` integer DEFAULT 0 NOT NULL;

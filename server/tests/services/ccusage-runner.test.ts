@@ -1,0 +1,172 @@
+import { EventEmitter } from 'node:events'
+import { PassThrough } from 'node:stream'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createCcusageRunner } from '../../src/services/ccusage-runner'
+
+function createChildProcess() {
+  const events = new EventEmitter()
+  const stdout = new PassThrough()
+  const stderr = new PassThrough()
+  const kill = vi.fn(() => true)
+  return {
+    child: Object.assign(events, { stdout, stderr, kill }),
+    stdout,
+    stderr,
+    kill,
+    close(code: number | null, signal: NodeJS.Signals | null = null) {
+      events.emit('close', code, signal)
+    },
+    error(error: Error) {
+      events.emit('error', error)
+    },
+  }
+}
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+describe('createCcusageRunner', () => {
+  it('runs the packaged CLI through Node with fixed offline JSON arguments', async () => {
+    const execute = vi.fn(async () => '{"daily":[],"totals":null}')
+    const runner = createCcusageRunner({
+      cliPath: '/app/node_modules/ccusage/src/cli.js',
+      execute,
+      timeoutMs: 15_000,
+    })
+
+    await expect(
+      runner('claude', 'daily', {
+        since: '2026-07-27',
+        until: '2026-08-02',
+        timezone: 'Asia/Shanghai',
+      }),
+    ).resolves.toEqual({ daily: [], totals: null })
+
+    expect(execute).toHaveBeenCalledWith(
+      process.execPath,
+      [
+        '/app/node_modules/ccusage/src/cli.js',
+        'claude',
+        'daily',
+        '--since',
+        '2026-07-27',
+        '--until',
+        '2026-08-02',
+        '--timezone',
+        'Asia/Shanghai',
+        '--offline',
+        '--no-cost',
+        '--json',
+      ],
+      15_000,
+    )
+  })
+
+  it('reports invalid JSON from ccusage instead of hiding it', async () => {
+    const runner = createCcusageRunner({
+      cliPath: '/ccusage/cli.js',
+      execute: async () => 'not json',
+    })
+
+    await expect(
+      runner('codex', 'session', {
+        since: '2026-07-27',
+        until: '2026-08-02',
+        timezone: 'Asia/Shanghai',
+      }),
+    ).rejects.toThrow('ccusage codex session returned invalid JSON')
+  })
+
+  it('includes the selected end date in Claude session reports', async () => {
+    const execute = vi.fn(async () => '{"sessions":[],"totals":null}')
+    const runner = createCcusageRunner({ cliPath: '/ccusage/cli.js', execute })
+
+    await runner('claude', 'session', {
+      since: '2026-07-27',
+      until: '2026-08-02',
+      timezone: 'Asia/Shanghai',
+    })
+
+    expect(execute).toHaveBeenCalledWith(
+      process.execPath,
+      expect.arrayContaining(['--until', '2026-08-03']),
+      15_000,
+    )
+  })
+
+  it('terminates ccusage and reports a timeout', async () => {
+    vi.useFakeTimers()
+    const process = createChildProcess()
+    const runner = createCcusageRunner({
+      cliPath: '/ccusage/cli.js',
+      spawnCommand: vi.fn(() => process.child),
+      timeoutMs: 25,
+    })
+
+    const result = expect(
+      runner('claude', 'daily', {
+        since: '2026-07-27',
+        until: '2026-08-02',
+        timezone: 'Asia/Shanghai',
+      }),
+    ).rejects.toThrow('ccusage timed out after 25ms')
+    await vi.advanceTimersByTimeAsync(25)
+
+    await result
+    expect(process.kill).toHaveBeenCalledWith('SIGTERM')
+  })
+
+  it('terminates ccusage when stdout exceeds the configured limit', async () => {
+    const process = createChildProcess()
+    const runner = createCcusageRunner({
+      cliPath: '/ccusage/cli.js',
+      spawnCommand: vi.fn(() => process.child),
+    })
+    const result = runner('codex', 'session', {
+      since: '2026-07-27',
+      until: '2026-08-02',
+      timezone: 'Asia/Shanghai',
+    })
+
+    process.stdout.write(Buffer.alloc(32 * 1024 * 1024 + 1))
+
+    await expect(result).rejects.toThrow('ccusage output exceeded 32 MiB')
+    expect(process.kill).toHaveBeenCalledWith('SIGTERM')
+  })
+
+  it('includes stderr when ccusage exits with a non-zero code', async () => {
+    const process = createChildProcess()
+    const runner = createCcusageRunner({
+      cliPath: '/ccusage/cli.js',
+      spawnCommand: vi.fn(() => process.child),
+    })
+    const result = runner('claude', 'session', {
+      since: '2026-07-27',
+      until: '2026-08-02',
+      timezone: 'Asia/Shanghai',
+    })
+
+    process.stderr.write('bad input')
+    process.close(2)
+
+    await expect(result).rejects.toThrow('ccusage exited with code 2: bad input')
+  })
+
+  it('reports an error emitted while spawning ccusage', async () => {
+    const process = createChildProcess()
+    const runner = createCcusageRunner({
+      cliPath: '/ccusage/cli.js',
+      spawnCommand: vi.fn(() => process.child),
+    })
+    const result = runner('codex', 'daily', {
+      since: '2026-07-27',
+      until: '2026-08-02',
+      timezone: 'Asia/Shanghai',
+    })
+
+    process.error(new Error('spawn failed'))
+
+    await expect(result).rejects.toThrow('spawn failed')
+  })
+})
