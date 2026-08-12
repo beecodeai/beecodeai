@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import type Database from 'better-sqlite3'
 import type { DaemonClient } from './daemon-client.js'
+
+type Job = { dirty: boolean; attempt: number; endpointOverride?: string; timer?: NodeJS.Timeout }
 export class SessionCoordinator {
-  private readonly pending = new Map<string, NodeJS.Timeout>()
+  private readonly jobs = new Map<string, Job>()
   private stopped = false
   constructor(
     private readonly db: Database.Database,
@@ -11,66 +13,80 @@ export class SessionCoordinator {
     private readonly retryMaxMs = 30_000,
   ) {}
   enqueueSession(sessionId: string, endpointOverride?: string) {
-    if (this.stopped || this.pending.has(sessionId)) return
-    void this.run(sessionId, endpointOverride)
+    if (this.stopped) return
+    const current = this.jobs.get(sessionId)
+    if (current) {
+      current.dirty = true
+      if (endpointOverride) current.endpointOverride = endpointOverride
+      return
+    }
+    const job: Job = { dirty: false, attempt: 0, ...(endpointOverride ? { endpointOverride } : {}) }
+    this.jobs.set(sessionId, job)
+    void this.run(sessionId, job)
   }
   enqueueTask(taskId: string) {
-    const rows = this.db.prepare('SELECT id FROM sessions WHERE task_id=?').all(taskId) as {
+    for (const r of this.db.prepare('SELECT id FROM sessions WHERE task_id=?').all(taskId) as {
       id: string
-    }[]
-    for (const r of rows) this.enqueueSession(r.id)
+    }[])
+      this.enqueueSession(r.id)
   }
   wakeTask(taskId: string) {
-    const rows = this.db
+    for (const r of this.db
       .prepare("SELECT id FROM sessions WHERE task_id=? AND desired_state='active'")
-      .all(taskId) as { id: string }[]
-    for (const r of rows) this.enqueueSession(r.id)
+      .all(taskId) as { id: string }[])
+      this.enqueueSession(r.id)
   }
   async endSession(sessionId: string, action: 'close' | 'abandon', requestId: string) {
     const row = this.db
       .prepare(
-        `SELECT s.*,c.daemon_endpoint FROM sessions s JOIN computers c ON c.id=s.computer_id WHERE s.id=?`,
+        `SELECT c.daemon_endpoint FROM sessions s JOIN computers c ON c.id=s.computer_id WHERE s.id=?`,
       )
-      .get(sessionId) as Record<string, unknown> | undefined
-    const endpoint = row?.daemon_endpoint as string | null | undefined
-    if (!endpoint) {
+      .get(sessionId) as { daemon_endpoint: string | null } | undefined
+    if (!row?.daemon_endpoint) {
       this.enqueueSession(sessionId)
       return
     }
     try {
-      if (action === 'close') await this.client.close(endpoint, sessionId, requestId)
-      else await this.client.abandon(endpoint, sessionId, requestId)
+      if (action === 'close') await this.client.close(row.daemon_endpoint, sessionId, requestId)
+      else await this.client.abandon(row.daemon_endpoint, sessionId, requestId)
     } catch {
       this.enqueueSession(sessionId)
     }
   }
   enqueueComputer(computerId: string) {
-    const rows = this.db.prepare('SELECT id FROM sessions WHERE computer_id=?').all(computerId) as {
-      id: string
-    }[]
-    for (const r of rows) this.enqueueSession(r.id)
+    for (const r of this.db
+      .prepare('SELECT id FROM sessions WHERE computer_id=?')
+      .all(computerId) as { id: string }[])
+      this.enqueueSession(r.id)
   }
   startup() {
-    const rows = this.db
+    for (const r of this.db
       .prepare('SELECT id FROM computers WHERE deleted_at IS NULL AND daemon_endpoint IS NOT NULL')
-      .all() as { id: string }[]
-    for (const r of rows) this.enqueueComputer(r.id)
+      .all() as { id: string }[])
+      this.enqueueComputer(r.id)
   }
   stop() {
     this.stopped = true
-    for (const t of this.pending.values()) clearTimeout(t)
-    this.pending.clear()
+    for (const job of this.jobs.values()) if (job.timer) clearTimeout(job.timer)
+    this.jobs.clear()
   }
-  private async run(id: string, override?: string, attempt = 0) {
-    if (this.stopped) return
+  private async run(id: string, job: Job) {
+    if (this.stopped || this.jobs.get(id) !== job) return
+    job.dirty = false
     const row = this.db
       .prepare(
         `SELECT s.*,c.daemon_endpoint,c.deleted_at FROM sessions s JOIN computers c ON c.id=s.computer_id WHERE s.id=?`,
       )
       .get(id) as Record<string, unknown> | undefined
-    if (!row) return
-    const endpoint = override ?? (row.daemon_endpoint as string | null)
-    if (!endpoint) return
+    if (!row) {
+      this.jobs.delete(id)
+      return
+    }
+    const endpoint = job.endpointOverride ?? (row.daemon_endpoint as string | null)
+    if (!endpoint) {
+      this.jobs.delete(id)
+      return
+    }
     try {
       const rid = randomUUID()
       if (row.desired_state === 'active' && row.deleted_at === null) {
@@ -86,15 +102,17 @@ export class SessionCoordinator {
           { session_id: id, reason: String(row.desired_reason ?? 'computer_deleted') },
           rid,
         )
-      this.pending.delete(id)
+      job.attempt = 0
+      if (job.dirty) {
+        void this.run(id, job)
+      } else this.jobs.delete(id)
     } catch {
-      if (this.stopped) return
-      const delay = Math.min(this.retryMaxMs, this.retryBaseMs * 2 ** attempt)
-      const timer = setTimeout(() => {
-        this.pending.delete(id)
-        void this.run(id, override, attempt + 1)
+      if (this.stopped || this.jobs.get(id) !== job) return
+      const delay = Math.min(this.retryMaxMs, this.retryBaseMs * 2 ** job.attempt++)
+      job.timer = setTimeout(() => {
+        delete job.timer
+        void this.run(id, job)
       }, delay)
-      this.pending.set(id, timer)
     }
   }
 }
