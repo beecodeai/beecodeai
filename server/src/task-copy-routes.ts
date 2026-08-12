@@ -149,7 +149,10 @@ const taskCopy: RpcHandler = async (ctx, raw) => {
       }
       return task(get(db, 'tasks', newId) as Record<string, unknown>)
     })
-    return result()
+    const copied = result()
+    ctx.deps.coordinator.wakeTask(p.id)
+    ctx.deps.coordinator.wakeTask(newId)
+    return copied
   } catch (e) {
     for (const f of createdFiles) rmSync(f, { force: true })
     throw e

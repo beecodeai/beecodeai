@@ -27,6 +27,7 @@ export function toNodeHandler(
         } else if (value !== undefined) headers.set(key, value)
       }
       headers.set('x-request-id', requestId)
+      headers.set('x-beecodeai-peer-ip', req.socket.remoteAddress ?? '')
       const chunks: Buffer[] = []
       let size = 0
       if (req.method !== 'GET' && req.method !== 'HEAD') {

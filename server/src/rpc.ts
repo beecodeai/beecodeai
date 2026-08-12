@@ -5,6 +5,7 @@ export interface HandlerCtx {
   readonly deps: ServerDependencies
   readonly requestId: string
   readonly sessionContext?: string
+  readonly peerIp?: string
 }
 export type RpcHandler<P = Record<string, unknown>, R = unknown> = (
   ctx: HandlerCtx,
@@ -14,6 +15,12 @@ export function makeHandlerCtx(
   deps: ServerDependencies,
   requestId: string,
   sessionContext?: string,
+  peerIp?: string,
 ): HandlerCtx {
-  return sessionContext ? { deps, requestId, sessionContext } : { deps, requestId }
+  return {
+    deps,
+    requestId,
+    ...(sessionContext ? { sessionContext } : {}),
+    ...(peerIp ? { peerIp } : {}),
+  }
 }

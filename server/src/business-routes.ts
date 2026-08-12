@@ -8,6 +8,7 @@ import { registerMemoryRoutes } from './memory-routes.js'
 import { registerProviderRoutes } from './provider-routes.js'
 import { registerRepoRoutes } from './repo-routes.js'
 import type { RpcHandler } from './rpc.js'
+import { registerSessionRoutes } from './session-routes.js'
 import { registerTaskCopyRoutes } from './task-copy-routes.js'
 import { registerTaskRoutes } from './task-routes.js'
 import { registerWorkflowRoutes } from './workflow-routes.js'
@@ -17,6 +18,7 @@ export function registerBusinessRoutes(register: (method: string, handler: RpcHa
     registerAgentRoutes,
     registerRepoRoutes,
     registerTaskRoutes,
+    registerSessionRoutes,
     registerCredentialRoutes,
     registerProviderRoutes,
     registerCollectionRoutes,

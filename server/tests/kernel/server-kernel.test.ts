@@ -51,7 +51,6 @@ describe('minimal HTTP kernel', () => {
     for (const method of [
       'daemon/ping',
       'daemon/info',
-      'session/list',
       'runtime/listModels',
       'runtimeWorker/attach',
       'pull-request/view',

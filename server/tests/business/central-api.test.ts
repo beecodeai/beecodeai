@@ -206,16 +206,14 @@ describe('center secrets, workflow, context, and attachments', () => {
       id: task.id,
       changes: [{ action: 'assign_agent', agent_id: 'agent' }],
     })
-    db.sqlite
-      .prepare(
-        "INSERT INTO sessions(id,task_id,agent_id,computer_id,desired_state,created_at,updated_at) VALUES('session',?,?,?,'active',1,1)",
-      )
-      .run(task.id, 'agent', computer)
+    const plannedSession = db.sqlite
+      .prepare("SELECT id FROM sessions WHERE task_id=? AND agent_id=? AND desired_state='active'")
+      .get(task.id, 'agent') as { id: string }
     const encoded = Buffer.from(
       JSON.stringify({
         server_url: base,
         daemon_url: 'http://127.0.0.1:9628',
-        session_id: 'session',
+        session_id: plannedSession.id,
         agent_id: 'agent',
         task_id: task.id,
       }),
@@ -242,7 +240,7 @@ describe('center secrets, workflow, context, and attachments', () => {
           JSON.stringify({
             server_url: base,
             daemon_url: 'http://127.0.0.1:9628',
-            session_id: 'session',
+            session_id: plannedSession.id,
             agent_id: 'other',
             task_id: task.id,
           }),
@@ -314,7 +312,7 @@ describe('center secrets, workflow, context, and attachments', () => {
     expect((await rpc('task/get', { id: task.id })).body.status).toBe('closed')
   })
 
-  it('enforces Workflow roles and never writes Session desired state', async () => {
+  it('enforces Workflow roles without changing active Session desired state', async () => {
     const computer = (await rpc('computer/create', { display_name: 'C' })).body
       .computer_id as string
     await rpc('agent/create', { id: 'reviewer', computer_id: computer, runtime_type: 'claude' })
@@ -327,21 +325,21 @@ describe('center secrets, workflow, context, and attachments', () => {
         { action: 'assign_role', role: 'reviewer', to_agent_id: 'reviewer' },
       ],
     })
-    db.sqlite
-      .prepare(
-        "INSERT INTO sessions(id,task_id,agent_id,computer_id,desired_state,created_at,updated_at) VALUES('s',?,?,?,'active',1,1)",
-      )
-      .run(task.id, 'reviewer', computer)
+    const plannedReviewerSession = db.sqlite
+      .prepare("SELECT id FROM sessions WHERE task_id=? AND agent_id=? AND desired_state='active'")
+      .get(task.id, 'reviewer') as { id: string }
     const context = Buffer.from(
       JSON.stringify({
         server_url: base,
         daemon_url: 'http://127.0.0.1:9628',
-        session_id: 's',
+        session_id: plannedReviewerSession.id,
         agent_id: 'reviewer',
         task_id: task.id,
       }),
     ).toString('base64url')
-    const before = db.sqlite.prepare("SELECT desired_state FROM sessions WHERE id='s'").get()
+    const before = db.sqlite
+      .prepare('SELECT desired_state FROM sessions WHERE id=?')
+      .get(plannedReviewerSession.id)
     const response = await fetch(`${base}/api/comment/create`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-beecodeai-session-context': context },
@@ -354,9 +352,11 @@ describe('center secrets, workflow, context, and attachments', () => {
     })
     expect(response.status).toBe(200)
     expect((await rpc('task/get', { id: task.id })).body.workflow_stage).toBe('proposed')
-    expect(db.sqlite.prepare("SELECT desired_state FROM sessions WHERE id='s'").get()).toEqual(
-      before,
-    )
+    expect(
+      db.sqlite
+        .prepare('SELECT desired_state FROM sessions WHERE id=?')
+        .get(plannedReviewerSession.id),
+    ).toEqual(before)
   })
 })
 
@@ -381,14 +381,9 @@ describe('error mapping and boundary guards', () => {
       expect(errors.errorCodeToHttpStatus(code as never)).toBe(status)
   })
 
-  it('keeps all BPR 4+ routes unregistered', async () => {
+  it('keeps later BPR routes unregistered', async () => {
     for (const method of [
-      'computer/delete',
-      'computer/register',
       'computer/status',
-      'session/list',
-      'session/get',
-      'session/close',
       'daemon/session/ensure',
       'pull-request/view',
       'runtime/listModels',

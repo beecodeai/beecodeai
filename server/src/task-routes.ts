@@ -13,6 +13,7 @@ import {
 } from './business-shared.js'
 import { ensureRequestAuthorNotSpoofed, resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
+import { planSessionTarget } from './session-planner.js'
 import { appendEvent as append } from './task-events.js'
 
 const taskCreate: RpcHandler = async (ctx, raw) => {
@@ -68,6 +69,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
     })
   })
   tx()
+  ctx.deps.coordinator.wakeTask(taskId)
   return taskRow(getRow(sqlite, 'tasks', taskId) as Record<string, unknown>)
 }
 export const taskGet: RpcHandler = async (ctx, raw) => {
@@ -208,8 +210,10 @@ const updateAgents: RpcHandler = async (ctx, raw) => {
       )
       .run(JSON.stringify(active), JSON.stringify(paused), executor, reviewer, p.id)
     append(sqlite, { taskId: p.id, type: 'agents_updated', payload: { changes: p.changes } })
+    planSessionTarget(sqlite, p.id, now(), { endReason: 'agent_paused' })
   })
   tx()
+  ctx.deps.coordinator.enqueueTask(p.id)
   return taskGet(ctx, { id: p.id })
 }
 

@@ -51,6 +51,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
     })
   })
   const eventId = tx()
+  ctx.deps.coordinator.wakeTask(p.task_id)
   for (const ref of refs)
     db.prepare(
       "UPDATE attachments SET owner_kind='comment',owner_id=?,updated_at=? WHERE content_ref=?",

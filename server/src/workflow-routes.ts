@@ -14,6 +14,7 @@ import {
 } from './business-shared.js'
 import { ensureRequestAuthorNotSpoofed, resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
+import { planSessionTarget } from './session-planner.js'
 import { type Author, appendEvent as append } from './task-events.js'
 
 const workflow: Record<
@@ -63,12 +64,13 @@ export function applyWorkflow(
           : false
   if (!ok) throw new RpcError('PermissionDenied', 'Workflow permission denied')
   db.prepare('UPDATE tasks SET workflow_stage=? WHERE id=?').run(rule.to, taskId)
-  return append(db, {
+  const eventId = append(db, {
     taskId,
     type: 'workflow_action',
     payload: { workflow_action: action, old_stage: t.workflow_stage, new_stage: rule.to, content },
     author: a,
   })
+  return eventId
 }
 
 const taskUpdate: RpcHandler = async (ctx, raw) => {
@@ -113,6 +115,7 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
   sets.push('updated_at=?')
   vals.push(stamp(), p.id)
   db.prepare(`UPDATE tasks SET ${sets.join(',')} WHERE id=?`).run(...vals)
+  ctx.deps.coordinator.wakeTask(p.id)
   return task(get(db, 'tasks', p.id) as Record<string, unknown>)
 }
 const taskAuto: RpcHandler = async (ctx, raw) => {
@@ -147,7 +150,9 @@ const taskLifecycle =
         author: a,
         at,
       })
+      planSessionTarget(db, p.id, at, kind === 'close' ? { endReason: 'task_lifecycle' } : {})
     })()
+    ctx.deps.coordinator.enqueueTask(p.id)
     return task(get(db, 'tasks', p.id) as Record<string, unknown>)
   }
 const taskLink: RpcHandler = async (ctx, raw) => {
@@ -173,6 +178,8 @@ const taskLink: RpcHandler = async (ctx, raw) => {
       }
     }
   })()
+  ctx.deps.coordinator.wakeTask(p.id)
+  ctx.deps.coordinator.wakeTask(p.related_id)
   return { linked: true }
 }
 const taskTrigger: RpcHandler = async (ctx, raw) => {
@@ -188,6 +195,7 @@ const taskTrigger: RpcHandler = async (ctx, raw) => {
     stamp(),
     p.id,
   )
+  ctx.deps.coordinator.wakeTask(p.id)
   return task(get(db, 'tasks', p.id) as Record<string, unknown>)
 }
 
