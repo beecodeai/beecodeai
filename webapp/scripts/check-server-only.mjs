@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 const forbiddenTokens = [
   'BEECODEAI_DAEMON_URL',
@@ -58,31 +59,38 @@ const tokenAllow = new Map([
   ['tests/unit/services/server-url.test.ts', new Set(['BEECODEAI_DAEMON_URL', '?daemon='])],
 ])
 
-const files = execFileSync(
+const repoRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], {
+  encoding: 'utf8',
+}).trim()
+const trackedFiles = execFileSync(
   'git',
   [
+    '-C',
+    repoRoot,
     'ls-files',
-    '--cached',
-    '--others',
-    '--exclude-standard',
-    'src',
-    'tests',
-    'scripts',
+    'webapp/src',
+    'webapp/tests',
+    'webapp/scripts',
+    'webapp/README.md',
     'README.md',
-    '../README.md',
   ],
   { encoding: 'utf8' },
 )
   .trim()
   .split('\n')
   .filter(Boolean)
-  .filter((file) => file !== 'scripts/check-server-only.mjs')
+  .filter((file) => file !== 'webapp/scripts/check-server-only.mjs')
+
+const files = trackedFiles.map((repoPath) => ({
+  repoPath,
+  file: repoPath.startsWith('webapp/') ? repoPath.slice('webapp/'.length) : `../${repoPath}`,
+}))
 
 const violations = []
-for (const file of files) {
+for (const { file, repoPath } of files) {
   let text
   try {
-    text = readFileSync(file, 'utf8')
+    text = readFileSync(join(repoRoot, repoPath), 'utf8')
   } catch {
     continue
   }
