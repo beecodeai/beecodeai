@@ -34,6 +34,38 @@ async function tapAndroidLocator(locator) {
   ])
 }
 
+async function requestServer(requestContext, path, method = 'GET') {
+  const response = await requestContext.fetch(new URL(path, config.serverUrl).toString(), {
+    method,
+  })
+  if (!response.ok()) {
+    throw new Error(`${method} ${path} failed with ${response.status()}: ${await response.text()}`)
+  }
+  return await response.json()
+}
+
+async function waitForUsageEvidence(requestContext) {
+  const deadline = Date.now() + 30_000
+  while (Date.now() < deadline) {
+    const requests = await requestServer(requestContext, '/__test/requests')
+    const usageRequests = requests.filter(
+      (request) => request.method === 'POST' && request.path === '/api/usage/generate',
+    )
+    if (usageRequests.length > 0) {
+      if (usageRequests.length !== 1) {
+        throw new Error(`Expected one Usage request, received ${usageRequests.length}`)
+      }
+      const [{ body }] = usageRequests
+      if (body?.computer_id !== 'computer-qa' || body?.days !== 7) {
+        throw new Error(`Unexpected Usage request body: ${JSON.stringify(body)}`)
+      }
+      return
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250))
+  }
+  throw new Error('Timed out waiting for Server Usage request evidence')
+}
+
 async function captureDeviceScreenshot(name) {
   const { stdout } = await execFileAsync(
     'adb',
@@ -192,16 +224,9 @@ async function runQATest() {
     await computerOption.waitFor({ state: 'visible' })
     if (await computerOption.isDisabled()) throw new Error('Seeded Computer option is disabled')
     await targetPage.waitForTimeout(500)
-    const usageRequest = targetPage.waitForRequest((request) => {
-      if (!request.url().endsWith('/api/usage/generate')) return false
-      try {
-        return request.postDataJSON()?.computer_id === 'computer-qa'
-      } catch {
-        return false
-      }
-    })
+    await requestServer(targetPage.request, '/__test/reset-requests', 'POST')
     await tapAndroidLocator(computerOption)
-    await usageRequest
+    await waitForUsageEvidence(targetPage.request)
     await targetPage.getByRole('button', { name: 'BPR 5 验收电脑' }).waitFor({ state: 'visible' })
     await targetPage.getByText('BPR 5 APK 验收', { exact: true }).waitFor({ state: 'visible' })
     results.passed.push('Profile -> Usage with target Computer identity')

@@ -238,6 +238,10 @@ http
       offline = true
       return send(res, 200, { ok: true })
     }
+    if (req.url === '/__test/reset-requests') {
+      requests.length = 0
+      return send(res, 200, { ok: true })
+    }
     if (req.url === '/__test/requests') return send(res, 200, requests)
     if (acceptance && req.method === 'GET' && requestUrl.pathname === '/api/attachment/download') {
       return requestUrl.searchParams.get('id') === 'attachment-qa'

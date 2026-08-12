@@ -74,6 +74,13 @@ describe('production acceptance fake Server', () => {
     expect(await post('usage/generate', { computer_id: 'computer-qa', days: 7 })).toEqual(
       expect.objectContaining({ task_usage: [expect.objectContaining({ task_id: 'task-qa' })] }),
     )
+    const resetRequests = await fetch(`${base}/__test/reset-requests`, { method: 'POST' })
+    expect(resetRequests.status).toBe(200)
+    expect(await resetRequests.json()).toEqual({ ok: true })
+    const requestEvidence = await fetch(`${base}/__test/requests`)
+    expect(await requestEvidence.json()).toEqual([
+      expect.objectContaining({ method: 'GET', path: '/__test/requests' }),
+    ])
     expect(await post('task/get', { id: 'task-qa' })).toEqual(
       expect.objectContaining({
         description: expect.stringContaining('attachment://attachment-qa'),
