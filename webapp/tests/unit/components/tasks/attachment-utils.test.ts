@@ -140,10 +140,10 @@ describe('getAttachmentMarkdown', () => {
   it('空数组返回空字符串', () => {
     expect(getAttachmentMarkdown([])).toBe('')
   })
-  it('图片生成 ![](attachment://path) 语法', () => {
+  it('图片生成 ![](attachment://<id>) 语法', () => {
     expect(getAttachmentMarkdown([IMG])).toBe('![screenshot.png](attachment://img-1)')
   })
-  it('文件生成 [name](attachment://path) 语法', () => {
+  it('文件生成 [name](attachment://<id>) 语法', () => {
     expect(getAttachmentMarkdown([FILE])).toBe('[report.pdf](attachment://file-1)')
   })
   it('混合附件分别生成对应语法', () => {

@@ -88,8 +88,8 @@ export function sanitizeLinkText(name: string): string {
 
 /**
  * 生成附件引用 Markdown
- * 图片：![name](attachment://path)
- * 文件：[name](attachment://path)
+ * 图片：![name](attachment://<id>)
+ * 文件：[name](attachment://<id>)
  * 文件名中的特殊字符会被移除，防止 markdown 注入和链接破坏
  */
 export function getAttachmentMarkdown(attachments: UploadedAttachment[]): string {
