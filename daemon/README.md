@@ -56,7 +56,12 @@ daemon 监听 `0.0.0.0:9628`（dev 模式默认端口，见 `src/env-config.ts` 
 ```
 daemon/
 ├── src/
-│   ├── server.ts            HTTP + WebSocket 服务器
+│   ├── index.ts             唯一进程入口与全局异常处理
+│   ├── daemon.ts            Daemon composition 与生命周期编排
+│   ├── daemon-process.ts    signal shutdown 与进程退出 wiring
+│   ├── transport/           HTTP + WebSocket listener lifecycle
+│   ├── runtime/             Runtime Registry 与 resource host
+│   ├── legacy/              待后续移除的中心 scheduler/cleaner wiring
 │   ├── app-builder.ts       Hono 路由表
 │   ├── handlers/            模块化 RPC handler
 │   ├── db/                  数据层（drizzle-orm + SQLite）

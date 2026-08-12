@@ -60,6 +60,33 @@ describe('Daemon lifecycle', () => {
     ])
   })
 
+  it('allows a real shutdown after stop is called before start', async () => {
+    const { calls, dependencies } = harness()
+    const daemon = new DaemonLifecycle(dependencies)
+
+    await daemon.stop()
+    await daemon.start()
+    await daemon.stop()
+
+    expect(calls).toEqual([
+      'db:start',
+      'transport:start',
+      'runtime:url:19628',
+      'keepalive:start',
+      'runtime:prepare',
+      'legacy:restore',
+      'legacy:schedulers:start',
+      'legacy:cleaners:start',
+      'runtime:monitor:start',
+      'keepalive:stop',
+      'legacy:schedulers:stop',
+      'legacy:cleaners:stop',
+      'runtime:monitor:stop',
+      'db:stop',
+      'transport:stop',
+    ])
+  })
+
   it('shares one shutdown across concurrent and repeated stop calls', async () => {
     const { dependencies } = harness()
     const daemon = new DaemonLifecycle(dependencies)

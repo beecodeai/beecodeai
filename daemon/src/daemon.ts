@@ -70,8 +70,20 @@ export class DaemonLifecycle {
   }
 
   stop(): Promise<void> {
+    if (!this.hasAcquiredResources()) return Promise.resolve()
     if (!this.stopPromise) this.stopPromise = this.performStop()
     return this.stopPromise
+  }
+
+  private hasAcquiredResources(): boolean {
+    return (
+      this.databaseInitialized ||
+      this.transportStarted ||
+      this.keepaliveStarted ||
+      this.schedulersStarted ||
+      this.cleanersStarted ||
+      this.monitoringStarted
+    )
   }
 
   private async performStop(): Promise<void> {
