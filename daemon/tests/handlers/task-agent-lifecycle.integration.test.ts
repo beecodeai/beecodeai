@@ -88,7 +88,11 @@ describe('task agent lifecycle (real SQLite integration)', () => {
 
     await lifecycle.handleTaskUpdateAgents(ctx, {
       id: task.id,
-      changes: [{ action: 'assign_agent', agent_id: 'alpha' }],
+      changes: [
+        { action: 'assign_agent', agent_id: 'alpha' },
+        { action: 'assign_role', role: 'executor', from_agent_id: null, to_agent_id: 'alpha' },
+        { action: 'assign_role', role: 'reviewer', from_agent_id: null, to_agent_id: 'alpha' },
+      ],
       author_id: 'boss',
       author_type: 'human',
     })
@@ -604,11 +608,11 @@ describe('task agent lifecycle (real SQLite integration)', () => {
     expect(sessionDb.listSessions(db, { taskId: task.id, agentId: 'alpha' })).toHaveLength(1)
   })
 
-  it('delivers a committed batch to an attached queue before lifecycle convergence', async () => {
+  it('does not push committed Event content into an attached Runtime queue', async () => {
     const db = database.getDatabase()
     repos.createRepo(db, { id: 'repo', repo_type: 'test' })
     agents.createAgent(db, { id: 'alpha', runtime_type: 'test' })
-    const task = taskDb.createTask(db, { repo_id: 'repo', title: 'Live delivery' })
+    const task = taskDb.createTask(db, { repo_id: 'repo', title: 'Hint only' })
     events.handleTaskEventSync({
       id: 0,
       task_id: task.id,
@@ -630,7 +634,7 @@ describe('task agent lifecycle (real SQLite integration)', () => {
     })
     const registry = registryInstance.initRegistry({ idleTimeoutMs: 0 })
     registry.registerPlaceholder('active-alpha')
-    const queue = registry.attachTurnQueue('active-alpha', [])
+    const queue = registry.attachTurnQueue('active-alpha')
     const coordinator = new (
       await import('../../src/services/task-session-coordinator.js')
     ).TaskSessionCoordinator(registry)
@@ -641,12 +645,11 @@ describe('task agent lifecycle (real SQLite integration)', () => {
       author_id: 'boss',
       author_type: 'human',
       created_at: Date.now() + 1,
-      content: 'deliver once',
+      content: '[attachment](attachment://date/file)',
     })
-
-    await coordinator.onTaskEventsCommitted([comment])
-
-    expect(await queue.drainAll()).toEqual([{ kind: 'task-event', event: comment, source: 'live' }])
+    await coordinator.onTaskEventsCommitted([comment], { wakeAgents: false })
+    queue.close()
+    await expect(queue.drainAll()).resolves.toEqual([])
   })
 
   it('startup restore closes stale memberships and keeps valid unfinished slots', async () => {
@@ -682,7 +685,7 @@ describe('task agent lifecycle (real SQLite integration)', () => {
     })
     const registry = registryInstance.initRegistry({ idleTimeoutMs: 0 })
     registry.registerPlaceholder('valid-alpha')
-    registry.attachTurnQueue('valid-alpha', [])
+    registry.attachTurnQueue('valid-alpha')
     const coordinator = new (
       await import('../../src/services/task-session-coordinator.js')
     ).TaskSessionCoordinator(registry)
@@ -1011,9 +1014,8 @@ describe('task agent lifecycle (real SQLite integration)', () => {
     const registry = registryInstance.initRegistry({ idleTimeoutMs: 0 })
     for (const sessionId of ['session-alpha', 'session-beta']) {
       registry.registerPlaceholder(sessionId)
-      registry.attachTurnQueue(sessionId, [])
+      registry.attachTurnQueue(sessionId)
     }
-    const enqueue = vi.spyOn(registry, 'enqueue')
 
     await lifecycle.handleTaskUpdateAgents({ registry, requestId: 'integration' } as any, {
       id: task.id,
@@ -1024,8 +1026,6 @@ describe('task agent lifecycle (real SQLite integration)', () => {
       author_id: 'boss',
       author_type: 'human',
     })
-
-    expect(enqueue).not.toHaveBeenCalled()
   })
 
   it('keeps the handoff fact and does not wake the Agent with a technical close error', async () => {

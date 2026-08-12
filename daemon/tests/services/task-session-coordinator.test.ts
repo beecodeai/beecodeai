@@ -23,7 +23,7 @@ import { TaskSessionCoordinator } from '../../src/services/task-session-coordina
 import type { SessionRegistry } from '../../src/session/registry'
 
 describe('TaskSessionCoordinator', () => {
-  it('delivers task_closed before stopping sessions so privilege-off is visible immediately', async () => {
+  it('does not push committed Task Event content before lifecycle convergence', async () => {
     vi.mocked(getTask).mockReturnValue({
       id: 'task-1',
       status: 'closed',
@@ -32,29 +32,24 @@ describe('TaskSessionCoordinator', () => {
     vi.mocked(listSessions).mockReturnValue([
       { id: 'session-1', task_id: 'task-1', agent_id: 'agent-1', ended_at: null },
     ] as any)
-    const enqueue = vi.fn()
     const close = vi.fn().mockResolvedValue(undefined)
     const registry = {
       get: vi.fn(() => ({ turnQueue: {} })),
-      enqueue,
       close,
     } as unknown as SessionRegistry
     const coordinator = new TaskSessionCoordinator(registry)
-    const event = {
-      id: 1,
-      task_id: 'task-1',
-      type: 'task_closed' as const,
-      author_id: 'boss',
-      author_type: 'human' as const,
-      author_task_id: null,
-      created_at: 1,
-    }
-
-    await coordinator.onTaskEventsCommitted([event])
-
-    expect(enqueue).toHaveBeenCalledWith('session-1', event)
+    await coordinator.onTaskEventsCommitted([
+      {
+        id: 1,
+        task_id: 'task-1',
+        type: 'task_closed',
+        author_id: 'boss',
+        author_type: 'human',
+        author_task_id: null,
+        created_at: 1,
+      },
+    ])
     expect(close).toHaveBeenCalledWith('session-1', { closeCause: 'task_lifecycle' })
-    expect(enqueue.mock.invocationCallOrder[0]).toBeLessThan(close.mock.invocationCallOrder[0])
   })
 
   it('can explicitly ensure one agent session is ready', async () => {

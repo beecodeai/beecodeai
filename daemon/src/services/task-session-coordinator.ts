@@ -145,18 +145,12 @@ export class TaskSessionCoordinator {
       (event) => event.type === 'task_closed' || event.type === 'task_reopened',
     )
 
-    // Lifecycle events must reach the existing session before it is stopped, so privilege-off and
-    // close/reopen state are visible immediately. Other events only go to agents still active.
+    // Committed Event content is never pushed into a Runtime queue here. The central Event Log
+    // remains authoritative; active Daemon Sessions converge through events_available + catch-up.
     for (const session of sessions) {
       if (session.ended_at !== null || (!stopsTask && !activeAgentIds.has(session.agent_id)))
         continue
-      const entry = this.registry.get(session.id)
-      if (entry?.turnQueue) {
-        for (const event of events) this.registry.enqueue(session.id, event)
-      } else if (!entry) {
-        // An unfinished DB row without a registry entry must be restored to receive the batch.
-        wakeAgentIds.add(session.agent_id)
-      }
+      if (!this.registry.get(session.id)) wakeAgentIds.add(session.agent_id)
     }
 
     const hasMembershipChange = events.some((event) => event.type === 'agents_updated')

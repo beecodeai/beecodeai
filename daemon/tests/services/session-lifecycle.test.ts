@@ -212,7 +212,7 @@ describe('openSessionRuntime: registry 状态转换支撑', () => {
   it('preparing 状态的 entry 可以被 markTurnRunning 转换为 turn-running', () => {
     const reg = new SessionRegistryImpl({ idleTimeoutMs: 0 }) as SessionRegistry
     reg.registerPlaceholder('s1')
-    reg.attachTurnQueue('s1', [])
+    reg.attachTurnQueue('s1')
 
     expect(reg.get('s1')!.status).toBe('preparing')
     reg.markTurnRunning('s1')
@@ -223,7 +223,7 @@ describe('openSessionRuntime: registry 状态转换支撑', () => {
     const reg = new SessionRegistryImpl({ idleTimeoutMs: 0 }) as SessionRegistry
     reg.registerPlaceholder('s1')
     reg.get('s1')!.status = 'opening'
-    reg.attachTurnQueue('s1', [])
+    reg.attachTurnQueue('s1')
 
     reg.markTurnRunning('s1')
     expect(reg.get('s1')!.status).toBe('turn-running')
@@ -232,7 +232,7 @@ describe('openSessionRuntime: registry 状态转换支撑', () => {
   it('markTurnRunning 后 openSession 不覆盖 turn-running 为 idle', () => {
     const reg = new SessionRegistryImpl({ idleTimeoutMs: 0 }) as SessionRegistry
     reg.registerPlaceholder('s1')
-    reg.attachTurnQueue('s1', [])
+    reg.attachTurnQueue('s1')
 
     reg.markTurnRunning('s1')
     expect(reg.get('s1')!.status).toBe('turn-running')

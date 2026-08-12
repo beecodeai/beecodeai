@@ -165,7 +165,6 @@ export async function createRuntimeSession(opts: RuntimeSessionCreateOpts): Prom
     runtimeSession: scopedSession,
     runtimeType,
     firstPromptContext,
-    initialEvents: [],
   })
 
   startDriver(registry, sessionId, agentId, turnQueue, firstPromptContext, entry.session, true)

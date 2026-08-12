@@ -9,7 +9,6 @@ import { join } from 'node:path'
 import { getIdleTimeoutMs } from '../env-config'
 import { RpcError } from '../errors'
 import type { ScopeCleanupOutcome } from '../resources/interface'
-import type { TaskEvent } from '../schemas/task-events'
 import type { PromptDriverHandle } from '../services/runtime-session-factory'
 import { taskSessionsDir } from '../services/task-paths'
 import { SessionStreamBufferManager } from './buffer'
@@ -174,17 +173,14 @@ export class SessionRegistry {
   }
 
   /**
-   * 在 preparing/opening entry 上创建并挂载 turnQueue（唯一入口）。
-   *
-   * 必须紧跟 doOpen 的 listTaskEvents 同步调用：让 turnQueue 在 async 的 SDK 构建
-   * 之前就绑定到 entry，Coordinator 才能立即 enqueue，消除"事件落在
-   * listTaskEvents 快照点与 turnQueue 挂载点之间"的丢事件窗口。
+   * 在 preparing/opening entry 上创建并挂载空 turnQueue（唯一入口）。
+   * Task Event 只能由 per-Session catch-up coordinator 完成页校验与附件整批物化后 admission。
    *
    * 防御（结构上保证 turnQueue 只创建一次、只挂载一次）：
    *  - entry 不存在 → SessionNotFound
    *  - turnQueue 已挂载 → InvalidParams（防重复挂载）
    */
-  attachTurnQueue(sessionId: string, initialEvents: TaskEvent[]): TurnQueue<QueuedTaskEvent> {
+  attachTurnQueue(sessionId: string): TurnQueue<QueuedTaskEvent> {
     const entry = this.entries.get(sessionId)
     if (!entry) {
       throw new RpcError('SessionNotFound', `Session not found: ${sessionId}`)
@@ -193,9 +189,6 @@ export class SessionRegistry {
       throw new RpcError('InvalidParams', `Session ${sessionId} turnQueue already attached`)
     }
     const turnQueue = new TurnQueue<QueuedTaskEvent>()
-    for (const event of initialEvents) {
-      turnQueue.push({ kind: 'task-event', event, source: 'history' })
-    }
     entry.turnQueue = turnQueue
     return turnQueue
   }
@@ -272,7 +265,7 @@ export class SessionRegistry {
       runtimeOutputCount: 0,
     }
     this.entries.set(args.sessionId, entry)
-    this.attachTurnQueue(args.sessionId, args.initialEvents ?? [])
+    this.attachTurnQueue(args.sessionId)
     return this.startSession(entry, args)
   }
 
@@ -421,14 +414,6 @@ export class SessionRegistry {
     this.scheduleIdleCheck(args.sessionId)
     this.publishStatus(args.sessionId, entry.status)
     return entry
-  }
-
-  /** 推送事件到 TurnQueue。turnQueue 存在且未关闭即入队，不存在或已关闭则静默跳过。 */
-  enqueue(sessionId: string, event: TaskEvent): void {
-    const entry = this.entries.get(sessionId)
-    if (!entry?.turnQueue || entry.turnQueue.isClosed()) return
-    entry.turnQueue.push({ kind: 'task-event', event, source: 'live' })
-    this.touch(sessionId)
   }
 
   async interrupt(sessionId: string): Promise<void> {

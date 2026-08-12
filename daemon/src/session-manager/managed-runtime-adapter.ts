@@ -16,7 +16,7 @@ interface ManagedWorker {
 
 interface ManagedRuntimeRegistry {
   registerPlaceholder(sessionId: string): unknown
-  attachTurnQueue(sessionId: string, initialEvents: []): unknown
+  attachTurnQueue(sessionId: string): unknown
   openWorkerSession(args: {
     sessionId: string
     agentId: string
@@ -110,7 +110,7 @@ export async function openManagedRuntime(
   const registry = options.registry as ManagedRuntimeRegistry
   throwIfAborted(options.signal)
   registry.registerPlaceholder(sessionId)
-  registry.attachTurnQueue(sessionId, [])
+  registry.attachTurnQueue(sessionId)
 
   let worker: ManagedWorker | undefined
   let published = false
