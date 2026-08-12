@@ -17,7 +17,7 @@ async function navigateInApp(page, path) {
   }, path)
 }
 
-async function tapAndroidLocator(locator) {
+async function getAndroidTapGeometry(locator) {
   let geometry
   const transitionDeadline = Date.now() + 3_000
   do {
@@ -88,6 +88,11 @@ async function tapAndroidLocator(locator) {
     throw new Error('Android tap device point is outside mapped content/display bounds')
   }
 
+  return { viewport, display, rect, locatorCenter, scale, content, devicePoint }
+}
+
+async function tapAndroidLocator(geometry) {
+  const { devicePoint } = geometry
   await execFileAsync('adb', [
     '-s',
     config.deviceSerial,
@@ -297,9 +302,9 @@ async function runQATest() {
       .getByRole('button', { name: /BPR 5 验收电脑/ })
     await computerOption.waitFor({ state: 'visible' })
     if (await computerOption.isDisabled()) throw new Error('Seeded Computer option is disabled')
-    await targetPage.waitForTimeout(500)
+    const tapGeometry = await getAndroidTapGeometry(computerOption)
     await requestServer('/__test/reset-requests', 'POST')
-    await tapAndroidLocator(computerOption)
+    await tapAndroidLocator(tapGeometry)
     await waitForUsageEvidence()
     await targetPage.getByRole('button', { name: 'BPR 5 验收电脑' }).waitFor({ state: 'visible' })
     await targetPage.getByText('BPR 5 APK 验收', { exact: true }).waitFor({ state: 'visible' })
