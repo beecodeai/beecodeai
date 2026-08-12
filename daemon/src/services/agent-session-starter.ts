@@ -138,7 +138,7 @@ export async function prepareAndStartAgent(
 /**
  * 确保单个 agent 有活跃 session 并已调度启动（幂等）。
  *
- * 仅由 TaskSessionCoordinator 调用。
+ * 遗留产品 Session 辅助函数；不接入 Daemon SessionManager，也不拥有受管 Runtime 生命周期。
  *
  * 逻辑：
  * 1. 已有活跃 session（ended_at IS NULL）→ 幂等返回

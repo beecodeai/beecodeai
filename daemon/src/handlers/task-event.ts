@@ -6,7 +6,6 @@
  *
  * 本文件是门面模块，实际逻辑拆分到：
  * - task-event-projection.ts  — 投影逻辑（纯函数）
- * - TaskSessionCoordinator    — 提交后投递与 session 生命周期收敛
  * - task-event-query.ts       — 事件查询 + DB 行转换
  */
 import { eq } from 'drizzle-orm'
@@ -28,9 +27,9 @@ export {
 } from './task-event-query'
 
 /**
- * 同步处理 Task 事件：写入事件表 + 投影到 tasks 表 + 双写 push 到各 session
+ * 同步处理 Task 事件：写入事件表并投影到 tasks 业务快照
  *
- * 不含广播，用于事务内调用（广播在事务提交后统一做）。
+ * 不含广播，也不拥有 Daemon Runtime 的启动、停止或事件投递；用于事务内调用。
  *
  * @returns 写入数据库后的事件（id 已填充为自增主键），不突变入参
  */

@@ -4,7 +4,12 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const sourceRoot = join(import.meta.dirname, '../../src')
-const legacyOwner = 'task-session-coordinator'
+const forbiddenLegacyOwnership = [
+  /task-session-coordinator/i,
+  /coordinateCommittedTaskEvents/i,
+  /提交后投递.*session 生命周期/i,
+  /双写 push 到各 session/i,
+]
 
 async function productionSources(path: string): Promise<string[]> {
   const entries = await readdir(path, { withFileTypes: true })
@@ -25,8 +30,9 @@ describe('legacy Runtime ownership', () => {
     const forbidden = files.filter((file) => !file.endsWith('task-session-coordinator.ts'))
     for (const file of forbidden) {
       const source = readFileSync(file, 'utf8')
-      expect(source, file).not.toContain(legacyOwner)
-      expect(source, file).not.toContain('coordinateCommittedTaskEvents')
+      for (const forbiddenPattern of forbiddenLegacyOwnership) {
+        expect(source, file).not.toMatch(forbiddenPattern)
+      }
     }
   })
 
