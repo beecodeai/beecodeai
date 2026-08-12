@@ -135,11 +135,12 @@ export class SessionManager {
     return [...this.entries.keys()].sort()
   }
 
-  acknowledgeStatus(sessionId: string, observedStatus: PublicSessionStatus): boolean {
+  acknowledgeStatus(sessionId: string, observedStatus: PublicSessionStatus): void {
     const entry = this.entries.get(sessionId)
-    if (!entry?.terminal || entry.terminal.last_status !== observedStatus) return false
+    if (!entry?.terminal) return
+    if (entry.terminal.last_status !== observedStatus)
+      throw new Error(`Status acknowledgement mismatch for session ${sessionId}`)
     this.entries.delete(sessionId)
-    return true
   }
 
   waitForBackground(sessionId: string): Promise<void> {

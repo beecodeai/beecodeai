@@ -94,7 +94,7 @@ describe('StatusNotifier', () => {
   })
 
   it('reports the acknowledged observation after a valid response', async () => {
-    const acknowledged = vi.fn(() => true)
+    const acknowledged = vi.fn()
     const notifier = new StatusNotifier({
       send: async () => ({
         status: 'acknowledged',
@@ -121,7 +121,7 @@ describe('StatusNotifier', () => {
       session_id: string
       observed_status: 'ended'
     }>()
-    const acknowledged = vi.fn(() => true)
+    const acknowledged = vi.fn()
     const send = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
     const notifier = new StatusNotifier({
       send,
@@ -143,7 +143,7 @@ describe('StatusNotifier', () => {
 
   it('retries when acknowledged observation differs from the sent status snapshot', async () => {
     const sleep = deferred<void>()
-    const acknowledged = vi.fn(() => true)
+    const acknowledged = vi.fn()
     const send = vi
       .fn()
       .mockResolvedValueOnce({

@@ -24,6 +24,7 @@ interface ManagedRuntimeRegistry {
     messageStorePath: string
   }): unknown
   discardOpeningSession(sessionId: string): void
+  discardWorkerSetupSession(sessionId: string): void
   close(sessionId: string, options: { closeCause: string }): Promise<unknown>
   get(sessionId: string): { status: string } | undefined
 }
@@ -90,6 +91,7 @@ export async function openManagedRuntime(
   registry.attachTurnQueue(sessionId, [])
 
   let worker: ManagedWorker | undefined
+  let published = false
   try {
     const scope = await options.createScope(sessionId)
     throwIfAborted(options.signal)
@@ -118,21 +120,31 @@ export async function openManagedRuntime(
       runtimeSession: worker.handle,
       messageStorePath: worker.messageStorePath,
     })
+    published = true
     options.setRuntimeSessionId(sessionId, worker.handle.runtimeSessionId)
   } catch (error) {
-    let cleanupError: unknown
+    const cleanupErrors: unknown[] = []
     if (worker) {
       try {
         await worker.abort()
       } catch (caught) {
-        cleanupError = caught
+        cleanupErrors.push(caught)
       }
     }
-    registry.discardOpeningSession(sessionId)
-    options.unregisterScope(sessionId)
-    if (cleanupError !== undefined)
+    try {
+      if (published) registry.discardWorkerSetupSession(sessionId)
+      else registry.discardOpeningSession(sessionId)
+    } catch (caught) {
+      cleanupErrors.push(caught)
+    }
+    try {
+      options.unregisterScope(sessionId)
+    } catch (caught) {
+      cleanupErrors.push(caught)
+    }
+    if (cleanupErrors.length > 0)
       throw new AggregateError(
-        [error, cleanupError],
+        [error, ...cleanupErrors],
         `managed Runtime setup failed for session ${sessionId}; cleanup also failed`,
       )
     throw error

@@ -28,7 +28,7 @@ export interface StatusNotifierOptions {
   onAcknowledged?: (
     sessionId: string,
     observedStatus: ObservedSessionStatus,
-  ) => boolean | Promise<boolean>
+  ) => void | Promise<void>
 }
 
 export class StatusNotifier {
@@ -46,7 +46,7 @@ export class StatusNotifier {
     this.random = options.random ?? Math.random
     this.baseDelayMs = options.baseDelayMs ?? 1_000
     this.maxDelayMs = options.maxDelayMs ?? 30_000
-    this.onAcknowledged = options.onAcknowledged ?? (() => true)
+    this.onAcknowledged = options.onAcknowledged ?? (() => undefined)
   }
 
   changed(sessionId: string, status?: ObservedSessionStatus): void {
@@ -81,8 +81,7 @@ export class StatusNotifier {
           throw new Error('Malformed status acknowledgement')
         if (acknowledgement.observed_status !== state.status || sentRevision !== state.revision)
           throw new Error('Stale status acknowledgement')
-        if (!(await this.onAcknowledged(sessionId, acknowledgement.observed_status)))
-          throw new Error('Status acknowledgement was not accepted')
+        await this.onAcknowledged(sessionId, acknowledgement.observed_status)
         state.acknowledgedRevision = sentRevision
         failures = 0
       } catch {

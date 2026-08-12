@@ -162,6 +162,22 @@ export class SessionRegistry {
     this.buffers.remove(sessionId)
   }
 
+  /** Remove a managed Worker entry whose setup failed after Registry publication. */
+  discardWorkerSetupSession(sessionId: string): void {
+    const entry = this.entries.get(sessionId)
+    if (!entry) return
+    if (!this.isManagedWorker(entry)) {
+      throw new RpcError('InvalidParams', `Session ${sessionId} is not a managed Worker session`)
+    }
+    this.idleTimers.cancel(sessionId)
+    this.cancelPromptDriver(sessionId)
+    entry.turnQueue?.close()
+    this.releaseMessageResources(entry)
+    entry.buffer.markCompleted()
+    this.entries.delete(sessionId)
+    this.buffers.remove(sessionId)
+  }
+
   /** 创建并启动一个新 session（复用占位 entry 或新建）。 */
   openSession(args: OpenSessionArgs): SessionEntry {
     const existing = this.entries.get(args.sessionId)

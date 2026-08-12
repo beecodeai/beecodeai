@@ -1,6 +1,15 @@
-import { describe, expect, it, vi } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { SessionMessageWriter } from '../../src/session/message-store/sqlite-store'
 import { SessionRegistry } from '../../src/session/registry'
 import { openManagedRuntime } from '../../src/session-manager/managed-runtime-adapter'
+
+const dirs: string[] = []
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
 
 function registry() {
   return {
@@ -162,6 +171,65 @@ describe('openManagedRuntime', () => {
     ).rejects.toThrow('activate failed')
     expect(reg.get('s1')).toBeUndefined()
     expect(worker.abort).toHaveBeenCalledOnce()
+  })
+
+  it('removes a published real Registry entry when checkpoint hint persistence fails', async () => {
+    const reg = new SessionRegistry({ idleTimeoutMs: 60_000 })
+    const dir = mkdtempSync(join(tmpdir(), 'managed-adapter-'))
+    dirs.push(dir)
+    const storePath = join(dir, 'messages.sqlite')
+    new SessionMessageWriter('s1', storePath).close()
+    const unregisterScope = vi.fn()
+    const worker = {
+      handle: { runtimeSessionId: 'runtime-2' },
+      messageStorePath: storePath,
+      activate: vi.fn(async () => undefined),
+      abort: vi.fn(async () => undefined),
+      warnings: [],
+    }
+    const checkpointError = new Error('checkpoint write failed')
+    await expect(
+      openManagedRuntime({
+        registry: reg,
+        createWorker: vi.fn(async () => worker as never),
+        createScope: vi.fn(async () => ({}) as never),
+        unregisterScope,
+        setRuntimeSessionId: vi.fn(() => {
+          throw checkpointError
+        }),
+        request: { session_id: 's1', task_id: 't1', agent_id: 'a1' },
+        materialization: {
+          context: {
+            agent: {
+              id: 'a1',
+              display_name: 'Agent',
+              description: '',
+              runtime_type: 'claude',
+              provider_id: 'p1',
+            },
+            repo: {
+              id: 'r1',
+              repo_type: 'git',
+              git_url: 'git@example/repo.git',
+              branch: 'main',
+              description: null,
+              subdirectory: null,
+              local_path: null,
+            },
+            task: { id: 't1' },
+            memories: [],
+          },
+          provider: { provider_id: 'p1', env: {} },
+          credentials: [],
+        } as never,
+        workdir: '/tmp/workdir',
+        runtimeSessionId: null,
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toBe(checkpointError)
+    expect(reg.get('s1')).toBeUndefined()
+    expect(worker.abort).toHaveBeenCalledOnce()
+    expect(unregisterScope).toHaveBeenCalledWith('s1')
   })
 
   it('aborts and discards the placeholder when worker setup fails', async () => {
