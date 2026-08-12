@@ -160,7 +160,7 @@ async function runQATest() {
     await navigateInApp(targetPage, '/home?tab=profile')
     await targetPage.getByText('用量分析', { exact: true }).click()
     await targetPage.waitForURL(/\/usage/)
-    await targetPage.getByText('选择电脑', { exact: true }).click()
+    await targetPage.getByRole('button', { name: '选择电脑' }).click()
     const usageRequest = targetPage.waitForRequest((request) => {
       if (!request.url().endsWith('/api/usage/generate')) return false
       try {
