@@ -9,7 +9,6 @@ let agents = []
 let repos = []
 let taskSession = false
 let taskEventVersion = 1
-let sessionCloseUnknown = true
 const requests = []
 
 const resource = {
@@ -100,7 +99,6 @@ http
       repos = []
       taskSession = false
       taskEventVersion = 1
-      sessionCloseUnknown = true
       requests.length = 0
       return send(res, 200, { ok: true })
     }
@@ -340,13 +338,8 @@ http
         updated_at: 2,
         desired_ended_at: null,
       })
-    if (taskSession && req.url === '/api/session/close') {
-      if (sessionCloseUnknown) {
-        sessionCloseUnknown = false
-        return send(res, 408, { code: 'OutcomeUnknown', message: 'unknown' })
-      }
-      return send(res, 200, { closed: true })
-    }
+    if (taskSession && req.url === '/api/session/close')
+      return send(res, 503, { code: 'OutcomeUnknown', message: 'unknown' })
     if (taskSession && req.url === '/api/session/getMessages')
       return send(res, 200, { messages: [], snapshotSeq: 0 })
     if (

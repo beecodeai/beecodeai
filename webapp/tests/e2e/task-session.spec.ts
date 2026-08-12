@@ -9,11 +9,15 @@ test('Task reopens from the central HTTP cursor snapshot and ignores duplicate n
   page,
 }) => {
   const serverUrl = process.env.PLAYWRIGHT_SERVER_URL!
-  await page.goto('/home/tasks/task-git')
-  await expect(page.getByText('central event one')).toBeVisible()
+  await page.goto('/')
+  await page.evaluate(() => history.pushState({}, '', '/home/tasks/task-git'))
+  await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')))
+  await expect(page.getByTestId('virtuoso-item-list').getByText('central event one')).toBeVisible()
   await page.request.post(`${serverUrl}/__test/advance-task`)
-  await page.reload()
-  await expect(page.getByText('central event two')).toBeVisible()
+  await page.goto('/')
+  await page.evaluate(() => history.pushState({}, '', '/home/tasks/task-git'))
+  await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')))
+  await expect(page.getByTestId('virtuoso-item-list').getByText('central event two')).toBeVisible()
   await expect(page.getByText('untrusted notification body')).toHaveCount(0)
 
   const requests = (await (
@@ -33,19 +37,18 @@ test('Git permits cross-Computer membership while local_path rejects it without 
   page,
 }) => {
   const serverUrl = process.env.PLAYWRIGHT_SERVER_URL!
-  const git = await page.request.post(`${serverUrl}/api/task/updateAgents`, {
-    data: {
-      id: 'task-git',
-      changes: [{ action: 'assign_agent', agent_id: 'agent-b' }],
-      author_id: 'boss',
-      author_type: 'human',
-    },
-  })
-  expect(git.ok()).toBe(true)
+  await page.goto('/')
+  await page.evaluate(() => history.pushState({}, '', '/home/tasks/task-git'))
+  await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')))
+  await page.getByRole('button', { name: '智能体' }).click()
+  await page.getByRole('button', { name: '添加 agent-b' }).click()
+  await expect(page.getByRole('button', { name: /agent-b/ }).first()).toBeVisible()
 
-  await page.goto('/home/tasks/task-local')
-  await page.getByRole('button', { name: /Agent/ }).first().click()
-  await page.getByRole('button', { name: /agent-b/ }).click()
+  await page.goto('/')
+  await page.evaluate(() => history.pushState({}, '', '/home/tasks/task-local'))
+  await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')))
+  await page.getByRole('button', { name: '智能体' }).click()
+  await page.getByRole('button', { name: '添加 agent-b' }).click()
   await expect(page.getByText(/does not belong to Repo Computer/)).toBeVisible()
 
   const requests = (await (
@@ -65,9 +68,11 @@ test('Session keeps desired, last-known, reachability and unknown operation resu
   page,
 }) => {
   const serverUrl = process.env.PLAYWRIGHT_SERVER_URL!
-  await page.goto('/home/tasks/task-git/sessions/session-1')
+  await page.goto('/')
+  await page.evaluate(() => history.pushState({}, '', '/home/tasks/task-git/sessions/session-1'))
+  await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')))
   await expect(page.getByText(/目标：运行/)).toBeVisible()
-  await expect(page.getByText(/failed/)).toBeVisible()
+  await expect(page.getByText(/最近失败/)).toBeVisible()
   await expect(page.getByText(/可达性：offline/)).toBeVisible()
 
   await page.getByRole('button', { name: '关闭 Session' }).click()
