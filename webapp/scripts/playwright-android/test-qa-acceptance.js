@@ -18,13 +18,20 @@ async function navigateInApp(page, path) {
 }
 
 async function tapAndroidLocator(locator) {
-  const geometry = await locator.evaluate((element) => {
-    const rect = element.getBoundingClientRect()
-    return {
-      rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
-      viewport: { width: innerWidth, height: innerHeight },
-    }
-  })
+  let geometry
+  const transitionDeadline = Date.now() + 3_000
+  do {
+    geometry = await locator.evaluate((element) => {
+      const rect = element.getBoundingClientRect()
+      return {
+        rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+        viewport: { width: innerWidth, height: innerHeight },
+      }
+    })
+    const centerY = geometry.rect.top + geometry.rect.height / 2
+    if (centerY >= 0 && centerY <= geometry.viewport.height) break
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  } while (Date.now() < transitionDeadline)
   const { rect, viewport } = geometry
   const locatorCenter = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
   for (const [label, value] of Object.entries({
