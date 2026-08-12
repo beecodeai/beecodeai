@@ -18,7 +18,7 @@ describe('useTextAttachment', () => {
     read.mockResolvedValue(new Response('# Real proposal'))
     const fallback = vi.fn()
 
-    const { result } = renderHook(() => useTextAttachment('attachment://att-1', fallback))
+    const { result } = renderHook(() => useTextAttachment('attachment://att-1'))
 
     await waitFor(() => expect(result.current.status).toBe('ready'))
     expect(read).toHaveBeenCalledWith('attachment://att-1', expect.any(AbortSignal))
@@ -43,7 +43,7 @@ describe('useTextAttachment', () => {
       },
     })
 
-    const { result } = renderHook(() => useTextAttachment('attachment://att-exact', vi.fn()))
+    const { result } = renderHook(() => useTextAttachment('attachment://att-exact'))
     await waitFor(() => expect(result.current.status).toBe('ready'))
     expect(result.current.fileSize).toBe(MAX_TEXT_PREVIEW_SIZE)
   })
@@ -53,7 +53,7 @@ describe('useTextAttachment', () => {
       headers: new Headers({ 'Content-Length': String(MAX_TEXT_PREVIEW_SIZE + 1) }),
     })
     const fallback = vi.fn()
-    const { result } = renderHook(() => useTextAttachment('attachment://att-large', fallback))
+    const { result } = renderHook(() => useTextAttachment('attachment://att-large'))
     await waitFor(() => expect(result.current.status).toBe('too-large'))
     expect(fallback).not.toHaveBeenCalled()
   })
@@ -73,7 +73,7 @@ describe('useTextAttachment', () => {
       },
     })
     const fallback = vi.fn()
-    const { result } = renderHook(() => useTextAttachment('attachment://att-stream', fallback))
+    const { result } = renderHook(() => useTextAttachment('attachment://att-stream'))
     await waitFor(() => expect(result.current.status).toBe('too-large'))
     expect(cancel).toHaveBeenCalledOnce()
     expect(fallback).not.toHaveBeenCalled()
@@ -91,12 +91,12 @@ describe('useTextAttachment', () => {
       },
     })
     const fallback = vi.fn()
-    const { result } = renderHook(() => useTextAttachment('attachment://att-offline', fallback))
+    const { result } = renderHook(() => useTextAttachment('attachment://att-offline'))
 
     await waitFor(() => expect(result.current.status).toBe('error'))
     expect(result.current).toMatchObject({ status: 'error', error: 'Server unavailable' })
     expect(directFetch).not.toHaveBeenCalled()
-    expect(fallback).toHaveBeenCalledOnce()
+    expect(fallback).not.toHaveBeenCalled()
     directFetch.mockRestore()
   })
 
@@ -112,7 +112,7 @@ describe('useTextAttachment', () => {
         }),
       )
 
-    const { result, rerender } = renderHook(({ ref }) => useTextAttachment(ref, vi.fn()), {
+    const { result, rerender } = renderHook(({ ref }) => useTextAttachment(ref), {
       initialProps: { ref: 'attachment://att-large' },
     })
     await waitFor(() => expect(result.current.status).toBe('too-large'))

@@ -5,6 +5,11 @@ import { AttachmentPreviewDialog } from '@/components/attachment-preview/attachm
 import type { AttachmentPreviewTarget } from '@/components/attachment-preview/types'
 import { openAttachment } from '@/utils/open-link'
 
+const readAttachment = vi.fn()
+vi.mock('@/services/agent-client', () => ({
+  getClient: () => ({ attachment: { read: readAttachment } }),
+}))
+
 vi.mock('@/utils/platform', () => ({ isCapacitor: () => true }))
 vi.mock('@/utils/open-link', () => ({
   openAttachment: vi.fn(),
@@ -32,6 +37,7 @@ describe('AttachmentPreviewDialog history', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
     vi.mocked(openAttachment).mockClear()
+    readAttachment.mockReset()
     vi.spyOn(window.history, 'pushState').mockImplementation(() => undefined)
     vi.spyOn(window.history, 'back').mockImplementation(() => undefined)
   })
@@ -79,41 +85,36 @@ describe('AttachmentPreviewDialog history', () => {
     expect(window.history.back).toHaveBeenCalledOnce()
   })
 
-  it('removes its history entry before falling back to WebView', async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: false,
-      status: 500,
-      headers: new Headers(),
-    })
+  it('keeps the Dialog open and renders SDK read errors without URL fallback', async () => {
+    readAttachment.mockRejectedValue(new Error('Attachment unavailable'))
     const onClosed = vi.fn()
     const target: AttachmentPreviewTarget = {
       kind: 'text',
-      attachmentSrc: 'attachment://20260809/note.txt',
-      url: 'http://example.com/note.txt',
+      attachmentSrc: 'attachment://att-note',
+      url: 'https://server.test/api/attachment/download?id=att-note',
       filename: 'note.txt',
       typeFilename: 'note.txt',
     }
-    const { rerender } = render(<AttachmentPreviewDialog target={target} onClose={onClosed} />)
 
-    await vi.waitFor(() => expect(openAttachment).toHaveBeenCalledWith(target.url))
-    rerender(<AttachmentPreviewDialog target={null} onClose={onClosed} />)
+    const windowOpen = vi.spyOn(window, 'open')
+    render(<AttachmentPreviewDialog target={target} onClose={onClosed} />)
 
-    expect(window.history.back).toHaveBeenCalledOnce()
-    expect(vi.mocked(window.history.back).mock.invocationCallOrder[0]).toBeLessThan(
-      vi.mocked(openAttachment).mock.invocationCallOrder[0],
-    )
+    expect(await screen.findByText('附件读取失败')).toBeInTheDocument()
+    expect(screen.getByText('Attachment unavailable')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'note.txt' })).toBeInTheDocument()
+    expect(onClosed).not.toHaveBeenCalled()
+    expect(openAttachment).not.toHaveBeenCalled()
+    expect(windowOpen).not.toHaveBeenCalled()
   })
 
   it('keeps an oversized text attachment in the full-screen host without fallback', async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
+    readAttachment.mockResolvedValue({
       headers: new Headers({ 'Content-Length': String(2 * 1024 * 1024 + 1) }),
     })
     const onClosed = vi.fn()
     const target: AttachmentPreviewTarget = {
       kind: 'text',
-      attachmentSrc: 'attachment://20260809/large.md',
+      attachmentSrc: 'attachment://att-large',
       url: 'http://example.com/large.md',
       filename: 'large.md',
       typeFilename: 'large.md',

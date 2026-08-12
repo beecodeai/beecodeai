@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { getClient } from '@/services/agent-client'
 
 export const MAX_TEXT_PREVIEW_SIZE = 2 * 1024 * 1024
@@ -14,9 +14,7 @@ function loadingState(contentRef: string): TextAttachmentState {
   return { contentRef, status: 'loading', content: null, fileSize: 0 }
 }
 
-export function useTextAttachment(contentRef: string, onFallback: () => void): TextAttachmentState {
-  const fallbackRef = useRef(onFallback)
-  fallbackRef.current = onFallback
+export function useTextAttachment(contentRef: string): TextAttachmentState {
   const [state, setState] = useState<TextAttachmentState>(() => loadingState(contentRef))
 
   useEffect(() => {
@@ -25,9 +23,6 @@ export function useTextAttachment(contentRef: string, onFallback: () => void): T
     const timeoutId = window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
     let cancelled = false
 
-    const fallback = () => {
-      if (!cancelled) fallbackRef.current()
-    }
     const reportTooLarge = (fileSize: number) => {
       if (!cancelled) setState({ contentRef, status: 'too-large', content: null, fileSize })
     }
@@ -88,7 +83,6 @@ export function useTextAttachment(contentRef: string, onFallback: () => void): T
             error: error instanceof Error ? error.message : String(error),
           })
         }
-        fallback()
       }
     }
 

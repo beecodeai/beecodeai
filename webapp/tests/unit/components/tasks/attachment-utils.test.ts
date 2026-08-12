@@ -16,13 +16,13 @@ import {
 } from '@/components/tasks/attachment-utils.js'
 
 const IMG: UploadedAttachment = {
-  path: '20260713/uuid.png',
+  contentRef: 'attachment://img-1',
   name: 'screenshot.png',
   previewUrl: '',
   type: 'image',
 }
 const FILE: UploadedAttachment = {
-  path: '20260713/uuid.pdf',
+  contentRef: 'attachment://file-1',
   name: 'report.pdf',
   previewUrl: '',
   type: 'file',
@@ -54,7 +54,7 @@ function extractLinkText(md: string): string | null {
 function verifyRoundTrip(originalName: string, type: 'image' | 'file' = 'file') {
   const safeName = sanitizeLinkText(originalName)
   const markdown = getAttachmentMarkdown([
-    { path: 'test/uuid.bin', name: originalName, previewUrl: '', type },
+    { contentRef: 'attachment://att-test', name: originalName, previewUrl: '', type },
   ])
   const parsed = extractLinkText(markdown)
   expect(parsed).toBe(safeName)
@@ -141,10 +141,10 @@ describe('getAttachmentMarkdown', () => {
     expect(getAttachmentMarkdown([])).toBe('')
   })
   it('图片生成 ![](attachment://path) 语法', () => {
-    expect(getAttachmentMarkdown([IMG])).toBe('![screenshot.png](attachment://20260713/uuid.png)')
+    expect(getAttachmentMarkdown([IMG])).toBe('![screenshot.png](attachment://img-1)')
   })
   it('文件生成 [name](attachment://path) 语法', () => {
-    expect(getAttachmentMarkdown([FILE])).toBe('[report.pdf](attachment://20260713/uuid.pdf)')
+    expect(getAttachmentMarkdown([FILE])).toBe('[report.pdf](attachment://file-1)')
   })
   it('混合附件分别生成对应语法', () => {
     const result = getAttachmentMarkdown([IMG, FILE])
@@ -154,12 +154,12 @@ describe('getAttachmentMarkdown', () => {
   })
   it('文件名含特殊字符时清理，url 保持 attachment://', () => {
     const result = getAttachmentMarkdown([{ ...FILE, name: 'a]b*.pdf' }])
-    expect(result).toContain('(attachment://20260713/uuid.pdf)')
+    expect(result).toContain('(attachment://file-1)')
     expect(result).toContain('[ab.pdf]')
   })
   it('文件名含 ](恶意 URL) 时清理，url 不受影响', () => {
     const result = getAttachmentMarkdown([{ ...FILE, name: 'doc](http://evil.com).pdf' }])
-    expect(result).toContain('(attachment://20260713/uuid.pdf)')
+    expect(result).toContain('(attachment://file-1)')
     expect(result).toContain('[doc(httpevil.com).pdf]')
   })
 })

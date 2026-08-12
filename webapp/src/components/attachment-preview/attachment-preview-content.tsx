@@ -5,23 +5,11 @@ import type { AttachmentPreviewTarget } from './types'
 interface AttachmentPreviewContentProps {
   target: AttachmentPreviewTarget
   onClose: () => void
-  onFallback: () => void
 }
 
-export function AttachmentPreviewContent({
-  target,
-  onClose,
-  onFallback,
-}: AttachmentPreviewContentProps) {
+export function AttachmentPreviewContent({ target, onClose }: AttachmentPreviewContentProps) {
   if (target.kind === 'image') {
     return <ImagePreviewContent url={target.url} alt={target.alt} onClose={onClose} />
   }
-  return (
-    <TextAttachmentPreviewContent
-      key={target.url}
-      target={target}
-      onClose={onClose}
-      onFallback={onFallback}
-    />
-  )
+  return <TextAttachmentPreviewContent key={target.url} target={target} onClose={onClose} />
 }

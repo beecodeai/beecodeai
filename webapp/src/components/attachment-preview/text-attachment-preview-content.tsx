@@ -14,7 +14,6 @@ import { useTextAttachment } from './use-text-attachment'
 interface TextAttachmentPreviewContentProps {
   target: Extract<AttachmentPreviewTarget, { kind: 'text' }>
   onClose: () => void
-  onFallback: () => void
 }
 
 type PreviewMode = 'reading' | 'raw'
@@ -156,9 +155,8 @@ function PreviewActions({
 export function TextAttachmentPreviewContent({
   target,
   onClose,
-  onFallback,
 }: TextAttachmentPreviewContentProps) {
-  const attachment = useTextAttachment(target.attachmentSrc, onFallback)
+  const attachment = useTextAttachment(target.attachmentSrc)
   const { content, fileSize, status } = attachment
   const [mode, setMode] = useState<PreviewMode>('reading')
   const previewType = getPreviewType(target.typeFilename)
@@ -169,6 +167,14 @@ export function TextAttachmentPreviewContent({
     body = (
       <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
         加载中...
+      </div>
+    )
+  } else if (status === 'error') {
+    body = (
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+        <FileWarning className="size-8 text-destructive" aria-hidden="true" />
+        <p className="font-medium">附件读取失败</p>
+        <p className="text-sm text-muted-foreground break-all">{attachment.error}</p>
       </div>
     )
   } else if (status === 'too-large') {

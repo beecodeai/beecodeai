@@ -1,5 +1,4 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog'
-import { openAttachment } from '@/utils/open-link'
 import { AttachmentPreviewContent } from './attachment-preview-content'
 import type { AttachmentPreviewTarget } from './types'
 import { usePreviewHistory } from './use-preview-history'
@@ -28,16 +27,7 @@ export function AttachmentPreviewDialog({ target, onClose }: AttachmentPreviewDi
           }
         >
           <DialogPrimitive.Title className="sr-only">{title}</DialogPrimitive.Title>
-          {target && (
-            <AttachmentPreviewContent
-              target={target}
-              onClose={closePreview}
-              onFallback={() => {
-                closePreview()
-                if (target.kind === 'text') void openAttachment(target.url)
-              }}
-            />
-          )}
+          {target && <AttachmentPreviewContent target={target} onClose={closePreview} />}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
