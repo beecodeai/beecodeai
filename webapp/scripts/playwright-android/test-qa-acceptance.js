@@ -140,7 +140,7 @@ async function runQATest() {
     await targetPage.goto(new URL('/home?tab=profile', targetPage.url()).toString())
     await targetPage.getByText('清单', { exact: true }).click()
     await targetPage.waitForURL(/\/collections(?:\?|$)/)
-    await targetPage.getByText('新建清单').click()
+    await targetPage.locator('header button').last().click()
     await targetPage.waitForURL(/\/collections\/create/)
     await targetPage.goBack()
     if (!config.collectionId)
