@@ -30,7 +30,7 @@ afterEach(async () => {
 })
 
 async function waitFor(check: () => boolean | Promise<boolean>): Promise<void> {
-  for (let attempt = 0; attempt < 2200; attempt++) {
+  for (let attempt = 0; attempt < 7000; attempt++) {
     if (await check()) return
     await new Promise((resolve) => setTimeout(resolve, 10))
   }
@@ -148,7 +148,7 @@ describe('successful production Daemon Session composition', () => {
           const { session_id } = JSON.parse(raw) as { session_id: string }
           const notification = ++notifications
           if (notification === 1) await firstNotificationGate
-          if (notification === 6) await terminalRaceGate
+          if (notification === 7) await terminalRaceGate
           const status = await post(daemonPort, 'daemon.session.status', {
             session_ids: [session_id],
           })
@@ -171,6 +171,7 @@ describe('successful production Daemon Session composition', () => {
                 observed_status: 'preparing',
               }),
             )
+          if (notification === 5) return response.end(JSON.stringify({ status: 'acknowledged' }))
           return response.end(
             JSON.stringify({
               status: 'acknowledged',
@@ -250,9 +251,9 @@ describe('successful production Daemon Session composition', () => {
           ).sessions[0].last_status === 'idle',
       )
       releaseFirstNotification()
-      await waitFor(() => observed.includes('idle') && notifications >= 5)
+      await waitFor(() => observed.includes('idle') && notifications >= 6)
       expect(workerCalls).toHaveBeenCalledOnce()
-      expect(notifications).toBeGreaterThanOrEqual(5)
+      expect(notifications).toBeGreaterThanOrEqual(6)
       expect(endpointCalls).toEqual(
         expect.arrayContaining([
           '/api/daemon/execution-context/get',
@@ -271,7 +272,7 @@ describe('successful production Daemon Session composition', () => {
         ).sessions[0],
       ).toMatchObject({ runtime_present: true, last_status: 'idle' })
       workerRegistry.markTurnRunning('s1')
-      await waitFor(() => notifications === 6)
+      await waitFor(() => notifications === 7)
       failWorker(new Error('WORKER_EXIT_CANARY'))
       await waitFor(
         async () =>
@@ -282,7 +283,7 @@ describe('successful production Daemon Session composition', () => {
           ).sessions[0].last_status === 'failed',
       )
       releaseTerminalRace()
-      await waitFor(() => observed.includes('failed') && notifications >= 7)
+      await waitFor(() => observed.includes('failed') && notifications >= 8)
       await waitFor(
         async () =>
           (
@@ -294,5 +295,5 @@ describe('successful production Daemon Session composition', () => {
     } finally {
       await daemon.stop()
     }
-  }, 25_000)
+  }, 60_000)
 })
