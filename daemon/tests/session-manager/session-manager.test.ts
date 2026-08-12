@@ -157,6 +157,21 @@ describe('SessionManager', () => {
     })
   })
 
+  it('releases only the matching terminal observation after acknowledgement', async () => {
+    const manager = new SessionManager({
+      prepare: async () => {
+        throw new Error('failed')
+      },
+    })
+    await manager.ensure({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
+    await manager.waitForBackground('s1')
+    expect(manager.status(['s1']).sessions[0]?.last_status).toBe('failed')
+    manager.acknowledgeStatus('s1', 'ended')
+    expect(manager.status(['s1']).sessions[0]?.last_status).toBe('failed')
+    manager.acknowledgeStatus('s1', 'failed')
+    expect(manager.status(['s1']).sessions[0]?.last_status).toBe('not_running')
+  })
+
   it('returns not_running for unknown IDs and an empty batch for explicit empty input', () => {
     const manager = new SessionManager({ prepare: vi.fn() })
     expect(manager.status([])).toEqual({ sessions: [] })

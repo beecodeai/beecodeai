@@ -131,6 +131,16 @@ export class SessionManager {
     }
   }
 
+  listSessionIds(): string[] {
+    return [...this.entries.keys()].sort()
+  }
+
+  acknowledgeStatus(sessionId: string, observedStatus: PublicSessionStatus): void {
+    const entry = this.entries.get(sessionId)
+    if (!entry?.terminal || entry.terminal.last_status !== observedStatus) return
+    this.entries.delete(sessionId)
+  }
+
   waitForBackground(sessionId: string): Promise<void> {
     return this.entries.get(sessionId)?.background ?? Promise.resolve()
   }

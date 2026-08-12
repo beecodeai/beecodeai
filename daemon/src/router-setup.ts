@@ -99,9 +99,12 @@ import {
 import { handleUsageGenerate } from './handlers/usage'
 import { Methods } from './protocol'
 import { Router } from './router'
+import { createDaemonSessionHandlers } from './session-manager/session-handlers'
+import type { SessionManager } from './session-manager/session-manager'
 
 export interface RouterSetupOptions {
   getComputerConfig?: () => ComputerConfigRead
+  sessionManager?: SessionManager
 }
 export function createRouter(options: RouterSetupOptions = {}): Router {
   const router = new Router()
@@ -117,6 +120,13 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
         (() => ({ valid: false, issues: ['computer control is not configured'] })),
     ),
   )
+
+  if (options.sessionManager) {
+    const sessionHandlers = createDaemonSessionHandlers(options.sessionManager)
+    router.register(Methods.session.ensure, sessionHandlers.ensure)
+    router.register(Methods.session.stop, sessionHandlers.stop)
+    router.register(Methods.session.status, sessionHandlers.status)
+  }
 
   // pull request
   router.register(Methods.pullRequest.view, handlePullRequestView)
