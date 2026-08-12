@@ -135,6 +135,7 @@ export class SessionManager {
   observeRuntimeTerminal(sessionId: string, _reason: string, failed = false): void {
     const entry = this.entries.get(sessionId)
     if (!entry || entry.state === 'terminal' || entry.state === 'stopping') return
+    this.onSessionClosing(entry.session_id)
     entry.runtime = null
     entry.state = 'terminal'
     entry.terminal = {

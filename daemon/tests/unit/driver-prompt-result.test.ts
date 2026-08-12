@@ -144,6 +144,33 @@ describe('startPromptDriver (production)', () => {
     expect(registry.markSessionFailed).toHaveBeenCalledWith(
       's1',
       expect.stringContaining('401 unauthorized'),
+      expect.objectContaining({ message: expect.stringContaining('401 unauthorized') }),
+    )
+  })
+
+  it('failed prompt admission closes Registry gate and notifies Session lifecycle failure', async () => {
+    const registry = makeMockRegistry()
+    const onFailed = vi.fn()
+    session.prompt.mockResolvedValue({ disposition: 'failed', reason: 'runtime rejected input' })
+    const handle = startPromptDriver(
+      makeEventStream('hello'),
+      session,
+      's1',
+      registry as any,
+      true,
+      onFailed,
+    )
+    await handle.done
+
+    expect(advanceConsumedEventId).not.toHaveBeenCalled()
+    expect(registry.markTurnRunning).not.toHaveBeenCalled()
+    expect(registry.markSessionFailed).toHaveBeenCalledWith(
+      's1',
+      'prompt() failed: runtime rejected input',
+      expect.objectContaining({ message: 'prompt() failed: runtime rejected input' }),
+    )
+    expect(onFailed).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'prompt() failed: runtime rejected input' }),
     )
   })
 

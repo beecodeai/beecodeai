@@ -184,10 +184,12 @@ describe('SessionManager', () => {
 describe('SessionManager runtime observations', () => {
   it('retains an unexpected Runtime terminal until acknowledgement, then returns not_running', async () => {
     const changes: Array<[string, string]> = []
+    const onSessionClosing = vi.fn()
     const manager = new SessionManager({
       prepare: async () => ({ status: () => 'idle', close: async () => undefined }),
       now: () => 456,
       onStatusChanged: (sessionId, status) => changes.push([sessionId, status]),
+      onSessionClosing,
     })
     await manager.ensure({ session_id: 'observed', task_id: 't1', agent_id: 'a1' })
     await manager.waitForBackground('observed')
@@ -200,6 +202,8 @@ describe('SessionManager runtime observations', () => {
       ended_reason: 'runtime_failed',
     })
     expect(changes.at(-1)).toEqual(['observed', 'failed'])
+    expect(onSessionClosing).toHaveBeenCalledOnce()
+    expect(onSessionClosing).toHaveBeenCalledWith('observed')
     manager.acknowledgeStatus('observed', 'failed')
     expect(manager.status(['observed']).sessions[0]).toEqual({
       session_id: 'observed',

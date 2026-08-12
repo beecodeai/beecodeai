@@ -250,7 +250,9 @@ export function startPromptDriver(
 
         // failed → 标记 session failed，通知 registry 清理
         if (result.disposition === 'failed') {
-          registry.markSessionFailed(sessionId, `prompt() failed: ${result.reason}`)
+          const error = new Error(`prompt() failed: ${result.reason}`)
+          registry.markSessionFailed(sessionId, error.message, error)
+          await onFailure?.(error)
           return
         }
       }

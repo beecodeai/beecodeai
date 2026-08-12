@@ -571,11 +571,12 @@ describe('Session composition accepted checkpoint boundary', () => {
       }
     })
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    const materialize = vi.fn()
     const built = createSessionComposition({
       db,
       registry,
       getComputerConfig: configuredComputer,
-      materialize: vi.fn(),
+      materialize,
       rollback: vi.fn(),
       credentialRoot: join(dir, 'credentials'),
       createWorker: createWorker as never,
@@ -599,6 +600,13 @@ describe('Session composition accepted checkpoint boundary', () => {
     })
     expect(requestedAfter).toEqual(expect.arrayContaining([0, 1]))
     expect(requestedAfter).not.toContain(2)
+    const fetchCountAfterFailure = requestedAfter.length
+    const materializeCountAfterFailure = materialize.mock.calls.length
+    expect(() => built.manager.eventsAvailable('s1')).toThrow('not available')
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(requestedAfter).toHaveLength(fetchCountAfterFailure)
+    expect(materialize).toHaveBeenCalledTimes(materializeCountAfterFailure)
+    expect(prompts).toHaveLength(1)
     database.closeDatabase()
   })
 })
