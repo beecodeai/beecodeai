@@ -51,7 +51,7 @@ export function AgentMemories() {
     setError('')
     try {
       const client = getClient()
-      if (!client) throw new Error('未连接 daemon')
+      if (!client) throw new Error('未连接 Server')
       setState(await client.memory.list({ agent_id: agentId }))
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Memory 加载失败')
@@ -110,7 +110,7 @@ export function AgentMemories() {
     if (!agentId || !editor || !content) return
     const client = getClient()
     if (!client) {
-      toast.error('未连接 daemon')
+      toast.error('未连接 Server')
       return
     }
     setSaving(true)

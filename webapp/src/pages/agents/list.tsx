@@ -43,6 +43,7 @@ export function AgentsList() {
             variant="primary"
             size="icon"
             className="rounded-full"
+            aria-label="创建 Agent"
             onClick={() => navigate('/agents/create')}
           >
             <Plus size={20} />
