@@ -293,7 +293,7 @@ export function TaskInputBar({
         </div>
       </div>
 
-      {task && onAddTaskAgent && onAssignTaskRole && onPauseTaskAgent && onResumeTaskAgent && (
+      {task && onAssignTaskRole && onPauseTaskAgent && onResumeTaskAgent && (
         <TaskAgentSheet
           open={mentionPickerOpen}
           task={task}

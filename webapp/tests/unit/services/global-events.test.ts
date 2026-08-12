@@ -35,14 +35,26 @@ describe('global-event refresh hints', () => {
     expect(sessionStore.fetchSessions).toHaveBeenCalledWith('task-1')
   })
 
-  it('coalesces duplicate hints while a refresh is in flight', async () => {
+  it('coalesces duplicate and reordered hints and never forwards their untrusted bodies', async () => {
     let resolveRefresh: () => void = () => undefined
     taskStore.loadTask.mockReturnValue(new Promise<void>((resolve) => (resolveRefresh = resolve)))
     const { handleGlobalEvent } = await import('@/services/global-events.js')
 
-    handleGlobalEvent({ type: 'task.updated', task: { id: 'task-1' } } as never)
-    handleGlobalEvent({ type: 'task.updated', task: { id: 'task-1' } } as never)
+    handleGlobalEvent({
+      type: 'task.updated',
+      task: { id: 'task-1', title: 'malicious newer notification body', last_event_id: 99 },
+    } as never)
+    handleGlobalEvent({
+      type: 'task.created',
+      task: { id: 'task-1', title: 'stale reordered notification body', last_event_id: 1 },
+    } as never)
+    handleGlobalEvent({
+      type: 'task.updated',
+      task: { id: 'task-1', title: 'duplicate notification body', last_event_id: 99 },
+    } as never)
+
     expect(taskStore.loadTask).toHaveBeenCalledTimes(1)
+    expect(taskStore.loadTask).toHaveBeenCalledWith('task-1')
 
     resolveRefresh()
     await Promise.resolve()

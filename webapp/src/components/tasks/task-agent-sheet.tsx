@@ -19,7 +19,7 @@ interface TaskAgentSheetProps {
   onClose: () => void
   onAfterClose?: () => void
   onMention: (agentId: string) => void
-  onAdd: (agentId: string) => Promise<void> | void
+  onAdd?: (agentId: string) => Promise<void> | void
   onAssignRole: (agentId: string, role: TaskRole) => Promise<void> | void
   onPause: (agentId: string) => Promise<void> | void
   onResume: (agentId: string) => Promise<void> | void
@@ -144,7 +144,7 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
                     </p>
                   )}
                 </button>
-                {!isMember && (
+                {!isMember && onAdd && (
                   <button
                     type="button"
                     aria-label={`添加 ${agent.id}`}

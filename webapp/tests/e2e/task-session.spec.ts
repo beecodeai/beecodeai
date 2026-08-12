@@ -5,7 +5,7 @@ test.beforeEach(async ({ page }) => {
   await page.request.post(`${process.env.PLAYWRIGHT_SERVER_URL}/__test/task-session`)
 })
 
-test('Task reopens from the central HTTP cursor snapshot and ignores duplicate notification bodies', async ({
+test('Task converges from the central HTTP cursor snapshot after a lost notification and APP restart', async ({
   page,
 }) => {
   const serverUrl = process.env.PLAYWRIGHT_SERVER_URL!
@@ -57,6 +57,20 @@ test('Git permits cross-Computer membership while local_path rejects it without 
     path: string
     body: Record<string, unknown>
   }>
+  expect(
+    requests.filter(
+      (request) => request.path === '/api/task/updateAgents' && request.body.id === 'task-git',
+    ),
+  ).toEqual([
+    expect.objectContaining({
+      body: {
+        id: 'task-git',
+        changes: [{ action: 'assign_agent', agent_id: 'agent-b' }],
+        author_id: 'boss',
+        author_type: 'human',
+      },
+    }),
+  ])
   expect(
     requests.filter(
       (request) => request.path === '/api/task/updateAgents' && request.body.id === 'task-local',
