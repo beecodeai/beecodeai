@@ -176,9 +176,17 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     onStatusChanged: (sessionId, status) => notifier.changed(sessionId, status),
     onEventsAvailable: (request) => coordinator.wake(request),
     onSessionClosing: (sessionId) => void coordinator.close(sessionId),
-    resolveMessageStorePath: async (sessionId) => {
-      const relationship = manager.relationship(sessionId)
-      const context = await configuredClient(options).getExecutionContext(relationship)
+    resolveMessageStorePath: async (sessionId, activeRelationship) => {
+      const context = await configuredClient(options).getExecutionContext(
+        activeRelationship ?? { session_id: sessionId },
+      )
+      if (activeRelationship) {
+        if (
+          context.session.task_id !== activeRelationship.task_id ||
+          context.session.agent_id !== activeRelationship.agent_id
+        )
+          throw new Error(`execution context relationship mismatch for session ${sessionId}`)
+      }
       return join(taskSessionsDir(context.session.task_id), `${sessionId}.sqlite`)
     },
   })

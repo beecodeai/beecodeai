@@ -132,6 +132,22 @@ describe('SessionServerClient', () => {
     expect(String(error)).not.toContain('MEMORY_CANARY_SECRET')
   })
 
+  it.each([
+    ['task', { session_id: 's1', task_id: 'other', agent_id: 'a1' }],
+    ['agent', { session_id: 's1', task_id: 't1', agent_id: 'other' }],
+  ])('rejects an active %s relationship mismatch', async (_field, request) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => json(validContext)),
+    )
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 'c1',
+    })
+
+    await expect(client.getExecutionContext(request)).rejects.toThrow('Invalid execution context')
+  })
+
   it('strictly validates credential materialization without exposing secret values in errors', async () => {
     vi.stubGlobal(
       'fetch',

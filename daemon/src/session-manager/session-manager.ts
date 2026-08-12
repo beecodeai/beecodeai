@@ -49,7 +49,7 @@ export interface SessionManagerOptions {
   onStatusChanged?(sessionId: string, status: PublicSessionStatus): void
   onEventsAvailable?(request: EnsureSessionRequest): void
   onSessionClosing?(sessionId: string): void
-  resolveMessageStorePath?(sessionId: string): Promise<string>
+  resolveMessageStorePath?(sessionId: string, relationship?: EnsureSessionRequest): Promise<string>
 }
 
 export class SessionManager {
@@ -113,7 +113,11 @@ export class SessionManager {
   }): Promise<{ events: unknown[]; next_cursor: number; has_more: boolean }> {
     if (!this.resolveMessageStorePath)
       throw new RpcError('SessionNotFound', `Session ${params.session_id} is not available`)
-    const path = await this.resolveMessageStorePath(params.session_id)
+    const entry = this.entries.get(params.session_id)
+    const relationship = entry
+      ? { session_id: entry.session_id, task_id: entry.task_id, agent_id: entry.agent_id }
+      : undefined
+    const path = await this.resolveMessageStorePath(params.session_id, relationship)
     if (!existsSync(path))
       throw new RpcError('MessageStoreNotFound', `Message Store not found: ${params.session_id}`)
     let reader: SessionMessageReader
