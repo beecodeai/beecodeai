@@ -5,7 +5,7 @@
  * 本模块仅提供纯函数，不维护硬编码映射表。
  */
 
-import type { RuntimeInfo } from '@/lib/sdk/modules/daemon'
+import type { RuntimeInfo } from '@/lib/schemas/computer-capabilities'
 
 /** 获取 runtime 显示名称，未提供 runtimeInfos 或未知类型返回原值 */
 export function getRuntimeLabel(runtimeType: string, runtimeInfos?: RuntimeInfo[]): string {

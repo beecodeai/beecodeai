@@ -14,7 +14,6 @@ import type { RuntimeListModelsResponse } from '@/lib/schemas/runtime-rest'
 import type { MessageDeliveryTestResult, SelfTestResult } from '@/lib/sdk/index.js'
 import { getClient } from '@/services/agent-client'
 import { isExternalAgent, useAgentStore } from '@/services/agent-store'
-import { useDaemonStore } from '@/services/daemon-store'
 import { useProviderStore } from '@/services/provider-store'
 
 export function AgentDetail() {
@@ -22,14 +21,8 @@ export function AgentDetail() {
   const navigate = useNavigate()
   const { agents, updateAgent, removeAgent, fetchAgents } = useAgentStore()
   const { providers, fetchProviders } = useProviderStore()
-  const runtimeInfos = useDaemonStore((s) => s.daemonInfo?.runtimeInfos)
-
-  const isBuiltinRuntime = useCallback(
-    (rt: string): boolean => {
-      return runtimeInfos?.find((r) => r.type === rt)?.supportsBuiltinModels ?? false
-    },
-    [runtimeInfos],
-  )
+  const runtimeInfos = undefined
+  const isBuiltinRuntime = useCallback((_rt: string): boolean => false, [])
 
   const agent = agents.find((a) => a.id === id)
   const external = isExternalAgent(agent)

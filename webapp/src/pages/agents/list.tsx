@@ -13,14 +13,13 @@ import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
 import { getRuntimeLabel } from '@/lib/runtime-labels'
 import { getAgentStatus, isExternalAgent, useAgentStore } from '@/services/agent-store'
-import { useDaemonStore } from '@/services/daemon-store'
 import { useProviderStore } from '@/services/provider-store'
 
 export function AgentsList() {
   const navigate = useNavigate()
   const { agents, loading, error, fetchAgents } = useAgentStore()
   const { providers, fetchProviders } = useProviderStore()
-  const runtimeInfos = useDaemonStore((s) => s.daemonInfo?.runtimeInfos)
+  const runtimeInfos = undefined
 
   useEffect(() => {
     fetchAgents()

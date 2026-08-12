@@ -8,7 +8,7 @@
 import { Loader2, X } from 'lucide-react'
 import { Badge } from '@/components/ui'
 import { getRuntimeLabel } from '@/lib/runtime-labels'
-import type { DaemonResourceSession, RuntimeInfo } from '@/lib/sdk/modules/daemon'
+import type { DaemonResourceSession, RuntimeInfo } from '@/lib/schemas/computer-capabilities'
 import { cn } from '@/lib/utils'
 import { barColor, formatBps, formatBytes, formatCores } from './resource-format'
 

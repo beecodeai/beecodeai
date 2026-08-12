@@ -22,7 +22,7 @@ import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { ConnectionDot } from '@/components/connection-dot'
 import type { ConnectionStatus } from '@/lib/sdk'
-import { clearDaemonUrl, disconnect, getDaemonUrl, onStatus } from '@/services/agent-client'
+import { clearServerUrl, disconnect, getServerUrl, onStatus } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { useCollectionStore } from '@/services/collection-store'
 import { useProviderStore } from '@/services/provider-store'
@@ -40,7 +40,7 @@ export function Profile() {
   const fetchProviders = useProviderStore((s) => s.fetchProviders)
 
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
-  const [daemonUrl] = useState(() => getDaemonUrl())
+  const [daemonUrl] = useState(() => getServerUrl())
 
   const modelCount = providers.filter((p) => p.env.ANTHROPIC_MODEL || p.env.OPENAI_MODEL).length
 
@@ -74,7 +74,7 @@ export function Profile() {
   function handleSwitchDevice() {
     const confirmed = window.confirm('确定要更换设备吗？将断开当前连接。')
     if (!confirmed) return
-    clearDaemonUrl()
+    clearServerUrl()
     disconnect()
       .catch((e) => {
         console.warn('[Profile] disconnect failed:', e)
@@ -137,7 +137,7 @@ export function Profile() {
         />
         <ListItem icon={Key} label="凭证" onClick={() => navigate('/credentials')} />
         <ListItem icon={Cpu} label="模型" count={modelCount} onClick={() => navigate('/models')} />
-        <ListItem icon={Server} label="系统" onClick={() => navigate('/daemon')} />
+        <ListItem icon={Server} label="电脑" onClick={() => navigate('/computers')} />
         <ListItem icon={BarChart3} label="用量分析" onClick={() => navigate('/usage')} />
       </div>
 

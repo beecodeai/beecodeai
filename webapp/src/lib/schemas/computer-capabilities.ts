@@ -1,18 +1,13 @@
-/**
- * Daemon 模块 — daemon 自身能力
- *
- * POST /api/daemon/{action}
- */
+import { z } from 'zod'
 
-import type { HttpClient } from '../http-transport.js'
-
-export interface RuntimeInfo {
-  type: string
-  name: string
-  supportsBuiltinModels: boolean
-  registered: boolean
-  version?: string
-}
+export const RuntimeInfoSchema = z.object({
+  type: z.string(),
+  name: z.string(),
+  supportsBuiltinModels: z.boolean(),
+  registered: z.boolean(),
+  version: z.string().optional(),
+})
+export type RuntimeInfo = z.infer<typeof RuntimeInfoSchema>
 
 export interface DaemonInfo {
   version: string
@@ -209,25 +204,132 @@ export interface DaemonResource {
   heavy_workloads: DaemonResourceHeavy[]
 }
 
-export class DaemonModule {
-  readonly #http: HttpClient
-
-  constructor(http: HttpClient) {
-    this.#http = http
-  }
-
-  ping(): Promise<{ pong: true }> {
-    return this.#http.post('daemon/ping')
-  }
-
-  info(): Promise<DaemonInfo> {
-    return this.#http.post('daemon/info')
-  }
-
-  /** cgroup 资源管控快照（全局 + 各活跃会话） */
-  resource(options: { includeBtrfs?: boolean } = {}): Promise<DaemonResource> {
-    return this.#http.post<DaemonResource>('daemon/resource', {
-      include_btrfs: options.includeBtrfs ?? false,
-    })
-  }
-}
+export const DaemonResourceSchema: z.ZodType<DaemonResource> = z.object({
+  isolation: z.enum(['cgroup', 'noop']),
+  fallback_reason: z.string().nullable(),
+  guard: z.object({
+    psi: z.object({
+      memory: z.enum(['ok', 'warning', 'critical']),
+      io: z.enum(['ok', 'warning', 'critical']),
+    }),
+    limits: z.object({
+      cpu_cores: z.number(),
+      memory_high_bytes: z.number(),
+      memory_max_bytes: z.number(),
+    }),
+  }),
+  disk: z.union([
+    z.object({
+      status: z.enum(['ok', 'warning', 'critical']),
+      path: z.string(),
+      total_bytes: z.number(),
+      available_bytes: z.number(),
+      used_bytes: z.number(),
+      warning_percent: z.number(),
+      block_percent: z.number(),
+      used_percent: z.number(),
+    }),
+    z.object({ status: z.literal('unavailable'), path: z.string(), error: z.string() }),
+  ]),
+  btrfs: z.object({
+    health: z.union([
+      z.object({
+        status: z.enum(['ok', 'warning', 'critical']),
+        path: z.string(),
+        metadata_runway: z.object({
+          chunks: z.number(),
+          current_chunks: z.number(),
+          expandable_chunks: z.number(),
+          chunk_size_bytes: z.number(),
+          warning_chunks: z.number(),
+          critical_chunks: z.number(),
+        }),
+      }),
+      z.object({ status: z.literal('not_btrfs'), path: z.string() }),
+      z.object({ status: z.literal('unavailable'), path: z.string(), error: z.string() }),
+    ]),
+    subvolumes: z.union([
+      z.object({
+        status: z.literal('ok'),
+        total: z.number(),
+        task: z.number(),
+        nested: z.number(),
+        expired_closed: z.number(),
+      }),
+      z.object({ status: z.literal('unavailable'), error: z.string() }),
+    ]),
+  }),
+  thermal: z.object({
+    sensors: z.array(
+      z.object({
+        id: z.string(),
+        category: z.enum([
+          'cpu',
+          'gpu-edge',
+          'gpu-hotspot',
+          'nvme',
+          'memory',
+          'ethernet',
+          'wifi',
+          'board',
+          'peripheral',
+        ]),
+        source: z.enum(['hwmon', 'thermal-zone']),
+        driver: z.string(),
+        label: z.string(),
+        input_millicelsius: z.number().nullable(),
+        warning_millicelsius: z.number(),
+        critical_millicelsius: z.number(),
+        status: z.enum(['normal', 'warning', 'critical', 'unknown']),
+        hardware: z.object({
+          max_millicelsius: z.number().nullable(),
+          critical_millicelsius: z.number().nullable(),
+          alarm: z.boolean().nullable(),
+        }),
+        error: z.string().nullable(),
+      }),
+    ),
+  }),
+  active_session_count: z.number(),
+  sessions: z.array(
+    z.object({
+      session_id: z.string(),
+      task_id: z.string(),
+      agent_id: z.string(),
+      runtime_type: z.string(),
+      task_title: z.string().nullable(),
+      agent_display_name: z.string().nullable(),
+      isolation: z.enum(['cgroup', 'noop']),
+      cpu: z.object({ cores: z.number(), quota_cores: z.number(), throttle_ratio: z.number() }),
+      memory: z.object({
+        current_bytes: z.number(),
+        peak_bytes: z.number(),
+        max_bytes: z.number(),
+        oom_killed: z.boolean(),
+      }),
+      io: z.object({ read_bps: z.number(), write_bps: z.number() }),
+      pids: z.object({ current: z.number(), max: z.number() }),
+      breaker: z.object({
+        state: z.enum(['normal', 'interrupted']),
+        dimension: z.string().nullable(),
+        since: z.number().nullable(),
+      }),
+    }),
+  ),
+  heavy_workloads: z.array(
+    z.object({
+      name: z.string(),
+      alive: z.boolean(),
+      pids_current: z.number(),
+      pids_max: z.number(),
+      memory: z.object({
+        current_bytes: z.number(),
+        peak_bytes: z.number(),
+        max_bytes: z.number(),
+        oom_killed: z.boolean(),
+      }),
+      cpu: z.object({ cores: z.number(), throttle_ratio: z.number() }),
+      io: z.object({ read_bps: z.number(), write_bps: z.number() }),
+    }),
+  ),
+})

@@ -49,7 +49,7 @@ export function Models() {
             variant="ghost"
             size="sm"
             onClick={() => {
-              localStorage.removeItem(STORAGE_KEYS.DAEMON_URL)
+              localStorage.removeItem(STORAGE_KEYS.SERVER_URL)
               window.location.reload()
             }}
           >

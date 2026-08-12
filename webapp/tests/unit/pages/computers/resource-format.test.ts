@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import type { DaemonResource, DaemonResourceSession } from '@/lib/sdk/modules/daemon'
+import type { DaemonResource, DaemonResourceSession } from '@/lib/schemas/computer-capabilities'
 import {
   btrfsHealthSummary,
   btrfsSubvolumeSummary,
@@ -17,7 +17,7 @@ import {
   formatCores,
   formatTemperature,
   sortSessions,
-} from '@/pages/daemon/resource-format'
+} from '@/pages/computers/resource-format'
 
 describe('BTRFS 展示摘要', () => {
   it('显示 metadata runway 及当前/可扩 chunk', () => {

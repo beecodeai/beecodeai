@@ -3,7 +3,7 @@
  */
 
 import { AlertTriangle, CheckCircle2, ShieldAlert } from 'lucide-react'
-import type { PsiLevel } from '@/lib/sdk/modules/daemon'
+import type { PsiLevel } from '@/lib/schemas/computer-capabilities'
 import { cn } from '@/lib/utils'
 import { type HealthLevel, psiDotColor, psiLabel } from './resource-format'
 

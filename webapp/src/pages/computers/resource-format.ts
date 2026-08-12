@@ -11,7 +11,7 @@ import type {
   DaemonResource,
   DaemonResourceSession,
   PsiLevel,
-} from '@/lib/sdk/modules/daemon'
+} from '@/lib/schemas/computer-capabilities'
 
 const GB = 1024 * 1024 * 1024
 const MB = 1024 * 1024
