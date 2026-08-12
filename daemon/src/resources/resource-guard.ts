@@ -437,7 +437,7 @@ export class ResourceGuard {
    * 不依赖 createScope() 先运行。
    */
   async ensureHeavyRoot(): Promise<void> {
-    // 自包含环境探测（处理冷启动：AgentServer.start 在首次 createScope 前调用）
+    // 自包含环境探测（处理冷启动：Daemon.start 在首次 createScope 前调用）
     if (this._fallbackReason === null) {
       await this.detectEnvironment()
     }

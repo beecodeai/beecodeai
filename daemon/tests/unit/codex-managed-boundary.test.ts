@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest'
 
 describe('Codex managed Worker production boundary', () => {
   it('registers managed metadata without importing the daemon-local Codex runtime', () => {
-    const server = readFileSync(new URL('../../src/server.ts', import.meta.url), 'utf8')
+    const server = readFileSync(
+      new URL('../../src/runtime/daemon-runtime-host.ts', import.meta.url),
+      'utf8',
+    )
     const registration = readFileSync(
       new URL('../../src/runtime/managed-runtime-registration.ts', import.meta.url),
       'utf8',
@@ -21,7 +24,7 @@ describe('Codex managed Worker production boundary', () => {
       'utf8',
     )
     const daemonSources = [
-      readFileSync(new URL('../../src/server.ts', import.meta.url), 'utf8'),
+      readFileSync(new URL('../../src/runtime/daemon-runtime-host.ts', import.meta.url), 'utf8'),
       readFileSync(
         new URL('../../src/services/runtime-session-factory.ts', import.meta.url),
         'utf8',
