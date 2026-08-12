@@ -148,6 +148,35 @@ describe('SessionServerClient', () => {
     expect(String(error)).not.toContain('CANARY_SECRET')
   })
 
+  it.each([
+    [
+      'too many entries',
+      Object.fromEntries(Array.from({ length: 129 }, (_, index) => [`KEY_${index}`, 'x'])),
+    ],
+    ['oversized value', { API_KEY: 'x'.repeat(100 * 1024 + 1) }],
+    [
+      'oversized total',
+      Object.fromEntries(
+        Array.from({ length: 11 }, (_, index) => [`KEY_${index}`, 'x'.repeat(100 * 1024)]),
+      ),
+    ],
+    ['dangerous __proto__ key', JSON.parse('{"__proto__":"x"}')],
+    ['dangerous prototype key', { prototype: 'x' }],
+    ['dangerous constructor key', { constructor: 'x' }],
+  ])('rejects invalid provider env: %s', async (_name, env) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => json({ provider_id: 'p1', env })),
+    )
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 'c1',
+    })
+    const error = await client.materializeProvider('s1', 'p1').catch((value) => value)
+    expect(String(error)).toContain('Invalid provider materialization')
+    expect(String(error)).not.toContain('x'.repeat(100))
+  })
+
   it('validates provider and status acknowledgement IDs exactly', async () => {
     const fetch = vi
       .fn()

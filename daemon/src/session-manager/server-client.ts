@@ -140,12 +140,32 @@ const credentialSchema = z
     if (new Set(names).size !== names.length)
       ctx.addIssue({ code: 'custom', path: ['files'], message: 'duplicate file name' })
   })
-const providerSchema = z
-  .object({
-    provider_id: id,
-    env: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string()),
+const dangerousEnvKeys = new Set(['__proto__', 'prototype', 'constructor'])
+const providerEnvSchema = z
+  .unknown()
+  .superRefine((value, ctx) => {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      ctx.addIssue({ code: 'custom', message: 'environment must be an object' })
+      return
+    }
+    const entries = Object.entries(value)
+    if (entries.length > 128)
+      ctx.addIssue({ code: 'custom', message: 'too many environment entries' })
+    for (const [key, entryValue] of entries) {
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key))
+        ctx.addIssue({ code: 'custom', path: [key], message: 'invalid environment key' })
+      if (dangerousEnvKeys.has(key))
+        ctx.addIssue({ code: 'custom', path: [key], message: 'dangerous environment key' })
+      if (typeof entryValue !== 'string')
+        ctx.addIssue({ code: 'custom', path: [key], message: 'environment value must be a string' })
+      else if (Buffer.byteLength(entryValue, 'utf8') > 100 * 1024)
+        ctx.addIssue({ code: 'custom', path: [key], message: 'environment value too large' })
+    }
+    if (Buffer.byteLength(JSON.stringify(value), 'utf8') > 1024 * 1024)
+      ctx.addIssue({ code: 'custom', message: 'environment payload too large' })
   })
-  .strict()
+  .transform((value) => value as Record<string, string>)
+const providerSchema = z.object({ provider_id: id, env: providerEnvSchema }).strict()
 const acknowledgementSchema = z
   .object({
     status: z.literal('acknowledged'),
@@ -262,6 +282,7 @@ export class SessionServerClient {
       return false
     if (context.task.id !== request.task_id || context.task.repo_id !== context.repo.id)
       return false
+    if (context.memories.some((memory) => memory.agent_id !== request.agent_id)) return false
     if (context.repo.repo_type === 'git')
       return context.repo.computer_id === null && context.repo.local_path === null
     return context.repo.computer_id === this.computerId && Boolean(context.repo.local_path)
