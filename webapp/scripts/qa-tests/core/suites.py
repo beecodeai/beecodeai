@@ -7,7 +7,6 @@ import time
 from typing import Optional
 
 from .base import BaseTest, TestSuite
-from ..pages.setup_page import SetupPage
 from ..pages.chat_page import ChatPage
 from ..pages.message_list_page import MessageListPage
 from ..pages.my_page import MyPage
@@ -35,116 +34,6 @@ class AppLaunchSuite(BaseTest):
                 self.add_result("APP 启动", "FAIL", f"包名错误: {current_pkg}", screenshot)
         except Exception as e:
             self.add_result("APP 启动", "FAIL", str(e))
-
-        self.suite.end_time = time.time()
-        return self.suite
-
-
-class SetupPageSuite(BaseTest):
-    """连接页面测试套件"""
-
-    def __init__(self, device_serial: str):
-        super().__init__(device_serial)
-        self.suite = TestSuite("连接页面", "验证连接页面功能")
-
-    def run(self) -> TestSuite:
-        self.suite.start_time = time.time()
-        self.connect()
-        self.start_app()
-        page = SetupPage(self.d)
-
-        # 测试 1: 页面加载
-        try:
-            screenshot = self.screenshot("setup-page")
-            if page.is_loaded():
-                elements = page.get_element_count()
-                self.add_result(
-                    "页面加载", "PASS",
-                    f"找到 {elements['edits']} 个输入框, {elements['buttons']} 个按钮",
-                    screenshot
-                )
-            else:
-                self.add_result("页面加载", "FAIL", "页面未正确加载", screenshot)
-        except Exception as e:
-            self.add_result("页面加载", "FAIL", str(e))
-
-        # 测试 2: IP 输入
-        try:
-            test_ip = os.environ.get('QA_LAN_IP', '192.0.2.10')
-            page.set_ip(test_ip)
-            ip = page.get_ip()
-            if test_ip in ip:
-                self.add_result("IP 输入", "PASS", f"IP: {ip}")
-            else:
-                self.add_result("IP 输入", "FAIL", f"期望: {test_ip}, 实际: {ip}")
-        except Exception as e:
-            self.add_result("IP 输入", "FAIL", str(e))
-
-        # 测试 3: 端口输入
-        try:
-            test_port = os.environ.get('QA_DAEMON_PORT', '9527')
-            page.set_port(test_port)
-            port = page.get_port()
-            if test_port in port:
-                self.add_result("端口输入", "PASS", f"端口: {port}")
-            else:
-                self.add_result("端口输入", "FAIL", f"期望: {test_port}, 实际: {port}")
-        except Exception as e:
-            self.add_result("端口输入", "FAIL", str(e))
-
-        # 测试 4: 中文输入
-        try:
-            page.set_ip("测试中文")
-            ip = page.get_ip()
-            if "测试中文" in ip:
-                self.add_result("中文输入", "PASS", "中文输入成功")
-                page.set_ip(test_ip)  # 恢复
-            else:
-                self.add_result("中文输入", "FAIL", f"中文输入失败: {ip}")
-        except Exception as e:
-            self.add_result("中文输入", "FAIL", str(e))
-
-        self.suite.end_time = time.time()
-        return self.suite
-
-
-class ConnectionSuite(BaseTest):
-    """连接 daemon 测试套件"""
-
-    def __init__(self, device_serial: str, daemon_host: str = "localhost", daemon_port: int | None = None):
-        super().__init__(device_serial)
-        self.suite = TestSuite("连接 daemon", "验证连接 daemon 功能")
-        self.daemon_host = daemon_host
-        self.daemon_port = daemon_port or int(os.environ.get('QA_DAEMON_PORT', '9587'))
-
-    def run(self) -> TestSuite:
-        self.suite.start_time = time.time()
-        self.connect()
-        self.start_app()
-        page = SetupPage(self.d)
-
-        # 测试 1: 设置连接信息
-        try:
-            screenshot = self.screenshot("connection-setup")
-            page.set_connection(self.daemon_host, str(self.daemon_port))
-            ip, port = page.get_connection_info()
-            self.add_result(
-                "设置连接信息", "PASS",
-                f"IP: {ip}, 端口: {port}",
-                screenshot
-            )
-        except Exception as e:
-            self.add_result("设置连接信息", "FAIL", str(e))
-
-        # 测试 2: 点击连接
-        try:
-            screenshot = self.screenshot("connection-click")
-            if page.click_connect():
-                self.add_result("点击连接", "PASS", "已点击连接按钮", screenshot)
-            else:
-                self.add_result("点击连接", "FAIL", "未找到连接按钮", screenshot)
-        except Exception as e:
-            self.add_result("点击连接", "FAIL", str(e))
 
         self.suite.end_time = time.time()
         return self.suite

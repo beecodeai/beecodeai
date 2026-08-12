@@ -42,9 +42,9 @@ describe('parseErrorMarker', () => {
 
   describe('有效错误标记 — isError=true, message 已剥离包裹符', () => {
     it('简单错误标记', () => {
-      const result = parseErrorMarker('*[连接未就绪，请检查 daemon 是否运行]*')
+      const result = parseErrorMarker('*[连接未就绪，请检查目标电脑是否在线]*')
       expect(result.isError).toBe(true)
-      expect(result.message).toBe('连接未就绪，请检查 daemon 是否运行')
+      expect(result.message).toBe('连接未就绪，请检查目标电脑是否在线')
     })
 
     it('带前置换行的标记（chat-stream.ts 格式）', () => {
@@ -92,7 +92,7 @@ describe('parseErrorMarker', () => {
     })
 
     it('连接未就绪 → offerRefresh=false', () => {
-      const result = parseErrorMarker('*[连接未就绪，请检查 daemon 是否运行]*')
+      const result = parseErrorMarker('*[连接未就绪，请检查目标电脑是否在线]*')
       expect(result.isError).toBe(true)
       expect(result.offerRefresh).toBe(false)
     })
@@ -116,7 +116,7 @@ describe('parseErrorMarker', () => {
     })
 
     it('查询活跃会话失败 → offerRefresh=false', () => {
-      const result = parseErrorMarker('*[查询活跃会话失败，请检查 daemon 是否运行]*')
+      const result = parseErrorMarker('*[查询活跃会话失败，请检查目标电脑是否在线]*')
       expect(result.isError).toBe(true)
       expect(result.offerRefresh).toBe(false)
     })

@@ -18,8 +18,8 @@ describe('downloadPreviewFile', () => {
       .mockReturnValue('https://server.test/api/attachment/download?id=att-1&download=1')
   })
 
-  it('rejects arbitrary HTTP and Daemon URLs before DownloadManager', async () => {
-    await expect(downloadPreviewFile('http://daemon/uploads/a-1', 'x.txt')).rejects.toThrow(
+  it('rejects arbitrary HTTP URLs before DownloadManager', async () => {
+    await expect(downloadPreviewFile('https://files.example.test/a-1', 'x.txt')).rejects.toThrow(
       '不支持下载此附件地址',
     )
     expect(downloadUrl).not.toHaveBeenCalled()

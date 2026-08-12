@@ -75,7 +75,7 @@ describe('PullRequestDetailSheet', () => {
     })
 
     expect(await screen.findByText('Gitee 尚未登录')).toBeInTheDocument()
-    expect(screen.getByText(/请在 daemon 所在设备完成 Gitee MCP 登录/)).toBeInTheDocument()
+    expect(screen.getByText(/请在目标电脑完成 Gitee MCP 登录/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Gitee · acme\/app · PR 42/ })).toBeInTheDocument()
   })
 

@@ -85,11 +85,16 @@ await page.evaluate(() => { window.scrollTo(0, 0); document.documentElement.scro
 await page.waitForTimeout(3000)
 ```
 
-### 附件链接搜索
+### 中心附件链接搜索
 
-`MarkdownRenderer` 会将 `attachment://...` 转换为完整 HTTP URL。
+`MarkdownRenderer` 会将 `attachment://...` 转换为Server 生成的下载 URL。
 搜索附件链接时按**链接文本**而非 `href` 前缀：
 
 ```javascript
 const link = page.locator('a:has-text("example")').first()
 ```
+
+
+## 最终 SHA 验收清单
+
+运行脚本前必须安装由待验收远程 SHA clean checkout 构建的 APK，并设置 `QA_SERVER_URL`。核心路径至少覆盖 Server Setup、Computer、Collection、Usage、Memory、Credential/Provider、Task/Session、中心附件和“安装电脑”BLE 辅助；Network 与诊断日志中的业务 HTTP/WS host 必须等于该 Server URL。

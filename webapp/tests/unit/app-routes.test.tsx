@@ -26,10 +26,6 @@ describe('central product route reachability', () => {
     ['/collections/2', 'Collection detail route'],
     ['/usage', 'Usage route'],
     ['/devices/install', '安装电脑'],
-    ['/devices/setup', '安装电脑'],
-    ['/devices/network', '安装电脑'],
-    ['/devices/system-info', '安装电脑'],
-    ['/devices/security', '安装电脑'],
   ]) {
     it(`reaches ${path} instead of the wildcard redirect`, () => {
       render(

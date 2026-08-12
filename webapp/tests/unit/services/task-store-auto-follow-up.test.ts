@@ -39,7 +39,7 @@ afterEach(() => {
 })
 
 describe('task-store auto follow-up', () => {
-  it('maps persisted auto follow-up fields from daemon snapshots', () => {
+  it('maps persisted auto follow-up fields from Server snapshots', () => {
     const task = fromApi(
       taskResponse({ auto_follow_up_enabled: true, auto_follow_up_last_activity_at: 123 }),
     )

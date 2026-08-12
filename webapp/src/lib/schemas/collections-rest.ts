@@ -1,10 +1,10 @@
 /**
  * Collection 类型 — 清单 REST API
  *
- * daemon API 返回 snake_case，前端使用 camelCase。
+ * Server API 返回 snake_case，前端使用 camelCase。
  */
 
-/** daemon API 返回格式 */
+/** Server API 返回格式 */
 export interface CollectionResponse {
   id: number
   name: string

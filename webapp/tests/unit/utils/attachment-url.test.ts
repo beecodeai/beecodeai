@@ -19,7 +19,9 @@ describe('central attachment URLs', () => {
     )
   })
   it('never treats arbitrary HTTP URLs as central attachments', () => {
-    expect(isAttachmentUrl('http://daemon/uploads/a-1')).toBe(false)
-    expect(buildAttachmentUrl('http://daemon/uploads/a-1', 'x')).toBe('http://daemon/uploads/a-1')
+    expect(isAttachmentUrl('https://files.example.test/a-1')).toBe(false)
+    expect(buildAttachmentUrl('https://files.example.test/a-1', 'x')).toBe(
+      'https://files.example.test/a-1',
+    )
   })
 })

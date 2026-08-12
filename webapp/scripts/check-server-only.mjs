@@ -2,9 +2,11 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 
 const forbiddenTokens = [
-  'DAEMON_URL',
   'BEECODEAI_DAEMON_URL',
   'PLAYWRIGHT_DAEMON_HOST',
+  'QA_DAEMON_PORT',
+  'daemon_host',
+  'daemon_port',
   'getDaemonUrl',
   'setDaemonUrl',
   'clearDaemonUrl',
@@ -12,29 +14,70 @@ const forbiddenTokens = [
   'useDaemonStore',
   'DaemonModule',
   'daemon-store',
-  '/api/status',
+  '/api/upload',
+  '/uploads/',
+  '/devices/system-info',
+  '/devices/security',
   '?daemon=',
 ]
+
 const forbiddenPatterns = [
   { label: 'legacy WebSocket path /ws/stream', pattern: /(?<!\/api)\/ws\/stream/ },
   {
     label: 'legacy /daemon product route',
-    pattern: /(?:path\s*=\s*["']\/daemon["']|(?:navigate|href)\s*\(\s*["']\/daemon["'])/,
+    pattern: /(?:path\s*=\s*["']\/daemon(?:\/|["'])|(?:navigate|href)\s*\(\s*["']\/daemon)/,
   },
   {
     label: 'hard-coded Daemon business URL',
     pattern: /https?:\/\/(?:daemon|localhost:\d+|127\.0\.0\.1:\d+)\/api\//,
   },
 ]
-const allow = new Map([['tests/unit/services/server-url.test.ts', ['DAEMON_URL', '?daemon=']]])
+
+const transportPattern =
+  /\b(?:fetch\s*\(|new\s+WebSocket\s*\(|new\s+EventSource\s*\(|new\s+XMLHttpRequest\s*\()/
+const transportAllow = new Set([
+  'src/lib/sdk/http-transport.ts',
+  'src/lib/sdk/ws-transport.ts',
+  'tests/e2e/run-computer-e2e.mjs',
+  'tests/helpers/fake-relay-ws.ts',
+  'tests/unit/lib/sdk/computer.test.ts',
+  'tests/unit/lib/sdk/http-transport-upload.test.ts',
+  'tests/unit/lib/sdk/ws-transport.test.ts',
+  'tests/unit/services/session-relay-ws.acceptance.test.ts',
+  // These strings are user-authored Agent delivery scripts executed by Server, not Webapp transport.
+  'src/components/agents/message-delivery-script-field.tsx',
+  'tests/unit/components/recurring-settings.test.ts',
+  'tests/unit/components/tasks/task-agent-sheet.test.tsx',
+  'tests/unit/lib/sdk/agent.test.ts',
+  'tests/unit/services/agent-store.test.ts',
+  // Negative assertions prove Attachment preview never falls back to direct fetch.
+  'tests/unit/components/use-text-attachment.test.tsx',
+])
+
+const tokenAllow = new Map([
+  ['tests/unit/services/server-url.test.ts', new Set(['BEECODEAI_DAEMON_URL', '?daemon='])],
+])
+
 const files = execFileSync(
   'git',
-  ['ls-files', '--cached', '--others', '--exclude-standard', 'src', 'tests'],
+  [
+    'ls-files',
+    '--cached',
+    '--others',
+    '--exclude-standard',
+    'src',
+    'tests',
+    'scripts',
+    'README.md',
+    '../README.md',
+  ],
   { encoding: 'utf8' },
 )
   .trim()
   .split('\n')
   .filter(Boolean)
+  .filter((file) => file !== 'scripts/check-server-only.mjs')
+
 const violations = []
 for (const file of files) {
   let text
@@ -44,15 +87,22 @@ for (const file of files) {
     continue
   }
   for (const token of forbiddenTokens) {
-    if (text.includes(token) && !allow.get(file)?.includes(token))
+    if (text.includes(token) && !tokenAllow.get(file)?.has(token)) {
       violations.push(`${file}: ${token}`)
+    }
   }
   for (const { label, pattern } of forbiddenPatterns) {
     if (pattern.test(text)) violations.push(`${file}: ${label}`)
   }
+  if (transportPattern.test(text) && !transportAllow.has(file)) {
+    violations.push(
+      `${file}: direct fetch/WebSocket/EventSource/XMLHttpRequest outside SDK transport`,
+    )
+  }
 }
+
 if (violations.length > 0) {
   console.error(`Server-only boundary violations:\n${violations.join('\n')}`)
   process.exit(1)
 }
-console.log(`Server-only boundary passed across ${files.length} source/test files.`)
+console.log(`Server-only boundary passed across ${files.length} tracked Webapp files.`)

@@ -71,10 +71,6 @@ export function ProductRoutes() {
         <Route path="/devices/discover" element={<DeviceDiscoverRoute />} />
         <Route path="/devices/connect" element={<DeviceConnect />} />
         <Route path="/devices/install" element={<DeviceInstall />} />
-        <Route path="/devices/setup" element={<Navigate to="/devices/discover" replace />} />
-        <Route path="/devices/network" element={<Navigate to="/devices/discover" replace />} />
-        <Route path="/devices/system-info" element={<Navigate to="/devices/discover" replace />} />
-        <Route path="/devices/security" element={<Navigate to="/devices/discover" replace />} />
       </Route>
       <Route path="*" element={<Navigate to="/computers" replace />} />
     </Routes>

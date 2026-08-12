@@ -11,7 +11,7 @@
  */
 
 import { readFileSync } from 'node:fs'
-import { resolve, dirname } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -43,8 +43,7 @@ loadEnvFile()
  * @typedef {Object} QaConfig
  * @property {string} deviceSerial
  * @property {string} deviceSerial2
- * @property {string} lanIp
- * @property {string} daemonPort
+ * @property {string} serverUrl
  * @property {string} appPkgDev
  * @property {string} appPkgProd
  * @property {string} apkDevDebug
@@ -56,11 +55,13 @@ export function loadConfig() {
   return {
     deviceSerial: process.env.QA_DEVICE_SERIAL_1 || '',
     deviceSerial2: process.env.QA_DEVICE_SERIAL_2 || '',
-    lanIp: process.env.QA_LAN_IP || '',
-    daemonPort: process.env.QA_DAEMON_PORT || '',
+    serverUrl: process.env.QA_SERVER_URL || '',
     appPkgDev: process.env.QA_APP_PKG_DEV || '',
     appPkgProd: process.env.QA_APP_PKG_PROD || '',
-    apkDevDebug: process.env.QA_APK_DEV_DEBUG || 'android/app/build/outputs/apk/dev/debug/app-dev-debug.apk',
-    apkProdDebug: process.env.QA_APK_PROD_DEBUG || 'android/app/build/outputs/apk/prod/debug/app-prod-debug.apk',
+    apkDevDebug:
+      process.env.QA_APK_DEV_DEBUG || 'android/app/build/outputs/apk/dev/debug/app-dev-debug.apk',
+    apkProdDebug:
+      process.env.QA_APK_PROD_DEBUG ||
+      'android/app/build/outputs/apk/prod/debug/app-prod-debug.apk',
   }
 }

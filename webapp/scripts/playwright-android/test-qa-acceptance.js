@@ -10,7 +10,7 @@ async function runQATest() {
   console.log('=== QA Acceptance Test ===')
   console.log(`Device: ${config.deviceSerial}`)
   console.log(`Package: ${config.appPkgDev}`)
-  console.log(`Daemon: ${config.lanIp}:${config.daemonPort}`)
+  console.log(`Server: ${config.serverUrl}`)
   console.log()
 
   const results = { passed: [], failed: [], warnings: [] }
@@ -71,25 +71,19 @@ async function runQATest() {
     await targetPage.screenshot({ path: `${SCREENSHOT_DIR}/01-setup-page.png` })
     console.log('  Screenshot: 01-setup-page.png')
 
-    // Step 4: Configure daemon connection
-    console.log('[4/8] Configuring daemon connection...')
-    // Find the hostname input (first text input) and fill with LAN IP
-    const inputs = await targetPage.$$('input')
-    if (inputs.length >= 2) {
-      await inputs[0].click()
-      await inputs[0].fill(config.lanIp)
-      console.log(`  Hostname changed to ${config.lanIp}`)
+    // Step 4: Configure Server connection
+    console.log('[4/8] Configuring Server connection...')
+    const serverInput = await targetPage.$('#server-url')
+    if (!serverInput) throw new Error('Server URL input not found')
+    if (!config.serverUrl) throw new Error('QA_SERVER_URL is required')
+    await serverInput.fill(config.serverUrl)
+    console.log(`  Server URL changed to ${config.serverUrl}`)
 
-      await inputs[1].click()
-      await inputs[1].fill(config.daemonPort)
-      console.log(`  Port changed to ${config.daemonPort}`)
-    }
-
-    await targetPage.screenshot({ path: `${SCREENSHOT_DIR}/02-daemon-config.png` })
-    console.log('  Screenshot: 02-daemon-config.png')
+    await targetPage.screenshot({ path: `${SCREENSHOT_DIR}/02-server-config.png` })
+    console.log('  Screenshot: 02-server-config.png')
 
     // Step 5: Click connect
-    console.log('[5/8] Connecting to daemon...')
+    console.log('[5/8] Connecting to Server...')
     const connectButton = await targetPage.$('button:has-text("连接")')
     if (connectButton) {
       await connectButton.click()
@@ -120,10 +114,10 @@ async function runQATest() {
       currentUrl.includes('/messages') ||
       !currentUrl.includes('setup')
     ) {
-      results.passed.push('Daemon connection')
-      console.log('  PASS: Connected to daemon')
+      results.passed.push('Server connection')
+      console.log('  PASS: Connected to Server')
     } else {
-      results.warnings.push('May not have connected to daemon (still on setup page)')
+      results.warnings.push('May not have connected to Server (still on setup page)')
       console.log('  WARN: Still on setup page')
     }
 

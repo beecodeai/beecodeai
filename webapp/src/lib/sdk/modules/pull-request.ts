@@ -1,7 +1,7 @@
 import type { PullRequestMergeResult, PullRequestSnapshot } from '../../schemas/pull-request.js'
 import type { HttpClient } from '../http-transport.js'
 
-/** Explicit URL-only API; the daemon is authoritative for every URL parse. */
+/** Explicit URL-only API; the target Computer is authoritative for every URL parse. */
 export class PullRequestModule {
   readonly #http: HttpClient
 

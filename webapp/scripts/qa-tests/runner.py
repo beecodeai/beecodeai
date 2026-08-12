@@ -10,8 +10,6 @@ from typing import List, Optional
 from .core.reporter import TestReporter
 from .core.suites import (
     AppLaunchSuite,
-    SetupPageSuite,
-    ConnectionSuite,
     ChatSuite,
     MyPageSuite,
     NavigationSuite,
@@ -22,8 +20,6 @@ from .core.suites import (
 # 所有可用的测试套件
 ALL_SUITES = {
     "app-launch": AppLaunchSuite,
-    "setup-page": SetupPageSuite,
-    "connection": ConnectionSuite,
     "chat": ChatSuite,
     "my-page": MyPageSuite,
     "navigation": NavigationSuite,
@@ -33,8 +29,6 @@ ALL_SUITES = {
 # 默认测试顺序
 DEFAULT_ORDER = [
     "app-launch",
-    "setup-page",
-    "connection",
     "chat",
     "my-page",
     "navigation",
@@ -44,9 +38,7 @@ DEFAULT_ORDER = [
 
 def run_suites(
     device_serial: str,
-    suite_names: Optional[List[str]] = None,
-    daemon_host: str = "localhost",
-    daemon_port: int = 9687
+    suite_names: Optional[List[str]] = None
 ) -> TestReporter:
     """运行指定的测试套件"""
 
@@ -74,11 +66,7 @@ def run_suites(
         # 创建测试套件实例
         suite_class = ALL_SUITES[name]
 
-        # 特殊处理需要参数的套件
-        if name == "connection":
-            suite = suite_class(device_serial, daemon_host, daemon_port)
-        else:
-            suite = suite_class(device_serial)
+        suite = suite_class(device_serial)
 
         # 运行测试
         try:
@@ -123,17 +111,12 @@ def main():
 
   # 列出所有可用测试套件
   python -m scripts.qa-tests.runner --list
-
-  # 指定 daemon 地址
-  python -m scripts.qa-tests.runner --device $QA_DEVICE_SERIAL_1 --daemon-host $QA_LAN_IP --daemon-port $QA_DAEMON_PORT
         """
     )
 
     parser.add_argument("--device", "-d", help="设备 serial")
     parser.add_argument("--suites", "-s", nargs="+", help="要运行的测试套件名称")
     parser.add_argument("--list", "-l", action="store_true", help="列出所有可用的测试套件")
-    parser.add_argument("--daemon-host", default="localhost", help="daemon 主机 (默认: localhost)")
-    parser.add_argument("--daemon-port", type=int, default=9587, help="daemon 端口 (默认: 9587)")
 
     args = parser.parse_args()
 
@@ -147,9 +130,7 @@ def main():
     # 运行测试
     reporter = run_suites(
         device_serial=args.device,
-        suite_names=args.suites,
-        daemon_host=args.daemon_host,
-        daemon_port=args.daemon_port
+        suite_names=args.suites
     )
 
     # 返回退出码

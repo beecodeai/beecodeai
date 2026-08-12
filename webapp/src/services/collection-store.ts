@@ -1,7 +1,7 @@
 /**
  * Collection Store — API-backed 内存缓存
  *
- * Collection 数据存储在 daemon SQLite，本 store 作为前端缓存。
+ * Collection 数据存储在 Server SQLite，本 store 作为前端缓存。
  * 通过 SDK client.collection.* 读写，启动时调用 fetchCollections() 同步。
  * activeCollectionId 持久化到 localStorage。
  */
@@ -164,7 +164,7 @@ export const useCollectionStore = create<CollectionState & CollectionActions>((s
 
   addCollection: async (data) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 daemon')
+    if (!client) throw new Error('未连接 Server')
     const res = await client.collection.create({
       name: data.name,
       repo_ids: data.repoIds,
@@ -189,7 +189,7 @@ export const useCollectionStore = create<CollectionState & CollectionActions>((s
     }
 
     const client = getClient()
-    if (!client) throw new Error('未连接 daemon')
+    if (!client) throw new Error('未连接 Server')
     const res = await client.collection.update({
       id,
       name: updates.name,
@@ -209,7 +209,7 @@ export const useCollectionStore = create<CollectionState & CollectionActions>((s
     }
 
     const client = getClient()
-    if (!client) throw new Error('未连接 daemon')
+    if (!client) throw new Error('未连接 Server')
     await client.collection.delete({ id })
     set((s) => ({
       collections: s.collections.filter((c) => c.id !== id),

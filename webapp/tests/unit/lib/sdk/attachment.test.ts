@@ -57,7 +57,7 @@ describe('central Attachment module', () => {
     'attachment://',
     'attachment://folder/a-1',
     'attachment://a-1?download=1',
-    'http://daemon/uploads/a-1',
+    'https://files.example.test/a-1',
   ])('rejects non-canonical ref %s', (value) => {
     expect(() => parseAttachmentRef(value)).toThrow('Invalid canonical Attachment content_ref')
   })
