@@ -43,8 +43,16 @@ export class AgentModule {
     return this.#http.post('agent/list')
   }
 
-  create(params: CreateAgentParams & { runtime_type?: string }): Promise<AgentResponse> {
+  create(params: CreateAgentParams): Promise<AgentResponse> {
     return this.#http.post('agent/create', { ...params })
+  }
+
+  copy(params: {
+    source_agent_id: string
+    id: string
+    computer_id: string
+  }): Promise<AgentResponse> {
+    return this.#http.post('agent/copy', { ...params })
   }
 
   update(params: { id: string } & UpdateAgentParams): Promise<AgentResponse> {

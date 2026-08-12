@@ -15,6 +15,7 @@ import { getClient } from '@/services/agent-client.js'
 export interface RepoConfig {
   id: string
   repoType: RepoType
+  computerId: string | null
   gitUrl: string | null
   branch: string
   description: string | null
@@ -41,7 +42,8 @@ interface RepoActions {
   fetchRepos: () => Promise<void>
   addRepo: (data: {
     id: string
-    repoType?: RepoType
+    repoType: RepoType
+    computerId?: string | null
     gitUrl?: string
     branch?: string
     description?: string
@@ -55,7 +57,6 @@ interface RepoActions {
   updateRepo: (
     id: string,
     updates: {
-      repoType?: RepoType
       gitUrl?: string
       branch?: string
       description?: string
@@ -84,6 +85,7 @@ function fromApi(r: RepoResponse | RepoListResponse): RepoConfig {
   return {
     id: r.id,
     repoType: r.repo_type as RepoType,
+    computerId: r.computer_id,
     gitUrl: r.git_url,
     branch: r.branch,
     description: r.description,
@@ -128,10 +130,11 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
 
   addRepo: async (data) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 daemon')
+    if (!client) throw new Error('未连接 Server')
     const res = await client.repo.create({
       id: data.id,
       repo_type: data.repoType,
+      computer_id: data.computerId,
       git_url: data.gitUrl,
       branch: data.branch,
       description: data.description,
@@ -149,10 +152,9 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
 
   updateRepo: async (id, updates) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 daemon')
+    if (!client) throw new Error('未连接 Server')
     const res = await client.repo.update({
       id,
-      repo_type: updates.repoType,
       git_url: updates.gitUrl,
       branch: updates.branch,
       description: updates.description,
@@ -171,7 +173,7 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
 
   fetchRepo: async (id) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 daemon')
+    if (!client) throw new Error('未连接 Server')
     const config = fromApi(await client.repo.get({ id }))
     set((s) => ({
       repos: s.repos.some((repo) => repo.id === id)
@@ -183,7 +185,7 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
 
   removeRepo: async (id) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 daemon')
+    if (!client) throw new Error('未连接 Server')
     await client.repo.delete({ id })
     set((s) => ({ repos: s.repos.filter((r) => r.id !== id) }))
   },

@@ -13,6 +13,7 @@ import type { RuntimeListModelsResponse } from '@/lib/schemas/runtime-rest'
 import { cn } from '@/lib/utils'
 import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
+import { useComputerStore } from '@/services/computer-store'
 import { useProviderStore } from '@/services/provider-store'
 import { validateSlug } from '@/utils/validation'
 
@@ -21,6 +22,11 @@ export function AgentCreate() {
   const addAgent = useAgentStore((s) => s.addAgent)
   const agents = useAgentStore((s) => s.agents)
   const { providers, fetchProviders } = useProviderStore()
+  const computers = useComputerStore((state) => state.computers)
+  const fetchComputers = useComputerStore((state) => state.fetchComputers)
+  const availableComputers = computers.filter((computer) => computer.deleted_at === null)
+  const [computerId, setComputerId] = useState('')
+  const [showComputerPicker, setShowComputerPicker] = useState(false)
 
   const [slug, setSlug] = useState('')
   const [description, setDescription] = useState('')
@@ -45,25 +51,29 @@ export function AgentCreate() {
   const [loadingBuiltinModels, setLoadingBuiltinModels] = useState(false)
 
   useEffect(() => {
+    if (computers.length === 0) void fetchComputers()
     if (providers.length === 0) {
       fetchProviders()
     }
-  }, [providers.length, fetchProviders])
+  }, [computers.length, fetchComputers, providers.length, fetchProviders])
 
   /** Runtime 变更时查询内置模型列表 */
-  const fetchBuiltinModels = useCallback(async (rt: string) => {
-    setLoadingBuiltinModels(true)
-    try {
-      const client = getClient()
-      if (!client) return
-      const info = await client.runtime.listModels({ runtime_type: rt })
-      setBuiltinModelsInfo(info)
-    } catch {
-      setBuiltinModelsInfo(null)
-    } finally {
-      setLoadingBuiltinModels(false)
-    }
-  }, [])
+  const fetchBuiltinModels = useCallback(
+    async (rt: string) => {
+      setLoadingBuiltinModels(true)
+      try {
+        const client = getClient()
+        if (!client) return
+        const info = await client.runtime.listModels({ computer_id: computerId, runtime_type: rt })
+        setBuiltinModelsInfo(info)
+      } catch {
+        setBuiltinModelsInfo(null)
+      } finally {
+        setLoadingBuiltinModels(false)
+      }
+    },
+    [computerId],
+  )
 
   /** Runtime 选择变更 */
   function handleRuntimeChange(rt: string) {
@@ -104,6 +114,7 @@ export function AgentCreate() {
     try {
       await addAgent({
         id: slug,
+        computerId,
         description: description || undefined,
         providerId:
           agentKind === 'local' && modelValue.type === 'provider' ? modelValue.providerId : '',
@@ -142,6 +153,7 @@ export function AgentCreate() {
   }
 
   const canSave =
+    computerId &&
     slug &&
     !validateSlug(slug, 'ID') &&
     !slugDuplicate &&
@@ -271,6 +283,19 @@ export function AgentCreate() {
           创建
         </Button>
       </PageFooter>
+
+      <PickerModal
+        visible={showComputerPicker}
+        title="选择 Computer"
+        items={availableComputers.map((computer) => ({
+          id: computer.id,
+          label: computer.display_name,
+          subtitle: computer.id,
+        }))}
+        selectedId={computerId}
+        onSelect={(item) => setComputerId(item.id)}
+        onClose={() => setShowComputerPicker(false)}
+      />
 
       <PickerModal
         visible={showRuntimePicker}

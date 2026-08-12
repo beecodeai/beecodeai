@@ -65,19 +65,26 @@ export function AgentDetail() {
     }
   }, [fetchAgents, providers.length, fetchProviders])
 
-  const fetchBuiltinModels = useCallback(async (rt: string) => {
-    setLoadingBuiltinModels(true)
-    try {
-      const client = getClient()
-      if (!client) return
-      const info = await client.runtime.listModels({ runtime_type: rt })
-      setBuiltinModelsInfo(info)
-    } catch {
-      setBuiltinModelsInfo(null)
-    } finally {
-      setLoadingBuiltinModels(false)
-    }
-  }, [])
+  const fetchBuiltinModels = useCallback(
+    async (rt: string) => {
+      if (!agent) return
+      setLoadingBuiltinModels(true)
+      try {
+        const client = getClient()
+        if (!client) return
+        const info = await client.runtime.listModels({
+          computer_id: agent.computerId,
+          runtime_type: rt,
+        })
+        setBuiltinModelsInfo(info)
+      } catch {
+        setBuiltinModelsInfo(null)
+      } finally {
+        setLoadingBuiltinModels(false)
+      }
+    },
+    [agent],
+  )
 
   useEffect(() => {
     if (!agent) return
@@ -169,7 +176,7 @@ export function AgentDetail() {
     try {
       const client = getClient()
       if (!client) {
-        setError('未连接 daemon')
+        setError('未连接 Server')
         return
       }
       const result = external

@@ -1,7 +1,7 @@
 /**
  * Agent Store — API-backed 内存缓存
  *
- * Agent 数据存储在 daemon SQLite，本 store 作为前端缓存。
+ * Agent 数据由 Server 中心持有，本 store 作为前端缓存。
  * 通过 SDK client.agent.* 读写，启动时调用 fetchAgents() 同步。
  */
 import { create } from 'zustand'
@@ -17,6 +17,8 @@ import type { ProviderConfig } from '@/services/provider-store.js'
 
 export interface AgentConfig {
   id: string
+  computerId: string
+  displayName: string
   providerId: string
   builtinModel: string
   description: string
@@ -37,6 +39,7 @@ interface AgentActions {
   fetchAgents: () => Promise<void>
   addAgent: (data: {
     id: string
+    computerId: string
     providerId?: string
     builtinModel?: string
     description?: string
@@ -44,6 +47,7 @@ interface AgentActions {
     messageDeliveryScript?: string | null
     order?: number | null
   }) => Promise<AgentConfig>
+  copyAgent: (sourceAgentId: string, id: string, computerId: string) => Promise<AgentConfig>
   updateAgent: (
     id: string,
     updates: {
@@ -69,8 +73,10 @@ type AgentStore = AgentState & AgentActions
 export function fromApi(api: AgentResponse): AgentConfig {
   return {
     id: api.id,
-    providerId: api.provider_id,
-    builtinModel: api.builtin_model,
+    computerId: api.computer_id,
+    displayName: api.display_name,
+    providerId: api.provider_id ?? '',
+    builtinModel: api.builtin_model ?? '',
     description: api.description,
     runtimeType: api.runtime_type,
     messageDeliveryScript: api.message_delivery_script,
@@ -106,9 +112,10 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
 
   addAgent: async (data) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 daemon')
+    if (!client) throw new Error('未连接 Server')
     const agent = await client.agent.create({
       id: data.id,
+      computer_id: data.computerId,
       provider_id: data.providerId,
       builtin_model: data.builtinModel,
       description: data.description,
@@ -121,9 +128,19 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
     return config
   },
 
+  copyAgent: async (sourceAgentId, id, computerId) => {
+    const client = getClient()
+    if (!client) throw new Error('未连接 Server')
+    const config = fromApi(
+      await client.agent.copy({ source_agent_id: sourceAgentId, id, computer_id: computerId }),
+    )
+    set((state) => ({ agents: [...state.agents, config] }))
+    return config
+  },
+
   updateAgent: async (id, updates) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 daemon')
+    if (!client) throw new Error('未连接 Server')
     const result = await client.agent.update({
       id,
       provider_id: updates.providerId,
@@ -140,7 +157,7 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
 
   removeAgent: async (id) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 daemon')
+    if (!client) throw new Error('未连接 Server')
     await client.agent.delete({ id })
     set((state) => ({ agents: state.agents.filter((a) => a.id !== id) }))
   },
