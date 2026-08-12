@@ -263,6 +263,33 @@ describe('SessionServerClient task event catch-up', () => {
     )
   })
 
+  it('accepts mixed legacy and canonical agents_updated history', async () => {
+    const { content: _content, ...eventBase } = event
+    const legacy = {
+      ...eventBase,
+      id: 6,
+      type: 'agents_updated',
+      added: ['a1'],
+      paused: [],
+      removed: [],
+    }
+    const canonical = {
+      ...eventBase,
+      id: 7,
+      type: 'agents_updated',
+      changes: [{ action: 'assign_agent', agent_id: 'a2' }],
+    }
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 'c1',
+      fetch: async () =>
+        json({ events: [legacy, canonical], read_through_event_id: 7, has_more: false }),
+    })
+    await expect(client.catchUpTaskEvents('s1', 0, 100)).resolves.toMatchObject({
+      events: [legacy, canonical],
+    })
+  })
+
   it.each([
     [
       'unknown page field',
@@ -271,6 +298,29 @@ describe('SessionServerClient task event catch-up', () => {
     [
       'unknown event type',
       { events: [{ ...event, type: 'future' }], read_through_event_id: 7, has_more: false },
+    ],
+    [
+      'unknown nested pull request link field',
+      {
+        events: [
+          {
+            ...event,
+            pull_request_links: [
+              {
+                href: 'https://github.com/o/r/pull/1',
+                canonical_url: 'https://github.com/o/r/pull/1',
+                platform: 'github',
+                host: 'github.com',
+                repository_path: 'o/r',
+                number: 1,
+                secret: 'forbidden',
+              },
+            ],
+          },
+        ],
+        read_through_event_id: 7,
+        has_more: false,
+      },
     ],
     [
       'unsafe read-through',

@@ -1,0 +1,114 @@
+import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { SessionAttachmentMaterializer } from '../../src/session-manager/attachment-materializer'
+
+const roots: string[] = []
+async function root() {
+  const value = await mkdtemp(join(tmpdir(), 'event-attachments-'))
+  roots.push(value)
+  return value
+}
+afterEach(async () =>
+  Promise.all(roots.splice(0).map((path) => rm(path, { recursive: true, force: true }))),
+)
+
+describe('SessionAttachmentMaterializer', () => {
+  it('downloads all references to a session-isolated staging area before publishing', async () => {
+    const base = await root()
+    const download = vi.fn(async (_session: string, ref: string) => ({
+      bytes: Buffer.from(ref),
+      contentLength: Buffer.byteLength(ref),
+      mediaType: 'text/plain',
+      filename: ref.split('/').at(-1)!,
+    }))
+    const materializer = new SessionAttachmentMaterializer({ root: base, download })
+
+    await expect(
+      materializer.materialize('s1', [
+        'attachment://20260813/a.txt',
+        'attachment://20260813/b.txt',
+      ]),
+    ).resolves.toEqual([
+      join(base, 's1', 'uploads', '20260813', 'a.txt'),
+      join(base, 's1', 'uploads', '20260813', 'b.txt'),
+    ])
+    expect(await readFile(join(base, 's1', 'uploads', '20260813', 'a.txt'), 'utf8')).toBe(
+      'attachment://20260813/a.txt',
+    )
+    expect(download).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    'attachment:///absolute',
+    'attachment://../escape',
+    'attachment://date/../escape',
+    'attachment://date\\escape',
+    'attachment://date//empty',
+    'attachment://date/%2e%2e/escape',
+  ])('rejects non-canonical attachment ref %s before download', async (ref) => {
+    const download = vi.fn()
+    const materializer = new SessionAttachmentMaterializer({ root: await root(), download })
+    await expect(materializer.materialize('s1', [ref])).rejects.toThrow('Invalid attachment ref')
+    expect(download).not.toHaveBeenCalled()
+  })
+
+  it('keeps the whole batch unpublished when one download is truncated', async () => {
+    const base = await root()
+    const materializer = new SessionAttachmentMaterializer({
+      root: base,
+      download: async (_session, ref) => ({
+        bytes: Buffer.from(ref.endsWith('bad') ? 'short' : 'complete'),
+        contentLength: ref.endsWith('bad') ? 20 : 8,
+        mediaType: 'text/plain',
+        filename: ref.split('/').at(-1)!,
+      }),
+    })
+    await expect(
+      materializer.materialize('s1', ['attachment://date/good', 'attachment://date/bad']),
+    ).rejects.toThrow('Attachment length mismatch')
+    await expect(lstat(join(base, 's1', 'uploads', 'date', 'good'))).rejects.toThrow()
+    await expect(lstat(join(base, 's1', 'uploads', 'date', 'bad'))).rejects.toThrow()
+  })
+
+  it('fails closed when the canonical destination escapes through a symlink', async () => {
+    const base = await root()
+    const outside = await root()
+    await mkdir(join(base, 's1', 'uploads'), { recursive: true })
+    await symlink(outside, join(base, 's1', 'uploads', 'date'))
+    const materializer = new SessionAttachmentMaterializer({
+      root: base,
+      download: async () => ({
+        bytes: Buffer.from('secret'),
+        contentLength: 6,
+        mediaType: 'text/plain',
+        filename: 'file',
+      }),
+    })
+    await expect(materializer.materialize('s1', ['attachment://date/file'])).rejects.toThrow(
+      'Attachment destination is not a directory',
+    )
+    await expect(lstat(join(outside, 'file'))).rejects.toThrow()
+  })
+
+  it('reuses only byte-identical immutable files and rejects conflicts', async () => {
+    const base = await root()
+    const target = join(base, 's1', 'uploads', 'date')
+    await mkdir(target, { recursive: true })
+    await writeFile(join(target, 'file'), 'old')
+    const materializer = new SessionAttachmentMaterializer({
+      root: base,
+      download: async () => ({
+        bytes: Buffer.from('new'),
+        contentLength: 3,
+        mediaType: 'text/plain',
+        filename: 'file',
+      }),
+    })
+    await expect(materializer.materialize('s1', ['attachment://date/file'])).rejects.toThrow(
+      'Attachment content conflict',
+    )
+    expect(await readFile(join(target, 'file'), 'utf8')).toBe('old')
+  })
+})

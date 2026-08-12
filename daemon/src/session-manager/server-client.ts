@@ -191,10 +191,22 @@ const taskEventBaseSchema = z.object({
 const pullRequestLinkSchema = z
   .object({
     href: z.string(),
-    canonical_url: z.string().optional(),
-    platform: z.string().optional(),
+    canonical_url: z.string(),
+    platform: z.string(),
+    host: z.string(),
+    repository_path: z.string(),
+    number: z.number().int().positive().safe(),
+    state: z.enum(['open', 'closed', 'merged']).optional(),
+    last_refreshed_at: timestamp.optional(),
   })
-  .passthrough()
+  .strict()
+  .superRefine((value, ctx) => {
+    if ((value.state === undefined) !== (value.last_refreshed_at === undefined))
+      ctx.addIssue({
+        code: 'custom',
+        message: 'state and last_refreshed_at must be present together',
+      })
+  })
 const appliedAgentChangeSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('assign_agent'), agent_id: id }).strict(),
   z
@@ -229,13 +241,23 @@ const appliedAgentChangeSchema = z.discriminatedUnion('action', [
     })
     .strict(),
 ])
-const taskEventSchema = z.discriminatedUnion('type', [
+const taskEventSchema = z.union([
   taskEventBaseSchema
     .extend({ type: z.literal('task_created'), title: z.string(), repo_id: id })
     .strict(),
-  taskEventBaseSchema
-    .extend({ type: z.literal('agents_updated'), changes: z.array(appliedAgentChangeSchema) })
-    .strict(),
+  z.union([
+    taskEventBaseSchema
+      .extend({ type: z.literal('agents_updated'), changes: z.array(appliedAgentChangeSchema) })
+      .strict(),
+    taskEventBaseSchema
+      .extend({
+        type: z.literal('agents_updated'),
+        added: z.array(id),
+        paused: z.array(id),
+        removed: z.array(id),
+      })
+      .strict(),
+  ]),
   taskEventBaseSchema.extend({ type: z.literal('task_closed') }).strict(),
   taskEventBaseSchema.extend({ type: z.literal('task_reopened') }).strict(),
   taskEventBaseSchema
