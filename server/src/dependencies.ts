@@ -6,6 +6,7 @@ import { GlobalEventPublisher } from './global-events.js'
 import { RpcError } from './rpc.js'
 import { SessionCoordinator } from './session-coordinator.js'
 import { StatusProjector } from './status-projector.js'
+import { TaskEventPublisher } from './task-event-publisher.js'
 export interface ServerDependencyOptions {
   publicUrl?: string
   attachmentDir?: string
@@ -21,6 +22,7 @@ export interface ServerDependencies {
   readonly coordinator: SessionCoordinator
   readonly statusProjector: StatusProjector
   readonly globalEvents: GlobalEventPublisher
+  readonly taskEvents: TaskEventPublisher
 }
 export function createServerDependencies(
   db: ServerDatabase,
@@ -38,6 +40,7 @@ export function createServerDependencies(
     options.daemonTimeoutMs === undefined ? {} : { timeoutMs: options.daemonTimeoutMs },
   )
   const globalEvents = new GlobalEventPublisher()
+  const taskEvents = new TaskEventPublisher()
   const statusProjector = new StatusProjector(
     db.sqlite,
     async (sessionId) => {
@@ -76,5 +79,5 @@ export function createServerDependencies(
     Math.random,
     statusProjector,
   )
-  return { db, publicUrl, attachmentDir, daemonClient, coordinator, statusProjector, globalEvents }
+  return { db, publicUrl, attachmentDir, daemonClient, coordinator, statusProjector, globalEvents, taskEvents }
 }

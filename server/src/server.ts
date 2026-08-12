@@ -5,6 +5,7 @@ import { openDatabase, type ServerDatabase } from './db/database.js'
 import { createServerDependencies, type ServerDependencies } from './dependencies.js'
 import { toNodeHandler } from './http-bridge.js'
 import { createRouter } from './router-setup.js'
+import { attachStreamWebSocket } from './ws-stream.js'
 
 const require = createRequire(import.meta.url)
 const pkg = require('../package.json') as { version: string }
@@ -17,6 +18,7 @@ export class BeeCodeAIServer {
   private database: ServerDatabase | null = null
   private httpServer: Server | null = null
   private dependencies: ServerDependencies | null = null
+  private closeWebSocket: (() => Promise<void>) | null = null
   constructor(private readonly config: ServerConfig = {}) {}
   async start(): Promise<{ host: string; port: number }> {
     if (this.httpServer) throw new Error('ServerAlreadyStarted')
@@ -34,6 +36,7 @@ export class BeeCodeAIServer {
     })
     const httpServer = createServer(toNodeHandler(app))
     this.httpServer = httpServer
+    this.closeWebSocket = attachStreamWebSocket(httpServer, dependencies).close
     const host = this.config.host ?? process.env.BEECODEAI_SERVER_HOST ?? '0.0.0.0'
     const port =
       this.config.port ?? Number.parseInt(process.env.BEECODEAI_SERVER_PORT ?? '9630', 10)
@@ -53,6 +56,8 @@ export class BeeCodeAIServer {
   async stop(): Promise<void> {
     const server = this.httpServer
     this.httpServer = null
+    await this.closeWebSocket?.()
+    this.closeWebSocket = null
     if (server)
       await new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve())),
