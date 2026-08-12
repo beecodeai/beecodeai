@@ -15,6 +15,25 @@ async function navigateInApp(page, path) {
   }, path)
 }
 
+async function tapAndroidLocator(locator) {
+  const point = await locator.evaluate((element) => {
+    const rect = element.getBoundingClientRect()
+    return {
+      x: Math.round((rect.left + rect.width / 2) * devicePixelRatio),
+      y: Math.round((rect.top + rect.height / 2) * devicePixelRatio),
+    }
+  })
+  await execFileAsync('adb', [
+    '-s',
+    config.deviceSerial,
+    'shell',
+    'input',
+    'tap',
+    String(point.x),
+    String(point.y),
+  ])
+}
+
 async function captureDeviceScreenshot(name) {
   const { stdout } = await execFileAsync(
     'adb',
@@ -173,7 +192,7 @@ async function runQATest() {
     await computerOption.waitFor({ state: 'visible' })
     if (await computerOption.isDisabled()) throw new Error('Seeded Computer option is disabled')
     await targetPage.waitForTimeout(500)
-    await computerOption.click()
+    await tapAndroidLocator(computerOption)
     await targetPage.getByRole('button', { name: 'BPR 5 验收电脑' }).waitFor({ state: 'visible' })
     const usageRequest = targetPage.waitForRequest((request) => {
       if (!request.url().endsWith('/api/usage/generate')) return false
