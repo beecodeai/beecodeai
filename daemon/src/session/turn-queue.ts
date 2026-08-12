@@ -9,7 +9,12 @@ import type { TaskEvent } from '../schemas/task-events'
  * - synthetic-prompt：系统合成提醒（如 reply-reminder），不参与 DB 水位推进
  */
 export type QueuedTaskEvent =
-  | { kind: 'task-event'; event: TaskEvent; source: 'live' | 'history' }
+  | {
+      kind: 'task-event'
+      event: TaskEvent
+      source: 'live' | 'history'
+      attachmentPaths?: Readonly<Record<string, string>>
+    }
   | {
       kind: 'synthetic-prompt'
       text: string

@@ -53,8 +53,14 @@ describe('SessionAttachmentMaterializer', () => {
         'attachment://20260813/b.txt',
       ]),
     ).resolves.toEqual([
-      join(base, 's1', 'uploads', '20260813', 'a.txt'),
-      join(base, 's1', 'uploads', '20260813', 'b.txt'),
+      {
+        ref: 'attachment://20260813/a.txt',
+        path: join(base, 's1', 'uploads', '20260813', 'a.txt'),
+      },
+      {
+        ref: 'attachment://20260813/b.txt',
+        path: join(base, 's1', 'uploads', '20260813', 'b.txt'),
+      },
     ])
     expect(await readFile(join(base, 's1', 'uploads', '20260813', 'a.txt'), 'utf8')).toBe(
       'attachment://20260813/a.txt',

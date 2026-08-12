@@ -118,6 +118,7 @@ export function buildFirstPrompt(
   dsContexts?: CredentialContextMap,
   repoContexts?: ReferencedRepoContextMap,
   isSoleAgent = false,
+  attachmentPaths?: Readonly<Record<string, string>>,
 ): string {
   const { task } = ctx
   const stageHint = resolveStageHint(task)
@@ -168,7 +169,14 @@ export function buildFirstPrompt(
     .filter(Boolean)
     .join('\n')
 
-  const eventsText = formatBatch(events, selfAgentId, dsContexts, repoContexts, isSoleAgent)
+  const eventsText = formatBatch(
+    events,
+    selfAgentId,
+    dsContexts,
+    repoContexts,
+    isSoleAgent,
+    attachmentPaths,
+  )
   if (eventsText) {
     return extraSections
       ? `${header}\n\n${extraSections}\n\n---\n\n${eventsText}`

@@ -212,8 +212,7 @@ export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator
 
     // 分离合成 prompt 和真实事件
     const syntheticTexts: string[] = []
-    const realItems: Array<{ kind: 'task-event'; event: TaskEvent; source: 'live' | 'history' }> =
-      []
+    const realItems: Extract<QueuedTaskEvent, { kind: 'task-event' }>[] = []
     for (const item of batch) {
       if (item.kind === 'synthetic-prompt') {
         syntheticTexts.push(item.text)
@@ -224,10 +223,12 @@ export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator
 
     // 过滤 + 去重（仅真实事件）
     const filtered: TaskEvent[] = []
+    const attachmentPaths: Record<string, string> = {}
     for (const item of realItems) {
       if (shouldFilterSelfEcho(item, agentId)) continue
       if (item.event.id <= lastConsumed) continue
       lastConsumed = item.event.id
+      Object.assign(attachmentPaths, item.attachmentPaths)
       filtered.push(item.event)
     }
 
@@ -271,9 +272,17 @@ export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator
           dsContexts,
           repoContexts,
           isSoleAgent,
+          attachmentPaths,
         )
       } else {
-        prompt = formatBatch(filtered, agentId, dsContexts, repoContexts, isSoleAgent)
+        prompt = formatBatch(
+          filtered,
+          agentId,
+          dsContexts,
+          repoContexts,
+          isSoleAgent,
+          attachmentPaths,
+        )
       }
     } else {
       // 仅有合成 prompt，无真实事件

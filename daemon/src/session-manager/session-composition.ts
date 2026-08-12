@@ -104,6 +104,8 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     fetchPage: ({ session_id, afterEventId }) =>
       configuredClient(options).catchUpTaskEvents(session_id, afterEventId, 100),
     materialize: (sessionId, refs) => attachmentMaterializer.materialize(sessionId, refs),
+    uploadsRoot: (sessionId) =>
+      join(getBeecodeaiDir(), 'session-event-cache', sessionId, 'uploads'),
     queueForSession: (sessionId) => options.registry.get(sessionId)?.turnQueue,
     onError: (sessionId, error) =>
       console.error(`[event-catch-up] session ${sessionId} failed:`, error),

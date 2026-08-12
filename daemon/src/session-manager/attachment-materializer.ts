@@ -9,6 +9,11 @@ export interface DownloadedAttachment {
   filename: string
 }
 
+export interface MaterializedAttachment {
+  ref: string
+  path: string
+}
+
 export interface SessionAttachmentMaterializerOptions {
   root: string
   download(sessionId: string, attachmentRef: string): Promise<DownloadedAttachment>
@@ -91,7 +96,7 @@ export class SessionAttachmentMaterializer {
     this.download = options.download
   }
 
-  async materialize(sessionId: string, refs: string[]): Promise<string[]> {
+  async materialize(sessionId: string, refs: string[]): Promise<MaterializedAttachment[]> {
     assertCanonicalSessionId(sessionId)
     const unique = [...new Set(refs)]
     const sessionRoot = join(this.root, sessionId)
@@ -144,7 +149,7 @@ export class SessionAttachmentMaterializer {
         published.push(file.destinationPath)
       }
 
-      return prepared.map((file) => file.destinationPath)
+      return prepared.map((file) => ({ ref: file.ref, path: resolve(file.destinationPath) }))
     } catch (error) {
       await Promise.all(published.map((path) => rm(path, { force: true })))
       throw error

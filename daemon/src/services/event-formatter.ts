@@ -18,8 +18,6 @@
  *    因为 Agent 的对话历史已通过 SDK resume 完整恢复
  */
 
-import { join } from 'node:path'
-import { getBeecodeaiDir } from '../env-config'
 import type { TaskEvent } from '../schemas/task-events'
 import { extractAttachmentRelpaths } from '../utils/markdown-attachments'
 import { extractMentionedAgentIds } from '../utils/markdown-mentions'
@@ -97,13 +95,17 @@ export function cdata(s: string): string {
  * 用 markdown AST 提取（extractAttachmentRelpaths），只识别真正的链接/图片，跳过代码块。
  * 不校验文件是否存在（由上游保证引用有效）。无 attachment:// 链接时返回空串。
  */
-function buildAttachmentPathsNode(content: string): string {
+function buildAttachmentPathsNode(
+  content: string,
+  attachmentPaths?: Readonly<Record<string, string>>,
+): string {
   const relpaths = extractAttachmentRelpaths(content)
   if (relpaths.length === 0) return ''
-  const beecodeaiDir = getBeecodeaiDir()
   const lines = relpaths.map((rp) => {
-    const absolutePath = join(beecodeaiDir, 'uploads', rp)
-    return `attachment://${rp} → ${absolutePath}`
+    const ref = `attachment://${rp}`
+    const absolutePath = attachmentPaths?.[ref]
+    if (!absolutePath) throw new Error(`Missing materialized attachment path for ${ref}`)
+    return `${ref} → ${absolutePath}`
   })
   return `\n<attachment-paths>\n${lines.join('\n')}\n</attachment-paths>`
 }
@@ -163,6 +165,7 @@ export function formatTaskEvent(
   event: TaskEvent,
   selfAgentId: string,
   isSoleAgent = false,
+  attachmentPaths?: Readonly<Record<string, string>>,
 ): string {
   const time = formatTime(event.created_at)
   const author = formatAuthor(event, selfAgentId)
@@ -222,7 +225,7 @@ export function formatTaskEvent(
 
     case 'comment': {
       const content = event.content || ''
-      const pathsNode = buildAttachmentPathsNode(content)
+      const pathsNode = buildAttachmentPathsNode(content, attachmentPaths)
       const mentionTargetsNode = buildMentionTargetsNode(content, selfAgentId, isSoleAgent)
       const authorTaskAttr = formatAuthorTaskAttr(event)
       // attr 由调用方显式拼空格，formatAuthorTaskAttr 返回纯属性不带前导空格
@@ -258,7 +261,7 @@ export function formatTaskEvent(
         attrs.push(`added="${formatAgentIds(event.add_agents, selfAgentId)}"`)
       }
       if (event.content) {
-        return `<stage-changed ${attrs.join(' ')}>${cdata(event.content)}</stage-changed>${buildAttachmentPathsNode(event.content)}${buildMentionTargetsNode(event.content, selfAgentId, isSoleAgent)}`
+        return `<stage-changed ${attrs.join(' ')}>${cdata(event.content)}</stage-changed>${buildAttachmentPathsNode(event.content, attachmentPaths)}${buildMentionTargetsNode(event.content, selfAgentId, isSoleAgent)}`
       }
       return `<stage-changed ${attrs.join(' ')} />`
     }
@@ -275,7 +278,7 @@ export function formatTaskEvent(
         ...(authorTaskAttr ? [authorTaskAttr] : []),
       ]
       const formatted = event.content
-        ? `<workflow-action ${attrs.join(' ')}>${cdata(event.content)}</workflow-action>${buildAttachmentPathsNode(event.content)}${buildMentionTargetsNode(event.content, selfAgentId, isSoleAgent)}`
+        ? `<workflow-action ${attrs.join(' ')}>${cdata(event.content)}</workflow-action>${buildAttachmentPathsNode(event.content, attachmentPaths)}${buildMentionTargetsNode(event.content, selfAgentId, isSoleAgent)}`
         : `<workflow-action ${attrs.join(' ')} />`
       if (event.new_stage !== 'done') return formatted
       const maintenance = `任务已进入 done。现在进行一次 Memory 维护和任务复盘：
@@ -307,10 +310,11 @@ export function formatBatch(
   dsContexts?: CredentialContextMap,
   repoContexts?: ReferencedRepoContextMap,
   isSoleAgent = false,
+  attachmentPaths?: Readonly<Record<string, string>>,
 ): string {
   return events
     .map((e) => {
-      const formatted = formatTaskEvent(e, selfAgentId, isSoleAgent)
+      const formatted = formatTaskEvent(e, selfAgentId, isSoleAgent, attachmentPaths)
       const dsNodes = buildCredentialNodes(e, dsContexts)
       const repoNodes = buildReferencedRepoNodes(e, repoContexts)
       const extra = [dsNodes, repoNodes].filter(Boolean).join('\n')

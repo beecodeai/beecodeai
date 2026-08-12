@@ -1,6 +1,8 @@
+import { posix, resolve, sep } from 'node:path'
 import type { TaskEvent } from '../schemas/task-events'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
 import { extractAttachmentRelpaths } from '../utils/markdown-attachments'
+import type { MaterializedAttachment } from './attachment-materializer'
 import { type CatchUpPage, EventCatchUpLane } from './event-catch-up-lane'
 import type { EnsureSessionRequest } from './session-manager'
 
@@ -11,7 +13,8 @@ interface FetchRequest extends EnsureSessionRequest {
 export interface EventAdmissionCoordinatorOptions {
   persistedCursor(sessionId: string): number
   fetchPage(request: FetchRequest): Promise<CatchUpPage<TaskEvent>>
-  materialize(sessionId: string, refs: string[]): Promise<string[]>
+  materialize(sessionId: string, refs: string[]): Promise<MaterializedAttachment[]>
+  uploadsRoot(sessionId: string): string
   queueForSession(sessionId: string): TurnQueue<QueuedTaskEvent> | undefined
   sleep?(delayMs: number): Promise<void>
   onError?(sessionId: string, error: unknown): void
@@ -48,12 +51,37 @@ export class EventAdmissionCoordinator {
         taskId: request.task_id,
         persistedCursor: () => this.options.persistedCursor(request.session_id),
         fetchPage: (afterEventId) => this.options.fetchPage({ ...request, afterEventId }),
-        admitBatch: async (events) => {
-          await this.options.materialize(request.session_id, attachmentRefs(events))
+        admitBatch: async (events, isCurrent) => {
+          const refs = attachmentRefs(events)
+          const materialized = await this.options.materialize(request.session_id, refs)
+          if (!isCurrent()) return
+          const expectedRefs = new Set(refs)
+          const uploadsRoot = resolve(this.options.uploadsRoot(request.session_id))
+          const attachmentPaths: Record<string, string> = {}
+          for (const item of materialized) {
+            if (!expectedRefs.has(item.ref) || attachmentPaths[item.ref])
+              throw new Error('Attachment path mapping does not match requested refs')
+            const relative = item.ref.slice('attachment://'.length)
+            const expectedPath = resolve(uploadsRoot, ...relative.split('/'))
+            const canonicalPath = resolve(item.path)
+            if (
+              item.path !== canonicalPath ||
+              canonicalPath !== expectedPath ||
+              !canonicalPath.startsWith(`${uploadsRoot}${sep}`) ||
+              posix.normalize(relative) !== relative
+            )
+              throw new Error('Attachment path mapping is outside the Session uploads root')
+            attachmentPaths[item.ref] = canonicalPath
+          }
+          if (Object.keys(attachmentPaths).length !== expectedRefs.size)
+            throw new Error('Attachment path mapping is incomplete')
           const queue = this.options.queueForSession(request.session_id)
           if (!queue) throw new Error(`Session ${request.session_id} TurnQueue is unavailable`)
           queue.pushBatch(
-            events.map((event) => ({ kind: 'task-event', event, source: 'history' }) as const),
+            events.map(
+              (event) =>
+                ({ kind: 'task-event', event, source: 'history', attachmentPaths }) as const,
+            ),
           )
           this.options.onAdmitted?.(request.session_id, events)
         },
