@@ -9,6 +9,7 @@ import { registerDaemonContextRoutes } from './daemon-context-routes.js'
 import { registerDaemonStatusRoutes } from './daemon-status-routes.js'
 import { registerMemoryRoutes } from './memory-routes.js'
 import { registerProviderRoutes } from './provider-routes.js'
+import { registerPullRequestRoutes } from './pull-request-routes.js'
 import { registerRepoRoutes } from './repo-routes.js'
 import type { RpcHandler } from './rpc.js'
 import { registerSessionRoutes } from './session-routes.js'
@@ -35,6 +36,7 @@ export function registerBusinessRoutes(register: (method: string, handler: RpcHa
     registerAttachmentRoutes,
     registerTaskCopyRoutes,
     registerTransientRoutes,
+    registerPullRequestRoutes,
   ])
     add(register)
 }
