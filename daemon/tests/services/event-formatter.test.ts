@@ -88,7 +88,6 @@ describe('formatTaskEvent — XML 格式化', () => {
         tag: 'stage-changed',
       },
       { event: makeEvent({ type: 'task_triggered' }), tag: 'task-triggered' },
-      { event: makeEvent({ type: 'unknown_type' as TaskEvent['type'] }), tag: 'unknown-event' },
     ]
 
     events.forEach(({ event, tag }, index) => {
@@ -431,11 +430,10 @@ describe('formatTaskEvent — XML 格式化', () => {
     expect(out).toBe(`<task-triggered id="1" author="system" time="${BASE_TIME_STR}" />`)
   })
 
-  it('未知事件类型 → 输出 <unknown-event> 标签', () => {
+  it('未知事件类型 fail closed', () => {
     const event = makeEvent({ type: 'unknown_type' as TaskEvent['type'] })
-    const out = formatTaskEvent(event, 'agent-a')
-    expect(out).toBe(
-      `<unknown-event id="1" author="boss" type="unknown_type" time="${BASE_TIME_STR}" />`,
+    expect(() => formatTaskEvent(event, 'agent-a')).toThrow(
+      'Unsupported Task Event type: unknown_type',
     )
   })
 

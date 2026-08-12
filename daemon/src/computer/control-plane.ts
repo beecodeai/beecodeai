@@ -18,6 +18,7 @@ export interface ComputerControlPlaneOptions {
   random?: () => number
   createConfigWatcher?: WatchFactory
   configWatcherRecoverySleep?: (ms: number) => Promise<void>
+  onRegistered?(): void
 }
 export class ComputerControlPlane {
   readonly store: ComputerConfigStore
@@ -36,6 +37,9 @@ export class ComputerControlPlane {
       sleep: options.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
       now: options.now ?? Date.now,
       random: options.random ?? Math.random,
+      onState: (state) => {
+        if (state.state === 'registered') options.onRegistered?.()
+      },
     })
   }
   async start() {

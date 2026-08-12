@@ -292,7 +292,7 @@ export function formatTaskEvent(
       return `<task-triggered id="${id}" author="${author}" time="${escapeAttr(time)}" />`
 
     default:
-      return `<unknown-event id="${id}" author="${author}" type="${escapeAttr((event as { type: string }).type)}" time="${escapeAttr(time)}" />`
+      throw new Error(`Unsupported Task Event type: ${(event as { type: string }).type}`)
   }
 }
 

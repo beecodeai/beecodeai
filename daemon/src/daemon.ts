@@ -184,6 +184,15 @@ export class Daemon {
     const computerControl = new ComputerControl({
       configPath: resolved.computerConfigPath ?? join(getBeecodeaiDir(), 'computer.json'),
       stopRuntimes: (reason) => stopCoordinator.drain(reason),
+      onRegistered: () => {
+        for (const sessionId of sessionManager.listRuntimeSessionIds()) {
+          try {
+            sessionManager.eventsAvailable(sessionId)
+          } catch (error) {
+            console.error(`[event-catch-up] register wake failed for session ${sessionId}:`, error)
+          }
+        }
+      },
     })
     const credentialRoot = join(getBeecodeaiDir(), 'session-materializations')
     const credentials = new SessionCredentialWriter(credentialRoot)
