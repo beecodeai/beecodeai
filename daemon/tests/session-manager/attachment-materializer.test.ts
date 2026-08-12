@@ -111,4 +111,25 @@ describe('SessionAttachmentMaterializer', () => {
     )
     expect(await readFile(join(target, 'file'), 'utf8')).toBe('old')
   })
+
+  it('rejects a byte-identical leaf symlink that escapes the uploads root', async () => {
+    const base = await root()
+    const outside = await root()
+    await mkdir(join(base, 's1', 'uploads', 'date'), { recursive: true })
+    await writeFile(join(outside, 'file'), 'same')
+    await symlink(join(outside, 'file'), join(base, 's1', 'uploads', 'date', 'file'))
+    const materializer = new SessionAttachmentMaterializer({
+      root: base,
+      download: async () => ({
+        bytes: Buffer.from('same'),
+        contentLength: 4,
+        mediaType: 'text/plain',
+        filename: 'file',
+      }),
+    })
+    await expect(materializer.materialize('s1', ['attachment://date/file'])).rejects.toThrow(
+      'Attachment destination is not a regular file',
+    )
+    expect(await readFile(join(outside, 'file'), 'utf8')).toBe('same')
+  })
 })

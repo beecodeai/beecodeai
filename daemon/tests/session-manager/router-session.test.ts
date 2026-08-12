@@ -13,6 +13,7 @@ describe('daemon session router', () => {
     expect(router.has(Methods.session.ensure)).toBe(true)
     expect(router.has(Methods.session.stop)).toBe(true)
     expect(router.has(Methods.session.status)).toBe(true)
+    expect(router.has(Methods.session.eventsAvailable)).toBe(true)
     await expect(
       router.dispatch(ctx, Methods.session.ensure, {
         session_id: 's1',

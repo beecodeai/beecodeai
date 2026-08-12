@@ -43,3 +43,18 @@ describe('daemon session handlers', () => {
     })
   })
 })
+
+it('strictly accepts events-available as a stateless wake', async () => {
+  const sessionManager = manager()
+  const handlers = createDaemonSessionHandlers(sessionManager)
+  await sessionManager.ensure({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
+  await expect(handlers.eventsAvailable({} as never, { session_id: 's1' })).resolves.toEqual({
+    accepted: true,
+  })
+  await expect(
+    handlers.eventsAvailable({} as never, { session_id: 's1', event: {} } as never),
+  ).rejects.toMatchObject({ code: 'InvalidParams' })
+  await expect(
+    handlers.eventsAvailable({} as never, { session_id: 'missing' }),
+  ).rejects.toMatchObject({ code: 'SessionNotFound' })
+})

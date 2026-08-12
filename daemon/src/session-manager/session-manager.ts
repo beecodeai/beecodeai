@@ -43,6 +43,7 @@ export interface SessionManagerOptions {
   prepare(request: EnsureSessionRequest, signal: AbortSignal): Promise<PreparedRuntime>
   now?: () => number
   onStatusChanged?(sessionId: string, status: PublicSessionStatus): void
+  onEventsAvailable?(request: EnsureSessionRequest): void
 }
 
 export class SessionManager {
@@ -51,11 +52,13 @@ export class SessionManager {
   private readonly now: () => number
   private accepting = true
   private readonly onStatusChanged: NonNullable<SessionManagerOptions['onStatusChanged']>
+  private readonly onEventsAvailable: NonNullable<SessionManagerOptions['onEventsAvailable']>
 
   constructor(options: SessionManagerOptions) {
     this.prepare = options.prepare
     this.now = options.now ?? Date.now
     this.onStatusChanged = options.onStatusChanged ?? (() => undefined)
+    this.onEventsAvailable = options.onEventsAvailable ?? (() => undefined)
   }
 
   async ensure(
@@ -90,6 +93,18 @@ export class SessionManager {
     this.entries.set(request.session_id, entry)
     this.onStatusChanged(request.session_id, 'preparing')
     return { status: 'accepted', last_status: 'preparing' }
+  }
+
+  eventsAvailable(sessionId: string): { accepted: true } {
+    const entry = this.entries.get(sessionId)
+    if (!entry || (entry.state !== 'preparing' && entry.state !== 'active'))
+      throw new RpcError('SessionNotFound', `Session ${sessionId} is not available`)
+    this.onEventsAvailable({
+      session_id: entry.session_id,
+      task_id: entry.task_id,
+      agent_id: entry.agent_id,
+    })
+    return { accepted: true }
   }
 
   stop(request: StopSessionRequest): Promise<{ status: 'stopped' | 'already_stopped' }> {
@@ -211,6 +226,11 @@ export class SessionManager {
       entry.runtime = runtime
       entry.state = 'active'
       this.onStatusChanged(entry.session_id, runtime.status())
+      this.onEventsAvailable({
+        session_id: entry.session_id,
+        task_id: entry.task_id,
+        agent_id: entry.agent_id,
+      })
     } catch {
       if (entry.state === 'stopping' && signal.aborted) return
       entry.state = 'terminal'

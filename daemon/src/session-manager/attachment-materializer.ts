@@ -117,6 +117,9 @@ export class SessionAttachmentMaterializer {
         await ensureRealDirectories(uploadsRoot, posix.dirname(file.relativePath))
         try {
           await access(file.destinationPath, constants.F_OK)
+          const destinationStat = await lstat(file.destinationPath)
+          if (!destinationStat.isFile() || destinationStat.isSymbolicLink())
+            throw new Error('Attachment destination is not a regular file')
           const existing = await readFile(file.destinationPath)
           if (!existing.equals(file.bytes)) throw new Error('Attachment content conflict')
           await rm(file.temporaryPath, { force: true })

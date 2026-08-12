@@ -260,3 +260,18 @@ describe('SessionManager runtime observations', () => {
     })
   })
 })
+
+describe('SessionManager event wake ownership', () => {
+  it('wakes catch-up after prepare and coalesces explicit events-available through its callback', async () => {
+    const wakeEvents = vi.fn()
+    const manager = new SessionManager({
+      prepare: async () => ({ status: () => 'idle', close: async () => undefined }),
+      onEventsAvailable: wakeEvents,
+    })
+    await manager.ensure({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
+    await manager.waitForBackground('s1')
+    expect(wakeEvents).toHaveBeenCalledWith({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
+    expect(manager.eventsAvailable('s1')).toEqual({ accepted: true })
+    expect(wakeEvents).toHaveBeenCalledTimes(2)
+  })
+})

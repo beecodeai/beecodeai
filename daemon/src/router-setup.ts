@@ -126,6 +126,7 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
     router.register(Methods.session.ensure, sessionHandlers.ensure)
     router.register(Methods.session.stop, sessionHandlers.stop)
     router.register(Methods.session.status, sessionHandlers.status)
+    router.register(Methods.session.eventsAvailable, sessionHandlers.eventsAvailable)
   }
 
   // pull request

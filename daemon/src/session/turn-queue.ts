@@ -36,6 +36,15 @@ export class TurnQueue<E> {
   private resolveNext: (() => void) | null = null
   private closed = false
 
+  pushBatch(items: readonly E[]): void {
+    if (this.closed) throw new Error('TurnQueue is closed')
+    if (items.length === 0) return
+    this.queue.push(...items)
+    const r = this.resolveNext
+    this.resolveNext = null
+    r?.()
+  }
+
   push(item: E): void {
     if (this.closed) {
       throw new Error('TurnQueue is closed')

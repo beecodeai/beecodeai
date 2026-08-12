@@ -65,6 +65,14 @@ export class EventCatchUpLane<Event extends CatchUpEvent> {
     return this.lastError
   }
 
+  committed(committedThrough: number): void {
+    safeNonNegativeInteger(committedThrough, 'committed event ID')
+    for (const id of this.admittedIds) {
+      if (id <= committedThrough) this.admittedIds.delete(id)
+    }
+    this.wake()
+  }
+
   wake(): void {
     if (this.closed) return
     this.dirty = true
