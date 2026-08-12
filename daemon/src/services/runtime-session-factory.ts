@@ -245,8 +245,14 @@ export function startPromptDriver(
           registry.markTurnRunning(sessionId)
         }
 
-        // dropped → session 在关闭/死亡，不 commit（消息可 resume 重读）
-        if (result.disposition === 'dropped') continue
+        // dropped 仍未被 Runtime 接受。必须 fail closed，避免 generator 的内存水位和
+        // admission ledger 让后续 Event 越过这个未 commit batch；恢复时从 durable cursor 重投。
+        if (result.disposition === 'dropped') {
+          const error = new Error(`prompt() dropped before acceptance: ${result.reason}`)
+          registry.markSessionFailed(sessionId, error.message, error)
+          await onFailure?.(error)
+          return
+        }
 
         // failed → 标记 session failed，通知 registry 清理
         if (result.disposition === 'failed') {

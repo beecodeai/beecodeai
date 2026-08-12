@@ -632,4 +632,88 @@ describe('Session composition accepted checkpoint boundary', () => {
     expect(checkpoints.getSessionCheckpoint(db, 's1')?.last_consumed_event_id).toBe(2)
     database.closeDatabase()
   })
+
+  it('fails closed on dropped admission and replays all Events from the durable cursor', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'session-composition-dropped-'))
+    dirs.push(dir)
+    vi.stubEnv('BEECODEAI_ENV', 'test')
+    vi.stubEnv('BEECODEAI_DB_PATH', join(dir, 'daemon.db'))
+    vi.stubEnv('BEECODEAI_DIR', join(dir, 'data'))
+    const database = await import('../../src/db/database')
+    const checkpoints = await import('../../src/db/session-checkpoints')
+    const { createSessionComposition } = await import(
+      '../../src/session-manager/session-composition'
+    )
+    const db = database.getDatabase()
+    const requestedAfter: number[] = []
+    vi.stubGlobal('fetch', catchUpFetch(validContext(dir), requestedAfter))
+    const prompts: string[] = []
+    let workerCount = 0
+    const createWorker = vi.fn(async () => {
+      workerCount += 1
+      const droppedWorker = workerCount === 1
+      const storePath = join(dir, `dropped-store-${workerCount}.sqlite`)
+      const { SessionMessageWriter } = await import('../../src/session/message-store/sqlite-store')
+      new SessionMessageWriter('s1', storePath).close()
+      return {
+        handle: {
+          runtimeSessionId: `runtime-dropped-${workerCount}`,
+          prompt: vi.fn(async ({ text }: { text: string }) => {
+            prompts.push(text)
+            return droppedWorker
+              ? { disposition: 'dropped' as const, reason: 'runtime closing' }
+              : { disposition: 'started-turn' as const }
+          }),
+          interrupt: vi.fn(async () => undefined),
+          close: vi.fn(async () => undefined),
+        },
+        messageStorePath: storePath,
+        activate: vi.fn(async () => undefined),
+        abort: vi.fn(async () => undefined),
+        warnings: [],
+      }
+    })
+    const first = createSessionComposition({
+      db,
+      registry: new SessionRegistry({ idleTimeoutMs: 0 }),
+      getComputerConfig: configuredComputer,
+      materialize: vi.fn(),
+      rollback: vi.fn(),
+      credentialRoot: join(dir, 'credentials'),
+      createWorker: createWorker as never,
+      prepareWorkdir: vi.fn(async () => dir),
+    })
+
+    await first.manager.ensure({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
+    await first.manager.waitForBackground('s1')
+    await waitFor(() => first.manager.status(['s1']).sessions[0]?.last_status === 'failed')
+
+    expect(checkpoints.getSessionCheckpoint(db, 's1')?.last_consumed_event_id).toBe(0)
+    expect(prompts).toHaveLength(1)
+    expect(prompts[0]).toContain('event-1')
+    expect(prompts[0]).not.toContain('event-2')
+    const fetchCountAfterDrop = requestedAfter.length
+    expect(() => first.manager.eventsAvailable('s1')).toThrow('not available')
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(requestedAfter).toHaveLength(fetchCountAfterDrop)
+
+    const restarted = createSessionComposition({
+      db,
+      registry: new SessionRegistry({ idleTimeoutMs: 0 }),
+      getComputerConfig: configuredComputer,
+      materialize: vi.fn(),
+      rollback: vi.fn(),
+      credentialRoot: join(dir, 'credentials'),
+      createWorker: createWorker as never,
+      prepareWorkdir: vi.fn(async () => dir),
+    })
+    await restarted.manager.ensure({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
+    await restarted.manager.waitForBackground('s1')
+    await waitFor(() => checkpoints.getSessionCheckpoint(db, 's1')?.last_consumed_event_id === 2)
+
+    expect(requestedAfter.slice(fetchCountAfterDrop)).toEqual(expect.arrayContaining([0, 1, 2]))
+    expect(prompts.filter((prompt) => prompt.includes('event-1'))).toHaveLength(2)
+    expect(prompts.filter((prompt) => prompt.includes('event-2'))).toHaveLength(1)
+    database.closeDatabase()
+  })
 })

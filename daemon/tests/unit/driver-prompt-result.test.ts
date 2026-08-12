@@ -2,8 +2,8 @@
  * #190 driver integration test: real startPromptDriver
  *
  * 覆盖生产函数 startPromptDriver 对 PromptResult 每种 disposition 的处理：
- * started/steered → commit 水位 + markTurnRunning；dropped → 不 commit、不 mark；
- * failed / prompt() throw → 不 commit + 调 registry.markSessionFailed()。
+ * started/steered → commit 水位 + markTurnRunning；
+ * dropped / failed / prompt() throw → 不 commit + fail closed。
  *
  * markSessionFailed 本身产生的 terminal error 事件（{code:'SESSION_FAILED'}）
  * 由 tests/session/registry.test.ts 用真实 SessionRegistry 覆盖。
@@ -122,15 +122,47 @@ describe('startPromptDriver (production)', () => {
     expect(registry.markSessionFailed).not.toHaveBeenCalled()
   })
 
-  it('dropped → no commit, no mark, driver exits cleanly', async () => {
+  it('dropped Worker prompt admission fails closed without committing or requesting a later batch', async () => {
     const registry = makeMockRegistry()
-    session.prompt.mockResolvedValue({ disposition: 'dropped', reason: 'session-closing' })
-    const handle = startPromptDriver(makeEventStream('hello'), session, 's1', registry as any)
+    const onFailed = vi.fn()
+    session.prompt.mockResolvedValueOnce({ disposition: 'dropped', reason: 'session-closing' })
+    const tq = new TurnQueue<QueuedTaskEvent>()
+    for (const id of [1, 2]) {
+      tq.push({
+        event: {
+          id,
+          task_id: 't1',
+          author_id: 'u1',
+          author_type: 'human',
+          author_task_id: null,
+          created_at: NOW + id,
+          type: 'comment',
+          content: `event-${id}`,
+        } as TaskEvent,
+        source: 'history',
+      })
+    }
+    tq.close()
+    const stream = consumeEvents({
+      sessionId: 's1',
+      agentId: 'a1',
+      turnQueue: tq,
+      firstPromptContext: { task: { id: 't1', title: 'T' } },
+    })
+    const handle = startPromptDriver(stream, session, 's1', registry as any, true, onFailed)
     await handle.done
 
+    expect(session.prompt).toHaveBeenCalledTimes(1)
     expect(advanceConsumedEventId).not.toHaveBeenCalled()
     expect(registry.markTurnRunning).not.toHaveBeenCalled()
-    expect(registry.markSessionFailed).not.toHaveBeenCalled()
+    expect(registry.markSessionFailed).toHaveBeenCalledWith(
+      's1',
+      'prompt() dropped before acceptance: session-closing',
+      expect.objectContaining({ message: 'prompt() dropped before acceptance: session-closing' }),
+    )
+    expect(onFailed).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'prompt() dropped before acceptance: session-closing' }),
+    )
   })
 
   it('failed Worker prompt admission → no commit, no turn-running, markSessionFailed called', async () => {
