@@ -104,6 +104,25 @@ export class SessionManager {
     return stopping
   }
 
+  observeRuntimeStatus(sessionId: string, status: 'idle' | 'turn_running'): void {
+    const entry = this.entries.get(sessionId)
+    if (entry?.state !== 'active' || !entry.runtime) return
+    this.onStatusChanged(sessionId, status)
+  }
+
+  observeRuntimeTerminal(sessionId: string, reason: string, failed = false): void {
+    const entry = this.entries.get(sessionId)
+    if (!entry || entry.state === 'terminal' || entry.state === 'stopping') return
+    entry.runtime = null
+    entry.state = 'terminal'
+    entry.terminal = {
+      last_status: failed ? 'failed' : 'ended',
+      ended_at: this.now(),
+      ended_reason: reason,
+    }
+    this.onStatusChanged(sessionId, entry.terminal.last_status)
+  }
+
   status(sessionIds: string[]): {
     sessions: Array<{
       session_id: string
@@ -190,6 +209,8 @@ export class SessionManager {
   }
 
   private async performStop(entry: SessionEntry, reason: string): Promise<{ status: 'stopped' }> {
+    const endedReason =
+      reason === 'computer_deleted' || reason === 'daemon_shutdown' ? reason : 'stopped'
     await entry.background
     if (entry.runtime) await entry.runtime.close(reason)
     entry.runtime = null
@@ -197,7 +218,7 @@ export class SessionManager {
     entry.terminal = {
       last_status: 'ended',
       ended_at: this.now(),
-      ended_reason: 'stopped',
+      ended_reason: endedReason,
     }
     this.onStatusChanged(entry.session_id, 'ended')
     return { status: 'stopped' }

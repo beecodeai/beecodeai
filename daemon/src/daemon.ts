@@ -199,6 +199,22 @@ export class Daemon {
       rollback: (sessionId) => credentials.rollback(sessionId),
       credentialRoot,
     }).manager
+    runtimeHost.registry.subscribeStatus((sessionId, status) => {
+      if (status === 'idle' || status === 'turn-running')
+        sessionManager.observeRuntimeStatus(
+          sessionId,
+          status === 'turn-running' ? 'turn_running' : 'idle',
+        )
+    })
+    runtimeHost.registry.subscribeClosed((sessionId, info) => {
+      sessionManager.observeRuntimeTerminal(sessionId, info.closeCause)
+    })
+    runtimeHost.registry.subscribeDead((sessionId, error) => {
+      sessionManager.observeRuntimeTerminal(sessionId, error.code, true)
+    })
+    runtimeHost.registry.subscribeTurnError((sessionId, error) => {
+      sessionManager.observeRuntimeTerminal(sessionId, error.code, true)
+    })
     const app = buildApp({
       registry: runtimeHost.registry,
       router: createRouter({

@@ -180,3 +180,48 @@ describe('SessionManager', () => {
     })
   })
 })
+
+describe('SessionManager runtime observations', () => {
+  it('retains an unexpected Runtime terminal until acknowledgement, then returns not_running', async () => {
+    const changes: Array<[string, string]> = []
+    const manager = new SessionManager({
+      prepare: async () => ({ status: () => 'idle', close: async () => undefined }),
+      now: () => 456,
+      onStatusChanged: (sessionId, status) => changes.push([sessionId, status]),
+    })
+    await manager.ensure({ session_id: 'observed', task_id: 't1', agent_id: 'a1' })
+    await manager.waitForBackground('observed')
+    manager.observeRuntimeTerminal('observed', 'RUNTIME_WORKER_EXITED', true)
+    expect(manager.status(['observed']).sessions[0]).toEqual({
+      session_id: 'observed',
+      runtime_present: false,
+      last_status: 'failed',
+      ended_at: 456,
+      ended_reason: 'RUNTIME_WORKER_EXITED',
+    })
+    expect(changes.at(-1)).toEqual(['observed', 'failed'])
+    manager.acknowledgeStatus('observed', 'failed')
+    expect(manager.status(['observed']).sessions[0]).toEqual({
+      session_id: 'observed',
+      runtime_present: false,
+      last_status: 'not_running',
+    })
+  })
+
+  it.each([
+    'computer_deleted',
+    'daemon_shutdown',
+  ] as const)('preserves %s as the drain terminal reason', async (reason) => {
+    const manager = new SessionManager({
+      prepare: async () => ({ status: () => 'idle', close: async () => undefined }),
+      now: () => 789,
+    })
+    await manager.ensure({ session_id: reason, task_id: 't1', agent_id: 'a1' })
+    await manager.waitForBackground(reason)
+    await manager.stop({ session_id: reason, reason })
+    expect(manager.status([reason]).sessions[0]).toMatchObject({
+      last_status: 'ended',
+      ended_reason: reason,
+    })
+  })
+})
