@@ -1,0 +1,148 @@
+import type { RuntimeResourceScope } from '../resources/interface'
+import type { AgentContext } from '../services/system-prompt'
+import type { SessionRegistry } from '../session/registry'
+import type { EnsureSessionRequest, PreparedRuntime } from './session-manager'
+import type { SessionMaterialization } from './session-prepare'
+
+interface ManagedWorker {
+  handle: { runtimeSessionId: string }
+  messageStorePath: string
+  activate(): Promise<void>
+  abort(): Promise<void>
+  warnings: string[]
+}
+
+interface ManagedRuntimeRegistry {
+  registerPlaceholder(sessionId: string): unknown
+  attachTurnQueue(sessionId: string, initialEvents: []): unknown
+  openWorkerSession(args: {
+    sessionId: string
+    agentId: string
+    taskId: string
+    runtimeType: string
+    runtimeSession: ManagedWorker['handle']
+    messageStorePath: string
+  }): unknown
+  discardOpeningSession(sessionId: string): void
+  close(sessionId: string, options: { closeCause: string }): Promise<unknown>
+  get(sessionId: string): { status: string } | undefined
+}
+
+export interface OpenManagedRuntimeOptions {
+  registry: ManagedRuntimeRegistry | SessionRegistry
+  createWorker(options: {
+    registry: SessionRegistry
+    scope: RuntimeResourceScope
+    sessionId: string
+    taskId: string
+    agentId: string
+    workdir: string
+    context: AgentContext
+    providerEnv: Record<string, string>
+    modelProviderId: string
+    runtimeSessionId: string | undefined
+    runtimeType: string
+    onScopeCleanup(sessionId: string): void
+  }): Promise<ManagedWorker>
+  createScope(sessionId: string): Promise<RuntimeResourceScope>
+  unregisterScope(sessionId: string): void
+  setRuntimeSessionId(sessionId: string, runtimeSessionId: string): void
+  request: EnsureSessionRequest
+  materialization: SessionMaterialization
+  workdir: string
+  runtimeSessionId: string | null
+  signal: AbortSignal
+}
+
+function throwIfAborted(signal: AbortSignal): void {
+  if (signal.aborted) throw new DOMException('Session preparation aborted', 'AbortError')
+}
+
+function toAgentContext(materialization: SessionMaterialization): AgentContext {
+  const { context } = materialization
+  return {
+    agent: {
+      id: context.agent.id,
+      display_name: context.agent.display_name,
+      description: context.agent.description,
+    },
+    repo: {
+      id: context.repo.id,
+      repo_type: context.repo.repo_type,
+      git_url: context.repo.git_url,
+      branch: context.repo.branch ?? '',
+      description: context.repo.description,
+      subdirectory: context.repo.subdirectory,
+      local_path: context.repo.local_path,
+    },
+    taskId: context.task.id,
+    agentMemory: context.memories.map((memory) => memory.content).join('\n'),
+  }
+}
+
+export async function openManagedRuntime(
+  options: OpenManagedRuntimeOptions,
+): Promise<PreparedRuntime> {
+  const sessionId = options.request.session_id
+  const registry = options.registry as ManagedRuntimeRegistry
+  throwIfAborted(options.signal)
+  registry.registerPlaceholder(sessionId)
+  registry.attachTurnQueue(sessionId, [])
+
+  let worker: ManagedWorker | undefined
+  try {
+    const scope = await options.createScope(sessionId)
+    throwIfAborted(options.signal)
+    worker = await options.createWorker({
+      registry: options.registry as SessionRegistry,
+      scope,
+      sessionId,
+      taskId: options.request.task_id,
+      agentId: options.request.agent_id,
+      workdir: options.workdir,
+      context: toAgentContext(options.materialization),
+      providerEnv: options.materialization.provider.env,
+      modelProviderId: options.materialization.provider.provider_id,
+      runtimeSessionId: options.runtimeSessionId ?? undefined,
+      runtimeType: options.materialization.context.agent.runtime_type,
+      onScopeCleanup: options.unregisterScope,
+    })
+    throwIfAborted(options.signal)
+    registry.openWorkerSession({
+      sessionId,
+      agentId: options.request.agent_id,
+      taskId: options.request.task_id,
+      runtimeType: options.materialization.context.agent.runtime_type,
+      runtimeSession: worker.handle,
+      messageStorePath: worker.messageStorePath,
+    })
+    throwIfAborted(options.signal)
+    await worker.activate()
+    throwIfAborted(options.signal)
+    options.setRuntimeSessionId(sessionId, worker.handle.runtimeSessionId)
+  } catch (error) {
+    let cleanupError: unknown
+    if (worker) {
+      try {
+        await worker.abort()
+      } catch (caught) {
+        cleanupError = caught
+      }
+    }
+    registry.discardOpeningSession(sessionId)
+    options.unregisterScope(sessionId)
+    if (cleanupError !== undefined)
+      throw new AggregateError(
+        [error, cleanupError],
+        `managed Runtime setup failed for session ${sessionId}; cleanup also failed`,
+      )
+    throw error
+  }
+
+  return {
+    status: () => (registry.get(sessionId)?.status === 'turn-running' ? 'turn_running' : 'idle'),
+    close: async (reason) => {
+      await registry.close(sessionId, { closeCause: reason })
+    },
+  }
+}

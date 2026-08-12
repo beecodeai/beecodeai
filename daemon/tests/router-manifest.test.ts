@@ -26,6 +26,9 @@ daemon/computer/health
 daemon/info
 daemon/ping
 daemon/resource
+daemon/session/ensure
+daemon/session/status
+daemon/session/stop
 memory/add
 memory/edit
 memory/forget
@@ -82,7 +85,7 @@ describe('daemon route manifest', () => {
       .flatMap((module) => Object.values(module))
       .sort()
     expect(methods).toEqual(ROUTE_MANIFEST)
-    const router = createRouter()
+    const router = createRouter({ sessionManager: {} as never })
     for (const method of ROUTE_MANIFEST) expect(router.has(method)).toBe(true)
   })
 })

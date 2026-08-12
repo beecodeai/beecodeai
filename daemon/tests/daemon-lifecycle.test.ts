@@ -27,7 +27,6 @@ function harness(overrides: Partial<DaemonLifecycleDependencies> = {}) {
       stopMonitoring: vi.fn(() => calls.push('runtime:monitor:stop')),
     },
     legacyCenter: {
-      restoreSessions: vi.fn(async () => calls.push('legacy:restore')),
       startSchedulers: vi.fn(() => calls.push('legacy:schedulers:start')),
       startCleaners: vi.fn(() => calls.push('legacy:cleaners:start')),
       stopSchedulers: vi.fn(() => calls.push('legacy:schedulers:stop')),
@@ -54,7 +53,6 @@ describe('Daemon lifecycle', () => {
       'computer:ready:19628',
       'keepalive:start',
       'runtime:prepare',
-      'legacy:restore',
       'legacy:schedulers:start',
       'legacy:cleaners:start',
       'runtime:monitor:start',
@@ -84,7 +82,6 @@ describe('Daemon lifecycle', () => {
       'computer:ready:19628',
       'keepalive:start',
       'runtime:prepare',
-      'legacy:restore',
       'legacy:schedulers:start',
       'legacy:cleaners:start',
       'runtime:monitor:start',
@@ -132,10 +129,10 @@ describe('Daemon lifecycle', () => {
   })
 
   it('releases acquired resources when startup fails after listen', async () => {
-    const startError = new Error('restore failed')
+    const startError = new Error('runtime preparation failed')
     const { calls, dependencies } = harness()
-    dependencies.legacyCenter.restoreSessions = vi.fn(async () => {
-      calls.push('legacy:restore')
+    dependencies.runtimeHost.prepareResources = vi.fn(async () => {
+      calls.push('runtime:prepare')
       throw startError
     })
     const daemon = new DaemonLifecycle(dependencies)
@@ -149,7 +146,6 @@ describe('Daemon lifecycle', () => {
       'computer:ready:19628',
       'keepalive:start',
       'runtime:prepare',
-      'legacy:restore',
       'computer:stop',
       'keepalive:stop',
       'db:stop',
@@ -158,10 +154,10 @@ describe('Daemon lifecycle', () => {
   })
 
   it('preserves startup and cleanup errors together', async () => {
-    const startError = new Error('restore failed')
+    const startError = new Error('runtime preparation failed')
     const cleanupError = new Error('transport close failed')
     const { dependencies } = harness()
-    dependencies.legacyCenter.restoreSessions = vi.fn(async () => {
+    dependencies.runtimeHost.prepareResources = vi.fn(async () => {
       throw startError
     })
     dependencies.transport.stop = vi.fn(async () => {
