@@ -268,7 +268,13 @@ async function runQATest() {
 
     if (!config.agentId) throw new Error('QA_AGENT_ID is required for Agent Memory QA')
     await navigateInApp(targetPage, `/agents/${encodeURIComponent(config.agentId)}`)
-    await targetPage.getByRole('button', { name: '管理' }).click()
+    const memoryEntry = targetPage
+      .getByRole('region', { name: 'Memory' })
+      .getByRole('button', { name: '管理' })
+    if ((await memoryEntry.count()) !== 1) throw new Error('Expected one Agent Memory entry')
+    await memoryEntry.waitFor({ state: 'visible' })
+    if (await memoryEntry.isDisabled()) throw new Error('Agent Memory entry is disabled')
+    await memoryEntry.click()
     await targetPage.waitForURL(new RegExp(`/agents/${config.agentId}/memories`))
     await targetPage
       .getByText('中心 Memory 验收数据', { exact: true })
