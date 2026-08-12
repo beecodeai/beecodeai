@@ -1,14 +1,20 @@
-import { getServerUrl } from '@/services/server-url'
+import { parseAttachmentRef } from '@/lib/sdk/modules/attachment'
+import { getClient } from '@/services/agent-client'
 
-const ATTACHMENT_PREFIX = 'attachment://'
 export function isAttachmentUrl(raw: string | undefined): raw is string {
-  return !!raw?.startsWith(ATTACHMENT_PREFIX)
+  if (!raw) return false
+  try {
+    parseAttachmentRef(raw)
+    return true
+  } catch {
+    return false
+  }
 }
 export function getAttachmentId(src: string): string {
-  return src.slice(ATTACHMENT_PREFIX.length)
+  return parseAttachmentRef(src)
 }
 export function extractStoredFilename(src: string): string {
-  return getAttachmentId(src).split('/').at(-1) || 'file'
+  return getAttachmentId(src)
 }
 export interface BuildAttachmentUrlOpts {
   download?: boolean
@@ -19,20 +25,11 @@ export function buildAttachmentUrl(
   opts?: BuildAttachmentUrlOpts,
 ): string {
   if (!isAttachmentUrl(src)) return src
-  const serverUrl = getServerUrl()
-  if (!serverUrl) return src
-  const query = new URLSearchParams({ id: getAttachmentId(src) })
-  if (displayName) query.set('name', displayName)
-  if (opts?.download) query.set('download', '1')
-  return `${serverUrl}/api/attachment/download?${query}`
+  return getClient()?.attachment.downloadUrl(src, displayName || undefined, opts?.download) ?? src
 }
 export function resolveAttachmentSrc(raw: string | undefined): string | undefined {
   return raw && isAttachmentUrl(raw) ? buildAttachmentUrl(raw, '') : raw
 }
-export function withExtensionFallback(linkText: string, src: string): string {
-  if (!linkText) return extractStoredFilename(src)
-  if (/\.\w+$/.test(linkText)) return linkText
-  const stored = extractStoredFilename(src)
-  const ext = stored.split('.').pop()
-  return !ext || ext === stored ? linkText : `${linkText}.${ext}`
+export function withExtensionFallback(linkText: string, _src?: string): string {
+  return linkText || '附件'
 }

@@ -84,7 +84,7 @@ export function DeviceConnect() {
       await client.request('auth.login', { username, password })
       setPassword('')
       preserveProvisioningSession()
-      navigate('/devices/setup')
+      navigate('/devices/install')
     } catch (error) {
       setPassword('')
       setMessage(

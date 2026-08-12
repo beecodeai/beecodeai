@@ -135,7 +135,7 @@ export function TaskInputBar({
 
     const attachmentMd = getAttachmentMarkdown(
       attachments.map((att) => ({
-        path: att.path,
+        contentRef: att.contentRef,
         name: att.name,
         previewUrl: att.previewData,
         type: att.type,
@@ -266,6 +266,7 @@ export function TaskInputBar({
         <div className="px-4 pt-2">
           <TaskMessageEditor
             ref={editorRef}
+            taskId={taskId}
             text={input}
             onTextChange={handleInputChange}
             placeholder={placeholder}

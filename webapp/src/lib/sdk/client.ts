@@ -23,7 +23,6 @@ import { RuntimeModule } from './modules/runtime.js'
 import { ServerModule } from './modules/server.js'
 import { SessionModule } from './modules/session.js'
 import { TaskModule } from './modules/task.js'
-import { UploadModule } from './modules/upload.js'
 import { UsageModule } from './modules/usage.js'
 import type { ReconnectReason } from './ws-transport.js'
 import { WsTransport } from './ws-transport.js'
@@ -72,7 +71,6 @@ export class SdkClient {
   readonly task: TaskModule
   readonly comment: CommentModule
   readonly collection: CollectionModule
-  readonly upload: UploadModule
   readonly credential: CredentialModule
   readonly pullRequest: PullRequestModule
   readonly usage: UsageModule
@@ -108,7 +106,6 @@ export class SdkClient {
     this.task = new TaskModule(http)
     this.comment = new CommentModule(http)
     this.collection = new CollectionModule(http)
-    this.upload = new UploadModule(http)
     this.credential = new CredentialModule(http)
     this.pullRequest = new PullRequestModule(http)
     this.usage = new UsageModule(http)
