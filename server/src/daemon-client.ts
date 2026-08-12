@@ -82,6 +82,16 @@ export class DaemonClient {
   abandon(e: string, s: string, r: string, signal?: AbortSignal) {
     return this.call(e, 'session/abandon', { session_id: s }, objectResponse, r, signal)
   }
+  transient<T>(
+    endpoint: string,
+    action: string,
+    body: unknown,
+    schema: z.ZodType<T>,
+    requestId: string,
+    signal?: AbortSignal,
+  ) {
+    return this.call(endpoint, action, body, schema, requestId, signal)
+  }
   private async call<T>(
     endpoint: string,
     action: string,
