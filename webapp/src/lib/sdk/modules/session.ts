@@ -71,11 +71,14 @@ export class SessionModule {
 
   // ─── Session Info ─────────────────────────────────────────────────
 
-  gitStatus(params: { session_id: string }): Promise<GitStatusResult> {
+  gitStatus(params: { session_id: string; computer_id: string }): Promise<GitStatusResult> {
     return this.#http.post('session/gitStatus', { ...params })
   }
 
-  getContextUsage(params: { session_id: string }): Promise<ContextUsageResponse> {
+  getContextUsage(params: {
+    session_id: string
+    computer_id: string
+  }): Promise<ContextUsageResponse> {
     return this.#http.post('session/getContextUsage', { ...params })
   }
 }

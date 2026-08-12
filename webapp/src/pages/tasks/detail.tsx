@@ -206,6 +206,12 @@ export function TaskDetail() {
   })
 
   const hasSessions = useMemo(() => (sessionsMap[id ?? ''] ?? []).length > 0, [sessionsMap, id])
+  const executorSessionId = useMemo(() => {
+    const matches = (sessionsMap[id ?? ''] ?? []).filter(
+      (session) => session.agentId === task?.executorAgentId && session.desiredState === 'active',
+    )
+    return matches.length === 1 ? matches[0].id : null
+  }, [id, sessionsMap, task?.executorAgentId])
   const getAgentName = useCallback((agentId: string) => agentId, [])
 
   // Agent 评论折叠/展开切换（页面级状态保持）
@@ -359,6 +365,7 @@ export function TaskDetail() {
         />
         <PullRequestDetailSheet
           taskId={id!}
+          executorSessionId={executorSessionId}
           executorAgentId={task.executorAgentId}
           link={pullRequestLink}
           open={pullRequestLink !== null}

@@ -99,7 +99,7 @@ export function SessionDetail() {
   // ─── 加载 Session 信息（Git 状态、上下文用量） ──────────────────────
 
   useEffect(() => {
-    if (!sessionId) return
+    if (!sessionId || !session?.computerId) return
 
     const client = getClient()
     if (!client) return
@@ -107,7 +107,10 @@ export function SessionDetail() {
     // 获取 Git 状态
     void (async () => {
       try {
-        const result = await client.session.gitStatus({ session_id: sessionId })
+        const result = await client.session.gitStatus({
+          session_id: sessionId,
+          computer_id: session.computerId,
+        })
         setGitInfo(result.status === 'git' ? result : null)
         setGitStatusMessage(result.status === 'error' ? result.message : null)
       } catch (err) {
@@ -118,7 +121,10 @@ export function SessionDetail() {
     // 获取上下文用量
     void (async () => {
       try {
-        const result = await client.session.getContextUsage({ session_id: sessionId })
+        const result = await client.session.getContextUsage({
+          session_id: sessionId,
+          computer_id: session.computerId,
+        })
         if (result.status === 'available' && result.usage) {
           setContextUsage({ used: result.usage.totalTokens, total: result.usage.maxTokens })
           setContextUsageMessage(null)
@@ -130,7 +136,7 @@ export function SessionDetail() {
         console.error('[SessionDetail] Failed to load context usage:', err)
       }
     })()
-  }, [sessionId])
+  }, [session?.computerId, sessionId])
 
   const refreshSessionFacts = useCallback(async () => {
     if (!sessionId) return

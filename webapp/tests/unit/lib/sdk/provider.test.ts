@@ -6,11 +6,11 @@ describe('ModelProviderModule.selfTest', () => {
     const post = vi.fn().mockResolvedValue({ results: [] })
     const provider = new ModelProviderModule({ post } as never)
 
-    await provider.selfTest({ env: { OPENAI_MODEL: 'reasoning-model' } })
+    await provider.selfTest({ computer_id: 'computer-1', env: { OPENAI_MODEL: 'reasoning-model' } })
 
     expect(post).toHaveBeenCalledWith(
       'model-provider/selfTest',
-      { env: { OPENAI_MODEL: 'reasoning-model' } },
+      { computer_id: 'computer-1', env: { OPENAI_MODEL: 'reasoning-model' } },
       30_000,
     )
   })

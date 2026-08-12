@@ -8,6 +8,10 @@ import { useAppState } from './hooks/use-app-state'
 import { AgentCreate } from './pages/agents/create'
 import { AgentDetail } from './pages/agents/detail'
 import { AgentsList } from './pages/agents/list'
+import { AgentMemories } from './pages/agents/memories'
+import { CollectionCreate } from './pages/collections/create'
+import { CollectionDetail } from './pages/collections/detail'
+import { CollectionsList } from './pages/collections/list'
 import { ComputerCreate } from './pages/computers/create'
 import { ComputerDetail } from './pages/computers/detail'
 import { ComputersList } from './pages/computers/list'
@@ -30,7 +34,52 @@ import { TaskCreate } from './pages/tasks/create'
 import { TaskDetail } from './pages/tasks/detail'
 import { TaskEdit } from './pages/tasks/edit'
 import { SessionDetail } from './pages/tasks/session-detail'
+import { UsagePage } from './pages/usage'
 import { clearServerUrl } from './services/server-url'
+
+export function ProductRoutes() {
+  return (
+    <Routes>
+      <Route path="/" element={<Navigate to="/computers" replace />} />
+      <Route element={<Layout />}>
+        <Route path="/home" element={<TabsLayout />}>
+          <Route index element={null} />
+          <Route path="tasks/create" element={<TaskCreate />} />
+          <Route path="tasks/:id" element={<TaskDetail />} />
+          <Route path="tasks/:id/edit" element={<TaskEdit />} />
+          <Route path="tasks/:id/sessions/:sessionId" element={<SessionDetail />} />
+        </Route>
+        <Route path="/agents" element={<AgentsList />} />
+        <Route path="/agents/create" element={<AgentCreate />} />
+        <Route path="/agents/:id" element={<AgentDetail />} />
+        <Route path="/agents/:id/memories" element={<AgentMemories />} />
+        <Route path="/repos" element={<ReposList />} />
+        <Route path="/repos/create" element={<RepoCreate />} />
+        <Route path="/repos/:id" element={<RepoDetail />} />
+        <Route path="/models" element={<Models />} />
+        <Route path="/models/create" element={<ProviderCreate />} />
+        <Route path="/models/:id/edit" element={<ProviderEdit />} />
+        <Route path="/credentials" element={<CredentialList />} />
+        <Route path="/credentials/create" element={<CredentialCreate />} />
+        <Route path="/credentials/:id/edit" element={<CredentialCreate />} />
+        <Route path="/collections" element={<CollectionsList />} />
+        <Route path="/collections/create" element={<CollectionCreate />} />
+        <Route path="/collections/:id" element={<CollectionDetail />} />
+        <Route path="/usage" element={<UsagePage />} />
+        <Route path="/computers" element={<ComputersList />} />
+        <Route path="/computers/create" element={<ComputerCreate />} />
+        <Route path="/computers/:computerId" element={<ComputerDetail />} />
+        <Route path="/devices/discover" element={<DeviceDiscoverRoute />} />
+        <Route path="/devices/connect" element={<DeviceConnect />} />
+        <Route path="/devices/setup" element={<DeviceStatus />} />
+        <Route path="/devices/network" element={<DeviceNetwork />} />
+        <Route path="/devices/system-info" element={<DeviceSystemInfo />} />
+        <Route path="/devices/security" element={<DeviceSecurity />} />
+      </Route>
+      <Route path="*" element={<Navigate to="/computers" replace />} />
+    </Routes>
+  )
+}
 
 export default function App() {
   const { status, error, retry, handleSetupComplete } = useAppState()
@@ -50,40 +99,7 @@ export default function App() {
     )
   return (
     <BrowserRouter>
-      <Routes>
-        <Route path="/" element={<Navigate to="/computers" replace />} />
-        <Route element={<Layout />}>
-          <Route path="/home" element={<TabsLayout />}>
-            <Route index element={null} />
-            <Route path="tasks/create" element={<TaskCreate />} />
-            <Route path="tasks/:id" element={<TaskDetail />} />
-            <Route path="tasks/:id/edit" element={<TaskEdit />} />
-            <Route path="tasks/:id/sessions/:sessionId" element={<SessionDetail />} />
-          </Route>
-          <Route path="/agents" element={<AgentsList />} />
-          <Route path="/agents/create" element={<AgentCreate />} />
-          <Route path="/agents/:id" element={<AgentDetail />} />
-          <Route path="/repos" element={<ReposList />} />
-          <Route path="/repos/create" element={<RepoCreate />} />
-          <Route path="/repos/:id" element={<RepoDetail />} />
-          <Route path="/models" element={<Models />} />
-          <Route path="/models/create" element={<ProviderCreate />} />
-          <Route path="/models/:id/edit" element={<ProviderEdit />} />
-          <Route path="/credentials" element={<CredentialList />} />
-          <Route path="/credentials/create" element={<CredentialCreate />} />
-          <Route path="/credentials/:id/edit" element={<CredentialCreate />} />
-          <Route path="/computers" element={<ComputersList />} />
-          <Route path="/computers/create" element={<ComputerCreate />} />
-          <Route path="/computers/:computerId" element={<ComputerDetail />} />
-          <Route path="/devices/discover" element={<DeviceDiscoverRoute />} />
-          <Route path="/devices/connect" element={<DeviceConnect />} />
-          <Route path="/devices/setup" element={<DeviceStatus />} />
-          <Route path="/devices/network" element={<DeviceNetwork />} />
-          <Route path="/devices/system-info" element={<DeviceSystemInfo />} />
-          <Route path="/devices/security" element={<DeviceSecurity />} />
-        </Route>
-        <Route path="*" element={<Navigate to="/computers" replace />} />
-      </Routes>
+      <ProductRoutes />
     </BrowserRouter>
   )
 }

@@ -21,6 +21,7 @@ describe('PullRequestDetailSheet', () => {
     render(
       <PullRequestDetailSheet
         taskId="repo_1"
+        executorSessionId="session-1"
         executorAgentId="example"
         onAgentAction={vi.fn()}
         link={{
@@ -213,6 +214,7 @@ describe('PullRequestDetailSheet', () => {
     render(
       <PullRequestDetailSheet
         taskId="repo_1"
+        executorSessionId="session-1"
         executorAgentId="example"
         onAgentAction={vi.fn()}
         onSnapshotLoaded={onSnapshotLoaded}
@@ -242,6 +244,7 @@ describe('PullRequestDetailSheet', () => {
     client.current = { pullRequest: { view, merge: vi.fn() } }
     const props = {
       taskId: 'repo_1',
+      executorSessionId: 'session-1',
       executorAgentId: 'example',
       onAgentAction: vi.fn(),
       link: {
@@ -359,6 +362,7 @@ describe('PullRequestDetailSheet', () => {
     render(
       <PullRequestDetailSheet
         taskId="repo_1"
+        executorSessionId="session-1"
         executorAgentId="example"
         onAgentAction={vi.fn()}
         link={{
@@ -381,6 +385,7 @@ describe('PullRequestDetailSheet', () => {
     await waitFor(() => expect(merge).toHaveBeenCalledTimes(1))
     expect(merge).toHaveBeenCalledWith({
       task_id: 'repo_1',
+      session_id: 'session-1',
       url: 'https://github.com/acme/app/pull/42',
       author_type: 'human',
     })
@@ -505,6 +510,7 @@ describe('PullRequestDetailSheet', () => {
     render(
       <PullRequestDetailSheet
         taskId="repo_1"
+        executorSessionId="session-1"
         executorAgentId="example"
         onAgentAction={onAgentAction}
         link={{
@@ -542,6 +548,7 @@ describe('PullRequestDetailSheet', () => {
     render(
       <PullRequestDetailSheet
         taskId="repo_1"
+        executorSessionId="session-1"
         executorAgentId={null}
         onAgentAction={vi.fn()}
         link={{
@@ -560,6 +567,31 @@ describe('PullRequestDetailSheet', () => {
     expect(await screen.findByRole('button', { name: '让 Agent 解决冲突' })).toBeDisabled()
     expect(screen.getByText(/任务未指定执行者/)).toBeInTheDocument()
   })
+
+  it('fails closed without a unique executor Session and sends no PR request', async () => {
+    const view = vi.fn()
+    client.current = { pullRequest: { view, merge: vi.fn() } }
+    render(
+      <PullRequestDetailSheet
+        taskId="repo_1"
+        executorSessionId={null}
+        executorAgentId="example"
+        onAgentAction={vi.fn()}
+        link={{
+          href: 'https://github.com/acme/app/pull/42',
+          canonical_url: 'https://github.com/acme/app/pull/42',
+          platform: 'github',
+          host: 'github.com',
+          repository_path: 'acme/app',
+          number: 42,
+        }}
+        open
+        onOpenChange={vi.fn()}
+      />,
+    )
+    expect(await screen.findByText('没有唯一的执行者 Session')).toBeInTheDocument()
+    expect(view).not.toHaveBeenCalled()
+  })
 })
 
 function renderSheet(
@@ -575,6 +607,7 @@ function renderSheet(
   return render(
     <PullRequestDetailSheet
       taskId="repo_1"
+      executorSessionId="session-1"
       executorAgentId="example"
       onAgentAction={vi.fn()}
       link={link}
