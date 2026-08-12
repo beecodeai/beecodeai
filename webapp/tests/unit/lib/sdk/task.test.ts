@@ -42,3 +42,15 @@ describe('TaskModule.updateAutoFollowUp', () => {
     })
   })
 })
+
+describe('TaskModule central event cursor', () => {
+  it('reads Task Events with canonical after_event_id', async () => {
+    const post = vi.fn().mockResolvedValue([])
+    const task = new TaskModule({ post } as never)
+    await task.getEvents({ task_id: 'task-1', after_event_id: 41 })
+    expect(post).toHaveBeenCalledWith('task/getEvents', {
+      task_id: 'task-1',
+      after_event_id: 41,
+    })
+  })
+})

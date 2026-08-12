@@ -188,7 +188,7 @@ export function useSessionSubscription({
     if (!sessionId || !session) return
 
     const sid = sessionId
-    const isTerminal = isTerminalSessionStatus(session.status)
+    const isTerminal = isTerminalSessionStatus(session.lastStatus)
     const client = getClient()
 
     // 终态 → 取消所有订阅（不 return，继续执行 HTTP 加载）
@@ -280,7 +280,7 @@ export function useSessionSubscription({
         })
       }
     })()
-  }, [sessionId, session, session?.status, loadMessages, retryToken])
+  }, [sessionId, session, session?.lastStatus, loadMessages, retryToken])
 
   // 组件卸载时取消订阅
   useEffect(() => {
@@ -296,9 +296,9 @@ export function useSessionSubscription({
     }
   }, [])
 
-  // ─── 从 session.status 直接派生 sessionFailed ────────────────────
+  // ─── 从 session.lastStatus 直接派生 sessionFailed ────────────────────
 
-  const sessionFailed = session ? session.status === 'failed' : false
+  const sessionFailed = session?.lastStatus === 'failed'
 
   return { sessionFailed, loadPhase, loadTiming, messagesError, retryLoad }
 }

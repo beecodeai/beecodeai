@@ -4,7 +4,6 @@
  * POST /api/session/{action}
  */
 
-import type { AgentState } from '@/utils/agent-state'
 import type { GitStatusResult } from '../../schemas/agents-rest.js'
 import type { SessionRow } from '../../schemas/sessions.js'
 import type { HttpClient } from '../http-transport.js'
@@ -72,18 +71,24 @@ export class SessionModule {
   list(params?: {
     task_id?: string
     agent_id?: string
-    status?: AgentState
+    computer_id?: string
+    desired_state?: 'active' | 'ended'
+    last_status?: NonNullable<SessionRow['last_status']>
   }): Promise<SessionRow[]> {
     return this.#http.post('session/list', params ?? {})
   }
 
+  get(params: { session_id: string }): Promise<SessionRow> {
+    return this.#http.post('session/get', { ...params })
+  }
+
   // ─── Session 生命周期 ──────────────────────────────────────────────
 
-  close(params: { id: string }): Promise<SessionRow> {
+  close(params: { session_id: string }): Promise<unknown> {
     return this.#http.post('session/close', { ...params })
   }
 
-  abandon(params: { id: string }): Promise<SessionRow> {
+  abandon(params: { session_id: string }): Promise<unknown> {
     return this.#http.post('session/abandon', { ...params })
   }
 

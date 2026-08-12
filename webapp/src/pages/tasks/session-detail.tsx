@@ -20,6 +20,7 @@ import { useAgentStore } from '@/services/agent-store'
 import { getProviderModel } from '@/services/provider-manager'
 import { useProviderStore } from '@/services/provider-store'
 import { isTerminalSessionStatus, useSessionStore } from '@/services/session-store'
+import { sessionLastStatusToAgentState } from '@/services/session-store-types'
 import { useTaskStore } from '@/services/task-store'
 import { SessionConfirmDialogs } from './session-confirm-dialogs'
 import { useSessionSubscription } from './use-session-subscription'
@@ -51,7 +52,7 @@ export function SessionDetail() {
   const allSessions = sessionMap[taskId ?? ''] ?? []
   const session = allSessions.find((s) => s.id === sessionId)
   const blocks = useMemo(() => blocksMap[sessionId ?? ''] ?? [], [blocksMap, sessionId])
-  const isStreaming = session?.status === 'turn-running'
+  const isStreaming = session?.lastStatus === 'turn_running'
 
   // 订阅逻辑提取到 hook
   const { sessionFailed, loadPhase, loadTiming, messagesError, retryLoad } = useSessionSubscription(
@@ -157,8 +158,8 @@ export function SessionDetail() {
         const client = getClient()
         if (!client) throw new Error('客户端未连接')
         if (action === 'interrupt') await client.session.interrupt({ session_id: sessionId })
-        else if (action === 'close') await client.session.close({ id: sessionId })
-        else await client.session.abandon({ id: sessionId })
+        else if (action === 'close') await client.session.close({ session_id: sessionId })
+        else await client.session.abandon({ session_id: sessionId })
         closeDialog()
       } catch (err) {
         console.error(`[SessionDetail] ${action} failed:`, err)
@@ -208,7 +209,7 @@ export function SessionDetail() {
     )
   }
 
-  const displayStatus = session?.status ?? 'idle'
+  const displayStatus = sessionLastStatusToAgentState(session?.lastStatus ?? null)
   const agentConfig = session?.agentId ? agents.find((a) => a.id === session.agentId) : undefined
   const model =
     agentConfig && providers.length > 0
@@ -241,7 +242,7 @@ export function SessionDetail() {
       />
 
       {/* 底部操作栏 - 废弃后不显示，其他状态均显示 */}
-      {session?.endedReason !== 'abandoned' && (
+      {session?.desiredReason !== 'abandon' && (
         <div
           className="shrink-0 border-t border-border bg-white px-4 py-3 rounded-t-xl shadow-lg"
           style={{ paddingBottom: 'max(var(--safe-area-bottom), 0px)' }}
@@ -257,7 +258,7 @@ export function SessionDetail() {
                 {isInterrupting ? '中断中...' : '中断会话'}
               </Button>
             )}
-            {!isTerminalSessionStatus(displayStatus) && (
+            {!isTerminalSessionStatus(session?.lastStatus ?? null) && (
               <Button
                 variant="ghost"
                 className="flex-1 bg-red-50 hover:bg-red-100 text-red-600 rounded-full"
@@ -304,9 +305,9 @@ export function SessionDetail() {
         agentId={session?.agentId}
         taskStatus={task?.status}
         sessionStatus={displayStatus}
-        endedReason={session?.endedReason}
+        endedReason={session?.desiredReason}
         model={model}
-        workdir={session?.workdir}
+        workdir={undefined}
         contextUsage={contextUsage}
         contextUsageMessage={contextUsageMessage}
         gitInfo={gitInfo}

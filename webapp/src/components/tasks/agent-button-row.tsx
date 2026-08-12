@@ -13,6 +13,7 @@
 import { memo, useMemo } from 'react'
 import { AgentStateBadge } from '@/components/agent-state-badge'
 import { useSessionStore } from '@/services/session-store'
+import { sessionLastStatusToAgentState } from '@/services/session-store-types.js'
 
 interface AgentButtonRowProps {
   taskId: string
@@ -35,7 +36,7 @@ export const AgentButtonRow = memo(function AgentButtonRow({
   const items = sessions
     .map((session) => ({
       session,
-      state: session.status,
+      state: sessionLastStatusToAgentState(session.lastStatus),
     }))
     .sort((a, b) => b.session.createdAt - a.session.createdAt)
 
