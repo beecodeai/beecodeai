@@ -99,3 +99,29 @@ it('rejects duplicate or foreign inventory atomically without changes or events'
   expect(published).toEqual([])
   await projector.stop()
 })
+
+it('waits for an in-flight pull and prevents writes or events after stop begins', async () => {
+  const db = fixture()
+  const published: unknown[] = []
+  let release!: () => void
+  const blocked = new Promise<void>((resolve) => (release = resolve))
+  const projector = new StatusProjector(
+    db,
+    async () => {
+      await blocked
+      return 'ended'
+    },
+    (event) => published.push(event),
+  )
+  const before = db
+    .prepare('SELECT last_status,last_status_at,updated_at FROM sessions WHERE id=?')
+    .get('s')
+  const refresh = projector.refresh('s')
+  const stopping = projector.stop()
+  release()
+  await Promise.allSettled([refresh, stopping])
+  expect(
+    db.prepare('SELECT last_status,last_status_at,updated_at FROM sessions WHERE id=?').get('s'),
+  ).toEqual(before)
+  expect(published).toEqual([])
+})
