@@ -223,6 +223,23 @@ describe('MarkdownRenderer', () => {
       })
       expect(mockOpenAttachment).not.toHaveBeenCalled()
     })
+
+    it('does not infer previewability from an extension-like canonical ID', () => {
+      const onPreviewRequest = vi.fn()
+      render(
+        <MarkdownRenderer
+          content="[二进制附件](attachment://opaque-id.txt)"
+          onPreviewRequest={onPreviewRequest}
+        />,
+      )
+
+      fireEvent.click(screen.getByText('二进制附件'))
+
+      expect(onPreviewRequest).not.toHaveBeenCalled()
+      expect(mockOpenAttachment).toHaveBeenCalledWith(
+        expect.stringContaining('/api/attachment/download?id=opaque-id.txt'),
+      )
+    })
   })
 
   describe('attachment:// 协议', () => {
