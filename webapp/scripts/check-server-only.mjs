@@ -39,7 +39,7 @@ const transportPattern =
 const transportAllow = new Set([
   'src/lib/sdk/http-transport.ts',
   'src/lib/sdk/ws-transport.ts',
-  // Android acceptance reads the local fake Server evidence endpoint through Playwright's test context.
+  // Android acceptance runner uses Node HTTP(S) only for the local fake Server evidence endpoint, not product transport.
   'scripts/playwright-android/test-qa-acceptance.js',
   'tests/e2e/run-computer-e2e.mjs',
   'tests/helpers/fake-relay-ws.ts',
