@@ -46,3 +46,39 @@ test('two Computers preserve Agent and local_path ownership without Daemon routi
   })
   expect(recorded.every((request) => !request.path.includes('/daemon/'))).toBe(true)
 })
+
+test('Agent Runtime models stay scoped to the selected Computer', async ({ page }) => {
+  const serverUrl = process.env.PLAYWRIGHT_SERVER_URL!
+  await page.request.post(`${serverUrl}/__test/reset`)
+  await page.request.post(`${serverUrl}/__test/ownership`)
+
+  await page.goto('/agents')
+  await page.getByRole('button', { name: '创建 Agent' }).click()
+  await page.getByRole('button', { name: '选择 Computer' }).click()
+  await page.getByText('Alpha', { exact: true }).click()
+  await page.getByRole('button', { name: 'Alpha' }).click()
+  await page.getByText('Beta Offline', { exact: true }).click()
+  await expect(page.getByText('电脑离线', { exact: true })).toBeVisible()
+  await page.waitForTimeout(300)
+  await expect(page.getByRole('button', { name: '选择 Runtime' })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Beta Offline' }).click()
+  await page.getByText('Alpha', { exact: true }).click()
+  await page.getByRole('button', { name: '选择 Runtime' }).click()
+  await page.getByText('Claude', { exact: true }).click()
+  await expect(page.getByRole('button', { name: '选择模型' })).toBeVisible()
+
+  const recorded = (await (
+    await page.request.get(`${serverUrl}/__test/requests`)
+  ).json()) as Array<{ path: string; body: Record<string, unknown> }>
+  expect(
+    recorded
+      .filter((request) => request.path === '/api/computer/runtime_info')
+      .map((request) => request.body.computer_id),
+  ).toEqual(['computer-a', 'computer-b', 'computer-a'])
+  expect(
+    recorded
+      .filter((request) => request.path === '/api/runtime/listModels')
+      .map((request) => request.body),
+  ).toEqual([{ computer_id: 'computer-a', runtime_type: 'claude' }])
+})

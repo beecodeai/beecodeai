@@ -2,6 +2,7 @@ import http from 'node:http'
 
 const port = Number(process.env.FAKE_SERVER_PORT || 19630)
 let offline = false
+let ownership = false
 let computer = null
 let computers = []
 let agents = []
@@ -89,6 +90,7 @@ http
 
     if (req.url === '/__test/reset') {
       offline = false
+      ownership = false
       computer = null
       computers = []
       agents = []
@@ -97,6 +99,7 @@ http
       return send(res, 200, { ok: true })
     }
     if (req.url === '/__test/ownership') {
+      ownership = true
       computers = [
         { id: 'computer-a', display_name: 'Alpha', deleted_at: null, created_at: 1, updated_at: 1 },
         {
@@ -223,9 +226,27 @@ http
         : send(res, 200, resource)
     }
     if (req.url === '/api/computer/runtime_info') {
-      return offline
-        ? send(res, 503, { code: 'ComputerOffline', message: 'offline' })
-        : send(res, 200, runtimeInfo)
+      if (offline || (ownership && params.computer_id === 'computer-b')) {
+        return send(res, 503, { code: 'ComputerOffline', message: 'offline' })
+      }
+      if (ownership && params.computer_id === 'computer-a') {
+        await new Promise((resolve) => setTimeout(resolve, 150))
+      }
+      return send(res, 200, runtimeInfo)
+    }
+    if (req.url === '/api/runtime/listModels') {
+      if (offline || (ownership && params.computer_id === 'computer-b')) {
+        return send(res, 503, { code: 'ComputerOffline', message: 'offline' })
+      }
+      return send(res, 200, {
+        supported: true,
+        loggedIn: true,
+        account: { email: 'test@example.com' },
+        models: [
+          { value: '', displayName: 'Claude Default', description: 'Runtime default model' },
+        ],
+        emptyMessage: '',
+      })
     }
     return send(res, 500, {
       code: 'UnexpectedRoute',
