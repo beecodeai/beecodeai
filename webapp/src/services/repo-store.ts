@@ -1,7 +1,7 @@
 /**
  * Repo Store — API-backed 内存缓存
  *
- * Repo 数据存储在 daemon SQLite，本 store 作为前端缓存。
+ * Repo 数据由 Server 中心持有，本 store 作为前端缓存。
  * 通过 SDK client.repo.* 读写，启动时调用 fetchRepos() 同步。
  */
 import { create } from 'zustand'

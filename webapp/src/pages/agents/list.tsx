@@ -13,6 +13,8 @@ import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
 import { getRuntimeLabel } from '@/lib/runtime-labels'
 import { getAgentStatus, isExternalAgent, useAgentStore } from '@/services/agent-store'
+import { getComputerOwnedAgentLabel, groupAgentsByComputer } from '@/services/computer-ownership'
+import { useComputerStore } from '@/services/computer-store'
 import { useProviderStore } from '@/services/provider-store'
 
 export function AgentsList() {
@@ -20,13 +22,16 @@ export function AgentsList() {
   const { agents, loading, error, fetchAgents } = useAgentStore()
   const { providers, fetchProviders } = useProviderStore()
   const runtimeInfos = undefined
+  const computers = useComputerStore((state) => state.computers)
+  const fetchComputers = useComputerStore((state) => state.fetchComputers)
 
   useEffect(() => {
     fetchAgents()
+    if (computers.length === 0) void fetchComputers()
     if (providers.length === 0) {
       fetchProviders()
     }
-  }, [fetchAgents, providers.length, fetchProviders])
+  }, [computers.length, fetchAgents, fetchComputers, providers.length, fetchProviders])
 
   return (
     <PageLayout>
@@ -75,50 +80,52 @@ export function AgentsList() {
           </div>
         ) : (
           <div className="divide-y divide-border animate-page-enter">
-            {agents.map((agent) => {
-              const status = getAgentStatus(agent, providers, runtimeInfos)
-              return (
-                <div
-                  role="button"
-                  tabIndex={0}
-                  key={agent.id}
-                  onClick={() => navigate(`/agents/${agent.id}`)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault()
-                      navigate(`/agents/${agent.id}`)
-                    }
-                  }}
-                  className="w-full flex items-center gap-3 px-4 py-3 text-left active:bg-muted/50 transition-colors cursor-pointer"
-                >
-                  <AgentAvatar agentId={agent.id} className="rounded-lg" />
+            {groupAgentsByComputer(agents, computers).flatMap((group) =>
+              group.agents.map((agent) => {
+                const status = getAgentStatus(agent, providers, runtimeInfos)
+                return (
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    key={agent.id}
+                    onClick={() => navigate(`/agents/${agent.id}`)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        navigate(`/agents/${agent.id}`)
+                      }
+                    }}
+                    className="w-full flex items-center gap-3 px-4 py-3 text-left active:bg-muted/50 transition-colors cursor-pointer"
+                  >
+                    <AgentAvatar agentId={agent.id} className="rounded-lg" />
 
-                  <div className="flex-1 min-w-0">
-                    <div className="text-[17px] font-medium text-foreground truncate">
-                      {agent.id}
-                      {agent.order != null && (
-                        <span className="ml-1.5 text-[11px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded align-middle">
-                          #{agent.order}
-                        </span>
-                      )}
+                    <div className="flex-1 min-w-0">
+                      <div className="text-[17px] font-medium text-foreground truncate">
+                        {getComputerOwnedAgentLabel(agent, computers)}
+                        {agent.order != null && (
+                          <span className="ml-1.5 text-[11px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded align-middle">
+                            #{agent.order}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-muted-foreground mt-0.5 truncate">
+                        {isExternalAgent(agent) ? (
+                          <>外部 Agent · {formatDate(agent.updatedAt)}</>
+                        ) : (
+                          <>
+                            {getRuntimeLabel(agent.runtimeType, runtimeInfos)} ·{' '}
+                            {agent.providerId ? `${status} · ${agent.providerId}` : status} ·{' '}
+                            {formatDate(agent.updatedAt)}
+                          </>
+                        )}
+                      </div>
                     </div>
-                    <div className="text-xs text-muted-foreground mt-0.5 truncate">
-                      {isExternalAgent(agent) ? (
-                        <>外部 Agent · {formatDate(agent.updatedAt)}</>
-                      ) : (
-                        <>
-                          {getRuntimeLabel(agent.runtimeType, runtimeInfos)} ·{' '}
-                          {agent.providerId ? `${status} · ${agent.providerId}` : status} ·{' '}
-                          {formatDate(agent.updatedAt)}
-                        </>
-                      )}
-                    </div>
+
+                    <ChevronRight size={18} className="text-muted-foreground shrink-0" />
                   </div>
-
-                  <ChevronRight size={18} className="text-muted-foreground shrink-0" />
-                </div>
-              )
-            })}
+                )
+              }),
+            )}
           </div>
         )}
       </div>

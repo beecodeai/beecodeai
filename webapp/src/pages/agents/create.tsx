@@ -141,7 +141,7 @@ export function AgentCreate() {
     setError('')
     try {
       const client = getClient()
-      if (!client) throw new Error('未连接 daemon')
+      if (!client) throw new Error('未连接 Server')
       const result = await client.agent.testMessageDelivery({ script: messageDeliveryScript })
       if (!result.ok) throw new Error(result.error || '测试发送失败')
       toast.success(`测试发送成功 (${(result.duration_ms / 1000).toFixed(1)}s)`)
@@ -171,6 +171,17 @@ export function AgentCreate() {
       {/* Form */}
       <div className="flex-1 overflow-auto">
         <div className="mt-2 divide-y divide-border">
+          <FormField label="Computer" required>
+            <button
+              type="button"
+              className="w-full rounded-md border border-input px-3 py-2 text-left text-sm"
+              onClick={() => setShowComputerPicker(true)}
+            >
+              {availableComputers.find((computer) => computer.id === computerId)?.display_name ||
+                '选择 Computer'}
+            </button>
+          </FormField>
+
           <FormField label="ID" required>
             <Input
               type="text"

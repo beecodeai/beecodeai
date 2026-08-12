@@ -1,4 +1,4 @@
-import { Brain } from 'lucide-react'
+import { Brain, Copy } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
@@ -8,18 +8,25 @@ import { MessageDeliveryScriptField } from '@/components/agents/message-delivery
 import { ModelSelectField, type ModelSelectValue } from '@/components/model-selector'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
+import { type PickerItem, PickerModal } from '@/components/picker-modal'
+
 import { Button, FormField, Input, Textarea } from '@/components/ui'
 import { getRuntimeLabel } from '@/lib/runtime-labels'
 import type { RuntimeListModelsResponse } from '@/lib/schemas/runtime-rest'
 import type { MessageDeliveryTestResult, SelfTestResult } from '@/lib/sdk/index.js'
 import { getClient } from '@/services/agent-client'
 import { isExternalAgent, useAgentStore } from '@/services/agent-store'
+import { getComputerLabel } from '@/services/computer-ownership'
+import { useComputerStore } from '@/services/computer-store'
+
 import { useProviderStore } from '@/services/provider-store'
 
 export function AgentDetail() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const { agents, updateAgent, removeAgent, fetchAgents } = useAgentStore()
+  const { agents, copyAgent, updateAgent, removeAgent, fetchAgents } = useAgentStore()
+  const computers = useComputerStore((state) => state.computers)
+  const fetchComputers = useComputerStore((state) => state.fetchComputers)
   const { providers, fetchProviders } = useProviderStore()
   const runtimeInfos = undefined
   const isBuiltinRuntime = useCallback((_rt: string): boolean => false, [])
@@ -37,6 +44,10 @@ export function AgentDetail() {
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
+  const [copyOpen, setCopyOpen] = useState(false)
+  const [copyId, setCopyId] = useState('')
+  const [copyComputerId, setCopyComputerId] = useState('')
+  const [computerPickerOpen, setComputerPickerOpen] = useState(false)
 
   const [modelValue, setModelValue] = useState<ModelSelectValue>(() => ({
     type: agent?.providerId
@@ -60,10 +71,11 @@ export function AgentDetail() {
 
   useEffect(() => {
     fetchAgents()
+    if (computers.length === 0) void fetchComputers()
     if (providers.length === 0) {
       fetchProviders()
     }
-  }, [fetchAgents, providers.length, fetchProviders])
+  }, [computers.length, fetchAgents, fetchComputers, providers.length, fetchProviders])
 
   const fetchBuiltinModels = useCallback(
     async (rt: string) => {
@@ -228,6 +240,28 @@ export function AgentDetail() {
             </Button>
           </div>
 
+          <div className="flex items-center justify-between gap-4 px-4 py-4">
+            <div>
+              <p className="text-sm font-medium">复制 Agent</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                选择目标 Computer，生成新的 Agent ID
+              </p>
+            </div>
+            <Button variant="outline" size="sm" onClick={() => setCopyOpen(true)}>
+              <Copy size={16} className="mr-1" />
+              复制
+            </Button>
+          </div>
+
+          <FormField label="Computer">
+            <Input
+              type="text"
+              value={getComputerLabel(agent.computerId, computers)}
+              readOnly
+              className="bg-muted/30"
+            />
+          </FormField>
+
           <FormField label="ID">
             <Input type="text" value={agent.id} readOnly className="bg-muted/30" />
           </FormField>
@@ -290,6 +324,55 @@ export function AgentDetail() {
           )}
         </div>
       </div>
+
+      {copyOpen && (
+        <div className="border-t border-border p-4 space-y-3">
+          <FormField label="新 Agent ID">
+            <Input value={copyId} onChange={(event) => setCopyId(event.target.value)} />
+          </FormField>
+          <FormField label="目标 Computer">
+            <button
+              type="button"
+              className="w-full rounded-md border border-input px-3 py-2 text-left text-sm"
+              onClick={() => setComputerPickerOpen(true)}
+            >
+              {copyComputerId ? getComputerLabel(copyComputerId, computers) : '选择 Computer'}
+            </button>
+          </FormField>
+          <Button
+            className="w-full"
+            disabled={!copyId || !copyComputerId}
+            onClick={async () => {
+              try {
+                await copyAgent(agent.id, copyId, copyComputerId)
+                toast.success('Agent 已复制')
+                navigate(`/agents/${copyId}`)
+              } catch (e) {
+                setError(e instanceof Error ? e.message : '复制失败')
+              }
+            }}
+          >
+            确认复制
+          </Button>
+        </div>
+      )}
+      <PickerModal
+        visible={computerPickerOpen}
+        title="选择目标 Computer"
+        items={computers
+          .filter((computer) => computer.deleted_at === null)
+          .map(
+            (computer) =>
+              ({
+                id: computer.id,
+                label: computer.display_name,
+                subtitle: computer.id,
+              }) satisfies PickerItem,
+          )}
+        selectedId={copyComputerId}
+        onSelect={(item) => setCopyComputerId(item.id)}
+        onClose={() => setComputerPickerOpen(false)}
+      />
 
       <AgentDetailActions
         error={error}

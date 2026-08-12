@@ -12,6 +12,8 @@ const task = {
 const agents = [
   {
     id: 'gamma',
+    computerId: 'computer-a',
+    displayName: 'Gamma',
     providerId: 'p3',
     builtinModel: '',
     description: '',
@@ -22,6 +24,8 @@ const agents = [
   },
   {
     id: 'beta',
+    computerId: 'computer-a',
+    displayName: 'Beta',
     providerId: 'p2',
     builtinModel: '',
     description: '',
@@ -32,6 +36,8 @@ const agents = [
   },
   {
     id: 'alpha',
+    computerId: 'computer-a',
+    displayName: 'Alpha',
     providerId: 'p1',
     builtinModel: '',
     description: '',
@@ -79,7 +85,7 @@ describe('TaskAgentSheet', () => {
       />,
     )
 
-    const name = screen.getByText('alpha')
+    const name = screen.getByText('computer-a（未知 Computer） / alpha')
     expect(name).toHaveClass('text-[17px]', 'leading-6')
     expect(screen.getByText('p1')).toHaveClass(
       'mt-0.5',

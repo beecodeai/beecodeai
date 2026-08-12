@@ -3,6 +3,9 @@ import http from 'node:http'
 const port = Number(process.env.FAKE_SERVER_PORT || 19630)
 let offline = false
 let computer = null
+let computers = []
+let agents = []
+let repos = []
 const requests = []
 
 const resource = {
@@ -87,7 +90,32 @@ http
     if (req.url === '/__test/reset') {
       offline = false
       computer = null
+      computers = []
+      agents = []
+      repos = []
       requests.length = 0
+      return send(res, 200, { ok: true })
+    }
+    if (req.url === '/__test/ownership') {
+      computers = [
+        { id: 'computer-a', display_name: 'Alpha', deleted_at: null, created_at: 1, updated_at: 1 },
+        {
+          id: 'computer-b',
+          display_name: 'Beta Offline',
+          deleted_at: null,
+          created_at: 1,
+          updated_at: 1,
+        },
+        {
+          id: 'computer-deleted',
+          display_name: 'Retired',
+          deleted_at: 2,
+          created_at: 1,
+          updated_at: 2,
+        },
+      ]
+      agents = []
+      repos = []
       return send(res, 200, { ok: true })
     }
     if (req.url === '/__test/offline') {
@@ -101,7 +129,8 @@ http
     if (req.url === '/api/server/health') {
       return send(res, 200, { service: 'beecodeai-server', version: 'test', ready: true })
     }
-    if (req.url === '/api/computer/list') return send(res, 200, computer ? [computer] : [])
+    if (req.url === '/api/computer/list')
+      return send(res, 200, computers.length ? computers : computer ? [computer] : [])
     if (req.url === '/api/computer/create') {
       computer = {
         id: 'computer-1',
@@ -127,6 +156,61 @@ http
     if (req.url === '/api/computer/delete') {
       computer = { ...computer, deleted_at: Date.now() }
       return send(res, 200, { deleted: true })
+    }
+
+    if (req.url === '/api/provider/list') return send(res, 200, [])
+    if (req.url === '/api/credential/list') return send(res, 200, [])
+    if (req.url === '/api/agent/list') return send(res, 200, agents)
+    if (req.url === '/api/agent/create') {
+      const created = {
+        id: params.id,
+        computer_id: params.computer_id,
+        display_name: params.id,
+        provider_id: params.provider_id ?? null,
+        builtin_model: params.builtin_model ?? null,
+        description: params.description ?? '',
+        runtime_type: params.runtime_type ?? 'claude',
+        message_delivery_script: params.message_delivery_script ?? null,
+        order: params.order ?? null,
+        created_at: 3,
+        updated_at: 3,
+      }
+      agents.push(created)
+      return send(res, 200, created)
+    }
+    if (req.url === '/api/agent/copy') {
+      const source = agents.find((agent) => agent.id === params.source_agent_id)
+      const created = {
+        ...source,
+        id: params.id,
+        display_name: params.id,
+        computer_id: params.computer_id,
+        created_at: 4,
+        updated_at: 4,
+      }
+      agents.push(created)
+      return send(res, 200, created)
+    }
+    if (req.url === '/api/repo/list') return send(res, 200, repos)
+    if (req.url === '/api/repo/create') {
+      const created = {
+        id: params.id,
+        repo_type: params.repo_type,
+        computer_id: params.computer_id ?? null,
+        git_url: params.git_url ?? null,
+        branch: params.branch ?? 'main',
+        description: params.description ?? null,
+        subdirectory: params.subdirectory ?? null,
+        local_path: params.local_path ?? null,
+        allow_init_script: params.allow_init_script ?? false,
+        init_sh: params.init_sh ?? null,
+        workdir_cache_json: params.workdir_cache_json ?? null,
+        credential_ids: params.credential_ids ?? [],
+        created_at: 3,
+        updated_at: 3,
+      }
+      repos.push(created)
+      return send(res, 200, created)
     }
     if (req.url === '/api/computer/status') {
       return offline
