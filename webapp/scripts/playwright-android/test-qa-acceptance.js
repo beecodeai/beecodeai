@@ -229,6 +229,7 @@ async function runQATest() {
     }
     const targetPage = await targetWebviews[0].page()
     console.log(`  Found WebView: ${targetPage.url()}`)
+    await targetPage.emulateMedia({ reducedMotion: 'reduce' })
     results.passed.push('WebView connection')
 
     // Set up console monitoring
