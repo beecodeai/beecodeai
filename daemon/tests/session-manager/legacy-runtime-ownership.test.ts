@@ -25,7 +25,11 @@ async function productionSources(path: string): Promise<string[]> {
 
 describe('legacy Runtime ownership', () => {
   it('keeps TaskSessionCoordinator unreachable from production handlers and scheduler owners', async () => {
-    const roots = [join(sourceRoot, 'handlers'), join(sourceRoot, 'services')]
+    const roots = [
+      join(sourceRoot, 'handlers'),
+      join(sourceRoot, 'services'),
+      join(sourceRoot, 'session'),
+    ]
     const files = (await Promise.all(roots.map(productionSources))).flat()
     const forbidden = files.filter((file) => !file.endsWith('task-session-coordinator.ts'))
     for (const file of forbidden) {

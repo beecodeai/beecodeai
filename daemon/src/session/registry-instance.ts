@@ -1,8 +1,8 @@
 /**
  * SessionRegistry 全局单例
  *
- * 作用：让没有 ctx 参数的模块（如 task-event.ts 的 handleTaskEvent）
- * 能访问 registry，实现"写 task_events 表后双写 push 到各 session 队列"。
+ * 作用：为需要查询或管理受管 Runtime 的 Daemon 内部组件提供同一 Registry。
+ * Task 业务事件只写入投影并广播；它们不通过本单例启动、停止或投递 Runtime。
  *
  * 设计参考 db/database.ts 的 getDatabase() 模式：
  *  - DaemonRuntimeHost 构造时调 initRegistry(opts) 创建实例
