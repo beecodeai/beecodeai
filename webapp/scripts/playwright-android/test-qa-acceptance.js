@@ -91,7 +91,27 @@ async function getAndroidTapGeometry(locator) {
   return { viewport, display, rect, locatorCenter, scale, content, devicePoint }
 }
 
-async function tapAndroidLocator(geometry) {
+async function tapAndroidLocator(locator, geometry) {
+  const current = await locator.evaluate((element) => {
+    const rect = element.getBoundingClientRect()
+    return {
+      rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+      visible: getComputedStyle(element).visibility === 'visible',
+      disabled: element.disabled,
+    }
+  })
+  const currentCenter = {
+    x: current.rect.left + current.rect.width / 2,
+    y: current.rect.top + current.rect.height / 2,
+  }
+  const delta = {
+    x: Math.abs(currentCenter.x - geometry.locatorCenter.x),
+    y: Math.abs(currentCenter.y - geometry.locatorCenter.y),
+  }
+  console.log(`  Android pre-tap target: ${JSON.stringify({ current, currentCenter, delta })}`)
+  if (!current.visible || current.disabled || delta.x > 1 || delta.y > 1) {
+    throw new Error('Android tap target changed after evidence reset')
+  }
   const { devicePoint } = geometry
   await execFileAsync('adb', [
     '-s',
@@ -304,7 +324,7 @@ async function runQATest() {
     if (await computerOption.isDisabled()) throw new Error('Seeded Computer option is disabled')
     const tapGeometry = await getAndroidTapGeometry(computerOption)
     await requestServer('/__test/reset-requests', 'POST')
-    await tapAndroidLocator(tapGeometry)
+    await tapAndroidLocator(computerOption, tapGeometry)
     await waitForUsageEvidence()
     await targetPage.getByRole('button', { name: 'BPR 5 验收电脑' }).waitFor({ state: 'visible' })
     await targetPage.getByText('BPR 5 APK 验收', { exact: true }).waitFor({ state: 'visible' })
