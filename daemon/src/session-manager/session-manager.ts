@@ -92,6 +92,9 @@ export class SessionManager {
     entry.abort.abort()
     const stopping = this.performStop(entry, request.reason)
     entry.stopPromise = stopping
+    void stopping.catch(() => {
+      if (entry.stopPromise === stopping) entry.stopPromise = null
+    })
     return stopping
   }
 
@@ -139,13 +142,13 @@ export class SessionManager {
         signal,
       )
       if (entry.state !== 'preparing') {
-        await runtime.close('stopped_during_prepare')
+        entry.runtime = runtime
         return
       }
       entry.runtime = runtime
       entry.state = 'active'
-    } catch (error) {
-      if (entry.state === 'stopping') throw error
+    } catch {
+      if (entry.state === 'stopping' && signal.aborted) return
       entry.state = 'terminal'
       entry.terminal = {
         last_status: 'failed',
