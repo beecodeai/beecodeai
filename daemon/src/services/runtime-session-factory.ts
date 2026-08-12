@@ -6,7 +6,7 @@
  *   启动 driver 循环: consumeEvents → session.prompt() → accepted → commit 水位。
  *
  * prompt() 取代了构造期 input 参数，consumeEvents 的全部逻辑原样保留
- * （批量合并/自回声过滤/水位延迟提交/首批 buildFirstPrompt）。
+ * （批量合并/本地 checkpoint 延迟提交/首批 buildFirstPrompt）。
  */
 
 import type { DrizzleDb } from '../db/database'
@@ -171,7 +171,7 @@ export async function createRuntimeSession(opts: RuntimeSessionCreateOpts): Prom
   return []
 }
 
-function startDriver(
+export function startDriver(
   registry: SessionRegistry,
   sessionId: string,
   agentId: string,
@@ -179,14 +179,23 @@ function startDriver(
   firstPromptContext: FirstPromptContext,
   session: RuntimeSessionHandle,
   writeUserPrompt: boolean,
+  onCommitted?: (maxEventId: number) => void,
+  onFailure?: (error: unknown) => void | Promise<void>,
 ): void {
-  const promptStream = consumeEvents({ sessionId, agentId, turnQueue, firstPromptContext })
+  const promptStream = consumeEvents({
+    sessionId,
+    agentId,
+    turnQueue,
+    firstPromptContext,
+    onCommitted,
+  })
   const driverHandle = startPromptDriver(
     promptStream,
     session,
     sessionId,
     registry,
     writeUserPrompt,
+    onFailure,
   )
   registry.setPromptDriver(sessionId, driverHandle)
   void driverHandle.done.catch(async (err) => {
@@ -217,6 +226,7 @@ export function startPromptDriver(
   sessionId: string,
   registry: SessionRegistry,
   writeUserPrompt = true,
+  onFailure?: (error: unknown) => void | Promise<void>,
 ): PromptDriverHandle {
   let cancelled = false
   const abort = new AbortController()
@@ -247,6 +257,7 @@ export function startPromptDriver(
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       registry.markSessionFailed(sessionId, `driver error: ${message}`, err)
+      await onFailure?.(err)
     }
   })()
 

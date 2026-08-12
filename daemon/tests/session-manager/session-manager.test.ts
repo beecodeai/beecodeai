@@ -208,6 +208,27 @@ describe('SessionManager runtime observations', () => {
     })
   })
 
+  it('closes the catch-up admission gate before failing an active Runtime', async () => {
+    const onSessionClosing = vi.fn()
+    const manager = new SessionManager({
+      prepare: async () => ({ status: () => 'idle' as const, close: async () => undefined }),
+      onSessionClosing,
+      now: () => 456,
+    })
+    await manager.ensure({ session_id: 'failed', task_id: 't1', agent_id: 'a1' })
+    await manager.waitForBackground('failed')
+
+    await manager.failRuntime('failed')
+
+    expect(onSessionClosing).toHaveBeenCalledOnce()
+    expect(onSessionClosing).toHaveBeenCalledWith('failed')
+    expect(manager.status(['failed']).sessions[0]).toMatchObject({
+      runtime_present: false,
+      last_status: 'failed',
+      ended_reason: 'runtime_failed',
+    })
+  })
+
   it('retains failed terminal intent when Runtime close must be retried through stop', async () => {
     const close = vi
       .fn<() => Promise<void>>()

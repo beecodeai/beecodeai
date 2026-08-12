@@ -151,6 +151,7 @@ export class SessionManager {
     if (entry.state === 'stopping' && entry.stoppingTerminal !== 'failed') return
     entry.state = 'stopping'
     entry.stoppingTerminal = 'failed'
+    this.onSessionClosing(entry.session_id)
     entry.abort.abort()
     await entry.background
     if (entry.runtime) await entry.runtime.close('runtime_failed')

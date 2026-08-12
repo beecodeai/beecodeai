@@ -1,8 +1,10 @@
 import { join } from 'node:path'
 import type { RuntimeResourceScope } from '../resources/interface'
+import type { RuntimeSessionHandle } from '../runtime/interface'
 import type { ManagedRuntimeType } from '../runtime/managed-runtime-manifest'
 import type { AgentContext } from '../services/system-prompt'
 import type { SessionRegistry } from '../session/registry'
+import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
 import type { EnsureSessionRequest, PreparedRuntime } from './session-manager'
 import type { SessionMaterialization } from './session-prepare'
 
@@ -28,7 +30,11 @@ interface ManagedRuntimeRegistry {
   discardOpeningSession(sessionId: string): void
   discardWorkerSetupSession(sessionId: string): void
   close(sessionId: string, options: { closeCause: string }): Promise<unknown>
-  get(sessionId: string): { status: string } | undefined
+  get(
+    sessionId: string,
+  ):
+    | { status: string; turnQueue: TurnQueue<QueuedTaskEvent>; session: RuntimeSessionHandle }
+    | undefined
 }
 
 export class ManagedRuntimeTerminatedError extends Error {
@@ -57,6 +63,11 @@ export interface OpenManagedRuntimeOptions {
   createScope(sessionId: string): Promise<RuntimeResourceScope>
   unregisterScope(sessionId: string): void
   setRuntimeSessionId(sessionId: string, runtimeSessionId: string): void
+  startEventDriver(
+    sessionId: string,
+    turnQueue: TurnQueue<QueuedTaskEvent>,
+    session: RuntimeSessionHandle,
+  ): void
   request: EnsureSessionRequest
   materialization: SessionMaterialization
   workdir: string
@@ -143,6 +154,9 @@ export async function openManagedRuntime(
       messageStorePath: worker.messageStorePath,
     })
     published = true
+    const entry = registry.get(sessionId)
+    if (!entry) throw new Error(`managed Runtime ${sessionId} was not published`)
+    options.startEventDriver(sessionId, entry.turnQueue, entry.session)
     options.setRuntimeSessionId(sessionId, worker.handle.runtimeSessionId)
   } catch (error) {
     const cleanupErrors: unknown[] = []

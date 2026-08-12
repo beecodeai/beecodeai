@@ -34,6 +34,10 @@ vi.mock('../../src/db/sessions', () => ({
 }))
 
 vi.mock('../../src/db/database', () => ({ getDatabase: vi.fn(() => ({})) }))
+vi.mock('../../src/db/session-checkpoints', () => ({
+  advanceConsumedEventId: vi.fn(),
+  getOrCreateSessionCheckpoint: vi.fn(() => ({ last_consumed_event_id: 0 })),
+}))
 vi.mock('../../src/services/agent-memory', () => ({ getEffectiveAgentMemory: vi.fn(() => '') }))
 vi.mock('../../src/runtime/worker/runtime-worker-factory', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/runtime/worker/runtime-worker-factory')>()),

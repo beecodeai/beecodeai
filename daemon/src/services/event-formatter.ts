@@ -236,7 +236,6 @@ export function formatTaskEvent(
       if (event.author_type === 'system') {
         return `<system-notification id="${id}" author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${cdata(content)}</system-notification>${pathsNode}${mentionTargetsNode}`
       }
-      // author_type === 'agent'：live 自己评论已被 shouldFilterSelfEcho 过滤，
       // history 回放的自己评论作为上下文保留（正常渲染为 agent-comment）
       return `<agent-comment id="${id}" author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${cdata(content)}</agent-comment>${pathsNode}${mentionTargetsNode}`
     }

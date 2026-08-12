@@ -407,3 +407,198 @@ describe('Session composition restart boundary', () => {
     database.closeDatabase()
   })
 })
+
+describe('Session composition accepted checkpoint boundary', () => {
+  async function waitFor(check: () => boolean | Promise<boolean>): Promise<void> {
+    for (let attempt = 0; attempt < 500; attempt++) {
+      if (await check()) return
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+    throw new Error('condition timed out')
+  }
+
+  function catchUpFetch(context: ReturnType<typeof validContext>, requestedAfter: number[]) {
+    return vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const path = new URL(String(input)).pathname
+      let body: unknown
+      if (path.endsWith('execution-context/get')) body = context
+      else if (path.endsWith('credential/materialize'))
+        body = { credential_id: 'cred1', env_text: 'TOKEN=value', files: [] }
+      else if (path.endsWith('provider/materialize'))
+        body = { provider_id: 'p1', env: { MODEL_TOKEN: 'value' } }
+      else if (path.endsWith('task-events-catch-up')) {
+        const request = JSON.parse(String(init?.body)) as { after_event_id: number }
+        requestedAfter.push(request.after_event_id)
+        const event = (id: number) => ({
+          id,
+          task_id: 't1',
+          type: 'comment',
+          author_id: 'human-1',
+          author_type: 'human',
+          author_task_id: null,
+          created_at: id,
+          content: `event-${id}`,
+        })
+        body =
+          request.after_event_id === 0
+            ? { events: [event(1)], read_through_event_id: 1, has_more: false }
+            : request.after_event_id === 1
+              ? { events: [event(2)], read_through_event_id: 2, has_more: false }
+              : {
+                  events: [],
+                  read_through_event_id: request.after_event_id,
+                  has_more: false,
+                }
+      } else if (path.endsWith('session/status-changed')) {
+        const request = JSON.parse(String(init?.body)) as {
+          session_id: string
+          status: string
+        }
+        body = {
+          status: 'acknowledged',
+          session_id: request.session_id,
+          observed_status: request.status,
+        }
+      } else throw new Error(`unexpected Server endpoint ${path}`)
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    })
+  }
+
+  it('advances SQLite only after accepted, then releases the ledger and catches up again', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'session-composition-accepted-'))
+    dirs.push(dir)
+    vi.stubEnv('BEECODEAI_ENV', 'test')
+    vi.stubEnv('BEECODEAI_DB_PATH', join(dir, 'daemon.db'))
+    vi.stubEnv('BEECODEAI_DIR', join(dir, 'data'))
+    const database = await import('../../src/db/database')
+    const checkpoints = await import('../../src/db/session-checkpoints')
+    const { createSessionComposition } = await import(
+      '../../src/session-manager/session-composition'
+    )
+    const db = database.getDatabase()
+    const requestedAfter: number[] = []
+    vi.stubGlobal('fetch', catchUpFetch(validContext(dir), requestedAfter))
+    const prompts: string[] = []
+    const createWorker = vi.fn(async () => {
+      const storePath = join(dir, 'accepted-store.sqlite')
+      const { SessionMessageWriter } = await import('../../src/session/message-store/sqlite-store')
+      new SessionMessageWriter('s1', storePath).close()
+      return {
+        handle: {
+          runtimeSessionId: 'runtime-accepted',
+          prompt: vi.fn(async ({ text }: { text: string }) => {
+            prompts.push(text)
+            return { disposition: 'started-turn' as const }
+          }),
+          interrupt: vi.fn(async () => undefined),
+          close: vi.fn(async () => undefined),
+        },
+        messageStorePath: storePath,
+        activate: vi.fn(async () => undefined),
+        abort: vi.fn(async () => undefined),
+        warnings: [],
+      }
+    })
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    const built = createSessionComposition({
+      db,
+      registry,
+      getComputerConfig: configuredComputer,
+      materialize: vi.fn(),
+      rollback: vi.fn(),
+      credentialRoot: join(dir, 'credentials'),
+      createWorker: createWorker as never,
+      prepareWorkdir: vi.fn(async () => dir),
+    })
+
+    await built.manager.ensure({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
+    await built.manager.waitForBackground('s1')
+    await waitFor(() => checkpoints.getSessionCheckpoint(db, 's1')?.last_consumed_event_id === 2)
+
+    expect(prompts).toHaveLength(2)
+    expect(prompts[0]).toContain('event-1')
+    expect(prompts[1]).toContain('event-2')
+    expect(requestedAfter).toEqual(expect.arrayContaining([0, 1, 2]))
+    expect(checkpoints.getSessionCheckpoint(db, 's1')?.last_consumed_event_id).toBe(2)
+    expect(built.manager.status(['s1']).sessions[0]).toMatchObject({
+      runtime_present: true,
+      last_status: 'turn_running',
+    })
+    database.closeDatabase()
+  })
+
+  it('fails the active Session when accepted checkpoint write fails and never prompts past it', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'session-composition-commit-failure-'))
+    dirs.push(dir)
+    vi.stubEnv('BEECODEAI_ENV', 'test')
+    vi.stubEnv('BEECODEAI_DB_PATH', join(dir, 'daemon.db'))
+    vi.stubEnv('BEECODEAI_DIR', join(dir, 'data'))
+    const database = await import('../../src/db/database')
+    const checkpoints = await import('../../src/db/session-checkpoints')
+    const { createSessionComposition } = await import(
+      '../../src/session-manager/session-composition'
+    )
+    const db = database.getDatabase()
+    checkpoints.getOrCreateSessionCheckpoint(db, 's1')
+    db.$client.exec(
+      `CREATE TRIGGER reject_event_checkpoint BEFORE UPDATE OF last_consumed_event_id ON session_checkpoints WHEN NEW.last_consumed_event_id > OLD.last_consumed_event_id BEGIN SELECT RAISE(ABORT, 'CHECKPOINT_CANARY'); END`,
+    )
+    const requestedAfter: number[] = []
+    vi.stubGlobal('fetch', catchUpFetch(validContext(dir), requestedAfter))
+    const prompts: string[] = []
+    const runtimeClose = vi.fn(async () => undefined)
+    const createWorker = vi.fn(async () => {
+      const storePath = join(dir, 'failed-store.sqlite')
+      const { SessionMessageWriter } = await import('../../src/session/message-store/sqlite-store')
+      new SessionMessageWriter('s1', storePath).close()
+      return {
+        handle: {
+          runtimeSessionId: 'runtime-failed',
+          prompt: vi.fn(async ({ text }: { text: string }) => {
+            prompts.push(text)
+            return { disposition: 'started-turn' as const }
+          }),
+          interrupt: vi.fn(async () => undefined),
+          close: runtimeClose,
+        },
+        messageStorePath: storePath,
+        activate: vi.fn(async () => undefined),
+        abort: vi.fn(async () => undefined),
+        warnings: [],
+      }
+    })
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    const built = createSessionComposition({
+      db,
+      registry,
+      getComputerConfig: configuredComputer,
+      materialize: vi.fn(),
+      rollback: vi.fn(),
+      credentialRoot: join(dir, 'credentials'),
+      createWorker: createWorker as never,
+      prepareWorkdir: vi.fn(async () => dir),
+    })
+
+    await built.manager.ensure({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
+    await built.manager.waitForBackground('s1')
+    await waitFor(() => built.manager.status(['s1']).sessions[0]?.last_status === 'failed')
+
+    expect(prompts).toHaveLength(1)
+    expect(prompts[0]).toContain('event-1')
+    expect(prompts[0]).not.toContain('event-2')
+    expect(checkpoints.getSessionCheckpoint(db, 's1')?.last_consumed_event_id).toBe(0)
+    expect(runtimeClose).toHaveBeenCalled()
+    expect(registry.get('s1')).toBeUndefined()
+    expect(built.manager.status(['s1']).sessions[0]).toMatchObject({
+      runtime_present: false,
+      last_status: 'failed',
+      ended_reason: 'runtime_failed',
+    })
+    expect(requestedAfter).toEqual(expect.arrayContaining([0, 1]))
+    expect(requestedAfter).not.toContain(2)
+    database.closeDatabase()
+  })
+})

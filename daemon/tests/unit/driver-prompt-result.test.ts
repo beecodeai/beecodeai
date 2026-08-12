@@ -12,15 +12,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../src/db/database.js', () => ({ getDatabase: vi.fn(() => ({})) }))
-vi.mock('../../src/db/sessions.js', () => ({
-  updateConsumedEventId: vi.fn(),
-  getLastConsumedEventId: vi.fn(() => 0),
+vi.mock('../../src/db/session-checkpoints.js', () => ({
+  advanceConsumedEventId: vi.fn(),
+  getOrCreateSessionCheckpoint: vi.fn(() => ({ last_consumed_event_id: 0 })),
 }))
 vi.mock('../../src/db/tasks.js', () => ({
   getTask: vi.fn(() => ({ agent_ids: ['a1'] })),
 }))
 
-import { updateConsumedEventId } from '../../src/db/sessions'
+import { advanceConsumedEventId } from '../../src/db/session-checkpoints'
 import type { RuntimeSessionHandle } from '../../src/runtime/interface'
 import type { TaskEvent } from '../../src/schemas/task-events'
 import { consumeEvents } from '../../src/services/event-consumer'
@@ -58,7 +58,7 @@ function makeEventStream(text: string) {
       type: 'comment',
       content: text,
     } as TaskEvent,
-    source: 'live',
+    source: 'history',
   })
   tq.close()
   return consumeEvents({
@@ -74,7 +74,7 @@ describe('startPromptDriver (production)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(updateConsumedEventId).mockClear()
+    vi.mocked(advanceConsumedEventId).mockClear()
     session = {
       runtimeSessionId: 'runtime-s1',
       prompt: vi.fn(),
@@ -89,9 +89,26 @@ describe('startPromptDriver (production)', () => {
     const handle = startPromptDriver(makeEventStream('hello'), session, 's1', registry as any)
     await handle.done
 
-    expect(updateConsumedEventId).toHaveBeenCalled() // commit called
+    expect(advanceConsumedEventId).toHaveBeenCalled() // commit called
     expect(registry.markTurnRunning).toHaveBeenCalledWith('s1')
     expect(registry.markSessionFailed).not.toHaveBeenCalled()
+  })
+
+  it('accepted but durable checkpoint commit fails → Session failed and turn never runs', async () => {
+    const registry = makeMockRegistry()
+    session.prompt.mockResolvedValue({ disposition: 'started-turn' })
+    vi.mocked(advanceConsumedEventId).mockImplementationOnce(() => {
+      throw new Error('sqlite disk full')
+    })
+    const handle = startPromptDriver(makeEventStream('hello'), session, 's1', registry as any)
+    await handle.done
+
+    expect(registry.markTurnRunning).not.toHaveBeenCalled()
+    expect(registry.markSessionFailed).toHaveBeenCalledWith(
+      's1',
+      expect.stringContaining('sqlite disk full'),
+      expect.objectContaining({ message: 'sqlite disk full' }),
+    )
   })
 
   it('steered-turn → commit + markTurnRunning', async () => {
@@ -100,7 +117,7 @@ describe('startPromptDriver (production)', () => {
     const handle = startPromptDriver(makeEventStream('hello'), session, 's1', registry as any)
     await handle.done
 
-    expect(updateConsumedEventId).toHaveBeenCalled()
+    expect(advanceConsumedEventId).toHaveBeenCalled()
     expect(registry.markTurnRunning).toHaveBeenCalledWith('s1')
     expect(registry.markSessionFailed).not.toHaveBeenCalled()
   })
@@ -111,7 +128,7 @@ describe('startPromptDriver (production)', () => {
     const handle = startPromptDriver(makeEventStream('hello'), session, 's1', registry as any)
     await handle.done
 
-    expect(updateConsumedEventId).not.toHaveBeenCalled()
+    expect(advanceConsumedEventId).not.toHaveBeenCalled()
     expect(registry.markTurnRunning).not.toHaveBeenCalled()
     expect(registry.markSessionFailed).not.toHaveBeenCalled()
   })
@@ -122,12 +139,33 @@ describe('startPromptDriver (production)', () => {
     const handle = startPromptDriver(makeEventStream('hello'), session, 's1', registry as any)
     await handle.done
 
-    expect(updateConsumedEventId).not.toHaveBeenCalled()
+    expect(advanceConsumedEventId).not.toHaveBeenCalled()
     expect(registry.markTurnRunning).not.toHaveBeenCalled()
     expect(registry.markSessionFailed).toHaveBeenCalledWith(
       's1',
       expect.stringContaining('401 unauthorized'),
     )
+  })
+
+  it('durable commit failure closes Registry gate and notifies Session lifecycle failure', async () => {
+    const registry = makeMockRegistry()
+    const onFailed = vi.fn()
+    session.prompt.mockResolvedValue({ disposition: 'started-turn' })
+    vi.mocked(advanceConsumedEventId).mockImplementationOnce(() => {
+      throw new Error('sqlite disk full')
+    })
+    const handle = startPromptDriver(
+      makeEventStream('hello'),
+      session,
+      's1',
+      registry as any,
+      true,
+      onFailed,
+    )
+    await handle.done
+
+    expect(registry.markSessionFailed).toHaveBeenCalled()
+    expect(onFailed).toHaveBeenCalledWith(expect.objectContaining({ message: 'sqlite disk full' }))
   })
 
   it('prompt() throw → markSessionFailed with driver error', async () => {
@@ -136,7 +174,7 @@ describe('startPromptDriver (production)', () => {
     const handle = startPromptDriver(makeEventStream('hello'), session, 's1', registry as any)
     await handle.done
 
-    expect(updateConsumedEventId).not.toHaveBeenCalled()
+    expect(advanceConsumedEventId).not.toHaveBeenCalled()
     expect(registry.markTurnRunning).not.toHaveBeenCalled()
     expect(registry.markSessionFailed).toHaveBeenCalledWith(
       's1',

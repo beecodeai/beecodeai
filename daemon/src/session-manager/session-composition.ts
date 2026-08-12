@@ -11,6 +11,8 @@ import {
 import { getBeecodeaiDir } from '../env-config'
 import { getResourceGuard } from '../resources/resource-guard-singleton'
 import { createRuntimeWorkerSession } from '../runtime/worker/runtime-worker-factory'
+import type { FirstPromptContext } from '../services/event-first-prompt'
+import { startDriver } from '../services/runtime-session-factory'
 import { taskSessionsDir } from '../services/task-paths'
 import {
   prepareLocalPath,
@@ -111,7 +113,8 @@ export function createSessionComposition(options: SessionCompositionOptions): {
       console.error(`[event-catch-up] session ${sessionId} failed:`, error),
   })
   let notifier!: StatusNotifier
-  const manager = new SessionManager({
+  let manager!: SessionManager
+  manager = new SessionManager({
     prepare: createSessionPrepare({
       server,
       preflight: (request) => resumableRuntimeId(options, request.session_id, request.task_id),
@@ -130,6 +133,37 @@ export function createSessionComposition(options: SessionCompositionOptions): {
           unregisterScope: (sessionId) => guard.unregisterScope(sessionId),
           setRuntimeSessionId: (sessionId, nextRuntimeSessionId) =>
             setRuntimeSessionId(options.db, sessionId, nextRuntimeSessionId),
+          startEventDriver: (sessionId, turnQueue, session) => {
+            const context = materialization.context
+            const firstPromptContext: FirstPromptContext = {
+              task: {
+                id: context.task.id,
+                title: context.task.title,
+                description: context.task.description || undefined,
+                workflow_stage: context.task.workflow_stage,
+                privileged_mode: context.task.privileged_mode,
+                is_recurring: context.task.is_recurring,
+                recurrence_rule: context.task.recurrence_rule,
+                executor_agent_id: context.task.executor_agent_id,
+                reviewer_agent_id: context.task.reviewer_agent_id,
+              },
+              repoCredentialIds: context.repo.credential_ids,
+              taskCredentialIds: context.task.credential_ids,
+              taskReferencedRepoIds: context.task.referenced_repo_ids,
+              isResume: runtimeSessionId !== null,
+            }
+            startDriver(
+              options.registry,
+              sessionId,
+              request.agent_id,
+              turnQueue,
+              firstPromptContext,
+              session,
+              false,
+              (maxEventId) => coordinator.committed(sessionId, maxEventId),
+              () => manager.failRuntime(sessionId),
+            )
+          },
           request,
           materialization,
           workdir,
