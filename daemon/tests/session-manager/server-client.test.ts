@@ -107,6 +107,15 @@ describe('SessionServerClient', () => {
       'computer mismatch',
       { ...validContext, agent: { ...validContext.agent, computer_id: 'other' } },
     ],
+    [
+      'memory agent mismatch',
+      {
+        ...validContext,
+        memories: [
+          { ...validContext.memories[0], agent_id: 'other', content: 'MEMORY_CANARY_SECRET' },
+        ],
+      },
+    ],
   ])('fails closed for invalid context: %s', async (_name, body) => {
     vi.stubGlobal(
       'fetch',
@@ -116,9 +125,11 @@ describe('SessionServerClient', () => {
       serverUrl: 'https://server.example',
       computerId: 'c1',
     })
-    await expect(
-      client.getExecutionContext({ session_id: 's1', task_id: 't1', agent_id: 'a1' }),
-    ).rejects.toThrow('Invalid execution context')
+    const error = await client
+      .getExecutionContext({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
+      .catch((value) => value)
+    expect(String(error)).toContain('Invalid execution context')
+    expect(String(error)).not.toContain('MEMORY_CANARY_SECRET')
   })
 
   it('strictly validates credential materialization without exposing secret values in errors', async () => {
