@@ -18,7 +18,7 @@ const dbPath = () => join(mkdtempSync(join(tmpdir(), 'server-kernel-')), 'server
 async function startHttp(): Promise<string> {
   const db = openDatabase(dbPath())
   const app = buildApp({
-    deps: createServerDependencies(db),
+    deps: createServerDependencies(db, { publicUrl: 'http://127.0.0.1' }),
     router: createRouter(),
     version: 'test',
   })
@@ -54,7 +54,7 @@ describe('minimal HTTP kernel', () => {
       'session/list',
       'runtime/listModels',
       'runtimeWorker/attach',
-      'repo/list',
+      'pull-request/view',
     ]) {
       const response = await fetch(`${base}/api/${method}`, { method: 'POST', body: '{}' })
       expect(response.status).toBe(404)

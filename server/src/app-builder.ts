@@ -1,4 +1,5 @@
 import { Hono } from 'hono'
+import { isBinaryResult } from './business-extra.js'
 import type { ServerDependencies } from './dependencies.js'
 import { errorCodeToHttpStatus, RpcError } from './errors.js'
 import { logHttp } from './request-logger.js'
@@ -23,7 +24,20 @@ export function buildApp({ deps, router, version }: AppDeps): Hono {
     const method = ctx.req.path.slice('/api/'.length)
     let params: Record<string, unknown>
     try {
-      params = await ctx.req.json<Record<string, unknown>>()
+      if (
+        method === 'attachment/upload' &&
+        ctx.req.header('content-type')?.startsWith('multipart/form-data')
+      ) {
+        const form = await ctx.req.formData()
+        const file = form.get('file')
+        if (!(file instanceof File)) throw new Error('missing file')
+        params = {
+          task_id: String(form.get('task_id') ?? ''),
+          filename: String(form.get('filename') ?? file.name),
+          media_type: String(form.get('media_type') ?? (file.type || 'application/octet-stream')),
+          bytes: new Uint8Array(await file.arrayBuffer()),
+        }
+      } else params = await ctx.req.json<Record<string, unknown>>()
     } catch {
       return ctx.json({ code: 'ParseError', message: 'JSON parse failed' }, 400, {
         'x-request-id': requestId,
@@ -31,8 +45,29 @@ export function buildApp({ deps, router, version }: AppDeps): Hono {
     }
     logHttp(requestId, 'in', ctx.req.path, params)
     try {
-      let result = await router.dispatch(makeHandlerCtx(deps, requestId), method, params)
+      let result = await router.dispatch(
+        makeHandlerCtx(deps, requestId, ctx.req.header('x-beecodeai-session-context')),
+        method,
+        params,
+      )
       if (method === 'server/health') result = { service: 'beecodeai-server', version, ready: true }
+      if (isBinaryResult(result)) {
+        logHttp(
+          requestId,
+          'out',
+          ctx.req.path,
+          { bytes: '[REDACTED]', size_bytes: result.bytes.length },
+          200,
+        )
+        return new Response(result.bytes, {
+          status: 200,
+          headers: {
+            'content-type': result.mediaType,
+            'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(result.filename)}`,
+            'x-request-id': requestId,
+          },
+        })
+      }
       logHttp(requestId, 'out', ctx.req.path, result, 200)
       return ctx.json(result as never, 200, { 'x-request-id': requestId })
     } catch (error) {

@@ -4,11 +4,16 @@ export { RpcError } from './errors.js'
 export interface HandlerCtx {
   readonly deps: ServerDependencies
   readonly requestId: string
+  readonly sessionContext?: string
 }
 export type RpcHandler<P = Record<string, unknown>, R = unknown> = (
   ctx: HandlerCtx,
   params: P,
 ) => Promise<R>
-export function makeHandlerCtx(deps: ServerDependencies, requestId: string): HandlerCtx {
-  return { deps, requestId }
+export function makeHandlerCtx(
+  deps: ServerDependencies,
+  requestId: string,
+  sessionContext?: string,
+): HandlerCtx {
+  return sessionContext ? { deps, requestId, sessionContext } : { deps, requestId }
 }

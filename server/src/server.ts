@@ -21,7 +21,11 @@ export class BeeCodeAIServer {
     if (this.httpServer) throw new Error('ServerAlreadyStarted')
     this.database = openDatabase(this.config.databasePath)
     const app = buildApp({
-      deps: createServerDependencies(this.database),
+      deps: createServerDependencies(this.database, {
+        publicUrl:
+          process.env.BEECODEAI_SERVER_PUBLIC_URL ??
+          `http://${this.config.host ?? process.env.BEECODEAI_SERVER_HOST ?? '127.0.0.1'}:${this.config.port ?? Number.parseInt(process.env.BEECODEAI_SERVER_PORT ?? '9630', 10)}`,
+      }),
       router: createRouter(),
       version: pkg.version,
     })

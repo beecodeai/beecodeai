@@ -6,6 +6,18 @@ export const ErrorCode = {
   MethodNotAllowed: 'MethodNotAllowed',
   PayloadTooLarge: 'PayloadTooLarge',
   InternalError: 'InternalError',
+  ObjectNotFound: 'ObjectNotFound',
+  ComputerNotFound: 'ComputerNotFound',
+  SessionNotFound: 'SessionNotFound',
+  ObjectInUse: 'ObjectInUse',
+  ImmutableField: 'ImmutableField',
+  ComputerDeleted: 'ComputerDeleted',
+  RepoComputerMismatch: 'RepoComputerMismatch',
+  AttachmentNotReady: 'AttachmentNotReady',
+  AttachmentReferenceMismatch: 'AttachmentReferenceMismatch',
+  ObjectAlreadyExists: 'ObjectAlreadyExists',
+  PermissionDenied: 'PermissionDenied',
+  InvalidWorkflowTransition: 'InvalidWorkflowTransition',
 } as const
 export type ErrorCodeValue = (typeof ErrorCode)[keyof typeof ErrorCode]
 export class RpcError extends Error {
@@ -26,5 +38,17 @@ export function errorCodeToHttpStatus(code: ErrorCodeValue): number {
     MethodNotAllowed: 405,
     PayloadTooLarge: 413,
     InternalError: 500,
+    ObjectNotFound: 404,
+    ComputerNotFound: 404,
+    SessionNotFound: 404,
+    PermissionDenied: 403,
+    AttachmentNotReady: 409,
+    AttachmentReferenceMismatch: 409,
+    ObjectInUse: 409,
+    ImmutableField: 409,
+    ComputerDeleted: 409,
+    RepoComputerMismatch: 409,
+    ObjectAlreadyExists: 409,
+    InvalidWorkflowTransition: 409,
   }[code]
 }
