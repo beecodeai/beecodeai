@@ -162,7 +162,9 @@ async function runQATest() {
     await targetPage.getByText('用量分析', { exact: true }).click()
     await targetPage.waitForURL(/\/usage/)
     await targetPage.getByRole('button', { name: '选择电脑' }).click()
-    await targetPage.getByText('BPR 5 验收电脑', { exact: true }).click({ force: true })
+    await targetPage
+      .getByText('BPR 5 验收电脑', { exact: true })
+      .evaluate((element) => element.closest('button')?.click())
     await targetPage.getByRole('button', { name: 'BPR 5 验收电脑' }).waitFor({ state: 'visible' })
     const usageRequest = targetPage.waitForRequest((request) => {
       if (!request.url().endsWith('/api/usage/generate')) return false
