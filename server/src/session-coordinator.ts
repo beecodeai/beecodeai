@@ -8,6 +8,7 @@ type Job = {
   endpointOverride?: string
   timer?: NodeJS.Timeout
   controller?: AbortController
+  running?: Promise<void>
 }
 export class SessionCoordinator {
   private readonly jobs = new Map<string, Job>()
@@ -28,7 +29,7 @@ export class SessionCoordinator {
     }
     const job: Job = { dirty: false, attempt: 0, ...(endpointOverride ? { endpointOverride } : {}) }
     this.jobs.set(sessionId, job)
-    void this.run(sessionId, job)
+    this.launch(sessionId, job)
   }
   enqueueTask(taskId: string) {
     for (const r of this.db.prepare('SELECT id FROM sessions WHERE task_id=?').all(taskId) as {
@@ -71,13 +72,21 @@ export class SessionCoordinator {
       .all() as { id: string }[])
       this.enqueueComputer(r.id)
   }
-  stop() {
+  async stop() {
     this.stopped = true
-    for (const job of this.jobs.values()) {
+    const jobs = [...this.jobs.values()]
+    for (const job of jobs) {
       if (job.timer) clearTimeout(job.timer)
       job.controller?.abort()
     }
+    await Promise.allSettled(jobs.flatMap((job) => (job.running ? [job.running] : [])))
     this.jobs.clear()
+  }
+  private launch(id: string, job: Job) {
+    const running = this.run(id, job).finally(() => {
+      if (job.running === running) delete job.running
+    })
+    job.running = running
   }
   private async run(id: string, job: Job) {
     if (this.stopped || this.jobs.get(id) !== job) return
@@ -118,7 +127,7 @@ export class SessionCoordinator {
       delete job.controller
       job.attempt = 0
       if (job.dirty) {
-        void this.run(id, job)
+        this.launch(id, job)
       } else this.jobs.delete(id)
     } catch {
       delete job.controller
@@ -126,7 +135,7 @@ export class SessionCoordinator {
       const delay = Math.min(this.retryMaxMs, this.retryBaseMs * 2 ** job.attempt++)
       job.timer = setTimeout(() => {
         delete job.timer
-        void this.run(id, job)
+        this.launch(id, job)
       }, delay)
     }
   }

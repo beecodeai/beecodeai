@@ -57,7 +57,7 @@ export class BeeCodeAIServer {
       await new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve())),
       )
-    this.dependencies?.coordinator.stop()
+    await this.dependencies?.coordinator.stop()
     this.dependencies = null
     this.database?.close()
     this.database = null

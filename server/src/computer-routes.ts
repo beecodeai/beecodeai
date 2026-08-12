@@ -64,7 +64,12 @@ const computerInstall: RpcHandler = async (ctx, raw) => {
 }
 
 function candidateEndpoint(value: string): string {
-  const u = new URL(value)
+  let u: URL
+  try {
+    u = new URL(value)
+  } catch {
+    throw new RpcError('InvalidParams', 'Invalid advertise endpoint')
+  }
   if (
     !['http:', 'https:'].includes(u.protocol) ||
     u.username ||
