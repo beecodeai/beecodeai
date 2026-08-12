@@ -149,6 +149,7 @@ async function runQATest() {
     await targetPage.waitForURL(/\/collections(?:\?|$)/)
     await targetPage.getByRole('button', { name: '创建清单' }).click()
     await targetPage.waitForURL(/\/collections\/create/)
+    await targetPage.getByText('创建清单', { exact: true }).waitFor({ state: 'visible' })
     await targetPage.goBack()
     if (!config.collectionId)
       throw new Error('QA_COLLECTION_ID is required for Collection detail QA')
@@ -161,7 +162,7 @@ async function runQATest() {
     await targetPage.getByText('用量分析', { exact: true }).click()
     await targetPage.waitForURL(/\/usage/)
     await targetPage.getByRole('button', { name: '选择电脑' }).click()
-    await targetPage.getByText('BPR 5 验收电脑', { exact: true }).click()
+    await targetPage.getByText('BPR 5 验收电脑', { exact: true }).click({ force: true })
     await targetPage.getByRole('button', { name: 'BPR 5 验收电脑' }).waitFor({ state: 'visible' })
     const usageRequest = targetPage.waitForRequest((request) => {
       if (!request.url().endsWith('/api/usage/generate')) return false
