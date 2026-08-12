@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const coordinator = vi.hoisted(() => ({ restoreUnfinishedSessions: vi.fn() }))
 const fns = vi.hoisted(() => ({
   startAuto: vi.fn(),
   stopAuto: vi.fn(),
@@ -10,9 +9,6 @@ const fns = vi.hoisted(() => ({
   stopTask: vi.fn(),
   startUpload: vi.fn(),
   stopUpload: vi.fn(),
-}))
-vi.mock('../src/services/task-session-coordinator', () => ({
-  getTaskSessionCoordinator: () => coordinator,
 }))
 vi.mock('../src/services/auto-follow-up-scheduler', () => ({
   startAutoFollowUpScheduler: fns.startAuto,
@@ -43,14 +39,12 @@ import { LegacyCenterLifecycle } from '../src/legacy/legacy-center-lifecycle'
 
 describe('LegacyCenterLifecycle', () => {
   beforeEach(() => vi.clearAllMocks())
-  it('owns restore, scheduler and cleaner wiring without runtime resources', async () => {
+  it('owns scheduler and cleaner wiring without runtime resources', () => {
     const lifecycle = new LegacyCenterLifecycle({} as never)
-    await lifecycle.restoreSessions()
     lifecycle.startSchedulers()
     lifecycle.startCleaners()
     lifecycle.stopSchedulers()
     lifecycle.stopCleaners()
-    expect(coordinator.restoreUnfinishedSessions).toHaveBeenCalledOnce()
     expect(fns.startAuto).toHaveBeenCalledWith('auto-follow-up-scheduler', 2, 1)
     expect(fns.startRecurring).toHaveBeenCalledWith('recurring-scheduler', 3)
     expect(fns.startTask).toHaveBeenCalledWith(4)

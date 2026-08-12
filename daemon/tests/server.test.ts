@@ -1,13 +1,7 @@
 /**
- * daemon.ts — Daemon 启动恢复机制单元测试
- *
- * 验证 daemon 启动时把 unfinished session 恢复委托给 TaskSessionCoordinator。
+ * daemon.ts — Daemon 生命周期单元测试
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-
-const sessionCoordinator = vi.hoisted(() => ({
-  restoreUnfinishedSessions: vi.fn().mockResolvedValue(undefined),
-}))
 
 // Mock http
 vi.mock('node:http', () => ({
@@ -77,10 +71,6 @@ vi.mock('../src/handlers/task-event', () => ({
   handleTaskEvent: vi.fn(),
 }))
 
-vi.mock('../src/services/task-session-coordinator', () => ({
-  getTaskSessionCoordinator: vi.fn(() => sessionCoordinator),
-}))
-
 vi.mock('../src/services/auto-follow-up-scheduler', () => ({
   startAutoFollowUpScheduler: vi.fn(),
   stopAutoFollowUpScheduler: vi.fn(),
@@ -115,7 +105,7 @@ import { getRegistry, resetRegistry } from '../src/session/registry-instance'
 function wrap(msg: unknown): RuntimeOutput {
   return { raw: msg, normalized: [msg] }
 }
-describe('Daemon startup: restoreUnfinishedSessions', () => {
+describe('Daemon startup does not autonomously restore sessions', () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
@@ -149,7 +139,7 @@ describe('Daemon startup: restoreUnfinishedSessions', () => {
     const server = new Daemon({ port: 19627 })
     await server.start()
 
-    expect(sessionCoordinator.restoreUnfinishedSessions).toHaveBeenCalledTimes(1)
+    expect(listUnfinishedSessions).not.toHaveBeenCalled()
 
     await server.stop()
   })
@@ -189,7 +179,7 @@ describe('Daemon startup: restoreUnfinishedSessions', () => {
     const server = new Daemon({ port: 19628 })
     await server.start()
 
-    expect(sessionCoordinator.restoreUnfinishedSessions).toHaveBeenCalledTimes(1)
+    expect(listUnfinishedSessions).not.toHaveBeenCalled()
 
     await server.stop()
   })
@@ -200,7 +190,7 @@ describe('Daemon startup: restoreUnfinishedSessions', () => {
     const server = new Daemon({ port: 19629 })
     await server.start()
 
-    expect(sessionCoordinator.restoreUnfinishedSessions).toHaveBeenCalledTimes(1)
+    expect(listUnfinishedSessions).not.toHaveBeenCalled()
 
     await server.stop()
   })
@@ -230,7 +220,7 @@ describe('Daemon startup: restoreUnfinishedSessions', () => {
     const server = new Daemon({ port: 19630 })
     await server.start()
 
-    expect(sessionCoordinator.restoreUnfinishedSessions).toHaveBeenCalledTimes(1)
+    expect(listUnfinishedSessions).not.toHaveBeenCalled()
 
     await server.stop()
   })
@@ -270,7 +260,7 @@ describe('Daemon startup: restoreUnfinishedSessions', () => {
     const server = new Daemon({ port: 19631 })
     await server.start()
 
-    expect(sessionCoordinator.restoreUnfinishedSessions).toHaveBeenCalledTimes(1)
+    expect(listUnfinishedSessions).not.toHaveBeenCalled()
 
     await server.stop()
   })

@@ -545,17 +545,11 @@ describe('task agent lifecycle (real SQLite integration)', () => {
       content: '[@alpha](mention://agent/alpha) resume',
     })
 
-    await vi.waitFor(() => {
-      expect(
-        sessionDb
-          .listSessions(db, { taskId: task.id, agentId: 'alpha' })
-          .filter((session) => session.id !== 'abandoned-alpha'),
-      ).toHaveLength(1)
-    })
     const replacements = sessionDb
       .listSessions(db, { taskId: task.id, agentId: 'alpha' })
       .filter((session) => session.id !== 'abandoned-alpha')
-    expect(replacements).toHaveLength(1)
+    expect(replacements).toHaveLength(0)
+    expect(workerMocks.createRuntimeWorkerSession).not.toHaveBeenCalled()
 
     const committed = events.listTaskEvents(task.id)
     const prompt = firstPrompt.buildFirstPrompt(committed, 'alpha', {
@@ -772,13 +766,12 @@ describe('task agent lifecycle (real SQLite integration)', () => {
       }),
     ])
 
-    await vi.waitFor(() => {
-      expect(
-        sessionDb
-          .listSessions(db, { taskId: task.id, agentId: 'alpha' })
-          .filter((session) => session.ended_at === null),
-      ).toHaveLength(1)
-    })
+    expect(
+      sessionDb
+        .listSessions(db, { taskId: task.id, agentId: 'alpha' })
+        .filter((session) => session.ended_at === null),
+    ).toHaveLength(0)
+    expect(workerMocks.createRuntimeWorkerSession).not.toHaveBeenCalled()
   })
 
   it('enforces one unfinished session per task-agent slot', () => {
@@ -923,18 +916,8 @@ describe('task agent lifecycle (real SQLite integration)', () => {
       author_id: 'boss',
       author_type: 'human',
     })
-    await vi.waitFor(() => {
-      expect(
-        sessionDb
-          .listSessions(db, { taskId: task.id })
-          .filter(
-            (session) =>
-              session.ended_at === null &&
-              session.runtime_session_id !== null &&
-              registry.get(session.id),
-          ),
-      ).toHaveLength(3)
-    })
+    expect(sessionDb.listSessions(db, { taskId: task.id })).toHaveLength(0)
+    expect(createSession).not.toHaveBeenCalled()
     await lifecycle.handleTaskUpdateAgents(ctx, {
       id: task.id,
       changes: [{ action: 'pause_agent', agent_id: 'gamma' }],
@@ -947,12 +930,7 @@ describe('task agent lifecycle (real SQLite integration)', () => {
       content: '允许执行者完成原子交接',
       workflow_action: 'enter-privileged',
     })
-    const pausedGammaSession = sessionDb.listSessions(db, {
-      taskId: task.id,
-      agentId: 'gamma',
-    })[0]
-    expect(pausedGammaSession.ended_at).not.toBeNull()
-    expect(pausedGammaSession.runtime_session_id).toBe('runtime-gamma')
+    expect(sessionDb.listSessions(db, { taskId: task.id })).toHaveLength(0)
     const eventCountBefore = events.listTaskEvents(task.id).length
 
     const result = await lifecycle.handleTaskUpdateAgents(ctx, {
@@ -975,18 +953,8 @@ describe('task agent lifecycle (real SQLite integration)', () => {
       executor_agent_id: 'gamma',
       reviewer_agent_id: 'gamma',
     })
-    const resumedGammaSessions = sessionDb
-      .listSessions(db, { taskId: task.id, agentId: 'gamma' })
-      .filter((session) => session.ended_at === null)
-    expect(resumedGammaSessions).toHaveLength(1)
-    expect(resumedGammaSessions[0].id).toBe(pausedGammaSession.id)
-    expect(registry.get(pausedGammaSession.id)).toBeDefined()
-    expect(createSession).toHaveBeenCalledWith(
-      expect.objectContaining({
-        agentId: 'gamma',
-        runtimeSessionId: 'runtime-gamma',
-      }),
-    )
+    expect(sessionDb.listSessions(db, { taskId: task.id })).toHaveLength(0)
+    expect(createSession).not.toHaveBeenCalled()
     const eventsAfterHandoff = events.listTaskEvents(task.id)
     expect(
       eventsAfterHandoff.slice(eventCountBefore).filter((event) => event.type === 'agents_updated'),
@@ -1057,13 +1025,7 @@ describe('task agent lifecycle (real SQLite integration)', () => {
       author_type: 'human',
     })
 
-    expect(enqueue).not.toHaveBeenCalledWith('session-alpha', expect.anything())
-    expect(enqueue).toHaveBeenCalledWith(
-      'session-beta',
-      expect.objectContaining({
-        type: 'agents_updated',
-      }),
-    )
+    expect(enqueue).not.toHaveBeenCalled()
   })
 
   it('keeps the handoff fact and does not wake the Agent with a technical close error', async () => {
@@ -1122,7 +1084,8 @@ describe('task agent lifecycle (real SQLite integration)', () => {
       executor_agent_id: 'beta',
       reviewer_agent_id: 'beta',
     })
-    expect(sessionDb.getSession(db, 'session-alpha')?.ended_at).not.toBeNull()
+    expect(sessionDb.getSession(db, 'session-alpha')?.ended_at).toBeNull()
+    expect(close).not.toHaveBeenCalled()
     expect(
       events
         .listTaskEvents(task.id)
@@ -1130,13 +1093,12 @@ describe('task agent lifecycle (real SQLite integration)', () => {
     ).toEqual([])
   })
 
-  it('keeps assignment roles and records startup failure through the real session path', async () => {
+  it('keeps assignment roles without starting a local Runtime or product Session', async () => {
     const db = database.getDatabase()
     repos.createRepo(db, { id: 'repo', repo_type: 'local_path', local_path: dir })
     modelProviders.createModelProvider(db, 'test-provider')
     agents.createAgent(db, { id: 'alpha', runtime_type: 'codex', provider_id: 'test-provider' })
-    const task = taskDb.createTask(db, { repo_id: 'repo', title: 'Start failure' })
-    workerMocks.createRuntimeWorkerSession.mockRejectedValue(new Error('runtime spawn exploded'))
+    const task = taskDb.createTask(db, { repo_id: 'repo', title: 'Server-owned execution' })
     const registry = registryInstance.initRegistry({ idleTimeoutMs: 0 })
 
     await lifecycle.handleTaskUpdateAgents({ registry, requestId: 'integration' } as any, {
@@ -1146,58 +1108,18 @@ describe('task agent lifecycle (real SQLite integration)', () => {
       author_type: 'human',
     })
 
-    await vi.waitFor(() => {
-      expect(
-        events
-          .listTaskEvents(task.id)
-          .some(
-            (event) =>
-              event.type === 'comment' &&
-              event.author_type === 'system' &&
-              event.content.includes('runtime spawn exploded'),
-          ),
-      ).toBe(true)
-    })
     expect(taskDb.getTask(db, task.id)).toMatchObject({
       agent_ids: ['alpha'],
       executor_agent_id: 'alpha',
       reviewer_agent_id: 'alpha',
     })
-    expect(sessionDb.listSessions(db, { taskId: task.id })[0]).toMatchObject({
-      agent_id: 'alpha',
-      ended_reason: 'failed',
-    })
-
-    workerMocks.createRuntimeWorkerSession.mockImplementation(
-      async (options: { sessionId: string }) => {
-        const messageStorePath = join(dir, `${options.sessionId}.sqlite`)
-        new SessionMessageWriter(options.sessionId, messageStorePath).close()
-        return {
-          handle: {
-            runtimeSessionId: 'runtime-alpha',
-            prompt: vi.fn().mockResolvedValue({ disposition: 'started-turn' }),
-            interrupt: vi.fn().mockResolvedValue(undefined),
-            close: vi.fn().mockResolvedValue(undefined),
-          },
-          messageStorePath,
-          activate: vi.fn().mockResolvedValue(undefined),
-          abort: vi.fn().mockResolvedValue(undefined),
-          warnings: [],
-        }
-      },
-    )
-    const eventCountBeforeRetry = events.listTaskEvents(task.id).length
-
-    await lifecycle.handleTaskUpdateAgents({ registry, requestId: 'integration' } as any, {
-      id: task.id,
-      changes: [{ action: 'assign_agent', agent_id: 'alpha' }],
-      author_id: 'boss',
-      author_type: 'human',
-    })
-
-    expect(events.listTaskEvents(task.id)).toHaveLength(eventCountBeforeRetry)
-    expect(sessionDb.listSessions(db, { taskId: task.id })[0]?.ended_at).toBeNull()
-    expect(registry.get(sessionDb.listSessions(db, { taskId: task.id })[0].id)).toBeDefined()
+    expect(sessionDb.listSessions(db, { taskId: task.id })).toHaveLength(0)
+    expect(workerMocks.createRuntimeWorkerSession).not.toHaveBeenCalled()
+    expect(
+      events
+        .listTaskEvents(task.id)
+        .filter((event) => event.type === 'comment' && event.author_type === 'system'),
+    ).toEqual([])
   })
 
   it('reopen preserves roles and history while pausing every active member without opening sessions', async () => {
@@ -1260,6 +1182,6 @@ describe('task agent lifecycle (real SQLite integration)', () => {
       privileged_mode: false,
     })
     expect(events.listTaskEvents(task.id)).toHaveLength(historyCount + 2)
-    expect(registry.close).toHaveBeenCalledTimes(2)
+    expect(registry.close).not.toHaveBeenCalled()
   })
 })

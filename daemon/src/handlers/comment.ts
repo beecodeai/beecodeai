@@ -31,7 +31,6 @@ import { isExternalAgent } from '../services/external-agent'
 import { deliverMessageToExternalAgents } from '../services/external-agent-delivery'
 import { ensureReferencedRepos } from '../services/referenced-repo-cloner'
 import { type PlannedAgentUpdate, planAgentChanges } from '../services/task-agent-changes'
-import { getTaskSessionCoordinator } from '../services/task-session-coordinator'
 import { assertTaskStorageCanCreate } from '../services/task-storage-capacity'
 import {
   getEffectiveWorkflowStage,
@@ -66,17 +65,8 @@ export const handleCommentList: RpcHandler = async (_ctx, rawParams) => {
   )
 }
 
-function coordinateCommentEvents(registry: SessionRegistry, events: TaskEvent[]): void {
-  const sessionSync = getTaskSessionCoordinator(registry).onTaskEventsCommitted(events)
+function coordinateCommentEvents(_registry: SessionRegistry, events: TaskEvent[]): void {
   for (const event of events) broadcastTaskEvent(event)
-  void sessionSync.catch((error) => {
-    console.error(
-      `[comment] Failed to coordinate committed events ` +
-        `(task_ids=${[...new Set(events.map((event) => event.task_id))].join(',')}, ` +
-        `event_types=${events.map((event) => event.type).join(',')}):`,
-      error,
-    )
-  })
 }
 
 export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {

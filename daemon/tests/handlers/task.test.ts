@@ -934,9 +934,7 @@ describe('handleTaskClose', () => {
       author_task_id: 'test-task-1',
       author_type: 'agent',
     })
-    expect(sessionCoordinator.onTaskEventsCommitted).toHaveBeenCalledWith([
-      expect.objectContaining({ type: 'task_closed' }),
-    ])
+    expect(sessionCoordinator.onTaskEventsCommitted).not.toHaveBeenCalled()
   })
 
   it('closes DB ended_at for sessions not in registry via closeSessionIfNull fallback', async () => {
@@ -959,9 +957,7 @@ describe('handleTaskClose', () => {
       author_task_id: 'test-task-1',
       author_type: 'agent',
     })
-    expect(sessionCoordinator.onTaskEventsCommitted).toHaveBeenCalledWith([
-      expect.objectContaining({ type: 'task_closed' }),
-    ])
+    expect(sessionCoordinator.onTaskEventsCommitted).not.toHaveBeenCalled()
   })
 })
 

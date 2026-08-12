@@ -53,6 +53,16 @@ export class SessionRegistry {
   ) => void
   private readonly onSessionClosed?: (sessionId: string, info: SessionCloseInfo) => void
   private readonly onStatusChange?: (sessionId: string, newStatus: SessionEntryStatus) => void
+  private readonly statusListeners = new Set<
+    (sessionId: string, status: SessionEntryStatus) => void
+  >()
+  private readonly closedListeners = new Set<(sessionId: string, info: SessionCloseInfo) => void>()
+  private readonly deadListeners = new Set<
+    (sessionId: string, error: { code: string; message: string }) => void
+  >()
+  private readonly turnErrorListeners = new Set<
+    (sessionId: string, error: { code: string; message: string }) => void
+  >()
   private readonly projectedLifecycleListeners = new Set<
     (event: ProjectedSessionLifecycleEvent) => void
   >()
@@ -77,6 +87,50 @@ export class SessionRegistry {
 
   get(sessionId: string): SessionEntry | undefined {
     return this.entries.get(sessionId)
+  }
+
+  subscribeStatus(listener: (sessionId: string, status: SessionEntryStatus) => void): () => void {
+    this.statusListeners.add(listener)
+    return () => this.statusListeners.delete(listener)
+  }
+
+  subscribeClosed(listener: (sessionId: string, info: SessionCloseInfo) => void): () => void {
+    this.closedListeners.add(listener)
+    return () => this.closedListeners.delete(listener)
+  }
+
+  subscribeTurnError(
+    listener: (sessionId: string, error: { code: string; message: string }) => void,
+  ): () => void {
+    this.turnErrorListeners.add(listener)
+    return () => this.turnErrorListeners.delete(listener)
+  }
+
+  subscribeDead(
+    listener: (sessionId: string, error: { code: string; message: string }) => void,
+  ): () => void {
+    this.deadListeners.add(listener)
+    return () => this.deadListeners.delete(listener)
+  }
+
+  private publishStatus(sessionId: string, status: SessionEntryStatus): void {
+    this.onStatusChange?.(sessionId, status)
+    for (const listener of this.statusListeners) listener(sessionId, status)
+  }
+
+  private publishClosed(sessionId: string, info: SessionCloseInfo): void {
+    this.onSessionClosed?.(sessionId, info)
+    for (const listener of this.closedListeners) listener(sessionId, info)
+  }
+
+  private publishDead(sessionId: string, error: { code: string; message: string }): void {
+    this.onSessionDead?.(sessionId, error)
+    for (const listener of this.deadListeners) listener(sessionId, error)
+  }
+
+  private publishTurnError(sessionId: string, error: { code: string; message: string }): void {
+    this.onTurnError?.(sessionId, error)
+    for (const listener of this.turnErrorListeners) listener(sessionId, error)
   }
 
   subscribeProjectedLifecycle(
@@ -152,6 +206,22 @@ export class SessionRegistry {
     if (!entry) return
     if (entry.status !== 'preparing' && entry.status !== 'opening') {
       throw new RpcError('InvalidParams', `Session ${sessionId} is already active`)
+    }
+    this.idleTimers.cancel(sessionId)
+    this.cancelPromptDriver(sessionId)
+    entry.turnQueue?.close()
+    this.releaseMessageResources(entry)
+    entry.buffer.markCompleted()
+    this.entries.delete(sessionId)
+    this.buffers.remove(sessionId)
+  }
+
+  /** Remove a managed Worker entry whose setup failed after Registry publication. */
+  discardWorkerSetupSession(sessionId: string): void {
+    const entry = this.entries.get(sessionId)
+    if (!entry) return
+    if (!this.isManagedWorker(entry)) {
+      throw new RpcError('InvalidParams', `Session ${sessionId} is not a managed Worker session`)
     }
     this.idleTimers.cancel(sessionId)
     this.cancelPromptDriver(sessionId)
@@ -248,7 +318,7 @@ export class SessionRegistry {
     }
     entry.status = 'idle'
     this.scheduleIdleCheck(entry.sessionId)
-    this.onStatusChange?.(entry.sessionId, entry.status)
+    this.publishStatus(entry.sessionId, entry.status)
     return entry
   }
 
@@ -274,7 +344,7 @@ export class SessionRegistry {
   private failWorkerSessionWithCode(sessionId: string, error: unknown, code: string): void {
     const message = this.releaseFailedWorkerSession(sessionId, error)
     if (message !== undefined) {
-      this.onSessionDead?.(sessionId, { code, message })
+      this.publishDead(sessionId, { code, message })
     }
   }
 
@@ -349,7 +419,7 @@ export class SessionRegistry {
       entry.status = 'idle'
     }
     this.scheduleIdleCheck(args.sessionId)
-    this.onStatusChange?.(args.sessionId, entry.status)
+    this.publishStatus(args.sessionId, entry.status)
     return entry
   }
 
@@ -378,7 +448,7 @@ export class SessionRegistry {
     const entry = this.entries.get(sessionId)
     if (!entry || entry.status === 'closing') return false
     entry.status = 'closing'
-    this.onStatusChange?.(sessionId, 'closing')
+    this.publishStatus(sessionId, 'closing')
     this.idleTimers.cancel(sessionId)
     this.cancelPromptDriver(sessionId)
     entry.turnQueue?.close()
@@ -392,7 +462,13 @@ export class SessionRegistry {
     const entry = this.entries.get(sessionId)
     if (!entry) return Promise.resolve(undefined)
     if (!entry.closePromise) {
-      entry.closePromise = this.performClose(entry, sessionId, terminalDetails)
+      const attempt = this.performClose(entry, sessionId, terminalDetails)
+      entry.closePromise = attempt
+      void attempt.catch(() => {
+        if (this.entries.get(sessionId) === entry && entry.closePromise === attempt) {
+          entry.closePromise = undefined
+        }
+      })
     }
     return entry.closePromise
   }
@@ -431,6 +507,9 @@ export class SessionRegistry {
 
     if (this.isManagedWorker(entry) && !entry.messageWriter) {
       if (runtimeCloseError !== undefined) {
+        // Worker shutdown owns kill/reap/scope cleanup even when its close RPC
+        // fails. The process is no longer retryable, so release the Registry
+        // entry and expose a failed terminal instead of retaining a dead handle.
         this.failWorkerSessionWithCode(sessionId, runtimeCloseError, 'RUNTIME_WORKER_CLOSE_FAILED')
         throw runtimeCloseError
       }
@@ -444,9 +523,11 @@ export class SessionRegistry {
       console.log(
         `[session-registry] closed session=${sessionId} cause=${closeInfo.closeCause} status=${closeInfo.status} lastActiveAt=${closeInfo.lastActiveAt} lastTurnAt=${closeInfo.lastTurnAt ?? 'none'} lastRuntimeOutputAt=${closeInfo.lastRuntimeOutputAt}`,
       )
-      this.onSessionClosed?.(sessionId, closeInfo)
+      this.publishClosed(sessionId, closeInfo)
       return cleanupOutcome
     }
+
+    if (runtimeCloseError !== undefined) throw runtimeCloseError
 
     // terminal 是已提交 control fact；projector 负责内部清理与 terminal wire。
     const timestamp = Date.now()
@@ -504,7 +585,7 @@ export class SessionRegistry {
     console.log(
       `[session-registry] closed session=${sessionId} cause=${closeInfo.closeCause} status=${closeInfo.status} lastActiveAt=${closeInfo.lastActiveAt} lastTurnAt=${closeInfo.lastTurnAt ?? 'none'} lastRuntimeOutputAt=${closeInfo.lastRuntimeOutputAt}`,
     )
-    this.onSessionClosed?.(sessionId, closeInfo)
+    this.publishClosed(sessionId, closeInfo)
     return cleanupOutcome
   }
 
@@ -581,7 +662,7 @@ export class SessionRegistry {
     }
     entry.lastActiveAt = this.now()
     this.scheduleIdleCheck(sessionId)
-    this.onStatusChange?.(sessionId, entry.status)
+    this.publishStatus(sessionId, entry.status)
   }
 
   /** 注册 prompt driver handle，供生命周期管理 */
@@ -663,7 +744,7 @@ export class SessionRegistry {
       this.buffers.remove(sessionId)
     }
 
-    this.onStatusChange?.(sessionId, 'closing')
+    this.publishStatus(sessionId, 'closing')
 
     // Close session (best-effort)
     void entry.session.close().catch((closeError) => {
@@ -684,7 +765,7 @@ export class SessionRegistry {
     this.promptDrivers.delete(sessionId)
 
     // Notify upper layer — DB cleanup + WS broadcast
-    this.onSessionDead?.(sessionId, {
+    this.publishDead(sessionId, {
       code: 'SESSION_FAILED',
       message: reason,
     })
@@ -733,7 +814,7 @@ export class SessionRegistry {
     }
     this.entries.delete(entry.sessionId)
     this.buffers.remove(entry.sessionId)
-    this.onSessionDead?.(entry.sessionId, {
+    this.publishDead(entry.sessionId, {
       code: 'MESSAGE_PROJECTION_FAILED',
       message,
     })
@@ -754,9 +835,12 @@ export class SessionRegistry {
       releaseMessageResources: (entry: SessionEntry) => this.releaseMessageResources(entry),
       onMessageStoreError: (entry: SessionEntry, error: unknown) =>
         this.failProjection(entry, error),
-      onSessionDead: this.onSessionDead,
-      onTurnError: this.onTurnError,
-      onStatusChange: this.onStatusChange,
+      onSessionDead: (sessionId: string, error: { code: string; message: string }) =>
+        this.publishDead(sessionId, error),
+      onTurnError: (sessionId: string, error: { code: string; message: string }) =>
+        this.publishTurnError(sessionId, error),
+      onStatusChange: (sessionId: string, status: SessionEntryStatus) =>
+        this.publishStatus(sessionId, status),
       scheduleIdleTimer: (sessionId: string) => this.scheduleIdleCheck(sessionId),
       onProjectedLifecycle: (event: ProjectedSessionLifecycleEvent) => {
         for (const listener of this.projectedLifecycleListeners) {

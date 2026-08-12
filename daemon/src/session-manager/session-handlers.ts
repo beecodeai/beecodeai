@@ -1,0 +1,35 @@
+import { z } from 'zod'
+import { parseInbound } from '../api-helpers'
+import type { RpcHandler } from '../rpc'
+import type { SessionManager } from './session-manager'
+
+const id = z
+  .string()
+  .min(1)
+  .max(256)
+  .refine((value) => value.trim().length > 0)
+const ensureSchema = z.object({ session_id: id, task_id: id, agent_id: id }).strict()
+const stopSchema = z.object({ session_id: id, reason: z.string().min(1).max(256) }).strict()
+const statusSchema = z
+  .object({ session_ids: z.array(id).max(1_000).optional() })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.session_ids && new Set(value.session_ids).size !== value.session_ids.length)
+      ctx.addIssue({ code: 'custom', path: ['session_ids'], message: 'duplicate session ID' })
+  })
+
+export function createDaemonSessionHandlers(manager: SessionManager): {
+  ensure: RpcHandler
+  stop: RpcHandler
+  status: RpcHandler
+} {
+  return {
+    ensure: async (_ctx, raw) =>
+      manager.ensure(parseInbound('daemon/session/ensure', ensureSchema, raw)),
+    stop: async (_ctx, raw) => manager.stop(parseInbound('daemon/session/stop', stopSchema, raw)),
+    status: async (_ctx, raw) => {
+      const params = parseInbound('daemon/session/status', statusSchema, raw)
+      return manager.status(params.session_ids ?? manager.listSessionIds())
+    },
+  }
+}

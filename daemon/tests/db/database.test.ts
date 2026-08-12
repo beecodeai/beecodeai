@@ -90,7 +90,7 @@ describe('database initialization', () => {
     rmSync(tmpDir, { recursive: true, force: true })
   })
 
-  it('新库：从空文件初始化，建出全部 12 张业务表', () => {
+  it('新库：从空文件初始化，建出全部 13 张业务表', () => {
     const db = databaseModule.getDatabase()
     const sqlite = db.$client as unknown as Database.Database
     expect(readTableNames(sqlite)).toEqual([
@@ -102,6 +102,7 @@ describe('database initialization', () => {
       'model_providers',
       'pull_requests',
       'repos',
+      'session_checkpoints',
       'sessions',
       'stages',
       'task_events',

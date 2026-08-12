@@ -282,10 +282,8 @@ describe('handleCommentCreate', () => {
       }),
     ).resolves.toMatchObject({ task_id: 'repo1_1', content: 'Hello' })
 
-    expect(consoleError).toHaveBeenCalledWith(
-      '[comment] Failed to coordinate committed events (task_ids=repo1_1, event_types=comment):',
-      expect.any(Error),
-    )
+    expect(consoleError).not.toHaveBeenCalled()
+    expect(sessionCoordinator.onTaskEventsCommitted).not.toHaveBeenCalled()
     expect(writeSystemComment).not.toHaveBeenCalled()
     consoleError.mockRestore()
   })
@@ -372,7 +370,7 @@ describe('handleCommentCreate', () => {
     expect(handleTaskEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'comment' }))
     expect(handleTaskEventSync).toHaveBeenCalledTimes(1)
     expect(broadcastTaskEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'comment' }))
-    expect(sessionCoordinator.onTaskEventsCommitted).toHaveBeenCalledTimes(1)
+    expect(sessionCoordinator.onTaskEventsCommitted).not.toHaveBeenCalled()
   })
 
   it('task not found → TaskNotFound', async () => {
@@ -546,7 +544,7 @@ describe('handleCommentCreate', () => {
         agent_id: 'agent-a',
       })
 
-      expect(sessionCoordinator.onTaskEventsCommitted).toHaveBeenCalledTimes(1)
+      expect(sessionCoordinator.onTaskEventsCommitted).not.toHaveBeenCalled()
     })
 
     it('does not assign already assigned agents', async () => {
@@ -593,7 +591,7 @@ describe('handleCommentCreate', () => {
         agent_id: 'agent2',
       })
 
-      expect(sessionCoordinator.onTaskEventsCommitted).toHaveBeenCalledTimes(1)
+      expect(sessionCoordinator.onTaskEventsCommitted).not.toHaveBeenCalled()
     })
 
     it('Boss @ paused agent with abandoned-only sessions → creates new session', async () => {
@@ -622,7 +620,7 @@ describe('handleCommentCreate', () => {
         to_status: 'active',
       })
 
-      expect(sessionCoordinator.onTaskEventsCommitted).toHaveBeenCalledTimes(1)
+      expect(sessionCoordinator.onTaskEventsCommitted).not.toHaveBeenCalled()
     })
 
     it('no mentions in content → no agents_updated event', async () => {
@@ -700,7 +698,7 @@ describe('handleCommentCreate', () => {
         action: 'assign_agent',
         agent_id: 'agent-a',
       })
-      expect(sessionCoordinator.onTaskEventsCommitted).toHaveBeenCalledTimes(1)
+      expect(sessionCoordinator.onTaskEventsCommitted).not.toHaveBeenCalled()
     })
 
     it('ignores non-existent agent with warning log', async () => {
@@ -784,7 +782,7 @@ describe('handleCommentCreate', () => {
         action: 'assign_agent',
         agent_id: 'agent-real',
       })
-      expect(sessionCoordinator.onTaskEventsCommitted).toHaveBeenCalledTimes(1)
+      expect(sessionCoordinator.onTaskEventsCommitted).not.toHaveBeenCalled()
     })
   })
 
@@ -824,7 +822,7 @@ describe('handleCommentCreate', () => {
           ],
         }),
       )
-      expect(sessionCoordinator.onTaskEventsCommitted).toHaveBeenCalledTimes(1)
+      expect(sessionCoordinator.onTaskEventsCommitted).not.toHaveBeenCalled()
     })
 
     it('Agent @ paused agent → does NOT wake (paused is protected)', async () => {
@@ -873,7 +871,7 @@ describe('handleCommentCreate', () => {
           changes: expect.arrayContaining([{ action: 'assign_agent', agent_id: 'agent-new' }]),
         }),
       )
-      expect(sessionCoordinator.onTaskEventsCommitted).toHaveBeenCalled()
+      expect(sessionCoordinator.onTaskEventsCommitted).not.toHaveBeenCalled()
     })
 
     it('Boss @ new agent → assigns (same as existing behavior)', async () => {
@@ -897,7 +895,7 @@ describe('handleCommentCreate', () => {
           changes: expect.arrayContaining([{ action: 'assign_agent', agent_id: 'agent-new' }]),
         }),
       )
-      expect(sessionCoordinator.onTaskEventsCommitted).toHaveBeenCalled()
+      expect(sessionCoordinator.onTaskEventsCommitted).not.toHaveBeenCalled()
     })
   })
 

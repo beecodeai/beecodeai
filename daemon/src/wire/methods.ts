@@ -75,6 +75,9 @@ export const Methods = {
     abandon: 'session/abandon',
     getContextUsage: 'session/getContextUsage',
     gitStatus: 'session/gitStatus',
+    ensure: 'daemon/session/ensure',
+    stop: 'daemon/session/stop',
+    status: 'daemon/session/status',
   },
   collection: {
     list: 'collection/list',

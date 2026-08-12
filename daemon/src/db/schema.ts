@@ -232,6 +232,21 @@ export const stages = sqliteTable('stages', {
   updatedAt: integer('updated_at').notNull(),
 })
 
+export const sessionCheckpoints = sqliteTable(
+  'session_checkpoints',
+  {
+    sessionId: text('session_id').primaryKey(),
+    runtimeSessionId: text('runtime_session_id'),
+    lastConsumedEventId: integer('last_consumed_event_id').notNull().default(0),
+  },
+  (table) => [
+    check(
+      'session_checkpoints_last_consumed_event_id_nonnegative',
+      sql`${table.lastConsumedEventId} >= 0`,
+    ),
+  ],
+)
+
 export const sessions = sqliteTable(
   'sessions',
   {

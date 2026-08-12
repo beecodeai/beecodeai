@@ -78,7 +78,7 @@ describe('auto follow-up scheduler with SQLite', () => {
     await runAutoFollowUpOnce(ctx, 500)
     events = listTaskEvents(created.id)
     expect(events).toHaveLength(2)
-    expect(coordinator.onTaskEventsCommitted).toHaveBeenCalledTimes(2)
+    expect(coordinator.onTaskEventsCommitted).not.toHaveBeenCalled()
     expect(sqlite.prepare('SELECT COUNT(*) AS count FROM tasks').get()).toEqual({ count: 1 })
   })
 })

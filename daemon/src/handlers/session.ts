@@ -16,7 +16,7 @@ import { existsSync } from 'node:fs'
 import { isAbsolute, relative, sep } from 'node:path'
 import { parseInbound } from '../api-helpers'
 import { getDatabase } from '../db/database'
-import { getSession, listSessions } from '../db/sessions'
+import { abandonSession, closeSessionIfNull, getSession, listSessions } from '../db/sessions'
 import type { RpcHandler } from '../rpc'
 import { RpcError } from '../rpc'
 import {
@@ -36,7 +36,6 @@ import {
 } from '../schemas/wire-outbound/sessions'
 import { deriveSessionStatus, toSessionRowOut } from '../services/session-status'
 import { taskWorkdir } from '../services/task-paths'
-import { getTaskSessionCoordinator } from '../services/task-session-coordinator'
 import { getGitStatus } from './git-status'
 
 // ============================================================================
@@ -168,7 +167,7 @@ export const handleSessionClose: RpcHandler = async (ctx, rawParams) => {
     throw new RpcError('SessionNotFound', 'Session 不存在')
   }
 
-  const updated = await getTaskSessionCoordinator(ctx.registry).stopSession(params.id, 'close')
+  const updated = closeSessionIfNull(db, params.id) ?? getSession(db, params.id)
   if (!updated) {
     throw new RpcError('SessionUpdateFailed', '更新 Session 状态失败')
   }
@@ -189,7 +188,7 @@ export const handleSessionAbandon: RpcHandler = async (ctx, rawParams) => {
     throw new RpcError('SessionNotFound', 'Session 不存在')
   }
 
-  const updated = await getTaskSessionCoordinator(ctx.registry).stopSession(params.id, 'abandon')
+  const updated = abandonSession(db, params.id)
   if (!updated) {
     throw new RpcError('SessionUpdateFailed', '更新 Session 状态失败')
   }
