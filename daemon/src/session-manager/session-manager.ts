@@ -30,6 +30,7 @@ interface SessionEntry extends EnsureSessionRequest {
   background: Promise<void>
   stopPromise: Promise<{ status: 'stopped' }> | null
   abort: AbortController
+  stoppingTerminal: 'ended' | 'failed' | null
   terminal: null | {
     last_status: 'ended' | 'failed'
     ended_at: number
@@ -79,6 +80,7 @@ export class SessionManager {
       runtime: null,
       background: Promise.resolve(),
       stopPromise: null,
+      stoppingTerminal: null,
       terminal: null,
       abort,
     }
@@ -125,19 +127,14 @@ export class SessionManager {
 
   async failRuntime(sessionId: string): Promise<void> {
     const entry = this.entries.get(sessionId)
-    if (!entry || entry.state === 'terminal' || entry.state === 'stopping') return
+    if (!entry || entry.state === 'terminal') return
+    if (entry.state === 'stopping' && entry.stoppingTerminal !== 'failed') return
     entry.state = 'stopping'
+    entry.stoppingTerminal = 'failed'
     entry.abort.abort()
     await entry.background
     if (entry.runtime) await entry.runtime.close('runtime_failed')
-    entry.runtime = null
-    entry.state = 'terminal'
-    entry.terminal = {
-      last_status: 'failed',
-      ended_at: this.now(),
-      ended_reason: 'runtime_failed',
-    }
-    this.onStatusChanged(sessionId, 'failed')
+    this.publishTerminal(entry, 'failed', 'runtime_failed')
   }
 
   status(sessionIds: string[]): {
@@ -230,15 +227,19 @@ export class SessionManager {
       reason === 'computer_deleted' || reason === 'daemon_shutdown' ? reason : 'stopped'
     await entry.background
     if (entry.runtime) await entry.runtime.close(reason)
+    if (entry.stoppingTerminal === 'failed') {
+      this.publishTerminal(entry, 'failed', 'runtime_failed')
+    } else {
+      this.publishTerminal(entry, 'ended', endedReason)
+    }
+    return { status: 'stopped' }
+  }
+
+  private publishTerminal(entry: SessionEntry, status: 'ended' | 'failed', reason: string): void {
     entry.runtime = null
     entry.state = 'terminal'
-    entry.terminal = {
-      last_status: 'ended',
-      ended_at: this.now(),
-      ended_reason: endedReason,
-    }
-    this.onStatusChanged(entry.session_id, 'ended')
-    return { status: 'stopped' }
+    entry.terminal = { last_status: status, ended_at: this.now(), ended_reason: reason }
+    this.onStatusChanged(entry.session_id, status)
   }
 
   private assertSameRelationship(entry: SessionEntry, request: EnsureSessionRequest): void {

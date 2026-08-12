@@ -208,6 +208,41 @@ describe('SessionManager runtime observations', () => {
     })
   })
 
+  it('retains failed terminal intent when Runtime close must be retried through stop', async () => {
+    const close = vi
+      .fn<() => Promise<void>>()
+      .mockRejectedValueOnce(new Error('close transport failed'))
+      .mockResolvedValueOnce(undefined)
+    const manager = new SessionManager({
+      prepare: async () => ({ status: () => 'idle' as const, close }),
+      now: () => 456,
+    })
+    await manager.ensure({ session_id: 'failed', task_id: 't1', agent_id: 'a1' })
+    await manager.waitForBackground('failed')
+
+    await expect(manager.failRuntime('failed')).rejects.toThrow('close transport failed')
+    expect(manager.status(['failed']).sessions[0]).toEqual({
+      session_id: 'failed',
+      runtime_present: true,
+      last_status: 'idle',
+    })
+    await expect(
+      manager.ensure({ session_id: 'failed', task_id: 't1', agent_id: 'a1' }),
+    ).rejects.toMatchObject({ code: 'SessionUnavailable' })
+
+    await expect(manager.stop({ session_id: 'failed', reason: 'manual' })).resolves.toEqual({
+      status: 'stopped',
+    })
+    expect(close).toHaveBeenNthCalledWith(2, 'manual')
+    expect(manager.status(['failed']).sessions[0]).toMatchObject({
+      runtime_present: false,
+      last_status: 'failed',
+      ended_reason: 'runtime_failed',
+    })
+    manager.acknowledgeStatus('failed', 'failed')
+    expect(manager.status(['failed']).sessions[0].last_status).toBe('not_running')
+  })
+
   it.each([
     'computer_deleted',
     'daemon_shutdown',

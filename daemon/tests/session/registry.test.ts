@@ -217,6 +217,24 @@ describe('SessionRegistry (Route S)', () => {
     )
   })
 
+  it('retries a failed Runtime close while retaining the registered entry', async () => {
+    const close = vi
+      .fn<() => Promise<void>>()
+      .mockRejectedValueOnce(new Error('close transport failed'))
+      .mockResolvedValueOnce(undefined)
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    registry.openSession({
+      sessionId: 's1',
+      runtimeSession: makeMockRuntimeSession({ close }),
+    })
+
+    await expect(registry.close('s1')).rejects.toThrow('close transport failed')
+    expect(registry.get('s1')).toBeDefined()
+    await expect(registry.close('s1')).resolves.toBeUndefined()
+    expect(close).toHaveBeenCalledTimes(2)
+    expect(registry.get('s1')).toBeUndefined()
+  })
+
   it('close on unknown session is a no-op', async () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     await expect(registry.close('unknown')).resolves.toBeUndefined()

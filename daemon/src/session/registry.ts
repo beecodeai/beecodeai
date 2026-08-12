@@ -462,7 +462,13 @@ export class SessionRegistry {
     const entry = this.entries.get(sessionId)
     if (!entry) return Promise.resolve(undefined)
     if (!entry.closePromise) {
-      entry.closePromise = this.performClose(entry, sessionId, terminalDetails)
+      const attempt = this.performClose(entry, sessionId, terminalDetails)
+      entry.closePromise = attempt
+      void attempt.catch(() => {
+        if (this.entries.get(sessionId) === entry && entry.closePromise === attempt) {
+          entry.closePromise = undefined
+        }
+      })
     }
     return entry.closePromise
   }
@@ -501,7 +507,8 @@ export class SessionRegistry {
 
     if (this.isManagedWorker(entry) && !entry.messageWriter) {
       if (runtimeCloseError !== undefined) {
-        this.failWorkerSessionWithCode(sessionId, runtimeCloseError, 'RUNTIME_WORKER_CLOSE_FAILED')
+        // A close transport failure is not a terminal fact. Keep the managed
+        // entry registered so the same irreversible close gate can retry.
         throw runtimeCloseError
       }
       if (this.entries.has(sessionId)) {
@@ -517,6 +524,8 @@ export class SessionRegistry {
       this.publishClosed(sessionId, closeInfo)
       return cleanupOutcome
     }
+
+    if (runtimeCloseError !== undefined) throw runtimeCloseError
 
     // terminal 是已提交 control fact；projector 负责内部清理与 terminal wire。
     const timestamp = Date.now()
