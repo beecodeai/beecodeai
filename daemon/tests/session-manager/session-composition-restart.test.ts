@@ -369,14 +369,16 @@ describe('Session composition restart boundary', () => {
     db.run(
       `CREATE TRIGGER reject_fresh_reset BEFORE UPDATE OF runtime_session_id ON session_checkpoints WHEN NEW.runtime_session_id IS NULL BEGIN SELECT RAISE(ABORT, 'RESET_CANARY'); END`,
     )
-    vi.stubGlobal('fetch', strictCompositionFetch(validContext(dir)))
+    const fetch = strictCompositionFetch(validContext(dir))
+    vi.stubGlobal('fetch', fetch)
     const createWorker = vi.fn()
+    const materialize = vi.fn()
     const rollback = vi.fn(async () => undefined)
     const built = createSessionComposition({
       db,
       registry: new SessionRegistry({ idleTimeoutMs: 0 }),
       getComputerConfig: configuredComputer,
-      materialize: vi.fn(),
+      materialize,
       rollback,
       credentialRoot: join(dir, 'credentials'),
       createWorker,
@@ -384,8 +386,14 @@ describe('Session composition restart boundary', () => {
     })
     await built.manager.ensure({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
     await built.manager.waitForBackground('s1')
+    expect(
+      fetch.mock.calls.filter(([input]) =>
+        /execution-context|get|credential\/materialize|provider\/materialize/.test(String(input)),
+      ),
+    ).toEqual([])
+    expect(materialize).not.toHaveBeenCalled()
     expect(createWorker).not.toHaveBeenCalled()
-    expect(rollback).toHaveBeenCalledWith('s1')
+    expect(rollback).not.toHaveBeenCalled()
     expect(checkpoints.getSessionCheckpoint(db, 's1')).toEqual({
       session_id: 's1',
       runtime_session_id: 'stale-runtime',

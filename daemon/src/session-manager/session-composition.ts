@@ -93,15 +93,15 @@ export function createSessionComposition(options: SessionCompositionOptions): {
   const manager = new SessionManager({
     prepare: createSessionPrepare({
       server,
+      preflight: (request) => resumableRuntimeId(options, request.session_id, request.task_id),
       materialize: options.materialize,
       rollback: options.rollback,
-      openRuntime: async (request, materialization, signal) => {
+      openRuntime: async (request, materialization, signal, runtimeSessionId) => {
         const guard = getResourceGuard()
         const workdir = await (options.prepareWorkdir ?? prepareExecutionWorkdir)(
           materialization.context,
         )
         if (signal.aborted) throw new DOMException('Session preparation aborted', 'AbortError')
-        const runtimeSessionId = resumableRuntimeId(options, request.session_id, request.task_id)
         return openManagedRuntime({
           registry: options.registry,
           createWorker: options.createWorker ?? createRuntimeWorkerSession,

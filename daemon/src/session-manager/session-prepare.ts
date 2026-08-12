@@ -12,7 +12,8 @@ export interface SessionMaterialization {
   provider: ProviderMaterialization
 }
 
-export interface SessionPrepareOptions {
+export interface SessionPrepareOptions<TPreflight = void> {
+  preflight?(request: EnsureSessionRequest, signal: AbortSignal): Promise<TPreflight> | TPreflight
   server: Pick<
     SessionServerClient,
     'getExecutionContext' | 'materializeCredential' | 'materializeProvider'
@@ -27,6 +28,7 @@ export interface SessionPrepareOptions {
     request: EnsureSessionRequest,
     materialization: SessionMaterialization,
     signal: AbortSignal,
+    preflight: TPreflight,
   ): Promise<PreparedRuntime>
 }
 
@@ -34,12 +36,14 @@ function throwIfAborted(signal: AbortSignal): void {
   if (signal.aborted) throw new DOMException('Session preparation aborted', 'AbortError')
 }
 
-export function createSessionPrepare(
-  options: SessionPrepareOptions,
+export function createSessionPrepare<TPreflight = void>(
+  options: SessionPrepareOptions<TPreflight>,
 ): (request: EnsureSessionRequest, signal: AbortSignal) => Promise<PreparedRuntime> {
   return async (request, signal) => {
     let materializationStarted = false
     try {
+      throwIfAborted(signal)
+      const preflight = options.preflight ? await options.preflight(request, signal) : undefined
       throwIfAborted(signal)
       const context = await options.server.getExecutionContext(request)
       throwIfAborted(signal)
@@ -62,7 +66,12 @@ export function createSessionPrepare(
         context.agent.provider_id,
       )
       throwIfAborted(signal)
-      return await options.openRuntime(request, { context, credentials, provider }, signal)
+      return await options.openRuntime(
+        request,
+        { context, credentials, provider },
+        signal,
+        preflight as TPreflight,
+      )
     } catch (error) {
       if (!materializationStarted) throw error
       try {
