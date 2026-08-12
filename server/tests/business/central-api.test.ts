@@ -318,3 +318,134 @@ describe('center secrets, workflow, context, and attachments', () => {
     )
   })
 })
+
+describe('error mapping and boundary guards', () => {
+  it('maps every BPR 3 business error code to its stable HTTP status', async () => {
+    const errors = await import('../../src/errors.js')
+    const expected: Record<string, number> = {
+      ObjectNotFound: 404,
+      ComputerNotFound: 404,
+      SessionNotFound: 404,
+      PermissionDenied: 403,
+      ObjectInUse: 409,
+      ImmutableField: 409,
+      ComputerDeleted: 409,
+      RepoComputerMismatch: 409,
+      AttachmentNotReady: 409,
+      AttachmentReferenceMismatch: 409,
+      ObjectAlreadyExists: 409,
+      InvalidWorkflowTransition: 409,
+    }
+    for (const [code, status] of Object.entries(expected))
+      expect(errors.errorCodeToHttpStatus(code as never)).toBe(status)
+  })
+
+  it('keeps all BPR 4+ routes unregistered', async () => {
+    for (const method of [
+      'computer/delete',
+      'computer/register',
+      'computer/status',
+      'session/list',
+      'session/get',
+      'session/close',
+      'daemon/session/ensure',
+      'pull-request/view',
+      'runtime/listModels',
+    ]) {
+      const result = await rpc(method)
+      expect(result.response.status, method).toBe(404)
+      expect(result.body.code).toBe('MethodNotFound')
+    }
+  })
+
+  it('rejects writes tied to a deleted Computer fixture', async () => {
+    const computer = (await rpc('computer/create', { display_name: 'Deleted' })).body
+      .computer_id as string
+    db.sqlite
+      .prepare('UPDATE computers SET deleted_at=?,updated_at=? WHERE id=?')
+      .run(Date.now(), Date.now(), computer)
+    expect(
+      (await rpc('agent/create', { id: 'agent', computer_id: computer, runtime_type: 'claude' }))
+        .body.code,
+    ).toBe('ComputerDeleted')
+    expect(
+      (
+        await rpc('repo/create', {
+          id: 'repo',
+          repo_type: 'local_path',
+          computer_id: computer,
+          local_path: '/repo',
+        })
+      ).body.code,
+    ).toBe('ComputerDeleted')
+  })
+
+  it('allocates unique Task numbers under concurrent HTTP creates', async () => {
+    await rpc('repo/create', { id: 'repo', repo_type: 'git', git_url: 'git@example/repo.git' })
+    const created = await Promise.all(
+      Array.from({ length: 12 }, (_, index) =>
+        rpc('task/create', { repo_id: 'repo', title: `T${index}` }),
+      ),
+    )
+    expect(created.every(({ response }) => response.status === 200)).toBe(true)
+    const nums = created.map(({ body }) => body.num as number)
+    expect(new Set(nums).size).toBe(nums.length)
+  })
+})
+
+describe('CRUD completeness and Task copy protection', () => {
+  it('supports Provider, Credential, Memory, Collection CRUD and ObjectInUse', async () => {
+    await rpc('model-provider/create', { id: 'p', env: { TOKEN: 'x' } })
+    const computer = (await rpc('computer/create', { display_name: 'C' })).body
+      .computer_id as string
+    await rpc('agent/create', {
+      id: 'a',
+      computer_id: computer,
+      runtime_type: 'claude',
+      provider_id: 'p',
+    })
+    expect((await rpc('model-provider/delete', { id: 'p' })).body.code).toBe('ObjectInUse')
+    await rpc('credential/create', { id: 'c', env_text: 'A=B' })
+    await rpc('repo/create', {
+      id: 'r',
+      repo_type: 'git',
+      git_url: 'git@example/r.git',
+      credential_ids: ['c'],
+    })
+    expect((await rpc('credential/delete', { id: 'c' })).body.code).toBe('ObjectInUse')
+    const memory = (
+      await rpc('memory/add', { agent_id: 'a', content: 'remember', maintained_by: 'human' })
+    ).body
+    expect((await rpc('memory/edit', { id: memory.id, content: 'updated' })).body.content).toBe(
+      'updated',
+    )
+    await rpc('memory/forget', { id: memory.id })
+    expect((await rpc('memory/list', { agent_id: 'a' })).body.memories).toEqual([])
+    await rpc('memory/restore', { id: memory.id })
+    expect(((await rpc('memory/list', { agent_id: 'a' })).body.memories as unknown[]).length).toBe(
+      1,
+    )
+    const collection = (await rpc('collection/create', { name: 'View', repo_ids: ['r'] })).body
+    expect((await rpc('collection/get', { id: collection.id })).body.repo_ids).toEqual(['r'])
+    await rpc('collection/update', { id: collection.id, name: 'Renamed' })
+    expect((await rpc('collection/delete', { id: collection.id })).body.deleted).toBe(true)
+  })
+
+  it('blocks Task copy while a source Session is desired active', async () => {
+    const computer = (await rpc('computer/create', { display_name: 'C' })).body
+      .computer_id as string
+    await rpc('agent/create', { id: 'a', computer_id: computer, runtime_type: 'claude' })
+    await rpc('repo/create', { id: 'r1', repo_type: 'git', git_url: 'git@example/r1.git' })
+    await rpc('repo/create', { id: 'r2', repo_type: 'git', git_url: 'git@example/r2.git' })
+    const task = (await rpc('task/create', { repo_id: 'r1', title: 'T' })).body
+    db.sqlite
+      .prepare(
+        "INSERT INTO sessions(id,task_id,agent_id,computer_id,desired_state,created_at,updated_at) VALUES('s',?,?,?,'active',1,1)",
+      )
+      .run(task.id, 'a', computer)
+    const copied = await rpc('task/copy', { id: task.id, target_repo_id: 'r2' })
+    expect(copied.response.status).toBe(409)
+    expect(copied.body.code).toBe('ObjectInUse')
+    expect((await rpc('task/get', { id: task.id })).body.status).toBe('open')
+  })
+})

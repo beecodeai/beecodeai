@@ -870,6 +870,8 @@ const taskCopy: RpcHandler = async (ctx, raw) => {
     source = get(db, 'tasks', p.id)
   if (!source) nf('task', p.id)
   if (!get(db, 'repos', p.target_repo_id)) nf('repo', p.target_repo_id)
+  if (source.repo_id === p.target_repo_id)
+    throw new RpcError('InvalidParams', 'Target Repo must differ from source Repo')
   if (source.is_recurring) throw new RpcError('InvalidParams', 'Recurring Task cannot be copied')
   if (db.prepare("SELECT 1 FROM sessions WHERE task_id=? AND desired_state='active'").get(p.id))
     throw new RpcError('ObjectInUse', 'Task has active Session')
@@ -954,6 +956,22 @@ const taskCopy: RpcHandler = async (ctx, raw) => {
         taskId: p.id,
         type: 'task_closed',
         payload: {},
+        author: { type: 'system', id: null, taskId: null },
+      })
+      append(db, {
+        taskId: newId,
+        type: 'comment',
+        payload: {
+          content: `此任务从 ${source.repo_id} 复制过来 → [#${p.id}](mention://task/${p.id})`,
+        },
+        author: { type: 'system', id: null, taskId: null },
+      })
+      append(db, {
+        taskId: p.id,
+        type: 'comment',
+        payload: {
+          content: `此任务已复制到 ${p.target_repo_id} → [#${newId}](mention://task/${newId})`,
+        },
         author: { type: 'system', id: null, taskId: null },
       })
       for (const [a, b] of [
