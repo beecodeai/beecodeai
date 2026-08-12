@@ -6,13 +6,15 @@
  */
 
 import { FolderOpen, GitBranch, Loader2 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
+import { type PickerItem, PickerModal } from '@/components/picker-modal'
 import { Button, FormField, Input, Textarea } from '@/components/ui'
+import { useComputerStore } from '@/services/computer-store'
 import { useRepoStore } from '@/services/repo-store'
 import { validateSlug } from '@/utils/validation'
 import { RepoCredentialField } from './repo-credential-field'
@@ -31,6 +33,11 @@ function validateLocalPathFormat(value: string): string | null {
 export function RepoCreate() {
   const navigate = useNavigate()
   const { addRepo, repos } = useRepoStore()
+  const computers = useComputerStore((state) => state.computers)
+  const fetchComputers = useComputerStore((state) => state.fetchComputers)
+  const availableComputers = computers.filter((computer) => computer.deleted_at === null)
+  const [computerId, setComputerId] = useState('')
+  const [showComputerPicker, setShowComputerPicker] = useState(false)
 
   const [repoType, setRepoType] = useState<'git' | 'local_path'>('git')
   const [slug, setSlug] = useState('')
@@ -48,6 +55,10 @@ export function RepoCreate() {
   const [workdirCacheJson, setWorkdirCacheJson] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (computers.length === 0) void fetchComputers()
+  }, [computers.length, fetchComputers])
 
   // 关联凭证（加载列表 / 多选 / 移除逻辑在 hook 内复用）
   const dsPicker = useRepoCredentials()
@@ -78,6 +89,10 @@ export function RepoCreate() {
       return
     }
     if (repoType === 'local_path') {
+      if (!computerId) {
+        setError('请选择 Computer')
+        return
+      }
       const pathErr = validateLocalPathFormat(localPath)
       if (pathErr) {
         setError(pathErr)
@@ -107,6 +122,7 @@ export function RepoCreate() {
           }
         : {
             ...base,
+            computerId,
             localPath,
           },
     )
@@ -127,7 +143,7 @@ export function RepoCreate() {
     !validateSlug(slug, 'Slug') &&
     !slugDuplicate &&
     !saving &&
-    (repoType === 'git' || !validateLocalPathFormat(localPath))
+    (repoType === 'git' || (computerId && !validateLocalPathFormat(localPath)))
 
   return (
     <PageLayout>
@@ -270,26 +286,38 @@ export function RepoCreate() {
               />
             </>
           ) : (
-            <FormField label="固定路径" required>
-              <div className="flex items-center gap-2">
-                <FolderOpen size={16} className="text-muted-foreground shrink-0" />
-                <Input
-                  type="text"
-                  value={localPath}
-                  onChange={(e) => {
-                    setLocalPath(e.target.value)
-                    setError('')
-                  }}
-                  placeholder="~/my-project 或 /home/user/my-project"
-                  className="flex-1"
-                  error={
-                    localPath && validateLocalPathFormat(localPath)
-                      ? validateLocalPathFormat(localPath)!
-                      : undefined
-                  }
-                />
-              </div>
-            </FormField>
+            <>
+              <FormField label="Computer" required>
+                <button
+                  type="button"
+                  className="w-full rounded-md border border-input px-3 py-2 text-left text-sm"
+                  onClick={() => setShowComputerPicker(true)}
+                >
+                  {availableComputers.find((computer) => computer.id === computerId)
+                    ?.display_name || '选择 Computer'}
+                </button>
+              </FormField>
+              <FormField label="固定路径" required>
+                <div className="flex items-center gap-2">
+                  <FolderOpen size={16} className="text-muted-foreground shrink-0" />
+                  <Input
+                    type="text"
+                    value={localPath}
+                    onChange={(e) => {
+                      setLocalPath(e.target.value)
+                      setError('')
+                    }}
+                    placeholder="~/my-project 或 /home/user/my-project"
+                    className="flex-1"
+                    error={
+                      localPath && validateLocalPathFormat(localPath)
+                        ? validateLocalPathFormat(localPath)!
+                        : undefined
+                    }
+                  />
+                </div>
+              </FormField>
+            </>
           )}
 
           <RepoCredentialField picker={dsPicker} />
@@ -306,6 +334,22 @@ export function RepoCreate() {
           </p>
         )}
       </div>
+
+      <PickerModal
+        visible={showComputerPicker}
+        title="选择 Computer"
+        items={availableComputers.map(
+          (computer) =>
+            ({
+              id: computer.id,
+              label: computer.display_name,
+              subtitle: computer.id,
+            }) satisfies PickerItem,
+        )}
+        selectedId={computerId}
+        onSelect={(item) => setComputerId(item.id)}
+        onClose={() => setShowComputerPicker(false)}
+      />
 
       <PageFooter>
         {error && (

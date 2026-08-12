@@ -108,7 +108,7 @@ export function ProviderEdit() {
     setTesting(true)
     try {
       const client = getClient()
-      if (!client) throw new Error('未连接 daemon')
+      if (!client) throw new Error('未连接 Server')
       const result = await client.modelProvider.selfTest({ env: filterEmpty(env) })
       setTestResults(result.results)
       if (result.results.every((item) => item.status === 'success')) {

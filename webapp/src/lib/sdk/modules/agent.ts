@@ -16,7 +16,7 @@ export interface SelfTestResult {
   agent_comment?: string
   error?: string
   duration_ms: number
-  /** task_id 在 handleCommentCreate 异常时可能缺失（daemon 代码小瑕疵，前端容错） */
+  /** task_id 在 comment 创建异常时可能缺失（前端按 Server 响应容错） */
   task_id?: string
   /** session_id 在找不到活跃 session 时可能为 undefined */
   session_id?: string
@@ -43,8 +43,16 @@ export class AgentModule {
     return this.#http.post('agent/list')
   }
 
-  create(params: CreateAgentParams & { runtime_type?: string }): Promise<AgentResponse> {
+  create(params: CreateAgentParams): Promise<AgentResponse> {
     return this.#http.post('agent/create', { ...params })
+  }
+
+  copy(params: {
+    source_agent_id: string
+    id: string
+    computer_id: string
+  }): Promise<AgentResponse> {
+    return this.#http.post('agent/copy', { ...params })
   }
 
   update(params: { id: string } & UpdateAgentParams): Promise<AgentResponse> {

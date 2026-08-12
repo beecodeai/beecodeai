@@ -5,14 +5,25 @@ import { LoadingScreen } from './components/loading-screen'
 import { CapacitorBleTransport } from './features/provisioning/ble/capacitor-transport'
 import { useProvisioningLifecycle } from './features/provisioning/lifecycle'
 import { useAppState } from './hooks/use-app-state'
+import { AgentCreate } from './pages/agents/create'
+import { AgentDetail } from './pages/agents/detail'
+import { AgentsList } from './pages/agents/list'
 import { ComputerCreate } from './pages/computers/create'
 import { ComputerDetail } from './pages/computers/detail'
 import { ComputersList } from './pages/computers/list'
+import { CredentialCreate } from './pages/credentials/create'
+import { CredentialList } from './pages/credentials/list'
 import { DeviceConnect } from './pages/devices/connect'
 import { DeviceDiscover } from './pages/devices/discover'
 import { DeviceNetwork } from './pages/devices/network'
 import { DeviceSecurity, DeviceStatus, DeviceSystemInfo } from './pages/devices/status'
 import { Layout } from './pages/layout'
+import { Models } from './pages/models'
+import { ProviderCreate } from './pages/providers/create'
+import { ProviderEdit } from './pages/providers/edit'
+import { RepoCreate } from './pages/repos/create'
+import { RepoDetail } from './pages/repos/detail'
+import { ReposList } from './pages/repos/list'
 import { SetupScreen } from './pages/setup'
 import { clearServerUrl } from './services/server-url'
 
@@ -37,6 +48,18 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Navigate to="/computers" replace />} />
         <Route element={<Layout />}>
+          <Route path="/agents" element={<AgentsList />} />
+          <Route path="/agents/create" element={<AgentCreate />} />
+          <Route path="/agents/:id" element={<AgentDetail />} />
+          <Route path="/repos" element={<ReposList />} />
+          <Route path="/repos/create" element={<RepoCreate />} />
+          <Route path="/repos/:id" element={<RepoDetail />} />
+          <Route path="/models" element={<Models />} />
+          <Route path="/models/create" element={<ProviderCreate />} />
+          <Route path="/models/:id/edit" element={<ProviderEdit />} />
+          <Route path="/credentials" element={<CredentialList />} />
+          <Route path="/credentials/create" element={<CredentialCreate />} />
+          <Route path="/credentials/:id/edit" element={<CredentialCreate />} />
           <Route path="/computers" element={<ComputersList />} />
           <Route path="/computers/create" element={<ComputerCreate />} />
           <Route path="/computers/:computerId" element={<ComputerDetail />} />

@@ -7,6 +7,7 @@ export type RepoType = 'git' | 'local_path'
 interface RepoBase {
   id: string
   repo_type: RepoType
+  computer_id: string | null
   git_url: string | null
   branch: string
   description: string | null
@@ -31,7 +32,8 @@ export interface RepoResponse extends RepoBase {
 
 export interface CreateRepoParams {
   id: string
-  repo_type?: RepoType
+  repo_type: RepoType
+  computer_id?: string | null
   git_url?: string
   branch?: string
   description?: string
@@ -46,7 +48,6 @@ export interface CreateRepoParams {
 
 export interface UpdateRepoParams {
   id: string
-  repo_type?: RepoType
   git_url?: string
   branch?: string
   description?: string

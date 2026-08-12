@@ -15,6 +15,8 @@ import { RRuleBuilder } from '@/components/tasks/rrule-builder'
 import { createDefaultDraft, draftToPreview, type RRuleDraft } from '@/lib/rrule-draft'
 import { cn } from '@/lib/utils'
 import { type AgentConfig, isExternalAgent } from '@/services/agent-store'
+import { getComputerOwnedAgentLabel } from '@/services/computer-ownership'
+import { useComputerStore } from '@/services/computer-store'
 
 // ─── Types ─────────────────────────────────────────────────────────
 
@@ -66,6 +68,7 @@ export function RecurringSettings({
   const [agentSheetOpen, setAgentSheetOpen] = useState(false)
   const [builderOpen, setBuilderOpen] = useState(false)
   const executableAgents = getExecutableAgents(agents)
+  const computers = useComputerStore((computerState) => computerState.computers)
 
   const update = (patch: Partial<RecurringFormState>) => {
     onChange({ ...state, ...patch })
@@ -168,7 +171,9 @@ export function RecurringSettings({
                   state.recurringAgentId ? 'text-foreground' : 'text-muted-foreground',
                 )}
               >
-                {selectedAgent ? selectedAgent.id : '选择 Agent'}
+                {selectedAgent
+                  ? getComputerOwnedAgentLabel(selectedAgent, computers)
+                  : '选择 Agent'}
               </span>
               {selectedAgent && (
                 <span className="text-[12px] text-muted-foreground shrink-0">
@@ -185,7 +190,11 @@ export function RecurringSettings({
         visible={agentSheetOpen}
         title="选择默认执行 Agent"
         items={executableAgents.map(
-          (a): PickerItem => ({ id: a.id, label: a.id, subtitle: a.providerId }),
+          (a): PickerItem => ({
+            id: a.id,
+            label: getComputerOwnedAgentLabel(a, computers),
+            subtitle: a.providerId,
+          }),
         )}
         selectedId={state.recurringAgentId}
         onSelect={(item) => update({ recurringAgentId: item.id })}

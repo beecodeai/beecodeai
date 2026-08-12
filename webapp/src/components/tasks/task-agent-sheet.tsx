@@ -4,6 +4,8 @@ import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/u
 import type { TaskConfig, TaskRole } from '@/lib/schemas/task-events.js'
 import { cn } from '@/lib/utils.js'
 import { type AgentConfig, isExternalAgent } from '@/services/agent-store.js'
+import { getComputerOwnedAgentLabel } from '@/services/computer-ownership'
+import { useComputerStore } from '@/services/computer-store'
 
 type ActionKind = 'executor' | 'reviewer' | 'status'
 
@@ -55,6 +57,7 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
   onPause,
   onResume,
 }: TaskAgentSheetProps) {
+  const computers = useComputerStore((state) => state.computers)
   const [pendingActions, setPendingActions] = useState<Record<ActionKind, string | null>>({
     executor: null,
     reviewer: null,
@@ -130,7 +133,7 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
                   className="min-w-0 flex-1 min-h-11 text-left"
                 >
                   <p className="truncate text-[17px] font-medium leading-6 text-slate-900">
-                    {agent.id}
+                    {getComputerOwnedAgentLabel(agent, computers)}
                   </p>
                   {metadata && (
                     <p className="mt-0.5 truncate text-[13px] leading-5 text-slate-400">
