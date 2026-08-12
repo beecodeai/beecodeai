@@ -168,7 +168,22 @@ export async function openManagedRuntime(
   return {
     status: () => (registry.get(sessionId)?.status === 'turn-running' ? 'turn_running' : 'idle'),
     close: async (reason) => {
-      await registry.close(sessionId, { closeCause: reason })
+      try {
+        await registry.close(sessionId, { closeCause: reason })
+      } catch (error) {
+        // Managed Worker shutdown always kills/reaps and cleans its scope. If
+        // Registry already released the entry, execution is conclusively gone;
+        // SessionManager must publish runtime_failed rather than retain a dead
+        // wrapper for a retry that the one-shot supervisor cannot perform.
+        if (reason === 'runtime_failed' && registry.get(sessionId) === undefined) {
+          console.error(
+            `[session-manager] managed Runtime ${sessionId} failed during terminal cleanup`,
+            error,
+          )
+          return
+        }
+        throw error
+      }
     },
   }
 }

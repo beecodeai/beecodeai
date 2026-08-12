@@ -507,8 +507,10 @@ export class SessionRegistry {
 
     if (this.isManagedWorker(entry) && !entry.messageWriter) {
       if (runtimeCloseError !== undefined) {
-        // A close transport failure is not a terminal fact. Keep the managed
-        // entry registered so the same irreversible close gate can retry.
+        // Worker shutdown owns kill/reap/scope cleanup even when its close RPC
+        // fails. The process is no longer retryable, so release the Registry
+        // entry and expose a failed terminal instead of retaining a dead handle.
+        this.failWorkerSessionWithCode(sessionId, runtimeCloseError, 'RUNTIME_WORKER_CLOSE_FAILED')
         throw runtimeCloseError
       }
       if (this.entries.has(sessionId)) {
