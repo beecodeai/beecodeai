@@ -6,7 +6,6 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import { once } from 'node:events'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Hono } from 'hono'
 import { handleStreamUpload } from './handlers/upload'
@@ -96,6 +95,7 @@ export function toNodeHandler(
         respHeaders[k] = v
       })
       res.writeHead(response.status, respHeaders)
+      res.flushHeaders()
       if (!response.body) {
         res.end()
         return
@@ -110,8 +110,25 @@ export function toNodeHandler(
         while (!abort.signal.aborted) {
           const result = await Promise.race([reader.read(), aborted])
           if ('aborted' in result || result.done) break
-          if (!res.write(Buffer.from(result.value))) await once(res, 'drain')
+          if (!res.write(Buffer.from(result.value))) {
+            const drained = await new Promise<boolean>((resolve) => {
+              const onDrain = () => finish(true)
+              const onAbort = () => finish(false)
+              const finish = (value: boolean) => {
+                res.off('drain', onDrain)
+                abort.signal.removeEventListener('abort', onAbort)
+                resolve(value)
+              }
+              res.once('drain', onDrain)
+              abort.signal.addEventListener('abort', onAbort, { once: true })
+            })
+            if (!drained) break
+          }
         }
+      } catch (error) {
+        console.error(`[http-bridge] rid=${requestId} response stream failed:`, error)
+        abort.abort()
+        if (!res.destroyed) res.destroy()
       } finally {
         if (abort.signal.aborted) await reader.cancel().catch(() => undefined)
         else reader.releaseLock()
