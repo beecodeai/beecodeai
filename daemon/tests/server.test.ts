@@ -1,5 +1,5 @@
 /**
- * server.ts — AgentServer 启动恢复机制单元测试
+ * daemon.ts — Daemon 启动恢复机制单元测试
  *
  * 验证 daemon 启动时把 unfinished session 恢复委托给 TaskSessionCoordinator。
  */
@@ -17,6 +17,8 @@ vi.mock('node:http', () => ({
     }),
     address: vi.fn(() => ({ address: '127.0.0.1', family: 'IPv4', port: 9628 })),
     close: vi.fn((cb?: () => void) => cb?.()),
+    once: vi.fn(),
+    off: vi.fn(),
   })),
 }))
 
@@ -94,6 +96,7 @@ vi.mock('../src/handlers/ws-stream', () => ({
   handleStreamWebSocket: vi.fn(),
 }))
 
+import { Daemon } from '../src/daemon'
 import {
   closeSession,
   getSession,
@@ -103,7 +106,6 @@ import {
 import { broadcastSessionUpdated } from '../src/handlers/broadcast'
 import { handleTaskEvent } from '../src/handlers/task-event'
 import { getRuntimeManager, resetRuntimeManager } from '../src/runtime/manager'
-import { AgentServer } from '../src/server'
 import {
   startAutoFollowUpScheduler,
   stopAutoFollowUpScheduler,
@@ -113,7 +115,7 @@ import { getRegistry, resetRegistry } from '../src/session/registry-instance'
 function wrap(msg: unknown): RuntimeOutput {
   return { raw: msg, normalized: [msg] }
 }
-describe('AgentServer startup: restoreUnfinishedSessions', () => {
+describe('Daemon startup: restoreUnfinishedSessions', () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
@@ -144,7 +146,7 @@ describe('AgentServer startup: restoreUnfinishedSessions', () => {
       },
     ])
 
-    const server = new AgentServer({ port: 19627 })
+    const server = new Daemon({ port: 19627 })
     await server.start()
 
     expect(sessionCoordinator.restoreUnfinishedSessions).toHaveBeenCalledTimes(1)
@@ -153,7 +155,7 @@ describe('AgentServer startup: restoreUnfinishedSessions', () => {
   })
 
   it('always starts and stops the auto follow-up scheduler', async () => {
-    const server = new AgentServer({ port: 19632 })
+    const server = new Daemon({ port: 19632 })
     await server.start()
 
     expect(startAutoFollowUpScheduler).toHaveBeenCalledOnce()
@@ -165,7 +167,7 @@ describe('AgentServer startup: restoreUnfinishedSessions', () => {
   it('registers mimocode as managed metadata without a daemon-local runtime implementation', () => {
     resetRuntimeManager()
 
-    new AgentServer({ port: 19626 })
+    new Daemon({ port: 19626 })
 
     expect(getRuntimeManager().listRegistered()).toContain('mimocode')
     expect(getRuntimeManager().getRuntime('mimocode')).toBeUndefined()
@@ -184,7 +186,7 @@ describe('AgentServer startup: restoreUnfinishedSessions', () => {
       },
     ])
 
-    const server = new AgentServer({ port: 19628 })
+    const server = new Daemon({ port: 19628 })
     await server.start()
 
     expect(sessionCoordinator.restoreUnfinishedSessions).toHaveBeenCalledTimes(1)
@@ -195,7 +197,7 @@ describe('AgentServer startup: restoreUnfinishedSessions', () => {
   it('does nothing when no unfinished sessions exist', async () => {
     vi.mocked(listUnfinishedSessions).mockReturnValue([])
 
-    const server = new AgentServer({ port: 19629 })
+    const server = new Daemon({ port: 19629 })
     await server.start()
 
     expect(sessionCoordinator.restoreUnfinishedSessions).toHaveBeenCalledTimes(1)
@@ -225,7 +227,7 @@ describe('AgentServer startup: restoreUnfinishedSessions', () => {
       },
     ])
 
-    const server = new AgentServer({ port: 19630 })
+    const server = new Daemon({ port: 19630 })
     await server.start()
 
     expect(sessionCoordinator.restoreUnfinishedSessions).toHaveBeenCalledTimes(1)
@@ -265,7 +267,7 @@ describe('AgentServer startup: restoreUnfinishedSessions', () => {
       },
     ])
 
-    const server = new AgentServer({ port: 19631 })
+    const server = new Daemon({ port: 19631 })
     await server.start()
 
     expect(sessionCoordinator.restoreUnfinishedSessions).toHaveBeenCalledTimes(1)
@@ -278,7 +280,7 @@ describe('AgentServer startup: restoreUnfinishedSessions', () => {
 // onSessionDead（consumer crash / for-await throw）与 onTurnError（turn 结果错误，
 // 如 Provider 400 / 模型不支持图片）都应把错误写进任务时间线，不再静默卡死。
 
-describe('AgentServer session error visibility', () => {
+describe('Daemon session error visibility', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     resetRegistry()
@@ -323,7 +325,7 @@ describe('AgentServer session error visibility', () => {
       ended_at: Date.now(),
       ended_reason: null,
     } as never)
-    const server = new AgentServer({ port: 19700 })
+    const server = new Daemon({ port: 19700 })
     const registry = getRegistry()
     const { rs, trigger } = makeCrashingRuntime()
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -341,7 +343,7 @@ describe('AgentServer session error visibility', () => {
   })
 
   it('onTurnError logs error but does not write task comment (reserved for manual discussion)', async () => {
-    const server = new AgentServer({ port: 19701 })
+    const server = new Daemon({ port: 19701 })
     const registry = getRegistry()
     const rs = {
       sessionId: 'rs1',
@@ -371,7 +373,7 @@ describe('AgentServer session error visibility', () => {
   })
 
   it('onSessionDead after onTurnError: only DB close, no task comments at all', async () => {
-    const server = new AgentServer({ port: 19702 })
+    const server = new Daemon({ port: 19702 })
     const registry = getRegistry()
     // 先 yield result/error（触发 onTurnError，message='boom'），
     // 随后同一条错误 throw（触发 onSessionDead）

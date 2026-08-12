@@ -305,7 +305,7 @@ q.onBufferGap(({ firstAvailableSeq, lastReceivedSeq }) => {
 | `BEECODEAI_KEEP_RECENT_TURNS` | `2` | buffer 保留最近 N 个 turn，更早的丢弃 |
 
 - 非整数 / 越界值会打印警告并回退默认值。
-- 测试通过 `AgentServer` 构造参数 `idleTimeoutMs / keepRecentTurns` 直接注入覆盖（不读 env）。
+- 顶层 lifecycle 测试通过 `Daemon` 构造参数 `idleTimeoutMs` 覆盖 idle TTL；buffer 保留策略在对应 Session 组件测试中直接注入，不经进程 env。
 
 ---
 

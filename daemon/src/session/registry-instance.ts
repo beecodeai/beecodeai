@@ -5,7 +5,7 @@
  * 能访问 registry，实现"写 task_events 表后双写 push 到各 session 队列"。
  *
  * 设计参考 db/database.ts 的 getDatabase() 模式：
- *  - server.ts 启动时调 initRegistry(opts) 创建实例
+ *  - DaemonRuntimeHost 构造时调 initRegistry(opts) 创建实例
  *  - 其他地方调 getRegistry() 获取
  *  - 测试用 resetRegistry() 重置
  */
@@ -16,7 +16,7 @@ import { SessionRegistry } from './registry'
 let _instance: SessionRegistry | null = null
 
 /**
- * server.ts 启动时调用，传入配置（onSessionDead、idleTimeoutMs 等）。
+ * DaemonRuntimeHost 构造时调用，传入配置（onSessionDead、idleTimeoutMs 等）。
  * 幂等：如果已有实例，直接返回（支持 server 重启场景）。
  */
 export function initRegistry(opts: SessionRegistryOptions = {}): SessionRegistry {

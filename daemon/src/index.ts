@@ -28,44 +28,10 @@ if (!process.stdout.isTTY) {
   } as typeof process.stdout.write
 }
 
-import { AgentServer } from './server'
+import { Daemon } from './daemon'
+import { runDaemonProcess } from './daemon-process'
 
 const port = parseInt(process.env.PORT ?? '9628', 10)
 const host = process.env.HOST ?? '0.0.0.0'
 
-const server = new AgentServer({ port, host })
-
-async function main() {
-  try {
-    await server.start()
-  } catch (err) {
-    console.error('Failed to start server:', err)
-    process.exit(1)
-  }
-}
-
-// 优雅关闭
-process.on('SIGINT', async () => {
-  console.log('\nShutting down...')
-  await server.stop()
-  process.exit(0)
-})
-
-process.on('SIGTERM', async () => {
-  console.log('\nShutting down...')
-  await server.stop()
-  process.exit(0)
-})
-
-// 全局异常处理 — 防止未捕获的异常导致进程静默崩溃
-process.on('uncaughtException', (err) => {
-  console.error('uncaughtException:', err)
-  // 不立即退出，给日志刷新时间
-  setImmediate(() => process.exit(1))
-})
-
-process.on('unhandledRejection', (reason) => {
-  console.error('unhandledRejection:', reason)
-})
-
-main()
+runDaemonProcess(new Daemon({ port, host }))
