@@ -79,6 +79,8 @@ export const Methods = {
     stop: 'daemon/session/stop',
     status: 'daemon/session/status',
     eventsAvailable: 'daemon/session/events-available',
+    messages: 'daemon/session/messages',
+    messagesStream: 'daemon/session/messages-stream',
   },
   collection: {
     list: 'collection/list',

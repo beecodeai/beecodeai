@@ -176,6 +176,11 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     onStatusChanged: (sessionId, status) => notifier.changed(sessionId, status),
     onEventsAvailable: (request) => coordinator.wake(request),
     onSessionClosing: (sessionId) => void coordinator.close(sessionId),
+    resolveMessageStorePath: async (sessionId) => {
+      const relationship = manager.relationship(sessionId)
+      const context = await configuredClient(options).getExecutionContext(relationship)
+      return join(taskSessionsDir(context.session.task_id), `${sessionId}.sqlite`)
+    },
   })
   notifier = new StatusNotifier({
     send: (sessionId) => configuredClient(options).notifyStatusChanged(sessionId),

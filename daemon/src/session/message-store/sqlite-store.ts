@@ -14,6 +14,8 @@ import type {
   AppendResult,
   ListNormalizedPageParams,
   ListNormalizedPageResult,
+  ListNormalizedRangeParams,
+  ListNormalizedRangeResult,
   NormalizedAppendEntry,
 } from './interface'
 import { MESSAGES_INDEXES_DDL, MESSAGES_TABLE_DDL } from './schema'
@@ -415,6 +417,30 @@ export class SessionMessageReader {
     const hasMore = rows.length > params.limit
     if (hasMore) rows.pop()
     rows.reverse()
+    return {
+      messages: rows.map(
+        (row) => rowToSessionMessage(row, this.sessionId) as NormalizedSessionMessage,
+      ),
+      hasMore,
+    }
+  }
+
+  listNormalizedRange(params: ListNormalizedRangeParams): ListNormalizedRangeResult {
+    const rows = this.db
+      .prepare(/* sql */ `
+        SELECT seq, created_at, runtime_type, kind, content_type, ref_seq, content
+        FROM messages
+        WHERE kind = 'normalized' AND seq > ? AND (? IS NULL OR seq < ?)
+        ORDER BY seq ASC LIMIT ?
+      `)
+      .all(
+        params.afterSeq,
+        params.beforeSeq ?? null,
+        params.beforeSeq ?? null,
+        params.limit + 1,
+      ) as MessageRow[]
+    const hasMore = rows.length > params.limit
+    if (hasMore) rows.pop()
     return {
       messages: rows.map(
         (row) => rowToSessionMessage(row, this.sessionId) as NormalizedSessionMessage,

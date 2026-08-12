@@ -9,6 +9,14 @@ const id = z
   .max(256)
   .refine((value) => value.trim().length > 0)
 const ensureSchema = z.object({ session_id: id, task_id: id, agent_id: id }).strict()
+const messagesSchema = z
+  .object({
+    session_id: id,
+    after_seq: z.number().int().nonnegative().default(0),
+    before_seq: z.number().int().positive().optional(),
+    limit: z.number().int().positive().max(1_000).default(50),
+  })
+  .strict()
 const eventsAvailableSchema = z.object({ session_id: id }).strict()
 const stopSchema = z.object({ session_id: id, reason: z.string().min(1).max(256) }).strict()
 const statusSchema = z
@@ -24,11 +32,14 @@ export function createDaemonSessionHandlers(manager: SessionManager): {
   stop: RpcHandler
   status: RpcHandler
   eventsAvailable: RpcHandler
+  messages: RpcHandler
 } {
   return {
     ensure: async (_ctx, raw) =>
       manager.ensure(parseInbound('daemon/session/ensure', ensureSchema, raw)),
     stop: async (_ctx, raw) => manager.stop(parseInbound('daemon/session/stop', stopSchema, raw)),
+    messages: async (_ctx, raw) =>
+      manager.messages(parseInbound('daemon/session/messages', messagesSchema, raw)),
     eventsAvailable: async (_ctx, raw) =>
       manager.eventsAvailable(
         parseInbound('daemon/session/events-available', eventsAvailableSchema, raw).session_id,

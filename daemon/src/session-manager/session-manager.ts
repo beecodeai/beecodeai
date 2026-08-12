@@ -1,4 +1,8 @@
+import { existsSync } from 'node:fs'
 import { RpcError } from '../errors'
+import { SessionMessageReader } from '../session/message-store/sqlite-store'
+import { normalizedSessionMessageToSequencedEvent } from '../session/normalized-message-event'
+import { sequencedEventToStreamEvent } from '../stream-event-serializer'
 import { ManagedRuntimeTerminatedError } from './managed-runtime-adapter'
 
 export type PublicSessionStatus =
@@ -45,6 +49,7 @@ export interface SessionManagerOptions {
   onStatusChanged?(sessionId: string, status: PublicSessionStatus): void
   onEventsAvailable?(request: EnsureSessionRequest): void
   onSessionClosing?(sessionId: string): void
+  resolveMessageStorePath?(sessionId: string): Promise<string>
 }
 
 export class SessionManager {
@@ -55,6 +60,7 @@ export class SessionManager {
   private readonly onStatusChanged: NonNullable<SessionManagerOptions['onStatusChanged']>
   private readonly onEventsAvailable: NonNullable<SessionManagerOptions['onEventsAvailable']>
   private readonly onSessionClosing: NonNullable<SessionManagerOptions['onSessionClosing']>
+  private readonly resolveMessageStorePath?: SessionManagerOptions['resolveMessageStorePath']
 
   constructor(options: SessionManagerOptions) {
     this.prepare = options.prepare
@@ -62,6 +68,7 @@ export class SessionManager {
     this.onStatusChanged = options.onStatusChanged ?? (() => undefined)
     this.onEventsAvailable = options.onEventsAvailable ?? (() => undefined)
     this.onSessionClosing = options.onSessionClosing ?? (() => undefined)
+    this.resolveMessageStorePath = options.resolveMessageStorePath
   }
 
   async ensure(
@@ -96,6 +103,53 @@ export class SessionManager {
     this.entries.set(request.session_id, entry)
     this.onStatusChanged(request.session_id, 'preparing')
     return { status: 'accepted', last_status: 'preparing' }
+  }
+
+  async messages(params: {
+    session_id: string
+    after_seq: number
+    before_seq?: number
+    limit: number
+  }): Promise<{ events: unknown[]; next_cursor: number; has_more: boolean }> {
+    if (!this.resolveMessageStorePath)
+      throw new RpcError('SessionNotFound', `Session ${params.session_id} is not available`)
+    const path = await this.resolveMessageStorePath(params.session_id)
+    if (!existsSync(path))
+      throw new RpcError('MessageStoreNotFound', `Message Store not found: ${params.session_id}`)
+    let reader: SessionMessageReader
+    try {
+      reader = new SessionMessageReader(params.session_id, path)
+    } catch (error) {
+      throw new RpcError('InternalError', `Failed to open Message Store: ${String(error)}`)
+    }
+    try {
+      const page = reader.listNormalizedRange({
+        afterSeq: params.after_seq,
+        beforeSeq: params.before_seq,
+        limit: params.limit,
+      })
+      const events = page.messages.map((message) => {
+        const event = sequencedEventToStreamEvent(normalizedSessionMessageToSequencedEvent(message))
+        if (!event) throw new Error(`normalized message ${message.seq} has no StreamEvent`)
+        return event
+      })
+      return {
+        events,
+        next_cursor: page.messages.at(-1)?.seq ?? params.after_seq,
+        has_more: page.hasMore,
+      }
+    } catch (error) {
+      if (error instanceof RpcError) throw error
+      throw new RpcError('InternalError', `Failed to read Message Store: ${String(error)}`)
+    } finally {
+      reader.close()
+    }
+  }
+
+  relationship(sessionId: string): EnsureSessionRequest {
+    const entry = this.entries.get(sessionId)
+    if (!entry) throw new RpcError('SessionNotFound', `Session ${sessionId} is not available`)
+    return { session_id: entry.session_id, task_id: entry.task_id, agent_id: entry.agent_id }
   }
 
   eventsAvailable(sessionId: string): { accepted: true } {
