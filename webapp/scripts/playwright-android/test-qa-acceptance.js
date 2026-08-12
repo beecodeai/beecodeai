@@ -172,6 +172,7 @@ async function runQATest() {
       .getByRole('button', { name: /BPR 5 验收电脑/ })
     await computerOption.waitFor({ state: 'visible' })
     if (await computerOption.isDisabled()) throw new Error('Seeded Computer option is disabled')
+    await targetPage.waitForTimeout(500)
     await computerOption.click()
     await targetPage.getByRole('button', { name: 'BPR 5 验收电脑' }).waitFor({ state: 'visible' })
     const usageRequest = targetPage.waitForRequest((request) => {
