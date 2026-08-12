@@ -421,3 +421,154 @@ it('exposes managed Worker shutdown failure to explicit stop callers', async () 
   await expect(runtime.close('stopped')).rejects.toBe(closeError)
   expect(reg.get('s1')).toBeUndefined()
 })
+
+it('composes supervisor shutdown failure through Registry and Manager terminal semantics', async () => {
+  const { EventEmitter } = await import('node:events')
+  const { RuntimeWorkerSupervisor } = await import(
+    '../../src/runtime/worker/runtime-worker-supervisor'
+  )
+  const { WorkerRuntimeSessionHandle } = await import(
+    '../../src/runtime/worker/worker-runtime-session-handle'
+  )
+  const { SessionManager } = await import('../../src/session-manager/session-manager')
+
+  async function makeManagedGraph(sessionId: string) {
+    class Child extends EventEmitter {
+      pid = 4312
+      kill = vi.fn(() => {
+        queueMicrotask(() => this.emit('exit', null, 'SIGKILL'))
+        return true
+      })
+    }
+    const child = new Child()
+    const unregisterScope = vi.fn()
+    const scope = {
+      sessionId,
+      attachPid: vi.fn().mockResolvedValue(undefined),
+      waitUntilEmpty: vi.fn().mockResolvedValue(false),
+      kill: vi.fn().mockResolvedValue(undefined),
+      close: vi.fn().mockResolvedValue(undefined),
+    }
+    const supervisor = new RuntimeWorkerSupervisor({
+      scope,
+      startConfig: {
+        runtimeType: 'claude',
+        sessionId,
+        taskId: 't1',
+        agentId: 'a1',
+        workdir: '/workdir',
+        messageStorePath: `/sessions/${sessionId}.sqlite`,
+      },
+      spawn: () => child,
+      closeGraceMs: 0,
+      signalGraceMs: 0,
+      reapTimeoutMs: 100,
+      onScopeCleanup: unregisterScope,
+    })
+    const started = supervisor.start()
+    await supervisor.attach(4312)
+    await supervisor.bootstrap(4312, 43123)
+    supervisor.reportStartupResult({
+      status: 'started',
+      sessionId,
+      runtimeSessionId: `runtime-${sessionId}`,
+    })
+    await started
+    await supervisor.activate()
+    const closeError = new Error(`close request failed for ${sessionId}`)
+    const handle = new WorkerRuntimeSessionHandle(
+      `runtime-${sessionId}`,
+      async (path) => {
+        if (path !== '/close') throw new Error(`unexpected control path ${path}`)
+        return supervisor.shutdown(async () => {
+          throw closeError
+        })
+      },
+      () => supervisor.getCleanupOutcome(),
+    )
+    return { child, closeError, handle, scope, supervisor, unregisterScope }
+  }
+
+  const dir = mkdtempSync(join(tmpdir(), 'managed-supervisor-close-'))
+  dirs.push(dir)
+  const reg = new SessionRegistry({ idleTimeoutMs: 60_000 })
+  const failed = await makeManagedGraph('failed')
+  const stopped = await makeManagedGraph('stopped')
+
+  const manager = new SessionManager({
+    prepare: async (request, signal) => {
+      const graph = request.session_id === 'failed' ? failed : stopped
+      const storePath = join(dir, `${request.session_id}.sqlite`)
+      new SessionMessageWriter(request.session_id, storePath).close()
+      return openManagedRuntime({
+        registry: reg,
+        createWorker: vi.fn(async () => ({
+          handle: graph.handle,
+          messageStorePath: storePath,
+          activate: vi.fn(async () => undefined),
+          abort: vi.fn(async () => undefined),
+          warnings: [],
+        })),
+        createScope: vi.fn(async () => graph.scope as never),
+        unregisterScope: graph.unregisterScope,
+        setRuntimeSessionId: vi.fn(),
+        request,
+        materialization: {
+          context: {
+            agent: {
+              id: 'a1',
+              display_name: 'Agent',
+              description: '',
+              runtime_type: 'claude',
+              provider_id: 'p1',
+            },
+            repo: {
+              id: 'r1',
+              repo_type: 'git',
+              git_url: 'git@example/repo.git',
+              branch: 'main',
+              description: null,
+              subdirectory: null,
+              local_path: null,
+            },
+            task: { id: 't1' },
+            memories: [],
+          },
+          provider: { provider_id: 'p1', env: {} },
+          credentials: [],
+        } as never,
+        workdir: dir,
+        runtimeSessionId: null,
+        signal,
+        credentialRoot: join(dir, 'credentials'),
+      })
+    },
+    now: () => 456,
+  })
+
+  await manager.ensure({ session_id: 'failed', task_id: 't1', agent_id: 'a1' })
+  await manager.waitForBackground('failed')
+  await expect(manager.failRuntime('failed')).resolves.toBeUndefined()
+  expect(failed.child.kill).toHaveBeenCalled()
+  expect(failed.scope.kill).toHaveBeenCalledOnce()
+  expect(failed.scope.close).toHaveBeenCalledOnce()
+  expect(failed.unregisterScope).toHaveBeenCalledWith('failed')
+  expect(reg.get('failed')).toBeUndefined()
+  expect(manager.status(['failed']).sessions[0]).toMatchObject({
+    last_status: 'failed',
+    ended_reason: 'runtime_failed',
+    runtime_present: false,
+  })
+  manager.acknowledgeStatus('failed', 'failed')
+  expect(manager.status(['failed']).sessions[0].last_status).toBe('not_running')
+
+  await manager.ensure({ session_id: 'stopped', task_id: 't1', agent_id: 'a1' })
+  await manager.waitForBackground('stopped')
+  await expect(manager.stop({ session_id: 'stopped', reason: 'manual' })).rejects.toBe(
+    stopped.closeError,
+  )
+  expect(stopped.scope.kill).toHaveBeenCalledOnce()
+  expect(stopped.scope.close).toHaveBeenCalledOnce()
+  expect(reg.get('stopped')).toBeUndefined()
+  expect(manager.status(['stopped']).sessions[0]).not.toMatchObject({ last_status: 'ended' })
+})
