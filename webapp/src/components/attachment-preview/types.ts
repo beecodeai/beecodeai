@@ -1,6 +1,5 @@
 export interface TextAttachmentInfo {
   attachmentSrc: string
-  url: string
   filename: string
   typeFilename: string
 }

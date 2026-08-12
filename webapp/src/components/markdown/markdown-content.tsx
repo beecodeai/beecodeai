@@ -142,7 +142,6 @@ export const MarkdownContent = memo(function MarkdownContent({
             onPreviewRequest({
               kind: 'text',
               attachmentSrc: href,
-              url,
               filename,
               typeFilename,
             })

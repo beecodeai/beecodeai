@@ -31,7 +31,12 @@ function response(content: string, length = content.length): Response {
 describe('TaskAttachmentPreview', () => {
   beforeEach(() => {
     read.mockReset().mockResolvedValue(response('hello preview'))
-    downloadUrl.mockReset().mockReturnValue(`${SERVER_URL}&download=1`)
+    downloadUrl
+      .mockReset()
+      .mockImplementation(
+        (ref, _name, download) =>
+          `https://server.test/api/attachment/download?id=${ref.slice('attachment://'.length)}${download ? '&download=1' : ''}`,
+      )
     mockEnqueueDownload.mockReset().mockResolvedValue({ downloadId: 1, status: 'enqueued' })
     mockOpenLinkInBrowser.mockClear()
   })
@@ -43,7 +48,6 @@ describe('TaskAttachmentPreview', () => {
           target={{
             kind: 'text',
             attachmentSrc: 'attachment://att-note',
-            url: SERVER_URL,
             filename: 'note.txt',
             typeFilename: 'note.txt',
           }}
@@ -65,7 +69,6 @@ describe('TaskAttachmentPreview', () => {
         target={{
           kind: 'text',
           attachmentSrc: 'attachment://att-readme',
-          url: 'https://server.test/api/attachment/download?id=att-readme',
           filename: 'README.md',
           typeFilename: 'readme.md',
         }}
@@ -83,7 +86,6 @@ describe('TaskAttachmentPreview', () => {
     const text = {
       kind: 'text' as const,
       attachmentSrc: 'attachment://att-note',
-      url: SERVER_URL,
       filename: 'note.txt',
       typeFilename: 'note.txt',
     }
@@ -136,7 +138,6 @@ describe('TaskAttachmentPreview', () => {
         target={{
           kind: 'text',
           attachmentSrc: 'attachment://att-large',
-          url: 'https://server.test/api/attachment/download?id=att-large',
           filename: 'large.txt',
           typeFilename: 'large.txt',
         }}
@@ -162,7 +163,6 @@ describe('TaskAttachmentPreview', () => {
     const first = {
       kind: 'text' as const,
       attachmentSrc: 'attachment://att-first',
-      url: 'https://server.test/api/attachment/download?id=att-first',
       filename: 'first.txt',
       typeFilename: 'first.txt',
     }
@@ -185,7 +185,6 @@ describe('TaskAttachmentPreview', () => {
     const target = {
       kind: 'text' as const,
       attachmentSrc: 'attachment://att-stable',
-      url: SERVER_URL,
       filename: 'stable.txt',
       typeFilename: 'stable.txt',
     }

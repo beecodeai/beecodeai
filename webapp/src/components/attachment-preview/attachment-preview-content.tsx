@@ -18,5 +18,7 @@ export function AttachmentPreviewContent({ target, onClose }: AttachmentPreviewC
       />
     )
   }
-  return <TextAttachmentPreviewContent key={target.url} target={target} onClose={onClose} />
+  return (
+    <TextAttachmentPreviewContent key={target.attachmentSrc} target={target} onClose={onClose} />
+  )
 }

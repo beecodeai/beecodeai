@@ -70,7 +70,6 @@ describe('MarkdownContent central Attachment links', () => {
     fireEvent.click(screen.getByText('笔记.txt'))
     expect(onPreviewRequest).toHaveBeenCalledWith({
       kind: 'text',
-      url: 'https://server.test/api/attachment/download?id=att-note.txt&name=%E7%AC%94%E8%AE%B0.txt',
       filename: '笔记.txt',
       typeFilename: 'att-note.txt',
       attachmentSrc: 'attachment://att-note.txt',
@@ -79,7 +78,6 @@ describe('MarkdownContent central Attachment links', () => {
 })
 
 describe('TextAttachmentPreviewContent central actions', () => {
-  const testUrl = 'https://server.test/api/attachment/download?id=att-note.txt&name=test.txt'
   const testAttachmentSrc = 'attachment://att-note.txt'
 
   beforeEach(() => {
@@ -96,7 +94,6 @@ describe('TextAttachmentPreviewContent central actions', () => {
       <TextAttachmentPreviewContent
         target={{
           kind: 'text',
-          url: testUrl,
           filename,
           typeFilename: filename,
           attachmentSrc: testAttachmentSrc,
@@ -112,7 +109,19 @@ describe('TextAttachmentPreviewContent central actions', () => {
   it('opens only the SDK-derived Server URL after explicit user action', async () => {
     await renderAndLoad()
     fireEvent.click(screen.getByText('用浏览器打开'))
-    expect(mockOpenLinkInBrowser).toHaveBeenCalledWith(testUrl)
+    expect(downloadUrl).toHaveBeenCalledWith(testAttachmentSrc, 'test.txt')
+    expect(mockOpenLinkInBrowser).toHaveBeenCalledWith(
+      'https://server.test/api/attachment/download?id=att-note.txt&name=test.txt',
+    )
+  })
+
+  it('copies only the SDK-derived Server URL', async () => {
+    await renderAndLoad()
+    fireEvent.click(screen.getByText('复制链接'))
+    expect(downloadUrl).toHaveBeenCalledWith(testAttachmentSrc, 'test.txt')
+    expect(mockCopy).toHaveBeenCalledWith(
+      'https://server.test/api/attachment/download?id=att-note.txt&name=test.txt',
+    )
   })
 
   it('downloads through the canonical ref and Attachment SDK', async () => {
@@ -139,7 +148,6 @@ describe('TextAttachmentPreviewContent central actions', () => {
       <TextAttachmentPreviewContent
         target={{
           kind: 'text',
-          url: 'https://server.test/api/attachment/download?id=att-diagram',
           filename: 'diagram.md',
           typeFilename: 'diagram.md',
           attachmentSrc: 'attachment://att-diagram',

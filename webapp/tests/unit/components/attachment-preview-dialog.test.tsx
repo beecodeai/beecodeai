@@ -6,8 +6,9 @@ import type { AttachmentPreviewTarget } from '@/components/attachment-preview/ty
 import { openAttachment } from '@/utils/open-link'
 
 const readAttachment = vi.fn()
+const downloadUrl = vi.fn(() => 'https://server.test/api/attachment/download?id=att-text')
 vi.mock('@/services/agent-client', () => ({
-  getClient: () => ({ attachment: { read: readAttachment } }),
+  getClient: () => ({ attachment: { read: readAttachment, downloadUrl } }),
 }))
 
 vi.mock('@/utils/platform', () => ({ isCapacitor: () => true }))
@@ -91,7 +92,6 @@ describe('AttachmentPreviewDialog history', () => {
     const target: AttachmentPreviewTarget = {
       kind: 'text',
       attachmentSrc: 'attachment://att-note',
-      url: 'https://server.test/api/attachment/download?id=att-note',
       filename: 'note.txt',
       typeFilename: 'note.txt',
     }
@@ -115,7 +115,6 @@ describe('AttachmentPreviewDialog history', () => {
     const target: AttachmentPreviewTarget = {
       kind: 'text',
       attachmentSrc: 'attachment://att-large',
-      url: 'http://example.com/large.md',
       filename: 'large.md',
       typeFilename: 'large.md',
     }

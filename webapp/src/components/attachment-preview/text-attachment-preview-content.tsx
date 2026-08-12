@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { MarkdownContent } from '@/components/markdown/markdown-content'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { getHighlighter, guessLangFromPath } from '@/lib/shiki'
+import { getClient } from '@/services/agent-client'
 import { getPreviewType } from '@/utils/file-type'
 import { openAttachment, openLinkInBrowser } from '@/utils/open-link'
 import { AttachmentPreviewToolbar } from './attachment-preview-toolbar'
@@ -17,6 +18,12 @@ interface TextAttachmentPreviewContentProps {
 }
 
 type PreviewMode = 'reading' | 'raw'
+
+function getAttachmentDownloadUrl(attachmentSrc: string, filename: string): string {
+  const client = getClient()
+  if (!client) throw new Error('未初始化，请先连接 Server')
+  return client.attachment.downloadUrl(attachmentSrc, filename)
+}
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes}B`
@@ -92,6 +99,7 @@ function PreviewActions({
 }) {
   const { copy: copyLink, copied: copiedLink } = useClipboard()
   const { copy: copyReference, copied: copiedReference } = useClipboard()
+  const browserUrl = getAttachmentDownloadUrl(target.attachmentSrc, target.filename)
 
   return (
     <PopoverPrimitive.Root>
@@ -125,7 +133,7 @@ function PreviewActions({
         <MenuButton
           onClick={() => {
             onClose()
-            void openLinkInBrowser(target.url)
+            void openLinkInBrowser(browserUrl)
           }}
         >
           <ExternalLink size={16} className="shrink-0 text-slate-400" />
@@ -135,7 +143,7 @@ function PreviewActions({
           <Download size={16} className="shrink-0 text-slate-400" />
           <span>下载文件</span>
         </MenuButton>
-        <MenuButton onClick={() => copyLink(target.url)}>
+        <MenuButton onClick={() => copyLink(browserUrl)}>
           {copiedLink ? <Check size={16} /> : <Copy size={16} />}
           <span>{copiedLink ? '已复制' : '复制链接'}</span>
         </MenuButton>
@@ -161,6 +169,7 @@ export function TextAttachmentPreviewContent({
   const [mode, setMode] = useState<PreviewMode>('reading')
   const previewType = getPreviewType(target.typeFilename)
   const supportsModeSwitch = previewType === 'md' || previewType === 'code'
+  const browserUrl = getAttachmentDownloadUrl(target.attachmentSrc, target.filename)
 
   let body: React.ReactNode = null
   if (status === 'loading') {
@@ -193,7 +202,7 @@ export function TextAttachmentPreviewContent({
             className="rounded-md border border-border px-3 py-2 text-sm font-medium transition-colors hover:bg-muted"
             onClick={() => {
               onClose()
-              void openLinkInBrowser(target.url)
+              void openLinkInBrowser(browserUrl)
             }}
           >
             用浏览器打开

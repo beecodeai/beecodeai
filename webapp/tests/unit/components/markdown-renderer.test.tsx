@@ -218,7 +218,6 @@ describe('MarkdownRenderer', () => {
       expect(onPreviewRequest).toHaveBeenCalledWith({
         kind: 'text',
         attachmentSrc: 'attachment://att-note.md',
-        url: 'https://server.test/api/attachment/download?id=att-note.md&name=%E7%AC%94%E8%AE%B0',
         filename: '笔记',
         typeFilename: 'att-note.md',
       })
