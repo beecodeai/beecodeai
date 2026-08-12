@@ -1,4 +1,5 @@
 import { RpcError } from '../errors'
+import { ManagedRuntimeTerminatedError } from './managed-runtime-adapter'
 
 export type PublicSessionStatus =
   | 'not_running'
@@ -226,7 +227,17 @@ export class SessionManager {
     const endedReason =
       reason === 'computer_deleted' || reason === 'daemon_shutdown' ? reason : 'stopped'
     await entry.background
-    if (entry.runtime) await entry.runtime.close(reason)
+    if (entry.runtime) {
+      try {
+        await entry.runtime.close(reason)
+      } catch (error) {
+        if (error instanceof ManagedRuntimeTerminatedError) {
+          this.publishTerminal(entry, 'failed', 'runtime_failed')
+          throw error.cause
+        }
+        throw error
+      }
+    }
     if (entry.stoppingTerminal === 'failed') {
       this.publishTerminal(entry, 'failed', 'runtime_failed')
     } else {

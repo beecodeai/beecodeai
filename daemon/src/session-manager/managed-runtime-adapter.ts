@@ -31,6 +31,13 @@ interface ManagedRuntimeRegistry {
   get(sessionId: string): { status: string } | undefined
 }
 
+export class ManagedRuntimeTerminatedError extends Error {
+  constructor(readonly cause: unknown) {
+    super('managed Runtime terminated while close failed', { cause })
+    this.name = 'ManagedRuntimeTerminatedError'
+  }
+}
+
 export interface OpenManagedRuntimeOptions {
   registry: ManagedRuntimeRegistry | SessionRegistry
   createWorker(options: {
@@ -175,12 +182,13 @@ export async function openManagedRuntime(
         // Registry already released the entry, execution is conclusively gone;
         // SessionManager must publish runtime_failed rather than retain a dead
         // wrapper for a retry that the one-shot supervisor cannot perform.
-        if (reason === 'runtime_failed' && registry.get(sessionId) === undefined) {
+        if (registry.get(sessionId) === undefined) {
           console.error(
-            `[session-manager] managed Runtime ${sessionId} failed during terminal cleanup`,
+            `[session-manager] managed Runtime ${sessionId} terminated while close failed`,
             error,
           )
-          return
+          if (reason === 'runtime_failed') return
+          throw new ManagedRuntimeTerminatedError(error)
         }
         throw error
       }

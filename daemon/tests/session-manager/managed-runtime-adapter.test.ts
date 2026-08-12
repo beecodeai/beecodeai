@@ -418,7 +418,7 @@ it('exposes managed Worker shutdown failure to explicit stop callers', async () 
     credentialRoot: join(dir, 'credentials'),
   })
 
-  await expect(runtime.close('stopped')).rejects.toBe(closeError)
+  await expect(runtime.close('stopped')).rejects.toMatchObject({ cause: closeError })
   expect(reg.get('s1')).toBeUndefined()
 })
 
@@ -570,5 +570,14 @@ it('composes supervisor shutdown failure through Registry and Manager terminal s
   expect(stopped.scope.kill).toHaveBeenCalledOnce()
   expect(stopped.scope.close).toHaveBeenCalledOnce()
   expect(reg.get('stopped')).toBeUndefined()
-  expect(manager.status(['stopped']).sessions[0]).not.toMatchObject({ last_status: 'ended' })
+  expect(manager.status(['stopped']).sessions[0]).toMatchObject({
+    runtime_present: false,
+    last_status: 'failed',
+    ended_reason: 'runtime_failed',
+  })
+  await expect(manager.stop({ session_id: 'stopped', reason: 'retry' })).resolves.toEqual({
+    status: 'already_stopped',
+  })
+  manager.acknowledgeStatus('stopped', 'failed')
+  expect(manager.status(['stopped']).sessions[0].last_status).toBe('not_running')
 })
