@@ -1,10 +1,11 @@
 import { Hono } from 'hono'
-import { isBinaryResult } from './business-extra.js'
+import { isBinaryResult } from './binary-result.js'
 import type { ServerDependencies } from './dependencies.js'
 import { errorCodeToHttpStatus, RpcError } from './errors.js'
 import { logHttp } from './request-logger.js'
 import type { Router } from './router.js'
 import { makeHandlerCtx } from './rpc.js'
+import { mapSqliteError } from './sqlite-errors.js'
 export interface AppDeps {
   deps: ServerDependencies
   router: Router
@@ -71,8 +72,9 @@ export function buildApp({ deps, router, version }: AppDeps): Hono {
       logHttp(requestId, 'out', ctx.req.path, result, 200)
       return ctx.json(result as never, 200, { 'x-request-id': requestId })
     } catch (error) {
+      const mapped = mapSqliteError(error)
       const rpcError =
-        error instanceof RpcError ? error : new RpcError('InternalError', 'Internal error')
+        mapped instanceof RpcError ? mapped : new RpcError('InternalError', 'Internal error')
       const body =
         rpcError.data === undefined
           ? { code: rpcError.code, message: rpcError.message }

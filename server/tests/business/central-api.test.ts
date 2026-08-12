@@ -16,12 +16,38 @@ let base: string
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'central-api-'))
   db = openDatabase(join(root, 'server.db'))
+  const router = createRouter()
+  router.register('test/constraint', async (ctx, params) => {
+    const kind = (params as { kind?: string }).kind
+    if (kind === 'unique') {
+      ctx.deps.db.sqlite.exec(
+        "CREATE TABLE IF NOT EXISTS constraint_unique(value TEXT UNIQUE); INSERT INTO constraint_unique VALUES('x'); INSERT INTO constraint_unique VALUES('x')",
+      )
+    } else if (kind === 'foreign-key') {
+      ctx.deps.db.sqlite.exec(
+        "INSERT INTO sessions(id,task_id,agent_id,computer_id,desired_state,created_at,updated_at) VALUES('missing','missing','missing','missing','active',1,1)",
+      )
+    } else if (kind === 'check') {
+      ctx.deps.db.sqlite.exec(
+        'CREATE TABLE IF NOT EXISTS constraint_check(value INTEGER CHECK(value > 0)); INSERT INTO constraint_check VALUES(-1)',
+      )
+    } else if (kind === 'not-null') {
+      ctx.deps.db.sqlite.exec(
+        'CREATE TABLE IF NOT EXISTS constraint_not_null(value TEXT NOT NULL); INSERT INTO constraint_not_null VALUES(NULL)',
+      )
+    } else {
+      const error = new Error('database is locked') as Error & { code: string }
+      error.code = 'SQLITE_BUSY'
+      throw error
+    }
+    return {}
+  })
   const app = buildApp({
     deps: createServerDependencies(db, {
       publicUrl: 'https://center.example.test',
       attachmentDir: join(root, 'attachments'),
     }),
-    router: createRouter(),
+    router,
     version: 'test',
   })
   server = createServer(toNodeHandler(app))
@@ -45,6 +71,21 @@ async function rpc(method: string, params: unknown = {}) {
 }
 
 describe('central business HTTP API', () => {
+  it('maps real SQLite constraint and busy failures to stable non-500 RPC errors', async () => {
+    const expected = {
+      unique: ['ObjectAlreadyExists', 409],
+      'foreign-key': ['ObjectNotFound', 404],
+      check: ['InvalidParams', 400],
+      'not-null': ['InvalidParams', 400],
+      busy: ['ObjectInUse', 409],
+    } as const
+    for (const [kind, [code, status]] of Object.entries(expected)) {
+      const result = await rpc('test/constraint', { kind })
+      expect(result.response.status, kind).toBe(status)
+      expect(result.body.code, kind).toBe(code)
+    }
+  })
+
   it('creates computers and returns a safely quoted install command', async () => {
     const { response, body } = await rpc('computer/create', { display_name: "Boss's laptop" })
     expect(response.status).toBe(200)
