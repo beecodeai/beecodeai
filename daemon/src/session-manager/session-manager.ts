@@ -145,6 +145,13 @@ export class SessionManager {
     return [...this.entries.keys()].sort()
   }
 
+  listRuntimeSessionIds(): string[] {
+    return [...this.entries.values()]
+      .filter((entry) => entry.state !== 'terminal')
+      .map((entry) => entry.session_id)
+      .sort()
+  }
+
   acknowledgeStatus(sessionId: string, observedStatus: PublicSessionStatus): void {
     const entry = this.entries.get(sessionId)
     if (!entry?.terminal) return

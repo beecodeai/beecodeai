@@ -1,3 +1,4 @@
+import { join } from 'node:path'
 import type { RuntimeResourceScope } from '../resources/interface'
 import type { ManagedRuntimeType } from '../runtime/managed-runtime-manifest'
 import type { AgentContext } from '../services/system-prompt'
@@ -54,13 +55,18 @@ export interface OpenManagedRuntimeOptions {
   workdir: string
   runtimeSessionId: string | null
   signal: AbortSignal
+  credentialRoot: string
 }
 
 function throwIfAborted(signal: AbortSignal): void {
   if (signal.aborted) throw new DOMException('Session preparation aborted', 'AbortError')
 }
 
-function toAgentContext(materialization: SessionMaterialization): AgentContext {
+function toAgentContext(
+  request: EnsureSessionRequest,
+  materialization: SessionMaterialization,
+  credentialRoot: string,
+): AgentContext {
   const { context } = materialization
   return {
     agent: {
@@ -78,7 +84,15 @@ function toAgentContext(materialization: SessionMaterialization): AgentContext {
       local_path: context.repo.local_path,
     },
     taskId: context.task.id,
-    agentMemory: context.memories.map((memory) => memory.content).join('\n'),
+    agentMemory: [
+      context.memories.map((memory) => memory.content).join('\n'),
+      ...materialization.credentials.map(
+        (credential) =>
+          `Credential ${credential.credential_id}: env file ${join(credentialRoot, request.session_id, credential.credential_id, 'env')}; files directory ${join(credentialRoot, request.session_id, credential.credential_id)}`,
+      ),
+    ]
+      .filter(Boolean)
+      .join('\n'),
   }
 }
 
@@ -103,7 +117,7 @@ export async function openManagedRuntime(
       taskId: options.request.task_id,
       agentId: options.request.agent_id,
       workdir: options.workdir,
-      context: toAgentContext(options.materialization),
+      context: toAgentContext(options.request, options.materialization, options.credentialRoot),
       providerEnv: options.materialization.provider.env,
       modelProviderId: options.materialization.provider.provider_id,
       runtimeSessionId: options.runtimeSessionId ?? undefined,

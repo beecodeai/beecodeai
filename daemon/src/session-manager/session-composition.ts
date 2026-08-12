@@ -29,6 +29,7 @@ export interface SessionCompositionOptions {
   getComputerConfig(): ComputerConfig | null
   materialize: Parameters<typeof createSessionPrepare>[0]['materialize']
   rollback: Parameters<typeof createSessionPrepare>[0]['rollback']
+  credentialRoot: string
 }
 
 function configuredClient(options: SessionCompositionOptions): SessionServerClient {
@@ -109,6 +110,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
           workdir,
           runtimeSessionId,
           signal,
+          credentialRoot: options.credentialRoot,
         })
       },
     }),

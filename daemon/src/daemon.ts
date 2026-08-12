@@ -176,7 +176,7 @@ export class Daemon {
     let sessionManager!: SessionManager
     const stopCoordinator = new RuntimeStopCoordinator({
       beginDrain: () => sessionManager.beginDrain(),
-      listActive: () => sessionManager.listSessionIds(),
+      listActive: () => sessionManager.listRuntimeSessionIds(),
       close: async (sessionId, reason) => {
         await sessionManager.stop({ session_id: sessionId, reason })
       },
@@ -185,9 +185,8 @@ export class Daemon {
       configPath: resolved.computerConfigPath ?? join(getBeecodeaiDir(), 'computer.json'),
       stopRuntimes: (reason) => stopCoordinator.drain(reason),
     })
-    const credentials = new SessionCredentialWriter(
-      join(getBeecodeaiDir(), 'session-materializations'),
-    )
+    const credentialRoot = join(getBeecodeaiDir(), 'session-materializations')
+    const credentials = new SessionCredentialWriter(credentialRoot)
     sessionManager = createSessionComposition({
       db: getDatabase(),
       registry: runtimeHost.registry,
@@ -198,6 +197,7 @@ export class Daemon {
       materialize: (request, credential, signal) =>
         credentials.materialize(request, credential, signal),
       rollback: (sessionId) => credentials.rollback(sessionId),
+      credentialRoot,
     }).manager
     const app = buildApp({
       registry: runtimeHost.registry,

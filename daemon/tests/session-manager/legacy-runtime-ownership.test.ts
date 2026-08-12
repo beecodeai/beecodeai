@@ -33,6 +33,7 @@ describe('legacy Runtime ownership', () => {
   it('makes SessionManager the only Daemon-level runtime drain owner', () => {
     const source = readFileSync(join(sourceRoot, 'daemon.ts'), 'utf8')
     expect(source).toContain('sessionManager.beginDrain()')
+    expect(source).toContain('sessionManager.listRuntimeSessionIds()')
     expect(source).toContain('sessionManager.stop({ session_id: sessionId, reason })')
     expect(source).not.toContain('runtimeHost.registry.close(')
   })
