@@ -67,6 +67,11 @@ async function runQATest() {
       throw new Error(`WebView not found for production package ${config.appPkg}`)
     }
     console.log(`  Found WebView: ${targetPage.url()}`)
+    const webViewSize = await targetPage.evaluate(() => ({
+      width: innerWidth,
+      height: innerHeight,
+    }))
+    await targetPage.setViewportSize(webViewSize)
     results.passed.push('WebView connection')
 
     // Set up console monitoring
