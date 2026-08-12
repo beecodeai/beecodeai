@@ -22,6 +22,18 @@ interface PreparedFile {
   bytes: Buffer
 }
 
+function assertCanonicalSessionId(sessionId: string): void {
+  if (
+    !sessionId ||
+    sessionId === '.' ||
+    sessionId === '..' ||
+    sessionId.includes('/') ||
+    sessionId.includes('\\') ||
+    sessionId.includes('\0')
+  )
+    throw new Error('Invalid Session ID')
+}
+
 function attachmentRelativePath(ref: string): string {
   const prefix = 'attachment://'
   if (!ref.startsWith(prefix)) throw new Error('Invalid attachment ref')
@@ -80,6 +92,7 @@ export class SessionAttachmentMaterializer {
   }
 
   async materialize(sessionId: string, refs: string[]): Promise<string[]> {
+    assertCanonicalSessionId(sessionId)
     const unique = [...new Set(refs)]
     const sessionRoot = join(this.root, sessionId)
     const uploadsRoot = join(sessionRoot, 'uploads')

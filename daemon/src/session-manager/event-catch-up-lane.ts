@@ -67,6 +67,9 @@ export class EventCatchUpLane<Event extends CatchUpEvent> {
 
   committed(committedThrough: number): void {
     safeNonNegativeInteger(committedThrough, 'committed event ID')
+    const persisted = this.persistedCursor()
+    safeNonNegativeInteger(persisted, 'persisted cursor')
+    if (committedThrough > persisted) throw new Error('committed event ID exceeds persisted cursor')
     for (const id of this.admittedIds) {
       if (id <= committedThrough) this.admittedIds.delete(id)
     }

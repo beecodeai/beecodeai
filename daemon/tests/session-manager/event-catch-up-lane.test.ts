@@ -228,6 +228,41 @@ describe('EventCatchUpLane fail-closed recovery', () => {
 })
 
 describe('EventCatchUpLane durable commit release', () => {
+  it('rejects release beyond the durable cursor without changing the ledger or waking', async () => {
+    let persisted = 0
+    const fetchPage = vi.fn(async (after: number) =>
+      after === 0
+        ? {
+            events: [{ id: 2, task_id: 't1', value: 'event' }],
+            read_through_event_id: 2,
+            has_more: false,
+          }
+        : { events: [], read_through_event_id: after, has_more: false },
+    )
+    const lane = new EventCatchUpLane<Event>({
+      sessionId: 's1',
+      taskId: 't1',
+      persistedCursor: () => persisted,
+      fetchPage,
+      admitBatch: async () => undefined,
+    })
+    lane.wake()
+    await lane.waitForIdle()
+    expect(lane.maxUncommittedEventId).toBe(2)
+    expect(fetchPage).toHaveBeenCalledTimes(2)
+
+    expect(() => lane.committed(2)).toThrow('committed event ID exceeds persisted cursor')
+    expect(lane.maxUncommittedEventId).toBe(2)
+    await Promise.resolve()
+    expect(fetchPage).toHaveBeenCalledTimes(2)
+
+    persisted = 2
+    lane.committed(2)
+    expect(lane.maxUncommittedEventId).toBe(0)
+    await lane.waitForIdle()
+    expect(fetchPage).toHaveBeenLastCalledWith(2)
+  })
+
   it('releases admitted IDs only after the durable cursor advances', async () => {
     let persisted = 0
     const fetchPage = vi.fn(async (after: number) =>

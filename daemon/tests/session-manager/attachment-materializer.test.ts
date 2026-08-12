@@ -1,4 +1,4 @@
-import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -15,6 +15,28 @@ afterEach(async () =>
 )
 
 describe('SessionAttachmentMaterializer', () => {
+  it.each([
+    '',
+    '.',
+    '..',
+    '../other',
+    '/absolute',
+    'nested/session',
+    'nested\\session',
+    'mixed/\\path',
+    'nul\0id',
+  ])('rejects non-canonical Session ID %j before download or directory creation', async (sessionId) => {
+    const base = await root()
+    const download = vi.fn()
+    const materializer = new SessionAttachmentMaterializer({ root: base, download })
+
+    await expect(
+      materializer.materialize(sessionId, ['attachment://20260813/a.txt']),
+    ).rejects.toThrow('Invalid Session ID')
+    expect(download).not.toHaveBeenCalled()
+    expect(await readdir(base)).toEqual([])
+  })
+
   it('downloads all references to a session-isolated staging area before publishing', async () => {
     const base = await root()
     const download = vi.fn(async (_session: string, ref: string) => ({
