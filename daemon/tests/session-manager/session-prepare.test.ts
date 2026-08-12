@@ -28,6 +28,7 @@ describe('createSessionPrepare', () => {
           return { provider_id: 'p1', env: {} }
         }),
       },
+      rollback: vi.fn(async () => undefined),
       materialize: vi.fn(async () => {
         calls.push('local-materialize')
       }),
@@ -52,6 +53,7 @@ describe('createSessionPrepare', () => {
         },
         materializeProvider: vi.fn(),
       },
+      rollback: vi.fn(async () => undefined),
       materialize: vi.fn(),
       openRuntime,
     })
@@ -73,6 +75,7 @@ describe('createSessionPrepare', () => {
         materializeCredential: vi.fn(),
         materializeProvider: vi.fn(),
       },
+      rollback: vi.fn(async () => undefined),
       materialize: vi.fn(),
       openRuntime,
     })
@@ -80,5 +83,52 @@ describe('createSessionPrepare', () => {
       prepare({ session_id: 's1', task_id: 't1', agent_id: 'a1' }, abort.signal),
     ).rejects.toMatchObject({ name: 'AbortError' })
     expect(openRuntime).not.toHaveBeenCalled()
+  })
+
+  it('rolls back all materialized assets when a later credential fails', async () => {
+    const rollback = vi.fn(async () => undefined)
+    const openRuntime = vi.fn()
+    const twoCredentials = {
+      ...context,
+      task: { credential_ids: ['c1', 'c2'] },
+    } as never
+    const prepare = createSessionPrepare({
+      server: {
+        getExecutionContext: async () => twoCredentials,
+        materializeCredential: vi
+          .fn()
+          .mockResolvedValueOnce({ credential_id: 'c1', env_text: 'CANARY', files: [] })
+          .mockRejectedValueOnce(new Error('second credential failed')),
+        materializeProvider: vi.fn(),
+      },
+      materialize: vi.fn(async () => undefined),
+      rollback,
+      openRuntime,
+    })
+    await expect(
+      prepare({ session_id: 's1', task_id: 't1', agent_id: 'a1' }, new AbortController().signal),
+    ).rejects.toThrow('second credential failed')
+    expect(rollback).toHaveBeenCalledWith('s1')
+    expect(openRuntime).not.toHaveBeenCalled()
+  })
+
+  it('rolls back materialized assets when provider or Runtime opening fails', async () => {
+    const rollback = vi.fn(async () => undefined)
+    const prepare = createSessionPrepare({
+      server: {
+        getExecutionContext: async () => context,
+        materializeCredential: async () => ({ credential_id: 'c1', env_text: 'CANARY', files: [] }),
+        materializeProvider: async () => ({ provider_id: 'p1', env: {} }),
+      },
+      materialize: vi.fn(async () => undefined),
+      rollback,
+      openRuntime: async () => {
+        throw new Error('Runtime open failed')
+      },
+    })
+    await expect(
+      prepare({ session_id: 's1', task_id: 't1', agent_id: 'a1' }, new AbortController().signal),
+    ).rejects.toThrow('Runtime open failed')
+    expect(rollback).toHaveBeenCalledWith('s1')
   })
 })
