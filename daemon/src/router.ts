@@ -4,7 +4,7 @@
  * RpcHandler 签名：(ctx, params) => Promise<R>
  * dispatch 返回 Promise<unknown>；handler 抛 RpcError 表达错误码。
  *
- * 替代 server.ts 中的 switch-case 消息路由；
+ * 供 Daemon transport 构造的 app-builder 分发模块化 RPC handler；
  * Wire 协议信封序列化由调用方（app-builder / ws-stream）完成。
  */
 

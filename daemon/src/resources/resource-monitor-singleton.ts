@@ -2,7 +2,7 @@
  * ResourceMonitor 单例访问
  *
  * 与 resource-guard-singleton 同模式：
- * server.ts 在初始化时 set，handler 通过 get 访问。
+ * DaemonRuntimeHost 在初始化 monitor 时 set，handler 通过 get 访问。
  */
 
 import type { ResourceMonitor } from './resource-monitor'
