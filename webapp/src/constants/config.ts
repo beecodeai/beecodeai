@@ -9,7 +9,7 @@ export const KEY_SUFFIX = APP_ENV === 'prod' ? '' : `_${APP_ENV}`
 
 /** localStorage 存储键 */
 export const STORAGE_KEYS = {
-  DAEMON_URL: `beecodeai${KEY_SUFFIX}_daemon_url`,
+  SERVER_URL: `beecodeai${KEY_SUFFIX}_server_url`,
   LAST_READ_AT: `beecodeai${KEY_SUFFIX}_last_read_at`,
   TASK_LAST_READ: `beecodeai${KEY_SUFFIX}_task_last_read`,
 } as const

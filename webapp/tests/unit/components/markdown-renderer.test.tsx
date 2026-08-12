@@ -18,9 +18,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MarkdownRenderer } from '@/components/markdown/markdown-renderer'
 import { pullRequestProjectionKey } from '@/services/pull-request-projection'
 
-// Mock getDaemonUrl
-vi.mock('@/services/agent-client.js', () => ({
-  getDaemonUrl: () => 'localhost:9628',
+// Mock getServerUrl
+vi.mock('@/services/server-url.js', () => ({
+  getServerUrl: () => 'http://localhost:9628',
 }))
 
 // Mock openLink / openAttachment

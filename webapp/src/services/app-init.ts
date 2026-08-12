@@ -19,7 +19,6 @@
 import { getClient } from '@/services/agent-client.js'
 import { useAgentStore } from '@/services/agent-store.js'
 import { useCollectionStore } from '@/services/collection-store.js'
-import { useDaemonStore } from '@/services/daemon-store.js'
 import { useProviderStore } from '@/services/provider-store.js'
 import { useRepoStore } from '@/services/repo-store.js'
 import { useSessionStore } from '@/services/session-store.js'
@@ -109,7 +108,6 @@ export async function initAppData(): Promise<void> {
     useSessionStore.getState().fetchAllSessions(),
     useCollectionStore.getState().fetchCollections(),
     useProviderStore.getState().fetchProviders(),
-    useDaemonStore.getState().fetchDaemonInfo(),
   ])
 
   // 2. 只对 open task 分批拉 events + subscribe-task

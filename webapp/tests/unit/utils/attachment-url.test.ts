@@ -11,9 +11,9 @@ import {
   withExtensionFallback,
 } from '@/utils/attachment-url'
 
-// Mock getDaemonUrl
-vi.mock('@/services/agent-client', () => ({
-  getDaemonUrl: () => 'localhost:9628',
+// Mock getServerUrl
+vi.mock('@/services/server-url', () => ({
+  getServerUrl: () => 'http://localhost:9628',
 }))
 
 describe('isAttachmentUrl', () => {

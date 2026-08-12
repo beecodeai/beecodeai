@@ -73,7 +73,7 @@ export function SessionDetail() {
   const [gitStatusMessage, setGitStatusMessage] = useState<string | null>(null)
   const [contextUsage, setContextUsage] = useState<{ used: number; total: number } | null>(null)
   const [contextUsageMessage, setContextUsageMessage] = useState<string | null>(null)
-  const [sessionMemory, setSessionMemory] = useState<{
+  const [sessionMemory] = useState<{
     rss_bytes: number
     process_count: number
   } | null>(null)
@@ -120,21 +120,6 @@ export function SessionDetail() {
         }
       } catch (err) {
         console.error('[SessionDetail] Failed to load context usage:', err)
-      }
-    })()
-    // 获取会话资源占用（从 cgroup 资源快照中找到当前 session）
-    void (async () => {
-      try {
-        const res = await client.daemon.resource()
-        const entry = res.sessions.find((s) => s.session_id === sessionId)
-        if (entry) {
-          setSessionMemory({
-            rss_bytes: entry.memory.current_bytes,
-            process_count: entry.pids.current,
-          })
-        }
-      } catch (err) {
-        console.error('[SessionDetail] Failed to load resource:', err)
       }
     })()
   }, [sessionId])

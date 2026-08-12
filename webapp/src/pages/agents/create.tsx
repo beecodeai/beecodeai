@@ -13,7 +13,6 @@ import type { RuntimeListModelsResponse } from '@/lib/schemas/runtime-rest'
 import { cn } from '@/lib/utils'
 import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
-import { useDaemonStore } from '@/services/daemon-store'
 import { useProviderStore } from '@/services/provider-store'
 import { validateSlug } from '@/utils/validation'
 
@@ -79,15 +78,8 @@ export function AgentCreate() {
   const slugError = slug ? validateSlug(slug, 'ID') : null
   const slugDuplicate = agents.some((a) => a.id === slug)
 
-  const runtimeInfos = useDaemonStore((s) => s.daemonInfo?.runtimeInfos)
-
   const runtimeLabelMap: Record<string, string> = {}
-  const runtimeItems: PickerItem[] = (runtimeInfos ?? [])
-    .filter((r) => r.registered)
-    .map((r) => {
-      runtimeLabelMap[r.type] = r.name
-      return { id: r.type, label: r.name }
-    })
+  const runtimeItems: PickerItem[] = []
 
   async function handleSave() {
     const slugErr = validateSlug(slug, 'ID')

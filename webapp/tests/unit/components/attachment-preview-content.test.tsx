@@ -10,9 +10,9 @@ import { MarkdownContent } from '@/components/markdown/markdown-content'
 import { enqueueDownload } from '@/plugins/file-download'
 import { openAttachment, openLinkInBrowser } from '@/utils/open-link'
 
-// Mock getDaemonUrl
-vi.mock('@/services/agent-client', () => ({
-  getDaemonUrl: () => 'localhost:9628',
+// Mock getServerUrl
+vi.mock('@/services/server-url', () => ({
+  getServerUrl: () => 'http://localhost:9628',
 }))
 
 // Mock open-link

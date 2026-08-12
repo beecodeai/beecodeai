@@ -12,13 +12,14 @@ import { ConsoleLogger } from './logger.js'
 import { AgentModule } from './modules/agent.js'
 import { CollectionModule } from './modules/collection.js'
 import { CommentModule } from './modules/comment.js'
+import { ComputerModule } from './modules/computer.js'
 import { CredentialModule } from './modules/credential.js'
-import { DaemonModule } from './modules/daemon.js'
 import { MemoryModule } from './modules/memory.js'
 import { ModelProviderModule } from './modules/provider.js'
 import { PullRequestModule } from './modules/pull-request.js'
 import { RepoModule } from './modules/repo.js'
 import { RuntimeModule } from './modules/runtime.js'
+import { ServerModule } from './modules/server.js'
 import { SessionModule } from './modules/session.js'
 import { TaskModule } from './modules/task.js'
 import { UploadModule } from './modules/upload.js'
@@ -59,7 +60,8 @@ export class SdkClient {
   readonly #logger: Logger
   readonly #ws: WsTransport
 
-  readonly daemon: DaemonModule
+  readonly server: ServerModule
+  readonly computer: ComputerModule
   readonly agent: AgentModule
   readonly modelProvider: ModelProviderModule
   readonly runtime: RuntimeModule
@@ -86,14 +88,15 @@ export class SdkClient {
 
     const wsUrl = config.url.startsWith('http') ? httpToWs(config.url) : config.url
     this.#ws = new WsTransport({
-      url: `${wsUrl}/ws/stream`,
+      url: `${wsUrl}/api/ws/stream`,
       logger: this.#logger,
       reconnect: config.reconnect,
       heartbeat: config.heartbeat,
       connectTimeoutMs: config.connectTimeoutMs,
     })
 
-    this.daemon = new DaemonModule(http)
+    this.server = new ServerModule(http)
+    this.computer = new ComputerModule(http)
     this.agent = new AgentModule(http)
     this.modelProvider = new ModelProviderModule(http)
     this.runtime = new RuntimeModule(http)

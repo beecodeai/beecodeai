@@ -19,10 +19,10 @@
 import { test as base, expect } from '@playwright/test'
 import { STORAGE_KEYS } from '@/constants/config'
 
-const daemonHost = process.env.PLAYWRIGHT_DAEMON_HOST
+const serverUrl = process.env.PLAYWRIGHT_SERVER_URL
 
-if (!daemonHost) {
-  throw new Error('PLAYWRIGHT_DAEMON_HOST is required: run E2E through the acceptance environment')
+if (!serverUrl) {
+  throw new Error('PLAYWRIGHT_SERVER_URL is required: run E2E through the acceptance environment')
 }
 
 /** 应用侧诊断数据（对应 window.__APP_DIAGNOSTICS__） */
@@ -57,7 +57,7 @@ export const test = base.extend<{ diagnostics: DiagnosticsFixture }>({
       ({ host, storageKey }) => {
         localStorage.setItem(storageKey, host)
       },
-      { host: daemonHost, storageKey: STORAGE_KEYS.DAEMON_URL },
+      { host: serverUrl, storageKey: STORAGE_KEYS.SERVER_URL },
     )
     await use(page)
   },

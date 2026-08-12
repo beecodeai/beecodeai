@@ -29,7 +29,7 @@ export function PageHeader({ title, backButton, rightAction, className }: PageHe
       )}
     >
       {backButton && (
-        <Button variant="ghost" size="icon" onClick={handleBack}>
+        <Button variant="ghost" size="icon" aria-label="返回" onClick={handleBack}>
           <ArrowLeft size={20} />
         </Button>
       )}

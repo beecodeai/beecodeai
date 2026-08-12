@@ -1,6 +1,10 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { cpuTemperatureSummary, ThermalSection, thermalLabel } from '@/pages/daemon'
+import {
+  cpuTemperatureSummary,
+  ThermalSection,
+  thermalLabel,
+} from '@/pages/computers/thermal-section'
 
 const unreadableCpu = {
   id: 'cpu.package',

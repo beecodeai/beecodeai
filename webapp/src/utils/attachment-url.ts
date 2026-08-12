@@ -6,7 +6,7 @@
  * ?download=1 查询参数的一致性。
  */
 
-import { getDaemonUrl } from '@/services/agent-client'
+import { getServerUrl } from '@/services/server-url'
 
 const ATTACHMENT_PREFIX = 'attachment://'
 
@@ -46,12 +46,12 @@ export function buildAttachmentUrl(
   opts?: BuildAttachmentUrlOpts,
 ): string {
   if (!isAttachmentUrl(attachmentSrc)) return attachmentSrc
-  const daemonUrl = getDaemonUrl()
-  if (!daemonUrl) return attachmentSrc
+  const serverUrl = getServerUrl()
+  if (!serverUrl) return attachmentSrc
   const path = getAttachmentPath(attachmentSrc)
   const nameParam = displayName ? `?name=${encodeURIComponent(displayName)}` : ''
   const downloadParam = opts?.download ? `${nameParam ? '&' : '?'}download=1` : ''
-  return `http://${daemonUrl}/uploads/${path}${nameParam}${downloadParam}`
+  return `${serverUrl}/uploads/${path}${nameParam}${downloadParam}`
 }
 
 /**
@@ -61,10 +61,10 @@ export function buildAttachmentUrl(
  */
 export function resolveAttachmentSrc(raw: string | undefined): string | undefined {
   if (!raw?.startsWith(ATTACHMENT_PREFIX)) return raw
-  const daemonUrl = getDaemonUrl()
-  if (!daemonUrl) return raw
+  const serverUrl = getServerUrl()
+  if (!serverUrl) return raw
   const path = getAttachmentPath(raw)
-  return `http://${daemonUrl}/uploads/${path}`
+  return `${serverUrl}/uploads/${path}`
 }
 
 /**

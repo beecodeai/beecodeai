@@ -5,7 +5,7 @@
  * 与 session-resource-row 对齐风格，但不含熔断/关闭按钮。
  */
 
-import type { DaemonResourceHeavy } from '@/lib/sdk/modules/daemon'
+import type { DaemonResourceHeavy } from '@/lib/schemas/computer-capabilities'
 import { cn } from '@/lib/utils'
 import { barColor, formatBps, formatBytes, formatCores } from './resource-format'
 
