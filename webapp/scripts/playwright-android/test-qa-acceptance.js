@@ -8,6 +8,13 @@ const config = loadConfig()
 const SCREENSHOT_DIR = './tmp/qa-acceptance'
 const execFileAsync = promisify(execFile)
 
+async function navigateInApp(page, path) {
+  await page.evaluate((nextPath) => {
+    window.history.pushState({}, '', nextPath)
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  }, path)
+}
+
 async function captureDeviceScreenshot(name) {
   const { stdout } = await execFileAsync(
     'adb',
@@ -137,7 +144,7 @@ async function runQATest() {
 
     // Step 6: Verify central product routes through real UI entry points.
     console.log('[6/8] Verifying central product routes...')
-    await targetPage.goto(new URL('/home?tab=profile', targetPage.url()).toString())
+    await navigateInApp(targetPage, '/home?tab=profile')
     await targetPage.getByText('清单', { exact: true }).click()
     await targetPage.waitForURL(/\/collections(?:\?|$)/)
     await targetPage.locator('header button').last().click()
@@ -145,17 +152,12 @@ async function runQATest() {
     await targetPage.goBack()
     if (!config.collectionId)
       throw new Error('QA_COLLECTION_ID is required for Collection detail QA')
-    await targetPage.goto(
-      new URL(
-        `/collections/${encodeURIComponent(config.collectionId)}`,
-        targetPage.url(),
-      ).toString(),
-    )
+    await navigateInApp(targetPage, `/collections/${encodeURIComponent(config.collectionId)}`)
     await targetPage.waitForURL(new RegExp(`/collections/${config.collectionId}`))
     await targetPage.getByText('BPR 5 验收清单', { exact: true }).waitFor({ state: 'visible' })
     results.passed.push('Profile -> Collection list/create/detail')
 
-    await targetPage.goto(new URL('/home?tab=profile', targetPage.url()).toString())
+    await navigateInApp(targetPage, '/home?tab=profile')
     await targetPage.getByText('用量分析', { exact: true }).click()
     await targetPage.waitForURL(/\/usage/)
     await targetPage.getByText('选择电脑', { exact: true }).click()
@@ -173,9 +175,7 @@ async function runQATest() {
     results.passed.push('Profile -> Usage with target Computer identity')
 
     if (!config.agentId) throw new Error('QA_AGENT_ID is required for Agent Memory QA')
-    await targetPage.goto(
-      new URL(`/agents/${encodeURIComponent(config.agentId)}`, targetPage.url()).toString(),
-    )
+    await navigateInApp(targetPage, `/agents/${encodeURIComponent(config.agentId)}`)
     await targetPage.getByText('记忆', { exact: true }).click()
     await targetPage.waitForURL(new RegExp(`/agents/${config.agentId}/memories`))
     results.passed.push('Agent detail -> Memory')
@@ -183,9 +183,7 @@ async function runQATest() {
     // Step 7: Verify an existing Task Attachment and BLE installation boundary.
     console.log('[7/8] Verifying Attachment and BLE installation paths...')
     if (!config.taskId) throw new Error('QA_TASK_ID is required for existing Task Attachment QA')
-    await targetPage.goto(
-      new URL(`/home/tasks/${encodeURIComponent(config.taskId)}`, targetPage.url()).toString(),
-    )
+    await navigateInApp(targetPage, `/home/tasks/${encodeURIComponent(config.taskId)}`)
     const attachment = targetPage
       .locator('a[href*="/api/attachment/download"], button img[src*="/api/attachment/download"]')
       .first()
@@ -197,7 +195,7 @@ async function runQATest() {
       .waitFor({ state: 'visible' })
     results.passed.push('Existing Task canonical Attachment preview')
 
-    await targetPage.goto(new URL('/home?tab=profile', targetPage.url()).toString())
+    await navigateInApp(targetPage, '/home?tab=profile')
     await targetPage.getByText('安装电脑', { exact: true }).click()
     await targetPage.waitForURL(/\/devices\/discover/)
     const installText = await targetPage.locator('body').innerText()
