@@ -53,7 +53,7 @@ function target(ctx: Parameters<RpcHandler>[0], taskId: string, ref: Ref) {
   if (!task) objectNotFound('task', taskId)
   const repoIds = [String(task.repo_id), ...stringArray(task.referenced_repo_ids)]
   const repos = repoIds.map((id) => getRow(db, 'repos', id)).filter(Boolean) as Record<string, unknown>[]
-  if (!repos.some((r) => { const id = r.git_url && repoIdentity(String(r.git_url)); return id?.host === ref.host.toLowerCase() && id.path.toLowerCase() === ref.repositoryPath.toLowerCase() }))
+  if (!repos.some((r) => { const id = r.git_url ? repoIdentity(String(r.git_url)) : null; return id?.host === ref.host.toLowerCase() && id.path.toLowerCase() === ref.repositoryPath.toLowerCase() }))
     throw new RpcError('PermissionDenied', 'Pull request repository is not visible to Task')
   if (!task.executor_agent_id) throw new RpcError('SessionNotFound', 'Task has no executor Session')
   const rows = db.prepare(`SELECT s.id,c.daemon_endpoint,c.deleted_at FROM sessions s JOIN computers c ON c.id=s.computer_id WHERE s.task_id=? AND s.agent_id=? AND s.desired_state='active'`).all(taskId, task.executor_agent_id) as Array<{ id: string; daemon_endpoint: string | null; deleted_at: number | null }>
