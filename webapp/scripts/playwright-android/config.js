@@ -47,8 +47,7 @@ loadEnvFile()
  * @property {string} collectionId
  * @property {string} agentId
  * @property {string} taskId
- * @property {string} appPkgDev
- * @property {string} appPkgProd
+ * @property {string} appPkg
  * @property {string} apkDevDebug
  * @property {string} apkProdDebug
  */
@@ -62,8 +61,7 @@ export function loadConfig() {
     collectionId: process.env.QA_COLLECTION_ID || '',
     agentId: process.env.QA_AGENT_ID || '',
     taskId: process.env.QA_TASK_ID || '',
-    appPkgDev: process.env.QA_APP_PKG_DEV || '',
-    appPkgProd: process.env.QA_APP_PKG_PROD || '',
+    appPkg: process.env.QA_APP_PKG || process.env.QA_APP_PKG_PROD || '',
     apkDevDebug:
       process.env.QA_APK_DEV_DEBUG || 'android/app/build/outputs/apk/dev/debug/app-dev-debug.apk',
     apkProdDebug:

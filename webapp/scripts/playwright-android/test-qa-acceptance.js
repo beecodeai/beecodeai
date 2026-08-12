@@ -9,7 +9,7 @@ async function runQATest() {
   await mkdir(SCREENSHOT_DIR, { recursive: true })
   console.log('=== QA Acceptance Test ===')
   console.log(`Device: ${config.deviceSerial}`)
-  console.log(`Package: ${config.appPkgDev}`)
+  console.log(`Package: ${config.appPkg}`)
   console.log(`Server: ${config.serverUrl}`)
   console.log()
 
@@ -21,13 +21,13 @@ async function runQATest() {
   try {
     // Step 1: Connect to device
     console.log('[1/8] Connecting to Android device...')
+    if (!config.appPkg) throw new Error('QA_APP_PKG is required')
     const devices = await android.devices()
     const device = devices.find((d) => d.serial() === config.deviceSerial)
     if (!device) {
-      console.error(
+      throw new Error(
         `Device ${config.deviceSerial} not found. Available: ${devices.map((d) => d.serial()).join(', ')}`,
       )
-      return
     }
     console.log(`  Connected to ${device.serial()}`)
     results.passed.push('Device connection')
@@ -39,15 +39,13 @@ async function runQATest() {
     let targetPage = null
     for (const wv of webviews) {
       console.log(`  WebView: ${wv.pkg()}`)
-      if (wv.pkg() === config.appPkgDev) {
+      if (wv.pkg() === config.appPkg) {
         targetPage = await wv.page()
         break
       }
     }
     if (!targetPage) {
-      results.failed.push('WebView not found')
-      console.error('  FAIL: Could not find APP WebView')
-      return
+      throw new Error(`WebView not found for production package ${config.appPkg}`)
     }
     console.log(`  Found WebView: ${targetPage.url()}`)
     results.passed.push('WebView connection')
