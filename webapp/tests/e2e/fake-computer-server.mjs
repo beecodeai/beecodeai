@@ -282,7 +282,10 @@ http
           },
         ],
       })
-    if (acceptance && req.url === '/api/usage/generate')
+    if (acceptance && req.url === '/api/usage/generate') {
+      if (params.computer_id !== 'computer-qa') {
+        return send(res, 400, { code: 'InvalidComputer', message: 'Expected computer-qa' })
+      }
       return send(res, 200, {
         generated_at: Date.now(),
         duration_ms: 10,
@@ -315,6 +318,7 @@ http
           session_token_coverage: 1,
         },
       })
+    }
     if (req.url === '/api/computer/list')
       return send(res, 200, computers.length ? computers : computer ? [computer] : [])
     if (req.url === '/api/computer/create') {

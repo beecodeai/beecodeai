@@ -152,12 +152,25 @@ async function runQATest() {
       ).toString(),
     )
     await targetPage.waitForURL(new RegExp(`/collections/${config.collectionId}`))
+    await targetPage.getByText('BPR 5 验收清单', { exact: true }).waitFor({ state: 'visible' })
     results.passed.push('Profile -> Collection list/create/detail')
 
     await targetPage.goto(new URL('/home?tab=profile', targetPage.url()).toString())
     await targetPage.getByText('用量分析', { exact: true }).click()
     await targetPage.waitForURL(/\/usage/)
-    results.passed.push('Profile -> Usage')
+    await targetPage.getByText('选择电脑', { exact: true }).click()
+    const usageRequest = targetPage.waitForRequest((request) => {
+      if (!request.url().endsWith('/api/usage/generate')) return false
+      try {
+        return request.postDataJSON()?.computer_id === 'computer-qa'
+      } catch {
+        return false
+      }
+    })
+    await targetPage.getByText('BPR 5 验收电脑', { exact: true }).click()
+    await usageRequest
+    await targetPage.getByText('BPR 5 APK 验收', { exact: true }).waitFor({ state: 'visible' })
+    results.passed.push('Profile -> Usage with target Computer identity')
 
     if (!config.agentId) throw new Error('QA_AGENT_ID is required for Agent Memory QA')
     await targetPage.goto(

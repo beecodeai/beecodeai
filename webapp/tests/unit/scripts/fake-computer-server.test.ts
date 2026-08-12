@@ -65,6 +65,12 @@ describe('production acceptance fake Server', () => {
         ],
       }),
     )
+    const wrongUsage = await fetch(`${base}/api/usage/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ computer_id: 'wrong-computer', days: 7 }),
+    })
+    expect(wrongUsage.status).toBe(400)
     expect(await post('usage/generate', { computer_id: 'computer-qa', days: 7 })).toEqual(
       expect.objectContaining({ task_usage: [expect.objectContaining({ task_id: 'task-qa' })] }),
     )
