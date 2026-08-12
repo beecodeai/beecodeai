@@ -13,6 +13,9 @@ import type { SdkClient } from '@/lib/sdk/client.js'
 import { createClient } from '@/lib/sdk/client.js'
 import type { ConnectionStatus } from '@/lib/sdk/index.js'
 import { initAppLifecycle } from '@/services/app-lifecycle.js'
+import { initGlobalEvents } from '@/services/global-events.js'
+import { initReconnectHandler } from '@/services/reconnect-handler.js'
+import { initSessionEvents } from '@/services/session-events.js'
 
 // ---------------------------------------------------------------------------
 // Server URL identity
@@ -89,6 +92,9 @@ export function initClient(url: string): void {
 
   _client = createClient({ url })
   _client.onStatus(_forwarder)
+  initGlobalEvents(_client)
+  initSessionEvents(_client)
+  initReconnectHandler(_client)
   _currentUrl = url
 
   ensureLifecycleInitialized()

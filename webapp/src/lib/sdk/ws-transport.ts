@@ -4,7 +4,7 @@
  * v4.3 协议帧：
  *  - global-event 帧（无需订阅）：broadcastToAll 推送给所有 WS 连接
  *    event 是 GlobalStreamEvent（task.created / session.created / session.updated）
- *  - session-event 帧（per-session 订阅）：subscribe 后才会收到
+ *  - session-event 帧（Server per-session relay）：subscribe 后才会收到
  *    event 是 StreamEvent（SDKMessage 或 SessionTerminated）
  *
  * v4.2 RPC 化：
@@ -417,8 +417,7 @@ export class WsTransport {
   /**
    * 订阅 session 的 SDK 消息流（WS subscribe RPC）。
    *
-   * 新协议（session store）：传 `lastSeq` 增量起点（默认 0），daemon 从 store replay
-   * `seq > lastSeq` 的 normalized 行。旧协议用 `lastUUID` 已由 webapp 侧移除。
+   * Server relay：传 `lastSeq` 增量起点（默认 0），Server 先 replay `seq > lastSeq`，再衔接 live。
    */
   subscribe(sessionId: string, lastSeq?: number, opts?: WsCallOptions): Promise<SubscribeResult> {
     const payload: Record<string, unknown> = { sessionId }

@@ -1,6 +1,7 @@
 /** WS 重连后只刷新中心事实；Task 正文不通过 WebSocket 订阅。 */
 import type { ConnectionStatus } from '@/lib/sdk/index.js'
 import { useSessionStore } from '@/services/session-store.js'
+import { subscriptionRegistry } from '@/services/subscription-registry.js'
 import { useTaskStore } from '@/services/task-store.js'
 
 let previousStatus: ConnectionStatus = 'disconnected'
@@ -27,8 +28,14 @@ export function cleanupReconnectHandler(): void {
 }
 
 function handleStatusChange(status: ConnectionStatus): void {
+  if (previousStatus === 'connected' && status !== 'connected') {
+    subscriptionRegistry.interruptAll()
+  }
   if (previousStatus !== 'connected' && status === 'connected') {
-    if (connectedOnce) void refreshCentralSnapshots()
+    if (connectedOnce) {
+      void refreshCentralSnapshots()
+      void subscriptionRegistry.resumeAll()
+    }
     connectedOnce = true
   }
   previousStatus = status

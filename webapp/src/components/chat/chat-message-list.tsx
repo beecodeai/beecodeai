@@ -9,6 +9,7 @@ import { AlertCircle, Loader2, MessageSquare, RefreshCw, Wifi } from 'lucide-rea
 import { useEffect, useState } from 'react'
 import { Virtuoso } from 'react-virtuoso'
 import type { LoadPhase, LoadTiming } from '@/pages/tasks/use-session-subscription'
+import type { SessionRelayState } from '@/services/subscription-registry.js'
 import type { ContentBlock } from '@/types/chat'
 import { BlockRenderer } from './blocks/block-renderer'
 
@@ -21,13 +22,13 @@ interface ChatMessageListProps {
   loadPhase?: LoadPhase
   loadTiming?: LoadTiming
   messagesError?: string | null
+  relayState?: SessionRelayState | null
   onRetryLoad?: () => void
   onToggleExpand: (blockId: string) => void
 }
 
 const LOADING_LABELS: Record<LoadPhase, string> = {
   idle: '加载中...',
-  http: '加载历史消息...',
   'ws-subscribe': '建立实时连接...',
   done: '加载中...',
 }
@@ -41,10 +42,11 @@ export function ChatMessageList({
   loadPhase = 'idle',
   loadTiming,
   messagesError,
+  relayState,
   onRetryLoad,
   onToggleExpand,
 }: ChatMessageListProps) {
-  const isInitializing = loadPhase === 'http' || loadPhase === 'ws-subscribe'
+  const isInitializing = loadPhase === 'ws-subscribe'
   const isWsSubscribing = loadPhase === 'ws-subscribe'
 
   const [wsElapsedSec, setWsElapsedSec] = useState(0)
@@ -66,6 +68,39 @@ export function ChatMessageList({
       <div className="flex-1 flex flex-col items-center justify-center text-muted-foreground text-sm gap-2">
         <Loader2 size={20} className="animate-spin" />
         <span>{LOADING_LABELS[loadPhase]}</span>
+      </div>
+    )
+  }
+
+  // ── relay 不可用 ──
+  if (relayState?.kind === 'unavailable' && blocks.length === 0) {
+    const title =
+      relayState.reason === 'store-not-found'
+        ? '本地消息记录已不存在'
+        : relayState.reason === 'computer-offline'
+          ? '电脑离线，暂时无法读取消息'
+          : relayState.reason === 'computer-deleted'
+            ? '电脑已删除，消息不可用'
+            : '实时消息订阅失败'
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center text-center px-6 gap-4">
+        <AlertCircle size={40} className="text-destructive/70" />
+        <div>
+          <p className="text-base font-medium text-foreground">{title}</p>
+          <p className="text-xs text-muted-foreground mt-1 max-w-[260px]">
+            {relayState.diagnostic}
+          </p>
+        </div>
+        {onRetryLoad && (
+          <button
+            type="button"
+            onClick={onRetryLoad}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-full bg-primary/10 text-primary hover:bg-primary/20 active:scale-95 transition-all"
+          >
+            <RefreshCw size={14} />
+            重试
+          </button>
+        )}
       </div>
     )
   }
@@ -112,8 +147,8 @@ export function ChatMessageList({
       <div className="flex-1 flex flex-col items-center justify-center text-muted-foreground text-sm gap-4 px-6">
         <MessageSquare size={40} className="text-muted/50" />
         <div className="text-center">
-          <p className="text-base font-medium text-foreground/40 mb-1">Agent 已就绪</p>
-          <p className="text-xs text-muted-foreground">请发送消息开始</p>
+          <p className="text-base font-medium text-foreground/40 mb-1">暂无消息</p>
+          <p className="text-xs text-muted-foreground">等待 Session 产生消息</p>
         </div>
       </div>
     )
@@ -129,6 +164,12 @@ export function ChatMessageList({
   return (
     <div className="flex-1 flex flex-col min-h-0 bg-muted/30">
       {ConnectingBar}
+      {relayState?.kind === 'interrupted' && (
+        <div className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 bg-amber-500/10 border-b border-amber-500/20 text-[11px] text-amber-700 dark:text-amber-300">
+          <Wifi size={12} />
+          <span>实时消息连接已中断，正在恢复</span>
+        </div>
+      )}
       {isWsSubscribing && (
         <div className="shrink-0 flex items-center gap-1.5 px-3 py-1 text-[11px] text-muted-foreground">
           <Wifi size={11} className="animate-pulse" />
