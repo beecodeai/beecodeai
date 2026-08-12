@@ -18,6 +18,7 @@ export class SessionCoordinator {
     private readonly client: DaemonClient,
     private readonly retryBaseMs = 250,
     private readonly retryMaxMs = 30_000,
+    private readonly random: () => number = Math.random,
   ) {}
   enqueueSession(sessionId: string, endpointOverride?: string) {
     if (this.stopped) return
@@ -132,7 +133,9 @@ export class SessionCoordinator {
     } catch {
       delete job.controller
       if (this.stopped || this.jobs.get(id) !== job) return
-      const delay = Math.min(this.retryMaxMs, this.retryBaseMs * 2 ** job.attempt++)
+      const backoff = Math.min(this.retryMaxMs, this.retryBaseMs * 2 ** job.attempt++)
+      const jitter = Math.floor(backoff * 0.25 * this.random())
+      const delay = Math.min(this.retryMaxMs, backoff + jitter)
       job.timer = setTimeout(() => {
         delete job.timer
         this.launch(id, job)

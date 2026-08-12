@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type Database from 'better-sqlite3'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DaemonClient, DaemonClientError } from '../../src/daemon-client.js'
 import { openDatabase } from '../../src/db/database.js'
 import { SessionCoordinator } from '../../src/session-coordinator.js'
@@ -232,6 +232,53 @@ describe('session coordinator reconciliation', () => {
     expect(db.prepare('SELECT count(*) count FROM sessions').get()).toEqual({ count: 1 })
     expect(ensureCalls).toBe(2)
     await coordinator.stop()
+  })
+
+  it('applies injected jitter and resets backoff after a successful retry', async () => {
+    vi.useFakeTimers()
+    try {
+      const { db, sessionId } = coordinatorFixture()
+      const calls: string[] = []
+      let releaseEvents!: () => void
+      const eventsBlocked = new Promise<void>((resolve) => (releaseEvents = resolve))
+      const client = new DaemonClient({
+        timeoutMs: 10_000,
+        fetch: (async (input) => {
+          const path = new URL(String(input)).pathname
+          calls.push(path)
+          if (calls.length === 1 || calls.length === 4) throw new Error('offline')
+          if (path.endsWith('/events-available')) await eventsBlocked
+          return Response.json(
+            path.endsWith('/ensure')
+              ? { status: 'accepted', last_status: 'preparing' }
+              : { status: 'accepted' },
+          )
+        }) as typeof fetch,
+      })
+      const coordinator = new SessionCoordinator(db, client, 10, 100, () => 0.5)
+      coordinator.enqueueSession(sessionId)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(calls).toHaveLength(1)
+      await vi.advanceTimersByTimeAsync(10)
+      expect(calls).toHaveLength(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(calls).toEqual([
+        '/api/daemon/session/ensure',
+        '/api/daemon/session/ensure',
+        '/api/daemon/session/events-available',
+      ])
+      coordinator.enqueueSession(sessionId)
+      releaseEvents()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(calls).toHaveLength(4)
+      await vi.advanceTimersByTimeAsync(10)
+      expect(calls).toHaveLength(4)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(calls).toHaveLength(6)
+      await coordinator.stop()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('does not rebuild deleted-computer stop work after restart', async () => {
