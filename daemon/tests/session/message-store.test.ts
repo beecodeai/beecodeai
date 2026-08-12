@@ -5,6 +5,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { serializeRawForStore } from '../../src/session/message-store/schema'
 import {
@@ -58,6 +59,32 @@ describe('SessionMessageWriter and SessionMessageReader', () => {
   it('creates table and indexes on construction', () => {
     // 验证 maxSeq = 0（空 store）
     expect(store.maxSeq()).toBe(0)
+  })
+
+  it('keeps Task Event identity and cursor metadata out of the Message Store schema', () => {
+    const sqlite = new Database(dbPath, { readonly: true })
+    try {
+      const tables = sqlite
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+        .all() as Array<{ name: string }>
+      const columns = sqlite.prepare('PRAGMA table_info(messages)').all() as Array<{ name: string }>
+
+      expect(tables.map(({ name }) => name)).toEqual(['messages', 'sqlite_sequence'])
+      expect(columns.map(({ name }) => name)).toEqual([
+        'seq',
+        'created_at',
+        'runtime_type',
+        'kind',
+        'content_type',
+        'ref_seq',
+        'content',
+      ])
+      expect(columns.map(({ name }) => name)).not.toEqual(
+        expect.arrayContaining(['event_id', 'task_event_id', 'last_consumed_event_id']),
+      )
+    } finally {
+      sqlite.close()
+    }
   })
 
   it('appends raw + normalized and returns correct seqs', () => {

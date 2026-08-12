@@ -213,6 +213,68 @@ describe('EventAdmissionCoordinator', () => {
     expect(onAdmitted).toHaveBeenCalledTimes(1)
   })
 
+  it('isolates lanes, cursors, queues, and attachment mappings across Sessions', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'event-admission-multi-session-'))
+    dirs.push(root)
+    const queues = new Map([
+      ['s1', new TurnQueue<QueuedTaskEvent>()],
+      ['s2', new TurnQueue<QueuedTaskEvent>()],
+    ])
+    const cursors = new Map([
+      ['s1', 0],
+      ['s2', 10],
+    ])
+    const requested = new Map<string, number[]>()
+    const coordinator = new EventAdmissionCoordinator({
+      persistedCursor: (sessionId) => cursors.get(sessionId) ?? 0,
+      fetchPage: async (request) => {
+        const seen = requested.get(request.session_id) ?? []
+        seen.push(request.afterEventId)
+        requested.set(request.session_id, seen)
+        const id = request.session_id === 's1' ? 1 : 11
+        const event = {
+          ...comment(id, '[shared](attachment://date/shared.txt)'),
+          task_id: request.task_id,
+        }
+        return request.afterEventId < id
+          ? {
+              events: [event],
+              read_through_event_id: id,
+              has_more: false,
+            }
+          : { events: [], read_through_event_id: request.afterEventId, has_more: false }
+      },
+      materialize: async (sessionId, refs) => [
+        {
+          ref: refs[0],
+          path: resolve(root, sessionId, 'uploads', 'date', 'shared.txt'),
+        },
+      ],
+      uploadsRoot: (sessionId) => join(root, sessionId, 'uploads'),
+      queueForSession: (sessionId) => queues.get(sessionId),
+    })
+
+    coordinator.wake({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
+    coordinator.wake({ session_id: 's2', task_id: 't2', agent_id: 'a2' })
+    await Promise.all([coordinator.waitForIdle('s1'), coordinator.waitForIdle('s2')])
+
+    expect(coordinator.laneCount).toBe(2)
+    expect(requested.get('s1')).toEqual([0, 1])
+    expect(requested.get('s2')).toEqual([10, 11])
+    for (const [sessionId, queue] of queues) {
+      await coordinator.close(sessionId)
+      queue.close()
+      const items = await queue.drainAll()
+      expect(items).toHaveLength(1)
+      expect(items[0]).toMatchObject({
+        kind: 'task-event',
+        attachmentPaths: {
+          'attachment://date/shared.txt': resolve(root, sessionId, 'uploads', 'date', 'shared.txt'),
+        },
+      })
+    }
+  })
+
   it('keeps one lane per Session and closes it before late admission', async () => {
     const queue = new TurnQueue<QueuedTaskEvent>()
     let release!: () => void

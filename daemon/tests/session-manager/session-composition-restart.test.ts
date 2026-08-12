@@ -530,7 +530,7 @@ describe('Session composition accepted checkpoint boundary', () => {
     database.closeDatabase()
   })
 
-  it('fails the active Session when accepted checkpoint write fails and never prompts past it', async () => {
+  it('replays from the durable cursor after an accepted-to-commit failure and fresh Daemon composition', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'session-composition-commit-failure-'))
     dirs.push(dir)
     vi.stubEnv('BEECODEAI_ENV', 'test')
@@ -607,6 +607,29 @@ describe('Session composition accepted checkpoint boundary', () => {
     expect(requestedAfter).toHaveLength(fetchCountAfterFailure)
     expect(materialize).toHaveBeenCalledTimes(materializeCountAfterFailure)
     expect(prompts).toHaveLength(1)
+
+    // The accepted prompt was not durably committed. A fresh Daemon composition must therefore
+    // start from cursor 0 and may deliver the same Event again (the allowed at-least-once window).
+    db.$client.exec('DROP TRIGGER reject_event_checkpoint')
+    const restartedRegistry = new SessionRegistry({ idleTimeoutMs: 0 })
+    const restarted = createSessionComposition({
+      db,
+      registry: restartedRegistry,
+      getComputerConfig: configuredComputer,
+      materialize,
+      rollback: vi.fn(),
+      credentialRoot: join(dir, 'credentials'),
+      createWorker: createWorker as never,
+      prepareWorkdir: vi.fn(async () => dir),
+    })
+    await restarted.manager.ensure({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
+    await restarted.manager.waitForBackground('s1')
+    await waitFor(() => checkpoints.getSessionCheckpoint(db, 's1')?.last_consumed_event_id === 2)
+
+    expect(requestedAfter.slice(fetchCountAfterFailure)).toEqual(expect.arrayContaining([0, 1, 2]))
+    expect(prompts.filter((prompt) => prompt.includes('event-1'))).toHaveLength(2)
+    expect(prompts.filter((prompt) => prompt.includes('event-2'))).toHaveLength(1)
+    expect(checkpoints.getSessionCheckpoint(db, 's1')?.last_consumed_event_id).toBe(2)
     database.closeDatabase()
   })
 })
