@@ -30,6 +30,8 @@ export interface SessionCompositionOptions {
   materialize: Parameters<typeof createSessionPrepare>[0]['materialize']
   rollback: Parameters<typeof createSessionPrepare>[0]['rollback']
   credentialRoot: string
+  createWorker?: typeof createRuntimeWorkerSession
+  prepareWorkdir?: typeof prepareExecutionWorkdir
 }
 
 function configuredClient(options: SessionCompositionOptions): SessionServerClient {
@@ -95,12 +97,14 @@ export function createSessionComposition(options: SessionCompositionOptions): {
       rollback: options.rollback,
       openRuntime: async (request, materialization, signal) => {
         const guard = getResourceGuard()
-        const workdir = await prepareExecutionWorkdir(materialization.context)
+        const workdir = await (options.prepareWorkdir ?? prepareExecutionWorkdir)(
+          materialization.context,
+        )
         if (signal.aborted) throw new DOMException('Session preparation aborted', 'AbortError')
         const runtimeSessionId = resumableRuntimeId(options, request.session_id, request.task_id)
         return openManagedRuntime({
           registry: options.registry,
-          createWorker: createRuntimeWorkerSession,
+          createWorker: options.createWorker ?? createRuntimeWorkerSession,
           createScope: (sessionId) => guard.createScope(sessionId),
           unregisterScope: (sessionId) => guard.unregisterScope(sessionId),
           setRuntimeSessionId: (sessionId, nextRuntimeSessionId) =>
