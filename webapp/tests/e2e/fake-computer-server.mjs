@@ -340,8 +340,6 @@ http
       })
     if (taskSession && req.url === '/api/session/close')
       return send(res, 503, { code: 'OutcomeUnknown', message: 'unknown' })
-    if (taskSession && req.url === '/api/session/getMessages')
-      return send(res, 200, { messages: [], snapshotSeq: 0 })
     if (
       taskSession &&
       (req.url === '/api/session/gitStatus' || req.url === '/api/session/getContextUsage')

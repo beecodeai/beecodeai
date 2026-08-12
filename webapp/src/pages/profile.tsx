@@ -40,7 +40,7 @@ export function Profile() {
   const fetchProviders = useProviderStore((s) => s.fetchProviders)
 
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
-  const [daemonUrl] = useState(() => getServerUrl())
+  const [serverUrl] = useState(() => getServerUrl())
 
   const modelCount = providers.filter((p) => p.env.ANTHROPIC_MODEL || p.env.OPENAI_MODEL).length
 
@@ -103,9 +103,9 @@ export function Profile() {
               {connectionStatus === 'reconnecting' && '重连中'}
               {connectionStatus === 'disconnected' && '未连接'}
             </span>
-            {daemonUrl && (
+            {serverUrl && (
               <span className="text-xs text-muted-foreground/50 whitespace-nowrap">
-                {daemonUrl}
+                {serverUrl}
               </span>
             )}
           </div>

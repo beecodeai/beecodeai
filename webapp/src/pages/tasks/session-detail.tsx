@@ -61,13 +61,12 @@ export function SessionDetail() {
   const isStreaming = false
 
   // 订阅逻辑提取到 hook
-  const { sessionFailed, loadPhase, loadTiming, messagesError, retryLoad } = useSessionSubscription(
-    {
+  const { sessionFailed, loadPhase, loadTiming, messagesError, relayState, retryLoad } =
+    useSessionSubscription({
       sessionId,
       session,
       taskId,
-    },
-  )
+    })
 
   // 操作/UI 状态
   const [isInterrupting, setIsInterrupting] = useState(false)
@@ -293,6 +292,7 @@ export function SessionDetail() {
         loadPhase={loadPhase}
         loadTiming={loadTiming}
         messagesError={messagesError}
+        relayState={relayState}
         onRetryLoad={retryLoad}
         onToggleExpand={handleToggleExpand}
       />

@@ -147,7 +147,7 @@ export class SdkClient {
   /**
    * 注册全局通知事件回调（v4.3 三类事件模型）。
    *
-   * Daemon 通过 global-event 帧广播给所有 WS 连接，无需订阅。
+   * Server 通过 global-event 帧广播给所有 WS 连接，无需订阅。
    * 事件类型：task.created / session.created / session.updated。
    */
   onGlobalEvent(cb: (event: GlobalStreamEvent) => void): () => void {
@@ -157,7 +157,7 @@ export class SdkClient {
   /**
    * 取消订阅 session 的 SDK 消息流（WS unsubscribe RPC）。
    *
-   * 用于 session.updated 终态时停止 daemon 推送，节省带宽。
+   * 用于离开 Session 页面时停止 Server relay，节省带宽。
    * 不会清理 messages[sid] 历史（详情页仍可访问）。
    */
   unsubscribeSession(sessionId: string): Promise<void> {
@@ -171,7 +171,7 @@ export class SdkClient {
    *
    * 只发送 subscribe RPC，不创建 Generator。
    * 事件通过全局 onEvent 回调分发（session-events.ts）。
-   * 新协议：传 `lastSeq` 增量起点（默认 0），daemon 从 store replay `seq > lastSeq` 的 normalized 行。
+   * 新协议：传 `lastSeq` 增量起点（默认 0），Server 从目标 Daemon relay `seq > lastSeq` 的消息并衔接 live。
    */
   async subscribeSession(
     sessionId: string,

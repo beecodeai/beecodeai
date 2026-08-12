@@ -1,7 +1,7 @@
 /**
  * Session Store — V4 flat block 模型
  *
- * Session 数据存储在 daemon SQLite，本 store 作为前端缓存。
+ * Session Message 正文经 Server relay 到达，本 store 作为前端缓存。
  * turns 概念已删除，统一为 blocks 数组。
  */
 
@@ -47,7 +47,7 @@ interface SessionActions {
   setLastSeq: (sessionId: string, seq: number) => void
   /** 原子应用一条已归一的实时事件（event 必须带 _seq）。 */
   applySessionEvent: (sessionId: string, seq: number, event: NormalizedSessionEvent) => void
-  /** HTTP 历史加载后重建 blocks */
+  /** 从缓存消息重建 blocks。 */
   buildBlocks: (sessionId: string) => void
   getBlocks: (sessionId: string) => ContentBlock[]
   getAllActiveSessions: () => SessionConfig[]
@@ -162,6 +162,9 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
   },
 
   applySessionEvent: (sessionId, seq, event) => {
+    if (!sessionId || !Number.isSafeInteger(seq) || seq < 0) {
+      throw new Error('Invalid Session relay identity')
+    }
     set(
       produce((state: SessionState) => {
         const previousSeq = state.lastSeq[sessionId] ?? -1
