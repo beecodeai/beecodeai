@@ -19,6 +19,11 @@ import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { getProviderModel } from '@/services/provider-manager'
 import { useProviderStore } from '@/services/provider-store'
+import type { ComputerReachability, SessionOperationResult } from '@/services/session-lifecycle'
+import {
+  executeSessionLifecycleMutation,
+  readComputerReachability,
+} from '@/services/session-lifecycle'
 import { canSubmitSessionEndMutation } from '@/services/session-presentation'
 import { useSessionStore } from '@/services/session-store'
 import { useTaskStore } from '@/services/task-store'
@@ -41,6 +46,7 @@ export function SessionDetail() {
   const fetchTasks = useTaskStore((s) => s.fetchTasks)
   const sessionMap = useSessionStore((s) => s.sessions)
   const fetchSessions = useSessionStore((s) => s.fetchSessions)
+  const updateSessionFromApi = useSessionStore((s) => s.updateSessionFromApi)
   const blocksMap = useSessionStore((s) => s.blocks)
   const loading = useSessionStore((s) => s.loading)
   const agents = useAgentStore((s) => s.agents)
@@ -79,6 +85,8 @@ export function SessionDetail() {
     process_count: number
   } | null>(null)
   const [showSessionInfo, setShowSessionInfo] = useState(false)
+  const [reachability, setReachability] = useState<ComputerReachability>('unknown')
+  const [operationResult, setOperationResult] = useState<SessionOperationResult | null>(null)
 
   // ─── 初始化 ───────────────────────────────────────────────────────
 
@@ -125,6 +133,34 @@ export function SessionDetail() {
     })()
   }, [sessionId])
 
+  const refreshSessionFacts = useCallback(async () => {
+    if (!sessionId) return
+    const client = getClient()
+    if (!client) return
+    updateSessionFromApi(await client.session.get({ session_id: sessionId }))
+  }, [sessionId, updateSessionFromApi])
+
+  const refreshReachability = useCallback(async () => {
+    if (!session?.computerId) {
+      setReachability('unknown')
+      return
+    }
+    const client = getClient()
+    if (!client) {
+      setReachability('unknown')
+      return
+    }
+    setReachability(
+      await readComputerReachability(() =>
+        client.computer.status({ computer_id: session.computerId }),
+      ),
+    )
+  }, [session?.computerId])
+
+  useEffect(() => {
+    void refreshReachability()
+  }, [refreshReachability])
+
   // ─── Callback handlers (no-ops for read-only mode) ────────────────
 
   const toggleSetItem = useCallback(
@@ -154,25 +190,29 @@ export function SessionDetail() {
     ) => {
       if (!sessionId) return
       setLoading(true)
-      try {
-        const client = getClient()
-        if (!client) throw new Error('客户端未连接')
-        if (action === 'interrupt') await client.session.interrupt({ session_id: sessionId })
-        else if (action === 'close') await client.session.close({ session_id: sessionId })
-        else await client.session.abandon({ session_id: sessionId })
-        closeDialog()
-      } catch (err) {
-        console.error(`[SessionDetail] ${action} failed:`, err)
-        toast.error(
-          err instanceof Error
-            ? err.message
-            : `${action === 'interrupt' ? '中断会话' : action === 'close' ? '关闭 Session' : '废弃 Session'}失败`,
-        )
-      } finally {
+      const client = getClient()
+      if (!client) {
+        toast.error('客户端未连接')
         setLoading(false)
+        return
       }
+      const result = await executeSessionLifecycleMutation({
+        mutate: () => {
+          if (action === 'interrupt') return client.session.interrupt({ session_id: sessionId })
+          if (action === 'close') return client.session.close({ session_id: sessionId })
+          return client.session.abandon({ session_id: sessionId })
+        },
+        refreshSession: refreshSessionFacts,
+        refreshReachability,
+      })
+      setOperationResult(result)
+      closeDialog()
+      if (result.kind === 'accepted') toast.success('Server 已接受操作；中心状态已刷新')
+      else if (result.kind === 'unknown') toast.error('操作结果未知；已读取中心状态，未自动重试')
+      else toast.error(`${result.code}: ${result.message}`)
+      setLoading(false)
     },
-    [sessionId],
+    [refreshReachability, refreshSessionFacts, sessionId],
   )
 
   const handleInterrupt = useCallback(
@@ -225,10 +265,23 @@ export function SessionDetail() {
         lastStatus={session?.lastStatus ?? null}
         lastStatusAt={session?.lastStatusAt ?? null}
         taskTitle={task?.title}
+        computerId={session?.computerId ?? ''}
+        reachability={reachability}
         gitInfo={gitInfo}
         contextUsage={contextUsage}
         onClick={() => setShowSessionInfo(true)}
       />
+
+      {operationResult && (
+        <div className="px-4 py-2 text-xs border-b border-slate-100 bg-white">
+          同步操作：
+          {operationResult.kind === 'accepted'
+            ? 'Server 已接受；以下状态来自刷新后的中心快照'
+            : operationResult.kind === 'unknown'
+              ? '结果未知；已刷新中心快照，未自动重试'
+              : `${operationResult.code}: ${operationResult.message}`}
+        </div>
+      )}
 
       {/* 消息列表 */}
       <ChatMessageList

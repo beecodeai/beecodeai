@@ -12,7 +12,8 @@ import type {
 } from '@/lib/schemas/task-events.js'
 import { getWorkflowActionTarget } from '@/lib/task-workflow.js'
 import { getClient } from '@/services/agent-client.js'
-import { decrementOptimisticId } from '@/services/task-store-types.js'
+import { isOutcomeUnknown } from '@/services/central-mutation.js'
+import { decrementOptimisticId, fromApi } from '@/services/task-store-types.js'
 
 type TaskState = {
   tasks: Record<string, TaskConfig>
@@ -40,7 +41,7 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
       params: CreateCommentParams,
     ): Promise<{ ok: true } | { ok: false; error: string }> => {
       const client = getClient()
-      if (!client) return { ok: false as const, error: '未连接 daemon' }
+      if (!client) return { ok: false as const, error: '未连接 Server' }
 
       // 1. 插入乐观事件
       const counter = decrementOptimisticId()
@@ -115,8 +116,32 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
         )
         return { ok: true as const }
       } catch (e) {
-        // 4. 失败：标记为 failed
         const message = e instanceof Error ? e.message : '发送失败'
+        const outcomeUnknown = isOutcomeUnknown(e)
+        if (outcomeUnknown) {
+          set((state) => ({
+            sending: false,
+            eventLogs: {
+              ...state.eventLogs,
+              [params.task_id]: (state.eventLogs[params.task_id] ?? []).filter(
+                (event) => !('optimisticKey' in event) || event.optimisticKey !== key,
+              ),
+            },
+          }))
+          const clientAfterUnknown = getClient()
+          if (clientAfterUnknown) {
+            const taskResponse = await clientAfterUnknown.task.get({ id: params.task_id })
+            const events = await clientAfterUnknown.task.getEvents({
+              task_id: params.task_id,
+              after_event_id: 0,
+            })
+            set((state) => ({
+              tasks: { ...state.tasks, [params.task_id]: fromApi(taskResponse) },
+              eventLogs: { ...state.eventLogs, [params.task_id]: events },
+            }))
+          }
+          return { ok: false as const, error: '操作结果未知；已读取中心状态，未自动重试' }
+        }
         set((state) => {
           const eventLogs = { ...state.eventLogs }
           const logs = eventLogs[params.task_id]

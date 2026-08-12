@@ -1,7 +1,7 @@
 /**
  * Task Store — Event Sourcing 内存缓存
  *
- * Task 数据存储在 daemon SQLite，本 store 作为前端缓存。
+ * Task 数据由 Server 中心持有，本 store 作为前端缓存。
  * 通过 SDK client.task.* 读写，启动时调用 fetchTasks() 同步。
  * 未读状态持久化到 localStorage。
  *
@@ -16,7 +16,7 @@ import type { CreateTaskParams, TaskResponse } from '@/lib/schemas/tasks-rest.js
 import { SdkError } from '@/lib/sdk/errors.js'
 import { getClient } from '@/services/agent-client.js'
 import { useAgentStore } from '@/services/agent-store.js'
-import { subscribeAndLoadEvents, unsubscribeAndCleanupTask } from '@/services/app-init.js'
+import { executeCentralMutation } from '@/services/central-mutation.js'
 import {
   collectPullRequestProjections,
   pullRequestProjectionKey,
@@ -164,11 +164,27 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     if (!client) return
 
     try {
-      const [taskResponse, events] = await Promise.all([
-        client.task.get({ id: taskId }),
-        client.task.getEvents({ task_id: taskId }),
-      ])
+      const taskResponse = await client.task.get({ id: taskId })
       const config = fromApi(taskResponse)
+      const events: TaskEvent[] = []
+      let afterEventId = 0
+      while (afterEventId < (config.lastEventId ?? 0)) {
+        const page = await client.task.getEvents({
+          task_id: taskId,
+          after_event_id: afterEventId,
+        })
+        if (page.length === 0) {
+          throw new Error(
+            `Task Event snapshot stopped at ${afterEventId} before ${config.lastEventId ?? 0}`,
+          )
+        }
+        events.push(...page)
+        const nextEventId = Math.max(...page.map((event) => event.id))
+        if (nextEventId <= afterEventId) {
+          throw new Error(`Task Event cursor did not advance after ${afterEventId}`)
+        }
+        afterEventId = nextEventId
+      }
 
       set((state) => {
         const currentEventId = state.tasks[taskId]?.lastEventId ?? -1
@@ -233,7 +249,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
 
   addTask: async (data) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 daemon')
+    if (!client) throw new Error('未连接 Server')
     const params: CreateTaskParams = {
       repo_id: data.repoId,
       title: data.title,
@@ -283,161 +299,150 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
 
   updateTask: async (id, updates) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 daemon')
-    const res = await client.task.update({
-      id,
-      title: updates.title,
-      description: updates.description,
-      is_recurring: updates.isRecurring,
-      recurrence_rule: updates.recurrenceRule,
-      dtstart: updates.dtstart,
-      recurring_agent_ids: updates.recurringAgentIds,
-      author_id: 'boss',
-      author_type: 'human',
+    if (!client) throw new Error('未连接 Server')
+    const res = await executeCentralMutation({
+      mutate: () =>
+        client.task.update({
+          id,
+          title: updates.title,
+          description: updates.description,
+          is_recurring: updates.isRecurring,
+          recurrence_rule: updates.recurrenceRule,
+          dtstart: updates.dtstart,
+          recurring_agent_ids: updates.recurringAgentIds,
+          author_id: 'boss',
+          author_type: 'human',
+        }),
+      reconcile: () => get().loadTask(id),
     })
-    const config = fromApi(res)
-    set((s) => ({ tasks: { ...s.tasks, [id]: config } }))
+    set((state) => ({ tasks: { ...state.tasks, [id]: fromApi(res) } }))
   },
 
   updateAutoFollowUp: async (id, enabled) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 daemon')
-    const res = await client.task.updateAutoFollowUp({
-      id,
-      enabled,
-      author_id: 'boss',
-      author_type: 'human',
+    if (!client) throw new Error('未连接 Server')
+    const res = await executeCentralMutation({
+      mutate: () =>
+        client.task.updateAutoFollowUp({
+          id,
+          enabled,
+          author_id: 'boss',
+          author_type: 'human',
+        }),
+      reconcile: () => get().loadTask(id),
     })
-    const config = fromApi(res)
-    set((state) => ({ tasks: { ...state.tasks, [id]: config } }))
+    set((state) => ({ tasks: { ...state.tasks, [id]: fromApi(res) } }))
   },
 
   triggerTask: async (taskId) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 daemon')
-    const res = await client.task.trigger({
-      id: taskId,
-      author_id: 'boss',
-      author_type: 'human',
+    if (!client) throw new Error('未连接 Server')
+    const res = await executeCentralMutation({
+      mutate: () => client.task.trigger({ id: taskId, author_id: 'boss', author_type: 'human' }),
+      reconcile: () => get().loadTask(taskId),
     })
     const config = fromApi(res)
-    set((s) => ({ tasks: { ...s.tasks, [taskId]: config } }))
+    set((state) => ({ tasks: { ...state.tasks, [taskId]: config } }))
     return config
   },
 
   copyTask: async (id, targetRepoId) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 daemon')
-    const res = await client.task.copy({
-      id,
-      target_repo_id: targetRepoId,
-      author_id: 'boss',
-      author_type: 'human',
+    if (!client) throw new Error('未连接 Server')
+    const res = await executeCentralMutation({
+      mutate: () =>
+        client.task.copy({
+          id,
+          target_repo_id: targetRepoId,
+          author_id: 'boss',
+          author_type: 'human',
+        }),
+      reconcile: () => get().loadTask(id),
     })
     const config = fromApi(res)
-    // 将新任务加入缓存
-    set((s) => ({ tasks: { ...s.tasks, [config.id]: config } }))
+    set((state) => ({ tasks: { ...state.tasks, [config.id]: config } }))
     return config
   },
 
-  closeTask: async (id, permanent?: boolean) => {
+  closeTask: async (id, permanent) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 daemon')
-    const res = await client.task.close({
-      id,
-      author_id: 'boss',
-      author_type: 'human',
-      permanent,
+    if (!client) throw new Error('未连接 Server')
+    const res = await executeCentralMutation({
+      mutate: () => client.task.close({ id, author_id: 'boss', author_type: 'human', permanent }),
+      reconcile: () => get().loadTask(id),
     })
-    const config = fromApi(res)
-    set((s) => ({ tasks: { ...s.tasks, [id]: config } }))
-
-    // close 后退订（同设备兜底；跨设备由 task.updated 全局通知覆盖）
-    void unsubscribeAndCleanupTask(id)
+    set((state) => ({ tasks: { ...state.tasks, [id]: fromApi(res) } }))
   },
 
   reopenTask: async (id) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 daemon')
-    const res = await client.task.reopen({
-      id,
-      author_id: 'boss',
-      author_type: 'human',
+    if (!client) throw new Error('未连接 Server')
+    const res = await executeCentralMutation({
+      mutate: () => client.task.reopen({ id, author_id: 'boss', author_type: 'human' }),
+      reconcile: () => get().loadTask(id),
     })
-    const config = fromApi(res)
-    set((s) => ({ tasks: { ...s.tasks, [id]: config } }))
-
-    // reopen 后自动订阅（同设备 reopen 兜底；跨设备由 task.updated 全局通知覆盖）
-    void subscribeAndLoadEvents(id)
+    set((state) => ({ tasks: { ...state.tasks, [id]: fromApi(res) } }))
   },
 
   updateAgents: async (id, add, pause, remove) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 daemon')
+    if (!client) throw new Error('未连接 Server')
     const changes = [
       ...(add ?? []).map((agent_id) => ({ action: 'assign_agent' as const, agent_id })),
       ...(pause ?? []).map((agent_id) => ({ action: 'pause_agent' as const, agent_id })),
       ...(remove ?? []).map((agent_id) => ({ action: 'remove_agent' as const, agent_id })),
     ]
     assertTaskAgentChangesAllowed(id, changes)
-    const res = await client.task.updateAgents({
-      id,
-      changes,
-      author_id: 'boss',
-      author_type: 'human',
+    const res = await executeCentralMutation({
+      mutate: () =>
+        client.task.updateAgents({ id, changes, author_id: 'boss', author_type: 'human' }),
+      reconcile: () => get().loadTask(id),
     })
-    const config = fromApi(res)
-    set((s) => ({ tasks: { ...s.tasks, [id]: config } }))
+    set((state) => ({ tasks: { ...state.tasks, [id]: fromApi(res) } }))
   },
 
-  assignTaskRole: async (id, role, agentId) => {
-    return enqueueTaskMutation(id, async () => {
-      const task = get().tasks[id]
-      const currentAgentId = role === 'executor' ? task?.executorAgentId : task?.reviewerAgentId
-      if (currentAgentId === agentId) return
+  assignTaskRole: async (id, role, agentId) =>
+    enqueueTaskMutation(id, async () => {
+      const current = get().tasks[id]
+      if ((role === 'executor' ? current?.executorAgentId : current?.reviewerAgentId) === agentId)
+        return
       const client = getClient()
-      if (!client) throw new Error('未连接 daemon')
+      if (!client) throw new Error('未连接 Server')
       const changes = [{ action: 'assign_role' as const, role, to_agent_id: agentId }]
       assertTaskAgentChangesAllowed(id, changes)
-      const res = await client.task.updateAgents({
-        id,
-        changes,
-        author_id: 'boss',
-        author_type: 'human',
+      const res = await executeCentralMutation({
+        mutate: () =>
+          client.task.updateAgents({ id, changes, author_id: 'boss', author_type: 'human' }),
+        reconcile: () => get().loadTask(id),
       })
       applyTaskResponseIfFresh(set, id, res)
-    })
-  },
+    }),
 
-  pauseTaskAgent: async (id, agentId) => {
-    return enqueueTaskMutation(id, async () => {
+  pauseTaskAgent: async (id, agentId) =>
+    enqueueTaskMutation(id, async () => {
       const client = getClient()
-      if (!client) throw new Error('未连接 daemon')
+      if (!client) throw new Error('未连接 Server')
       const changes = [{ action: 'pause_agent' as const, agent_id: agentId }]
       assertTaskAgentChangesAllowed(id, changes)
-      const res = await client.task.updateAgents({
-        id,
-        changes,
-        author_id: 'boss',
-        author_type: 'human',
+      const res = await executeCentralMutation({
+        mutate: () =>
+          client.task.updateAgents({ id, changes, author_id: 'boss', author_type: 'human' }),
+        reconcile: () => get().loadTask(id),
       })
       applyTaskResponseIfFresh(set, id, res)
-    })
-  },
+    }),
 
-  resumeTaskAgent: async (id, agentId) => {
-    return enqueueTaskMutation(id, async () => {
+  resumeTaskAgent: async (id, agentId) =>
+    enqueueTaskMutation(id, async () => {
       const client = getClient()
-      if (!client) throw new Error('未连接 daemon')
+      if (!client) throw new Error('未连接 Server')
       const changes = [{ action: 'resume_agent' as const, agent_id: agentId }]
       assertTaskAgentChangesAllowed(id, changes)
-      const res = await client.task.updateAgents({
-        id,
-        changes,
-        author_id: 'boss',
-        author_type: 'human',
+      const res = await executeCentralMutation({
+        mutate: () =>
+          client.task.updateAgents({ id, changes, author_id: 'boss', author_type: 'human' }),
+        reconcile: () => get().loadTask(id),
       })
       applyTaskResponseIfFresh(set, id, res)
-    })
-  },
+    }),
 }))

@@ -2,15 +2,19 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createInitialTaskConfig } from '@/services/task-state-machine.js'
 
 const createComment = vi.fn()
+const taskGet = vi.fn()
+const getEvents = vi.fn()
 
 vi.mock('@/services/agent-client.js', () => ({
-  getClient: () => ({ comment: { create: createComment } }),
+  getClient: () => ({ comment: { create: createComment }, task: { get: taskGet, getEvents } }),
 }))
 
 import { useTaskStore } from '@/services/task-store.js'
 
 afterEach(() => {
   createComment.mockReset()
+  taskGet.mockReset()
+  getEvents.mockReset()
   useTaskStore.setState({ tasks: {}, eventLogs: {}, sending: false })
 })
 
@@ -88,4 +92,50 @@ describe('task-store workflow comments', () => {
       }),
     ])
   })
+})
+
+it('OutcomeUnknown removes the optimistic body, reloads central facts, and never replays mutation', async () => {
+  taskGet.mockResolvedValue({
+    id: 'task1',
+    num: 1,
+    repo_id: 'repo',
+    title: 'Task',
+    status: 'open',
+    agent_ids: [],
+    paused_agent_ids: [],
+    executor_agent_id: null,
+    reviewer_agent_id: null,
+    workflow_stage: 'discussing',
+    privileged_mode: false,
+    last_event_id: 11,
+    created_at: 1,
+    updated_at: 2,
+    closed_at: null,
+  })
+  getEvents.mockResolvedValue([
+    {
+      id: 11,
+      task_id: 'task1',
+      type: 'comment',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: 2,
+      content: 'committed',
+    },
+  ])
+  createComment.mockRejectedValue(
+    Object.assign(new Error('timeout'), { name: 'SdkError', code: 'OutcomeUnknown', status: 408 }),
+  )
+  useTaskStore.setState({
+    tasks: { task1: { ...createInitialTaskConfig(), id: 'task1', repoId: 'repo' } },
+    eventLogs: { task1: [] },
+  })
+
+  const result = await useTaskStore
+    .getState()
+    .addComment({ task_id: 'task1', author_type: 'human', content: 'committed' })
+  expect(result).toEqual({ ok: false, error: '操作结果未知；已读取中心状态，未自动重试' })
+  expect(createComment).toHaveBeenCalledTimes(1)
+  expect(taskGet).toHaveBeenCalledTimes(1)
+  expect(useTaskStore.getState().eventLogs.task1).toEqual([expect.objectContaining({ id: 11 })])
 })

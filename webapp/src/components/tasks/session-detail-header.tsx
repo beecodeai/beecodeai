@@ -8,6 +8,7 @@ import type {
   SessionLastStatus,
 } from '@/lib/schemas/sessions'
 import { cn } from '@/lib/utils'
+import type { ComputerReachability } from '@/services/session-lifecycle'
 import { formatSessionLastKnownStatus } from '@/services/session-presentation'
 
 interface SessionDetailHeaderProps {
@@ -17,6 +18,8 @@ interface SessionDetailHeaderProps {
   lastStatus: SessionLastStatus
   lastStatusAt: number | null
   taskTitle?: string
+  computerId: string
+  reachability: ComputerReachability
   gitInfo?: Extract<GitStatusResult, { status: 'git' }> | null
   contextUsage: { used: number; total: number } | null
   onClick?: () => void
@@ -29,6 +32,8 @@ export function SessionDetailHeader({
   lastStatus,
   lastStatusAt,
   taskTitle,
+  computerId,
+  reachability,
   gitInfo,
   contextUsage,
   onClick,
@@ -65,6 +70,9 @@ export function SessionDetailHeader({
           </div>
           <p className="text-[12px] text-slate-500 truncate mt-1">
             {formatSessionLastKnownStatus(lastStatus, lastStatusAt)}
+          </p>
+          <p className="text-[12px] text-slate-400 truncate">
+            Computer：{computerId} · 可达性：{reachability}
           </p>
           {taskTitle && <p className="text-[12px] text-slate-400 truncate">{taskTitle}</p>}
         </button>

@@ -383,6 +383,14 @@ describe('task-store agent management actions', () => {
         author_type: 'human',
         created_at: 11,
       },
+      {
+        id: 12,
+        task_id: 'task-1',
+        type: 'task_reopened',
+        author_id: 'boss',
+        author_type: 'human',
+        created_at: 12,
+      },
     ])
 
     await useTaskStore.getState().loadTask('task-1')
