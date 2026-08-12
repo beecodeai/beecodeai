@@ -33,23 +33,28 @@ export class DaemonClient {
     this.timeoutMs = options.timeoutMs ?? 5000
     this.fetcher = options.fetch ?? fetch
   }
-  health(e: string, c: string, r: string) {
-    return this.call(e, 'computer/health', { computer_id: c }, healthResponse, r)
+  health(e: string, c: string, r: string, signal?: AbortSignal) {
+    return this.call(e, 'computer/health', { computer_id: c }, healthResponse, r, signal)
   }
-  ensure(e: string, b: { session_id: string; task_id: string; agent_id: string }, r: string) {
-    return this.call(e, 'session/ensure', b, ensureResponse, r)
+  ensure(
+    e: string,
+    b: { session_id: string; task_id: string; agent_id: string },
+    r: string,
+    signal?: AbortSignal,
+  ) {
+    return this.call(e, 'session/ensure', b, ensureResponse, r, signal)
   }
-  stop(e: string, b: { session_id: string; reason: string }, r: string) {
-    return this.call(e, 'session/stop', b, stopResponse, r)
+  stop(e: string, b: { session_id: string; reason: string }, r: string, signal?: AbortSignal) {
+    return this.call(e, 'session/stop', b, stopResponse, r, signal)
   }
-  eventsAvailable(e: string, s: string, r: string) {
-    return this.call(e, 'session/events-available', { session_id: s }, acceptedResponse, r)
+  eventsAvailable(e: string, s: string, r: string, signal?: AbortSignal) {
+    return this.call(e, 'session/events-available', { session_id: s }, acceptedResponse, r, signal)
   }
-  close(e: string, s: string, r: string) {
-    return this.call(e, 'session/close', { session_id: s }, objectResponse, r)
+  close(e: string, s: string, r: string, signal?: AbortSignal) {
+    return this.call(e, 'session/close', { session_id: s }, objectResponse, r, signal)
   }
-  abandon(e: string, s: string, r: string) {
-    return this.call(e, 'session/abandon', { session_id: s }, objectResponse, r)
+  abandon(e: string, s: string, r: string, signal?: AbortSignal) {
+    return this.call(e, 'session/abandon', { session_id: s }, objectResponse, r, signal)
   }
   private async call<T>(
     endpoint: string,
@@ -57,6 +62,7 @@ export class DaemonClient {
     body: unknown,
     schema: z.ZodType<T>,
     requestId: string,
+    externalSignal?: AbortSignal,
   ): Promise<T> {
     const controller = new AbortController(),
       timer = setTimeout(() => controller.abort(), this.timeoutMs)
@@ -65,7 +71,9 @@ export class DaemonClient {
       response = await this.fetcher(`${endpoint.replace(/\/+$/, '')}/api/daemon/${action}`, {
         method: 'POST',
         redirect: 'error',
-        signal: controller.signal,
+        signal: externalSignal
+          ? AbortSignal.any([controller.signal, externalSignal])
+          : controller.signal,
         headers: { 'content-type': 'application/json', 'x-request-id': requestId },
         body: JSON.stringify(body),
       })

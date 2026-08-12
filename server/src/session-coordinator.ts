@@ -2,7 +2,13 @@ import { randomUUID } from 'node:crypto'
 import type Database from 'better-sqlite3'
 import type { DaemonClient } from './daemon-client.js'
 
-type Job = { dirty: boolean; attempt: number; endpointOverride?: string; timer?: NodeJS.Timeout }
+type Job = {
+  dirty: boolean
+  attempt: number
+  endpointOverride?: string
+  timer?: NodeJS.Timeout
+  controller?: AbortController
+}
 export class SessionCoordinator {
   private readonly jobs = new Map<string, Job>()
   private stopped = false
@@ -67,7 +73,10 @@ export class SessionCoordinator {
   }
   stop() {
     this.stopped = true
-    for (const job of this.jobs.values()) if (job.timer) clearTimeout(job.timer)
+    for (const job of this.jobs.values()) {
+      if (job.timer) clearTimeout(job.timer)
+      job.controller?.abort()
+    }
     this.jobs.clear()
   }
   private async run(id: string, job: Job) {
@@ -88,25 +97,31 @@ export class SessionCoordinator {
       return
     }
     try {
-      const rid = randomUUID()
+      const rid = randomUUID(),
+        controller = new AbortController()
+      job.controller = controller
       if (row.desired_state === 'active' && row.deleted_at === null) {
         await this.client.ensure(
           endpoint,
           { session_id: id, task_id: String(row.task_id), agent_id: String(row.agent_id) },
           rid,
+          controller.signal,
         )
-        await this.client.eventsAvailable(endpoint, id, rid)
+        await this.client.eventsAvailable(endpoint, id, rid, controller.signal)
       } else
         await this.client.stop(
           endpoint,
           { session_id: id, reason: String(row.desired_reason ?? 'computer_deleted') },
           rid,
+          controller.signal,
         )
+      delete job.controller
       job.attempt = 0
       if (job.dirty) {
         void this.run(id, job)
       } else this.jobs.delete(id)
     } catch {
+      delete job.controller
       if (this.stopped || this.jobs.get(id) !== job) return
       const delay = Math.min(this.retryMaxMs, this.retryBaseMs * 2 ** job.attempt++)
       job.timer = setTimeout(() => {
