@@ -32,7 +32,7 @@ describe('ComputerControlPlane', () => {
     plane.listenerReady(19628)
     await waitFor(() => plane.snapshot().register.state === 'registered')
     expect(plane.snapshot()).toMatchObject({
-      configuration: { valid: true, generation: 1, config: { computer_id: 'c1' } },
+      configuration: { valid: true, generation: 1, computer_id: 'c1' },
       register: { state: 'registered' },
     })
     await plane.stop()

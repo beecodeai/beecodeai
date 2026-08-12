@@ -30,6 +30,20 @@ npm run build && npm start  # 生产模式
 
 daemon 监听 `0.0.0.0:9628`（dev 模式默认端口，见 `src/env-config.ts` 的 `DEV_PORT`）。可通过 `HOST` 环境变量调整绑定地址。
 
+### Computer 控制面配置
+
+Daemon 从数据目录下唯一的 `computer.json` 读取 Computer 身份与 Server 地址；配置非法时 listener 仍可启动，但不会发送 register，并在 `GET /api/status` 的 `computer_control` 中暴露 `configuration_error`。使用原子 CLI 入口写入配置：
+
+```bash
+beecodeai config set-computer \
+  --computer-id '<Server 创建的 computer_id>' \
+  --server-url 'https://server.example.com' \
+  --listen-port 9690 \
+  [--advertise-endpoint 'http://computer.tailnet.ts.net:9690']
+```
+
+`listen_port` 必须与本次进程实际绑定端口一致；运行中修改端口不会热迁移 listener，需按新端口重启。Daemon 在真实 listener ready 后才调用 Server `POST /api/daemon/computer/register`，Server 可立即反向调用 `POST /api/daemon/computer/health` 核对身份。`computer_id` 是 Server 生成的不透明身份，Daemon 不生成、不替换、不 trim。
+
 
 ## 开发命令
 

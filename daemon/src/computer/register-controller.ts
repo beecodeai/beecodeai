@@ -48,6 +48,7 @@ export class RegisterController {
   private transientAttempt = 0
   private abort: AbortController | null = null
   private wakeWaiter: (() => void) | null = null
+  private runtimeDrain: Promise<Array<{ id: string; message: string }>> | null = null
   private current: RegisterSnapshot = {
     state: 'configuration_error',
     attempt: 0,
@@ -80,7 +81,13 @@ export class RegisterController {
     this.stopped = true
     this.abort?.abort()
     this.wakeWaiter?.()
-    await this.deps.stopRuntimes('daemon_shutdown')
+    let errors = await this.drainRuntimes('daemon_shutdown')
+    if (errors.length > 0) errors = await this.drainRuntimes('daemon_shutdown')
+    if (errors.length > 0)
+      throw new AggregateError(
+        errors.map((error) => new Error(`${error.id}: ${error.message}`)),
+        'Runtime shutdown failed',
+      )
     this.publish({ state: 'stopped', next_retry_at: null, next_runtime_stop_retry_at: null })
   }
 
@@ -125,6 +132,7 @@ export class RegisterController {
           }
         }
         this.abort = null
+        if (this.stopped || this.terminal) return
         if (generation !== this.generation) continue
         if (result.kind === 'success') {
           this.transientAttempt = 0
@@ -175,7 +183,8 @@ export class RegisterController {
     this.publish({ state: 'deleting', last_error: error, next_retry_at: null })
     while (!this.stopped) {
       const attempt = this.current.runtime_stop_attempt + 1
-      const errors = await this.deps.stopRuntimes('computer_deleted')
+      const errors = await this.drainRuntimes('computer_deleted')
+      if (this.stopped) return
       if (errors.length === 0) {
         this.publish({
           state: 'deleted',
@@ -194,6 +203,16 @@ export class RegisterController {
       })
       await this.wait(delay)
     }
+  }
+
+  private drainRuntimes(
+    reason: 'computer_deleted' | 'daemon_shutdown',
+  ): Promise<Array<{ id: string; message: string }>> {
+    if (!this.runtimeDrain)
+      this.runtimeDrain = this.deps.stopRuntimes(reason).finally(() => {
+        this.runtimeDrain = null
+      })
+    return this.runtimeDrain
   }
 
   private async wait(ms: number): Promise<void> {

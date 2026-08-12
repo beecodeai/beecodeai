@@ -15,7 +15,7 @@ import { join } from 'node:path'
 import type { Context as HonoContext } from 'hono'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
-import type { ComputerConfigSnapshot } from './computer/config-store'
+import type { PublicComputerConfiguration } from './computer/control-plane'
 import type { RegisterSnapshot } from './computer/register-controller'
 import { getBeecodeaiDir, getEnv } from './env-config'
 import { errorMessage } from './error-utils'
@@ -83,7 +83,7 @@ export interface AppDeps {
   /** 可选：获取 ResourceMonitor PSI 健康状态（monitor 未启动时不传） */
   getResourceMonitorHealth?: () => PsiHealth | null
   getComputerControlStatus?: () => {
-    configuration: ComputerConfigSnapshot
+    configuration: PublicComputerConfiguration
     register: RegisterSnapshot
   }
 }

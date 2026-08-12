@@ -29,7 +29,11 @@ function baseUrl(label: string) {
 
 export const ComputerConfigSchema = z
   .object({
-    computer_id: z.string().trim().min(1).max(256),
+    computer_id: z
+      .string()
+      .min(1)
+      .max(256)
+      .refine((value) => value.trim().length > 0, 'computer_id must not be blank'),
     server_url: baseUrl('server_url'),
     listen_port: z.number().int().min(1).max(65535),
     advertise_endpoint: baseUrl('advertise_endpoint').optional(),

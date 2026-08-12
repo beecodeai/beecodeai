@@ -3,7 +3,15 @@ import { parseInbound } from '../api-helpers'
 import type { ComputerConfigRead } from '../computer/config'
 import { RpcError, type RpcHandler } from '../rpc'
 
-const HealthSchema = z.object({ computer_id: z.string().trim().min(1).max(256) }).strict()
+const HealthSchema = z
+  .object({
+    computer_id: z
+      .string()
+      .min(1)
+      .max(256)
+      .refine((value) => value.trim().length > 0, 'computer_id must not be blank'),
+  })
+  .strict()
 export function createComputerHealthHandler(getConfig: () => ComputerConfigRead): RpcHandler {
   return async (_ctx, raw) => {
     const params = parseInbound('daemon/computer/health', HealthSchema, raw)

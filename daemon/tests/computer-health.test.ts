@@ -20,6 +20,21 @@ describe('computer health', () => {
       code: 'InvalidParams',
     })
   })
+
+  it('compares the original identity bytes without trimming', async () => {
+    const handler = createComputerHealthHandler(() => ({
+      valid: true,
+      config: { computer_id: ' c1 ', server_url: 'http://127.0.0.1:1', listen_port: 9690 },
+    }))
+    await expect(handler(ctx, { computer_id: ' c1 ' })).resolves.toEqual({
+      ok: true,
+      computer_id: ' c1 ',
+    })
+    await expect(handler(ctx, { computer_id: 'c1' })).rejects.toMatchObject({
+      code: 'InvalidParams',
+    })
+  })
+
   it('fails closed while configuration is invalid', async () => {
     const handler = createComputerHealthHandler(() => ({ valid: false, issues: ['broken'] }))
     await expect(handler(ctx, { computer_id: 'c1' })).rejects.toMatchObject({

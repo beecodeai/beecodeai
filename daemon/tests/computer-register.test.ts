@@ -109,3 +109,68 @@ describe('RegisterController', () => {
     expect(h.stop).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('RegisterController configuration generation', () => {
+  it('aborts a stale in-flight attempt and immediately registers the replacement generation', async () => {
+    const h = harness()
+    let rejectFirst!: (error: Error) => void
+    h.client
+      .mockImplementationOnce(
+        (_config, signal: AbortSignal) =>
+          new Promise((_resolve, reject) => {
+            rejectFirst = reject
+            signal.addEventListener('abort', () => rejectFirst(new Error('aborted stale attempt')))
+          }),
+      )
+      .mockResolvedValueOnce({ kind: 'success', computer_id: 'c-2' })
+    h.controller.listenerReady(9690)
+    await tick()
+    h.setConfig({
+      valid: true,
+      config: { computer_id: 'c-2', server_url: 'https://server.test', listen_port: 9690 },
+    })
+    await tick()
+    expect(h.client).toHaveBeenCalledTimes(2)
+    expect(h.client.mock.calls[1]?.[0].computer_id).toBe('c-2')
+    expect(h.controller.snapshot()).toMatchObject({ state: 'registered', last_error: null })
+    expect(h.sleeps).toHaveLength(0)
+  })
+})
+
+describe('RegisterController attempt invalidation', () => {
+  it('waits for an in-flight deletion drain and finishes shutdown through the same lane', async () => {
+    const h = harness()
+    const drain = deferred<Array<{ id: string; message: string }>>()
+    h.client.mockResolvedValue({ kind: 'deleted', code: 'ComputerDeleted', message: 'gone' })
+    h.stop.mockImplementationOnce(() => drain.promise).mockResolvedValueOnce([])
+    h.controller.listenerReady(9690)
+    await tick()
+    expect(h.controller.snapshot().state).toBe('deleting')
+    const stopping = h.controller.stop()
+    drain.resolve([{ id: 's1', message: 'failed' }])
+    await stopping
+    expect(h.stop).toHaveBeenCalledTimes(2)
+    expect(h.controller.snapshot().state).toBe('stopped')
+    const stoppedIndex = h.states.findIndex((state) => state.state === 'stopped')
+    expect(h.states.slice(stoppedIndex + 1)).toHaveLength(0)
+  })
+
+  it('does not publish retry after stop aborts an in-flight request', async () => {
+    const h = harness()
+    let reject!: (error: Error) => void
+    h.client.mockImplementation(
+      (_config, signal: AbortSignal) =>
+        new Promise((_resolve, r) => {
+          reject = r
+          signal.addEventListener('abort', () => reject(new Error('aborted')))
+        }),
+    )
+    h.controller.listenerReady(9690)
+    await tick()
+    await h.controller.stop()
+    await tick()
+    expect(h.controller.snapshot().state).toBe('stopped')
+    expect(h.sleeps).toHaveLength(0)
+    expect(h.states.slice(h.states.findIndex((s) => s.state === 'stopped') + 1)).toHaveLength(0)
+  })
+})
