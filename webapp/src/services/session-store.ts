@@ -13,19 +13,9 @@ import type { StateMachineContext } from '@/services/chat-agent-data.js'
 import { createInitialSessionData, createInitialSMContext } from '@/services/chat-agent-data.js'
 import { applyEvent } from '@/services/chat-state-machine/index.js'
 import type { ContentBlock } from '@/types/chat.js'
-import {
-  fromApi,
-  type SessionConfig,
-  type SessionRowResponse,
-  sessionLastStatusToAgentState,
-} from './session-store-types.js'
+import { fromApi, type SessionConfig, type SessionRowResponse } from './session-store-types.js'
 
 export type { SessionConfig, SessionRowResponse } from './session-store-types.js'
-export {
-  getAgentStateFromSessions,
-  isActiveSessionStatus,
-  isTerminalSessionStatus,
-} from './session-store-types.js'
 
 // ---------------------------------------------------------------------------
 // Store 内部类型
@@ -62,7 +52,6 @@ interface SessionActions {
   getBlocks: (sessionId: string) => ContentBlock[]
   getAllActiveSessions: () => SessionConfig[]
   getActiveSessions: (taskId: string) => SessionConfig[]
-  getAgentState: (taskId: string, agentId: string) => import('@/utils/agent-state.js').AgentState
 }
 
 export type SessionStore = SessionState & SessionActions
@@ -238,12 +227,5 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
 
   getActiveSessions: (taskId) => {
     return (get().sessions[taskId] ?? []).filter((s) => s.desiredState === 'active')
-  },
-
-  getAgentState: (taskId, agentId) => {
-    const agentSessions = (get().sessions[taskId] ?? []).filter((s) => s.agentId === agentId)
-    if (agentSessions.length === 0) return 'idle'
-    agentSessions.sort((a, b) => b.createdAt - a.createdAt)
-    return sessionLastStatusToAgentState(agentSessions[0].lastStatus)
   },
 }))

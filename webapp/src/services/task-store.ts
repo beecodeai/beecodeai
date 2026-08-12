@@ -13,12 +13,19 @@
 import { create, type StoreApi } from 'zustand'
 import type { TaskConfig, TaskEvent } from '@/lib/schemas/task-events.js'
 import type { CreateTaskParams, TaskResponse } from '@/lib/schemas/tasks-rest.js'
+import { SdkError } from '@/lib/sdk/errors.js'
 import { getClient } from '@/services/agent-client.js'
+import { useAgentStore } from '@/services/agent-store.js'
 import { subscribeAndLoadEvents, unsubscribeAndCleanupTask } from '@/services/app-init.js'
 import {
   collectPullRequestProjections,
   pullRequestProjectionKey,
 } from '@/services/pull-request-projection.js'
+import { useRepoStore } from '@/services/repo-store.js'
+import {
+  applyTaskAgentChanges,
+  validateTaskAgentComputerConstraint,
+} from '@/services/task-computer-constraint.js'
 import { loadLastRead } from '@/services/task-last-read.js'
 import { applyEvent } from '@/services/task-state-machine.js'
 import { createOptimisticActions } from '@/services/task-store-optimistic.js'
@@ -81,6 +88,38 @@ function enqueueTaskMutation<T>(taskId: string, operation: () => Promise<T>): Pr
     if (taskMutationQueues.get(taskId) === settled) taskMutationQueues.delete(taskId)
   })
   return current
+}
+
+function assertTaskAgentChangesAllowed(
+  taskId: string,
+  changes: import('@/lib/sdk/modules/task.js').TaskAgentChange[],
+) {
+  const task = useTaskStore.getState().tasks[taskId]
+  if (!task) throw new SdkError(`Task not found: ${taskId}`, 404, 'ObjectNotFound')
+  const repo = useRepoStore.getState().repos.find((item) => item.id === task.repoId)
+  if (!repo) throw new SdkError(`Repo not found: ${task.repoId}`, 404, 'ObjectNotFound')
+  const finalMembership = applyTaskAgentChanges(
+    {
+      activeAgentIds: task.agentIds,
+      pausedAgentIds: task.pausedAgentIds,
+      executorAgentId: task.executorAgentId,
+      reviewerAgentId: task.reviewerAgentId,
+    },
+    changes,
+  )
+  const violation = validateTaskAgentComputerConstraint({
+    repo,
+    agents: useAgentStore.getState().agents,
+    ...finalMembership,
+  })
+  if (violation) {
+    throw new SdkError(
+      `Agent ${violation.agentId} does not belong to Repo Computer ${violation.repoComputerId}`,
+      409,
+      'RepoComputerMismatch',
+      violation,
+    )
+  }
 }
 
 export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
@@ -335,11 +374,15 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
   updateAgents: async (id, add, pause, remove) => {
     const client = getClient()
     if (!client) throw new Error('未连接 daemon')
+    const changes = [
+      ...(add ?? []).map((agent_id) => ({ action: 'assign_agent' as const, agent_id })),
+      ...(pause ?? []).map((agent_id) => ({ action: 'pause_agent' as const, agent_id })),
+      ...(remove ?? []).map((agent_id) => ({ action: 'remove_agent' as const, agent_id })),
+    ]
+    assertTaskAgentChangesAllowed(id, changes)
     const res = await client.task.updateAgents({
       id,
-      add,
-      pause,
-      remove,
+      changes,
       author_id: 'boss',
       author_type: 'human',
     })
@@ -354,9 +397,11 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       if (currentAgentId === agentId) return
       const client = getClient()
       if (!client) throw new Error('未连接 daemon')
+      const changes = [{ action: 'assign_role' as const, role, to_agent_id: agentId }]
+      assertTaskAgentChangesAllowed(id, changes)
       const res = await client.task.updateAgents({
         id,
-        changes: [{ action: 'assign_role', role, to_agent_id: agentId }],
+        changes,
         author_id: 'boss',
         author_type: 'human',
       })
@@ -368,9 +413,11 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     return enqueueTaskMutation(id, async () => {
       const client = getClient()
       if (!client) throw new Error('未连接 daemon')
+      const changes = [{ action: 'pause_agent' as const, agent_id: agentId }]
+      assertTaskAgentChangesAllowed(id, changes)
       const res = await client.task.updateAgents({
         id,
-        changes: [{ action: 'pause_agent', agent_id: agentId }],
+        changes,
         author_id: 'boss',
         author_type: 'human',
       })
@@ -382,9 +429,11 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     return enqueueTaskMutation(id, async () => {
       const client = getClient()
       if (!client) throw new Error('未连接 daemon')
+      const changes = [{ action: 'resume_agent' as const, agent_id: agentId }]
+      assertTaskAgentChangesAllowed(id, changes)
       const res = await client.task.updateAgents({
         id,
-        changes: [{ action: 'resume_agent', agent_id: agentId }],
+        changes,
         author_id: 'boss',
         author_type: 'human',
       })

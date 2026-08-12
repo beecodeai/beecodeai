@@ -19,8 +19,8 @@ import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { getProviderModel } from '@/services/provider-manager'
 import { useProviderStore } from '@/services/provider-store'
-import { isTerminalSessionStatus, useSessionStore } from '@/services/session-store'
-import { sessionLastStatusToAgentState } from '@/services/session-store-types'
+import { canSubmitSessionEndMutation } from '@/services/session-presentation'
+import { useSessionStore } from '@/services/session-store'
 import { useTaskStore } from '@/services/task-store'
 import { SessionConfirmDialogs } from './session-confirm-dialogs'
 import { useSessionSubscription } from './use-session-subscription'
@@ -52,7 +52,7 @@ export function SessionDetail() {
   const allSessions = sessionMap[taskId ?? ''] ?? []
   const session = allSessions.find((s) => s.id === sessionId)
   const blocks = useMemo(() => blocksMap[sessionId ?? ''] ?? [], [blocksMap, sessionId])
-  const isStreaming = session?.lastStatus === 'turn_running'
+  const isStreaming = false
 
   // 订阅逻辑提取到 hook
   const { sessionFailed, loadPhase, loadTiming, messagesError, retryLoad } = useSessionSubscription(
@@ -209,7 +209,7 @@ export function SessionDetail() {
     )
   }
 
-  const displayStatus = sessionLastStatusToAgentState(session?.lastStatus ?? null)
+  const canEndSession = session ? canSubmitSessionEndMutation(session.desiredState) : false
   const agentConfig = session?.agentId ? agents.find((a) => a.id === session.agentId) : undefined
   const model =
     agentConfig && providers.length > 0
@@ -220,7 +220,10 @@ export function SessionDetail() {
     <PageLayout className="bg-muted/30">
       <SessionDetailHeader
         agentId={session?.agentId ?? ''}
-        sessionStatus={displayStatus}
+        desiredState={session?.desiredState ?? 'active'}
+        desiredReason={session?.desiredReason ?? null}
+        lastStatus={session?.lastStatus ?? null}
+        lastStatusAt={session?.lastStatusAt ?? null}
         taskTitle={task?.title}
         gitInfo={gitInfo}
         contextUsage={contextUsage}
@@ -248,7 +251,7 @@ export function SessionDetail() {
           style={{ paddingBottom: 'max(var(--safe-area-bottom), 0px)' }}
         >
           <div className="flex gap-3">
-            {displayStatus === 'turn-running' && (
+            {session?.desiredState === 'active' && (
               <Button
                 variant="ghost"
                 className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-full"
@@ -258,7 +261,7 @@ export function SessionDetail() {
                 {isInterrupting ? '中断中...' : '中断会话'}
               </Button>
             )}
-            {!isTerminalSessionStatus(session?.lastStatus ?? null) && (
+            {canEndSession && (
               <Button
                 variant="ghost"
                 className="flex-1 bg-red-50 hover:bg-red-100 text-red-600 rounded-full"
@@ -304,7 +307,7 @@ export function SessionDetail() {
         taskId={taskId}
         agentId={session?.agentId}
         taskStatus={task?.status}
-        sessionStatus={displayStatus}
+        sessionStatus={undefined}
         endedReason={session?.desiredReason}
         model={model}
         workdir={undefined}

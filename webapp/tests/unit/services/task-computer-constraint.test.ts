@@ -50,3 +50,29 @@ describe('validateTaskAgentComputerConstraint', () => {
     ).toMatchObject({ agentId: 'missing', agentComputerId: null })
   })
 })
+
+import { applyTaskAgentChanges } from '@/services/task-computer-constraint.js'
+
+describe('applyTaskAgentChanges', () => {
+  it('validates the final membership and roles after canonical changes', () => {
+    expect(
+      applyTaskAgentChanges(
+        {
+          activeAgentIds: ['agent-a'],
+          pausedAgentIds: ['agent-b'],
+          executorAgentId: 'agent-a',
+          reviewerAgentId: 'agent-b',
+        },
+        [
+          { action: 'resume_agent', agent_id: 'agent-b' },
+          { action: 'assign_role', role: 'executor', to_agent_id: 'agent-b' },
+        ],
+      ),
+    ).toEqual({
+      activeAgentIds: ['agent-a', 'agent-b'],
+      pausedAgentIds: [],
+      executorAgentId: 'agent-b',
+      reviewerAgentId: 'agent-b',
+    })
+  })
+})

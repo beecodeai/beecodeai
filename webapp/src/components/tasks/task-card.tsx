@@ -16,10 +16,10 @@
  * preparing | opening | idle | turn-running | closing | ended | failed
  */
 import { useMemo } from 'react'
-import { AgentStateBadge } from '@/components/agent-state-badge'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
-import { getAgentStateFromSessions, useSessionStore } from '@/services/session-store'
-import { type AgentState, isAgentActive, RUNNING_COLOR, UNREAD_COLOR } from '@/utils/agent-state'
+import { getLatestSessionProjection } from '@/services/session-presentation'
+import { useSessionStore } from '@/services/session-store'
+import { RUNNING_COLOR, UNREAD_COLOR } from '@/utils/agent-state'
 import { formatTime } from '@/utils/time-format'
 
 interface TaskCardProps {
@@ -47,17 +47,13 @@ export function TaskCard({ task, isUnread, commentPreview, onClick }: TaskCardPr
   const taskSessions = useSessionStore((s) => s.sessions[task.id])
   const agentStates = useMemo(
     () =>
-      task.agentIds.map((agentId) => {
-        const state: AgentState = getAgentStateFromSessions(
-          { [task.id]: taskSessions ?? [] },
-          task.id,
-          agentId,
-        )
-        return { id: agentId, state }
-      }),
-    [taskSessions, task.id, task.agentIds],
+      task.agentIds.map((agentId) => ({
+        id: agentId,
+        session: getLatestSessionProjection(taskSessions ?? [], agentId),
+      })),
+    [taskSessions, task.agentIds],
   )
-  const hasRunningAgent = agentStates.some((a) => isAgentActive(a.state))
+  const hasRunningAgent = agentStates.some((agent) => agent.session?.desiredState === 'active')
 
   const dotColor = getTaskDotColor(task.status, isUnread, hasRunningAgent)
 
@@ -100,7 +96,12 @@ export function TaskCard({ task, isUnread, commentPreview, onClick }: TaskCardPr
               <span className="text-slate-300">·</span>
               <span className="flex items-center gap-1.5 min-w-0 truncate">
                 {agentStates.map((a) => (
-                  <AgentStateBadge key={a.id} state={a.state} name={a.id} size="sm" />
+                  <span key={a.id} className="text-[11px] text-slate-500">
+                    {a.id} ·{' '}
+                    {a.session
+                      ? `目标${a.session.desiredState === 'active' ? '运行' : '结束'}`
+                      : '无 Session'}
+                  </span>
                 ))}
               </span>
             </>
