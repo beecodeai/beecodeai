@@ -30,7 +30,7 @@ afterEach(async () => {
 })
 
 async function waitFor(check: () => boolean | Promise<boolean>): Promise<void> {
-  for (let attempt = 0; attempt < 300; attempt++) {
+  for (let attempt = 0; attempt < 2200; attempt++) {
     if (await check()) return
     await new Promise((resolve) => setTimeout(resolve, 10))
   }
@@ -56,6 +56,15 @@ describe('successful production Daemon Session composition', () => {
 
     let daemonPort = 0
     const observed: string[] = []
+    let releaseFirstNotification!: () => void
+    const firstNotificationGate = new Promise<void>((resolve) => {
+      releaseFirstNotification = resolve
+    })
+    let releaseTerminalRace!: () => void
+    const terminalRaceGate = new Promise<void>((resolve) => {
+      releaseTerminalRace = resolve
+    })
+    let notifications = 0
     const endpointCalls: string[] = []
     const context = {
       session: { id: 's1', task_id: 't1', agent_id: 'a1', computer_id: 'c1' },
@@ -137,11 +146,31 @@ describe('successful production Daemon Session composition', () => {
           return response.end('{"provider_id":"p1","env":{"MODEL_TOKEN":"PROVIDER_CANARY"}}')
         if (request.url === '/api/daemon/session/status-changed') {
           const { session_id } = JSON.parse(raw) as { session_id: string }
+          const notification = ++notifications
+          if (notification === 1) await firstNotificationGate
+          if (notification === 6) await terminalRaceGate
           const status = await post(daemonPort, 'daemon.session.status', {
             session_ids: [session_id],
           })
           const snapshot = (status.body as { sessions: Array<{ last_status: string }> }).sessions[0]
           observed.push(snapshot.last_status)
+          if (notification === 2) return response.end('')
+          if (notification === 3)
+            return response.end(
+              JSON.stringify({
+                status: 'acknowledged',
+                session_id: 'other',
+                observed_status: snapshot.last_status,
+              }),
+            )
+          if (notification === 4)
+            return response.end(
+              JSON.stringify({
+                status: 'acknowledged',
+                session_id,
+                observed_status: 'preparing',
+              }),
+            )
           return response.end(
             JSON.stringify({
               status: 'acknowledged',
@@ -160,6 +189,7 @@ describe('successful production Daemon Session composition', () => {
     if (!address || typeof address === 'string') throw new Error('missing fake Server address')
 
     let failWorker!: (error: Error) => void
+    let workerRegistry!: { markTurnRunning(sessionId: string): void }
     workerCalls.mockImplementation(
       async (options: {
         registry: { failWorkerSession(sessionId: string, error: Error): void }
@@ -169,6 +199,7 @@ describe('successful production Daemon Session composition', () => {
       }) => {
         expect(options.providerEnv).toEqual({ MODEL_TOKEN: 'PROVIDER_CANARY' })
         expect(options.runtimeSessionId).toBeUndefined()
+        workerRegistry = options.registry as typeof workerRegistry
         failWorker = (error) => options.registry.failWorkerSession(options.sessionId, error)
         const storePath = join(dir, 'worker.sqlite')
         const { SessionMessageWriter } = await import(
@@ -209,8 +240,19 @@ describe('successful production Daemon Session composition', () => {
           })
         ).body,
       ).toEqual({ status: 'accepted', last_status: 'preparing' })
-      await waitFor(() => observed.includes('idle'))
+      await waitFor(() => workerCalls.mock.calls.length === 1)
+      await waitFor(
+        async () =>
+          (
+            (await post(daemonPort, 'daemon.session.status', { session_ids: ['s1'] })).body as {
+              sessions: Array<{ last_status: string }>
+            }
+          ).sessions[0].last_status === 'idle',
+      )
+      releaseFirstNotification()
+      await waitFor(() => observed.includes('idle') && notifications >= 5)
       expect(workerCalls).toHaveBeenCalledOnce()
+      expect(notifications).toBeGreaterThanOrEqual(5)
       expect(endpointCalls).toEqual(
         expect.arrayContaining([
           '/api/daemon/execution-context/get',
@@ -228,8 +270,19 @@ describe('successful production Daemon Session composition', () => {
           }
         ).sessions[0],
       ).toMatchObject({ runtime_present: true, last_status: 'idle' })
+      workerRegistry.markTurnRunning('s1')
+      await waitFor(() => notifications === 6)
       failWorker(new Error('WORKER_EXIT_CANARY'))
-      await waitFor(() => observed.includes('failed'))
+      await waitFor(
+        async () =>
+          (
+            (await post(daemonPort, 'daemon.session.status', { session_ids: ['s1'] })).body as {
+              sessions: Array<{ last_status: string }>
+            }
+          ).sessions[0].last_status === 'failed',
+      )
+      releaseTerminalRace()
+      await waitFor(() => observed.includes('failed') && notifications >= 7)
       await waitFor(
         async () =>
           (
