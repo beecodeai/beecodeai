@@ -71,7 +71,7 @@ describe('MarkdownContent central Attachment links', () => {
     expect(onPreviewRequest).toHaveBeenCalledWith({
       kind: 'text',
       filename: '笔记.txt',
-      typeFilename: 'att-note.txt',
+      typeFilename: '笔记.txt',
       attachmentSrc: 'attachment://att-note.txt',
     })
   })

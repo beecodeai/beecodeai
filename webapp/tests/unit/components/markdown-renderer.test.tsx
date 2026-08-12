@@ -208,18 +208,18 @@ describe('MarkdownRenderer', () => {
       const onPreviewRequest = vi.fn()
       render(
         <MarkdownRenderer
-          content="[笔记](attachment://att-note.md)"
+          content="[笔记.md](attachment://att-note)"
           onPreviewRequest={onPreviewRequest}
         />,
       )
 
-      fireEvent.click(screen.getByText('笔记'))
+      fireEvent.click(screen.getByText('笔记.md'))
 
       expect(onPreviewRequest).toHaveBeenCalledWith({
         kind: 'text',
-        attachmentSrc: 'attachment://att-note.md',
-        filename: '笔记',
-        typeFilename: 'att-note.md',
+        attachmentSrc: 'attachment://att-note',
+        filename: '笔记.md',
+        typeFilename: '笔记.md',
       })
       expect(mockOpenAttachment).not.toHaveBeenCalled()
     })
