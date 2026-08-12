@@ -192,8 +192,6 @@ async function runQATest() {
     await computerOption.waitFor({ state: 'visible' })
     if (await computerOption.isDisabled()) throw new Error('Seeded Computer option is disabled')
     await targetPage.waitForTimeout(500)
-    await tapAndroidLocator(computerOption)
-    await targetPage.getByRole('button', { name: 'BPR 5 验收电脑' }).waitFor({ state: 'visible' })
     const usageRequest = targetPage.waitForRequest((request) => {
       if (!request.url().endsWith('/api/usage/generate')) return false
       try {
@@ -202,8 +200,9 @@ async function runQATest() {
         return false
       }
     })
-    await targetPage.getByRole('button', { name: '生成' }).click()
+    await tapAndroidLocator(computerOption)
     await usageRequest
+    await targetPage.getByRole('button', { name: 'BPR 5 验收电脑' }).waitFor({ state: 'visible' })
     await targetPage.getByText('BPR 5 APK 验收', { exact: true }).waitFor({ state: 'visible' })
     results.passed.push('Profile -> Usage with target Computer identity')
 
