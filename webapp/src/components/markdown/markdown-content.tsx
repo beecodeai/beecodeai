@@ -262,7 +262,12 @@ export const MarkdownContent = memo(function MarkdownContent({
           type="button"
           className="not-prose p-0 border-0 bg-transparent"
           onClick={() =>
-            onPreviewRequest({ kind: 'image', url: previewSrc, alt: props.alt ?? undefined })
+            onPreviewRequest({
+              kind: 'image',
+              url: previewSrc,
+              attachmentSrc: isAttachmentUrl(props.src) ? props.src : undefined,
+              alt: props.alt ?? undefined,
+            })
           }
         >
           {image}

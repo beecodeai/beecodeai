@@ -9,7 +9,14 @@ interface AttachmentPreviewContentProps {
 
 export function AttachmentPreviewContent({ target, onClose }: AttachmentPreviewContentProps) {
   if (target.kind === 'image') {
-    return <ImagePreviewContent url={target.url} alt={target.alt} onClose={onClose} />
+    return (
+      <ImagePreviewContent
+        url={target.url}
+        attachmentSrc={target.attachmentSrc}
+        alt={target.alt}
+        onClose={onClose}
+      />
+    )
   }
   return <TextAttachmentPreviewContent key={target.url} target={target} onClose={onClose} />
 }

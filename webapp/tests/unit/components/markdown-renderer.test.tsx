@@ -18,9 +18,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MarkdownRenderer } from '@/components/markdown/markdown-renderer'
 import { pullRequestProjectionKey } from '@/services/pull-request-projection'
 
-// Mock getServerUrl
-vi.mock('@/services/server-url.js', () => ({
-  getServerUrl: () => 'http://localhost:9628',
+const downloadUrl = vi.fn(
+  (ref: string, name?: string) =>
+    `https://server.test/api/attachment/download?id=${ref.slice('attachment://'.length)}${name ? `&name=${encodeURIComponent(name)}` : ''}`,
+)
+vi.mock('@/services/agent-client', () => ({
+  getClient: () => ({ attachment: { downloadUrl, read: vi.fn() } }),
 }))
 
 // Mock openLink / openAttachment
@@ -205,7 +208,7 @@ describe('MarkdownRenderer', () => {
       const onPreviewRequest = vi.fn()
       render(
         <MarkdownRenderer
-          content="[笔记](attachment://uploads/note.md)"
+          content="[笔记](attachment://att-note.md)"
           onPreviewRequest={onPreviewRequest}
         />,
       )
@@ -214,10 +217,10 @@ describe('MarkdownRenderer', () => {
 
       expect(onPreviewRequest).toHaveBeenCalledWith({
         kind: 'text',
-        attachmentSrc: 'attachment://uploads/note.md',
-        url: 'http://localhost:9628/uploads/uploads/note.md?name=%E7%AC%94%E8%AE%B0.md',
-        filename: '笔记.md',
-        typeFilename: 'note.md',
+        attachmentSrc: 'attachment://att-note.md',
+        url: 'https://server.test/api/attachment/download?id=att-note.md&name=%E7%AC%94%E8%AE%B0',
+        filename: '笔记',
+        typeFilename: 'att-note.md',
       })
       expect(mockOpenAttachment).not.toHaveBeenCalled()
     })
@@ -225,31 +228,43 @@ describe('MarkdownRenderer', () => {
 
   describe('attachment:// 协议', () => {
     it('解析图片 attachment:// 链接', () => {
-      const content = '![图片](attachment://uploads/test.png)'
+      const content = '![图片](attachment://att-test.png)'
       render(<MarkdownRenderer content={content} />)
       const img = screen.getByRole('img', { name: '图片' })
-      expect(img).toHaveAttribute('src', expect.stringContaining('/uploads/test.png'))
+      expect(img).toHaveAttribute(
+        'src',
+        expect.stringContaining('attachment/download?id=att-test.png'),
+      )
     })
 
     it('解析文件 attachment:// 链接', () => {
-      const content = '[查看结果](attachment://uploads/result.json)'
+      const content = '[查看结果](attachment://att-result.json)'
       render(<MarkdownRenderer content={content} />)
       const link = screen.getByText('查看结果')
-      expect(link).toHaveAttribute('href', expect.stringContaining('/uploads/result.json'))
+      expect(link).toHaveAttribute(
+        'href',
+        expect.stringContaining('attachment/download?id=att-result.json'),
+      )
     })
 
     it('同时处理图片和文件链接', () => {
-      const content = '![截图](attachment://a.png)  [报告](attachment://b.md)'
+      const content = '![截图](attachment://att-a.png)  [报告](attachment://att-b.md)'
       render(<MarkdownRenderer content={content} />)
       const img = screen.getByAltText('截图')
-      expect(img).toHaveAttribute('src', expect.stringContaining('/uploads/a.png'))
+      expect(img).toHaveAttribute(
+        'src',
+        expect.stringContaining('attachment/download?id=att-a.png'),
+      )
       const link = screen.getByText('报告')
-      expect(link).toHaveAttribute('href', expect.stringContaining('/uploads/b.md'))
+      expect(link).toHaveAttribute(
+        'href',
+        expect.stringContaining('attachment/download?id=att-b.md'),
+      )
     })
 
     it('存储 .md 则按文本预览，不调用 openLink（忽略链接文字扩展名）', () => {
       // 链接文字 ".txt"，但存储文件是 .md → 应走 APP 内预览
-      const content = '[笔记.txt](attachment://uploads/uuid.md)'
+      const content = '[笔记.txt](attachment://att-uuid.md)'
       render(<MarkdownRenderer content={content} />)
       const link = screen.getByText('笔记.txt')
       fireEvent.click(link)
@@ -257,13 +272,13 @@ describe('MarkdownRenderer', () => {
     })
 
     it('存储 .pdf 不可预览，点击调用 openAttachment', () => {
-      const content = '[报告.pdf](attachment://uploads/uuid.pdf)'
+      const content = '[报告.pdf](attachment://att-uuid.pdf)'
       render(<MarkdownRenderer content={content} />)
       const link = screen.getByText('报告.pdf')
       fireEvent.click(link)
       expect(mockOpenAttachment).toHaveBeenCalled()
       const calledUrl = mockOpenAttachment.mock.calls[0][0]
-      expect(calledUrl).toContain('?name=')
+      expect(calledUrl).toContain('&name=')
     })
   })
 
