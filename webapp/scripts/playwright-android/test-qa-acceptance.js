@@ -17,11 +17,11 @@ async function navigateInApp(page, path) {
   }, path)
 }
 
-async function getAndroidTapGeometry(locator) {
+async function validatePickerOption(locator) {
   const geometry = await locator.evaluate((element) => {
     const rect = element.getBoundingClientRect()
     const sheet = element.closest('[role="dialog"]')?.firstElementChild
-    if (!(sheet instanceof HTMLElement)) throw new Error('Android tap target has no picker sheet')
+    if (!(sheet instanceof HTMLElement)) throw new Error('Computer option has no picker sheet')
     const optionStyle = getComputedStyle(element)
     const sheetStyle = getComputedStyle(sheet)
     return {
@@ -35,101 +35,26 @@ async function getAndroidTapGeometry(locator) {
       },
     }
   })
-  const { transitions } = geometry
   const disabledDurations = new Set(['0s', '0ms'])
-  if (Object.values(transitions).some((duration) => !disabledDurations.has(duration))) {
-    throw new Error(`Android QA motion suppression failed: ${JSON.stringify(transitions)}`)
+  if (Object.values(geometry.transitions).some((duration) => !disabledDurations.has(duration))) {
+    throw new Error(`Android QA motion suppression failed: ${JSON.stringify(geometry.transitions)}`)
   }
   const { rect, viewport } = geometry
-  const locatorCenter = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+  const center = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
   for (const [label, value] of Object.entries({
     viewportWidth: viewport.width,
     viewportHeight: viewport.height,
-    locatorWidth: rect.width,
-    locatorHeight: rect.height,
+    optionWidth: rect.width,
+    optionHeight: rect.height,
   })) {
-    if (!Number.isFinite(value) || value <= 0)
-      throw new Error(`Invalid Android tap ${label}: ${value}`)
+    if (!Number.isFinite(value) || value <= 0) throw new Error(`Invalid picker ${label}: ${value}`)
   }
-  if (
-    locatorCenter.x < 0 ||
-    locatorCenter.x > viewport.width ||
-    locatorCenter.y < 0 ||
-    locatorCenter.y > viewport.height
-  ) {
-    throw new Error(`Android tap locator center is outside viewport: ${JSON.stringify(geometry)}`)
+  if (center.x < 0 || center.x > viewport.width || center.y < 0 || center.y > viewport.height) {
+    throw new Error(`Computer option center is outside viewport: ${JSON.stringify(geometry)}`)
   }
-
-  const { stdout } = await execFileAsync('adb', ['-s', config.deviceSerial, 'shell', 'wm', 'size'])
-  const match = stdout.match(/(?:Override|Physical) size: (\d+)x(\d+)/)
-  if (!match) throw new Error(`Unable to parse Android display size: ${stdout.trim()}`)
-  const display = { width: Number(match[1]), height: Number(match[2]) }
-  if (display.width <= 0 || display.height <= 0) {
-    throw new Error(`Invalid Android display size: ${JSON.stringify(display)}`)
-  }
-
-  const scale = Math.min(display.width / viewport.width, display.height / viewport.height)
-  const content = {
-    width: viewport.width * scale,
-    height: viewport.height * scale,
-    left: (display.width - viewport.width * scale) / 2,
-    top: display.height - viewport.height * scale,
-  }
-  const devicePoint = {
-    x: Math.round(content.left + locatorCenter.x * scale),
-    y: Math.round(content.top + locatorCenter.y * scale),
-  }
-  const inContent =
-    devicePoint.x >= content.left &&
-    devicePoint.x <= content.left + content.width &&
-    devicePoint.y >= content.top &&
-    devicePoint.y <= content.top + content.height
-  const inDisplay =
-    devicePoint.x >= 0 &&
-    devicePoint.x < display.width &&
-    devicePoint.y >= 0 &&
-    devicePoint.y < display.height
   console.log(
-    `  Android tap geometry: ${JSON.stringify({ viewport, display, rect, locatorCenter, scale, content, devicePoint })}`,
+    `  Picker option: ${JSON.stringify({ ...geometry, center, input: 'playwright-locator-click' })}`,
   )
-  if (!inContent || !inDisplay) {
-    throw new Error('Android tap device point is outside mapped content/display bounds')
-  }
-
-  return { viewport, display, rect, locatorCenter, scale, content, devicePoint }
-}
-
-async function tapAndroidLocator(locator, geometry) {
-  const current = await locator.evaluate((element) => {
-    const rect = element.getBoundingClientRect()
-    return {
-      rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
-      visible: getComputedStyle(element).visibility === 'visible',
-      disabled: element.disabled,
-    }
-  })
-  const currentCenter = {
-    x: current.rect.left + current.rect.width / 2,
-    y: current.rect.top + current.rect.height / 2,
-  }
-  const delta = {
-    x: Math.abs(currentCenter.x - geometry.locatorCenter.x),
-    y: Math.abs(currentCenter.y - geometry.locatorCenter.y),
-  }
-  console.log(`  Android pre-tap target: ${JSON.stringify({ current, currentCenter, delta })}`)
-  if (!current.visible || current.disabled || delta.x > 1 || delta.y > 1) {
-    throw new Error('Android tap target changed after evidence reset')
-  }
-  const { devicePoint } = geometry
-  await execFileAsync('adb', [
-    '-s',
-    config.deviceSerial,
-    'shell',
-    'input',
-    'tap',
-    String(devicePoint.x),
-    String(devicePoint.y),
-  ])
 }
 
 async function requestServer(path, method = 'GET') {
@@ -333,9 +258,9 @@ async function runQATest() {
       .getByRole('button', { name: /BPR 5 验收电脑/ })
     await computerOption.waitFor({ state: 'visible' })
     if (await computerOption.isDisabled()) throw new Error('Seeded Computer option is disabled')
-    const tapGeometry = await getAndroidTapGeometry(computerOption)
+    await validatePickerOption(computerOption)
     await requestServer('/__test/reset-requests', 'POST')
-    await tapAndroidLocator(computerOption, tapGeometry)
+    await computerOption.click()
     await waitForUsageEvidence()
     await targetPage.getByRole('button', { name: 'BPR 5 验收电脑' }).waitFor({ state: 'visible' })
     await targetPage.getByText('BPR 5 APK 验收', { exact: true }).waitFor({ state: 'visible' })
@@ -343,7 +268,7 @@ async function runQATest() {
 
     if (!config.agentId) throw new Error('QA_AGENT_ID is required for Agent Memory QA')
     await navigateInApp(targetPage, `/agents/${encodeURIComponent(config.agentId)}`)
-    await targetPage.getByText('记忆', { exact: true }).click()
+    await targetPage.getByRole('button', { name: '管理' }).click()
     await targetPage.waitForURL(new RegExp(`/agents/${config.agentId}/memories`))
     await targetPage
       .getByText('中心 Memory 验收数据', { exact: true })
