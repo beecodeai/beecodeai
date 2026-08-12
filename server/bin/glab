@@ -1,4 +1,0 @@
-#!/usr/bin/env bash
-# beecodeai internal guard — wrapper missing fallback (do not exec real binary)
-echo "guard: glab is not available (CLI not installed or rendered guard wrapper missing)" >&2
-exit 127

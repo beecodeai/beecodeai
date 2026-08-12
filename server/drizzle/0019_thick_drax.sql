@@ -1,1 +1,0 @@
-CREATE UNIQUE INDEX `idx_tasks_repo_id_num` ON `tasks` (`repo_id`,`num`);
