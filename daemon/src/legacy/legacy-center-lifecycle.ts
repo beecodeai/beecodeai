@@ -12,7 +12,6 @@ import {
 } from '../services/auto-follow-up-scheduler'
 import { startRecurringScheduler, stopRecurringScheduler } from '../services/recurring-scheduler'
 import { startTaskDataCleaner, stopTaskDataCleaner } from '../services/task-data-cleaner'
-import { getTaskSessionCoordinator } from '../services/task-session-coordinator'
 import { startUploadCleaner, stopUploadCleaner } from '../services/upload-cleaner'
 import type { SessionRegistry } from '../session/registry'
 
@@ -21,10 +20,6 @@ export class LegacyCenterLifecycle {
 
   constructor(registry: SessionRegistry) {
     this.registry = registry
-  }
-
-  async restoreSessions(): Promise<void> {
-    await getTaskSessionCoordinator(this.registry).restoreUnfinishedSessions()
   }
 
   startSchedulers(): void {

@@ -19,7 +19,6 @@ export interface DaemonRuntimeHost {
 }
 
 export interface LegacyCenterLifecycle {
-  restoreSessions(): Promise<void>
   startSchedulers(): void
   startCleaners(): void
   stopSchedulers(): void
@@ -63,7 +62,6 @@ export class DaemonLifecycle {
       this.dependencies.transport.startKeepalive()
       this.keepaliveStarted = true
       await this.dependencies.runtimeHost.prepareResources()
-      await this.dependencies.legacyCenter.restoreSessions()
       this.dependencies.legacyCenter.startSchedulers()
       this.schedulersStarted = true
       this.dependencies.legacyCenter.startCleaners()
