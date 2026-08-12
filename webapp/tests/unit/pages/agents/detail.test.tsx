@@ -56,4 +56,39 @@ describe('AgentDetail Memory entry', () => {
     fireEvent.click(actions[0])
     expect(screen.getByText('Memory route reached')).toBeInTheDocument()
   })
+  it('waits for an asynchronously fetched Agent before exposing the Memory action', async () => {
+    useAgentStore.setState({
+      agents: [],
+      fetchAgents: vi.fn().mockImplementation(async () => {
+        await Promise.resolve()
+        useAgentStore.setState({ agents: [agent] })
+      }),
+    })
+    useComputerStore.setState({
+      computers: [{ id: 'computer-qa', display_name: 'QA Computer' }],
+      fetchComputers: vi.fn().mockResolvedValue(undefined),
+    })
+    useProviderStore.setState({
+      providers: [],
+      fetchProviders: vi.fn().mockResolvedValue(undefined),
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/agents/agent-qa']}>
+        <Routes>
+          <Route path="/agents/:id" element={<AgentDetail />} />
+          <Route path="/agents/:id/memories" element={<div>Memory route reached</div>} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText('Agent 不存在')).toBeInTheDocument()
+    const memoryRegion = await screen.findByRole('region', { name: 'Memory' })
+    const actions = within(memoryRegion).getAllByRole('button', { name: '管理' })
+    expect(actions).toHaveLength(1)
+    expect(actions[0]).toBeEnabled()
+
+    fireEvent.click(actions[0])
+    expect(screen.getByText('Memory route reached')).toBeInTheDocument()
+  })
 })
