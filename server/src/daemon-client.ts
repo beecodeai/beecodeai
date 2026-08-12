@@ -53,6 +53,32 @@ export class DaemonClient {
   close(e: string, s: string, r: string, signal?: AbortSignal) {
     return this.call(e, 'session/close', { session_id: s }, objectResponse, r, signal)
   }
+  status(e: string, sessionIds: string[] | undefined, r: string, signal?: AbortSignal) {
+    const status = z
+      .object({
+        session_id: z.string(),
+        runtime_present: z.boolean(),
+        last_status: z.enum([
+          'not_running',
+          'preparing',
+          'idle',
+          'turn_running',
+          'ended',
+          'failed',
+        ]),
+        ended_at: z.number().optional(),
+        ended_reason: z.string().optional(),
+      })
+      .strict()
+    return this.call(
+      e,
+      'session/status',
+      sessionIds ? { session_ids: sessionIds } : {},
+      z.object({ sessions: z.array(status) }).strict(),
+      r,
+      signal,
+    )
+  }
   abandon(e: string, s: string, r: string, signal?: AbortSignal) {
     return this.call(e, 'session/abandon', { session_id: s }, objectResponse, r, signal)
   }

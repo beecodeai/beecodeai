@@ -2,7 +2,10 @@ import { mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { DaemonClient } from './daemon-client.js'
 import type { ServerDatabase } from './db/database.js'
+import { GlobalEventPublisher } from './global-events.js'
+import { RpcError } from './rpc.js'
 import { SessionCoordinator } from './session-coordinator.js'
+import { StatusProjector } from './status-projector.js'
 export interface ServerDependencyOptions {
   publicUrl?: string
   attachmentDir?: string
@@ -16,6 +19,8 @@ export interface ServerDependencies {
   readonly attachmentDir: string
   readonly daemonClient: DaemonClient
   readonly coordinator: SessionCoordinator
+  readonly statusProjector: StatusProjector
+  readonly globalEvents: GlobalEventPublisher
 }
 export function createServerDependencies(
   db: ServerDatabase,
@@ -32,11 +37,39 @@ export function createServerDependencies(
   const daemonClient = new DaemonClient(
     options.daemonTimeoutMs === undefined ? {} : { timeoutMs: options.daemonTimeoutMs },
   )
+  const globalEvents = new GlobalEventPublisher()
+  const statusProjector = new StatusProjector(
+    db.sqlite,
+    async (sessionId) => {
+      const row = db.sqlite
+        .prepare(
+          `SELECT c.daemon_endpoint FROM sessions s JOIN computers c ON c.id=s.computer_id WHERE s.id=?`,
+        )
+        .get(sessionId) as { daemon_endpoint: string | null } | undefined
+      if (!row?.daemon_endpoint) throw new RpcError('ComputerOffline', 'Computer is offline')
+      try {
+        const result = await daemonClient.status(
+          row.daemon_endpoint,
+          [sessionId],
+          crypto.randomUUID(),
+        )
+        if (result.sessions.length !== 1 || result.sessions[0]?.session_id !== sessionId)
+          throw new RpcError('InvalidDaemonResponse', 'Daemon returned wrong Session status')
+        return result.sessions[0].last_status
+      } catch (error) {
+        if (error instanceof RpcError) throw error
+        throw new RpcError('OutcomeUnknown', 'Daemon status outcome is unknown')
+      }
+    },
+    (event) => globalEvents.publish(event),
+  )
   const coordinator = new SessionCoordinator(
     db.sqlite,
     daemonClient,
     options.retryBaseMs,
     options.retryMaxMs,
+    Math.random,
+    statusProjector,
   )
-  return { db, publicUrl, attachmentDir, daemonClient, coordinator }
+  return { db, publicUrl, attachmentDir, daemonClient, coordinator, statusProjector, globalEvents }
 }

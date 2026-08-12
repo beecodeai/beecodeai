@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type Database from 'better-sqlite3'
 import type { DaemonClient } from './daemon-client.js'
+import type { StatusProjector } from './status-projector.js'
 
 type Job = {
   dirty: boolean
@@ -12,6 +13,10 @@ type Job = {
 }
 export class SessionCoordinator {
   private readonly jobs = new Map<string, Job>()
+  private readonly inventoryJobs = new Map<
+    string,
+    { controller: AbortController; running: Promise<void> }
+  >()
   private stopped = false
   constructor(
     private readonly db: Database.Database,
@@ -19,6 +24,7 @@ export class SessionCoordinator {
     private readonly retryBaseMs = 250,
     private readonly retryMaxMs = 30_000,
     private readonly random: () => number = Math.random,
+    private readonly statusProjector?: StatusProjector,
   ) {}
   enqueueSession(sessionId: string, endpointOverride?: string) {
     if (this.stopped) return
@@ -62,10 +68,17 @@ export class SessionCoordinator {
     }
   }
   enqueueComputer(computerId: string) {
-    for (const r of this.db
-      .prepare('SELECT id FROM sessions WHERE computer_id=?')
-      .all(computerId) as { id: string }[])
-      this.enqueueSession(r.id)
+    if (this.stopped || this.inventoryJobs.has(computerId)) return
+    const controller = new AbortController()
+    const running = this.refreshInventory(computerId, controller.signal).finally(() => {
+      this.inventoryJobs.delete(computerId)
+      if (this.stopped) return
+      for (const row of this.db
+        .prepare('SELECT id FROM sessions WHERE computer_id=?')
+        .all(computerId) as { id: string }[])
+        this.enqueueSession(row.id)
+    })
+    this.inventoryJobs.set(computerId, { controller, running })
   }
   startup() {
     for (const r of this.db
@@ -73,15 +86,42 @@ export class SessionCoordinator {
       .all() as { id: string }[])
       this.enqueueComputer(r.id)
   }
+
+  private async refreshInventory(computerId: string, signal: AbortSignal) {
+    if (!this.statusProjector || this.stopped) return
+    const row = this.db
+      .prepare('SELECT daemon_endpoint FROM computers WHERE id=? AND deleted_at IS NULL')
+      .get(computerId) as { daemon_endpoint: string | null } | undefined
+    if (!row?.daemon_endpoint) return
+    try {
+      const result = await this.client.status(row.daemon_endpoint, undefined, randomUUID(), signal)
+      await this.statusProjector.applyInventory(
+        computerId,
+        result.sessions.map((item) => ({
+          session_id: item.session_id,
+          last_status: item.last_status,
+        })),
+      )
+    } catch {
+      /* offline or malformed inventory preserves the old projection */
+    }
+  }
   async stop() {
     this.stopped = true
     const jobs = [...this.jobs.values()]
+    const inventoryJobs = [...this.inventoryJobs.values()]
+    for (const job of inventoryJobs) job.controller.abort()
     for (const job of jobs) {
       if (job.timer) clearTimeout(job.timer)
       job.controller?.abort()
     }
-    await Promise.allSettled(jobs.flatMap((job) => (job.running ? [job.running] : [])))
+    await Promise.allSettled([
+      ...jobs.flatMap((job) => (job.running ? [job.running] : [])),
+      ...inventoryJobs.map((job) => job.running),
+    ])
     this.jobs.clear()
+    this.inventoryJobs.clear()
+    await this.statusProjector?.stop()
   }
   private launch(id: string, job: Job) {
     const running = this.run(id, job).finally(() => {

@@ -26,18 +26,27 @@ export function buildApp({ deps, router, version }: AppDeps): Hono {
     let params: Record<string, unknown>
     try {
       if (
-        method === 'attachment/upload' &&
+        ['attachment/upload', 'daemon/attachment/upload'].includes(method) &&
         ctx.req.header('content-type')?.startsWith('multipart/form-data')
       ) {
         const form = await ctx.req.formData()
         const file = form.get('file')
         if (!(file instanceof File)) throw new Error('missing file')
-        params = {
-          task_id: String(form.get('task_id') ?? ''),
-          filename: String(form.get('filename') ?? file.name),
-          media_type: String(form.get('media_type') ?? (file.type || 'application/octet-stream')),
-          bytes: new Uint8Array(await file.arrayBuffer()),
-        }
+        params =
+          method === 'daemon/attachment/upload'
+            ? {
+                session_id: String(form.get('session_id') ?? ''),
+                ...JSON.parse(String(form.get('metadata') ?? '{}')),
+                bytes: new Uint8Array(await file.arrayBuffer()),
+              }
+            : {
+                task_id: String(form.get('task_id') ?? ''),
+                filename: String(form.get('filename') ?? file.name),
+                media_type: String(
+                  form.get('media_type') ?? (file.type || 'application/octet-stream'),
+                ),
+                bytes: new Uint8Array(await file.arrayBuffer()),
+              }
       } else params = await ctx.req.json<Record<string, unknown>>()
     } catch {
       return ctx.json({ code: 'ParseError', message: 'JSON parse failed' }, 400, {
@@ -71,6 +80,7 @@ export function buildApp({ deps, router, version }: AppDeps): Hono {
             'content-type': result.mediaType,
             'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(result.filename)}`,
             'x-request-id': requestId,
+            'content-length': String(result.bytes.length),
           },
         })
       }
