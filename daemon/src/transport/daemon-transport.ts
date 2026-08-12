@@ -52,7 +52,7 @@ export class DaemonTransport {
             return
           }
           this.listening = true
-          console.log(`Agent daemon listening on http://${this.config.host}:${this.config.port}`)
+          console.log(`Daemon listening on http://${this.config.host}:${address.port}`)
           resolve({ port: address.port })
         })
       })

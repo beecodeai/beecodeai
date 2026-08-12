@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WebSocket } from 'ws'
 import { buildApp } from '../src/app-builder'
 import { Router } from '../src/router'
@@ -29,6 +29,16 @@ function createTransport() {
 }
 
 describe('DaemonTransport', () => {
+  it('logs the Daemon process identity when listening', async () => {
+    const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const transport = createTransport()
+    const { port } = await transport.start()
+
+    expect(consoleSpy).toHaveBeenCalledWith(`Daemon listening on http://127.0.0.1:${port}`)
+    expect(consoleSpy).not.toHaveBeenCalledWith(expect.stringContaining('Agent daemon'))
+    consoleSpy.mockRestore()
+  })
+
   it('serves the existing status and RPC envelopes on an ephemeral listener', async () => {
     const transport = createTransport()
     const { port } = await transport.start()
