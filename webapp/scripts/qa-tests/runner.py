@@ -107,7 +107,7 @@ def main():
   python -m scripts.qa-tests.runner --device $QA_DEVICE_SERIAL_1
 
   # 运行指定测试套件
-  python -m scripts.qa-tests.runner --device $QA_DEVICE_SERIAL_1 --suites app-launch setup-page chat
+  python -m scripts.qa-tests.runner --device $QA_DEVICE_SERIAL_1 --suites app-launch navigation chat
 
   # 列出所有可用测试套件
   python -m scripts.qa-tests.runner --list

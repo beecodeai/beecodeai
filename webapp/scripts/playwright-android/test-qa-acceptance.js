@@ -16,6 +16,7 @@ async function runQATest() {
   const results = { passed: [], failed: [], warnings: [] }
   const consoleErrors = []
   const mixedContentErrors = []
+  const businessRequests = []
 
   try {
     // Step 1: Connect to device
@@ -63,6 +64,9 @@ async function runQATest() {
     })
     targetPage.on('pageerror', (error) => {
       consoleErrors.push(`PAGE_ERROR: ${error.message}`)
+    })
+    targetPage.on('request', (request) => {
+      if (/^https?:/.test(request.url())) businessRequests.push(request.url())
     })
 
     // Step 3: Screenshot initial state (setup page)
@@ -121,134 +125,98 @@ async function runQATest() {
       console.log('  WARN: Still on setup page')
     }
 
-    // Step 6: Navigate to issues/tasks page
-    console.log('[6/8] Navigating to tasks/issues page...')
-    const tasksNav = await targetPage.$(
-      'a[href*="issue"], a[href*="task"], button:has-text("任务"), a:has-text("任务")',
+    // Step 6: Verify central product routes through real UI entry points.
+    console.log('[6/8] Verifying central product routes...')
+    await targetPage.goto(new URL('/home?tab=profile', targetPage.url()).toString())
+    await targetPage.getByText('清单', { exact: true }).click()
+    await targetPage.waitForURL(/\/collections(?:\?|$)/)
+    await targetPage.getByText('新建清单').click()
+    await targetPage.waitForURL(/\/collections\/create/)
+    await targetPage.goBack()
+    if (!config.collectionId)
+      throw new Error('QA_COLLECTION_ID is required for Collection detail QA')
+    await targetPage.goto(
+      new URL(
+        `/collections/${encodeURIComponent(config.collectionId)}`,
+        targetPage.url(),
+      ).toString(),
     )
-    if (tasksNav) {
-      await tasksNav.click()
-      console.log('  Clicked tasks navigation')
-    } else {
-      const navItems = await targetPage.$$('nav a, [role="tablist"] button, .tab-bar a')
-      for (const item of navItems) {
-        const text = await item.textContent()
-        if (text?.includes('任务') || text?.includes('Task') || text?.includes('Issue')) {
-          await item.click()
-          console.log(`  Clicked nav: ${text.trim()}`)
-          break
-        }
-      }
-    }
+    await targetPage.waitForURL(new RegExp(`/collections/${config.collectionId}`))
+    results.passed.push('Profile -> Collection list/create/detail')
 
-    await targetPage.waitForTimeout(3000)
-    await targetPage.screenshot({ path: `${SCREENSHOT_DIR}/04-issues-page.png` })
-    console.log('  Screenshot: 04-issues-page.png')
+    await targetPage.goto(new URL('/home?tab=profile', targetPage.url()).toString())
+    await targetPage.getByText('用量分析', { exact: true }).click()
+    await targetPage.waitForURL(/\/usage/)
+    results.passed.push('Profile -> Usage')
 
-    // Step 7: Verify issue list renders
-    console.log('[7/8] Verifying issue list rendering...')
-    await targetPage.content()
-    const pageText = await targetPage.evaluate(() => document.body.innerText)
-
-    const hasNoTasksMessage = pageText.includes('暂无任务') || pageText.includes('No tasks')
-    const hasIssueItems = await targetPage.$$(
-      'li, [class*="issue"], [class*="task"], [data-testid*="issue"]',
+    if (!config.agentId) throw new Error('QA_AGENT_ID is required for Agent Memory QA')
+    await targetPage.goto(
+      new URL(`/agents/${encodeURIComponent(config.agentId)}`, targetPage.url()).toString(),
     )
+    await targetPage.getByText('记忆', { exact: true }).click()
+    await targetPage.waitForURL(new RegExp(`/agents/${config.agentId}/memories`))
+    results.passed.push('Agent detail -> Memory')
 
-    if (hasNoTasksMessage) {
-      results.warnings.push('Issue list shows "暂无任务" - may be empty or not rendering')
-      console.log('  WARN: "暂无任务" message detected')
+    // Step 7: Verify an existing Task Attachment and BLE installation boundary.
+    console.log('[7/8] Verifying Attachment and BLE installation paths...')
+    if (!config.taskId) throw new Error('QA_TASK_ID is required for existing Task Attachment QA')
+    await targetPage.goto(
+      new URL(`/home/tasks/${encodeURIComponent(config.taskId)}`, targetPage.url()).toString(),
+    )
+    const attachment = targetPage
+      .locator('a[href*="/api/attachment/download"], button img[src*="/api/attachment/download"]')
+      .first()
+    await attachment.waitFor({ state: 'visible' })
+    await attachment.click()
+    await targetPage
+      .getByLabel(/附件预览|关闭预览/)
+      .first()
+      .waitFor({ state: 'visible' })
+    results.passed.push('Existing Task canonical Attachment preview')
+
+    await targetPage.goto(new URL('/home?tab=profile', targetPage.url()).toString())
+    await targetPage.getByText('安装电脑', { exact: true }).click()
+    await targetPage.waitForURL(/\/devices\/discover/)
+    const installText = await targetPage.locator('body').innerText()
+    for (const legacy of ['系统信息', '安全设置', '设备状态']) {
+      if (installText.includes(legacy))
+        throw new Error(`Legacy device management entry visible: ${legacy}`)
     }
+    results.passed.push('BLE exposes installation assistance only')
 
-    if (hasIssueItems.length > 0) {
-      results.passed.push('Issue list rendering')
-      console.log(`  PASS: Found ${hasIssueItems.length} list items`)
-    } else if (!hasNoTasksMessage) {
-      results.passed.push('Issue list rendering (no "暂无任务" shown)')
-      console.log('  PASS: No "暂无任务" message, list appears to have content')
-    } else {
-      results.failed.push('Issue list not rendering')
-      console.log('  FAIL: Issue list may not be rendering')
-    }
-
-    // Step 8: Check for Mixed Content errors
-    console.log('[8/8] Checking for Mixed Content errors...')
-    await targetPage.waitForTimeout(2000)
-
-    const diagnostics = await targetPage.evaluate(() => {
-      return {
-        errors: window.__APP_DIAGNOSTICS__?.errors || [],
-        eventLog: window.__APP_DIAGNOSTICS__?.getEventLog()?.length || 0,
-      }
+    // Step 8: Enforce Server-only network and diagnostics.
+    console.log('[8/8] Checking Server-only network and diagnostics...')
+    await targetPage.waitForTimeout(1000)
+    const serverOrigin = new URL(config.serverUrl).origin
+    const foreignBusinessRequests = businessRequests.filter((url) => {
+      const parsed = new URL(url)
+      return parsed.origin !== serverOrigin && !['capacitor:', 'ionic:'].includes(parsed.protocol)
     })
+    if (foreignBusinessRequests.length > 0) {
+      throw new Error(
+        `Business requests escaped Server origin: ${foreignBusinessRequests.join(', ')}`,
+      )
+    }
+    results.passed.push('All observed business HTTP requests use Server origin')
+
+    const diagnostics = await targetPage.evaluate(() => ({
+      errors: window.__APP_DIAGNOSTICS__?.errors || [],
+      eventLog: window.__APP_DIAGNOSTICS__?.getEventLog()?.length || 0,
+    }))
     console.log(`  Diagnostic errors: ${diagnostics.errors.length}`)
     console.log(`  Event log entries: ${diagnostics.eventLog}`)
-
-    if (mixedContentErrors.length > 0) {
-      results.failed.push(`Mixed Content errors found: ${mixedContentErrors.length}`)
-      console.log('  FAIL: Mixed Content errors detected:')
-      for (const e of mixedContentErrors) console.log(`    - ${e}`)
-    } else {
-      results.passed.push('No Mixed Content errors')
-      console.log('  PASS: No Mixed Content errors')
-    }
-
+    if (mixedContentErrors.length > 0)
+      throw new Error(`Mixed Content errors: ${mixedContentErrors.join('; ')}`)
     const reactErrors = consoleErrors.filter(
-      (e) => e.includes('Cannot convert') || e.includes('undefined or null') || e.includes('React'),
+      (error) =>
+        error.includes('Cannot convert') ||
+        error.includes('undefined or null') ||
+        error.includes('React'),
     )
-    if (reactErrors.length > 0) {
-      results.failed.push(`React errors: ${reactErrors.length}`)
-      console.log('  FAIL: React errors detected:')
-      for (const e of reactErrors) console.log(`    - ${e}`)
-    } else {
-      results.passed.push('No React errors')
-      console.log('  PASS: No React errors')
-    }
-
-    const diagErrors = diagnostics.errors.filter(
-      (e) => e.message?.includes('Cannot convert') || e.message?.includes('Mixed Content'),
-    )
-    if (diagErrors.length > 0) {
-      results.failed.push(`Diagnostic errors: ${diagErrors.length}`)
-      for (const e of diagErrors) console.log(`    - ${e.message}`)
-    }
+    if (reactErrors.length > 0) throw new Error(`React errors: ${reactErrors.join('; ')}`)
+    results.passed.push('No Mixed Content or React errors')
 
     await targetPage.screenshot({ path: `${SCREENSHOT_DIR}/05-final-state.png` })
-    console.log('  Screenshot: 05-final-state.png')
-
-    // Additional QA checks
-    console.log('\n=== Additional QA Checks ===')
-
-    const messagesNav = await targetPage.$(
-      'a[href*="message"], button:has-text("消息"), a:has-text("消息")',
-    )
-    if (messagesNav) {
-      await messagesNav.click()
-      await targetPage.waitForTimeout(2000)
-      await targetPage.screenshot({ path: `${SCREENSHOT_DIR}/06-messages-page.png` })
-      console.log('  Screenshot: 06-messages-page.png')
-      results.passed.push('Messages page accessible')
-    }
-
-    const profileNav = await targetPage.$(
-      'a[href*="profile"], a[href*="mine"], button:has-text("我的"), a:has-text("我的")',
-    )
-    if (profileNav) {
-      await profileNav.click()
-      await targetPage.waitForTimeout(2000)
-      await targetPage.screenshot({ path: `${SCREENSHOT_DIR}/07-profile-page.png` })
-      console.log('  Screenshot: 07-profile-page.png')
-
-      const profileText = await targetPage.evaluate(() => document.body.innerText)
-      if (profileText.includes('已连接') || profileText.includes('Connected')) {
-        results.passed.push('Connection status shows connected')
-        console.log('  PASS: Connection status shows connected')
-      } else if (profileText.includes('未连接') || profileText.includes('Disconnected')) {
-        results.warnings.push('Connection status shows disconnected')
-        console.log('  WARN: Connection status shows disconnected')
-      }
-    }
-
     if (consoleErrors.length > 0) {
       console.log(`\n=== All Console Errors (${consoleErrors.length}) ===`)
       for (const e of consoleErrors) console.log(`  ${e}`)
@@ -257,6 +225,7 @@ async function runQATest() {
     results.failed.push(`Test execution error: ${error.message}`)
     console.error(`\nFATAL: ${error.message}`)
     console.error(error.stack)
+    process.exitCode = 1
   }
 
   // Print summary
@@ -282,3 +251,10 @@ async function runQATest() {
 }
 
 runQATest()
+  .then(() => {
+    // A failed QA step must fail the command used by acceptance automation.
+  })
+  .catch((error) => {
+    console.error(error)
+    process.exitCode = 1
+  })
