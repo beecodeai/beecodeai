@@ -6,6 +6,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Hono } from 'hono'
 import { handleStreamUpload } from './handlers/upload'
@@ -83,7 +84,11 @@ export function toNodeHandler(
         if (chunks.length > 0) body = Buffer.concat(chunks)
       }
 
-      const request = new Request(url.toString(), { method, headers, body })
+      const abort = new AbortController()
+      const abortRequest = () => abort.abort()
+      req.once('aborted', abortRequest)
+      res.once('close', abortRequest)
+      const request = new Request(url.toString(), { method, headers, body, signal: abort.signal })
       const response = await app.fetch(request)
 
       const respHeaders: Record<string, string> = {}
@@ -91,12 +96,27 @@ export function toNodeHandler(
         respHeaders[k] = v
       })
       res.writeHead(response.status, respHeaders)
-      if (response.body) {
-        const buf = Buffer.from(await response.arrayBuffer())
-        res.end(buf)
-      } else {
+      if (!response.body) {
         res.end()
+        return
       }
+      const reader = response.body.getReader()
+      const aborted = new Promise<{ aborted: true }>((resolve) => {
+        if (abort.signal.aborted) resolve({ aborted: true })
+        else
+          abort.signal.addEventListener('abort', () => resolve({ aborted: true }), { once: true })
+      })
+      try {
+        while (!abort.signal.aborted) {
+          const result = await Promise.race([reader.read(), aborted])
+          if ('aborted' in result || result.done) break
+          if (!res.write(Buffer.from(result.value))) await once(res, 'drain')
+        }
+      } finally {
+        if (abort.signal.aborted) await reader.cancel().catch(() => undefined)
+        else reader.releaseLock()
+      }
+      if (!res.writableEnded && !res.destroyed) res.end()
     } catch (err) {
       if (err instanceof BadRequestError) {
         writeErrorResponse(res, 400, 'ParseError', err.message, requestId)

@@ -115,3 +115,80 @@ describe('toNodeHandler — wire-protocol-v4 conformance', () => {
     expect(body).not.toHaveProperty('error')
   })
 })
+
+describe('toNodeHandler — streaming responses', () => {
+  it('pipes the first chunk before the response finishes and cancels on client close', async () => {
+    let cancelCalled = false
+    let pulls = 0
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls++
+        if (pulls === 1) controller.enqueue(Buffer.from('first'))
+      },
+      cancel() {
+        cancelCalled = true
+      },
+    })
+    const app = {
+      fetch: vi.fn(async () => new Response(body, { headers: { 'content-type': 'text/plain' } })),
+    } as unknown as Hono
+    const handler = toNodeHandler(app)
+    const req = fakeReq({ chunks: [] }) as IncomingMessage & {
+      once(event: string, listener: () => void): void
+    }
+    req.once = vi.fn()
+    const closeListeners: Array<() => void> = []
+    const writes: string[] = []
+    const res = fakeRes() as ServerResponse & {
+      once(event: string, listener: () => void): void
+      write(chunk: Buffer): boolean
+      writableEnded: boolean
+      destroyed: boolean
+    }
+    res.once = (event, listener) => {
+      if (event === 'close') closeListeners.push(listener)
+    }
+    res.write = (chunk) => {
+      writes.push(chunk.toString())
+      return true
+    }
+    res.writableEnded = false
+    res.destroyed = false
+
+    const handling = handler(req, res)
+    await vi.waitFor(() => expect(writes).toEqual(['first']))
+    expect(res.body).toBe('')
+    for (const listener of closeListeners) listener()
+    await handling
+    expect(cancelCalled).toBe(true)
+  })
+
+  it('preserves finite JSON responses', async () => {
+    const app = {
+      fetch: vi.fn(async () => Response.json({ ok: true })),
+    } as unknown as Hono
+    const handler = toNodeHandler(app)
+    const req = fakeReq({ chunks: [] }) as IncomingMessage & {
+      once(event: string, listener: () => void): void
+    }
+    req.once = vi.fn()
+    const res = fakeRes() as ServerResponse & {
+      once(event: string, listener: () => void): void
+      write(chunk: Buffer): boolean
+      writableEnded: boolean
+      destroyed: boolean
+    }
+    res.once = vi.fn()
+    res.write = (chunk) => {
+      res.body += chunk.toString()
+      return true
+    }
+    res.writableEnded = false
+    res.destroyed = false
+
+    await handler(req, res)
+
+    expect(res.statusCode).toBe(200)
+    expect(JSON.parse(res.body)).toEqual({ ok: true })
+  })
+})
