@@ -106,3 +106,73 @@ describe('daemon ingress', () => {
     ).toBe(createHash('sha256').update(bytes).digest('hex'))
   })
 })
+
+it('serializes status-changed pulls and leaves projection unchanged on malformed responses', async () => {
+  fixture()
+  let mode: 'valid' | 'malformed' = 'valid'
+  let pulls = 0
+  const fake = createServer(async (req, res) => {
+    for await (const _ of req) void _
+    res.setHeader('content-type', 'application/json')
+    if (req.url?.endsWith('/session/status')) {
+      pulls++
+      res.end(
+        mode === 'valid'
+          ? JSON.stringify({
+              sessions: [{ session_id: 's', runtime_present: true, last_status: 'turn_running' }],
+            })
+          : JSON.stringify({ sessions: [{ session_id: 's', last_status: 'bogus' }] }),
+      )
+    } else res.end(JSON.stringify({ ok: true, computer_id: 'c' }))
+  })
+  await new Promise<void>((resolve) => fake.listen(0, '127.0.0.1', resolve))
+  const address = fake.address()
+  if (!address || typeof address === 'string') throw new Error('missing fake address')
+  db.sqlite
+    .prepare('UPDATE computers SET daemon_endpoint=? WHERE id=?')
+    .run(`http://127.0.0.1:${address.port}`, 'c')
+  const published: unknown[] = []
+  const unsubscribe = deps.globalEvents.subscribe((event) => published.push(event))
+  const changed = await rpc('daemon/session/status-changed', { session_id: 's' })
+  expect(changed.response.status).toBe(200)
+  expect(db.sqlite.prepare('SELECT last_status FROM sessions WHERE id=?').get('s')).toEqual({
+    last_status: 'turn_running',
+  })
+  expect(published).toHaveLength(1)
+  mode = 'malformed'
+  const before = db.sqlite
+    .prepare('SELECT last_status,last_status_at FROM sessions WHERE id=?')
+    .get('s')
+  const failed = await rpc('daemon/session/status-changed', { session_id: 's' })
+  expect(failed.response.status).toBe(502)
+  expect(
+    db.sqlite.prepare('SELECT last_status,last_status_at FROM sessions WHERE id=?').get('s'),
+  ).toEqual(before)
+  expect(published).toHaveLength(1)
+  expect(pulls).toBe(2)
+  unsubscribe()
+  await new Promise<void>((resolve) => fake.close(() => resolve()))
+})
+
+it('fails closed on unreferenced assets and redacts materialized secrets from logs', async () => {
+  fixture()
+  db.sqlite.exec("INSERT INTO credentials VALUES('foreign','Foreign','','','DO_NOT_LOG',1,1)")
+  const lines: string[] = []
+  const original = console.log
+  console.log = (...args: unknown[]) => lines.push(args.map(String).join(' '))
+  try {
+    const denied = await rpc('daemon/credential/materialize', {
+      session_id: 's',
+      credential_id: 'foreign',
+    })
+    expect(denied.response.status).toBe(403)
+    await rpc('daemon/credential/materialize', { session_id: 's', credential_id: 'cred' })
+    await rpc('daemon/provider/materialize', { session_id: 's', provider_id: 'p' })
+  } finally {
+    console.log = original
+  }
+  const output = lines.join('\n')
+  expect(output).not.toContain('credential-canary')
+  expect(output).not.toContain('provider-canary')
+  expect(output).not.toContain('file-canary')
+})

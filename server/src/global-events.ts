@@ -6,6 +6,12 @@ export class GlobalEventPublisher {
     return () => this.listeners.delete(listener)
   }
   publish(event: GlobalEvent) {
-    for (const listener of this.listeners) listener(event)
+    for (const listener of this.listeners) {
+      try {
+        listener(event)
+      } catch {
+        /* consumers cannot roll back a committed projection */
+      }
+    }
   }
 }

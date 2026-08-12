@@ -76,3 +76,26 @@ describe('status projection', () => {
     await projector.stop()
   })
 })
+
+it('rejects duplicate or foreign inventory atomically without changes or events', async () => {
+  const db = fixture()
+  const published: unknown[] = []
+  const projector = new StatusProjector(
+    db,
+    async () => 'idle',
+    (event) => published.push(event),
+  )
+  const before = db.prepare('SELECT * FROM sessions').all()
+  await expect(
+    projector.applyInventory('c', [
+      { session_id: 's', last_status: 'preparing' },
+      { session_id: 's', last_status: 'ended' },
+    ]),
+  ).rejects.toThrow('InvalidDaemonResponse')
+  await expect(
+    projector.applyInventory('c', [{ session_id: 'foreign', last_status: 'idle' }]),
+  ).rejects.toThrow('InvalidDaemonResponse')
+  expect(db.prepare('SELECT * FROM sessions').all()).toEqual(before)
+  expect(published).toEqual([])
+  await projector.stop()
+})

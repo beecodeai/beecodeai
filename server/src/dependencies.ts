@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { DaemonClient } from './daemon-client.js'
+import { DaemonClient, DaemonClientError } from './daemon-client.js'
 import type { ServerDatabase } from './db/database.js'
 import { GlobalEventPublisher } from './global-events.js'
 import { RpcError } from './rpc.js'
@@ -58,6 +58,11 @@ export function createServerDependencies(
         return result.sessions[0].last_status
       } catch (error) {
         if (error instanceof RpcError) throw error
+        if (error instanceof DaemonClientError) {
+          if (error.code === 'InvalidDaemonResponse')
+            throw new RpcError('InvalidDaemonResponse', error.message)
+          if (error.code === 'ComputerOffline') throw new RpcError('ComputerOffline', error.message)
+        }
         throw new RpcError('OutcomeUnknown', 'Daemon status outcome is unknown')
       }
     },

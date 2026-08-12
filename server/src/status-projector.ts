@@ -18,13 +18,14 @@ export class StatusProjector {
     items: Array<{ session_id: string; last_status: Status }>,
   ) {
     const found = new Set(items.map((x) => x.session_id))
+    if (found.size !== items.length) throw new Error('InvalidDaemonResponse')
     const center = this.db
       .prepare('SELECT id FROM sessions WHERE computer_id=?')
       .all(computerId) as { id: string }[]
-    for (const item of items) {
-      if (!center.some((x) => x.id === item.session_id)) throw new Error('InvalidDaemonResponse')
+    if (items.some((item) => !center.some((row) => row.id === item.session_id)))
+      throw new Error('InvalidDaemonResponse')
+    for (const item of items)
       await this.queue(item.session_id, async () => this.commit(item.session_id, item.last_status))
-    }
     for (const row of center)
       if (!found.has(row.id))
         await this.queue(row.id, async () => this.commit(row.id, 'not_running'))
