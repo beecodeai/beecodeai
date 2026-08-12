@@ -1,5 +1,5 @@
 import type { ComputerConfig } from './config'
-import { type ComputerConfigSnapshot, ComputerConfigStore } from './config-store'
+import { type ComputerConfigSnapshot, ComputerConfigStore, type WatchFactory } from './config-store'
 import { registerComputer } from './register-client'
 import {
   RegisterController,
@@ -16,13 +16,19 @@ export interface ComputerControlPlaneOptions {
   sleep?: (ms: number) => Promise<void>
   now?: () => number
   random?: () => number
+  createConfigWatcher?: WatchFactory
+  configWatcherRecoverySleep?: (ms: number) => Promise<void>
 }
 export class ComputerControlPlane {
   readonly store: ComputerConfigStore
   private readonly controller: RegisterController
   private unsubscribe: (() => void) | null = null
   constructor(options: ComputerControlPlaneOptions) {
-    this.store = new ComputerConfigStore(options.configPath)
+    this.store = new ComputerConfigStore(
+      options.configPath,
+      options.createConfigWatcher,
+      options.configWatcherRecoverySleep,
+    )
     this.controller = new RegisterController({
       getConfig: () => this.store.snapshot(),
       client: options.client ?? registerComputer,

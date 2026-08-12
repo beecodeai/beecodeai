@@ -10,9 +10,9 @@ const servers: ReturnType<typeof createServer>[] = []
 afterEach(async () =>
   Promise.all(servers.splice(0).map((s) => new Promise<void>((r) => s.close(() => r())))),
 )
-const waitFor = async (fn: () => boolean) => {
+const waitFor = async (fn: () => boolean | Promise<boolean>) => {
   for (let i = 0; i < 200; i++) {
-    if (fn()) return
+    if (await fn()) return
     await new Promise((r) => setTimeout(r, 10))
   }
   throw new Error('timeout')
@@ -70,6 +70,11 @@ describe('Computer register walking skeleton', () => {
     })
     await waitFor(() => registerCompleted)
     expect(healthBody).toEqual({ ok: true, computer_id: 'c1' })
+    await waitFor(async () => {
+      const status = await fetch(`http://127.0.0.1:${daemonPort}/api/status`)
+      const body = (await status.json()) as { computer_control?: { register?: { state?: string } } }
+      return body.computer_control?.register?.state === 'registered'
+    })
     await daemon.stop()
   })
 })
