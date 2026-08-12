@@ -11,6 +11,7 @@
  *  - 添加 session/interrupt 和 session/close 支持前端会话控制
  */
 
+import type { ComputerConfigRead } from './computer/config'
 import {
   handleAgentCreate,
   handleAgentDelete,
@@ -28,6 +29,7 @@ import {
   handleCollectionUpdate,
 } from './handlers/collection'
 import { handleCommentCreate, handleCommentList } from './handlers/comment'
+import { createComputerHealthHandler } from './handlers/computer'
 import {
   handleCredentialCreate,
   handleCredentialDelete,
@@ -98,13 +100,23 @@ import { handleUsageGenerate } from './handlers/usage'
 import { Methods } from './protocol'
 import { Router } from './router'
 
-export function createRouter(): Router {
+export interface RouterSetupOptions {
+  getComputerConfig?: () => ComputerConfigRead
+}
+export function createRouter(options: RouterSetupOptions = {}): Router {
   const router = new Router()
 
   // daemon
   router.register(Methods.daemon.ping, handlePing)
   router.register(Methods.daemon.info, handleDaemonInfo)
   router.register(Methods.daemon.resource, handleDaemonResource)
+  router.register(
+    Methods.daemon.computerHealth,
+    createComputerHealthHandler(
+      options.getComputerConfig ??
+        (() => ({ valid: false, issues: ['computer control is not configured'] })),
+    ),
+  )
 
   // pull request
   router.register(Methods.pullRequest.view, handlePullRequestView)

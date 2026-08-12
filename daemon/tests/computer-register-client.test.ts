@@ -1,0 +1,82 @@
+import { createServer } from 'node:http'
+import { afterEach, describe, expect, it } from 'vitest'
+import { registerComputer } from '../src/computer/register-client'
+
+const servers: ReturnType<typeof createServer>[] = []
+afterEach(async () =>
+  Promise.all(servers.splice(0).map((s) => new Promise<void>((r) => s.close(() => r())))),
+)
+async function server(handler: Parameters<typeof createServer>[0]) {
+  const s = createServer(handler)
+  servers.push(s)
+  await new Promise<void>((r) => s.listen(0, '127.0.0.1', r))
+  const a = s.address()
+  if (!a || typeof a === 'string') throw new Error()
+  return `http://127.0.0.1:${a.port}`
+}
+const config = { computer_id: 'c-1', server_url: '', listen_port: 9690 } as const
+
+describe('registerComputer', () => {
+  it('sends only the approved body and accepts strict success', async () => {
+    let seen: unknown
+    const url = await server((req, res) => {
+      let body = ''
+      req.on('data', (c) => (body += c))
+      req.on('end', () => {
+        seen = { url: req.url, method: req.method, body: JSON.parse(body) }
+        res.setHeader('content-type', 'application/json')
+        res.end('{"ok":true,"computer_id":"c-1"}')
+      })
+    })
+    await expect(
+      registerComputer({ ...config, server_url: url }, AbortSignal.timeout(1000)),
+    ).resolves.toEqual({ kind: 'success', computer_id: 'c-1' })
+    expect(seen).toEqual({
+      url: '/api/daemon/computer/register',
+      method: 'POST',
+      body: { computer_id: 'c-1', listen_port: 9690 },
+    })
+  })
+  it('classifies only structured errors and does not follow redirects', async () => {
+    const deleted = await server((_req, res) => {
+      res.statusCode = 404
+      res.setHeader('content-type', 'application/json')
+      res.end('{"code":"ComputerDeleted","message":"gone"}')
+    })
+    await expect(
+      registerComputer({ ...config, server_url: deleted }, AbortSignal.timeout(1000)),
+    ).resolves.toMatchObject({ kind: 'deleted' })
+    const unknown = await server((_req, res) => {
+      res.statusCode = 404
+      res.end('ComputerDeleted')
+    })
+    await expect(
+      registerComputer({ ...config, server_url: unknown }, AbortSignal.timeout(1000)),
+    ).resolves.toMatchObject({ kind: 'blocked', status: 404 })
+    const redirect = await server((_req, res) => {
+      res.statusCode = 302
+      res.setHeader('location', 'https://example.com')
+      res.end()
+    })
+    await expect(
+      registerComputer({ ...config, server_url: redirect }, AbortSignal.timeout(1000)),
+    ).resolves.toMatchObject({ kind: 'transient', status: 302 })
+  })
+  it('treats endpoint unreachable and malformed success correctly', async () => {
+    const endpoint = await server((_req, res) => {
+      res.statusCode = 503
+      res.setHeader('content-type', 'application/json')
+      res.end('{"code":"EndpointUnreachable","message":"no route"}')
+    })
+    await expect(
+      registerComputer({ ...config, server_url: endpoint }, AbortSignal.timeout(1000)),
+    ).resolves.toMatchObject({ kind: 'transient', code: 'EndpointUnreachable' })
+    const malformed = await server((_req, res) => {
+      res.setHeader('content-type', 'application/json')
+      res.end('{"ok":true,"computer_id":"other"}')
+    })
+    await expect(
+      registerComputer({ ...config, server_url: malformed }, AbortSignal.timeout(1000)),
+    ).resolves.toMatchObject({ kind: 'transient' })
+  })
+})

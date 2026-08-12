@@ -22,6 +22,7 @@ credential/delete
 credential/get
 credential/list
 credential/update
+daemon/computer/health
 daemon/info
 daemon/ping
 daemon/resource

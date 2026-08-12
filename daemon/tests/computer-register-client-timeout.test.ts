@@ -1,0 +1,115 @@
+import { createServer } from 'node:http'
+import { afterEach, describe, expect, it } from 'vitest'
+import { registerComputer } from '../src/computer/register-client'
+
+const servers: ReturnType<typeof createServer>[] = []
+afterEach(async () =>
+  Promise.all(servers.splice(0).map((s) => new Promise<void>((r) => s.close(() => r())))),
+)
+describe('registerComputer timeout and codes', () => {
+  it('times out an unresponsive Server without an external abort', async () => {
+    const server = createServer(() => {})
+    servers.push(server)
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+    const a = server.address()
+    if (!a || typeof a === 'string') throw new Error()
+    await expect(
+      registerComputer(
+        { computer_id: 'c', server_url: `http://127.0.0.1:${a.port}`, listen_port: 1 },
+        undefined,
+        20,
+      ),
+    ).resolves.toMatchObject({ kind: 'transient' })
+  })
+  it('times out while reading an incomplete response body', async () => {
+    const server = createServer((_req, res) => {
+      res.setHeader('content-type', 'application/json')
+      res.write('{"ok":')
+    })
+    servers.push(server)
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+    const a = server.address()
+    if (!a || typeof a === 'string') throw new Error()
+    await expect(
+      registerComputer(
+        { computer_id: 'c', server_url: `http://127.0.0.1:${a.port}`, listen_port: 1 },
+        undefined,
+        20,
+      ),
+    ).resolves.toMatchObject({ kind: 'transient' })
+  })
+
+  it('classifies structured EndpointUnreachable and ComputerNotFound by code before status', async () => {
+    let response = { status: 400, body: { code: 'EndpointUnreachable', message: 'no route' } }
+    const server = createServer((_req, res) => {
+      res.statusCode = response.status
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify(response.body))
+    })
+    servers.push(server)
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+    const a = server.address()
+    if (!a || typeof a === 'string') throw new Error()
+    const config = { computer_id: 'c', server_url: `http://127.0.0.1:${a.port}`, listen_port: 1 }
+    await expect(registerComputer(config)).resolves.toMatchObject({
+      kind: 'transient',
+      code: 'EndpointUnreachable',
+    })
+    response = { status: 500, body: { code: 'ComputerNotFound', message: 'missing' } }
+    await expect(registerComputer(config)).resolves.toMatchObject({
+      kind: 'blocked',
+      code: 'ComputerNotFound',
+    })
+  })
+
+  it('does not interpret a non-JSON error body as a structured permanent code', async () => {
+    const server = createServer((_req, res) => {
+      res.statusCode = 404
+      res.end('{"code":"ComputerDeleted","message":"gone"}')
+    })
+    servers.push(server)
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error()
+    await expect(
+      registerComputer({
+        computer_id: 'c',
+        server_url: `http://127.0.0.1:${address.port}`,
+        listen_port: 1,
+      }),
+    ).resolves.toMatchObject({ kind: 'blocked', status: 404 })
+  })
+
+  it('rejects a content type that merely starts with application/json', async () => {
+    const server = createServer((_req, res) => {
+      res.setHeader('content-type', 'application/json-patch+json')
+      res.end('{"ok":true,"computer_id":"c"}')
+    })
+    servers.push(server)
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+    const a = server.address()
+    if (!a || typeof a === 'string') throw new Error()
+    await expect(
+      registerComputer({
+        computer_id: 'c',
+        server_url: `http://127.0.0.1:${a.port}`,
+        listen_port: 1,
+      }),
+    ).resolves.toMatchObject({ kind: 'transient' })
+  })
+
+  it('rejects JSON-shaped success with a non-JSON content type', async () => {
+    const server = createServer((_req, res) => res.end('{"ok":true,"computer_id":"c"}'))
+    servers.push(server)
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+    const a = server.address()
+    if (!a || typeof a === 'string') throw new Error()
+    await expect(
+      registerComputer({
+        computer_id: 'c',
+        server_url: `http://127.0.0.1:${a.port}`,
+        listen_port: 1,
+      }),
+    ).resolves.toMatchObject({ kind: 'transient' })
+  })
+})

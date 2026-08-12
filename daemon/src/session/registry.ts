@@ -71,6 +71,10 @@ export class SessionRegistry {
     return this.entries.size
   }
 
+  listActiveIds(): string[] {
+    return [...this.entries.keys()]
+  }
+
   get(sessionId: string): SessionEntry | undefined {
     return this.entries.get(sessionId)
   }

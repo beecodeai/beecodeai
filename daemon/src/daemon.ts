@@ -5,6 +5,12 @@ export interface DaemonTransport {
   stop(): Promise<void>
 }
 
+export interface ComputerControlPlane {
+  start(): Promise<void>
+  listenerReady(port: number): void
+  stop(): Promise<void>
+}
+
 export interface DaemonRuntimeHost {
   setDaemonBaseUrl(port: number): void
   prepareResources(): Promise<void>
@@ -24,6 +30,7 @@ export interface DaemonLifecycleDependencies {
   initializeDatabase(): void
   closeDatabase(): void
   transport: DaemonTransport
+  computerControl: ComputerControlPlane
   runtimeHost: DaemonRuntimeHost
   legacyCenter: LegacyCenterLifecycle
 }
@@ -32,6 +39,7 @@ export class DaemonLifecycle {
   private readonly dependencies: DaemonLifecycleDependencies
   private databaseInitialized = false
   private transportStarted = false
+  private computerControlStarted = false
   private keepaliveStarted = false
   private schedulersStarted = false
   private cleanersStarted = false
@@ -46,9 +54,12 @@ export class DaemonLifecycle {
     try {
       this.databaseInitialized = true
       this.dependencies.initializeDatabase()
+      this.computerControlStarted = true
+      await this.dependencies.computerControl.start()
       this.transportStarted = true
       const address = await this.dependencies.transport.start()
       this.dependencies.runtimeHost.setDaemonBaseUrl(address.port)
+      this.dependencies.computerControl.listenerReady(address.port)
       this.dependencies.transport.startKeepalive()
       this.keepaliveStarted = true
       await this.dependencies.runtimeHost.prepareResources()
@@ -79,6 +90,7 @@ export class DaemonLifecycle {
     return (
       this.databaseInitialized ||
       this.transportStarted ||
+      this.computerControlStarted ||
       this.keepaliveStarted ||
       this.schedulersStarted ||
       this.cleanersStarted ||
@@ -96,6 +108,10 @@ export class DaemonLifecycle {
       }
     }
 
+    if (this.computerControlStarted) {
+      await run(() => this.dependencies.computerControl.stop())
+      this.computerControlStarted = false
+    }
     if (this.keepaliveStarted) {
       await run(() => this.dependencies.transport.stopKeepalive())
       this.keepaliveStarted = false
@@ -126,8 +142,12 @@ export class DaemonLifecycle {
 }
 
 import { createRequire } from 'node:module'
+import { join } from 'node:path'
 import { buildApp } from './app-builder'
+import { ComputerControlPlane as ComputerControl } from './computer/control-plane'
+import { RuntimeStopCoordinator } from './computer/runtime-stop-coordinator'
 import { closeDatabase, getDatabase } from './db/database'
+import { getBeecodeaiDir } from './env-config'
 import { LegacyCenterLifecycle as LegacyCenterLifecycleOwner } from './legacy/legacy-center-lifecycle'
 import { createRouter } from './router-setup'
 import { DaemonRuntimeHost as RuntimeHost } from './runtime/daemon-runtime-host'
@@ -140,6 +160,8 @@ export interface DaemonConfig {
   port: number
   host: string
   idleTimeoutMs?: number
+  computerConfigPath?: string
+  onListenerReady?: (port: number) => void
 }
 
 const DEFAULT_CONFIG: Pick<DaemonConfig, 'port' | 'host'> = { port: 9628, host: '0.0.0.0' }
@@ -150,11 +172,22 @@ export class Daemon {
   constructor(config?: Partial<DaemonConfig>) {
     const resolved = { ...DEFAULT_CONFIG, ...config }
     const runtimeHost = new RuntimeHost(resolved.idleTimeoutMs)
+    const stopCoordinator = new RuntimeStopCoordinator({
+      listActive: () => runtimeHost.registry.listActiveIds(),
+      close: async (sessionId, reason) => {
+        await runtimeHost.registry.close(sessionId, { closeCause: reason })
+      },
+    })
+    const computerControl = new ComputerControl({
+      configPath: resolved.computerConfigPath ?? join(getBeecodeaiDir(), 'computer.json'),
+      stopRuntimes: (reason) => stopCoordinator.drain(reason),
+    })
     const app = buildApp({
       registry: runtimeHost.registry,
-      router: createRouter(),
+      router: createRouter({ getComputerConfig: () => computerControl.store.snapshot() }),
       pkg,
       getResourceMonitorHealth: () => runtimeHost.getResourceMonitorHealth(),
+      getComputerControlStatus: () => computerControl.snapshot(),
     })
     const transport = new Transport({
       host: resolved.host,
@@ -167,6 +200,14 @@ export class Daemon {
       initializeDatabase: getDatabase,
       closeDatabase,
       transport,
+      computerControl: {
+        start: () => computerControl.start(),
+        listenerReady: (port) => {
+          resolved.onListenerReady?.(port)
+          computerControl.listenerReady(port)
+        },
+        stop: () => computerControl.stop(),
+      },
       runtimeHost,
       legacyCenter,
     })
