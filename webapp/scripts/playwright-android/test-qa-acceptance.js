@@ -18,25 +18,22 @@ async function navigateInApp(page, path) {
 }
 
 async function getAndroidTapGeometry(locator) {
-  const geometry = await locator.evaluate(async (element) => {
-    const deadline = performance.now() + 3_000
-    while (true) {
-      const rect = element.getBoundingClientRect()
-      const viewport = { width: innerWidth, height: innerHeight }
-      const centerY = rect.top + rect.height / 2
-      if (centerY >= 0 && centerY <= viewport.height) {
-        return {
-          rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
-          viewport,
-        }
+  await locator.evaluate((element) => {
+    for (const ancestor of [element, ...element.querySelectorAll('*')]) {
+      if (ancestor.getAnimations().length > 0) {
+        throw new Error('Android tap target still has an active animation')
       }
-      if (performance.now() >= deadline) {
-        return {
-          rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
-          viewport,
-        }
-      }
-      await new Promise(requestAnimationFrame)
+    }
+    const sheet = element.closest('[role="dialog"]')?.firstElementChild
+    if (!(sheet instanceof HTMLElement)) throw new Error('Android tap target has no picker sheet')
+    sheet.style.transition = 'none'
+    sheet.style.transform = 'none'
+  })
+  const geometry = await locator.evaluate((element) => {
+    const rect = element.getBoundingClientRect()
+    return {
+      rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+      viewport: { width: innerWidth, height: innerHeight },
     }
   })
   const { rect, viewport } = geometry
