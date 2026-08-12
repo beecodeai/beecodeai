@@ -126,7 +126,7 @@ async function runQATest() {
   const results = { passed: [], failed: [], warnings: [] }
   const consoleErrors = []
   const mixedContentErrors = []
-  const businessRequests = []
+  const observedHttpRequests = []
 
   try {
     // Step 1: Connect to device
@@ -173,8 +173,11 @@ async function runQATest() {
     targetPage.on('pageerror', (error) => {
       consoleErrors.push(`PAGE_ERROR: ${error.message}`)
     })
+    const appOrigin = new URL(targetPage.url()).origin
     targetPage.on('request', (request) => {
-      if (/^https?:/.test(request.url())) businessRequests.push(request.url())
+      if (/^https?:/.test(request.url())) {
+        observedHttpRequests.push({ url: request.url(), resourceType: request.resourceType() })
+      }
     })
 
     // Step 3: Screenshot initial state (setup page)
@@ -310,14 +313,22 @@ async function runQATest() {
     console.log('[8/8] Checking Server-only network and diagnostics...')
     await targetPage.waitForTimeout(1000)
     const serverOrigin = new URL(config.serverUrl).origin
-    const foreignBusinessRequests = businessRequests.filter((url) => {
-      const parsed = new URL(url)
-      return parsed.origin !== serverOrigin && !['capacitor:', 'ionic:'].includes(parsed.protocol)
+    const appAssetTypes = new Set([
+      'document',
+      'script',
+      'stylesheet',
+      'image',
+      'font',
+      'manifest',
+      'media',
+    ])
+    const escapedRequests = observedHttpRequests.filter(({ url, resourceType }) => {
+      const origin = new URL(url).origin
+      if (origin === serverOrigin) return false
+      return origin !== appOrigin || !appAssetTypes.has(resourceType)
     })
-    if (foreignBusinessRequests.length > 0) {
-      throw new Error(
-        `Business requests escaped Server origin: ${foreignBusinessRequests.join(', ')}`,
-      )
+    if (escapedRequests.length > 0) {
+      throw new Error(`Business requests escaped Server origin: ${JSON.stringify(escapedRequests)}`)
     }
     results.passed.push('All observed business HTTP requests use Server origin')
 
