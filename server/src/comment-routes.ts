@@ -51,8 +51,6 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
     })
   })
   const eventId = tx()
-  const committed = db.prepare('SELECT * FROM task_events WHERE id=?').get(eventId) as Record<string, unknown>
-  ctx.deps.taskEvents.publish({ ...committed, id: Number(committed.id), task_id: String(committed.task_id) })
   ctx.deps.coordinator.wakeTask(p.task_id)
   for (const ref of refs)
     db.prepare(
