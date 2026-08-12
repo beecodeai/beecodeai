@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { isAbsolute } from 'node:path'
 import type Database from 'better-sqlite3'
 import { z } from 'zod'
+import { ensureRequestAuthorNotSpoofed, resolveRequestAuthor } from './business-extra.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { AGENT_RUNTIME_TYPES } from './schemas/runtime-types.js'
 
@@ -456,10 +457,15 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
       recurrence_rule: z.string().nullable().optional(),
       dtstart: z.number().int().nullable().optional(),
       recurring_agent_ids: z.array(z.string()).optional(),
+      author_type: z.string().optional(),
+      author_id: z.string().nullable().optional(),
+      author_task_id: z.string().nullable().optional(),
     }),
     raw,
   )
   const sqlite = db(ctx)
+  const requestAuthor = resolveRequestAuthor(ctx)
+  ensureRequestAuthorNotSpoofed(raw as Record<string, unknown>, requestAuthor)
   if (!getRow(sqlite, 'repos', p.repo_id)) objectNotFound('repo', p.repo_id)
   const taskId = id('task')
   const time = now()
@@ -490,6 +496,9 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
       task_id: taskId,
       type: 'task_created',
       payload: { title: p.title, repo_id: p.repo_id },
+      author_id: requestAuthor.id,
+      author_type: requestAuthor.type,
+      author_task_id: requestAuthor.taskId,
     })
   })
   tx()
@@ -577,6 +586,8 @@ const updateAgents: RpcHandler = async (ctx, raw) => {
     raw,
   ) as { id: string; changes: Change[] }
   const sqlite = db(ctx)
+  const requestAuthor = resolveRequestAuthor(ctx)
+  ensureRequestAuthorNotSpoofed(raw as Record<string, unknown>, requestAuthor)
   const tx = sqlite.transaction(() => {
     const taskRaw = getRow(sqlite, 'tasks', p.id)
     if (!taskRaw) objectNotFound('task', p.id)

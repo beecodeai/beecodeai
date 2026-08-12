@@ -120,25 +120,21 @@ function parseContext(encoded: string): Context {
   }
   return r.data
 }
-function author(ctx: Parameters<RpcHandler>[0], targetTaskId: string): Author {
+export function resolveRequestAuthor(ctx: Parameters<RpcHandler>[0]): Author {
   if (!ctx.sessionContext) return { type: 'human', id: null, taskId: null }
   const c = parseContext(ctx.sessionContext)
   const session = get(sql(ctx), 'sessions', c.session_id)
   if (!session)
     throw new RpcError('SessionNotFound', 'Session not found', { session_id: c.session_id })
-  if (
-    session.task_id !== c.task_id ||
-    session.agent_id !== c.agent_id ||
-    c.task_id !== targetTaskId
-  )
+  if (session.task_id !== c.task_id || session.agent_id !== c.agent_id)
     throw new RpcError('PermissionDenied', 'Session context relation mismatch')
-  const t = get(sql(ctx), 'tasks', targetTaskId)
-  if (!t) nf('task', targetTaskId)
+  const t = get(sql(ctx), 'tasks', c.task_id)
+  if (!t) nf('task', c.task_id)
   if (![...arr(t.agent_ids), ...arr(t.paused_agent_ids)].includes(c.agent_id))
     throw new RpcError('PermissionDenied', 'Agent is not a Task member')
   return { type: 'agent', id: c.agent_id, taskId: c.task_id }
 }
-function ensureNoSpoof(raw: Record<string, unknown>, a: Author) {
+export function ensureRequestAuthorNotSpoofed(raw: Record<string, unknown>, a: Author) {
   for (const [key, want] of [
     ['author_type', a.type],
     ['author_id', a.id],
@@ -510,8 +506,8 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
     ),
     db = sql(ctx)
   if (!get(db, 'tasks', p.task_id)) nf('task', p.task_id)
-  const a = author(ctx, p.task_id)
-  ensureNoSpoof(raw as Record<string, unknown>, a)
+  const a = resolveRequestAuthor(ctx)
+  ensureRequestAuthorNotSpoofed(raw as Record<string, unknown>, a)
   const refs = extractRefs(p.content)
   if (JSON.stringify([...refs].sort()) !== JSON.stringify([...(p.attachment_refs ?? [])].sort()))
     throw new RpcError('AttachmentReferenceMismatch', 'Attachment references differ')
@@ -667,8 +663,8 @@ const taskLifecycle =
     const p = parse(strict({ id: z.string() }), raw),
       db = sql(ctx)
     if (!get(db, 'tasks', p.id)) nf('task', p.id)
-    const a = author(ctx, p.id)
-    ensureNoSpoof(raw as Record<string, unknown>, a)
+    const a = resolveRequestAuthor(ctx)
+    ensureRequestAuthorNotSpoofed(raw as Record<string, unknown>, a)
     db.transaction(() => {
       const at = stamp()
       db.prepare('UPDATE tasks SET status=?,closed_at=?,updated_at=? WHERE id=?').run(
@@ -718,7 +714,7 @@ const taskTrigger: RpcHandler = async (ctx, raw) => {
     t = get(db, 'tasks', p.id)
   if (!t) nf('task', p.id)
   if (!t.is_recurring) throw new RpcError('InvalidParams', 'Task is not recurring')
-  const a = author(ctx, p.id)
+  const a = resolveRequestAuthor(ctx)
   append(db, { taskId: p.id, type: 'task_triggered', payload: {}, author: a })
   db.prepare('UPDATE tasks SET last_triggered_at=?,updated_at=? WHERE id=?').run(
     stamp(),
@@ -912,7 +908,7 @@ const taskCopy: RpcHandler = async (ctx, raw) => {
         taskId: newId,
         type: 'task_created',
         payload: { title: source.title, repo_id: p.target_repo_id },
-        author: author(ctx, p.id),
+        author: resolveRequestAuthor(ctx),
       })
       for (const [oldRef, newRef] of newRefs) {
         const at = db
