@@ -1,0 +1,115 @@
+import { describe, expect, it, vi } from 'vitest'
+import { SessionManager } from '../../src/session-manager/session-manager'
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+describe('SessionManager', () => {
+  it('returns accepted immediately and shares one prepare across concurrent ensure retries', async () => {
+    const gate = deferred<{ close(): Promise<void>; status(): 'idle' | 'turn_running' }>()
+    const prepare = vi.fn(() => gate.promise)
+    const manager = new SessionManager({ prepare })
+
+    const results = await Promise.all(
+      Array.from({ length: 100 }, () =>
+        manager.ensure({ session_id: 's1', task_id: 't1', agent_id: 'a1' }),
+      ),
+    )
+    expect(results).toEqual(
+      Array.from({ length: 100 }, () => ({ status: 'accepted', last_status: 'preparing' })),
+    )
+    expect(prepare).toHaveBeenCalledOnce()
+    expect(manager.status(['s1'])).toEqual({
+      sessions: [{ session_id: 's1', runtime_present: false, last_status: 'preparing' }],
+    })
+
+    gate.resolve({ close: vi.fn(), status: () => 'idle' })
+    await manager.waitForBackground('s1')
+    expect(manager.status(['s1'])).toEqual({
+      sessions: [{ session_id: 's1', runtime_present: true, last_status: 'idle' }],
+    })
+    await expect(
+      manager.ensure({ session_id: 's1', task_id: 't1', agent_id: 'a1' }),
+    ).resolves.toEqual({ status: 'already_exists', last_status: 'idle' })
+  })
+
+  it('rejects a relationship mismatch without replacing the in-flight entry', async () => {
+    const gate = deferred<{ close(): Promise<void>; status(): 'idle' | 'turn_running' }>()
+    const manager = new SessionManager({ prepare: () => gate.promise })
+    await manager.ensure({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
+    await expect(
+      manager.ensure({ session_id: 's1', task_id: 'other', agent_id: 'a1' }),
+    ).rejects.toMatchObject({ code: 'SessionUnavailable' })
+    expect(manager.status(['s1']).sessions[0]?.last_status).toBe('preparing')
+  })
+
+  it('aborts cancellable prepare work as soon as stop installs the gate', async () => {
+    let signal: AbortSignal | undefined
+    const gate = deferred<{ close(): Promise<void>; status(): 'idle' | 'turn_running' }>()
+    const manager = new SessionManager({
+      prepare: (_request, prepareSignal) => {
+        signal = prepareSignal
+        return gate.promise
+      },
+    })
+    await manager.ensure({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
+    const stopping = manager.stop({ session_id: 's1', reason: 'close' })
+    expect(signal?.aborted).toBe(true)
+    gate.resolve({ close: vi.fn(), status: () => 'idle' })
+    await stopping
+  })
+
+  it('installs an irreversible stop gate before prepare resolves and closes the competing runtime', async () => {
+    const gate = deferred<{ close(): Promise<void>; status(): 'idle' | 'turn_running' }>()
+    const close = vi.fn(async () => undefined)
+    const manager = new SessionManager({ prepare: () => gate.promise })
+    await manager.ensure({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
+
+    const stopping = manager.stop({ session_id: 's1', reason: 'task_lifecycle' })
+    gate.resolve({ close, status: () => 'idle' })
+    await expect(stopping).resolves.toEqual({ status: 'stopped' })
+    expect(close).toHaveBeenCalledOnce()
+    expect(manager.status(['s1']).sessions[0]).toMatchObject({
+      runtime_present: false,
+      last_status: 'ended',
+      ended_reason: 'stopped',
+    })
+    await expect(
+      manager.ensure({ session_id: 's1', task_id: 't1', agent_id: 'a1' }),
+    ).rejects.toMatchObject({ code: 'SessionUnavailable' })
+  })
+
+  it('keeps the stopping gate and exposes failure when runtime close fails', async () => {
+    const manager = new SessionManager({
+      prepare: async () => ({
+        status: () => 'idle' as const,
+        close: vi.fn(async () => {
+          throw new Error('close failed')
+        }),
+      }),
+    })
+    await manager.ensure({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
+    await manager.waitForBackground('s1')
+    await expect(manager.stop({ session_id: 's1', reason: 'close' })).rejects.toThrow(
+      'close failed',
+    )
+    await expect(
+      manager.ensure({ session_id: 's1', task_id: 't1', agent_id: 'a1' }),
+    ).rejects.toMatchObject({ code: 'SessionUnavailable' })
+  })
+
+  it('returns not_running for unknown IDs and an empty batch for explicit empty input', () => {
+    const manager = new SessionManager({ prepare: vi.fn() })
+    expect(manager.status([])).toEqual({ sessions: [] })
+    expect(manager.status(['missing'])).toEqual({
+      sessions: [{ session_id: 'missing', runtime_present: false, last_status: 'not_running' }],
+    })
+  })
+})

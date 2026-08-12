@@ -1,0 +1,178 @@
+import { RpcError } from '../errors'
+
+export type PublicSessionStatus =
+  | 'not_running'
+  | 'preparing'
+  | 'idle'
+  | 'turn_running'
+  | 'ended'
+  | 'failed'
+
+export interface PreparedRuntime {
+  close(reason: string): Promise<void>
+  status(): 'idle' | 'turn_running'
+}
+
+export interface EnsureSessionRequest {
+  session_id: string
+  task_id: string
+  agent_id: string
+}
+
+export interface StopSessionRequest {
+  session_id: string
+  reason: string
+}
+
+interface SessionEntry extends EnsureSessionRequest {
+  state: 'preparing' | 'active' | 'stopping' | 'terminal'
+  runtime: PreparedRuntime | null
+  background: Promise<void>
+  stopPromise: Promise<{ status: 'stopped' }> | null
+  abort: AbortController
+  terminal: null | {
+    last_status: 'ended' | 'failed'
+    ended_at: number
+    ended_reason: string
+  }
+}
+
+export interface SessionManagerOptions {
+  prepare(request: EnsureSessionRequest, signal: AbortSignal): Promise<PreparedRuntime>
+  now?: () => number
+}
+
+export class SessionManager {
+  private readonly entries = new Map<string, SessionEntry>()
+  private readonly prepare: SessionManagerOptions['prepare']
+  private readonly now: () => number
+
+  constructor(options: SessionManagerOptions) {
+    this.prepare = options.prepare
+    this.now = options.now ?? Date.now
+  }
+
+  async ensure(
+    request: EnsureSessionRequest,
+  ): Promise<
+    | { status: 'accepted'; last_status: 'preparing' }
+    | { status: 'already_exists'; last_status: 'idle' | 'turn_running' }
+  > {
+    const existing = this.entries.get(request.session_id)
+    if (existing) {
+      this.assertSameRelationship(existing, request)
+      if (existing.state === 'preparing') return { status: 'accepted', last_status: 'preparing' }
+      if (existing.state === 'active' && existing.runtime)
+        return { status: 'already_exists', last_status: existing.runtime.status() }
+      throw new RpcError('SessionUnavailable', `Session ${request.session_id} cannot be ensured`)
+    }
+
+    const abort = new AbortController()
+    const entry: SessionEntry = {
+      ...request,
+      state: 'preparing',
+      runtime: null,
+      background: Promise.resolve(),
+      stopPromise: null,
+      terminal: null,
+      abort,
+    }
+    const background = this.runPrepare(entry, abort.signal)
+    entry.background = background
+    this.entries.set(request.session_id, entry)
+    return { status: 'accepted', last_status: 'preparing' }
+  }
+
+  stop(request: StopSessionRequest): Promise<{ status: 'stopped' | 'already_stopped' }> {
+    const entry = this.entries.get(request.session_id)
+    if (!entry) return Promise.resolve({ status: 'already_stopped' })
+    if (entry.state === 'terminal') return Promise.resolve({ status: 'already_stopped' })
+    if (entry.stopPromise) return entry.stopPromise
+    entry.state = 'stopping'
+    entry.abort.abort()
+    const stopping = this.performStop(entry, request.reason)
+    entry.stopPromise = stopping
+    return stopping
+  }
+
+  status(sessionIds: string[]): {
+    sessions: Array<{
+      session_id: string
+      runtime_present: boolean
+      last_status: PublicSessionStatus
+      ended_at?: number
+      ended_reason?: string
+    }>
+  } {
+    return {
+      sessions: sessionIds.map((sessionId) => {
+        const entry = this.entries.get(sessionId)
+        if (!entry)
+          return { session_id: sessionId, runtime_present: false, last_status: 'not_running' }
+        if (entry.terminal)
+          return {
+            session_id: sessionId,
+            runtime_present: false,
+            last_status: entry.terminal.last_status,
+            ended_at: entry.terminal.ended_at,
+            ended_reason: entry.terminal.ended_reason,
+          }
+        if (entry.state === 'active' && entry.runtime)
+          return {
+            session_id: sessionId,
+            runtime_present: true,
+            last_status: entry.runtime.status(),
+          }
+        return { session_id: sessionId, runtime_present: false, last_status: 'preparing' }
+      }),
+    }
+  }
+
+  waitForBackground(sessionId: string): Promise<void> {
+    return this.entries.get(sessionId)?.background ?? Promise.resolve()
+  }
+
+  private async runPrepare(entry: SessionEntry, signal: AbortSignal): Promise<void> {
+    try {
+      const runtime = await this.prepare(
+        { session_id: entry.session_id, task_id: entry.task_id, agent_id: entry.agent_id },
+        signal,
+      )
+      if (entry.state !== 'preparing') {
+        await runtime.close('stopped_during_prepare')
+        return
+      }
+      entry.runtime = runtime
+      entry.state = 'active'
+    } catch (error) {
+      if (entry.state === 'stopping') throw error
+      entry.state = 'terminal'
+      entry.terminal = {
+        last_status: 'failed',
+        ended_at: this.now(),
+        ended_reason: 'prepare_failed',
+      }
+    }
+  }
+
+  private async performStop(entry: SessionEntry, reason: string): Promise<{ status: 'stopped' }> {
+    await entry.background
+    if (entry.runtime) await entry.runtime.close(reason)
+    entry.runtime = null
+    entry.state = 'terminal'
+    entry.terminal = {
+      last_status: 'ended',
+      ended_at: this.now(),
+      ended_reason: 'stopped',
+    }
+    return { status: 'stopped' }
+  }
+
+  private assertSameRelationship(entry: SessionEntry, request: EnsureSessionRequest): void {
+    if (entry.task_id !== request.task_id || entry.agent_id !== request.agent_id)
+      throw new RpcError(
+        'SessionUnavailable',
+        `Session ${request.session_id} relationship does not match`,
+      )
+  }
+}
