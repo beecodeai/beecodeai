@@ -354,3 +354,101 @@ describe('SessionServerClient task event catch-up', () => {
     expect(request).not.toHaveBeenCalled()
   })
 })
+
+describe('SessionServerClient attachment download', () => {
+  it('strictly downloads binary bytes and validates metadata and length headers', async () => {
+    const request = vi.fn(
+      async () =>
+        new Response(Buffer.from('hello'), {
+          status: 200,
+          headers: {
+            'content-type': 'application/octet-stream',
+            'content-length': '5',
+            'x-attachment-filename': 'note.txt',
+            'x-attachment-media-type': 'text/plain',
+          },
+        }),
+    )
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 'c1',
+      fetch: request,
+    })
+
+    await expect(
+      client.downloadAttachment('s1', 'attachment://20260813/note.txt'),
+    ).resolves.toEqual({
+      bytes: Buffer.from('hello'),
+      contentLength: 5,
+      filename: 'note.txt',
+      mediaType: 'text/plain',
+    })
+    expect(JSON.parse(request.mock.calls[0][1]!.body as string)).toEqual({
+      session_id: 's1',
+      attachment_ref: 'attachment://20260813/note.txt',
+    })
+    expect(request.mock.calls[0][0]).toBe('https://server.example/api/daemon/attachment/download')
+  })
+
+  it.each([
+    [
+      'wrong content type',
+      {
+        'content-type': 'application/json',
+        'content-length': '5',
+        'x-attachment-filename': 'note.txt',
+        'x-attachment-media-type': 'text/plain',
+      },
+      'hello',
+    ],
+    [
+      'missing filename',
+      {
+        'content-type': 'application/octet-stream',
+        'content-length': '5',
+        'x-attachment-media-type': 'text/plain',
+      },
+      'hello',
+    ],
+    [
+      'unsafe filename',
+      {
+        'content-type': 'application/octet-stream',
+        'content-length': '5',
+        'x-attachment-filename': '../note.txt',
+        'x-attachment-media-type': 'text/plain',
+      },
+      'hello',
+    ],
+    [
+      'invalid length',
+      {
+        'content-type': 'application/octet-stream',
+        'content-length': '6',
+        'x-attachment-filename': 'note.txt',
+        'x-attachment-media-type': 'text/plain',
+      },
+      'hello',
+    ],
+  ])('fails closed for %s', async (_name, headers, body) => {
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 'c1',
+      fetch: async () => new Response(body, { status: 200, headers }),
+    })
+    await expect(client.downloadAttachment('s1', 'attachment://20260813/note.txt')).rejects.toThrow(
+      'Invalid attachment download response',
+    )
+  })
+
+  it('rejects a structured Server error without treating it as binary', async () => {
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 'c1',
+      fetch: async () => json({ code: 'AttachmentNotFound', message: 'missing' }, 404),
+    })
+    await expect(
+      client.downloadAttachment('s1', 'attachment://20260813/missing.txt'),
+    ).rejects.toThrow('Server request rejected: AttachmentNotFound')
+  })
+})

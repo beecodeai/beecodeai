@@ -390,6 +390,73 @@ export class SessionServerClient {
     return parsed.data
   }
 
+  async downloadAttachment(sessionId: string, attachmentRef: string) {
+    let response: Response
+    try {
+      response = await this.request(`${this.serverUrl}/api/daemon/attachment/download`, {
+        method: 'POST',
+        redirect: 'manual',
+        signal: AbortSignal.timeout(this.timeoutMs),
+        headers: { 'content-type': 'application/json', 'x-request-id': crypto.randomUUID() },
+        body: JSON.stringify({ session_id: sessionId, attachment_ref: attachmentRef }),
+      })
+    } catch {
+      throw new Error('Server request failed')
+    }
+    if (!response.ok) {
+      const contentType = response.headers.get('content-type') ?? ''
+      let raw: unknown
+      try {
+        raw = JSON.parse(await response.text())
+      } catch {
+        raw = undefined
+      }
+      const parsed = JSON_CONTENT_TYPE.test(contentType)
+        ? errorSchema.safeParse(raw)
+        : { success: false as const }
+      if (!parsed.success) throw new Error('Malformed Server error')
+      throw new Error(`Server request rejected: ${parsed.data.code}`)
+    }
+
+    const contentType = response.headers.get('content-type') ?? ''
+    const contentLengthHeader = response.headers.get('content-length')
+    const filename = response.headers.get('x-attachment-filename') ?? ''
+    const mediaType = response.headers.get('x-attachment-media-type') ?? ''
+    const contentLength = Number(contentLengthHeader)
+    if (
+      contentType.toLowerCase() !== 'application/octet-stream' ||
+      !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(filename) ||
+      !/^[-+.A-Za-z0-9]+\/[-+.A-Za-z0-9]+$/.test(mediaType) ||
+      !contentLengthHeader ||
+      !Number.isSafeInteger(contentLength) ||
+      contentLength < 0 ||
+      contentLength > 100 * 1024 * 1024
+    )
+      throw new Error('Invalid attachment download response')
+
+    const chunks: Uint8Array[] = []
+    let received = 0
+    const reader = response.body?.getReader()
+    if (!reader) throw new Error('Invalid attachment download response')
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      received += value.byteLength
+      if (received > contentLength || received > 100 * 1024 * 1024) {
+        await reader.cancel()
+        throw new Error('Invalid attachment download response')
+      }
+      chunks.push(value)
+    }
+    if (received !== contentLength) throw new Error('Invalid attachment download response')
+    return {
+      bytes: Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))),
+      contentLength,
+      filename,
+      mediaType,
+    }
+  }
+
   async notifyStatusChanged(sessionId: string): Promise<StatusAcknowledgement> {
     const parsed = acknowledgementSchema.safeParse(
       await this.post('/api/daemon/session/status-changed', {
