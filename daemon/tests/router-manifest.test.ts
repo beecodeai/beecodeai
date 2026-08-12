@@ -27,6 +27,7 @@ daemon/info
 daemon/ping
 daemon/resource
 daemon/session/ensure
+daemon/session/events-available
 daemon/session/status
 daemon/session/stop
 memory/add

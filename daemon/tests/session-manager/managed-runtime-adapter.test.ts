@@ -56,7 +56,7 @@ describe('openManagedRuntime', () => {
       signal: new AbortController().signal,
     })
     expect(reg.registerPlaceholder).toHaveBeenCalledWith('s1')
-    expect(reg.attachTurnQueue).toHaveBeenCalledWith('s1', [])
+    expect(reg.attachTurnQueue).toHaveBeenCalledWith('s1')
     expect(setHint).toHaveBeenCalledWith('s1', 'runtime-2')
     expect(worker.activate).toHaveBeenCalledOnce()
     expect(worker.activate.mock.invocationCallOrder[0]).toBeLessThan(
