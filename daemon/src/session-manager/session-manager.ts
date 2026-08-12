@@ -44,6 +44,7 @@ export interface SessionManagerOptions {
   now?: () => number
   onStatusChanged?(sessionId: string, status: PublicSessionStatus): void
   onEventsAvailable?(request: EnsureSessionRequest): void
+  onSessionClosing?(sessionId: string): void
 }
 
 export class SessionManager {
@@ -53,12 +54,14 @@ export class SessionManager {
   private accepting = true
   private readonly onStatusChanged: NonNullable<SessionManagerOptions['onStatusChanged']>
   private readonly onEventsAvailable: NonNullable<SessionManagerOptions['onEventsAvailable']>
+  private readonly onSessionClosing: NonNullable<SessionManagerOptions['onSessionClosing']>
 
   constructor(options: SessionManagerOptions) {
     this.prepare = options.prepare
     this.now = options.now ?? Date.now
     this.onStatusChanged = options.onStatusChanged ?? (() => undefined)
     this.onEventsAvailable = options.onEventsAvailable ?? (() => undefined)
+    this.onSessionClosing = options.onSessionClosing ?? (() => undefined)
   }
 
   async ensure(
@@ -113,6 +116,7 @@ export class SessionManager {
     if (entry.state === 'terminal') return Promise.resolve({ status: 'already_stopped' })
     if (entry.stopPromise) return entry.stopPromise
     entry.state = 'stopping'
+    this.onSessionClosing(entry.session_id)
     entry.abort.abort()
     const stopping = this.performStop(entry, request.reason)
     entry.stopPromise = stopping

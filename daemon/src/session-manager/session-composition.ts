@@ -3,10 +3,12 @@ import { join } from 'node:path'
 import type { ComputerConfig } from '../computer/config'
 import type { DrizzleDb } from '../db/database'
 import {
+  getOrCreateSessionCheckpoint,
   getSessionCheckpoint,
   resetSessionCheckpointForFreshExecution,
   setRuntimeSessionId,
 } from '../db/session-checkpoints'
+import { getBeecodeaiDir } from '../env-config'
 import { getResourceGuard } from '../resources/resource-guard-singleton'
 import { createRuntimeWorkerSession } from '../runtime/worker/runtime-worker-factory'
 import { taskSessionsDir } from '../services/task-paths'
@@ -17,6 +19,8 @@ import {
   resolveSubdir,
 } from '../services/workdir'
 import type { SessionRegistry } from '../session/registry'
+import { SessionAttachmentMaterializer } from './attachment-materializer'
+import { EventAdmissionCoordinator } from './event-admission-coordinator'
 import { openManagedRuntime } from './managed-runtime-adapter'
 import { SessionServerClient } from './server-client'
 import { SessionManager } from './session-manager'
@@ -89,6 +93,21 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     materializeProvider: (sessionId: string, providerId: string) =>
       configuredClient(options).materializeProvider(sessionId, providerId),
   }
+  const attachmentMaterializer = new SessionAttachmentMaterializer({
+    root: join(getBeecodeaiDir(), 'session-event-cache'),
+    download: (sessionId, attachmentRef) =>
+      configuredClient(options).downloadAttachment(sessionId, attachmentRef),
+  })
+  const coordinator = new EventAdmissionCoordinator({
+    persistedCursor: (sessionId) =>
+      getOrCreateSessionCheckpoint(options.db, sessionId).last_consumed_event_id,
+    fetchPage: ({ session_id, afterEventId }) =>
+      configuredClient(options).catchUpTaskEvents(session_id, afterEventId, 100),
+    materialize: (sessionId, refs) => attachmentMaterializer.materialize(sessionId, refs),
+    queueForSession: (sessionId) => options.registry.get(sessionId)?.turnQueue,
+    onError: (sessionId, error) =>
+      console.error(`[event-catch-up] session ${sessionId} failed:`, error),
+  })
   let notifier!: StatusNotifier
   const manager = new SessionManager({
     prepare: createSessionPrepare({
@@ -119,6 +138,8 @@ export function createSessionComposition(options: SessionCompositionOptions): {
       },
     }),
     onStatusChanged: (sessionId, status) => notifier.changed(sessionId, status),
+    onEventsAvailable: (request) => coordinator.wake(request),
+    onSessionClosing: (sessionId) => void coordinator.close(sessionId),
   })
   notifier = new StatusNotifier({
     send: (sessionId) => configuredClient(options).notifyStatusChanged(sessionId),
