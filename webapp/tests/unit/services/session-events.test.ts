@@ -83,6 +83,29 @@ describe('handleSessionEvent', () => {
     expect(sessionStoreMock.applySessionEvent).not.toHaveBeenCalled()
   })
 
+  it.each([NaN, -1, 1.5])('非法 seq %s 不进入 Session store', async (seq) => {
+    const { handleSessionEvent } = await import('@/services/session-events.js')
+    handleSessionEvent({
+      type: 'SDKMessage',
+      sessionId: 'sess-1',
+      seq,
+      data: { type: 'assistant', message: {}, uuid: 'u', session_id: 'sess-1' },
+    })
+    expect(sessionStoreMock.applySessionEvent).not.toHaveBeenCalled()
+  })
+
+  it('未知但 identity 合法的 event 完整保留为可见 unknown 消息', async () => {
+    const { handleSessionEvent } = await import('@/services/session-events.js')
+    handleSessionEvent({ type: 'FutureEvent', sessionId: 'sess-1', seq: 8, data: { raw: true } })
+    expect(sessionStoreMock.applySessionEvent).toHaveBeenCalledWith('sess-1', 8, {
+      _seq: 8,
+      type: 'system',
+      subtype: 'unknown_content',
+      contentType: 'FutureEvent',
+      content: expect.stringContaining('FutureEvent'),
+    })
+  })
+
   it('event 不是对象 → 安全返回', async () => {
     const { handleSessionEvent } = await import('@/services/session-events.js')
     expect(() => handleSessionEvent(null)).not.toThrow()

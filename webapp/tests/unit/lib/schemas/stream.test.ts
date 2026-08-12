@@ -103,3 +103,31 @@ describe('StreamEvent — v4.2 discriminated union', () => {
     expect(events.map(variantName)).toEqual(['msg', 'cb', 'cb-resolve', 'terminated'])
   })
 })
+
+describe('Session relay runtime schema', () => {
+  it('accepts known and unknown event types when routing identity is valid', async () => {
+    const { SessionRelayEventSchema } = await import('@/lib/schemas/stream.js')
+    expect(
+      SessionRelayEventSchema.safeParse({ type: 'SDKMessage', sessionId: 's', seq: 1, data: {} })
+        .success,
+    ).toBe(true)
+    expect(
+      SessionRelayEventSchema.safeParse({
+        type: 'FutureEvent',
+        sessionId: 's',
+        seq: 2,
+        data: { raw: true },
+      }).success,
+    ).toBe(true)
+  })
+
+  it.each([
+    { type: 'SDKMessage', sessionId: '', seq: 1, data: {} },
+    { type: 'SDKMessage', sessionId: 's', seq: -1, data: {} },
+    { type: 'SDKMessage', sessionId: 's', seq: 1.5, data: {} },
+    { type: 'SDKMessage', sessionId: 's', seq: Number.NaN, data: {} },
+  ])('rejects invalid relay identity %#', async (event) => {
+    const { SessionRelayEventSchema } = await import('@/lib/schemas/stream.js')
+    expect(SessionRelayEventSchema.safeParse(event).success).toBe(false)
+  })
+})

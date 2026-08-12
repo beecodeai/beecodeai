@@ -79,6 +79,24 @@ describe('applySessionEvent', () => {
   })
 })
 
+describe('applySessionEvent relay identity defense', () => {
+  it.each([NaN, -1, 1.5])('rejects invalid seq %s without contaminating another Session', (seq) => {
+    const store = useSessionStore.getState()
+    expect(() => store.applySessionEvent('bad', seq, { type: 'system' })).toThrow()
+    store.applySessionEvent('good', 1, { _seq: 1, type: 'user_prompt', text: 'ok' })
+    const state = useSessionStore.getState()
+    expect(state.lastSeq.bad).toBeUndefined()
+    expect(state.messages.bad).toBeUndefined()
+    expect(state.lastSeq.good).toBe(1)
+  })
+
+  it('rejects an empty session id without mutating state', () => {
+    const store = useSessionStore.getState()
+    expect(() => store.applySessionEvent('', 1, { type: 'system' })).toThrow()
+    expect(useSessionStore.getState().lastSeq).toEqual({})
+  })
+})
+
 describe('applySessionEvent with seq', () => {
   it('seq-based ID generates user: prefix', () => {
     const store = useSessionStore.getState()

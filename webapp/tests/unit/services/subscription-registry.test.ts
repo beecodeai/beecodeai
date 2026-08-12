@@ -72,6 +72,30 @@ describe('Session relay subscription registry', () => {
     expect(client.unsubscribeSession).toHaveBeenCalledWith('a')
   })
 
+  it('does not let a superseded subscribe completion unsubscribe the replacement', async () => {
+    let finishOld!: () => void
+    client.subscribeSession
+      .mockReturnValueOnce(new Promise<void>((resolve) => (finishOld = resolve)))
+      .mockResolvedValueOnce(undefined)
+    const oldRegistration = subscriptionRegistry.register({
+      sessionId: 'a',
+      getLastSeq: () => 0,
+      onState: vi.fn(),
+      client,
+    })
+    await subscriptionRegistry.register({
+      sessionId: 'a',
+      getLastSeq: () => 5,
+      onState: vi.fn(),
+      client,
+    })
+    client.unsubscribeSession.mockClear()
+    finishOld()
+    await oldRegistration
+    expect(client.unsubscribeSession).not.toHaveBeenCalled()
+    expect(subscriptionRegistry.hasSession('a')).toBe(true)
+  })
+
   it.each([
     ['MessageStoreNotFound', 'store-not-found'],
     ['ComputerOffline', 'computer-offline'],

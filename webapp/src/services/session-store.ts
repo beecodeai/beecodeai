@@ -162,6 +162,9 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
   },
 
   applySessionEvent: (sessionId, seq, event) => {
+    if (!sessionId || !Number.isSafeInteger(seq) || seq < 0) {
+      throw new Error('Invalid Session relay identity')
+    }
     set(
       produce((state: SessionState) => {
         const previousSeq = state.lastSeq[sessionId] ?? -1

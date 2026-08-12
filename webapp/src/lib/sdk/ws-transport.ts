@@ -21,6 +21,7 @@
 
 import type { AgentState } from '@/utils/agent-state'
 import type { ConnectionStatus, GlobalStreamEvent, StreamEvent } from '../schemas/index.js'
+import { SessionRelayEventSchema } from '../schemas/index.js'
 import { SdkError } from './errors.js'
 import type { Logger } from './logger.js'
 import type { WsCallOptions } from './ws-rpc.js'
@@ -478,7 +479,12 @@ export class WsTransport {
   }
 
   private dispatchEvent(msg: Record<string, unknown>): void {
-    const event = msg.event as StreamEvent
+    const parsed = SessionRelayEventSchema.safeParse(msg.event)
+    if (!parsed.success) {
+      this.logger.warn('Invalid session relay event', { issues: parsed.error.issues })
+      return
+    }
+    const event = parsed.data as StreamEvent
     for (const cb of this.eventCallbacks) {
       try {
         cb(event)

@@ -11,7 +11,7 @@ import { useSessionStore } from '@/services/session-store.js'
 export function handleSessionEvent(event: StreamEvent | null | undefined): void {
   if (!event || typeof event !== 'object') return
   const sid = event.sessionId
-  if (!sid) return
+  if (!sid || !Number.isSafeInteger(event.seq) || event.seq < 0) return
 
   const store = useSessionStore.getState()
 
@@ -19,7 +19,7 @@ export function handleSessionEvent(event: StreamEvent | null | undefined): void 
     store.applySessionEvent(sid, event.seq, {
       _seq: event.seq,
       type: 'user_prompt',
-      text: event.data.text,
+      text: (event.data as { text: string }).text,
     })
     return
   }
@@ -40,6 +40,14 @@ export function handleSessionEvent(event: StreamEvent | null | undefined): void 
     })
     return
   }
+
+  store.applySessionEvent(sid, event.seq, {
+    _seq: event.seq,
+    type: 'system',
+    subtype: 'unknown_content',
+    contentType: event.type,
+    content: JSON.stringify(event, null, 2),
+  })
 }
 
 // ---------------------------------------------------------------------------

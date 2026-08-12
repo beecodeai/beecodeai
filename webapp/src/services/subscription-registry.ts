@@ -90,8 +90,13 @@ class SubscriptionRegistry {
       await subscription.client.subscribeSession(subscription.sessionId, {
         lastSeq: subscription.getLastSeq(),
       })
-      if (this.sessions.get(subscription.sessionId) !== subscription) {
-        await subscription.client.unsubscribeSession(subscription.sessionId).catch(() => undefined)
+      const current = this.sessions.get(subscription.sessionId)
+      if (current !== subscription) {
+        if (!current) {
+          await subscription.client
+            .unsubscribeSession(subscription.sessionId)
+            .catch(() => undefined)
+        }
         return
       }
       subscription.onState({ kind: 'live' })
