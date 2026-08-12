@@ -17,22 +17,35 @@ async function navigateInApp(page, path) {
   }, path)
 }
 
-async function tapAndroidLocator(locator) {
+async function tapAndroidLocator(page, locator) {
   const point = await locator.evaluate((element) => {
     const rect = element.getBoundingClientRect()
-    return {
-      x: Math.round((rect.left + rect.width / 2) * devicePixelRatio),
-      y: Math.round((rect.top + rect.height / 2) * devicePixelRatio),
-    }
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
   })
+  const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))
+  const { stdout } = await execFileAsync('adb', ['-s', config.deviceSerial, 'shell', 'wm', 'size'])
+  const match = stdout.match(/(?:Override|Physical) size: (\d+)x(\d+)/)
+  if (!match) throw new Error(`Unable to parse Android display size: ${stdout.trim()}`)
+  const display = { width: Number(match[1]), height: Number(match[2]) }
+  const scale = Math.min(display.width / viewport.width, display.height / viewport.height)
+  const content = {
+    width: viewport.width * scale,
+    height: viewport.height * scale,
+    left: (display.width - viewport.width * scale) / 2,
+    top: display.height - viewport.height * scale,
+  }
+  const devicePoint = {
+    x: Math.round(content.left + point.x * scale),
+    y: Math.round(content.top + point.y * scale),
+  }
   await execFileAsync('adb', [
     '-s',
     config.deviceSerial,
     'shell',
     'input',
     'tap',
-    String(point.x),
-    String(point.y),
+    String(devicePoint.x),
+    String(devicePoint.y),
   ])
 }
 
@@ -244,7 +257,7 @@ async function runQATest() {
     if (await computerOption.isDisabled()) throw new Error('Seeded Computer option is disabled')
     await targetPage.waitForTimeout(500)
     await requestServer('/__test/reset-requests', 'POST')
-    await tapAndroidLocator(computerOption)
+    await tapAndroidLocator(targetPage, computerOption)
     await waitForUsageEvidence()
     await targetPage.getByRole('button', { name: 'BPR 5 验收电脑' }).waitFor({ state: 'visible' })
     await targetPage.getByText('BPR 5 APK 验收', { exact: true }).waitFor({ state: 'visible' })
