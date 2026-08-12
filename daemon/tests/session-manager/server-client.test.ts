@@ -224,3 +224,83 @@ describe('SessionServerClient', () => {
     await expect(client.materializeProvider('s1', 'p1')).rejects.toThrow('Malformed Server error')
   })
 })
+
+describe('SessionServerClient task event catch-up', () => {
+  const event = {
+    id: 7,
+    task_id: 't1',
+    type: 'comment',
+    author_id: null,
+    author_type: 'human',
+    author_task_id: null,
+    created_at: 3,
+    content: 'hello',
+  }
+
+  it('posts only the per-request cursor and strictly accepts a catch-up page', async () => {
+    const request = vi.fn(async () =>
+      json({ events: [event], read_through_event_id: 7, has_more: false }),
+    )
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 'c1',
+      fetch: request,
+    })
+
+    await expect(client.catchUpTaskEvents('s1', 5, 100)).resolves.toEqual({
+      events: [event],
+      read_through_event_id: 7,
+      has_more: false,
+    })
+    expect(request).toHaveBeenCalledOnce()
+    expect(JSON.parse(request.mock.calls[0][1]!.body as string)).toEqual({
+      session_id: 's1',
+      after_event_id: 5,
+      limit: 100,
+    })
+    expect(request.mock.calls[0][0]).toBe(
+      'https://server.example/api/daemon/session/task-events-catch-up',
+    )
+  })
+
+  it.each([
+    [
+      'unknown page field',
+      { events: [event], read_through_event_id: 7, has_more: false, cursor: 7 },
+    ],
+    [
+      'unknown event type',
+      { events: [{ ...event, type: 'future' }], read_through_event_id: 7, has_more: false },
+    ],
+    [
+      'unsafe read-through',
+      { events: [], read_through_event_id: Number.MAX_SAFE_INTEGER + 1, has_more: false },
+    ],
+  ])('fails closed for malformed catch-up response: %s', async (_name, response) => {
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 'c1',
+      fetch: async () => json(response),
+    })
+    await expect(client.catchUpTaskEvents('s1', 0, 100)).rejects.toThrow(
+      'Invalid task event catch-up response',
+    )
+  })
+
+  it.each([
+    [-1, 100],
+    [0, 0],
+    [0, 1001],
+  ])('rejects invalid catch-up request cursor=%s limit=%s before transport', async (after, limit) => {
+    const request = vi.fn()
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 'c1',
+      fetch: request,
+    })
+    await expect(client.catchUpTaskEvents('s1', after, limit)).rejects.toThrow(
+      'Invalid task event catch-up request',
+    )
+    expect(request).not.toHaveBeenCalled()
+  })
+})

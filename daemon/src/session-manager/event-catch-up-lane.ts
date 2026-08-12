@@ -15,6 +15,10 @@ export interface EventCatchUpLaneOptions<Event extends CatchUpEvent> {
   persistedCursor(): number
   fetchPage(afterEventId: number): Promise<CatchUpPage<Event>>
   admitBatch(events: Event[]): Promise<void>
+  initialAdmittedEventIds?: Iterable<number>
+  sleep?(delayMs: number): Promise<void>
+  onError?(error: unknown): void
+  retryDelayMs?: number
 }
 
 function safeNonNegativeInteger(value: number, label: string): void {
@@ -22,21 +26,21 @@ function safeNonNegativeInteger(value: number, label: string): void {
     throw new Error(`${label} must be a non-negative safe integer`)
 }
 
-/**
- * Serializes catch-up and admission for one Session.
- *
- * The durable cursor remains owned by the checkpoint repository. This lane only retains IDs that
- * have been admitted in the current process but are not known to be durably committed yet.
- */
+/** Serializes fail-closed catch-up and admission for one Session. */
 export class EventCatchUpLane<Event extends CatchUpEvent> {
   private readonly sessionId: string
   private readonly taskId: string
   private readonly persistedCursor: () => number
   private readonly fetchPage: (afterEventId: number) => Promise<CatchUpPage<Event>>
   private readonly admitBatch: (events: Event[]) => Promise<void>
-  private readonly admittedIds = new Set<number>()
+  private readonly sleep: (delayMs: number) => Promise<void>
+  private readonly onError: (error: unknown) => void
+  private readonly retryDelayMs: number
+  private readonly admittedIds: Set<number>
   private running: Promise<void> | null = null
   private dirty = false
+  private closed = false
+  private lastError: unknown = null
 
   constructor(options: EventCatchUpLaneOptions<Event>) {
     this.sessionId = options.sessionId
@@ -44,6 +48,11 @@ export class EventCatchUpLane<Event extends CatchUpEvent> {
     this.persistedCursor = options.persistedCursor
     this.fetchPage = options.fetchPage
     this.admitBatch = options.admitBatch
+    this.admittedIds = new Set(options.initialAdmittedEventIds)
+    this.sleep =
+      options.sleep ?? ((delayMs) => new Promise((resolve) => setTimeout(resolve, delayMs)))
+    this.onError = options.onError ?? (() => undefined)
+    this.retryDelayMs = options.retryDelayMs ?? 250
   }
 
   get maxUncommittedEventId(): number {
@@ -52,7 +61,12 @@ export class EventCatchUpLane<Event extends CatchUpEvent> {
     return max
   }
 
+  get error(): unknown {
+    return this.lastError
+  }
+
   wake(): void {
+    if (this.closed) return
     this.dirty = true
     if (this.running) return
     const running = this.run()
@@ -64,14 +78,27 @@ export class EventCatchUpLane<Event extends CatchUpEvent> {
       .catch(() => undefined)
   }
 
+  close(): void {
+    this.closed = true
+    this.dirty = false
+  }
+
   waitForIdle(): Promise<void> {
     return this.running ?? Promise.resolve()
   }
 
   private async run(): Promise<void> {
-    while (this.dirty) {
+    while (!this.closed && this.dirty) {
       this.dirty = false
-      await this.catchUpRound()
+      try {
+        await this.catchUpRound()
+        this.lastError = null
+      } catch (error) {
+        this.lastError = error
+        this.onError(error)
+        this.dirty = true
+        await this.sleep(this.retryDelayMs)
+      }
     }
   }
 
@@ -81,14 +108,17 @@ export class EventCatchUpLane<Event extends CatchUpEvent> {
     let fetchCursor = Math.max(persisted, this.maxUncommittedEventId)
     let needsConfirmation = true
 
-    while (needsConfirmation) {
+    while (!this.closed && needsConfirmation) {
       const page = await this.fetchPage(fetchCursor)
+      if (this.closed) return
       this.validatePage(page, fetchCursor)
+      const currentPersisted = this.persistedCursor()
       const candidates = page.events.filter(
-        (event) => event.id > this.persistedCursor() && !this.admittedIds.has(event.id),
+        (event) => event.id > currentPersisted && !this.admittedIds.has(event.id),
       )
       if (candidates.length > 0) {
         await this.admitBatch(candidates)
+        if (this.closed) return
         for (const event of candidates) this.admittedIds.add(event.id)
       }
 
@@ -105,12 +135,15 @@ export class EventCatchUpLane<Event extends CatchUpEvent> {
     if (page.has_more && page.read_through_event_id === afterEventId)
       throw new Error('has_more page did not advance read-through event ID')
 
+    const persisted = this.persistedCursor()
     let previous = 0
     for (const event of page.events) {
       safeNonNegativeInteger(event.id, 'event ID')
       if (event.id <= previous) throw new Error('event IDs must be strictly increasing')
       if (event.id > page.read_through_event_id)
         throw new Error('event ID exceeds read-through event ID')
+      if (event.id <= afterEventId && event.id > persisted && !this.admittedIds.has(event.id))
+        throw new Error('unseen event is not after requested cursor')
       if (event.task_id !== this.taskId)
         throw new Error(`event does not belong to Session ${this.sessionId}`)
       previous = event.id

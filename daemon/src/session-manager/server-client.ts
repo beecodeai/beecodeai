@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { MANAGED_RUNTIME_TYPES } from '../runtime/managed-runtime-manifest'
-import { WORKFLOW_STAGES } from '../services/task-workflow'
+import { WORKFLOW_ACTIONS, WORKFLOW_STAGES } from '../services/task-workflow'
 import type { EnsureSessionRequest } from './session-manager'
 import type { StatusAcknowledgement } from './status-notifier'
 
@@ -180,6 +180,102 @@ const acknowledgementSchema = z
     ]),
   })
   .strict()
+const taskEventBaseSchema = z.object({
+  id: z.number().int().positive().safe(),
+  task_id: id,
+  author_id: nullableId,
+  author_type: z.enum(['human', 'agent', 'system']),
+  author_task_id: nullableId,
+  created_at: timestamp,
+})
+const pullRequestLinkSchema = z
+  .object({
+    href: z.string(),
+    canonical_url: z.string().optional(),
+    platform: z.string().optional(),
+  })
+  .passthrough()
+const appliedAgentChangeSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('assign_agent'), agent_id: id }).strict(),
+  z
+    .object({
+      action: z.literal('pause_agent'),
+      agent_id: id,
+      from_status: z.literal('active'),
+      to_status: z.literal('paused'),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('resume_agent'),
+      agent_id: id,
+      from_status: z.literal('paused'),
+      to_status: z.literal('active'),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('remove_agent'),
+      agent_id: id,
+      from_status: z.enum(['active', 'paused']),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('assign_role'),
+      role: z.enum(['executor', 'reviewer']),
+      from_agent_id: nullableId,
+      to_agent_id: nullableId,
+    })
+    .strict(),
+])
+const taskEventSchema = z.discriminatedUnion('type', [
+  taskEventBaseSchema
+    .extend({ type: z.literal('task_created'), title: z.string(), repo_id: id })
+    .strict(),
+  taskEventBaseSchema
+    .extend({ type: z.literal('agents_updated'), changes: z.array(appliedAgentChangeSchema) })
+    .strict(),
+  taskEventBaseSchema.extend({ type: z.literal('task_closed') }).strict(),
+  taskEventBaseSchema.extend({ type: z.literal('task_reopened') }).strict(),
+  taskEventBaseSchema
+    .extend({
+      type: z.literal('comment'),
+      content: z.string(),
+      pull_request_links: z.array(pullRequestLinkSchema).optional(),
+    })
+    .strict(),
+  taskEventBaseSchema.extend({ type: z.literal('tasks_linked'), related_task_id: id }).strict(),
+  taskEventBaseSchema
+    .extend({
+      type: z.literal('stage_changed'),
+      old_stage: z.string().nullable(),
+      new_stage: z.string().nullable(),
+      content: z.string().optional(),
+      pull_request_links: z.array(pullRequestLinkSchema).optional(),
+      add_agents: z.array(id).optional(),
+    })
+    .strict(),
+  taskEventBaseSchema
+    .extend({
+      type: z.literal('workflow_action'),
+      workflow_action: z.enum(WORKFLOW_ACTIONS),
+      old_stage: z.enum(WORKFLOW_STAGES),
+      new_stage: z.enum(WORKFLOW_STAGES),
+      content: z.string(),
+      pull_request_links: z.array(pullRequestLinkSchema).optional(),
+    })
+    .strict(),
+  taskEventBaseSchema.extend({ type: z.literal('task_triggered') }).strict(),
+])
+const catchUpPageSchema = z
+  .object({
+    events: z.array(taskEventSchema),
+    read_through_event_id: z.number().int().nonnegative().safe(),
+    has_more: z.boolean(),
+  })
+  .strict()
+
 const errorSchema = z
   .object({ code: z.string(), message: z.string(), data: z.unknown().optional() })
   .strict()
@@ -249,6 +345,26 @@ export class SessionServerClient {
     )
     if (!parsed.success || parsed.data.provider_id !== providerId)
       throw new Error('Invalid provider materialization')
+    return parsed.data
+  }
+
+  async catchUpTaskEvents(sessionId: string, afterEventId: number, limit: number) {
+    if (
+      !Number.isSafeInteger(afterEventId) ||
+      afterEventId < 0 ||
+      !Number.isSafeInteger(limit) ||
+      limit < 1 ||
+      limit > 1_000
+    )
+      throw new Error('Invalid task event catch-up request')
+    const parsed = catchUpPageSchema.safeParse(
+      await this.post('/api/daemon/session/task-events-catch-up', {
+        session_id: sessionId,
+        after_event_id: afterEventId,
+        limit,
+      }),
+    )
+    if (!parsed.success) throw new Error('Invalid task event catch-up response')
     return parsed.data
   }
 

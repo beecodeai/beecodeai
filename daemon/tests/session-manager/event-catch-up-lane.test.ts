@@ -102,10 +102,13 @@ describe('EventCatchUpLane', () => {
         has_more: false,
       }),
       admitBatch: vi.fn(),
+      sleep: async () => new Promise(() => undefined),
     })
     invalid.wake()
-    await expect(invalid.waitForIdle()).rejects.toThrow('strictly increasing')
+    await vi.waitFor(() => expect(invalid.error).toBeInstanceOf(Error))
+    expect(String(invalid.error)).toContain('strictly increasing')
     expect(invalid.maxUncommittedEventId).toBe(0)
+    invalid.close()
 
     const admit = vi.fn().mockRejectedValue(new Error('atomic admission failed'))
     const blocked = new EventCatchUpLane<Event>({
@@ -118,10 +121,13 @@ describe('EventCatchUpLane', () => {
         has_more: false,
       }),
       admitBatch: admit,
+      sleep: async () => new Promise(() => undefined),
     })
     blocked.wake()
-    await expect(blocked.waitForIdle()).rejects.toThrow('atomic admission failed')
+    await vi.waitFor(() => expect(blocked.error).toBeInstanceOf(Error))
+    expect(String(blocked.error)).toContain('atomic admission failed')
     expect(blocked.maxUncommittedEventId).toBe(0)
+    blocked.close()
   })
 
   it('coalesces a wake arriving while a page is in flight and checks the gap again', async () => {
@@ -151,5 +157,72 @@ describe('EventCatchUpLane', () => {
     await settle(lane)
 
     expect(fetchPage).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('EventCatchUpLane fail-closed recovery', () => {
+  it('rejects an unseen event at or below the requested cursor without admission', async () => {
+    const admitBatch = vi.fn()
+    const onError = vi.fn()
+    const lane = new EventCatchUpLane<Event>({
+      sessionId: 's1',
+      taskId: 't1',
+      persistedCursor: () => 0,
+      initialAdmittedEventIds: [5],
+      fetchPage: async () => ({
+        events: [{ id: 3, task_id: 't1', value: 'unseen-old' }],
+        read_through_event_id: 5,
+        has_more: false,
+      }),
+      admitBatch,
+      sleep: async () => new Promise(() => undefined),
+      onError,
+    })
+
+    lane.wake()
+    await vi.waitFor(() => expect(onError).toHaveBeenCalledOnce())
+
+    expect(String(onError.mock.calls[0][0])).toContain('unseen event is not after requested cursor')
+    expect(admitBatch).not.toHaveBeenCalled()
+    expect(lane.maxUncommittedEventId).toBe(5)
+    lane.close()
+  })
+
+  it('automatically retries the same cursor after admission failure without a new wake', async () => {
+    const cursors: number[] = []
+    const admitted: number[][] = []
+    const onError = vi.fn()
+    const admitBatch = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('attachment unavailable'))
+      .mockImplementationOnce(async (events: Event[]) => {
+        admitted.push(events.map((event) => event.id))
+      })
+    const lane = new EventCatchUpLane<Event>({
+      sessionId: 's1',
+      taskId: 't1',
+      persistedCursor: () => 0,
+      fetchPage: async (after) => {
+        cursors.push(after)
+        return after === 0
+          ? {
+              events: [{ id: 2, task_id: 't1', value: 'retry-me' }],
+              read_through_event_id: 2,
+              has_more: false,
+            }
+          : { events: [], read_through_event_id: after, has_more: false }
+      },
+      admitBatch,
+      sleep: async () => undefined,
+      onError,
+    })
+
+    lane.wake()
+    await lane.waitForIdle()
+
+    expect(onError).toHaveBeenCalledOnce()
+    expect(cursors).toEqual([0, 0, 2])
+    expect(admitted).toEqual([[2]])
+    expect(lane.maxUncommittedEventId).toBe(2)
   })
 })
