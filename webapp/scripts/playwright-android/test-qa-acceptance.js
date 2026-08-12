@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
+import { mkdir, writeFile } from 'node:fs/promises'
 import http from 'node:http'
 import https from 'node:https'
-import { mkdir, writeFile } from 'node:fs/promises'
 import { promisify } from 'node:util'
 import { _android as android } from 'playwright'
 import { loadConfig } from './config.js'
