@@ -481,7 +481,10 @@ export class WsTransport {
   private dispatchEvent(msg: Record<string, unknown>): void {
     const parsed = SessionRelayEventSchema.safeParse(msg.event)
     if (!parsed.success) {
-      this.logger.warn('Invalid session relay event', { issues: parsed.error.issues })
+      this.logger.warn('Invalid session relay event', {
+        issues: parsed.error.issues,
+        rawEvent: msg.event,
+      })
       return
     }
     const event = parsed.data as StreamEvent

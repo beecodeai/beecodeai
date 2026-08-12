@@ -595,7 +595,12 @@ describe('WsTransport — 消息分发', () => {
       event: { type: 'SDKMessage', sessionId: 's', seq: -1, data: {} },
     })
     expect(cb).not.toHaveBeenCalled()
-    expect(logger.warn).toHaveBeenCalledWith('Invalid session relay event', expect.any(Object))
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Invalid session relay event',
+      expect.objectContaining({
+        rawEvent: { type: 'SDKMessage', sessionId: 's', seq: -1, data: {} },
+      }),
+    )
   })
 
   it('收到 { type:"pong" } 静默忽略，不触发任何回调', async () => {
