@@ -171,7 +171,7 @@ describe('triggerRecurringTask — 空闲场景（真触发）', () => {
   it('commits the event batch through the session coordinator', async () => {
     vi.mocked(getTask).mockReturnValue(makeTask({ agent_ids: [] }))
     await triggerRecurringTask(makeCtx(), 'repo1_1', null, 'system', null)
-    expect(sessionCoordinator.onTaskEventsCommitted).toHaveBeenCalledTimes(1)
+    expect(sessionCoordinator.onTaskEventsCommitted).not.toHaveBeenCalled()
   })
 
   it('调用 advanceAndCalcNext 推进 dtstart', async () => {

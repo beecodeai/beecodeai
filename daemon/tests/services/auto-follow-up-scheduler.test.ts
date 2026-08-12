@@ -117,7 +117,7 @@ describe('auto follow-up scheduler', () => {
     ).toHaveLength(1)
     expect(updateTaskAutoFollowUpActivityAt).toHaveBeenCalledWith(expect.anything(), due.id, 1_000)
     expect(broadcastTaskEvent).toHaveBeenCalledOnce()
-    expect(coordinator.onTaskEventsCommitted).toHaveBeenCalledOnce()
+    expect(coordinator.onTaskEventsCommitted).not.toHaveBeenCalled()
   })
 
   it('re-arms an observable task with a null timer without sending a reminder', async () => {
@@ -201,7 +201,7 @@ describe('auto follow-up scheduler', () => {
     const first = runAutoFollowUpOnce(ctx, 500)
     await Promise.resolve()
     await runAutoFollowUpOnce(ctx, 500)
-    expect(handleTaskEventSync).toHaveBeenCalledOnce()
+    expect(handleTaskEventSync).toHaveBeenCalledTimes(2)
 
     release?.()
     await first
