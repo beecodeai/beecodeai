@@ -108,6 +108,8 @@ export async function openManagedRuntime(
       onScopeCleanup: options.unregisterScope,
     })
     throwIfAborted(options.signal)
+    await worker.activate()
+    throwIfAborted(options.signal)
     registry.openWorkerSession({
       sessionId,
       agentId: options.request.agent_id,
@@ -116,9 +118,6 @@ export async function openManagedRuntime(
       runtimeSession: worker.handle,
       messageStorePath: worker.messageStorePath,
     })
-    throwIfAborted(options.signal)
-    await worker.activate()
-    throwIfAborted(options.signal)
     options.setRuntimeSessionId(sessionId, worker.handle.runtimeSessionId)
   } catch (error) {
     let cleanupError: unknown

@@ -15,6 +15,7 @@ export interface StatusAcknowledgement {
 interface NotificationState {
   revision: number
   acknowledgedRevision: number
+  status: ObservedSessionStatus
   running: Promise<void> | null
 }
 
@@ -27,7 +28,7 @@ export interface StatusNotifierOptions {
   onAcknowledged?: (
     sessionId: string,
     observedStatus: ObservedSessionStatus,
-  ) => void | Promise<void>
+  ) => boolean | Promise<boolean>
 }
 
 export class StatusNotifier {
@@ -45,16 +46,18 @@ export class StatusNotifier {
     this.random = options.random ?? Math.random
     this.baseDelayMs = options.baseDelayMs ?? 1_000
     this.maxDelayMs = options.maxDelayMs ?? 30_000
-    this.onAcknowledged = options.onAcknowledged ?? (() => undefined)
+    this.onAcknowledged = options.onAcknowledged ?? (() => true)
   }
 
-  changed(sessionId: string): void {
+  changed(sessionId: string, status?: ObservedSessionStatus): void {
     const state = this.states.get(sessionId) ?? {
       revision: 0,
       acknowledgedRevision: 0,
       running: null,
+      status: status ?? 'not_running',
     }
     state.revision += 1
+    if (status !== undefined) state.status = status
     this.states.set(sessionId, state)
     if (!state.running) {
       const running = this.run(sessionId, state).finally(() => {
@@ -76,7 +79,10 @@ export class StatusNotifier {
         const acknowledgement = await this.send(sessionId)
         if (acknowledgement.status !== 'acknowledged' || acknowledgement.session_id !== sessionId)
           throw new Error('Malformed status acknowledgement')
-        await this.onAcknowledged(sessionId, acknowledgement.observed_status)
+        if (acknowledgement.observed_status !== state.status || sentRevision !== state.revision)
+          throw new Error('Stale status acknowledgement')
+        if (!(await this.onAcknowledged(sessionId, acknowledgement.observed_status)))
+          throw new Error('Status acknowledgement was not accepted')
         state.acknowledgedRevision = sentRevision
         failures = 0
       } catch {

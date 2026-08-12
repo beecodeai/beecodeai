@@ -166,9 +166,9 @@ describe('SessionManager', () => {
     await manager.ensure({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
     await manager.waitForBackground('s1')
     expect(manager.status(['s1']).sessions[0]?.last_status).toBe('failed')
-    manager.acknowledgeStatus('s1', 'ended')
+    expect(manager.acknowledgeStatus('s1', 'ended')).toBe(false)
     expect(manager.status(['s1']).sessions[0]?.last_status).toBe('failed')
-    manager.acknowledgeStatus('s1', 'failed')
+    expect(manager.acknowledgeStatus('s1', 'failed')).toBe(true)
     expect(manager.status(['s1']).sessions[0]?.last_status).toBe('not_running')
   })
 
