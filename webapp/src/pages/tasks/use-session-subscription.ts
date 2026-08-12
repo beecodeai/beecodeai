@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getClient } from '@/services/agent-client'
 import type { SessionConfig } from '@/services/session-store'
-import { isTerminalSessionStatus, useSessionStore } from '@/services/session-store'
+import { useSessionStore } from '@/services/session-store'
 import { subscriptionRegistry } from '@/services/subscription-registry'
 import { getIncrementalAnchor } from '@/utils/session-anchor'
 
@@ -186,39 +186,19 @@ export function useSessionSubscription({
   // biome-ignore lint/correctness/useExhaustiveDependencies: retryToken 是重试触发器
   useEffect(() => {
     if (!sessionId || !session) return
-
     const sid = sessionId
-    const isTerminal = isTerminalSessionStatus(session.status)
     const client = getClient()
-
-    // 终态 → 取消所有订阅（不 return，继续执行 HTTP 加载）
-    if (isTerminal) {
-      if (client && subscribedSidRef.current) {
-        client.unsubscribeSession(subscribedSidRef.current).catch(() => undefined)
-        subscriptionRegistry.unregisterSession(subscribedSidRef.current)
-        subscribedSidRef.current = null
-      }
-    } else {
-      // 非终态：已订阅同一个 session → 跳过
-      if (subscribedSidRef.current === sid) return
-
-      if (!client) return
-
-      // 清理旧的 session 订阅（页面在 session 间导航时）
-      if (subscribedSidRef.current) {
-        client.unsubscribeSession(subscribedSidRef.current).catch(() => undefined)
-        subscriptionRegistry.unregisterSession(subscribedSidRef.current)
-      }
-
-      subscribedSidRef.current = sid
-    }
-
     if (!client) return
+
+    if (subscribedSidRef.current === sid) return
+    if (subscribedSidRef.current) {
+      client.unsubscribeSession(subscribedSidRef.current).catch(() => undefined)
+      subscriptionRegistry.unregisterSession(subscribedSidRef.current)
+    }
+    subscribedSidRef.current = sid
 
     void (async () => {
       const timing: LoadTiming = {}
-
-      // ── 阶段 1: HTTP 加载历史（终态和非终态共用）──────────────
       const store = useSessionStore.getState()
       const hasMessages = store.messages[sid] && store.messages[sid].length > 0
       if (!hasMessages) {
@@ -235,52 +215,28 @@ export function useSessionSubscription({
         }
       }
 
-      // ── 终态：只加载历史，不建 WS 订阅 ──────────────────────────
-      if (isTerminal) {
-        updateSessionState(sid, {
-          loadTiming: timing,
-          loadPhase: 'done',
-        })
-        return
-      }
-
-      // ── 阶段 2: WS 订阅（仅非终态）─────────────────────────────
       timing.wsStartTime = Date.now()
-      updateSessionState(sid, { loadTiming: { ...timing } })
-      updateSessionState(sid, { loadPhase: 'ws-subscribe' })
+      updateSessionState(sid, { loadTiming: { ...timing }, loadPhase: 'ws-subscribe' })
       const wsT0 = performance.now()
       const { lastSeq } = getIncrementalAnchor(sid)
       try {
         await client.subscribeSession(sid, { lastSeq })
         timing.wsDurationMs = Math.round(performance.now() - wsT0)
-        console.log(
-          `[SessionDetail] WS subscribe completed in ${timing.wsDurationMs}ms, sid=${sid}`,
-        )
-        // 竞态保护：订阅完成时已切换到其他 session → 清理本次订阅
         if (subscribedSidRef.current !== sid) {
           client.unsubscribeSession(sid).catch(() => undefined)
           return
         }
         subscriptionRegistry.registerSession(sid)
         updateSessionState(sid, { messagesError: null })
-      } catch (err) {
+      } catch {
         timing.wsDurationMs = Math.round(performance.now() - wsT0)
-        console.error(`[SessionDetail] subscribe failed after ${timing.wsDurationMs}ms:`, err)
-        updateSessionState(sid, {
-          messagesError: '实时连接失败，消息可能不会更新',
-        })
-        // 仅当仍是当前目标时才清空（避免覆盖新 session 的订阅状态）
-        if (subscribedSidRef.current === sid) {
-          subscribedSidRef.current = null
-        }
+        updateSessionState(sid, { messagesError: '实时连接失败，消息可能不会更新' })
+        if (subscribedSidRef.current === sid) subscribedSidRef.current = null
       } finally {
-        updateSessionState(sid, {
-          loadTiming: timing,
-          loadPhase: 'done',
-        })
+        updateSessionState(sid, { loadTiming: timing, loadPhase: 'done' })
       }
     })()
-  }, [sessionId, session, session?.status, loadMessages, retryToken])
+  }, [sessionId, session, loadMessages, retryToken])
 
   // 组件卸载时取消订阅
   useEffect(() => {
@@ -296,9 +252,8 @@ export function useSessionSubscription({
     }
   }, [])
 
-  // ─── 从 session.status 直接派生 sessionFailed ────────────────────
-
-  const sessionFailed = session ? session.status === 'failed' : false
+  // Message failure is owned by the message protocol, not central last-known status.
+  const sessionFailed = false
 
   return { sessionFailed, loadPhase, loadTiming, messagesError, retryLoad }
 }

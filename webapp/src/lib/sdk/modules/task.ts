@@ -95,7 +95,11 @@ export class TaskModule {
     return this.#http.post('task/updateAgents', { ...params })
   }
 
-  getEvents(params: { task_id: string; after_id?: number }): Promise<TaskEvent[]> {
+  getEvents(params: {
+    task_id: string
+    after_event_id?: number
+    limit?: number
+  }): Promise<TaskEvent[]> {
     return this.#http.post('task/getEvents', { ...params })
   }
 

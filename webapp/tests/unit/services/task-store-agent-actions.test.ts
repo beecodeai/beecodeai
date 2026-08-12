@@ -1,9 +1,14 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TaskResponse } from '@/lib/schemas/tasks-rest'
 
 const updateAgents = vi.fn()
 const getTask = vi.fn()
 const getEvents = vi.fn()
+const repoState = { repos: [] as Array<Record<string, unknown>> }
+const agentState = { agents: [] as Array<Record<string, unknown>> }
+
+vi.mock('@/services/repo-store', () => ({ useRepoStore: { getState: () => repoState } }))
+vi.mock('@/services/agent-store', () => ({ useAgentStore: { getState: () => agentState } }))
 
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({ task: { updateAgents, get: getTask, getEvents } }),
@@ -32,11 +37,21 @@ function taskResponse(overrides: Partial<TaskResponse> = {}): TaskResponse {
   }
 }
 
+beforeEach(() => {
+  repoState.repos = [{ id: 'repo-1', repoType: 'git', computerId: null }]
+  agentState.agents = [
+    { id: 'alpha', computerId: 'computer-a' },
+    { id: 'beta', computerId: 'computer-b' },
+  ]
+})
+
 afterEach(() => {
   updateAgents.mockReset()
   getTask.mockReset()
   getEvents.mockReset()
   useTaskStore.setState({ tasks: {}, eventLogs: {} })
+  repoState.repos = []
+  agentState.agents = []
 })
 
 describe('task-store agent management actions', () => {
@@ -368,6 +383,14 @@ describe('task-store agent management actions', () => {
         author_type: 'human',
         created_at: 11,
       },
+      {
+        id: 12,
+        task_id: 'task-1',
+        type: 'task_reopened',
+        author_id: 'boss',
+        author_type: 'human',
+        created_at: 12,
+      },
     ])
 
     await useTaskStore.getState().loadTask('task-1')
@@ -428,5 +451,44 @@ describe('task-store agent management actions', () => {
     await second
 
     expect(useTaskStore.getState().tasks['task-1']?.agentIds).toEqual(['beta', 'alpha'])
+  })
+  it('rejects a local_path final membership mismatch without sending a mutation', async () => {
+    repoState.repos = [{ id: 'repo-1', repoType: 'local_path', computerId: 'computer-a' }]
+    agentState.agents = [
+      { id: 'alpha', computerId: 'computer-a' },
+      { id: 'beta', computerId: 'computer-b' },
+    ]
+    useTaskStore.setState({
+      tasks: {
+        'task-1': {
+          ...taskResponse({ agent_ids: ['alpha'], paused_agent_ids: [] }),
+          repoId: 'repo-1',
+          agentIds: ['alpha'],
+          pausedAgentIds: [],
+          executorAgentId: 'alpha',
+          reviewerAgentId: null,
+          parentId: null,
+          relatedIds: [],
+          createdAt: 1,
+          updatedAt: 1,
+          closedAt: null,
+          isRecurring: false,
+          recurrenceRule: null,
+          dtstart: null,
+          nextRunAt: null,
+          lastTriggeredAt: null,
+          recurringAgentIds: [],
+          autoFollowUpEnabled: false,
+          autoFollowUpLastActivityAt: null,
+        },
+      },
+    })
+
+    await expect(
+      useTaskStore.getState().assignTaskRole('task-1', 'reviewer', 'beta'),
+    ).rejects.toMatchObject({
+      code: 'RepoComputerMismatch',
+    })
+    expect(updateAgents).not.toHaveBeenCalled()
   })
 })

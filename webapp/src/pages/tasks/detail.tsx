@@ -94,6 +94,7 @@ export function TaskDetail() {
     handleClose,
     handleReopen,
     handleMoveToPending,
+    handleAddTaskAgent,
     handleAssignTaskRole,
     handlePauseTaskAgent,
     handleResumeTaskAgent,
@@ -342,6 +343,7 @@ export function TaskDetail() {
           privilegedMode={task.privilegedMode}
           repoId={task?.repoId}
           task={task}
+          onAddTaskAgent={handleAddTaskAgent}
           onAssignTaskRole={handleAssignTaskRole}
           onPauseTaskAgent={handlePauseTaskAgent}
           onResumeTaskAgent={handleResumeTaskAgent}

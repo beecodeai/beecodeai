@@ -16,11 +16,6 @@ import type { ContentBlock } from '@/types/chat.js'
 import { fromApi, type SessionConfig, type SessionRowResponse } from './session-store-types.js'
 
 export type { SessionConfig, SessionRowResponse } from './session-store-types.js'
-export {
-  getAgentStateFromSessions,
-  isActiveSessionStatus,
-  isTerminalSessionStatus,
-} from './session-store-types.js'
 
 // ---------------------------------------------------------------------------
 // Store 内部类型
@@ -45,7 +40,6 @@ interface SessionState {
 interface SessionActions {
   fetchSessions: (taskId: string) => Promise<void>
   fetchAllSessions: () => Promise<void>
-  updateSessionStatus: (sessionId: string, status: SessionConfig['status']) => void
   addSessionOptimistic: (taskId: string, session: SessionConfig) => void
   addSessionFromApi: (session: SessionRowResponse) => void
   updateSessionFromApi: (session: SessionRowResponse) => void
@@ -58,7 +52,6 @@ interface SessionActions {
   getBlocks: (sessionId: string) => ContentBlock[]
   getAllActiveSessions: () => SessionConfig[]
   getActiveSessions: (taskId: string) => SessionConfig[]
-  getAgentState: (taskId: string, agentId: string) => SessionConfig['status']
 }
 
 export type SessionStore = SessionState & SessionActions
@@ -108,24 +101,6 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
     } catch (e) {
       set({ loading: false, error: e instanceof Error ? e.message : '加载全部会话失败' })
     }
-  },
-
-  updateSessionStatus: (sessionId, status) => {
-    set((state) => {
-      const next: Record<string, SessionConfig[]> = {}
-      for (const [taskId, sessionList] of Object.entries(state.sessions)) {
-        next[taskId] = sessionList.map((s) =>
-          s.id === sessionId
-            ? {
-                ...s,
-                status,
-                endedAt: status === 'ended' || status === 'failed' ? Date.now() : s.endedAt,
-              }
-            : s,
-        )
-      }
-      return { sessions: next }
-    })
   },
 
   addSessionOptimistic: (taskId, session) => {
@@ -244,20 +219,13 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
     const result: SessionConfig[] = []
     for (const list of Object.values(get().sessions)) {
       for (const s of list) {
-        if (s.status !== 'ended' && s.status !== 'failed') result.push(s)
+        if (s.desiredState === 'active') result.push(s)
       }
     }
     return result
   },
 
   getActiveSessions: (taskId) => {
-    return (get().sessions[taskId] ?? []).filter((s) => ['idle', 'turn-running'].includes(s.status))
-  },
-
-  getAgentState: (taskId, agentId) => {
-    const agentSessions = (get().sessions[taskId] ?? []).filter((s) => s.agentId === agentId)
-    if (agentSessions.length === 0) return 'idle'
-    agentSessions.sort((a, b) => b.createdAt - a.createdAt)
-    return agentSessions[0].status
+    return (get().sessions[taskId] ?? []).filter((s) => s.desiredState === 'active')
   },
 }))

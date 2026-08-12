@@ -34,15 +34,23 @@ const { subscriptionRegistry } = await import('@/services/subscription-registry.
 // Helpers
 // ---------------------------------------------------------------------------
 
-function makeSession(id: string, status: SessionConfig['status'] = 'idle'): SessionConfig {
+function makeSession(
+  id: string,
+  lastStatus: SessionConfig['lastStatus'] = 'idle',
+  desiredState: SessionConfig['desiredState'] = 'active',
+): SessionConfig {
   return {
     id,
     taskId: 'task-test',
     agentId: 'agent-test',
-    workdir: '/tmp/test',
-    status,
+    computerId: 'computer-test',
+    desiredState,
+    desiredReason: null,
+    lastStatus,
+    lastStatusAt: Date.now(),
     createdAt: Date.now(),
-    endedAt: null,
+    updatedAt: Date.now(),
+    desiredEndedAt: null,
   }
 }
 
@@ -147,8 +155,8 @@ describe('useSessionSubscription', () => {
       finishB()
     })
 
-    describe('终态 session（ended/failed）', () => {
-      it('终态 session 通过 HTTP 加载历史消息，不建 WS 订阅', async () => {
+    describe('last-known status does not control message relay', () => {
+      it('failed last-known still loads history and subscribes', async () => {
         mockGetMessages.mockResolvedValueOnce(
           envelope(
             [
@@ -177,13 +185,12 @@ describe('useSessionSubscription', () => {
           }),
         )
 
-        // 终态 → 应完成 HTTP 加载后进入 done，不触发 WS 订阅
+        // last-known does not terminate the independent message relay
         await vi.waitFor(() => {
           expect(result.current.loadPhase).toBe('done')
         })
 
-        // 不应调用 WS 订阅
-        expect(mockSubscribeSession).not.toHaveBeenCalled()
+        expect(mockSubscribeSession).toHaveBeenCalledWith('s-ended', { lastSeq: 1 })
         // HTTP 加载应被调用
         expect(mockGetMessages).toHaveBeenCalledWith({ sessionId: 's-ended' })
 
@@ -196,7 +203,7 @@ describe('useSessionSubscription', () => {
         expect(useSessionStore.getState().lastSeq['s-ended']).toBe(1)
       })
 
-      it('终态 session 已有缓存消息时跳过 HTTP 加载', async () => {
+      it('ended last-known with cached messages still subscribes', async () => {
         useSessionStore.getState().setMessages('s-ended', [{ uuid: 'cached' }])
 
         const sessionEnded = makeSession('s-ended', 'ended')
@@ -215,8 +222,7 @@ describe('useSessionSubscription', () => {
 
         // 有缓存 → 不调 HTTP
         expect(mockGetMessages).not.toHaveBeenCalled()
-        // 不建 WS 订阅
-        expect(mockSubscribeSession).not.toHaveBeenCalled()
+        expect(mockSubscribeSession).toHaveBeenCalledWith('s-ended', { lastSeq: 0 })
       })
 
       it('终态 session HTTP 加载失败时设置 messagesError', async () => {
@@ -240,7 +246,7 @@ describe('useSessionSubscription', () => {
         expect(mockSubscribeSession).not.toHaveBeenCalled()
       })
 
-      it('终态 session 清理已有 WS 订阅且不设置 subscribedSidRef', async () => {
+      it('switching to ended last-known replaces the previous subscription', async () => {
         // 先在非终态 session 上建立 WS 订阅
         let finishWs!: () => void
         const deferred = new Promise<void>((r) => {
@@ -277,8 +283,7 @@ describe('useSessionSubscription', () => {
           expect(result.current.loadPhase).toBe('done')
         })
 
-        // 终态不建新 WS
-        expect(mockSubscribeSession).toHaveBeenCalledTimes(1) // 仅活跃 session 那一次
+        expect(mockSubscribeSession).toHaveBeenCalledTimes(2)
 
         // Cleanup
         finishWs()

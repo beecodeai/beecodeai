@@ -134,10 +134,6 @@ export class SdkClient {
     return this.#ws.onStatus(cb)
   }
 
-  onTaskEvent(cb: (event: Record<string, unknown>) => void): () => void {
-    return this.#ws.onTaskEvent(cb)
-  }
-
   /**
    * 注册 SDK session-event 回调（per-session SDK 消息流）。
    *
@@ -182,27 +178,6 @@ export class SdkClient {
     options?: { lastSeq?: number },
   ): Promise<import('./ws-transport.js').SubscribeResult> {
     return this.#ws.subscribe(sessionId, options?.lastSeq)
-  }
-
-  /**
-   * 订阅指定 task 的 TaskEvent 流（v4.3 per-task 推送）。
-   *
-   * daemon 会重放 id > lastEventId 的事件，并推送实时事件。
-   * 事件通过 onTaskEvent 回调分发（不需要 generator，因为 task-events.ts
-   * 内部已注册监听器，会自动 dispatch 到 taskStore）。
-   *
-   * 返回 firstAvailableEventId（服务端历史事件起点）。
-   */
-  async subscribeTask(
-    taskId: string,
-    options?: { lastEventId?: number },
-  ): Promise<{ firstAvailableEventId: number }> {
-    return this.#ws.subscribeTask(taskId, options?.lastEventId)
-  }
-
-  /** 取消订阅 task 的事件流（v4.3 per-task 推送）。 */
-  async unsubscribeTask(taskId: string): Promise<void> {
-    return this.#ws.unsubscribeTask(taskId)
   }
 }
 
