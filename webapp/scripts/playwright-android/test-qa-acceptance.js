@@ -325,7 +325,10 @@ async function runQATest() {
     const escapedRequests = observedHttpRequests.filter(({ url, resourceType }) => {
       const origin = new URL(url).origin
       if (origin === serverOrigin) return false
-      return origin !== appOrigin || !appAssetTypes.has(resourceType)
+      if (origin !== appOrigin) return true
+      const isAppFavicon =
+        resourceType === 'other' && new URL(url).pathname.endsWith('/favicon.svg')
+      return !appAssetTypes.has(resourceType) && !isAppFavicon
     })
     if (escapedRequests.length > 0) {
       throw new Error(`Business requests escaped Server origin: ${JSON.stringify(escapedRequests)}`)
