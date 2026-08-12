@@ -1,9 +1,21 @@
-import { mkdir } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { promisify } from 'node:util'
 import { _android as android } from 'playwright'
 import { loadConfig } from './config.js'
 
 const config = loadConfig()
 const SCREENSHOT_DIR = './tmp/qa-acceptance'
+const execFileAsync = promisify(execFile)
+
+async function captureDeviceScreenshot(name) {
+  const { stdout } = await execFileAsync(
+    'adb',
+    ['-s', config.deviceSerial, 'exec-out', 'screencap', '-p'],
+    { encoding: 'buffer', maxBuffer: 20 * 1024 * 1024 },
+  )
+  await writeFile(`${SCREENSHOT_DIR}/${name}`, stdout)
+}
 
 async function runQATest() {
   await mkdir(SCREENSHOT_DIR, { recursive: true })
@@ -70,7 +82,7 @@ async function runQATest() {
     // Step 3: Screenshot initial state (setup page)
     console.log('[3/8] Capturing setup page...')
     await targetPage.waitForTimeout(2000)
-    await targetPage.screenshot({ path: `${SCREENSHOT_DIR}/01-setup-page.png` })
+    await captureDeviceScreenshot('01-setup-page.png')
     console.log('  Screenshot: 01-setup-page.png')
 
     // Step 4: Configure Server connection
@@ -81,7 +93,7 @@ async function runQATest() {
     await serverInput.fill(config.serverUrl)
     console.log(`  Server URL changed to ${config.serverUrl}`)
 
-    await targetPage.screenshot({ path: `${SCREENSHOT_DIR}/02-server-config.png` })
+    await captureDeviceScreenshot('02-server-config.png')
     console.log('  Screenshot: 02-server-config.png')
 
     // Step 5: Click connect
@@ -105,7 +117,7 @@ async function runQATest() {
     // Wait for connection
     console.log('  Waiting for connection...')
     await targetPage.waitForTimeout(5000)
-    await targetPage.screenshot({ path: `${SCREENSHOT_DIR}/03-after-connect.png` })
+    await captureDeviceScreenshot('03-after-connect.png')
     console.log('  Screenshot: 03-after-connect.png')
 
     // Check if connected
@@ -214,7 +226,7 @@ async function runQATest() {
     if (reactErrors.length > 0) throw new Error(`React errors: ${reactErrors.join('; ')}`)
     results.passed.push('No Mixed Content or React errors')
 
-    await targetPage.screenshot({ path: `${SCREENSHOT_DIR}/05-final-state.png` })
+    await captureDeviceScreenshot('05-final-state.png')
     if (consoleErrors.length > 0) {
       console.log(`\n=== All Console Errors (${consoleErrors.length}) ===`)
       for (const e of consoleErrors) console.log(`  ${e}`)
