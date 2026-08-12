@@ -112,15 +112,19 @@ export function toNodeHandler(
           if ('aborted' in result || result.done) break
           if (!res.write(Buffer.from(result.value))) {
             const drained = await new Promise<boolean>((resolve) => {
+              let settled = false
               const onDrain = () => finish(true)
               const onAbort = () => finish(false)
               const finish = (value: boolean) => {
+                if (settled) return
+                settled = true
                 res.off('drain', onDrain)
                 abort.signal.removeEventListener('abort', onAbort)
                 resolve(value)
               }
               res.once('drain', onDrain)
               abort.signal.addEventListener('abort', onAbort, { once: true })
+              if (abort.signal.aborted) finish(false)
             })
             if (!drained) break
           }

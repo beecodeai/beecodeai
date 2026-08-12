@@ -265,6 +265,49 @@ describe('toNodeHandler — streaming failure boundaries', () => {
     expect(writes.join('')).not.toContain('event: error')
   })
 
+  it('does not lose a synchronous close between write=false and drain listener setup', async () => {
+    let cancelCalled = false
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(Buffer.from('event'))
+      },
+      cancel() {
+        cancelCalled = true
+      },
+    })
+    const app = { fetch: vi.fn(async () => new Response(body)) } as unknown as Hono
+    const handler = toNodeHandler(app)
+    const req = fakeReq({ chunks: [] }) as IncomingMessage & {
+      once(event: string, listener: () => void): void
+    }
+    req.once = vi.fn()
+    const listeners = new Map<string, Set<() => void>>()
+    const res = fakeRes() as ServerResponse & {
+      once(event: string, listener: () => void): void
+      off(event: string, listener: () => void): void
+      write(chunk: Buffer): boolean
+      writableEnded: boolean
+      destroyed: boolean
+    }
+    res.once = (event, listener) => {
+      const set = listeners.get(event) ?? new Set()
+      set.add(listener)
+      listeners.set(event, set)
+    }
+    res.off = (event, listener) => listeners.get(event)?.delete(listener)
+    res.write = () => {
+      for (const listener of listeners.get('close') ?? []) listener()
+      return false
+    }
+    res.writableEnded = false
+    res.destroyed = false
+
+    await handler(req, res)
+
+    expect(cancelCalled).toBe(true)
+    expect(listeners.get('drain')?.size ?? 0).toBe(0)
+  })
+
   it('interrupts drain on client close and cancels the Web reader', async () => {
     let cancelCalled = false
     const body = new ReadableStream<Uint8Array>({
