@@ -190,11 +190,6 @@ async function runQATest() {
     }
     const targetPage = await targetWebviews[0].page()
     console.log(`  Found WebView: ${targetPage.url()}`)
-    const webViewSize = await targetPage.evaluate(() => ({
-      width: innerWidth,
-      height: innerHeight,
-    }))
-    await targetPage.setViewportSize(webViewSize)
     results.passed.push('WebView connection')
 
     // Set up console monitoring
