@@ -23,6 +23,7 @@ describe('Computer register walking skeleton', () => {
     let daemonPort = 0
     let registers = 0
     let healthBody: unknown
+    let registerCompleted = false
     const fake = createServer((req, res) => {
       let body = ''
       req.on('data', (c) => (body += c))
@@ -38,6 +39,7 @@ describe('Computer register walking skeleton', () => {
         healthBody = await health.json()
         res.setHeader('content-type', 'application/json')
         res.end('{"ok":true,"computer_id":"c1"}')
+        registerCompleted = true
       })
     })
     servers.push(fake)
@@ -66,7 +68,7 @@ describe('Computer register walking skeleton', () => {
       server_url: `http://127.0.0.1:${address.port}`,
       listen_port: daemonPort,
     })
-    await waitFor(() => registers === 1)
+    await waitFor(() => registerCompleted)
     expect(healthBody).toEqual({ ok: true, computer_id: 'c1' })
     await daemon.stop()
   })
