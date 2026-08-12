@@ -40,7 +40,7 @@ async function rpc(method: string, body: unknown) {
 }
 function fixture() {
   db.sqlite.exec(
-    `INSERT INTO computers VALUES('c','C','http://127.0.0.1:1',NULL,1,1);INSERT INTO model_providers VALUES('p','{"API_KEY":"provider-canary"}',NULL,1,1);INSERT INTO credentials VALUES('cred','Cred','','','TOKEN=credential-canary',1,1);INSERT INTO credential_files(credential_id,name,content,content_encoding,size_bytes,created_at,updated_at) VALUES('cred','key','file-canary','utf8',11,1,1);INSERT INTO agents VALUES('a','c','Agent','Desc','p','claude','','deliver',NULL,1,1);INSERT INTO repos VALUES('r','local_path','c',NULL,NULL,'/canonical/path','Repo',NULL,0,NULL,NULL,'["cred"]',1,1);INSERT INTO repos VALUES('rr','git',NULL,'git:x',NULL,NULL,NULL,NULL,0,NULL,NULL,'["cred"]',1,1);INSERT INTO tasks VALUES('t',1,'r','Task','Description','open','["a"]','[]',NULL,NULL,NULL,'[]',1,1,NULL,0,NULL,NULL,NULL,'[]',NULL,'discussing',0,'[]','["rr"]',0,NULL);INSERT INTO tasks VALUES('other',2,'r','Other','','open','[]','[]',NULL,NULL,NULL,'[]',1,1,NULL,0,NULL,NULL,NULL,'[]',NULL,'discussing',0,'[]','[]',0,NULL);INSERT INTO sessions VALUES('s','t','a','c','active',NULL,NULL,NULL,1,1,NULL);INSERT INTO task_events(task_id,type,author_id,author_type,author_task_id,created_at,payload) VALUES('t','comment',NULL,'human',NULL,1,'{"content":"one"}');UPDATE tasks SET last_event_id=last_insert_rowid() WHERE id='t';INSERT INTO task_events(task_id,type,author_id,author_type,author_task_id,created_at,payload) VALUES('other','comment',NULL,'human',NULL,2,'{"content":"SECRET OTHER"}');UPDATE tasks SET last_event_id=last_insert_rowid() WHERE id='other';INSERT INTO task_events(task_id,type,author_id,author_type,author_task_id,created_at,payload) VALUES('t','comment',NULL,'human',NULL,3,'{"content":"two"}');UPDATE tasks SET last_event_id=last_insert_rowid() WHERE id='t';`,
+    `INSERT INTO computers VALUES('c','C','http://127.0.0.1:1',NULL,1,1);INSERT INTO model_providers VALUES('p','{"API_KEY":"provider-canary"}',NULL,1,1);INSERT INTO credentials VALUES('cred','Cred','','','TOKEN=credential-canary',1,1);INSERT INTO credentials VALUES('referenced-only','Referenced','','','TOKEN=referenced-canary',1,1);INSERT INTO credential_files(credential_id,name,content,content_encoding,size_bytes,created_at,updated_at) VALUES('cred','key','file-canary','utf8',11,1,1);INSERT INTO agents VALUES('a','c','Agent','Desc','p','claude','','deliver',NULL,1,1);INSERT INTO repos VALUES('r','local_path','c',NULL,NULL,'/canonical/path','Repo',NULL,0,NULL,NULL,'["cred"]',1,1);INSERT INTO repos VALUES('rr','git',NULL,'git:x',NULL,NULL,NULL,NULL,0,NULL,NULL,'["referenced-only"]',1,1);INSERT INTO tasks VALUES('t',1,'r','Task','Description','open','["a"]','[]',NULL,NULL,NULL,'[]',1,1,NULL,0,NULL,NULL,NULL,'[]',NULL,'discussing',0,'[]','["rr"]',0,NULL);INSERT INTO tasks VALUES('other',2,'r','Other','','open','[]','[]',NULL,NULL,NULL,'[]',1,1,NULL,0,NULL,NULL,NULL,'[]',NULL,'discussing',0,'[]','[]',0,NULL);INSERT INTO sessions VALUES('s','t','a','c','active',NULL,NULL,NULL,1,1,NULL);INSERT INTO task_events(task_id,type,author_id,author_type,author_task_id,created_at,payload) VALUES('t','comment',NULL,'human',NULL,1,'{"content":"one"}');UPDATE tasks SET last_event_id=last_insert_rowid() WHERE id='t';INSERT INTO task_events(task_id,type,author_id,author_type,author_task_id,created_at,payload) VALUES('other','comment',NULL,'human',NULL,2,'{"content":"SECRET OTHER"}');UPDATE tasks SET last_event_id=last_insert_rowid() WHERE id='other';INSERT INTO task_events(task_id,type,author_id,author_type,author_task_id,created_at,payload) VALUES('t','comment',NULL,'human',NULL,3,'{"content":"two"}');UPDATE tasks SET last_event_id=last_insert_rowid() WHERE id='t';`,
   )
 }
 describe('daemon ingress', () => {
@@ -80,6 +80,14 @@ describe('daemon ingress', () => {
     expect(
       (await rpc('daemon/provider/materialize', { session_id: 's', provider_id: 'p' })).body,
     ).toMatchObject({ env: { API_KEY: 'provider-canary' } })
+    expect(
+      (
+        await rpc('daemon/credential/materialize', {
+          session_id: 's',
+          credential_id: 'referenced-only',
+        })
+      ).body,
+    ).toMatchObject({ env_text: 'TOKEN=referenced-canary' })
   })
   it('uploads and downloads exact session-task bytes', async () => {
     fixture()
