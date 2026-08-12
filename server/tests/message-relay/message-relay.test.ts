@@ -109,7 +109,10 @@ describe('message relay', () => {
       for await (const c of req) chunks.push(c)
       requests.push(JSON.parse(Buffer.concat(chunks).toString()))
       res.writeHead(200, { 'content-type': 'text/event-stream' })
-      for (const b of Buffer.from(sse(2, '中🙂') + sse(5, '后'))) res.write(Buffer.from([b]))
+      const first = JSON.stringify(event(2, '中🙂'))
+      const split = first.indexOf(',') + 1
+      const payload = `: heartbeat\r\nid: 2\r\nevent: session-message\r\ndata: ${first.slice(0, split)}\r\ndata: ${first.slice(split)}\r\n\r\n${sse(5, '后')}`
+      for (const b of Buffer.from(payload)) res.write(Buffer.from([b]))
       res.end()
     })
     fixture(endpoint)
