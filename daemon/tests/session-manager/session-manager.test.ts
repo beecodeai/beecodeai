@@ -137,7 +137,7 @@ describe('SessionManager', () => {
       manager.ensure({ session_id: 's1', task_id: 't1', agent_id: 'a1' }),
     ).rejects.toMatchObject({ code: 'SessionUnavailable' })
     expect(manager.status(['s1'])).toEqual({
-      sessions: [{ session_id: 's1', runtime_present: false, last_status: 'preparing' }],
+      sessions: [{ session_id: 's1', runtime_present: true, last_status: 'idle' }],
     })
 
     await expect(manager.stop({ session_id: 's1', reason: 'close_retry' })).resolves.toEqual({

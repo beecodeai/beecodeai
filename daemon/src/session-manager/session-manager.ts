@@ -120,7 +120,7 @@ export class SessionManager {
             ended_at: entry.terminal.ended_at,
             ended_reason: entry.terminal.ended_reason,
           }
-        if (entry.state === 'active' && entry.runtime)
+        if (entry.runtime)
           return {
             session_id: sessionId,
             runtime_present: true,
