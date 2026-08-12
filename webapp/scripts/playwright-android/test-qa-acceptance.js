@@ -147,12 +147,12 @@ async function runQATest() {
     await navigateInApp(targetPage, '/home?tab=profile')
     await targetPage.getByText('清单', { exact: true }).click()
     await targetPage.waitForURL(/\/collections(?:\?|$)/)
-    await targetPage.locator('header button').last().click()
+    await targetPage.getByRole('button', { name: '创建清单' }).click()
     await targetPage.waitForURL(/\/collections\/create/)
     await targetPage.goBack()
     if (!config.collectionId)
       throw new Error('QA_COLLECTION_ID is required for Collection detail QA')
-    await navigateInApp(targetPage, `/collections/${encodeURIComponent(config.collectionId)}`)
+    await targetPage.getByText('BPR 5 验收清单', { exact: true }).click()
     await targetPage.waitForURL(new RegExp(`/collections/${config.collectionId}`))
     await targetPage.getByText('BPR 5 验收清单', { exact: true }).waitFor({ state: 'visible' })
     results.passed.push('Profile -> Collection list/create/detail')
@@ -180,6 +180,9 @@ async function runQATest() {
     await navigateInApp(targetPage, `/agents/${encodeURIComponent(config.agentId)}`)
     await targetPage.getByText('记忆', { exact: true }).click()
     await targetPage.waitForURL(new RegExp(`/agents/${config.agentId}/memories`))
+    await targetPage
+      .getByText('中心 Memory 验收数据', { exact: true })
+      .waitFor({ state: 'visible' })
     results.passed.push('Agent detail -> Memory')
 
     // Step 7: Verify an existing Task Attachment and BLE installation boundary.

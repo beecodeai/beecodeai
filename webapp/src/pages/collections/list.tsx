@@ -45,6 +45,7 @@ export function CollectionsList() {
             variant="primary"
             size="icon"
             className="rounded-full"
+            aria-label="创建清单"
             onClick={() => navigate('/collections/create')}
           >
             <Plus size={20} />
