@@ -422,7 +422,8 @@ export class SessionServerClient {
     const contentLengthHeader = response.headers.get('content-length')
     const filename = response.headers.get('x-attachment-filename') ?? ''
     const mediaType = response.headers.get('x-attachment-media-type') ?? ''
-    const contentLength = Number(contentLengthHeader)
+    const canonicalContentLength = /^(?:0|[1-9][0-9]*)$/.test(contentLengthHeader ?? '')
+    const contentLength = canonicalContentLength ? Number(contentLengthHeader) : Number.NaN
     if (
       contentType.toLowerCase() !== 'application/octet-stream' ||
       !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(filename) ||

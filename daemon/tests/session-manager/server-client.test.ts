@@ -441,6 +441,61 @@ describe('SessionServerClient attachment download', () => {
     )
   })
 
+  it.each([
+    '0x5',
+    '1e3',
+    '+5',
+  ])('rejects non-canonical Content-Length %j', async (contentLength) => {
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 'c1',
+      fetch: async () =>
+        new Response('hello', {
+          status: 200,
+          headers: {
+            'content-type': 'application/octet-stream',
+            'content-length': contentLength,
+            'x-attachment-filename': 'note.txt',
+            'x-attachment-media-type': 'text/plain',
+          },
+        }),
+    })
+    await expect(client.downloadAttachment('s1', 'attachment://20260813/note.txt')).rejects.toThrow(
+      'Invalid attachment download response',
+    )
+  })
+
+  it('rejects whitespace-wrapped Content-Length before numeric conversion', async () => {
+    const body = new Response('hello').body
+    const response = {
+      ok: true,
+      status: 200,
+      body,
+      headers: {
+        get(name: string) {
+          return (
+            (
+              {
+                'content-type': 'application/octet-stream',
+                'content-length': ' 5 ',
+                'x-attachment-filename': 'note.txt',
+                'x-attachment-media-type': 'text/plain',
+              } as Record<string, string>
+            )[name.toLowerCase()] ?? null
+          )
+        },
+      },
+    } as Response
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 'c1',
+      fetch: async () => response,
+    })
+    await expect(client.downloadAttachment('s1', 'attachment://20260813/note.txt')).rejects.toThrow(
+      'Invalid attachment download response',
+    )
+  })
+
   it('rejects a structured Server error without treating it as binary', async () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
