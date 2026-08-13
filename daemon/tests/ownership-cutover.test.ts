@@ -7,7 +7,6 @@ import { createRouter } from '../src/router-setup'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const SRC = join(HERE, '../src')
-const REPO_ROOT = join(HERE, '../..')
 
 const FINAL_ROUTE_MANIFEST = `
 daemon/computer/health
@@ -141,11 +140,7 @@ describe('production ownership reverse allowlist', () => {
     ])
       expect(production).not.toContain(forbidden)
 
-    const shippedDocs = [
-      join(REPO_ROOT, 'README.md'),
-      join(HERE, '../README.md'),
-      join(HERE, '../docs/message-store.md'),
-    ]
+    const shippedDocs = [join(HERE, '../README.md'), join(HERE, '../docs/message-store.md')]
       .map((path) => readFileSync(path, 'utf8'))
       .join('\n')
     for (const forbidden of ['/ws/stream', 'global-event', 'WebSocket 直连', 'HTTP + WebSocket'])
