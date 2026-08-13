@@ -585,3 +585,152 @@ it('rejects cleanup when different textual Git bindings resolve to the same acti
   expect(await stat(store)).toBeDefined()
   expect(await stat(join(actual, 'src'))).toBeDefined()
 })
+
+it('blocks new HTTP message readers and streams while cleanup owns the Session reservation', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'session-cleanup-reader-reservation-'))
+  dirs.push(root)
+  const store = join(root, 's1.sqlite')
+  const writer = new SessionMessageWriter('s1', store)
+  writer.close()
+  let enterContext!: () => void
+  let releaseContext!: () => void
+  const contextEntered = new Promise<void>((resolve) => {
+    enterContext = resolve
+  })
+  const contextGate = new Promise<void>((resolve) => {
+    releaseContext = resolve
+  })
+  const { SessionManager } = await import('../../src/session-manager/session-manager')
+  const manager = new SessionManager({
+    prepare: vi.fn(),
+    resolveMessageStorePath: async () => store,
+    resolveCleanupAssets: async () => {
+      enterContext()
+      await contextGate
+      return {
+        managedRoot: root,
+        storePath: store,
+        wrapperPath: join(root, 'wrapper'),
+        workdirReferencePath: join(root, 'workdir'),
+        workdirDeletePath: join(root, 'workdir'),
+        eventCachePath: join(root, 'cache'),
+        materializationPath: join(root, 'materialized'),
+      }
+    },
+  })
+  const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+  const app = buildApp({
+    registry,
+    router: createRouter({ sessionManager: manager }),
+    sessionManager: manager,
+    pkg: { version: 'test', dependencies: {} },
+  })
+  const transport = new DaemonTransport({ host: '127.0.0.1', port: 0, app, registry })
+  transports.push(transport)
+  const port = (await transport.start()).port
+  const cleanup = post(port, 'daemon/session/cleanup', { session_id: 's1' })
+  await contextEntered
+
+  await expect(post(port, 'daemon/session/messages', { session_id: 's1' })).resolves.toMatchObject({
+    status: 409,
+    body: { code: 'SessionUnavailable' },
+  })
+  const blockedStream = await fetch(`http://127.0.0.1:${port}/api/daemon/session/messages-stream`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
+    body: JSON.stringify({ session_id: 's1', after_seq: 0 }),
+  })
+  expect(blockedStream.status).toBe(409)
+  await expect(blockedStream.json()).resolves.toMatchObject({ code: 'SessionUnavailable' })
+  expect(await stat(store)).toBeDefined()
+  releaseContext()
+  await expect(cleanup).resolves.toEqual({ status: 200, body: { status: 'cleaned' } })
+})
+
+it('rejects cleanup while an HTTP message reader or SSE stream holds the Store', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'session-cleanup-active-reader-'))
+  dirs.push(root)
+  const store = join(root, 's1.sqlite')
+  const writer = new SessionMessageWriter('s1', store)
+  writer.append(
+    { runtimeType: 'claude', kind: 'raw', contentType: 'user_prompt', refSeq: null, content: '{}' },
+    [
+      {
+        runtimeType: 'claude',
+        kind: 'normalized',
+        contentType: 'user_prompt',
+        refSeq: null,
+        content: '{"text":"one"}',
+      },
+    ],
+  )
+  let enterRead!: () => void
+  let releaseRead!: () => void
+  const readEntered = new Promise<void>((resolve) => {
+    enterRead = resolve
+  })
+  const readGate = new Promise<void>((resolve) => {
+    releaseRead = resolve
+  })
+  let firstResolve = true
+  const buffer = new (await import('../../src/session/buffer')).SessionStreamBuffer('s1')
+  const { SessionManager } = await import('../../src/session-manager/session-manager')
+  const assets = {
+    managedRoot: root,
+    storePath: store,
+    wrapperPath: join(root, 'wrapper'),
+    workdirReferencePath: join(root, 'workdir'),
+    workdirDeletePath: join(root, 'workdir'),
+    eventCachePath: join(root, 'cache'),
+    materializationPath: join(root, 'materialized'),
+  }
+  const manager = new SessionManager({
+    prepare: vi.fn(),
+    resolveMessageStorePath: async () => {
+      if (firstResolve) {
+        firstResolve = false
+        enterRead()
+        await readGate
+      }
+      return store
+    },
+    resolveLiveBuffer: () => buffer,
+    resolveCleanupAssets: async () => assets,
+  })
+  const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+  const app = buildApp({
+    registry,
+    router: createRouter({ sessionManager: manager }),
+    sessionManager: manager,
+    pkg: { version: 'test', dependencies: {} },
+  })
+  const transport = new DaemonTransport({ host: '127.0.0.1', port: 0, app, registry })
+  transports.push(transport)
+  const port = (await transport.start()).port
+  const read = post(port, 'daemon/session/messages', { session_id: 's1' })
+  await readEntered
+  await expect(post(port, 'daemon/session/cleanup', { session_id: 's1' })).resolves.toMatchObject({
+    status: 409,
+    body: { code: 'SessionUnavailable' },
+  })
+  releaseRead()
+  await expect(read).resolves.toMatchObject({ status: 200 })
+
+  const abort = new AbortController()
+  const stream = await fetch(`http://127.0.0.1:${port}/api/daemon/session/messages-stream`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
+    body: JSON.stringify({ session_id: 's1', after_seq: 0 }),
+    signal: abort.signal,
+  })
+  expect(stream.status).toBe(200)
+  expect(buffer.listenerCount).toBe(1)
+  await expect(post(port, 'daemon/session/cleanup', { session_id: 's1' })).resolves.toMatchObject({
+    status: 409,
+    body: { code: 'SessionUnavailable' },
+  })
+  expect(await stat(store)).toBeDefined()
+  abort.abort()
+  await stream.body?.cancel().catch(() => undefined)
+  writer.close()
+})

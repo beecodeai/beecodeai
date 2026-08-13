@@ -70,6 +70,7 @@ function isPathWithin(root: string, candidate: string): boolean {
 export class SessionManager {
   private readonly entries = new Map<string, SessionEntry>()
   private readonly cleanupReservations = new Set<string>()
+  private readonly messageUsers = new Map<string, number>()
   private readonly prepare: SessionManagerOptions['prepare']
   private readonly now: () => number
   private accepting = true
@@ -129,6 +130,20 @@ export class SessionManager {
     return { status: 'accepted', last_status: 'preparing' }
   }
 
+  private acquireMessageUser(sessionId: string): () => void {
+    if (this.cleanupReservations.has(sessionId))
+      throw new RpcError('SessionUnavailable', `Session ${sessionId} is being cleaned`)
+    this.messageUsers.set(sessionId, (this.messageUsers.get(sessionId) ?? 0) + 1)
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      const remaining = (this.messageUsers.get(sessionId) ?? 1) - 1
+      if (remaining === 0) this.messageUsers.delete(sessionId)
+      else this.messageUsers.set(sessionId, remaining)
+    }
+  }
+
   async cleanup(sessionId: string): Promise<{ status: 'cleaned' }> {
     const targetEntry = this.entries.get(sessionId)
     if (
@@ -139,6 +154,8 @@ export class SessionManager {
     const buffer = this.resolveLiveBuffer?.(sessionId)
     if (buffer && buffer.listenerCount > 0)
       throw new RpcError('SessionUnavailable', `Session ${sessionId} still has active streams`)
+    if ((this.messageUsers.get(sessionId) ?? 0) > 0)
+      throw new RpcError('SessionUnavailable', `Session ${sessionId} still has active readers`)
     if (!this.resolveCleanupAssets)
       throw new RpcError('SessionNotFound', `Session ${sessionId} is not available`)
     this.cleanupReservations.add(sessionId)
@@ -181,42 +198,49 @@ export class SessionManager {
     before_seq?: number
     limit: number
   }): Promise<{ events: unknown[]; next_cursor: number; has_more: boolean }> {
-    if (!this.resolveMessageStorePath)
-      throw new RpcError('SessionNotFound', `Session ${params.session_id} is not available`)
-    const entry = this.entries.get(params.session_id)
-    const relationship = entry
-      ? { session_id: entry.session_id, task_id: entry.task_id, agent_id: entry.agent_id }
-      : undefined
-    const path = await this.resolveMessageStorePath(params.session_id, relationship)
-    if (!existsSync(path))
-      throw new RpcError('MessageStoreNotFound', `Message Store not found: ${params.session_id}`)
-    let reader: SessionMessageReader
+    const releaseMessageUser = this.acquireMessageUser(params.session_id)
     try {
-      reader = new SessionMessageReader(params.session_id, path)
-    } catch (error) {
-      throw new RpcError('InternalError', `Failed to open Message Store: ${String(error)}`)
-    }
-    try {
-      const page = reader.listNormalizedRange({
-        afterSeq: params.after_seq,
-        beforeSeq: params.before_seq,
-        limit: params.limit,
-      })
-      const events = page.messages.map((message) => {
-        const event = sequencedEventToStreamEvent(normalizedSessionMessageToSequencedEvent(message))
-        if (!event) throw new Error(`normalized message ${message.seq} has no StreamEvent`)
-        return event
-      })
-      return {
-        events,
-        next_cursor: page.messages.at(-1)?.seq ?? params.after_seq,
-        has_more: page.hasMore,
+      if (!this.resolveMessageStorePath)
+        throw new RpcError('SessionNotFound', `Session ${params.session_id} is not available`)
+      const entry = this.entries.get(params.session_id)
+      const relationship = entry
+        ? { session_id: entry.session_id, task_id: entry.task_id, agent_id: entry.agent_id }
+        : undefined
+      const path = await this.resolveMessageStorePath(params.session_id, relationship)
+      if (!existsSync(path))
+        throw new RpcError('MessageStoreNotFound', `Message Store not found: ${params.session_id}`)
+      let reader: SessionMessageReader
+      try {
+        reader = new SessionMessageReader(params.session_id, path)
+      } catch (error) {
+        throw new RpcError('InternalError', `Failed to open Message Store: ${String(error)}`)
       }
-    } catch (error) {
-      if (error instanceof RpcError) throw error
-      throw new RpcError('InternalError', `Failed to read Message Store: ${String(error)}`)
+      try {
+        const page = reader.listNormalizedRange({
+          afterSeq: params.after_seq,
+          beforeSeq: params.before_seq,
+          limit: params.limit,
+        })
+        const events = page.messages.map((message) => {
+          const event = sequencedEventToStreamEvent(
+            normalizedSessionMessageToSequencedEvent(message),
+          )
+          if (!event) throw new Error(`normalized message ${message.seq} has no StreamEvent`)
+          return event
+        })
+        return {
+          events,
+          next_cursor: page.messages.at(-1)?.seq ?? params.after_seq,
+          has_more: page.hasMore,
+        }
+      } catch (error) {
+        if (error instanceof RpcError) throw error
+        throw new RpcError('InternalError', `Failed to read Message Store: ${String(error)}`)
+      } finally {
+        reader.close()
+      }
     } finally {
-      reader.close()
+      releaseMessageUser()
     }
   }
 
@@ -224,20 +248,32 @@ export class SessionManager {
     events: AsyncIterable<StreamEvent>
     close(): void
   }> {
-    if (!this.resolveMessageStorePath)
+    const releaseMessageUser = this.acquireMessageUser(params.session_id)
+    if (!this.resolveMessageStorePath) {
+      releaseMessageUser()
       throw new RpcError('SessionNotFound', `Session ${params.session_id} is not available`)
+    }
     const entry = this.entries.get(params.session_id)
     const relationship = entry
       ? { session_id: entry.session_id, task_id: entry.task_id, agent_id: entry.agent_id }
       : undefined
-    const path = await this.resolveMessageStorePath(params.session_id, relationship)
-    if (!existsSync(path))
+    let path: string
+    try {
+      path = await this.resolveMessageStorePath(params.session_id, relationship)
+    } catch (error) {
+      releaseMessageUser()
+      throw error
+    }
+    if (!existsSync(path)) {
+      releaseMessageUser()
       throw new RpcError('MessageStoreNotFound', `Message Store not found: ${params.session_id}`)
+    }
 
     let reader: SessionMessageReader
     try {
       reader = new SessionMessageReader(params.session_id, path)
     } catch (error) {
+      releaseMessageUser()
       throw new RpcError('InternalError', `Failed to open Message Store: ${String(error)}`)
     }
 
@@ -278,6 +314,7 @@ export class SessionManager {
       closed = true
       buffer?.removeListener(listener)
       reader.close()
+      releaseMessageUser()
       for (const waiter of waiters.splice(0)) waiter({ done: true, value: undefined })
     }
 
