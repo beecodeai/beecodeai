@@ -1,59 +1,55 @@
-# 艺爪编程 (beecodeai)
+# 艺爪编程 (BeeCodeAI)
 
-- 📝 [AI 编程控制系统 — 设计思路与实践](https://code.ezboti.com/notes/ai-coding-control-system)
-- 🎬 [BeeCodeAI 演示视频](https://code.ezboti.com/2026-06-27/beecodeai-intro.mp4)
+BeeCodeAI 是多 Computer 的 AI 编程控制系统：APP 与 Agent CLI 连接中心 Server，Server 持有 Computer、Agent、Repo、Task、Event、Session 等产品事实；每台 Computer 上的 Daemon 只负责本机 workdir、Runtime Worker、资源与 Message Store 执行。
 
-**指挥你的 AI 编程团队**：在手机上随时随地跟电脑上的 AI Agent 沟通。
-
-- 手机上就能看到你的 AI Agent 在干活、发指令
-- 不需要服务器，不需要云账号，数据不出你的设备
-
-
-## 架构
-
-手机 APP 通过局域网 WebSocket 直连电脑上的 daemon，由 daemon 驱动本地的 Claude Code Agent。
-
-```
-手机 APP  ──(局域网 IP + 端口 / WebSocket 直连)──▶  daemon (电脑上)
-                                                    · AI Agent (Claude Code)
-                                                    · 文件系统 / 命令执行 / 终端
+```text
+APP ──HTTP / product event relay──▶ Server ──POST /api/daemon/*──▶ Daemon
+Agent CLI ──中心业务命令──────────▶ Server
+Agent CLI ──本机执行命令────────────────────────────────────────▶ Daemon
+Daemon ──register / context / catch-up / attachment────────────▶ Server
+Runtime Worker ──loopback callback─────────────────────────────▶ Daemon
 ```
 
+Daemon 不代理中心业务 API，不保存第二份产品事实，也不提供 APP 事件长连接。Session Message 由 Server 通过 Daemon HTTP page / POST SSE relay。
 
 ## 仓库结构
 
-这是一个 monorepo，包含两个独立可构建的组件：
+| 组件 | 定位 | 说明 |
+|---|---|---|
+| [`daemon`](./daemon) | Computer 本机执行服务 | TypeScript、Hono、SQLite、managed Runtime Worker |
+| [`webapp`](./webapp) | 手机客户端 | React 19、Capacitor；产品请求连接 Server |
+| `docs/proposals/` | 架构与实施提案 | 多 Computer 唯一架构依据见 `beecodeai-web_165.md` |
 
-| 组件 | 定位 | 技术 | 说明 |
-|------|------|------|------|
-| [`daemon`](./daemon) | 设备端守护进程 | TypeScript + Hono + claude-agent-sdk + SQLite | 在电脑上运行，驱动 AI Agent，对外提供 HTTP + WebSocket API |
-| [`webapp`](./webapp) | 手机客户端 | React 19 + Capacitor + WebSocket | 打包成 Android APK，通过局域网连接 daemon |
+## Daemon 开发
 
-各组件的安装、开发、构建、部署说明见各自目录下的 README。
-架构决策记录见 [docs/architecture-decisions.md](./docs/architecture-decisions.md)。
-
-
-## 快速开始
-
-需要 Node.js 24+。分别进入对应目录安装依赖并开发：
+需要 Node.js 24：
 
 ```bash
-# daemon（默认监听 0.0.0.0:9628）
 cd daemon
 npm ci
 npm run dev
+```
 
-# webapp
+生产构建与质量门禁：
+
+```bash
+npm run build
+npm test
+npm run test:all
+npm run lint
+npm run typecheck
+npm run db:check
+```
+
+Daemon 的安装、Computer 配置、最终 route allowlist、HTTP/SSE Message 与 checkpoint 说明见 [`daemon/README.md`](./daemon/README.md)。
+
+## Webapp 开发
+
+```bash
 cd webapp
 npm install --include=dev
 npm run dev
 ```
-
-
-## 下载 APK
-
-不想自己打包，可直接从 [GitHub Releases](https://github.com/beecodeai/beecodeai/releases) 下载预编译的 Android APK；打包与安装说明见 [`webapp/README.md`](./webapp/README.md)。
-
 
 ## License
 

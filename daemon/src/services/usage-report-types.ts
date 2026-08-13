@@ -1,6 +1,20 @@
-import type { AgentRow } from '../db/agents'
-import type { SessionRow } from '../db/sessions'
-import type { TaskRow } from '../db/tasks'
+export interface LocalUsageSession {
+  id: string
+  runtime_session_id?: string | null
+  task_id: string
+  agent_id: string
+  runtime_type: string
+}
+
+export interface UsageTask {
+  id: string
+  title: string
+}
+
+export interface UsageAgent {
+  id: string
+  display_name: string
+}
 
 export type UsageSource = 'claude' | 'codex'
 export type UsageReportKind = 'daily' | 'session'
@@ -73,8 +87,8 @@ export interface GenerateUsageParams {
 
 export interface GenerateUsageDependencies {
   runCommand: UsageCommandRunner
-  sessions: SessionRow[]
-  tasks: TaskRow[]
-  agents: AgentRow[]
+  sessions: LocalUsageSession[]
+  tasks: UsageTask[]
+  agents: UsageAgent[]
   ccusageVersion?: string
 }

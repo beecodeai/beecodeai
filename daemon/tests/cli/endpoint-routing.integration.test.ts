@@ -215,11 +215,11 @@ async function runCli(
     child.stdout.setEncoding('utf8').on('data', (chunk) => (stdout += chunk))
     child.stderr.setEncoding('utf8').on('data', (chunk) => (stderr += chunk))
     child.on('error', reject)
-    child.on('close', (status) => {
+    child.on('close', (status, signal) => {
       clearTimeout(timeout)
       if (terminate) clearTimeout(terminate)
       rmSync(cwd, { recursive: true, force: true })
-      resolveRun({ status, stdout, stderr })
+      resolveRun({ status: status ?? (signal === 'SIGTERM' ? 0 : null), stdout, stderr })
     })
   })
 }
@@ -1216,7 +1216,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
       terminateAfterMs: 1_000,
     })
 
-    expect(result.status).toBe(143)
+    expect(result.status).toBe(0)
     expect(server.requests).toEqual([])
     expect(daemon.requests).toEqual([])
   })

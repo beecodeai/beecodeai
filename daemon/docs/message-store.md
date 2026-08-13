@@ -13,7 +13,7 @@ only after that identity check; a concurrent handoff attempt fails closed.
 
 `SessionMessageReader` opens SQLite with `readonly: true` and `fileMustExist`.
 It never creates directories, tables, migrations, or PRAGMA state. Projectors,
-history pagination, and WebSocket replay use readers only. A writer closes its
+HTTP history pagination and SSE replay use readers only. A writer closes its
 SQLite connection before releasing its lease, which is the handoff barrier for
 a future Worker terminal write.
 

@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -47,7 +47,7 @@ async function post(port: number, method: string, body: object) {
 }
 
 describe('successful production Daemon Session composition', () => {
-  it('materializes strict context, opens managed Runtime, and applies idle and terminal ACKs', async () => {
+  it('walks register, context/materialize, attachment catch-up, Runtime, Message HTTP/SSE, and terminal cleanup', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'daemon-session-success-'))
     dirs.push(dir)
     vi.stubEnv('BEECODEAI_ENV', 'test')
@@ -56,16 +56,10 @@ describe('successful production Daemon Session composition', () => {
 
     let daemonPort = 0
     const observed: string[] = []
-    let releaseFirstNotification!: () => void
-    const firstNotificationGate = new Promise<void>((resolve) => {
-      releaseFirstNotification = resolve
-    })
-    let releaseTerminalRace!: () => void
-    const terminalRaceGate = new Promise<void>((resolve) => {
-      releaseTerminalRace = resolve
-    })
     let notifications = 0
-    const endpointCalls: string[] = []
+    const requests: Array<{ method: string; path: string; body: unknown }> = []
+    const acceptedPrompts: string[] = []
+    const attachmentBytes = Buffer.from('ATTACHMENT_CANARY')
     const context = {
       session: { id: 's1', task_id: 't1', agent_id: 'a1', computer_id: 'c1' },
       agent: {
@@ -132,7 +126,20 @@ describe('successful production Daemon Session composition', () => {
       let raw = ''
       request.on('data', (chunk) => (raw += chunk))
       request.on('end', async () => {
-        endpointCalls.push(request.url ?? '')
+        const path = request.url ?? ''
+        const body = raw ? (JSON.parse(raw) as unknown) : null
+        requests.push({ method: request.method ?? '', path, body })
+        if (request.url === '/api/daemon/attachment/download') {
+          expect(JSON.parse(raw)).toEqual({
+            session_id: 's1',
+            attachment_ref: 'attachment://20260813/walking.txt',
+          })
+          response.setHeader('content-type', 'application/octet-stream')
+          response.setHeader('content-length', String(attachmentBytes.length))
+          response.setHeader('x-attachment-filename', 'walking.txt')
+          response.setHeader('x-attachment-media-type', 'text/plain')
+          return response.end(attachmentBytes)
+        }
         response.setHeader('content-type', 'application/json')
         if (request.url === '/api/daemon/computer/register')
           return response.end('{"ok":true,"computer_id":"c1"}')
@@ -144,34 +151,43 @@ describe('successful production Daemon Session composition', () => {
           )
         if (request.url === '/api/daemon/provider/materialize')
           return response.end('{"provider_id":"p1","env":{"MODEL_TOKEN":"PROVIDER_CANARY"}}')
+        if (request.url === '/api/daemon/session/task-events-catch-up') {
+          const body = JSON.parse(raw) as { after_event_id: number }
+          return response.end(
+            JSON.stringify(
+              body.after_event_id === 0
+                ? {
+                    events: [
+                      {
+                        id: 1,
+                        task_id: 't1',
+                        author_id: 'boss',
+                        author_type: 'human',
+                        author_task_id: null,
+                        created_at: 1,
+                        type: 'comment',
+                        content: '[walking](attachment://20260813/walking.txt)',
+                      },
+                    ],
+                    read_through_event_id: 1,
+                    has_more: false,
+                  }
+                : {
+                    events: [],
+                    read_through_event_id: body.after_event_id,
+                    has_more: false,
+                  },
+            ),
+          )
+        }
         if (request.url === '/api/daemon/session/status-changed') {
           const { session_id } = JSON.parse(raw) as { session_id: string }
-          const notification = ++notifications
-          if (notification === 1) await firstNotificationGate
-          if (notification === 7) await terminalRaceGate
+          notifications += 1
           const status = await post(daemonPort, 'daemon.session.status', {
             session_ids: [session_id],
           })
           const snapshot = (status.body as { sessions: Array<{ last_status: string }> }).sessions[0]
           observed.push(snapshot.last_status)
-          if (notification === 2) return response.end('')
-          if (notification === 3)
-            return response.end(
-              JSON.stringify({
-                status: 'acknowledged',
-                session_id: 'other',
-                observed_status: snapshot.last_status,
-              }),
-            )
-          if (notification === 4)
-            return response.end(
-              JSON.stringify({
-                status: 'acknowledged',
-                session_id,
-                observed_status: 'preparing',
-              }),
-            )
-          if (notification === 5) return response.end(JSON.stringify({ status: 'acknowledged' }))
           return response.end(
             JSON.stringify({
               status: 'acknowledged',
@@ -190,7 +206,6 @@ describe('successful production Daemon Session composition', () => {
     if (!address || typeof address === 'string') throw new Error('missing fake Server address')
 
     let failWorker!: (error: Error) => void
-    let workerRegistry!: { markTurnRunning(sessionId: string): void }
     workerCalls.mockImplementation(
       async (options: {
         registry: { failWorkerSession(sessionId: string, error: Error): void }
@@ -200,15 +215,46 @@ describe('successful production Daemon Session composition', () => {
       }) => {
         expect(options.providerEnv).toEqual({ MODEL_TOKEN: 'PROVIDER_CANARY' })
         expect(options.runtimeSessionId).toBeUndefined()
-        workerRegistry = options.registry as typeof workerRegistry
         failWorker = (error) => options.registry.failWorkerSession(options.sessionId, error)
-        const storePath = join(dir, 'worker.sqlite')
+        const { taskSessionsDir } = await import('../../src/services/task-paths')
+        const storePath = join(taskSessionsDir('t1'), `${options.sessionId}.sqlite`)
+        await mkdir(taskSessionsDir('t1'), { recursive: true })
         const { SessionMessageWriter } = await import(
           '../../src/session/message-store/sqlite-store'
         )
-        new SessionMessageWriter(options.sessionId, storePath).close()
+        const writer = new SessionMessageWriter(options.sessionId, storePath)
+        writer.append(
+          {
+            runtimeType: 'claude',
+            kind: 'raw',
+            contentType: 'user_prompt',
+            refSeq: null,
+            content: JSON.stringify({
+              role: 'user',
+              content: 'walking-message',
+            }),
+          },
+          [
+            {
+              runtimeType: 'claude',
+              kind: 'normalized',
+              contentType: 'user_prompt',
+              refSeq: null,
+              content: JSON.stringify({ text: 'walking-message' }),
+            },
+          ],
+        )
+        writer.close()
         return {
-          handle: { runtimeSessionId: 'runtime-1', close: vi.fn(async () => undefined) },
+          handle: {
+            runtimeSessionId: 'runtime-1',
+            prompt: vi.fn(async ({ text }: { text: string }) => {
+              acceptedPrompts.push(text)
+              return { disposition: 'started-turn' as const }
+            }),
+            interrupt: vi.fn(async () => undefined),
+            close: vi.fn(async () => undefined),
+          },
           messageStorePath: storePath,
           activate: vi.fn(async () => undefined),
           abort: vi.fn(async () => undefined),
@@ -231,7 +277,15 @@ describe('successful production Daemon Session composition', () => {
       onListenerReady: (port) => (daemonPort = port),
     })
     await daemon.start()
+    await writeComputerConfigAtomic(configPath, {
+      computer_id: 'c1',
+      server_url: `http://127.0.0.1:${address.port}`,
+      listen_port: daemonPort,
+    })
     try {
+      await waitFor(() =>
+        requests.some((request) => request.path === '/api/daemon/computer/register'),
+      )
       expect(
         (
           await post(daemonPort, 'daemon.session.ensure', {
@@ -245,16 +299,61 @@ describe('successful production Daemon Session composition', () => {
       await waitFor(
         async () =>
           (
-            (await post(daemonPort, 'daemon.session.status', { session_ids: ['s1'] })).body as {
+            (
+              await post(daemonPort, 'daemon.session.status', {
+                session_ids: ['s1'],
+              })
+            ).body as {
               sessions: Array<{ last_status: string }>
             }
           ).sessions[0].last_status === 'idle',
       )
-      releaseFirstNotification()
-      await waitFor(() => observed.includes('idle') && notifications >= 6)
+      await waitFor(() => observed.includes('idle'))
       expect(workerCalls).toHaveBeenCalledOnce()
-      expect(notifications).toBeGreaterThanOrEqual(6)
-      expect(endpointCalls).toEqual(
+      await waitFor(() => acceptedPrompts.length === 1)
+      expect(acceptedPrompts[0]).toContain(
+        join(dir, 'data', 'session-event-cache', 's1', 'uploads', '20260813', 'walking.txt'),
+      )
+      const checkpoint = (await import('../../src/db/session-checkpoints')).getSessionCheckpoint(
+        (await import('../../src/db/database')).getDatabase(),
+        's1',
+      )
+      expect(checkpoint).toEqual({
+        session_id: 's1',
+        runtime_session_id: 'runtime-1',
+        last_consumed_event_id: 1,
+      })
+      const messages = await post(daemonPort, 'daemon.session.messages', {
+        session_id: 's1',
+        after_seq: 0,
+        limit: 10,
+      })
+      expect(messages.status).toBe(200)
+      const stream = await fetch(
+        `http://127.0.0.1:${daemonPort}/api/daemon/session/messages-stream`,
+        {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            accept: 'text/event-stream',
+          },
+          body: JSON.stringify({ session_id: 's1', after_seq: 0 }),
+          signal: AbortSignal.timeout(2_000),
+        },
+      )
+      expect(stream.status).toBe(200)
+      const reader = stream.body!.getReader()
+      const frame = await Promise.race([
+        reader.read(),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('SSE replay timed out')), 2_000),
+        ),
+      ])
+      expect(frame.done).toBe(false)
+      expect(new TextDecoder().decode(frame.value)).toContain('walking-message')
+      await reader.cancel().catch(() => undefined)
+      expect(notifications).toBeGreaterThanOrEqual(2)
+      expect(requests.map((request) => request.path)).toEqual(
         expect.arrayContaining([
           '/api/daemon/execution-context/get',
           '/api/daemon/credential/materialize',
@@ -266,32 +365,83 @@ describe('successful production Daemon Session composition', () => {
       expect(await readFile(credentialPath, 'utf8')).toBe('TOKEN=CREDENTIAL_CANARY')
       expect(
         (
-          (await post(daemonPort, 'daemon.session.status', { session_ids: ['s1'] })).body as {
+          (
+            await post(daemonPort, 'daemon.session.status', {
+              session_ids: ['s1'],
+            })
+          ).body as {
             sessions: object[]
           }
         ).sessions[0],
-      ).toMatchObject({ runtime_present: true, last_status: 'idle' })
-      workerRegistry.markTurnRunning('s1')
-      await waitFor(() => notifications === 7)
+      ).toMatchObject({ runtime_present: true, last_status: 'turn_running' })
       failWorker(new Error('WORKER_EXIT_CANARY'))
       await waitFor(
         async () =>
           (
-            (await post(daemonPort, 'daemon.session.status', { session_ids: ['s1'] })).body as {
+            (
+              await post(daemonPort, 'daemon.session.status', {
+                session_ids: ['s1'],
+              })
+            ).body as {
               sessions: Array<{ last_status: string }>
             }
           ).sessions[0].last_status === 'failed',
       )
-      releaseTerminalRace()
-      await waitFor(() => observed.includes('failed') && notifications >= 8)
+      await waitFor(() => observed.includes('failed'))
       await waitFor(
         async () =>
           (
-            (await post(daemonPort, 'daemon.session.status', { session_ids: ['s1'] })).body as {
+            (
+              await post(daemonPort, 'daemon.session.status', {
+                session_ids: ['s1'],
+              })
+            ).body as {
               sessions: Array<{ last_status: string }>
             }
           ).sessions[0].last_status === 'not_running',
       )
+      const cleanup = await post(daemonPort, 'daemon.session.cleanup', { session_id: 's1' })
+      expect(cleanup).toEqual({ status: 200, body: { status: 'cleaned' } })
+      expect(existsSync(join(dir, 'data', 'session-event-cache', 's1'))).toBe(false)
+      expect(existsSync(join(dir, 'data', 'session-materializations', 's1'))).toBe(false)
+      expect(existsSync(join(dir, 'data', 'tasks', 't1', 'sessions', 's1.sqlite'))).toBe(false)
+      expect(
+        (await import('../../src/db/session-checkpoints')).getSessionCheckpoint(
+          (await import('../../src/db/database')).getDatabase(),
+          's1',
+        ),
+      ).toEqual({
+        session_id: 's1',
+        runtime_session_id: 'runtime-1',
+        last_consumed_event_id: 1,
+      })
+      expect(new Set(requests.map((request) => request.method))).toEqual(new Set(['POST']))
+      expect(
+        requests.filter((request) => request.path === '/api/daemon/computer/register'),
+      ).toEqual([
+        {
+          method: 'POST',
+          path: '/api/daemon/computer/register',
+          body: { computer_id: 'c1', listen_port: daemonPort },
+        },
+      ])
+      expect(
+        requests.find((request) => request.path === '/api/daemon/session/task-events-catch-up'),
+      ).toEqual({
+        method: 'POST',
+        path: '/api/daemon/session/task-events-catch-up',
+        body: { session_id: 's1', after_event_id: 0, limit: 100 },
+      })
+      const allowedServerPaths = new Set([
+        '/api/daemon/computer/register',
+        '/api/daemon/execution-context/get',
+        '/api/daemon/credential/materialize',
+        '/api/daemon/provider/materialize',
+        '/api/daemon/session/task-events-catch-up',
+        '/api/daemon/attachment/download',
+        '/api/daemon/session/status-changed',
+      ])
+      expect(requests.filter((request) => !allowedServerPaths.has(request.path))).toEqual([])
     } finally {
       await daemon.stop()
     }

@@ -64,7 +64,7 @@ export interface PullRequestCommandResult {
 export type PullRequestCommand = (
   tool: PullRequestCliTool,
   args: string[],
-  options?: { env?: NodeJS.ProcessEnv },
+  options?: { env?: NodeJS.ProcessEnv; cwd?: string },
 ) => Promise<PullRequestCommandResult>
 
 export interface PullRequestPlatformAdapter {

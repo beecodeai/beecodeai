@@ -296,28 +296,14 @@ export function formatTaskEvent(
   }
 }
 
-import { buildCredentialNodes, type CredentialContextMap } from './event-credential-context'
-import {
-  buildReferencedRepoNodes,
-  type ReferencedRepoContextMap,
-} from './event-referenced-repo-context'
-
 /** 合并一批事件为一个字符串（事件之间用空行分隔） */
 export function formatBatch(
   events: TaskEvent[],
   selfAgentId: string,
-  dsContexts?: CredentialContextMap,
-  repoContexts?: ReferencedRepoContextMap,
   isSoleAgent = false,
   attachmentPaths?: Readonly<Record<string, string>>,
 ): string {
   return events
-    .map((e) => {
-      const formatted = formatTaskEvent(e, selfAgentId, isSoleAgent, attachmentPaths)
-      const dsNodes = buildCredentialNodes(e, dsContexts)
-      const repoNodes = buildReferencedRepoNodes(e, repoContexts)
-      const extra = [dsNodes, repoNodes].filter(Boolean).join('\n')
-      return extra ? `${formatted}\n${extra}` : formatted
-    })
+    .map((event) => formatTaskEvent(event, selfAgentId, isSoleAgent, attachmentPaths))
     .join('\n\n')
 }

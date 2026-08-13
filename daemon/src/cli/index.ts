@@ -61,7 +61,7 @@ registerInternalCommands(program)
 
 // 默认行为：无参数时启动 daemon
 program.action(() => {
-  import('../index')
+  import('../index.js')
 })
 
 // 解析前设置全局选项

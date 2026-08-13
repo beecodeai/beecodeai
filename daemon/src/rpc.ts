@@ -15,7 +15,7 @@ export { ErrorCode, errorCodeToHttpStatus, RpcError } from './errors'
 
 /**
  * 所有 RPC handler 共享的运行时上下文。
- * 不包含 WebSocket 引用、不提供 sendResult/sendError。
+ * 不包含 transport 引用、不提供 response serialization。
  * 流式推送由 SessionStreamBuffer.addListener 触发。
  */
 export interface HandlerCtx {

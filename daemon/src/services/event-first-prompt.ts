@@ -8,40 +8,23 @@
  *
  * 从 event-formatter.ts 中拆出，减少单文件行数。
  */
-import type { TaskRow } from '../db/tasks'
 import type { TaskEvent } from '../schemas/task-events'
-import {
-  buildCredentialSection,
-  buildRepoCredentialSection,
-  type CredentialContextMap,
-} from './event-credential-context'
 import { formatBatch } from './event-formatter'
-import {
-  buildReferencedRepoSectionFromIds,
-  type ReferencedRepoContextMap,
-} from './event-referenced-repo-context'
 import { getEffectiveWorkflowStage } from './task-workflow'
 
 export interface FirstPromptContext {
-  task: Pick<TaskRow, 'id' | 'title'> &
-    Partial<
-      Pick<
-        TaskRow,
-        | 'workflow_stage'
-        | 'privileged_mode'
-        | 'is_recurring'
-        | 'recurrence_rule'
-        | 'description'
-        | 'executor_agent_id'
-        | 'reviewer_agent_id'
-      >
-    >
-  /** repo 关联的凭证 ID 列表（无需在任务中 @ 即默认可用） */
-  repoCredentialIds?: string[]
-  /** 任务级 credential ID 列表（从 markdown mention 投影到 tasks.credential_ids） */
-  taskCredentialIds?: string[]
-  /** 任务级 referenced repo ID 列表（从 markdown mention 投影到 tasks.referenced_repo_ids） */
-  taskReferencedRepoIds?: string[]
+  task: {
+    id: string
+    title: string
+    description?: string
+    workflow_stage?: string | null
+    privileged_mode?: boolean
+    is_recurring?: boolean
+    recurrence_rule?: string | null
+    executor_agent_id?: string | null
+    reviewer_agent_id?: string | null
+    agent_ids?: string[]
+  }
   /** 是否为恢复 session（SDK resume 已恢复完整对话历史）。true 时 consumeEvents 跳过 buildFirstPrompt */
   isResume?: boolean
 }
@@ -115,8 +98,6 @@ export function buildFirstPrompt(
   events: TaskEvent[],
   selfAgentId: string,
   ctx: FirstPromptContext,
-  dsContexts?: CredentialContextMap,
-  repoContexts?: ReferencedRepoContextMap,
   isSoleAgent = false,
   attachmentPaths?: Readonly<Record<string, string>>,
 ): string {
@@ -150,37 +131,6 @@ export function buildFirstPrompt(
   }
   const header = lines.join('\n')
 
-  // repo 关联凭证：与评论临时 @ 的 credential 节点格式一致，包裹在 <repo-credentials> 容器内
-  const repoDsSection = buildRepoCredentialSection(ctx.repoCredentialIds ?? [], task.id)
-  // 任务级 credential（从 markdown mention 投影），包裹在 <task-credentials> 内
-  const taskDsSection = buildCredentialSection(
-    ctx.taskCredentialIds ?? [],
-    task.id,
-    'task-credentials',
-  )
-
-  // 任务级 referenced repo（从 markdown mention 投影），用于首提示告知 Agent 可用代码库路径
-  const taskRefReposSection = buildReferencedRepoSectionFromIds(
-    ctx.taskReferencedRepoIds ?? [],
-    task.id,
-  )
-
-  const extraSections = [repoDsSection, taskDsSection, taskRefReposSection]
-    .filter(Boolean)
-    .join('\n')
-
-  const eventsText = formatBatch(
-    events,
-    selfAgentId,
-    dsContexts,
-    repoContexts,
-    isSoleAgent,
-    attachmentPaths,
-  )
-  if (eventsText) {
-    return extraSections
-      ? `${header}\n\n${extraSections}\n\n---\n\n${eventsText}`
-      : `${header}\n\n---\n\n${eventsText}`
-  }
-  return extraSections ? `${header}\n\n${extraSections}` : header
+  const eventsText = formatBatch(events, selfAgentId, isSoleAgent, attachmentPaths)
+  return eventsText ? `${header}\n\n---\n\n${eventsText}` : header
 }

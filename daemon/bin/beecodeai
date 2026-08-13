@@ -1,14 +1,7 @@
 #!/usr/bin/env bash
-# beecodeai CLI 包装脚本
-# 让 Agent 子进程能够直接调用 beecodeai 命令
-#
-# 直接调用项目内 .bin/tsx 而非 `node --import tsx`：
-# 后者用 bare specifier `tsx`，Node.js 从 CWD 向上查找 node_modules，
-# agent 子进程 CWD 是 workdir（~/.beecodeai/workdirs/...），找不到 tsx 会报错。
-
-# 解析 symlink 得到实际脚本路径（支持 beecodeai-example 等软链接别名）
+# BeeCodeAI production CLI/Daemon launcher. The build emits Node-loadable ESM;
+# no TypeScript runtime loader or source-tree fallback is permitted.
+set -euo pipefail
 _SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
-SCRIPT_DIR="$(cd "$(dirname "$_SCRIPT_PATH")" && pwd)"
-PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
-
-exec "$PROJECT_DIR/node_modules/.bin/tsx" "$PROJECT_DIR/src/cli/index.ts" "$@"
+PROJECT_DIR="$(dirname "$(dirname "$_SCRIPT_PATH")")"
+exec "${NODE:-$(command -v node)}" "$PROJECT_DIR/dist/cli/index.js" "$@"

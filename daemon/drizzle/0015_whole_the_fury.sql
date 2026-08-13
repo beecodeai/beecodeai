@@ -1,1 +1,0 @@
-ALTER TABLE `tasks` ADD `paused_agent_ids` text DEFAULT '[]' NOT NULL;

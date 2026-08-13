@@ -1,7 +1,4 @@
 import { cpus } from 'node:os'
-import { getAgent } from '../db/agents'
-import { getDatabase } from '../db/database'
-import { closeSession, getSession, updateEndedReason } from '../db/sessions'
 import {
   getCpuSustainedWindowMs,
   getDaemonCpuQuotaPercent,
@@ -18,8 +15,6 @@ import {
   getStallDetectorSpamHotWindowMs,
   getStallDetectorSpamRateThreshold,
 } from '../env-config'
-import { broadcastSessionUpdated } from '../handlers/broadcast'
-import { handleTaskEvent } from '../handlers/task-event'
 import { CircuitBreakerCoordinator } from '../resources/coordinator'
 import type { ResourceGuard } from '../resources/resource-guard'
 import { getResourceGuard } from '../resources/resource-guard-singleton'
@@ -29,7 +24,6 @@ import { StallDetector } from '../resources/stall-detector'
 import { registerManagedRuntimeMetadata } from '../runtime/managed-runtime-registration'
 import { getRuntimeManager } from '../runtime/manager'
 import { setRuntimeWorkerDaemonBaseUrl } from '../runtime/worker/runtime-worker-factory'
-import { toSessionRowOut } from '../services/session-status'
 import type { SessionRegistry, SessionRegistryOptions } from '../session/registry'
 import { initRegistry } from '../session/registry-instance'
 
@@ -43,43 +37,15 @@ export class DaemonRuntimeHost {
     const registryOpts: SessionRegistryOptions = {}
     if (idleTimeoutMs !== undefined) registryOpts.idleTimeoutMs = idleTimeoutMs
     registryOpts.onSessionDead = (sessionId, error) => {
-      try {
-        const db = getDatabase()
-        const updated = closeSession(db, sessionId)
-        if (updated) {
-          updateEndedReason(db, sessionId, 'failed')
-          broadcastSessionUpdated(
-            toSessionRowOut(this.registry, { ...updated, ended_reason: 'failed' }),
-          )
-        }
-        console.log(`[daemon] session ${sessionId} closed in DB after SDK death: ${error.message}`)
-      } catch (cause) {
-        console.error(`[daemon] Failed to clean up dead session ${sessionId}:`, cause)
-      }
+      console.error(`[daemon] session ${sessionId} Runtime died: ${error.message}`)
     }
     registryOpts.onTurnError = (sessionId, error) => {
       console.error(`[daemon] session ${sessionId} turn error: ${error.message}`)
     }
     registryOpts.onSessionClosed = (sessionId, closeInfo) => {
-      try {
-        const db = getDatabase()
-        const updated = closeSession(db, sessionId)
-        if (updated) broadcastSessionUpdated(toSessionRowOut(this.registry, updated))
-        console.log(
-          `[daemon] session ${sessionId} closed in DB cause=${closeInfo.closeCause} status=${closeInfo.status} lastActiveAt=${closeInfo.lastActiveAt} lastTurnAt=${closeInfo.lastTurnAt ?? 'none'} lastRuntimeOutputAt=${closeInfo.lastRuntimeOutputAt}`,
-        )
-      } catch (cause) {
-        console.error(`[daemon] Failed to close session ${sessionId} in DB:`, cause)
-      }
-    }
-    registryOpts.onStatusChange = (sessionId) => {
-      try {
-        const db = getDatabase()
-        const session = getSession(db, sessionId)
-        if (session) broadcastSessionUpdated(toSessionRowOut(this.registry, session))
-      } catch (cause) {
-        console.error(`[daemon] Failed to broadcast status change for ${sessionId}:`, cause)
-      }
+      console.log(
+        `[daemon] session ${sessionId} Runtime closed cause=${closeInfo.closeCause} status=${closeInfo.status}`,
+      )
     }
     this.registry = initRegistry(registryOpts)
     registerManagedRuntimeMetadata(getRuntimeManager())
@@ -177,7 +143,7 @@ export class DaemonRuntimeHost {
         ...footerLines,
       ].join('\n')
 
-      this.writeResourceBreakerComment(msg, info.taskId)
+      console.warn(msg)
     }
 
     this.resourceMonitor = new ResourceMonitor(
@@ -210,54 +176,7 @@ export class DaemonRuntimeHost {
       graceMs: getStallDetectorGraceMs(),
     })
     this.stallDetector.setOnKillAudit(async (sessionId, metrics) => {
-      try {
-        const db = getDatabase()
-        const session = getSession(db, sessionId)
-        if (!session) return
-        const stallType = (metrics.stallType as string) || 'unknown'
-        const msg = [
-          '⏸️ 进度停滞：你的会话 turn 长时间无可观测进展，已被系统终止。',
-          '',
-          `**会话信息**`,
-          `- sessionId: ${sessionId}`,
-          `- taskId: ${session.task_id}`,
-          `- agentId: ${session.agent_id}`,
-          '',
-          `**触发信息**`,
-          `- 停滞类型: ${stallType}`,
-          `- hard kill: ${
-            metrics.cleanupOutcome === 'drained'
-              ? '未执行（drain 窗口内自行退出）'
-              : metrics.cleanupOutcome === 'hard-kill-succeeded'
-                ? '是'
-                : metrics.cleanupOutcome === 'hard-kill-failed'
-                  ? '否'
-                  : '未知'
-          }`,
-          `- 最后 RuntimeOutput: ${metrics.lastRuntimeOutputAt || '无'}`,
-          `- 无 RuntimeOutput 时长: ${metrics.outputAgeMs ?? '未知'}ms`,
-          `- 来源: stall-detector`,
-          '',
-          '系统不会自动恢复；你可以在检查 raw messages 后主动 reopen 此会话。',
-        ].join('\n')
-        void handleTaskEvent(
-          {
-            id: 0,
-            task_id: session.task_id,
-            type: 'comment',
-            author_id: null,
-            author_type: 'system',
-            author_task_id: null,
-            created_at: Date.now(),
-            content: msg,
-          },
-          { wakeAgents: false },
-        ).catch(() => {
-          /* best-effort */
-        })
-      } catch {
-        /* best-effort */
-      }
+      console.warn(`[stall-detector] session ${sessionId} terminated: ${JSON.stringify(metrics)}`)
     })
 
     // 创建 Coordinator 并注册两个检测器
@@ -283,44 +202,7 @@ export class DaemonRuntimeHost {
     return cpus().length * (daemonPct / 100) * (sessionPct / 100)
   }
 
-  /** 获取 session 的 runtimeType（从 DB 查 agent） */
-  private getRuntimeType(sessionId: string): string {
-    try {
-      const db = getDatabase()
-      const session = getSession(db, sessionId)
-      if (!session) return 'unknown'
-      const agent = getAgent(db, session.agent_id)
-      return agent?.runtime_type || 'claude'
-    } catch {
-      return 'unknown'
-    }
-  }
-
-  /**
-   * 写资源熔断审计评论到任务时间线。
-   *
-   * 专用路径：不复用 markSessionFailed（那有"启动失败"语义）。
-   * 走 handleTaskEvent(author_type=system) + closeSession + 广播。
-   */
-  private writeResourceBreakerComment(content: string, taskId: string): void {
-    try {
-      void handleTaskEvent(
-        {
-          id: 0,
-          task_id: taskId,
-          type: 'comment',
-          author_id: null,
-          author_type: 'system',
-          author_task_id: null,
-          created_at: Date.now(),
-          content,
-        },
-        { wakeAgents: false },
-      ).catch(() => {
-        /* best-effort */
-      })
-    } catch {
-      /* best-effort */
-    }
+  private getRuntimeType(_sessionId: string): string {
+    return 'unknown'
   }
 }

@@ -26,12 +26,6 @@ function harness(overrides: Partial<DaemonLifecycleDependencies> = {}) {
       startMonitoring: vi.fn(() => calls.push('runtime:monitor:start')),
       stopMonitoring: vi.fn(() => calls.push('runtime:monitor:stop')),
     },
-    legacyCenter: {
-      startSchedulers: vi.fn(() => calls.push('legacy:schedulers:start')),
-      startCleaners: vi.fn(() => calls.push('legacy:cleaners:start')),
-      stopSchedulers: vi.fn(() => calls.push('legacy:schedulers:stop')),
-      stopCleaners: vi.fn(() => calls.push('legacy:cleaners:stop')),
-    },
     ...overrides,
   }
   return { calls, dependencies }
@@ -53,13 +47,9 @@ describe('Daemon lifecycle', () => {
       'computer:ready:19628',
       'keepalive:start',
       'runtime:prepare',
-      'legacy:schedulers:start',
-      'legacy:cleaners:start',
       'runtime:monitor:start',
       'computer:stop',
       'keepalive:stop',
-      'legacy:schedulers:stop',
-      'legacy:cleaners:stop',
       'runtime:monitor:stop',
       'db:stop',
       'transport:stop',
@@ -82,13 +72,9 @@ describe('Daemon lifecycle', () => {
       'computer:ready:19628',
       'keepalive:start',
       'runtime:prepare',
-      'legacy:schedulers:start',
-      'legacy:cleaners:start',
       'runtime:monitor:start',
       'computer:stop',
       'keepalive:stop',
-      'legacy:schedulers:stop',
-      'legacy:cleaners:stop',
       'runtime:monitor:stop',
       'db:stop',
       'transport:stop',
@@ -105,7 +91,7 @@ describe('Daemon lifecycle', () => {
 
     expect(dependencies.transport.stop).toHaveBeenCalledOnce()
     expect(dependencies.closeDatabase).toHaveBeenCalledOnce()
-    expect(dependencies.legacyCenter.stopSchedulers).toHaveBeenCalledOnce()
+    expect(dependencies.runtimeHost.stopMonitoring).toHaveBeenCalledOnce()
   })
 
   it('closes database and attempted transport when listen fails', async () => {

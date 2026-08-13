@@ -1,8 +1,6 @@
 import { createServer, type Server } from 'node:http'
 import type { Hono } from 'hono'
-import { WebSocketServer } from 'ws'
-import { handleStreamWebSocket } from '../handlers/ws-stream'
-import { MAX_BODY_BYTES, toNodeHandler } from '../http-bridge'
+import { toNodeHandler } from '../http-bridge'
 import type { SessionRegistry } from '../session/registry'
 
 const KEEPALIVE_INTERVAL_MS = 60_000
@@ -17,7 +15,6 @@ export interface DaemonTransportConfig {
 export class DaemonTransport {
   private readonly config: DaemonTransportConfig
   private readonly httpServer: Server
-  private readonly streamWss: WebSocketServer
   private keepaliveTimer: ReturnType<typeof setInterval> | null = null
   private startPromise: Promise<{ port: number }> | null = null
   private stopPromise: Promise<void> | null = null
@@ -26,14 +23,6 @@ export class DaemonTransport {
   constructor(config: DaemonTransportConfig) {
     this.config = config
     this.httpServer = createServer(toNodeHandler(config.app))
-    this.streamWss = new WebSocketServer({
-      server: this.httpServer,
-      path: '/ws/stream',
-      maxPayload: MAX_BODY_BYTES,
-    })
-    this.streamWss.on('connection', (ws, req) => {
-      handleStreamWebSocket(ws, req, config.registry)
-    })
   }
 
   start(): Promise<{ port: number }> {
@@ -63,9 +52,7 @@ export class DaemonTransport {
   startKeepalive(): void {
     if (this.keepaliveTimer) return
     this.keepaliveTimer = setInterval(() => {
-      for (const ws of this.streamWss.clients) {
-        if (ws.readyState === ws.OPEN) ws.ping()
-      }
+      // HTTP keepalive requires no application heartbeat.
     }, KEEPALIVE_INTERVAL_MS)
   }
 
@@ -82,13 +69,6 @@ export class DaemonTransport {
 
   private async performStop(): Promise<void> {
     this.stopKeepalive()
-    for (const ws of this.streamWss.clients) ws.terminate()
-    await new Promise<void>((resolve) => {
-      this.streamWss.close((error) => {
-        if (error) console.error('Stream WSS close error:', error.message)
-        resolve()
-      })
-    })
     if (!this.listening) return
     await new Promise<void>((resolve, reject) => {
       this.httpServer.close((error) => {
