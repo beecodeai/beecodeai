@@ -331,9 +331,14 @@ describe('SessionServerClient task event catch-up', () => {
     content: 'hello',
   }
 
-  it('posts only the per-request cursor and strictly accepts a catch-up page', async () => {
+  it('posts only the per-request cursor and accepts canonical pages with future fields', async () => {
     const request = vi.fn(async () =>
-      json({ items: [event], readThroughEventId: 7, hasMore: false }),
+      json({
+        items: [{ ...event, futureExtension: true }],
+        readThroughEventId: 7,
+        hasMore: false,
+        futureExtension: true,
+      }),
     )
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
@@ -357,58 +362,57 @@ describe('SessionServerClient task event catch-up', () => {
     )
   })
 
-  it('accepts mixed legacy and canonical agents_updated history', async () => {
+  it('accepts canonical agents_updated history with future fields', async () => {
     const { content: _content, ...eventBase } = event
-    const legacy = {
-      ...eventBase,
-      id: 6,
-      type: 'agents_updated',
-      added: ['a1'],
-      paused: [],
-      removed: [],
-    }
     const canonical = {
       ...eventBase,
-      id: 7,
       type: 'agents_updated',
-      changes: [{ action: 'assign_agent', agentId: 'a2' }],
+      changes: [{ action: 'assign_agent', agentId: 'a2', futureExtension: true }],
+      futureExtension: true,
     }
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 'c1',
-      fetch: async () =>
-        json({ items: [legacy, canonical], readThroughEventId: 7, hasMore: false }),
+      fetch: async () => json({ items: [canonical], readThroughEventId: 7, hasMore: false }),
     })
-    await expect(client.catchUpTaskEvents('s1', 0, 100)).resolves.toMatchObject({
-      items: [legacy, canonical],
+    await expect(client.catchUpTaskEvents('s1', 0, 100)).resolves.toEqual({
+      items: [
+        {
+          ...canonical,
+          changes: [{ action: 'assign_agent', agentId: 'a2' }],
+          futureExtension: undefined,
+        },
+      ],
+      readThroughEventId: 7,
+      hasMore: false,
     })
   })
 
   it.each([
-    ['unknown page field', { items: [event], readThroughEventId: 7, hasMore: false, cursor: 7 }],
+    [
+      'legacy agents_updated',
+      {
+        items: [{ ...event, type: 'agents_updated', added: ['a1'], paused: [], removed: [] }],
+        readThroughEventId: 7,
+        hasMore: false,
+      },
+    ],
+    [
+      'legacy stage_changed',
+      {
+        items: [{ ...event, type: 'stage_changed', oldStage: null, newStage: 'todo' }],
+        readThroughEventId: 7,
+        hasMore: false,
+      },
+    ],
     [
       'unknown event type',
       { items: [{ ...event, type: 'future' }], readThroughEventId: 7, hasMore: false },
     ],
     [
-      'unknown nested pull request link field',
+      'malformed nested pull request link',
       {
-        items: [
-          {
-            ...event,
-            pullRequestLinks: [
-              {
-                href: 'https://github.com/o/r/pull/1',
-                canonicalUrl: 'https://github.com/o/r/pull/1',
-                platform: 'github',
-                host: 'github.com',
-                repositoryPath: 'o/r',
-                number: 1,
-                secret: 'forbidden',
-              },
-            ],
-          },
-        ],
+        items: [{ ...event, pullRequestLinks: [{ href: 42 }] }],
         readThroughEventId: 7,
         hasMore: false,
       },

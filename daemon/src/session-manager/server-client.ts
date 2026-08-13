@@ -178,7 +178,7 @@ const pullRequestLinkSchema = z
     state: z.enum(['open', 'closed', 'merged']).optional(),
     lastRefreshedAt: timestamp.optional(),
   })
-  .strict()
+
   .superRefine((value, ctx) => {
     if ((value.state === undefined) !== (value.lastRefreshedAt === undefined))
       ctx.addIssue({
@@ -187,95 +187,60 @@ const pullRequestLinkSchema = z
       })
   })
 const appliedAgentChangeSchema = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('assign_agent'), agentId: id }).strict(),
-  z
-    .object({
-      action: z.literal('pause_agent'),
-      agentId: id,
-      fromStatus: z.literal('active'),
-      toStatus: z.literal('paused'),
-    })
-    .strict(),
-  z
-    .object({
-      action: z.literal('resume_agent'),
-      agentId: id,
-      fromStatus: z.literal('paused'),
-      toStatus: z.literal('active'),
-    })
-    .strict(),
-  z
-    .object({
-      action: z.literal('remove_agent'),
-      agentId: id,
-      fromStatus: z.enum(['active', 'paused']),
-    })
-    .strict(),
-  z
-    .object({
-      action: z.literal('assign_role'),
-      role: z.enum(['executor', 'reviewer']),
-      fromAgentId: nullableId,
-      toAgentId: nullableId,
-    })
-    .strict(),
+  z.object({ action: z.literal('assign_agent'), agentId: id }),
+  z.object({
+    action: z.literal('pause_agent'),
+    agentId: id,
+    fromStatus: z.literal('active'),
+    toStatus: z.literal('paused'),
+  }),
+  z.object({
+    action: z.literal('resume_agent'),
+    agentId: id,
+    fromStatus: z.literal('paused'),
+    toStatus: z.literal('active'),
+  }),
+  z.object({
+    action: z.literal('remove_agent'),
+    agentId: id,
+    fromStatus: z.enum(['active', 'paused']),
+  }),
+  z.object({
+    action: z.literal('assign_role'),
+    role: z.enum(['executor', 'reviewer']),
+    fromAgentId: nullableId,
+    toAgentId: nullableId,
+  }),
 ])
 const taskEventSchema = z.union([
-  taskEventBaseSchema
-    .extend({ type: z.literal('task_created'), title: z.string(), repoId: id })
-    .strict(),
-  z.union([
-    taskEventBaseSchema
-      .extend({ type: z.literal('agents_updated'), changes: z.array(appliedAgentChangeSchema) })
-      .strict(),
-    taskEventBaseSchema
-      .extend({
-        type: z.literal('agents_updated'),
-        added: z.array(id),
-        paused: z.array(id),
-        removed: z.array(id),
-      })
-      .strict(),
-  ]),
-  taskEventBaseSchema.extend({ type: z.literal('task_closed') }).strict(),
-  taskEventBaseSchema.extend({ type: z.literal('task_reopened') }).strict(),
-  taskEventBaseSchema
-    .extend({
-      type: z.literal('comment'),
-      content: z.string(),
-      pullRequestLinks: z.array(pullRequestLinkSchema).optional(),
-    })
-    .strict(),
-  taskEventBaseSchema.extend({ type: z.literal('tasks_linked'), relatedTaskId: id }).strict(),
-  taskEventBaseSchema
-    .extend({
-      type: z.literal('stage_changed'),
-      oldStage: z.string().nullable(),
-      newStage: z.string().nullable(),
-      content: z.string().optional(),
-      pullRequestLinks: z.array(pullRequestLinkSchema).optional(),
-      addAgents: z.array(id).optional(),
-    })
-    .strict(),
-  taskEventBaseSchema
-    .extend({
-      type: z.literal('workflow_action'),
-      workflowAction: z.enum(WORKFLOW_ACTIONS),
-      oldStage: z.enum(WORKFLOW_STAGES),
-      newStage: z.enum(WORKFLOW_STAGES),
-      content: z.string(),
-      pullRequestLinks: z.array(pullRequestLinkSchema).optional(),
-    })
-    .strict(),
-  taskEventBaseSchema.extend({ type: z.literal('task_triggered') }).strict(),
+  taskEventBaseSchema.extend({ type: z.literal('task_created'), title: z.string(), repoId: id }),
+  taskEventBaseSchema.extend({
+    type: z.literal('agents_updated'),
+    changes: z.array(appliedAgentChangeSchema),
+  }),
+  taskEventBaseSchema.extend({ type: z.literal('task_closed') }),
+  taskEventBaseSchema.extend({ type: z.literal('task_reopened') }),
+  taskEventBaseSchema.extend({
+    type: z.literal('comment'),
+    content: z.string(),
+    pullRequestLinks: z.array(pullRequestLinkSchema).optional(),
+  }),
+  taskEventBaseSchema.extend({ type: z.literal('tasks_linked'), relatedTaskId: id }),
+  taskEventBaseSchema.extend({
+    type: z.literal('workflow_action'),
+    workflowAction: z.enum(WORKFLOW_ACTIONS),
+    oldStage: z.enum(WORKFLOW_STAGES),
+    newStage: z.enum(WORKFLOW_STAGES),
+    content: z.string(),
+    pullRequestLinks: z.array(pullRequestLinkSchema).optional(),
+  }),
+  taskEventBaseSchema.extend({ type: z.literal('task_triggered') }),
 ])
-const catchUpPageSchema = z
-  .object({
-    items: z.array(taskEventSchema),
-    readThroughEventId: z.number().int().nonnegative().safe(),
-    hasMore: z.boolean(),
-  })
-  .strict()
+const catchUpPageSchema = z.object({
+  items: z.array(taskEventSchema),
+  readThroughEventId: z.number().int().nonnegative().safe(),
+  hasMore: z.boolean(),
+})
 
 const errorSchema = z
   .object({ code: z.string(), message: z.string(), data: z.unknown().optional() })
