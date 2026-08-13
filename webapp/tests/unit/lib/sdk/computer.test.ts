@@ -45,7 +45,7 @@ describe('Computer SDK HTTP contract', () => {
       { displayName: 'Workstation' },
       { computerId: 'computer-1', installCommand: 'install' },
     ],
-    ['list', {}, [computer]],
+    ['list', {}, { items: [computer] }],
     ['get', { id: 'computer-1' }, computer],
     [
       'rename',
@@ -84,7 +84,7 @@ describe('Computer SDK HTTP contract', () => {
         heavyWorkloads: [],
       },
     ],
-    ['runtime_info', { computerId: 'computer-1' }, { runtimeInfos: [] }],
+    ['runtimeInfo', { computerId: 'computer-1' }, { items: [] }],
   ] as const)('posts computer/%s with the exact body', async (action, body, response) => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(response))
     const client = createClient({ url: 'http://server.test:9630' })

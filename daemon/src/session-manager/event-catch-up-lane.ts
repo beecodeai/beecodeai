@@ -4,7 +4,7 @@ export interface CatchUpEvent {
 }
 
 export interface CatchUpPage<Event extends CatchUpEvent> {
-  events: Event[]
+  items: Event[]
   readThroughEventId: number
   hasMore: boolean
 }
@@ -124,7 +124,7 @@ export class EventCatchUpLane<Event extends CatchUpEvent> {
       if (this.closed) return
       this.validatePage(page, fetchCursor)
       const currentPersisted = this.persistedCursor()
-      const candidates = page.events.filter(
+      const candidates = page.items.filter(
         (event) => event.id > currentPersisted && !this.admittedIds.has(event.id),
       )
       if (candidates.length > 0) {
@@ -135,7 +135,7 @@ export class EventCatchUpLane<Event extends CatchUpEvent> {
 
       const previousCursor = fetchCursor
       fetchCursor = page.readThroughEventId
-      needsConfirmation = page.hasMore || page.events.length > 0 || fetchCursor > previousCursor
+      needsConfirmation = page.hasMore || page.items.length > 0 || fetchCursor > previousCursor
     }
   }
 
@@ -148,7 +148,7 @@ export class EventCatchUpLane<Event extends CatchUpEvent> {
 
     const persisted = this.persistedCursor()
     let previous = 0
-    for (const event of page.events) {
+    for (const event of page.items) {
       safeNonNegativeInteger(event.id, 'event ID')
       if (event.id <= previous) throw new Error('event IDs must be strictly increasing')
       if (event.id > page.readThroughEventId)

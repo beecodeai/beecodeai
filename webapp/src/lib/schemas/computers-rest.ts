@@ -25,5 +25,5 @@ export type ComputerStatus = z.infer<typeof ComputerStatusSchema>
 export const ComputerResourceSchema = DaemonResourceSchema
 export type ComputerResource = z.infer<typeof ComputerResourceSchema>
 
-export const ComputerRuntimeInfoSchema = z.object({ runtimeInfos: z.array(RuntimeInfoSchema) })
+export const ComputerRuntimeInfoSchema = z.object({ items: z.array(RuntimeInfoSchema) })
 export type ComputerRuntimeInfo = z.infer<typeof ComputerRuntimeInfoSchema>

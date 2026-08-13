@@ -13,7 +13,7 @@ const CHECKPOINT_DDL = `CREATE TABLE sessionCheckpoints (
   sessionId TEXT PRIMARY KEY NOT NULL,
   runtimeSessionId TEXT,
   lastConsumedEventId INTEGER DEFAULT 0 NOT NULL,
-  CONSTRAINT sessionCheckpoints_cursor_non_negative CHECK (lastConsumedEventId >= 0)
+  CONSTRAINT sessionCheckpointsCursorNonNegative CHECK (lastConsumedEventId >= 0)
 )`
 const LEGACY_TABLES = [
   'agentMemories',
@@ -172,7 +172,7 @@ function assertCheckpointDefinition(
       .get() as string | null,
   )
   const hasCursorCheck =
-    /check\s*\(\s*(?:sessionCheckpoints\.)?lastConsumedEventId\s*>=\s*0\s*\)/.test(sql)
+    /check\s*\(\s*(?:sessioncheckpoints\.)?lastconsumedeventid\s*>=\s*0\s*\)/.test(sql)
   if (
     columns.length !== expected.length ||
     columns.some((column, index) => {

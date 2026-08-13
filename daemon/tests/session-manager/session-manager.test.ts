@@ -285,7 +285,7 @@ describe('SessionManager runtime observations', () => {
 })
 
 describe('SessionManager event wake ownership', () => {
-  it('wakes catch-up after prepare and coalesces explicit events-available through its callback', async () => {
+  it('wakes catch-up after prepare and coalesces explicit eventsAvailable through its callback', async () => {
     const wakeEvents = vi.fn()
     const manager = new SessionManager({
       prepare: async () => ({ status: () => 'idle', close: async () => undefined }),

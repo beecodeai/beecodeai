@@ -115,7 +115,7 @@ describe('daemon ingress', () => {
   })
 })
 
-it('serializes status-changed pulls and leaves projection unchanged on malformed responses', async () => {
+it('serializes statusChanged pulls and leaves projection unchanged on malformed responses', async () => {
   fixture()
   let mode: 'valid' | 'malformed' = 'valid'
   let pulls = 0

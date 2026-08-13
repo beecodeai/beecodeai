@@ -41,17 +41,17 @@ Daemon 主 listener 只接受固定 `POST /api/...` execution routes。唯一清
 主要分组：
 
 - `/api/daemon/computer/health`
-- `/api/daemon/session/*`：ensure、stop、status、events-available、messages、messages-stream、interrupt、close、abandon、cleanup、git-status、context-usage
-- `/api/daemon/runtime/*`：models、resource、runtime-info、usage、provider-self-test、agent-self-test
+- `/api/daemon/session/*`：ensure、stop、status、eventsAvailable、messages、messagesStream、interrupt、close、abandon、cleanup、gitStatus、contextUsage
+- `/api/daemon/runtime/*`：listModels、resource、runtimeInfo、usage、provider-self-test、agent-self-test
 - `/api/daemon/heavy/*`：start、list、stop
-- `/api/daemon/pull-request/{view,merge}`：仅供 Server 调用的瞬时本机 workdir 执行，不保存 PR 产品事实
+- `/api/daemon/pullRequest/{view,merge}`：仅供 Server 调用的瞬时本机 workdir 执行，不保存 PR 产品事实
 - `/api/runtimeWorker/*`：Runtime Worker 回调
 
 Message 正文只通过 HTTP page 与 SSE replay→live 暴露：
 
 ```text
 POST /api/daemon/session/messages
-POST /api/daemon/session/messages-stream
+POST /api/daemon/session/messagesStream
 ```
 
 显式附件 upload/get/download/delete 由 CLI 或 Server 直连 Server。Daemon 仅在 Session catch-up/materialize 时下载当前 prompt 所需附件到 Session 隔离路径，不提供附件 HTTP proxy。

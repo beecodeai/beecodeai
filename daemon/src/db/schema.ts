@@ -9,7 +9,5 @@ export const sessionCheckpoints = sqliteTable(
     runtimeSessionId: text('runtimeSessionId'),
     lastConsumedEventId: integer('lastConsumedEventId').notNull().default(0),
   },
-  (table) => [
-    check('sessionCheckpoints_cursor_non_negative', sql`${table.lastConsumedEventId} >= 0`),
-  ],
+  (table) => [check('sessionCheckpointsCursorNonNegative', sql`${table.lastConsumedEventId} >= 0`)],
 )

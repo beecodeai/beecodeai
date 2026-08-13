@@ -247,7 +247,7 @@ describe('session coordinator reconciliation', () => {
           const path = new URL(String(input)).pathname
           calls.push(path)
           if (calls.length === 1 || calls.length === 4) throw new Error('offline')
-          if (path.endsWith('/events-available')) await eventsBlocked
+          if (path.endsWith('/eventsAvailable')) await eventsBlocked
           return Response.json(
             path.endsWith('/ensure')
               ? { status: 'accepted', lastStatus: 'preparing' }

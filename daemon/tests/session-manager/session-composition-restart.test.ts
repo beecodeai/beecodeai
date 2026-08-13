@@ -84,13 +84,13 @@ function validContext(dir: string) {
 function strictCompositionFetch(context: ReturnType<typeof validContext>) {
   return vi.fn(async (input: string | URL | Request) => {
     const path = new URL(String(input)).pathname
-    const body = path.endsWith('execution-context/get')
+    const body = path.endsWith('executionContext/get')
       ? context
       : path.endsWith('credential/materialize')
         ? { credentialId: 'cred1', envText: 'TOKEN=value', files: [] }
         : path.endsWith('provider/materialize')
           ? { providerId: 'p1', env: { MODEL_TOKEN: 'value' } }
-          : { status: 'acknowledged', sessionId: 's1', observed_status: 'idle' }
+          : { status: 'acknowledged', sessionId: 's1', observedStatus: 'idle' }
     return new Response(JSON.stringify(body), {
       status: 200,
       headers: { 'content-type': 'application/json' },
@@ -234,13 +234,13 @@ describe('Session composition restart boundary', () => {
       vi.fn(async (input: string | URL | Request) => {
         const path = new URL(String(input)).pathname
         requests.push(path)
-        const body = path.endsWith('execution-context/get')
+        const body = path.endsWith('executionContext/get')
           ? context
           : path.endsWith('credential/materialize')
             ? { credentialId: 'cred1', envText: 'TOKEN=CANARY', files: [] }
             : path.endsWith('provider/materialize')
               ? { providerId: 'p1', env: { MODEL_TOKEN: 'CANARY' } }
-              : { status: 'acknowledged', sessionId: 's1', observed_status: 'idle' }
+              : { status: 'acknowledged', sessionId: 's1', observedStatus: 'idle' }
         return new Response(JSON.stringify(body), {
           status: 200,
           headers: { 'content-type': 'application/json' },
@@ -421,12 +421,12 @@ describe('Session composition accepted checkpoint boundary', () => {
     return vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const path = new URL(String(input)).pathname
       let body: unknown
-      if (path.endsWith('execution-context/get')) body = context
+      if (path.endsWith('executionContext/get')) body = context
       else if (path.endsWith('credential/materialize'))
         body = { credentialId: 'cred1', envText: 'TOKEN=value', files: [] }
       else if (path.endsWith('provider/materialize'))
         body = { providerId: 'p1', env: { MODEL_TOKEN: 'value' } }
-      else if (path.endsWith('task-events-catch-up')) {
+      else if (path.endsWith('taskEventsCatchUp')) {
         const request = JSON.parse(String(init?.body)) as { afterEventId: number }
         requestedAfter.push(request.afterEventId)
         const event = (id: number) => ({
@@ -441,15 +441,15 @@ describe('Session composition accepted checkpoint boundary', () => {
         })
         body =
           request.afterEventId === 0
-            ? { events: [event(1)], readThroughEventId: 1, hasMore: false }
+            ? { items: [event(1)], readThroughEventId: 1, hasMore: false }
             : request.afterEventId === 1
-              ? { events: [event(2)], readThroughEventId: 2, hasMore: false }
+              ? { items: [event(2)], readThroughEventId: 2, hasMore: false }
               : {
-                  events: [],
+                  items: [],
                   readThroughEventId: request.afterEventId,
                   hasMore: false,
                 }
-      } else if (path.endsWith('session/status-changed')) {
+      } else if (path.endsWith('session/statusChanged')) {
         const request = JSON.parse(String(init?.body)) as {
           sessionId: string
           status: string
@@ -457,7 +457,7 @@ describe('Session composition accepted checkpoint boundary', () => {
         body = {
           status: 'acknowledged',
           sessionId: request.sessionId,
-          observed_status: request.status,
+          observedStatus: request.status,
         }
       } else throw new Error(`unexpected Server endpoint ${path}`)
       return new Response(JSON.stringify(body), {

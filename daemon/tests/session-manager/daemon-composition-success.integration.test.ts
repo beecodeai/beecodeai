@@ -192,7 +192,7 @@ describe('successful production Daemon Session composition', () => {
             JSON.stringify({
               status: 'acknowledged',
               sessionId,
-              observed_status: snapshot.lastStatus,
+              observedStatus: snapshot.lastStatus,
             }),
           )
         }

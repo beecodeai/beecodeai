@@ -170,14 +170,7 @@ const acknowledgementSchema = z
   .object({
     status: z.literal('acknowledged'),
     sessionId: id,
-    observed_status: z.enum([
-      'not_running',
-      'preparing',
-      'idle',
-      'turn_running',
-      'ended',
-      'failed',
-    ]),
+    observedStatus: z.enum(['not_running', 'preparing', 'idle', 'turn_running', 'ended', 'failed']),
   })
   .strict()
 const taskEventBaseSchema = z.object({
@@ -292,7 +285,7 @@ const taskEventSchema = z.union([
 ])
 const catchUpPageSchema = z
   .object({
-    events: z.array(taskEventSchema),
+    items: z.array(taskEventSchema),
     readThroughEventId: z.number().int().nonnegative().safe(),
     hasMore: z.boolean(),
   })

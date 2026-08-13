@@ -145,7 +145,7 @@ export function ComputerDetail() {
     if (!client) return
     setRuntime({ value: null, error: null, fetchedAt: null, loading: true })
     try {
-      const value = await client.computer.runtime_info({ computerId: computerId })
+      const value = await client.computer.runtimeInfo({ computerId: computerId })
       setRuntime({ value, error: null, fetchedAt: Date.now(), loading: false })
     } catch (error) {
       setRuntime({
@@ -454,12 +454,12 @@ function ResourceSnapshot({ resource }: { resource: ComputerResource }) {
 }
 
 function RuntimeSnapshot({ runtime }: { runtime: ComputerRuntimeInfo }) {
-  if (runtime.runtimeInfos.length === 0) {
+  if (runtime.items.length === 0) {
     return <p className="text-sm text-muted-foreground">未注册 Runtime</p>
   }
   return (
     <div className="divide-y">
-      {runtime.runtimeInfos.map((info) => (
+      {runtime.items.map((info) => (
         <div
           key={info.type}
           className="flex items-center justify-between py-2 first:pt-0 last:pb-0"

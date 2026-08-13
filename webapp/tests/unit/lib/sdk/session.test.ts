@@ -3,7 +3,7 @@ import { SessionModule } from '@/lib/sdk/modules/session.js'
 
 describe('SessionModule central Session contract', () => {
   it('lists central Sessions with independent desired and last-known filters', async () => {
-    const post = vi.fn().mockResolvedValue([])
+    const post = vi.fn().mockResolvedValue({ items: [] })
     const session = new SessionModule({ post } as never)
 
     await session.list({
@@ -55,7 +55,7 @@ describe('SessionModule central Session contract', () => {
 it('rejects malformed central Session list and get responses before they enter stores', async () => {
   const post = vi
     .fn()
-    .mockResolvedValueOnce([{ id: 'session-1', taskId: 'task-1' }])
+    .mockResolvedValueOnce({ items: [{ id: 'session-1', taskId: 'task-1' }] })
     .mockResolvedValueOnce({ id: 'session-1', taskId: 'task-1' })
   const session = new SessionModule({ post } as never)
 

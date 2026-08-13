@@ -41,7 +41,7 @@ export class ComputerModule {
   async resource(params: { computerId: string; includeBtrfs: boolean }): Promise<ComputerResource> {
     return ComputerResourceSchema.parse(await this.http.post('computer/resource', params))
   }
-  async runtime_info(params: { computerId: string }): Promise<ComputerRuntimeInfo> {
+  async runtimeInfo(params: { computerId: string }): Promise<ComputerRuntimeInfo> {
     return ComputerRuntimeInfoSchema.parse(await this.http.post('computer/runtimeInfo', params))
   }
 }

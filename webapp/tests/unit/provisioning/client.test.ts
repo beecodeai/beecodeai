@@ -419,7 +419,7 @@ describe('ProvisioningClient', () => {
 
     await expect(systemInfo).resolves.toEqual({
       schema_version: 1,
-      system: { osVersion: '26.04' },
+      system: { os_version: '26.04' },
     })
     expect(() => decodeCbor(compressed)).toThrow('protocol.invalid_frame')
   })

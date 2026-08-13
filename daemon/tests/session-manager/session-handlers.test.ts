@@ -44,7 +44,7 @@ describe('daemon session handlers', () => {
   })
 })
 
-it('strictly accepts events-available as a stateless wake', async () => {
+it('strictly accepts eventsAvailable as a stateless wake', async () => {
   const sessionManager = manager()
   const handlers = createDaemonSessionHandlers(sessionManager)
   await sessionManager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })

@@ -62,7 +62,7 @@ describe('production Daemon Session composition', () => {
             JSON.stringify({
               status: 'acknowledged',
               sessionId,
-              observed_status: body.sessions[0].lastStatus,
+              observedStatus: body.sessions[0].lastStatus,
             }),
           )
           return

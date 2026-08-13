@@ -35,8 +35,8 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {
-        "sessionCheckpoints_cursor_non_negative": {
-          "name": "sessionCheckpoints_cursor_non_negative",
+        "sessionCheckpointsCursorNonNegative": {
+          "name": "sessionCheckpointsCursorNonNegative",
           "value": "\"sessionCheckpoints\".\"lastConsumedEventId\" >= 0"
         }
       }

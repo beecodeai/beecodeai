@@ -62,7 +62,7 @@ describe('QwenCodeRuntimeSession', () => {
 
     expect(push).toHaveBeenCalledWith({
       type: 'user',
-      sessionId: 'qwen-native-001',
+      session_id: 'qwen-native-001',
       message: { role: 'user', content: 'hello' },
       parent_tool_use_id: null,
     })

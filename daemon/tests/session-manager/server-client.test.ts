@@ -209,7 +209,7 @@ describe('SessionServerClient', () => {
       .fn()
       .mockResolvedValueOnce(json({ providerId: 'p1', env: { API_KEY: 'secret' } }))
       .mockResolvedValueOnce(
-        json({ status: 'acknowledged', sessionId: 'other', observed_status: 'idle' }),
+        json({ status: 'acknowledged', sessionId: 'other', observedStatus: 'idle' }),
       )
     vi.stubGlobal('fetch', fetch)
     const client = new SessionServerClient({
@@ -255,7 +255,7 @@ describe('SessionServerClient task event catch-up', () => {
 
   it('posts only the per-request cursor and strictly accepts a catch-up page', async () => {
     const request = vi.fn(async () =>
-      json({ events: [event], readThroughEventId: 7, hasMore: false }),
+      json({ items: [event], readThroughEventId: 7, hasMore: false }),
     )
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
@@ -264,7 +264,7 @@ describe('SessionServerClient task event catch-up', () => {
     })
 
     await expect(client.catchUpTaskEvents('s1', 5, 100)).resolves.toEqual({
-      events: [event],
+      items: [event],
       readThroughEventId: 7,
       hasMore: false,
     })
@@ -299,23 +299,23 @@ describe('SessionServerClient task event catch-up', () => {
       serverUrl: 'https://server.example',
       computerId: 'c1',
       fetch: async () =>
-        json({ events: [legacy, canonical], readThroughEventId: 7, hasMore: false }),
+        json({ items: [legacy, canonical], readThroughEventId: 7, hasMore: false }),
     })
     await expect(client.catchUpTaskEvents('s1', 0, 100)).resolves.toMatchObject({
-      events: [legacy, canonical],
+      items: [legacy, canonical],
     })
   })
 
   it.each([
-    ['unknown page field', { events: [event], readThroughEventId: 7, hasMore: false, cursor: 7 }],
+    ['unknown page field', { items: [event], readThroughEventId: 7, hasMore: false, cursor: 7 }],
     [
       'unknown event type',
-      { events: [{ ...event, type: 'future' }], readThroughEventId: 7, hasMore: false },
+      { items: [{ ...event, type: 'future' }], readThroughEventId: 7, hasMore: false },
     ],
     [
       'unknown nested pull request link field',
       {
-        events: [
+        items: [
           {
             ...event,
             pull_request_links: [
@@ -337,7 +337,7 @@ describe('SessionServerClient task event catch-up', () => {
     ],
     [
       'unsafe read-through',
-      { events: [], readThroughEventId: Number.MAX_SAFE_INTEGER + 1, hasMore: false },
+      { items: [], readThroughEventId: Number.MAX_SAFE_INTEGER + 1, hasMore: false },
     ],
   ])('fails closed for malformed catch-up response: %s', async (_name, response) => {
     const client = new SessionServerClient({

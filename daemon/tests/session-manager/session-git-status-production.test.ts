@@ -141,7 +141,7 @@ async function post(port: number) {
   return { status: response.status, body: await response.json() }
 }
 
-describe('production daemon Session git-status', () => {
+describe('production daemon Session gitStatus', () => {
   it('reads a real managed Git subdirectory and sends the full active relationship', async () => {
     const root = await mkdtemp(join(tmpdir(), 'session-git-production-'))
     dirs.push(root)

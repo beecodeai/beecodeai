@@ -43,7 +43,7 @@ describe('Daemon heavy handlers', () => {
     const handlers = createHeavyHandlers({ start: vi.fn(), list, stop })
 
     await expect(handlers.list(ctx, {})).resolves.toEqual({
-      workloads: [workload],
+      items: [workload],
     })
     await expect(handlers.stop(ctx, { name: 'build' })).resolves.toEqual({
       name: 'build',

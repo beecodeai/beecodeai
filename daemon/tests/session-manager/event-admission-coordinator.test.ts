@@ -40,11 +40,11 @@ describe('EventAdmissionCoordinator', () => {
       fetchPage: async (request) =>
         request.afterEventId === 0
           ? {
-              events: [comment(1, '[a](attachment://20260813/a.txt) `attachment://ignored`')],
+              items: [comment(1, '[a](attachment://20260813/a.txt) `attachment://ignored`')],
               readThroughEventId: 1,
               hasMore: false,
             }
-          : { events: [], readThroughEventId: request.afterEventId, hasMore: false },
+          : { items: [], readThroughEventId: request.afterEventId, hasMore: false },
       materialize,
       uploadsRoot: (sessionId) => join(root, sessionId, 'uploads'),
       queueForSession: () => queue,
@@ -68,7 +68,7 @@ describe('EventAdmissionCoordinator', () => {
       fetchPage: async (request) => {
         cursors.push(request.afterEventId)
         return {
-          events: [comment(1, '[a](attachment://date/a)')],
+          items: [comment(1, '[a](attachment://date/a)')],
           readThroughEventId: 1,
           hasMore: false,
         }
@@ -98,11 +98,11 @@ describe('EventAdmissionCoordinator', () => {
       fetchPage: async (request) =>
         request.afterEventId === 0
           ? {
-              events: [comment(1, '[a](attachment://date/a)')],
+              items: [comment(1, '[a](attachment://date/a)')],
               readThroughEventId: 1,
               hasMore: false,
             }
-          : { events: [], readThroughEventId: request.afterEventId, hasMore: false },
+          : { items: [], readThroughEventId: request.afterEventId, hasMore: false },
       uploadsRoot: (sessionId) => `/cache/${sessionId}/uploads`,
       materialize: async () => {
         await materializing
@@ -144,7 +144,7 @@ describe('EventAdmissionCoordinator', () => {
       const coordinator = new EventAdmissionCoordinator({
         persistedCursor: () => 0,
         fetchPage: async () => ({
-          events: [comment(1, '[a](attachment://date/a)')],
+          items: [comment(1, '[a](attachment://date/a)')],
           readThroughEventId: 1,
           hasMore: false,
         }),
@@ -178,11 +178,11 @@ describe('EventAdmissionCoordinator', () => {
       persistedCursor: () => 0,
       fetchPage: async (request) => {
         if (request.afterEventId !== 0)
-          return { events: [], readThroughEventId: request.afterEventId, hasMore: false }
+          return { items: [], readThroughEventId: request.afterEventId, hasMore: false }
         initialFetches += 1
         const id = initialFetches === 1 ? 1 : 2
         return {
-          events: [comment(id, '[a](attachment://date/a)')],
+          items: [comment(id, '[a](attachment://date/a)')],
           readThroughEventId: id,
           hasMore: false,
         }
@@ -238,11 +238,11 @@ describe('EventAdmissionCoordinator', () => {
         }
         return request.afterEventId < id
           ? {
-              events: [event],
+              items: [event],
               readThroughEventId: id,
               hasMore: false,
             }
-          : { events: [], readThroughEventId: request.afterEventId, hasMore: false }
+          : { items: [], readThroughEventId: request.afterEventId, hasMore: false }
       },
       materialize: async (sessionId, refs) => [
         {
@@ -285,7 +285,7 @@ describe('EventAdmissionCoordinator', () => {
       persistedCursor: () => 0,
       fetchPage: async () => {
         await blocked
-        return { events: [comment(1, 'late')], readThroughEventId: 1, hasMore: false }
+        return { items: [comment(1, 'late')], readThroughEventId: 1, hasMore: false }
       },
       materialize: async () => [],
       uploadsRoot: (sessionId) => `/cache/${sessionId}/uploads`,
