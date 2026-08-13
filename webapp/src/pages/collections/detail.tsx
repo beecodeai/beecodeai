@@ -46,7 +46,7 @@ export function CollectionDetail() {
   if (!collection) {
     return (
       <PageLayout>
-        <PageHeader title="清单" backButton />
+        <PageHeader title="清单" backButton="/collections" />
         <div className="flex-1 flex flex-col items-center justify-center px-6 gap-3">
           <p className="text-muted-foreground text-sm">清单不存在</p>
           <Button variant="ghost" size="sm" onClick={() => navigate('/collections')}>
@@ -78,7 +78,7 @@ export function CollectionDetail() {
         repoIds: selectedRepoIds,
       })
       toast.success('保存成功')
-      navigate(-1)
+      navigate('/collections')
     } catch (e) {
       setError(e instanceof Error ? e.message : '保存失败')
     } finally {
@@ -110,7 +110,7 @@ export function CollectionDetail() {
 
   return (
     <PageLayout>
-      <PageHeader title={isDefault ? '默认清单' : collection.name} backButton />
+      <PageHeader title={isDefault ? '默认清单' : collection.name} backButton="/collections" />
 
       {/* Form */}
       <div className="flex-1 overflow-auto">

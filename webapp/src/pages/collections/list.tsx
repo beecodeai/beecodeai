@@ -39,7 +39,7 @@ export function CollectionsList() {
     <PageLayout>
       <PageHeader
         title="清单"
-        backButton
+        backButton="/home?tab=profile"
         rightAction={
           <Button
             variant="primary"

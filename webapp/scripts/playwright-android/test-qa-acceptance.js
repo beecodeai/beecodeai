@@ -306,7 +306,7 @@ async function runQATest() {
     await targetPage.getByRole('link', { name: 'acceptance.txt' }).click()
     await targetPage.getByLabel('附件预览').waitFor({ state: 'visible' })
     await targetPage.getByLabel('关闭预览').click()
-    await targetPage.getByRole('button', { name: '返回' }).click()
+    await targetPage.getByRole('button', { name: '返回任务列表' }).click()
     await targetPage.waitForURL(/\/home(?:\?|$)/)
     results.passed.push('Task list -> existing Task canonical Attachment preview')
 

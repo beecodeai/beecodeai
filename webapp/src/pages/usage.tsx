@@ -54,7 +54,7 @@ export function UsagePage() {
     <PageLayout className="bg-muted/30">
       <PageHeader
         title="用量分析"
-        backButton
+        backButton="/home?tab=profile"
         rightAction={
           <Button
             size="sm"
