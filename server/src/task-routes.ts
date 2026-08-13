@@ -11,6 +11,8 @@ import {
   strict,
   taskRow,
 } from './business-shared.js'
+import { enrichPullRequestLinks } from './pull-request-links.js'
+import { recurringCursor } from './recurrence.js'
 import { ensureRequestAuthorNotSpoofed, resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { planSessionTarget } from './session-planner.js'
@@ -38,6 +40,11 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
   if (!getRow(sqlite, 'repos', p.repo_id)) objectNotFound('repo', p.repo_id)
   const taskId = id('task')
   const time = now()
+  const nextRunAt = recurringCursor({
+    enabled: p.is_recurring ?? false,
+    recurrenceRule: p.recurrence_rule ?? null,
+    dtstart: p.dtstart ?? null,
+  })
   const tx = sqlite.transaction(() => {
     const num = (
       sqlite
@@ -46,7 +53,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
     ).n
     sqlite
       .prepare(
-        `INSERT INTO tasks(id,num,repo_id,title,description,status,created_at,updated_at,is_recurring,recurrence_rule,dtstart,recurring_agent_ids) VALUES(?,?,?,?,?,'open',?,?,?,?,?,?)`,
+        `INSERT INTO tasks(id,num,repo_id,title,description,status,created_at,updated_at,is_recurring,recurrence_rule,dtstart,recurring_agent_ids,next_run_at) VALUES(?,?,?,?,?,'open',?,?,?,?,?,?,?)`,
       )
       .run(
         taskId,
@@ -60,6 +67,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
         p.recurrence_rule ?? null,
         p.dtstart ?? null,
         JSON.stringify(p.recurring_agent_ids ?? []),
+        nextRunAt,
       )
     append(sqlite, {
       taskId: taskId,
@@ -115,11 +123,14 @@ const taskEvents: RpcHandler = async (ctx, raw) => {
     .prepare('SELECT * FROM task_events WHERE task_id=? AND id>? ORDER BY id LIMIT ?')
     .all(p.task_id, p.after_event_id ?? 0, p.limit ?? 100) as Record<string, unknown>[]
   return {
-    events: rows.map((r) => ({
-      ...r,
-      ...(JSON.parse(r.payload as string) as object),
-      payload: undefined,
-    })),
+    events: enrichPullRequestLinks(
+      db(ctx),
+      rows.map((r) => ({
+        ...r,
+        ...(JSON.parse(r.payload as string) as object),
+        payload: undefined,
+      })),
+    ),
   }
 }
 type Change = {

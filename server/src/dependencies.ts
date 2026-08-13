@@ -1,13 +1,13 @@
 import { mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { Cleaner } from './cleaner.js'
 import { DaemonClient, DaemonClientError } from './daemon-client.js'
 import type { ServerDatabase } from './db/database.js'
 import { GlobalEventPublisher } from './global-events.js'
 import { RpcError } from './rpc.js'
+import { Scheduler } from './scheduler.js'
 import { SessionCoordinator } from './session-coordinator.js'
 import { StatusProjector } from './status-projector.js'
-import { Scheduler } from './scheduler.js'
-import { Cleaner } from './cleaner.js'
 import { TaskEventPublisher } from './task-event-publisher.js'
 export interface ServerDependencyOptions {
   publicUrl?: string
@@ -92,7 +92,9 @@ export function createServerDependencies(
     wakeTask: (taskId) => coordinator.wakeTask(taskId),
     autoFollowUpMs: options.autoFollowUpMs ?? 15 * 60_000,
     replyReminderMs: options.replyReminderMs ?? 5 * 60_000,
-    ...(options.schedulerIntervalMs === undefined ? {} : { intervalMs: options.schedulerIntervalMs }),
+    ...(options.schedulerIntervalMs === undefined
+      ? {}
+      : { intervalMs: options.schedulerIntervalMs }),
   })
   const cleaner = new Cleaner(db.sqlite, daemonClient, {
     attachmentDir,
@@ -100,7 +102,15 @@ export function createServerDependencies(
     ...(options.cleanerIntervalMs === undefined ? {} : { intervalMs: options.cleanerIntervalMs }),
   })
   return {
-    db, publicUrl, attachmentDir, daemonClient, coordinator, statusProjector,
-    globalEvents, taskEvents, scheduler, cleaner,
+    db,
+    publicUrl,
+    attachmentDir,
+    daemonClient,
+    coordinator,
+    statusProjector,
+    globalEvents,
+    taskEvents,
+    scheduler,
+    cleaner,
   }
 }

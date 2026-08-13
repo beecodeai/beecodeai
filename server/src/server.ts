@@ -31,13 +31,25 @@ export class BeeCodeAIServer {
     if (this.httpServer) throw new Error('ServerAlreadyStarted')
     this.database = openDatabase(this.config.databasePath)
     const dependencies = createServerDependencies(this.database, {
-      publicUrl: process.env.BEECODEAI_SERVER_PUBLIC_URL ?? `http://${this.config.host ?? process.env.BEECODEAI_SERVER_HOST ?? '127.0.0.1'}:${this.config.port ?? integerEnv('BEECODEAI_SERVER_PORT', 9630, false)}`,
-      ...(() => { const attachmentDir = this.config.attachmentDir ?? process.env.BEECODEAI_SERVER_ATTACHMENT_DIR; return attachmentDir ? { attachmentDir } : {} })(),
-      daemonTimeoutMs: this.config.daemonTimeoutMs ?? integerEnv('BEECODEAI_SERVER_DAEMON_TIMEOUT_MS', 5000),
-      schedulerIntervalMs: this.config.schedulerIntervalMs ?? integerEnv('BEECODEAI_SERVER_SCHEDULER_INTERVAL_MS', 30000),
-      autoFollowUpMs: this.config.autoFollowUpMs ?? integerEnv('BEECODEAI_SERVER_AUTO_FOLLOW_UP_MS', 900000),
-      replyReminderMs: this.config.replyReminderMs ?? integerEnv('BEECODEAI_SERVER_REPLY_REMINDER_MS', 300000),
-      cleanerIntervalMs: this.config.cleanerIntervalMs ?? integerEnv('BEECODEAI_SERVER_CLEANER_INTERVAL_MS', 60000),
+      publicUrl:
+        process.env.BEECODEAI_SERVER_PUBLIC_URL ??
+        `http://${this.config.host ?? process.env.BEECODEAI_SERVER_HOST ?? '127.0.0.1'}:${this.config.port ?? integerEnv('BEECODEAI_SERVER_PORT', 9630, false)}`,
+      ...(() => {
+        const attachmentDir =
+          this.config.attachmentDir ?? process.env.BEECODEAI_SERVER_ATTACHMENT_DIR
+        return attachmentDir ? { attachmentDir } : {}
+      })(),
+      daemonTimeoutMs:
+        this.config.daemonTimeoutMs ?? integerEnv('BEECODEAI_SERVER_DAEMON_TIMEOUT_MS', 5000),
+      schedulerIntervalMs:
+        this.config.schedulerIntervalMs ??
+        integerEnv('BEECODEAI_SERVER_SCHEDULER_INTERVAL_MS', 30000),
+      autoFollowUpMs:
+        this.config.autoFollowUpMs ?? integerEnv('BEECODEAI_SERVER_AUTO_FOLLOW_UP_MS', 900000),
+      replyReminderMs:
+        this.config.replyReminderMs ?? integerEnv('BEECODEAI_SERVER_REPLY_REMINDER_MS', 300000),
+      cleanerIntervalMs:
+        this.config.cleanerIntervalMs ?? integerEnv('BEECODEAI_SERVER_CLEANER_INTERVAL_MS', 60000),
       taskTtlMs: this.config.taskTtlMs ?? integerEnv('BEECODEAI_SERVER_TASK_TTL_MS', 0, false),
     })
     this.dependencies = dependencies
@@ -50,8 +62,7 @@ export class BeeCodeAIServer {
     this.httpServer = httpServer
     this.closeWebSocket = attachStreamWebSocket(httpServer, dependencies).close
     const host = this.config.host ?? process.env.BEECODEAI_SERVER_HOST ?? '0.0.0.0'
-    const port =
-      this.config.port ?? integerEnv('BEECODEAI_SERVER_PORT', 9630, false)
+    const port = this.config.port ?? integerEnv('BEECODEAI_SERVER_PORT', 9630, false)
     await new Promise<void>((resolve, reject) => {
       httpServer.once('error', reject)
       httpServer.listen(port, host, () => {
@@ -89,6 +100,7 @@ function integerEnv(name: string, fallback: number, positive = true): number {
   const raw = process.env[name]
   if (raw === undefined || raw === '') return fallback
   const value = Number(raw)
-  if (!Number.isSafeInteger(value) || (positive ? value <= 0 : value < 0)) throw new Error(`${name} must be ${positive ? 'a positive' : 'a non-negative'} integer`)
+  if (!Number.isSafeInteger(value) || (positive ? value <= 0 : value < 0))
+    throw new Error(`${name} must be ${positive ? 'a positive' : 'a non-negative'} integer`)
   return value
 }

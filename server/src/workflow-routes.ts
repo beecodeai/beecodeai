@@ -1,5 +1,4 @@
 import type Database from 'better-sqlite3'
-import { RRule } from 'rrule'
 import { z } from 'zod'
 import {
   stringArray as arr,
@@ -12,6 +11,8 @@ import {
   strict,
   taskRow as task,
 } from './business-shared.js'
+import { recurringCursor } from './recurrence.js'
+import { closeTaskAndChainRecurring } from './recurring-task.js'
 import { ensureRequestAuthorNotSpoofed, resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { planSessionTarget } from './session-planner.js'
@@ -87,15 +88,13 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
       raw,
     ),
     db = sql(ctx)
-  const t = get(db, 'tasks', p.id)
-  if (!t) nf('task', p.id)
-  if (p.recurrence_rule) {
-    try {
-      RRule.fromString(p.recurrence_rule)
-    } catch {
-      throw new RpcError('InvalidParams', 'Invalid RRULE')
-    }
-  }
+  const current = get(db, 'tasks', p.id)
+  if (!current) nf('task', p.id)
+  const recurring = p.is_recurring ?? Boolean(current.is_recurring)
+  const recurrenceRule =
+    p.recurrence_rule === undefined ? (current.recurrence_rule as string | null) : p.recurrence_rule
+  const dtstart = p.dtstart === undefined ? (current.dtstart as number | null) : p.dtstart
+  const nextRunAt = recurringCursor({ enabled: recurring, recurrenceRule, dtstart })
   const keys = ['title', 'description', 'recurrence_rule', 'dtstart'] as const,
     sets: string[] = [],
     vals: unknown[] = []
@@ -112,8 +111,8 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
     sets.push('recurring_agent_ids=?')
     vals.push(JSON.stringify([...new Set(p.recurring_agent_ids)]))
   }
-  sets.push('updated_at=?')
-  vals.push(stamp(), p.id)
+  sets.push('next_run_at=?', 'updated_at=?')
+  vals.push(nextRunAt, stamp(), p.id)
   db.prepare(`UPDATE tasks SET ${sets.join(',')} WHERE id=?`).run(...vals)
   ctx.deps.coordinator.wakeTask(p.id)
   return task(get(db, 'tasks', p.id) as Record<string, unknown>)
@@ -135,23 +134,17 @@ const taskLifecycle =
     if (!get(db, 'tasks', p.id)) nf('task', p.id)
     const a = resolveRequestAuthor(ctx)
     ensureRequestAuthorNotSpoofed(raw as Record<string, unknown>, a)
-    db.transaction(() => {
-      const at = stamp()
-      db.prepare('UPDATE tasks SET status=?,closed_at=?,updated_at=? WHERE id=?').run(
-        kind === 'close' ? 'closed' : 'open',
-        kind === 'close' ? at : null,
-        at,
-        p.id,
-      )
-      append(db, {
-        taskId: p.id,
-        type: kind === 'close' ? 'task_closed' : 'task_reopened',
-        payload: {},
-        author: a,
-        at,
-      })
-      planSessionTarget(db, p.id, at, kind === 'close' ? { endReason: 'task_lifecycle' } : {})
-    })()
+    if (kind === 'close') closeTaskAndChainRecurring(db, p.id, stamp(), a)
+    else
+      db.transaction(() => {
+        const at = stamp()
+        db.prepare("UPDATE tasks SET status='open',closed_at=NULL,updated_at=? WHERE id=?").run(
+          at,
+          p.id,
+        )
+        append(db, { taskId: p.id, type: 'task_reopened', payload: {}, author: a, at })
+        planSessionTarget(db, p.id, at)
+      })()
     ctx.deps.coordinator.enqueueTask(p.id)
     return task(get(db, 'tasks', p.id) as Record<string, unknown>)
   }

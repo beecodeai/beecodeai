@@ -53,7 +53,6 @@ describe('minimal HTTP kernel', () => {
       'daemon/info',
       'runtime/listModels',
       'runtimeWorker/attach',
-      'pull-request/view',
     ]) {
       const response = await fetch(`${base}/api/${method}`, { method: 'POST', body: '{}' })
       expect(response.status).toBe(404)
@@ -254,4 +253,17 @@ it('keeps the Drizzle schema enum sourced from the canonical runtime types', asy
     'pi',
     'external',
   ])
+})
+
+it('registers exactly the canonical Methods list and rejects duplicate registration', async () => {
+  const { SERVER_METHODS } = await import('../../src/methods.js')
+  const router = createRouter()
+  expect(router.methods()).toEqual([...SERVER_METHODS].sort())
+  expect(() => router.register('server/health', async () => ({}))).toThrow(
+    'DuplicateMethod:server/health',
+  )
+  for (const method of router.methods()) {
+    expect(method).toMatch(/^[a-z][a-z-]*(?:\/[a-z][A-Za-z-]*)+$/)
+    expect(method).not.toContain('/internal/')
+  }
 })

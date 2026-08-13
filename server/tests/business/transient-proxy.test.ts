@@ -93,7 +93,7 @@ beforeEach(async () => {
     INSERT INTO sessions(id,task_id,agent_id,computer_id,desired_state,created_at,updated_at) VALUES('s1','t1','a1','c1','active',1,1);
   `)
   const app = buildApp({
-    deps: createServerDependencies(db, { publicUrl: 'https://center.test', daemonTimeoutMs: 30 }),
+    deps: createServerDependencies(db, { publicUrl: 'https://center.test', daemonTimeoutMs: 500 }),
     router: createRouter(),
     version: 'test',
   })
@@ -121,13 +121,43 @@ async function rpc(method: string, params: unknown, requestId = 'request-1') {
 it('validates canonical relations then routes transient calls with exact bodies and no persistence', async () => {
   const before = db.sqlite.serialize()
   const cases = [
-    ['computer/status', { computer_id: 'c1' }, '/api/daemon/computer/health', { computer_id: 'c1' }],
+    [
+      'computer/status',
+      { computer_id: 'c1' },
+      '/api/daemon/computer/health',
+      { computer_id: 'c1' },
+    ],
     ['runtime/models', { computer_id: 'c1' }, '/api/daemon/runtime/models', { computer_id: 'c1' }],
-    ['session/interrupt', { session_id: 's1' }, '/api/daemon/session/interrupt', { session_id: 's1' }],
-    ['session/git-status', { session_id: 's1' }, '/api/daemon/session/git-status', { session_id: 's1' }],
-    ['session/context-usage', { session_id: 's1' }, '/api/daemon/session/context-usage', { session_id: 's1' }],
-    ['provider/self-test', { provider_id: 'p1', computer_id: 'c1' }, '/api/daemon/runtime/provider-self-test', { provider_id: 'p1' }],
-    ['agent/self-test', { agent_id: 'a1' }, '/api/daemon/runtime/agent-self-test', { agent_id: 'a1' }],
+    [
+      'session/interrupt',
+      { session_id: 's1' },
+      '/api/daemon/session/interrupt',
+      { session_id: 's1' },
+    ],
+    [
+      'session/git-status',
+      { session_id: 's1' },
+      '/api/daemon/session/git-status',
+      { session_id: 's1' },
+    ],
+    [
+      'session/context-usage',
+      { session_id: 's1' },
+      '/api/daemon/session/context-usage',
+      { session_id: 's1' },
+    ],
+    [
+      'provider/self-test',
+      { provider_id: 'p1', computer_id: 'c1' },
+      '/api/daemon/runtime/provider-self-test',
+      { provider_id: 'p1' },
+    ],
+    [
+      'agent/self-test',
+      { agent_id: 'a1' },
+      '/api/daemon/runtime/agent-self-test',
+      { agent_id: 'a1' },
+    ],
     ['usage/generate', { computer_id: 'c1', days: 7 }, '/api/daemon/runtime/usage', { days: 7 }],
   ] as const
   for (const [method, params, path, body] of cases) {
@@ -139,11 +169,17 @@ it('validates canonical relations then routes transient calls with exact bodies 
 })
 
 it('rejects unknown input, missing relations, deleted/offline computers before any daemon call', async () => {
-  expect((await rpc('session/git-status', { session_id: 'missing' })).body.code).toBe('SessionNotFound')
+  expect((await rpc('session/git-status', { session_id: 'missing' })).body.code).toBe(
+    'SessionNotFound',
+  )
   expect((await rpc('runtime/models', { computer_id: 'c2' })).body.code).toBe('ComputerOffline')
-  expect((await rpc('provider/self-test', { provider_id: 'missing', computer_id: 'c1' })).body.code).toBe('ObjectNotFound')
+  expect(
+    (await rpc('provider/self-test', { provider_id: 'missing', computer_id: 'c1' })).body.code,
+  ).toBe('ObjectNotFound')
   expect((await rpc('agent/self-test', { agent_id: 'missing' })).body.code).toBe('ObjectNotFound')
-  expect((await rpc('session/interrupt', { session_id: 's1', computer_id: 'c2' })).body.code).toBe('InvalidParams')
+  expect((await rpc('session/interrupt', { session_id: 's1', computer_id: 'c2' })).body.code).toBe(
+    'InvalidParams',
+  )
   expect(calls).toHaveLength(0)
 })
 
@@ -155,9 +191,11 @@ it('maps malformed daemon success to 502 and timeout to OutcomeUnknown without r
   expect(calls).toHaveLength(1)
 
   daemonHandler = () => {
-    const until = Date.now() + 100
+    const until = Date.now() + 600
     while (Date.now() < until) {}
-    return { body: { supported: false, loggedIn: false, account: null, models: [], emptyMessage: '' } }
+    return {
+      body: { supported: false, loggedIn: false, account: null, models: [], emptyMessage: '' },
+    }
   }
   const timeout = await rpc('runtime/models', { computer_id: 'c1' })
   expect(timeout.response.status).toBe(504)

@@ -9,6 +9,7 @@ import {
   strict,
 } from './business-shared.js'
 import { extractAttachmentRefs as extractRefs } from './markdown-attachments.js'
+import { enrichPullRequestLinks } from './pull-request-links.js'
 import { ensureRequestAuthorNotSpoofed, resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { appendEvent as append } from './task-events.js'
@@ -63,15 +64,13 @@ const commentList: RpcHandler = async (ctx, raw) => {
     strict({ task_id: z.string(), after_event_id: z.number().int().min(0).optional() }),
     raw,
   )
-  return {
-    comments: (
-      sql(ctx)
-        .prepare(
-          "SELECT * FROM task_events WHERE task_id=? AND type='comment' AND id>? ORDER BY id",
-        )
-        .all(p.task_id, p.after_event_id ?? 0) as Record<string, unknown>[]
-    ).map((r) => ({ ...r, ...JSON.parse(r.payload as string), payload: undefined })),
-  }
+  const db = sql(ctx)
+  const rows = (
+    db
+      .prepare("SELECT * FROM task_events WHERE task_id=? AND type='comment' AND id>? ORDER BY id")
+      .all(p.task_id, p.after_event_id ?? 0) as Record<string, unknown>[]
+  ).map((r) => ({ ...r, ...JSON.parse(r.payload as string), payload: undefined }))
+  return { comments: enrichPullRequestLinks(db, rows) }
 }
 export function registerCommentRoutes(register: Register) {
   register('comment/create', commentCreate)

@@ -381,13 +381,8 @@ describe('error mapping and boundary guards', () => {
       expect(errors.errorCodeToHttpStatus(code as never)).toBe(status)
   })
 
-  it('keeps later BPR routes unregistered', async () => {
-    for (const method of [
-      'computer/status',
-      'daemon/session/ensure',
-      'pull-request/view',
-      'runtime/listModels',
-    ]) {
+  it('keeps device-only and legacy aliases unregistered', async () => {
+    for (const method of ['daemon/session/ensure', 'runtime/listModels']) {
       const result = await rpc(method)
       expect(result.response.status, method).toBe(404)
       expect(result.body.code).toBe('MethodNotFound')
@@ -484,4 +479,46 @@ describe('CRUD completeness and Task copy protection', () => {
     expect(copied.body.code).toBe('ObjectInUse')
     expect((await rpc('task/get', { id: task.id })).body.status).toBe('open')
   })
+})
+
+it('validates recurring configuration and derives the durable next occurrence on create and update', async () => {
+  const repo = 'recurring-repo'
+  expect(
+    (
+      await rpc('repo/create', {
+        id: repo,
+        repo_type: 'git',
+        git_url: 'https://github.com/acme/recurring.git',
+      })
+    ).response.status,
+  ).toBe(200)
+  expect(
+    (
+      await rpc('task/create', {
+        repo_id: repo,
+        title: 'invalid',
+        is_recurring: true,
+        recurrence_rule: 'not-an-rrule',
+        dtstart: Date.now() + 60_000,
+      })
+    ).body.code,
+  ).toBe('InvalidParams')
+  const first = Date.now() + 60_000
+  const created = await rpc('task/create', {
+    repo_id: repo,
+    title: 'recurring',
+    is_recurring: true,
+    recurrence_rule: 'FREQ=DAILY',
+    dtstart: first,
+  })
+  expect(created.response.status).toBe(200)
+  expect(created.body.next_run_at).toBe(first)
+  const second = first + 1_000
+  const updated = await rpc('task/update', {
+    id: created.body.id,
+    recurrence_rule: 'FREQ=HOURLY',
+    dtstart: second,
+  })
+  expect(updated.response.status).toBe(200)
+  expect(updated.body.next_run_at).toBe(second)
 })
