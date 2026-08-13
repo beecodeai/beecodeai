@@ -6,7 +6,7 @@
  * - SessionDead 语义收窄：仅用于 RPC 路径（sendPrompt/interrupt 等给已 dead session）；
  *   WS 路径下，session dead 通过 SessionTerminated{reason:'dead'} 事件 + SessionNotFound 控制帧应答处理。
  *
- * 详细映射见 docs/wire-protocol-v4.2.md。
+ * HTTP/SSE transport maps these stable RPC codes to status-specific responses.
  */
 
 /** 通用错误 */

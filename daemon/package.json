@@ -8,7 +8,7 @@
   },
   "main": "dist/index.js",
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && tsc-alias -f -fe .js",
     "start": "tsx src/index.ts",
     "dev": "tsx watch src/index.ts",
     "test": "BEECODEAI_ENV=dev vitest run --project=unit",
@@ -51,7 +51,6 @@
     "acceptance:test": "node tests/acceptance/run-acceptance.mjs --mode=test",
     "acceptance:server": "node tests/acceptance/run-acceptance.mjs --mode=server",
     "acceptance:webapp-e2e": "node tests/acceptance/run-acceptance.mjs --mode=webapp-e2e",
-    "postinstall": "ln -sf ../../.husky/pre-commit ../.git/hooks/pre-commit && ln -sf ../../.husky/commit-msg ../.git/hooks/commit-msg",
     "verify:goose-worker-runtime": "RUNTIME_WORKER_VERIFY_RUNTIME=goose tsx scripts/verify-runtime-worker.ts",
     "verify:goose-worker-sigkill": "RUNTIME_WORKER_VERIFY_RUNTIME=goose tsx scripts/verify-runtime-worker-sigkill.ts",
     "verify:goose-worker-crash": "RUNTIME_WORKER_VERIFY_RUNTIME=goose RUNTIME_WORKER_VERIFY_GOOSE_CRASH=1 tsx scripts/verify-runtime-worker.ts",
@@ -61,7 +60,8 @@
     "verify:goose-interrupt": "tsx scripts/verify-goose-interrupt.ts",
     "verify:goose-fs": "tsx scripts/verify-goose-fs.ts",
     "verify:goose-ready-failure": "RUNTIME_WORKER_VERIFY_RUNTIME=goose RUNTIME_WORKER_VERIFY_READY_FAILURE=1 tsx scripts/verify-runtime-worker.ts",
-    "verify:goose-terminal-sigkill": "tsx scripts/verify-goose-terminal-sigkill.ts"
+    "verify:goose-terminal-sigkill": "tsx scripts/verify-goose-terminal-sigkill.ts",
+    "verify:fresh-install": "npm run build && tsx scripts/verify-fresh-install.ts"
   },
   "keywords": [
     "beecodeai",
@@ -98,23 +98,28 @@
     "marked": "^18.0.5",
     "mime-types": "^3.0.2",
     "openai": "^6.48.0",
+    "rrule": "^2.8.1",
     "uuid": "^14.0.0",
     "which": "^2.0.2",
-    "zod": "^4.4.3",
-    "rrule": "^2.8.1"
+    "zod": "^4.4.3"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.4.16",
     "@types/better-sqlite3": "^7.6.13",
     "@types/mime-types": "^3.0.1",
     "@types/node": "^22.15.0",
+    "@types/rrule": "^2.1.7",
     "@types/uuid": "^10.0.0",
     "@types/which": "^3.0.4",
     "drizzle-kit": "^0.31.10",
     "fast-check": "^4.8.0",
+    "tsc-alias": "^1.9.1",
     "tsx": "^4.19.0",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.8",
-    "@types/rrule": "^2.1.7"
-  }
+    "vitest": "^4.1.8"
+  },
+  "files": [
+    "dist",
+    "bin"
+  ]
 }
