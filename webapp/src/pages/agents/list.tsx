@@ -37,7 +37,7 @@ export function AgentsList() {
     <PageLayout>
       <PageHeader
         title="Agent"
-        backButton
+        backButton="/home?tab=profile"
         rightAction={
           <Button
             variant="primary"

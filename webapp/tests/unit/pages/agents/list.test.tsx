@@ -52,6 +52,24 @@ describe('AgentsList', () => {
     })
   })
 
+  it('returns to Profile instead of re-entering Agent detail history', async () => {
+    render(
+      <MemoryRouter
+        initialEntries={['/home?tab=profile', '/agents/agent-qa', '/agents']}
+        initialIndex={2}
+      >
+        <Routes>
+          <Route path="/home" element={<div>Profile reached</div>} />
+          <Route path="/agents" element={<AgentsList />} />
+          <Route path="/agents/:id" element={<div>Agent detail history</div>} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '返回' }))
+    expect(await screen.findByText('Profile reached')).toBeInTheDocument()
+  })
+
   it('exposes a stable named entry and navigates to Agent detail', async () => {
     render(
       <MemoryRouter initialEntries={['/agents']}>
