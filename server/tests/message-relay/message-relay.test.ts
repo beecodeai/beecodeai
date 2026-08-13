@@ -394,3 +394,19 @@ it('publishes scheduler-created Events and projections to already connected subs
       ),
   )
 })
+
+it('deduplicates Task Event publication from overlapping committed snapshots', () => {
+  fixture('http://127.0.0.1:1')
+  const published: number[] = []
+  deps.taskEvents.subscribe('t', (event) => published.push(event.id))
+  const first = deps.committedChanges.capture()
+  const second = deps.committedChanges.capture()
+  deps.db.sqlite
+    .prepare(
+      "INSERT INTO task_events(task_id,type,author_type,created_at,payload) VALUES('t','comment','system',2,'{\"content\":\"once\"}')",
+    )
+    .run()
+  deps.committedChanges.publish(first)
+  deps.committedChanges.publish(second)
+  expect(published).toHaveLength(1)
+})

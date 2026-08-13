@@ -18,15 +18,16 @@ function changed(before: Record<string, unknown> | undefined, after: Record<stri
   return !before || JSON.stringify(before) !== JSON.stringify(after)
 }
 export class CommittedChangePublisher {
+  private publishedThrough: number
   constructor(
     private readonly db: Database.Database,
     private readonly globalEvents: GlobalEventPublisher,
     private readonly taskEvents: TaskEventPublisher,
-  ) {}
+  ) {
+    this.publishedThrough = this.maxEventId()
+  }
   capture(): ChangeSnapshot {
-    const maxEventId = (
-      this.db.prepare('SELECT COALESCE(MAX(id),0) AS id FROM task_events').get() as { id: number }
-    ).id
+    const maxEventId = this.maxEventId()
     return { tasks: rows(this.db, 'tasks'), sessions: rows(this.db, 'sessions'), maxEventId }
   }
   publish(before: ChangeSnapshot, publishProjections = true): void {
@@ -46,8 +47,15 @@ export class CommittedChangePublisher {
     }
     const events = this.db
       .prepare('SELECT * FROM task_events WHERE id>? ORDER BY id')
-      .all(before.maxEventId) as Record<string, unknown>[]
-    for (const event of events)
+      .all(Math.max(before.maxEventId, this.publishedThrough)) as Record<string, unknown>[]
+    for (const event of events) {
       this.taskEvents.publish({ ...event, id: Number(event.id), task_id: String(event.task_id) })
+      this.publishedThrough = Number(event.id)
+    }
+  }
+  private maxEventId(): number {
+    return (
+      this.db.prepare('SELECT COALESCE(MAX(id),0) AS id FROM task_events').get() as { id: number }
+    ).id
   }
 }

@@ -42,21 +42,22 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
     if (!at || at.task_id !== p.task_id || at.status !== 'ready')
       throw new RpcError('AttachmentNotReady', 'Attachment is not ready', { content_ref: ref })
   }
-  const tx = db.transaction(() => {
-    if (p.workflow_action) return applyWorkflow(db, p.task_id, p.workflow_action, p.content, a)
-    return append(db, {
-      taskId: p.task_id,
-      type: 'comment',
-      payload: { content: p.content },
-      author: a,
-    })
-  })
-  const eventId = tx()
+  const eventId = db.transaction(() => {
+    const id = p.workflow_action
+      ? applyWorkflow(db, p.task_id, p.workflow_action, p.content, a)
+      : append(db, {
+          taskId: p.task_id,
+          type: 'comment',
+          payload: { content: p.content },
+          author: a,
+        })
+    for (const ref of refs)
+      db.prepare(
+        "UPDATE attachments SET owner_kind='comment',owner_id=?,updated_at=? WHERE content_ref=?",
+      ).run(String(id), stamp(), ref)
+    return id
+  })()
   ctx.deps.coordinator.wakeTask(p.task_id)
-  for (const ref of refs)
-    db.prepare(
-      "UPDATE attachments SET owner_kind='comment',owner_id=?,updated_at=? WHERE content_ref=?",
-    ).run(String(eventId), stamp(), ref)
   return { event_id: eventId }
 }
 const commentList: RpcHandler = async (ctx, raw) => {
