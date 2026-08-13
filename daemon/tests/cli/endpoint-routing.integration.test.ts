@@ -136,8 +136,7 @@ async function startStrictAttachmentEndpoint(options: {
 }
 
 function responseBody(path: string): unknown {
-  if (path === '/api/daemon/runtime/listModels')
-    return { supported: true, loggedIn: true, items: [] }
+  if (path === '/api/daemon/runtime/models') return { supported: true, loggedIn: true, items: [] }
   if (path === '/api/pullRequest/merge') return { outcome: 'merged' }
   if (path === '/api/task/getEvents') return { items: [] }
   if (path === '/api/task/get') {
@@ -146,20 +145,6 @@ function responseBody(path: string): unknown {
       privilegedMode: true,
       agentIds: ['agent-route-test'],
       executorAgentId: 'agent-route-test',
-    }
-  }
-  if (path === '/api/daemon/runtime/agent-self-test') {
-    return {
-      agentId: 'agent-a',
-      results: [
-        {
-          protocol: 'openai',
-          model: 'model-a',
-          status: 'success',
-          latencyMs: 12,
-          reply: '收到',
-        },
-      ],
     }
   }
   if (path === '/api/daemon/heavy/start') return { name: 'build', pid: 4321, status: 'started' }
@@ -749,33 +734,9 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
       args: ['runtime', 'list-models', '--runtime-type', 'claude'],
       request: {
         method: 'POST',
-        path: '/api/daemon/runtime/listModels',
+        path: '/api/daemon/runtime/models',
         body: { runtimeType: 'claude' },
       },
-    },
-    {
-      name: 'local Provider self-test',
-      args: ['model-provider', 'self-test', '--provider-id', 'provider-a'],
-      request: {
-        method: 'POST',
-        path: '/api/daemon/runtime/provider-self-test',
-        body: { sessionId: 'session-route-test', providerId: 'provider-a' },
-      },
-    },
-    {
-      name: 'local Agent self-test',
-      args: ['agent', 'self-test', '--agent-id', 'agent-a'],
-      request: {
-        method: 'POST',
-        path: '/api/daemon/runtime/agent-self-test',
-        body: { sessionId: 'session-route-test', agentId: 'agent-a' },
-      },
-      humanOutput: true,
-      stdout: [
-        'Agent agent-a 本机执行材料自检',
-        'openai / model-a: ✅ success (12ms)',
-        '回复: 收到',
-      ],
     },
     {
       name: 'local Session messages',
@@ -801,7 +762,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
       request: {
         method: 'POST',
         path: '/api/daemon/runtime/resource',
-        body: { includeBtrfs: true },
+        body: {},
       },
     },
     {
@@ -935,26 +896,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     expect(daemon.requests).toEqual([request])
   })
 
-  it.each([
-    {
-      name: 'Provider self-test 500',
-      args: ['model-provider', 'self-test', '--provider-id', 'provider-a'],
-      request: {
-        method: 'POST',
-        path: '/api/daemon/runtime/provider-self-test',
-        body: { sessionId: 'session-route-test', providerId: 'provider-a' },
-      },
-    },
-    {
-      name: 'Agent self-test 500',
-      args: ['agent', 'self-test', '--agent-id', 'agent-a'],
-      request: {
-        method: 'POST',
-        path: '/api/daemon/runtime/agent-self-test',
-        body: { sessionId: 'session-route-test', agentId: 'agent-a' },
-      },
-    },
-  ])('$name fails without falling back to Server', async ({ args, request }) => {
+  it.each([])('$name fails without falling back to Server', async ({ args, request }) => {
     const server = await startStrictEndpoint([])
     const daemon = await startStrictEndpoint([request], 500)
     const result = await runCli(server.url, daemon.url, args)

@@ -48,6 +48,7 @@ describe('copied daemon schema reset', () => {
     expect(inspectCanonicalSchema(db).tables).toEqual([
       '__server_migrations',
       'agentMemories',
+      'agentSelfTestLocks',
       'agents',
       'attachments',
       'collections',

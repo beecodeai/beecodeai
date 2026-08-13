@@ -42,7 +42,7 @@ export function registerRuntimeCommands(program: Command): void {
     )
     .action(
       withErrorHandling(async (opts: { runtimeType: string }) => {
-        const result = await daemonApiCall('daemon/runtime/listModels', {
+        const result = await daemonApiCall('daemon/runtime/models', {
           runtimeType: opts.runtimeType,
         })
         output(result, (data) => {

@@ -8,10 +8,6 @@ import {
 } from './handlers/pull-request-execution'
 import { handleRuntimeInfo, handleRuntimeListModels } from './handlers/runtime'
 import {
-  createRuntimeSelfTestHandlers,
-  type RuntimeSelfTestOperations,
-} from './handlers/runtime-self-test'
-import {
   handleRuntimeWorkerAttach,
   handleRuntimeWorkerBootstrap,
   handleRuntimeWorkerMessageCommitted,
@@ -23,8 +19,6 @@ import { getResourceGuard } from './resources/resource-guard-singleton'
 import { Router } from './router'
 import { RpcError, type RpcHandler } from './rpc'
 import { createHeavyOperations } from './services/heavy-operations'
-import { createRuntimeSelfTestOperations } from './services/runtime-self-test'
-import { SessionServerClient } from './session-manager/server-client'
 import { createDaemonSessionHandlers } from './session-manager/session-handlers'
 import type { SessionManager } from './session-manager/session-manager'
 
@@ -32,7 +26,6 @@ export interface RouterSetupOptions {
   getComputerConfig?: () => ComputerConfigRead
   sessionManager?: SessionManager
   heavyOperations?: HeavyOperations
-  runtimeSelfTestOperations?: RuntimeSelfTestOperations
   pullRequestOperations?: PullRequestExecutionOperations
 }
 
@@ -98,25 +91,10 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
   router.register(Methods.heavy.list, heavy.list)
   router.register(Methods.heavy.stop, heavy.stop)
 
-  router.register(Methods.runtime.listModels, handleRuntimeListModels)
+  router.register(Methods.runtime.models, handleRuntimeListModels)
   router.register(Methods.runtime.resource, handleDaemonResource)
   router.register(Methods.runtime.runtimeInfo, handleRuntimeInfo)
   router.register(Methods.runtime.usage, handleUsageGenerate)
-  const selfTest = createRuntimeSelfTestHandlers(
-    options.runtimeSelfTestOperations ??
-      createRuntimeSelfTestOperations({
-        server: () => {
-          const config = options.getComputerConfig?.()
-          if (!config?.valid) throw new Error('Computer configuration is unavailable')
-          return new SessionServerClient({
-            serverUrl: config.config.serverUrl,
-            computerId: config.config.computerId,
-          })
-        },
-      }),
-  )
-  router.register(Methods.runtime.providerSelfTest, selfTest.provider)
-  router.register(Methods.runtime.agentSelfTest, selfTest.agent)
 
   router.register(Methods.runtimeWorker.attach, handleRuntimeWorkerAttach)
   router.register(Methods.runtimeWorker.bootstrap, handleRuntimeWorkerBootstrap)

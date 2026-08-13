@@ -123,6 +123,7 @@ describe('Session relay runtime schema', () => {
 
   it.each([
     { type: 'SDKMessage', sessionId: '', seq: 1, data: {} },
+    { type: 'SDKMessage', sessionId: 's', seq: 0, data: {} },
     { type: 'SDKMessage', sessionId: 's', seq: -1, data: {} },
     { type: 'SDKMessage', sessionId: 's', seq: 1.5, data: {} },
     { type: 'SDKMessage', sessionId: 's', seq: Number.NaN, data: {} },

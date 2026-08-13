@@ -20,7 +20,6 @@ describe('AgentsList', () => {
           builtinModel: '',
           description: '',
           runtimeType: 'claude',
-          messageDeliveryScript: null,
           order: null,
           createdAt: 1,
           updatedAt: 1,

@@ -14,7 +14,7 @@ import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
 import { RRuleBuilder } from '@/components/tasks/rrule-builder'
 import { createDefaultDraft, draftToPreview, type RRuleDraft } from '@/lib/rrule-draft'
 import { cn } from '@/lib/utils'
-import { type AgentConfig, isExternalAgent } from '@/services/agent-store'
+import type { AgentConfig } from '@/services/agent-store'
 import { getComputerOwnedAgentLabel } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
 
@@ -54,7 +54,7 @@ export const DEFAULT_RECURRING_STATE: RecurringFormState = {
 }
 
 export function getExecutableAgents(agents: AgentConfig[]): AgentConfig[] {
-  return agents.filter((agent) => !isExternalAgent(agent))
+  return agents
 }
 
 // ─── Component ─────────────────────────────────────────────────────

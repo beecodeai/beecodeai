@@ -17,90 +17,80 @@ const uniqueIds = z.array(id).superRefine((values, ctx) => {
     ctx.addIssue({ code: 'custom', message: 'duplicate ID' })
 })
 
-const sessionSchema = z.object({ id, taskId: id, agentId: id, computerId: id }).strict()
-const agentSchema = z
-  .object({
-    id,
-    computerId: id,
-    displayName: z.string().max(10_000),
-    description: z.string().max(100_000),
-    providerId: id,
-    runtimeType: z.enum(MANAGED_RUNTIME_TYPES),
-    builtinModel: z.string().max(1_000),
-    message_delivery_script: z.string().max(100_000).nullable(),
-    order: z.number().int().nullable(),
-    createdAt: timestamp,
-    updatedAt: timestamp,
-  })
-  .strict()
-const taskSchema = z
-  .object({
-    id,
-    num: z.number().int().nonnegative(),
-    repoId: id,
-    title: z.string().max(100_000),
-    description: z.string().max(1_000_000),
-    status: z.enum(['open', 'closed']),
-    agentIds: uniqueIds,
-    pausedAgentIds: uniqueIds,
-    executorAgentId: nullableId,
-    reviewerAgentId: nullableId,
-    lastEventId: z.number().int().nonnegative().nullable(),
-    relatedIds: uniqueIds,
-    createdAt: timestamp,
-    updatedAt: timestamp,
-    closedAt: nullableTimestamp,
-    isRecurring: z.boolean(),
-    recurrenceRule: z.string().nullable(),
-    dtstart: nullableTimestamp,
-    lastTriggeredAt: nullableTimestamp,
-    recurringAgentIds: uniqueIds,
-    nextRunAt: nullableTimestamp,
-    workflowStage: z.enum(WORKFLOW_STAGES),
-    privilegedMode: z.boolean(),
-    credentialIds: uniqueIds,
-    referencedRepoIds: uniqueIds,
-    autoFollowUpEnabled: z.boolean(),
-    autoFollowUpLastActivityAt: nullableTimestamp,
-  })
-  .strict()
-const repoSchema = z
-  .object({
-    id,
-    repoType: z.enum(['git', 'local_path']),
-    computerId: nullableId,
-    gitUrl: z.string().nullable(),
-    branch: z.string().nullable(),
-    localPath: z.string().nullable(),
-    description: z.string().nullable(),
-    subdirectory: z.string().nullable(),
-    allowInitScript: z.boolean(),
-    initSh: z.string().nullable(),
-    workdirCacheJson: z.string().nullable(),
-    credentialIds: uniqueIds,
-    createdAt: timestamp,
-    updatedAt: timestamp,
-  })
-  .strict()
-const memorySchema = z
-  .object({
-    id: z.number().int().positive(),
-    agentId: id,
-    content: z.string().max(1_000_000),
-    maintainedBy: z.enum(['human', 'agent']),
-    createdAt: timestamp,
-    updatedAt: timestamp,
-  })
-  .strict()
-const executionContextSchema = z
-  .object({
-    session: sessionSchema,
-    agent: agentSchema,
-    task: taskSchema,
-    repo: repoSchema,
-    memories: z.array(memorySchema),
-  })
-  .strict()
+const sessionSchema = z.object({ id, taskId: id, agentId: id, computerId: id })
+const agentSchema = z.object({
+  id,
+  computerId: id,
+  displayName: z.string().max(10_000),
+  description: z.string().max(100_000),
+  providerId: nullableId,
+  runtimeType: z.enum(MANAGED_RUNTIME_TYPES),
+  builtinModel: z.string().max(1_000),
+  order: z.number().int().nullable(),
+  createdAt: timestamp,
+  updatedAt: timestamp,
+})
+const taskSchema = z.object({
+  id,
+  num: z.number().int().nonnegative(),
+  repoId: id,
+  title: z.string().max(100_000),
+  description: z.string().max(1_000_000),
+  status: z.enum(['open', 'closed']),
+  agentIds: uniqueIds,
+  pausedAgentIds: uniqueIds,
+  executorAgentId: nullableId,
+  reviewerAgentId: nullableId,
+  lastEventId: z.number().int().nonnegative().nullable(),
+  relatedIds: uniqueIds,
+  createdAt: timestamp,
+  updatedAt: timestamp,
+  closedAt: nullableTimestamp,
+  isRecurring: z.boolean(),
+  recurrenceRule: z.string().nullable(),
+  dtstart: nullableTimestamp,
+  lastTriggeredAt: nullableTimestamp,
+  recurringAgentIds: uniqueIds,
+  nextRunAt: nullableTimestamp,
+  workflowStage: z.enum(WORKFLOW_STAGES),
+  privilegedMode: z.boolean(),
+  credentialIds: uniqueIds,
+  referencedRepoIds: uniqueIds,
+  autoFollowUpEnabled: z.boolean(),
+  autoFollowUpLastActivityAt: nullableTimestamp,
+})
+const repoSchema = z.object({
+  id,
+  repoType: z.enum(['git', 'local_path', 'systemTest']),
+  computerId: nullableId,
+  gitUrl: z.string().nullable(),
+  branch: z.string().nullable(),
+  localPath: z.string().nullable(),
+  description: z.string().nullable(),
+  subdirectory: z.string().nullable(),
+  allowInitScript: z.boolean(),
+  initSh: z.string().nullable(),
+  workdirCacheJson: z.string().nullable(),
+  credentialIds: uniqueIds,
+  createdAt: timestamp,
+  updatedAt: timestamp,
+})
+const memorySchema = z.object({
+  id: z.number().int().positive(),
+  agentId: id,
+  content: z.string().max(1_000_000),
+  maintainedBy: z.enum(['human', 'agent']),
+  createdAt: timestamp,
+  updatedAt: timestamp,
+})
+const executionContextSchema = z.object({
+  session: sessionSchema,
+  agent: agentSchema,
+  task: taskSchema,
+  repo: repoSchema,
+  referencedRepos: z.array(repoSchema),
+  memories: z.array(memorySchema),
+})
 
 const safeFileName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/)
 const credentialFileSchema = z
@@ -114,7 +104,6 @@ const credentialFileSchema = z
       .nonnegative()
       .max(100 * 1024),
   })
-  .strict()
   .superRefine((file, ctx) => {
     let bytes: Buffer
     if (file.contentEncoding === 'utf8') bytes = Buffer.from(file.content, 'utf8')
@@ -134,7 +123,6 @@ const credentialSchema = z
     envText: z.string().refine((value) => Buffer.byteLength(value, 'utf8') <= 100 * 1024),
     files: z.array(credentialFileSchema).max(32),
   })
-  .strict()
   .superRefine((value, ctx) => {
     const names = value.files.map((file) => file.name)
     if (new Set(names).size !== names.length)
@@ -165,14 +153,12 @@ const providerEnvSchema = z
       ctx.addIssue({ code: 'custom', message: 'environment payload too large' })
   })
   .transform((value) => value as Record<string, string>)
-const providerSchema = z.object({ providerId: id, env: providerEnvSchema }).strict()
-const acknowledgementSchema = z
-  .object({
-    status: z.literal('acknowledged'),
-    sessionId: id,
-    observedStatus: z.enum(['not_running', 'preparing', 'idle', 'turn_running', 'ended', 'failed']),
-  })
-  .strict()
+const providerSchema = z.object({ providerId: id, env: providerEnvSchema })
+const acknowledgementSchema = z.object({
+  status: z.literal('acknowledged'),
+  sessionId: id,
+  observedStatus: z.enum(['not_running', 'preparing', 'idle', 'turn_running', 'ended', 'failed']),
+})
 const taskEventBaseSchema = z.object({
   id: z.number().int().positive().safe(),
   taskId: id,
@@ -192,7 +178,7 @@ const pullRequestLinkSchema = z
     state: z.enum(['open', 'closed', 'merged']).optional(),
     lastRefreshedAt: timestamp.optional(),
   })
-  .strict()
+
   .superRefine((value, ctx) => {
     if ((value.state === undefined) !== (value.lastRefreshedAt === undefined))
       ctx.addIssue({
@@ -201,95 +187,60 @@ const pullRequestLinkSchema = z
       })
   })
 const appliedAgentChangeSchema = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('assign_agent'), agentId: id }).strict(),
-  z
-    .object({
-      action: z.literal('pause_agent'),
-      agentId: id,
-      fromStatus: z.literal('active'),
-      toStatus: z.literal('paused'),
-    })
-    .strict(),
-  z
-    .object({
-      action: z.literal('resume_agent'),
-      agentId: id,
-      fromStatus: z.literal('paused'),
-      toStatus: z.literal('active'),
-    })
-    .strict(),
-  z
-    .object({
-      action: z.literal('remove_agent'),
-      agentId: id,
-      fromStatus: z.enum(['active', 'paused']),
-    })
-    .strict(),
-  z
-    .object({
-      action: z.literal('assign_role'),
-      role: z.enum(['executor', 'reviewer']),
-      fromAgentId: nullableId,
-      toAgentId: nullableId,
-    })
-    .strict(),
+  z.object({ action: z.literal('assign_agent'), agentId: id }),
+  z.object({
+    action: z.literal('pause_agent'),
+    agentId: id,
+    fromStatus: z.literal('active'),
+    toStatus: z.literal('paused'),
+  }),
+  z.object({
+    action: z.literal('resume_agent'),
+    agentId: id,
+    fromStatus: z.literal('paused'),
+    toStatus: z.literal('active'),
+  }),
+  z.object({
+    action: z.literal('remove_agent'),
+    agentId: id,
+    fromStatus: z.enum(['active', 'paused']),
+  }),
+  z.object({
+    action: z.literal('assign_role'),
+    role: z.enum(['executor', 'reviewer']),
+    fromAgentId: nullableId,
+    toAgentId: nullableId,
+  }),
 ])
 const taskEventSchema = z.union([
-  taskEventBaseSchema
-    .extend({ type: z.literal('task_created'), title: z.string(), repoId: id })
-    .strict(),
-  z.union([
-    taskEventBaseSchema
-      .extend({ type: z.literal('agents_updated'), changes: z.array(appliedAgentChangeSchema) })
-      .strict(),
-    taskEventBaseSchema
-      .extend({
-        type: z.literal('agents_updated'),
-        added: z.array(id),
-        paused: z.array(id),
-        removed: z.array(id),
-      })
-      .strict(),
-  ]),
-  taskEventBaseSchema.extend({ type: z.literal('task_closed') }).strict(),
-  taskEventBaseSchema.extend({ type: z.literal('task_reopened') }).strict(),
-  taskEventBaseSchema
-    .extend({
-      type: z.literal('comment'),
-      content: z.string(),
-      pullRequestLinks: z.array(pullRequestLinkSchema).optional(),
-    })
-    .strict(),
-  taskEventBaseSchema.extend({ type: z.literal('tasks_linked'), relatedTaskId: id }).strict(),
-  taskEventBaseSchema
-    .extend({
-      type: z.literal('stage_changed'),
-      oldStage: z.string().nullable(),
-      newStage: z.string().nullable(),
-      content: z.string().optional(),
-      pullRequestLinks: z.array(pullRequestLinkSchema).optional(),
-      addAgents: z.array(id).optional(),
-    })
-    .strict(),
-  taskEventBaseSchema
-    .extend({
-      type: z.literal('workflow_action'),
-      workflowAction: z.enum(WORKFLOW_ACTIONS),
-      oldStage: z.enum(WORKFLOW_STAGES),
-      newStage: z.enum(WORKFLOW_STAGES),
-      content: z.string(),
-      pullRequestLinks: z.array(pullRequestLinkSchema).optional(),
-    })
-    .strict(),
-  taskEventBaseSchema.extend({ type: z.literal('task_triggered') }).strict(),
+  taskEventBaseSchema.extend({ type: z.literal('task_created'), title: z.string(), repoId: id }),
+  taskEventBaseSchema.extend({
+    type: z.literal('agents_updated'),
+    changes: z.array(appliedAgentChangeSchema),
+  }),
+  taskEventBaseSchema.extend({ type: z.literal('task_closed') }),
+  taskEventBaseSchema.extend({ type: z.literal('task_reopened') }),
+  taskEventBaseSchema.extend({
+    type: z.literal('comment'),
+    content: z.string(),
+    pullRequestLinks: z.array(pullRequestLinkSchema).optional(),
+  }),
+  taskEventBaseSchema.extend({ type: z.literal('tasks_linked'), relatedTaskId: id }),
+  taskEventBaseSchema.extend({
+    type: z.literal('workflow_action'),
+    workflowAction: z.enum(WORKFLOW_ACTIONS),
+    oldStage: z.enum(WORKFLOW_STAGES),
+    newStage: z.enum(WORKFLOW_STAGES),
+    content: z.string(),
+    pullRequestLinks: z.array(pullRequestLinkSchema).optional(),
+  }),
+  taskEventBaseSchema.extend({ type: z.literal('task_triggered') }),
 ])
-const catchUpPageSchema = z
-  .object({
-    items: z.array(taskEventSchema),
-    readThroughEventId: z.number().int().nonnegative().safe(),
-    hasMore: z.boolean(),
-  })
-  .strict()
+const catchUpPageSchema = z.object({
+  items: z.array(taskEventSchema),
+  readThroughEventId: z.number().int().nonnegative().safe(),
+  hasMore: z.boolean(),
+})
 
 const errorSchema = z
   .object({ code: z.string(), message: z.string(), data: z.unknown().optional() })
@@ -370,7 +321,7 @@ export class SessionServerClient {
       afterEventId < 0 ||
       !Number.isSafeInteger(limit) ||
       limit < 1 ||
-      limit > 1_000
+      limit > 500
     )
       throw new Error('Invalid task event catch-up request')
     const parsed = catchUpPageSchema.safeParse(
@@ -481,9 +432,26 @@ export class SessionServerClient {
     if (context.task.id !== context.session.taskId || context.task.repoId !== context.repo.id)
       return false
     if (context.memories.some((memory) => memory.agentId !== context.session.agentId)) return false
-    if (context.repo.repoType === 'git')
-      return context.repo.computerId === null && context.repo.localPath === null
-    return context.repo.computerId === this.computerId && Boolean(context.repo.localPath)
+    if (context.referencedRepos.length !== context.task.referencedRepoIds.length) return false
+    if (
+      context.referencedRepos.some(
+        (repo, index) => repo.id !== context.task.referencedRepoIds[index],
+      )
+    )
+      return false
+    const validRepoPlacement = (repo: typeof context.repo) => {
+      if (repo.repoType === 'git') return repo.computerId === null && repo.localPath === null
+      if (repo.repoType === 'local_path')
+        return repo.computerId === this.computerId && Boolean(repo.localPath)
+      return (
+        repo.computerId === null &&
+        repo.gitUrl === null &&
+        repo.localPath === null &&
+        repo.credentialIds.length === 0 &&
+        repo.initSh === null
+      )
+    }
+    return validRepoPlacement(context.repo) && context.referencedRepos.every(validRepoPlacement)
   }
 
   private async post(path: string, body: unknown): Promise<unknown> {

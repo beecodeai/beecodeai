@@ -37,7 +37,8 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
   const sqlite = db(ctx)
   const requestAuthor = resolveRequestAuthor(ctx)
   ensureRequestAuthorNotSpoofed(raw as Record<string, unknown>, requestAuthor)
-  if (!getRow(sqlite, 'repos', p.repoId)) objectNotFound('repo', p.repoId)
+  const repo = getRow(sqlite, 'repos', p.repoId)
+  if (!repo || repo.repoType === 'systemTest') objectNotFound('repo', p.repoId)
   const taskId = id('task')
   const time = now()
   const nextRunAt = recurringCursor({

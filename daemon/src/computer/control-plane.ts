@@ -66,7 +66,6 @@ export interface PublicComputerConfiguration {
   computerId: string | null
   serverUrl: string | null
   listenPort: number | null
-  advertiseEndpoint: string | null
   issues: string[]
 }
 export function projectComputerControlStatus(
@@ -81,7 +80,6 @@ export function projectComputerControlStatus(
           computerId: configuration.config.computerId,
           serverUrl: configuration.config.serverUrl,
           listenPort: configuration.config.listenPort,
-          advertiseEndpoint: configuration.config.advertiseEndpoint ?? null,
           issues: [],
         }
       : {
@@ -90,7 +88,6 @@ export function projectComputerControlStatus(
           computerId: null,
           serverUrl: null,
           listenPort: null,
-          advertiseEndpoint: null,
           issues: [...configuration.issues],
         },
     register: structuredClone(register),

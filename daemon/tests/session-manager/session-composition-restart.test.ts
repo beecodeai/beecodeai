@@ -27,7 +27,6 @@ function validContext(dir: string) {
       providerId: 'p1',
       runtimeType: 'claude',
       builtinModel: '',
-      message_delivery_script: null,
       order: null,
       createdAt: 1,
       updatedAt: 2,
@@ -77,6 +76,7 @@ function validContext(dir: string) {
       createdAt: 1,
       updatedAt: 2,
     },
+    referencedRepos: [],
     memories: [],
   }
 }
@@ -177,7 +177,6 @@ describe('Session composition restart boundary', () => {
         providerId: 'p1',
         runtimeType: 'claude',
         builtinModel: '',
-        message_delivery_script: null,
         order: null,
         createdAt: 1,
         updatedAt: 2,
@@ -227,6 +226,7 @@ describe('Session composition restart boundary', () => {
         createdAt: 1,
         updatedAt: 2,
       },
+      referencedRepos: [],
       memories: [],
     }
     vi.stubGlobal(

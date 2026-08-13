@@ -294,7 +294,7 @@ describe('SessionManager event wake ownership', () => {
     await manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
     await manager.waitForBackground('s1')
     expect(wakeEvents).toHaveBeenCalledWith({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
-    expect(manager.eventsAvailable('s1')).toEqual({ accepted: true })
+    expect(manager.eventsAvailable('s1')).toEqual({ status: 'accepted' })
     expect(wakeEvents).toHaveBeenCalledTimes(2)
   })
 })

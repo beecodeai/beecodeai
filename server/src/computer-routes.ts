@@ -63,31 +63,11 @@ const computerInstall: RpcHandler = async (ctx, raw) => {
   return { computerId: p.id, installCommand: installCommand(ctx.deps.publicUrl, p.id) }
 }
 
-function candidateEndpoint(value: string): string {
-  let u: URL
-  try {
-    u = new URL(value)
-  } catch {
-    throw new RpcError('InvalidParams', 'Invalid advertise endpoint')
-  }
-  if (
-    !['http:', 'https:'].includes(u.protocol) ||
-    u.username ||
-    u.password ||
-    u.search ||
-    u.hash ||
-    (u.pathname && u.pathname !== '/')
-  )
-    throw new RpcError('InvalidParams', 'Invalid advertise endpoint')
-  u.pathname = ''
-  return u.toString().replace(/\/$/, '')
-}
 const computerRegister: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    strict({
+    z.object({
       computerId: z.string(),
       listenPort: z.number().int().min(1).max(65535),
-      advertiseEndpoint: z.string().optional(),
     }),
     raw,
   )
@@ -97,32 +77,26 @@ const computerRegister: RpcHandler = async (ctx, raw) => {
   if (computer.deletedAt !== null)
     throw new RpcError('ComputerDeleted', 'Computer is deleted', { computerId: p.computerId })
   const peer = (ctx.peerIp ?? '').replace(/^::ffff:/, '')
-  const peerUrl = peer.includes(':')
+  const endpoint = peer.includes(':')
     ? `http://[${peer}]:${p.listenPort}`
     : `http://${peer}:${p.listenPort}`
-  const candidates = [
-    ...(p.advertiseEndpoint ? [candidateEndpoint(p.advertiseEndpoint)] : []),
-    peerUrl,
-  ]
-  let endpoint: string | undefined
-  for (const c of new Set(candidates)) {
-    try {
-      const health = await ctx.deps.daemonClient.health(c, p.computerId, ctx.requestId)
-      if (health.computerId === p.computerId) {
-        endpoint = c
-        break
-      }
-    } catch {}
+  try {
+    const health = await ctx.deps.daemonClient.health(endpoint, p.computerId, ctx.requestId)
+    if (health.computerId !== p.computerId)
+      throw new RpcError('EndpointUnreachable', 'Daemon endpoint identity does not match')
+  } catch (error) {
+    if (error instanceof RpcError) throw error
+    throw new RpcError('EndpointUnreachable', 'Daemon endpoint is unreachable')
   }
-  if (!endpoint) throw new RpcError('EndpointUnreachable', 'Daemon endpoint is unreachable')
   db(ctx).transaction(() =>
     db(ctx)
       .prepare('UPDATE computers SET daemonEndpoint=?,updatedAt=? WHERE id=? AND deletedAt IS NULL')
       .run(endpoint, now(), p.computerId),
   )()
   queueMicrotask(() => ctx.deps.coordinator.enqueueComputer(p.computerId))
-  return { computerId: p.computerId, daemonEndpoint: endpoint }
+  return { ok: true, computerId: p.computerId }
 }
+
 const computerDelete: RpcHandler = async (ctx, raw) => {
   const p = parse(strict({ id: z.string() }), raw)
   const sqlite = db(ctx)

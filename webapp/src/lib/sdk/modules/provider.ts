@@ -55,10 +55,7 @@ export class ModelProviderModule {
     return this.#http.post('modelProvider/delete', { ...params })
   }
 
-  selfTest(params: {
-    computerId: string
-    env: Record<string, string>
-  }): Promise<ProviderSelfTestResponse> {
+  selfTest(params: { env: Record<string, string> }): Promise<ProviderSelfTestResponse> {
     return this.#http.post('modelProvider/selfTest', { ...params }, 30_000)
   }
 }

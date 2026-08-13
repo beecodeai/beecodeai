@@ -4,13 +4,17 @@ import { createSessionPrepare } from '../../src/session-manager/session-prepare'
 const context = {
   session: { id: 's1', taskId: 't1', agentId: 'a1', computerId: 'c1' },
   agent: { id: 'a1', providerId: 'p1' },
-  task: { credentialIds: ['c1'] },
-  repo: { id: 'r1' },
+  task: { credentialIds: ['task', 'shared', 'task'] },
+  repo: { id: 'r1', credentialIds: ['repo', 'shared'] },
+  referencedRepos: [
+    { id: 'rr1', credentialIds: ['referenced', 'repo'] },
+    { id: 'rr2', credentialIds: ['last', 'shared'] },
+  ],
   memories: [],
 } as never
 
 describe('createSessionPrepare', () => {
-  it('fetches context then materializes only declared credentials/provider before opening runtime', async () => {
+  it('materializes Task, current Repo, and referenced Repo credentials once in canonical order', async () => {
     const calls: string[] = []
     const runtime = { close: vi.fn(), status: () => 'idle' as const }
     const prepare = createSessionPrepare({
@@ -19,9 +23,9 @@ describe('createSessionPrepare', () => {
           calls.push('context')
           return context
         }),
-        materializeCredential: vi.fn(async () => {
-          calls.push('credential')
-          return { credentialId: 'c1', envText: '', files: [] }
+        materializeCredential: vi.fn(async (_sessionId, credentialId) => {
+          calls.push(`credential:${credentialId}`)
+          return { credentialId, envText: '', files: [] }
         }),
         materializeProvider: vi.fn(async () => {
           calls.push('provider')
@@ -40,14 +44,34 @@ describe('createSessionPrepare', () => {
     await expect(
       prepare({ sessionId: 's1', taskId: 't1', agentId: 'a1' }, new AbortController().signal),
     ).resolves.toBe(runtime)
-    expect(calls).toEqual(['context', 'credential', 'local-materialize', 'provider', 'runtime'])
+    expect(calls).toEqual([
+      'context',
+      'credential:task',
+      'local-materialize',
+      'credential:shared',
+      'local-materialize',
+      'credential:repo',
+      'local-materialize',
+      'credential:referenced',
+      'local-materialize',
+      'credential:last',
+      'local-materialize',
+      'provider',
+      'runtime',
+    ])
   })
 
   it('never opens runtime when any strict Server/materialize step fails', async () => {
     const openRuntime = vi.fn()
     const prepare = createSessionPrepare({
       server: {
-        getExecutionContext: async () => context,
+        getExecutionContext: async () =>
+          ({
+            ...context,
+            task: { credentialIds: ['task'] },
+            repo: { ...context.repo, credentialIds: [] },
+            referencedRepos: [],
+          }) as never,
         materializeCredential: async () => {
           throw new Error('invalid credential')
         },
@@ -90,7 +114,9 @@ describe('createSessionPrepare', () => {
     const openRuntime = vi.fn()
     const twoCredentials = {
       ...context,
-      task: { credentialIds: ['c1', 'c2'] },
+      task: { credentialIds: ['c1'] },
+      repo: { ...context.repo, credentialIds: ['c2'] },
+      referencedRepos: [],
     } as never
     const prepare = createSessionPrepare({
       server: {

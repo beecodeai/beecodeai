@@ -71,9 +71,13 @@ describe('server session control', () => {
     const c = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
     const seen: string[] = []
     const port = await daemon(c, seen)
-    expect(
-      (await rpc('daemon/computer/register', { computerId: c, listenPort: port })).response.status,
-    ).toBe(200)
+    const registered = await rpc('daemon/computer/register', {
+      computerId: c,
+      listenPort: port,
+      futureExtension: true,
+    })
+    expect(registered.response.status).toBe(200)
+    expect(registered.body).toEqual({ ok: true, computerId: c })
     expect((await rpc('computer/get', { id: c })).body.daemonEndpoint).toBe(
       `http://127.0.0.1:${port}`,
     )
@@ -187,18 +191,17 @@ describe('server session control', () => {
     expect((await rpc('task/get', { id: t.id })).body.agentIds).toEqual(['a1'])
     expect(seen).toContain('/api/daemon/session/stop')
   })
-  it('maps a completely invalid advertise endpoint to InvalidParams without changing the endpoint', async () => {
+  it('ignores an unknown register extension and always routes through the socket peer', async () => {
     const c = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
     const seen: string[] = []
     const port = await daemon(c, seen)
-    await rpc('daemon/computer/register', { computerId: c, listenPort: port })
-    const failed = await rpc('daemon/computer/register', {
+    const registered = await rpc('daemon/computer/register', {
       computerId: c,
       listenPort: port,
-      advertiseEndpoint: 'not-a-url',
+      futureExtension: { value: true },
     })
-    expect(failed.response.status).toBe(400)
-    expect(failed.body.code).toBe('InvalidParams')
+    expect(registered.response.status).toBe(200)
+    expect(registered.body).toEqual({ ok: true, computerId: c })
     expect((await rpc('computer/get', { id: c })).body.daemonEndpoint).toBe(
       `http://127.0.0.1:${port}`,
     )
@@ -214,7 +217,7 @@ describe('server session control', () => {
       { 'x-beecodeai-peer-ip': '203.0.113.9' },
     )
     expect(registered.response.status).toBe(200)
-    expect(registered.body.daemonEndpoint).toBe(`http://127.0.0.1:${port}`)
+    expect(registered.body).toEqual({ ok: true, computerId: c })
   })
 
   it('does not dispatch when the desired-state transaction rolls back', async () => {

@@ -17,6 +17,18 @@ export type SessionMessageEvent =
   | {
       sessionId: string
       seq: number
+      type: 'turn-ended'
+      data: import('./message-projector').TurnEndedFact
+    }
+  | {
+      sessionId: string
+      seq: number
+      type: 'session-terminal'
+      data: import('./message-projector').SessionTerminalFact
+    }
+  | {
+      sessionId: string
+      seq: number
       type: 'UserPrompt'
       data: { text: string }
     }
@@ -43,6 +55,10 @@ export function bufferEventToSessionMessageEvent(
             : {}),
         },
       }
+    case 'control_fact':
+      return event.data.type === 'turn-ended'
+        ? { ...base, type: 'turn-ended', data: event.data }
+        : { ...base, type: 'session-terminal', data: event.data }
     case 'user_prompt':
       if (typeof event.data.text !== 'string') throw new TypeError('Invalid user_prompt event')
       return { ...base, type: 'UserPrompt', data: event.data }

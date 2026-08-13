@@ -36,7 +36,7 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
   ctx,
   rawParams,
 ) => {
-  const params = parseInbound('daemon/runtime/resource', DaemonResourceParamsSchema, rawParams)
+  parseInbound('daemon/runtime/resource', DaemonResourceParamsSchema, rawParams)
   const resourceGuard = getResourceGuard()
   const resourceMonitor = getResourceMonitor()
   const capabilities = resourceGuard.getCapabilities()
@@ -60,18 +60,12 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
 
   const thermal = { sensors: await collectThermalSensors() }
 
-  let btrfs: DaemonResourceOut['btrfs'] = {
-    health: { status: 'unavailable', path: '', error: 'BTRFS query not requested' },
-    subvolumes: { status: 'unavailable', error: 'BTRFS query not requested' },
-  }
-  if (params.includeBtrfs) {
-    const health = await getBtrfsHealthService().read()
-    const subvolumes =
-      health.status === 'not_btrfs'
-        ? { status: 'unavailable' as const, error: 'Task storage is not on BTRFS' }
-        : await getBtrfsSubvolumeInventoryService().read(new Set())
-    btrfs = { health, subvolumes }
-  }
+  const health = await getBtrfsHealthService().read()
+  const subvolumes =
+    health.status === 'not_btrfs'
+      ? { status: 'unavailable' as const, error: 'Task storage is not on BTRFS' }
+      : await getBtrfsSubvolumeInventoryService().read(new Set())
+  const btrfs: DaemonResourceOut['btrfs'] = { health, subvolumes }
 
   const sysInfo = await getSystemInfo()
   const daemonCpuQuota = getDaemonCpuQuotaPercent()

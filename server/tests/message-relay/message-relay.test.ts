@@ -138,6 +138,46 @@ describe('message relay', () => {
     ).toEqual([2, 5])
     expect(JSON.stringify(got)).toContain('中🙂')
   })
+  it('preserves known and unknown event extensions while enforcing relay identity', async () => {
+    const endpoint = await fake(async (req, res) => {
+      for await (const _ of req) {
+      }
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      const known = {
+        sessionId: 's',
+        seq: 2,
+        type: 'UserPrompt',
+        data: { text: 'go', futureData: 1 },
+        futureEvent: true,
+      }
+      const future = {
+        sessionId: 's',
+        seq: 3,
+        type: 'FutureEvent',
+        data: { raw: 'visible' },
+        futureEvent: 2,
+      }
+      res.end(
+        `id: 2\nevent: session-message\ndata: ${JSON.stringify(known)}\n\nid: 3\nevent: session-message\ndata: ${JSON.stringify(future)}\n\n`,
+      )
+    })
+    fixture(endpoint)
+    const ws = await connect(),
+      got = frames(ws)
+    ws.send(JSON.stringify({ type: 'subscribe', requestId: 'future', sessionId: 's', lastSeq: 0 }))
+    await waitFor(() => got.filter((x) => x.type === 'session-event').length === 2)
+    const events = got.filter((x) => x.type === 'session-event').map((x) => x.event)
+    expect(events).toEqual([
+      {
+        sessionId: 's',
+        seq: 2,
+        type: 'UserPrompt',
+        data: { text: 'go', futureData: 1 },
+        futureEvent: true,
+      },
+      { sessionId: 's', seq: 3, type: 'FutureEvent', data: { raw: 'visible' }, futureEvent: 2 },
+    ])
+  })
   it('uses independent streams and aborts one on unsubscribe', async () => {
     let opened = 0,
       aborted = 0

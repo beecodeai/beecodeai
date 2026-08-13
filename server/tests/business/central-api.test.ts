@@ -97,6 +97,32 @@ describe('central business HTTP API', () => {
     })
   })
 
+  it('rejects external runtime and ignores legacy script without storing or returning it', async () => {
+    const computer = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
+    const external = await rpc('agent/create', {
+      id: 'external',
+      computerId: computer,
+      runtimeType: 'external',
+    })
+    expect(external.response.status).toBe(400)
+    expect(external.body.code).toBe('InvalidParams')
+    const created = await rpc('agent/create', {
+      id: 'managed',
+      computerId: computer,
+      runtimeType: 'claude',
+      message_delivery_script: 'legacy-secret',
+    })
+    expect(created.response.status).toBe(200)
+    expect(JSON.stringify(created.body)).not.toContain('message_delivery_script')
+    expect(JSON.stringify((await rpc('agent/list')).body)).not.toContain('message_delivery_script')
+    expect(
+      db.sqlite
+        .prepare('PRAGMA table_info(agents)')
+        .all()
+        .map((row) => (row as { name: string }).name),
+    ).not.toContain('message_delivery_script')
+  })
+
   it('enforces immutable Agent and canonical Repo identities', async () => {
     const computer = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
     expect(

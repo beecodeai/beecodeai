@@ -67,14 +67,6 @@ const providerSelfTestResult = strict({
   }).optional(),
 })
 export const providerSelfTestResponse = strict({ results: z.array(providerSelfTestResult) })
-export const agentSelfTestResponse = strict({
-  ok: z.boolean(),
-  agentComment: z.string().optional(),
-  error: z.string().optional(),
-  durationMs: nonnegative,
-  taskId: z.string().optional(),
-  sessionId: z.string().optional(),
-})
 const tokenUsage = {
   inputTokens: nonnegative,
   outputTokens: nonnegative,

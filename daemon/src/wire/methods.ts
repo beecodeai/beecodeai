@@ -27,12 +27,10 @@ export const Methods = {
     stop: 'daemon/heavy/stop',
   },
   runtime: {
-    listModels: 'daemon/runtime/listModels',
+    models: 'daemon/runtime/models',
     resource: 'daemon/runtime/resource',
     runtimeInfo: 'daemon/runtime/runtimeInfo',
     usage: 'daemon/runtime/usage',
-    providerSelfTest: 'daemon/runtime/provider-self-test',
-    agentSelfTest: 'daemon/runtime/agent-self-test',
   },
   runtimeWorker: {
     attach: 'runtimeWorker/attach',

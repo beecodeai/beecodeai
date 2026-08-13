@@ -83,7 +83,7 @@ const repoList: RpcHandler = async (ctx, raw) => {
   parse(strict({}), raw)
   return {
     items: db(ctx)
-      .prepare('SELECT * FROM repos ORDER BY id')
+      .prepare("SELECT * FROM repos WHERE repoType<>'systemTest' ORDER BY id")
       .all()
       .map((value) => {
         const r = value as Record<string, unknown>
@@ -94,7 +94,7 @@ const repoList: RpcHandler = async (ctx, raw) => {
 const repoGet: RpcHandler = async (ctx, raw) => {
   const p = parse(strict({ id: z.string() }), raw)
   const r = getRow(db(ctx), 'repos', p.id)
-  if (!r) objectNotFound('repo', p.id)
+  if (!r || r.repoType === 'systemTest') objectNotFound('repo', p.id)
   return repoRow(r)
 }
 const repoUpdate: RpcHandler = async (ctx, raw) => {

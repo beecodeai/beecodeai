@@ -9,7 +9,7 @@ import type { EnsureSessionRequest, PreparedRuntime } from './session-manager'
 export interface SessionMaterialization {
   context: ExecutionContext
   credentials: CredentialMaterialization[]
-  provider: ProviderMaterialization
+  provider: ProviderMaterialization | null
 }
 
 export interface SessionPrepareOptions<TPreflight = void> {
@@ -48,8 +48,13 @@ export function createSessionPrepare<TPreflight = void>(
       const context = await options.server.getExecutionContext(request)
       throwIfAborted(signal)
 
+      const credentialIds = [
+        ...context.task.credentialIds,
+        ...context.repo.credentialIds,
+        ...context.referencedRepos.flatMap((repo) => repo.credentialIds),
+      ].filter((credentialId, index, all) => all.indexOf(credentialId) === index)
       const credentials: CredentialMaterialization[] = []
-      for (const credentialId of context.task.credentialIds) {
+      for (const credentialId of credentialIds) {
         const credential = await options.server.materializeCredential(
           request.sessionId,
           credentialId,
@@ -61,10 +66,9 @@ export function createSessionPrepare<TPreflight = void>(
         credentials.push(credential)
       }
 
-      const provider = await options.server.materializeProvider(
-        request.sessionId,
-        context.agent.providerId,
-      )
+      const provider = context.agent.providerId
+        ? await options.server.materializeProvider(request.sessionId, context.agent.providerId)
+        : null
       throwIfAborted(signal)
       return await options.openRuntime(
         request,

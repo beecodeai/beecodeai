@@ -51,6 +51,28 @@ describe('daemon routing', () => {
     expect(execSync).not.toHaveBeenCalled()
   })
 
+  it('carries the canonical Session context on Server requests', async () => {
+    await installContext({ sessionId: 'session-a', agentId: 'agent-a', taskId: 'task-a' })
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }))
+    const { serverApiCall } = await import('../../src/cli/shared.js')
+
+    await expect(serverApiCall('comment/create', { taskId: 'task-a' })).resolves.toEqual({
+      ok: true,
+    })
+    const headers = new Headers(fetchMock.mock.calls[0]?.[1]?.headers)
+    const encoded = headers.get('x-beecodeai-session-context')
+    expect(encoded).not.toBeNull()
+    expect(JSON.parse(Buffer.from(encoded as string, 'base64url').toString('utf8'))).toEqual({
+      serverUrl: 'https://server.example.test/control',
+      daemonUrl: 'http://127.0.0.1:9876/control',
+      sessionId: 'session-a',
+      agentId: 'agent-a',
+      taskId: 'task-a',
+    })
+  })
+
   it('resolves Server and Daemon URLs independently', async () => {
     await installContext()
     const { resolveDaemonBaseUrl, resolveServerBaseUrl } = await import('../../src/cli/shared.js')

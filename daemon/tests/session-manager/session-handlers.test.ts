@@ -49,7 +49,7 @@ it('strictly accepts eventsAvailable as a stateless wake', async () => {
   const handlers = createDaemonSessionHandlers(sessionManager)
   await sessionManager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
   await expect(handlers.eventsAvailable({} as never, { sessionId: 's1' })).resolves.toEqual({
-    accepted: true,
+    status: 'accepted',
   })
   await expect(
     handlers.eventsAvailable({} as never, { sessionId: 's1', event: {} } as never),

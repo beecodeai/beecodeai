@@ -51,7 +51,6 @@ function validContext(repoPath: string) {
       providerId: 'p1',
       runtimeType: 'claude',
       builtinModel: '',
-      message_delivery_script: null,
       order: null,
       createdAt: 1,
       updatedAt: 2,
@@ -101,6 +100,7 @@ function validContext(repoPath: string) {
       createdAt: 1,
       updatedAt: 2,
     },
+    referencedRepos: [],
     memories: [],
   }
 }

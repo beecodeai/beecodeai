@@ -17,7 +17,6 @@ export interface SetComputerConfigInput {
   computerId: string
   serverUrl: string
   listenPort: number
-  advertiseEndpoint?: string
 }
 
 function computerConfigPath(): string {
@@ -33,7 +32,6 @@ export function setComputerConfig(input: SetComputerConfigInput): Promise<void> 
     computerId: input.computerId,
     serverUrl: input.serverUrl,
     listenPort: input.listenPort,
-    ...(input.advertiseEndpoint ? { advertiseEndpoint: input.advertiseEndpoint } : {}),
   })
 }
 
@@ -87,25 +85,16 @@ export function registerConfigCommands(program: Command): void {
     .requiredOption('--computer-id <id>')
     .requiredOption('--server-url <url>')
     .requiredOption('--listen-port <port>')
-    .option('--advertise-endpoint <url>')
-    .action(
-      async (opts: {
-        computerId: string
-        serverUrl: string
-        listenPort: string
-        advertiseEndpoint?: string
-      }) => {
-        await setComputerConfig({
-          computerId: opts.computerId,
-          serverUrl: opts.serverUrl,
-          listenPort: Number(opts.listenPort),
-          ...(opts.advertiseEndpoint ? { advertiseEndpoint: opts.advertiseEndpoint } : {}),
-        })
-        output({ ok: true, path: computerConfigPath() }, () =>
-          console.log(`Computer 配置已写入: ${computerConfigPath()}`),
-        )
-      },
-    )
+    .action(async (opts: { computerId: string; serverUrl: string; listenPort: string }) => {
+      await setComputerConfig({
+        computerId: opts.computerId,
+        serverUrl: opts.serverUrl,
+        listenPort: Number(opts.listenPort),
+      })
+      output({ ok: true, path: computerConfigPath() }, () =>
+        console.log(`Computer 配置已写入: ${computerConfigPath()}`),
+      )
+    })
 
   config
     .command('get')

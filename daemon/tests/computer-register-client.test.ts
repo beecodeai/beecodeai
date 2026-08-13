@@ -25,7 +25,7 @@ describe('registerComputer', () => {
       req.on('end', () => {
         seen = { url: req.url, method: req.method, body: JSON.parse(body) }
         res.setHeader('content-type', 'application/json')
-        res.end('{"ok":true,"computerId":"c-1"}')
+        res.end('{"ok":true,"computerId":"c-1","futureExtension":true}')
       })
     })
     await expect(

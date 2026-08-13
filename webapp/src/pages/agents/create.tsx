@@ -1,8 +1,7 @@
-import { ChevronRight, FlaskConical, Loader2 } from 'lucide-react'
+import { Loader2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
-import { MessageDeliveryScriptField } from '@/components/agents/message-delivery-script-field'
 import { ModelSelectField, type ModelSelectValue } from '@/components/model-selector'
 import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
@@ -12,7 +11,6 @@ import { Button, FormField, Input } from '@/components/ui'
 import type { RuntimeInfo } from '@/lib/schemas/computer-capabilities'
 import type { RuntimeListModelsResponse } from '@/lib/schemas/runtime-rest'
 import { isSdkError } from '@/lib/sdk/errors'
-import { cn } from '@/lib/utils'
 import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { useComputerStore } from '@/services/computer-store'
@@ -41,16 +39,12 @@ export function AgentCreate() {
   const [slug, setSlug] = useState('')
   const [description, setDescription] = useState('')
   const [runtimeType, setRuntimeType] = useState('')
-  const [agentKind, setAgentKind] = useState<'local' | 'external'>('local')
-  const [message_delivery_script, setMessageDeliveryScript] = useState('')
   const [saving, setSaving] = useState(false)
-  const [testing, setTesting] = useState(false)
-  const [error, setError] = useState('')
 
   const [showRuntimePicker, setShowRuntimePicker] = useState(false)
-  const [runtimeInfos, setRuntimeInfos] = useState<RuntimeInfo[]>([])
   const [loadingRuntimes, setLoadingRuntimes] = useState(false)
   const [runtimeError, setRuntimeError] = useState('')
+  const [runtimeInfos, setRuntimeInfos] = useState<RuntimeInfo[]>([])
   const runtimeRequestGeneration = useRef(0)
   const modelRequestGeneration = useRef(0)
 
@@ -140,9 +134,6 @@ export function AgentCreate() {
   const slugError = slug ? validateSlug(slug, 'ID') : null
   const slugDuplicate = agents.some((a) => a.id === slug)
 
-  const runtimeLabelMap = Object.fromEntries(
-    runtimeInfos.map((runtime) => [runtime.type, runtime.name]),
-  )
   const runtimeItems: PickerItem[] = runtimeInfos.map((runtime) => ({
     id: runtime.type,
     label: runtime.name,
@@ -152,61 +143,30 @@ export function AgentCreate() {
   async function handleSave() {
     const slugErr = validateSlug(slug, 'ID')
     if (slugErr) {
-      setError(slugErr)
       return
     }
     if (slugDuplicate) {
-      setError('该 ID 已存在')
       return
     }
-    if (agentKind === 'external' && !message_delivery_script.trim()) {
-      setError('请填写消息发送脚本')
+    if (modelValue.type === 'provider' && !modelValue.providerId) {
       return
     }
-    if (agentKind === 'local' && modelValue.type === 'provider' && !modelValue.providerId) {
-      setError('请选择模型')
-      return
-    }
-    setError('')
     setSaving(true)
     try {
       await addAgent({
         id: slug,
         computerId,
         description: description || undefined,
-        providerId:
-          agentKind === 'local' && modelValue.type === 'provider' ? modelValue.providerId : '',
-        builtinModel:
-          agentKind === 'local' && modelValue.type === 'builtin' ? modelValue.builtinModel : '',
-        runtimeType: agentKind === 'external' ? 'external' : runtimeType,
-        message_delivery_script: agentKind === 'external' ? message_delivery_script : null,
+        providerId: modelValue.type === 'provider' ? modelValue.providerId : '',
+        builtinModel: modelValue.type === 'builtin' ? modelValue.builtinModel : '',
+        runtimeType,
       })
       toast.success('Agent 已创建')
       navigate(`/agents/${slug}`, { replace: true })
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '创建失败')
+    } catch {
+      throw new Error('创建失败')
     } finally {
       setSaving(false)
-    }
-  }
-
-  async function handleTestDelivery() {
-    if (!message_delivery_script.trim()) {
-      setError('请填写消息发送脚本')
-      return
-    }
-    setTesting(true)
-    setError('')
-    try {
-      const client = getClient()
-      if (!client) throw new Error('未连接 Server')
-      const result = await client.agent.testMessageDelivery({ script: message_delivery_script })
-      if (!result.ok) throw new Error(result.error || '测试发送失败')
-      toast.success(`测试发送成功 (${(result.durationMs / 1000).toFixed(1)}s)`)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '测试发送失败')
-    } finally {
-      setTesting(false)
     }
   }
 
@@ -215,9 +175,8 @@ export function AgentCreate() {
     slug &&
     !validateSlug(slug, 'ID') &&
     !slugDuplicate &&
-    (agentKind === 'external'
-      ? !!message_delivery_script.trim()
-      : !!runtimeType && (modelValue.type === 'provider' ? !!modelValue.providerId : true)) &&
+    !!runtimeType &&
+    (modelValue.type === 'provider' ? !!modelValue.providerId : true) &&
     !saving
 
   return (
@@ -258,93 +217,33 @@ export function AgentCreate() {
             />
           </FormField>
 
-          <FormField label="类型" required>
-            <div className="grid grid-cols-2 gap-2">
-              <Button
-                type="button"
-                variant={agentKind === 'local' ? 'primary' : 'outline'}
-                onClick={() => setAgentKind('local')}
-              >
-                本地 Agent
-              </Button>
-              <Button
-                type="button"
-                variant={agentKind === 'external' ? 'primary' : 'outline'}
-                onClick={() => setAgentKind('external')}
-              >
-                外部 Agent
-              </Button>
-            </div>
+          <FormField label="Runtime" required>
+            <button
+              type="button"
+              disabled={!computerId || loadingRuntimes}
+              onClick={() => setShowRuntimePicker(true)}
+              className="w-full flex items-center justify-between py-2.5 text-sm"
+            >
+              <span>{loadingRuntimes ? '加载 Runtime...' : runtimeType || '选择 Runtime'}</span>
+              <span aria-hidden="true">›</span>
+            </button>
+            {runtimeError && <p className="mt-1 text-xs text-destructive">{runtimeError}</p>}
           </FormField>
 
-          {agentKind === 'local' && (
-            <FormField label="Runtime">
-              <button
-                type="button"
-                disabled={!computerId || loadingRuntimes}
-                onClick={() => setShowRuntimePicker(true)}
-                className={cn(
-                  'w-full flex items-center justify-between py-2.5 text-sm',
-                  runtimeType ? 'text-foreground' : 'text-muted-foreground',
-                )}
-              >
-                <span>
-                  {loadingRuntimes
-                    ? '加载 Runtime...'
-                    : runtimeLabelMap[runtimeType] || '选择 Runtime'}
-                </span>
-                <ChevronRight size={16} className="text-muted-foreground" />
-              </button>
-              {runtimeError && <p className="mt-1 text-xs text-destructive">{runtimeError}</p>}
-            </FormField>
-          )}
-
           {/* ── 模型选择 ── */}
-          {agentKind === 'local' && (
-            <FormField label="模型" required>
-              <ModelSelectField
-                value={modelValue}
-                onChange={handleModelChange}
-                providers={providers}
-                builtinModels={builtinModelsInfo}
-                loading={loadingBuiltinModels}
-              />
-            </FormField>
-          )}
-
-          {agentKind === 'external' && (
-            <MessageDeliveryScriptField
-              value={message_delivery_script}
-              onChange={setMessageDeliveryScript}
-              showPlaceholder
+          <FormField label="模型" required>
+            <ModelSelectField
+              value={modelValue}
+              onChange={handleModelChange}
+              providers={providers}
+              builtinModels={builtinModelsInfo}
+              loading={loadingBuiltinModels}
             />
-          )}
+          </FormField>
         </div>
       </div>
 
       <PageFooter>
-        {error && (
-          <div className="flex items-start gap-2 px-3 py-2.5 rounded-lg bg-destructive/10 text-destructive text-sm mb-3">
-            <span className="shrink-0 mt-0.5">⚠</span>
-            <span>{error}</span>
-          </div>
-        )}
-        {agentKind === 'external' && (
-          <Button
-            variant="outline"
-            size="lg"
-            className="mb-2 w-full"
-            onClick={handleTestDelivery}
-            disabled={testing || saving || !message_delivery_script.trim()}
-          >
-            {testing ? (
-              <Loader2 size={16} className="mr-1.5 animate-spin" />
-            ) : (
-              <FlaskConical size={16} className="mr-1.5" />
-            )}
-            {testing ? '测试中...' : '测试发送'}
-          </Button>
-        )}
         <Button
           variant="primary"
           size="lg"

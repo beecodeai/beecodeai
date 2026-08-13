@@ -94,7 +94,7 @@ describe('Computer pages', () => {
     )
     expect(await screen.findByText('在线')).toBeInTheDocument()
     expect(api.status).toHaveBeenCalledWith({ computerId: 'computer-1' })
-    expect(api.resource).toHaveBeenCalledWith({ computerId: 'computer-1', includeBtrfs: true })
+    expect(api.resource).toHaveBeenCalledWith({ computerId: 'computer-1' })
     expect(api.runtimeInfo).toHaveBeenCalledWith({ computerId: 'computer-1' })
   })
 

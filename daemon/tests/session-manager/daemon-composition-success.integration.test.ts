@@ -70,7 +70,6 @@ describe('successful production Daemon Session composition', () => {
         providerId: 'p1',
         runtimeType: 'claude',
         builtinModel: '',
-        message_delivery_script: null,
         order: null,
         createdAt: 1,
         updatedAt: 2,
@@ -120,6 +119,7 @@ describe('successful production Daemon Session composition', () => {
         createdAt: 1,
         updatedAt: 2,
       },
+      referencedRepos: [],
       memories: [],
     }
     const fakeServer = createServer((request, response) => {

@@ -38,7 +38,7 @@ export class ComputerModule {
   async status(params: { computerId: string }): Promise<ComputerStatus> {
     return ComputerStatusSchema.parse(await this.http.post('computer/status', params))
   }
-  async resource(params: { computerId: string; includeBtrfs: boolean }): Promise<ComputerResource> {
+  async resource(params: { computerId: string }): Promise<ComputerResource> {
     return ComputerResourceSchema.parse(await this.http.post('computer/resource', params))
   }
   async runtimeInfo(params: { computerId: string }): Promise<ComputerRuntimeInfo> {

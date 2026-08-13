@@ -2,7 +2,7 @@ import { z } from 'zod'
 import type { ComputerConfig } from './config'
 import type { RegisterResult } from './register-controller'
 
-const successSchema = z.object({ ok: z.literal(true), computerId: z.string() }).strict()
+const successSchema = z.object({ ok: z.literal(true), computerId: z.string() })
 const JSON_CONTENT_TYPE = /^application\/json(?:\s*;|$)/i
 
 const errorSchema = z
@@ -26,7 +26,6 @@ export async function registerComputer(
       body: JSON.stringify({
         computerId: config.computerId,
         listenPort: config.listenPort,
-        ...(config.advertiseEndpoint ? { advertiseEndpoint: config.advertiseEndpoint } : {}),
       }),
     })
   } catch (error) {

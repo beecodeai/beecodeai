@@ -15,17 +15,18 @@ import { mapSqliteError } from './sqlite-errors.js'
 
 const agentCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    strict({
-      id: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/),
-      computerId: z.string(),
-      displayName: z.string().optional(),
-      description: z.string().optional(),
-      providerId: z.string().nullable().optional(),
-      runtimeType: z.enum(AGENT_RUNTIME_TYPES),
-      builtinModel: z.string().optional(),
-      message_delivery_script: z.string().nullable().optional(),
-      order: z.number().int().nullable().optional(),
-    }),
+    z
+      .object({
+        id: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/),
+        computerId: z.string(),
+        displayName: z.string().optional(),
+        description: z.string().optional(),
+        providerId: z.string().nullable().optional(),
+        runtimeType: z.enum(AGENT_RUNTIME_TYPES),
+        builtinModel: z.string().optional(),
+        order: z.number().int().nullable().optional(),
+      })
+      .passthrough(),
     raw,
   )
   const sqlite = db(ctx)
@@ -35,7 +36,7 @@ const agentCreate: RpcHandler = async (ctx, raw) => {
   const t = now()
   try {
     sqlite
-      .prepare('INSERT INTO agents VALUES(?,?,?,?,?,?,?,?,?,?,?)')
+      .prepare('INSERT INTO agents VALUES(?,?,?,?,?,?,?,?,?,?)')
       .run(
         p.id,
         p.computerId,
@@ -44,7 +45,6 @@ const agentCreate: RpcHandler = async (ctx, raw) => {
         p.providerId ?? null,
         p.runtimeType,
         p.builtinModel ?? '',
-        p.message_delivery_script ?? null,
         p.order ?? null,
         t,
         t,
@@ -74,7 +74,6 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
       description: z.string().optional(),
       providerId: z.string().nullable().optional(),
       builtinModel: z.string().optional(),
-      message_delivery_script: z.string().nullable().optional(),
       order: z.number().int().nullable().optional(),
     }),
     raw,
@@ -93,7 +92,6 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
     ['description', 'description'],
     ['providerId', 'providerId'],
     ['builtinModel', 'builtinModel'],
-    ['message_delivery_script', 'messageDeliveryScript'],
     ['order', 'order'],
   ] as const
   const sets: string[] = []
@@ -143,7 +141,6 @@ const agentCopy: RpcHandler = async (ctx, raw) => {
     providerId: source.providerId,
     runtimeType: source.runtimeType,
     builtinModel: source.builtinModel,
-    message_delivery_script: source.messageDeliveryScript,
     order: source.order,
   })
 }

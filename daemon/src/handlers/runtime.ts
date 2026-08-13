@@ -52,7 +52,7 @@ export const handleRuntimeListModels: RpcHandler<
   Record<string, unknown>,
   RuntimeListModelsResponse
 > = async (_ctx, rawParams) => {
-  const params = parseInbound('daemon/runtime/listModels', RuntimeListModelsParamsSchema, rawParams)
+  const params = parseInbound('daemon/runtime/models', RuntimeListModelsParamsSchema, rawParams)
 
   // 不支持的 runtime → 直接返回
   if (!BUILTIN_MODEL_RUNTIME_TYPES.has(params.runtimeType)) {

@@ -20,10 +20,10 @@ describe('multi-Computer transient routing contracts', () => {
     const post = vi.fn().mockResolvedValue({ results: [] })
     const provider = new ModelProviderModule({ post } as never)
     const usage = new UsageModule({ post } as never)
-    await provider.selfTest({ computerId: 'c-1', env: { OPENAI_MODEL: 'm' } })
+    await provider.selfTest({ env: { OPENAI_MODEL: 'm' } })
     await usage.generate({ computerId: 'c-1', days: 14 })
     expect(post.mock.calls).toEqual([
-      ['modelProvider/selfTest', { computerId: 'c-1', env: { OPENAI_MODEL: 'm' } }, 30_000],
+      ['modelProvider/selfTest', { env: { OPENAI_MODEL: 'm' } }, 30_000],
       ['usage/generate', { computerId: 'c-1', days: 14 }, 70_000],
     ])
   })

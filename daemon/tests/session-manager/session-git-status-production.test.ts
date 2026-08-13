@@ -34,7 +34,6 @@ function context(root: string, repoType: 'git' | 'local_path' = 'git') {
       providerId: 'p1',
       runtimeType: 'claude',
       builtinModel: '',
-      message_delivery_script: null,
       order: null,
       createdAt: 1,
       updatedAt: 2,
@@ -84,6 +83,7 @@ function context(root: string, repoType: 'git' | 'local_path' = 'git') {
       createdAt: 1,
       updatedAt: 2,
     },
+    referencedRepos: [],
     memories: [],
   }
 }

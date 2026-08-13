@@ -5,7 +5,9 @@ import type { RuntimeContextUsageResult } from '../runtime/interface'
 import type { SequencedEvent, SessionStreamBuffer } from '../session/buffer'
 import type { SessionMessageEvent } from '../session/message-event'
 import { sequencedEventToSessionMessageEvent } from '../session/message-event'
+import { ControlFactSchema } from '../session/message-projector'
 import { SessionMessageReader } from '../session/message-store/sqlite-store'
+import type { NormalizedSessionMessage } from '../session/message-store/types'
 import { normalizedSessionMessageToSequencedEvent } from '../session/normalized-message-event'
 import { ManagedRuntimeTerminatedError } from './managed-runtime-adapter'
 import { cleanupSessionAssets, type SessionCleanupAssets } from './session-cleanup'
@@ -366,7 +368,7 @@ export class SessionManager {
         })
         const events = page.messages.map((message) => {
           const event = sequencedEventToSessionMessageEvent(
-            normalizedSessionMessageToSequencedEvent(message),
+            normalizedSessionMessageToSequencedEvent(message as NormalizedSessionMessage),
           )
           if (!event)
             throw new Error(`normalized message ${message.seq} has no SessionMessageEvent`)
@@ -478,12 +480,22 @@ export class SessionManager {
 
     if (buffer && !buffer.completed) buffer.addListener(listener)
     try {
-      const replay = reader.listNormalizedAfter(params.afterSeq)
+      const replay = reader.listAfter(params.afterSeq, reader.maxSeq())
       for (const message of replay) {
-        const event = sequencedEventToSessionMessageEvent(
-          normalizedSessionMessageToSequencedEvent(message),
-        )
-        if (!event) throw new Error(`normalized message ${message.seq} has no SessionMessageEvent`)
+        let sequenced: SequencedEvent | undefined
+        if (message.kind === 'normalized') {
+          sequenced = normalizedSessionMessageToSequencedEvent(message as NormalizedSessionMessage)
+        } else if (message.contentType === 'control_fact') {
+          sequenced = {
+            sessionId: message.sessionId,
+            seq: message.seq,
+            timestamp: message.createdAt,
+            event: { kind: 'control_fact', data: ControlFactSchema.parse(message.content) },
+          }
+        }
+        if (!sequenced) continue
+        const event = sequencedEventToSessionMessageEvent(sequenced)
+        if (!event) throw new Error(`message ${message.seq} has no SessionMessageEvent`)
         push(event)
       }
       liveQueue.sort((a, b) => a.seq - b.seq)
@@ -540,7 +552,7 @@ export class SessionManager {
     }
   }
 
-  eventsAvailable(sessionId: string): { accepted: true } {
+  eventsAvailable(sessionId: string): { status: 'accepted' } {
     const entry = this.entries.get(sessionId)
     if (!entry || (entry.state !== 'preparing' && entry.state !== 'active'))
       throw new RpcError('SessionNotFound', `Session ${sessionId} is not available`)
@@ -549,7 +561,7 @@ export class SessionManager {
       taskId: entry.taskId,
       agentId: entry.agentId,
     })
-    return { accepted: true }
+    return { status: 'accepted' }
   }
 
   stop(request: StopSessionRequest): Promise<{ status: 'stopped' | 'already_stopped' }> {

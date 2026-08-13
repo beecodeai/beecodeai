@@ -23,7 +23,7 @@ beforeEach(async () => {
   calls.length = 0
   daemonHandler = (path) => {
     if (path === '/api/daemon/computer/health') return { body: { ok: true, computerId: 'c1' } }
-    if (path === '/api/daemon/runtime/listModels')
+    if (path === '/api/daemon/runtime/models')
       return {
         body: {
           supported: true,
@@ -44,8 +44,6 @@ beforeEach(async () => {
           runtime: 'claude',
         },
       }
-    if (path === '/api/daemon/runtime/provider-self-test') return { body: { results: [] } }
-    if (path === '/api/daemon/runtime/agent-self-test') return { body: { ok: true, durationMs: 1 } }
     if (path === '/api/daemon/runtime/usage')
       return {
         body: {
@@ -123,9 +121,9 @@ it('validates canonical relations then routes transient calls with exact bodies 
     ['computer/status', { computerId: 'c1' }, '/api/daemon/computer/health', { computerId: 'c1' }],
     [
       'runtime/listModels',
-      { computerId: 'c1' },
-      '/api/daemon/runtime/listModels',
-      { computerId: 'c1' },
+      { computerId: 'c1', runtimeType: 'claude' },
+      '/api/daemon/runtime/models',
+      { runtimeType: 'claude' },
     ],
     [
       'session/interrupt',
@@ -145,13 +143,6 @@ it('validates canonical relations then routes transient calls with exact bodies 
       '/api/daemon/session/contextUsage',
       { sessionId: 's1' },
     ],
-    [
-      'modelProvider/selfTest',
-      { providerId: 'p1', computerId: 'c1' },
-      '/api/daemon/runtime/provider-self-test',
-      { providerId: 'p1' },
-    ],
-    ['agent/selfTest', { agentId: 'a1' }, '/api/daemon/runtime/agent-self-test', { agentId: 'a1' }],
     ['usage/generate', { computerId: 'c1', days: 7 }, '/api/daemon/runtime/usage', { days: 7 }],
   ] as const
   for (const [method, params, path, body] of cases) {
@@ -166,10 +157,9 @@ it('rejects unknown input, missing relations, deleted/offline computers before a
   expect((await rpc('session/gitStatus', { sessionId: 'missing' })).body.code).toBe(
     'SessionNotFound',
   )
-  expect((await rpc('runtime/listModels', { computerId: 'c2' })).body.code).toBe('ComputerOffline')
   expect(
-    (await rpc('modelProvider/selfTest', { providerId: 'missing', computerId: 'c1' })).body.code,
-  ).toBe('ObjectNotFound')
+    (await rpc('runtime/listModels', { computerId: 'c2', runtimeType: 'claude' })).body.code,
+  ).toBe('ComputerOffline')
   expect((await rpc('agent/selfTest', { agentId: 'missing' })).body.code).toBe('ObjectNotFound')
   expect((await rpc('session/interrupt', { sessionId: 's1', computerId: 'c2' })).body.code).toBe(
     'InvalidParams',
@@ -179,7 +169,7 @@ it('rejects unknown input, missing relations, deleted/offline computers before a
 
 it('maps malformed daemon success to 502 and timeout to OutcomeUnknown without retry', async () => {
   daemonHandler = () => ({ body: { supported: true, unexpected: true } })
-  const malformed = await rpc('runtime/listModels', { computerId: 'c1' })
+  const malformed = await rpc('runtime/listModels', { computerId: 'c1', runtimeType: 'claude' })
   expect(malformed.response.status).toBe(502)
   expect(malformed.body.code).toBe('InvalidDaemonResponse')
   expect(calls).toHaveLength(1)
@@ -191,7 +181,7 @@ it('maps malformed daemon success to 502 and timeout to OutcomeUnknown without r
       body: { supported: false, loggedIn: false, account: null, items: [], emptyMessage: '' },
     }
   }
-  const timeout = await rpc('runtime/listModels', { computerId: 'c1' })
+  const timeout = await rpc('runtime/listModels', { computerId: 'c1', runtimeType: 'claude' })
   expect(timeout.response.status).toBe(504)
   expect(timeout.body.code).toBe('OutcomeUnknown')
   expect(calls).toHaveLength(2)
@@ -245,4 +235,6 @@ it('proxies camelCase resource and runtimeInfo responses without schema rejectio
     fallbackReason: 'not-delegated',
     guard: { limits: { memoryMaxBytes: 3 } },
   })
+  expect(calls.find((call) => call.path.endsWith('/runtime/runtimeInfo'))?.body).toEqual({})
+  expect(calls.find((call) => call.path.endsWith('/runtime/resource'))?.body).toEqual({})
 })

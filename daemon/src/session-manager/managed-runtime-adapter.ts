@@ -56,7 +56,7 @@ export interface OpenManagedRuntimeOptions {
     workdir: string
     context: AgentContext
     providerEnv: Record<string, string>
-    modelProviderId: string
+    modelProviderId?: string
     runtimeSessionId: string | undefined
     runtimeType: ManagedRuntimeType
     onScopeCleanup(sessionId: string): void
@@ -139,8 +139,8 @@ export async function openManagedRuntime(
       agentId: options.request.agentId,
       workdir: options.workdir,
       context: toAgentContext(options.request, options.materialization, options.credentialRoot),
-      providerEnv: options.materialization.provider.env,
-      modelProviderId: options.materialization.provider.providerId,
+      providerEnv: options.materialization.provider?.env ?? {},
+      modelProviderId: options.materialization.provider?.providerId,
       runtimeSessionId: options.runtimeSessionId ?? undefined,
       runtimeType: options.materialization.context.agent.runtimeType,
       onScopeCleanup: options.unregisterScope,

@@ -121,7 +121,7 @@ export function registerDaemonResourceCommand(daemon: Command): void {
     .description('查看 daemon 资源状态（CPU/内存/IO/PIDs/熔断）')
     .action(
       withErrorHandling(async () => {
-        const result = await daemonApiCall('daemon/runtime/resource', { includeBtrfs: true })
+        const result = await daemonApiCall('daemon/runtime/resource', {})
         output(result, (data) => {
           humanizeDaemonResource(data as DaemonResourceOut)
         })

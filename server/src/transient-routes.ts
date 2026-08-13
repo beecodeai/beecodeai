@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { runAgentSelfTest } from './agent-self-test.js'
 import {
   assertComputer,
   getRow,
@@ -9,9 +10,9 @@ import {
   strict,
 } from './business-shared.js'
 import { DaemonClientError } from './daemon-client.js'
+import { selfTestModelProvider } from './model-provider-self-test.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import {
-  agentSelfTestResponse,
   contextUsageResponse,
   gitStatusResponse,
   interruptResponse,
@@ -97,13 +98,7 @@ const computerStatus: RpcHandler = async (ctx, raw) => {
 }
 const computerResource: RpcHandler = async (ctx, raw) => {
   const p = parse(strict({ computerId: z.string().min(1) }), raw)
-  return call(
-    ctx,
-    computerTarget(ctx, p.computerId),
-    'runtime/resource',
-    { computerId: p.computerId },
-    resourceResponse,
-  )
+  return call(ctx, computerTarget(ctx, p.computerId), 'runtime/resource', {}, resourceResponse)
 }
 const computerRuntimeInfo: RpcHandler = async (ctx, raw) => {
   const p = parse(strict({ computerId: z.string().min(1) }), raw)
@@ -111,7 +106,7 @@ const computerRuntimeInfo: RpcHandler = async (ctx, raw) => {
     ctx,
     computerTarget(ctx, p.computerId),
     'runtime/runtimeInfo',
-    { computerId: p.computerId },
+    {},
     runtimeInfoResponse,
   )
 }
@@ -122,12 +117,12 @@ function sessionRoute(action: string, schema: z.ZodType): RpcHandler {
   }
 }
 const runtimeListModels: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ computerId: z.string().min(1) }), raw)
+  const p = parse(strict({ computerId: z.string().min(1), runtimeType: z.string().min(1) }), raw)
   return call(
     ctx,
     computerTarget(ctx, p.computerId),
-    'runtime/listModels',
-    { computerId: p.computerId },
+    'runtime/models',
+    { runtimeType: p.runtimeType },
     runtimeListModelsResponse,
   )
 }
@@ -147,29 +142,14 @@ const usage: RpcHandler = async (ctx, raw) => {
     usageResponse,
   )
 }
-const providerSelfTest: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ providerId: z.string().min(1), computerId: z.string().min(1) }), raw)
-  if (!getRow(sql(ctx), 'modelProviders', p.providerId))
-    objectNotFound('modelProvider', p.providerId)
-  return call(
-    ctx,
-    computerTarget(ctx, p.computerId),
-    'runtime/provider-self-test',
-    { providerId: p.providerId },
-    providerSelfTestResponse,
-  )
+const providerSelfTest: RpcHandler = async (_ctx, raw) => {
+  const p = parse(z.object({ env: z.record(z.string(), z.string()) }), raw)
+  return providerSelfTestResponse.parse(await selfTestModelProvider(p.env))
 }
 const agentSelfTest: RpcHandler = async (ctx, raw) => {
   const p = parse(strict({ agentId: z.string().min(1) }), raw)
-  const agent = getRow(sql(ctx), 'agents', p.agentId)
-  if (!agent) objectNotFound('agent', p.agentId)
-  return call(
-    ctx,
-    computerTarget(ctx, String(agent.computerId)),
-    'runtime/agent-self-test',
-    { agentId: p.agentId },
-    agentSelfTestResponse,
-  )
+  if (!getRow(sql(ctx), 'agents', p.agentId)) objectNotFound('agent', p.agentId)
+  return runAgentSelfTest(ctx, p.agentId)
 }
 export function registerTransientRoutes(register: Register) {
   for (const [method, handler] of Object.entries({
