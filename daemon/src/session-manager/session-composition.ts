@@ -1,5 +1,5 @@
 import { existsSync, realpathSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { isAbsolute, join, relative, resolve } from 'node:path'
 import type { ComputerConfig } from '../computer/config'
 import type { DrizzleDb } from '../db/database'
 import {
@@ -9,6 +9,8 @@ import {
   setRuntimeSessionId,
 } from '../db/session-checkpoints'
 import { getBeecodeaiDir } from '../env-config'
+import { RpcError } from '../errors'
+import { getGitStatus } from '../handlers/git-status'
 import { getResourceGuard } from '../resources/resource-guard-singleton'
 import { createRuntimeWorkerSession } from '../runtime/worker/runtime-worker-factory'
 import type { FirstPromptContext } from '../services/event-first-prompt'
@@ -231,6 +233,27 @@ export function createSessionComposition(options: SessionCompositionOptions): {
         eventCachePath: join(getBeecodeaiDir(), 'session-event-cache', sessionId),
         materializationPath: join(options.credentialRoot, sessionId),
       }
+    },
+    resolveGitStatus: async (sessionId, activeRelationship) => {
+      const context = await configuredClient(options).getExecutionContext(
+        activeRelationship ?? { session_id: sessionId },
+      )
+      if (
+        activeRelationship &&
+        (context.session.task_id !== activeRelationship.task_id ||
+          context.session.agent_id !== activeRelationship.agent_id)
+      )
+        throw new Error(`execution context relationship mismatch for session ${sessionId}`)
+      const binding = resolveCleanupWorkdirBinding(context)
+      if (!binding.managedRoot)
+        throw new Error('Git status is only available for Daemon-managed workdirs')
+      const rel = relative(resolve(binding.managedRoot), resolve(binding.referencePath))
+      if (rel.startsWith('..') || isAbsolute(rel))
+        throw new Error('Git status workdir escapes managed root')
+      const result = await getGitStatus(binding.referencePath, binding.managedRoot)
+      if (result.status === 'error' && result.reason === 'timeout')
+        throw new RpcError('OutcomeUnknown', `Git status timed out: ${result.message}`)
+      return result
     },
     resolveMessageStorePath: async (sessionId, activeRelationship) => {
       const context = await configuredClient(options).getExecutionContext(

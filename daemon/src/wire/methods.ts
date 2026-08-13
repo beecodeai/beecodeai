@@ -82,6 +82,11 @@ export const Methods = {
     messages: 'daemon/session/messages',
     messagesStream: 'daemon/session/messages-stream',
     cleanup: 'daemon/session/cleanup',
+    localInterrupt: 'daemon/session/interrupt',
+    localClose: 'daemon/session/close',
+    localAbandon: 'daemon/session/abandon',
+    localGitStatus: 'daemon/session/git-status',
+    localContextUsage: 'daemon/session/context-usage',
   },
   collection: {
     list: 'collection/list',

@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
 import { isAbsolute, relative, resolve } from 'node:path'
 import { RpcError } from '../errors'
+import type { RuntimeContextUsageResult } from '../runtime/interface'
 import type { StreamEvent } from '../schemas/stream'
 import type { SequencedEvent, SessionStreamBuffer } from '../session/buffer'
 import { SessionMessageReader } from '../session/message-store/sqlite-store'
@@ -19,6 +20,8 @@ export type PublicSessionStatus =
 
 export interface PreparedRuntime {
   close(reason: string): Promise<void>
+  interrupt?(): Promise<void>
+  getContextUsage?(): Promise<RuntimeContextUsageResult>
   status(): 'idle' | 'turn_running'
 }
 
@@ -60,6 +63,8 @@ export interface SessionManagerOptions {
     relationship?: EnsureSessionRequest,
   ): Promise<SessionCleanupAssets>
   cleanupAssets?(assets: SessionCleanupAssets): Promise<void>
+  resolveGitStatus?(sessionId: string, relationship?: EnsureSessionRequest): Promise<unknown>
+  operationDeadlineMs?: number
 }
 
 function isPathWithin(root: string, candidate: string): boolean {
@@ -71,6 +76,7 @@ export class SessionManager {
   private readonly entries = new Map<string, SessionEntry>()
   private readonly cleanupReservations = new Set<string>()
   private readonly messageUsers = new Map<string, number>()
+  private readonly operationLanes = new Map<string, Promise<void>>()
   private readonly prepare: SessionManagerOptions['prepare']
   private readonly now: () => number
   private accepting = true
@@ -81,6 +87,8 @@ export class SessionManager {
   private readonly resolveLiveBuffer?: SessionManagerOptions['resolveLiveBuffer']
   private readonly resolveCleanupAssets?: SessionManagerOptions['resolveCleanupAssets']
   private readonly cleanupAssets: NonNullable<SessionManagerOptions['cleanupAssets']>
+  private readonly resolveGitStatus?: SessionManagerOptions['resolveGitStatus']
+  private readonly operationDeadlineMs: number
 
   constructor(options: SessionManagerOptions) {
     this.prepare = options.prepare
@@ -92,6 +100,8 @@ export class SessionManager {
     this.resolveLiveBuffer = options.resolveLiveBuffer
     this.resolveCleanupAssets = options.resolveCleanupAssets
     this.cleanupAssets = options.cleanupAssets ?? cleanupSessionAssets
+    this.resolveGitStatus = options.resolveGitStatus
+    this.operationDeadlineMs = options.operationDeadlineMs ?? 5_000
   }
 
   async ensure(
@@ -142,6 +152,91 @@ export class SessionManager {
       if (remaining === 0) this.messageUsers.delete(sessionId)
       else this.messageUsers.set(sessionId, remaining)
     }
+  }
+
+  private runInOperationLane<T>(sessionId: string, operation: () => Promise<T>): Promise<T> {
+    const previous = this.operationLanes.get(sessionId) ?? Promise.resolve()
+    const result = previous.then(operation)
+    const settled = result.then(
+      () => undefined,
+      () => undefined,
+    )
+    this.operationLanes.set(sessionId, settled)
+    void settled.finally(() => {
+      if (this.operationLanes.get(sessionId) === settled) this.operationLanes.delete(sessionId)
+    })
+    return result
+  }
+
+  private async withOutcomeDeadline<T>(operation: Promise<T>, label: string): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      return await Promise.race([
+        operation,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new RpcError('OutcomeUnknown', `${label} outcome is unknown`)),
+            this.operationDeadlineMs,
+          )
+        }),
+      ])
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
+  }
+
+  async interrupt(sessionId: string): Promise<{ interrupted: true }> {
+    const operation = this.runInOperationLane(sessionId, async () => {
+      const entry = this.entries.get(sessionId)
+      if (entry?.state !== 'active' || !entry.runtime)
+        throw new RpcError('SessionUnavailable', `Session ${sessionId} is not active`)
+      if (entry.runtime.status() !== 'turn_running')
+        throw new RpcError('SessionUnavailable', `Session ${sessionId} has no running turn`)
+      if (!entry.runtime.interrupt)
+        throw new RpcError('SessionUnavailable', `Session ${sessionId} cannot be interrupted`)
+      await entry.runtime.interrupt()
+      return { interrupted: true as const }
+    })
+    return this.withOutcomeDeadline(operation, `Interrupt for Session ${sessionId}`)
+  }
+
+  closeLocal(
+    sessionId: string,
+    reason: 'close' | 'abandon',
+  ): Promise<{ status: 'stopped' | 'already_stopped' }> {
+    const operation = this.runInOperationLane(sessionId, () =>
+      this.stop({ session_id: sessionId, reason }),
+    )
+    return this.withOutcomeDeadline(operation, `${reason} for Session ${sessionId}`)
+  }
+
+  contextUsage(sessionId: string): Promise<RuntimeContextUsageResult> {
+    const operation = this.runInOperationLane(sessionId, async () => {
+      const entry = this.entries.get(sessionId)
+      if (entry?.state !== 'active' || !entry.runtime)
+        throw new RpcError('SessionUnavailable', `Session ${sessionId} is not active`)
+      if (!entry.runtime.getContextUsage)
+        return {
+          status: 'unavailable' as const,
+          reason: 'sdk_not_supported' as const,
+          message: 'Runtime does not support context usage',
+        }
+      return entry.runtime.getContextUsage()
+    })
+    return this.withOutcomeDeadline(operation, `Context usage for Session ${sessionId}`)
+  }
+
+  gitStatus(sessionId: string): Promise<unknown> {
+    const operation = this.runInOperationLane(sessionId, async () => {
+      if (!this.resolveGitStatus)
+        throw new RpcError('SessionNotFound', `Session ${sessionId} is not available`)
+      const entry = this.entries.get(sessionId)
+      const relationship = entry
+        ? { session_id: entry.session_id, task_id: entry.task_id, agent_id: entry.agent_id }
+        : undefined
+      return this.resolveGitStatus(sessionId, relationship)
+    })
+    return this.withOutcomeDeadline(operation, `Git status for Session ${sessionId}`)
   }
 
   async cleanup(sessionId: string): Promise<{ status: 'cleaned' }> {
