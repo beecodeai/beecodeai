@@ -123,7 +123,7 @@ export function AgentDetail() {
   if (!agent) {
     return (
       <PageLayout>
-        <PageHeader title="Agent" backButton />
+        <PageHeader title="Agent" backButton="/agents" />
         <div className="flex-1 flex flex-col items-center justify-center px-6 gap-3">
           <p className="text-muted-foreground text-sm">Agent 不存在</p>
           <Button variant="ghost" size="sm" onClick={() => navigate('/agents')}>
@@ -223,7 +223,7 @@ export function AgentDetail() {
 
   return (
     <PageLayout>
-      <PageHeader title={agent.id} backButton />
+      <PageHeader title={agent.id} backButton="/agents" />
       <div className="flex-1 overflow-auto">
         <div className="mt-2 divide-y divide-border">
           <section

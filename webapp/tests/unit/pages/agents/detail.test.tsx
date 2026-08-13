@@ -25,6 +25,34 @@ afterEach(() => {
 })
 
 describe('AgentDetail Memory entry', () => {
+  it('returns to the Agent list instead of re-entering memories history', async () => {
+    useAgentStore.setState({ agents: [agent], fetchAgents: vi.fn().mockResolvedValue(undefined) })
+    useComputerStore.setState({
+      computers: [{ id: 'computer-qa', display_name: 'QA Computer' }],
+      fetchComputers: vi.fn().mockResolvedValue(undefined),
+    })
+    useProviderStore.setState({
+      providers: [],
+      fetchProviders: vi.fn().mockResolvedValue(undefined),
+    })
+
+    render(
+      <MemoryRouter
+        initialEntries={['/agents/agent-qa/memories', '/agents/agent-qa']}
+        initialIndex={1}
+      >
+        <Routes>
+          <Route path="/agents" element={<div>Agent list reached</div>} />
+          <Route path="/agents/:id" element={<AgentDetail />} />
+          <Route path="/agents/:id/memories" element={<div>Memory history entry</div>} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '返回' }))
+    expect(await screen.findByText('Agent list reached')).toBeInTheDocument()
+  })
+
   it('exposes one enabled Memory region action and navigates to the Agent memories route', () => {
     useAgentStore.setState({
       agents: [agent],
