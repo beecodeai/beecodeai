@@ -79,7 +79,7 @@ export interface EditorFileItem {
 }
 
 /**
- * 构建提交用的完整文件快照（wire snake_case）。
+ * 构建提交用的完整文件快照（wire camelCase）。
  *
  * base64 内容提交前归一化（全局去空白），与后端"只校验不修改"合同一致。
  */

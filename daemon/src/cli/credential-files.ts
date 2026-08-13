@@ -57,7 +57,7 @@ export function loadCredentialFile(filePath: string): CliFileInput {
  *
  * - deletes 中存在的 name 从结果删除
  * - adds 按 name 替换（存在）或追加（不存在）
- * 返回可提交的完整 files 快照（snake_case wire 结构）。
+ * 返回可提交的完整 files 快照（camelCase wire 结构）。
  */
 export function mergeFileSnapshot(
   existing: CliFileSnapshotItem[],

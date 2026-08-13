@@ -157,7 +157,7 @@ describe('successful production Daemon Session composition', () => {
             JSON.stringify(
               body.afterEventId === 0
                 ? {
-                    events: [
+                    items: [
                       {
                         id: 1,
                         taskId: 't1',
@@ -173,7 +173,7 @@ describe('successful production Daemon Session composition', () => {
                     hasMore: false,
                   }
                 : {
-                    events: [],
+                    items: [],
                     readThroughEventId: body.afterEventId,
                     hasMore: false,
                   },
