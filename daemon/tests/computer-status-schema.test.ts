@@ -9,7 +9,6 @@ const configuration = z
     computerId: z.string().nullable(),
     serverUrl: z.string().nullable(),
     listenPort: z.number().nullable(),
-    advertiseEndpoint: z.string().nullable(),
     issues: z.array(z.string()),
   })
   .strict()
@@ -61,7 +60,6 @@ describe('computer control public status', () => {
       computerId: ' c ',
       serverUrl: 'https://s.test',
       listenPort: 9,
-      advertiseEndpoint: null,
       issues: [],
     })
   })
@@ -86,7 +84,6 @@ describe('computer control public status', () => {
       computerId: null,
       serverUrl: null,
       listenPort: null,
-      advertiseEndpoint: null,
       issues: ['watch died'],
     })
     expect(JSON.stringify(value)).not.toMatch(/version|capability|heartbeat|inventory/)

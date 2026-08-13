@@ -20,7 +20,6 @@ describe('computer config CLI primitive', () => {
       computerId: 'c1',
       serverUrl: 'https://server.example.com',
       listenPort: 9690,
-      advertiseEndpoint: 'http://computer.test:9690',
     })
     expect(await getComputerConfigData()).toEqual({
       valid: true,
@@ -28,7 +27,6 @@ describe('computer config CLI primitive', () => {
         computerId: 'c1',
         serverUrl: 'https://server.example.com',
         listenPort: 9690,
-        advertiseEndpoint: 'http://computer.test:9690',
       },
     })
   })

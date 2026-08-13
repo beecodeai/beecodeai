@@ -141,8 +141,16 @@ it('serializes statusChanged pulls and leaves projection unchanged on malformed 
     .run(`http://127.0.0.1:${address.port}`, 'c')
   const published: unknown[] = []
   const unsubscribe = deps.globalEvents.subscribe((event) => published.push(event))
-  const changed = await rpc('daemon/session/statusChanged', { sessionId: 's' })
+  const changed = await rpc('daemon/session/statusChanged', {
+    sessionId: 's',
+    futureExtension: true,
+  })
   expect(changed.response.status).toBe(200)
+  expect(changed.body).toEqual({
+    status: 'acknowledged',
+    sessionId: 's',
+    observedStatus: 'turn_running',
+  })
   expect(db.sqlite.prepare('SELECT lastStatus FROM sessions WHERE id=?').get('s')).toEqual({
     lastStatus: 'turn_running',
   })

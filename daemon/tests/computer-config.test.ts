@@ -12,7 +12,6 @@ const valid = {
   computerId: 'computer-1',
   serverUrl: 'https://server.example.com',
   listenPort: 9690,
-  advertiseEndpoint: 'http://computer.tailnet.ts.net:9690',
 }
 
 describe('Computer config', () => {
@@ -28,9 +27,7 @@ describe('Computer config', () => {
     expect(() =>
       ComputerConfigSchema.parse({ ...valid, serverUrl: 'https://server.example.com/path' }),
     ).toThrow()
-    expect(() =>
-      ComputerConfigSchema.parse({ ...valid, advertiseEndpoint: 'computer:9690' }),
-    ).toThrow()
+    expect(() => ComputerConfigSchema.parse({ ...valid, futureExtension: true })).toThrow()
   })
 
   it('atomically writes a private canonical file and reads it as one snapshot', async () => {

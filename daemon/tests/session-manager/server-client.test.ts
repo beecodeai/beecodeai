@@ -204,6 +204,29 @@ describe('SessionServerClient', () => {
     expect(String(error)).not.toContain('x'.repeat(100))
   })
 
+  it('accepts a matching status acknowledgement with future response fields', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        json({
+          status: 'acknowledged',
+          sessionId: 's1',
+          observedStatus: 'ended',
+          futureExtension: true,
+        }),
+      ),
+    )
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 'c1',
+    })
+    await expect(client.notifyStatusChanged('s1')).resolves.toEqual({
+      status: 'acknowledged',
+      sessionId: 's1',
+      observedStatus: 'ended',
+    })
+  })
+
   it('validates provider and status acknowledgement IDs exactly', async () => {
     const fetch = vi
       .fn()

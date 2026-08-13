@@ -10,8 +10,12 @@ export class StatusProjector {
     private readonly pull: (sessionId: string) => Promise<Status>,
     private readonly publish: Publish,
   ) {}
-  refresh(id: string) {
-    return this.queue(id, async () => this.commit(id, await this.pull(id)))
+  refresh(id: string): Promise<Status> {
+    return this.queue(id, async () => {
+      const status = await this.pull(id)
+      this.commit(id, status)
+      return status
+    })
   }
   async applyInventory(
     computerId: string,
@@ -35,13 +39,14 @@ export class StatusProjector {
     await Promise.allSettled(this.tails.values())
     this.tails.clear()
   }
-  private queue(id: string, work: () => Promise<void>) {
+  private queue<T>(id: string, work: () => Promise<T>): Promise<T> {
     if (this.stopped) return Promise.reject(new Error('StatusProjectorStopped'))
     const previous = this.tails.get(id) ?? Promise.resolve()
     const next = previous.catch(() => {}).then(work)
-    this.tails.set(id, next)
+    const tail = next.then(() => undefined, () => undefined)
+    this.tails.set(id, tail)
     return next.finally(() => {
-      if (this.tails.get(id) === next) this.tails.delete(id)
+      if (this.tails.get(id) === tail) this.tails.delete(id)
     })
   }
   private commit(id: string, status: Status) {

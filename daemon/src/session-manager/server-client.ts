@@ -166,13 +166,11 @@ const providerEnvSchema = z
   })
   .transform((value) => value as Record<string, string>)
 const providerSchema = z.object({ providerId: id, env: providerEnvSchema }).strict()
-const acknowledgementSchema = z
-  .object({
-    status: z.literal('acknowledged'),
-    sessionId: id,
-    observedStatus: z.enum(['not_running', 'preparing', 'idle', 'turn_running', 'ended', 'failed']),
-  })
-  .strict()
+const acknowledgementSchema = z.object({
+  status: z.literal('acknowledged'),
+  sessionId: id,
+  observedStatus: z.enum(['not_running', 'preparing', 'idle', 'turn_running', 'ended', 'failed']),
+})
 const taskEventBaseSchema = z.object({
   id: z.number().int().positive().safe(),
   taskId: id,

@@ -29,10 +29,7 @@ describe('registerComputer', () => {
       })
     })
     await expect(
-      registerComputer(
-        { ...config, serverUrl: url, advertiseEndpoint: 'http://obsolete.test:9690' },
-        AbortSignal.timeout(1000),
-      ),
+      registerComputer({ ...config, serverUrl: url }, AbortSignal.timeout(1000)),
     ).resolves.toEqual({ kind: 'success', computerId: 'c-1' })
     expect(seen).toEqual({
       url: '/api/daemon/computer/register',

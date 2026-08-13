@@ -191,14 +191,14 @@ describe('server session control', () => {
     expect((await rpc('task/get', { id: t.id })).body.agentIds).toEqual(['a1'])
     expect(seen).toContain('/api/daemon/session/stop')
   })
-  it('ignores an obsolete advertise endpoint and always routes through the socket peer', async () => {
+  it('ignores an unknown register extension and always routes through the socket peer', async () => {
     const c = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
     const seen: string[] = []
     const port = await daemon(c, seen)
     const registered = await rpc('daemon/computer/register', {
       computerId: c,
       listenPort: port,
-      advertiseEndpoint: 'not-a-url',
+      futureExtension: { value: true },
     })
     expect(registered.response.status).toBe(200)
     expect(registered.body).toEqual({ ok: true, computerId: c })

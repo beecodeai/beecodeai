@@ -28,8 +28,7 @@ Computer 身份和 Server 地址只从数据目录的 `computer.json` 读取：
 beecodeai config set-computer \
   --computer-id '<Server 分配的 computer_id>' \
   --server-url 'https://server.example.com' \
-  --listen-port 9690 \
-  --advertise-endpoint 'http://computer.tailnet.ts.net:9690'
+  --listen-port 9690
 ```
 
 listener ready 后 Daemon 调用 Server `POST /api/daemon/computer/register`。Daemon 不生成 Computer、Task 或 Session 产品 ID。
