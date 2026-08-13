@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
@@ -9,7 +9,10 @@ import * as schema from '../../src/db/schema'
 import { createRouter } from '../../src/router-setup'
 import { SessionMessageWriter } from '../../src/session/message-store/sqlite-store'
 import { SessionRegistry } from '../../src/session/registry'
-import { createSessionComposition } from '../../src/session-manager/session-composition'
+import {
+  createSessionComposition,
+  prepareExecutionWorkdir,
+} from '../../src/session-manager/session-composition'
 import { DaemonTransport } from '../../src/transport/daemon-transport'
 
 const dirs: string[] = []
@@ -503,4 +506,82 @@ it('cleans a production terminal entry over HTTP before status acknowledgement u
   })
   expect(requests).toContainEqual({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
   await absent(store)
+})
+
+it('runs managed Git preflight and rejects a realpath-escaping subdirectory during prepare', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'session-prepare-realpath-'))
+  const outside = await mkdtemp(join(tmpdir(), 'session-prepare-outside-'))
+  dirs.push(root, outside)
+  vi.stubEnv('BEECODEAI_DIR', root)
+  const managedRoot = join(root, 'tasks/t1/workdirs/a1')
+  await mkdir(managedRoot, { recursive: true })
+  await symlink(outside, join(managedRoot, 'src'))
+  const prepareManagedRoot = vi.fn(async () => managedRoot)
+  const prepareRepository = vi.fn(async () => [])
+
+  await expect(
+    prepareExecutionWorkdir(context(root) as never, prepareManagedRoot, prepareRepository),
+  ).rejects.toThrow('escapes managed root')
+  expect(prepareManagedRoot).toHaveBeenCalledWith('a1', 't1')
+  expect(prepareRepository).toHaveBeenCalledWith(managedRoot, expect.objectContaining({ id: 'r1' }))
+})
+
+it('does not create a missing local_path or delete Session assets when cleanup resolves it', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'session-cleanup-local-missing-'))
+  dirs.push(root)
+  const missing = join(root, 'external-missing')
+  const store = join(root, 'tasks/t1/sessions/s1.sqlite')
+  await mkdir(join(root, 'tasks/t1/sessions'), { recursive: true })
+  await writeFile(store, 'store')
+  const localContext = context(root)
+  localContext.repo.repo_type = 'local_path'
+  localContext.repo.computer_id = 'c1'
+  localContext.repo.git_url = null
+  localContext.repo.branch = null
+  localContext.repo.local_path = missing
+  localContext.repo.subdirectory = null
+  const { port } = await startProduction(root, localContext)
+
+  expect(await post(port, 'daemon/session/cleanup', { session_id: 's1' })).toMatchObject({
+    status: 500,
+    body: { code: 'InternalError' },
+  })
+  await expect(stat(missing)).rejects.toMatchObject({ code: 'ENOENT' })
+  expect(await stat(store)).toBeDefined()
+})
+
+it('rejects cleanup when different textual Git bindings resolve to the same active workdir', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'session-cleanup-alias-'))
+  dirs.push(root)
+  const actual = join(root, 'actual-repo')
+  const firstRoot = join(root, 'tasks/t1/workdirs/a1')
+  const secondRoot = join(root, 'tasks/t2/workdirs/a2')
+  await mkdir(join(actual, 'src'), { recursive: true })
+  await mkdir(join(firstRoot, '..'), { recursive: true })
+  await mkdir(join(secondRoot, '..'), { recursive: true })
+  await symlink(actual, firstRoot)
+  await symlink(actual, secondRoot)
+  const store = join(root, 'tasks/t1/sessions/s1.sqlite')
+  await mkdir(join(root, 'tasks/t1/sessions'), { recursive: true })
+  await writeFile(store, 'store')
+  let s2Requests = 0
+  const contextFor = async (request: Record<string, string>) => {
+    if (request.session_id === 's2' && ++s2Requests === 1) await new Promise<never>(() => undefined)
+    const value = context(root)
+    value.session.id = request.session_id
+    value.session.task_id = request.session_id === 's2' ? 't2' : 't1'
+    value.session.agent_id = request.session_id === 's2' ? 'a2' : 'a1'
+    value.task.id = value.session.task_id
+    value.agent.id = value.session.agent_id
+    return value
+  }
+  const { port, manager } = await startProduction(root, contextFor)
+  await manager.ensure({ session_id: 's2', task_id: 't2', agent_id: 'a2' })
+
+  expect(await post(port, 'daemon/session/cleanup', { session_id: 's1' })).toMatchObject({
+    status: 409,
+    body: { code: 'SessionUnavailable' },
+  })
+  expect(await stat(store)).toBeDefined()
+  expect(await stat(join(actual, 'src'))).toBeDefined()
 })

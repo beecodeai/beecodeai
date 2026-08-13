@@ -39,6 +39,7 @@ export interface SessionCompositionOptions {
   createWorker?: typeof createRuntimeWorkerSession
   prepareWorkdir?: typeof prepareExecutionWorkdir
   prepareManagedRoot?: typeof prepareWorkdir
+  prepareRepository?: typeof prepareWorkdirForAgent
 }
 
 function configuredClient(options: SessionCompositionOptions): SessionServerClient {
@@ -70,9 +71,10 @@ function resolveCleanupWorkdirBinding(
   return { referencePath, managedRoot }
 }
 
-async function prepareExecutionWorkdir(
+export async function prepareExecutionWorkdir(
   context: Awaited<ReturnType<SessionServerClient['getExecutionContext']>>,
   prepareManagedRoot: typeof prepareWorkdir = prepareWorkdir,
+  prepareRepository: typeof prepareWorkdirForAgent = prepareWorkdirForAgent,
 ): Promise<string> {
   if (context.repo.repo_type === 'local_path') {
     if (!context.repo.local_path) throw new Error('Local repository path is unavailable')
@@ -83,14 +85,9 @@ async function prepareExecutionWorkdir(
   const expectedRoot = taskWorkdir(context.task.id, context.agent.id)
   const preparedRoot = await prepareManagedRoot(context.agent.id, context.task.id)
   if (preparedRoot !== expectedRoot) throw new Error('Managed workdir root mismatch')
-  const binding = {
-    managedRoot: preparedRoot,
-    referencePath: resolveSubdir(preparedRoot, context.repo.subdirectory),
-  }
-
   if (!context.repo.git_url || !context.repo.branch)
     throw new Error('Git repository configuration is incomplete')
-  const errors = await prepareWorkdirForAgent(binding.managedRoot, {
+  const errors = await prepareRepository(preparedRoot, {
     id: context.repo.id,
     git_url: context.repo.git_url,
     branch: context.repo.branch,
@@ -98,9 +95,12 @@ async function prepareExecutionWorkdir(
     workdir_cache_json: context.repo.workdir_cache_json,
   })
   if (errors.length > 0) throw new Error('Repository preparation failed')
-  if (!existsSync(binding.referencePath) || !statSync(binding.referencePath).isDirectory())
+  const managedRoot = realpathSync(preparedRoot)
+  const referencePath = realpathSync(resolveSubdir(managedRoot, context.repo.subdirectory))
+  assertWithin(managedRoot, referencePath)
+  if (!statSync(referencePath).isDirectory())
     throw new Error('Repository working directory is unavailable')
-  return binding.referencePath
+  return referencePath
 }
 
 function resumableRuntimeId(options: SessionCompositionOptions, sessionId: string, taskId: string) {
@@ -155,6 +155,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
         const workdir = await (options.prepareWorkdir ?? prepareExecutionWorkdir)(
           materialization.context,
           options.prepareManagedRoot,
+          options.prepareRepository,
         )
         if (signal.aborted) throw new DOMException('Session preparation aborted', 'AbortError')
         return openManagedRuntime({
