@@ -48,10 +48,10 @@ export function computeDaemonCpuQuotaPercent(cpuQuotaPercent: number, cpuCores: 
 /**
  * 生成 systemd service 文件内容
  *
- * ExecStart 统一走 CLI 入口（src/cli/index.ts daemon run），让前台/后台运行用同一份代码路径。
+ * ExecStart 统一走编译后的 CLI 入口（dist/cli/index.js daemon run），让前台/后台运行用同一份生产代码路径。
  * 端口通过 --port 命令行参数下传，不再用 Environment=PORT（冗余，且会让人误以为 systemd 控制端口）。
  *
- * daemon 自举只依赖绝对宿主 Node 与绝对 tsx/CLI 入口。unit 不保存安装调用者的
+ * daemon 自举只依赖绝对宿主 Node 与编译后的绝对 CLI 入口。unit 不保存安装调用者的
  * PATH；Agent 命令环境由每个 Worker 的 login shell 独立建立。
  */
 export interface ServiceFileRuntime {
@@ -89,8 +89,7 @@ export function generateServiceFile(port: number, runtime?: Partial<ServiceFileR
   }
   const execArgs = [
     nodeExecPath,
-    join(cwd, 'node_modules', 'tsx', 'dist', 'cli.mjs'),
-    join(cwd, 'src', 'cli', 'index.ts'),
+    join(cwd, 'dist', 'cli', 'index.js'),
     'daemon',
     'run',
     '--port',
