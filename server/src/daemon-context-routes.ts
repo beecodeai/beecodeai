@@ -79,7 +79,7 @@ const context: RpcHandler = async (ctx, raw) => {
       providerId: String(a.agent.providerId),
       runtimeType: String(a.agent.runtimeType),
       builtinModel: String(a.agent.builtinModel),
-      messageDeliveryScript:
+      message_delivery_script:
         a.agent.messageDeliveryScript === null ? null : String(a.agent.messageDeliveryScript),
       order: a.agent.order === null ? null : Number(a.agent.order),
       createdAt: Number(a.agent.createdAt),

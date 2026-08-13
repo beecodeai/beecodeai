@@ -51,7 +51,7 @@ function validContext(repoPath: string) {
       providerId: 'p1',
       runtimeType: 'claude',
       builtinModel: '',
-      messageDeliveryScript: null,
+      message_delivery_script: null,
       order: null,
       createdAt: 1,
       updatedAt: 2,
