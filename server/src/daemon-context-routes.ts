@@ -1,5 +1,13 @@
 import { z } from 'zod'
-import { parse, type Register, sql, strict, stringArray, taskRow } from './business-shared.js'
+import {
+  parse,
+  type Register,
+  repoRow,
+  sql,
+  strict,
+  stringArray,
+  taskRow,
+} from './business-shared.js'
 import { sessionAuthority } from './daemon-authority.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 
@@ -37,7 +45,16 @@ const catchUp: RpcHandler = async (ctx, raw) => {
         .prepare('SELECT * FROM taskEvents WHERE taskId=? AND id>? AND id<=? ORDER BY id LIMIT ?')
         .all(a.task.id, p.afterEventId, watermark, p.limit + 1) as Record<string, unknown>[]
     return {
-      events: rows.slice(0, p.limit).map((r) => ({ ...r, payload: JSON.parse(String(r.payload)) })),
+      items: rows.slice(0, p.limit).map((r) => ({
+        id: Number(r.id),
+        taskId: String(r.taskId),
+        type: String(r.type),
+        authorId: r.authorId === null ? null : String(r.authorId),
+        authorType: String(r.authorType),
+        authorTaskId: r.authorTaskId === null ? null : String(r.authorTaskId),
+        createdAt: Number(r.createdAt),
+        ...(JSON.parse(String(r.payload)) as Record<string, unknown>),
+      })),
       readThroughEventId: watermark,
       hasMore: rows.length > p.limit,
     }
@@ -46,43 +63,44 @@ const catchUp: RpcHandler = async (ctx, raw) => {
 const context: RpcHandler = async (ctx, raw) => {
   const p = parse(strict({ sessionId: z.string() }), raw),
     db = sql(ctx),
-    a = sessionAuthority(db, p.sessionId),
-    refs = stringArray(a.task.referencedRepoIds).map((id) => {
-      const r = db.prepare('SELECT * FROM repos WHERE id=?').get(id)
-      if (!r) throw new RpcError('InternalError', 'Referenced repo is missing')
-      return r
-    })
+    a = sessionAuthority(db, p.sessionId)
   return {
     session: {
-      id: a.session.id,
-      taskId: a.session.taskId,
-      agentId: a.session.agentId,
-      computerId: a.session.computerId,
-      desiredState: a.session.desiredState,
-      desiredReason: a.session.desiredReason,
+      id: String(a.session.id),
+      taskId: String(a.session.taskId),
+      agentId: String(a.session.agentId),
+      computerId: String(a.session.computerId),
     },
     agent: {
-      id: a.agent.id,
-      displayName: a.agent.displayName,
-      description: a.agent.description,
-      runtimeType: a.agent.runtimeType,
-      builtinModel: a.agent.builtinModel,
-      providerId: a.agent.providerId,
-      message_delivery_script: a.agent.message_delivery_script,
+      id: String(a.agent.id),
+      computerId: String(a.agent.computerId),
+      displayName: String(a.agent.displayName),
+      description: String(a.agent.description),
+      providerId: String(a.agent.providerId),
+      runtimeType: String(a.agent.runtimeType),
+      builtinModel: String(a.agent.builtinModel),
+      message_delivery_script:
+        a.agent.message_delivery_script === null ? null : String(a.agent.message_delivery_script),
+      order: a.agent.order === null ? null : Number(a.agent.order),
+      createdAt: Number(a.agent.createdAt),
+      updatedAt: Number(a.agent.updatedAt),
     },
     task: taskRow(a.task),
-    repo: { ...a.repo, credentialIds: stringArray(a.repo.credentialIds) },
-    referenced_repos: refs.map((r) => ({
-      ...r,
-      credentialIds: stringArray((r as Record<string, unknown>).credentialIds),
+    repo: repoRow(a.repo),
+    memories: (
+      db
+        .prepare(
+          'SELECT id,agentId,content,maintainedBy,createdAt,updatedAt FROM agentMemories WHERE agentId=? AND deletedAt IS NULL ORDER BY id',
+        )
+        .all(a.agent.id) as Record<string, unknown>[]
+    ).map((memory) => ({
+      id: Number(memory.id),
+      agentId: String(memory.agentId),
+      content: String(memory.content),
+      maintainedBy: String(memory.maintainedBy),
+      createdAt: Number(memory.createdAt),
+      updatedAt: Number(memory.updatedAt),
     })),
-    agent_memory: db
-      .prepare(
-        'SELECT id,content,maintainedBy FROM agentMemories WHERE agentId=? AND deletedAt IS NULL ORDER BY id',
-      )
-      .all(a.agent.id),
-    providerId: a.agent.providerId,
-    credentialIds: credentialIds(db, a),
   }
 }
 const credential: RpcHandler = async (ctx, raw) => {
@@ -96,12 +114,20 @@ const credential: RpcHandler = async (ctx, raw) => {
     | undefined
   if (!c) throw new RpcError('ObjectNotFound', 'Credential not found')
   return {
-    ...c,
-    files: db
-      .prepare(
-        'SELECT name,content,contentEncoding,sizeBytes FROM credentialFiles WHERE credentialId=? ORDER BY name',
-      )
-      .all(p.credentialId),
+    credentialId: String(c.id),
+    envText: String(c.envText),
+    files: (
+      db
+        .prepare(
+          'SELECT name,content,contentEncoding,sizeBytes FROM credentialFiles WHERE credentialId=? ORDER BY name',
+        )
+        .all(p.credentialId) as Record<string, unknown>[]
+    ).map((file) => ({
+      name: String(file.name),
+      content: String(file.content),
+      contentEncoding: String(file.contentEncoding),
+      sizeBytes: Number(file.sizeBytes),
+    })),
   }
 }
 const provider: RpcHandler = async (ctx, raw) => {
@@ -114,7 +140,7 @@ const provider: RpcHandler = async (ctx, raw) => {
     | Record<string, unknown>
     | undefined
   if (!r) throw new RpcError('ObjectNotFound', 'Provider not found')
-  return { ...r, env: JSON.parse(String(r.env)) }
+  return { providerId: String(r.id), env: JSON.parse(String(r.env)) }
 }
 export function registerDaemonContextRoutes(r: Register) {
   r('daemon/session/taskEventsCatchUp', catchUp)

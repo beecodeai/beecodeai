@@ -126,9 +126,14 @@ const taskEvents: RpcHandler = async (ctx, raw) => {
     items: enrichPullRequestLinks(
       db(ctx),
       rows.map((r) => ({
-        ...r,
-        ...(JSON.parse(r.payload as string) as object),
-        payload: undefined,
+        id: Number(r.id),
+        taskId: String(r.taskId),
+        type: String(r.type),
+        authorId: r.authorId === null ? null : String(r.authorId),
+        authorType: String(r.authorType),
+        authorTaskId: r.authorTaskId === null ? null : String(r.authorTaskId),
+        createdAt: Number(r.createdAt),
+        ...(JSON.parse(String(r.payload)) as Record<string, unknown>),
       })),
     ),
   }

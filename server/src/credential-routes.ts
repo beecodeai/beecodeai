@@ -56,12 +56,25 @@ function credentialDetail(db: Database.Database, id: string) {
   const c = get(db, 'credentials', id)
   if (!c) nf('credential', id)
   return {
-    ...c,
-    files: db
-      .prepare(
-        'SELECT name,content,contentEncoding,sizeBytes FROM credentialFiles WHERE credentialId=? ORDER BY name',
-      )
-      .all(id),
+    id: String(c.id),
+    name: String(c.name),
+    description: String(c.description),
+    instructions: String(c.instructions),
+    envText: String(c.envText),
+    createdAt: Number(c.createdAt),
+    updatedAt: Number(c.updatedAt),
+    files: (
+      db
+        .prepare(
+          'SELECT name,content,contentEncoding,sizeBytes FROM credentialFiles WHERE credentialId=? ORDER BY name',
+        )
+        .all(id) as Record<string, unknown>[]
+    ).map((file) => ({
+      name: String(file.name),
+      content: String(file.content),
+      contentEncoding: String(file.contentEncoding),
+      sizeBytes: Number(file.sizeBytes),
+    })),
   }
 }
 const credentialList: RpcHandler = async (ctx, raw) => {

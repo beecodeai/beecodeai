@@ -39,7 +39,7 @@ const api = {
   get: vi.fn(),
   status: vi.fn(),
   resource: vi.fn(),
-  runtime_info: vi.fn(),
+  runtimeInfo: vi.fn(),
   rename: vi.fn(),
   delete: vi.fn(),
 }
@@ -70,7 +70,7 @@ describe('Computer pages', () => {
     api.get.mockResolvedValue(computer)
     api.status.mockResolvedValue({ online: true })
     api.resource.mockResolvedValue(resource)
-    api.runtime_info.mockResolvedValue({ runtimeInfos: [] })
+    api.runtimeInfo.mockResolvedValue({ items: [] })
   })
 
   it('lists central Computers without endpoint or fake reachability', () => {
@@ -95,13 +95,13 @@ describe('Computer pages', () => {
     expect(await screen.findByText('在线')).toBeInTheDocument()
     expect(api.status).toHaveBeenCalledWith({ computerId: 'computer-1' })
     expect(api.resource).toHaveBeenCalledWith({ computerId: 'computer-1', includeBtrfs: true })
-    expect(api.runtime_info).toHaveBeenCalledWith({ computerId: 'computer-1' })
+    expect(api.runtimeInfo).toHaveBeenCalledWith({ computerId: 'computer-1' })
   })
 
   it('renders the complete resource snapshot and independent update timestamps', async () => {
     api.resource.mockResolvedValue(resource)
-    api.runtime_info.mockResolvedValue({
-      runtimeInfos: [
+    api.runtimeInfo.mockResolvedValue({
+      items: [
         {
           type: 'claude',
           name: 'Claude',
@@ -139,7 +139,7 @@ describe('Computer pages', () => {
     expect(await screen.findByText('已删除')).toBeInTheDocument()
     expect(api.status).not.toHaveBeenCalled()
     expect(api.resource).not.toHaveBeenCalled()
-    expect(api.runtime_info).not.toHaveBeenCalled()
+    expect(api.runtimeInfo).not.toHaveBeenCalled()
   })
 
   it('clears a stale realtime value and retries only the failed section', async () => {

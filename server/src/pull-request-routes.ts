@@ -76,6 +76,26 @@ async function daemonCall<T>(
     throw e
   }
 }
+function snapshotDto(snapshot: z.infer<typeof pullRequestSnapshot>, lastRefreshedAt: number) {
+  return {
+    title: snapshot.title,
+    state: snapshot.state,
+    author: snapshot.author,
+    isDraft: snapshot.isDraft,
+    head: { label: snapshot.head.label, sha: snapshot.head.sha },
+    base: { label: snapshot.base.label },
+    updatedAt: snapshot.updatedAt,
+    mergeable: snapshot.mergeable,
+    mergeState: snapshot.mergeState,
+    mergeConditions: snapshot.mergeConditions.map((condition) => ({
+      level: condition.level,
+      text: condition.text,
+      ...(condition.url === undefined ? {} : { url: condition.url }),
+      ...(condition.action === undefined ? {} : { action: condition.action }),
+    })),
+    lastRefreshedAt,
+  }
+}
 function upsert(
   ctx: Parameters<RpcHandler>[0],
   ref: Ref,
@@ -102,7 +122,7 @@ function upsert(
       at,
       at,
     )
-  return { ...snapshot, lastRefreshedAt: at }
+  return snapshotDto(snapshot, at)
 }
 function isMain(label: string) {
   const s = label.replace(/^\+/, '').replace(/^refs\/heads\//, '')
@@ -154,7 +174,7 @@ const merge: RpcHandler = async (ctx, raw) => {
       cliSucceeded: true,
       cli_failure_reason: null,
       diagnostic: null,
-      snapshot: { ...before, lastRefreshedAt: stamp() },
+      snapshot: snapshotDto(before, stamp()),
     }
   const current = target(ctx, p.taskId, ref)
   if (author.type === 'agent') {
@@ -206,7 +226,13 @@ const merge: RpcHandler = async (ctx, raw) => {
     })
     ctx.deps.coordinator.wakeTask(p.taskId)
   }
-  return { ...executed, outcome: 'merged', snapshot: stored }
+  return {
+    outcome: 'merged',
+    cliSucceeded: executed.cliSucceeded,
+    cli_failure_reason: executed.cli_failure_reason,
+    diagnostic: executed.diagnostic,
+    snapshot: stored,
+  }
 }
 export function registerPullRequestRoutes(register: Register) {
   register('pullRequest/view', view)

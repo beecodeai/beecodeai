@@ -38,7 +38,13 @@ const providerCreate: RpcHandler = async (ctx, raw) => {
 function providerDetail(db: Database.Database, id: string) {
   const p = get(db, 'modelProviders', id)
   if (!p) nf('modelProvider', id)
-  return { ...p, env: JSON.parse(p.env as string) }
+  return {
+    id: String(p.id),
+    env: JSON.parse(String(p.env)),
+    order: p.order === null ? null : Number(p.order),
+    createdAt: Number(p.createdAt),
+    updatedAt: Number(p.updatedAt),
+  }
 }
 const providerList: RpcHandler = async (ctx, raw) => {
   parse(strict({}), raw)

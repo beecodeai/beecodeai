@@ -167,7 +167,7 @@ it('rejects unknown input, missing relations, deleted/offline computers before a
   expect((await rpc('session/gitStatus', { sessionId: 'missing' })).body.code).toBe(
     'SessionNotFound',
   )
-  expect((await rpc('runtime/listModels', { computerId: 'c2' })).body.code).toBe('ComputerOffline')
+  expect((await rpc({ computerId: 'c2' })).body.code).toBe('ComputerOffline')
   expect(
     (await rpc('modelProvider/selfTest', { providerId: 'missing', computerId: 'c1' })).body.code,
   ).toBe('ObjectNotFound')
@@ -180,7 +180,7 @@ it('rejects unknown input, missing relations, deleted/offline computers before a
 
 it('maps malformed daemon success to 502 and timeout to OutcomeUnknown without retry', async () => {
   daemonHandler = () => ({ body: { supported: true, unexpected: true } })
-  const malformed = await rpc('runtime/listModels', { computerId: 'c1' })
+  const malformed = await rpc({ computerId: 'c1' })
   expect(malformed.response.status).toBe(502)
   expect(malformed.body.code).toBe('InvalidDaemonResponse')
   expect(calls).toHaveLength(1)
@@ -192,7 +192,7 @@ it('maps malformed daemon success to 502 and timeout to OutcomeUnknown without r
       body: { supported: false, loggedIn: false, account: null, items: [], emptyMessage: '' },
     }
   }
-  const timeout = await rpc('runtime/listModels', { computerId: 'c1' })
+  const timeout = await rpc({ computerId: 'c1' })
   expect(timeout.response.status).toBe(504)
   expect(timeout.body.code).toBe('OutcomeUnknown')
   expect(calls).toHaveLength(2)

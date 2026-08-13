@@ -4,11 +4,11 @@ import {
   assertComputer,
   sql as db,
   getRow,
-  stringArray as jsonArray,
   stamp as now,
   objectNotFound,
   parse,
   type Register,
+  repoRow,
   strict,
 } from './business-shared.js'
 import { RpcError, type RpcHandler } from './rpc.js'
@@ -77,7 +77,7 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
   } catch (e) {
     throw mapSqliteError(e)
   }
-  return getRow(sqlite, 'repos', p.id)
+  return repoRow(getRow(sqlite, 'repos', p.id) as Record<string, unknown>)
 }
 const repoList: RpcHandler = async (ctx, raw) => {
   parse(strict({}), raw)
@@ -87,7 +87,7 @@ const repoList: RpcHandler = async (ctx, raw) => {
       .all()
       .map((value) => {
         const r = value as Record<string, unknown>
-        return { ...r, credentialIds: jsonArray(r.credentialIds) }
+        return repoRow(r)
       }),
   }
 }
@@ -95,7 +95,7 @@ const repoGet: RpcHandler = async (ctx, raw) => {
   const p = parse(strict({ id: z.string() }), raw)
   const r = getRow(db(ctx), 'repos', p.id)
   if (!r) objectNotFound('repo', p.id)
-  return { ...r, credentialIds: jsonArray(r.credentialIds) }
+  return repoRow(r)
 }
 const repoUpdate: RpcHandler = async (ctx, raw) => {
   const p = parse(
@@ -159,7 +159,10 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
     )
     .get(p.id, p.id, p.id)
   if (used)
-    throw new RpcError('ObjectInUse', 'Repo is in use', { objectType: 'repo', objectId: p.id })
+    throw new RpcError('ObjectInUse', 'Repo is in use', {
+      objectType: 'repo',
+      objectId: p.id,
+    })
   sqlite.prepare('DELETE FROM repos WHERE id=?').run(p.id)
   return { deleted: true }
 }

@@ -70,7 +70,16 @@ const commentList: RpcHandler = async (ctx, raw) => {
     db
       .prepare("SELECT * FROM taskEvents WHERE taskId=? AND type='comment' AND id>? ORDER BY id")
       .all(p.taskId, p.afterEventId ?? 0) as Record<string, unknown>[]
-  ).map((r) => ({ ...r, ...JSON.parse(r.payload as string), payload: undefined }))
+  ).map((r) => ({
+    id: Number(r.id),
+    taskId: String(r.taskId),
+    type: String(r.type),
+    authorId: r.authorId === null ? null : String(r.authorId),
+    authorType: String(r.authorType),
+    authorTaskId: r.authorTaskId === null ? null : String(r.authorTaskId),
+    createdAt: Number(r.createdAt),
+    ...(JSON.parse(String(r.payload)) as Record<string, unknown>),
+  }))
   return { items: enrichPullRequestLinks(db, rows) }
 }
 export function registerCommentRoutes(register: Register) {

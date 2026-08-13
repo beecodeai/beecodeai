@@ -36,7 +36,14 @@ function collection(db: Database.Database, id: number) {
     | Record<string, unknown>
     | undefined
   if (!r) nf('collection', String(id))
-  return { ...r, repoIds: arr(r.repoIds) }
+  return {
+    id: Number(r.id),
+    name: String(r.name),
+    repoIds: arr(r.repoIds),
+    order: Number(r.order),
+    createdAt: Number(r.createdAt),
+    updatedAt: Number(r.updatedAt),
+  }
 }
 const collectionList: RpcHandler = async (ctx, raw) => {
   parse(strict({}), raw)
@@ -46,7 +53,14 @@ const collectionList: RpcHandler = async (ctx, raw) => {
         string,
         unknown
       >[]
-    ).map((r) => ({ ...r, repoIds: arr(r.repoIds) })),
+    ).map((r) => ({
+      id: Number(r.id),
+      name: String(r.name),
+      repoIds: arr(r.repoIds),
+      order: Number(r.order),
+      createdAt: Number(r.createdAt),
+      updatedAt: Number(r.updatedAt),
+    })),
   }
 }
 const collectionGet: RpcHandler = async (ctx, raw) =>

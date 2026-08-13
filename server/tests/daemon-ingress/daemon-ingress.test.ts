@@ -54,7 +54,7 @@ describe('daemon ingress', () => {
     expect(first.response.status).toBe(200)
     expect(first.body).toMatchObject({ hasMore: true, readThroughEventId: 3 })
     expect(JSON.stringify(first.body)).not.toContain('SECRET OTHER')
-    const events = first.body.events as Array<{ id: number; taskId: string }>
+    const events = first.body.items as Array<{ id: number; taskId: string }>
     expect(events).toHaveLength(1)
     expect(events[0]?.taskId).toBe('t')
     const second = await rpc('daemon/session/taskEventsCatchUp', {
@@ -63,7 +63,7 @@ describe('daemon ingress', () => {
       limit: 10,
     })
     expect(second.body).toMatchObject({ hasMore: false })
-    expect(second.body.events).toHaveLength(1)
+    expect(second.body.items).toHaveLength(1)
   })
   it('separates context from scoped materialized secrets', async () => {
     fixture()

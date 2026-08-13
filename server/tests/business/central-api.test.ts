@@ -93,7 +93,7 @@ describe('central business HTTP API', () => {
     expect(body.installCommand).toContain('https://center.example.test')
     expect(body.installCommand).toContain(body.computerId)
     expect((await rpc('computer/list')).body).toMatchObject({
-      computers: [{ displayName: "Boss's laptop" }],
+      items: [{ displayName: "Boss's laptop" }],
     })
   })
 
@@ -222,7 +222,7 @@ describe('center secrets, workflow, context, and attachments', () => {
       body: JSON.stringify({ taskId: task.id, content: 'agent comment', attachment_refs: [] }),
     })
     expect(response.status).toBe(200)
-    const events = (await rpc('task/getEvents', { taskId: task.id })).body.events as Array<
+    const events = (await rpc('task/getEvents', { taskId: task.id })).body.items as Array<
       Record<string, unknown>
     >
     expect(events.at(-1)).toMatchObject({
@@ -447,9 +447,9 @@ describe('CRUD completeness and Task copy protection', () => {
       'updated',
     )
     await rpc('memory/forget', { id: memory.id })
-    expect((await rpc('memory/list', { agentId: 'a' })).body.memories).toEqual([])
+    expect((await rpc('memory/list', { agentId: 'a' })).body.items).toEqual([])
     await rpc('memory/restore', { id: memory.id })
-    expect(((await rpc('memory/list', { agentId: 'a' })).body.memories as unknown[]).length).toBe(1)
+    expect(((await rpc('memory/list', { agentId: 'a' })).body.items as unknown[]).length).toBe(1)
     const collection = (await rpc('collection/create', { name: 'View', repoIds: ['r'] })).body
     expect((await rpc('collection/get', { id: collection.id })).body.repoIds).toEqual(['r'])
     await rpc('collection/update', { id: collection.id, name: 'Renamed' })

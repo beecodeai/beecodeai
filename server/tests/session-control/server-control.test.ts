@@ -94,7 +94,7 @@ describe('server session control', () => {
       changes: [{ action: 'assign_agent', agentId: 'a1' }],
     })
     await new Promise((r) => setTimeout(r, 20))
-    expect((await rpc('session/list', {})).body.sessions).toHaveLength(1)
+    expect((await rpc('session/list', {})).body.items).toHaveLength(1)
     expect(seen).toContain('/api/daemon/session/ensure')
   })
   it('rejects a wrong health identity without overwriting the prior endpoint', async () => {
@@ -140,7 +140,7 @@ describe('server session control', () => {
         })
       ).response.status,
     ).toBe(200)
-    expect((await rpc('session/list', { taskId: t.id })).body.sessions).toMatchObject([
+    expect((await rpc('session/list', { taskId: t.id })).body.items).toMatchObject([
       { desiredState: 'active' },
     ])
   })
@@ -157,14 +157,14 @@ describe('server session control', () => {
       changes: [{ action: 'assign_agent', agentId: 'a1' }],
     })
     const first = (
-      (await rpc('session/list', { taskId: t.id })).body.sessions as Array<{ id: string }>
+      (await rpc('session/list', { taskId: t.id })).body.items as Array<{ id: string }>
     )[0]?.id
     await rpc('task/close', { id: t.id })
     await new Promise((r) => setTimeout(r, 10))
     expect(seen).toContain('/api/daemon/session/stop')
     await rpc('task/reopen', { id: t.id })
     const active = (
-      (await rpc('session/list', { taskId: t.id, desiredState: 'active' })).body.sessions as Array<{
+      (await rpc('session/list', { taskId: t.id, desiredState: 'active' })).body.items as Array<{
         id: string
       }>
     )[0]?.id
@@ -237,7 +237,7 @@ describe('server session control', () => {
     expect(failed.response.status).toBe(500)
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(seen).toHaveLength(before)
-    expect((await rpc('session/list', { taskId: t.id })).body.sessions).toEqual([])
+    expect((await rpc('session/list', { taskId: t.id })).body.items).toEqual([])
   })
 
   it('returns register before asynchronous reconcile completes', async () => {
