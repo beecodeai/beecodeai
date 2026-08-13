@@ -467,9 +467,18 @@ export class SessionServerClient {
     if (context.task.id !== context.session.taskId || context.task.repoId !== context.repo.id)
       return false
     if (context.memories.some((memory) => memory.agentId !== context.session.agentId)) return false
-    if (context.repo.repoType === 'git')
-      return context.repo.computerId === null && context.repo.localPath === null
-    return context.repo.computerId === this.computerId && Boolean(context.repo.localPath)
+    if (context.referencedRepos.length !== context.task.referencedRepoIds.length) return false
+    if (
+      context.referencedRepos.some(
+        (repo, index) => repo.id !== context.task.referencedRepoIds[index],
+      )
+    )
+      return false
+    const validRepoPlacement = (repo: typeof context.repo) =>
+      repo.repoType === 'git'
+        ? repo.computerId === null && repo.localPath === null
+        : repo.computerId === this.computerId && Boolean(repo.localPath)
+    return validRepoPlacement(context.repo) && context.referencedRepos.every(validRepoPlacement)
   }
 
   private async post(path: string, body: unknown): Promise<unknown> {

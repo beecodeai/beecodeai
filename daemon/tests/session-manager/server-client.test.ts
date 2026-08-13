@@ -107,6 +107,37 @@ describe('SessionServerClient', () => {
       { ...validContext, agent: { ...validContext.agent, computerId: 'other' } },
     ],
     [
+      'missing referenced repo',
+      { ...validContext, task: { ...validContext.task, referencedRepoIds: ['rr1'] } },
+    ],
+    [
+      'reordered referenced repos',
+      {
+        ...validContext,
+        task: { ...validContext.task, referencedRepoIds: ['rr1', 'rr2'] },
+        referencedRepos: [
+          { ...validContext.repo, id: 'rr2' },
+          { ...validContext.repo, id: 'rr1' },
+        ],
+      },
+    ],
+    [
+      'invalid referenced repo placement',
+      {
+        ...validContext,
+        task: { ...validContext.task, referencedRepoIds: ['rr1'] },
+        referencedRepos: [
+          {
+            ...validContext.repo,
+            id: 'rr1',
+            repoType: 'local_path',
+            computerId: 'other',
+            localPath: '/repo',
+          },
+        ],
+      },
+    ],
+    [
       'memory agent mismatch',
       {
         ...validContext,
