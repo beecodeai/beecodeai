@@ -366,3 +366,69 @@ it('does not delete an external local_path workdir while cleaning Session-privat
   await absent(store)
   expect(await stat(join(external, 'canary'))).toBeDefined()
 })
+
+it('reserves the Session lane while cleanup awaits context so ensure cannot race into deletion', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'session-cleanup-race-'))
+  dirs.push(root)
+  const store = join(root, 'store')
+  await writeFile(store, 'keep')
+  let release!: () => void
+  const contextGate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let entered!: () => void
+  const contextEntered = new Promise<void>((resolve) => {
+    entered = resolve
+  })
+  const { SessionManager } = await import('../../src/session-manager/session-manager')
+  const manager = new SessionManager({
+    prepare: vi.fn(),
+    resolveCleanupAssets: async () => {
+      entered()
+      await contextGate
+      return {
+        managedRoot: root,
+        storePath: store,
+        wrapperPath: join(root, 'wrapper'),
+        workdirReferencePath: join(root, 'workdir'),
+        workdirDeletePath: join(root, 'workdir'),
+        eventCachePath: join(root, 'cache'),
+        materializationPath: join(root, 'materialized'),
+      }
+    },
+  })
+  const cleanup = manager.cleanup('s1')
+  await contextEntered
+  await expect(
+    manager.ensure({ session_id: 's1', task_id: 't1', agent_id: 'a1' }),
+  ).rejects.toMatchObject({ code: 'SessionUnavailable' })
+  expect(await stat(store)).toBeDefined()
+  release()
+  await expect(cleanup).resolves.toEqual({ status: 'cleaned' })
+})
+
+it('cleans a terminal entry without requiring status acknowledgement first', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'session-cleanup-terminal-'))
+  dirs.push(root)
+  const store = join(root, 'store')
+  await writeFile(store, 'keep')
+  const { SessionManager } = await import('../../src/session-manager/session-manager')
+  const manager = new SessionManager({
+    prepare: async () => ({ close: async () => undefined, status: () => 'idle' as const }),
+    resolveCleanupAssets: async () => ({
+      managedRoot: root,
+      storePath: store,
+      wrapperPath: join(root, 'wrapper'),
+      workdirReferencePath: join(root, 'workdir'),
+      workdirDeletePath: join(root, 'workdir'),
+      eventCachePath: join(root, 'cache'),
+      materializationPath: join(root, 'materialized'),
+    }),
+  })
+  await manager.ensure({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
+  await manager.waitForBackground('s1')
+  manager.observeRuntimeTerminal('s1', 'ended')
+  expect(manager.listSessionIds()).toContain('s1')
+  await expect(manager.cleanup('s1')).resolves.toEqual({ status: 'cleaned' })
+  await absent(store)
+})
