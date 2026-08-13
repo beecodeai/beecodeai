@@ -13,6 +13,8 @@ import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button, FormField, Input, Textarea } from '@/components/ui'
+import { getComputerLabel } from '@/services/computer-ownership'
+import { useComputerStore } from '@/services/computer-store'
 import { useRepoStore } from '@/services/repo-store'
 import { RepoCredentialField } from './repo-credential-field'
 import { RepoSetupField } from './repo-setup-fields'
@@ -22,6 +24,8 @@ export function RepoDetail() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const { repos, updateRepo, removeRepo, fetchRepo } = useRepoStore()
+  const computers = useComputerStore((state) => state.computers)
+  const fetchComputers = useComputerStore((state) => state.fetchComputers)
   const repo = repos.find((r) => r.id === id)
 
   const [description, setDescription] = useState(() => repo?.description ?? '')
@@ -47,7 +51,8 @@ export function RepoDetail() {
 
   useEffect(() => {
     if (id) fetchRepo(id).catch(() => undefined)
-  }, [fetchRepo, id])
+    if (computers.length === 0) void fetchComputers()
+  }, [computers.length, fetchComputers, fetchRepo, id])
 
   useEffect(() => {
     if (repo) {
@@ -163,6 +168,17 @@ export function RepoDetail() {
           <FormField label="ID">
             <Input type="text" value={repo.id} readOnly className="bg-muted/30" />
           </FormField>
+
+          {isLocalPath && repo.computerId && (
+            <FormField label="Computer">
+              <Input
+                type="text"
+                value={getComputerLabel(repo.computerId, computers)}
+                readOnly
+                className="bg-muted/30"
+              />
+            </FormField>
+          )}
 
           <FormField label="类型">
             <div className="flex items-center gap-2 text-sm text-muted-foreground">

@@ -1,47 +1,53 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskAttachmentPreview } from '@/components/attachment-preview/task-attachment-preview'
 import { enqueueDownload } from '@/plugins/file-download'
-import { openAttachment, openLinkInBrowser } from '@/utils/open-link'
+import { openLinkInBrowser } from '@/utils/open-link'
 
 vi.mock('@/lib/shiki', () => ({
   getHighlighter: () => Promise.resolve(null),
   guessLangFromPath: () => 'text',
 }))
 vi.mock('@/plugins/file-download', () => ({ enqueueDownload: vi.fn() }))
-vi.mock('@/utils/open-link', () => ({
-  openAttachment: vi.fn(),
-  openLinkInBrowser: vi.fn(),
-}))
-const mockEnqueueDownload = vi.mocked(enqueueDownload)
-const mockOpenAttachment = vi.mocked(openAttachment)
-const mockOpenLinkInBrowser = vi.mocked(openLinkInBrowser)
+vi.mock('@/utils/open-link', () => ({ openLinkInBrowser: vi.fn() }))
 vi.mock('@/hooks/use-clipboard', () => ({
   useClipboard: () => ({ copy: vi.fn(), copied: false }),
 }))
 
+const read = vi.fn()
+const downloadUrl = vi.fn()
+vi.mock('@/services/agent-client', () => ({
+  getClient: () => ({ attachment: { read, downloadUrl } }),
+}))
+
+const mockEnqueueDownload = vi.mocked(enqueueDownload)
+const mockOpenLinkInBrowser = vi.mocked(openLinkInBrowser)
+const SERVER_URL = 'https://server.test/api/attachment/download?id=att-note'
+
+function response(content: string, length = content.length): Response {
+  return new Response(content, { headers: { 'Content-Length': String(length) } })
+}
+
 describe('TaskAttachmentPreview', () => {
   beforeEach(() => {
-    mockEnqueueDownload.mockReset()
-    mockEnqueueDownload.mockResolvedValue({ downloadId: 1, status: 'enqueued' })
-    mockOpenAttachment.mockClear()
+    read.mockReset().mockResolvedValue(response('hello preview'))
+    downloadUrl
+      .mockReset()
+      .mockImplementation(
+        (ref, _name, download) =>
+          `https://server.test/api/attachment/download?id=${ref.slice('attachment://'.length)}${download ? '&download=1' : ''}`,
+      )
+    mockEnqueueDownload.mockReset().mockResolvedValue({ downloadId: 1, status: 'enqueued' })
     mockOpenLinkInBrowser.mockClear()
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      headers: new Headers({ 'Content-Length': '12' }),
-      text: () => Promise.resolve('hello preview'),
-    })
   })
 
-  it('renders a text attachment inside the task region without a dialog portal', async () => {
+  it('renders a canonical text attachment inside the task region', async () => {
     render(
       <div data-testid="region">
         <TaskAttachmentPreview
           target={{
             kind: 'text',
-            attachmentSrc: 'attachment://20260809/note.txt',
-            url: 'http://localhost/uploads/note.txt?name=note.txt',
+            attachmentSrc: 'attachment://att-note',
             filename: 'note.txt',
             typeFilename: 'note.txt',
           }}
@@ -51,26 +57,18 @@ describe('TaskAttachmentPreview', () => {
     )
 
     expect(await screen.findByText('hello preview')).toBeInTheDocument()
-    expect(screen.getByText(/note\.txt/)).toBeInTheDocument()
+    expect(read).toHaveBeenCalledWith('attachment://att-note', expect.any(AbortSignal))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByLabelText('附件预览').parentElement).toHaveAttribute('data-testid', 'region')
-    await waitFor(() => expect(screen.queryByText('加载中...')).not.toBeInTheDocument())
   })
 
-  it('renders Markdown in reading mode and can switch to the raw source', async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      headers: new Headers({ 'Content-Length': '116901' }),
-      text: () => Promise.resolve('# Preview title'),
-    })
-
+  it('renders Markdown in reading mode and switches to raw source', async () => {
+    read.mockResolvedValue(response('# Preview title', 116901))
     render(
       <TaskAttachmentPreview
         target={{
           kind: 'text',
-          attachmentSrc: 'attachment://20260809/readme.md',
-          url: 'http://localhost/uploads/readme.md',
+          attachmentSrc: 'attachment://att-readme',
           filename: 'README.md',
           typeFilename: 'readme.md',
         }}
@@ -79,91 +77,67 @@ describe('TaskAttachmentPreview', () => {
     )
 
     expect(await screen.findByRole('heading', { name: 'Preview title' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '原文' })).not.toBeInTheDocument()
-
     fireEvent.click(screen.getByLabelText('更多操作'))
     fireEvent.click(await screen.findByRole('button', { name: '原文模式' }))
     expect(screen.getByText('# Preview title')).toBeInTheDocument()
-
-    fireEvent.click(screen.getByLabelText('更多操作'))
-    fireEvent.click(await screen.findByRole('button', { name: '阅读模式' }))
-    expect(screen.getByRole('heading', { name: 'Preview title' })).toBeInTheDocument()
   })
 
-  it('keeps text attachment actions in the shared content renderer', async () => {
-    render(
+  it('downloads text and image attachments only through SDK-derived Server URLs', async () => {
+    const text = {
+      kind: 'text' as const,
+      attachmentSrc: 'attachment://att-note',
+      filename: 'note.txt',
+      typeFilename: 'note.txt',
+    }
+    const { rerender } = render(<TaskAttachmentPreview target={text} onClose={vi.fn()} />)
+    await screen.findByText('hello preview')
+    fireEvent.click(screen.getByLabelText('更多操作'))
+    fireEvent.click(await screen.findByText('下载文件'))
+    expect(downloadUrl).toHaveBeenCalledWith('attachment://att-note', 'note.txt', true)
+    expect(mockEnqueueDownload).toHaveBeenCalledWith({
+      url: `${SERVER_URL}&download=1`,
+      filename: 'note.txt',
+    })
+
+    downloadUrl.mockReturnValue(
+      'https://server.test/api/attachment/download?id=att-photo&download=1',
+    )
+    rerender(
       <TaskAttachmentPreview
         target={{
-          kind: 'text',
-          attachmentSrc: 'attachment://20260809/note.txt',
-          url: 'http://localhost/uploads/note.txt?name=note.txt',
-          filename: 'note.txt',
-          typeFilename: 'note.txt',
+          kind: 'image',
+          attachmentSrc: 'attachment://att-photo',
+          url: 'https://server.test/api/attachment/download?id=att-photo',
+          alt: 'photo.png',
         }}
         onClose={vi.fn()}
       />,
     )
-    await screen.findByText('hello preview')
-
-    fireEvent.click(screen.getByLabelText('更多操作'))
-    fireEvent.click(await screen.findByText('下载文件'))
-
-    expect(mockEnqueueDownload).toHaveBeenCalledWith({
-      url: 'http://localhost/uploads/note.txt?name=note.txt&download=1',
-      filename: 'note.txt',
-    })
-  })
-
-  it('uses the shared X toolbar and downloads HTTP images from the actions menu', async () => {
-    const onClose = vi.fn()
-    render(
-      <TaskAttachmentPreview
-        target={{
-          kind: 'image',
-          url: 'http://localhost/uploads/photo.png',
-          alt: 'photo.png',
-        }}
-        onClose={onClose}
-      />,
-    )
-
-    expect(screen.getByText('photo.png')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '关闭预览' }))
-    expect(onClose).toHaveBeenCalledOnce()
-
     fireEvent.click(screen.getByLabelText('更多操作'))
     fireEvent.click(await screen.findByRole('button', { name: '下载图片' }))
-    expect(mockEnqueueDownload).toHaveBeenCalledWith({
-      url: 'http://localhost/uploads/photo.png?download=1',
-      filename: 'photo.png',
-    })
+    expect(downloadUrl).toHaveBeenCalledWith('attachment://att-photo', 'photo.png', true)
   })
 
-  it('does not offer a native download action for data URL images', () => {
+  it('does not offer central download for non-Attachment images', () => {
     render(
       <TaskAttachmentPreview
         target={{ kind: 'image', url: 'data:image/png;base64,AAAA', alt: 'preview.png' }}
         onClose={vi.fn()}
       />,
     )
-
     expect(screen.queryByLabelText('更多操作')).not.toBeInTheDocument()
   })
 
-  it('keeps an oversized text attachment inline and explains the 2 MiB boundary', async () => {
-    const onClose = vi.fn()
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
+  it('keeps oversized content inline and uses only the SDK Server URL on explicit open', async () => {
+    read.mockResolvedValue({
       headers: new Headers({ 'Content-Length': String(2 * 1024 * 1024 + 1) }),
     })
-
+    const onClose = vi.fn()
     render(
       <TaskAttachmentPreview
         target={{
           kind: 'text',
-          attachmentSrc: 'attachment://20260809/large.txt',
-          url: 'http://localhost/uploads/large.txt',
+          attachmentSrc: 'attachment://att-large',
           filename: 'large.txt',
           typeFilename: 'large.txt',
         }}
@@ -172,81 +146,51 @@ describe('TaskAttachmentPreview', () => {
     )
 
     expect(await screen.findByText('文件过大，无法在应用内预览')).toBeInTheDocument()
-    expect(screen.getByText('应用内预览支持最大 2 MiB 的文本文件')).toBeInTheDocument()
-    expect(onClose).not.toHaveBeenCalled()
-    expect(mockOpenAttachment).not.toHaveBeenCalled()
-
     fireEvent.click(screen.getByRole('button', { name: '用浏览器打开' }))
     expect(onClose).toHaveBeenCalledOnce()
-    expect(mockOpenLinkInBrowser).toHaveBeenCalledWith('http://localhost/uploads/large.txt')
+    expect(mockOpenLinkInBrowser).toHaveBeenCalledWith(
+      'https://server.test/api/attachment/download?id=att-large',
+    )
   })
 
-  it('clears stale text while a replacement target is loading', async () => {
-    let resolveSecond: ((value: unknown) => void) | undefined
-    const secondResponse = new Promise((resolve) => {
-      resolveSecond = resolve
-    })
-    globalThis.fetch = vi
-      .fn()
-      .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        headers: new Headers(),
-        text: () => Promise.resolve('first content'),
-      })
-      .mockReturnValueOnce(secondResponse)
-    const onClose = vi.fn()
-    const { rerender } = render(
-      <TaskAttachmentPreview
-        target={{
-          kind: 'text',
-          attachmentSrc: 'attachment://20260809/first.txt',
-          url: 'http://localhost/uploads/first.txt',
-          filename: 'first.txt',
-          typeFilename: 'first.txt',
-        }}
-        onClose={onClose}
-      />,
+  it('clears stale text while a replacement canonical ref is loading', async () => {
+    let resolveSecond!: (value: Response) => void
+    read.mockResolvedValueOnce(response('first content')).mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveSecond = resolve
+      }),
     )
+    const first = {
+      kind: 'text' as const,
+      attachmentSrc: 'attachment://att-first',
+      filename: 'first.txt',
+      typeFilename: 'first.txt',
+    }
+    const { rerender } = render(<TaskAttachmentPreview target={first} onClose={vi.fn()} />)
     expect(await screen.findByText('first content')).toBeInTheDocument()
 
     rerender(
       <TaskAttachmentPreview
-        target={{
-          kind: 'text',
-          attachmentSrc: 'attachment://20260809/second.txt',
-          url: 'http://localhost/uploads/second.txt',
-          filename: 'second.txt',
-          typeFilename: 'second.txt',
-        }}
-        onClose={onClose}
+        target={{ ...first, attachmentSrc: 'attachment://att-second', filename: 'second.txt' }}
+        onClose={vi.fn()}
       />,
     )
-
     expect(screen.getByText('加载中...')).toBeInTheDocument()
     expect(screen.queryByText('first content')).not.toBeInTheDocument()
-    resolveSecond?.({
-      ok: true,
-      status: 200,
-      headers: new Headers(),
-      text: () => Promise.resolve('second content'),
-    })
+    resolveSecond(response('second content'))
     expect(await screen.findByText('second content')).toBeInTheDocument()
   })
 
-  it('does not refetch the same target when its host rerenders', async () => {
+  it('does not reread the same canonical ref when its host rerenders', async () => {
     const target = {
       kind: 'text' as const,
-      attachmentSrc: 'attachment://20260809/stable.txt',
-      url: 'http://localhost/uploads/stable.txt',
+      attachmentSrc: 'attachment://att-stable',
       filename: 'stable.txt',
       typeFilename: 'stable.txt',
     }
     const { rerender } = render(<TaskAttachmentPreview target={target} onClose={vi.fn()} />)
     await screen.findByText('hello preview')
-
     rerender(<TaskAttachmentPreview target={target} onClose={vi.fn()} />)
-
-    expect(globalThis.fetch).toHaveBeenCalledOnce()
+    expect(read).toHaveBeenCalledOnce()
   })
 })

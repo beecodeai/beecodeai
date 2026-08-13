@@ -1,10 +1,12 @@
 import { AlertCircle, ChevronRight, Loader2, RefreshCw } from 'lucide-react'
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
+import { type PickerItem, PickerModal } from '@/components/picker-modal'
 import { Button } from '@/components/ui'
 import type { TokenUsage, UsageSourceReport } from '@/lib/sdk/modules/usage'
+import { useComputerStore } from '@/services/computer-store'
 import { useUsageStore } from '@/services/usage-store'
 import { combineDailyUsage, formatPercent, formatTokens } from './usage-format'
 
@@ -12,12 +14,23 @@ const DAY_OPTIONS = [7, 14, 30] as const
 
 export function UsagePage() {
   const navigate = useNavigate()
+  const [computerPickerOpen, setComputerPickerOpen] = useState(false)
+  const computers = useComputerStore((state) => state.computers)
+  const fetchComputers = useComputerStore((state) => state.fetchComputers)
+  const computerId = useUsageStore((state) => state.computerId)
+  const selectComputer = useUsageStore((state) => state.selectComputer)
   const report = useUsageStore((state) => state.report)
   const days = useUsageStore((state) => state.days)
   const loading = useUsageStore((state) => state.loading)
   const error = useUsageStore((state) => state.error)
   const refresh = useUsageStore((state) => state.refresh)
-  const isGenerating = loading || (!report && !error)
+  const selectedComputer = computers.find((computer) => computer.id === computerId)
+  const computerItems: PickerItem[] = computers.map((computer) => ({
+    id: computer.id,
+    label: computer.display_name,
+    subtitle: computer.id,
+  }))
+  const isGenerating = loading || (!!computerId && !report && !error)
   const daily = useMemo(() => combineDailyUsage(report?.sources ?? []), [report])
   const models = useMemo(
     () =>
@@ -30,14 +43,18 @@ export function UsagePage() {
   )
 
   useEffect(() => {
-    if (!report && !loading && !error) void refresh(days)
-  }, [days, error, loading, refresh, report])
+    if (computers.length === 0) void fetchComputers()
+  }, [computers.length, fetchComputers])
+
+  useEffect(() => {
+    if (computerId && !report && !loading && !error) void refresh(days)
+  }, [computerId, days, error, loading, refresh, report])
 
   return (
     <PageLayout className="bg-muted/30">
       <PageHeader
         title="用量分析"
-        backButton
+        backButton="/home?tab=profile"
         rightAction={
           <Button
             size="sm"
@@ -57,6 +74,14 @@ export function UsagePage() {
 
       <div className="flex-1 overflow-auto" style={{ paddingBottom: 'var(--safe-area-bottom)' }}>
         <div className="bg-background px-4 py-3">
+          <Button
+            className="mb-3 w-full justify-between"
+            variant="outline"
+            onClick={() => setComputerPickerOpen(true)}
+          >
+            <span>{selectedComputer?.display_name ?? '选择电脑'}</span>
+            <ChevronRight size={16} />
+          </Button>
           <div className="grid grid-cols-3 rounded-lg bg-muted p-1">
             {DAY_OPTIONS.map((option) => (
               <button
@@ -75,11 +100,17 @@ export function UsagePage() {
             ))}
           </div>
           <p className="mt-2 text-center text-xs text-muted-foreground">
-            北京时间 · 仅读取本机 Claude 与 Codex 用量日志
+            北京时间 · 读取所选电脑的 Claude 与 Codex 用量日志
           </p>
         </div>
 
-        {!report && !error && <FirstLoadSkeleton />}
+        {computerId && !report && !error && <FirstLoadSkeleton />}
+
+        {!computerId && (
+          <div className="px-6 py-12 text-center text-sm text-muted-foreground">
+            请选择电脑后生成用量报告
+          </div>
+        )}
 
         {error && (
           <div className="mx-4 mt-3 flex items-start gap-2 rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive">
@@ -192,6 +223,15 @@ export function UsagePage() {
           </div>
         )}
       </div>
+      <PickerModal
+        visible={computerPickerOpen}
+        title="选择电脑"
+        items={computerItems}
+        selectedId={computerId}
+        onSelect={(item) => selectComputer(item.id)}
+        onClose={() => setComputerPickerOpen(false)}
+        emptyText="暂无电脑"
+      />
     </PageLayout>
   )
 }

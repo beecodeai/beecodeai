@@ -1,14 +1,11 @@
 /**
- * WsTransport — WebSocket transport for daemon event streams (v4.3 三类事件模型)
+ * WsTransport — WebSocket transport for Server event streams
  *
  * v4.3 协议帧：
  *  - global-event 帧（无需订阅）：broadcastToAll 推送给所有 WS 连接
  *    event 是 GlobalStreamEvent（task.created / session.created / session.updated）
- *  - task-event 帧（per-task 订阅）：subscribe-task 后才会收到
- *    event 是 TaskEvent（8 种业务事件）
- *  - session-event 帧（per-session 订阅）：subscribe 后才会收到
+ *  - session-event 帧（Server per-session relay）：subscribe 后才会收到
  *    event 是 StreamEvent（SDKMessage 或 SessionTerminated）
- *  - subscribe-task / unsubscribe-task RPC：v4.3 新增
  *
  * v4.2 RPC 化：
  *  - subscribe / unsubscribe 返回 Promise，内部委托 WsRpc 等待匹配的 *-response 帧
@@ -24,6 +21,7 @@
 
 import type { AgentState } from '@/utils/agent-state'
 import type { ConnectionStatus, GlobalStreamEvent, StreamEvent } from '../schemas/index.js'
+import { SessionRelayEventSchema } from '../schemas/index.js'
 import { SdkError } from './errors.js'
 import type { Logger } from './logger.js'
 import type { WsCallOptions } from './ws-rpc.js'
@@ -42,16 +40,10 @@ export interface SubscribeResult {
   status: AgentState
 }
 
-/** subscribe-task RPC 应答内容（subscribe-task-response.result）。 */
-export interface SubscribeTaskResult {
-  firstAvailableEventId: number
-}
-
 export type { WsCallOptions } from './ws-rpc.js'
 
 type StatusCallback = (status: ConnectionStatus) => void
 type EventCallback = (event: StreamEvent) => void
-type TaskEventCallback = (event: Record<string, unknown>) => void
 type GlobalEventCallback = (event: GlobalStreamEvent) => void
 export type ReconnectReason = 'foreground' | 'online'
 type ConnectionOrigin = 'initial' | 'retry' | ReconnectReason
@@ -96,7 +88,6 @@ export class WsTransport {
   private _status: ConnectionStatus = 'disconnected'
   private statusCallbacks = new Set<StatusCallback>()
   private eventCallbacks = new Set<EventCallback>()
-  private taskEventCallbacks = new Set<TaskEventCallback>()
   private globalEventCallbacks = new Set<GlobalEventCallback>()
   private activeGeneration: ConnectionGeneration | null = null
   private nextGenerationId = 0
@@ -165,13 +156,6 @@ export class WsTransport {
     this.eventCallbacks.add(cb)
     return () => {
       this.eventCallbacks.delete(cb)
-    }
-  }
-
-  onTaskEvent(cb: TaskEventCallback): () => void {
-    this.taskEventCallbacks.add(cb)
-    return () => {
-      this.taskEventCallbacks.delete(cb)
     }
   }
 
@@ -434,8 +418,7 @@ export class WsTransport {
   /**
    * 订阅 session 的 SDK 消息流（WS subscribe RPC）。
    *
-   * 新协议（session store）：传 `lastSeq` 增量起点（默认 0），daemon 从 store replay
-   * `seq > lastSeq` 的 normalized 行。旧协议用 `lastUUID` 已由 webapp 侧移除。
+   * Server relay：传 `lastSeq` 增量起点（默认 0），Server 先 replay `seq > lastSeq`，再衔接 live。
    */
   subscribe(sessionId: string, lastSeq?: number, opts?: WsCallOptions): Promise<SubscribeResult> {
     const payload: Record<string, unknown> = { sessionId }
@@ -445,27 +428,6 @@ export class WsTransport {
 
   unsubscribe(sessionId: string, opts?: WsCallOptions): Promise<void> {
     return this.rpc.wsCall<void>('unsubscribe', { sessionId }, opts)
-  }
-
-  /**
-   * 订阅指定 task 的 TaskEvent 流（v4.3 per-task 推送）。
-   *
-   * daemon 重放 id > lastEventId 的事件，并在收到新事件时推送 task-event 帧。
-   * 返回 firstAvailableEventId 用于客户端感知服务端历史起点。
-   */
-  subscribeTask(
-    taskId: string,
-    lastEventId?: number,
-    opts?: WsCallOptions,
-  ): Promise<SubscribeTaskResult> {
-    const payload: Record<string, unknown> = { taskId }
-    if (lastEventId !== undefined) payload.lastEventId = lastEventId
-    return this.rpc.wsCall<SubscribeTaskResult>('subscribe-task', payload, opts)
-  }
-
-  /** 取消订阅 task 的事件流（v4.3 协议能力，daemon 未来实现 task.deleted 后接线）。 */
-  unsubscribeTask(taskId: string, opts?: WsCallOptions): Promise<void> {
-    return this.rpc.wsCall<void>('unsubscribe-task', { taskId }, opts)
   }
 
   /** 低层 RPC 调用（subscribe / unsubscribe 之外的扩展用）。 */
@@ -497,10 +459,6 @@ export class WsTransport {
       this.dispatchEvent(msg)
       return
     }
-    if (type === 'task-event') {
-      this.dispatchTaskEvent(msg)
-      return
-    }
     if (typeof type === 'string' && type.endsWith('-response')) {
       this.rpc.dispatchResponse(msg)
       return
@@ -521,24 +479,20 @@ export class WsTransport {
   }
 
   private dispatchEvent(msg: Record<string, unknown>): void {
-    const event = msg.event as StreamEvent
+    const parsed = SessionRelayEventSchema.safeParse(msg.event)
+    if (!parsed.success) {
+      this.logger.warn('Invalid session relay event', {
+        issues: parsed.error.issues,
+        rawEvent: msg.event,
+      })
+      return
+    }
+    const event = parsed.data as StreamEvent
     for (const cb of this.eventCallbacks) {
       try {
         cb(event)
       } catch (err) {
         this.logger.error('Event callback error', { error: err })
-      }
-    }
-  }
-
-  private dispatchTaskEvent(msg: Record<string, unknown>): void {
-    const event = msg.event as Record<string, unknown>
-    this.logger.debug('Task event received', { eventType: event?.type })
-    for (const cb of this.taskEventCallbacks) {
-      try {
-        cb(event)
-      } catch (err) {
-        this.logger.error('Task event callback error', { error: err })
       }
     }
   }

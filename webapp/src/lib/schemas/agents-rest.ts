@@ -1,22 +1,24 @@
 /**
- * Agent 类型 — daemon REST API 的 Agent 响应
+ * Agent 类型 — Server REST API 的 Agent 响应
  */
 
 export interface AgentResponse {
   id: string
-  provider_id: string
-  builtin_model: string
+  computer_id: string
+  display_name: string
+  provider_id: string | null
+  builtin_model: string | null
   description: string
   runtime_type: string
   message_delivery_script: string | null
   order: number | null
-  deleted_at: number | null
   created_at: number
   updated_at: number
 }
 
 export interface CreateAgentParams {
   id: string
+  computer_id: string
   provider_id?: string
   /** Runtime 内置模型名称，与 provider_id 互斥 */
   builtin_model?: string

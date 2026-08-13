@@ -51,7 +51,7 @@ export async function enqueueDownload(opts: EnqueueDownloadOptions): Promise<Dow
 }
 
 /**
- * Extract the display filename from a daemon attachment URL.
+ * Extract the display filename from a Server download URL.
  * Priority: ?name= query parameter > path basename > 'download'
  */
 export function extractFilename(url: string): string {

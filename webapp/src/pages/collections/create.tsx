@@ -44,7 +44,7 @@ export function CollectionCreate() {
         repoIds: selectedRepoIds.length > 0 ? selectedRepoIds : undefined,
       })
       toast.success('清单已创建')
-      navigate(-1)
+      navigate('/collections')
     } catch (e) {
       setError(e instanceof Error ? e.message : '创建失败')
     } finally {
@@ -56,7 +56,7 @@ export function CollectionCreate() {
 
   return (
     <PageLayout>
-      <PageHeader title="创建清单" backButton />
+      <PageHeader title="创建清单" backButton="/collections" />
 
       {/* Form */}
       <div className="flex-1 overflow-auto">

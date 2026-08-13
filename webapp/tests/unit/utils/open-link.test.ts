@@ -134,7 +134,7 @@ describe('openAttachment', () => {
       const openSpy = vi.spyOn(window, 'open').mockReturnValue(null)
 
       const { openAttachment } = await import('@/utils/open-link')
-      await openAttachment('http://daemon/uploads/uuid.docx?name=test.docx')
+      await openAttachment('https://server.test/api/attachment/download?id=a-1&name=test.docx')
 
       expect(openSpy).toHaveBeenCalled()
       const callArg = (openSpy.mock.calls[0] as string[])[0] as string
@@ -146,10 +146,10 @@ describe('openAttachment', () => {
       const openSpy = vi.spyOn(window, 'open').mockReturnValue(null)
 
       const { openAttachment } = await import('@/utils/open-link')
-      await openAttachment('http://daemon/uploads/uuid.pdf?name=test.pdf')
+      await openAttachment('https://server.test/api/attachment/download?id=a-2&name=test.pdf')
 
       expect(openSpy).toHaveBeenCalledWith(
-        expect.stringContaining('uuid.pdf'),
+        expect.stringContaining('test.pdf'),
         '_blank',
         'noopener,noreferrer',
       )

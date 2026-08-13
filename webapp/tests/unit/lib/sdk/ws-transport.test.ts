@@ -586,6 +586,23 @@ describe('WsTransport — 消息分发', () => {
     expect(events[0]).toEqual(ev)
   })
 
+  it('invalid session-event frame is diagnosed and never dispatched', async () => {
+    const { t, ws, logger } = await connected()
+    const cb = vi.fn()
+    t.onEvent(cb)
+    ws.message({
+      type: 'session-event',
+      event: { type: 'SDKMessage', sessionId: 's', seq: -1, data: {} },
+    })
+    expect(cb).not.toHaveBeenCalled()
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Invalid session relay event',
+      expect.objectContaining({
+        rawEvent: { type: 'SDKMessage', sessionId: 's', seq: -1, data: {} },
+      }),
+    )
+  })
+
   it('收到 { type:"pong" } 静默忽略，不触发任何回调', async () => {
     const { t, ws, logger } = await connected({ logger: makeLogger() })
     const events: StreamEvent[] = []

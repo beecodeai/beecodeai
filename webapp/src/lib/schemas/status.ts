@@ -1,5 +1,5 @@
 /**
- * Status 类型 — daemon 健康检查响应
+ * Status 类型 — Server 健康检查响应
  */
 
 export interface StatusResponse {

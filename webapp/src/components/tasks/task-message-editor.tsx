@@ -67,6 +67,8 @@ export interface TaskMessageEditorProps {
   onTextChange: (text: string) => void
   /** Editor placeholder */
   placeholder?: string
+  /** Task that owns uploaded attachments */
+  taskId?: string
   /** Current attachments */
   attachments: TaskDraftAttachment[]
   /** Called when attachments change (functional-safe: always use ref internally) */
@@ -93,6 +95,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       text,
       onTextChange,
       placeholder = '输入指令...',
+      taskId,
       attachments,
       onAttachmentsChange,
       disabled = false,
@@ -168,6 +171,8 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
 
     const uploadFiles = useCallback(
       async (files: File[]) => {
+        if (!taskId || files.length === 0) return
+        const attachmentTaskId = taskId
         const client = getClient()
         if (!client) {
           toast.error('上传服务未就绪，请稍后重试')
@@ -208,23 +213,31 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                 : Promise.resolve('')
             try {
               const [result, resolvedPreviewData] = await Promise.all([
-                client.upload.upload(file, (loaded) => {
-                  setUploadingAttachments((current) =>
-                    current.map((attachment) =>
-                      attachment.id === pendingAttachment.id
-                        ? { ...attachment, loaded }
-                        : attachment,
-                    ),
-                  )
+                client.attachment.upload({
+                  task_id: attachmentTaskId,
+                  file,
+                  onProgress: (loaded) => {
+                    setUploadingAttachments((current) =>
+                      current.map((attachment) =>
+                        attachment.id === pendingAttachment.id
+                          ? { ...attachment, loaded }
+                          : attachment,
+                      ),
+                    )
+                  },
                 }),
                 previewData,
               ])
+              if (result.status !== 'ready')
+                throw new Error(`Attachment upload is ${result.status}`)
               const completedAttachment: TaskDraftAttachment = {
-                path: result.path,
-                name: file.name,
+                id: result.id,
+                contentRef: result.content_ref,
+                name: result.filename,
                 previewData: resolvedPreviewData,
                 type: pendingAttachment.type,
-                size: result.size ?? file.size,
+                size: result.size_bytes,
+                status: 'ready',
               }
               const nextAttachments = [...attachmentsRef.current, completedAttachment]
               attachmentsRef.current = nextAttachments
@@ -252,7 +265,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
         }
         setUploadingState(false)
       },
-      [onAttachmentsChange, setUploadingState],
+      [onAttachmentsChange, setUploadingState, taskId],
     )
 
     const retryUpload = useCallback(
@@ -310,8 +323,8 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     )
 
     const handleRemoveAttachment = useCallback(
-      (path: string) => {
-        onAttachmentsChange(attachmentsRef.current.filter((att) => att.path !== path))
+      (contentRef: string) => {
+        onAttachmentsChange(attachmentsRef.current.filter((att) => att.contentRef !== contentRef))
       },
       [onAttachmentsChange],
     )
@@ -430,6 +443,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     const hasAttachments =
       attachments.length > 0 || uploadingAttachments.length > 0 || failedUploads.length > 0
     const actionDisabled = disabled || uploading
+    const attachmentUploadDisabled = actionDisabled || !taskId
 
     return (
       <div
@@ -470,7 +484,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           <div className="flex items-center gap-2 px-1 pt-2 pb-1 overflow-x-auto">
             {attachments.map((att) =>
               att.type === 'image' ? (
-                <div key={att.path} className="relative shrink-0 group">
+                <div key={att.contentRef} className="relative shrink-0 group">
                   <img
                     src={att.previewData}
                     alt={att.name}
@@ -478,7 +492,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                   />
                   <button
                     type="button"
-                    onClick={() => handleRemoveAttachment(att.path)}
+                    onClick={() => handleRemoveAttachment(att.contentRef)}
                     disabled={actionDisabled}
                     className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[#333] text-white flex items-center justify-center shadow-sm disabled:opacity-50"
                   >
@@ -486,7 +500,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                   </button>
                 </div>
               ) : (
-                <div key={att.path} className="relative shrink-0 group">
+                <div key={att.contentRef} className="relative shrink-0 group">
                   <div className="w-16 h-16 rounded-xl border border-[#F0F0F0] bg-[#F8F8F8] flex flex-col items-center justify-center gap-0.5 overflow-hidden">
                     {(() => {
                       const Icon = getFileIcon(att.name)
@@ -501,7 +515,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                   </div>
                   <button
                     type="button"
-                    onClick={() => handleRemoveAttachment(att.path)}
+                    onClick={() => handleRemoveAttachment(att.contentRef)}
                     disabled={actionDisabled}
                     className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[#333] text-white flex items-center justify-center shadow-sm disabled:opacity-50"
                   >
@@ -585,18 +599,18 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
             <button
               type="button"
               onClick={handlePickImage}
-              disabled={actionDisabled}
+              disabled={attachmentUploadDisabled}
               className="inline-flex items-center justify-center w-9 h-9 rounded-full text-[#999] hover:text-[#333] hover:bg-[#F5F5F5] active:scale-95 transition-all disabled:opacity-50"
-              title={uploading ? '上传中...' : '添加图片'}
+              title={!taskId ? '创建任务后可添加图片' : uploading ? '上传中...' : '添加图片'}
             >
               {uploading ? <Loader2 size={20} className="animate-spin" /> : <ImagePlus size={20} />}
             </button>
             <button
               type="button"
               onClick={handlePickFile}
-              disabled={actionDisabled}
+              disabled={attachmentUploadDisabled}
               className="inline-flex items-center justify-center w-9 h-9 rounded-full text-[#999] hover:text-[#333] hover:bg-[#F5F5F5] active:scale-95 transition-all disabled:opacity-50"
-              title={uploading ? '上传中...' : '添加文件'}
+              title={!taskId ? '创建任务后可添加文件' : uploading ? '上传中...' : '添加文件'}
             >
               {uploading ? <Loader2 size={20} className="animate-spin" /> : <Paperclip size={20} />}
             </button>

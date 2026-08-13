@@ -5,6 +5,8 @@ describe('external Agent mapping', () => {
   it('maps delivery fields and identifies only the explicit external mode', () => {
     const agent = fromApi({
       id: 'notify',
+      computer_id: 'computer-a',
+      display_name: 'Notify',
       provider_id: '',
       builtin_model: '',
       description: 'Notify another system',
@@ -16,6 +18,7 @@ describe('external Agent mapping', () => {
       updated_at: 2,
     })
 
+    expect(agent.computerId).toBe('computer-a')
     expect(agent.messageDeliveryScript).toContain('fetch')
     expect(isExternalAgent(agent)).toBe(true)
     expect(getAgentStatus(agent, null)).toBe('外部 Agent')

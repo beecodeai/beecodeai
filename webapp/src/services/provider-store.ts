@@ -1,7 +1,7 @@
 /**
  * Model Provider Store — API-backed 内存缓存
  *
- * Provider 数据存储在 daemon SQLite，本 store 作为前端缓存。
+ * Provider 数据存储在 Server，本 store 作为前端缓存。
  * 通过 SDK client.modelProvider.* 读写，启动时调用 fetchProviders() 同步。
  */
 import { create } from 'zustand'
@@ -82,7 +82,7 @@ export const useProviderStore = create<ProviderStore>()((set, get) => ({
 
   addProvider: async (data) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 daemon')
+    if (!client) throw new Error('未连接 Server')
     const provider = await client.modelProvider.create({
       id: data.id,
       env: data.env,
@@ -95,7 +95,7 @@ export const useProviderStore = create<ProviderStore>()((set, get) => ({
 
   updateProvider: async (id, env, order) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 daemon')
+    if (!client) throw new Error('未连接 Server')
     const result = await client.modelProvider.update({ id, env, order })
     const config = fromApi(result)
     set((state) => ({
@@ -105,7 +105,7 @@ export const useProviderStore = create<ProviderStore>()((set, get) => ({
 
   removeProvider: async (id) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 daemon')
+    if (!client) throw new Error('未连接 Server')
     await client.modelProvider.delete({ id })
     set((state) => ({ providers: state.providers.filter((p) => p.id !== id) }))
   },

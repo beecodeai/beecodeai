@@ -9,70 +9,19 @@
  * - 监听 Capacitor AppState，APP 从后台恢复时主动重连 WS
  */
 
-import { STORAGE_KEYS } from '@/constants/config.js'
 import type { SdkClient } from '@/lib/sdk/client.js'
 import { createClient } from '@/lib/sdk/client.js'
 import type { ConnectionStatus } from '@/lib/sdk/index.js'
 import { initAppLifecycle } from '@/services/app-lifecycle.js'
-import { cleanupGlobalEvents, initGlobalEvents } from '@/services/global-events.js'
-import { cleanupReconnectHandler, initReconnectHandler } from '@/services/reconnect-handler.js'
-import { cleanupSessionEvents, initSessionEvents } from '@/services/session-events.js'
-import { cleanupTaskEvents, initTaskEvents } from '@/services/task-events.js'
+import { initGlobalEvents } from '@/services/global-events.js'
+import { initReconnectHandler } from '@/services/reconnect-handler.js'
+import { initSessionEvents } from '@/services/session-events.js'
 
 // ---------------------------------------------------------------------------
-// URL 管理 (host:port 格式)
+// Server URL identity
 // ---------------------------------------------------------------------------
 
-let cachedHost: string | null = null
-
-/**
- * 从 URL 参数读取 daemon 地址
- * 优先级：URL ?daemon= > localStorage > null
- */
-function getDaemonUrlFromParams(): string | null {
-  if (typeof window === 'undefined') return null
-  const params = new URLSearchParams(window.location.search)
-  const daemon = params.get('daemon')
-  if (!daemon) return null
-  // 校验格式：host:port
-  const match = daemon.match(/^([a-zA-Z0-9._-]+):(\d+)$/)
-  if (!match) return null
-  return daemon
-}
-
-export function getDaemonUrl(): string | null {
-  // 1. URL 参数优先
-  const paramUrl = getDaemonUrlFromParams()
-  if (paramUrl) {
-    // 写入 localStorage 并清理 URL 参数
-    setDaemonUrl(paramUrl)
-    try {
-      const url = new URL(window.location.href)
-      url.searchParams.delete('daemon')
-      window.history.replaceState({}, '', url.toString())
-    } catch {
-      // ignore
-    }
-    return paramUrl
-  }
-  // 2. 缓存
-  if (cachedHost) return cachedHost
-  // 3. localStorage
-  const host = localStorage.getItem(STORAGE_KEYS.DAEMON_URL)
-  cachedHost = host
-  return host
-}
-
-export function setDaemonUrl(host: string): void {
-  const clean = host.replace(/\/+$/, '')
-  cachedHost = clean
-  localStorage.setItem(STORAGE_KEYS.DAEMON_URL, clean)
-}
-
-export function clearDaemonUrl(): void {
-  cachedHost = null
-  localStorage.removeItem(STORAGE_KEYS.DAEMON_URL)
-}
+export { clearServerUrl, getServerUrl, setServerUrl } from '@/services/server-url.js'
 
 // ---------------------------------------------------------------------------
 // SDK client 全局状态
@@ -124,12 +73,10 @@ function ensureLifecycleInitialized(): void {
 // ---------------------------------------------------------------------------
 
 /**
- * 创建 SDK client 并保存 URL，但不立即建立 WebSocket。
+ * 创建 Server SDK client 并保存 URL，但不立即建立 WebSocket。
  * setup 页面调用此函数，实际 WS 连接延迟到 ensureConnected()。
  */
-export function initClient(host: string): void {
-  const url = `http://${host}`
-
+export function initClient(url: string): void {
   if (url === _currentUrl && _client) {
     ensureLifecycleInitialized()
     return
@@ -145,15 +92,10 @@ export function initClient(host: string): void {
 
   _client = createClient({ url })
   _client.onStatus(_forwarder)
-  _currentUrl = url
-
-  // 初始化三类事件监听器（v4.3 三类事件模型）
-  initGlobalEvents(_client) // 全局通知：task.created / session.created / session.updated
-  initTaskEvents(_client) // per-task 推送：8 种业务事件
-  initSessionEvents(_client) // per-session SDK 消息流 → 派生 AgentState
-
-  // 注册重连处理器（WS 重连后自动重新订阅所有 task/session）
+  initGlobalEvents(_client)
+  initSessionEvents(_client)
   initReconnectHandler(_client)
+  _currentUrl = url
 
   ensureLifecycleInitialized()
 }
@@ -168,7 +110,7 @@ export function initClient(host: string): void {
  * 在发送 query 前调用。
  */
 export async function ensureConnected(): Promise<void> {
-  if (!_client) throw new Error('未初始化，请先连接 daemon')
+  if (!_client) throw new Error('未初始化，请先连接 Server')
   if (_client.status === 'connected') return
   await _client.connect()
 }
@@ -179,10 +121,6 @@ export async function ensureConnected(): Promise<void> {
 
 export async function disconnect(): Promise<void> {
   if (_client) {
-    cleanupGlobalEvents()
-    cleanupTaskEvents()
-    cleanupSessionEvents()
-    cleanupReconnectHandler()
     await _client.close()
     _client = null
   }

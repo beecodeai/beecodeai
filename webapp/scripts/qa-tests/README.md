@@ -1,6 +1,6 @@
 # UIAutomator2 QA 测试框架
 
-基于 uiautomator2 (Python) 的 Android APP 自动化测试，处理原生层操作（解锁屏幕、安装 APK、权限弹窗等）。
+基于 uiautomator2 (Python) 的 Android APP 原生层测试，只处理解锁屏幕、启动 APK、权限弹窗和导航等能力。Server URL 配置与 WebView 核心路径由 Playwright Android 脚本验证。
 
 Playwright `_android` 负责 WebView 内容交互，uiautomator2 负责原生层。具体见 `../playwright-android/README.md`。
 
@@ -20,7 +20,7 @@ source <凭证提供的 env 文件路径>
 python -m scripts.qa-tests.runner --device $QA_DEVICE_SERIAL_1
 
 # 运行指定套件
-python -m scripts.qa-tests.runner --device $QA_DEVICE_SERIAL_1 --suites app-launch chat
+python -m scripts.qa-tests.runner --device $QA_DEVICE_SERIAL_1 --suites app-launch navigation
 
 # 列出可用套件
 python -m scripts.qa-tests.runner --list

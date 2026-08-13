@@ -30,10 +30,14 @@ describe('HttpClient upload progress transport', () => {
   it('sets the 10-minute XHR timeout and reports a stable Timeout error', async () => {
     globalThis.XMLHttpRequest = FakeXhr as never
     const client = new HttpClient({
-      baseUrl: 'http://daemon',
+      baseUrl: 'https://server.test',
       logger: { trace() {}, debug() {}, info() {}, warn() {}, error() {} },
     })
-    const pending = client.postFormWithProgress('upload', new FormData(), () => undefined)
+    const pending = client.postFormWithProgress(
+      'attachment/upload',
+      new FormData(),
+      () => undefined,
+    )
     const xhr = FakeXhr.latest!
 
     expect(xhr.timeout).toBe(600_000)

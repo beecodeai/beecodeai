@@ -40,13 +40,13 @@ import {
 } from '@/components/ui/drawer'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import type { ConnectionStatus } from '@/lib/sdk'
-import { getClient, onStatus } from '@/services/agent-client'
+import { onStatus } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { useCollectionStore } from '@/services/collection-store'
 import { useRepoStore } from '@/services/repo-store'
 import { useTaskStore } from '@/services/task-store'
 import { getTriggerErrorMessage } from '@/utils/trigger-error.js'
-import { deriveHealth, type HealthStatus } from '../daemon/resource-format'
+import type { HealthStatus } from '../computers/resource-format'
 
 // ---------------------------------------------------------------------------
 // SetupGuide — 新用户引导（没有项目或 Agent 时显示）
@@ -163,7 +163,7 @@ export function TaskList() {
   const repos = useRepoStore((s) => s.repos)
   const agents = useAgentStore((s) => s.agents)
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
-  const [systemHealth, setSystemHealth] = useState<HealthStatus | null>(null)
+  const [systemHealth] = useState<HealthStatus | null>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [triggeringTaskId, setTriggeringTaskId] = useState<string | null>(null)
   const [showErrorDetail, setShowErrorDetail] = useState(false)
@@ -183,32 +183,6 @@ export function TaskList() {
     })
     return unsub
   }, [])
-
-  useEffect(() => {
-    if (connectionStatus !== 'connected') {
-      setSystemHealth(null)
-      return
-    }
-    let cancelled = false
-    const refreshSystemHealth = () => {
-      const client = getClient()
-      if (!client) return
-      client.daemon
-        .resource()
-        .then((resource) => {
-          if (!cancelled) setSystemHealth(deriveHealth(resource))
-        })
-        .catch(() => {
-          if (!cancelled) setSystemHealth({ level: 'critical', text: '系统资源状态不可读取' })
-        })
-    }
-    refreshSystemHealth()
-    const timer = window.setInterval(refreshSystemHealth, 60_000)
-    return () => {
-      cancelled = true
-      window.clearInterval(timer)
-    }
-  }, [connectionStatus])
 
   const tasks = useTaskStore((s) => s.tasks)
   // 订阅 eventLogs 变化，确保评论更新时 Comment Preview 重算
@@ -355,7 +329,7 @@ ${errorDetail || '无详细信息'}`
             {systemHealth && systemHealth.level !== 'ok' && (
               <button
                 type="button"
-                onClick={() => navigate('/daemon')}
+                onClick={() => navigate('/computers')}
                 className={systemHealth.level === 'busy' ? 'text-yellow-500' : 'text-destructive'}
                 aria-label={`${systemHealth.text}，打开系统页`}
               >
@@ -384,8 +358,8 @@ ${errorDetail || '无详细信息'}`
             <AlertCircle size={32} className="text-destructive" />
           </div>
           <div className="text-center">
-            <p className="text-foreground font-medium mb-1">无法连接到 daemon 服务</p>
-            <p className="text-muted-foreground text-sm">请检查 daemon 是否正在运行</p>
+            <p className="text-foreground font-medium mb-1">无法连接到 Server 服务</p>
+            <p className="text-muted-foreground text-sm">请检查 Server 是否正在运行</p>
           </div>
 
           {/* 详细错误信息 */}
@@ -425,7 +399,7 @@ ${errorDetail || '无详细信息'}`
                 variant="outline"
                 size="lg"
                 className="flex-1"
-                onClick={() => navigate('/daemon')}
+                onClick={() => navigate('/computers')}
               >
                 <Wifi size={16} className="mr-2" />
                 重新配置

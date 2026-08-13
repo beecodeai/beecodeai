@@ -10,18 +10,19 @@ import { HttpClient } from './http-transport.js'
 import type { Logger } from './logger.js'
 import { ConsoleLogger } from './logger.js'
 import { AgentModule } from './modules/agent.js'
+import { AttachmentModule } from './modules/attachment.js'
 import { CollectionModule } from './modules/collection.js'
 import { CommentModule } from './modules/comment.js'
+import { ComputerModule } from './modules/computer.js'
 import { CredentialModule } from './modules/credential.js'
-import { DaemonModule } from './modules/daemon.js'
 import { MemoryModule } from './modules/memory.js'
 import { ModelProviderModule } from './modules/provider.js'
 import { PullRequestModule } from './modules/pull-request.js'
 import { RepoModule } from './modules/repo.js'
 import { RuntimeModule } from './modules/runtime.js'
+import { ServerModule } from './modules/server.js'
 import { SessionModule } from './modules/session.js'
 import { TaskModule } from './modules/task.js'
-import { UploadModule } from './modules/upload.js'
 import { UsageModule } from './modules/usage.js'
 import type { ReconnectReason } from './ws-transport.js'
 import { WsTransport } from './ws-transport.js'
@@ -59,8 +60,10 @@ export class SdkClient {
   readonly #logger: Logger
   readonly #ws: WsTransport
 
-  readonly daemon: DaemonModule
+  readonly server: ServerModule
+  readonly computer: ComputerModule
   readonly agent: AgentModule
+  readonly attachment: AttachmentModule
   readonly modelProvider: ModelProviderModule
   readonly runtime: RuntimeModule
   readonly session: SessionModule
@@ -68,7 +71,6 @@ export class SdkClient {
   readonly task: TaskModule
   readonly comment: CommentModule
   readonly collection: CollectionModule
-  readonly upload: UploadModule
   readonly credential: CredentialModule
   readonly pullRequest: PullRequestModule
   readonly usage: UsageModule
@@ -86,15 +88,17 @@ export class SdkClient {
 
     const wsUrl = config.url.startsWith('http') ? httpToWs(config.url) : config.url
     this.#ws = new WsTransport({
-      url: `${wsUrl}/ws/stream`,
+      url: `${wsUrl}/api/ws/stream`,
       logger: this.#logger,
       reconnect: config.reconnect,
       heartbeat: config.heartbeat,
       connectTimeoutMs: config.connectTimeoutMs,
     })
 
-    this.daemon = new DaemonModule(http)
+    this.server = new ServerModule(http)
+    this.computer = new ComputerModule(http)
     this.agent = new AgentModule(http)
+    this.attachment = new AttachmentModule(http)
     this.modelProvider = new ModelProviderModule(http)
     this.runtime = new RuntimeModule(http)
     this.session = new SessionModule(http)
@@ -102,7 +106,6 @@ export class SdkClient {
     this.task = new TaskModule(http)
     this.comment = new CommentModule(http)
     this.collection = new CollectionModule(http)
-    this.upload = new UploadModule(http)
     this.credential = new CredentialModule(http)
     this.pullRequest = new PullRequestModule(http)
     this.usage = new UsageModule(http)
@@ -131,10 +134,6 @@ export class SdkClient {
     return this.#ws.onStatus(cb)
   }
 
-  onTaskEvent(cb: (event: Record<string, unknown>) => void): () => void {
-    return this.#ws.onTaskEvent(cb)
-  }
-
   /**
    * 注册 SDK session-event 回调（per-session SDK 消息流）。
    *
@@ -148,7 +147,7 @@ export class SdkClient {
   /**
    * 注册全局通知事件回调（v4.3 三类事件模型）。
    *
-   * Daemon 通过 global-event 帧广播给所有 WS 连接，无需订阅。
+   * Server 通过 global-event 帧广播给所有 WS 连接，无需订阅。
    * 事件类型：task.created / session.created / session.updated。
    */
   onGlobalEvent(cb: (event: GlobalStreamEvent) => void): () => void {
@@ -158,7 +157,7 @@ export class SdkClient {
   /**
    * 取消订阅 session 的 SDK 消息流（WS unsubscribe RPC）。
    *
-   * 用于 session.updated 终态时停止 daemon 推送，节省带宽。
+   * 用于离开 Session 页面时停止 Server relay，节省带宽。
    * 不会清理 messages[sid] 历史（详情页仍可访问）。
    */
   unsubscribeSession(sessionId: string): Promise<void> {
@@ -172,34 +171,13 @@ export class SdkClient {
    *
    * 只发送 subscribe RPC，不创建 Generator。
    * 事件通过全局 onEvent 回调分发（session-events.ts）。
-   * 新协议：传 `lastSeq` 增量起点（默认 0），daemon 从 store replay `seq > lastSeq` 的 normalized 行。
+   * 新协议：传 `lastSeq` 增量起点（默认 0），Server 从目标 Daemon relay `seq > lastSeq` 的消息并衔接 live。
    */
   async subscribeSession(
     sessionId: string,
     options?: { lastSeq?: number },
   ): Promise<import('./ws-transport.js').SubscribeResult> {
     return this.#ws.subscribe(sessionId, options?.lastSeq)
-  }
-
-  /**
-   * 订阅指定 task 的 TaskEvent 流（v4.3 per-task 推送）。
-   *
-   * daemon 会重放 id > lastEventId 的事件，并推送实时事件。
-   * 事件通过 onTaskEvent 回调分发（不需要 generator，因为 task-events.ts
-   * 内部已注册监听器，会自动 dispatch 到 taskStore）。
-   *
-   * 返回 firstAvailableEventId（服务端历史事件起点）。
-   */
-  async subscribeTask(
-    taskId: string,
-    options?: { lastEventId?: number },
-  ): Promise<{ firstAvailableEventId: number }> {
-    return this.#ws.subscribeTask(taskId, options?.lastEventId)
-  }
-
-  /** 取消订阅 task 的事件流（v4.3 per-task 推送）。 */
-  async unsubscribeTask(taskId: string): Promise<void> {
-    return this.#ws.unsubscribeTask(taskId)
   }
 }
 

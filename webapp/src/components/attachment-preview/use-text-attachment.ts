@@ -1,59 +1,39 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { getClient } from '@/services/agent-client'
 
 export const MAX_TEXT_PREVIEW_SIZE = 2 * 1024 * 1024
 const FETCH_TIMEOUT_MS = 5_000
 
 export type TextAttachmentState =
-  | {
-      url: string
-      status: 'loading'
-      content: null
-      fileSize: 0
-    }
-  | {
-      url: string
-      status: 'ready'
-      content: string
-      fileSize: number
-    }
-  | {
-      url: string
-      status: 'too-large'
-      content: null
-      fileSize: number
-    }
+  | { contentRef: string; status: 'loading'; content: null; fileSize: 0 }
+  | { contentRef: string; status: 'ready'; content: string; fileSize: number }
+  | { contentRef: string; status: 'too-large'; content: null; fileSize: number }
+  | { contentRef: string; status: 'error'; content: null; fileSize: 0; error: string }
 
-function loadingState(url: string): TextAttachmentState {
-  return { url, status: 'loading', content: null, fileSize: 0 }
+function loadingState(contentRef: string): TextAttachmentState {
+  return { contentRef, status: 'loading', content: null, fileSize: 0 }
 }
 
-export function useTextAttachment(url: string, onFallback: () => void): TextAttachmentState {
-  const fallbackRef = useRef(onFallback)
-  fallbackRef.current = onFallback
-  const [state, setState] = useState<TextAttachmentState>(() => loadingState(url))
+export function useTextAttachment(contentRef: string): TextAttachmentState {
+  const [state, setState] = useState<TextAttachmentState>(() => loadingState(contentRef))
 
   useEffect(() => {
-    setState(loadingState(url))
+    setState(loadingState(contentRef))
     const controller = new AbortController()
     const timeoutId = window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
     let cancelled = false
 
-    const fallback = () => {
-      if (!cancelled) fallbackRef.current()
-    }
     const reportTooLarge = (fileSize: number) => {
-      if (!cancelled) setState({ url, status: 'too-large', content: null, fileSize })
+      if (!cancelled) setState({ contentRef, status: 'too-large', content: null, fileSize })
     }
 
     async function load() {
       try {
-        const response = await fetch(url, { signal: controller.signal })
+        const client = getClient()
+        if (!client) throw new Error('Server client is not ready')
+        const response = await client.attachment.read(contentRef, controller.signal)
         window.clearTimeout(timeoutId)
         if (cancelled) return
-        if (!response.ok) {
-          fallback()
-          return
-        }
 
         const contentLength = Number.parseInt(response.headers.get('Content-Length') || '0', 10)
         if (contentLength > MAX_TEXT_PREVIEW_SIZE) {
@@ -71,7 +51,7 @@ export function useTextAttachment(url: string, onFallback: () => void): TextAtta
             reportTooLarge(fileSize)
             return
           }
-          setState({ url, status: 'ready', content, fileSize })
+          setState({ contentRef, status: 'ready', content, fileSize })
           return
         }
 
@@ -91,10 +71,18 @@ export function useTextAttachment(url: string, onFallback: () => void): TextAtta
           chunks.push(decoder.decode(value, { stream: true }))
         }
         chunks.push(decoder.decode())
-        setState({ url, status: 'ready', content: chunks.join(''), fileSize })
-      } catch {
+        setState({ contentRef, status: 'ready', content: chunks.join(''), fileSize })
+      } catch (error) {
         window.clearTimeout(timeoutId)
-        fallback()
+        if (!cancelled) {
+          setState({
+            contentRef,
+            status: 'error',
+            content: null,
+            fileSize: 0,
+            error: error instanceof Error ? error.message : String(error),
+          })
+        }
       }
     }
 
@@ -104,7 +92,7 @@ export function useTextAttachment(url: string, onFallback: () => void): TextAtta
       window.clearTimeout(timeoutId)
       controller.abort()
     }
-  }, [url])
+  }, [contentRef])
 
-  return state.url === url ? state : loadingState(url)
+  return state.contentRef === contentRef ? state : loadingState(contentRef)
 }

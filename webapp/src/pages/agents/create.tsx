@@ -1,5 +1,5 @@
 import { ChevronRight, FlaskConical, Loader2 } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { MessageDeliveryScriptField } from '@/components/agents/message-delivery-script-field'
@@ -9,23 +9,38 @@ import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { type PickerItem, PickerModal } from '@/components/picker-modal'
 import { Button, FormField, Input } from '@/components/ui'
+import type { RuntimeInfo } from '@/lib/schemas/computer-capabilities'
 import type { RuntimeListModelsResponse } from '@/lib/schemas/runtime-rest'
+import { isSdkError } from '@/lib/sdk/errors'
 import { cn } from '@/lib/utils'
 import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
-import { useDaemonStore } from '@/services/daemon-store'
+import { useComputerStore } from '@/services/computer-store'
 import { useProviderStore } from '@/services/provider-store'
 import { validateSlug } from '@/utils/validation'
+
+function getRuntimeErrorMessage(cause: unknown): string {
+  if (isSdkError(cause) && cause.code === 'ComputerOffline') return '电脑离线'
+  if (isSdkError(cause) && cause.code === 'RuntimeUnavailable') {
+    return 'Runtime 信息当前不可用'
+  }
+  return cause instanceof Error ? cause.message : 'Runtime 信息加载失败'
+}
 
 export function AgentCreate() {
   const navigate = useNavigate()
   const addAgent = useAgentStore((s) => s.addAgent)
   const agents = useAgentStore((s) => s.agents)
   const { providers, fetchProviders } = useProviderStore()
+  const computers = useComputerStore((state) => state.computers)
+  const fetchComputers = useComputerStore((state) => state.fetchComputers)
+  const availableComputers = computers.filter((computer) => computer.deleted_at === null)
+  const [computerId, setComputerId] = useState('')
+  const [showComputerPicker, setShowComputerPicker] = useState(false)
 
   const [slug, setSlug] = useState('')
   const [description, setDescription] = useState('')
-  const [runtimeType, setRuntimeType] = useState('claude')
+  const [runtimeType, setRuntimeType] = useState('')
   const [agentKind, setAgentKind] = useState<'local' | 'external'>('local')
   const [messageDeliveryScript, setMessageDeliveryScript] = useState('')
   const [saving, setSaving] = useState(false)
@@ -33,6 +48,11 @@ export function AgentCreate() {
   const [error, setError] = useState('')
 
   const [showRuntimePicker, setShowRuntimePicker] = useState(false)
+  const [runtimeInfos, setRuntimeInfos] = useState<RuntimeInfo[]>([])
+  const [loadingRuntimes, setLoadingRuntimes] = useState(false)
+  const [runtimeError, setRuntimeError] = useState('')
+  const runtimeRequestGeneration = useRef(0)
+  const modelRequestGeneration = useRef(0)
 
   // 模型选择值（type 决定当前选中的是内置还是自配）
   const [modelValue, setModelValue] = useState<ModelSelectValue>({
@@ -46,30 +66,71 @@ export function AgentCreate() {
   const [loadingBuiltinModels, setLoadingBuiltinModels] = useState(false)
 
   useEffect(() => {
+    if (computers.length === 0) void fetchComputers()
     if (providers.length === 0) {
       fetchProviders()
     }
-  }, [providers.length, fetchProviders])
+  }, [computers.length, fetchComputers, providers.length, fetchProviders])
 
-  /** Runtime 变更时查询内置模型列表 */
-  const fetchBuiltinModels = useCallback(async (rt: string) => {
-    setLoadingBuiltinModels(true)
+  const fetchRuntimeInfo = useCallback(async (targetComputerId: string) => {
+    const generation = ++runtimeRequestGeneration.current
+    ++modelRequestGeneration.current
+    setRuntimeInfos([])
+    setRuntimeType('')
+    setRuntimeError('')
+    setBuiltinModelsInfo(null)
+    setLoadingBuiltinModels(false)
+    setModelValue((current) =>
+      current.type === 'builtin' ? { type: 'provider', providerId: '', builtinModel: '' } : current,
+    )
+    setLoadingRuntimes(true)
     try {
       const client = getClient()
-      if (!client) return
-      const info = await client.runtime.listModels({ runtime_type: rt })
-      setBuiltinModelsInfo(info)
-    } catch {
-      setBuiltinModelsInfo(null)
+      if (!client) throw new Error('未连接 Server')
+      const info = await client.computer.runtime_info({ computer_id: targetComputerId })
+      if (generation !== runtimeRequestGeneration.current) return
+      setRuntimeInfos(info.runtime_infos.filter((runtime) => runtime.registered))
+    } catch (cause) {
+      if (generation !== runtimeRequestGeneration.current) return
+      setRuntimeError(getRuntimeErrorMessage(cause))
     } finally {
-      setLoadingBuiltinModels(false)
+      if (generation === runtimeRequestGeneration.current) setLoadingRuntimes(false)
     }
   }, [])
 
-  /** Runtime 选择变更 */
+  const fetchBuiltinModels = useCallback(async (targetComputerId: string, rt: string) => {
+    const generation = ++modelRequestGeneration.current
+    setBuiltinModelsInfo(null)
+    setRuntimeError('')
+    setLoadingBuiltinModels(true)
+    try {
+      const client = getClient()
+      if (!client) throw new Error('未连接 Server')
+      const info = await client.runtime.listModels({
+        computer_id: targetComputerId,
+        runtime_type: rt,
+      })
+      if (generation !== modelRequestGeneration.current) return
+      setBuiltinModelsInfo(info)
+    } catch (cause) {
+      if (generation !== modelRequestGeneration.current) return
+      setRuntimeError(getRuntimeErrorMessage(cause))
+    } finally {
+      if (generation === modelRequestGeneration.current) setLoadingBuiltinModels(false)
+    }
+  }, [])
+
+  function handleComputerChange(targetComputerId: string) {
+    setComputerId(targetComputerId)
+    void fetchRuntimeInfo(targetComputerId)
+  }
+
   function handleRuntimeChange(rt: string) {
     setRuntimeType(rt)
-    fetchBuiltinModels(rt)
+    setModelValue((current) =>
+      current.type === 'builtin' ? { type: 'provider', providerId: '', builtinModel: '' } : current,
+    )
+    void fetchBuiltinModels(computerId, rt)
   }
 
   function handleModelChange(v: ModelSelectValue) {
@@ -79,15 +140,14 @@ export function AgentCreate() {
   const slugError = slug ? validateSlug(slug, 'ID') : null
   const slugDuplicate = agents.some((a) => a.id === slug)
 
-  const runtimeInfos = useDaemonStore((s) => s.daemonInfo?.runtimeInfos)
-
-  const runtimeLabelMap: Record<string, string> = {}
-  const runtimeItems: PickerItem[] = (runtimeInfos ?? [])
-    .filter((r) => r.registered)
-    .map((r) => {
-      runtimeLabelMap[r.type] = r.name
-      return { id: r.type, label: r.name }
-    })
+  const runtimeLabelMap = Object.fromEntries(
+    runtimeInfos.map((runtime) => [runtime.type, runtime.name]),
+  )
+  const runtimeItems: PickerItem[] = runtimeInfos.map((runtime) => ({
+    id: runtime.type,
+    label: runtime.name,
+    subtitle: runtime.version,
+  }))
 
   async function handleSave() {
     const slugErr = validateSlug(slug, 'ID')
@@ -112,6 +172,7 @@ export function AgentCreate() {
     try {
       await addAgent({
         id: slug,
+        computerId,
         description: description || undefined,
         providerId:
           agentKind === 'local' && modelValue.type === 'provider' ? modelValue.providerId : '',
@@ -138,7 +199,7 @@ export function AgentCreate() {
     setError('')
     try {
       const client = getClient()
-      if (!client) throw new Error('未连接 daemon')
+      if (!client) throw new Error('未连接 Server')
       const result = await client.agent.testMessageDelivery({ script: messageDeliveryScript })
       if (!result.ok) throw new Error(result.error || '测试发送失败')
       toast.success(`测试发送成功 (${(result.duration_ms / 1000).toFixed(1)}s)`)
@@ -150,14 +211,13 @@ export function AgentCreate() {
   }
 
   const canSave =
+    computerId &&
     slug &&
     !validateSlug(slug, 'ID') &&
     !slugDuplicate &&
     (agentKind === 'external'
       ? !!messageDeliveryScript.trim()
-      : modelValue.type === 'provider'
-        ? !!modelValue.providerId
-        : true) &&
+      : !!runtimeType && (modelValue.type === 'provider' ? !!modelValue.providerId : true)) &&
     !saving
 
   return (
@@ -167,6 +227,17 @@ export function AgentCreate() {
       {/* Form */}
       <div className="flex-1 overflow-auto">
         <div className="mt-2 divide-y divide-border">
+          <FormField label="Computer" required>
+            <button
+              type="button"
+              className="w-full rounded-md border border-input px-3 py-2 text-left text-sm"
+              onClick={() => setShowComputerPicker(true)}
+            >
+              {availableComputers.find((computer) => computer.id === computerId)?.display_name ||
+                '选择 Computer'}
+            </button>
+          </FormField>
+
           <FormField label="ID" required>
             <Input
               type="text"
@@ -210,15 +281,21 @@ export function AgentCreate() {
             <FormField label="Runtime">
               <button
                 type="button"
+                disabled={!computerId || loadingRuntimes}
                 onClick={() => setShowRuntimePicker(true)}
                 className={cn(
                   'w-full flex items-center justify-between py-2.5 text-sm',
                   runtimeType ? 'text-foreground' : 'text-muted-foreground',
                 )}
               >
-                <span>{runtimeLabelMap[runtimeType] || '选择 Runtime'}</span>
+                <span>
+                  {loadingRuntimes
+                    ? '加载 Runtime...'
+                    : runtimeLabelMap[runtimeType] || '选择 Runtime'}
+                </span>
                 <ChevronRight size={16} className="text-muted-foreground" />
               </button>
+              {runtimeError && <p className="mt-1 text-xs text-destructive">{runtimeError}</p>}
             </FormField>
           )}
 
@@ -279,6 +356,19 @@ export function AgentCreate() {
           创建
         </Button>
       </PageFooter>
+
+      <PickerModal
+        visible={showComputerPicker}
+        title="选择 Computer"
+        items={availableComputers.map((computer) => ({
+          id: computer.id,
+          label: computer.display_name,
+          subtitle: computer.id,
+        }))}
+        selectedId={computerId}
+        onSelect={(item) => handleComputerChange(item.id)}
+        onClose={() => setShowComputerPicker(false)}
+      />
 
       <PickerModal
         visible={showRuntimePicker}

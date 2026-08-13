@@ -10,8 +10,8 @@
 import { Archive, Code, File, FileText, Film, Music, Presentation, Table } from 'lucide-react'
 
 export interface UploadedAttachment {
-  /** 附件引用路径，格式: {yyyymmdd}/{uuidv7}.{ext} */
-  path: string
+  /** Server 返回的 canonical Attachment content_ref */
+  contentRef: string
   /** 原始文件名 */
   name: string
   /** 预览 URL（图片为 blob URL/base64，文件为空） */
@@ -88,8 +88,8 @@ export function sanitizeLinkText(name: string): string {
 
 /**
  * 生成附件引用 Markdown
- * 图片：![name](attachment://path)
- * 文件：[name](attachment://path)
+ * 图片：![name](attachment://<id>)
+ * 文件：[name](attachment://<id>)
  * 文件名中的特殊字符会被移除，防止 markdown 注入和链接破坏
  */
 export function getAttachmentMarkdown(attachments: UploadedAttachment[]): string {
@@ -98,8 +98,8 @@ export function getAttachmentMarkdown(attachments: UploadedAttachment[]): string
     .map((att) => {
       const safeName = sanitizeLinkText(att.name)
       return att.type === 'image'
-        ? `![${safeName}](attachment://${att.path})`
-        : `[${safeName}](attachment://${att.path})`
+        ? `![${safeName}](${att.contentRef})`
+        : `[${safeName}](${att.contentRef})`
     })
     .join('\n')
 }

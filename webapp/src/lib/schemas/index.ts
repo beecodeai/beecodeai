@@ -207,10 +207,12 @@ export { BetaRawMessageStreamEventSchema } from './anthropic-stream'
 // ─── Stream Events ──────────────────────────────────────────────────
 
 export type {
+  SessionRelayEvent,
   StreamEvent,
   StreamEventSDKMessage,
   StreamEventSessionTerminated,
 } from './stream'
+export { SessionRelayEventSchema } from './stream'
 
 // ─── Global Events (v4.3 三类事件模型) ──────────────────────────────
 

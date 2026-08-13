@@ -1,66 +1,79 @@
-/**
- * 订阅注册表 — 集中追踪所有 task/session 订阅状态，用于断联恢复。
- *
- * 每次成功 subscribe 后调 register*；
- * 每次 unsubscribe 或终态时调 unregister*；
- * WS 重连时从 registry 派生完整订阅清单，重新发 RPC。
- *
- * 设计要点：
- *  - task 维度记录 lastEventId（精确增量重放）
- *  - session 维度只记录 id（增量起点用 sessionStore 本地记录的 lastSeq 续订）
- *  - updateTaskLastEventId 只增不减（防止旧事件覆盖新游标）
- */
+import { isSdkError } from '@/lib/sdk/errors.js'
 
-export interface TaskSubscription {
-  taskId: string
-  lastEventId: number
+export type RelayUnavailableReason =
+  | 'store-not-found'
+  | 'computer-offline'
+  | 'computer-deleted'
+  | 'unknown'
+
+export type SessionRelayState =
+  | { kind: 'subscribing' }
+  | { kind: 'live' }
+  | { kind: 'interrupted' }
+  | { kind: 'unavailable'; reason: RelayUnavailableReason; diagnostic: string }
+
+export interface SessionRelayClient {
+  subscribeSession(sessionId: string, options: { lastSeq: number }): Promise<unknown>
+  unsubscribeSession(sessionId: string): Promise<void>
+}
+
+interface Subscription {
+  sessionId: string
+  getLastSeq: () => number
+  onState: (state: SessionRelayState) => void
+  client: SessionRelayClient
+  generation: number
+}
+
+function unavailableState(error: unknown): SessionRelayState {
+  const diagnostic = error instanceof Error ? error.message : '实时消息订阅失败'
+  if (!isSdkError(error)) return { kind: 'unavailable', reason: 'unknown', diagnostic }
+  const reason: RelayUnavailableReason =
+    error.code === 'MessageStoreNotFound'
+      ? 'store-not-found'
+      : error.code === 'ComputerOffline'
+        ? 'computer-offline'
+        : error.code === 'ComputerDeleted'
+          ? 'computer-deleted'
+          : 'unknown'
+  return { kind: 'unavailable', reason, diagnostic }
 }
 
 class SubscriptionRegistry {
-  private tasks = new Map<string, number>() // taskId → lastEventId
-  private sessions = new Set<string>()
+  private sessions = new Map<string, Subscription>()
+  private nextGeneration = 0
 
-  registerTask(taskId: string, lastEventId: number): void {
-    this.tasks.set(taskId, lastEventId)
+  async register(input: Omit<Subscription, 'generation'>): Promise<void> {
+    const subscription: Subscription = { ...input, generation: ++this.nextGeneration }
+    this.sessions.set(input.sessionId, subscription)
+    await this.subscribe(subscription)
   }
 
-  /**
-   * 更新某个 task 的 lastEventId 游标。
-   * 仅当新值大于当前值才更新（只增不减），且仅对已注册的 task 生效。
-   */
-  updateTaskLastEventId(taskId: string, lastEventId: number): void {
-    if (!this.tasks.has(taskId)) return
-    const current = this.tasks.get(taskId) ?? 0
-    if (lastEventId > current) {
-      this.tasks.set(taskId, lastEventId)
+  async unregister(sessionId: string): Promise<void> {
+    const subscription = this.sessions.get(sessionId)
+    if (!subscription) return
+    this.sessions.delete(sessionId)
+    try {
+      await subscription.client.unsubscribeSession(sessionId)
+    } catch {
+      // Logical cancellation is authoritative locally; a closed socket or lost response is harmless.
     }
   }
 
-  unregisterTask(taskId: string): void {
-    this.tasks.delete(taskId)
+  interruptAll(): void {
+    for (const subscription of this.sessions.values()) {
+      subscription.onState({ kind: 'interrupted' })
+    }
   }
 
-  registerSession(sessionId: string): void {
-    this.sessions.add(sessionId)
-  }
-
-  unregisterSession(sessionId: string): void {
-    this.sessions.delete(sessionId)
-  }
-
-  getTaskSubscriptions(): TaskSubscription[] {
-    return Array.from(this.tasks.entries()).map(([taskId, lastEventId]) => ({
-      taskId,
-      lastEventId,
-    }))
+  async resumeAll(): Promise<void> {
+    await Promise.allSettled(
+      [...this.sessions.values()].map((subscription) => this.subscribe(subscription)),
+    )
   }
 
   getSessionSubscriptions(): string[] {
-    return Array.from(this.sessions)
-  }
-
-  hasTask(taskId: string): boolean {
-    return this.tasks.has(taskId)
+    return [...this.sessions.keys()]
   }
 
   hasSession(sessionId: string): boolean {
@@ -68,8 +81,29 @@ class SubscriptionRegistry {
   }
 
   clear(): void {
-    this.tasks.clear()
     this.sessions.clear()
+  }
+
+  private async subscribe(subscription: Subscription): Promise<void> {
+    subscription.onState({ kind: 'subscribing' })
+    try {
+      await subscription.client.subscribeSession(subscription.sessionId, {
+        lastSeq: subscription.getLastSeq(),
+      })
+      const current = this.sessions.get(subscription.sessionId)
+      if (current !== subscription) {
+        if (!current) {
+          await subscription.client
+            .unsubscribeSession(subscription.sessionId)
+            .catch(() => undefined)
+        }
+        return
+      }
+      subscription.onState({ kind: 'live' })
+    } catch (error) {
+      if (this.sessions.get(subscription.sessionId) !== subscription) return
+      subscription.onState(unavailableState(error))
+    }
   }
 }
 

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { MarkdownContent } from '@/components/markdown/markdown-content'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { getHighlighter, guessLangFromPath } from '@/lib/shiki'
+import { getClient } from '@/services/agent-client'
 import { getPreviewType } from '@/utils/file-type'
 import { openAttachment, openLinkInBrowser } from '@/utils/open-link'
 import { AttachmentPreviewToolbar } from './attachment-preview-toolbar'
@@ -14,10 +15,15 @@ import { useTextAttachment } from './use-text-attachment'
 interface TextAttachmentPreviewContentProps {
   target: Extract<AttachmentPreviewTarget, { kind: 'text' }>
   onClose: () => void
-  onFallback: () => void
 }
 
 type PreviewMode = 'reading' | 'raw'
+
+function getAttachmentDownloadUrl(attachmentSrc: string, filename: string): string {
+  const client = getClient()
+  if (!client) throw new Error('未初始化，请先连接 Server')
+  return client.attachment.downloadUrl(attachmentSrc, filename)
+}
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes}B`
@@ -93,6 +99,7 @@ function PreviewActions({
 }) {
   const { copy: copyLink, copied: copiedLink } = useClipboard()
   const { copy: copyReference, copied: copiedReference } = useClipboard()
+  const browserUrl = getAttachmentDownloadUrl(target.attachmentSrc, target.filename)
 
   return (
     <PopoverPrimitive.Root>
@@ -126,17 +133,17 @@ function PreviewActions({
         <MenuButton
           onClick={() => {
             onClose()
-            void openLinkInBrowser(target.url)
+            void openLinkInBrowser(browserUrl)
           }}
         >
           <ExternalLink size={16} className="shrink-0 text-slate-400" />
           <span>用浏览器打开</span>
         </MenuButton>
-        <MenuButton onClick={() => void downloadPreviewFile(target.url, target.filename)}>
+        <MenuButton onClick={() => void downloadPreviewFile(target.attachmentSrc, target.filename)}>
           <Download size={16} className="shrink-0 text-slate-400" />
           <span>下载文件</span>
         </MenuButton>
-        <MenuButton onClick={() => copyLink(target.url)}>
+        <MenuButton onClick={() => copyLink(browserUrl)}>
           {copiedLink ? <Check size={16} /> : <Copy size={16} />}
           <span>{copiedLink ? '已复制' : '复制链接'}</span>
         </MenuButton>
@@ -156,19 +163,27 @@ function PreviewActions({
 export function TextAttachmentPreviewContent({
   target,
   onClose,
-  onFallback,
 }: TextAttachmentPreviewContentProps) {
-  const attachment = useTextAttachment(target.url, onFallback)
+  const attachment = useTextAttachment(target.attachmentSrc)
   const { content, fileSize, status } = attachment
   const [mode, setMode] = useState<PreviewMode>('reading')
   const previewType = getPreviewType(target.typeFilename)
   const supportsModeSwitch = previewType === 'md' || previewType === 'code'
+  const browserUrl = getAttachmentDownloadUrl(target.attachmentSrc, target.filename)
 
   let body: React.ReactNode = null
   if (status === 'loading') {
     body = (
       <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
         加载中...
+      </div>
+    )
+  } else if (status === 'error') {
+    body = (
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+        <FileWarning className="size-8 text-destructive" aria-hidden="true" />
+        <p className="font-medium">附件读取失败</p>
+        <p className="text-sm text-muted-foreground break-all">{attachment.error}</p>
       </div>
     )
   } else if (status === 'too-large') {
@@ -187,7 +202,7 @@ export function TextAttachmentPreviewContent({
             className="rounded-md border border-border px-3 py-2 text-sm font-medium transition-colors hover:bg-muted"
             onClick={() => {
               onClose()
-              void openLinkInBrowser(target.url)
+              void openLinkInBrowser(browserUrl)
             }}
           >
             用浏览器打开
@@ -195,7 +210,7 @@ export function TextAttachmentPreviewContent({
           <button
             type="button"
             className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
-            onClick={() => void downloadPreviewFile(target.url, target.filename)}
+            onClick={() => void downloadPreviewFile(target.attachmentSrc, target.filename)}
           >
             下载文件
           </button>

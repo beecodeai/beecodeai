@@ -3,7 +3,7 @@
 **指挥你的 AI 编程团队**: 在手机上跟电脑上的AI Agent随时随地沟通。
 
 - 手机上就能看到你的AI Agent在干活、发指令
-- 不需要服务器, 不需要云账号, 数据不出你的设备
+- 通过自托管 BeeCodeAI Server 管理多台电脑和中心业务数据
 
 
 ## 产品
@@ -19,15 +19,19 @@
 ## 架构
 
 ```
-手机APP
-  │
-  │ 局域网IP+端口 → WS 直连
-  │
+手机 APP
+  │ HTTP / WebSocket（唯一 Server URL）
   ▼
-daemon (电脑上)
-  · AI Agent (Claude Code)
-  · 文件系统 / 命令执行 / 终端
+BeeCodeAI Server
+  · 中心 Task / Session / Memory / Collection / Credential / Attachment
+  · 按 Computer / Session 身份路由本机操作
+  ▼
+目标电脑 daemon
+  · AI Runtime / Git / 文件 / 资源
 ```
+
+Webapp 不保存或访问 daemon URL，也不在 Server 失败后直连电脑。BLE 只用于安装电脑时的 discovery、admission、登录和网络配置。
+
 
 ## 技术栈总览
 
@@ -148,7 +152,7 @@ APP 内置了全局错误捕获和事件日志系统，可在浏览器 DevTools 
 // 查看所有捕获的错误（含 React 组件栈）
 window.__APP_DIAGNOSTICS__.errors
 
-// 查看全部 SDK 事件日志（所有 daemon 通信消息）
+// 查看全部 SDK 事件日志（Server HTTP/WS 消息）
 window.__APP_DIAGNOSTICS__.getEventLog()
 
 // 清空错误缓冲
@@ -182,23 +186,14 @@ Playwright E2E 测试中也可通过 `page.evaluate(() => window.__APP_DIAGNOSTI
 
 ### 本地手工验收环境
 
-本地验收不是单独运行 `npm run dev`。它使用 daemon 提供的隔离 E2E acceptance 环境：为本次运行
-创建独立 daemon、数据库和 acceptance seed，并启动 webapp；输出的 Tailscale URL 已携带 `?daemon=`，
-可直接在手机或浏览器验收。
-
-```bash
-npm --prefix ../daemon run acceptance:server
-```
-
-用 `Ctrl+C` 结束手工验收环境。其端口、数据库和进程与日常开发环境隔离。
+Webapp 只连接一个完整 Server URL。首次打开在 Setup 输入地址，或在测试启动前写入当前环境的 `SERVER_URL` storage key。Server 健康检查固定为 `POST /api/server/health`，Computer 业务固定为 `POST /api/computer/{action}`；不存在 Daemon URL 或失败 fallback。
 
 ### 自动化 E2E 验收
 
 ```bash
-npm run test:e2e
+PLAYWRIGHT_BASE_URL=http://127.0.0.1:<webapp-port> \
+PLAYWRIGHT_SERVER_URL=http://127.0.0.1:<fake-server-port> \
+npx playwright test tests/e2e/computers.spec.ts
 ```
 
-该命令同样创建隔离 acceptance 环境，执行 Playwright 后自动清理 daemon、webapp、数据库和日志；
-加 `-- --keep-artifacts` 可保留 daemon 日志和数据库排障。UI E2E 不调用 LLM，不需要 API Key；
-运行时 LLM acceptance 的凭证要求和失败诊断见
-[`../daemon/tests/acceptance/README.md`](../daemon/tests/acceptance/README.md)。
+Computer E2E 使用只实现 Server health 与 Computer allowlist 的 fake Server，并校验所有业务请求 host/path。完整多模块路径由当前单元/路由回归与最终 SHA Android QA 覆盖；fake Server 只实现被测试的最小 route，不复制未改旧 API。

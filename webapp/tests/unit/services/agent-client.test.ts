@@ -8,6 +8,10 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+const mockInitGlobalEvents = vi.fn()
+const mockInitSessionEvents = vi.fn()
+const mockInitReconnectHandler = vi.fn()
+
 // Mock SdkClient
 const mockConnect = vi.fn()
 const mockClose = vi.fn()
@@ -27,7 +31,6 @@ vi.mock('@/lib/sdk/client', () => ({
         _status = s
       },
       onStatus: vi.fn(),
-      onTaskEvent: vi.fn(),
       onEvent: vi.fn(),
       onGlobalEvent: vi.fn(),
     }
@@ -42,22 +45,17 @@ vi.mock('@/services/app-lifecycle', () => ({
 
 // Mock other services
 vi.mock('@/services/global-events', () => ({
-  initGlobalEvents: vi.fn(),
+  initGlobalEvents: mockInitGlobalEvents,
   cleanupGlobalEvents: vi.fn(),
 }))
 
-vi.mock('@/services/task-events', () => ({
-  initTaskEvents: vi.fn(),
-  cleanupTaskEvents: vi.fn(),
-}))
-
 vi.mock('@/services/session-events', () => ({
-  initSessionEvents: vi.fn(),
+  initSessionEvents: mockInitSessionEvents,
   cleanupSessionEvents: vi.fn(),
 }))
 
 vi.mock('@/services/reconnect-handler', () => ({
-  initReconnectHandler: vi.fn(),
+  initReconnectHandler: mockInitReconnectHandler,
   cleanupReconnectHandler: vi.fn(),
 }))
 
@@ -68,6 +66,9 @@ describe('AgentClient — 网络恢复', () => {
     mockClose.mockClear()
     mockReconnectNow.mockClear()
     mockInitAppLifecycle.mockClear()
+    mockInitGlobalEvents.mockClear()
+    mockInitSessionEvents.mockClear()
+    mockInitReconnectHandler.mockClear()
     mockConnect.mockResolvedValue(undefined)
     mockClose.mockResolvedValue(undefined)
     mockReconnectNow.mockResolvedValue(undefined)
@@ -75,6 +76,17 @@ describe('AgentClient — 网络恢复', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  it('initializes global events, Session relay events, and reconnect coordination on the Server client', async () => {
+    const { initClient } = await import('@/services/agent-client.js')
+    initClient('http://server.test')
+    expect(mockInitGlobalEvents).toHaveBeenCalledTimes(1)
+    expect(mockInitSessionEvents).toHaveBeenCalledTimes(1)
+    expect(mockInitReconnectHandler).toHaveBeenCalledTimes(1)
+    const registeredClient = mockInitSessionEvents.mock.calls[0][0]
+    expect(mockInitGlobalEvents).toHaveBeenCalledWith(registeredClient)
+    expect(mockInitReconnectHandler).toHaveBeenCalledWith(registeredClient)
   })
 
   it('initClient 注册 onNetworkRecovery 回调', async () => {

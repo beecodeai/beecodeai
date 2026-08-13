@@ -49,6 +49,7 @@ export function ReposList() {
             variant="primary"
             size="icon"
             className="rounded-full"
+            aria-label="创建代码库"
             onClick={() => navigate('/repos/create')}
           >
             <Plus size={20} />

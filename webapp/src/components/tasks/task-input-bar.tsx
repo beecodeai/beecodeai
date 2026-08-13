@@ -51,6 +51,7 @@ interface TaskInputBarProps {
   /** 任务所属代码库 ID（用于置灰当前代码库） */
   repoId?: string
   task?: TaskConfig
+  onAddTaskAgent?: (agentId: string) => Promise<void>
   onAssignTaskRole?: (agentId: string, role: TaskRole) => Promise<void>
   onPauseTaskAgent?: (agentId: string) => Promise<void>
   onResumeTaskAgent?: (agentId: string) => Promise<void>
@@ -74,6 +75,7 @@ export function TaskInputBar({
   privilegedMode = false,
   repoId,
   task,
+  onAddTaskAgent,
   onAssignTaskRole,
   onPauseTaskAgent,
   onResumeTaskAgent,
@@ -133,7 +135,7 @@ export function TaskInputBar({
 
     const attachmentMd = getAttachmentMarkdown(
       attachments.map((att) => ({
-        path: att.path,
+        contentRef: att.contentRef,
         name: att.name,
         previewUrl: att.previewData,
         type: att.type,
@@ -264,6 +266,7 @@ export function TaskInputBar({
         <div className="px-4 pt-2">
           <TaskMessageEditor
             ref={editorRef}
+            taskId={taskId}
             text={input}
             onTextChange={handleInputChange}
             placeholder={placeholder}
@@ -299,6 +302,7 @@ export function TaskInputBar({
           onClose={closeAgentSheet}
           onAfterClose={restoreEditorFocus}
           onMention={handleMentionPick}
+          onAdd={onAddTaskAgent}
           onAssignRole={onAssignTaskRole}
           onPause={onPauseTaskAgent}
           onResume={onResumeTaskAgent}

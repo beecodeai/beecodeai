@@ -19,7 +19,13 @@ import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { getProviderModel } from '@/services/provider-manager'
 import { useProviderStore } from '@/services/provider-store'
-import { isTerminalSessionStatus, useSessionStore } from '@/services/session-store'
+import type { ComputerReachability, SessionOperationResult } from '@/services/session-lifecycle'
+import {
+  executeSessionLifecycleMutation,
+  readComputerReachability,
+} from '@/services/session-lifecycle'
+import { canSubmitSessionEndMutation } from '@/services/session-presentation'
+import { useSessionStore } from '@/services/session-store'
 import { useTaskStore } from '@/services/task-store'
 import { SessionConfirmDialogs } from './session-confirm-dialogs'
 import { useSessionSubscription } from './use-session-subscription'
@@ -40,6 +46,7 @@ export function SessionDetail() {
   const fetchTasks = useTaskStore((s) => s.fetchTasks)
   const sessionMap = useSessionStore((s) => s.sessions)
   const fetchSessions = useSessionStore((s) => s.fetchSessions)
+  const updateSessionFromApi = useSessionStore((s) => s.updateSessionFromApi)
   const blocksMap = useSessionStore((s) => s.blocks)
   const loading = useSessionStore((s) => s.loading)
   const agents = useAgentStore((s) => s.agents)
@@ -51,16 +58,15 @@ export function SessionDetail() {
   const allSessions = sessionMap[taskId ?? ''] ?? []
   const session = allSessions.find((s) => s.id === sessionId)
   const blocks = useMemo(() => blocksMap[sessionId ?? ''] ?? [], [blocksMap, sessionId])
-  const isStreaming = session?.status === 'turn-running'
+  const isStreaming = false
 
   // 订阅逻辑提取到 hook
-  const { sessionFailed, loadPhase, loadTiming, messagesError, retryLoad } = useSessionSubscription(
-    {
+  const { sessionFailed, loadPhase, loadTiming, messagesError, relayState, retryLoad } =
+    useSessionSubscription({
       sessionId,
       session,
       taskId,
-    },
-  )
+    })
 
   // 操作/UI 状态
   const [isInterrupting, setIsInterrupting] = useState(false)
@@ -73,11 +79,13 @@ export function SessionDetail() {
   const [gitStatusMessage, setGitStatusMessage] = useState<string | null>(null)
   const [contextUsage, setContextUsage] = useState<{ used: number; total: number } | null>(null)
   const [contextUsageMessage, setContextUsageMessage] = useState<string | null>(null)
-  const [sessionMemory, setSessionMemory] = useState<{
+  const [sessionMemory] = useState<{
     rss_bytes: number
     process_count: number
   } | null>(null)
   const [showSessionInfo, setShowSessionInfo] = useState(false)
+  const [reachability, setReachability] = useState<ComputerReachability>('unknown')
+  const [operationResult, setOperationResult] = useState<SessionOperationResult | null>(null)
 
   // ─── 初始化 ───────────────────────────────────────────────────────
 
@@ -91,7 +99,7 @@ export function SessionDetail() {
   // ─── 加载 Session 信息（Git 状态、上下文用量） ──────────────────────
 
   useEffect(() => {
-    if (!sessionId) return
+    if (!sessionId || !session?.computerId) return
 
     const client = getClient()
     if (!client) return
@@ -99,7 +107,10 @@ export function SessionDetail() {
     // 获取 Git 状态
     void (async () => {
       try {
-        const result = await client.session.gitStatus({ session_id: sessionId })
+        const result = await client.session.gitStatus({
+          session_id: sessionId,
+          computer_id: session.computerId,
+        })
         setGitInfo(result.status === 'git' ? result : null)
         setGitStatusMessage(result.status === 'error' ? result.message : null)
       } catch (err) {
@@ -110,7 +121,10 @@ export function SessionDetail() {
     // 获取上下文用量
     void (async () => {
       try {
-        const result = await client.session.getContextUsage({ session_id: sessionId })
+        const result = await client.session.getContextUsage({
+          session_id: sessionId,
+          computer_id: session.computerId,
+        })
         if (result.status === 'available' && result.usage) {
           setContextUsage({ used: result.usage.totalTokens, total: result.usage.maxTokens })
           setContextUsageMessage(null)
@@ -122,22 +136,35 @@ export function SessionDetail() {
         console.error('[SessionDetail] Failed to load context usage:', err)
       }
     })()
-    // 获取会话资源占用（从 cgroup 资源快照中找到当前 session）
-    void (async () => {
-      try {
-        const res = await client.daemon.resource()
-        const entry = res.sessions.find((s) => s.session_id === sessionId)
-        if (entry) {
-          setSessionMemory({
-            rss_bytes: entry.memory.current_bytes,
-            process_count: entry.pids.current,
-          })
-        }
-      } catch (err) {
-        console.error('[SessionDetail] Failed to load resource:', err)
-      }
-    })()
-  }, [sessionId])
+  }, [session?.computerId, sessionId])
+
+  const refreshSessionFacts = useCallback(async () => {
+    if (!sessionId) return
+    const client = getClient()
+    if (!client) return
+    updateSessionFromApi(await client.session.get({ session_id: sessionId }))
+  }, [sessionId, updateSessionFromApi])
+
+  const refreshReachability = useCallback(async () => {
+    if (!session?.computerId) {
+      setReachability('unknown')
+      return
+    }
+    const client = getClient()
+    if (!client) {
+      setReachability('unknown')
+      return
+    }
+    setReachability(
+      await readComputerReachability(() =>
+        client.computer.status({ computer_id: session.computerId }),
+      ),
+    )
+  }, [session?.computerId])
+
+  useEffect(() => {
+    void refreshReachability()
+  }, [refreshReachability])
 
   // ─── Callback handlers (no-ops for read-only mode) ────────────────
 
@@ -168,25 +195,29 @@ export function SessionDetail() {
     ) => {
       if (!sessionId) return
       setLoading(true)
-      try {
-        const client = getClient()
-        if (!client) throw new Error('客户端未连接')
-        if (action === 'interrupt') await client.session.interrupt({ session_id: sessionId })
-        else if (action === 'close') await client.session.close({ id: sessionId })
-        else await client.session.abandon({ id: sessionId })
-        closeDialog()
-      } catch (err) {
-        console.error(`[SessionDetail] ${action} failed:`, err)
-        toast.error(
-          err instanceof Error
-            ? err.message
-            : `${action === 'interrupt' ? '中断会话' : action === 'close' ? '关闭 Session' : '废弃 Session'}失败`,
-        )
-      } finally {
+      const client = getClient()
+      if (!client) {
+        toast.error('客户端未连接')
         setLoading(false)
+        return
       }
+      const result = await executeSessionLifecycleMutation({
+        mutate: () => {
+          if (action === 'interrupt') return client.session.interrupt({ session_id: sessionId })
+          if (action === 'close') return client.session.close({ session_id: sessionId })
+          return client.session.abandon({ session_id: sessionId })
+        },
+        refreshSession: refreshSessionFacts,
+        refreshReachability,
+      })
+      setOperationResult(result)
+      closeDialog()
+      if (result.kind === 'accepted') toast.success('Server 已接受操作；中心状态已刷新')
+      else if (result.kind === 'unknown') toast.error('操作结果未知；已读取中心状态，未自动重试')
+      else toast.error(`${result.code}: ${result.message}`)
+      setLoading(false)
     },
-    [sessionId],
+    [refreshReachability, refreshSessionFacts, sessionId],
   )
 
   const handleInterrupt = useCallback(
@@ -223,7 +254,7 @@ export function SessionDetail() {
     )
   }
 
-  const displayStatus = session?.status ?? 'idle'
+  const canEndSession = session ? canSubmitSessionEndMutation(session.desiredState) : false
   const agentConfig = session?.agentId ? agents.find((a) => a.id === session.agentId) : undefined
   const model =
     agentConfig && providers.length > 0
@@ -234,12 +265,28 @@ export function SessionDetail() {
     <PageLayout className="bg-muted/30">
       <SessionDetailHeader
         agentId={session?.agentId ?? ''}
-        sessionStatus={displayStatus}
+        desiredState={session?.desiredState ?? 'active'}
+        desiredReason={session?.desiredReason ?? null}
+        lastStatus={session?.lastStatus ?? null}
+        lastStatusAt={session?.lastStatusAt ?? null}
         taskTitle={task?.title}
+        computerId={session?.computerId ?? ''}
+        reachability={reachability}
         gitInfo={gitInfo}
         contextUsage={contextUsage}
         onClick={() => setShowSessionInfo(true)}
       />
+
+      {operationResult && (
+        <div className="px-4 py-2 text-xs border-b border-slate-100 bg-white">
+          同步操作：
+          {operationResult.kind === 'accepted'
+            ? 'Server 已接受；以下状态来自刷新后的中心快照'
+            : operationResult.kind === 'unknown'
+              ? '结果未知；已刷新中心快照，未自动重试'
+              : `${operationResult.code}: ${operationResult.message}`}
+        </div>
+      )}
 
       {/* 消息列表 */}
       <ChatMessageList
@@ -251,18 +298,19 @@ export function SessionDetail() {
         loadPhase={loadPhase}
         loadTiming={loadTiming}
         messagesError={messagesError}
+        relayState={relayState}
         onRetryLoad={retryLoad}
         onToggleExpand={handleToggleExpand}
       />
 
       {/* 底部操作栏 - 废弃后不显示，其他状态均显示 */}
-      {session?.endedReason !== 'abandoned' && (
+      {session?.desiredReason !== 'abandon' && (
         <div
           className="shrink-0 border-t border-border bg-white px-4 py-3 rounded-t-xl shadow-lg"
           style={{ paddingBottom: 'max(var(--safe-area-bottom), 0px)' }}
         >
           <div className="flex gap-3">
-            {displayStatus === 'turn-running' && (
+            {session?.desiredState === 'active' && (
               <Button
                 variant="ghost"
                 className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-full"
@@ -272,7 +320,7 @@ export function SessionDetail() {
                 {isInterrupting ? '中断中...' : '中断会话'}
               </Button>
             )}
-            {!isTerminalSessionStatus(displayStatus) && (
+            {canEndSession && (
               <Button
                 variant="ghost"
                 className="flex-1 bg-red-50 hover:bg-red-100 text-red-600 rounded-full"
@@ -318,10 +366,10 @@ export function SessionDetail() {
         taskId={taskId}
         agentId={session?.agentId}
         taskStatus={task?.status}
-        sessionStatus={displayStatus}
-        endedReason={session?.endedReason}
+        sessionStatus={undefined}
+        endedReason={session?.desiredReason}
         model={model}
-        workdir={session?.workdir}
+        workdir={undefined}
         contextUsage={contextUsage}
         contextUsageMessage={contextUsageMessage}
         gitInfo={gitInfo}

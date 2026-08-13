@@ -22,7 +22,7 @@ import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { ConnectionDot } from '@/components/connection-dot'
 import type { ConnectionStatus } from '@/lib/sdk'
-import { clearDaemonUrl, disconnect, getDaemonUrl, onStatus } from '@/services/agent-client'
+import { clearServerUrl, disconnect, getServerUrl, onStatus } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { useCollectionStore } from '@/services/collection-store'
 import { useProviderStore } from '@/services/provider-store'
@@ -40,7 +40,7 @@ export function Profile() {
   const fetchProviders = useProviderStore((s) => s.fetchProviders)
 
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
-  const [daemonUrl] = useState(() => getDaemonUrl())
+  const [serverUrl] = useState(() => getServerUrl())
 
   const modelCount = providers.filter((p) => p.env.ANTHROPIC_MODEL || p.env.OPENAI_MODEL).length
 
@@ -72,9 +72,9 @@ export function Profile() {
   }, [connectionStatus, fetchProviders])
 
   function handleSwitchDevice() {
-    const confirmed = window.confirm('确定要更换设备吗？将断开当前连接。')
+    const confirmed = window.confirm('确定要更换 Server吗？将断开当前连接。')
     if (!confirmed) return
-    clearDaemonUrl()
+    clearServerUrl()
     disconnect()
       .catch((e) => {
         console.warn('[Profile] disconnect failed:', e)
@@ -103,9 +103,9 @@ export function Profile() {
               {connectionStatus === 'reconnecting' && '重连中'}
               {connectionStatus === 'disconnected' && '未连接'}
             </span>
-            {daemonUrl && (
+            {serverUrl && (
               <span className="text-xs text-muted-foreground/50 whitespace-nowrap">
-                {daemonUrl}
+                {serverUrl}
               </span>
             )}
           </div>
@@ -137,7 +137,7 @@ export function Profile() {
         />
         <ListItem icon={Key} label="凭证" onClick={() => navigate('/credentials')} />
         <ListItem icon={Cpu} label="模型" count={modelCount} onClick={() => navigate('/models')} />
-        <ListItem icon={Server} label="系统" onClick={() => navigate('/daemon')} />
+        <ListItem icon={Server} label="电脑" onClick={() => navigate('/computers')} />
         <ListItem icon={BarChart3} label="用量分析" onClick={() => navigate('/usage')} />
       </div>
 
@@ -160,11 +160,11 @@ export function Profile() {
         >
           <div className="flex items-center gap-3">
             <RefreshCw size={20} className="text-muted-foreground shrink-0" />
-            <span className="text-[17px] text-foreground">更换设备</span>
+            <span className="text-[17px] text-foreground">更换 Server</span>
           </div>
           <ArrowRight size={18} className="text-muted-foreground/50" />
         </div>
-        <ListItem icon={Bluetooth} label="添加设备" onClick={() => navigate('/devices/discover')} />
+        <ListItem icon={Bluetooth} label="安装电脑" onClick={() => navigate('/devices/discover')} />
       </div>
 
       {/* 底部安全区域 */}
