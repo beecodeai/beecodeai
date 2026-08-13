@@ -13,7 +13,7 @@ import { getResourceGuard } from '../resources/resource-guard-singleton'
 import { createRuntimeWorkerSession } from '../runtime/worker/runtime-worker-factory'
 import type { FirstPromptContext } from '../services/event-first-prompt'
 import { startDriver } from '../services/runtime-session-factory'
-import { taskSessionsDir } from '../services/task-paths'
+import { taskSessionsDir, taskSessionWrappersDir, taskWorkdir } from '../services/task-paths'
 import {
   prepareLocalPath,
   prepareWorkdir,
@@ -177,6 +177,19 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     onEventsAvailable: (request) => coordinator.wake(request),
     onSessionClosing: (sessionId) => void coordinator.close(sessionId),
     resolveLiveBuffer: (sessionId) => options.registry.getStreamBuffer(sessionId),
+    resolveCleanupAssets: async (sessionId) => {
+      const context = await configuredClient(options).getExecutionContext({ session_id: sessionId })
+      const taskId = context.session.task_id
+      const agentId = context.session.agent_id
+      return {
+        managedRoot: getBeecodeaiDir(),
+        storePath: join(taskSessionsDir(taskId), `${sessionId}.sqlite`),
+        wrapperPath: taskSessionWrappersDir(taskId, sessionId),
+        workdirPath: taskWorkdir(taskId, agentId),
+        eventCachePath: join(getBeecodeaiDir(), 'session-event-cache', sessionId),
+        materializationPath: join(options.credentialRoot, sessionId),
+      }
+    },
     resolveMessageStorePath: async (sessionId, activeRelationship) => {
       const context = await configuredClient(options).getExecutionContext(
         activeRelationship ?? { session_id: sessionId },

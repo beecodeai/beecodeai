@@ -81,6 +81,7 @@ export const Methods = {
     eventsAvailable: 'daemon/session/events-available',
     messages: 'daemon/session/messages',
     messagesStream: 'daemon/session/messages-stream',
+    cleanup: 'daemon/session/cleanup',
   },
   collection: {
     list: 'collection/list',

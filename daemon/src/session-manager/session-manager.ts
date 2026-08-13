@@ -6,6 +6,7 @@ import { SessionMessageReader } from '../session/message-store/sqlite-store'
 import { normalizedSessionMessageToSequencedEvent } from '../session/normalized-message-event'
 import { sequencedEventToStreamEvent } from '../stream-event-serializer'
 import { ManagedRuntimeTerminatedError } from './managed-runtime-adapter'
+import { cleanupSessionAssets, type SessionCleanupAssets } from './session-cleanup'
 
 export type PublicSessionStatus =
   | 'not_running'
@@ -53,6 +54,7 @@ export interface SessionManagerOptions {
   onSessionClosing?(sessionId: string): void
   resolveMessageStorePath?(sessionId: string, relationship?: EnsureSessionRequest): Promise<string>
   resolveLiveBuffer?(sessionId: string): SessionStreamBuffer | undefined
+  resolveCleanupAssets?(sessionId: string): Promise<SessionCleanupAssets>
 }
 
 export class SessionManager {
@@ -65,6 +67,7 @@ export class SessionManager {
   private readonly onSessionClosing: NonNullable<SessionManagerOptions['onSessionClosing']>
   private readonly resolveMessageStorePath?: SessionManagerOptions['resolveMessageStorePath']
   private readonly resolveLiveBuffer?: SessionManagerOptions['resolveLiveBuffer']
+  private readonly resolveCleanupAssets?: SessionManagerOptions['resolveCleanupAssets']
 
   constructor(options: SessionManagerOptions) {
     this.prepare = options.prepare
@@ -74,6 +77,7 @@ export class SessionManager {
     this.onSessionClosing = options.onSessionClosing ?? (() => undefined)
     this.resolveMessageStorePath = options.resolveMessageStorePath
     this.resolveLiveBuffer = options.resolveLiveBuffer
+    this.resolveCleanupAssets = options.resolveCleanupAssets
   }
 
   async ensure(
@@ -108,6 +112,19 @@ export class SessionManager {
     this.entries.set(request.session_id, entry)
     this.onStatusChanged(request.session_id, 'preparing')
     return { status: 'accepted', last_status: 'preparing' }
+  }
+
+  async cleanup(sessionId: string): Promise<{ status: 'cleaned' }> {
+    if (this.entries.has(sessionId))
+      throw new RpcError('SessionUnavailable', `Session ${sessionId} is still active`)
+    const buffer = this.resolveLiveBuffer?.(sessionId)
+    if (buffer && buffer.listenerCount > 0)
+      throw new RpcError('SessionUnavailable', `Session ${sessionId} still has active streams`)
+    if (!this.resolveCleanupAssets)
+      throw new RpcError('SessionNotFound', `Session ${sessionId} is not available`)
+    const assets = await this.resolveCleanupAssets(sessionId)
+    await cleanupSessionAssets(assets)
+    return { status: 'cleaned' }
   }
 
   async messages(params: {
