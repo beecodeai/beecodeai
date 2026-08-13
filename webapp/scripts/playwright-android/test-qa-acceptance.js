@@ -120,14 +120,13 @@ async function runQATest() {
   const consoleErrors = []
   const mixedContentErrors = []
   const observedHttpRequests = []
-  let device
 
   try {
     // Step 1: Connect to device
     console.log('[1/8] Connecting to Android device...')
     if (!config.appPkg) throw new Error('QA_APP_PKG is required')
     const devices = await android.devices()
-    device = devices.find((d) => d.serial() === config.deviceSerial)
+    const device = devices.find((d) => d.serial() === config.deviceSerial)
     if (!device) {
       throw new Error(
         `Device ${config.deviceSerial} not found. Available: ${devices.map((d) => d.serial()).join(', ')}`,
@@ -375,8 +374,6 @@ async function runQATest() {
     console.error(`\nFATAL: ${error.message}`)
     console.error(error.stack)
     process.exitCode = 1
-  } finally {
-    await device?.close()
   }
 
   // Print summary
@@ -403,7 +400,9 @@ async function runQATest() {
 
 runQATest()
   .then(() => {
-    // A failed QA step must fail the command used by acceptance automation.
+    // Android attachment transports can retain polling handles after the report.
+    // Exit only after all assertions, screenshots, and the summary have completed.
+    process.exit(process.exitCode ?? 0)
   })
   .catch((error) => {
     console.error(error)
