@@ -513,7 +513,7 @@ export class ResourceGuard {
     }
   }
 
-  /** heavy cgroup 根路径（供 CLI heavy 命令使用） */
+  /** heavy cgroup 根路径（仅供 Daemon 本机 owner 使用） */
   get heavyRootPath(): string {
     return join(this.delegatedRoot, 'heavy')
   }

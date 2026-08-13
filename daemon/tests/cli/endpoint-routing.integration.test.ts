@@ -127,6 +127,9 @@ async function startStrictAttachmentEndpoint(options: {
 
 function responseBody(path: string): unknown {
   if (path === '/api/daemon/runtime/models') return { supported: true, loggedIn: true, models: [] }
+  if (path === '/api/daemon/heavy/start') return { name: 'build', pid: 4321, status: 'started' }
+  if (path === '/api/daemon/heavy/list') return { workloads: [] }
+  if (path === '/api/daemon/heavy/stop') return { name: 'build', stopped: true }
   if (path === '/api/daemon/resource') {
     return {
       isolation: 'noop',
@@ -264,6 +267,25 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
         path: '/api/daemon/session/cleanup',
         body: { session_id: 'session-a' },
       },
+    },
+    {
+      name: 'local heavy start',
+      args: ['heavy', 'build', '--', 'node', '-e', 'work()'],
+      request: {
+        method: 'POST',
+        path: '/api/daemon/heavy/start',
+        body: { name: 'build', argv: ['node', '-e', 'work()'] },
+      },
+    },
+    {
+      name: 'local heavy list',
+      args: ['heavy', 'ls'],
+      request: { method: 'POST', path: '/api/daemon/heavy/list', body: {} },
+    },
+    {
+      name: 'local heavy stop',
+      args: ['heavy', 'stop', 'build'],
+      request: { method: 'POST', path: '/api/daemon/heavy/stop', body: { name: 'build' } },
     },
     {
       name: 'local Runtime info',

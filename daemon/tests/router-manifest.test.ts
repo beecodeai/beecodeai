@@ -23,6 +23,9 @@ credential/get
 credential/list
 credential/update
 daemon/computer/health
+daemon/heavy/list
+daemon/heavy/start
+daemon/heavy/stop
 daemon/info
 daemon/ping
 daemon/runtime/models

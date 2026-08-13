@@ -94,6 +94,11 @@ export const Methods = {
     update: 'collection/update',
     delete: 'collection/delete',
   },
+  heavy: {
+    start: 'daemon/heavy/start',
+    list: 'daemon/heavy/list',
+    stop: 'daemon/heavy/stop',
+  },
   runtime: {
     models: 'daemon/runtime/models',
     resource: 'daemon/runtime/resource',
@@ -127,6 +132,7 @@ export type MethodPath =
   | (typeof Methods.pullRequest)[keyof typeof Methods.pullRequest]
   | (typeof Methods.session)[keyof typeof Methods.session]
   | (typeof Methods.collection)[keyof typeof Methods.collection]
+  | (typeof Methods.heavy)[keyof typeof Methods.heavy]
   | (typeof Methods.runtime)[keyof typeof Methods.runtime]
   | (typeof Methods.runtimeWorker)[keyof typeof Methods.runtimeWorker]
   | (typeof Methods.credential)[keyof typeof Methods.credential]

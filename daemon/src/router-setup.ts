@@ -40,6 +40,7 @@ import {
 import { handleDaemonInfo } from './handlers/daemon'
 import { handleDaemonResource } from './handlers/daemon-resource'
 import { handlePing } from './handlers/heartbeat'
+import { createHeavyHandlers, type HeavyOperations } from './handlers/heavy'
 import {
   handleMemoryAdd,
   handleMemoryEdit,
@@ -98,13 +99,16 @@ import {
 } from './handlers/task'
 import { handleUsageGenerate } from './handlers/usage'
 import { Methods } from './protocol'
+import { getResourceGuard } from './resources/resource-guard-singleton'
 import { Router } from './router'
+import { createHeavyOperations } from './services/heavy-operations'
 import { createDaemonSessionHandlers } from './session-manager/session-handlers'
 import type { SessionManager } from './session-manager/session-manager'
 
 export interface RouterSetupOptions {
   getComputerConfig?: () => ComputerConfigRead
   sessionManager?: SessionManager
+  heavyOperations?: HeavyOperations
 }
 export function createRouter(options: RouterSetupOptions = {}): Router {
   const router = new Router()
@@ -199,6 +203,14 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
   router.register(Methods.session.abandon, handleSessionAbandon)
   router.register(Methods.session.getContextUsage, handleSessionGetContextUsage)
   router.register(Methods.session.gitStatus, handleSessionGitStatus)
+
+  const heavyHandlers = createHeavyHandlers(
+    options.heavyOperations ??
+      createHeavyOperations({ heavyRoot: () => getResourceGuard().heavyRootPath }),
+  )
+  router.register(Methods.heavy.start, heavyHandlers.start)
+  router.register(Methods.heavy.list, heavyHandlers.list)
+  router.register(Methods.heavy.stop, heavyHandlers.stop)
 
   // runtime
   router.register(Methods.runtime.models, handleRuntimeListModels)
