@@ -10,7 +10,7 @@
 import { readFileSync } from 'node:fs'
 import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp } from '../formatter'
-import { apiCall, output, withErrorHandling } from '../shared'
+import { output, serverApiCall, withErrorHandling } from '../shared'
 
 export const REPO_SETUP_HELP = `
 Repo setup（init.sh / Workdir Cache）：
@@ -110,7 +110,7 @@ export function registerRepoCommands(program: Command): void {
               .filter(Boolean)
           }
 
-          const result = await apiCall('repo/create', params)
+          const result = await serverApiCall('repo/create', params)
           output(result, (data) => {
             formatDetail(data as Record<string, unknown>, REPO_DETAIL_FIELDS)
           })
@@ -124,7 +124,7 @@ export function registerRepoCommands(program: Command): void {
     .description('列出项目')
     .action(
       withErrorHandling(async () => {
-        const result = await apiCall('repo/list')
+        const result = await serverApiCall('repo/list')
         output(result, (data) => {
           formatTable(data as Record<string, unknown>[], REPO_LIST_COLUMNS)
         })
@@ -138,7 +138,7 @@ export function registerRepoCommands(program: Command): void {
     .requiredOption('--id <slug>', '项目 ID')
     .action(
       withErrorHandling(async (opts: { id: string }) => {
-        const result = await apiCall('repo/get', { id: opts.id })
+        const result = await serverApiCall('repo/get', { id: opts.id })
         output(result, (data) => {
           formatDetail(data as Record<string, unknown>, REPO_DETAIL_FIELDS)
         })
@@ -204,7 +204,7 @@ export function registerRepoCommands(program: Command): void {
               .filter(Boolean)
           }
 
-          const result = await apiCall('repo/update', params)
+          const result = await serverApiCall('repo/update', params)
           output(result, (data) => {
             formatDetail(data as Record<string, unknown>, REPO_DETAIL_FIELDS)
           })

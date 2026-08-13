@@ -13,7 +13,7 @@
 
 import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp } from '../formatter'
-import { apiCall, output, withErrorHandling } from '../shared'
+import { daemonApiCall, output, serverApiCall, withErrorHandling } from '../shared'
 
 export const AGENT_LIST_COLUMNS = [
   { header: 'ID', key: 'id' },
@@ -41,7 +41,7 @@ export function registerAgentCommands(program: Command): void {
     .description('列出 Agents')
     .action(
       withErrorHandling(async () => {
-        const result = await apiCall('agent/list')
+        const result = await serverApiCall('agent/list')
         output(result, (data) => {
           formatTable(data as Record<string, unknown>[], AGENT_LIST_COLUMNS)
         })
@@ -55,7 +55,7 @@ export function registerAgentCommands(program: Command): void {
     .requiredOption('--id <slug>', 'Agent ID')
     .action(
       withErrorHandling(async (opts: { id: string }) => {
-        const result = await apiCall('agent/get', { id: opts.id })
+        const result = await serverApiCall('agent/get', { id: opts.id })
         output(result, (data) => {
           formatDetail(data as Record<string, unknown>, AGENT_DETAIL_FIELDS)
         })
@@ -96,7 +96,7 @@ export function registerAgentCommands(program: Command): void {
             params.message_delivery_script = opts.messageDeliveryScript
           }
           if (opts.order !== undefined) params.order = parseInt(opts.order, 10)
-          const result = await apiCall('agent/create', params)
+          const result = await serverApiCall('agent/create', params)
           output(result, (data) => {
             formatDetail(data as Record<string, unknown>, AGENT_DETAIL_FIELDS)
           })
@@ -135,7 +135,7 @@ export function registerAgentCommands(program: Command): void {
             params.message_delivery_script = opts.messageDeliveryScript
           }
           if (opts.order !== undefined) params.order = parseInt(opts.order, 10)
-          const result = await apiCall('agent/update', params)
+          const result = await serverApiCall('agent/update', params)
           output(result, (data) => {
             formatDetail(data as Record<string, unknown>, AGENT_DETAIL_FIELDS)
           })
@@ -150,7 +150,9 @@ export function registerAgentCommands(program: Command): void {
     .requiredOption('--agent-id <slug>', 'Agent ID')
     .action(
       withErrorHandling(async (opts: { agentId: string }) => {
-        const result = await apiCall('agent/selfTest', { agent_id: opts.agentId })
+        const result = await daemonApiCall('daemon/runtime/agent-self-test', {
+          agent_id: opts.agentId,
+        })
         output(result, (data) => {
           const d = data as Record<string, unknown>
           if (d.ok) {

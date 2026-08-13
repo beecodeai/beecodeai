@@ -5,12 +5,20 @@
  */
 
 import { createReadStream } from 'node:fs'
-import { stat } from 'node:fs/promises'
+import { link, open, stat, unlink } from 'node:fs/promises'
 import { request } from 'node:http'
-import { basename, extname } from 'node:path'
+import { request as requestHttps } from 'node:https'
+import { basename, dirname, extname, join } from 'node:path'
 import type { Command } from 'commander'
 import { getUploadTimeoutMs } from '../../env-config'
-import { output, resolveDaemonPort, withErrorHandling } from '../shared'
+import {
+  output,
+  requireSessionId,
+  requireTaskId,
+  resolveServerBaseUrl,
+  serverApiCall,
+  withErrorHandling,
+} from '../shared'
 
 const MIME_MAP: Record<string, string> = {
   // 图片
@@ -48,6 +56,7 @@ class UploadCommandError extends Error {
     readonly code: string,
     readonly status: number,
     readonly max_bytes?: number,
+    readonly data?: unknown,
   ) {
     super(message)
   }
@@ -59,18 +68,22 @@ async function doUpload(filePath: string): Promise<void> {
   const ext = extname(filePath).toLowerCase().slice(1)
   const mimeType = MIME_MAP[ext] ?? 'application/octet-stream'
   const fileSize = (await stat(filePath)).size
-  const port = resolveDaemonPort()
+  const endpoint = new URL('/api/attachment/upload', `${resolveServerBaseUrl()}/`)
   const boundary = `----beecodeai-${crypto.randomUUID()}`
+  const field = (name: string, value: string) =>
+    `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`
   const preamble = Buffer.from(
-    `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${fileName.replace(/["\\\r\n]/g, '_')}"\r\nContent-Type: ${mimeType}\r\n\r\n`,
+    `${field('session_id', requireSessionId())}${field('task_id', requireTaskId())}--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${fileName.replace(/["\\\r\n]/g, '_')}"\r\nContent-Type: ${mimeType}\r\n\r\n`,
   )
   const trailer = Buffer.from(`\r\n--${boundary}--\r\n`)
   const responseBody = await new Promise<string>((resolve, reject) => {
-    const req = request(
+    const transport = endpoint.protocol === 'https:' ? requestHttps : request
+    const req = transport(
       {
-        host: 'localhost',
-        port,
-        path: '/api/upload',
+        protocol: endpoint.protocol,
+        hostname: endpoint.hostname,
+        port: endpoint.port || undefined,
+        path: endpoint.pathname,
         method: 'POST',
         headers: {
           'Content-Type': `multipart/form-data; boundary=${boundary}`,
@@ -134,14 +147,147 @@ async function doUpload(filePath: string): Promise<void> {
   })
 }
 
-export function registerUploadCommands(program: Command): void {
-  program
+function attachmentContext(): { session_id: string; task_id: string } {
+  return { session_id: requireSessionId(), task_id: requireTaskId() }
+}
+
+async function parseAttachmentError(response: Response): Promise<UploadCommandError> {
+  const fallback = `HTTP ${response.status}`
+  const value = await response.json().catch(() => null)
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return new UploadCommandError(fallback, 'HttpError', response.status)
+  }
+  const detail = value as Record<string, unknown>
+  return new UploadCommandError(
+    typeof detail.message === 'string' ? detail.message : fallback,
+    typeof detail.code === 'string' ? detail.code : 'HttpError',
+    response.status,
+    typeof detail.max_bytes === 'number' ? detail.max_bytes : undefined,
+    detail.data,
+  )
+}
+
+async function downloadAttachment(attachmentRef: string, outputPath: string): Promise<void> {
+  const response = await fetch(`${resolveServerBaseUrl()}/api/attachment/download`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      ...attachmentContext(),
+      attachment_ref: attachmentRef,
+    }),
+  })
+  if (!response.ok) throw await parseAttachmentError(response)
+
+  const contentType = response.headers.get('content-type')
+  const rawLength = response.headers.get('content-length')
+  const filename = response.headers.get('x-attachment-filename')
+  const mediaType = response.headers.get('x-attachment-media-type')
+  if (
+    contentType !== 'application/octet-stream' ||
+    !rawLength ||
+    !/^(0|[1-9][0-9]*)$/.test(rawLength) ||
+    !filename ||
+    basename(filename) !== filename ||
+    !mediaType
+  ) {
+    throw new UploadCommandError('附件下载响应非法', 'InvalidAttachmentResponse', 502)
+  }
+  const contentLength = Number(rawLength)
+  if (
+    !Number.isSafeInteger(contentLength) ||
+    contentLength < 0 ||
+    contentLength > 100 * 1024 * 1024
+  ) {
+    throw new UploadCommandError('附件下载响应非法', 'InvalidAttachmentResponse', 502)
+  }
+  if (!response.body) {
+    throw new UploadCommandError('附件下载响应非法', 'InvalidAttachmentResponse', 502)
+  }
+
+  const targetDir = dirname(outputPath)
+  const tempPath = join(targetDir, `.${basename(outputPath)}.beecodeai-${crypto.randomUUID()}.tmp`)
+  let handle: Awaited<ReturnType<typeof open>> | undefined
+  try {
+    handle = await open(tempPath, 'wx', 0o600)
+    const reader = response.body.getReader()
+    let received = 0
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      received += value.byteLength
+      if (received > contentLength) {
+        await reader.cancel()
+        throw new UploadCommandError('附件下载响应长度不匹配', 'InvalidAttachmentResponse', 502)
+      }
+      await handle.write(value)
+    }
+    if (received !== contentLength) {
+      throw new UploadCommandError('附件下载响应长度不匹配', 'InvalidAttachmentResponse', 502)
+    }
+    await handle.sync()
+    await handle.close()
+    handle = undefined
+    await link(tempPath, outputPath)
+    await unlink(tempPath)
+  } catch (error) {
+    await handle?.close().catch(() => undefined)
+    await unlink(tempPath).catch(() => undefined)
+    throw error
+  }
+
+  output({ path: outputPath, filename, media_type: mediaType, size: contentLength }, () =>
+    console.log(`下载成功: ${outputPath}`),
+  )
+}
+
+export function registerAttachmentCommands(program: Command): void {
+  const attachment = program.command('attachment').description('附件管理')
+  attachment
     .command('upload')
-    .description('上传文件')
+    .description('上传附件')
     .requiredOption('--file <path>', '文件路径')
     .action(
       withErrorHandling(async (opts: { file: string }) => {
         await doUpload(opts.file)
+      }),
+    )
+
+  attachment
+    .command('get')
+    .description('获取附件元数据')
+    .requiredOption('--id <id>', '附件 ID')
+    .action(
+      withErrorHandling(async (opts: { id: string }) => {
+        const result = await serverApiCall('attachment/get', {
+          ...attachmentContext(),
+          id: opts.id,
+        })
+        output(result, (data) => console.log(JSON.stringify(data, null, 2)))
+      }),
+    )
+
+  attachment
+    .command('download')
+    .description('下载附件')
+    .requiredOption('--ref <ref>', 'attachment:// 引用')
+    .requiredOption('--output <path>', '输出文件路径（不得已存在）')
+    .action(
+      withErrorHandling(async (opts: { ref: string; output: string }) => {
+        await downloadAttachment(opts.ref, opts.output)
+      }),
+    )
+
+  attachment
+    .command('delete')
+    .description('删除附件')
+    .requiredOption('--id <id>', '附件 ID')
+    .action(
+      withErrorHandling(async (opts: { id: string }) => {
+        const result = await serverApiCall('attachment/delete', {
+          ...attachmentContext(),
+          id: opts.id,
+        })
+        output(result, () => console.log(`已删除附件: ${opts.id}`))
       }),
     )
 }

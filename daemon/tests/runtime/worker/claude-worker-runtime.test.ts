@@ -13,6 +13,7 @@ vi.mock('node:child_process', async (importOriginal) => ({
   ...(await importOriginal<typeof import('node:child_process')>()),
   spawn: mocks.spawn,
 }))
+vi.mock('../../../src/services/real-bin.js', () => ({ renderGuardWrappers: vi.fn() }))
 vi.mock('../../../src/services/task-paths.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/services/task-paths.js')>()),
   taskSessionsDir: () => '/sessions/task-a',
@@ -68,6 +69,7 @@ describe('createRuntimeWorkerSession Claude configuration', () => {
   it('fails closed for an unknown runtime before creating a supervisor', async () => {
     await expect(
       createRuntimeWorkerSession({
+        serverUrl: 'https://server.example.test',
         registry: {} as never,
         scope: { sessionId: 'daemon-session' } as never,
         sessionId: 'daemon-session',
@@ -88,6 +90,7 @@ describe('createRuntimeWorkerSession Claude configuration', () => {
   it('requires callers to provide a runtime type instead of defaulting to Pi', async () => {
     await expect(
       createRuntimeWorkerSession({
+        serverUrl: 'https://server.example.test',
         registry: {} as never,
         scope: { sessionId: 'daemon-session' } as never,
         sessionId: 'daemon-session',
@@ -108,6 +111,7 @@ describe('createRuntimeWorkerSession Claude configuration', () => {
     MANAGED_RUNTIME_TYPES,
   )('builds an explicit %s start config from the exhaustive definition map', async (runtimeType) => {
     await createRuntimeWorkerSession({
+      serverUrl: 'https://server.example.test',
       registry: {
         failWorkerSession: vi.fn(),
         projectWorkerMessages: vi.fn(),
@@ -154,6 +158,7 @@ describe('createRuntimeWorkerSession Claude configuration', () => {
     process.env.MCP_TOOL_SECRET = 'tool-secret-a'
     try {
       await createRuntimeWorkerSession({
+        serverUrl: 'https://server.example.test',
         registry: {
           failWorkerSession: vi.fn(),
           projectWorkerMessages: vi.fn(),

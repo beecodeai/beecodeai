@@ -6,7 +6,7 @@
 
 import type { Command } from 'commander'
 import { formatTable } from '../formatter'
-import { apiCall, output, withErrorHandling } from '../shared'
+import { daemonApiCall, output, withErrorHandling } from '../shared'
 
 const MODEL_LIST_COLUMNS = [
   { header: 'VALUE', key: 'value', format: (v: unknown) => (v ? String(v) : '(默认)') },
@@ -26,7 +26,9 @@ export function registerRuntimeCommands(program: Command): void {
     )
     .action(
       withErrorHandling(async (opts: { runtimeType: string }) => {
-        const result = await apiCall('runtime/listModels', { runtime_type: opts.runtimeType })
+        const result = await daemonApiCall('daemon/runtime/models', {
+          runtime_type: opts.runtimeType,
+        })
         output(result, (data) => {
           const d = data as Record<string, unknown>
           if (!d.supported) {

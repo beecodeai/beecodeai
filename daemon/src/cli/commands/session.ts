@@ -16,7 +16,7 @@
 
 import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp } from '../formatter'
-import { apiCall, getAuthorTaskId, output, withErrorHandling } from '../shared'
+import { daemonApiCall, getAuthorTaskId, output, serverApiCall, withErrorHandling } from '../shared'
 
 // ============================================================================
 // 列/字段定义
@@ -74,7 +74,7 @@ export function registerSessionCommands(program: Command): void {
         const params: Record<string, unknown> = { task_id: taskId }
         if (opts.agentId) params.agent_id = opts.agentId
         if (opts.status) params.status = opts.status
-        const result = await apiCall('session/list', params)
+        const result = await serverApiCall('session/list', params)
         output(result, (data) => {
           formatTable(data as Record<string, unknown>[], SESSION_LIST_COLUMNS)
         })
@@ -88,7 +88,7 @@ export function registerSessionCommands(program: Command): void {
     .requiredOption('--id <id>', 'Session ID')
     .action(
       withErrorHandling(async (opts: { id: string }) => {
-        const result = await apiCall('session/get', { id: opts.id })
+        const result = await serverApiCall('session/get', { id: opts.id })
         output(result, (data) => {
           formatDetail(data as Record<string, unknown>, SESSION_DETAIL_FIELDS)
         })
@@ -107,7 +107,7 @@ export function registerSessionCommands(program: Command): void {
         const params: Record<string, unknown> = { session_id: opts.id }
         if (opts.beforeSeq !== undefined) params.beforeSeq = opts.beforeSeq
         if (opts.limit !== undefined) params.limit = opts.limit
-        const result = await apiCall('session/getMessages', params)
+        const result = await daemonApiCall('daemon/session/messages', params)
         output(result, (data) => {
           const envelope = data as {
             messages: unknown[]
@@ -135,7 +135,7 @@ export function registerSessionCommands(program: Command): void {
     .requiredOption('--id <id>', 'Session ID')
     .action(
       withErrorHandling(async (opts: { id: string }) => {
-        const result = await apiCall('session/interrupt', { session_id: opts.id })
+        const result = await daemonApiCall('daemon/session/interrupt', { session_id: opts.id })
         output(result, (data) => {
           console.log(data)
         })
@@ -149,7 +149,7 @@ export function registerSessionCommands(program: Command): void {
     .requiredOption('--id <id>', 'Session ID')
     .action(
       withErrorHandling(async (opts: { id: string }) => {
-        const result = await apiCall('session/close', { id: opts.id })
+        const result = await serverApiCall('session/close', { id: opts.id })
         output(result, (data) => {
           formatDetail(data as Record<string, unknown>, SESSION_DETAIL_FIELDS)
         })
@@ -163,7 +163,7 @@ export function registerSessionCommands(program: Command): void {
     .requiredOption('--id <id>', 'Session ID')
     .action(
       withErrorHandling(async (opts: { id: string }) => {
-        const result = await apiCall('session/abandon', { id: opts.id })
+        const result = await serverApiCall('session/abandon', { id: opts.id })
         output(result, (data) => {
           formatDetail(data as Record<string, unknown>, SESSION_DETAIL_FIELDS)
         })

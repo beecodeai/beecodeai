@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import type { Command } from 'commander'
-import { apiCall, output, requireAgentId, requireTaskId, withErrorHandling } from '../shared'
+import { output, requireAgentId, requireTaskId, serverApiCall, withErrorHandling } from '../shared'
 
 interface MemoryListState {
   affected_memory_ids?: number[]
@@ -94,7 +94,7 @@ export function registerMemoryCommands(program: Command): void {
     .description('列出当前 Agent 的全部有效和 overflow Memory')
     .action(
       withErrorHandling(async () => {
-        const result = await apiCall('memory/list', {
+        const result = await serverApiCall('memory/list', {
           agent_id: requireAgentId(),
           include_forgotten: false,
         })
@@ -116,7 +116,7 @@ export function registerMemoryCommands(program: Command): void {
         if (contents.length === 0) {
           throw new Error('至少提供一个 --content 或 --content-file')
         }
-        const result = await apiCall('memory/add', {
+        const result = await serverApiCall('memory/add', {
           ...agentMutationParams(),
           contents,
         })
@@ -130,7 +130,7 @@ export function registerMemoryCommands(program: Command): void {
     .requiredOption('--id <ids>', 'Memory ID，可重复或用逗号分隔', collect)
     .action(
       withErrorHandling(async (opts: { id: string[] }) => {
-        const result = await apiCall('memory/reinforce', {
+        const result = await serverApiCall('memory/reinforce', {
           ...agentMutationParams(),
           ids: parseMemoryIds(opts.id),
         })
@@ -147,7 +147,7 @@ export function registerMemoryCommands(program: Command): void {
       withErrorHandling(async (opts: { id: string; content: string }) => {
         const ids = parseMemoryIds(opts.id)
         if (ids.length !== 1) throw new Error('memory edit 一次只能编辑一条 Memory')
-        const result = await apiCall('memory/edit', {
+        const result = await serverApiCall('memory/edit', {
           ...agentMutationParams(),
           id: ids[0],
           content: opts.content,
@@ -162,7 +162,7 @@ export function registerMemoryCommands(program: Command): void {
     .requiredOption('--id <ids>', 'Memory ID，可重复或用逗号分隔', collect)
     .action(
       withErrorHandling(async (opts: { id: string[] }) => {
-        const result = await apiCall('memory/forget', {
+        const result = await serverApiCall('memory/forget', {
           ...agentMutationParams(),
           ids: parseMemoryIds(opts.id),
         })

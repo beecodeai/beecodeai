@@ -28,7 +28,7 @@ import { registerRepoCommands } from './commands/repo'
 import { registerRuntimeCommands } from './commands/runtime'
 import { registerSessionCommands } from './commands/session'
 import { registerTaskCommands } from './commands/task'
-import { registerUploadCommands } from './commands/upload'
+import { registerAttachmentCommands } from './commands/upload'
 import { setGlobalOpts } from './shared'
 
 const program = new Command()
@@ -47,7 +47,7 @@ registerCommentCommands(program)
 registerPullRequestCommands(program)
 registerAgentCommands(program)
 registerSessionCommands(program)
-registerUploadCommands(program)
+registerAttachmentCommands(program)
 registerConfigCommands(program)
 registerCredentialCommands(program)
 registerHeavyCommands(program)

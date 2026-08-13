@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearTestSessionContext, setTestSessionContext } from '../helpers/session-context'
 
-const { apiCall, output } = vi.hoisted(() => ({
-  apiCall: vi.fn(),
+const { serverApiCall, output } = vi.hoisted(() => ({
+  serverApiCall: vi.fn(),
   output: vi.fn(),
 }))
 
 vi.mock('../../src/cli/shared.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/cli/shared.js')>()
-  return { ...actual, apiCall, output }
+  return { ...actual, serverApiCall, output }
 })
 
 import { Command } from 'commander'
@@ -16,7 +16,7 @@ import { registerPullRequestCommands } from '../../src/cli/commands/pr.js'
 
 describe('pr CLI', () => {
   beforeEach(() => {
-    apiCall.mockReset()
+    serverApiCall.mockReset()
     output.mockReset()
     setTestSessionContext({ agentId: 'example', taskId: 'repo_390' })
     process.exitCode = undefined
@@ -35,22 +35,22 @@ describe('pr CLI', () => {
 
   it('views one explicit PR URL without requiring author identity', async () => {
     clearTestSessionContext()
-    apiCall.mockResolvedValue({ title: 'PR' })
+    serverApiCall.mockResolvedValue({ title: 'PR' })
 
     await run(['view', '--url', 'https://github.com/acme/app/pull/12'])
 
-    expect(apiCall).toHaveBeenCalledWith('pull-request/view', {
+    expect(serverApiCall).toHaveBeenCalledWith('pull-request/view', {
       url: 'https://github.com/acme/app/pull/12',
     })
     expect(output).toHaveBeenCalledWith({ title: 'PR' }, expect.any(Function))
   })
 
   it('merges using only identity derived from the current task context', async () => {
-    apiCall.mockResolvedValue({ outcome: 'merged' })
+    serverApiCall.mockResolvedValue({ outcome: 'merged' })
 
     await run(['merge', '--url', 'https://github.com/acme/app/pull/12'])
 
-    expect(apiCall).toHaveBeenCalledWith('pull-request/merge', {
+    expect(serverApiCall).toHaveBeenCalledWith('pull-request/merge', {
       task_id: 'repo_390',
       url: 'https://github.com/acme/app/pull/12',
       author_id: 'example',
@@ -65,7 +65,7 @@ describe('pr CLI', () => {
       outcome: 'not_merged',
       diagnostic: 'branch protection blocked the merge',
     }
-    apiCall.mockResolvedValue(result)
+    serverApiCall.mockResolvedValue(result)
 
     await run(['merge', '--url', 'https://github.com/acme/app/pull/12'])
 

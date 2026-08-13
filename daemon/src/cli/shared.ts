@@ -1,5 +1,5 @@
 /**
- * CLI 共享工具 — apiCall 和 daemon 连接配置
+ * CLI 共享工具 — 固定 Server/Daemon transport 和 daemon service 配置
  */
 
 import { execSync } from 'node:child_process'
@@ -112,16 +112,21 @@ export function requireTaskId(): string {
   return id
 }
 
-/**
- * 调用 daemon API
- *
- * 所有 RPC 走 POST /api/{method}，请求体即参数对象，响应体即裸结果。
- */
-export async function apiCall(
+/** 必须获取当前 Session identity。 */
+export function requireSessionId(): string {
+  const id = getSessionContext()?.sessionId
+  if (!id) {
+    throw new Error('无法确定 Session 上下文：缺少 session context')
+  }
+  return id
+}
+
+async function endpointApiCall(
+  baseUrl: string,
   method: string,
-  params: Record<string, unknown> = {},
+  params: Record<string, unknown>,
 ): Promise<unknown> {
-  const response = await fetch(`${resolveDaemonBaseUrl()}/api/${method}`, {
+  const response = await fetch(`${baseUrl}/api/${method}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
@@ -133,6 +138,22 @@ export async function apiCall(
   }
 
   return response.json()
+}
+
+/** Call a Server-owned RPC. This transport never resolves or retries the Daemon endpoint. */
+export function serverApiCall(
+  method: string,
+  params: Record<string, unknown> = {},
+): Promise<unknown> {
+  return endpointApiCall(resolveServerBaseUrl(), method, params)
+}
+
+/** Call a Daemon-owned RPC. This transport never resolves or retries the Server endpoint. */
+export function daemonApiCall(
+  method: string,
+  params: Record<string, unknown> = {},
+): Promise<unknown> {
+  return endpointApiCall(resolveDaemonBaseUrl(), method, params)
 }
 
 /**
@@ -179,6 +200,7 @@ export function withErrorHandling<T extends (...args: never[]) => Promise<void>>
           code?: string
           status?: number
           max_bytes?: number
+          data?: unknown
         }
         console.error(
           JSON.stringify({
@@ -186,6 +208,7 @@ export function withErrorHandling<T extends (...args: never[]) => Promise<void>>
             message: detail.message ?? String(err),
             status: detail.status,
             max_bytes: detail.max_bytes,
+            data: detail.data,
           }),
         )
       } else {

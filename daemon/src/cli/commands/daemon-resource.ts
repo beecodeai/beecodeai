@@ -9,7 +9,7 @@
 import type { Command } from 'commander'
 import type { DaemonResourceOut } from '../../schemas/wire-outbound/daemon-resource'
 import { formatBps, formatMemBytes, formatTable, truncate } from '../formatter'
-import { apiCall, output, withErrorHandling } from '../shared'
+import { daemonApiCall, output, withErrorHandling } from '../shared'
 
 // ── 列定义 ──────────────────────────────────────────────────────────────────
 
@@ -121,7 +121,7 @@ export function registerDaemonResourceCommand(daemon: Command): void {
     .description('查看 daemon 资源状态（CPU/内存/IO/PIDs/熔断）')
     .action(
       withErrorHandling(async () => {
-        const result = await apiCall('daemon/resource', { include_btrfs: true })
+        const result = await daemonApiCall('daemon/resource', { include_btrfs: true })
         output(result, (data) => {
           humanizeDaemonResource(data as DaemonResourceOut)
         })

@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   supervisorOptions: undefined as unknown,
 }))
 
+vi.mock('../../../src/services/real-bin.js', () => ({ renderGuardWrappers: vi.fn() }))
 vi.mock('../../../src/services/task-paths.js', () => ({
   taskSessionsDir: () => '/sessions/task-a',
   taskSessionWrappersDir: () => '/sessions/task-a/wrappers',
@@ -62,6 +63,7 @@ describe('createRuntimeWorkerSession MiMo routing', () => {
 
   it('provides a mimocode bootstrap config and exposes the real Worker session ID', async () => {
     const worker = await createRuntimeWorkerSession({
+      serverUrl: 'https://server.example.test',
       registry: {
         failWorkerSession: vi.fn(),
         projectWorkerMessages: vi.fn(),
@@ -95,6 +97,7 @@ describe('createRuntimeWorkerSession MiMo routing', () => {
 
   it('provides Qwen provider and resume state through bootstrap', async () => {
     const worker = await createRuntimeWorkerSession({
+      serverUrl: 'https://server.example.test',
       registry: {
         failWorkerSession: vi.fn(),
         projectWorkerMessages: vi.fn(),

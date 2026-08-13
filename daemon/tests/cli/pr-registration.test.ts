@@ -10,6 +10,6 @@ describe('pr CLI registration', () => {
       { encoding: 'utf8' },
     )
 
-    expect(output).toContain('pr                Pull Request 管理')
+    expect(output).toMatch(/^\s*pr\s+Pull Request 管理$/m)
   })
 })

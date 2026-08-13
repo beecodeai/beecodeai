@@ -9,7 +9,7 @@
 
 import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp } from '../formatter'
-import { apiCall, output, withErrorHandling } from '../shared'
+import { output, serverApiCall, withErrorHandling } from '../shared'
 
 const COLLECTION_LIST_COLUMNS = [
   { header: 'ID', key: 'id' },
@@ -40,7 +40,7 @@ export function registerCollectionCommands(program: Command): void {
     .description('列出所有分组')
     .action(
       withErrorHandling(async () => {
-        const result = await apiCall('collection/list')
+        const result = await serverApiCall('collection/list')
         output(result, (data) => {
           formatTable(data as Record<string, unknown>[], COLLECTION_LIST_COLUMNS)
         })
@@ -54,7 +54,7 @@ export function registerCollectionCommands(program: Command): void {
     .requiredOption('--id <id>', 'Collection ID（数字）')
     .action(
       withErrorHandling(async (opts: { id: string }) => {
-        const result = await apiCall('collection/get', { id: parseInt(opts.id, 10) })
+        const result = await serverApiCall('collection/get', { id: parseInt(opts.id, 10) })
         output(result, (data) => {
           formatDetail(data as Record<string, unknown>, COLLECTION_DETAIL_FIELDS)
         })
@@ -76,7 +76,7 @@ export function registerCollectionCommands(program: Command): void {
             .map((s) => s.trim())
             .filter(Boolean)
         }
-        const result = await apiCall('collection/create', params)
+        const result = await serverApiCall('collection/create', params)
         output(result, (data) => {
           formatDetail(data as Record<string, unknown>, COLLECTION_DETAIL_FIELDS)
         })
@@ -103,7 +103,7 @@ export function registerCollectionCommands(program: Command): void {
               .filter(Boolean)
           }
           if (opts.order !== undefined) params.order = parseInt(opts.order, 10)
-          const result = await apiCall('collection/update', params)
+          const result = await serverApiCall('collection/update', params)
           output(result, (data) => {
             formatDetail(data as Record<string, unknown>, COLLECTION_DETAIL_FIELDS)
           })
