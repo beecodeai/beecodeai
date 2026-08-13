@@ -19,7 +19,7 @@ import type { Command } from 'commander'
 import type { CliFileInput } from '../credential-files'
 import { loadCredentialFile, mergeFileSnapshot } from '../credential-files'
 import { formatDetail, formatTable, formatTimestamp, truncate } from '../formatter'
-import { apiCall, output, withErrorHandling } from '../shared'
+import { output, serverApiCall, withErrorHandling } from '../shared'
 
 /** commander 收集重复选项为数组 */
 function collect(value: string, previous: string[]): string[] {
@@ -82,7 +82,7 @@ export function registerCredentialCommands(program: Command): void {
     .description('列出所有 Credential')
     .action(
       withErrorHandling(async () => {
-        const result = await apiCall('credential/list')
+        const result = await serverApiCall('credential/list')
         output(result, (data) => {
           formatTable(data as Record<string, unknown>[], CREDENTIAL_LIST_COLUMNS)
         })
@@ -95,7 +95,7 @@ export function registerCredentialCommands(program: Command): void {
     .requiredOption('--id <slug>', 'Credential ID')
     .action(
       withErrorHandling(async (opts: { id: string }) => {
-        const result = await apiCall('credential/get', { id: opts.id })
+        const result = await serverApiCall('credential/get', { id: opts.id })
         output(result, (data) => {
           formatCredentialDetail(data as Record<string, unknown>, true)
         })
@@ -136,7 +136,7 @@ export function registerCredentialCommands(program: Command): void {
               content_encoding: f.contentEncoding,
             }))
           }
-          const result = await apiCall('credential/create', params)
+          const result = await serverApiCall('credential/create', params)
           output(result, (data) => {
             formatCredentialDetail(data as Record<string, unknown>, false)
           })
@@ -179,7 +179,7 @@ export function registerCredentialCommands(program: Command): void {
             (opts.file && opts.file.length > 0) ||
             (opts.deleteFile && opts.deleteFile.length > 0)
           ) {
-            const existing = (await apiCall('credential/get', { id: opts.id })) as {
+            const existing = (await serverApiCall('credential/get', { id: opts.id })) as {
               files?: Array<{
                 name: string
                 content: string
@@ -199,7 +199,7 @@ export function registerCredentialCommands(program: Command): void {
             throw new Error('请至少指定一个要更新的字段')
           }
 
-          const result = await apiCall('credential/update', params)
+          const result = await serverApiCall('credential/update', params)
           output(result, (data) => {
             formatCredentialDetail(data as Record<string, unknown>, false)
           })

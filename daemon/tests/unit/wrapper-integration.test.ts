@@ -135,7 +135,7 @@ describe('session beecodeai wrapper', () => {
     const renderedDir = join(dir, 'wrappers')
     writeFileSync(
       realCli,
-      '#!/bin/bash\nprintf "%s\\n" "$BEECODEAI_DAEMON_URL|$BEECODEAI_AGENT_ID|$BEECODEAI_TASK_ID|$*"\n',
+      '#!/bin/bash\nprintf "%s\\n" "$BEECODEAI_SERVER_URL|$BEECODEAI_DAEMON_URL|$BEECODEAI_SESSION_ID|$BEECODEAI_AGENT_ID|$BEECODEAI_TASK_ID|$*"\n',
       { mode: 0o755 },
     )
     try {
@@ -144,13 +144,17 @@ describe('session beecodeai wrapper', () => {
         pathEnv: process.env.PATH,
         cliContext: {
           executable: realCli,
-          daemonBaseUrl: 'http://127.0.0.1:9689',
+          serverUrl: 'https://server.example.test',
+          daemonUrl: 'http://127.0.0.1:9689',
+          sessionId: 'session-context-a',
           agentId: "agent'quoted",
           taskId: 'task with spaces',
         },
       })
       const env = { ...process.env }
+      delete env.BEECODEAI_SERVER_URL
       delete env.BEECODEAI_DAEMON_URL
+      delete env.BEECODEAI_SESSION_ID
       delete env.BEECODEAI_AGENT_ID
       delete env.BEECODEAI_TASK_ID
       const result = spawnSync(join(renderedDir, 'beecodeai'), ['comment', 'list', '--json'], {
@@ -159,16 +163,38 @@ describe('session beecodeai wrapper', () => {
       })
 
       expect(result.status).toBe(0)
-      const [daemonUrl, agentId, taskId, argv] = result.stdout.trim().split('|')
-      expect({ daemonUrl, agentId, taskId }).toEqual({ daemonUrl: '', agentId: '', taskId: '' })
+      const [serverUrl, daemonUrl, sessionId, agentId, taskId, argv] = result.stdout
+        .trim()
+        .split('|')
+      expect({ serverUrl, daemonUrl, sessionId, agentId, taskId }).toEqual({
+        serverUrl: '',
+        daemonUrl: '',
+        sessionId: '',
+        agentId: '',
+        taskId: '',
+      })
       const match = argv.match(/^--session-context ([A-Za-z0-9_-]+) comment list --json$/)
       expect(match).not.toBeNull()
       expect(JSON.parse(Buffer.from(match![1], 'base64url').toString('utf8'))).toEqual({
+        serverUrl: 'https://server.example.test',
         daemonUrl: 'http://127.0.0.1:9689',
+        sessionId: 'session-context-a',
         agentId: "agent'quoted",
         taskId: 'task with spaces',
       })
+      const rendered = readFileSync(join(renderedDir, 'beecodeai'), 'utf8')
+      for (const plaintext of [
+        'https://server.example.test',
+        'http://127.0.0.1:9689',
+        'session-context-a',
+        "agent'quoted",
+        'task with spaces',
+      ]) {
+        expect(rendered).not.toContain(plaintext)
+      }
+      expect(env).not.toHaveProperty('BEECODEAI_SERVER_URL')
       expect(env).not.toHaveProperty('BEECODEAI_DAEMON_URL')
+      expect(env).not.toHaveProperty('BEECODEAI_SESSION_ID')
       expect(env).not.toHaveProperty('BEECODEAI_AGENT_ID')
       expect(env).not.toHaveProperty('BEECODEAI_TASK_ID')
     } finally {
@@ -196,13 +222,17 @@ exec "$@"
         pathEnv: process.env.PATH,
         cliContext: {
           executable: realCli,
-          daemonBaseUrl: 'http://127.0.0.1:9689',
+          serverUrl: 'https://server-heavy.example.test',
+          daemonUrl: 'http://127.0.0.1:9689',
+          sessionId: 'session-heavy',
           agentId: 'agent-heavy',
           taskId: 'task-heavy',
         },
       })
       const env = { ...process.env }
+      delete env.BEECODEAI_SERVER_URL
       delete env.BEECODEAI_DAEMON_URL
+      delete env.BEECODEAI_SESSION_ID
       delete env.BEECODEAI_AGENT_ID
       delete env.BEECODEAI_TASK_ID
       const result = spawnSync(
@@ -211,13 +241,13 @@ exec "$@"
           'heavy-child',
           '/bin/bash',
           '-c',
-          `printf "%s|%s|%s" "\${BEECODEAI_DAEMON_URL-}" "\${BEECODEAI_AGENT_ID-}" "\${BEECODEAI_TASK_ID-}"`,
+          `printf "%s|%s|%s|%s|%s" "\${BEECODEAI_SERVER_URL-}" "\${BEECODEAI_DAEMON_URL-}" "\${BEECODEAI_SESSION_ID-}" "\${BEECODEAI_AGENT_ID-}" "\${BEECODEAI_TASK_ID-}"`,
         ],
         { encoding: 'utf8', env },
       )
 
       expect(result.status).toBe(0)
-      expect(result.stdout).toBe('||')
+      expect(result.stdout).toBe('||||')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -232,14 +262,14 @@ exec "$@"
     writeFileSync(
       realCli,
       `#!/bin/bash
-printf '%s|%s|%s|%s\n' "$BEECODEAI_DAEMON_URL" "$BEECODEAI_AGENT_ID" "$BEECODEAI_TASK_ID" "$*" > ${JSON.stringify(trace)}
+printf '%s|%s|%s|%s|%s|%s\n' "$BEECODEAI_SERVER_URL" "$BEECODEAI_DAEMON_URL" "$BEECODEAI_SESSION_ID" "$BEECODEAI_AGENT_ID" "$BEECODEAI_TASK_ID" "$*" > ${JSON.stringify(trace)}
 printf '%s\n' ${JSON.stringify(realGit)}
 `,
       { mode: 0o755 },
     )
     writeFileSync(
       realGit,
-      '#!/bin/bash\nprintf "%s|%s|%s|%s\n" "$BEECODEAI_DAEMON_URL" "$BEECODEAI_AGENT_ID" "$BEECODEAI_TASK_ID" "$*"\n',
+      '#!/bin/bash\nprintf "%s|%s|%s|%s|%s|%s\n" "$BEECODEAI_SERVER_URL" "$BEECODEAI_DAEMON_URL" "$BEECODEAI_SESSION_ID" "$BEECODEAI_AGENT_ID" "$BEECODEAI_TASK_ID" "$*"\n',
       { mode: 0o755 },
     )
 
@@ -249,13 +279,17 @@ printf '%s\n' ${JSON.stringify(realGit)}
         pathEnv: [dir, process.env.PATH ?? ''].join(delimiter),
         cliContext: {
           executable: realCli,
-          daemonBaseUrl: 'http://127.0.0.1:9689',
+          serverUrl: 'https://server-guard.example.test',
+          daemonUrl: 'http://127.0.0.1:9689',
+          sessionId: 'session-a',
           agentId: 'agent-a',
           taskId: 'task-a',
         },
       })
       const env = { ...process.env, PATH: [renderedDir, process.env.PATH ?? ''].join(delimiter) }
+      delete env.BEECODEAI_SERVER_URL
       delete env.BEECODEAI_DAEMON_URL
+      delete env.BEECODEAI_SESSION_ID
       delete env.BEECODEAI_AGENT_ID
       delete env.BEECODEAI_TASK_ID
       const result = spawnSync(join(renderedDir, 'git'), ['push', 'origin', 'main'], {
@@ -264,18 +298,28 @@ printf '%s\n' ${JSON.stringify(realGit)}
       })
 
       expect(result.status).toBe(0)
-      const [daemonUrl, agentId, taskId, argv] = readFileSync(trace, 'utf8').trim().split('|')
-      expect({ daemonUrl, agentId, taskId }).toEqual({ daemonUrl: '', agentId: '', taskId: '' })
+      const [serverUrl, daemonUrl, sessionId, agentId, taskId, argv] = readFileSync(trace, 'utf8')
+        .trim()
+        .split('|')
+      expect({ serverUrl, daemonUrl, sessionId, agentId, taskId }).toEqual({
+        serverUrl: '',
+        daemonUrl: '',
+        sessionId: '',
+        agentId: '',
+        taskId: '',
+      })
       const match = argv.match(
         /^--session-context ([A-Za-z0-9_-]+) internal guard git -- push origin main$/,
       )
       expect(match).not.toBeNull()
       expect(JSON.parse(Buffer.from(match![1], 'base64url').toString('utf8'))).toEqual({
+        serverUrl: 'https://server-guard.example.test',
         daemonUrl: 'http://127.0.0.1:9689',
+        sessionId: 'session-a',
         agentId: 'agent-a',
         taskId: 'task-a',
       })
-      expect(result.stdout.trim()).toBe('|||push origin main')
+      expect(result.stdout.trim()).toBe('|||||push origin main')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

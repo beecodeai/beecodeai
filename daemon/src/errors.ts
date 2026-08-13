@@ -6,7 +6,7 @@
  * - SessionDead 语义收窄：仅用于 RPC 路径（sendPrompt/interrupt 等给已 dead session）；
  *   WS 路径下，session dead 通过 SessionTerminated{reason:'dead'} 事件 + SessionNotFound 控制帧应答处理。
  *
- * 详细映射见 docs/wire-protocol-v4.2.md。
+ * HTTP/SSE transport maps these stable RPC codes to status-specific responses.
  */
 
 /** 通用错误 */
@@ -38,6 +38,9 @@ export const ErrorCode = {
   CredentialNotFound: 'CredentialNotFound',
   CredentialExists: 'CredentialExists',
   SessionNotFound: 'SessionNotFound',
+  MessageStoreNotFound: 'MessageStoreNotFound',
+  OutcomeUnknown: 'OutcomeUnknown',
+  SessionUnavailable: 'SessionUnavailable',
   SessionAlreadyOpened: 'SessionAlreadyOpened',
   SessionNotOpened: 'SessionNotOpened',
   SessionCompleted: 'SessionCompleted',
@@ -113,6 +116,9 @@ const ERROR_CODE_TO_HTTP_STATUS: Record<ErrorCodeValue, number> = {
   StageNotFound: 404,
   CredentialNotFound: 404,
   SessionNotFound: 404,
+  MessageStoreNotFound: 404,
+  OutcomeUnknown: 504,
+  SessionUnavailable: 409,
   QueryNotFound: 404,
   CallbackNotFound: 404,
   StreamNotFound: 404,

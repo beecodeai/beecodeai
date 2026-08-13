@@ -27,13 +27,11 @@ const emptyReport = {
 }
 
 describe('usage/generate handler', () => {
-  it('loads attribution metadata and generates the requested report', async () => {
+  it('uses only local Session attribution and does not read center Task or Agent tables', async () => {
     const generateReport = vi.fn(async () => emptyReport)
     const handler = createUsageGenerateHandler({
       getDatabase: () => ({}) as never,
       listSessions: () => [{ id: 'session-1' }] as never,
-      listTasks: () => [{ id: 'task-1' }] as never,
-      listAgents: () => [{ id: 'agent-1' }] as never,
       generateReport: generateReport as never,
       runCommand: vi.fn() as never,
     })
@@ -43,8 +41,8 @@ describe('usage/generate handler', () => {
       { days: 14, timezone: 'Asia/Shanghai' },
       expect.objectContaining({
         sessions: [{ id: 'session-1' }],
-        tasks: [{ id: 'task-1' }],
-        agents: [{ id: 'agent-1' }],
+        tasks: [],
+        agents: [],
       }),
     )
   })
@@ -54,8 +52,6 @@ describe('usage/generate handler', () => {
     const handler = createUsageGenerateHandler({
       getDatabase: () => ({}) as never,
       listSessions: vi.fn() as never,
-      listTasks: vi.fn() as never,
-      listAgents: vi.fn() as never,
       generateReport: generateReport as never,
       runCommand: vi.fn() as never,
     })
@@ -73,8 +69,6 @@ describe('usage/generate handler', () => {
     const handler = createUsageGenerateHandler({
       getDatabase: () => ({}) as never,
       listSessions: () => [] as never,
-      listTasks: () => [] as never,
-      listAgents: () => [] as never,
       generateReport: generateReport as never,
       runCommand: vi.fn() as never,
     })
@@ -99,8 +93,6 @@ describe('usage/generate handler', () => {
     const handler = createUsageGenerateHandler({
       getDatabase: () => ({}) as never,
       listSessions: () => [] as never,
-      listTasks: () => [] as never,
-      listAgents: () => [] as never,
       generateReport: generateReport as never,
       runCommand: vi.fn() as never,
     })

@@ -2,13 +2,12 @@
  * Hono fetch handler ↔ Node http handler 适配
  *
  * 将 Hono 的 Web Fetch `app.fetch(Request)` 转换为兼容 node:http 的 (req, res) 形式，
- * 以便挂载到 `http.createServer(handler)` 并复用同一端口给 WebSocket 升级。
+ * 以便挂载到 `http.createServer(handler)` 作为 Node HTTP listener。
  */
 
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Hono } from 'hono'
-import { handleStreamUpload } from './handlers/upload'
 
 export const MAX_BODY_BYTES = 10 * 1024 * 1024
 
@@ -50,10 +49,6 @@ export function toNodeHandler(
     const requestId = resolveRequestId(req)
     try {
       const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`)
-      if (req.method === 'POST' && url.pathname === '/api/upload') {
-        await handleStreamUpload(req, res, requestId)
-        return
-      }
       const headers = new Headers()
       for (const [k, v] of Object.entries(req.headers)) {
         if (Array.isArray(v)) for (const item of v) headers.append(k, item)
@@ -83,7 +78,16 @@ export function toNodeHandler(
         if (chunks.length > 0) body = Buffer.concat(chunks)
       }
 
-      const request = new Request(url.toString(), { method, headers, body })
+      const abort = new AbortController()
+      const abortRequest = () => abort.abort()
+      req.once('aborted', abortRequest)
+      res.once('close', abortRequest)
+      const request = new Request(url.toString(), {
+        method,
+        headers,
+        body,
+        signal: abort.signal,
+      })
       const response = await app.fetch(request)
 
       const respHeaders: Record<string, string> = {}
@@ -91,12 +95,49 @@ export function toNodeHandler(
         respHeaders[k] = v
       })
       res.writeHead(response.status, respHeaders)
-      if (response.body) {
-        const buf = Buffer.from(await response.arrayBuffer())
-        res.end(buf)
-      } else {
+      res.flushHeaders()
+      if (!response.body) {
         res.end()
+        return
       }
+      const reader = response.body.getReader()
+      const aborted = new Promise<{ aborted: true }>((resolve) => {
+        if (abort.signal.aborted) resolve({ aborted: true })
+        else
+          abort.signal.addEventListener('abort', () => resolve({ aborted: true }), { once: true })
+      })
+      try {
+        while (!abort.signal.aborted) {
+          const result = await Promise.race([reader.read(), aborted])
+          if ('aborted' in result || result.done) break
+          if (!res.write(Buffer.from(result.value))) {
+            const drained = await new Promise<boolean>((resolve) => {
+              let settled = false
+              const onDrain = () => finish(true)
+              const onAbort = () => finish(false)
+              const finish = (value: boolean) => {
+                if (settled) return
+                settled = true
+                res.off('drain', onDrain)
+                abort.signal.removeEventListener('abort', onAbort)
+                resolve(value)
+              }
+              res.once('drain', onDrain)
+              abort.signal.addEventListener('abort', onAbort, { once: true })
+              if (abort.signal.aborted) finish(false)
+            })
+            if (!drained) break
+          }
+        }
+      } catch (error) {
+        console.error(`[http-bridge] rid=${requestId} response stream failed:`, error)
+        abort.abort()
+        if (!res.destroyed) res.destroy()
+      } finally {
+        if (abort.signal.aborted) await reader.cancel().catch(() => undefined)
+        else reader.releaseLock()
+      }
+      if (!res.writableEnded && !res.destroyed) res.end()
     } catch (err) {
       if (err instanceof BadRequestError) {
         writeErrorResponse(res, 400, 'ParseError', err.message, requestId)

@@ -370,7 +370,7 @@ describe('managed Runtime Worker HTTP server', () => {
       return null
     })
     registry.registerPlaceholder('s1')
-    registry.attachTurnQueue('s1', [])
+    registry.attachTurnQueue('s1')
     registry.openWorkerSession({
       sessionId: 's1',
       taskId: 't1',
@@ -450,7 +450,7 @@ describe('managed Runtime Worker HTTP server', () => {
       client.request(path, body),
     )
     registry.registerPlaceholder('s1')
-    registry.attachTurnQueue('s1', [])
+    registry.attachTurnQueue('s1')
     registry.openWorkerSession({
       sessionId: 's1',
       taskId: 't1',

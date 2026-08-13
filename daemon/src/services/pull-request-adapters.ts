@@ -36,11 +36,11 @@ const CLI_MAX_OUTPUT_BYTES = 1_000_000
 export async function runPullRequestCommand(
   tool: PullRequestCliTool,
   args: string[],
-  options?: { env?: NodeJS.ProcessEnv },
+  options?: { env?: NodeJS.ProcessEnv; cwd?: string },
 ): Promise<PullRequestCommandResult> {
   try {
     const result = await runLoginShellProcess({
-      cwd: process.cwd(),
+      cwd: options?.cwd ?? process.cwd(),
       executable: tool,
       args,
       timeoutMs: CLI_TIMEOUT_MS,

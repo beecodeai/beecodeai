@@ -109,27 +109,6 @@ describe('SessionRegistry (Route S)', () => {
     expect(registry.activeCount).toBe(1)
   })
 
-  it('enqueue pushes TaskEvent to turnQueue (session exists)', async () => {
-    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
-    registry.openSession({
-      sessionId: 's1',
-      runtimeSession: makeMockRuntimeSession(),
-    })
-    const event = {
-      id: 1,
-      task_id: 'i1',
-      type: 'comment',
-      author_id: 'boss',
-      author_type: 'human',
-      created_at: Date.now(),
-      content: 'hello',
-    } as never
-    registry.enqueue('s1', event)
-    const entry = registry.get('s1')!
-    const drained = await entry.turnQueue.drainAll()
-    expect(drained).toHaveLength(1)
-  })
-
   it('onStatusChange 在新 session 路径创建 entry 时被调用（恢复场景）', () => {
     const onStatusChange = vi.fn()
     const registry = new SessionRegistry({ idleTimeoutMs: 0, onStatusChange })
@@ -165,11 +144,6 @@ describe('SessionRegistry (Route S)', () => {
     const entry = registry.get('s1')!
     expect(entry.status).toBe('turn-running')
     expect(entry.lastTurnAt).toBeDefined()
-  })
-
-  it('enqueue is a no-op for unknown session', () => {
-    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
-    registry.enqueue('unknown', { id: 1 } as never)
   })
 
   it('close appends SessionTerminated{closed} and removes entry', async () => {
@@ -215,6 +189,24 @@ describe('SessionRegistry (Route S)', () => {
       's1',
       expect.objectContaining({ closeCause: 'task_lifecycle' }),
     )
+  })
+
+  it('retries a failed Runtime close while retaining the registered entry', async () => {
+    const close = vi
+      .fn<() => Promise<void>>()
+      .mockRejectedValueOnce(new Error('close transport failed'))
+      .mockResolvedValueOnce(undefined)
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    registry.openSession({
+      sessionId: 's1',
+      runtimeSession: makeMockRuntimeSession({ close }),
+    })
+
+    await expect(registry.close('s1')).rejects.toThrow('close transport failed')
+    expect(registry.get('s1')).toBeDefined()
+    await expect(registry.close('s1')).resolves.toBeUndefined()
+    expect(close).toHaveBeenCalledTimes(2)
+    expect(registry.get('s1')).toBeUndefined()
   })
 
   it('close on unknown session is a no-op', async () => {
@@ -614,57 +606,6 @@ describe('SessionRegistry (Route S)', () => {
     expect(() => registry.registerPlaceholder('s1')).toThrow('Session already exists')
   })
 
-  it('enqueue skips when turnQueue is null (preparing status)', () => {
-    const registry = new SessionRegistry()
-    registry.registerPlaceholder('s1')
-    registry.enqueue('s1', {
-      id: 1,
-      task_id: 'i1',
-      type: 'comment',
-      author_id: 'u1',
-      author_type: 'human',
-      created_at: Date.now(),
-      content: 'test',
-    })
-    expect(registry.get('s1')).toBeDefined()
-    expect(registry.get('s1')!.status).toBe('preparing')
-  })
-
-  it('enqueue allows opening + turnQueue attached', async () => {
-    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
-    registry.registerPlaceholder('s1')
-    registry.attachTurnQueue('s1', [])
-    registry.get('s1')!.status = 'opening'
-    registry.enqueue('s1', {
-      id: 1,
-      task_id: 'i1',
-      type: 'comment',
-      author_id: 'u1',
-      author_type: 'human',
-      created_at: Date.now(),
-      content: 'test',
-    })
-    const drained = await registry.get('s1')!.turnQueue.drainAll()
-    expect(drained).toHaveLength(1)
-  })
-
-  it('enqueue skips when turnQueue is closed', () => {
-    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
-    registry.registerPlaceholder('s1')
-    registry.attachTurnQueue('s1', [])
-    registry.get('s1')!.turnQueue.close()
-    registry.enqueue('s1', {
-      id: 1,
-      task_id: 'i1',
-      type: 'comment',
-      author_id: 'u1',
-      author_type: 'human',
-      created_at: Date.now(),
-      content: 'test',
-    })
-    // 静默跳过，不抛错
-  })
-
   it('close works on preparing entry', async () => {
     const registry = new SessionRegistry()
     registry.registerPlaceholder('s1')
@@ -682,7 +623,7 @@ describe('SessionRegistry (Route S)', () => {
   it('openSession reuses preparing entry', () => {
     const registry = new SessionRegistry()
     const placeholder = registry.registerPlaceholder('s1')
-    registry.attachTurnQueue('s1', [])
+    registry.attachTurnQueue('s1')
     const entry = registry.openSession({
       sessionId: 's1',
       agentId: 'a1',
@@ -700,7 +641,7 @@ describe('SessionRegistry (Route S)', () => {
   it('openSession with preparing entry does not create new buffer', () => {
     const registry = new SessionRegistry()
     const placeholder = registry.registerPlaceholder('s1')
-    registry.attachTurnQueue('s1', [])
+    registry.attachTurnQueue('s1')
     const bufferBefore = placeholder.buffer
     const entry = registry.openSession({
       sessionId: 's1',
@@ -711,54 +652,32 @@ describe('SessionRegistry (Route S)', () => {
 })
 
 describe('attachTurnQueue (turnQueue 生命周期收口)', () => {
-  it('创建并挂载 turnQueue 到 preparing entry，initialEvents 已入队', async () => {
+  it('创建并挂载空 turnQueue；Task Event 只能由 catch-up admission pushBatch', async () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     registry.registerPlaceholder('s1')
-    const events = [
-      {
-        id: 1,
-        task_id: 'i1',
-        type: 'comment',
-        author_id: 'u',
-        author_type: 'human',
-        created_at: 1,
-        content: 'a',
-      },
-      {
-        id: 2,
-        task_id: 'i1',
-        type: 'comment',
-        author_id: 'u',
-        author_type: 'human',
-        created_at: 2,
-        content: 'b',
-      },
-    ] as never
-    const q = registry.attachTurnQueue('s1', events)
+    const q = registry.attachTurnQueue('s1')
     expect(q).toBeDefined()
     expect(registry.get('s1')!.turnQueue).toBe(q)
-    const drained = await q.drainAll()
-    expect(drained).toHaveLength(2)
-    expect(drained[0].event.id).toBe(1)
-    expect(drained[1].event.id).toBe(2)
+    q.close()
+    await expect(q.drainAll()).resolves.toEqual([])
   })
 
   it('entry 不存在时抛错', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
-    expect(() => registry.attachTurnQueue('unknown', [])).toThrow(/not found/i)
+    expect(() => registry.attachTurnQueue('unknown')).toThrow(/not found/i)
   })
 
   it('turnQueue 已挂载时抛错（防重复挂载）', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     registry.registerPlaceholder('s1')
-    registry.attachTurnQueue('s1', [])
-    expect(() => registry.attachTurnQueue('s1', [])).toThrow(/already attached/i)
+    registry.attachTurnQueue('s1')
+    expect(() => registry.attachTurnQueue('s1')).toThrow(/already attached/i)
   })
 
   it('挂载后 entry 仍为 preparing 状态（attach 不改变 status）', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     registry.registerPlaceholder('s1')
-    registry.attachTurnQueue('s1', [])
+    registry.attachTurnQueue('s1')
     expect(registry.get('s1')!.status).toBe('preparing')
   })
 })
@@ -778,7 +697,7 @@ describe('openSession 强制 attach 收口（防延迟挂载回归）', () => {
   it('复用 preparing entry 且已 attach turnQueue → 正常 openSession', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     registry.registerPlaceholder('s1')
-    registry.attachTurnQueue('s1', [])
+    registry.attachTurnQueue('s1')
     const entry = registry.openSession({
       sessionId: 's1',
       runtimeSession: makeMockRuntimeSession(),
@@ -787,27 +706,15 @@ describe('openSession 强制 attach 收口（防延迟挂载回归）', () => {
     expect(entry.turnQueue).toBeDefined()
   })
 
-  it('新建路径（无 placeholder）内部自动 attach，initialEvents 已入队', async () => {
+  it('新建路径内部只自动 attach 空队列', async () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     const entry = registry.openSession({
       sessionId: 's1',
       runtimeSession: makeMockRuntimeSession(),
-      initialEvents: [
-        {
-          id: 1,
-          task_id: 'i1',
-          type: 'comment',
-          author_id: 'u',
-          author_type: 'human',
-          created_at: 1,
-          content: 'a',
-        } as never,
-      ],
     })
     expect(entry.status).toBe('idle')
-    expect(entry.turnQueue).toBeDefined()
-    const drained = await entry.turnQueue.drainAll()
-    expect(drained).toHaveLength(1)
+    entry.turnQueue.close()
+    await expect(entry.turnQueue.drainAll()).resolves.toEqual([])
   })
 })
 
@@ -815,7 +722,7 @@ describe('discardOpeningSession', () => {
   it('removes a failed pre-runtime placeholder so resume replacement can create a fresh session', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     registry.registerPlaceholder('stale')
-    registry.attachTurnQueue('stale', [])
+    registry.attachTurnQueue('stale')
 
     registry.discardOpeningSession('stale')
 

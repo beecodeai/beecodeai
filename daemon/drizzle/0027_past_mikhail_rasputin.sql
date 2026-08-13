@@ -1,1 +1,0 @@
-ALTER TABLE `sessions` ADD `ended_reason` text;

@@ -206,7 +206,9 @@ export function resolveRealBin(
  */
 export interface SessionCliContext {
   executable: string
-  daemonBaseUrl: string
+  serverUrl: string
+  daemonUrl: string
+  sessionId: string
   agentId: string
   taskId: string
 }
@@ -243,7 +245,9 @@ export function renderGuardWrappers(opts: {
 
 function renderBeecodeaiWrapper(dir: string, context: SessionCliContext): void {
   const encoded = encodeSessionContext({
-    daemonUrl: context.daemonBaseUrl,
+    serverUrl: context.serverUrl,
+    daemonUrl: context.daemonUrl,
+    sessionId: context.sessionId,
     agentId: context.agentId,
     taskId: context.taskId,
   })

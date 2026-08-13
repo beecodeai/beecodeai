@@ -1,0 +1,86 @@
+import { randomUUID } from 'node:crypto'
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  fsyncSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { join } from 'node:path'
+import type { CredentialMaterialization } from './server-client'
+import type { EnsureSessionRequest } from './session-manager'
+
+function safeComponent(value: string): string {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/.test(value))
+    throw new Error('Invalid credential materialization identifier')
+  return value
+}
+
+function ensureDirectory(path: string, recursive = false): void {
+  if (!existsSync(path)) mkdirSync(path, { recursive, mode: 0o700 })
+  const stat = lstatSync(path)
+  if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error('Invalid credential directory')
+  if (process.getuid && stat.uid !== process.getuid()) throw new Error('Invalid credential owner')
+  if (process.getgid && stat.gid !== process.getgid()) throw new Error('Invalid credential group')
+  chmodSync(path, 0o700)
+}
+
+function writeAtomic(directory: string, name: string, content: Buffer): void {
+  const temp = join(directory, `.tmp-${randomUUID()}`)
+  const target = join(directory, name)
+  if (existsSync(target)) {
+    const targetStat = lstatSync(target)
+    if (targetStat.isSymbolicLink() || !targetStat.isFile())
+      throw new Error('Invalid credential file target')
+  }
+  let fd: number | undefined
+  try {
+    fd = openSync(temp, 'wx', 0o600)
+    writeFileSync(fd, content)
+    fsyncSync(fd)
+    closeSync(fd)
+    fd = undefined
+    renameSync(temp, target)
+    chmodSync(target, 0o600)
+  } catch (error) {
+    if (fd !== undefined) closeSync(fd)
+    rmSync(temp, { force: true })
+    throw error
+  }
+}
+
+export class SessionCredentialWriter {
+  constructor(private readonly root: string) {}
+
+  async materialize(
+    request: EnsureSessionRequest,
+    credential: CredentialMaterialization,
+    signal: AbortSignal,
+  ): Promise<void> {
+    if (signal.aborted) throw new DOMException('Session preparation aborted', 'AbortError')
+    ensureDirectory(this.root, true)
+    const sessionRoot = join(this.root, safeComponent(request.session_id))
+    ensureDirectory(sessionRoot)
+    const credentialRoot = join(sessionRoot, safeComponent(credential.credential_id))
+    ensureDirectory(credentialRoot)
+    writeAtomic(credentialRoot, 'env', Buffer.from(credential.env_text, 'utf8'))
+    for (const file of credential.files) {
+      if (signal.aborted) throw new DOMException('Session preparation aborted', 'AbortError')
+      const content =
+        file.content_encoding === 'base64'
+          ? Buffer.from(file.content, 'base64')
+          : Buffer.from(file.content, 'utf8')
+      writeAtomic(credentialRoot, file.name, content)
+    }
+  }
+
+  async rollback(sessionId: string): Promise<void> {
+    ensureDirectory(this.root, true)
+    rmSync(join(this.root, safeComponent(sessionId)), { recursive: true, force: true })
+  }
+}

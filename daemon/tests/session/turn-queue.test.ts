@@ -97,3 +97,18 @@ describe('TurnQueue', () => {
     expect(q.isClosed()).toBe(true)
   })
 })
+
+describe('TurnQueue atomic batch admission', () => {
+  it('publishes an entire batch before waking the consumer', async () => {
+    const queue = new TurnQueue<number>()
+    const drained = queue.drainAll()
+    queue.pushBatch([1, 2, 3])
+    await expect(drained).resolves.toEqual([1, 2, 3])
+  })
+
+  it('does not mutate a closed queue when batch admission fails', () => {
+    const queue = new TurnQueue<number>()
+    queue.close()
+    expect(() => queue.pushBatch([1, 2])).toThrow('TurnQueue is closed')
+  })
+})

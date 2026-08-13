@@ -35,11 +35,6 @@ export function isProductionPath(p: string): boolean {
 // ─── 运行时参数 ────────────────────────────────────────────────────
 
 const DEFAULT_IDLE_TIMEOUT_MS = 24 * 60 * 60_000
-const DEFAULT_RECURRING_SCHEDULER_INTERVAL_MS = 30_000
-const DEFAULT_AUTO_FOLLOW_UP_INTERVAL_MS = 15 * 60_000
-const DEFAULT_AUTO_FOLLOW_UP_SCHEDULER_INTERVAL_MS = 30_000
-const DEFAULT_UPLOAD_MAX_BYTES = 200 * 1024 * 1024
-const DEFAULT_UPLOAD_TTL_MS = 24 * 60 * 60_000
 const DEFAULT_UPLOAD_TIMEOUT_MS = 10 * 60 * 1000
 
 /** 读取整数环境变量；非整数或 < min 时回退 fallback */
@@ -105,16 +100,6 @@ export function getBeecodeaiDir(): string {
   return join(homedir(), `.beecodeai${getEnvSuffix()}`)
 }
 
-/** 单个附件最大字节数；默认 200 MiB。 */
-export function getUploadMaxBytes(): number {
-  return readInt('BEECODEAI_UPLOAD_MAX_BYTES', DEFAULT_UPLOAD_MAX_BYTES, 1)
-}
-
-/** 未被任务正文或评论引用的附件保留期；0 表示禁用回收。 */
-export function getUploadTtlMs(): number {
-  return readInt('BEECODEAI_UPLOAD_TTL_MS', DEFAULT_UPLOAD_TTL_MS, 0)
-}
-
 /** 附件上传客户端超时；默认 10 分钟。 */
 export function getUploadTimeoutMs(): number {
   return readInt('BEECODEAI_UPLOAD_TIMEOUT_MS', DEFAULT_UPLOAD_TIMEOUT_MS, 1)
@@ -125,60 +110,6 @@ export function getUploadTimeoutMs(): number {
 /** idle 自动关闭超时（ms）；默认 24h，可为 0（禁用 idle TTL） */
 export function getIdleTimeoutMs(): number {
   return readInt('BEECODEAI_IDLE_TIMEOUT_MS', DEFAULT_IDLE_TIMEOUT_MS, 0)
-}
-
-/**
- * 是否启用重复任务调度器。
- *
- * 默认关闭（值未设置或非 '1'/'true' 时返回 false）。
- * 等功能稳定后再通过环境变量开启。
- */
-export function isRecurringSchedulerEnabled(): boolean {
-  const raw = process.env.BEECODEAI_RECURRING_SCHEDULER_ENABLED
-  return raw === '1' || raw === 'true'
-}
-
-/** 调度器扫描间隔（ms）；默认 30 秒，最小 1 */
-export function getRecurringSchedulerIntervalMs(): number {
-  return readInt(
-    'BEECODEAI_RECURRING_SCHEDULER_INTERVAL_MS',
-    DEFAULT_RECURRING_SCHEDULER_INTERVAL_MS,
-    1,
-  )
-}
-
-export function getAutoFollowUpIntervalMs(): number {
-  return readInt('BEECODEAI_AUTO_FOLLOW_UP_INTERVAL_MS', DEFAULT_AUTO_FOLLOW_UP_INTERVAL_MS, 1)
-}
-
-export function getAutoFollowUpSchedulerIntervalMs(): number {
-  return readInt(
-    'BEECODEAI_AUTO_FOLLOW_UP_SCHEDULER_INTERVAL_MS',
-    DEFAULT_AUTO_FOLLOW_UP_SCHEDULER_INTERVAL_MS,
-    1,
-  )
-}
-
-// ─── Task 数据 TTL 清理 ──────────────────────────────────────────
-
-const DEFAULT_TASK_DATA_TTL_MS = 3 * 24 * 60 * 60_000
-const DEFAULT_TASK_DATA_CLEANUP_INTERVAL_MS = 60 * 60_000
-
-/**
- * closed task 数据（tasks/{taskId} 下 workdirs/credentials/sessions）的保留时长（ms）。
- * 默认 3 天。特殊值 0 表示禁用清理（与 idle timeout 一致），避免误配一键清库。
- */
-export function getTaskDataTtlMs(): number {
-  return readInt('BEECODEAI_TASK_DATA_TTL_MS', DEFAULT_TASK_DATA_TTL_MS, 0)
-}
-
-/** TTL 清理器扫描间隔（ms）；默认 1 小时，最小 1 秒 */
-export function getTaskDataCleanupIntervalMs(): number {
-  return readInt(
-    'BEECODEAI_TASK_DATA_CLEANUP_INTERVAL_MS',
-    DEFAULT_TASK_DATA_CLEANUP_INTERVAL_MS,
-    1000,
-  )
 }
 
 // ─── 资源限额参数 ────────────────────────────────────────────────
@@ -323,7 +254,10 @@ const DEFAULT_DISK_WARNING_PERCENT = 80
 const DEFAULT_DISK_BLOCK_PERCENT = 95
 
 /** Task 存储磁盘使用率阈值。无效或顺序错误时回退安全默认值。 */
-export function getDiskCapacityThresholds(): { warningPercent: number; blockPercent: number } {
+export function getDiskCapacityThresholds(): {
+  warningPercent: number
+  blockPercent: number
+} {
   const warningPercent = readInt('BEECODEAI_DISK_WARNING_PERCENT', DEFAULT_DISK_WARNING_PERCENT, 0)
   const blockPercent = readInt('BEECODEAI_DISK_BLOCK_PERCENT', DEFAULT_DISK_BLOCK_PERCENT, 1)
   if (warningPercent >= blockPercent || blockPercent > 100) {

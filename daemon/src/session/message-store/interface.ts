@@ -48,3 +48,14 @@ export interface ListNormalizedPageResult {
   /** 是否有更早的消息 */
   hasMore: boolean
 }
+
+export interface ListNormalizedRangeParams {
+  afterSeq: number
+  beforeSeq?: number
+  limit: number
+}
+
+export interface ListNormalizedRangeResult {
+  messages: NormalizedSessionMessage[]
+  hasMore: boolean
+}

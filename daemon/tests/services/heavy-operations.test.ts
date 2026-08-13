@@ -1,0 +1,359 @@
+import { EventEmitter } from 'node:events'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it, vi } from 'vitest'
+import { createHeavyOperations } from '../../src/services/heavy-operations'
+
+async function prepareHeavyRoot(path: string): Promise<void> {
+  await mkdir(path, { recursive: true })
+  await Promise.all([
+    writeFile(join(path, 'cgroup.controllers'), 'cpu memory pids'),
+    writeFile(join(path, 'cgroup.subtree_control'), '+cpu +memory +pids'),
+    writeFile(join(path, 'cpu.max'), '100000 100000'),
+    writeFile(join(path, 'memory.high'), '1000'),
+    writeFile(join(path, 'memory.max'), '2000'),
+    writeFile(join(path, 'pids.max'), '10'),
+  ])
+}
+
+describe('Daemon heavy owner operations', () => {
+  it('claims a cgroup, starts a detached process, and assigns only the child pid', async () => {
+    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-'))
+    await prepareHeavyRoot(heavyRoot)
+    const child = Object.assign(new EventEmitter(), { pid: 4321, unref: vi.fn() })
+    const spawn = vi.fn(() => {
+      queueMicrotask(() => child.emit('spawn'))
+      return child as never
+    })
+    const operations = createHeavyOperations({ heavyRoot: () => heavyRoot, spawn })
+
+    await expect(operations.start('build', ['node', '-e', 'work()'])).resolves.toEqual({
+      name: 'build',
+      pid: 4321,
+      status: 'started',
+    })
+    expect(spawn).toHaveBeenCalledWith('node', ['-e', 'work()'], {
+      detached: true,
+      env: process.env,
+      stdio: 'ignore',
+    })
+    expect(await readFile(join(heavyRoot, 'build', 'cgroup.procs'), 'utf8')).toBe('4321')
+    expect(await readFile(join(heavyRoot, 'build', 'cgroup.procs'), 'utf8')).not.toBe(
+      String(process.pid),
+    )
+    expect(child.unref).toHaveBeenCalledTimes(1)
+  })
+
+  it('kills, waits for empty, removes the claim, and permits the same name after assignment fails', async () => {
+    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-fail-'))
+    await prepareHeavyRoot(heavyRoot)
+    const order: string[] = []
+    const failedChild = Object.assign(new EventEmitter(), {
+      pid: 4321,
+      kill: vi.fn(() => {
+        order.push('kill')
+        queueMicrotask(() => {
+          order.push('exit')
+          failedChild.emit('exit', null, 'SIGTERM')
+        })
+        return true
+      }),
+      unref: vi.fn(),
+    })
+    const replacementChild = Object.assign(new EventEmitter(), { pid: 5678, unref: vi.fn() })
+    let spawnCount = 0
+    const operations = createHeavyOperations({
+      heavyRoot: () => heavyRoot,
+      spawn: vi.fn(() => {
+        const child = spawnCount++ === 0 ? failedChild : replacementChild
+        queueMicrotask(() => child.emit('spawn'))
+        return child as never
+      }),
+      assignProcess: vi.fn(async (path, pid) => {
+        await writeFile(join(path, 'cgroup.procs'), String(pid))
+        if (pid === 4321) throw new Error('assignment failed')
+      }),
+      waitPopulatedZero: vi.fn(async (path) => {
+        order.push('wait-empty')
+        expect(failedChild.kill).toHaveBeenCalledTimes(1)
+        await writeFile(join(path, 'cgroup.procs'), '')
+        return true
+      }),
+      removeWorkloadDir: vi.fn(async (path) => {
+        order.push('remove')
+        expect(await readFile(join(path, 'cgroup.procs'), 'utf8')).toBe('')
+        await rm(path, { recursive: true })
+      }),
+    })
+
+    await expect(operations.start('build', ['node'])).rejects.toThrow('assignment failed')
+    expect(order).toEqual(['kill', 'exit', 'wait-empty', 'remove'])
+    await expect(operations.start('build', ['node'])).resolves.toMatchObject({ pid: 5678 })
+  })
+
+  it('preserves the start failure and exposes a cleanup failure', async () => {
+    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-cleanup-error-'))
+    await prepareHeavyRoot(heavyRoot)
+    const child = Object.assign(new EventEmitter(), {
+      pid: 4321,
+      kill: vi.fn(() => {
+        queueMicrotask(() => child.emit('exit', null, 'SIGTERM'))
+        return true
+      }),
+      unref: vi.fn(),
+    })
+    const startError = new Error('assignment failed')
+    const cleanupError = new Error('claim remained populated')
+    const operations = createHeavyOperations({
+      heavyRoot: () => heavyRoot,
+      spawn: vi.fn(() => {
+        queueMicrotask(() => child.emit('spawn'))
+        return child as never
+      }),
+      assignProcess: vi.fn(async () => {
+        throw startError
+      }),
+      waitPopulatedZero: vi.fn(async () => {
+        throw cleanupError
+      }),
+    })
+
+    const failure = await operations.start('build', ['node']).catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(AggregateError)
+    expect((failure as AggregateError).cause).toBe(startError)
+    expect((failure as AggregateError).errors).toEqual([startError, cleanupError])
+  })
+
+  it('removes an empty claim directly when spawn throws before returning a child', async () => {
+    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-sync-spawn-error-'))
+    await prepareHeavyRoot(heavyRoot)
+    const removeWorkloadDir = vi.fn(async (path) => rm(path, { recursive: true }))
+    const operations = createHeavyOperations({
+      heavyRoot: () => heavyRoot,
+      spawn: vi.fn(() => {
+        throw new Error('spawn threw')
+      }),
+      waitPopulatedZero: vi.fn(async () => true),
+      removeWorkloadDir,
+    })
+
+    await expect(operations.start('build', ['node'])).rejects.toThrow('spawn threw')
+    expect(removeWorkloadDir).toHaveBeenCalledWith(join(heavyRoot, 'build'))
+    await expect(operations.start('build', ['node'])).rejects.toThrow('spawn threw')
+  })
+
+  it('preserves the start failure when claim removal also fails', async () => {
+    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-remove-error-'))
+    await prepareHeavyRoot(heavyRoot)
+    const child = Object.assign(new EventEmitter(), {
+      pid: 4321,
+      kill: vi.fn(() => {
+        queueMicrotask(() => child.emit('exit', null, 'SIGTERM'))
+        return true
+      }),
+      unref: vi.fn(),
+    })
+    const startError = new Error('assignment failed')
+    const removeError = new Error('rmdir busy')
+    const operations = createHeavyOperations({
+      heavyRoot: () => heavyRoot,
+      spawn: vi.fn(() => {
+        queueMicrotask(() => child.emit('spawn'))
+        return child as never
+      }),
+      assignProcess: vi.fn(async () => {
+        throw startError
+      }),
+      waitPopulatedZero: vi.fn(async () => true),
+      removeWorkloadDir: vi.fn(async () => {
+        throw removeError
+      }),
+    })
+
+    const failure = await operations.start('build', ['node']).catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(AggregateError)
+    expect((failure as AggregateError).cause).toBe(startError)
+    expect((failure as AggregateError).errors).toEqual([startError, removeError])
+  })
+
+  it('terminates and cleans a child that reports an asynchronous spawn error', async () => {
+    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-error-'))
+    await prepareHeavyRoot(heavyRoot)
+    const child = Object.assign(new EventEmitter(), { pid: 4321, kill: vi.fn(), unref: vi.fn() })
+    const removeWorkloadDir = vi.fn(async () => undefined)
+    const operations = createHeavyOperations({
+      heavyRoot: () => heavyRoot,
+      spawn: vi.fn(() => {
+        queueMicrotask(() => child.emit('error', new Error('spawn failed')))
+        return child as never
+      }),
+      removeWorkloadDir,
+    })
+
+    await expect(operations.start('build', ['node'])).rejects.toThrow('spawn failed')
+    expect(removeWorkloadDir).toHaveBeenCalledWith(join(heavyRoot, 'build'))
+    expect(child.kill).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects a concurrent claim before spawning a second child', async () => {
+    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-concurrent-'))
+    await prepareHeavyRoot(heavyRoot)
+    await mkdir(join(heavyRoot, 'build'))
+    await writeFile(join(heavyRoot, 'build', 'cgroup.procs'), '4321')
+    const spawn = vi.fn()
+    const operations = createHeavyOperations({ heavyRoot: () => heavyRoot, spawn })
+
+    await expect(operations.start('build', ['node'])).rejects.toThrow('已在运行中')
+    expect(spawn).not.toHaveBeenCalled()
+  })
+
+  it('cleans a child that exits while its PID is being assigned', async () => {
+    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-fast-exit-'))
+    await prepareHeavyRoot(heavyRoot)
+    const child = Object.assign(new EventEmitter(), { pid: 4321, unref: vi.fn() })
+    let releaseAssignment!: () => void
+    const assignment = new Promise<void>((resolve) => {
+      releaseAssignment = resolve
+    })
+    const removeWorkloadDir = vi.fn(async () => undefined)
+    const operations = createHeavyOperations({
+      heavyRoot: () => heavyRoot,
+      spawn: vi.fn(() => {
+        queueMicrotask(() => child.emit('spawn'))
+        return child as never
+      }),
+      assignProcess: vi.fn(async () => assignment),
+      waitPopulatedZero: vi.fn(async () => true),
+      removeWorkloadDir,
+    })
+
+    const starting = operations.start('build', ['node'])
+    await vi.waitFor(() => expect(child.listenerCount('exit')).toBe(1))
+    child.emit('exit', 0, null)
+    releaseAssignment()
+    await starting
+    await vi.waitFor(() => expect(removeWorkloadDir).toHaveBeenCalledWith(join(heavyRoot, 'build')))
+  })
+
+  it('cleans the claim after the detached child exits without moving the Daemon', async () => {
+    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-exit-'))
+    await prepareHeavyRoot(heavyRoot)
+    const child = Object.assign(new EventEmitter(), { pid: 4321, unref: vi.fn() })
+    const removeWorkloadDir = vi.fn(async () => undefined)
+    const operations = createHeavyOperations({
+      heavyRoot: () => heavyRoot,
+      spawn: vi.fn(() => {
+        queueMicrotask(() => child.emit('spawn'))
+        return child as never
+      }),
+      waitPopulatedZero: vi.fn(async () => true),
+      removeWorkloadDir,
+    })
+
+    await operations.start('build', ['node'])
+    child.emit('exit', 0, null)
+    await vi.waitFor(() => expect(removeWorkloadDir).toHaveBeenCalledWith(join(heavyRoot, 'build')))
+    expect(await readFile(join(heavyRoot, 'build', 'cgroup.procs'), 'utf8')).toBe('4321')
+  })
+
+  it('reports exit cleanup failure and lets stop observe the same single cleanup failure', async () => {
+    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-exit-failure-'))
+    await prepareHeavyRoot(heavyRoot)
+    const cgroupPath = join(heavyRoot, 'build')
+    const child = Object.assign(new EventEmitter(), { pid: 4321, unref: vi.fn() })
+    const cleanupError = new Error('rmdir busy')
+    const waitPopulatedZero = vi.fn(async () => {
+      await writeFile(join(cgroupPath, 'cgroup.procs'), '')
+      return true
+    })
+    const removeWorkloadDir = vi.fn(async () => {
+      throw cleanupError
+    })
+    const reportBackgroundError = vi.fn()
+    const operations = createHeavyOperations({
+      heavyRoot: () => heavyRoot,
+      spawn: vi.fn(() => {
+        queueMicrotask(() => child.emit('spawn'))
+        return child as never
+      }),
+      waitPopulatedZero,
+      removeWorkloadDir,
+      reportBackgroundError,
+    })
+
+    await operations.start('build', ['node'])
+    child.emit('exit', 0, null)
+    await vi.waitFor(() =>
+      expect(reportBackgroundError).toHaveBeenCalledWith(cleanupError, {
+        name: 'build',
+        cgroupPath,
+        phase: 'exit-cleanup',
+      }),
+    )
+    await expect(operations.stop('build')).rejects.toBe(cleanupError)
+    expect(waitPopulatedZero).toHaveBeenCalledTimes(1)
+    expect(removeWorkloadDir).toHaveBeenCalledTimes(1)
+    await expect(operations.start('build', ['node'])).rejects.toThrow('目录已存在但无活进程')
+  })
+
+  it('reports an exit wait failure once without an unhandled rejection', async () => {
+    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-exit-wait-failure-'))
+    await prepareHeavyRoot(heavyRoot)
+    const cgroupPath = join(heavyRoot, 'build')
+    const child = Object.assign(new EventEmitter(), { pid: 4321, unref: vi.fn() })
+    const reportBackgroundError = vi.fn(() => {
+      throw new Error('reporter failed')
+    })
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const waitPopulatedZero = vi.fn(async () => false)
+    const removeWorkloadDir = vi.fn(async () => undefined)
+    const operations = createHeavyOperations({
+      heavyRoot: () => heavyRoot,
+      spawn: vi.fn(() => {
+        queueMicrotask(() => child.emit('spawn'))
+        return child as never
+      }),
+      waitPopulatedZero,
+      removeWorkloadDir,
+      reportBackgroundError,
+    })
+
+    await operations.start('build', ['node'])
+    child.emit('exit', 0, null)
+    await vi.waitFor(() => expect(reportBackgroundError).toHaveBeenCalledTimes(1))
+    expect(removeWorkloadDir).not.toHaveBeenCalled()
+    expect(consoleError).toHaveBeenCalledWith(
+      '[heavy-operations] background cleanup failed',
+      expect.objectContaining({
+        name: 'build',
+        cgroupPath,
+        phase: 'exit-cleanup-reporter',
+        cleanupError: expect.stringContaining('claim 未在'),
+        error: expect.any(Error),
+      }),
+    )
+    await expect(operations.stop('build')).rejects.toThrow('claim 未在')
+    expect(waitPopulatedZero).toHaveBeenCalledTimes(1)
+    consoleError.mockRestore()
+  })
+
+  it('treats child-exit cleanup racing with stop removal as a successful stop', async () => {
+    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-stop-race-'))
+    await prepareHeavyRoot(heavyRoot)
+    await mkdir(join(heavyRoot, 'build'))
+    await writeFile(join(heavyRoot, 'build', 'cgroup.procs'), '4321')
+    const removeWorkloadDir = vi.fn(async () => {
+      const error = new Error('gone') as NodeJS.ErrnoException
+      error.code = 'ENOENT'
+      throw error
+    })
+    const operations = createHeavyOperations({
+      heavyRoot: () => heavyRoot,
+      waitPopulatedZero: vi.fn(async () => true),
+      removeWorkloadDir,
+    })
+
+    await expect(operations.stop('build')).resolves.toBeUndefined()
+  })
+})

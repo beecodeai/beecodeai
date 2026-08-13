@@ -8,7 +8,6 @@ const verifyScripts = [
   'scripts/verify-pi-worker-resume.ts',
   'scripts/verify-runtime-worker.ts',
   'scripts/verify-runtime-worker-sigkill.ts',
-  'scripts/verify-pi-e2e.ts',
 ]
 
 const runtimeParameterizedScripts = [

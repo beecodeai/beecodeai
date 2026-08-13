@@ -185,3 +185,26 @@ describe('handleRuntimeListModels — 降级到 getAvailableModels', () => {
     })
   })
 })
+
+describe('handleRuntimeInfo — strict wire contract', () => {
+  it('rejects unknown inbound fields before reading the Runtime manager', async () => {
+    const { handleRuntimeInfo } = await loadModule()
+    await expect(handleRuntimeInfo(makeCtx(), { unexpected: true })).rejects.toMatchObject({
+      code: 'InvalidParams',
+    })
+  })
+
+  it('returns Runtime info through the strict outbound schema', async () => {
+    const { handleRuntimeInfo } = await loadModule()
+    await expect(handleRuntimeInfo(makeCtx(), {})).resolves.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: expect.any(String),
+          name: expect.any(String),
+          supportsBuiltinModels: expect.any(Boolean),
+          registered: expect.any(Boolean),
+        }),
+      ]),
+    )
+  })
+})

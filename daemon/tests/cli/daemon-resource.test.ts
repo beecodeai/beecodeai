@@ -6,8 +6,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { mockApiCall } = vi.hoisted(() => ({
-  mockApiCall: vi.fn().mockResolvedValue({
+const { mockDaemonApiCall } = vi.hoisted(() => ({
+  mockDaemonApiCall: vi.fn().mockResolvedValue({
     isolation: 'cgroup',
     fallback_reason: null,
     guard: {
@@ -24,7 +24,7 @@ vi.mock('../../src/cli/shared.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/cli/shared.js')>()
   return {
     ...actual,
-    apiCall: mockApiCall,
+    daemonApiCall: mockDaemonApiCall,
   }
 })
 
@@ -35,7 +35,7 @@ import {
   humanizeDaemonResource,
   SESSION_RESOURCE_COLUMNS,
 } from '../../src/cli/commands/daemon-resource.js'
-import { apiCall } from '../../src/cli/shared.js'
+import { daemonApiCall } from '../../src/cli/shared.js'
 
 // ── helper: 构建 DaemonResourceOut fixture ──────────────────────────────────
 
@@ -161,8 +161,8 @@ describe('daemon resource 命令注册', () => {
     program = new Command()
     program.option('--json', 'JSON 输出')
     registerDaemonCommands(program)
-    vi.mocked(apiCall).mockReset()
-    vi.mocked(apiCall).mockResolvedValue(makeResourceFixture())
+    vi.mocked(daemonApiCall).mockReset()
+    vi.mocked(daemonApiCall).mockResolvedValue(makeResourceFixture())
   })
 
   it('注册 daemon resource 子命令', () => {
@@ -179,7 +179,9 @@ describe('daemon resource 命令注册', () => {
     const resourceCmd = daemonCmd.commands.find((c) => c.name() === 'resource')!
     await resourceCmd?.parseAsync(['node', 'test'])
 
-    expect(mockApiCall).toHaveBeenCalledWith('daemon/resource', { include_btrfs: true })
+    expect(mockDaemonApiCall).toHaveBeenCalledWith('daemon/runtime/resource', {
+      include_btrfs: true,
+    })
   })
 })
 

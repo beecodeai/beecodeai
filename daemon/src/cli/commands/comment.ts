@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs'
 import type { Command } from 'commander'
 import { isWorkflowAction } from '../../services/task-workflow'
 import { formatCommentCreateResult, formatTable, formatTimestamp, truncate } from '../formatter'
-import { apiCall, output, requireAgentId, requireTaskId, withErrorHandling } from '../shared'
+import { output, requireAgentId, requireTaskId, serverApiCall, withErrorHandling } from '../shared'
 
 const COMMENT_LIST_COLUMNS = [
   { header: 'ID', key: 'id' },
@@ -45,7 +45,7 @@ export function registerCommentCommands(program: Command): void {
         if (opts.afterId) {
           params.after_id = parseInt(opts.afterId, 10)
         }
-        const result = await apiCall('comment/list', params)
+        const result = await serverApiCall('comment/list', params)
         output(result, (data) => {
           formatTable(data as Record<string, unknown>[], COMMENT_LIST_COLUMNS)
         })
@@ -98,7 +98,7 @@ export function registerCommentCommands(program: Command): void {
             params.workflow_action = opts.workflowAction
           }
 
-          const result = await apiCall('comment/create', params)
+          const result = await serverApiCall('comment/create', params)
           output(result, (data) => {
             formatCommentCreateResult(data as Record<string, unknown>)
           })

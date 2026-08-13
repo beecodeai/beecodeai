@@ -4,8 +4,8 @@
  * RpcHandler 签名：(ctx, params) => Promise<R>
  * dispatch 返回 Promise<unknown>；handler 抛 RpcError 表达错误码。
  *
- * 替代 server.ts 中的 switch-case 消息路由；
- * Wire 协议信封序列化由调用方（app-builder / ws-stream）完成。
+ * 供 Daemon transport 构造的 app-builder 分发模块化 RPC handler；
+ * HTTP 响应与 SSE frame 序列化由 app-builder transport 完成。
  */
 
 import type { HandlerCtx, RpcHandler } from './rpc'
@@ -20,6 +20,11 @@ export class Router {
       console.warn(`[router] 重复注册 handler: "${method}"，后者覆盖前者`)
     }
     this.handlers.set(method, handler as RpcHandler)
+  }
+
+  /** Returns the exact registered production surface in stable order. */
+  list(): string[] {
+    return [...this.handlers.keys()].sort()
   }
 
   /** 是否存在指定 method handler */

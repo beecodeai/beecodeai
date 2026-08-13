@@ -1,8 +1,4 @@
 import { parseInbound } from '../api-helpers'
-import { listAgents } from '../db/agents'
-import { type DrizzleDb, getDatabase } from '../db/database'
-import { listSessions } from '../db/sessions'
-import { listTasks } from '../db/tasks'
 import type { RpcHandler } from '../rpc'
 import { RpcError } from '../rpc'
 import { UsageGenerateParamsSchema } from '../schemas/wire-inbound/usage'
@@ -12,15 +8,13 @@ import {
   type GenerateUsageDependencies,
   type GenerateUsageParams,
   generateUsageReport,
+  type LocalUsageSession,
   type UsageCommandRunner,
   type UsageReport,
 } from '../services/usage-report'
 
 interface UsageHandlerDependencies {
-  getDatabase: () => DrizzleDb
-  listSessions: typeof listSessions
-  listTasks: typeof listTasks
-  listAgents: typeof listAgents
+  listSessions(): LocalUsageSession[]
   generateReport: (
     params: GenerateUsageParams,
     dependencies: GenerateUsageDependencies,
@@ -34,21 +28,20 @@ export function createUsageGenerateHandler(
   let inFlight: { days: 7 | 14 | 30; promise: Promise<UsageReportOut> } | null = null
 
   return async (_ctx, rawParams) => {
-    const params = parseInbound('usage/generate', UsageGenerateParamsSchema, rawParams)
+    const params = parseInbound('daemon/runtime/usage', UsageGenerateParamsSchema, rawParams)
     if (inFlight) {
       if (inFlight.days === params.days) return inFlight.promise
       throw new RpcError('UsageGenerationInProgress', '另一项用量统计正在生成，请稍后重试')
     }
 
-    const db = dependencies.getDatabase()
     const promise = dependencies
       .generateReport(
         { days: params.days, timezone: 'Asia/Shanghai' },
         {
           runCommand: dependencies.runCommand,
-          sessions: dependencies.listSessions(db),
-          tasks: dependencies.listTasks(db),
-          agents: dependencies.listAgents(db),
+          sessions: dependencies.listSessions(),
+          tasks: [],
+          agents: [],
           ccusageVersion: CCUSAGE_VERSION,
         },
       )
@@ -62,10 +55,7 @@ export function createUsageGenerateHandler(
 }
 
 export const handleUsageGenerate = createUsageGenerateHandler({
-  getDatabase,
-  listSessions,
-  listTasks,
-  listAgents,
+  listSessions: () => [],
   generateReport: generateUsageReport,
   runCommand: createCcusageRunner(),
 })

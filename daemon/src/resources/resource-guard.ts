@@ -437,7 +437,7 @@ export class ResourceGuard {
    * 不依赖 createScope() 先运行。
    */
   async ensureHeavyRoot(): Promise<void> {
-    // 自包含环境探测（处理冷启动：AgentServer.start 在首次 createScope 前调用）
+    // 自包含环境探测（处理冷启动：Daemon.start 在首次 createScope 前调用）
     if (this._fallbackReason === null) {
       await this.detectEnvironment()
     }
@@ -513,7 +513,7 @@ export class ResourceGuard {
     }
   }
 
-  /** heavy cgroup 根路径（供 CLI heavy 命令使用） */
+  /** heavy cgroup 根路径（仅供 Daemon 本机 owner 使用） */
   get heavyRootPath(): string {
     return join(this.delegatedRoot, 'heavy')
   }

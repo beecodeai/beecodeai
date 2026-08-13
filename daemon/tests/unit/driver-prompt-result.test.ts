@@ -2,8 +2,8 @@
  * #190 driver integration test: real startPromptDriver
  *
  * 覆盖生产函数 startPromptDriver 对 PromptResult 每种 disposition 的处理：
- * started/steered → commit 水位 + markTurnRunning；dropped → 不 commit、不 mark；
- * failed / prompt() throw → 不 commit + 调 registry.markSessionFailed()。
+ * started/steered → commit 水位 + markTurnRunning；
+ * dropped / failed / prompt() throw → 不 commit + fail closed。
  *
  * markSessionFailed 本身产生的 terminal error 事件（{code:'SESSION_FAILED'}）
  * 由 tests/session/registry.test.ts 用真实 SessionRegistry 覆盖。
@@ -12,15 +12,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../src/db/database.js', () => ({ getDatabase: vi.fn(() => ({})) }))
-vi.mock('../../src/db/sessions.js', () => ({
-  updateConsumedEventId: vi.fn(),
-  getLastConsumedEventId: vi.fn(() => 0),
+vi.mock('../../src/db/session-checkpoints.js', () => ({
+  advanceConsumedEventId: vi.fn(),
+  getOrCreateSessionCheckpoint: vi.fn(() => ({ last_consumed_event_id: 0 })),
 }))
 vi.mock('../../src/db/tasks.js', () => ({
   getTask: vi.fn(() => ({ agent_ids: ['a1'] })),
 }))
 
-import { updateConsumedEventId } from '../../src/db/sessions'
+import { advanceConsumedEventId } from '../../src/db/session-checkpoints'
 import type { RuntimeSessionHandle } from '../../src/runtime/interface'
 import type { TaskEvent } from '../../src/schemas/task-events'
 import { consumeEvents } from '../../src/services/event-consumer'
@@ -58,7 +58,7 @@ function makeEventStream(text: string) {
       type: 'comment',
       content: text,
     } as TaskEvent,
-    source: 'live',
+    source: 'history',
   })
   tq.close()
   return consumeEvents({
@@ -74,7 +74,7 @@ describe('startPromptDriver (production)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(updateConsumedEventId).mockClear()
+    vi.mocked(advanceConsumedEventId).mockClear()
     session = {
       runtimeSessionId: 'runtime-s1',
       prompt: vi.fn(),
@@ -89,9 +89,26 @@ describe('startPromptDriver (production)', () => {
     const handle = startPromptDriver(makeEventStream('hello'), session, 's1', registry as any)
     await handle.done
 
-    expect(updateConsumedEventId).toHaveBeenCalled() // commit called
+    expect(advanceConsumedEventId).toHaveBeenCalled() // commit called
     expect(registry.markTurnRunning).toHaveBeenCalledWith('s1')
     expect(registry.markSessionFailed).not.toHaveBeenCalled()
+  })
+
+  it('accepted but durable checkpoint commit fails → Session failed and turn never runs', async () => {
+    const registry = makeMockRegistry()
+    session.prompt.mockResolvedValue({ disposition: 'started-turn' })
+    vi.mocked(advanceConsumedEventId).mockImplementationOnce(() => {
+      throw new Error('sqlite disk full')
+    })
+    const handle = startPromptDriver(makeEventStream('hello'), session, 's1', registry as any)
+    await handle.done
+
+    expect(registry.markTurnRunning).not.toHaveBeenCalled()
+    expect(registry.markSessionFailed).toHaveBeenCalledWith(
+      's1',
+      expect.stringContaining('sqlite disk full'),
+      expect.objectContaining({ message: 'sqlite disk full' }),
+    )
   })
 
   it('steered-turn → commit + markTurnRunning', async () => {
@@ -100,20 +117,52 @@ describe('startPromptDriver (production)', () => {
     const handle = startPromptDriver(makeEventStream('hello'), session, 's1', registry as any)
     await handle.done
 
-    expect(updateConsumedEventId).toHaveBeenCalled()
+    expect(advanceConsumedEventId).toHaveBeenCalled()
     expect(registry.markTurnRunning).toHaveBeenCalledWith('s1')
     expect(registry.markSessionFailed).not.toHaveBeenCalled()
   })
 
-  it('dropped → no commit, no mark, driver exits cleanly', async () => {
+  it('dropped Worker prompt admission fails closed without committing or requesting a later batch', async () => {
     const registry = makeMockRegistry()
-    session.prompt.mockResolvedValue({ disposition: 'dropped', reason: 'session-closing' })
-    const handle = startPromptDriver(makeEventStream('hello'), session, 's1', registry as any)
+    const onFailed = vi.fn()
+    session.prompt.mockResolvedValueOnce({ disposition: 'dropped', reason: 'session-closing' })
+    const tq = new TurnQueue<QueuedTaskEvent>()
+    for (const id of [1, 2]) {
+      tq.push({
+        event: {
+          id,
+          task_id: 't1',
+          author_id: 'u1',
+          author_type: 'human',
+          author_task_id: null,
+          created_at: NOW + id,
+          type: 'comment',
+          content: `event-${id}`,
+        } as TaskEvent,
+        source: 'history',
+      })
+    }
+    tq.close()
+    const stream = consumeEvents({
+      sessionId: 's1',
+      agentId: 'a1',
+      turnQueue: tq,
+      firstPromptContext: { task: { id: 't1', title: 'T' } },
+    })
+    const handle = startPromptDriver(stream, session, 's1', registry as any, true, onFailed)
     await handle.done
 
-    expect(updateConsumedEventId).not.toHaveBeenCalled()
+    expect(session.prompt).toHaveBeenCalledTimes(1)
+    expect(advanceConsumedEventId).not.toHaveBeenCalled()
     expect(registry.markTurnRunning).not.toHaveBeenCalled()
-    expect(registry.markSessionFailed).not.toHaveBeenCalled()
+    expect(registry.markSessionFailed).toHaveBeenCalledWith(
+      's1',
+      'prompt() dropped before acceptance: session-closing',
+      expect.objectContaining({ message: 'prompt() dropped before acceptance: session-closing' }),
+    )
+    expect(onFailed).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'prompt() dropped before acceptance: session-closing' }),
+    )
   })
 
   it('failed Worker prompt admission → no commit, no turn-running, markSessionFailed called', async () => {
@@ -122,12 +171,60 @@ describe('startPromptDriver (production)', () => {
     const handle = startPromptDriver(makeEventStream('hello'), session, 's1', registry as any)
     await handle.done
 
-    expect(updateConsumedEventId).not.toHaveBeenCalled()
+    expect(advanceConsumedEventId).not.toHaveBeenCalled()
     expect(registry.markTurnRunning).not.toHaveBeenCalled()
     expect(registry.markSessionFailed).toHaveBeenCalledWith(
       's1',
       expect.stringContaining('401 unauthorized'),
+      expect.objectContaining({ message: expect.stringContaining('401 unauthorized') }),
     )
+  })
+
+  it('failed prompt admission closes Registry gate and notifies Session lifecycle failure', async () => {
+    const registry = makeMockRegistry()
+    const onFailed = vi.fn()
+    session.prompt.mockResolvedValue({ disposition: 'failed', reason: 'runtime rejected input' })
+    const handle = startPromptDriver(
+      makeEventStream('hello'),
+      session,
+      's1',
+      registry as any,
+      true,
+      onFailed,
+    )
+    await handle.done
+
+    expect(advanceConsumedEventId).not.toHaveBeenCalled()
+    expect(registry.markTurnRunning).not.toHaveBeenCalled()
+    expect(registry.markSessionFailed).toHaveBeenCalledWith(
+      's1',
+      'prompt() failed: runtime rejected input',
+      expect.objectContaining({ message: 'prompt() failed: runtime rejected input' }),
+    )
+    expect(onFailed).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'prompt() failed: runtime rejected input' }),
+    )
+  })
+
+  it('durable commit failure closes Registry gate and notifies Session lifecycle failure', async () => {
+    const registry = makeMockRegistry()
+    const onFailed = vi.fn()
+    session.prompt.mockResolvedValue({ disposition: 'started-turn' })
+    vi.mocked(advanceConsumedEventId).mockImplementationOnce(() => {
+      throw new Error('sqlite disk full')
+    })
+    const handle = startPromptDriver(
+      makeEventStream('hello'),
+      session,
+      's1',
+      registry as any,
+      true,
+      onFailed,
+    )
+    await handle.done
+
+    expect(registry.markSessionFailed).toHaveBeenCalled()
+    expect(onFailed).toHaveBeenCalledWith(expect.objectContaining({ message: 'sqlite disk full' }))
   })
 
   it('prompt() throw → markSessionFailed with driver error', async () => {
@@ -136,7 +233,7 @@ describe('startPromptDriver (production)', () => {
     const handle = startPromptDriver(makeEventStream('hello'), session, 's1', registry as any)
     await handle.done
 
-    expect(updateConsumedEventId).not.toHaveBeenCalled()
+    expect(advanceConsumedEventId).not.toHaveBeenCalled()
     expect(registry.markTurnRunning).not.toHaveBeenCalled()
     expect(registry.markSessionFailed).toHaveBeenCalledWith(
       's1',

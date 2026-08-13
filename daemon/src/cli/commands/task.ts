@@ -22,7 +22,7 @@ import { readFileSync } from 'node:fs'
 
 import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp } from '../formatter'
-import { apiCall, output, requireAgentId, requireTaskId, withErrorHandling } from '../shared'
+import { output, requireAgentId, requireTaskId, serverApiCall, withErrorHandling } from '../shared'
 
 /** 自动注入调用者身份（agent slug + agent 类型 + 当前 Task 上下文） */
 function author(): { author_id: string; author_type: 'agent'; author_task_id: string } {
@@ -173,7 +173,7 @@ export function registerTaskCommands(program: Command): void {
           if (description !== undefined) {
             params.description = description
           }
-          const result = await apiCall('task/create', params)
+          const result = await serverApiCall('task/create', params)
           output(result, (data) => {
             formatTaskDetail(data as Record<string, unknown>)
           })
@@ -192,7 +192,7 @@ export function registerTaskCommands(program: Command): void {
         const params: Record<string, unknown> = {}
         if (opts.status) params.status = opts.status
         if (opts.repoId) params.repo_id = opts.repoId
-        const result = await apiCall('task/list', params)
+        const result = await serverApiCall('task/list', params)
         output(result, (data) => {
           formatTable(data as Record<string, unknown>[], TASK_LIST_COLUMNS)
         })
@@ -206,7 +206,7 @@ export function registerTaskCommands(program: Command): void {
     .requiredOption('--id <id>', '任务 ID')
     .action(
       withErrorHandling(async (opts: { id: string }) => {
-        const result = await apiCall('task/get', { id: opts.id })
+        const result = await serverApiCall('task/get', { id: opts.id })
         output(result, (data) => {
           formatTaskDetail(data as Record<string, unknown>)
         })
@@ -225,7 +225,7 @@ export function registerTaskCommands(program: Command): void {
         if (opts.permanent) {
           params.permanent = true
         }
-        const result = await apiCall('task/close', params)
+        const result = await serverApiCall('task/close', params)
         output(result, (data) => {
           formatTaskDetail(data as Record<string, unknown>)
         })
@@ -257,7 +257,7 @@ export function registerTaskCommands(program: Command): void {
           const params: Record<string, unknown> = { id: opts.id, ...author() }
           if (opts.title) params.title = opts.title
           if (description !== undefined) params.description = description
-          const result = await apiCall('task/update', params)
+          const result = await serverApiCall('task/update', params)
           output(result, (data) => {
             formatTaskDetail(data as Record<string, unknown>)
           })
@@ -272,7 +272,7 @@ export function registerTaskCommands(program: Command): void {
     .requiredOption('--id <id>', '任务 ID')
     .action(
       withErrorHandling(async (opts: { id: string }) => {
-        const result = await apiCall('task/reopen', { id: opts.id, ...author() })
+        const result = await serverApiCall('task/reopen', { id: opts.id, ...author() })
         output(result, (data) => {
           formatTaskDetail(data as Record<string, unknown>)
         })
@@ -287,7 +287,7 @@ export function registerTaskCommands(program: Command): void {
     .requiredOption('--disable', '关闭自动跟进')
     .action(
       withErrorHandling(async (opts: { id: string; disable: boolean }) => {
-        const result = await apiCall('task/updateAutoFollowUp', {
+        const result = await serverApiCall('task/updateAutoFollowUp', {
           id: opts.id,
           enabled: false,
           ...author(),
@@ -361,7 +361,7 @@ export function registerTaskCommands(program: Command): void {
           if (changes.length === 0) {
             throw new Error('至少指定一个 --pause / --resume / --executor / --reviewer / --remove')
           }
-          const result = await apiCall('task/updateAgents', {
+          const result = await serverApiCall('task/updateAgents', {
             id: opts.id,
             changes,
             ...author(),
@@ -399,7 +399,7 @@ export function registerTaskCommands(program: Command): void {
     .requiredOption('--related-id <related>', '关联的任务 ID')
     .action(
       withErrorHandling(async (opts: { id: string; relatedId: string }) => {
-        const result = await apiCall('task/link', {
+        const result = await serverApiCall('task/link', {
           id: opts.id,
           related_task_id: opts.relatedId,
           ...author(),
@@ -418,7 +418,7 @@ export function registerTaskCommands(program: Command): void {
     .requiredOption('--target-repo-id <repo>', '目标项目 ID')
     .action(
       withErrorHandling(async (opts: { id: string; targetRepoId: string }) => {
-        const result = await apiCall('task/copy', {
+        const result = await serverApiCall('task/copy', {
           id: opts.id,
           target_repo_id: opts.targetRepoId,
           ...author(),
@@ -441,7 +441,7 @@ export function registerTaskCommands(program: Command): void {
         if (opts.afterId) {
           params.after_id = parseInt(opts.afterId, 10)
         }
-        const result = await apiCall('task/getEvents', params)
+        const result = await serverApiCall('task/getEvents', params)
         output(result, (data) => {
           const events = data as Record<string, unknown>[]
           if (events.length === 0) {
@@ -463,7 +463,7 @@ export function registerTaskCommands(program: Command): void {
     .requiredOption('--id <id>', '任务 ID')
     .action(
       withErrorHandling(async (opts: { id: string }) => {
-        const result = await apiCall('task/trigger', { id: opts.id, ...author() })
+        const result = await serverApiCall('task/trigger', { id: opts.id, ...author() })
         output(result, (data) => {
           formatTaskDetail(data as Record<string, unknown>)
         })

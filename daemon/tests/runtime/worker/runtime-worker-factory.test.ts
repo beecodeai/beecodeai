@@ -5,8 +5,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const workerMocks = vi.hoisted(() => ({
   supervisorOptions: undefined as unknown,
+  renderGuardWrappers: vi.fn(),
   register: vi.fn(),
   unregister: vi.fn(),
+}))
+
+vi.mock('../../../src/services/real-bin.js', () => ({
+  renderGuardWrappers: (...args: unknown[]) => workerMocks.renderGuardWrappers(...args),
 }))
 
 vi.mock('../../../src/runtime/worker/runtime-worker-registry.js', () => ({
@@ -131,6 +136,7 @@ describe('OpenCode daemon-owned artifact path', () => {
           kill: vi.fn(),
           close: vi.fn(),
         },
+        serverUrl: 'https://server.example.test',
         sessionId: 's-opencode',
         taskId: 'task-a',
         agentId: 'agent-a',
@@ -147,6 +153,17 @@ describe('OpenCode daemon-owned artifact path', () => {
       }
       const expectedConfigDir = join(dataDir, 'opencode-v2-configs', 's-opencode')
       expect(options.startConfig.opencodeConfigDir).toBe(expectedConfigDir)
+      expect(workerMocks.renderGuardWrappers).toHaveBeenCalledWith({
+        wrappersDir: expect.any(String),
+        cliContext: {
+          executable: expect.stringMatching(/beecodeai$/),
+          serverUrl: 'https://server.example.test',
+          daemonUrl: 'http://127.0.0.1:3000',
+          sessionId: 's-opencode',
+          agentId: 'agent-a',
+          taskId: 'task-a',
+        },
+      })
 
       mkdirSync(expectedConfigDir, { recursive: true })
       writeFileSync(join(expectedConfigDir, 'opencode.json'), '{}')

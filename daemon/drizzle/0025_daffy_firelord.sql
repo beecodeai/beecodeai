@@ -1,1 +1,0 @@
-ALTER TABLE `agents` ADD `builtin_model` text DEFAULT '' NOT NULL;

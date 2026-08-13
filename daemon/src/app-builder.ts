@@ -9,23 +9,22 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import { createReadStream } from 'node:fs'
-import { open, stat } from 'node:fs/promises'
-import { join } from 'node:path'
 import type { Context as HonoContext } from 'hono'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
-import { getBeecodeaiDir, getEnv } from './env-config'
+import { streamSSE } from 'hono/streaming'
+import type { PublicComputerConfiguration } from './computer/control-plane'
+import type { RegisterSnapshot } from './computer/register-controller'
+import { getEnv } from './env-config'
 import { errorMessage } from './error-utils'
 import type { ErrorCodeValue } from './errors'
-import { handleUpload } from './handlers/upload'
 import { parseHonoJsonBody } from './http-bridge'
 import { logHttpIn, logHttpOut } from './request-logger'
 import type { PsiHealth } from './resources/resource-monitor'
 import type { Router } from './router'
 import { errorCodeToHttpStatus, makeHandlerCtx, RpcError } from './rpc'
 import type { SessionRegistry } from './session/registry'
-import { resolveContentType } from './utils/mime-resolver'
+import type { SessionManager } from './session-manager/session-manager'
 
 /**
  * 安全过滤下载/展示文件名。
@@ -78,8 +77,13 @@ export interface AppDeps {
   registry: SessionRegistry
   router: Router
   pkg: { version: string; dependencies: Record<string, string> }
+  sessionManager?: SessionManager
   /** 可选：获取 ResourceMonitor PSI 健康状态（monitor 未启动时不传） */
   getResourceMonitorHealth?: () => PsiHealth | null
+  getComputerControlStatus?: () => {
+    configuration: PublicComputerConfiguration
+    register: RegisterSnapshot
+  }
 }
 
 function buildErrorBody(code: ErrorCodeValue, message: string, data?: unknown): unknown {
@@ -118,6 +122,8 @@ export function buildApp(deps: AppDeps): Hono {
       active_queries: registry.activeCount,
       env: getEnv(),
     }
+    const computerControl = deps.getComputerControlStatus?.()
+    if (computerControl) body.computer_control = computerControl
     const health = deps.getResourceMonitorHealth?.()
     if (health) {
       body.resource_monitor = { psi: health }
@@ -125,89 +131,60 @@ export function buildApp(deps: AppDeps): Hono {
     return c.json(body, 200, { 'X-Request-Id': requestId })
   })
 
-  // POST /api/upload — 文件上传
-  app.post('/api/upload', handleUpload)
-
-  // GET /uploads/:date/:filename — 静态文件服务（预览/下载）
-  app.get('/uploads/:date/:filename', async (c) => {
-    const date = c.req.param('date')
-    const filename = c.req.param('filename')
-
-    // 安全检查：防止路径遍历
-    if (!date.match(/^\d{8}$/) || !filename.match(/^[a-f0-9-]+\.\w+$/)) {
-      return c.json({ code: 'InvalidParams', message: 'Invalid path' }, 400)
-    }
-
-    const filePath = join(getBeecodeaiDir(), 'uploads', date, filename)
-
+  app.post('/api/daemon/session/messages-stream', async (c) => {
+    let opened: Awaited<ReturnType<SessionManager['openMessageStream']>>
     try {
-      const fileStat = await stat(filePath)
-      if (!fileStat.isFile()) {
-        return c.json({ code: 'NotFound', message: 'File not found' }, 404)
-      }
-
-      // 只读文件头 4KB 采样，用于 Layer 3 文本检测（避免大文件全量读内存）
-      const HEADER_SIZE = 4096
-      const headerSize = Math.min(fileStat.size, HEADER_SIZE)
-      let headerBuf: Buffer
-      if (headerSize > 0) {
-        const fd = await open(filePath, 'r')
-        try {
-          headerBuf = Buffer.alloc(headerSize)
-          await fd.read(headerBuf, 0, headerSize, 0)
-        } finally {
-          await fd.close()
-        }
-      } else {
-        headerBuf = Buffer.alloc(0)
-      }
-
-      const contentType = resolveContentType(filename, headerBuf)
-
-      const headers: Record<string, string> = {
-        'Content-Type': contentType,
-        'Content-Length': String(fileStat.size),
-        'Cache-Control': 'public, max-age=31536000',
-      }
-
-      // 下载/展示文件名：优先取 ?name= 参数，安全过滤后通过 Content-Disposition 返回
-      const rawName = c.req.query('name')
-      const displayName = sanitizeDownloadName(rawName)
-      const forceDownload = c.req.query('download') === '1'
-
-      if (displayName) {
-        const encoded = rfc5987Encode(displayName)
-        const dispositionType = forceDownload ? 'attachment' : 'inline'
-        headers['Content-Disposition'] = `${dispositionType}; filename*=UTF-8''${encoded}`
-      } else if (contentType === 'application/octet-stream') {
-        const encoded = rfc5987Encode(filename)
-        headers['Content-Disposition'] = `attachment; filename*=UTF-8''${encoded}`
-      }
-
-      // stream 返回，避免大文件 OOM
-      const body = createReadStream(filePath)
-      return new Response(body as unknown as BodyInit, { headers })
-    } catch {
-      return c.json({ code: 'NotFound', message: 'File not found' }, 404)
+      const raw = await parseHonoJsonBody(c.req.raw)
+      opened = (await router.dispatch(
+        makeHandlerCtx(registry, c.req.raw.headers.get('X-Request-Id') ?? randomUUID()),
+        'daemon/session/messages-stream',
+        (raw ?? {}) as Record<string, unknown>,
+      )) as Awaited<ReturnType<SessionManager['openMessageStream']>>
+    } catch (error) {
+      if (error instanceof RpcError)
+        return c.json(
+          buildErrorBody(error.code, error.message, error.data),
+          errorCodeToHttpStatus(error.code) as 400 | 403 | 404 | 405 | 409 | 410 | 413 | 500 | 504,
+        )
+      return c.json(buildErrorBody('InternalError', errorMessage(error)), 500)
     }
+
+    const abort = () => opened.close()
+    c.req.raw.signal.addEventListener('abort', abort, { once: true })
+    return streamSSE(c, async (stream) => {
+      try {
+        for await (const event of opened.events) {
+          await stream.writeSSE({
+            id: String(event.seq),
+            event: 'session-message',
+            data: JSON.stringify(event),
+          })
+        }
+      } catch (error) {
+        console.error(`[session-message-sse] stream failed: ${errorMessage(error)}`)
+      } finally {
+        c.req.raw.signal.removeEventListener('abort', abort)
+        opened.close()
+      }
+    })
   })
 
-  // /api/:module/:action — 通用 RPC 分发
-  const handleRpcRoute = async (c: HonoContext) => {
-    return dispatchRpc(c, registry, router)
+  // /api RPC routes
+  const handleRpcRoute = async (c: HonoContext) => dispatchRpc(c, registry, router)
+  const handleMethodNotAllowed = (c: HonoContext) => {
+    const requestId = c.req.raw.headers.get('X-Request-Id') ?? randomUUID()
+    const start = Date.now()
+    const path = new URL(c.req.url).pathname
+    logHttpIn(requestId, c.req.method, path, null, getClientIp(c.req.raw))
+    const body = buildErrorBody('MethodNotAllowed', 'Method not allowed')
+    logHttpOut(requestId, 405, Date.now() - start, body)
+    return c.json(body, 405, { 'X-Request-Id': requestId, Allow: 'POST' })
   }
   app.post('/api/:module/:action', handleRpcRoute)
-  // 405 for non-POST on the same path
+  app.post('/api/:scope/:module/:action', handleRpcRoute)
   for (const verb of ['get', 'put', 'delete', 'patch'] as const) {
-    app[verb]('/api/:module/:action', (c) => {
-      const requestId = c.req.raw.headers.get('X-Request-Id') ?? randomUUID()
-      const start = Date.now()
-      const path = new URL(c.req.url).pathname
-      logHttpIn(requestId, c.req.method, path, null, getClientIp(c.req.raw))
-      const body = buildErrorBody('MethodNotAllowed', 'Method not allowed')
-      logHttpOut(requestId, 405, Date.now() - start, body)
-      return c.json(body, 405, { 'X-Request-Id': requestId, Allow: 'POST' })
-    })
+    app[verb]('/api/:module/:action', handleMethodNotAllowed)
+    app[verb]('/api/:scope/:module/:action', handleMethodNotAllowed)
   }
 
   app.notFound((c) => {
@@ -246,9 +223,10 @@ async function dispatchRpc(
   router: Router,
 ): Promise<Response> {
   const start = Date.now()
+  const scope = c.req.param('scope')
   const moduleName = c.req.param('module') ?? ''
   const action = c.req.param('action') ?? ''
-  const method = `${moduleName}/${action}`
+  const method = scope ? `${scope}/${moduleName}/${action}` : `${moduleName}/${action}`
   const requestId = c.req.raw.headers.get('X-Request-Id') ?? randomUUID()
   const path = new URL(c.req.url).pathname
   const clientIp = getClientIp(c.req.raw)

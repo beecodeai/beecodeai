@@ -40,7 +40,9 @@ describe('config get', () => {
     const sessionContext = await import('../../src/session-context.js')
     sessionContext.initializeSessionContext(
       sessionContext.encodeSessionContext({
+        serverUrl: 'https://server.example.test',
         daemonUrl: 'http://127.0.0.1:9689',
+        sessionId: 'session-config-get',
         agentId: 'claude-dev',
         taskId: 'task-a',
       }),

@@ -1,6 +1,3 @@
-import type { AgentRow } from '../db/agents'
-import type { SessionRow } from '../db/sessions'
-import type { TaskRow } from '../db/tasks'
 import {
   ClaudeDailySchema,
   CodexDailySchema,
@@ -10,11 +7,14 @@ import {
 import type {
   GenerateUsageDependencies,
   GenerateUsageParams,
+  LocalUsageSession,
   TokenUsage,
+  UsageAgent,
   UsageModelRow,
   UsageReport,
   UsageSource,
   UsageSourceReport,
+  UsageTask,
   UsageTaskRow,
 } from './usage-report-types'
 
@@ -180,15 +180,15 @@ function aggregateModels(rows: UsageModelRow[]): UsageModelRow[] {
 
 function attributeSessions(
   usageSessions: NormalizedSession[],
-  dbSessions: SessionRow[],
-  tasks: TaskRow[],
-  agents: AgentRow[],
+  dbSessions: LocalUsageSession[],
+  tasks: UsageTask[],
+  agents: UsageAgent[],
 ): {
   taskUsage: UsageTaskRow[]
   summary: UsageReport['attribution']
 } {
-  const sessionByClaudeId = new Map<string, SessionRow>()
-  const sessionByRuntimeId = new Map<string, SessionRow>()
+  const sessionByClaudeId = new Map<string, LocalUsageSession>()
+  const sessionByRuntimeId = new Map<string, LocalUsageSession>()
   for (const session of dbSessions) {
     sessionByClaudeId.set(session.id, session)
     if (session.runtime_session_id) sessionByRuntimeId.set(session.runtime_session_id, session)

@@ -1,0 +1,56 @@
+/** HTTP/SSE representation of one normalized Message Store event. */
+
+import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { BufferEvent, SequencedEvent } from './buffer'
+
+export type SessionMessageEvent =
+  | { sessionId: string; seq: number; type: 'SDKMessage'; data: SDKMessage }
+  | {
+      sessionId: string
+      seq: number
+      type: 'SessionTerminated'
+      data: {
+        reason: 'dead' | 'closed'
+        error?: { code: string; message: string }
+      }
+    }
+  | {
+      sessionId: string
+      seq: number
+      type: 'UserPrompt'
+      data: { text: string }
+    }
+
+export function bufferEventToSessionMessageEvent(
+  event: BufferEvent,
+  sessionId: string,
+  seq: number,
+): SessionMessageEvent | null {
+  const base = { sessionId, seq }
+  switch (event.kind) {
+    case 'sdk':
+      return { ...base, type: 'SDKMessage', data: event.data }
+    case 'terminal':
+      return {
+        ...base,
+        type: 'SessionTerminated',
+        data: {
+          reason: event.reason,
+          ...(event.error
+            ? {
+                error: { code: event.error.code, message: event.error.message },
+              }
+            : {}),
+        },
+      }
+    case 'user_prompt':
+      if (typeof event.data.text !== 'string') throw new TypeError('Invalid user_prompt event')
+      return { ...base, type: 'UserPrompt', data: event.data }
+  }
+}
+
+export function sequencedEventToSessionMessageEvent(
+  event: SequencedEvent,
+): SessionMessageEvent | null {
+  return bufferEventToSessionMessageEvent(event.event, event.sessionId, event.seq)
+}

@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest'
 
 describe('Qwen managed Worker production boundary', () => {
   it('registers only managed metadata and never imports the SDK-backed runtime in daemon server', () => {
-    const server = readFileSync(new URL('../../src/server.ts', import.meta.url), 'utf8')
+    const server = readFileSync(
+      new URL('../../src/runtime/daemon-runtime-host.ts', import.meta.url),
+      'utf8',
+    )
     const registration = readFileSync(
       new URL('../../src/runtime/managed-runtime-registration.ts', import.meta.url),
       'utf8',
@@ -20,7 +23,7 @@ describe('Qwen managed Worker production boundary', () => {
       'utf8',
     )
     const daemonSources = [
-      readFileSync(new URL('../../src/server.ts', import.meta.url), 'utf8'),
+      readFileSync(new URL('../../src/runtime/daemon-runtime-host.ts', import.meta.url), 'utf8'),
       readFileSync(
         new URL('../../src/services/runtime-session-factory.ts', import.meta.url),
         'utf8',

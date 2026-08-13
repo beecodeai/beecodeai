@@ -6,7 +6,7 @@
 
 import type { Command } from 'commander'
 import { formatTable } from '../formatter'
-import { apiCall, output, withErrorHandling } from '../shared'
+import { daemonApiCall, output, withErrorHandling } from '../shared'
 
 const MODEL_LIST_COLUMNS = [
   { header: 'VALUE', key: 'value', format: (v: unknown) => (v ? String(v) : '(默认)') },
@@ -17,6 +17,22 @@ const MODEL_LIST_COLUMNS = [
 export function registerRuntimeCommands(program: Command): void {
   const rt = program.command('runtime').description('Runtime 管理')
 
+  rt.command('info')
+    .description('列出本机 Runtime 安装、版本与可用性')
+    .action(
+      withErrorHandling(async () => {
+        const result = await daemonApiCall('daemon/runtime/runtime-info')
+        output(result, (data) =>
+          formatTable(data as Record<string, unknown>[], [
+            { header: 'TYPE', key: 'type' },
+            { header: 'NAME', key: 'name' },
+            { header: 'REGISTERED', key: 'registered' },
+            { header: 'VERSION', key: 'version' },
+          ]),
+        )
+      }),
+    )
+
   // runtime list-models
   rt.command('list-models')
     .description('列出 Runtime 内置模型')
@@ -26,7 +42,9 @@ export function registerRuntimeCommands(program: Command): void {
     )
     .action(
       withErrorHandling(async (opts: { runtimeType: string }) => {
-        const result = await apiCall('runtime/listModels', { runtime_type: opts.runtimeType })
+        const result = await daemonApiCall('daemon/runtime/models', {
+          runtime_type: opts.runtimeType,
+        })
         output(result, (data) => {
           const d = data as Record<string, unknown>
           if (!d.supported) {

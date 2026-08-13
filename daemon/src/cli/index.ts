@@ -28,7 +28,8 @@ import { registerRepoCommands } from './commands/repo'
 import { registerRuntimeCommands } from './commands/runtime'
 import { registerSessionCommands } from './commands/session'
 import { registerTaskCommands } from './commands/task'
-import { registerUploadCommands } from './commands/upload'
+import { registerAttachmentCommands } from './commands/upload'
+import { registerUsageCommand } from './commands/usage'
 import { setGlobalOpts } from './shared'
 
 const program = new Command()
@@ -47,7 +48,7 @@ registerCommentCommands(program)
 registerPullRequestCommands(program)
 registerAgentCommands(program)
 registerSessionCommands(program)
-registerUploadCommands(program)
+registerAttachmentCommands(program)
 registerConfigCommands(program)
 registerCredentialCommands(program)
 registerHeavyCommands(program)
@@ -55,11 +56,12 @@ registerModelProviderCommands(program)
 registerMemoryCommands(program)
 registerCollectionCommands(program)
 registerRuntimeCommands(program)
+registerUsageCommand(program)
 registerInternalCommands(program)
 
 // 默认行为：无参数时启动 daemon
 program.action(() => {
-  import('../index')
+  import('../index.js')
 })
 
 // 解析前设置全局选项

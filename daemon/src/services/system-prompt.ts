@@ -12,19 +12,19 @@
  * - 图片上传和引用说明
  */
 
-import type { AgentRow } from '../db/agents'
-import type { RepoRow } from '../db/repos'
-
-/** Agent 上下文信息 */
+/** Execution context materialized by Server for one local Runtime. */
 export interface AgentContext {
-  agent: Pick<AgentRow, 'id' | 'display_name' | 'description'>
-  repo: Pick<
-    RepoRow,
-    'id' | 'repo_type' | 'git_url' | 'branch' | 'description' | 'subdirectory' | 'local_path'
-  >
-  /** 当前任务 ID，用于锚定 Agent 分身所在的任务 */
+  agent: { id: string; display_name: string; description: string }
+  repo: {
+    id: string
+    repo_type: string
+    git_url: string | null
+    branch: string
+    description: string | null
+    subdirectory: string | null
+    local_path: string | null
+  }
   taskId: string
-  /** Session 启动时选出的 Effective Agent Memory XML；空字符串表示暂无可注入记忆 */
   agentMemory?: string
 }
 

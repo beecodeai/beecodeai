@@ -2,7 +2,7 @@
  * generateServiceFile 单元测试
  *
  * 验证 daemon install 生成的 systemd unit 文件满足统一部署约定：
- * - ExecStart 必须走 CLI 入口（src/cli/index.ts daemon run），不能直接调 src/index.ts
+ * - ExecStart 必须走编译后的 CLI 入口（dist/cli/index.js daemon run）
  * - 必须用绝对宿主 Node + 项目内 tsx CLI 加载 TypeScript
  * - 禁止把安装命令调用者的 PATH 快照写进 unit
  * - 端口通过 --port 命令行参数传递，不再用 Environment=PORT（冗余且易误解）
@@ -37,25 +37,21 @@ describe('generateServiceFile', () => {
 
   it('ExecStart 通过 cli daemon run 入口启动', () => {
     const content = generateServiceFile(9689)
-    expect(content).toMatch(/src\/cli\/index\.ts" "daemon" "run" "--port" "9689"/)
+    expect(content).toMatch(/dist\/cli\/index\.js" "daemon" "run" "--port" "9689"/)
   })
 
   it('使用绝对宿主 Node 和项目内 tsx CLI 启动（不依赖 service PATH）', () => {
     const content = generateServiceFile(9689)
     expect(content).toContain(`ExecStart="${process.execPath}"`)
-    expect(content).toMatch(/node_modules\/tsx\/dist\/cli\.mjs/)
-    expect(content).not.toMatch(/node_modules\/\.bin\/tsx/)
-    // 不能用 bare specifier `--import tsx`，否则在非项目目录下 Node 解析失败
-    expect(content).not.toMatch(/--import\s+tsx/)
-    // 不能用 npx（额外解析开销）
+    expect(content).toContain('dist/cli/index.js')
+    expect(content).not.toContain('tsx')
     expect(content).not.toMatch(/\bnpx\b/)
   })
 
-  it('ExecStart 指向 src/cli/index.ts（不直接调 src/index.ts）', () => {
+  it('ExecStart 指向编译后的生产 CLI，不读取 TypeScript 源码', () => {
     const content = generateServiceFile(9689)
-    expect(content).toContain('src/cli/index.ts')
-    // 不能出现 "src/index.ts" 这种直接入口（会被 src/cli/index.ts 误匹配，所以用更严格的边界）
-    expect(content).not.toMatch(/(?<!cli\/)src\/index\.ts/)
+    expect(content).toContain('dist/cli/index.js')
+    expect(content).not.toContain('/src/')
   })
 
   it('不设置 Environment=PORT（端口由 --port 参数控制）', () => {
@@ -80,7 +76,7 @@ describe('generateServiceFile', () => {
     expect(content).toContain('WorkingDirectory=/opt/Bee Code%%/daemon')
     expect(content).toContain('Environment="HOME=/home/test user%%/with\\"quote\\\\tail"')
     expect(content).toContain(
-      'ExecStart="/opt/Node 24%%/bin/node" "/opt/Bee Code%%/daemon/node_modules/tsx/dist/cli.mjs" "/opt/Bee Code%%/daemon/src/cli/index.ts" "daemon" "run" "--port" "9689"',
+      'ExecStart="/opt/Node 24%%/bin/node" "/opt/Bee Code%%/daemon/dist/cli/index.js" "daemon" "run" "--port" "9689"',
     )
   })
 

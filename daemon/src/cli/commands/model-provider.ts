@@ -9,7 +9,13 @@
 
 import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp } from '../formatter'
-import { apiCall, output, withErrorHandling } from '../shared'
+import {
+  daemonApiCall,
+  output,
+  requireSessionId,
+  serverApiCall,
+  withErrorHandling,
+} from '../shared'
 
 const PROVIDER_LIST_COLUMNS = [
   { header: 'ID', key: 'id' },
@@ -32,7 +38,7 @@ export function registerModelProviderCommands(program: Command): void {
     .description('列出所有 Provider')
     .action(
       withErrorHandling(async () => {
-        const result = await apiCall('model-provider/list')
+        const result = await serverApiCall('model-provider/list')
         output(result, (data) => {
           formatTable(data as Record<string, unknown>[], PROVIDER_LIST_COLUMNS)
         })
@@ -45,7 +51,7 @@ export function registerModelProviderCommands(program: Command): void {
     .requiredOption('--id <slug>', 'Provider ID')
     .action(
       withErrorHandling(async (opts: { id: string }) => {
-        const result = await apiCall('model-provider/get', { id: opts.id })
+        const result = await serverApiCall('model-provider/get', { id: opts.id })
         output(result, (data) => {
           formatDetail(data as Record<string, unknown>, PROVIDER_DETAIL_FIELDS)
         })
@@ -69,7 +75,7 @@ export function registerModelProviderCommands(program: Command): void {
           }
         }
         if (opts.order !== undefined) params.order = parseInt(opts.order, 10)
-        const result = await apiCall('model-provider/create', params)
+        const result = await serverApiCall('model-provider/create', params)
         output(result, (data) => {
           formatDetail(data as Record<string, unknown>, PROVIDER_DETAIL_FIELDS)
         })
@@ -91,9 +97,23 @@ export function registerModelProviderCommands(program: Command): void {
           throw new Error('--env 参数必须是有效的 JSON 对象')
         }
         if (opts.order !== undefined) params.order = parseInt(opts.order, 10)
-        const result = await apiCall('model-provider/update', params)
+        const result = await serverApiCall('model-provider/update', params)
         output(result, (data) => {
           formatDetail(data as Record<string, unknown>, PROVIDER_DETAIL_FIELDS)
+        })
+      }),
+    )
+  mp.command('self-test')
+    .description('在本机 Daemon 测试 Provider')
+    .requiredOption('--provider-id <slug>', 'Provider ID')
+    .action(
+      withErrorHandling(async (opts: { providerId: string }) => {
+        const result = await daemonApiCall('daemon/runtime/provider-self-test', {
+          session_id: requireSessionId(),
+          provider_id: opts.providerId,
+        })
+        output(result, (data) => {
+          console.log(JSON.stringify(data, null, 2))
         })
       }),
     )

@@ -1,5 +1,5 @@
 /**
- * CLI 共享工具 — apiCall 和 daemon 连接配置
+ * CLI 共享工具 — 固定 Server/Daemon transport 和 daemon service 配置
  */
 
 import { execSync } from 'node:child_process'
@@ -58,9 +58,20 @@ export function resolveDaemonPort(): number {
   return resolveServicePort() ?? DEFAULT_PORT
 }
 
-/** Resolve the API base URL for this CLI invocation. */
+function requireEndpoint(field: 'serverUrl' | 'daemonUrl'): string {
+  const value = getSessionContext()?.[field]
+  if (!value) throw new Error(`缺少 session context ${field}，无法路由请求`)
+  return value
+}
+
+/** Resolve the only allowed Server API base URL for this CLI invocation. */
+export function resolveServerBaseUrl(): string {
+  return requireEndpoint('serverUrl')
+}
+
+/** Resolve the only allowed Daemon API base URL for this CLI invocation. */
 export function resolveDaemonBaseUrl(): string {
-  return getSessionContext()?.daemonUrl ?? `http://localhost:${resolveDaemonPort()}`
+  return requireEndpoint('daemonUrl')
 }
 
 /** Read the current session agent identity, when available. */
@@ -101,27 +112,70 @@ export function requireTaskId(): string {
   return id
 }
 
-/**
- * 调用 daemon API
- *
- * 所有 RPC 走 POST /api/{method}，请求体即参数对象，响应体即裸结果。
- */
-export async function apiCall(
+/** 必须获取当前 Session identity。 */
+export function requireSessionId(): string {
+  const id = getSessionContext()?.sessionId
+  if (!id) {
+    throw new Error('无法确定 Session 上下文：缺少 session context')
+  }
+  return id
+}
+
+class EndpointApiError extends Error {
+  readonly code: string
+  readonly status: number
+  readonly data?: unknown
+
+  constructor(options: { code: string; message: string; status: number; data?: unknown }) {
+    super(options.message)
+    this.name = 'EndpointApiError'
+    this.code = options.code
+    this.status = options.status
+    this.data = options.data
+  }
+}
+
+async function endpointApiCall(
+  baseUrl: string,
   method: string,
-  params: Record<string, unknown> = {},
+  params: Record<string, unknown>,
 ): Promise<unknown> {
-  const response = await fetch(`${resolveDaemonBaseUrl()}/api/${method}`, {
+  const response = await fetch(`${baseUrl}/api/${method}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
   })
 
   if (!response.ok) {
-    const error = await response.json().catch(() => ({ message: `HTTP ${response.status}` }))
-    throw new Error(error.message ?? `API call failed: ${response.status}`)
+    const payload = await response.json().catch(() => null)
+    const error =
+      payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : undefined
+    throw new EndpointApiError({
+      code: typeof error?.code === 'string' ? error.code : 'HttpError',
+      message:
+        typeof error?.message === 'string' ? error.message : `API call failed: ${response.status}`,
+      status: response.status,
+      data: error?.data,
+    })
   }
 
   return response.json()
+}
+
+/** Call a Server-owned RPC. This transport never resolves or retries the Daemon endpoint. */
+export function serverApiCall(
+  method: string,
+  params: Record<string, unknown> = {},
+): Promise<unknown> {
+  return endpointApiCall(resolveServerBaseUrl(), method, params)
+}
+
+/** Call a Daemon-owned RPC. This transport never resolves or retries the Server endpoint. */
+export function daemonApiCall(
+  method: string,
+  params: Record<string, unknown> = {},
+): Promise<unknown> {
+  return endpointApiCall(resolveDaemonBaseUrl(), method, params)
 }
 
 /**
@@ -168,6 +222,7 @@ export function withErrorHandling<T extends (...args: never[]) => Promise<void>>
           code?: string
           status?: number
           max_bytes?: number
+          data?: unknown
         }
         console.error(
           JSON.stringify({
@@ -175,6 +230,7 @@ export function withErrorHandling<T extends (...args: never[]) => Promise<void>>
             message: detail.message ?? String(err),
             status: detail.status,
             max_bytes: detail.max_bytes,
+            data: detail.data,
           }),
         )
       } else {

@@ -5,7 +5,7 @@ vi.mock('../../src/cli/shared.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/cli/shared.js')>()
   return {
     ...actual,
-    apiCall: vi.fn(),
+    serverApiCall: vi.fn(),
     output: vi.fn((result: unknown, humanize: (data: unknown) => void) => humanize(result)),
     requireAgentId: vi.fn(() => 'agent-a'),
     requireTaskId: vi.fn(() => 'task-a'),
@@ -17,7 +17,7 @@ import {
   parseMemoryIds,
   registerMemoryCommands,
 } from '../../src/cli/commands/memory.js'
-import { apiCall } from '../../src/cli/shared.js'
+import { serverApiCall } from '../../src/cli/shared.js'
 
 const state = {
   affected_memory_ids: [2],
@@ -65,7 +65,7 @@ describe('memory CLI', () => {
   })
 
   it('add 支持重复 --content 并注入 Agent/Task 身份', async () => {
-    vi.mocked(apiCall).mockResolvedValue(state)
+    vi.mocked(serverApiCall).mockResolvedValue(state)
     const program = new Command().exitOverride()
     registerMemoryCommands(program)
     await program.parseAsync([
@@ -78,7 +78,7 @@ describe('memory CLI', () => {
       '--content',
       '第二条',
     ])
-    expect(apiCall).toHaveBeenCalledWith('memory/add', {
+    expect(serverApiCall).toHaveBeenCalledWith('memory/add', {
       agent_id: 'agent-a',
       contents: ['第一条', '第二条'],
       author_type: 'agent',
@@ -88,7 +88,7 @@ describe('memory CLI', () => {
   })
 
   it('reinforce/forget 接受重复和逗号混合 ID，edit 保持单 ID', async () => {
-    vi.mocked(apiCall).mockResolvedValue(state)
+    vi.mocked(serverApiCall).mockResolvedValue(state)
     for (const args of [
       ['reinforce', '--id', '1', '--id', '2,3'],
       ['edit', '--id', '1', '--content', '修正'],
@@ -98,17 +98,17 @@ describe('memory CLI', () => {
       registerMemoryCommands(program)
       await program.parseAsync(['node', 'test', 'memory', ...args])
     }
-    expect(apiCall).toHaveBeenNthCalledWith(
+    expect(serverApiCall).toHaveBeenNthCalledWith(
       1,
       'memory/reinforce',
       expect.objectContaining({ ids: [1, 2, 3] }),
     )
-    expect(apiCall).toHaveBeenNthCalledWith(
+    expect(serverApiCall).toHaveBeenNthCalledWith(
       2,
       'memory/edit',
       expect.objectContaining({ id: 1, content: '修正' }),
     )
-    expect(apiCall).toHaveBeenNthCalledWith(
+    expect(serverApiCall).toHaveBeenNthCalledWith(
       3,
       'memory/forget',
       expect.objectContaining({ ids: [1, 2, 3] }),

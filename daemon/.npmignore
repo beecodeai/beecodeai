@@ -1,0 +1,11 @@
+src/
+tests/
+scripts/
+docs/
+coverage/
+.env*
+CLAUDE.md
+biome.json
+drizzle.config.ts
+tsconfig.json
+vitest.config.ts

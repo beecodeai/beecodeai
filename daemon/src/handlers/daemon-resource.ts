@@ -5,17 +5,12 @@
  */
 
 import { parseInbound } from '../api-helpers'
-import { getAgent } from '../db/agents'
-import { getDatabase } from '../db/database'
-import { listUnfinishedSessions } from '../db/sessions'
-import { getTask, listExpiredClosedTaskIds } from '../db/tasks'
 import {
   getDaemonCpuQuotaPercent,
   getDaemonMemoryHighPercent,
   getDaemonMemoryMaxPercent,
   getIdleTimeoutMs,
   getSessionMemoryMaxOfDaemonPercent,
-  getTaskDataTtlMs,
 } from '../env-config'
 import { getBtrfsHealthService } from '../resources/btrfs-health'
 import { getBtrfsSubvolumeInventoryService } from '../resources/btrfs-subvolumes'
@@ -41,7 +36,7 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
   ctx,
   rawParams,
 ) => {
-  const params = parseInbound('daemon/resource', DaemonResourceParamsSchema, rawParams)
+  const params = parseInbound('daemon/runtime/resource', DaemonResourceParamsSchema, rawParams)
   const resourceGuard = getResourceGuard()
   const resourceMonitor = getResourceMonitor()
   const capabilities = resourceGuard.getCapabilities()
@@ -65,21 +60,16 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
 
   const thermal = { sensors: await collectThermalSensors() }
 
-  const db = getDatabase()
   let btrfs: DaemonResourceOut['btrfs'] = {
     health: { status: 'unavailable', path: '', error: 'BTRFS query not requested' },
     subvolumes: { status: 'unavailable', error: 'BTRFS query not requested' },
   }
   if (params.include_btrfs) {
     const health = await getBtrfsHealthService().read()
-    const taskDataTtlMs = getTaskDataTtlMs()
-    const expiredClosedTaskIds = new Set(
-      taskDataTtlMs > 0 ? listExpiredClosedTaskIds(db, Date.now() - taskDataTtlMs) : [],
-    )
     const subvolumes =
       health.status === 'not_btrfs'
         ? { status: 'unavailable' as const, error: 'Task storage is not on BTRFS' }
-        : await getBtrfsSubvolumeInventoryService().read(expiredClosedTaskIds)
+        : await getBtrfsSubvolumeInventoryService().read(new Set())
     btrfs = { health, subvolumes }
   }
 
@@ -98,20 +88,9 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
   const rawReason = resourceGuard.fallbackReason
   const fallbackReason: string | null = rawReason && rawReason !== 'cgroup-ready' ? rawReason : null
 
-  const unfinishedSessions = listUnfinishedSessions(db)
-
   // per-session memory max (same formula as ResourceGuard.writeDefaultLimits)
   const sessionMemMaxPercent = (daemonMemMax * getSessionMemoryMaxOfDaemonPercent()) / 100
   const sessionMemMaxBytes = Math.floor(sysInfo.memTotalBytes * (sessionMemMaxPercent / 100))
-
-  const sessionMeta = new Map<string, { taskId: string; agentId: string; runtimeType: string }>()
-  for (const s of unfinishedSessions) {
-    sessionMeta.set(s.id, {
-      taskId: s.task_id,
-      agentId: s.agent_id,
-      runtimeType: s.runtime_type,
-    })
-  }
 
   const snapshots = resourceMonitor
     ? await resourceMonitor.freezeSnapshot()
@@ -120,18 +99,15 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
   const now = Date.now()
   const idleTimeoutMs = getIdleTimeoutMs()
   const sessions = snapshots.sessions.map((s) => {
-    const meta = sessionMeta.get(s.sessionId)
     const entry = ctx.registry.get(s.sessionId)
-    const task = meta ? getTask(db, meta.taskId) : null
-    const agent = meta ? getAgent(db, meta.agentId) : null
 
     return {
       session_id: s.sessionId,
-      task_id: meta?.taskId ?? '',
-      agent_id: meta?.agentId ?? '',
-      runtime_type: meta?.runtimeType ?? '',
-      task_title: task?.title ?? null,
-      agent_display_name: agent?.display_name ?? null,
+      task_id: entry?.taskId ?? '',
+      agent_id: entry?.agentId ?? '',
+      runtime_type: entry?.runtimeType ?? '',
+      task_title: null,
+      agent_display_name: null,
       isolation: capabilities.resourceStats ? ('cgroup' as const) : ('noop' as const),
       cpu: {
         cores: s.cpuCores,

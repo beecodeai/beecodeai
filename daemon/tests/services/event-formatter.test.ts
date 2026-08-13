@@ -18,6 +18,15 @@ import { formatBatch, formatTaskEvent } from '../../src/services/event-formatter
 const BASE_TIME = new Date(2026, 5, 16, 14, 30, 30).getTime()
 const BASE_TIME_STR = '2026-06-16 14:30:30'
 
+function attachmentPaths(...refs: string[]): Record<string, string> {
+  return Object.fromEntries(
+    refs.map((ref) => [
+      ref,
+      `/session-event-cache/s1/uploads/${ref.slice('attachment://'.length)}`,
+    ]),
+  )
+}
+
 function makeEvent(overrides: Partial<TaskEvent> & { type: TaskEvent['type'] }): TaskEvent {
   return {
     id: 1,
@@ -44,7 +53,11 @@ describe('formatTaskEvent — XML 格式化', () => {
   it('所有事件类型的根节点都透传各自的 TaskEvent.id', () => {
     const events: Array<{ event: TaskEvent; tag: string }> = [
       {
-        event: makeEvent({ type: 'task_created', title: '任务', repo_id: 'repo' }),
+        event: makeEvent({
+          type: 'task_created',
+          title: '任务',
+          repo_id: 'repo',
+        }),
         tag: 'task-created',
       },
       {
@@ -56,9 +69,16 @@ describe('formatTaskEvent — XML 格式化', () => {
       },
       { event: makeEvent({ type: 'task_closed' }), tag: 'task-closed' },
       { event: makeEvent({ type: 'task_reopened' }), tag: 'task-reopened' },
-      { event: makeEvent({ type: 'comment', content: '评论' }), tag: 'boss-comment' },
       {
-        event: makeEvent({ type: 'comment', author_type: 'system', content: '通知' }),
+        event: makeEvent({ type: 'comment', content: '评论' }),
+        tag: 'boss-comment',
+      },
+      {
+        event: makeEvent({
+          type: 'comment',
+          author_type: 'system',
+          content: '通知',
+        }),
         tag: 'system-notification',
       },
       {
@@ -75,11 +95,14 @@ describe('formatTaskEvent — XML 格式化', () => {
         tag: 'tasks-linked',
       },
       {
-        event: makeEvent({ type: 'stage_changed', old_stage: null, new_stage: 'review' }),
+        event: makeEvent({
+          type: 'stage_changed',
+          old_stage: null,
+          new_stage: 'review',
+        }),
         tag: 'stage-changed',
       },
       { event: makeEvent({ type: 'task_triggered' }), tag: 'task-triggered' },
-      { event: makeEvent({ type: 'unknown_type' as TaskEvent['type'] }), tag: 'unknown-event' },
     ]
 
     events.forEach(({ event, tag }, index) => {
@@ -422,11 +445,10 @@ describe('formatTaskEvent — XML 格式化', () => {
     expect(out).toBe(`<task-triggered id="1" author="system" time="${BASE_TIME_STR}" />`)
   })
 
-  it('未知事件类型 → 输出 <unknown-event> 标签', () => {
+  it('未知事件类型 fail closed', () => {
     const event = makeEvent({ type: 'unknown_type' as TaskEvent['type'] })
-    const out = formatTaskEvent(event, 'agent-a')
-    expect(out).toBe(
-      `<unknown-event id="1" author="boss" type="unknown_type" time="${BASE_TIME_STR}" />`,
+    expect(() => formatTaskEvent(event, 'agent-a')).toThrow(
+      'Unsupported Task Event type: unknown_type',
     )
   })
 
@@ -439,7 +461,12 @@ describe('formatTaskEvent — XML 格式化', () => {
         content:
           '看这个截图：\n\n![](attachment://20260617/0197e1a2-b3c4-7568-9abc-def012345678.png)',
       })
-      const out = formatTaskEvent(event, 'agent-a')
+      const out = formatTaskEvent(
+        event,
+        'agent-a',
+        false,
+        attachmentPaths('attachment://20260617/0197e1a2-b3c4-7568-9abc-def012345678.png'),
+      )
       // 原文 markdown 完整：](attachment://…png) 右括号紧贴路径，未被破坏
       expect(out).toContain('![](attachment://20260617/0197e1a2-b3c4-7568-9abc-def012345678.png)')
       // 绝不把 (file:) 内联进原文
@@ -458,7 +485,12 @@ describe('formatTaskEvent — XML 格式化', () => {
         content:
           '图片1：![](attachment://20260617/uuid1.png)\n图片2：![](attachment://20260617/uuid2.jpg)',
       })
-      const out = formatTaskEvent(event, 'agent-a')
+      const out = formatTaskEvent(
+        event,
+        'agent-a',
+        false,
+        attachmentPaths('attachment://20260617/uuid1.png', 'attachment://20260617/uuid2.jpg'),
+      )
       // 两个原文链接都保持完整
       expect(out).toContain('![](attachment://20260617/uuid1.png)')
       expect(out).toContain('![](attachment://20260617/uuid2.jpg)')
@@ -474,9 +506,46 @@ describe('formatTaskEvent — XML 格式化', () => {
         author_type: 'human',
         content: '见 ![](attachment://20260617/uuid.png) 再见 ![](attachment://20260617/uuid.png)',
       })
-      const out = formatTaskEvent(event, 'agent-a')
+      const out = formatTaskEvent(
+        event,
+        'agent-a',
+        false,
+        attachmentPaths('attachment://20260617/uuid.png'),
+      )
       const matches = out.match(/attachment:\/\/20260617\/uuid\.png → /g)
       expect(matches).toHaveLength(1)
+    })
+
+    it('同一 ref 在两个 Session 的最终 prompt 中使用各自隔离路径', () => {
+      const ref = 'attachment://20260617/shared.png'
+      const event = makeEvent({
+        type: 'comment',
+        author_id: 'boss',
+        author_type: 'human',
+        content: `![shared](${ref})`,
+      })
+      const first = formatBatch([event], 'agent-a', false, {
+        [ref]: '/session-event-cache/session-a/uploads/20260617/shared.png',
+      })
+      const second = formatBatch([event], 'agent-a', false, {
+        [ref]: '/session-event-cache/session-b/uploads/20260617/shared.png',
+      })
+      expect(first).toContain('/session-event-cache/session-a/uploads/20260617/shared.png')
+      expect(first).not.toContain('/session-event-cache/session-b/')
+      expect(second).toContain('/session-event-cache/session-b/uploads/20260617/shared.png')
+      expect(second).not.toContain('/session-event-cache/session-a/')
+    })
+
+    it('有 AST attachment ref 但缺少本批 mapping 时 fail closed', () => {
+      const event = makeEvent({
+        type: 'comment',
+        author_id: 'boss',
+        author_type: 'human',
+        content: '![missing](attachment://20260617/missing.png)',
+      })
+      expect(() => formatTaskEvent(event, 'agent-a', false, {})).toThrow(
+        'Missing materialized attachment path',
+      )
     })
 
     it('不含 attachment:// 链接 → 不输出 <attachment-paths> 节点', () => {
@@ -510,7 +579,12 @@ describe('formatTaskEvent — XML 格式化', () => {
         content:
           '示例：\n```ts\nconst u = "attachment://20260630/fake.png"\n```\n真实图：![](attachment://20260630/real.png)',
       })
-      const out = formatTaskEvent(event, 'agent-a')
+      const out = formatTaskEvent(
+        event,
+        'agent-a',
+        false,
+        attachmentPaths('attachment://20260630/real.png'),
+      )
       const node = out.slice(out.indexOf('<attachment-paths>'))
       // 真实图片生成映射
       expect(node).toContain('attachment://20260630/real.png → ')
@@ -526,7 +600,12 @@ describe('formatTaskEvent — XML 格式化', () => {
         content:
           '行内 `attachment://20260630/inline.png`，真实：![](attachment://20260630/real.png)',
       })
-      const out = formatTaskEvent(event, 'agent-a')
+      const out = formatTaskEvent(
+        event,
+        'agent-a',
+        false,
+        attachmentPaths('attachment://20260630/real.png'),
+      )
       const node = out.slice(out.indexOf('<attachment-paths>'))
       expect(node).toContain('attachment://20260630/real.png → ')
       expect(node).not.toContain('inline.png')
@@ -653,7 +732,12 @@ describe('formatTaskEvent — XML 格式化', () => {
         author_type: 'human',
         content: '[@agent-a](mention://agent/agent-a) 看图：![](attachment://20260617/uuid.png)',
       })
-      const out = formatTaskEvent(event, 'agent-a')
+      const out = formatTaskEvent(
+        event,
+        'agent-a',
+        false,
+        attachmentPaths('attachment://20260617/uuid.png'),
+      )
       expect(out).toContain('<attachment-paths>')
       expect(out).toContain('<mention-targets>agent-a(你)</mention-targets>')
     })
@@ -707,7 +791,12 @@ describe('formatTaskEvent — XML 格式化', () => {
         new_stage: 'review',
         content: '截图: ![img](attachment://20260617/uuid.png)',
       })
-      const out = formatTaskEvent(event, 'agent-a')
+      const out = formatTaskEvent(
+        event,
+        'agent-a',
+        false,
+        attachmentPaths('attachment://20260617/uuid.png'),
+      )
       // 原文 markdown 完整
       expect(out).toContain('![img](attachment://20260617/uuid.png)')
       expect(out).not.toContain('(file: ')
@@ -1065,217 +1154,5 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
     expect(out).not.toContain('**阶段规则**')
     // 不写自定义行为细则
     expect(out).not.toContain('不要改文件')
-  })
-})
-
-describe('formatBatch with CredentialContextMap', () => {
-  const dsEnvFileTag = '<env-file>/daemon/tasks/t1/credentials/prod-db.env</env-file>'
-  const dsContexts = {
-    'prod-db': `<credential id="prod-db" name="生产数据库">\n<instructions>只读</instructions>\n${dsEnvFileTag}\n<env-vars>PGHOST, PGPASSWORD</env-vars>\n</credential>`,
-  }
-
-  it('event 含 credential mention 时追加节点', () => {
-    const event = {
-      id: 1,
-      task_id: 't1',
-      type: 'comment' as const,
-      author_id: 'agent-a',
-      author_type: 'agent' as const,
-      author_task_id: null,
-      created_at: 0,
-      content: '[@生产数据库](mention://credential/prod-db)',
-    }
-    const out = formatBatch([event], 'agent-a', dsContexts)
-    expect(out).toContain('<credential id="prod-db"')
-    expect(out).toContain(dsEnvFileTag)
-    expect(out).toContain('<env-vars>PGHOST, PGPASSWORD</env-vars>')
-  })
-
-  it('无 mention 不追加节点', () => {
-    const event = {
-      id: 1,
-      task_id: 't1',
-      type: 'comment' as const,
-      author_id: 'agent-a',
-      author_type: 'agent' as const,
-      author_task_id: null,
-      created_at: 0,
-      content: 'hello world',
-    }
-    const out = formatBatch([event], 'agent-a', dsContexts)
-    expect(out).not.toContain('<credential')
-  })
-
-  it('同一批多个 event 各自独立追加', () => {
-    const e1 = {
-      id: 1,
-      task_id: 't1',
-      type: 'comment' as const,
-      author_id: 'agent-a',
-      author_type: 'agent' as const,
-      author_task_id: null,
-      created_at: 0,
-      content: '[@生产数据库](mention://credential/prod-db)',
-    }
-    const e2 = {
-      id: 2,
-      task_id: 't1',
-      type: 'comment' as const,
-      author_id: 'boss',
-      author_type: 'human' as const,
-      author_task_id: null,
-      created_at: 1,
-      content: 'no mention here',
-    }
-    const out = formatBatch([e1, e2], 'agent-a', dsContexts)
-    // e1 应该有
-    const idx1 = out.indexOf('<credential')
-    expect(idx1).not.toBe(-1)
-    // e2 不应有第二个
-    const idx2 = out.indexOf('<credential', idx1 + 1)
-    expect(idx2).toBe(-1)
-  })
-
-  it('输出不包含 env_text 值', () => {
-    const event = {
-      id: 1,
-      task_id: 't1',
-      type: 'comment' as const,
-      author_id: 'agent-a',
-      author_type: 'agent' as const,
-      author_task_id: null,
-      created_at: 0,
-      content: '[@生产数据库](mention://credential/prod-db)',
-    }
-    const out = formatBatch([event], 'agent-a', dsContexts)
-    expect(out).not.toContain('abc123')
-    expect(out).not.toContain('env_text')
-  })
-
-  it('dsContexts 未提供时不影响正常格式化', () => {
-    const event = {
-      id: 1,
-      task_id: 't1',
-      type: 'comment' as const,
-      author_id: 'agent-a',
-      author_type: 'agent' as const,
-      author_task_id: null,
-      created_at: 0,
-      content: '[@生产数据库](mention://credential/prod-db)',
-    }
-    const out = formatBatch([event], 'agent-a')
-    expect(out).not.toContain('<credential')
-  })
-})
-
-describe('from-task 跨任务评论来源标识', () => {
-  const baseCommentEvent = {
-    id: 1,
-    task_id: 'task-b',
-    type: 'comment' as const,
-    author_id: 'agent-a',
-    author_type: 'agent' as const,
-    author_task_id: null as string | null,
-    created_at: 0,
-    content: 'hello',
-  }
-
-  it('跨任务评论渲染 from-task 属性', () => {
-    const event = { ...baseCommentEvent, author_task_id: 'task-a' }
-    // author_task_id ('task-a') != task_id ('task-b') → 应显示 from-task
-    const out = formatTaskEvent(event, 'agent-z')
-    expect(out).toContain('from-task="task-a"')
-  })
-
-  it('同任务评论不渲染 from-task 属性', () => {
-    const event = { ...baseCommentEvent, author_task_id: 'task-b' }
-    // author_task_id == task_id → 不显示
-    const out = formatTaskEvent(event, 'agent-z')
-    expect(out).not.toContain('from-task')
-  })
-
-  it('author_task_id 为 null 时不渲染 from-task', () => {
-    const event = { ...baseCommentEvent, author_task_id: null }
-    const out = formatTaskEvent(event, 'agent-z')
-    expect(out).not.toContain('from-task')
-  })
-
-  it('跨任务 boss 评论也渲染 from-task', () => {
-    const event = {
-      ...baseCommentEvent,
-      author_task_id: 'parent-task',
-      author_type: 'human' as const,
-      author_id: null,
-    }
-    const out = formatTaskEvent(event, 'agent-z')
-    expect(out).toContain('from-task="parent-task"')
-  })
-
-  it('跨任务 stage_changed 渲染 from-task', () => {
-    const event = {
-      id: 1,
-      task_id: 'task-b',
-      type: 'stage_changed' as const,
-      author_id: 'agent-a',
-      author_type: 'agent' as const,
-      author_task_id: 'task-a',
-      created_at: 0,
-      old_stage: 'discussing',
-      new_stage: 'developing',
-    }
-    const out = formatTaskEvent(event, 'agent-z')
-    expect(out).toContain('from-task="task-a"')
-  })
-})
-
-describe('formatBatch with ReferencedRepoContextMap', () => {
-  const repoContexts = {
-    'other-repo':
-      '<referenced-repo id="other-repo">\n  <path>/path</path>\n  <instructions>只读</instructions>\n</referenced-repo>',
-  }
-
-  it('event 含 repo mention 时追加节点', () => {
-    const event = {
-      id: 1,
-      task_id: 't1',
-      type: 'comment' as const,
-      author_id: 'agent-a',
-      author_type: 'agent' as const,
-      author_task_id: null,
-      created_at: 0,
-      content: '参考 [@other-repo](mention://repo/other-repo) 的代码',
-    }
-    const out = formatBatch([event], 'agent-a', undefined, repoContexts)
-    expect(out).toContain('<referenced-repo id="other-repo"')
-  })
-
-  it('无 mention 不追加节点', () => {
-    const event = {
-      id: 1,
-      task_id: 't1',
-      type: 'comment' as const,
-      author_id: 'agent-a',
-      author_type: 'agent' as const,
-      author_task_id: null,
-      created_at: 0,
-      content: 'hello world',
-    }
-    const out = formatBatch([event], 'agent-a', undefined, repoContexts)
-    expect(out).not.toContain('<referenced-repo')
-  })
-
-  it('repoContexts 未提供时不影响正常格式化', () => {
-    const event = {
-      id: 1,
-      task_id: 't1',
-      type: 'comment' as const,
-      author_id: 'agent-a',
-      author_type: 'agent' as const,
-      author_task_id: null,
-      created_at: 0,
-      content: '[@other-repo](mention://repo/other-repo)',
-    }
-    const out = formatBatch([event], 'agent-a')
-    expect(out).not.toContain('<referenced-repo')
   })
 })

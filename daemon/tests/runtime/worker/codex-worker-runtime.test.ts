@@ -14,6 +14,7 @@ vi.mock('../../../src/env-config.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/env-config.js')>()),
   getBeecodeaiDir: () => '/daemon-data',
 }))
+vi.mock('../../../src/services/real-bin.js', () => ({ renderGuardWrappers: vi.fn() }))
 vi.mock('../../../src/services/task-paths.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/services/task-paths.js')>()),
   taskSessionsDir: () => '/sessions/task-a',
@@ -76,6 +77,7 @@ describe('createRuntimeWorkerSession Codex environment isolation', () => {
     process.env.MCP_TOOL_SECRET = 'tool-secret-a'
     try {
       await createRuntimeWorkerSession({
+        serverUrl: 'https://server.example.test',
         registry: {
           failWorkerSession: vi.fn(),
           projectWorkerMessages: vi.fn(),
