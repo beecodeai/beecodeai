@@ -9,7 +9,13 @@
 
 import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp } from '../formatter'
-import { output, serverApiCall, withErrorHandling } from '../shared'
+import {
+  daemonApiCall,
+  output,
+  requireSessionId,
+  serverApiCall,
+  withErrorHandling,
+} from '../shared'
 
 const PROVIDER_LIST_COLUMNS = [
   { header: 'ID', key: 'id' },
@@ -94,6 +100,20 @@ export function registerModelProviderCommands(program: Command): void {
         const result = await serverApiCall('model-provider/update', params)
         output(result, (data) => {
           formatDetail(data as Record<string, unknown>, PROVIDER_DETAIL_FIELDS)
+        })
+      }),
+    )
+  mp.command('self-test')
+    .description('在本机 Daemon 测试 Provider')
+    .requiredOption('--provider-id <slug>', 'Provider ID')
+    .action(
+      withErrorHandling(async (opts: { providerId: string }) => {
+        const result = await daemonApiCall('daemon/runtime/provider-self-test', {
+          session_id: requireSessionId(),
+          provider_id: opts.providerId,
+        })
+        output(result, (data) => {
+          console.log(JSON.stringify(data, null, 2))
         })
       }),
     )

@@ -233,6 +233,24 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
       },
     },
     {
+      name: 'local Provider self-test',
+      args: ['model-provider', 'self-test', '--provider-id', 'provider-a'],
+      request: {
+        method: 'POST',
+        path: '/api/daemon/runtime/provider-self-test',
+        body: { session_id: 'session-route-test', provider_id: 'provider-a' },
+      },
+    },
+    {
+      name: 'local Agent self-test',
+      args: ['agent', 'self-test', '--agent-id', 'agent-a'],
+      request: {
+        method: 'POST',
+        path: '/api/daemon/runtime/agent-self-test',
+        body: { session_id: 'session-route-test', agent_id: 'agent-a' },
+      },
+    },
+    {
       name: 'local Session interrupt',
       args: ['session', 'interrupt', '--id', 'session-a'],
       request: {
@@ -361,6 +379,34 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
       status: 500,
       data: { endpoint: 'strict-fake', retryable: false },
     })
+    expect(server.requests).toEqual([])
+    expect(daemon.requests).toEqual([request])
+  })
+
+  it.each([
+    {
+      name: 'Provider self-test 500',
+      args: ['model-provider', 'self-test', '--provider-id', 'provider-a'],
+      request: {
+        method: 'POST',
+        path: '/api/daemon/runtime/provider-self-test',
+        body: { session_id: 'session-route-test', provider_id: 'provider-a' },
+      },
+    },
+    {
+      name: 'Agent self-test 500',
+      args: ['agent', 'self-test', '--agent-id', 'agent-a'],
+      request: {
+        method: 'POST',
+        path: '/api/daemon/runtime/agent-self-test',
+        body: { session_id: 'session-route-test', agent_id: 'agent-a' },
+      },
+    },
+  ])('$name fails without falling back to Server', async ({ args, request }) => {
+    const server = await startStrictEndpoint([])
+    const daemon = await startStrictEndpoint([request], 500)
+    const result = await runCli(server.url, daemon.url, args)
+    expect(result.status).not.toBe(0)
     expect(server.requests).toEqual([])
     expect(daemon.requests).toEqual([request])
   })

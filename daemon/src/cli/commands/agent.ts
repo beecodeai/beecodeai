@@ -13,7 +13,13 @@
 
 import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp } from '../formatter'
-import { daemonApiCall, output, serverApiCall, withErrorHandling } from '../shared'
+import {
+  daemonApiCall,
+  output,
+  requireSessionId,
+  serverApiCall,
+  withErrorHandling,
+} from '../shared'
 
 export const AGENT_LIST_COLUMNS = [
   { header: 'ID', key: 'id' },
@@ -151,6 +157,7 @@ export function registerAgentCommands(program: Command): void {
     .action(
       withErrorHandling(async (opts: { agentId: string }) => {
         const result = await daemonApiCall('daemon/runtime/agent-self-test', {
+          session_id: requireSessionId(),
           agent_id: opts.agentId,
         })
         output(result, (data) => {

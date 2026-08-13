@@ -6,6 +6,7 @@ vi.mock('../../src/cli/shared.js', async (importOriginal) => {
     ...actual,
     serverApiCall: vi.fn().mockResolvedValue({}),
     daemonApiCall: vi.fn().mockResolvedValue({}),
+    requireSessionId: vi.fn(() => 'session-a'),
   }
 })
 
@@ -65,6 +66,7 @@ describe('agent CLI endpoint ownership', () => {
   it('runs Agent self-test only through the Daemon endpoint', async () => {
     await runAgentCommand(['self-test', '--agent-id', 'agent-a'])
     expect(daemonApiCall).toHaveBeenCalledWith('daemon/runtime/agent-self-test', {
+      session_id: 'session-a',
       agent_id: 'agent-a',
     })
     expect(serverApiCall).not.toHaveBeenCalled()

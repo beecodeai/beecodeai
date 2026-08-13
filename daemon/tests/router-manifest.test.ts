@@ -28,7 +28,9 @@ daemon/heavy/start
 daemon/heavy/stop
 daemon/info
 daemon/ping
+daemon/runtime/agent-self-test
 daemon/runtime/models
+daemon/runtime/provider-self-test
 daemon/runtime/resource
 daemon/runtime/runtime-info
 daemon/runtime/usage

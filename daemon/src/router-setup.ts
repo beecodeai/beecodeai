@@ -68,6 +68,10 @@ import {
 } from './handlers/repo'
 import { handleRuntimeInfo, handleRuntimeListModels } from './handlers/runtime'
 import {
+  createRuntimeSelfTestHandlers,
+  type RuntimeSelfTestOperations,
+} from './handlers/runtime-self-test'
+import {
   handleRuntimeWorkerAttach,
   handleRuntimeWorkerBootstrap,
   handleRuntimeWorkerMessageCommitted,
@@ -102,6 +106,8 @@ import { Methods } from './protocol'
 import { getResourceGuard } from './resources/resource-guard-singleton'
 import { Router } from './router'
 import { createHeavyOperations } from './services/heavy-operations'
+import { createRuntimeSelfTestOperations } from './services/runtime-self-test'
+import { SessionServerClient } from './session-manager/server-client'
 import { createDaemonSessionHandlers } from './session-manager/session-handlers'
 import type { SessionManager } from './session-manager/session-manager'
 
@@ -109,6 +115,7 @@ export interface RouterSetupOptions {
   getComputerConfig?: () => ComputerConfigRead
   sessionManager?: SessionManager
   heavyOperations?: HeavyOperations
+  runtimeSelfTestOperations?: RuntimeSelfTestOperations
 }
 export function createRouter(options: RouterSetupOptions = {}): Router {
   const router = new Router()
@@ -217,6 +224,21 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
   router.register(Methods.runtime.resource, handleDaemonResource)
   router.register(Methods.runtime.runtimeInfo, handleRuntimeInfo)
   router.register(Methods.runtime.usage, handleUsageGenerate)
+  const selfTestHandlers = createRuntimeSelfTestHandlers(
+    options.runtimeSelfTestOperations ??
+      createRuntimeSelfTestOperations({
+        server: () => {
+          const config = options.getComputerConfig?.()
+          if (!config?.valid) throw new Error('Computer configuration is unavailable')
+          return new SessionServerClient({
+            serverUrl: config.config.server_url,
+            computerId: config.config.computer_id,
+          })
+        },
+      }),
+  )
+  router.register(Methods.runtime.providerSelfTest, selfTestHandlers.provider)
+  router.register(Methods.runtime.agentSelfTest, selfTestHandlers.agent)
 
   // managed runtime Worker → Daemon callbacks
   router.register(Methods.runtimeWorker.attach, handleRuntimeWorkerAttach)
