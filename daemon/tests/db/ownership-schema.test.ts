@@ -182,8 +182,21 @@ describe('daemon ownership database allowlist', () => {
     expect(inspectFixture()).toEqual(before)
   })
 
-  it('resets only the complete empty BPR 6 migration result and preserves checkpoint rows', () => {
-    const sessionQueries: string[] = []
+  it('resets only the complete empty BPR 6 migration result to the fresh schema', () => {
+    createFixture((sqlite) => applyFrozenBpr6Migrations(sqlite))
+
+    database.getDatabase()
+
+    expect(inspectFixture()).toMatchObject({
+      objects: [
+        expect.objectContaining({ type: 'table', name: '__drizzle_migrations' }),
+        expect.objectContaining({ type: 'table', name: 'sessionCheckpoints' }),
+      ],
+      checkpoints: [],
+    })
+  })
+
+  it('atomically rejects a legacy checkpoint row instead of migrating it', () => {
     createFixture((sqlite) => {
       applyFrozenBpr6Migrations(sqlite)
       sqlite
@@ -192,29 +205,11 @@ describe('daemon ownership database allowlist', () => {
         )
         .run('session-1', 'runtime-1', 7)
     })
-    const originalPrepare = Database.prototype.prepare
-    const prepare = vi.spyOn(Database.prototype, 'prepare').mockImplementation(function (
-      this: Database.Database,
-      sql: string,
-    ) {
-      if (/\bfrom\s+["`[]?sessions\b/i.test(sql)) sessionQueries.push(sql)
-      return originalPrepare.call(this, sql)
-    })
-    try {
-      database.getDatabase()
-    } finally {
-      prepare.mockRestore()
-    }
+    const before = inspectFixture()
 
-    expect(sessionQueries).toEqual(['SELECT EXISTS(SELECT 1 FROM "sessions" LIMIT 1)'])
-    expect(inspectFixture()).toMatchObject({
-      objects: [
-        expect.objectContaining({ type: 'table', name: '__drizzle_migrations' }),
-        expect.objectContaining({ type: 'table', name: 'sessionCheckpoints' }),
-      ],
-      checkpoints: [
-        { sessionId: 'session-1', runtimeSessionId: 'runtime-1', lastConsumedEventId: 7 },
-      ],
-    })
+    expect(() => database.getDatabase()).toThrow(
+      /Legacy center tables contain data.*session_checkpoints/,
+    )
+    expect(inspectFixture()).toEqual(before)
   })
 })

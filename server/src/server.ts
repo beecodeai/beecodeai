@@ -101,15 +101,13 @@ export class BeeCodeAIServer {
   private async stopInternal(): Promise<void> {
     const server = this.httpServer
     this.httpServer = null
-    await this.dependencies?.scheduler.stop()
-    await this.dependencies?.cleaner.stop()
+    await this.dependencies?.stop()
     await this.closeWebSocket?.()
     this.closeWebSocket = null
     if (server)
       await new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve())),
       )
-    await this.dependencies?.coordinator.stop()
     this.dependencies = null
     this.database?.close()
     this.database = null

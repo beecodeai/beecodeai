@@ -5,12 +5,12 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
 import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
-import { createServerDependencies } from '../../src/dependencies.js'
+import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
 
 let root: string, base: string, daemonBase: string
-let db: ServerDatabase, api: Server, daemon: Server
+let db: ServerDatabase, api: Server, daemon: Server, deps: ServerDependencies
 const calls: Array<{ path: string; body: unknown }> = []
 let baseLabel = 'feature/base'
 let merged = false
@@ -67,8 +67,9 @@ beforeEach(async () => {
     INSERT INTO tasks(id,num,repoId,title,status,agentIds,executorAgentId,createdAt,updatedAt) VALUES('t',1,'r','T','open','["a"]','a',1,1);
     INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s','t','a','c','active',1,1);
   `)
+  deps = createServerDependencies(db, { publicUrl: 'https://center.test' })
   const app = buildApp({
-    deps: createServerDependencies(db, { publicUrl: 'https://center.test' }),
+    deps,
     router: createRouter(),
     version: 'test',
   })
@@ -79,6 +80,7 @@ beforeEach(async () => {
   base = `http://127.0.0.1:${ad.port}`
 })
 afterEach(async () => {
+  await deps.stop()
   await new Promise<void>((r) => api.close(() => r()))
   await new Promise<void>((r) => daemon.close(() => r()))
   db.close()

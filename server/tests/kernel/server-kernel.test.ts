@@ -10,22 +10,24 @@ import { createServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
 
-const cleanup: Array<() => void> = []
-afterEach(() => {
-  for (const fn of cleanup.splice(0).reverse()) fn()
+const cleanup: Array<() => Promise<void>> = []
+afterEach(async () => {
+  for (const fn of cleanup.splice(0).reverse()) await fn()
 })
 const dbPath = () => join(mkdtempSync(join(tmpdir(), 'server-kernel-')), 'server.db')
 async function startHttp(): Promise<string> {
   const db = openDatabase(dbPath())
+  const deps = createServerDependencies(db, { publicUrl: 'http://127.0.0.1' })
   const app = buildApp({
-    deps: createServerDependencies(db, { publicUrl: 'http://127.0.0.1' }),
+    deps,
     router: createRouter(),
     version: 'test',
   })
   const server = createServer(toNodeHandler(app))
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  cleanup.push(() => {
-    server.close()
+  cleanup.push(async () => {
+    await deps.stop()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
     db.close()
   })
   const address = server.address()

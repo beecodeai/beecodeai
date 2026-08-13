@@ -89,7 +89,7 @@ export function registerAgentCommands(program: Command): void {
           builtinModel?: string
           description?: string
           runtimeType?: string
-          message_delivery_script?: string
+          messageDeliveryScript?: string
           order?: string
         }) => {
           const params: Record<string, unknown> = { id: opts.id }
@@ -98,8 +98,8 @@ export function registerAgentCommands(program: Command): void {
           if (opts.builtinModel !== undefined) params.builtinModel = opts.builtinModel
           if (opts.description !== undefined) params.description = opts.description
           if (opts.runtimeType !== undefined) params.runtimeType = opts.runtimeType
-          if (opts.message_delivery_script !== undefined) {
-            params.message_delivery_script = opts.message_delivery_script
+          if (opts.messageDeliveryScript !== undefined) {
+            params.message_delivery_script = opts.messageDeliveryScript
           }
           if (opts.order !== undefined) params.order = parseInt(opts.order, 10)
           const result = await serverApiCall('agent/create', params)
@@ -129,7 +129,7 @@ export function registerAgentCommands(program: Command): void {
           providerId?: string
           builtinModel?: string
           description?: string
-          message_delivery_script?: string
+          messageDeliveryScript?: string
           order?: string
         }) => {
           const params: Record<string, unknown> = { id: opts.id }
@@ -137,8 +137,8 @@ export function registerAgentCommands(program: Command): void {
           if (opts.providerId !== undefined) params.providerId = opts.providerId
           if (opts.builtinModel !== undefined) params.builtinModel = opts.builtinModel
           if (opts.description !== undefined) params.description = opts.description
-          if (opts.message_delivery_script !== undefined) {
-            params.message_delivery_script = opts.message_delivery_script
+          if (opts.messageDeliveryScript !== undefined) {
+            params.message_delivery_script = opts.messageDeliveryScript
           }
           if (opts.order !== undefined) params.order = parseInt(opts.order, 10)
           const result = await serverApiCall('agent/update', params)

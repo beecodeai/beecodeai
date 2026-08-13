@@ -34,6 +34,7 @@ export interface ServerDependencies {
   readonly scheduler: Scheduler
   readonly committedChanges: CommittedChangePublisher
   readonly cleaner: Cleaner
+  stop(): Promise<void>
 }
 export function createServerDependencies(
   db: ServerDatabase,
@@ -118,5 +119,10 @@ export function createServerDependencies(
     scheduler,
     committedChanges,
     cleaner,
+    async stop() {
+      await scheduler.stop()
+      await cleaner.stop()
+      await coordinator.stop()
+    },
   }
 }

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
 import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
-import { createServerDependencies } from '../../src/dependencies.js'
+import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
 
@@ -13,6 +13,7 @@ let root: string
 let db: ServerDatabase
 let server: Server
 let base: string
+let deps: ServerDependencies
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'central-api-'))
   db = openDatabase(join(root, 'server.db'))
@@ -42,11 +43,12 @@ beforeEach(async () => {
     }
     return {}
   })
+  deps = createServerDependencies(db, {
+    publicUrl: 'https://center.example.test',
+    attachmentDir: join(root, 'attachments'),
+  })
   const app = buildApp({
-    deps: createServerDependencies(db, {
-      publicUrl: 'https://center.example.test',
-      attachmentDir: join(root, 'attachments'),
-    }),
+    deps,
     router,
     version: 'test',
   })
@@ -57,6 +59,7 @@ beforeEach(async () => {
   base = `http://127.0.0.1:${address.port}`
 })
 afterEach(async () => {
+  await deps.stop()
   await new Promise<void>((resolve) => server.close(() => resolve()))
   db.close()
   rmSync(root, { recursive: true, force: true })
