@@ -22,51 +22,9 @@ it('orchestrates nonce, completed turn, single stop, terminal, ACK, cleanup and 
   db.exec(
     `INSERT INTO computers VALUES('c','C','http://daemon',NULL,1,1); INSERT INTO agents VALUES('a','c','A','',NULL,'claude','',NULL,1,1);`,
   )
-  let phase = 0
   const daemonClient = {
     ensure: vi.fn(async () => ({ status: 'accepted', lastStatus: 'preparing' })),
     eventsAvailable: vi.fn(async () => ({ status: 'accepted' })),
-    messages: vi.fn(async (_e: string, sessionId: string) => {
-      const task = db.prepare('SELECT taskId FROM sessions WHERE id=?').get(sessionId) as {
-        taskId: string
-      }
-      if (phase++ === 0)
-        db.prepare(
-          "INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,payload) VALUES(?,'comment','a','agent',NULL,2,?)",
-        ).run(
-          task.taskId,
-          JSON.stringify({
-            content: String(
-              db.prepare('SELECT description FROM tasks WHERE id=?').get(task.taskId)?.description,
-            ).split('nonce：')[1],
-          }),
-        )
-      return phase < 3
-        ? {
-            events: [
-              {
-                type: 'turn-ended',
-                sessionId,
-                seq: phase,
-                fact: { type: 'turn-ended', outcome: 'completed' },
-              },
-            ],
-            nextCursor: phase,
-            hasMore: false,
-          }
-        : {
-            events: [
-              {
-                type: 'session-terminal',
-                sessionId,
-                seq: phase,
-                fact: { type: 'session-terminal', reason: 'closed' },
-              },
-            ],
-            nextCursor: phase,
-            hasMore: false,
-          }
-    }),
     stop: vi.fn(async () => ({ status: 'stopped' })),
     cleanup: vi.fn(async () => ({ status: 'cleaned' })),
   }
