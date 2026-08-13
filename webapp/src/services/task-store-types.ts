@@ -56,7 +56,7 @@ export interface TaskActions {
     dtstart?: number | null
     recurringAgentIds?: string[]
   }) => Promise<TaskConfig>
-  /** 处理 task.created 全局通知：用 daemon TaskResponse 转换后追加到 tasks */
+  /** 处理 task.created 全局通知：用 Server TaskResponse 转换后追加到 tasks */
   addTaskFromApi: (task: TaskResponse) => void
   /** 设置某个 task 的完整事件日志（启动 / 历史重放） */
   setEventLogs: (taskId: string, events: TaskEvent[]) => void

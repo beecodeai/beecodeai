@@ -90,6 +90,9 @@ export function PickerModal({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
       className={cn(
         'fixed inset-0 z-50 transition-colors duration-200',
         visible ? 'visible bg-black/40' : 'invisible bg-black/0',

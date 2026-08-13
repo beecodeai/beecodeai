@@ -1,7 +1,7 @@
 import type { PullRequestMergeResult, PullRequestSnapshot } from '../../schemas/pull-request.js'
 import type { HttpClient } from '../http-transport.js'
 
-/** Explicit URL-only API; the daemon is authoritative for every URL parse. */
+/** Explicit URL-only API; the target Computer is authoritative for every URL parse. */
 export class PullRequestModule {
   readonly #http: HttpClient
 
@@ -9,12 +9,13 @@ export class PullRequestModule {
     this.#http = http
   }
 
-  view(params: { url: string }): Promise<PullRequestSnapshot> {
+  view(params: { task_id: string; session_id: string; url: string }): Promise<PullRequestSnapshot> {
     return this.#http.post('pull-request/view', params)
   }
 
   merge(params: {
     task_id: string
+    session_id: string
     url: string
     author_type: 'human'
   }): Promise<PullRequestMergeResult> {

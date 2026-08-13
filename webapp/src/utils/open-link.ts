@@ -65,8 +65,8 @@ const DOWNLOAD_EXTENSIONS = [
 /** 根据 URL 扩展名判断是否需要走下载通道 */
 function needsDownload(url: string): boolean {
   try {
-    const pathname = new URL(url).pathname.toLowerCase()
-    return DOWNLOAD_EXTENSIONS.some((ext) => pathname.endsWith(ext))
+    const filename = extractFilename(url).toLowerCase()
+    return DOWNLOAD_EXTENSIONS.some((ext) => filename.endsWith(ext))
   } catch {
     return false
   }
@@ -106,7 +106,7 @@ export async function openAttachment(url: string): Promise<void> {
   if (isCapacitor()) {
     try {
       if (needsDownload(url)) {
-        // Append download=1 to ensure daemon sends Content-Disposition: attachment
+        // Append download=1 to request a browser download response
         const dlUrl = new URL(url)
         dlUrl.searchParams.set('download', '1')
         await enqueueDownload({

@@ -248,7 +248,7 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
   return (
     <main className="flex flex-1 flex-col bg-background">
       <ProvisioningHeader
-        title="添加设备"
+        title="安装电脑"
         backDisabled={isSelecting || connectionSheet?.phase === 'connecting'}
         onBack={() => {
           void stopScan()
@@ -261,7 +261,7 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
         </div>
         <h2 className="mt-5 text-xl font-semibold">查找附近设备</h2>
         <p className="mt-2 max-w-xs text-sm leading-6 text-muted-foreground">
-          请靠近需要设置的 Ubuntu 设备，然后开始查找。
+          请靠近需要完成安装的 Ubuntu 电脑，然后开始查找。
         </p>
         <Button
           className="mt-7 w-full max-w-sm gap-2"

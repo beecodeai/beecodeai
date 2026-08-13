@@ -100,6 +100,7 @@ export function TaskEdit() {
     <PageLayout>
       <PageHeader title="编辑任务" backButton />
       <TaskForm
+        taskId={task.id}
         initialData={{
           title: task.title,
           description: task.description || undefined,

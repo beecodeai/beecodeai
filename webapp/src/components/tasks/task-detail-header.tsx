@@ -33,8 +33,9 @@ export function TaskDetailHeader({ task, onClick }: TaskDetailHeaderProps) {
           {/* 返回按钮 */}
           <button
             type="button"
+            aria-label="返回任务列表"
             className="w-12 h-8 flex items-center pl-1 hover:bg-slate-100 active:scale-95 transition-all shrink-0"
-            onClick={() => navigate(-1)}
+            onClick={() => navigate('/home')}
           >
             <ArrowLeft size={20} className="text-foreground" />
           </button>

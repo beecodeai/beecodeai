@@ -44,6 +44,7 @@ export {
 
 interface PullRequestDetailSheetProps {
   taskId: string
+  executorSessionId: string | null
   executorAgentId: string | null
   onAgentAction: (content: string) => Promise<boolean>
   onSnapshotLoaded?: (link: PullRequestLink, snapshot: PullRequestSnapshot) => void
@@ -54,6 +55,7 @@ interface PullRequestDetailSheetProps {
 
 export function PullRequestDetailSheet({
   taskId,
+  executorSessionId,
   executorAgentId,
   onAgentAction,
   onSnapshotLoaded,
@@ -82,16 +84,28 @@ export function PullRequestDetailSheet({
 
   const load = useCallback(async () => {
     if (!link || loadingRef.current) return
+    if (!executorSessionId) {
+      setError({
+        title: '没有唯一的执行者 Session',
+        guidance: 'PR 操作需要一个未结束的执行者 Session。',
+        diagnostic: null,
+      })
+      return
+    }
     const client = getClient()
     if (!client) {
-      setError({ title: '未连接 daemon', guidance: '请先恢复 daemon 连接。', diagnostic: null })
+      setError({ title: '未连接 Server', guidance: '请先恢复 Server 连接。', diagnostic: null })
       return
     }
     loadingRef.current = true
     setLoading(true)
     setError(null)
     try {
-      const next = await client.pullRequest.view({ url: link.href })
+      const next = await client.pullRequest.view({
+        task_id: taskId,
+        session_id: executorSessionId,
+        url: link.href,
+      })
       hasSnapshotRef.current = true
       setSnapshot(next)
       onSnapshotLoadedRef.current?.(link, next)
@@ -104,7 +118,7 @@ export function PullRequestDetailSheet({
       loadingRef.current = false
       setLoading(false)
     }
-  }, [link])
+  }, [executorSessionId, link, taskId])
 
   useEffect(() => {
     if (open && link) {
@@ -129,10 +143,10 @@ export function PullRequestDetailSheet({
   }, [open, link, load])
 
   const submitMerge = useCallback(async () => {
-    if (!link || mergingRef.current || pendingConfirmation || stale) return
+    if (!link || !executorSessionId || mergingRef.current || pendingConfirmation || stale) return
     const client = getClient()
     if (!client) {
-      setMergeError('未连接 daemon')
+      setMergeError('未连接 Server')
       return
     }
     mergingRef.current = true
@@ -141,6 +155,7 @@ export function PullRequestDetailSheet({
     try {
       const result = await client.pullRequest.merge({
         task_id: taskId,
+        session_id: executorSessionId,
         url: canonicalLinkUrl(link),
         author_type: 'human',
       })
@@ -155,7 +170,7 @@ export function PullRequestDetailSheet({
       mergingRef.current = false
       setMerging(false)
     }
-  }, [link, pendingConfirmation, stale, taskId])
+  }, [executorSessionId, link, pendingConfirmation, stale, taskId])
 
   const requestAgentAction = useCallback(
     async (action: Exclude<PullRequestAction, 'merge'>) => {

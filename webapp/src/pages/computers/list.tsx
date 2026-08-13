@@ -1,4 +1,4 @@
-import { Monitor, Plus } from 'lucide-react'
+import { House, Monitor, Plus } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
@@ -14,14 +14,24 @@ export function ComputersList() {
         title="电脑"
         backButton
         rightAction={
-          <Button
-            size="icon"
-            variant="ghost"
-            aria-label="添加电脑"
-            onClick={() => navigate('/computers/create')}
-          >
-            <Plus size={20} />
-          </Button>
+          <div className="flex items-center gap-1">
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label="进入首页"
+              onClick={() => navigate('/home')}
+            >
+              <House size={20} />
+            </Button>
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label="添加电脑"
+              onClick={() => navigate('/computers/create')}
+            >
+              <Plus size={20} />
+            </Button>
+          </div>
         }
       />
       <div className="flex-1 overflow-auto p-4">

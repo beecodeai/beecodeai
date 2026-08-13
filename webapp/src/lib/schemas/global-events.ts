@@ -27,7 +27,7 @@ export interface TaskUpdatedGlobalEvent {
 /** session.created 全局通知 payload */
 export interface SessionCreatedGlobalEvent {
   type: 'session.created'
-  /** daemon 的 SessionRowOut 字段（snake_case），由消费方转换 */
+  /** Server 的 SessionRowOut 字段（snake_case），由消费方转换 */
   session: SessionRow
 }
 

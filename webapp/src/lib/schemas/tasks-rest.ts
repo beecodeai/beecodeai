@@ -54,7 +54,7 @@ export interface UpdateTaskParams {
   description?: string
   author_id: string
   author_type: 'human' | 'agent'
-  /** 以下 recurring 字段依赖 daemon 扩展 task/update 接口 */
+  /** 以下 recurring 字段由 Server task/update 接口持久化 */
   is_recurring?: boolean
   recurrence_rule?: string | null
   dtstart?: number | null

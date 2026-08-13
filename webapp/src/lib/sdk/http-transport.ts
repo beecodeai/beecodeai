@@ -36,6 +36,26 @@ export class HttpClient {
     this.#timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS
   }
 
+  url(method: string, query?: URLSearchParams): string {
+    const suffix = query && query.size > 0 ? `?${query.toString()}` : ''
+    return `${this.#baseUrl}/api/${method}${suffix}`
+  }
+
+  async request(
+    method: string,
+    params: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<Response> {
+    const response = await fetch(this.url(method), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Request-Id': generateRequestId() },
+      body: JSON.stringify(params),
+      signal,
+    })
+    if (!response.ok) throw new SdkError(`HTTP ${response.status}`, response.status, 'HttpError')
+    return response
+  }
+
   async post<T = unknown>(
     method: string,
     params: Record<string, unknown> = {},

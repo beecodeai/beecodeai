@@ -2,8 +2,7 @@
  * Task Draft Store — Task 详情页输入框草稿的内存持久化
  *
  * 独立 Zustand store，支持多 Task 草稿。
- * 附件以服务端 path + type 区分 + base64 previewData 格式存储：
- * - path: 服务端附件路径，发送时直接用，不重新上传
+ * 附件保存 Server canonical Attachment identity 与 content_ref；发送时不自造路径
  * - type: 'image' | 'file'，区分图片和普通文件
  * - previewData: 图片为 base64 data URL（用于预览恢复），文件为空字符串
  * task 级别粒度：每个 task 独立维护自己的草稿。
@@ -11,16 +10,13 @@
 import { create } from 'zustand'
 
 export interface TaskDraftAttachment {
-  /** 服务端附件路径 */
-  path: string
-  /** 原始文件名 */
+  id: string
+  contentRef: string
   name: string
-  /** 图片：base64 data URL（用于预览恢复），文件：空字符串 */
   previewData: string
-  /** 附件类型：图片或普通文件 */
   type: 'image' | 'file'
-  /** 服务端确认的字节数；旧草稿可能没有此字段。 */
-  size?: number
+  size: number
+  status: 'ready'
 }
 
 export interface TaskDraftData {

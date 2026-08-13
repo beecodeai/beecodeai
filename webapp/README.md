@@ -3,7 +3,7 @@
 **指挥你的 AI 编程团队**: 在手机上跟电脑上的AI Agent随时随地沟通。
 
 - 手机上就能看到你的AI Agent在干活、发指令
-- 不需要服务器, 不需要云账号, 数据不出你的设备
+- 通过自托管 BeeCodeAI Server 管理多台电脑和中心业务数据
 
 
 ## 产品
@@ -19,15 +19,19 @@
 ## 架构
 
 ```
-手机APP
-  │
-  │ 局域网IP+端口 → WS 直连
-  │
+手机 APP
+  │ HTTP / WebSocket（唯一 Server URL）
   ▼
-daemon (电脑上)
-  · AI Agent (Claude Code)
-  · 文件系统 / 命令执行 / 终端
+BeeCodeAI Server
+  · 中心 Task / Session / Memory / Collection / Credential / Attachment
+  · 按 Computer / Session 身份路由本机操作
+  ▼
+目标电脑 daemon
+  · AI Runtime / Git / 文件 / 资源
 ```
+
+Webapp 不保存或访问 daemon URL，也不在 Server 失败后直连电脑。BLE 只用于安装电脑时的 discovery、admission、登录和网络配置。
+
 
 ## 技术栈总览
 
@@ -148,7 +152,7 @@ APP 内置了全局错误捕获和事件日志系统，可在浏览器 DevTools 
 // 查看所有捕获的错误（含 React 组件栈）
 window.__APP_DIAGNOSTICS__.errors
 
-// 查看全部 SDK 事件日志（所有 daemon 通信消息）
+// 查看全部 SDK 事件日志（Server HTTP/WS 消息）
 window.__APP_DIAGNOSTICS__.getEventLog()
 
 // 清空错误缓冲
@@ -192,4 +196,4 @@ PLAYWRIGHT_SERVER_URL=http://127.0.0.1:<fake-server-port> \
 npx playwright test tests/e2e/computers.spec.ts
 ```
 
-Computer E2E 使用只实现 Server health 与 Computer allowlist 的 fake Server，并校验所有业务请求 host/path。完整多模块 E2E 由后续 BPR 在同一 Server-only 基线上扩展。
+Computer E2E 使用只实现 Server health 与 Computer allowlist 的 fake Server，并校验所有业务请求 host/path。完整多模块路径由当前单元/路由回归与最终 SHA Android QA 覆盖；fake Server 只实现被测试的最小 route，不复制未改旧 API。

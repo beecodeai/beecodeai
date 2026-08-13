@@ -1,5 +1,5 @@
 /**
- * Stage 类型 — daemon REST API 的 Stage 响应
+ * Stage 类型 — Server REST API 的 Stage 响应
  */
 
 export interface StageResponse {

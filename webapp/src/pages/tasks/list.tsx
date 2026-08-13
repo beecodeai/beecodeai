@@ -358,8 +358,8 @@ ${errorDetail || '无详细信息'}`
             <AlertCircle size={32} className="text-destructive" />
           </div>
           <div className="text-center">
-            <p className="text-foreground font-medium mb-1">无法连接到 daemon 服务</p>
-            <p className="text-muted-foreground text-sm">请检查 daemon 是否正在运行</p>
+            <p className="text-foreground font-medium mb-1">无法连接到 Server 服务</p>
+            <p className="text-muted-foreground text-sm">请检查 Server 是否正在运行</p>
           </div>
 
           {/* 详细错误信息 */}

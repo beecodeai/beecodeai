@@ -123,7 +123,7 @@ export function AgentDetail() {
   if (!agent) {
     return (
       <PageLayout>
-        <PageHeader title="Agent" backButton />
+        <PageHeader title="Agent" backButton="/agents" />
         <div className="flex-1 flex flex-col items-center justify-center px-6 gap-3">
           <p className="text-muted-foreground text-sm">Agent 不存在</p>
           <Button variant="ghost" size="sm" onClick={() => navigate('/agents')}>
@@ -223,12 +223,17 @@ export function AgentDetail() {
 
   return (
     <PageLayout>
-      <PageHeader title={agent.id} backButton />
+      <PageHeader title={agent.id} backButton="/agents" />
       <div className="flex-1 overflow-auto">
         <div className="mt-2 divide-y divide-border">
-          <div className="flex items-center justify-between gap-4 px-4 py-4">
+          <section
+            className="flex items-center justify-between gap-4 px-4 py-4"
+            aria-labelledby="agent-memory-heading"
+          >
             <div>
-              <p className="text-sm font-medium">Memory</p>
+              <p id="agent-memory-heading" className="text-sm font-medium">
+                Memory
+              </p>
               <p className="mt-1 text-xs text-muted-foreground">查看 Agent 现在记住了什么</p>
             </div>
             <Button
@@ -238,7 +243,7 @@ export function AgentDetail() {
             >
               <Brain size={16} className="mr-1" /> 管理
             </Button>
-          </div>
+          </section>
 
           <div className="flex items-center justify-between gap-4 px-4 py-4">
             <div>

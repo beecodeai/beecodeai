@@ -28,6 +28,7 @@ import type { RepoConfig } from '@/services/repo-store.js'
 import type { TaskDraftAttachment } from '@/services/task-draft-store.js'
 
 interface TaskFormProps {
+  taskId?: string
   /** 初始数据（编辑模式） */
   initialData?: {
     title: string
@@ -77,6 +78,7 @@ function initStateFromData(data: NonNullable<TaskFormProps['initialData']>): Rec
 }
 
 export function TaskForm({
+  taskId,
   initialData,
   availableRepos,
   agents,
@@ -130,7 +132,7 @@ export function TaskForm({
     // Build description with attachment markdown
     const attachmentMd = getAttachmentMarkdown(
       attachments.map((att) => ({
-        path: att.path,
+        contentRef: att.contentRef,
         name: att.name,
         previewUrl: att.previewData,
         type: att.type,
@@ -198,6 +200,7 @@ export function TaskForm({
           <div className="px-4 py-3.5">
             <div className="text-[13px] text-muted-foreground mb-1">描述（可选）</div>
             <TaskMessageEditor
+              taskId={taskId}
               text={description}
               onTextChange={setDescription}
               placeholder="详细描述你的任务..."

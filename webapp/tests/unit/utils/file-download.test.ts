@@ -3,11 +3,13 @@ import { extractFilename } from '@/plugins/file-download'
 
 describe('extractFilename', () => {
   it('从 ?name= 提取展示名（优先）', () => {
-    expect(extractFilename('http://daemon/uploads/uuid.docx?name=test.zip')).toBe('test.zip')
+    expect(
+      extractFilename('https://server.test/api/attachment/download?id=a-1&name=test.zip'),
+    ).toBe('test.zip')
   })
 
   it('?name= 不存在时回退 pathname basename', () => {
-    expect(extractFilename('http://daemon/uploads/uuid.docx')).toBe('uuid.docx')
+    expect(extractFilename('https://files.example.test/uuid.docx')).toBe('uuid.docx')
   })
 
   it('无效 URL 返回 "download"', () => {
@@ -19,8 +21,8 @@ describe('extractFilename', () => {
   })
 
   it('?name= 包含特殊字符时正常提取', () => {
-    expect(extractFilename('http://daemon/uploads/uuid.docx?name=hello world.pdf')).toBe(
-      'hello world.pdf',
-    )
+    expect(
+      extractFilename('https://server.test/api/attachment/download?id=a-1&name=hello world.pdf'),
+    ).toBe('hello world.pdf')
   })
 })

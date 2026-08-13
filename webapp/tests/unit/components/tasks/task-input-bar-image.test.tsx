@@ -101,11 +101,27 @@ const mockCredentialList = vi.fn().mockResolvedValue([])
 const mockRepoList = vi.fn().mockResolvedValue([])
 vi.mock('@/services/agent-client.js', () => ({
   getClient: () => ({
-    upload: { upload: mockUpload },
+    attachment: { upload: mockUpload },
     credential: { list: mockCredentialList },
     repo: { list: mockRepoList },
   }),
 }))
+function uploaded(file: File, id = 'att-1') {
+  return {
+    id,
+    task_id: 't1',
+    owner_kind: 'task',
+    owner_id: null,
+    filename: file.name,
+    media_type: file.type || 'application/octet-stream',
+    size_bytes: file.size,
+    content_ref: `attachment://${id}`,
+    status: 'ready' as const,
+    created_at: 1,
+    updated_at: 1,
+  }
+}
+
 // ── Constants ──
 const PROPS = {
   taskId: 't1',
@@ -243,7 +259,7 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     useTaskDraftStore.setState({ drafts: {} })
-    mockUpload.mockResolvedValue({ path: '20260702/u.png' })
+    mockUpload.mockImplementation(({ file }) => Promise.resolve(uploaded(file)))
   })
 
   // ═══ 粘贴 ═══
@@ -261,7 +277,7 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
     await waitFor(() => {
       const d = useTaskDraftStore.getState().drafts.t1
       expect(d?.attachments).toHaveLength(1)
-      expect(d?.attachments[0]?.path).toBe('20260702/u.png')
+      expect(d?.attachments[0]?.contentRef).toBe('attachment://att-1')
     })
   })
 
@@ -390,8 +406,8 @@ describe('TaskInputBar — 多文件上传', () => {
   })
 
   it('选择多个文件时立即显示全部占位并并行发起上传', async () => {
-    const first = deferred<{ path: string }>()
-    const second = deferred<{ path: string }>()
+    const first = deferred<ReturnType<typeof uploaded>>()
+    const second = deferred<ReturnType<typeof uploaded>>()
     mockUpload.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
 
     render(<TaskInputBar {...PROPS} />)
@@ -410,8 +426,8 @@ describe('TaskInputBar — 多文件上传', () => {
   })
 
   it('单个文件完成时立即保留成功附件，其他文件继续上传', async () => {
-    const first = deferred<{ path: string }>()
-    const second = deferred<{ path: string }>()
+    const first = deferred<ReturnType<typeof uploaded>>()
+    const second = deferred<ReturnType<typeof uploaded>>()
     mockUpload.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
 
     render(<TaskInputBar {...PROPS} />)
@@ -422,12 +438,12 @@ describe('TaskInputBar — 多文件上传', () => {
     })
 
     await act(async () => {
-      first.resolve({ path: '20260727/a.pdf' })
+      first.resolve(uploaded(fn('a.pdf', 'application/pdf'), 'att-a'))
     })
 
     await waitFor(() => {
       expect(useTaskDraftStore.getState().drafts.t1?.attachments).toEqual([
-        expect.objectContaining({ name: 'a.pdf', path: '20260727/a.pdf' }),
+        expect.objectContaining({ name: 'a.pdf', contentRef: 'attachment://att-a' }),
       ])
     })
     expect(editor).toHaveTextContent('b.pdf')
@@ -437,8 +453,8 @@ describe('TaskInputBar — 多文件上传', () => {
   })
 
   it('混合成功和失败时保留成功附件并在批次结束后恢复发送', async () => {
-    const first = deferred<{ path: string }>()
-    const second = deferred<{ path: string }>()
+    const first = deferred<ReturnType<typeof uploaded>>()
+    const second = deferred<ReturnType<typeof uploaded>>()
     mockUpload.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
 
     render(<TaskInputBar {...PROPS} />)
@@ -448,13 +464,13 @@ describe('TaskInputBar — 多文件上传', () => {
       selectFiles(editor, [fn('a.pdf', 'application/pdf'), fn('b.pdf', 'application/pdf')])
     })
     await act(async () => {
-      first.resolve({ path: '20260727/a.pdf' })
+      first.resolve(uploaded(fn('a.pdf', 'application/pdf'), 'att-a'))
       second.reject(new Error('Upload failed'))
     })
 
     await waitFor(() => {
       expect(useTaskDraftStore.getState().drafts.t1?.attachments).toEqual([
-        expect.objectContaining({ name: 'a.pdf', path: '20260727/a.pdf' }),
+        expect.objectContaining({ name: 'a.pdf', contentRef: 'attachment://att-a' }),
       ])
       expect(toast.error).toHaveBeenCalledWith('b.pdf 上传失败')
     })
@@ -472,7 +488,7 @@ describe('TaskInputBar — 回归测试', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     useTaskDraftStore.setState({ drafts: {} })
-    mockUpload.mockResolvedValue({ path: '20260702/u.png' })
+    mockUpload.mockImplementation(({ file }) => Promise.resolve(uploaded(file)))
   })
 
   // ═══ B1: onTriggerMention 回调透传 → Agent picker 打开 ═══
@@ -524,10 +540,13 @@ describe('TaskInputBar — 回归测试', () => {
   it('发送失败时保留文字和附件', async () => {
     const onSend = vi.fn().mockResolvedValue(false)
     const attachment = {
-      path: '20260727/report.pdf',
+      id: 'att-report',
+      contentRef: 'attachment://att-report',
       name: 'report.pdf',
       previewData: '',
       type: 'file' as const,
+      size: 1,
+      status: 'ready' as const,
     }
     useTaskDraftStore.setState({
       drafts: { t1: { text: '保留草稿', attachments: [attachment] } },
@@ -536,9 +555,7 @@ describe('TaskInputBar — 回归测试', () => {
     fireEvent.click(screen.getByTitle(SEND_TITLE))
 
     await waitFor(() =>
-      expect(onSend).toHaveBeenCalledWith(
-        '保留草稿\n\n[report.pdf](attachment://20260727/report.pdf)',
-      ),
+      expect(onSend).toHaveBeenCalledWith('保留草稿\n\n[report.pdf](attachment://att-report)'),
     )
     expect(useTaskDraftStore.getState().drafts.t1).toEqual({
       text: '保留草稿',
@@ -614,7 +631,7 @@ describe('TaskInputBar — 回归测试', () => {
     expect(sendBtn.disabled).toBe(true)
 
     // Resolve the upload to clean up
-    resolveUpload!({ path: '20260702/u.png' })
+    resolveUpload!(uploaded(fn('test.png', 'image/png')))
     await act(async () => {
       await new Promise((r) => setTimeout(r, 50))
     })

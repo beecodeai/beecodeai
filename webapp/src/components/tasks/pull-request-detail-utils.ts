@@ -57,7 +57,7 @@ export function formatPullRequestError(error: unknown): PullRequestErrorPresenta
           : 'mcporter 与 Gitee MCP'
     return {
       title: `${platform} 工具未安装`,
-      guidance: `请在 daemon 所在设备安装 ${tool}。`,
+      guidance: `请在目标电脑安装 ${tool}。`,
       diagnostic,
     }
   }
@@ -66,14 +66,18 @@ export function formatPullRequestError(error: unknown): PullRequestErrorPresenta
       data.platform === 'gitee' ? 'Gitee MCP' : data.platform === 'github' ? 'gh' : 'glab'
     return {
       title: `${platform} 尚未登录`,
-      guidance: `请在 daemon 所在设备完成 ${login} 登录。`,
+      guidance: `请在目标电脑完成 ${login} 登录。`,
       diagnostic,
     }
   }
   if (data.reason === 'timeout')
     return { title: `${platform} 请求超时`, guidance: '请稍后刷新重试。', diagnostic }
   if (data.reason === 'unavailable')
-    return { title: `${platform} 暂时无法访问`, guidance: '请检查 daemon 网络后重试。', diagnostic }
+    return {
+      title: `${platform} 暂时无法访问`,
+      guidance: '请检查目标电脑网络后重试。',
+      diagnostic,
+    }
   if (data.reason === 'invalid_output') {
     return {
       title: `${platform} 返回了无法识别的结果`,
@@ -87,7 +91,7 @@ export function formatPullRequestError(error: unknown): PullRequestErrorPresenta
 export function mergeFailureText(
   reason: PullRequestMergeResult['cli_failure_reason'],
 ): string | null {
-  if (reason === 'unauthenticated') return '平台登录已失效，请在 daemon 所在设备重新登录'
+  if (reason === 'unauthenticated') return '平台登录已失效，请在目标电脑重新登录'
   if (reason === 'timeout') return '平台命令执行超时'
   if (reason === 'unavailable') return '平台暂时无法访问'
   if (reason === 'invalid_output') return '平台工具返回了无法识别的结果'

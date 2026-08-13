@@ -32,7 +32,7 @@ function ssidEquals(left: Uint8Array, right: Uint8Array): boolean {
   )
 }
 
-export function DeviceNetwork() {
+export function DeviceInstall() {
   const navigate = useNavigate()
   const [networks, setNetworks] = useState<WifiAccessPoint[]>([])
   const [selectedSsid, setSelectedSsid] = useState<Uint8Array | null>(null)
@@ -69,7 +69,7 @@ export function DeviceNetwork() {
     useProvisioningStore.getState().setPendingWifiResult(null)
     if (pendingWifiResult.status === 'connected') {
       useProvisioningStore.getState().setMessage('Wi-Fi 已连接')
-      navigate('/devices/setup')
+      navigate('/computers')
     } else if (pendingWifiResult.status === 'disconnected')
       navigate('/devices/discover', { replace: true })
     else {
@@ -153,7 +153,7 @@ export function DeviceNetwork() {
       <ProvisioningHeader
         title="配置 Wi-Fi"
         backDisabled={wifi === 'connecting'}
-        onBack={() => navigate('/devices/setup')}
+        onBack={() => navigate('/computers')}
       />
       <div className="flex-1 overflow-y-auto px-5 pb-8 pt-6">
         {messageIsError ? (

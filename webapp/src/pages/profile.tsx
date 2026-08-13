@@ -72,7 +72,7 @@ export function Profile() {
   }, [connectionStatus, fetchProviders])
 
   function handleSwitchDevice() {
-    const confirmed = window.confirm('确定要更换设备吗？将断开当前连接。')
+    const confirmed = window.confirm('确定要更换 Server吗？将断开当前连接。')
     if (!confirmed) return
     clearServerUrl()
     disconnect()
@@ -160,11 +160,11 @@ export function Profile() {
         >
           <div className="flex items-center gap-3">
             <RefreshCw size={20} className="text-muted-foreground shrink-0" />
-            <span className="text-[17px] text-foreground">更换设备</span>
+            <span className="text-[17px] text-foreground">更换 Server</span>
           </div>
           <ArrowRight size={18} className="text-muted-foreground/50" />
         </div>
-        <ListItem icon={Bluetooth} label="添加设备" onClick={() => navigate('/devices/discover')} />
+        <ListItem icon={Bluetooth} label="安装电脑" onClick={() => navigate('/devices/discover')} />
       </div>
 
       {/* 底部安全区域 */}

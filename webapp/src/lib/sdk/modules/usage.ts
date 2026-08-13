@@ -61,7 +61,7 @@ export class UsageModule {
     this.#http = http
   }
 
-  generate(days: 7 | 14 | 30): Promise<UsageReport> {
-    return this.#http.post<UsageReport>('usage/generate', { days }, 70_000)
+  generate(params: { computer_id: string; days: 7 | 14 | 30 }): Promise<UsageReport> {
+    return this.#http.post<UsageReport>('usage/generate', { ...params }, 70_000)
   }
 }

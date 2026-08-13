@@ -12,14 +12,14 @@ const session = vi.hoisted(() => ({
 
 vi.mock('@/features/provisioning/session', () => session)
 
-import { DeviceNetwork, wifiErrorMessage } from '@/pages/devices/network'
+import { DeviceInstall, wifiErrorMessage } from '@/pages/devices/install'
 
 function renderNetwork() {
   return render(
-    <MemoryRouter initialEntries={['/devices/network']}>
+    <MemoryRouter initialEntries={['/devices/install']}>
       <Routes>
-        <Route path="/devices/network" element={<DeviceNetwork />} />
-        <Route path="/devices/setup" element={<p>设备设置首页</p>} />
+        <Route path="/devices/install" element={<DeviceInstall />} />
+        <Route path="/computers" element={<p>电脑列表</p>} />
         <Route path="/devices/discover" element={<p>发现页</p>} />
       </Routes>
     </MemoryRouter>,
@@ -34,7 +34,7 @@ afterEach(() => {
   useProvisioningStore.getState().setForeground(true)
 })
 
-describe('DeviceNetwork', () => {
+describe('DeviceInstall', () => {
   it.each([
     [PROVISIONING_ERROR.controlBusy, '设备正在处理另一项设置，请稍后重试。'],
     [PROVISIONING_ERROR.authRequired, '登录已失效，请重新查找并登录。'],
@@ -292,7 +292,7 @@ describe('DeviceNetwork', () => {
       useProvisioningStore.getState().setPendingWifiResult({ status: 'connected', code: null }),
     )
 
-    await screen.findByText('设备设置首页')
+    await screen.findByText('电脑列表')
   })
 
   it('uses the shared back navigation and preserves the authenticated session', async () => {
@@ -304,6 +304,6 @@ describe('DeviceNetwork', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '返回' }))
 
-    await screen.findByText('设备设置首页')
+    await screen.findByText('电脑列表')
   })
 })

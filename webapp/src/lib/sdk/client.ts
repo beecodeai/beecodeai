@@ -10,6 +10,7 @@ import { HttpClient } from './http-transport.js'
 import type { Logger } from './logger.js'
 import { ConsoleLogger } from './logger.js'
 import { AgentModule } from './modules/agent.js'
+import { AttachmentModule } from './modules/attachment.js'
 import { CollectionModule } from './modules/collection.js'
 import { CommentModule } from './modules/comment.js'
 import { ComputerModule } from './modules/computer.js'
@@ -22,7 +23,6 @@ import { RuntimeModule } from './modules/runtime.js'
 import { ServerModule } from './modules/server.js'
 import { SessionModule } from './modules/session.js'
 import { TaskModule } from './modules/task.js'
-import { UploadModule } from './modules/upload.js'
 import { UsageModule } from './modules/usage.js'
 import type { ReconnectReason } from './ws-transport.js'
 import { WsTransport } from './ws-transport.js'
@@ -63,6 +63,7 @@ export class SdkClient {
   readonly server: ServerModule
   readonly computer: ComputerModule
   readonly agent: AgentModule
+  readonly attachment: AttachmentModule
   readonly modelProvider: ModelProviderModule
   readonly runtime: RuntimeModule
   readonly session: SessionModule
@@ -70,7 +71,6 @@ export class SdkClient {
   readonly task: TaskModule
   readonly comment: CommentModule
   readonly collection: CollectionModule
-  readonly upload: UploadModule
   readonly credential: CredentialModule
   readonly pullRequest: PullRequestModule
   readonly usage: UsageModule
@@ -98,6 +98,7 @@ export class SdkClient {
     this.server = new ServerModule(http)
     this.computer = new ComputerModule(http)
     this.agent = new AgentModule(http)
+    this.attachment = new AttachmentModule(http)
     this.modelProvider = new ModelProviderModule(http)
     this.runtime = new RuntimeModule(http)
     this.session = new SessionModule(http)
@@ -105,7 +106,6 @@ export class SdkClient {
     this.task = new TaskModule(http)
     this.comment = new CommentModule(http)
     this.collection = new CollectionModule(http)
-    this.upload = new UploadModule(http)
     this.credential = new CredentialModule(http)
     this.pullRequest = new PullRequestModule(http)
     this.usage = new UsageModule(http)

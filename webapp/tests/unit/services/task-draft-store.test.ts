@@ -3,22 +3,31 @@ import type { TaskDraftAttachment } from '@/services/task-draft-store.js'
 import { useTaskDraftStore } from '@/services/task-draft-store.js'
 
 const img1: TaskDraftAttachment = {
-  path: 'task1/aaa.png',
+  id: 'img-1',
+  contentRef: 'attachment://img-1',
   name: 'a.png',
   previewData: 'data:image/png;base64,aaa',
   type: 'image',
+  size: 3,
+  status: 'ready',
 }
 const img2: TaskDraftAttachment = {
-  path: 'task1/bbb.jpg',
+  id: 'img-2',
+  contentRef: 'attachment://img-2',
   name: 'b.jpg',
   previewData: 'data:image/jpeg;base64,bbb',
   type: 'image',
+  size: 3,
+  status: 'ready',
 }
 const file1: TaskDraftAttachment = {
-  path: 'task1/report.pdf',
+  id: 'file-1',
+  contentRef: 'attachment://file-1',
   name: 'report.pdf',
   previewData: '',
   type: 'file',
+  size: 3,
+  status: 'ready',
 }
 
 describe('task-draft-store', () => {
@@ -40,7 +49,7 @@ describe('task-draft-store', () => {
     expect(s.text).toBe('hello')
     expect(s.attachments).toHaveLength(2)
     expect(s.attachments[0].name).toBe('a.png')
-    expect(s.attachments[0].path).toBe('task1/aaa.png')
+    expect(s.attachments[0].contentRef).toBe('attachment://img-1')
   })
 
   it('setDraft 覆盖写入', () => {
@@ -49,7 +58,7 @@ describe('task-draft-store', () => {
     const s = useTaskDraftStore.getState().getDraft(taskId)
     expect(s.text).toBe('second')
     expect(s.attachments).toHaveLength(1)
-    expect(s.attachments[0].path).toBe('task1/bbb.jpg')
+    expect(s.attachments[0].contentRef).toBe('attachment://img-2')
   })
 
   it('clearDraft 删除 key 而非重置空值', () => {
@@ -80,7 +89,7 @@ describe('task-draft-store', () => {
     const s = useTaskDraftStore.getState().getDraft(taskId)
     expect(s.text).toBe('typed')
     expect(s.attachments).toHaveLength(1)
-    expect(s.attachments[0].path).toBe('task1/aaa.png')
+    expect(s.attachments[0].contentRef).toBe('attachment://img-1')
   })
 
   it('只更新附件不丢文本', () => {
@@ -98,9 +107,9 @@ describe('task-draft-store', () => {
     const a = useTaskDraftStore.getState().getDraft('task-a')
     const b = useTaskDraftStore.getState().getDraft('task-b')
     expect(a.text).toBe('text-a')
-    expect(a.attachments[0].path).toBe('task1/aaa.png')
+    expect(a.attachments[0].contentRef).toBe('attachment://img-1')
     expect(b.text).toBe('text-b')
-    expect(b.attachments[0].path).toBe('task1/bbb.jpg')
+    expect(b.attachments[0].contentRef).toBe('attachment://img-2')
   })
 
   it('支持 file 类型附件（previewData 为空，type 为 file）', () => {
@@ -110,7 +119,7 @@ describe('task-draft-store', () => {
     expect(s.attachments[0].type).toBe('file')
     expect(s.attachments[0].previewData).toBe('')
     expect(s.attachments[0].name).toBe('report.pdf')
-    expect(s.attachments[0].path).toBe('task1/report.pdf')
+    expect(s.attachments[0].contentRef).toBe('attachment://file-1')
   })
 
   it('混合 image 和 file 类型附件', () => {

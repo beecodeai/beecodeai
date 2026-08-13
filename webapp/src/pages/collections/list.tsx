@@ -39,12 +39,13 @@ export function CollectionsList() {
     <PageLayout>
       <PageHeader
         title="清单"
-        backButton
+        backButton="/home?tab=profile"
         rightAction={
           <Button
             variant="primary"
             size="icon"
             className="rounded-full"
+            aria-label="创建清单"
             onClick={() => navigate('/collections/create')}
           >
             <Plus size={20} />
