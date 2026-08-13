@@ -136,7 +136,8 @@ async function startStrictAttachmentEndpoint(options: {
 }
 
 function responseBody(path: string): unknown {
-  if (path === '/api/daemon/runtime/models') return { supported: true, loggedIn: true, models: [] }
+  if (path === '/api/daemon/runtime/listModels')
+    return { supported: true, loggedIn: true, items: [] }
   if (path === '/api/pullRequest/merge') return { outcome: 'merged' }
   if (path === '/api/task/get') {
     return {
@@ -747,7 +748,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
       args: ['runtime', 'list-models', '--runtime-type', 'claude'],
       request: {
         method: 'POST',
-        path: '/api/daemon/runtime/models',
+        path: '/api/daemon/runtime/listModels',
         body: { runtimeType: 'claude' },
       },
     },

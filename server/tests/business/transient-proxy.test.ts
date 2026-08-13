@@ -23,13 +23,13 @@ beforeEach(async () => {
   calls.length = 0
   daemonHandler = (path) => {
     if (path === '/api/daemon/computer/health') return { body: { ok: true, computerId: 'c1' } }
-    if (path === '/api/daemon/runtime/models')
+    if (path === '/api/daemon/runtime/listModels')
       return {
         body: {
           supported: true,
           loggedIn: true,
           account: { email: 'a@example.test' },
-          models: [{ value: '', displayName: 'Default', description: 'Default model' }],
+          items: [{ value: '', displayName: 'Default', description: 'Default model' }],
           emptyMessage: '',
         },
       }
@@ -122,7 +122,7 @@ it('validates canonical relations then routes transient calls with exact bodies 
   const before = db.sqlite.serialize()
   const cases = [
     ['computer/status', { computerId: 'c1' }, '/api/daemon/computer/health', { computerId: 'c1' }],
-    ['runtime/models', { computerId: 'c1' }, '/api/daemon/runtime/models', { computerId: 'c1' }],
+    ['runtime/listModels', { computerId: 'c1' }, '/api/daemon/runtime/listModels', { computerId: 'c1' }],
     [
       'session/interrupt',
       { sessionId: 's1' },
@@ -162,7 +162,7 @@ it('rejects unknown input, missing relations, deleted/offline computers before a
   expect((await rpc('session/gitStatus', { sessionId: 'missing' })).body.code).toBe(
     'SessionNotFound',
   )
-  expect((await rpc('runtime/models', { computerId: 'c2' })).body.code).toBe('ComputerOffline')
+  expect((await rpc('runtime/listModels', { computerId: 'c2' })).body.code).toBe('ComputerOffline')
   expect(
     (await rpc('modelProvider/selfTest', { providerId: 'missing', computerId: 'c1' })).body.code,
   ).toBe('ObjectNotFound')
@@ -175,7 +175,7 @@ it('rejects unknown input, missing relations, deleted/offline computers before a
 
 it('maps malformed daemon success to 502 and timeout to OutcomeUnknown without retry', async () => {
   daemonHandler = () => ({ body: { supported: true, unexpected: true } })
-  const malformed = await rpc('runtime/models', { computerId: 'c1' })
+  const malformed = await rpc('runtime/listModels', { computerId: 'c1' })
   expect(malformed.response.status).toBe(502)
   expect(malformed.body.code).toBe('InvalidDaemonResponse')
   expect(calls).toHaveLength(1)
@@ -184,10 +184,10 @@ it('maps malformed daemon success to 502 and timeout to OutcomeUnknown without r
     const until = Date.now() + 600
     while (Date.now() < until) {}
     return {
-      body: { supported: false, loggedIn: false, account: null, models: [], emptyMessage: '' },
+      body: { supported: false, loggedIn: false, account: null, items: [], emptyMessage: '' },
     }
   }
-  const timeout = await rpc('runtime/models', { computerId: 'c1' })
+  const timeout = await rpc('runtime/listModels', { computerId: 'c1' })
   expect(timeout.response.status).toBe(504)
   expect(timeout.body.code).toBe('OutcomeUnknown')
   expect(calls).toHaveLength(2)

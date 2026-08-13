@@ -86,7 +86,7 @@ export class CredentialModule {
   list(): Promise<CredentialSummary[]> {
     return this.#http
       .post('credential/list')
-      .then((response) => (response as { items: any[] }).items)
+      .then((response) => (response as { items: CredentialSummary[] }).items)
   }
 
   get(params: { id: string }): Promise<CredentialDetail> {

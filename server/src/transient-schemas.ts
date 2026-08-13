@@ -3,11 +3,11 @@ import { z } from 'zod'
 const strict = <T extends z.ZodRawShape>(shape: T) => z.object(shape).strict()
 const nonnegative = z.number().nonnegative()
 
-export const runtimeModelsResponse = strict({
+export const runtimeListModelsResponse = strict({
   supported: z.boolean(),
   loggedIn: z.boolean(),
   account: strict({ email: z.string().optional(), organization: z.string().optional() }).nullable(),
-  models: z.array(strict({ value: z.string(), displayName: z.string(), description: z.string() })),
+  items: z.array(strict({ value: z.string(), displayName: z.string(), description: z.string() })),
   emptyMessage: z.string(),
 })
 export const interruptResponse = strict({ interrupted: z.literal(true) })

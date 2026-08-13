@@ -27,7 +27,7 @@ export const Methods = {
     stop: 'daemon/heavy/stop',
   },
   runtime: {
-    models: 'daemon/runtime/models',
+    listModels: 'daemon/runtime/listModels',
     resource: 'daemon/runtime/resource',
     runtimeInfo: 'daemon/runtime/runtimeInfo',
     usage: 'daemon/runtime/usage',

@@ -36,7 +36,7 @@ export class ModelProviderModule {
   list(): Promise<ProviderResponse[]> {
     return this.#http
       .post('modelProvider/list')
-      .then((response) => (response as { items: any[] }).items)
+      .then((response) => (response as { items: ProviderResponse[] }).items)
   }
 
   get(params: { id: string }): Promise<ProviderResponse> {

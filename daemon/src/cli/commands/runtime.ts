@@ -42,7 +42,7 @@ export function registerRuntimeCommands(program: Command): void {
     )
     .action(
       withErrorHandling(async (opts: { runtimeType: string }) => {
-        const result = await daemonApiCall('daemon/runtime/models', {
+        const result = await daemonApiCall('daemon/runtime/listModels', {
           runtimeType: opts.runtimeType,
         })
         output(result, (data) => {
@@ -55,7 +55,7 @@ export function registerRuntimeCommands(program: Command): void {
             console.log(`Runtime "${opts.runtimeType}" 未登录，请先登录后使用内置模型`)
             return
           }
-          const models = d.models as Record<string, unknown>[]
+          const models = d.items as Record<string, unknown>[]
           if (models.length === 0) {
             console.log(d.emptyMessage || '(无模型)')
             return

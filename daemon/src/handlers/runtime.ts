@@ -24,7 +24,7 @@ const NOT_SUPPORTED: RuntimeListModelsResponse = {
   supported: false,
   loggedIn: false,
   account: null,
-  models: [],
+  items: [],
   emptyMessage: '当前 Runtime 不支持内置模型，请使用自配模型',
 }
 
@@ -33,7 +33,7 @@ const NOT_LOGGED_IN: RuntimeListModelsResponse = {
   supported: true,
   loggedIn: false,
   account: null,
-  models: [],
+  items: [],
   emptyMessage: '请先在终端执行 codebuddy login 登录，登录后可使用内置模型',
 }
 
@@ -52,7 +52,7 @@ export const handleRuntimeListModels: RpcHandler<
   Record<string, unknown>,
   RuntimeListModelsResponse
 > = async (_ctx, rawParams) => {
-  const params = parseInbound('daemon/runtime/models', RuntimeListModelsParamsSchema, rawParams)
+  const params = parseInbound('daemon/runtime/listModels', RuntimeListModelsParamsSchema, rawParams)
 
   // 不支持的 runtime → 直接返回
   if (!BUILTIN_MODEL_RUNTIME_TYPES.has(params.runtimeType)) {
@@ -119,7 +119,7 @@ export const handleRuntimeListModels: RpcHandler<
         supported: true,
         loggedIn: true,
         account: null, // getAvailableModels 不返回账号信息
-        models,
+        items: models,
         emptyMessage: '',
       }
 
@@ -146,7 +146,7 @@ export const handleRuntimeListModels: RpcHandler<
       supported: true,
       loggedIn: false,
       account: null,
-      models: [],
+      items: [],
       emptyMessage: `获取模型列表失败：${msg}`,
     }
   }

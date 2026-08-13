@@ -52,7 +52,7 @@ export class TaskModule {
   }): Promise<TaskResponse[]> {
     return this.#http
       .post('task/list', { ...params })
-      .then((response) => (response as { items: any[] }).items)
+      .then((response) => (response as { items: TaskResponse[] }).items)
   }
 
   get(params: { id: string }): Promise<TaskResponse> {

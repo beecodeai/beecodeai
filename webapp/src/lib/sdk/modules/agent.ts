@@ -40,7 +40,9 @@ export class AgentModule {
   }
 
   list(): Promise<AgentResponse[]> {
-    return this.#http.post('agent/list').then((response) => (response as { items: any[] }).items)
+    return this.#http
+      .post('agent/list')
+      .then((response) => (response as { items: AgentResponse[] }).items)
   }
 
   create(params: CreateAgentParams): Promise<AgentResponse> {

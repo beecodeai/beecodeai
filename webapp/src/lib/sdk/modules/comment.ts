@@ -17,7 +17,7 @@ export class CommentModule {
   list(params: { taskId: string }): Promise<CommentResponse[]> {
     return this.#http
       .post('comment/list', { ...params })
-      .then((response) => (response as { items: any[] }).items)
+      .then((response) => (response as { items: CommentResponse[] }).items)
   }
 
   create(params: CreateCommentParams): Promise<CommentResponse> {

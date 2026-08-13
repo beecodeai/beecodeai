@@ -18,7 +18,7 @@ import {
   providerSelfTestResponse,
   resourceResponse,
   runtimeInfoResponse,
-  runtimeModelsResponse,
+  runtimeListModelsResponse,
   usageResponse,
 } from './transient-schemas.js'
 
@@ -121,14 +121,14 @@ function sessionRoute(action: string, schema: z.ZodType): RpcHandler {
     return call(ctx, sessionTarget(ctx, p.sessionId), action, { sessionId: p.sessionId }, schema)
   }
 }
-const runtimeModels: RpcHandler = async (ctx, raw) => {
+const runtimeListModels: RpcHandler = async (ctx, raw) => {
   const p = parse(strict({ computerId: z.string().min(1) }), raw)
   return call(
     ctx,
     computerTarget(ctx, p.computerId),
-    'runtime/models',
+    'runtime/listModels',
     { computerId: p.computerId },
-    runtimeModelsResponse,
+    runtimeListModelsResponse,
   )
 }
 const usage: RpcHandler = async (ctx, raw) => {
@@ -179,7 +179,7 @@ export function registerTransientRoutes(register: Register) {
     'session/interrupt': sessionRoute('session/interrupt', interruptResponse),
     'session/gitStatus': sessionRoute('session/gitStatus', gitStatusResponse),
     'session/contextUsage': sessionRoute('session/contextUsage', contextUsageResponse),
-    'runtime/models': runtimeModels,
+    'runtime/listModels': runtimeListModels,
     'usage/generate': usage,
     'modelProvider/selfTest': providerSelfTest,
     'agent/selfTest': agentSelfTest,
