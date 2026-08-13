@@ -70,6 +70,7 @@ async function startStrictAttachmentEndpoint(options: {
   expectedPath: string
   assertBody(body: Buffer, contentType: string): void
   binary?: Buffer
+  basePath?: string
 }): Promise<StrictEndpoint> {
   const requests: RequestRecord[] = []
   const server = createServer(async (request, response) => {
@@ -107,7 +108,7 @@ async function startStrictAttachmentEndpoint(options: {
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('strict endpoint did not bind TCP')
   const endpoint: StrictEndpoint = {
-    url: `http://127.0.0.1:${address.port}`,
+    url: `http://127.0.0.1:${address.port}${options.basePath ?? ''}`,
     requests,
     close: () => {
       server.closeAllConnections()
@@ -286,7 +287,8 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     const file = join(dir, 'note.txt')
     writeFileSync(file, 'hello strict upload')
     const server = await startStrictAttachmentEndpoint({
-      expectedPath: '/api/attachment/upload',
+      expectedPath: '/control/api/attachment/upload',
+      basePath: '/control',
       assertBody(body, contentType) {
         expect(contentType).toMatch(/^multipart\/form-data; boundary=/)
         const text = body.toString('utf8')
@@ -311,7 +313,8 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     const output = join(dir, 'download.bin')
     const bytes = Buffer.from([0, 1, 2, 255])
     const server = await startStrictAttachmentEndpoint({
-      expectedPath: '/api/attachment/download',
+      expectedPath: '/control/api/attachment/download',
+      basePath: '/control',
       binary: bytes,
       assertBody(body, contentType) {
         expect(contentType).toBe('application/json')
@@ -338,5 +341,30 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     expect(daemon.requests).toEqual([])
     expect(readFileSync(output)).toEqual(bytes)
     expect(readdirSync(dir)).toEqual(['download.bin'])
+  })
+
+  it.each([
+    [
+      'get',
+      ['--id', 'attachment-a'],
+      '/control/api/attachment/get',
+      { session_id: 'session-route-test', task_id: 'task-route-test', id: 'attachment-a' },
+    ],
+    [
+      'delete',
+      ['--id', 'attachment-a'],
+      '/control/api/attachment/delete',
+      { session_id: 'session-route-test', task_id: 'task-route-test', id: 'attachment-a' },
+    ],
+  ] as const)('preserves the Server base path for attachment %s', async (command, args, path, body) => {
+    const server = await startStrictEndpoint([{ method: 'POST', path, body }])
+    server.url += '/control'
+    const daemon = await startStrictEndpoint([])
+
+    const result = await runCli(server.url, daemon.url, ['attachment', command, ...args])
+
+    expect(result.status).toBe(0)
+    expect(server.requests).toEqual([{ method: 'POST', path, body }])
+    expect(daemon.requests).toEqual([])
   })
 })

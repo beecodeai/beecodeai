@@ -68,7 +68,7 @@ async function doUpload(filePath: string): Promise<void> {
   const ext = extname(filePath).toLowerCase().slice(1)
   const mimeType = MIME_MAP[ext] ?? 'application/octet-stream'
   const fileSize = (await stat(filePath)).size
-  const endpoint = new URL('/api/attachment/upload', `${resolveServerBaseUrl()}/`)
+  const endpoint = new URL(`${resolveServerBaseUrl()}/api/attachment/upload`)
   const boundary = `----beecodeai-${crypto.randomUUID()}`
   const field = (name: string, value: string) =>
     `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`

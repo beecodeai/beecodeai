@@ -106,8 +106,10 @@ describe('upload CLI errors', () => {
 
   it('uploads multipart file and exact Session context only to Server', async () => {
     let requestBody = Buffer.alloc(0)
+    let requestPath = ''
     let contentType = ''
     const server = createServer((req, res) => {
+      requestPath = req.url ?? ''
       contentType = String(req.headers['content-type'])
       const chunks: Buffer[] = []
       req.on('data', (chunk: Buffer) => chunks.push(chunk))
@@ -123,7 +125,7 @@ describe('upload CLI errors', () => {
     const address = server.address()
     if (!address || typeof address === 'string') throw new Error('server did not bind')
     setTestSessionContext({
-      serverUrl: `http://127.0.0.1:${address.port}`,
+      serverUrl: `http://127.0.0.1:${address.port}/control`,
       sessionId: 'session-upload',
       taskId: 'task-upload',
     })
@@ -138,6 +140,7 @@ describe('upload CLI errors', () => {
 
     await program.parseAsync(['node', 'beecodeai', 'attachment', 'upload', '--file', file])
 
+    expect(requestPath).toBe('/control/api/attachment/upload')
     expect(contentType).toMatch(/^multipart\/form-data; boundary=/)
     const body = requestBody.toString('utf8')
     expect(body).toContain('name="session_id"\r\n\r\nsession-upload')
