@@ -331,9 +331,7 @@ export class SessionServerClient {
     request: Pick<EnsureSessionRequest, 'session_id'> &
       Partial<Pick<EnsureSessionRequest, 'task_id' | 'agent_id'>>,
   ): Promise<ExecutionContext> {
-    const raw = await this.post('/api/daemon/execution-context/get', {
-      session_id: request.session_id,
-    })
+    const raw = await this.post('/api/daemon/execution-context/get', request)
     const parsed = executionContextSchema.safeParse(raw)
     if (
       !parsed.success ||

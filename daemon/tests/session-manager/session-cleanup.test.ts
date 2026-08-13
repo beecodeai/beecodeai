@@ -2,8 +2,10 @@ import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
+import { drizzle } from 'drizzle-orm/better-sqlite3'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildApp } from '../../src/app-builder'
+import * as schema from '../../src/db/schema'
 import { createRouter } from '../../src/router-setup'
 import { SessionMessageWriter } from '../../src/session/message-store/sqlite-store'
 import { SessionRegistry } from '../../src/session/registry'
@@ -86,7 +88,13 @@ function context(_root: string) {
   }
 }
 
-async function startProduction(root: string, responseContext = context(root)) {
+async function startProduction(
+  root: string,
+  responseContext:
+    | object
+    | ((request: Record<string, string>) => object | Promise<object>) = context(root),
+  holdPrepare = false,
+) {
   vi.stubEnv('BEECODEAI_DIR', root)
   const nativeFetch = globalThis.fetch
   const requests: unknown[] = []
@@ -97,13 +105,21 @@ async function startProduction(root: string, responseContext = context(root)) {
       if (url.hostname !== 'server.example') return nativeFetch(input, init)
       if (url.pathname !== '/api/daemon/execution-context/get')
         throw new Error(`unexpected Server request: ${url.pathname}`)
-      requests.push(JSON.parse(String(init?.body)))
-      return Response.json(responseContext)
+      const request = JSON.parse(String(init?.body)) as Record<string, string>
+      requests.push(request)
+      const response =
+        typeof responseContext === 'function' ? await responseContext(request) : responseContext
+      return Response.json(response)
     }),
   )
   const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+  const sqlite = new Database(':memory:')
+  sqlite.exec(
+    'CREATE TABLE session_checkpoints (session_id TEXT PRIMARY KEY, runtime_session_id TEXT, last_consumed_event_id INTEGER NOT NULL DEFAULT 0)',
+  )
+  const db = drizzle(sqlite, { schema })
   const { manager } = createSessionComposition({
-    db: {} as never,
+    db,
     registry,
     getComputerConfig: () => ({
       computer_id: 'c1',
@@ -114,7 +130,9 @@ async function startProduction(root: string, responseContext = context(root)) {
     rollback: vi.fn(),
     credentialRoot: join(root, 'session-materializations'),
     createWorker: vi.fn(),
-    prepareWorkdir: vi.fn(),
+    prepareWorkdir: holdPrepare
+      ? (vi.fn(async () => await new Promise<string>(() => undefined)) as never)
+      : vi.fn(),
   })
   const app = buildApp({
     registry,
@@ -123,7 +141,7 @@ async function startProduction(root: string, responseContext = context(root)) {
   })
   const transport = new DaemonTransport({ host: '127.0.0.1', port: 0, app, registry })
   transports.push(transport)
-  return { port: (await transport.start()).port, requests }
+  return { port: (await transport.start()).port, requests, manager }
 }
 async function post(port: number, path: string, body: object) {
   const response = await fetch(`http://127.0.0.1:${port}/api/${path}`, {
@@ -143,11 +161,14 @@ describe('daemon session cleanup HTTP', () => {
     const cache = join(root, 'session-event-cache/s1')
     const materialization = join(root, 'session-materializations/s1')
     await Promise.all(
-      [wrapper, workdir, cache, materialization].map((path) => mkdir(path, { recursive: true })),
+      [wrapper, join(workdir, 'src'), cache, materialization].map((path) =>
+        mkdir(path, { recursive: true }),
+      ),
     )
     await Promise.all([
       writeFile(join(wrapper, 'worker'), 'x'),
       writeFile(join(workdir, 'repo'), 'x'),
+      writeFile(join(workdir, 'src', 'subdir-canary'), 'x'),
       writeFile(join(cache, 'upload'), 'x'),
       writeFile(join(materialization, 'secret'), 'x'),
     ])
@@ -430,5 +451,56 @@ it('cleans a terminal entry without requiring status acknowledgement first', asy
   manager.observeRuntimeTerminal('s1', 'ended')
   expect(manager.listSessionIds()).toContain('s1')
   await expect(manager.cleanup('s1')).resolves.toEqual({ status: 'cleaned' })
+  await absent(store)
+})
+
+it('uses the production git subdirectory binding to reject an active shared workdir before deletion', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'session-cleanup-prod-shared-'))
+  dirs.push(root)
+  const workdir = join(root, 'tasks/t1/workdirs/a1')
+  const store = join(root, 'tasks/t1/sessions/s1.sqlite')
+  await mkdir(join(workdir, 'src'), { recursive: true })
+  await mkdir(join(root, 'tasks/t1/sessions'), { recursive: true })
+  await writeFile(store, 'store')
+  await writeFile(join(workdir, 'root-canary'), 'keep')
+  await writeFile(join(workdir, 'src', 'subdir-canary'), 'keep')
+  let s2Requests = 0
+  const contextFor = async (request: Record<string, string>) => {
+    if (request.session_id === 's2' && ++s2Requests === 1) await new Promise<never>(() => undefined)
+    const value = context(root)
+    value.session.id = request.session_id
+    value.session.task_id = request.task_id ?? 't1'
+    value.session.agent_id = request.agent_id ?? 'a1'
+    return value
+  }
+  const { port, manager } = await startProduction(root, contextFor)
+  await manager.ensure({ session_id: 's2', task_id: 't1', agent_id: 'a1' })
+  expect(manager.listSessionIds()).toContain('s2')
+  expect(manager.listRuntimeSessionIds()).toContain('s2')
+  expect(await post(port, 'daemon/session/cleanup', { session_id: 's1' })).toMatchObject({
+    status: 409,
+    body: { code: 'SessionUnavailable' },
+  })
+  expect(await stat(store)).toBeDefined()
+  expect(await stat(join(workdir, 'root-canary'))).toBeDefined()
+  expect(await stat(join(workdir, 'src', 'subdir-canary'))).toBeDefined()
+})
+
+it('cleans a production terminal entry over HTTP before status acknowledgement using its full relationship', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'session-cleanup-prod-terminal-'))
+  dirs.push(root)
+  const store = join(root, 'tasks/t1/sessions/s1.sqlite')
+  await mkdir(join(root, 'tasks/t1/sessions'), { recursive: true })
+  await writeFile(store, 'store')
+  const { port, manager, requests } = await startProduction(root)
+  await manager.ensure({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
+  manager.observeRuntimeTerminal('s1', 'ended')
+  expect(manager.listSessionIds()).toContain('s1')
+  requests.splice(0)
+  expect(await post(port, 'daemon/session/cleanup', { session_id: 's1' })).toEqual({
+    status: 200,
+    body: { status: 'cleaned' },
+  })
+  expect(requests).toContainEqual({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
   await absent(store)
 })
