@@ -48,8 +48,13 @@ export function createSessionPrepare<TPreflight = void>(
       const context = await options.server.getExecutionContext(request)
       throwIfAborted(signal)
 
+      const credentialIds = [
+        ...context.task.credentialIds,
+        ...context.repo.credentialIds,
+        ...context.referencedRepos.flatMap((repo) => repo.credentialIds),
+      ].filter((credentialId, index, all) => all.indexOf(credentialId) === index)
       const credentials: CredentialMaterialization[] = []
-      for (const credentialId of context.task.credentialIds) {
+      for (const credentialId of credentialIds) {
         const credential = await options.server.materializeCredential(
           request.sessionId,
           credentialId,

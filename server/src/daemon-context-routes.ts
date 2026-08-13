@@ -1,12 +1,5 @@
 import { z } from 'zod'
-import {
-  parse,
-  type Register,
-  repoRow,
-  sql,
-  stringArray,
-  taskRow,
-} from './business-shared.js'
+import { parse, type Register, repoRow, sql, stringArray, taskRow } from './business-shared.js'
 import { sessionAuthority } from './daemon-authority.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 
@@ -74,6 +67,13 @@ const context: RpcHandler = async (ctx, raw) => {
     throw new RpcError('PermissionDenied', 'Task does not match Session authority')
   if (p.agentId !== undefined && p.agentId !== a.agent.id)
     throw new RpcError('PermissionDenied', 'Agent does not match Session authority')
+  const referencedRepos = stringArray(a.task.referencedRepoIds).map((repoId) => {
+    const repo = db.prepare('SELECT * FROM repos WHERE id=?').get(repoId) as
+      | Record<string, unknown>
+      | undefined
+    if (!repo) throw new RpcError('InternalError', 'Referenced repo is missing')
+    return repoRow(repo)
+  })
   return {
     session: {
       id: String(a.session.id),
@@ -95,6 +95,7 @@ const context: RpcHandler = async (ctx, raw) => {
     },
     task: taskRow(a.task),
     repo: repoRow(a.repo),
+    referencedRepos,
     memories: (
       db
         .prepare(

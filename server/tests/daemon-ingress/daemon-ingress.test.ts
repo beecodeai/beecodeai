@@ -82,11 +82,26 @@ describe('daemon ingress', () => {
     expect(text).not.toContain('messageDeliveryScript')
     expect(text).not.toContain('message_delivery_script')
     expect(context.body.agent).toMatchObject({ providerId: 'p' })
+    expect(context.body.referencedRepos).toEqual([
+      expect.objectContaining({ id: 'rr', credentialIds: ['referenced-only'] }),
+    ])
     expect(
-      (await rpc('daemon/credential/materialize', { sessionId: 's', credentialId: 'cred', futureExtension: true })).body,
+      (
+        await rpc('daemon/credential/materialize', {
+          sessionId: 's',
+          credentialId: 'cred',
+          futureExtension: true,
+        })
+      ).body,
     ).toMatchObject({ envText: 'TOKEN=credential-canary' })
     expect(
-      (await rpc('daemon/provider/materialize', { sessionId: 's', providerId: 'p', futureExtension: true })).body,
+      (
+        await rpc('daemon/provider/materialize', {
+          sessionId: 's',
+          providerId: 'p',
+          futureExtension: true,
+        })
+      ).body,
     ).toMatchObject({ env: { API_KEY: 'provider-canary' } })
     expect(
       (

@@ -87,6 +87,7 @@ function context(_root: string) {
       createdAt: 1,
       updatedAt: 2,
     },
+    referencedRepos: [],
     memories: [],
   }
 }

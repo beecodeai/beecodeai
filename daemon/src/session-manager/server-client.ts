@@ -88,6 +88,7 @@ const executionContextSchema = z.object({
   agent: agentSchema,
   task: taskSchema,
   repo: repoSchema,
+  referencedRepos: z.array(repoSchema),
   memories: z.array(memorySchema),
 })
 

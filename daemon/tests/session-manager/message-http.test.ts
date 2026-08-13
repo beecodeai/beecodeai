@@ -101,6 +101,7 @@ function validContext(repoPath: string) {
       createdAt: 1,
       updatedAt: 2,
     },
+    referencedRepos: [],
     memories: [],
   }
 }

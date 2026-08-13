@@ -120,6 +120,7 @@ describe('successful production Daemon Session composition', () => {
         createdAt: 1,
         updatedAt: 2,
       },
+      referencedRepos: [],
       memories: [],
     }
     const fakeServer = createServer((request, response) => {

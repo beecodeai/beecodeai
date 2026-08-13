@@ -60,6 +60,7 @@ const validContext = {
     createdAt: 1,
     updatedAt: 2,
   },
+  referencedRepos: [],
   memories: [
     {
       id: 1,
