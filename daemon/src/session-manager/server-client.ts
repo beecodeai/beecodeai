@@ -321,7 +321,7 @@ export class SessionServerClient {
       afterEventId < 0 ||
       !Number.isSafeInteger(limit) ||
       limit < 1 ||
-      limit > 1_000
+      limit > 500
     )
       throw new Error('Invalid task event catch-up request')
     const parsed = catchUpPageSchema.safeParse(

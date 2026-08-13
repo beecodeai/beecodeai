@@ -435,7 +435,7 @@ describe('SessionServerClient task event catch-up', () => {
   it.each([
     [-1, 100],
     [0, 0],
-    [0, 1001],
+    [0, 501],
   ])('rejects invalid catch-up request cursor=%s limit=%s before transport', async (after, limit) => {
     const request = vi.fn()
     const client = new SessionServerClient({
