@@ -257,6 +257,87 @@ describe('Daemon heavy owner operations', () => {
     expect(await readFile(join(heavyRoot, 'build', 'cgroup.procs'), 'utf8')).toBe('4321')
   })
 
+  it('reports exit cleanup failure and lets stop observe the same single cleanup failure', async () => {
+    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-exit-failure-'))
+    await prepareHeavyRoot(heavyRoot)
+    const cgroupPath = join(heavyRoot, 'build')
+    const child = Object.assign(new EventEmitter(), { pid: 4321, unref: vi.fn() })
+    const cleanupError = new Error('rmdir busy')
+    const waitPopulatedZero = vi.fn(async () => {
+      await writeFile(join(cgroupPath, 'cgroup.procs'), '')
+      return true
+    })
+    const removeWorkloadDir = vi.fn(async () => {
+      throw cleanupError
+    })
+    const reportBackgroundError = vi.fn()
+    const operations = createHeavyOperations({
+      heavyRoot: () => heavyRoot,
+      spawn: vi.fn(() => {
+        queueMicrotask(() => child.emit('spawn'))
+        return child as never
+      }),
+      waitPopulatedZero,
+      removeWorkloadDir,
+      reportBackgroundError,
+    })
+
+    await operations.start('build', ['node'])
+    child.emit('exit', 0, null)
+    await vi.waitFor(() =>
+      expect(reportBackgroundError).toHaveBeenCalledWith(cleanupError, {
+        name: 'build',
+        cgroupPath,
+        phase: 'exit-cleanup',
+      }),
+    )
+    await expect(operations.stop('build')).rejects.toBe(cleanupError)
+    expect(waitPopulatedZero).toHaveBeenCalledTimes(1)
+    expect(removeWorkloadDir).toHaveBeenCalledTimes(1)
+    await expect(operations.start('build', ['node'])).rejects.toThrow('目录已存在但无活进程')
+  })
+
+  it('reports an exit wait failure once without an unhandled rejection', async () => {
+    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-exit-wait-failure-'))
+    await prepareHeavyRoot(heavyRoot)
+    const cgroupPath = join(heavyRoot, 'build')
+    const child = Object.assign(new EventEmitter(), { pid: 4321, unref: vi.fn() })
+    const reportBackgroundError = vi.fn(() => {
+      throw new Error('reporter failed')
+    })
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const waitPopulatedZero = vi.fn(async () => false)
+    const removeWorkloadDir = vi.fn(async () => undefined)
+    const operations = createHeavyOperations({
+      heavyRoot: () => heavyRoot,
+      spawn: vi.fn(() => {
+        queueMicrotask(() => child.emit('spawn'))
+        return child as never
+      }),
+      waitPopulatedZero,
+      removeWorkloadDir,
+      reportBackgroundError,
+    })
+
+    await operations.start('build', ['node'])
+    child.emit('exit', 0, null)
+    await vi.waitFor(() => expect(reportBackgroundError).toHaveBeenCalledTimes(1))
+    expect(removeWorkloadDir).not.toHaveBeenCalled()
+    expect(consoleError).toHaveBeenCalledWith(
+      '[heavy-operations] background cleanup failed',
+      expect.objectContaining({
+        name: 'build',
+        cgroupPath,
+        phase: 'exit-cleanup-reporter',
+        cleanupError: expect.stringContaining('claim 未在'),
+        error: expect.any(Error),
+      }),
+    )
+    await expect(operations.stop('build')).rejects.toThrow('claim 未在')
+    expect(waitPopulatedZero).toHaveBeenCalledTimes(1)
+    consoleError.mockRestore()
+  })
+
   it('treats child-exit cleanup racing with stop removal as a successful stop', async () => {
     const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-stop-race-'))
     await prepareHeavyRoot(heavyRoot)

@@ -19,6 +19,7 @@ export function createHeavyOperations(options: {
   waitPopulatedZero?: (cgroupPath: string, timeoutMs: number) => Promise<boolean>
   removeWorkloadDir?: (cgroupPath: string) => Promise<void>
   assignProcess?: (cgroupPath: string, pid: number) => Promise<void>
+  reportBackgroundError?: (error: unknown, context: Record<string, unknown>) => void
 }): HeavyOperations {
   const spawn = options.spawn ?? nodeSpawn
   const waitForEmpty = options.waitPopulatedZero ?? waitPopulatedZero
@@ -26,6 +27,7 @@ export function createHeavyOperations(options: {
   const assignProcess =
     options.assignProcess ?? ((path, pid) => writeFile(join(path, 'cgroup.procs'), String(pid)))
   const workloadCleanups = new Map<string, () => Promise<void>>()
+  const reportBackgroundError = options.reportBackgroundError ?? defaultBackgroundErrorReporter
 
   return {
     async start(name, argv) {
@@ -45,15 +47,13 @@ export function createHeavyOperations(options: {
       let cleanupPromise: Promise<void> | undefined
       const cleanupOnce = () => {
         if (!cleanupPromise) {
-          cleanupPromise = cleanupWorkloadClaim(
-            cgroupPath,
-            waitForEmpty,
-            removeWorkloadDir,
-          ).finally(() => {
-            if (workloadCleanups.get(cgroupPath) === cleanupOnce) {
-              workloadCleanups.delete(cgroupPath)
-            }
-          })
+          cleanupPromise = cleanupWorkloadClaim(cgroupPath, waitForEmpty, removeWorkloadDir).then(
+            () => {
+              if (workloadCleanups.get(cgroupPath) === cleanupOnce) {
+                workloadCleanups.delete(cgroupPath)
+              }
+            },
+          )
         }
         return cleanupPromise
       }
@@ -69,14 +69,30 @@ export function createHeavyOperations(options: {
         child.once('exit', () => {
           exited = true
           resolveExit()
-          if (assigned) void cleanupOnce()
+          if (assigned) {
+            void cleanupOnce().catch((error) =>
+              safelyReportBackgroundError(reportBackgroundError, error, {
+                name,
+                cgroupPath,
+                phase: 'exit-cleanup',
+              }),
+            )
+          }
         })
         await waitForSpawn(child)
         spawned = true
         if (child.pid === undefined) throw new Error('heavy child PID 不可用')
         await assignProcess(cgroupPath, child.pid)
         assigned = true
-        if (exited) void cleanupOnce()
+        if (exited) {
+          void cleanupOnce().catch((error) =>
+            safelyReportBackgroundError(reportBackgroundError, error, {
+              name,
+              cgroupPath,
+              phase: 'exit-cleanup',
+            }),
+          )
+        }
         child.unref()
         return { name, pid: child.pid, status: 'started' as const }
       } catch (error) {
@@ -220,5 +236,28 @@ function waitForSpawn(child: ChildProcess): Promise<void> {
     }
     child.once('spawn', onSpawn)
     child.once('error', onError)
+  })
+}
+
+function safelyReportBackgroundError(
+  reporter: (error: unknown, context: Record<string, unknown>) => void,
+  error: unknown,
+  context: Record<string, unknown>,
+): void {
+  try {
+    reporter(error, context)
+  } catch (reportError) {
+    defaultBackgroundErrorReporter(reportError, {
+      ...context,
+      phase: 'exit-cleanup-reporter',
+      cleanupError: error instanceof Error ? error.message : String(error),
+    })
+  }
+}
+
+function defaultBackgroundErrorReporter(error: unknown, context: Record<string, unknown>): void {
+  console.error('[heavy-operations] background cleanup failed', {
+    ...context,
+    error,
   })
 }
