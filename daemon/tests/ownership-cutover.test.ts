@@ -48,6 +48,7 @@ const FORBIDDEN_PRODUCTION_IMPORTS = [
   './handlers/credential',
   './handlers/memory',
   './handlers/model-provider',
+  "'./handlers/pull-request'",
   './handlers/repo',
   './handlers/task',
 ]

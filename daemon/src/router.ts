@@ -22,6 +22,11 @@ export class Router {
     this.handlers.set(method, handler as RpcHandler)
   }
 
+  /** Returns the exact registered production surface in stable order. */
+  list(): string[] {
+    return [...this.handlers.keys()].sort()
+  }
+
   /** 是否存在指定 method handler */
   has(method: string): boolean {
     return this.handlers.has(method)

@@ -64,6 +64,7 @@ export interface SessionManagerOptions {
   ): Promise<SessionCleanupAssets>
   cleanupAssets?(assets: SessionCleanupAssets): Promise<void>
   resolveGitStatus?(sessionId: string, relationship?: EnsureSessionRequest): Promise<unknown>
+  resolveWorkdir?(sessionId: string, relationship?: EnsureSessionRequest): Promise<string>
   operationDeadlineMs?: number
   messageStoreBusyTimeoutMs?: number
 }
@@ -95,6 +96,7 @@ export class SessionManager {
   private readonly resolveCleanupAssets?: SessionManagerOptions['resolveCleanupAssets']
   private readonly cleanupAssets: NonNullable<SessionManagerOptions['cleanupAssets']>
   private readonly resolveGitStatus?: SessionManagerOptions['resolveGitStatus']
+  private readonly resolveWorkdir?: SessionManagerOptions['resolveWorkdir']
   private readonly operationDeadlineMs: number
   private readonly messageStoreBusyTimeoutMs: number
 
@@ -109,6 +111,7 @@ export class SessionManager {
     this.resolveCleanupAssets = options.resolveCleanupAssets
     this.cleanupAssets = options.cleanupAssets ?? cleanupSessionAssets
     this.resolveGitStatus = options.resolveGitStatus
+    this.resolveWorkdir = options.resolveWorkdir
     this.operationDeadlineMs = options.operationDeadlineMs ?? 5_000
     this.messageStoreBusyTimeoutMs = options.messageStoreBusyTimeoutMs ?? 250
   }
@@ -235,6 +238,19 @@ export class SessionManager {
       return entry.runtime.getContextUsage()
     })
     return this.withOutcomeDeadline(operation, `Context usage for Session ${sessionId}`)
+  }
+
+  workdir(sessionId: string): Promise<string> {
+    const operation = this.runInOperationLane(sessionId, async () => {
+      if (!this.resolveWorkdir)
+        throw new RpcError('SessionNotFound', `Session ${sessionId} is not available`)
+      const entry = this.entries.get(sessionId)
+      const relationship = entry
+        ? { session_id: entry.session_id, task_id: entry.task_id, agent_id: entry.agent_id }
+        : undefined
+      return this.resolveWorkdir(sessionId, relationship)
+    })
+    return this.withOutcomeDeadline(operation, `Workdir resolution for Session ${sessionId}`)
   }
 
   gitStatus(sessionId: string): Promise<unknown> {

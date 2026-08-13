@@ -241,6 +241,18 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     },
     operationDeadlineMs: options.operationDeadlineMs,
     messageStoreBusyTimeoutMs: options.messageStoreBusyTimeoutMs,
+    resolveWorkdir: async (sessionId, activeRelationship) => {
+      const context = await configuredClient(options).getExecutionContext(
+        activeRelationship ?? { session_id: sessionId },
+      )
+      if (
+        activeRelationship &&
+        (context.session.task_id !== activeRelationship.task_id ||
+          context.session.agent_id !== activeRelationship.agent_id)
+      )
+        throw new Error(`execution context relationship mismatch for session ${sessionId}`)
+      return resolveCleanupWorkdirBinding(context).referencePath
+    },
     resolveGitStatus: async (sessionId, activeRelationship) => {
       const context = await configuredClient(options).getExecutionContext(
         activeRelationship ?? { session_id: sessionId },

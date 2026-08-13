@@ -22,6 +22,10 @@ async function start(
   options: {
     deadlineMs?: number
     gitStatus?: () => Promise<unknown>
+    workdir?: (
+      sessionId: string,
+      relationship?: { session_id: string; task_id: string; agent_id: string },
+    ) => Promise<string>
     cleanupAssets?: () => Promise<{
       managedRoot: string
       storePath: string
@@ -38,6 +42,9 @@ async function start(
     prepare: async () => runtime,
     operationDeadlineMs: options.deadlineMs ?? 50,
     resolveGitStatus: options.gitStatus ? async () => options.gitStatus!() : undefined,
+    resolveWorkdir: options.workdir
+      ? async (sessionId, relationship) => options.workdir!(sessionId, relationship)
+      : undefined,
     resolveCleanupAssets: options.cleanupAssets ? async () => options.cleanupAssets!() : undefined,
   })
   await manager.ensure({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
@@ -63,6 +70,21 @@ async function post(port: number, method: string) {
 }
 
 describe('daemon Session local operations HTTP', () => {
+  it('resolves the canonical local workdir without center session storage', async () => {
+    const workdir = vi.fn(async () => '/tmp/session-workdir')
+    const { manager } = await start(
+      { status: () => 'idle', close: async () => undefined },
+      { workdir },
+    )
+
+    await expect(manager.workdir('s1')).resolves.toBe('/tmp/session-workdir')
+    expect(workdir).toHaveBeenCalledWith('s1', {
+      session_id: 's1',
+      task_id: 't1',
+      agent_id: 'a1',
+    })
+  })
+
   it('returns OutcomeUnknown once while interrupt retains the lane and never retries it', async () => {
     let release!: () => void
     const gate = new Promise<void>((resolve) => {

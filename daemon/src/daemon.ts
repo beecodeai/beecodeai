@@ -149,6 +149,7 @@ import { getBeecodeaiDir } from './env-config'
 import { LegacyCenterLifecycle as LegacyCenterLifecycleOwner } from './legacy/legacy-center-lifecycle'
 import { createRouter } from './router-setup'
 import { DaemonRuntimeHost as RuntimeHost } from './runtime/daemon-runtime-host'
+import { createPullRequestExecutionOperations } from './services/pull-request-execution'
 import { SessionCredentialWriter } from './session-manager/credential-writer'
 import { createSessionComposition } from './session-manager/session-composition'
 import type { SessionManager } from './session-manager/session-manager'
@@ -235,6 +236,9 @@ export class Daemon {
       router: createRouter({
         getComputerConfig: () => computerControl.store.snapshot(),
         sessionManager,
+        pullRequestOperations: createPullRequestExecutionOperations({
+          resolveWorkdir: (sessionId) => sessionManager.workdir(sessionId),
+        }),
       }),
       pkg,
       getResourceMonitorHealth: () => runtimeHost.getResourceMonitorHealth(),
