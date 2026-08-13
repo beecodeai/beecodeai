@@ -97,13 +97,7 @@ const computerStatus: RpcHandler = async (ctx, raw) => {
 }
 const computerResource: RpcHandler = async (ctx, raw) => {
   const p = parse(strict({ computerId: z.string().min(1) }), raw)
-  return call(
-    ctx,
-    computerTarget(ctx, p.computerId),
-    'runtime/resource',
-    { computerId: p.computerId },
-    resourceResponse,
-  )
+  return call(ctx, computerTarget(ctx, p.computerId), 'runtime/resource', {}, resourceResponse)
 }
 const computerRuntimeInfo: RpcHandler = async (ctx, raw) => {
   const p = parse(strict({ computerId: z.string().min(1) }), raw)
@@ -111,7 +105,7 @@ const computerRuntimeInfo: RpcHandler = async (ctx, raw) => {
     ctx,
     computerTarget(ctx, p.computerId),
     'runtime/runtimeInfo',
-    { computerId: p.computerId },
+    {},
     runtimeInfoResponse,
   )
 }
@@ -122,12 +116,12 @@ function sessionRoute(action: string, schema: z.ZodType): RpcHandler {
   }
 }
 const runtimeListModels: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ computerId: z.string().min(1) }), raw)
+  const p = parse(strict({ computerId: z.string().min(1), runtimeType: z.string().min(1) }), raw)
   return call(
     ctx,
     computerTarget(ctx, p.computerId),
-    'runtime/listModels',
-    { computerId: p.computerId },
+    'runtime/models',
+    { runtimeType: p.runtimeType },
     runtimeListModelsResponse,
   )
 }

@@ -87,7 +87,7 @@ export const DAEMON_EXECUTION_METHODS = [
   'pullRequest/merge',
   'pullRequest/view',
   'runtime/agent-self-test',
-  'runtime/listModels',
+  'runtime/models',
   'runtime/provider-self-test',
   'runtime/resource',
   'runtime/runtimeInfo',

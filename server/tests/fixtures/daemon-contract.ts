@@ -38,7 +38,7 @@ export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
     invalidResponse: null,
   },
   {
-    method: 'runtime/listModels',
+    method: 'runtime/models',
     validRequest: {},
     invalidRequest: { computerId: 'client-selected' },
     validResponse: {},

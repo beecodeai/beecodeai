@@ -35,7 +35,7 @@ async function fakeDaemon(name: string, calls: Call[], shouldFail: () => boolean
       res.end(JSON.stringify({ status: 'already_exists', lastStatus: 'idle' }))
     else if (req.url?.endsWith('/session/eventsAvailable'))
       res.end(JSON.stringify({ status: 'accepted' }))
-    else if (req.url?.endsWith('/runtime/listModels'))
+    else if (req.url?.endsWith('/runtime/models'))
       res.end(
         JSON.stringify({
           supported: true,
@@ -113,9 +113,9 @@ it('routes two Computers independently, survives restart, and cleans only after 
   const address = await center.start()
   const base = `http://127.0.0.1:${address.port}`
   calls.length = 0
-  expect((await rpc(base, 'runtime/listModels', { computerId: 'cb' })).body.items).toMatchObject([
-    { value: 'b' },
-  ])
+  expect(
+    (await rpc(base, 'runtime/listModels', { computerId: 'cb', runtimeType: 'claude' })).body.items,
+  ).toMatchObject([{ value: 'b' }])
   expect((await rpc(base, 'session/interrupt', { sessionId: 'sa' })).status).toBe(200)
   await rpc(base, 'pullRequest/view', {
     taskId: 'live',
@@ -123,13 +123,13 @@ it('routes two Computers independently, survives restart, and cleans only after 
   })
   const productCalls = calls.filter((call) =>
     [
-      '/api/daemon/runtime/listModels',
+      '/api/daemon/runtime/models',
       '/api/daemon/session/interrupt',
       '/api/daemon/pullRequest/view',
     ].includes(call.path),
   )
   expect(productCalls.map((call) => [call.daemon, call.path])).toEqual([
-    ['b', '/api/daemon/runtime/listModels'],
+    ['b', '/api/daemon/runtime/models'],
     ['a', '/api/daemon/session/interrupt'],
     ['a', '/api/daemon/pullRequest/view'],
   ])
@@ -149,12 +149,16 @@ it('routes two Computers independently, survives restart, and cleans only after 
   const next = await restarted.start()
   calls.length = 0
   expect(
-    (await rpc(`http://127.0.0.1:${next.port}`, 'runtime/listModels', { computerId: 'ca' })).body
-      .items,
+    (
+      await rpc(`http://127.0.0.1:${next.port}`, 'runtime/listModels', {
+        computerId: 'ca',
+        runtimeType: 'claude',
+      })
+    ).body.items,
   ).toMatchObject([{ value: 'a' }])
-  expect(
-    calls.some((call) => call.daemon === 'a' && call.path.endsWith('/runtime/listModels')),
-  ).toBe(true)
+  expect(calls.some((call) => call.daemon === 'a' && call.path.endsWith('/runtime/models'))).toBe(
+    true,
+  )
   expect(deps(restarted).db.sqlite.prepare('SELECT COUNT(*) AS n FROM pullRequests').get()).toEqual(
     { n: 1 },
   )
