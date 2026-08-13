@@ -47,11 +47,11 @@ export class Cleaner {
       const cutoff = this.now() - this.options.ttlMs
       const tasks = this.db
         .prepare(
-          "SELECT id,closed_at FROM tasks WHERE status='closed' AND closed_at IS NOT NULL AND closed_at<=? ORDER BY closed_at,id",
+          "SELECT id,closedAt FROM tasks WHERE status='closed' AND closedAt IS NOT NULL AND closedAt<=? ORDER BY closedAt,id",
         )
-        .all(cutoff) as Array<{ id: string; closed_at: number }>
+        .all(cutoff) as Array<{ id: string; closedAt: number }>
       for (const task of tasks)
-        await this.cleanTask(task.id, task.closed_at, cutoff, this.inFlight.signal)
+        await this.cleanTask(task.id, task.closedAt, cutoff, this.inFlight.signal)
     } finally {
       if (before) this.options.committedChanges?.publish(before)
       this.inFlight = undefined
@@ -61,10 +61,10 @@ export class Cleaner {
   async scanOrphans() {
     const known = new Set(
       (
-        this.db.prepare('SELECT content_ref FROM attachments').all() as Array<{
-          content_ref: string
+        this.db.prepare('SELECT contentRef FROM attachments').all() as Array<{
+          contentRef: string
         }>
-      ).map((r) => r.content_ref),
+      ).map((r) => r.contentRef),
     )
     for (const file of files(this.options.attachmentDir)) {
       const ref = relative(this.options.attachmentDir, file).split(sep).join('/')
@@ -74,16 +74,16 @@ export class Cleaner {
   private async cleanTask(taskId: string, closedAt: number, cutoff: number, signal: AbortSignal) {
     const sessions = this.db
       .prepare(
-        `SELECT s.id,c.daemon_endpoint FROM sessions s JOIN computers c ON c.id=s.computer_id WHERE s.task_id=? ORDER BY s.id`,
+        `SELECT s.id,c.daemonEndpoint FROM sessions s JOIN computers c ON c.id=s.computerId WHERE s.taskId=? ORDER BY s.id`,
       )
-      .all(taskId) as Array<{ id: string; daemon_endpoint: string | null }>
+      .all(taskId) as Array<{ id: string; daemonEndpoint: string | null }>
     try {
       for (const session of sessions) {
-        if (!session.daemon_endpoint) throw new Error('ComputerOffline')
+        if (!session.daemonEndpoint) throw new Error('ComputerOffline')
         await this.client.transient(
-          session.daemon_endpoint,
+          session.daemonEndpoint,
           'session/cleanup',
-          { session_id: session.id },
+          { sessionId: session.id },
           cleanupResponse,
           crypto.randomUUID(),
           signal,
@@ -94,7 +94,7 @@ export class Cleaner {
         JSON.stringify({
           level: 'error',
           component: 'cleaner',
-          task_id: taskId,
+          taskId: taskId,
           phase: 'remote',
           error: String(error),
         }),
@@ -105,40 +105,40 @@ export class Cleaner {
     try {
       this.db.transaction(() => {
         const current = this.db
-          .prepare('SELECT closed_at,status FROM tasks WHERE id=?')
-          .get(taskId) as { closed_at: number | null; status: string } | undefined
+          .prepare('SELECT closedAt,status FROM tasks WHERE id=?')
+          .get(taskId) as { closedAt: number | null; status: string } | undefined
         if (
           current?.status !== 'closed' ||
-          current.closed_at !== closedAt ||
-          current.closed_at > cutoff
+          current.closedAt !== closedAt ||
+          current.closedAt > cutoff
         )
           return
         refs = (
           this.db
-            .prepare('SELECT content_ref FROM attachments WHERE task_id=?')
-            .all(taskId) as Array<{ content_ref: string }>
-        ).map((r) => r.content_ref)
+            .prepare('SELECT contentRef FROM attachments WHERE taskId=?')
+            .all(taskId) as Array<{ contentRef: string }>
+        ).map((r) => r.contentRef)
         for (const row of this.db
-          .prepare('SELECT id,related_ids FROM tasks WHERE id!=?')
-          .all(taskId) as Array<{ id: string; related_ids: string }>) {
-          const next = stringArray(row.related_ids).filter((id) => id !== taskId)
-          if (JSON.stringify(next) !== row.related_ids) {
+          .prepare('SELECT id,relatedIds FROM tasks WHERE id!=?')
+          .all(taskId) as Array<{ id: string; relatedIds: string }>) {
+          const next = stringArray(row.relatedIds).filter((id) => id !== taskId)
+          if (JSON.stringify(next) !== row.relatedIds) {
             const at = this.now()
             this.db
-              .prepare('UPDATE tasks SET related_ids=?,updated_at=? WHERE id=?')
+              .prepare('UPDATE tasks SET relatedIds=?,updatedAt=? WHERE id=?')
               .run(JSON.stringify(next), at, row.id)
             appendEvent(this.db, {
               taskId: row.id,
               type: 'tasks_linked',
-              payload: { related_task_id: taskId, linked: false },
+              payload: { related_taskId: taskId, linked: false },
               author: { type: 'system', id: null, taskId: null },
               at,
             })
           }
         }
-        this.db.prepare('DELETE FROM attachments WHERE task_id=?').run(taskId)
-        this.db.prepare('DELETE FROM task_events WHERE task_id=?').run(taskId)
-        this.db.prepare('DELETE FROM sessions WHERE task_id=?').run(taskId)
+        this.db.prepare('DELETE FROM attachments WHERE taskId=?').run(taskId)
+        this.db.prepare('DELETE FROM taskEvents WHERE taskId=?').run(taskId)
+        this.db.prepare('DELETE FROM sessions WHERE taskId=?').run(taskId)
         this.db.prepare('DELETE FROM tasks WHERE id=?').run(taskId)
       })()
     } catch (error) {
@@ -146,7 +146,7 @@ export class Cleaner {
         JSON.stringify({
           level: 'error',
           component: 'cleaner',
-          task_id: taskId,
+          taskId: taskId,
           phase: 'central',
           error: String(error),
         }),

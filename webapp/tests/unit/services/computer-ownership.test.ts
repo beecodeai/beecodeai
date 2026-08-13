@@ -6,8 +6,8 @@ import {
 } from '@/services/computer-ownership'
 
 const computers = [
-  { id: 'computer-a', display_name: 'Alpha', deleted_at: null, created_at: 1, updated_at: 1 },
-  { id: 'computer-b', display_name: 'Beta', deleted_at: 2, created_at: 1, updated_at: 2 },
+  { id: 'computer-a', displayName: 'Alpha', deletedAt: null, createdAt: 1, updatedAt: 1 },
+  { id: 'computer-b', displayName: 'Beta', deletedAt: 2, createdAt: 1, updatedAt: 2 },
 ]
 
 const agents = [

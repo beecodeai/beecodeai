@@ -3,7 +3,7 @@ import { EventCatchUpLane } from '../../src/session-manager/event-catch-up-lane'
 
 interface Event {
   id: number
-  task_id: string
+  taskId: string
   value: string
 }
 
@@ -19,20 +19,20 @@ describe('EventCatchUpLane', () => {
       [
         0,
         {
-          events: [{ id: 2, task_id: 't1', value: 'a' }],
-          read_through_event_id: 3,
-          has_more: true,
+          events: [{ id: 2, taskId: 't1', value: 'a' }],
+          readThroughEventId: 3,
+          hasMore: true,
         },
       ],
       [
         3,
         {
-          events: [{ id: 5, task_id: 't1', value: 'b' }],
-          read_through_event_id: 5,
-          has_more: false,
+          events: [{ id: 5, taskId: 't1', value: 'b' }],
+          readThroughEventId: 5,
+          hasMore: false,
         },
       ],
-      [5, { events: [], read_through_event_id: 5, has_more: false }],
+      [5, { events: [], readThroughEventId: 5, hasMore: false }],
     ])
     const lane = new EventCatchUpLane<Event>({
       sessionId: 's1',
@@ -58,19 +58,19 @@ describe('EventCatchUpLane', () => {
     const fetchPage = vi
       .fn()
       .mockResolvedValueOnce({
-        events: [{ id: 4, task_id: 't1', value: 'first' }],
-        read_through_event_id: 4,
-        has_more: false,
+        events: [{ id: 4, taskId: 't1', value: 'first' }],
+        readThroughEventId: 4,
+        hasMore: false,
       })
       .mockResolvedValueOnce({
         events: [
-          { id: 4, task_id: 't1', value: 'overlap' },
-          { id: 6, task_id: 't1', value: 'new' },
+          { id: 4, taskId: 't1', value: 'overlap' },
+          { id: 6, taskId: 't1', value: 'new' },
         ],
-        read_through_event_id: 6,
-        has_more: false,
+        readThroughEventId: 6,
+        hasMore: false,
       })
-      .mockResolvedValue({ events: [], read_through_event_id: 6, has_more: false })
+      .mockResolvedValue({ events: [], readThroughEventId: 6, hasMore: false })
     const lane = new EventCatchUpLane<Event>({
       sessionId: 's1',
       taskId: 't1',
@@ -95,11 +95,11 @@ describe('EventCatchUpLane', () => {
       persistedCursor: () => 0,
       fetchPage: async () => ({
         events: [
-          { id: 3, task_id: 't1', value: 'later' },
-          { id: 2, task_id: 't1', value: 'out-of-order' },
+          { id: 3, taskId: 't1', value: 'later' },
+          { id: 2, taskId: 't1', value: 'out-of-order' },
         ],
-        read_through_event_id: 3,
-        has_more: false,
+        readThroughEventId: 3,
+        hasMore: false,
       }),
       admitBatch: vi.fn(),
       sleep: async () => new Promise(() => undefined),
@@ -116,9 +116,9 @@ describe('EventCatchUpLane', () => {
       taskId: 't1',
       persistedCursor: () => 0,
       fetchPage: async () => ({
-        events: [{ id: 2, task_id: 't1', value: 'event' }],
-        read_through_event_id: 2,
-        has_more: false,
+        events: [{ id: 2, taskId: 't1', value: 'event' }],
+        readThroughEventId: 2,
+        hasMore: false,
       }),
       admitBatch: admit,
       sleep: async () => new Promise(() => undefined),
@@ -139,9 +139,9 @@ describe('EventCatchUpLane', () => {
       .fn()
       .mockImplementationOnce(async () => {
         await first
-        return { events: [], read_through_event_id: 0, has_more: false }
+        return { events: [], readThroughEventId: 0, hasMore: false }
       })
-      .mockResolvedValue({ events: [], read_through_event_id: 0, has_more: false })
+      .mockResolvedValue({ events: [], readThroughEventId: 0, hasMore: false })
     const lane = new EventCatchUpLane<Event>({
       sessionId: 's1',
       taskId: 't1',
@@ -170,9 +170,9 @@ describe('EventCatchUpLane fail-closed recovery', () => {
       persistedCursor: () => 0,
       initialAdmittedEventIds: [5],
       fetchPage: async () => ({
-        events: [{ id: 3, task_id: 't1', value: 'unseen-old' }],
-        read_through_event_id: 5,
-        has_more: false,
+        events: [{ id: 3, taskId: 't1', value: 'unseen-old' }],
+        readThroughEventId: 5,
+        hasMore: false,
       }),
       admitBatch,
       sleep: async () => new Promise(() => undefined),
@@ -206,11 +206,11 @@ describe('EventCatchUpLane fail-closed recovery', () => {
         cursors.push(after)
         return after === 0
           ? {
-              events: [{ id: 2, task_id: 't1', value: 'retry-me' }],
-              read_through_event_id: 2,
-              has_more: false,
+              events: [{ id: 2, taskId: 't1', value: 'retry-me' }],
+              readThroughEventId: 2,
+              hasMore: false,
             }
-          : { events: [], read_through_event_id: after, has_more: false }
+          : { events: [], readThroughEventId: after, hasMore: false }
       },
       admitBatch,
       sleep: async () => undefined,
@@ -233,11 +233,11 @@ describe('EventCatchUpLane durable commit release', () => {
     const fetchPage = vi.fn(async (after: number) =>
       after === 0
         ? {
-            events: [{ id: 2, task_id: 't1', value: 'event' }],
-            read_through_event_id: 2,
-            has_more: false,
+            events: [{ id: 2, taskId: 't1', value: 'event' }],
+            readThroughEventId: 2,
+            hasMore: false,
           }
-        : { events: [], read_through_event_id: after, has_more: false },
+        : { events: [], readThroughEventId: after, hasMore: false },
     )
     const lane = new EventCatchUpLane<Event>({
       sessionId: 's1',
@@ -268,11 +268,11 @@ describe('EventCatchUpLane durable commit release', () => {
     const fetchPage = vi.fn(async (after: number) =>
       after === 0
         ? {
-            events: [{ id: 2, task_id: 't1', value: 'event' }],
-            read_through_event_id: 2,
-            has_more: false,
+            events: [{ id: 2, taskId: 't1', value: 'event' }],
+            readThroughEventId: 2,
+            hasMore: false,
           }
-        : { events: [], read_through_event_id: after, has_more: false },
+        : { events: [], readThroughEventId: after, hasMore: false },
     )
     const lane = new EventCatchUpLane<Event>({
       sessionId: 's1',

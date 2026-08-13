@@ -17,8 +17,8 @@ export interface ProvisioningDeviceInfo {
   hostname: string | null
   vendor: string | null
   model: string | null
-  os_name: string | null
-  os_version: string | null
+  osName: string | null
+  osVersion: string | null
 }
 
 interface ProvisioningState {

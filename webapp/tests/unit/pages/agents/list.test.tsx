@@ -34,10 +34,10 @@ describe('AgentsList', () => {
       computers: [
         {
           id: 'computer-qa',
-          display_name: 'BPR 5 验收电脑',
-          deleted_at: null,
-          created_at: 1,
-          updated_at: 1,
+          displayName: 'BPR 5 验收电脑',
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
         },
       ],
       loading: false,

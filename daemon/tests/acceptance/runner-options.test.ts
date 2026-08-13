@@ -53,13 +53,13 @@ describe('acceptance runner options', () => {
           clean_completion: false,
           turn_result: 'error',
           turn_terminal_seq: 17,
-          task_id: 't1',
-          session_id: 's1',
+          taskId: 't1',
+          sessionId: 's1',
         },
       }),
     ).toEqual({
       runtime: 'claude',
-      agent_id: 'rt-claude',
+      agentId: 'rt-claude',
       ok: false,
       error: 'turn failed',
       failure_reason: 'turn_error',
@@ -69,8 +69,8 @@ describe('acceptance runner options', () => {
       turn_result: 'error',
       turn_terminal_seq: 17,
       duration_ms: 1234,
-      task_id: 't1',
-      session_id: 's1',
+      taskId: 't1',
+      sessionId: 's1',
     })
   })
 

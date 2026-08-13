@@ -9,12 +9,12 @@
 import { z } from 'zod'
 
 const SessionResourceSchema = z.object({
-  session_id: z.string(),
-  task_id: z.string(),
-  agent_id: z.string(),
-  runtime_type: z.string(),
+  sessionId: z.string(),
+  taskId: z.string(),
+  agentId: z.string(),
+  runtimeType: z.string(),
   task_title: z.string().nullable(),
-  agent_display_name: z.string().nullable(),
+  agent_displayName: z.string().nullable(),
   isolation: z.enum(['cgroup', 'noop']),
   cpu: z.object({
     cores: z.number(),
@@ -76,7 +76,7 @@ const BtrfsHealthSchema = z.discriminatedUnion('status', [
       chunks: z.number().nonnegative(),
       current_chunks: z.number().nonnegative(),
       expandable_chunks: z.number().int().nonnegative(),
-      chunk_size_bytes: z.number().positive(),
+      chunk_sizeBytes: z.number().positive(),
       warning_chunks: z.number().positive(),
       critical_chunks: z.number().positive(),
     }),
@@ -169,7 +169,7 @@ export const DaemonResourceSchema = z.object({
   }),
   active_session_count: z.number(),
   sessions: z.array(SessionResourceSchema),
-  heavy_workloads: z.array(HeavyWorkloadSchema),
+  heavyWorkloads: z.array(HeavyWorkloadSchema),
 })
 
 export type DaemonResourceOut = z.infer<typeof DaemonResourceSchema>

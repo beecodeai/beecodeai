@@ -154,7 +154,7 @@ export class Daemon {
       beginDrain: () => sessionManager.beginDrain(),
       listActive: () => sessionManager.listRuntimeSessionIds(),
       close: async (sessionId, reason) => {
-        await sessionManager.stop({ session_id: sessionId, reason })
+        await sessionManager.stop({ sessionId: sessionId, reason })
       },
     })
     const computerControl = new ComputerControl({

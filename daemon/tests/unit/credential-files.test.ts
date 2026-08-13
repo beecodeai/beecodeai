@@ -1,7 +1,7 @@
 /**
  * credential-files 校验工具测试
  *
- * 覆盖：文件名校验、单文件内容校验（utf8/base64）、env_text 上限、快照级校验（数量/重复名）。
+ * 覆盖：文件名校验、单文件内容校验（utf8/base64）、envText 上限、快照级校验（数量/重复名）。
  * 所有用例使用纯 fixture，不包含真实 secret。
  */
 import { describe, expect, it } from 'vitest'
@@ -146,7 +146,7 @@ describe('validateCredentialFile', () => {
     expect(r.ok).toBe(true)
   })
 
-  it('拒绝非法 content_encoding', () => {
+  it('拒绝非法 contentEncoding', () => {
     const r = validateCredentialFile({
       name: 'x',
       content: 'x',
@@ -179,7 +179,7 @@ describe('decodeBase64Strict', () => {
 })
 
 describe('validateCredentialEnvText', () => {
-  it('空 env_text 通过', () => {
+  it('空 envText 通过', () => {
     expect(validateCredentialEnvText('')).toEqual({ ok: true, sizeBytes: 0 })
   })
 

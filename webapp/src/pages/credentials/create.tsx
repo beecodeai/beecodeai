@@ -2,7 +2,7 @@
  * Credential Create/Edit Page — 创建/编辑凭证
  *
  * 表单页风格：Header + 表单区域 + 底部保存按钮。
- * 支持 create 和 edit 两种模式；编辑模式 get 返回完整内容（env_text + 文件 content），
+ * 支持 create 和 edit 两种模式；编辑模式 get 返回完整内容（envText + 文件 content），
  * 内容默认折叠隐藏，统一保存提交完整快照。
  */
 
@@ -71,7 +71,7 @@ export function CredentialCreate() {
         setName(ds.name)
         setDescription(ds.description || '')
         setInstructions(ds.instructions || '')
-        setEnvText(ds.env_text || '')
+        setEnvText(ds.envText || '')
         loadFromDetail(ds)
       })
       .catch((e: Error) => {
@@ -128,7 +128,7 @@ export function CredentialCreate() {
         name: name.trim(),
         description: description.trim(),
         instructions,
-        env_text: envText,
+        envText: envText,
         files: toSubmit(),
       }
       if (isEdit && id) {

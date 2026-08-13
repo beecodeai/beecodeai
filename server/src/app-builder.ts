@@ -35,15 +35,15 @@ export function buildApp({ deps, router, version }: AppDeps): Hono {
         params =
           method === 'daemon/attachment/upload'
             ? {
-                session_id: String(form.get('session_id') ?? ''),
+                sessionId: String(form.get('sessionId') ?? ''),
                 ...JSON.parse(String(form.get('metadata') ?? '{}')),
                 bytes: new Uint8Array(await file.arrayBuffer()),
               }
             : {
-                task_id: String(form.get('task_id') ?? ''),
+                taskId: String(form.get('taskId') ?? ''),
                 filename: String(form.get('filename') ?? file.name),
-                media_type: String(
-                  form.get('media_type') ?? (file.type || 'application/octet-stream'),
+                mediaType: String(
+                  form.get('mediaType') ?? (file.type || 'application/octet-stream'),
                 ),
                 bytes: new Uint8Array(await file.arrayBuffer()),
               }
@@ -71,7 +71,7 @@ export function buildApp({ deps, router, version }: AppDeps): Hono {
           requestId,
           'out',
           ctx.req.path,
-          { bytes: '[REDACTED]', size_bytes: result.bytes.length },
+          { bytes: '[REDACTED]', sizeBytes: result.bytes.length },
           200,
         )
         return new Response(result.bytes, {

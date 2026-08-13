@@ -34,7 +34,7 @@ export function AgentCreate() {
   const { providers, fetchProviders } = useProviderStore()
   const computers = useComputerStore((state) => state.computers)
   const fetchComputers = useComputerStore((state) => state.fetchComputers)
-  const availableComputers = computers.filter((computer) => computer.deleted_at === null)
+  const availableComputers = computers.filter((computer) => computer.deletedAt === null)
   const [computerId, setComputerId] = useState('')
   const [showComputerPicker, setShowComputerPicker] = useState(false)
 
@@ -87,9 +87,9 @@ export function AgentCreate() {
     try {
       const client = getClient()
       if (!client) throw new Error('未连接 Server')
-      const info = await client.computer.runtime_info({ computer_id: targetComputerId })
+      const info = await client.computer.runtime_info({ computerId: targetComputerId })
       if (generation !== runtimeRequestGeneration.current) return
-      setRuntimeInfos(info.runtime_infos.filter((runtime) => runtime.registered))
+      setRuntimeInfos(info.runtimeInfos.filter((runtime) => runtime.registered))
     } catch (cause) {
       if (generation !== runtimeRequestGeneration.current) return
       setRuntimeError(getRuntimeErrorMessage(cause))
@@ -107,8 +107,8 @@ export function AgentCreate() {
       const client = getClient()
       if (!client) throw new Error('未连接 Server')
       const info = await client.runtime.listModels({
-        computer_id: targetComputerId,
-        runtime_type: rt,
+        computerId: targetComputerId,
+        runtimeType: rt,
       })
       if (generation !== modelRequestGeneration.current) return
       setBuiltinModelsInfo(info)
@@ -233,7 +233,7 @@ export function AgentCreate() {
               className="w-full rounded-md border border-input px-3 py-2 text-left text-sm"
               onClick={() => setShowComputerPicker(true)}
             >
-              {availableComputers.find((computer) => computer.id === computerId)?.display_name ||
+              {availableComputers.find((computer) => computer.id === computerId)?.displayName ||
                 '选择 Computer'}
             </button>
           </FormField>
@@ -362,7 +362,7 @@ export function AgentCreate() {
         title="选择 Computer"
         items={availableComputers.map((computer) => ({
           id: computer.id,
-          label: computer.display_name,
+          label: computer.displayName,
           subtitle: computer.id,
         }))}
         selectedId={computerId}

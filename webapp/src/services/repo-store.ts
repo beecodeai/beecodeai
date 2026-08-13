@@ -81,28 +81,28 @@ export type RepoStore = RepoState & RepoActions
 // ---------------------------------------------------------------------------
 
 function fromApi(r: RepoResponse | RepoListResponse): RepoConfig {
-  const detail = 'init_sh' in r
+  const detail = 'initSh' in r
   return {
     id: r.id,
-    repoType: r.repo_type as RepoType,
-    computerId: r.computer_id,
-    gitUrl: r.git_url,
+    repoType: r.repoType as RepoType,
+    computerId: r.computerId,
+    gitUrl: r.gitUrl,
     branch: r.branch,
     description: r.description,
     subdirectory: r.subdirectory,
-    localPath: r.local_path,
-    allowInitScript: r.allow_init_script,
-    initSh: detail ? r.init_sh : null,
-    workdirCacheJson: detail ? r.workdir_cache_json : null,
-    initSource: detail ? (r.init_sh === null ? 'repo_file' : 'database') : r.init_source,
+    localPath: r.localPath,
+    allowInitScript: r.allowInitScript,
+    initSh: detail ? r.initSh : null,
+    workdirCacheJson: detail ? r.workdirCacheJson : null,
+    initSource: detail ? (r.initSh === null ? 'repo_file' : 'database') : r.init_source,
     workdirCacheSource: detail
-      ? r.workdir_cache_json === null
+      ? r.workdirCacheJson === null
         ? 'repo_file'
         : 'database'
       : r.workdir_cache_source,
-    credentialIds: r.credential_ids ?? [],
-    createdAt: r.created_at,
-    updatedAt: r.updated_at,
+    credentialIds: r.credentialIds ?? [],
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
   }
 }
 
@@ -133,17 +133,17 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
     if (!client) throw new Error('未连接 Server')
     const res = await client.repo.create({
       id: data.id,
-      repo_type: data.repoType,
-      computer_id: data.computerId,
-      git_url: data.gitUrl,
+      repoType: data.repoType,
+      computerId: data.computerId,
+      gitUrl: data.gitUrl,
       branch: data.branch,
       description: data.description,
       subdirectory: data.subdirectory,
-      local_path: data.localPath,
-      allow_init_script: data.allowInitScript,
-      credential_ids: data.credentialIds,
-      init_sh: data.initSh,
-      workdir_cache_json: data.workdirCacheJson,
+      localPath: data.localPath,
+      allowInitScript: data.allowInitScript,
+      credentialIds: data.credentialIds,
+      initSh: data.initSh,
+      workdirCacheJson: data.workdirCacheJson,
     })
     const config = fromApi(res)
     set((s) => ({ repos: [...s.repos, config] }))
@@ -155,15 +155,15 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
     if (!client) throw new Error('未连接 Server')
     const res = await client.repo.update({
       id,
-      git_url: updates.gitUrl,
+      gitUrl: updates.gitUrl,
       branch: updates.branch,
       description: updates.description,
       subdirectory: updates.subdirectory,
-      local_path: updates.localPath,
-      allow_init_script: updates.allowInitScript,
-      credential_ids: updates.credentialIds,
-      init_sh: updates.initSh,
-      workdir_cache_json: updates.workdirCacheJson,
+      localPath: updates.localPath,
+      allowInitScript: updates.allowInitScript,
+      credentialIds: updates.credentialIds,
+      initSh: updates.initSh,
+      workdirCacheJson: updates.workdirCacheJson,
     })
     const config = fromApi(res)
     set((s) => ({

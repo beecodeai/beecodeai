@@ -89,14 +89,14 @@ const AGENT_COLLAPSED_MAX_HEIGHT = Math.round(700 * 1.6) + 40 // 1160px，含展
  * Agent 评论在折叠态下高度被 max-h-[160vh] 限制，预估时加上上限。
  */
 export function estimateEventHeights(
-  events: { type: string; content?: string; author_type?: string }[],
+  events: { type: string; content?: string; authorType?: string }[],
 ): number[] {
   return events.map((e) => {
     const hasCommentCard = hasTaskEventContent(e)
     if (!hasCommentCard) return 56
     const height = estimateCommentHeight(e.content ?? '')
     // Agent 长评论默认折叠，预估高度不超过折叠上限
-    if (e.author_type === 'agent' && height > AGENT_COLLAPSED_MAX_HEIGHT) {
+    if (e.authorType === 'agent' && height > AGENT_COLLAPSED_MAX_HEIGHT) {
       return AGENT_COLLAPSED_MAX_HEIGHT
     }
     return e.type === 'comment' ? height : height + 40

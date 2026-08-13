@@ -5,22 +5,22 @@
 export interface StageResponse {
   id: string
   auto_comment: string | null
-  mentioned_agent_ids: string[]
+  mentioned_agentIds: string[]
   boss_only: boolean
-  created_at: number
-  updated_at: number
+  createdAt: number
+  updatedAt: number
 }
 
 export interface CreateStageParams {
   id: string
   auto_comment?: string
-  mentioned_agent_ids?: string[]
+  mentioned_agentIds?: string[]
   boss_only?: boolean
 }
 
 export interface UpdateStageParams {
   auto_comment?: string
-  mentioned_agent_ids?: string[]
+  mentioned_agentIds?: string[]
   boss_only?: boolean
 }
 

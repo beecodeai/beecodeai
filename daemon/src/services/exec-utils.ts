@@ -27,18 +27,18 @@ const PROJECT_DIR = join(__dirname, '..', '..')
 export const BIN_DIR = join(PROJECT_DIR, 'bin')
 
 /**
- * 校验 git_url 是否安全。
+ * 校验 gitUrl 是否安全。
  *
  * 白名单策略：只允许 Git 官方文档列出的传输协议。
  * 拒绝 ext::（RCE 载体）、ftp://（安全性差且极少使用）、以 - 开头的值（选项注入）。
  *
- * @param url - 待校验的 git_url
+ * @param url - 待校验的 gitUrl
  * @returns null 表示通过，非 null 为错误信息
  */
 export function validateGitUrl(url: string): string | null {
   // 拒绝以 - 开头的值（防止选项注入，深度防御）
   if (url.startsWith('-')) {
-    return `git_url 不能以 "-" 开头: ${url}`
+    return `gitUrl 不能以 "-" 开头: ${url}`
   }
 
   // 允许本地绝对路径（Git 原生支持）
@@ -50,7 +50,7 @@ export function validateGitUrl(url: string): string | null {
 
   const allowed = ALLOWED_SCHEMES.some((scheme) => url.startsWith(scheme))
   if (!allowed) {
-    return `不支持的 git_url 格式。允许: ${ALLOWED_SCHEMES.join(', ')}，或本地绝对路径`
+    return `不支持的 gitUrl 格式。允许: ${ALLOWED_SCHEMES.join(', ')}，或本地绝对路径`
   }
 
   return null

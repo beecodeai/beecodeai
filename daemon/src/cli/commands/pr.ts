@@ -7,12 +7,12 @@ function printSnapshot(data: unknown): void {
     state?: string
     head?: { label?: string }
     base?: { label?: string }
-    merge_state?: string
+    mergeState?: string
   }
   console.log(`标题: ${snapshot.title ?? '-'}`)
   console.log(`状态: ${snapshot.state ?? '-'}`)
   console.log(`分支: ${snapshot.head?.label ?? '-'} → ${snapshot.base?.label ?? '-'}`)
-  console.log(`合并状态: ${snapshot.merge_state ?? '-'}`)
+  console.log(`合并状态: ${snapshot.mergeState ?? '-'}`)
 }
 
 function printMergeResult(data: unknown): void {
@@ -34,7 +34,7 @@ export function registerPullRequestCommands(program: Command): void {
     .requiredOption('--url <url>', 'PR/MR URL')
     .action(
       withErrorHandling(async (opts: { url: string }) => {
-        const result = await serverApiCall('pull-request/view', { url: opts.url })
+        const result = await serverApiCall('pullRequest/view', { url: opts.url })
         output(result, printSnapshot)
       }),
     )
@@ -45,12 +45,12 @@ export function registerPullRequestCommands(program: Command): void {
     .action(
       withErrorHandling(async (opts: { url: string }) => {
         const taskId = requireTaskId()
-        const result = await serverApiCall('pull-request/merge', {
-          task_id: taskId,
+        const result = await serverApiCall('pullRequest/merge', {
+          taskId: taskId,
           url: opts.url,
-          author_id: requireAgentId(),
-          author_type: 'agent',
-          author_task_id: taskId,
+          authorId: requireAgentId(),
+          authorType: 'agent',
+          authorTaskId: taskId,
         })
         output(result, printMergeResult)
         if ((result as { outcome?: string }).outcome !== 'merged') process.exitCode = 1

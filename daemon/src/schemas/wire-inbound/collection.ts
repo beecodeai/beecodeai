@@ -14,14 +14,14 @@ export type CollectionGetParams = z.infer<typeof CollectionGetParamsSchema>
 
 export const CollectionCreateParamsSchema = z.object({
   name: z.string().min(1, '名称不能为空').max(128),
-  repo_ids: z.array(z.string()).optional(),
+  repoIds: z.array(z.string()).optional(),
 })
 export type CollectionCreateParams = z.infer<typeof CollectionCreateParamsSchema>
 
 export const CollectionUpdateParamsSchema = z.object({
   id: z.number().int().positive('缺少 Collection ID'),
   name: z.string().min(1).max(128).optional(),
-  repo_ids: z.array(z.string()).optional(),
+  repoIds: z.array(z.string()).optional(),
   order: z.number().int().optional(),
 })
 export type CollectionUpdateParams = z.infer<typeof CollectionUpdateParamsSchema>

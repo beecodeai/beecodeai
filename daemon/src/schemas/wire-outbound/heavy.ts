@@ -31,7 +31,7 @@ export const HeavyWorkloadSchema = z
   })
   .strict()
 
-export const HeavyListResultSchema = z.object({ workloads: z.array(HeavyWorkloadSchema) }).strict()
+export const HeavyListResultSchema = z.object({ items: z.array(HeavyWorkloadSchema) }).strict()
 
 export const HeavyStopResultSchema = z
   .object({ name: z.string(), stopped: z.literal(true) })

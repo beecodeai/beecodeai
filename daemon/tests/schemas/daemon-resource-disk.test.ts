@@ -11,7 +11,7 @@ const base = {
   thermal: { sensors: [] },
   active_session_count: 0,
   sessions: [],
-  heavy_workloads: [],
+  heavyWorkloads: [],
 }
 
 const btrfs = {
@@ -22,7 +22,7 @@ const btrfs = {
       chunks: 7.5,
       current_chunks: 5.5,
       expandable_chunks: 2,
-      chunk_size_bytes: 1_073_741_824,
+      chunk_sizeBytes: 1_073_741_824,
       warning_chunks: 8,
       critical_chunks: 4,
     },

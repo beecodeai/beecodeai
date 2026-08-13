@@ -52,7 +52,7 @@ export class GiteePullRequestAdapter implements PullRequestPlatformAdapter {
       invalidRequiredField('Gitee base.label', detail.base)
     const headSha = requiredString(headValue?.sha, 'Gitee head.sha')
     const baseSha = requiredString(baseValue?.sha, 'Gitee base.sha')
-    const updatedAt = requiredTimestamp(detail.updated_at, 'Gitee updated_at')
+    const updatedAt = requiredTimestamp(detail.updatedAt, 'Gitee updatedAt')
     const conflict = requiredBoolean(detail.is_conflict, 'Gitee is_conflict')
     const comparison = await this.compareBehind(binary, identity, headSha, baseSha)
     const behind = comparison.behind
@@ -62,13 +62,13 @@ export class GiteePullRequestAdapter implements PullRequestPlatformAdapter {
       title,
       state,
       author: objectString(detail.user, 'login') ?? objectString(detail.user, 'name'),
-      is_draft: isDraft,
+      isDraft: isDraft,
       head: { label: headLabel, sha: headSha },
       base: { label: baseLabel },
-      updated_at: updatedAt,
+      updatedAt: updatedAt,
       mergeable: mergeState === 'mergeable',
-      merge_state: mergeState,
-      merge_conditions: giteeMergeConditions({
+      mergeState: mergeState,
+      mergeConditions: giteeMergeConditions({
         state,
         isDraft,
         conflict,
@@ -154,7 +154,7 @@ function parseGiteeCommandJson(result: PullRequestCommandResult): Record<string,
 }
 
 function giteeIdentity(ref: ResolvedPullRequestUrl): { owner: string; repo: string } {
-  const [owner, repo] = ref.repository_path.split('/')
+  const [owner, repo] = ref.repositoryPath.split('/')
   if (!owner || !repo) throw new PullRequestCommandError('无效的 Gitee 仓库路径', 'invalid_output')
   return { owner, repo }
 }

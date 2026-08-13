@@ -51,10 +51,10 @@ async function daemon(computerId: string, seen: string[]) {
     const body = JSON.parse(Buffer.concat(chunks).toString())
     res.setHeader('content-type', 'application/json')
     if (req.url?.endsWith('/computer/health'))
-      res.end(JSON.stringify({ ok: true, computer_id: computerId }))
+      res.end(JSON.stringify({ ok: true, computerId: computerId }))
     else if (req.url?.endsWith('/session/ensure'))
-      res.end(JSON.stringify({ status: 'accepted', last_status: 'preparing' }))
-    else if (req.url?.endsWith('/session/events-available'))
+      res.end(JSON.stringify({ status: 'accepted', lastStatus: 'preparing' }))
+    else if (req.url?.endsWith('/session/eventsAvailable'))
       res.end(JSON.stringify({ status: 'accepted' }))
     else if (req.url?.endsWith('/session/stop')) res.end(JSON.stringify({ status: 'stopped' }))
     else res.end(JSON.stringify({ status: 'ok', body }))
@@ -68,14 +68,13 @@ async function daemon(computerId: string, seen: string[]) {
 
 describe('server session control', () => {
   it('registers only after health identity verification and keeps list/get center-only', async () => {
-    const c = (await rpc('computer/create', { display_name: 'C' })).body.computer_id as string
+    const c = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
     const seen: string[] = []
     const port = await daemon(c, seen)
     expect(
-      (await rpc('daemon/computer/register', { computer_id: c, listen_port: port })).response
-        .status,
+      (await rpc('daemon/computer/register', { computerId: c, listenPort: port })).response.status,
     ).toBe(200)
-    expect((await rpc('computer/get', { id: c })).body.daemon_endpoint).toBe(
+    expect((await rpc('computer/get', { id: c })).body.daemonEndpoint).toBe(
       `http://127.0.0.1:${port}`,
     )
     const before = seen.length
@@ -83,43 +82,43 @@ describe('server session control', () => {
     expect(seen).toHaveLength(before)
   })
   it('atomically plans desired sessions and dispatches ensure after commit', async () => {
-    const c = (await rpc('computer/create', { display_name: 'C' })).body.computer_id as string
+    const c = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
     const seen: string[] = []
     const port = await daemon(c, seen)
-    await rpc('daemon/computer/register', { computer_id: c, listen_port: port })
-    await rpc('agent/create', { id: 'a1', computer_id: c, runtime_type: 'claude' })
-    await rpc('repo/create', { id: 'r1', repo_type: 'git', git_url: 'x' })
-    const t = (await rpc('task/create', { repo_id: 'r1', title: 'T' })).body as { id: string }
+    await rpc('daemon/computer/register', { computerId: c, listenPort: port })
+    await rpc('agent/create', { id: 'a1', computerId: c, runtimeType: 'claude' })
+    await rpc('repo/create', { id: 'r1', repoType: 'git', gitUrl: 'x' })
+    const t = (await rpc('task/create', { repoId: 'r1', title: 'T' })).body as { id: string }
     await rpc('task/updateAgents', {
       id: t.id,
-      changes: [{ action: 'assign_agent', agent_id: 'a1' }],
+      changes: [{ action: 'assign_agent', agentId: 'a1' }],
     })
     await new Promise((r) => setTimeout(r, 20))
     expect((await rpc('session/list', {})).body.sessions).toHaveLength(1)
     expect(seen).toContain('/api/daemon/session/ensure')
   })
   it('rejects a wrong health identity without overwriting the prior endpoint', async () => {
-    const c = (await rpc('computer/create', { display_name: 'C' })).body.computer_id as string
+    const c = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
     const goodSeen: string[] = []
     const goodPort = await daemon(c, goodSeen)
-    await rpc('daemon/computer/register', { computer_id: c, listen_port: goodPort })
+    await rpc('daemon/computer/register', { computerId: c, listenPort: goodPort })
     const wrongSeen: string[] = []
     const wrongPort = await daemon('other', wrongSeen)
-    const failed = await rpc('daemon/computer/register', { computer_id: c, listen_port: wrongPort })
+    const failed = await rpc('daemon/computer/register', { computerId: c, listenPort: wrongPort })
     expect(failed.response.status).toBe(503)
     expect(failed.body.code).toBe('EndpointUnreachable')
-    expect((await rpc('computer/get', { id: c })).body.daemon_endpoint).toBe(
+    expect((await rpc('computer/get', { id: c })).body.daemonEndpoint).toBe(
       `http://127.0.0.1:${goodPort}`,
     )
   })
   it('keeps committed desired state when post-commit delivery fails', async () => {
-    const c = (await rpc('computer/create', { display_name: 'C' })).body.computer_id as string
+    const c = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
     const failing = createServer(async (req, res) => {
       const chunks = []
       for await (const chunk of req) chunks.push(chunk)
       res.setHeader('content-type', 'application/json')
       if (req.url?.endsWith('/computer/health'))
-        res.end(JSON.stringify({ ok: true, computer_id: c }))
+        res.end(JSON.stringify({ ok: true, computerId: c }))
       else {
         res.statusCode = 503
         res.end(JSON.stringify({ code: 'Busy', message: 'offline' }))
@@ -129,102 +128,103 @@ describe('server session control', () => {
     await new Promise<void>((r) => failing.listen(0, '127.0.0.1', r))
     const address = failing.address()
     if (!address || typeof address === 'string') throw 0
-    await rpc('daemon/computer/register', { computer_id: c, listen_port: address.port })
-    await rpc('agent/create', { id: 'a1', computer_id: c, runtime_type: 'claude' })
-    await rpc('repo/create', { id: 'r1', repo_type: 'git', git_url: 'x' })
-    const t = (await rpc('task/create', { repo_id: 'r1', title: 'T' })).body as { id: string }
+    await rpc('daemon/computer/register', { computerId: c, listenPort: address.port })
+    await rpc('agent/create', { id: 'a1', computerId: c, runtimeType: 'claude' })
+    await rpc('repo/create', { id: 'r1', repoType: 'git', gitUrl: 'x' })
+    const t = (await rpc('task/create', { repoId: 'r1', title: 'T' })).body as { id: string }
     expect(
       (
         await rpc('task/updateAgents', {
           id: t.id,
-          changes: [{ action: 'assign_agent', agent_id: 'a1' }],
+          changes: [{ action: 'assign_agent', agentId: 'a1' }],
         })
       ).response.status,
     ).toBe(200)
-    expect((await rpc('session/list', { task_id: t.id })).body.sessions).toMatchObject([
-      { desired_state: 'active' },
+    expect((await rpc('session/list', { taskId: t.id })).body.sessions).toMatchObject([
+      { desiredState: 'active' },
     ])
   })
   it('closes then reopens with a new session id and does not wait for event delivery', async () => {
-    const c = (await rpc('computer/create', { display_name: 'C' })).body.computer_id as string
+    const c = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
     const seen: string[] = []
     const port = await daemon(c, seen)
-    await rpc('daemon/computer/register', { computer_id: c, listen_port: port })
-    await rpc('agent/create', { id: 'a1', computer_id: c, runtime_type: 'claude' })
-    await rpc('repo/create', { id: 'r1', repo_type: 'git', git_url: 'x' })
-    const t = (await rpc('task/create', { repo_id: 'r1', title: 'T' })).body as { id: string }
+    await rpc('daemon/computer/register', { computerId: c, listenPort: port })
+    await rpc('agent/create', { id: 'a1', computerId: c, runtimeType: 'claude' })
+    await rpc('repo/create', { id: 'r1', repoType: 'git', gitUrl: 'x' })
+    const t = (await rpc('task/create', { repoId: 'r1', title: 'T' })).body as { id: string }
     await rpc('task/updateAgents', {
       id: t.id,
-      changes: [{ action: 'assign_agent', agent_id: 'a1' }],
+      changes: [{ action: 'assign_agent', agentId: 'a1' }],
     })
     const first = (
-      (await rpc('session/list', { task_id: t.id })).body.sessions as Array<{ id: string }>
+      (await rpc('session/list', { taskId: t.id })).body.sessions as Array<{ id: string }>
     )[0]?.id
     await rpc('task/close', { id: t.id })
     await new Promise((r) => setTimeout(r, 10))
     expect(seen).toContain('/api/daemon/session/stop')
     await rpc('task/reopen', { id: t.id })
     const active = (
-      (await rpc('session/list', { task_id: t.id, desired_state: 'active' })).body
-        .sessions as Array<{ id: string }>
+      (await rpc('session/list', { taskId: t.id, desiredState: 'active' })).body.sessions as Array<{
+        id: string
+      }>
     )[0]?.id
     expect(active).not.toBe(first)
   })
   it('computer delete ends sessions without changing membership and stops after commit', async () => {
-    const c = (await rpc('computer/create', { display_name: 'C' })).body.computer_id as string
+    const c = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
     const seen: string[] = []
     const port = await daemon(c, seen)
-    await rpc('daemon/computer/register', { computer_id: c, listen_port: port })
-    await rpc('agent/create', { id: 'a1', computer_id: c, runtime_type: 'claude' })
-    await rpc('repo/create', { id: 'r1', repo_type: 'git', git_url: 'x' })
-    const t = (await rpc('task/create', { repo_id: 'r1', title: 'T' })).body as { id: string }
+    await rpc('daemon/computer/register', { computerId: c, listenPort: port })
+    await rpc('agent/create', { id: 'a1', computerId: c, runtimeType: 'claude' })
+    await rpc('repo/create', { id: 'r1', repoType: 'git', gitUrl: 'x' })
+    const t = (await rpc('task/create', { repoId: 'r1', title: 'T' })).body as { id: string }
     await rpc('task/updateAgents', {
       id: t.id,
-      changes: [{ action: 'assign_agent', agent_id: 'a1' }],
+      changes: [{ action: 'assign_agent', agentId: 'a1' }],
     })
     await rpc('computer/delete', { id: c })
     await new Promise((r) => setTimeout(r, 20))
-    expect((await rpc('task/get', { id: t.id })).body.agent_ids).toEqual(['a1'])
+    expect((await rpc('task/get', { id: t.id })).body.agentIds).toEqual(['a1'])
     expect(seen).toContain('/api/daemon/session/stop')
   })
   it('maps a completely invalid advertise endpoint to InvalidParams without changing the endpoint', async () => {
-    const c = (await rpc('computer/create', { display_name: 'C' })).body.computer_id as string
+    const c = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
     const seen: string[] = []
     const port = await daemon(c, seen)
-    await rpc('daemon/computer/register', { computer_id: c, listen_port: port })
+    await rpc('daemon/computer/register', { computerId: c, listenPort: port })
     const failed = await rpc('daemon/computer/register', {
-      computer_id: c,
-      listen_port: port,
+      computerId: c,
+      listenPort: port,
       advertise_endpoint: 'not-a-url',
     })
     expect(failed.response.status).toBe(400)
     expect(failed.body.code).toBe('InvalidParams')
-    expect((await rpc('computer/get', { id: c })).body.daemon_endpoint).toBe(
+    expect((await rpc('computer/get', { id: c })).body.daemonEndpoint).toBe(
       `http://127.0.0.1:${port}`,
     )
   })
 
   it('uses the socket peer instead of a forged peer header', async () => {
-    const c = (await rpc('computer/create', { display_name: 'C' })).body.computer_id as string
+    const c = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
     const seen: string[] = []
     const port = await daemon(c, seen)
     const registered = await rpc(
       'daemon/computer/register',
-      { computer_id: c, listen_port: port },
+      { computerId: c, listenPort: port },
       { 'x-beecodeai-peer-ip': '203.0.113.9' },
     )
     expect(registered.response.status).toBe(200)
-    expect(registered.body.daemon_endpoint).toBe(`http://127.0.0.1:${port}`)
+    expect(registered.body.daemonEndpoint).toBe(`http://127.0.0.1:${port}`)
   })
 
   it('does not dispatch when the desired-state transaction rolls back', async () => {
-    const c = (await rpc('computer/create', { display_name: 'C' })).body.computer_id as string
+    const c = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
     const seen: string[] = []
     const port = await daemon(c, seen)
-    await rpc('daemon/computer/register', { computer_id: c, listen_port: port })
-    await rpc('agent/create', { id: 'a1', computer_id: c, runtime_type: 'claude' })
-    await rpc('repo/create', { id: 'r1', repo_type: 'git', git_url: 'x' })
-    const t = (await rpc('task/create', { repo_id: 'r1', title: 'T' })).body as { id: string }
+    await rpc('daemon/computer/register', { computerId: c, listenPort: port })
+    await rpc('agent/create', { id: 'a1', computerId: c, runtimeType: 'claude' })
+    await rpc('repo/create', { id: 'r1', repoType: 'git', gitUrl: 'x' })
+    const t = (await rpc('task/create', { repoId: 'r1', title: 'T' })).body as { id: string }
     await new Promise((resolve) => setTimeout(resolve, 10))
     const before = seen.length
     db.sqlite.exec(
@@ -232,21 +232,21 @@ describe('server session control', () => {
     )
     const failed = await rpc('task/updateAgents', {
       id: t.id,
-      changes: [{ action: 'assign_agent', agent_id: 'a1' }],
+      changes: [{ action: 'assign_agent', agentId: 'a1' }],
     })
     expect(failed.response.status).toBe(500)
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(seen).toHaveLength(before)
-    expect((await rpc('session/list', { task_id: t.id })).body.sessions).toEqual([])
+    expect((await rpc('session/list', { taskId: t.id })).body.sessions).toEqual([])
   })
 
   it('returns register before asynchronous reconcile completes', async () => {
-    const c = (await rpc('computer/create', { display_name: 'C' })).body.computer_id as string
+    const c = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
     db.sqlite.exec(`
-      INSERT INTO repos(id,repo_type,git_url,created_at,updated_at) VALUES('r1','git','x',1,1);
-      INSERT INTO agents(id,computer_id,runtime_type,created_at,updated_at) VALUES('a1','${c}','claude',1,1);
-      INSERT INTO tasks(id,num,repo_id,title,description,status,agent_ids,created_at,updated_at) VALUES('t1',1,'r1','T','','open','["a1"]',1,1);
-      INSERT INTO sessions(id,task_id,agent_id,computer_id,desired_state,created_at,updated_at) VALUES('s1','t1','a1','${c}','active',1,1);
+      INSERT INTO repos(id,repoType,gitUrl,createdAt,updatedAt) VALUES('r1','git','x',1,1);
+      INSERT INTO agents(id,computerId,runtimeType,createdAt,updatedAt) VALUES('a1','${c}','claude',1,1);
+      INSERT INTO tasks(id,num,repoId,title,description,status,agentIds,createdAt,updatedAt) VALUES('t1',1,'r1','T','','open','["a1"]',1,1);
+      INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s1','t1','a1','${c}','active',1,1);
     `)
     let releaseEnsure!: () => void
     const ensureBlocked = new Promise<void>((resolve) => (releaseEnsure = resolve))
@@ -256,10 +256,10 @@ describe('server session control', () => {
       }
       res.setHeader('content-type', 'application/json')
       if (req.url?.endsWith('/computer/health'))
-        res.end(JSON.stringify({ ok: true, computer_id: c }))
+        res.end(JSON.stringify({ ok: true, computerId: c }))
       else if (req.url?.endsWith('/session/ensure')) {
         await ensureBlocked
-        res.end(JSON.stringify({ status: 'accepted', last_status: 'preparing' }))
+        res.end(JSON.stringify({ status: 'accepted', lastStatus: 'preparing' }))
       } else res.end(JSON.stringify({ status: 'accepted' }))
     })
     daemons.push(fake)
@@ -267,7 +267,7 @@ describe('server session control', () => {
     const address = fake.address()
     if (!address || typeof address === 'string') throw new Error('address')
     const result = await Promise.race([
-      rpc('daemon/computer/register', { computer_id: c, listen_port: address.port }),
+      rpc('daemon/computer/register', { computerId: c, listenPort: address.port }),
       new Promise<never>((_, reject) =>
         setTimeout(() => reject(new Error('register blocked')), 50),
       ),

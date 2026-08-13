@@ -31,5 +31,5 @@ export const ProviderSelfTestResponseSchema = z
   .strict()
 
 export const AgentSelfTestResponseSchema = z
-  .object({ agent_id: z.string().min(1), results: z.array(SelfTestResultSchema) })
+  .object({ agentId: z.string().min(1), results: z.array(SelfTestResultSchema) })
   .strict()

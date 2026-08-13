@@ -16,7 +16,7 @@ const { mockDaemonApiCall } = vi.hoisted(() => ({
     },
     active_session_count: 0,
     sessions: [],
-    heavy_workloads: [],
+    heavyWorkloads: [],
   }),
 }))
 
@@ -65,7 +65,7 @@ function makeResourceFixture(overrides?: Partial<Record<string, unknown>>) {
           chunks: 7.5,
           current_chunks: 5.5,
           expandable_chunks: 2,
-          chunk_size_bytes: 1024 ** 3,
+          chunk_sizeBytes: 1024 ** 3,
           warning_chunks: 8,
           critical_chunks: 4,
         },
@@ -82,12 +82,12 @@ function makeResourceFixture(overrides?: Partial<Record<string, unknown>>) {
     active_session_count: 1,
     sessions: [
       {
-        session_id: 'sess-abc123-xxxx',
-        task_id: 'task-1',
-        agent_id: 'dsv4pro',
-        runtime_type: 'claude',
+        sessionId: 'sess-abc123-xxxx',
+        taskId: 'task-1',
+        agentId: 'dsv4pro',
+        runtimeType: 'claude',
         task_title: '测试任务',
-        agent_display_name: 'dsv4pro',
+        agent_displayName: 'dsv4pro',
         isolation: 'cgroup' as const,
         cpu: { cores: 1.2, quota_cores: 6.4, throttle_ratio: 0.01 },
         memory: {
@@ -107,12 +107,12 @@ function makeResourceFixture(overrides?: Partial<Record<string, unknown>>) {
         },
       },
       {
-        session_id: 'sess-def456-yyyy',
-        task_id: 'task-2',
-        agent_id: 'gpterra',
-        runtime_type: 'codex',
+        sessionId: 'sess-def456-yyyy',
+        taskId: 'task-2',
+        agentId: 'gpterra',
+        runtimeType: 'codex',
         task_title: null,
-        agent_display_name: null,
+        agent_displayName: null,
         isolation: 'noop' as const,
         cpu: { cores: 0.5, quota_cores: 2.0, throttle_ratio: 0 },
         memory: {
@@ -132,7 +132,7 @@ function makeResourceFixture(overrides?: Partial<Record<string, unknown>>) {
         },
       },
     ],
-    heavy_workloads: [
+    heavyWorkloads: [
       {
         name: 'builder',
         alive: true,
@@ -180,7 +180,7 @@ describe('daemon resource 命令注册', () => {
     await resourceCmd?.parseAsync(['node', 'test'])
 
     expect(mockDaemonApiCall).toHaveBeenCalledWith('daemon/runtime/resource', {
-      include_btrfs: true,
+      includeBtrfs: true,
     })
   })
 })
@@ -191,7 +191,7 @@ describe('SESSION_RESOURCE_COLUMNS 列定义', () => {
   it('包含所有展示字段（含隔离列）', () => {
     const keys = SESSION_RESOURCE_COLUMNS.map((c) => c.key)
     expect(keys).toEqual([
-      'session_id',
+      'sessionId',
       'agent',
       'task',
       'isolation',
@@ -288,7 +288,7 @@ describe('humanizeDaemonResource 输出', () => {
 
   it('活跃 Session=0 时显示 (无)', () => {
     humanizeDaemonResource(
-      makeResourceFixture({ active_session_count: 0, sessions: [], heavy_workloads: [] }),
+      makeResourceFixture({ active_session_count: 0, sessions: [], heavyWorkloads: [] }),
     )
     const calls = consoleLogSpy.mock.calls.map((c) => c.join(' '))
     expect(calls.some((l) => l.includes('Session 资源: (无)'))).toBe(true)
@@ -339,7 +339,7 @@ describe('humanizeDaemonResource 输出', () => {
   })
 
   it('无 heavy workloads 时不打印表头', () => {
-    humanizeDaemonResource(makeResourceFixture({ heavy_workloads: [] }))
+    humanizeDaemonResource(makeResourceFixture({ heavyWorkloads: [] }))
     const allOutput = consoleLogSpy.mock.calls.flat().join('\n')
     expect(allOutput).not.toContain('Heavy Workloads')
   })

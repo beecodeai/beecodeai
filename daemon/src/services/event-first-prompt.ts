@@ -17,13 +17,13 @@ export interface FirstPromptContext {
     id: string
     title: string
     description?: string
-    workflow_stage?: string | null
-    privileged_mode?: boolean
-    is_recurring?: boolean
-    recurrence_rule?: string | null
-    executor_agent_id?: string | null
-    reviewer_agent_id?: string | null
-    agent_ids?: string[]
+    workflowStage?: string | null
+    privilegedMode?: boolean
+    isRecurring?: boolean
+    recurrenceRule?: string | null
+    executorAgentId?: string | null
+    reviewerAgentId?: string | null
+    agentIds?: string[]
   }
   /** 是否为恢复 session（SDK resume 已恢复完整对话历史）。true 时 consumeEvents 跳过 buildFirstPrompt */
   isResume?: boolean
@@ -60,15 +60,15 @@ interface StageHint {
  * 静默回到"无阶段信息"状态。
  */
 function resolveStageHint(task: FirstPromptContext['task']): StageHint {
-  const isRecurring = task.is_recurring === true
+  const isRecurring = task.isRecurring === true
   const workflowStage = getEffectiveWorkflowStage({
-    workflow_stage: task.workflow_stage ?? null,
-    is_recurring: isRecurring,
+    workflowStage: task.workflowStage ?? null,
+    isRecurring: isRecurring,
   })
 
   const taskType = !isRecurring
     ? null
-    : task.recurrence_rule
+    : task.recurrenceRule
       ? '重复任务（定时触发）'
       : '重复任务（手动触发）'
 
@@ -112,20 +112,20 @@ export function buildFirstPrompt(
     lines.push(`- **任务类型**: ${stageHint.taskType}`)
   }
   lines.push(`- **流程阶段**: ${stageHint.workflowStageText}`)
-  lines.push(`- **特权模式**: ${task.privileged_mode ? '已开启' : '未开启'}`)
+  lines.push(`- **特权模式**: ${task.privilegedMode ? '已开启' : '未开启'}`)
   if (stageHint.stageRuleText) {
     lines.push(`- **阶段规则**: ${stageHint.stageRuleText}`)
   }
-  if (task.executor_agent_id || task.reviewer_agent_id) {
+  if (task.executorAgentId || task.reviewerAgentId) {
     lines.push(
-      `- **当前任务职责**：executor=${task.executor_agent_id ?? '未分配'}；reviewer=${task.reviewer_agent_id ?? '未分配'}。`,
+      `- **当前任务职责**：executor=${task.executorAgentId ?? '未分配'}；reviewer=${task.reviewerAgentId ?? '未分配'}。`,
     )
     const roles = [
-      task.executor_agent_id === selfAgentId ? '执行者' : null,
-      task.reviewer_agent_id === selfAgentId ? '审查者' : null,
+      task.executorAgentId === selfAgentId ? '执行者' : null,
+      task.reviewerAgentId === selfAgentId ? '审查者' : null,
     ].filter((role): role is string => role !== null)
     lines.push(`- **你当前担任**：${roles.length > 0 ? roles.join('、') : '无职责'}。`)
-    if (task.privileged_mode && task.executor_agent_id === selfAgentId) {
+    if (task.privilegedMode && task.executorAgentId === selfAgentId) {
       lines.push('- **当前权限**：你因担任 executor 获得特权权限；职责换人后权限立即转移。')
     }
   }

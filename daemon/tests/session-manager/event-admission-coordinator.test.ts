@@ -14,12 +14,12 @@ afterEach(async () =>
 function comment(id: number, content: string): TaskEvent {
   return {
     id,
-    task_id: 't1',
+    taskId: 't1',
     type: 'comment',
-    author_id: null,
-    author_type: 'human',
-    author_task_id: null,
-    created_at: id,
+    authorId: null,
+    authorType: 'human',
+    authorTaskId: null,
+    createdAt: id,
     content,
   }
 }
@@ -41,17 +41,17 @@ describe('EventAdmissionCoordinator', () => {
         request.afterEventId === 0
           ? {
               events: [comment(1, '[a](attachment://20260813/a.txt) `attachment://ignored`')],
-              read_through_event_id: 1,
-              has_more: false,
+              readThroughEventId: 1,
+              hasMore: false,
             }
-          : { events: [], read_through_event_id: request.afterEventId, has_more: false },
+          : { events: [], readThroughEventId: request.afterEventId, hasMore: false },
       materialize,
       uploadsRoot: (sessionId) => join(root, sessionId, 'uploads'),
       queueForSession: () => queue,
       onAdmitted: () => order.push('admitted'),
     })
 
-    coordinator.wake({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
+    coordinator.wake({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
     await coordinator.waitForIdle('s1')
     expect(order).toEqual(['materialize', 'admitted'])
     queue.close()
@@ -69,8 +69,8 @@ describe('EventAdmissionCoordinator', () => {
         cursors.push(request.afterEventId)
         return {
           events: [comment(1, '[a](attachment://date/a)')],
-          read_through_event_id: 1,
-          has_more: false,
+          readThroughEventId: 1,
+          hasMore: false,
         }
       },
       materialize: vi.fn().mockRejectedValue(new Error('attachment 404')),
@@ -78,7 +78,7 @@ describe('EventAdmissionCoordinator', () => {
       queueForSession: () => queue,
       sleep: async () => new Promise(() => undefined),
     })
-    coordinator.wake({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
+    coordinator.wake({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
     await vi.waitFor(() => expect(coordinator.error('s1')).toBeInstanceOf(Error))
     expect(cursors).toEqual([0])
     coordinator.close('s1')
@@ -99,10 +99,10 @@ describe('EventAdmissionCoordinator', () => {
         request.afterEventId === 0
           ? {
               events: [comment(1, '[a](attachment://date/a)')],
-              read_through_event_id: 1,
-              has_more: false,
+              readThroughEventId: 1,
+              hasMore: false,
             }
-          : { events: [], read_through_event_id: request.afterEventId, has_more: false },
+          : { events: [], readThroughEventId: request.afterEventId, hasMore: false },
       uploadsRoot: (sessionId) => `/cache/${sessionId}/uploads`,
       materialize: async () => {
         await materializing
@@ -111,7 +111,7 @@ describe('EventAdmissionCoordinator', () => {
       queueForSession: () => queue,
       onAdmitted,
     })
-    coordinator.wake({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
+    coordinator.wake({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
     await vi.waitFor(() => expect(coordinator.laneCount).toBe(1))
     const closing = coordinator.close('s1')
     release()
@@ -145,15 +145,15 @@ describe('EventAdmissionCoordinator', () => {
         persistedCursor: () => 0,
         fetchPage: async () => ({
           events: [comment(1, '[a](attachment://date/a)')],
-          read_through_event_id: 1,
-          has_more: false,
+          readThroughEventId: 1,
+          hasMore: false,
         }),
         uploadsRoot: (sessionId) => join(root, sessionId, 'uploads'),
         materialize: async () => result,
         queueForSession: () => queue,
         sleep: async () => new Promise(() => undefined),
       })
-      coordinator.wake({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
+      coordinator.wake({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
       await vi.waitFor(() => expect(coordinator.error('s1')).toBeInstanceOf(Error))
       void coordinator.close('s1')
       queue.close()
@@ -178,13 +178,13 @@ describe('EventAdmissionCoordinator', () => {
       persistedCursor: () => 0,
       fetchPage: async (request) => {
         if (request.afterEventId !== 0)
-          return { events: [], read_through_event_id: request.afterEventId, has_more: false }
+          return { events: [], readThroughEventId: request.afterEventId, hasMore: false }
         initialFetches += 1
         const id = initialFetches === 1 ? 1 : 2
         return {
           events: [comment(id, '[a](attachment://date/a)')],
-          read_through_event_id: id,
-          has_more: false,
+          readThroughEventId: id,
+          hasMore: false,
         }
       },
       uploadsRoot: (sessionId) => join(root, sessionId, 'uploads'),
@@ -196,7 +196,7 @@ describe('EventAdmissionCoordinator', () => {
       queueForSession: () => activeQueue,
       onAdmitted,
     })
-    const request = { session_id: 's1', task_id: 't1', agent_id: 'a1' }
+    const request = { sessionId: 's1', taskId: 't1', agentId: 'a1' }
     coordinator.wake(request)
     await vi.waitFor(() => expect(materializations).toBe(1))
     const closing = coordinator.close('s1')
@@ -228,21 +228,21 @@ describe('EventAdmissionCoordinator', () => {
     const coordinator = new EventAdmissionCoordinator({
       persistedCursor: (sessionId) => cursors.get(sessionId) ?? 0,
       fetchPage: async (request) => {
-        const seen = requested.get(request.session_id) ?? []
+        const seen = requested.get(request.sessionId) ?? []
         seen.push(request.afterEventId)
-        requested.set(request.session_id, seen)
-        const id = request.session_id === 's1' ? 1 : 11
+        requested.set(request.sessionId, seen)
+        const id = request.sessionId === 's1' ? 1 : 11
         const event = {
           ...comment(id, '[shared](attachment://date/shared.txt)'),
-          task_id: request.task_id,
+          taskId: request.taskId,
         }
         return request.afterEventId < id
           ? {
               events: [event],
-              read_through_event_id: id,
-              has_more: false,
+              readThroughEventId: id,
+              hasMore: false,
             }
-          : { events: [], read_through_event_id: request.afterEventId, has_more: false }
+          : { events: [], readThroughEventId: request.afterEventId, hasMore: false }
       },
       materialize: async (sessionId, refs) => [
         {
@@ -254,8 +254,8 @@ describe('EventAdmissionCoordinator', () => {
       queueForSession: (sessionId) => queues.get(sessionId),
     })
 
-    coordinator.wake({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
-    coordinator.wake({ session_id: 's2', task_id: 't2', agent_id: 'a2' })
+    coordinator.wake({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+    coordinator.wake({ sessionId: 's2', taskId: 't2', agentId: 'a2' })
     await Promise.all([coordinator.waitForIdle('s1'), coordinator.waitForIdle('s2')])
 
     expect(coordinator.laneCount).toBe(2)
@@ -285,13 +285,13 @@ describe('EventAdmissionCoordinator', () => {
       persistedCursor: () => 0,
       fetchPage: async () => {
         await blocked
-        return { events: [comment(1, 'late')], read_through_event_id: 1, has_more: false }
+        return { events: [comment(1, 'late')], readThroughEventId: 1, hasMore: false }
       },
       materialize: async () => [],
       uploadsRoot: (sessionId) => `/cache/${sessionId}/uploads`,
       queueForSession: () => queue,
     })
-    const request = { session_id: 's1', task_id: 't1', agent_id: 'a1' }
+    const request = { sessionId: 's1', taskId: 't1', agentId: 'a1' }
     coordinator.wake(request)
     coordinator.wake(request)
     expect(coordinator.laneCount).toBe(1)

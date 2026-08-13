@@ -191,7 +191,7 @@ function attributeSessions(
   const sessionByRuntimeId = new Map<string, LocalUsageSession>()
   for (const session of dbSessions) {
     sessionByClaudeId.set(session.id, session)
-    if (session.runtime_session_id) sessionByRuntimeId.set(session.runtime_session_id, session)
+    if (session.runtimeSessionId) sessionByRuntimeId.set(session.runtimeSessionId, session)
   }
 
   const taskById = new Map(tasks.map((task) => [task.id, task]))
@@ -211,13 +211,13 @@ function attributeSessions(
 
     matchedSessions += 1
     matchedTokens += usage.total_tokens
-    const key = `${session.task_id}\u0000${session.agent_id}\u0000${session.runtime_type}`
+    const key = `${session.taskId}\u0000${session.agentId}\u0000${session.runtimeType}`
     const current = groups.get(key) ?? {
-      task_id: session.task_id,
-      task_title: taskById.get(session.task_id)?.title ?? session.task_id,
-      agent_id: session.agent_id,
-      agent_display_name: agentById.get(session.agent_id)?.display_name || session.agent_id,
-      runtime_type: session.runtime_type,
+      taskId: session.taskId,
+      task_title: taskById.get(session.taskId)?.title ?? session.taskId,
+      agentId: session.agentId,
+      agent_displayName: agentById.get(session.agentId)?.displayName || session.agentId,
+      runtimeType: session.runtimeType,
       session_count: 0,
       input_tokens: 0,
       output_tokens: 0,
@@ -240,8 +240,8 @@ function attributeSessions(
   return {
     taskUsage: [...groups.values()].sort((a, b) => b.total_tokens - a.total_tokens),
     summary: {
-      matched_sessions: matchedSessions,
-      total_sessions: usageSessions.length,
+      matchedSessions: matchedSessions,
+      totalSessions: usageSessions.length,
       matched_tokens: matchedTokens,
       total_session_tokens: totalSessionTokens,
       session_token_coverage: totalSessionTokens > 0 ? matchedTokens / totalSessionTokens : null,

@@ -172,7 +172,7 @@ describe('cloneRepo URL 变更检测', () => {
   })
 
   it('首次克隆（工作目录不存在）', async () => {
-    const repo = { id: 'test-repo', git_url: repo1Path, branch: 'main' }
+    const repo = { id: 'test-repo', gitUrl: repo1Path, branch: 'main' }
     const error = await cloneRepo(workdir, repo)
     expect(error).toBeNull()
     expect(existsSync(join(workdir, '.git'))).toBe(true)
@@ -182,7 +182,7 @@ describe('cloneRepo URL 变更检测', () => {
   })
 
   it('URL 未变时跳过克隆', async () => {
-    const repo = { id: 'test-repo', git_url: repo1Path, branch: 'main' }
+    const repo = { id: 'test-repo', gitUrl: repo1Path, branch: 'main' }
 
     // 首次克隆
     await cloneRepo(workdir, repo)
@@ -199,8 +199,8 @@ describe('cloneRepo URL 变更检测', () => {
   })
 
   it('URL 变更时重新克隆（删除旧目录）', async () => {
-    const repoOld = { id: 'test-repo', git_url: repo1Path, branch: 'main' }
-    const repoNew = { id: 'test-repo', git_url: repo2Path, branch: 'main' }
+    const repoOld = { id: 'test-repo', gitUrl: repo1Path, branch: 'main' }
+    const repoNew = { id: 'test-repo', gitUrl: repo2Path, branch: 'main' }
 
     // 先用旧 URL 克隆
     await cloneRepo(workdir, repoOld)
@@ -222,8 +222,8 @@ describe('cloneRepo URL 变更检测', () => {
     expect(existsSync(join(workdir, 'OLD_MARKER'))).toBe(false)
   })
 
-  it('git_url 为 null 时跳过克隆', async () => {
-    const repo = { id: 'test-repo', git_url: null, branch: 'main' }
+  it('gitUrl 为 null 时跳过克隆', async () => {
+    const repo = { id: 'test-repo', gitUrl: null, branch: 'main' }
     const error = await cloneRepo(workdir, repo)
     expect(error).toBeNull()
     expect(existsSync(join(workdir, '.git'))).toBe(false)

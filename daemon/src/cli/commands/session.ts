@@ -24,30 +24,30 @@ import { daemonApiCall, getAuthorTaskId, output, serverApiCall, withErrorHandlin
 
 const SESSION_LIST_COLUMNS = [
   { header: 'ID', key: 'id' },
-  { header: 'AGENT', key: 'agent_id' },
+  { header: 'AGENT', key: 'agentId' },
   { header: 'STATUS', key: 'status' },
   {
     header: 'ENDED',
-    key: 'ended_at',
+    key: 'endedAt',
     format: (v: unknown) => (v ? formatTimestamp(v) : '-'),
   },
   {
     header: 'REASON',
-    key: 'ended_reason',
+    key: 'endedReason',
     format: (v: unknown) => (v ? String(v) : '-'),
   },
 ]
 
 const SESSION_DETAIL_FIELDS: [string, string][] = [
   ['id', 'ID'],
-  ['task_id', '任务'],
-  ['agent_id', 'Agent'],
+  ['taskId', '任务'],
+  ['agentId', 'Agent'],
   ['workdir', '工作目录'],
   ['store_path', '消息存储'],
   ['status', '状态'],
-  ['created_at', '创建时间'],
-  ['ended_at', '结束时间'],
-  ['ended_reason', '结束原因'],
+  ['createdAt', '创建时间'],
+  ['endedAt', '结束时间'],
+  ['endedReason', '结束原因'],
 ]
 
 // ============================================================================
@@ -71,8 +71,8 @@ export function registerSessionCommands(program: Command): void {
       withErrorHandling(async (opts: { taskId?: string; agentId?: string; status?: string }) => {
         const taskId = opts.taskId ?? getAuthorTaskId()
         if (!taskId) throw new Error('session list 必须提供 --task-id 或 session context')
-        const params: Record<string, unknown> = { task_id: taskId }
-        if (opts.agentId) params.agent_id = opts.agentId
+        const params: Record<string, unknown> = { taskId: taskId }
+        if (opts.agentId) params.agentId = opts.agentId
         if (opts.status) params.status = opts.status
         const result = await serverApiCall('session/list', params)
         output(result, (data) => {
@@ -104,7 +104,7 @@ export function registerSessionCommands(program: Command): void {
     .option('--limit <n>', '每页条数（默认 50）', parseNumericOption)
     .action(
       withErrorHandling(async (opts: { id: string; beforeSeq?: number; limit?: number }) => {
-        const params: Record<string, unknown> = { session_id: opts.id }
+        const params: Record<string, unknown> = { sessionId: opts.id }
         if (opts.beforeSeq !== undefined) params.beforeSeq = opts.beforeSeq
         if (opts.limit !== undefined) params.limit = opts.limit
         const result = await daemonApiCall('daemon/session/messages', params)
@@ -135,7 +135,7 @@ export function registerSessionCommands(program: Command): void {
     .requiredOption('--id <id>', 'Session ID')
     .action(
       withErrorHandling(async (opts: { id: string }) => {
-        const result = await daemonApiCall('daemon/session/interrupt', { session_id: opts.id })
+        const result = await daemonApiCall('daemon/session/interrupt', { sessionId: opts.id })
         output(result, (data) => {
           console.log(data)
         })
@@ -143,8 +143,8 @@ export function registerSessionCommands(program: Command): void {
     )
 
   for (const operation of [
-    ['git-status', '查看 Session workdir Git 状态', 'daemon/session/git-status'],
-    ['context-usage', '查看 Session Runtime 上下文用量', 'daemon/session/context-usage'],
+    ['git-status', '查看 Session workdir Git 状态', 'daemon/session/gitStatus'],
+    ['context-usage', '查看 Session Runtime 上下文用量', 'daemon/session/contextUsage'],
     ['cleanup', '清理 Session 本机执行资产', 'daemon/session/cleanup'],
   ] as const) {
     session
@@ -153,7 +153,7 @@ export function registerSessionCommands(program: Command): void {
       .requiredOption('--id <id>', 'Session ID')
       .action(
         withErrorHandling(async (opts: { id: string }) => {
-          const result = await daemonApiCall(operation[2], { session_id: opts.id })
+          const result = await daemonApiCall(operation[2], { sessionId: opts.id })
           output(result, (data) => console.log(JSON.stringify(data, null, 2)))
         }),
       )

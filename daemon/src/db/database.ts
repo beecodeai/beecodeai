@@ -9,27 +9,27 @@ import * as schema from './schema'
 
 export type DrizzleDb = ReturnType<typeof drizzle<typeof schema>>
 
-const CHECKPOINT_DDL = `CREATE TABLE session_checkpoints (
-  session_id TEXT PRIMARY KEY NOT NULL,
-  runtime_session_id TEXT,
-  last_consumed_event_id INTEGER DEFAULT 0 NOT NULL,
-  CONSTRAINT session_checkpoints_cursor_non_negative CHECK (last_consumed_event_id >= 0)
+const CHECKPOINT_DDL = `CREATE TABLE sessionCheckpoints (
+  sessionId TEXT PRIMARY KEY NOT NULL,
+  runtimeSessionId TEXT,
+  lastConsumedEventId INTEGER DEFAULT 0 NOT NULL,
+  CONSTRAINT sessionCheckpoints_cursor_non_negative CHECK (lastConsumedEventId >= 0)
 )`
 const LEGACY_TABLES = [
-  'agent_memories',
+  'agentMemories',
   'agents',
   'collections',
-  'credential_files',
+  'credentialFiles',
   'credentials',
-  'model_providers',
-  'pull_requests',
+  'modelProviders',
+  'pullRequests',
   'repos',
   'sessions',
   'stages',
-  'task_events',
+  'taskEvents',
   'tasks',
 ] as const
-const ALLOWED_TABLES = new Set(['__drizzle_migrations', 'session_checkpoints'])
+const ALLOWED_TABLES = new Set(['__drizzle_migrations', 'sessionCheckpoints'])
 const BASELINE_HASH = createHash('sha256').update(CHECKPOINT_DDL).digest('hex')
 
 let db: DrizzleDb | null = null
@@ -133,7 +133,7 @@ function assertMigrationMetadata(
   const expected = [
     { name: 'id', type: 'INTEGER', notnull: 0, pk: 1 },
     { name: 'hash', type: 'TEXT', notnull: 1, pk: 0 },
-    { name: 'created_at', type: 'INTEGER', notnull: 1, pk: 0 },
+    { name: 'createdAt', type: 'INTEGER', notnull: 1, pk: 0 },
   ]
   if (
     columns.length !== expected.length ||
@@ -156,23 +156,23 @@ function assertCheckpointDefinition(
   objects: ReturnType<typeof userObjects>,
 ): void {
   const table = objects.find(
-    (object) => object.type === 'table' && object.name === 'session_checkpoints',
+    (object) => object.type === 'table' && object.name === 'sessionCheckpoints',
   )
   if (!table) return
-  const columns = tableColumns(sqlite, 'session_checkpoints')
+  const columns = tableColumns(sqlite, 'sessionCheckpoints')
   const expected = [
-    { name: 'session_id', type: 'TEXT', notnull: 1, dflt_value: null, pk: 1 },
-    { name: 'runtime_session_id', type: 'TEXT', notnull: 0, dflt_value: null, pk: 0 },
-    { name: 'last_consumed_event_id', type: 'INTEGER', notnull: 1, dflt_value: '0', pk: 0 },
+    { name: 'sessionId', type: 'TEXT', notnull: 1, dflt_value: null, pk: 1 },
+    { name: 'runtimeSessionId', type: 'TEXT', notnull: 0, dflt_value: null, pk: 0 },
+    { name: 'lastConsumedEventId', type: 'INTEGER', notnull: 1, dflt_value: '0', pk: 0 },
   ]
   const sql = normalizedSql(
     sqlite
-      .prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='session_checkpoints'")
+      .prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='sessionCheckpoints'")
       .pluck()
       .get() as string | null,
   )
   const hasCursorCheck =
-    /check\s*\(\s*(?:session_checkpoints\.)?last_consumed_event_id\s*>=\s*0\s*\)/.test(sql)
+    /check\s*\(\s*(?:sessionCheckpoints\.)?lastConsumedEventId\s*>=\s*0\s*\)/.test(sql)
   if (
     columns.length !== expected.length ||
     columns.some((column, index) => {
@@ -189,7 +189,7 @@ function assertCheckpointDefinition(
     !hasCursorCheck
   )
     throw new Error(
-      `Invalid session_checkpoints definition: ${JSON.stringify({ objects, columns, sql })}`,
+      `Invalid sessionCheckpoints definition: ${JSON.stringify({ objects, columns, sql })}`,
     )
 }
 
@@ -227,13 +227,13 @@ function initializeDatabase(sqlite: Database.Database): DrizzleDb {
       CREATE TABLE IF NOT EXISTS __drizzle_migrations (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         hash TEXT NOT NULL,
-        created_at INTEGER NOT NULL
+        createdAt INTEGER NOT NULL
       );
       ${CHECKPOINT_DDL.replace('CREATE TABLE ', 'CREATE TABLE IF NOT EXISTS ')};
       DELETE FROM __drizzle_migrations;
     `)
     sqlite
-      .prepare('INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)')
+      .prepare('INSERT INTO __drizzle_migrations (hash, createdAt) VALUES (?, ?)')
       .run(BASELINE_HASH, 1)
   })()
   return drizzle({ client: sqlite, schema })

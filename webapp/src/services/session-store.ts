@@ -73,7 +73,7 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
         set({ loading: false, error: '客户端未连接' })
         return
       }
-      const list = await client.session.list({ task_id: taskId })
+      const list = await client.session.list({ taskId: taskId })
       set((state) => ({
         sessions: { ...state.sessions, [taskId]: list.map(fromApi) },
         loading: false,
@@ -94,8 +94,8 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
       const list = await client.session.list({})
       const grouped: Record<string, SessionConfig[]> = {}
       for (const s of list) {
-        if (!grouped[s.task_id]) grouped[s.task_id] = []
-        grouped[s.task_id].push(fromApi(s))
+        if (!grouped[s.taskId]) grouped[s.taskId] = []
+        grouped[s.taskId].push(fromApi(s))
       }
       set({ sessions: grouped, loading: false })
     } catch (e) {

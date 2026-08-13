@@ -17,19 +17,19 @@ export interface PullRequestSnapshot {
   title: string
   state: 'open' | 'closed' | 'merged'
   author: string | null
-  is_draft: boolean
+  isDraft: boolean
   head: { label: string; sha: string }
   base: { label: string }
-  updated_at: number
+  updatedAt: number
   mergeable: boolean
-  merge_state: PullRequestMergeState
-  merge_conditions: PullRequestMergeCondition[]
-  last_refreshed_at: number
+  mergeState: PullRequestMergeState
+  mergeConditions: PullRequestMergeCondition[]
+  lastRefreshedAt: number
 }
 
 export interface PullRequestMergeResult {
   outcome: 'merged' | 'not_merged'
-  cli_succeeded: boolean
+  cliSucceeded: boolean
   cli_failure_reason:
     | 'unauthenticated'
     | 'timeout'

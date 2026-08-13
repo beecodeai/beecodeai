@@ -73,7 +73,7 @@ async function doUpload(filePath: string): Promise<void> {
   const field = (name: string, value: string) =>
     `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`
   const preamble = Buffer.from(
-    `${field('session_id', requireSessionId())}${field('task_id', requireTaskId())}--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${fileName.replace(/["\\\r\n]/g, '_')}"\r\nContent-Type: ${mimeType}\r\n\r\n`,
+    `${field('sessionId', requireSessionId())}${field('taskId', requireTaskId())}--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${fileName.replace(/["\\\r\n]/g, '_')}"\r\nContent-Type: ${mimeType}\r\n\r\n`,
   )
   const trailer = Buffer.from(`\r\n--${boundary}--\r\n`)
   const responseBody = await new Promise<string>((resolve, reject) => {
@@ -147,8 +147,8 @@ async function doUpload(filePath: string): Promise<void> {
   })
 }
 
-function attachmentContext(): { session_id: string; task_id: string } {
-  return { session_id: requireSessionId(), task_id: requireTaskId() }
+function attachmentContext(): { sessionId: string; taskId: string } {
+  return { sessionId: requireSessionId(), taskId: requireTaskId() }
 }
 
 async function parseAttachmentError(response: Response): Promise<UploadCommandError> {
@@ -173,7 +173,7 @@ async function downloadAttachment(attachmentRef: string, outputPath: string): Pr
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       ...attachmentContext(),
-      attachment_ref: attachmentRef,
+      attachmentRef: attachmentRef,
     }),
   })
   if (!response.ok) throw await parseAttachmentError(response)
@@ -235,7 +235,7 @@ async function downloadAttachment(attachmentRef: string, outputPath: string): Pr
     throw error
   }
 
-  output({ path: outputPath, filename, media_type: mediaType, size: contentLength }, () =>
+  output({ path: outputPath, filename, mediaType: mediaType, size: contentLength }, () =>
     console.log(`下载成功: ${outputPath}`),
   )
 }

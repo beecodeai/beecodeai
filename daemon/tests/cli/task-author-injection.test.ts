@@ -1,8 +1,8 @@
 /**
  * CLI task/comment 命令的 author 注入测试
  *
- * 验证所有写命令调用 serverApiCall 时自动注入 session context 的 author_id
- * 和 author_type='agent'。
+ * 验证所有写命令调用 serverApiCall 时自动注入 session context 的 authorId
+ * 和 authorType='agent'。
  *
  * 用 vi.mock 替换 serverApiCall，运行命令后检查 serverApiCall 收到的参数。
  */
@@ -42,14 +42,14 @@ describe('task CLI author 注入', () => {
     await program.parseAsync(['node', 'test', 'task', ...args])
   }
 
-  it('task create 注入 author_id 和 author_type=agent', async () => {
+  it('task create 注入 authorId 和 authorType=agent', async () => {
     await runTaskCommand(['create', '--repo-id', 'r1', '--title', 'T'])
     expect(serverApiCall).toHaveBeenCalledWith('task/create', {
-      repo_id: 'r1',
+      repoId: 'r1',
       title: 'T',
-      author_id: 'claude-dev',
-      author_type: 'agent',
-      author_task_id: 'test-task-ctx',
+      authorId: 'claude-dev',
+      authorType: 'agent',
+      authorTaskId: 'test-task-ctx',
     })
   })
 
@@ -62,12 +62,12 @@ describe('task CLI author 注入', () => {
     await runTaskCommand(['create', '--repo-id', 'r1', '--title', 'T', '--description-file', path])
 
     expect(serverApiCall).toHaveBeenCalledWith('task/create', {
-      repo_id: 'r1',
+      repoId: 'r1',
       title: 'T',
       description,
-      author_id: 'claude-dev',
-      author_type: 'agent',
-      author_task_id: 'test-task-ctx',
+      authorId: 'claude-dev',
+      authorType: 'agent',
+      authorTaskId: 'test-task-ctx',
     })
   })
 
@@ -76,9 +76,9 @@ describe('task CLI author 注入', () => {
     expect(serverApiCall).toHaveBeenCalledWith('task/update', {
       id: 'i1',
       title: 'New',
-      author_id: 'claude-dev',
-      author_type: 'agent',
-      author_task_id: 'test-task-ctx',
+      authorId: 'claude-dev',
+      authorType: 'agent',
+      authorTaskId: 'test-task-ctx',
     })
   })
 
@@ -93,9 +93,9 @@ describe('task CLI author 注入', () => {
     expect(serverApiCall).toHaveBeenCalledWith('task/update', {
       id: 'i1',
       description,
-      author_id: 'claude-dev',
-      author_type: 'agent',
-      author_task_id: 'test-task-ctx',
+      authorId: 'claude-dev',
+      authorType: 'agent',
+      authorTaskId: 'test-task-ctx',
     })
   })
 
@@ -128,9 +128,9 @@ describe('task CLI author 注入', () => {
     await runTaskCommand(['reopen', '--id', 'i1'])
     expect(serverApiCall).toHaveBeenCalledWith('task/reopen', {
       id: 'i1',
-      author_id: 'claude-dev',
-      author_type: 'agent',
-      author_task_id: 'test-task-ctx',
+      authorId: 'claude-dev',
+      authorType: 'agent',
+      authorTaskId: 'test-task-ctx',
     })
   })
 
@@ -139,9 +139,9 @@ describe('task CLI author 注入', () => {
     expect(serverApiCall).toHaveBeenCalledWith('task/updateAutoFollowUp', {
       id: 'i1',
       enabled: false,
-      author_id: 'claude-dev',
-      author_type: 'agent',
-      author_task_id: 'test-task-ctx',
+      authorId: 'claude-dev',
+      authorType: 'agent',
+      authorTaskId: 'test-task-ctx',
     })
   })
 
@@ -164,17 +164,17 @@ describe('task CLI author 注入', () => {
     expect(serverApiCall).toHaveBeenCalledWith('task/updateAgents', {
       id: 'i1',
       changes: [
-        { action: 'resume_agent', agent_id: 'a1' },
-        { action: 'resume_agent', agent_id: 'a2' },
-        { action: 'assign_role', role: 'executor', to_agent_id: 'a1' },
-        { action: 'assign_role', role: 'reviewer', to_agent_id: 'a2' },
-        { action: 'pause_agent', agent_id: 'a3' },
-        { action: 'remove_agent', agent_id: 'a4' },
-        { action: 'remove_agent', agent_id: 'a5' },
+        { action: 'resume_agent', agentId: 'a1' },
+        { action: 'resume_agent', agentId: 'a2' },
+        { action: 'assign_role', role: 'executor', to_agentId: 'a1' },
+        { action: 'assign_role', role: 'reviewer', to_agentId: 'a2' },
+        { action: 'pause_agent', agentId: 'a3' },
+        { action: 'remove_agent', agentId: 'a4' },
+        { action: 'remove_agent', agentId: 'a5' },
       ],
-      author_id: 'claude-dev',
-      author_type: 'agent',
-      author_task_id: 'test-task-ctx',
+      authorId: 'claude-dev',
+      authorType: 'agent',
+      authorTaskId: 'test-task-ctx',
     })
   })
 
@@ -237,10 +237,10 @@ describe('task CLI author 注入', () => {
     await runTaskCommand(['link', '--id', 'i1', '--related-id', 'i2'])
     expect(serverApiCall).toHaveBeenCalledWith('task/link', {
       id: 'i1',
-      related_task_id: 'i2',
-      author_id: 'claude-dev',
-      author_type: 'agent',
-      author_task_id: 'test-task-ctx',
+      related_taskId: 'i2',
+      authorId: 'claude-dev',
+      authorType: 'agent',
+      authorTaskId: 'test-task-ctx',
     })
   })
 
@@ -254,14 +254,14 @@ describe('task CLI author 注入', () => {
     expect(serverApiCall).toHaveBeenCalledWith('task/get', { id: 'i1' })
   })
 
-  it('session context agentId 改变时 author_id 跟着变', async () => {
+  it('session context agentId 改变时 authorId 跟着变', async () => {
     setTestSessionContext({ agentId: 'another-agent', taskId: 'test-task-ctx' })
     await runTaskCommand(['reopen', '--id', 'i1'])
     expect(serverApiCall).toHaveBeenCalledWith('task/reopen', {
       id: 'i1',
-      author_id: 'another-agent',
-      author_type: 'agent',
-      author_task_id: 'test-task-ctx',
+      authorId: 'another-agent',
+      authorType: 'agent',
+      authorTaskId: 'test-task-ctx',
     })
   })
 })
@@ -283,14 +283,14 @@ describe('comment CLI author 注入', () => {
     await program.parseAsync(['node', 'test', 'comment', ...args])
   }
 
-  it('comment create 自动注入 author_id 和 author_type=agent', async () => {
+  it('comment create 自动注入 authorId 和 authorType=agent', async () => {
     await runCommentCommand(['create', '--task-id', 'i1', '--content', 'hello'])
     expect(serverApiCall).toHaveBeenCalledWith('comment/create', {
-      task_id: 'i1',
+      taskId: 'i1',
       content: 'hello',
-      author_id: 'claude-dev',
-      author_type: 'agent',
-      author_task_id: 'test-task-ctx',
+      authorId: 'claude-dev',
+      authorType: 'agent',
+      authorTaskId: 'test-task-ctx',
     })
   })
 
@@ -303,11 +303,11 @@ describe('comment CLI author 注入', () => {
     await runCommentCommand(['create', '--task-id', 'i1', '--content-file', path])
 
     expect(serverApiCall).toHaveBeenCalledWith('comment/create', {
-      task_id: 'i1',
+      taskId: 'i1',
       content,
-      author_id: 'claude-dev',
-      author_type: 'agent',
-      author_task_id: 'test-task-ctx',
+      authorId: 'claude-dev',
+      authorType: 'agent',
+      authorTaskId: 'test-task-ctx',
     })
   })
 
@@ -325,12 +325,12 @@ describe('comment CLI author 注入', () => {
       '成果',
     ])
     expect(serverApiCall).toHaveBeenCalledWith('comment/create', {
-      task_id: 'i1',
+      taskId: 'i1',
       content: '成果',
       workflow_action: workflowAction,
-      author_id: 'claude-dev',
-      author_type: 'agent',
-      author_task_id: 'test-task-ctx',
+      authorId: 'claude-dev',
+      authorType: 'agent',
+      authorTaskId: 'test-task-ctx',
     })
   })
 
@@ -379,20 +379,20 @@ describe('comment CLI author 注入', () => {
 
   it('comment create 不再支持 --author-id 参数（commander 会拒绝未知选项？）', async () => {
     // 注：commander 默认不严格模式，--author-id 会被忽略而非报错
-    // 这里验证 --author-id 不会影响注入的 author_id
+    // 这里验证 --author-id 不会影响注入的 authorId
     await runTaskCreateWithAuthorIdFlag()
   })
 
   it('comment list（读操作）不注入 author', async () => {
     await runCommentCommand(['list', '--task-id', 'i1'])
-    expect(serverApiCall).toHaveBeenCalledWith('comment/list', { task_id: 'i1' })
+    expect(serverApiCall).toHaveBeenCalledWith('comment/list', { taskId: 'i1' })
   })
 })
 
 async function runTaskCreateWithAuthorIdFlag(): Promise<void> {
   // commander 默认允许未知选项（只是会被忽略），不会抛错
   // 但我们的 comment create 命令定义里已经没有 --author-id 选项，
-  // 所以用户传了也会被忽略，最终 author_id 还是来自环境变量
+  // 所以用户传了也会被忽略，最终 authorId 还是来自环境变量
   const program = new Command()
   registerCommentCommands(program)
   // 不通过 commander 跑未知选项，直接验证 schema 不再要求 --author-id

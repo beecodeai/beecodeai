@@ -39,13 +39,13 @@ export interface PullRequestSnapshot {
   title: string
   state: 'open' | 'closed' | 'merged'
   author: string | null
-  is_draft: boolean
+  isDraft: boolean
   head: { label: string; sha: string }
   base: { label: string }
-  updated_at: number
+  updatedAt: number
   mergeable: boolean
-  merge_state: PullRequestMergeState
-  merge_conditions: PullRequestMergeCondition[]
+  mergeState: PullRequestMergeState
+  mergeConditions: PullRequestMergeCondition[]
 }
 
 export type PullRequestCliTool = 'gh' | 'glab' | 'mcporter'

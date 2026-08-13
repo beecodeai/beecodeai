@@ -13,24 +13,24 @@ daemon/computer/health
 daemon/heavy/list
 daemon/heavy/start
 daemon/heavy/stop
-daemon/pull-request/merge
-daemon/pull-request/view
+daemon/pullRequest/merge
+daemon/pullRequest/view
 daemon/runtime/agent-self-test
 daemon/runtime/models
 daemon/runtime/provider-self-test
 daemon/runtime/resource
-daemon/runtime/runtime-info
+daemon/runtime/runtimeInfo
 daemon/runtime/usage
 daemon/session/abandon
 daemon/session/cleanup
 daemon/session/close
-daemon/session/context-usage
+daemon/session/contextUsage
 daemon/session/ensure
-daemon/session/events-available
-daemon/session/git-status
+daemon/session/eventsAvailable
+daemon/session/gitStatus
 daemon/session/interrupt
 daemon/session/messages
-daemon/session/messages-stream
+daemon/session/messagesStream
 daemon/session/status
 daemon/session/stop
 runtimeWorker/attach
@@ -70,10 +70,10 @@ describe('daemon ownership cutover', () => {
   })
 
   it('keeps pull request operations as daemon execution routes only', () => {
-    expect(Methods.pullRequest.view).toBe('daemon/pull-request/view')
-    expect(Methods.pullRequest.merge).toBe('daemon/pull-request/merge')
-    expect(createRouter().list()).not.toContain('pull-request/view')
-    expect(createRouter().list()).not.toContain('pull-request/merge')
+    expect(Methods.pullRequest.view).toBe('daemon/pullRequest/view')
+    expect(Methods.pullRequest.merge).toBe('daemon/pullRequest/merge')
+    expect(createRouter().list()).not.toContain('pullRequest/view')
+    expect(createRouter().list()).not.toContain('pullRequest/merge')
   })
 })
 
@@ -131,7 +131,7 @@ describe('production ownership reverse allowlist', () => {
       '/ws/stream',
       'WebSocket',
       'global-event',
-      'desired_state',
+      'desiredState',
       'desiredState',
       'BEECODEAI_RECURRING_SCHEDULER',
       'BEECODEAI_AUTO_FOLLOW_UP',

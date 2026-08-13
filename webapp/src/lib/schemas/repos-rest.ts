@@ -6,18 +6,18 @@ export type RepoType = 'git' | 'local_path'
 
 interface RepoBase {
   id: string
-  repo_type: RepoType
-  computer_id: string | null
-  git_url: string | null
+  repoType: RepoType
+  computerId: string | null
+  gitUrl: string | null
   branch: string
   description: string | null
   subdirectory: string | null
-  local_path: string | null
-  allow_init_script: boolean
+  localPath: string | null
+  allowInitScript: boolean
   /** 关联的凭证 ID 列表（无需在任务中 @ 即默认可用） */
-  credential_ids: string[]
-  created_at: number
-  updated_at: number
+  credentialIds: string[]
+  createdAt: number
+  updatedAt: number
 }
 
 export interface RepoListResponse extends RepoBase {
@@ -26,36 +26,36 @@ export interface RepoListResponse extends RepoBase {
 }
 
 export interface RepoResponse extends RepoBase {
-  init_sh: string | null
-  workdir_cache_json: string | null
+  initSh: string | null
+  workdirCacheJson: string | null
 }
 
 export interface CreateRepoParams {
   id: string
-  repo_type: RepoType
-  computer_id?: string | null
-  git_url?: string
+  repoType: RepoType
+  computerId?: string | null
+  gitUrl?: string
   branch?: string
   description?: string
   subdirectory?: string | null
-  local_path?: string | null
-  allow_init_script?: boolean
-  init_sh?: string | null
-  workdir_cache_json?: string | null
+  localPath?: string | null
+  allowInitScript?: boolean
+  initSh?: string | null
+  workdirCacheJson?: string | null
   /** 关联的凭证 ID 列表 */
-  credential_ids?: string[]
+  credentialIds?: string[]
 }
 
 export interface UpdateRepoParams {
   id: string
-  git_url?: string
+  gitUrl?: string
   branch?: string
   description?: string
   subdirectory?: string | null
-  local_path?: string | null
-  allow_init_script?: boolean
-  init_sh?: string | null
-  workdir_cache_json?: string | null
+  localPath?: string | null
+  allowInitScript?: boolean
+  initSh?: string | null
+  workdirCacheJson?: string | null
   /** 关联的凭证 ID 列表 */
-  credential_ids?: string[]
+  credentialIds?: string[]
 }

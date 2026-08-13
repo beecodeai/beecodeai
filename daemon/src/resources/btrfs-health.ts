@@ -35,7 +35,7 @@ export interface BtrfsMeasuredHealth {
     chunks: number
     current_chunks: number
     expandable_chunks: number
-    chunk_size_bytes: number
+    chunk_sizeBytes: number
     warning_chunks: number
     critical_chunks: number
   }
@@ -182,7 +182,7 @@ export function createBtrfsHealthService(options: BtrfsHealthServiceOptions): Bt
           chunks,
           current_chunks: currentChunks,
           expandable_chunks: expandableChunks,
-          chunk_size_bytes: accounting.chunkSizeBytes,
+          chunk_sizeBytes: accounting.chunkSizeBytes,
           warning_chunks: warningChunks,
           critical_chunks: criticalChunks,
         },

@@ -30,9 +30,9 @@ export function getComputerConfigData() {
 
 export function setComputerConfig(input: SetComputerConfigInput): Promise<void> {
   return writeComputerConfigAtomic(computerConfigPath(), {
-    computer_id: input.computerId,
+    computerId: input.computerId,
     server_url: input.serverUrl,
-    listen_port: input.listenPort,
+    listenPort: input.listenPort,
     ...(input.advertiseEndpoint ? { advertise_endpoint: input.advertiseEndpoint } : {}),
   })
 }

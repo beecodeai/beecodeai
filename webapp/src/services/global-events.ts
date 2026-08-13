@@ -23,9 +23,9 @@ export function handleGlobalEvent(event: GlobalStreamEvent | null | undefined): 
     return
   }
   if (event.type === 'session.created' || event.type === 'session.updated') {
-    if (!event.session?.id || !event.session.task_id) return
-    refreshOnce(`sessions:${event.session.task_id}`, () =>
-      useSessionStore.getState().fetchSessions(event.session.task_id),
+    if (!event.session?.id || !event.session.taskId) return
+    refreshOnce(`sessions:${event.session.taskId}`, () =>
+      useSessionStore.getState().fetchSessions(event.session.taskId),
     )
     return
   }

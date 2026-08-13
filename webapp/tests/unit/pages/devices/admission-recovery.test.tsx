@@ -97,8 +97,8 @@ describe('admission failure recovery', () => {
 
 function respondFailure(callback: (value: Uint8Array) => void, code: string): void {
   const response = encodeCanonicalCbor({
-    protocol_major: 1,
-    request_id: 1,
+    protocolMajor: 1,
+    requestId: 1,
     ok: false,
     error: { code, retryable: false },
   })

@@ -72,8 +72,8 @@ export const agentSelfTestResponse = strict({
   agent_comment: z.string().optional(),
   error: z.string().optional(),
   duration_ms: nonnegative,
-  task_id: z.string().optional(),
-  session_id: z.string().optional(),
+  taskId: z.string().optional(),
+  sessionId: z.string().optional(),
 })
 const tokenUsage = {
   input_tokens: nonnegative,
@@ -109,17 +109,17 @@ export const usageResponse = strict({
   task_usage: z.array(
     strict({
       ...tokenUsage,
-      task_id: z.string(),
+      taskId: z.string(),
       task_title: z.string(),
-      agent_id: z.string(),
-      agent_display_name: z.string(),
-      runtime_type: z.string(),
+      agentId: z.string(),
+      agent_displayName: z.string(),
+      runtimeType: z.string(),
       session_count: z.number().int().nonnegative(),
     }),
   ),
   attribution: strict({
-    matched_sessions: z.number().int().nonnegative(),
-    total_sessions: z.number().int().nonnegative(),
+    matchedSessions: z.number().int().nonnegative(),
+    totalSessions: z.number().int().nonnegative(),
     matched_tokens: nonnegative,
     total_session_tokens: nonnegative,
     session_token_coverage: z.number().min(0).max(1).nullable(),
@@ -209,7 +209,7 @@ export const resourceResponse = strict({
           chunks: nonnegative,
           current_chunks: nonnegative,
           expandable_chunks: z.number().int().nonnegative(),
-          chunk_size_bytes: z.number().positive(),
+          chunk_sizeBytes: z.number().positive(),
           warning_chunks: z.number().positive(),
           critical_chunks: z.number().positive(),
         }),
@@ -232,12 +232,12 @@ export const resourceResponse = strict({
   active_session_count: z.number(),
   sessions: z.array(
     strict({
-      session_id: z.string(),
-      task_id: z.string(),
-      agent_id: z.string(),
-      runtime_type: z.string(),
+      sessionId: z.string(),
+      taskId: z.string(),
+      agentId: z.string(),
+      runtimeType: z.string(),
       task_title: z.string().nullable(),
-      agent_display_name: z.string().nullable(),
+      agent_displayName: z.string().nullable(),
       isolation,
       cpu: strict({ cores: z.number(), quota_cores: z.number(), throttle_ratio: z.number() }),
       memory,
@@ -258,7 +258,7 @@ export const resourceResponse = strict({
       }),
     }),
   ),
-  heavy_workloads: z.array(
+  heavyWorkloads: z.array(
     strict({
       name: z.string(),
       alive: z.boolean(),

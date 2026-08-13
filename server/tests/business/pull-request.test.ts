@@ -18,13 +18,13 @@ const snapshot = () => ({
   title: 'PR title',
   state: merged ? 'merged' : 'open',
   author: 'dev',
-  is_draft: false,
+  isDraft: false,
   head: { label: 'feature/head', sha: 'abc' },
   base: { label: baseLabel },
-  updated_at: 10,
+  updatedAt: 10,
   mergeable: !merged,
-  merge_state: merged ? 'terminal' : 'mergeable',
-  merge_conditions: [],
+  mergeState: merged ? 'terminal' : 'mergeable',
+  mergeConditions: [],
 })
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'pull-request-'))
@@ -37,12 +37,12 @@ beforeEach(async () => {
     const body = JSON.parse(Buffer.concat(chunks).toString() || '{}')
     calls.push({ path: req.url ?? '', body })
     let result: unknown
-    if (req.url === '/api/daemon/pull-request/view') result = snapshot()
-    else if (req.url === '/api/daemon/pull-request/merge') {
+    if (req.url === '/api/daemon/pullRequest/view') result = snapshot()
+    else if (req.url === '/api/daemon/pullRequest/merge') {
       merged = true
       result = {
         outcome: 'merged',
-        cli_succeeded: true,
+        cliSucceeded: true,
         cli_failure_reason: null,
         diagnostic: null,
         snapshot: snapshot(),
@@ -61,11 +61,11 @@ beforeEach(async () => {
   daemonBase = `http://127.0.0.1:${da.port}`
   db = openDatabase(join(root, 'server.db'))
   db.sqlite.exec(`
-    INSERT INTO computers(id,display_name,daemon_endpoint,created_at,updated_at) VALUES('c','C','${daemonBase}',1,1);
-    INSERT INTO agents(id,computer_id,runtime_type,created_at,updated_at) VALUES('a','c','claude',1,1);
-    INSERT INTO repos(id,repo_type,git_url,created_at,updated_at) VALUES('r','git','https://github.com/acme/repo.git',1,1),('other','git','https://github.com/acme/other.git',1,1);
-    INSERT INTO tasks(id,num,repo_id,title,status,agent_ids,executor_agent_id,created_at,updated_at) VALUES('t',1,'r','T','open','["a"]','a',1,1);
-    INSERT INTO sessions(id,task_id,agent_id,computer_id,desired_state,created_at,updated_at) VALUES('s','t','a','c','active',1,1);
+    INSERT INTO computers(id,displayName,daemonEndpoint,createdAt,updatedAt) VALUES('c','C','${daemonBase}',1,1);
+    INSERT INTO agents(id,computerId,runtimeType,createdAt,updatedAt) VALUES('a','c','claude',1,1);
+    INSERT INTO repos(id,repoType,gitUrl,createdAt,updatedAt) VALUES('r','git','https://github.com/acme/repo.git',1,1),('other','git','https://github.com/acme/other.git',1,1);
+    INSERT INTO tasks(id,num,repoId,title,status,agentIds,executorAgentId,createdAt,updatedAt) VALUES('t',1,'r','T','open','["a"]','a',1,1);
+    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s','t','a','c','active',1,1);
   `)
   const app = buildApp({
     deps: createServerDependencies(db, { publicUrl: 'https://center.test' }),
@@ -89,9 +89,9 @@ function context() {
     JSON.stringify({
       server_url: base,
       daemon_url: daemonBase,
-      session_id: 's',
-      agent_id: 'a',
-      task_id: 't',
+      sessionId: 's',
+      agentId: 'a',
+      taskId: 't',
     }),
   ).toString('base64url')
 }
@@ -109,108 +109,108 @@ async function rpc(method: string, params: unknown, asAgent = false) {
 const url = 'https://github.com/acme/repo/pull/42?x=1#fragment'
 
 it('validates Task/Repo/session relationships, calls exact execution endpoint and stores only snapshot', async () => {
-  const result = await rpc('pull-request/view', { task_id: 't', url })
+  const result = await rpc('pullRequest/view', { taskId: 't', url })
   expect(result.response.status).toBe(200)
   expect(calls).toEqual([
     {
-      path: '/api/daemon/pull-request/view',
-      body: { session_id: 's', url: 'https://github.com/acme/repo/pull/42' },
+      path: '/api/daemon/pullRequest/view',
+      body: { sessionId: 's', url: 'https://github.com/acme/repo/pull/42' },
     },
   ])
   expect(
-    db.sqlite.prepare('SELECT canonical_url,repository_path,state FROM pull_requests').get(),
+    db.sqlite.prepare('SELECT canonicalUrl,repositoryPath,state FROM pullRequests').get(),
   ).toEqual({
-    canonical_url: 'https://github.com/acme/repo/pull/42',
-    repository_path: 'acme/repo',
+    canonicalUrl: 'https://github.com/acme/repo/pull/42',
+    repositoryPath: 'acme/repo',
     state: 'open',
   })
-  expect(db.sqlite.prepare('SELECT COUNT(*) AS n FROM task_events').get()).toEqual({ n: 0 })
+  expect(db.sqlite.prepare('SELECT COUNT(*) AS n FROM taskEvents').get()).toEqual({ n: 0 })
 })
 
 it('rejects unsupported or unrelated URLs and missing unique executor session before daemon call', async () => {
   expect(
-    (await rpc('pull-request/view', { task_id: 't', url: 'https://example.com/x/1' })).body.code,
+    (await rpc('pullRequest/view', { taskId: 't', url: 'https://example.com/x/1' })).body.code,
   ).toBe('InvalidParams')
   expect(
-    (await rpc('pull-request/view', { task_id: 't', url: 'https://github.com/acme/other/pull/1' }))
+    (await rpc('pullRequest/view', { taskId: 't', url: 'https://github.com/acme/other/pull/1' }))
       .body.code,
   ).toBe('PermissionDenied')
   db.sqlite
     .prepare(
-      "UPDATE sessions SET desired_state='ended',desired_reason='close',desired_ended_at=2 WHERE id='s'",
+      "UPDATE sessions SET desiredState='ended',desiredReason='close',desiredEndedAt=2 WHERE id='s'",
     )
     .run()
-  expect((await rpc('pull-request/view', { task_id: 't', url })).body.code).toBe('SessionNotFound')
+  expect((await rpc('pullRequest/view', { taskId: 't', url })).body.code).toBe('SessionNotFound')
   expect(calls).toHaveLength(0)
 })
 
 it('enforces agent role and main-branch privilege before merge execution', async () => {
-  db.sqlite.prepare("UPDATE tasks SET executor_agent_id=NULL WHERE id='t'").run()
-  expect((await rpc('pull-request/merge', { task_id: 't', url }, true)).body.code).toBe(
+  db.sqlite.prepare("UPDATE tasks SET executorAgentId=NULL WHERE id='t'").run()
+  expect((await rpc('pullRequest/merge', { taskId: 't', url }, true)).body.code).toBe(
     'PermissionDenied',
   )
   expect(calls).toHaveLength(0)
-  db.sqlite.prepare("UPDATE tasks SET executor_agent_id='a' WHERE id='t'").run()
+  db.sqlite.prepare("UPDATE tasks SET executorAgentId='a' WHERE id='t'").run()
   baseLabel = 'main'
-  expect((await rpc('pull-request/merge', { task_id: 't', url }, true)).body.code).toBe(
+  expect((await rpc('pullRequest/merge', { taskId: 't', url }, true)).body.code).toBe(
     'PermissionDenied',
   )
-  expect(calls.map((c) => c.path)).toEqual(['/api/daemon/pull-request/view'])
-  db.sqlite.prepare("UPDATE tasks SET privileged_mode=1 WHERE id='t'").run()
-  const mergedResult = await rpc('pull-request/merge', { task_id: 't', url }, true)
+  expect(calls.map((c) => c.path)).toEqual(['/api/daemon/pullRequest/view'])
+  db.sqlite.prepare("UPDATE tasks SET privilegedMode=1 WHERE id='t'").run()
+  const mergedResult = await rpc('pullRequest/merge', { taskId: 't', url }, true)
   expect(mergedResult.response.status).toBe(200)
   expect(
     calls
       .map((c) => c.path)
-      .filter((path) => path.startsWith('/api/daemon/pull-request/'))
+      .filter((path) => path.startsWith('/api/daemon/pullRequest/'))
       .slice(-3),
   ).toEqual([
-    '/api/daemon/pull-request/view',
-    '/api/daemon/pull-request/merge',
-    '/api/daemon/pull-request/view',
+    '/api/daemon/pullRequest/view',
+    '/api/daemon/pullRequest/merge',
+    '/api/daemon/pullRequest/view',
   ])
 })
 
 it('writes exactly one system success comment only after post-view confirms merged', async () => {
-  const first = await rpc('pull-request/merge', { task_id: 't', url })
+  const first = await rpc('pullRequest/merge', { taskId: 't', url })
   expect(first.response.status).toBe(200)
   const events = db.sqlite
-    .prepare("SELECT author_type,type,payload FROM task_events WHERE type='comment'")
+    .prepare("SELECT authorType,type,payload FROM taskEvents WHERE type='comment'")
     .all() as Array<Record<string, unknown>>
   expect(events).toHaveLength(1)
-  expect(events[0]?.author_type).toBe('system')
+  expect(events[0]?.authorType).toBe('system')
   expect(String(events[0]?.payload)).toContain('https://github.com/acme/repo/pull/42')
-  await rpc('pull-request/merge', { task_id: 't', url })
+  await rpc('pullRequest/merge', { taskId: 't', url })
   expect(
-    db.sqlite.prepare("SELECT COUNT(*) AS n FROM task_events WHERE type='comment'").get(),
+    db.sqlite.prepare("SELECT COUNT(*) AS n FROM taskEvents WHERE type='comment'").get(),
   ).toEqual({ n: 1 })
 })
 
 it('enriches explicit Markdown PR links in comment and Task Event reads from the latest snapshot', async () => {
-  await rpc('pull-request/view', { task_id: 't', url })
+  await rpc('pullRequest/view', { taskId: 't', url })
   await rpc('comment/create', {
-    task_id: 't',
+    taskId: 't',
     content:
       '[the PR](https://github.com/acme/repo/pull/42?tab=checks) and https://github.com/acme/repo/pull/42',
   })
-  const comments = await rpc('comment/list', { task_id: 't' })
+  const comments = await rpc('comment/list', { taskId: 't' })
   expect(comments.body.comments).toMatchObject([
     {
       pull_request_links: [
         {
           href: 'https://github.com/acme/repo/pull/42?tab=checks',
-          canonical_url: 'https://github.com/acme/repo/pull/42',
+          canonicalUrl: 'https://github.com/acme/repo/pull/42',
           state: 'open',
         },
       ],
     },
   ])
-  const events = await rpc('task/getEvents', { task_id: 't' })
+  const events = await rpc('task/getEvents', { taskId: 't' })
   expect(events.body.events).toMatchObject([
     {
       pull_request_links: [
         {
-          canonical_url: 'https://github.com/acme/repo/pull/42',
+          canonicalUrl: 'https://github.com/acme/repo/pull/42',
           state: 'open',
         },
       ],

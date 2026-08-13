@@ -13,7 +13,7 @@ export function ProvisioningDeviceSummary({
   className,
 }: ProvisioningDeviceSummaryProps) {
   const hostname = infoValue(deviceInfo, 'hostname') ?? fallbackHostname
-  const operatingSystem = [infoValue(deviceInfo, 'os_name'), infoValue(deviceInfo, 'os_version')]
+  const operatingSystem = [infoValue(deviceInfo, 'osName'), infoValue(deviceInfo, 'osVersion')]
     .filter(Boolean)
     .join(' ')
   const details = [

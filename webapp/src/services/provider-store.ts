@@ -51,8 +51,8 @@ function fromApi(api: ProviderResponse): ProviderConfig {
     id: api.id,
     env: api.env,
     order: api.order,
-    createdAt: api.created_at,
-    updatedAt: api.updated_at,
+    createdAt: api.createdAt,
+    updatedAt: api.updatedAt,
   }
 }
 

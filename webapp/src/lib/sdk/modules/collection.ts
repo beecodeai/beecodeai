@@ -19,7 +19,9 @@ export class CollectionModule {
   }
 
   list(): Promise<CollectionResponse[]> {
-    return this.#http.post('collection/list')
+    return this.#http
+      .post('collection/list')
+      .then((response) => (response as { items: any[] }).items)
   }
 
   get(params: { id: number }): Promise<CollectionResponse> {

@@ -62,7 +62,7 @@ describe('QwenCodeRuntimeSession', () => {
 
     expect(push).toHaveBeenCalledWith({
       type: 'user',
-      session_id: 'qwen-native-001',
+      sessionId: 'qwen-native-001',
       message: { role: 'user', content: 'hello' },
       parent_tool_use_id: null,
     })
@@ -85,7 +85,7 @@ describe('QwenCodeRuntimeSession', () => {
   describe('messages', () => {
     it('直通 Query 产出的消息', async () => {
       const messages = [
-        { type: 'system', subtype: 'init', session_id: 's1', model: 'test' },
+        { type: 'system', subtype: 'init', sessionId: 's1', model: 'test' },
         {
           type: 'assistant',
           message: { role: 'assistant', content: [{ type: 'text', text: 'hi' }] },
@@ -115,7 +115,7 @@ describe('QwenCodeRuntimeSession', () => {
       'task_started',
       'task_notification',
     ])('keeps system/%s in raw audit data but excludes it from normalized messages', async (subtype) => {
-      const message = { type: 'system', subtype, session_id: 's1' }
+      const message = { type: 'system', subtype, sessionId: 's1' }
       const { query } = makeMockQuery([message])
       const session = new QwenCodeRuntimeSession({
         sessionId: 'ses-001',

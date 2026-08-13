@@ -9,7 +9,7 @@ export interface PullRequestErrorPresentation {
 }
 
 export function canonicalLinkUrl(link: PullRequestLink): string {
-  return link.canonical_url
+  return link.canonicalUrl
 }
 
 export function extractMergeDiagnostic(data: unknown): string | null {
@@ -20,7 +20,7 @@ export function extractMergeDiagnostic(data: unknown): string | null {
 
 export function extractCliSucceeded(data: unknown): boolean | null {
   if (!data || typeof data !== 'object') return null
-  const succeeded = (data as { cli_succeeded?: unknown }).cli_succeeded
+  const succeeded = (data as { cliSucceeded?: unknown }).cliSucceeded
   return typeof succeeded === 'boolean' ? succeeded : null
 }
 
@@ -103,5 +103,5 @@ export function mergeFailureText(
 export function formatLinkIdentity(link: PullRequestLink): string {
   const platform = platformName(link.platform)
   const kind = link.platform === 'gitlab' ? 'MR' : 'PR'
-  return `${platform} · ${link.repository_path} · ${kind} ${link.number}`
+  return `${platform} · ${link.repositoryPath} · ${kind} ${link.number}`
 }

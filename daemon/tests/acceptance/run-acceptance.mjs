@@ -130,7 +130,7 @@ async function selfTest(port, agentId, timeoutMs) {
     const res = await fetch(`http://127.0.0.1:${port}/api/agent/selfTest`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ agent_id: agentId }),
+      body: JSON.stringify({ agentId: agentId }),
       signal: controller.signal,
     })
     clearTimeout(timer)
@@ -388,7 +388,7 @@ async function main() {
         const status = r.ok ? '✅' : '❌'
         const dur = `${(r.duration_ms / 1000).toFixed(1)}s`
         console.log(
-          `| ${r.runtime.padEnd(10)} | ${r.agent_id.padEnd(15)} | ${status} | ${r.comment_received ? 'yes' : 'no'} | ${r.clean_completion ? 'yes' : 'no'} | ${r.turn_result} | ${r.turn_terminal_seq ?? ''} | ${r.failure_reason} | ${dur.padEnd(5)} | ${r.error.slice(0, 50)} |`,
+          `| ${r.runtime.padEnd(10)} | ${r.agentId.padEnd(15)} | ${status} | ${r.comment_received ? 'yes' : 'no'} | ${r.clean_completion ? 'yes' : 'no'} | ${r.turn_result} | ${r.turn_terminal_seq ?? ''} | ${r.failure_reason} | ${dur.padEnd(5)} | ${r.error.slice(0, 50)} |`,
         )
       }
 

@@ -91,24 +91,24 @@ function toAgentContext(
   return {
     agent: {
       id: context.agent.id,
-      display_name: context.agent.display_name,
+      displayName: context.agent.displayName,
       description: context.agent.description,
     },
     repo: {
       id: context.repo.id,
-      repo_type: context.repo.repo_type,
-      git_url: context.repo.git_url,
+      repoType: context.repo.repoType,
+      gitUrl: context.repo.gitUrl,
       branch: context.repo.branch ?? '',
       description: context.repo.description,
       subdirectory: context.repo.subdirectory,
-      local_path: context.repo.local_path,
+      localPath: context.repo.localPath,
     },
     taskId: context.task.id,
     agentMemory: [
       context.memories.map((memory) => memory.content).join('\n'),
       ...materialization.credentials.map(
         (credential) =>
-          `Credential ${credential.credential_id}: env file ${join(credentialRoot, request.session_id, credential.credential_id, 'env')}; files directory ${join(credentialRoot, request.session_id, credential.credential_id)}`,
+          `Credential ${credential.credentialId}: env file ${join(credentialRoot, request.sessionId, credential.credentialId, 'env')}; files directory ${join(credentialRoot, request.sessionId, credential.credentialId)}`,
       ),
     ]
       .filter(Boolean)
@@ -119,7 +119,7 @@ function toAgentContext(
 export async function openManagedRuntime(
   options: OpenManagedRuntimeOptions,
 ): Promise<PreparedRuntime> {
-  const sessionId = options.request.session_id
+  const sessionId = options.request.sessionId
   const registry = options.registry as ManagedRuntimeRegistry
   throwIfAborted(options.signal)
   registry.registerPlaceholder(sessionId)
@@ -135,14 +135,14 @@ export async function openManagedRuntime(
       serverUrl: options.serverUrl,
       scope,
       sessionId,
-      taskId: options.request.task_id,
-      agentId: options.request.agent_id,
+      taskId: options.request.taskId,
+      agentId: options.request.agentId,
       workdir: options.workdir,
       context: toAgentContext(options.request, options.materialization, options.credentialRoot),
       providerEnv: options.materialization.provider.env,
-      modelProviderId: options.materialization.provider.provider_id,
+      modelProviderId: options.materialization.provider.providerId,
       runtimeSessionId: options.runtimeSessionId ?? undefined,
-      runtimeType: options.materialization.context.agent.runtime_type,
+      runtimeType: options.materialization.context.agent.runtimeType,
       onScopeCleanup: options.unregisterScope,
     })
     throwIfAborted(options.signal)
@@ -150,9 +150,9 @@ export async function openManagedRuntime(
     throwIfAborted(options.signal)
     registry.openWorkerSession({
       sessionId,
-      agentId: options.request.agent_id,
-      taskId: options.request.task_id,
-      runtimeType: options.materialization.context.agent.runtime_type,
+      agentId: options.request.agentId,
+      taskId: options.request.taskId,
+      runtimeType: options.materialization.context.agent.runtimeType,
       runtimeSession: worker.handle,
       messageStorePath: worker.messageStorePath,
     })

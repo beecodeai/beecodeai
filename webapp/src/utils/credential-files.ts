@@ -86,12 +86,12 @@ export interface EditorFileItem {
 export function buildFilesPayload(files: EditorFileItem[]): Array<{
   name: string
   content: string
-  content_encoding: 'utf8' | 'base64'
+  contentEncoding: 'utf8' | 'base64'
 }> {
   return files.map((f) => ({
     name: f.name,
     content: f.contentEncoding === 'base64' ? normalizeBase64(f.content) : f.content,
-    content_encoding: f.contentEncoding,
+    contentEncoding: f.contentEncoding,
   }))
 }
 

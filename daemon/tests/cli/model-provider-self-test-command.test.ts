@@ -25,8 +25,8 @@ describe('model-provider self-test CLI ownership', () => {
     registerModelProviderCommands(program)
     await program.parseAsync(['node', 'test', 'model-provider', 'self-test', '--provider-id', 'p1'])
     expect(daemonApiCall).toHaveBeenCalledWith('daemon/runtime/provider-self-test', {
-      session_id: 'session-a',
-      provider_id: 'p1',
+      sessionId: 'session-a',
+      providerId: 'p1',
     })
     expect(serverApiCall).not.toHaveBeenCalled()
   })

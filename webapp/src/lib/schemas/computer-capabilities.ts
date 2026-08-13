@@ -67,12 +67,12 @@ export interface ThermalSensor {
 }
 
 export interface DaemonResourceSession {
-  session_id: string
-  task_id: string
-  agent_id: string
-  runtime_type: string
+  sessionId: string
+  taskId: string
+  agentId: string
+  runtimeType: string
   task_title: string | null
-  agent_display_name: string | null
+  agent_displayName: string | null
   /** 本会话是否被隔离；noop 时下方指标不可信，前端据此渲染"未隔离"态 */
   isolation: IsolationStatus
   cpu: {
@@ -154,7 +154,7 @@ export type BtrfsHealth =
         chunks: number
         current_chunks: number
         expandable_chunks: number
-        chunk_size_bytes: number
+        chunk_sizeBytes: number
         warning_chunks: number
         critical_chunks: number
       }
@@ -201,7 +201,7 @@ export interface DaemonResource {
   active_session_count: number
   sessions: DaemonResourceSession[]
   /** Heavy workload 资源状态 */
-  heavy_workloads: DaemonResourceHeavy[]
+  heavyWorkloads: DaemonResourceHeavy[]
 }
 
 export const DaemonResourceSchema: z.ZodType<DaemonResource> = z.object({
@@ -240,7 +240,7 @@ export const DaemonResourceSchema: z.ZodType<DaemonResource> = z.object({
           chunks: z.number(),
           current_chunks: z.number(),
           expandable_chunks: z.number(),
-          chunk_size_bytes: z.number(),
+          chunk_sizeBytes: z.number(),
           warning_chunks: z.number(),
           critical_chunks: z.number(),
         }),
@@ -293,12 +293,12 @@ export const DaemonResourceSchema: z.ZodType<DaemonResource> = z.object({
   active_session_count: z.number(),
   sessions: z.array(
     z.object({
-      session_id: z.string(),
-      task_id: z.string(),
-      agent_id: z.string(),
-      runtime_type: z.string(),
+      sessionId: z.string(),
+      taskId: z.string(),
+      agentId: z.string(),
+      runtimeType: z.string(),
       task_title: z.string().nullable(),
-      agent_display_name: z.string().nullable(),
+      agent_displayName: z.string().nullable(),
       isolation: z.enum(['cgroup', 'noop']),
       cpu: z.object({ cores: z.number(), quota_cores: z.number(), throttle_ratio: z.number() }),
       memory: z.object({
@@ -316,7 +316,7 @@ export const DaemonResourceSchema: z.ZodType<DaemonResource> = z.object({
       }),
     }),
   ),
-  heavy_workloads: z.array(
+  heavyWorkloads: z.array(
     z.object({
       name: z.string(),
       alive: z.boolean(),

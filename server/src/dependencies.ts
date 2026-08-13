@@ -58,19 +58,19 @@ export function createServerDependencies(
     async (sessionId) => {
       const row = db.sqlite
         .prepare(
-          `SELECT c.daemon_endpoint FROM sessions s JOIN computers c ON c.id=s.computer_id WHERE s.id=?`,
+          `SELECT c.daemonEndpoint FROM sessions s JOIN computers c ON c.id=s.computerId WHERE s.id=?`,
         )
-        .get(sessionId) as { daemon_endpoint: string | null } | undefined
-      if (!row?.daemon_endpoint) throw new RpcError('ComputerOffline', 'Computer is offline')
+        .get(sessionId) as { daemonEndpoint: string | null } | undefined
+      if (!row?.daemonEndpoint) throw new RpcError('ComputerOffline', 'Computer is offline')
       try {
         const result = await daemonClient.status(
-          row.daemon_endpoint,
+          row.daemonEndpoint,
           [sessionId],
           crypto.randomUUID(),
         )
-        if (result.sessions.length !== 1 || result.sessions[0]?.session_id !== sessionId)
+        if (result.sessions.length !== 1 || result.sessions[0]?.sessionId !== sessionId)
           throw new RpcError('InvalidDaemonResponse', 'Daemon returned wrong Session status')
-        return result.sessions[0].last_status
+        return result.sessions[0].lastStatus
       } catch (error) {
         if (error instanceof RpcError) throw error
         if (error instanceof DaemonClientError) {

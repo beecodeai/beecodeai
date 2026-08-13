@@ -1,7 +1,7 @@
 /**
  * SDKMessage zod schema — 29 种子类型的 discriminatedUnion
  *
- * 注意：所有消息类型中 uuid 和 session_id 来自 SDK，但其类型在 SDK 中为 import('crypto').UUID 和 string。
+ * 注意：所有消息类型中 uuid 和 sessionId 来自 SDK，但其类型在 SDK 中为 import('crypto').UUID 和 string。
  * 由于 UUID 类型在运行时就是 string，schema 中用 z.string() 表示。
  */
 
@@ -108,7 +108,7 @@ export const SDKAssistantMessageSchema = z.object({
   parent_tool_use_id: z.string().nullable(),
   error: SDKAssistantMessageErrorSchema.optional(),
   uuid: UUIDSchema,
-  session_id: z.string(),
+  sessionId: z.string(),
 })
 export type SDKAssistantMessage = z.infer<typeof SDKAssistantMessageSchema>
 
@@ -118,7 +118,7 @@ export const SDKUserMessageSchema = z.object({
   message: z.unknown(), // MessageParam - 保持 opaque
   parent_tool_use_id: z.null(),
   uuid: UUIDSchema,
-  session_id: z.string(),
+  sessionId: z.string(),
   timestamp: z.string().optional(),
   isReplay: z.literal(true).optional(),
   origin: SDKMessageOriginSchema.optional(),
@@ -149,7 +149,7 @@ export const SDKResultSuccessSchema = z.object({
   fast_mode_state: FastModeStateSchema.optional(),
   origin: SDKMessageOriginSchema.optional(),
   uuid: UUIDSchema,
-  session_id: z.string(),
+  sessionId: z.string(),
 })
 export type SDKResultSuccess = z.infer<typeof SDKResultSuccessSchema>
 
@@ -176,7 +176,7 @@ export const SDKResultErrorSchema = z.object({
   fast_mode_state: FastModeStateSchema.optional(),
   origin: SDKMessageOriginSchema.optional(),
   uuid: UUIDSchema,
-  session_id: z.string(),
+  sessionId: z.string(),
 })
 export type SDKResultError = z.infer<typeof SDKResultErrorSchema>
 
@@ -214,7 +214,7 @@ export const SDKSystemMessageSchema = z
     ),
     fast_mode_state: FastModeStateSchema.optional(),
     uuid: UUIDSchema,
-    session_id: z.string(),
+    sessionId: z.string(),
   })
   .loose()
 export type SDKSystemMessage = z.infer<typeof SDKSystemMessageSchema>
@@ -225,7 +225,7 @@ export const SDKPartialAssistantMessageSchema = z.object({
   event: BetaRawMessageStreamEventSchema,
   parent_tool_use_id: z.string().nullable(),
   uuid: UUIDSchema,
-  session_id: z.string(),
+  sessionId: z.string(),
   ttft_ms: z.number().optional(),
 })
 export type SDKPartialAssistantMessage = z.infer<typeof SDKPartialAssistantMessageSchema>
@@ -236,7 +236,7 @@ export const SDKCompactBoundaryMessageSchema = z
     type: z.literal('system'),
     subtype: z.literal('compact_boundary'),
     uuid: UUIDSchema,
-    session_id: z.string(),
+    sessionId: z.string(),
   })
   .loose()
 export type SDKCompactBoundaryMessage = z.infer<typeof SDKCompactBoundaryMessageSchema>
@@ -250,7 +250,7 @@ export const SDKStatusMessageSchema = z.object({
   compact_result: z.enum(['success', 'failed']).optional(),
   compact_error: z.string().optional(),
   uuid: UUIDSchema,
-  session_id: z.string(),
+  sessionId: z.string(),
 })
 export type SDKStatusMessage = z.infer<typeof SDKStatusMessageSchema>
 
@@ -264,7 +264,7 @@ export const SDKAPIRetryMessageSchema = z.object({
   error_status: z.number().nullable(),
   error: SDKAssistantMessageErrorSchema,
   uuid: UUIDSchema,
-  session_id: z.string(),
+  sessionId: z.string(),
 })
 export type SDKAPIRetryMessage = z.infer<typeof SDKAPIRetryMessageSchema>
 
@@ -274,7 +274,7 @@ export const SDKLocalCommandOutputMessageSchema = z.object({
   subtype: z.literal('local_command_output'),
   content: z.string(),
   uuid: UUIDSchema,
-  session_id: z.string(),
+  sessionId: z.string(),
 })
 export type SDKLocalCommandOutputMessage = z.infer<typeof SDKLocalCommandOutputMessageSchema>
 
@@ -286,7 +286,7 @@ export const SDKHookStartedMessageSchema = z.object({
   hook_name: z.string(),
   hook_event: z.string(),
   uuid: UUIDSchema,
-  session_id: z.string(),
+  sessionId: z.string(),
 })
 export type SDKHookStartedMessage = z.infer<typeof SDKHookStartedMessageSchema>
 
@@ -301,7 +301,7 @@ export const SDKHookProgressMessageSchema = z.object({
   stderr: z.string(),
   output: z.string(),
   uuid: UUIDSchema,
-  session_id: z.string(),
+  sessionId: z.string(),
 })
 export type SDKHookProgressMessage = z.infer<typeof SDKHookProgressMessageSchema>
 
@@ -318,7 +318,7 @@ export const SDKHookResponseMessageSchema = z.object({
   exit_code: z.number().optional(),
   outcome: z.enum(['success', 'error', 'cancelled']),
   uuid: UUIDSchema,
-  session_id: z.string(),
+  sessionId: z.string(),
 })
 export type SDKHookResponseMessage = z.infer<typeof SDKHookResponseMessageSchema>
 
@@ -330,7 +330,7 @@ export const SDKPluginInstallMessageSchema = z.object({
   name: z.string().optional(),
   error: z.string().optional(),
   uuid: UUIDSchema,
-  session_id: z.string(),
+  sessionId: z.string(),
 })
 export type SDKPluginInstallMessage = z.infer<typeof SDKPluginInstallMessageSchema>
 
@@ -341,9 +341,9 @@ export const SDKToolProgressMessageSchema = z.object({
   tool_name: z.string(),
   parent_tool_use_id: z.string().nullable(),
   elapsed_time_seconds: z.number(),
-  task_id: z.string().optional(),
+  taskId: z.string().optional(),
   uuid: UUIDSchema,
-  session_id: z.string(),
+  sessionId: z.string(),
 })
 export type SDKToolProgressMessage = z.infer<typeof SDKToolProgressMessageSchema>
 
@@ -353,7 +353,7 @@ export const SDKAuthStatusMessageSchema = z
     type: z.literal('system'),
     subtype: z.literal('auth_status'),
     uuid: UUIDSchema,
-    session_id: z.string(),
+    sessionId: z.string(),
   })
   .loose()
 export type SDKAuthStatusMessage = z.infer<typeof SDKAuthStatusMessageSchema>
@@ -362,7 +362,7 @@ export type SDKAuthStatusMessage = z.infer<typeof SDKAuthStatusMessageSchema>
 export const SDKTaskNotificationMessageSchema = z.object({
   type: z.literal('system'),
   subtype: z.literal('task_notification'),
-  task_id: z.string(),
+  taskId: z.string(),
   tool_use_id: z.string().optional(),
   status: z.enum(['completed', 'failed', 'stopped']),
   output_file: z.string(),
@@ -376,7 +376,7 @@ export const SDKTaskNotificationMessageSchema = z.object({
     .optional(),
   skip_transcript: z.boolean().optional(),
   uuid: UUIDSchema,
-  session_id: z.string(),
+  sessionId: z.string(),
 })
 export type SDKTaskNotificationMessage = z.infer<typeof SDKTaskNotificationMessageSchema>
 
@@ -384,7 +384,7 @@ export type SDKTaskNotificationMessage = z.infer<typeof SDKTaskNotificationMessa
 export const SDKTaskStartedMessageSchema = z.object({
   type: z.literal('system'),
   subtype: z.literal('task_started'),
-  task_id: z.string(),
+  taskId: z.string(),
   tool_use_id: z.string().optional(),
   description: z.string(),
   task_type: z.string().optional(),
@@ -392,7 +392,7 @@ export const SDKTaskStartedMessageSchema = z.object({
   prompt: z.string().optional(),
   skip_transcript: z.boolean().optional(),
   uuid: UUIDSchema,
-  session_id: z.string(),
+  sessionId: z.string(),
 })
 export type SDKTaskStartedMessage = z.infer<typeof SDKTaskStartedMessageSchema>
 
@@ -400,7 +400,7 @@ export type SDKTaskStartedMessage = z.infer<typeof SDKTaskStartedMessageSchema>
 export const SDKTaskUpdatedMessageSchema = z.object({
   type: z.literal('system'),
   subtype: z.literal('task_updated'),
-  task_id: z.string(),
+  taskId: z.string(),
   patch: z.object({
     status: z.enum(['pending', 'running', 'completed', 'failed', 'killed']).optional(),
     description: z.string().optional(),
@@ -410,7 +410,7 @@ export const SDKTaskUpdatedMessageSchema = z.object({
     is_backgrounded: z.boolean().optional(),
   }),
   uuid: UUIDSchema,
-  session_id: z.string(),
+  sessionId: z.string(),
 })
 export type SDKTaskUpdatedMessage = z.infer<typeof SDKTaskUpdatedMessageSchema>
 
@@ -418,7 +418,7 @@ export type SDKTaskUpdatedMessage = z.infer<typeof SDKTaskUpdatedMessageSchema>
 export const SDKTaskProgressMessageSchema = z.object({
   type: z.literal('system'),
   subtype: z.literal('task_progress'),
-  task_id: z.string(),
+  taskId: z.string(),
   tool_use_id: z.string().optional(),
   description: z.string(),
   usage: z.object({
@@ -429,7 +429,7 @@ export const SDKTaskProgressMessageSchema = z.object({
   last_tool_name: z.string().optional(),
   summary: z.string().optional(),
   uuid: UUIDSchema,
-  session_id: z.string(),
+  sessionId: z.string(),
 })
 export type SDKTaskProgressMessage = z.infer<typeof SDKTaskProgressMessageSchema>
 
@@ -439,7 +439,7 @@ export const SDKSessionStateChangedMessageSchema = z.object({
   subtype: z.literal('session_state_changed'),
   state: z.enum(['idle', 'running', 'requires_action']),
   uuid: UUIDSchema,
-  session_id: z.string(),
+  sessionId: z.string(),
 })
 export type SDKSessionStateChangedMessage = z.infer<typeof SDKSessionStateChangedMessageSchema>
 
@@ -453,7 +453,7 @@ export const SDKNotificationMessageSchema = z.object({
   color: z.string().optional(),
   timeout_ms: z.number().optional(),
   uuid: UUIDSchema,
-  session_id: z.string(),
+  sessionId: z.string(),
 })
 export type SDKNotificationMessage = z.infer<typeof SDKNotificationMessageSchema>
 
@@ -463,7 +463,7 @@ export const SDKFilesPersistedEventSchema = z
     type: z.literal('system'),
     subtype: z.literal('files_persisted'),
     uuid: UUIDSchema,
-    session_id: z.string(),
+    sessionId: z.string(),
   })
   .loose()
 export type SDKFilesPersistedEvent = z.infer<typeof SDKFilesPersistedEventSchema>
@@ -475,7 +475,7 @@ export const SDKToolUseSummaryMessageSchema = z
     subtype: z.literal('tool_use_summary'),
     tool_use_count: z.number(),
     uuid: UUIDSchema,
-    session_id: z.string(),
+    sessionId: z.string(),
   })
   .loose()
 export type SDKToolUseSummaryMessage = z.infer<typeof SDKToolUseSummaryMessageSchema>
@@ -493,7 +493,7 @@ export const SDKMemoryRecallMessageSchema = z.object({
     }),
   ),
   uuid: UUIDSchema,
-  session_id: z.string(),
+  sessionId: z.string(),
 })
 export type SDKMemoryRecallMessage = z.infer<typeof SDKMemoryRecallMessageSchema>
 
@@ -502,7 +502,7 @@ export const SDKRateLimitEventSchema = z.object({
   type: z.literal('rate_limit_event'),
   rate_limit_info: SDKRateLimitInfoSchema,
   uuid: UUIDSchema,
-  session_id: z.string(),
+  sessionId: z.string(),
 })
 export type SDKRateLimitEvent = z.infer<typeof SDKRateLimitEventSchema>
 
@@ -512,7 +512,7 @@ export const SDKElicitationCompleteMessageSchema = z
     type: z.literal('system'),
     subtype: z.literal('elicitation_complete'),
     uuid: UUIDSchema,
-    session_id: z.string(),
+    sessionId: z.string(),
   })
   .loose()
 export type SDKElicitationCompleteMessage = z.infer<typeof SDKElicitationCompleteMessageSchema>
@@ -523,12 +523,12 @@ export const SDKPermissionDeniedMessageSchema = z.object({
   subtype: z.literal('permission_denied'),
   tool_name: z.string(),
   tool_use_id: z.string(),
-  agent_id: z.string().optional(),
+  agentId: z.string().optional(),
   decision_reason_type: z.string().optional(),
   decision_reason: z.string().optional(),
   message: z.string(),
   uuid: UUIDSchema,
-  session_id: z.string(),
+  sessionId: z.string(),
 })
 export type SDKPermissionDeniedMessage = z.infer<typeof SDKPermissionDeniedMessageSchema>
 
@@ -537,7 +537,7 @@ export const SDKPromptSuggestionMessageSchema = z.object({
   type: z.literal('prompt_suggestion'),
   suggestion: z.string(),
   uuid: UUIDSchema,
-  session_id: z.string(),
+  sessionId: z.string(),
 })
 export type SDKPromptSuggestionMessage = z.infer<typeof SDKPromptSuggestionMessageSchema>
 
@@ -552,7 +552,7 @@ export const SDKMirrorErrorMessageSchema = z.object({
     subpath: z.string().optional(),
   }),
   uuid: UUIDSchema,
-  session_id: z.string(),
+  sessionId: z.string(),
 })
 export type SDKMirrorErrorMessage = z.infer<typeof SDKMirrorErrorMessageSchema>
 

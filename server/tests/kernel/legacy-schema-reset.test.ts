@@ -47,18 +47,18 @@ describe('copied daemon schema reset', () => {
     migrateServerDatabase(db)
     expect(inspectCanonicalSchema(db).tables).toEqual([
       '__server_migrations',
-      'agent_memories',
+      'agentMemories',
       'agents',
       'attachments',
       'collections',
       'computers',
-      'credential_files',
+      'credentialFiles',
       'credentials',
-      'model_providers',
-      'pull_requests',
+      'modelProviders',
+      'pullRequests',
       'repos',
       'sessions',
-      'task_events',
+      'taskEvents',
       'tasks',
     ])
     db.close()
@@ -67,7 +67,7 @@ describe('copied daemon schema reset', () => {
   it('fails closed without changing the real frozen daemon schema when it contains data', () => {
     const db = createLegacyDatabase()
     db.prepare(
-      "INSERT INTO agents(id,display_name,provider_id,builtin_model,description,runtime_type,created_at,updated_at) VALUES('sentinel','','','','','claude',1,1)",
+      "INSERT INTO agents(id,displayName,providerId,builtinModel,description,runtimeType,createdAt,updatedAt) VALUES('sentinel','','','','','claude',1,1)",
     ).run()
     const before = inspectCanonicalSchema(db)
     expect(() => migrateServerDatabase(db)).toThrow(/LegacySchemaContainsData:agents/)

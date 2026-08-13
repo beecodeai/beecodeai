@@ -17,11 +17,11 @@ describe('ComputerControlPlane', () => {
     const dir = await mkdtemp(join(tmpdir(), 'control-plane-'))
     const path = join(dir, 'computer.json')
     await writeComputerConfigAtomic(path, {
-      computer_id: 'c1',
+      computerId: 'c1',
       server_url: 'http://127.0.0.1:1',
-      listen_port: 19628,
+      listenPort: 19628,
     })
-    const client = vi.fn(async () => ({ kind: 'success' as const, computer_id: 'c1' }))
+    const client = vi.fn(async () => ({ kind: 'success' as const, computerId: 'c1' }))
     const onRegistered = vi.fn()
     const plane = new ComputerControlPlane({
       configPath: path,
@@ -35,7 +35,7 @@ describe('ComputerControlPlane', () => {
     await waitFor(() => plane.snapshot().register.state === 'registered')
     expect(onRegistered).toHaveBeenCalledOnce()
     expect(plane.snapshot()).toMatchObject({
-      configuration: { valid: true, generation: 1, computer_id: 'c1' },
+      configuration: { valid: true, generation: 1, computerId: 'c1' },
       register: { state: 'registered' },
     })
     await plane.stop()
@@ -53,7 +53,7 @@ describe('ComputerControlPlane watcher recovery', () => {
       releaseRecovery = resolve
     })
     let created = 0
-    const client = vi.fn(async () => ({ kind: 'success' as const, computer_id: 'c1' }))
+    const client = vi.fn(async () => ({ kind: 'success' as const, computerId: 'c1' }))
     const plane = new ComputerControlPlane({
       configPath: path,
       client,
@@ -73,9 +73,9 @@ describe('ComputerControlPlane watcher recovery', () => {
     plane.listenerReady(9690)
     failures[0]?.(new Error('watch died'))
     await writeComputerConfigAtomic(path, {
-      computer_id: 'c1',
+      computerId: 'c1',
       server_url: 'http://127.0.0.1:1',
-      listen_port: 9690,
+      listenPort: 9690,
     })
     expect(client).not.toHaveBeenCalled()
     releaseRecovery()

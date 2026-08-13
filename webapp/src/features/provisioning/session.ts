@@ -157,8 +157,8 @@ function normalizeDeviceInfo(value: Record<string, unknown>): ProvisioningDevice
     hostname: text('hostname'),
     vendor: text('vendor'),
     model: text('model'),
-    os_name: text('os_name'),
-    os_version: text('os_version'),
+    osName: text('osName'),
+    osVersion: text('osVersion'),
   }
 }
 

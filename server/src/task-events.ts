@@ -20,7 +20,7 @@ export function appendEvent(
   const at = input.at ?? stamp()
   const result = db
     .prepare(
-      'INSERT INTO task_events(task_id,type,author_id,author_type,author_task_id,created_at,payload) VALUES(?,?,?,?,?,?,?)',
+      'INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,payload) VALUES(?,?,?,?,?,?,?)',
     )
     .run(
       input.taskId,
@@ -41,10 +41,10 @@ export function appendEvent(
       input.type,
     )
   db.prepare(
-    `UPDATE tasks SET last_event_id=?,updated_at=?,auto_follow_up_last_activity_at=CASE
+    `UPDATE tasks SET lastEventId=?,updatedAt=?,autoFollowUpLastActivityAt=CASE
       WHEN ? THEN NULL
-      WHEN ? AND auto_follow_up_enabled=1 THEN ?
-      ELSE auto_follow_up_last_activity_at END WHERE id=?`,
+      WHEN ? AND autoFollowUpEnabled=1 THEN ?
+      ELSE autoFollowUpLastActivityAt END WHERE id=?`,
   ).run(eventId, at, closesActivity ? 1 : 0, recordsActivity ? 1 : 0, at, input.taskId)
   return eventId
 }

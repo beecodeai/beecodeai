@@ -214,7 +214,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
             try {
               const [result, resolvedPreviewData] = await Promise.all([
                 client.attachment.upload({
-                  task_id: attachmentTaskId,
+                  taskId: attachmentTaskId,
                   file,
                   onProgress: (loaded) => {
                     setUploadingAttachments((current) =>
@@ -232,11 +232,11 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                 throw new Error(`Attachment upload is ${result.status}`)
               const completedAttachment: TaskDraftAttachment = {
                 id: result.id,
-                contentRef: result.content_ref,
+                contentRef: result.contentRef,
                 name: result.filename,
                 previewData: resolvedPreviewData,
                 type: pendingAttachment.type,
-                size: result.size_bytes,
+                size: result.sizeBytes,
                 status: 'ready',
               }
               const nextAttachments = [...attachmentsRef.current, completedAttachment]

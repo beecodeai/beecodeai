@@ -83,9 +83,9 @@ export function formatCommentCreateResult(obj: Record<string, unknown>): void {
   const preview = (value: string): string => value.replaceAll('\n', '\\n')
   formatDetail(obj, [
     ['id', 'ID'],
-    ['task_id', '任务'],
-    ['author_id', '作者'],
-    ['created_at', '创建时间'],
+    ['taskId', '任务'],
+    ['authorId', '作者'],
+    ['createdAt', '创建时间'],
   ])
   console.log(
     `${'内容'.padEnd(labelWidth + 2)}${content.length} 字符 / ${lines.length} 行 / ${Buffer.byteLength(content, 'utf8')} 字节`,

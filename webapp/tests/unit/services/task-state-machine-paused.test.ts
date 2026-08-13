@@ -18,10 +18,10 @@ import {
 describe('task-state-machine: agents_updated 互斥双写', () => {
   const baseEvent = {
     id: 100,
-    task_id: 'task-1',
-    author_id: 'boss',
-    author_type: 'human' as const,
-    created_at: 1700000000000,
+    taskId: 'task-1',
+    authorId: 'boss',
+    authorType: 'human' as const,
+    createdAt: 1700000000000,
   }
 
   it('createInitialTaskConfig 应含 pausedAgentIds: []', () => {
@@ -120,7 +120,7 @@ describe('task-state-machine: agents_updated 互斥双写', () => {
 
   it('完整序列：分配 → 暂停 → 恢复，agent 在 active/paused 间来回切换', () => {
     const events: TaskEvent[] = [
-      { ...baseEvent, id: 1, type: 'task_created', title: 'T', repo_id: 'r1' },
+      { ...baseEvent, id: 1, type: 'task_created', title: 'T', repoId: 'r1' },
       { ...baseEvent, id: 2, type: 'agents_updated', added: ['a1'], paused: [], removed: [] },
       { ...baseEvent, id: 3, type: 'agents_updated', added: [], paused: ['a1'], removed: [] },
       { ...baseEvent, id: 4, type: 'agents_updated', added: ['a1'], paused: [], removed: [] },
@@ -133,7 +133,7 @@ describe('task-state-machine: agents_updated 互斥双写', () => {
 
   it('完整序列：分配 → 暂停，agent 落在 paused 不在 active', () => {
     const events: TaskEvent[] = [
-      { ...baseEvent, id: 1, type: 'task_created', title: 'T', repo_id: 'r1' },
+      { ...baseEvent, id: 1, type: 'task_created', title: 'T', repoId: 'r1' },
       { ...baseEvent, id: 2, type: 'agents_updated', added: ['a1'], paused: [], removed: [] },
       { ...baseEvent, id: 3, type: 'agents_updated', added: [], paused: ['a1'], removed: [] },
     ]
@@ -144,7 +144,7 @@ describe('task-state-machine: agents_updated 互斥双写', () => {
 
   it('完整序列：分配 → 移除，agent 完全消失不进 paused', () => {
     const events: TaskEvent[] = [
-      { ...baseEvent, id: 1, type: 'task_created', title: 'T', repo_id: 'r1' },
+      { ...baseEvent, id: 1, type: 'task_created', title: 'T', repoId: 'r1' },
       { ...baseEvent, id: 2, type: 'agents_updated', added: ['a1'], paused: [], removed: [] },
       { ...baseEvent, id: 3, type: 'agents_updated', added: [], paused: [], removed: ['a1'] },
     ]
@@ -157,10 +157,10 @@ describe('task-state-machine: agents_updated 互斥双写', () => {
 describe('task-state-machine: agents_updated 加固互斥（与 daemon 投影对齐）', () => {
   const baseEvent = {
     id: 100,
-    task_id: 'task-1',
-    author_id: 'boss',
-    author_type: 'human' as const,
-    created_at: 1700000000000,
+    taskId: 'task-1',
+    authorId: 'boss',
+    authorType: 'human' as const,
+    createdAt: 1700000000000,
   }
 
   it('agents_updated(added) 一个 paused agent → 从 paused 清理并加入 active，保持互斥', () => {
@@ -182,10 +182,10 @@ describe('task-state-machine: agents_updated 加固互斥（与 daemon 投影对
 describe('task-state-machine: canonical changes 完整性', () => {
   const baseEvent = {
     id: 200,
-    task_id: 'task-1',
-    author_id: 'boss',
-    author_type: 'human' as const,
-    created_at: 1700000000000,
+    taskId: 'task-1',
+    authorId: 'boss',
+    authorType: 'human' as const,
+    createdAt: 1700000000000,
   }
 
   it('非法 pause_agent 不得删除其他成员，并明确暴露投影错误', () => {
@@ -201,7 +201,7 @@ describe('task-state-machine: canonical changes 完整性', () => {
       changes: [
         {
           action: 'pause_agent',
-          agent_id: 'missing',
+          agentId: 'missing',
           from_status: 'active',
           to_status: 'paused',
         },
@@ -229,7 +229,7 @@ describe('task-state-machine: canonical changes 完整性', () => {
       changes: [
         {
           action: 'resume_agent',
-          agent_id: 'missing',
+          agentId: 'missing',
           from_status: 'paused',
           to_status: 'active',
         },
@@ -243,7 +243,7 @@ describe('task-state-machine: canonical changes 完整性', () => {
     expect(task.reviewerAgentId).toBe('beta')
   })
 
-  it('职责 change 的 from_agent_id 不匹配时不得改写职责', () => {
+  it('职责 change 的 from_agentId 不匹配时不得改写职责', () => {
     const task = {
       ...createInitialTaskConfig(),
       agentIds: ['alpha', 'beta'],
@@ -257,13 +257,13 @@ describe('task-state-machine: canonical changes 完整性', () => {
         {
           action: 'assign_role',
           role: 'executor',
-          from_agent_id: 'wrong-agent',
-          to_agent_id: 'beta',
+          from_agentId: 'wrong-agent',
+          to_agentId: 'beta',
         },
       ],
     }
 
-    expect(() => applyEvent(event, task)).toThrow('assign_role from_agent_id mismatch: executor')
+    expect(() => applyEvent(event, task)).toThrow('assign_role from_agentId mismatch: executor')
     expect(task.executorAgentId).toBe('alpha')
     expect(task.reviewerAgentId).toBe('beta')
   })
@@ -281,7 +281,7 @@ describe('task-state-machine: canonical changes 完整性', () => {
       changes: [
         {
           action: 'pause_agent',
-          agent_id: 'alpha',
+          agentId: 'alpha',
           from_status: 'active',
           to_status: 'paused',
         },
@@ -308,14 +308,14 @@ describe('task-state-machine: canonical changes 完整性', () => {
         ...baseEvent,
         id: 201,
         type: 'agents_updated',
-        changes: [{ action: 'assign_agent', agent_id: 'gamma' }],
+        changes: [{ action: 'assign_agent', agentId: 'gamma' }],
       },
       {
         ...baseEvent,
         id: 202,
         type: 'agents_updated',
         changes: [
-          { action: 'pause_agent', agent_id: 'gamma', from_status: 'active', to_status: 'paused' },
+          { action: 'pause_agent', agentId: 'gamma', from_status: 'active', to_status: 'paused' },
         ],
       },
       {
@@ -323,7 +323,7 @@ describe('task-state-machine: canonical changes 完整性', () => {
         id: 203,
         type: 'agents_updated',
         changes: [
-          { action: 'resume_agent', agent_id: 'gamma', from_status: 'paused', to_status: 'active' },
+          { action: 'resume_agent', agentId: 'gamma', from_status: 'paused', to_status: 'active' },
         ],
       },
       {
@@ -334,14 +334,14 @@ describe('task-state-machine: canonical changes 完整性', () => {
           {
             action: 'assign_role',
             role: 'executor',
-            from_agent_id: 'alpha',
-            to_agent_id: 'gamma',
+            from_agentId: 'alpha',
+            to_agentId: 'gamma',
           },
           {
             action: 'assign_role',
             role: 'reviewer',
-            from_agent_id: 'beta',
-            to_agent_id: 'gamma',
+            from_agentId: 'beta',
+            to_agentId: 'gamma',
           },
         ],
       },
@@ -349,7 +349,7 @@ describe('task-state-machine: canonical changes 完整性', () => {
         ...baseEvent,
         id: 205,
         type: 'agents_updated',
-        changes: [{ action: 'remove_agent', agent_id: 'alpha', from_status: 'active' }],
+        changes: [{ action: 'remove_agent', agentId: 'alpha', from_status: 'active' }],
       },
     ]
 
@@ -378,8 +378,8 @@ describe('task-state-machine: canonical changes 完整性', () => {
         {
           action: 'assign_role',
           role: 'executor',
-          from_agent_id: 'alpha',
-          to_agent_id: 'beta',
+          from_agentId: 'alpha',
+          to_agentId: 'beta',
         },
       ],
     }

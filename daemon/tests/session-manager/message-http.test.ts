@@ -42,64 +42,64 @@ async function start(
 
 function validContext(repoPath: string) {
   return {
-    session: { id: 's1', task_id: 't1', agent_id: 'a1', computer_id: 'c1' },
+    session: { id: 's1', taskId: 't1', agentId: 'a1', computerId: 'c1' },
     agent: {
       id: 'a1',
-      computer_id: 'c1',
-      display_name: 'Agent',
+      computerId: 'c1',
+      displayName: 'Agent',
       description: '',
-      provider_id: 'p1',
-      runtime_type: 'claude',
-      builtin_model: '',
+      providerId: 'p1',
+      runtimeType: 'claude',
+      builtinModel: '',
       message_delivery_script: null,
       order: null,
-      created_at: 1,
-      updated_at: 2,
+      createdAt: 1,
+      updatedAt: 2,
     },
     task: {
       id: 't1',
       num: 1,
-      repo_id: 'r1',
+      repoId: 'r1',
       title: 'Task',
       description: '',
       status: 'open',
-      agent_ids: ['a1'],
-      paused_agent_ids: [],
-      executor_agent_id: 'a1',
-      reviewer_agent_id: null,
-      last_event_id: 0,
-      related_ids: [],
-      created_at: 1,
-      updated_at: 2,
-      closed_at: null,
-      is_recurring: false,
-      recurrence_rule: null,
+      agentIds: ['a1'],
+      pausedAgentIds: [],
+      executorAgentId: 'a1',
+      reviewerAgentId: null,
+      lastEventId: 0,
+      relatedIds: [],
+      createdAt: 1,
+      updatedAt: 2,
+      closedAt: null,
+      isRecurring: false,
+      recurrenceRule: null,
       dtstart: null,
-      last_triggered_at: null,
-      recurring_agent_ids: [],
-      next_run_at: null,
-      workflow_stage: 'developing',
-      privileged_mode: false,
-      credential_ids: [],
-      referenced_repo_ids: [],
-      auto_follow_up_enabled: false,
-      auto_follow_up_last_activity_at: null,
+      lastTriggeredAt: null,
+      recurringAgentIds: [],
+      nextRunAt: null,
+      workflowStage: 'developing',
+      privilegedMode: false,
+      credentialIds: [],
+      referencedRepoIds: [],
+      autoFollowUpEnabled: false,
+      autoFollowUpLastActivityAt: null,
     },
     repo: {
       id: 'r1',
-      repo_type: 'local_path',
-      computer_id: 'c1',
-      git_url: null,
+      repoType: 'local_path',
+      computerId: 'c1',
+      gitUrl: null,
       branch: null,
-      local_path: repoPath,
+      localPath: repoPath,
       description: null,
       subdirectory: null,
-      allow_init_script: false,
-      init_sh: null,
-      workdir_cache_json: null,
-      credential_ids: [],
-      created_at: 1,
-      updated_at: 2,
+      allowInitScript: false,
+      initSh: null,
+      workdirCacheJson: null,
+      credentialIds: [],
+      createdAt: 1,
+      updatedAt: 2,
     },
     memories: [],
   }
@@ -114,7 +114,7 @@ async function startProductionComposition(serverResponse: () => Response) {
       const url = new URL(String(input))
       if (url.hostname !== 'server.example') return nativeFetch(input, init)
       const path = url.pathname
-      if (path !== '/api/daemon/execution-context/get')
+      if (path !== '/api/daemon/executionContext/get')
         throw new Error(`unexpected Server request: ${path}`)
       requests.push(JSON.parse(String(init?.body)))
       return serverResponse()
@@ -125,9 +125,9 @@ async function startProductionComposition(serverResponse: () => Response) {
     db: {} as never,
     registry,
     getComputerConfig: () => ({
-      computer_id: 'c1',
+      computerId: 'c1',
       server_url: 'https://server.example',
-      listen_port: 9628,
+      listenPort: 9628,
     }),
     materialize: vi.fn(),
     rollback: vi.fn(),
@@ -199,18 +199,18 @@ describe('daemon session messages HTTP', () => {
     writer.close()
     const port = await start(async () => storePath)
 
-    const first = await post(port, { session_id: 's1', after_seq: 0, limit: 1 })
+    const first = await post(port, { sessionId: 's1', afterSeq: 0, limit: 1 })
     expect(first.status).toBe(200)
     expect(first.body).toEqual({
       events: [{ sessionId: 's1', seq: 2, type: 'UserPrompt', data: { text: 'one' } }],
-      next_cursor: 2,
-      has_more: true,
+      nextCursor: 2,
+      hasMore: true,
     })
-    const second = await post(port, { session_id: 's1', after_seq: 2, before_seq: 5, limit: 10 })
+    const second = await post(port, { sessionId: 's1', afterSeq: 2, beforeSeq: 5, limit: 10 })
     expect(second.body).toEqual({
       events: [{ sessionId: 's1', seq: 4, type: 'UserPrompt', data: { text: 'two' } }],
-      next_cursor: 4,
-      has_more: false,
+      nextCursor: 4,
+      hasMore: false,
     })
   })
 
@@ -218,7 +218,7 @@ describe('daemon session messages HTTP', () => {
     const dir = await mkdtemp(join(tmpdir(), 'message-http-missing-'))
     dirs.push(dir)
     const port = await start(async () => join(dir, 'missing.sqlite'))
-    const result = await post(port, { session_id: 's1' })
+    const result = await post(port, { sessionId: 's1' })
     expect(result.status).toBe(404)
     expect(result.body).toMatchObject({ code: 'MessageStoreNotFound' })
   })
@@ -229,7 +229,7 @@ describe('daemon session messages HTTP', () => {
     const storePath = join(dir, 's1.sqlite')
     await writeFile(storePath, 'not sqlite')
     const port = await start(async () => storePath)
-    const result = await post(port, { session_id: 's1' })
+    const result = await post(port, { sessionId: 's1' })
     expect(result.status).toBe(500)
     expect(result.body).toMatchObject({ code: 'InternalError' })
   })
@@ -269,13 +269,13 @@ describe('daemon session messages HTTP', () => {
         }),
     )
 
-    const result = await post(port, { session_id: 's1' })
+    const result = await post(port, { sessionId: 's1' })
 
     expect(result.status).toBe(200)
     expect(result.body).toMatchObject({
       events: [{ sessionId: 's1', seq: 2, type: 'UserPrompt', data: { text: 'history' } }],
     })
-    expect(requests).toEqual([{ session_id: 's1' }])
+    expect(requests).toEqual([{ sessionId: 's1' }])
   })
 
   it('returns a structured error when production composition cannot obtain context', async () => {
@@ -290,14 +290,14 @@ describe('daemon session messages HTTP', () => {
         }),
     )
 
-    const result = await post(port, { session_id: 's1' })
+    const result = await post(port, { sessionId: 's1' })
 
     expect(result.status).toBe(500)
     expect(result.body).toEqual({
       code: 'InternalError',
       message: 'Server request rejected: SessionNotFound',
     })
-    expect(requests).toEqual([{ session_id: 's1' }])
+    expect(requests).toEqual([{ sessionId: 's1' }])
   })
 
   it('returns MessageStoreNotFound through production composition when context exists but Store does not', async () => {
@@ -313,11 +313,11 @@ describe('daemon session messages HTTP', () => {
         }),
     )
 
-    const result = await post(port, { session_id: 's1' })
+    const result = await post(port, { sessionId: 's1' })
 
     expect(result.status).toBe(404)
     expect(result.body).toMatchObject({ code: 'MessageStoreNotFound' })
-    expect(requests).toEqual([{ session_id: 's1' }])
+    expect(requests).toEqual([{ sessionId: 's1' }])
   })
 })
 
@@ -343,13 +343,13 @@ it('returns JSON OutcomeUnknown after the explicit busy deadline and reads after
   locker.exec('PRAGMA journal_mode=DELETE; BEGIN EXCLUSIVE')
   const port = await start(async () => storePath, 25)
   const started = Date.now()
-  const locked = await post(port, { session_id: 's1' })
+  const locked = await post(port, { sessionId: 's1' })
   expect(locked).toMatchObject({ status: 504, body: { code: 'OutcomeUnknown' } })
   expect(Date.now() - started).toBeGreaterThanOrEqual(20)
   expect(Date.now() - started).toBeLessThan(1_000)
   locker.exec('ROLLBACK')
   locker.close()
-  await expect(post(port, { session_id: 's1' })).resolves.toMatchObject({
+  await expect(post(port, { sessionId: 's1' })).resolves.toMatchObject({
     status: 200,
     body: { events: [{ seq: 2 }] },
   })

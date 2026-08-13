@@ -7,9 +7,9 @@ import type { PullRequestLink } from '../schemas/pull-request'
 export interface ResolvedPullRequestUrl {
   platform: 'github' | 'gitlab' | 'gitee'
   host: string
-  repository_path: string
+  repositoryPath: string
   number: number
-  canonical_url: string
+  canonicalUrl: string
 }
 
 /** A recognized Markdown link plus the original href needed by the renderer. */
@@ -92,9 +92,9 @@ export function resolvePullRequestUrl(href: string): ResolvedPullRequestUrl | nu
   return {
     platform,
     host: canonical.host,
-    repository_path: repositoryPath(pathParts),
+    repositoryPath: repositoryPath(pathParts),
     number,
-    canonical_url: canonical.toString(),
+    canonicalUrl: canonical.toString(),
   }
 }
 
@@ -111,10 +111,10 @@ export function extractPullRequestLinks(content: string): ExtractedPullRequestLi
     if (resolved) {
       links.push({
         href: token.href,
-        canonical_url: resolved.canonical_url,
+        canonicalUrl: resolved.canonicalUrl,
         platform: resolved.platform,
         host: resolved.host,
-        repository_path: resolved.repository_path,
+        repositoryPath: resolved.repositoryPath,
         number: resolved.number,
       })
     }

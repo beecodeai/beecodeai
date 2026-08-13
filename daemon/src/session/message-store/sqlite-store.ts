@@ -25,11 +25,11 @@ import type { NormalizedSessionMessage, SessionMessage } from './types'
 
 interface MessageRow {
   seq: number
-  created_at: number
-  runtime_type: string
+  createdAt: number
+  runtimeType: string
   kind: string
-  content_type: string
-  ref_seq: number | null
+  contentType: string
+  refSeq: number | null
   content: string
 }
 
@@ -45,13 +45,13 @@ function rowToSessionMessage(row: MessageRow, sessionId: string): SessionMessage
 
   return {
     sessionId,
-    runtimeType: row.runtime_type,
+    runtimeType: row.runtimeType,
     seq: row.seq,
     kind: row.kind as 'raw' | 'normalized',
-    contentType: row.content_type as SessionMessage['contentType'],
-    refSeq: row.ref_seq,
+    contentType: row.contentType as SessionMessage['contentType'],
+    refSeq: row.refSeq,
     content,
-    createdAt: row.created_at,
+    createdAt: row.createdAt,
   }
 }
 
@@ -84,19 +84,19 @@ class SessionSqliteStore {
 
     // 预编译 statements
     this.insertStmt = this.db.prepare(/* sql */ `
-      INSERT INTO messages (created_at, runtime_type, kind, content_type, ref_seq, content)
-      VALUES (@created_at, @runtime_type, @kind, @content_type, @ref_seq, @content)
+      INSERT INTO messages (createdAt, runtimeType, kind, contentType, refSeq, content)
+      VALUES (@createdAt, @runtimeType, @kind, @contentType, @refSeq, @content)
     `)
 
     this.listNormalizedAfterStmt = this.db.prepare(/* sql */ `
-      SELECT seq, created_at, runtime_type, kind, content_type, ref_seq, content
+      SELECT seq, createdAt, runtimeType, kind, contentType, refSeq, content
       FROM messages
       WHERE kind = 'normalized' AND seq > @afterSeq
       ORDER BY seq ASC
     `)
 
     this.listNormalizedPageStmt = this.db.prepare(/* sql */ `
-      SELECT seq, created_at, runtime_type, kind, content_type, ref_seq, content
+      SELECT seq, createdAt, runtimeType, kind, contentType, refSeq, content
       FROM messages
       WHERE kind = 'normalized' AND seq < @beforeSeq
       ORDER BY seq DESC
@@ -104,7 +104,7 @@ class SessionSqliteStore {
     `)
 
     this.listAfterStmt = this.db.prepare(/* sql */ `
-      SELECT seq, created_at, runtime_type, kind, content_type, ref_seq, content
+      SELECT seq, createdAt, runtimeType, kind, contentType, refSeq, content
       FROM messages
       WHERE seq > @afterSeq AND seq <= @throughSeq
       ORDER BY seq ASC
@@ -123,26 +123,26 @@ class SessionSqliteStore {
 
       // 写 raw 行
       const rawResult = this.insertStmt.run({
-        created_at: raw.createdAt ?? createdAt,
-        runtime_type: raw.runtimeType,
+        createdAt: raw.createdAt ?? createdAt,
+        runtimeType: raw.runtimeType,
         kind: raw.kind,
-        content_type: raw.contentType,
-        ref_seq: raw.refSeq ?? null,
+        contentType: raw.contentType,
+        refSeq: raw.refSeq ?? null,
         content: raw.content,
       })
       const rawSeq = Number(rawResult.lastInsertRowid)
 
-      // 写 normalized 行（ref_seq 指向 raw）
+      // 写 normalized 行（refSeq 指向 raw）
       const normalizedSeqs: number[] = []
       const normalizedMessages: NormalizedSessionMessage[] = []
       for (const n of normalized) {
         const normalizedCreatedAt = n.createdAt ?? createdAt
         const result = this.insertStmt.run({
-          created_at: normalizedCreatedAt,
-          runtime_type: n.runtimeType,
+          createdAt: normalizedCreatedAt,
+          runtimeType: n.runtimeType,
           kind: n.kind,
-          content_type: n.contentType,
-          ref_seq: rawSeq,
+          contentType: n.contentType,
+          refSeq: rawSeq,
           content: n.content,
         })
         const seq = Number(result.lastInsertRowid)
@@ -151,11 +151,11 @@ class SessionSqliteStore {
           rowToSessionMessage(
             {
               seq,
-              created_at: normalizedCreatedAt,
-              runtime_type: n.runtimeType,
+              createdAt: normalizedCreatedAt,
+              runtimeType: n.runtimeType,
               kind: 'normalized',
-              content_type: n.contentType,
-              ref_seq: rawSeq,
+              contentType: n.contentType,
+              refSeq: rawSeq,
               content: n.content,
             },
             this.sessionId,
@@ -391,7 +391,7 @@ export class SessionMessageReader {
   listNormalizedAfter(afterSeq: number): NormalizedSessionMessage[] {
     const rows = this.db
       .prepare(/* sql */ `
-        SELECT seq, created_at, runtime_type, kind, content_type, ref_seq, content
+        SELECT seq, createdAt, runtimeType, kind, contentType, refSeq, content
         FROM messages WHERE kind = 'normalized' AND seq > ? ORDER BY seq ASC
       `)
       .all(afterSeq) as MessageRow[]
@@ -401,7 +401,7 @@ export class SessionMessageReader {
   listAfter(afterSeq: number, throughSeq: number): SessionMessage[] {
     const rows = this.db
       .prepare(/* sql */ `
-        SELECT seq, created_at, runtime_type, kind, content_type, ref_seq, content
+        SELECT seq, createdAt, runtimeType, kind, contentType, refSeq, content
         FROM messages WHERE seq > ? AND seq <= ? ORDER BY seq ASC
       `)
       .all(afterSeq, throughSeq) as MessageRow[]
@@ -411,7 +411,7 @@ export class SessionMessageReader {
   listNormalizedPage(params: ListNormalizedPageParams): ListNormalizedPageResult {
     const rows = this.db
       .prepare(/* sql */ `
-        SELECT seq, created_at, runtime_type, kind, content_type, ref_seq, content
+        SELECT seq, createdAt, runtimeType, kind, contentType, refSeq, content
         FROM messages WHERE kind = 'normalized' AND seq < ? ORDER BY seq DESC LIMIT ?
       `)
       .all(params.beforeSeq, params.limit + 1) as MessageRow[]
@@ -429,7 +429,7 @@ export class SessionMessageReader {
   listNormalizedRange(params: ListNormalizedRangeParams): ListNormalizedRangeResult {
     const rows = this.db
       .prepare(/* sql */ `
-        SELECT seq, created_at, runtime_type, kind, content_type, ref_seq, content
+        SELECT seq, createdAt, runtimeType, kind, contentType, refSeq, content
         FROM messages
         WHERE kind = 'normalized' AND seq > ? AND (? IS NULL OR seq < ?)
         ORDER BY seq ASC LIMIT ?

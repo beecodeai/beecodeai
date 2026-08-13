@@ -73,7 +73,7 @@ export interface SessionEntry {
   sessionId: string
   agentId: string
   taskId: string
-  /** Runtime 类型（用于 store 写入等场景，冗余 agents.runtime_type） */
+  /** Runtime 类型（用于 store 写入等场景，冗余 agents.runtimeType） */
   runtimeType: string
   /** True when execution and the sole message writer live in a managed Worker process. */
   managedWorker?: boolean
@@ -125,7 +125,7 @@ export interface SessionRegistryOptions {
   onTurnError?: (sessionId: string, error: { code: string; message: string }) => void
   /**
    * Session 关闭回调（显式 close 或 idle 超时关闭时触发）。
-   * 由 DaemonRuntimeHost 注册，用于设置 ended_at 并广播。
+   * 由 DaemonRuntimeHost 注册，用于设置 endedAt 并广播。
    * 与 onSessionDead 互斥：SDK 死亡走 onSessionDead，正常关闭走 onSessionClosed。
    */
   onSessionClosed?: (sessionId: string, info: SessionCloseInfo) => void

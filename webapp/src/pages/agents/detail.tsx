@@ -85,8 +85,8 @@ export function AgentDetail() {
         const client = getClient()
         if (!client) return
         const info = await client.runtime.listModels({
-          computer_id: agent.computerId,
-          runtime_type: rt,
+          computerId: agent.computerId,
+          runtimeType: rt,
         })
         setBuiltinModelsInfo(info)
       } catch {
@@ -365,12 +365,12 @@ export function AgentDetail() {
         visible={computerPickerOpen}
         title="选择目标 Computer"
         items={computers
-          .filter((computer) => computer.deleted_at === null)
+          .filter((computer) => computer.deletedAt === null)
           .map(
             (computer) =>
               ({
                 id: computer.id,
-                label: computer.display_name,
+                label: computer.displayName,
                 subtitle: computer.id,
               }) satisfies PickerItem,
           )}

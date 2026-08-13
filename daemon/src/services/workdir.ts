@@ -3,7 +3,7 @@
  *
  * 提供工作目录创建和 Git clone 等功能。
  * clone 使用优化的三级降级策略（CoW → 引用 → 完整）。
- * 支持两种 Repo 类型：git（Git 仓库克隆）和 local_path（固定本地路径）。
+ * 支持两种 Repo 类型：git（Git 仓库克隆）和 localPath（固定本地路径）。
  */
 
 import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs'
@@ -75,22 +75,22 @@ export async function cloneRepo(
   workdir: string,
   repo: {
     id: string
-    git_url: string | null
+    gitUrl: string | null
     branch: string
-    allow_init_script?: boolean
-    workdir_cache_json?: string | null
+    allowInitScript?: boolean
+    workdirCacheJson?: string | null
   },
 ): Promise<string | null> {
-  if (!repo.git_url) return null
+  if (!repo.gitUrl) return null
 
   const gitDir = join(workdir, '.git')
 
   // 检测 remote URL 是否变更
   if (existsSync(gitDir)) {
     const currentRemoteUrl = await getWorkdirRemoteUrl(workdir)
-    if (currentRemoteUrl !== null && currentRemoteUrl !== repo.git_url) {
+    if (currentRemoteUrl !== null && currentRemoteUrl !== repo.gitUrl) {
       console.log(
-        `[workdir] Remote URL changed (${currentRemoteUrl} → ${repo.git_url}), re-cloning to ${workdir}`,
+        `[workdir] Remote URL changed (${currentRemoteUrl} → ${repo.gitUrl}), re-cloning to ${workdir}`,
       )
       try {
         await rm(workdir, { recursive: true, force: true })
@@ -109,19 +109,19 @@ export async function cloneRepo(
     const warning = await cloneRepoOptimized(
       workdir,
       repo.id,
-      repo.git_url,
+      repo.gitUrl,
       repo.branch,
-      repo.allow_init_script ?? false,
-      repo.workdir_cache_json,
+      repo.allowInitScript ?? false,
+      repo.workdirCacheJson,
     )
     if (warning) {
-      console.warn(`[workdir] Clone warning for ${repo.git_url}: ${warning}`)
+      console.warn(`[workdir] Clone warning for ${repo.gitUrl}: ${warning}`)
       return warning
     }
     return null
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    console.error(`[workdir] Failed to clone ${repo.git_url} to ${workdir}:`, message)
+    console.error(`[workdir] Failed to clone ${repo.gitUrl} to ${workdir}:`, message)
     return message
   }
 }
@@ -136,10 +136,10 @@ export async function prepareWorkdirForAgent(
   workdir: string,
   repo: {
     id: string
-    git_url: string | null
+    gitUrl: string | null
     branch: string
-    allow_init_script?: boolean
-    workdir_cache_json?: string | null
+    allowInitScript?: boolean
+    workdirCacheJson?: string | null
   },
 ): Promise<string[]> {
   const errors: string[] = []
@@ -260,14 +260,14 @@ function errorMessage(error: unknown): string {
 }
 
 /**
- * 解析并准备 local_path 类型的工作目录。
+ * 解析并准备 localPath 类型的工作目录。
  *
  * 1. 展开 ~ 为 home 目录
  * 2. 安全校验：规范化路径、拒绝 .. 段、拒绝非目录文件
  * 3. 检查目录是否存在，不存在则自动创建（mkdir -p）
  * 4. 返回规范化的绝对路径和错误信息
  *
- * @param localPath - 用户配置的原始 local_path
+ * @param localPath - 用户配置的原始 localPath
  * @returns { workdir: string, error: string | null }
  */
 export function prepareLocalPath(localPath: string): {
@@ -313,10 +313,10 @@ export function prepareLocalPath(localPath: string): {
   if (!existsSync(normalized)) {
     try {
       mkdirSync(normalized, { recursive: true })
-      console.log(`[workdir] Created local_path directory: ${normalized}`)
+      console.log(`[workdir] Created localPath directory: ${normalized}`)
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
-      console.error(`[workdir] Failed to create local_path directory ${normalized}:`, message)
+      console.error(`[workdir] Failed to create localPath directory ${normalized}:`, message)
       return {
         workdir: normalized,
         error: `无法创建固定路径目录: ${message}`,

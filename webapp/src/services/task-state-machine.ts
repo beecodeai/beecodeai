@@ -98,7 +98,7 @@ function handleWorkflowAction(event: TaskEvent, task: TaskConfig): TaskConfig {
         : e.workflow_action === 'exit-privileged' || e.new_stage === 'done'
           ? false
           : task.privilegedMode,
-    updatedAt: e.created_at,
+    updatedAt: e.createdAt,
     lastEventId: e.id,
   }
 }
@@ -107,12 +107,12 @@ function handleTaskCreated(event: TaskEvent, task: TaskConfig): TaskConfig {
   const e = event as TaskCreatedEvent
   return {
     ...task,
-    id: e.task_id,
-    repoId: e.repo_id,
+    id: e.taskId,
+    repoId: e.repoId,
     title: e.title,
     status: 'open',
-    createdAt: e.created_at,
-    updatedAt: e.created_at,
+    createdAt: e.createdAt,
+    updatedAt: e.createdAt,
     lastEventId: e.id,
   }
 }
@@ -157,7 +157,7 @@ function handleAgentsUpdated(event: TaskEvent, task: TaskConfig): TaskConfig {
     ...task,
     agentIds,
     pausedAgentIds: pausedIds,
-    updatedAt: e.created_at,
+    updatedAt: e.createdAt,
     lastEventId: e.id,
   }
 }
@@ -166,15 +166,15 @@ function handleStageChanged(event: TaskEvent, task: TaskConfig): TaskConfig {
   const e = event as StageChangedEvent
   const result: TaskConfig = {
     ...task,
-    updatedAt: e.created_at,
+    updatedAt: e.createdAt,
     lastEventId: e.id,
   }
-  // 处理 add_agents（与 handleAgentsUpdated 逻辑一致）
-  if (e.add_agents && e.add_agents.length > 0) {
+  // 处理 addAgents（与 handleAgentsUpdated 逻辑一致）
+  if (e.addAgents && e.addAgents.length > 0) {
     const agentIds = [...task.agentIds]
     const pausedIds = [...(task.pausedAgentIds ?? [])]
-    const addSet = new Set(e.add_agents)
-    for (const id of e.add_agents) {
+    const addSet = new Set(e.addAgents)
+    for (const id of e.addAgents) {
       if (!agentIds.includes(id)) agentIds.push(id)
     }
     result.agentIds = agentIds
@@ -189,8 +189,8 @@ function handleTaskClosed(event: TaskEvent, task: TaskConfig): TaskConfig {
     ...task,
     status: 'closed',
     privilegedMode: false,
-    closedAt: event.created_at,
-    updatedAt: event.created_at,
+    closedAt: event.createdAt,
+    updatedAt: event.createdAt,
     lastEventId: event.id,
   }
 }
@@ -201,7 +201,7 @@ function handleTaskReopened(event: TaskEvent, task: TaskConfig): TaskConfig {
     status: 'open',
     privilegedMode: false,
     closedAt: null,
-    updatedAt: event.created_at,
+    updatedAt: event.createdAt,
     lastEventId: event.id,
   }
 }
@@ -220,51 +220,51 @@ function applyAgentChanges(
   )
 
   for (const change of event.changes) {
-    const activeIndex = 'agent_id' in change ? agentIds.indexOf(change.agent_id) : -1
-    const pausedIndex = 'agent_id' in change ? pausedAgentIds.indexOf(change.agent_id) : -1
+    const activeIndex = 'agentId' in change ? agentIds.indexOf(change.agentId) : -1
+    const pausedIndex = 'agentId' in change ? pausedAgentIds.indexOf(change.agentId) : -1
     if (change.action === 'assign_agent') {
       if (activeIndex !== -1 || pausedIndex !== -1) {
-        throw new Error(`assign_agent target is already a member: ${change.agent_id}`)
+        throw new Error(`assign_agent target is already a member: ${change.agentId}`)
       }
-      agentIds.push(change.agent_id)
+      agentIds.push(change.agentId)
     }
     if (change.action === 'pause_agent') {
       if (change.from_status !== 'active' || change.to_status !== 'paused' || activeIndex === -1) {
-        throw new Error(`pause_agent target is not active: ${change.agent_id}`)
+        throw new Error(`pause_agent target is not active: ${change.agentId}`)
       }
       agentIds.splice(activeIndex, 1)
-      pausedAgentIds.push(change.agent_id)
+      pausedAgentIds.push(change.agentId)
     }
     if (change.action === 'resume_agent') {
       if (change.from_status !== 'paused' || change.to_status !== 'active' || pausedIndex === -1) {
-        throw new Error(`resume_agent target is not paused: ${change.agent_id}`)
+        throw new Error(`resume_agent target is not paused: ${change.agentId}`)
       }
       pausedAgentIds.splice(pausedIndex, 1)
-      agentIds.push(change.agent_id)
+      agentIds.push(change.agentId)
     }
     if (change.action === 'remove_agent') {
       if (
         (change.from_status === 'active' && activeIndex === -1) ||
         (change.from_status === 'paused' && pausedIndex === -1)
       ) {
-        throw new Error(`remove_agent target status mismatch: ${change.agent_id}`)
+        throw new Error(`remove_agent target status mismatch: ${change.agentId}`)
       }
       if (activeIndex !== -1) agentIds.splice(activeIndex, 1)
       if (pausedIndex !== -1) pausedAgentIds.splice(pausedIndex, 1)
     }
     if (change.action === 'assign_role') {
       const currentRoleAgentId = change.role === 'executor' ? executorAgentId : reviewerAgentId
-      if (currentRoleAgentId !== change.from_agent_id) {
-        throw new Error(`assign_role from_agent_id mismatch: ${change.role}`)
+      if (currentRoleAgentId !== change.from_agentId) {
+        throw new Error(`assign_role from_agentId mismatch: ${change.role}`)
       }
       if (
-        change.to_agent_id !== null &&
-        ![...agentIds, ...pausedAgentIds].includes(change.to_agent_id)
+        change.to_agentId !== null &&
+        ![...agentIds, ...pausedAgentIds].includes(change.to_agentId)
       ) {
         throw new Error(`assign_role target is not a member: ${change.role}`)
       }
-      if (change.role === 'executor') executorAgentId = change.to_agent_id
-      else reviewerAgentId = change.to_agent_id
+      if (change.role === 'executor') executorAgentId = change.to_agentId
+      else reviewerAgentId = change.to_agentId
     }
   }
 
@@ -286,7 +286,7 @@ function applyAgentChanges(
     pausedAgentIds,
     executorAgentId,
     reviewerAgentId,
-    updatedAt: event.created_at,
+    updatedAt: event.createdAt,
     lastEventId: event.id,
   }
 }
@@ -295,20 +295,20 @@ function handleComment(event: TaskEvent, task: TaskConfig): TaskConfig {
   return {
     ...task,
     lastEventId: event.id,
-    updatedAt: event.created_at,
+    updatedAt: event.createdAt,
   }
 }
 
 function handleTasksLinked(event: TaskEvent, task: TaskConfig): TaskConfig {
   const e = event as TasksLinkedEvent
   const relatedIds = [...task.relatedIds]
-  if (!relatedIds.includes(e.related_task_id)) {
-    relatedIds.push(e.related_task_id)
+  if (!relatedIds.includes(e.related_taskId)) {
+    relatedIds.push(e.related_taskId)
   }
   return {
     ...task,
     relatedIds,
-    updatedAt: e.created_at,
+    updatedAt: e.createdAt,
     lastEventId: e.id,
   }
 }
@@ -317,8 +317,8 @@ function handleTaskTriggered(event: TaskEvent, task: TaskConfig): TaskConfig {
   const e = event as TaskTriggeredEvent
   return {
     ...task,
-    lastTriggeredAt: e.created_at,
-    updatedAt: e.created_at,
+    lastTriggeredAt: e.createdAt,
+    updatedAt: e.createdAt,
     lastEventId: e.id,
   }
 }

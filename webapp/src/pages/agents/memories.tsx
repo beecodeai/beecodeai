@@ -52,7 +52,7 @@ export function AgentMemories() {
     try {
       const client = getClient()
       if (!client) throw new Error('未连接 Server')
-      setState(await client.memory.list({ agent_id: agentId }))
+      setState(await client.memory.list({ agentId: agentId }))
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Memory 加载失败')
     } finally {
@@ -117,8 +117,8 @@ export function AgentMemories() {
     try {
       const next =
         editor.mode === 'add'
-          ? await client.memory.add({ agent_id: agentId, contents: [content] })
-          : await client.memory.edit({ agent_id: agentId, id: editor.memory.id, content })
+          ? await client.memory.add({ agentId: agentId, contents: [content] })
+          : await client.memory.edit({ agentId: agentId, id: editor.memory.id, content })
       applyMutation(next)
       setEditor(null)
       toast.success(editor.mode === 'add' ? 'Memory 已新增' : 'Memory 已更新')
@@ -135,13 +135,13 @@ export function AgentMemories() {
     if (!client) return
     setBusyId(memory.id)
     try {
-      applyMutation(await client.memory.forget({ agent_id: agentId, ids: [memory.id] }))
+      applyMutation(await client.memory.forget({ agentId: agentId, ids: [memory.id] }))
       toast.success('Memory 已忘记，可在列表底部恢复', {
         action: {
           label: '撤销',
           onClick: () => {
             void client.memory
-              .restore({ agent_id: agentId, ids: [memory.id] })
+              .restore({ agentId: agentId, ids: [memory.id] })
               .then(applyMutation)
               .catch((cause: unknown) =>
                 toast.error(cause instanceof Error ? cause.message : '恢复失败'),
@@ -253,7 +253,7 @@ export function AgentMemories() {
                                 void mutate(
                                   memory.id,
                                   () =>
-                                    client.memory.restore({ agent_id: agentId, ids: [memory.id] }),
+                                    client.memory.restore({ agentId: agentId, ids: [memory.id] }),
                                   'Memory 已恢复',
                                 )
                               }}
@@ -310,7 +310,7 @@ export function AgentMemories() {
                 setPurgeTarget(null)
                 void mutate(
                   target.id,
-                  () => client.memory.purge({ agent_id: agentId, ids: [target.id] }),
+                  () => client.memory.purge({ agentId: agentId, ids: [target.id] }),
                   'Memory 已永久删除',
                 )
               }}
@@ -388,7 +388,7 @@ function MemoryMeta({ memory }: { memory: AgentMemoryView }) {
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-mono">#{memory.id}</span>
         <Badge variant={memory.status === 'active' ? 'secondary' : 'outline'}>{statusLabel}</Badge>
-        <span>{memory.maintained_by === 'human' ? 'Human 管理' : 'Agent 学习'}</span>
+        <span>{memory.maintainedBy === 'human' ? 'Human 管理' : 'Agent 学习'}</span>
         {memory.rank !== null && <span>排序 {memory.rank}</span>}
       </div>
       <MemoryActivityMeta memory={memory} />
@@ -399,8 +399,8 @@ function MemoryMeta({ memory }: { memory: AgentMemoryView }) {
 function MemoryActivityMeta({ memory }: { memory: AgentMemoryView }) {
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <span>最近活跃 {formatMemoryActivity(memory.last_activated_at)}</span>
-      {memory.created_task_id && <span>来源 Task #{memory.created_task_id}</span>}
+      <span>最近活跃 {formatMemoryActivity(memory.lastActivatedAt)}</span>
+      {memory.createdTaskId && <span>来源 Task #{memory.createdTaskId}</span>}
     </div>
   )
 }

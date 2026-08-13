@@ -8,10 +8,10 @@ import { useTaskStore } from '@/services/task-store'
 
 const selectedLink: PullRequestLink = {
   href: 'https://github.com/acme/app/pull/42?tab=checks',
-  canonical_url: 'https://github.com/acme/app/pull/42',
+  canonicalUrl: 'https://github.com/acme/app/pull/42',
   platform: 'github',
   host: 'github.com',
-  repository_path: 'acme/app',
+  repositoryPath: 'acme/app',
   number: 42,
 }
 
@@ -24,21 +24,21 @@ describe('task store pull request projection', () => {
     const events: TaskEvent[] = [
       {
         id: 1,
-        task_id: 'task-1',
+        taskId: 'task-1',
         type: 'comment',
-        author_id: 'agent',
-        author_type: 'agent',
-        created_at: 1,
+        authorId: 'agent',
+        authorType: 'agent',
+        createdAt: 1,
         content: 'first',
         pull_request_links: [selectedLink],
       },
       {
         id: 2,
-        task_id: 'task-1',
+        taskId: 'task-1',
         type: 'stage_changed',
-        author_id: null,
-        author_type: 'human',
-        created_at: 2,
+        authorId: null,
+        authorType: 'human',
+        createdAt: 2,
         old_stage: 'developing',
         new_stage: 'reviewing',
         content: 'second',
@@ -58,7 +58,7 @@ describe('task store pull request projection', () => {
       useTaskStore.getState().pullRequestStates[pullRequestProjectionKey(selectedLink)],
     ).toEqual({
       state: 'merged',
-      last_refreshed_at: 1_700_000_000_000,
+      lastRefreshedAt: 1_700_000_000_000,
     })
   })
 
@@ -66,13 +66,13 @@ describe('task store pull request projection', () => {
     const otherLink = {
       ...selectedLink,
       href: 'https://github.com/acme/app/pull/43',
-      canonical_url: 'https://github.com/acme/app/pull/43',
+      canonicalUrl: 'https://github.com/acme/app/pull/43',
       number: 43,
     }
     const states = {
       [pullRequestProjectionKey(selectedLink)]: {
         state: 'merged' as const,
-        last_refreshed_at: 1_700_000_000_000,
+        lastRefreshedAt: 1_700_000_000_000,
       },
     }
 
@@ -84,11 +84,11 @@ describe('task store pull request projection', () => {
     ).toEqual([
       expect.objectContaining({
         state: 'merged',
-        last_refreshed_at: 1_700_000_000_000,
+        lastRefreshedAt: 1_700_000_000_000,
       }),
       expect.objectContaining({
         state: 'merged',
-        last_refreshed_at: 1_700_000_000_000,
+        lastRefreshedAt: 1_700_000_000_000,
       }),
     ])
     expect(projectPullRequestLinks([otherLink], states)?.[0]).not.toHaveProperty('state')
@@ -97,21 +97,21 @@ describe('task store pull request projection', () => {
   it('does not project an HTTP record onto a distinct HTTPS canonical URL', () => {
     const httpLink: PullRequestLink = {
       href: 'http://gitlab.example/group/app/-/merge_requests/42',
-      canonical_url: 'http://gitlab.example/group/app/-/merge_requests/42',
+      canonicalUrl: 'http://gitlab.example/group/app/-/merge_requests/42',
       platform: 'gitlab',
       host: 'gitlab.example',
-      repository_path: 'group/app',
+      repositoryPath: 'group/app',
       number: 42,
     }
     const httpsLink: PullRequestLink = {
       ...httpLink,
       href: 'https://gitlab.example/group/app/-/merge_requests/42',
-      canonical_url: 'https://gitlab.example/group/app/-/merge_requests/42',
+      canonicalUrl: 'https://gitlab.example/group/app/-/merge_requests/42',
     }
     const states = {
       [pullRequestProjectionKey(httpLink)]: {
         state: 'closed' as const,
-        last_refreshed_at: 1_700_000_000_000,
+        lastRefreshedAt: 1_700_000_000_000,
       },
     }
 
@@ -123,17 +123,17 @@ describe('task store pull request projection', () => {
     const events: TaskEvent[] = [
       {
         id: 1,
-        task_id: 'task-1',
+        taskId: 'task-1',
         type: 'comment',
-        author_id: 'agent',
-        author_type: 'agent',
-        created_at: 1,
+        authorId: 'agent',
+        authorType: 'agent',
+        createdAt: 1,
         content: 'first',
         pull_request_links: [
           {
             ...selectedLink,
             state: 'closed',
-            last_refreshed_at: 1_600_000_000_000,
+            lastRefreshedAt: 1_600_000_000_000,
           },
         ],
       },
@@ -146,7 +146,7 @@ describe('task store pull request projection', () => {
       useTaskStore.getState().pullRequestStates[pullRequestProjectionKey(selectedLink)],
     ).toEqual({
       state: 'closed',
-      last_refreshed_at: 1_600_000_000_000,
+      lastRefreshedAt: 1_600_000_000_000,
     })
   })
 
@@ -155,17 +155,17 @@ describe('task store pull request projection', () => {
     const events: TaskEvent[] = [
       {
         id: 2,
-        task_id: 'task-1',
+        taskId: 'task-1',
         type: 'comment',
-        author_id: 'agent',
-        author_type: 'agent',
-        created_at: 2,
+        authorId: 'agent',
+        authorType: 'agent',
+        createdAt: 2,
         content: 'later daemon state',
         pull_request_links: [
           {
             ...selectedLink,
             state: 'merged',
-            last_refreshed_at: 2_000,
+            lastRefreshedAt: 2_000,
           },
         ],
       },
@@ -175,6 +175,6 @@ describe('task store pull request projection', () => {
 
     expect(
       useTaskStore.getState().pullRequestStates[pullRequestProjectionKey(selectedLink)],
-    ).toEqual({ state: 'merged', last_refreshed_at: 2_000 })
+    ).toEqual({ state: 'merged', lastRefreshedAt: 2_000 })
   })
 })

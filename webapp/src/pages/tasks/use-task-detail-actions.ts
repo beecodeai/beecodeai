@@ -36,9 +36,9 @@ export function useTaskDetailActions(taskId: string | undefined) {
     async (content: string, workflowAction?: WorkflowAction) => {
       if ((!content && !workflowAction) || !taskId) return false
       const result = await addComment({
-        task_id: taskId,
+        taskId: taskId,
         content,
-        author_type: 'human',
+        authorType: 'human',
         ...(workflowAction ? { workflow_action: workflowAction } : {}),
       })
       if (!result.ok) toast.error(result.error)
@@ -55,9 +55,9 @@ export function useTaskDetailActions(taskId: string | undefined) {
       if (!taskId || !comment.optimisticKey) return
       removeOptimisticComment(comment.optimisticKey)
       const result = await addComment({
-        task_id: taskId,
+        taskId: taskId,
         content: comment.content,
-        author_type: 'human',
+        authorType: 'human',
         ...(workflowAction ? { workflow_action: workflowAction } : {}),
       })
       if (!result.ok) toast.error(result.error)

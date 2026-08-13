@@ -174,7 +174,7 @@ export const MarkdownContent = memo(function MarkdownContent({
           <button
             type="button"
             onClick={() => onPullRequestClick?.(pullRequest)}
-            aria-label={`${platform} ${kind} ${pullRequest.repository_path} ${pullRequest.number}`}
+            aria-label={`${platform} ${kind} ${pullRequest.repositoryPath} ${pullRequest.number}`}
             className="not-prose inline-flex max-w-full items-start gap-1.5 text-left text-sm font-medium text-primary hover:underline active:opacity-75"
           >
             <GitPullRequest className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
@@ -182,8 +182,8 @@ export const MarkdownContent = memo(function MarkdownContent({
               <span className="shrink-0 font-semibold">{pullRequest.number}</span>
               {pullRequest.state && <PullRequestState state={pullRequest.state} />}
               <span aria-hidden="true">·</span>
-              <span className="min-w-0 break-all" title={pullRequest.repository_path}>
-                {pullRequest.repository_path}
+              <span className="min-w-0 break-all" title={pullRequest.repositoryPath}>
+                {pullRequest.repositoryPath}
               </span>
             </span>
           </button>

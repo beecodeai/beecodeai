@@ -53,11 +53,11 @@ export interface TaskAgentMembership {
 }
 
 type CanonicalTaskAgentChange =
-  | { action: 'assign_agent'; agent_id: string }
-  | { action: 'pause_agent'; agent_id: string }
-  | { action: 'resume_agent'; agent_id: string }
-  | { action: 'remove_agent'; agent_id: string }
-  | { action: 'assign_role'; role: 'executor' | 'reviewer'; to_agent_id: string }
+  | { action: 'assign_agent'; agentId: string }
+  | { action: 'pause_agent'; agentId: string }
+  | { action: 'resume_agent'; agentId: string }
+  | { action: 'remove_agent'; agentId: string }
+  | { action: 'assign_role'; role: 'executor' | 'reviewer'; to_agentId: string }
 
 export function applyTaskAgentChanges(
   membership: TaskAgentMembership,
@@ -69,18 +69,18 @@ export function applyTaskAgentChanges(
   let reviewerAgentId = membership.reviewerAgentId
   for (const change of changes) {
     if (change.action === 'assign_agent' || change.action === 'resume_agent') {
-      paused.delete(change.agent_id)
-      active.add(change.agent_id)
+      paused.delete(change.agentId)
+      active.add(change.agentId)
     } else if (change.action === 'pause_agent') {
-      active.delete(change.agent_id)
-      paused.add(change.agent_id)
+      active.delete(change.agentId)
+      paused.add(change.agentId)
     } else if (change.action === 'remove_agent') {
-      active.delete(change.agent_id)
-      paused.delete(change.agent_id)
-      if (executorAgentId === change.agent_id) executorAgentId = null
-      if (reviewerAgentId === change.agent_id) reviewerAgentId = null
-    } else if (change.role === 'executor') executorAgentId = change.to_agent_id
-    else reviewerAgentId = change.to_agent_id
+      active.delete(change.agentId)
+      paused.delete(change.agentId)
+      if (executorAgentId === change.agentId) executorAgentId = null
+      if (reviewerAgentId === change.agentId) reviewerAgentId = null
+    } else if (change.role === 'executor') executorAgentId = change.to_agentId
+    else reviewerAgentId = change.to_agentId
   }
   return {
     activeAgentIds: [...active],

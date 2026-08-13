@@ -5,11 +5,11 @@ import { RpcError, type RpcHandler } from '../rpc'
 
 const HealthSchema = z
   .object({
-    computer_id: z
+    computerId: z
       .string()
       .min(1)
       .max(256)
-      .refine((value) => value.trim().length > 0, 'computer_id must not be blank'),
+      .refine((value) => value.trim().length > 0, 'computerId must not be blank'),
   })
   .strict()
 export function createComputerHealthHandler(getConfig: () => ComputerConfigRead): RpcHandler {
@@ -20,8 +20,8 @@ export function createComputerHealthHandler(getConfig: () => ComputerConfigRead)
       throw new RpcError('InvalidParams', 'Computer configuration is invalid', {
         issues: read.issues,
       })
-    if (params.computer_id !== read.config.computer_id)
-      throw new RpcError('InvalidParams', 'computer_id does not match this Daemon')
-    return { ok: true, computer_id: read.config.computer_id }
+    if (params.computerId !== read.config.computerId)
+      throw new RpcError('InvalidParams', 'computerId does not match this Daemon')
+    return { ok: true, computerId: read.config.computerId }
   }
 }

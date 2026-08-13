@@ -13,11 +13,11 @@ export class DaemonClientError extends Error {
     super(message)
   }
 }
-const healthResponse = z.object({ ok: z.literal(true), computer_id: z.string() }).strict()
+const healthResponse = z.object({ ok: z.literal(true), computerId: z.string() }).strict()
 const ensureResponse = z.discriminatedUnion('status', [
-  z.object({ status: z.literal('accepted'), last_status: z.literal('preparing') }).strict(),
+  z.object({ status: z.literal('accepted'), lastStatus: z.literal('preparing') }).strict(),
   z
-    .object({ status: z.literal('already_exists'), last_status: z.enum(['idle', 'turn_running']) })
+    .object({ status: z.literal('already_exists'), lastStatus: z.enum(['idle', 'turn_running']) })
     .strict(),
 ])
 const stopResponse = z.object({ status: z.enum(['stopped', 'already_stopped']) }).strict(),
@@ -34,40 +34,33 @@ export class DaemonClient {
     this.fetcher = options.fetch ?? fetch
   }
   health(e: string, c: string, r: string, signal?: AbortSignal) {
-    return this.call(e, 'computer/health', { computer_id: c }, healthResponse, r, signal)
+    return this.call(e, 'computer/health', { computerId: c }, healthResponse, r, signal)
   }
   ensure(
     e: string,
-    b: { session_id: string; task_id: string; agent_id: string },
+    b: { sessionId: string; taskId: string; agentId: string },
     r: string,
     signal?: AbortSignal,
   ) {
     return this.call(e, 'session/ensure', b, ensureResponse, r, signal)
   }
-  stop(e: string, b: { session_id: string; reason: string }, r: string, signal?: AbortSignal) {
+  stop(e: string, b: { sessionId: string; reason: string }, r: string, signal?: AbortSignal) {
     return this.call(e, 'session/stop', b, stopResponse, r, signal)
   }
   eventsAvailable(e: string, s: string, r: string, signal?: AbortSignal) {
-    return this.call(e, 'session/events-available', { session_id: s }, acceptedResponse, r, signal)
+    return this.call(e, 'session/eventsAvailable', { sessionId: s }, acceptedResponse, r, signal)
   }
   close(e: string, s: string, r: string, signal?: AbortSignal) {
-    return this.call(e, 'session/close', { session_id: s }, objectResponse, r, signal)
+    return this.call(e, 'session/close', { sessionId: s }, objectResponse, r, signal)
   }
   status(e: string, sessionIds: string[] | undefined, r: string, signal?: AbortSignal) {
     const status = z
       .object({
-        session_id: z.string(),
-        runtime_present: z.boolean(),
-        last_status: z.enum([
-          'not_running',
-          'preparing',
-          'idle',
-          'turn_running',
-          'ended',
-          'failed',
-        ]),
-        ended_at: z.number().optional(),
-        ended_reason: z.string().optional(),
+        sessionId: z.string(),
+        runtimePresent: z.boolean(),
+        lastStatus: z.enum(['not_running', 'preparing', 'idle', 'turn_running', 'ended', 'failed']),
+        endedAt: z.number().optional(),
+        endedReason: z.string().optional(),
       })
       .strict()
     return this.call(
@@ -80,7 +73,7 @@ export class DaemonClient {
     )
   }
   abandon(e: string, s: string, r: string, signal?: AbortSignal) {
-    return this.call(e, 'session/abandon', { session_id: s }, objectResponse, r, signal)
+    return this.call(e, 'session/abandon', { sessionId: s }, objectResponse, r, signal)
   }
   transient<T>(
     endpoint: string,

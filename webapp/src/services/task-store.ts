@@ -65,13 +65,13 @@ function mergeTaskEvents(current: TaskEvent[], incoming: TaskEvent[]): TaskEvent
       (candidate) =>
         'optimisticStatus' in candidate &&
         candidate.optimisticStatus === 'pending' &&
-        candidate.author_type === event.author_type &&
-        candidate.task_id === event.task_id,
+        candidate.authorType === event.authorType &&
+        candidate.taskId === event.taskId,
     )
     if (optimisticIndex >= 0) merged[optimisticIndex] = event
     else merged.push(event)
   }
-  return merged.sort((a, b) => a.created_at - b.created_at || a.id - b.id)
+  return merged.sort((a, b) => a.createdAt - b.createdAt || a.id - b.id)
 }
 
 const taskMutationQueues = new Map<string, Promise<void>>()
@@ -170,8 +170,8 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       let afterEventId = 0
       while (afterEventId < (config.lastEventId ?? 0)) {
         const page = await client.task.getEvents({
-          task_id: taskId,
-          after_event_id: afterEventId,
+          taskId: taskId,
+          afterEventId: afterEventId,
         })
         if (page.length === 0) {
           throw new Error(
@@ -209,7 +209,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
 
   applyEvent: (event) => {
     set((state) => {
-      const taskId = event.task_id
+      const taskId = event.taskId
       const task = state.tasks[taskId]
       if (!task) return state
 
@@ -229,8 +229,8 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
           (e) =>
             'optimisticStatus' in e &&
             e.optimisticStatus === 'pending' &&
-            e.author_type === event.author_type &&
-            e.task_id === event.task_id,
+            e.authorType === event.authorType &&
+            e.taskId === event.taskId,
         )
         if (optimisticIdx >= 0) {
           eventLog[optimisticIdx] = event
@@ -251,17 +251,17 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     const client = getClient()
     if (!client) throw new Error('未连接 Server')
     const params: CreateTaskParams = {
-      repo_id: data.repoId,
+      repoId: data.repoId,
       title: data.title,
       description: data.description,
-      author_id: 'boss',
-      author_type: 'human',
+      authorId: 'boss',
+      authorType: 'human',
     }
     if (data.isRecurring) {
-      params.is_recurring = true
-      params.recurrence_rule = data.recurrenceRule ?? null
+      params.isRecurring = true
+      params.recurrenceRule = data.recurrenceRule ?? null
       params.dtstart = data.dtstart ?? null
-      params.recurring_agent_ids = data.recurringAgentIds ?? []
+      params.recurringAgentIds = data.recurringAgentIds ?? []
     }
     const res = await executeCentralMutation({
       mutate: () => client.task.create(params),
@@ -290,11 +290,11 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
   recordPullRequestState: (identity, state, lastRefreshedAt) => {
     set((current) => {
       const key = pullRequestProjectionKey(identity)
-      if (current.pullRequestStates[key]?.last_refreshed_at > lastRefreshedAt) return current
+      if (current.pullRequestStates[key]?.lastRefreshedAt > lastRefreshedAt) return current
       return {
         pullRequestStates: {
           ...current.pullRequestStates,
-          [key]: { state, last_refreshed_at: lastRefreshedAt },
+          [key]: { state, lastRefreshedAt: lastRefreshedAt },
         },
       }
     })
@@ -309,12 +309,12 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
           id,
           title: updates.title,
           description: updates.description,
-          is_recurring: updates.isRecurring,
-          recurrence_rule: updates.recurrenceRule,
+          isRecurring: updates.isRecurring,
+          recurrenceRule: updates.recurrenceRule,
           dtstart: updates.dtstart,
-          recurring_agent_ids: updates.recurringAgentIds,
-          author_id: 'boss',
-          author_type: 'human',
+          recurringAgentIds: updates.recurringAgentIds,
+          authorId: 'boss',
+          authorType: 'human',
         }),
       reconcile: () => get().loadTask(id),
     })
@@ -329,8 +329,8 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
         client.task.updateAutoFollowUp({
           id,
           enabled,
-          author_id: 'boss',
-          author_type: 'human',
+          authorId: 'boss',
+          authorType: 'human',
         }),
       reconcile: () => get().loadTask(id),
     })
@@ -341,7 +341,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     const client = getClient()
     if (!client) throw new Error('未连接 Server')
     const res = await executeCentralMutation({
-      mutate: () => client.task.trigger({ id: taskId, author_id: 'boss', author_type: 'human' }),
+      mutate: () => client.task.trigger({ id: taskId, authorId: 'boss', authorType: 'human' }),
       reconcile: () => get().loadTask(taskId),
     })
     const config = fromApi(res)
@@ -356,9 +356,9 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       mutate: () =>
         client.task.copy({
           id,
-          target_repo_id: targetRepoId,
-          author_id: 'boss',
-          author_type: 'human',
+          target_repoId: targetRepoId,
+          authorId: 'boss',
+          authorType: 'human',
         }),
       reconcile: () => get().fetchTasks(),
     })
@@ -371,7 +371,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     const client = getClient()
     if (!client) throw new Error('未连接 Server')
     const res = await executeCentralMutation({
-      mutate: () => client.task.close({ id, author_id: 'boss', author_type: 'human', permanent }),
+      mutate: () => client.task.close({ id, authorId: 'boss', authorType: 'human', permanent }),
       reconcile: () => get().loadTask(id),
     })
     set((state) => ({ tasks: { ...state.tasks, [id]: fromApi(res) } }))
@@ -381,7 +381,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     const client = getClient()
     if (!client) throw new Error('未连接 Server')
     const res = await executeCentralMutation({
-      mutate: () => client.task.reopen({ id, author_id: 'boss', author_type: 'human' }),
+      mutate: () => client.task.reopen({ id, authorId: 'boss', authorType: 'human' }),
       reconcile: () => get().loadTask(id),
     })
     set((state) => ({ tasks: { ...state.tasks, [id]: fromApi(res) } }))
@@ -391,14 +391,14 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     const client = getClient()
     if (!client) throw new Error('未连接 Server')
     const changes = [
-      ...(add ?? []).map((agent_id) => ({ action: 'assign_agent' as const, agent_id })),
-      ...(pause ?? []).map((agent_id) => ({ action: 'pause_agent' as const, agent_id })),
-      ...(remove ?? []).map((agent_id) => ({ action: 'remove_agent' as const, agent_id })),
+      ...(add ?? []).map((agentId) => ({ action: 'assign_agent' as const, agentId })),
+      ...(pause ?? []).map((agentId) => ({ action: 'pause_agent' as const, agentId })),
+      ...(remove ?? []).map((agentId) => ({ action: 'remove_agent' as const, agentId })),
     ]
     assertTaskAgentChangesAllowed(id, changes)
     const res = await executeCentralMutation({
       mutate: () =>
-        client.task.updateAgents({ id, changes, author_id: 'boss', author_type: 'human' }),
+        client.task.updateAgents({ id, changes, authorId: 'boss', authorType: 'human' }),
       reconcile: () => get().loadTask(id),
     })
     set((state) => ({ tasks: { ...state.tasks, [id]: fromApi(res) } }))
@@ -411,11 +411,11 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
         return
       const client = getClient()
       if (!client) throw new Error('未连接 Server')
-      const changes = [{ action: 'assign_role' as const, role, to_agent_id: agentId }]
+      const changes = [{ action: 'assign_role' as const, role, to_agentId: agentId }]
       assertTaskAgentChangesAllowed(id, changes)
       const res = await executeCentralMutation({
         mutate: () =>
-          client.task.updateAgents({ id, changes, author_id: 'boss', author_type: 'human' }),
+          client.task.updateAgents({ id, changes, authorId: 'boss', authorType: 'human' }),
         reconcile: () => get().loadTask(id),
       })
       applyTaskResponseIfFresh(set, id, res)
@@ -425,11 +425,11 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     enqueueTaskMutation(id, async () => {
       const client = getClient()
       if (!client) throw new Error('未连接 Server')
-      const changes = [{ action: 'pause_agent' as const, agent_id: agentId }]
+      const changes = [{ action: 'pause_agent' as const, agentId: agentId }]
       assertTaskAgentChangesAllowed(id, changes)
       const res = await executeCentralMutation({
         mutate: () =>
-          client.task.updateAgents({ id, changes, author_id: 'boss', author_type: 'human' }),
+          client.task.updateAgents({ id, changes, authorId: 'boss', authorType: 'human' }),
         reconcile: () => get().loadTask(id),
       })
       applyTaskResponseIfFresh(set, id, res)
@@ -439,11 +439,11 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     enqueueTaskMutation(id, async () => {
       const client = getClient()
       if (!client) throw new Error('未连接 Server')
-      const changes = [{ action: 'resume_agent' as const, agent_id: agentId }]
+      const changes = [{ action: 'resume_agent' as const, agentId: agentId }]
       assertTaskAgentChangesAllowed(id, changes)
       const res = await executeCentralMutation({
         mutate: () =>
-          client.task.updateAgents({ id, changes, author_id: 'boss', author_type: 'human' }),
+          client.task.updateAgents({ id, changes, authorId: 'boss', authorType: 'human' }),
         reconcile: () => get().loadTask(id),
       })
       applyTaskResponseIfFresh(set, id, res)

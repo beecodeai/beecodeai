@@ -14,7 +14,7 @@ import { daemonApiCall, output, withErrorHandling } from '../shared'
 // ── 列定义 ──────────────────────────────────────────────────────────────────
 
 export const SESSION_RESOURCE_COLUMNS = [
-  { header: 'SESSION ID', key: 'session_id' },
+  { header: 'SESSION ID', key: 'sessionId' },
   { header: 'AGENT', key: 'agent' },
   { header: 'TASK', key: 'task' },
   { header: '隔离', key: 'isolation' },
@@ -78,9 +78,9 @@ export function humanizeDaemonResource(data: DaemonResourceOut): void {
   if (data.sessions.length > 0) {
     console.log('\nSession 资源:')
     const rows = data.sessions.map((s) => ({
-      session_id: truncate(s.session_id, 16),
-      agent: s.agent_display_name ?? s.agent_id,
-      task: truncate(s.task_title ?? s.task_id, 16),
+      sessionId: truncate(s.sessionId, 16),
+      agent: s.agent_displayName ?? s.agentId,
+      task: truncate(s.task_title ?? s.taskId, 16),
       isolation: s.isolation,
       cpu: `${s.cpu.cores.toFixed(1)}/${s.cpu.quota_cores.toFixed(1)}核`,
       memory: `${formatMemBytes(s.memory.current_bytes)}/${formatMemBytes(s.memory.max_bytes)}${s.memory.oom_killed ? ' OOM' : ''}`,
@@ -99,9 +99,9 @@ export function humanizeDaemonResource(data: DaemonResourceOut): void {
   }
 
   // Heavy workloads
-  if (data.heavy_workloads.length > 0) {
+  if (data.heavyWorkloads.length > 0) {
     console.log('\nHeavy Workloads:')
-    const rows = data.heavy_workloads.map((w) => ({
+    const rows = data.heavyWorkloads.map((w) => ({
       name: w.name,
       alive: w.alive ? '是' : '否',
       memory: `${formatMemBytes(w.memory.current_bytes)}/${formatMemBytes(w.memory.max_bytes)}`,
@@ -121,7 +121,7 @@ export function registerDaemonResourceCommand(daemon: Command): void {
     .description('查看 daemon 资源状态（CPU/内存/IO/PIDs/熔断）')
     .action(
       withErrorHandling(async () => {
-        const result = await daemonApiCall('daemon/runtime/resource', { include_btrfs: true })
+        const result = await daemonApiCall('daemon/runtime/resource', { includeBtrfs: true })
         output(result, (data) => {
           humanizeDaemonResource(data as DaemonResourceOut)
         })

@@ -32,17 +32,17 @@ export const UsageReportSchema = z.object({
   sources: z.array(UsageSourceReportSchema),
   task_usage: z.array(
     TokenUsageSchema.extend({
-      task_id: z.string(),
+      taskId: z.string(),
       task_title: z.string(),
-      agent_id: z.string(),
-      agent_display_name: z.string(),
-      runtime_type: z.string(),
+      agentId: z.string(),
+      agent_displayName: z.string(),
+      runtimeType: z.string(),
       session_count: z.number().int().nonnegative(),
     }),
   ),
   attribution: z.object({
-    matched_sessions: z.number().int().nonnegative(),
-    total_sessions: z.number().int().nonnegative(),
+    matchedSessions: z.number().int().nonnegative(),
+    totalSessions: z.number().int().nonnegative(),
     matched_tokens: z.number().nonnegative(),
     total_session_tokens: z.number().nonnegative(),
     session_token_coverage: z.number().min(0).max(1).nullable(),

@@ -4,53 +4,50 @@ import { sessionAuthority } from './daemon-authority.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 
 function credentialIds(db: ReturnType<typeof sql>, a: ReturnType<typeof sessionAuthority>) {
-  const ids = new Set([
-    ...stringArray(a.task.credential_ids),
-    ...stringArray(a.repo.credential_ids),
-  ])
-  for (const id of stringArray(a.task.referenced_repo_ids)) {
-    const r = db.prepare('SELECT credential_ids FROM repos WHERE id=?').get(id) as
-      | { credential_ids: string }
+  const ids = new Set([...stringArray(a.task.credentialIds), ...stringArray(a.repo.credentialIds)])
+  for (const id of stringArray(a.task.referencedRepoIds)) {
+    const r = db.prepare('SELECT credentialIds FROM repos WHERE id=?').get(id) as
+      | { credentialIds: string }
       | undefined
     if (!r) throw new RpcError('InternalError', 'Referenced repo is missing')
-    for (const c of stringArray(r.credential_ids)) ids.add(c)
+    for (const c of stringArray(r.credentialIds)) ids.add(c)
   }
   return [...ids]
 }
 const catchUp: RpcHandler = async (ctx, raw) => {
   const p = parse(
       strict({
-        session_id: z.string(),
-        after_event_id: z.number().int().min(0),
+        sessionId: z.string(),
+        afterEventId: z.number().int().min(0),
         limit: z.number().int().min(1).max(500),
       }),
       raw,
     ),
     db = sql(ctx),
-    a = sessionAuthority(db, p.session_id)
+    a = sessionAuthority(db, p.sessionId)
   return db.transaction(() => {
     const watermark = Number(
         (
-          db.prepare('SELECT last_event_id FROM tasks WHERE id=?').get(a.task.id) as {
-            last_event_id: number | null
+          db.prepare('SELECT lastEventId FROM tasks WHERE id=?').get(a.task.id) as {
+            lastEventId: number | null
           }
-        ).last_event_id ?? 0,
+        ).lastEventId ?? 0,
       ),
       rows = db
-        .prepare('SELECT * FROM task_events WHERE task_id=? AND id>? AND id<=? ORDER BY id LIMIT ?')
-        .all(a.task.id, p.after_event_id, watermark, p.limit + 1) as Record<string, unknown>[]
+        .prepare('SELECT * FROM taskEvents WHERE taskId=? AND id>? AND id<=? ORDER BY id LIMIT ?')
+        .all(a.task.id, p.afterEventId, watermark, p.limit + 1) as Record<string, unknown>[]
     return {
       events: rows.slice(0, p.limit).map((r) => ({ ...r, payload: JSON.parse(String(r.payload)) })),
-      read_through_event_id: watermark,
-      has_more: rows.length > p.limit,
+      readThroughEventId: watermark,
+      hasMore: rows.length > p.limit,
     }
   })()
 }
 const context: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ session_id: z.string() }), raw),
+  const p = parse(strict({ sessionId: z.string() }), raw),
     db = sql(ctx),
-    a = sessionAuthority(db, p.session_id),
-    refs = stringArray(a.task.referenced_repo_ids).map((id) => {
+    a = sessionAuthority(db, p.sessionId),
+    refs = stringArray(a.task.referencedRepoIds).map((id) => {
       const r = db.prepare('SELECT * FROM repos WHERE id=?').get(id)
       if (!r) throw new RpcError('InternalError', 'Referenced repo is missing')
       return r
@@ -58,43 +55,43 @@ const context: RpcHandler = async (ctx, raw) => {
   return {
     session: {
       id: a.session.id,
-      task_id: a.session.task_id,
-      agent_id: a.session.agent_id,
-      computer_id: a.session.computer_id,
-      desired_state: a.session.desired_state,
-      desired_reason: a.session.desired_reason,
+      taskId: a.session.taskId,
+      agentId: a.session.agentId,
+      computerId: a.session.computerId,
+      desiredState: a.session.desiredState,
+      desiredReason: a.session.desiredReason,
     },
     agent: {
       id: a.agent.id,
-      display_name: a.agent.display_name,
+      displayName: a.agent.displayName,
       description: a.agent.description,
-      runtime_type: a.agent.runtime_type,
-      builtin_model: a.agent.builtin_model,
-      provider_id: a.agent.provider_id,
+      runtimeType: a.agent.runtimeType,
+      builtinModel: a.agent.builtinModel,
+      providerId: a.agent.providerId,
       message_delivery_script: a.agent.message_delivery_script,
     },
     task: taskRow(a.task),
-    repo: { ...a.repo, credential_ids: stringArray(a.repo.credential_ids) },
+    repo: { ...a.repo, credentialIds: stringArray(a.repo.credentialIds) },
     referenced_repos: refs.map((r) => ({
       ...r,
-      credential_ids: stringArray((r as Record<string, unknown>).credential_ids),
+      credentialIds: stringArray((r as Record<string, unknown>).credentialIds),
     })),
     agent_memory: db
       .prepare(
-        'SELECT id,content,maintained_by FROM agent_memories WHERE agent_id=? AND deleted_at IS NULL ORDER BY id',
+        'SELECT id,content,maintainedBy FROM agentMemories WHERE agentId=? AND deletedAt IS NULL ORDER BY id',
       )
       .all(a.agent.id),
-    provider_id: a.agent.provider_id,
-    credential_ids: credentialIds(db, a),
+    providerId: a.agent.providerId,
+    credentialIds: credentialIds(db, a),
   }
 }
 const credential: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ session_id: z.string(), credential_id: z.string() }), raw),
+  const p = parse(strict({ sessionId: z.string(), credentialId: z.string() }), raw),
     db = sql(ctx),
-    a = sessionAuthority(db, p.session_id)
-  if (!credentialIds(db, a).includes(p.credential_id))
+    a = sessionAuthority(db, p.sessionId)
+  if (!credentialIds(db, a).includes(p.credentialId))
     throw new RpcError('PermissionDenied', 'Credential is not referenced')
-  const c = db.prepare('SELECT * FROM credentials WHERE id=?').get(p.credential_id) as
+  const c = db.prepare('SELECT * FROM credentials WHERE id=?').get(p.credentialId) as
     | Record<string, unknown>
     | undefined
   if (!c) throw new RpcError('ObjectNotFound', 'Credential not found')
@@ -102,26 +99,26 @@ const credential: RpcHandler = async (ctx, raw) => {
     ...c,
     files: db
       .prepare(
-        'SELECT name,content,content_encoding,size_bytes FROM credential_files WHERE credential_id=? ORDER BY name',
+        'SELECT name,content,contentEncoding,sizeBytes FROM credentialFiles WHERE credentialId=? ORDER BY name',
       )
-      .all(p.credential_id),
+      .all(p.credentialId),
   }
 }
 const provider: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ session_id: z.string(), provider_id: z.string() }), raw),
+  const p = parse(strict({ sessionId: z.string(), providerId: z.string() }), raw),
     db = sql(ctx),
-    a = sessionAuthority(db, p.session_id)
-  if (a.agent.provider_id !== p.provider_id)
+    a = sessionAuthority(db, p.sessionId)
+  if (a.agent.providerId !== p.providerId)
     throw new RpcError('PermissionDenied', 'Provider is not assigned')
-  const r = db.prepare('SELECT * FROM model_providers WHERE id=?').get(p.provider_id) as
+  const r = db.prepare('SELECT * FROM modelProviders WHERE id=?').get(p.providerId) as
     | Record<string, unknown>
     | undefined
   if (!r) throw new RpcError('ObjectNotFound', 'Provider not found')
   return { ...r, env: JSON.parse(String(r.env)) }
 }
 export function registerDaemonContextRoutes(r: Register) {
-  r('daemon/session/task-events-catch-up', catchUp)
-  r('daemon/execution-context/get', context)
+  r('daemon/session/taskEventsCatchUp', catchUp)
+  r('daemon/executionContext/get', context)
   r('daemon/credential/materialize', credential)
   r('daemon/provider/materialize', provider)
 }

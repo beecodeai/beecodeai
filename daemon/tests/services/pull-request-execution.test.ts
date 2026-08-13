@@ -6,13 +6,13 @@ const snapshot = {
   title: 'PR',
   state: 'open' as const,
   author: 'dev',
-  is_draft: false,
+  isDraft: false,
   head: { label: 'feature', sha: 'abc' },
   base: { label: 'main' },
-  updated_at: 1,
+  updatedAt: 1,
   mergeable: true,
-  merge_state: 'mergeable' as const,
-  merge_conditions: [],
+  mergeState: 'mergeable' as const,
+  mergeConditions: [],
 }
 
 describe('pull request execution operations', () => {
@@ -55,7 +55,7 @@ describe('pull request execution operations', () => {
       ...snapshot,
       state: 'merged' as const,
       mergeable: false,
-      merge_state: 'terminal' as const,
+      mergeState: 'terminal' as const,
     }
     const adapter = {
       platform: 'github' as const,
@@ -78,7 +78,7 @@ describe('pull request execution operations', () => {
       operations.merge('session-1', 'https://github.com/acme/repo/pull/7'),
     ).resolves.toEqual({
       outcome: 'merged',
-      cli_succeeded: true,
+      cliSucceeded: true,
       cli_failure_reason: null,
       snapshot: merged,
       diagnostic: null,

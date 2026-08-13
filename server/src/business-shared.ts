@@ -24,8 +24,8 @@ export function getRow(
 }
 export function objectNotFound(type: string, id: string | number): never {
   throw new RpcError('ObjectNotFound', `${type} not found`, {
-    object_type: type,
-    object_id: String(id),
+    objectType: type,
+    objectId: String(id),
   })
 }
 export const stamp = () => Date.now()
@@ -40,23 +40,23 @@ export function stringArray(value: unknown): string[] {
 export function taskRow(row: Record<string, unknown>) {
   return {
     ...row,
-    agent_ids: stringArray(row.agent_ids),
-    paused_agent_ids: stringArray(row.paused_agent_ids),
-    related_ids: stringArray(row.related_ids),
-    recurring_agent_ids: stringArray(row.recurring_agent_ids),
-    credential_ids: stringArray(row.credential_ids),
-    referenced_repo_ids: stringArray(row.referenced_repo_ids),
-    is_recurring: Boolean(row.is_recurring),
-    privileged_mode: Boolean(row.privileged_mode),
-    auto_follow_up_enabled: Boolean(row.auto_follow_up_enabled),
+    agentIds: stringArray(row.agentIds),
+    pausedAgentIds: stringArray(row.pausedAgentIds),
+    relatedIds: stringArray(row.relatedIds),
+    recurringAgentIds: stringArray(row.recurringAgentIds),
+    credentialIds: stringArray(row.credentialIds),
+    referencedRepoIds: stringArray(row.referencedRepoIds),
+    isRecurring: Boolean(row.isRecurring),
+    privilegedMode: Boolean(row.privilegedMode),
+    autoFollowUpEnabled: Boolean(row.autoFollowUpEnabled),
   }
 }
 export function assertComputer(db: Database.Database, computerId: string) {
   const computer = getRow(db, 'computers', computerId)
   if (!computer)
-    throw new RpcError('ComputerNotFound', 'Computer not found', { computer_id: computerId })
-  if (computer.deleted_at !== null)
-    throw new RpcError('ComputerDeleted', 'Computer is deleted', { computer_id: computerId })
+    throw new RpcError('ComputerNotFound', 'Computer not found', { computerId: computerId })
+  if (computer.deletedAt !== null)
+    throw new RpcError('ComputerDeleted', 'Computer is deleted', { computerId: computerId })
   return computer
 }
 export type Register = (method: string, handler: RpcHandler) => void

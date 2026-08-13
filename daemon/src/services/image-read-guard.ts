@@ -4,13 +4,13 @@
  * 纯文本模型（Mimo v2.5 Pro、DeepSeek 全系列等）不支持视觉理解。
  * 通过 Read 工具读取图片会被运行时转成 image_url 写进对话历史，
  * 而文本模型接口只接受 text，导致 HTTP 400 且历史被污染、会话持续失败。
- * 此 Hook 在主线程（agent_id 为空）调用 Read 图片时提前拦截，从源头阻止污染。
+ * 此 Hook 在主线程（agentId 为空）调用 Read 图片时提前拦截，从源头阻止污染。
  *
  * 子 agent（如委托了 haiku 档的子 agent）的 Read 调用不受影响。
  *
  * 设计依据：
  * - SDK 的 Hook input 没有 model 字段（sdk.d.ts BaseHookInput 确认）
- * - agent_id 在子 agent 中存在，主线程为 undefined（sdk.d.ts JSDoc 确认）
+ * - agentId 在子 agent 中存在，主线程为 undefined（sdk.d.ts JSDoc 确认）
  * - 模型信息通过 provider.env 传入（daemon doOpen 中获取）
  *
  * 相关任务：beecodeai_36、beecodeai_169
@@ -106,13 +106,13 @@ export function createImageReadGuardHook(providerEnv: Record<string, string>): H
     // Gate 2: Read 工具？不拦截
     if (hookInput.tool_name !== 'Read') return {}
 
-    // Gate 3: 主线程？（agent_id 为 undefined = 主线程，有值 = 子 agent）
+    // Gate 3: 主线程？（agentId 为 undefined = 主线程，有值 = 子 agent）
     // 子 agent 可能用了 haiku 档（支持视觉），放行
     //
-    // 注意：CodeBuddy SDK 的 PreToolUseHookInput 类型声明缺 agent_id，
+    // 注意：CodeBuddy SDK 的 PreToolUseHookInput 类型声明缺 agentId，
     // 但运行时 CLI 确实发送（CLI changelog + 源码确认）。使用双重 cast
-    // 绕过类型声明缺口；Claude SDK 有 agent_id 声明，获取逻辑等价。
-    if ((input as unknown as Record<string, unknown>).agent_id) return {}
+    // 绕过类型声明缺口；Claude SDK 有 agentId 声明，获取逻辑等价。
+    if ((input as unknown as Record<string, unknown>).agentId) return {}
 
     // Gate 4: 提取 file_path
     const toolInput = hookInput.tool_input as Record<string, unknown> | undefined

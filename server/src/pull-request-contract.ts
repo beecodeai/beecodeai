@@ -12,30 +12,30 @@ const snapshotBase = strict({
   title: z.string().min(1),
   state: z.enum(['open', 'closed', 'merged']),
   author: z.string().nullable(),
-  is_draft: z.boolean(),
+  isDraft: z.boolean(),
   head: strict({ label: z.string().min(1), sha: z.string().min(1) }),
   base: strict({ label: z.string().min(1) }),
-  updated_at: z.number().int(),
+  updatedAt: z.number().int(),
   mergeable: z.boolean(),
-  merge_state: z.enum(['mergeable', 'checking', 'blocked', 'conflict', 'unknown', 'terminal']),
-  merge_conditions: z.array(mergeCondition),
+  mergeState: z.enum(['mergeable', 'checking', 'blocked', 'conflict', 'unknown', 'terminal']),
+  mergeConditions: z.array(mergeCondition),
 })
 export const pullRequestSnapshot = snapshotBase.superRefine((s, ctx) => {
-  if (s.mergeable !== (s.state === 'open' && s.merge_state === 'mergeable'))
+  if (s.mergeable !== (s.state === 'open' && s.mergeState === 'mergeable'))
     ctx.addIssue({ code: 'custom', path: ['mergeable'], message: 'inconsistent snapshot' })
-  if (s.merge_state === 'mergeable' && s.merge_conditions.some((c) => c.level === 'blocking'))
-    ctx.addIssue({ code: 'custom', path: ['merge_conditions'], message: 'inconsistent snapshot' })
+  if (s.mergeState === 'mergeable' && s.mergeConditions.some((c) => c.level === 'blocking'))
+    ctx.addIssue({ code: 'custom', path: ['mergeConditions'], message: 'inconsistent snapshot' })
   if (
-    ['blocked', 'conflict'].includes(s.merge_state) &&
-    !s.merge_conditions.some((c) => c.level === 'blocking')
+    ['blocked', 'conflict'].includes(s.mergeState) &&
+    !s.mergeConditions.some((c) => c.level === 'blocking')
   )
-    ctx.addIssue({ code: 'custom', path: ['merge_conditions'], message: 'inconsistent snapshot' })
-  if (s.merge_state === 'terminal' && s.merge_conditions.length)
-    ctx.addIssue({ code: 'custom', path: ['merge_conditions'], message: 'inconsistent snapshot' })
+    ctx.addIssue({ code: 'custom', path: ['mergeConditions'], message: 'inconsistent snapshot' })
+  if (s.mergeState === 'terminal' && s.mergeConditions.length)
+    ctx.addIssue({ code: 'custom', path: ['mergeConditions'], message: 'inconsistent snapshot' })
 })
 export const mergeResult = strict({
   outcome: z.enum(['merged', 'not_merged']),
-  cli_succeeded: z.boolean(),
+  cliSucceeded: z.boolean(),
   cli_failure_reason: z
     .enum([
       'not_installed',

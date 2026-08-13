@@ -5,9 +5,9 @@ export interface SessionConfig {
   taskId: string
   agentId: string
   computerId: string
-  desiredState: SessionRow['desired_state']
-  desiredReason: SessionRow['desired_reason']
-  lastStatus: SessionRow['last_status']
+  desiredState: SessionRow['desiredState']
+  desiredReason: SessionRow['desiredReason']
+  lastStatus: SessionRow['lastStatus']
   lastStatusAt: number | null
   createdAt: number
   updatedAt: number
@@ -19,15 +19,15 @@ export type SessionRowResponse = SessionRow
 export function fromApi(api: SessionRowResponse): SessionConfig {
   return {
     id: api.id,
-    taskId: api.task_id,
-    agentId: api.agent_id,
-    computerId: api.computer_id,
-    desiredState: api.desired_state,
-    desiredReason: api.desired_reason,
-    lastStatus: api.last_status,
-    lastStatusAt: api.last_status_at,
-    createdAt: api.created_at,
-    updatedAt: api.updated_at,
-    desiredEndedAt: api.desired_ended_at,
+    taskId: api.taskId,
+    agentId: api.agentId,
+    computerId: api.computerId,
+    desiredState: api.desiredState,
+    desiredReason: api.desiredReason,
+    lastStatus: api.lastStatus,
+    lastStatusAt: api.lastStatusAt,
+    createdAt: api.createdAt,
+    updatedAt: api.updatedAt,
+    desiredEndedAt: api.desiredEndedAt,
   }
 }

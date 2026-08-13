@@ -38,7 +38,7 @@ describe('Btrfs metadata runway', () => {
         chunks: 26.073013305664062,
         current_chunks: 16.073013305664062,
         expandable_chunks: 10,
-        chunk_size_bytes: 1_073_741_824,
+        chunk_sizeBytes: 1_073_741_824,
         warning_chunks: 8,
         critical_chunks: 4,
       },

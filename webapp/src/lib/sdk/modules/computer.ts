@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import {
   type Computer,
   type ComputerResource,
@@ -18,31 +19,29 @@ export class ComputerModule {
   constructor(http: HttpClient) {
     this.http = http
   }
-  async create(params: { display_name: string }): Promise<CreateComputerResult> {
+  async create(params: { displayName: string }): Promise<CreateComputerResult> {
     return CreateComputerResultSchema.parse(await this.http.post('computer/create', params))
   }
   async list(_params: Record<string, never> = {}): Promise<Computer[]> {
-    return ComputerSchema.array().parse(await this.http.post('computer/list'))
+    return z.object({ items: ComputerSchema.array() }).parse(await this.http.post('computer/list'))
+      .items
   }
   async get(params: { id: string }): Promise<Computer> {
     return ComputerSchema.parse(await this.http.post('computer/get', params))
   }
-  async rename(params: { id: string; display_name: string }): Promise<Computer> {
+  async rename(params: { id: string; displayName: string }): Promise<Computer> {
     return ComputerSchema.parse(await this.http.post('computer/rename', params))
   }
   async delete(params: { id: string }): Promise<{ deleted: true }> {
     return DeleteComputerResultSchema.parse(await this.http.post('computer/delete', params))
   }
-  async status(params: { computer_id: string }): Promise<ComputerStatus> {
+  async status(params: { computerId: string }): Promise<ComputerStatus> {
     return ComputerStatusSchema.parse(await this.http.post('computer/status', params))
   }
-  async resource(params: {
-    computer_id: string
-    include_btrfs: boolean
-  }): Promise<ComputerResource> {
+  async resource(params: { computerId: string; includeBtrfs: boolean }): Promise<ComputerResource> {
     return ComputerResourceSchema.parse(await this.http.post('computer/resource', params))
   }
-  async runtime_info(params: { computer_id: string }): Promise<ComputerRuntimeInfo> {
-    return ComputerRuntimeInfoSchema.parse(await this.http.post('computer/runtime_info', params))
+  async runtime_info(params: { computerId: string }): Promise<ComputerRuntimeInfo> {
+    return ComputerRuntimeInfoSchema.parse(await this.http.post('computer/runtimeInfo', params))
   }
 }

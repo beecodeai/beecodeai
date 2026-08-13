@@ -19,8 +19,8 @@ const report: UsageReport = {
   sources: [],
   task_usage: [],
   attribution: {
-    matched_sessions: 0,
-    total_sessions: 0,
+    matchedSessions: 0,
+    totalSessions: 0,
     matched_tokens: 0,
     total_session_tokens: 0,
     session_token_coverage: null,
@@ -49,7 +49,7 @@ describe('usage store', () => {
     const next = { ...report, generated_at: 2 }
     resolve(next)
     await refresh
-    expect(generate).toHaveBeenCalledWith({ computer_id: 'computer-1', days: 14 })
+    expect(generate).toHaveBeenCalledWith({ computerId: 'computer-1', days: 14 })
     expect(useUsageStore.getState()).toMatchObject({ report: next, loading: false, days: 14 })
   })
 

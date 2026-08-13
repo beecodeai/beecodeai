@@ -92,7 +92,7 @@ describe('ChunkAggregator (v4.3)', () => {
     const a = new ChunkAggregator()
     const imgChunk: GooseSessionUpdate = {
       sessionUpdate: 'agent_message_chunk',
-      content: { type: 'image', source: { data: '...', media_type: 'image/png' } },
+      content: { type: 'image', source: { data: '...', mediaType: 'image/png' } },
     }
     a.put(imgChunk)
     // Non-text chunk not in _output (no takeReady)

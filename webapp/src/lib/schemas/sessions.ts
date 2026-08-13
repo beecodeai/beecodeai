@@ -19,27 +19,27 @@ export const SESSION_LAST_STATUS_VALUES = [
 
 export const SessionRowSchema = z.object({
   id: z.string(),
-  task_id: z.string(),
-  agent_id: z.string(),
-  computer_id: z.string(),
-  desired_state: z.enum(SESSION_DESIRED_STATE_VALUES),
-  desired_reason: z.enum(SESSION_DESIRED_REASON_VALUES).nullable(),
-  last_status: z.enum(SESSION_LAST_STATUS_VALUES).nullable(),
-  last_status_at: z.number().nullable(),
-  created_at: z.number(),
-  updated_at: z.number(),
-  desired_ended_at: z.number().nullable(),
+  taskId: z.string(),
+  agentId: z.string(),
+  computerId: z.string(),
+  desiredState: z.enum(SESSION_DESIRED_STATE_VALUES),
+  desiredReason: z.enum(SESSION_DESIRED_REASON_VALUES).nullable(),
+  lastStatus: z.enum(SESSION_LAST_STATUS_VALUES).nullable(),
+  lastStatusAt: z.number().nullable(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+  desiredEndedAt: z.number().nullable(),
 })
 
 export type SessionRow = z.infer<typeof SessionRowSchema>
-export type SessionDesiredState = SessionRow['desired_state']
-export type SessionDesiredReason = SessionRow['desired_reason']
-export type SessionLastStatus = SessionRow['last_status']
+export type SessionDesiredState = SessionRow['desiredState']
+export type SessionDesiredReason = SessionRow['desiredReason']
+export type SessionLastStatus = SessionRow['lastStatus']
 
 export const SessionMessageSchema = z.object({
   type: z.enum(['user', 'assistant', 'system']),
   uuid: z.string(),
-  session_id: z.string(),
+  sessionId: z.string(),
   message: z.unknown(),
   parent_tool_use_id: z.null(),
 })

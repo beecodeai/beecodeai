@@ -47,16 +47,16 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
       // 1. 插入乐观事件
       const counter = decrementOptimisticId()
       const key = `opt-${Date.now()}-${counter}`
-      const task = get().tasks[params.task_id]
+      const task = get().tasks[params.taskId]
       const optimisticEvent: CommentEvent | WorkflowActionEvent = params.workflow_action
         ? {
             id: counter,
-            task_id: params.task_id,
+            taskId: params.taskId,
             type: 'workflow_action',
             workflow_action: params.workflow_action,
-            author_id: params.author_id ?? 'boss',
-            author_type: params.author_type,
-            created_at: Date.now(),
+            authorId: params.authorId ?? 'boss',
+            authorType: params.authorType,
+            createdAt: Date.now(),
             old_stage: task?.workflowStage ?? 'discussing',
             new_stage: getWorkflowActionTarget(
               params.workflow_action,
@@ -68,11 +68,11 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
           }
         : {
             id: counter,
-            task_id: params.task_id,
+            taskId: params.taskId,
             type: 'comment',
-            author_id: params.author_id ?? 'boss',
-            author_type: params.author_type,
-            created_at: Date.now(),
+            authorId: params.authorId ?? 'boss',
+            authorType: params.authorType,
+            createdAt: Date.now(),
             content: params.content,
             optimisticStatus: 'pending',
             optimisticKey: key,
@@ -81,7 +81,7 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
         sending: true,
         eventLogs: {
           ...state.eventLogs,
-          [params.task_id]: [...(state.eventLogs[params.task_id] ?? []), optimisticEvent],
+          [params.taskId]: [...(state.eventLogs[params.taskId] ?? []), optimisticEvent],
         },
       }))
 
@@ -95,23 +95,23 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
           response.workflow_action
             ? {
                 id: response.id,
-                task_id: response.task_id,
+                taskId: response.taskId,
                 type: 'workflow_action',
                 workflow_action: response.workflow_action,
-                author_id: response.author_id,
-                author_type: response.author_type,
-                created_at: response.created_at,
+                authorId: response.authorId,
+                authorType: response.authorType,
+                createdAt: response.createdAt,
                 old_stage: response.old_stage as WorkflowActionEvent['old_stage'],
                 new_stage: response.new_stage as WorkflowActionEvent['new_stage'],
                 content: response.content,
               }
             : {
                 id: response.id,
-                task_id: response.task_id,
+                taskId: response.taskId,
                 type: 'comment',
-                author_id: response.author_id,
-                author_type: response.author_type,
-                created_at: response.created_at,
+                authorId: response.authorId,
+                authorType: response.authorType,
+                createdAt: response.createdAt,
                 content: response.content,
               },
         )
@@ -124,19 +124,19 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
             sending: false,
             eventLogs: {
               ...state.eventLogs,
-              [params.task_id]: (state.eventLogs[params.task_id] ?? []).filter(
+              [params.taskId]: (state.eventLogs[params.taskId] ?? []).filter(
                 (event) => !('optimisticKey' in event) || event.optimisticKey !== key,
               ),
             },
           }))
-          await get().loadTask(params.task_id)
+          await get().loadTask(params.taskId)
           return { ok: false as const, error: '操作结果未知；已读取中心状态，未自动重试' }
         }
         set((state) => {
           const eventLogs = { ...state.eventLogs }
-          const logs = eventLogs[params.task_id]
+          const logs = eventLogs[params.taskId]
           if (logs) {
-            eventLogs[params.task_id] = logs.map((ev) => {
+            eventLogs[params.taskId] = logs.map((ev) => {
               if ('optimisticKey' in ev && ev.optimisticKey === key) {
                 return { ...ev, optimisticStatus: 'failed' as const }
               }

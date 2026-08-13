@@ -146,7 +146,7 @@ export function TaskDetail() {
     return displayItems.map((item) => {
       if (item.type === 'task_description') {
         return estimateEventHeights([
-          { type: 'comment', content: item.description, author_type: 'human' },
+          { type: 'comment', content: item.description, authorType: 'human' },
         ])[0]
       }
       return estimateEventHeights([item])[0]
@@ -296,7 +296,7 @@ export function TaskDetail() {
                     <div className="px-3 py-2 comment-card-container">
                       <CommentCard
                         comment={item}
-                        agentDisplayName={item.author_id ?? undefined}
+                        agentDisplayName={item.authorId ?? undefined}
                         onMentionClick={handleMentionClick}
                         onRetry={handleRetry}
                         expanded={expandedComments.has(item.id)}
@@ -371,7 +371,7 @@ export function TaskDetail() {
           open={pullRequestLink !== null}
           onAgentAction={handleSendAndScroll}
           onSnapshotLoaded={(link, snapshot) =>
-            recordPullRequestState(link, snapshot.state, snapshot.last_refreshed_at)
+            recordPullRequestState(link, snapshot.state, snapshot.lastRefreshedAt)
           }
           onOpenChange={(open) => {
             if (!open) setPullRequestLink(null)

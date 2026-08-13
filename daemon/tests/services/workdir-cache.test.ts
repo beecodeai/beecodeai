@@ -151,14 +151,14 @@ describe('Workdir Cache integration', () => {
     ).toThrow('entries[0].outputs[0] must not escape cwd')
   })
 
-  it('does not run Workdir Cache commands without allow_init_script opt-in', async () => {
+  it('does not run Workdir Cache commands without allowInitScript opt-in', async () => {
     await cloneRepoOptimized(workdir1, repoId, repoPath, 'main', false)
 
     expect(existsSync(join(workdir1, 'pkg', 'cache-output'))).toBe(false)
     expect(existsSync(join(CACHE_DIR, 'repos', repoId, 'workdir-cache'))).toBe(false)
   })
 
-  it('uses the supplied Repo workdir_cache_json instead of the repository file', async () => {
+  it('uses the supplied Repo workdirCacheJson instead of the repository file', async () => {
     writeJson(join(repoPath, '.beecodeai', 'workdir-cache.json'), {
       version: 1,
       entries: [

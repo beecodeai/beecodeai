@@ -102,8 +102,8 @@ export function PullRequestDetailSheet({
     setError(null)
     try {
       const next = await client.pullRequest.view({
-        task_id: taskId,
-        session_id: executorSessionId,
+        taskId: taskId,
+        sessionId: executorSessionId,
         url: link.href,
       })
       hasSnapshotRef.current = true
@@ -154,10 +154,10 @@ export function PullRequestDetailSheet({
     setMergeError(null)
     try {
       const result = await client.pullRequest.merge({
-        task_id: taskId,
-        session_id: executorSessionId,
+        taskId: taskId,
+        sessionId: executorSessionId,
         url: canonicalLinkUrl(link),
-        author_type: 'human',
+        authorType: 'human',
       })
       setSnapshot(result.snapshot)
       onSnapshotLoadedRef.current?.(link, result.snapshot)
@@ -210,8 +210,8 @@ export function PullRequestDetailSheet({
                   <span className="flex min-w-0 flex-1 items-baseline gap-x-1.5">
                     <span className="shrink-0 font-semibold">{link.number}</span>
                     <span aria-hidden="true">·</span>
-                    <span className="min-w-0 truncate" title={link.repository_path}>
-                      {link.repository_path}
+                    <span className="min-w-0 truncate" title={link.repositoryPath}>
+                      {link.repositoryPath}
                     </span>
                   </span>
                 )}
@@ -259,7 +259,7 @@ export function PullRequestDetailSheet({
           actions={actions}
           kind={kind}
           warningMerge={Boolean(
-            snapshot?.merge_conditions.some(
+            snapshot?.mergeConditions.some(
               (condition) =>
                 condition.action !== 'update' &&
                 (condition.level === 'warning' || condition.level === 'pending'),

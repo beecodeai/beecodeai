@@ -9,17 +9,17 @@ import type { TaskEvent } from '../../schemas/task-events.js'
 import type { HttpClient } from '../http-transport.js'
 
 export type TaskAgentChange =
-  | { action: 'assign_agent'; agent_id: string }
-  | { action: 'pause_agent'; agent_id: string }
-  | { action: 'resume_agent'; agent_id: string }
-  | { action: 'remove_agent'; agent_id: string }
-  | { action: 'assign_role'; role: 'executor' | 'reviewer'; to_agent_id: string }
+  | { action: 'assign_agent'; agentId: string }
+  | { action: 'pause_agent'; agentId: string }
+  | { action: 'resume_agent'; agentId: string }
+  | { action: 'remove_agent'; agentId: string }
+  | { action: 'assign_role'; role: 'executor' | 'reviewer'; to_agentId: string }
 
 type TaskUpdateAgentsAuthor = {
   id: string
-  author_id: string
-  author_type: 'human' | 'agent'
-  author_task_id?: string
+  authorId: string
+  authorType: 'human' | 'agent'
+  authorTaskId?: string
 }
 
 export type TaskUpdateAgentsParams = TaskUpdateAgentsAuthor &
@@ -46,11 +46,13 @@ export class TaskModule {
   }
 
   list(params?: {
-    repo_id?: string
+    repoId?: string
     status?: 'open' | 'closed'
-    is_recurring?: boolean
+    isRecurring?: boolean
   }): Promise<TaskResponse[]> {
-    return this.#http.post('task/list', { ...params })
+    return this.#http
+      .post('task/list', { ...params })
+      .then((response) => (response as { items: any[] }).items)
   }
 
   get(params: { id: string }): Promise<TaskResponse> {
@@ -68,16 +70,16 @@ export class TaskModule {
   updateAutoFollowUp(params: {
     id: string
     enabled: boolean
-    author_id: string
-    author_type: 'human' | 'agent'
+    authorId: string
+    authorType: 'human' | 'agent'
   }): Promise<TaskResponse> {
     return this.#http.post('task/updateAutoFollowUp', { ...params })
   }
 
   close(params: {
     id: string
-    author_id: string
-    author_type: 'human' | 'agent'
+    authorId: string
+    authorType: 'human' | 'agent'
     permanent?: boolean
   }): Promise<TaskResponse> {
     return this.#http.post('task/close', { ...params })
@@ -85,8 +87,8 @@ export class TaskModule {
 
   reopen(params: {
     id: string
-    author_id: string
-    author_type: 'human' | 'agent'
+    authorId: string
+    authorType: 'human' | 'agent'
   }): Promise<TaskResponse> {
     return this.#http.post('task/reopen', { ...params })
   }
@@ -96,8 +98,8 @@ export class TaskModule {
   }
 
   getEvents(params: {
-    task_id: string
-    after_event_id?: number
+    taskId: string
+    afterEventId?: number
     limit?: number
   }): Promise<TaskEvent[]> {
     return this.#http.post('task/getEvents', { ...params })
@@ -105,17 +107,17 @@ export class TaskModule {
 
   trigger(params: {
     id: string
-    author_id: string
-    author_type: 'human' | 'agent'
+    authorId: string
+    authorType: 'human' | 'agent'
   }): Promise<TaskResponse> {
     return this.#http.post('task/trigger', { ...params })
   }
 
   copy(params: {
     id: string
-    target_repo_id: string
-    author_id: string
-    author_type: 'human' | 'agent'
+    target_repoId: string
+    authorId: string
+    authorType: 'human' | 'agent'
   }): Promise<TaskResponse> {
     return this.#http.post('task/copy', { ...params })
   }

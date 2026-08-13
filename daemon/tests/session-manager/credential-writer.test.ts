@@ -15,13 +15,11 @@ afterEach(async () =>
   Promise.all(roots.splice(0).map((path) => rm(path, { recursive: true, force: true }))),
 )
 
-const request = { session_id: 's1', task_id: 't1', agent_id: 'a1' }
+const request = { sessionId: 's1', taskId: 't1', agentId: 'a1' }
 const credential = {
-  credential_id: 'c1',
-  env_text: 'TOKEN=canary',
-  files: [
-    { name: 'key.pem', content_encoding: 'utf8' as const, content: 'private', size_bytes: 7 },
-  ],
+  credentialId: 'c1',
+  envText: 'TOKEN=canary',
+  files: [{ name: 'key.pem', contentEncoding: 'utf8' as const, content: 'private', sizeBytes: 7 }],
 }
 
 describe('SessionCredentialWriter', () => {
@@ -54,7 +52,7 @@ describe('SessionCredentialWriter', () => {
     const writer = new SessionCredentialWriter(join(base, 'materialized'))
     await expect(
       writer.materialize(
-        { ...request, session_id: '../escape' },
+        { ...request, sessionId: '../escape' },
         credential,
         new AbortController().signal,
       ),

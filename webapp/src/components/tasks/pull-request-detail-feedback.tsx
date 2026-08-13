@@ -38,7 +38,7 @@ export function MergeResultNotice({ result }: { result: PullRequestMergeResult }
   return (
     <div className={`mt-4 pt-2 text-sm ${merged ? 'text-emerald-700' : 'text-amber-800'}`}>
       <p className="font-medium">{merged ? '平台已确认合并' : '平台未确认合并'}</p>
-      <p>CLI {result.cli_succeeded ? '执行成功' : '执行失败'}</p>
+      <p>CLI {result.cliSucceeded ? '执行成功' : '执行失败'}</p>
       {mergeFailureText(result.cli_failure_reason) && (
         <p className="mt-1">{mergeFailureText(result.cli_failure_reason)}</p>
       )}

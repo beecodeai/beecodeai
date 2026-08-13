@@ -44,7 +44,7 @@ export function hasFailedRuntime(results) {
 export function buildRuntimeAcceptanceResult({ runtime, agentId, result, durationMs }) {
   return {
     runtime,
-    agent_id: agentId,
+    agentId: agentId,
     ok: result.ok === true,
     error: result.error || '',
     failure_reason: result.failure_reason || '',
@@ -56,7 +56,7 @@ export function buildRuntimeAcceptanceResult({ runtime, agentId, result, duratio
       ? result.turn_terminal_seq
       : null,
     duration_ms: durationMs,
-    task_id: result.task_id || '',
-    session_id: result.session_id || '',
+    taskId: result.taskId || '',
+    sessionId: result.sessionId || '',
   }
 }

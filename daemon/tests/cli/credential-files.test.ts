@@ -76,21 +76,21 @@ describe('loadCredentialFile', () => {
 describe('mergeFileSnapshot', () => {
   it('空现有快照时新增', () => {
     const r = mergeFileSnapshot([], [{ name: 'a.txt', content: '1', contentEncoding: 'utf8' }], [])
-    expect(r).toEqual([{ name: 'a.txt', content: '1', content_encoding: 'utf8' }])
+    expect(r).toEqual([{ name: 'a.txt', content: '1', contentEncoding: 'utf8' }])
   })
 
   it('同名文件替换为新增内容', () => {
-    const existing = [{ name: 'a.txt', content: 'old', content_encoding: 'utf8' as const }]
+    const existing = [{ name: 'a.txt', content: 'old', contentEncoding: 'utf8' as const }]
     const r = mergeFileSnapshot(
       existing,
       [{ name: 'a.txt', content: 'new', contentEncoding: 'utf8' }],
       [],
     )
-    expect(r).toEqual([{ name: 'a.txt', content: 'new', content_encoding: 'utf8' }])
+    expect(r).toEqual([{ name: 'a.txt', content: 'new', contentEncoding: 'utf8' }])
   })
 
   it('不同名文件追加', () => {
-    const existing = [{ name: 'a.txt', content: '1', content_encoding: 'utf8' as const }]
+    const existing = [{ name: 'a.txt', content: '1', contentEncoding: 'utf8' as const }]
     const r = mergeFileSnapshot(
       existing,
       [{ name: 'b.txt', content: '2', contentEncoding: 'utf8' }],
@@ -101,8 +101,8 @@ describe('mergeFileSnapshot', () => {
 
   it('删除指定文件', () => {
     const existing = [
-      { name: 'a.txt', content: '1', content_encoding: 'utf8' as const },
-      { name: 'b.txt', content: '2', content_encoding: 'utf8' as const },
+      { name: 'a.txt', content: '1', contentEncoding: 'utf8' as const },
+      { name: 'b.txt', content: '2', contentEncoding: 'utf8' as const },
     ]
     const r = mergeFileSnapshot(existing, [], ['a.txt'])
     expect(r.map((f) => f.name)).toEqual(['b.txt'])
@@ -110,8 +110,8 @@ describe('mergeFileSnapshot', () => {
 
   it('删除与新增同时生效', () => {
     const existing = [
-      { name: 'old.txt', content: '1', content_encoding: 'utf8' as const },
-      { name: 'keep.txt', content: '2', content_encoding: 'utf8' as const },
+      { name: 'old.txt', content: '1', contentEncoding: 'utf8' as const },
+      { name: 'keep.txt', content: '2', contentEncoding: 'utf8' as const },
     ]
     const r = mergeFileSnapshot(
       existing,

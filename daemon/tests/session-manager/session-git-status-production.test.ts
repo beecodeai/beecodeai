@@ -25,64 +25,64 @@ afterEach(async () => {
 
 function context(root: string, repoType: 'git' | 'local_path' = 'git') {
   return {
-    session: { id: 's1', task_id: 't1', agent_id: 'a1', computer_id: 'c1' },
+    session: { id: 's1', taskId: 't1', agentId: 'a1', computerId: 'c1' },
     agent: {
       id: 'a1',
-      computer_id: 'c1',
-      display_name: 'Agent',
+      computerId: 'c1',
+      displayName: 'Agent',
       description: '',
-      provider_id: 'p1',
-      runtime_type: 'claude',
-      builtin_model: '',
+      providerId: 'p1',
+      runtimeType: 'claude',
+      builtinModel: '',
       message_delivery_script: null,
       order: null,
-      created_at: 1,
-      updated_at: 2,
+      createdAt: 1,
+      updatedAt: 2,
     },
     task: {
       id: 't1',
       num: 1,
-      repo_id: 'r1',
+      repoId: 'r1',
       title: 'Task',
       description: '',
       status: 'open',
-      agent_ids: ['a1'],
-      paused_agent_ids: [],
-      executor_agent_id: 'a1',
-      reviewer_agent_id: null,
-      last_event_id: 0,
-      related_ids: [],
-      created_at: 1,
-      updated_at: 2,
-      closed_at: null,
-      is_recurring: false,
-      recurrence_rule: null,
+      agentIds: ['a1'],
+      pausedAgentIds: [],
+      executorAgentId: 'a1',
+      reviewerAgentId: null,
+      lastEventId: 0,
+      relatedIds: [],
+      createdAt: 1,
+      updatedAt: 2,
+      closedAt: null,
+      isRecurring: false,
+      recurrenceRule: null,
       dtstart: null,
-      last_triggered_at: null,
-      recurring_agent_ids: [],
-      next_run_at: null,
-      workflow_stage: 'developing',
-      privileged_mode: false,
-      credential_ids: [],
-      referenced_repo_ids: [],
-      auto_follow_up_enabled: false,
-      auto_follow_up_last_activity_at: null,
+      lastTriggeredAt: null,
+      recurringAgentIds: [],
+      nextRunAt: null,
+      workflowStage: 'developing',
+      privilegedMode: false,
+      credentialIds: [],
+      referencedRepoIds: [],
+      autoFollowUpEnabled: false,
+      autoFollowUpLastActivityAt: null,
     },
     repo: {
       id: 'r1',
-      repo_type: repoType,
-      computer_id: repoType === 'local_path' ? 'c1' : null,
-      git_url: repoType === 'git' ? 'https://example/repo.git' : null,
+      repoType: repoType,
+      computerId: repoType === 'local_path' ? 'c1' : null,
+      gitUrl: repoType === 'git' ? 'https://example/repo.git' : null,
       branch: repoType === 'git' ? 'main' : null,
-      local_path: repoType === 'local_path' ? join(root, 'external') : null,
+      localPath: repoType === 'local_path' ? join(root, 'external') : null,
       description: null,
       subdirectory: 'src',
-      allow_init_script: false,
-      init_sh: null,
-      workdir_cache_json: null,
-      credential_ids: [],
-      created_at: 1,
-      updated_at: 2,
+      allowInitScript: false,
+      initSh: null,
+      workdirCacheJson: null,
+      credentialIds: [],
+      createdAt: 1,
+      updatedAt: 2,
     },
     memories: [],
   }
@@ -103,16 +103,16 @@ async function start(root: string, response: object | Promise<never>, deadlineMs
   )
   const sqlite = new Database(':memory:')
   sqlite.exec(
-    'CREATE TABLE session_checkpoints (session_id TEXT PRIMARY KEY, runtime_session_id TEXT, last_consumed_event_id INTEGER NOT NULL DEFAULT 0)',
+    'CREATE TABLE sessionCheckpoints (sessionId TEXT PRIMARY KEY, runtimeSessionId TEXT, lastConsumedEventId INTEGER NOT NULL DEFAULT 0)',
   )
   const registry = new SessionRegistry({ idleTimeoutMs: 0 })
   const { manager } = createSessionComposition({
     db: drizzle(sqlite, { schema }),
     registry,
     getComputerConfig: () => ({
-      computer_id: 'c1',
+      computerId: 'c1',
       server_url: 'https://server.example',
-      listen_port: 0,
+      listenPort: 0,
     }),
     materialize: vi.fn(),
     rollback: vi.fn(),
@@ -133,10 +133,10 @@ async function start(root: string, response: object | Promise<never>, deadlineMs
 }
 
 async function post(port: number) {
-  const response = await fetch(`http://127.0.0.1:${port}/api/daemon/session/git-status`, {
+  const response = await fetch(`http://127.0.0.1:${port}/api/daemon/session/gitStatus`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ session_id: 's1' }),
+    body: JSON.stringify({ sessionId: 's1' }),
   })
   return { status: response.status, body: await response.json() }
 }
@@ -150,7 +150,7 @@ describe('production daemon Session git-status', () => {
     await exec('git', ['init', '-b', 'main'], { cwd: repo })
     await writeFile(join(repo, 'src', 'changed.txt'), 'changed')
     const { manager, port, requests } = await start(root, context(root))
-    await manager.ensure({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
+    await manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
     await manager.waitForBackground('s1')
     requests.splice(0)
 
@@ -158,10 +158,10 @@ describe('production daemon Session git-status', () => {
       status: 200,
       body: { status: 'git', isClean: false, changes: [{ path: 'src/' }] },
     })
-    expect(requests).toEqual([{ session_id: 's1', task_id: 't1', agent_id: 'a1' }])
+    expect(requests).toEqual([{ sessionId: 's1', taskId: 't1', agentId: 'a1' }])
   })
 
-  it('rejects local_path without executing Git in the external directory', async () => {
+  it('rejects localPath without executing Git in the external directory', async () => {
     const root = await mkdtemp(join(tmpdir(), 'session-git-local-'))
     dirs.push(root)
     const external = join(root, 'external')

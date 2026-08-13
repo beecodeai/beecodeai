@@ -15,8 +15,8 @@ export function mapSqliteError(error: unknown): Error {
     return new RpcError('ObjectAlreadyExists', 'Object already exists')
   if (/FOREIGN KEY constraint failed/i.test(message))
     return new RpcError('ObjectNotFound', 'Referenced object not found', {
-      object_type: 'referenced_object',
-      object_id: null,
+      objectType: 'referenced_object',
+      objectId: null,
     })
   if (/CHECK constraint failed|NOT NULL constraint failed/i.test(message))
     return new RpcError('InvalidParams', 'Canonical constraint failed')

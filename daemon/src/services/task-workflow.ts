@@ -98,16 +98,16 @@ export function isWorkflowStage(value: string): value is WorkflowStage {
 }
 
 export function getEffectiveWorkflowStage(task: {
-  workflow_stage: string | null
-  is_recurring: boolean
+  workflowStage: string | null
+  isRecurring: boolean
 }): WorkflowStage {
-  if (task.workflow_stage === null) {
-    return task.is_recurring ? 'developing' : 'discussing'
+  if (task.workflowStage === null) {
+    return task.isRecurring ? 'developing' : 'discussing'
   }
-  if (!isWorkflowStage(task.workflow_stage)) {
-    throw new Error(`未知 Workflow 阶段: ${task.workflow_stage}`)
+  if (!isWorkflowStage(task.workflowStage)) {
+    throw new Error(`未知 Workflow 阶段: ${task.workflowStage}`)
   }
-  return task.workflow_stage
+  return task.workflowStage
 }
 
 export function encodeWorkflowStage(
@@ -121,15 +121,15 @@ export function encodeWorkflowStage(
 export function planWorkflowAction(input: {
   action: WorkflowAction
   current_stage: WorkflowStage
-  author: { author_type: 'human' | 'agent'; author_id: string | null }
-  executor_agent_id: string | null
-  reviewer_agent_id: string | null
-  privileged_mode?: boolean
+  author: { authorType: 'human' | 'agent'; authorId: string | null }
+  executorAgentId: string | null
+  reviewerAgentId: string | null
+  privilegedMode?: boolean
   task_status?: string
-  active_agent_ids?: string[]
+  active_agentIds?: string[]
 }): { old_stage: WorkflowStage; new_stage: WorkflowStage } {
   if (input.action === 'enter-privileged' || input.action === 'exit-privileged') {
-    if (input.author.author_type !== 'human') {
+    if (input.author.authorType !== 'human') {
       throw new TaskWorkflowError(
         'WorkflowPermissionDenied',
         `无权执行 Workflow 动作: ${input.action}`,
@@ -139,7 +139,7 @@ export function planWorkflowAction(input: {
     if (
       input.task_status !== 'open' ||
       (entering && input.current_stage === 'done') ||
-      input.privileged_mode === entering
+      input.privilegedMode === entering
     ) {
       throw new TaskWorkflowError(
         'WorkflowInvalidTransition',
@@ -158,37 +158,37 @@ export function planWorkflowAction(input: {
   }
 
   const agentActor =
-    input.author.author_type === 'agent'
-      ? input.author.author_id === input.executor_agent_id && rule.actors.includes('executor')
+    input.author.authorType === 'agent'
+      ? input.author.authorId === input.executorAgentId && rule.actors.includes('executor')
         ? 'executor'
-        : input.author.author_id === input.reviewer_agent_id && rule.actors.includes('reviewer')
+        : input.author.authorId === input.reviewerAgentId && rule.actors.includes('reviewer')
           ? 'reviewer'
           : null
       : null
   if (
-    input.author.author_type === 'agent' &&
+    input.author.authorType === 'agent' &&
     agentActor === null &&
     rule.actors.length === 1 &&
     rule.actors[0] !== 'human'
   ) {
     const requiredActor = rule.actors[0]
     const requiredAgentId =
-      requiredActor === 'executor' ? input.executor_agent_id : input.reviewer_agent_id
+      requiredActor === 'executor' ? input.executorAgentId : input.reviewerAgentId
     if (requiredAgentId === null) {
       throw new TaskWorkflowError('WorkflowRoleMissing', `任务尚未设置 ${requiredActor}`)
     }
   }
 
   const privilegedExecutor =
-    input.author.author_type === 'agent' &&
+    input.author.authorType === 'agent' &&
     input.task_status === 'open' &&
-    input.privileged_mode === true &&
-    input.author.author_id !== null &&
-    input.author.author_id === input.executor_agent_id &&
-    (input.active_agent_ids ?? []).includes(input.author.author_id)
+    input.privilegedMode === true &&
+    input.author.authorId !== null &&
+    input.author.authorId === input.executorAgentId &&
+    (input.active_agentIds ?? []).includes(input.author.authorId)
   const allowed =
     privilegedExecutor ||
-    (input.author.author_type === 'human'
+    (input.author.authorType === 'human'
       ? rule.actors.includes('human')
       : agentActor !== null &&
         (agentActor !== 'reviewer' ||

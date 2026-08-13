@@ -400,7 +400,7 @@ export class CodexRuntimeSession extends TurnOrientedSession {
     const items = commands
       .map(({ processId, command }) => {
         const compactCommand = command.replace(/\s+/g, ' ').trim().replace(/`/g, '\\`')
-        return `- session_id: ${processId}\n  command: \`${compactCommand}\``
+        return `- sessionId: ${processId}\n  command: \`${compactCommand}\``
       })
       .join('\n\n')
 

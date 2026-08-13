@@ -54,7 +54,7 @@ test('Computer create, realtime capabilities, rename, offline and delete stay on
     '/api/computer/resource',
     '/api/computer/runtime_info',
   ]) {
-    expect(recorded.find((request) => request.path === path)?.body.computer_id).toBe('computer-1')
+    expect(recorded.find((request) => request.path === path)?.body.computerId).toBe('computer-1')
   }
   expect(
     businessRequests.every((url) =>

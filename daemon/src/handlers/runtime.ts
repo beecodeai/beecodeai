@@ -40,7 +40,7 @@ const NOT_LOGGED_IN: RuntimeListModelsResponse = {
 /**
  * 内置模型列表 TTL 缓存。
  *
- * 按 runtime_type 缓存 RuntimeListModelsResponse。内置模型列表极少变化
+ * 按 runtimeType 缓存 RuntimeListModelsResponse。内置模型列表极少变化
  * （只在 CLI 升级或订阅变更时），10 分钟 TTL 足够覆盖用户单次使用 session。
  */
 const modelListCache = new LRUCache<string, RuntimeListModelsResponse>({
@@ -55,12 +55,12 @@ export const handleRuntimeListModels: RpcHandler<
   const params = parseInbound('daemon/runtime/models', RuntimeListModelsParamsSchema, rawParams)
 
   // 不支持的 runtime → 直接返回
-  if (!BUILTIN_MODEL_RUNTIME_TYPES.has(params.runtime_type)) {
+  if (!BUILTIN_MODEL_RUNTIME_TYPES.has(params.runtimeType)) {
     return NOT_SUPPORTED
   }
 
   // TTL 缓存命中 → 直接返回
-  const cached = modelListCache.get(params.runtime_type)
+  const cached = modelListCache.get(params.runtimeType)
   if (cached) {
     return cached
   }
@@ -124,7 +124,7 @@ export const handleRuntimeListModels: RpcHandler<
       }
 
       // 成功结果写入缓存
-      modelListCache.set(params.runtime_type, result)
+      modelListCache.set(params.runtimeType, result)
 
       return result
     } finally {
@@ -161,6 +161,6 @@ export const handleRuntimeInfo: RpcHandler<Record<string, unknown>, unknown> = a
   _ctx,
   rawParams,
 ) => {
-  parseInbound('daemon/runtime/runtime-info', RuntimeInfoParamsSchema, rawParams)
-  return RuntimeInfoSchema.array().parse(await getRuntimeManager().listRuntimeInfos())
+  parseInbound('daemon/runtime/runtimeInfo', RuntimeInfoParamsSchema, rawParams)
+  return { items: RuntimeInfoSchema.array().parse(await getRuntimeManager().listRuntimeInfos()) }
 }

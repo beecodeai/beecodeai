@@ -49,8 +49,8 @@ export function SessionResourceRow({
 }) {
   const interrupted = session.breaker.state === 'interrupted'
   const noop = session.isolation === 'noop'
-  const title = session.task_title || session.task_id
-  const agentLabel = session.agent_display_name || session.agent_id
+  const title = session.task_title || session.taskId
+  const agentLabel = session.agent_displayName || session.agentId
   const cpuPct =
     session.cpu.quota_cores > 0 ? Math.min(1, session.cpu.cores / session.cpu.quota_cores) : 0
   const memPct =
@@ -71,7 +71,7 @@ export function SessionResourceRow({
           <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
             <span className="text-xs text-muted-foreground">{agentLabel}</span>
             <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
-              {getRuntimeLabel(session.runtime_type, runtimeInfos)}
+              {getRuntimeLabel(session.runtimeType, runtimeInfos)}
             </Badge>
             {interrupted && (
               <Badge variant="destructive" className="px-1.5 py-0 text-[10px]">

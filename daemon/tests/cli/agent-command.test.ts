@@ -41,7 +41,7 @@ describe('agent CLI endpoint ownership', () => {
 
     expect(serverApiCall).toHaveBeenCalledWith('agent/create', {
       id: 'external-reviewer',
-      runtime_type: 'external',
+      runtimeType: 'external',
       message_delivery_script: 'await fetch("https://example.com")',
     })
     expect(daemonApiCall).not.toHaveBeenCalled()
@@ -64,11 +64,11 @@ describe('agent CLI endpoint ownership', () => {
   })
 
   it('runs Agent self-test only through the Daemon endpoint', async () => {
-    vi.mocked(daemonApiCall).mockResolvedValue({ agent_id: 'agent-a', results: [] })
+    vi.mocked(daemonApiCall).mockResolvedValue({ agentId: 'agent-a', results: [] })
     await runAgentCommand(['self-test', '--agent-id', 'agent-a'])
     expect(daemonApiCall).toHaveBeenCalledWith('daemon/runtime/agent-self-test', {
-      session_id: 'session-a',
-      agent_id: 'agent-a',
+      sessionId: 'session-a',
+      agentId: 'agent-a',
     })
     expect(serverApiCall).not.toHaveBeenCalled()
   })

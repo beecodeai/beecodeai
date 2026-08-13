@@ -4,9 +4,9 @@
  * POST /api/credential/{action}
  *
  * 安全契约：
- * - list / create / update 返回 CredentialSummary（不含 env_text 与文件 content）
- * - get 返回 CredentialDetail（含 env_text 与所有文件 content，编辑页使用）
- * - 写接口 files 只传 name/content/content_encoding，不传 id/size_bytes
+ * - list / create / update 返回 CredentialSummary（不含 envText 与文件 content）
+ * - get 返回 CredentialDetail（含 envText 与所有文件 content，编辑页使用）
+ * - 写接口 files 只传 name/content/contentEncoding，不传 id/sizeBytes
  */
 
 import type { HttpClient } from '../http-transport.js'
@@ -14,10 +14,10 @@ import type { HttpClient } from '../http-transport.js'
 export interface CredentialFileMeta {
   id: number
   name: string
-  content_encoding: 'utf8' | 'base64'
-  size_bytes: number
-  created_at: number
-  updated_at: number
+  contentEncoding: 'utf8' | 'base64'
+  sizeBytes: number
+  createdAt: number
+  updatedAt: number
 }
 
 export interface CredentialFileDetail extends CredentialFileMeta {
@@ -31,8 +31,8 @@ export interface CredentialSummary {
   instructions: string
   env_configured: boolean
   files: CredentialFileMeta[]
-  created_at: number
-  updated_at: number
+  createdAt: number
+  updatedAt: number
 }
 
 export interface CredentialDetail {
@@ -40,16 +40,16 @@ export interface CredentialDetail {
   name: string
   description: string
   instructions: string
-  env_text: string
+  envText: string
   files: CredentialFileDetail[]
-  created_at: number
-  updated_at: number
+  createdAt: number
+  updatedAt: number
 }
 
 export interface CredentialFileWrite {
   name: string
   content: string
-  content_encoding: 'utf8' | 'base64'
+  contentEncoding: 'utf8' | 'base64'
 }
 
 export interface CreateCredentialParams {
@@ -57,7 +57,7 @@ export interface CreateCredentialParams {
   name?: string
   description?: string
   instructions?: string
-  env_text?: string
+  envText?: string
   /** undefined=无文件，[]=空，非空=完整文件快照 */
   files?: CredentialFileWrite[]
 }
@@ -67,7 +67,7 @@ export interface UpdateCredentialParams {
   name?: string
   description?: string
   instructions?: string
-  env_text?: string
+  envText?: string
   /** undefined=文件不变，[]=清空，非空=完整文件快照 */
   files?: CredentialFileWrite[]
 }
@@ -84,7 +84,9 @@ export class CredentialModule {
   }
 
   list(): Promise<CredentialSummary[]> {
-    return this.#http.post('credential/list')
+    return this.#http
+      .post('credential/list')
+      .then((response) => (response as { items: any[] }).items)
   }
 
   get(params: { id: string }): Promise<CredentialDetail> {

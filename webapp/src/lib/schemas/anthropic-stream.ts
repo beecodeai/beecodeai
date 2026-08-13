@@ -263,13 +263,13 @@ const BetaWebSearchToolResultBlockSchema = z.object({
 // 7. BetaWebFetchToolResultBlock
 const BetaBase64PDFSourceSchema = z.object({
   data: z.string(),
-  media_type: z.literal('application/pdf'),
+  mediaType: z.literal('application/pdf'),
   type: z.literal('base64'),
 })
 
 const BetaPlainTextSourceSchema = z.object({
   data: z.string(),
-  media_type: z.literal('text/plain'),
+  mediaType: z.literal('text/plain'),
   type: z.literal('text'),
 })
 
@@ -295,7 +295,7 @@ const BetaWebFetchToolResultErrorSchema = z.object({
     'url_too_long',
     'url_not_allowed',
     'url_not_accessible',
-    'unsupported_content_type',
+    'unsupported_contentType',
     'too_many_requests',
     'max_uses_exceeded',
     'unavailable',

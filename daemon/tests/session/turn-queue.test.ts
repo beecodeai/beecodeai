@@ -19,7 +19,7 @@ function makeUserMessage(text: string): SDKUserMessage {
     type: 'user',
     message: { role: 'user', content: text },
     parent_tool_use_id: null,
-    session_id: '',
+    sessionId: '',
     uuid: '00000000-0000-0000-0000-000000000000',
   } as unknown as SDKUserMessage
 }

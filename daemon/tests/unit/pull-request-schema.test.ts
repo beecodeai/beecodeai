@@ -5,13 +5,13 @@ const baseSnapshot = {
   title: 'Snapshot',
   state: 'open' as const,
   author: 'code1',
-  is_draft: false,
+  isDraft: false,
   head: { label: 'feature', sha: 'abc1234' },
   base: { label: 'main' },
-  updated_at: 1,
+  updatedAt: 1,
   mergeable: true,
-  merge_state: 'mergeable' as const,
-  merge_conditions: [] as Array<{
+  mergeState: 'mergeable' as const,
+  mergeConditions: [] as Array<{
     level: 'success' | 'pending' | 'warning' | 'blocking'
     text: string
   }>,
@@ -28,7 +28,7 @@ describe('PullRequestSnapshotSchema invariants', () => {
     expect(
       PullRequestSnapshotSchema.safeParse({
         ...baseSnapshot,
-        merge_conditions: [{ level: 'blocking', text: 'blocked' }],
+        mergeConditions: [{ level: 'blocking', text: 'blocked' }],
       }).success,
     ).toBe(false)
   })
@@ -38,7 +38,7 @@ describe('PullRequestSnapshotSchema invariants', () => {
       PullRequestSnapshotSchema.safeParse({
         ...baseSnapshot,
         mergeable: false,
-        merge_state: 'blocked',
+        mergeState: 'blocked',
       }).success,
     ).toBe(false)
   })
@@ -49,8 +49,8 @@ describe('PullRequestSnapshotSchema invariants', () => {
         ...baseSnapshot,
         state: 'merged',
         mergeable: false,
-        merge_state: 'terminal',
-        merge_conditions: [{ level: 'success', text: 'old result' }],
+        mergeState: 'terminal',
+        mergeConditions: [{ level: 'success', text: 'old result' }],
       }).success,
     ).toBe(false)
   })

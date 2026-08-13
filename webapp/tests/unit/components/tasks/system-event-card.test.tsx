@@ -9,10 +9,10 @@ import type { TaskEvent } from '@/lib/schemas/task-events'
 const timestamp = new Date(2026, 0, 2, 3, 4, 5).getTime()
 const baseEvent = {
   id: 1,
-  task_id: 'repo_1',
-  author_id: null,
-  author_type: 'system' as const,
-  created_at: timestamp,
+  taskId: 'repo_1',
+  authorId: null,
+  authorType: 'system' as const,
+  createdAt: timestamp,
 }
 
 interface RenderEventOptions {
@@ -69,7 +69,7 @@ describe('SystemEventCard', () => {
     [{ ...baseEvent, type: 'task_closed' as const }, '关闭了任务'],
     [{ ...baseEvent, type: 'task_reopened' as const }, '重新打开了任务'],
     [
-      { ...baseEvent, type: 'tasks_linked' as const, related_task_id: 'repo_2' },
+      { ...baseEvent, type: 'tasks_linked' as const, related_taskId: 'repo_2' },
       '关联了 Task #repo_2',
     ],
     [{ ...baseEvent, type: 'task_triggered' as const }, '触发了任务'],
@@ -81,7 +81,7 @@ describe('SystemEventCard', () => {
   })
 
   it.each([
-    [{ ...baseEvent, type: 'task_created' as const, title: 'Task', repo_id: 'repo' }],
+    [{ ...baseEvent, type: 'task_created' as const, title: 'Task', repoId: 'repo' }],
     [{ ...baseEvent, type: 'comment' as const, content: 'Comment' }],
   ])('does not duplicate %s events already rendered elsewhere', (event) => {
     const { container } = renderEvent(event)
@@ -152,7 +152,7 @@ describe('SystemEventCard', () => {
     const event = {
       ...baseEvent,
       type: 'agents_updated',
-      changes: [{ action: 'assign_agent', agent_id: 'alpha' }],
+      changes: [{ action: 'assign_agent', agentId: 'alpha' }],
       content: '## 分工说明\n\n- 负责前端',
     } as TaskEvent
 
@@ -191,11 +191,11 @@ describe('SystemEventCard', () => {
   })
 
   it.each([
-    [{ action: 'assign_agent' as const, agent_id: 'alpha' }, '分配了 Agent: alpha'],
+    [{ action: 'assign_agent' as const, agentId: 'alpha' }, '分配了 Agent: alpha'],
     [
       {
         action: 'pause_agent' as const,
-        agent_id: 'alpha',
+        agentId: 'alpha',
         from_status: 'active' as const,
         to_status: 'paused' as const,
       },
@@ -204,22 +204,22 @@ describe('SystemEventCard', () => {
     [
       {
         action: 'resume_agent' as const,
-        agent_id: 'alpha',
+        agentId: 'alpha',
         from_status: 'paused' as const,
         to_status: 'active' as const,
       },
       'alpha 恢复',
     ],
     [
-      { action: 'remove_agent' as const, agent_id: 'alpha', from_status: 'active' as const },
+      { action: 'remove_agent' as const, agentId: 'alpha', from_status: 'active' as const },
       '移除了 Agent: alpha',
     ],
     [
       {
         action: 'assign_role' as const,
         role: 'executor' as const,
-        from_agent_id: 'alpha',
-        to_agent_id: 'beta',
+        from_agentId: 'alpha',
+        to_agentId: 'beta',
       },
       '执行者 → beta',
     ],
@@ -227,8 +227,8 @@ describe('SystemEventCard', () => {
       {
         action: 'assign_role' as const,
         role: 'reviewer' as const,
-        from_agent_id: 'alpha',
-        to_agent_id: 'beta',
+        from_agentId: 'alpha',
+        to_agentId: 'beta',
       },
       '审查者 → beta',
     ],
@@ -236,8 +236,8 @@ describe('SystemEventCard', () => {
       {
         action: 'assign_role' as const,
         role: 'executor' as const,
-        from_agent_id: 'alpha',
-        to_agent_id: null,
+        from_agentId: 'alpha',
+        to_agentId: null,
       },
       '执行者 → 未设置',
     ],

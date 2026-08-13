@@ -18,8 +18,8 @@ const emptyReport = {
   sources: [],
   task_usage: [],
   attribution: {
-    matched_sessions: 0,
-    total_sessions: 0,
+    matchedSessions: 0,
+    totalSessions: 0,
     matched_tokens: 0,
     total_session_tokens: 0,
     session_token_coverage: null,

@@ -56,33 +56,33 @@ export type { AgentInfo, ModelInfo } from '@anthropic-ai/claude-agent-sdk'
 
 export interface AgentResponse {
   id: string
-  display_name: string
-  provider_id: string
-  builtin_model: string
+  displayName: string
+  providerId: string
+  builtinModel: string
   description: string
-  runtime_type: string
+  runtimeType: string
   message_delivery_script: string | null
   order: number | null
-  deleted_at: number | null
-  created_at: number
-  updated_at: number
+  deletedAt: number | null
+  createdAt: number
+  updatedAt: number
 }
 
 export interface CreateAgentParams {
   id: string
-  display_name?: string
-  provider_id?: string
-  builtin_model?: string
+  displayName?: string
+  providerId?: string
+  builtinModel?: string
   /** Runtime 类型，默认 'claude'。创建后不可修改 */
-  runtime_type?: string
+  runtimeType?: string
   message_delivery_script?: string | null
   order?: number | null
 }
 
 export interface UpdateAgentParams {
-  display_name?: string
-  provider_id?: string
-  builtin_model?: string
+  displayName?: string
+  providerId?: string
+  builtinModel?: string
   message_delivery_script?: string
   order?: number | null
 }

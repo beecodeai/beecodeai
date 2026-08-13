@@ -25,10 +25,10 @@ describe('task-state-machine: recurring 字段默认值', () => {
 describe('task-state-machine: task_triggered 事件', () => {
   const baseEvent = {
     id: 100,
-    task_id: 'task-1',
-    author_id: 'scheduler',
-    author_type: 'system' as const,
-    created_at: 1700000000000,
+    taskId: 'task-1',
+    authorId: 'scheduler',
+    authorType: 'system' as const,
+    createdAt: 1700000000000,
   }
 
   it('task_triggered 应更新 lastTriggeredAt', () => {
@@ -46,7 +46,7 @@ describe('task-state-machine: task_triggered 事件', () => {
     const event: TaskEvent = {
       ...baseEvent,
       type: 'task_triggered',
-      created_at: 2000,
+      createdAt: 2000,
     }
     const result = applyEvent(event, task)
     expect(result.updatedAt).toBe(2000)
@@ -86,8 +86,8 @@ describe('task-state-machine: task_triggered 事件', () => {
 
   it('多次 task_triggered 应覆盖 lastTriggeredAt', () => {
     let task = createInitialTaskConfig()
-    const event1: TaskEvent = { ...baseEvent, id: 1, type: 'task_triggered', created_at: 1000 }
-    const event2: TaskEvent = { ...baseEvent, id: 2, type: 'task_triggered', created_at: 2000 }
+    const event1: TaskEvent = { ...baseEvent, id: 1, type: 'task_triggered', createdAt: 1000 }
+    const event2: TaskEvent = { ...baseEvent, id: 2, type: 'task_triggered', createdAt: 2000 }
     task = applyEvent(event1, task)
     task = applyEvent(event2, task)
     expect(task.lastTriggeredAt).toBe(2000)
@@ -105,12 +105,12 @@ describe('task-state-machine: workflow_action 事件', () => {
     const result = applyEvent(
       {
         id: 9,
-        task_id: 'task-1',
+        taskId: 'task-1',
         type: 'workflow_action',
         workflow_action: 'accept',
-        author_id: 'boss',
-        author_type: 'human',
-        created_at: 2000,
+        authorId: 'boss',
+        authorType: 'human',
+        createdAt: 2000,
         old_stage: 'acceptance',
         new_stage: 'done',
         content: '验收结论',
@@ -130,17 +130,17 @@ describe('task-state-machine: workflow_action 事件', () => {
 describe('task-state-machine: buildTaskFromEvents 含 task_triggered', () => {
   const baseEvent = {
     id: 1,
-    task_id: 'task-1',
-    author_id: 'boss',
-    author_type: 'human' as const,
-    created_at: 1000,
+    taskId: 'task-1',
+    authorId: 'boss',
+    authorType: 'human' as const,
+    createdAt: 1000,
   }
 
   it('完整事件序列应正确构建 recurring task 状态', () => {
     const events: TaskEvent[] = [
-      { ...baseEvent, type: 'task_created', title: 'Daily Report', repo_id: 'repo-1' },
-      { ...baseEvent, id: 2, type: 'task_triggered', author_type: 'system', created_at: 2000 },
-      { ...baseEvent, id: 3, type: 'task_triggered', author_type: 'system', created_at: 3000 },
+      { ...baseEvent, type: 'task_created', title: 'Daily Report', repoId: 'repo-1' },
+      { ...baseEvent, id: 2, type: 'task_triggered', authorType: 'system', createdAt: 2000 },
+      { ...baseEvent, id: 3, type: 'task_triggered', authorType: 'system', createdAt: 3000 },
     ]
     const task = buildTaskFromEvents(events)
     expect(task.title).toBe('Daily Report')

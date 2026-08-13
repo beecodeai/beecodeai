@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { createRuntimeSelfTestOperations } from '../../src/services/runtime-self-test'
 
 const context = {
-  session: { id: 's1', task_id: 't1', agent_id: 'a1', computer_id: 'c1' },
-  agent: { id: 'a1', provider_id: 'p1' },
+  session: { id: 's1', taskId: 't1', agentId: 'a1', computerId: 'c1' },
+  agent: { id: 'a1', providerId: 'p1' },
 }
 
 describe('Daemon host Runtime self-test owner', () => {
@@ -12,7 +12,7 @@ describe('Daemon host Runtime self-test owner', () => {
     const server = {
       getExecutionContext: vi.fn(async () => context as never),
       materializeProvider: vi.fn(async () => ({
-        provider_id: 'p1',
+        providerId: 'p1',
         env: { OPENAI_API_KEY: secret },
       })),
     }
@@ -23,7 +23,7 @@ describe('Daemon host Runtime self-test owner', () => {
     const operations = createRuntimeSelfTestOperations({ server: () => server, testProvider })
 
     await expect(operations.providerSelfTest('s1', 'p1')).resolves.toEqual({ results: [] })
-    expect(server.getExecutionContext).toHaveBeenCalledWith({ session_id: 's1' })
+    expect(server.getExecutionContext).toHaveBeenCalledWith({ sessionId: 's1' })
     expect(server.materializeProvider).toHaveBeenCalledWith('s1', 'p1')
     expect(testProvider).toHaveBeenCalledWith({ OPENAI_API_KEY: secret })
   })
@@ -42,7 +42,7 @@ describe('Daemon host Runtime self-test owner', () => {
   it('derives the Agent provider only from the validated Session relationship', async () => {
     const server = {
       getExecutionContext: vi.fn(async () => context as never),
-      materializeProvider: vi.fn(async () => ({ provider_id: 'p1', env: {} })),
+      materializeProvider: vi.fn(async () => ({ providerId: 'p1', env: {} })),
     }
     const operations = createRuntimeSelfTestOperations({
       server: () => server,
@@ -50,10 +50,10 @@ describe('Daemon host Runtime self-test owner', () => {
     })
 
     await expect(operations.agentSelfTest('s1', 'a1')).resolves.toEqual({
-      agent_id: 'a1',
+      agentId: 'a1',
       results: [],
     })
-    expect(server.getExecutionContext).toHaveBeenCalledWith({ session_id: 's1', agent_id: 'a1' })
+    expect(server.getExecutionContext).toHaveBeenCalledWith({ sessionId: 's1', agentId: 'a1' })
     expect(server.materializeProvider).toHaveBeenCalledWith('s1', 'p1')
   })
 
@@ -63,7 +63,7 @@ describe('Daemon host Runtime self-test owner', () => {
         async () =>
           ({
             ...context,
-            session: { ...context.session, agent_id: 'other' },
+            session: { ...context.session, agentId: 'other' },
           }) as never,
       ),
       materializeProvider: vi.fn(),

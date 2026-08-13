@@ -20,45 +20,45 @@ const state = {
   memories: [
     {
       id: 1,
-      agent_id: 'example',
+      agentId: 'example',
       content: 'Prefer concise explanations',
-      maintained_by: 'human' as const,
-      created_task_id: null,
-      last_used_task_id: null,
-      last_activated_at: 100,
-      created_at: 100,
-      updated_at: 100,
-      deleted_at: null,
+      maintainedBy: 'human' as const,
+      createdTaskId: null,
+      lastUsedTaskId: null,
+      lastActivatedAt: 100,
+      createdAt: 100,
+      updatedAt: 100,
+      deletedAt: null,
       status: 'active' as const,
       rank: 1,
       content_chars: 26,
     },
     {
       id: 2,
-      agent_id: 'example',
+      agentId: 'example',
       content: 'Old experimental lesson',
-      maintained_by: 'agent' as const,
-      created_task_id: 'task-1',
-      last_used_task_id: null,
-      last_activated_at: 90,
-      created_at: 90,
-      updated_at: 90,
-      deleted_at: null,
+      maintainedBy: 'agent' as const,
+      createdTaskId: 'task-1',
+      lastUsedTaskId: null,
+      lastActivatedAt: 90,
+      createdAt: 90,
+      updatedAt: 90,
+      deletedAt: null,
       status: 'overflow' as const,
       rank: 2,
       content_chars: 23,
     },
     {
       id: 3,
-      agent_id: 'example',
+      agentId: 'example',
       content: 'Obsolete preference',
-      maintained_by: 'agent' as const,
-      created_task_id: 'task-1',
-      last_used_task_id: null,
-      last_activated_at: 80,
-      created_at: 80,
-      updated_at: 80,
-      deleted_at: 110,
+      maintainedBy: 'agent' as const,
+      createdTaskId: 'task-1',
+      lastUsedTaskId: null,
+      lastActivatedAt: 80,
+      createdAt: 80,
+      updatedAt: 80,
+      deletedAt: 110,
       status: 'forgotten' as const,
       rank: null,
       content_chars: 19,
@@ -125,7 +125,7 @@ describe('AgentMemories', () => {
       ...state,
       memories: state.memories.map((memory) =>
         memory.id === 3
-          ? { ...memory, status: 'active' as const, deleted_at: null, rank: 1 }
+          ? { ...memory, status: 'active' as const, deletedAt: null, rank: 1 }
           : memory,
       ),
       affected_memory_ids: [3],
@@ -136,7 +136,7 @@ describe('AgentMemories', () => {
     fireEvent.click(screen.getByRole('button', { name: /已忘记（可恢复）1/ }))
     fireEvent.click(screen.getByRole('button', { name: '恢复 Memory 3' }))
 
-    await waitFor(() => expect(restore).toHaveBeenCalledWith({ agent_id: 'example', ids: [3] }))
+    await waitFor(() => expect(restore).toHaveBeenCalledWith({ agentId: 'example', ids: [3] }))
     expect(await screen.findByText('Obsolete preference')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /已忘记（可恢复）1/ })).not.toBeInTheDocument()
   })
@@ -165,7 +165,7 @@ describe('AgentMemories', () => {
 
     await waitFor(() =>
       expect(add).toHaveBeenCalledWith({
-        agent_id: 'example',
+        agentId: 'example',
         contents: ['Always verify migrations'],
       }),
     )
@@ -180,7 +180,7 @@ describe('AgentMemories', () => {
       ...state,
       memories: state.memories.map((memory) =>
         memory.id === 1
-          ? { ...memory, status: 'forgotten' as const, deleted_at: 120, rank: null }
+          ? { ...memory, status: 'forgotten' as const, deletedAt: 120, rank: null }
           : memory,
       ),
       affected_memory_ids: [1],
@@ -192,7 +192,7 @@ describe('AgentMemories', () => {
     expect(card).not.toBeNull()
     fireEvent.click(within(card as HTMLElement).getByRole('button', { name: '忘记' }))
 
-    await waitFor(() => expect(forget).toHaveBeenCalledWith({ agent_id: 'example', ids: [1] }))
+    await waitFor(() => expect(forget).toHaveBeenCalledWith({ agentId: 'example', ids: [1] }))
     expect(screen.queryByText('Prefer concise explanations')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /已忘记（可恢复）2/ })).toBeInTheDocument()
   })

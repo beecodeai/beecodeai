@@ -54,9 +54,9 @@ describe('ComputerConfigStore watcher failures', () => {
       issues: ['watch: watch died'],
     })
     await writeComputerConfigAtomic(path, {
-      computer_id: 'c1',
+      computerId: 'c1',
       server_url: 'https://server.test',
-      listen_port: 9690,
+      listenPort: 9690,
     })
     changes[0]?.('computer.json')
     await new Promise<void>((resolve) => setImmediate(resolve))
@@ -68,7 +68,7 @@ describe('ComputerConfigStore watcher failures', () => {
     expect(store.snapshot()).toMatchObject({
       generation: 3,
       valid: true,
-      config: { computer_id: 'c1' },
+      config: { computerId: 'c1' },
     })
     expect(seen).toEqual([1, 2, 3])
     await store.stop()

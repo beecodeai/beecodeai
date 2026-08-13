@@ -20,7 +20,7 @@ describe('validateTaskAgentComputerConstraint', () => {
     ).toBeNull()
   })
 
-  it('rejects any active, paused, or role Agent outside a local_path Repo Computer', () => {
+  it('rejects any active, paused, or role Agent outside a localPath Repo Computer', () => {
     const base = {
       repo: { repoType: 'local_path' as const, computerId: 'computer-a' },
       agents,
@@ -64,8 +64,8 @@ describe('applyTaskAgentChanges', () => {
           reviewerAgentId: 'agent-b',
         },
         [
-          { action: 'resume_agent', agent_id: 'agent-b' },
-          { action: 'assign_role', role: 'executor', to_agent_id: 'agent-b' },
+          { action: 'resume_agent', agentId: 'agent-b' },
+          { action: 'assign_role', role: 'executor', to_agentId: 'agent-b' },
         ],
       ),
     ).toEqual({

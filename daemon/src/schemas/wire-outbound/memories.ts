@@ -2,15 +2,15 @@ import { z } from 'zod'
 
 export const AgentMemorySchema = z.object({
   id: z.number().int().positive(),
-  agent_id: z.string(),
+  agentId: z.string(),
   content: z.string(),
-  maintained_by: z.enum(['human', 'agent']),
-  created_task_id: z.string().nullable(),
-  last_used_task_id: z.string().nullable(),
-  last_activated_at: z.number().int(),
-  created_at: z.number().int(),
-  updated_at: z.number().int(),
-  deleted_at: z.number().int().nullable(),
+  maintainedBy: z.enum(['human', 'agent']),
+  createdTaskId: z.string().nullable(),
+  lastUsedTaskId: z.string().nullable(),
+  lastActivatedAt: z.number().int(),
+  createdAt: z.number().int(),
+  updatedAt: z.number().int(),
+  deletedAt: z.number().int().nullable(),
 })
 
 export const AgentMemoryViewSchema = AgentMemorySchema.extend({

@@ -20,15 +20,15 @@ import { RpcError, type RpcHandler } from './rpc.js'
 const attachmentUpload: RpcHandler = async (ctx, raw) => {
   const p = parse(
       strict({
-        task_id: z.string(),
+        taskId: z.string(),
         filename: z.string().min(1),
-        media_type: z.string().min(1),
+        mediaType: z.string().min(1),
         bytes: z.instanceof(Uint8Array),
       }),
       raw,
     ),
     db = sql(ctx)
-  if (!get(db, 'tasks', p.task_id)) nf('task', p.task_id)
+  if (!get(db, 'tasks', p.taskId)) nf('task', p.taskId)
   const aid = uuid('attachment'),
     ref = `${new Date().toISOString().slice(0, 10).replaceAll('-', '')}/${randomUUID()}${p.filename.includes('.') ? `.${p.filename.split('.').pop()}` : ''}`,
     final = attachmentPath(ctx.deps.attachmentDir, ref),
@@ -40,11 +40,11 @@ const attachmentUpload: RpcHandler = async (ctx, raw) => {
     const t = stamp()
     db.prepare('INSERT INTO attachments VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(
       aid,
-      p.task_id,
+      p.taskId,
       'task',
-      p.task_id,
+      p.taskId,
       p.filename,
-      p.media_type,
+      p.mediaType,
       p.bytes.byteLength,
       ref,
       'ready',
@@ -71,12 +71,12 @@ const attachmentDownload: RpcHandler = async (ctx, raw) => {
     p.id
       ? get(sql(ctx), 'attachments', p.id)
       : sql(ctx)
-          .prepare('SELECT * FROM attachments WHERE content_ref=?')
+          .prepare('SELECT * FROM attachments WHERE contentRef=?')
           .get((p.ref ?? '').replace(/^attachment:\/\//, ''))
   ) as Record<string, unknown> | undefined
   if (!r) nf('attachment', p.id ?? (p.ref as string))
   if (r.status !== 'ready') throw new RpcError('AttachmentNotReady', 'Attachment not ready')
-  const path = attachmentPath(ctx.deps.attachmentDir, r.content_ref as string)
+  const path = attachmentPath(ctx.deps.attachmentDir, r.contentRef as string)
   let bytes: Buffer
   try {
     bytes = readFileSync(path)
@@ -87,7 +87,7 @@ const attachmentDownload: RpcHandler = async (ctx, raw) => {
     kind: 'binary',
     bytes,
     filename: r.filename as string,
-    mediaType: r.media_type as string,
+    mediaType: r.mediaType as string,
   } satisfies BinaryResult
 }
 const attachmentDelete: RpcHandler = async (ctx, raw) => {
@@ -97,11 +97,11 @@ const attachmentDelete: RpcHandler = async (ctx, raw) => {
   if (!r) nf('attachment', p.id)
   const used = (
     db
-      .prepare("SELECT payload FROM task_events WHERE type IN ('comment','workflow_action')")
+      .prepare("SELECT payload FROM taskEvents WHERE type IN ('comment','workflow_action')")
       .all() as Array<{ payload: string }>
-  ).some((x) => extractRefs(JSON.parse(x.payload).content ?? '').has(r.content_ref as string))
+  ).some((x) => extractRefs(JSON.parse(x.payload).content ?? '').has(r.contentRef as string))
   if (used) throw new RpcError('ObjectInUse', 'Attachment is referenced')
-  rmSync(attachmentPath(ctx.deps.attachmentDir, r.content_ref as string), { force: true })
+  rmSync(attachmentPath(ctx.deps.attachmentDir, r.contentRef as string), { force: true })
   db.prepare('DELETE FROM attachments WHERE id=?').run(p.id)
   return { deleted: true }
 }

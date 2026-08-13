@@ -90,37 +90,37 @@ describe('canonical database', () => {
     const schema = inspectCanonicalSchema(db.sqlite)
     expect(schema.tables).toEqual([
       '__server_migrations',
-      'agent_memories',
+      'agentMemories',
       'agents',
       'attachments',
       'collections',
       'computers',
-      'credential_files',
+      'credentialFiles',
       'credentials',
-      'model_providers',
-      'pull_requests',
+      'modelProviders',
+      'pullRequests',
       'repos',
       'sessions',
-      'task_events',
+      'taskEvents',
       'tasks',
     ])
     expect(schema.columns.sessions).toEqual([
       'id',
-      'task_id',
-      'agent_id',
-      'computer_id',
-      'desired_state',
-      'desired_reason',
-      'last_status',
-      'last_status_at',
-      'created_at',
-      'updated_at',
-      'desired_ended_at',
+      'taskId',
+      'agentId',
+      'computerId',
+      'desiredState',
+      'desiredReason',
+      'lastStatus',
+      'lastStatusAt',
+      'createdAt',
+      'updatedAt',
+      'desiredEndedAt',
     ])
     const allColumns = Object.values(schema.columns).flat()
     for (const field of [
-      'runtime_session_id',
-      'last_consumed_event_id',
+      'runtimeSessionId',
+      'lastConsumedEventId',
       'workdir',
       'last_seen',
       'heartbeat',
@@ -148,43 +148,43 @@ describe('canonical database', () => {
     const db = database.sqlite
     db.exec(`
       INSERT INTO computers VALUES('c1','Computer',NULL,NULL,1,1);
-      INSERT INTO model_providers VALUES('p1','{}',NULL,1,1);
+      INSERT INTO modelProviders VALUES('p1','{}',NULL,1,1);
       INSERT INTO agents VALUES('a1','c1','Agent','','p1','claude','',NULL,NULL,1,1);
       INSERT INTO repos VALUES('r1','git',NULL,'git@example/repo.git','main',NULL,NULL,NULL,0,NULL,NULL,'[]',1,1);
-      INSERT INTO tasks(id,num,repo_id,title,status,created_at,updated_at) VALUES('t1',1,'r1','Task','open',1,1);
-      INSERT INTO sessions(id,task_id,agent_id,computer_id,desired_state,created_at,updated_at) VALUES('s1','t1','a1','c1','active',1,1);
+      INSERT INTO tasks(id,num,repoId,title,status,createdAt,updatedAt) VALUES('t1',1,'r1','Task','open',1,1);
+      INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s1','t1','a1','c1','active',1,1);
     `)
     expect(() =>
       db
         .prepare(
-          "INSERT INTO agents(id,computer_id,runtime_type,created_at,updated_at) VALUES('bad','missing','claude',1,1)",
+          "INSERT INTO agents(id,computerId,runtimeType,createdAt,updatedAt) VALUES('bad','missing','claude',1,1)",
         )
         .run(),
     ).toThrow()
     expect(() =>
       db
         .prepare(
-          "INSERT INTO agents(id,computer_id,runtime_type,created_at,updated_at) VALUES('bad','c1','unknown',1,1)",
+          "INSERT INTO agents(id,computerId,runtimeType,createdAt,updatedAt) VALUES('bad','c1','unknown',1,1)",
         )
         .run(),
     ).toThrow()
     expect(() =>
       db
         .prepare(
-          "INSERT INTO sessions(id,task_id,agent_id,computer_id,desired_state,desired_reason,created_at,updated_at) VALUES('bad','t1','a1','c1','active','close',1,1)",
+          "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,desiredReason,createdAt,updatedAt) VALUES('bad','t1','a1','c1','active','close',1,1)",
         )
         .run(),
     ).toThrow()
     expect(() =>
       db
         .prepare(
-          "INSERT INTO sessions(id,task_id,agent_id,computer_id,desired_state,created_at,updated_at) VALUES('s2','t1','a1','c1','active',1,1)",
+          "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s2','t1','a1','c1','active',1,1)",
         )
         .run(),
     ).toThrow()
-    expect(() => db.prepare("UPDATE agents SET computer_id='c1' WHERE id='a1'").run()).toThrow()
-    db.prepare("UPDATE computers SET deleted_at=2 WHERE id='c1'").run()
-    expect(() => db.prepare("UPDATE computers SET deleted_at=NULL WHERE id='c1'").run()).toThrow()
+    expect(() => db.prepare("UPDATE agents SET computerId='c1' WHERE id='a1'").run()).toThrow()
+    db.prepare("UPDATE computers SET deletedAt=2 WHERE id='c1'").run()
+    expect(() => db.prepare("UPDATE computers SET deletedAt=NULL WHERE id='c1'").run()).toThrow()
   })
 })
 
@@ -204,16 +204,16 @@ it('publishes canonical fields and enums without daemon execution concepts', asy
   const schema = await import('../../src/schemas/canonical.js')
   expect(schema.CANONICAL_SESSION_FIELDS).toEqual([
     'id',
-    'task_id',
-    'agent_id',
-    'computer_id',
-    'desired_state',
-    'desired_reason',
-    'last_status',
-    'last_status_at',
-    'created_at',
-    'updated_at',
-    'desired_ended_at',
+    'taskId',
+    'agentId',
+    'computerId',
+    'desiredState',
+    'desiredReason',
+    'lastStatus',
+    'lastStatusAt',
+    'createdAt',
+    'updatedAt',
+    'desiredEndedAt',
   ])
   expect(schema.DESIRED_STATES).toEqual(['active', 'ended'])
   expect(schema.DESIRED_REASONS).toEqual([
@@ -232,7 +232,7 @@ it('publishes canonical fields and enums without daemon execution concepts', asy
     'failed',
   ])
   expect(JSON.stringify(schema)).not.toMatch(
-    /runtime_session_id|last_consumed_event_id|workdir|heartbeat|last_seen|command|receipt/i,
+    /runtimeSessionId|lastConsumedEventId|workdir|heartbeat|last_seen|command|receipt/i,
   )
 })
 

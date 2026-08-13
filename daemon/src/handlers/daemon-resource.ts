@@ -64,7 +64,7 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
     health: { status: 'unavailable', path: '', error: 'BTRFS query not requested' },
     subvolumes: { status: 'unavailable', error: 'BTRFS query not requested' },
   }
-  if (params.include_btrfs) {
+  if (params.includeBtrfs) {
     const health = await getBtrfsHealthService().read()
     const subvolumes =
       health.status === 'not_btrfs'
@@ -102,12 +102,12 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
     const entry = ctx.registry.get(s.sessionId)
 
     return {
-      session_id: s.sessionId,
-      task_id: entry?.taskId ?? '',
-      agent_id: entry?.agentId ?? '',
-      runtime_type: entry?.runtimeType ?? '',
+      sessionId: s.sessionId,
+      taskId: entry?.taskId ?? '',
+      agentId: entry?.agentId ?? '',
+      runtimeType: entry?.runtimeType ?? '',
       task_title: null,
-      agent_display_name: null,
+      agent_displayName: null,
       isolation: capabilities.resourceStats ? ('cgroup' as const) : ('noop' as const),
       cpu: {
         cores: s.cpuCores,
@@ -197,6 +197,6 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
     thermal,
     active_session_count: snapshots.activeSessionCount,
     sessions,
-    heavy_workloads: heavyWorkloads,
+    heavyWorkloads: heavyWorkloads,
   })
 }

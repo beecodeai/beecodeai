@@ -27,7 +27,7 @@ export function UsagePage() {
   const selectedComputer = computers.find((computer) => computer.id === computerId)
   const computerItems: PickerItem[] = computers.map((computer) => ({
     id: computer.id,
-    label: computer.display_name,
+    label: computer.displayName,
     subtitle: computer.id,
   }))
   const isGenerating = loading || (!!computerId && !report && !error)
@@ -79,7 +79,7 @@ export function UsagePage() {
             variant="outline"
             onClick={() => setComputerPickerOpen(true)}
           >
-            <span>{selectedComputer?.display_name ?? '选择电脑'}</span>
+            <span>{selectedComputer?.displayName ?? '选择电脑'}</span>
             <ChevronRight size={16} />
           </Button>
           <div className="grid grid-cols-3 rounded-lg bg-muted p-1">
@@ -193,9 +193,9 @@ export function UsagePage() {
                 <div className="divide-y divide-border">
                   {report.task_usage.map((task) => (
                     <button
-                      key={`${task.task_id}:${task.agent_id}:${task.runtime_type}`}
+                      key={`${task.taskId}:${task.agentId}:${task.runtimeType}`}
                       type="button"
-                      onClick={() => navigate(`/home/tasks/${task.task_id}`)}
+                      onClick={() => navigate(`/home/tasks/${task.taskId}`)}
                       className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-muted/50"
                     >
                       <div className="min-w-0 flex-1">
@@ -203,7 +203,7 @@ export function UsagePage() {
                           {task.task_title}
                         </div>
                         <div className="mt-0.5 truncate text-xs text-muted-foreground">
-                          {task.agent_display_name} · {task.session_count} 个会话 · 命中{' '}
+                          {task.agent_displayName} · {task.session_count} 个会话 · 命中{' '}
                           {formatPercent(task.cache_hit_rate)}
                         </div>
                       </div>
@@ -216,7 +216,7 @@ export function UsagePage() {
                 </div>
               )}
               <p className="border-t border-border px-4 py-3 text-xs leading-5 text-muted-foreground">
-                已归因 {report.attribution.matched_sessions}/{report.attribution.total_sessions}{' '}
+                已归因 {report.attribution.matchedSessions}/{report.attribution.totalSessions}{' '}
                 个会话。任务数据按 session 报告统计，可能与每日总览的去重口径不同。
               </p>
             </div>

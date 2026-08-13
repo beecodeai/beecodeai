@@ -28,11 +28,11 @@ export type UsageSourceReport =
   | { source: 'claude' | 'codex'; status: 'error'; error: string }
 
 export interface UsageTaskRow extends TokenUsage {
-  task_id: string
+  taskId: string
   task_title: string
-  agent_id: string
-  agent_display_name: string
-  runtime_type: string
+  agentId: string
+  agent_displayName: string
+  runtimeType: string
   session_count: number
 }
 
@@ -46,8 +46,8 @@ export interface UsageReport {
   sources: UsageSourceReport[]
   task_usage: UsageTaskRow[]
   attribution: {
-    matched_sessions: number
-    total_sessions: number
+    matchedSessions: number
+    totalSessions: number
     matched_tokens: number
     total_session_tokens: number
     session_token_coverage: number | null
@@ -61,7 +61,7 @@ export class UsageModule {
     this.#http = http
   }
 
-  generate(params: { computer_id: string; days: 7 | 14 | 30 }): Promise<UsageReport> {
+  generate(params: { computerId: string; days: 7 | 14 | 30 }): Promise<UsageReport> {
     return this.#http.post<UsageReport>('usage/generate', { ...params }, 70_000)
   }
 }

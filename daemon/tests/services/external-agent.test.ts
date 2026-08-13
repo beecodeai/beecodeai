@@ -12,29 +12,29 @@ describe('external Agent domain boundary', () => {
     expect(MANAGED_RUNTIME_TYPES).not.toContain('external')
   })
 
-  it('centralizes runtime_type discrimination', () => {
-    expect(isExternalAgent({ runtime_type: 'external' })).toBe(true)
-    expect(isExternalAgent({ runtime_type: 'claude' })).toBe(false)
+  it('centralizes runtimeType discrimination', () => {
+    expect(isExternalAgent({ runtimeType: 'external' })).toBe(true)
+    expect(isExternalAgent({ runtimeType: 'claude' })).toBe(false)
     expect(isExternalAgent(undefined)).toBe(false)
   })
 
   it('requires a script only for external Agents', () => {
-    expect(validateExternalAgentConfig({ runtime_type: 'external' })).toMatchObject({
+    expect(validateExternalAgentConfig({ runtimeType: 'external' })).toMatchObject({
       path: 'message_delivery_script',
     })
     expect(
-      validateExternalAgentConfig({ runtime_type: 'claude', message_delivery_script: 'script' }),
+      validateExternalAgentConfig({ runtimeType: 'claude', message_delivery_script: 'script' }),
     ).toMatchObject({ path: 'message_delivery_script' })
     expect(
       validateExternalAgentConfig({
-        runtime_type: 'external',
+        runtimeType: 'external',
         message_delivery_script: 'await fetch("https://example.com")',
       }),
     ).toBeNull()
   })
 })
 
-it('keeps direct runtime_type discrimination inside the external Agent helper', async () => {
+it('keeps direct runtimeType discrimination inside the external Agent helper', async () => {
   const { readdir, readFile } = await import('node:fs/promises')
   const { join, relative } = await import('node:path')
   const srcRoot = join(process.cwd(), 'src')
@@ -43,7 +43,7 @@ it('keeps direct runtime_type discrimination inside the external Agent helper', 
   for (const file of files) {
     if (!file.endsWith('.ts') || file === 'services/external-agent.ts') continue
     const content = await readFile(join(srcRoot, file), 'utf8')
-    if (/runtime_type\s*===\s*['"]external['"]/.test(content)) {
+    if (/runtimeType\s*===\s*['"]external['"]/.test(content)) {
       violations.push(relative(srcRoot, join(srcRoot, file)))
     }
   }

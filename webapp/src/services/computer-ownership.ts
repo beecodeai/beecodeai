@@ -9,7 +9,7 @@ export interface ComputerOwnedAgent {
 export function getComputerLabel(computerId: string, computers: Computer[]): string {
   const computer = computers.find((item) => item.id === computerId)
   if (!computer) return `${computerId}（未知 Computer）`
-  return computer.deleted_at === null ? computer.display_name : `${computer.display_name}（已删除）`
+  return computer.deletedAt === null ? computer.displayName : `${computer.displayName}（已删除）`
 }
 
 export function getComputerOwnedAgentLabel(

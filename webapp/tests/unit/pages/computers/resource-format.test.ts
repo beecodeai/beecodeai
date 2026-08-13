@@ -29,7 +29,7 @@ describe('BTRFS 展示摘要', () => {
           chunks: 7.567,
           current_chunks: 5.567,
           expandable_chunks: 2,
-          chunk_size_bytes: 1024 ** 3,
+          chunk_sizeBytes: 1024 ** 3,
           warning_chunks: 8,
           critical_chunks: 4,
         },
@@ -59,12 +59,12 @@ describe('BTRFS 展示摘要', () => {
 
 function makeSession(over: Partial<DaemonResourceSession> = {}): DaemonResourceSession {
   return {
-    session_id: 's1',
-    task_id: 't1',
-    agent_id: 'a1',
-    runtime_type: 'claude',
+    sessionId: 's1',
+    taskId: 't1',
+    agentId: 'a1',
+    runtimeType: 'claude',
     task_title: 'T',
-    agent_display_name: 'A',
+    agent_displayName: 'A',
     isolation: 'cgroup',
     cpu: { cores: 1, quota_cores: 5.6, throttle_ratio: 0 },
     memory: { current_bytes: 100, peak_bytes: 100, max_bytes: 1000, oom_killed: false },
@@ -101,7 +101,7 @@ function makeResource(over: Partial<DaemonResource> = {}): DaemonResource {
           chunks: 26,
           current_chunks: 16,
           expandable_chunks: 10,
-          chunk_size_bytes: 1024 ** 3,
+          chunk_sizeBytes: 1024 ** 3,
           warning_chunks: 8,
           critical_chunks: 4,
         },
@@ -193,7 +193,7 @@ describe('deriveHealth', () => {
               chunks: 3.567,
               current_chunks: 3.567,
               expandable_chunks: 0,
-              chunk_size_bytes: 1024 ** 3,
+              chunk_sizeBytes: 1024 ** 3,
               warning_chunks: 8,
               critical_chunks: 4,
             },
@@ -217,7 +217,7 @@ describe('deriveHealth', () => {
               chunks: 7.5,
               current_chunks: 5.5,
               expandable_chunks: 2,
-              chunk_size_bytes: 1024 ** 3,
+              chunk_sizeBytes: 1024 ** 3,
               warning_chunks: 8,
               critical_chunks: 4,
             },
@@ -414,24 +414,24 @@ describe('deriveHealth', () => {
 describe('sortSessions', () => {
   it('被压制的会话置顶，其余按内存降序', () => {
     const low = makeSession({
-      session_id: 'low',
+      sessionId: 'low',
       memory: { current_bytes: 100, peak_bytes: 100, max_bytes: 1000, oom_killed: false },
     })
     const high = makeSession({
-      session_id: 'high',
+      sessionId: 'high',
       memory: { current_bytes: 500, peak_bytes: 500, max_bytes: 1000, oom_killed: false },
     })
     const broken = makeSession({
-      session_id: 'broken',
+      sessionId: 'broken',
       memory: { current_bytes: 10, peak_bytes: 10, max_bytes: 1000, oom_killed: false },
       breaker: { state: 'interrupted', dimension: 'memory', since: 1 },
     })
     const sorted = sortSessions([low, high, broken])
-    expect(sorted.map((s) => s.session_id)).toEqual(['broken', 'high', 'low'])
+    expect(sorted.map((s) => s.sessionId)).toEqual(['broken', 'high', 'low'])
   })
 
   it('不修改原数组', () => {
-    const arr = [makeSession({ session_id: 'a' }), makeSession({ session_id: 'b' })]
+    const arr = [makeSession({ sessionId: 'a' }), makeSession({ sessionId: 'b' })]
     const copy = [...arr]
     sortSessions(arr)
     expect(arr).toEqual(copy)

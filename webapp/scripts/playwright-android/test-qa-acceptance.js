@@ -89,7 +89,7 @@ async function waitForUsageEvidence() {
         throw new Error(`Expected one Usage request, received ${usageRequests.length}`)
       }
       const [{ body }] = usageRequests
-      if (body?.computer_id !== 'computer-qa' || body?.days !== 7) {
+      if (body?.computerId !== 'computer-qa' || body?.days !== 7) {
         throw new Error(`Unexpected Usage request body: ${JSON.stringify(body)}`)
       }
       return

@@ -57,15 +57,15 @@ export function escapeAttr(s: string): string {
 /**
  * 格式化 author 属性值。
  *
- * - author_id 为 null 时：按 author_type 兜底为 "boss" 或 "system"
- * - author_id 非 null 时：保留真实 id；若等于 selfAgentId 则追加 "(你)" 后缀
+ * - authorId 为 null 时：按 authorType 兜底为 "boss" 或 "system"
+ * - authorId 非 null 时：保留真实 id；若等于 selfAgentId 则追加 "(你)" 后缀
  */
 function formatAuthor(event: TaskEvent, selfAgentId: string): string {
-  if (event.author_id) {
-    const suffix = event.author_id === selfAgentId ? '(你)' : ''
-    return escapeAttr(event.author_id + suffix)
+  if (event.authorId) {
+    const suffix = event.authorId === selfAgentId ? '(你)' : ''
+    return escapeAttr(event.authorId + suffix)
   }
-  return event.author_type === 'system' ? 'system' : 'boss'
+  return event.authorType === 'system' ? 'system' : 'boss'
 }
 
 /**
@@ -144,12 +144,12 @@ function buildMentionTargetsNode(
 }
 
 /**
- * 跨任务评论标识。当 author_task_id 与事件所在 task_id 不同时，
+ * 跨任务评论标识。当 authorTaskId 与事件所在 taskId 不同时，
  * 返回 `from-task="xxx"` 属性，让 Agent 知道该评论来自哪个任务。
  */
 function formatAuthorTaskAttr(event: TaskEvent): string {
-  if (event.author_task_id && event.author_task_id !== event.task_id) {
-    return `from-task="${escapeAttr(event.author_task_id)}"`
+  if (event.authorTaskId && event.authorTaskId !== event.taskId) {
+    return `from-task="${escapeAttr(event.authorTaskId)}"`
   }
   return ''
 }
@@ -167,13 +167,13 @@ export function formatTaskEvent(
   isSoleAgent = false,
   attachmentPaths?: Readonly<Record<string, string>>,
 ): string {
-  const time = formatTime(event.created_at)
+  const time = formatTime(event.createdAt)
   const author = formatAuthor(event, selfAgentId)
   const id = escapeAttr(String(event.id))
 
   switch (event.type) {
     case 'task_created': {
-      return `<task-created id="${id}" author="${author}" title="${escapeAttr(event.title)}" repo="${escapeAttr(event.repo_id)}" time="${escapeAttr(time)}" />`
+      return `<task-created id="${id}" author="${author}" title="${escapeAttr(event.title)}" repo="${escapeAttr(event.repoId)}" time="${escapeAttr(time)}" />`
     }
 
     case 'agents_updated': {
@@ -185,17 +185,17 @@ export function formatTaskEvent(
         const removed: string[] = []
         for (const change of event.changes) {
           if (change.action === 'assign_agent') {
-            added.push(change.agent_id)
+            added.push(change.agentId)
           } else if (change.action === 'pause_agent') {
-            paused.push(change.agent_id)
+            paused.push(change.agentId)
           } else if (change.action === 'resume_agent') {
-            resumed.push(change.agent_id)
+            resumed.push(change.agentId)
           } else if (change.action === 'remove_agent') {
-            removed.push(change.agent_id)
+            removed.push(change.agentId)
           } else {
             attrs.push(
-              `${change.role}-from="${escapeAttr(change.from_agent_id ?? '')}"`,
-              `${change.role}-to="${escapeAttr(change.to_agent_id ?? '')}"`,
+              `${change.role}-from="${escapeAttr(change.from_agentId ?? '')}"`,
+              `${change.role}-to="${escapeAttr(change.to_agentId ?? '')}"`,
             )
           }
         }
@@ -230,10 +230,10 @@ export function formatTaskEvent(
       const authorTaskAttr = formatAuthorTaskAttr(event)
       // attr 由调用方显式拼空格，formatAuthorTaskAttr 返回纯属性不带前导空格
       const authorTaskAttrPart = authorTaskAttr ? ` ${authorTaskAttr}` : ''
-      if (event.author_type === 'human') {
+      if (event.authorType === 'human') {
         return `<boss-comment id="${id}" author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${cdata(content)}</boss-comment>${pathsNode}${mentionTargetsNode}`
       }
-      if (event.author_type === 'system') {
+      if (event.authorType === 'system') {
         return `<system-notification id="${id}" author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${cdata(content)}</system-notification>${pathsNode}${mentionTargetsNode}`
       }
       // history 回放的自己评论作为上下文保留（正常渲染为 agent-comment）
@@ -241,7 +241,7 @@ export function formatTaskEvent(
     }
 
     case 'tasks_linked':
-      return `<tasks-linked id="${id}" author="${author}" related="${escapeAttr(event.related_task_id)}" time="${escapeAttr(time)}" />`
+      return `<tasks-linked id="${id}" author="${author}" related="${escapeAttr(event.related_taskId)}" time="${escapeAttr(time)}" />`
 
     case 'stage_changed': {
       // null 表示未设置阶段，格式化时显示为"(无)"
@@ -256,8 +256,8 @@ export function formatTaskEvent(
         `time="${escapeAttr(time)}"`,
         ...(authorTaskAttr ? [authorTaskAttr] : []),
       ]
-      if (event.add_agents && event.add_agents.length > 0) {
-        attrs.push(`added="${formatAgentIds(event.add_agents, selfAgentId)}"`)
+      if (event.addAgents && event.addAgents.length > 0) {
+        attrs.push(`added="${formatAgentIds(event.addAgents, selfAgentId)}"`)
       }
       if (event.content) {
         return `<stage-changed ${attrs.join(' ')}>${cdata(event.content)}</stage-changed>${buildAttachmentPathsNode(event.content, attachmentPaths)}${buildMentionTargetsNode(event.content, selfAgentId, isSoleAgent)}`

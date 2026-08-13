@@ -1,9 +1,9 @@
 export interface LocalUsageSession {
   id: string
-  runtime_session_id?: string | null
-  task_id: string
-  agent_id: string
-  runtime_type: string
+  runtimeSessionId?: string | null
+  taskId: string
+  agentId: string
+  runtimeType: string
 }
 
 export interface UsageTask {
@@ -13,7 +13,7 @@ export interface UsageTask {
 
 export interface UsageAgent {
   id: string
-  display_name: string
+  displayName: string
 }
 
 export type UsageSource = 'claude' | 'codex'
@@ -53,11 +53,11 @@ export type UsageSourceReport =
   | { source: UsageSource; status: 'error'; error: string }
 
 export interface UsageTaskRow extends TokenUsage {
-  task_id: string
+  taskId: string
   task_title: string
-  agent_id: string
-  agent_display_name: string
-  runtime_type: string
+  agentId: string
+  agent_displayName: string
+  runtimeType: string
   session_count: number
 }
 
@@ -71,8 +71,8 @@ export interface UsageReport {
   sources: UsageSourceReport[]
   task_usage: UsageTaskRow[]
   attribution: {
-    matched_sessions: number
-    total_sessions: number
+    matchedSessions: number
+    totalSessions: number
     matched_tokens: number
     total_session_tokens: number
     session_token_coverage: number | null

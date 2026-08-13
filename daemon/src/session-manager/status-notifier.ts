@@ -8,7 +8,7 @@ export type ObservedSessionStatus =
 
 export interface StatusAcknowledgement {
   status: 'acknowledged'
-  session_id: string
+  sessionId: string
   observed_status: ObservedSessionStatus
 }
 
@@ -77,7 +77,7 @@ export class StatusNotifier {
       const sentRevision = state.revision
       try {
         const acknowledgement = await this.send(sessionId)
-        if (acknowledgement.status !== 'acknowledged' || acknowledgement.session_id !== sessionId)
+        if (acknowledgement.status !== 'acknowledged' || acknowledgement.sessionId !== sessionId)
           throw new Error('Malformed status acknowledgement')
         if (acknowledgement.observed_status !== state.status || sentRevision !== state.revision)
           throw new Error('Stale status acknowledgement')

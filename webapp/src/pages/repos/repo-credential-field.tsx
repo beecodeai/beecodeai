@@ -1,7 +1,7 @@
 /**
  * 代码库「关联凭证」表单字段 + Picker（create/detail 复用）。
  *
- * 仅渲染 name/description，不渲染任何密钥（env_text）。
+ * 仅渲染 name/description，不渲染任何密钥（envText）。
  * 凭证选中状态由 useRepoCredentials 的返回值驱动。
  */
 

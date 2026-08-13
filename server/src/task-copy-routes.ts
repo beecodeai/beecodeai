@@ -23,18 +23,18 @@ import { RpcError, type RpcHandler } from './rpc.js'
 import { type Author, appendEvent as append } from './task-events.js'
 
 const taskCopy: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.string(), target_repo_id: z.string() }), raw),
+  const p = parse(strict({ id: z.string(), target_repoId: z.string() }), raw),
     db = sql(ctx),
     source = get(db, 'tasks', p.id)
   if (!source) nf('task', p.id)
-  if (!get(db, 'repos', p.target_repo_id)) nf('repo', p.target_repo_id)
-  if (source.repo_id === p.target_repo_id)
+  if (!get(db, 'repos', p.target_repoId)) nf('repo', p.target_repoId)
+  if (source.repoId === p.target_repoId)
     throw new RpcError('InvalidParams', 'Target Repo must differ from source Repo')
-  if (source.is_recurring) throw new RpcError('InvalidParams', 'Recurring Task cannot be copied')
-  if (db.prepare("SELECT 1 FROM sessions WHERE task_id=? AND desired_state='active'").get(p.id))
+  if (source.isRecurring) throw new RpcError('InvalidParams', 'Recurring Task cannot be copied')
+  if (db.prepare("SELECT 1 FROM sessions WHERE taskId=? AND desiredState='active'").get(p.id))
     throw new RpcError('ObjectInUse', 'Task has active Session')
   const comments = db
-    .prepare("SELECT * FROM task_events WHERE task_id=? AND type='comment' ORDER BY id")
+    .prepare("SELECT * FROM taskEvents WHERE taskId=? AND type='comment' ORDER BY id")
     .all(p.id) as Record<string, unknown>[]
   const newId = uuid('task'),
     newRefs = new Map<string, string>(),
@@ -45,7 +45,7 @@ const taskCopy: RpcHandler = async (ctx, raw) => {
       for (const ref of extractRefs(content)) {
         if (newRefs.has(ref)) continue
         const at = db
-          .prepare("SELECT * FROM attachments WHERE task_id=? AND content_ref=? AND status='ready'")
+          .prepare("SELECT * FROM attachments WHERE taskId=? AND contentRef=? AND status='ready'")
           .get(p.id, ref) as Record<string, unknown> | undefined
         if (!at) throw new RpcError('AttachmentNotReady', 'Copied attachment is not ready')
         const newRef = `${new Date().toISOString().slice(0, 10).replaceAll('-', '')}/${randomUUID()}.${String(at.filename).split('.').pop()}`
@@ -59,31 +59,32 @@ const taskCopy: RpcHandler = async (ctx, raw) => {
     const result = db.transaction(() => {
       const num = (
           db
-            .prepare('SELECT COALESCE(MAX(num),0)+1 n FROM tasks WHERE repo_id=?')
-            .get(p.target_repo_id) as { n: number }
+            .prepare('SELECT COALESCE(MAX(num),0)+1 n FROM tasks WHERE repoId=?')
+            .get(p.target_repoId) as { n: number }
         ).n,
         t = stamp()
       db.prepare(
-        `INSERT INTO tasks(id,num,repo_id,title,description,status,created_at,updated_at) VALUES(?,?,?,?,?,'open',?,?)`,
-      ).run(newId, num, p.target_repo_id, source.title, source.description, t, t)
+        `INSERT INTO tasks(id,num,repoId,title,description,status,createdAt,updatedAt) VALUES(?,?,?,?,?,'open',?,?)`,
+      ).run(newId, num, p.target_repoId, source.title, source.description, t, t)
       append(db, {
         taskId: newId,
         type: 'task_created',
-        payload: { title: source.title, repo_id: p.target_repo_id },
+        payload: { title: source.title, repoId: p.target_repoId },
         author: resolveRequestAuthor(ctx),
       })
       for (const [oldRef, newRef] of newRefs) {
-        const at = db
-          .prepare('SELECT * FROM attachments WHERE content_ref=?')
-          .get(oldRef) as Record<string, unknown>
+        const at = db.prepare('SELECT * FROM attachments WHERE contentRef=?').get(oldRef) as Record<
+          string,
+          unknown
+        >
         db.prepare('INSERT INTO attachments VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(
           uuid('attachment'),
           newId,
           'task',
           newId,
           at.filename,
-          at.media_type,
-          at.size_bytes,
+          at.mediaType,
+          at.sizeBytes,
           newRef,
           'ready',
           t,
@@ -98,14 +99,14 @@ const taskCopy: RpcHandler = async (ctx, raw) => {
           type: 'comment',
           payload: { content },
           author: {
-            type: e.author_type as Author['type'],
-            id: e.author_id as string | null,
-            taskId: e.author_task_id as string | null,
+            type: e.authorType as Author['type'],
+            id: e.authorId as string | null,
+            taskId: e.authorTaskId as string | null,
           },
-          at: Math.min(e.created_at as number, t - 1),
+          at: Math.min(e.createdAt as number, t - 1),
         })
       }
-      db.prepare("UPDATE tasks SET status='closed',closed_at=?,updated_at=? WHERE id=?").run(
+      db.prepare("UPDATE tasks SET status='closed',closedAt=?,updatedAt=? WHERE id=?").run(
         t,
         t,
         p.id,
@@ -120,7 +121,7 @@ const taskCopy: RpcHandler = async (ctx, raw) => {
         taskId: newId,
         type: 'comment',
         payload: {
-          content: `此任务从 ${source.repo_id} 复制过来 → [#${p.id}](mention://task/${p.id})`,
+          content: `此任务从 ${source.repoId} 复制过来 → [#${p.id}](mention://task/${p.id})`,
         },
         author: { type: 'system', id: null, taskId: null },
       })
@@ -128,7 +129,7 @@ const taskCopy: RpcHandler = async (ctx, raw) => {
         taskId: p.id,
         type: 'comment',
         payload: {
-          content: `此任务已复制到 ${p.target_repo_id} → [#${newId}](mention://task/${newId})`,
+          content: `此任务已复制到 ${p.target_repoId} → [#${newId}](mention://task/${newId})`,
         },
         author: { type: 'system', id: null, taskId: null },
       })
@@ -137,13 +138,13 @@ const taskCopy: RpcHandler = async (ctx, raw) => {
         [newId, p.id],
       ] as Array<[string, string]>) {
         const row = get(db, 'tasks', a) as Record<string, unknown>
-        const links = arr(row.related_ids)
+        const links = arr(row.relatedIds)
         links.push(b)
-        db.prepare('UPDATE tasks SET related_ids=? WHERE id=?').run(JSON.stringify(links), a)
+        db.prepare('UPDATE tasks SET relatedIds=? WHERE id=?').run(JSON.stringify(links), a)
         append(db, {
           taskId: a,
           type: 'tasks_linked',
-          payload: { related_task_id: b },
+          payload: { related_taskId: b },
           author: { type: 'system', id: null, taskId: null },
         })
       }

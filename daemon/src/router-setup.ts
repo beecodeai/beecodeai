@@ -110,7 +110,7 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
           if (!config?.valid) throw new Error('Computer configuration is unavailable')
           return new SessionServerClient({
             serverUrl: config.config.server_url,
-            computerId: config.config.computer_id,
+            computerId: config.config.computerId,
           })
         },
       }),

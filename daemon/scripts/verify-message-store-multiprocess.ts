@@ -9,7 +9,10 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import Database from 'better-sqlite3'
-import { SessionMessageReader, SessionMessageWriter } from '../src/session/message-store/sqlite-store'
+import {
+  SessionMessageReader,
+  SessionMessageWriter,
+} from '../src/session/message-store/sqlite-store'
 
 const [role, dbPath, countArg] = process.argv.slice(2)
 const count = Number(countArg ?? 100_000)
@@ -21,7 +24,9 @@ function append(writer: SessionMessageWriter, value: number): number {
       kind: 'raw',
       contentType: value % 3 === 0 ? 'control_fact' : 'unknown',
       refSeq: null,
-      content: JSON.stringify(value % 3 === 0 ? { type: 'turn-ended', outcome: 'completed' } : { value }),
+      content: JSON.stringify(
+        value % 3 === 0 ? { type: 'turn-ended', outcome: 'completed' } : { value },
+      ),
     },
     value % 2 === 0
       ? [
@@ -77,7 +82,7 @@ if (role === 'writer') {
   const db = new Database(dbPath!)
   db.exec('BEGIN IMMEDIATE')
   db.prepare(
-    `INSERT INTO messages (created_at, runtime_type, kind, content_type, ref_seq, content)
+    `INSERT INTO messages (createdAt, runtimeType, kind, contentType, refSeq, content)
      VALUES (?, 'verification', 'raw', 'unknown', NULL, '{}')`,
   ).run(Date.now())
   send({ type: 'transaction-open' })
@@ -114,12 +119,16 @@ if (role === 'writer') {
     uncommitted.kill('SIGKILL')
     await waitExit(uncommitted)
     const rollbackReader = new SessionMessageReader('verification', path)
-    if (rollbackReader.maxSeq() !== 0) throw new Error('SIGKILL retained an uncommitted transaction')
+    if (rollbackReader.maxSeq() !== 0)
+      throw new Error('SIGKILL retained an uncommitted transaction')
     rollbackReader.close()
 
     const fastReader = start('reader')
     const slowReader = start('reader')
-    if ((await readJson(fastReader)).type !== 'ready' || (await readJson(slowReader)).type !== 'ready') {
+    if (
+      (await readJson(fastReader)).type !== 'ready' ||
+      (await readJson(slowReader)).type !== 'ready'
+    ) {
       throw new Error('reader bootstrap failed')
     }
 
@@ -146,7 +155,10 @@ if (role === 'writer') {
     slowReader.stdin!.write('observe\n')
     const slow = await readJson(slowReader)
     const expected = Array.from({ length: committed.length }, (_, index) => index + 1)
-    if (committed.join(',') !== expected.join(',') || (slow.seqs as number[]).length !== count + Math.floor(count / 2)) {
+    if (
+      committed.join(',') !== expected.join(',') ||
+      (slow.seqs as number[]).length !== count + Math.floor(count / 2)
+    ) {
       throw new Error('reader sequence replay is not contiguous')
     }
 
@@ -173,7 +185,8 @@ if (role === 'writer') {
     const terminalWatermark = append(takeover, count + 1)
     takeover.close()
     const handoffReader = new SessionMessageReader('verification', path)
-    if (handoffReader.maxSeq() !== terminalWatermark) throw new Error('terminal handoff was not durable')
+    if (handoffReader.maxSeq() !== terminalWatermark)
+      throw new Error('terminal handoff was not durable')
     const rows = handoffReader.listAfter(0, terminalWatermark)
     if (rows.length !== terminalWatermark || rows.some((row, index) => row.seq !== index + 1)) {
       throw new Error('100k raw/normalized/control sequence is not contiguous')

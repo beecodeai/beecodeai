@@ -49,8 +49,8 @@ function formatEventText(
       const oldStage = event.old_stage ? getStageName(event.old_stage) : '未设置'
       const newStage = event.new_stage ? getStageName(event.new_stage) : '未设置'
       let text = `阶段从「${oldStage}」变为「${newStage}」`
-      if (event.add_agents && event.add_agents.length > 0) {
-        text += `，分配了 ${event.add_agents.map(getAgentName).join(', ')}`
+      if (event.addAgents && event.addAgents.length > 0) {
+        text += `，分配了 ${event.addAgents.map(getAgentName).join(', ')}`
       }
       return text
     }
@@ -67,13 +67,13 @@ function formatEventText(
       if ('changes' in event) {
         for (const change of event.changes) {
           if (change.action === 'assign_agent')
-            parts.push(`分配了 Agent: ${getAgentName(change.agent_id)}`)
-          if (change.action === 'pause_agent') parts.push(`${getAgentName(change.agent_id)} 待命`)
-          if (change.action === 'resume_agent') parts.push(`${getAgentName(change.agent_id)} 恢复`)
+            parts.push(`分配了 Agent: ${getAgentName(change.agentId)}`)
+          if (change.action === 'pause_agent') parts.push(`${getAgentName(change.agentId)} 待命`)
+          if (change.action === 'resume_agent') parts.push(`${getAgentName(change.agentId)} 恢复`)
           if (change.action === 'remove_agent')
-            parts.push(`移除了 Agent: ${getAgentName(change.agent_id)}`)
+            parts.push(`移除了 Agent: ${getAgentName(change.agentId)}`)
           if (change.action === 'assign_role') {
-            const target = change.to_agent_id === null ? '未设置' : getAgentName(change.to_agent_id)
+            const target = change.to_agentId === null ? '未设置' : getAgentName(change.to_agentId)
             parts.push(`${change.role === 'executor' ? '执行者' : '审查者'} → ${target}`)
           }
         }
@@ -98,7 +98,7 @@ function formatEventText(
     case 'task_reopened':
       return '重新打开了任务'
     case 'tasks_linked':
-      return `关联了 Task #${event.related_task_id}`
+      return `关联了 Task #${event.related_taskId}`
     case 'task_triggered':
       return '触发了任务'
     case 'task_created':
@@ -136,12 +136,12 @@ export const SystemEventCard = memo(function SystemEventCard({
   const contentAsComment: CommentEvent | null = content
     ? {
         id: event.id,
-        task_id: event.task_id,
+        taskId: event.taskId,
         type: 'comment',
-        author_id: event.author_id,
-        author_type: event.author_type,
-        author_task_id: (event as { author_task_id?: string | null }).author_task_id,
-        created_at: event.created_at,
+        authorId: event.authorId,
+        authorType: event.authorType,
+        authorTaskId: (event as { authorTaskId?: string | null }).authorTaskId,
+        createdAt: event.createdAt,
         content,
         pull_request_links: 'pull_request_links' in event ? event.pull_request_links : undefined,
         optimisticStatus: event.type === 'workflow_action' ? event.optimisticStatus : undefined,
@@ -154,7 +154,7 @@ export const SystemEventCard = memo(function SystemEventCard({
       <div className="flex items-center justify-center gap-2">
         <span className="text-[14px] text-slate-400 break-words">{text}</span>
         <span className="text-[12px] text-slate-300 shrink-0">
-          {formatDateTime(event.created_at)}
+          {formatDateTime(event.createdAt)}
         </span>
       </div>
       {contentAsComment && (

@@ -2,7 +2,7 @@
  * Task Event Sourcing — 事件类型定义
  *
  * 所有 Task 变更都建模为不可变事件。
- * 事件存储在 task_events 表，实时投影到 tasks 表。
+ * 事件存储在 taskEvents 表，实时投影到 tasks 表。
  */
 
 export type TaskEvent =
@@ -18,49 +18,49 @@ export type TaskEvent =
 
 export interface PullRequestLink {
   href: string
-  canonical_url: string
+  canonicalUrl: string
   platform: string
   host: string
-  repository_path: string
+  repositoryPath: string
   number: number
   state?: 'open' | 'closed' | 'merged'
-  last_refreshed_at?: number
+  lastRefreshedAt?: number
 }
 
 export interface TaskCreatedEvent {
   id: number
-  task_id: string
+  taskId: string
   type: 'task_created'
-  author_id: string | null
-  author_type: 'human' | 'agent' | 'system'
-  author_task_id?: string | null
-  created_at: number
+  authorId: string | null
+  authorType: 'human' | 'agent' | 'system'
+  authorTaskId?: string | null
+  createdAt: number
   // 操作数
   title: string
-  repo_id: string
+  repoId: string
 }
 
 export type TaskRole = 'executor' | 'reviewer'
 
 export type AppliedTaskAgentChange =
-  | { action: 'assign_agent'; agent_id: string }
-  | { action: 'pause_agent'; agent_id: string; from_status: 'active'; to_status: 'paused' }
-  | { action: 'resume_agent'; agent_id: string; from_status: 'paused'; to_status: 'active' }
-  | { action: 'remove_agent'; agent_id: string; from_status: 'active' | 'paused' }
+  | { action: 'assign_agent'; agentId: string }
+  | { action: 'pause_agent'; agentId: string; from_status: 'active'; to_status: 'paused' }
+  | { action: 'resume_agent'; agentId: string; from_status: 'paused'; to_status: 'active' }
+  | { action: 'remove_agent'; agentId: string; from_status: 'active' | 'paused' }
   | {
       action: 'assign_role'
       role: TaskRole
-      from_agent_id: string | null
-      to_agent_id: string | null
+      from_agentId: string | null
+      to_agentId: string | null
     }
 
 export interface NewAgentsUpdatedEvent {
   id: number
-  task_id: string
+  taskId: string
   type: 'agents_updated'
-  author_id: string | null
-  author_type: 'human' | 'agent' | 'system'
-  created_at: number
+  authorId: string | null
+  authorType: 'human' | 'agent' | 'system'
+  createdAt: number
   changes: AppliedTaskAgentChange[]
   /** 新事件不再写这些 legacy arrays；保留 optional 字段仅让旧 UI 编译。 */
   added?: undefined
@@ -70,11 +70,11 @@ export interface NewAgentsUpdatedEvent {
 
 export interface LegacyAgentsUpdatedEvent {
   id: number
-  task_id: string
+  taskId: string
   type: 'agents_updated'
-  author_id: string | null
-  author_type: 'human' | 'agent' | 'system'
-  created_at: number
+  authorId: string | null
+  authorType: 'human' | 'agent' | 'system'
+  createdAt: number
   added: string[] // 加入 active（新增分配 / 恢复待命）
   paused: string[] // 待命（active → paused）
   removed: string[] // 彻底取消分配（active/paused → 未分配）
@@ -84,12 +84,12 @@ export type AgentsUpdatedEvent = NewAgentsUpdatedEvent | LegacyAgentsUpdatedEven
 
 export interface StageChangedEvent {
   id: number
-  task_id: string
+  taskId: string
   type: 'stage_changed'
-  author_id: string | null
-  author_type: 'human' | 'agent' | 'system'
-  author_task_id?: string | null
-  created_at: number
+  authorId: string | null
+  authorType: 'human' | 'agent' | 'system'
+  authorTaskId?: string | null
+  createdAt: number
   // 操作数
   old_stage: string | null
   new_stage: string | null
@@ -97,8 +97,8 @@ export interface StageChangedEvent {
   content?: string
   /** Derived from explicit Markdown links by the daemon; never persisted locally. */
   pull_request_links?: PullRequestLink[]
-  /** 自动分配的 agent（合并自 mentioned_agent_ids → agents_updated 事件） */
-  add_agents?: string[]
+  /** 自动分配的 agent（合并自 mentioned_agentIds → agents_updated 事件） */
+  addAgents?: string[]
 }
 
 export type WorkflowStage = import('../task-workflow.js').WorkflowStage
@@ -106,13 +106,13 @@ export type WorkflowAction = import('../task-workflow.js').WorkflowAction
 
 export interface WorkflowActionEvent {
   id: number
-  task_id: string
+  taskId: string
   type: 'workflow_action'
   workflow_action: WorkflowAction
-  author_id: string | null
-  author_type: 'human' | 'agent' | 'system'
-  author_task_id?: string | null
-  created_at: number
+  authorId: string | null
+  authorType: 'human' | 'agent' | 'system'
+  authorTaskId?: string | null
+  createdAt: number
   old_stage: WorkflowStage
   new_stage: WorkflowStage
   content: string
@@ -123,30 +123,30 @@ export interface WorkflowActionEvent {
 
 export interface TaskClosedEvent {
   id: number
-  task_id: string
+  taskId: string
   type: 'task_closed'
-  author_id: string | null
-  author_type: 'human' | 'agent' | 'system'
-  created_at: number
+  authorId: string | null
+  authorType: 'human' | 'agent' | 'system'
+  createdAt: number
 }
 
 export interface TaskReopenedEvent {
   id: number
-  task_id: string
+  taskId: string
   type: 'task_reopened'
-  author_id: string | null
-  author_type: 'human' | 'agent' | 'system'
-  created_at: number
+  authorId: string | null
+  authorType: 'human' | 'agent' | 'system'
+  createdAt: number
 }
 
 export interface CommentEvent {
   id: number
-  task_id: string
+  taskId: string
   type: 'comment'
-  author_id: string | null
-  author_type: 'human' | 'agent' | 'system'
-  author_task_id?: string | null
-  created_at: number
+  authorId: string | null
+  authorType: 'human' | 'agent' | 'system'
+  authorTaskId?: string | null
+  createdAt: number
   // 操作数
   content: string
   /** Derived from explicit Markdown links by the daemon; never persisted locally. */
@@ -159,22 +159,22 @@ export interface CommentEvent {
 
 export interface TasksLinkedEvent {
   id: number
-  task_id: string
+  taskId: string
   type: 'tasks_linked'
-  author_id: string | null
-  author_type: 'human' | 'agent' | 'system'
-  created_at: number
+  authorId: string | null
+  authorType: 'human' | 'agent' | 'system'
+  createdAt: number
   // 操作数
-  related_task_id: string
+  related_taskId: string
 }
 
 export interface TaskTriggeredEvent {
   id: number
-  task_id: string
+  taskId: string
   type: 'task_triggered'
-  author_id: string | null
-  author_type: 'human' | 'agent' | 'system'
-  created_at: number
+  authorId: string | null
+  authorType: 'human' | 'agent' | 'system'
+  createdAt: number
 }
 
 /**

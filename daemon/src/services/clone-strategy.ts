@@ -173,7 +173,7 @@ export async function cloneToWorkdir(
 
 /**
  * 优化的克隆入口。
- * 整个过程在 repo_id 维度的锁内执行，保证并发安全。
+ * 整个过程在 repoId 维度的锁内执行，保证并发安全。
  */
 export async function cloneRepoOptimized(
   workdir: string,
@@ -183,7 +183,7 @@ export async function cloneRepoOptimized(
   allowRepoSetup = false,
   workdirCacheJson?: string | null,
 ): Promise<string | undefined> {
-  // Layer 2: 主要防线，校验 git_url 安全性
+  // Layer 2: 主要防线，校验 gitUrl 安全性
   const urlError = validateGitUrl(gitUrl)
   if (urlError) {
     throw new Error(urlError)

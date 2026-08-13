@@ -11,8 +11,8 @@ const id = z
   .min(1)
   .max(256)
   .refine((value) => value.trim().length > 0)
-const providerParams = z.object({ session_id: id, provider_id: id }).strict()
-const agentParams = z.object({ session_id: id, agent_id: id }).strict()
+const providerParams = z.object({ sessionId: id, providerId: id }).strict()
+const agentParams = z.object({ sessionId: id, agentId: id }).strict()
 
 export interface RuntimeSelfTestOperations {
   providerSelfTest(sessionId: string, providerId: string): Promise<unknown>
@@ -27,13 +27,13 @@ export function createRuntimeSelfTestHandlers(operations: RuntimeSelfTestOperati
     provider: async (_ctx, raw) => {
       const params = parseInbound('daemon/runtime/provider-self-test', providerParams, raw)
       return ProviderSelfTestResponseSchema.parse(
-        await operations.providerSelfTest(params.session_id, params.provider_id),
+        await operations.providerSelfTest(params.sessionId, params.providerId),
       )
     },
     agent: async (_ctx, raw) => {
       const params = parseInbound('daemon/runtime/agent-self-test', agentParams, raw)
       return AgentSelfTestResponseSchema.parse(
-        await operations.agentSelfTest(params.session_id, params.agent_id),
+        await operations.agentSelfTest(params.sessionId, params.agentId),
       )
     },
   }

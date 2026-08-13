@@ -9,16 +9,16 @@ export class PullRequestModule {
     this.#http = http
   }
 
-  view(params: { task_id: string; session_id: string; url: string }): Promise<PullRequestSnapshot> {
-    return this.#http.post('pull-request/view', params)
+  view(params: { taskId: string; sessionId: string; url: string }): Promise<PullRequestSnapshot> {
+    return this.#http.post('pullRequest/view', params)
   }
 
   merge(params: {
-    task_id: string
-    session_id: string
+    taskId: string
+    sessionId: string
     url: string
-    author_type: 'human'
+    authorType: 'human'
   }): Promise<PullRequestMergeResult> {
-    return this.#http.post('pull-request/merge', params)
+    return this.#http.post('pullRequest/merge', params)
   }
 }

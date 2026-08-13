@@ -63,9 +63,9 @@ export class ComputerControlPlane {
 export interface PublicComputerConfiguration {
   generation: number
   valid: boolean
-  computer_id: string | null
+  computerId: string | null
   server_url: string | null
-  listen_port: number | null
+  listenPort: number | null
   advertise_endpoint: string | null
   issues: string[]
 }
@@ -78,18 +78,18 @@ export function projectComputerControlStatus(
       ? {
           generation: configuration.generation,
           valid: true,
-          computer_id: configuration.config.computer_id,
+          computerId: configuration.config.computerId,
           server_url: configuration.config.server_url,
-          listen_port: configuration.config.listen_port,
+          listenPort: configuration.config.listenPort,
           advertise_endpoint: configuration.config.advertise_endpoint ?? null,
           issues: [],
         }
       : {
           generation: configuration.generation,
           valid: false,
-          computer_id: null,
+          computerId: null,
           server_url: null,
-          listen_port: null,
+          listenPort: null,
           advertise_endpoint: null,
           issues: [...configuration.issues],
         },

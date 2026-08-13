@@ -10,7 +10,7 @@
 import { Archive, Code, File, FileText, Film, Music, Presentation, Table } from 'lucide-react'
 
 export interface UploadedAttachment {
-  /** Server 返回的 canonical Attachment content_ref */
+  /** Server 返回的 canonical Attachment contentRef */
   contentRef: string
   /** 原始文件名 */
   name: string

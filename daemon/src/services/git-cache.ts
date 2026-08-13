@@ -2,7 +2,7 @@
  * Git 基准仓库缓存管理
  *
  * 维护一个本地基准仓库（cache），用于优化 Git clone 性能。
- * 并发安全：使用进程内 Mutex 按 repo_id 互斥。
+ * 并发安全：使用进程内 Mutex 按 repoId 互斥。
  */
 
 import { existsSync } from 'node:fs'
@@ -16,7 +16,7 @@ import { getRepoSourceCachePath, removeRepoWorkdirCache } from './workdir-cache'
 export const locks = new Map<string, Promise<unknown>>()
 
 /**
- * 按 repo_id 维度的进程内互斥锁。
+ * 按 repoId 维度的进程内互斥锁。
  * 同一 repo 的克隆/更新操作串行化，不同 repo 并行。
  */
 export async function withRepoLock<T>(repoId: string, fn: () => Promise<T>): Promise<T> {
@@ -115,7 +115,7 @@ export async function ensureRepoCached(
   gitUrl: string,
   branch: string,
 ): Promise<{ cachePath: string; warning?: string }> {
-  // Layer 3: 深度防御，校验 git_url 安全性
+  // Layer 3: 深度防御，校验 gitUrl 安全性
   const urlError = validateGitUrl(gitUrl)
   if (urlError) {
     throw new Error(urlError)

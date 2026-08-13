@@ -140,7 +140,7 @@ export function piEventToRuntimeMessages(
     case 'agent_start': {
       // agent_start 携带 session 启动信息
       const model = modelInfo?.modelId ? `${modelInfo.provider}/${modelInfo.modelId}` : ''
-      return [{ type: 'init', session_id: '', model }]
+      return [{ type: 'init', sessionId: '', model }]
     }
 
     case 'agent_settled': {

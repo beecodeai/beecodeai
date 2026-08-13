@@ -7,47 +7,47 @@ describe('SessionModule central Session contract', () => {
     const session = new SessionModule({ post } as never)
 
     await session.list({
-      task_id: 'task-1',
-      computer_id: 'computer-a',
-      desired_state: 'active',
-      last_status: 'idle',
+      taskId: 'task-1',
+      computerId: 'computer-a',
+      desiredState: 'active',
+      lastStatus: 'idle',
     })
 
     expect(post).toHaveBeenCalledWith('session/list', {
-      task_id: 'task-1',
-      computer_id: 'computer-a',
-      desired_state: 'active',
-      last_status: 'idle',
+      taskId: 'task-1',
+      computerId: 'computer-a',
+      desiredState: 'active',
+      lastStatus: 'idle',
     })
   })
 
-  it('gets and mutates a Session by canonical session_id', async () => {
+  it('gets and mutates a Session by canonical sessionId', async () => {
     const row = {
       id: 'session-1',
-      task_id: 'task-1',
-      agent_id: 'agent-1',
-      computer_id: 'computer-1',
-      desired_state: 'active',
-      desired_reason: null,
-      last_status: null,
-      last_status_at: null,
-      created_at: 1,
-      updated_at: 1,
-      desired_ended_at: null,
+      taskId: 'task-1',
+      agentId: 'agent-1',
+      computerId: 'computer-1',
+      desiredState: 'active',
+      desiredReason: null,
+      lastStatus: null,
+      lastStatusAt: null,
+      createdAt: 1,
+      updatedAt: 1,
+      desiredEndedAt: null,
     }
     const post = vi.fn().mockResolvedValueOnce(row).mockResolvedValue({ accepted: true })
     const session = new SessionModule({ post } as never)
 
-    await session.get({ session_id: 'session-1' })
-    await session.close({ session_id: 'session-1' })
-    await session.abandon({ session_id: 'session-1' })
-    await session.interrupt({ session_id: 'session-1' })
+    await session.get({ sessionId: 'session-1' })
+    await session.close({ sessionId: 'session-1' })
+    await session.abandon({ sessionId: 'session-1' })
+    await session.interrupt({ sessionId: 'session-1' })
 
     expect(post.mock.calls).toEqual([
-      ['session/get', { session_id: 'session-1' }],
-      ['session/close', { session_id: 'session-1' }],
-      ['session/abandon', { session_id: 'session-1' }],
-      ['session/interrupt', { session_id: 'session-1' }],
+      ['session/get', { sessionId: 'session-1' }],
+      ['session/close', { sessionId: 'session-1' }],
+      ['session/abandon', { sessionId: 'session-1' }],
+      ['session/interrupt', { sessionId: 'session-1' }],
     ])
   })
 })
@@ -55,10 +55,10 @@ describe('SessionModule central Session contract', () => {
 it('rejects malformed central Session list and get responses before they enter stores', async () => {
   const post = vi
     .fn()
-    .mockResolvedValueOnce([{ id: 'session-1', task_id: 'task-1' }])
-    .mockResolvedValueOnce({ id: 'session-1', task_id: 'task-1' })
+    .mockResolvedValueOnce([{ id: 'session-1', taskId: 'task-1' }])
+    .mockResolvedValueOnce({ id: 'session-1', taskId: 'task-1' })
   const session = new SessionModule({ post } as never)
 
   await expect(session.list()).rejects.toThrow()
-  await expect(session.get({ session_id: 'session-1' })).rejects.toThrow()
+  await expect(session.get({ sessionId: 'session-1' })).rejects.toThrow()
 })

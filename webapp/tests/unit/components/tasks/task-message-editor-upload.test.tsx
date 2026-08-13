@@ -21,16 +21,16 @@ vi.mock('@/services/agent-client.js', () => ({
 function attachment(file: File, id: string, status: AttachmentStatus = 'ready'): Attachment {
   return {
     id,
-    task_id: 'task-1',
-    owner_kind: 'task',
-    owner_id: null,
+    taskId: 'task-1',
+    ownerKind: 'task',
+    ownerId: null,
     filename: file.name,
-    media_type: file.type || 'application/octet-stream',
-    size_bytes: file.size,
-    content_ref: `attachment://${id}`,
+    mediaType: file.type || 'application/octet-stream',
+    sizeBytes: file.size,
+    contentRef: `attachment://${id}`,
     status,
-    created_at: 1,
-    updated_at: 1,
+    createdAt: 1,
+    updatedAt: 1,
   }
 }
 
@@ -85,7 +85,7 @@ describe('TaskMessageEditor canonical Attachment upload', () => {
     expect(upload).not.toHaveBeenCalled()
   })
 
-  it('sends the real task_id and stores only the Server id/content_ref', async () => {
+  it('sends the real taskId and stores only the Server id/contentRef', async () => {
     const file = new File(['abc'], 'report.txt', { type: 'text/plain' })
     upload.mockResolvedValue(attachment(file, 'att-1'))
     renderEditor('task-1')
@@ -94,7 +94,7 @@ describe('TaskMessageEditor canonical Attachment upload', () => {
 
     await waitFor(() => expect(upload).toHaveBeenCalledOnce())
     expect(upload).toHaveBeenCalledWith({
-      task_id: 'task-1',
+      taskId: 'task-1',
       file,
       onProgress: expect.any(Function),
     })
@@ -133,7 +133,7 @@ describe('TaskMessageEditor canonical Attachment upload', () => {
     retry.resolve(attachment(file, 'att-retry'))
 
     await waitFor(() => expect(attachmentsChanged).toHaveBeenCalledOnce())
-    expect(upload.mock.calls.map(([params]) => params.task_id)).toEqual(['task-1', 'task-1'])
+    expect(upload.mock.calls.map(([params]) => params.taskId)).toEqual(['task-1', 'task-1'])
   })
 
   it('uses the Server size and does not create a base64 preview for a large image', async () => {

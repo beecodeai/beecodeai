@@ -1,5 +1,5 @@
 const SENSITIVE_FIELD =
-  /(?:api[_-]?key|auth[_-]?token|access[_-]?token|password|secret|env_text|content|bytes|session[_-]?context|\benv\b)/i
+  /(?:api[_-]?key|auth[_-]?token|access[_-]?token|password|secret|envText|content|bytes|session[_-]?context|\benv\b)/i
 function redact(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(redact)
   if (!value || typeof value !== 'object') return value
@@ -20,7 +20,7 @@ export function logHttp(
   console.log(
     JSON.stringify({
       level: 'info',
-      request_id: requestId,
+      requestId: requestId,
       http: direction,
       path,
       ...(status === undefined ? {} : { status }),

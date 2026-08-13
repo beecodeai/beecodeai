@@ -15,7 +15,7 @@ describe('system messages', () => {
     const result = convertCodeBuddyMessage({
       type: 'system',
       subtype: 'init',
-      session_id: 'test-session-1',
+      sessionId: 'test-session-1',
       model: 'deepseek-v4-pro',
       tools: ['Bash', 'Read'],
       mcp_servers: [{ name: 'test', status: 'connected' }],
@@ -28,7 +28,7 @@ describe('system messages', () => {
     expect(result!.type).toBe('system')
     const sys = result as Record<string, unknown>
     expect(sys.subtype).toBe('init')
-    expect(sys.session_id).toBe('test-session-1')
+    expect(sys.sessionId).toBe('test-session-1')
     expect(sys.model).toBe('deepseek-v4-pro')
     expect(sys.tools).toEqual(['Bash', 'Read'])
     expect(sys.mcp_servers).toEqual([{ name: 'test', status: 'connected' }])
@@ -41,7 +41,7 @@ describe('system messages', () => {
       type: 'system',
       subtype: 'compact_boundary',
       uuid: 'uuid-cb',
-      session_id: 's1',
+      sessionId: 's1',
       compact_metadata: { trigger: 'auto', pre_tokens: 50000 },
     } as never)
 
@@ -57,7 +57,7 @@ describe('system messages', () => {
       subtype: 'status',
       status: 'compacting',
       uuid: 'uuid-st',
-      session_id: 's1',
+      sessionId: 's1',
     } as never)
 
     expect(result).toBeNull()
@@ -71,7 +71,7 @@ describe('assistant messages', () => {
     const result = convertCodeBuddyMessage({
       type: 'assistant',
       uuid: 'uuid-2',
-      session_id: 's1',
+      sessionId: 's1',
       message: {
         id: 'msg-1',
         type: 'message',
@@ -96,7 +96,7 @@ describe('assistant messages', () => {
     const result = convertCodeBuddyMessage({
       type: 'assistant',
       uuid: 'uuid-3',
-      session_id: 's1',
+      sessionId: 's1',
       message: {
         id: 'msg-2',
         type: 'message',
@@ -123,7 +123,7 @@ describe('assistant messages', () => {
     const result = convertCodeBuddyMessage({
       type: 'assistant',
       uuid: 'uuid-think',
-      session_id: 's1',
+      sessionId: 's1',
       message: {
         id: 'msg-think',
         type: 'message',
@@ -157,7 +157,7 @@ describe('assistant messages', () => {
     const result = convertCodeBuddyMessage({
       type: 'assistant',
       uuid: 'uuid-empty',
-      session_id: 's1',
+      sessionId: 's1',
       message: {
         id: 'msg-empty',
         type: 'message',
@@ -182,7 +182,7 @@ describe('assistant messages', () => {
     const result = convertCodeBuddyMessage({
       type: 'assistant',
       uuid: 'uuid-mix',
-      session_id: 's1',
+      sessionId: 's1',
       message: {
         id: 'msg-mix',
         type: 'message',
@@ -211,7 +211,7 @@ describe('assistant messages', () => {
     const result = convertCodeBuddyMessage({
       type: 'assistant',
       uuid: 'uuid-sub',
-      session_id: 's1',
+      sessionId: 's1',
       message: {
         id: 'msg-sub',
         type: 'message',
@@ -239,7 +239,7 @@ describe('user messages', () => {
     const result = convertCodeBuddyMessage({
       type: 'user',
       uuid: 'uuid-4',
-      session_id: 's1',
+      sessionId: 's1',
       message: { role: 'user', content: 'hello' },
       parent_tool_use_id: null,
     } as never)
@@ -256,7 +256,7 @@ describe('user messages', () => {
     const result = convertCodeBuddyMessage({
       type: 'user',
       uuid: 'uuid-tr',
-      session_id: 's1',
+      sessionId: 's1',
       message: {
         role: 'user',
         content: [
@@ -284,7 +284,7 @@ describe('user messages', () => {
     const result = convertCodeBuddyMessage({
       type: 'user',
       uuid: 'uuid-err',
-      session_id: 's1',
+      sessionId: 's1',
       message: {
         role: 'user',
         content: [
@@ -310,7 +310,7 @@ describe('user messages', () => {
     const result = convertCodeBuddyMessage({
       type: 'user',
       uuid: 'uuid-sub-u',
-      session_id: 's1',
+      sessionId: 's1',
       message: {
         role: 'user',
         content: [{ type: 'tool_result', tool_use_id: 'call_sub', content: 'ok' }],
@@ -333,7 +333,7 @@ describe('result messages', () => {
       type: 'result',
       subtype: 'success',
       uuid: 'uuid-5',
-      session_id: 's1',
+      sessionId: 's1',
       duration_ms: 1000,
       duration_api_ms: 800,
       is_error: false,
@@ -360,7 +360,7 @@ describe('result messages', () => {
       type: 'result',
       subtype: 'error_during_execution',
       uuid: 'uuid-6',
-      session_id: 's1',
+      sessionId: 's1',
       duration_ms: 500,
       duration_api_ms: 300,
       is_error: true,
@@ -385,7 +385,7 @@ describe('result messages', () => {
       type: 'result',
       subtype: 'success',
       uuid: 'uuid-7',
-      session_id: 's1',
+      sessionId: 's1',
       duration_ms: 100,
       duration_api_ms: 80,
       is_error: false,
@@ -409,7 +409,7 @@ describe('error messages', () => {
     const result = convertCodeBuddyMessage({
       type: 'error',
       error: 'Connection failed',
-      session_id: 's1',
+      sessionId: 's1',
     } as never)
 
     expect(result).not.toBeNull()
@@ -421,12 +421,12 @@ describe('error messages', () => {
     expect(res.result).toBe('Connection failed')
   })
 
-  it('error with _requestId → 保留 _requestId 和 session_id', () => {
-    // 修复后：_requestId 和 session_id 被保留
+  it('error with _requestId → 保留 _requestId 和 sessionId', () => {
+    // 修复后：_requestId 和 sessionId 被保留
     const result = convertCodeBuddyMessage({
       type: 'error',
       error: 'API rate limit',
-      session_id: 's1',
+      sessionId: 's1',
       _requestId: 'req-abc-123',
     } as never)
 
@@ -436,7 +436,7 @@ describe('error messages', () => {
     expect(res.is_error).toBe(true)
     expect(res.errors).toEqual(['API rate limit'])
     expect(res._requestId).toBe('req-abc-123')
-    expect(res.session_id).toBe('s1')
+    expect(res.sessionId).toBe('s1')
   })
 })
 
@@ -449,7 +449,7 @@ describe('skipped messages', () => {
       event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'h' } },
       parent_tool_use_id: null,
       uuid: 'uuid-se',
-      session_id: 's1',
+      sessionId: 's1',
     } as never)
     expect(result).toBeNull()
   })
@@ -468,7 +468,7 @@ describe('skipped messages', () => {
     const result = convertCodeBuddyMessage({
       type: 'topic',
       topic: 'My conversation',
-      session_id: 's1',
+      sessionId: 's1',
     } as never)
     expect(result).toBeNull()
   })
@@ -477,7 +477,7 @@ describe('skipped messages', () => {
     const result = convertCodeBuddyMessage({
       type: 'ai-title',
       title: 'Auto-generated title',
-      session_id: 's1',
+      sessionId: 's1',
     } as never)
     expect(result).toBeNull()
   })
@@ -508,7 +508,7 @@ describe('defensive cases', () => {
     const result = convertCodeBuddyMessage({
       type: 'assistant',
       uuid: 'uuid-no-msg',
-      session_id: 's1',
+      sessionId: 's1',
       parent_tool_use_id: null,
     } as never)
 
@@ -522,7 +522,7 @@ describe('defensive cases', () => {
     const result = convertCodeBuddyMessage({
       type: 'user',
       uuid: 'uuid-no-msg',
-      session_id: 's1',
+      sessionId: 's1',
       parent_tool_use_id: null,
     } as never)
 
@@ -536,7 +536,7 @@ describe('defensive cases', () => {
     const result = convertCodeBuddyMessage({
       type: 'system',
       subtype: 'init',
-      session_id: 's1',
+      sessionId: 's1',
       tools: [],
       permissionMode: 'bypassPermissions',
     } as never)
@@ -612,21 +612,21 @@ describe('bug: _requestId 在所有消息类型上被丢弃', () => {
 })
 
 describe('error 映射质量（已修复）', () => {
-  it('error 的 session_id 保留', () => {
+  it('error 的 sessionId 保留', () => {
     const result = convertCodeBuddyMessage({
       type: 'error',
       error: 'fail',
-      session_id: 'sess-xyz',
+      sessionId: 'sess-xyz',
     } as never)
     expect(result).not.toBeNull()
     const res = result as Record<string, unknown>
-    expect(res.session_id).toBe('sess-xyz')
+    expect(res.sessionId).toBe('sess-xyz')
   })
 
   it('error 字段为 undefined → 兜底 "Unknown error"', () => {
     const result = convertCodeBuddyMessage({
       type: 'error',
-      session_id: 's1',
+      sessionId: 's1',
     } as never)
     expect(result).not.toBeNull()
     const res = result as Record<string, unknown>
@@ -638,7 +638,7 @@ describe('error 映射质量（已修复）', () => {
     const result = convertCodeBuddyMessage({
       type: 'error',
       error: null,
-      session_id: 's1',
+      sessionId: 's1',
     } as never)
     expect(result).not.toBeNull()
     const res = result as Record<string, unknown>
@@ -657,13 +657,13 @@ describe('error 映射质量（已修复）', () => {
     expect(res.errors).toEqual([res.result])
   })
 
-  it('无 session_id → 不附加该字段', () => {
+  it('无 sessionId → 不附加该字段', () => {
     const result = convertCodeBuddyMessage({
       type: 'error',
       error: 'boom',
     } as never)
     expect(result).not.toBeNull()
-    expect('session_id' in (result as Record<string, unknown>)).toBe(false)
+    expect('sessionId' in (result as Record<string, unknown>)).toBe(false)
   })
 })
 
@@ -708,7 +708,7 @@ describe('SDKMessage schema validation', () => {
       convertCodeBuddyMessage({
         type: 'system',
         subtype: 'init',
-        session_id: 's1',
+        sessionId: 's1',
         model: 'm1',
         tools: [],
         permissionMode: 'bypassPermissions',

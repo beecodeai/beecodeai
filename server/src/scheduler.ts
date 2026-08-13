@@ -53,7 +53,7 @@ export class Scheduler {
     const now = this.now()
     const ids = this.db
       .prepare(
-        "SELECT id FROM tasks WHERE status='open' AND is_recurring=1 AND next_run_at IS NOT NULL AND next_run_at<=?",
+        "SELECT id FROM tasks WHERE status='open' AND isRecurring=1 AND nextRunAt IS NOT NULL AND nextRunAt<=?",
       )
       .all(now) as Array<{ id: string }>
     for (const { id } of ids) {
@@ -62,29 +62,29 @@ export class Scheduler {
         this.db.transaction(() => {
           const task = this.db
             .prepare(
-              "SELECT * FROM tasks WHERE id=? AND status='open' AND is_recurring=1 AND next_run_at IS NOT NULL AND next_run_at<=?",
+              "SELECT * FROM tasks WHERE id=? AND status='open' AND isRecurring=1 AND nextRunAt IS NOT NULL AND nextRunAt<=?",
             )
             .get(id, now) as Record<string, unknown> | undefined
           if (!task) return
-          if (!task.recurrence_rule || task.dtstart === null)
+          if (!task.recurrenceRule || task.dtstart === null)
             throw new Error(`Invalid recurring configuration for ${id}`)
           const rule = new RRule({
-            ...RRule.parseString(String(task.recurrence_rule)),
+            ...RRule.parseString(String(task.recurrenceRule)),
             dtstart: new Date(Number(task.dtstart)),
           })
           const next = rule.after(new Date(now), false)?.getTime() ?? null
           const busy = Boolean(
             this.db
               .prepare(
-                "SELECT 1 FROM sessions WHERE task_id=? AND desired_state='active' AND last_status IN ('preparing','turn_running') LIMIT 1",
+                "SELECT 1 FROM sessions WHERE taskId=? AND desiredState='active' AND lastStatus IN ('preparing','turn_running') LIMIT 1",
               )
               .get(id),
           )
           if (!busy) {
-            const members = stringArray(task.recurring_agent_ids)
+            const members = stringArray(task.recurringAgentIds)
             this.db
               .prepare(
-                "UPDATE tasks SET agent_ids=?,paused_agent_ids='[]',last_triggered_at=?,next_run_at=?,updated_at=? WHERE id=?",
+                "UPDATE tasks SET agentIds=?,pausedAgentIds='[]',lastTriggeredAt=?,nextRunAt=?,updatedAt=? WHERE id=?",
               )
               .run(JSON.stringify(members), now, next, now, id)
             appendEvent(this.db, {
@@ -98,7 +98,7 @@ export class Scheduler {
             emitted = true
           } else
             this.db
-              .prepare('UPDATE tasks SET next_run_at=?,updated_at=? WHERE id=?')
+              .prepare('UPDATE tasks SET nextRunAt=?,updatedAt=? WHERE id=?')
               .run(next, now, id)
         })()
         if (emitted) this.options.wakeTask(id)
@@ -108,7 +108,7 @@ export class Scheduler {
             level: 'error',
             component: 'scheduler',
             kind: 'recurring',
-            task_id: id,
+            taskId: id,
             error: String(error),
           }),
         )
@@ -120,7 +120,7 @@ export class Scheduler {
       cutoff = now - this.options.autoFollowUpMs
     const ids = this.db
       .prepare(
-        `SELECT id FROM tasks WHERE status='open' AND workflow_stage!='done' AND auto_follow_up_enabled=1 AND executor_agent_id IS NOT NULL AND auto_follow_up_last_activity_at IS NOT NULL AND auto_follow_up_last_activity_at<=? AND EXISTS(SELECT 1 FROM sessions WHERE task_id=tasks.id AND agent_id=tasks.executor_agent_id AND desired_state='active')`,
+        `SELECT id FROM tasks WHERE status='open' AND workflowStage!='done' AND autoFollowUpEnabled=1 AND executorAgentId IS NOT NULL AND autoFollowUpLastActivityAt IS NOT NULL AND autoFollowUpLastActivityAt<=? AND EXISTS(SELECT 1 FROM sessions WHERE taskId=tasks.id AND agentId=tasks.executorAgentId AND desiredState='active')`,
       )
       .all(cutoff) as Array<{ id: string }>
     for (const { id } of ids) {
@@ -128,11 +128,10 @@ export class Scheduler {
       this.db.transaction(() => {
         const row = this.db
           .prepare(
-            `SELECT auto_follow_up_last_activity_at FROM tasks WHERE id=? AND status='open' AND workflow_stage!='done' AND auto_follow_up_enabled=1 AND executor_agent_id IS NOT NULL AND EXISTS(SELECT 1 FROM sessions WHERE task_id=tasks.id AND agent_id=tasks.executor_agent_id AND desired_state='active')`,
+            `SELECT autoFollowUpLastActivityAt FROM tasks WHERE id=? AND status='open' AND workflowStage!='done' AND autoFollowUpEnabled=1 AND executorAgentId IS NOT NULL AND EXISTS(SELECT 1 FROM sessions WHERE taskId=tasks.id AND agentId=tasks.executorAgentId AND desiredState='active')`,
           )
-          .get(id) as { auto_follow_up_last_activity_at: number | null } | undefined
-        if (!row?.auto_follow_up_last_activity_at || row.auto_follow_up_last_activity_at > cutoff)
-          return
+          .get(id) as { autoFollowUpLastActivityAt: number | null } | undefined
+        if (!row?.autoFollowUpLastActivityAt || row.autoFollowUpLastActivityAt > cutoff) return
         appendEvent(this.db, {
           taskId: id,
           type: 'comment',
@@ -144,7 +143,7 @@ export class Scheduler {
           at: now,
         })
         this.db
-          .prepare('UPDATE tasks SET auto_follow_up_last_activity_at=?,updated_at=? WHERE id=?')
+          .prepare('UPDATE tasks SET autoFollowUpLastActivityAt=?,updatedAt=? WHERE id=?')
           .run(now, now, id)
         emitted = true
       })()
@@ -156,16 +155,16 @@ export class Scheduler {
       cutoff = now - this.options.replyReminderMs
     const tasks = this.db
       .prepare(
-        "SELECT id,agent_ids FROM tasks WHERE status='open' AND EXISTS(SELECT 1 FROM sessions WHERE task_id=tasks.id AND desired_state='active')",
+        "SELECT id,agentIds FROM tasks WHERE status='open' AND EXISTS(SELECT 1 FROM sessions WHERE taskId=tasks.id AND desiredState='active')",
       )
-      .all() as Array<{ id: string; agent_ids: string }>
+      .all() as Array<{ id: string; agentIds: string }>
     for (const task of tasks) {
       try {
-        const agents = stringArray(task.agent_ids)
+        const agents = stringArray(task.agentIds)
         for (const agentId of agents) {
           const events = this.db
             .prepare(
-              "SELECT id,author_id,author_type,created_at,payload FROM task_events WHERE task_id=? AND type='comment' ORDER BY id",
+              "SELECT id,authorId,authorType,createdAt,payload FROM taskEvents WHERE taskId=? AND type='comment' ORDER BY id",
             )
             .all(task.id) as Array<Record<string, unknown>>
           let lastReply = 0,
@@ -179,16 +178,16 @@ export class Scheduler {
               throw new Error(`Invalid Event payload for ${task.id}`)
             }
             const content = typeof payload.content === 'string' ? payload.content.trim() : ''
-            if (event.author_type === 'agent' && event.author_id === agentId && content) {
+            if (event.authorType === 'agent' && event.authorId === agentId && content) {
               lastReply = Number(event.id)
               pending = undefined
-            } else if (payload.kind === 'reply_reminder' && payload.agent_id === agentId)
+            } else if (payload.kind === 'reply_reminder' && payload.agentId === agentId)
               remindedPendingId = Number(payload.pending_event_id ?? 0)
             else if (
-              event.author_type !== 'system' &&
+              event.authorType !== 'system' &&
               content &&
               Number(event.id) > lastReply &&
-              Number(event.created_at) <= cutoff
+              Number(event.createdAt) <= cutoff
             ) {
               const strong =
                 agents.length === 1 ||
@@ -200,7 +199,7 @@ export class Scheduler {
           if (!pending || Number(pending.id) <= remindedPendingId) continue
           const active = this.db
             .prepare(
-              "SELECT 1 FROM sessions WHERE task_id=? AND agent_id=? AND desired_state='active'",
+              "SELECT 1 FROM sessions WHERE taskId=? AND agentId=? AND desiredState='active'",
             )
             .get(task.id, agentId)
           if (!active) continue
@@ -208,7 +207,7 @@ export class Scheduler {
           this.db.transaction(() => {
             const exists = this.db
               .prepare(
-                "SELECT 1 FROM task_events WHERE task_id=? AND type='comment' AND json_extract(payload,'$.kind')='reply_reminder' AND json_extract(payload,'$.agent_id')=? AND json_extract(payload,'$.pending_event_id')=?",
+                "SELECT 1 FROM taskEvents WHERE taskId=? AND type='comment' AND json_extract(payload,'$.kind')='reply_reminder' AND json_extract(payload,'$.agentId')=? AND json_extract(payload,'$.pending_event_id')=?",
               )
               .get(task.id, agentId, pending?.id)
             if (exists) return
@@ -217,7 +216,7 @@ export class Scheduler {
               type: 'comment',
               payload: {
                 kind: 'reply_reminder',
-                agent_id: agentId,
+                agentId: agentId,
                 pending_event_id: pending?.id,
                 strength: pending?.strength,
                 content:
@@ -238,7 +237,7 @@ export class Scheduler {
             level: 'error',
             component: 'scheduler',
             kind: 'reply_reminder',
-            task_id: task.id,
+            taskId: task.id,
             error: String(error),
           }),
         )

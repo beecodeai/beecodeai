@@ -77,7 +77,7 @@ describe('handleRuntimeListModels — 缓存', () => {
     const { handleRuntimeListModels, clearModelListCache } = await loadModule()
     clearModelListCache()
 
-    const result = await handleRuntimeListModels(makeCtx(), { runtime_type: 'codebuddy' })
+    const result = await handleRuntimeListModels(makeCtx(), { runtimeType: 'codebuddy' })
 
     expect(result).toEqual(expectedSuccessResult())
     expect(mockSessionFactory).toHaveBeenCalledTimes(1)
@@ -91,11 +91,11 @@ describe('handleRuntimeListModels — 缓存', () => {
     clearModelListCache()
 
     // 首次 → 写入缓存
-    await handleRuntimeListModels(makeCtx(), { runtime_type: 'codebuddy' })
+    await handleRuntimeListModels(makeCtx(), { runtimeType: 'codebuddy' })
     expect(mockSessionFactory).toHaveBeenCalledTimes(1)
 
     // 第二次 → 命中缓存
-    const result2 = await handleRuntimeListModels(makeCtx(), { runtime_type: 'codebuddy' })
+    const result2 = await handleRuntimeListModels(makeCtx(), { runtimeType: 'codebuddy' })
 
     expect(result2).toEqual(expectedSuccessResult())
     // SDK 只调用了一次
@@ -109,7 +109,7 @@ describe('handleRuntimeListModels — 缓存', () => {
     // 模拟 SDK 抛出非 auth 错误
     mockSession.connect.mockRejectedValue(new Error('Boom'))
 
-    const result1 = await handleRuntimeListModels(makeCtx(), { runtime_type: 'codebuddy' })
+    const result1 = await handleRuntimeListModels(makeCtx(), { runtimeType: 'codebuddy' })
     expect(result1.supported).toBe(true)
     expect(result1.loggedIn).toBe(false)
     expect(result1.emptyMessage).toContain('Boom')
@@ -118,7 +118,7 @@ describe('handleRuntimeListModels — 缓存', () => {
     mockSession.connect.mockResolvedValue(undefined)
 
     // 第二次 → 没命中缓存，重新走完整流程
-    const result2 = await handleRuntimeListModels(makeCtx(), { runtime_type: 'codebuddy' })
+    const result2 = await handleRuntimeListModels(makeCtx(), { runtimeType: 'codebuddy' })
     expect(result2).toEqual(expectedSuccessResult())
     expect(mockSessionFactory).toHaveBeenCalledTimes(2)
   })
@@ -129,7 +129,7 @@ describe('handleRuntimeListModels — 缓存', () => {
 
     mockSession.connect.mockRejectedValue(new Error('Authentication failed: unauthorized'))
 
-    const result = await handleRuntimeListModels(makeCtx(), { runtime_type: 'codebuddy' })
+    const result = await handleRuntimeListModels(makeCtx(), { runtimeType: 'codebuddy' })
     expect(result).toEqual({
       supported: true,
       loggedIn: false,
@@ -148,7 +148,7 @@ describe('handleRuntimeListModels — 不支持的内置模型', () => {
   it('claude 返回 NOT_SUPPORTED 且不触发 SDK', async () => {
     const { handleRuntimeListModels } = await loadModule()
 
-    const result = await handleRuntimeListModels(makeCtx(), { runtime_type: 'claude' })
+    const result = await handleRuntimeListModels(makeCtx(), { runtimeType: 'claude' })
 
     expect(result).toEqual({
       supported: false,
@@ -175,7 +175,7 @@ describe('handleRuntimeListModels — 降级到 getAvailableModels', () => {
       { modelId: 'fallback-model', name: 'Fallback', description: 'fb' },
     ])
 
-    const result = await handleRuntimeListModels(makeCtx(), { runtime_type: 'codebuddy' })
+    const result = await handleRuntimeListModels(makeCtx(), { runtimeType: 'codebuddy' })
 
     expect(result.models).toHaveLength(2) // 默认模型 + fallback
     expect(result.models[1]).toEqual({

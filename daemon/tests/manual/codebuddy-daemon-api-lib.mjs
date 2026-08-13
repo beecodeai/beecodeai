@@ -46,9 +46,9 @@ export function assertSafeDaemonStatus(status, env = process.env) {
 
 export function buildTriggerCommentParams({ taskId, agentId, content }) {
   return {
-    task_id: taskId,
-    author_id: 'boss',
-    author_type: 'human',
+    taskId: taskId,
+    authorId: 'boss',
+    authorType: 'human',
     content: `[@${agentId}](mention://agent/${agentId}) ${content}`,
   }
 }
@@ -72,8 +72,8 @@ export function hasInterruptedResult(events, fromIndex = 0) {
 
 export function findLatestSession(sessions, agentId) {
   return sessions
-    .filter((session) => !agentId || session.agent_id === agentId)
-    .sort((a, b) => (b.created_at || 0) - (a.created_at || 0))[0]
+    .filter((session) => !agentId || session.agentId === agentId)
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0]
 }
 
 export function providerEnvFromProcess(env = process.env) {

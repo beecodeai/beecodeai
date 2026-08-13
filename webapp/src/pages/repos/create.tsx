@@ -21,7 +21,7 @@ import { RepoCredentialField } from './repo-credential-field'
 import { RepoSetupField } from './repo-setup-fields'
 import { useRepoCredentials } from './use-repo-credentials'
 
-/** 校验 local_path 格式：必须以 / 或 ~ 开头 */
+/** 校验 localPath 格式：必须以 / 或 ~ 开头 */
 function validateLocalPathFormat(value: string): string | null {
   if (!value.trim()) return '请输入固定路径'
   if (!value.startsWith('/') && !value.startsWith('~')) {
@@ -35,7 +35,7 @@ export function RepoCreate() {
   const { addRepo, repos } = useRepoStore()
   const computers = useComputerStore((state) => state.computers)
   const fetchComputers = useComputerStore((state) => state.fetchComputers)
-  const availableComputers = computers.filter((computer) => computer.deleted_at === null)
+  const availableComputers = computers.filter((computer) => computer.deletedAt === null)
   const [computerId, setComputerId] = useState('')
   const [showComputerPicker, setShowComputerPicker] = useState(false)
 
@@ -293,8 +293,8 @@ export function RepoCreate() {
                   className="w-full rounded-md border border-input px-3 py-2 text-left text-sm"
                   onClick={() => setShowComputerPicker(true)}
                 >
-                  {availableComputers.find((computer) => computer.id === computerId)
-                    ?.display_name || '选择 Computer'}
+                  {availableComputers.find((computer) => computer.id === computerId)?.displayName ||
+                    '选择 Computer'}
                 </button>
               </FormField>
               <FormField label="固定路径" required>
@@ -342,7 +342,7 @@ export function RepoCreate() {
           (computer) =>
             ({
               id: computer.id,
-              label: computer.display_name,
+              label: computer.displayName,
               subtitle: computer.id,
             }) satisfies PickerItem,
         )}
