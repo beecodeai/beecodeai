@@ -25,6 +25,7 @@ export function createHeavyOperations(options: {
   const removeWorkloadDir = options.removeWorkloadDir ?? ((path) => rmdir(path))
   const assignProcess =
     options.assignProcess ?? ((path, pid) => writeFile(join(path, 'cgroup.procs'), String(pid)))
+  const workloadCleanups = new Map<string, () => Promise<void>>()
 
   return {
     async start(name, argv) {
@@ -34,6 +35,30 @@ export function createHeavyOperations(options: {
       await claimWorkload(cgroupPath, name)
 
       let child: ChildProcess | undefined
+      let spawned = false
+      let assigned = false
+      let exited = false
+      let resolveExit!: () => void
+      const exitPromise = new Promise<void>((resolve) => {
+        resolveExit = resolve
+      })
+      let cleanupPromise: Promise<void> | undefined
+      const cleanupOnce = () => {
+        if (!cleanupPromise) {
+          cleanupPromise = cleanupWorkloadClaim(
+            cgroupPath,
+            waitForEmpty,
+            removeWorkloadDir,
+          ).finally(() => {
+            if (workloadCleanups.get(cgroupPath) === cleanupOnce) {
+              workloadCleanups.delete(cgroupPath)
+            }
+          })
+        }
+        return cleanupPromise
+      }
+      workloadCleanups.set(cgroupPath, cleanupOnce)
+
       try {
         const [command, ...args] = argv
         child = spawn(command, args, {
@@ -41,22 +66,33 @@ export function createHeavyOperations(options: {
           env: process.env,
           stdio: 'ignore',
         })
-        let assigned = false
-        let exited = false
         child.once('exit', () => {
           exited = true
-          if (assigned) void cleanupExitedWorkload(cgroupPath, waitForEmpty, removeWorkloadDir)
+          resolveExit()
+          if (assigned) void cleanupOnce()
         })
         await waitForSpawn(child)
+        spawned = true
         if (child.pid === undefined) throw new Error('heavy child PID 不可用')
         await assignProcess(cgroupPath, child.pid)
         assigned = true
-        if (exited) void cleanupExitedWorkload(cgroupPath, waitForEmpty, removeWorkloadDir)
+        if (exited) void cleanupOnce()
         child.unref()
         return { name, pid: child.pid, status: 'started' as const }
       } catch (error) {
-        child?.kill()
-        await removeWorkloadDir(cgroupPath).catch(() => undefined)
+        try {
+          if (child) {
+            child.kill()
+            if (spawned && !exited) await waitForChildExit(child, exitPromise)
+          }
+          await cleanupOnce()
+        } catch (cleanupError) {
+          throw new AggregateError(
+            [error, cleanupError],
+            'heavy workload 启动失败且 claim 清理失败',
+            { cause: error },
+          )
+        }
         throw error
       }
     },
@@ -76,6 +112,11 @@ export function createHeavyOperations(options: {
         throw error
       }
       await writeFile(join(cgroupPath, 'cgroup.kill'), '1')
+      const cleanup = workloadCleanups.get(cgroupPath)
+      if (cleanup) {
+        await cleanup()
+        return
+      }
       const cleared = await waitForEmpty(cgroupPath, POPULATED_TIMEOUT_MS)
       if (!cleared) {
         throw new Error(`heavy workload "${name}" 进程未在 ${POPULATED_TIMEOUT_MS}ms 内退出`)
@@ -129,13 +170,37 @@ async function waitPopulatedZero(cgroupPath: string, timeoutMs: number): Promise
   return false
 }
 
-async function cleanupExitedWorkload(
+async function cleanupWorkloadClaim(
   cgroupPath: string,
   waitForEmpty: (path: string, timeoutMs: number) => Promise<boolean>,
   removeWorkloadDir: (path: string) => Promise<void>,
 ): Promise<void> {
-  if (await waitForEmpty(cgroupPath, POPULATED_TIMEOUT_MS)) {
-    await removeWorkloadDir(cgroupPath).catch(() => undefined)
+  const cleared = await waitForEmpty(cgroupPath, POPULATED_TIMEOUT_MS)
+  if (!cleared) {
+    throw new Error(`heavy workload claim 未在 ${POPULATED_TIMEOUT_MS}ms 内清空`)
+  }
+  try {
+    await removeWorkloadDir(cgroupPath)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
+}
+
+async function waitForChildExit(child: ChildProcess, exitPromise: Promise<void>): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return
+  let timeout: NodeJS.Timeout | undefined
+  try {
+    await Promise.race([
+      exitPromise,
+      new Promise<never>((_resolve, reject) => {
+        timeout = setTimeout(
+          () => reject(new Error(`heavy child 未在 ${POPULATED_TIMEOUT_MS}ms 内退出`)),
+          POPULATED_TIMEOUT_MS,
+        )
+      }),
+    ])
+  } finally {
+    if (timeout) clearTimeout(timeout)
   }
 }
 

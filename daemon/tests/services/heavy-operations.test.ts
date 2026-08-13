@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -45,24 +45,136 @@ describe('Daemon heavy owner operations', () => {
     expect(child.unref).toHaveBeenCalledTimes(1)
   })
 
-  it('removes the claimed cgroup and terminates the child when pid assignment fails', async () => {
+  it('kills, waits for empty, removes the claim, and permits the same name after assignment fails', async () => {
     const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-fail-'))
     await prepareHeavyRoot(heavyRoot)
-    const child = Object.assign(new EventEmitter(), {
-      pid: undefined,
-      kill: vi.fn(),
+    const order: string[] = []
+    const failedChild = Object.assign(new EventEmitter(), {
+      pid: 4321,
+      kill: vi.fn(() => {
+        order.push('kill')
+        queueMicrotask(() => {
+          order.push('exit')
+          failedChild.emit('exit', null, 'SIGTERM')
+        })
+        return true
+      }),
       unref: vi.fn(),
     })
-    const removeWorkloadDir = vi.fn(async () => undefined)
+    const replacementChild = Object.assign(new EventEmitter(), { pid: 5678, unref: vi.fn() })
+    let spawnCount = 0
     const operations = createHeavyOperations({
       heavyRoot: () => heavyRoot,
-      spawn: vi.fn(() => child as never),
+      spawn: vi.fn(() => {
+        const child = spawnCount++ === 0 ? failedChild : replacementChild
+        queueMicrotask(() => child.emit('spawn'))
+        return child as never
+      }),
+      assignProcess: vi.fn(async (path, pid) => {
+        await writeFile(join(path, 'cgroup.procs'), String(pid))
+        if (pid === 4321) throw new Error('assignment failed')
+      }),
+      waitPopulatedZero: vi.fn(async (path) => {
+        order.push('wait-empty')
+        expect(failedChild.kill).toHaveBeenCalledTimes(1)
+        await writeFile(join(path, 'cgroup.procs'), '')
+        return true
+      }),
+      removeWorkloadDir: vi.fn(async (path) => {
+        order.push('remove')
+        expect(await readFile(join(path, 'cgroup.procs'), 'utf8')).toBe('')
+        await rm(path, { recursive: true })
+      }),
+    })
+
+    await expect(operations.start('build', ['node'])).rejects.toThrow('assignment failed')
+    expect(order).toEqual(['kill', 'exit', 'wait-empty', 'remove'])
+    await expect(operations.start('build', ['node'])).resolves.toMatchObject({ pid: 5678 })
+  })
+
+  it('preserves the start failure and exposes a cleanup failure', async () => {
+    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-cleanup-error-'))
+    await prepareHeavyRoot(heavyRoot)
+    const child = Object.assign(new EventEmitter(), {
+      pid: 4321,
+      kill: vi.fn(() => {
+        queueMicrotask(() => child.emit('exit', null, 'SIGTERM'))
+        return true
+      }),
+      unref: vi.fn(),
+    })
+    const startError = new Error('assignment failed')
+    const cleanupError = new Error('claim remained populated')
+    const operations = createHeavyOperations({
+      heavyRoot: () => heavyRoot,
+      spawn: vi.fn(() => {
+        queueMicrotask(() => child.emit('spawn'))
+        return child as never
+      }),
+      assignProcess: vi.fn(async () => {
+        throw startError
+      }),
+      waitPopulatedZero: vi.fn(async () => {
+        throw cleanupError
+      }),
+    })
+
+    const failure = await operations.start('build', ['node']).catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(AggregateError)
+    expect((failure as AggregateError).cause).toBe(startError)
+    expect((failure as AggregateError).errors).toEqual([startError, cleanupError])
+  })
+
+  it('removes an empty claim directly when spawn throws before returning a child', async () => {
+    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-sync-spawn-error-'))
+    await prepareHeavyRoot(heavyRoot)
+    const removeWorkloadDir = vi.fn(async (path) => rm(path, { recursive: true }))
+    const operations = createHeavyOperations({
+      heavyRoot: () => heavyRoot,
+      spawn: vi.fn(() => {
+        throw new Error('spawn threw')
+      }),
+      waitPopulatedZero: vi.fn(async () => true),
       removeWorkloadDir,
     })
 
-    await expect(operations.start('build', ['node'])).rejects.toThrow('PID')
-    expect(child.kill).toHaveBeenCalledTimes(1)
+    await expect(operations.start('build', ['node'])).rejects.toThrow('spawn threw')
     expect(removeWorkloadDir).toHaveBeenCalledWith(join(heavyRoot, 'build'))
+    await expect(operations.start('build', ['node'])).rejects.toThrow('spawn threw')
+  })
+
+  it('preserves the start failure when claim removal also fails', async () => {
+    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-remove-error-'))
+    await prepareHeavyRoot(heavyRoot)
+    const child = Object.assign(new EventEmitter(), {
+      pid: 4321,
+      kill: vi.fn(() => {
+        queueMicrotask(() => child.emit('exit', null, 'SIGTERM'))
+        return true
+      }),
+      unref: vi.fn(),
+    })
+    const startError = new Error('assignment failed')
+    const removeError = new Error('rmdir busy')
+    const operations = createHeavyOperations({
+      heavyRoot: () => heavyRoot,
+      spawn: vi.fn(() => {
+        queueMicrotask(() => child.emit('spawn'))
+        return child as never
+      }),
+      assignProcess: vi.fn(async () => {
+        throw startError
+      }),
+      waitPopulatedZero: vi.fn(async () => true),
+      removeWorkloadDir: vi.fn(async () => {
+        throw removeError
+      }),
+    })
+
+    const failure = await operations.start('build', ['node']).catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(AggregateError)
+    expect((failure as AggregateError).cause).toBe(startError)
+    expect((failure as AggregateError).errors).toEqual([startError, removeError])
   })
 
   it('terminates and cleans a child that reports an asynchronous spawn error', async () => {
