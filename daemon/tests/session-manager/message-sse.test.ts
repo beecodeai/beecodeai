@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import Database from 'better-sqlite3'
 import { afterEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder'
 import { createRouter } from '../../src/router-setup'
@@ -18,12 +19,13 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
 })
 
-async function start(storePath: string, buffer?: SessionStreamBuffer) {
+async function start(storePath: string, buffer?: SessionStreamBuffer, busyTimeoutMs = 250) {
   const registry = new SessionRegistry({ idleTimeoutMs: 0 })
   const manager = new SessionManager({
     prepare: async () => ({ close: async () => undefined, status: () => 'idle' }),
     resolveMessageStorePath: async () => storePath,
     resolveLiveBuffer: () => buffer,
+    messageStoreBusyTimeoutMs: busyTimeoutMs,
   })
   const app = buildApp({
     registry,
@@ -255,4 +257,30 @@ describe('daemon session message SSE', () => {
     await expect(nextEvent(reader)).resolves.toMatchObject({ id: 4, event: { seq: 4 } })
     await expect(reader.read()).resolves.toMatchObject({ done: true })
   })
+})
+
+it('returns JSON OutcomeUnknown before SSE headers after the explicit busy deadline and replays after unlock', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'message-sse-locked-'))
+  dirs.push(dir)
+  const storePath = join(dir, 's1.sqlite')
+  const writer = new SessionMessageWriter('s1', storePath)
+  append(writer, 'one')
+  writer.close()
+  const locker = new Database(storePath)
+  locker.exec('PRAGMA journal_mode=DELETE; BEGIN EXCLUSIVE')
+  const port = await start(storePath, undefined, 25)
+  const started = Date.now()
+  const locked = await open(port)
+  expect(locked.status).toBe(504)
+  expect(locked.headers.get('content-type')).toContain('application/json')
+  await expect(locked.json()).resolves.toMatchObject({ code: 'OutcomeUnknown' })
+  expect(Date.now() - started).toBeGreaterThanOrEqual(20)
+  expect(Date.now() - started).toBeLessThan(1_000)
+  locker.exec('ROLLBACK')
+  locker.close()
+  const response = await open(port)
+  expect(response.status).toBe(200)
+  const reader = response.body!.getReader()
+  await expect(nextEvent(reader)).resolves.toMatchObject({ id: 2, event: { seq: 2 } })
+  await expect(reader.read()).resolves.toMatchObject({ done: true })
 })

@@ -382,9 +382,10 @@ export class SessionMessageReader {
   private readonly db: Database.Database
   private readonly sessionId: string
 
-  constructor(sessionId: string, dbPath: string) {
+  constructor(sessionId: string, dbPath: string, busyTimeoutMs = 250) {
     this.sessionId = sessionId
-    this.db = new Database(dbPath, { readonly: true, fileMustExist: true })
+    this.db = new Database(dbPath, { readonly: true, fileMustExist: true, timeout: busyTimeoutMs })
+    this.db.pragma(`busy_timeout = ${busyTimeoutMs}`)
   }
 
   listNormalizedAfter(afterSeq: number): NormalizedSessionMessage[] {

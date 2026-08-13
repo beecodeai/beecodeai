@@ -65,6 +65,13 @@ export interface SessionManagerOptions {
   cleanupAssets?(assets: SessionCleanupAssets): Promise<void>
   resolveGitStatus?(sessionId: string, relationship?: EnsureSessionRequest): Promise<unknown>
   operationDeadlineMs?: number
+  messageStoreBusyTimeoutMs?: number
+}
+
+function isSqliteLockError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  const code = 'code' in error ? String(error.code) : ''
+  return code === 'SQLITE_BUSY' || code === 'SQLITE_LOCKED'
 }
 
 function isPathWithin(root: string, candidate: string): boolean {
@@ -89,6 +96,7 @@ export class SessionManager {
   private readonly cleanupAssets: NonNullable<SessionManagerOptions['cleanupAssets']>
   private readonly resolveGitStatus?: SessionManagerOptions['resolveGitStatus']
   private readonly operationDeadlineMs: number
+  private readonly messageStoreBusyTimeoutMs: number
 
   constructor(options: SessionManagerOptions) {
     this.prepare = options.prepare
@@ -102,6 +110,7 @@ export class SessionManager {
     this.cleanupAssets = options.cleanupAssets ?? cleanupSessionAssets
     this.resolveGitStatus = options.resolveGitStatus
     this.operationDeadlineMs = options.operationDeadlineMs ?? 5_000
+    this.messageStoreBusyTimeoutMs = options.messageStoreBusyTimeoutMs ?? 250
   }
 
   async ensure(
@@ -309,8 +318,13 @@ export class SessionManager {
         throw new RpcError('MessageStoreNotFound', `Message Store not found: ${params.session_id}`)
       let reader: SessionMessageReader
       try {
-        reader = new SessionMessageReader(params.session_id, path)
+        reader = new SessionMessageReader(params.session_id, path, this.messageStoreBusyTimeoutMs)
       } catch (error) {
+        if (isSqliteLockError(error))
+          throw new RpcError(
+            'OutcomeUnknown',
+            `Message Store lock outcome is unknown: ${String(error)}`,
+          )
         throw new RpcError('InternalError', `Failed to open Message Store: ${String(error)}`)
       }
       try {
@@ -333,6 +347,11 @@ export class SessionManager {
         }
       } catch (error) {
         if (error instanceof RpcError) throw error
+        if (isSqliteLockError(error))
+          throw new RpcError(
+            'OutcomeUnknown',
+            `Message Store lock outcome is unknown: ${String(error)}`,
+          )
         throw new RpcError('InternalError', `Failed to read Message Store: ${String(error)}`)
       } finally {
         reader.close()
@@ -369,9 +388,14 @@ export class SessionManager {
 
     let reader: SessionMessageReader
     try {
-      reader = new SessionMessageReader(params.session_id, path)
+      reader = new SessionMessageReader(params.session_id, path, this.messageStoreBusyTimeoutMs)
     } catch (error) {
       releaseMessageUser()
+      if (isSqliteLockError(error))
+        throw new RpcError(
+          'OutcomeUnknown',
+          `Message Store lock outcome is unknown: ${String(error)}`,
+        )
       throw new RpcError('InternalError', `Failed to open Message Store: ${String(error)}`)
     }
 
@@ -433,6 +457,11 @@ export class SessionManager {
       if (!buffer || buffer.completed) close()
     } catch (error) {
       close()
+      if (isSqliteLockError(error))
+        throw new RpcError(
+          'OutcomeUnknown',
+          `Message Store lock outcome is unknown: ${String(error)}`,
+        )
       throw new RpcError('InternalError', `Failed to read Message Store: ${String(error)}`)
     }
 

@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import Database from 'better-sqlite3'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildApp } from '../../src/app-builder'
 import { createRouter } from '../../src/router-setup'
@@ -19,11 +20,15 @@ afterEach(async () => {
   vi.unstubAllEnvs()
 })
 
-async function start(resolveMessageStorePath: (sessionId: string) => Promise<string>) {
+async function start(
+  resolveMessageStorePath: (sessionId: string) => Promise<string>,
+  busyTimeoutMs = 250,
+) {
   const registry = new SessionRegistry({ idleTimeoutMs: 0 })
   const manager = new SessionManager({
     prepare: async () => ({ close: async () => undefined, status: () => 'idle' }),
     resolveMessageStorePath,
+    messageStoreBusyTimeoutMs: busyTimeoutMs,
   })
   const app = buildApp({
     registry,
@@ -313,5 +318,39 @@ describe('daemon session messages HTTP', () => {
     expect(result.status).toBe(404)
     expect(result.body).toMatchObject({ code: 'MessageStoreNotFound' })
     expect(requests).toEqual([{ session_id: 's1' }])
+  })
+})
+
+it('returns JSON OutcomeUnknown after the explicit busy deadline and reads after lock release', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'message-http-locked-'))
+  dirs.push(dir)
+  const storePath = join(dir, 's1.sqlite')
+  const writer = new SessionMessageWriter('s1', storePath)
+  writer.append(
+    { runtimeType: 'claude', kind: 'raw', contentType: 'user_prompt', refSeq: null, content: '{}' },
+    [
+      {
+        runtimeType: 'claude',
+        kind: 'normalized',
+        contentType: 'user_prompt',
+        refSeq: null,
+        content: '{"text":"one"}',
+      },
+    ],
+  )
+  writer.close()
+  const locker = new Database(storePath)
+  locker.exec('PRAGMA journal_mode=DELETE; BEGIN EXCLUSIVE')
+  const port = await start(async () => storePath, 25)
+  const started = Date.now()
+  const locked = await post(port, { session_id: 's1' })
+  expect(locked).toMatchObject({ status: 504, body: { code: 'OutcomeUnknown' } })
+  expect(Date.now() - started).toBeGreaterThanOrEqual(20)
+  expect(Date.now() - started).toBeLessThan(1_000)
+  locker.exec('ROLLBACK')
+  locker.close()
+  await expect(post(port, { session_id: 's1' })).resolves.toMatchObject({
+    status: 200,
+    body: { events: [{ seq: 2 }] },
   })
 })
