@@ -12,7 +12,7 @@ const { mockDaemonApiCall } = vi.hoisted(() => ({
     fallbackReason: null,
     guard: {
       psi: { memory: 'ok', io: 'ok' },
-      limits: { cpuCores: 80, memoryHighBytes: 30064771072, memory_maxBytes: 34359738368 },
+      limits: { cpuCores: 80, memoryHighBytes: 30064771072, memoryMaxBytes: 34359738368 },
     },
     activeSessionCount: 0,
     sessions: [],
@@ -45,7 +45,7 @@ function makeResourceFixture(overrides?: Partial<Record<string, unknown>>) {
     fallbackReason: null,
     guard: {
       psi: { memory: 'ok' as const, io: 'ok' as const },
-      limits: { cpuCores: 80, memoryHighBytes: 30064771072, memory_maxBytes: 34359738368 },
+      limits: { cpuCores: 80, memoryHighBytes: 30064771072, memoryMaxBytes: 34359738368 },
     },
     disk: {
       status: 'warning' as const,

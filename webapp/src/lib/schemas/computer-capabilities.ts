@@ -187,7 +187,7 @@ export interface DaemonResource {
     limits: {
       cpuCores: number
       memoryHighBytes: number
-      memory_maxBytes: number
+      memoryMaxBytes: number
     }
   }
   disk: DiskCapacity
@@ -215,7 +215,7 @@ export const DaemonResourceSchema: z.ZodType<DaemonResource> = z.object({
     limits: z.object({
       cpuCores: z.number(),
       memoryHighBytes: z.number(),
-      memory_maxBytes: z.number(),
+      memoryMaxBytes: z.number(),
     }),
   }),
   disk: z.union([

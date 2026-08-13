@@ -189,7 +189,7 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
       limits: {
         cpuCores: cpuCores,
         memoryHighBytes: Math.floor(sysInfo.memTotalBytes * (daemonMemHigh / 100)),
-        memory_maxBytes: Math.floor(sysInfo.memTotalBytes * (daemonMemMax / 100)),
+        memoryMaxBytes: Math.floor(sysInfo.memTotalBytes * (daemonMemMax / 100)),
       },
     },
     disk,

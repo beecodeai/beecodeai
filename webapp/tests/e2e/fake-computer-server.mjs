@@ -64,7 +64,7 @@ const resource = {
   fallbackReason: null,
   guard: {
     psi: { memory: 'ok', io: 'ok' },
-    limits: { cpuCores: 4, memoryHighBytes: 4_294_967_296, memory_maxBytes: 8_589_934_592 },
+    limits: { cpuCores: 4, memoryHighBytes: 4_294_967_296, memoryMaxBytes: 8_589_934_592 },
   },
   disk: {
     status: 'ok',

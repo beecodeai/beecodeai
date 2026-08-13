@@ -62,7 +62,7 @@ describe('Computer SDK HTTP contract', () => {
         fallbackReason: null,
         guard: {
           psi: { memory: 'ok', io: 'ok' },
-          limits: { cpuCores: 4, memoryHighBytes: 1024, memory_maxBytes: 2048 },
+          limits: { cpuCores: 4, memoryHighBytes: 1024, memoryMaxBytes: 2048 },
         },
         disk: {
           status: 'ok',

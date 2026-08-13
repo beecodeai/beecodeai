@@ -156,7 +156,7 @@ export const DaemonResourceSchema = z.object({
     limits: z.object({
       cpuCores: z.number(),
       memoryHighBytes: z.number(),
-      memory_maxBytes: z.number(),
+      memoryMaxBytes: z.number(),
     }),
   }),
   disk: DiskCapacitySchema,

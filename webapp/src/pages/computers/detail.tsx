@@ -388,7 +388,7 @@ function ResourceSnapshot({ resource }: { resource: ComputerResource }) {
         <InfoRow
           icon={Cpu}
           label="配额"
-          value={`CPU ${formatCores(resource.guard.limits.cpuCores)} 核 · 内存 ${formatBytes(resource.guard.limits.memoryHighBytes)}/${formatBytes(resource.guard.limits.memory_maxBytes)}`}
+          value={`CPU ${formatCores(resource.guard.limits.cpuCores)} 核 · 内存 ${formatBytes(resource.guard.limits.memoryHighBytes)}/${formatBytes(resource.guard.limits.memoryMaxBytes)}`}
         />
         <InfoRow
           icon={Server}

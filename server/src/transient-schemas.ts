@@ -126,7 +126,7 @@ export const usageResponse = strict({
   }),
 })
 export const runtimeInfoResponse = strict({
-  runtimeInfos: z.array(
+  items: z.array(
     strict({
       type: z.string(),
       name: z.string(),
@@ -184,7 +184,7 @@ export const resourceResponse = strict({
     limits: strict({
       cpuCores: z.number(),
       memoryHighBytes: z.number(),
-      memory_maxBytes: z.number(),
+      memoryMaxBytes: z.number(),
     }),
   }),
   disk: z.discriminatedUnion('status', [

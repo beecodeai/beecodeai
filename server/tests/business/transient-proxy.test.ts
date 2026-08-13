@@ -197,3 +197,53 @@ it('maps malformed daemon success to 502 and timeout to OutcomeUnknown without r
   expect(timeout.body.code).toBe('OutcomeUnknown')
   expect(calls).toHaveLength(2)
 })
+
+it('proxies camelCase resource and runtimeInfo responses without schema rejection', async () => {
+  daemonHandler = (path) => {
+    if (path === '/api/daemon/runtime/runtimeInfo')
+      return {
+        body: {
+          items: [
+            {
+              type: 'claude',
+              name: 'Claude Code',
+              supportsBuiltinModels: true,
+              registered: true,
+            },
+          ],
+        },
+      }
+    if (path === '/api/daemon/runtime/resource')
+      return {
+        body: {
+          isolation: 'noop',
+          fallbackReason: 'not-delegated',
+          guard: {
+            psi: { memory: 'warning', io: 'ok' },
+            limits: { cpuCores: 1, memoryHighBytes: 2, memoryMaxBytes: 3 },
+          },
+          disk: { status: 'unavailable', path: '', error: 'unavailable' },
+          btrfs: {
+            health: { status: 'unavailable', path: '', error: 'unavailable' },
+            subvolumes: { status: 'unavailable', error: 'unavailable' },
+          },
+          thermal: { sensors: [] },
+          activeSessionCount: 0,
+          sessions: [],
+          heavyWorkloads: [],
+        },
+      }
+    return { status: 404, body: { code: 'MethodNotFound', message: 'missing' } }
+  }
+
+  const runtimeInfo = await rpc('computer/runtimeInfo', { computerId: 'c1' })
+  expect(runtimeInfo.response.status).toBe(200)
+  expect(runtimeInfo.body.items).toMatchObject([{ type: 'claude' }])
+
+  const resource = await rpc('computer/resource', { computerId: 'c1' })
+  expect(resource.response.status).toBe(200)
+  expect(resource.body).toMatchObject({
+    fallbackReason: 'not-delegated',
+    guard: { limits: { memoryMaxBytes: 3 } },
+  })
+})

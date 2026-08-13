@@ -70,7 +70,7 @@ export function humanizeDaemonResource(data: DaemonResourceOut): void {
     )
   }
   console.log(
-    `限额: CPU=${data.guard.limits.cpuCores}核, 内存=${formatMemBytes(data.guard.limits.memoryHighBytes)}(high) / ${formatMemBytes(data.guard.limits.memory_maxBytes)}(max)`,
+    `限额: CPU=${data.guard.limits.cpuCores}核, 内存=${formatMemBytes(data.guard.limits.memoryHighBytes)}(high) / ${formatMemBytes(data.guard.limits.memoryMaxBytes)}(max)`,
   )
   console.log(`活跃 Session: ${data.activeSessionCount}`)
 

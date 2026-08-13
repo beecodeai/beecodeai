@@ -6,7 +6,7 @@ const base = {
   fallbackReason: null,
   guard: {
     psi: { memory: 'ok', io: 'ok' },
-    limits: { cpuCores: 1, memoryHighBytes: 1, memory_maxBytes: 1 },
+    limits: { cpuCores: 1, memoryHighBytes: 1, memoryMaxBytes: 1 },
   },
   thermal: { sensors: [] },
   activeSessionCount: 0,
