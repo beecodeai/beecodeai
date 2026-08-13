@@ -215,11 +215,11 @@ async function runCli(
     child.stdout.setEncoding('utf8').on('data', (chunk) => (stdout += chunk))
     child.stderr.setEncoding('utf8').on('data', (chunk) => (stderr += chunk))
     child.on('error', reject)
-    child.on('close', (status) => {
+    child.on('close', (status, signal) => {
       clearTimeout(timeout)
       if (terminate) clearTimeout(terminate)
       rmSync(cwd, { recursive: true, force: true })
-      resolveRun({ status, stdout, stderr })
+      resolveRun({ status: status ?? (signal === 'SIGTERM' ? 0 : null), stdout, stderr })
     })
   })
 }
