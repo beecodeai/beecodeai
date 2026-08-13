@@ -239,6 +239,33 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
       },
     },
     {
+      name: 'Daemon resource',
+      args: ['daemon', 'resource'],
+      request: {
+        method: 'POST',
+        path: '/api/daemon/runtime/resource',
+        body: { include_btrfs: true },
+      },
+    },
+    {
+      name: 'local Session context usage',
+      args: ['session', 'context-usage', '--id', 'session-a'],
+      request: {
+        method: 'POST',
+        path: '/api/daemon/session/context-usage',
+        body: { session_id: 'session-a' },
+      },
+    },
+    {
+      name: 'local Session cleanup',
+      args: ['session', 'cleanup', '--id', 'session-a'],
+      request: {
+        method: 'POST',
+        path: '/api/daemon/session/cleanup',
+        body: { session_id: 'session-a' },
+      },
+    },
+    {
       name: 'local Runtime info',
       args: ['runtime', 'info'],
       request: { method: 'POST', path: '/api/daemon/runtime/runtime-info', body: {} },
