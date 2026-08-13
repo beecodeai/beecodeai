@@ -42,7 +42,7 @@ async function open(port: number, afterSeq = 0, signal?: AbortSignal) {
   return fetch(`http://127.0.0.1:${port}/api/daemon/session/messagesStream`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
-    body: JSON.stringify({ sessionId: 's1', afterSeq: afterSeq }),
+    body: JSON.stringify({ sessionId: 's1', afterSeq: afterSeq, futureExtension: true }),
     signal,
   })
 }

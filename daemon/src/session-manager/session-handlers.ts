@@ -9,14 +9,12 @@ const id = z
   .max(256)
   .refine((value) => value.trim().length > 0)
 const ensureSchema = z.object({ sessionId: id, taskId: id, agentId: id }).strict()
-const messagesSchema = z
-  .object({
-    sessionId: id,
-    afterSeq: z.number().int().nonnegative().default(0),
-    beforeSeq: z.number().int().positive().optional(),
-    limit: z.number().int().positive().max(1_000).default(50),
-  })
-  .strict()
+const messagesSchema = z.object({
+  sessionId: id,
+  afterSeq: z.number().int().nonnegative().default(0),
+  beforeSeq: z.number().int().positive().optional(),
+  limit: z.number().int().positive().max(1_000).default(50),
+})
 const localOperationSchema = z.object({ sessionId: id }).strict()
 const cleanupSchema = z.object({ sessionId: id }).strict()
 const eventsAvailableSchema = z.object({ sessionId: id }).strict()
