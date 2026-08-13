@@ -24,7 +24,7 @@ const eventHandlers: Record<string, EventHandler> = {
   task_created: handleTaskCreated,
   agents_updated: handleAgentsUpdated,
   stage_changed: handleStageChanged,
-  workflowAction: handleWorkflowAction,
+  workflow_action: handleWorkflowAction,
   task_closed: handleTaskClosed,
   task_reopened: handleTaskReopened,
   comment: handleComment,

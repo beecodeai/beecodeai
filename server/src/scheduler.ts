@@ -182,7 +182,7 @@ export class Scheduler {
               lastReply = Number(event.id)
               pending = undefined
             } else if (payload.kind === 'reply_reminder' && payload.agentId === agentId)
-              remindedPendingId = Number(payload.pending_event_id ?? 0)
+              remindedPendingId = Number(payload.pendingEventId ?? 0)
             else if (
               event.authorType !== 'system' &&
               content &&
@@ -207,7 +207,7 @@ export class Scheduler {
           this.db.transaction(() => {
             const exists = this.db
               .prepare(
-                "SELECT 1 FROM taskEvents WHERE taskId=? AND type='comment' AND json_extract(payload,'$.kind')='reply_reminder' AND json_extract(payload,'$.agentId')=? AND json_extract(payload,'$.pending_event_id')=?",
+                "SELECT 1 FROM taskEvents WHERE taskId=? AND type='comment' AND json_extract(payload,'$.kind')='reply_reminder' AND json_extract(payload,'$.agentId')=? AND json_extract(payload,'$.pendingEventId')=?",
               )
               .get(task.id, agentId, pending?.id)
             if (exists) return
@@ -217,7 +217,7 @@ export class Scheduler {
               payload: {
                 kind: 'reply_reminder',
                 agentId: agentId,
-                pending_event_id: pending?.id,
+                pendingEventId: pending?.id,
                 strength: pending?.strength,
                 content:
                   pending?.strength === 'strong'
