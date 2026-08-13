@@ -11,7 +11,6 @@ const validContext = {
     providerId: 'p1',
     runtimeType: 'claude',
     builtinModel: '',
-    message_delivery_script: null,
     order: null,
     createdAt: 1,
     updatedAt: 2,
@@ -83,10 +82,10 @@ function json(body: unknown, status = 200) {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('SessionServerClient', () => {
-  it('accepts strict context and verifies the ensured relationship and computer', async () => {
+  it('accepts canonical context with future fields and verifies the ensured relationship and computer', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => json(validContext)),
+      vi.fn(async () => json({ ...validContext, futureExtension: true })),
     )
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
@@ -98,7 +97,6 @@ describe('SessionServerClient', () => {
   })
 
   it.each([
-    ['unknown field', { ...validContext, secret: 'CANARY_SECRET' }],
     [
       'relationship mismatch',
       { ...validContext, session: { ...validContext.session, taskId: 'other' } },
@@ -173,6 +171,31 @@ describe('SessionServerClient', () => {
     const error = await client.materializeCredential('s1', 'cred1').catch((value) => value)
     expect(String(error)).toContain('Invalid credential materialization')
     expect(String(error)).not.toContain('CANARY_SECRET')
+  })
+
+  it('accepts canonical materialization responses with future fields', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        json({ credentialId: 'cred1', envText: '', files: [], futureExtension: true }),
+      )
+      .mockResolvedValueOnce(
+        json({ providerId: 'p1', env: { API_KEY: 'secret' }, futureExtension: true }),
+      )
+    vi.stubGlobal('fetch', fetch)
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 'c1',
+    })
+    await expect(client.materializeCredential('s1', 'cred1')).resolves.toEqual({
+      credentialId: 'cred1',
+      envText: '',
+      files: [],
+    })
+    await expect(client.materializeProvider('s1', 'p1')).resolves.toEqual({
+      providerId: 'p1',
+      env: { API_KEY: 'secret' },
+    })
   })
 
   it.each([

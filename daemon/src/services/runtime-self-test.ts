@@ -25,6 +25,7 @@ export function createRuntimeSelfTestOperations(options: {
       const context = await server.getExecutionContext({ sessionId: sessionId, agentId: agentId })
       if (context.agent.id !== agentId || context.session.agentId !== agentId)
         throw new Error('Invalid Agent self-test relationship')
+      if (!context.agent.providerId) throw new Error('Agent self-test requires a Provider')
       const provider = await server.materializeProvider(sessionId, context.agent.providerId)
       return { agentId: agentId, ...(await testProvider(provider.env)) }
     },

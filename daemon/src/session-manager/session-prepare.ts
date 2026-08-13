@@ -9,7 +9,7 @@ import type { EnsureSessionRequest, PreparedRuntime } from './session-manager'
 export interface SessionMaterialization {
   context: ExecutionContext
   credentials: CredentialMaterialization[]
-  provider: ProviderMaterialization
+  provider: ProviderMaterialization | null
 }
 
 export interface SessionPrepareOptions<TPreflight = void> {
@@ -61,10 +61,9 @@ export function createSessionPrepare<TPreflight = void>(
         credentials.push(credential)
       }
 
-      const provider = await options.server.materializeProvider(
-        request.sessionId,
-        context.agent.providerId,
-      )
+      const provider = context.agent.providerId
+        ? await options.server.materializeProvider(request.sessionId, context.agent.providerId)
+        : null
       throwIfAborted(signal)
       return await options.openRuntime(
         request,

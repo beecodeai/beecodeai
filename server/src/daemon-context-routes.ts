@@ -4,7 +4,6 @@ import {
   type Register,
   repoRow,
   sql,
-  strict,
   stringArray,
   taskRow,
 } from './business-shared.js'
@@ -24,7 +23,7 @@ function credentialIds(db: ReturnType<typeof sql>, a: ReturnType<typeof sessionA
 }
 const catchUp: RpcHandler = async (ctx, raw) => {
   const p = parse(
-      strict({
+      z.object({
         sessionId: z.string(),
         afterEventId: z.number().int().min(0),
         limit: z.number().int().min(1).max(500),
@@ -61,9 +60,20 @@ const catchUp: RpcHandler = async (ctx, raw) => {
   })()
 }
 const context: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ sessionId: z.string() }), raw),
+  const p = parse(
+      z.object({
+        sessionId: z.string(),
+        taskId: z.string().optional(),
+        agentId: z.string().optional(),
+      }),
+      raw,
+    ),
     db = sql(ctx),
     a = sessionAuthority(db, p.sessionId)
+  if (p.taskId !== undefined && p.taskId !== a.task.id)
+    throw new RpcError('PermissionDenied', 'Task does not match Session authority')
+  if (p.agentId !== undefined && p.agentId !== a.agent.id)
+    throw new RpcError('PermissionDenied', 'Agent does not match Session authority')
   return {
     session: {
       id: String(a.session.id),
@@ -76,11 +86,9 @@ const context: RpcHandler = async (ctx, raw) => {
       computerId: String(a.agent.computerId),
       displayName: String(a.agent.displayName),
       description: String(a.agent.description),
-      providerId: String(a.agent.providerId),
+      providerId: a.agent.providerId === null ? null : String(a.agent.providerId),
       runtimeType: String(a.agent.runtimeType),
       builtinModel: String(a.agent.builtinModel),
-      message_delivery_script:
-        a.agent.messageDeliveryScript === null ? null : String(a.agent.messageDeliveryScript),
       order: a.agent.order === null ? null : Number(a.agent.order),
       createdAt: Number(a.agent.createdAt),
       updatedAt: Number(a.agent.updatedAt),
@@ -104,7 +112,7 @@ const context: RpcHandler = async (ctx, raw) => {
   }
 }
 const credential: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ sessionId: z.string(), credentialId: z.string() }), raw),
+  const p = parse(z.object({ sessionId: z.string(), credentialId: z.string() }), raw),
     db = sql(ctx),
     a = sessionAuthority(db, p.sessionId)
   if (!credentialIds(db, a).includes(p.credentialId))
@@ -131,7 +139,7 @@ const credential: RpcHandler = async (ctx, raw) => {
   }
 }
 const provider: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ sessionId: z.string(), providerId: z.string() }), raw),
+  const p = parse(z.object({ sessionId: z.string(), providerId: z.string() }), raw),
     db = sql(ctx),
     a = sessionAuthority(db, p.sessionId)
   if (a.agent.providerId !== p.providerId)

@@ -67,18 +67,26 @@ describe('daemon ingress', () => {
   })
   it('separates context from scoped materialized secrets', async () => {
     fixture()
-    const context = await rpc('daemon/executionContext/get', { sessionId: 's' })
+    const context = await rpc('daemon/executionContext/get', {
+      sessionId: 's',
+      taskId: 't',
+      agentId: 'a',
+      futureExtension: true,
+    })
     const text = JSON.stringify(context.body)
     expect(context.response.status).toBe(200)
     expect(text).toContain('/canonical/path')
     expect(text).not.toContain('provider-canary')
     expect(text).not.toContain('credential-canary')
     expect(text).not.toContain('daemonEndpoint')
+    expect(text).not.toContain('messageDeliveryScript')
+    expect(text).not.toContain('message_delivery_script')
+    expect(context.body.agent).toMatchObject({ providerId: 'p' })
     expect(
-      (await rpc('daemon/credential/materialize', { sessionId: 's', credentialId: 'cred' })).body,
+      (await rpc('daemon/credential/materialize', { sessionId: 's', credentialId: 'cred', futureExtension: true })).body,
     ).toMatchObject({ envText: 'TOKEN=credential-canary' })
     expect(
-      (await rpc('daemon/provider/materialize', { sessionId: 's', providerId: 'p' })).body,
+      (await rpc('daemon/provider/materialize', { sessionId: 's', providerId: 'p', futureExtension: true })).body,
     ).toMatchObject({ env: { API_KEY: 'provider-canary' } })
     expect(
       (
@@ -88,6 +96,11 @@ describe('daemon ingress', () => {
         })
       ).body,
     ).toMatchObject({ envText: 'TOKEN=referenced-canary' })
+    const wrongTask = await rpc('daemon/executionContext/get', {
+      sessionId: 's',
+      taskId: 'other',
+    })
+    expect(wrongTask.response.status).toBe(403)
   })
   it('uploads and downloads exact session-task bytes', async () => {
     fixture()
