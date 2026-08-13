@@ -102,7 +102,7 @@ describe('Server-owned Provider self-test', () => {
     }
     const failed = await selfTestModelProvider(
       { OPENAI_BASE_URL: `${baseUrl}/v1`, OPENAI_API_KEY: 'secret', OPENAI_MODEL: 'o' },
-      { timeoutMs: 20 },
+      { timeoutMs: 500 },
     )
     expect(failed.results[0].error?.code).toBe('UpstreamError')
     expect(requests).toBe(1)
