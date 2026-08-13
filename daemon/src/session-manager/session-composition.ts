@@ -14,12 +14,7 @@ import { createRuntimeWorkerSession } from '../runtime/worker/runtime-worker-fac
 import type { FirstPromptContext } from '../services/event-first-prompt'
 import { startDriver } from '../services/runtime-session-factory'
 import { taskSessionsDir, taskSessionWrappersDir, taskWorkdir } from '../services/task-paths'
-import {
-  prepareLocalPath,
-  prepareWorkdir,
-  prepareWorkdirForAgent,
-  resolveSubdir,
-} from '../services/workdir'
+import { prepareLocalPath, prepareWorkdirForAgent, resolveSubdir } from '../services/workdir'
 import type { SessionRegistry } from '../session/registry'
 import { SessionAttachmentMaterializer } from './attachment-materializer'
 import { EventAdmissionCoordinator } from './event-admission-coordinator'
@@ -46,20 +41,28 @@ function configuredClient(options: SessionCompositionOptions): SessionServerClie
   return new SessionServerClient({ serverUrl: config.server_url, computerId: config.computer_id })
 }
 
-async function prepareExecutionWorkdir(
+function resolveExecutionWorkdirBinding(
   context: Awaited<ReturnType<SessionServerClient['getExecutionContext']>>,
-): Promise<string> {
+): { referencePath: string; managedRoot?: string } {
   if (context.repo.repo_type === 'local_path') {
     if (!context.repo.local_path) throw new Error('Local repository path is unavailable')
     const prepared = prepareLocalPath(context.repo.local_path)
     if (prepared.error) throw new Error('Local repository path is invalid')
-    return resolveSubdir(prepared.workdir, context.repo.subdirectory)
+    return { referencePath: resolveSubdir(prepared.workdir, context.repo.subdirectory) }
   }
+  const root = taskWorkdir(context.task.id, context.agent.id)
+  return { referencePath: resolveSubdir(root, context.repo.subdirectory), managedRoot: root }
+}
+
+async function prepareExecutionWorkdir(
+  context: Awaited<ReturnType<SessionServerClient['getExecutionContext']>>,
+): Promise<string> {
+  const binding = resolveExecutionWorkdirBinding(context)
+  if (!binding.managedRoot) return binding.referencePath
 
   if (!context.repo.git_url || !context.repo.branch)
     throw new Error('Git repository configuration is incomplete')
-  const root = await prepareWorkdir(context.agent.id, context.task.id)
-  const errors = await prepareWorkdirForAgent(root, {
+  const errors = await prepareWorkdirForAgent(binding.managedRoot, {
     id: context.repo.id,
     git_url: context.repo.git_url,
     branch: context.repo.branch,
@@ -67,10 +70,9 @@ async function prepareExecutionWorkdir(
     workdir_cache_json: context.repo.workdir_cache_json,
   })
   if (errors.length > 0) throw new Error('Repository preparation failed')
-  const cwd = resolveSubdir(root, context.repo.subdirectory)
-  if (!existsSync(cwd) || !statSync(cwd).isDirectory())
+  if (!existsSync(binding.referencePath) || !statSync(binding.referencePath).isDirectory())
     throw new Error('Repository working directory is unavailable')
-  return cwd
+  return binding.referencePath
 }
 
 function resumableRuntimeId(options: SessionCompositionOptions, sessionId: string, taskId: string) {
@@ -189,12 +191,13 @@ export function createSessionComposition(options: SessionCompositionOptions): {
           throw new Error(`execution context relationship mismatch for session ${sessionId}`)
       }
       const taskId = context.session.task_id
-      const agentId = context.session.agent_id
+      const workdir = resolveExecutionWorkdirBinding(context)
       return {
         managedRoot: getBeecodeaiDir(),
         storePath: join(taskSessionsDir(taskId), `${sessionId}.sqlite`),
         wrapperPath: taskSessionWrappersDir(taskId, sessionId),
-        workdirPath: taskWorkdir(taskId, agentId),
+        workdirReferencePath: workdir.referencePath,
+        workdirDeletePath: workdir.managedRoot,
         eventCachePath: join(getBeecodeaiDir(), 'session-event-cache', sessionId),
         materializationPath: join(options.credentialRoot, sessionId),
       }

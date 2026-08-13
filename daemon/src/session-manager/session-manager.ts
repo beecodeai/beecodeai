@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { isAbsolute, relative, resolve } from 'node:path'
 import { RpcError } from '../errors'
 import type { StreamEvent } from '../schemas/stream'
 import type { SequencedEvent, SessionStreamBuffer } from '../session/buffer'
@@ -62,8 +62,14 @@ export interface SessionManagerOptions {
   cleanupAssets?(assets: SessionCleanupAssets): Promise<void>
 }
 
+function isPathWithin(root: string, candidate: string): boolean {
+  const rel = relative(resolve(root), resolve(candidate))
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
+}
+
 export class SessionManager {
   private readonly entries = new Map<string, SessionEntry>()
+  private readonly cleanupReservations = new Set<string>()
   private readonly prepare: SessionManagerOptions['prepare']
   private readonly now: () => number
   private accepting = true
@@ -94,6 +100,8 @@ export class SessionManager {
     | { status: 'already_exists'; last_status: 'idle' | 'turn_running' }
   > {
     if (!this.accepting) throw new RpcError('SessionUnavailable', 'Daemon Sessions are draining')
+    if (this.cleanupReservations.has(request.session_id))
+      throw new RpcError('SessionUnavailable', `Session ${request.session_id} is being cleaned`)
     const existing = this.entries.get(request.session_id)
     if (existing) {
       this.assertSameRelationship(existing, request)
@@ -122,29 +130,49 @@ export class SessionManager {
   }
 
   async cleanup(sessionId: string): Promise<{ status: 'cleaned' }> {
-    if (this.entries.has(sessionId))
+    const targetEntry = this.entries.get(sessionId)
+    if (
+      (targetEntry && targetEntry.state !== 'terminal') ||
+      this.cleanupReservations.has(sessionId)
+    )
       throw new RpcError('SessionUnavailable', `Session ${sessionId} is still active`)
     const buffer = this.resolveLiveBuffer?.(sessionId)
     if (buffer && buffer.listenerCount > 0)
       throw new RpcError('SessionUnavailable', `Session ${sessionId} still has active streams`)
     if (!this.resolveCleanupAssets)
       throw new RpcError('SessionNotFound', `Session ${sessionId} is not available`)
-    const assets = await this.resolveCleanupAssets(sessionId)
-    for (const entry of this.entries.values()) {
-      const relationship = {
-        session_id: entry.session_id,
-        task_id: entry.task_id,
-        agent_id: entry.agent_id,
-      }
-      const referenced = await this.resolveCleanupAssets(entry.session_id, relationship)
-      if (resolve(referenced.workdirPath) === resolve(assets.workdirPath))
-        throw new RpcError(
-          'SessionUnavailable',
-          `Session workdir is still referenced by ${entry.session_id}`,
+    this.cleanupReservations.add(sessionId)
+    try {
+      const targetRelationship = targetEntry
+        ? {
+            session_id: targetEntry.session_id,
+            task_id: targetEntry.task_id,
+            agent_id: targetEntry.agent_id,
+          }
+        : undefined
+      const assets = await this.resolveCleanupAssets(sessionId, targetRelationship)
+      for (const entry of this.entries.values()) {
+        if (entry.session_id === sessionId || entry.state === 'terminal') continue
+        const relationship = {
+          session_id: entry.session_id,
+          task_id: entry.task_id,
+          agent_id: entry.agent_id,
+        }
+        const referenced = await this.resolveCleanupAssets(entry.session_id, relationship)
+        if (
+          assets.workdirDeletePath &&
+          isPathWithin(assets.workdirDeletePath, referenced.workdirReferencePath)
         )
+          throw new RpcError(
+            'SessionUnavailable',
+            `Session workdir is still referenced by ${entry.session_id}`,
+          )
+      }
+      await this.cleanupAssets(assets)
+      return { status: 'cleaned' }
+    } finally {
+      this.cleanupReservations.delete(sessionId)
     }
-    await this.cleanupAssets(assets)
-    return { status: 'cleaned' }
   }
 
   async messages(params: {

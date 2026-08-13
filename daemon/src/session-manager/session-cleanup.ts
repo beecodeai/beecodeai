@@ -6,7 +6,8 @@ export interface SessionCleanupAssets {
   managedRoot: string
   storePath: string
   wrapperPath: string
-  workdirPath: string
+  workdirReferencePath: string
+  workdirDeletePath?: string
   eventCachePath: string
   materializationPath: string
 }
@@ -42,7 +43,7 @@ export async function cleanupSessionAssets(assets: SessionCleanupAssets): Promis
     assets.wrapperPath,
     assets.eventCachePath,
     assets.materializationPath,
-    assets.workdirPath,
+    ...(assets.workdirDeletePath ? [assets.workdirDeletePath] : []),
   ]
   for (const target of targets) await assertNoSymlink(assets.managedRoot, target)
   try {

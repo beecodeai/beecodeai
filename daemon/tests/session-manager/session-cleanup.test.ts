@@ -21,7 +21,7 @@ afterEach(async () => {
 async function absent(path: string) {
   await expect(stat(path)).rejects.toMatchObject({ code: 'ENOENT' })
 }
-function context(root: string) {
+function context(_root: string) {
   return {
     session: { id: 's1', task_id: 't1', agent_id: 'a1', computer_id: 'c1' },
     agent: {
@@ -68,13 +68,13 @@ function context(root: string) {
     },
     repo: {
       id: 'r1',
-      repo_type: 'local_path',
-      computer_id: 'c1',
-      git_url: null,
-      branch: null,
-      local_path: root,
+      repo_type: 'git',
+      computer_id: null,
+      git_url: 'https://example/repo.git',
+      branch: 'main',
+      local_path: null,
       description: null,
-      subdirectory: null,
+      subdirectory: 'src',
       allow_init_script: false,
       init_sh: null,
       workdir_cache_json: null,
@@ -86,7 +86,7 @@ function context(root: string) {
   }
 }
 
-async function startProduction(root: string) {
+async function startProduction(root: string, responseContext = context(root)) {
   vi.stubEnv('BEECODEAI_DIR', root)
   const nativeFetch = globalThis.fetch
   const requests: unknown[] = []
@@ -98,7 +98,7 @@ async function startProduction(root: string) {
       if (url.pathname !== '/api/daemon/execution-context/get')
         throw new Error(`unexpected Server request: ${url.pathname}`)
       requests.push(JSON.parse(String(init?.body)))
-      return Response.json(context(root))
+      return Response.json(responseContext)
     }),
   )
   const registry = new SessionRegistry({ idleTimeoutMs: 0 })
@@ -230,7 +230,8 @@ it('rejects cleanup before deleting when another active Session shares the canon
       managedRoot: root,
       storePath: store,
       wrapperPath: join(root, 'tasks/t1/sessions/s1/wrappers'),
-      workdirPath: workdir,
+      workdirReferencePath: workdir,
+      workdirDeletePath: workdir,
       eventCachePath: join(root, 'session-event-cache/s1'),
       materializationPath: join(root, 'session-materializations/s1'),
     }),
@@ -266,7 +267,8 @@ it('rejects an active target and an active stream before resolving or deleting a
     managedRoot: root,
     storePath: store,
     wrapperPath: join(root, sessionId, 'wrappers'),
-    workdirPath: join(root, sessionId, 'workdir'),
+    workdirReferencePath: join(root, sessionId, 'workdir'),
+    workdirDeletePath: join(root, sessionId, 'workdir'),
     eventCachePath: join(root, sessionId, 'cache'),
     materializationPath: join(root, sessionId, 'materialized'),
   }))
@@ -297,7 +299,8 @@ it('rejects a symlinked target before deleting any asset and leaves the external
       managedRoot: root,
       storePath: store,
       wrapperPath: join(root, 'wrapper'),
-      workdirPath: join(root, 'workdir'),
+      workdirReferencePath: join(root, 'workdir'),
+      workdirDeletePath: join(root, 'workdir'),
       eventCachePath: join(root, 'cache'),
       materializationPath: join(root, 'materialized'),
     }),
@@ -318,7 +321,8 @@ it('reports a partial deletion failure and a repeated cleanup converges without 
     managedRoot: root,
     storePath: store,
     wrapperPath: join(root, 'wrapper'),
-    workdirPath: join(root, 'workdir'),
+    workdirReferencePath: join(root, 'workdir'),
+    workdirDeletePath: join(root, 'workdir'),
     eventCachePath: join(root, 'cache'),
     materializationPath: join(root, 'materialized'),
   }
@@ -337,4 +341,28 @@ it('reports a partial deletion failure and a repeated cleanup converges without 
   await expect(manager.cleanup('s1')).rejects.toThrow('IO canary')
   await absent(store)
   await expect(manager.cleanup('s1')).resolves.toEqual({ status: 'cleaned' })
+})
+
+it('does not delete an external local_path workdir while cleaning Session-private assets', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'session-cleanup-local-'))
+  const external = await mkdtemp(join(tmpdir(), 'session-cleanup-local-external-'))
+  dirs.push(root, external)
+  const store = join(root, 'tasks/t1/sessions/s1.sqlite')
+  await mkdir(join(root, 'tasks/t1/sessions'), { recursive: true })
+  await writeFile(store, 'store')
+  await writeFile(join(external, 'canary'), 'keep')
+  const localContext = context(root)
+  localContext.repo.repo_type = 'local_path'
+  localContext.repo.computer_id = 'c1'
+  localContext.repo.git_url = null
+  localContext.repo.branch = null
+  localContext.repo.local_path = external
+  localContext.repo.subdirectory = null
+  const { port } = await startProduction(root, localContext)
+  expect(await post(port, 'daemon/session/cleanup', { session_id: 's1' })).toEqual({
+    status: 200,
+    body: { status: 'cleaned' },
+  })
+  await absent(store)
+  expect(await stat(join(external, 'canary'))).toBeDefined()
 })
