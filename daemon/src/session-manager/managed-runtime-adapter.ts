@@ -188,6 +188,22 @@ export async function openManagedRuntime(
 
   return {
     status: () => (registry.get(sessionId)?.status === 'turn-running' ? 'turn_running' : 'idle'),
+    interrupt: async () => {
+      const entry = registry.get(sessionId)
+      if (!entry) throw new Error(`managed Runtime ${sessionId} is unavailable`)
+      await entry.session.interrupt()
+    },
+    getContextUsage: async () => {
+      const entry = registry.get(sessionId)
+      if (!entry) throw new Error(`managed Runtime ${sessionId} is unavailable`)
+      if (!entry.session.getContextUsage)
+        return {
+          status: 'unavailable' as const,
+          reason: 'sdk_not_supported' as const,
+          message: 'Runtime does not support context usage',
+        }
+      return entry.session.getContextUsage()
+    },
     close: async (reason) => {
       try {
         await registry.close(sessionId, { closeCause: reason })

@@ -1,5 +1,5 @@
-import { existsSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, realpathSync, statSync } from 'node:fs'
+import { isAbsolute, join, relative, resolve } from 'node:path'
 import type { ComputerConfig } from '../computer/config'
 import type { DrizzleDb } from '../db/database'
 import {
@@ -9,11 +9,13 @@ import {
   setRuntimeSessionId,
 } from '../db/session-checkpoints'
 import { getBeecodeaiDir } from '../env-config'
+import { RpcError } from '../errors'
+import { getGitStatus } from '../handlers/git-status'
 import { getResourceGuard } from '../resources/resource-guard-singleton'
 import { createRuntimeWorkerSession } from '../runtime/worker/runtime-worker-factory'
 import type { FirstPromptContext } from '../services/event-first-prompt'
 import { startDriver } from '../services/runtime-session-factory'
-import { taskSessionsDir } from '../services/task-paths'
+import { taskSessionsDir, taskSessionWrappersDir, taskWorkdir } from '../services/task-paths'
 import {
   prepareLocalPath,
   prepareWorkdir,
@@ -38,6 +40,10 @@ export interface SessionCompositionOptions {
   credentialRoot: string
   createWorker?: typeof createRuntimeWorkerSession
   prepareWorkdir?: typeof prepareExecutionWorkdir
+  prepareManagedRoot?: typeof prepareWorkdir
+  prepareRepository?: typeof prepareWorkdirForAgent
+  operationDeadlineMs?: number
+  messageStoreBusyTimeoutMs?: number
 }
 
 function configuredClient(options: SessionCompositionOptions): SessionServerClient {
@@ -46,8 +52,33 @@ function configuredClient(options: SessionCompositionOptions): SessionServerClie
   return new SessionServerClient({ serverUrl: config.server_url, computerId: config.computer_id })
 }
 
-async function prepareExecutionWorkdir(
+function assertWithin(root: string, target: string): void {
+  if (target !== root && !target.startsWith(`${root}/`))
+    throw new Error(`Execution workdir escapes managed root: ${target}`)
+}
+
+function resolveCleanupWorkdirBinding(
   context: Awaited<ReturnType<SessionServerClient['getExecutionContext']>>,
+): { referencePath: string; managedRoot?: string } {
+  if (context.repo.repo_type === 'local_path') {
+    if (!context.repo.local_path) throw new Error('Local repository path is unavailable')
+    const root = realpathSync(context.repo.local_path)
+    const referencePath = realpathSync(resolveSubdir(root, context.repo.subdirectory))
+    return { referencePath }
+  }
+  const textualRoot = taskWorkdir(context.task.id, context.agent.id)
+  if (!existsSync(textualRoot)) return { referencePath: textualRoot, managedRoot: textualRoot }
+  const managedRoot = realpathSync(textualRoot)
+  const candidate = resolveSubdir(managedRoot, context.repo.subdirectory)
+  const referencePath = realpathSync(candidate)
+  assertWithin(managedRoot, referencePath)
+  return { referencePath, managedRoot }
+}
+
+export async function prepareExecutionWorkdir(
+  context: Awaited<ReturnType<SessionServerClient['getExecutionContext']>>,
+  prepareManagedRoot: typeof prepareWorkdir = prepareWorkdir,
+  prepareRepository: typeof prepareWorkdirForAgent = prepareWorkdirForAgent,
 ): Promise<string> {
   if (context.repo.repo_type === 'local_path') {
     if (!context.repo.local_path) throw new Error('Local repository path is unavailable')
@@ -55,11 +86,12 @@ async function prepareExecutionWorkdir(
     if (prepared.error) throw new Error('Local repository path is invalid')
     return resolveSubdir(prepared.workdir, context.repo.subdirectory)
   }
-
+  const expectedRoot = taskWorkdir(context.task.id, context.agent.id)
+  const preparedRoot = await prepareManagedRoot(context.agent.id, context.task.id)
+  if (preparedRoot !== expectedRoot) throw new Error('Managed workdir root mismatch')
   if (!context.repo.git_url || !context.repo.branch)
     throw new Error('Git repository configuration is incomplete')
-  const root = await prepareWorkdir(context.agent.id, context.task.id)
-  const errors = await prepareWorkdirForAgent(root, {
+  const errors = await prepareRepository(preparedRoot, {
     id: context.repo.id,
     git_url: context.repo.git_url,
     branch: context.repo.branch,
@@ -67,10 +99,12 @@ async function prepareExecutionWorkdir(
     workdir_cache_json: context.repo.workdir_cache_json,
   })
   if (errors.length > 0) throw new Error('Repository preparation failed')
-  const cwd = resolveSubdir(root, context.repo.subdirectory)
-  if (!existsSync(cwd) || !statSync(cwd).isDirectory())
+  const managedRoot = realpathSync(preparedRoot)
+  const referencePath = realpathSync(resolveSubdir(managedRoot, context.repo.subdirectory))
+  assertWithin(managedRoot, referencePath)
+  if (!statSync(referencePath).isDirectory())
     throw new Error('Repository working directory is unavailable')
-  return cwd
+  return referencePath
 }
 
 function resumableRuntimeId(options: SessionCompositionOptions, sessionId: string, taskId: string) {
@@ -124,6 +158,8 @@ export function createSessionComposition(options: SessionCompositionOptions): {
         const guard = getResourceGuard()
         const workdir = await (options.prepareWorkdir ?? prepareExecutionWorkdir)(
           materialization.context,
+          options.prepareManagedRoot,
+          options.prepareRepository,
         )
         if (signal.aborted) throw new DOMException('Session preparation aborted', 'AbortError')
         return openManagedRuntime({
@@ -176,6 +212,66 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     onStatusChanged: (sessionId, status) => notifier.changed(sessionId, status),
     onEventsAvailable: (request) => coordinator.wake(request),
     onSessionClosing: (sessionId) => void coordinator.close(sessionId),
+    resolveLiveBuffer: (sessionId) => options.registry.getStreamBuffer(sessionId),
+    resolveCleanupAssets: async (sessionId, activeRelationship) => {
+      const context = await configuredClient(options).getExecutionContext(
+        activeRelationship ?? { session_id: sessionId },
+      )
+      if (activeRelationship) {
+        if (
+          context.session.task_id !== activeRelationship.task_id ||
+          context.session.agent_id !== activeRelationship.agent_id
+        )
+          throw new Error(`execution context relationship mismatch for session ${sessionId}`)
+      }
+      const taskId = context.session.task_id
+      const workdir = resolveCleanupWorkdirBinding(context)
+      return {
+        managedRoot: getBeecodeaiDir(),
+        storePath: join(taskSessionsDir(taskId), `${sessionId}.sqlite`),
+        wrapperPath: taskSessionWrappersDir(taskId, sessionId),
+        workdirReferencePath: workdir.referencePath,
+        workdirDeletePath: workdir.managedRoot,
+        eventCachePath: join(getBeecodeaiDir(), 'session-event-cache', sessionId),
+        materializationPath: join(options.credentialRoot, sessionId),
+      }
+    },
+    operationDeadlineMs: options.operationDeadlineMs,
+    messageStoreBusyTimeoutMs: options.messageStoreBusyTimeoutMs,
+    resolveGitStatus: async (sessionId, activeRelationship) => {
+      const context = await configuredClient(options).getExecutionContext(
+        activeRelationship ?? { session_id: sessionId },
+      )
+      if (
+        activeRelationship &&
+        (context.session.task_id !== activeRelationship.task_id ||
+          context.session.agent_id !== activeRelationship.agent_id)
+      )
+        throw new Error(`execution context relationship mismatch for session ${sessionId}`)
+      const binding = resolveCleanupWorkdirBinding(context)
+      if (!binding.managedRoot)
+        throw new Error('Git status is only available for Daemon-managed workdirs')
+      const rel = relative(resolve(binding.managedRoot), resolve(binding.referencePath))
+      if (rel.startsWith('..') || isAbsolute(rel))
+        throw new Error('Git status workdir escapes managed root')
+      const result = await getGitStatus(binding.referencePath, binding.managedRoot)
+      if (result.status === 'error' && result.reason === 'timeout')
+        throw new RpcError('OutcomeUnknown', `Git status timed out: ${result.message}`)
+      return result
+    },
+    resolveMessageStorePath: async (sessionId, activeRelationship) => {
+      const context = await configuredClient(options).getExecutionContext(
+        activeRelationship ?? { session_id: sessionId },
+      )
+      if (activeRelationship) {
+        if (
+          context.session.task_id !== activeRelationship.task_id ||
+          context.session.agent_id !== activeRelationship.agent_id
+        )
+          throw new Error(`execution context relationship mismatch for session ${sessionId}`)
+      }
+      return join(taskSessionsDir(context.session.task_id), `${sessionId}.sqlite`)
+    },
   })
   notifier = new StatusNotifier({
     send: (sessionId) => configuredClient(options).notifyStatusChanged(sessionId),

@@ -327,10 +327,11 @@ export class SessionServerClient {
     this.request = options.fetch ?? fetch
   }
 
-  async getExecutionContext(request: EnsureSessionRequest): Promise<ExecutionContext> {
-    const raw = await this.post('/api/daemon/execution-context/get', {
-      session_id: request.session_id,
-    })
+  async getExecutionContext(
+    request: Pick<EnsureSessionRequest, 'session_id'> &
+      Partial<Pick<EnsureSessionRequest, 'task_id' | 'agent_id'>>,
+  ): Promise<ExecutionContext> {
+    const raw = await this.post('/api/daemon/execution-context/get', request)
     const parsed = executionContextSchema.safeParse(raw)
     if (
       !parsed.success ||
@@ -471,24 +472,24 @@ export class SessionServerClient {
 
   private validContextRelationship(
     context: ExecutionContext | null,
-    request: EnsureSessionRequest,
+    request: Pick<EnsureSessionRequest, 'session_id'> &
+      Partial<Pick<EnsureSessionRequest, 'task_id' | 'agent_id'>>,
   ): boolean {
     if (!context) return false
-    if (
-      context.session.id !== request.session_id ||
-      context.session.task_id !== request.task_id ||
-      context.session.agent_id !== request.agent_id
-    )
+    if (context.session.id !== request.session_id) return false
+    if (request.task_id !== undefined && context.session.task_id !== request.task_id) return false
+    if (request.agent_id !== undefined && context.session.agent_id !== request.agent_id)
       return false
     if (
       context.session.computer_id !== this.computerId ||
-      context.agent.id !== request.agent_id ||
+      context.agent.id !== context.session.agent_id ||
       context.agent.computer_id !== this.computerId
     )
       return false
-    if (context.task.id !== request.task_id || context.task.repo_id !== context.repo.id)
+    if (context.task.id !== context.session.task_id || context.task.repo_id !== context.repo.id)
       return false
-    if (context.memories.some((memory) => memory.agent_id !== request.agent_id)) return false
+    if (context.memories.some((memory) => memory.agent_id !== context.session.agent_id))
+      return false
     if (context.repo.repo_type === 'git')
       return context.repo.computer_id === null && context.repo.local_path === null
     return context.repo.computer_id === this.computerId && Boolean(context.repo.local_path)

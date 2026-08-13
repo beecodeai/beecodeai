@@ -15,6 +15,9 @@ import { join } from 'node:path'
 import type { Context as HonoContext } from 'hono'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
+import { streamSSE } from 'hono/streaming'
+import { z } from 'zod'
+import { parseInbound } from './api-helpers'
 import type { PublicComputerConfiguration } from './computer/control-plane'
 import type { RegisterSnapshot } from './computer/register-controller'
 import { getBeecodeaiDir, getEnv } from './env-config'
@@ -27,6 +30,7 @@ import type { PsiHealth } from './resources/resource-monitor'
 import type { Router } from './router'
 import { errorCodeToHttpStatus, makeHandlerCtx, RpcError } from './rpc'
 import type { SessionRegistry } from './session/registry'
+import type { SessionManager } from './session-manager/session-manager'
 import { resolveContentType } from './utils/mime-resolver'
 
 /**
@@ -80,6 +84,7 @@ export interface AppDeps {
   registry: SessionRegistry
   router: Router
   pkg: { version: string; dependencies: Record<string, string> }
+  sessionManager?: SessionManager
   /** 可选：获取 ResourceMonitor PSI 健康状态（monitor 未启动时不传） */
   getResourceMonitorHealth?: () => PsiHealth | null
   getComputerControlStatus?: () => {
@@ -198,6 +203,51 @@ export function buildApp(deps: AppDeps): Hono {
     } catch {
       return c.json({ code: 'NotFound', message: 'File not found' }, 404)
     }
+  })
+
+  app.post('/api/daemon/session/messages-stream', async (c) => {
+    let opened: Awaited<ReturnType<SessionManager['openMessageStream']>>
+    try {
+      if (!deps.sessionManager) throw new RpcError('MethodNotFound', 'Message stream unavailable')
+      const raw = await parseHonoJsonBody(c.req.raw)
+      const params = parseInbound(
+        'daemon/session/messages-stream',
+        z
+          .object({
+            session_id: z.string().min(1).max(256),
+            after_seq: z.number().int().nonnegative().default(0),
+          })
+          .strict(),
+        raw ?? {},
+      )
+      opened = await deps.sessionManager.openMessageStream(params)
+    } catch (error) {
+      if (error instanceof RpcError)
+        return c.json(
+          buildErrorBody(error.code, error.message, error.data),
+          errorCodeToHttpStatus(error.code) as 400 | 403 | 404 | 405 | 409 | 410 | 413 | 500 | 504,
+        )
+      return c.json(buildErrorBody('InternalError', errorMessage(error)), 500)
+    }
+
+    const abort = () => opened.close()
+    c.req.raw.signal.addEventListener('abort', abort, { once: true })
+    return streamSSE(c, async (stream) => {
+      try {
+        for await (const event of opened.events) {
+          await stream.writeSSE({
+            id: String(event.seq),
+            event: 'session-message',
+            data: JSON.stringify(event),
+          })
+        }
+      } catch (error) {
+        console.error(`[session-message-sse] stream failed: ${errorMessage(error)}`)
+      } finally {
+        c.req.raw.signal.removeEventListener('abort', abort)
+        opened.close()
+      }
+    })
   })
 
   // /api RPC routes

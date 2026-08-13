@@ -231,6 +231,7 @@ export class Daemon {
     })
     const app = buildApp({
       registry: runtimeHost.registry,
+      sessionManager,
       router: createRouter({
         getComputerConfig: () => computerControl.store.snapshot(),
         sessionManager,

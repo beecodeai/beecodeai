@@ -127,6 +127,13 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
     router.register(Methods.session.stop, sessionHandlers.stop)
     router.register(Methods.session.status, sessionHandlers.status)
     router.register(Methods.session.eventsAvailable, sessionHandlers.eventsAvailable)
+    router.register(Methods.session.messages, sessionHandlers.messages)
+    router.register(Methods.session.cleanup, sessionHandlers.cleanup)
+    router.register(Methods.session.localInterrupt, sessionHandlers.interrupt)
+    router.register(Methods.session.localClose, sessionHandlers.close)
+    router.register(Methods.session.localAbandon, sessionHandlers.abandon)
+    router.register(Methods.session.localGitStatus, sessionHandlers.gitStatus)
+    router.register(Methods.session.localContextUsage, sessionHandlers.contextUsage)
   }
 
   // pull request

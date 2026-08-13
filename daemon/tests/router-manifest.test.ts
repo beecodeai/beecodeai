@@ -26,8 +26,16 @@ daemon/computer/health
 daemon/info
 daemon/ping
 daemon/resource
+daemon/session/abandon
+daemon/session/cleanup
+daemon/session/close
+daemon/session/context-usage
 daemon/session/ensure
 daemon/session/events-available
+daemon/session/git-status
+daemon/session/interrupt
+daemon/session/messages
+daemon/session/messages-stream
 daemon/session/status
 daemon/session/stop
 memory/add
@@ -87,6 +95,9 @@ describe('daemon route manifest', () => {
       .sort()
     expect(methods).toEqual(ROUTE_MANIFEST)
     const router = createRouter({ sessionManager: {} as never })
-    for (const method of ROUTE_MANIFEST) expect(router.has(method)).toBe(true)
+    for (const method of ROUTE_MANIFEST) {
+      if (method === Methods.session.messagesStream) continue
+      expect(router.has(method)).toBe(true)
+    }
   })
 })
