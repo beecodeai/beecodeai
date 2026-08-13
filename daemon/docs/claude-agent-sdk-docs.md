@@ -365,7 +365,7 @@ import { attachBridgeSession, fetchRemoteCredentials } from "@anthropic-ai/claud
 // Assistant Worker: 运行单会话 assistant worker
 import { runAssistantWorker } from "@anthropic-ai/claude-agent-sdk/assistant";
 
-// 浏览器 SDK: WebSocket 传输
+// 上游 Claude Agent SDK 浏览器传输示例（非 Daemon 产品协议）
 import { query } from "@anthropic-ai/claude-agent-sdk/browser";
 ```
 

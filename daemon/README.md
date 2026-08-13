@@ -2,7 +2,7 @@
 
 BeeCodeAI Daemon 是单台 Computer 上的执行 owner。它持有本机 workdir、Runtime Worker、资源隔离、Message Store 和三列 continuation checkpoint；Computer、Agent、Repo、Task、Event、Session 产品状态及权限关系由 Server 持有。
 
-Daemon 不提供 APP/中心 CRUD、全局事件 WebSocket、附件代理或 legacy fallback。Agent CLI 的 Task/Comment/Memory/Collection/中心附件等业务命令直连 Server；本机 Runtime、Session 进程、Git 状态、资源与 heavy 命令直连 Daemon。
+Daemon 不提供 APP/中心 CRUD、APP 事件长连接、附件代理或 legacy fallback。Agent CLI 的 Task/Comment/Memory/Collection/中心附件等业务命令直连 Server；本机 Runtime、Session 进程、Git 状态、资源与 heavy 命令直连 Daemon。
 
 ## 环境与启动
 
