@@ -177,8 +177,17 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     onEventsAvailable: (request) => coordinator.wake(request),
     onSessionClosing: (sessionId) => void coordinator.close(sessionId),
     resolveLiveBuffer: (sessionId) => options.registry.getStreamBuffer(sessionId),
-    resolveCleanupAssets: async (sessionId) => {
-      const context = await configuredClient(options).getExecutionContext({ session_id: sessionId })
+    resolveCleanupAssets: async (sessionId, activeRelationship) => {
+      const context = await configuredClient(options).getExecutionContext(
+        activeRelationship ?? { session_id: sessionId },
+      )
+      if (activeRelationship) {
+        if (
+          context.session.task_id !== activeRelationship.task_id ||
+          context.session.agent_id !== activeRelationship.agent_id
+        )
+          throw new Error(`execution context relationship mismatch for session ${sessionId}`)
+      }
       const taskId = context.session.task_id
       const agentId = context.session.agent_id
       return {

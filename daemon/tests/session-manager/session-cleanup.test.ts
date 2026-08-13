@@ -211,3 +211,130 @@ describe('daemon session cleanup HTTP', () => {
     checkpointDb.close()
   })
 })
+
+it('rejects cleanup before deleting when another active Session shares the canonical workdir', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'session-cleanup-shared-'))
+  dirs.push(root)
+  const workdir = join(root, 'tasks/t1/workdirs/a1')
+  const store = join(root, 'tasks/t1/sessions/s1.sqlite')
+  await mkdir(workdir, { recursive: true })
+  await mkdir(join(root, 'tasks/t1/sessions'), { recursive: true })
+  await writeFile(join(workdir, 'canary'), 'keep')
+  await writeFile(store, 'keep')
+
+  const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+  const { SessionManager } = await import('../../src/session-manager/session-manager')
+  const manager = new SessionManager({
+    prepare: async () => await new Promise<never>(() => undefined),
+    resolveCleanupAssets: async () => ({
+      managedRoot: root,
+      storePath: store,
+      wrapperPath: join(root, 'tasks/t1/sessions/s1/wrappers'),
+      workdirPath: workdir,
+      eventCachePath: join(root, 'session-event-cache/s1'),
+      materializationPath: join(root, 'session-materializations/s1'),
+    }),
+  })
+  await manager.ensure({ session_id: 's2', task_id: 't1', agent_id: 'a1' })
+  const app = buildApp({
+    registry,
+    router: createRouter({ sessionManager: manager }),
+    pkg: { version: 'test', dependencies: {} },
+  })
+  const transport = new DaemonTransport({ host: '127.0.0.1', port: 0, app, registry })
+  transports.push(transport)
+  const port = (await transport.start()).port
+
+  expect(await post(port, 'daemon/session/cleanup', { session_id: 's1' })).toMatchObject({
+    status: 409,
+    body: { code: 'SessionUnavailable' },
+  })
+  expect(await stat(store)).toBeDefined()
+  expect(await stat(join(workdir, 'canary'))).toBeDefined()
+})
+
+it('rejects an active target and an active stream before resolving or deleting assets', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'session-cleanup-active-'))
+  dirs.push(root)
+  const store = join(root, 'store')
+  await writeFile(store, 'keep')
+  const { SessionManager } = await import('../../src/session-manager/session-manager')
+  const { SessionStreamBuffer } = await import('../../src/session/buffer')
+  const buffer = new SessionStreamBuffer('streamed')
+  buffer.addListener(() => undefined)
+  const resolveAssets = vi.fn(async (sessionId: string) => ({
+    managedRoot: root,
+    storePath: store,
+    wrapperPath: join(root, sessionId, 'wrappers'),
+    workdirPath: join(root, sessionId, 'workdir'),
+    eventCachePath: join(root, sessionId, 'cache'),
+    materializationPath: join(root, sessionId, 'materialized'),
+  }))
+  const manager = new SessionManager({
+    prepare: async () => await new Promise<never>(() => undefined),
+    resolveCleanupAssets: resolveAssets,
+    resolveLiveBuffer: (id) => (id === 'streamed' ? buffer : undefined),
+  })
+  await manager.ensure({ session_id: 'active', task_id: 't1', agent_id: 'a1' })
+  await expect(manager.cleanup('active')).rejects.toMatchObject({ code: 'SessionUnavailable' })
+  await expect(manager.cleanup('streamed')).rejects.toMatchObject({ code: 'SessionUnavailable' })
+  expect(resolveAssets).not.toHaveBeenCalled()
+  expect(await stat(store)).toBeDefined()
+})
+
+it('rejects a symlinked target before deleting any asset and leaves the external canary intact', async () => {
+  const { symlink } = await import('node:fs/promises')
+  const root = await mkdtemp(join(tmpdir(), 'session-cleanup-symlink-'))
+  const outside = await mkdtemp(join(tmpdir(), 'session-cleanup-outside-'))
+  dirs.push(root, outside)
+  const store = join(root, 'store')
+  await writeFile(store, 'keep')
+  await writeFile(join(outside, 'canary'), 'outside')
+  await symlink(outside, join(root, 'workdir'))
+  const { cleanupSessionAssets } = await import('../../src/session-manager/session-cleanup')
+  await expect(
+    cleanupSessionAssets({
+      managedRoot: root,
+      storePath: store,
+      wrapperPath: join(root, 'wrapper'),
+      workdirPath: join(root, 'workdir'),
+      eventCachePath: join(root, 'cache'),
+      materializationPath: join(root, 'materialized'),
+    }),
+  ).rejects.toMatchObject({ code: 'InternalError' })
+  expect(await stat(store)).toBeDefined()
+  expect(await stat(join(outside, 'canary'))).toBeDefined()
+})
+
+it('reports a partial deletion failure and a repeated cleanup converges without false success', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'session-cleanup-partial-'))
+  dirs.push(root)
+  const store = join(root, 'store')
+  await writeFile(store, 'keep')
+  let calls = 0
+  const { SessionManager } = await import('../../src/session-manager/session-manager')
+  const { cleanupSessionAssets } = await import('../../src/session-manager/session-cleanup')
+  const assets = {
+    managedRoot: root,
+    storePath: store,
+    wrapperPath: join(root, 'wrapper'),
+    workdirPath: join(root, 'workdir'),
+    eventCachePath: join(root, 'cache'),
+    materializationPath: join(root, 'materialized'),
+  }
+  const manager = new SessionManager({
+    prepare: vi.fn(),
+    resolveCleanupAssets: async () => assets,
+    cleanupAssets: async (value) => {
+      calls++
+      if (calls === 1) {
+        await rm(value.storePath, { force: true })
+        throw new Error('IO canary')
+      }
+      await cleanupSessionAssets(value)
+    },
+  })
+  await expect(manager.cleanup('s1')).rejects.toThrow('IO canary')
+  await absent(store)
+  await expect(manager.cleanup('s1')).resolves.toEqual({ status: 'cleaned' })
+})

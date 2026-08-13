@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { RpcError } from '../errors'
 import type { StreamEvent } from '../schemas/stream'
 import type { SequencedEvent, SessionStreamBuffer } from '../session/buffer'
@@ -54,7 +55,11 @@ export interface SessionManagerOptions {
   onSessionClosing?(sessionId: string): void
   resolveMessageStorePath?(sessionId: string, relationship?: EnsureSessionRequest): Promise<string>
   resolveLiveBuffer?(sessionId: string): SessionStreamBuffer | undefined
-  resolveCleanupAssets?(sessionId: string): Promise<SessionCleanupAssets>
+  resolveCleanupAssets?(
+    sessionId: string,
+    relationship?: EnsureSessionRequest,
+  ): Promise<SessionCleanupAssets>
+  cleanupAssets?(assets: SessionCleanupAssets): Promise<void>
 }
 
 export class SessionManager {
@@ -68,6 +73,7 @@ export class SessionManager {
   private readonly resolveMessageStorePath?: SessionManagerOptions['resolveMessageStorePath']
   private readonly resolveLiveBuffer?: SessionManagerOptions['resolveLiveBuffer']
   private readonly resolveCleanupAssets?: SessionManagerOptions['resolveCleanupAssets']
+  private readonly cleanupAssets: NonNullable<SessionManagerOptions['cleanupAssets']>
 
   constructor(options: SessionManagerOptions) {
     this.prepare = options.prepare
@@ -78,6 +84,7 @@ export class SessionManager {
     this.resolveMessageStorePath = options.resolveMessageStorePath
     this.resolveLiveBuffer = options.resolveLiveBuffer
     this.resolveCleanupAssets = options.resolveCleanupAssets
+    this.cleanupAssets = options.cleanupAssets ?? cleanupSessionAssets
   }
 
   async ensure(
@@ -123,7 +130,20 @@ export class SessionManager {
     if (!this.resolveCleanupAssets)
       throw new RpcError('SessionNotFound', `Session ${sessionId} is not available`)
     const assets = await this.resolveCleanupAssets(sessionId)
-    await cleanupSessionAssets(assets)
+    for (const entry of this.entries.values()) {
+      const relationship = {
+        session_id: entry.session_id,
+        task_id: entry.task_id,
+        agent_id: entry.agent_id,
+      }
+      const referenced = await this.resolveCleanupAssets(entry.session_id, relationship)
+      if (resolve(referenced.workdirPath) === resolve(assets.workdirPath))
+        throw new RpcError(
+          'SessionUnavailable',
+          `Session workdir is still referenced by ${entry.session_id}`,
+        )
+    }
+    await this.cleanupAssets(assets)
     return { status: 'cleaned' }
   }
 
