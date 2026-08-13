@@ -14,4 +14,9 @@ test('connects to the configured Server health endpoint', async ({ page }) => {
   await expect(page.getByRole('heading', { name: '电脑' })).toBeVisible()
   expect(apiRequests).toContain(`${serverUrl}/api/server/health`)
   expect(apiRequests.every((url) => url.startsWith(serverUrl))).toBe(true)
+  await expect
+    .poll(async () =>
+      (await page.request.get(`${serverUrl}/__test/ws`)).json().then((body) => body.connections),
+    )
+    .toBeGreaterThan(0)
 })

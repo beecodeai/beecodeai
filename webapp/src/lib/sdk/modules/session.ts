@@ -5,7 +5,7 @@
  */
 
 import type { GitStatusResult } from '../../schemas/agents-rest.js'
-import type { SessionRow } from '../../schemas/sessions.js'
+import { type SessionRow, SessionRowSchema } from '../../schemas/sessions.js'
 import type { HttpClient } from '../http-transport.js'
 
 // ─── Context Usage ────────────────────────────────────────────────
@@ -48,11 +48,15 @@ export class SessionModule {
     desired_state?: 'active' | 'ended'
     last_status?: NonNullable<SessionRow['last_status']>
   }): Promise<SessionRow[]> {
-    return this.#http.post('session/list', params ?? {})
+    return this.#http
+      .post('session/list', params ?? {})
+      .then((response) => SessionRowSchema.array().parse(response))
   }
 
   get(params: { session_id: string }): Promise<SessionRow> {
-    return this.#http.post('session/get', { ...params })
+    return this.#http
+      .post('session/get', { ...params })
+      .then((response) => SessionRowSchema.parse(response))
   }
 
   // ─── Session 生命周期 ──────────────────────────────────────────────

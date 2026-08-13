@@ -1,4 +1,5 @@
 import http from 'node:http'
+import { WebSocketServer } from 'ws'
 
 const port = Number(process.env.FAKE_SERVER_PORT || 19630)
 const host = process.env.FAKE_SERVER_HOST || '127.0.0.1'
@@ -56,6 +57,7 @@ let repos = acceptance
 let taskSession = acceptance
 let taskEventVersion = 1
 const requests = []
+let wsConnections = 0
 
 const resource = {
   isolation: 'cgroup',
@@ -133,7 +135,7 @@ function send(res, status, value) {
   res.end(JSON.stringify(value))
 }
 
-http
+const server = http
   .createServer(async (req, res) => {
     if (req.method === 'OPTIONS') {
       res.writeHead(204, {
@@ -158,6 +160,7 @@ http
       taskSession = false
       taskEventVersion = 1
       requests.length = 0
+      wsConnections = 0
       return send(res, 200, { ok: true })
     }
     if (req.url === '/__test/ownership') {
@@ -243,6 +246,7 @@ http
       return send(res, 200, { ok: true })
     }
     if (req.url === '/__test/requests') return send(res, 200, requests)
+    if (req.url === '/__test/ws') return send(res, 200, { connections: wsConnections })
     if (acceptance && req.method === 'GET' && requestUrl.pathname === '/api/attachment/download') {
       return requestUrl.searchParams.get('id') === 'attachment-qa'
         ? sendAttachment(res)
@@ -626,3 +630,8 @@ http
     })
   })
   .listen(port, host, () => console.log(`fake computer server ${host}:${port}`))
+
+const wsServer = new WebSocketServer({ server, path: '/api/ws/stream' })
+wsServer.on('connection', () => {
+  wsConnections += 1
+})
