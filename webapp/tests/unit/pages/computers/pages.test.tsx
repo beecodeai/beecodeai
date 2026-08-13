@@ -194,3 +194,17 @@ describe('Computer pages', () => {
     confirm.mockRestore()
   })
 })
+
+it('provides a visible product entry from the post-connection Computer page', async () => {
+  render(
+    <MemoryRouter initialEntries={['/computers']}>
+      <Routes>
+        <Route path="/computers" element={<ComputersList />} />
+        <Route path="/home" element={<div>产品首页</div>} />
+      </Routes>
+    </MemoryRouter>,
+  )
+
+  fireEvent.click(screen.getByRole('button', { name: '进入首页' }))
+  expect(await screen.findByText('产品首页')).toBeInTheDocument()
+})

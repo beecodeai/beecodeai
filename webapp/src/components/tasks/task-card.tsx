@@ -60,6 +60,7 @@ export function TaskCard({ task, isUnread, commentPreview, onClick }: TaskCardPr
   return (
     <div
       role="button"
+      aria-label={`打开任务 ${task.title}`}
       tabIndex={0}
       onClick={onClick}
       onKeyDown={(e) => {

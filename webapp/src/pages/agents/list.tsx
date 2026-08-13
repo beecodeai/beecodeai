@@ -87,6 +87,7 @@ export function AgentsList() {
                 return (
                   <div
                     role="button"
+                    aria-label={`打开 Agent ${agent.id}`}
                     tabIndex={0}
                     key={agent.id}
                     onClick={() => navigate(`/agents/${agent.id}`)}

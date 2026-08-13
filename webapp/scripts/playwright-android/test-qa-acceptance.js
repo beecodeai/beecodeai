@@ -10,13 +10,6 @@ const config = loadConfig()
 const SCREENSHOT_DIR = './tmp/qa-acceptance'
 const execFileAsync = promisify(execFile)
 
-async function navigateInApp(page, path) {
-  await page.evaluate((nextPath) => {
-    window.history.pushState({}, '', nextPath)
-    window.dispatchEvent(new PopStateEvent('popstate'))
-  }, path)
-}
-
 async function validatePickerOption(locator) {
   const geometry = await locator.evaluate((element) => {
     const rect = element.getBoundingClientRect()
@@ -236,24 +229,32 @@ async function runQATest() {
       console.log('  WARN: Still on setup page')
     }
 
-    // Step 6: Verify central product routes through real UI entry points.
+    // Step 6: Verify central product routes through visible product entry points.
     console.log('[6/8] Verifying central product routes...')
-    await navigateInApp(targetPage, '/home?tab=profile')
-    await targetPage.getByText('清单', { exact: true }).click()
+    await targetPage.getByRole('button', { name: '进入首页' }).click()
+    await targetPage.waitForURL(/\/home(?:\?|$)/)
+    await targetPage.getByRole('button', { name: '我的' }).click()
+    await targetPage.waitForURL(/\/home\?tab=profile/)
+
+    await targetPage.getByRole('button', { name: /^清单(?:\s+\d+)?$/ }).click()
     await targetPage.waitForURL(/\/collections(?:\?|$)/)
     await targetPage.getByRole('button', { name: '创建清单' }).click()
     await targetPage.waitForURL(/\/collections\/create/)
     await targetPage.getByText('创建清单', { exact: true }).waitFor({ state: 'visible' })
-    await targetPage.goBack()
+    await targetPage.getByRole('button', { name: '返回' }).click()
+    await targetPage.waitForURL(/\/collections(?:\?|$)/)
     if (!config.collectionId)
       throw new Error('QA_COLLECTION_ID is required for Collection detail QA')
     await targetPage.getByText('BPR 5 验收清单', { exact: true }).click()
     await targetPage.waitForURL(new RegExp(`/collections/${config.collectionId}`))
     await targetPage.getByText('BPR 5 验收清单', { exact: true }).waitFor({ state: 'visible' })
+    await targetPage.getByRole('button', { name: '返回' }).click()
+    await targetPage.waitForURL(/\/collections(?:\?|$)/)
+    await targetPage.getByRole('button', { name: '返回' }).click()
+    await targetPage.waitForURL(/\/home\?tab=profile/)
     results.passed.push('Profile -> Collection list/create/detail')
 
-    await navigateInApp(targetPage, '/home?tab=profile')
-    await targetPage.getByText('用量分析', { exact: true }).click()
+    await targetPage.getByRole('button', { name: '用量分析' }).click()
     await targetPage.waitForURL(/\/usage/)
     await targetPage.getByRole('button', { name: '选择电脑' }).click()
     const computerOption = targetPage
@@ -267,10 +268,15 @@ async function runQATest() {
     await waitForUsageEvidence()
     await targetPage.getByRole('button', { name: 'BPR 5 验收电脑' }).waitFor({ state: 'visible' })
     await targetPage.getByText('BPR 5 APK 验收', { exact: true }).waitFor({ state: 'visible' })
+    await targetPage.getByRole('button', { name: '返回' }).click()
+    await targetPage.waitForURL(/\/home\?tab=profile/)
     results.passed.push('Profile -> Usage with target Computer identity')
 
     if (!config.agentId) throw new Error('QA_AGENT_ID is required for Agent Memory QA')
-    await navigateInApp(targetPage, `/agents/${encodeURIComponent(config.agentId)}`)
+    await targetPage.getByRole('button', { name: /^Agent(?:\s+\d+)?$/ }).click()
+    await targetPage.waitForURL(/\/agents(?:\?|$)/)
+    await targetPage.getByRole('button', { name: `打开 Agent ${config.agentId}` }).click()
+    await targetPage.waitForURL(new RegExp(`/agents/${config.agentId}`))
     const memoryRegion = targetPage.getByRole('region', { name: 'Memory' })
     await memoryRegion.waitFor({ state: 'visible' })
     const memoryEntry = memoryRegion.getByRole('button', { name: '管理' })
@@ -282,32 +288,38 @@ async function runQATest() {
     await targetPage
       .getByText('中心 Memory 验收数据', { exact: true })
       .waitFor({ state: 'visible' })
-    results.passed.push('Agent detail -> Memory')
+    await targetPage.getByRole('button', { name: '返回' }).click()
+    await targetPage.waitForURL(new RegExp(`/agents/${config.agentId}$`))
+    await targetPage.getByRole('button', { name: '返回' }).click()
+    await targetPage.waitForURL(/\/agents(?:\?|$)/)
+    await targetPage.getByRole('button', { name: '返回' }).click()
+    await targetPage.waitForURL(/\/home\?tab=profile/)
+    results.passed.push('Profile -> Agent detail -> Memory')
 
     // Step 7: Verify an existing Task Attachment and BLE installation boundary.
     console.log('[7/8] Verifying Attachment and BLE installation paths...')
     if (!config.taskId) throw new Error('QA_TASK_ID is required for existing Task Attachment QA')
-    await navigateInApp(targetPage, `/home/tasks/${encodeURIComponent(config.taskId)}`)
-    const attachment = targetPage
-      .locator('a[href*="/api/attachment/download"], button img[src*="/api/attachment/download"]')
-      .first()
-    await attachment.waitFor({ state: 'visible' })
-    await attachment.click()
-    await targetPage
-      .getByLabel(/附件预览|关闭预览/)
-      .first()
-      .waitFor({ state: 'visible' })
-    results.passed.push('Existing Task canonical Attachment preview')
+    await targetPage.getByRole('button', { name: '任务' }).click()
+    await targetPage.waitForURL(/\/home(?:\?|$)/)
+    await targetPage.getByRole('button', { name: '打开任务 BPR 5 APK 验收' }).click()
+    await targetPage.waitForURL(new RegExp(`/home/tasks/${config.taskId}`))
+    await targetPage.getByRole('link', { name: 'acceptance.txt' }).click()
+    await targetPage.getByLabel('附件预览').waitFor({ state: 'visible' })
+    await targetPage.getByLabel('关闭预览').click()
+    await targetPage.getByRole('button', { name: '返回' }).click()
+    await targetPage.waitForURL(/\/home(?:\?|$)/)
+    results.passed.push('Task list -> existing Task canonical Attachment preview')
 
-    await navigateInApp(targetPage, '/home?tab=profile')
-    await targetPage.getByText('安装电脑', { exact: true }).click()
+    await targetPage.getByRole('button', { name: '我的' }).click()
+    await targetPage.waitForURL(/\/home\?tab=profile/)
+    await targetPage.getByRole('button', { name: '安装电脑' }).click()
     await targetPage.waitForURL(/\/devices\/discover/)
     const installText = await targetPage.locator('body').innerText()
     for (const legacy of ['系统信息', '安全设置', '设备状态']) {
       if (installText.includes(legacy))
         throw new Error(`Legacy device management entry visible: ${legacy}`)
     }
-    results.passed.push('BLE exposes installation assistance only')
+    results.passed.push('Profile -> BLE installation assistance only')
 
     // Step 8: Enforce Server-only network and diagnostics.
     console.log('[8/8] Checking Server-only network and diagnostics...')

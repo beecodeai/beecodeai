@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react'
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { TaskGroup } from '@/components/tasks/task-group.js'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
@@ -78,6 +79,35 @@ describe('TaskGroup', () => {
 
     expect(screen.queryByText('Task 1')).not.toBeInTheDocument()
     expect(screen.queryByText('Task 2')).not.toBeInTheDocument()
+  })
+
+  it('exposes a stable named Task entry and navigates to Task detail', async () => {
+    function TaskGroupRoute() {
+      const navigate = useNavigate()
+      return (
+        <TaskGroup
+          title="进行中"
+          count={1}
+          tasks={[makeTask('task-qa', 'BPR 5 APK 验收')]}
+          defaultOpen
+          isUnread={() => false}
+          commentPreviews={() => null}
+          onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
+        />
+      )
+    }
+
+    render(
+      <MemoryRouter initialEntries={['/home']}>
+        <Routes>
+          <Route path="/home" element={<TaskGroupRoute />} />
+          <Route path="/home/tasks/:id" element={<div>Task 详情</div>} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '打开任务 BPR 5 APK 验收' }))
+    expect(await screen.findByText('Task 详情')).toBeInTheDocument()
   })
 
   it('shows collapsed header when count is zero', () => {
