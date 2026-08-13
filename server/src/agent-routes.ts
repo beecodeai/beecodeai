@@ -15,16 +15,18 @@ import { mapSqliteError } from './sqlite-errors.js'
 
 const agentCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    strict({
-      id: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/),
-      computerId: z.string(),
-      displayName: z.string().optional(),
-      description: z.string().optional(),
-      providerId: z.string().nullable().optional(),
-      runtimeType: z.enum(AGENT_RUNTIME_TYPES),
-      builtinModel: z.string().optional(),
-      order: z.number().int().nullable().optional(),
-    }),
+    z
+      .object({
+        id: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/),
+        computerId: z.string(),
+        displayName: z.string().optional(),
+        description: z.string().optional(),
+        providerId: z.string().nullable().optional(),
+        runtimeType: z.enum(AGENT_RUNTIME_TYPES),
+        builtinModel: z.string().optional(),
+        order: z.number().int().nullable().optional(),
+      })
+      .passthrough(),
     raw,
   )
   const sqlite = db(ctx)
