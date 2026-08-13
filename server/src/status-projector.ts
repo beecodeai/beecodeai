@@ -43,7 +43,10 @@ export class StatusProjector {
     if (this.stopped) return Promise.reject(new Error('StatusProjectorStopped'))
     const previous = this.tails.get(id) ?? Promise.resolve()
     const next = previous.catch(() => {}).then(work)
-    const tail = next.then(() => undefined, () => undefined)
+    const tail = next.then(
+      () => undefined,
+      () => undefined,
+    )
     this.tails.set(id, tail)
     return next.finally(() => {
       if (this.tails.get(id) === tail) this.tails.delete(id)

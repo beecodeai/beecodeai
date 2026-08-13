@@ -19,10 +19,12 @@
     "db:check": "tsx src/db/check-migration.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.112.5",
     "better-sqlite3": "^12.8.0",
     "drizzle-orm": "^0.45.2",
     "hono": "^4.13.1",
     "mdast-util-from-markdown": "^2.0.3",
+    "openai": "^6.48.0",
     "rrule": "^2.8.1",
     "ws": "^8.21.3",
     "zod": "^4.4.3"

@@ -61,7 +61,7 @@ const taskSchema = z.object({
 })
 const repoSchema = z.object({
   id,
-  repoType: z.enum(['git', 'local_path']),
+  repoType: z.enum(['git', 'local_path', 'systemTest']),
   computerId: nullableId,
   gitUrl: z.string().nullable(),
   branch: z.string().nullable(),

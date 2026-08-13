@@ -144,7 +144,7 @@ describe('canonical database', () => {
     db.exec(`
       INSERT INTO computers VALUES('c1','Computer',NULL,NULL,1,1);
       INSERT INTO modelProviders VALUES('p1','{}',NULL,1,1);
-      INSERT INTO agents VALUES('a1','c1','Agent','','p1','claude','',NULL,NULL,1,1);
+      INSERT INTO agents VALUES('a1','c1','Agent','','p1','claude','',NULL,1,1);
       INSERT INTO repos VALUES('r1','git',NULL,'git@example/repo.git','main',NULL,NULL,NULL,0,NULL,NULL,'[]',1,1);
       INSERT INTO tasks(id,num,repoId,title,status,createdAt,updatedAt) VALUES('t1',1,'r1','Task','open',1,1);
       INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s1','t1','a1','c1','active',1,1);
@@ -246,7 +246,6 @@ it('keeps the Drizzle schema enum sourced from the canonical runtime types', asy
     'qwencode',
     'kimicode',
     'pi',
-    'external',
   ])
 })
 

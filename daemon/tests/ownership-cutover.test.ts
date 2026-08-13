@@ -15,9 +15,7 @@ daemon/heavy/start
 daemon/heavy/stop
 daemon/pullRequest/merge
 daemon/pullRequest/view
-daemon/runtime/agent-self-test
 daemon/runtime/models
-daemon/runtime/provider-self-test
 daemon/runtime/resource
 daemon/runtime/runtimeInfo
 daemon/runtime/usage

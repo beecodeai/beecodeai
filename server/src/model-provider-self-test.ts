@@ -1,6 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk'
 import OpenAI from 'openai'
-import { parseModelWithContextWindow } from './model-utils'
+import { parseModelWithContextWindow } from './model-utils.js'
 
 const SELF_TEST_TIMEOUT_MS = 25_000
 const MAX_REPLY_LENGTH = 1_000
@@ -74,6 +74,8 @@ async function requestReply(
   baseUrl: string,
   apiKey: string,
   model: string,
+  signal: AbortSignal,
+  timeoutMs: number,
 ): Promise<string | undefined> {
   if (protocol === 'anthropic') {
     // 与 Claude Code 实际调用一致：Anthropic SDK 对 baseURL 自动追加 /v1/messages，
@@ -84,7 +86,7 @@ async function requestReply(
     const client = new Anthropic({
       apiKey,
       baseURL: baseUrl,
-      timeout: SELF_TEST_TIMEOUT_MS,
+      timeout: timeoutMs,
       maxRetries: 0,
     })
     const response = await client.messages.create(
@@ -93,7 +95,7 @@ async function requestReply(
         max_tokens: 4000,
         messages: [{ role: 'user', content: SELF_TEST_PROMPT }],
       },
-      { signal: AbortSignal.timeout(SELF_TEST_TIMEOUT_MS) },
+      { signal },
     )
     // content 缺失保护：上游返回非 Anthropic 格式（HTML / 自家 JSON）时 SDK 不会抛错，
     // 而是返回 content 为 undefined 的对象。返回 undefined 让外层归 InvalidResponse，
@@ -104,7 +106,7 @@ async function requestReply(
   const client = new OpenAI({
     apiKey,
     baseURL: baseUrl,
-    timeout: SELF_TEST_TIMEOUT_MS,
+    timeout: timeoutMs,
     maxRetries: 0,
   })
   const response = await client.chat.completions.create(
@@ -113,7 +115,7 @@ async function requestReply(
       max_tokens: 4000,
       messages: [{ role: 'user', content: SELF_TEST_PROMPT }],
     },
-    { signal: AbortSignal.timeout(SELF_TEST_TIMEOUT_MS) },
+    { signal },
   )
   // choices 缺失保护（与 anthropic 分支对称）：SDK 对非标准 2xx 响应可能返回
   // choices 为 undefined 的对象，返回 undefined 让外层归 InvalidResponse。
@@ -121,10 +123,15 @@ async function requestReply(
   return response.choices[0].message?.content ?? undefined
 }
 
-export async function selfTestModelProvider(env: Record<string, string>): Promise<{
+export async function selfTestModelProvider(
+  env: Record<string, string>,
+  options: { timeoutMs?: number } = {},
+): Promise<{
   results: ProviderSelfTestResult[]
 }> {
   const results: ProviderSelfTestResult[] = []
+  const deadline = Date.now() + (options.timeoutMs ?? SELF_TEST_TIMEOUT_MS)
+  const signal = AbortSignal.timeout(options.timeoutMs ?? SELF_TEST_TIMEOUT_MS)
   const hasAnyProtocolConfig = PROTOCOL_CONFIGS.some((config) =>
     [config.baseUrlKey, config.apiKeyKey, config.modelKey].some((key) => Boolean(env[key])),
   )
@@ -171,7 +178,14 @@ export async function selfTestModelProvider(env: Record<string, string>): Promis
 
     const startedAt = Date.now()
     try {
-      const rawReply = await requestReply(config.protocol, baseUrl, apiKey, model)
+      const rawReply = await requestReply(
+        config.protocol,
+        baseUrl,
+        apiKey,
+        model,
+        signal,
+        Math.max(1, deadline - Date.now()),
+      )
       const latencyMs = Date.now() - startedAt
       if (!rawReply?.trim()) {
         results.push({
@@ -219,7 +233,13 @@ export async function selfTestModelProvider(env: Record<string, string>): Promis
               : invalidResponse
                 ? 'InvalidResponse'
                 : 'NetworkError',
-          message: redact(sdkError.message || '网络请求失败', [apiKey]),
+          message: timeout
+            ? '自测试请求超时'
+            : upstream
+              ? '上游服务拒绝了自测试请求'
+              : invalidResponse
+                ? '上游响应格式无效'
+                : '无法连接上游服务',
           ...(upstream ? { httpStatus: sdkError.status } : {}),
         },
       })

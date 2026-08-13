@@ -89,6 +89,7 @@ export async function prepareExecutionWorkdir(
   const expectedRoot = taskWorkdir(context.task.id, context.agent.id)
   const preparedRoot = await prepareManagedRoot(context.agent.id, context.task.id)
   if (preparedRoot !== expectedRoot) throw new Error('Managed workdir root mismatch')
+  if (context.repo.repoType === 'systemTest') return preparedRoot
   if (!context.repo.gitUrl || !context.repo.branch)
     throw new Error('Git repository configuration is incomplete')
   const errors = await prepareRepository(preparedRoot, {

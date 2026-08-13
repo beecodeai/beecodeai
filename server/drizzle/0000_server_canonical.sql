@@ -21,8 +21,8 @@ CREATE INDEX idx_credentialFiles_credentialId ON credentialFiles(credentialId);
 CREATE TABLE agents (
  id TEXT PRIMARY KEY, computerId TEXT NOT NULL REFERENCES computers(id), displayName TEXT NOT NULL DEFAULT '',
  description TEXT NOT NULL DEFAULT '', providerId TEXT REFERENCES modelProviders(id),
- runtimeType TEXT NOT NULL CHECK(runtimeType IN ('claude','codex','opencode','codebuddy','goose','mimocode','qwencode','kimicode','pi','external')),
- builtinModel TEXT NOT NULL DEFAULT '', message_delivery_script TEXT, "order" INTEGER,
+ runtimeType TEXT NOT NULL CHECK(runtimeType IN ('claude','codex','opencode','codebuddy','goose','mimocode','qwencode','kimicode','pi')),
+ builtinModel TEXT NOT NULL DEFAULT '', "order" INTEGER,
  createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL
 );
 CREATE INDEX idx_agents_computerId ON agents(computerId);
@@ -34,14 +34,15 @@ CREATE TABLE agentMemories (
 );
 CREATE INDEX idx_agentMemories_agentId ON agentMemories(agentId);
 CREATE TABLE repos (
- id TEXT PRIMARY KEY, repoType TEXT NOT NULL CHECK(repoType IN ('git','local_path')),
+ id TEXT PRIMARY KEY, repoType TEXT NOT NULL CHECK(repoType IN ('git','local_path','systemTest')),
  computerId TEXT REFERENCES computers(id), gitUrl TEXT, branch TEXT, localPath TEXT, description TEXT,
  subdirectory TEXT, allowInitScript INTEGER NOT NULL DEFAULT 0 CHECK(allowInitScript IN (0,1)),
  initSh TEXT, workdirCacheJson TEXT, credentialIds TEXT NOT NULL DEFAULT '[]',
  createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL,
  CHECK(json_valid(credentialIds) AND json_type(credentialIds)='array'),
  CHECK((repoType='git' AND computerId IS NULL AND localPath IS NULL AND gitUrl IS NOT NULL)
-    OR (repoType='local_path' AND computerId IS NOT NULL AND localPath IS NOT NULL AND gitUrl IS NULL))
+    OR (repoType='local_path' AND computerId IS NOT NULL AND localPath IS NOT NULL AND gitUrl IS NULL)
+    OR (repoType='systemTest' AND computerId IS NULL AND localPath IS NULL AND gitUrl IS NULL))
 );
 CREATE TABLE tasks (
  id TEXT PRIMARY KEY, num INTEGER NOT NULL, repoId TEXT NOT NULL REFERENCES repos(id), title TEXT NOT NULL,

@@ -147,20 +147,6 @@ function responseBody(path: string): unknown {
       executorAgentId: 'agent-route-test',
     }
   }
-  if (path === '/api/daemon/runtime/agent-self-test') {
-    return {
-      agentId: 'agent-a',
-      results: [
-        {
-          protocol: 'openai',
-          model: 'model-a',
-          status: 'success',
-          latencyMs: 12,
-          reply: '收到',
-        },
-      ],
-    }
-  }
   if (path === '/api/daemon/heavy/start') return { name: 'build', pid: 4321, status: 'started' }
   if (path === '/api/daemon/heavy/list') return { workloads: [] }
   if (path === '/api/daemon/heavy/stop') return { name: 'build', stopped: true }
@@ -753,30 +739,6 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
       },
     },
     {
-      name: 'local Provider self-test',
-      args: ['model-provider', 'self-test', '--provider-id', 'provider-a'],
-      request: {
-        method: 'POST',
-        path: '/api/daemon/runtime/provider-self-test',
-        body: { sessionId: 'session-route-test', providerId: 'provider-a' },
-      },
-    },
-    {
-      name: 'local Agent self-test',
-      args: ['agent', 'self-test', '--agent-id', 'agent-a'],
-      request: {
-        method: 'POST',
-        path: '/api/daemon/runtime/agent-self-test',
-        body: { sessionId: 'session-route-test', agentId: 'agent-a' },
-      },
-      humanOutput: true,
-      stdout: [
-        'Agent agent-a 本机执行材料自检',
-        'openai / model-a: ✅ success (12ms)',
-        '回复: 收到',
-      ],
-    },
-    {
       name: 'local Session messages',
       args: ['session', 'messages', '--id', 'session-a'],
       request: {
@@ -934,26 +896,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     expect(daemon.requests).toEqual([request])
   })
 
-  it.each([
-    {
-      name: 'Provider self-test 500',
-      args: ['model-provider', 'self-test', '--provider-id', 'provider-a'],
-      request: {
-        method: 'POST',
-        path: '/api/daemon/runtime/provider-self-test',
-        body: { sessionId: 'session-route-test', providerId: 'provider-a' },
-      },
-    },
-    {
-      name: 'Agent self-test 500',
-      args: ['agent', 'self-test', '--agent-id', 'agent-a'],
-      request: {
-        method: 'POST',
-        path: '/api/daemon/runtime/agent-self-test',
-        body: { sessionId: 'session-route-test', agentId: 'agent-a' },
-      },
-    },
-  ])('$name fails without falling back to Server', async ({ args, request }) => {
+  it.each([])('$name fails without falling back to Server', async ({ args, request }) => {
     const server = await startStrictEndpoint([])
     const daemon = await startStrictEndpoint([request], 500)
     const result = await runCli(server.url, daemon.url, args)

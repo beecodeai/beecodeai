@@ -50,6 +50,30 @@ export class DaemonClient {
   eventsAvailable(e: string, s: string, r: string, signal?: AbortSignal) {
     return this.call(e, 'session/eventsAvailable', { sessionId: s }, acceptedResponse, r, signal)
   }
+  messages(e: string, s: string, afterSeq: number, r: string, signal?: AbortSignal) {
+    return this.call(
+      e,
+      'session/messages',
+      { sessionId: s, afterSeq, limit: 1000 },
+      z.object({
+        events: z.array(z.unknown()),
+        nextCursor: z.number().int().nonnegative(),
+        hasMore: z.boolean(),
+      }),
+      r,
+      signal,
+    )
+  }
+  cleanup(e: string, s: string, r: string, signal?: AbortSignal) {
+    return this.call(
+      e,
+      'session/cleanup',
+      { sessionId: s },
+      z.object({ status: z.literal('cleaned') }).strict(),
+      r,
+      signal,
+    )
+  }
   close(e: string, s: string, r: string, signal?: AbortSignal) {
     return this.call(e, 'session/close', { sessionId: s }, objectResponse, r, signal)
   }

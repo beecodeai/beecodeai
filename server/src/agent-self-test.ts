@@ -1,0 +1,134 @@
+import { randomUUID } from 'node:crypto'
+import { DaemonClientError } from './daemon-client.js'
+import type { HandlerCtx } from './rpc.js'
+import { RpcError } from './rpc.js'
+
+export const SYSTEM_TEST_REPO_ID = '__beecodeai_system_test__'
+const DEADLINE_MS = 120_000
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+function contains(value: unknown, text: string) {
+  return JSON.stringify(value).includes(text)
+}
+
+export async function runAgentSelfTest(ctx: HandlerCtx, agentId: string, timeoutMs = DEADLINE_MS) {
+  const db = ctx.deps.db.sqlite
+  const agent = db.prepare('SELECT * FROM agents WHERE id=?').get(agentId) as
+    | Record<string, unknown>
+    | undefined
+  if (!agent) throw new RpcError('ObjectNotFound', 'Agent not found')
+  const active = db
+    .prepare(
+      "SELECT 1 FROM tasks WHERE repoId=? AND status='open' AND EXISTS(SELECT 1 FROM json_each(agentIds) WHERE value=?)",
+    )
+    .get(SYSTEM_TEST_REPO_ID, agentId)
+  if (active) throw new RpcError('InvalidParams', 'Agent self-test is already running')
+  const computer = db
+    .prepare('SELECT daemonEndpoint FROM computers WHERE id=? AND deletedAt IS NULL')
+    .get(agent.computerId) as { daemonEndpoint: string | null } | undefined
+  if (!computer?.daemonEndpoint) throw new RpcError('ComputerOffline', 'Computer is offline')
+  const nonce = randomUUID(),
+    taskId = `selftest-task-${randomUUID()}`,
+    sessionId = `selftest-session-${randomUUID()}`,
+    at = Date.now()
+  db.transaction(() => {
+    db.prepare(
+      `INSERT OR IGNORE INTO repos(id,repoType,computerId,gitUrl,branch,localPath,description,subdirectory,allowInitScript,initSh,workdirCacheJson,credentialIds,createdAt,updatedAt) VALUES(?, 'systemTest',NULL,NULL,NULL,NULL,'System self-test',NULL,0,NULL,NULL,'[]',?,?)`,
+    ).run(SYSTEM_TEST_REPO_ID, at, at)
+    db.prepare(
+      `INSERT INTO tasks(id,num,repoId,title,description,status,agentIds,executorAgentId,createdAt,updatedAt,workflowStage) VALUES(?,(SELECT COALESCE(MAX(num),0)+1 FROM tasks WHERE repoId=?),?,'Managed Agent self-test',?,'open',?,?,?,?,'developing')`,
+    ).run(
+      taskId,
+      SYSTEM_TEST_REPO_ID,
+      SYSTEM_TEST_REPO_ID,
+      `请通过 beecodeai comment create 向当前任务回复 nonce：${nonce}`,
+      JSON.stringify([agentId]),
+      agentId,
+      at,
+      at,
+    )
+    db.prepare(
+      "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(?,?,?,?,'active',?,?)",
+    ).run(sessionId, taskId, agentId, agent.computerId, at, at)
+    db.prepare(
+      "INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,payload) VALUES(?, 'task_created',NULL,'system',NULL,?,?)",
+    ).run(
+      taskId,
+      at,
+      JSON.stringify({ title: 'Managed Agent self-test', repoId: SYSTEM_TEST_REPO_ID }),
+    )
+  })()
+  const started = Date.now(),
+    deadline = started + timeoutMs
+  let stopCount = 0,
+    cursor = 0,
+    turnCompleted = false,
+    terminalClosed = false,
+    comment = false
+  try {
+    await ctx.deps.daemonClient.ensure(
+      computer.daemonEndpoint,
+      { sessionId, taskId, agentId },
+      ctx.requestId,
+    )
+    await ctx.deps.daemonClient.eventsAvailable(computer.daemonEndpoint, sessionId, ctx.requestId)
+    while (Date.now() < deadline && !(comment && turnCompleted)) {
+      comment = Boolean(
+        db
+          .prepare(
+            "SELECT 1 FROM taskEvents WHERE taskId=? AND type='comment' AND authorType='agent' AND authorId=? AND payload LIKE ?",
+          )
+          .get(taskId, agentId, `%${nonce}%`),
+      )
+      const page = await ctx.deps.daemonClient.messages(
+        computer.daemonEndpoint,
+        sessionId,
+        cursor,
+        ctx.requestId,
+      )
+      for (const event of page.events)
+        if (contains(event, 'turn-ended') && contains(event, 'completed')) turnCompleted = true
+      cursor = page.nextCursor
+      if (!(comment && turnCompleted)) await sleep(100)
+    }
+    if (!(comment && turnCompleted))
+      throw new RpcError('OutcomeUnknown', 'Agent self-test completion outcome is unknown')
+    db.prepare(
+      "UPDATE sessions SET desiredState='ended',desiredReason='close',desiredEndedAt=?,updatedAt=? WHERE id=?",
+    ).run(Date.now(), Date.now(), sessionId)
+    stopCount++
+    await ctx.deps.daemonClient.stop(
+      computer.daemonEndpoint,
+      { sessionId, reason: 'close' },
+      ctx.requestId,
+    )
+    while (Date.now() < deadline && !terminalClosed) {
+      const page = await ctx.deps.daemonClient.messages(
+        computer.daemonEndpoint,
+        sessionId,
+        cursor,
+        ctx.requestId,
+      )
+      for (const event of page.events)
+        if (contains(event, 'session-terminal') && contains(event, 'closed')) terminalClosed = true
+      cursor = page.nextCursor
+      if (!terminalClosed) await sleep(100)
+    }
+    if (!terminalClosed || stopCount !== 1)
+      throw new RpcError('OutcomeUnknown', 'Agent self-test terminal outcome is unknown')
+    const observedStatus = await ctx.deps.statusProjector.refresh(sessionId)
+    if (observedStatus !== 'ended')
+      throw new RpcError('OutcomeUnknown', 'Agent self-test status ACK outcome is unknown')
+    await ctx.deps.daemonClient.cleanup(computer.daemonEndpoint, sessionId, ctx.requestId)
+    db.transaction(() => {
+      db.prepare('DELETE FROM taskEvents WHERE taskId=?').run(taskId)
+      db.prepare('DELETE FROM sessions WHERE id=?').run(sessionId)
+      db.prepare('DELETE FROM tasks WHERE id=?').run(taskId)
+    })()
+    return { ok: true, agentComment: nonce, durationMs: Date.now() - started, taskId, sessionId }
+  } catch (error) {
+    if (error instanceof RpcError) throw error
+    if (error instanceof DaemonClientError)
+      throw new RpcError('OutcomeUnknown', 'Agent self-test outcome is unknown')
+    throw error
+  }
+}

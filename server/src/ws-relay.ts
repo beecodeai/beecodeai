@@ -1,29 +1,32 @@
 import { z } from 'zod'
 import type { ServerDependencies } from './dependencies.js'
 
-const streamEvent = z.discriminatedUnion('type', [
-  z.object({
+const streamIdentity = z
+  .object({
     sessionId: z.string(),
     seq: z.number().int().safe().positive(),
-    type: z.literal('SDKMessage'),
+    type: z.string().min(1),
     data: z.unknown(),
-  }),
-  z.object({
-    sessionId: z.string(),
-    seq: z.number().int().safe().positive(),
-    type: z.literal('SessionTerminated'),
-    data: z.object({
+  })
+  .passthrough()
+const knownStreamData = {
+  SDKMessage: z.unknown(),
+  SessionTerminated: z
+    .object({
       reason: z.enum(['dead', 'closed']),
-      error: z.object({ code: z.string(), message: z.string() }).optional(),
-    }),
-  }),
-  z.object({
-    sessionId: z.string(),
-    seq: z.number().int().safe().positive(),
-    type: z.literal('UserPrompt'),
-    data: z.object({ text: z.string() }),
-  }),
-])
+      error: z.object({ code: z.string(), message: z.string() }).passthrough().optional(),
+    })
+    .passthrough(),
+  UserPrompt: z.object({ text: z.string() }).passthrough(),
+} satisfies Record<string, z.ZodType>
+function parseStreamEvent(value: unknown) {
+  const identity = streamIdentity.safeParse(value)
+  if (!identity.success) throw new RelayProtocolError('InvalidSseEvent', {})
+  const schema = knownStreamData[identity.data.type as keyof typeof knownStreamData]
+  if (schema && !schema.safeParse(identity.data.data).success)
+    throw new RelayProtocolError('InvalidSseEvent', {})
+  return identity.data
+}
 const errorFrame = (type: string, requestId: string, code: string, message: string) => ({
   type,
   requestId,
@@ -210,7 +213,7 @@ export async function openRelay(
         } catch {
           throw new RelayProtocolError('InvalidSseJson', {})
         }
-        const event = streamEvent.parse(json)
+        const event = parseStreamEvent(json)
         if (
           !Number.isSafeInteger(id) ||
           id !== event.seq ||

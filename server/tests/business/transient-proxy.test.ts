@@ -145,13 +145,6 @@ it('validates canonical relations then routes transient calls with exact bodies 
       '/api/daemon/session/contextUsage',
       { sessionId: 's1' },
     ],
-    [
-      'modelProvider/selfTest',
-      { providerId: 'p1', computerId: 'c1' },
-      '/api/daemon/runtime/provider-self-test',
-      { providerId: 'p1' },
-    ],
-    ['agent/selfTest', { agentId: 'a1' }, '/api/daemon/runtime/agent-self-test', { agentId: 'a1' }],
     ['usage/generate', { computerId: 'c1', days: 7 }, '/api/daemon/runtime/usage', { days: 7 }],
   ] as const
   for (const [method, params, path, body] of cases) {
@@ -169,9 +162,6 @@ it('rejects unknown input, missing relations, deleted/offline computers before a
   expect(
     (await rpc('runtime/listModels', { computerId: 'c2', runtimeType: 'claude' })).body.code,
   ).toBe('ComputerOffline')
-  expect(
-    (await rpc('modelProvider/selfTest', { providerId: 'missing', computerId: 'c1' })).body.code,
-  ).toBe('ObjectNotFound')
   expect((await rpc('agent/selfTest', { agentId: 'missing' })).body.code).toBe('ObjectNotFound')
   expect((await rpc('session/interrupt', { sessionId: 's1', computerId: 'c2' })).body.code).toBe(
     'InvalidParams',

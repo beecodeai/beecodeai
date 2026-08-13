@@ -31,8 +31,6 @@ export const Methods = {
     resource: 'daemon/runtime/resource',
     runtimeInfo: 'daemon/runtime/runtimeInfo',
     usage: 'daemon/runtime/usage',
-    providerSelfTest: 'daemon/runtime/provider-self-test',
-    agentSelfTest: 'daemon/runtime/agent-self-test',
   },
   runtimeWorker: {
     attach: 'runtimeWorker/attach',

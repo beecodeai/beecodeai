@@ -41,7 +41,7 @@ Daemon 主 listener 只接受固定 `POST /api/...` execution routes。唯一清
 
 - `/api/daemon/computer/health`
 - `/api/daemon/session/*`：ensure、stop、status、eventsAvailable、messages、messagesStream、interrupt、close、abandon、cleanup、gitStatus、contextUsage
-- `/api/daemon/runtime/*`：listModels、resource、runtimeInfo、usage、provider-self-test、agent-self-test
+- `/api/daemon/runtime/*`：listModels、resource、runtimeInfo、usage
 - `/api/daemon/heavy/*`：start、list、stop
 - `/api/daemon/pullRequest/{view,merge}`：仅供 Server 调用的瞬时本机 workdir 执行，不保存 PR 产品事实
 - `/api/runtimeWorker/*`：Runtime Worker 回调

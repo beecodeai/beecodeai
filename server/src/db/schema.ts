@@ -62,7 +62,6 @@ export const agents = sqliteTable(
     providerId: text('providerId').references(() => modelProviders.id),
     runtimeType: text('runtimeType').notNull(),
     builtinModel: text('builtinModel').notNull().default(''),
-    messageDeliveryScript: text('message_delivery_script'),
     order: integer('order'),
     createdAt: integer('createdAt').notNull(),
     updatedAt: integer('updatedAt').notNull(),
