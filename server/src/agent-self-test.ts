@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
+import type Database from 'better-sqlite3'
 import { DaemonClientError } from './daemon-client.js'
 import type { HandlerCtx } from './rpc.js'
 import { RpcError } from './rpc.js'
+import { openRelay } from './ws-relay.js'
 
 export const SYSTEM_TEST_REPO_ID = '__beecodeai_system_test__'
 const DEADLINE_MS = 120_000
@@ -36,7 +38,7 @@ function isClosedTerminal(event: unknown, sessionId: string): boolean {
     (fact as Record<string, unknown>).reason === 'closed'
   )
 }
-function hasNonceComment(db: any, taskId: string, agentId: string, nonce: string) {
+function hasNonceComment(db: Database.Database, taskId: string, agentId: string, nonce: string) {
   const rows = db
     .prepare(
       "SELECT payload,authorId,authorType,authorTaskId FROM taskEvents WHERE taskId=? AND type='comment' AND authorType='agent' AND authorId=?",
@@ -53,7 +55,12 @@ function hasNonceComment(db: any, taskId: string, agentId: string, nonce: string
   })
 }
 
-export async function runAgentSelfTest(ctx: HandlerCtx, agentId: string, timeoutMs = DEADLINE_MS) {
+export async function runAgentSelfTest(
+  ctx: HandlerCtx,
+  agentId: string,
+  timeoutMs = DEADLINE_MS,
+  relay = openRelay,
+) {
   const db = ctx.deps.db.sqlite
   const agent = db.prepare('SELECT * FROM agents WHERE id=?').get(agentId) as
     | Record<string, unknown>
@@ -112,14 +119,27 @@ export async function runAgentSelfTest(ctx: HandlerCtx, agentId: string, timeout
     turnCompleted = false,
     terminalClosed = false,
     comment = false
+  const relayController = new AbortController()
+  let relayDone: Promise<void> | undefined, relayError: unknown
+  let cleanupAttempted = false
   try {
     await ctx.deps.daemonClient.ensure(
       computer.daemonEndpoint,
       { sessionId, taskId, agentId },
       ctx.requestId,
     )
+    relayDone = relay(ctx.deps, sessionId, 0, ctx.requestId, relayController, async (frame) => {
+      if (!frame || typeof frame !== 'object') return
+      const value = frame as Record<string, unknown>
+      if (value.type !== 'session-event') return
+      if (isTurnCompleted(value.event, sessionId)) turnCompleted = true
+      if (isClosedTerminal(value.event, sessionId)) terminalClosed = true
+    }).catch((error) => {
+      relayError = error
+    })
     await ctx.deps.daemonClient.eventsAvailable(computer.daemonEndpoint, sessionId, ctx.requestId)
     while (Date.now() < deadline && !(comment && turnCompleted)) {
+      if (relayError) throw relayError
       comment = hasNonceComment(db, taskId, agentId, nonce)
       const page = await ctx.deps.daemonClient.messages(
         computer.daemonEndpoint,
@@ -149,6 +169,7 @@ export async function runAgentSelfTest(ctx: HandlerCtx, agentId: string, timeout
       ctx.requestId,
     )
     while (Date.now() < deadline && !terminalClosed) {
+      if (relayError) throw relayError
       const page = await ctx.deps.daemonClient.messages(
         computer.daemonEndpoint,
         sessionId,
@@ -167,9 +188,18 @@ export async function runAgentSelfTest(ctx: HandlerCtx, agentId: string, timeout
     }
     if (!terminalClosed || stopCount !== 1)
       throw new RpcError('OutcomeUnknown', 'Agent self-test terminal outcome is unknown')
-    const observedStatus = await ctx.deps.statusProjector.refresh(sessionId)
-    if (observedStatus !== 'ended')
+    while (
+      Date.now() < deadline &&
+      ctx.deps.statusProjector.acknowledgedStatus(sessionId) !== 'ended'
+    )
+      await sleep(100)
+    if (ctx.deps.statusProjector.acknowledgedStatus(sessionId) !== 'ended')
       throw new RpcError('OutcomeUnknown', 'Agent self-test status ACK outcome is unknown')
+    relayController.abort()
+    await relayDone.catch((error) => {
+      if (!relayController.signal.aborted) throw error
+    })
+    cleanupAttempted = true
     await ctx.deps.daemonClient.cleanup(computer.daemonEndpoint, sessionId, ctx.requestId)
     db.transaction(() => {
       db.prepare('DELETE FROM taskEvents WHERE taskId=?').run(taskId)
@@ -179,17 +209,28 @@ export async function runAgentSelfTest(ctx: HandlerCtx, agentId: string, timeout
     })()
     return { ok: true, agentComment: nonce, durationMs: Date.now() - started, taskId, sessionId }
   } catch (error) {
+    relayController.abort()
+    await relayDone?.catch(() => undefined)
+    let cleanupConfirmed = false
     try {
-      await ctx.deps.daemonClient.cleanup(computer.daemonEndpoint, sessionId, ctx.requestId)
+      if (!cleanupAttempted) {
+        cleanupAttempted = true
+        await ctx.deps.daemonClient.cleanup(computer.daemonEndpoint, sessionId, ctx.requestId)
+        cleanupConfirmed = true
+      }
     } catch {
-      /* remain unknown */
+      // Preserve the hidden records and lock: a dropped cleanup response is OutcomeUnknown.
     }
-    db.transaction(() => {
-      db.prepare('DELETE FROM taskEvents WHERE taskId=?').run(taskId)
-      db.prepare('DELETE FROM sessions WHERE id=?').run(sessionId)
-      db.prepare('DELETE FROM tasks WHERE id=?').run(taskId)
-      db.prepare('DELETE FROM agentSelfTestLocks WHERE agentId=? AND taskId=?').run(agentId, taskId)
-    })()
+    if (cleanupConfirmed)
+      db.transaction(() => {
+        db.prepare('DELETE FROM taskEvents WHERE taskId=?').run(taskId)
+        db.prepare('DELETE FROM sessions WHERE id=?').run(sessionId)
+        db.prepare('DELETE FROM tasks WHERE id=?').run(taskId)
+        db.prepare('DELETE FROM agentSelfTestLocks WHERE agentId=? AND taskId=?').run(
+          agentId,
+          taskId,
+        )
+      })()
     if (error instanceof RpcError) throw error
     if (error instanceof DaemonClientError)
       throw new RpcError('OutcomeUnknown', 'Agent self-test outcome is unknown')

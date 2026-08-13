@@ -36,22 +36,33 @@ it('orchestrates nonce, completed turn, single stop, terminal, ACK, cleanup and 
         ).run(
           task.taskId,
           JSON.stringify({
-            content:
-              'nonce ' +
-              String(
-                db.prepare('SELECT description FROM tasks WHERE id=?').get(task.taskId)
-                  ?.description,
-              ),
+            content: String(
+              db.prepare('SELECT description FROM tasks WHERE id=?').get(task.taskId)?.description,
+            ).split('nonce：')[1],
           }),
         )
       return phase < 3
         ? {
-            events: [{ type: 'turn-ended', data: { outcome: 'completed' } }],
+            events: [
+              {
+                type: 'turn-ended',
+                sessionId,
+                seq: phase,
+                fact: { type: 'turn-ended', outcome: 'completed' },
+              },
+            ],
             nextCursor: phase,
             hasMore: false,
           }
         : {
-            events: [{ type: 'session-terminal', data: { reason: 'closed' } }],
+            events: [
+              {
+                type: 'session-terminal',
+                sessionId,
+                seq: phase,
+                fact: { type: 'session-terminal', reason: 'closed' },
+              },
+            ],
             nextCursor: phase,
             hasMore: false,
           }
@@ -61,9 +72,20 @@ it('orchestrates nonce, completed turn, single stop, terminal, ACK, cleanup and 
   }
   const ctx = {
     requestId: 'r',
-    deps: { db: database, daemonClient, statusProjector: { refresh: vi.fn(async () => 'ended') } },
+    deps: {
+      db: database,
+      daemonClient,
+      statusProjector: { acknowledgedStatus: vi.fn(() => 'ended') },
+    },
   } as unknown as HandlerCtx
-  const result = await runAgentSelfTest(ctx, 'a', 2_000)
+  const relay = vi.fn(
+    async (_deps, _sessionId, _lastSeq, _requestId, controller: AbortController) => {
+      await new Promise<void>((resolve) =>
+        controller.signal.addEventListener('abort', () => resolve(), { once: true }),
+      )
+    },
+  )
+  const result = await runAgentSelfTest(ctx, 'a', 2_000, relay)
   expect(result.ok).toBe(true)
   expect(daemonClient.stop).toHaveBeenCalledTimes(1)
   expect(daemonClient.cleanup).toHaveBeenCalledTimes(1)

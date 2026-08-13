@@ -5,11 +5,20 @@ type Publish = (event: { type: 'session.updated'; session: Record<string, unknow
 export class StatusProjector {
   private readonly tails = new Map<string, Promise<void>>()
   private stopped = false
+  private readonly acknowledgements = new Map<string, Status>()
   constructor(
     private readonly db: Database.Database,
     private readonly pull: (sessionId: string) => Promise<Status>,
     private readonly publish: Publish,
   ) {}
+  acknowledgedStatus(id: string): Status | undefined {
+    return this.acknowledgements.get(id)
+  }
+  async acknowledge(id: string): Promise<Status> {
+    const status = await this.refresh(id)
+    this.acknowledgements.set(id, status)
+    return status
+  }
   refresh(id: string): Promise<Status> {
     return this.queue(id, async () => {
       const status = await this.pull(id)
