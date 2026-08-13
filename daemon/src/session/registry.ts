@@ -88,6 +88,10 @@ export class SessionRegistry {
     return this.entries.get(sessionId)
   }
 
+  getStreamBuffer(sessionId: string) {
+    return this.buffers.get(sessionId)
+  }
+
   subscribeStatus(listener: (sessionId: string, status: SessionEntryStatus) => void): () => void {
     this.statusListeners.add(listener)
     return () => this.statusListeners.delete(listener)

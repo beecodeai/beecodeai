@@ -56,6 +56,10 @@ export class SessionStreamBuffer {
     this.sessionId = sessionId
   }
 
+  get listenerCount(): number {
+    return this.listeners.size
+  }
+
   addListener(callback: BufferEventCallback): void {
     this.listeners.add(callback)
   }

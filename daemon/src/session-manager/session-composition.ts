@@ -176,6 +176,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     onStatusChanged: (sessionId, status) => notifier.changed(sessionId, status),
     onEventsAvailable: (request) => coordinator.wake(request),
     onSessionClosing: (sessionId) => void coordinator.close(sessionId),
+    resolveLiveBuffer: (sessionId) => options.registry.getStreamBuffer(sessionId),
     resolveMessageStorePath: async (sessionId, activeRelationship) => {
       const context = await configuredClient(options).getExecutionContext(
         activeRelationship ?? { session_id: sessionId },

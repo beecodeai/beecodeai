@@ -1,5 +1,7 @@
 import { existsSync } from 'node:fs'
 import { RpcError } from '../errors'
+import type { StreamEvent } from '../schemas/stream'
+import type { SequencedEvent, SessionStreamBuffer } from '../session/buffer'
 import { SessionMessageReader } from '../session/message-store/sqlite-store'
 import { normalizedSessionMessageToSequencedEvent } from '../session/normalized-message-event'
 import { sequencedEventToStreamEvent } from '../stream-event-serializer'
@@ -50,6 +52,7 @@ export interface SessionManagerOptions {
   onEventsAvailable?(request: EnsureSessionRequest): void
   onSessionClosing?(sessionId: string): void
   resolveMessageStorePath?(sessionId: string, relationship?: EnsureSessionRequest): Promise<string>
+  resolveLiveBuffer?(sessionId: string): SessionStreamBuffer | undefined
 }
 
 export class SessionManager {
@@ -61,6 +64,7 @@ export class SessionManager {
   private readonly onEventsAvailable: NonNullable<SessionManagerOptions['onEventsAvailable']>
   private readonly onSessionClosing: NonNullable<SessionManagerOptions['onSessionClosing']>
   private readonly resolveMessageStorePath?: SessionManagerOptions['resolveMessageStorePath']
+  private readonly resolveLiveBuffer?: SessionManagerOptions['resolveLiveBuffer']
 
   constructor(options: SessionManagerOptions) {
     this.prepare = options.prepare
@@ -69,6 +73,7 @@ export class SessionManager {
     this.onEventsAvailable = options.onEventsAvailable ?? (() => undefined)
     this.onSessionClosing = options.onSessionClosing ?? (() => undefined)
     this.resolveMessageStorePath = options.resolveMessageStorePath
+    this.resolveLiveBuffer = options.resolveLiveBuffer
   }
 
   async ensure(
@@ -147,6 +152,108 @@ export class SessionManager {
       throw new RpcError('InternalError', `Failed to read Message Store: ${String(error)}`)
     } finally {
       reader.close()
+    }
+  }
+
+  async openMessageStream(params: { session_id: string; after_seq: number }): Promise<{
+    events: AsyncIterable<StreamEvent>
+    close(): void
+  }> {
+    if (!this.resolveMessageStorePath)
+      throw new RpcError('SessionNotFound', `Session ${params.session_id} is not available`)
+    const entry = this.entries.get(params.session_id)
+    const relationship = entry
+      ? { session_id: entry.session_id, task_id: entry.task_id, agent_id: entry.agent_id }
+      : undefined
+    const path = await this.resolveMessageStorePath(params.session_id, relationship)
+    if (!existsSync(path))
+      throw new RpcError('MessageStoreNotFound', `Message Store not found: ${params.session_id}`)
+
+    let reader: SessionMessageReader
+    try {
+      reader = new SessionMessageReader(params.session_id, path)
+    } catch (error) {
+      throw new RpcError('InternalError', `Failed to open Message Store: ${String(error)}`)
+    }
+
+    const buffer = this.resolveLiveBuffer?.(params.session_id)
+    const liveQueue: SequencedEvent[] = []
+    const output: StreamEvent[] = []
+    const waiters: Array<(value: IteratorResult<StreamEvent>) => void> = []
+    let replaying = true
+    let closed = false
+    let lastSentSeq = params.after_seq
+    const push = (event: StreamEvent) => {
+      if (closed || event.seq <= lastSentSeq) return
+      lastSentSeq = event.seq
+      const waiter = waiters.shift()
+      if (waiter) waiter({ done: false, value: event })
+      else output.push(event)
+    }
+    const listener = (event: SequencedEvent) => {
+      if (closed || event.seq <= lastSentSeq) return
+      if (replaying) {
+        if (liveQueue.length >= 1_024) {
+          close()
+          return
+        }
+        liveQueue.push(event)
+        return
+      }
+      try {
+        const projected = sequencedEventToStreamEvent(event)
+        if (projected) push(projected)
+      } catch (error) {
+        console.error(`[session-message-stream] live serialization failed: ${String(error)}`)
+        close()
+      }
+    }
+    const close = () => {
+      if (closed) return
+      closed = true
+      buffer?.removeListener(listener)
+      reader.close()
+      for (const waiter of waiters.splice(0)) waiter({ done: true, value: undefined })
+    }
+
+    if (buffer && !buffer.completed) buffer.addListener(listener)
+    try {
+      const replay = reader.listNormalizedAfter(params.after_seq)
+      for (const message of replay) {
+        const event = sequencedEventToStreamEvent(normalizedSessionMessageToSequencedEvent(message))
+        if (!event) throw new Error(`normalized message ${message.seq} has no StreamEvent`)
+        push(event)
+      }
+      liveQueue.sort((a, b) => a.seq - b.seq)
+      for (const event of liveQueue) {
+        const projected = sequencedEventToStreamEvent(event)
+        if (projected) push(projected)
+      }
+      replaying = false
+      if (!buffer || buffer.completed) close()
+    } catch (error) {
+      close()
+      throw new RpcError('InternalError', `Failed to read Message Store: ${String(error)}`)
+    }
+
+    return {
+      events: {
+        [Symbol.asyncIterator]() {
+          return {
+            next: () => {
+              const event = output.shift()
+              if (event) return Promise.resolve({ done: false as const, value: event })
+              if (closed) return Promise.resolve({ done: true as const, value: undefined })
+              return new Promise<IteratorResult<StreamEvent>>((resolve) => waiters.push(resolve))
+            },
+            return: async () => {
+              close()
+              return { done: true as const, value: undefined }
+            },
+          }
+        },
+      },
+      close,
     }
   }
 
