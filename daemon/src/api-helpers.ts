@@ -3,9 +3,10 @@
  */
 import { join } from 'node:path'
 import { z } from 'zod'
-import { SLUG_RE } from './db/agents'
 import { getBeecodeaiDir } from './env-config'
 import { RpcError } from './rpc'
+
+const SLUG_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/
 
 export const SlugSchema = z.string().min(1).max(64).regex(SLUG_RE, '标识符格式不正确')
 

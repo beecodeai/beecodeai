@@ -18,20 +18,12 @@ export interface DaemonRuntimeHost {
   stopMonitoring(): void
 }
 
-export interface LegacyCenterLifecycle {
-  startSchedulers(): void
-  startCleaners(): void
-  stopSchedulers(): void
-  stopCleaners(): void
-}
-
 export interface DaemonLifecycleDependencies {
   initializeDatabase(): void
   closeDatabase(): void
   transport: DaemonTransport
   computerControl: ComputerControlPlane
   runtimeHost: DaemonRuntimeHost
-  legacyCenter: LegacyCenterLifecycle
 }
 
 export class DaemonLifecycle {
@@ -40,8 +32,6 @@ export class DaemonLifecycle {
   private transportStarted = false
   private computerControlStarted = false
   private keepaliveStarted = false
-  private schedulersStarted = false
-  private cleanersStarted = false
   private monitoringStarted = false
   private stopPromise: Promise<void> | null = null
 
@@ -62,10 +52,6 @@ export class DaemonLifecycle {
       this.dependencies.transport.startKeepalive()
       this.keepaliveStarted = true
       await this.dependencies.runtimeHost.prepareResources()
-      this.dependencies.legacyCenter.startSchedulers()
-      this.schedulersStarted = true
-      this.dependencies.legacyCenter.startCleaners()
-      this.cleanersStarted = true
       this.dependencies.runtimeHost.startMonitoring()
       this.monitoringStarted = true
     } catch (startError) {
@@ -90,8 +76,6 @@ export class DaemonLifecycle {
       this.transportStarted ||
       this.computerControlStarted ||
       this.keepaliveStarted ||
-      this.schedulersStarted ||
-      this.cleanersStarted ||
       this.monitoringStarted
     )
   }
@@ -113,14 +97,6 @@ export class DaemonLifecycle {
     if (this.keepaliveStarted) {
       await run(() => this.dependencies.transport.stopKeepalive())
       this.keepaliveStarted = false
-    }
-    if (this.schedulersStarted) {
-      await run(() => this.dependencies.legacyCenter.stopSchedulers())
-      this.schedulersStarted = false
-    }
-    if (this.cleanersStarted) {
-      await run(() => this.dependencies.legacyCenter.stopCleaners())
-      this.cleanersStarted = false
     }
     if (this.monitoringStarted) {
       await run(() => this.dependencies.runtimeHost.stopMonitoring())
@@ -146,7 +122,6 @@ import { ComputerControlPlane as ComputerControl } from './computer/control-plan
 import { RuntimeStopCoordinator } from './computer/runtime-stop-coordinator'
 import { closeDatabase, getDatabase } from './db/database'
 import { getBeecodeaiDir } from './env-config'
-import { LegacyCenterLifecycle as LegacyCenterLifecycleOwner } from './legacy/legacy-center-lifecycle'
 import { createRouter } from './router-setup'
 import { DaemonRuntimeHost as RuntimeHost } from './runtime/daemon-runtime-host'
 import { createPullRequestExecutionOperations } from './services/pull-request-execution'
@@ -250,7 +225,6 @@ export class Daemon {
       app,
       registry: runtimeHost.registry,
     })
-    const legacyCenter = new LegacyCenterLifecycleOwner(runtimeHost.registry)
     this.lifecycle = new DaemonLifecycle({
       initializeDatabase: getDatabase,
       closeDatabase,
@@ -264,7 +238,6 @@ export class Daemon {
         stop: () => computerControl.stop(),
       },
       runtimeHost,
-      legacyCenter,
     })
   }
 

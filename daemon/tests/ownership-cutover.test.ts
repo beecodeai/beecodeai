@@ -76,3 +76,36 @@ describe('daemon ownership cutover', () => {
     expect(createRouter().list()).not.toContain('pull-request/merge')
   })
 })
+
+const FORBIDDEN_CENTER_FILES = [
+  'legacy/legacy-center-lifecycle.ts',
+  'db/agents.ts',
+  'db/collections.ts',
+  'db/credentials.ts',
+  'db/model-providers.ts',
+  'db/pull-requests.ts',
+  'db/repos.ts',
+  'db/sessions.ts',
+  'db/tasks.ts',
+  'handlers/agent.ts',
+  'handlers/collection.ts',
+  'handlers/comment.ts',
+  'handlers/credential.ts',
+  'handlers/memory.ts',
+  'handlers/model-provider.ts',
+  'handlers/pull-request.ts',
+  'handlers/repo.ts',
+  'handlers/session.ts',
+  'handlers/task.ts',
+  'handlers/ws-stream.ts',
+  'services/auto-follow-up-scheduler.ts',
+  'services/recurring-scheduler.ts',
+  'services/task-session-coordinator.ts',
+]
+
+describe('removed center production files', () => {
+  it('does not retain replaced center owners as importable production modules', async () => {
+    const { existsSync } = await import('node:fs')
+    for (const path of FORBIDDEN_CENTER_FILES) expect(existsSync(join(SRC, path)), path).toBe(false)
+  })
+})

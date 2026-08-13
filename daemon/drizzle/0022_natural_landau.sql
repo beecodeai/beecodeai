@@ -1,1 +1,0 @@
-ALTER TABLE `model_providers` ADD `order` integer;

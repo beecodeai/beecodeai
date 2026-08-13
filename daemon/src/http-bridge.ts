@@ -8,7 +8,6 @@
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Hono } from 'hono'
-import { handleStreamUpload } from './handlers/upload'
 
 export const MAX_BODY_BYTES = 10 * 1024 * 1024
 
@@ -50,10 +49,6 @@ export function toNodeHandler(
     const requestId = resolveRequestId(req)
     try {
       const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`)
-      if (req.method === 'POST' && url.pathname === '/api/upload') {
-        await handleStreamUpload(req, res, requestId)
-        return
-      }
       const headers = new Headers()
       for (const [k, v] of Object.entries(req.headers)) {
         if (Array.isArray(v)) for (const item of v) headers.append(k, item)

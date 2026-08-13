@@ -185,10 +185,8 @@ export function createSessionComposition(options: SessionCompositionOptions): {
                 recurrence_rule: context.task.recurrence_rule,
                 executor_agent_id: context.task.executor_agent_id,
                 reviewer_agent_id: context.task.reviewer_agent_id,
+                agent_ids: context.task.agent_ids,
               },
-              repoCredentialIds: context.repo.credential_ids,
-              taskCredentialIds: context.task.credential_ids,
-              taskReferencedRepoIds: context.task.referenced_repo_ids,
               isResume: runtimeSessionId !== null,
             }
             startDriver(

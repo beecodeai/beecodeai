@@ -9,19 +9,15 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import { createReadStream } from 'node:fs'
-import { open, stat } from 'node:fs/promises'
-import { join } from 'node:path'
 import type { Context as HonoContext } from 'hono'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import type { PublicComputerConfiguration } from './computer/control-plane'
 import type { RegisterSnapshot } from './computer/register-controller'
-import { getBeecodeaiDir, getEnv } from './env-config'
+import { getEnv } from './env-config'
 import { errorMessage } from './error-utils'
 import type { ErrorCodeValue } from './errors'
-import { handleUpload } from './handlers/upload'
 import { parseHonoJsonBody } from './http-bridge'
 import { logHttpIn, logHttpOut } from './request-logger'
 import type { PsiHealth } from './resources/resource-monitor'
@@ -29,7 +25,6 @@ import type { Router } from './router'
 import { errorCodeToHttpStatus, makeHandlerCtx, RpcError } from './rpc'
 import type { SessionRegistry } from './session/registry'
 import type { SessionManager } from './session-manager/session-manager'
-import { resolveContentType } from './utils/mime-resolver'
 
 /**
  * 安全过滤下载/展示文件名。
@@ -134,73 +129,6 @@ export function buildApp(deps: AppDeps): Hono {
       body.resource_monitor = { psi: health }
     }
     return c.json(body, 200, { 'X-Request-Id': requestId })
-  })
-
-  // POST /api/upload — 文件上传
-  app.post('/api/upload', handleUpload)
-
-  // GET /uploads/:date/:filename — 静态文件服务（预览/下载）
-  app.get('/uploads/:date/:filename', async (c) => {
-    const date = c.req.param('date')
-    const filename = c.req.param('filename')
-
-    // 安全检查：防止路径遍历
-    if (!date.match(/^\d{8}$/) || !filename.match(/^[a-f0-9-]+\.\w+$/)) {
-      return c.json({ code: 'InvalidParams', message: 'Invalid path' }, 400)
-    }
-
-    const filePath = join(getBeecodeaiDir(), 'uploads', date, filename)
-
-    try {
-      const fileStat = await stat(filePath)
-      if (!fileStat.isFile()) {
-        return c.json({ code: 'NotFound', message: 'File not found' }, 404)
-      }
-
-      // 只读文件头 4KB 采样，用于 Layer 3 文本检测（避免大文件全量读内存）
-      const HEADER_SIZE = 4096
-      const headerSize = Math.min(fileStat.size, HEADER_SIZE)
-      let headerBuf: Buffer
-      if (headerSize > 0) {
-        const fd = await open(filePath, 'r')
-        try {
-          headerBuf = Buffer.alloc(headerSize)
-          await fd.read(headerBuf, 0, headerSize, 0)
-        } finally {
-          await fd.close()
-        }
-      } else {
-        headerBuf = Buffer.alloc(0)
-      }
-
-      const contentType = resolveContentType(filename, headerBuf)
-
-      const headers: Record<string, string> = {
-        'Content-Type': contentType,
-        'Content-Length': String(fileStat.size),
-        'Cache-Control': 'public, max-age=31536000',
-      }
-
-      // 下载/展示文件名：优先取 ?name= 参数，安全过滤后通过 Content-Disposition 返回
-      const rawName = c.req.query('name')
-      const displayName = sanitizeDownloadName(rawName)
-      const forceDownload = c.req.query('download') === '1'
-
-      if (displayName) {
-        const encoded = rfc5987Encode(displayName)
-        const dispositionType = forceDownload ? 'attachment' : 'inline'
-        headers['Content-Disposition'] = `${dispositionType}; filename*=UTF-8''${encoded}`
-      } else if (contentType === 'application/octet-stream') {
-        const encoded = rfc5987Encode(filename)
-        headers['Content-Disposition'] = `attachment; filename*=UTF-8''${encoded}`
-      }
-
-      // stream 返回，避免大文件 OOM
-      const body = createReadStream(filePath)
-      return new Response(body as unknown as BodyInit, { headers })
-    } catch {
-      return c.json({ code: 'NotFound', message: 'File not found' }, 404)
-    }
   })
 
   app.post('/api/daemon/session/messages-stream', async (c) => {

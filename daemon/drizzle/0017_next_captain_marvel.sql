@@ -1,1 +1,0 @@
-ALTER TABLE `repos` ADD `allow_init_script` integer DEFAULT 0 NOT NULL;

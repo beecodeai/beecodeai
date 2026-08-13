@@ -1,1 +1,0 @@
-ALTER TABLE `repos` ADD `data_source_ids` text DEFAULT '[]' NOT NULL;

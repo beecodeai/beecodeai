@@ -1,1 +1,0 @@
-CREATE INDEX `idx_sessions_ended_at` ON `sessions` (`ended_at`);

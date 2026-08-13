@@ -1,6 +1,4 @@
 import { parseInbound } from '../api-helpers'
-import { type DrizzleDb, getDatabase } from '../db/database'
-import { listSessions } from '../db/sessions'
 import type { RpcHandler } from '../rpc'
 import { RpcError } from '../rpc'
 import { UsageGenerateParamsSchema } from '../schemas/wire-inbound/usage'
@@ -10,13 +8,13 @@ import {
   type GenerateUsageDependencies,
   type GenerateUsageParams,
   generateUsageReport,
+  type LocalUsageSession,
   type UsageCommandRunner,
   type UsageReport,
 } from '../services/usage-report'
 
 interface UsageHandlerDependencies {
-  getDatabase: () => DrizzleDb
-  listSessions: typeof listSessions
+  listSessions(): LocalUsageSession[]
   generateReport: (
     params: GenerateUsageParams,
     dependencies: GenerateUsageDependencies,
@@ -36,13 +34,12 @@ export function createUsageGenerateHandler(
       throw new RpcError('UsageGenerationInProgress', '另一项用量统计正在生成，请稍后重试')
     }
 
-    const db = dependencies.getDatabase()
     const promise = dependencies
       .generateReport(
         { days: params.days, timezone: 'Asia/Shanghai' },
         {
           runCommand: dependencies.runCommand,
-          sessions: dependencies.listSessions(db),
+          sessions: dependencies.listSessions(),
           tasks: [],
           agents: [],
           ccusageVersion: CCUSAGE_VERSION,
@@ -58,8 +55,7 @@ export function createUsageGenerateHandler(
 }
 
 export const handleUsageGenerate = createUsageGenerateHandler({
-  getDatabase,
-  listSessions,
+  listSessions: () => [],
   generateReport: generateUsageReport,
   runCommand: createCcusageRunner(),
 })
