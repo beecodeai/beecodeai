@@ -129,6 +129,13 @@ export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
     invalidResponse: {},
   },
   {
+    method: 'session/messages-stream',
+    validRequest: { ...session, after_seq: 0 },
+    invalidRequest: { session_id: 'session_a', after_seq: -1 },
+    validResponse: { stream: 'text/event-stream' },
+    invalidResponse: { stream: 'application/json' },
+  },
+  {
     method: 'session/status',
     validRequest: { session_ids: ['session_a'] },
     invalidRequest: { session_id: 'session_a' },

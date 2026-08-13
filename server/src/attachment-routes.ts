@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname } from 'node:path'
 import { z } from 'zod'
+import { attachmentPath } from './attachment-path.js'
 import type { BinaryResult } from './binary-result.js'
 import {
   getRow as get,
@@ -30,7 +31,7 @@ const attachmentUpload: RpcHandler = async (ctx, raw) => {
   if (!get(db, 'tasks', p.task_id)) nf('task', p.task_id)
   const aid = uuid('attachment'),
     ref = `${new Date().toISOString().slice(0, 10).replaceAll('-', '')}/${randomUUID()}${p.filename.includes('.') ? `.${p.filename.split('.').pop()}` : ''}`,
-    final = join(ctx.deps.attachmentDir, ref),
+    final = attachmentPath(ctx.deps.attachmentDir, ref),
     tmp = `${final}.tmp`
   mkdirSync(dirname(final), { recursive: true })
   try {
@@ -75,9 +76,10 @@ const attachmentDownload: RpcHandler = async (ctx, raw) => {
   ) as Record<string, unknown> | undefined
   if (!r) nf('attachment', p.id ?? (p.ref as string))
   if (r.status !== 'ready') throw new RpcError('AttachmentNotReady', 'Attachment not ready')
+  const path = attachmentPath(ctx.deps.attachmentDir, r.content_ref as string)
   let bytes: Buffer
   try {
-    bytes = readFileSync(join(ctx.deps.attachmentDir, r.content_ref as string))
+    bytes = readFileSync(path)
   } catch {
     throw new RpcError('AttachmentNotReady', 'Attachment bytes missing')
   }
@@ -99,7 +101,7 @@ const attachmentDelete: RpcHandler = async (ctx, raw) => {
       .all() as Array<{ payload: string }>
   ).some((x) => extractRefs(JSON.parse(x.payload).content ?? '').has(r.content_ref as string))
   if (used) throw new RpcError('ObjectInUse', 'Attachment is referenced')
-  rmSync(join(ctx.deps.attachmentDir, r.content_ref as string), { force: true })
+  rmSync(attachmentPath(ctx.deps.attachmentDir, r.content_ref as string), { force: true })
   db.prepare('DELETE FROM attachments WHERE id=?').run(p.id)
   return { deleted: true }
 }

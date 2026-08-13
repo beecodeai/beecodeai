@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { Cleaner } from './cleaner.js'
+import { CommittedChangePublisher } from './committed-changes.js'
 import { DaemonClient, DaemonClientError } from './daemon-client.js'
 import type { ServerDatabase } from './db/database.js'
 import { GlobalEventPublisher } from './global-events.js'
@@ -31,6 +32,7 @@ export interface ServerDependencies {
   readonly globalEvents: GlobalEventPublisher
   readonly taskEvents: TaskEventPublisher
   readonly scheduler: Scheduler
+  readonly committedChanges: CommittedChangePublisher
   readonly cleaner: Cleaner
 }
 export function createServerDependencies(
@@ -50,6 +52,7 @@ export function createServerDependencies(
   )
   const globalEvents = new GlobalEventPublisher()
   const taskEvents = new TaskEventPublisher()
+  const committedChanges = new CommittedChangePublisher(db.sqlite, globalEvents, taskEvents)
   const statusProjector = new StatusProjector(
     db.sqlite,
     async (sessionId) => {
@@ -92,6 +95,7 @@ export function createServerDependencies(
     wakeTask: (taskId) => coordinator.wakeTask(taskId),
     autoFollowUpMs: options.autoFollowUpMs ?? 15 * 60_000,
     replyReminderMs: options.replyReminderMs ?? 5 * 60_000,
+    committedChanges,
     ...(options.schedulerIntervalMs === undefined
       ? {}
       : { intervalMs: options.schedulerIntervalMs }),
@@ -99,6 +103,7 @@ export function createServerDependencies(
   const cleaner = new Cleaner(db.sqlite, daemonClient, {
     attachmentDir,
     ttlMs: options.taskTtlMs ?? 0,
+    committedChanges,
     ...(options.cleanerIntervalMs === undefined ? {} : { intervalMs: options.cleanerIntervalMs }),
   })
   return {
@@ -111,6 +116,7 @@ export function createServerDependencies(
     globalEvents,
     taskEvents,
     scheduler,
+    committedChanges,
     cleaner,
   }
 }

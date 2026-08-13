@@ -26,6 +26,7 @@ export class BeeCodeAIServer {
   private httpServer: Server | null = null
   private dependencies: ServerDependencies | null = null
   private closeWebSocket: (() => Promise<void>) | null = null
+  private stopPromise: Promise<void> | null = null
   constructor(private readonly config: ServerConfig = {}) {}
   async start(): Promise<{ host: string; port: number }> {
     if (this.httpServer) throw new Error('ServerAlreadyStarted')
@@ -55,7 +56,7 @@ export class BeeCodeAIServer {
     this.dependencies = dependencies
     const app = buildApp({
       deps: dependencies,
-      router: createRouter(),
+      router: createRouter(dependencies.committedChanges),
       version: pkg.version,
     })
     const httpServer = createServer(toNodeHandler(app))
@@ -63,13 +64,23 @@ export class BeeCodeAIServer {
     this.closeWebSocket = attachStreamWebSocket(httpServer, dependencies).close
     const host = this.config.host ?? process.env.BEECODEAI_SERVER_HOST ?? '0.0.0.0'
     const port = this.config.port ?? integerEnv('BEECODEAI_SERVER_PORT', 9630, false)
-    await new Promise<void>((resolve, reject) => {
-      httpServer.once('error', reject)
-      httpServer.listen(port, host, () => {
-        httpServer.off('error', reject)
-        resolve()
+    try {
+      await new Promise<void>((resolve, reject) => {
+        httpServer.once('error', reject)
+        httpServer.listen(port, host, () => {
+          httpServer.off('error', reject)
+          resolve()
+        })
       })
-    })
+    } catch (error) {
+      await this.closeWebSocket?.()
+      this.closeWebSocket = null
+      this.httpServer = null
+      this.dependencies = null
+      this.database?.close()
+      this.database = null
+      throw error
+    }
     const address = httpServer.address()
     if (!address || typeof address === 'string') throw new Error('ServerAddressUnavailable')
     dependencies.coordinator.startup()
@@ -79,6 +90,15 @@ export class BeeCodeAIServer {
     return { host, port: address.port }
   }
   async stop(): Promise<void> {
+    if (this.stopPromise) return this.stopPromise
+    this.stopPromise = this.stopInternal()
+    try {
+      await this.stopPromise
+    } finally {
+      this.stopPromise = null
+    }
+  }
+  private async stopInternal(): Promise<void> {
     const server = this.httpServer
     this.httpServer = null
     await this.dependencies?.scheduler.stop()

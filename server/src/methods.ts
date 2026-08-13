@@ -100,6 +100,7 @@ export const DAEMON_EXECUTION_METHODS = [
   'session/events-available',
   'session/git-status',
   'session/interrupt',
+  'session/messages-stream',
   'session/status',
   'session/stop',
 ] as const

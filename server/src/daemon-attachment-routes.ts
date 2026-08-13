@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname } from 'node:path'
 import { z } from 'zod'
+import { attachmentPath } from './attachment-path.js'
 import type { BinaryResult } from './binary-result.js'
 import { parse, type Register, sql, stamp, strict, uuid } from './business-shared.js'
 import { sessionAuthority } from './daemon-authority.js'
@@ -16,9 +17,10 @@ const download: RpcHandler = async (ctx, raw) => {
       .prepare("SELECT * FROM attachments WHERE task_id=? AND content_ref=? AND status='ready'")
       .get(a.task.id, ref) as Record<string, unknown> | undefined
   if (!r) throw new RpcError('ObjectNotFound', 'Attachment not found')
+  const path = attachmentPath(ctx.deps.attachmentDir, ref)
   let bytes: Buffer
   try {
-    bytes = readFileSync(join(ctx.deps.attachmentDir, ref))
+    bytes = readFileSync(path)
   } catch {
     throw new RpcError('AttachmentNotReady', 'Attachment bytes missing')
   }
@@ -44,7 +46,7 @@ const upload: RpcHandler = async (ctx, raw) => {
     db = sql(ctx),
     a = sessionAuthority(db, p.session_id),
     ref = `${new Date().toISOString().slice(0, 10).replaceAll('-', '')}/${randomUUID()}${p.filename.includes('.') ? `.${p.filename.split('.').pop()}` : ''}`,
-    final = join(ctx.deps.attachmentDir, ref),
+    final = attachmentPath(ctx.deps.attachmentDir, ref),
     tmp = `${final}.tmp`,
     id = uuid('attachment'),
     at = stamp()

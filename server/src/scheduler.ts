@@ -4,6 +4,7 @@ import rrule from 'rrule'
 const { RRule } = rrule
 
 import { stringArray } from './business-shared.js'
+import type { CommittedChangePublisher } from './committed-changes.js'
 import { planSessionTarget } from './session-planner.js'
 import { appendEvent } from './task-events.js'
 
@@ -13,6 +14,7 @@ export interface SchedulerOptions {
   autoFollowUpMs: number
   replyReminderMs: number
   intervalMs?: number
+  committedChanges?: CommittedChangePublisher
 }
 export class Scheduler {
   private running = false
@@ -24,8 +26,11 @@ export class Scheduler {
   ) {}
   start() {
     if (this.timer || this.stopped) return
-    void this.tick()
-    this.timer = setInterval(() => void this.tick(), this.options.intervalMs ?? 30_000)
+    void this.tick().catch((error) => this.logTickError(error))
+    this.timer = setInterval(
+      () => void this.tick().catch((error) => this.logTickError(error)),
+      this.options.intervalMs ?? 30_000,
+    )
   }
   async stop() {
     this.stopped = true
@@ -37,9 +42,9 @@ export class Scheduler {
     if (this.running || this.stopped) return
     this.running = true
     try {
-      this.recurring()
-      this.autoFollowUp()
-      this.replyReminders()
+      this.runAndPublish(() => this.recurring())
+      this.runAndPublish(() => this.autoFollowUp())
+      this.runAndPublish(() => this.replyReminders())
     } finally {
       this.running = false
     }
@@ -239,6 +244,24 @@ export class Scheduler {
         )
       }
     }
+  }
+  private runAndPublish(run: () => void) {
+    const before = this.options.committedChanges?.capture()
+    try {
+      run()
+    } finally {
+      if (before) this.options.committedChanges?.publish(before)
+    }
+  }
+  private logTickError(error: unknown) {
+    console.error(
+      JSON.stringify({
+        level: 'error',
+        component: 'scheduler',
+        kind: 'tick',
+        error: String(error),
+      }),
+    )
   }
   private now() {
     return this.options.now?.() ?? Date.now()

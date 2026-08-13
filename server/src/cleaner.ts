@@ -3,6 +3,7 @@ import { join, relative, sep } from 'node:path'
 import type Database from 'better-sqlite3'
 import { z } from 'zod'
 import { stringArray } from './business-shared.js'
+import type { CommittedChangePublisher } from './committed-changes.js'
 import type { DaemonClient } from './daemon-client.js'
 import { appendEvent } from './task-events.js'
 
@@ -11,6 +12,7 @@ export interface CleanerOptions {
   ttlMs: number
   now?: () => number
   intervalMs?: number
+  committedChanges?: CommittedChangePublisher
 }
 const cleanupResponse = z.object({ status: z.enum(['cleaned', 'already-cleaned']) }).strict()
 export class Cleaner {
@@ -39,6 +41,7 @@ export class Cleaner {
     if (this.running || this.stopped || this.options.ttlMs === 0) return
     this.running = true
     this.inFlight = new AbortController()
+    const before = this.options.committedChanges?.capture()
     try {
       await this.scanOrphans()
       const cutoff = this.now() - this.options.ttlMs
@@ -50,6 +53,7 @@ export class Cleaner {
       for (const task of tasks)
         await this.cleanTask(task.id, task.closed_at, cutoff, this.inFlight.signal)
     } finally {
+      if (before) this.options.committedChanges?.publish(before)
       this.inFlight = undefined
       this.running = false
     }

@@ -2,6 +2,7 @@ import type { IncomingMessage, Server } from 'node:http'
 import { WebSocket, WebSocketServer } from 'ws'
 import { z } from 'zod'
 import type { ServerDependencies } from './dependencies.js'
+import { logRelayError, openRelay } from './ws-relay.js'
 
 const inbound = z.discriminatedUnion('type', [
   z
@@ -36,29 +37,6 @@ const inbound = z.discriminatedUnion('type', [
     .strict(),
   z.object({ type: z.literal('ping') }).strict(),
 ])
-const streamEvent = z.discriminatedUnion('type', [
-  z.object({
-    sessionId: z.string(),
-    seq: z.number().int().safe().positive(),
-    type: z.literal('SDKMessage'),
-    data: z.unknown(),
-  }),
-  z.object({
-    sessionId: z.string(),
-    seq: z.number().int().safe().positive(),
-    type: z.literal('SessionTerminated'),
-    data: z.object({
-      reason: z.enum(['dead', 'closed']),
-      error: z.object({ code: z.string(), message: z.string() }).optional(),
-    }),
-  }),
-  z.object({
-    sessionId: z.string(),
-    seq: z.number().int().safe().positive(),
-    type: z.literal('UserPrompt'),
-    data: z.object({ text: z.string() }),
-  }),
-])
 type Subscription = { controller: AbortController; done: Promise<void> }
 type TaskSubscription = { cancel: () => void; generation: object }
 const errorFrame = (type: string, requestId: string, code: string, message: string) => ({
@@ -85,210 +63,9 @@ class SendLane {
     return next
   }
 }
-class RelayProtocolError extends Error {
-  constructor(
-    public readonly code: string,
-    public readonly metadata: Record<string, string | number>,
-  ) {
-    super(code)
-  }
-}
-function logRelayError(input: {
-  requestId: string
-  sessionId: string
-  endpoint: string
-  phase: 'connect' | 'stream'
-  error: unknown
-}) {
-  const protocol = input.error instanceof RelayProtocolError ? input.error : undefined
-  console.error(
-    JSON.stringify({
-      level: 'error',
-      relay: 'session-message',
-      request_id: input.requestId,
-      session_id: input.sessionId,
-      endpoint: new URL(input.endpoint).origin,
-      phase: input.phase,
-      error_code:
-        protocol?.code ?? (input.error instanceof Error ? input.error.name : 'UnknownError'),
-      ...(protocol?.metadata ?? {}),
-    }),
-  )
-}
-
 function wireTaskEvent(row: Record<string, unknown>) {
   const payload = JSON.parse(String(row.payload ?? '{}')) as object
   return { ...row, ...payload, payload: undefined }
-}
-class SseParser {
-  private decoder = new TextDecoder('utf-8', { fatal: true })
-  private text = ''
-  push(chunk: Uint8Array, final = false) {
-    try {
-      this.text += this.decoder.decode(chunk, { stream: !final })
-    } catch {
-      throw new RelayProtocolError('InvalidUtf8', {})
-    }
-    const out: string[] = []
-    while (true) {
-      const m = /\r?\n\r?\n/.exec(this.text)
-      if (!m || m.index === undefined) break
-      out.push(this.text.slice(0, m.index))
-      this.text = this.text.slice(m.index + m[0].length)
-    }
-    if (final && this.text.trim()) throw new RelayProtocolError('IncompleteSseEvent', {})
-    return out
-  }
-}
-function parseBlock(block: string) {
-  let id: string | undefined, event: string | undefined
-  const data: string[] = []
-  for (const line of block.split(/\r?\n/)) {
-    if (!line || line.startsWith(':')) continue
-    const i = line.indexOf(':')
-    const field = i < 0 ? line : line.slice(0, i)
-    let value = i < 0 ? '' : line.slice(i + 1)
-    if (value.startsWith(' ')) value = value.slice(1)
-    if (field === 'id') id = value
-    else if (field === 'event') event = value
-    else if (field === 'data') data.push(value)
-  }
-  if (!id || event !== 'session-message' || data.length === 0)
-    throw new RelayProtocolError('InvalidSseEvent', {})
-  return { id, data: data.join('\n') }
-}
-function daemonError(error: unknown) {
-  if (error instanceof DOMException && error.name === 'TimeoutError')
-    return ['DaemonTimeout', 'Daemon request timed out'] as const
-  return ['ComputerOffline', 'Daemon is unreachable'] as const
-}
-async function openRelay(
-  deps: ServerDependencies,
-  sessionId: string,
-  lastSeq: number,
-  requestId: string,
-  controller: AbortController,
-  sendFrame: (value: unknown) => Promise<void>,
-) {
-  const row = deps.db.sqlite
-    .prepare(
-      `SELECT s.last_status,c.daemon_endpoint FROM sessions s JOIN computers c ON c.id=s.computer_id WHERE s.id=?`,
-    )
-    .get(sessionId) as { last_status: string; daemon_endpoint: string | null } | undefined
-  if (!row) {
-    await sendFrame(
-      errorFrame('subscribe-response', requestId, 'SessionNotFound', 'Session not found'),
-    )
-    return
-  }
-  if (!row.daemon_endpoint) {
-    await sendFrame(
-      errorFrame('subscribe-response', requestId, 'ComputerOffline', 'Computer is offline'),
-    )
-    return
-  }
-  let response: Response
-  try {
-    response = await fetch(
-      `${row.daemon_endpoint.replace(/\/+$/, '')}/api/daemon/session/messages-stream`,
-      {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          accept: 'text/event-stream',
-          'x-request-id': requestId,
-        },
-        body: JSON.stringify({ session_id: sessionId, after_seq: lastSeq }),
-        signal: controller.signal,
-      },
-    )
-  } catch (error) {
-    if (controller.signal.aborted) return
-    const [code, message] = daemonError(error)
-    await sendFrame(errorFrame('subscribe-response', requestId, code, message))
-    return
-  }
-  if (controller.signal.aborted) return
-  if (!response.ok) {
-    let body: unknown
-    try {
-      body = await response.json()
-    } catch {
-      body = null
-    }
-    const parsed = z.object({ code: z.string(), message: z.string() }).safeParse(body)
-    await sendFrame(
-      errorFrame(
-        'subscribe-response',
-        requestId,
-        parsed.success ? parsed.data.code : 'InvalidDaemonResponse',
-        parsed.success ? parsed.data.message : 'Daemon returned an invalid error',
-      ),
-    )
-    return
-  }
-  if (controller.signal.aborted) return
-  if (
-    !response.headers.get('content-type')?.toLowerCase().startsWith('text/event-stream') ||
-    !response.body
-  ) {
-    await sendFrame(
-      errorFrame(
-        'subscribe-response',
-        requestId,
-        'InvalidDaemonResponse',
-        'Daemon returned an invalid SSE response',
-      ),
-    )
-    return
-  }
-  const status =
-    (
-      {
-        preparing: 'preparing',
-        idle: 'idle',
-        turn_running: 'turn-running',
-        ended: 'ended',
-        failed: 'failed',
-        not_running: 'idle',
-      } as Record<string, string>
-    )[row.last_status] ?? 'idle'
-  await sendFrame({ type: 'subscribe-response', requestId, ok: true, result: { status } })
-  const parser = new SseParser(),
-    reader = response.body.getReader()
-  let last = lastSeq
-  try {
-    while (true) {
-      const { done, value } = await reader.read()
-      const blocks = parser.push(value ?? new Uint8Array(), done)
-      for (const block of blocks) {
-        const parsed = parseBlock(block)
-        const id = Number(parsed.id)
-        let json: unknown
-        try {
-          json = JSON.parse(parsed.data)
-        } catch {
-          throw new RelayProtocolError('InvalidSseJson', {})
-        }
-        const event = streamEvent.parse(json)
-        if (
-          !Number.isSafeInteger(id) ||
-          id !== event.seq ||
-          event.sessionId !== sessionId ||
-          event.seq <= last
-        )
-          throw new RelayProtocolError('InvalidSseSequence', {
-            expected_after_seq: last,
-            actual_seq: event.seq,
-          })
-        await sendFrame({ type: 'session-event', event })
-        last = event.seq
-      }
-      if (done) break
-    }
-  } finally {
-    reader.releaseLock()
-  }
 }
 export function attachStreamWebSocket(
   server: Server,

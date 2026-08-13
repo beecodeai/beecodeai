@@ -362,3 +362,35 @@ describe('message relay', () => {
       expect(readFileSync(join(root, file)).includes(Buffer.from(canary))).toBe(false)
   })
 })
+
+it('publishes scheduler-created Events and projections to already connected subscribers', async () => {
+  fixture('http://127.0.0.1:1')
+  const ws = await connect(),
+    got = frames(ws)
+  ws.send(
+    JSON.stringify({ type: 'subscribe-task', requestId: 'scheduled', taskId: 't', lastEventId: 0 }),
+  )
+  await waitFor(() => got.some((x) => x.type === 'subscribe-task-response'))
+  const d = deps
+  d.db.sqlite
+    .prepare(
+      `UPDATE tasks SET agent_ids='["a"]',executor_agent_id='a',auto_follow_up_enabled=1,auto_follow_up_last_activity_at=1 WHERE id='t'`,
+    )
+    .run()
+  await new (await import('../../src/scheduler.js')).Scheduler(d.db.sqlite, {
+    wakeTask: () => {},
+    autoFollowUpMs: 1,
+    replyReminderMs: 60_000,
+    now: () => 10,
+    committedChanges: d.committedChanges,
+  }).tick()
+  await waitFor(
+    () =>
+      got.some(
+        (x) => x.type === 'task-event' && (x.event as { kind?: string }).kind === 'auto_follow_up',
+      ) &&
+      got.some(
+        (x) => x.type === 'global-event' && (x.event as { type?: string }).type === 'task.updated',
+      ),
+  )
+})

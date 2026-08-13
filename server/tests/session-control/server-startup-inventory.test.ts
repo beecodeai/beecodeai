@@ -55,6 +55,25 @@ function dependencies(server: BeeCodeAIServer) {
 }
 
 describe('server startup inventory', () => {
+  it('cleans database and websocket resources when listen fails', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'server-listen-failure-'))
+    roots.push(root)
+    const blocker = createServer()
+    daemons.push(blocker)
+    await new Promise<void>((resolve) => blocker.listen(0, '127.0.0.1', resolve))
+    const address = blocker.address()
+    if (!address || typeof address === 'string') throw new Error('BlockerAddressUnavailable')
+    const server = new BeeCodeAIServer({
+      databasePath: join(root, 'server.db'),
+      host: '127.0.0.1',
+      port: address.port,
+    })
+    await expect(server.start()).rejects.toMatchObject({ code: 'EADDRINUSE' })
+    await expect(server.start()).rejects.toMatchObject({ code: 'EADDRINUSE' })
+    await new Promise<void>((resolve) => blocker.close(() => resolve()))
+    daemons.splice(daemons.indexOf(blocker), 1)
+  })
+
   it('rebuilds inventory after restart and preserves it when a later startup pull fails', async () => {
     const root = mkdtempSync(join(tmpdir(), 'server-restart-inventory-'))
     roots.push(root)
