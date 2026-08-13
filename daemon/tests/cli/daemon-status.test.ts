@@ -22,7 +22,7 @@ describe('daemon status', () => {
     })
     fetchMock.mockReset().mockResolvedValue({
       ok: true,
-      json: async () => ({ version: '0.1.0', sdk_version: 'test', active_queries: 0 }),
+      json: async () => ({ version: '0.1.0', sdkVersion: 'test', activeQueries: 0 }),
     })
     vi.stubGlobal('fetch', fetchMock)
     vi.spyOn(console, 'log').mockImplementation(() => {})

@@ -48,12 +48,7 @@ describe('minimal HTTP kernel', () => {
       version: 'test',
       ready: true,
     })
-    for (const method of [
-      'daemon/ping',
-      'daemon/info',
-      'runtime/listModels',
-      'runtimeWorker/attach',
-    ]) {
+    for (const method of ['daemon/ping', 'daemon/info', 'runtimeWorker/attach']) {
       const response = await fetch(`${base}/api/${method}`, { method: 'POST', body: '{}' })
       expect(response.status).toBe(404)
       expect(await response.json()).toEqual({
@@ -263,7 +258,7 @@ it('registers exactly the canonical Methods list and rejects duplicate registrat
     'DuplicateMethod:server/health',
   )
   for (const method of router.methods()) {
-    expect(method).toMatch(/^[a-z][a-z-]*(?:\/[a-z][A-Za-z-]*)+$/)
+    expect(method).toMatch(/^[a-z][A-Za-z]*(?:\/[a-z][A-Za-z]*)+$/)
     expect(method).not.toContain('/internal/')
   }
 })

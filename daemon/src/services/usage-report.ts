@@ -214,9 +214,9 @@ function attributeSessions(
     const key = `${session.taskId}\u0000${session.agentId}\u0000${session.runtimeType}`
     const current = groups.get(key) ?? {
       taskId: session.taskId,
-      task_title: taskById.get(session.taskId)?.title ?? session.taskId,
+      taskTitle: taskById.get(session.taskId)?.title ?? session.taskId,
       agentId: session.agentId,
-      agent_displayName: agentById.get(session.agentId)?.displayName || session.agentId,
+      agentDisplayName: agentById.get(session.agentId)?.displayName || session.agentId,
       runtimeType: session.runtimeType,
       session_count: 0,
       input_tokens: 0,

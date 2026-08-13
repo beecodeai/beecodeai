@@ -200,10 +200,10 @@ export function UsagePage() {
                     >
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-sm font-medium text-foreground">
-                          {task.task_title}
+                          {task.taskTitle}
                         </div>
                         <div className="mt-0.5 truncate text-xs text-muted-foreground">
-                          {task.agent_displayName} · {task.session_count} 个会话 · 命中{' '}
+                          {task.agentDisplayName} · {task.session_count} 个会话 · 命中{' '}
                           {formatPercent(task.cache_hit_rate)}
                         </div>
                       </div>

@@ -54,13 +54,13 @@ export interface ThermalSensor {
   source: 'hwmon' | 'thermal-zone'
   driver: string
   label: string
-  input_millicelsius: number | null
-  warning_millicelsius: number
-  critical_millicelsius: number
+  inputMillicelsius: number | null
+  warningMillicelsius: number
+  criticalMillicelsius: number
   status: 'normal' | 'warning' | 'critical' | 'unknown'
   hardware: {
-    max_millicelsius: number | null
-    critical_millicelsius: number | null
+    maxMillicelsius: number | null
+    criticalMillicelsius: number | null
     alarm: boolean | null
   }
   error: string | null
@@ -71,33 +71,33 @@ export interface DaemonResourceSession {
   taskId: string
   agentId: string
   runtimeType: string
-  task_title: string | null
-  agent_displayName: string | null
+  taskTitle: string | null
+  agentDisplayName: string | null
   /** 本会话是否被隔离；noop 时下方指标不可信，前端据此渲染"未隔离"态 */
   isolation: IsolationStatus
   cpu: {
     /** 当前占用核数（后端按采样 delta 算） */
     cores: number
     /** cpu.max 配额核数 */
-    quota_cores: number
+    quotaCores: number
     /** 限流比例 0..1（delta nr_throttled / nr_periods），>0 表示撞到 CPU 天花板 */
-    throttle_ratio: number
+    throttleRatio: number
   }
   memory: {
     /** memory.current 当前字节 */
-    current_bytes: number
+    currentBytes: number
     /** memory.peak 历史峰值字节 */
-    peak_bytes: number
+    peakBytes: number
     /** memory.max 硬上限字节 */
-    max_bytes: number
+    maxBytes: number
     /** 是否发生过 OOM kill（memory.events.oom_kill > 0） */
-    oom_killed: boolean
+    oomKilled: boolean
   }
   io: {
     /** 读速率 字节/秒（后端按采样 delta 算） */
-    read_bps: number
+    readBps: number
     /** 写速率 字节/秒 */
-    write_bps: number
+    writeBps: number
   }
   pids: {
     current: number
@@ -115,21 +115,21 @@ export interface DaemonResourceSession {
 export interface DaemonResourceHeavy {
   name: string
   alive: boolean
-  pids_current: number
-  pids_max: number
+  pidsCurrent: number
+  pidsMax: number
   memory: {
-    current_bytes: number
-    peak_bytes: number
-    max_bytes: number
-    oom_killed: boolean
+    currentBytes: number
+    peakBytes: number
+    maxBytes: number
+    oomKilled: boolean
   }
   cpu: {
     cores: number
-    throttle_ratio: number
+    throttleRatio: number
   }
   io: {
-    read_bps: number
-    write_bps: number
+    readBps: number
+    writeBps: number
   }
 }
 
@@ -137,12 +137,12 @@ export type DiskCapacity =
   | {
       status: 'ok' | 'warning' | 'critical'
       path: string
-      total_bytes: number
-      available_bytes: number
-      used_bytes: number
-      warning_percent: number
-      block_percent: number
-      used_percent: number
+      totalBytes: number
+      availableBytes: number
+      usedBytes: number
+      warningPercent: number
+      blockPercent: number
+      usedPercent: number
     }
   | { status: 'unavailable'; path: string; error: string }
 
@@ -150,13 +150,13 @@ export type BtrfsHealth =
   | {
       status: 'ok' | 'warning' | 'critical'
       path: string
-      metadata_runway: {
+      metadataRunway: {
         chunks: number
-        current_chunks: number
-        expandable_chunks: number
-        chunk_sizeBytes: number
-        warning_chunks: number
-        critical_chunks: number
+        currentChunks: number
+        expandableChunks: number
+        chunkSizeBytes: number
+        warningChunks: number
+        criticalChunks: number
       }
     }
   | { status: 'not_btrfs'; path: string }
@@ -168,7 +168,7 @@ export type BtrfsSubvolumes =
       total: number
       task: number
       nested: number
-      expired_closed: number
+      expiredClosed: number
     }
   | { status: 'unavailable'; error: string }
 
@@ -176,7 +176,7 @@ export interface DaemonResource {
   /** 全局隔离是否生效 */
   isolation: IsolationStatus
   /** noop 时的降级原因（non-linux / cgroup-v1 / not-delegated / ...） */
-  fallback_reason: string | null
+  fallbackReason: string | null
   guard: {
     /** daemon 子树压力 */
     psi: {
@@ -185,9 +185,9 @@ export interface DaemonResource {
     }
     /** daemon 级资源配额（换算后的绝对值） */
     limits: {
-      cpu_cores: number
-      memory_high_bytes: number
-      memory_max_bytes: number
+      cpuCores: number
+      memoryHighBytes: number
+      memory_maxBytes: number
     }
   }
   disk: DiskCapacity
@@ -198,7 +198,7 @@ export interface DaemonResource {
   thermal: {
     sensors: ThermalSensor[]
   }
-  active_session_count: number
+  activeSessionCount: number
   sessions: DaemonResourceSession[]
   /** Heavy workload 资源状态 */
   heavyWorkloads: DaemonResourceHeavy[]
@@ -206,28 +206,28 @@ export interface DaemonResource {
 
 export const DaemonResourceSchema: z.ZodType<DaemonResource> = z.object({
   isolation: z.enum(['cgroup', 'noop']),
-  fallback_reason: z.string().nullable(),
+  fallbackReason: z.string().nullable(),
   guard: z.object({
     psi: z.object({
       memory: z.enum(['ok', 'warning', 'critical']),
       io: z.enum(['ok', 'warning', 'critical']),
     }),
     limits: z.object({
-      cpu_cores: z.number(),
-      memory_high_bytes: z.number(),
-      memory_max_bytes: z.number(),
+      cpuCores: z.number(),
+      memoryHighBytes: z.number(),
+      memory_maxBytes: z.number(),
     }),
   }),
   disk: z.union([
     z.object({
       status: z.enum(['ok', 'warning', 'critical']),
       path: z.string(),
-      total_bytes: z.number(),
-      available_bytes: z.number(),
-      used_bytes: z.number(),
-      warning_percent: z.number(),
-      block_percent: z.number(),
-      used_percent: z.number(),
+      totalBytes: z.number(),
+      availableBytes: z.number(),
+      usedBytes: z.number(),
+      warningPercent: z.number(),
+      blockPercent: z.number(),
+      usedPercent: z.number(),
     }),
     z.object({ status: z.literal('unavailable'), path: z.string(), error: z.string() }),
   ]),
@@ -236,13 +236,13 @@ export const DaemonResourceSchema: z.ZodType<DaemonResource> = z.object({
       z.object({
         status: z.enum(['ok', 'warning', 'critical']),
         path: z.string(),
-        metadata_runway: z.object({
+        metadataRunway: z.object({
           chunks: z.number(),
-          current_chunks: z.number(),
-          expandable_chunks: z.number(),
-          chunk_sizeBytes: z.number(),
-          warning_chunks: z.number(),
-          critical_chunks: z.number(),
+          currentChunks: z.number(),
+          expandableChunks: z.number(),
+          chunkSizeBytes: z.number(),
+          warningChunks: z.number(),
+          criticalChunks: z.number(),
         }),
       }),
       z.object({ status: z.literal('not_btrfs'), path: z.string() }),
@@ -254,7 +254,7 @@ export const DaemonResourceSchema: z.ZodType<DaemonResource> = z.object({
         total: z.number(),
         task: z.number(),
         nested: z.number(),
-        expired_closed: z.number(),
+        expiredClosed: z.number(),
       }),
       z.object({ status: z.literal('unavailable'), error: z.string() }),
     ]),
@@ -277,37 +277,37 @@ export const DaemonResourceSchema: z.ZodType<DaemonResource> = z.object({
         source: z.enum(['hwmon', 'thermal-zone']),
         driver: z.string(),
         label: z.string(),
-        input_millicelsius: z.number().nullable(),
-        warning_millicelsius: z.number(),
-        critical_millicelsius: z.number(),
+        inputMillicelsius: z.number().nullable(),
+        warningMillicelsius: z.number(),
+        criticalMillicelsius: z.number(),
         status: z.enum(['normal', 'warning', 'critical', 'unknown']),
         hardware: z.object({
-          max_millicelsius: z.number().nullable(),
-          critical_millicelsius: z.number().nullable(),
+          maxMillicelsius: z.number().nullable(),
+          criticalMillicelsius: z.number().nullable(),
           alarm: z.boolean().nullable(),
         }),
         error: z.string().nullable(),
       }),
     ),
   }),
-  active_session_count: z.number(),
+  activeSessionCount: z.number(),
   sessions: z.array(
     z.object({
       sessionId: z.string(),
       taskId: z.string(),
       agentId: z.string(),
       runtimeType: z.string(),
-      task_title: z.string().nullable(),
-      agent_displayName: z.string().nullable(),
+      taskTitle: z.string().nullable(),
+      agentDisplayName: z.string().nullable(),
       isolation: z.enum(['cgroup', 'noop']),
-      cpu: z.object({ cores: z.number(), quota_cores: z.number(), throttle_ratio: z.number() }),
+      cpu: z.object({ cores: z.number(), quotaCores: z.number(), throttleRatio: z.number() }),
       memory: z.object({
-        current_bytes: z.number(),
-        peak_bytes: z.number(),
-        max_bytes: z.number(),
-        oom_killed: z.boolean(),
+        currentBytes: z.number(),
+        peakBytes: z.number(),
+        maxBytes: z.number(),
+        oomKilled: z.boolean(),
       }),
-      io: z.object({ read_bps: z.number(), write_bps: z.number() }),
+      io: z.object({ readBps: z.number(), writeBps: z.number() }),
       pids: z.object({ current: z.number(), max: z.number() }),
       breaker: z.object({
         state: z.enum(['normal', 'interrupted']),
@@ -320,16 +320,16 @@ export const DaemonResourceSchema: z.ZodType<DaemonResource> = z.object({
     z.object({
       name: z.string(),
       alive: z.boolean(),
-      pids_current: z.number(),
-      pids_max: z.number(),
+      pidsCurrent: z.number(),
+      pidsMax: z.number(),
       memory: z.object({
-        current_bytes: z.number(),
-        peak_bytes: z.number(),
-        max_bytes: z.number(),
-        oom_killed: z.boolean(),
+        currentBytes: z.number(),
+        peakBytes: z.number(),
+        maxBytes: z.number(),
+        oomKilled: z.boolean(),
       }),
-      cpu: z.object({ cores: z.number(), throttle_ratio: z.number() }),
-      io: z.object({ read_bps: z.number(), write_bps: z.number() }),
+      cpu: z.object({ cores: z.number(), throttleRatio: z.number() }),
+      io: z.object({ readBps: z.number(), writeBps: z.number() }),
     }),
   ),
 })

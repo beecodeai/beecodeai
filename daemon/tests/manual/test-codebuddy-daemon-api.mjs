@@ -150,7 +150,7 @@ async function main() {
   log('\n=== Step 0: 安全检查 ===')
   const status = await getStatus()
   assertSafeDaemonStatus(status)
-  log(`daemon env=${status.env} active_queries=${status.active_queries}`)
+  log(`daemon env=${status.env} activeQueries=${status.activeQueries}`)
 
   log('\n=== Step 1: provider ===')
   await ensureProvider()

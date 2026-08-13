@@ -25,13 +25,13 @@ describe('BTRFS 展示摘要', () => {
       btrfsHealthSummary({
         status: 'warning',
         path: '/data/tasks',
-        metadata_runway: {
+        metadataRunway: {
           chunks: 7.567,
-          current_chunks: 5.567,
-          expandable_chunks: 2,
-          chunk_sizeBytes: 1024 ** 3,
-          warning_chunks: 8,
-          critical_chunks: 4,
+          currentChunks: 5.567,
+          expandableChunks: 2,
+          chunkSizeBytes: 1024 ** 3,
+          warningChunks: 8,
+          criticalChunks: 4,
         },
       }),
     ).toBe('预警 · 7.6 chunks · 当前 5.6 + 可扩 2')
@@ -51,7 +51,7 @@ describe('BTRFS 展示摘要', () => {
         total: 168,
         task: 140,
         nested: 3,
-        expired_closed: 2,
+        expiredClosed: 2,
       }),
     ).toBe('总计 168 · Task 树 140 · 嵌套 3 · 过期残留 2')
   })
@@ -63,12 +63,12 @@ function makeSession(over: Partial<DaemonResourceSession> = {}): DaemonResourceS
     taskId: 't1',
     agentId: 'a1',
     runtimeType: 'claude',
-    task_title: 'T',
-    agent_displayName: 'A',
+    taskTitle: 'T',
+    agentDisplayName: 'A',
     isolation: 'cgroup',
-    cpu: { cores: 1, quota_cores: 5.6, throttle_ratio: 0 },
-    memory: { current_bytes: 100, peak_bytes: 100, max_bytes: 1000, oom_killed: false },
-    io: { read_bps: 0, write_bps: 0 },
+    cpu: { cores: 1, quotaCores: 5.6, throttleRatio: 0 },
+    memory: { currentBytes: 100, peakBytes: 100, maxBytes: 1000, oomKilled: false },
+    io: { readBps: 0, writeBps: 0 },
     pids: { current: 10, max: 512 },
     breaker: { state: 'normal', dimension: null, since: null },
     ...over,
@@ -78,38 +78,38 @@ function makeSession(over: Partial<DaemonResourceSession> = {}): DaemonResourceS
 function makeResource(over: Partial<DaemonResource> = {}): DaemonResource {
   return {
     isolation: 'cgroup',
-    fallback_reason: null,
+    fallbackReason: null,
     guard: {
       psi: { memory: 'ok', io: 'ok' },
-      limits: { cpu_cores: 11, memory_high_bytes: 1, memory_max_bytes: 2 },
+      limits: { cpuCores: 11, memoryHighBytes: 1, memory_maxBytes: 2 },
     },
     disk: {
       status: 'ok',
       path: '/data/tasks',
-      total_bytes: 100,
-      available_bytes: 80,
-      used_bytes: 20,
-      warning_percent: 80,
-      block_percent: 95,
-      used_percent: 20,
+      totalBytes: 100,
+      availableBytes: 80,
+      usedBytes: 20,
+      warningPercent: 80,
+      blockPercent: 95,
+      usedPercent: 20,
     },
     btrfs: {
       health: {
         status: 'ok',
         path: '/data/tasks',
-        metadata_runway: {
+        metadataRunway: {
           chunks: 26,
-          current_chunks: 16,
-          expandable_chunks: 10,
-          chunk_sizeBytes: 1024 ** 3,
-          warning_chunks: 8,
-          critical_chunks: 4,
+          currentChunks: 16,
+          expandableChunks: 10,
+          chunkSizeBytes: 1024 ** 3,
+          warningChunks: 8,
+          criticalChunks: 4,
         },
       },
-      subvolumes: { status: 'ok', total: 168, task: 140, nested: 0, expired_closed: 0 },
+      subvolumes: { status: 'ok', total: 168, task: 140, nested: 0, expiredClosed: 0 },
     },
     thermal: { sensors: [] },
-    active_session_count: 0,
+    activeSessionCount: 0,
     sessions: [],
     ...over,
   }
@@ -117,7 +117,7 @@ function makeResource(over: Partial<DaemonResource> = {}): DaemonResource {
 
 describe('deriveHealth', () => {
   it('全局 noop 且磁盘正常 → ok，不视为系统异常', () => {
-    const h = deriveHealth(makeResource({ isolation: 'noop', fallback_reason: 'not-delegated' }))
+    const h = deriveHealth(makeResource({ isolation: 'noop', fallbackReason: 'not-delegated' }))
     expect(h.level).toBe('ok')
     expect(h.text).toContain('未启用 cgroup')
   })
@@ -125,7 +125,7 @@ describe('deriveHealth', () => {
   it('有会话被压制 → critical', () => {
     const h = deriveHealth(
       makeResource({
-        active_session_count: 1,
+        activeSessionCount: 1,
         sessions: [makeSession({ breaker: { state: 'interrupted', dimension: 'cpu', since: 1 } })],
       }),
     )
@@ -155,7 +155,7 @@ describe('deriveHealth', () => {
   it('会话 CPU 超 80% 配额 → busy', () => {
     const h = deriveHealth(
       makeResource({
-        sessions: [makeSession({ cpu: { cores: 5.0, quota_cores: 5.6, throttle_ratio: 0 } })],
+        sessions: [makeSession({ cpu: { cores: 5.0, quotaCores: 5.6, throttleRatio: 0 } })],
       }),
     )
     expect(h.level).toBe('busy')
@@ -167,12 +167,12 @@ describe('deriveHealth', () => {
         disk: {
           status: 'critical',
           path: '/data/tasks',
-          total_bytes: 100,
-          available_bytes: 5,
-          used_bytes: 95,
-          warning_percent: 80,
-          block_percent: 95,
-          used_percent: 95,
+          totalBytes: 100,
+          availableBytes: 5,
+          usedBytes: 95,
+          warningPercent: 80,
+          blockPercent: 95,
+          usedPercent: 95,
         },
       }),
     )
@@ -189,13 +189,13 @@ describe('deriveHealth', () => {
           health: {
             status: 'critical',
             path: '/data/tasks',
-            metadata_runway: {
+            metadataRunway: {
               chunks: 3.567,
-              current_chunks: 3.567,
-              expandable_chunks: 0,
-              chunk_sizeBytes: 1024 ** 3,
-              warning_chunks: 8,
-              critical_chunks: 4,
+              currentChunks: 3.567,
+              expandableChunks: 0,
+              chunkSizeBytes: 1024 ** 3,
+              warningChunks: 8,
+              criticalChunks: 4,
             },
           },
         },
@@ -213,13 +213,13 @@ describe('deriveHealth', () => {
           health: {
             status: 'warning',
             path: '/data/tasks',
-            metadata_runway: {
+            metadataRunway: {
               chunks: 7.5,
-              current_chunks: 5.5,
-              expandable_chunks: 2,
-              chunk_sizeBytes: 1024 ** 3,
-              warning_chunks: 8,
-              critical_chunks: 4,
+              currentChunks: 5.5,
+              expandableChunks: 2,
+              chunkSizeBytes: 1024 ** 3,
+              warningChunks: 8,
+              criticalChunks: 4,
             },
           },
         },
@@ -234,7 +234,7 @@ describe('deriveHealth', () => {
       makeResource({
         btrfs: {
           ...resource.btrfs,
-          subvolumes: { status: 'ok', total: 168, task: 140, nested: 3, expired_closed: 2 },
+          subvolumes: { status: 'ok', total: 168, task: 140, nested: 3, expiredClosed: 2 },
         },
       }),
     )
@@ -242,7 +242,7 @@ describe('deriveHealth', () => {
   })
 
   it('一切正常 → ok', () => {
-    const h = deriveHealth(makeResource({ active_session_count: 3 }))
+    const h = deriveHealth(makeResource({ activeSessionCount: 3 }))
     expect(h.level).toBe('ok')
     expect(h.text).toContain('3')
   })
@@ -258,11 +258,11 @@ describe('deriveHealth', () => {
               source: 'hwmon',
               driver: 'k10temp',
               label: 'Tctl',
-              input_millicelsius: 90000,
-              warning_millicelsius: 80000,
-              critical_millicelsius: 90000,
+              inputMillicelsius: 90000,
+              warningMillicelsius: 80000,
+              criticalMillicelsius: 90000,
               status: 'critical',
-              hardware: { max_millicelsius: null, critical_millicelsius: null, alarm: null },
+              hardware: { maxMillicelsius: null, criticalMillicelsius: null, alarm: null },
               error: null,
             },
           ],
@@ -283,11 +283,11 @@ describe('deriveHealth', () => {
               source: 'hwmon',
               driver: 'k10temp',
               label: 'Tctl',
-              input_millicelsius: 80000,
-              warning_millicelsius: 80000,
-              critical_millicelsius: 90000,
+              inputMillicelsius: 80000,
+              warningMillicelsius: 80000,
+              criticalMillicelsius: 90000,
               status: 'warning',
-              hardware: { max_millicelsius: null, critical_millicelsius: null, alarm: null },
+              hardware: { maxMillicelsius: null, criticalMillicelsius: null, alarm: null },
               error: null,
             },
           ],
@@ -309,11 +309,11 @@ describe('deriveHealth', () => {
               source: 'hwmon',
               driver: 'k10temp',
               label: 'Tctl',
-              input_millicelsius: 85000,
-              warning_millicelsius: 80000,
-              critical_millicelsius: 90000,
+              inputMillicelsius: 85000,
+              warningMillicelsius: 80000,
+              criticalMillicelsius: 90000,
               status: 'warning',
-              hardware: { max_millicelsius: null, critical_millicelsius: null, alarm: null },
+              hardware: { maxMillicelsius: null, criticalMillicelsius: null, alarm: null },
               error: null,
             },
           ],
@@ -337,11 +337,11 @@ describe('deriveHealth', () => {
               source: 'hwmon',
               driver: 'k10temp',
               label: 'Tctl',
-              input_millicelsius: 90000,
-              warning_millicelsius: 80000,
-              critical_millicelsius: 90000,
+              inputMillicelsius: 90000,
+              warningMillicelsius: 80000,
+              criticalMillicelsius: 90000,
               status: 'critical',
-              hardware: { max_millicelsius: null, critical_millicelsius: null, alarm: null },
+              hardware: { maxMillicelsius: null, criticalMillicelsius: null, alarm: null },
               error: null,
             },
           ],
@@ -358,12 +358,12 @@ describe('deriveHealth', () => {
         disk: {
           status: 'warning',
           path: '/data/tasks',
-          total_bytes: 100,
-          available_bytes: 15,
-          used_bytes: 85,
-          warning_percent: 80,
-          block_percent: 95,
-          used_percent: 85,
+          totalBytes: 100,
+          availableBytes: 15,
+          usedBytes: 85,
+          warningPercent: 80,
+          blockPercent: 95,
+          usedPercent: 85,
         },
         thermal: {
           sensors: [
@@ -373,11 +373,11 @@ describe('deriveHealth', () => {
               source: 'hwmon',
               driver: 'k10temp',
               label: 'Tctl',
-              input_millicelsius: 90000,
-              warning_millicelsius: 80000,
-              critical_millicelsius: 90000,
+              inputMillicelsius: 90000,
+              warningMillicelsius: 80000,
+              criticalMillicelsius: 90000,
               status: 'critical',
-              hardware: { max_millicelsius: null, critical_millicelsius: null, alarm: null },
+              hardware: { maxMillicelsius: null, criticalMillicelsius: null, alarm: null },
               error: null,
             },
           ],
@@ -394,12 +394,12 @@ describe('deriveHealth', () => {
         disk: {
           status: 'warning',
           path: '/data/tasks',
-          total_bytes: 100,
-          available_bytes: 15,
-          used_bytes: 85,
-          warning_percent: 80,
-          block_percent: 95,
-          used_percent: 85,
+          totalBytes: 100,
+          availableBytes: 15,
+          usedBytes: 85,
+          warningPercent: 80,
+          blockPercent: 95,
+          usedPercent: 85,
         },
         sessions: [
           makeSession({ breaker: { state: 'interrupted', dimension: 'memory', since: 1 } }),
@@ -415,15 +415,15 @@ describe('sortSessions', () => {
   it('被压制的会话置顶，其余按内存降序', () => {
     const low = makeSession({
       sessionId: 'low',
-      memory: { current_bytes: 100, peak_bytes: 100, max_bytes: 1000, oom_killed: false },
+      memory: { currentBytes: 100, peakBytes: 100, maxBytes: 1000, oomKilled: false },
     })
     const high = makeSession({
       sessionId: 'high',
-      memory: { current_bytes: 500, peak_bytes: 500, max_bytes: 1000, oom_killed: false },
+      memory: { currentBytes: 500, peakBytes: 500, maxBytes: 1000, oomKilled: false },
     })
     const broken = makeSession({
       sessionId: 'broken',
-      memory: { current_bytes: 10, peak_bytes: 10, max_bytes: 1000, oom_killed: false },
+      memory: { currentBytes: 10, peakBytes: 10, maxBytes: 1000, oomKilled: false },
       breaker: { state: 'interrupted', dimension: 'memory', since: 1 },
     })
     const sorted = sortSessions([low, high, broken])

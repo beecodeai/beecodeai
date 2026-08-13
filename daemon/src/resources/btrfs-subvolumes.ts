@@ -8,7 +8,7 @@ const execFileAsync = promisify(execFile)
 const COMMAND_TIMEOUT_MS = 1_000
 
 export type BtrfsSubvolumeInventory =
-  | { status: 'ok'; total: number; task: number; nested: number; expired_closed: number }
+  | { status: 'ok'; total: number; task: number; nested: number; expiredClosed: number }
   | { status: 'unavailable'; error: string }
 
 export interface BtrfsSubvolumeInventoryServiceOptions {
@@ -72,7 +72,7 @@ export function createBtrfsSubvolumeInventoryService(
           total: paths.length,
           task,
           nested,
-          expired_closed: expiredClosed,
+          expiredClosed: expiredClosed,
         }
       } catch (error) {
         return { status: 'unavailable', error: errorMessage(error) }

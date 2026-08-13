@@ -17,21 +17,21 @@ const DELTA_SLEEP_MS = 200
 export interface HeavyWorkloadStats {
   name: string
   alive: boolean
-  pids_current: number
-  pids_max: number
+  pidsCurrent: number
+  pidsMax: number
   cpu: {
     cores: number
-    throttle_ratio: number
+    throttleRatio: number
   }
   memory: {
-    current_bytes: number
-    peak_bytes: number
-    max_bytes: number
-    oom_killed: boolean
+    currentBytes: number
+    peakBytes: number
+    maxBytes: number
+    oomKilled: boolean
   }
   io: {
-    read_bps: number
-    write_bps: number
+    readBps: number
+    writeBps: number
   }
 }
 
@@ -103,16 +103,16 @@ export async function readHeavyWorkloadStats(heavyRoot: string): Promise<HeavyWo
         return {
           name,
           alive: stats.pidsCurrent > 0,
-          pids_current: stats.pidsCurrent,
-          pids_max: heavyPidsMax,
-          cpu: { cores: cpuCores, throttle_ratio: throttleRatio },
+          pidsCurrent: stats.pidsCurrent,
+          pidsMax: heavyPidsMax,
+          cpu: { cores: cpuCores, throttleRatio: throttleRatio },
           memory: {
-            current_bytes: stats.memoryCurrent,
-            peak_bytes: stats.memoryPeak,
-            max_bytes: heavyMemMax,
-            oom_killed: stats.memoryEvents.oomKill > 0,
+            currentBytes: stats.memoryCurrent,
+            peakBytes: stats.memoryPeak,
+            maxBytes: heavyMemMax,
+            oomKilled: stats.memoryEvents.oomKill > 0,
           },
-          io: { read_bps: ioReadBps, write_bps: ioWriteBps },
+          io: { readBps: ioReadBps, writeBps: ioWriteBps },
         }
       } catch {
         return stoppedWorkload(name, heavyMemMax, heavyPidsMax)
@@ -187,16 +187,16 @@ function stoppedWorkload(
   return {
     name,
     alive: false,
-    pids_current: 0,
-    pids_max: pidsMax,
-    cpu: { cores: 0, throttle_ratio: 0 },
+    pidsCurrent: 0,
+    pidsMax: pidsMax,
+    cpu: { cores: 0, throttleRatio: 0 },
     memory: {
-      current_bytes: 0,
-      peak_bytes: 0,
-      max_bytes: memoryMaxBytes,
-      oom_killed: false,
+      currentBytes: 0,
+      peakBytes: 0,
+      maxBytes: memoryMaxBytes,
+      oomKilled: false,
     },
-    io: { read_bps: 0, write_bps: 0 },
+    io: { readBps: 0, writeBps: 0 },
   }
 }
 

@@ -167,10 +167,10 @@ function responseBody(path: string): unknown {
   if (path === '/api/daemon/resource') {
     return {
       isolation: 'noop',
-      fallback_reason: null,
+      fallbackReason: null,
       guard: {
         psi: { memory: 'ok', io: 'ok' },
-        limits: { cpu_cores: 1, memory_high_bytes: 1, memory_max_bytes: 1 },
+        limits: { cpuCores: 1, memoryHighBytes: 1, memory_maxBytes: 1 },
       },
       disk: { status: 'unavailable', error: 'fake' },
       btrfs: {
@@ -178,7 +178,7 @@ function responseBody(path: string): unknown {
         subvolumes: { status: 'unavailable', error: 'fake' },
       },
       thermal: { sensors: [] },
-      active_session_count: 0,
+      activeSessionCount: 0,
       sessions: [],
       heavyWorkloads: [],
     }

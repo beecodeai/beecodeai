@@ -29,9 +29,9 @@ export type UsageSourceReport =
 
 export interface UsageTaskRow extends TokenUsage {
   taskId: string
-  task_title: string
+  taskTitle: string
   agentId: string
-  agent_displayName: string
+  agentDisplayName: string
   runtimeType: string
   session_count: number
 }

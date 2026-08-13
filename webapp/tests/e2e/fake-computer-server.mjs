@@ -61,27 +61,27 @@ let wsConnections = 0
 
 const resource = {
   isolation: 'cgroup',
-  fallback_reason: null,
+  fallbackReason: null,
   guard: {
     psi: { memory: 'ok', io: 'ok' },
-    limits: { cpu_cores: 4, memory_high_bytes: 4_294_967_296, memory_max_bytes: 8_589_934_592 },
+    limits: { cpuCores: 4, memoryHighBytes: 4_294_967_296, memory_maxBytes: 8_589_934_592 },
   },
   disk: {
     status: 'ok',
     path: '/',
-    total_bytes: 100_000,
-    available_bytes: 60_000,
-    used_bytes: 40_000,
-    warning_percent: 80,
-    block_percent: 95,
-    used_percent: 40,
+    totalBytes: 100_000,
+    availableBytes: 60_000,
+    usedBytes: 40_000,
+    warningPercent: 80,
+    blockPercent: 95,
+    usedPercent: 40,
   },
   btrfs: {
     health: { status: 'not_btrfs', path: '/' },
-    subvolumes: { status: 'ok', total: 0, task: 0, nested: 0, expired_closed: 0 },
+    subvolumes: { status: 'ok', total: 0, task: 0, nested: 0, expiredClosed: 0 },
   },
   thermal: { sensors: [] },
-  active_session_count: 0,
+  activeSessionCount: 0,
   sessions: [],
   heavyWorkloads: [],
 }
@@ -305,9 +305,9 @@ const server = http
         task_usage: [
           {
             taskId: 'task-qa',
-            task_title: 'BPR 5 APK 验收',
+            taskTitle: 'BPR 5 APK 验收',
             agentId: 'agent-qa',
-            agent_displayName: 'BPR 5 Agent',
+            agentDisplayName: 'BPR 5 Agent',
             runtimeType: 'claude',
             session_count: 1,
             input_tokens: 100,

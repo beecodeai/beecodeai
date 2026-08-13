@@ -45,7 +45,7 @@ describe('upload CLI errors', () => {
   it('prints one structured PayloadTooLarge error to stderr and exits nonzero in JSON mode', async () => {
     const server = createServer((_req, res) => {
       res.writeHead(413, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ code: 'PayloadTooLarge', message: 'too large', max_bytes: 1024 }))
+      res.end(JSON.stringify({ code: 'PayloadTooLarge', message: 'too large', maxBytes: 1024 }))
     })
     servers.push(server)
     server.listen(0, '127.0.0.1')
@@ -73,7 +73,7 @@ describe('upload CLI errors', () => {
       code: 'PayloadTooLarge',
       message: 'too large',
       status: 413,
-      max_bytes: 1024,
+      maxBytes: 1024,
     })
   })
 

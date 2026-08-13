@@ -21,11 +21,11 @@ export function ThermalSection({ sensors }: { sensors: ThermalSensor[] }) {
                 <p className="truncate text-[15px] text-foreground">{thermalLabel(sensor)}</p>
                 <p className="text-xs text-muted-foreground">
                   {sensor.error ??
-                    `预警 ${formatTemperature(sensor.warning_millicelsius)} · 高温 ${formatTemperature(sensor.critical_millicelsius)}`}
+                    `预警 ${formatTemperature(sensor.warningMillicelsius)} · 高温 ${formatTemperature(sensor.criticalMillicelsius)}`}
                 </p>
               </div>
               <span className={`shrink-0 font-mono text-sm ${thermalColor(sensor.status)}`}>
-                {formatTemperature(sensor.input_millicelsius)}
+                {formatTemperature(sensor.inputMillicelsius)}
               </span>
             </div>
           ))}
@@ -38,7 +38,7 @@ export function ThermalSection({ sensors }: { sensors: ThermalSensor[] }) {
 export function cpuTemperatureSummary(sensors: ThermalSensor[]): string {
   const sensor = sensors.find((entry) => entry.category === 'cpu')
   if (!sensor) return '设备未提供'
-  return `${formatTemperature(sensor.input_millicelsius)} · ${thermalStatusLabel(sensor.status)}`
+  return `${formatTemperature(sensor.inputMillicelsius)} · ${thermalStatusLabel(sensor.status)}`
 }
 
 export function thermalLabel(sensor: ThermalSensor): string {

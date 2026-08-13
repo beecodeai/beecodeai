@@ -375,7 +375,7 @@ function ResourceSnapshot({ resource }: { resource: ComputerResource }) {
   return (
     <div className="-m-4">
       <HealthBanner level={health.level} text={health.text} />
-      <p className="sr-only">活跃会话 {resource.active_session_count}</p>
+      <p className="sr-only">活跃会话 {resource.activeSessionCount}</p>
       <div className="divide-y divide-border">
         <div className="flex items-center gap-3 px-4 py-3">
           <Gauge size={18} className="text-muted-foreground" />
@@ -388,7 +388,7 @@ function ResourceSnapshot({ resource }: { resource: ComputerResource }) {
         <InfoRow
           icon={Cpu}
           label="配额"
-          value={`CPU ${formatCores(resource.guard.limits.cpu_cores)} 核 · 内存 ${formatBytes(resource.guard.limits.memory_high_bytes)}/${formatBytes(resource.guard.limits.memory_max_bytes)}`}
+          value={`CPU ${formatCores(resource.guard.limits.cpuCores)} 核 · 内存 ${formatBytes(resource.guard.limits.memoryHighBytes)}/${formatBytes(resource.guard.limits.memory_maxBytes)}`}
         />
         <InfoRow
           icon={Server}
@@ -396,7 +396,7 @@ function ResourceSnapshot({ resource }: { resource: ComputerResource }) {
           value={
             resource.disk.status === 'unavailable'
               ? `不可读取：${resource.disk.error}`
-              : `${resource.disk.used_percent}% 已用 · 可用 ${formatBytes(resource.disk.available_bytes)}`
+              : `${resource.disk.usedPercent}% 已用 · 可用 ${formatBytes(resource.disk.availableBytes)}`
           }
         />
         <InfoRow
@@ -414,7 +414,7 @@ function ResourceSnapshot({ resource }: { resource: ComputerResource }) {
           label="CPU 温度"
           value={cpuTemperatureSummary(resource.thermal.sensors)}
         />
-        <InfoRow icon={Layers} label="活跃会话" value={String(resource.active_session_count)} />
+        <InfoRow icon={Layers} label="活跃会话" value={String(resource.activeSessionCount)} />
       </div>
       <ThermalSection sensors={resource.thermal.sensors} />
       <div className="border-t px-4 py-3 text-sm font-medium">会话 · {sessions.length} 个</div>
@@ -424,10 +424,10 @@ function ResourceSnapshot({ resource }: { resource: ComputerResource }) {
         <div className="divide-y border-t">
           {sessions.map((session) => (
             <div key={session.sessionId} className="px-4 py-3 text-sm">
-              <p className="font-medium">{session.task_title ?? session.taskId}</p>
+              <p className="font-medium">{session.taskTitle ?? session.taskId}</p>
               <p className="text-xs text-muted-foreground">
-                {session.agent_displayName ?? session.agentId} · {session.runtimeType} · 内存{' '}
-                {formatBytes(session.memory.current_bytes)}
+                {session.agentDisplayName ?? session.agentId} · {session.runtimeType} · 内存{' '}
+                {formatBytes(session.memory.currentBytes)}
               </p>
             </div>
           ))}

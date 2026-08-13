@@ -40,15 +40,15 @@ export const HEAVY_WORKLOAD_COLUMNS = [
 export function humanizeDaemonResource(data: DaemonResourceOut): void {
   // 全局概览
   console.log(`隔离模式: ${data.isolation}`)
-  if (data.fallback_reason) {
-    console.log(`降级原因: ${data.fallback_reason}`)
+  if (data.fallbackReason) {
+    console.log(`降级原因: ${data.fallbackReason}`)
   }
   console.log(`PSI 健康: memory=${data.guard.psi.memory}, io=${data.guard.psi.io}`)
   if (data.disk.status === 'unavailable') {
     console.log(`磁盘: unavailable (${data.disk.error})`)
   } else {
     console.log(
-      `磁盘: ${data.disk.status} ${data.disk.used_percent}% · ${formatMemBytes(data.disk.available_bytes)} 可用 / ${formatMemBytes(data.disk.total_bytes)} 总量`,
+      `磁盘: ${data.disk.status} ${data.disk.usedPercent}% · ${formatMemBytes(data.disk.availableBytes)} 可用 / ${formatMemBytes(data.disk.totalBytes)} 总量`,
     )
   }
   if (data.btrfs.health.status === 'not_btrfs') {
@@ -56,9 +56,9 @@ export function humanizeDaemonResource(data: DaemonResourceOut): void {
   } else if (data.btrfs.health.status === 'unavailable') {
     console.log(`BTRFS 元数据: unavailable (${data.btrfs.health.error})`)
   } else {
-    const runway = data.btrfs.health.metadata_runway
+    const runway = data.btrfs.health.metadataRunway
     console.log(
-      `BTRFS 元数据: ${data.btrfs.health.status} ${runway.chunks.toFixed(1)} chunks (当前 ${runway.current_chunks.toFixed(1)} + 可扩 ${runway.expandable_chunks})`,
+      `BTRFS 元数据: ${data.btrfs.health.status} ${runway.chunks.toFixed(1)} chunks (当前 ${runway.currentChunks.toFixed(1)} + 可扩 ${runway.expandableChunks})`,
     )
   }
   if (data.btrfs.subvolumes.status === 'unavailable') {
@@ -66,32 +66,32 @@ export function humanizeDaemonResource(data: DaemonResourceOut): void {
   } else {
     const subvolumes = data.btrfs.subvolumes
     console.log(
-      `BTRFS 子卷: 总计 ${subvolumes.total}, Task 树 ${subvolumes.task}, 嵌套 ${subvolumes.nested}, 过期残留 ${subvolumes.expired_closed}`,
+      `BTRFS 子卷: 总计 ${subvolumes.total}, Task 树 ${subvolumes.task}, 嵌套 ${subvolumes.nested}, 过期残留 ${subvolumes.expiredClosed}`,
     )
   }
   console.log(
-    `限额: CPU=${data.guard.limits.cpu_cores}核, 内存=${formatMemBytes(data.guard.limits.memory_high_bytes)}(high) / ${formatMemBytes(data.guard.limits.memory_max_bytes)}(max)`,
+    `限额: CPU=${data.guard.limits.cpuCores}核, 内存=${formatMemBytes(data.guard.limits.memoryHighBytes)}(high) / ${formatMemBytes(data.guard.limits.memory_maxBytes)}(max)`,
   )
-  console.log(`活跃 Session: ${data.active_session_count}`)
+  console.log(`活跃 Session: ${data.activeSessionCount}`)
 
   // Session 资源表
   if (data.sessions.length > 0) {
     console.log('\nSession 资源:')
     const rows = data.sessions.map((s) => ({
       sessionId: truncate(s.sessionId, 16),
-      agent: s.agent_displayName ?? s.agentId,
-      task: truncate(s.task_title ?? s.taskId, 16),
+      agent: s.agentDisplayName ?? s.agentId,
+      task: truncate(s.taskTitle ?? s.taskId, 16),
       isolation: s.isolation,
-      cpu: `${s.cpu.cores.toFixed(1)}/${s.cpu.quota_cores.toFixed(1)}核`,
-      memory: `${formatMemBytes(s.memory.current_bytes)}/${formatMemBytes(s.memory.max_bytes)}${s.memory.oom_killed ? ' OOM' : ''}`,
-      io: `${formatBps(s.io.read_bps)}/${formatBps(s.io.write_bps)}`,
+      cpu: `${s.cpu.cores.toFixed(1)}/${s.cpu.quotaCores.toFixed(1)}核`,
+      memory: `${formatMemBytes(s.memory.currentBytes)}/${formatMemBytes(s.memory.maxBytes)}${s.memory.oomKilled ? ' OOM' : ''}`,
+      io: `${formatBps(s.io.readBps)}/${formatBps(s.io.writeBps)}`,
       pids: `${s.pids.current}/${s.pids.max}`,
       breaker:
         s.breaker.state === 'interrupted' ? `⚠ ${s.breaker.dimension ?? '?'}` : s.breaker.state,
       activity:
         s.activity.status === null
           ? '未知'
-          : `${s.activity.status} · 输出 ${s.activity.runtime_output_age_ms ?? '无'}ms`,
+          : `${s.activity.status} · 输出 ${s.activity.runtimeOutputAgeMs ?? '无'}ms`,
     }))
     formatTable(rows as Record<string, unknown>[], SESSION_RESOURCE_COLUMNS)
   } else {
@@ -104,10 +104,10 @@ export function humanizeDaemonResource(data: DaemonResourceOut): void {
     const rows = data.heavyWorkloads.map((w) => ({
       name: w.name,
       alive: w.alive ? '是' : '否',
-      memory: `${formatMemBytes(w.memory.current_bytes)}/${formatMemBytes(w.memory.max_bytes)}`,
+      memory: `${formatMemBytes(w.memory.currentBytes)}/${formatMemBytes(w.memory.maxBytes)}`,
       cpu: `${w.cpu.cores.toFixed(1)}核`,
-      io: `${formatBps(w.io.read_bps)}/${formatBps(w.io.write_bps)}`,
-      pids: `${w.pids_current}/${w.pids_max}`,
+      io: `${formatBps(w.io.readBps)}/${formatBps(w.io.writeBps)}`,
+      pids: `${w.pidsCurrent}/${w.pidsMax}`,
     }))
     formatTable(rows as Record<string, unknown>[], HEAVY_WORKLOAD_COLUMNS)
   }

@@ -271,7 +271,7 @@ describe('generateUsageReport', () => {
     expect(report.task_usage).toEqual([
       expect.objectContaining({
         taskId: 'repo_2',
-        task_title: 'Codex task',
+        taskTitle: 'Codex task',
         agentId: 'codex-agent',
         runtimeType: 'codex',
         session_count: 1,
@@ -279,7 +279,7 @@ describe('generateUsageReport', () => {
       }),
       expect.objectContaining({
         taskId: 'repo_1',
-        task_title: 'Claude task',
+        taskTitle: 'Claude task',
         agentId: 'claude-agent',
         runtimeType: 'claude',
         session_count: 1,

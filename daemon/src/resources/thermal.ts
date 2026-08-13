@@ -29,13 +29,13 @@ export interface ThermalSensor {
   source: 'hwmon' | 'thermal-zone'
   driver: string
   label: string
-  input_millicelsius: number | null
-  warning_millicelsius: number
-  critical_millicelsius: number
+  inputMillicelsius: number | null
+  warningMillicelsius: number
+  criticalMillicelsius: number
   status: ThermalStatus
   hardware: {
-    max_millicelsius: number | null
-    critical_millicelsius: number | null
+    maxMillicelsius: number | null
+    criticalMillicelsius: number | null
     alarm: boolean | null
   }
   error: string | null
@@ -103,8 +103,8 @@ async function collectHwmonSensors(fileSystem: ThermalFileSystem): Promise<Therm
         idSuffix: channel,
       })
       sensor.hardware = {
-        max_millicelsius: await optionalTemperature(fileSystem, `${path}/${channel}_max`),
-        critical_millicelsius: await optionalTemperature(fileSystem, `${path}/${channel}_crit`),
+        maxMillicelsius: await optionalTemperature(fileSystem, `${path}/${channel}_max`),
+        criticalMillicelsius: await optionalTemperature(fileSystem, `${path}/${channel}_crit`),
         alarm: await optionalAlarm(fileSystem, `${path}/${channel}_alarm`),
       }
       if (sensor.hardware.alarm) sensor.status = 'critical'
@@ -172,11 +172,11 @@ function createSensor({
     source,
     driver,
     label,
-    input_millicelsius: input,
-    warning_millicelsius: limits.warning,
-    critical_millicelsius: limits.critical,
+    inputMillicelsius: input,
+    warningMillicelsius: limits.warning,
+    criticalMillicelsius: limits.critical,
     status: classifyStatus(input, limits),
-    hardware: { max_millicelsius: null, critical_millicelsius: null, alarm: null },
+    hardware: { maxMillicelsius: null, criticalMillicelsius: null, alarm: null },
     error: input === null ? '无法读取当前温度' : null,
   }
 }

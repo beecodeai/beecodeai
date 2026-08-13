@@ -3,13 +3,13 @@ import { DaemonResourceSchema } from '../../src/schemas/wire-outbound/daemon-res
 
 const base = {
   isolation: 'cgroup',
-  fallback_reason: null,
+  fallbackReason: null,
   guard: {
     psi: { memory: 'ok', io: 'ok' },
-    limits: { cpu_cores: 1, memory_high_bytes: 1, memory_max_bytes: 1 },
+    limits: { cpuCores: 1, memoryHighBytes: 1, memory_maxBytes: 1 },
   },
   thermal: { sensors: [] },
-  active_session_count: 0,
+  activeSessionCount: 0,
   sessions: [],
   heavyWorkloads: [],
 }
@@ -18,13 +18,13 @@ const btrfs = {
   health: {
     status: 'warning',
     path: '/data/tasks',
-    metadata_runway: {
+    metadataRunway: {
       chunks: 7.5,
-      current_chunks: 5.5,
-      expandable_chunks: 2,
-      chunk_sizeBytes: 1_073_741_824,
-      warning_chunks: 8,
-      critical_chunks: 4,
+      currentChunks: 5.5,
+      expandableChunks: 2,
+      chunkSizeBytes: 1_073_741_824,
+      warningChunks: 8,
+      criticalChunks: 4,
     },
   },
   subvolumes: {
@@ -32,7 +32,7 @@ const btrfs = {
     total: 168,
     task: 140,
     nested: 36,
-    expired_closed: 4,
+    expiredClosed: 4,
   },
 }
 
@@ -70,13 +70,13 @@ describe('DaemonResourceSchema disk capacity', () => {
             source: 'hwmon',
             driver: 'k10temp',
             label: 'Tctl',
-            input_millicelsius: 80500,
-            warning_millicelsius: 80000,
-            critical_millicelsius: 90000,
+            inputMillicelsius: 80500,
+            warningMillicelsius: 80000,
+            criticalMillicelsius: 90000,
             status: 'warning',
             hardware: {
-              max_millicelsius: null,
-              critical_millicelsius: null,
+              maxMillicelsius: null,
+              criticalMillicelsius: null,
               alarm: null,
             },
             error: null,
@@ -88,7 +88,7 @@ describe('DaemonResourceSchema disk capacity', () => {
     expect(result.thermal.sensors[0]).toMatchObject({
       id: 'cpu.package',
       status: 'warning',
-      warning_millicelsius: 80000,
+      warningMillicelsius: 80000,
     })
   })
 })

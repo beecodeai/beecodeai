@@ -26,11 +26,11 @@ function MetricBar({ label, pct, valueText }: { label: string; pct: number; valu
 
 export function HeavyResourceRow({ workload }: { workload: DaemonResourceHeavy }) {
   const memPct =
-    workload.memory.max_bytes > 0
-      ? Math.min(1, workload.memory.current_bytes / workload.memory.max_bytes)
+    workload.memory.maxBytes > 0
+      ? Math.min(1, workload.memory.currentBytes / workload.memory.maxBytes)
       : 0
-  const throttlePct = Math.round(workload.cpu.throttle_ratio * 100)
-  const pidsHot = workload.pids_max > 0 && workload.pids_current / workload.pids_max > 0.8
+  const throttlePct = Math.round(workload.cpu.throttleRatio * 100)
+  const pidsHot = workload.pidsMax > 0 && workload.pidsCurrent / workload.pidsMax > 0.8
 
   return (
     <div className="px-4 py-3">
@@ -47,7 +47,7 @@ export function HeavyResourceRow({ workload }: { workload: DaemonResourceHeavy }
             {workload.alive && throttlePct > 0 && (
               <span className="text-[10px] text-destructive">限流{throttlePct}%</span>
             )}
-            {workload.alive && workload.memory.oom_killed && (
+            {workload.alive && workload.memory.oomKilled && (
               <span className="text-[10px] text-destructive">OOM</span>
             )}
           </div>
@@ -68,14 +68,14 @@ export function HeavyResourceRow({ workload }: { workload: DaemonResourceHeavy }
           <MetricBar
             label="内存"
             pct={memPct}
-            valueText={`${formatBytes(workload.memory.current_bytes)}/${workload.memory.max_bytes > 0 ? formatBytes(workload.memory.max_bytes) : '?'}`}
+            valueText={`${formatBytes(workload.memory.currentBytes)}/${workload.memory.maxBytes > 0 ? formatBytes(workload.memory.maxBytes) : '?'}`}
           />
           <div className="flex items-center justify-between text-xs text-muted-foreground">
             <span>
-              IO 读 {formatBps(workload.io.read_bps)} · 写 {formatBps(workload.io.write_bps)}
+              IO 读 {formatBps(workload.io.readBps)} · 写 {formatBps(workload.io.writeBps)}
             </span>
             <span className={cn('tabular-nums', pidsHot && 'text-destructive')}>
-              进程 {workload.pids_current}/{workload.pids_max > 0 ? workload.pids_max : '?'}
+              进程 {workload.pidsCurrent}/{workload.pidsMax > 0 ? workload.pidsMax : '?'}
             </span>
           </div>
         </div>

@@ -85,13 +85,13 @@ export function btrfsHealthSummary(health: BtrfsHealth): string {
   if (health.status === 'not_btrfs') return '非 BTRFS'
   if (health.status === 'unavailable') return `不可读取：${health.error}`
   const status = health.status === 'ok' ? '正常' : health.status === 'warning' ? '预警' : '危险'
-  const runway = health.metadata_runway
-  return `${status} · ${runway.chunks.toFixed(1)} chunks · 当前 ${runway.current_chunks.toFixed(1)} + 可扩 ${runway.expandable_chunks}`
+  const runway = health.metadataRunway
+  return `${status} · ${runway.chunks.toFixed(1)} chunks · 当前 ${runway.currentChunks.toFixed(1)} + 可扩 ${runway.expandableChunks}`
 }
 
 export function btrfsSubvolumeSummary(subvolumes: BtrfsSubvolumes): string {
   if (subvolumes.status === 'unavailable') return `不可读取：${subvolumes.error}`
-  return `总计 ${subvolumes.total} · Task 树 ${subvolumes.task} · 嵌套 ${subvolumes.nested} · 过期残留 ${subvolumes.expired_closed}`
+  return `总计 ${subvolumes.total} · Task 树 ${subvolumes.task} · 嵌套 ${subvolumes.nested} · 过期残留 ${subvolumes.expiredClosed}`
 }
 
 // ── 健康分档 ─────────────────────────────────────────────────────────
@@ -105,7 +105,7 @@ export interface HealthStatus {
 
 /** CPU 是否接近配额（>80%），用于"资源紧张"判定 */
 function nearCpuLimit(s: DaemonResourceSession): boolean {
-  return s.isolation === 'cgroup' && s.cpu.quota_cores > 0 && s.cpu.cores / s.cpu.quota_cores > 0.8
+  return s.isolation === 'cgroup' && s.cpu.quotaCores > 0 && s.cpu.cores / s.cpu.quotaCores > 0.8
 }
 
 /**
@@ -118,12 +118,12 @@ export function deriveHealth(r: DaemonResource): HealthStatus {
     return { level: 'critical', text: `磁盘容量不可读取：${r.disk.error}` }
   }
   if (r.disk.status === 'critical') {
-    return { level: 'critical', text: `磁盘空间不足（已使用 ${r.disk.used_percent}%）` }
+    return { level: 'critical', text: `磁盘空间不足（已使用 ${r.disk.usedPercent}%）` }
   }
   if (r.btrfs.health.status === 'critical') {
     return {
       level: 'critical',
-      text: `BTRFS 元数据安全余量不足（${r.btrfs.health.metadata_runway.chunks.toFixed(1)} chunks）`,
+      text: `BTRFS 元数据安全余量不足（${r.btrfs.health.metadataRunway.chunks.toFixed(1)} chunks）`,
     }
   }
   const interrupted = r.sessions.filter((s) => s.breaker.state === 'interrupted').length
@@ -142,20 +142,20 @@ export function deriveHealth(r: DaemonResource): HealthStatus {
   if (cpu?.status === 'critical') {
     return {
       level: 'critical',
-      text: `CPU 温度过高（${formatTemperature(cpu.input_millicelsius)}）`,
+      text: `CPU 温度过高（${formatTemperature(cpu.inputMillicelsius)}）`,
     }
   }
   if (r.disk.status === 'warning') {
-    return { level: 'busy', text: `磁盘空间紧张（已使用 ${r.disk.used_percent}%）` }
+    return { level: 'busy', text: `磁盘空间紧张（已使用 ${r.disk.usedPercent}%）` }
   }
   if (r.btrfs.health.status === 'warning') {
     return {
       level: 'busy',
-      text: `BTRFS 元数据安全余量偏低（${r.btrfs.health.metadata_runway.chunks.toFixed(1)} chunks）`,
+      text: `BTRFS 元数据安全余量偏低（${r.btrfs.health.metadataRunway.chunks.toFixed(1)} chunks）`,
     }
   }
   if (cpu?.status === 'warning') {
-    return { level: 'busy', text: `CPU 温度偏高（${formatTemperature(cpu.input_millicelsius)}）` }
+    return { level: 'busy', text: `CPU 温度偏高（${formatTemperature(cpu.inputMillicelsius)}）` }
   }
 
   const psiWarn = r.guard.psi.memory === 'warning' || r.guard.psi.io === 'warning'
@@ -165,11 +165,11 @@ export function deriveHealth(r: DaemonResource): HealthStatus {
 
   if (
     r.btrfs.subvolumes.status === 'ok' &&
-    (r.btrfs.subvolumes.nested > 0 || r.btrfs.subvolumes.expired_closed > 0)
+    (r.btrfs.subvolumes.nested > 0 || r.btrfs.subvolumes.expiredClosed > 0)
   ) {
     return {
       level: 'busy',
-      text: `Task 子卷生命周期异常（嵌套 ${r.btrfs.subvolumes.nested} · 过期残留 ${r.btrfs.subvolumes.expired_closed}）`,
+      text: `Task 子卷生命周期异常（嵌套 ${r.btrfs.subvolumes.nested} · 过期残留 ${r.btrfs.subvolumes.expiredClosed}）`,
     }
   }
 
@@ -177,7 +177,7 @@ export function deriveHealth(r: DaemonResource): HealthStatus {
     return { level: 'ok', text: '运行正常 · 未启用 cgroup 隔离' }
   }
 
-  return { level: 'ok', text: `运行正常 · 隔离生效 · ${r.active_session_count} 个会话` }
+  return { level: 'ok', text: `运行正常 · 隔离生效 · ${r.activeSessionCount} 个会话` }
 }
 
 /** 会话排序：熔断中置顶，其余按内存占用降序 */
@@ -186,6 +186,6 @@ export function sortSessions(sessions: DaemonResourceSession[]): DaemonResourceS
     const ai = a.breaker.state === 'interrupted' ? 1 : 0
     const bi = b.breaker.state === 'interrupted' ? 1 : 0
     if (ai !== bi) return bi - ai
-    return b.memory.current_bytes - a.memory.current_bytes
+    return b.memory.currentBytes - a.memory.currentBytes
   })
 }

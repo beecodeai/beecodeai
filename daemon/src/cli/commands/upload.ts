@@ -55,7 +55,7 @@ class UploadCommandError extends Error {
     message: string,
     readonly code: string,
     readonly status: number,
-    readonly max_bytes?: number,
+    readonly maxBytes?: number,
     readonly data?: unknown,
   ) {
     super(message)
@@ -103,7 +103,7 @@ async function doUpload(filePath: string): Promise<void> {
                     `HTTP ${response.statusCode}`,
                   (JSON.parse(text) as { code?: string }).code ?? 'HttpError',
                   response.statusCode ?? 500,
-                  (JSON.parse(text) as { max_bytes?: number }).max_bytes,
+                  (JSON.parse(text) as { maxBytes?: number }).maxBytes,
                 ),
               )
             } catch {
@@ -162,7 +162,7 @@ async function parseAttachmentError(response: Response): Promise<UploadCommandEr
     typeof detail.message === 'string' ? detail.message : fallback,
     typeof detail.code === 'string' ? detail.code : 'HttpError',
     response.status,
-    typeof detail.max_bytes === 'number' ? detail.max_bytes : undefined,
+    typeof detail.maxBytes === 'number' ? detail.maxBytes : undefined,
     detail.data,
   )
 }

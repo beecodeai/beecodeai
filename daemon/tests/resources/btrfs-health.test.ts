@@ -34,13 +34,13 @@ describe('Btrfs metadata runway', () => {
     await expect(service.read()).resolves.toEqual({
       status: 'ok',
       path: '/data/tasks',
-      metadata_runway: {
+      metadataRunway: {
         chunks: 26.073013305664062,
-        current_chunks: 16.073013305664062,
-        expandable_chunks: 10,
-        chunk_sizeBytes: 1_073_741_824,
-        warning_chunks: 8,
-        critical_chunks: 4,
+        currentChunks: 16.073013305664062,
+        expandableChunks: 10,
+        chunkSizeBytes: 1_073_741_824,
+        warningChunks: 8,
+        criticalChunks: 4,
       },
     })
   })

@@ -118,15 +118,15 @@ export function buildApp(deps: AppDeps): Hono {
     const body: Record<string, unknown> = {
       status: 'ok',
       version: pkg.version,
-      sdk_version: sdkVersion,
-      active_queries: registry.activeCount,
+      sdkVersion: sdkVersion,
+      activeQueries: registry.activeCount,
       env: getEnv(),
     }
     const computerControl = deps.getComputerControlStatus?.()
-    if (computerControl) body.computer_control = computerControl
+    if (computerControl) body.computerControl = computerControl
     const health = deps.getResourceMonitorHealth?.()
     if (health) {
-      body.resource_monitor = { psi: health }
+      body.resourceMonitor = { psi: health }
     }
     return c.json(body, 200, { 'X-Request-Id': requestId })
   })
