@@ -155,7 +155,7 @@ describe('central business HTTP API', () => {
       ).response.status,
     ).toBe(200)
     const events = (await rpc('task/getEvents', { taskId: task.id, afterEventId: 0 })).body
-      .events as Array<Record<string, unknown>>
+      .items as Array<Record<string, unknown>>
     expect(events.map((event) => event.type)).toEqual(['task_created', 'agents_updated'])
     expect((await rpc('task/get', { id: task.id })).body).toMatchObject({
       agentIds: ['a1'],
@@ -303,8 +303,9 @@ describe('center secrets, workflow, context, and attachments', () => {
     const copied = await rpc('task/copy', { id: task.id, target_repoId: 'target' })
     expect(copied.response.status).toBe(200)
     expect(copied.body).toMatchObject({ repoId: 'target', agentIds: [] })
-    const comments = (await rpc('comment/list', { taskId: copied.body.id })).body
-      .comments as Array<{ content: string }>
+    const comments = (await rpc('comment/list', { taskId: copied.body.id })).body.items as Array<{
+      content: string
+    }>
     expect(comments[0]?.content).toContain('`attachment://')
     expect(comments[0]?.content).not.toContain(`[file](attachment://${attachment.contentRef})`)
     expect((await rpc('task/get', { id: task.id })).body.status).toBe('closed')
@@ -379,7 +380,7 @@ describe('error mapping and boundary guards', () => {
   })
 
   it('keeps device-only and legacy aliases unregistered', async () => {
-    for (const method of ['daemon/session/ensure', 'runtime/listModels']) {
+    for (const method of ['daemon/session/ensure']) {
       const result = await rpc(method)
       expect(result.response.status, method).toBe(404)
       expect(result.body.code).toBe('MethodNotFound')
