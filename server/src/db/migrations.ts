@@ -15,7 +15,7 @@ function userTables(sqlite: Database.Database): string[] {
     .map((row) => (row as { name: string }).name)
 }
 function resetCopiedEmptyDaemonSchema(sqlite: Database.Database, tables: string[]): void {
-  const copiedMarkers = ['agents', 'repos', 'tasks', 'taskEvents', 'sessions', 'stages']
+  const copiedMarkers = ['agents', 'repos', 'tasks', 'task_events', 'sessions', 'stages']
   if (!copiedMarkers.every((name) => tables.includes(name)))
     throw new Error('UnsupportedExistingSchema')
   for (const table of tables.filter((name) => !name.startsWith('__drizzle'))) {

@@ -16,20 +16,25 @@ const CHECKPOINT_DDL = `CREATE TABLE sessionCheckpoints (
   CONSTRAINT sessionCheckpointsCursorNonNegative CHECK (lastConsumedEventId >= 0)
 )`
 const LEGACY_TABLES = [
-  'agentMemories',
+  'agent_memories',
   'agents',
   'collections',
-  'credentialFiles',
+  'credential_files',
   'credentials',
-  'modelProviders',
-  'pullRequests',
+  'model_providers',
+  'pull_requests',
   'repos',
   'sessions',
   'stages',
-  'taskEvents',
+  'task_events',
   'tasks',
 ] as const
-const ALLOWED_TABLES = new Set(['__drizzle_migrations', 'sessionCheckpoints'])
+const LEGACY_CHECKPOINT_TABLE = 'session_checkpoints'
+const ALLOWED_TABLES = new Set([
+  '__drizzle_migrations',
+  LEGACY_CHECKPOINT_TABLE,
+  'sessionCheckpoints',
+])
 const BASELINE_HASH = createHash('sha256').update(CHECKPOINT_DDL).digest('hex')
 
 let db: DrizzleDb | null = null
@@ -126,6 +131,7 @@ function assertLegacySchema(objects: ReturnType<typeof userObjects>): void {
 function assertMigrationMetadata(
   sqlite: Database.Database,
   objects: ReturnType<typeof userObjects>,
+  hasLegacy: boolean,
 ): void {
   if (!objects.some((object) => object.type === 'table' && object.name === '__drizzle_migrations'))
     return
@@ -133,7 +139,7 @@ function assertMigrationMetadata(
   const expected = [
     { name: 'id', type: 'INTEGER', notnull: 0, pk: 1 },
     { name: 'hash', type: 'TEXT', notnull: 1, pk: 0 },
-    { name: 'createdAt', type: 'INTEGER', notnull: 1, pk: 0 },
+    { name: hasLegacy ? 'created_at' : 'createdAt', type: 'INTEGER', notnull: 1, pk: 0 },
   ]
   if (
     columns.length !== expected.length ||
@@ -155,24 +161,33 @@ function assertCheckpointDefinition(
   sqlite: Database.Database,
   objects: ReturnType<typeof userObjects>,
 ): void {
-  const table = objects.find(
-    (object) => object.type === 'table' && object.name === 'sessionCheckpoints',
+  const legacyTable = objects.find(
+    (object) => object.type === 'table' && object.name === LEGACY_CHECKPOINT_TABLE,
   )
+  const tableName = legacyTable ? LEGACY_CHECKPOINT_TABLE : 'sessionCheckpoints'
+  const table = objects.find((object) => object.type === 'table' && object.name === tableName)
   if (!table) return
-  const columns = tableColumns(sqlite, 'sessionCheckpoints')
-  const expected = [
-    { name: 'sessionId', type: 'TEXT', notnull: 1, dflt_value: null, pk: 1 },
-    { name: 'runtimeSessionId', type: 'TEXT', notnull: 0, dflt_value: null, pk: 0 },
-    { name: 'lastConsumedEventId', type: 'INTEGER', notnull: 1, dflt_value: '0', pk: 0 },
-  ]
+  const columns = tableColumns(sqlite, tableName)
+  const expected = legacyTable
+    ? [
+        { name: 'session_id', type: 'TEXT', notnull: 1, dflt_value: null, pk: 1 },
+        { name: 'runtime_session_id', type: 'TEXT', notnull: 0, dflt_value: null, pk: 0 },
+        { name: 'last_consumed_event_id', type: 'INTEGER', notnull: 1, dflt_value: '0', pk: 0 },
+      ]
+    : [
+        { name: 'sessionId', type: 'TEXT', notnull: 1, dflt_value: null, pk: 1 },
+        { name: 'runtimeSessionId', type: 'TEXT', notnull: 0, dflt_value: null, pk: 0 },
+        { name: 'lastConsumedEventId', type: 'INTEGER', notnull: 1, dflt_value: '0', pk: 0 },
+      ]
   const sql = normalizedSql(
     sqlite
-      .prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='sessionCheckpoints'")
+      .prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name=?")
       .pluck()
-      .get() as string | null,
+      .get(tableName) as string | null,
   )
-  const hasCursorCheck =
-    /check\s*\(\s*(?:sessioncheckpoints\.)?lastconsumedeventid\s*>=\s*0\s*\)/.test(sql)
+  const hasCursorCheck = legacyTable
+    ? /check\s*\(\s*(?:session_checkpoints\.)?last_consumed_event_id\s*>=\s*0\s*\)/.test(sql)
+    : /check\s*\(\s*(?:sessioncheckpoints\.)?lastconsumedeventid\s*>=\s*0\s*\)/.test(sql)
   if (
     columns.length !== expected.length ||
     columns.some((column, index) => {
@@ -188,9 +203,7 @@ function assertCheckpointDefinition(
     }) ||
     !hasCursorCheck
   )
-    throw new Error(
-      `Invalid sessionCheckpoints definition: ${JSON.stringify({ objects, columns, sql })}`,
-    )
+    throw new Error(`Invalid ${tableName} definition: ${JSON.stringify({ objects, columns, sql })}`)
 }
 
 /** One fail-closed ownership cutover; no center product fact is migrated or inferred. */
@@ -209,7 +222,8 @@ function initializeDatabase(sqlite: Database.Database): DrizzleDb {
         `Unknown Daemon database objects: ${JSON.stringify({ unknown, inventory: objects })}`,
       )
 
-    assertMigrationMetadata(sqlite, objects)
+    const hasLegacy = objects.some((object) => LEGACY_TABLES.includes(object.tbl_name as never))
+    assertMigrationMetadata(sqlite, objects, hasLegacy)
     assertCheckpointDefinition(sqlite, objects)
     assertLegacySchema(objects)
 
@@ -222,7 +236,19 @@ function initializeDatabase(sqlite: Database.Database): DrizzleDb {
         `Legacy center tables contain data: ${JSON.stringify({ nonEmpty, inventory: objects })}`,
       )
 
+    const legacyCheckpoints = objects.some((object) => object.name === LEGACY_CHECKPOINT_TABLE)
+      ? (sqlite
+          .prepare(
+            'SELECT session_id AS sessionId, runtime_session_id AS runtimeSessionId, last_consumed_event_id AS lastConsumedEventId FROM session_checkpoints',
+          )
+          .all() as Array<{
+          sessionId: string
+          runtimeSessionId: string | null
+          lastConsumedEventId: number
+        }>)
+      : []
     for (const table of LEGACY_TABLES) sqlite.exec(`DROP TABLE IF EXISTS "${table}"`)
+    sqlite.exec(`DROP TABLE IF EXISTS "${LEGACY_CHECKPOINT_TABLE}"`)
     sqlite.exec(`
       CREATE TABLE IF NOT EXISTS __drizzle_migrations (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -232,6 +258,15 @@ function initializeDatabase(sqlite: Database.Database): DrizzleDb {
       ${CHECKPOINT_DDL.replace('CREATE TABLE ', 'CREATE TABLE IF NOT EXISTS ')};
       DELETE FROM __drizzle_migrations;
     `)
+    const insertCheckpoint = sqlite.prepare(
+      'INSERT INTO sessionCheckpoints(sessionId,runtimeSessionId,lastConsumedEventId) VALUES(?,?,?)',
+    )
+    for (const checkpoint of legacyCheckpoints)
+      insertCheckpoint.run(
+        checkpoint.sessionId,
+        checkpoint.runtimeSessionId,
+        checkpoint.lastConsumedEventId,
+      )
     sqlite
       .prepare('INSERT INTO __drizzle_migrations (hash, createdAt) VALUES (?, ?)')
       .run(BASELINE_HASH, 1)

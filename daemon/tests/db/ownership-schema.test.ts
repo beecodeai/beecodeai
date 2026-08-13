@@ -112,7 +112,7 @@ describe('daemon ownership database allowlist', () => {
       applyFrozenBpr6Migrations(sqlite)
       sqlite
         .prepare(
-          'INSERT INTO sessions(id, taskId, agentId, workdir, createdAt, lastConsumedEventId, runtimeType) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO sessions(id, task_id, agent_id, workdir, created_at, last_consumed_event_id, runtime_type) VALUES (?, ?, ?, ?, ?, ?, ?)',
         )
         .run('session-product-row', 'task-1', 'agent-1', '/tmp/workdir', 1, 0, 'claude')
     })
@@ -188,7 +188,7 @@ describe('daemon ownership database allowlist', () => {
       applyFrozenBpr6Migrations(sqlite)
       sqlite
         .prepare(
-          'INSERT INTO sessionCheckpoints(sessionId, runtimeSessionId, lastConsumedEventId) VALUES (?, ?, ?)',
+          'INSERT INTO session_checkpoints(session_id, runtime_session_id, last_consumed_event_id) VALUES (?, ?, ?)',
         )
         .run('session-1', 'runtime-1', 7)
     })
