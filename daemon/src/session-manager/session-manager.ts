@@ -155,8 +155,10 @@ export class SessionManager {
   }
 
   private runInOperationLane<T>(sessionId: string, operation: () => Promise<T>): Promise<T> {
-    const previous = this.operationLanes.get(sessionId) ?? Promise.resolve()
-    const result = previous.then(operation)
+    if (this.cleanupReservations.has(sessionId))
+      throw new RpcError('SessionUnavailable', `Session ${sessionId} is being cleaned`)
+    const previous = this.operationLanes.get(sessionId)
+    const result = previous ? previous.then(operation) : operation()
     const settled = result.then(
       () => undefined,
       () => undefined,
@@ -205,7 +207,7 @@ export class SessionManager {
     reason: 'close' | 'abandon',
   ): Promise<{ status: 'stopped' | 'already_stopped' }> {
     const operation = this.runInOperationLane(sessionId, () =>
-      this.stop({ session_id: sessionId, reason }),
+      this.stopDirect({ session_id: sessionId, reason }),
     )
     return this.withOutcomeDeadline(operation, `${reason} for Session ${sessionId}`)
   }
@@ -243,7 +245,8 @@ export class SessionManager {
     const targetEntry = this.entries.get(sessionId)
     if (
       (targetEntry && targetEntry.state !== 'terminal') ||
-      this.cleanupReservations.has(sessionId)
+      this.cleanupReservations.has(sessionId) ||
+      this.operationLanes.has(sessionId)
     )
       throw new RpcError('SessionUnavailable', `Session ${sessionId} is still active`)
     const buffer = this.resolveLiveBuffer?.(sessionId)
@@ -473,6 +476,12 @@ export class SessionManager {
   }
 
   stop(request: StopSessionRequest): Promise<{ status: 'stopped' | 'already_stopped' }> {
+    return this.runInOperationLane(request.session_id, () => this.stopDirect(request))
+  }
+
+  private stopDirect(
+    request: StopSessionRequest,
+  ): Promise<{ status: 'stopped' | 'already_stopped' }> {
     const entry = this.entries.get(request.session_id)
     if (!entry) return Promise.resolve({ status: 'already_stopped' })
     if (entry.state === 'terminal') return Promise.resolve({ status: 'already_stopped' })
