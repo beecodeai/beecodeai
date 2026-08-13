@@ -31,23 +31,9 @@ export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
     invalidResponse: null,
   },
   {
-    method: 'runtime/agent-self-test',
-    validRequest: { agentId: 'a' },
-    invalidRequest: {},
-    validResponse: {},
-    invalidResponse: null,
-  },
-  {
     method: 'runtime/models',
     validRequest: {},
     invalidRequest: { computerId: 'client-selected' },
-    validResponse: {},
-    invalidResponse: null,
-  },
-  {
-    method: 'runtime/provider-self-test',
-    validRequest: { providerId: 'p' },
-    invalidRequest: {},
     validResponse: {},
     invalidResponse: null,
   },

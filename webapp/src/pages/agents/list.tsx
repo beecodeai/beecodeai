@@ -111,11 +111,9 @@ export function AgentsList() {
                         )}
                       </div>
                       <div className="text-xs text-muted-foreground mt-0.5 truncate">
-                        <>
-                          {getRuntimeLabel(agent.runtimeType, runtimeInfos)} ·{' '}
-                          {agent.providerId ? `${status} · ${agent.providerId}` : status} ·{' '}
-                          {formatDate(agent.updatedAt)}
-                        </>
+                        {getRuntimeLabel(agent.runtimeType, runtimeInfos)} ·{' '}
+                        {agent.providerId ? `${status} · ${agent.providerId}` : status} ·{' '}
+                        {formatDate(agent.updatedAt)}
                       </div>
                     </div>
 

@@ -7,11 +7,9 @@
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_RECURRING_STATE,
-  getExecutableAgents,
   type RecurringFormState,
   validateRecurringState,
 } from '@/components/tasks/recurring-settings.js'
-import type { AgentConfig } from '@/services/agent-store.js'
 
 describe('validateRecurringState', () => {
   it('不重复时无错误', () => {

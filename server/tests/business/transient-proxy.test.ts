@@ -44,8 +44,6 @@ beforeEach(async () => {
           runtime: 'claude',
         },
       }
-    if (path === '/api/daemon/runtime/provider-self-test') return { body: { results: [] } }
-    if (path === '/api/daemon/runtime/agent-self-test') return { body: { ok: true, durationMs: 1 } }
     if (path === '/api/daemon/runtime/usage')
       return {
         body: {
