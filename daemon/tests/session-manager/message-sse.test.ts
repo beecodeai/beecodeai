@@ -58,6 +58,21 @@ async function nextEvent(reader: ReadableStreamDefaultReader<Uint8Array>) {
   return { id, event: data ? JSON.parse(data) : null }
 }
 
+async function readEventIds(reader: ReadableStreamDefaultReader<Uint8Array>, count: number) {
+  const decoder = new TextDecoder()
+  let text = ''
+  while (text.split('\n\n').filter(Boolean).length < count) {
+    const chunk = await reader.read()
+    if (chunk.done) throw new Error('SSE ended before expected events')
+    text += decoder.decode(chunk.value, { stream: true })
+  }
+  return text
+    .split('\n\n')
+    .filter(Boolean)
+    .slice(0, count)
+    .map((block) => Number(/^id: (\d+)$/m.exec(block)?.[1]))
+}
+
 function append(writer: SessionMessageWriter, text: string) {
   return writer.append(
     { runtimeType: 'claude', kind: 'raw', contentType: 'user_prompt', refSeq: null, content: '{}' },
@@ -111,6 +126,52 @@ describe('daemon session message SSE', () => {
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(buffer.listenerCount).toBe(0)
     writer.close()
+  })
+
+  it('deduplicates a live event captured after subscribe but before Store replay', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'message-sse-overlap-'))
+    dirs.push(dir)
+    const storePath = join(dir, 's1.sqlite')
+    const writer = new SessionMessageWriter('s1', storePath)
+    append(writer, 'replay')
+    class HookedBuffer extends SessionStreamBuffer {
+      override addListener(callback: Parameters<SessionStreamBuffer['addListener']>[0]) {
+        super.addListener(callback)
+        const overlap = append(writer, 'overlap').normalizedMessages[0]!
+        this.broadcast(normalizedSessionMessageToSequencedEvent(overlap))
+      }
+    }
+    const buffer = new HookedBuffer('s1')
+    const port = await start(storePath, buffer)
+    const abort = new AbortController()
+    const response = await open(port, 0, abort.signal)
+    const reader = response.body!.getReader()
+
+    await expect(readEventIds(reader, 2)).resolves.toEqual([2, 4])
+    const direct = append(writer, 'direct').normalizedMessages[0]!
+    buffer.broadcast(normalizedSessionMessageToSequencedEvent(direct))
+    await expect(nextEvent(reader)).resolves.toMatchObject({ id: 6 })
+    abort.abort()
+    await reader.cancel().catch(() => undefined)
+    writer.close()
+  })
+
+  it('replays completed history then reaches EOF without retaining a listener', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'message-sse-completed-'))
+    dirs.push(dir)
+    const storePath = join(dir, 's1.sqlite')
+    const writer = new SessionMessageWriter('s1', storePath)
+    append(writer, 'history')
+    writer.close()
+    const buffer = new SessionStreamBuffer('s1')
+    buffer.markCompleted()
+    const port = await start(storePath, buffer)
+    const response = await open(port)
+    const reader = response.body!.getReader()
+
+    await expect(nextEvent(reader)).resolves.toMatchObject({ id: 2 })
+    await expect(reader.read()).resolves.toMatchObject({ done: true })
+    expect(buffer.listenerCount).toBe(0)
   })
 
   it('keeps replay and live state private for concurrent subscribers', async () => {
