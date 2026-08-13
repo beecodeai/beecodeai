@@ -25,11 +25,14 @@ describe('registerComputer', () => {
       req.on('end', () => {
         seen = { url: req.url, method: req.method, body: JSON.parse(body) }
         res.setHeader('content-type', 'application/json')
-        res.end('{"ok":true,"computerId":"c-1"}')
+        res.end('{"ok":true,"computerId":"c-1","futureExtension":true}')
       })
     })
     await expect(
-      registerComputer({ ...config, serverUrl: url }, AbortSignal.timeout(1000)),
+      registerComputer(
+        { ...config, serverUrl: url, advertiseEndpoint: 'http://obsolete.test:9690' },
+        AbortSignal.timeout(1000),
+      ),
     ).resolves.toEqual({ kind: 'success', computerId: 'c-1' })
     expect(seen).toEqual({
       url: '/api/daemon/computer/register',
