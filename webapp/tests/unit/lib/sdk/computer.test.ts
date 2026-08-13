@@ -56,7 +56,7 @@ describe('Computer SDK HTTP contract', () => {
     ['status', { computerId: 'computer-1' }, { online: true }],
     [
       'resource',
-      { computerId: 'computer-1', includeBtrfs: true },
+      { computerId: 'computer-1' },
       {
         isolation: 'cgroup',
         fallbackReason: null,

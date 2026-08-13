@@ -127,7 +127,6 @@ export function ComputerDetail() {
     try {
       const value = await client.computer.resource({
         computerId: computerId,
-        includeBtrfs: true,
       })
       setResource({ value, error: null, fetchedAt: Date.now(), loading: false })
     } catch (error) {
