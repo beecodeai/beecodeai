@@ -16,8 +16,6 @@ import type { Context as HonoContext } from 'hono'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
-import { z } from 'zod'
-import { parseInbound } from './api-helpers'
 import type { PublicComputerConfiguration } from './computer/control-plane'
 import type { RegisterSnapshot } from './computer/register-controller'
 import { getBeecodeaiDir, getEnv } from './env-config'
@@ -208,19 +206,12 @@ export function buildApp(deps: AppDeps): Hono {
   app.post('/api/daemon/session/messages-stream', async (c) => {
     let opened: Awaited<ReturnType<SessionManager['openMessageStream']>>
     try {
-      if (!deps.sessionManager) throw new RpcError('MethodNotFound', 'Message stream unavailable')
       const raw = await parseHonoJsonBody(c.req.raw)
-      const params = parseInbound(
+      opened = (await router.dispatch(
+        makeHandlerCtx(registry, c.req.raw.headers.get('X-Request-Id') ?? randomUUID()),
         'daemon/session/messages-stream',
-        z
-          .object({
-            session_id: z.string().min(1).max(256),
-            after_seq: z.number().int().nonnegative().default(0),
-          })
-          .strict(),
-        raw ?? {},
-      )
-      opened = await deps.sessionManager.openMessageStream(params)
+        (raw ?? {}) as Record<string, unknown>,
+      )) as Awaited<ReturnType<SessionManager['openMessageStream']>>
     } catch (error) {
       if (error instanceof RpcError)
         return c.json(

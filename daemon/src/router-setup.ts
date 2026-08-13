@@ -73,7 +73,7 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
   router.register(Methods.session.status, session.status)
   router.register(Methods.session.eventsAvailable, session.eventsAvailable)
   router.register(Methods.session.messages, session.messages)
-  router.register(Methods.session.messagesStream, unavailable('session message stream'))
+  router.register(Methods.session.messagesStream, session.messagesStream)
   router.register(Methods.session.cleanup, session.cleanup)
   router.register(Methods.session.interrupt, session.interrupt)
   router.register(Methods.session.close, session.close)

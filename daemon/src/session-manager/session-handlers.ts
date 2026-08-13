@@ -35,6 +35,7 @@ export function createDaemonSessionHandlers(manager: SessionManager): {
   status: RpcHandler
   eventsAvailable: RpcHandler
   messages: RpcHandler
+  messagesStream: RpcHandler
   cleanup: RpcHandler
   interrupt: RpcHandler
   close: RpcHandler
@@ -48,6 +49,14 @@ export function createDaemonSessionHandlers(manager: SessionManager): {
     stop: async (_ctx, raw) => manager.stop(parseInbound('daemon/session/stop', stopSchema, raw)),
     messages: async (_ctx, raw) =>
       manager.messages(parseInbound('daemon/session/messages', messagesSchema, raw)),
+    messagesStream: async (_ctx, raw) =>
+      manager.openMessageStream(
+        parseInbound(
+          'daemon/session/messages-stream',
+          messagesSchema.pick({ session_id: true, after_seq: true }),
+          raw,
+        ),
+      ),
     cleanup: async (_ctx, raw) =>
       manager.cleanup(parseInbound('daemon/session/cleanup', cleanupSchema, raw).session_id),
     interrupt: async (_ctx, raw) =>
