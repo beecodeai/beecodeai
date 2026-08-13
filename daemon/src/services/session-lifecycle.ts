@@ -6,6 +6,8 @@
  */
 
 import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
+import { readComputerConfig } from '../computer/config'
 import { getAgent } from '../db/agents'
 import { getDatabase } from '../db/database'
 import { getModelProvider } from '../db/model-providers'
@@ -19,6 +21,7 @@ import {
   openSession as openSessionDb,
 } from '../db/sessions'
 import { getTask } from '../db/tasks'
+import { getBeecodeaiDir } from '../env-config'
 import { broadcastSessionCreated, broadcastSessionUpdated } from '../handlers/broadcast'
 import { isManagedRuntimeType } from '../runtime/managed-runtime-manifest'
 import {
@@ -310,8 +313,11 @@ async function doOpen(
   }
 
   try {
+    const computer = await readComputerConfig(join(getBeecodeaiDir(), 'computer.json'))
+    if (!computer.valid) throw new Error('Computer configuration is unavailable')
     const warnings = await createRuntimeSession({
       registry,
+      serverUrl: computer.config.server_url,
       sessionId,
       agentId: session.agent_id,
       taskId: session.task_id,

@@ -4,7 +4,9 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getBeecodeaiDir } from '../../env-config'
 import type { RuntimeResourceScope } from '../../resources/interface'
+import { BIN_DIR } from '../../services/exec-utils'
 import { buildLoginSeed, buildLoginShellInvocation } from '../../services/login-shell'
+import { renderGuardWrappers } from '../../services/real-bin'
 import { type AgentContext, buildSystemPrompt } from '../../services/system-prompt'
 import { taskSessionsDir, taskSessionWrappersDir } from '../../services/task-paths'
 import { WORKER_INITIALIZATION_TIMEOUT_MS } from '../../services/worker-initialization'
@@ -28,6 +30,7 @@ export function setRuntimeWorkerDaemonBaseUrl(baseUrl: string): void {
 export interface CreateRuntimeWorkerSessionOptions {
   registry: SessionRegistry
   scope: RuntimeResourceScope
+  serverUrl: string
   sessionId: string
   taskId: string
   agentId: string
@@ -132,6 +135,17 @@ export async function createRuntimeWorkerSession(
   const startConfig: WorkerStartConfig = options.initialization
     ? { ...baseStartConfig, ...controlContext, initialization: options.initialization }
     : { ...baseStartConfig, ...controlContext }
+  renderGuardWrappers({
+    wrappersDir: startConfig.wrappersDir,
+    cliContext: {
+      executable: `${BIN_DIR}/beecodeai`,
+      serverUrl: options.serverUrl,
+      daemonUrl: daemonCallbackBaseUrl,
+      sessionId: options.sessionId,
+      agentId: options.agentId,
+      taskId: options.taskId,
+    },
+  })
   const supervisor = new RuntimeWorkerSupervisor({
     scope: options.scope,
     startConfig,

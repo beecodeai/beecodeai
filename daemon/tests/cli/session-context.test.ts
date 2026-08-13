@@ -14,7 +14,9 @@ const daemonRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const cli = join(daemonRoot, 'bin', 'beecodeai')
 
 const context: SessionContext = {
+  serverUrl: 'https://server.example.test/api/',
   daemonUrl: 'http://127.0.0.1:9689/control/',
+  sessionId: 'session-a',
   agentId: 'agent-a',
   taskId: 'task-a',
 }
@@ -25,6 +27,7 @@ describe('session context codec', () => {
     expect(encoded).toMatch(/^[A-Za-z0-9_-]+$/)
     expect(parseSessionContext(encoded)).toEqual({
       ...context,
+      serverUrl: context.serverUrl.slice(0, -1),
       daemonUrl: context.daemonUrl.slice(0, -1),
     })
   })
@@ -40,10 +43,31 @@ describe('session context codec', () => {
     ['not+base64url', /base64url/],
     [Buffer.from('not json').toString('base64url'), /有效的 JSON/],
     [
-      Buffer.from(JSON.stringify({ daemonUrl: context.daemonUrl, agentId: 'agent-a' })).toString(
+      Buffer.from(
+        JSON.stringify({
+          serverUrl: context.serverUrl,
+          daemonUrl: context.daemonUrl,
+          sessionId: context.sessionId,
+          agentId: 'agent-a',
+        }),
+      ).toString('base64url'),
+      /taskId/,
+    ],
+    [
+      Buffer.from(JSON.stringify({ ...context, unexpected: true })).toString('base64url'),
+      /未知字段/,
+    ],
+    [
+      Buffer.from(
+        JSON.stringify({ ...context, serverUrl: 'https://user:pass@server.test' }),
+      ).toString('base64url'),
+      /username\/password/,
+    ],
+    [
+      Buffer.from(JSON.stringify({ ...context, serverUrl: 'https://server.test?a=b' })).toString(
         'base64url',
       ),
-      /taskId/,
+      /serverUrl.*query\/hash/,
     ],
     [
       Buffer.from(JSON.stringify({ ...context, daemonUrl: 'file:///tmp/socket' })).toString(

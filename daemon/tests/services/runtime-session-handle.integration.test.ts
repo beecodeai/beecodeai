@@ -155,6 +155,7 @@ describe('RuntimeSessionHandle local factory → registry integration', () => {
     registry.attachTurnQueue(`s-${runtimeType}`)
     await createRuntimeSession({
       registry,
+      serverUrl: 'https://server.example.test',
       sessionId: `s-${runtimeType}`,
       agentId: 'a1',
       taskId: 't1',
@@ -215,6 +216,7 @@ describe('RuntimeSessionHandle local factory → registry integration', () => {
     registry.attachTurnQueue('s-kimi')
     await createRuntimeSession({
       registry,
+      serverUrl: 'https://server.example.test',
       sessionId: 's-kimi',
       agentId: 'a1',
       taskId: 't1',
@@ -262,6 +264,7 @@ describe('RuntimeSessionHandle local factory → registry integration', () => {
     registry.attachTurnQueue('s-opencode')
     await createRuntimeSession({
       registry,
+      serverUrl: 'https://server.example.test',
       sessionId: 's-opencode',
       agentId: 'a1',
       taskId: 't1',
@@ -318,6 +321,7 @@ describe('RuntimeSessionHandle local factory → registry integration', () => {
     registry.attachTurnQueue('s-goose')
     await createRuntimeSession({
       registry,
+      serverUrl: 'https://server.example.test',
       sessionId: 's-goose',
       agentId: 'a1',
       taskId: 't1',

@@ -145,16 +145,7 @@ describe('loadWorkerSession', () => {
       loadWorkerSession(config, { daemonBaseUrl: 'http://127.0.0.1:9689' }),
     ).resolves.toEqual({ runtime: session, warnings: [] })
     expect(mockOpenCode).toHaveBeenCalledWith(expectedResolved(config))
-    expect(mockRenderGuardWrappers).toHaveBeenCalledWith({
-      pathEnv: '/user/bin:/usr/bin',
-      wrappersDir,
-      cliContext: {
-        executable: `${BIN_DIR}/beecodeai`,
-        daemonBaseUrl: 'http://127.0.0.1:9689',
-        agentId: 'a1',
-        taskId: 't1',
-      },
-    })
+    expect(mockRenderGuardWrappers).not.toHaveBeenCalled()
     expect(mockPi).not.toHaveBeenCalled()
     expect(mockKimi).not.toHaveBeenCalled()
     expect(mockMimo).not.toHaveBeenCalled()

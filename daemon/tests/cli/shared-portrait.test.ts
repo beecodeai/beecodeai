@@ -10,12 +10,20 @@ vi.mock('node:child_process', () => ({
 }))
 
 async function installContext(
-  overrides: Partial<{ daemonUrl: string; agentId: string; taskId: string }> = {},
+  overrides: Partial<{
+    serverUrl: string
+    daemonUrl: string
+    sessionId: string
+    agentId: string
+    taskId: string
+  }> = {},
 ) {
   const sessionContext = await import('../../src/session-context.js')
   sessionContext.initializeSessionContext(
     sessionContext.encodeSessionContext({
+      serverUrl: 'https://server.example.test/control/',
       daemonUrl: 'http://127.0.0.1:9876/control/',
+      sessionId: 'session-context',
       agentId: 'agent-context',
       taskId: 'task-context',
       ...overrides,
@@ -43,11 +51,18 @@ describe('daemon routing', () => {
     expect(execSync).not.toHaveBeenCalled()
   })
 
+  it('resolves Server and Daemon URLs independently', async () => {
+    await installContext()
+    const { resolveDaemonBaseUrl, resolveServerBaseUrl } = await import('../../src/cli/shared.js')
+    expect(resolveServerBaseUrl()).toBe('https://server.example.test/control')
+    expect(resolveDaemonBaseUrl()).toBe('http://127.0.0.1:9876/control')
+  })
+
   it('does not read BEECODEAI_DAEMON_URL without session context', async () => {
     process.env.BEECODEAI_DAEMON_URL = 'http://127.0.0.1:7777/control'
     process.env.BEECODEAI_PORT = '9999'
     const { resolveDaemonBaseUrl } = await import('../../src/cli/shared.js')
-    expect(resolveDaemonBaseUrl()).toBe('http://localhost:9999')
+    expect(() => resolveDaemonBaseUrl()).toThrow(/daemonUrl/)
   })
 
   it('优先使用 BEECODEAI_PORT 环境变量', async () => {

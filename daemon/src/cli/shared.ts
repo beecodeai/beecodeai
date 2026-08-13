@@ -58,9 +58,20 @@ export function resolveDaemonPort(): number {
   return resolveServicePort() ?? DEFAULT_PORT
 }
 
-/** Resolve the API base URL for this CLI invocation. */
+function requireEndpoint(field: 'serverUrl' | 'daemonUrl'): string {
+  const value = getSessionContext()?.[field]
+  if (!value) throw new Error(`缺少 session context ${field}，无法路由请求`)
+  return value
+}
+
+/** Resolve the only allowed Server API base URL for this CLI invocation. */
+export function resolveServerBaseUrl(): string {
+  return requireEndpoint('serverUrl')
+}
+
+/** Resolve the only allowed Daemon API base URL for this CLI invocation. */
 export function resolveDaemonBaseUrl(): string {
-  return getSessionContext()?.daemonUrl ?? `http://localhost:${resolveDaemonPort()}`
+  return requireEndpoint('daemonUrl')
 }
 
 /** Read the current session agent identity, when available. */
