@@ -102,7 +102,9 @@ export class TaskModule {
     afterEventId?: number
     limit?: number
   }): Promise<TaskEvent[]> {
-    return this.#http.post('task/getEvents', { ...params })
+    return this.#http
+      .post('task/getEvents', { ...params })
+      .then((response) => (response as { items: TaskEvent[] }).items)
   }
 
   trigger(params: {

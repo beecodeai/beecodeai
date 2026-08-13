@@ -65,18 +65,18 @@ export function AgentMemories() {
   }, [load])
 
   const current = useMemo(
-    () => state?.memories.filter((memory) => memory.status !== 'forgotten') ?? [],
+    () => state?.items.filter((memory) => memory.status !== 'forgotten') ?? [],
     [state],
   )
   const forgotten = useMemo(
-    () => state?.memories.filter((memory) => memory.status === 'forgotten') ?? [],
+    () => state?.items.filter((memory) => memory.status === 'forgotten') ?? [],
     [state],
   )
   const activeCount = current.filter((memory) => memory.status === 'active').length
   const overflowCount = current.length - activeCount
 
   function applyMutation(next: AgentMemoryMutationState) {
-    setState({ effectiveContext: next.effectiveContext, memories: next.memories })
+    setState({ effectiveContext: next.effectiveContext, items: next.items })
   }
 
   async function mutate(

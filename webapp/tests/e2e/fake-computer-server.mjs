@@ -87,7 +87,7 @@ const resource = {
 }
 
 const runtimeInfo = {
-  runtimeInfos: [
+  items: [
     {
       type: 'claude',
       name: 'Claude',
@@ -259,20 +259,22 @@ const server = http
       return send(res, 200, { service: 'beecodeai-server', version: 'test', ready: true })
     }
     if (acceptance && req.url === '/api/collection/list')
-      return send(res, 200, [
-        {
-          id: 101,
-          name: 'BPR 5 验收清单',
-          repoIds: ['repo-qa'],
-          order: 1,
-          createdAt: 1,
-          updatedAt: 1,
-        },
-      ])
+      return send(res, 200, {
+        items: [
+          {
+            id: 101,
+            name: 'BPR 5 验收清单',
+            repoIds: ['repo-qa'],
+            order: 1,
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ],
+      })
     if (acceptance && req.url === '/api/memory/list')
       return send(res, 200, {
         effectiveContext: { capacityChars: 20000, usedChars: 18 },
-        memories: [
+        items: [
           {
             id: 1,
             agentId: 'agent-qa',
@@ -328,7 +330,7 @@ const server = http
       })
     }
     if (req.url === '/api/computer/list')
-      return send(res, 200, computers.length ? computers : computer ? [computer] : [])
+      return send(res, 200, { items: computers.length ? computers : computer ? [computer] : [] })
     if (req.url === '/api/computer/create') {
       computer = {
         id: 'computer-1',
@@ -357,32 +359,32 @@ const server = http
     }
 
     if (acceptance && req.url === '/api/task/list') {
-      return send(res, 200, [
-        {
-          id: 'task-qa',
-          num: 462,
-          repoId: 'repo-qa',
-          title: 'BPR 5 APK 验收',
-          description: '[acceptance.txt](attachment://attachment-qa)',
-          status: 'open',
-          agentIds: ['agent-qa'],
-          pausedAgentIds: [],
-          executorAgentId: 'agent-qa',
-          reviewerAgentId: null,
-          workflowStage: 'developing',
-          privilegedMode: false,
-          lastEventId: 1,
-          createdAt: 1,
-          updatedAt: 1,
-          closedAt: null,
-        },
-      ])
+      return send(res, 200, {
+        items: [
+          {
+            id: 'task-qa',
+            num: 462,
+            repoId: 'repo-qa',
+            title: 'BPR 5 APK 验收',
+            description: '[acceptance.txt](attachment://attachment-qa)',
+            status: 'open',
+            agentIds: ['agent-qa'],
+            pausedAgentIds: [],
+            executorAgentId: 'agent-qa',
+            reviewerAgentId: null,
+            workflowStage: 'developing',
+            privilegedMode: false,
+            lastEventId: 1,
+            createdAt: 1,
+            updatedAt: 1,
+            closedAt: null,
+          },
+        ],
+      })
     }
     if (taskSession && req.url === '/api/task/list') {
-      return send(
-        res,
-        200,
-        ['task-git', 'task-local'].map((id, index) => ({
+      return send(res, 200, {
+        items: ['task-git', 'task-local'].map((id, index) => ({
           id,
           num: index + 1,
           repoId: id === 'task-git' ? 'repo-git' : 'repo-local',
@@ -399,7 +401,7 @@ const server = http
           updatedAt: taskEventVersion,
           closedAt: null,
         })),
-      )
+      })
     }
     if (acceptance && req.url === '/api/task/get' && params.id === 'task-qa') {
       return send(res, 200, {
@@ -466,11 +468,9 @@ const server = http
             ]
           : []),
       ]
-      return send(
-        res,
-        200,
-        events.filter((event) => event.id > (params.afterEventId ?? 0)),
-      )
+      return send(res, 200, {
+        items: events.filter((event) => event.id > (params.afterEventId ?? 0)),
+      })
     }
     if (taskSession && req.url === '/api/task/updateAgents')
       return send(res, 200, {
@@ -490,23 +490,25 @@ const server = http
         updatedAt: 2,
         closedAt: null,
       })
-    if (acceptance && req.url === '/api/session/list') return send(res, 200, [])
+    if (acceptance && req.url === '/api/session/list') return send(res, 200, { items: [] })
     if (taskSession && req.url === '/api/session/list')
-      return send(res, 200, [
-        {
-          id: 'session-1',
-          taskId: 'task-git',
-          agentId: 'agent-a',
-          computerId: 'computer-b',
-          desiredState: 'active',
-          desiredReason: 'task_lifecycle',
-          lastStatus: 'failed',
-          lastStatusAt: 1000,
-          createdAt: 1,
-          updatedAt: 2,
-          desiredEndedAt: null,
-        },
-      ])
+      return send(res, 200, {
+        items: [
+          {
+            id: 'session-1',
+            taskId: 'task-git',
+            agentId: 'agent-a',
+            computerId: 'computer-b',
+            desiredState: 'active',
+            desiredReason: 'task_lifecycle',
+            lastStatus: 'failed',
+            lastStatusAt: 1000,
+            createdAt: 1,
+            updatedAt: 2,
+            desiredEndedAt: null,
+          },
+        ],
+      })
     if (taskSession && req.url === '/api/session/get')
       return send(res, 200, {
         id: 'session-1',
@@ -534,9 +536,9 @@ const server = http
           ? { status: 'not_git' }
           : { status: 'unavailable', runtime: 'claude', reason: 'not_running' },
       )
-    if (req.url === '/api/provider/list') return send(res, 200, [])
-    if (req.url === '/api/credential/list') return send(res, 200, [])
-    if (req.url === '/api/agent/list') return send(res, 200, agents)
+    if (req.url === '/api/modelProvider/list') return send(res, 200, { items: [] })
+    if (req.url === '/api/credential/list') return send(res, 200, { items: [] })
+    if (req.url === '/api/agent/list') return send(res, 200, { items: agents })
     if (req.url === '/api/agent/create') {
       const created = {
         id: params.id,
@@ -567,7 +569,7 @@ const server = http
       agents.push(created)
       return send(res, 200, created)
     }
-    if (req.url === '/api/repo/list') return send(res, 200, repos)
+    if (req.url === '/api/repo/list') return send(res, 200, { items: repos })
     if (req.url === '/api/repo/create') {
       const created = {
         id: params.id,
@@ -600,7 +602,7 @@ const server = http
         ? send(res, 503, { code: 'ComputerOffline', message: 'offline' })
         : send(res, 200, resource)
     }
-    if (req.url === '/api/computer/runtime_info') {
+    if (req.url === '/api/computer/runtimeInfo') {
       if (offline || (ownership && params.computerId === 'computer-b')) {
         return send(res, 503, { code: 'ComputerOffline', message: 'offline' })
       }
@@ -617,9 +619,7 @@ const server = http
         supported: true,
         loggedIn: true,
         account: { email: 'test@example.com' },
-        models: [
-          { value: '', displayName: 'Claude Default', description: 'Runtime default model' },
-        ],
+        items: [{ value: '', displayName: 'Claude Default', description: 'Runtime default model' }],
         emptyMessage: '',
       })
     }

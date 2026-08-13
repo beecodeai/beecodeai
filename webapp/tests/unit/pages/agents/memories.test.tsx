@@ -17,7 +17,7 @@ import { AgentMemories } from '@/pages/agents/memories'
 
 const state = {
   effectiveContext: { capacityChars: 8000, usedChars: 26 },
-  memories: [
+  items: [
     {
       id: 1,
       agentId: 'example',
@@ -123,7 +123,7 @@ describe('AgentMemories', () => {
     list.mockResolvedValue(state)
     restore.mockResolvedValue({
       ...state,
-      memories: state.memories.map((memory) =>
+      items: state.items.map((memory) =>
         memory.id === 3
           ? { ...memory, status: 'active' as const, deletedAt: null, rank: 1 }
           : memory,
@@ -144,14 +144,14 @@ describe('AgentMemories', () => {
   it('adds a Human-managed memory and adopts the returned collection snapshot', async () => {
     list.mockResolvedValue(state)
     const added = {
-      ...state.memories[0],
+      ...state.items[0],
       id: 4,
       content: 'Always verify migrations',
       rank: 1,
     }
     add.mockResolvedValue({
       ...state,
-      memories: [added, ...state.memories],
+      items: [added, ...state.items],
       affectedMemoryIds: [4],
     })
 
@@ -178,7 +178,7 @@ describe('AgentMemories', () => {
     list.mockResolvedValue(state)
     forget.mockResolvedValue({
       ...state,
-      memories: state.memories.map((memory) =>
+      items: state.items.map((memory) =>
         memory.id === 1
           ? { ...memory, status: 'forgotten' as const, deletedAt: 120, rank: null }
           : memory,
@@ -200,7 +200,7 @@ describe('AgentMemories', () => {
   it('collapses unusually long records while keeping the complete text accessible', async () => {
     list.mockResolvedValue({
       ...state,
-      memories: [{ ...state.memories[0], content: 'long memory '.repeat(100) }],
+      items: [{ ...state.items[0], content: 'long memory '.repeat(100) }],
     })
 
     renderPage()

@@ -24,7 +24,7 @@ export const AgentMemoryStateSchema = z.object({
     capacityChars: z.number().int().positive(),
     usedChars: z.number().int().nonnegative(),
   }),
-  memories: z.array(AgentMemoryViewSchema),
+  items: z.array(AgentMemoryViewSchema),
 })
 
 export const AgentMemoryMutationStateSchema = AgentMemoryStateSchema.extend({

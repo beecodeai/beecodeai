@@ -26,7 +26,7 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   await new Promise<void>((r) => server.close(() => r()))
-  await deps.stop()
+  await deps.coordinator.stop()
   db.close()
   rmSync(root, { recursive: true, force: true })
 })

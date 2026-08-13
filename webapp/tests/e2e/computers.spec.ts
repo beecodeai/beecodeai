@@ -43,7 +43,7 @@ test('Computer create, realtime capabilities, rename, offline and delete stay on
     '/api/computer/get',
     '/api/computer/status',
     '/api/computer/resource',
-    '/api/computer/runtime_info',
+    '/api/computer/runtimeInfo',
   ]) {
     expect(recorded.some((request) => request.method === 'POST' && request.path === path)).toBe(
       true,
@@ -52,13 +52,13 @@ test('Computer create, realtime capabilities, rename, offline and delete stay on
   for (const path of [
     '/api/computer/status',
     '/api/computer/resource',
-    '/api/computer/runtime_info',
+    '/api/computer/runtimeInfo',
   ]) {
     expect(recorded.find((request) => request.path === path)?.body.computerId).toBe('computer-1')
   }
   expect(
     businessRequests.every((url) =>
-      /\/api\/(server\/health|computer\/(create|list|get|rename|delete|status|resource|runtime_info))$/.test(
+      /\/api\/(server\/health|computer\/(create|list|get|rename|delete|status|resource|runtimeInfo))$/.test(
         new URL(url).pathname,
       ),
     ),

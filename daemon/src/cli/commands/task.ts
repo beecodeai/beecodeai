@@ -443,7 +443,7 @@ export function registerTaskCommands(program: Command): void {
         }
         const result = await serverApiCall('task/getEvents', params)
         output(result, (data) => {
-          const events = data as Record<string, unknown>[]
+          const events = (data as { items: Record<string, unknown>[] }).items
           if (events.length === 0) {
             console.log('(无事件)')
             return

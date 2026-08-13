@@ -5,7 +5,7 @@ describe('MemoryModule', () => {
   it('uses the human actor and includes forgotten records for Webapp operations', async () => {
     const post = vi.fn().mockResolvedValue({
       effectiveContext: { capacityChars: 8000, usedChars: 0 },
-      memories: [],
+      items: [],
     })
     const memory = new MemoryModule({ post } as never)
 

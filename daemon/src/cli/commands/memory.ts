@@ -5,7 +5,7 @@ import { output, requireAgentId, requireTaskId, serverApiCall, withErrorHandling
 interface MemoryListState {
   affectedMemoryIds?: number[]
   effectiveContext: { capacityChars: number; usedChars: number }
-  memories: Array<{
+  items: Array<{
     id: number
     content: string
     maintainedBy: 'human' | 'agent'
@@ -53,7 +53,7 @@ export function formatMemoryListXml(rawState: unknown): string {
   const lines = [
     `<memory_list capacityChars="${state.effectiveContext.capacityChars}" usedChars="${state.effectiveContext.usedChars}"${affectedAttribute}>`,
   ]
-  for (const memory of state.memories) {
+  for (const memory of state.items) {
     const rank = memory.rank === null ? '' : ` rank="${memory.rank}"`
     lines.push(
       `  <memory id="${memory.id}"${rank} status="${memory.status}" maintainedBy="${memory.maintainedBy}" contentChars="${memory.contentChars}" lastActivatedAt="${memory.lastActivatedAt}">`,

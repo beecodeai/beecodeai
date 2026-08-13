@@ -25,7 +25,7 @@ export interface AgentMemoryState {
     capacityChars: number
     usedChars: number
   }
-  memories: AgentMemoryView[]
+  items: AgentMemoryView[]
 }
 
 export interface AgentMemoryMutationState extends AgentMemoryState {

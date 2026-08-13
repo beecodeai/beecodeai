@@ -22,7 +22,7 @@ import { serverApiCall } from '../../src/cli/shared.js'
 const state = {
   affectedMemoryIds: [2],
   effectiveContext: { capacityChars: 8000, usedChars: 6 },
-  memories: [
+  items: [
     {
       id: 2,
       agentId: 'agent-a',

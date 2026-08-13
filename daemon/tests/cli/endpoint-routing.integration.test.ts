@@ -139,6 +139,7 @@ function responseBody(path: string): unknown {
   if (path === '/api/daemon/runtime/listModels')
     return { supported: true, loggedIn: true, items: [] }
   if (path === '/api/pullRequest/merge') return { outcome: 'merged' }
+  if (path === '/api/task/getEvents') return { items: [] }
   if (path === '/api/task/get') {
     return {
       status: 'open',
