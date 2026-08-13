@@ -5,7 +5,9 @@ import {
 } from '../../src/session-context'
 
 const DEFAULT_CONTEXT: SessionContext = {
+  serverUrl: 'https://server.example.test',
   daemonUrl: 'http://127.0.0.1:9689',
+  sessionId: 'test-session',
   agentId: 'example',
   taskId: 'test-task',
 }

@@ -1,0 +1,54 @@
+import { describe, expect, it, vi } from 'vitest'
+import { buildApp } from '../src/app-builder'
+import { createRouter } from '../src/router-setup'
+import { SessionRegistry } from '../src/session/registry'
+
+function createApp(operations: Parameters<typeof createRouter>[0]['heavyOperations']) {
+  const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+  return buildApp({
+    registry,
+    router: createRouter({ heavyOperations: operations }),
+    pkg: { version: 'v', dependencies: {} },
+  })
+}
+
+describe('Daemon heavy HTTP API', () => {
+  it('serves the exact route and request id with strict structured output', async () => {
+    const start = vi.fn(async () => ({ name: 'build', pid: 4321, status: 'started' as const }))
+    const app = createApp({ start, list: vi.fn(), stop: vi.fn() })
+    const response = await app.request('/api/daemon/heavy/start', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-request-id': 'heavy-r1' },
+      body: JSON.stringify({ name: 'build', argv: ['node', '-e', 'work()'] }),
+    })
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get('x-request-id')).toBe('heavy-r1')
+    expect(await response.json()).toEqual({ name: 'build', pid: 4321, status: 'started' })
+    expect(start).toHaveBeenCalledWith('build', ['node', '-e', 'work()'])
+  })
+
+  it('rejects unknown body fields before touching the cgroup owner', async () => {
+    const start = vi.fn()
+    const app = createApp({ start, list: vi.fn(), stop: vi.fn() })
+    const response = await app.request('/api/daemon/heavy/start', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'build', argv: ['node'], unexpected: true }),
+    })
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({ code: 'InvalidParams' })
+    expect(start).not.toHaveBeenCalled()
+  })
+
+  it('rejects non-POST without touching the cgroup owner', async () => {
+    const list = vi.fn()
+    const app = createApp({ start: vi.fn(), list, stop: vi.fn() })
+    const response = await app.request('/api/daemon/heavy/list')
+
+    expect(response.status).toBe(405)
+    expect(await response.json()).toMatchObject({ code: 'MethodNotAllowed' })
+    expect(list).not.toHaveBeenCalled()
+  })
+})

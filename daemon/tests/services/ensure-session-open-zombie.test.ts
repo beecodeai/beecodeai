@@ -33,6 +33,12 @@ vi.mock('../../src/db/sessions', () => ({
   openSession: vi.fn(),
 }))
 
+vi.mock('../../src/computer/config', () => ({
+  readComputerConfig: vi.fn(async () => ({
+    valid: true,
+    config: { server_url: 'https://server.example.test' },
+  })),
+}))
 vi.mock('../../src/db/database', () => ({ getDatabase: vi.fn(() => ({})) }))
 vi.mock('../../src/db/session-checkpoints', () => ({
   advanceConsumedEventId: vi.fn(),

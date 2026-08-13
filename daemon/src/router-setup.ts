@@ -40,6 +40,7 @@ import {
 import { handleDaemonInfo } from './handlers/daemon'
 import { handleDaemonResource } from './handlers/daemon-resource'
 import { handlePing } from './handlers/heartbeat'
+import { createHeavyHandlers, type HeavyOperations } from './handlers/heavy'
 import {
   handleMemoryAdd,
   handleMemoryEdit,
@@ -65,7 +66,11 @@ import {
   handleRepoList,
   handleRepoUpdate,
 } from './handlers/repo'
-import { handleRuntimeListModels } from './handlers/runtime'
+import { handleRuntimeInfo, handleRuntimeListModels } from './handlers/runtime'
+import {
+  createRuntimeSelfTestHandlers,
+  type RuntimeSelfTestOperations,
+} from './handlers/runtime-self-test'
 import {
   handleRuntimeWorkerAttach,
   handleRuntimeWorkerBootstrap,
@@ -98,13 +103,19 @@ import {
 } from './handlers/task'
 import { handleUsageGenerate } from './handlers/usage'
 import { Methods } from './protocol'
+import { getResourceGuard } from './resources/resource-guard-singleton'
 import { Router } from './router'
+import { createHeavyOperations } from './services/heavy-operations'
+import { createRuntimeSelfTestOperations } from './services/runtime-self-test'
+import { SessionServerClient } from './session-manager/server-client'
 import { createDaemonSessionHandlers } from './session-manager/session-handlers'
 import type { SessionManager } from './session-manager/session-manager'
 
 export interface RouterSetupOptions {
   getComputerConfig?: () => ComputerConfigRead
   sessionManager?: SessionManager
+  heavyOperations?: HeavyOperations
+  runtimeSelfTestOperations?: RuntimeSelfTestOperations
 }
 export function createRouter(options: RouterSetupOptions = {}): Router {
   const router = new Router()
@@ -112,7 +123,6 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
   // daemon
   router.register(Methods.daemon.ping, handlePing)
   router.register(Methods.daemon.info, handleDaemonInfo)
-  router.register(Methods.daemon.resource, handleDaemonResource)
   router.register(
     Methods.daemon.computerHealth,
     createComputerHealthHandler(
@@ -201,11 +211,34 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
   router.register(Methods.session.getContextUsage, handleSessionGetContextUsage)
   router.register(Methods.session.gitStatus, handleSessionGitStatus)
 
-  // runtime
-  router.register(Methods.runtime.listModels, handleRuntimeListModels)
+  const heavyHandlers = createHeavyHandlers(
+    options.heavyOperations ??
+      createHeavyOperations({ heavyRoot: () => getResourceGuard().heavyRootPath }),
+  )
+  router.register(Methods.heavy.start, heavyHandlers.start)
+  router.register(Methods.heavy.list, heavyHandlers.list)
+  router.register(Methods.heavy.stop, heavyHandlers.stop)
 
-  // usage — manual local Claude/Codex report
-  router.register(Methods.usage.generate, handleUsageGenerate)
+  // runtime
+  router.register(Methods.runtime.models, handleRuntimeListModels)
+  router.register(Methods.runtime.resource, handleDaemonResource)
+  router.register(Methods.runtime.runtimeInfo, handleRuntimeInfo)
+  router.register(Methods.runtime.usage, handleUsageGenerate)
+  const selfTestHandlers = createRuntimeSelfTestHandlers(
+    options.runtimeSelfTestOperations ??
+      createRuntimeSelfTestOperations({
+        server: () => {
+          const config = options.getComputerConfig?.()
+          if (!config?.valid) throw new Error('Computer configuration is unavailable')
+          return new SessionServerClient({
+            serverUrl: config.config.server_url,
+            computerId: config.config.computer_id,
+          })
+        },
+      }),
+  )
+  router.register(Methods.runtime.providerSelfTest, selfTestHandlers.provider)
+  router.register(Methods.runtime.agentSelfTest, selfTestHandlers.agent)
 
   // managed runtime Worker → Daemon callbacks
   router.register(Methods.runtimeWorker.attach, handleRuntimeWorkerAttach)

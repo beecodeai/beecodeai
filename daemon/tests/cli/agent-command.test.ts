@@ -4,13 +4,15 @@ vi.mock('../../src/cli/shared.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/cli/shared.js')>()
   return {
     ...actual,
-    apiCall: vi.fn().mockResolvedValue({}),
+    serverApiCall: vi.fn().mockResolvedValue({}),
+    daemonApiCall: vi.fn().mockResolvedValue({}),
+    requireSessionId: vi.fn(() => 'session-a'),
   }
 })
 
 import { Command } from 'commander'
 import { registerAgentCommands } from '../../src/cli/commands/agent.js'
-import { apiCall } from '../../src/cli/shared.js'
+import { daemonApiCall, serverApiCall } from '../../src/cli/shared.js'
 
 async function runAgentCommand(args: string[]): Promise<void> {
   const program = new Command()
@@ -19,12 +21,14 @@ async function runAgentCommand(args: string[]): Promise<void> {
 }
 
 beforeEach(() => {
-  vi.mocked(apiCall).mockReset()
-  vi.mocked(apiCall).mockResolvedValue({})
+  vi.mocked(serverApiCall).mockReset()
+  vi.mocked(serverApiCall).mockResolvedValue({})
+  vi.mocked(daemonApiCall).mockReset()
+  vi.mocked(daemonApiCall).mockResolvedValue({})
 })
 
-describe('agent CLI external runtime params', () => {
-  it('creates an external Agent with runtime_type and delivery script', async () => {
+describe('agent CLI endpoint ownership', () => {
+  it('creates an external Agent only through the Server endpoint', async () => {
     await runAgentCommand([
       'create',
       '--id',
@@ -35,14 +39,15 @@ describe('agent CLI external runtime params', () => {
       'await fetch("https://example.com")',
     ])
 
-    expect(apiCall).toHaveBeenCalledWith('agent/create', {
+    expect(serverApiCall).toHaveBeenCalledWith('agent/create', {
       id: 'external-reviewer',
       runtime_type: 'external',
       message_delivery_script: 'await fetch("https://example.com")',
     })
+    expect(daemonApiCall).not.toHaveBeenCalled()
   })
 
-  it('updates an external Agent delivery script', async () => {
+  it('updates an external Agent only through the Server endpoint', async () => {
     await runAgentCommand([
       'update',
       '--id',
@@ -51,9 +56,20 @@ describe('agent CLI external runtime params', () => {
       'new script',
     ])
 
-    expect(apiCall).toHaveBeenCalledWith('agent/update', {
+    expect(serverApiCall).toHaveBeenCalledWith('agent/update', {
       id: 'external-reviewer',
       message_delivery_script: 'new script',
     })
+    expect(daemonApiCall).not.toHaveBeenCalled()
+  })
+
+  it('runs Agent self-test only through the Daemon endpoint', async () => {
+    vi.mocked(daemonApiCall).mockResolvedValue({ agent_id: 'agent-a', results: [] })
+    await runAgentCommand(['self-test', '--agent-id', 'agent-a'])
+    expect(daemonApiCall).toHaveBeenCalledWith('daemon/runtime/agent-self-test', {
+      session_id: 'session-a',
+      agent_id: 'agent-a',
+    })
+    expect(serverApiCall).not.toHaveBeenCalled()
   })
 })

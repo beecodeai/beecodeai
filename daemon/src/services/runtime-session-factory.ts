@@ -26,6 +26,7 @@ import type { AgentContext } from './system-prompt'
 
 export interface RuntimeSessionCreateOpts {
   registry: SessionRegistry
+  serverUrl: string
   sessionId: string
   agentId: string
   taskId: string
@@ -72,6 +73,7 @@ export async function createRuntimeSession(opts: RuntimeSessionCreateOpts): Prom
     try {
       worker = await createRuntimeWorkerSession({
         registry,
+        serverUrl: opts.serverUrl,
         scope: resourceScope,
         sessionId,
         taskId,

@@ -129,8 +129,7 @@ describe('daemon Session local operations HTTP', () => {
     const { port } = await start({ status: () => 'idle', close }, { deadlineMs: 100 })
     const first = post(port, 'daemon/session/close')
     const second = post(port, 'daemon/session/abandon')
-    await new Promise((resolve) => setTimeout(resolve, 5))
-    expect(close).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(close).toHaveBeenCalledTimes(1))
     release()
     await expect(first).resolves.toMatchObject({ status: 200, body: { status: 'stopped' } })
     await expect(second).resolves.toMatchObject({

@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearTestSessionContext, setTestSessionContext } from '../helpers/session-context'
 
-const { mockApiCall } = vi.hoisted(() => ({
-  mockApiCall: vi.fn(),
+const { mockServerApiCall } = vi.hoisted(() => ({
+  mockServerApiCall: vi.fn(),
 }))
 
 vi.mock('../../src/cli/shared.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/cli/shared.js')>()
-  return { ...actual, apiCall: mockApiCall }
+  return { ...actual, serverApiCall: mockServerApiCall }
 })
 
 import { Command } from 'commander'
@@ -32,8 +32,8 @@ const task = {
 
 describe('task CLI human output', () => {
   beforeEach(() => {
-    mockApiCall.mockReset()
-    mockApiCall.mockResolvedValue(task)
+    mockServerApiCall.mockReset()
+    mockServerApiCall.mockResolvedValue(task)
     vi.spyOn(console, 'log').mockImplementation(() => undefined)
   })
 
@@ -68,7 +68,7 @@ describe('task CLI human output', () => {
   })
 
   it('task list 每个任务一行并显示在岗和待命数量', async () => {
-    mockApiCall.mockResolvedValue([task])
+    mockServerApiCall.mockResolvedValue([task])
 
     const lines = await runTaskCommand(['list'])
 
@@ -80,7 +80,7 @@ describe('task CLI human output', () => {
   })
 
   it('task get 没有成员时在 Agent 表中明确显示无成员', async () => {
-    mockApiCall.mockResolvedValue({
+    mockServerApiCall.mockResolvedValue({
       ...task,
       agent_ids: [],
       paused_agent_ids: [],
@@ -95,7 +95,7 @@ describe('task CLI human output', () => {
   })
 
   it('task get 将角色指向非成员的损坏快照显示为数据异常', async () => {
-    mockApiCall.mockResolvedValue({
+    mockServerApiCall.mockResolvedValue({
       ...task,
       executor_agent_id: 'ghost',
       reviewer_agent_id: 'ghost',

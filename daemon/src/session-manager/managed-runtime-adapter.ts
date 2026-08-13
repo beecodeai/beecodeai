@@ -48,6 +48,7 @@ export interface OpenManagedRuntimeOptions {
   registry: ManagedRuntimeRegistry | SessionRegistry
   createWorker(options: {
     registry: SessionRegistry
+    serverUrl: string
     scope: RuntimeResourceScope
     sessionId: string
     taskId: string
@@ -69,6 +70,7 @@ export interface OpenManagedRuntimeOptions {
     session: RuntimeSessionHandle,
   ): void
   request: EnsureSessionRequest
+  serverUrl: string
   materialization: SessionMaterialization
   workdir: string
   runtimeSessionId: string | null
@@ -130,6 +132,7 @@ export async function openManagedRuntime(
     throwIfAborted(options.signal)
     worker = await options.createWorker({
       registry: options.registry as SessionRegistry,
+      serverUrl: options.serverUrl,
       scope,
       sessionId,
       taskId: options.request.task_id,

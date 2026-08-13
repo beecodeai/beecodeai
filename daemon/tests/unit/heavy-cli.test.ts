@@ -13,46 +13,45 @@ import {
   getHeavyQuotaOfDaemonPercent,
 } from '../../src/env-config'
 import { computeCpuMax, computeMemoryBytes } from '../../src/resources/system-info'
+import { HEAVY_NAME_RE } from '../../src/services/heavy-name'
 
 // ─── name 格式校验 ────────────────────────────────────────────────
 
-const NAME_RE = /^[a-z][a-z0-9_-]{0,62}$/
-
 describe('heavy name 格式校验', () => {
   it('接受合法名称', () => {
-    expect(NAME_RE.test('test-vm')).toBe(true)
-    expect(NAME_RE.test('ubuntu-installer')).toBe(true)
-    expect(NAME_RE.test('dev-postgres')).toBe(true)
-    expect(NAME_RE.test('a')).toBe(true)
-    expect(NAME_RE.test('a'.repeat(63))).toBe(true)
-    expect(NAME_RE.test('build-env-2')).toBe(true)
+    expect(HEAVY_NAME_RE.test('test-vm')).toBe(true)
+    expect(HEAVY_NAME_RE.test('ubuntu-installer')).toBe(true)
+    expect(HEAVY_NAME_RE.test('dev-postgres')).toBe(true)
+    expect(HEAVY_NAME_RE.test('a')).toBe(true)
+    expect(HEAVY_NAME_RE.test('a'.repeat(63))).toBe(true)
+    expect(HEAVY_NAME_RE.test('build-env-2')).toBe(true)
   })
 
   it('拒绝非法名称', () => {
     // 空格
-    expect(NAME_RE.test('test vm')).toBe(false)
+    expect(HEAVY_NAME_RE.test('test vm')).toBe(false)
     // 大写开头
-    expect(NAME_RE.test('Test-VM')).toBe(false)
+    expect(HEAVY_NAME_RE.test('Test-VM')).toBe(false)
     // 非法字符
-    expect(NAME_RE.test('test/vm')).toBe(false)
-    expect(NAME_RE.test('test.vm')).toBe(false)
-    expect(NAME_RE.test('../session-xxx')).toBe(false)
-    expect(NAME_RE.test('/etc/passwd')).toBe(false)
+    expect(HEAVY_NAME_RE.test('test/vm')).toBe(false)
+    expect(HEAVY_NAME_RE.test('test.vm')).toBe(false)
+    expect(HEAVY_NAME_RE.test('../session-xxx')).toBe(false)
+    expect(HEAVY_NAME_RE.test('/etc/passwd')).toBe(false)
     // 空字符串
-    expect(NAME_RE.test('')).toBe(false)
+    expect(HEAVY_NAME_RE.test('')).toBe(false)
     // 超长
-    expect(NAME_RE.test('a'.repeat(64))).toBe(false)
+    expect(HEAVY_NAME_RE.test('a'.repeat(64))).toBe(false)
     // 数字开头
-    expect(NAME_RE.test('2nd-vm')).toBe(false)
+    expect(HEAVY_NAME_RE.test('2nd-vm')).toBe(false)
   })
 
   it('拒绝目录穿越 payload', () => {
-    // 这些在 join() 前被 NAME_RE 拦截
-    expect(NAME_RE.test('../../session-xxx')).toBe(false)
-    expect(NAME_RE.test('..')).toBe(false)
-    expect(NAME_RE.test('../')).toBe(false)
-    expect(NAME_RE.test('test/../vm')).toBe(false)
-    expect(NAME_RE.test('test\\vm')).toBe(false)
+    // 这些在 join() 前被 HEAVY_NAME_RE 拦截
+    expect(HEAVY_NAME_RE.test('../../session-xxx')).toBe(false)
+    expect(HEAVY_NAME_RE.test('..')).toBe(false)
+    expect(HEAVY_NAME_RE.test('../')).toBe(false)
+    expect(HEAVY_NAME_RE.test('test/../vm')).toBe(false)
+    expect(HEAVY_NAME_RE.test('test\\vm')).toBe(false)
   })
 })
 
@@ -103,34 +102,6 @@ describe('heavy 配额计算', () => {
   })
 })
 
-// ─── cgroup 路径解析 ──────────────────────────────────────────────
-
-describe('resolveDelegatedRoot', () => {
-  // 实际解析需要 /proc/self/cgroup 存在（Linux only）
-  // 这里只测正则匹配逻辑
-  const CGROUP_PATTERN = /^0::(.+)\/sessions\/[^/]+$/
-
-  it('解析标准 cgroup v2 行', () => {
-    const line = '0::/system.slice/beecodeai-daemon-v6.service/sessions/abc123'
-    const match = line.match(CGROUP_PATTERN)
-    expect(match).not.toBeNull()
-    expect(match![1]).toBe('/system.slice/beecodeai-daemon-v6.service')
-  })
-
-  it('解析带多个 session 的路径', () => {
-    const line =
-      '0::/system.slice/beecodeai-daemon-v6.service/sessions/658f3e40-7489-4c66-9cbc-e599fbb79aa6'
-    const match = line.match(CGROUP_PATTERN)
-    expect(match).not.toBeNull()
-  })
-
-  it('拒绝不含 session 的路径', () => {
-    expect('0::/system.slice/beecodeai-daemon-v6.service'.match(CGROUP_PATTERN)).toBeNull()
-    expect('0::/init.scope'.match(CGROUP_PATTERN)).toBeNull()
-    expect(''.match(CGROUP_PATTERN)).toBeNull()
-  })
-})
-
 // ─── 内存格式化 ────────────────────────────────────────────────────
 
 describe('内存格式化', () => {
@@ -155,5 +126,3 @@ describe('内存格式化', () => {
     expect(formatMem(0)).toBe('0K')
   })
 })
-
-// 并发安全测试见 heavy-helpers.test.ts（真实 mock cgroup 集成测试）

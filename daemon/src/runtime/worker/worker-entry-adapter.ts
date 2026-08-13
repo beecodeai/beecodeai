@@ -1,5 +1,3 @@
-import { BIN_DIR } from '../../services/exec-utils'
-import { renderGuardWrappers } from '../../services/real-bin'
 import {
   buildSessionEnvironment,
   installSessionEnvironment,
@@ -95,7 +93,7 @@ const WORKER_ADAPTER_DEFINITIONS: Record<ManagedRuntimeType, WorkerAdapterDefini
 /** Dispatches startup after the Worker has received its bootstrap config. */
 export async function loadWorkerSession(
   config: WorkerStartConfig,
-  context: { daemonBaseUrl: string },
+  _context: { daemonBaseUrl: string },
 ): Promise<WorkerLoadResult> {
   const runtimeType: string = config.runtimeType
   if (!isManagedRuntimeType(runtimeType)) {
@@ -110,16 +108,6 @@ export async function loadWorkerSession(
       throw new Error(`providerEnv contains reserved Worker environment key: ${key}`)
     }
   }
-  renderGuardWrappers({
-    pathEnv: process.env.PATH,
-    wrappersDir: config.wrappersDir,
-    cliContext: {
-      executable: `${BIN_DIR}/beecodeai`,
-      daemonBaseUrl: context.daemonBaseUrl,
-      agentId: config.agentId,
-      taskId: config.taskId,
-    },
-  })
   const runtimeEnv = buildSessionEnvironment(process.env, { wrappersDir: config.wrappersDir })
   installSessionEnvironment(process.env, runtimeEnv)
   const warnings: string[] = []

@@ -1,5 +1,5 @@
 import type { Command } from 'commander'
-import { apiCall, output, requireAgentId, requireTaskId, withErrorHandling } from '../shared'
+import { output, requireAgentId, requireTaskId, serverApiCall, withErrorHandling } from '../shared'
 
 function printSnapshot(data: unknown): void {
   const snapshot = data as {
@@ -34,7 +34,7 @@ export function registerPullRequestCommands(program: Command): void {
     .requiredOption('--url <url>', 'PR/MR URL')
     .action(
       withErrorHandling(async (opts: { url: string }) => {
-        const result = await apiCall('pull-request/view', { url: opts.url })
+        const result = await serverApiCall('pull-request/view', { url: opts.url })
         output(result, printSnapshot)
       }),
     )
@@ -45,7 +45,7 @@ export function registerPullRequestCommands(program: Command): void {
     .action(
       withErrorHandling(async (opts: { url: string }) => {
         const taskId = requireTaskId()
-        const result = await apiCall('pull-request/merge', {
+        const result = await serverApiCall('pull-request/merge', {
           task_id: taskId,
           url: opts.url,
           author_id: requireAgentId(),

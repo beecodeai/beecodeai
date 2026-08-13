@@ -8,7 +8,7 @@
  * - deny  → stderr 输出拦截原因，exit 126
  * - guard 自身错误 → stderr 输出诊断，exit 127
  *
- * merge 授权查询走 daemon API（apiCall），task/agent id 来自 session context。
+ * merge 授权查询固定直连中心 Server（serverApiCall），task/agent id 来自 session context。
  * 当前分支解析用真实 git 绝对路径（resolveRealBin），避免命中 wrapper 递归。
  */
 
@@ -17,7 +17,7 @@ import { Command } from 'commander'
 import type { GuardTool } from '../../services/command-guard'
 import { runGuard } from '../../services/command-guard-runner'
 import { resolveRealBin } from '../../services/real-bin'
-import { apiCall, getAgentId, getAuthorTaskId } from '../shared'
+import { getAgentId, getAuthorTaskId, serverApiCall } from '../shared'
 
 const GUARD_TOOLS: ReadonlySet<string> = new Set(['git', 'gh', 'glab', 'mcporter'])
 
@@ -98,7 +98,7 @@ async function fetchPrivilegeAuthorization() {
   const id = getAuthorTaskId()
   if (!id) return null
   try {
-    const task = (await apiCall('task/get', { id })) as {
+    const task = (await serverApiCall('task/get', { id })) as {
       status?: string
       privileged_mode?: boolean
       agent_ids?: string[]

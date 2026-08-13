@@ -162,8 +162,11 @@ export function createSessionComposition(options: SessionCompositionOptions): {
           options.prepareRepository,
         )
         if (signal.aborted) throw new DOMException('Session preparation aborted', 'AbortError')
+        const computerConfig = options.getComputerConfig()
+        if (!computerConfig) throw new Error('Computer configuration is unavailable')
         return openManagedRuntime({
           registry: options.registry,
+          serverUrl: computerConfig.server_url,
           createWorker: options.createWorker ?? createRuntimeWorkerSession,
           createScope: (sessionId) => guard.createScope(sessionId),
           unregisterScope: (sessionId) => guard.unregisterScope(sessionId),

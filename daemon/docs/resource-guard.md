@@ -14,7 +14,7 @@ daemon 通过 Linux cgroup v2 对每个 Agent Session 进行资源隔离（CPU/�
 | **API 可观测** | `daemon/resource` 查看全局 + per-session 资源状态 |
 | **存储保护** | 实时读取普通磁盘容量和 BTRFS Metadata runway；确认 critical 时阻止新增高写入目录 |
 | **前端管理** | 手机端「系统」页查看/手动关闭 session |
-| **heavy workload** | `beecodeai heavy <name> -- <cmd>` 在独立 cgroup 中执行重负载命令，跳过 session 限额 |
+| **heavy workload** | Agent CLI 请求本机 Daemon，由 Daemon 在独立 cgroup 中启动重负载进程，跳过 session 限额 |
 
 ### Heavy Workload
 
@@ -38,6 +38,7 @@ beecodeai heavy stop <name>           # 停止
 - **配额**：占 daemon 配额的 `BEECODEAI_HEAVY_QUOTA_PERCENT`%（默认 80%）
   - 例如 daemon CPU=80% physical, MemoryMax=80% physical → heavy CPU=64% physical, MemoryMax=64% physical
 - **生命周期**：跨 session 存活；**daemon restart 会清理 heavy 进程**（`KillMode=control-group`）
+- **所有权**：CLI 只调用 `/api/daemon/heavy/start|list|stop`，不直接读取或写入 cgroup；Daemon 只把启动出的 child PID 写入 workload，绝不迁移自身 PID
 - **去重**：同名 workload 拒绝重复创建
 
 ### 运行环境要求

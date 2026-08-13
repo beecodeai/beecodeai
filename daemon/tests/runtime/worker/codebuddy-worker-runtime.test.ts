@@ -12,6 +12,7 @@ vi.mock('node:child_process', async (importOriginal) => ({
   ...(await importOriginal<typeof import('node:child_process')>()),
   spawn: mocks.spawn,
 }))
+vi.mock('../../../src/services/real-bin.js', () => ({ renderGuardWrappers: vi.fn() }))
 vi.mock('../../../src/services/task-paths.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/services/task-paths.js')>()),
   taskSessionsDir: () => '/sessions/task-a',
@@ -93,6 +94,7 @@ describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
     })
     try {
       await createRuntimeWorkerSession({
+        serverUrl: 'https://server.example.test',
         registry: {
           failWorkerSession: vi.fn(),
           projectWorkerMessages: vi.fn(),

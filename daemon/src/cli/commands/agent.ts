@@ -13,7 +13,13 @@
 
 import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp } from '../formatter'
-import { apiCall, output, withErrorHandling } from '../shared'
+import {
+  daemonApiCall,
+  output,
+  requireSessionId,
+  serverApiCall,
+  withErrorHandling,
+} from '../shared'
 
 export const AGENT_LIST_COLUMNS = [
   { header: 'ID', key: 'id' },
@@ -41,7 +47,7 @@ export function registerAgentCommands(program: Command): void {
     .description('列出 Agents')
     .action(
       withErrorHandling(async () => {
-        const result = await apiCall('agent/list')
+        const result = await serverApiCall('agent/list')
         output(result, (data) => {
           formatTable(data as Record<string, unknown>[], AGENT_LIST_COLUMNS)
         })
@@ -55,7 +61,7 @@ export function registerAgentCommands(program: Command): void {
     .requiredOption('--id <slug>', 'Agent ID')
     .action(
       withErrorHandling(async (opts: { id: string }) => {
-        const result = await apiCall('agent/get', { id: opts.id })
+        const result = await serverApiCall('agent/get', { id: opts.id })
         output(result, (data) => {
           formatDetail(data as Record<string, unknown>, AGENT_DETAIL_FIELDS)
         })
@@ -96,7 +102,7 @@ export function registerAgentCommands(program: Command): void {
             params.message_delivery_script = opts.messageDeliveryScript
           }
           if (opts.order !== undefined) params.order = parseInt(opts.order, 10)
-          const result = await apiCall('agent/create', params)
+          const result = await serverApiCall('agent/create', params)
           output(result, (data) => {
             formatDetail(data as Record<string, unknown>, AGENT_DETAIL_FIELDS)
           })
@@ -135,7 +141,7 @@ export function registerAgentCommands(program: Command): void {
             params.message_delivery_script = opts.messageDeliveryScript
           }
           if (opts.order !== undefined) params.order = parseInt(opts.order, 10)
-          const result = await apiCall('agent/update', params)
+          const result = await serverApiCall('agent/update', params)
           output(result, (data) => {
             formatDetail(data as Record<string, unknown>, AGENT_DETAIL_FIELDS)
           })
@@ -146,26 +152,33 @@ export function registerAgentCommands(program: Command): void {
   // agent self-test
   agent
     .command('self-test')
-    .description('测试 Agent（向 Agent 发送一条测试消息）')
+    .description('在本机 Daemon 测试 Agent 配置与执行材料')
     .requiredOption('--agent-id <slug>', 'Agent ID')
     .action(
       withErrorHandling(async (opts: { agentId: string }) => {
-        const result = await apiCall('agent/selfTest', { agent_id: opts.agentId })
+        const result = await daemonApiCall('daemon/runtime/agent-self-test', {
+          session_id: requireSessionId(),
+          agent_id: opts.agentId,
+        })
         output(result, (data) => {
-          const d = data as Record<string, unknown>
-          if (d.ok) {
-            console.log(`✅ 自检通过 (${d.duration_ms}ms)`)
-            if (d.agent_comment) {
-              console.log(`回复: ${d.agent_comment}`)
-            }
-          } else {
-            console.log(`❌ 自检失败: ${d.error || '未知错误'}`)
+          const response = data as {
+            agent_id: string
+            results: Array<{
+              protocol: string
+              model: string | null
+              status: 'success' | 'failed' | 'skipped'
+              latency_ms: number
+              reply?: string
+              error?: { code: string; message: string; http_status?: number }
+            }>
           }
-          if (d.session_id) {
-            console.log(`Session: ${d.session_id}`)
-          }
-          if (d.task_id) {
-            console.log(`Task: ${d.task_id}`)
+          console.log(`Agent ${response.agent_id} 本机执行材料自检`)
+          for (const item of response.results) {
+            const target = `${item.protocol} / ${item.model ?? '未指定模型'}`
+            const marker = item.status === 'success' ? '✅' : item.status === 'failed' ? '❌' : '⏭️'
+            console.log(`${target}: ${marker} ${item.status} (${item.latency_ms}ms)`)
+            if (item.reply) console.log(`回复: ${item.reply}`)
+            if (item.error) console.log(`错误: ${item.error.code}: ${item.error.message}`)
           }
         })
       }),

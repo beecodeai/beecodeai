@@ -1,103 +1,67 @@
-/**
- * heavy 子命令 — 管理 heavy workload（不受 session cgroup 限额限制的重负载进程）
- *
- * beecodeai heavy <name> -- <cmd>      启动（同名已存在则拒绝）
- * beecodeai heavy ls                   列出所有
- * beecodeai heavy stop <name>          停止
- */
+/** Agent CLI heavy commands. All cgroup ownership stays in the local Daemon. */
 
 import type { Command } from 'commander'
-import {
-  claimAndOccupyWorkloadDir,
-  getCurrentCgroupPath,
-  getHeavyRoot,
-  listWorkloads,
-  NAME_RE,
-  resolveDelegatedRoot,
-  runInWorkload,
-  stopWorkload,
-} from './heavy-helpers'
+import { HEAVY_NAME_RE } from '../../services/heavy-name'
+import { formatMemBytes } from '../formatter'
+import { daemonApiCall, output, withErrorHandling } from '../shared'
 
 export function registerHeavyCommands(program: Command): void {
-  const heavyCmd = program
-    .command('heavy')
-    .description('管理 heavy workload（不受 session cgroup 限额限制）')
+  const heavy = program.command('heavy').description('管理 heavy workload（由本机 Daemon 执行）')
 
-  // ── heavy <name> -- <cmd> (default) ─────────────────────────────
-  heavyCmd
+  heavy
     .command('start', { isDefault: true })
     .description('启动 heavy workload（默认命令）')
     .argument('<name>', 'workload 名称（1-63 字符，[a-z][a-z0-9_-]*）')
     .allowUnknownOption()
     .allowExcessArguments()
-    .action(async (name: string) => {
-      try {
-        if (!NAME_RE.test(name)) {
-          console.error('名称格式无效：需 1-63 字符，[a-z][a-z0-9_-]*')
-          process.exit(1)
-        }
+    .action(
+      withErrorHandling(async (name: string) => {
+        if (!HEAVY_NAME_RE.test(name))
+          throw new Error('名称格式无效：需 1-63 字符，[a-z][a-z0-9_-]*')
+        const separator = process.argv.indexOf('--')
+        const argv = separator < 0 ? [] : process.argv.slice(separator + 1)
+        if (argv.length === 0)
+          throw new Error('缺少命令：beecodeai heavy <name> -- <cmd> [args...]')
+        const result = await daemonApiCall('daemon/heavy/start', { name, argv })
+        output(result, (data) => {
+          const started = data as { name: string; pid: number }
+          console.log(`heavy workload "${started.name}" 已启动 (PID ${started.pid})`)
+        })
+      }),
+    )
 
-        const dashDashIdx = process.argv.indexOf('--')
-        if (dashDashIdx === -1) {
-          console.error('缺少命令：beecodeai heavy <name> -- <cmd> [args...]')
-          process.exit(1)
-        }
-        const cmdArgs = process.argv.slice(dashDashIdx + 1)
-        if (cmdArgs.length === 0) {
-          console.error('-- 之后缺少要执行的命令')
-          process.exit(1)
-        }
-
-        const delegatedRoot = resolveDelegatedRoot()
-        const heavyRoot = getHeavyRoot(delegatedRoot)
-        const originalCgroupPath = getCurrentCgroupPath()
-
-        const cgroupPath = await claimAndOccupyWorkloadDir(heavyRoot, name)
-        process.exit(await runInWorkload(cgroupPath, originalCgroupPath, cmdArgs))
-      } catch (err) {
-        console.error(`heavy start failed: ${err instanceof Error ? err.message : err}`)
-        process.exit(1)
-      }
-    })
-
-  // ── heavy ls ───────────────────────────────────────────────────
-  heavyCmd
+  heavy
     .command('ls')
     .description('列出所有 heavy workload')
-    .action(async () => {
-      try {
-        const delegatedRoot = resolveDelegatedRoot()
-        const heavyRoot = getHeavyRoot(delegatedRoot)
-        const lines = await listWorkloads(heavyRoot)
-        if (lines.length === 0) {
-          console.log('(无 heavy workload)')
-        } else {
-          for (const line of lines) console.log(line)
-        }
-      } catch (err) {
-        console.error(`heavy ls failed: ${err instanceof Error ? err.message : err}`)
-        process.exit(1)
-      }
-    })
+    .action(
+      withErrorHandling(async () => {
+        const result = await daemonApiCall('daemon/heavy/list')
+        output(result, (data) => {
+          const workloads = (data as { workloads: HeavyWorkload[] }).workloads
+          if (workloads.length === 0) console.log('(无 heavy workload)')
+          for (const workload of workloads) {
+            console.log(
+              `* ${workload.name} — ${workload.alive ? `PID count ${workload.pids_current}` : '已停止'}, 内存 ${formatMemBytes(workload.memory.current_bytes)}`,
+            )
+          }
+        })
+      }),
+    )
 
-  // ── heavy stop <name> ──────────────────────────────────────────
-  heavyCmd
+  heavy
     .command('stop <name>')
     .description('停止 heavy workload')
-    .action(async (name: string) => {
-      try {
-        if (!NAME_RE.test(name)) {
-          console.error('名称格式无效：需 1-63 字符，[a-z][a-z0-9_-]*')
-          process.exit(1)
-        }
+    .action(
+      withErrorHandling(async (name: string) => {
+        const result = await daemonApiCall('daemon/heavy/stop', { name })
+        output(result, () => console.log(`heavy workload "${name}" 已停止`))
+      }),
+    )
+}
 
-        const delegatedRoot = resolveDelegatedRoot()
-        const heavyRoot = getHeavyRoot(delegatedRoot)
-        await stopWorkload(heavyRoot, name)
-        console.log(`heavy workload "${name}" 已停止`)
-      } catch (err) {
-        console.error(`heavy stop failed: ${err instanceof Error ? err.message : err}`)
-        process.exit(1)
-      }
-    })
+interface HeavyWorkload {
+  name: string
+  alive: boolean
+  pids_current: number
+  memory: { current_bytes: number }
 }

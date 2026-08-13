@@ -41,7 +41,7 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
   ctx,
   rawParams,
 ) => {
-  const params = parseInbound('daemon/resource', DaemonResourceParamsSchema, rawParams)
+  const params = parseInbound('daemon/runtime/resource', DaemonResourceParamsSchema, rawParams)
   const resourceGuard = getResourceGuard()
   const resourceMonitor = getResourceMonitor()
   const capabilities = resourceGuard.getCapabilities()

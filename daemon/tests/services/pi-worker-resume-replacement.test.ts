@@ -10,6 +10,12 @@ const mocks = vi.hoisted(() => ({
   broadcastSessionUpdated: vi.fn(),
 }))
 
+vi.mock('../../src/computer/config', () => ({
+  readComputerConfig: vi.fn(async () => ({
+    valid: true,
+    config: { server_url: 'https://server.example.test' },
+  })),
+}))
 vi.mock('../../src/db/database', () => ({ getDatabase: () => ({}) }))
 vi.mock('../../src/db/sessions', () => ({
   getSession: vi.fn((_db, id: string) =>

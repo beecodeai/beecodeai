@@ -16,6 +16,12 @@ vi.mock('../../src/db/sessions.js', () => ({
   closeSession: vi.fn(),
   updateConsumedEventId: vi.fn(),
 }))
+vi.mock('../../src/computer/config', () => ({
+  readComputerConfig: vi.fn(async () => ({
+    valid: true,
+    config: { server_url: 'https://server.example.test' },
+  })),
+}))
 vi.mock('../../src/db/database.js', () => ({ getDatabase: vi.fn(() => ({})) }))
 vi.mock('../../src/db/agents.js', () => ({
   getAgent: vi.fn(() => ({
