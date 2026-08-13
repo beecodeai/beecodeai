@@ -4,22 +4,22 @@
 
 export interface ProjectResponse {
   id: string
-  display_name: string
-  git_url: string
+  displayName: string
+  gitUrl: string
   branch: string
-  created_at: number
-  updated_at: number
+  createdAt: number
+  updatedAt: number
 }
 
 export interface CreateProjectParams {
   id: string
-  display_name?: string
-  git_url?: string
+  displayName?: string
+  gitUrl?: string
   branch?: string
 }
 
 export interface UpdateProjectParams {
-  display_name?: string
-  git_url?: string
+  displayName?: string
+  gitUrl?: string
   branch?: string
 }

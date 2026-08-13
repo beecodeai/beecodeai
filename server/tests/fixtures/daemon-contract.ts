@@ -7,24 +7,24 @@ export interface DaemonContractFixture {
   validResponse: Record<string, unknown>
   invalidResponse: unknown
 }
-const session = { session_id: 'session_a' }
+const session = { sessionId: 'session_a' }
 export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
   {
     method: 'computer/health',
-    validRequest: { computer_id: 'computer_a' },
+    validRequest: { computerId: 'computer_a' },
     invalidRequest: {},
-    validResponse: { ok: true, computer_id: 'computer_a' },
+    validResponse: { ok: true, computerId: 'computer_a' },
     invalidResponse: { ok: 'yes' },
   },
   {
-    method: 'pull-request/view',
+    method: 'pullRequest/view',
     validRequest: { ...session, url: 'https://github.com/a/b/pull/1' },
     invalidRequest: { url: 'https://github.com/a/b/pull/1' },
     validResponse: {},
     invalidResponse: null,
   },
   {
-    method: 'pull-request/merge',
+    method: 'pullRequest/merge',
     validRequest: { ...session, url: 'https://github.com/a/b/pull/1' },
     invalidRequest: { ...session, url: 'https://github.com/a/b/pull/1', privileged: true },
     validResponse: {},
@@ -32,21 +32,21 @@ export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
   },
   {
     method: 'runtime/agent-self-test',
-    validRequest: { agent_id: 'a' },
+    validRequest: { agentId: 'a' },
     invalidRequest: {},
     validResponse: {},
     invalidResponse: null,
   },
   {
-    method: 'runtime/models',
+    method: 'runtime/listModels',
     validRequest: {},
-    invalidRequest: { computer_id: 'client-selected' },
+    invalidRequest: { computerId: 'client-selected' },
     validResponse: {},
     invalidResponse: null,
   },
   {
     method: 'runtime/provider-self-test',
-    validRequest: { provider_id: 'p' },
+    validRequest: { providerId: 'p' },
     invalidRequest: {},
     validResponse: {},
     invalidResponse: null,
@@ -59,7 +59,7 @@ export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
     invalidResponse: null,
   },
   {
-    method: 'runtime/runtime-info',
+    method: 'runtime/runtimeInfo',
     validRequest: {},
     invalidRequest: { cached: true },
     validResponse: {},
@@ -67,7 +67,7 @@ export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
   },
   {
     method: 'runtime/usage',
-    validRequest: { runtime_type: 'claude' },
+    validRequest: { runtimeType: 'claude' },
     invalidRequest: {},
     validResponse: {},
     invalidResponse: null,
@@ -94,7 +94,7 @@ export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
     invalidResponse: null,
   },
   {
-    method: 'session/context-usage',
+    method: 'session/contextUsage',
     validRequest: session,
     invalidRequest: {},
     validResponse: {},
@@ -102,20 +102,20 @@ export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
   },
   {
     method: 'session/ensure',
-    validRequest: { ...session, task_id: 't', agent_id: 'a' },
+    validRequest: { ...session, taskId: 't', agentId: 'a' },
     invalidRequest: session,
-    validResponse: { status: 'accepted', last_status: 'preparing' },
+    validResponse: { status: 'accepted', lastStatus: 'preparing' },
     invalidResponse: {},
   },
   {
-    method: 'session/events-available',
+    method: 'session/eventsAvailable',
     validRequest: session,
     invalidRequest: {},
     validResponse: { status: 'accepted' },
     invalidResponse: {},
   },
   {
-    method: 'session/git-status',
+    method: 'session/gitStatus',
     validRequest: session,
     invalidRequest: {},
     validResponse: {},
@@ -129,16 +129,16 @@ export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
     invalidResponse: {},
   },
   {
-    method: 'session/messages-stream',
-    validRequest: { ...session, after_seq: 0 },
-    invalidRequest: { session_id: 'session_a', after_seq: -1 },
+    method: 'session/messagesStream',
+    validRequest: { ...session, afterSeq: 0 },
+    invalidRequest: { sessionId: 'session_a', afterSeq: -1 },
     validResponse: { stream: 'text/event-stream' },
     invalidResponse: { stream: 'application/json' },
   },
   {
     method: 'session/status',
-    validRequest: { session_ids: ['session_a'] },
-    invalidRequest: { session_id: 'session_a' },
+    validRequest: { sessionIds: ['session_a'] },
+    invalidRequest: { sessionId: 'session_a' },
     validResponse: { sessions: [] },
     invalidResponse: {},
   },

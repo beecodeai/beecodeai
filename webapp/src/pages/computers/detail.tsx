@@ -71,7 +71,7 @@ export function ComputerDetail() {
     state.computers.find((item) => item.id === computerId),
   )
   const [computer, setComputer] = useState<Computer | null>(existing ?? null)
-  const [name, setName] = useState(existing?.display_name ?? '')
+  const [name, setName] = useState(existing?.displayName ?? '')
   const [centralLoading, setCentralLoading] = useState(!existing)
   const [centralError, setCentralError] = useState<string | null>(null)
   const [status, setStatus] = useState<RealtimeResult<ComputerStatus>>(emptyRealtime())
@@ -88,7 +88,7 @@ export function ComputerDetail() {
     try {
       const value = await client.computer.get({ id: computerId })
       setComputer(value)
-      setName(value.display_name)
+      setName(value.displayName)
       return value
     } catch (error) {
       if (isSdkError(error) && error.code === 'ComputerNotFound') {
@@ -108,7 +108,7 @@ export function ComputerDetail() {
     if (!client) return
     setStatus({ value: null, error: null, fetchedAt: null, loading: true })
     try {
-      const value = await client.computer.status({ computer_id: computerId })
+      const value = await client.computer.status({ computerId: computerId })
       setStatus({ value, error: null, fetchedAt: Date.now(), loading: false })
     } catch (error) {
       setStatus({
@@ -126,8 +126,8 @@ export function ComputerDetail() {
     setResource({ value: null, error: null, fetchedAt: null, loading: true })
     try {
       const value = await client.computer.resource({
-        computer_id: computerId,
-        include_btrfs: true,
+        computerId: computerId,
+        includeBtrfs: true,
       })
       setResource({ value, error: null, fetchedAt: Date.now(), loading: false })
     } catch (error) {
@@ -145,7 +145,7 @@ export function ComputerDetail() {
     if (!client) return
     setRuntime({ value: null, error: null, fetchedAt: null, loading: true })
     try {
-      const value = await client.computer.runtime_info({ computer_id: computerId })
+      const value = await client.computer.runtimeInfo({ computerId: computerId })
       setRuntime({ value, error: null, fetchedAt: Date.now(), loading: false })
     } catch (error) {
       setRuntime({
@@ -165,18 +165,18 @@ export function ComputerDetail() {
     let active = true
     void (async () => {
       const central = await loadCentral()
-      if (active && central?.deleted_at === null) await loadRealtime()
+      if (active && central?.deletedAt === null) await loadRealtime()
     })()
     return () => {
       active = false
     }
   }, [loadCentral, loadRealtime])
 
-  const deleted = computer?.deleted_at !== null && computer !== null
+  const deleted = computer?.deletedAt !== null && computer !== null
 
   async function refreshAll() {
     const central = await loadCentral()
-    if (central?.deleted_at === null) await loadRealtime()
+    if (central?.deletedAt === null) await loadRealtime()
   }
 
   async function rename() {
@@ -201,13 +201,13 @@ export function ComputerDetail() {
     try {
       await useComputerStore.getState().deleteComputer(computerId)
       setDeletedCommitted(true)
-      setComputer((value) => (value ? { ...value, deleted_at: Date.now() } : value))
+      setComputer((value) => (value ? { ...value, deletedAt: Date.now() } : value))
     } catch (error) {
       const text = errorMessage(error, '删除失败')
       setMutationError(text)
       if (isSdkError(error) && (error.code === 'OutcomeUnknown' || error.code === 'Timeout')) {
         const actual = await loadCentral()
-        if (actual?.deleted_at !== null) setDeletedCommitted(true)
+        if (actual?.deletedAt !== null) setDeletedCommitted(true)
       }
     }
   }
@@ -238,7 +238,7 @@ export function ComputerDetail() {
   return (
     <PageLayout>
       <PageHeader
-        title={computer.display_name}
+        title={computer.displayName}
         backButton
         rightAction={
           !deleted && (
@@ -375,7 +375,7 @@ function ResourceSnapshot({ resource }: { resource: ComputerResource }) {
   return (
     <div className="-m-4">
       <HealthBanner level={health.level} text={health.text} />
-      <p className="sr-only">活跃会话 {resource.active_session_count}</p>
+      <p className="sr-only">活跃会话 {resource.activeSessionCount}</p>
       <div className="divide-y divide-border">
         <div className="flex items-center gap-3 px-4 py-3">
           <Gauge size={18} className="text-muted-foreground" />
@@ -388,7 +388,7 @@ function ResourceSnapshot({ resource }: { resource: ComputerResource }) {
         <InfoRow
           icon={Cpu}
           label="配额"
-          value={`CPU ${formatCores(resource.guard.limits.cpu_cores)} 核 · 内存 ${formatBytes(resource.guard.limits.memory_high_bytes)}/${formatBytes(resource.guard.limits.memory_max_bytes)}`}
+          value={`CPU ${formatCores(resource.guard.limits.cpuCores)} 核 · 内存 ${formatBytes(resource.guard.limits.memoryHighBytes)}/${formatBytes(resource.guard.limits.memoryMaxBytes)}`}
         />
         <InfoRow
           icon={Server}
@@ -396,7 +396,7 @@ function ResourceSnapshot({ resource }: { resource: ComputerResource }) {
           value={
             resource.disk.status === 'unavailable'
               ? `不可读取：${resource.disk.error}`
-              : `${resource.disk.used_percent}% 已用 · 可用 ${formatBytes(resource.disk.available_bytes)}`
+              : `${resource.disk.usedPercent}% 已用 · 可用 ${formatBytes(resource.disk.availableBytes)}`
           }
         />
         <InfoRow
@@ -414,7 +414,7 @@ function ResourceSnapshot({ resource }: { resource: ComputerResource }) {
           label="CPU 温度"
           value={cpuTemperatureSummary(resource.thermal.sensors)}
         />
-        <InfoRow icon={Layers} label="活跃会话" value={String(resource.active_session_count)} />
+        <InfoRow icon={Layers} label="活跃会话" value={String(resource.activeSessionCount)} />
       </div>
       <ThermalSection sensors={resource.thermal.sensors} />
       <div className="border-t px-4 py-3 text-sm font-medium">会话 · {sessions.length} 个</div>
@@ -423,11 +423,11 @@ function ResourceSnapshot({ resource }: { resource: ComputerResource }) {
       ) : (
         <div className="divide-y border-t">
           {sessions.map((session) => (
-            <div key={session.session_id} className="px-4 py-3 text-sm">
-              <p className="font-medium">{session.task_title ?? session.task_id}</p>
+            <div key={session.sessionId} className="px-4 py-3 text-sm">
+              <p className="font-medium">{session.taskTitle ?? session.taskId}</p>
               <p className="text-xs text-muted-foreground">
-                {session.agent_display_name ?? session.agent_id} · {session.runtime_type} · 内存{' '}
-                {formatBytes(session.memory.current_bytes)}
+                {session.agentDisplayName ?? session.agentId} · {session.runtimeType} · 内存{' '}
+                {formatBytes(session.memory.currentBytes)}
               </p>
             </div>
           ))}
@@ -436,13 +436,13 @@ function ResourceSnapshot({ resource }: { resource: ComputerResource }) {
       {resource.isolation === 'cgroup' && (
         <>
           <div className="border-t px-4 py-3 text-sm font-medium">
-            Heavy 任务 · {resource.heavy_workloads.length} 个
+            Heavy 任务 · {resource.heavyWorkloads.length} 个
           </div>
-          {resource.heavy_workloads.length === 0 ? (
+          {resource.heavyWorkloads.length === 0 ? (
             <p className="px-4 pb-4 text-sm text-muted-foreground">当前没有 Heavy 任务</p>
           ) : (
             <div className="divide-y border-t">
-              {resource.heavy_workloads.map((workload) => (
+              {resource.heavyWorkloads.map((workload) => (
                 <HeavyResourceRow key={workload.name} workload={workload} />
               ))}
             </div>
@@ -454,12 +454,12 @@ function ResourceSnapshot({ resource }: { resource: ComputerResource }) {
 }
 
 function RuntimeSnapshot({ runtime }: { runtime: ComputerRuntimeInfo }) {
-  if (runtime.runtime_infos.length === 0) {
+  if (runtime.items.length === 0) {
     return <p className="text-sm text-muted-foreground">未注册 Runtime</p>
   }
   return (
     <div className="divide-y">
-      {runtime.runtime_infos.map((info) => (
+      {runtime.items.map((info) => (
         <div
           key={info.type}
           className="flex items-center justify-between py-2 first:pt-0 last:pb-0"

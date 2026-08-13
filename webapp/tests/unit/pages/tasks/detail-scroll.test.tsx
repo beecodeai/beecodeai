@@ -129,11 +129,11 @@ function createTask(id: string, description = ''): TaskConfig {
 function createComment(taskId: string, id: number): TaskEvent {
   return {
     id,
-    task_id: taskId,
+    taskId: taskId,
     type: 'comment',
-    author_id: 'boss',
-    author_type: 'human',
-    created_at: id,
+    authorId: 'boss',
+    authorType: 'human',
+    createdAt: id,
     content: `comment ${id}`,
   }
 }
@@ -141,14 +141,14 @@ function createComment(taskId: string, id: number): TaskEvent {
 function createWorkflowActionWithImage(taskId: string, id: number): TaskEvent {
   return {
     id,
-    task_id: taskId,
+    taskId: taskId,
     type: 'workflow_action',
-    workflow_action: 'request-review',
-    old_stage: 'developing',
-    new_stage: 'reviewing',
-    author_id: 'example',
-    author_type: 'agent',
-    created_at: id,
+    workflowAction: 'request-review',
+    oldStage: 'developing',
+    newStage: 'reviewing',
+    authorId: 'example',
+    authorType: 'agent',
+    createdAt: id,
     content: '![成果截图](http://example.com/preview.png)',
   }
 }

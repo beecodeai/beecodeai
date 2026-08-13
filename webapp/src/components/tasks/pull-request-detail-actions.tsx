@@ -7,9 +7,9 @@ import { canonicalLinkUrl } from './pull-request-detail-utils'
 export type PullRequestAction = 'merge' | 'update' | 'fix_ci' | 'resolve_conflict' | 'handle'
 
 export function getPullRequestActions(snapshot: PullRequestSnapshot): PullRequestAction[] {
-  if (snapshot.state !== 'open' || snapshot.merge_state === 'terminal') return []
+  if (snapshot.state !== 'open' || snapshot.mergeState === 'terminal') return []
   const actions: PullRequestAction[] = snapshot.mergeable ? ['merge'] : []
-  for (const condition of snapshot.merge_conditions) {
+  for (const condition of snapshot.mergeConditions) {
     if (condition.action && !actions.includes(condition.action)) actions.push(condition.action)
   }
   return actions
@@ -22,11 +22,11 @@ export function buildPullRequestAgentPrompt(
   executorAgentId: string,
 ): string {
   const mention = `[@${executorAgentId}](mention://agent/${executorAgentId})`
-  const details = snapshot.merge_conditions
+  const details = snapshot.mergeConditions
     .filter((condition) => condition.action === action)
     .map((condition) => condition.text)
     .join('；')
-  const fallback = `平台状态为 ${snapshot.merge_state}`
+  const fallback = `平台状态为 ${snapshot.mergeState}`
   return `${mention} 请处理 ${canonicalLinkUrl(link)}：${details || fallback}。请定位原因、完成处理并更新 PR/MR。`
 }
 

@@ -25,10 +25,10 @@ describe('computer config CLI primitive', () => {
     expect(await getComputerConfigData()).toEqual({
       valid: true,
       config: {
-        computer_id: 'c1',
-        server_url: 'https://server.example.com',
-        listen_port: 9690,
-        advertise_endpoint: 'http://computer.test:9690',
+        computerId: 'c1',
+        serverUrl: 'https://server.example.com',
+        listenPort: 9690,
+        advertiseEndpoint: 'http://computer.test:9690',
       },
     })
   })
@@ -48,7 +48,7 @@ describe('computer config CLI primitive', () => {
     ).rejects.toThrow()
     expect(await getComputerConfigData()).toMatchObject({
       valid: true,
-      config: { computer_id: 'c1' },
+      config: { computerId: 'c1' },
     })
   })
 })

@@ -50,7 +50,7 @@ describe('markdown mentions — PBT', () => {
       fc.property(idArb, (agentId) => {
         const content = `[@${agentId}](mention://agent/${agentId})`
         const result = extractMentions(content)
-        return result.agent_ids.length === 1 && result.agent_ids[0] === agentId
+        return result.agentIds.length === 1 && result.agentIds[0] === agentId
       }),
       { numRuns: 1000 },
     )
@@ -70,7 +70,7 @@ describe('markdown mentions — PBT', () => {
           const after = noise.join('\n\n')
           const content = `${before}\n\n${mentionLink}\n\n${after}`
           const result = extractMentions(content)
-          return result.agent_ids.includes(agentId)
+          return result.agentIds.includes(agentId)
         },
       ),
       { numRuns: 500 },
@@ -85,7 +85,7 @@ describe('markdown mentions — PBT', () => {
         const content = `\`\`\`\n[@${agentId}](mention://agent/${agentId})\n\`\`\``
         const result = extractMentions(content)
         // 代码块中的 mention 不应被提取
-        return result.agent_ids.length === 0
+        return result.agentIds.length === 0
       }),
       { numRuns: 500 },
     )
@@ -97,7 +97,7 @@ describe('markdown mentions — PBT', () => {
       fc.property(idArb, (agentId) => {
         const content = `\`[@${agentId}](mention://agent/${agentId})\``
         const result = extractMentions(content)
-        return result.agent_ids.length === 0
+        return result.agentIds.length === 0
       }),
       { numRuns: 500 },
     )
@@ -147,7 +147,7 @@ describe('markdown mentions — PBT', () => {
           `| [@${agentId}](mention://agent/${agentId}) | [#${taskId}](mention://task/${taskId}) |`,
         ].join('\n')
         const result = extractMentions(content)
-        return result.agent_ids.includes(agentId) && result.task_ids.includes(taskId)
+        return result.agentIds.includes(agentId) && result.task_ids.includes(taskId)
       }),
       { numRuns: 500 },
     )

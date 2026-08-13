@@ -49,7 +49,7 @@ export interface SessionCompositionOptions {
 function configuredClient(options: SessionCompositionOptions): SessionServerClient {
   const config = options.getComputerConfig()
   if (!config) throw new Error('Computer configuration is unavailable')
-  return new SessionServerClient({ serverUrl: config.server_url, computerId: config.computer_id })
+  return new SessionServerClient({ serverUrl: config.serverUrl, computerId: config.computerId })
 }
 
 function assertWithin(root: string, target: string): void {
@@ -60,9 +60,9 @@ function assertWithin(root: string, target: string): void {
 function resolveCleanupWorkdirBinding(
   context: Awaited<ReturnType<SessionServerClient['getExecutionContext']>>,
 ): { referencePath: string; managedRoot?: string } {
-  if (context.repo.repo_type === 'local_path') {
-    if (!context.repo.local_path) throw new Error('Local repository path is unavailable')
-    const root = realpathSync(context.repo.local_path)
+  if (context.repo.repoType === 'local_path') {
+    if (!context.repo.localPath) throw new Error('Local repository path is unavailable')
+    const root = realpathSync(context.repo.localPath)
     const referencePath = realpathSync(resolveSubdir(root, context.repo.subdirectory))
     return { referencePath }
   }
@@ -80,23 +80,23 @@ export async function prepareExecutionWorkdir(
   prepareManagedRoot: typeof prepareWorkdir = prepareWorkdir,
   prepareRepository: typeof prepareWorkdirForAgent = prepareWorkdirForAgent,
 ): Promise<string> {
-  if (context.repo.repo_type === 'local_path') {
-    if (!context.repo.local_path) throw new Error('Local repository path is unavailable')
-    const prepared = prepareLocalPath(context.repo.local_path)
+  if (context.repo.repoType === 'local_path') {
+    if (!context.repo.localPath) throw new Error('Local repository path is unavailable')
+    const prepared = prepareLocalPath(context.repo.localPath)
     if (prepared.error) throw new Error('Local repository path is invalid')
     return resolveSubdir(prepared.workdir, context.repo.subdirectory)
   }
   const expectedRoot = taskWorkdir(context.task.id, context.agent.id)
   const preparedRoot = await prepareManagedRoot(context.agent.id, context.task.id)
   if (preparedRoot !== expectedRoot) throw new Error('Managed workdir root mismatch')
-  if (!context.repo.git_url || !context.repo.branch)
+  if (!context.repo.gitUrl || !context.repo.branch)
     throw new Error('Git repository configuration is incomplete')
   const errors = await prepareRepository(preparedRoot, {
     id: context.repo.id,
-    git_url: context.repo.git_url,
+    gitUrl: context.repo.gitUrl,
     branch: context.repo.branch,
-    allow_init_script: context.repo.allow_init_script,
-    workdir_cache_json: context.repo.workdir_cache_json,
+    allowInitScript: context.repo.allowInitScript,
+    workdirCacheJson: context.repo.workdirCacheJson,
   })
   if (errors.length > 0) throw new Error('Repository preparation failed')
   const managedRoot = realpathSync(preparedRoot)
@@ -109,10 +109,10 @@ export async function prepareExecutionWorkdir(
 
 function resumableRuntimeId(options: SessionCompositionOptions, sessionId: string, taskId: string) {
   const checkpoint = getSessionCheckpoint(options.db, sessionId)
-  if (!checkpoint?.runtime_session_id) return null
+  if (!checkpoint?.runtimeSessionId) return null
   const messageStorePath = join(taskSessionsDir(taskId), `${sessionId}.sqlite`)
   if (existsSync(messageStorePath) && statSync(messageStorePath).isFile())
-    return checkpoint.runtime_session_id
+    return checkpoint.runtimeSessionId
   resetSessionCheckpointForFreshExecution(options.db, sessionId)
   return null
 }
@@ -136,9 +136,9 @@ export function createSessionComposition(options: SessionCompositionOptions): {
   })
   const coordinator = new EventAdmissionCoordinator({
     persistedCursor: (sessionId) =>
-      getOrCreateSessionCheckpoint(options.db, sessionId).last_consumed_event_id,
-    fetchPage: ({ session_id, afterEventId }) =>
-      configuredClient(options).catchUpTaskEvents(session_id, afterEventId, 100),
+      getOrCreateSessionCheckpoint(options.db, sessionId).lastConsumedEventId,
+    fetchPage: ({ sessionId, afterEventId }) =>
+      configuredClient(options).catchUpTaskEvents(sessionId, afterEventId, 100),
     materialize: (sessionId, refs) => attachmentMaterializer.materialize(sessionId, refs),
     uploadsRoot: (sessionId) =>
       join(getBeecodeaiDir(), 'session-event-cache', sessionId, 'uploads'),
@@ -151,7 +151,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
   manager = new SessionManager({
     prepare: createSessionPrepare({
       server,
-      preflight: (request) => resumableRuntimeId(options, request.session_id, request.task_id),
+      preflight: (request) => resumableRuntimeId(options, request.sessionId, request.taskId),
       materialize: options.materialize,
       rollback: options.rollback,
       openRuntime: async (request, materialization, signal, runtimeSessionId) => {
@@ -166,7 +166,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
         if (!computerConfig) throw new Error('Computer configuration is unavailable')
         return openManagedRuntime({
           registry: options.registry,
-          serverUrl: computerConfig.server_url,
+          serverUrl: computerConfig.serverUrl,
           createWorker: options.createWorker ?? createRuntimeWorkerSession,
           createScope: (sessionId) => guard.createScope(sessionId),
           unregisterScope: (sessionId) => guard.unregisterScope(sessionId),
@@ -179,20 +179,20 @@ export function createSessionComposition(options: SessionCompositionOptions): {
                 id: context.task.id,
                 title: context.task.title,
                 description: context.task.description || undefined,
-                workflow_stage: context.task.workflow_stage,
-                privileged_mode: context.task.privileged_mode,
-                is_recurring: context.task.is_recurring,
-                recurrence_rule: context.task.recurrence_rule,
-                executor_agent_id: context.task.executor_agent_id,
-                reviewer_agent_id: context.task.reviewer_agent_id,
-                agent_ids: context.task.agent_ids,
+                workflowStage: context.task.workflowStage,
+                privilegedMode: context.task.privilegedMode,
+                isRecurring: context.task.isRecurring,
+                recurrenceRule: context.task.recurrenceRule,
+                executorAgentId: context.task.executorAgentId,
+                reviewerAgentId: context.task.reviewerAgentId,
+                agentIds: context.task.agentIds,
               },
               isResume: runtimeSessionId !== null,
             }
             startDriver(
               options.registry,
               sessionId,
-              request.agent_id,
+              request.agentId,
               turnQueue,
               firstPromptContext,
               session,
@@ -216,16 +216,16 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     resolveLiveBuffer: (sessionId) => options.registry.getStreamBuffer(sessionId),
     resolveCleanupAssets: async (sessionId, activeRelationship) => {
       const context = await configuredClient(options).getExecutionContext(
-        activeRelationship ?? { session_id: sessionId },
+        activeRelationship ?? { sessionId: sessionId },
       )
       if (activeRelationship) {
         if (
-          context.session.task_id !== activeRelationship.task_id ||
-          context.session.agent_id !== activeRelationship.agent_id
+          context.session.taskId !== activeRelationship.taskId ||
+          context.session.agentId !== activeRelationship.agentId
         )
           throw new Error(`execution context relationship mismatch for session ${sessionId}`)
       }
-      const taskId = context.session.task_id
+      const taskId = context.session.taskId
       const workdir = resolveCleanupWorkdirBinding(context)
       return {
         managedRoot: getBeecodeaiDir(),
@@ -241,24 +241,24 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     messageStoreBusyTimeoutMs: options.messageStoreBusyTimeoutMs,
     resolveWorkdir: async (sessionId, activeRelationship) => {
       const context = await configuredClient(options).getExecutionContext(
-        activeRelationship ?? { session_id: sessionId },
+        activeRelationship ?? { sessionId: sessionId },
       )
       if (
         activeRelationship &&
-        (context.session.task_id !== activeRelationship.task_id ||
-          context.session.agent_id !== activeRelationship.agent_id)
+        (context.session.taskId !== activeRelationship.taskId ||
+          context.session.agentId !== activeRelationship.agentId)
       )
         throw new Error(`execution context relationship mismatch for session ${sessionId}`)
       return resolveCleanupWorkdirBinding(context).referencePath
     },
     resolveGitStatus: async (sessionId, activeRelationship) => {
       const context = await configuredClient(options).getExecutionContext(
-        activeRelationship ?? { session_id: sessionId },
+        activeRelationship ?? { sessionId: sessionId },
       )
       if (
         activeRelationship &&
-        (context.session.task_id !== activeRelationship.task_id ||
-          context.session.agent_id !== activeRelationship.agent_id)
+        (context.session.taskId !== activeRelationship.taskId ||
+          context.session.agentId !== activeRelationship.agentId)
       )
         throw new Error(`execution context relationship mismatch for session ${sessionId}`)
       const binding = resolveCleanupWorkdirBinding(context)
@@ -274,16 +274,16 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     },
     resolveMessageStorePath: async (sessionId, activeRelationship) => {
       const context = await configuredClient(options).getExecutionContext(
-        activeRelationship ?? { session_id: sessionId },
+        activeRelationship ?? { sessionId: sessionId },
       )
       if (activeRelationship) {
         if (
-          context.session.task_id !== activeRelationship.task_id ||
-          context.session.agent_id !== activeRelationship.agent_id
+          context.session.taskId !== activeRelationship.taskId ||
+          context.session.agentId !== activeRelationship.agentId
         )
           throw new Error(`execution context relationship mismatch for session ${sessionId}`)
       }
-      return join(taskSessionsDir(context.session.task_id), `${sessionId}.sqlite`)
+      return join(taskSessionsDir(context.session.taskId), `${sessionId}.sqlite`)
     },
   })
   notifier = new StatusNotifier({

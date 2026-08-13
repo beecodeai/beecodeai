@@ -21,7 +21,7 @@ export interface CliFileInput {
 export interface CliFileSnapshotItem {
   name: string
   content: string
-  content_encoding: CredentialContentEncoding
+  contentEncoding: CredentialContentEncoding
 }
 
 const utf8Decoder = new TextDecoder('utf-8', { fatal: true })
@@ -57,7 +57,7 @@ export function loadCredentialFile(filePath: string): CliFileInput {
  *
  * - deletes 中存在的 name 从结果删除
  * - adds 按 name 替换（存在）或追加（不存在）
- * 返回可提交的完整 files 快照（snake_case wire 结构）。
+ * 返回可提交的完整 files 快照（camelCase wire 结构）。
  */
 export function mergeFileSnapshot(
   existing: CliFileSnapshotItem[],
@@ -67,13 +67,13 @@ export function mergeFileSnapshot(
   const deleteSet = new Set(deletes)
   const result = existing
     .filter((f) => !deleteSet.has(f.name))
-    .map((f) => ({ name: f.name, content: f.content, content_encoding: f.content_encoding }))
+    .map((f) => ({ name: f.name, content: f.content, contentEncoding: f.contentEncoding }))
 
   for (const add of adds) {
     const item: CliFileSnapshotItem = {
       name: add.name,
       content: add.content,
-      content_encoding: add.contentEncoding,
+      contentEncoding: add.contentEncoding,
     }
     const idx = result.findIndex((f) => f.name === add.name)
     if (idx >= 0) result[idx] = item

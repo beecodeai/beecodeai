@@ -2,8 +2,8 @@
  * SystemPrompt 构建模块 — 为 Agent 构建系统提示
  *
  * 使用 SDK 的 systemPrompt.preset.append 选项，在 Claude Code 基础提示后追加：
- * - Agent 身份信息（id、display_name、description）
- * - Repo 信息（id、git_url、branch、description）
+ * - Agent 身份信息（id、displayName、description）
+ * - Repo 信息（id、gitUrl、branch、description）
  * - beecodeai CLI 命令参考
  * - 回复规则
  * - Workflow 流程管理
@@ -14,15 +14,15 @@
 
 /** Execution context materialized by Server for one local Runtime. */
 export interface AgentContext {
-  agent: { id: string; display_name: string; description: string }
+  agent: { id: string; displayName: string; description: string }
   repo: {
     id: string
-    repo_type: string
-    git_url: string | null
+    repoType: string
+    gitUrl: string | null
     branch: string
     description: string | null
     subdirectory: string | null
-    local_path: string | null
+    localPath: string | null
   }
   taskId: string
   agentMemory?: string
@@ -41,12 +41,12 @@ export function buildSystemPrompt(context: AgentContext): string {
 
   // 根据 repo 类型构建代码库信息
   let repoSection: string
-  if (repo.repo_type === 'local_path') {
+  if (repo.repoType === 'local_path') {
     repoSection = `- **Repo ID**: ${repo.id}
 - **Repo 类型**: 固定路径
-- **工作目录**: ${repo.local_path || '(未配置)'}
+- **工作目录**: ${repo.localPath || '(未配置)'}
 ${repoDescLine}`
-  } else if (repo.repo_type === 'test') {
+  } else if (repo.repoType === 'test') {
     repoSection = `- **Repo ID**: ${repo.id}
 - **Repo 类型**: 系统自检
 - **工作目录**: 自检空工作目录（自动创建，跳过 clone/init）
@@ -56,7 +56,7 @@ ${repoDescLine}`
       ? `- **工作子目录**: ${repo.subdirectory}\n- **主工作目录已自动设为**: 仓库根目录下的 \`${repo.subdirectory}/\` 子目录\n`
       : ''
     repoSection = `- **Repo ID**: ${repo.id}
-- **Git URL**: ${repo.git_url || '(未配置)'}
+- **Git URL**: ${repo.gitUrl || '(未配置)'}
 - **默认分支**: ${repo.branch}
 ${repoDescLine}
 ${subdirLine}`
@@ -341,8 +341,8 @@ MDEOF
 - Boss 批准进入 developing 时会附带分工说明，严格按照分工执行
 - **推进到 reviewing 前（作者自查）**：
   - 用 \`beecodeai pr view --url <PR/MR URL>\` 检查 PR/MR 实时状态
-    - \`merge_state=conflict/blocked\` → 推进前解决冲突或阻塞条件，不要带问题进 review
-    - \`merge_state=checking/unknown\` → 等平台状态计算完成后再推进
+    - \`mergeState=conflict/blocked\` → 推进前解决冲突或阻塞条件，不要带问题进 review
+    - \`mergeState=checking/unknown\` → 等平台状态计算完成后再推进
   - 质量自查：本 PR diff 符合"diff 即最终态"——每行新增/改动都是长期维护的代码（无一次性的开发残留），lint 无 warn，无"合并后处理"口头承诺残留
   - 完成边界自查（任一为否则不得推进）：本 PR 改动的因果连带（协议/SDK/客户端/测试/文档/验证/兼容清理/连带数据流）是否都已在本 PR 落地？分解型子任务是否已合回并关闭？有无"疑似/可能/理论风险"未实测定性（影响正确性的必须在当前 PR 实测+修复）？
 - **reviewer 宣布通过前（质量把关）**：确认所有 review 意见已解决——blocking 已修。**作者开子任务、写 follow-up、说"单独验证"都不能解除 blocking**；"不做"仅限与本次改动无因果关系且 Boss 明确接受为后续的事项
@@ -373,7 +373,7 @@ MDEOF
 
 - 当前任务的历史事件和评论已自动提供；直接阅读已投递的事件了解指令和分工，无需调用 \`task events\` 或 \`comment list\` 重复查询
 - 用 \`beecodeai task get --id <task-id> --json\` 了解当前 Workflow、特权状态、agent 分配和关联任务
-- **查看关联任务的讨论**：如果任务有关联任务（related_ids），查看它们的评论了解上下文
+- **查看关联任务的讨论**：如果任务有关联任务（relatedIds），查看它们的评论了解上下文
 - **相关任务的评论和代码文档一样重要**，是关键的上下文信息来源
 
 ### 2. 分析与规划
@@ -431,7 +431,7 @@ MDEOF
 
 你可以在评论中使用以下格式引用资源：
 
-1. 引用 Agent：[@agent_id](mention://agent/agent_id)
+1. 引用 Agent：[@agentId](mention://agent/agentId)
    - 例如：[@agent-a](mention://agent/agent-a) 请查看这个 issue
    - 这会在讨论中提及该 Agent，作为通知/引用
    - **注意**：@ 的实际效果由代码决定（见 comment handler）——
@@ -446,7 +446,7 @@ MDEOF
    - **禁止用 @ 表达社交信息**：感谢、赞同、确认收到（"收到"/"附议"/👍）、客套话——这些不需要 @，直接写在评论正文即可，对方查看任务时会自然看到
    - **写 @ 之前自问**："对方看到这条 @ 后，能明确知道自己需要做什么吗？"——如果不能，就不要 @
 
-2. 引用任务：[#task_id](mention://task/task_id)
+2. 引用任务：[#taskId](mention://task/taskId)
    - 这会创建一个可点击的链接跳转到任务详情
 
 3. \`(你)\` 后缀与 \`<mention-targets>\` 节点
@@ -468,7 +468,7 @@ MDEOF
 
 ### 协作方式
 
-- 在当前任务评论中 @agent_id 请求帮助或讨论
+- 在当前任务评论中 @agentId 请求帮助或讨论
 - 需要分解工作时创建子任务（\`beecodeai task create\`），在子任务里 @ 对应 Agent（系统会在子任务创建它们的新分身）
 - Agent @ 其他 Agent 用于讨论和请求协作；@ 未分配的 Agent 会自动拉其入当前任务（自动分配，见"评论引用规则"）
 - **父子任务协作边界**：代码实现、review 等具体工作在子任务里执行，不要在父任务里 @ Agent 做子任务的活。父任务只做协调——规划、分解、跟踪进度
@@ -495,7 +495,7 @@ ${context.agentMemory || '当前没有可注入的 Effective Memory。'}
 
 ## 你的身份
 
-你是 ${agent.display_name}（ID: ${agent.id}）${descPart}，当前在任务 #${context.taskId} 的 Agent 分身。你的会话历史、临时状态和工作目录只属于当前任务；长期 Memory 属于 Agent，可由新 Session 继承。评论是跨任务沟通通道，你可以去其他任务发评论。
+你是 ${agent.displayName}（ID: ${agent.id}）${descPart}，当前在任务 #${context.taskId} 的 Agent 分身。你的会话历史、临时状态和工作目录只属于当前任务；长期 Memory 属于 Agent，可由新 Session 继承。评论是跨任务沟通通道，你可以去其他任务发评论。
 
 ## 代码库
 

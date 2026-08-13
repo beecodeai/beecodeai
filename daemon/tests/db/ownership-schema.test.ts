@@ -49,8 +49,8 @@ function inspectFixture(): {
           "SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name",
         )
         .all() as Array<{ type: string; name: string; sql: string | null }>,
-      checkpoints: hasTable('session_checkpoints')
-        ? sqlite.prepare('SELECT * FROM session_checkpoints ORDER BY session_id').all()
+      checkpoints: hasTable('sessionCheckpoints')
+        ? sqlite.prepare('SELECT * FROM sessionCheckpoints ORDER BY sessionId').all()
         : [],
       migrations: hasTable('__drizzle_migrations')
         ? sqlite.prepare('SELECT * FROM __drizzle_migrations ORDER BY id').all()
@@ -92,13 +92,13 @@ describe('daemon ownership database allowlist', () => {
       .all()
     expect(objects).toEqual([
       { type: 'table', name: '__drizzle_migrations' },
-      { type: 'table', name: 'session_checkpoints' },
+      { type: 'table', name: 'sessionCheckpoints' },
     ])
-    expect(sqlite.prepare('PRAGMA table_info(session_checkpoints)').all()).toEqual([
-      expect.objectContaining({ name: 'session_id', type: 'TEXT', notnull: 1, pk: 1 }),
-      expect.objectContaining({ name: 'runtime_session_id', type: 'TEXT', notnull: 0, pk: 0 }),
+    expect(sqlite.prepare('PRAGMA table_info(sessionCheckpoints)').all()).toEqual([
+      expect.objectContaining({ name: 'sessionId', type: 'TEXT', notnull: 1, pk: 1 }),
+      expect.objectContaining({ name: 'runtimeSessionId', type: 'TEXT', notnull: 0, pk: 0 }),
       expect.objectContaining({
-        name: 'last_consumed_event_id',
+        name: 'lastConsumedEventId',
         type: 'INTEGER',
         notnull: 1,
         pk: 0,
@@ -140,34 +140,34 @@ describe('daemon ownership database allowlist', () => {
   it.each([
     [
       'missing primary key',
-      'CREATE TABLE session_checkpoints (session_id TEXT NOT NULL, runtime_session_id TEXT, last_consumed_event_id INTEGER DEFAULT 0 NOT NULL CHECK(last_consumed_event_id >= 0))',
+      'CREATE TABLE sessionCheckpoints (sessionId TEXT NOT NULL, runtimeSessionId TEXT, lastConsumedEventId INTEGER DEFAULT 0 NOT NULL CHECK(lastConsumedEventId >= 0))',
     ],
     [
       'non-null runtime id',
-      'CREATE TABLE session_checkpoints (session_id TEXT PRIMARY KEY NOT NULL, runtime_session_id TEXT NOT NULL, last_consumed_event_id INTEGER DEFAULT 0 NOT NULL CHECK(last_consumed_event_id >= 0))',
+      'CREATE TABLE sessionCheckpoints (sessionId TEXT PRIMARY KEY NOT NULL, runtimeSessionId TEXT NOT NULL, lastConsumedEventId INTEGER DEFAULT 0 NOT NULL CHECK(lastConsumedEventId >= 0))',
     ],
     [
       'missing cursor default',
-      'CREATE TABLE session_checkpoints (session_id TEXT PRIMARY KEY NOT NULL, runtime_session_id TEXT, last_consumed_event_id INTEGER NOT NULL CHECK(last_consumed_event_id >= 0))',
+      'CREATE TABLE sessionCheckpoints (sessionId TEXT PRIMARY KEY NOT NULL, runtimeSessionId TEXT, lastConsumedEventId INTEGER NOT NULL CHECK(lastConsumedEventId >= 0))',
     ],
     [
       'missing non-negative check',
-      'CREATE TABLE session_checkpoints (session_id TEXT PRIMARY KEY NOT NULL, runtime_session_id TEXT, last_consumed_event_id INTEGER DEFAULT 0 NOT NULL)',
+      'CREATE TABLE sessionCheckpoints (sessionId TEXT PRIMARY KEY NOT NULL, runtimeSessionId TEXT, lastConsumedEventId INTEGER DEFAULT 0 NOT NULL)',
     ],
     [
       'extra index',
-      'CREATE TABLE session_checkpoints (session_id TEXT PRIMARY KEY NOT NULL, runtime_session_id TEXT, last_consumed_event_id INTEGER DEFAULT 0 NOT NULL CHECK(last_consumed_event_id >= 0)); CREATE INDEX checkpoint_runtime_projection ON session_checkpoints(runtime_session_id)',
+      'CREATE TABLE sessionCheckpoints (sessionId TEXT PRIMARY KEY NOT NULL, runtimeSessionId TEXT, lastConsumedEventId INTEGER DEFAULT 0 NOT NULL CHECK(lastConsumedEventId >= 0)); CREATE INDEX checkpoint_runtime_projection ON sessionCheckpoints(runtimeSessionId)',
     ],
   ])('atomically rejects checkpoint DDL with %s', (_case, ddl) => {
     createFixture((sqlite) => {
       sqlite.exec(
-        `CREATE TABLE __drizzle_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, hash TEXT NOT NULL, created_at INTEGER NOT NULL); INSERT INTO __drizzle_migrations(hash, created_at) VALUES ('old', 99); ${ddl}`,
+        `CREATE TABLE __drizzle_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, hash TEXT NOT NULL, createdAt INTEGER NOT NULL); INSERT INTO __drizzle_migrations(hash, createdAt) VALUES ('old', 99); ${ddl}`,
       )
     })
     const before = inspectFixture()
 
     expect(() => database.getDatabase()).toThrow(
-      /Invalid session_checkpoints|Unknown Daemon database objects/,
+      /Invalid sessionCheckpoints|Unknown Daemon database objects/,
     )
     expect(inspectFixture()).toEqual(before)
   })
@@ -182,8 +182,21 @@ describe('daemon ownership database allowlist', () => {
     expect(inspectFixture()).toEqual(before)
   })
 
-  it('resets only the complete empty BPR 6 migration result and preserves checkpoint rows', () => {
-    const sessionQueries: string[] = []
+  it('resets only the complete empty BPR 6 migration result to the fresh schema', () => {
+    createFixture((sqlite) => applyFrozenBpr6Migrations(sqlite))
+
+    database.getDatabase()
+
+    expect(inspectFixture()).toMatchObject({
+      objects: [
+        expect.objectContaining({ type: 'table', name: '__drizzle_migrations' }),
+        expect.objectContaining({ type: 'table', name: 'sessionCheckpoints' }),
+      ],
+      checkpoints: [],
+    })
+  })
+
+  it('atomically rejects a legacy checkpoint row instead of migrating it', () => {
     createFixture((sqlite) => {
       applyFrozenBpr6Migrations(sqlite)
       sqlite
@@ -192,29 +205,11 @@ describe('daemon ownership database allowlist', () => {
         )
         .run('session-1', 'runtime-1', 7)
     })
-    const originalPrepare = Database.prototype.prepare
-    const prepare = vi.spyOn(Database.prototype, 'prepare').mockImplementation(function (
-      this: Database.Database,
-      sql: string,
-    ) {
-      if (/\bfrom\s+["`[]?sessions\b/i.test(sql)) sessionQueries.push(sql)
-      return originalPrepare.call(this, sql)
-    })
-    try {
-      database.getDatabase()
-    } finally {
-      prepare.mockRestore()
-    }
+    const before = inspectFixture()
 
-    expect(sessionQueries).toEqual(['SELECT EXISTS(SELECT 1 FROM "sessions" LIMIT 1)'])
-    expect(inspectFixture()).toMatchObject({
-      objects: [
-        expect.objectContaining({ type: 'table', name: '__drizzle_migrations' }),
-        expect.objectContaining({ type: 'table', name: 'session_checkpoints' }),
-      ],
-      checkpoints: [
-        { session_id: 'session-1', runtime_session_id: 'runtime-1', last_consumed_event_id: 7 },
-      ],
-    })
+    expect(() => database.getDatabase()).toThrow(
+      /Legacy center tables contain data.*session_checkpoints/,
+    )
+    expect(inspectFixture()).toEqual(before)
   })
 })

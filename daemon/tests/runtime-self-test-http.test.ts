@@ -16,14 +16,14 @@ describe('Daemon Runtime self-test HTTP API', () => {
   it.each([
     [
       '/api/daemon/runtime/provider-self-test',
-      { session_id: 's1', provider_id: 'p1' },
+      { sessionId: 's1', providerId: 'p1' },
       'providerSelfTest',
     ],
-    ['/api/daemon/runtime/agent-self-test', { session_id: 's1', agent_id: 'a1' }, 'agentSelfTest'],
+    ['/api/daemon/runtime/agent-self-test', { sessionId: 's1', agentId: 'a1' }, 'agentSelfTest'],
   ] as const)('serves POST %s with strict identity-only body', async (path, body, owner) => {
     const operations = {
       providerSelfTest: vi.fn(async () => result),
-      agentSelfTest: vi.fn(async () => ({ agent_id: 'a1', ...result })),
+      agentSelfTest: vi.fn(async () => ({ agentId: 'a1', ...result })),
     }
     const response = await createApp(operations).request(path, {
       method: 'POST',
@@ -33,7 +33,7 @@ describe('Daemon Runtime self-test HTTP API', () => {
     expect(response.status).toBe(200)
     expect(response.headers.get('x-request-id')).toBe('self-r1')
     expect(await response.json()).toEqual(
-      owner === 'agentSelfTest' ? { agent_id: 'a1', results: [] } : { results: [] },
+      owner === 'agentSelfTest' ? { agentId: 'a1', results: [] } : { results: [] },
     )
     expect(operations[owner]).toHaveBeenCalledTimes(1)
   })
@@ -45,7 +45,7 @@ describe('Daemon Runtime self-test HTTP API', () => {
       {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ session_id: 's1', provider_id: 'p1', secret: 'forbidden' }),
+        body: JSON.stringify({ sessionId: 's1', providerId: 'p1', secret: 'forbidden' }),
       },
     )
     expect(response.status).toBe(400)
@@ -60,7 +60,7 @@ describe('Daemon Runtime self-test HTTP API', () => {
     }).request('/api/daemon/runtime/provider-self-test', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ session_id: 's1', provider_id: 'p1' }),
+      body: JSON.stringify({ sessionId: 's1', providerId: 'p1' }),
     })
     expect(response.status).toBe(500)
     expect(await response.json()).toMatchObject({ code: 'InternalError' })

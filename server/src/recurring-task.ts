@@ -17,46 +17,46 @@ export function closeTaskAndChainRecurring(
       | undefined
     if (!task) throw new Error('TaskNotFound')
     if (task.status !== 'open') return
-    db.prepare("UPDATE tasks SET status='closed',closed_at=?,updated_at=? WHERE id=?").run(
+    db.prepare("UPDATE tasks SET status='closed',closedAt=?,updatedAt=? WHERE id=?").run(
       at,
       at,
       taskId,
     )
     appendEvent(db, { taskId, type: 'task_closed', payload: {}, author, at })
     planSessionTarget(db, taskId, at, { endReason: 'task_lifecycle' })
-    if (!task.is_recurring) return
+    if (!task.isRecurring) return
     nextId = uuid('task')
     const num = (
       db
-        .prepare('SELECT COALESCE(MAX(num),0)+1 AS n FROM tasks WHERE repo_id=?')
-        .get(task.repo_id) as { n: number }
+        .prepare('SELECT COALESCE(MAX(num),0)+1 AS n FROM tasks WHERE repoId=?')
+        .get(task.repoId) as { n: number }
     ).n
-    db.prepare(`INSERT INTO tasks(id,num,repo_id,title,description,status,agent_ids,paused_agent_ids,related_ids,created_at,updated_at,is_recurring,recurrence_rule,dtstart,recurring_agent_ids,next_run_at,credential_ids,referenced_repo_ids)
+    db.prepare(`INSERT INTO tasks(id,num,repoId,title,description,status,agentIds,pausedAgentIds,relatedIds,createdAt,updatedAt,isRecurring,recurrenceRule,dtstart,recurringAgentIds,nextRunAt,credentialIds,referencedRepoIds)
       VALUES(?,?,?,?,?,'open','[]','[]',?,?,?,?,?,?,?,?,'[]','[]')`).run(
       nextId,
       num,
-      task.repo_id,
+      task.repoId,
       task.title,
       task.description,
       JSON.stringify([taskId]),
       at,
       at,
       1,
-      task.recurrence_rule,
+      task.recurrenceRule,
       task.dtstart,
-      task.recurring_agent_ids,
-      task.next_run_at,
+      task.recurringAgentIds,
+      task.nextRunAt,
     )
     appendEvent(db, {
       taskId: nextId,
       type: 'task_created',
-      payload: { title: task.title, repo_id: task.repo_id },
+      payload: { title: task.title, repoId: task.repoId },
       author: { type: 'system', id: null, taskId: null },
       at: at + 1,
     })
-    const currentLinks = stringArray(task.related_ids)
+    const currentLinks = stringArray(task.relatedIds)
     if (!currentLinks.includes(nextId)) currentLinks.push(nextId)
-    db.prepare('UPDATE tasks SET related_ids=?,updated_at=? WHERE id=?').run(
+    db.prepare('UPDATE tasks SET relatedIds=?,updatedAt=? WHERE id=?').run(
       JSON.stringify(currentLinks),
       at + 2,
       taskId,
@@ -64,14 +64,14 @@ export function closeTaskAndChainRecurring(
     appendEvent(db, {
       taskId,
       type: 'tasks_linked',
-      payload: { related_task_id: nextId },
+      payload: { relatedTaskId: nextId },
       author: { type: 'system', id: null, taskId: null },
       at: at + 2,
     })
     appendEvent(db, {
       taskId: nextId,
       type: 'tasks_linked',
-      payload: { related_task_id: taskId },
+      payload: { relatedTaskId: taskId },
       author: { type: 'system', id: null, taskId: null },
       at: at + 3,
     })

@@ -131,7 +131,7 @@ describe('createClaudeWorkerSession', () => {
     const result = await matcher!.hooks[0](
       {
         hook_event_name: 'PreToolUse',
-        session_id: 'daemon-session',
+        sessionId: 'daemon-session',
         transcript_path: '/tmp/transcript.jsonl',
         cwd: '/workspace/a',
         permission_mode: 'bypassPermissions',

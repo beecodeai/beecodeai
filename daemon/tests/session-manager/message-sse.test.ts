@@ -39,10 +39,10 @@ async function start(storePath: string, buffer?: SessionStreamBuffer, busyTimeou
 }
 
 async function open(port: number, afterSeq = 0, signal?: AbortSignal) {
-  return fetch(`http://127.0.0.1:${port}/api/daemon/session/messages-stream`, {
+  return fetch(`http://127.0.0.1:${port}/api/daemon/session/messagesStream`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
-    body: JSON.stringify({ session_id: 's1', after_seq: afterSeq }),
+    body: JSON.stringify({ sessionId: 's1', afterSeq: afterSeq }),
     signal,
   })
 }
@@ -242,7 +242,7 @@ describe('daemon session message SSE', () => {
     writer.close()
   })
 
-  it('resumes after last_seq without replaying an acknowledged event', async () => {
+  it('resumes after lastSeq without replaying an acknowledged event', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'message-sse-resume-'))
     dirs.push(dir)
     const storePath = join(dir, 's1.sqlite')

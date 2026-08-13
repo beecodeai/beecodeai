@@ -33,20 +33,20 @@ describe('typed daemon client', () => {
       for await (const chunk of req) chunks.push(chunk)
       seen.body = JSON.parse(Buffer.concat(chunks).toString())
       res.setHeader('content-type', 'application/json')
-      res.end(JSON.stringify({ status: 'accepted', last_status: 'preparing' }))
+      res.end(JSON.stringify({ status: 'accepted', lastStatus: 'preparing' }))
     })
     const result = await new DaemonClient({ timeoutMs: 100 }).ensure(
       endpoint,
       {
-        session_id: 's1',
-        task_id: 't1',
-        agent_id: 'a1',
+        sessionId: 's1',
+        taskId: 't1',
+        agentId: 'a1',
       },
       'rid',
     )
     expect(seen).toEqual({
       url: '/api/daemon/session/ensure',
-      body: { session_id: 's1', task_id: 't1', agent_id: 'a1' },
+      body: { sessionId: 's1', taskId: 't1', agentId: 'a1' },
     })
     expect(result.status).toBe('accepted')
   })
@@ -70,20 +70,20 @@ describe('session target planner', () => {
     const db = openDatabase(join(root, 'db.sqlite')).sqlite
     db.exec(`
       INSERT INTO computers VALUES('c1','C',NULL,NULL,1,1);
-      INSERT INTO repos(id,repo_type,git_url,created_at,updated_at) VALUES('r1','git','x',1,1);
-      INSERT INTO agents(id,computer_id,runtime_type,created_at,updated_at) VALUES('a1','c1','claude',1,1);
-      INSERT INTO tasks(id,num,repo_id,title,description,status,agent_ids,created_at,updated_at) VALUES('t1',1,'r1','T','','open','["a1"]',1,1);
+      INSERT INTO repos(id,repoType,gitUrl,createdAt,updatedAt) VALUES('r1','git','x',1,1);
+      INSERT INTO agents(id,computerId,runtimeType,createdAt,updatedAt) VALUES('a1','c1','claude',1,1);
+      INSERT INTO tasks(id,num,repoId,title,description,status,agentIds,createdAt,updatedAt) VALUES('t1',1,'r1','T','','open','["a1"]',1,1);
     `)
     const first = planSessionTarget(db, 't1', 10)
     expect(first.ensure).toHaveLength(1)
-    db.prepare("UPDATE tasks SET status='closed',closed_at=20 WHERE id='t1'").run()
+    db.prepare("UPDATE tasks SET status='closed',closedAt=20 WHERE id='t1'").run()
     planSessionTarget(db, 't1', 20, { endReason: 'task_lifecycle' })
-    db.prepare("UPDATE tasks SET status='open',closed_at=NULL WHERE id='t1'").run()
+    db.prepare("UPDATE tasks SET status='open',closedAt=NULL WHERE id='t1'").run()
     const second = planSessionTarget(db, 't1', 30)
-    expect(second.ensure[0]?.session_id).not.toBe(first.ensure[0]?.session_id)
+    expect(second.ensure[0]?.sessionId).not.toBe(first.ensure[0]?.sessionId)
     expect(
       db
-        .prepare("SELECT count(*) n FROM sessions WHERE task_id='t1' AND desired_state='active'")
+        .prepare("SELECT count(*) n FROM sessions WHERE taskId='t1' AND desiredState='active'")
         .get(),
     ).toEqual({ n: 1 })
   })
@@ -100,10 +100,10 @@ function coordinatorFixture(): CoordinatorFixture {
   const db = openDatabase(join(root, 'db.sqlite')).sqlite
   db.exec(`
     INSERT INTO computers VALUES('c1','C','http://daemon.test',NULL,1,1);
-    INSERT INTO repos(id,repo_type,git_url,created_at,updated_at) VALUES('r1','git','x',1,1);
-    INSERT INTO agents(id,computer_id,runtime_type,created_at,updated_at) VALUES('a1','c1','claude',1,1);
-    INSERT INTO tasks(id,num,repo_id,title,description,status,agent_ids,created_at,updated_at) VALUES('t1',1,'r1','T','','open','["a1"]',1,1);
-    INSERT INTO sessions(id,task_id,agent_id,computer_id,desired_state,created_at,updated_at) VALUES('s1','t1','a1','c1','active',1,1);
+    INSERT INTO repos(id,repoType,gitUrl,createdAt,updatedAt) VALUES('r1','git','x',1,1);
+    INSERT INTO agents(id,computerId,runtimeType,createdAt,updatedAt) VALUES('a1','c1','claude',1,1);
+    INSERT INTO tasks(id,num,repoId,title,description,status,agentIds,createdAt,updatedAt) VALUES('t1',1,'r1','T','','open','["a1"]',1,1);
+    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s1','t1','a1','c1','active',1,1);
   `)
   return { db, sessionId: 's1', computerId: 'c1' }
 }
@@ -157,7 +157,7 @@ describe('session coordinator reconciliation', () => {
         const path = new URL(String(input)).pathname
         return Response.json(
           path.endsWith('/ensure')
-            ? { status: 'accepted', last_status: 'preparing' }
+            ? { status: 'accepted', lastStatus: 'preparing' }
             : { status: 'accepted' },
         )
       }) as typeof fetch,
@@ -166,7 +166,7 @@ describe('session coordinator reconciliation', () => {
     coordinator.startup()
     await until(() => paths.length >= 1)
     online = true
-    await until(() => paths.includes('/api/daemon/session/events-available'))
+    await until(() => paths.includes('/api/daemon/session/eventsAvailable'))
     const settled = paths.length
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(paths).toHaveLength(settled)
@@ -185,7 +185,7 @@ describe('session coordinator reconciliation', () => {
         paths.push(path)
         if (path.endsWith('/ensure')) {
           await blocked
-          return Response.json({ status: 'accepted', last_status: 'preparing' })
+          return Response.json({ status: 'accepted', lastStatus: 'preparing' })
         }
         return Response.json(
           path.endsWith('/stop') ? { status: 'stopped' } : { status: 'accepted' },
@@ -196,7 +196,7 @@ describe('session coordinator reconciliation', () => {
     coordinator.enqueueSession(sessionId)
     await until(() => paths.includes('/api/daemon/session/ensure'))
     db.prepare(
-      "UPDATE sessions SET desired_state='ended',desired_reason='close',desired_ended_at=2 WHERE id=?",
+      "UPDATE sessions SET desiredState='ended',desiredReason='close',desiredEndedAt=2 WHERE id=?",
     ).run(sessionId)
     coordinator.enqueueSession(sessionId)
     expect(paths).toEqual(['/api/daemon/session/ensure'])
@@ -204,7 +204,7 @@ describe('session coordinator reconciliation', () => {
     await until(() => paths.includes('/api/daemon/session/stop'))
     expect(paths).toEqual([
       '/api/daemon/session/ensure',
-      '/api/daemon/session/events-available',
+      '/api/daemon/session/eventsAvailable',
       '/api/daemon/session/stop',
     ])
     await coordinator.stop()
@@ -220,7 +220,7 @@ describe('session coordinator reconciliation', () => {
         if (path.endsWith('/ensure') && ++ensureCalls === 1) throw new Error('response lost')
         return Response.json(
           path.endsWith('/ensure')
-            ? { status: 'already_exists', last_status: 'idle' }
+            ? { status: 'already_exists', lastStatus: 'idle' }
             : { status: 'accepted' },
         )
       }) as typeof fetch,
@@ -247,10 +247,10 @@ describe('session coordinator reconciliation', () => {
           const path = new URL(String(input)).pathname
           calls.push(path)
           if (calls.length === 1 || calls.length === 4) throw new Error('offline')
-          if (path.endsWith('/events-available')) await eventsBlocked
+          if (path.endsWith('/eventsAvailable')) await eventsBlocked
           return Response.json(
             path.endsWith('/ensure')
-              ? { status: 'accepted', last_status: 'preparing' }
+              ? { status: 'accepted', lastStatus: 'preparing' }
               : { status: 'accepted' },
           )
         }) as typeof fetch,
@@ -265,7 +265,7 @@ describe('session coordinator reconciliation', () => {
       expect(calls).toEqual([
         '/api/daemon/session/ensure',
         '/api/daemon/session/ensure',
-        '/api/daemon/session/events-available',
+        '/api/daemon/session/eventsAvailable',
       ])
       coordinator.enqueueSession(sessionId)
       releaseEvents()
@@ -284,7 +284,7 @@ describe('session coordinator reconciliation', () => {
   it('does not rebuild deleted-computer stop work after restart', async () => {
     const { db, computerId } = coordinatorFixture()
     db.exec(
-      "UPDATE sessions SET desired_state='ended',desired_reason='computer_deleted',desired_ended_at=2; UPDATE computers SET deleted_at=2",
+      "UPDATE sessions SET desiredState='ended',desiredReason='computer_deleted',desiredEndedAt=2; UPDATE computers SET deletedAt=2",
     )
     let calls = 0
     const client = new DaemonClient({

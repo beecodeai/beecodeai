@@ -44,19 +44,19 @@ export class EventAdmissionCoordinator {
   }
 
   wake(request: EnsureSessionRequest): void {
-    let lane = this.lanes.get(request.session_id)
+    let lane = this.lanes.get(request.sessionId)
     if (!lane) {
       lane = new EventCatchUpLane<TaskEvent>({
-        sessionId: request.session_id,
-        taskId: request.task_id,
-        persistedCursor: () => this.options.persistedCursor(request.session_id),
+        sessionId: request.sessionId,
+        taskId: request.taskId,
+        persistedCursor: () => this.options.persistedCursor(request.sessionId),
         fetchPage: (afterEventId) => this.options.fetchPage({ ...request, afterEventId }),
         admitBatch: async (events, isCurrent) => {
           const refs = attachmentRefs(events)
-          const materialized = await this.options.materialize(request.session_id, refs)
+          const materialized = await this.options.materialize(request.sessionId, refs)
           if (!isCurrent()) return
           const expectedRefs = new Set(refs)
-          const uploadsRoot = resolve(this.options.uploadsRoot(request.session_id))
+          const uploadsRoot = resolve(this.options.uploadsRoot(request.sessionId))
           const attachmentPaths: Record<string, string> = {}
           for (const item of materialized) {
             if (!expectedRefs.has(item.ref) || attachmentPaths[item.ref])
@@ -75,20 +75,20 @@ export class EventAdmissionCoordinator {
           }
           if (Object.keys(attachmentPaths).length !== expectedRefs.size)
             throw new Error('Attachment path mapping is incomplete')
-          const queue = this.options.queueForSession(request.session_id)
-          if (!queue) throw new Error(`Session ${request.session_id} TurnQueue is unavailable`)
+          const queue = this.options.queueForSession(request.sessionId)
+          if (!queue) throw new Error(`Session ${request.sessionId} TurnQueue is unavailable`)
           queue.pushBatch(
             events.map(
               (event) =>
                 ({ kind: 'task-event', event, source: 'history', attachmentPaths }) as const,
             ),
           )
-          this.options.onAdmitted?.(request.session_id, events)
+          this.options.onAdmitted?.(request.sessionId, events)
         },
         sleep: this.options.sleep,
-        onError: (error) => this.options.onError?.(request.session_id, error),
+        onError: (error) => this.options.onError?.(request.sessionId, error),
       })
-      this.lanes.set(request.session_id, lane)
+      this.lanes.set(request.sessionId, lane)
     }
     lane.wake()
   }

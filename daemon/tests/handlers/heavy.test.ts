@@ -32,18 +32,18 @@ describe('Daemon heavy handlers', () => {
     const workload = {
       name: 'build',
       alive: true,
-      pids_current: 1,
-      pids_max: 10,
-      cpu: { cores: 0.5, throttle_ratio: 0 },
-      memory: { current_bytes: 42, peak_bytes: 64, max_bytes: 1_000, oom_killed: false },
-      io: { read_bps: 1, write_bps: 2 },
+      pidsCurrent: 1,
+      pidsMax: 10,
+      cpu: { cores: 0.5, throttleRatio: 0 },
+      memory: { currentBytes: 42, peakBytes: 64, maxBytes: 1_000, oomKilled: false },
+      io: { readBps: 1, writeBps: 2 },
     }
     const list = vi.fn(async () => [workload])
     const stop = vi.fn(async () => undefined)
     const handlers = createHeavyHandlers({ start: vi.fn(), list, stop })
 
     await expect(handlers.list(ctx, {})).resolves.toEqual({
-      workloads: [workload],
+      items: [workload],
     })
     await expect(handlers.stop(ctx, { name: 'build' })).resolves.toEqual({
       name: 'build',

@@ -22,20 +22,20 @@ beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'transient-proxy-'))
   calls.length = 0
   daemonHandler = (path) => {
-    if (path === '/api/daemon/computer/health') return { body: { ok: true, computer_id: 'c1' } }
-    if (path === '/api/daemon/runtime/models')
+    if (path === '/api/daemon/computer/health') return { body: { ok: true, computerId: 'c1' } }
+    if (path === '/api/daemon/runtime/listModels')
       return {
         body: {
           supported: true,
           loggedIn: true,
           account: { email: 'a@example.test' },
-          models: [{ value: '', displayName: 'Default', description: 'Default model' }],
+          items: [{ value: '', displayName: 'Default', description: 'Default model' }],
           emptyMessage: '',
         },
       }
     if (path === '/api/daemon/session/interrupt') return { body: { interrupted: true } }
-    if (path === '/api/daemon/session/git-status') return { body: { status: 'not_git' } }
-    if (path === '/api/daemon/session/context-usage')
+    if (path === '/api/daemon/session/gitStatus') return { body: { status: 'not_git' } }
+    if (path === '/api/daemon/session/contextUsage')
       return {
         body: {
           status: 'unavailable',
@@ -45,25 +45,24 @@ beforeEach(async () => {
         },
       }
     if (path === '/api/daemon/runtime/provider-self-test') return { body: { results: [] } }
-    if (path === '/api/daemon/runtime/agent-self-test')
-      return { body: { ok: true, duration_ms: 1 } }
+    if (path === '/api/daemon/runtime/agent-self-test') return { body: { ok: true, durationMs: 1 } }
     if (path === '/api/daemon/runtime/usage')
       return {
         body: {
-          generated_at: 1,
-          duration_ms: 1,
+          generatedAt: 1,
+          durationMs: 1,
           since: '2026-01-01',
           until: '2026-01-02',
           timezone: 'UTC',
-          ccusage_version: '1',
+          ccusageVersion: '1',
           sources: [],
-          task_usage: [],
+          taskUsage: [],
           attribution: {
-            matched_sessions: 0,
-            total_sessions: 0,
-            matched_tokens: 0,
-            total_session_tokens: 0,
-            session_token_coverage: null,
+            matchedSessions: 0,
+            totalSessions: 0,
+            matchedTokens: 0,
+            totalSessionTokens: 0,
+            sessionTokenCoverage: null,
           },
         },
       }
@@ -85,12 +84,12 @@ beforeEach(async () => {
 
   db = openDatabase(join(root, 'server.db'))
   db.sqlite.exec(`
-    INSERT INTO computers(id,display_name,daemon_endpoint,created_at,updated_at) VALUES('c1','C1','${daemonBase}',1,1),('c2','C2',NULL,1,1);
-    INSERT INTO model_providers(id,created_at,updated_at) VALUES('p1',1,1);
-    INSERT INTO agents(id,computer_id,provider_id,runtime_type,created_at,updated_at) VALUES('a1','c1','p1','claude',1,1);
-    INSERT INTO repos(id,repo_type,git_url,created_at,updated_at) VALUES('r1','git','https://github.com/acme/repo.git',1,1);
-    INSERT INTO tasks(id,num,repo_id,title,status,agent_ids,executor_agent_id,created_at,updated_at) VALUES('t1',1,'r1','T','open','["a1"]','a1',1,1);
-    INSERT INTO sessions(id,task_id,agent_id,computer_id,desired_state,created_at,updated_at) VALUES('s1','t1','a1','c1','active',1,1);
+    INSERT INTO computers(id,displayName,daemonEndpoint,createdAt,updatedAt) VALUES('c1','C1','${daemonBase}',1,1),('c2','C2',NULL,1,1);
+    INSERT INTO modelProviders(id,createdAt,updatedAt) VALUES('p1',1,1);
+    INSERT INTO agents(id,computerId,providerId,runtimeType,createdAt,updatedAt) VALUES('a1','c1','p1','claude',1,1);
+    INSERT INTO repos(id,repoType,gitUrl,createdAt,updatedAt) VALUES('r1','git','https://github.com/acme/repo.git',1,1);
+    INSERT INTO tasks(id,num,repoId,title,status,agentIds,executorAgentId,createdAt,updatedAt) VALUES('t1',1,'r1','T','open','["a1"]','a1',1,1);
+    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s1','t1','a1','c1','active',1,1);
   `)
   const app = buildApp({
     deps: createServerDependencies(db, { publicUrl: 'https://center.test', daemonTimeoutMs: 500 }),
@@ -121,44 +120,39 @@ async function rpc(method: string, params: unknown, requestId = 'request-1') {
 it('validates canonical relations then routes transient calls with exact bodies and no persistence', async () => {
   const before = db.sqlite.serialize()
   const cases = [
+    ['computer/status', { computerId: 'c1' }, '/api/daemon/computer/health', { computerId: 'c1' }],
     [
-      'computer/status',
-      { computer_id: 'c1' },
-      '/api/daemon/computer/health',
-      { computer_id: 'c1' },
+      'runtime/listModels',
+      { computerId: 'c1' },
+      '/api/daemon/runtime/listModels',
+      { computerId: 'c1' },
     ],
-    ['runtime/models', { computer_id: 'c1' }, '/api/daemon/runtime/models', { computer_id: 'c1' }],
     [
       'session/interrupt',
-      { session_id: 's1' },
+      { sessionId: 's1' },
       '/api/daemon/session/interrupt',
-      { session_id: 's1' },
+      { sessionId: 's1' },
     ],
     [
-      'session/git-status',
-      { session_id: 's1' },
-      '/api/daemon/session/git-status',
-      { session_id: 's1' },
+      'session/gitStatus',
+      { sessionId: 's1' },
+      '/api/daemon/session/gitStatus',
+      { sessionId: 's1' },
     ],
     [
-      'session/context-usage',
-      { session_id: 's1' },
-      '/api/daemon/session/context-usage',
-      { session_id: 's1' },
+      'session/contextUsage',
+      { sessionId: 's1' },
+      '/api/daemon/session/contextUsage',
+      { sessionId: 's1' },
     ],
     [
-      'provider/self-test',
-      { provider_id: 'p1', computer_id: 'c1' },
+      'modelProvider/selfTest',
+      { providerId: 'p1', computerId: 'c1' },
       '/api/daemon/runtime/provider-self-test',
-      { provider_id: 'p1' },
+      { providerId: 'p1' },
     ],
-    [
-      'agent/self-test',
-      { agent_id: 'a1' },
-      '/api/daemon/runtime/agent-self-test',
-      { agent_id: 'a1' },
-    ],
-    ['usage/generate', { computer_id: 'c1', days: 7 }, '/api/daemon/runtime/usage', { days: 7 }],
+    ['agent/selfTest', { agentId: 'a1' }, '/api/daemon/runtime/agent-self-test', { agentId: 'a1' }],
+    ['usage/generate', { computerId: 'c1', days: 7 }, '/api/daemon/runtime/usage', { days: 7 }],
   ] as const
   for (const [method, params, path, body] of cases) {
     const result = await rpc(method, params)
@@ -169,15 +163,15 @@ it('validates canonical relations then routes transient calls with exact bodies 
 })
 
 it('rejects unknown input, missing relations, deleted/offline computers before any daemon call', async () => {
-  expect((await rpc('session/git-status', { session_id: 'missing' })).body.code).toBe(
+  expect((await rpc('session/gitStatus', { sessionId: 'missing' })).body.code).toBe(
     'SessionNotFound',
   )
-  expect((await rpc('runtime/models', { computer_id: 'c2' })).body.code).toBe('ComputerOffline')
+  expect((await rpc('runtime/listModels', { computerId: 'c2' })).body.code).toBe('ComputerOffline')
   expect(
-    (await rpc('provider/self-test', { provider_id: 'missing', computer_id: 'c1' })).body.code,
+    (await rpc('modelProvider/selfTest', { providerId: 'missing', computerId: 'c1' })).body.code,
   ).toBe('ObjectNotFound')
-  expect((await rpc('agent/self-test', { agent_id: 'missing' })).body.code).toBe('ObjectNotFound')
-  expect((await rpc('session/interrupt', { session_id: 's1', computer_id: 'c2' })).body.code).toBe(
+  expect((await rpc('agent/selfTest', { agentId: 'missing' })).body.code).toBe('ObjectNotFound')
+  expect((await rpc('session/interrupt', { sessionId: 's1', computerId: 'c2' })).body.code).toBe(
     'InvalidParams',
   )
   expect(calls).toHaveLength(0)
@@ -185,7 +179,7 @@ it('rejects unknown input, missing relations, deleted/offline computers before a
 
 it('maps malformed daemon success to 502 and timeout to OutcomeUnknown without retry', async () => {
   daemonHandler = () => ({ body: { supported: true, unexpected: true } })
-  const malformed = await rpc('runtime/models', { computer_id: 'c1' })
+  const malformed = await rpc('runtime/listModels', { computerId: 'c1' })
   expect(malformed.response.status).toBe(502)
   expect(malformed.body.code).toBe('InvalidDaemonResponse')
   expect(calls).toHaveLength(1)
@@ -194,11 +188,61 @@ it('maps malformed daemon success to 502 and timeout to OutcomeUnknown without r
     const until = Date.now() + 600
     while (Date.now() < until) {}
     return {
-      body: { supported: false, loggedIn: false, account: null, models: [], emptyMessage: '' },
+      body: { supported: false, loggedIn: false, account: null, items: [], emptyMessage: '' },
     }
   }
-  const timeout = await rpc('runtime/models', { computer_id: 'c1' })
+  const timeout = await rpc('runtime/listModels', { computerId: 'c1' })
   expect(timeout.response.status).toBe(504)
   expect(timeout.body.code).toBe('OutcomeUnknown')
   expect(calls).toHaveLength(2)
+})
+
+it('proxies camelCase resource and runtimeInfo responses without schema rejection', async () => {
+  daemonHandler = (path) => {
+    if (path === '/api/daemon/runtime/runtimeInfo')
+      return {
+        body: {
+          items: [
+            {
+              type: 'claude',
+              name: 'Claude Code',
+              supportsBuiltinModels: true,
+              registered: true,
+            },
+          ],
+        },
+      }
+    if (path === '/api/daemon/runtime/resource')
+      return {
+        body: {
+          isolation: 'noop',
+          fallbackReason: 'not-delegated',
+          guard: {
+            psi: { memory: 'warning', io: 'ok' },
+            limits: { cpuCores: 1, memoryHighBytes: 2, memoryMaxBytes: 3 },
+          },
+          disk: { status: 'unavailable', path: '', error: 'unavailable' },
+          btrfs: {
+            health: { status: 'unavailable', path: '', error: 'unavailable' },
+            subvolumes: { status: 'unavailable', error: 'unavailable' },
+          },
+          thermal: { sensors: [] },
+          activeSessionCount: 0,
+          sessions: [],
+          heavyWorkloads: [],
+        },
+      }
+    return { status: 404, body: { code: 'MethodNotFound', message: 'missing' } }
+  }
+
+  const runtimeInfo = await rpc('computer/runtimeInfo', { computerId: 'c1' })
+  expect(runtimeInfo.response.status).toBe(200)
+  expect(runtimeInfo.body.items).toMatchObject([{ type: 'claude' }])
+
+  const resource = await rpc('computer/resource', { computerId: 'c1' })
+  expect(resource.response.status).toBe(200)
+  expect(resource.body).toMatchObject({
+    fallbackReason: 'not-delegated',
+    guard: { limits: { memoryMaxBytes: 3 } },
+  })
 })

@@ -28,7 +28,7 @@ describe('AgentDetail Memory entry', () => {
   it('returns to the Agent list instead of re-entering memories history', async () => {
     useAgentStore.setState({ agents: [agent], fetchAgents: vi.fn().mockResolvedValue(undefined) })
     useComputerStore.setState({
-      computers: [{ id: 'computer-qa', display_name: 'QA Computer' }],
+      computers: [{ id: 'computer-qa', displayName: 'QA Computer' }],
       fetchComputers: vi.fn().mockResolvedValue(undefined),
     })
     useProviderStore.setState({
@@ -59,7 +59,7 @@ describe('AgentDetail Memory entry', () => {
       fetchAgents: vi.fn().mockResolvedValue(undefined),
     })
     useComputerStore.setState({
-      computers: [{ id: 'computer-qa', display_name: 'QA Computer' }],
+      computers: [{ id: 'computer-qa', displayName: 'QA Computer' }],
       fetchComputers: vi.fn().mockResolvedValue(undefined),
     })
     useProviderStore.setState({
@@ -93,7 +93,7 @@ describe('AgentDetail Memory entry', () => {
       }),
     })
     useComputerStore.setState({
-      computers: [{ id: 'computer-qa', display_name: 'QA Computer' }],
+      computers: [{ id: 'computer-qa', displayName: 'QA Computer' }],
       fetchComputers: vi.fn().mockResolvedValue(undefined),
     })
     useProviderStore.setState({

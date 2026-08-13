@@ -5,7 +5,7 @@ import { StatusProjector } from '../../src/status-projector.js'
 function fixture() {
   const db = new Database(':memory:')
   db.exec(
-    `CREATE TABLE sessions(id TEXT PRIMARY KEY,computer_id TEXT,last_status TEXT,last_status_at INTEGER,updated_at INTEGER);INSERT INTO sessions VALUES('s','c','idle',1,1)`,
+    `CREATE TABLE sessions(id TEXT PRIMARY KEY,computerId TEXT,lastStatus TEXT,lastStatusAt INTEGER,updatedAt INTEGER);INSERT INTO sessions VALUES('s','c','idle',1,1)`,
   )
   return db
 }
@@ -33,10 +33,10 @@ describe('status projection', () => {
     expect(max).toBe(1)
     expect(
       (
-        db.prepare('SELECT last_status FROM sessions WHERE id=?').get('s') as {
-          last_status: string
+        db.prepare('SELECT lastStatus FROM sessions WHERE id=?').get('s') as {
+          lastStatus: string
         }
-      ).last_status,
+      ).lastStatus,
     ).toBe('turn_running')
     expect(published).toHaveLength(2)
     await projector.stop()
@@ -52,9 +52,10 @@ describe('status projection', () => {
       (e) => published.push(e),
     )
     await expect(projector.refresh('s')).rejects.toThrow('offline')
-    expect(
-      db.prepare('SELECT last_status,last_status_at FROM sessions WHERE id=?').get('s'),
-    ).toEqual({ last_status: 'idle', last_status_at: 1 })
+    expect(db.prepare('SELECT lastStatus,lastStatusAt FROM sessions WHERE id=?').get('s')).toEqual({
+      lastStatus: 'idle',
+      lastStatusAt: 1,
+    })
     expect(published).toEqual([])
     await projector.stop()
   })
@@ -67,10 +68,10 @@ describe('status projection', () => {
       async () => 'idle',
       (e) => published.push(e),
     )
-    await projector.applyInventory('c', [{ session_id: 's', last_status: 'preparing' }])
-    expect(db.prepare('SELECT id,last_status FROM sessions ORDER BY id').all()).toEqual([
-      { id: 'missing', last_status: 'not_running' },
-      { id: 's', last_status: 'preparing' },
+    await projector.applyInventory('c', [{ sessionId: 's', lastStatus: 'preparing' }])
+    expect(db.prepare('SELECT id,lastStatus FROM sessions ORDER BY id').all()).toEqual([
+      { id: 'missing', lastStatus: 'not_running' },
+      { id: 's', lastStatus: 'preparing' },
     ])
     expect(published).toHaveLength(2)
     await projector.stop()
@@ -88,12 +89,12 @@ it('rejects duplicate or foreign inventory atomically without changes or events'
   const before = db.prepare('SELECT * FROM sessions').all()
   await expect(
     projector.applyInventory('c', [
-      { session_id: 's', last_status: 'preparing' },
-      { session_id: 's', last_status: 'ended' },
+      { sessionId: 's', lastStatus: 'preparing' },
+      { sessionId: 's', lastStatus: 'ended' },
     ]),
   ).rejects.toThrow('InvalidDaemonResponse')
   await expect(
-    projector.applyInventory('c', [{ session_id: 'foreign', last_status: 'idle' }]),
+    projector.applyInventory('c', [{ sessionId: 'foreign', lastStatus: 'idle' }]),
   ).rejects.toThrow('InvalidDaemonResponse')
   expect(db.prepare('SELECT * FROM sessions').all()).toEqual(before)
   expect(published).toEqual([])
@@ -114,14 +115,14 @@ it('waits for an in-flight pull and prevents writes or events after stop begins'
     (event) => published.push(event),
   )
   const before = db
-    .prepare('SELECT last_status,last_status_at,updated_at FROM sessions WHERE id=?')
+    .prepare('SELECT lastStatus,lastStatusAt,updatedAt FROM sessions WHERE id=?')
     .get('s')
   const refresh = projector.refresh('s')
   const stopping = projector.stop()
   release()
   await Promise.allSettled([refresh, stopping])
   expect(
-    db.prepare('SELECT last_status,last_status_at,updated_at FROM sessions WHERE id=?').get('s'),
+    db.prepare('SELECT lastStatus,lastStatusAt,updatedAt FROM sessions WHERE id=?').get('s'),
   ).toEqual(before)
   expect(published).toEqual([])
 })

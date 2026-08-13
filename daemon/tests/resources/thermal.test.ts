@@ -40,13 +40,13 @@ describe('collectThermalSensors', () => {
         source: 'hwmon',
         driver: 'k10temp',
         label: 'Tctl',
-        input_millicelsius: 90500,
-        warning_millicelsius: 80000,
-        critical_millicelsius: 90000,
+        inputMillicelsius: 90500,
+        warningMillicelsius: 80000,
+        criticalMillicelsius: 90000,
         status: 'critical',
         hardware: {
-          max_millicelsius: null,
-          critical_millicelsius: null,
+          maxMillicelsius: null,
+          criticalMillicelsius: null,
           alarm: null,
         },
         error: null,
@@ -82,11 +82,11 @@ describe('collectThermalSensors', () => {
 
     expect(sensors[0]).toMatchObject({
       category: 'nvme',
-      input_millicelsius: 50000,
-      warning_millicelsius: 65000,
-      critical_millicelsius: 75000,
+      inputMillicelsius: 50000,
+      warningMillicelsius: 65000,
+      criticalMillicelsius: 75000,
       status: 'critical',
-      hardware: { max_millicelsius: 82850, critical_millicelsius: 84850, alarm: true },
+      hardware: { maxMillicelsius: 82850, criticalMillicelsius: 84850, alarm: true },
     })
   })
 
@@ -112,7 +112,7 @@ describe('collectThermalSensors', () => {
     expect(sensors).toMatchObject([
       {
         id: 'cpu.package',
-        input_millicelsius: null,
+        inputMillicelsius: null,
         status: 'unknown',
         error: '无法读取当前温度',
       },
@@ -153,7 +153,7 @@ describe('collectThermalSensors', () => {
     expect(sensors[0]).toMatchObject({
       id: 'nvme.composite',
       category: 'nvme',
-      input_millicelsius: 35900,
+      inputMillicelsius: 35900,
       status: 'normal',
     })
   })
@@ -177,7 +177,7 @@ describe('collectThermalSensors', () => {
 
     expect(sensors[0]).toMatchObject({
       status: 'warning',
-      hardware: { max_millicelsius: 65261850 },
+      hardware: { maxMillicelsius: 65261850 },
     })
   })
 
@@ -306,20 +306,20 @@ describe('collectThermalSensors', () => {
     expect(sensors).toMatchObject([
       {
         category: 'gpu-edge',
-        warning_millicelsius: 80000,
-        critical_millicelsius: 90000,
+        warningMillicelsius: 80000,
+        criticalMillicelsius: 90000,
         status: 'warning',
       },
       {
         category: 'gpu-hotspot',
-        warning_millicelsius: 95000,
-        critical_millicelsius: 105000,
+        warningMillicelsius: 95000,
+        criticalMillicelsius: 105000,
         status: 'critical',
       },
       {
         category: 'ethernet',
-        warning_millicelsius: 65000,
-        critical_millicelsius: 75000,
+        warningMillicelsius: 65000,
+        criticalMillicelsius: 75000,
         status: 'critical',
       },
     ])

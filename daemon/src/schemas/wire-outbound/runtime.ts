@@ -28,7 +28,7 @@ export const RuntimeListModelsResponseSchema = z.object({
     })
     .nullable(),
   /** 可用模型列表，第一项为默认模型（value=""） */
-  models: z.array(RuntimeModelInfoSchema),
+  items: z.array(RuntimeModelInfoSchema),
   /** 空态提示文案（supported=false / 未登录 / 获取失败时由后端填充） */
   emptyMessage: z.string(),
 })

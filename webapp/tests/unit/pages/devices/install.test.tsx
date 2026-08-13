@@ -64,8 +64,8 @@ describe('DeviceInstall', () => {
 
   it('places network refresh inside the Wi-Fi bottom sheet instead of the page', async () => {
     const request = vi.fn().mockResolvedValue({
-      access_points: [
-        { ssid: new TextEncoder().encode('Office'), security: 'wpa2_personal', signal_percent: 70 },
+      accessPoints: [
+        { ssid: new TextEncoder().encode('Office'), security: 'wpa2_personal', signalPercent: 70 },
       ],
     })
     session.getProvisioningClient.mockReturnValue({ request })
@@ -82,7 +82,7 @@ describe('DeviceInstall', () => {
   })
 
   it('can reopen the Wi-Fi sheet and rescan after an empty result', async () => {
-    const request = vi.fn().mockResolvedValue({ access_points: [] })
+    const request = vi.fn().mockResolvedValue({ accessPoints: [] })
     session.getProvisioningClient.mockReturnValue({ request })
     renderNetwork()
 
@@ -98,20 +98,20 @@ describe('DeviceInstall', () => {
     const request = vi
       .fn()
       .mockResolvedValueOnce({
-        access_points: [
+        accessPoints: [
           {
             ssid: new TextEncoder().encode('Office'),
             security: 'wpa2_personal',
-            signal_percent: 70,
+            signalPercent: 70,
           },
         ],
       })
       .mockResolvedValueOnce({
-        access_points: [
+        accessPoints: [
           {
             ssid: new TextEncoder().encode('Office'),
             security: 'wpa2_personal',
-            signal_percent: 65,
+            signalPercent: 65,
           },
         ],
       })
@@ -135,15 +135,15 @@ describe('DeviceInstall', () => {
     const request = vi
       .fn()
       .mockResolvedValueOnce({
-        access_points: [
+        accessPoints: [
           {
             ssid: new TextEncoder().encode('Office'),
             security: 'wpa2_personal',
-            signal_percent: 70,
+            signalPercent: 70,
           },
         ],
       })
-      .mockResolvedValueOnce({ access_points: [] })
+      .mockResolvedValueOnce({ accessPoints: [] })
     session.getProvisioningClient.mockReturnValue({ request })
     renderNetwork()
 
@@ -160,7 +160,7 @@ describe('DeviceInstall', () => {
   it('does not start a second Wi-Fi scan merely because the app returns to foreground', async () => {
     const ssid = new Uint8Array([0x41])
     const request = vi.fn().mockResolvedValue({
-      access_points: [{ ssid, security: 'wpa2', signal_percent: 70 }],
+      accessPoints: [{ ssid, security: 'wpa2', signalPercent: 70 }],
     })
     session.getProvisioningClient.mockReturnValue({ request })
     renderNetwork()
@@ -178,7 +178,7 @@ describe('DeviceInstall', () => {
   it('submits only the selected SSID bytes and typed passphrase', async () => {
     const ssid = new Uint8Array([0xff, 0x41])
     const request = vi.fn().mockResolvedValue({
-      access_points: [{ ssid, security: 'owe', signal_percent: 70 }],
+      accessPoints: [{ ssid, security: 'owe', signalPercent: 70 }],
     })
     session.getProvisioningClient.mockReturnValue({ request })
     renderNetwork()
@@ -198,7 +198,7 @@ describe('DeviceInstall', () => {
   it('selects a network from a bottom sheet with readable security details', async () => {
     const ssid = new TextEncoder().encode('Office Wi-Fi')
     const request = vi.fn().mockResolvedValue({
-      access_points: [{ ssid, security: 'wpa2_personal', signal_percent: 70 }],
+      accessPoints: [{ ssid, security: 'wpa2_personal', signalPercent: 70 }],
     })
     session.getProvisioningClient.mockReturnValue({ request })
     renderNetwork()
@@ -227,7 +227,7 @@ describe('DeviceInstall', () => {
   it('keeps the network screen active while the device is applying Wi-Fi settings', async () => {
     const ssid = new Uint8Array([0x41])
     const request = vi.fn().mockResolvedValue({
-      access_points: [{ ssid, security: 'wpa2', signal_percent: 70 }],
+      accessPoints: [{ ssid, security: 'wpa2', signalPercent: 70 }],
     })
     session.getProvisioningClient.mockReturnValue({ request })
     session.connectProvisioningWifi.mockImplementation(() => {
@@ -251,7 +251,7 @@ describe('DeviceInstall', () => {
 
   it('immediately returns to discovery after a native disconnect while idle', async () => {
     session.getProvisioningClient.mockReturnValue({
-      request: vi.fn().mockResolvedValue({ access_points: [] }),
+      request: vi.fn().mockResolvedValue({ accessPoints: [] }),
     })
     renderNetwork()
     await screen.findByText('未找到可用网络，请稍后重试。')
@@ -263,7 +263,7 @@ describe('DeviceInstall', () => {
 
   it('shows the device authentication failure after a background Wi-Fi terminal result', async () => {
     session.getProvisioningClient.mockReturnValue({
-      request: vi.fn().mockResolvedValue({ access_points: [] }),
+      request: vi.fn().mockResolvedValue({ accessPoints: [] }),
     })
     renderNetwork()
     await screen.findByText('未找到可用网络，请稍后重试。')
@@ -283,7 +283,7 @@ describe('DeviceInstall', () => {
 
   it('returns to the setup home after Wi-Fi connects successfully', async () => {
     session.getProvisioningClient.mockReturnValue({
-      request: vi.fn().mockResolvedValue({ access_points: [] }),
+      request: vi.fn().mockResolvedValue({ accessPoints: [] }),
     })
     renderNetwork()
     await screen.findByText('未找到可用网络，请稍后重试。')
@@ -297,7 +297,7 @@ describe('DeviceInstall', () => {
 
   it('uses the shared back navigation and preserves the authenticated session', async () => {
     session.getProvisioningClient.mockReturnValue({
-      request: vi.fn().mockResolvedValue({ access_points: [] }),
+      request: vi.fn().mockResolvedValue({ accessPoints: [] }),
     })
     renderNetwork()
     await screen.findByText('未找到可用网络，请稍后重试。')

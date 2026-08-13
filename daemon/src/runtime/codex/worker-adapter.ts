@@ -248,7 +248,7 @@ function positiveInteger(value: unknown): number | undefined {
 }
 
 function effectiveContextWindowPercent(model?: CodexModelCatalogEntry): number {
-  const percent = positiveInteger(model?.effective_context_window_percent)
+  const percent = positiveInteger(model?.effectiveContext_window_percent)
   return percent && percent <= 100 ? percent : DEFAULT_EFFECTIVE_CONTEXT_WINDOW_PERCENT
 }
 
@@ -295,7 +295,7 @@ function generateModelCatalog(
       : [
           {
             slug: model,
-            display_name: model,
+            displayName: model,
             description: `${model} (beecodeai)`,
             default_reasoning_level: 'high',
             supported_reasoning_levels: [

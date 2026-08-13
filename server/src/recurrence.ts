@@ -9,7 +9,7 @@ export function recurringCursor(input: {
 }): number | null {
   if (!input.enabled) return null
   if (!input.recurrenceRule || input.dtstart === null)
-    throw new RpcError('InvalidParams', 'Recurring Task requires recurrence_rule and dtstart')
+    throw new RpcError('InvalidParams', 'Recurring Task requires recurrenceRule and dtstart')
   try {
     const rule = new RRule({
       ...RRule.parseString(input.recurrenceRule),

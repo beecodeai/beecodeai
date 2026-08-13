@@ -1,11 +1,11 @@
 /**
  * message-store/schema — per-session SQLite DDL 与 raw 序列化
  *
- * 存储模型（裁掉可从文件名推断的 session_id）：
+ * 存储模型（裁掉可从文件名推断的 sessionId）：
  * - seq: AUTOINCREMENT（从 1 开始）
  * - kind: 'raw' | 'normalized'
- * - content_type: content schema 标识（无命名空间）
- * - ref_seq: normalized→来源 raw seq；raw 恒 NULL
+ * - contentType: content schema 标识（无命名空间）
+ * - refSeq: normalized→来源 raw seq；raw 恒 NULL
  * - content: 纯内容 JSON
  */
 
@@ -14,18 +14,18 @@
 export const MESSAGES_TABLE_DDL = /* sql */ `
 CREATE TABLE IF NOT EXISTS messages (
   seq          INTEGER PRIMARY KEY AUTOINCREMENT,
-  created_at   INTEGER NOT NULL,
-  runtime_type TEXT NOT NULL,
+  createdAt   INTEGER NOT NULL,
+  runtimeType TEXT NOT NULL,
   kind         TEXT NOT NULL CHECK (kind IN ('raw','normalized')),
-  content_type TEXT NOT NULL,
-  ref_seq      INTEGER CHECK ((kind='raw' AND ref_seq IS NULL) OR (kind='normalized' AND ref_seq IS NOT NULL)),
+  contentType TEXT NOT NULL,
+  refSeq      INTEGER CHECK ((kind='raw' AND refSeq IS NULL) OR (kind='normalized' AND refSeq IS NOT NULL)),
   content      TEXT NOT NULL
 );
 `
 
 export const MESSAGES_INDEXES_DDL = /* sql */ `
 CREATE INDEX IF NOT EXISTS idx_messages_kind_seq ON messages(kind, seq);
-CREATE INDEX IF NOT EXISTS idx_messages_ref_seq  ON messages(ref_seq);
+CREATE INDEX IF NOT EXISTS idx_messages_refSeq  ON messages(refSeq);
 `
 
 /** 执行 WAL + synchronous 配置 */
@@ -126,7 +126,7 @@ function replacer(_key: string, value: unknown): unknown {
   return value
 }
 
-// ─── content_type validator ───────────────────────────────────────────
+// ─── contentType validator ───────────────────────────────────────────
 
 const VALID_CONTENT_TYPES = new Set([
   'sdk_message',

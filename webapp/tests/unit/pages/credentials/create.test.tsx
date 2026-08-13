@@ -42,20 +42,20 @@ describe('CredentialCreate 编辑保存', () => {
       name: '凭证',
       description: '旧描述',
       instructions: '旧说明',
-      env_text: 'K=V',
+      envText: 'K=V',
       files: [],
-      created_at: 0,
-      updated_at: 0,
+      createdAt: 0,
+      updatedAt: 0,
     })
     updateMock.mockResolvedValue({
       id: 'c1',
       name: '凭证',
       description: '',
       instructions: '',
-      env_configured: true,
+      envConfigured: true,
       files: [],
-      created_at: 0,
-      updated_at: 0,
+      createdAt: 0,
+      updatedAt: 0,
     })
     listMock.mockResolvedValue([])
 
@@ -90,10 +90,10 @@ describe('CredentialCreate 编辑保存', () => {
       name: '凭证',
       description: '描述',
       instructions: '说明',
-      env_text: 'K=V',
+      envText: 'K=V',
       files: [],
-      created_at: 0,
-      updated_at: 0,
+      createdAt: 0,
+      updatedAt: 0,
     })
     updateMock.mockResolvedValue({})
     listMock.mockResolvedValue([])

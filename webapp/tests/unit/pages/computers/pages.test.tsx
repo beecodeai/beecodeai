@@ -4,42 +4,42 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const computer = {
   id: 'computer-1',
-  display_name: 'Workstation',
-  deleted_at: null,
-  created_at: 1,
-  updated_at: 2,
+  displayName: 'Workstation',
+  deletedAt: null,
+  createdAt: 1,
+  updatedAt: 2,
 }
 const resource = {
   isolation: 'cgroup',
-  fallback_reason: null,
+  fallbackReason: null,
   guard: {
     psi: { memory: 'ok', io: 'ok' },
-    limits: { cpu_cores: 4, memory_high_bytes: 1024, memory_max_bytes: 2048 },
+    limits: { cpuCores: 4, memoryHighBytes: 1024, memoryMaxBytes: 2048 },
   },
   disk: {
     status: 'ok',
     path: '/',
-    total_bytes: 1000,
-    available_bytes: 600,
-    used_bytes: 400,
-    warning_percent: 80,
-    block_percent: 95,
-    used_percent: 40,
+    totalBytes: 1000,
+    availableBytes: 600,
+    usedBytes: 400,
+    warningPercent: 80,
+    blockPercent: 95,
+    usedPercent: 40,
   },
   btrfs: {
     health: { status: 'not_btrfs', path: '/' },
-    subvolumes: { status: 'ok', total: 0, task: 0, nested: 0, expired_closed: 0 },
+    subvolumes: { status: 'ok', total: 0, task: 0, nested: 0, expiredClosed: 0 },
   },
   thermal: { sensors: [] },
-  active_session_count: 0,
+  activeSessionCount: 0,
   sessions: [],
-  heavy_workloads: [],
+  heavyWorkloads: [],
 }
 const api = {
   get: vi.fn(),
   status: vi.fn(),
   resource: vi.fn(),
-  runtime_info: vi.fn(),
+  runtimeInfo: vi.fn(),
   rename: vi.fn(),
   delete: vi.fn(),
 }
@@ -70,7 +70,7 @@ describe('Computer pages', () => {
     api.get.mockResolvedValue(computer)
     api.status.mockResolvedValue({ online: true })
     api.resource.mockResolvedValue(resource)
-    api.runtime_info.mockResolvedValue({ runtime_infos: [] })
+    api.runtimeInfo.mockResolvedValue({ items: [] })
   })
 
   it('lists central Computers without endpoint or fake reachability', () => {
@@ -84,7 +84,7 @@ describe('Computer pages', () => {
     expect(screen.queryByText(/online|offline|endpoint/i)).not.toBeInTheDocument()
   })
 
-  it('loads independent realtime capability sections by computer_id', async () => {
+  it('loads independent realtime capability sections by computerId', async () => {
     render(
       <MemoryRouter initialEntries={['/computers/computer-1']}>
         <Routes>
@@ -93,15 +93,15 @@ describe('Computer pages', () => {
       </MemoryRouter>,
     )
     expect(await screen.findByText('在线')).toBeInTheDocument()
-    expect(api.status).toHaveBeenCalledWith({ computer_id: 'computer-1' })
-    expect(api.resource).toHaveBeenCalledWith({ computer_id: 'computer-1', include_btrfs: true })
-    expect(api.runtime_info).toHaveBeenCalledWith({ computer_id: 'computer-1' })
+    expect(api.status).toHaveBeenCalledWith({ computerId: 'computer-1' })
+    expect(api.resource).toHaveBeenCalledWith({ computerId: 'computer-1', includeBtrfs: true })
+    expect(api.runtimeInfo).toHaveBeenCalledWith({ computerId: 'computer-1' })
   })
 
   it('renders the complete resource snapshot and independent update timestamps', async () => {
     api.resource.mockResolvedValue(resource)
-    api.runtime_info.mockResolvedValue({
-      runtime_infos: [
+    api.runtimeInfo.mockResolvedValue({
+      items: [
         {
           type: 'claude',
           name: 'Claude',
@@ -126,7 +126,7 @@ describe('Computer pages', () => {
   })
 
   it('does not request realtime capabilities for a deleted Computer', async () => {
-    api.get.mockResolvedValue({ ...computer, deleted_at: 100 })
+    api.get.mockResolvedValue({ ...computer, deletedAt: 100 })
     const state = { computers: [] as (typeof computer)[], loading: false, error: null }
     useComputerStoreState = state
     render(
@@ -139,14 +139,14 @@ describe('Computer pages', () => {
     expect(await screen.findByText('已删除')).toBeInTheDocument()
     expect(api.status).not.toHaveBeenCalled()
     expect(api.resource).not.toHaveBeenCalled()
-    expect(api.runtime_info).not.toHaveBeenCalled()
+    expect(api.runtimeInfo).not.toHaveBeenCalled()
   })
 
   it('clears a stale realtime value and retries only the failed section', async () => {
     api.resource
-      .mockResolvedValueOnce({ ...resource, active_session_count: 3 })
+      .mockResolvedValueOnce({ ...resource, activeSessionCount: 3 })
       .mockRejectedValueOnce(new Error('资源不可用'))
-      .mockResolvedValueOnce({ ...resource, active_session_count: 1 })
+      .mockResolvedValueOnce({ ...resource, activeSessionCount: 1 })
     render(
       <MemoryRouter initialEntries={['/computers/computer-1']}>
         <Routes>

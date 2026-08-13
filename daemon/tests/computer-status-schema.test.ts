@@ -6,10 +6,10 @@ const configuration = z
   .object({
     generation: z.number(),
     valid: z.boolean(),
-    computer_id: z.string().nullable(),
-    server_url: z.string().nullable(),
-    listen_port: z.number().nullable(),
-    advertise_endpoint: z.string().nullable(),
+    computerId: z.string().nullable(),
+    serverUrl: z.string().nullable(),
+    listenPort: z.number().nullable(),
+    advertiseEndpoint: z.string().nullable(),
     issues: z.array(z.string()),
   })
   .strict()
@@ -41,7 +41,7 @@ describe('computer control public status', () => {
       {
         generation: 2,
         valid: true,
-        config: { computer_id: ' c ', server_url: 'https://s.test', listen_port: 9 },
+        config: { computerId: ' c ', serverUrl: 'https://s.test', listenPort: 9 },
       },
       {
         state: 'registered',
@@ -58,10 +58,10 @@ describe('computer control public status', () => {
     expect(value.configuration).toEqual({
       generation: 2,
       valid: true,
-      computer_id: ' c ',
-      server_url: 'https://s.test',
-      listen_port: 9,
-      advertise_endpoint: null,
+      computerId: ' c ',
+      serverUrl: 'https://s.test',
+      listenPort: 9,
+      advertiseEndpoint: null,
       issues: [],
     })
   })
@@ -83,10 +83,10 @@ describe('computer control public status', () => {
     expect(value.configuration).toEqual({
       generation: 3,
       valid: false,
-      computer_id: null,
-      server_url: null,
-      listen_port: null,
-      advertise_endpoint: null,
+      computerId: null,
+      serverUrl: null,
+      listenPort: null,
+      advertiseEndpoint: null,
       issues: ['watch died'],
     })
     expect(JSON.stringify(value)).not.toMatch(/version|capability|heartbeat|inventory/)

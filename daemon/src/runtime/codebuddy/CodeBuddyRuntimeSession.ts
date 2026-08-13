@@ -30,7 +30,7 @@ export interface CodeBuddySessionInit {
   /** 每轮 query 共享的基础 Options（不含 sessionId/resume，由本类按轮填充） */
   baseOptions: Options
   /**
-   * 复用/恢复的 CodeBuddy 服务端 session ID（持久化到 runtime_session_id）。
+   * 复用/恢复的 CodeBuddy 服务端 session ID（持久化到 runtimeSessionId）。
    * 恢复场景 = runtimeSessionId；新建场景 = sessionId。
    */
   codebuddySessionId: string

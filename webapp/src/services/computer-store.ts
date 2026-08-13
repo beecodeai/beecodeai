@@ -44,8 +44,8 @@ export const useComputerStore = create<ComputerState>()((set) => ({
     const client = getClient()
     if (!client) throw new Error('未连接 Server')
     try {
-      const result = await client.computer.create({ display_name: displayName.trim() })
-      const created = await client.computer.get({ id: result.computer_id })
+      const result = await client.computer.create({ displayName: displayName.trim() })
+      const created = await client.computer.get({ id: result.computerId })
       set((state) => ({ computers: [...state.computers, created], creationResult: result }))
       return result
     } catch (error) {
@@ -59,7 +59,7 @@ export const useComputerStore = create<ComputerState>()((set) => ({
     const client = getClient()
     if (!client) throw new Error('未连接 Server')
     try {
-      const updated = await client.computer.rename({ id, display_name: displayName.trim() })
+      const updated = await client.computer.rename({ id, displayName: displayName.trim() })
       set((state) => ({
         computers: state.computers.map((computer) => (computer.id === id ? updated : computer)),
       }))
@@ -85,7 +85,7 @@ export const useComputerStore = create<ComputerState>()((set) => ({
           const actual = await client.computer.get({ id })
           set((state) => ({
             computers:
-              actual.deleted_at === null
+              actual.deletedAt === null
                 ? state.computers.map((computer) => (computer.id === id ? actual : computer))
                 : state.computers.filter((computer) => computer.id !== id),
           }))

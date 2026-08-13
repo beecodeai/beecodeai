@@ -44,19 +44,19 @@ export function hasFailedRuntime(results) {
 export function buildRuntimeAcceptanceResult({ runtime, agentId, result, durationMs }) {
   return {
     runtime,
-    agent_id: agentId,
+    agentId: agentId,
     ok: result.ok === true,
     error: result.error || '',
     failure_reason: result.failure_reason || '',
-    agent_comment: result.agent_comment || '',
+    agentComment: result.agentComment || '',
     comment_received: result.comment_received === true,
     clean_completion: result.clean_completion === true,
     turn_result: result.turn_result || 'none',
     turn_terminal_seq: Number.isSafeInteger(result.turn_terminal_seq)
       ? result.turn_terminal_seq
       : null,
-    duration_ms: durationMs,
-    task_id: result.task_id || '',
-    session_id: result.session_id || '',
+    durationMs: durationMs,
+    taskId: result.taskId || '',
+    sessionId: result.sessionId || '',
   }
 }

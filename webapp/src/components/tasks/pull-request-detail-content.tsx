@@ -13,25 +13,25 @@ export function SnapshotView({ snapshot }: { snapshot: PullRequestSnapshot }) {
           </h2>
           <div className="flex shrink-0 items-center gap-1.5 pt-0.5">
             <StateBadge snapshot={snapshot} />
-            {snapshot.is_draft && <span className="text-xs text-muted-foreground">Draft</span>}
+            {snapshot.isDraft && <span className="text-xs text-muted-foreground">Draft</span>}
           </div>
         </div>
         <BranchSummary snapshot={snapshot} />
         <p className="text-xs text-muted-foreground">
           {snapshot.author ? `@${snapshot.author} · ` : ''}
-          {new Date(snapshot.updated_at).toLocaleString()}
+          {new Date(snapshot.updatedAt).toLocaleString()}
         </p>
       </section>
 
       {!terminal && (
         <section className="space-y-3 pt-2">
           <div className="flex items-center gap-2 font-medium">
-            <MergeStateIcon state={snapshot.merge_state} />
-            <span>{mergeStateText(snapshot.merge_state)}</span>
+            <MergeStateIcon state={snapshot.mergeState} />
+            <span>{mergeStateText(snapshot.mergeState)}</span>
           </div>
-          {snapshot.merge_conditions.length > 0 && (
+          {snapshot.mergeConditions.length > 0 && (
             <ul className="space-y-2">
-              {snapshot.merge_conditions.map((condition) => (
+              {snapshot.mergeConditions.map((condition) => (
                 <ConditionRow
                   key={`${condition.level}:${condition.text}:${condition.url ?? ''}:${condition.action ?? ''}`}
                   condition={condition}
@@ -96,7 +96,7 @@ function ConditionRow({ condition }: { condition: PullRequestMergeCondition }) {
   )
 }
 
-function mergeStateText(state: PullRequestSnapshot['merge_state']): string {
+function mergeStateText(state: PullRequestSnapshot['mergeState']): string {
   if (state === 'mergeable') return '可以合并'
   if (state === 'checking') return '正在检查是否可合并'
   if (state === 'blocked') return '暂不可合并'
@@ -105,7 +105,7 @@ function mergeStateText(state: PullRequestSnapshot['merge_state']): string {
   return '状态未知'
 }
 
-function MergeStateIcon({ state }: { state: PullRequestSnapshot['merge_state'] }) {
+function MergeStateIcon({ state }: { state: PullRequestSnapshot['mergeState'] }) {
   if (state === 'mergeable') return <CheckCircle2 className="size-4 text-emerald-600" />
   if (state === 'checking') return <Loader2 className="size-4 animate-spin text-muted-foreground" />
   if (state === 'blocked' || state === 'conflict')

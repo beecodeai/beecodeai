@@ -15,12 +15,12 @@ export interface DiskCapacityThresholds {
 export interface DiskCapacity {
   status: Exclude<DiskCapacityStatus, 'unavailable'>
   path: string
-  total_bytes: number
-  available_bytes: number
-  used_bytes: number
-  warning_percent: number
-  block_percent: number
-  used_percent: number
+  totalBytes: number
+  availableBytes: number
+  usedBytes: number
+  warningPercent: number
+  blockPercent: number
+  usedPercent: number
 }
 
 type StatfsResult = { blocks: bigint; bavail: bigint; bsize: bigint }
@@ -36,7 +36,7 @@ export interface DiskCapacityServiceOptions {
 
 export class DiskSpaceInsufficientError extends Error {
   constructor(readonly capacity: DiskCapacity) {
-    super(`磁盘空间不足（已使用 ${capacity.used_percent}%），无法创建新的工作目录`)
+    super(`磁盘空间不足（已使用 ${capacity.usedPercent}%），无法创建新的工作目录`)
     this.name = 'DiskSpaceInsufficientError'
   }
 }
@@ -88,12 +88,12 @@ export function createDiskCapacityService(
       return {
         status,
         path,
-        total_bytes: totalBytes,
-        available_bytes: availableBytes,
-        used_bytes: totalBytes - availableBytes,
-        warning_percent: options.thresholds.warningPercent,
-        block_percent: options.thresholds.blockPercent,
-        used_percent: usedPercent,
+        totalBytes: totalBytes,
+        availableBytes: availableBytes,
+        usedBytes: totalBytes - availableBytes,
+        warningPercent: options.thresholds.warningPercent,
+        blockPercent: options.thresholds.blockPercent,
+        usedPercent: usedPercent,
       }
     } catch (error) {
       throw new DiskCapacityUnavailableError(error)

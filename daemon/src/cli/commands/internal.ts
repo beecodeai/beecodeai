@@ -100,16 +100,16 @@ async function fetchPrivilegeAuthorization() {
   try {
     const task = (await serverApiCall('task/get', { id })) as {
       status?: string
-      privileged_mode?: boolean
-      agent_ids?: string[]
-      executor_agent_id?: string | null
+      privilegedMode?: boolean
+      agentIds?: string[]
+      executorAgentId?: string | null
     }
     return {
       taskStatus: task.status ?? 'unknown',
-      privilegedMode: task.privileged_mode === true,
+      privilegedMode: task.privilegedMode === true,
       agentId: getAgentId(),
-      activeAgentIds: Array.isArray(task.agent_ids) ? task.agent_ids : [],
-      executorAgentId: task.executor_agent_id ?? null,
+      activeAgentIds: Array.isArray(task.agentIds) ? task.agentIds : [],
+      executorAgentId: task.executorAgentId ?? null,
     }
   } catch {
     return null

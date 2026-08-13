@@ -30,10 +30,10 @@ test('Task converges from the central HTTP cursor snapshot after a lost notifica
     requests
       .filter((request) => request.path === '/api/task/getEvents')
       .map((request) => request.body),
-  ).toContainEqual({ task_id: 'task-git', after_event_id: 0 })
+  ).toContainEqual({ taskId: 'task-git', afterEventId: 0 })
 })
 
-test('Git permits cross-Computer membership while local_path rejects it without mutation', async ({
+test('Git permits cross-Computer membership while localPath rejects it without mutation', async ({
   page,
 }) => {
   const serverUrl = process.env.PLAYWRIGHT_SERVER_URL!
@@ -65,9 +65,9 @@ test('Git permits cross-Computer membership while local_path rejects it without 
     expect.objectContaining({
       body: {
         id: 'task-git',
-        changes: [{ action: 'assign_agent', agent_id: 'agent-b' }],
-        author_id: 'boss',
-        author_type: 'human',
+        changes: [{ action: 'assign_agent', agentId: 'agent-b' }],
+        authorId: 'boss',
+        authorType: 'human',
       },
     }),
   ])

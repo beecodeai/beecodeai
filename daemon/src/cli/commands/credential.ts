@@ -11,8 +11,8 @@
  * 安全边界：
  * - 文件内容只从本地文件读取（--file），不经过 argv；CLI 不向终端输出文件内容
  * - update 文件操作为增量语义：内部 get 完整快照 → 按 name 合并 → 提交完整快照
- * - list/create/update 只展示摘要元数据，不展示 env_text 与文件内容
- * - get 返回完整内容（Boss 决策），仍只展示 env_text 与文件元数据
+ * - list/create/update 只展示摘要元数据，不展示 envText 与文件内容
+ * - get 返回完整内容（Boss 决策），仍只展示 envText 与文件元数据
  */
 import { readFileSync } from 'node:fs'
 import type { Command } from 'commander'
@@ -39,21 +39,21 @@ const CREDENTIAL_LIST_COLUMNS = [
     key: 'files',
     format: (v: unknown) => String((v as unknown[])?.length ?? 0),
   },
-  { header: 'UPDATED', key: 'updated_at', format: (v: unknown) => formatTimestamp(v) },
+  { header: 'UPDATED', key: 'updatedAt', format: (v: unknown) => formatTimestamp(v) },
 ]
 
 /**
  * 详情输出。
  *
- * @param withEnvText — true 表示 get（含 env_text），false 表示 list/create/update（env_configured）
+ * @param withEnvText — true 表示 get（含 envText），false 表示 list/create/update（envConfigured）
  */
 function formatCredentialDetail(result: Record<string, unknown>, withEnvText: boolean): void {
   const obj: Record<string, unknown> = { ...result }
   obj.files = ((result.files as Array<Record<string, unknown>> | undefined) ?? []).map(
-    (f) => `${f.name} (${f.content_encoding}, ${f.size_bytes} B)`,
+    (f) => `${f.name} (${f.contentEncoding}, ${f.sizeBytes} B)`,
   )
   if (!withEnvText) {
-    obj.env_text = undefined
+    obj.envText = undefined
   }
 
   const fields: [string, string][] = [
@@ -62,10 +62,10 @@ function formatCredentialDetail(result: Record<string, unknown>, withEnvText: bo
     ['description', '描述'],
     ['instructions', '使用说明'],
   ]
-  fields.push(withEnvText ? ['env_text', '环境变量'] : ['env_configured', '环境变量'])
+  fields.push(withEnvText ? ['envText', '环境变量'] : ['envConfigured', '环境变量'])
   fields.push(['files', '文件'])
-  fields.push(['created_at', '创建时间'])
-  fields.push(['updated_at', '更新时间'])
+  fields.push(['createdAt', '创建时间'])
+  fields.push(['updatedAt', '更新时间'])
   formatDetail(obj, fields)
 }
 
@@ -91,7 +91,7 @@ export function registerCredentialCommands(program: Command): void {
 
   // credential get
   ds.command('get')
-    .description('获取 Credential 详情（含 env_text 与文件元数据）')
+    .description('获取 Credential 详情（含 envText 与文件元数据）')
     .requiredOption('--id <slug>', 'Credential ID')
     .action(
       withErrorHandling(async (opts: { id: string }) => {
@@ -127,13 +127,13 @@ export function registerCredentialCommands(program: Command): void {
           if (opts.name !== undefined) params.name = opts.name
           if (opts.description !== undefined) params.description = opts.description
           if (opts.instructions !== undefined) params.instructions = opts.instructions
-          if (opts.envFile !== undefined) params.env_text = readFileSync(opts.envFile, 'utf8')
-          else if (opts.envText !== undefined) params.env_text = opts.envText
+          if (opts.envFile !== undefined) params.envText = readFileSync(opts.envFile, 'utf8')
+          else if (opts.envText !== undefined) params.envText = opts.envText
           if (opts.file && opts.file.length > 0) {
             params.files = loadFiles(opts.file).map((f) => ({
               name: f.name,
               content: f.content,
-              content_encoding: f.contentEncoding,
+              contentEncoding: f.contentEncoding,
             }))
           }
           const result = await serverApiCall('credential/create', params)
@@ -171,8 +171,8 @@ export function registerCredentialCommands(program: Command): void {
           if (opts.name !== undefined) params.name = opts.name
           if (opts.description !== undefined) params.description = opts.description
           if (opts.instructions !== undefined) params.instructions = opts.instructions
-          if (opts.envFile !== undefined) params.env_text = readFileSync(opts.envFile, 'utf8')
-          else if (opts.envText !== undefined) params.env_text = opts.envText
+          if (opts.envFile !== undefined) params.envText = readFileSync(opts.envFile, 'utf8')
+          else if (opts.envText !== undefined) params.envText = opts.envText
 
           // 文件增量：内部 get 完整快照 → 合并 → 提交（合并内容不打印）
           if (
@@ -183,13 +183,13 @@ export function registerCredentialCommands(program: Command): void {
               files?: Array<{
                 name: string
                 content: string
-                content_encoding: 'utf8' | 'base64'
+                contentEncoding: 'utf8' | 'base64'
               }>
             }
             const existingFiles = (existing.files ?? []).map((f) => ({
               name: f.name,
               content: f.content,
-              content_encoding: f.content_encoding,
+              contentEncoding: f.contentEncoding,
             }))
             const adds = loadFiles(opts.file ?? [])
             params.files = mergeFileSnapshot(existingFiles, adds, opts.deleteFile ?? [])

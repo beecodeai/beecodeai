@@ -37,7 +37,7 @@ export function createHeavyHandlers(operations: HeavyOperations): {
     },
     list: async (_ctx, raw) => {
       parseInbound('daemon/heavy/list', listSchema, raw)
-      return HeavyListResultSchema.parse({ workloads: await operations.list() })
+      return HeavyListResultSchema.parse({ items: await operations.list() })
     },
     stop: async (_ctx, raw) => {
       const params = parseInbound('daemon/heavy/stop', stopSchema, raw)

@@ -8,16 +8,16 @@ describe('TaskModule.updateAgents', () => {
 
     await task.updateAgents({
       id: 'repo_1',
-      changes: [{ action: 'assign_role', role: 'executor', to_agent_id: 'agent-a' }],
-      author_id: 'boss',
-      author_type: 'human',
+      changes: [{ action: 'assign_role', role: 'executor', toAgentId: 'agent-a' }],
+      authorId: 'boss',
+      authorType: 'human',
     })
 
     expect(post).toHaveBeenCalledWith('task/updateAgents', {
       id: 'repo_1',
-      changes: [{ action: 'assign_role', role: 'executor', to_agent_id: 'agent-a' }],
-      author_id: 'boss',
-      author_type: 'human',
+      changes: [{ action: 'assign_role', role: 'executor', toAgentId: 'agent-a' }],
+      authorId: 'boss',
+      authorType: 'human',
     })
   })
 })
@@ -30,27 +30,27 @@ describe('TaskModule.updateAutoFollowUp', () => {
     await task.updateAutoFollowUp({
       id: 'repo_1',
       enabled: true,
-      author_id: 'boss',
-      author_type: 'human',
+      authorId: 'boss',
+      authorType: 'human',
     })
 
     expect(post).toHaveBeenCalledWith('task/updateAutoFollowUp', {
       id: 'repo_1',
       enabled: true,
-      author_id: 'boss',
-      author_type: 'human',
+      authorId: 'boss',
+      authorType: 'human',
     })
   })
 })
 
 describe('TaskModule central event cursor', () => {
-  it('reads Task Events with canonical after_event_id', async () => {
+  it('reads Task Events with canonical afterEventId', async () => {
     const post = vi.fn().mockResolvedValue([])
     const task = new TaskModule({ post } as never)
-    await task.getEvents({ task_id: 'task-1', after_event_id: 41 })
+    await task.getEvents({ taskId: 'task-1', afterEventId: 41 })
     expect(post).toHaveBeenCalledWith('task/getEvents', {
-      task_id: 'task-1',
-      after_event_id: 41,
+      taskId: 'task-1',
+      afterEventId: 41,
     })
   })
 })

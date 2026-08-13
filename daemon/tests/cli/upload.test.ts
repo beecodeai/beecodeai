@@ -45,7 +45,7 @@ describe('upload CLI errors', () => {
   it('prints one structured PayloadTooLarge error to stderr and exits nonzero in JSON mode', async () => {
     const server = createServer((_req, res) => {
       res.writeHead(413, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ code: 'PayloadTooLarge', message: 'too large', max_bytes: 1024 }))
+      res.end(JSON.stringify({ code: 'PayloadTooLarge', message: 'too large', maxBytes: 1024 }))
     })
     servers.push(server)
     server.listen(0, '127.0.0.1')
@@ -73,7 +73,7 @@ describe('upload CLI errors', () => {
       code: 'PayloadTooLarge',
       message: 'too large',
       status: 413,
-      max_bytes: 1024,
+      maxBytes: 1024,
     })
   })
 
@@ -143,8 +143,8 @@ describe('upload CLI errors', () => {
     expect(requestPath).toBe('/control/api/attachment/upload')
     expect(contentType).toMatch(/^multipart\/form-data; boundary=/)
     const body = requestBody.toString('utf8')
-    expect(body).toContain('name="session_id"\r\n\r\nsession-upload')
-    expect(body).toContain('name="task_id"\r\n\r\ntask-upload')
+    expect(body).toContain('name="sessionId"\r\n\r\nsession-upload')
+    expect(body).toContain('name="taskId"\r\n\r\ntask-upload')
     expect(body).toContain('name="file"; filename="note.txt"')
     expect(body).toContain('\r\n\r\nhello\r\n')
   })
@@ -154,13 +154,13 @@ describe('upload CLI errors', () => {
       'get',
       ['--id', 'attachment-a'],
       '/api/attachment/get',
-      { session_id: 'session-a', task_id: 'task-a', id: 'attachment-a' },
+      { sessionId: 'session-a', taskId: 'task-a', id: 'attachment-a' },
     ],
     [
       'delete',
       ['--id', 'attachment-a'],
       '/api/attachment/delete',
-      { session_id: 'session-a', task_id: 'task-a', id: 'attachment-a' },
+      { sessionId: 'session-a', taskId: 'task-a', id: 'attachment-a' },
     ],
   ] as const)('sends attachment %s with exact Session context', async (command, args, expectedPath, expectedBody) => {
     let requestPath = ''
@@ -242,9 +242,9 @@ describe('upload CLI errors', () => {
     ])
 
     expect(requestBody).toEqual({
-      session_id: 'session-download',
-      task_id: 'task-download',
-      attachment_ref: 'attachment://20260813/note.txt',
+      sessionId: 'session-download',
+      taskId: 'task-download',
+      attachmentRef: 'attachment://20260813/note.txt',
     })
     expect(readFileSync(target)).toEqual(Buffer.from('hello'))
     expect(readdirSync(dir)).toEqual(['chosen-name.bin'])

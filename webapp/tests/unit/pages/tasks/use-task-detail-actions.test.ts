@@ -50,15 +50,15 @@ describe('useTaskDetailActions comment payloads', () => {
     updateAutoFollowUp.mockReset().mockResolvedValue(undefined)
   })
 
-  it('sends mention markdown unchanged without the retired mentioned_agent_ids field', async () => {
+  it('sends mention markdown unchanged without the retired mentioned_agentIds field', async () => {
     const { result } = renderHook(() => useTaskDetailActions('task-1'))
 
     await act(() => result.current.handleSend(mentionContent))
 
     expect(addComment).toHaveBeenCalledWith({
-      task_id: 'task-1',
+      taskId: 'task-1',
       content: mentionContent,
-      author_type: 'human',
+      authorType: 'human',
     })
   })
 
@@ -68,9 +68,9 @@ describe('useTaskDetailActions comment payloads', () => {
     await act(() => result.current.handleSend('普通评论'))
 
     expect(addComment).toHaveBeenCalledWith({
-      task_id: 'task-1',
+      taskId: 'task-1',
       content: '普通评论',
-      author_type: 'human',
+      authorType: 'human',
     })
   })
 
@@ -80,10 +80,10 @@ describe('useTaskDetailActions comment payloads', () => {
     await act(() => result.current.handleSend('', 'approve-proposal'))
 
     expect(addComment).toHaveBeenCalledWith({
-      task_id: 'task-1',
+      taskId: 'task-1',
       content: '',
-      author_type: 'human',
-      workflow_action: 'approve-proposal',
+      authorType: 'human',
+      workflowAction: 'approve-proposal',
     })
   })
 
@@ -93,14 +93,14 @@ describe('useTaskDetailActions comment payloads', () => {
     await act(() => result.current.handleSend(mentionContent, 'request-review'))
 
     expect(addComment).toHaveBeenCalledWith({
-      task_id: 'task-1',
+      taskId: 'task-1',
       content: mentionContent,
-      author_type: 'human',
-      workflow_action: 'request-review',
+      authorType: 'human',
+      workflowAction: 'request-review',
     })
   })
 
-  it('retries mention markdown without the retired mentioned_agent_ids field', async () => {
+  it('retries mention markdown without the retired mentioned_agentIds field', async () => {
     const { result } = renderHook(() => useTaskDetailActions('task-1'))
 
     await act(() =>
@@ -109,9 +109,9 @@ describe('useTaskDetailActions comment payloads', () => {
 
     expect(removeOptimisticComment).toHaveBeenCalledWith('optimistic-1')
     expect(addComment).toHaveBeenCalledWith({
-      task_id: 'task-1',
+      taskId: 'task-1',
       content: mentionContent,
-      author_type: 'human',
+      authorType: 'human',
     })
   })
 

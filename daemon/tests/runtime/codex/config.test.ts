@@ -43,7 +43,7 @@ describe('Codex runtime configuration', () => {
       }),
     ).toEqual(
       expect.arrayContaining([
-        'model_providers.beecodeai.base_url="https://example.test/a\\"\\\\b"',
+        'modelProviders.beecodeai.base_url="https://example.test/a\\"\\\\b"',
         'model="model\\"name"',
       ]),
     )

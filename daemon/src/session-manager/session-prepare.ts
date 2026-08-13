@@ -49,9 +49,9 @@ export function createSessionPrepare<TPreflight = void>(
       throwIfAborted(signal)
 
       const credentials: CredentialMaterialization[] = []
-      for (const credentialId of context.task.credential_ids) {
+      for (const credentialId of context.task.credentialIds) {
         const credential = await options.server.materializeCredential(
-          request.session_id,
+          request.sessionId,
           credentialId,
         )
         throwIfAborted(signal)
@@ -62,8 +62,8 @@ export function createSessionPrepare<TPreflight = void>(
       }
 
       const provider = await options.server.materializeProvider(
-        request.session_id,
-        context.agent.provider_id,
+        request.sessionId,
+        context.agent.providerId,
       )
       throwIfAborted(signal)
       return await options.openRuntime(
@@ -75,11 +75,11 @@ export function createSessionPrepare<TPreflight = void>(
     } catch (error) {
       if (!materializationStarted) throw error
       try {
-        await options.rollback(request.session_id)
+        await options.rollback(request.sessionId)
       } catch (rollbackError) {
         throw new AggregateError(
           [error, rollbackError],
-          `session materialization failed for ${request.session_id}; rollback also failed`,
+          `session materialization failed for ${request.sessionId}; rollback also failed`,
         )
       }
       throw error

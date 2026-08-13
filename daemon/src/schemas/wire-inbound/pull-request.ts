@@ -5,16 +5,16 @@ export const PullRequestViewParamsSchema = z.object({
 })
 
 const PullRequestMergeBaseSchema = z.object({
-  task_id: z.string().min(1, '缺少 Task ID'),
+  taskId: z.string().min(1, '缺少 Task ID'),
   url: z.string().url(),
 })
 
-export const PullRequestMergeParamsSchema = z.discriminatedUnion('author_type', [
-  PullRequestMergeBaseSchema.extend({ author_type: z.literal('human') }),
+export const PullRequestMergeParamsSchema = z.discriminatedUnion('authorType', [
+  PullRequestMergeBaseSchema.extend({ authorType: z.literal('human') }),
   PullRequestMergeBaseSchema.extend({
-    author_id: z.string().min(1, '缺少 Agent ID'),
-    author_type: z.literal('agent'),
-    author_task_id: z.string().min(1, '缺少 Agent Task ID'),
+    authorId: z.string().min(1, '缺少 Agent ID'),
+    authorType: z.literal('agent'),
+    authorTaskId: z.string().min(1, '缺少 Agent Task ID'),
   }),
 ])
 

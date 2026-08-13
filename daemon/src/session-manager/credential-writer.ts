@@ -64,15 +64,15 @@ export class SessionCredentialWriter {
   ): Promise<void> {
     if (signal.aborted) throw new DOMException('Session preparation aborted', 'AbortError')
     ensureDirectory(this.root, true)
-    const sessionRoot = join(this.root, safeComponent(request.session_id))
+    const sessionRoot = join(this.root, safeComponent(request.sessionId))
     ensureDirectory(sessionRoot)
-    const credentialRoot = join(sessionRoot, safeComponent(credential.credential_id))
+    const credentialRoot = join(sessionRoot, safeComponent(credential.credentialId))
     ensureDirectory(credentialRoot)
-    writeAtomic(credentialRoot, 'env', Buffer.from(credential.env_text, 'utf8'))
+    writeAtomic(credentialRoot, 'env', Buffer.from(credential.envText, 'utf8'))
     for (const file of credential.files) {
       if (signal.aborted) throw new DOMException('Session preparation aborted', 'AbortError')
       const content =
-        file.content_encoding === 'base64'
+        file.contentEncoding === 'base64'
           ? Buffer.from(file.content, 'base64')
           : Buffer.from(file.content, 'utf8')
       writeAtomic(credentialRoot, file.name, content)

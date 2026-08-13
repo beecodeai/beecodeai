@@ -35,25 +35,25 @@ Workdir Cache JSON（v1）：
 
 const REPO_LIST_COLUMNS = [
   { header: 'ID', key: 'id' },
-  { header: 'TYPE', key: 'repo_type' },
-  { header: 'GIT_URL', key: 'git_url', format: (v: unknown) => (v ? String(v) : '-') },
+  { header: 'TYPE', key: 'repoType' },
+  { header: 'GIT_URL', key: 'gitUrl', format: (v: unknown) => (v ? String(v) : '-') },
   { header: 'LOCAL_PATH', key: 'local_path', format: (v: unknown) => (v ? String(v) : '-') },
   { header: 'BRANCH', key: 'branch' },
   { header: 'SUBDIR', key: 'subdirectory', format: (v: unknown) => (v ? String(v) : '-') },
   { header: 'DESCRIPTION', key: 'description', format: (v: unknown) => (v ? String(v) : '-') },
-  { header: 'UPDATED', key: 'updated_at', format: (v: unknown) => formatTimestamp(v) },
+  { header: 'UPDATED', key: 'updatedAt', format: (v: unknown) => formatTimestamp(v) },
 ]
 
 const REPO_DETAIL_FIELDS: [string, string][] = [
   ['id', 'ID'],
-  ['repo_type', '类型'],
-  ['git_url', 'Git URL'],
+  ['repoType', '类型'],
+  ['gitUrl', 'Git URL'],
   ['local_path', '本地路径'],
   ['branch', '分支'],
   ['subdirectory', '工作子目录'],
   ['description', '描述'],
-  ['created_at', '创建时间'],
-  ['updated_at', '更新时间'],
+  ['createdAt', '创建时间'],
+  ['updatedAt', '更新时间'],
 ]
 
 export function registerRepoCommands(program: Command): void {
@@ -65,9 +65,9 @@ export function registerRepoCommands(program: Command): void {
     .description('创建项目')
     .addHelpText('after', REPO_SETUP_HELP)
     .requiredOption('--id <slug>', '项目 ID（slug 格式）')
-    .option('--repo-type <type>', '代码库类型（git | local_path）', 'git')
+    .option('--repo-type <type>', '代码库类型（git | localPath）', 'git')
     .option('--git-url <url>', 'Git 仓库地址')
-    .option('--local-path <path>', '固定本地路径（仅 local_path 类型）')
+    .option('--local-path <path>', '固定本地路径（仅 localPath 类型）')
     .option('--branch <branch>', '默认分支', 'main')
     .option('--description <desc>', '项目描述')
     .option('--subdirectory <path>', '工作子目录（Monorepo 支持）')
@@ -94,17 +94,17 @@ export function registerRepoCommands(program: Command): void {
             id: opts.id,
             branch: opts.branch,
           }
-          if (opts.repoType) params.repo_type = opts.repoType
-          if (opts.gitUrl) params.git_url = opts.gitUrl
-          if (opts.localPath) params.local_path = opts.localPath
+          if (opts.repoType) params.repoType = opts.repoType
+          if (opts.gitUrl) params.gitUrl = opts.gitUrl
+          if (opts.localPath) params.localPath = opts.localPath
           if (opts.description) params.description = opts.description
           if (opts.subdirectory !== undefined) params.subdirectory = opts.subdirectory
-          if (opts.allowInitScript !== undefined) params.allow_init_script = opts.allowInitScript
-          if (opts.initShFile) params.init_sh = readFileSync(opts.initShFile, 'utf8')
+          if (opts.allowInitScript !== undefined) params.allowInitScript = opts.allowInitScript
+          if (opts.initShFile) params.initSh = readFileSync(opts.initShFile, 'utf8')
           if (opts.workdirCacheJsonFile)
-            params.workdir_cache_json = readFileSync(opts.workdirCacheJsonFile, 'utf8')
+            params.workdirCacheJson = readFileSync(opts.workdirCacheJsonFile, 'utf8')
           if (opts.credentialIds) {
-            params.credential_ids = opts.credentialIds
+            params.credentialIds = opts.credentialIds
               .split(',')
               .map((s) => s.trim())
               .filter(Boolean)
@@ -151,9 +151,9 @@ export function registerRepoCommands(program: Command): void {
     .description('更新项目')
     .addHelpText('after', REPO_SETUP_HELP)
     .requiredOption('--id <slug>', '项目 ID')
-    .option('--repo-type <type>', '代码库类型（git | local_path）')
+    .option('--repo-type <type>', '代码库类型（git | localPath）')
     .option('--git-url <url>', 'Git 仓库地址')
-    .option('--local-path <path>', '固定本地路径（仅 local_path 类型）')
+    .option('--local-path <path>', '固定本地路径（仅 localPath 类型）')
     .option('--branch <branch>', '分支')
     .option('--description <desc>', '项目描述')
     .option('--subdirectory <path>', '工作子目录（Monorepo 支持）')
@@ -181,24 +181,24 @@ export function registerRepoCommands(program: Command): void {
           credentialIds?: string
         }) => {
           const params: Record<string, unknown> = { id: opts.id }
-          if (opts.repoType) params.repo_type = opts.repoType
-          if (opts.gitUrl) params.git_url = opts.gitUrl
-          if (opts.localPath) params.local_path = opts.localPath
+          if (opts.repoType) params.repoType = opts.repoType
+          if (opts.gitUrl) params.gitUrl = opts.gitUrl
+          if (opts.localPath) params.localPath = opts.localPath
           if (opts.branch) params.branch = opts.branch
           if (opts.description) params.description = opts.description
           if (opts.subdirectory !== undefined) params.subdirectory = opts.subdirectory
-          if (opts.allowInitScript !== undefined) params.allow_init_script = opts.allowInitScript
+          if (opts.allowInitScript !== undefined) params.allowInitScript = opts.allowInitScript
           if (opts.initShFile && opts.clearInitSh)
             throw new Error('--init-sh-file 与 --clear-init-sh 不能同时使用')
           if (opts.workdirCacheJsonFile && opts.clearWorkdirCacheJson)
             throw new Error('--workdir-cache-json-file 与 --clear-workdir-cache-json 不能同时使用')
-          if (opts.initShFile) params.init_sh = readFileSync(opts.initShFile, 'utf8')
-          else if (opts.clearInitSh) params.init_sh = null
+          if (opts.initShFile) params.initSh = readFileSync(opts.initShFile, 'utf8')
+          else if (opts.clearInitSh) params.initSh = null
           if (opts.workdirCacheJsonFile)
-            params.workdir_cache_json = readFileSync(opts.workdirCacheJsonFile, 'utf8')
-          else if (opts.clearWorkdirCacheJson) params.workdir_cache_json = null
+            params.workdirCacheJson = readFileSync(opts.workdirCacheJsonFile, 'utf8')
+          else if (opts.clearWorkdirCacheJson) params.workdirCacheJson = null
           if (opts.credentialIds) {
-            params.credential_ids = opts.credentialIds
+            params.credentialIds = opts.credentialIds
               .split(',')
               .map((s) => s.trim())
               .filter(Boolean)

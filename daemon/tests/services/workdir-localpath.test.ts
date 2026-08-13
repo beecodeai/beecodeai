@@ -1,7 +1,7 @@
 /**
  * expandTilde + prepareLocalPath 单元测试
  *
- * 覆盖 local_path 类型 Repo 的路径解析、安全校验和目录自动创建。
+ * 覆盖 localPath 类型 Repo 的路径解析、安全校验和目录自动创建。
  */
 import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'

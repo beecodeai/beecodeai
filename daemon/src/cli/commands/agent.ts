@@ -8,7 +8,7 @@
  * beecodeai agent self-test --agent-id <slug>
  *
  * Agent 真实返回字段（来自 AgentWithPathsSchema + DB description 列）：
- * id, display_name, provider_id, description, deleted_at, created_at, updated_at
+ * id, displayName, providerId, description, deletedAt, createdAt, updatedAt
  */
 
 import type { Command } from 'commander'
@@ -23,19 +23,19 @@ import {
 
 export const AGENT_LIST_COLUMNS = [
   { header: 'ID', key: 'id' },
-  { header: 'NAME', key: 'display_name', format: (v: unknown) => (v ? String(v) : '-') },
-  { header: 'PROVIDER', key: 'provider_id', format: (v: unknown) => (v ? String(v) : '-') },
-  { header: 'UPDATED', key: 'updated_at', format: (v: unknown) => formatTimestamp(v) },
+  { header: 'NAME', key: 'displayName', format: (v: unknown) => (v ? String(v) : '-') },
+  { header: 'PROVIDER', key: 'providerId', format: (v: unknown) => (v ? String(v) : '-') },
+  { header: 'UPDATED', key: 'updatedAt', format: (v: unknown) => formatTimestamp(v) },
 ]
 
 export const AGENT_DETAIL_FIELDS: [string, string][] = [
   ['id', 'ID'],
-  ['display_name', '名称'],
-  ['provider_id', 'Provider'],
-  ['runtime_type', 'Runtime'],
+  ['displayName', '名称'],
+  ['providerId', 'Provider'],
+  ['runtimeType', 'Runtime'],
   ['description', '描述'],
-  ['created_at', '创建时间'],
-  ['updated_at', '更新时间'],
+  ['createdAt', '创建时间'],
+  ['updatedAt', '更新时间'],
 ]
 
 export function registerAgentCommands(program: Command): void {
@@ -93,11 +93,11 @@ export function registerAgentCommands(program: Command): void {
           order?: string
         }) => {
           const params: Record<string, unknown> = { id: opts.id }
-          if (opts.displayName !== undefined) params.display_name = opts.displayName
-          if (opts.providerId !== undefined) params.provider_id = opts.providerId
-          if (opts.builtinModel !== undefined) params.builtin_model = opts.builtinModel
+          if (opts.displayName !== undefined) params.displayName = opts.displayName
+          if (opts.providerId !== undefined) params.providerId = opts.providerId
+          if (opts.builtinModel !== undefined) params.builtinModel = opts.builtinModel
           if (opts.description !== undefined) params.description = opts.description
-          if (opts.runtimeType !== undefined) params.runtime_type = opts.runtimeType
+          if (opts.runtimeType !== undefined) params.runtimeType = opts.runtimeType
           if (opts.messageDeliveryScript !== undefined) {
             params.message_delivery_script = opts.messageDeliveryScript
           }
@@ -133,9 +133,9 @@ export function registerAgentCommands(program: Command): void {
           order?: string
         }) => {
           const params: Record<string, unknown> = { id: opts.id }
-          if (opts.displayName !== undefined) params.display_name = opts.displayName
-          if (opts.providerId !== undefined) params.provider_id = opts.providerId
-          if (opts.builtinModel !== undefined) params.builtin_model = opts.builtinModel
+          if (opts.displayName !== undefined) params.displayName = opts.displayName
+          if (opts.providerId !== undefined) params.providerId = opts.providerId
+          if (opts.builtinModel !== undefined) params.builtinModel = opts.builtinModel
           if (opts.description !== undefined) params.description = opts.description
           if (opts.messageDeliveryScript !== undefined) {
             params.message_delivery_script = opts.messageDeliveryScript
@@ -157,26 +157,26 @@ export function registerAgentCommands(program: Command): void {
     .action(
       withErrorHandling(async (opts: { agentId: string }) => {
         const result = await daemonApiCall('daemon/runtime/agent-self-test', {
-          session_id: requireSessionId(),
-          agent_id: opts.agentId,
+          sessionId: requireSessionId(),
+          agentId: opts.agentId,
         })
         output(result, (data) => {
           const response = data as {
-            agent_id: string
+            agentId: string
             results: Array<{
               protocol: string
               model: string | null
               status: 'success' | 'failed' | 'skipped'
-              latency_ms: number
+              latencyMs: number
               reply?: string
-              error?: { code: string; message: string; http_status?: number }
+              error?: { code: string; message: string; httpStatus?: number }
             }>
           }
-          console.log(`Agent ${response.agent_id} 本机执行材料自检`)
+          console.log(`Agent ${response.agentId} 本机执行材料自检`)
           for (const item of response.results) {
             const target = `${item.protocol} / ${item.model ?? '未指定模型'}`
             const marker = item.status === 'success' ? '✅' : item.status === 'failed' ? '❌' : '⏭️'
-            console.log(`${target}: ${marker} ${item.status} (${item.latency_ms}ms)`)
+            console.log(`${target}: ${marker} ${item.status} (${item.latencyMs}ms)`)
             if (item.reply) console.log(`回复: ${item.reply}`)
             if (item.error) console.log(`错误: ${item.error.code}: ${item.error.message}`)
           }

@@ -3,9 +3,9 @@ import type { DrizzleDb } from './database'
 import { sessionCheckpoints } from './schema'
 
 export interface SessionCheckpoint {
-  session_id: string
-  runtime_session_id: string | null
-  last_consumed_event_id: number
+  sessionId: string
+  runtimeSessionId: string | null
+  lastConsumedEventId: number
 }
 
 function toCheckpoint(row: {
@@ -14,9 +14,9 @@ function toCheckpoint(row: {
   lastConsumedEventId: number
 }): SessionCheckpoint {
   return {
-    session_id: row.sessionId,
-    runtime_session_id: row.runtimeSessionId,
-    last_consumed_event_id: row.lastConsumedEventId,
+    sessionId: row.sessionId,
+    runtimeSessionId: row.runtimeSessionId,
+    lastConsumedEventId: row.lastConsumedEventId,
   }
 }
 

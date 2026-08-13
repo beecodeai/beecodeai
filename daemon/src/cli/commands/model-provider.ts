@@ -19,15 +19,15 @@ import {
 
 const PROVIDER_LIST_COLUMNS = [
   { header: 'ID', key: 'id' },
-  { header: 'UPDATED', key: 'updated_at', format: (v: unknown) => formatTimestamp(v) },
+  { header: 'UPDATED', key: 'updatedAt', format: (v: unknown) => formatTimestamp(v) },
 ]
 
 const PROVIDER_DETAIL_FIELDS: [string, string][] = [
   ['id', 'ID'],
   ['env', '环境变量'],
   ['order', '排序'],
-  ['created_at', '创建时间'],
-  ['updated_at', '更新时间'],
+  ['createdAt', '创建时间'],
+  ['updatedAt', '更新时间'],
 ]
 
 export function registerModelProviderCommands(program: Command): void {
@@ -38,7 +38,7 @@ export function registerModelProviderCommands(program: Command): void {
     .description('列出所有 Provider')
     .action(
       withErrorHandling(async () => {
-        const result = await serverApiCall('model-provider/list')
+        const result = await serverApiCall('modelProvider/list')
         output(result, (data) => {
           formatTable(data as Record<string, unknown>[], PROVIDER_LIST_COLUMNS)
         })
@@ -51,7 +51,7 @@ export function registerModelProviderCommands(program: Command): void {
     .requiredOption('--id <slug>', 'Provider ID')
     .action(
       withErrorHandling(async (opts: { id: string }) => {
-        const result = await serverApiCall('model-provider/get', { id: opts.id })
+        const result = await serverApiCall('modelProvider/get', { id: opts.id })
         output(result, (data) => {
           formatDetail(data as Record<string, unknown>, PROVIDER_DETAIL_FIELDS)
         })
@@ -75,7 +75,7 @@ export function registerModelProviderCommands(program: Command): void {
           }
         }
         if (opts.order !== undefined) params.order = parseInt(opts.order, 10)
-        const result = await serverApiCall('model-provider/create', params)
+        const result = await serverApiCall('modelProvider/create', params)
         output(result, (data) => {
           formatDetail(data as Record<string, unknown>, PROVIDER_DETAIL_FIELDS)
         })
@@ -97,7 +97,7 @@ export function registerModelProviderCommands(program: Command): void {
           throw new Error('--env 参数必须是有效的 JSON 对象')
         }
         if (opts.order !== undefined) params.order = parseInt(opts.order, 10)
-        const result = await serverApiCall('model-provider/update', params)
+        const result = await serverApiCall('modelProvider/update', params)
         output(result, (data) => {
           formatDetail(data as Record<string, unknown>, PROVIDER_DETAIL_FIELDS)
         })
@@ -109,8 +109,8 @@ export function registerModelProviderCommands(program: Command): void {
     .action(
       withErrorHandling(async (opts: { providerId: string }) => {
         const result = await daemonApiCall('daemon/runtime/provider-self-test', {
-          session_id: requireSessionId(),
-          provider_id: opts.providerId,
+          sessionId: requireSessionId(),
+          providerId: opts.providerId,
         })
         output(result, (data) => {
           console.log(JSON.stringify(data, null, 2))

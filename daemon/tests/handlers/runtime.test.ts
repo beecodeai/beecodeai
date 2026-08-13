@@ -49,7 +49,7 @@ function expectedSuccessResult() {
     supported: true,
     loggedIn: true,
     account: null,
-    models: [
+    items: [
       { value: '', displayName: '默认模型', description: '使用 CodeBuddy 登录后的默认模型' },
       { value: 'model-a', displayName: 'Model A', description: 'desc-a' },
       { value: 'model-b', displayName: 'Model B', description: 'desc-b' },
@@ -77,7 +77,7 @@ describe('handleRuntimeListModels — 缓存', () => {
     const { handleRuntimeListModels, clearModelListCache } = await loadModule()
     clearModelListCache()
 
-    const result = await handleRuntimeListModels(makeCtx(), { runtime_type: 'codebuddy' })
+    const result = await handleRuntimeListModels(makeCtx(), { runtimeType: 'codebuddy' })
 
     expect(result).toEqual(expectedSuccessResult())
     expect(mockSessionFactory).toHaveBeenCalledTimes(1)
@@ -91,11 +91,11 @@ describe('handleRuntimeListModels — 缓存', () => {
     clearModelListCache()
 
     // 首次 → 写入缓存
-    await handleRuntimeListModels(makeCtx(), { runtime_type: 'codebuddy' })
+    await handleRuntimeListModels(makeCtx(), { runtimeType: 'codebuddy' })
     expect(mockSessionFactory).toHaveBeenCalledTimes(1)
 
     // 第二次 → 命中缓存
-    const result2 = await handleRuntimeListModels(makeCtx(), { runtime_type: 'codebuddy' })
+    const result2 = await handleRuntimeListModels(makeCtx(), { runtimeType: 'codebuddy' })
 
     expect(result2).toEqual(expectedSuccessResult())
     // SDK 只调用了一次
@@ -109,7 +109,7 @@ describe('handleRuntimeListModels — 缓存', () => {
     // 模拟 SDK 抛出非 auth 错误
     mockSession.connect.mockRejectedValue(new Error('Boom'))
 
-    const result1 = await handleRuntimeListModels(makeCtx(), { runtime_type: 'codebuddy' })
+    const result1 = await handleRuntimeListModels(makeCtx(), { runtimeType: 'codebuddy' })
     expect(result1.supported).toBe(true)
     expect(result1.loggedIn).toBe(false)
     expect(result1.emptyMessage).toContain('Boom')
@@ -118,7 +118,7 @@ describe('handleRuntimeListModels — 缓存', () => {
     mockSession.connect.mockResolvedValue(undefined)
 
     // 第二次 → 没命中缓存，重新走完整流程
-    const result2 = await handleRuntimeListModels(makeCtx(), { runtime_type: 'codebuddy' })
+    const result2 = await handleRuntimeListModels(makeCtx(), { runtimeType: 'codebuddy' })
     expect(result2).toEqual(expectedSuccessResult())
     expect(mockSessionFactory).toHaveBeenCalledTimes(2)
   })
@@ -129,12 +129,12 @@ describe('handleRuntimeListModels — 缓存', () => {
 
     mockSession.connect.mockRejectedValue(new Error('Authentication failed: unauthorized'))
 
-    const result = await handleRuntimeListModels(makeCtx(), { runtime_type: 'codebuddy' })
+    const result = await handleRuntimeListModels(makeCtx(), { runtimeType: 'codebuddy' })
     expect(result).toEqual({
       supported: true,
       loggedIn: false,
       account: null,
-      models: [],
+      items: [],
       emptyMessage: '请先在终端执行 codebuddy login 登录，登录后可使用内置模型',
     })
   })
@@ -148,13 +148,13 @@ describe('handleRuntimeListModels — 不支持的内置模型', () => {
   it('claude 返回 NOT_SUPPORTED 且不触发 SDK', async () => {
     const { handleRuntimeListModels } = await loadModule()
 
-    const result = await handleRuntimeListModels(makeCtx(), { runtime_type: 'claude' })
+    const result = await handleRuntimeListModels(makeCtx(), { runtimeType: 'claude' })
 
     expect(result).toEqual({
       supported: false,
       loggedIn: false,
       account: null,
-      models: [],
+      items: [],
       emptyMessage: '当前 Runtime 不支持内置模型，请使用自配模型',
     })
     expect(mockSessionFactory).not.toHaveBeenCalled()
@@ -175,10 +175,10 @@ describe('handleRuntimeListModels — 降级到 getAvailableModels', () => {
       { modelId: 'fallback-model', name: 'Fallback', description: 'fb' },
     ])
 
-    const result = await handleRuntimeListModels(makeCtx(), { runtime_type: 'codebuddy' })
+    const result = await handleRuntimeListModels(makeCtx(), { runtimeType: 'codebuddy' })
 
-    expect(result.models).toHaveLength(2) // 默认模型 + fallback
-    expect(result.models[1]).toEqual({
+    expect(result.items).toHaveLength(2) // 默认模型 + fallback
+    expect(result.items[1]).toEqual({
       value: 'fallback-model',
       displayName: 'Fallback',
       description: 'fb',
@@ -196,8 +196,8 @@ describe('handleRuntimeInfo — strict wire contract', () => {
 
   it('returns Runtime info through the strict outbound schema', async () => {
     const { handleRuntimeInfo } = await loadModule()
-    await expect(handleRuntimeInfo(makeCtx(), {})).resolves.toEqual(
-      expect.arrayContaining([
+    await expect(handleRuntimeInfo(makeCtx(), {})).resolves.toEqual({
+      items: expect.arrayContaining([
         expect.objectContaining({
           type: expect.any(String),
           name: expect.any(String),
@@ -205,6 +205,6 @@ describe('handleRuntimeInfo — strict wire contract', () => {
           registered: expect.any(Boolean),
         }),
       ]),
-    )
+    })
   })
 })

@@ -26,10 +26,10 @@ describe('UsagePage', () => {
       computers: [
         {
           id: 'computer-1',
-          display_name: 'Workstation',
-          deleted_at: null,
-          created_at: 1,
-          updated_at: 1,
+          displayName: 'Workstation',
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
         },
       ],
     })
@@ -43,7 +43,7 @@ describe('UsagePage', () => {
     )
 
     await waitFor(() =>
-      expect(generate).toHaveBeenCalledWith({ computer_id: 'computer-1', days: 7 }),
+      expect(generate).toHaveBeenCalledWith({ computerId: 'computer-1', days: 7 }),
     )
     expect(screen.getByRole('button', { name: '生成中' })).toBeDisabled()
     expect(screen.queryByText('生成本机用量报告')).not.toBeInTheDocument()
@@ -55,10 +55,10 @@ it('requires the user to choose a Computer before generating a report', async ()
     computers: [
       {
         id: 'computer-1',
-        display_name: 'Workstation',
-        deleted_at: null,
-        created_at: 1,
-        updated_at: 1,
+        displayName: 'Workstation',
+        deletedAt: null,
+        createdAt: 1,
+        updatedAt: 1,
       },
     ],
   })

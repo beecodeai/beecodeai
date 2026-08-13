@@ -120,7 +120,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
           if ((update as Record<string, unknown>).sessionUpdate === 'usage_update') {
             const u = update as Record<string, unknown>
             if (u.used !== undefined || u.size !== undefined) {
-              usage = { input_tokens: u.used, total: u.size }
+              usage = { inputTokens: u.used, total: u.size }
             }
           }
         }

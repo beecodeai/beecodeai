@@ -50,8 +50,8 @@ export function logRelayError(input: {
     JSON.stringify({
       level: 'error',
       relay: 'session-message',
-      request_id: input.requestId,
-      session_id: input.sessionId,
+      requestId: input.requestId,
+      sessionId: input.sessionId,
       endpoint: new URL(input.endpoint).origin,
       phase: input.phase,
       error_code:
@@ -112,16 +112,16 @@ export async function openRelay(
 ) {
   const row = deps.db.sqlite
     .prepare(
-      `SELECT s.last_status,c.daemon_endpoint FROM sessions s JOIN computers c ON c.id=s.computer_id WHERE s.id=?`,
+      `SELECT s.lastStatus,c.daemonEndpoint FROM sessions s JOIN computers c ON c.id=s.computerId WHERE s.id=?`,
     )
-    .get(sessionId) as { last_status: string; daemon_endpoint: string | null } | undefined
+    .get(sessionId) as { lastStatus: string; daemonEndpoint: string | null } | undefined
   if (!row) {
     await sendFrame(
       errorFrame('subscribe-response', requestId, 'SessionNotFound', 'Session not found'),
     )
     return
   }
-  if (!row.daemon_endpoint) {
+  if (!row.daemonEndpoint) {
     await sendFrame(
       errorFrame('subscribe-response', requestId, 'ComputerOffline', 'Computer is offline'),
     )
@@ -130,7 +130,7 @@ export async function openRelay(
   let response: Response
   try {
     response = await fetch(
-      `${row.daemon_endpoint.replace(/\/+$/, '')}/api/daemon/session/messages-stream`,
+      `${row.daemonEndpoint.replace(/\/+$/, '')}/api/daemon/session/messagesStream`,
       {
         method: 'POST',
         headers: {
@@ -138,7 +138,7 @@ export async function openRelay(
           accept: 'text/event-stream',
           'x-request-id': requestId,
         },
-        body: JSON.stringify({ session_id: sessionId, after_seq: lastSeq }),
+        body: JSON.stringify({ sessionId: sessionId, afterSeq: lastSeq }),
         signal: controller.signal,
       },
     )
@@ -192,7 +192,7 @@ export async function openRelay(
         failed: 'failed',
         not_running: 'idle',
       } as Record<string, string>
-    )[row.last_status] ?? 'idle'
+    )[row.lastStatus] ?? 'idle'
   await sendFrame({ type: 'subscribe-response', requestId, ok: true, result: { status } })
   const parser = new SseParser(),
     reader = response.body.getReader()
@@ -218,7 +218,7 @@ export async function openRelay(
           event.seq <= last
         )
           throw new RelayProtocolError('InvalidSseSequence', {
-            expected_after_seq: last,
+            expected_afterSeq: last,
             actual_seq: event.seq,
           })
         await sendFrame({ type: 'session-event', event })

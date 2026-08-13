@@ -1,12 +1,12 @@
 export interface CatchUpEvent {
   id: number
-  task_id: string
+  taskId: string
 }
 
 export interface CatchUpPage<Event extends CatchUpEvent> {
-  events: Event[]
-  read_through_event_id: number
-  has_more: boolean
+  items: Event[]
+  readThroughEventId: number
+  hasMore: boolean
 }
 
 export interface EventCatchUpLaneOptions<Event extends CatchUpEvent> {
@@ -124,7 +124,7 @@ export class EventCatchUpLane<Event extends CatchUpEvent> {
       if (this.closed) return
       this.validatePage(page, fetchCursor)
       const currentPersisted = this.persistedCursor()
-      const candidates = page.events.filter(
+      const candidates = page.items.filter(
         (event) => event.id > currentPersisted && !this.admittedIds.has(event.id),
       )
       if (candidates.length > 0) {
@@ -134,28 +134,28 @@ export class EventCatchUpLane<Event extends CatchUpEvent> {
       }
 
       const previousCursor = fetchCursor
-      fetchCursor = page.read_through_event_id
-      needsConfirmation = page.has_more || page.events.length > 0 || fetchCursor > previousCursor
+      fetchCursor = page.readThroughEventId
+      needsConfirmation = page.hasMore || page.items.length > 0 || fetchCursor > previousCursor
     }
   }
 
   private validatePage(page: CatchUpPage<Event>, afterEventId: number): void {
-    safeNonNegativeInteger(page.read_through_event_id, 'read-through event ID')
-    if (page.read_through_event_id < afterEventId)
+    safeNonNegativeInteger(page.readThroughEventId, 'read-through event ID')
+    if (page.readThroughEventId < afterEventId)
       throw new Error('read-through event ID moved backwards')
-    if (page.has_more && page.read_through_event_id === afterEventId)
-      throw new Error('has_more page did not advance read-through event ID')
+    if (page.hasMore && page.readThroughEventId === afterEventId)
+      throw new Error('hasMore page did not advance read-through event ID')
 
     const persisted = this.persistedCursor()
     let previous = 0
-    for (const event of page.events) {
+    for (const event of page.items) {
       safeNonNegativeInteger(event.id, 'event ID')
       if (event.id <= previous) throw new Error('event IDs must be strictly increasing')
-      if (event.id > page.read_through_event_id)
+      if (event.id > page.readThroughEventId)
         throw new Error('event ID exceeds read-through event ID')
       if (event.id <= afterEventId && event.id > persisted && !this.admittedIds.has(event.id))
         throw new Error('unseen event is not after requested cursor')
-      if (event.task_id !== this.taskId)
+      if (event.taskId !== this.taskId)
         throw new Error(`event does not belong to Session ${this.sessionId}`)
       previous = event.id
     }

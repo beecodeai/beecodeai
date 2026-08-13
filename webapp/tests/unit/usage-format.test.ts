@@ -16,7 +16,7 @@ describe('usage formatting', () => {
     ]
 
     expect(combineDailyUsage(sources)).toEqual([
-      expect.objectContaining({ date: '2026-08-01', total_tokens: 10 }),
+      expect.objectContaining({ date: '2026-08-01', totalTokens: 10 }),
     ])
   })
 
@@ -30,11 +30,11 @@ describe('usage formatting', () => {
 
 function tokenUsage(total: number) {
   return {
-    input_tokens: total,
-    output_tokens: 0,
-    cache_read_tokens: 0,
-    cache_creation_tokens: 0,
-    total_tokens: total,
-    cache_hit_rate: 0,
+    inputTokens: total,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    cacheCreationTokens: 0,
+    totalTokens: total,
+    cacheHitRate: 0,
   }
 }

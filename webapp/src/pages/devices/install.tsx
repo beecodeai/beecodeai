@@ -23,7 +23,7 @@ import { useProvisioningStore } from '@/services/provisioning-store'
 interface WifiAccessPoint {
   ssid: Uint8Array
   security: string
-  signal_percent: number
+  signalPercent: number
 }
 
 function ssidEquals(left: Uint8Array, right: Uint8Array): boolean {
@@ -106,7 +106,7 @@ export function DeviceInstall() {
       .request('wifi.scan', {})
       .then((result) => {
         setWifi('idle')
-        const accessPoints = (result as { access_points?: WifiAccessPoint[] }).access_points ?? []
+        const accessPoints = (result as { accessPoints?: WifiAccessPoint[] }).accessPoints ?? []
         setNetworks(accessPoints)
         setSelectedSsid((current) => {
           if (!current) return null
@@ -188,8 +188,8 @@ export function DeviceInstall() {
             </span>
             {selectedNetwork && (
               <span className="mt-0.5 block text-sm text-muted-foreground">
-                {wifiSecurityLabel(selectedNetwork.security)} · 信号{' '}
-                {selectedNetwork.signal_percent}%
+                {wifiSecurityLabel(selectedNetwork.security)} · 信号 {selectedNetwork.signalPercent}
+                %
               </span>
             )}
           </span>
@@ -247,7 +247,7 @@ export function DeviceInstall() {
                 <button
                   key={`${network.security}:${Array.from(network.ssid).join('-')}`}
                   type="button"
-                  aria-label={`${ssidLabel}，${securityLabel}，信号 ${network.signal_percent}%`}
+                  aria-label={`${ssidLabel}，${securityLabel}，信号 ${network.signalPercent}%`}
                   aria-pressed={selected}
                   className="flex w-full items-center gap-3 border-b border-border px-5 py-4 text-left active:bg-muted"
                   onClick={() => {
@@ -259,7 +259,7 @@ export function DeviceInstall() {
                   <span className="min-w-0 flex-1">
                     <span className="block break-words font-medium">{ssidLabel}</span>
                     <span className="mt-1 block text-sm text-muted-foreground">
-                      {securityLabel} · 信号 {network.signal_percent}%
+                      {securityLabel} · 信号 {network.signalPercent}%
                     </span>
                   </span>
                   {selected && (

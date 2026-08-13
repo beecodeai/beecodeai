@@ -28,64 +28,64 @@ async function absent(path: string) {
 }
 function context(_root: string) {
   return {
-    session: { id: 's1', task_id: 't1', agent_id: 'a1', computer_id: 'c1' },
+    session: { id: 's1', taskId: 't1', agentId: 'a1', computerId: 'c1' },
     agent: {
       id: 'a1',
-      computer_id: 'c1',
-      display_name: 'Agent',
+      computerId: 'c1',
+      displayName: 'Agent',
       description: '',
-      provider_id: 'p1',
-      runtime_type: 'claude',
-      builtin_model: '',
+      providerId: 'p1',
+      runtimeType: 'claude',
+      builtinModel: '',
       message_delivery_script: null,
       order: null,
-      created_at: 1,
-      updated_at: 2,
+      createdAt: 1,
+      updatedAt: 2,
     },
     task: {
       id: 't1',
       num: 1,
-      repo_id: 'r1',
+      repoId: 'r1',
       title: 'Task',
       description: '',
       status: 'open',
-      agent_ids: ['a1'],
-      paused_agent_ids: [],
-      executor_agent_id: 'a1',
-      reviewer_agent_id: null,
-      last_event_id: 0,
-      related_ids: [],
-      created_at: 1,
-      updated_at: 2,
-      closed_at: null,
-      is_recurring: false,
-      recurrence_rule: null,
+      agentIds: ['a1'],
+      pausedAgentIds: [],
+      executorAgentId: 'a1',
+      reviewerAgentId: null,
+      lastEventId: 0,
+      relatedIds: [],
+      createdAt: 1,
+      updatedAt: 2,
+      closedAt: null,
+      isRecurring: false,
+      recurrenceRule: null,
       dtstart: null,
-      last_triggered_at: null,
-      recurring_agent_ids: [],
-      next_run_at: null,
-      workflow_stage: 'developing',
-      privileged_mode: false,
-      credential_ids: [],
-      referenced_repo_ids: [],
-      auto_follow_up_enabled: false,
-      auto_follow_up_last_activity_at: null,
+      lastTriggeredAt: null,
+      recurringAgentIds: [],
+      nextRunAt: null,
+      workflowStage: 'developing',
+      privilegedMode: false,
+      credentialIds: [],
+      referencedRepoIds: [],
+      autoFollowUpEnabled: false,
+      autoFollowUpLastActivityAt: null,
     },
     repo: {
       id: 'r1',
-      repo_type: 'git',
-      computer_id: null,
-      git_url: 'https://example/repo.git',
+      repoType: 'git',
+      computerId: null,
+      gitUrl: 'https://example/repo.git',
       branch: 'main',
-      local_path: null,
+      localPath: null,
       description: null,
       subdirectory: 'src',
-      allow_init_script: false,
-      init_sh: null,
-      workdir_cache_json: null,
-      credential_ids: [],
-      created_at: 1,
-      updated_at: 2,
+      allowInitScript: false,
+      initSh: null,
+      workdirCacheJson: null,
+      credentialIds: [],
+      createdAt: 1,
+      updatedAt: 2,
     },
     memories: [],
   }
@@ -106,7 +106,7 @@ async function startProduction(
     vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input))
       if (url.hostname !== 'server.example') return nativeFetch(input, init)
-      if (url.pathname !== '/api/daemon/execution-context/get')
+      if (url.pathname !== '/api/daemon/executionContext/get')
         throw new Error(`unexpected Server request: ${url.pathname}`)
       const request = JSON.parse(String(init?.body)) as Record<string, string>
       requests.push(request)
@@ -118,16 +118,16 @@ async function startProduction(
   const registry = new SessionRegistry({ idleTimeoutMs: 0 })
   const sqlite = new Database(':memory:')
   sqlite.exec(
-    'CREATE TABLE session_checkpoints (session_id TEXT PRIMARY KEY, runtime_session_id TEXT, last_consumed_event_id INTEGER NOT NULL DEFAULT 0)',
+    'CREATE TABLE sessionCheckpoints (sessionId TEXT PRIMARY KEY, runtimeSessionId TEXT, lastConsumedEventId INTEGER NOT NULL DEFAULT 0)',
   )
   const db = drizzle(sqlite, { schema })
   const { manager } = createSessionComposition({
     db,
     registry,
     getComputerConfig: () => ({
-      computer_id: 'c1',
-      server_url: 'https://server.example',
-      listen_port: 0,
+      computerId: 'c1',
+      serverUrl: 'https://server.example',
+      listenPort: 0,
     }),
     materialize: vi.fn(),
     rollback: vi.fn(),
@@ -198,37 +198,35 @@ describe('daemon session cleanup HTTP', () => {
     await writeFile(`${store}.writer-lease`, 'lease')
     const checkpointDb = new Database(join(root, 'checkpoint.db'))
     checkpointDb.exec(
-      'CREATE TABLE session_checkpoints (session_id TEXT PRIMARY KEY, runtime_session_id TEXT, last_consumed_event_id INTEGER NOT NULL)',
+      'CREATE TABLE sessionCheckpoints (sessionId TEXT PRIMARY KEY, runtimeSessionId TEXT, lastConsumedEventId INTEGER NOT NULL)',
     )
     checkpointDb
-      .prepare('INSERT INTO session_checkpoints VALUES (?, ?, ?)')
+      .prepare('INSERT INTO sessionCheckpoints VALUES (?, ?, ?)')
       .run('s1', 'runtime-canary', 42)
     checkpointDb
-      .prepare('INSERT INTO session_checkpoints VALUES (?, ?, ?)')
+      .prepare('INSERT INTO sessionCheckpoints VALUES (?, ?, ?)')
       .run('other', 'other-runtime', 99)
-    const before = checkpointDb
-      .prepare('SELECT * FROM session_checkpoints ORDER BY session_id')
-      .all()
+    const before = checkpointDb.prepare('SELECT * FROM sessionCheckpoints ORDER BY sessionId').all()
     const { port, requests } = await startProduction(root)
-    expect(await post(port, 'daemon/session/cleanup', { session_id: 's1' })).toEqual({
+    expect(await post(port, 'daemon/session/cleanup', { sessionId: 's1' })).toEqual({
       status: 200,
       body: { status: 'cleaned' },
     })
-    expect(requests).toEqual([{ session_id: 's1' }])
+    expect(requests).toEqual([{ sessionId: 's1' }])
     await Promise.all(
       [store, `${store}.writer-lease`, wrapper, workdir, cache, materialization].map(absent),
     )
     expect(
-      checkpointDb.prepare('SELECT * FROM session_checkpoints ORDER BY session_id').all(),
+      checkpointDb.prepare('SELECT * FROM sessionCheckpoints ORDER BY sessionId').all(),
     ).toEqual(before)
-    expect(await post(port, 'daemon/session/cleanup', { session_id: 's1' })).toEqual({
+    expect(await post(port, 'daemon/session/cleanup', { sessionId: 's1' })).toEqual({
       status: 200,
       body: { status: 'cleaned' },
     })
     expect(
-      checkpointDb.prepare('SELECT * FROM session_checkpoints ORDER BY session_id').all(),
+      checkpointDb.prepare('SELECT * FROM sessionCheckpoints ORDER BY sessionId').all(),
     ).toEqual(before)
-    expect(await post(port, 'daemon/session/messages', { session_id: 's1' })).toMatchObject({
+    expect(await post(port, 'daemon/session/messages', { sessionId: 's1' })).toMatchObject({
       status: 404,
       body: { code: 'MessageStoreNotFound' },
     })
@@ -260,7 +258,7 @@ it('rejects cleanup before deleting when another active Session shares the canon
       materializationPath: join(root, 'session-materializations/s1'),
     }),
   })
-  await manager.ensure({ session_id: 's2', task_id: 't1', agent_id: 'a1' })
+  await manager.ensure({ sessionId: 's2', taskId: 't1', agentId: 'a1' })
   const app = buildApp({
     registry,
     router: createRouter({ sessionManager: manager }),
@@ -270,7 +268,7 @@ it('rejects cleanup before deleting when another active Session shares the canon
   transports.push(transport)
   const port = (await transport.start()).port
 
-  expect(await post(port, 'daemon/session/cleanup', { session_id: 's1' })).toMatchObject({
+  expect(await post(port, 'daemon/session/cleanup', { sessionId: 's1' })).toMatchObject({
     status: 409,
     body: { code: 'SessionUnavailable' },
   })
@@ -301,7 +299,7 @@ it('rejects an active target and an active stream before resolving or deleting a
     resolveCleanupAssets: resolveAssets,
     resolveLiveBuffer: (id) => (id === 'streamed' ? buffer : undefined),
   })
-  await manager.ensure({ session_id: 'active', task_id: 't1', agent_id: 'a1' })
+  await manager.ensure({ sessionId: 'active', taskId: 't1', agentId: 'a1' })
   await expect(manager.cleanup('active')).rejects.toMatchObject({ code: 'SessionUnavailable' })
   await expect(manager.cleanup('streamed')).rejects.toMatchObject({ code: 'SessionUnavailable' })
   expect(resolveAssets).not.toHaveBeenCalled()
@@ -367,7 +365,7 @@ it('reports a partial deletion failure and a repeated cleanup converges without 
   await expect(manager.cleanup('s1')).resolves.toEqual({ status: 'cleaned' })
 })
 
-it('does not delete an external local_path workdir while cleaning Session-private assets', async () => {
+it('does not delete an external localPath workdir while cleaning Session-private assets', async () => {
   const root = await mkdtemp(join(tmpdir(), 'session-cleanup-local-'))
   const external = await mkdtemp(join(tmpdir(), 'session-cleanup-local-external-'))
   dirs.push(root, external)
@@ -376,14 +374,14 @@ it('does not delete an external local_path workdir while cleaning Session-privat
   await writeFile(store, 'store')
   await writeFile(join(external, 'canary'), 'keep')
   const localContext = context(root)
-  localContext.repo.repo_type = 'local_path'
-  localContext.repo.computer_id = 'c1'
-  localContext.repo.git_url = null
+  localContext.repo.repoType = 'local_path'
+  localContext.repo.computerId = 'c1'
+  localContext.repo.gitUrl = null
   localContext.repo.branch = null
-  localContext.repo.local_path = external
+  localContext.repo.localPath = external
   localContext.repo.subdirectory = null
   const { port } = await startProduction(root, localContext)
-  expect(await post(port, 'daemon/session/cleanup', { session_id: 's1' })).toEqual({
+  expect(await post(port, 'daemon/session/cleanup', { sessionId: 's1' })).toEqual({
     status: 200,
     body: { status: 'cleaned' },
   })
@@ -424,7 +422,7 @@ it('reserves the Session lane while cleanup awaits context so ensure cannot race
   const cleanup = manager.cleanup('s1')
   await contextEntered
   await expect(
-    manager.ensure({ session_id: 's1', task_id: 't1', agent_id: 'a1' }),
+    manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' }),
   ).rejects.toMatchObject({ code: 'SessionUnavailable' })
   expect(await stat(store)).toBeDefined()
   release()
@@ -449,7 +447,7 @@ it('cleans a terminal entry without requiring status acknowledgement first', asy
       materializationPath: join(root, 'materialized'),
     }),
   })
-  await manager.ensure({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
+  await manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
   await manager.waitForBackground('s1')
   manager.observeRuntimeTerminal('s1', 'ended')
   expect(manager.listSessionIds()).toContain('s1')
@@ -469,18 +467,18 @@ it('uses the production git subdirectory binding to reject an active shared work
   await writeFile(join(workdir, 'src', 'subdir-canary'), 'keep')
   let s2Requests = 0
   const contextFor = async (request: Record<string, string>) => {
-    if (request.session_id === 's2' && ++s2Requests === 1) await new Promise<never>(() => undefined)
+    if (request.sessionId === 's2' && ++s2Requests === 1) await new Promise<never>(() => undefined)
     const value = context(root)
-    value.session.id = request.session_id
-    value.session.task_id = request.task_id ?? 't1'
-    value.session.agent_id = request.agent_id ?? 'a1'
+    value.session.id = request.sessionId
+    value.session.taskId = request.taskId ?? 't1'
+    value.session.agentId = request.agentId ?? 'a1'
     return value
   }
   const { port, manager } = await startProduction(root, contextFor)
-  await manager.ensure({ session_id: 's2', task_id: 't1', agent_id: 'a1' })
+  await manager.ensure({ sessionId: 's2', taskId: 't1', agentId: 'a1' })
   expect(manager.listSessionIds()).toContain('s2')
   expect(manager.listRuntimeSessionIds()).toContain('s2')
-  expect(await post(port, 'daemon/session/cleanup', { session_id: 's1' })).toMatchObject({
+  expect(await post(port, 'daemon/session/cleanup', { sessionId: 's1' })).toMatchObject({
     status: 409,
     body: { code: 'SessionUnavailable' },
   })
@@ -496,15 +494,15 @@ it('cleans a production terminal entry over HTTP before status acknowledgement u
   await mkdir(join(root, 'tasks/t1/sessions'), { recursive: true })
   await writeFile(store, 'store')
   const { port, manager, requests } = await startProduction(root)
-  await manager.ensure({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
+  await manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
   manager.observeRuntimeTerminal('s1', 'ended')
   expect(manager.listSessionIds()).toContain('s1')
   requests.splice(0)
-  expect(await post(port, 'daemon/session/cleanup', { session_id: 's1' })).toEqual({
+  expect(await post(port, 'daemon/session/cleanup', { sessionId: 's1' })).toEqual({
     status: 200,
     body: { status: 'cleaned' },
   })
-  expect(requests).toContainEqual({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
+  expect(requests).toContainEqual({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
   await absent(store)
 })
 
@@ -526,7 +524,7 @@ it('runs managed Git preflight and rejects a realpath-escaping subdirectory duri
   expect(prepareRepository).toHaveBeenCalledWith(managedRoot, expect.objectContaining({ id: 'r1' }))
 })
 
-it('does not create a missing local_path or delete Session assets when cleanup resolves it', async () => {
+it('does not create a missing localPath or delete Session assets when cleanup resolves it', async () => {
   const root = await mkdtemp(join(tmpdir(), 'session-cleanup-local-missing-'))
   dirs.push(root)
   const missing = join(root, 'external-missing')
@@ -534,15 +532,15 @@ it('does not create a missing local_path or delete Session assets when cleanup r
   await mkdir(join(root, 'tasks/t1/sessions'), { recursive: true })
   await writeFile(store, 'store')
   const localContext = context(root)
-  localContext.repo.repo_type = 'local_path'
-  localContext.repo.computer_id = 'c1'
-  localContext.repo.git_url = null
+  localContext.repo.repoType = 'local_path'
+  localContext.repo.computerId = 'c1'
+  localContext.repo.gitUrl = null
   localContext.repo.branch = null
-  localContext.repo.local_path = missing
+  localContext.repo.localPath = missing
   localContext.repo.subdirectory = null
   const { port } = await startProduction(root, localContext)
 
-  expect(await post(port, 'daemon/session/cleanup', { session_id: 's1' })).toMatchObject({
+  expect(await post(port, 'daemon/session/cleanup', { sessionId: 's1' })).toMatchObject({
     status: 500,
     body: { code: 'InternalError' },
   })
@@ -566,19 +564,19 @@ it('rejects cleanup when different textual Git bindings resolve to the same acti
   await writeFile(store, 'store')
   let s2Requests = 0
   const contextFor = async (request: Record<string, string>) => {
-    if (request.session_id === 's2' && ++s2Requests === 1) await new Promise<never>(() => undefined)
+    if (request.sessionId === 's2' && ++s2Requests === 1) await new Promise<never>(() => undefined)
     const value = context(root)
-    value.session.id = request.session_id
-    value.session.task_id = request.session_id === 's2' ? 't2' : 't1'
-    value.session.agent_id = request.session_id === 's2' ? 'a2' : 'a1'
-    value.task.id = value.session.task_id
-    value.agent.id = value.session.agent_id
+    value.session.id = request.sessionId
+    value.session.taskId = request.sessionId === 's2' ? 't2' : 't1'
+    value.session.agentId = request.sessionId === 's2' ? 'a2' : 'a1'
+    value.task.id = value.session.taskId
+    value.agent.id = value.session.agentId
     return value
   }
   const { port, manager } = await startProduction(root, contextFor)
-  await manager.ensure({ session_id: 's2', task_id: 't2', agent_id: 'a2' })
+  await manager.ensure({ sessionId: 's2', taskId: 't2', agentId: 'a2' })
 
-  expect(await post(port, 'daemon/session/cleanup', { session_id: 's1' })).toMatchObject({
+  expect(await post(port, 'daemon/session/cleanup', { sessionId: 's1' })).toMatchObject({
     status: 409,
     body: { code: 'SessionUnavailable' },
   })
@@ -628,17 +626,17 @@ it('blocks new HTTP message readers and streams while cleanup owns the Session r
   const transport = new DaemonTransport({ host: '127.0.0.1', port: 0, app, registry })
   transports.push(transport)
   const port = (await transport.start()).port
-  const cleanup = post(port, 'daemon/session/cleanup', { session_id: 's1' })
+  const cleanup = post(port, 'daemon/session/cleanup', { sessionId: 's1' })
   await contextEntered
 
-  await expect(post(port, 'daemon/session/messages', { session_id: 's1' })).resolves.toMatchObject({
+  await expect(post(port, 'daemon/session/messages', { sessionId: 's1' })).resolves.toMatchObject({
     status: 409,
     body: { code: 'SessionUnavailable' },
   })
-  const blockedStream = await fetch(`http://127.0.0.1:${port}/api/daemon/session/messages-stream`, {
+  const blockedStream = await fetch(`http://127.0.0.1:${port}/api/daemon/session/messagesStream`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
-    body: JSON.stringify({ session_id: 's1', after_seq: 0 }),
+    body: JSON.stringify({ sessionId: 's1', afterSeq: 0 }),
   })
   expect(blockedStream.status).toBe(409)
   await expect(blockedStream.json()).resolves.toMatchObject({ code: 'SessionUnavailable' })
@@ -707,9 +705,9 @@ it('rejects cleanup while an HTTP message reader or SSE stream holds the Store',
   const transport = new DaemonTransport({ host: '127.0.0.1', port: 0, app, registry })
   transports.push(transport)
   const port = (await transport.start()).port
-  const read = post(port, 'daemon/session/messages', { session_id: 's1' })
+  const read = post(port, 'daemon/session/messages', { sessionId: 's1' })
   await readEntered
-  await expect(post(port, 'daemon/session/cleanup', { session_id: 's1' })).resolves.toMatchObject({
+  await expect(post(port, 'daemon/session/cleanup', { sessionId: 's1' })).resolves.toMatchObject({
     status: 409,
     body: { code: 'SessionUnavailable' },
   })
@@ -717,15 +715,15 @@ it('rejects cleanup while an HTTP message reader or SSE stream holds the Store',
   await expect(read).resolves.toMatchObject({ status: 200 })
 
   const abort = new AbortController()
-  const stream = await fetch(`http://127.0.0.1:${port}/api/daemon/session/messages-stream`, {
+  const stream = await fetch(`http://127.0.0.1:${port}/api/daemon/session/messagesStream`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
-    body: JSON.stringify({ session_id: 's1', after_seq: 0 }),
+    body: JSON.stringify({ sessionId: 's1', afterSeq: 0 }),
     signal: abort.signal,
   })
   expect(stream.status).toBe(200)
   expect(buffer.listenerCount).toBe(1)
-  await expect(post(port, 'daemon/session/cleanup', { session_id: 's1' })).resolves.toMatchObject({
+  await expect(post(port, 'daemon/session/cleanup', { sessionId: 's1' })).resolves.toMatchObject({
     status: 409,
     body: { code: 'SessionUnavailable' },
   })

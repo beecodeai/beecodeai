@@ -1,6 +1,6 @@
 import { expect, test } from './fixtures'
 
-test('two Computers preserve Agent and local_path ownership without Daemon routing', async ({
+test('two Computers preserve Agent and localPath ownership without Daemon routing', async ({
   page,
 }) => {
   const serverUrl = process.env.PLAYWRIGHT_SERVER_URL!
@@ -35,14 +35,14 @@ test('two Computers preserve Agent and local_path ownership without Daemon routi
   const recorded = (await (
     await page.request.get(`${serverUrl}/__test/requests`)
   ).json()) as Array<{ path: string; body: Record<string, unknown> }>
-  expect(recorded.find((request) => request.path === '/api/agent/create')?.body.computer_id).toBe(
+  expect(recorded.find((request) => request.path === '/api/agent/create')?.body.computerId).toBe(
     'computer-b',
   )
   const repoCreate = recorded.find((request) => request.path === '/api/repo/create')?.body
   expect(repoCreate).toMatchObject({
-    repo_type: 'local_path',
-    computer_id: 'computer-a',
-    local_path: '/srv/repo',
+    repoType: 'local_path',
+    computerId: 'computer-a',
+    localPath: '/srv/repo',
   })
   expect(recorded.every((request) => !request.path.includes('/daemon/'))).toBe(true)
 })
@@ -73,12 +73,12 @@ test('Agent Runtime models stay scoped to the selected Computer', async ({ page 
   ).json()) as Array<{ path: string; body: Record<string, unknown> }>
   expect(
     recorded
-      .filter((request) => request.path === '/api/computer/runtime_info')
-      .map((request) => request.body.computer_id),
+      .filter((request) => request.path === '/api/computer/runtimeInfo')
+      .map((request) => request.body.computerId),
   ).toEqual(['computer-a', 'computer-b', 'computer-a'])
   expect(
     recorded
       .filter((request) => request.path === '/api/runtime/listModels')
       .map((request) => request.body),
-  ).toEqual([{ computer_id: 'computer-a', runtime_type: 'claude' }])
+  ).toEqual([{ computerId: 'computer-a', runtimeType: 'claude' }])
 })

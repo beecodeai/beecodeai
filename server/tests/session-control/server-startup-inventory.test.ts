@@ -34,10 +34,10 @@ function seed(path: string, endpoint: string) {
   const database = openDatabase(path)
   database.sqlite.exec(`
     INSERT INTO computers VALUES('c','C','${endpoint}',NULL,1,1);
-    INSERT INTO repos(id,repo_type,git_url,created_at,updated_at) VALUES('r','git','x',1,1);
-    INSERT INTO agents(id,computer_id,runtime_type,created_at,updated_at) VALUES('a','c','claude',1,1);
-    INSERT INTO tasks(id,num,repo_id,title,description,status,agent_ids,created_at,updated_at) VALUES('t',1,'r','T','','open','["a"]',1,1);
-    INSERT INTO sessions(id,task_id,agent_id,computer_id,desired_state,last_status,last_status_at,created_at,updated_at) VALUES('s','t','a','c','active','preparing',1,1,1);
+    INSERT INTO repos(id,repoType,gitUrl,createdAt,updatedAt) VALUES('r','git','x',1,1);
+    INSERT INTO agents(id,computerId,runtimeType,createdAt,updatedAt) VALUES('a','c','claude',1,1);
+    INSERT INTO tasks(id,num,repoId,title,description,status,agentIds,createdAt,updatedAt) VALUES('t',1,'r','T','','open','["a"]',1,1);
+    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,lastStatus,lastStatusAt,createdAt,updatedAt) VALUES('s','t','a','c','active','preparing',1,1,1);
   `)
   database.close()
 }
@@ -90,13 +90,13 @@ describe('server startup inventory', () => {
         } else
           res.end(
             JSON.stringify({
-              sessions: [{ session_id: 's', runtime_present: true, last_status: 'idle' }],
+              sessions: [{ sessionId: 's', runtimePresent: true, lastStatus: 'idle' }],
             }),
           )
         return
       }
       if (req.url?.endsWith('/session/ensure')) {
-        res.end(JSON.stringify({ status: 'already_exists', last_status: 'idle' }))
+        res.end(JSON.stringify({ status: 'already_exists', lastStatus: 'idle' }))
         return
       }
       res.end(JSON.stringify({ status: 'accepted' }))
@@ -109,8 +109,8 @@ describe('server startup inventory', () => {
     const firstDb = dependencies(first)?.db.sqlite
     if (!firstDb) throw new Error('MissingServerDependencies')
     await until(() => statusCalls === 1)
-    expect(firstDb.prepare("SELECT last_status FROM sessions WHERE id='s'").get()).toMatchObject({
-      last_status: 'preparing',
+    expect(firstDb.prepare("SELECT lastStatus FROM sessions WHERE id='s'").get()).toMatchObject({
+      lastStatus: 'preparing',
     })
     await first.stop()
     centers.splice(centers.indexOf(first), 1)
@@ -126,12 +126,10 @@ describe('server startup inventory', () => {
     await until(
       () =>
         (
-          restartedDeps.db.sqlite
-            .prepare("SELECT last_status FROM sessions WHERE id='s'")
-            .get() as {
-            last_status: string
+          restartedDeps.db.sqlite.prepare("SELECT lastStatus FROM sessions WHERE id='s'").get() as {
+            lastStatus: string
           }
-        ).last_status === 'idle',
+        ).lastStatus === 'idle',
     )
     expect(published).toHaveLength(1)
     await restarted.stop()
@@ -148,8 +146,8 @@ describe('server startup inventory', () => {
     failedDeps.globalEvents.subscribe((event) => failedPublished.push(event))
     await until(() => statusCalls > callsBeforeFailure)
     expect(
-      failedDeps.db.sqlite.prepare("SELECT last_status FROM sessions WHERE id='s'").get(),
-    ).toMatchObject({ last_status: 'idle' })
+      failedDeps.db.sqlite.prepare("SELECT lastStatus FROM sessions WHERE id='s'").get(),
+    ).toMatchObject({ lastStatus: 'idle' })
     expect(failedPublished).toEqual([])
   })
 
@@ -165,7 +163,7 @@ describe('server startup inventory', () => {
       }
       res.setHeader('content-type', 'application/json')
       if (req.url?.endsWith('/session/ensure'))
-        res.end(JSON.stringify({ status: 'already_exists', last_status: 'idle' }))
+        res.end(JSON.stringify({ status: 'already_exists', lastStatus: 'idle' }))
       else res.end(JSON.stringify({ status: 'accepted' }))
     })
     seed(path, endpoint)

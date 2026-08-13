@@ -21,7 +21,7 @@ export function registerRuntimeCommands(program: Command): void {
     .description('列出本机 Runtime 安装、版本与可用性')
     .action(
       withErrorHandling(async () => {
-        const result = await daemonApiCall('daemon/runtime/runtime-info')
+        const result = await daemonApiCall('daemon/runtime/runtimeInfo')
         output(result, (data) =>
           formatTable(data as Record<string, unknown>[], [
             { header: 'TYPE', key: 'type' },
@@ -42,8 +42,8 @@ export function registerRuntimeCommands(program: Command): void {
     )
     .action(
       withErrorHandling(async (opts: { runtimeType: string }) => {
-        const result = await daemonApiCall('daemon/runtime/models', {
-          runtime_type: opts.runtimeType,
+        const result = await daemonApiCall('daemon/runtime/listModels', {
+          runtimeType: opts.runtimeType,
         })
         output(result, (data) => {
           const d = data as Record<string, unknown>
@@ -55,7 +55,7 @@ export function registerRuntimeCommands(program: Command): void {
             console.log(`Runtime "${opts.runtimeType}" 未登录，请先登录后使用内置模型`)
             return
           }
-          const models = d.models as Record<string, unknown>[]
+          const models = d.items as Record<string, unknown>[]
           if (models.length === 0) {
             console.log(d.emptyMessage || '(无模型)')
             return

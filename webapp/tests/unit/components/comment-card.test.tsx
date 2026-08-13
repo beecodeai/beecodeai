@@ -15,32 +15,32 @@ function LocationDisplay() {
 const humanComment: CommentEvent = {
   type: 'comment',
   id: 'c-1',
-  task_id: 'i-1',
-  author_id: 'Boss',
-  author_type: 'human',
+  taskId: 'i-1',
+  authorId: 'Boss',
+  authorType: 'human',
   content: '用户消息内容',
-  created_at: '2026-06-17T00:00:00Z',
+  createdAt: '2026-06-17T00:00:00Z',
 }
 
 const agentComment: CommentEvent = {
   type: 'comment',
   id: 'c-2',
-  task_id: 'i-1',
-  author_id: 'glm52',
-  author_type: 'agent',
+  taskId: 'i-1',
+  authorId: 'glm52',
+  authorType: 'agent',
   content: 'Agent 消息内容',
-  created_at: '2026-06-17T00:00:01Z',
+  createdAt: '2026-06-17T00:00:01Z',
 }
 
 const systemComment: CommentEvent = {
   type: 'comment',
   id: 'c-3',
-  task_id: 'i-1',
-  author_id: null,
-  author_type: 'system',
+  taskId: 'i-1',
+  authorId: null,
+  authorType: 'system',
   content: 'PR 合并审计内容',
-  created_at: '2026-06-17T00:00:02Z',
-  author_task_id: 'other-task',
+  createdAt: '2026-06-17T00:00:02Z',
+  authorTaskId: 'other-task',
 }
 
 /**
@@ -132,10 +132,10 @@ describe('CommentCard', () => {
 
   // ---- 跨任务标签回归测试 ----
 
-  it('agent 跨任务评论显示 via #task_id 标签，点击后导航到来源任务', () => {
+  it('agent 跨任务评论显示 via #taskId 标签，点击后导航到来源任务', () => {
     const crossTaskComment: CommentEvent = {
       ...agentComment,
-      author_task_id: 'task-cross-42',
+      authorTaskId: 'task-cross-42',
     }
     render(
       <MemoryRouter initialEntries={['/tasks/current-task']}>
@@ -155,10 +155,10 @@ describe('CommentCard', () => {
     expect(screen.getByTestId('location').textContent).toBe('/tasks/task-cross-42')
   })
 
-  it('同任务 agent 评论不显示 via #task_id 标签', () => {
+  it('同任务 agent 评论不显示 via #taskId 标签', () => {
     const sameTaskComment: CommentEvent = {
       ...agentComment,
-      author_task_id: 'same-task',
+      authorTaskId: 'same-task',
     }
     render(
       <MemoryRouter>
@@ -168,10 +168,10 @@ describe('CommentCard', () => {
     expect(screen.queryByText(/^via #/)).toBeNull()
   })
 
-  it('human 评论即使携带不同 author_task_id 也不显示标签', () => {
+  it('human 评论即使携带不同 authorTaskId 也不显示标签', () => {
     const humanCrossComment: CommentEvent = {
       ...humanComment,
-      author_task_id: 'other-task',
+      authorTaskId: 'other-task',
     }
     render(
       <MemoryRouter>

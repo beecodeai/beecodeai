@@ -6,7 +6,7 @@
  * - utf8：content 为普通文本，物化时按 UTF-8 编码；大小按 UTF-8 字节计算
  * - base64：content 为无空白、标准 padding 的 RFC 4648 Base64；大小按解码后字节计算
  * - 后端对 base64 只校验不修改：`Buffer.from(content,'base64')` 重编码必须与输入相等
- * - env_text 与单文件均限制 100 KiB（100*1024 bytes），单个 Credential 最多 32 个文件
+ * - envText 与单文件均限制 100 KiB（100*1024 bytes），单个 Credential 最多 32 个文件
  */
 export const MAX_CREDENTIAL_FILES = 32
 export const MAX_CREDENTIAL_FILE_BYTES = 100 * 1024 // 100 KiB
@@ -77,11 +77,11 @@ export function validateCredentialFile(file: CredentialFileInput): CredentialFil
   return { ok: false, error: `文件 ${file.name} contentEncoding 无效` }
 }
 
-/** env_text 校验：返回 UTF-8 字节数或错误说明 */
+/** envText 校验：返回 UTF-8 字节数或错误说明 */
 export function validateCredentialEnvText(envText: string): CredentialFileValidateResult {
   const sizeBytes = Buffer.byteLength(envText, 'utf8')
   if (sizeBytes > MAX_CREDENTIAL_ENV_TEXT_BYTES) {
-    return { ok: false, error: 'env_text 超过 100 KiB 上限' }
+    return { ok: false, error: 'envText 超过 100 KiB 上限' }
   }
   return { ok: true, sizeBytes }
 }

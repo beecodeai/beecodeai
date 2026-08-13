@@ -44,13 +44,13 @@ export function AgentTestResultDrawer({
                     : '自检失败'}
               </span>
               <span className="text-sm text-muted-foreground">
-                ({(result.duration_ms / 1000).toFixed(1)}s)
+                ({(result.durationMs / 1000).toFixed(1)}s)
               </span>
             </div>
 
-            {'agent_comment' in result && result.agent_comment && (
+            {'agentComment' in result && result.agentComment && (
               <div className="rounded-lg border border-border bg-muted/30 p-3 max-h-80 overflow-auto">
-                <MarkdownRenderer content={result.agent_comment} />
+                <MarkdownRenderer content={result.agentComment} />
               </div>
             )}
             {result.error && (

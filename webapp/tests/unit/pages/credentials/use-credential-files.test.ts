@@ -20,14 +20,14 @@ describe('useCredentialFiles', () => {
           name: 'n',
           description: '',
           instructions: '',
-          env_text: '',
-          created_at: '',
-          updated_at: '',
+          envText: '',
+          createdAt: '',
+          updatedAt: '',
           files: [
             {
               id: 1,
               name: 'config.json',
-              content_encoding: 'utf8',
+              contentEncoding: 'utf8',
               content: '{}',
             },
           ],
@@ -55,20 +55,20 @@ describe('useCredentialFiles', () => {
         name: 'n',
         description: '',
         instructions: '',
-        env_text: '',
+        envText: '',
         files: [
           {
             id: 1,
             name: 'a.json',
-            content_encoding: 'utf8',
+            contentEncoding: 'utf8',
             content: '{}',
-            size_bytes: 2,
-            created_at: 0,
-            updated_at: 0,
+            sizeBytes: 2,
+            createdAt: 0,
+            updatedAt: 0,
           },
         ],
-        created_at: 0,
-        updated_at: 0,
+        createdAt: 0,
+        updatedAt: 0,
       })
     })
     expect(result.current.files).toHaveLength(1)
@@ -108,7 +108,7 @@ describe('useCredentialFiles', () => {
       ])
     })
     expect(result.current.toSubmit()).toEqual([
-      { name: 'a.txt', content: 'hi', content_encoding: 'utf8' },
+      { name: 'a.txt', content: 'hi', contentEncoding: 'utf8' },
     ])
   })
 

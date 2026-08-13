@@ -49,15 +49,15 @@ export function SessionResourceRow({
 }) {
   const interrupted = session.breaker.state === 'interrupted'
   const noop = session.isolation === 'noop'
-  const title = session.task_title || session.task_id
-  const agentLabel = session.agent_display_name || session.agent_id
+  const title = session.taskTitle || session.taskId
+  const agentLabel = session.agentDisplayName || session.agentId
   const cpuPct =
-    session.cpu.quota_cores > 0 ? Math.min(1, session.cpu.cores / session.cpu.quota_cores) : 0
+    session.cpu.quotaCores > 0 ? Math.min(1, session.cpu.cores / session.cpu.quotaCores) : 0
   const memPct =
-    session.memory.max_bytes > 0
-      ? Math.min(1, session.memory.current_bytes / session.memory.max_bytes)
+    session.memory.maxBytes > 0
+      ? Math.min(1, session.memory.currentBytes / session.memory.maxBytes)
       : 0
-  const throttlePct = Math.round(session.cpu.throttle_ratio * 100)
+  const throttlePct = Math.round(session.cpu.throttleRatio * 100)
   const pidsHot = session.pids.max > 0 && session.pids.current / session.pids.max > 0.8
 
   return (
@@ -71,7 +71,7 @@ export function SessionResourceRow({
           <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
             <span className="text-xs text-muted-foreground">{agentLabel}</span>
             <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
-              {getRuntimeLabel(session.runtime_type, runtimeInfos)}
+              {getRuntimeLabel(session.runtimeType, runtimeInfos)}
             </Badge>
             {interrupted && (
               <Badge variant="destructive" className="px-1.5 py-0 text-[10px]">
@@ -89,7 +89,7 @@ export function SessionResourceRow({
                 ⚡限流{throttlePct}%
               </Badge>
             )}
-            {!noop && session.memory.oom_killed && (
+            {!noop && session.memory.oomKilled && (
               <Badge variant="destructive" className="px-1.5 py-0 text-[10px]">
                 ⚠️OOM
               </Badge>
@@ -124,16 +124,16 @@ export function SessionResourceRow({
           <MetricBar
             label="CPU"
             pct={cpuPct}
-            valueText={`${formatCores(session.cpu.cores)}/${session.cpu.quota_cores > 0 ? formatCores(session.cpu.quota_cores) : '∞'} 核`}
+            valueText={`${formatCores(session.cpu.cores)}/${session.cpu.quotaCores > 0 ? formatCores(session.cpu.quotaCores) : '∞'} 核`}
           />
           <MetricBar
             label="内存"
             pct={memPct}
-            valueText={`${formatBytes(session.memory.current_bytes)}/${formatBytes(session.memory.max_bytes)}`}
+            valueText={`${formatBytes(session.memory.currentBytes)}/${formatBytes(session.memory.maxBytes)}`}
           />
           <div className="flex items-center justify-between text-xs text-muted-foreground">
             <span>
-              IO 读 {formatBps(session.io.read_bps)} · 写 {formatBps(session.io.write_bps)}
+              IO 读 {formatBps(session.io.readBps)} · 写 {formatBps(session.io.writeBps)}
             </span>
             <span className={cn('tabular-nums', pidsHot && 'text-destructive')}>
               进程 {session.pids.current}/{session.pids.max}

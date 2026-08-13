@@ -12,7 +12,7 @@ describe('logHttpIn', () => {
     logHttpIn(
       'request-id',
       'POST',
-      '/api/model-provider/selfTest',
+      '/api/modelProvider/selfTest',
       {
         env: {
           ANTHROPIC_AUTH_TOKEN: 'anthropic-secret',
@@ -40,14 +40,14 @@ describe('logHttpIn', () => {
     expect(line).toContain('[REDACTED]')
   })
 
-  it('redactBody=true 时请求日志不输出 env_text 内容', () => {
+  it('redactBody=true 时请求日志不输出 envText 内容', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
 
     logHttpIn(
       'request-id',
       'POST',
       '/api/credential/update',
-      { id: 'c1', env_text: 'SUPER_SECRET_TOKEN=xyz', files: [] },
+      { id: 'c1', envText: 'SUPER_SECRET_TOKEN=xyz', files: [] },
       '127.0.0.1',
       true,
     )
@@ -69,8 +69,8 @@ describe('logHttpIn', () => {
       1,
       {
         id: 'c1',
-        env_text: 'K=V',
-        files: [{ name: 'sa.json', content: 'secret-body', content_encoding: 'utf8' }],
+        envText: 'K=V',
+        files: [{ name: 'sa.json', content: 'secret-body', contentEncoding: 'utf8' }],
       },
       undefined,
       true,

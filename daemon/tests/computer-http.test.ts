@@ -8,7 +8,7 @@ describe('computer HTTP surface', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     const config = () => ({
       valid: true as const,
-      config: { computer_id: 'c1', server_url: 'http://127.0.0.1:1', listen_port: 9690 },
+      config: { computerId: 'c1', serverUrl: 'http://127.0.0.1:1', listenPort: 9690 },
     })
     const status = {
       configuration: { generation: 1, ...config() },
@@ -23,13 +23,13 @@ describe('computer HTTP surface', () => {
     const health = await app.request('/api/daemon/computer/health', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-request-id': 'r1' },
-      body: '{"computer_id":"c1"}',
+      body: '{"computerId":"c1"}',
     })
     expect(health.status).toBe(200)
     expect(health.headers.get('x-request-id')).toBe('r1')
-    expect(await health.json()).toEqual({ ok: true, computer_id: 'c1' })
+    expect(await health.json()).toEqual({ ok: true, computerId: 'c1' })
     const current = await app.request('/api/status')
-    expect(await current.json()).toMatchObject({ computer_control: status })
+    expect(await current.json()).toMatchObject({ computerControl: status })
   })
   it('rejects non-POST on the three-segment route', async () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })

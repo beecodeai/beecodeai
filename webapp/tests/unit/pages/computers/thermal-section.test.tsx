@@ -12,11 +12,11 @@ const unreadableCpu = {
   source: 'hwmon' as const,
   driver: 'k10temp',
   label: 'Tctl',
-  input_millicelsius: null,
-  warning_millicelsius: 80000,
-  critical_millicelsius: 90000,
+  inputMillicelsius: null,
+  warningMillicelsius: 80000,
+  criticalMillicelsius: 90000,
   status: 'unknown' as const,
-  hardware: { max_millicelsius: null, critical_millicelsius: null, alarm: null },
+  hardware: { maxMillicelsius: null, criticalMillicelsius: null, alarm: null },
   error: '无法读取当前温度',
 }
 

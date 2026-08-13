@@ -10,10 +10,10 @@ import { z } from 'zod'
 export const CollectionRowSchema = z.object({
   id: z.number(),
   name: z.string(),
-  repo_ids: z.array(z.string()),
+  repoIds: z.array(z.string()),
   order: z.number(),
-  created_at: z.number(),
-  updated_at: z.number(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
 })
 
 export type CollectionRowOut = z.infer<typeof CollectionRowSchema>

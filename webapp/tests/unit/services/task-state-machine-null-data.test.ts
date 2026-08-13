@@ -18,10 +18,10 @@ import { fromApi } from '@/services/task-store-types'
 describe('task-state-machine: 空值/非数组数据防护', () => {
   const baseEvent = {
     id: 1,
-    task_id: 'task-1',
-    author_id: 'boss',
-    author_type: 'human' as const,
-    created_at: Date.now(),
+    taskId: 'task-1',
+    authorId: 'boss',
+    authorType: 'human' as const,
+    createdAt: Date.now(),
   }
 
   describe('handleAgentsUpdated', () => {
@@ -73,7 +73,7 @@ describe('task-state-machine: 空值/非数组数据防护', () => {
   describe('buildTaskFromEvents: 空值数据', () => {
     it('事件序列中包含 null add/remove 时不应抛错', () => {
       const events: TaskEvent[] = [
-        { ...baseEvent, type: 'task_created', title: 'Test', repo_id: 'repo-1' },
+        { ...baseEvent, type: 'task_created', title: 'Test', repoId: 'repo-1' },
         {
           ...baseEvent,
           ...baseEvent,
@@ -87,15 +87,15 @@ describe('task-state-machine: 空值/非数组数据防护', () => {
   })
 
   describe('fromApi: 空值字段', () => {
-    it('agent_ids 为 null 时应转为空数组', () => {
-      const r = { agent_ids: null }
-      const agentIds = r.agent_ids ?? []
+    it('agentIds 为 null 时应转为空数组', () => {
+      const r = { agentIds: null }
+      const agentIds = r.agentIds ?? []
       expect(agentIds).toEqual([])
     })
 
-    it('agent_ids 为 undefined 时应转为空数组', () => {
-      const r = { agent_ids: undefined }
-      const agentIds = r.agent_ids ?? []
+    it('agentIds 为 undefined 时应转为空数组', () => {
+      const r = { agentIds: undefined }
+      const agentIds = r.agentIds ?? []
       expect(agentIds).toEqual([])
     })
   })
@@ -104,16 +104,16 @@ describe('task-state-machine: 空值/非数组数据防护', () => {
     const baseTask: TaskResponse = {
       id: 'task-1',
       num: 1,
-      repo_id: 'repo-1',
+      repoId: 'repo-1',
       title: 'test',
       status: 'open',
-      agent_ids: [],
-      workflow_stage: 'discussing',
-      privileged_mode: false,
-      last_event_id: null,
-      created_at: 1000,
-      updated_at: 1000,
-      closed_at: null,
+      agentIds: [],
+      workflowStage: 'discussing',
+      privilegedMode: false,
+      lastEventId: null,
+      createdAt: 1000,
+      updatedAt: 1000,
+      closedAt: null,
     }
 
     it('有值保留原值', () => {
@@ -134,10 +134,10 @@ describe('task-state-machine: 空值/非数组数据防护', () => {
     it('旧 Task 快照的空职责按成员顺序补齐', () => {
       const config = fromApi({
         ...baseTask,
-        agent_ids: ['alpha', 'beta'],
-        paused_agent_ids: [],
-        executor_agent_id: null,
-        reviewer_agent_id: null,
+        agentIds: ['alpha', 'beta'],
+        pausedAgentIds: [],
+        executorAgentId: null,
+        reviewerAgentId: null,
       })
 
       expect(config.executorAgentId).toBe('alpha')

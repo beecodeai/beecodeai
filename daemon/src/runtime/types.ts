@@ -20,7 +20,7 @@ export type RuntimeMessage =
   | { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean }
   | { type: 'result'; status: 'success' | 'error'; text: string; usage?: unknown }
   | { type: 'interrupted' }
-  | { type: 'init'; session_id: string; model: string }
+  | { type: 'init'; sessionId: string; model: string }
   | { type: 'system'; subtype: string; data: Record<string, unknown> }
   | { type: 'terminated'; reason: string }
 
@@ -117,7 +117,7 @@ export function toSDKMessage(msg: RuntimeMessage): SDKMessage {
       return {
         type: 'system',
         subtype: 'init',
-        session_id: msg.session_id,
+        sessionId: msg.sessionId,
         model: msg.model,
       } as SDKMessage
     case 'system':

@@ -17,13 +17,13 @@ export type AgentGetParams = z.infer<typeof AgentGetParamsSchema>
 export const AgentCreateParamsSchema = z
   .object({
     id: SlugSchema,
-    display_name: z.string().optional(),
-    provider_id: z.string().optional(),
+    displayName: z.string().optional(),
+    providerId: z.string().optional(),
     /** Runtime 内置模型名称，空字符串表示未选择 */
-    builtin_model: z.string().optional(),
+    builtinModel: z.string().optional(),
     description: z.string().optional(),
     /** Runtime 类型，默认 'claude'。创建后不可修改 */
-    runtime_type: z.enum(AGENT_RUNTIME_TYPES).optional(),
+    runtimeType: z.enum(AGENT_RUNTIME_TYPES).optional(),
     message_delivery_script: z.string().nullable().optional(),
     order: z.number().int().nullable().optional(),
   })
@@ -41,10 +41,10 @@ export type AgentCreateParams = z.infer<typeof AgentCreateParamsSchema>
 
 export const AgentUpdateParamsSchema = z.object({
   id: z.string().min(1, '缺少 Agent ID'),
-  display_name: z.string().optional(),
-  provider_id: z.string().optional(),
+  displayName: z.string().optional(),
+  providerId: z.string().optional(),
   /** Runtime 内置模型名称，空字符串表示未选择 */
-  builtin_model: z.string().optional(),
+  builtinModel: z.string().optional(),
   description: z.string().optional(),
   message_delivery_script: z.string().optional(),
   order: z.number().int().nullable().optional(),
@@ -57,7 +57,7 @@ export const AgentDeleteParamsSchema = z.object({
 export type AgentDeleteParams = z.infer<typeof AgentDeleteParamsSchema>
 
 export const AgentSelfTestParamsSchema = z.object({
-  agent_id: z.string().min(1, '缺少 Agent ID'),
+  agentId: z.string().min(1, '缺少 Agent ID'),
 })
 export type AgentSelfTestParams = z.infer<typeof AgentSelfTestParamsSchema>
 

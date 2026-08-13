@@ -27,7 +27,7 @@ export interface KimiSession {
   prompt(input: string): Promise<void>
   steer(input: string): Promise<void>
   cancel(): Promise<void>
-  getUsage(): Promise<{ total?: { input_tokens?: number; output_tokens?: number } } | undefined>
+  getUsage(): Promise<{ total?: { inputTokens?: number; outputTokens?: number } } | undefined>
   getStatus?(): Promise<{
     contextTokens: number
     maxContextTokens: number

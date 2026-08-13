@@ -80,10 +80,10 @@ function fromApi(r: CollectionResponse): CollectionConfig {
   return {
     id: r.id,
     name: r.name,
-    repoIds: r.repo_ids,
+    repoIds: r.repoIds,
     order: r.order,
-    createdAt: r.created_at,
-    updatedAt: r.updated_at,
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
   }
 }
 
@@ -167,7 +167,7 @@ export const useCollectionStore = create<CollectionState & CollectionActions>((s
     if (!client) throw new Error('未连接 Server')
     const res = await client.collection.create({
       name: data.name,
-      repo_ids: data.repoIds,
+      repoIds: data.repoIds,
     })
     const config = fromApi(res)
 
@@ -193,7 +193,7 @@ export const useCollectionStore = create<CollectionState & CollectionActions>((s
     const res = await client.collection.update({
       id,
       name: updates.name,
-      repo_ids: updates.repoIds,
+      repoIds: updates.repoIds,
       order: updates.order,
     })
     const config = fromApi(res)

@@ -8,25 +8,25 @@ const id = z
   .min(1)
   .max(256)
   .refine((value) => value.trim().length > 0)
-const ensureSchema = z.object({ session_id: id, task_id: id, agent_id: id }).strict()
+const ensureSchema = z.object({ sessionId: id, taskId: id, agentId: id }).strict()
 const messagesSchema = z
   .object({
-    session_id: id,
-    after_seq: z.number().int().nonnegative().default(0),
-    before_seq: z.number().int().positive().optional(),
+    sessionId: id,
+    afterSeq: z.number().int().nonnegative().default(0),
+    beforeSeq: z.number().int().positive().optional(),
     limit: z.number().int().positive().max(1_000).default(50),
   })
   .strict()
-const localOperationSchema = z.object({ session_id: id }).strict()
-const cleanupSchema = z.object({ session_id: id }).strict()
-const eventsAvailableSchema = z.object({ session_id: id }).strict()
-const stopSchema = z.object({ session_id: id, reason: z.string().min(1).max(256) }).strict()
+const localOperationSchema = z.object({ sessionId: id }).strict()
+const cleanupSchema = z.object({ sessionId: id }).strict()
+const eventsAvailableSchema = z.object({ sessionId: id }).strict()
+const stopSchema = z.object({ sessionId: id, reason: z.string().min(1).max(256) }).strict()
 const statusSchema = z
-  .object({ session_ids: z.array(id).max(1_000).optional() })
+  .object({ sessionIds: z.array(id).max(1_000).optional() })
   .strict()
   .superRefine((value, ctx) => {
-    if (value.session_ids && new Set(value.session_ids).size !== value.session_ids.length)
-      ctx.addIssue({ code: 'custom', path: ['session_ids'], message: 'duplicate session ID' })
+    if (value.sessionIds && new Set(value.sessionIds).size !== value.sessionIds.length)
+      ctx.addIssue({ code: 'custom', path: ['sessionIds'], message: 'duplicate session ID' })
   })
 
 export function createDaemonSessionHandlers(manager: SessionManager): {
@@ -52,42 +52,42 @@ export function createDaemonSessionHandlers(manager: SessionManager): {
     messagesStream: async (_ctx, raw) =>
       manager.openMessageStream(
         parseInbound(
-          'daemon/session/messages-stream',
-          messagesSchema.pick({ session_id: true, after_seq: true }),
+          'daemon/session/messagesStream',
+          messagesSchema.pick({ sessionId: true, afterSeq: true }),
           raw,
         ),
       ),
     cleanup: async (_ctx, raw) =>
-      manager.cleanup(parseInbound('daemon/session/cleanup', cleanupSchema, raw).session_id),
+      manager.cleanup(parseInbound('daemon/session/cleanup', cleanupSchema, raw).sessionId),
     interrupt: async (_ctx, raw) =>
       manager.interrupt(
-        parseInbound('daemon/session/interrupt', localOperationSchema, raw).session_id,
+        parseInbound('daemon/session/interrupt', localOperationSchema, raw).sessionId,
       ),
     close: async (_ctx, raw) =>
       manager.closeLocal(
-        parseInbound('daemon/session/close', localOperationSchema, raw).session_id,
+        parseInbound('daemon/session/close', localOperationSchema, raw).sessionId,
         'close',
       ),
     abandon: async (_ctx, raw) =>
       manager.closeLocal(
-        parseInbound('daemon/session/abandon', localOperationSchema, raw).session_id,
+        parseInbound('daemon/session/abandon', localOperationSchema, raw).sessionId,
         'abandon',
       ),
     gitStatus: async (_ctx, raw) =>
       manager.gitStatus(
-        parseInbound('daemon/session/git-status', localOperationSchema, raw).session_id,
+        parseInbound('daemon/session/gitStatus', localOperationSchema, raw).sessionId,
       ),
     contextUsage: async (_ctx, raw) =>
       manager.contextUsage(
-        parseInbound('daemon/session/context-usage', localOperationSchema, raw).session_id,
+        parseInbound('daemon/session/contextUsage', localOperationSchema, raw).sessionId,
       ),
     eventsAvailable: async (_ctx, raw) =>
       manager.eventsAvailable(
-        parseInbound('daemon/session/events-available', eventsAvailableSchema, raw).session_id,
+        parseInbound('daemon/session/eventsAvailable', eventsAvailableSchema, raw).sessionId,
       ),
     status: async (_ctx, raw) => {
       const params = parseInbound('daemon/session/status', statusSchema, raw)
-      return manager.status(params.session_ids ?? manager.listSessionIds())
+      return manager.status(params.sessionIds ?? manager.listSessionIds())
     },
   }
 }

@@ -20,23 +20,23 @@ import {
 import { serverApiCall } from '../../src/cli/shared.js'
 
 const state = {
-  affected_memory_ids: [2],
-  effective_context: { capacity_chars: 8000, used_chars: 6 },
-  memories: [
+  affectedMemoryIds: [2],
+  effectiveContext: { capacityChars: 8000, usedChars: 6 },
+  items: [
     {
       id: 2,
-      agent_id: 'agent-a',
+      agentId: 'agent-a',
       content: 'A < B & C',
-      maintained_by: 'agent',
-      created_task_id: 'task-a',
-      last_used_task_id: null,
-      last_activated_at: 200,
-      created_at: 100,
-      updated_at: 200,
-      deleted_at: null,
+      maintainedBy: 'agent',
+      createdTaskId: 'task-a',
+      lastUsedTaskId: null,
+      lastActivatedAt: 200,
+      createdAt: 100,
+      updatedAt: 200,
+      deletedAt: null,
       status: 'active',
       rank: 1,
-      content_chars: 6,
+      contentChars: 6,
     },
   ],
 }
@@ -56,8 +56,8 @@ describe('memory CLI', () => {
 
   it('XML list 完整展示维护信息并转义正文', () => {
     expect(formatMemoryListXml(state)).toBe(
-      '<memory_list capacity_chars="8000" used_chars="6" affected_memory_ids="2">\n' +
-        '  <memory id="2" rank="1" status="active" maintained_by="agent" content_chars="6" last_activated_at="200">\n' +
+      '<memory_list capacityChars="8000" usedChars="6" affectedMemoryIds="2">\n' +
+        '  <memory id="2" rank="1" status="active" maintainedBy="agent" contentChars="6" lastActivatedAt="200">\n' +
         '    A &lt; B &amp; C\n' +
         '  </memory>\n' +
         '</memory_list>',
@@ -79,11 +79,11 @@ describe('memory CLI', () => {
       '第二条',
     ])
     expect(serverApiCall).toHaveBeenCalledWith('memory/add', {
-      agent_id: 'agent-a',
+      agentId: 'agent-a',
       contents: ['第一条', '第二条'],
-      author_type: 'agent',
-      author_id: 'agent-a',
-      author_task_id: 'task-a',
+      authorType: 'agent',
+      authorId: 'agent-a',
+      authorTaskId: 'task-a',
     })
   })
 

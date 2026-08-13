@@ -5,58 +5,58 @@
 export interface TaskResponse {
   id: string
   num: number
-  repo_id: string
+  repoId: string
   title: string
   description?: string
   status: 'open' | 'closed'
-  agent_ids: string[]
-  /** 暂停（待命）的 agent ID 列表，与 agent_ids 互斥 */
-  paused_agent_ids?: string[]
-  executor_agent_id?: string | null
-  reviewer_agent_id?: string | null
-  workflow_stage: import('../task-workflow.js').WorkflowStage
-  privileged_mode?: boolean
-  last_event_id: number | null
-  parent_id?: string | null
-  related_ids?: string[]
-  created_at: number
-  updated_at: number
-  closed_at: number | null
-  is_recurring?: boolean
-  recurrence_rule?: string | null
+  agentIds: string[]
+  /** 暂停（待命）的 agent ID 列表，与 agentIds 互斥 */
+  pausedAgentIds?: string[]
+  executorAgentId?: string | null
+  reviewerAgentId?: string | null
+  workflowStage: import('../task-workflow.js').WorkflowStage
+  privilegedMode?: boolean
+  lastEventId: number | null
+  parentId?: string | null
+  relatedIds?: string[]
+  createdAt: number
+  updatedAt: number
+  closedAt: number | null
+  isRecurring?: boolean
+  recurrenceRule?: string | null
   dtstart?: number | null
-  next_run_at?: number | null
-  last_triggered_at?: number | null
-  recurring_agent_ids?: string[]
-  auto_follow_up_enabled?: boolean
-  auto_follow_up_last_activity_at?: number | null
+  nextRunAt?: number | null
+  lastTriggeredAt?: number | null
+  recurringAgentIds?: string[]
+  autoFollowUpEnabled?: boolean
+  autoFollowUpLastActivityAt?: number | null
   /** 任务引用的 credential ID 列表（从 markdown mention 解析投影，去重） */
-  credential_ids?: string[]
+  credentialIds?: string[]
   /** 任务引用的 repo ID 列表（从 markdown mention 解析投影，去重） */
-  referenced_repo_ids?: string[]
+  referencedRepoIds?: string[]
 }
 
 export interface CreateTaskParams {
-  repo_id: string
+  repoId: string
   title: string
   description?: string
-  author_id: string
-  author_type: 'human' | 'agent'
-  is_recurring?: boolean
-  recurrence_rule?: string | null
+  authorId: string
+  authorType: 'human' | 'agent'
+  isRecurring?: boolean
+  recurrenceRule?: string | null
   dtstart?: number | null
-  recurring_agent_ids?: string[]
+  recurringAgentIds?: string[]
 }
 
 export interface UpdateTaskParams {
   id: string
   title?: string
   description?: string
-  author_id: string
-  author_type: 'human' | 'agent'
+  authorId: string
+  authorType: 'human' | 'agent'
   /** 以下 recurring 字段由 Server task/update 接口持久化 */
-  is_recurring?: boolean
-  recurrence_rule?: string | null
+  isRecurring?: boolean
+  recurrenceRule?: string | null
   dtstart?: number | null
-  recurring_agent_ids?: string[]
+  recurringAgentIds?: string[]
 }

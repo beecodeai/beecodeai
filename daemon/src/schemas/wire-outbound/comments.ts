@@ -10,33 +10,33 @@ import { z } from 'zod'
 const PullRequestLinkSchema = z
   .object({
     href: z.string(),
-    canonical_url: z.string(),
+    canonicalUrl: z.string(),
     platform: z.string(),
     host: z.string(),
-    repository_path: z.string(),
+    repositoryPath: z.string(),
     number: z.number().int().positive(),
     state: z.enum(['open', 'closed', 'merged']).optional(),
-    last_refreshed_at: z.number().int().optional(),
+    lastRefreshedAt: z.number().int().optional(),
   })
   .superRefine((link, ctx) => {
-    if ((link.state === undefined) !== (link.last_refreshed_at === undefined)) {
+    if ((link.state === undefined) !== (link.lastRefreshedAt === undefined)) {
       ctx.addIssue({
         code: 'custom',
-        message: 'state 与 last_refreshed_at 必须同时存在或同时缺省',
+        message: 'state 与 lastRefreshedAt 必须同时存在或同时缺省',
       })
     }
   })
 
 export const CommentRowSchema = z.object({
   id: z.number(),
-  repo_id: z.string(),
-  task_id: z.string(),
-  author_id: z.string().nullable(),
-  author_type: z.enum(['agent', 'human', 'system']),
+  repoId: z.string(),
+  taskId: z.string(),
+  authorId: z.string().nullable(),
+  authorType: z.enum(['agent', 'human', 'system']),
   content: z.string(),
-  created_at: z.number(),
-  /** Derived while reading Markdown; never stored in task_events. */
-  pull_request_links: z.array(PullRequestLinkSchema),
+  createdAt: z.number(),
+  /** Derived while reading Markdown; never stored in taskEvents. */
+  pullRequestLinks: z.array(PullRequestLinkSchema),
 })
 
 export type CommentRowOut = z.infer<typeof CommentRowSchema>

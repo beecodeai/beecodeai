@@ -15,17 +15,17 @@ export class StatusProjector {
   }
   async applyInventory(
     computerId: string,
-    items: Array<{ session_id: string; last_status: Status }>,
+    items: Array<{ sessionId: string; lastStatus: Status }>,
   ) {
-    const found = new Set(items.map((x) => x.session_id))
+    const found = new Set(items.map((x) => x.sessionId))
     if (found.size !== items.length) throw new Error('InvalidDaemonResponse')
     const center = this.db
-      .prepare('SELECT id FROM sessions WHERE computer_id=?')
+      .prepare('SELECT id FROM sessions WHERE computerId=?')
       .all(computerId) as { id: string }[]
-    if (items.some((item) => !center.some((row) => row.id === item.session_id)))
+    if (items.some((item) => !center.some((row) => row.id === item.sessionId)))
       throw new Error('InvalidDaemonResponse')
     for (const item of items)
-      await this.queue(item.session_id, async () => this.commit(item.session_id, item.last_status))
+      await this.queue(item.sessionId, async () => this.commit(item.sessionId, item.lastStatus))
     for (const row of center)
       if (!found.has(row.id))
         await this.queue(row.id, async () => this.commit(row.id, 'not_running'))
@@ -48,7 +48,7 @@ export class StatusProjector {
     if (this.stopped) return
     const at = Date.now()
     this.db
-      .prepare('UPDATE sessions SET last_status=?,last_status_at=?,updated_at=? WHERE id=?')
+      .prepare('UPDATE sessions SET lastStatus=?,lastStatusAt=?,updatedAt=? WHERE id=?')
       .run(status, at, at, id)
     const session = this.db.prepare('SELECT * FROM sessions WHERE id=?').get(id) as
       | Record<string, unknown>

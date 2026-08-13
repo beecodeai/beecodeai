@@ -37,7 +37,7 @@ export function handleResultMessage(
     return
   }
 
-  const duration = msg.duration_ms ? ` · ${Math.round((msg.duration_ms as number) / 1000)}s` : ''
+  const duration = msg.durationMs ? ` · ${Math.round((msg.durationMs as number) / 1000)}s` : ''
   const turns = msg.num_turns ? ` · ${msg.num_turns} turns` : ''
   const headline = resultText
     ? resultText.length > 200

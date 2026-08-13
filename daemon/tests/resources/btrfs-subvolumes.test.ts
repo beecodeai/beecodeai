@@ -22,7 +22,7 @@ describe('Btrfs subvolume inventory', () => {
       total: 4,
       task: 3,
       nested: 1,
-      expired_closed: 1,
+      expiredClosed: 1,
     })
   })
 
@@ -56,7 +56,7 @@ describe('Btrfs subvolume inventory', () => {
       total: 3,
       task: 3,
       nested: 1,
-      expired_closed: 1,
+      expiredClosed: 1,
     })
   })
 })

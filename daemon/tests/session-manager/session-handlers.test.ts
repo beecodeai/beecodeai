@@ -11,50 +11,50 @@ describe('daemon session handlers', () => {
     const sessionManager = manager()
     const handlers = createDaemonSessionHandlers(sessionManager)
     await expect(
-      handlers.ensure({} as never, { session_id: 's1', task_id: 't1', agent_id: 'a1' }),
-    ).resolves.toEqual({ status: 'accepted', last_status: 'preparing' })
+      handlers.ensure({} as never, { sessionId: 's1', taskId: 't1', agentId: 'a1' }),
+    ).resolves.toEqual({ status: 'accepted', lastStatus: 'preparing' })
     await expect(
       handlers.ensure(
         {} as never,
-        { session_id: 's1', task_id: 't1', agent_id: 'a1', extra: true } as never,
+        { sessionId: 's1', taskId: 't1', agentId: 'a1', extra: true } as never,
       ),
     ).rejects.toMatchObject({ code: 'InvalidParams' })
     await expect(
-      handlers.stop({} as never, { session_id: 'missing', reason: 'close' }),
+      handlers.stop({} as never, { sessionId: 'missing', reason: 'close' }),
     ).resolves.toEqual({ status: 'already_stopped' })
   })
 
   it('implements batch status omission, explicit empty and unknown ID semantics', async () => {
     const sessionManager = manager()
     const handlers = createDaemonSessionHandlers(sessionManager)
-    await sessionManager.ensure({ session_id: 'b', task_id: 't1', agent_id: 'a1' })
-    await sessionManager.ensure({ session_id: 'a', task_id: 't2', agent_id: 'a2' })
+    await sessionManager.ensure({ sessionId: 'b', taskId: 't1', agentId: 'a1' })
+    await sessionManager.ensure({ sessionId: 'a', taskId: 't2', agentId: 'a2' })
     await expect(handlers.status({} as never, {})).resolves.toEqual({
       sessions: [
-        { session_id: 'a', runtime_present: false, last_status: 'preparing' },
-        { session_id: 'b', runtime_present: false, last_status: 'preparing' },
+        { sessionId: 'a', runtimePresent: false, lastStatus: 'preparing' },
+        { sessionId: 'b', runtimePresent: false, lastStatus: 'preparing' },
       ],
     })
-    await expect(handlers.status({} as never, { session_ids: [] })).resolves.toEqual({
+    await expect(handlers.status({} as never, { sessionIds: [] })).resolves.toEqual({
       sessions: [],
     })
-    await expect(handlers.status({} as never, { session_ids: ['missing'] })).resolves.toEqual({
-      sessions: [{ session_id: 'missing', runtime_present: false, last_status: 'not_running' }],
+    await expect(handlers.status({} as never, { sessionIds: ['missing'] })).resolves.toEqual({
+      sessions: [{ sessionId: 'missing', runtimePresent: false, lastStatus: 'not_running' }],
     })
   })
 })
 
-it('strictly accepts events-available as a stateless wake', async () => {
+it('strictly accepts eventsAvailable as a stateless wake', async () => {
   const sessionManager = manager()
   const handlers = createDaemonSessionHandlers(sessionManager)
-  await sessionManager.ensure({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
-  await expect(handlers.eventsAvailable({} as never, { session_id: 's1' })).resolves.toEqual({
+  await sessionManager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+  await expect(handlers.eventsAvailable({} as never, { sessionId: 's1' })).resolves.toEqual({
     accepted: true,
   })
   await expect(
-    handlers.eventsAvailable({} as never, { session_id: 's1', event: {} } as never),
+    handlers.eventsAvailable({} as never, { sessionId: 's1', event: {} } as never),
   ).rejects.toMatchObject({ code: 'InvalidParams' })
   await expect(
-    handlers.eventsAvailable({} as never, { session_id: 'missing' }),
+    handlers.eventsAvailable({} as never, { sessionId: 'missing' }),
   ).rejects.toMatchObject({ code: 'SessionNotFound' })
 })

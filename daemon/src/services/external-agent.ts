@@ -6,13 +6,13 @@ export type AgentRuntimeType = ManagedRuntimeType | typeof EXTERNAL_RUNTIME_TYPE
 export const AGENT_RUNTIME_TYPES = [...MANAGED_RUNTIME_TYPES, EXTERNAL_RUNTIME_TYPE] as const
 
 export function isExternalAgent(
-  agent: { runtime_type?: string | null } | null | undefined,
+  agent: { runtimeType?: string | null } | null | undefined,
 ): boolean {
-  return agent?.runtime_type === EXTERNAL_RUNTIME_TYPE
+  return agent?.runtimeType === EXTERNAL_RUNTIME_TYPE
 }
 
 export function validateExternalAgentConfig(agent: {
-  runtime_type?: string | null
+  runtimeType?: string | null
   message_delivery_script?: string | null
 }): { path: 'message_delivery_script'; message: string } | null {
   const script = agent.message_delivery_script?.trim() ?? ''
@@ -32,10 +32,10 @@ export function validateExternalAgentConfig(agent: {
 }
 
 export function validateExternalAgentUpdate(
-  agent: { runtime_type?: string | null },
+  agent: { runtimeType?: string | null },
   updates: {
-    provider_id?: string
-    builtin_model?: string
+    providerId?: string
+    builtinModel?: string
     message_delivery_script?: string
   },
 ): string | null {
@@ -45,8 +45,8 @@ export function validateExternalAgentUpdate(
   }
   if (
     isExternalAgent(agent) &&
-    ((updates.provider_id !== undefined && updates.provider_id !== '') ||
-      (updates.builtin_model !== undefined && updates.builtin_model !== ''))
+    ((updates.providerId !== undefined && updates.providerId !== '') ||
+      (updates.builtinModel !== undefined && updates.builtinModel !== ''))
   ) {
     return '外部 Agent 不能配置 Provider 或内置模型'
   }

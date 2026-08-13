@@ -47,18 +47,18 @@ describe('copied daemon schema reset', () => {
     migrateServerDatabase(db)
     expect(inspectCanonicalSchema(db).tables).toEqual([
       '__server_migrations',
-      'agent_memories',
+      'agentMemories',
       'agents',
       'attachments',
       'collections',
       'computers',
-      'credential_files',
+      'credentialFiles',
       'credentials',
-      'model_providers',
-      'pull_requests',
+      'modelProviders',
+      'pullRequests',
       'repos',
       'sessions',
-      'task_events',
+      'taskEvents',
       'tasks',
     ])
     db.close()

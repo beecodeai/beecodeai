@@ -23,8 +23,8 @@ function extractImageUrlsFromToolResult(rawContent: unknown): string[] {
     const b = block as RawBlock
     if (b.type === 'image') {
       const source = b.source as RawBlock | undefined
-      if (source?.type === 'base64' && source.data && source.media_type) {
-        urls.push(`data:${source.media_type};base64,${source.data}`)
+      if (source?.type === 'base64' && source.data && source.mediaType) {
+        urls.push(`data:${source.mediaType};base64,${source.data}`)
       }
     }
   }

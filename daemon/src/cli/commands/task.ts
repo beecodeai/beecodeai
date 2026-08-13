@@ -14,7 +14,7 @@
  * beecodeai task events --id <id> [--after-id <id>]
  * beecodeai task trigger --id <id>
  *
- * 所有写命令通过 requireAgentId/requireTaskId 注入 author_id + author_type='agent'
+ * 所有写命令通过 requireAgentId/requireTaskId 注入 authorId + authorType='agent'
  * 作者身份由 session 私有 beecodeai wrapper 注入；缺失时写操作 fail-fast。
  */
 
@@ -25,11 +25,11 @@ import { formatDetail, formatTable, formatTimestamp } from '../formatter'
 import { output, requireAgentId, requireTaskId, serverApiCall, withErrorHandling } from '../shared'
 
 /** 自动注入调用者身份（agent slug + agent 类型 + 当前 Task 上下文） */
-function author(): { author_id: string; author_type: 'agent'; author_task_id: string } {
+function author(): { authorId: string; authorType: 'agent'; authorTaskId: string } {
   return {
-    author_id: requireAgentId(),
-    author_type: 'agent',
-    author_task_id: requireTaskId(),
+    authorId: requireAgentId(),
+    authorType: 'agent',
+    authorTaskId: requireTaskId(),
   }
 }
 
@@ -37,36 +37,36 @@ const TASK_LIST_COLUMNS = [
   { header: 'ID', key: 'id' },
   { header: 'TITLE', key: 'title' },
   { header: 'STATUS', key: 'status' },
-  { header: 'WORKFLOW', key: 'workflow_stage' },
+  { header: 'WORKFLOW', key: 'workflowStage' },
   {
     header: 'ACTIVE',
-    key: 'agent_ids',
+    key: 'agentIds',
     format: (v: unknown) => (Array.isArray(v) ? String(v.length) : '0'),
   },
   {
     header: 'PAUSED',
-    key: 'paused_agent_ids',
+    key: 'pausedAgentIds',
     format: (v: unknown) => (Array.isArray(v) ? String(v.length) : '0'),
   },
-  { header: 'UPDATED', key: 'updated_at', format: (v: unknown) => formatTimestamp(v) },
+  { header: 'UPDATED', key: 'updatedAt', format: (v: unknown) => formatTimestamp(v) },
 ]
 
 const TASK_DETAIL_FIELDS: [string, string][] = [
   ['id', 'ID'],
-  ['repo_id', '项目'],
+  ['repoId', '项目'],
   ['title', '标题'],
   ['status', '状态'],
-  ['workflow_stage', '流程阶段'],
-  ['privileged_mode', '特权模式'],
-  ['auto_follow_up_enabled', '自动跟进'],
-  ['last_event_id', '最后事件ID'],
-  ['created_at', '创建时间'],
-  ['updated_at', '更新时间'],
-  ['closed_at', '关闭时间'],
+  ['workflowStage', '流程阶段'],
+  ['privilegedMode', '特权模式'],
+  ['autoFollowUpEnabled', '自动跟进'],
+  ['lastEventId', '最后事件ID'],
+  ['createdAt', '创建时间'],
+  ['updatedAt', '更新时间'],
+  ['closedAt', '关闭时间'],
 ]
 
 const TASK_AGENT_COLUMNS = [
-  { header: 'AgentID', key: 'agent_id' },
+  { header: 'AgentID', key: 'agentId' },
   { header: '状态', key: 'status' },
   { header: '角色', key: 'roles' },
 ]
@@ -78,10 +78,10 @@ export function formatTaskDetail(task: Record<string, unknown>): void {
 }
 
 function formatTaskAgents(task: Record<string, unknown>): void {
-  const active = Array.isArray(task.agent_ids) ? task.agent_ids.filter(isString) : []
-  const paused = Array.isArray(task.paused_agent_ids) ? task.paused_agent_ids.filter(isString) : []
-  const executor = typeof task.executor_agent_id === 'string' ? task.executor_agent_id : null
-  const reviewer = typeof task.reviewer_agent_id === 'string' ? task.reviewer_agent_id : null
+  const active = Array.isArray(task.agentIds) ? task.agentIds.filter(isString) : []
+  const paused = Array.isArray(task.pausedAgentIds) ? task.pausedAgentIds.filter(isString) : []
+  const executor = typeof task.executorAgentId === 'string' ? task.executorAgentId : null
+  const reviewer = typeof task.reviewerAgentId === 'string' ? task.reviewerAgentId : null
   const memberIds = new Set([...active, ...paused])
   const invalidRoleAgentIds = [...new Set([executor, reviewer].filter(isString))].filter(
     (agentId) => !memberIds.has(agentId),
@@ -111,7 +111,7 @@ function taskAgentRow(
   const roles: string[] = []
   if (agentId === executor) roles.push('执行者')
   if (agentId === reviewer) roles.push('审查者')
-  return { agent_id: agentId, status, roles: roles.join('+') || '-' }
+  return { agentId: agentId, status, roles: roles.join('+') || '-' }
 }
 
 function isString(value: unknown): value is string {
@@ -130,14 +130,14 @@ function parseAgentList(value: string | undefined): string[] {
 const EVENT_DETAIL_FIELDS: [string, string][] = [
   ['id', 'ID'],
   ['type', '类型'],
-  ['task_id', '任务'],
-  ['author_id', '作者'],
-  ['author_type', '作者类型'],
-  ['created_at', '时间'],
+  ['taskId', '任务'],
+  ['authorId', '作者'],
+  ['authorType', '作者类型'],
+  ['createdAt', '时间'],
   ['content', '内容'],
   ['title', '标题'],
-  ['agent_id', 'Agent'],
-  ['related_task_id', '关联任务'],
+  ['agentId', 'Agent'],
+  ['relatedTaskId', '关联任务'],
 ]
 
 export function registerTaskCommands(program: Command): void {
@@ -166,7 +166,7 @@ export function registerTaskCommands(program: Command): void {
             ? readFileSync(opts.descriptionFile, 'utf8')
             : opts.description
           const params: Record<string, unknown> = {
-            repo_id: opts.repoId,
+            repoId: opts.repoId,
             title: opts.title,
             ...author(),
           }
@@ -191,7 +191,7 @@ export function registerTaskCommands(program: Command): void {
       withErrorHandling(async (opts: { status?: string; repoId?: string }) => {
         const params: Record<string, unknown> = {}
         if (opts.status) params.status = opts.status
-        if (opts.repoId) params.repo_id = opts.repoId
+        if (opts.repoId) params.repoId = opts.repoId
         const result = await serverApiCall('task/list', params)
         output(result, (data) => {
           formatTable(data as Record<string, unknown>[], TASK_LIST_COLUMNS)
@@ -327,16 +327,16 @@ export function registerTaskCommands(program: Command): void {
             remove: removeAgentIds,
           })
           const changes = [
-            ...resumeAgentIds.map((agent_id) => ({
+            ...resumeAgentIds.map((agentId) => ({
               action: 'resume_agent' as const,
-              agent_id,
+              agentId,
             })),
             ...(opts.executor
               ? [
                   {
                     action: 'assign_role' as const,
                     role: 'executor' as const,
-                    to_agent_id: opts.executor,
+                    toAgentId: opts.executor,
                   },
                 ]
               : []),
@@ -345,17 +345,17 @@ export function registerTaskCommands(program: Command): void {
                   {
                     action: 'assign_role' as const,
                     role: 'reviewer' as const,
-                    to_agent_id: opts.reviewer,
+                    toAgentId: opts.reviewer,
                   },
                 ]
               : []),
-            ...pauseAgentIds.map((agent_id) => ({
+            ...pauseAgentIds.map((agentId) => ({
               action: 'pause_agent' as const,
-              agent_id,
+              agentId,
             })),
-            ...removeAgentIds.map((agent_id) => ({
+            ...removeAgentIds.map((agentId) => ({
               action: 'remove_agent' as const,
-              agent_id,
+              agentId,
             })),
           ]
           if (changes.length === 0) {
@@ -401,7 +401,7 @@ export function registerTaskCommands(program: Command): void {
       withErrorHandling(async (opts: { id: string; relatedId: string }) => {
         const result = await serverApiCall('task/link', {
           id: opts.id,
-          related_task_id: opts.relatedId,
+          relatedTaskId: opts.relatedId,
           ...author(),
         })
         output(result, (data) => {
@@ -420,7 +420,7 @@ export function registerTaskCommands(program: Command): void {
       withErrorHandling(async (opts: { id: string; targetRepoId: string }) => {
         const result = await serverApiCall('task/copy', {
           id: opts.id,
-          target_repo_id: opts.targetRepoId,
+          targetRepoId: opts.targetRepoId,
           ...author(),
         })
         output(result, (data) => {
@@ -437,13 +437,13 @@ export function registerTaskCommands(program: Command): void {
     .option('--after-id <id>', '只显示此 ID 之后的事件')
     .action(
       withErrorHandling(async (opts: { id: string; afterId?: string }) => {
-        const params: Record<string, unknown> = { task_id: opts.id }
+        const params: Record<string, unknown> = { taskId: opts.id }
         if (opts.afterId) {
-          params.after_id = parseInt(opts.afterId, 10)
+          params.afterId = parseInt(opts.afterId, 10)
         }
         const result = await serverApiCall('task/getEvents', params)
         output(result, (data) => {
-          const events = data as Record<string, unknown>[]
+          const events = (data as { items: Record<string, unknown>[] }).items
           if (events.length === 0) {
             console.log('(无事件)')
             return

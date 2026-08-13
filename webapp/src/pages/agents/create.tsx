@@ -34,7 +34,7 @@ export function AgentCreate() {
   const { providers, fetchProviders } = useProviderStore()
   const computers = useComputerStore((state) => state.computers)
   const fetchComputers = useComputerStore((state) => state.fetchComputers)
-  const availableComputers = computers.filter((computer) => computer.deleted_at === null)
+  const availableComputers = computers.filter((computer) => computer.deletedAt === null)
   const [computerId, setComputerId] = useState('')
   const [showComputerPicker, setShowComputerPicker] = useState(false)
 
@@ -42,7 +42,7 @@ export function AgentCreate() {
   const [description, setDescription] = useState('')
   const [runtimeType, setRuntimeType] = useState('')
   const [agentKind, setAgentKind] = useState<'local' | 'external'>('local')
-  const [messageDeliveryScript, setMessageDeliveryScript] = useState('')
+  const [message_delivery_script, setMessageDeliveryScript] = useState('')
   const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState(false)
   const [error, setError] = useState('')
@@ -87,9 +87,9 @@ export function AgentCreate() {
     try {
       const client = getClient()
       if (!client) throw new Error('未连接 Server')
-      const info = await client.computer.runtime_info({ computer_id: targetComputerId })
+      const info = await client.computer.runtimeInfo({ computerId: targetComputerId })
       if (generation !== runtimeRequestGeneration.current) return
-      setRuntimeInfos(info.runtime_infos.filter((runtime) => runtime.registered))
+      setRuntimeInfos(info.items.filter((runtime) => runtime.registered))
     } catch (cause) {
       if (generation !== runtimeRequestGeneration.current) return
       setRuntimeError(getRuntimeErrorMessage(cause))
@@ -107,8 +107,8 @@ export function AgentCreate() {
       const client = getClient()
       if (!client) throw new Error('未连接 Server')
       const info = await client.runtime.listModels({
-        computer_id: targetComputerId,
-        runtime_type: rt,
+        computerId: targetComputerId,
+        runtimeType: rt,
       })
       if (generation !== modelRequestGeneration.current) return
       setBuiltinModelsInfo(info)
@@ -159,7 +159,7 @@ export function AgentCreate() {
       setError('该 ID 已存在')
       return
     }
-    if (agentKind === 'external' && !messageDeliveryScript.trim()) {
+    if (agentKind === 'external' && !message_delivery_script.trim()) {
       setError('请填写消息发送脚本')
       return
     }
@@ -179,7 +179,7 @@ export function AgentCreate() {
         builtinModel:
           agentKind === 'local' && modelValue.type === 'builtin' ? modelValue.builtinModel : '',
         runtimeType: agentKind === 'external' ? 'external' : runtimeType,
-        messageDeliveryScript: agentKind === 'external' ? messageDeliveryScript : null,
+        message_delivery_script: agentKind === 'external' ? message_delivery_script : null,
       })
       toast.success('Agent 已创建')
       navigate(`/agents/${slug}`, { replace: true })
@@ -191,7 +191,7 @@ export function AgentCreate() {
   }
 
   async function handleTestDelivery() {
-    if (!messageDeliveryScript.trim()) {
+    if (!message_delivery_script.trim()) {
       setError('请填写消息发送脚本')
       return
     }
@@ -200,9 +200,9 @@ export function AgentCreate() {
     try {
       const client = getClient()
       if (!client) throw new Error('未连接 Server')
-      const result = await client.agent.testMessageDelivery({ script: messageDeliveryScript })
+      const result = await client.agent.testMessageDelivery({ script: message_delivery_script })
       if (!result.ok) throw new Error(result.error || '测试发送失败')
-      toast.success(`测试发送成功 (${(result.duration_ms / 1000).toFixed(1)}s)`)
+      toast.success(`测试发送成功 (${(result.durationMs / 1000).toFixed(1)}s)`)
     } catch (e) {
       setError(e instanceof Error ? e.message : '测试发送失败')
     } finally {
@@ -216,7 +216,7 @@ export function AgentCreate() {
     !validateSlug(slug, 'ID') &&
     !slugDuplicate &&
     (agentKind === 'external'
-      ? !!messageDeliveryScript.trim()
+      ? !!message_delivery_script.trim()
       : !!runtimeType && (modelValue.type === 'provider' ? !!modelValue.providerId : true)) &&
     !saving
 
@@ -233,7 +233,7 @@ export function AgentCreate() {
               className="w-full rounded-md border border-input px-3 py-2 text-left text-sm"
               onClick={() => setShowComputerPicker(true)}
             >
-              {availableComputers.find((computer) => computer.id === computerId)?.display_name ||
+              {availableComputers.find((computer) => computer.id === computerId)?.displayName ||
                 '选择 Computer'}
             </button>
           </FormField>
@@ -314,7 +314,7 @@ export function AgentCreate() {
 
           {agentKind === 'external' && (
             <MessageDeliveryScriptField
-              value={messageDeliveryScript}
+              value={message_delivery_script}
               onChange={setMessageDeliveryScript}
               showPlaceholder
             />
@@ -335,7 +335,7 @@ export function AgentCreate() {
             size="lg"
             className="mb-2 w-full"
             onClick={handleTestDelivery}
-            disabled={testing || saving || !messageDeliveryScript.trim()}
+            disabled={testing || saving || !message_delivery_script.trim()}
           >
             {testing ? (
               <Loader2 size={16} className="mr-1.5 animate-spin" />
@@ -362,7 +362,7 @@ export function AgentCreate() {
         title="选择 Computer"
         items={availableComputers.map((computer) => ({
           id: computer.id,
-          label: computer.display_name,
+          label: computer.displayName,
           subtitle: computer.id,
         }))}
         selectedId={computerId}

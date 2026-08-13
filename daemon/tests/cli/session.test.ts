@@ -71,9 +71,9 @@ describe('session CLI 参数映射', () => {
 
   // ─── list ───────────────────────────────────────────────────────
 
-  it('session list 不传参时使用 session context task_id', async () => {
+  it('session list 不传参时使用 session context taskId', async () => {
     await runSessionCommand(['list'])
-    expect(serverApiCall).toHaveBeenCalledWith('session/list', { task_id: 'task-ctx' })
+    expect(serverApiCall).toHaveBeenCalledWith('session/list', { taskId: 'task-ctx' })
   })
 
   it('session list 缺少显式和 session context task id 时 fail-fast', async () => {
@@ -89,21 +89,21 @@ describe('session CLI 参数映射', () => {
 
   it('session list 传 --task-id 手动指定', async () => {
     await runSessionCommand(['list', '--task-id', 'manual-task'])
-    expect(serverApiCall).toHaveBeenCalledWith('session/list', { task_id: 'manual-task' })
+    expect(serverApiCall).toHaveBeenCalledWith('session/list', { taskId: 'manual-task' })
   })
 
   it('session list 传 --agent-id 筛选', async () => {
     await runSessionCommand(['list', '--agent-id', 'agent-x'])
     expect(serverApiCall).toHaveBeenCalledWith('session/list', {
-      task_id: 'task-ctx',
-      agent_id: 'agent-x',
+      taskId: 'task-ctx',
+      agentId: 'agent-x',
     })
   })
 
   it('session list 传 --status 筛选', async () => {
     await runSessionCommand(['list', '--status', 'turn-running'])
     expect(serverApiCall).toHaveBeenCalledWith('session/list', {
-      task_id: 'task-ctx',
+      taskId: 'task-ctx',
       status: 'turn-running',
     })
   })
@@ -111,8 +111,8 @@ describe('session CLI 参数映射', () => {
   it('session list 所有参数组合', async () => {
     await runSessionCommand(['list', '--task-id', 't1', '--agent-id', 'a1', '--status', 'idle'])
     expect(serverApiCall).toHaveBeenCalledWith('session/list', {
-      task_id: 't1',
-      agent_id: 'a1',
+      taskId: 't1',
+      agentId: 'a1',
       status: 'idle',
     })
   })
@@ -129,14 +129,14 @@ describe('session CLI 参数映射', () => {
   it('session messages 基础调用', async () => {
     vi.mocked(daemonApiCall).mockResolvedValue({ messages: [], snapshotSeq: 0, hasMore: false })
     await runSessionCommand(['messages', '--id', 'sess-1'])
-    expect(daemonApiCall).toHaveBeenCalledWith('daemon/session/messages', { session_id: 'sess-1' })
+    expect(daemonApiCall).toHaveBeenCalledWith('daemon/session/messages', { sessionId: 'sess-1' })
   })
 
   it('session messages 传 --before-seq 和 --limit', async () => {
     vi.mocked(daemonApiCall).mockResolvedValue({ messages: [], snapshotSeq: 0, hasMore: false })
     await runSessionCommand(['messages', '--id', 'sess-1', '--before-seq', '42', '--limit', '10'])
     expect(daemonApiCall).toHaveBeenCalledWith('daemon/session/messages', {
-      session_id: 'sess-1',
+      sessionId: 'sess-1',
       beforeSeq: 42,
       limit: 10,
     })
@@ -144,9 +144,9 @@ describe('session CLI 参数映射', () => {
 
   // ─── interrupt ───────────────────────────────────────────────────
 
-  it('session interrupt 传 session_id', async () => {
+  it('session interrupt 传 sessionId', async () => {
     await runSessionCommand(['interrupt', '--id', 'sess-1'])
-    expect(daemonApiCall).toHaveBeenCalledWith('daemon/session/interrupt', { session_id: 'sess-1' })
+    expect(daemonApiCall).toHaveBeenCalledWith('daemon/session/interrupt', { sessionId: 'sess-1' })
   })
 
   // ─── close ───────────────────────────────────────────────────────
@@ -164,12 +164,12 @@ describe('session CLI 参数映射', () => {
   })
 
   it.each([
-    ['git-status', 'daemon/session/git-status'],
-    ['context-usage', 'daemon/session/context-usage'],
+    ['git-status', 'daemon/session/gitStatus'],
+    ['context-usage', 'daemon/session/contextUsage'],
     ['cleanup', 'daemon/session/cleanup'],
   ])('routes session %s only through Daemon', async (command, method) => {
     await runSessionCommand([command, '--id', 'sess-1'])
-    expect(daemonApiCall).toHaveBeenCalledWith(method, { session_id: 'sess-1' })
+    expect(daemonApiCall).toHaveBeenCalledWith(method, { sessionId: 'sess-1' })
     expect(serverApiCall).not.toHaveBeenCalled()
   })
 })

@@ -21,10 +21,10 @@ import {
 
 // --------------- helpers ---------------
 
-/** 模拟 SDK PreToolUse Hook input（主线程，agent_id 为 undefined） */
+/** 模拟 SDK PreToolUse Hook input（主线程，agentId 为 undefined） */
 function makeMainThreadInput(overrides: Record<string, unknown> = {}) {
   return {
-    session_id: 'test-session-001',
+    sessionId: 'test-session-001',
     transcript_path: '/tmp/test-transcript.json',
     cwd: '/home/user/project',
     hook_event_name: 'PreToolUse' as const,
@@ -35,10 +35,10 @@ function makeMainThreadInput(overrides: Record<string, unknown> = {}) {
   }
 }
 
-/** 模拟 SDK PreToolUse Hook input（子 agent，agent_id 非空） */
+/** 模拟 SDK PreToolUse Hook input（子 agent，agentId 非空） */
 function makeSubAgentInput(overrides: Record<string, unknown> = {}) {
   return makeMainThreadInput({
-    agent_id: 'sub-agent-abc',
+    agentId: 'sub-agent-abc',
     agent_type: 'general-purpose',
     ...overrides,
   })
@@ -150,7 +150,7 @@ describe('createImageReadGuardHook', () => {
   // Mimo v2.5 Pro 子 agent → 不拦截
   // ============================
   describe('Mimo v2.5 Pro sub-agent — should allow', () => {
-    it('allows sub-agent Read of images (agent_id present)', async () => {
+    it('allows sub-agent Read of images (agentId present)', async () => {
       const input = makeSubAgentInput({ tool_input: { file_path: '/tmp/screenshot.png' } })
       const denied = await isDenied(mimoProEnv(), input)
       expect(denied).toBe(false)

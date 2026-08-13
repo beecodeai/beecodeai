@@ -8,40 +8,40 @@ const MemoryContentSchema = z.string().refine((value) => value.trim().length > 0
 
 const ActorSchema = z
   .object({
-    author_type: z.enum(['agent', 'human']),
-    author_id: z.string().nullable().optional(),
-    author_task_id: z.string().nullable().optional(),
+    authorType: z.enum(['agent', 'human']),
+    authorId: z.string().nullable().optional(),
+    authorTaskId: z.string().nullable().optional(),
   })
   .superRefine((data, ctx) => {
-    if (data.author_type !== 'agent') return
-    if (!data.author_id) {
-      ctx.addIssue({ code: 'custom', path: ['author_id'], message: 'Agent 操作必须提供 author_id' })
+    if (data.authorType !== 'agent') return
+    if (!data.authorId) {
+      ctx.addIssue({ code: 'custom', path: ['authorId'], message: 'Agent 操作必须提供 authorId' })
     }
-    if (!data.author_task_id) {
+    if (!data.authorTaskId) {
       ctx.addIssue({
         code: 'custom',
-        path: ['author_task_id'],
-        message: 'Agent 操作必须提供 author_task_id',
+        path: ['authorTaskId'],
+        message: 'Agent 操作必须提供 authorTaskId',
       })
     }
   })
 
 const ListProjectionSchema = z.object({
-  agent_id: AgentIdSchema,
-  include_forgotten: z.boolean().optional(),
+  agentId: AgentIdSchema,
+  includeForgotten: z.boolean().optional(),
 })
 
 const MutationBaseSchema = ListProjectionSchema.extend(ActorSchema.shape).superRefine(
   (data, ctx) => {
-    if (data.author_type !== 'agent') return
-    if (!data.author_id) {
-      ctx.addIssue({ code: 'custom', path: ['author_id'], message: 'Agent 操作必须提供 author_id' })
+    if (data.authorType !== 'agent') return
+    if (!data.authorId) {
+      ctx.addIssue({ code: 'custom', path: ['authorId'], message: 'Agent 操作必须提供 authorId' })
     }
-    if (!data.author_task_id) {
+    if (!data.authorTaskId) {
       ctx.addIssue({
         code: 'custom',
-        path: ['author_task_id'],
-        message: 'Agent 操作必须提供 author_task_id',
+        path: ['authorTaskId'],
+        message: 'Agent 操作必须提供 authorTaskId',
       })
     }
   },

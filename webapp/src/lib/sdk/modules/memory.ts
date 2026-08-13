@@ -2,10 +2,10 @@ import type { AgentMemoryMutationState, AgentMemoryState } from '../../schemas/m
 import type { HttpClient } from '../http-transport.js'
 
 interface AgentMemoryTarget {
-  agent_id: string
+  agentId: string
 }
 
-const humanProjection = { include_forgotten: true, author_type: 'human' as const }
+const humanProjection = { includeForgotten: true, authorType: 'human' as const }
 
 export class MemoryModule {
   readonly #http: HttpClient
@@ -15,7 +15,7 @@ export class MemoryModule {
   }
 
   list(params: AgentMemoryTarget): Promise<AgentMemoryState> {
-    return this.#http.post('memory/list', { ...params, include_forgotten: true })
+    return this.#http.post('memory/list', { ...params, includeForgotten: true })
   }
 
   add(params: AgentMemoryTarget & { contents: string[] }): Promise<AgentMemoryMutationState> {

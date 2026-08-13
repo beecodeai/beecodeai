@@ -17,33 +17,33 @@ const agentCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(
     strict({
       id: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/),
-      computer_id: z.string(),
-      display_name: z.string().optional(),
+      computerId: z.string(),
+      displayName: z.string().optional(),
       description: z.string().optional(),
-      provider_id: z.string().nullable().optional(),
-      runtime_type: z.enum(AGENT_RUNTIME_TYPES),
-      builtin_model: z.string().optional(),
+      providerId: z.string().nullable().optional(),
+      runtimeType: z.enum(AGENT_RUNTIME_TYPES),
+      builtinModel: z.string().optional(),
       message_delivery_script: z.string().nullable().optional(),
       order: z.number().int().nullable().optional(),
     }),
     raw,
   )
   const sqlite = db(ctx)
-  assertComputer(sqlite, p.computer_id)
-  if (p.provider_id && !getRow(sqlite, 'model_providers', p.provider_id))
-    objectNotFound('model_provider', p.provider_id)
+  assertComputer(sqlite, p.computerId)
+  if (p.providerId && !getRow(sqlite, 'modelProviders', p.providerId))
+    objectNotFound('modelProvider', p.providerId)
   const t = now()
   try {
     sqlite
       .prepare('INSERT INTO agents VALUES(?,?,?,?,?,?,?,?,?,?,?)')
       .run(
         p.id,
-        p.computer_id,
-        p.display_name ?? '',
+        p.computerId,
+        p.displayName ?? '',
         p.description ?? '',
-        p.provider_id ?? null,
-        p.runtime_type,
-        p.builtin_model ?? '',
+        p.providerId ?? null,
+        p.runtimeType,
+        p.builtinModel ?? '',
         p.message_delivery_script ?? null,
         p.order ?? null,
         t,
@@ -57,7 +57,7 @@ const agentCreate: RpcHandler = async (ctx, raw) => {
 const agentList: RpcHandler = async (ctx, raw) => {
   parse(strict({}), raw)
   return {
-    agents: db(ctx).prepare('SELECT * FROM agents ORDER BY "order" IS NULL,"order",id').all(),
+    items: db(ctx).prepare('SELECT * FROM agents ORDER BY "order" IS NULL,"order",id').all(),
   }
 }
 const agentGet: RpcHandler = async (ctx, raw) => {
@@ -68,43 +68,43 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
   const p = parse(
     strict({
       id: z.string(),
-      computer_id: z.string().optional(),
-      runtime_type: z.enum(AGENT_RUNTIME_TYPES).optional(),
-      display_name: z.string().optional(),
+      computerId: z.string().optional(),
+      runtimeType: z.enum(AGENT_RUNTIME_TYPES).optional(),
+      displayName: z.string().optional(),
       description: z.string().optional(),
-      provider_id: z.string().nullable().optional(),
-      builtin_model: z.string().optional(),
+      providerId: z.string().nullable().optional(),
+      builtinModel: z.string().optional(),
       message_delivery_script: z.string().nullable().optional(),
       order: z.number().int().nullable().optional(),
     }),
     raw,
   )
-  if (p.computer_id !== undefined || p.runtime_type !== undefined)
+  if (p.computerId !== undefined || p.runtimeType !== undefined)
     throw new RpcError('ImmutableField', 'Agent identity is immutable', {
-      fields: ['computer_id', 'runtime_type'],
+      fields: ['computerId', 'runtimeType'],
     })
   const sqlite = db(ctx)
   const old = getRow(sqlite, 'agents', p.id)
   if (!old) objectNotFound('agent', p.id)
-  if (p.provider_id && !getRow(sqlite, 'model_providers', p.provider_id))
-    objectNotFound('model_provider', p.provider_id)
+  if (p.providerId && !getRow(sqlite, 'modelProviders', p.providerId))
+    objectNotFound('modelProvider', p.providerId)
   const allowed = [
-    'display_name',
-    'description',
-    'provider_id',
-    'builtin_model',
-    'message_delivery_script',
-    'order',
+    ['displayName', 'displayName'],
+    ['description', 'description'],
+    ['providerId', 'providerId'],
+    ['builtinModel', 'builtinModel'],
+    ['message_delivery_script', 'messageDeliveryScript'],
+    ['order', 'order'],
   ] as const
   const sets: string[] = []
   const values: unknown[] = []
-  for (const key of allowed)
-    if (p[key] !== undefined) {
-      sets.push(`${key}=?`)
-      values.push(p[key])
+  for (const [wireKey, column] of allowed)
+    if (p[wireKey] !== undefined) {
+      sets.push(`${column}=?`)
+      values.push(p[wireKey])
     }
   if (sets.length) {
-    sets.push('updated_at=?')
+    sets.push('updatedAt=?')
     values.push(now(), p.id)
     sqlite.prepare(`UPDATE agents SET ${sets.join(',')} WHERE id=?`).run(...values)
   }
@@ -116,11 +116,11 @@ const agentDelete: RpcHandler = async (ctx, raw) => {
   if (!getRow(sqlite, 'agents', p.id)) objectNotFound('agent', p.id)
   const used = sqlite
     .prepare(
-      `SELECT 1 FROM tasks WHERE EXISTS(SELECT 1 FROM json_each(agent_ids) WHERE value=?) OR EXISTS(SELECT 1 FROM json_each(paused_agent_ids) WHERE value=?) OR executor_agent_id=? OR reviewer_agent_id=? OR EXISTS(SELECT 1 FROM json_each(recurring_agent_ids) WHERE value=?) UNION ALL SELECT 1 FROM sessions WHERE agent_id=? UNION ALL SELECT 1 FROM agent_memories WHERE agent_id=? LIMIT 1`,
+      `SELECT 1 FROM tasks WHERE EXISTS(SELECT 1 FROM json_each(agentIds) WHERE value=?) OR EXISTS(SELECT 1 FROM json_each(pausedAgentIds) WHERE value=?) OR executorAgentId=? OR reviewerAgentId=? OR EXISTS(SELECT 1 FROM json_each(recurringAgentIds) WHERE value=?) UNION ALL SELECT 1 FROM sessions WHERE agentId=? UNION ALL SELECT 1 FROM agentMemories WHERE agentId=? LIMIT 1`,
     )
     .get(p.id, p.id, p.id, p.id, p.id, p.id, p.id)
   if (used)
-    throw new RpcError('ObjectInUse', 'Agent is in use', { object_type: 'agent', object_id: p.id })
+    throw new RpcError('ObjectInUse', 'Agent is in use', { objectType: 'agent', objectId: p.id })
   sqlite.prepare('DELETE FROM agents WHERE id=?').run(p.id)
   return { deleted: true }
 }
@@ -128,22 +128,22 @@ const agentCopy: RpcHandler = async (ctx, raw) => {
   const p = parse(
     strict({
       id: z.string(),
-      new_id: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/),
-      computer_id: z.string(),
+      newId: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/),
+      computerId: z.string(),
     }),
     raw,
   )
   const source = getRow(db(ctx), 'agents', p.id)
   if (!source) objectNotFound('agent', p.id)
   return agentCreate(ctx, {
-    id: p.new_id,
-    computer_id: p.computer_id,
-    display_name: source.display_name,
+    id: p.newId,
+    computerId: p.computerId,
+    displayName: source.displayName,
     description: source.description,
-    provider_id: source.provider_id,
-    runtime_type: source.runtime_type,
-    builtin_model: source.builtin_model,
-    message_delivery_script: source.message_delivery_script,
+    providerId: source.providerId,
+    runtimeType: source.runtimeType,
+    builtinModel: source.builtinModel,
+    message_delivery_script: source.messageDeliveryScript,
     order: source.order,
   })
 }

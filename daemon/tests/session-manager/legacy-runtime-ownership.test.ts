@@ -44,7 +44,7 @@ describe('legacy Runtime ownership', () => {
     const source = readFileSync(join(sourceRoot, 'daemon.ts'), 'utf8')
     expect(source).toContain('sessionManager.beginDrain()')
     expect(source).toContain('sessionManager.listRuntimeSessionIds()')
-    expect(source).toContain('sessionManager.stop({ session_id: sessionId, reason })')
+    expect(source).toContain('sessionManager.stop({ sessionId: sessionId, reason })')
     expect(source).not.toContain('runtimeHost.registry.close(')
   })
 })

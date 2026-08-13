@@ -2,7 +2,7 @@
  * Repo Detail/Edit Page — 代码库详情/编辑
  *
  * 表单页风格：Header + 类型显示 + 表单区域 + 底部保存按钮。
- * 根据 repo_type 显示不同的字段集合。
+ * 根据 repoType 显示不同的字段集合。
  */
 
 import { FolderOpen, GitBranch, Loader2, Save, Trash2 } from 'lucide-react'
@@ -87,7 +87,7 @@ export function RepoDetail() {
   const isLocalPath = repo.repoType === 'local_path'
 
   function handleSave() {
-    // local_path 类型必须校验路径非空
+    // localPath 类型必须校验路径非空
     if (isLocalPath && !localPath.trim()) {
       setError('请输入固定路径')
       return

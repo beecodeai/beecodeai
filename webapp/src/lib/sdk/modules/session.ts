@@ -1,3 +1,4 @@
+import { z } from 'zod'
 /**
  * Session 模块 — 统一 Session API（wire protocol v4.2）
  *
@@ -42,18 +43,18 @@ export class SessionModule {
   // ─── Session CRUD ──────────────────────────────────────────────────
 
   list(params?: {
-    task_id?: string
-    agent_id?: string
-    computer_id?: string
-    desired_state?: 'active' | 'ended'
-    last_status?: NonNullable<SessionRow['last_status']>
+    taskId?: string
+    agentId?: string
+    computerId?: string
+    desiredState?: 'active' | 'ended'
+    lastStatus?: NonNullable<SessionRow['lastStatus']>
   }): Promise<SessionRow[]> {
     return this.#http
       .post('session/list', params ?? {})
-      .then((response) => SessionRowSchema.array().parse(response))
+      .then((response) => z.object({ items: SessionRowSchema.array() }).parse(response).items)
   }
 
-  get(params: { session_id: string }): Promise<SessionRow> {
+  get(params: { sessionId: string }): Promise<SessionRow> {
     return this.#http
       .post('session/get', { ...params })
       .then((response) => SessionRowSchema.parse(response))
@@ -61,27 +62,27 @@ export class SessionModule {
 
   // ─── Session 生命周期 ──────────────────────────────────────────────
 
-  close(params: { session_id: string }): Promise<unknown> {
+  close(params: { sessionId: string }): Promise<unknown> {
     return this.#http.post('session/close', { ...params })
   }
 
-  abandon(params: { session_id: string }): Promise<unknown> {
+  abandon(params: { sessionId: string }): Promise<unknown> {
     return this.#http.post('session/abandon', { ...params })
   }
 
-  interrupt(params: { session_id: string }): Promise<{ interrupted: true }> {
+  interrupt(params: { sessionId: string }): Promise<{ interrupted: true }> {
     return this.#http.post('session/interrupt', { ...params })
   }
 
   // ─── Session Info ─────────────────────────────────────────────────
 
-  gitStatus(params: { session_id: string; computer_id: string }): Promise<GitStatusResult> {
+  gitStatus(params: { sessionId: string; computerId: string }): Promise<GitStatusResult> {
     return this.#http.post('session/gitStatus', { ...params })
   }
 
   getContextUsage(params: {
-    session_id: string
-    computer_id: string
+    sessionId: string
+    computerId: string
   }): Promise<ContextUsageResponse> {
     return this.#http.post('session/getContextUsage', { ...params })
   }

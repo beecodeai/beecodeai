@@ -23,7 +23,7 @@ export interface AgentConfig {
   builtinModel: string
   description: string
   runtimeType: string
-  messageDeliveryScript: string | null
+  message_delivery_script: string | null
   order: number | null
   createdAt: number
   updatedAt: number
@@ -44,7 +44,7 @@ interface AgentActions {
     builtinModel?: string
     description?: string
     runtimeType?: string
-    messageDeliveryScript?: string | null
+    message_delivery_script?: string | null
     order?: number | null
   }) => Promise<AgentConfig>
   copyAgent: (sourceAgentId: string, id: string, computerId: string) => Promise<AgentConfig>
@@ -54,7 +54,7 @@ interface AgentActions {
       providerId?: string
       builtinModel?: string
       description?: string
-      messageDeliveryScript?: string
+      message_delivery_script?: string
       order?: number | null
     },
   ) => Promise<void>
@@ -73,16 +73,16 @@ type AgentStore = AgentState & AgentActions
 export function fromApi(api: AgentResponse): AgentConfig {
   return {
     id: api.id,
-    computerId: api.computer_id,
-    displayName: api.display_name,
-    providerId: api.provider_id ?? '',
-    builtinModel: api.builtin_model ?? '',
+    computerId: api.computerId,
+    displayName: api.displayName,
+    providerId: api.providerId ?? '',
+    builtinModel: api.builtinModel ?? '',
     description: api.description,
-    runtimeType: api.runtime_type,
-    messageDeliveryScript: api.message_delivery_script,
+    runtimeType: api.runtimeType,
+    message_delivery_script: api.message_delivery_script,
     order: api.order,
-    createdAt: api.created_at,
-    updatedAt: api.updated_at,
+    createdAt: api.createdAt,
+    updatedAt: api.updatedAt,
   }
 }
 
@@ -115,12 +115,12 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
     if (!client) throw new Error('未连接 Server')
     const agent = await client.agent.create({
       id: data.id,
-      computer_id: data.computerId,
-      provider_id: data.providerId,
-      builtin_model: data.builtinModel,
+      computerId: data.computerId,
+      providerId: data.providerId,
+      builtinModel: data.builtinModel,
       description: data.description,
-      runtime_type: data.runtimeType,
-      message_delivery_script: data.messageDeliveryScript,
+      runtimeType: data.runtimeType,
+      message_delivery_script: data.message_delivery_script,
       order: data.order,
     })
     const config = fromApi(agent)
@@ -132,7 +132,7 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
     const client = getClient()
     if (!client) throw new Error('未连接 Server')
     const config = fromApi(
-      await client.agent.copy({ source_agent_id: sourceAgentId, id, computer_id: computerId }),
+      await client.agent.copy({ sourceAgentId: sourceAgentId, id, computerId: computerId }),
     )
     set((state) => ({ agents: [...state.agents, config] }))
     return config
@@ -143,10 +143,10 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
     if (!client) throw new Error('未连接 Server')
     const result = await client.agent.update({
       id,
-      provider_id: updates.providerId,
-      builtin_model: updates.builtinModel,
+      providerId: updates.providerId,
+      builtinModel: updates.builtinModel,
       description: updates.description,
-      message_delivery_script: updates.messageDeliveryScript,
+      message_delivery_script: updates.message_delivery_script,
       order: updates.order,
     })
     const config = fromApi(result)
@@ -182,7 +182,7 @@ export function getAgentStatus(
   if (isExternalAgent(agent)) return '外部 Agent'
   const isBuiltinRuntime =
     runtimeInfos?.find((r) => r.type === agent.runtimeType)?.supportsBuiltinModels ?? false
-  // 内置模型路径：provider_id 为空 + runtime 支持内置模型
+  // 内置模型路径：providerId 为空 + runtime 支持内置模型
   if (!agent.providerId && isBuiltinRuntime) {
     return agent.builtinModel ? `内置模型 · ${agent.builtinModel}` : '内置模型 · 默认'
   }

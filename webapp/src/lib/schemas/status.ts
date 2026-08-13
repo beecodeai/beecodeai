@@ -5,6 +5,6 @@
 export interface StatusResponse {
   status: string
   version: string
-  sdk_version: string
-  active_queries: number
+  sdkVersion: string
+  activeQueries: number
 }

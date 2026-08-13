@@ -222,7 +222,7 @@ describe('createCodexWorkerSession', () => {
   it('preserves bundled fields while expanding only context-window fields', async () => {
     const bundled = {
       slug: 'gpt-5.6-terra',
-      display_name: 'GPT-5.6-Terra',
+      displayName: 'GPT-5.6-Terra',
       context_window: 272000,
       max_context_window: 272000,
       effective_context_window_percent: 95,

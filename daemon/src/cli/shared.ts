@@ -221,7 +221,7 @@ export function withErrorHandling<T extends (...args: never[]) => Promise<void>>
           message?: string
           code?: string
           status?: number
-          max_bytes?: number
+          maxBytes?: number
           data?: unknown
         }
         console.error(
@@ -229,7 +229,7 @@ export function withErrorHandling<T extends (...args: never[]) => Promise<void>>
             code: detail.code ?? 'InternalError',
             message: detail.message ?? String(err),
             status: detail.status,
-            max_bytes: detail.max_bytes,
+            maxBytes: detail.maxBytes,
             data: detail.data,
           }),
         )

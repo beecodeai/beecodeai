@@ -51,7 +51,7 @@ export function ComputersList() {
                 className="block w-full p-4 text-left"
                 onClick={() => navigate(`/computers/${computer.id}`)}
               >
-                <p className="font-medium">{computer.display_name}</p>
+                <p className="font-medium">{computer.displayName}</p>
                 <p className="mt-1 text-xs text-muted-foreground">{computer.id}</p>
               </button>
             ))}

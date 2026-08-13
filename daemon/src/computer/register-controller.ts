@@ -1,7 +1,7 @@
 import type { ComputerConfig, ComputerConfigRead } from './config'
 
 export type RegisterResult =
-  | { kind: 'success'; computer_id: string }
+  | { kind: 'success'; computerId: string }
   | { kind: 'transient'; message: string; status?: number; code?: string }
   | { kind: 'blocked'; message: string; status?: number; code?: string }
   | { kind: 'deleted'; message: string; code: 'ComputerDeleted' }
@@ -104,12 +104,12 @@ export class RegisterController {
       while (!this.terminal && !this.stopped) {
         const generation = this.generation
         const read = this.deps.getConfig()
-        if (!read.valid || this.port === null || read.config.listen_port !== this.port) {
+        if (!read.valid || this.port === null || read.config.listenPort !== this.port) {
           this.publish({
             state: 'configuration_error',
             attempt: 0,
             last_error: read.valid
-              ? { message: 'listen_port does not match bound port' }
+              ? { message: 'listenPort does not match bound port' }
               : { issues: read.issues },
             next_retry_at: null,
           })

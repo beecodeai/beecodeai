@@ -52,7 +52,7 @@ try {
       }
       registerBody = JSON.parse(raw)
       response.setHeader('content-type', 'application/json')
-      response.end('{"ok":true,"computer_id":"fresh-computer"}')
+      response.end('{"ok":true,"computerId":"fresh-computer"}')
     })
   })
   await new Promise<void>((resolvePromise) => server.listen(0, '127.0.0.1', resolvePromise))
@@ -63,9 +63,9 @@ try {
   await writeFile(
     join(dataDir, 'computer.json'),
     `${JSON.stringify({
-      computer_id: 'fresh-computer',
-      server_url: `http://127.0.0.1:${serverAddress.port}`,
-      listen_port: daemonPort,
+      computerId: 'fresh-computer',
+      serverUrl: `http://127.0.0.1:${serverAddress.port}`,
+      listenPort: daemonPort,
     })}\n`,
     { mode: 0o600 },
   )
@@ -96,7 +96,7 @@ try {
   await waitFor(() => registerBody !== undefined, 'fresh Computer registration')
   assert(
     JSON.stringify(registerBody) ===
-      JSON.stringify({ computer_id: 'fresh-computer', listen_port: daemonPort }),
+      JSON.stringify({ computerId: 'fresh-computer', listenPort: daemonPort }),
     `unexpected register body: ${JSON.stringify(registerBody)}`,
   )
 
@@ -106,7 +106,7 @@ try {
       "SELECT type, name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name",
     )
     .all()
-  const columns = sqlite.prepare('PRAGMA table_info(session_checkpoints)').all() as Array<{
+  const columns = sqlite.prepare('PRAGMA table_info(sessionCheckpoints)').all() as Array<{
     name: string
   }>
   sqlite.close()
@@ -114,16 +114,16 @@ try {
     JSON.stringify(objects) ===
       JSON.stringify([
         { type: 'table', name: '__drizzle_migrations' },
-        { type: 'table', name: 'session_checkpoints' },
+        { type: 'table', name: 'sessionCheckpoints' },
       ]),
     `unexpected fresh schema: ${JSON.stringify(objects)}`,
   )
   assert(
     JSON.stringify(columns.map((column) => column.name)) ===
-      JSON.stringify(['session_id', 'runtime_session_id', 'last_consumed_event_id']),
+      JSON.stringify(['sessionId', 'runtimeSessionId', 'lastConsumedEventId']),
     `unexpected checkpoint columns: ${JSON.stringify(columns)}`,
   )
-  assert(!(await readFile(join(dataDir, 'computer.json'), 'utf8')).includes('session_id'))
+  assert(!(await readFile(join(dataDir, 'computer.json'), 'utf8')).includes('sessionId'))
 
   child.kill('SIGTERM')
   await new Promise<void>((resolvePromise, reject) => {

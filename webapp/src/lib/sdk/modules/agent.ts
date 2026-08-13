@@ -13,19 +13,19 @@ import type { HttpClient } from '../http-transport.js'
 
 export interface SelfTestResult {
   ok: boolean
-  agent_comment?: string
+  agentComment?: string
   error?: string
-  duration_ms: number
-  /** task_id 在 comment 创建异常时可能缺失（前端按 Server 响应容错） */
-  task_id?: string
-  /** session_id 在找不到活跃 session 时可能为 undefined */
-  session_id?: string
+  durationMs: number
+  /** taskId 在 comment 创建异常时可能缺失（前端按 Server 响应容错） */
+  taskId?: string
+  /** sessionId 在找不到活跃 session 时可能为 undefined */
+  sessionId?: string
 }
 
 export interface MessageDeliveryTestResult {
   ok: boolean
   error?: string
-  duration_ms: number
+  durationMs: number
 }
 
 // ---------------------------------------------------------------------------
@@ -40,18 +40,16 @@ export class AgentModule {
   }
 
   list(): Promise<AgentResponse[]> {
-    return this.#http.post('agent/list')
+    return this.#http
+      .post('agent/list')
+      .then((response) => (response as { items: AgentResponse[] }).items)
   }
 
   create(params: CreateAgentParams): Promise<AgentResponse> {
     return this.#http.post('agent/create', { ...params })
   }
 
-  copy(params: {
-    source_agent_id: string
-    id: string
-    computer_id: string
-  }): Promise<AgentResponse> {
+  copy(params: { sourceAgentId: string; id: string; computerId: string }): Promise<AgentResponse> {
     return this.#http.post('agent/copy', { ...params })
   }
 
@@ -65,7 +63,7 @@ export class AgentModule {
 
   /** 发送一条测试消息给 Agent，验证其能否正常工作 */
   selfTest(params: { id: string }): Promise<SelfTestResult> {
-    return this.#http.post('agent/selfTest', { agent_id: params.id }, 60_000)
+    return this.#http.post('agent/selfTest', { agentId: params.id }, 60_000)
   }
 
   testMessageDelivery(params: { script: string }): Promise<MessageDeliveryTestResult> {

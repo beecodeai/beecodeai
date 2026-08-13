@@ -10,11 +10,11 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 const computer = {
   id: 'computer-1',
-  display_name: 'Workstation',
-  deleted_at: null,
-  created_at: 1,
-  updated_at: 2,
-  daemon_endpoint: 'http://must-not-leak:9628',
+  displayName: 'Workstation',
+  deletedAt: null,
+  createdAt: 1,
+  updatedAt: 2,
+  daemonEndpoint: 'http://must-not-leak:9628',
 }
 
 describe('Computer SDK HTTP contract', () => {
@@ -42,49 +42,49 @@ describe('Computer SDK HTTP contract', () => {
   it.each([
     [
       'create',
-      { display_name: 'Workstation' },
-      { computer_id: 'computer-1', install_command: 'install' },
+      { displayName: 'Workstation' },
+      { computerId: 'computer-1', installCommand: 'install' },
     ],
-    ['list', {}, [computer]],
+    ['list', {}, { items: [computer] }],
     ['get', { id: 'computer-1' }, computer],
     [
       'rename',
-      { id: 'computer-1', display_name: 'Renamed' },
-      { ...computer, display_name: 'Renamed' },
+      { id: 'computer-1', displayName: 'Renamed' },
+      { ...computer, displayName: 'Renamed' },
     ],
     ['delete', { id: 'computer-1' }, { deleted: true }],
-    ['status', { computer_id: 'computer-1' }, { online: true }],
+    ['status', { computerId: 'computer-1' }, { online: true }],
     [
       'resource',
-      { computer_id: 'computer-1', include_btrfs: true },
+      { computerId: 'computer-1', includeBtrfs: true },
       {
         isolation: 'cgroup',
-        fallback_reason: null,
+        fallbackReason: null,
         guard: {
           psi: { memory: 'ok', io: 'ok' },
-          limits: { cpu_cores: 4, memory_high_bytes: 1024, memory_max_bytes: 2048 },
+          limits: { cpuCores: 4, memoryHighBytes: 1024, memoryMaxBytes: 2048 },
         },
         disk: {
           status: 'ok',
           path: '/',
-          total_bytes: 1000,
-          available_bytes: 600,
-          used_bytes: 400,
-          warning_percent: 80,
-          block_percent: 95,
-          used_percent: 40,
+          totalBytes: 1000,
+          availableBytes: 600,
+          usedBytes: 400,
+          warningPercent: 80,
+          blockPercent: 95,
+          usedPercent: 40,
         },
         btrfs: {
           health: { status: 'not_btrfs', path: '/' },
-          subvolumes: { status: 'ok', total: 0, task: 0, nested: 0, expired_closed: 0 },
+          subvolumes: { status: 'ok', total: 0, task: 0, nested: 0, expiredClosed: 0 },
         },
         thermal: { sensors: [] },
-        active_session_count: 0,
+        activeSessionCount: 0,
         sessions: [],
-        heavy_workloads: [],
+        heavyWorkloads: [],
       },
     ],
-    ['runtime_info', { computer_id: 'computer-1' }, { runtime_infos: [] }],
+    ['runtimeInfo', { computerId: 'computer-1' }, { items: [] }],
   ] as const)('posts computer/%s with the exact body', async (action, body, response) => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(response))
     const client = createClient({ url: 'http://server.test:9630' })
@@ -101,15 +101,15 @@ describe('Computer SDK HTTP contract', () => {
     )
   })
 
-  it('strips daemon_endpoint from the Computer product object', async () => {
+  it('strips daemonEndpoint from the Computer product object', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(computer))
     const client = createClient({ url: 'http://server.test:9630' })
     await expect(client.computer.get({ id: 'computer-1' })).resolves.toEqual({
       id: 'computer-1',
-      display_name: 'Workstation',
-      deleted_at: null,
-      created_at: 1,
-      updated_at: 2,
+      displayName: 'Workstation',
+      deletedAt: null,
+      createdAt: 1,
+      updatedAt: 2,
     })
   })
 
@@ -122,7 +122,7 @@ describe('Computer SDK HTTP contract', () => {
     )
     const client = createClient({ url: 'http://server.test:9630' })
 
-    const error = await client.computer.status({ computer_id: 'computer-1' }).catch((e) => e)
+    const error = await client.computer.status({ computerId: 'computer-1' }).catch((e) => e)
     expect(isSdkError(error)).toBe(true)
     expect(error).toMatchObject({
       code: 'ComputerOffline',

@@ -21,7 +21,7 @@ export function useCredentialFiles() {
         key: uuidv4(),
         id: f.id,
         name: f.name,
-        contentEncoding: f.content_encoding,
+        contentEncoding: f.contentEncoding,
         content: f.content,
         revealed: false,
         deleted: false,

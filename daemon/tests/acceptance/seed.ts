@@ -190,7 +190,7 @@ function insertSeedData(dbPath: string): void {
 
   // 插入 providers
   const insertProvider = db.prepare(
-    'INSERT OR REPLACE INTO model_providers (id, env, created_at, updated_at) VALUES (?, ?, ?, ?)',
+    'INSERT OR REPLACE INTO modelProviders (id, env, createdAt, updatedAt) VALUES (?, ?, ?, ?)',
   )
   for (const p of getProviders()) {
     insertProvider.run(p.id, JSON.stringify(p.env), now, now)
@@ -198,7 +198,7 @@ function insertSeedData(dbPath: string): void {
 
   // 插入 agents
   const insertAgent = db.prepare(
-    'INSERT OR REPLACE INTO agents (id, display_name, provider_id, description, runtime_type, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    'INSERT OR REPLACE INTO agents (id, displayName, providerId, description, runtimeType, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?)',
   )
   for (const a of getAgents()) {
     insertAgent.run(a.id, a.displayName, a.providerId, a.description, a.runtimeType, now, now)
@@ -206,16 +206,16 @@ function insertSeedData(dbPath: string): void {
 
   // 插入 test repo
   db.prepare(
-    'INSERT OR REPLACE INTO repos (id, repo_type, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+    'INSERT OR REPLACE INTO repos (id, repoType, description, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)',
   ).run('__runtime_acceptance__', 'test', 'Acceptance test repo', now, now)
   db.prepare(
-    'INSERT OR REPLACE INTO repos (id, repo_type, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+    'INSERT OR REPLACE INTO repos (id, repoType, description, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)',
   ).run(UI_TASK_FIXTURE.repoId, 'git', 'Non-LLM fixture for webapp acceptance tests', now, now)
 
   // 无 agent/session 的普通任务，只用于真实 UI acceptance；不会触发 LLM runtime。
   db.prepare(
     `INSERT OR REPLACE INTO tasks
-      (id, num, repo_id, title, description, status, agent_ids, related_ids, created_at, updated_at, stage)
+      (id, num, repoId, title, description, status, agentIds, relatedIds, createdAt, updatedAt, stage)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     UI_TASK_FIXTURE.id,

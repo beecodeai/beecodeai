@@ -12,10 +12,10 @@ import { type QueuedTaskEvent, TurnQueue } from '../../src/session/turn-queue'
 vi.mock('../../src/db/database.js', () => ({ getDatabase: vi.fn(() => ({})) }))
 vi.mock('../../src/db/session-checkpoints.js', () => ({
   advanceConsumedEventId: vi.fn(),
-  getOrCreateSessionCheckpoint: vi.fn(() => ({ last_consumed_event_id: 0 })),
+  getOrCreateSessionCheckpoint: vi.fn(() => ({ lastConsumedEventId: 0 })),
 }))
 vi.mock('../../src/db/tasks.js', () => ({
-  getTask: vi.fn(() => ({ agent_ids: ['self-agent'] })),
+  getTask: vi.fn(() => ({ agentIds: ['self-agent'] })),
 }))
 
 import { advanceConsumedEventId } from '../../src/db/session-checkpoints'
@@ -27,11 +27,11 @@ const NOW = Date.now()
 function makeEvent(id: number, content: string): TaskEvent {
   return {
     id,
-    task_id: 'repo1_1',
-    author_id: 'u1',
-    author_type: 'human',
-    author_task_id: null,
-    created_at: NOW,
+    taskId: 'repo1_1',
+    authorId: 'u1',
+    authorType: 'human',
+    authorTaskId: null,
+    createdAt: NOW,
     type: 'comment',
     content,
   } as TaskEvent

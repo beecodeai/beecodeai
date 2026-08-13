@@ -4,13 +4,13 @@ import { fromMarkdown } from 'mdast-util-from-markdown'
 
 export interface PullRequestLink {
   href: string
-  canonical_url: string
+  canonicalUrl: string
   platform: 'github' | 'gitlab' | 'gitee'
   host: string
-  repository_path: string
+  repositoryPath: string
   number: number
   state?: string
-  last_refreshed_at?: number
+  lastRefreshedAt?: number
 }
 function visit(node: Nodes, callback: (node: Nodes) => void): void {
   callback(node)
@@ -64,10 +64,10 @@ export function resolvePullRequestLink(href: string): PullRequestLink | null {
         : `/${repository.join('/')}/-/merge_requests/${number}`
   return {
     href,
-    canonical_url: canonical.toString(),
+    canonicalUrl: canonical.toString(),
     platform,
     host: canonical.host,
-    repository_path: repository.join('/'),
+    repositoryPath: repository.join('/'),
     number,
   }
 }
@@ -91,24 +91,24 @@ export function enrichPullRequestLinks(
     links: typeof row.content === 'string' ? extractPullRequestLinks(row.content) : [],
   }))
   const urls = [
-    ...new Set(extracted.flatMap((entry) => entry.links.map((link) => link.canonical_url))),
+    ...new Set(extracted.flatMap((entry) => entry.links.map((link) => link.canonicalUrl))),
   ]
-  const snapshots = new Map<string, { state: string; last_refreshed_at: number }>()
+  const snapshots = new Map<string, { state: string; lastRefreshedAt: number }>()
   if (urls.length) {
     const placeholders = urls.map(() => '?').join(',')
     for (const record of db
       .prepare(
-        `SELECT canonical_url,state,last_refreshed_at FROM pull_requests WHERE canonical_url IN (${placeholders})`,
+        `SELECT canonicalUrl,state,lastRefreshedAt FROM pullRequests WHERE canonicalUrl IN (${placeholders})`,
       )
-      .all(...urls) as Array<{ canonical_url: string; state: string; last_refreshed_at: number }>)
-      snapshots.set(record.canonical_url, record)
+      .all(...urls) as Array<{ canonicalUrl: string; state: string; lastRefreshedAt: number }>)
+      snapshots.set(record.canonicalUrl, record)
   }
   return extracted.map(({ row, links }) => ({
     ...row,
     ...(links.length
       ? {
-          pull_request_links: links.map((link) => {
-            const snapshot = snapshots.get(link.canonical_url)
+          pullRequestLinks: links.map((link) => {
+            const snapshot = snapshots.get(link.canonicalUrl)
             return snapshot ? { ...link, ...snapshot } : link
           }),
         }

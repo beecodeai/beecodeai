@@ -300,13 +300,13 @@ export function registerDaemonCommands(program: Command): void {
             if (response.ok) {
               const data = (await response.json()) as Record<string, unknown>
               statusData.version = data.version
-              statusData.sdk_version = data.sdk_version
-              statusData.active_queries = data.active_queries
-              if (data.resource_monitor) {
-                statusData.resource_monitor = data.resource_monitor
+              statusData.sdkVersion = data.sdkVersion
+              statusData.activeQueries = data.activeQueries
+              if (data.resourceMonitor) {
+                statusData.resourceMonitor = data.resourceMonitor
               }
             } else {
-              statusData.http_status = response.status
+              statusData.httpStatus = response.status
             }
           } catch {
             statusData.http_error = `无法连接 daemon (端口 ${port})`
@@ -321,11 +321,11 @@ export function registerDaemonCommands(program: Command): void {
         if (d.port) {
           console.log(`端口: ${d.port}`)
           console.log(`版本: ${d.version}`)
-          console.log(`SDK 版本: ${d.sdk_version}`)
-          console.log(`活跃查询: ${d.active_queries}`)
+          console.log(`SDK 版本: ${d.sdkVersion}`)
+          console.log(`活跃查询: ${d.activeQueries}`)
         }
-        if (d.resource_monitor) {
-          const rm = d.resource_monitor as Record<string, unknown>
+        if (d.resourceMonitor) {
+          const rm = d.resourceMonitor as Record<string, unknown>
           const psi = rm.psi as Record<string, unknown> | undefined
           if (psi) {
             console.log(`PSI 健康: memory=${psi.memory ?? 'unknown'} io=${psi.io ?? 'unknown'}`)
@@ -337,8 +337,8 @@ export function registerDaemonCommands(program: Command): void {
         if (d.http_error) {
           console.log(`HTTP: ${d.http_error}`)
         }
-        if (d.http_status) {
-          console.log(`HTTP 状态: ${d.http_status}`)
+        if (d.httpStatus) {
+          console.log(`HTTP 状态: ${d.httpStatus}`)
         }
       })
     })

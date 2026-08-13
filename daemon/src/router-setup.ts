@@ -98,7 +98,7 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
   router.register(Methods.heavy.list, heavy.list)
   router.register(Methods.heavy.stop, heavy.stop)
 
-  router.register(Methods.runtime.models, handleRuntimeListModels)
+  router.register(Methods.runtime.listModels, handleRuntimeListModels)
   router.register(Methods.runtime.resource, handleDaemonResource)
   router.register(Methods.runtime.runtimeInfo, handleRuntimeInfo)
   router.register(Methods.runtime.usage, handleUsageGenerate)
@@ -109,8 +109,8 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
           const config = options.getComputerConfig?.()
           if (!config?.valid) throw new Error('Computer configuration is unavailable')
           return new SessionServerClient({
-            serverUrl: config.config.server_url,
-            computerId: config.config.computer_id,
+            serverUrl: config.config.serverUrl,
+            computerId: config.config.computerId,
           })
         },
       }),

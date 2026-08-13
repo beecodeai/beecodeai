@@ -121,7 +121,7 @@ export function ProviderEdit() {
       if (!client) throw new Error('未连接 Server')
       if (!computerId) throw new Error('请选择电脑')
       const result = await client.modelProvider.selfTest({
-        computer_id: computerId,
+        computerId: computerId,
         env: filterEmpty(env),
       })
       setTestResults(result.results)
@@ -219,7 +219,7 @@ export function ProviderEdit() {
                       ? '未执行'
                       : '失败'}
                   {' · '}
-                  {result.latency_ms}ms
+                  {result.latencyMs}ms
                 </div>
                 <p className="mt-1 text-muted-foreground break-words">
                   {result.reply ?? result.error?.message}
@@ -236,7 +236,7 @@ export function ProviderEdit() {
           disabled={saving || deleting || testing}
         >
           <span>
-            {computers.find((computer) => computer.id === computerId)?.display_name ??
+            {computers.find((computer) => computer.id === computerId)?.displayName ??
               '选择自检电脑'}
           </span>
           <span aria-hidden>›</span>
@@ -279,7 +279,7 @@ export function ProviderEdit() {
         items={computers.map(
           (computer): PickerItem => ({
             id: computer.id,
-            label: computer.display_name,
+            label: computer.displayName,
             subtitle: computer.id,
           }),
         )}
