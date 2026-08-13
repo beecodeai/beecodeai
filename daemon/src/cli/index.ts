@@ -29,6 +29,7 @@ import { registerRuntimeCommands } from './commands/runtime'
 import { registerSessionCommands } from './commands/session'
 import { registerTaskCommands } from './commands/task'
 import { registerAttachmentCommands } from './commands/upload'
+import { registerUsageCommand } from './commands/usage'
 import { setGlobalOpts } from './shared'
 
 const program = new Command()
@@ -55,6 +56,7 @@ registerModelProviderCommands(program)
 registerMemoryCommands(program)
 registerCollectionCommands(program)
 registerRuntimeCommands(program)
+registerUsageCommand(program)
 registerInternalCommands(program)
 
 // 默认行为：无参数时启动 daemon

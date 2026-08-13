@@ -162,4 +162,14 @@ describe('session CLI 参数映射', () => {
     await runSessionCommand(['abandon', '--id', 'sess-1'])
     expect(serverApiCall).toHaveBeenCalledWith('session/abandon', { id: 'sess-1' })
   })
+
+  it.each([
+    ['git-status', 'daemon/session/git-status'],
+    ['context-usage', 'daemon/session/context-usage'],
+    ['cleanup', 'daemon/session/cleanup'],
+  ])('routes session %s only through Daemon', async (command, method) => {
+    await runSessionCommand([command, '--id', 'sess-1'])
+    expect(daemonApiCall).toHaveBeenCalledWith(method, { session_id: 'sess-1' })
+    expect(serverApiCall).not.toHaveBeenCalled()
+  })
 })

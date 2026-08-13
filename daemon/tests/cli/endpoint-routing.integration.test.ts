@@ -44,7 +44,11 @@ async function startStrictEndpoint(
     response.end(
       JSON.stringify(
         status >= 400
-          ? { code: 'StrictFakeFailure', message: 'strict fake rejected request' }
+          ? {
+              code: 'StrictFakeFailure',
+              message: 'strict fake rejected request',
+              data: { endpoint: 'strict-fake', retryable: false },
+            }
           : responseBody(record.path),
       ),
     )
@@ -234,6 +238,25 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
         body: { session_id: 'session-a' },
       },
     },
+    {
+      name: 'local Runtime info',
+      args: ['runtime', 'info'],
+      request: { method: 'POST', path: '/api/daemon/runtime/runtime-info', body: {} },
+    },
+    {
+      name: 'local Runtime usage',
+      args: ['usage', '--days', '14'],
+      request: { method: 'POST', path: '/api/daemon/runtime/usage', body: { days: 14 } },
+    },
+    {
+      name: 'local Session git status',
+      args: ['session', 'git-status', '--id', 'session-a'],
+      request: {
+        method: 'POST',
+        path: '/api/daemon/session/git-status',
+        body: { session_id: 'session-a' },
+      },
+    },
   ])('$name requests only Daemon', async ({ args, request }) => {
     const server = await startStrictEndpoint([])
     const daemon = await startStrictEndpoint([request])
@@ -258,6 +281,12 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
       'https://github.com/acme/repo/pull/1',
     ])
     expect(result.status).not.toBe(0)
+    expect(JSON.parse(result.stderr.trim())).toEqual({
+      code: 'StrictFakeFailure',
+      message: 'strict fake rejected request',
+      status: 500,
+      data: { endpoint: 'strict-fake', retryable: false },
+    })
     expect(server.requests).toEqual([request])
     expect(daemon.requests).toEqual([])
   })
@@ -277,8 +306,87 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
       'session-a',
     ])
     expect(result.status).not.toBe(0)
+    expect(JSON.parse(result.stderr.trim())).toEqual({
+      code: 'StrictFakeFailure',
+      message: 'strict fake rejected request',
+      status: 500,
+      data: { endpoint: 'strict-fake', retryable: false },
+    })
     expect(server.requests).toEqual([])
     expect(daemon.requests).toEqual([request])
+  })
+
+  it.each([
+    {
+      name: 'center command with Server offline',
+      owner: 'server' as const,
+      args: ['pr', 'view', '--url', 'https://github.com/acme/repo/pull/1'],
+    },
+    {
+      name: 'local command with Daemon offline',
+      owner: 'daemon' as const,
+      args: ['session', 'interrupt', '--id', 'session-a'],
+    },
+  ])('$name fails closed without trying the other endpoint', async ({ owner, args }) => {
+    const offline = await startStrictEndpoint([])
+    const offlineUrl = offline.url
+    await offline.close()
+    endpoints.splice(endpoints.indexOf(offline), 1)
+    const observable = await startStrictEndpoint([])
+
+    const result = await runCli(
+      owner === 'server' ? offlineUrl : observable.url,
+      owner === 'daemon' ? offlineUrl : observable.url,
+      args,
+    )
+
+    expect(result.status).not.toBe(0)
+    expect(observable.requests).toEqual([])
+  })
+
+  it('preserves status for a non-JSON endpoint failure without fallback', async () => {
+    const requests: RequestRecord[] = []
+    const raw = createServer(async (request, response) => {
+      const chunks: Buffer[] = []
+      for await (const chunk of request) chunks.push(Buffer.from(chunk))
+      requests.push({
+        method: request.method ?? '',
+        path: request.url ?? '',
+        body: JSON.parse(Buffer.concat(chunks).toString('utf8')),
+      })
+      response.writeHead(503, { 'Content-Type': 'text/plain' })
+      response.end('unavailable')
+    })
+    await new Promise<void>((resolveListen) => raw.listen(0, '127.0.0.1', resolveListen))
+    const address = raw.address()
+    if (!address || typeof address === 'string') throw new Error('raw endpoint did not bind TCP')
+    const server: StrictEndpoint = {
+      url: `http://127.0.0.1:${address.port}`,
+      requests,
+      close: () => {
+        raw.closeAllConnections()
+        return new Promise<void>((resolveClose, reject) =>
+          raw.close((error) => (error ? reject(error) : resolveClose())),
+        )
+      },
+    }
+    endpoints.push(server)
+    const daemon = await startStrictEndpoint([])
+
+    const result = await runCli(server.url, daemon.url, [
+      'pr',
+      'view',
+      '--url',
+      'https://github.com/acme/repo/pull/1',
+    ])
+
+    expect(result.status).not.toBe(0)
+    expect(JSON.parse(result.stderr.trim())).toEqual({
+      code: 'HttpError',
+      message: 'API call failed: 503',
+      status: 503,
+    })
+    expect(daemon.requests).toEqual([])
   })
 
   it('routes attachment multipart upload only to Server with exact Session context', async () => {

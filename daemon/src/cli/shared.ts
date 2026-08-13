@@ -121,6 +121,20 @@ export function requireSessionId(): string {
   return id
 }
 
+class EndpointApiError extends Error {
+  readonly code: string
+  readonly status: number
+  readonly data?: unknown
+
+  constructor(options: { code: string; message: string; status: number; data?: unknown }) {
+    super(options.message)
+    this.name = 'EndpointApiError'
+    this.code = options.code
+    this.status = options.status
+    this.data = options.data
+  }
+}
+
 async function endpointApiCall(
   baseUrl: string,
   method: string,
@@ -133,8 +147,16 @@ async function endpointApiCall(
   })
 
   if (!response.ok) {
-    const error = await response.json().catch(() => ({ message: `HTTP ${response.status}` }))
-    throw new Error(error.message ?? `API call failed: ${response.status}`)
+    const payload = await response.json().catch(() => null)
+    const error =
+      payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : undefined
+    throw new EndpointApiError({
+      code: typeof error?.code === 'string' ? error.code : 'HttpError',
+      message:
+        typeof error?.message === 'string' ? error.message : `API call failed: ${response.status}`,
+      status: response.status,
+      data: error?.data,
+    })
   }
 
   return response.json()

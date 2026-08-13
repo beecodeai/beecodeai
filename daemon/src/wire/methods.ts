@@ -8,7 +8,6 @@ export const Methods = {
   daemon: {
     ping: 'daemon/ping',
     info: 'daemon/info',
-    resource: 'daemon/resource',
     computerHealth: 'daemon/computer/health',
   },
   modelProvider: {
@@ -96,10 +95,10 @@ export const Methods = {
     delete: 'collection/delete',
   },
   runtime: {
-    listModels: 'runtime/listModels',
-  },
-  usage: {
-    generate: 'usage/generate',
+    models: 'daemon/runtime/models',
+    resource: 'daemon/runtime/resource',
+    runtimeInfo: 'daemon/runtime/runtime-info',
+    usage: 'daemon/runtime/usage',
   },
   runtimeWorker: {
     attach: 'runtimeWorker/attach',
@@ -129,7 +128,6 @@ export type MethodPath =
   | (typeof Methods.session)[keyof typeof Methods.session]
   | (typeof Methods.collection)[keyof typeof Methods.collection]
   | (typeof Methods.runtime)[keyof typeof Methods.runtime]
-  | (typeof Methods.usage)[keyof typeof Methods.usage]
   | (typeof Methods.runtimeWorker)[keyof typeof Methods.runtimeWorker]
   | (typeof Methods.credential)[keyof typeof Methods.credential]
 

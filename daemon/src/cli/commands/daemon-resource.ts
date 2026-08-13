@@ -3,7 +3,7 @@
  *
  * beecodeai daemon resource [--json]
  *
- * 通过 POST /api/daemon/resource 查询全局资源概览 + per-session 资源详情。
+ * 通过 POST /api/daemon/runtime/resource 查询全局资源概览 + per-session 资源详情。
  */
 
 import type { Command } from 'commander'
@@ -121,7 +121,7 @@ export function registerDaemonResourceCommand(daemon: Command): void {
     .description('查看 daemon 资源状态（CPU/内存/IO/PIDs/熔断）')
     .action(
       withErrorHandling(async () => {
-        const result = await daemonApiCall('daemon/resource', { include_btrfs: true })
+        const result = await daemonApiCall('daemon/runtime/resource', { include_btrfs: true })
         output(result, (data) => {
           humanizeDaemonResource(data as DaemonResourceOut)
         })

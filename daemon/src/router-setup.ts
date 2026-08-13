@@ -65,7 +65,7 @@ import {
   handleRepoList,
   handleRepoUpdate,
 } from './handlers/repo'
-import { handleRuntimeListModels } from './handlers/runtime'
+import { handleRuntimeInfo, handleRuntimeListModels } from './handlers/runtime'
 import {
   handleRuntimeWorkerAttach,
   handleRuntimeWorkerBootstrap,
@@ -112,7 +112,6 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
   // daemon
   router.register(Methods.daemon.ping, handlePing)
   router.register(Methods.daemon.info, handleDaemonInfo)
-  router.register(Methods.daemon.resource, handleDaemonResource)
   router.register(
     Methods.daemon.computerHealth,
     createComputerHealthHandler(
@@ -202,10 +201,10 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
   router.register(Methods.session.gitStatus, handleSessionGitStatus)
 
   // runtime
-  router.register(Methods.runtime.listModels, handleRuntimeListModels)
-
-  // usage — manual local Claude/Codex report
-  router.register(Methods.usage.generate, handleUsageGenerate)
+  router.register(Methods.runtime.models, handleRuntimeListModels)
+  router.register(Methods.runtime.resource, handleDaemonResource)
+  router.register(Methods.runtime.runtimeInfo, handleRuntimeInfo)
+  router.register(Methods.runtime.usage, handleUsageGenerate)
 
   // managed runtime Worker → Daemon callbacks
   router.register(Methods.runtimeWorker.attach, handleRuntimeWorkerAttach)

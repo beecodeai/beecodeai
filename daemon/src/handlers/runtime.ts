@@ -8,8 +8,12 @@
 import { LRUCache } from 'lru-cache'
 import { parseInbound } from '../api-helpers'
 import type { RpcHandler } from '../rpc'
-import { BUILTIN_MODEL_RUNTIME_TYPES } from '../runtime/manager'
-import { RuntimeListModelsParamsSchema } from '../schemas/wire-inbound/runtime'
+import { BUILTIN_MODEL_RUNTIME_TYPES, getRuntimeManager } from '../runtime/manager'
+import {
+  RuntimeInfoParamsSchema,
+  RuntimeListModelsParamsSchema,
+} from '../schemas/wire-inbound/runtime'
+import { RuntimeInfoSchema } from '../schemas/wire-outbound/daemon'
 import type { RuntimeListModelsResponse } from '../schemas/wire-outbound/runtime'
 
 /** 内置模型列表缓存 TTL（10 分钟） */
@@ -48,7 +52,7 @@ export const handleRuntimeListModels: RpcHandler<
   Record<string, unknown>,
   RuntimeListModelsResponse
 > = async (_ctx, rawParams) => {
-  const params = parseInbound('runtime/listModels', RuntimeListModelsParamsSchema, rawParams)
+  const params = parseInbound('daemon/runtime/models', RuntimeListModelsParamsSchema, rawParams)
 
   // 不支持的 runtime → 直接返回
   if (!BUILTIN_MODEL_RUNTIME_TYPES.has(params.runtime_type)) {
@@ -151,4 +155,12 @@ export const handleRuntimeListModels: RpcHandler<
 /** 清空模型列表缓存（测试用） */
 export function clearModelListCache(): void {
   modelListCache.clear()
+}
+
+export const handleRuntimeInfo: RpcHandler<Record<string, unknown>, unknown> = async (
+  _ctx,
+  rawParams,
+) => {
+  parseInbound('daemon/runtime/runtime-info', RuntimeInfoParamsSchema, rawParams)
+  return RuntimeInfoSchema.array().parse(await getRuntimeManager().listRuntimeInfos())
 }

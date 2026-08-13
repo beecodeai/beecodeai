@@ -17,6 +17,22 @@ const MODEL_LIST_COLUMNS = [
 export function registerRuntimeCommands(program: Command): void {
   const rt = program.command('runtime').description('Runtime 管理')
 
+  rt.command('info')
+    .description('列出本机 Runtime 安装、版本与可用性')
+    .action(
+      withErrorHandling(async () => {
+        const result = await daemonApiCall('daemon/runtime/runtime-info')
+        output(result, (data) =>
+          formatTable(data as Record<string, unknown>[], [
+            { header: 'TYPE', key: 'type' },
+            { header: 'NAME', key: 'name' },
+            { header: 'REGISTERED', key: 'registered' },
+            { header: 'VERSION', key: 'version' },
+          ]),
+        )
+      }),
+    )
+
   // runtime list-models
   rt.command('list-models')
     .description('列出 Runtime 内置模型')

@@ -179,7 +179,9 @@ describe('daemon resource 命令注册', () => {
     const resourceCmd = daemonCmd.commands.find((c) => c.name() === 'resource')!
     await resourceCmd?.parseAsync(['node', 'test'])
 
-    expect(mockDaemonApiCall).toHaveBeenCalledWith('daemon/resource', { include_btrfs: true })
+    expect(mockDaemonApiCall).toHaveBeenCalledWith('daemon/runtime/resource', {
+      include_btrfs: true,
+    })
   })
 })
 

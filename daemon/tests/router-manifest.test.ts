@@ -25,7 +25,10 @@ credential/update
 daemon/computer/health
 daemon/info
 daemon/ping
-daemon/resource
+daemon/runtime/models
+daemon/runtime/resource
+daemon/runtime/runtime-info
+daemon/runtime/usage
 daemon/session/abandon
 daemon/session/cleanup
 daemon/session/close
@@ -58,7 +61,6 @@ repo/delete
 repo/get
 repo/list
 repo/update
-runtime/listModels
 runtimeWorker/attach
 runtimeWorker/bootstrap
 runtimeWorker/messageCommitted
@@ -83,7 +85,6 @@ task/trigger
 task/update
 task/updateAgents
 task/updateAutoFollowUp
-usage/generate
 `
   .trim()
   .split('\n')
