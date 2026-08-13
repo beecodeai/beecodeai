@@ -36,7 +36,7 @@ export const ComputerConfigSchema = z
       .refine((value) => value.trim().length > 0, 'computerId must not be blank'),
     serverUrl: baseUrl('serverUrl'),
     listenPort: z.number().int().min(1).max(65535),
-    advertiseEndpoint: baseUrl('advertise_endpoint').optional(),
+    advertiseEndpoint: baseUrl('advertiseEndpoint').optional(),
   })
   .strict()
 

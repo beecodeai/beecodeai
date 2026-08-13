@@ -263,7 +263,7 @@ describe('task-state-machine: canonical changes 完整性', () => {
       ],
     }
 
-    expect(() => applyEvent(event, task)).toThrow('assign_role from_agentId mismatch: executor')
+    expect(() => applyEvent(event, task)).toThrow('assign_role fromAgentId mismatch: executor')
     expect(task.executorAgentId).toBe('alpha')
     expect(task.reviewerAgentId).toBe('beta')
   })

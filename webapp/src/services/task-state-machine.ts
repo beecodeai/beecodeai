@@ -255,7 +255,7 @@ function applyAgentChanges(
     if (change.action === 'assign_role') {
       const currentRoleAgentId = change.role === 'executor' ? executorAgentId : reviewerAgentId
       if (currentRoleAgentId !== change.fromAgentId) {
-        throw new Error(`assign_role from_agentId mismatch: ${change.role}`)
+        throw new Error(`assign_role fromAgentId mismatch: ${change.role}`)
       }
       if (
         change.toAgentId !== null &&

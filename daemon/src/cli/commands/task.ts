@@ -137,7 +137,7 @@ const EVENT_DETAIL_FIELDS: [string, string][] = [
   ['content', '内容'],
   ['title', '标题'],
   ['agentId', 'Agent'],
-  ['related_taskId', '关联任务'],
+  ['relatedTaskId', '关联任务'],
 ]
 
 export function registerTaskCommands(program: Command): void {
