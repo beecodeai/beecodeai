@@ -64,6 +64,7 @@ describe('agent CLI endpoint ownership', () => {
   })
 
   it('runs Agent self-test only through the Daemon endpoint', async () => {
+    vi.mocked(daemonApiCall).mockResolvedValue({ agent_id: 'agent-a', results: [] })
     await runAgentCommand(['self-test', '--agent-id', 'agent-a'])
     expect(daemonApiCall).toHaveBeenCalledWith('daemon/runtime/agent-self-test', {
       session_id: 'session-a',

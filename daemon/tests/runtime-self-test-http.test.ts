@@ -32,6 +32,9 @@ describe('Daemon Runtime self-test HTTP API', () => {
     })
     expect(response.status).toBe(200)
     expect(response.headers.get('x-request-id')).toBe('self-r1')
+    expect(await response.json()).toEqual(
+      owner === 'agentSelfTest' ? { agent_id: 'a1', results: [] } : { results: [] },
+    )
     expect(operations[owner]).toHaveBeenCalledTimes(1)
   })
 

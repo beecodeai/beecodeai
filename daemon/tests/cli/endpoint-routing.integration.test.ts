@@ -127,6 +127,20 @@ async function startStrictAttachmentEndpoint(options: {
 
 function responseBody(path: string): unknown {
   if (path === '/api/daemon/runtime/models') return { supported: true, loggedIn: true, models: [] }
+  if (path === '/api/daemon/runtime/agent-self-test') {
+    return {
+      agent_id: 'agent-a',
+      results: [
+        {
+          protocol: 'openai',
+          model: 'model-a',
+          status: 'success',
+          latency_ms: 12,
+          reply: '收到',
+        },
+      ],
+    }
+  }
   if (path === '/api/daemon/heavy/start') return { name: 'build', pid: 4321, status: 'started' }
   if (path === '/api/daemon/heavy/list') return { workloads: [] }
   if (path === '/api/daemon/heavy/stop') return { name: 'build', stopped: true }
@@ -156,6 +170,7 @@ async function runCli(
   serverUrl: string,
   daemonUrl: string,
   args: string[],
+  json = true,
 ): Promise<{ status: number | null; stdout: string; stderr: string }> {
   const context = encodeSessionContext({
     serverUrl,
@@ -166,7 +181,7 @@ async function runCli(
   })
   return new Promise((resolveRun, reject) => {
     const cwd = mkdtempSync(join(tmpdir(), 'cli-routing-'))
-    const child = spawn(BIN, ['--json', '--session-context', context, ...args], {
+    const child = spawn(BIN, [...(json ? ['--json'] : []), '--session-context', context, ...args], {
       cwd,
       env: { PATH: process.env.PATH ?? '' },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -249,6 +264,12 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
         path: '/api/daemon/runtime/agent-self-test',
         body: { session_id: 'session-route-test', agent_id: 'agent-a' },
       },
+      humanOutput: true,
+      stdout: [
+        'Agent agent-a 本机执行材料自检',
+        'openai / model-a: ✅ success (12ms)',
+        '回复: 收到',
+      ],
     },
     {
       name: 'local Session interrupt',
@@ -324,11 +345,15 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
         body: { session_id: 'session-a' },
       },
     },
-  ])('$name requests only Daemon', async ({ args, request }) => {
+  ])('$name requests only Daemon', async ({ args, request, stdout, humanOutput }) => {
     const server = await startStrictEndpoint([])
     const daemon = await startStrictEndpoint([request])
-    const result = await runCli(server.url, daemon.url, args)
+    const result = await runCli(server.url, daemon.url, args, !humanOutput)
     expect(result).toMatchObject({ status: 0 })
+    if (stdout) {
+      for (const line of stdout) expect(result.stdout).toContain(line)
+      expect(result.stdout).not.toContain('❌ 自检失败: 未知错误')
+    }
     expect(server.requests).toEqual([])
     expect(daemon.requests).toEqual([request])
   })

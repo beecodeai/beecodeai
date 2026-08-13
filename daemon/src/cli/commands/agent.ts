@@ -152,7 +152,7 @@ export function registerAgentCommands(program: Command): void {
   // agent self-test
   agent
     .command('self-test')
-    .description('测试 Agent（向 Agent 发送一条测试消息）')
+    .description('在本机 Daemon 测试 Agent 配置与执行材料')
     .requiredOption('--agent-id <slug>', 'Agent ID')
     .action(
       withErrorHandling(async (opts: { agentId: string }) => {
@@ -161,20 +161,24 @@ export function registerAgentCommands(program: Command): void {
           agent_id: opts.agentId,
         })
         output(result, (data) => {
-          const d = data as Record<string, unknown>
-          if (d.ok) {
-            console.log(`✅ 自检通过 (${d.duration_ms}ms)`)
-            if (d.agent_comment) {
-              console.log(`回复: ${d.agent_comment}`)
-            }
-          } else {
-            console.log(`❌ 自检失败: ${d.error || '未知错误'}`)
+          const response = data as {
+            agent_id: string
+            results: Array<{
+              protocol: string
+              model: string | null
+              status: 'success' | 'failed' | 'skipped'
+              latency_ms: number
+              reply?: string
+              error?: { code: string; message: string; http_status?: number }
+            }>
           }
-          if (d.session_id) {
-            console.log(`Session: ${d.session_id}`)
-          }
-          if (d.task_id) {
-            console.log(`Task: ${d.task_id}`)
+          console.log(`Agent ${response.agent_id} 本机执行材料自检`)
+          for (const item of response.results) {
+            const target = `${item.protocol} / ${item.model ?? '未指定模型'}`
+            const marker = item.status === 'success' ? '✅' : item.status === 'failed' ? '❌' : '⏭️'
+            console.log(`${target}: ${marker} ${item.status} (${item.latency_ms}ms)`)
+            if (item.reply) console.log(`回复: ${item.reply}`)
+            if (item.error) console.log(`错误: ${item.error.code}: ${item.error.message}`)
           }
         })
       }),
