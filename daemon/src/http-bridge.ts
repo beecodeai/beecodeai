@@ -2,7 +2,7 @@
  * Hono fetch handler ↔ Node http handler 适配
  *
  * 将 Hono 的 Web Fetch `app.fetch(Request)` 转换为兼容 node:http 的 (req, res) 形式，
- * 以便挂载到 `http.createServer(handler)` 并复用同一端口给 WebSocket 升级。
+ * 以便挂载到 `http.createServer(handler)` 作为 Node HTTP listener。
  */
 
 import { randomUUID } from 'node:crypto'
@@ -82,7 +82,12 @@ export function toNodeHandler(
       const abortRequest = () => abort.abort()
       req.once('aborted', abortRequest)
       res.once('close', abortRequest)
-      const request = new Request(url.toString(), { method, headers, body, signal: abort.signal })
+      const request = new Request(url.toString(), {
+        method,
+        headers,
+        body,
+        signal: abort.signal,
+      })
       const response = await app.fetch(request)
 
       const respHeaders: Record<string, string> = {}

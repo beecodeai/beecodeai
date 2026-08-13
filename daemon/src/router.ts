@@ -5,7 +5,7 @@
  * dispatch 返回 Promise<unknown>；handler 抛 RpcError 表达错误码。
  *
  * 供 Daemon transport 构造的 app-builder 分发模块化 RPC handler；
- * Wire 协议信封序列化由调用方（app-builder / ws-stream）完成。
+ * HTTP 响应与 SSE frame 序列化由 app-builder transport 完成。
  */
 
 import type { HandlerCtx, RpcHandler } from './rpc'

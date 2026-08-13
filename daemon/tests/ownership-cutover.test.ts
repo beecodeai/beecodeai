@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -98,6 +98,12 @@ const FORBIDDEN_CENTER_FILES = [
   'handlers/session.ts',
   'handlers/task.ts',
   'handlers/ws-stream.ts',
+  'handlers/upload.ts',
+  'client',
+  'schemas/stream.ts',
+  'schemas/wire-inbound/ws-stream.ts',
+  'schemas/wire-outbound/ws-stream.ts',
+  'stream-event-serializer.ts',
   'services/auto-follow-up-scheduler.ts',
   'services/recurring-scheduler.ts',
   'services/task-session-coordinator.ts',
@@ -105,7 +111,39 @@ const FORBIDDEN_CENTER_FILES = [
 
 describe('removed center production files', () => {
   it('does not retain replaced center owners as importable production modules', async () => {
-    const { existsSync } = await import('node:fs')
     for (const path of FORBIDDEN_CENTER_FILES) expect(existsSync(join(SRC, path)), path).toBe(false)
+  })
+})
+
+describe('production ownership reverse allowlist', () => {
+  it('does not retain center/WS ownership vocabulary or dependencies in production sources', () => {
+    const files: string[] = []
+    const visit = (dir: string): void => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const path = join(dir, entry.name)
+        if (entry.isDirectory()) visit(path)
+        else if (entry.name.endsWith('.ts')) files.push(path)
+      }
+    }
+    visit(SRC)
+    const production = files.map((path) => readFileSync(path, 'utf8')).join('\n')
+    for (const forbidden of [
+      '/ws/stream',
+      'WebSocket',
+      'global-event',
+      'desired_state',
+      'desiredState',
+      'BEECODEAI_RECURRING_SCHEDULER',
+      'BEECODEAI_AUTO_FOLLOW_UP',
+      'BEECODEAI_UPLOAD_MAX_BYTES',
+      'BEECODEAI_UPLOAD_TTL_MS',
+    ])
+      expect(production).not.toContain(forbidden)
+
+    const pkg = JSON.parse(readFileSync(join(HERE, '../package.json'), 'utf8')) as {
+      dependencies: Record<string, string>
+    }
+    for (const dependency of ['busboy', 'ws'])
+      expect(pkg.dependencies).not.toHaveProperty(dependency)
   })
 })

@@ -1216,7 +1216,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
       terminateAfterMs: 1_000,
     })
 
-    expect(result.status).toBe(143)
+    expect(result.status).toBe(0)
     expect(server.requests).toEqual([])
     expect(daemon.requests).toEqual([])
   })

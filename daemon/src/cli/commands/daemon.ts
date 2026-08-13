@@ -114,7 +114,7 @@ export function generateServiceFile(port: number, runtime?: Partial<ServiceFileR
   ].join('\n\t')
 
   return `[Unit]
-Description=BeeCodeAI Daemon — AI 编程助手会话管理服务
+Description=BeeCodeAI Daemon — single-machine execution service
 After=network-online.target
 Wants=network-online.target
 StartLimitIntervalSec=60
@@ -128,7 +128,6 @@ WorkingDirectory=${escapeSystemdPath(cwd)}
 Environment=${quoteSystemdWord(`HOME=${home}`)}
 Environment=HOST=0.0.0.0
 Environment=BEECODEAI_ENV=${DEPLOY_ENV}
-Environment=BEECODEAI_RECURRING_SCHEDULER_ENABLED=1
 Environment=BEECODEAI_IDLE_TIMEOUT_MS=3600000
 Environment=BEECODEAI_RESOURCE_MONITOR_INTERVAL_MS=5000
 ExecStart=${execArgs.map(quoteSystemdWord).join(' ')}
@@ -188,7 +187,9 @@ export function registerDaemonCommands(program: Command): void {
         // restart 在服务未运行时等价于 start（systemd 保证），两种场景都正确。
         execSync('sudo systemctl daemon-reload', { stdio: 'inherit' })
         execSync(`sudo systemctl enable ${SERVICE_NAME}`, { stdio: 'inherit' })
-        execSync(`sudo systemctl restart ${SERVICE_NAME}`, { stdio: 'inherit' })
+        execSync(`sudo systemctl restart ${SERVICE_NAME}`, {
+          stdio: 'inherit',
+        })
 
         console.log(`服务已安装并启动 (端口: ${port})`)
         console.log(`服务文件: ${SERVICE_FILE}`)
@@ -207,7 +208,9 @@ export function registerDaemonCommands(program: Command): void {
     .action(() => {
       try {
         execSync(`sudo systemctl stop ${SERVICE_NAME}`, { stdio: 'inherit' })
-        execSync(`sudo systemctl disable ${SERVICE_NAME}`, { stdio: 'inherit' })
+        execSync(`sudo systemctl disable ${SERVICE_NAME}`, {
+          stdio: 'inherit',
+        })
         execSync(`sudo rm -f ${SERVICE_FILE}`, { stdio: 'inherit' })
         execSync('sudo systemctl daemon-reload', { stdio: 'inherit' })
 
@@ -252,7 +255,9 @@ export function registerDaemonCommands(program: Command): void {
     .description('重启 daemon 服务')
     .action(() => {
       try {
-        execSync(`sudo systemctl restart ${SERVICE_NAME}`, { stdio: 'inherit' })
+        execSync(`sudo systemctl restart ${SERVICE_NAME}`, {
+          stdio: 'inherit',
+        })
         console.log('服务已重启')
       } catch (err) {
         console.error('重启服务失败:', err instanceof Error ? err.message : err)
@@ -267,7 +272,9 @@ export function registerDaemonCommands(program: Command): void {
     .action(async () => {
       let isActive = false
       try {
-        const result = execSync(`systemctl is-active ${SERVICE_NAME}`, { encoding: 'utf-8' }).trim()
+        const result = execSync(`systemctl is-active ${SERVICE_NAME}`, {
+          encoding: 'utf-8',
+        }).trim()
         isActive = result === 'active'
       } catch {
         isActive = false
@@ -288,7 +295,9 @@ export function registerDaemonCommands(program: Command): void {
           statusData.port = port
           const url = `http://localhost:${port}/api/status`
           try {
-            const response = await fetch(url, { signal: AbortSignal.timeout(3000) })
+            const response = await fetch(url, {
+              signal: AbortSignal.timeout(3000),
+            })
             if (response.ok) {
               const data = (await response.json()) as Record<string, unknown>
               statusData.version = data.version

@@ -1,5 +1,5 @@
 /**
- * beecodeai-daemon 入口 — 启动 HTTP + WebSocket 服务
+ * beecodeai-daemon 入口 — 启动 HTTP/SSE execution service
  *
  * 环境变量：
  *   PORT — 监听端口（默认 9628）
