@@ -2,9 +2,11 @@ import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
 import { Methods } from '../../src/wire/methods'
 
-it('publishes only camelCase Daemon method segments', () => {
+it('publishes only camelCase retained Daemon method segments', () => {
+  const externalMethods = new Set([Methods.runtime.providerSelfTest, Methods.runtime.agentSelfTest])
   for (const group of Object.values(Methods)) {
     for (const method of Object.values(group)) {
+      if (externalMethods.has(method)) continue
       for (const segment of method.split('/'))
         expect(segment, method).toMatch(/^[a-z][A-Za-z0-9]*$/)
     }
