@@ -1,0 +1,63 @@
+import { randomUUID } from 'node:crypto'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { Hono } from 'hono'
+export const MAX_BODY_BYTES = 10 * 1024 * 1024
+function writeError(
+  res: ServerResponse,
+  status: number,
+  code: string,
+  message: string,
+  requestId: string,
+): void {
+  res.writeHead(status, { 'content-type': 'application/json', 'x-request-id': requestId })
+  res.end(JSON.stringify({ code, message }))
+}
+export function toNodeHandler(
+  app: Hono,
+): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+  return async (req, res) => {
+    const rawId = req.headers['x-request-id']
+    const requestId = (Array.isArray(rawId) ? rawId[0] : rawId)?.trim() || randomUUID()
+    try {
+      const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`)
+      const headers = new Headers()
+      for (const [key, value] of Object.entries(req.headers)) {
+        if (Array.isArray(value)) {
+          for (const item of value) headers.append(key, item)
+        } else if (value !== undefined) headers.set(key, value)
+      }
+      headers.set('x-request-id', requestId)
+      headers.set('x-beecodeai-peer-ip', req.socket.remoteAddress ?? '')
+      const chunks: Buffer[] = []
+      let size = 0
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        for await (const chunk of req) {
+          const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as ArrayBufferLike)
+          size += buffer.length
+          if (size > MAX_BODY_BYTES) {
+            writeError(res, 413, 'PayloadTooLarge', 'Request body too large', requestId)
+            return
+          }
+          chunks.push(buffer)
+        }
+      }
+      const response = await app.fetch(
+        new Request(url, {
+          method: req.method ?? 'GET',
+          headers,
+          body: chunks.length ? Buffer.concat(chunks) : null,
+        }),
+      )
+      const responseHeaders: Record<string, string> = {}
+      response.headers.forEach((value, key) => {
+        responseHeaders[key] = value
+      })
+      responseHeaders['x-request-id'] = requestId
+      res.writeHead(response.status, responseHeaders)
+      res.end(response.body ? Buffer.from(await response.arrayBuffer()) : undefined)
+    } catch (error) {
+      console.error(error)
+      writeError(res, 500, 'InternalError', 'Internal error', requestId)
+    }
+  }
+}
