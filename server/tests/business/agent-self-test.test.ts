@@ -86,3 +86,89 @@ it('orchestrates nonce, completed turn, single stop, terminal, ACK, cleanup and 
     repoType: 'systemTest',
   })
 })
+
+it('preserves hidden records and lock when cleanup response is unknown', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'agent-self-test-unknown-')),
+    database = openDatabase(join(root, 'db.sqlite')),
+    db = database.sqlite
+  cleanups.push(() => {
+    database.close()
+    rmSync(root, { recursive: true, force: true })
+  })
+  db.exec(
+    `INSERT INTO computers VALUES('c','C','http://daemon',NULL,1,1); INSERT INTO agents VALUES('a','c','A','',NULL,'claude','',NULL,1,1);`,
+  )
+  const cleanup = vi.fn(async () => {
+    throw new Error('response dropped')
+  })
+  const ctx = {
+    requestId: 'r',
+    deps: {
+      db: database,
+      daemonClient: {
+        ensure: vi.fn(async () => ({ status: 'accepted', lastStatus: 'preparing' })),
+        eventsAvailable: vi.fn(async () => ({ status: 'accepted' })),
+        stop: vi.fn(async () => ({ status: 'stopped' })),
+        cleanup,
+      },
+      statusProjector: { acknowledgedStatus: vi.fn(() => undefined) },
+    },
+  } as unknown as HandlerCtx
+  let relayAborted = false
+  const relay = vi.fn(
+    async (
+      _deps,
+      sessionId: string,
+      _lastSeq,
+      _requestId,
+      controller: AbortController,
+      sendFrame: (value: unknown) => Promise<void>,
+    ) => {
+      const task = db
+        .prepare(
+          'SELECT taskId,description FROM sessions JOIN tasks ON tasks.id=sessions.taskId WHERE sessions.id=?',
+        )
+        .get(sessionId) as { taskId: string; description: string }
+      db.prepare(
+        "INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,payload) VALUES(?,'comment','a','agent',NULL,2,?)",
+      ).run(task.taskId, JSON.stringify({ content: task.description.split('nonce：')[1] }))
+      await sendFrame({
+        type: 'session-event',
+        event: {
+          type: 'turn-ended',
+          sessionId,
+          seq: 1,
+          fact: { type: 'turn-ended', outcome: 'completed' },
+        },
+      })
+      await sendFrame({
+        type: 'session-event',
+        event: {
+          type: 'session-terminal',
+          sessionId,
+          seq: 2,
+          fact: { type: 'session-terminal', reason: 'closed' },
+        },
+      })
+      await new Promise<void>((resolve) =>
+        controller.signal.addEventListener(
+          'abort',
+          () => {
+            relayAborted = true
+            resolve()
+          },
+          { once: true },
+        ),
+      )
+    },
+  )
+  await expect(runAgentSelfTest(ctx, 'a', 30, relay)).rejects.toMatchObject({
+    code: 'OutcomeUnknown',
+  })
+  expect(cleanup).toHaveBeenCalledTimes(1)
+  expect(relayAborted).toBe(true)
+  expect(
+    db.prepare('SELECT count(*) count FROM tasks WHERE repoId=?').get(SYSTEM_TEST_REPO_ID),
+  ).toEqual({ count: 1 })
+  expect(db.prepare('SELECT count(*) count FROM agentSelfTestLocks').get()).toEqual({ count: 1 })
+})
