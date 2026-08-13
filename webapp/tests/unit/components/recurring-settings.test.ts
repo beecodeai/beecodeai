@@ -85,29 +85,3 @@ describe('DEFAULT_RECURRING_STATE', () => {
     })
   })
 })
-
-describe('getExecutableAgents', () => {
-  it('keeps local Agents and excludes external message recipients', () => {
-    const base = {
-      providerId: '',
-      builtinModel: '',
-      description: '',
-      runtimeType: 'claude',
-      messageDeliveryScript: null,
-      order: null,
-      createdAt: 0,
-      updatedAt: 0,
-    }
-    const agents: AgentConfig[] = [
-      { ...base, id: 'local' },
-      {
-        ...base,
-        id: 'external',
-        runtimeType: 'external',
-        messageDeliveryScript: 'await fetch("https://example.com")',
-      },
-    ]
-
-    expect(getExecutableAgents(agents).map((agent) => agent.id)).toEqual(['local'])
-  })
-})

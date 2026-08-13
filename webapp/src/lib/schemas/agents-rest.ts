@@ -10,7 +10,6 @@ export interface AgentResponse {
   builtinModel: string | null
   description: string
   runtimeType: string
-  message_delivery_script: string | null
   order: number | null
   createdAt: number
   updatedAt: number
@@ -25,7 +24,6 @@ export interface CreateAgentParams {
   description?: string
   /** Runtime 类型，默认 'claude'。创建后不可修改 */
   runtimeType?: string
-  message_delivery_script?: string | null
   order?: number | null
 }
 
@@ -34,7 +32,6 @@ export interface UpdateAgentParams {
   /** Runtime 内置模型名称，与 providerId 互斥 */
   builtinModel?: string
   description?: string
-  message_delivery_script?: string
   order?: number | null
 }
 

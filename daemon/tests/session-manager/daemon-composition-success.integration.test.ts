@@ -70,7 +70,6 @@ describe('successful production Daemon Session composition', () => {
         providerId: 'p1',
         runtimeType: 'claude',
         builtinModel: '',
-        message_delivery_script: null,
         order: null,
         createdAt: 1,
         updatedAt: 2,

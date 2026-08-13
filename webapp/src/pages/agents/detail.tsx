@@ -4,7 +4,6 @@ import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { AgentDetailActions } from '@/components/agents/agent-detail-actions'
 import { AgentTestResultDrawer } from '@/components/agents/agent-test-result-drawer'
-import { MessageDeliveryScriptField } from '@/components/agents/message-delivery-script-field'
 import { ModelSelectField, type ModelSelectValue } from '@/components/model-selector'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
@@ -13,9 +12,9 @@ import { type PickerItem, PickerModal } from '@/components/picker-modal'
 import { Button, FormField, Input, Textarea } from '@/components/ui'
 import { getRuntimeLabel } from '@/lib/runtime-labels'
 import type { RuntimeListModelsResponse } from '@/lib/schemas/runtime-rest'
-import type { MessageDeliveryTestResult, SelfTestResult } from '@/lib/sdk/index.js'
+import type { SelfTestResult } from '@/lib/sdk/index.js'
 import { getClient } from '@/services/agent-client'
-import { isExternalAgent, useAgentStore } from '@/services/agent-store'
+import { useAgentStore } from '@/services/agent-store'
 import { getComputerLabel } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
 
@@ -32,15 +31,11 @@ export function AgentDetail() {
   const isBuiltinRuntime = useCallback((_rt: string): boolean => false, [])
 
   const agent = agents.find((a) => a.id === id)
-  const external = isExternalAgent(agent)
 
   const [description, setDescription] = useState(() => agent?.description ?? '')
   const [providerId, setProviderId] = useState(() => agent?.providerId ?? '')
   const [builtinModel, setBuiltinModel] = useState(() => agent?.builtinModel ?? '')
   const [order, setOrder] = useState(() => (agent?.order != null ? String(agent.order) : ''))
-  const [message_delivery_script, setMessageDeliveryScript] = useState(
-    () => agent?.message_delivery_script ?? '',
-  )
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
@@ -65,9 +60,7 @@ export function AgentDetail() {
   const [loadingBuiltinModels, setLoadingBuiltinModels] = useState(false)
   const [testing, setTesting] = useState(false)
   const [testDrawerOpen, setTestDrawerOpen] = useState(false)
-  const [testResult, setTestResult] = useState<SelfTestResult | MessageDeliveryTestResult | null>(
-    null,
-  )
+  const [testResult, setTestResult] = useState<SelfTestResult | null>(null)
 
   useEffect(() => {
     fetchAgents()
@@ -104,7 +97,6 @@ export function AgentDetail() {
     setProviderId(agent.providerId ?? '')
     setBuiltinModel(agent.builtinModel ?? '')
     setOrder(agent.order != null ? String(agent.order) : '')
-    setMessageDeliveryScript(agent.message_delivery_script ?? '')
     setModelValue({
       type: agent.providerId
         ? 'provider'
@@ -117,8 +109,8 @@ export function AgentDetail() {
       builtinModel: agent.builtinModel ?? '',
     })
 
-    if (!external) fetchBuiltinModels(agent.runtimeType)
-  }, [agent, external, fetchBuiltinModels, isBuiltinRuntime])
+    fetchBuiltinModels(agent.runtimeType)
+  }, [agent, fetchBuiltinModels, isBuiltinRuntime])
 
   if (!agent) {
     return (
@@ -147,13 +139,8 @@ export function AgentDetail() {
       const orderValue = order.trim() ? Number(order) : null
       await updateAgent(id!, {
         description,
-        providerId:
-          !external && modelValue.type === 'provider'
-            ? modelValue.providerId || undefined
-            : undefined,
-        builtinModel:
-          !external && modelValue.type === 'builtin' ? modelValue.builtinModel : undefined,
-        message_delivery_script: external ? message_delivery_script : undefined,
+        providerId: modelValue.type === 'provider' ? modelValue.providerId || undefined : undefined,
+        builtinModel: modelValue.type === 'builtin' ? modelValue.builtinModel : undefined,
         order: orderValue,
       })
       toast.success('保存成功')
@@ -191,20 +178,16 @@ export function AgentDetail() {
         setError('未连接 Server')
         return
       }
-      const result = external
-        ? await client.agent.testMessageDelivery({ script: message_delivery_script })
-        : await client.agent.selfTest({ id: id! })
+      const result = await client.agent.selfTest({ id: id! })
       setTestResult(result)
       setTestDrawerOpen(true)
       if (result.ok) {
-        toast.success(
-          `${external ? '测试发送成功' : '自检通过'} (${(result.durationMs / 1000).toFixed(1)}s)`,
-        )
+        toast.success(`自检通过 (${(result.durationMs / 1000).toFixed(1)}s)`)
       } else {
-        toast.error(external ? '测试发送失败' : '自检未通过')
+        toast.error('自检未通过')
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : external ? '测试发送失败' : '自检失败')
+      setError(e instanceof Error ? e.message : '自检失败')
     } finally {
       setTesting(false)
     }
@@ -214,12 +197,9 @@ export function AgentDetail() {
     description !== agent.description ||
     providerId !== agent.providerId ||
     builtinModel !== (agent.builtinModel ?? '') ||
-    message_delivery_script !== (agent.message_delivery_script ?? '') ||
     order !== (agent.order != null ? String(agent.order) : '')
 
-  const canTest = external
-    ? !!message_delivery_script.trim()
-    : !!agent.providerId || (!agent.providerId && isBuiltinRuntime(agent.runtimeType))
+  const canTest = !!agent.providerId || (!agent.providerId && isBuiltinRuntime(agent.runtimeType))
 
   return (
     <PageLayout>
@@ -271,22 +251,14 @@ export function AgentDetail() {
             <Input type="text" value={agent.id} readOnly className="bg-muted/30" />
           </FormField>
 
-          {!external && (
-            <FormField label="Runtime">
-              <Input
-                type="text"
-                value={getRuntimeLabel(agent.runtimeType, runtimeInfos)}
-                readOnly
-                className="bg-muted/30"
-              />
-            </FormField>
-          )}
-
-          {external && (
-            <FormField label="类型">
-              <Input type="text" value="外部 Agent" readOnly className="bg-muted/30" />
-            </FormField>
-          )}
+          <FormField label="Runtime">
+            <Input
+              type="text"
+              value={getRuntimeLabel(agent.runtimeType, runtimeInfos)}
+              readOnly
+              className="bg-muted/30"
+            />
+          </FormField>
 
           <FormField label="描述">
             <Textarea
@@ -309,24 +281,15 @@ export function AgentDetail() {
             <p className="text-xs text-muted-foreground">数字越小越靠前，留空排在最后</p>
           </FormField>
 
-          {!external && (
-            <FormField label="模型">
-              <ModelSelectField
-                value={modelValue}
-                onChange={handleModelChange}
-                providers={providers}
-                builtinModels={builtinModelsInfo}
-                loading={loadingBuiltinModels}
-              />
-            </FormField>
-          )}
-
-          {external && (
-            <MessageDeliveryScriptField
-              value={message_delivery_script}
-              onChange={setMessageDeliveryScript}
+          <FormField label="模型">
+            <ModelSelectField
+              value={modelValue}
+              onChange={handleModelChange}
+              providers={providers}
+              builtinModels={builtinModelsInfo}
+              loading={loadingBuiltinModels}
             />
-          )}
+          </FormField>
         </div>
       </div>
 
@@ -381,7 +344,6 @@ export function AgentDetail() {
 
       <AgentDetailActions
         error={error}
-        external={external}
         saving={saving}
         deleting={deleting}
         testing={testing}
@@ -393,7 +355,6 @@ export function AgentDetail() {
       />
 
       <AgentTestResultDrawer
-        external={external}
         open={testDrawerOpen}
         onOpenChange={setTestDrawerOpen}
         result={testResult}

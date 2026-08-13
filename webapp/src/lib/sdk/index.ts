@@ -11,7 +11,7 @@ export { createClient, SdkClient } from './client.js'
 
 // ─── 模块类型 ──────────────────────────────────────────────────────────
 
-export type { AgentModule, MessageDeliveryTestResult, SelfTestResult } from './modules/agent.js'
+export type { AgentModule, SelfTestResult } from './modules/agent.js'
 export type { CommentModule } from './modules/comment.js'
 export type { MemoryModule } from './modules/memory.js'
 export type { ModelProviderModule } from './modules/provider.js'

@@ -65,6 +65,7 @@ CREATE TABLE tasks (
  CHECK(json_valid(referencedRepoIds) AND json_type(referencedRepoIds)='array'),
  CHECK((status='open' AND closedAt IS NULL) OR (status='closed' AND closedAt IS NOT NULL))
 );
+CREATE TABLE agentSelfTestLocks (agentId TEXT PRIMARY KEY REFERENCES agents(id), taskId TEXT NOT NULL, createdAt INTEGER NOT NULL);
 CREATE TABLE taskEvents (
  id INTEGER PRIMARY KEY AUTOINCREMENT, taskId TEXT NOT NULL REFERENCES tasks(id),
  type TEXT NOT NULL CHECK(type IN ('task_created','agents_updated','task_closed','task_reopened','comment','tasks_linked','workflow_action','task_triggered')),
