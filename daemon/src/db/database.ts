@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 import Database from 'better-sqlite3'
 import { drizzle } from 'drizzle-orm/better-sqlite3'
 import { getBeecodeaiDir, getEnv, getEnvSuffix, isDevEnv, isProductionPath } from '../env-config'
+import { LEGACY_SCHEMA_SHA256 } from './legacy-schema-manifest'
 import * as schema from './schema'
 
 export type DrizzleDb = ReturnType<typeof drizzle<typeof schema>>
@@ -65,12 +66,12 @@ function createConnection(): Database.Database {
 
 function userObjects(
   sqlite: Database.Database,
-): Array<{ type: string; name: string; tbl_name: string }> {
+): Array<{ type: string; name: string; tbl_name: string; sql: string | null }> {
   return sqlite
     .prepare(
-      "SELECT type, name, tbl_name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name",
+      "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name",
     )
-    .all() as Array<{ type: string; name: string; tbl_name: string }>
+    .all() as Array<{ type: string; name: string; tbl_name: string; sql: string | null }>
 }
 
 interface TableColumn {
@@ -92,6 +93,34 @@ function normalizedSql(sql: string | null): string {
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase()
+}
+
+function objectFingerprint(object: { type: string; name: string; sql?: string | null }): string {
+  return createHash('sha256')
+    .update(normalizedSql(object.sql ?? null))
+    .digest('hex')
+}
+
+function assertLegacySchema(objects: ReturnType<typeof userObjects>): void {
+  const actualLegacy = new Map(
+    objects
+      .filter((object) => LEGACY_TABLES.includes(object.tbl_name as never))
+      .map((object) => [`${object.type}:${object.name}`, objectFingerprint(object)]),
+  )
+  const hasLegacy = actualLegacy.size > 0
+  if (!hasLegacy) return
+  const mismatches = [...new Set([...LEGACY_SCHEMA_SHA256.keys(), ...actualLegacy.keys()])]
+    .sort()
+    .filter((key) => actualLegacy.get(key) !== LEGACY_SCHEMA_SHA256.get(key))
+    .map((key) => ({
+      object: key,
+      expected_sha256: LEGACY_SCHEMA_SHA256.get(key) ?? null,
+      actual_sha256: actualLegacy.get(key) ?? null,
+    }))
+  if (mismatches.length > 0)
+    throw new Error(
+      `Legacy center schema does not match BPR 6: ${JSON.stringify({ mismatches, inventory: objects })}`,
+    )
 }
 
 function assertMigrationMetadata(
@@ -182,6 +211,7 @@ function initializeDatabase(sqlite: Database.Database): DrizzleDb {
 
     assertMigrationMetadata(sqlite, objects)
     assertCheckpointDefinition(sqlite, objects)
+    assertLegacySchema(objects)
 
     const nonEmpty = LEGACY_TABLES.filter((table) => {
       if (!objects.some((object) => object.type === 'table' && object.name === table)) return false

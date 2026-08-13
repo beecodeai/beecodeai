@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -60,6 +61,27 @@ function inspectFixture(): {
   }
 }
 
+const BPR6_SHA = '4179d3f6eec6f27f40becfee7fdb7c48d0e43c59'
+
+function frozenFile(path: string): string {
+  return execFileSync('git', ['show', `${BPR6_SHA}:${path}`], {
+    cwd: join(import.meta.dirname, '../../..'),
+    encoding: 'utf8',
+  })
+}
+
+function applyFrozenBpr6Migrations(sqlite: Database.Database): void {
+  const journal = JSON.parse(frozenFile('daemon/drizzle/meta/_journal.json')) as {
+    entries: Array<{ tag: string }>
+  }
+  for (const entry of journal.entries) {
+    const sql = frozenFile(`daemon/drizzle/${entry.tag}.sql`)
+    for (const statement of sql.split('--> statement-breakpoint')) {
+      if (statement.trim()) sqlite.exec(statement)
+    }
+  }
+}
+
 describe('daemon ownership database allowlist', () => {
   it('creates only migration metadata and the three-column checkpoint table', () => {
     const sqlite = database.getDatabase().$client
@@ -85,11 +107,14 @@ describe('daemon ownership database allowlist', () => {
     ])
   })
 
-  it('atomically rejects a non-empty legacy table without creating migration metadata', () => {
+  it('atomically rejects a non-empty exact BPR 6 legacy schema without changing metadata', () => {
     createFixture((sqlite) => {
-      sqlite.exec(
-        "CREATE TABLE sessions (opaque TEXT NOT NULL); INSERT INTO sessions VALUES ('do-not-read')",
-      )
+      applyFrozenBpr6Migrations(sqlite)
+      sqlite
+        .prepare(
+          'INSERT INTO sessions(id, task_id, agent_id, workdir, created_at, last_consumed_event_id, runtime_type) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        )
+        .run('session-product-row', 'task-1', 'agent-1', '/tmp/workdir', 1, 0, 'claude')
     })
     const before = inspectFixture()
 
@@ -147,40 +172,41 @@ describe('daemon ownership database allowlist', () => {
     expect(inspectFixture()).toEqual(before)
   })
 
-  it('does not query legacy sessions content while resetting an empty real SQLite table', () => {
-    createFixture((sqlite) => sqlite.exec('CREATE TABLE sessions (opaque TEXT)'))
+  it('rejects empty center table names with non-BPR-6 definitions', () => {
+    createFixture((sqlite) => {
+      sqlite.exec('CREATE TABLE sessions (opaque TEXT); CREATE TABLE agents (also_opaque INTEGER)')
+    })
+    const before = inspectFixture()
+
+    expect(() => database.getDatabase()).toThrow(/Legacy center schema does not match BPR 6/)
+    expect(inspectFixture()).toEqual(before)
+  })
+
+  it('resets only the complete empty BPR 6 migration result and preserves checkpoint rows', () => {
+    const sessionQueries: string[] = []
+    createFixture((sqlite) => {
+      applyFrozenBpr6Migrations(sqlite)
+      sqlite
+        .prepare(
+          'INSERT INTO session_checkpoints(session_id, runtime_session_id, last_consumed_event_id) VALUES (?, ?, ?)',
+        )
+        .run('session-1', 'runtime-1', 7)
+    })
     const originalPrepare = Database.prototype.prepare
     const prepare = vi.spyOn(Database.prototype, 'prepare').mockImplementation(function (
       this: Database.Database,
       sql: string,
     ) {
-      if (/\bselect\b[\s\S]*\bopaque\b[\s\S]*\bfrom\s+["`[]?sessions\b/i.test(sql))
-        throw new Error(`legacy sessions content query is forbidden: ${sql}`)
+      if (/\bfrom\s+["`[]?sessions\b/i.test(sql)) sessionQueries.push(sql)
       return originalPrepare.call(this, sql)
     })
     try {
-      expect(() => database.getDatabase()).not.toThrow()
+      database.getDatabase()
     } finally {
       prepare.mockRestore()
     }
-  })
 
-  it('drops only empty known center tables and preserves checkpoint rows', () => {
-    createFixture((sqlite) => {
-      sqlite.exec(`
-        CREATE TABLE sessions (opaque TEXT);
-        CREATE TABLE agents (also_opaque INTEGER);
-        CREATE TABLE session_checkpoints (
-          session_id TEXT PRIMARY KEY NOT NULL,
-          runtime_session_id TEXT,
-          last_consumed_event_id INTEGER DEFAULT 0 NOT NULL,
-          CHECK(last_consumed_event_id >= 0)
-        );
-        INSERT INTO session_checkpoints VALUES ('session-1', 'runtime-1', 7);
-      `)
-    })
-
-    database.getDatabase()
+    expect(sessionQueries).toEqual(['SELECT EXISTS(SELECT 1 FROM "sessions" LIMIT 1)'])
     expect(inspectFixture()).toMatchObject({
       objects: [
         expect.objectContaining({ type: 'table', name: '__drizzle_migrations' }),
