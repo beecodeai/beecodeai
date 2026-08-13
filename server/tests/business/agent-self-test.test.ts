@@ -172,3 +172,78 @@ it('preserves hidden records and lock when cleanup response is unknown', async (
   ).toEqual({ count: 1 })
   expect(db.prepare('SELECT count(*) count FROM agentSelfTestLocks').get()).toEqual({ count: 1 })
 })
+
+it('fails closed and drains a relay reader error without cleanup replay', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'agent-self-test-relay-error-')),
+    database = openDatabase(join(root, 'db.sqlite')),
+    db = database.sqlite
+  cleanups.push(() => {
+    database.close()
+    rmSync(root, { recursive: true, force: true })
+  })
+  db.exec(
+    `INSERT INTO computers VALUES('c','C','http://daemon',NULL,1,1); INSERT INTO agents VALUES('a','c','A','',NULL,'claude','',NULL,1,1);`,
+  )
+  const cleanup = vi.fn(async () => ({ status: 'cleaned' }))
+  const ctx = {
+    requestId: 'r',
+    deps: {
+      db: database,
+      daemonClient: {
+        ensure: vi.fn(async () => ({ status: 'accepted', lastStatus: 'preparing' })),
+        eventsAvailable: vi.fn(async () => ({ status: 'accepted' })),
+        cleanup,
+      },
+      statusProjector: { acknowledgedStatus: vi.fn(() => undefined) },
+    },
+  } as unknown as HandlerCtx
+  const relay = vi.fn(async () => {
+    throw new Error('invalid SSE sequence')
+  })
+  await expect(runAgentSelfTest(ctx, 'a', 100, relay)).rejects.toMatchObject({
+    code: 'OutcomeUnknown',
+  })
+  expect(cleanup).toHaveBeenCalledTimes(1)
+  expect(
+    db.prepare('SELECT count(*) count FROM tasks WHERE repoId=?').get(SYSTEM_TEST_REPO_ID),
+  ).toEqual({ count: 0 })
+  expect(db.prepare('SELECT count(*) count FROM agentSelfTestLocks').get()).toEqual({ count: 0 })
+})
+
+it('does not retry a timed out cleanup mutation and preserves unknown state', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'agent-self-test-cleanup-timeout-')),
+    database = openDatabase(join(root, 'db.sqlite')),
+    db = database.sqlite
+  cleanups.push(() => {
+    database.close()
+    rmSync(root, { recursive: true, force: true })
+  })
+  db.exec(
+    `INSERT INTO computers VALUES('c','C','http://daemon',NULL,1,1); INSERT INTO agents VALUES('a','c','A','',NULL,'claude','',NULL,1,1);`,
+  )
+  const cleanup = vi.fn(async () => {
+    throw new DOMException('timed out', 'TimeoutError')
+  })
+  const ctx = {
+    requestId: 'r',
+    deps: {
+      db: database,
+      daemonClient: {
+        ensure: vi.fn(async () => {
+          throw new Error('ensure unknown')
+        }),
+        cleanup,
+      },
+      statusProjector: { acknowledgedStatus: vi.fn(() => undefined) },
+    },
+  } as unknown as HandlerCtx
+  const relay = vi.fn(async () => undefined)
+  await expect(runAgentSelfTest(ctx, 'a', 100, relay)).rejects.toMatchObject({
+    code: 'OutcomeUnknown',
+  })
+  expect(cleanup).toHaveBeenCalledTimes(1)
+  expect(
+    db.prepare('SELECT count(*) count FROM tasks WHERE repoId=?').get(SYSTEM_TEST_REPO_ID),
+  ).toEqual({ count: 1 })
+  expect(db.prepare('SELECT count(*) count FROM agentSelfTestLocks').get()).toEqual({ count: 1 })
+})
