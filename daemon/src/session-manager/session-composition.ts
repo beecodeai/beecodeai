@@ -42,6 +42,7 @@ export interface SessionCompositionOptions {
   prepareWorkdir?: typeof prepareExecutionWorkdir
   prepareManagedRoot?: typeof prepareWorkdir
   prepareRepository?: typeof prepareWorkdirForAgent
+  operationDeadlineMs?: number
 }
 
 function configuredClient(options: SessionCompositionOptions): SessionServerClient {
@@ -234,6 +235,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
         materializationPath: join(options.credentialRoot, sessionId),
       }
     },
+    operationDeadlineMs: options.operationDeadlineMs,
     resolveGitStatus: async (sessionId, activeRelationship) => {
       const context = await configuredClient(options).getExecutionContext(
         activeRelationship ?? { session_id: sessionId },
