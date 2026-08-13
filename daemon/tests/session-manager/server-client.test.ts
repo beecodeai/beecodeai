@@ -318,7 +318,7 @@ describe('SessionServerClient task event catch-up', () => {
         items: [
           {
             ...event,
-            pull_request_links: [
+            pullRequestLinks: [
               {
                 href: 'https://github.com/o/r/pull/1',
                 canonicalUrl: 'https://github.com/o/r/pull/1',

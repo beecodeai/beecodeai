@@ -356,7 +356,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       mutate: () =>
         client.task.copy({
           id,
-          target_repoId: targetRepoId,
+          targetRepoId: targetRepoId,
           authorId: 'boss',
           authorType: 'human',
         }),
@@ -411,7 +411,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
         return
       const client = getClient()
       if (!client) throw new Error('未连接 Server')
-      const changes = [{ action: 'assign_role' as const, role, to_agentId: agentId }]
+      const changes = [{ action: 'assign_role' as const, role, toAgentId: agentId }]
       assertTaskAgentChangesAllowed(id, changes)
       const res = await executeCentralMutation({
         mutate: () =>

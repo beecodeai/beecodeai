@@ -43,7 +43,7 @@ beforeEach(async () => {
       result = {
         outcome: 'merged',
         cliSucceeded: true,
-        cli_failure_reason: null,
+        cliFailureReason: null,
         diagnostic: null,
         snapshot: snapshot(),
       }
@@ -87,8 +87,8 @@ afterEach(async () => {
 function context() {
   return Buffer.from(
     JSON.stringify({
-      server_url: base,
-      daemon_url: daemonBase,
+      serverUrl: base,
+      daemonUrl: daemonBase,
       sessionId: 's',
       agentId: 'a',
       taskId: 't',
@@ -196,7 +196,7 @@ it('enriches explicit Markdown PR links in comment and Task Event reads from the
   const comments = await rpc('comment/list', { taskId: 't' })
   expect(comments.body.items).toMatchObject([
     {
-      pull_request_links: [
+      pullRequestLinks: [
         {
           href: 'https://github.com/acme/repo/pull/42?tab=checks',
           canonicalUrl: 'https://github.com/acme/repo/pull/42',
@@ -208,7 +208,7 @@ it('enriches explicit Markdown PR links in comment and Task Event reads from the
   const events = await rpc('task/getEvents', { taskId: 't' })
   expect(events.body.items).toMatchObject([
     {
-      pull_request_links: [
+      pullRequestLinks: [
         {
           canonicalUrl: 'https://github.com/acme/repo/pull/42',
           state: 'open',

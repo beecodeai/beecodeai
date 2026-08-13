@@ -10,7 +10,7 @@
  *
  * 定位为 Agent 专用工具：
  * - 监工场景：list 看同 task 下所有 session 状态，interrupt/close/abandon 干预
- * - 排查问题：get 拿 store_path + workdir，Agent 自行 sqlite3 读 raw message
+ * - 排查问题：get 拿 storePath + workdir，Agent 自行 sqlite3 读 raw message
  * - 快速查看：messages 读 normalized 消息了解会话情况
  */
 
@@ -43,7 +43,7 @@ const SESSION_DETAIL_FIELDS: [string, string][] = [
   ['taskId', '任务'],
   ['agentId', 'Agent'],
   ['workdir', '工作目录'],
-  ['store_path', '消息存储'],
+  ['storePath', '消息存储'],
   ['status', '状态'],
   ['createdAt', '创建时间'],
   ['endedAt', '结束时间'],
@@ -84,7 +84,7 @@ export function registerSessionCommands(program: Command): void {
   // session get
   session
     .command('get')
-    .description('获取 Session 详情（含 workdir 和 store_path）')
+    .description('获取 Session 详情（含 workdir 和 storePath）')
     .requiredOption('--id <id>', 'Session ID')
     .action(
       withErrorHandling(async (opts: { id: string }) => {

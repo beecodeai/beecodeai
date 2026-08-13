@@ -306,7 +306,7 @@ export function registerDaemonCommands(program: Command): void {
                 statusData.resourceMonitor = data.resourceMonitor
               }
             } else {
-              statusData.http_status = response.status
+              statusData.httpStatus = response.status
             }
           } catch {
             statusData.http_error = `无法连接 daemon (端口 ${port})`
@@ -337,8 +337,8 @@ export function registerDaemonCommands(program: Command): void {
         if (d.http_error) {
           console.log(`HTTP: ${d.http_error}`)
         }
-        if (d.http_status) {
-          console.log(`HTTP 状态: ${d.http_status}`)
+        if (d.httpStatus) {
+          console.log(`HTTP 状态: ${d.httpStatus}`)
         }
       })
     })

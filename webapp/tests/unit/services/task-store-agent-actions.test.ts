@@ -116,7 +116,7 @@ describe('task-store agent management actions', () => {
 
     expect(updateAgents).toHaveBeenCalledWith({
       id: 'task-1',
-      changes: [{ action: 'assign_role', role: 'executor', to_agentId: 'beta' }],
+      changes: [{ action: 'assign_role', role: 'executor', toAgentId: 'beta' }],
       authorId: 'boss',
       authorType: 'human',
     })
@@ -241,7 +241,7 @@ describe('task-store agent management actions', () => {
       authorType: 'human',
       createdAt: 12,
       changes: [
-        { action: 'assign_role', role: 'executor', from_agentId: 'alpha', to_agentId: 'beta' },
+        { action: 'assign_role', role: 'executor', fromAgentId: 'alpha', toAgentId: 'beta' },
       ],
     })
 

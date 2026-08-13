@@ -14,8 +14,8 @@ describe('planAgentChanges', () => {
 
     expect(plan.changes).toEqual([
       { action: 'assign_agent', agentId: 'alpha' },
-      { action: 'assign_role', role: 'executor', from_agentId: null, to_agentId: 'alpha' },
-      { action: 'assign_role', role: 'reviewer', from_agentId: null, to_agentId: 'alpha' },
+      { action: 'assign_role', role: 'executor', fromAgentId: null, toAgentId: 'alpha' },
+      { action: 'assign_role', role: 'reviewer', fromAgentId: null, toAgentId: 'alpha' },
     ])
     expect(plan.task).toEqual({
       agentIds: ['alpha'],
@@ -38,7 +38,7 @@ describe('planAgentChanges', () => {
 
     expect(plan.changes).toEqual([
       { action: 'assign_agent', agentId: 'beta' },
-      { action: 'assign_role', role: 'reviewer', from_agentId: 'alpha', to_agentId: 'beta' },
+      { action: 'assign_role', role: 'reviewer', fromAgentId: 'alpha', toAgentId: 'beta' },
     ])
     expect(plan.task.reviewerAgentId).toBe('beta')
   })
@@ -57,11 +57,11 @@ describe('planAgentChanges', () => {
 
     const plan = planAgentChanges(task, [
       { action: 'remove_agent', agentId: 'alpha' },
-      { action: 'assign_role', role: 'executor', to_agentId: 'gamma' },
+      { action: 'assign_role', role: 'executor', toAgentId: 'gamma' },
     ])
     expect(plan.changes).toEqual([
-      { action: 'assign_role', role: 'executor', from_agentId: 'alpha', to_agentId: 'gamma' },
-      { action: 'remove_agent', agentId: 'alpha', from_status: 'active' },
+      { action: 'assign_role', role: 'executor', fromAgentId: 'alpha', toAgentId: 'gamma' },
+      { action: 'remove_agent', agentId: 'alpha', fromStatus: 'active' },
     ])
   })
 
@@ -75,7 +75,7 @@ describe('planAgentChanges', () => {
     }
 
     const plan = planAgentChanges(task, [
-      { action: 'assign_role', role: 'executor', to_agentId: 'gamma' },
+      { action: 'assign_role', role: 'executor', toAgentId: 'gamma' },
       { action: 'remove_agent', agentId: 'alpha' },
     ])
 

@@ -336,7 +336,7 @@ export function registerTaskCommands(program: Command): void {
                   {
                     action: 'assign_role' as const,
                     role: 'executor' as const,
-                    to_agentId: opts.executor,
+                    toAgentId: opts.executor,
                   },
                 ]
               : []),
@@ -345,7 +345,7 @@ export function registerTaskCommands(program: Command): void {
                   {
                     action: 'assign_role' as const,
                     role: 'reviewer' as const,
-                    to_agentId: opts.reviewer,
+                    toAgentId: opts.reviewer,
                   },
                 ]
               : []),
@@ -401,7 +401,7 @@ export function registerTaskCommands(program: Command): void {
       withErrorHandling(async (opts: { id: string; relatedId: string }) => {
         const result = await serverApiCall('task/link', {
           id: opts.id,
-          related_taskId: opts.relatedId,
+          relatedTaskId: opts.relatedId,
           ...author(),
         })
         output(result, (data) => {
@@ -420,7 +420,7 @@ export function registerTaskCommands(program: Command): void {
       withErrorHandling(async (opts: { id: string; targetRepoId: string }) => {
         const result = await serverApiCall('task/copy', {
           id: opts.id,
-          target_repoId: opts.targetRepoId,
+          targetRepoId: opts.targetRepoId,
           ...author(),
         })
         output(result, (data) => {
@@ -439,7 +439,7 @@ export function registerTaskCommands(program: Command): void {
       withErrorHandling(async (opts: { id: string; afterId?: string }) => {
         const params: Record<string, unknown> = { taskId: opts.id }
         if (opts.afterId) {
-          params.after_id = parseInt(opts.afterId, 10)
+          params.afterId = parseInt(opts.afterId, 10)
         }
         const result = await serverApiCall('task/getEvents', params)
         output(result, (data) => {

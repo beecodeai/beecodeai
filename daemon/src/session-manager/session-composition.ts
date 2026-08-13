@@ -49,7 +49,7 @@ export interface SessionCompositionOptions {
 function configuredClient(options: SessionCompositionOptions): SessionServerClient {
   const config = options.getComputerConfig()
   if (!config) throw new Error('Computer configuration is unavailable')
-  return new SessionServerClient({ serverUrl: config.server_url, computerId: config.computerId })
+  return new SessionServerClient({ serverUrl: config.serverUrl, computerId: config.computerId })
 }
 
 function assertWithin(root: string, target: string): void {
@@ -166,7 +166,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
         if (!computerConfig) throw new Error('Computer configuration is unavailable')
         return openManagedRuntime({
           registry: options.registry,
-          serverUrl: computerConfig.server_url,
+          serverUrl: computerConfig.serverUrl,
           createWorker: options.createWorker ?? createRuntimeWorkerSession,
           createScope: (sessionId) => guard.createScope(sessionId),
           unregisterScope: (sessionId) => guard.unregisterScope(sessionId),

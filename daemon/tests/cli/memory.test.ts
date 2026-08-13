@@ -20,8 +20,8 @@ import {
 import { serverApiCall } from '../../src/cli/shared.js'
 
 const state = {
-  affected_memory_ids: [2],
-  effective_context: { capacity_chars: 8000, used_chars: 6 },
+  affectedMemoryIds: [2],
+  effectiveContext: { capacityChars: 8000, usedChars: 6 },
   memories: [
     {
       id: 2,
@@ -36,7 +36,7 @@ const state = {
       deletedAt: null,
       status: 'active',
       rank: 1,
-      content_chars: 6,
+      contentChars: 6,
     },
   ],
 }
@@ -56,8 +56,8 @@ describe('memory CLI', () => {
 
   it('XML list 完整展示维护信息并转义正文', () => {
     expect(formatMemoryListXml(state)).toBe(
-      '<memory_list capacity_chars="8000" used_chars="6" affected_memory_ids="2">\n' +
-        '  <memory id="2" rank="1" status="active" maintainedBy="agent" content_chars="6" lastActivatedAt="200">\n' +
+      '<memory_list capacityChars="8000" usedChars="6" affectedMemoryIds="2">\n' +
+        '  <memory id="2" rank="1" status="active" maintainedBy="agent" contentChars="6" lastActivatedAt="200">\n' +
         '    A &lt; B &amp; C\n' +
         '  </memory>\n' +
         '</memory_list>',

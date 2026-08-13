@@ -89,7 +89,7 @@ export function registerAgentCommands(program: Command): void {
           builtinModel?: string
           description?: string
           runtimeType?: string
-          messageDeliveryScript?: string
+          message_delivery_script?: string
           order?: string
         }) => {
           const params: Record<string, unknown> = { id: opts.id }
@@ -98,8 +98,8 @@ export function registerAgentCommands(program: Command): void {
           if (opts.builtinModel !== undefined) params.builtinModel = opts.builtinModel
           if (opts.description !== undefined) params.description = opts.description
           if (opts.runtimeType !== undefined) params.runtimeType = opts.runtimeType
-          if (opts.messageDeliveryScript !== undefined) {
-            params.message_delivery_script = opts.messageDeliveryScript
+          if (opts.message_delivery_script !== undefined) {
+            params.message_delivery_script = opts.message_delivery_script
           }
           if (opts.order !== undefined) params.order = parseInt(opts.order, 10)
           const result = await serverApiCall('agent/create', params)
@@ -129,7 +129,7 @@ export function registerAgentCommands(program: Command): void {
           providerId?: string
           builtinModel?: string
           description?: string
-          messageDeliveryScript?: string
+          message_delivery_script?: string
           order?: string
         }) => {
           const params: Record<string, unknown> = { id: opts.id }
@@ -137,8 +137,8 @@ export function registerAgentCommands(program: Command): void {
           if (opts.providerId !== undefined) params.providerId = opts.providerId
           if (opts.builtinModel !== undefined) params.builtinModel = opts.builtinModel
           if (opts.description !== undefined) params.description = opts.description
-          if (opts.messageDeliveryScript !== undefined) {
-            params.message_delivery_script = opts.messageDeliveryScript
+          if (opts.message_delivery_script !== undefined) {
+            params.message_delivery_script = opts.message_delivery_script
           }
           if (opts.order !== undefined) params.order = parseInt(opts.order, 10)
           const result = await serverApiCall('agent/update', params)
@@ -167,16 +167,16 @@ export function registerAgentCommands(program: Command): void {
               protocol: string
               model: string | null
               status: 'success' | 'failed' | 'skipped'
-              latency_ms: number
+              latencyMs: number
               reply?: string
-              error?: { code: string; message: string; http_status?: number }
+              error?: { code: string; message: string; httpStatus?: number }
             }>
           }
           console.log(`Agent ${response.agentId} 本机执行材料自检`)
           for (const item of response.results) {
             const target = `${item.protocol} / ${item.model ?? '未指定模型'}`
             const marker = item.status === 'success' ? '✅' : item.status === 'failed' ? '❌' : '⏭️'
-            console.log(`${target}: ${marker} ${item.status} (${item.latency_ms}ms)`)
+            console.log(`${target}: ${marker} ${item.status} (${item.latencyMs}ms)`)
             if (item.reply) console.log(`回复: ${item.reply}`)
             if (item.error) console.log(`错误: ${item.error.code}: ${item.error.message}`)
           }

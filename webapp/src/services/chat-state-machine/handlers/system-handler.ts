@@ -18,7 +18,7 @@ function handleTaskProgress(msg: Record<string, unknown>, session: SessionData, 
   const description = (msg.description as string) || '子代理正在工作'
   const usage = msg.usage as Record<string, unknown> | undefined
   const toolUses = usage?.tool_uses as number | undefined
-  const durationMs = usage?.duration_ms as number | undefined
+  const durationMs = usage?.durationMs as number | undefined
 
   if (toolUseId) {
     const index = findSubagentIndex(session.blocks, toolUseId)

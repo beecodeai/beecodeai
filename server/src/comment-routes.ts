@@ -20,8 +20,8 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       strict({
         taskId: z.string(),
         content: z.string().min(1),
-        attachment_refs: z.array(z.string()).optional(),
-        workflow_action: z.string().optional(),
+        attachmentRefs: z.array(z.string()).optional(),
+        workflowAction: z.string().optional(),
         authorType: z.string().optional(),
         authorId: z.string().nullable().optional(),
         authorTaskId: z.string().nullable().optional(),
@@ -33,7 +33,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
   const a = resolveRequestAuthor(ctx)
   ensureRequestAuthorNotSpoofed(raw as Record<string, unknown>, a)
   const refs = extractRefs(p.content)
-  if (JSON.stringify([...refs].sort()) !== JSON.stringify([...(p.attachment_refs ?? [])].sort()))
+  if (JSON.stringify([...refs].sort()) !== JSON.stringify([...(p.attachmentRefs ?? [])].sort()))
     throw new RpcError('AttachmentReferenceMismatch', 'Attachment references differ')
   for (const ref of refs) {
     const at = db.prepare('SELECT * FROM attachments WHERE contentRef=?').get(ref) as
@@ -43,8 +43,8 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       throw new RpcError('AttachmentNotReady', 'Attachment is not ready', { contentRef: ref })
   }
   const eventId = db.transaction(() => {
-    const id = p.workflow_action
-      ? applyWorkflow(db, p.taskId, p.workflow_action, p.content, a)
+    const id = p.workflowAction
+      ? applyWorkflow(db, p.taskId, p.workflowAction, p.content, a)
       : append(db, {
           taskId: p.taskId,
           type: 'comment',
@@ -58,7 +58,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
     return id
   })()
   ctx.deps.coordinator.wakeTask(p.taskId)
-  return { event_id: eventId }
+  return { eventId: eventId }
 }
 const commentList: RpcHandler = async (ctx, raw) => {
   const p = parse(

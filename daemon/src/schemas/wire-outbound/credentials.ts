@@ -22,7 +22,7 @@ export const CredentialSummarySchema = z.object({
   name: z.string(),
   description: z.string(),
   instructions: z.string(),
-  env_configured: z.boolean(),
+  envConfigured: z.boolean(),
   files: z.array(CredentialFileMetaSchema),
   createdAt: z.number(),
   updatedAt: z.number(),

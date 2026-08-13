@@ -3,8 +3,8 @@ import type { Command } from 'commander'
 import { output, requireAgentId, requireTaskId, serverApiCall, withErrorHandling } from '../shared'
 
 interface MemoryListState {
-  affected_memory_ids?: number[]
-  effective_context: { capacity_chars: number; used_chars: number }
+  affectedMemoryIds?: number[]
+  effectiveContext: { capacityChars: number; usedChars: number }
   memories: Array<{
     id: number
     content: string
@@ -12,7 +12,7 @@ interface MemoryListState {
     lastActivatedAt: number
     status: 'active' | 'overflow' | 'forgotten'
     rank: number | null
-    content_chars: number
+    contentChars: number
   }>
 }
 
@@ -48,15 +48,15 @@ export function parseMemoryIds(value: string | string[]): number[] {
 
 export function formatMemoryListXml(rawState: unknown): string {
   const state = rawState as MemoryListState
-  const affected = state.affected_memory_ids
-  const affectedAttribute = affected ? ` affected_memory_ids="${affected.join(',')}"` : ''
+  const affected = state.affectedMemoryIds
+  const affectedAttribute = affected ? ` affectedMemoryIds="${affected.join(',')}"` : ''
   const lines = [
-    `<memory_list capacity_chars="${state.effective_context.capacity_chars}" used_chars="${state.effective_context.used_chars}"${affectedAttribute}>`,
+    `<memory_list capacityChars="${state.effectiveContext.capacityChars}" usedChars="${state.effectiveContext.usedChars}"${affectedAttribute}>`,
   ]
   for (const memory of state.memories) {
     const rank = memory.rank === null ? '' : ` rank="${memory.rank}"`
     lines.push(
-      `  <memory id="${memory.id}"${rank} status="${memory.status}" maintainedBy="${memory.maintainedBy}" content_chars="${memory.content_chars}" lastActivatedAt="${memory.lastActivatedAt}">`,
+      `  <memory id="${memory.id}"${rank} status="${memory.status}" maintainedBy="${memory.maintainedBy}" contentChars="${memory.contentChars}" lastActivatedAt="${memory.lastActivatedAt}">`,
     )
     for (const contentLine of escapeXml(memory.content).split('\n')) {
       lines.push(`    ${contentLine}`)

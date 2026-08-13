@@ -72,7 +72,7 @@ describe('production acceptance fake Server', () => {
     })
     expect(wrongUsage.status).toBe(400)
     expect(await post('usage/generate', { computerId: 'computer-qa', days: 7 })).toEqual(
-      expect.objectContaining({ task_usage: [expect.objectContaining({ taskId: 'task-qa' })] }),
+      expect.objectContaining({ taskUsage: [expect.objectContaining({ taskId: 'task-qa' })] }),
     )
     const resetRequests = await fetch(`${base}/__test/reset-requests`, { method: 'POST' })
     expect(resetRequests.status).toBe(200)

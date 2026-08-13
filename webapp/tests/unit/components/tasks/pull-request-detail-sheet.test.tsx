@@ -343,7 +343,7 @@ describe('PullRequestDetailSheet', () => {
     const merge = vi.fn().mockResolvedValue({
       outcome: 'merged',
       cliSucceeded: true,
-      cli_failure_reason: null,
+      cliFailureReason: null,
       snapshot: {
         ...current,
         state: 'merged',
@@ -399,7 +399,7 @@ describe('PullRequestDetailSheet', () => {
         merge: vi.fn().mockResolvedValue({
           outcome: 'not_merged',
           cliSucceeded: false,
-          cli_failure_reason: 'rejected',
+          cliFailureReason: 'rejected',
           snapshot: current,
           diagnostic: 'branch protection blocked the merge',
         }),
@@ -424,7 +424,7 @@ describe('PullRequestDetailSheet', () => {
           new SdkError('刷新失败', 500, 'PullRequestMergeFailed', {
             phase: 'post_view',
             cliSucceeded: true,
-            cli_failure_reason: null,
+            cliFailureReason: null,
             diagnostic: 'platform unavailable',
           }),
         ),

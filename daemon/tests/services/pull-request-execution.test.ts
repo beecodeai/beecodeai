@@ -79,7 +79,7 @@ describe('pull request execution operations', () => {
     ).resolves.toEqual({
       outcome: 'merged',
       cliSucceeded: true,
-      cli_failure_reason: null,
+      cliFailureReason: null,
       snapshot: merged,
       diagnostic: null,
     })

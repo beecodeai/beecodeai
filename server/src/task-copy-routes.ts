@@ -23,12 +23,12 @@ import { RpcError, type RpcHandler } from './rpc.js'
 import { type Author, appendEvent as append } from './task-events.js'
 
 const taskCopy: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.string(), target_repoId: z.string() }), raw),
+  const p = parse(strict({ id: z.string(), targetRepoId: z.string() }), raw),
     db = sql(ctx),
     source = get(db, 'tasks', p.id)
   if (!source) nf('task', p.id)
-  if (!get(db, 'repos', p.target_repoId)) nf('repo', p.target_repoId)
-  if (source.repoId === p.target_repoId)
+  if (!get(db, 'repos', p.targetRepoId)) nf('repo', p.targetRepoId)
+  if (source.repoId === p.targetRepoId)
     throw new RpcError('InvalidParams', 'Target Repo must differ from source Repo')
   if (source.isRecurring) throw new RpcError('InvalidParams', 'Recurring Task cannot be copied')
   if (db.prepare("SELECT 1 FROM sessions WHERE taskId=? AND desiredState='active'").get(p.id))
@@ -60,16 +60,16 @@ const taskCopy: RpcHandler = async (ctx, raw) => {
       const num = (
           db
             .prepare('SELECT COALESCE(MAX(num),0)+1 n FROM tasks WHERE repoId=?')
-            .get(p.target_repoId) as { n: number }
+            .get(p.targetRepoId) as { n: number }
         ).n,
         t = stamp()
       db.prepare(
         `INSERT INTO tasks(id,num,repoId,title,description,status,createdAt,updatedAt) VALUES(?,?,?,?,?,'open',?,?)`,
-      ).run(newId, num, p.target_repoId, source.title, source.description, t, t)
+      ).run(newId, num, p.targetRepoId, source.title, source.description, t, t)
       append(db, {
         taskId: newId,
         type: 'task_created',
-        payload: { title: source.title, repoId: p.target_repoId },
+        payload: { title: source.title, repoId: p.targetRepoId },
         author: resolveRequestAuthor(ctx),
       })
       for (const [oldRef, newRef] of newRefs) {
@@ -129,7 +129,7 @@ const taskCopy: RpcHandler = async (ctx, raw) => {
         taskId: p.id,
         type: 'comment',
         payload: {
-          content: `此任务已复制到 ${p.target_repoId} → [#${newId}](mention://task/${newId})`,
+          content: `此任务已复制到 ${p.targetRepoId} → [#${newId}](mention://task/${newId})`,
         },
         author: { type: 'system', id: null, taskId: null },
       })
@@ -144,7 +144,7 @@ const taskCopy: RpcHandler = async (ctx, raw) => {
         append(db, {
           taskId: a,
           type: 'tasks_linked',
-          payload: { related_taskId: b },
+          payload: { relatedTaskId: b },
           author: { type: 'system', id: null, taskId: null },
         })
       }

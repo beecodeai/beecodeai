@@ -13,7 +13,7 @@ export interface ProviderSelfTestResult {
   protocol: SelfTestProtocol
   model: string | null
   status: 'success' | 'failed' | 'skipped'
-  latency_ms: number
+  latencyMs: number
   reply?: string
   error?: {
     code:
@@ -24,7 +24,7 @@ export interface ProviderSelfTestResult {
       | 'UpstreamError'
       | 'InvalidResponse'
     message: string
-    http_status?: number
+    httpStatus?: number
   }
 }
 
@@ -134,7 +134,7 @@ export async function selfTestModelProvider(env: Record<string, string>): Promis
         protocol: config.protocol,
         model: null,
         status: 'skipped',
-        latency_ms: 0,
+        latencyMs: 0,
         error: { code: 'IncompleteConfig', message: '尚未配置服务地址、API 密钥和模型名' },
       })
     }
@@ -153,7 +153,7 @@ export async function selfTestModelProvider(env: Record<string, string>): Promis
         protocol: config.protocol,
         model,
         status: 'skipped',
-        latency_ms: 0,
+        latencyMs: 0,
         error: { code: 'IncompleteConfig', message: '服务地址、API 密钥和模型名均为必填项' },
       })
       continue
@@ -163,7 +163,7 @@ export async function selfTestModelProvider(env: Record<string, string>): Promis
         protocol: config.protocol,
         model,
         status: 'skipped',
-        latency_ms: 0,
+        latencyMs: 0,
         error: { code: 'InvalidBaseUrl', message: '服务地址必须是 http(s) URL' },
       })
       continue
@@ -172,13 +172,13 @@ export async function selfTestModelProvider(env: Record<string, string>): Promis
     const startedAt = Date.now()
     try {
       const rawReply = await requestReply(config.protocol, baseUrl, apiKey, model)
-      const latency_ms = Date.now() - startedAt
+      const latencyMs = Date.now() - startedAt
       if (!rawReply?.trim()) {
         results.push({
           protocol: config.protocol,
           model,
           status: 'failed',
-          latency_ms,
+          latencyMs,
           error: { code: 'InvalidResponse', message: '上游响应中没有可用的文本回复' },
         })
         continue
@@ -187,7 +187,7 @@ export async function selfTestModelProvider(env: Record<string, string>): Promis
         protocol: config.protocol,
         model,
         status: 'success',
-        latency_ms,
+        latencyMs,
         reply: redact(truncate(rawReply.trim(), MAX_REPLY_LENGTH), [apiKey]),
       })
     } catch (error) {
@@ -210,7 +210,7 @@ export async function selfTestModelProvider(env: Record<string, string>): Promis
         protocol: config.protocol,
         model,
         status: 'failed',
-        latency_ms: Date.now() - startedAt,
+        latencyMs: Date.now() - startedAt,
         error: {
           code: timeout
             ? 'Timeout'
@@ -220,7 +220,7 @@ export async function selfTestModelProvider(env: Record<string, string>): Promis
                 ? 'InvalidResponse'
                 : 'NetworkError',
           message: redact(sdkError.message || '网络请求失败', [apiKey]),
-          ...(upstream ? { http_status: sdkError.status } : {}),
+          ...(upstream ? { httpStatus: sdkError.status } : {}),
         },
       })
     }

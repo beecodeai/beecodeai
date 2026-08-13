@@ -36,8 +36,8 @@ describe('comment create CLI output', () => {
       authorId: 'agent-1',
       createdAt: 0,
       content: 'hello',
-      old_stage: 'discussing',
-      new_stage: 'developing',
+      oldStage: 'discussing',
+      newStage: 'developing',
     })
 
     expect(log.mock.calls.flat().join('\n')).toContain('discussing')

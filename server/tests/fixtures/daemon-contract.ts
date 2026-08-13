@@ -137,7 +137,7 @@ export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
   },
   {
     method: 'session/status',
-    validRequest: { session_ids: ['session_a'] },
+    validRequest: { sessionIds: ['session_a'] },
     invalidRequest: { sessionId: 'session_a' },
     validResponse: { sessions: [] },
     invalidResponse: {},

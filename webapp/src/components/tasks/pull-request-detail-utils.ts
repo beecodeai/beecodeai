@@ -89,7 +89,7 @@ export function formatPullRequestError(error: unknown): PullRequestErrorPresenta
 }
 
 export function mergeFailureText(
-  reason: PullRequestMergeResult['cli_failure_reason'],
+  reason: PullRequestMergeResult['cliFailureReason'],
 ): string | null {
   if (reason === 'unauthenticated') return '平台登录已失效，请在目标电脑重新登录'
   if (reason === 'timeout') return '平台命令执行超时'

@@ -8,7 +8,7 @@ describe('computer HTTP surface', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     const config = () => ({
       valid: true as const,
-      config: { computerId: 'c1', server_url: 'http://127.0.0.1:1', listenPort: 9690 },
+      config: { computerId: 'c1', serverUrl: 'http://127.0.0.1:1', listenPort: 9690 },
     })
     const status = {
       configuration: { generation: 1, ...config() },

@@ -34,7 +34,7 @@ export function appendEvent(
   const eventId = Number(result.lastInsertRowid)
   const closesActivity =
     input.type === 'task_closed' ||
-    (input.type === 'workflow_action' && input.payload.new_stage === 'done')
+    (input.type === 'workflow_action' && input.payload.newStage === 'done')
   const recordsActivity =
     input.author?.type !== 'system' &&
     ['comment', 'workflow_action', 'agents_updated', 'task_closed', 'task_reopened'].includes(

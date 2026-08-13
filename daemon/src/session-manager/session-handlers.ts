@@ -22,11 +22,11 @@ const cleanupSchema = z.object({ sessionId: id }).strict()
 const eventsAvailableSchema = z.object({ sessionId: id }).strict()
 const stopSchema = z.object({ sessionId: id, reason: z.string().min(1).max(256) }).strict()
 const statusSchema = z
-  .object({ session_ids: z.array(id).max(1_000).optional() })
+  .object({ sessionIds: z.array(id).max(1_000).optional() })
   .strict()
   .superRefine((value, ctx) => {
-    if (value.session_ids && new Set(value.session_ids).size !== value.session_ids.length)
-      ctx.addIssue({ code: 'custom', path: ['session_ids'], message: 'duplicate session ID' })
+    if (value.sessionIds && new Set(value.sessionIds).size !== value.sessionIds.length)
+      ctx.addIssue({ code: 'custom', path: ['sessionIds'], message: 'duplicate session ID' })
   })
 
 export function createDaemonSessionHandlers(manager: SessionManager): {
@@ -87,7 +87,7 @@ export function createDaemonSessionHandlers(manager: SessionManager): {
       ),
     status: async (_ctx, raw) => {
       const params = parseInbound('daemon/session/status', statusSchema, raw)
-      return manager.status(params.session_ids ?? manager.listSessionIds())
+      return manager.status(params.sessionIds ?? manager.listSessionIds())
     },
   }
 }

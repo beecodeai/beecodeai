@@ -48,18 +48,18 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
       const counter = decrementOptimisticId()
       const key = `opt-${Date.now()}-${counter}`
       const task = get().tasks[params.taskId]
-      const optimisticEvent: CommentEvent | WorkflowActionEvent = params.workflow_action
+      const optimisticEvent: CommentEvent | WorkflowActionEvent = params.workflowAction
         ? {
             id: counter,
             taskId: params.taskId,
             type: 'workflow_action',
-            workflow_action: params.workflow_action,
+            workflowAction: params.workflowAction,
             authorId: params.authorId ?? 'boss',
             authorType: params.authorType,
             createdAt: Date.now(),
-            old_stage: task?.workflowStage ?? 'discussing',
-            new_stage: getWorkflowActionTarget(
-              params.workflow_action,
+            oldStage: task?.workflowStage ?? 'discussing',
+            newStage: getWorkflowActionTarget(
+              params.workflowAction,
               task?.workflowStage ?? 'discussing',
             ),
             content: params.content,
@@ -92,17 +92,17 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
         // 3. 成功：设置 sending: false，调用 applyEvent 原位替换乐观事件
         set({ sending: false })
         get().applyEvent(
-          response.workflow_action
+          response.workflowAction
             ? {
                 id: response.id,
                 taskId: response.taskId,
                 type: 'workflow_action',
-                workflow_action: response.workflow_action,
+                workflowAction: response.workflowAction,
                 authorId: response.authorId,
                 authorType: response.authorType,
                 createdAt: response.createdAt,
-                old_stage: response.old_stage as WorkflowActionEvent['old_stage'],
-                new_stage: response.new_stage as WorkflowActionEvent['new_stage'],
+                oldStage: response.oldStage as WorkflowActionEvent['oldStage'],
+                newStage: response.newStage as WorkflowActionEvent['newStage'],
                 content: response.content,
               }
             : {

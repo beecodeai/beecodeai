@@ -70,7 +70,7 @@ describe('successful production Daemon Session composition', () => {
         providerId: 'p1',
         runtimeType: 'claude',
         builtinModel: '',
-        message_delivery_script: null,
+        messageDeliveryScript: null,
         order: null,
         createdAt: 1,
         updatedAt: 2,
@@ -184,7 +184,7 @@ describe('successful production Daemon Session composition', () => {
           const { sessionId } = JSON.parse(raw) as { sessionId: string }
           notifications += 1
           const status = await post(daemonPort, 'daemon.session.status', {
-            session_ids: [sessionId],
+            sessionIds: [sessionId],
           })
           const snapshot = (status.body as { sessions: Array<{ lastStatus: string }> }).sessions[0]
           observed.push(snapshot.lastStatus)
@@ -266,7 +266,7 @@ describe('successful production Daemon Session composition', () => {
     const { writeComputerConfigAtomic } = await import('../../src/computer/config')
     await writeComputerConfigAtomic(configPath, {
       computerId: 'c1',
-      server_url: `http://127.0.0.1:${address.port}`,
+      serverUrl: `http://127.0.0.1:${address.port}`,
       listenPort: 1,
     })
     const { Daemon } = await import('../../src/daemon')
@@ -279,7 +279,7 @@ describe('successful production Daemon Session composition', () => {
     await daemon.start()
     await writeComputerConfigAtomic(configPath, {
       computerId: 'c1',
-      server_url: `http://127.0.0.1:${address.port}`,
+      serverUrl: `http://127.0.0.1:${address.port}`,
       listenPort: daemonPort,
     })
     try {
@@ -301,7 +301,7 @@ describe('successful production Daemon Session composition', () => {
           (
             (
               await post(daemonPort, 'daemon.session.status', {
-                session_ids: ['s1'],
+                sessionIds: ['s1'],
               })
             ).body as {
               sessions: Array<{ lastStatus: string }>
@@ -367,7 +367,7 @@ describe('successful production Daemon Session composition', () => {
         (
           (
             await post(daemonPort, 'daemon.session.status', {
-              session_ids: ['s1'],
+              sessionIds: ['s1'],
             })
           ).body as {
             sessions: object[]
@@ -380,7 +380,7 @@ describe('successful production Daemon Session composition', () => {
           (
             (
               await post(daemonPort, 'daemon.session.status', {
-                session_ids: ['s1'],
+                sessionIds: ['s1'],
               })
             ).body as {
               sessions: Array<{ lastStatus: string }>
@@ -393,7 +393,7 @@ describe('successful production Daemon Session composition', () => {
           (
             (
               await post(daemonPort, 'daemon.session.status', {
-                session_ids: ['s1'],
+                sessionIds: ['s1'],
               })
             ).body as {
               sessions: Array<{ lastStatus: string }>

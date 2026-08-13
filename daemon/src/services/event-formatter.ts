@@ -194,8 +194,8 @@ export function formatTaskEvent(
             removed.push(change.agentId)
           } else {
             attrs.push(
-              `${change.role}-from="${escapeAttr(change.from_agentId ?? '')}"`,
-              `${change.role}-to="${escapeAttr(change.to_agentId ?? '')}"`,
+              `${change.role}-from="${escapeAttr(change.fromAgentId ?? '')}"`,
+              `${change.role}-to="${escapeAttr(change.toAgentId ?? '')}"`,
             )
           }
         }
@@ -241,12 +241,12 @@ export function formatTaskEvent(
     }
 
     case 'tasks_linked':
-      return `<tasks-linked id="${id}" author="${author}" related="${escapeAttr(event.related_taskId)}" time="${escapeAttr(time)}" />`
+      return `<tasks-linked id="${id}" author="${author}" related="${escapeAttr(event.relatedTaskId)}" time="${escapeAttr(time)}" />`
 
     case 'stage_changed': {
       // null 表示未设置阶段，格式化时显示为"(无)"
-      const oldStage = event.old_stage ?? '(无)'
-      const newStage = event.new_stage ?? '(无)'
+      const oldStage = event.oldStage ?? '(无)'
+      const newStage = event.newStage ?? '(无)'
       const authorTaskAttr = formatAuthorTaskAttr(event)
       const attrs = [
         `id="${id}"`,
@@ -270,16 +270,16 @@ export function formatTaskEvent(
       const attrs = [
         `id="${id}"`,
         `author="${author}"`,
-        `action="${escapeAttr(event.workflow_action)}"`,
-        `old="${escapeAttr(event.old_stage)}"`,
-        `new="${escapeAttr(event.new_stage)}"`,
+        `action="${escapeAttr(event.workflowAction)}"`,
+        `old="${escapeAttr(event.oldStage)}"`,
+        `new="${escapeAttr(event.newStage)}"`,
         `time="${escapeAttr(time)}"`,
         ...(authorTaskAttr ? [authorTaskAttr] : []),
       ]
       const formatted = event.content
         ? `<workflow-action ${attrs.join(' ')}>${cdata(event.content)}</workflow-action>${buildAttachmentPathsNode(event.content, attachmentPaths)}${buildMentionTargetsNode(event.content, selfAgentId, isSoleAgent)}`
         : `<workflow-action ${attrs.join(' ')} />`
-      if (event.new_stage !== 'done') return formatted
+      if (event.newStage !== 'done') return formatted
       const maintenance = `任务已进入 done。现在进行一次 Memory 维护和任务复盘：
 1. 运行 beecodeai memory list 查看当前及 overflow Memory。
 2. 只对本任务实际影响过行动且有代码、测试、结果或 Human 反馈支持的已有 Memory 执行 reinforce。

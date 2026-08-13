@@ -15,7 +15,7 @@ describe('registerComputer timeout and codes', () => {
     if (!a || typeof a === 'string') throw new Error()
     await expect(
       registerComputer(
-        { computerId: 'c', server_url: `http://127.0.0.1:${a.port}`, listenPort: 1 },
+        { computerId: 'c', serverUrl: `http://127.0.0.1:${a.port}`, listenPort: 1 },
         undefined,
         20,
       ),
@@ -32,7 +32,7 @@ describe('registerComputer timeout and codes', () => {
     if (!a || typeof a === 'string') throw new Error()
     await expect(
       registerComputer(
-        { computerId: 'c', server_url: `http://127.0.0.1:${a.port}`, listenPort: 1 },
+        { computerId: 'c', serverUrl: `http://127.0.0.1:${a.port}`, listenPort: 1 },
         undefined,
         20,
       ),
@@ -50,7 +50,7 @@ describe('registerComputer timeout and codes', () => {
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
     const a = server.address()
     if (!a || typeof a === 'string') throw new Error()
-    const config = { computerId: 'c', server_url: `http://127.0.0.1:${a.port}`, listenPort: 1 }
+    const config = { computerId: 'c', serverUrl: `http://127.0.0.1:${a.port}`, listenPort: 1 }
     await expect(registerComputer(config)).resolves.toMatchObject({
       kind: 'transient',
       code: 'EndpointUnreachable',
@@ -74,7 +74,7 @@ describe('registerComputer timeout and codes', () => {
     await expect(
       registerComputer({
         computerId: 'c',
-        server_url: `http://127.0.0.1:${address.port}`,
+        serverUrl: `http://127.0.0.1:${address.port}`,
         listenPort: 1,
       }),
     ).resolves.toMatchObject({ kind: 'blocked', status: 404 })
@@ -92,7 +92,7 @@ describe('registerComputer timeout and codes', () => {
     await expect(
       registerComputer({
         computerId: 'c',
-        server_url: `http://127.0.0.1:${a.port}`,
+        serverUrl: `http://127.0.0.1:${a.port}`,
         listenPort: 1,
       }),
     ).resolves.toMatchObject({ kind: 'transient' })
@@ -107,7 +107,7 @@ describe('registerComputer timeout and codes', () => {
     await expect(
       registerComputer({
         computerId: 'c',
-        server_url: `http://127.0.0.1:${a.port}`,
+        serverUrl: `http://127.0.0.1:${a.port}`,
         listenPort: 1,
       }),
     ).resolves.toMatchObject({ kind: 'transient' })

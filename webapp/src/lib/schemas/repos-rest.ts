@@ -21,8 +21,8 @@ interface RepoBase {
 }
 
 export interface RepoListResponse extends RepoBase {
-  init_source: 'repo_file' | 'database'
-  workdir_cache_source: 'repo_file' | 'database'
+  initSource: 'repo_file' | 'database'
+  workdirCacheSource: 'repo_file' | 'database'
 }
 
 export interface RepoResponse extends RepoBase {

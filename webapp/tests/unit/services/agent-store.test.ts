@@ -19,7 +19,7 @@ describe('external Agent mapping', () => {
     })
 
     expect(agent.computerId).toBe('computer-a')
-    expect(agent.messageDeliveryScript).toContain('fetch')
+    expect(agent.message_delivery_script).toContain('fetch')
     expect(isExternalAgent(agent)).toBe(true)
     expect(getAgentStatus(agent, null)).toBe('外部 Agent')
     expect(isExternalAgent({ runtimeType: 'claude' })).toBe(false)

@@ -28,7 +28,7 @@ let agents = acceptance
         runtimeType: 'claude',
         providerId: null,
         builtinModel: null,
-        message_delivery_script: null,
+        messageDeliveryScript: null,
         order: 1,
         createdAt: 1,
         updatedAt: 1,
@@ -46,8 +46,8 @@ let repos = acceptance
         description: 'BPR 5 acceptance',
         subdirectory: null,
         allowInitScript: false,
-        init_source: 'repo_file',
-        workdir_cache_source: 'repo_file',
+        initSource: 'repo_file',
+        workdirCacheSource: 'repo_file',
         credentialIds: [],
         createdAt: 1,
         updatedAt: 1,
@@ -271,7 +271,7 @@ const server = http
       ])
     if (acceptance && req.url === '/api/memory/list')
       return send(res, 200, {
-        effective_context: { capacity_chars: 20000, used_chars: 18 },
+        effectiveContext: { capacityChars: 20000, usedChars: 18 },
         memories: [
           {
             id: 1,
@@ -286,7 +286,7 @@ const server = http
             deletedAt: null,
             status: 'active',
             rank: 1,
-            content_chars: 18,
+            contentChars: 18,
           },
         ],
       })
@@ -295,35 +295,35 @@ const server = http
         return send(res, 400, { code: 'InvalidComputer', message: 'Expected computer-qa' })
       }
       return send(res, 200, {
-        generated_at: Date.now(),
-        duration_ms: 10,
+        generatedAt: Date.now(),
+        durationMs: 10,
         since: '2026-08-07',
         until: '2026-08-13',
         timezone: 'Asia/Shanghai',
-        ccusage_version: 'acceptance',
+        ccusageVersion: 'acceptance',
         sources: [],
-        task_usage: [
+        taskUsage: [
           {
             taskId: 'task-qa',
             taskTitle: 'BPR 5 APK 验收',
             agentId: 'agent-qa',
             agentDisplayName: 'BPR 5 Agent',
             runtimeType: 'claude',
-            session_count: 1,
-            input_tokens: 100,
-            output_tokens: 20,
-            cache_read_tokens: 0,
-            cache_creation_tokens: 0,
-            total_tokens: 120,
-            cache_hit_rate: 0,
+            sessionCount: 1,
+            inputTokens: 100,
+            outputTokens: 20,
+            cacheReadTokens: 0,
+            cacheCreationTokens: 0,
+            totalTokens: 120,
+            cacheHitRate: 0,
           },
         ],
         attribution: {
           matchedSessions: 1,
           totalSessions: 1,
-          matched_tokens: 120,
-          total_session_tokens: 120,
-          session_token_coverage: 1,
+          matchedTokens: 120,
+          totalSessionTokens: 120,
+          sessionTokenCoverage: 1,
         },
       })
     }
@@ -546,7 +546,7 @@ const server = http
         builtinModel: params.builtinModel ?? null,
         description: params.description ?? '',
         runtimeType: params.runtimeType ?? 'claude',
-        message_delivery_script: params.message_delivery_script ?? null,
+        messageDeliveryScript: params.messageDeliveryScript ?? null,
         order: params.order ?? null,
         createdAt: 3,
         updatedAt: 3,
@@ -555,7 +555,7 @@ const server = http
       return send(res, 200, created)
     }
     if (req.url === '/api/agent/copy') {
-      const source = agents.find((agent) => agent.id === params.source_agentId)
+      const source = agents.find((agent) => agent.id === params.sourceAgentId)
       const created = {
         ...source,
         id: params.id,

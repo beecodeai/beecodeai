@@ -62,7 +62,7 @@ export const PullRequestSnapshotResponseSchema = PullRequestSnapshotBaseSchema.e
 const PullRequestMergeResultFields = {
   outcome: z.enum(['merged', 'not_merged']),
   cliSucceeded: z.boolean(),
-  cli_failure_reason: z
+  cliFailureReason: z
     .enum([
       'not_installed',
       'unauthenticated',

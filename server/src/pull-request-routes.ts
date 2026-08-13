@@ -172,7 +172,7 @@ const merge: RpcHandler = async (ctx, raw) => {
     return {
       outcome: 'merged',
       cliSucceeded: true,
-      cli_failure_reason: null,
+      cliFailureReason: null,
       diagnostic: null,
       snapshot: snapshotDto(before, stamp()),
     }
@@ -211,7 +211,7 @@ const merge: RpcHandler = async (ctx, raw) => {
     })
   const existing = sql(ctx)
     .prepare(
-      "SELECT 1 FROM taskEvents WHERE taskId=? AND type='comment' AND authorType='system' AND json_extract(payload,'$.pull_request_url')=? LIMIT 1",
+      "SELECT 1 FROM taskEvents WHERE taskId=? AND type='comment' AND authorType='system' AND json_extract(payload,'$.pullRequestUrl')=? LIMIT 1",
     )
     .get(p.taskId, ref.canonicalUrl)
   if (!existing) {
@@ -220,7 +220,7 @@ const merge: RpcHandler = async (ctx, raw) => {
       type: 'comment',
       payload: {
         content: `Pull request merged: ${ref.canonicalUrl}`,
-        pull_request_url: ref.canonicalUrl,
+        pullRequestUrl: ref.canonicalUrl,
       },
       author: { type: 'system', id: null, taskId: null },
     })
@@ -229,7 +229,7 @@ const merge: RpcHandler = async (ctx, raw) => {
   return {
     outcome: 'merged',
     cliSucceeded: executed.cliSucceeded,
-    cli_failure_reason: executed.cli_failure_reason,
+    cliFailureReason: executed.cliFailureReason,
     diagnostic: executed.diagnostic,
     snapshot: stored,
   }

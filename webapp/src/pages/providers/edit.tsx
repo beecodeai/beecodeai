@@ -219,7 +219,7 @@ export function ProviderEdit() {
                       ? '未执行'
                       : '失败'}
                   {' · '}
-                  {result.latency_ms}ms
+                  {result.latencyMs}ms
                 </div>
                 <p className="mt-1 text-muted-foreground break-words">
                   {result.reply ?? result.error?.message}

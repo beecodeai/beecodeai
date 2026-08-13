@@ -96,16 +96,14 @@ export function formatCommentCreateResult(obj: Record<string, unknown>): void {
     console.log(`${'开头'.padEnd(labelWidth + 2)}${preview(content.slice(0, 50))}`)
     console.log(`${'结尾'.padEnd(labelWidth + 2)}${preview(content.slice(-50))}`)
   }
-  if (obj.old_stage !== undefined || obj.new_stage !== undefined) {
+  if (obj.oldStage !== undefined || obj.newStage !== undefined) {
     console.log(
-      `${'阶段'.padEnd(labelWidth + 2)}${String(obj.old_stage ?? '(无)')} → ${String(obj.new_stage ?? '(无)')}`,
+      `${'阶段'.padEnd(labelWidth + 2)}${String(obj.oldStage ?? '(无)')} → ${String(obj.newStage ?? '(无)')}`,
     )
   }
-  if (obj.workflow_action !== undefined) {
-    console.log(`${'流程动作'.padEnd(labelWidth + 2)}${String(obj.workflow_action)}`)
-    console.log(
-      `${'流程'.padEnd(labelWidth + 2)}${String(obj.old_stage)} → ${String(obj.new_stage)}`,
-    )
+  if (obj.workflowAction !== undefined) {
+    console.log(`${'流程动作'.padEnd(labelWidth + 2)}${String(obj.workflowAction)}`)
+    console.log(`${'流程'.padEnd(labelWidth + 2)}${String(obj.oldStage)} → ${String(obj.newStage)}`)
   }
   console.log(
     '提示：评论已发出，不代表turn结束，不要停下来等回复；若还有可做的工作且无需等待确认的，立即继续执行。',

@@ -58,14 +58,14 @@ describe('Computer register walking skeleton', () => {
     })
     await writeComputerConfigAtomic(configPath, {
       computerId: 'c1',
-      server_url: `http://127.0.0.1:${address.port}`,
+      serverUrl: `http://127.0.0.1:${address.port}`,
       listenPort: 1,
     })
     await daemon.start()
     expect(registers).toBe(0)
     await writeComputerConfigAtomic(configPath, {
       computerId: 'c1',
-      server_url: `http://127.0.0.1:${address.port}`,
+      serverUrl: `http://127.0.0.1:${address.port}`,
       listenPort: daemonPort,
     })
     await waitFor(() => registerCompleted)

@@ -132,7 +132,7 @@ export type SDKUserMessageReplay = SDKUserMessage
 export const SDKResultSuccessSchema = z.object({
   type: z.literal('result'),
   subtype: z.literal('success'),
-  duration_ms: z.number(),
+  durationMs: z.number(),
   duration_api_ms: z.number(),
   is_error: z.literal(false),
   api_error_status: z.number().nullable().optional(),
@@ -162,7 +162,7 @@ export const SDKResultErrorSchema = z.object({
     'error_max_budget_usd',
     'error_max_structured_output_retries',
   ]),
-  duration_ms: z.number(),
+  durationMs: z.number(),
   duration_api_ms: z.number(),
   is_error: z.literal(true),
   num_turns: z.number(),
@@ -369,9 +369,9 @@ export const SDKTaskNotificationMessageSchema = z.object({
   summary: z.string(),
   usage: z
     .object({
-      total_tokens: z.number(),
+      totalTokens: z.number(),
       tool_uses: z.number(),
-      duration_ms: z.number(),
+      durationMs: z.number(),
     })
     .optional(),
   skip_transcript: z.boolean().optional(),
@@ -422,9 +422,9 @@ export const SDKTaskProgressMessageSchema = z.object({
   tool_use_id: z.string().optional(),
   description: z.string(),
   usage: z.object({
-    total_tokens: z.number(),
+    totalTokens: z.number(),
     tool_uses: z.number(),
-    duration_ms: z.number(),
+    durationMs: z.number(),
   }),
   last_tool_name: z.string().optional(),
   summary: z.string().optional(),

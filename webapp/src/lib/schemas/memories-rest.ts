@@ -17,17 +17,17 @@ export interface AgentMemoryResponse {
 export interface AgentMemoryView extends AgentMemoryResponse {
   status: AgentMemoryStatus
   rank: number | null
-  content_chars: number
+  contentChars: number
 }
 
 export interface AgentMemoryState {
-  effective_context: {
-    capacity_chars: number
-    used_chars: number
+  effectiveContext: {
+    capacityChars: number
+    usedChars: number
   }
   memories: AgentMemoryView[]
 }
 
 export interface AgentMemoryMutationState extends AgentMemoryState {
-  affected_memory_ids: number[]
+  affectedMemoryIds: number[]
 }

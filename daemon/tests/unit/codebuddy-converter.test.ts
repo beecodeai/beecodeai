@@ -80,7 +80,7 @@ describe('assistant messages', () => {
         content: [{ type: 'text', text: 'hello world' }],
         stop_reason: 'end_turn',
         stop_sequence: null,
-        usage: { input_tokens: 100, output_tokens: 50 },
+        usage: { inputTokens: 100, outputTokens: 50 },
       },
       parent_tool_use_id: null,
     } as never)
@@ -105,7 +105,7 @@ describe('assistant messages', () => {
         content: [{ type: 'tool_use', id: 'tu-1', name: 'Bash', input: { command: 'ls' } }],
         stop_reason: 'tool_use',
         stop_sequence: null,
-        usage: { input_tokens: 100, output_tokens: 50 },
+        usage: { inputTokens: 100, outputTokens: 50 },
       },
       parent_tool_use_id: null,
     } as never)
@@ -138,7 +138,7 @@ describe('assistant messages', () => {
         ],
         stop_reason: null,
         stop_sequence: null,
-        usage: { input_tokens: 0, output_tokens: 0 },
+        usage: { inputTokens: 0, outputTokens: 0 },
       },
       parent_tool_use_id: null,
     } as never)
@@ -166,7 +166,7 @@ describe('assistant messages', () => {
         content: [],
         stop_reason: null,
         stop_sequence: null,
-        usage: { input_tokens: 0, output_tokens: 0 },
+        usage: { inputTokens: 0, outputTokens: 0 },
       },
       parent_tool_use_id: null,
     } as never)
@@ -194,7 +194,7 @@ describe('assistant messages', () => {
         ],
         stop_reason: 'end_turn',
         stop_sequence: null,
-        usage: { input_tokens: 200, output_tokens: 80 },
+        usage: { inputTokens: 200, outputTokens: 80 },
       },
       parent_tool_use_id: null,
     } as never)
@@ -220,7 +220,7 @@ describe('assistant messages', () => {
         content: [{ type: 'text', text: 'sub agent result' }],
         stop_reason: 'end_turn',
         stop_sequence: null,
-        usage: { input_tokens: 50, output_tokens: 20 },
+        usage: { inputTokens: 50, outputTokens: 20 },
       },
       parent_tool_use_id: 'call_sub_001',
     } as never)
@@ -334,13 +334,13 @@ describe('result messages', () => {
       subtype: 'success',
       uuid: 'uuid-5',
       sessionId: 's1',
-      duration_ms: 1000,
+      durationMs: 1000,
       duration_api_ms: 800,
       is_error: false,
       num_turns: 3,
       result: 'Task completed',
       total_cost_usd: 0.01,
-      usage: { input_tokens: 200, output_tokens: 100 },
+      usage: { inputTokens: 200, outputTokens: 100 },
       permission_denials: [],
     } as never)
 
@@ -352,7 +352,7 @@ describe('result messages', () => {
     expect(res.num_turns).toBe(3)
     expect(res.total_cost_usd).toBe(0.01)
     expect(res.result).toBe('Task completed')
-    expect(res.usage).toEqual({ input_tokens: 200, output_tokens: 100 })
+    expect(res.usage).toEqual({ inputTokens: 200, outputTokens: 100 })
   })
 
   it('error → result/error SDKMessage with errors', () => {
@@ -361,12 +361,12 @@ describe('result messages', () => {
       subtype: 'error_during_execution',
       uuid: 'uuid-6',
       sessionId: 's1',
-      duration_ms: 500,
+      durationMs: 500,
       duration_api_ms: 300,
       is_error: true,
       num_turns: 1,
       total_cost_usd: 0,
-      usage: { input_tokens: 50, output_tokens: 10 },
+      usage: { inputTokens: 50, outputTokens: 10 },
       permission_denials: [],
       errors: ['API error: bad request'],
     } as never)
@@ -386,12 +386,12 @@ describe('result messages', () => {
       subtype: 'success',
       uuid: 'uuid-7',
       sessionId: 's1',
-      duration_ms: 100,
+      durationMs: 100,
       duration_api_ms: 80,
       is_error: false,
       num_turns: 1,
       total_cost_usd: 0,
-      usage: { input_tokens: 10, output_tokens: 5 },
+      usage: { inputTokens: 10, outputTokens: 5 },
       permission_denials: [],
     } as never)
 

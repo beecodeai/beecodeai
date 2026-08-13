@@ -266,7 +266,7 @@ export const TaskUpdateAgentsParamsSchema = z
           z.object({
             action: z.literal('assign_role'),
             role: z.enum(['executor', 'reviewer']),
-            to_agentId: z.string().min(1),
+            toAgentId: z.string().min(1),
           }),
         ]),
       )
@@ -285,14 +285,14 @@ export type TaskUpdateAgentsParams = z.infer<typeof TaskUpdateAgentsParamsSchema
 
 export const TaskGetEventsParamsSchema = z.object({
   taskId: z.string().min(1, '缺少 Task ID'),
-  after_id: z.number().optional(),
+  afterId: z.number().optional(),
 })
 export type TaskGetEventsParams = z.infer<typeof TaskGetEventsParamsSchema>
 
 export const TaskLinkParamsSchema = z
   .object({
     id: z.string().min(1, '缺少 Task ID'),
-    related_taskId: z.string().min(1, '缺少关联 Task ID'),
+    relatedTaskId: z.string().min(1, '缺少关联 Task ID'),
     authorId: authorIdField,
     authorType: authorTypeField,
     authorTaskId: authorTaskIdField,
@@ -313,7 +313,7 @@ export type TaskTriggerParams = z.infer<typeof TaskTriggerParamsSchema>
 export const TaskCopyParamsSchema = z
   .object({
     id: z.string().min(1, '缺少 Task ID'),
-    target_repoId: z.string().min(1, '缺少目标项目 ID'),
+    targetRepoId: z.string().min(1, '缺少目标项目 ID'),
     authorId: authorIdField,
     authorType: authorTypeField,
     authorTaskId: authorTaskIdField,

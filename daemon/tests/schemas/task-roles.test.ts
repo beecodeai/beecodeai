@@ -62,12 +62,12 @@ describe('TaskUpdateAgentsParamsSchema roles', () => {
     expect(
       TaskUpdateAgentsParamsSchema.parse({
         id: 'repo_1',
-        changes: [{ action: 'assign_role', role: 'executor', to_agentId: 'alpha' }],
+        changes: [{ action: 'assign_role', role: 'executor', toAgentId: 'alpha' }],
         authorId: 'boss',
         authorType: 'human',
       }),
     ).toMatchObject({
-      changes: [{ action: 'assign_role', role: 'executor', to_agentId: 'alpha' }],
+      changes: [{ action: 'assign_role', role: 'executor', toAgentId: 'alpha' }],
     })
   })
 })

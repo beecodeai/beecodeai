@@ -166,8 +166,8 @@ describe('task CLI author 注入', () => {
       changes: [
         { action: 'resume_agent', agentId: 'a1' },
         { action: 'resume_agent', agentId: 'a2' },
-        { action: 'assign_role', role: 'executor', to_agentId: 'a1' },
-        { action: 'assign_role', role: 'reviewer', to_agentId: 'a2' },
+        { action: 'assign_role', role: 'executor', toAgentId: 'a1' },
+        { action: 'assign_role', role: 'reviewer', toAgentId: 'a2' },
         { action: 'pause_agent', agentId: 'a3' },
         { action: 'remove_agent', agentId: 'a4' },
         { action: 'remove_agent', agentId: 'a5' },
@@ -237,7 +237,7 @@ describe('task CLI author 注入', () => {
     await runTaskCommand(['link', '--id', 'i1', '--related-id', 'i2'])
     expect(serverApiCall).toHaveBeenCalledWith('task/link', {
       id: 'i1',
-      related_taskId: 'i2',
+      relatedTaskId: 'i2',
       authorId: 'claude-dev',
       authorType: 'agent',
       authorTaskId: 'test-task-ctx',
@@ -327,7 +327,7 @@ describe('comment CLI author 注入', () => {
     expect(serverApiCall).toHaveBeenCalledWith('comment/create', {
       taskId: 'i1',
       content: '成果',
-      workflow_action: workflowAction,
+      workflowAction: workflowAction,
       authorId: 'claude-dev',
       authorType: 'agent',
       authorTaskId: 'test-task-ctx',

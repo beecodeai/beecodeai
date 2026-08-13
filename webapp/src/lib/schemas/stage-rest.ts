@@ -4,24 +4,24 @@
 
 export interface StageResponse {
   id: string
-  auto_comment: string | null
-  mentioned_agentIds: string[]
-  boss_only: boolean
+  autoComment: string | null
+  mentionedAgentIds: string[]
+  bossOnly: boolean
   createdAt: number
   updatedAt: number
 }
 
 export interface CreateStageParams {
   id: string
-  auto_comment?: string
-  mentioned_agentIds?: string[]
-  boss_only?: boolean
+  autoComment?: string
+  mentionedAgentIds?: string[]
+  bossOnly?: boolean
 }
 
 export interface UpdateStageParams {
-  auto_comment?: string
-  mentioned_agentIds?: string[]
-  boss_only?: boolean
+  autoComment?: string
+  mentionedAgentIds?: string[]
+  bossOnly?: boolean
 }
 
 export interface DeleteStageParams {

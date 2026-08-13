@@ -52,7 +52,7 @@ describe('CredentialCreate 编辑保存', () => {
       name: '凭证',
       description: '',
       instructions: '',
-      env_configured: true,
+      envConfigured: true,
       files: [],
       createdAt: 0,
       updatedAt: 0,

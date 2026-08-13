@@ -26,12 +26,12 @@ interface NormalizedSession extends TokenUsage {
 }
 
 const EMPTY_USAGE: TokenUsage = {
-  input_tokens: 0,
-  output_tokens: 0,
-  cache_read_tokens: 0,
-  cache_creation_tokens: 0,
-  total_tokens: 0,
-  cache_hit_rate: null,
+  inputTokens: 0,
+  outputTokens: 0,
+  cacheReadTokens: 0,
+  cacheCreationTokens: 0,
+  totalTokens: 0,
+  cacheHitRate: null,
 }
 
 export async function generateUsageReport(
@@ -70,14 +70,14 @@ export async function generateUsageReport(
   )
 
   return {
-    generated_at: now.getTime(),
-    duration_ms: Date.now() - startedAt,
+    generatedAt: now.getTime(),
+    durationMs: Date.now() - startedAt,
     since,
     until,
     timezone: params.timezone,
-    ccusage_version: dependencies.ccusageVersion ?? 'unknown',
+    ccusageVersion: dependencies.ccusageVersion ?? 'unknown',
     sources,
-    task_usage: attribution.taskUsage,
+    taskUsage: attribution.taskUsage,
     attribution: attribution.summary,
   }
 }
@@ -142,30 +142,30 @@ function normalizeSource(
 function toTokenUsage(raw: TokenFieldsInput): TokenUsage {
   const inputTotal = raw.inputTokens + raw.cacheReadTokens
   return {
-    input_tokens: raw.inputTokens,
-    output_tokens: raw.outputTokens,
-    cache_read_tokens: raw.cacheReadTokens,
-    cache_creation_tokens: raw.cacheCreationTokens,
-    total_tokens: raw.totalTokens,
-    cache_hit_rate: inputTotal > 0 ? raw.cacheReadTokens / inputTotal : null,
+    inputTokens: raw.inputTokens,
+    outputTokens: raw.outputTokens,
+    cacheReadTokens: raw.cacheReadTokens,
+    cacheCreationTokens: raw.cacheCreationTokens,
+    totalTokens: raw.totalTokens,
+    cacheHitRate: inputTotal > 0 ? raw.cacheReadTokens / inputTotal : null,
   }
 }
 
 function aggregateModels(rows: UsageModelRow[]): UsageModelRow[] {
-  const models = new Map<string, Omit<UsageModelRow, 'model' | 'cache_hit_rate'>>()
+  const models = new Map<string, Omit<UsageModelRow, 'model' | 'cacheHitRate'>>()
   for (const row of rows) {
     const current = models.get(row.model) ?? {
-      input_tokens: 0,
-      output_tokens: 0,
-      cache_read_tokens: 0,
-      cache_creation_tokens: 0,
-      total_tokens: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      cacheCreationTokens: 0,
+      totalTokens: 0,
     }
-    current.input_tokens += row.input_tokens
-    current.output_tokens += row.output_tokens
-    current.cache_read_tokens += row.cache_read_tokens
-    current.cache_creation_tokens += row.cache_creation_tokens
-    current.total_tokens += row.total_tokens
+    current.inputTokens += row.inputTokens
+    current.outputTokens += row.outputTokens
+    current.cacheReadTokens += row.cacheReadTokens
+    current.cacheCreationTokens += row.cacheCreationTokens
+    current.totalTokens += row.totalTokens
     models.set(row.model, current)
   }
 
@@ -173,9 +173,9 @@ function aggregateModels(rows: UsageModelRow[]): UsageModelRow[] {
     .map(([model, usage]) => ({
       model,
       ...usage,
-      cache_hit_rate: cacheHitRate(usage.input_tokens, usage.cache_read_tokens),
+      cacheHitRate: cacheHitRate(usage.inputTokens, usage.cacheReadTokens),
     }))
-    .sort((a, b) => b.total_tokens - a.total_tokens)
+    .sort((a, b) => b.totalTokens - a.totalTokens)
 }
 
 function attributeSessions(
@@ -210,7 +210,7 @@ function attributeSessions(
     if (!session) continue
 
     matchedSessions += 1
-    matchedTokens += usage.total_tokens
+    matchedTokens += usage.totalTokens
     const key = `${session.taskId}\u0000${session.agentId}\u0000${session.runtimeType}`
     const current = groups.get(key) ?? {
       taskId: session.taskId,
@@ -218,33 +218,33 @@ function attributeSessions(
       agentId: session.agentId,
       agentDisplayName: agentById.get(session.agentId)?.displayName || session.agentId,
       runtimeType: session.runtimeType,
-      session_count: 0,
-      input_tokens: 0,
-      output_tokens: 0,
-      cache_read_tokens: 0,
-      cache_creation_tokens: 0,
-      total_tokens: 0,
-      cache_hit_rate: null,
+      sessionCount: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      cacheCreationTokens: 0,
+      totalTokens: 0,
+      cacheHitRate: null,
     }
-    current.session_count += 1
-    current.input_tokens += usage.input_tokens
-    current.output_tokens += usage.output_tokens
-    current.cache_read_tokens += usage.cache_read_tokens
-    current.cache_creation_tokens += usage.cache_creation_tokens
-    current.total_tokens += usage.total_tokens
-    current.cache_hit_rate = cacheHitRate(current.input_tokens, current.cache_read_tokens)
+    current.sessionCount += 1
+    current.inputTokens += usage.inputTokens
+    current.outputTokens += usage.outputTokens
+    current.cacheReadTokens += usage.cacheReadTokens
+    current.cacheCreationTokens += usage.cacheCreationTokens
+    current.totalTokens += usage.totalTokens
+    current.cacheHitRate = cacheHitRate(current.inputTokens, current.cacheReadTokens)
     groups.set(key, current)
   }
 
-  const totalSessionTokens = usageSessions.reduce((sum, session) => sum + session.total_tokens, 0)
+  const totalSessionTokens = usageSessions.reduce((sum, session) => sum + session.totalTokens, 0)
   return {
-    taskUsage: [...groups.values()].sort((a, b) => b.total_tokens - a.total_tokens),
+    taskUsage: [...groups.values()].sort((a, b) => b.totalTokens - a.totalTokens),
     summary: {
       matchedSessions: matchedSessions,
       totalSessions: usageSessions.length,
-      matched_tokens: matchedTokens,
-      total_session_tokens: totalSessionTokens,
-      session_token_coverage: totalSessionTokens > 0 ? matchedTokens / totalSessionTokens : null,
+      matchedTokens: matchedTokens,
+      totalSessionTokens: totalSessionTokens,
+      sessionTokenCoverage: totalSessionTokens > 0 ? matchedTokens / totalSessionTokens : null,
     },
   }
 }

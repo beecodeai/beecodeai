@@ -66,7 +66,7 @@ export class DaemonClient {
     return this.call(
       e,
       'session/status',
-      sessionIds ? { session_ids: sessionIds } : {},
+      sessionIds ? { sessionIds: sessionIds } : {},
       z.object({ sessions: z.array(status) }).strict(),
       r,
       signal,

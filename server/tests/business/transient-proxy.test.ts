@@ -45,25 +45,24 @@ beforeEach(async () => {
         },
       }
     if (path === '/api/daemon/runtime/provider-self-test') return { body: { results: [] } }
-    if (path === '/api/daemon/runtime/agent-self-test')
-      return { body: { ok: true, duration_ms: 1 } }
+    if (path === '/api/daemon/runtime/agent-self-test') return { body: { ok: true, durationMs: 1 } }
     if (path === '/api/daemon/runtime/usage')
       return {
         body: {
-          generated_at: 1,
-          duration_ms: 1,
+          generatedAt: 1,
+          durationMs: 1,
           since: '2026-01-01',
           until: '2026-01-02',
           timezone: 'UTC',
-          ccusage_version: '1',
+          ccusageVersion: '1',
           sources: [],
-          task_usage: [],
+          taskUsage: [],
           attribution: {
             matchedSessions: 0,
             totalSessions: 0,
-            matched_tokens: 0,
-            total_session_tokens: 0,
-            session_token_coverage: null,
+            matchedTokens: 0,
+            totalSessionTokens: 0,
+            sessionTokenCoverage: null,
           },
         },
       }

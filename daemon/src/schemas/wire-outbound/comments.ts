@@ -36,7 +36,7 @@ export const CommentRowSchema = z.object({
   content: z.string(),
   createdAt: z.number(),
   /** Derived while reading Markdown; never stored in taskEvents. */
-  pull_request_links: z.array(PullRequestLinkSchema),
+  pullRequestLinks: z.array(PullRequestLinkSchema),
 })
 
 export type CommentRowOut = z.infer<typeof CommentRowSchema>

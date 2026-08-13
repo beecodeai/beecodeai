@@ -124,8 +124,8 @@ export function UsagePage() {
         {report && (
           <div className="animate-page-enter pb-4">
             <div className="px-4 py-3 text-xs text-muted-foreground">
-              {report.since} 至 {report.until} · 用时 {formatDuration(report.duration_ms)} ·{' '}
-              {formatGeneratedAt(report.generated_at)}
+              {report.since} 至 {report.until} · 用时 {formatDuration(report.durationMs)} ·{' '}
+              {formatGeneratedAt(report.generatedAt)}
               {loading && <span className="ml-2 text-foreground">正在刷新…</span>}
             </div>
 
@@ -147,17 +147,14 @@ export function UsagePage() {
                       {row.date.slice(5)}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="text-sm text-foreground">
-                        {formatTokens(row.total_tokens)}
-                      </div>
+                      <div className="text-sm text-foreground">{formatTokens(row.totalTokens)}</div>
                       <div className="mt-0.5 text-xs text-muted-foreground">
-                        输入 {formatTokens(row.input_tokens)} · 输出{' '}
-                        {formatTokens(row.output_tokens)}
+                        输入 {formatTokens(row.inputTokens)} · 输出 {formatTokens(row.outputTokens)}
                       </div>
                     </div>
                     <div className="text-right">
                       <div className="text-sm tabular-nums text-foreground">
-                        {formatPercent(row.cache_hit_rate)}
+                        {formatPercent(row.cacheHitRate)}
                       </div>
                       <div className="text-[11px] text-muted-foreground">缓存命中</div>
                     </div>
@@ -184,14 +181,14 @@ export function UsagePage() {
 
             <SectionTitle
               title="任务归因"
-              subtitle={`会话口径 · 覆盖 ${formatPercent(report.attribution.session_token_coverage)}`}
+              subtitle={`会话口径 · 覆盖 ${formatPercent(report.attribution.sessionTokenCoverage)}`}
             />
             <div className="bg-background">
-              {report.task_usage.length === 0 ? (
+              {report.taskUsage.length === 0 ? (
                 <EmptyRow text="没有匹配到 BeeCodeAI 管理的会话" />
               ) : (
                 <div className="divide-y divide-border">
-                  {report.task_usage.map((task) => (
+                  {report.taskUsage.map((task) => (
                     <button
                       key={`${task.taskId}:${task.agentId}:${task.runtimeType}`}
                       type="button"
@@ -203,12 +200,12 @@ export function UsagePage() {
                           {task.taskTitle}
                         </div>
                         <div className="mt-0.5 truncate text-xs text-muted-foreground">
-                          {task.agentDisplayName} · {task.session_count} 个会话 · 命中{' '}
-                          {formatPercent(task.cache_hit_rate)}
+                          {task.agentDisplayName} · {task.sessionCount} 个会话 · 命中{' '}
+                          {formatPercent(task.cacheHitRate)}
                         </div>
                       </div>
                       <span className="text-sm tabular-nums text-foreground">
-                        {formatTokens(task.total_tokens)}
+                        {formatTokens(task.totalTokens)}
                       </span>
                       <ChevronRight size={17} className="shrink-0 text-muted-foreground/50" />
                     </button>
@@ -250,14 +247,14 @@ function SourceCard({ source }: { source: UsageSourceReport }) {
     <div className="rounded-xl border border-border bg-background p-3">
       <p className="text-xs font-medium text-muted-foreground">{label}</p>
       <p className="mt-1 text-xl font-bold tabular-nums text-foreground">
-        {formatTokens(source.totals.total_tokens)}
+        {formatTokens(source.totals.totalTokens)}
       </p>
       <p className="mt-2 text-xs text-muted-foreground">
-        缓存命中 {formatPercent(source.totals.cache_hit_rate)}
+        缓存命中 {formatPercent(source.totals.cacheHitRate)}
       </p>
       <p className="mt-1 text-[11px] text-muted-foreground/70">
-        输入 {formatTokens(source.totals.input_tokens)} · 输出{' '}
-        {formatTokens(source.totals.output_tokens)}
+        输入 {formatTokens(source.totals.inputTokens)} · 输出{' '}
+        {formatTokens(source.totals.outputTokens)}
       </p>
     </div>
   )
@@ -269,12 +266,12 @@ function UsageRow({ title, label, usage }: { title: string; label: string; usage
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-medium text-foreground">{title}</div>
         <div className="mt-0.5 text-xs text-muted-foreground">
-          {label} · 缓存命中 {formatPercent(usage.cache_hit_rate)}
+          {label} · 缓存命中 {formatPercent(usage.cacheHitRate)}
         </div>
       </div>
       <div className="text-right">
         <div className="text-sm tabular-nums text-foreground">
-          {formatTokens(usage.total_tokens)}
+          {formatTokens(usage.totalTokens)}
         </div>
         <div className="text-[11px] text-muted-foreground">总 Token</div>
       </div>

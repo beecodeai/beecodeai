@@ -38,8 +38,8 @@ export function AgentDetail() {
   const [providerId, setProviderId] = useState(() => agent?.providerId ?? '')
   const [builtinModel, setBuiltinModel] = useState(() => agent?.builtinModel ?? '')
   const [order, setOrder] = useState(() => (agent?.order != null ? String(agent.order) : ''))
-  const [messageDeliveryScript, setMessageDeliveryScript] = useState(
-    () => agent?.messageDeliveryScript ?? '',
+  const [message_delivery_script, setMessageDeliveryScript] = useState(
+    () => agent?.message_delivery_script ?? '',
   )
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -104,7 +104,7 @@ export function AgentDetail() {
     setProviderId(agent.providerId ?? '')
     setBuiltinModel(agent.builtinModel ?? '')
     setOrder(agent.order != null ? String(agent.order) : '')
-    setMessageDeliveryScript(agent.messageDeliveryScript ?? '')
+    setMessageDeliveryScript(agent.message_delivery_script ?? '')
     setModelValue({
       type: agent.providerId
         ? 'provider'
@@ -153,7 +153,7 @@ export function AgentDetail() {
             : undefined,
         builtinModel:
           !external && modelValue.type === 'builtin' ? modelValue.builtinModel : undefined,
-        messageDeliveryScript: external ? messageDeliveryScript : undefined,
+        message_delivery_script: external ? message_delivery_script : undefined,
         order: orderValue,
       })
       toast.success('保存成功')
@@ -192,13 +192,13 @@ export function AgentDetail() {
         return
       }
       const result = external
-        ? await client.agent.testMessageDelivery({ script: messageDeliveryScript })
+        ? await client.agent.testMessageDelivery({ script: message_delivery_script })
         : await client.agent.selfTest({ id: id! })
       setTestResult(result)
       setTestDrawerOpen(true)
       if (result.ok) {
         toast.success(
-          `${external ? '测试发送成功' : '自检通过'} (${(result.duration_ms / 1000).toFixed(1)}s)`,
+          `${external ? '测试发送成功' : '自检通过'} (${(result.durationMs / 1000).toFixed(1)}s)`,
         )
       } else {
         toast.error(external ? '测试发送失败' : '自检未通过')
@@ -214,11 +214,11 @@ export function AgentDetail() {
     description !== agent.description ||
     providerId !== agent.providerId ||
     builtinModel !== (agent.builtinModel ?? '') ||
-    messageDeliveryScript !== (agent.messageDeliveryScript ?? '') ||
+    message_delivery_script !== (agent.message_delivery_script ?? '') ||
     order !== (agent.order != null ? String(agent.order) : '')
 
   const canTest = external
-    ? !!messageDeliveryScript.trim()
+    ? !!message_delivery_script.trim()
     : !!agent.providerId || (!agent.providerId && isBuiltinRuntime(agent.runtimeType))
 
   return (
@@ -323,7 +323,7 @@ export function AgentDetail() {
 
           {external && (
             <MessageDeliveryScriptField
-              value={messageDeliveryScript}
+              value={message_delivery_script}
               onChange={setMessageDeliveryScript}
             />
           )}

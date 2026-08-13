@@ -10,7 +10,7 @@ const providerResult = {
       protocol: 'openai' as const,
       model: 'model-a',
       status: 'success' as const,
-      latency_ms: 1,
+      latencyMs: 1,
       reply: '收到',
     },
   ],

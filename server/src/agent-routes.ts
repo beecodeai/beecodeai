@@ -89,19 +89,19 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
   if (p.providerId && !getRow(sqlite, 'modelProviders', p.providerId))
     objectNotFound('modelProvider', p.providerId)
   const allowed = [
-    'displayName',
-    'description',
-    'providerId',
-    'builtinModel',
-    'message_delivery_script',
-    'order',
+    ['displayName', 'displayName'],
+    ['description', 'description'],
+    ['providerId', 'providerId'],
+    ['builtinModel', 'builtinModel'],
+    ['message_delivery_script', 'messageDeliveryScript'],
+    ['order', 'order'],
   ] as const
   const sets: string[] = []
   const values: unknown[] = []
-  for (const key of allowed)
-    if (p[key] !== undefined) {
-      sets.push(`${key}=?`)
-      values.push(p[key])
+  for (const [wireKey, column] of allowed)
+    if (p[wireKey] !== undefined) {
+      sets.push(`${column}=?`)
+      values.push(p[wireKey])
     }
   if (sets.length) {
     sets.push('updatedAt=?')
@@ -128,7 +128,7 @@ const agentCopy: RpcHandler = async (ctx, raw) => {
   const p = parse(
     strict({
       id: z.string(),
-      new_id: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/),
+      newId: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/),
       computerId: z.string(),
     }),
     raw,
@@ -136,14 +136,14 @@ const agentCopy: RpcHandler = async (ctx, raw) => {
   const source = getRow(db(ctx), 'agents', p.id)
   if (!source) objectNotFound('agent', p.id)
   return agentCreate(ctx, {
-    id: p.new_id,
+    id: p.newId,
     computerId: p.computerId,
     displayName: source.displayName,
     description: source.description,
     providerId: source.providerId,
     runtimeType: source.runtimeType,
     builtinModel: source.builtinModel,
-    message_delivery_script: source.message_delivery_script,
+    message_delivery_script: source.messageDeliveryScript,
     order: source.order,
   })
 }

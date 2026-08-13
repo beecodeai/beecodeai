@@ -4,7 +4,7 @@ import { MemoryModule } from '@/lib/sdk/modules/memory.js'
 describe('MemoryModule', () => {
   it('uses the human actor and includes forgotten records for Webapp operations', async () => {
     const post = vi.fn().mockResolvedValue({
-      effective_context: { capacity_chars: 8000, used_chars: 0 },
+      effectiveContext: { capacityChars: 8000, usedChars: 0 },
       memories: [],
     })
     const memory = new MemoryModule({ post } as never)

@@ -4,7 +4,7 @@ import { RegisterController, type RegisterSnapshot } from '../src/computer/regis
 
 const config: ComputerConfigRead = {
   valid: true,
-  config: { computerId: 'c-1', server_url: 'https://server.test', listenPort: 9690 },
+  config: { computerId: 'c-1', serverUrl: 'https://server.test', listenPort: 9690 },
 }
 const invalid: ComputerConfigRead = { valid: false, issues: ['bad config'] }
 const tick = async () => {
@@ -127,7 +127,7 @@ describe('RegisterController configuration generation', () => {
     await tick()
     h.setConfig({
       valid: true,
-      config: { computerId: 'c-2', server_url: 'https://server.test', listenPort: 9690 },
+      config: { computerId: 'c-2', serverUrl: 'https://server.test', listenPort: 9690 },
     })
     await tick()
     expect(h.client).toHaveBeenCalledTimes(2)

@@ -30,7 +30,7 @@ export interface PullRequestSnapshot {
 export interface PullRequestMergeResult {
   outcome: 'merged' | 'not_merged'
   cliSucceeded: boolean
-  cli_failure_reason:
+  cliFailureReason:
     | 'unauthenticated'
     | 'timeout'
     | 'unavailable'

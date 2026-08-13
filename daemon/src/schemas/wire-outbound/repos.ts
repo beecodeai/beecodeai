@@ -33,8 +33,8 @@ export const RepoListRowSchema = RepoRowSchema.omit({
   initSh: true,
   workdirCacheJson: true,
 }).extend({
-  init_source: z.enum(['repo_file', 'database']),
-  workdir_cache_source: z.enum(['repo_file', 'database']),
+  initSource: z.enum(['repo_file', 'database']),
+  workdirCacheSource: z.enum(['repo_file', 'database']),
 })
 
 export type RepoListRowOut = z.infer<typeof RepoListRowSchema>

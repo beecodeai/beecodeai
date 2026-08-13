@@ -57,7 +57,7 @@ type CanonicalTaskAgentChange =
   | { action: 'pause_agent'; agentId: string }
   | { action: 'resume_agent'; agentId: string }
   | { action: 'remove_agent'; agentId: string }
-  | { action: 'assign_role'; role: 'executor' | 'reviewer'; to_agentId: string }
+  | { action: 'assign_role'; role: 'executor' | 'reviewer'; toAgentId: string }
 
 export function applyTaskAgentChanges(
   membership: TaskAgentMembership,
@@ -79,8 +79,8 @@ export function applyTaskAgentChanges(
       paused.delete(change.agentId)
       if (executorAgentId === change.agentId) executorAgentId = null
       if (reviewerAgentId === change.agentId) reviewerAgentId = null
-    } else if (change.role === 'executor') executorAgentId = change.to_agentId
-    else reviewerAgentId = change.to_agentId
+    } else if (change.role === 'executor') executorAgentId = change.toAgentId
+    else reviewerAgentId = change.toAgentId
   }
   return {
     activeAgentIds: [...active],

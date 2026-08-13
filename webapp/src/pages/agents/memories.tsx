@@ -76,7 +76,7 @@ export function AgentMemories() {
   const overflowCount = current.length - activeCount
 
   function applyMutation(next: AgentMemoryMutationState) {
-    setState({ effective_context: next.effective_context, memories: next.memories })
+    setState({ effectiveContext: next.effectiveContext, memories: next.memories })
   }
 
   async function mutate(
@@ -185,15 +185,14 @@ export function AgentMemories() {
               <div className="flex items-baseline justify-between gap-3">
                 <h2 className="font-semibold">有效上下文</h2>
                 <span className="text-sm font-medium">
-                  {state.effective_context.used_chars} / {state.effective_context.capacity_chars}{' '}
-                  字符
+                  {state.effectiveContext.usedChars} / {state.effectiveContext.capacityChars} 字符
                 </span>
               </div>
               <div className="mt-3 h-2 overflow-hidden rounded-full bg-muted">
                 <div
                   className="h-full rounded-full bg-primary"
                   style={{
-                    width: `${Math.min(100, (state.effective_context.used_chars / state.effective_context.capacity_chars) * 100)}%`,
+                    width: `${Math.min(100, (state.effectiveContext.usedChars / state.effectiveContext.capacityChars) * 100)}%`,
                   }}
                 />
               </div>
@@ -373,7 +372,7 @@ function MemoryContent({ memory }: { memory: AgentMemoryView }) {
           aria-label={`${expanded ? '收起' : '展开'} Memory ${memory.id}`}
           onClick={() => setExpanded((value) => !value)}
         >
-          {expanded ? '收起全文' : `展开全文（${memory.content_chars} 字符）`}
+          {expanded ? '收起全文' : `展开全文（${memory.contentChars} 字符）`}
         </button>
       )}
     </div>

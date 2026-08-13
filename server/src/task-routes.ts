@@ -142,7 +142,7 @@ type Change = {
   action: 'assign_agent' | 'pause_agent' | 'resume_agent' | 'remove_agent' | 'assign_role'
   agentId?: string
   role?: 'executor' | 'reviewer'
-  to_agentId?: string
+  toAgentId?: string
 }
 const updateAgents: RpcHandler = async (ctx, raw) => {
   const p = parse(
@@ -161,7 +161,7 @@ const updateAgents: RpcHandler = async (ctx, raw) => {
               ]),
               agentId: z.string().optional(),
               role: z.enum(['executor', 'reviewer']).optional(),
-              to_agentId: z.string().optional(),
+              toAgentId: z.string().optional(),
             })
             .strict(),
         )
@@ -182,7 +182,7 @@ const updateAgents: RpcHandler = async (ctx, raw) => {
       reviewer = task.reviewerAgentId as string | null
     const repo = getRow(sqlite, 'repos', task.repoId as string) as Record<string, unknown>
     for (const change of p.changes) {
-      const aid = change.agentId ?? change.to_agentId
+      const aid = change.agentId ?? change.toAgentId
       if (!aid) throw new RpcError('InvalidParams', 'Agent change requires agent id')
       const agent = getRow(sqlite, 'agents', aid)
       if (!agent) objectNotFound('agent', aid)
@@ -190,9 +190,9 @@ const updateAgents: RpcHandler = async (ctx, raw) => {
       if (repo.repoType === 'local_path' && agent.computerId !== repo.computerId)
         throw new RpcError('RepoComputerMismatch', 'Agent belongs to another Computer', {
           repoId: repo.id,
-          repo_computerId: repo.computerId,
+          repoComputerId: repo.computerId,
           agentId: aid,
-          agent_computerId: agent.computerId,
+          agentComputerId: agent.computerId,
         })
       if (change.action === 'assign_agent') {
         if (!active.includes(aid)) active.push(aid)

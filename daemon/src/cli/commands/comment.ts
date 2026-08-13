@@ -43,7 +43,7 @@ export function registerCommentCommands(program: Command): void {
       withErrorHandling(async (opts: { taskId: string; afterId?: string }) => {
         const params: Record<string, unknown> = { taskId: opts.taskId }
         if (opts.afterId) {
-          params.after_id = parseInt(opts.afterId, 10)
+          params.afterId = parseInt(opts.afterId, 10)
         }
         const result = await serverApiCall('comment/list', params)
         output(result, (data) => {
@@ -95,7 +95,7 @@ export function registerCommentCommands(program: Command): void {
             authorTaskId: requireTaskId(),
           }
           if (opts.workflowAction) {
-            params.workflow_action = opts.workflowAction
+            params.workflowAction = opts.workflowAction
           }
 
           const result = await serverApiCall('comment/create', params)

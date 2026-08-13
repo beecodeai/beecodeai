@@ -216,7 +216,7 @@ describe('generateUsageReport', () => {
       expect.objectContaining({ source: 'claude', status: 'ok' }),
       expect.objectContaining({ source: 'codex', status: 'ok' }),
     ])
-    expect(result.task_usage.map((row) => row.taskId).sort()).toEqual([
+    expect(result.taskUsage.map((row) => row.taskId).sort()).toEqual([
       'example-example-develop_106',
       'example-example-develop_76',
     ])
@@ -235,15 +235,15 @@ describe('generateUsageReport', () => {
       expect.objectContaining({
         source: 'claude',
         status: 'ok',
-        totals: expect.objectContaining({ cache_hit_rate: 0.9 }),
-        daily: [expect.objectContaining({ date: '2026-08-01', cache_hit_rate: 0.9 })],
-        models: [expect.objectContaining({ model: 'deepseek-v4-pro', cache_hit_rate: 0.9 })],
+        totals: expect.objectContaining({ cacheHitRate: 0.9 }),
+        daily: [expect.objectContaining({ date: '2026-08-01', cacheHitRate: 0.9 })],
+        models: [expect.objectContaining({ model: 'deepseek-v4-pro', cacheHitRate: 0.9 })],
       }),
       expect.objectContaining({
         source: 'codex',
         status: 'ok',
-        totals: expect.objectContaining({ cache_hit_rate: 0.8 }),
-        models: [expect.objectContaining({ model: 'gpt-5.6-sol', cache_hit_rate: 0.8 })],
+        totals: expect.objectContaining({ cacheHitRate: 0.8 }),
+        models: [expect.objectContaining({ model: 'gpt-5.6-sol', cacheHitRate: 0.8 })],
       }),
     ])
   })
@@ -268,30 +268,30 @@ describe('generateUsageReport', () => {
       },
     )
 
-    expect(report.task_usage).toEqual([
+    expect(report.taskUsage).toEqual([
       expect.objectContaining({
         taskId: 'repo_2',
         taskTitle: 'Codex task',
         agentId: 'codex-agent',
         runtimeType: 'codex',
-        session_count: 1,
-        total_tokens: 1050,
+        sessionCount: 1,
+        totalTokens: 1050,
       }),
       expect.objectContaining({
         taskId: 'repo_1',
         taskTitle: 'Claude task',
         agentId: 'claude-agent',
         runtimeType: 'claude',
-        session_count: 1,
-        total_tokens: 1020,
+        sessionCount: 1,
+        totalTokens: 1020,
       }),
     ])
     expect(report.attribution).toEqual({
       matchedSessions: 2,
       totalSessions: 3,
-      matched_tokens: 2070,
-      total_session_tokens: 2175,
-      session_token_coverage: 2070 / 2175,
+      matchedTokens: 2070,
+      totalSessionTokens: 2175,
+      sessionTokenCoverage: 2070 / 2175,
     })
   })
 

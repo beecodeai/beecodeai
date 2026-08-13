@@ -40,25 +40,25 @@ describe('task-store workflow comments', () => {
       authorType: 'human',
       content: '方案清晰，同意实施',
       createdAt: 1000,
-      workflow_action: 'approve-proposal',
-      old_stage: 'proposed',
-      new_stage: 'developing',
+      workflowAction: 'approve-proposal',
+      oldStage: 'proposed',
+      newStage: 'developing',
     })
 
     const result = await useTaskStore.getState().addComment({
       taskId: 'task1',
       authorType: 'human',
       content: '方案清晰，同意实施',
-      workflow_action: 'approve-proposal',
+      workflowAction: 'approve-proposal',
     })
 
     expect(result).toEqual({ ok: true })
     expect(createComment).toHaveBeenCalledWith(
-      expect.objectContaining({ workflow_action: 'approve-proposal' }),
+      expect.objectContaining({ workflowAction: 'approve-proposal' }),
     )
     expect(useTaskStore.getState().tasks.task1?.workflowStage).toBe('developing')
     expect(useTaskStore.getState().eventLogs.task1).toEqual([
-      expect.objectContaining({ type: 'workflow_action', workflow_action: 'approve-proposal' }),
+      expect.objectContaining({ type: 'workflow_action', workflowAction: 'approve-proposal' }),
     ])
   })
 
@@ -80,14 +80,14 @@ describe('task-store workflow comments', () => {
       taskId: 'task1',
       authorType: 'human',
       content: '验收通过',
-      workflow_action: 'accept',
+      workflowAction: 'accept',
     })
 
     expect(result).toEqual({ ok: false, error: '流程已变化' })
     expect(useTaskStore.getState().eventLogs.task1).toEqual([
       expect.objectContaining({
         type: 'workflow_action',
-        workflow_action: 'accept',
+        workflowAction: 'accept',
         optimisticStatus: 'failed',
       }),
     ])

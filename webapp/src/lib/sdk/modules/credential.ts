@@ -29,7 +29,7 @@ export interface CredentialSummary {
   name: string
   description: string
   instructions: string
-  env_configured: boolean
+  envConfigured: boolean
   files: CredentialFileMeta[]
   createdAt: number
   updatedAt: number

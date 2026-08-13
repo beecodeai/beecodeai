@@ -46,8 +46,8 @@ function formatEventText(
 ): string | null {
   switch (event.type) {
     case 'stage_changed': {
-      const oldStage = event.old_stage ? getStageName(event.old_stage) : '未设置'
-      const newStage = event.new_stage ? getStageName(event.new_stage) : '未设置'
+      const oldStage = event.oldStage ? getStageName(event.oldStage) : '未设置'
+      const newStage = event.newStage ? getStageName(event.newStage) : '未设置'
       let text = `阶段从「${oldStage}」变为「${newStage}」`
       if (event.addAgents && event.addAgents.length > 0) {
         text += `，分配了 ${event.addAgents.map(getAgentName).join(', ')}`
@@ -56,12 +56,12 @@ function formatEventText(
     }
     case 'workflow_action':
       if (
-        event.workflow_action === 'enter-privileged' ||
-        event.workflow_action === 'exit-privileged'
+        event.workflowAction === 'enter-privileged' ||
+        event.workflowAction === 'exit-privileged'
       ) {
-        return WORKFLOW_ACTION_LABELS[event.workflow_action]
+        return WORKFLOW_ACTION_LABELS[event.workflowAction]
       }
-      return `${WORKFLOW_ACTION_LABELS[event.workflow_action]}：${WORKFLOW_STAGE_LABELS[event.old_stage]} → ${WORKFLOW_STAGE_LABELS[event.new_stage]}`
+      return `${WORKFLOW_ACTION_LABELS[event.workflowAction]}：${WORKFLOW_STAGE_LABELS[event.oldStage]} → ${WORKFLOW_STAGE_LABELS[event.newStage]}`
     case 'agents_updated': {
       const parts: string[] = []
       if ('changes' in event) {
@@ -73,7 +73,7 @@ function formatEventText(
           if (change.action === 'remove_agent')
             parts.push(`移除了 Agent: ${getAgentName(change.agentId)}`)
           if (change.action === 'assign_role') {
-            const target = change.to_agentId === null ? '未设置' : getAgentName(change.to_agentId)
+            const target = change.toAgentId === null ? '未设置' : getAgentName(change.toAgentId)
             parts.push(`${change.role === 'executor' ? '执行者' : '审查者'} → ${target}`)
           }
         }
@@ -98,7 +98,7 @@ function formatEventText(
     case 'task_reopened':
       return '重新打开了任务'
     case 'tasks_linked':
-      return `关联了 Task #${event.related_taskId}`
+      return `关联了 Task #${event.relatedTaskId}`
     case 'task_triggered':
       return '触发了任务'
     case 'task_created':
@@ -143,7 +143,7 @@ export const SystemEventCard = memo(function SystemEventCard({
         authorTaskId: (event as { authorTaskId?: string | null }).authorTaskId,
         createdAt: event.createdAt,
         content,
-        pull_request_links: 'pull_request_links' in event ? event.pull_request_links : undefined,
+        pullRequestLinks: 'pullRequestLinks' in event ? event.pullRequestLinks : undefined,
         optimisticStatus: event.type === 'workflow_action' ? event.optimisticStatus : undefined,
         optimisticKey: event.type === 'workflow_action' ? event.optimisticKey : undefined,
       }
@@ -169,7 +169,7 @@ export const SystemEventCard = memo(function SystemEventCard({
             onRetry={(comment) =>
               onRetry?.(
                 comment,
-                event.type === 'workflow_action' ? event.workflow_action : undefined,
+                event.type === 'workflow_action' ? event.workflowAction : undefined,
               )
             }
           />

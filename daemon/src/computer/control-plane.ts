@@ -64,9 +64,9 @@ export interface PublicComputerConfiguration {
   generation: number
   valid: boolean
   computerId: string | null
-  server_url: string | null
+  serverUrl: string | null
   listenPort: number | null
-  advertise_endpoint: string | null
+  advertiseEndpoint: string | null
   issues: string[]
 }
 export function projectComputerControlStatus(
@@ -79,18 +79,18 @@ export function projectComputerControlStatus(
           generation: configuration.generation,
           valid: true,
           computerId: configuration.config.computerId,
-          server_url: configuration.config.server_url,
+          serverUrl: configuration.config.serverUrl,
           listenPort: configuration.config.listenPort,
-          advertise_endpoint: configuration.config.advertise_endpoint ?? null,
+          advertiseEndpoint: configuration.config.advertiseEndpoint ?? null,
           issues: [],
         }
       : {
           generation: configuration.generation,
           valid: false,
           computerId: null,
-          server_url: null,
+          serverUrl: null,
           listenPort: null,
-          advertise_endpoint: null,
+          advertiseEndpoint: null,
           issues: [...configuration.issues],
         },
     register: structuredClone(register),

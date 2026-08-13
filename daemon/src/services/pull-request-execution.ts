@@ -23,7 +23,7 @@ export interface PullRequestExecutionDependencies {
 export interface PullRequestExecutionMergeResult {
   outcome: 'merged' | 'not_merged'
   cliSucceeded: boolean
-  cli_failure_reason: PullRequestFailureReason | null
+  cliFailureReason: PullRequestFailureReason | null
   snapshot: PullRequestSnapshot
   diagnostic: string | null
 }
@@ -71,7 +71,7 @@ export function createPullRequestExecutionOperations(
       return {
         outcome: snapshot.state === 'merged' ? 'merged' : 'not_merged',
         cliSucceeded: execution.succeeded,
-        cli_failure_reason: execution.succeeded ? null : (execution.failure_reason ?? 'unknown'),
+        cliFailureReason: execution.succeeded ? null : (execution.failure_reason ?? 'unknown'),
         snapshot,
         diagnostic: execution.diagnostic,
       }

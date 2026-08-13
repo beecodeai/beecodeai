@@ -35,10 +35,10 @@ describe('daemon session handlers', () => {
         { sessionId: 'b', runtimePresent: false, lastStatus: 'preparing' },
       ],
     })
-    await expect(handlers.status({} as never, { session_ids: [] })).resolves.toEqual({
+    await expect(handlers.status({} as never, { sessionIds: [] })).resolves.toEqual({
       sessions: [],
     })
-    await expect(handlers.status({} as never, { session_ids: ['missing'] })).resolves.toEqual({
+    await expect(handlers.status({} as never, { sessionIds: ['missing'] })).resolves.toEqual({
       sessions: [{ sessionId: 'missing', runtimePresent: false, lastStatus: 'not_running' }],
     })
   })

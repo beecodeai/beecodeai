@@ -23,7 +23,7 @@ export interface AgentConfig {
   builtinModel: string
   description: string
   runtimeType: string
-  messageDeliveryScript: string | null
+  message_delivery_script: string | null
   order: number | null
   createdAt: number
   updatedAt: number
@@ -44,7 +44,7 @@ interface AgentActions {
     builtinModel?: string
     description?: string
     runtimeType?: string
-    messageDeliveryScript?: string | null
+    message_delivery_script?: string | null
     order?: number | null
   }) => Promise<AgentConfig>
   copyAgent: (sourceAgentId: string, id: string, computerId: string) => Promise<AgentConfig>
@@ -54,7 +54,7 @@ interface AgentActions {
       providerId?: string
       builtinModel?: string
       description?: string
-      messageDeliveryScript?: string
+      message_delivery_script?: string
       order?: number | null
     },
   ) => Promise<void>
@@ -79,7 +79,7 @@ export function fromApi(api: AgentResponse): AgentConfig {
     builtinModel: api.builtinModel ?? '',
     description: api.description,
     runtimeType: api.runtimeType,
-    messageDeliveryScript: api.message_delivery_script,
+    message_delivery_script: api.message_delivery_script,
     order: api.order,
     createdAt: api.createdAt,
     updatedAt: api.updatedAt,
@@ -120,7 +120,7 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
       builtinModel: data.builtinModel,
       description: data.description,
       runtimeType: data.runtimeType,
-      message_delivery_script: data.messageDeliveryScript,
+      message_delivery_script: data.message_delivery_script,
       order: data.order,
     })
     const config = fromApi(agent)
@@ -132,7 +132,7 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
     const client = getClient()
     if (!client) throw new Error('未连接 Server')
     const config = fromApi(
-      await client.agent.copy({ source_agentId: sourceAgentId, id, computerId: computerId }),
+      await client.agent.copy({ sourceAgentId: sourceAgentId, id, computerId: computerId }),
     )
     set((state) => ({ agents: [...state.agents, config] }))
     return config
@@ -146,7 +146,7 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
       providerId: updates.providerId,
       builtinModel: updates.builtinModel,
       description: updates.description,
-      message_delivery_script: updates.messageDeliveryScript,
+      message_delivery_script: updates.message_delivery_script,
       order: updates.order,
     })
     const config = fromApi(result)

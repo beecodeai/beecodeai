@@ -65,7 +65,7 @@ describe('applyTaskAgentChanges', () => {
         },
         [
           { action: 'resume_agent', agentId: 'agent-b' },
-          { action: 'assign_role', role: 'executor', to_agentId: 'agent-b' },
+          { action: 'assign_role', role: 'executor', toAgentId: 'agent-b' },
         ],
       ),
     ).toEqual({

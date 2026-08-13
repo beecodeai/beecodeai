@@ -91,14 +91,14 @@ describe('formatTaskEvent — XML 格式化', () => {
         tag: 'agent-comment',
       },
       {
-        event: makeEvent({ type: 'tasks_linked', related_taskId: 'repo_2' }),
+        event: makeEvent({ type: 'tasks_linked', relatedTaskId: 'repo_2' }),
         tag: 'tasks-linked',
       },
       {
         event: makeEvent({
           type: 'stage_changed',
-          old_stage: null,
-          new_stage: 'review',
+          oldStage: null,
+          newStage: 'review',
         }),
         tag: 'stage-changed',
       },
@@ -264,7 +264,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         type: 'tasks_linked',
         authorId: 'system',
         authorType: 'system',
-        related_taskId: 'repo1_2',
+        relatedTaskId: 'repo1_2',
       })
       const out = formatTaskEvent(event, 'agent-a')
       expect(out).toBe(
@@ -706,8 +706,8 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'stage_changed',
         authorId: 'boss',
-        old_stage: null,
-        new_stage: 'developing',
+        oldStage: null,
+        newStage: 'developing',
         content: '[@agent-a](mention://agent/agent-a) 开始实施',
       })
       const out = formatTaskEvent(event, 'agent-a')
@@ -718,8 +718,8 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'stage_changed',
         authorId: 'boss',
-        old_stage: null,
-        new_stage: 'developing',
+        oldStage: null,
+        newStage: 'developing',
       })
       const out = formatTaskEvent(event, 'agent-a')
       expect(out).not.toContain('<mention-targets>')
@@ -748,8 +748,8 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'stage_changed',
         authorId: 'boss',
-        old_stage: null,
-        new_stage: 'in-progress',
+        oldStage: null,
+        newStage: 'in-progress',
       })
       const out = formatTaskEvent(event, 'agent-a')
       expect(out).toBe(
@@ -761,8 +761,8 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'stage_changed',
         authorId: 'boss',
-        old_stage: null,
-        new_stage: 'review',
+        oldStage: null,
+        newStage: 'review',
         content: '任务已进入 review 阶段',
       })
       const out = formatTaskEvent(event, 'agent-a')
@@ -775,8 +775,8 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'stage_changed',
         authorId: 'boss',
-        old_stage: 'dev',
-        new_stage: 'qa',
+        oldStage: 'dev',
+        newStage: 'qa',
         content: '请 <qa-agent> 测试 & 验证',
       })
       const out = formatTaskEvent(event, 'agent-a')
@@ -787,8 +787,8 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'stage_changed',
         authorId: 'boss',
-        old_stage: null,
-        new_stage: 'review',
+        oldStage: null,
+        newStage: 'review',
         content: '截图: ![img](attachment://20260617/uuid.png)',
       })
       const out = formatTaskEvent(
@@ -810,8 +810,8 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'stage_changed',
         authorId: 'boss',
-        old_stage: null,
-        new_stage: 'deploy',
+        oldStage: null,
+        newStage: 'deploy',
         addAgents: ['deploy-agent', 'monitor-agent'],
       })
       const out = formatTaskEvent(event, 'agent-a')
@@ -824,8 +824,8 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'stage_changed',
         authorId: 'boss',
-        old_stage: null,
-        new_stage: 'deploy',
+        oldStage: null,
+        newStage: 'deploy',
         addAgents: ['agent-a', 'other-agent'],
       })
       const out = formatTaskEvent(event, 'agent-a')
@@ -836,8 +836,8 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'stage_changed',
         authorId: 'boss',
-        old_stage: null,
-        new_stage: 'qa',
+        oldStage: null,
+        newStage: 'qa',
         content: '进入 QA 阶段',
         addAgents: ['qa-agent'],
       })
@@ -851,11 +851,11 @@ describe('formatTaskEvent — XML 格式化', () => {
     it('formats an empty workflow action as a standalone event', () => {
       const event = makeEvent({
         type: 'workflow_action',
-        workflow_action: 'approve-proposal',
+        workflowAction: 'approve-proposal',
         authorId: 'boss',
         authorType: 'human',
-        old_stage: 'proposed',
-        new_stage: 'developing',
+        oldStage: 'proposed',
+        newStage: 'developing',
         content: '',
       })
       expect(formatTaskEvent(event, 'agent-b')).toBe(
@@ -866,12 +866,12 @@ describe('formatTaskEvent — XML 格式化', () => {
     it('formats a named workflow action with domain stages and comment content', () => {
       const event = makeEvent({
         type: 'workflow_action',
-        workflow_action: 'request-review',
+        workflowAction: 'request-review',
         authorId: 'agent-a',
         authorType: 'agent',
         authorTaskId: 'source_1',
-        old_stage: 'developing',
-        new_stage: 'reviewing',
+        oldStage: 'developing',
+        newStage: 'reviewing',
         content: '成果与证据',
       })
       expect(formatTaskEvent(event, 'agent-b')).toBe(
@@ -882,11 +882,11 @@ describe('formatTaskEvent — XML 格式化', () => {
     it('进入 done 时在既有 workflow event 后附加一次 Memory 复盘指令', () => {
       const event = makeEvent({
         type: 'workflow_action',
-        workflow_action: 'accept',
+        workflowAction: 'accept',
         authorId: 'boss',
         authorType: 'human',
-        old_stage: 'acceptance',
-        new_stage: 'done',
+        oldStage: 'acceptance',
+        newStage: 'done',
         content: '验收通过',
       })
       const out = formatTaskEvent(event, 'agent-a')
@@ -900,11 +900,11 @@ describe('formatTaskEvent — XML 格式化', () => {
     it('end 进入 done 时即使 Boss 未填写评论也附加复盘指令', () => {
       const event = makeEvent({
         type: 'workflow_action',
-        workflow_action: 'end',
+        workflowAction: 'end',
         authorId: null,
         authorType: 'human',
-        old_stage: 'discussing',
-        new_stage: 'done',
+        oldStage: 'discussing',
+        newStage: 'done',
         content: '',
       })
       const out = formatTaskEvent(event, 'agent-a')
@@ -915,9 +915,9 @@ describe('formatTaskEvent — XML 格式化', () => {
     it('未进入 done 时不附加 Memory 复盘指令', () => {
       const event = makeEvent({
         type: 'workflow_action',
-        workflow_action: 'request-review',
-        old_stage: 'developing',
-        new_stage: 'reviewing',
+        workflowAction: 'request-review',
+        oldStage: 'developing',
+        newStage: 'reviewing',
         content: '提交审查',
       })
       expect(formatTaskEvent(event, 'agent-a')).not.toContain('<memory-maintenance>')

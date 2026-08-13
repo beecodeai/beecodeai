@@ -127,7 +127,7 @@ export function planWorkflowAction(input: {
   privilegedMode?: boolean
   task_status?: string
   active_agentIds?: string[]
-}): { old_stage: WorkflowStage; new_stage: WorkflowStage } {
+}): { oldStage: WorkflowStage; newStage: WorkflowStage } {
   if (input.action === 'enter-privileged' || input.action === 'exit-privileged') {
     if (input.author.authorType !== 'human') {
       throw new TaskWorkflowError(
@@ -146,7 +146,7 @@ export function planWorkflowAction(input: {
         `当前任务状态不能执行 ${input.action}`,
       )
     }
-    return { old_stage: input.current_stage, new_stage: input.current_stage }
+    return { oldStage: input.current_stage, newStage: input.current_stage }
   }
 
   const rule = WORKFLOW_RULES[input.action]
@@ -201,5 +201,5 @@ export function planWorkflowAction(input: {
     )
   }
 
-  return { old_stage: input.current_stage, new_stage: rule.to }
+  return { oldStage: input.current_stage, newStage: rule.to }
 }

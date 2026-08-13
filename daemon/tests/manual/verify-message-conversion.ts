@@ -155,7 +155,7 @@ type VerificationEntry = {
 
 /** Session 验证报告 */
 type VerificationReport = {
-  generated_at: string
+  generatedAt: string
   sessionId: string
   runtimeType: string
   taskId: string
@@ -890,7 +890,7 @@ async function verifyCodexSession(session: SessionRow): Promise<VerificationRepo
   }
 
   return {
-    generated_at: new Date().toISOString(),
+    generatedAt: new Date().toISOString(),
     sessionId: session.id,
     runtimeType: 'codex',
     taskId: session.taskId,
@@ -1038,7 +1038,7 @@ async function verifyOpenCodeSession(session: SessionRow): Promise<VerificationR
   }
 
   return {
-    generated_at: new Date().toISOString(),
+    generatedAt: new Date().toISOString(),
     sessionId: session.id,
     runtimeType: 'opencode',
     taskId: session.taskId,

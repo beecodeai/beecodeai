@@ -10,20 +10,20 @@ import type { UsageReport } from '@/lib/sdk/modules/usage'
 import { useUsageStore } from '@/services/usage-store'
 
 const report: UsageReport = {
-  generated_at: 1,
-  duration_ms: 20,
+  generatedAt: 1,
+  durationMs: 20,
   since: '2026-07-27',
   until: '2026-08-02',
   timezone: 'Asia/Shanghai',
-  ccusage_version: '20.0.19',
+  ccusageVersion: '20.0.19',
   sources: [],
-  task_usage: [],
+  taskUsage: [],
   attribution: {
     matchedSessions: 0,
     totalSessions: 0,
-    matched_tokens: 0,
-    total_session_tokens: 0,
-    session_token_coverage: null,
+    matchedTokens: 0,
+    totalSessionTokens: 0,
+    sessionTokenCoverage: null,
   },
 }
 
@@ -46,7 +46,7 @@ describe('usage store', () => {
     const refresh = useUsageStore.getState().refresh(14)
     expect(useUsageStore.getState()).toMatchObject({ report, loading: true, error: null })
 
-    const next = { ...report, generated_at: 2 }
+    const next = { ...report, generatedAt: 2 }
     resolve(next)
     await refresh
     expect(generate).toHaveBeenCalledWith({ computerId: 'computer-1', days: 14 })

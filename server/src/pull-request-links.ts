@@ -107,7 +107,7 @@ export function enrichPullRequestLinks(
     ...row,
     ...(links.length
       ? {
-          pull_request_links: links.map((link) => {
+          pullRequestLinks: links.map((link) => {
             const snapshot = snapshots.get(link.canonicalUrl)
             return snapshot ? { ...link, ...snapshot } : link
           }),

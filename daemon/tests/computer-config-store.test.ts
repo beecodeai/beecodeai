@@ -24,7 +24,7 @@ describe('ComputerConfigStore', () => {
     expect(store.snapshot()).toMatchObject({ generation: 1, valid: false })
     await writeComputerConfigAtomic(path, {
       computerId: 'c1',
-      server_url: 'http://127.0.0.1:1',
+      serverUrl: 'http://127.0.0.1:1',
       listenPort: 9690,
     })
     await waitFor(() => store.snapshot().valid)

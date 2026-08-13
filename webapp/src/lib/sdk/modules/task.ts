@@ -13,7 +13,7 @@ export type TaskAgentChange =
   | { action: 'pause_agent'; agentId: string }
   | { action: 'resume_agent'; agentId: string }
   | { action: 'remove_agent'; agentId: string }
-  | { action: 'assign_role'; role: 'executor' | 'reviewer'; to_agentId: string }
+  | { action: 'assign_role'; role: 'executor' | 'reviewer'; toAgentId: string }
 
 type TaskUpdateAgentsAuthor = {
   id: string
@@ -115,7 +115,7 @@ export class TaskModule {
 
   copy(params: {
     id: string
-    target_repoId: string
+    targetRepoId: string
     authorId: string
     authorType: 'human' | 'agent'
   }): Promise<TaskResponse> {

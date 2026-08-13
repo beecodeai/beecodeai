@@ -209,8 +209,8 @@ describe('center secrets, workflow, context, and attachments', () => {
       .get(task.id, 'agent') as { id: string }
     const encoded = Buffer.from(
       JSON.stringify({
-        server_url: base,
-        daemon_url: 'http://127.0.0.1:9628',
+        serverUrl: base,
+        daemonUrl: 'http://127.0.0.1:9628',
         sessionId: plannedSession.id,
         agentId: 'agent',
         taskId: task.id,
@@ -219,7 +219,7 @@ describe('center secrets, workflow, context, and attachments', () => {
     const response = await fetch(`${base}/api/comment/create`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-beecodeai-session-context': encoded },
-      body: JSON.stringify({ taskId: task.id, content: 'agent comment', attachment_refs: [] }),
+      body: JSON.stringify({ taskId: task.id, content: 'agent comment', attachmentRefs: [] }),
     })
     expect(response.status).toBe(200)
     const events = (await rpc('task/getEvents', { taskId: task.id })).body.items as Array<
@@ -236,15 +236,15 @@ describe('center secrets, workflow, context, and attachments', () => {
         'content-type': 'application/json',
         'x-beecodeai-session-context': Buffer.from(
           JSON.stringify({
-            server_url: base,
-            daemon_url: 'http://127.0.0.1:9628',
+            serverUrl: base,
+            daemonUrl: 'http://127.0.0.1:9628',
             sessionId: plannedSession.id,
             agentId: 'other',
             taskId: task.id,
           }),
         ).toString('base64url'),
       },
-      body: JSON.stringify({ taskId: task.id, content: 'bad', attachment_refs: [] }),
+      body: JSON.stringify({ taskId: task.id, content: 'bad', attachmentRefs: [] }),
     })
     expect(bad.status).toBe(403)
   })
@@ -270,7 +270,7 @@ describe('center secrets, workflow, context, and attachments', () => {
         await rpc('comment/create', {
           taskId: task.id,
           content: `[file](attachment://${attachment.contentRef})`,
-          attachment_refs: [attachment.contentRef],
+          attachmentRefs: [attachment.contentRef],
         })
       ).response.status,
     ).toBe(200)
@@ -280,7 +280,7 @@ describe('center secrets, workflow, context, and attachments', () => {
     const codeOnly = await rpc('comment/create', {
       taskId: task.id,
       content: `\`[fake](attachment://${attachment.contentRef})\``,
-      attachment_refs: [],
+      attachmentRefs: [],
     })
     expect(codeOnly.response.status).toBe(200)
   })
@@ -298,9 +298,9 @@ describe('center secrets, workflow, context, and attachments', () => {
     await rpc('comment/create', {
       taskId: task.id,
       content: `[file](attachment://${attachment.contentRef}) and \`attachment://${attachment.contentRef}\``,
-      attachment_refs: [attachment.contentRef],
+      attachmentRefs: [attachment.contentRef],
     })
-    const copied = await rpc('task/copy', { id: task.id, target_repoId: 'target' })
+    const copied = await rpc('task/copy', { id: task.id, targetRepoId: 'target' })
     expect(copied.response.status).toBe(200)
     expect(copied.body).toMatchObject({ repoId: 'target', agentIds: [] })
     const comments = (await rpc('comment/list', { taskId: copied.body.id })).body.items as Array<{
@@ -320,7 +320,7 @@ describe('center secrets, workflow, context, and attachments', () => {
       id: task.id,
       changes: [
         { action: 'assign_agent', agentId: 'reviewer' },
-        { action: 'assign_role', role: 'reviewer', to_agentId: 'reviewer' },
+        { action: 'assign_role', role: 'reviewer', toAgentId: 'reviewer' },
       ],
     })
     const plannedReviewerSession = db.sqlite
@@ -328,8 +328,8 @@ describe('center secrets, workflow, context, and attachments', () => {
       .get(task.id, 'reviewer') as { id: string }
     const context = Buffer.from(
       JSON.stringify({
-        server_url: base,
-        daemon_url: 'http://127.0.0.1:9628',
+        serverUrl: base,
+        daemonUrl: 'http://127.0.0.1:9628',
         sessionId: plannedReviewerSession.id,
         agentId: 'reviewer',
         taskId: task.id,
@@ -344,8 +344,8 @@ describe('center secrets, workflow, context, and attachments', () => {
       body: JSON.stringify({
         taskId: task.id,
         content: 'proposal',
-        attachment_refs: [],
-        workflow_action: 'propose',
+        attachmentRefs: [],
+        workflowAction: 'propose',
       }),
     })
     expect(response.status).toBe(200)
@@ -468,7 +468,7 @@ describe('CRUD completeness and Task copy protection', () => {
         "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s',?,?,?,'active',1,1)",
       )
       .run(task.id, 'a', computer)
-    const copied = await rpc('task/copy', { id: task.id, target_repoId: 'r2' })
+    const copied = await rpc('task/copy', { id: task.id, targetRepoId: 'r2' })
     expect(copied.response.status).toBe(409)
     expect(copied.body.code).toBe('ObjectInUse')
     expect((await rpc('task/get', { id: task.id })).body.status).toBe('open')

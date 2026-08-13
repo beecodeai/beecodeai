@@ -50,8 +50,8 @@ describe('SystemEventCard', () => {
       {
         ...baseEvent,
         type: 'stage_changed' as const,
-        old_stage: 'developing',
-        new_stage: 'reviewing',
+        oldStage: 'developing',
+        newStage: 'reviewing',
       },
       '阶段从「developing」变为「reviewing」',
     ],
@@ -59,9 +59,9 @@ describe('SystemEventCard', () => {
       {
         ...baseEvent,
         type: 'workflow_action' as const,
-        workflow_action: 'approve-proposal' as const,
-        old_stage: 'proposed' as const,
-        new_stage: 'developing' as const,
+        workflowAction: 'approve-proposal' as const,
+        oldStage: 'proposed' as const,
+        newStage: 'developing' as const,
         content: '同意实施',
       },
       '批准实施：提案 → 实施',
@@ -69,7 +69,7 @@ describe('SystemEventCard', () => {
     [{ ...baseEvent, type: 'task_closed' as const }, '关闭了任务'],
     [{ ...baseEvent, type: 'task_reopened' as const }, '重新打开了任务'],
     [
-      { ...baseEvent, type: 'tasks_linked' as const, related_taskId: 'repo_2' },
+      { ...baseEvent, type: 'tasks_linked' as const, relatedTaskId: 'repo_2' },
       '关联了 Task #repo_2',
     ],
     [{ ...baseEvent, type: 'task_triggered' as const }, '触发了任务'],
@@ -95,9 +95,9 @@ describe('SystemEventCard', () => {
       {
         ...baseEvent,
         type: 'workflow_action' as const,
-        workflow_action: 'request-review' as const,
-        old_stage: 'developing' as const,
-        new_stage: 'reviewing' as const,
+        workflowAction: 'request-review' as const,
+        oldStage: 'developing' as const,
+        newStage: 'reviewing' as const,
         content: '![成果截图](http://example.com/result.png)',
       },
     ],
@@ -106,8 +106,8 @@ describe('SystemEventCard', () => {
       {
         ...baseEvent,
         type: 'stage_changed' as const,
-        old_stage: 'developing',
-        new_stage: 'reviewing',
+        oldStage: 'developing',
+        newStage: 'reviewing',
         content: '![阶段截图](http://example.com/stage.png)',
       },
     ],
@@ -131,9 +131,9 @@ describe('SystemEventCard', () => {
       {
         ...baseEvent,
         type: 'workflow_action',
-        workflow_action: 'approve-proposal',
-        old_stage: 'proposed',
-        new_stage: 'developing',
+        workflowAction: 'approve-proposal',
+        oldStage: 'proposed',
+        newStage: 'developing',
         content: '[@example](mention://agent/example) 请审查，[@code1](mention://agent/code1) 请修改',
       },
       { onMentionClick },
@@ -166,9 +166,9 @@ describe('SystemEventCard', () => {
     const { container } = renderEvent({
       ...baseEvent,
       type: 'workflow_action',
-      workflow_action: 'approve-proposal',
-      old_stage: 'proposed',
-      new_stage: 'developing',
+      workflowAction: 'approve-proposal',
+      oldStage: 'proposed',
+      newStage: 'developing',
       content: '',
     })
 
@@ -180,9 +180,9 @@ describe('SystemEventCard', () => {
     renderEvent({
       ...baseEvent,
       type: 'workflow_action',
-      workflow_action: 'accept',
-      old_stage: 'acceptance',
-      new_stage: 'done',
+      workflowAction: 'accept',
+      oldStage: 'acceptance',
+      newStage: 'done',
       content: '验收通过，结果符合要求',
     })
 
@@ -196,8 +196,8 @@ describe('SystemEventCard', () => {
       {
         action: 'pause_agent' as const,
         agentId: 'alpha',
-        from_status: 'active' as const,
-        to_status: 'paused' as const,
+        fromStatus: 'active' as const,
+        toStatus: 'paused' as const,
       },
       'alpha 待命',
     ],
@@ -205,21 +205,21 @@ describe('SystemEventCard', () => {
       {
         action: 'resume_agent' as const,
         agentId: 'alpha',
-        from_status: 'paused' as const,
-        to_status: 'active' as const,
+        fromStatus: 'paused' as const,
+        toStatus: 'active' as const,
       },
       'alpha 恢复',
     ],
     [
-      { action: 'remove_agent' as const, agentId: 'alpha', from_status: 'active' as const },
+      { action: 'remove_agent' as const, agentId: 'alpha', fromStatus: 'active' as const },
       '移除了 Agent: alpha',
     ],
     [
       {
         action: 'assign_role' as const,
         role: 'executor' as const,
-        from_agentId: 'alpha',
-        to_agentId: 'beta',
+        fromAgentId: 'alpha',
+        toAgentId: 'beta',
       },
       '执行者 → beta',
     ],
@@ -227,8 +227,8 @@ describe('SystemEventCard', () => {
       {
         action: 'assign_role' as const,
         role: 'reviewer' as const,
-        from_agentId: 'alpha',
-        to_agentId: 'beta',
+        fromAgentId: 'alpha',
+        toAgentId: 'beta',
       },
       '审查者 → beta',
     ],
@@ -236,8 +236,8 @@ describe('SystemEventCard', () => {
       {
         action: 'assign_role' as const,
         role: 'executor' as const,
-        from_agentId: 'alpha',
-        to_agentId: null,
+        fromAgentId: 'alpha',
+        toAgentId: null,
       },
       '执行者 → 未设置',
     ],

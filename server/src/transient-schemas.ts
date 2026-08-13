@@ -58,38 +58,38 @@ const providerSelfTestResult = strict({
   protocol: z.enum(['anthropic', 'openai']),
   model: z.string().nullable(),
   status: z.enum(['success', 'failed', 'skipped']),
-  latency_ms: nonnegative,
+  latencyMs: nonnegative,
   reply: z.string().optional(),
   error: strict({
     code: z.string(),
     message: z.string(),
-    http_status: z.number().int().optional(),
+    httpStatus: z.number().int().optional(),
   }).optional(),
 })
 export const providerSelfTestResponse = strict({ results: z.array(providerSelfTestResult) })
 export const agentSelfTestResponse = strict({
   ok: z.boolean(),
-  agent_comment: z.string().optional(),
+  agentComment: z.string().optional(),
   error: z.string().optional(),
-  duration_ms: nonnegative,
+  durationMs: nonnegative,
   taskId: z.string().optional(),
   sessionId: z.string().optional(),
 })
 const tokenUsage = {
-  input_tokens: nonnegative,
-  output_tokens: nonnegative,
-  cache_read_tokens: nonnegative,
-  cache_creation_tokens: nonnegative,
-  total_tokens: nonnegative,
-  cache_hit_rate: z.number().min(0).max(1).nullable(),
+  inputTokens: nonnegative,
+  outputTokens: nonnegative,
+  cacheReadTokens: nonnegative,
+  cacheCreationTokens: nonnegative,
+  totalTokens: nonnegative,
+  cacheHitRate: z.number().min(0).max(1).nullable(),
 }
 export const usageResponse = strict({
-  generated_at: z.number().int().nonnegative(),
-  duration_ms: z.number().int().nonnegative(),
+  generatedAt: z.number().int().nonnegative(),
+  durationMs: z.number().int().nonnegative(),
   since: z.string(),
   until: z.string(),
   timezone: z.string(),
-  ccusage_version: z.string(),
+  ccusageVersion: z.string(),
   sources: z.array(
     z.discriminatedUnion('status', [
       strict({
@@ -106,7 +106,7 @@ export const usageResponse = strict({
       }),
     ]),
   ),
-  task_usage: z.array(
+  taskUsage: z.array(
     strict({
       ...tokenUsage,
       taskId: z.string(),
@@ -114,15 +114,15 @@ export const usageResponse = strict({
       agentId: z.string(),
       agentDisplayName: z.string(),
       runtimeType: z.string(),
-      session_count: z.number().int().nonnegative(),
+      sessionCount: z.number().int().nonnegative(),
     }),
   ),
   attribution: strict({
     matchedSessions: z.number().int().nonnegative(),
     totalSessions: z.number().int().nonnegative(),
-    matched_tokens: nonnegative,
-    total_session_tokens: nonnegative,
-    session_token_coverage: z.number().min(0).max(1).nullable(),
+    matchedTokens: nonnegative,
+    totalSessionTokens: nonnegative,
+    sessionTokenCoverage: z.number().min(0).max(1).nullable(),
   }),
 })
 export const runtimeInfoResponse = strict({

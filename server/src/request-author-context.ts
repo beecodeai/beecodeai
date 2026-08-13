@@ -4,8 +4,8 @@ import { RpcError, type RpcHandler } from './rpc.js'
 import type { Author } from './task-events.js'
 
 type Context = {
-  server_url: string
-  daemon_url: string
+  serverUrl: string
+  daemonUrl: string
   sessionId: string
   agentId: string
   taskId: string
@@ -20,14 +20,14 @@ function parseContext(encoded: string): Context {
     throw new RpcError('InvalidParams', 'Invalid Session context')
   }
   const result = strict({
-    server_url: z.url(),
-    daemon_url: z.url(),
+    serverUrl: z.url(),
+    daemonUrl: z.url(),
     sessionId: z.string().min(1),
     agentId: z.string().min(1),
     taskId: z.string().min(1),
   }).safeParse(value)
   if (!result.success) throw new RpcError('InvalidParams', 'Invalid Session context')
-  for (const rawUrl of [result.data.server_url, result.data.daemon_url]) {
+  for (const rawUrl of [result.data.serverUrl, result.data.daemonUrl]) {
     const url = new URL(rawUrl)
     if (!['http:', 'https:'].includes(url.protocol) || url.search || url.hash)
       throw new RpcError('InvalidParams', 'Invalid Session context URL')

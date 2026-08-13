@@ -155,7 +155,7 @@ function responseBody(path: string): unknown {
           protocol: 'openai',
           model: 'model-a',
           status: 'success',
-          latency_ms: 12,
+          latencyMs: 12,
           reply: '收到',
         },
       ],
@@ -357,7 +357,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
           authorId: 'agent-route-test',
           authorType: 'agent',
           authorTaskId: 'task-route-test',
-          workflow_action: 'request-review',
+          workflowAction: 'request-review',
         },
       },
     },
@@ -670,7 +670,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
         path: '/api/task/link',
         body: {
           id: 'task-a',
-          related_taskId: 'task-b',
+          relatedTaskId: 'task-b',
           authorId: 'agent-route-test',
           authorType: 'agent',
           authorTaskId: 'task-route-test',
@@ -685,7 +685,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
         path: '/api/task/copy',
         body: {
           id: 'task-a',
-          target_repoId: 'repo-b',
+          targetRepoId: 'repo-b',
           authorId: 'agent-route-test',
           authorType: 'agent',
           authorTaskId: 'task-route-test',
@@ -1166,7 +1166,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     expect(result.status).toBe(0)
     expect(JSON.parse(readFileSync(join(dataDir, 'computer.json'), 'utf8'))).toMatchObject({
       computerId: 'computer-route-test',
-      server_url: 'https://center.test',
+      serverUrl: 'https://center.test',
       listenPort: 19628,
     })
     expect(server.requests).toEqual([])

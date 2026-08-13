@@ -15,9 +15,9 @@ export interface ProviderSelfTestResult {
   protocol: 'anthropic' | 'openai'
   model: string | null
   status: 'success' | 'failed' | 'skipped'
-  latency_ms: number
+  latencyMs: number
   reply?: string
-  error?: { code: string; message: string; http_status?: number }
+  error?: { code: string; message: string; httpStatus?: number }
 }
 
 export interface ProviderSelfTestResponse {

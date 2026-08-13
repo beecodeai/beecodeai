@@ -94,12 +94,12 @@ function fromApi(r: RepoResponse | RepoListResponse): RepoConfig {
     allowInitScript: r.allowInitScript,
     initSh: detail ? r.initSh : null,
     workdirCacheJson: detail ? r.workdirCacheJson : null,
-    initSource: detail ? (r.initSh === null ? 'repo_file' : 'database') : r.init_source,
+    initSource: detail ? (r.initSh === null ? 'repo_file' : 'database') : r.initSource,
     workdirCacheSource: detail
       ? r.workdirCacheJson === null
         ? 'repo_file'
         : 'database'
-      : r.workdir_cache_source,
+      : r.workdirCacheSource,
     credentialIds: r.credentialIds ?? [],
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,

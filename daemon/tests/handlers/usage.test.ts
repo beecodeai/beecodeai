@@ -9,20 +9,20 @@ const ctx: HandlerCtx = {
 }
 
 const emptyReport = {
-  generated_at: 123,
-  duration_ms: 10,
+  generatedAt: 123,
+  durationMs: 10,
   since: '2026-07-20',
   until: '2026-08-02',
   timezone: 'Asia/Shanghai',
-  ccusage_version: '20.0.19',
+  ccusageVersion: '20.0.19',
   sources: [],
-  task_usage: [],
+  taskUsage: [],
   attribution: {
     matchedSessions: 0,
     totalSessions: 0,
-    matched_tokens: 0,
-    total_session_tokens: 0,
-    session_token_coverage: null,
+    matchedTokens: 0,
+    totalSessionTokens: 0,
+    sessionTokenCoverage: null,
   },
 }
 
@@ -75,11 +75,11 @@ describe('usage/generate handler', () => {
 
     const first = handler(ctx, { days: 7 })
     const second = handler(ctx, { days: 7 })
-    resolveReport({ ...emptyReport, generated_at: 456 })
+    resolveReport({ ...emptyReport, generatedAt: 456 })
 
     await expect(Promise.all([first, second])).resolves.toEqual([
-      { ...emptyReport, generated_at: 456 },
-      { ...emptyReport, generated_at: 456 },
+      { ...emptyReport, generatedAt: 456 },
+      { ...emptyReport, generatedAt: 456 },
     ])
     expect(generateReport).toHaveBeenCalledTimes(1)
   })

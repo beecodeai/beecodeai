@@ -105,7 +105,7 @@ it('after every remote confirms, atomically removes Task records, unlinks relati
       .get(),
   ).toEqual({
     type: 'tasks_linked',
-    payload: JSON.stringify({ related_taskId: 'old', linked: false }),
+    payload: JSON.stringify({ relatedTaskId: 'old', linked: false }),
   })
   expect(existsSync(join(attachments, '20260813/x.txt'))).toBe(false)
 })

@@ -68,7 +68,7 @@ export function applyWorkflow(
   const eventId = append(db, {
     taskId,
     type: 'workflow_action',
-    payload: { workflow_action: action, old_stage: t.workflowStage, new_stage: rule.to, content },
+    payload: { workflowAction: action, oldStage: t.workflowStage, newStage: rule.to, content },
     author: a,
   })
   return eventId
@@ -149,13 +149,13 @@ const taskLifecycle =
     return task(get(db, 'tasks', p.id) as Record<string, unknown>)
   }
 const taskLink: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.string(), related_id: z.string() }), raw),
+  const p = parse(strict({ id: z.string(), relatedId: z.string() }), raw),
     db = sql(ctx)
-  for (const id of [p.id, p.related_id]) if (!get(db, 'tasks', id)) nf('task', id)
+  for (const id of [p.id, p.relatedId]) if (!get(db, 'tasks', id)) nf('task', id)
   db.transaction(() => {
     for (const [a, b] of [
-      [p.id, p.related_id],
-      [p.related_id, p.id],
+      [p.id, p.relatedId],
+      [p.relatedId, p.id],
     ] as Array<[string, string]>) {
       const t = get(db, 'tasks', a) as Record<string, unknown>
       const links = arr(t.relatedIds)
@@ -165,14 +165,14 @@ const taskLink: RpcHandler = async (ctx, raw) => {
         append(db, {
           taskId: a,
           type: 'tasks_linked',
-          payload: { related_taskId: b },
+          payload: { relatedTaskId: b },
           author: { type: 'system', id: null, taskId: null },
         })
       }
     }
   })()
   ctx.deps.coordinator.wakeTask(p.id)
-  ctx.deps.coordinator.wakeTask(p.related_id)
+  ctx.deps.coordinator.wakeTask(p.relatedId)
   return { linked: true }
 }
 const taskTrigger: RpcHandler = async (ctx, raw) => {

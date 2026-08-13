@@ -18,7 +18,7 @@ export async function registerComputer(
   const timeout = AbortSignal.timeout(timeoutMs)
   const combinedSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
   try {
-    response = await fetch(`${config.server_url}/api/daemon/computer/register`, {
+    response = await fetch(`${config.serverUrl}/api/daemon/computer/register`, {
       method: 'POST',
       redirect: 'manual',
       signal: combinedSignal,
@@ -26,7 +26,7 @@ export async function registerComputer(
       body: JSON.stringify({
         computerId: config.computerId,
         listenPort: config.listenPort,
-        ...(config.advertise_endpoint ? { advertise_endpoint: config.advertise_endpoint } : {}),
+        ...(config.advertiseEndpoint ? { advertiseEndpoint: config.advertiseEndpoint } : {}),
       }),
     })
   } catch (error) {

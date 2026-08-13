@@ -16,7 +16,7 @@ vi.mock('@/services/agent-client', () => ({
 import { AgentMemories } from '@/pages/agents/memories'
 
 const state = {
-  effective_context: { capacity_chars: 8000, used_chars: 26 },
+  effectiveContext: { capacityChars: 8000, usedChars: 26 },
   memories: [
     {
       id: 1,
@@ -31,7 +31,7 @@ const state = {
       deletedAt: null,
       status: 'active' as const,
       rank: 1,
-      content_chars: 26,
+      contentChars: 26,
     },
     {
       id: 2,
@@ -46,7 +46,7 @@ const state = {
       deletedAt: null,
       status: 'overflow' as const,
       rank: 2,
-      content_chars: 23,
+      contentChars: 23,
     },
     {
       id: 3,
@@ -61,7 +61,7 @@ const state = {
       deletedAt: 110,
       status: 'forgotten' as const,
       rank: null,
-      content_chars: 19,
+      contentChars: 19,
     },
   ],
 }
@@ -128,7 +128,7 @@ describe('AgentMemories', () => {
           ? { ...memory, status: 'active' as const, deletedAt: null, rank: 1 }
           : memory,
       ),
-      affected_memory_ids: [3],
+      affectedMemoryIds: [3],
     })
 
     renderPage()
@@ -152,7 +152,7 @@ describe('AgentMemories', () => {
     add.mockResolvedValue({
       ...state,
       memories: [added, ...state.memories],
-      affected_memory_ids: [4],
+      affectedMemoryIds: [4],
     })
 
     renderPage()
@@ -183,7 +183,7 @@ describe('AgentMemories', () => {
           ? { ...memory, status: 'forgotten' as const, deletedAt: 120, rank: null }
           : memory,
       ),
-      affected_memory_ids: [1],
+      affectedMemoryIds: [1],
     })
 
     renderPage()

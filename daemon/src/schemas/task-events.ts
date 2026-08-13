@@ -95,7 +95,7 @@ export interface CommentEvent {
   // 操作数
   content: string
   /** Web-only projection from explicit Markdown PR/MR links; never persisted. */
-  pull_request_links?: PullRequestLink[]
+  pullRequestLinks?: PullRequestLink[]
 }
 
 export interface TasksLinkedEvent {
@@ -107,7 +107,7 @@ export interface TasksLinkedEvent {
   authorTaskId: string | null
   createdAt: number
   // 操作数
-  related_taskId: string
+  relatedTaskId: string
 }
 
 export interface StageChangedEvent {
@@ -119,12 +119,12 @@ export interface StageChangedEvent {
   authorTaskId: string | null
   createdAt: number
   // 操作数（null 表示未设置阶段）
-  old_stage: string | null
-  new_stage: string | null
+  oldStage: string | null
+  newStage: string | null
   /** 阶段自动评论（合并自 stage auto_comment → comment 事件，避免拆分为两个事件） */
   content?: string
   /** Web-only projection present when this stage event has comment content. */
-  pull_request_links?: PullRequestLink[]
+  pullRequestLinks?: PullRequestLink[]
   /** 自动分配的 agent（合并自 mentioned_agentIds → agents_updated 事件，避免拆分为两个事件） */
   addAgents?: string[]
 }
@@ -133,16 +133,16 @@ export interface WorkflowActionEvent {
   id: number
   taskId: string
   type: 'workflow_action'
-  workflow_action: WorkflowAction
+  workflowAction: WorkflowAction
   authorId: string | null
   authorType: 'human' | 'agent' | 'system'
   authorTaskId: string | null
   createdAt: number
-  old_stage: WorkflowStage
-  new_stage: WorkflowStage
+  oldStage: WorkflowStage
+  newStage: WorkflowStage
   content: string
   /** Web-only projection from explicit Markdown PR/MR links; never persisted. */
-  pull_request_links?: PullRequestLink[]
+  pullRequestLinks?: PullRequestLink[]
 }
 
 export interface TaskTriggeredEvent {

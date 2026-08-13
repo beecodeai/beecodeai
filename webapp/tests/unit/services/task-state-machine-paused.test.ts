@@ -202,8 +202,8 @@ describe('task-state-machine: canonical changes 完整性', () => {
         {
           action: 'pause_agent',
           agentId: 'missing',
-          from_status: 'active',
-          to_status: 'paused',
+          fromStatus: 'active',
+          toStatus: 'paused',
         },
       ],
     }
@@ -230,8 +230,8 @@ describe('task-state-machine: canonical changes 完整性', () => {
         {
           action: 'resume_agent',
           agentId: 'missing',
-          from_status: 'paused',
-          to_status: 'active',
+          fromStatus: 'paused',
+          toStatus: 'active',
         },
       ],
     }
@@ -257,8 +257,8 @@ describe('task-state-machine: canonical changes 完整性', () => {
         {
           action: 'assign_role',
           role: 'executor',
-          from_agentId: 'wrong-agent',
-          to_agentId: 'beta',
+          fromAgentId: 'wrong-agent',
+          toAgentId: 'beta',
         },
       ],
     }
@@ -282,8 +282,8 @@ describe('task-state-machine: canonical changes 完整性', () => {
         {
           action: 'pause_agent',
           agentId: 'alpha',
-          from_status: 'active',
-          to_status: 'paused',
+          fromStatus: 'active',
+          toStatus: 'paused',
         },
       ],
     }
@@ -315,7 +315,7 @@ describe('task-state-machine: canonical changes 完整性', () => {
         id: 202,
         type: 'agents_updated',
         changes: [
-          { action: 'pause_agent', agentId: 'gamma', from_status: 'active', to_status: 'paused' },
+          { action: 'pause_agent', agentId: 'gamma', fromStatus: 'active', toStatus: 'paused' },
         ],
       },
       {
@@ -323,7 +323,7 @@ describe('task-state-machine: canonical changes 完整性', () => {
         id: 203,
         type: 'agents_updated',
         changes: [
-          { action: 'resume_agent', agentId: 'gamma', from_status: 'paused', to_status: 'active' },
+          { action: 'resume_agent', agentId: 'gamma', fromStatus: 'paused', toStatus: 'active' },
         ],
       },
       {
@@ -334,14 +334,14 @@ describe('task-state-machine: canonical changes 完整性', () => {
           {
             action: 'assign_role',
             role: 'executor',
-            from_agentId: 'alpha',
-            to_agentId: 'gamma',
+            fromAgentId: 'alpha',
+            toAgentId: 'gamma',
           },
           {
             action: 'assign_role',
             role: 'reviewer',
-            from_agentId: 'beta',
-            to_agentId: 'gamma',
+            fromAgentId: 'beta',
+            toAgentId: 'gamma',
           },
         ],
       },
@@ -349,7 +349,7 @@ describe('task-state-machine: canonical changes 完整性', () => {
         ...baseEvent,
         id: 205,
         type: 'agents_updated',
-        changes: [{ action: 'remove_agent', agentId: 'alpha', from_status: 'active' }],
+        changes: [{ action: 'remove_agent', agentId: 'alpha', fromStatus: 'active' }],
       },
     ]
 
@@ -378,8 +378,8 @@ describe('task-state-machine: canonical changes 完整性', () => {
         {
           action: 'assign_role',
           role: 'executor',
-          from_agentId: 'alpha',
-          to_agentId: 'beta',
+          fromAgentId: 'alpha',
+          toAgentId: 'beta',
         },
       ],
     }

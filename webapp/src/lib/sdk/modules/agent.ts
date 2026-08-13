@@ -13,9 +13,9 @@ import type { HttpClient } from '../http-transport.js'
 
 export interface SelfTestResult {
   ok: boolean
-  agent_comment?: string
+  agentComment?: string
   error?: string
-  duration_ms: number
+  durationMs: number
   /** taskId 在 comment 创建异常时可能缺失（前端按 Server 响应容错） */
   taskId?: string
   /** sessionId 在找不到活跃 session 时可能为 undefined */
@@ -25,7 +25,7 @@ export interface SelfTestResult {
 export interface MessageDeliveryTestResult {
   ok: boolean
   error?: string
-  duration_ms: number
+  durationMs: number
 }
 
 // ---------------------------------------------------------------------------
@@ -49,7 +49,7 @@ export class AgentModule {
     return this.#http.post('agent/create', { ...params })
   }
 
-  copy(params: { source_agentId: string; id: string; computerId: string }): Promise<AgentResponse> {
+  copy(params: { sourceAgentId: string; id: string; computerId: string }): Promise<AgentResponse> {
     return this.#http.post('agent/copy', { ...params })
   }
 

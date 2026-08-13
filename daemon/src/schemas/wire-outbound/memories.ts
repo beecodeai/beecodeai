@@ -16,19 +16,19 @@ export const AgentMemorySchema = z.object({
 export const AgentMemoryViewSchema = AgentMemorySchema.extend({
   status: z.enum(['active', 'overflow', 'forgotten']),
   rank: z.number().int().positive().nullable(),
-  content_chars: z.number().int().nonnegative(),
+  contentChars: z.number().int().nonnegative(),
 })
 
 export const AgentMemoryStateSchema = z.object({
-  effective_context: z.object({
-    capacity_chars: z.number().int().positive(),
-    used_chars: z.number().int().nonnegative(),
+  effectiveContext: z.object({
+    capacityChars: z.number().int().positive(),
+    usedChars: z.number().int().nonnegative(),
   }),
   memories: z.array(AgentMemoryViewSchema),
 })
 
 export const AgentMemoryMutationStateSchema = AgentMemoryStateSchema.extend({
-  affected_memory_ids: z.array(z.number().int().positive()),
+  affectedMemoryIds: z.array(z.number().int().positive()),
 })
 
 export type AgentMemoryOut = z.infer<typeof AgentMemorySchema>

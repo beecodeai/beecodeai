@@ -26,12 +26,12 @@ export type UsageCommandRunner = (
 ) => Promise<unknown>
 
 export interface TokenUsage {
-  input_tokens: number
-  output_tokens: number
-  cache_read_tokens: number
-  cache_creation_tokens: number
-  total_tokens: number
-  cache_hit_rate: number | null
+  inputTokens: number
+  outputTokens: number
+  cacheReadTokens: number
+  cacheCreationTokens: number
+  totalTokens: number
+  cacheHitRate: number | null
 }
 
 export interface UsageDailyRow extends TokenUsage {
@@ -58,24 +58,24 @@ export interface UsageTaskRow extends TokenUsage {
   agentId: string
   agentDisplayName: string
   runtimeType: string
-  session_count: number
+  sessionCount: number
 }
 
 export interface UsageReport {
-  generated_at: number
-  duration_ms: number
+  generatedAt: number
+  durationMs: number
   since: string
   until: string
   timezone: string
-  ccusage_version: string
+  ccusageVersion: string
   sources: UsageSourceReport[]
-  task_usage: UsageTaskRow[]
+  taskUsage: UsageTaskRow[]
   attribution: {
     matchedSessions: number
     totalSessions: number
-    matched_tokens: number
-    total_session_tokens: number
-    session_token_coverage: number | null
+    matchedTokens: number
+    totalSessionTokens: number
+    sessionTokenCoverage: number | null
   }
 }
 

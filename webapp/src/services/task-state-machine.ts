@@ -24,7 +24,7 @@ const eventHandlers: Record<string, EventHandler> = {
   task_created: handleTaskCreated,
   agents_updated: handleAgentsUpdated,
   stage_changed: handleStageChanged,
-  workflow_action: handleWorkflowAction,
+  workflowAction: handleWorkflowAction,
   task_closed: handleTaskClosed,
   task_reopened: handleTaskReopened,
   comment: handleComment,
@@ -91,11 +91,11 @@ function handleWorkflowAction(event: TaskEvent, task: TaskConfig): TaskConfig {
   const e = event as WorkflowActionEvent
   return {
     ...task,
-    workflowStage: e.new_stage,
+    workflowStage: e.newStage,
     privilegedMode:
-      e.workflow_action === 'enter-privileged'
+      e.workflowAction === 'enter-privileged'
         ? true
-        : e.workflow_action === 'exit-privileged' || e.new_stage === 'done'
+        : e.workflowAction === 'exit-privileged' || e.newStage === 'done'
           ? false
           : task.privilegedMode,
     updatedAt: e.createdAt,
@@ -229,14 +229,14 @@ function applyAgentChanges(
       agentIds.push(change.agentId)
     }
     if (change.action === 'pause_agent') {
-      if (change.from_status !== 'active' || change.to_status !== 'paused' || activeIndex === -1) {
+      if (change.fromStatus !== 'active' || change.toStatus !== 'paused' || activeIndex === -1) {
         throw new Error(`pause_agent target is not active: ${change.agentId}`)
       }
       agentIds.splice(activeIndex, 1)
       pausedAgentIds.push(change.agentId)
     }
     if (change.action === 'resume_agent') {
-      if (change.from_status !== 'paused' || change.to_status !== 'active' || pausedIndex === -1) {
+      if (change.fromStatus !== 'paused' || change.toStatus !== 'active' || pausedIndex === -1) {
         throw new Error(`resume_agent target is not paused: ${change.agentId}`)
       }
       pausedAgentIds.splice(pausedIndex, 1)
@@ -244,8 +244,8 @@ function applyAgentChanges(
     }
     if (change.action === 'remove_agent') {
       if (
-        (change.from_status === 'active' && activeIndex === -1) ||
-        (change.from_status === 'paused' && pausedIndex === -1)
+        (change.fromStatus === 'active' && activeIndex === -1) ||
+        (change.fromStatus === 'paused' && pausedIndex === -1)
       ) {
         throw new Error(`remove_agent target status mismatch: ${change.agentId}`)
       }
@@ -254,17 +254,17 @@ function applyAgentChanges(
     }
     if (change.action === 'assign_role') {
       const currentRoleAgentId = change.role === 'executor' ? executorAgentId : reviewerAgentId
-      if (currentRoleAgentId !== change.from_agentId) {
+      if (currentRoleAgentId !== change.fromAgentId) {
         throw new Error(`assign_role from_agentId mismatch: ${change.role}`)
       }
       if (
-        change.to_agentId !== null &&
-        ![...agentIds, ...pausedAgentIds].includes(change.to_agentId)
+        change.toAgentId !== null &&
+        ![...agentIds, ...pausedAgentIds].includes(change.toAgentId)
       ) {
         throw new Error(`assign_role target is not a member: ${change.role}`)
       }
-      if (change.role === 'executor') executorAgentId = change.to_agentId
-      else reviewerAgentId = change.to_agentId
+      if (change.role === 'executor') executorAgentId = change.toAgentId
+      else reviewerAgentId = change.toAgentId
     }
   }
 
@@ -302,8 +302,8 @@ function handleComment(event: TaskEvent, task: TaskConfig): TaskConfig {
 function handleTasksLinked(event: TaskEvent, task: TaskConfig): TaskConfig {
   const e = event as TasksLinkedEvent
   const relatedIds = [...task.relatedIds]
-  if (!relatedIds.includes(e.related_taskId)) {
-    relatedIds.push(e.related_taskId)
+  if (!relatedIds.includes(e.relatedTaskId)) {
+    relatedIds.push(e.relatedTaskId)
   }
   return {
     ...task,

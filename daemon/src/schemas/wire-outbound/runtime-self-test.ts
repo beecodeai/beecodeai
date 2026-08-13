@@ -11,7 +11,7 @@ const SelfTestErrorSchema = z
       'InvalidResponse',
     ]),
     message: z.string(),
-    http_status: z.number().int().optional(),
+    httpStatus: z.number().int().optional(),
   })
   .strict()
 
@@ -20,7 +20,7 @@ const SelfTestResultSchema = z
     protocol: z.enum(['anthropic', 'openai']),
     model: z.string().nullable(),
     status: z.enum(['success', 'failed', 'skipped']),
-    latency_ms: z.number().int().nonnegative(),
+    latencyMs: z.number().int().nonnegative(),
     reply: z.string().optional(),
     error: SelfTestErrorSchema.optional(),
   })

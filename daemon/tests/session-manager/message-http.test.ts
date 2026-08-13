@@ -51,7 +51,7 @@ function validContext(repoPath: string) {
       providerId: 'p1',
       runtimeType: 'claude',
       builtinModel: '',
-      message_delivery_script: null,
+      messageDeliveryScript: null,
       order: null,
       createdAt: 1,
       updatedAt: 2,
@@ -126,7 +126,7 @@ async function startProductionComposition(serverResponse: () => Response) {
     registry,
     getComputerConfig: () => ({
       computerId: 'c1',
-      server_url: 'https://server.example',
+      serverUrl: 'https://server.example',
       listenPort: 9628,
     }),
     materialize: vi.fn(),

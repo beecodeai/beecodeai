@@ -10,26 +10,26 @@ import {
 
 const valid = {
   computerId: 'computer-1',
-  server_url: 'https://server.example.com',
+  serverUrl: 'https://server.example.com',
   listenPort: 9690,
-  advertise_endpoint: 'http://computer.tailnet.ts.net:9690',
+  advertiseEndpoint: 'http://computer.tailnet.ts.net:9690',
 }
 
 describe('Computer config', () => {
   it('strictly parses and canonicalizes the approved fields', () => {
     expect(
-      ComputerConfigSchema.parse({ ...valid, server_url: 'https://server.example.com/' }),
+      ComputerConfigSchema.parse({ ...valid, serverUrl: 'https://server.example.com/' }),
     ).toEqual(valid)
     expect(() => ComputerConfigSchema.parse({ ...valid, extra: true })).toThrow()
     expect(() => ComputerConfigSchema.parse({ ...valid, listenPort: '9690' })).toThrow()
     expect(() =>
-      ComputerConfigSchema.parse({ ...valid, server_url: 'https://u:p@server.example.com' }),
+      ComputerConfigSchema.parse({ ...valid, serverUrl: 'https://u:p@server.example.com' }),
     ).toThrow()
     expect(() =>
-      ComputerConfigSchema.parse({ ...valid, server_url: 'https://server.example.com/path' }),
+      ComputerConfigSchema.parse({ ...valid, serverUrl: 'https://server.example.com/path' }),
     ).toThrow()
     expect(() =>
-      ComputerConfigSchema.parse({ ...valid, advertise_endpoint: 'computer:9690' }),
+      ComputerConfigSchema.parse({ ...valid, advertiseEndpoint: 'computer:9690' }),
     ).toThrow()
   })
 

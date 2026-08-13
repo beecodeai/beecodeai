@@ -130,7 +130,7 @@ export class Cleaner {
             appendEvent(this.db, {
               taskId: row.id,
               type: 'tasks_linked',
-              payload: { related_taskId: taskId, linked: false },
+              payload: { relatedTaskId: taskId, linked: false },
               author: { type: 'system', id: null, taskId: null },
               at,
             })

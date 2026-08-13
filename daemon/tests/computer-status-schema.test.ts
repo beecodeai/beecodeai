@@ -7,9 +7,9 @@ const configuration = z
     generation: z.number(),
     valid: z.boolean(),
     computerId: z.string().nullable(),
-    server_url: z.string().nullable(),
+    serverUrl: z.string().nullable(),
     listenPort: z.number().nullable(),
-    advertise_endpoint: z.string().nullable(),
+    advertiseEndpoint: z.string().nullable(),
     issues: z.array(z.string()),
   })
   .strict()
@@ -41,7 +41,7 @@ describe('computer control public status', () => {
       {
         generation: 2,
         valid: true,
-        config: { computerId: ' c ', server_url: 'https://s.test', listenPort: 9 },
+        config: { computerId: ' c ', serverUrl: 'https://s.test', listenPort: 9 },
       },
       {
         state: 'registered',
@@ -59,9 +59,9 @@ describe('computer control public status', () => {
       generation: 2,
       valid: true,
       computerId: ' c ',
-      server_url: 'https://s.test',
+      serverUrl: 'https://s.test',
       listenPort: 9,
-      advertise_endpoint: null,
+      advertiseEndpoint: null,
       issues: [],
     })
   })
@@ -84,9 +84,9 @@ describe('computer control public status', () => {
       generation: 3,
       valid: false,
       computerId: null,
-      server_url: null,
+      serverUrl: null,
       listenPort: null,
-      advertise_endpoint: null,
+      advertiseEndpoint: null,
       issues: ['watch died'],
     })
     expect(JSON.stringify(value)).not.toMatch(/version|capability|heartbeat|inventory/)

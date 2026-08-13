@@ -64,14 +64,14 @@ export function closeTaskAndChainRecurring(
     appendEvent(db, {
       taskId,
       type: 'tasks_linked',
-      payload: { related_taskId: nextId },
+      payload: { relatedTaskId: nextId },
       author: { type: 'system', id: null, taskId: null },
       at: at + 2,
     })
     appendEvent(db, {
       taskId: nextId,
       type: 'tasks_linked',
-      payload: { related_taskId: taskId },
+      payload: { relatedTaskId: taskId },
       author: { type: 'system', id: null, taskId: null },
       at: at + 3,
     })

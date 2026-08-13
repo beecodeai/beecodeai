@@ -30,7 +30,7 @@ describe('task store pull request projection', () => {
         authorType: 'agent',
         createdAt: 1,
         content: 'first',
-        pull_request_links: [selectedLink],
+        pullRequestLinks: [selectedLink],
       },
       {
         id: 2,
@@ -39,10 +39,10 @@ describe('task store pull request projection', () => {
         authorId: null,
         authorType: 'human',
         createdAt: 2,
-        old_stage: 'developing',
-        new_stage: 'reviewing',
+        oldStage: 'developing',
+        newStage: 'reviewing',
         content: 'second',
-        pull_request_links: [
+        pullRequestLinks: [
           { ...selectedLink, href: 'https://github.com/acme/app/pull/42#discussion' },
           { ...selectedLink, href: 'https://github.com/acme/app/pull/43', number: 43 },
         ],
@@ -129,7 +129,7 @@ describe('task store pull request projection', () => {
         authorType: 'agent',
         createdAt: 1,
         content: 'first',
-        pull_request_links: [
+        pullRequestLinks: [
           {
             ...selectedLink,
             state: 'closed',
@@ -161,7 +161,7 @@ describe('task store pull request projection', () => {
         authorType: 'agent',
         createdAt: 2,
         content: 'later daemon state',
-        pull_request_links: [
+        pullRequestLinks: [
           {
             ...selectedLink,
             state: 'merged',

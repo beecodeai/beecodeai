@@ -140,7 +140,7 @@ async function selfTest(port, agentId, timeoutMs) {
         ok: false,
         failure_reason: 'http_error',
         error: `HTTP ${res.status}: ${body.slice(0, 300)}`,
-        duration_ms: 0,
+        durationMs: 0,
       }
     }
     return res.json()
@@ -151,14 +151,14 @@ async function selfTest(port, agentId, timeoutMs) {
         ok: false,
         failure_reason: 'client_timeout',
         error: `Client timeout (${timeoutMs}ms)`,
-        duration_ms: timeoutMs,
+        durationMs: timeoutMs,
       }
     }
     return {
       ok: false,
       failure_reason: 'client_error',
       error: String(e.message || e),
-      duration_ms: 0,
+      durationMs: 0,
     }
   }
 }
@@ -350,7 +350,7 @@ async function main() {
         console.log(`--- [${runtime}] testing ${agentId} ---`)
         const start = Date.now()
         const result = await selfTest(daemonPort, agentId, opts.timeout)
-        const duration = result.duration_ms || Date.now() - start
+        const duration = result.durationMs || Date.now() - start
 
         console.log(`   ok=${result.ok} duration=${(duration / 1000).toFixed(1)}s`)
         console.log(
@@ -358,7 +358,7 @@ async function main() {
         )
         if (result.failure_reason) console.log(`   failure_reason: ${result.failure_reason}`)
         if (result.error) console.log(`   error: ${result.error}`)
-        if (result.agent_comment) console.log(`   comment: ${result.agent_comment}`)
+        if (result.agentComment) console.log(`   comment: ${result.agentComment}`)
 
         results.push(
           buildRuntimeAcceptanceResult({
@@ -386,7 +386,7 @@ async function main() {
       )
       for (const r of results) {
         const status = r.ok ? '✅' : '❌'
-        const dur = `${(r.duration_ms / 1000).toFixed(1)}s`
+        const dur = `${(r.durationMs / 1000).toFixed(1)}s`
         console.log(
           `| ${r.runtime.padEnd(10)} | ${r.agentId.padEnd(15)} | ${status} | ${r.comment_received ? 'yes' : 'no'} | ${r.clean_completion ? 'yes' : 'no'} | ${r.turn_result} | ${r.turn_terminal_seq ?? ''} | ${r.failure_reason} | ${dur.padEnd(5)} | ${r.error.slice(0, 50)} |`,
         )

@@ -34,7 +34,7 @@ function context(root: string, repoType: 'git' | 'local_path' = 'git') {
       providerId: 'p1',
       runtimeType: 'claude',
       builtinModel: '',
-      message_delivery_script: null,
+      messageDeliveryScript: null,
       order: null,
       createdAt: 1,
       updatedAt: 2,
@@ -111,7 +111,7 @@ async function start(root: string, response: object | Promise<never>, deadlineMs
     registry,
     getComputerConfig: () => ({
       computerId: 'c1',
-      server_url: 'https://server.example',
+      serverUrl: 'https://server.example',
       listenPort: 0,
     }),
     materialize: vi.fn(),

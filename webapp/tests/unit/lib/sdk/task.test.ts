@@ -8,14 +8,14 @@ describe('TaskModule.updateAgents', () => {
 
     await task.updateAgents({
       id: 'repo_1',
-      changes: [{ action: 'assign_role', role: 'executor', to_agentId: 'agent-a' }],
+      changes: [{ action: 'assign_role', role: 'executor', toAgentId: 'agent-a' }],
       authorId: 'boss',
       authorType: 'human',
     })
 
     expect(post).toHaveBeenCalledWith('task/updateAgents', {
       id: 'repo_1',
-      changes: [{ action: 'assign_role', role: 'executor', to_agentId: 'agent-a' }],
+      changes: [{ action: 'assign_role', role: 'executor', toAgentId: 'agent-a' }],
       authorId: 'boss',
       authorType: 'human',
     })

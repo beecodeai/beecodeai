@@ -14,7 +14,7 @@ async function server(handler: Parameters<typeof createServer>[0]) {
   if (!a || typeof a === 'string') throw new Error()
   return `http://127.0.0.1:${a.port}`
 }
-const config = { computerId: 'c-1', server_url: '', listenPort: 9690 } as const
+const config = { computerId: 'c-1', serverUrl: '', listenPort: 9690 } as const
 
 describe('registerComputer', () => {
   it('sends only the approved body and accepts strict success', async () => {
@@ -29,7 +29,7 @@ describe('registerComputer', () => {
       })
     })
     await expect(
-      registerComputer({ ...config, server_url: url }, AbortSignal.timeout(1000)),
+      registerComputer({ ...config, serverUrl: url }, AbortSignal.timeout(1000)),
     ).resolves.toEqual({ kind: 'success', computerId: 'c-1' })
     expect(seen).toEqual({
       url: '/api/daemon/computer/register',
@@ -44,14 +44,14 @@ describe('registerComputer', () => {
       res.end('{"code":"ComputerDeleted","message":"gone"}')
     })
     await expect(
-      registerComputer({ ...config, server_url: deleted }, AbortSignal.timeout(1000)),
+      registerComputer({ ...config, serverUrl: deleted }, AbortSignal.timeout(1000)),
     ).resolves.toMatchObject({ kind: 'deleted' })
     const unknown = await server((_req, res) => {
       res.statusCode = 404
       res.end('ComputerDeleted')
     })
     await expect(
-      registerComputer({ ...config, server_url: unknown }, AbortSignal.timeout(1000)),
+      registerComputer({ ...config, serverUrl: unknown }, AbortSignal.timeout(1000)),
     ).resolves.toMatchObject({ kind: 'blocked', status: 404 })
     const redirect = await server((_req, res) => {
       res.statusCode = 302
@@ -59,7 +59,7 @@ describe('registerComputer', () => {
       res.end()
     })
     await expect(
-      registerComputer({ ...config, server_url: redirect }, AbortSignal.timeout(1000)),
+      registerComputer({ ...config, serverUrl: redirect }, AbortSignal.timeout(1000)),
     ).resolves.toMatchObject({ kind: 'transient', status: 302 })
   })
   it('treats endpoint unreachable and malformed success correctly', async () => {
@@ -69,14 +69,14 @@ describe('registerComputer', () => {
       res.end('{"code":"EndpointUnreachable","message":"no route"}')
     })
     await expect(
-      registerComputer({ ...config, server_url: endpoint }, AbortSignal.timeout(1000)),
+      registerComputer({ ...config, serverUrl: endpoint }, AbortSignal.timeout(1000)),
     ).resolves.toMatchObject({ kind: 'transient', code: 'EndpointUnreachable' })
     const malformed = await server((_req, res) => {
       res.setHeader('content-type', 'application/json')
       res.end('{"ok":true,"computerId":"other"}')
     })
     await expect(
-      registerComputer({ ...config, server_url: malformed }, AbortSignal.timeout(1000)),
+      registerComputer({ ...config, serverUrl: malformed }, AbortSignal.timeout(1000)),
     ).resolves.toMatchObject({ kind: 'transient' })
   })
 })

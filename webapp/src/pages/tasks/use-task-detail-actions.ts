@@ -39,7 +39,7 @@ export function useTaskDetailActions(taskId: string | undefined) {
         taskId: taskId,
         content,
         authorType: 'human',
-        ...(workflowAction ? { workflow_action: workflowAction } : {}),
+        ...(workflowAction ? { workflowAction: workflowAction } : {}),
       })
       if (!result.ok) toast.error(result.error)
       return result.ok
@@ -58,7 +58,7 @@ export function useTaskDetailActions(taskId: string | undefined) {
         taskId: taskId,
         content: comment.content,
         authorType: 'human',
-        ...(workflowAction ? { workflow_action: workflowAction } : {}),
+        ...(workflowAction ? { workflowAction: workflowAction } : {}),
       })
       if (!result.ok) toast.error(result.error)
     },

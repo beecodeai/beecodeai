@@ -44,14 +44,14 @@ export type TaskRole = 'executor' | 'reviewer'
 
 export type AppliedTaskAgentChange =
   | { action: 'assign_agent'; agentId: string }
-  | { action: 'pause_agent'; agentId: string; from_status: 'active'; to_status: 'paused' }
-  | { action: 'resume_agent'; agentId: string; from_status: 'paused'; to_status: 'active' }
-  | { action: 'remove_agent'; agentId: string; from_status: 'active' | 'paused' }
+  | { action: 'pause_agent'; agentId: string; fromStatus: 'active'; toStatus: 'paused' }
+  | { action: 'resume_agent'; agentId: string; fromStatus: 'paused'; toStatus: 'active' }
+  | { action: 'remove_agent'; agentId: string; fromStatus: 'active' | 'paused' }
   | {
       action: 'assign_role'
       role: TaskRole
-      from_agentId: string | null
-      to_agentId: string | null
+      fromAgentId: string | null
+      toAgentId: string | null
     }
 
 export interface NewAgentsUpdatedEvent {
@@ -91,12 +91,12 @@ export interface StageChangedEvent {
   authorTaskId?: string | null
   createdAt: number
   // 操作数
-  old_stage: string | null
-  new_stage: string | null
+  oldStage: string | null
+  newStage: string | null
   /** 阶段自动评论（合并自 stage auto_comment → comment 事件） */
   content?: string
   /** Derived from explicit Markdown links by the daemon; never persisted locally. */
-  pull_request_links?: PullRequestLink[]
+  pullRequestLinks?: PullRequestLink[]
   /** 自动分配的 agent（合并自 mentioned_agentIds → agents_updated 事件） */
   addAgents?: string[]
 }
@@ -108,15 +108,15 @@ export interface WorkflowActionEvent {
   id: number
   taskId: string
   type: 'workflow_action'
-  workflow_action: WorkflowAction
+  workflowAction: WorkflowAction
   authorId: string | null
   authorType: 'human' | 'agent' | 'system'
   authorTaskId?: string | null
   createdAt: number
-  old_stage: WorkflowStage
-  new_stage: WorkflowStage
+  oldStage: WorkflowStage
+  newStage: WorkflowStage
   content: string
-  pull_request_links?: PullRequestLink[]
+  pullRequestLinks?: PullRequestLink[]
   optimisticStatus?: 'pending' | 'failed'
   optimisticKey?: string
 }
@@ -150,7 +150,7 @@ export interface CommentEvent {
   // 操作数
   content: string
   /** Derived from explicit Markdown links by the daemon; never persisted locally. */
-  pull_request_links?: PullRequestLink[]
+  pullRequestLinks?: PullRequestLink[]
   /** 乐观更新状态，undefined 表示已确认（服务端事件） */
   optimisticStatus?: 'pending' | 'failed'
   /** 乐观更新唯一标识，用于匹配服务端返回的真实事件 */
@@ -165,7 +165,7 @@ export interface TasksLinkedEvent {
   authorType: 'human' | 'agent' | 'system'
   createdAt: number
   // 操作数
-  related_taskId: string
+  relatedTaskId: string
 }
 
 export interface TaskTriggeredEvent {

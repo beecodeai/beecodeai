@@ -58,7 +58,7 @@ describe('task workflow', () => {
         executorAgentId: 'exec',
         reviewerAgentId: 'review',
       }),
-    ).toEqual({ old_stage: currentStage, new_stage: 'done' })
+    ).toEqual({ oldStage: currentStage, newStage: 'done' })
   })
 
   it('allows the active privileged executor to end a task', () => {
@@ -73,7 +73,7 @@ describe('task workflow', () => {
         task_status: 'open',
         active_agentIds: ['exec', 'review'],
       }),
-    ).toEqual({ old_stage: 'reviewing', new_stage: 'done' })
+    ).toEqual({ oldStage: 'reviewing', newStage: 'done' })
   })
 
   it.each(['exec', 'review'] as const)('rejects end from ordinary Agent %s', (authorId) => {
@@ -133,7 +133,7 @@ describe('task workflow', () => {
         executorAgentId: 'exec',
         reviewerAgentId: 'review',
       }),
-    ).toEqual({ old_stage: currentStage, new_stage: expectedStage })
+    ).toEqual({ oldStage: currentStage, newStage: expectedStage })
   })
 
   it.each([
@@ -151,7 +151,7 @@ describe('task workflow', () => {
         executorAgentId: 'exec',
         reviewerAgentId: 'review',
       }),
-    ).toEqual({ old_stage: currentStage, new_stage: expectedStage })
+    ).toEqual({ oldStage: currentStage, newStage: expectedStage })
   })
 
   it.each([
@@ -201,7 +201,7 @@ describe('task workflow', () => {
         task_status: 'open',
         active_agentIds: ['exec', 'review'],
       }),
-    ).toEqual({ old_stage: 'done', new_stage: 'discussing' })
+    ).toEqual({ oldStage: 'done', newStage: 'discussing' })
   })
 
   it('keeps rediscussing an accepted task as a Boss-only action', () => {
@@ -231,7 +231,7 @@ describe('task workflow', () => {
         executorAgentId: 'exec',
         reviewerAgentId: 'review',
       }),
-    ).toEqual({ old_stage: currentStage, new_stage: 'discussing' })
+    ).toEqual({ oldStage: currentStage, newStage: 'discussing' })
   })
 
   it('does not couple workflow actions to task open or closed status', () => {
@@ -243,7 +243,7 @@ describe('task workflow', () => {
         executorAgentId: 'exec',
         reviewerAgentId: 'review',
       }),
-    ).toEqual({ old_stage: 'developing', new_stage: 'reviewing' })
+    ).toEqual({ oldStage: 'developing', newStage: 'reviewing' })
   })
 
   it('allows one Agent holding both roles to resubmit acceptance', () => {
@@ -255,7 +255,7 @@ describe('task workflow', () => {
         executorAgentId: 'solo',
         reviewerAgentId: 'solo',
       }),
-    ).toEqual({ old_stage: 'acceptance', new_stage: 'acceptance' })
+    ).toEqual({ oldStage: 'acceptance', newStage: 'acceptance' })
   })
 
   it('rejects acceptance resubmission from an executor who is not the reviewer', () => {
@@ -279,7 +279,7 @@ describe('task workflow', () => {
         executorAgentId: 'solo',
         reviewerAgentId: 'solo',
       }),
-    ).toEqual({ old_stage: 'discussing', new_stage: 'proposed' })
+    ).toEqual({ oldStage: 'discussing', newStage: 'proposed' })
   })
 
   it.each([
@@ -331,7 +331,7 @@ describe('task workflow', () => {
         privilegedMode: action === 'exit-privileged',
         task_status: 'open',
       }),
-    ).toEqual({ old_stage: 'developing', new_stage: 'developing' })
+    ).toEqual({ oldStage: 'developing', newStage: 'developing' })
 
     expect(() =>
       planWorkflowAction({
@@ -358,7 +358,7 @@ describe('task workflow', () => {
         task_status: 'open',
         active_agentIds: ['exec', 'review'],
       }),
-    ).toEqual({ old_stage: 'proposed', new_stage: 'developing' })
+    ).toEqual({ oldStage: 'proposed', newStage: 'developing' })
   })
 
   it.each([

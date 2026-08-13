@@ -18,7 +18,7 @@ describe('ComputerControlPlane', () => {
     const path = join(dir, 'computer.json')
     await writeComputerConfigAtomic(path, {
       computerId: 'c1',
-      server_url: 'http://127.0.0.1:1',
+      serverUrl: 'http://127.0.0.1:1',
       listenPort: 19628,
     })
     const client = vi.fn(async () => ({ kind: 'success' as const, computerId: 'c1' }))
@@ -74,7 +74,7 @@ describe('ComputerControlPlane watcher recovery', () => {
     failures[0]?.(new Error('watch died'))
     await writeComputerConfigAtomic(path, {
       computerId: 'c1',
-      server_url: 'http://127.0.0.1:1',
+      serverUrl: 'http://127.0.0.1:1',
       listenPort: 9690,
     })
     expect(client).not.toHaveBeenCalled()

@@ -7,7 +7,7 @@ describe('computer health', () => {
   it('returns only matching current identity', async () => {
     const handler = createComputerHealthHandler(() => ({
       valid: true,
-      config: { computerId: 'c1', server_url: 'http://127.0.0.1:1', listenPort: 9690 },
+      config: { computerId: 'c1', serverUrl: 'http://127.0.0.1:1', listenPort: 9690 },
     }))
     await expect(handler(ctx, { computerId: 'c1' })).resolves.toEqual({
       ok: true,
@@ -24,7 +24,7 @@ describe('computer health', () => {
   it('compares the original identity bytes without trimming', async () => {
     const handler = createComputerHealthHandler(() => ({
       valid: true,
-      config: { computerId: ' c1 ', server_url: 'http://127.0.0.1:1', listenPort: 9690 },
+      config: { computerId: ' c1 ', serverUrl: 'http://127.0.0.1:1', listenPort: 9690 },
     }))
     await expect(handler(ctx, { computerId: ' c1 ' })).resolves.toEqual({
       ok: true,

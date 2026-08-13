@@ -251,7 +251,7 @@ describe('CommentRowSchema', () => {
       authorType: 'human',
       content: 'Hello world',
       createdAt: 1700000000000,
-      pull_request_links: [],
+      pullRequestLinks: [],
     })
     expect(result.success).toBe(true)
   })
@@ -265,7 +265,7 @@ describe('CommentRowSchema', () => {
       authorType: 'agent',
       content: 'Working on it',
       createdAt: 1700000000000,
-      pull_request_links: [],
+      pullRequestLinks: [],
     })
     expect(result.success).toBe(true)
   })
@@ -279,7 +279,7 @@ describe('CommentRowSchema', () => {
       authorType: 'system',
       content: 'PR merge audit',
       createdAt: 1700000000000,
-      pull_request_links: [],
+      pullRequestLinks: [],
     })
     expect(result.success).toBe(true)
   })
@@ -290,7 +290,7 @@ describe('CommentRowSchema', () => {
         taskId: 'repo1_1',
         authorType: 'human',
         content: '',
-        workflow_action: 'approve-proposal',
+        workflowAction: 'approve-proposal',
       }).success,
     ).toBe(true)
     expect(
@@ -321,7 +321,7 @@ describe('CommentRowSchema', () => {
       authorType: 'agent',
       content: '[PR](https://github.com/acme/app/pull/12)',
       createdAt: 1700000000000,
-      pull_request_links: [
+      pullRequestLinks: [
         {
           href: 'https://github.com/acme/app/pull/12',
           canonicalUrl: 'https://github.com/acme/app/pull/12',
@@ -333,7 +333,7 @@ describe('CommentRowSchema', () => {
       ],
     })
     expect(result.success).toBe(true)
-    expect(result.data?.pull_request_links).toEqual([
+    expect(result.data?.pullRequestLinks).toEqual([
       {
         href: 'https://github.com/acme/app/pull/12',
         canonicalUrl: 'https://github.com/acme/app/pull/12',
@@ -354,7 +354,7 @@ describe('CommentRowSchema', () => {
       authorType: 'agent',
       content: '[PR](https://github.com/acme/app/pull/12)',
       createdAt: 1700000000000,
-      pull_request_links: [
+      pullRequestLinks: [
         {
           href: 'https://github.com/acme/app/pull/12',
           canonicalUrl: 'https://github.com/acme/app/pull/12',
@@ -369,7 +369,7 @@ describe('CommentRowSchema', () => {
     })
 
     expect(result.success).toBe(true)
-    expect(result.data?.pull_request_links[0]).toMatchObject({
+    expect(result.data?.pullRequestLinks[0]).toMatchObject({
       state: 'merged',
       lastRefreshedAt: 1700000000100,
     })
@@ -397,13 +397,13 @@ describe('CommentRowSchema', () => {
     expect(
       CommentRowSchema.safeParse({
         ...base,
-        pull_request_links: [{ ...link, state: 'open' }],
+        pullRequestLinks: [{ ...link, state: 'open' }],
       }).success,
     ).toBe(false)
     expect(
       CommentRowSchema.safeParse({
         ...base,
-        pull_request_links: [{ ...link, lastRefreshedAt: 1700000000100 }],
+        pullRequestLinks: [{ ...link, lastRefreshedAt: 1700000000100 }],
       }).success,
     ).toBe(false)
   })

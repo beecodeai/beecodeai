@@ -64,7 +64,7 @@ try {
     join(dataDir, 'computer.json'),
     `${JSON.stringify({
       computerId: 'fresh-computer',
-      server_url: `http://127.0.0.1:${serverAddress.port}`,
+      serverUrl: `http://127.0.0.1:${serverAddress.port}`,
       listenPort: daemonPort,
     })}\n`,
     { mode: 0o600 },

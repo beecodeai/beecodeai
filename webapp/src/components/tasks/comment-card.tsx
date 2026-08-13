@@ -173,7 +173,7 @@ export const CommentCard = memo(function CommentCard({
                 enableImagePreview={true}
                 onMentionClick={onMentionClick}
                 onPreviewRequest={onPreviewRequest}
-                pullRequestLinks={comment.pull_request_links}
+                pullRequestLinks={comment.pullRequestLinks}
                 pullRequestStates={pullRequestStates}
                 onPullRequestClick={onPullRequestClick}
               />

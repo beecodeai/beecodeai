@@ -17,8 +17,8 @@ export function collectPullRequestProjections(
 ): PullRequestProjectionState {
   let next = current
   for (const event of events) {
-    if (!('pull_request_links' in event) || !event.pull_request_links) continue
-    for (const link of event.pull_request_links) {
+    if (!('pullRequestLinks' in event) || !event.pullRequestLinks) continue
+    for (const link of event.pullRequestLinks) {
       if (link.state === undefined || link.lastRefreshedAt === undefined) continue
       const key = pullRequestProjectionKey(link)
       if (next[key]?.lastRefreshedAt > link.lastRefreshedAt) continue

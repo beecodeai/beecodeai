@@ -13,7 +13,7 @@ afterEach(async () => {
 })
 
 function configuredComputer() {
-  return { computerId: 'c1', server_url: 'https://server.example', listenPort: 9628 }
+  return { computerId: 'c1', serverUrl: 'https://server.example', listenPort: 9628 }
 }
 
 function validContext(dir: string) {
@@ -27,7 +27,7 @@ function validContext(dir: string) {
       providerId: 'p1',
       runtimeType: 'claude',
       builtinModel: '',
-      message_delivery_script: null,
+      messageDeliveryScript: null,
       order: null,
       createdAt: 1,
       updatedAt: 2,
@@ -127,7 +127,7 @@ describe('Session composition restart boundary', () => {
       registry: new SessionRegistry({ idleTimeoutMs: 0 }),
       getComputerConfig: () => ({
         computerId: 'c1',
-        server_url: 'https://server.invalid',
+        serverUrl: 'https://server.invalid',
         listenPort: 9628,
       }),
       materialize: vi.fn(),
@@ -177,7 +177,7 @@ describe('Session composition restart boundary', () => {
         providerId: 'p1',
         runtimeType: 'claude',
         builtinModel: '',
-        message_delivery_script: null,
+        messageDeliveryScript: null,
         order: null,
         createdAt: 1,
         updatedAt: 2,
@@ -266,7 +266,7 @@ describe('Session composition restart boundary', () => {
       registry: new SessionRegistry({ idleTimeoutMs: 0 }),
       getComputerConfig: () => ({
         computerId: 'c1',
-        server_url: 'https://server.example',
+        serverUrl: 'https://server.example',
         listenPort: 9628,
       }),
       materialize: vi.fn(),

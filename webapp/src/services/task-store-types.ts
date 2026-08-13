@@ -139,7 +139,7 @@ export function fromApi(r: TaskResponse): TaskConfig {
     workflowStage: r.workflowStage,
     privilegedMode: r.privilegedMode ?? false,
     lastEventId: r.lastEventId ?? null,
-    parentId: r.parent_id ?? null,
+    parentId: r.parentId ?? null,
     relatedIds: r.relatedIds ?? [],
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,

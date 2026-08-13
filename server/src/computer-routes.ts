@@ -87,7 +87,7 @@ const computerRegister: RpcHandler = async (ctx, raw) => {
     strict({
       computerId: z.string(),
       listenPort: z.number().int().min(1).max(65535),
-      advertise_endpoint: z.string().optional(),
+      advertiseEndpoint: z.string().optional(),
     }),
     raw,
   )
@@ -101,7 +101,7 @@ const computerRegister: RpcHandler = async (ctx, raw) => {
     ? `http://[${peer}]:${p.listenPort}`
     : `http://${peer}:${p.listenPort}`
   const candidates = [
-    ...(p.advertise_endpoint ? [candidateEndpoint(p.advertise_endpoint)] : []),
+    ...(p.advertiseEndpoint ? [candidateEndpoint(p.advertiseEndpoint)] : []),
     peerUrl,
   ]
   let endpoint: string | undefined

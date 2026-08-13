@@ -52,7 +52,7 @@ describe('production Daemon Session composition', () => {
           const status = await fetch(`http://127.0.0.1:${daemonPort}/api/daemon/session/status`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ session_ids: [sessionId] }),
+            body: JSON.stringify({ sessionIds: [sessionId] }),
           })
           const body = (await status.json()) as {
             sessions: Array<{ lastStatus: string; runtimePresent: boolean }>
@@ -80,7 +80,7 @@ describe('production Daemon Session composition', () => {
     const { writeComputerConfigAtomic } = await import('../../src/computer/config')
     await writeComputerConfigAtomic(configPath, {
       computerId: 'c1',
-      server_url: `http://127.0.0.1:${address.port}`,
+      serverUrl: `http://127.0.0.1:${address.port}`,
       listenPort: 1,
     })
     const { Daemon } = await import('../../src/daemon')
@@ -106,7 +106,7 @@ describe('production Daemon Session composition', () => {
         const status = await fetch(`http://127.0.0.1:${daemonPort}/api/daemon/session/status`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ session_ids: ['s1'] }),
+          body: JSON.stringify({ sessionIds: ['s1'] }),
         })
         return (
           ((await status.json()) as { sessions: Array<{ lastStatus: string }> }).sessions[0]

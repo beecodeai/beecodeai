@@ -5,23 +5,23 @@ export type RequestedTaskAgentChange =
   | { action: 'pause_agent'; agentId: string }
   | { action: 'resume_agent'; agentId: string }
   | { action: 'remove_agent'; agentId: string }
-  | { action: 'assign_role'; role: TaskRole; to_agentId: string }
+  | { action: 'assign_role'; role: TaskRole; toAgentId: string }
 
 type RequestedMembershipChange = Exclude<
   RequestedTaskAgentChange,
-  { action: 'assign_role'; role: TaskRole; to_agentId: string }
+  { action: 'assign_role'; role: TaskRole; toAgentId: string }
 >
 
 export type AppliedTaskAgentChange =
   | { action: 'assign_agent'; agentId: string }
-  | { action: 'pause_agent'; agentId: string; from_status: 'active'; to_status: 'paused' }
-  | { action: 'resume_agent'; agentId: string; from_status: 'paused'; to_status: 'active' }
-  | { action: 'remove_agent'; agentId: string; from_status: 'active' | 'paused' }
+  | { action: 'pause_agent'; agentId: string; fromStatus: 'active'; toStatus: 'paused' }
+  | { action: 'resume_agent'; agentId: string; fromStatus: 'paused'; toStatus: 'active' }
+  | { action: 'remove_agent'; agentId: string; fromStatus: 'active' | 'paused' }
   | {
       action: 'assign_role'
       role: TaskRole
-      from_agentId: string | null
-      to_agentId: string | null
+      fromAgentId: string | null
+      toAgentId: string | null
     }
 
 export interface TaskAgentSnapshot {
@@ -154,11 +154,11 @@ export function planAgentChanges(
   }
 
   for (const [role, change] of roleChanges) {
-    if (!finalMembers.has(change.to_agentId)) {
+    if (!finalMembers.has(change.toAgentId)) {
       domainError('RoleTargetNotMember', `role "${role}" 的目标不是最终成员`)
     }
-    if (role === 'executor') executor = change.to_agentId
-    else reviewer = change.to_agentId
+    if (role === 'executor') executor = change.toAgentId
+    else reviewer = change.toAgentId
   }
 
   if (finalMembers.size === 0) {
@@ -190,8 +190,8 @@ export function planAgentChanges(
     .map((role) => ({
       action: 'assign_role',
       role,
-      from_agentId: role === 'executor' ? originalExecutor : originalReviewer,
-      to_agentId: roleTargets[role],
+      fromAgentId: role === 'executor' ? originalExecutor : originalReviewer,
+      toAgentId: roleTargets[role],
     }))
 
   const appliedMembership: AppliedTaskAgentChange[] = []
@@ -203,15 +203,15 @@ export function planAgentChanges(
         appliedMembership.push(change)
         break
       case 'pause_agent':
-        appliedMembership.push({ ...change, from_status: 'active', to_status: 'paused' })
+        appliedMembership.push({ ...change, fromStatus: 'active', toStatus: 'paused' })
         break
       case 'resume_agent':
-        appliedMembership.push({ ...change, from_status: 'paused', to_status: 'active' })
+        appliedMembership.push({ ...change, fromStatus: 'paused', toStatus: 'active' })
         break
       case 'remove_agent':
         appliedMembership.push({
           ...change,
-          from_status: wasActive ? 'active' : wasPaused ? 'paused' : 'active',
+          fromStatus: wasActive ? 'active' : wasPaused ? 'paused' : 'active',
         })
         break
     }

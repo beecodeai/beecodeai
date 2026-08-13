@@ -26,9 +26,9 @@ describe('computer config CLI primitive', () => {
       valid: true,
       config: {
         computerId: 'c1',
-        server_url: 'https://server.example.com',
+        serverUrl: 'https://server.example.com',
         listenPort: 9690,
-        advertise_endpoint: 'http://computer.test:9690',
+        advertiseEndpoint: 'http://computer.test:9690',
       },
     })
   })

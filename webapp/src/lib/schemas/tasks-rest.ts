@@ -17,7 +17,7 @@ export interface TaskResponse {
   workflowStage: import('../task-workflow.js').WorkflowStage
   privilegedMode?: boolean
   lastEventId: number | null
-  parent_id?: string | null
+  parentId?: string | null
   relatedIds?: string[]
   createdAt: number
   updatedAt: number

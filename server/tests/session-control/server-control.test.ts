@@ -195,7 +195,7 @@ describe('server session control', () => {
     const failed = await rpc('daemon/computer/register', {
       computerId: c,
       listenPort: port,
-      advertise_endpoint: 'not-a-url',
+      advertiseEndpoint: 'not-a-url',
     })
     expect(failed.response.status).toBe(400)
     expect(failed.body.code).toBe('InvalidParams')

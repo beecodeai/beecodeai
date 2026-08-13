@@ -170,8 +170,8 @@ export const SDKControlGetContextUsageResponseSchema = z.object({
     .optional(),
   apiUsage: z
     .object({
-      input_tokens: z.number(),
-      output_tokens: z.number(),
+      inputTokens: z.number(),
+      outputTokens: z.number(),
       cache_creation_input_tokens: z.number(),
       cache_read_input_tokens: z.number(),
     })

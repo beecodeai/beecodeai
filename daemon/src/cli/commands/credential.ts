@@ -45,7 +45,7 @@ const CREDENTIAL_LIST_COLUMNS = [
 /**
  * 详情输出。
  *
- * @param withEnvText — true 表示 get（含 envText），false 表示 list/create/update（env_configured）
+ * @param withEnvText — true 表示 get（含 envText），false 表示 list/create/update（envConfigured）
  */
 function formatCredentialDetail(result: Record<string, unknown>, withEnvText: boolean): void {
   const obj: Record<string, unknown> = { ...result }
@@ -62,7 +62,7 @@ function formatCredentialDetail(result: Record<string, unknown>, withEnvText: bo
     ['description', '描述'],
     ['instructions', '使用说明'],
   ]
-  fields.push(withEnvText ? ['envText', '环境变量'] : ['env_configured', '环境变量'])
+  fields.push(withEnvText ? ['envText', '环境变量'] : ['envConfigured', '环境变量'])
   fields.push(['files', '文件'])
   fields.push(['createdAt', '创建时间'])
   fields.push(['updatedAt', '更新时间'])

@@ -83,7 +83,7 @@ describe('useTaskDetailActions comment payloads', () => {
       taskId: 'task-1',
       content: '',
       authorType: 'human',
-      workflow_action: 'approve-proposal',
+      workflowAction: 'approve-proposal',
     })
   })
 
@@ -96,7 +96,7 @@ describe('useTaskDetailActions comment payloads', () => {
       taskId: 'task-1',
       content: mentionContent,
       authorType: 'human',
-      workflow_action: 'request-review',
+      workflowAction: 'request-review',
     })
   })
 
