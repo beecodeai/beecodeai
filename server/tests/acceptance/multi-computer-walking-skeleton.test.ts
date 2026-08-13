@@ -152,9 +152,9 @@ it('routes two Computers independently, survives restart, and cleans only after 
     (await rpc(`http://127.0.0.1:${next.port}`, 'runtime/listModels', { computerId: 'ca' })).body
       .items,
   ).toMatchObject([{ value: 'a' }])
-  expect(calls.some((call) => call.daemon === 'a' && call.path.endsWith('/runtime/listModels'))).toBe(
-    true,
-  )
+  expect(
+    calls.some((call) => call.daemon === 'a' && call.path.endsWith('/runtime/listModels')),
+  ).toBe(true)
   expect(deps(restarted).db.sqlite.prepare('SELECT COUNT(*) AS n FROM pullRequests').get()).toEqual(
     { n: 1 },
   )

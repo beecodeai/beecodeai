@@ -122,7 +122,12 @@ it('validates canonical relations then routes transient calls with exact bodies 
   const before = db.sqlite.serialize()
   const cases = [
     ['computer/status', { computerId: 'c1' }, '/api/daemon/computer/health', { computerId: 'c1' }],
-    ['runtime/listModels', { computerId: 'c1' }, '/api/daemon/runtime/listModels', { computerId: 'c1' }],
+    [
+      'runtime/listModels',
+      { computerId: 'c1' },
+      '/api/daemon/runtime/listModels',
+      { computerId: 'c1' },
+    ],
     [
       'session/interrupt',
       { sessionId: 's1' },
