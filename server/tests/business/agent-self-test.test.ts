@@ -79,7 +79,41 @@ it('orchestrates nonce, completed turn, single stop, terminal, ACK, cleanup and 
     },
   } as unknown as HandlerCtx
   const relay = vi.fn(
-    async (_deps, _sessionId, _lastSeq, _requestId, controller: AbortController) => {
+    async (
+      _deps,
+      sessionId: string,
+      _lastSeq,
+      _requestId,
+      controller: AbortController,
+      sendFrame: (value: unknown) => Promise<void>,
+    ) => {
+      const task = db
+        .prepare(
+          'SELECT taskId,description FROM sessions JOIN tasks ON tasks.id=sessions.taskId WHERE sessions.id=?',
+        )
+        .get(sessionId) as { taskId: string; description: string }
+      db.prepare(
+        "INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,payload) VALUES(?,'comment','a','agent',NULL,2,?)",
+      ).run(task.taskId, JSON.stringify({ content: task.description.split('nonce：')[1] }))
+      await sendFrame({
+        type: 'session-event',
+        event: {
+          type: 'turn-ended',
+          sessionId,
+          seq: 1,
+          fact: { type: 'turn-ended', outcome: 'completed' },
+        },
+      })
+      await new Promise<void>((resolve) => setTimeout(resolve, 150))
+      await sendFrame({
+        type: 'session-event',
+        event: {
+          type: 'session-terminal',
+          sessionId,
+          seq: 2,
+          fact: { type: 'session-terminal', reason: 'closed' },
+        },
+      })
       await new Promise<void>((resolve) =>
         controller.signal.addEventListener('abort', () => resolve(), { once: true }),
       )

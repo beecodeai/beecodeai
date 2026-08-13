@@ -115,7 +115,6 @@ export async function runAgentSelfTest(
   const started = Date.now(),
     deadline = started + timeoutMs
   let stopCount = 0,
-    cursor = 0,
     turnCompleted = false,
     terminalClosed = false,
     comment = false
@@ -141,20 +140,6 @@ export async function runAgentSelfTest(
     while (Date.now() < deadline && !(comment && turnCompleted)) {
       if (relayError) throw relayError
       comment = hasNonceComment(db, taskId, agentId, nonce)
-      const page = await ctx.deps.daemonClient.messages(
-        computer.daemonEndpoint,
-        sessionId,
-        cursor,
-        ctx.requestId,
-      )
-      for (const event of page.events) if (isTurnCompleted(event, sessionId)) turnCompleted = true
-      if (
-        !Number.isSafeInteger(page.nextCursor) ||
-        page.nextCursor < cursor ||
-        page.nextCursor > cursor + page.events.length
-      )
-        throw new RpcError('OutcomeUnknown', 'Agent self-test message cursor is invalid')
-      cursor = page.nextCursor
       if (!(comment && turnCompleted)) await sleep(100)
     }
     if (!(comment && turnCompleted))
@@ -170,21 +155,7 @@ export async function runAgentSelfTest(
     )
     while (Date.now() < deadline && !terminalClosed) {
       if (relayError) throw relayError
-      const page = await ctx.deps.daemonClient.messages(
-        computer.daemonEndpoint,
-        sessionId,
-        cursor,
-        ctx.requestId,
-      )
-      for (const event of page.events) if (isClosedTerminal(event, sessionId)) terminalClosed = true
-      if (
-        !Number.isSafeInteger(page.nextCursor) ||
-        page.nextCursor < cursor ||
-        page.nextCursor > cursor + page.events.length
-      )
-        throw new RpcError('OutcomeUnknown', 'Agent self-test message cursor is invalid')
-      cursor = page.nextCursor
-      if (!terminalClosed) await sleep(100)
+      await sleep(100)
     }
     if (!terminalClosed || stopCount !== 1)
       throw new RpcError('OutcomeUnknown', 'Agent self-test terminal outcome is unknown')
