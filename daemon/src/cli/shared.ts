@@ -5,7 +5,7 @@
 import { execSync } from 'node:child_process'
 
 import { DEPLOY_ENV, DEV_PORT, getEnvSuffixFor } from '../env-config'
-import { getSessionContext } from '../session-context'
+import { encodeSessionContext, getSessionContext } from '../session-context'
 
 const SERVICE_NAME = `beecodeai-daemon${getEnvSuffixFor(DEPLOY_ENV)}`
 const DEFAULT_PORT = DEV_PORT
@@ -139,10 +139,14 @@ async function endpointApiCall(
   baseUrl: string,
   method: string,
   params: Record<string, unknown>,
+  sessionContext?: string,
 ): Promise<unknown> {
   const response = await fetch(`${baseUrl}/api/${method}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(sessionContext ? { 'x-beecodeai-session-context': sessionContext } : {}),
+    },
     body: JSON.stringify(params),
   })
 
@@ -167,7 +171,9 @@ export function serverApiCall(
   method: string,
   params: Record<string, unknown> = {},
 ): Promise<unknown> {
-  return endpointApiCall(resolveServerBaseUrl(), method, params)
+  const context = getSessionContext()
+  if (!context) throw new Error('缺少 session context，无法调用 Server')
+  return endpointApiCall(resolveServerBaseUrl(), method, params, encodeSessionContext(context))
 }
 
 /** Call a Daemon-owned RPC. This transport never resolves or retries the Server endpoint. */

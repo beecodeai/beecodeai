@@ -140,6 +140,12 @@ function createProjectionEffects(
     onTurnEnded: (fact) => applyTurnEnded(entry, cleanup, fact),
     onTerminal: (fact) => applyTerminal(entry, cleanup, fact),
     onControlFact: (fact, seq) => {
+      entry.buffer.broadcast({
+        sessionId: entry.sessionId,
+        seq,
+        timestamp: Date.now(),
+        event: { kind: 'control_fact', data: fact },
+      })
       const identity = {
         sessionId: entry.sessionId,
         taskId: entry.taskId,

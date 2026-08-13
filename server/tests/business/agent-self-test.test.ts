@@ -22,9 +22,20 @@ it('orchestrates nonce, completed turn, single stop, terminal, ACK, cleanup and 
   db.exec(
     `INSERT INTO computers VALUES('c','C','http://daemon',NULL,1,1); INSERT INTO agents VALUES('a','c','A','',NULL,'claude','',NULL,1,1);`,
   )
+  let advertisedEventId: number | null = null
   const daemonClient = {
-    ensure: vi.fn(async () => ({ status: 'accepted', lastStatus: 'preparing' })),
+    ensure: vi.fn(async (_endpoint: string, { taskId }: { taskId: string }) => {
+      advertisedEventId = (
+        db.prepare('SELECT lastEventId FROM tasks WHERE id=?').get(taskId) as {
+          lastEventId: number | null
+        }
+      ).lastEventId
+      return { status: 'accepted', lastStatus: 'preparing' }
+    }),
     eventsAvailable: vi.fn(async () => ({ status: 'accepted' })),
+    status: vi.fn(async (_endpoint: string, sessionIds: string[]) => ({
+      sessions: [{ sessionId: sessionIds[0], lastStatus: 'idle' }],
+    })),
     stop: vi.fn(async () => ({ status: 'stopped' })),
     cleanup: vi.fn(async () => ({ status: 'cleaned' })),
   }
@@ -41,25 +52,35 @@ it('orchestrates nonce, completed turn, single stop, terminal, ACK, cleanup and 
       _deps,
       sessionId: string,
       _lastSeq,
-      _requestId,
+      requestId,
       controller: AbortController,
       sendFrame: (value: unknown) => Promise<void>,
     ) => {
+      await sendFrame({
+        type: 'subscribe-response',
+        requestId,
+        ok: true,
+        result: { status: 'idle' },
+      })
       const task = db
         .prepare(
           'SELECT taskId,description FROM sessions JOIN tasks ON tasks.id=sessions.taskId WHERE sessions.id=?',
         )
         .get(sessionId) as { taskId: string; description: string }
       db.prepare(
-        "INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,payload) VALUES(?,'comment','a','agent',NULL,2,?)",
-      ).run(task.taskId, JSON.stringify({ content: task.description.split('nonce：')[1] }))
+        "INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,payload) VALUES(?,'comment','a','agent',?,2,?)",
+      ).run(
+        task.taskId,
+        task.taskId,
+        JSON.stringify({ content: task.description.split('nonce：')[1] }),
+      )
       await sendFrame({
         type: 'session-event',
         event: {
           type: 'turn-ended',
           sessionId,
           seq: 1,
-          fact: { type: 'turn-ended', outcome: 'completed' },
+          data: { type: 'turn-ended', outcome: 'completed' },
         },
       })
       await new Promise<void>((resolve) => setTimeout(resolve, 150))
@@ -69,7 +90,7 @@ it('orchestrates nonce, completed turn, single stop, terminal, ACK, cleanup and 
           type: 'session-terminal',
           sessionId,
           seq: 2,
-          fact: { type: 'session-terminal', reason: 'closed' },
+          data: { type: 'session-terminal', reason: 'closed' },
         },
       })
       await new Promise<void>((resolve) =>
@@ -78,6 +99,10 @@ it('orchestrates nonce, completed turn, single stop, terminal, ACK, cleanup and 
     },
   )
   const result = await runAgentSelfTest(ctx, 'a', 2_000, relay)
+  expect(advertisedEventId).toEqual(expect.any(Number))
+  expect(result.sessionId).toMatch(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  )
   expect(result.ok).toBe(true)
   expect(daemonClient.stop).toHaveBeenCalledTimes(1)
   expect(daemonClient.cleanup).toHaveBeenCalledTimes(1)
@@ -108,6 +133,9 @@ it('preserves hidden records and lock when cleanup response is unknown', async (
       daemonClient: {
         ensure: vi.fn(async () => ({ status: 'accepted', lastStatus: 'preparing' })),
         eventsAvailable: vi.fn(async () => ({ status: 'accepted' })),
+        status: vi.fn(async (_endpoint: string, sessionIds: string[]) => ({
+          sessions: [{ sessionId: sessionIds[0], lastStatus: 'idle' }],
+        })),
         stop: vi.fn(async () => ({ status: 'stopped' })),
         cleanup,
       },
@@ -120,25 +148,35 @@ it('preserves hidden records and lock when cleanup response is unknown', async (
       _deps,
       sessionId: string,
       _lastSeq,
-      _requestId,
+      requestId,
       controller: AbortController,
       sendFrame: (value: unknown) => Promise<void>,
     ) => {
+      await sendFrame({
+        type: 'subscribe-response',
+        requestId,
+        ok: true,
+        result: { status: 'idle' },
+      })
       const task = db
         .prepare(
           'SELECT taskId,description FROM sessions JOIN tasks ON tasks.id=sessions.taskId WHERE sessions.id=?',
         )
         .get(sessionId) as { taskId: string; description: string }
       db.prepare(
-        "INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,payload) VALUES(?,'comment','a','agent',NULL,2,?)",
-      ).run(task.taskId, JSON.stringify({ content: task.description.split('nonce：')[1] }))
+        "INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,payload) VALUES(?,'comment','a','agent',?,2,?)",
+      ).run(
+        task.taskId,
+        task.taskId,
+        JSON.stringify({ content: task.description.split('nonce：')[1] }),
+      )
       await sendFrame({
         type: 'session-event',
         event: {
           type: 'turn-ended',
           sessionId,
           seq: 1,
-          fact: { type: 'turn-ended', outcome: 'completed' },
+          data: { type: 'turn-ended', outcome: 'completed' },
         },
       })
       await sendFrame({
@@ -147,7 +185,7 @@ it('preserves hidden records and lock when cleanup response is unknown', async (
           type: 'session-terminal',
           sessionId,
           seq: 2,
-          fact: { type: 'session-terminal', reason: 'closed' },
+          data: { type: 'session-terminal', reason: 'closed' },
         },
       })
       await new Promise<void>((resolve) =>
@@ -173,8 +211,12 @@ it('preserves hidden records and lock when cleanup response is unknown', async (
   expect(db.prepare('SELECT count(*) count FROM agentSelfTestLocks').get()).toEqual({ count: 1 })
 })
 
-it('fails closed and drains a relay reader error without cleanup replay', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'agent-self-test-relay-error-')),
+it.each([
+  'subscription-error',
+  'early-eof',
+  'reader-error',
+] as const)('fails closed and drains relay %s without cleanup replay', async (failure) => {
+  const root = mkdtempSync(join(tmpdir(), `agent-self-test-relay-${failure}-`)),
     database = openDatabase(join(root, 'db.sqlite')),
     db = database.sqlite
   cleanups.push(() => {
@@ -184,26 +226,48 @@ it('fails closed and drains a relay reader error without cleanup replay', async 
   db.exec(
     `INSERT INTO computers VALUES('c','C','http://daemon',NULL,1,1); INSERT INTO agents VALUES('a','c','A','',NULL,'claude','',NULL,1,1);`,
   )
-  const cleanup = vi.fn(async () => ({ status: 'cleaned' }))
+  const cleanup = vi.fn(async () => ({ status: 'cleaned' })),
+    eventsAvailable = vi.fn(async () => ({ status: 'accepted' }))
   const ctx = {
     requestId: 'r',
     deps: {
       db: database,
       daemonClient: {
         ensure: vi.fn(async () => ({ status: 'accepted', lastStatus: 'preparing' })),
-        eventsAvailable: vi.fn(async () => ({ status: 'accepted' })),
+        eventsAvailable,
+        status: vi.fn(async (_endpoint: string, sessionIds: string[]) => ({
+          sessions: [{ sessionId: sessionIds[0], lastStatus: 'idle' }],
+        })),
         cleanup,
       },
       statusProjector: { acknowledgedStatus: vi.fn(() => undefined) },
     },
   } as unknown as HandlerCtx
-  const relay = vi.fn(async () => {
-    throw new Error('invalid SSE sequence')
-  })
+  const relay = vi.fn(
+    async (
+      _deps,
+      _sessionId,
+      _lastSeq,
+      requestId: string,
+      _controller,
+      sendFrame: (value: unknown) => Promise<void>,
+    ) => {
+      if (failure === 'reader-error') throw new Error('invalid SSE sequence')
+      await sendFrame({
+        type: 'subscribe-response',
+        requestId,
+        ok: failure !== 'subscription-error',
+        ...(failure === 'subscription-error'
+          ? { error: { code: 'MessageStoreNotFound', message: 'Message store not found' } }
+          : { result: { status: 'idle' } }),
+      })
+    },
+  )
   await expect(runAgentSelfTest(ctx, 'a', 100, relay)).rejects.toMatchObject({
     code: 'OutcomeUnknown',
   })
   expect(cleanup).toHaveBeenCalledTimes(1)
+  if (failure === 'subscription-error') expect(eventsAvailable).not.toHaveBeenCalled()
   expect(
     db.prepare('SELECT count(*) count FROM tasks WHERE repoId=?').get(SYSTEM_TEST_REPO_ID),
   ).toEqual({ count: 0 })

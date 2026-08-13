@@ -97,6 +97,36 @@ describe('SessionServerClient', () => {
     ).resolves.toEqual(validContext)
   })
 
+  it('accepts canonical systemTest placement without user-owned assets', async () => {
+    const systemTestContext = {
+      ...validContext,
+      task: { ...validContext.task, repoId: '__system_test__', credentialIds: [] },
+      repo: {
+        ...validContext.repo,
+        id: '__system_test__',
+        repoType: 'systemTest',
+        computerId: null,
+        gitUrl: null,
+        branch: null,
+        localPath: null,
+        credentialIds: [],
+        initSh: null,
+      },
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => json(systemTestContext)),
+    )
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 'c1',
+    })
+
+    await expect(
+      client.getExecutionContext({ sessionId: 's1', taskId: 't1', agentId: 'a1' }),
+    ).resolves.toEqual(systemTestContext)
+  })
+
   it.each([
     [
       'relationship mismatch',

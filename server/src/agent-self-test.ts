@@ -3,6 +3,7 @@ import type Database from 'better-sqlite3'
 import { DaemonClientError } from './daemon-client.js'
 import type { HandlerCtx } from './rpc.js'
 import { RpcError } from './rpc.js'
+import { appendEvent } from './task-events.js'
 import { openRelay } from './ws-relay.js'
 
 export const SYSTEM_TEST_REPO_ID = '__beecodeai_system_test__'
@@ -11,7 +12,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 function isTurnCompleted(event: unknown, sessionId: string): boolean {
   if (!event || typeof event !== 'object') return false
   const e = event as Record<string, unknown>,
-    fact = e.fact
+    fact = e.data
   return (
     e.sessionId === sessionId &&
     Number.isSafeInteger(e.seq) &&
@@ -26,7 +27,7 @@ function isTurnCompleted(event: unknown, sessionId: string): boolean {
 function isClosedTerminal(event: unknown, sessionId: string): boolean {
   if (!event || typeof event !== 'object') return false
   const e = event as Record<string, unknown>,
-    fact = e.fact
+    fact = e.data
   return (
     e.sessionId === sessionId &&
     Number.isSafeInteger(e.seq) &&
@@ -45,7 +46,7 @@ function hasNonceComment(db: Database.Database, taskId: string, agentId: string,
     )
     .all(taskId, agentId) as Record<string, unknown>[]
   return rows.some((row) => {
-    if (row.authorId !== agentId || row.authorType !== 'agent' || row.authorTaskId !== null)
+    if (row.authorId !== agentId || row.authorType !== 'agent' || row.authorTaskId !== taskId)
       return false
     try {
       return (JSON.parse(String(row.payload)) as Record<string, unknown>).content === nonce
@@ -74,7 +75,7 @@ export async function runAgentSelfTest(
   if (!computer?.daemonEndpoint) throw new RpcError('ComputerOffline', 'Computer is offline')
   const nonce = randomUUID(),
     taskId = `selftest-task-${randomUUID()}`,
-    sessionId = `selftest-session-${randomUUID()}`,
+    sessionId = randomUUID(),
     at = Date.now()
   try {
     db.prepare('INSERT INTO agentSelfTestLocks(agentId,taskId,createdAt) VALUES(?,?,?)').run(
@@ -104,13 +105,13 @@ export async function runAgentSelfTest(
     db.prepare(
       "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(?,?,?,?,'active',?,?)",
     ).run(sessionId, taskId, agentId, agent.computerId, at, at)
-    db.prepare(
-      "INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,payload) VALUES(?, 'task_created',NULL,'system',NULL,?,?)",
-    ).run(
+    appendEvent(db, {
       taskId,
+      type: 'task_created',
+      payload: { title: 'Managed Agent self-test', repoId: SYSTEM_TEST_REPO_ID },
+      author: { type: 'system', id: null, taskId: null },
       at,
-      JSON.stringify({ title: 'Managed Agent self-test', repoId: SYSTEM_TEST_REPO_ID }),
-    )
+    })
   })()
   const started = Date.now(),
     deadline = started + timeoutMs
@@ -120,6 +121,8 @@ export async function runAgentSelfTest(
     comment = false
   const relayController = new AbortController()
   let relayDone: Promise<void> | undefined, relayError: unknown
+  let relaySubscribed = false,
+    relayEnded = false
   let cleanupAttempted = false
   try {
     await ctx.deps.daemonClient.ensure(
@@ -127,18 +130,58 @@ export async function runAgentSelfTest(
       { sessionId, taskId, agentId },
       ctx.requestId,
     )
+    while (Date.now() < deadline) {
+      const status = await ctx.deps.daemonClient.status(
+        computer.daemonEndpoint,
+        [sessionId],
+        ctx.requestId,
+      )
+      const observed = status.sessions[0]
+      if (observed?.sessionId === sessionId && observed.lastStatus !== 'preparing') break
+      await sleep(100)
+    }
+    const prepared = await ctx.deps.daemonClient.status(
+      computer.daemonEndpoint,
+      [sessionId],
+      ctx.requestId,
+    )
+    if (
+      prepared.sessions[0]?.sessionId !== sessionId ||
+      !['idle', 'turn_running'].includes(prepared.sessions[0].lastStatus)
+    )
+      throw new RpcError('OutcomeUnknown', 'Agent self-test Runtime preparation outcome is unknown')
     relayDone = relay(ctx.deps, sessionId, 0, ctx.requestId, relayController, async (frame) => {
-      if (!frame || typeof frame !== 'object') return
+      if (!frame || typeof frame !== 'object')
+        throw new RpcError('OutcomeUnknown', 'Agent self-test relay outcome is unknown')
       const value = frame as Record<string, unknown>
-      if (value.type !== 'session-event') return
+      if (value.type === 'subscribe-response') {
+        if (value.requestId !== ctx.requestId || value.ok !== true)
+          throw new RpcError('OutcomeUnknown', 'Agent self-test relay subscription is unknown')
+        relaySubscribed = true
+        return
+      }
+      if (value.type !== 'session-event' || !relaySubscribed)
+        throw new RpcError('OutcomeUnknown', 'Agent self-test relay outcome is unknown')
       if (isTurnCompleted(value.event, sessionId)) turnCompleted = true
       if (isClosedTerminal(value.event, sessionId)) terminalClosed = true
-    }).catch((error) => {
-      relayError = error
     })
+      .catch((error) => {
+        relayError = error
+      })
+      .finally(() => {
+        relayEnded = true
+      })
+    while (Date.now() < deadline && !relaySubscribed) {
+      if (relayError || relayEnded)
+        throw relayError ?? new RpcError('OutcomeUnknown', 'Agent self-test relay ended early')
+      await sleep(10)
+    }
+    if (!relaySubscribed)
+      throw new RpcError('OutcomeUnknown', 'Agent self-test relay subscription is unknown')
     await ctx.deps.daemonClient.eventsAvailable(computer.daemonEndpoint, sessionId, ctx.requestId)
     while (Date.now() < deadline && !(comment && turnCompleted)) {
-      if (relayError) throw relayError
+      if (relayError || relayEnded)
+        throw relayError ?? new RpcError('OutcomeUnknown', 'Agent self-test relay ended early')
       comment = hasNonceComment(db, taskId, agentId, nonce)
       if (!(comment && turnCompleted)) await sleep(100)
     }
@@ -154,7 +197,8 @@ export async function runAgentSelfTest(
       ctx.requestId,
     )
     while (Date.now() < deadline && !terminalClosed) {
-      if (relayError) throw relayError
+      if (relayError || relayEnded)
+        throw relayError ?? new RpcError('OutcomeUnknown', 'Agent self-test relay ended early')
       await sleep(100)
     }
     if (!terminalClosed || stopCount !== 1)
