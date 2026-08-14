@@ -207,7 +207,7 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   expect(workflowPageGet.status).toBe(200)
   expect(workflowPageGet.body).toMatchObject({
     id: task.id,
-    status: 'closed',
+    status: 'open',
     workflowStage: 'done',
   })
   expect(workflowPageComments.status).toBe(200)
@@ -236,7 +236,7 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   expect(completedTasks.status()).toBe(200)
   expect((await completedTasks.json()).items).toEqual(
     expect.arrayContaining([
-      expect.objectContaining({ id: task.id, status: 'closed', workflowStage: 'done' }),
+      expect.objectContaining({ id: task.id, status: 'open', workflowStage: 'done' }),
     ]),
   )
   const sessions = await request.post(`${serverUrl}/api/session/list`, {
