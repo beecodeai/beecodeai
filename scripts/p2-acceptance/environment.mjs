@@ -244,8 +244,11 @@ export async function startEnvironment({ build = true } = {}) {
   const cgroup = await createAcceptanceCgroup(root.split('/').at(-1).replace(/[^a-zA-Z0-9_-]/g, '-'))
   const children = []
   let browser
-  try {
-    const server = startCaptured(join(serverRoot, 'dist/index.js'), {
+  let serverGeneration = 0
+  let server
+  const startServer = async () => {
+    serverGeneration += 1
+    const child = startCaptured(join(serverRoot, 'dist/index.js'), {
       cwd: serverRoot,
       env: {
         BEECODEAI_SERVER_ENV: 'acceptance',
@@ -260,31 +263,42 @@ export async function startEnvironment({ build = true } = {}) {
         BEECODEAI_SERVER_CLEANER_INTERVAL_MS: '100',
         BEECODEAI_SERVER_TASK_TTL_MS: '500',
       },
-      logPath: join(root, 'logs', 'server.log'),
+      logPath: join(root, 'logs', `server-${serverGeneration}.log`),
     })
-    children.push(server)
+    children.push(child)
     await waitUntil('Server readiness', async () => {
       const { body } = await rpc('server/health')
       if (body.ready !== true) throw new Error('not ready')
     })
+    return child
+  }
+  try {
+    server = await startServer()
     const { body: computer } = await rpc('computer/create', { displayName: 'ST6 acceptance computer' })
     await writeFile(join(root, 'daemon', 'daemon-config.json'), `${JSON.stringify({ computerId: computer.computerId, serverUrl })}\n`, { mode: 0o600, flag: 'wx' })
-    const daemon = startCaptured(join(daemonRoot, 'dist/index.js'), {
-      cwd: daemonRoot,
-      env: {
-        BEECODEAI_ENV: 'v6',
-        BEECODEAI_DIR: join(root, 'daemon'),
-        HOME: join(root, 'home'),
-        HOST: '127.0.0.1',
-        GH_CONFIG_DIR:
-          process.env.GH_CONFIG_DIR ?? join(process.env.HOME ?? '', '.config', 'gh'),
-        GIT_CONFIG_GLOBAL:
-          process.env.GIT_CONFIG_GLOBAL ?? join(process.env.HOME ?? '', '.gitconfig'),
-      },
-      logPath: join(root, 'logs', 'daemon.log'),
-      cgroupProcs: cgroup.daemonProcs,
-    })
-    children.push(daemon)
+    let daemonGeneration = 0
+    let daemon
+    const startDaemon = () => {
+      daemonGeneration += 1
+      const child = startCaptured(join(daemonRoot, 'dist/index.js'), {
+        cwd: daemonRoot,
+        env: {
+          BEECODEAI_ENV: 'v6',
+          BEECODEAI_DIR: join(root, 'daemon'),
+          HOME: join(root, 'home'),
+          HOST: '127.0.0.1',
+          GH_CONFIG_DIR:
+            process.env.GH_CONFIG_DIR ?? join(process.env.HOME ?? '', '.config', 'gh'),
+          GIT_CONFIG_GLOBAL:
+            process.env.GIT_CONFIG_GLOBAL ?? join(process.env.HOME ?? '', '.gitconfig'),
+        },
+        logPath: join(root, 'logs', `daemon-${daemonGeneration}.log`),
+        cgroupProcs: cgroup.daemonProcs,
+      })
+      children.push(child)
+      return child
+    }
+    daemon = startDaemon()
     await waitUntil('Daemon online', async () => {
       const { body } = await rpc('computer/status', { computerId: computer.computerId })
       if (body.ok !== true) throw new Error('offline')
@@ -327,6 +341,34 @@ export async function startEnvironment({ build = true } = {}) {
       async stopDaemon() {
         await stopChildProcessGroup(daemon)
         await flushLog(daemon)
+      },
+      async startDaemon() {
+        daemon = startDaemon()
+        await waitUntil('Daemon online after restart', async () => {
+          const { body } = await rpc('computer/status', { computerId: computer.computerId })
+          if (body.ok !== true) throw new Error('offline')
+        })
+        return daemon
+      },
+      async restartDaemon() {
+        await this.stopDaemon()
+        return this.startDaemon()
+      },
+      async stopServer() {
+        await stopChildProcessGroup(server)
+        await flushLog(server)
+      },
+      async startServer() {
+        server = await startServer()
+        await waitUntil('Daemon reconnect after Server restart', async () => {
+          const { body } = await rpc('computer/status', { computerId: computer.computerId })
+          if (body.ok !== true) throw new Error('offline')
+        })
+        return server
+      },
+      async restartServer() {
+        await this.stopServer()
+        return this.startServer()
       },
       async cleanup() {
         await browser?.close()

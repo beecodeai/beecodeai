@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { Cleaner } from '../../src/cleaner.js'
 import { DaemonClient } from '../../src/daemon-client.js'
 import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
@@ -60,6 +60,7 @@ beforeEach(async () => {
   writeFileSync(join(attachments, '20260813/x.txt'), 'x')
 })
 afterEach(async () => {
+  vi.restoreAllMocks()
   await new Promise<void>((r) => daemonA.close(() => r()))
   await new Promise<void>((r) => daemonB.close(() => r()))
   db.close()
@@ -74,8 +75,16 @@ function cleaner() {
 }
 
 it('keeps all central records and bytes when any remote cleanup fails', async () => {
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
   await cleaner().tick()
   expect(calls).toEqual([`a:/api/daemon/session/cleanup:sa`, `b:/api/daemon/session/cleanup:sb`])
+  expect(errors).toHaveBeenCalledTimes(1)
+  expect(JSON.parse(String(errors.mock.calls[0]?.[0]))).toMatchObject({
+    component: 'cleaner',
+    phase: 'remote',
+    code: 'DaemonRpcError',
+    message: 'offline',
+  })
   expect(db.sqlite.prepare("SELECT COUNT(*) AS n FROM tasks WHERE id='old'").get()).toEqual({
     n: 1,
   })
