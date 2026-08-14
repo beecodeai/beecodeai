@@ -13,6 +13,7 @@ import {
   createFixture,
   buildAnthropicReply,
   parseDriverArguments,
+  parseLocalAcceptanceReady,
   sha256Hex,
 } from './st9-real-device-ui.mjs'
 
@@ -64,40 +65,26 @@ test('closeAndroidDevice completes or fails on a bounded deadline', async () => 
   )
 })
 
-test('parseDriverArguments reads the three required driver inputs without LAN policy', () => {
+test('parseLocalAcceptanceReady and driver arguments consume the runner marker', () => {
+  const marker = 'LOCAL_ACCEPTANCE_READY {"serverUrl":"http://192.0.2.10:24567","daemonUrl":"http://127.0.0.1:24568","webappUrl":"http://192.0.2.10:24569","serverPort":24567,"daemonPort":24568,"webappPort":24569,"dataRoot":"/tmp/st9"}'
+  assert.deepEqual(parseLocalAcceptanceReady(marker), {
+    serverUrl: 'http://192.0.2.10:24567',
+    webappUrl: 'http://192.0.2.10:24569',
+  })
   assert.deepEqual(
-    parseDriverArguments([
-      '--device',
-      'serial-1',
-      '--server-url',
-      'http://192.0.2.10:9630',
-      '--output-dir',
-      '/tmp/st9-output',
-    ]),
+    parseDriverArguments(['--device', 'serial-1', '--ready-marker', marker, '--output-dir', '/tmp/st9-output']),
     {
       device: 'serial-1',
-      serverUrl: 'http://192.0.2.10:9630',
+      serverUrl: 'http://192.0.2.10:24567',
+      webappUrl: 'http://192.0.2.10:24569',
       outputDir: '/tmp/st9-output',
     },
-  )
-  assert.equal(
-    parseDriverArguments([
-      '--device',
-      'serial-1',
-      '--server-url',
-      'http://localhost:9630',
-      '--output-dir',
-      'relative',
-    ]).serverUrl,
-    'http://localhost:9630',
   )
   for (const argv of [
     [],
     ['--device', 'serial-1'],
-    ['--device', 'serial-1', '--server-url', 'http://lan:9630', '--output-dir', '/tmp/x', '--extra', 'x'],
-  ]) {
-    assert.throws(() => parseDriverArguments(argv))
-  }
+    ['--device', 'serial-1', '--server-url', 'http://lan:9630', '--output-dir', '/tmp/x'],
+  ]) assert.throws(() => parseDriverArguments(argv))
 })
 
 test('visible navigation matrix covers every parent route through semantic controls', () => {

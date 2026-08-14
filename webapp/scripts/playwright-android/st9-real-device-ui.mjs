@@ -13,23 +13,34 @@ function requiredOption(values, name) {
   return value
 }
 
+export function parseLocalAcceptanceReady(marker) {
+  const prefix = 'LOCAL_ACCEPTANCE_READY '
+  if (!marker.startsWith(prefix)) throw new Error('Expected LOCAL_ACCEPTANCE_READY marker')
+  const value = JSON.parse(marker.slice(prefix.length))
+  if (typeof value.serverUrl !== 'string' || typeof value.webappUrl !== 'string') {
+    throw new Error('LOCAL_ACCEPTANCE_READY marker is incomplete')
+  }
+  return { serverUrl: value.serverUrl, webappUrl: value.webappUrl }
+}
+
 export function parseDriverArguments(argv) {
   const values = new Map()
   for (let index = 0; index < argv.length; index += 2) {
     const name = argv[index]
     const value = argv[index + 1]
-    if (!['--device', '--server-url', '--output-dir'].includes(name) || !value || values.has(name)) {
-      throw new Error('Expected one value for --device, --server-url, and --output-dir')
+    if (!['--device', '--ready-marker', '--output-dir'].includes(name) || !value || values.has(name)) {
+      throw new Error('Expected one value for --device, --ready-marker, and --output-dir')
     }
     values.set(name, value)
   }
   if (values.size !== 3 || argv.length !== 6) {
-    throw new Error('Expected only --device, --server-url, and --output-dir')
+    throw new Error('Expected only --device, --ready-marker, and --output-dir')
   }
   const outputDir = requiredOption(values, '--output-dir')
+  const ready = parseLocalAcceptanceReady(requiredOption(values, '--ready-marker'))
   return {
     device: requiredOption(values, '--device'),
-    serverUrl: requiredOption(values, '--server-url'),
+    ...ready,
     outputDir: resolve(outputDir),
   }
 }
