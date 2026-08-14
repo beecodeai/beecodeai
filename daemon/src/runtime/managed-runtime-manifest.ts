@@ -6,15 +6,82 @@
  * ManagedRuntimeType at their respective process boundaries.
  */
 export const MANAGED_RUNTIME_MANIFEST = {
-  claude: { name: 'Claude Code', supportsBuiltinModels: false },
-  codex: { name: 'Codex', supportsBuiltinModels: false },
-  opencode: { name: 'OpenCode', supportsBuiltinModels: false },
-  codebuddy: { name: 'CodeBuddy', supportsBuiltinModels: true },
-  goose: { name: 'Goose', supportsBuiltinModels: false },
-  mimocode: { name: 'MiMo Code', supportsBuiltinModels: false },
-  qwencode: { name: 'Qwen Code', supportsBuiltinModels: false },
-  kimicode: { name: 'Kimi Code', supportsBuiltinModels: false },
-  pi: { name: 'Pi', supportsBuiltinModels: false },
+  claude: {
+    name: 'Claude Code',
+    supportsBuiltinModels: false,
+    acceptance: {
+      probe: { kind: 'package', packageName: '@anthropic-ai/claude-agent-sdk' },
+      providerProfile: 'anthropic',
+    },
+  },
+  codex: {
+    name: 'Codex',
+    supportsBuiltinModels: false,
+    acceptance: {
+      probe: { kind: 'executable', command: 'codex' },
+      providerProfile: 'openaiResponses',
+    },
+  },
+  opencode: {
+    name: 'OpenCode',
+    supportsBuiltinModels: false,
+    acceptance: {
+      probe: { kind: 'executable', command: 'opencode' },
+      providerProfile: 'openai',
+    },
+  },
+  codebuddy: {
+    name: 'CodeBuddy',
+    supportsBuiltinModels: true,
+    acceptance: {
+      probe: { kind: 'package', packageName: '@tencent-ai/agent-sdk' },
+      providerProfile: 'openai',
+    },
+  },
+  goose: {
+    name: 'Goose',
+    supportsBuiltinModels: false,
+    acceptance: {
+      probe: { kind: 'executable', command: 'goose' },
+      providerProfile: 'anthropic',
+    },
+  },
+  mimocode: {
+    name: 'MiMo Code',
+    supportsBuiltinModels: false,
+    acceptance: {
+      probe: { kind: 'executable', command: 'mimo' },
+      providerProfile: 'openai',
+    },
+  },
+  qwencode: {
+    name: 'Qwen Code',
+    supportsBuiltinModels: false,
+    acceptance: {
+      probe: { kind: 'package', packageName: '@qwen-code/sdk' },
+      providerProfile: 'anthropic',
+    },
+  },
+  kimicode: {
+    name: 'Kimi Code',
+    supportsBuiltinModels: false,
+    acceptance: {
+      probe: { kind: 'package', packageName: '@botiverse/kimi-code-sdk' },
+      providerProfile: 'anthropic',
+    },
+  },
+  pi: {
+    name: 'Pi',
+    supportsBuiltinModels: false,
+    acceptance: {
+      probe: {
+        kind: 'packageExecutable',
+        packageName: '@earendil-works/pi-coding-agent',
+        relativeExecutable: 'dist/cli.js',
+      },
+      providerProfile: 'openai',
+    },
+  },
 } as const
 
 export type ManagedRuntimeType = keyof typeof MANAGED_RUNTIME_MANIFEST

@@ -1,0 +1,56 @@
+import { describe, expect, it } from 'vitest'
+import { MANAGED_RUNTIME_TYPES } from '../../../src/runtime/managed-runtime-manifest'
+import {
+  ACCEPTANCE_SECRET_NAMES,
+  parseAcceptanceEnv,
+  runtimePreflightPlan,
+  validateEnvFileMode,
+} from './preflight.mjs'
+
+describe('production acceptance preflight', () => {
+  it('derives every runtime probe and credential from the canonical manifest', () => {
+    const plan = runtimePreflightPlan()
+
+    expect(plan.map(({ runtimeType }) => runtimeType)).toEqual(MANAGED_RUNTIME_TYPES)
+    expect(plan.find(({ runtimeType }) => runtimeType === 'pi')).toMatchObject({
+      probe: {
+        kind: 'packageExecutable',
+        packageName: '@earendil-works/pi-coding-agent',
+        relativeExecutable: 'dist/cli.js',
+      },
+      secretName: 'ACCEPTANCE_OPENAI_API_KEY',
+    })
+    expect(new Set(plan.map(({ secretName }) => secretName))).toEqual(
+      new Set(ACCEPTANCE_SECRET_NAMES),
+    )
+  })
+
+  it('accepts exactly the three non-empty acceptance secrets without exposing values', () => {
+    const secrets = parseAcceptanceEnv(
+      [
+        'ACCEPTANCE_ANTHROPIC_API_KEY=anthropic-canary',
+        'ACCEPTANCE_OPENAI_API_KEY=openai-canary',
+        'ACCEPTANCE_OPENAI_RESPONSE_API_KEY=response-canary',
+      ].join('\n'),
+    )
+
+    expect(Object.keys(secrets)).toEqual(ACCEPTANCE_SECRET_NAMES)
+    expect(JSON.stringify({ present: Object.keys(secrets) })).not.toContain('canary')
+  })
+
+  it.each([
+    'ACCEPTANCE_ANTHROPIC_API_KEY=a\nACCEPTANCE_OPENAI_API_KEY=b',
+    'ACCEPTANCE_ANTHROPIC_API_KEY=a\nACCEPTANCE_OPENAI_API_KEY=b\nACCEPTANCE_OPENAI_RESPONSE_API_KEY=',
+    'ACCEPTANCE_ANTHROPIC_API_KEY=a\nACCEPTANCE_OPENAI_API_KEY=b\nACCEPTANCE_OPENAI_RESPONSE_API_KEY=c\nEXTRA=x',
+    'ACCEPTANCE_ANTHROPIC_API_KEY=a\nACCEPTANCE_ANTHROPIC_API_KEY=b\nACCEPTANCE_OPENAI_API_KEY=c\nACCEPTANCE_OPENAI_RESPONSE_API_KEY=d',
+  ])('fails closed for an invalid secret envelope', (content) => {
+    expect(() => parseAcceptanceEnv(content)).toThrow()
+  })
+
+  it('requires an env file with no group or other permissions', () => {
+    expect(() => validateEnvFileMode(0o100600)).not.toThrow()
+    expect(() => validateEnvFileMode(0o100400)).not.toThrow()
+    expect(() => validateEnvFileMode(0o100640)).toThrow(/0600/)
+    expect(() => validateEnvFileMode(0o100604)).toThrow(/0600/)
+  })
+})
