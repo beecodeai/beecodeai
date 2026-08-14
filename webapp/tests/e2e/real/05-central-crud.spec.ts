@@ -85,6 +85,7 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   await page
     .locator('[contenteditable="true"][data-placeholder="详细描述你的任务..."]')
     .fill(`${runPrefix} initial`)
+  const taskCreatePageGetPromise = waitForPageRpc('task/get')
   const taskCreateResponse = await expectMutation(page, 'task/create', async () => {
     await page.getByRole('button', { name: '创建任务', exact: true }).click()
   })
@@ -98,6 +99,9 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
 
   await expect(page).toHaveURL(/\/home\/tasks\/[^/]+$/)
   const task = { id: page.url().split('/').pop()! }
+  const taskCreatePageGet = await taskCreatePageGetPromise
+  expect(taskCreatePageGet.response.status()).toBe(200)
+  expect(taskCreatePageGet.body).toMatchObject({ id: task.id, title: taskTitle })
 
   const taskList = await request.post(`${serverUrl}/api/task/list`, { data: { repoId } })
   expect(taskList.status()).toBe(200)
@@ -105,11 +109,7 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
     expect.arrayContaining([expect.objectContaining({ id: task.id })]),
   )
 
-  const taskEditGetPromise = waitForPageRpc('task/get')
   await page.goto(`/home/tasks/${task.id}/edit`)
-  const taskEditGet = await taskEditGetPromise
-  expect(taskEditGet.response.status()).toBe(200)
-  expect(taskEditGet.body).toMatchObject({ id: task.id, title: taskTitle })
   await page.getByPlaceholder('输入任务标题...').fill(updatedTitle)
   await page
     .locator('[contenteditable="true"][data-placeholder="详细描述你的任务..."]')
