@@ -22,6 +22,13 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   const repoCreateResponse = await expectMutation(page, 'repo/create', async () => {
     await page.getByRole('button', { name: '创建', exact: true }).click()
   })
+  expect(repoCreateResponse.request().postDataJSON()).toEqual({
+    id: repoId,
+    repoType: 'local_path',
+    computerId: computer.id,
+    description: `${runPrefix} repository`,
+    localPath: `/tmp/${repoId}`,
+  })
   const repo = await repoCreateResponse.json()
   expect(repo).toMatchObject({ id: repoId, computerId: computer.id, repoType: 'local_path' })
 
@@ -35,6 +42,10 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   await page.getByPlaceholder('代码库描述（可选）').fill(`${runPrefix} repository updated`)
   const repoUpdateResponse = await expectMutation(page, 'repo/update', async () => {
     await page.getByRole('button', { name: '保存', exact: true }).click()
+  })
+  expect(repoUpdateResponse.request().postDataJSON()).toEqual({
+    id: repoId,
+    description: `${runPrefix} repository updated`,
   })
   expect(await repoUpdateResponse.json()).toMatchObject({
     id: repoId,
@@ -54,6 +65,13 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   const taskCreateResponse = await expectMutation(page, 'task/create', async () => {
     await page.getByRole('button', { name: '创建任务', exact: true }).click()
   })
+  expect(taskCreateResponse.request().postDataJSON()).toEqual({
+    repoId,
+    title: taskTitle,
+    description: `${runPrefix} initial`,
+    authorId: 'boss',
+    authorType: 'human',
+  })
   const task = await taskCreateResponse.json()
   expect(task).toMatchObject({ repoId, title: taskTitle, status: 'open' })
 
@@ -69,6 +87,13 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   const taskUpdateResponse = await expectMutation(page, 'task/update', async () => {
     await page.getByRole('button', { name: '保存', exact: true }).click()
   })
+  expect(taskUpdateResponse.request().postDataJSON()).toEqual({
+    id: task.id,
+    title: updatedTitle,
+    description: updatedDescription,
+    authorId: 'boss',
+    authorType: 'human',
+  })
   expect(await taskUpdateResponse.json()).toMatchObject({ id: task.id, title: updatedTitle })
   const taskGet = await request.post(`${serverUrl}/api/task/get`, { data: { id: task.id } })
   expect(taskGet.status()).toBe(200)
@@ -82,6 +107,11 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   await page.getByPlaceholder('输入指令...').fill(comment)
   const commentCreateResponse = await expectMutation(page, 'comment/create', async () => {
     await page.getByRole('button', { name: '发送（Ctrl/⌘Enter）' }).click()
+  })
+  expect(commentCreateResponse.request().postDataJSON()).toEqual({
+    taskId: task.id,
+    content: comment,
+    attachmentRefs: [],
   })
   expect(await commentCreateResponse.json()).toMatchObject({ taskId: task.id, content: comment })
   const comments = await request.post(`${serverUrl}/api/comment/list`, {
@@ -108,6 +138,12 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   await page.getByPlaceholder('请填写「结束任务」的评论...').fill(`${runPrefix} completed`)
   const workflowResponse = await expectMutation(page, 'comment/create', async () => {
     await page.getByRole('button', { name: '发送（Ctrl/⌘Enter）' }).click()
+  })
+  expect(workflowResponse.request().postDataJSON()).toEqual({
+    taskId: task.id,
+    content: `${runPrefix} completed`,
+    workflowAction: 'end',
+    attachmentRefs: [],
   })
   expect(await workflowResponse.json()).toMatchObject({
     taskId: task.id,
@@ -151,6 +187,10 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   const collectionCreateResponse = await expectMutation(page, 'collection/create', async () => {
     await page.getByRole('button', { name: '创建', exact: true }).click()
   })
+  expect(collectionCreateResponse.request().postDataJSON()).toEqual({
+    name: `${runPrefix} collection`,
+    repoIds: [repoId],
+  })
   const collection = await collectionCreateResponse.json()
   expect(collection).toMatchObject({ name: `${runPrefix} collection`, repoIds: [repoId] })
   await page.goto(`/collections/${collection.id}`)
@@ -158,6 +198,11 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   await page.getByText(repoId, { exact: true }).click()
   const collectionUpdateResponse = await expectMutation(page, 'collection/update', async () => {
     await page.getByRole('button', { name: '保存', exact: true }).click()
+  })
+  expect(collectionUpdateResponse.request().postDataJSON()).toEqual({
+    id: collection.id,
+    name: `${runPrefix} collection updated`,
+    repoIds: [],
   })
   expect(await collectionUpdateResponse.json()).toMatchObject({
     id: collection.id,
@@ -176,9 +221,10 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
 
   await page.goto(`/collections/${collection.id}`)
   page.once('dialog', (dialog) => dialog.accept())
-  await expectMutation(page, 'collection/delete', async () => {
+  const collectionDeleteResponse = await expectMutation(page, 'collection/delete', async () => {
     await page.getByRole('button', { name: '删除清单' }).click()
   })
+  expect(collectionDeleteResponse.request().postDataJSON()).toEqual({ id: collection.id })
   const afterCollectionDelete = await request.post(`${serverUrl}/api/collection/list`, { data: {} })
   expect(afterCollectionDelete.status()).toBe(200)
   expect((await afterCollectionDelete.json()).items).not.toEqual(
@@ -187,9 +233,10 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
 
   await page.goto(`/repos/${repoId}`)
   page.once('dialog', (dialog) => dialog.accept())
-  await expectMutation(page, 'repo/delete', async () => {
+  const repoDeleteResponse = await expectMutation(page, 'repo/delete', async () => {
     await page.getByRole('button', { name: '删除代码库' }).click()
   })
+  expect(repoDeleteResponse.request().postDataJSON()).toEqual({ id: repoId })
   const finalRepos = await request.post(`${serverUrl}/api/repo/list`, { data: {} })
   expect(finalRepos.status()).toBe(200)
   expect((await finalRepos.json()).items).not.toEqual(
