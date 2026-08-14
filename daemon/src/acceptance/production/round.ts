@@ -74,8 +74,26 @@ export async function serverRpc(
     body: JSON.stringify(params),
   })
   const body = (await response.json()) as Record<string, unknown>
-  if (!response.ok)
-    throw new Error(`${method} failed with ${response.status}: ${String(body.code)}`)
+  if (!response.ok) {
+    const code = body.code
+    const message = body.message
+    const canonical =
+      typeof code === 'string' &&
+      /^[A-Za-z][A-Za-z0-9]*$/.test(code) &&
+      code.length <= 64 &&
+      typeof message === 'string' &&
+      message.length > 0 &&
+      message.length <= 256 &&
+      [...message].every((character) => {
+        const codePoint = character.codePointAt(0) ?? 0
+        return codePoint >= 32 && codePoint !== 127
+      })
+    throw new Error(
+      canonical
+        ? `${method} failed with ${response.status}: ${code}: ${message}`
+        : `${method} failed with ${response.status}`,
+    )
+  }
   return body
 }
 

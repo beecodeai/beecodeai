@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { runProductionRound } from '../../../src/acceptance/production/round'
+import { describe, expect, it, vi } from 'vitest'
+import { runProductionRound, serverRpc } from '../../../src/acceptance/production/round'
 
 describe('production round process/readiness orchestration', () => {
   it('starts compiled Server and Daemon through canonical readiness and always cleans in reverse order', async () => {
@@ -99,4 +99,32 @@ it('reports failed operations only after attempting every cleanup step', async (
     },
   })
   expect(order).toEqual(['execute', 'stop:2', 'stop:1', 'removeIsolation'])
+})
+
+it('preserves only bounded canonical RPC code and message on errors', async () => {
+  const fetchMock = vi.spyOn(globalThis, 'fetch')
+  fetchMock.mockResolvedValueOnce(
+    new Response(
+      JSON.stringify({
+        code: 'OutcomeUnknown',
+        message: 'Agent self-test terminal outcome is unknown',
+        data: { token: 'secret-must-not-escape' },
+      }),
+      { status: 504, headers: { 'content-type': 'application/json' } },
+    ),
+  )
+  await expect(serverRpc('http://server', 'agent/selfTest', {})).rejects.toThrow(
+    'agent/selfTest failed with 504: OutcomeUnknown: Agent self-test terminal outcome is unknown',
+  )
+
+  fetchMock.mockResolvedValueOnce(
+    new Response(JSON.stringify({ code: 'OutcomeUnknown', message: 'secret-must-not-escape\n' }), {
+      status: 500,
+      headers: { 'content-type': 'application/json' },
+    }),
+  )
+  await expect(serverRpc('http://server', 'agent/selfTest', {})).rejects.toThrow(
+    'agent/selfTest failed with 500',
+  )
+  fetchMock.mockRestore()
 })

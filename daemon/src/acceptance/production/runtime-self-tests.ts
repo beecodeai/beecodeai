@@ -68,6 +68,13 @@ function assertSelfTestResult(
   durationMs: number
   taskId: string
   sessionId: string
+  commentObserved: true
+  turnCompleted: true
+  terminalClosed: true
+  statusAcked: true
+  relayDrained: true
+  daemonCleaned: true
+  hiddenRecordsDeleted: true
 } {
   if (
     body.ok !== true ||
@@ -78,7 +85,14 @@ function assertSelfTestResult(
     typeof body.taskId !== 'string' ||
     !body.taskId ||
     typeof body.sessionId !== 'string' ||
-    !body.sessionId
+    !body.sessionId ||
+    body.commentObserved !== true ||
+    body.turnCompleted !== true ||
+    body.terminalClosed !== true ||
+    body.statusAcked !== true ||
+    body.relayDrained !== true ||
+    body.daemonCleaned !== true ||
+    body.hiddenRecordsDeleted !== true
   ) {
     throw new Error(`Managed Runtime self-test returned an invalid outcome: ${runtimeType}`)
   }
@@ -104,7 +118,13 @@ export async function runManagedRuntimeSelfTests({
     durationMs: number
     taskId: string
     sessionId: string
-    commentConfirmed: true
+    commentObserved: true
+    turnCompleted: true
+    terminalClosed: true
+    statusAcked: true
+    relayDrained: true
+    daemonCleaned: true
+    hiddenRecordsDeleted: true
   }>
 }> {
   const requiredProfileNames = [
@@ -137,7 +157,13 @@ export async function runManagedRuntimeSelfTests({
       durationMs: body.durationMs,
       taskId: body.taskId,
       sessionId: body.sessionId,
-      commentConfirmed: true as const,
+      commentObserved: body.commentObserved,
+      turnCompleted: body.turnCompleted,
+      terminalClosed: body.terminalClosed,
+      statusAcked: body.statusAcked,
+      relayDrained: body.relayDrained,
+      daemonCleaned: body.daemonCleaned,
+      hiddenRecordsDeleted: body.hiddenRecordsDeleted,
     })
   }
   return { runtimeTypes: [...runtimeTypes], results }

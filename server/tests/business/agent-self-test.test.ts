@@ -103,7 +103,16 @@ it('orchestrates nonce, completed turn, single stop, terminal, ACK, cleanup and 
   expect(result.sessionId).toMatch(
     /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
   )
-  expect(result.ok).toBe(true)
+  expect(result).toMatchObject({
+    ok: true,
+    commentObserved: true,
+    turnCompleted: true,
+    terminalClosed: true,
+    statusAcked: true,
+    relayDrained: true,
+    daemonCleaned: true,
+    hiddenRecordsDeleted: true,
+  })
   expect(daemonClient.stop).toHaveBeenCalledTimes(1)
   expect(daemonClient.cleanup).toHaveBeenCalledTimes(1)
   expect(db.prepare('SELECT 1 FROM tasks WHERE id=?').get(result.taskId)).toBeUndefined()

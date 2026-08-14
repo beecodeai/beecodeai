@@ -208,12 +208,16 @@ export async function runAgentSelfTest(
       ctx.deps.statusProjector.acknowledgedStatus(sessionId) !== 'ended'
     )
       await sleep(100)
-    if (ctx.deps.statusProjector.acknowledgedStatus(sessionId) !== 'ended')
+    const statusAcked = ctx.deps.statusProjector.acknowledgedStatus(sessionId) === 'ended'
+    if (!statusAcked)
       throw new RpcError('OutcomeUnknown', 'Agent self-test status ACK outcome is unknown')
     relayController.abort()
     await relayDone.catch((error) => {
       if (!relayController.signal.aborted) throw error
     })
+    const relayDrained = relayEnded
+    if (!relayDrained)
+      throw new RpcError('OutcomeUnknown', 'Agent self-test relay drain outcome is unknown')
     cleanupAttempted = true
     await ctx.deps.daemonClient.cleanup(computer.daemonEndpoint, sessionId, ctx.requestId)
     db.transaction(() => {
@@ -222,7 +226,33 @@ export async function runAgentSelfTest(
       db.prepare('DELETE FROM tasks WHERE id=?').run(taskId)
       db.prepare('DELETE FROM agentSelfTestLocks WHERE agentId=? AND taskId=?').run(agentId, taskId)
     })()
-    return { ok: true, agentComment: nonce, durationMs: Date.now() - started, taskId, sessionId }
+    const daemonCleaned = true
+    const hiddenRecords = db
+      .prepare(
+        `SELECT
+          (SELECT count(*) FROM taskEvents WHERE taskId=?) +
+          (SELECT count(*) FROM sessions WHERE id=?) +
+          (SELECT count(*) FROM tasks WHERE id=?) +
+          (SELECT count(*) FROM agentSelfTestLocks WHERE agentId=? AND taskId=?) AS count`,
+      )
+      .get(taskId, sessionId, taskId, agentId, taskId) as { count: number }
+    const hiddenRecordsDeleted = hiddenRecords.count === 0
+    if (!hiddenRecordsDeleted)
+      throw new RpcError('OutcomeUnknown', 'Agent self-test hidden record cleanup is unknown')
+    return {
+      ok: true,
+      agentComment: nonce,
+      durationMs: Date.now() - started,
+      taskId,
+      sessionId,
+      commentObserved: comment,
+      turnCompleted,
+      terminalClosed,
+      statusAcked,
+      relayDrained,
+      daemonCleaned,
+      hiddenRecordsDeleted,
+    }
   } catch (error) {
     relayController.abort()
     await relayDone?.catch(() => undefined)

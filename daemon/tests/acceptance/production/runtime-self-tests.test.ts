@@ -4,6 +4,16 @@ import {
   runManagedRuntimeSelfTests,
 } from '../../../src/acceptance/production/runtime-self-tests'
 
+const CLOSED_SELF_TEST_EVIDENCE = {
+  commentObserved: true,
+  turnCompleted: true,
+  terminalClosed: true,
+  statusAcked: true,
+  relayDrained: true,
+  daemonCleaned: true,
+  hiddenRecordsDeleted: true,
+} as const
+
 describe('production managed Runtime self-tests', () => {
   it('maps the three acceptance secrets into provider env without exposing them in evidence', async () => {
     const profiles = await loadAcceptanceProviderProfiles('/secure/acceptance.env', async () =>
@@ -48,6 +58,7 @@ describe('production managed Runtime self-tests', () => {
             durationMs: 10,
             taskId: `task-${runtime}`,
             sessionId: `session-${runtime}`,
+            ...CLOSED_SELF_TEST_EVIDENCE,
           }
         }
         return { ok: true }
@@ -101,6 +112,7 @@ describe('production managed Runtime self-tests', () => {
         durationMs: 1,
         taskId: 'task',
         sessionId: 'session',
+        ...CLOSED_SELF_TEST_EVIDENCE,
       }
     })
 
@@ -123,4 +135,33 @@ describe('production managed Runtime self-tests', () => {
       expect.objectContaining({ runtimeType: 'opencode' }),
     )
   })
+})
+
+it('rejects a success-shaped response when any closure evidence is missing or false', async () => {
+  const rpc = vi.fn(async (_url: string, method: string) =>
+    method === 'agent/selfTest'
+      ? {
+          ok: true,
+          agentComment: 'nonce',
+          durationMs: 1,
+          taskId: 'task',
+          sessionId: 'session',
+          ...CLOSED_SELF_TEST_EVIDENCE,
+          relayDrained: false,
+        }
+      : { ok: true },
+  )
+  await expect(
+    runManagedRuntimeSelfTests({
+      serverUrl: 'http://server',
+      computerId: 'computer-1',
+      runtimeTypes: ['claude'],
+      profiles: {
+        anthropic: { id: 'a', env: {} },
+        openai: { id: 'o', env: {} },
+        openaiResponses: { id: 'r', env: {} },
+      },
+      rpc,
+    }),
+  ).rejects.toThrow(/claude/)
 })
