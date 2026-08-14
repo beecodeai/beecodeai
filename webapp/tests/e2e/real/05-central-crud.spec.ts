@@ -55,7 +55,7 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
     credentialIds: [],
   })
   const repoPageGetPromise = waitForPageRpc('repo/get')
-  await page.reload()
+  await page.goto(`/repos/${repoId}`)
   const repoPageGet = await repoPageGetPromise
   expect(repoPageGet.status()).toBe(200)
   expect(await repoPageGet.json()).toMatchObject({
