@@ -69,7 +69,9 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   await page.goto('/home/tasks/create')
   await page.getByRole('button', { name: repoId, exact: true }).click()
   await page.getByPlaceholder('输入任务标题...').fill(taskTitle)
-  await page.getByPlaceholder('详细描述你的任务...').fill(`${runPrefix} initial`)
+  await page
+    .locator('[contenteditable="true"][data-placeholder="详细描述你的任务..."]')
+    .fill(`${runPrefix} initial`)
   const taskCreateResponse = await expectMutation(page, 'task/create', async () => {
     await page.getByRole('button', { name: '创建任务', exact: true }).click()
   })
@@ -92,7 +94,9 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
 
   await page.goto(`/home/tasks/${task.id}/edit`)
   await page.getByPlaceholder('输入任务标题...').fill(updatedTitle)
-  await page.getByPlaceholder('详细描述你的任务...').fill(updatedDescription)
+  await page
+    .locator('[contenteditable="true"][data-placeholder="详细描述你的任务..."]')
+    .fill(updatedDescription)
   const taskUpdateResponse = await expectMutation(page, 'task/update', async () => {
     await page.getByRole('button', { name: '保存', exact: true }).click()
   })
@@ -114,7 +118,7 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   })
   await expect(page.getByText(updatedTitle, { exact: true })).toBeVisible()
 
-  await page.getByPlaceholder('输入指令...').fill(comment)
+  await page.locator('[contenteditable="true"][data-placeholder="输入指令..."]').fill(comment)
   const commentCreateResponse = await expectMutation(page, 'comment/create', async () => {
     await page.getByRole('button', { name: '发送（Ctrl/⌘Enter）' }).click()
   })
@@ -148,7 +152,9 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
 
   await page.getByRole('button', { name: '流程' }).click()
   await page.getByRole('button', { name: '结束任务' }).click()
-  await page.getByPlaceholder('请填写「结束任务」的评论...').fill(`${runPrefix} completed`)
+  await page
+    .locator('[contenteditable="true"][data-placeholder="请填写「结束任务」的评论..."]')
+    .fill(`${runPrefix} completed`)
   const workflowResponse = await expectMutation(page, 'comment/create', async () => {
     await page.getByRole('button', { name: '发送（Ctrl/⌘Enter）' }).click()
   })
