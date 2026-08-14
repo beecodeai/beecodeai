@@ -142,17 +142,19 @@ describe('OpenCode daemon-owned artifact path', () => {
         agentId: 'agent-a',
         workdir: dataDir,
         context: undefined,
-        providerEnv: { OPENCODE_PROVIDER_ID: 'provider-a' },
+        providerEnv: { OPENAI_API_KEY: 'key-a' },
+        modelProviderId: 'provider-a',
         runtimeSessionId: undefined,
         runtimeType: 'opencode',
       })
 
       const options = workerMocks.supervisorOptions as {
-        startConfig: { opencodeConfigDir?: string }
+        startConfig: { opencodeConfigDir?: string; modelProviderId?: string }
         onScopeCleanup(sessionId: string): void
       }
       const expectedConfigDir = join(dataDir, 'opencode-v2-configs', 's-opencode')
       expect(options.startConfig.opencodeConfigDir).toBe(expectedConfigDir)
+      expect(options.startConfig.modelProviderId).toBe('provider-a')
       expect(workerMocks.renderGuardWrappers).toHaveBeenCalledWith({
         wrappersDir: expect.any(String),
         cliContext: {

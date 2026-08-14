@@ -406,6 +406,7 @@ function createOpenCodeFamilyStartConfig(
     workdir: options.workdir,
     messageStorePath,
     providerEnv: options.providerEnv,
+    ...(options.modelProviderId ? { modelProviderId: options.modelProviderId } : {}),
     ...(options.context ? { systemPrompt: buildSystemPrompt(options.context) } : {}),
     ...(options.runtimeSessionId ? { runtimeSessionId: options.runtimeSessionId } : {}),
   }
