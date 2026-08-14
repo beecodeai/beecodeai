@@ -71,7 +71,7 @@ async function createPullRequest(repo, { title, head, base }) {
 async function githubView(url) {
   return ghJson([
     'pr', 'view', url, '--json',
-    'title,state,headRefName,headRefOid,baseRefName,mergeable,mergeStateStatus,mergedAt,updatedAt',
+    'title,state,headRefName,headRefOid,baseRefName,mergeable,mergeStateStatus,mergeCommit,mergedAt,updatedAt',
   ], `GitHub view ${url}`)
 }
 
@@ -421,7 +421,16 @@ export async function scenario1(env, githubRepo, secrets) {
     assert.equal(temporaryMerge.outcome, 'merged')
     const temporaryAfter = await githubView(mergePr.html_url)
     assert.equal(temporaryAfter.state, 'MERGED')
-    assert.equal((await api('GET', `repos/${githubRepo}/git/ref/heads/${branches.base}`)).object.sha, temporaryAfter.headRefOid)
+    const temporaryBaseSha = (await api(
+      'GET',
+      `repos/${githubRepo}/git/ref/heads/${branches.base}`,
+    )).object.sha
+    assert.equal(temporaryBaseSha, temporaryAfter.mergeCommit.oid)
+    const temporaryMergeCommit = await api(
+      'GET',
+      `repos/${githubRepo}/git/commits/${temporaryBaseSha}`,
+    )
+    assert(temporaryMergeCommit.parents.some((parent) => parent.sha === temporaryAfter.headRefOid))
     assert.equal(systemMergeComments(env, agentTask.id, mergePr.html_url), 1)
 
     for (const task of [humanTask, agentTask]) {
@@ -476,7 +485,14 @@ export async function scenario1(env, githubRepo, secrets) {
         refreshed: snapshotFacts(refreshedCli),
         humanMain: { pr: humanPr.number, mainBefore, mainAfter: humanMainSha, systemComments: 1 },
         agentMain: { pr: agentPr.number, code: agentFailure.code, daemonMergeCalls: 0, mainAfter: humanMainSha },
-        temporaryBase: { pr: mergePr.number, state: temporaryAfter.state, baseSha: temporaryAfter.headRefOid, systemComments: 1 },
+        temporaryBase: {
+          pr: mergePr.number,
+          state: temporaryAfter.state,
+          baseSha: temporaryBaseSha,
+          headSha: temporaryAfter.headRefOid,
+          mergeCommitSha: temporaryAfter.mergeCommit.oid,
+          systemComments: 1,
+        },
       },
     }
   } catch (error) {
