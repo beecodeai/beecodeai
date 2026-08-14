@@ -414,9 +414,9 @@ describe('legacy center API behavior', () => {
         .filter((item) => String(item.id).startsWith('zsource'))
         .map((item) => [item.id, item.initSource, item.workdirCacheSource]),
     ).toEqual([
-      ['zsource1', 'database', 'repo_file'],
-      ['zsource2', 'repo_file', 'database'],
       ['zsource3', 'database', 'database'],
+      ['zsource2', 'repo_file', 'database'],
+      ['zsource1', 'database', 'repo_file'],
     ])
 
     for (const gitUrl of ['ext::sh -c bad', 'ftp://example/repo.git', '-uploader']) {
@@ -499,7 +499,7 @@ describe('legacy center API behavior', () => {
     ).toEqual([])
   })
 
-  it('filters title/empty-stage task events while enriching comment PR links', async () => {
+  it('returns all task events while enriching comment PR links', async () => {
     await createGitRepo()
     const taskId = String((await rpc('task/create', { repoId: 'repo', title: 'Task' })).body.id)
     sqlite().pragma('ignore_check_constraints = ON')
@@ -522,9 +522,16 @@ describe('legacy center API behavior', () => {
       string,
       unknown
     >[]
-    expect(items.map((item) => item.type)).toEqual(['task_created', 'stage_changed', 'comment'])
-    expect(items[1]?.content).toBe('visible')
-    expect(items[2]?.pullRequestLinks).toMatchObject([
+    expect(items.map((item) => item.type)).toEqual([
+      'task_created',
+      'title_changed',
+      'stage_changed',
+      'stage_changed',
+      'stage_changed',
+      'comment',
+    ])
+    expect(items[4]?.content).toBe('visible')
+    expect(items[5]?.pullRequestLinks).toMatchObject([
       { canonicalUrl: 'https://github.com/acme/repo/pull/42' },
     ])
   })

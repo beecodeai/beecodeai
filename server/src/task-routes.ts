@@ -8,7 +8,6 @@ import {
   objectNotFound,
   parse,
   type Register,
-  strict,
   taskRow,
 } from './business-shared.js'
 import { extractMentions } from './markdown-mentions.js'
@@ -235,11 +234,7 @@ const updateAgents: RpcHandler = async (ctx, raw) => {
         'UPDATE tasks SET agentIds=?,pausedAgentIds=?,executorAgentId=?,reviewerAgentId=? WHERE id=?',
       )
       .run(JSON.stringify(active), JSON.stringify(paused), executor, reviewer, p.id)
-    append(sqlite, {
-      taskId: p.id,
-      type: 'agents_updated',
-      payload: { changes: p.changes },
-    })
+    append(sqlite, { taskId: p.id, type: 'agents_updated', payload: { changes: p.changes } })
     planSessionTarget(sqlite, p.id, now(), { endReason: 'agent_paused' })
   })
   tx()

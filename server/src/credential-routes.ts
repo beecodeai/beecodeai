@@ -45,13 +45,7 @@ function validateEnvText(envText: string | undefined) {
 }
 
 function fileWrites(
-  files:
-    | Array<{
-        name: string
-        content: string
-        contentEncoding: 'utf8' | 'base64'
-      }>
-    | undefined,
+  files: Array<{ name: string; content: string; contentEncoding: 'utf8' | 'base64' }> | undefined,
 ): FileWrite[] | undefined {
   if (files === undefined) return undefined
   if (files.length > MAX_FILES) throw new RpcError('InvalidParams', 'Too many Credential files')

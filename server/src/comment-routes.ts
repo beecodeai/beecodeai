@@ -85,9 +85,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       | Record<string, unknown>
       | undefined
     if (!at || at.taskId !== p.taskId || at.status !== 'ready')
-      throw new RpcError('AttachmentNotReady', 'Attachment is not ready', {
-        contentRef: ref,
-      })
+      throw new RpcError('AttachmentNotReady', 'Attachment is not ready', { contentRef: ref })
   }
   const eventId = db.transaction(() => {
     const id = p.workflowAction
@@ -109,10 +107,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
 }
 const commentList: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    z.object({
-      taskId: z.string(),
-      afterEventId: z.number().int().min(0).optional(),
-    }),
+    z.object({ taskId: z.string(), afterEventId: z.number().int().min(0).optional() }),
     raw,
   )
   const db = sql(ctx)
