@@ -162,7 +162,7 @@ export async function runP2FunctionalAcceptance(argv = process.argv.slice(2)) {
     environment = await startEnvironment({ network, build: true })
     root = environment.root
     scenarios = []
-    scenarios.push(await scenario1(environment, options.githubRepo))
+    scenarios.push(await scenario1(environment, options.githubRepo, acceptedEnvironment))
     await environment.page.goto(environment.webappUrl)
     await setupWebapp(environment)
     scenarios.push(await scenario2(environment))

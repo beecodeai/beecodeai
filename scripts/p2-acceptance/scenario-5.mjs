@@ -65,7 +65,6 @@ export async function scenario5(env) {
     triggerCount: eventRows(env, recurring.id).filter((event) => event.type === 'task_triggered').length,
   }
   await env.stopServer()
-  env.setServerReplyReminderMs(400)
   const restartDueAt = Date.now() - 1
   const db = openDb(env)
   try { db.prepare('UPDATE tasks SET nextRunAt=? WHERE id=?').run(restartDueAt, recurring.id) } finally { db.close() }

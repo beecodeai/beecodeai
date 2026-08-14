@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { runCommand, serverRoot, setupWebapp } from './environment.mjs'
+import { buildProviderProfiles } from './scenario-8.mjs'
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const unique = () => `st6-${process.pid}-${Date.now().toString(36)}`
@@ -116,6 +117,39 @@ function systemMergeComments(env, taskId, url) {
   }
 }
 
+function agentReplyFacts(env, taskId, afterEventId = 0) {
+  const requireFromServer = createRequire(join(serverRoot, 'package.json'))
+  const Database = requireFromServer('better-sqlite3')
+  const db = new Database(join(env.root, 'server.db'), { readonly: true })
+  try {
+    return db
+      .prepare(
+        `SELECT id,authorId,createdAt FROM taskEvents
+         WHERE taskId=? AND type='comment' AND authorType='agent' AND id>? ORDER BY id`,
+      )
+      .all(taskId, afterEventId)
+  } finally {
+    db.close()
+  }
+}
+
+async function waitForManagedTurn(env, taskId, agentId, afterEventId) {
+  return waitFor(
+    `managed Runtime turn for ${taskId}`,
+    async () => {
+      const items = (await env.rpc('session/list', { taskId, agentId })).body.items
+      assert.equal(items.filter((item) => item.desiredState === 'active').length, 1)
+      const session = items.find((item) => item.desiredState === 'active')
+      assert.notEqual(session.lastStatus, 'failed')
+      assert.equal(session.lastStatus, 'idle')
+      const replies = agentReplyFacts(env, taskId, afterEventId)
+      assert(replies.length > 0)
+      return { session, replies }
+    },
+    180_000,
+  )
+}
+
 
 async function withDuplicateActiveSession(env, sessionId, operation) {
   const requireFromServer = createRequire(join(serverRoot, 'package.json'))
@@ -182,7 +216,7 @@ async function openPullRequest(page, repo, number) {
   await page.getByRole('button', { name: '刷新平台状态' }).waitFor()
 }
 
-export async function scenario1(env, githubRepo) {
+export async function scenario1(env, githubRepo, secrets) {
   const { rpc } = env
   const started = Date.now()
   const runId = unique()
@@ -203,6 +237,7 @@ export async function scenario1(env, githubRepo) {
   let result
   let failure
   try {
+    assert.equal(typeof secrets?.ACCEPTANCE_ANTHROPIC_API_KEY, 'string')
     const repoFacts = await api('GET', `repos/${githubRepo}`)
     assert.equal(repoFacts.default_branch, 'main')
     assert.equal(repoFacts.permissions?.admin, true)
@@ -224,43 +259,67 @@ export async function scenario1(env, githubRepo) {
 
     const repoId = `${runId}-repo`
     const agentId = `${runId}-executor`
-    const taskTitle = `${runId} PR acceptance`
+    const humanTaskTitle = `${runId} human PR acceptance`
+    const agentTaskTitle = `${runId} agent CLI acceptance`
+    const provider = buildProviderProfiles(secrets, `${runId}-provider`).anthropic
     await rpc('repo/create', { id: repoId, repoType: 'git', gitUrl: `https://github.com/${githubRepo}.git`, branch: 'main' })
-    await rpc('agent/create', { id: agentId, computerId: env.computerId, runtimeType: 'codebuddy' })
-    const task = (await rpc('task/create', { repoId, title: taskTitle })).body
-    for (const pr of [humanPr, agentPr, mergePr]) {
-      await rpc('comment/create', { taskId: task.id, content: `[${pr.title}](${pr.html_url})` })
-    }
+    await rpc('modelProvider/create', { id: provider.id, env: provider.env })
+    await rpc('agent/create', {
+      id: agentId,
+      computerId: env.computerId,
+      runtimeType: 'claude',
+      providerId: provider.id,
+    })
+
+    const humanTask = (await rpc('task/create', { repoId, title: humanTaskTitle })).body
+    const humanComment = (await rpc('comment/create', {
+      taskId: humanTask.id,
+      content: `[${humanPr.title}](${humanPr.html_url})\n\n请只确认已看到这个 PR 链接，不要执行 GitHub 操作。`,
+    })).body
     const noExecutorViewCalls = daemonRequestCalls(env, '/api/daemon/pullRequest/view')
     const noExecutor = await rpc(
       'pullRequest/view',
-      { taskId: task.id, url: humanPr.html_url },
+      { taskId: humanTask.id, url: humanPr.html_url },
       { expectedCode: 'SessionNotFound' },
     )
     assert.equal(daemonRequestCalls(env, '/api/daemon/pullRequest/view'), noExecutorViewCalls)
-    await rpc('task/updateAgents', { id: task.id, changes: executorAssignmentChanges(agentId) })
-    const session = await waitFor('unique active executor Session', async () => {
-      const items = (await rpc('session/list', { taskId: task.id, agentId })).body.items
-      assert.equal(items.filter((item) => item.desiredState === 'active').length, 1)
-      const item = items.find((candidate) => candidate.desiredState === 'active')
-      assert(['idle', 'turn_running'].includes(item.lastStatus), item.lastStatus)
-      return item
-    }, 60_000)
-    const context = env.encodeSessionContext({ sessionId: session.id, agentId, taskId: task.id })
+    await rpc('task/updateAgents', { id: humanTask.id, changes: executorAssignmentChanges(agentId) })
+    const humanTurn = await waitForManagedTurn(env, humanTask.id, agentId, humanComment.id)
+    const humanSession = humanTurn.session
+    const humanContext = env.encodeSessionContext({
+      sessionId: humanSession.id,
+      agentId,
+      taskId: humanTask.id,
+    })
+
+    const agentTask = (await rpc('task/create', {
+      repoId,
+      title: agentTaskTitle,
+      description: '为 compiled CLI PR view/merge 验收准备工作目录；请只回复已准备好，不要执行 GitHub 操作。',
+    })).body
+    await rpc('task/updateAgents', { id: agentTask.id, changes: executorAssignmentChanges(agentId) })
+    const agentTurn = await waitForManagedTurn(env, agentTask.id, agentId, 0)
+    const agentSession = agentTurn.session
+    const agentContext = env.encodeSessionContext({
+      sessionId: agentSession.id,
+      agentId,
+      taskId: agentTask.id,
+    })
+
     const duplicateViewCalls = daemonRequestCalls(env, '/api/daemon/pullRequest/view')
-    const duplicate = await withDuplicateActiveSession(env, session.id, () =>
+    const duplicate = await withDuplicateActiveSession(env, humanSession.id, () =>
       rpc(
         'pullRequest/view',
-        { taskId: task.id, url: humanPr.html_url },
+        { taskId: humanTask.id, url: humanPr.html_url },
         { expectedCode: 'SessionNotFound' },
       ),
     )
     assert.equal(daemonRequestCalls(env, '/api/daemon/pullRequest/view'), duplicateViewCalls)
-    const initialCli = await env.cli(['pr', 'view', '--url', humanPr.html_url], context)
+    const initialCli = await env.cli(['pr', 'view', '--url', humanPr.html_url], agentContext)
     assert.deepEqual(snapshotFacts(initialCli), snapshotFacts(await githubView(humanPr.html_url)))
 
     await setupWebapp(env)
-    await openTask(env.page, taskTitle)
+    await openTask(env.page, humanTaskTitle)
     await openPullRequest(env.page, githubRepo, humanPr.number)
     await env.page.getByText(humanPr.title, { exact: true }).waitFor()
     await env.page.getByRole('group', { name: '分支信息' }).getByText('main', { exact: true }).waitFor()
@@ -287,7 +346,7 @@ export async function scenario1(env, githubRepo) {
     assert.equal((await refreshResponse).status(), 200)
     await env.page.getByText(refreshedTitle, { exact: true }).waitFor()
     await env.page.getByText(refreshedSha.slice(0, 7), { exact: true }).waitFor()
-    const refreshedCli = await env.cli(['pr', 'view', '--url', humanPr.html_url], context)
+    const refreshedCli = await env.cli(['pr', 'view', '--url', humanPr.html_url], agentContext)
     const refreshedGithub = await githubView(humanPr.html_url)
     assert.deepEqual(snapshotFacts(refreshedCli), snapshotFacts(refreshedGithub))
 
@@ -299,7 +358,7 @@ export async function scenario1(env, githubRepo) {
     assert.equal(humanAfter.state, 'MERGED')
     humanMainSha = (await api('GET', `repos/${githubRepo}/git/ref/heads/main`)).object.sha
     assert.notEqual(humanMainSha, mainBefore)
-    assert.equal(systemMergeComments(env, task.id, humanPr.html_url), 1)
+    assert.equal(systemMergeComments(env, humanTask.id, humanPr.html_url), 1)
 
     settings = await api('GET', `repos/${githubRepo}`)
     await createBranch(githubRepo, lockBranch, humanMainSha)
@@ -315,7 +374,7 @@ export async function scenario1(env, githubRepo) {
     const mergeCallsBefore = daemonMergeCalls(env)
     let agentFailure
     try {
-      await env.cli(['pr', 'merge', '--url', agentPr.html_url], context)
+      await env.cli(['pr', 'merge', '--url', agentPr.html_url], agentContext)
       assert.fail('non-privileged agent main merge unexpectedly succeeded')
     } catch (error) {
       agentFailure = parseCliFailure(error)
@@ -326,7 +385,7 @@ export async function scenario1(env, githubRepo) {
     assert.equal(agentAfter.state, 'OPEN')
     assert.equal(agentAfter.mergedAt, null)
     assert.equal((await api('GET', `repos/${githubRepo}/git/ref/heads/main`)).object.sha, humanMainSha)
-    assert.equal(systemMergeComments(env, task.id, agentPr.html_url), 0)
+    assert.equal(systemMergeComments(env, agentTask.id, agentPr.html_url), 0)
 
     await api('PATCH', `repos/${githubRepo}`, {
       allow_merge_commit: settings.allow_merge_commit,
@@ -340,22 +399,24 @@ export async function scenario1(env, githubRepo) {
     await deleteRefIfPresent(githubRepo, lockBranch)
     lockCreated = false
 
-    const temporaryMerge = await env.cli(['pr', 'merge', '--url', mergePr.html_url], context)
+    const temporaryMerge = await env.cli(['pr', 'merge', '--url', mergePr.html_url], agentContext)
     assert.equal(temporaryMerge.outcome, 'merged')
     const temporaryAfter = await githubView(mergePr.html_url)
     assert.equal(temporaryAfter.state, 'MERGED')
     assert.equal((await api('GET', `repos/${githubRepo}/git/ref/heads/${branches.base}`)).object.sha, temporaryAfter.headRefOid)
-    assert.equal(systemMergeComments(env, task.id, mergePr.html_url), 1)
+    assert.equal(systemMergeComments(env, agentTask.id, mergePr.html_url), 1)
 
-    await rpc('task/updateAgents', { id: task.id, changes: [{ action: 'pause_agent', agentId }] })
-    await waitFor('executor Session ended', async () => {
-      const items = (await rpc('session/list', { taskId: task.id, agentId })).body.items
-      assert.equal(items.filter((item) => item.desiredState === 'active').length, 0)
-    })
+    for (const task of [humanTask, agentTask]) {
+      await rpc('task/updateAgents', { id: task.id, changes: [{ action: 'pause_agent', agentId }] })
+      await waitFor(`executor Session ended for ${task.id}`, async () => {
+        const items = (await rpc('session/list', { taskId: task.id, agentId })).body.items
+        assert.equal(items.filter((item) => item.desiredState === 'active').length, 0)
+      })
+    }
     const inactiveViewCalls = daemonRequestCalls(env, '/api/daemon/pullRequest/view')
     const inactive = await rpc(
       'pullRequest/view',
-      { taskId: task.id, url: humanPr.html_url },
+      { taskId: humanTask.id, url: humanPr.html_url },
       { expectedCode: 'SessionNotFound' },
     )
     assert.equal(daemonRequestCalls(env, '/api/daemon/pullRequest/view'), inactiveViewCalls)
@@ -367,8 +428,21 @@ export async function scenario1(env, githubRepo) {
       durationMs: Date.now() - started,
       evidence: {
         repository: githubRepo,
-        taskId: task.id,
-        sessionId: session.id,
+        provider: { id: provider.id, runtimeType: 'claude' },
+        tasks: {
+          human: {
+            taskId: humanTask.id,
+            sessionId: humanSession.id,
+            finalStatusBeforePause: humanSession.lastStatus,
+            agentReplyEventIds: humanTurn.replies.map((reply) => reply.id),
+          },
+          agent: {
+            taskId: agentTask.id,
+            sessionId: agentSession.id,
+            finalStatusBeforePause: agentSession.lastStatus,
+            agentReplyEventIds: agentTurn.replies.map((reply) => reply.id),
+          },
+        },
         executorResolution: {
           noExecutor: noExecutor.body.code,
           duplicateActive: duplicate.body.code,

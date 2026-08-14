@@ -284,7 +284,6 @@ export async function startEnvironment({ network, build = true } = {}) {
   const children = []
   let browser
   let serverGeneration = 0
-  let serverReplyReminderMs = 600_000
   let server
   const startServer = async () => {
     serverGeneration += 1
@@ -299,7 +298,7 @@ export async function startEnvironment({ network, build = true } = {}) {
         BEECODEAI_SERVER_ATTACHMENT_DIR: join(root, 'attachments'),
         BEECODEAI_SERVER_SCHEDULER_INTERVAL_MS: '100',
         BEECODEAI_SERVER_AUTO_FOLLOW_UP_MS: '400',
-        BEECODEAI_SERVER_REPLY_REMINDER_MS: String(serverReplyReminderMs),
+        BEECODEAI_SERVER_REPLY_REMINDER_MS: '400',
         BEECODEAI_SERVER_CLEANER_INTERVAL_MS: '1000',
         BEECODEAI_SERVER_TASK_TTL_MS: '500',
       },
@@ -398,9 +397,6 @@ export async function startEnvironment({ network, build = true } = {}) {
       async restartDaemon() {
         await this.stopDaemon()
         return this.startDaemon()
-      },
-      setServerReplyReminderMs(value) {
-        serverReplyReminderMs = value
       },
       async stopServer() {
         await stopChildProcessGroup(server)
