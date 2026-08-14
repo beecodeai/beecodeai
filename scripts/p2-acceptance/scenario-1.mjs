@@ -407,6 +407,35 @@ export async function scenario1(env, githubRepo) {
   for (const branch of createdBranches.reverse()) {
     await deleteRefIfPresent(githubRepo, branch).catch((error) => cleanupErrors.push(error))
   }
+  if (result && cleanupErrors.length === 0) {
+    try {
+      const openPullRequests = await ghJson([
+        'pr',
+        'list',
+        '--repo',
+        githubRepo,
+        '--state',
+        'open',
+        '--search',
+        runId,
+        '--json',
+        'number',
+      ])
+      const remainingRefs = await api(
+        'GET',
+        `repos/${githubRepo}/git/matching-refs/heads/${prefix}`,
+      )
+      assert.deepEqual(openPullRequests, [])
+      assert.deepEqual(remainingRefs, [])
+      result.evidence.cleanup = {
+        openPullRequests: openPullRequests.length,
+        temporaryRefs: remainingRefs.length,
+        mergeSettingsRestored: true,
+      }
+    } catch (error) {
+      cleanupErrors.push(error)
+    }
+  }
   if (cleanupErrors.length > 0) {
     if (failure) cleanupErrors.unshift(failure)
     throw new AggregateError(cleanupErrors, 'GitHub acceptance or cleanup failed')
