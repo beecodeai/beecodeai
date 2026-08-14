@@ -11,14 +11,20 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   const comment = `${runPrefix} comment`
   const updatedDescription = `${runPrefix} description`
   const waitForPageRpc = (method: string) =>
-    new Promise<{ response: import('@playwright/test').Response; body: unknown }>((resolve) => {
-      const onResponse = async (response: import('@playwright/test').Response) => {
-        if (response.url() !== `${serverUrl}/api/${method}`) return
-        page.off('response', onResponse)
-        resolve({ response, body: JSON.parse(await response.text()) })
-      }
-      page.on('response', onResponse)
-    })
+    new Promise<{ response: import('@playwright/test').Response; body: unknown }>(
+      (resolve, reject) => {
+        const onResponse = async (response: import('@playwright/test').Response) => {
+          if (response.url() !== `${serverUrl}/api/${method}`) return
+          page.off('response', onResponse)
+          try {
+            resolve({ response, body: JSON.parse(await response.text()) })
+          } catch (error) {
+            reject(error)
+          }
+        }
+        page.on('response', onResponse)
+      },
+    )
 
   await page.goto('/repos')
   await page.getByRole('button', { name: '创建代码库' }).click()
@@ -99,7 +105,11 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
     expect.arrayContaining([expect.objectContaining({ id: task.id })]),
   )
 
+  const taskEditGetPromise = waitForPageRpc('task/get')
   await page.goto(`/home/tasks/${task.id}/edit`)
+  const taskEditGet = await taskEditGetPromise
+  expect(taskEditGet.response.status()).toBe(200)
+  expect(taskEditGet.body).toMatchObject({ id: task.id, title: taskTitle })
   await page.getByPlaceholder('输入任务标题...').fill(updatedTitle)
   await page
     .locator('[contenteditable="true"][data-placeholder="详细描述你的任务..."]')
