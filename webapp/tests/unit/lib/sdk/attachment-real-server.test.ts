@@ -1,6 +1,7 @@
 // @vitest-environment node
 
 import { mkdtempSync, rmSync } from 'node:fs'
+import { get as httpGet } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -62,6 +63,24 @@ describe('Web Attachment SDK against a real Server', () => {
       type: 'comment',
       content: `[bytes](${attachment.attachmentRef})`,
     })
+
+    const browserUrl = new URL(client.attachment.downloadUrl(attachment.attachmentRef))
+    expect([...browserUrl.searchParams.keys()]).toEqual(['ref'])
+    expect(browserUrl.searchParams.get('ref')).toBe(attachment.attachmentRef)
+    const browserDownload = await new Promise<{ status: number; bytes: Buffer }>(
+      (resolve, reject) => {
+        httpGet(browserUrl, (response) => {
+          const chunks: Buffer[] = []
+          response.on('data', (chunk: Buffer) => chunks.push(chunk))
+          response.on('end', () =>
+            resolve({ status: response.statusCode ?? 0, bytes: Buffer.concat(chunks) }),
+          )
+          response.on('error', reject)
+        }).on('error', reject)
+      },
+    )
+    expect(browserDownload.status).toBe(200)
+    expect(new Uint8Array(browserDownload.bytes)).toEqual(expected)
 
     const downloaded = await client.attachment.read(attachment.attachmentRef)
     expect(downloaded.headers.get('x-attachment-filename')).toBe('bytes.bin')
