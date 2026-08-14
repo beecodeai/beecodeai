@@ -34,7 +34,7 @@ describe('central Session lifecycle', () => {
 
   it('maps reachability independently from Session projections', async () => {
     await expect(
-      readComputerReachability(vi.fn().mockResolvedValue({ online: true })),
+      readComputerReachability(vi.fn().mockResolvedValue({ ok: true, computerId: 'computer-1' })),
     ).resolves.toBe('online')
     await expect(
       readComputerReachability(vi.fn().mockRejectedValue(sdkError('ComputerOffline'))),

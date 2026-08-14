@@ -19,7 +19,7 @@ describe('downloadPreviewFile', () => {
   })
 
   it('rejects arbitrary HTTP URLs before DownloadManager', async () => {
-    await expect(downloadPreviewFile('https://files.example.test/a-1')).rejects.toThrow(
+    await expect(downloadPreviewFile('https://files.example.test/a-1', 'a-1')).rejects.toThrow(
       '不支持下载此附件地址',
     )
     expect(downloadUrl).not.toHaveBeenCalled()
@@ -27,10 +27,11 @@ describe('downloadPreviewFile', () => {
   })
 
   it('uses the Attachment SDK generated Server URL for DownloadManager', async () => {
-    await downloadPreviewFile('attachment://att-1')
+    await downloadPreviewFile('attachment://att-1', 'report.txt')
     expect(downloadUrl).toHaveBeenCalledWith('attachment://att-1')
     expect(mockEnqueueDownload).toHaveBeenCalledWith({
       url: 'https://server.test/api/attachment/download?ref=attachment%3A%2F%2Fatt-1',
+      filename: 'report.txt',
     })
   })
 })

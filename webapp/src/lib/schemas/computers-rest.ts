@@ -19,7 +19,10 @@ export type CreateComputerResult = z.infer<typeof CreateComputerResultSchema>
 export const DeleteComputerResultSchema = z.object({ deleted: z.literal(true) })
 export type DeleteComputerResult = z.infer<typeof DeleteComputerResultSchema>
 
-export const ComputerStatusSchema = z.object({ online: z.literal(true) }).passthrough()
+export const ComputerStatusSchema = z.object({
+  ok: z.literal(true),
+  computerId: z.string().min(1),
+})
 export type ComputerStatus = z.infer<typeof ComputerStatusSchema>
 
 export const ComputerResourceSchema = DaemonResourceSchema

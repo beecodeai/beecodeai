@@ -95,6 +95,7 @@ describe('TaskAttachmentPreview', () => {
     expect(downloadUrl).toHaveBeenCalledWith('attachment://att-note')
     expect(mockEnqueueDownload).toHaveBeenCalledWith({
       url: SERVER_URL,
+      filename: 'note.txt',
     })
 
     downloadUrl.mockReturnValue(
@@ -114,6 +115,10 @@ describe('TaskAttachmentPreview', () => {
     fireEvent.click(screen.getByLabelText('更多操作'))
     fireEvent.click(await screen.findByRole('button', { name: '下载图片' }))
     expect(downloadUrl).toHaveBeenCalledWith('attachment://att-photo')
+    expect(mockEnqueueDownload).toHaveBeenLastCalledWith({
+      url: 'https://server.test/api/attachment/download?ref=attachment%3A%2F%2Fatt-photo',
+      filename: 'photo.png',
+    })
   })
 
   it('does not offer central download for non-Attachment images', () => {

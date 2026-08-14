@@ -129,6 +129,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
     expect(downloadUrl).toHaveBeenCalledWith(testAttachmentSrc)
     expect(mockEnqueueDownload).toHaveBeenCalledWith({
       url: 'https://server.test/api/attachment/download?ref=attachment%3A%2F%2Fatt-note.txt',
+      filename: 'test.txt',
     })
   })
 
