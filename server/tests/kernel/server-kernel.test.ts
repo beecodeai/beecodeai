@@ -65,6 +65,32 @@ describe('minimal HTTP kernel', () => {
     })
   })
 
+  it('allows Webapp cross-origin POST requests and their preflight', async () => {
+    const base = await startHttp()
+    const origin = 'http://127.0.0.1:9380'
+    const preflight = await fetch(`${base}/api/server/health`, {
+      method: 'OPTIONS',
+      headers: {
+        origin,
+        'access-control-request-method': 'POST',
+        'access-control-request-headers': 'content-type,x-request-id',
+      },
+    })
+    expect(preflight.status).toBe(204)
+    expect(preflight.headers.get('access-control-allow-origin')).toBe('*')
+    expect(preflight.headers.get('access-control-allow-methods')).toBe('POST,OPTIONS')
+    expect(preflight.headers.get('access-control-allow-headers')).toBe('Content-Type,X-Request-Id')
+
+    for (const body of ['{}', '{']) {
+      const response = await fetch(`${base}/api/server/health`, {
+        method: 'POST',
+        headers: { origin, 'content-type': 'application/json', 'x-request-id': 'webapp-rid' },
+        body,
+      })
+      expect(response.headers.get('access-control-allow-origin')).toBe('*')
+    }
+  })
+
   it('returns a flat parse error with no advisory fields', async () => {
     const response = await fetch(`${await startHttp()}/api/server/health`, {
       method: 'POST',
