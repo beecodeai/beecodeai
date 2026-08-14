@@ -55,11 +55,7 @@ async function rpc(method: string, params: unknown = {}) {
   return { response, body: (await response.json()) as Record<string, unknown> }
 }
 
-function expectRpcError(
-  result: Awaited<ReturnType<typeof rpc>>,
-  code: string,
-  message: string,
-) {
+function expectRpcError(result: Awaited<ReturnType<typeof rpc>>, code: string, message: string) {
   expect(result.response.status).toBeGreaterThanOrEqual(400)
   expect(result.body).toMatchObject({ code })
   expect(result.body.message).toContain(message)
@@ -136,7 +132,9 @@ describe('Server-owned Agent Memory contract', () => {
         expect.objectContaining({ maintainedBy: 'human', status: 'active', contentChars: 5 }),
       ],
     })
-    expect(JSON.stringify(added.body)).not.toMatch(/effective_context|affected_memory_ids|maintained_by/)
+    expect(JSON.stringify(added.body)).not.toMatch(
+      /effective_context|affected_memory_ids|maintained_by/,
+    )
     const ids = added.body.affectedMemoryIds as number[]
 
     const forgotten = await rpc('memory/forget', { ...humanActor(), ids })
@@ -151,8 +149,9 @@ describe('Server-owned Agent Memory contract', () => {
 
     const restored = await rpc('memory/restore', { ...humanActor(), ids })
     expect(restored.body).toMatchObject({ affectedMemoryIds: ids })
-    expect((restored.body.items as Array<{ status: string }>).every((item) => item.status === 'active'))
-      .toBe(true)
+    expect(
+      (restored.body.items as Array<{ status: string }>).every((item) => item.status === 'active'),
+    ).toBe(true)
 
     await rpc('memory/forget', { ...humanActor(), ids })
     const purged = await rpc('memory/purge', { ...humanActor(), ids })
@@ -182,9 +181,11 @@ describe('Server-owned Agent Memory contract', () => {
 
     const agent = await rpc('memory/add', { ...agentActor(), contents: ['agent fact'] })
     expect(agent.response.status).toBe(200)
-    expect(agent.body).toMatchObject({
-      items: [expect.objectContaining({ content: 'agent fact', maintainedBy: 'agent' })],
-    })
+    expect(agent.body.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ content: 'agent fact', maintainedBy: 'agent' }),
+      ]),
+    )
   })
 
   it('rejects an invalid batch without partial writes and makes same-task reinforce a no-op', async () => {
@@ -209,7 +210,6 @@ describe('Server-owned Agent Memory contract', () => {
     expect(second.body).toMatchObject({ affectedMemoryIds: [] })
   })
 
-
   it('rejects mismatched Agent identity, missing Tasks, and Tasks without membership', async () => {
     expectRpcError(
       await rpc('memory/add', {
@@ -227,7 +227,7 @@ describe('Server-owned Agent Memory contract', () => {
         contents: ['fact'],
       }),
       'ObjectNotFound',
-      'task not found',
+      '任务 missing-task 不存在',
     )
 
     const otherTaskId = (await rpc('task/create', { repoId: 'repo-a', title: 'Other task' })).body
@@ -289,7 +289,10 @@ describe('Server-owned Agent Memory contract', () => {
       db.sqlite.prepare('SELECT content FROM agentMemories WHERE id=?').pluck().get(activeHumanId),
     ).toBe('human active')
     expect(
-      db.sqlite.prepare('SELECT count(*) FROM agentMemories WHERE id=?').pluck().get(forgottenAgentId),
+      db.sqlite
+        .prepare('SELECT count(*) FROM agentMemories WHERE id=?')
+        .pluck()
+        .get(forgottenAgentId),
     ).toBe(1)
   })
 
@@ -327,7 +330,10 @@ describe('Server-owned Agent Memory contract', () => {
 
   it('rejects blank batch content, duplicate IDs, and cross-Agent IDs with zero partial writes', async () => {
     const firstId = insertMemory({ content: 'first', lastActivatedAt: 100, maintainedBy: 'agent' })
-    const computerId = db.sqlite.prepare("SELECT computerId FROM agents WHERE id='agent-a'").pluck().get()
+    const computerId = db.sqlite
+      .prepare("SELECT computerId FROM agents WHERE id='agent-a'")
+      .pluck()
+      .get()
     db.sqlite
       .prepare(
         `INSERT INTO agents(id,computerId,displayName,description,providerId,runtimeType,builtinModel,"order",createdAt,updatedAt)
@@ -362,7 +368,10 @@ describe('Server-owned Agent Memory contract', () => {
 
     expect(db.sqlite.prepare('SELECT count(*) FROM agentMemories').pluck().get()).toBe(countBefore)
     expect(
-      db.sqlite.prepare('SELECT count(*) FROM agentMemories WHERE deletedAt IS NOT NULL').pluck().get(),
+      db.sqlite
+        .prepare('SELECT count(*) FROM agentMemories WHERE deletedAt IS NOT NULL')
+        .pluck()
+        .get(),
     ).toBe(0)
   })
 

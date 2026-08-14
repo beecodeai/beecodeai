@@ -117,6 +117,36 @@ describe('daemon ingress', () => {
     })
     expect(wrongTask.response.status).toBe(403)
   })
+
+  it('projects only capacity-active memories into execution context in stable ID order', async () => {
+    fixture()
+    const insert = db.sqlite.prepare(
+      `INSERT INTO agentMemories(
+        agentId,content,maintainedBy,createdTaskId,lastUsedTaskId,
+        lastActivatedAt,createdAt,updatedAt,deletedAt
+      ) VALUES('a',?,'human',NULL,NULL,?,?,?,?)`,
+    )
+    const oldActiveId = Number(insert.run('old active', 100, 100, 100, null).lastInsertRowid)
+    const overflowId = Number(insert.run('x'.repeat(8_001), 300, 300, 300, null).lastInsertRowid)
+    const newActiveId = Number(insert.run('new active', 200, 200, 200, null).lastInsertRowid)
+    insert.run('forgotten', 400, 400, 400, 500)
+
+    const context = await rpc('daemon/executionContext/get', {
+      sessionId: 's',
+      taskId: 't',
+      agentId: 'a',
+    })
+
+    expect(context.response.status).toBe(200)
+    expect(context.body.memories).toEqual([
+      expect.objectContaining({ id: oldActiveId, content: 'old active' }),
+      expect.objectContaining({ id: newActiveId, content: 'new active' }),
+    ])
+    expect(
+      (context.body.memories as Array<{ id: number }>).map((memory) => memory.id),
+    ).not.toContain(overflowId)
+    expect(JSON.stringify(context.body.memories)).not.toContain('forgotten')
+  })
   it('uploads and downloads exact session-task bytes', async () => {
     fixture()
     const bytes = new Uint8Array([0, 255, 1, 2, 3])

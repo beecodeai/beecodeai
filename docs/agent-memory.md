@@ -76,24 +76,26 @@ beecodeai memory forget --id 12 --id 27
 
 | Method | 主要参数 | 权限 |
 | --- | --- | --- |
-| `memory/list` | `agent_id`, `include_forgotten?` | 读 |
-| `memory/add` | actor, `agent_id`, `contents[]` | Agent / Human |
-| `memory/reinforce` | Agent actor, `agent_id`, `ids[]` | Agent |
-| `memory/edit` | actor, `agent_id`, `id`, `content` | Agent / Human |
-| `memory/forget` | actor, `agent_id`, `ids[]` | Agent / Human |
-| `memory/restore` | Human actor, `agent_id`, `ids[]` | Human |
-| `memory/purge` | Human actor, `agent_id`, `ids[]` | Human |
+| `memory/list` | `agentId`, `includeForgotten?` | 读 |
+| `memory/add` | actor, `agentId`, `contents[]` | Agent / Human |
+| `memory/reinforce` | Agent actor, `agentId`, `ids[]` | Agent |
+| `memory/edit` | actor, `agentId`, `id`, `content` | Agent / Human |
+| `memory/forget` | actor, `agentId`, `ids[]` | Agent / Human |
+| `memory/restore` | Human actor, `agentId`, `ids[]` | Human |
+| `memory/purge` | Human actor, `agentId`, `ids[]` | Human |
 
-Agent actor 需要 `author_type=agent`、`author_id` 和 `author_task_id`；Human 使用 `author_type=human`。批量请求先完整校验，任一 ID 不存在、状态错误或越权时整批失败。
+Agent actor 需要 `authorType=agent`、`authorId` 和 `authorTaskId`；Human 只需 `authorType=human`。批量请求先完整校验，任一 ID 不存在、状态错误或越权时整批失败。
 
 `list` 返回完整 `AgentMemoryState`：
 
 ```text
-effective_context: { capacity_chars, used_chars }
-memories[]: 持久字段 + { status, rank, content_chars }
+effectiveContext: { capacityChars, usedChars }
+items[]: 持久字段 + { status, rank, contentChars }
 ```
 
-写接口在同一事务读取点返回完整的新状态，并增加 `affected_memory_ids`。active/overflow 是依赖全体记录排序和容量竞争的集合级派生视图，不持久化；客户端应整体替换本地状态，`affected_memory_ids` 只用于高亮本次直接操作的记录，不是增量真相。
+写接口在同一事务读取点返回完整的新状态，并增加 `affectedMemoryIds`。active/overflow 是依赖全体记录排序和容量竞争的集合级派生视图，不持久化；客户端应整体替换本地状态，`affectedMemoryIds` 只用于高亮本次直接操作的记录，不是增量真相。
+
+Memory 的可编辑事实只保存在 Server。`daemon/executionContext/get` 使用同一容量算法，只把 active 集合按 Memory ID 稳定排序后投影为 canonical `memories`；overflow 与 forgotten 不进入 Runtime，空数组合法。
 
 ## Webapp
 
