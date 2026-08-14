@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { z } from 'zod'
+import { readAttachmentBinary } from './attachment-binary.js'
 import { attachmentPath } from './attachment-path.js'
-import type { BinaryResult } from './binary-result.js'
 import {
   getRow as get,
   objectNotFound as nf,
@@ -15,6 +15,7 @@ import {
   uuid,
 } from './business-shared.js'
 import { extractAttachmentRefs as extractRefs } from './markdown-attachments.js'
+import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 
 const attachmentUpload: RpcHandler = async (ctx, raw) => {
@@ -65,30 +66,11 @@ const attachmentGet: RpcHandler = async (ctx, raw) => {
   return r
 }
 const attachmentDownload: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.string().optional(), ref: z.string().optional() }), raw)
-  if (!p.id && !p.ref) throw new RpcError('InvalidParams', 'id or ref required')
-  const r = (
-    p.id
-      ? get(sql(ctx), 'attachments', p.id)
-      : sql(ctx)
-          .prepare('SELECT * FROM attachments WHERE contentRef=?')
-          .get((p.ref ?? '').replace(/^attachment:\/\//, ''))
-  ) as Record<string, unknown> | undefined
-  if (!r) nf('attachment', p.id ?? (p.ref as string))
-  if (r.status !== 'ready') throw new RpcError('AttachmentNotReady', 'Attachment not ready')
-  const path = attachmentPath(ctx.deps.attachmentDir, r.contentRef as string)
-  let bytes: Buffer
-  try {
-    bytes = readFileSync(path)
-  } catch {
-    throw new RpcError('AttachmentNotReady', 'Attachment bytes missing')
-  }
-  return {
-    kind: 'binary',
-    bytes,
-    filename: r.filename as string,
-    mediaType: r.mediaType as string,
-  } satisfies BinaryResult
+  const p = parse(strict({ taskId: z.string(), attachmentRef: z.string() }), raw)
+  const author = resolveRequestAuthor(ctx)
+  if (author.type === 'agent' && author.taskId !== p.taskId)
+    throw new RpcError('PermissionDenied', 'Session context Task mismatch')
+  return readAttachmentBinary(ctx, p.taskId, p.attachmentRef)
 }
 const attachmentDelete: RpcHandler = async (ctx, raw) => {
   const p = parse(strict({ id: z.string() }), raw),

@@ -86,8 +86,10 @@ export function buildApp({ deps, router, version }: AppDeps): Hono {
         return new Response(result.bytes, {
           status: 200,
           headers: {
-            'content-type': result.mediaType,
+            'content-type': 'application/octet-stream',
             'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(result.filename)}`,
+            'x-attachment-filename': result.filename,
+            'x-attachment-media-type': result.mediaType,
             'x-request-id': requestId,
             'content-length': String(result.bytes.length),
           },

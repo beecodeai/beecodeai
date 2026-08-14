@@ -292,8 +292,16 @@ describe('center secrets, workflow, context, and attachments', () => {
     const downloaded = await fetch(`${base}/api/attachment/download`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ id: attachment.id }),
+      body: JSON.stringify({
+        taskId: task.id,
+        attachmentRef: `attachment://${attachment.contentRef}`,
+      }),
     })
+    expect(downloaded.status).toBe(200)
+    expect(downloaded.headers.get('content-type')).toBe('application/octet-stream')
+    expect(downloaded.headers.get('content-length')).toBe(String(bytes.length))
+    expect(downloaded.headers.get('x-attachment-filename')).toBe('blob.bin')
+    expect(downloaded.headers.get('x-attachment-media-type')).toBe('application/octet-stream')
     expect(new Uint8Array(await downloaded.arrayBuffer())).toEqual(bytes)
     expect(
       (
@@ -313,6 +321,104 @@ describe('center secrets, workflow, context, and attachments', () => {
       attachmentRefs: [],
     })
     expect(codeOnly.response.status).toBe(200)
+  })
+
+  it('rejects an Agent download when Session context and body Task differ', async () => {
+    const computer = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
+    await rpc('agent/create', { id: 'agent', computerId: computer, runtimeType: 'claude' })
+    await rpc('repo/create', { id: 'repo', repoType: 'git', gitUrl: 'git@example/repo.git' })
+    const task = (await rpc('task/create', { repoId: 'repo', title: 'Task' })).body
+    const other = (await rpc('task/create', { repoId: 'repo', title: 'Other' })).body
+    await rpc('task/updateAgents', {
+      id: task.id,
+      changes: [{ action: 'assign_agent', agentId: 'agent' }],
+    })
+    const session = db.sqlite
+      .prepare("SELECT id FROM sessions WHERE taskId=? AND agentId=? AND desiredState='active'")
+      .get(task.id, 'agent') as { id: string }
+    const context = Buffer.from(
+      JSON.stringify({
+        serverUrl: base,
+        daemonUrl: 'http://127.0.0.1:9628',
+        sessionId: session.id,
+        agentId: 'agent',
+        taskId: task.id,
+      }),
+    ).toString('base64url')
+    const response = await fetch(`${base}/api/attachment/download`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-beecodeai-session-context': context,
+      },
+      body: JSON.stringify({ taskId: other.id, attachmentRef: 'attachment://missing' }),
+    })
+    expect(response.status).toBe(403)
+    expect(await response.json()).toMatchObject({ code: 'PermissionDenied' })
+  })
+
+  it('fails closed for cross-Task access, invalid metadata, oversized rows, and length drift', async () => {
+    await rpc('repo/create', { id: 'repo', repoType: 'git', gitUrl: 'git@example/repo.git' })
+    const task = (await rpc('task/create', { repoId: 'repo', title: 'Task' })).body
+    const other = (await rpc('task/create', { repoId: 'repo', title: 'Other' })).body
+    const form = new FormData()
+    form.set('taskId', String(task.id))
+    form.set(
+      'file',
+      new File([new Uint8Array([1, 2, 3])], 'valid.bin', { type: 'application/x-test' }),
+    )
+    const attachment = (await (
+      await fetch(`${base}/api/attachment/upload`, { method: 'POST', body: form })
+    ).json()) as Record<string, unknown>
+    const request = (taskId = task.id) =>
+      fetch(`${base}/api/attachment/download`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          taskId,
+          attachmentRef: `attachment://${attachment.contentRef}`,
+        }),
+      })
+
+    expect((await request(other.id)).status).toBe(404)
+    for (const [column, value] of [
+      ['filename', 'bad name.bin'],
+      ['mediaType', 'not-a-mime'],
+      ['sizeBytes', 100 * 1024 * 1024 + 1],
+      ['sizeBytes', 4],
+    ] as const) {
+      db.sqlite.prepare(`UPDATE attachments SET ${column}=? WHERE id=?`).run(value, attachment.id)
+      const response = await request()
+      expect(response.status, `${column}=${value}`).not.toBe(200)
+      expect(response.headers.get('x-attachment-filename')).toBeNull()
+      expect(response.headers.get('x-attachment-media-type')).toBeNull()
+      await response.json()
+      db.sqlite
+        .prepare('UPDATE attachments SET filename=?,mediaType=?,sizeBytes=? WHERE id=?')
+        .run('valid.bin', 'application/x-test', 3, attachment.id)
+    }
+  })
+
+  it('downloads an empty attachment with canonical zero length', async () => {
+    await rpc('repo/create', { id: 'repo', repoType: 'git', gitUrl: 'git@example/repo.git' })
+    const task = (await rpc('task/create', { repoId: 'repo', title: 'Task' })).body
+    const form = new FormData()
+    form.set('taskId', String(task.id))
+    form.set('file', new File([], 'empty.bin', { type: 'application/octet-stream' }))
+    const attachment = (await (
+      await fetch(`${base}/api/attachment/upload`, { method: 'POST', body: form })
+    ).json()) as Record<string, unknown>
+    const response = await fetch(`${base}/api/attachment/download`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        taskId: task.id,
+        attachmentRef: `attachment://${attachment.contentRef}`,
+      }),
+    })
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-length')).toBe('0')
+    expect((await response.arrayBuffer()).byteLength).toBe(0)
   })
 
   it('copies attachment bytes and rewrites only Markdown links', async () => {
