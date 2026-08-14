@@ -1,104 +1,152 @@
-import type Database from 'better-sqlite3'
 import { z } from 'zod'
-import {
-  getRow as get,
-  objectNotFound as nf,
-  parse,
-  type Register,
-  sql,
-  stamp,
-  strict,
-} from './business-shared.js'
+import { parse, type Register, sql, strict } from './business-shared.js'
 import type { RpcHandler } from './rpc.js'
+import {
+  type AgentMemoryActor,
+  type AgentMemoryMutationState,
+  type AgentMemoryState,
+  type AgentMemoryView,
+  addAgentMemories,
+  editAgentMemory,
+  forgetAgentMemories,
+  listAgentMemoryState,
+  purgeAgentMemories,
+  reinforceAgentMemories,
+  restoreAgentMemories,
+} from './services/agent-memory.js'
 
-function memory(db: Database.Database, id: number) {
-  const r = db.prepare('SELECT * FROM agentMemories WHERE id=?').get(id) as
-    | Record<string, unknown>
-    | undefined
-  if (!r) nf('memory', String(id))
-  return r
+const memoryId = z.number().int().positive()
+const memoryContent = z.string().refine((value) => value.trim().length > 0, {
+  message: 'Memory 内容不能为空',
+})
+const projectionShape = { agentId: z.string().min(1), includeForgotten: z.boolean().optional() }
+const actorShape = {
+  authorType: z.enum(['human', 'agent']),
+  authorId: z.string().nullable().optional(),
+  authorTaskId: z.string().nullable().optional(),
 }
-const memoryList: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ agentId: z.string(), includeDeleted: z.boolean().optional() }), raw)
-  if (!get(sql(ctx), 'agents', p.agentId)) nf('agent', p.agentId)
+
+function actor(value: {
+  authorType: 'human' | 'agent'
+  authorId?: string | null | undefined
+  authorTaskId?: string | null | undefined
+}): AgentMemoryActor {
   return {
-    items: sql(ctx)
-      .prepare(
-        `SELECT * FROM agentMemories WHERE agentId=? ${p.includeDeleted ? '' : 'AND deletedAt IS NULL'} ORDER BY id`,
-      )
-      .all(p.agentId),
+    author_type: value.authorType,
+    author_id: value.authorId ?? null,
+    author_task_id: value.authorTaskId ?? null,
   }
 }
+
+function item(memory: AgentMemoryView) {
+  return {
+    id: memory.id,
+    agentId: memory.agent_id,
+    content: memory.content,
+    maintainedBy: memory.maintained_by,
+    createdTaskId: memory.created_task_id,
+    lastUsedTaskId: memory.last_used_task_id,
+    lastActivatedAt: memory.last_activated_at,
+    createdAt: memory.created_at,
+    updatedAt: memory.updated_at,
+    deletedAt: memory.deleted_at,
+    status: memory.status,
+    rank: memory.rank,
+    contentChars: memory.content_chars,
+  }
+}
+
+function state(value: AgentMemoryState) {
+  return {
+    effectiveContext: {
+      capacityChars: value.effective_context.capacity_chars,
+      usedChars: value.effective_context.used_chars,
+    },
+    items: value.memories.map(item),
+  }
+}
+
+function mutation(value: AgentMemoryMutationState) {
+  return { affectedMemoryIds: value.affected_memory_ids, ...state(value) }
+}
+
+function includeForgotten(value: boolean | undefined) {
+  return value === undefined ? {} : { includeForgotten: value }
+}
+
+const memoryList: RpcHandler = async (ctx, raw) => {
+  const p = parse(strict(projectionShape), raw)
+  return state(listAgentMemoryState(sql(ctx), p.agentId, includeForgotten(p.includeForgotten)))
+}
+
 const memoryAdd: RpcHandler = async (ctx, raw) => {
   const p = parse(
-      strict({
-        agentId: z.string(),
-        content: z.string().min(1),
-        maintainedBy: z.enum(['human', 'agent']),
-        createdTaskId: z.string().nullable().optional(),
-      }),
-      raw,
-    ),
-    db = sql(ctx)
-  if (!get(db, 'agents', p.agentId)) nf('agent', p.agentId)
-  const t = stamp(),
-    r = db
-      .prepare(
-        'INSERT INTO agentMemories(agentId,content,maintainedBy,createdTaskId,lastUsedTaskId,lastActivatedAt,createdAt,updatedAt,deletedAt) VALUES(?,?,?,?,NULL,?,?,?,NULL)',
-      )
-      .run(p.agentId, p.content, p.maintainedBy, p.createdTaskId ?? null, t, t, t)
-  return memory(db, Number(r.lastInsertRowid))
-}
-const memoryEdit: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.number().int(), content: z.string().min(1) }), raw),
-    db = sql(ctx)
-  memory(db, p.id)
-  db.prepare('UPDATE agentMemories SET content=?,updatedAt=? WHERE id=?').run(
-    p.content,
-    stamp(),
-    p.id,
+    strict({ ...projectionShape, ...actorShape, contents: z.array(memoryContent).min(1) }),
+    raw,
   )
-  return memory(db, p.id)
+  return mutation(
+    addAgentMemories(sql(ctx), {
+      agentId: p.agentId,
+      actor: actor(p),
+      contents: p.contents,
+      ...includeForgotten(p.includeForgotten),
+    }),
+  )
 }
+
 const memoryReinforce: RpcHandler = async (ctx, raw) => {
-  const p = parse(
-      strict({ ids: z.array(z.number().int()).min(1), taskId: z.string().nullable().optional() }),
-      raw,
-    ),
-    db = sql(ctx),
-    t = stamp()
-  for (const id of p.ids) {
-    memory(db, id)
-    db.prepare(
-      'UPDATE agentMemories SET lastUsedTaskId=?,lastActivatedAt=?,updatedAt=? WHERE id=?',
-    ).run(p.taskId ?? null, t, t, id)
-  }
-  return { updated: p.ids.length }
-}
-const memoryForget: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.number().int() }), raw),
-    db = sql(ctx)
-  memory(db, p.id)
-  db.prepare('UPDATE agentMemories SET deletedAt=?,updatedAt=? WHERE id=?').run(
-    stamp(),
-    stamp(),
-    p.id,
+  const p = parse(strict({ ...projectionShape, ...actorShape, ids: z.array(memoryId).min(1) }), raw)
+  return mutation(
+    reinforceAgentMemories(sql(ctx), {
+      agentId: p.agentId,
+      actor: actor(p),
+      ids: p.ids,
+      ...includeForgotten(p.includeForgotten),
+    }),
   )
-  return memory(db, p.id)
 }
-const memoryRestore: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.number().int() }), raw),
-    db = sql(ctx)
-  memory(db, p.id)
-  db.prepare('UPDATE agentMemories SET deletedAt=NULL,updatedAt=? WHERE id=?').run(stamp(), p.id)
-  return memory(db, p.id)
+
+const memoryEdit: RpcHandler = async (ctx, raw) => {
+  const p = parse(
+    strict({ ...projectionShape, ...actorShape, id: memoryId, content: memoryContent }),
+    raw,
+  )
+  return mutation(
+    editAgentMemory(sql(ctx), {
+      agentId: p.agentId,
+      actor: actor(p),
+      id: p.id,
+      content: p.content,
+      ...includeForgotten(p.includeForgotten),
+    }),
+  )
 }
-const memoryPurge: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.number().int() }), raw),
-    db = sql(ctx)
-  memory(db, p.id)
-  db.prepare('DELETE FROM agentMemories WHERE id=?').run(p.id)
-  return { deleted: true }
+
+function batchHandler(
+  operation: (
+    db: ReturnType<typeof sql>,
+    input: {
+      agentId: string
+      actor: AgentMemoryActor
+      ids: number[]
+      includeForgotten?: boolean
+    },
+  ) => AgentMemoryMutationState,
+): RpcHandler {
+  return async (ctx, raw) => {
+    const p = parse(
+      strict({ ...projectionShape, ...actorShape, ids: z.array(memoryId).min(1) }),
+      raw,
+    )
+    return mutation(
+      operation(sql(ctx), {
+        agentId: p.agentId,
+        actor: actor(p),
+        ids: p.ids,
+        ...includeForgotten(p.includeForgotten),
+      }),
+    )
+  }
 }
 
 export function registerMemoryRoutes(register: Register) {
@@ -107,9 +155,9 @@ export function registerMemoryRoutes(register: Register) {
     'memory/add': memoryAdd,
     'memory/edit': memoryEdit,
     'memory/reinforce': memoryReinforce,
-    'memory/forget': memoryForget,
-    'memory/restore': memoryRestore,
-    'memory/purge': memoryPurge,
+    'memory/forget': batchHandler(forgetAgentMemories),
+    'memory/restore': batchHandler(restoreAgentMemories),
+    'memory/purge': batchHandler(purgeAgentMemories),
   }))
     register(method, handler)
 }
