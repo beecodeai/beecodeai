@@ -9,7 +9,14 @@ test('Credential create, update, persistence, and delete use the real Server', a
   const createdDescription = 'ST-5 public integration fixture'
   const updatedDescription = 'ST-5 persisted update'
 
+  const initialListPromise = page.waitForResponse(
+    (response) => response.url() === `${serverUrl}/api/credential/list`,
+  )
   await page.goto('/credentials')
+  const initialListResponse = await initialListPromise
+  expect(initialListResponse.status()).toBe(200)
+  const initialListBody = await initialListResponse.json()
+  expect(initialListBody).toEqual({ items: [] })
   await expect(page.getByRole('heading', { name: '凭证' })).toBeVisible()
   await page.getByRole('button', { name: '创建凭证' }).click()
 
@@ -64,7 +71,26 @@ test('Credential create, update, persistence, and delete use the real Server', a
   expect(updateBody).toMatchObject({ id, name: updatedName, description: updatedDescription })
 
   await expect(page).toHaveURL(/\/credentials$/)
+  await expect(page.getByText(updatedName, { exact: true })).toBeVisible()
+  const updatedListPromise = page.waitForResponse(
+    (response) => response.url() === `${serverUrl}/api/credential/list`,
+  )
   await page.reload()
+  const updatedListResponse = await updatedListPromise
+  expect(updatedListResponse.status()).toBe(200)
+  const updatedListBody = await updatedListResponse.json()
+  expect(updatedListBody).toEqual({
+    items: [
+      {
+        id,
+        name: updatedName,
+        description: updatedDescription,
+        instructions: '',
+        createdAt: expect.any(Number),
+        updatedAt: expect.any(Number),
+      },
+    ],
+  })
   await expect(page.getByText(updatedName, { exact: true })).toBeVisible()
   await expect(page.getByText(updatedDescription, { exact: true })).toBeVisible()
   await expect(page.getByText(createdName, { exact: true })).toHaveCount(0)
@@ -89,7 +115,15 @@ test('Credential create, update, persistence, and delete use the real Server', a
   expect(await deleteResponse.json()).toEqual({ deleted: true })
 
   await expect(page).toHaveURL(/\/credentials$/)
+  await expect(page.getByText('还没有凭证')).toBeVisible()
+  const deletedListPromise = page.waitForResponse(
+    (response) => response.url() === `${serverUrl}/api/credential/list`,
+  )
   await page.reload()
+  const deletedListResponse = await deletedListPromise
+  expect(deletedListResponse.status()).toBe(200)
+  const deletedListBody = await deletedListResponse.json()
+  expect(deletedListBody).toEqual({ items: [] })
   await expect(page.getByText(updatedName, { exact: true })).toHaveCount(0)
   await expect(page.getByText('还没有凭证')).toBeVisible()
 
@@ -107,6 +141,23 @@ test('Credential create, update, persistence, and delete use the real Server', a
             url: updateResponse.url(),
             httpStatus: updateResponse.status(),
             body: updateBody,
+          },
+          list: {
+            initial: {
+              url: initialListResponse.url(),
+              httpStatus: initialListResponse.status(),
+              body: initialListBody,
+            },
+            afterUpdateReload: {
+              url: updatedListResponse.url(),
+              httpStatus: updatedListResponse.status(),
+              body: updatedListBody,
+            },
+            afterDeleteReload: {
+              url: deletedListResponse.url(),
+              httpStatus: deletedListResponse.status(),
+              body: deletedListBody,
+            },
           },
           delete: {
             url: deleteResponse.url(),
