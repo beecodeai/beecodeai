@@ -295,7 +295,7 @@ export async function scenario1(env, githubRepo) {
     const humanMergeResponse = env.page.waitForResponse((response) => response.url().endsWith('/api/pullRequest/merge'))
     await env.page.getByRole('button', { name: '合并 PR' }).click()
     assert.equal((await humanMergeResponse).status(), 200)
-    await env.page.getByText('已合并', { exact: true }).waitFor()
+    await env.page.getByRole('dialog').getByText('已合并', { exact: true }).waitFor()
     const humanAfter = await githubView(humanPr.html_url)
     assert.equal(humanAfter.state, 'MERGED')
     humanMainSha = (await api('GET', `repos/${githubRepo}/git/ref/heads/main`)).object.sha
