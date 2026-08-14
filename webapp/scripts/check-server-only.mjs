@@ -45,6 +45,9 @@ const transportAllow = new Set([
   'scripts/playwright-android/st9-real-device-ui.test.mjs',
   'scripts/playwright-android/test-qa-acceptance.js',
   'tests/e2e/run-computer-e2e.mjs',
+  // Real E2E uses route.fetch/fulfill only for a pre-registered waiter on the page's original RPC,
+  // so the Webapp consumes the exact real Server response while the test captures its body.
+  'tests/e2e/real/06-comment-workflow-collection.spec.ts',
   'tests/helpers/fake-relay-ws.ts',
   'tests/unit/lib/sdk/computer.test.ts',
   'tests/unit/lib/sdk/http-transport-upload.test.ts',
