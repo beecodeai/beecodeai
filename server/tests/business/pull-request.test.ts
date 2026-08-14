@@ -5,12 +5,12 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
 import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
-import { createServerDependencies } from '../../src/dependencies.js'
+import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
 
 let root: string, base: string, daemonBase: string
-let db: ServerDatabase, api: Server, daemon: Server
+let db: ServerDatabase, api: Server, daemon: Server, deps: ServerDependencies
 const calls: Array<{ path: string; body: unknown }> = []
 let baseLabel = 'feature/base'
 let merged = false
@@ -67,8 +67,9 @@ beforeEach(async () => {
     INSERT INTO tasks(id,num,repoId,title,status,agentIds,executorAgentId,createdAt,updatedAt) VALUES('t',1,'r','T','open','["a"]','a',1,1);
     INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s','t','a','c','active',1,1);
   `)
+  deps = createServerDependencies(db, { publicUrl: 'https://center.test' })
   const app = buildApp({
-    deps: createServerDependencies(db, { publicUrl: 'https://center.test' }),
+    deps,
     router: createRouter(),
     version: 'test',
   })
@@ -81,6 +82,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await new Promise<void>((r) => api.close(() => r()))
   await new Promise<void>((r) => daemon.close(() => r()))
+  await deps.coordinator.stop()
   db.close()
   rmSync(root, { recursive: true, force: true })
 })
@@ -127,29 +129,38 @@ it('validates Task/Repo/session relationships, calls exact execution endpoint an
   expect(db.sqlite.prepare('SELECT COUNT(*) AS n FROM taskEvents').get()).toEqual({ n: 0 })
 })
 
-it('rejects unsupported or unrelated URLs and missing unique executor session before daemon call', async () => {
+it('rejects unsupported URLs, allows unrelated repositories and requires a unique executor session', async () => {
   expect(
     (await rpc('pullRequest/view', { taskId: 't', url: 'https://example.com/x/1' })).body.code,
   ).toBe('InvalidParams')
   expect(
-    (await rpc('pullRequest/view', { taskId: 't', url: 'https://github.com/acme/other/pull/1' }))
-      .body.code,
-  ).toBe('PermissionDenied')
+    (
+      await rpc('pullRequest/view', {
+        taskId: 't',
+        url: 'https://github.com/acme/other/pull/1',
+      })
+    ).response.status,
+  ).toBe(200)
   db.sqlite
     .prepare(
       "UPDATE sessions SET desiredState='ended',desiredReason='close',desiredEndedAt=2 WHERE id='s'",
     )
     .run()
   expect((await rpc('pullRequest/view', { taskId: 't', url })).body.code).toBe('SessionNotFound')
-  expect(calls).toHaveLength(0)
+  expect(calls).toHaveLength(1)
 })
 
 it('enforces agent role and main-branch privilege before merge execution', async () => {
-  db.sqlite.prepare("UPDATE tasks SET executorAgentId=NULL WHERE id='t'").run()
+  db.sqlite.exec(`
+    INSERT INTO agents(id,computerId,runtimeType,createdAt,updatedAt) VALUES('b','c','claude',1,1);
+    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('sb','t','b','c','active',1,1);
+    UPDATE tasks SET executorAgentId='b' WHERE id='t';
+  `)
   expect((await rpc('pullRequest/merge', { taskId: 't', url }, true)).body.code).toBe(
     'PermissionDenied',
   )
-  expect(calls).toHaveLength(0)
+  expect(calls.map((c) => c.path)).toEqual(['/api/daemon/pullRequest/view'])
+  calls.length = 0
   db.sqlite.prepare("UPDATE tasks SET executorAgentId='a' WHERE id='t'").run()
   baseLabel = 'main'
   expect((await rpc('pullRequest/merge', { taskId: 't', url }, true)).body.code).toBe(

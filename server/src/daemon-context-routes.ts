@@ -4,17 +4,6 @@ import { sessionAuthority } from './daemon-authority.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { listAgentMemoryState } from './services/agent-memory.js'
 
-function credentialIds(db: ReturnType<typeof sql>, a: ReturnType<typeof sessionAuthority>) {
-  const ids = new Set([...stringArray(a.task.credentialIds), ...stringArray(a.repo.credentialIds)])
-  for (const id of stringArray(a.task.referencedRepoIds)) {
-    const r = db.prepare('SELECT credentialIds FROM repos WHERE id=?').get(id) as
-      | { credentialIds: string }
-      | undefined
-    if (!r) throw new RpcError('InternalError', 'Referenced repo is missing')
-    for (const c of stringArray(r.credentialIds)) ids.add(c)
-  }
-  return [...ids]
-}
 const catchUp: RpcHandler = async (ctx, raw) => {
   const p = parse(
       z.object({
@@ -64,10 +53,6 @@ const context: RpcHandler = async (ctx, raw) => {
     ),
     db = sql(ctx),
     a = sessionAuthority(db, p.sessionId)
-  if (p.taskId !== undefined && p.taskId !== a.task.id)
-    throw new RpcError('PermissionDenied', 'Task does not match Session authority')
-  if (p.agentId !== undefined && p.agentId !== a.agent.id)
-    throw new RpcError('PermissionDenied', 'Agent does not match Session authority')
   const referencedRepos = stringArray(a.task.referencedRepoIds).map((repoId) => {
     const repo = db.prepare('SELECT * FROM repos WHERE id=?').get(repoId) as
       | Record<string, unknown>
@@ -112,10 +97,8 @@ const context: RpcHandler = async (ctx, raw) => {
 }
 const credential: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ sessionId: z.string(), credentialId: z.string() }), raw),
-    db = sql(ctx),
-    a = sessionAuthority(db, p.sessionId)
-  if (!credentialIds(db, a).includes(p.credentialId))
-    throw new RpcError('PermissionDenied', 'Credential is not referenced')
+    db = sql(ctx)
+  sessionAuthority(db, p.sessionId)
   const c = db.prepare('SELECT * FROM credentials WHERE id=?').get(p.credentialId) as
     | Record<string, unknown>
     | undefined
@@ -139,10 +122,8 @@ const credential: RpcHandler = async (ctx, raw) => {
 }
 const provider: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ sessionId: z.string(), providerId: z.string() }), raw),
-    db = sql(ctx),
-    a = sessionAuthority(db, p.sessionId)
-  if (a.agent.providerId !== p.providerId)
-    throw new RpcError('PermissionDenied', 'Provider is not assigned')
+    db = sql(ctx)
+  sessionAuthority(db, p.sessionId)
   const r = db.prepare('SELECT * FROM modelProviders WHERE id=?').get(p.providerId) as
     | Record<string, unknown>
     | undefined

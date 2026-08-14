@@ -13,7 +13,7 @@ import {
 } from './business-shared.js'
 import { recurringCursor } from './recurrence.js'
 import { closeTaskAndChainRecurring } from './recurring-task.js'
-import { ensureRequestAuthorNotSpoofed, resolveRequestAuthor } from './request-author-context.js'
+import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { planSessionTarget } from './session-planner.js'
 import { type Author, appendEvent as append } from './task-events.js'
@@ -133,7 +133,6 @@ const taskLifecycle =
       db = sql(ctx)
     if (!get(db, 'tasks', p.id)) nf('task', p.id)
     const a = resolveRequestAuthor(ctx)
-    ensureRequestAuthorNotSpoofed(raw as Record<string, unknown>, a)
     if (kind === 'close') closeTaskAndChainRecurring(db, p.id, stamp(), a)
     else
       db.transaction(() => {

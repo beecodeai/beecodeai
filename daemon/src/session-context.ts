@@ -25,9 +25,6 @@ function parseHttpBaseUrl(field: 'serverUrl' | 'daemonUrl', raw: unknown): strin
   if (!['http:', 'https:'].includes(parsed.protocol)) {
     throw new Error(`--session-context.${field} 必须是有效的 HTTP(S) URL`)
   }
-  if (parsed.username || parsed.password) {
-    throw new Error(`--session-context.${field} 不允许 username/password`)
-  }
   if (parsed.search || parsed.hash) {
     throw new Error(`--session-context.${field} 必须是无 query/hash 的 HTTP(S) URL`)
   }

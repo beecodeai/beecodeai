@@ -13,7 +13,7 @@ import {
 } from './business-shared.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
 import { recurringCursor } from './recurrence.js'
-import { ensureRequestAuthorNotSpoofed, resolveRequestAuthor } from './request-author-context.js'
+import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { planSessionTarget } from './session-planner.js'
 import { appendEvent as append } from './task-events.js'
@@ -36,7 +36,6 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
   )
   const sqlite = db(ctx)
   const requestAuthor = resolveRequestAuthor(ctx)
-  ensureRequestAuthorNotSpoofed(raw as Record<string, unknown>, requestAuthor)
   const repo = getRow(sqlite, 'repos', p.repoId)
   if (!repo || repo.repoType === 'systemTest') objectNotFound('repo', p.repoId)
   const taskId = id('task')
@@ -171,8 +170,6 @@ const updateAgents: RpcHandler = async (ctx, raw) => {
     raw,
   ) as { id: string; changes: Change[] }
   const sqlite = db(ctx)
-  const requestAuthor = resolveRequestAuthor(ctx)
-  ensureRequestAuthorNotSpoofed(raw as Record<string, unknown>, requestAuthor)
   const tx = sqlite.transaction(() => {
     const taskRaw = getRow(sqlite, 'tasks', p.id)
     if (!taskRaw) objectNotFound('task', p.id)

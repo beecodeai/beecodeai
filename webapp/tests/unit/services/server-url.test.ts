@@ -14,6 +14,7 @@ describe('Server URL identity', () => {
     ['http://localhost:9630/', 'http://localhost:9630'],
     ['https://server.example.com', 'https://server.example.com'],
     [' https://server.example.com:8443/ ', 'https://server.example.com:8443'],
+    ['https://user:pass@server.example.com/', 'https://server.example.com'],
   ])('normalizes %s', (input, expected) => {
     expect(normalizeServerUrl(input)).toBe(expected)
   })
@@ -21,7 +22,6 @@ describe('Server URL identity', () => {
   it.each([
     'localhost:9630',
     'ftp://server.example.com',
-    'https://user:pass@server.example.com',
     'https://server.example.com/path',
     'https://server.example.com?daemon=x',
     'https://server.example.com/#fragment',

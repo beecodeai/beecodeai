@@ -225,7 +225,7 @@ describe('center secrets, workflow, context, and attachments', () => {
     expect(lines.join('\n')).toContain('credential/create')
   })
 
-  it('records Agent author only from a matching trusted Session context', async () => {
+  it('records Agent author from the DB Session relation and ignores claimed author fields', async () => {
     const computer = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
     await rpc('agent/create', { id: 'agent', computerId: computer, runtimeType: 'claude' })
     await rpc('repo/create', { id: 'repo', repoType: 'git', gitUrl: 'git@example/repo.git' })
@@ -260,23 +260,39 @@ describe('center secrets, workflow, context, and attachments', () => {
       authorId: 'agent',
       authorTaskId: task.id,
     })
-    const bad = await fetch(`${base}/api/comment/create`, {
+    const mismatched = await fetch(`${base}/api/comment/create`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
         'x-beecodeai-session-context': Buffer.from(
           JSON.stringify({
-            serverUrl: base,
-            daemonUrl: 'http://127.0.0.1:9628',
+            serverUrl: 'https://user:pass@ignored.test/path?query=1#fragment',
+            daemonUrl: 'file:///ignored',
             sessionId: plannedSession.id,
             agentId: 'other',
-            taskId: task.id,
+            taskId: 'other-task',
           }),
         ).toString('base64url'),
       },
-      body: JSON.stringify({ taskId: task.id, content: 'bad', attachmentRefs: [] }),
+      body: JSON.stringify({
+        taskId: task.id,
+        content: 'accepted',
+        attachmentRefs: [],
+        authorType: 'human',
+        authorId: 'spoofed',
+        authorTaskId: 'spoofed-task',
+      }),
     })
-    expect(bad.status).toBe(403)
+    expect(mismatched.status).toBe(200)
+    const updatedEvents = (await rpc('task/getEvents', { taskId: task.id })).body.items as Array<
+      Record<string, unknown>
+    >
+    expect(updatedEvents.at(-1)).toMatchObject({
+      authorType: 'agent',
+      authorId: 'agent',
+      authorTaskId: task.id,
+      content: 'accepted',
+    })
   })
 
   it('stores exact attachment bytes, validates references, and protects referenced deletion', async () => {

@@ -12,8 +12,8 @@ export function normalizeServerUrl(input: string): string {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     throw new Error('Server 地址只支持 http 或 https')
   }
-  if (!url.hostname || url.username || url.password) {
-    throw new Error('Server 地址不能包含凭证且必须包含主机名')
+  if (!url.hostname) {
+    throw new Error('Server 地址必须包含主机名')
   }
   if ((url.pathname && url.pathname !== '/') || url.search || url.hash) {
     throw new Error('Server 地址不能包含路径、查询参数或片段')

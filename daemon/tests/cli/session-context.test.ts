@@ -32,6 +32,20 @@ describe('session context codec', () => {
     })
   })
 
+  it('allows username and password while retaining URL routing constraints', () => {
+    const encoded = Buffer.from(
+      JSON.stringify({
+        ...context,
+        serverUrl: 'https://user:pass@server.test/control',
+        daemonUrl: 'http://daemon:secret@127.0.0.1:9689/control',
+      }),
+    ).toString('base64url')
+    expect(parseSessionContext(encoded)).toMatchObject({
+      serverUrl: 'https://user:pass@server.test/control',
+      daemonUrl: 'http://daemon:secret@127.0.0.1:9689/control',
+    })
+  })
+
   it('clears a previous context before rejecting an invalid replacement', () => {
     initializeSessionContext(encodeSessionContext(context))
     expect(() => initializeSessionContext('invalid+context')).toThrow(/base64url/)
@@ -56,12 +70,6 @@ describe('session context codec', () => {
     [
       Buffer.from(JSON.stringify({ ...context, unexpected: true })).toString('base64url'),
       /未知字段/,
-    ],
-    [
-      Buffer.from(
-        JSON.stringify({ ...context, serverUrl: 'https://user:pass@server.test' }),
-      ).toString('base64url'),
-      /username\/password/,
     ],
     [
       Buffer.from(JSON.stringify({ ...context, serverUrl: 'https://server.test?a=b' })).toString(
