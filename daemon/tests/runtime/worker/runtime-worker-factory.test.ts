@@ -155,6 +155,7 @@ describe('OpenCode daemon-owned artifact path', () => {
       expect(options.startConfig.opencodeConfigDir).toBe(expectedConfigDir)
       expect(workerMocks.renderGuardWrappers).toHaveBeenCalledWith({
         wrappersDir: expect.any(String),
+        passthroughTools: ['opencode'],
         cliContext: {
           executable: expect.stringMatching(/beecodeai$/),
           serverUrl: 'https://server.example.test',

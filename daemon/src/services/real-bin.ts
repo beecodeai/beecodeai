@@ -217,11 +217,31 @@ export function renderGuardWrappers(opts: {
   pathEnv?: string
   wrappersDir: string
   cliContext?: SessionCliContext
+  passthroughTools?: readonly string[]
 }): void {
   const dir = opts.wrappersDir
   mkdirSync(dir, { recursive: true })
 
   if (opts.cliContext) renderBeecodeaiWrapper(dir, opts.cliContext)
+
+  for (const tool of opts.passthroughTools ?? []) {
+    if (!/^[A-Za-z0-9._-]+$/.test(tool)) throw new Error(`Invalid passthrough tool: ${tool}`)
+    const real = resolveRealBin(tool, { pathEnv: opts.pathEnv, wrappersDir: dir })
+    if (!real) throw new Error(`Required managed Runtime executable is unavailable: ${tool}`)
+    const outPath = join(dir, tool)
+    const tmp = join(dir, `.${tool}.${randomUUID()}.tmp`)
+    writeFileSync(
+      tmp,
+      `#!/bin/bash
+set -euo pipefail
+exec ${shellQuote(real)} "$@"
+`,
+      {
+        mode: 0o755,
+      },
+    )
+    renameSync(tmp, outPath)
+  }
 
   for (const { tool, template, placeholder } of WRAPPERS) {
     const real = resolveRealBin(tool, { pathEnv: opts.pathEnv, wrappersDir: dir })

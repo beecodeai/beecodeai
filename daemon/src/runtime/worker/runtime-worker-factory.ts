@@ -11,7 +11,11 @@ import { type AgentContext, buildSystemPrompt } from '../../services/system-prom
 import { taskSessionsDir, taskSessionWrappersDir } from '../../services/task-paths'
 import { WORKER_INITIALIZATION_TIMEOUT_MS } from '../../services/worker-initialization'
 import type { SessionRegistry } from '../../session/registry'
-import { assertManagedRuntimeType, type ManagedRuntimeType } from '../managed-runtime-manifest'
+import {
+  assertManagedRuntimeType,
+  MANAGED_RUNTIME_MANIFEST,
+  type ManagedRuntimeType,
+} from '../managed-runtime-manifest'
 import { piSessionDir, resolvePiModel } from '../pi/config'
 import { runtimeWorkerRegistry } from './runtime-worker-registry'
 import { RuntimeWorkerSupervisor } from './runtime-worker-supervisor'
@@ -135,8 +139,10 @@ export async function createRuntimeWorkerSession(
   const startConfig: WorkerStartConfig = options.initialization
     ? { ...baseStartConfig, ...controlContext, initialization: options.initialization }
     : { ...baseStartConfig, ...controlContext }
+  const runtimeProbe = MANAGED_RUNTIME_MANIFEST[runtimeType].acceptance.probe
   renderGuardWrappers({
     wrappersDir: startConfig.wrappersDir,
+    passthroughTools: runtimeProbe.kind === 'executable' ? [runtimeProbe.command] : [],
     cliContext: {
       executable: `${BIN_DIR}/beecodeai`,
       serverUrl: options.serverUrl,
