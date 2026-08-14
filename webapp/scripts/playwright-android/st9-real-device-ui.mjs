@@ -647,7 +647,10 @@ async function main() {
     await clickVisibleRoute(page, routes.computerList)
     await clickVisibleRoute(page, routes.homeFromComputers)
     await clickVisibleRoute(page, routes.taskDetail)
-    await page.getByText('ST-9 真机界面验收').waitFor({ state: 'visible', timeout: 20_000 })
+    await page.getByRole('heading', { name: 'ST-9 真机界面验收', exact: true }).waitFor({
+      state: 'visible',
+      timeout: 20_000,
+    })
     const attachmentLink = page.getByRole('link', { name: 'st9-attachment.txt' })
     await attachmentLink.waitFor({ state: 'visible', timeout: 20_000 })
     await capture('04-task-comments.png')

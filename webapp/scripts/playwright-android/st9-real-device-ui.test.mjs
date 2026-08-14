@@ -343,3 +343,9 @@ test('Capacitor favicon keeps the app-root URL after Vite build', async () => {
   assert.match(html, /<link\s+rel="icon"\s+type="image\/svg\+xml"\s+href="\/favicon\.svg"\s*\/>/)
   assert.doesNotMatch(html, /href="\.\/favicon\.svg"/)
 })
+
+test('Task detail success state uses its unique page heading', async () => {
+  const source = await readFile(new URL('./st9-real-device-ui.mjs', import.meta.url), 'utf8')
+  assert.match(source, /getByRole\('heading', \{ name: 'ST-9 真机界面验收', exact: true \}\)/)
+  assert.doesNotMatch(source, /getByText\('ST-9 真机界面验收'\)/)
+})
