@@ -49,6 +49,7 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   expect(repoUpdateResponse.request().postDataJSON()).toEqual({
     id: repoId,
     description: `${runPrefix} repository updated`,
+    credentialIds: [],
   })
   const repoPageGetPromise = waitForPageRpc('repo/get')
   await page.reload()
