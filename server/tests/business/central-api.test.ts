@@ -314,6 +314,9 @@ describe('center secrets, workflow, context, and attachments', () => {
     expect(downloaded.headers.get('content-length')).toBe(String(bytes.length))
     expect(downloaded.headers.get('x-attachment-filename')).toBe('blob.bin')
     expect(downloaded.headers.get('x-attachment-media-type')).toBe('application/octet-stream')
+    expect(downloaded.headers.get('content-disposition')).toBe(
+      "attachment; filename*=UTF-8''blob.bin",
+    )
     expect(downloaded.headers.get('access-control-expose-headers')).toBe(
       'Content-Length,X-Attachment-Filename,X-Attachment-Media-Type',
     )

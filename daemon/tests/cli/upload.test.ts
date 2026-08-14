@@ -256,16 +256,17 @@ describe('upload CLI errors', () => {
   })
 
   it.each([
-    ['space in filename', 'bad name.txt', 'text/plain'],
-    ['non-ASCII filename', 'é.txt', 'text/plain'],
-    ['overlong filename', `${'a'.repeat(125)}.txt`, 'text/plain'],
-    ['path filename', '../bad.txt', 'text/plain'],
-    ['invalid media type', 'valid.txt', 'not-a-mime'],
-  ])('rejects %s before creating a download file', async (_name, filename, mediaType) => {
+    ['space in filename', 'bad name.txt', 'text/plain', '5'],
+    ['non-ASCII filename', 'é.txt', 'text/plain', '5'],
+    ['overlong filename', `${'a'.repeat(125)}.txt`, 'text/plain', '5'],
+    ['path filename', '../bad.txt', 'text/plain', '5'],
+    ['invalid media type', 'valid.txt', 'not-a-mime', '5'],
+    ['oversized content length', 'valid.txt', 'text/plain', String(100 * 1024 * 1024 + 1)],
+  ])('rejects %s before creating a download file', async (_name, filename, mediaType, contentLength) => {
     const server = createServer((_req, res) => {
       res.writeHead(200, {
         'Content-Type': 'application/octet-stream',
-        'Content-Length': '5',
+        'Content-Length': contentLength,
         'X-Attachment-Filename': filename,
         'X-Attachment-Media-Type': mediaType,
       })

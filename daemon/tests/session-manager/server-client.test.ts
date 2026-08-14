@@ -553,6 +553,16 @@ describe('SessionServerClient attachment download', () => {
       },
       'hello',
     ],
+    [
+      'oversized length',
+      {
+        'content-type': 'application/octet-stream',
+        'content-length': String(100 * 1024 * 1024 + 1),
+        'x-attachment-filename': 'note.txt',
+        'x-attachment-media-type': 'text/plain',
+      },
+      '',
+    ],
   ])('fails closed for %s', async (_name, headers, body) => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
