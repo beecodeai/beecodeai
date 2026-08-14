@@ -145,6 +145,16 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
   })
   await expect(page.getByText(updatedTitle, { exact: true })).toBeVisible()
 
+  const closedTaskPageGetPromise = waitForPageRpc('task/get')
+  const taskCloseResponse = await expectMutation(page, 'task/close', async () => {
+    await page.getByRole('button', { name: '关闭任务' }).click()
+  })
+  expect(taskCloseResponse.request().postDataJSON()).toEqual({ id: task.id })
+  const closedTaskPageGet = await closedTaskPageGetPromise
+  expect(closedTaskPageGet.status).toBe(200)
+  expect(closedTaskPageGet.body).toMatchObject({ id: task.id, status: 'closed' })
+  await expect(page.getByRole('button', { name: '重新打开' })).toBeVisible()
+
   await page.goto(`/repos/${repoId}`)
   page.once('dialog', (dialog) => dialog.accept())
   const deletedRepoPageListPromise = waitForPageRpc('repo/list')
