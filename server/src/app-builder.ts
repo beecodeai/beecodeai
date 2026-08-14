@@ -20,6 +20,7 @@ export function buildApp({ deps, router, version }: AppDeps): Hono {
       origin: '*',
       allowMethods: ['POST', 'OPTIONS'],
       allowHeaders: ['Content-Type', 'X-Request-Id'],
+      exposeHeaders: ['Content-Length', 'X-Attachment-Filename', 'X-Attachment-Media-Type'],
     }),
   )
   app.all('/api/server/health', async (ctx, next) => {

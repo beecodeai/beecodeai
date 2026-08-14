@@ -18,6 +18,16 @@ import { extractAttachmentRefs as extractRefs } from './markdown-attachments.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 
+function publicAttachment(row: Record<string, unknown>): Record<string, unknown> {
+  return {
+    id: row.id,
+    attachmentRef: `attachment://${String(row.contentRef)}`,
+    filename: row.filename,
+    mediaType: row.mediaType,
+    sizeBytes: row.sizeBytes,
+  }
+}
+
 const attachmentUpload: RpcHandler = async (ctx, raw) => {
   const p = parse(
       strict({
@@ -57,13 +67,13 @@ const attachmentUpload: RpcHandler = async (ctx, raw) => {
     rmSync(final, { force: true })
     throw e
   }
-  return get(db, 'attachments', aid)
+  return publicAttachment(get(db, 'attachments', aid) as Record<string, unknown>)
 }
 const attachmentGet: RpcHandler = async (ctx, raw) => {
   const p = parse(strict({ id: z.string() }), raw),
     r = get(sql(ctx), 'attachments', p.id)
   if (!r) nf('attachment', p.id)
-  return r
+  return publicAttachment(r)
 }
 const attachmentDownload: RpcHandler = async (ctx, raw) => {
   const p = parse(strict({ taskId: z.string(), attachmentRef: z.string() }), raw)

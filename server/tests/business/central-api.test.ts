@@ -13,6 +13,12 @@ let root: string
 let db: ServerDatabase
 let server: Server
 let base: string
+
+function rawAttachmentRef(value: unknown): string {
+  const ref = String(value)
+  expect(ref).toMatch(/^attachment:\/\/[A-Za-z0-9][A-Za-z0-9._/-]*$/)
+  return ref.slice('attachment://'.length)
+}
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'central-api-'))
   db = openDatabase(join(root, 'server.db'))
@@ -289,12 +295,22 @@ describe('center secrets, workflow, context, and attachments', () => {
     const uploaded = await fetch(`${base}/api/attachment/upload`, { method: 'POST', body: form })
     expect(uploaded.status).toBe(200)
     const attachment = (await uploaded.json()) as Record<string, unknown>
+    expect(attachment).toEqual({
+      id: expect.any(String),
+      attachmentRef: expect.stringMatching(/^attachment:\/\/[A-Za-z0-9][A-Za-z0-9._/-]*$/),
+      filename: 'blob.bin',
+      mediaType: 'application/octet-stream',
+      sizeBytes: bytes.length,
+    })
+    const fetched = await rpc('attachment/get', { id: attachment.id })
+    expect(fetched.response.status).toBe(200)
+    expect(fetched.body).toEqual(attachment)
     const downloaded = await fetch(`${base}/api/attachment/download`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', origin: 'https://app.example.test' },
       body: JSON.stringify({
         taskId: task.id,
-        attachmentRef: `attachment://${attachment.contentRef}`,
+        attachmentRef: String(attachment.attachmentRef),
       }),
     })
     expect(downloaded.status).toBe(200)
@@ -302,22 +318,30 @@ describe('center secrets, workflow, context, and attachments', () => {
     expect(downloaded.headers.get('content-length')).toBe(String(bytes.length))
     expect(downloaded.headers.get('x-attachment-filename')).toBe('blob.bin')
     expect(downloaded.headers.get('x-attachment-media-type')).toBe('application/octet-stream')
+    expect(downloaded.headers.get('access-control-expose-headers')).toBe(
+      'Content-Length,X-Attachment-Filename,X-Attachment-Media-Type',
+    )
     expect(new Uint8Array(await downloaded.arrayBuffer())).toEqual(bytes)
+    const commentContent = `[file](${attachment.attachmentRef})`
     expect(
       (
         await rpc('comment/create', {
           taskId: task.id,
-          content: `[file](attachment://${attachment.contentRef})`,
-          attachmentRefs: [attachment.contentRef],
+          content: commentContent,
+          attachmentRefs: [rawAttachmentRef(attachment.attachmentRef)],
         })
       ).response.status,
     ).toBe(200)
+    const events = (await rpc('task/getEvents', { taskId: task.id })).body.items as Array<
+      Record<string, unknown>
+    >
+    expect(events.at(-1)).toMatchObject({ type: 'comment', content: commentContent })
     const deletion = await rpc('attachment/delete', { id: attachment.id })
     expect(deletion.response.status).toBe(409)
     expect(deletion.body.code).toBe('ObjectInUse')
     const codeOnly = await rpc('comment/create', {
       taskId: task.id,
-      content: `\`[fake](attachment://${attachment.contentRef})\``,
+      content: `\`[fake](${attachment.attachmentRef})\``,
       attachmentRefs: [],
     })
     expect(codeOnly.response.status).toBe(200)
@@ -376,7 +400,7 @@ describe('center secrets, workflow, context, and attachments', () => {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           taskId,
-          attachmentRef: `attachment://${attachment.contentRef}`,
+          attachmentRef: String(attachment.attachmentRef),
         }),
       })
 
@@ -413,7 +437,7 @@ describe('center secrets, workflow, context, and attachments', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         taskId: task.id,
-        attachmentRef: `attachment://${attachment.contentRef}`,
+        attachmentRef: String(attachment.attachmentRef),
       }),
     })
     expect(response.status).toBe(200)
@@ -433,8 +457,8 @@ describe('center secrets, workflow, context, and attachments', () => {
     ).json()) as Record<string, unknown>
     await rpc('comment/create', {
       taskId: task.id,
-      content: `[file](attachment://${attachment.contentRef}) and \`attachment://${attachment.contentRef}\``,
-      attachmentRefs: [attachment.contentRef],
+      content: `[file](${attachment.attachmentRef}) and \`${attachment.attachmentRef}\``,
+      attachmentRefs: [rawAttachmentRef(attachment.attachmentRef)],
     })
     const copied = await rpc('task/copy', { id: task.id, targetRepoId: 'target' })
     expect(copied.response.status).toBe(200)
@@ -443,7 +467,7 @@ describe('center secrets, workflow, context, and attachments', () => {
       content: string
     }>
     expect(comments[0]?.content).toContain('`attachment://')
-    expect(comments[0]?.content).not.toContain(`[file](attachment://${attachment.contentRef})`)
+    expect(comments[0]?.content).not.toContain(`[file](${attachment.attachmentRef})`)
     expect((await rpc('task/get', { id: task.id })).body.status).toBe('closed')
   })
 
