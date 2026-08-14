@@ -325,7 +325,7 @@ export async function createFixture(rpc, { providerBaseUrl, attachmentBytes }) {
   const attachment = await rpc.uploadAttachment(
     task.id,
     filename,
-    'text/plain; charset=utf-8',
+    'text/plain',
     attachmentBytes,
   )
   await rpc.call('comment/create', {

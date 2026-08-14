@@ -275,6 +275,8 @@ test('createFixture builds isolated business data and preserves attachment bytes
     attachmentRef: 'attachment://20260814/file.txt',
     attachmentHash: sha256Hex(bytes),
   })
+  const upload = calls.find((call) => call.method === 'attachment/upload')
+  assert.equal(upload.params.mediaType, 'text/plain')
   const comment = calls.find((call) => call.method === 'comment/create')
   assert.match(comment.params.content, /attachment:\/\/20260814\/file\.txt/)
   assert.deepEqual(comment.params.attachmentRefs, ['20260814/file.txt'])
