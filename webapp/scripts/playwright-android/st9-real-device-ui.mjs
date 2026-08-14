@@ -430,7 +430,8 @@ export class ScriptedAnthropicServer {
     if (this.#server) throw new Error('Scripted provider already started')
     this.#server = createServer(async (request, response) => {
       try {
-        if (request.method !== 'POST' || request.url !== '/v1/messages') {
+        const pathname = new URL(request.url, 'http://127.0.0.1').pathname
+        if (request.method !== 'POST' || pathname !== '/v1/messages') {
           response.writeHead(404).end()
           return
         }

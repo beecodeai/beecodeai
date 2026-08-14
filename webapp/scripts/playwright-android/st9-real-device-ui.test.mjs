@@ -312,7 +312,7 @@ test('ScriptedAnthropicServer serves non-stream and streaming tool lifecycles', 
   const server = new ScriptedAnthropicServer()
   await server.start()
   try {
-    const textResponse = await fetch(`${server.baseUrl}/v1/messages`, {
+    const textResponse = await fetch(`${server.baseUrl}/v1/messages?beta=true`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-api-key': 'st9-local-fixture' },
       body: JSON.stringify({ model: 'm', messages: [{ role: 'user', content: '请只回复：收到' }] }),
