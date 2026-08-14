@@ -5,6 +5,7 @@
  * beecodeai repo list
  * beecodeai repo get --id <slug>
  * beecodeai repo update --id <slug> [--repo-type <type>] [--git-url <url>] [--local-path <path>] [--credential-ids <ids>]
+ * beecodeai repo delete --id <slug>
  */
 
 import { readFileSync } from 'node:fs'
@@ -210,5 +211,16 @@ export function registerRepoCommands(program: Command): void {
           })
         },
       ),
+    )
+
+  repo
+    .command('delete')
+    .description('删除项目')
+    .requiredOption('--id <slug>', '项目 ID')
+    .action(
+      withErrorHandling(async (opts: { id: string }) => {
+        const result = await serverApiCall('repo/delete', { id: opts.id })
+        output(result, () => console.log(`项目 ${opts.id} 已删除`))
+      }),
     )
 }

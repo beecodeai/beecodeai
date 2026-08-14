@@ -287,7 +287,7 @@ describe('buildSystemPrompt', () => {
     it('包含 Agent 工作流所需的其他 CLI 命令', () => {
       const result = buildSystemPrompt(baseContext)
       for (const command of [
-        'beecodeai repo create|list|get|update',
+        'beecodeai repo create|list|get|update|delete',
         'beecodeai memory list|add|reinforce|edit|forget',
         'beecodeai daemon status|resource [--json]',
       ]) {

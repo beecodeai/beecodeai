@@ -249,7 +249,11 @@ export class SessionManager {
     const operation = this.runInOperationLane(sessionId, async () => {
       if (!this.resolveWorkdir)
         throw new RpcError('SessionNotFound', `Session ${sessionId} is not available`)
+      const preparing = this.entries.get(sessionId)
+      if (preparing?.state === 'preparing') await preparing.background
       const entry = this.entries.get(sessionId)
+      if (entry && (entry.state !== 'active' || !entry.runtime))
+        throw new RpcError('SessionUnavailable', `Session ${sessionId} is not active`)
       const relationship = entry
         ? {
             sessionId: entry.sessionId,

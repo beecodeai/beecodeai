@@ -217,7 +217,7 @@ ${subdirLine}`
 
 ### 其他工具
 
-- \`beecodeai repo create|list|get|update\` — 项目管理
+- \`beecodeai repo create|list|get|update|delete\` — 项目管理
 - \`beecodeai upload --file <path> --json\` — 上传文件
 - \`beecodeai agent list|get|create|update|self-test\` — Agent 管理
 - \`beecodeai credential list|get|create|update\` — Credential 管理

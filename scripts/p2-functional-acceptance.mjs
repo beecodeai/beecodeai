@@ -1,0 +1,90 @@
+import { readFile, stat } from 'node:fs/promises'
+import { isAbsolute } from 'node:path'
+import process from 'node:process'
+import { pathToFileURL } from 'node:url'
+
+const REQUIRED_SCENARIOS = [1, 2, 3, 4, 5, 6, 8, 10]
+const ALLOWED_ENV_KEYS = new Set([
+  'ACCEPTANCE_ANTHROPIC_API_KEY',
+  'ACCEPTANCE_OPENAI_API_KEY',
+  'ACCEPTANCE_OPENAI_RESPONSE_API_KEY',
+])
+
+export function parseArguments(argv) {
+  let acceptanceEnvFile
+  let githubRepo
+  for (const argument of argv) {
+    if (argument.startsWith('--acceptance-env-file=')) {
+      if (acceptanceEnvFile) throw new Error('acceptance-env-file must be specified once')
+      acceptanceEnvFile = argument.slice('--acceptance-env-file='.length)
+    } else if (argument.startsWith('--github-repo=')) {
+      if (githubRepo) throw new Error('github-repo must be specified once')
+      githubRepo = argument.slice('--github-repo='.length)
+    } else {
+      throw new Error(`Unknown argument: ${argument}`)
+    }
+  }
+  if (!acceptanceEnvFile) throw new Error('acceptance-env-file is required')
+  if (!isAbsolute(acceptanceEnvFile)) throw new Error('acceptance-env-file must be absolute')
+  if (!githubRepo) throw new Error('github-repo is required')
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(githubRepo)) {
+    throw new Error('github-repo must be owner/name')
+  }
+  return { acceptanceEnvFile, githubRepo }
+}
+
+export async function loadAcceptanceEnvironment(path) {
+  const metadata = await stat(path)
+  if (!metadata.isFile()) throw new Error('acceptance environment must be a regular file')
+  if ((metadata.mode & 0o077) !== 0) throw new Error('acceptance environment permissions must not exceed 0600')
+  const result = {}
+  for (const [index, line] of (await readFile(path, 'utf8')).split(/\r?\n/).entries()) {
+    if (!line || line.startsWith('#')) continue
+    const separator = line.indexOf('=')
+    if (separator <= 0) throw new Error(`Invalid acceptance environment line ${index + 1}`)
+    const key = line.slice(0, separator)
+    const value = line.slice(separator + 1)
+    if (!ALLOWED_ENV_KEYS.has(key)) throw new Error(`Unknown acceptance environment key: ${key}`)
+    if (Object.hasOwn(result, key)) throw new Error(`Duplicate acceptance environment key: ${key}`)
+    if (!value) throw new Error(`Empty acceptance environment value: ${key}`)
+    result[key] = value
+  }
+  if (Object.keys(result).length === 0) throw new Error('acceptance environment has no provider keys')
+  return result
+}
+
+export function redactText(value, secrets) {
+  let redacted = String(value)
+  for (const secret of [...secrets].filter(Boolean).sort((a, b) => b.length - a.length)) {
+    redacted = redacted.split(secret).join('[REDACTED]')
+  }
+  return redacted
+}
+
+export function assertCompleteReport(report) {
+  const ids = Array.isArray(report?.scenarios) ? report.scenarios.map((scenario) => scenario?.id) : []
+  if (ids.join(',') !== REQUIRED_SCENARIOS.join(',')) {
+    throw new Error(`report scenarios must be exactly ${REQUIRED_SCENARIOS.join(',')}`)
+  }
+  if (report.scenarios.some((scenario) => scenario?.ok !== true)) {
+    throw new Error('every report scenario must pass')
+  }
+  if (report.cleanup?.ok !== true || report.secretScan?.ok !== true) {
+    throw new Error('report cleanup and secret scan must pass')
+  }
+  return report
+}
+
+export async function runP2FunctionalAcceptance(argv = process.argv.slice(2)) {
+  const options = parseArguments(argv)
+  await loadAcceptanceEnvironment(options.acceptanceEnvFile)
+  throw new Error('P2 functional acceptance orchestration is incomplete')
+}
+
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href
+if (isMain) {
+  runP2FunctionalAcceptance().catch((error) => {
+    console.error(error instanceof Error ? error.message : error)
+    process.exitCode = 1
+  })
+}

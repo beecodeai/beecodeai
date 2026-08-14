@@ -5,7 +5,7 @@
  */
 
 import { Loader2 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { PageFooter } from '@/components/page-footer'
@@ -18,12 +18,16 @@ import { useRepoStore } from '@/services/repo-store'
 export function CollectionCreate() {
   const navigate = useNavigate()
   const { addCollection } = useCollectionStore()
-  const { repos } = useRepoStore()
+  const { repos, fetchRepos } = useRepoStore()
 
   const [name, setName] = useState('')
   const [selectedRepoIds, setSelectedRepoIds] = useState<string[]>([])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+
+  useEffect(() => {
+    fetchRepos()
+  }, [fetchRepos])
 
   function toggleRepo(repoId: string) {
     setSelectedRepoIds((prev) =>
