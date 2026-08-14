@@ -52,8 +52,6 @@ export interface UpdateTaskParams {
   id: string
   title?: string
   description?: string
-  authorId: string
-  authorType: 'human' | 'agent'
   /** 以下 recurring 字段由 Server task/update 接口持久化 */
   isRecurring?: boolean
   recurrenceRule?: string | null

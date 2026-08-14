@@ -104,8 +104,6 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
     id: task.id,
     title: updatedTitle,
     description: updatedDescription,
-    authorId: 'boss',
-    authorType: 'human',
   })
   const taskPageGetPromise = waitForPageRpc('task/get')
   await page.goto(`/home/tasks/${task.id}`)

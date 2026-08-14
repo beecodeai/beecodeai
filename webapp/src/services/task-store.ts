@@ -313,8 +313,6 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
           recurrenceRule: updates.recurrenceRule,
           dtstart: updates.dtstart,
           recurringAgentIds: updates.recurringAgentIds,
-          authorId: 'boss',
-          authorType: 'human',
         }),
       reconcile: () => get().loadTask(id),
     })

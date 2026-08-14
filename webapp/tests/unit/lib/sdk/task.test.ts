@@ -1,6 +1,17 @@
 import { describe, expect, it, vi } from 'vitest'
 import { TaskModule } from '../../../../src/lib/sdk/modules/task.js'
 
+describe('TaskModule.update', () => {
+  it('sends only task update fields accepted by the central route', async () => {
+    const post = vi.fn().mockResolvedValue({})
+    const task = new TaskModule({ post } as never)
+
+    await task.update({ id: 'task-1', title: 'updated' })
+
+    expect(post).toHaveBeenCalledWith('task/update', { id: 'task-1', title: 'updated' })
+  })
+})
+
 describe('TaskModule.updateAgents', () => {
   it('sends an independent role assignment through the shared SDK contract', async () => {
     const post = vi.fn().mockResolvedValue({})
