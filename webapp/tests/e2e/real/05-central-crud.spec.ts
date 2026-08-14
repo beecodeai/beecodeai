@@ -28,6 +28,7 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
     computerId: computer.id,
     description: `${runPrefix} repository`,
     localPath: `/tmp/${repoId}`,
+    credentialIds: [],
   })
   const repo = await repoCreateResponse.json()
   expect(repo).toMatchObject({ id: repoId, computerId: computer.id, repoType: 'local_path' })
