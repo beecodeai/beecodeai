@@ -25,7 +25,7 @@ describe('Web Attachment SDK against a real Server', () => {
     if (root) rmSync(root, { recursive: true, force: true })
   })
 
-  it('uploads, gets by row id, comments with canonical ref, and reads exact bytes over POST', async () => {
+  it('uploads, gets by row id, comments with canonical ref, and reads exact bytes over GET', async () => {
     root = mkdtempSync(join(tmpdir(), 'web-attachment-real-server-'))
     server = new BeeCodeAIServer({
       host: '127.0.0.1',
@@ -63,8 +63,9 @@ describe('Web Attachment SDK against a real Server', () => {
       content: `[bytes](${attachment.attachmentRef})`,
     })
 
-    const downloaded = await client.attachment.read(taskId, attachment.attachmentRef)
-    expect(downloaded.filename).toBe('bytes.bin')
-    expect(new Uint8Array(await downloaded.blob.arrayBuffer())).toEqual(expected)
+    const downloaded = await client.attachment.read(attachment.attachmentRef)
+    expect(downloaded.headers.get('x-attachment-filename')).toBe('bytes.bin')
+    expect(downloaded.headers.get('x-attachment-media-type')).toBe('application/octet-stream')
+    expect(new Uint8Array(await downloaded.arrayBuffer())).toEqual(expected)
   })
 })

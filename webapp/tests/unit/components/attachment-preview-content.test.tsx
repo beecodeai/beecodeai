@@ -1,13 +1,12 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { downloadPreviewFile } from '@/components/attachment-preview/download-preview-file'
 import { TextAttachmentPreviewContent } from '@/components/attachment-preview/text-attachment-preview-content'
 import { MarkdownContent } from '@/components/markdown/markdown-content'
+import { enqueueDownload } from '@/plugins/file-download'
+import { openLinkInBrowser } from '@/utils/open-link'
 
-vi.mock('@/components/attachment-preview/download-preview-file', () => ({
-  downloadPreviewFile: vi.fn(),
-}))
-vi.mock('@/utils/open-link', () => ({ openAttachment: vi.fn() }))
+vi.mock('@/plugins/file-download', () => ({ enqueueDownload: vi.fn() }))
+vi.mock('@/utils/open-link', () => ({ openAttachment: vi.fn(), openLinkInBrowser: vi.fn() }))
 vi.mock('@/lib/shiki', () => ({
   getHighlighter: () => Promise.resolve(null),
   guessLangFromPath: () => 'text',
@@ -25,103 +24,138 @@ vi.mock('@/hooks/use-clipboard', () => ({
 }))
 
 const read = vi.fn()
+const downloadUrl = vi.fn(
+  (ref: string) => `https://server.test/api/attachment/download?${new URLSearchParams({ ref })}`,
+)
 vi.mock('@/services/agent-client', () => ({
-  getClient: () => ({ attachment: { read } }),
+  getClient: () => ({ attachment: { read, downloadUrl } }),
 }))
 
-function downloaded(content: string, sizeBytes = new Blob([content]).size) {
-  return {
-    blob: new Blob([content], { type: 'text/plain' }),
-    filename: 'test.txt',
-    mediaType: 'text/plain',
-    sizeBytes,
-  }
+const mockEnqueueDownload = vi.mocked(enqueueDownload)
+const mockOpenLinkInBrowser = vi.mocked(openLinkInBrowser)
+
+function response(content: string): Response {
+  return new Response(content, { headers: { 'Content-Length': String(content.length) } })
 }
 
 describe('MarkdownContent central Attachment links', () => {
-  beforeEach(() => {
-    read.mockReset().mockResolvedValue(downloaded('image'))
-    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:inline-image')
-    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
+  it('uses the SDK Server URL for canonical file and image refs', () => {
+    render(
+      <MarkdownContent content="[报告.pdf](attachment://att-report) ![图片.png](attachment://att-image)" />,
+    )
+    expect(screen.getByText('报告.pdf')).toHaveAttribute(
+      'href',
+      'https://server.test/api/attachment/download?ref=attachment%3A%2F%2Fatt-report',
+    )
+    expect(screen.getByAltText('图片.png')).toHaveAttribute(
+      'src',
+      'https://server.test/api/attachment/download?ref=attachment%3A%2F%2Fatt-image',
+    )
   })
 
-  it('uses no browser GET URL and emits Task-bound preview/download actions', async () => {
+  it('leaves ordinary HTTP links outside the Attachment contract', () => {
+    render(<MarkdownContent content="[外部链接](https://example.com/page)" />)
+    expect(screen.getByText('外部链接')).toHaveAttribute('href', 'https://example.com/page')
+  })
+
+  it('emits a text preview target with the canonical ref and SDK URL', () => {
     const onPreviewRequest = vi.fn()
-    const onAttachmentClick = vi.fn()
     render(
       <MarkdownContent
-        taskId="task-1"
-        content="[报告.pdf](attachment://att-report) [笔记.txt](attachment://att-note.txt) ![图片.png](attachment://att-image)"
-        enableImagePreview
+        content="[笔记.txt](attachment://att-note.txt)"
         onPreviewRequest={onPreviewRequest}
-        onAttachmentClick={onAttachmentClick}
       />,
     )
-    fireEvent.click(screen.getByRole('button', { name: '报告.pdf' }))
-    expect(onAttachmentClick).toHaveBeenCalledWith('task-1', 'attachment://att-report', '报告.pdf')
-    fireEvent.click(screen.getByRole('button', { name: '笔记.txt' }))
+    fireEvent.click(screen.getByText('笔记.txt'))
     expect(onPreviewRequest).toHaveBeenCalledWith({
       kind: 'text',
-      taskId: 'task-1',
       filename: '笔记.txt',
       typeFilename: '笔记.txt',
       attachmentSrc: 'attachment://att-note.txt',
     })
-    expect(await screen.findByAltText('图片.png')).toHaveAttribute('src', 'blob:inline-image')
-    expect(read).toHaveBeenCalledWith('task-1', 'attachment://att-image', expect.any(AbortSignal))
-    expect(document.querySelector('a[href*="attachment/download"]')).toBeNull()
-  })
-
-  it('renders a deterministic no-request state without Task context', () => {
-    render(<MarkdownContent content="[报告.pdf](attachment://att-report)" />)
-    expect(screen.getByText('报告.pdf')).toHaveAttribute('title', '缺少 Task 上下文，无法读取附件')
-    expect(read).not.toHaveBeenCalled()
   })
 })
 
 describe('TextAttachmentPreviewContent central actions', () => {
-  const target = {
-    kind: 'text' as const,
-    taskId: 'task-1',
-    filename: 'test.txt',
-    typeFilename: 'test.txt',
-    attachmentSrc: 'attachment://att-note.txt',
-  }
+  const testAttachmentSrc = 'attachment://att-note.txt'
 
   beforeEach(() => {
-    read.mockReset().mockResolvedValue(downloaded('hello'))
-    vi.mocked(downloadPreviewFile).mockReset().mockResolvedValue(undefined)
+    read.mockReset().mockResolvedValue(response('hello'))
+    downloadUrl.mockClear()
+    mockEnqueueDownload.mockReset().mockResolvedValue({ downloadId: 1, status: 'enqueued' })
+    mockOpenLinkInBrowser.mockClear()
     mockCopy.mockClear()
-    mockRenderMermaid.mockReset().mockResolvedValue('<svg></svg>')
+    mockRenderMermaid.mockReset().mockResolvedValue('<svg data-testid="mermaid-diagram"></svg>')
   })
 
-  it('reads text by Task/ref and downloads without browser-open or transport-link actions', async () => {
-    render(<TextAttachmentPreviewContent target={target} onClose={vi.fn()} />)
-    expect(await screen.findByText('hello')).toBeInTheDocument()
-    expect(read).toHaveBeenCalledWith('task-1', target.attachmentSrc, expect.any(AbortSignal))
-    fireEvent.click(screen.getByLabelText('更多操作'))
-    expect(screen.queryByText('用浏览器打开')).not.toBeInTheDocument()
-    expect(screen.queryByText('复制链接')).not.toBeInTheDocument()
-    fireEvent.click(screen.getByText('下载文件'))
-    expect(downloadPreviewFile).toHaveBeenCalledWith('task-1', target.attachmentSrc)
-  })
-
-  it('copies only the canonical Markdown reference', async () => {
-    render(<TextAttachmentPreviewContent target={target} onClose={vi.fn()} />)
-    await screen.findByText('hello')
-    fireEvent.click(screen.getByLabelText('更多操作'))
-    fireEvent.click(screen.getByText('复制引用'))
-    expect(mockCopy).toHaveBeenCalledWith('[test.txt](attachment://att-note.txt)')
-  })
-
-  it('renders Markdown from validated Attachment bytes with the same Task context', async () => {
-    read.mockResolvedValue(downloaded('# Preview'))
+  async function renderAndLoad(filename = 'test.txt') {
     render(
       <TextAttachmentPreviewContent
-        target={{ ...target, filename: 'README.md', typeFilename: 'README.md' }}
+        target={{
+          kind: 'text',
+          filename,
+          typeFilename: filename,
+          attachmentSrc: testAttachmentSrc,
+        }}
         onClose={vi.fn()}
       />,
     )
-    expect(await screen.findByRole('heading', { name: 'Preview' })).toBeInTheDocument()
+    await screen.findByText('hello')
+    fireEvent.click(screen.getByLabelText('更多操作'))
+    await screen.findByText('用浏览器打开')
+  }
+
+  it('opens only the SDK-derived Server URL after explicit user action', async () => {
+    await renderAndLoad()
+    fireEvent.click(screen.getByText('用浏览器打开'))
+    expect(downloadUrl).toHaveBeenCalledWith(testAttachmentSrc)
+    expect(mockOpenLinkInBrowser).toHaveBeenCalledWith(
+      'https://server.test/api/attachment/download?ref=attachment%3A%2F%2Fatt-note.txt',
+    )
+  })
+
+  it('copies only the SDK-derived Server URL', async () => {
+    await renderAndLoad()
+    fireEvent.click(screen.getByText('复制链接'))
+    expect(downloadUrl).toHaveBeenCalledWith(testAttachmentSrc)
+    expect(mockCopy).toHaveBeenCalledWith(
+      'https://server.test/api/attachment/download?ref=attachment%3A%2F%2Fatt-note.txt',
+    )
+  })
+
+  it('downloads through the canonical ref and Attachment SDK', async () => {
+    await renderAndLoad()
+    fireEvent.click(screen.getByText('下载文件'))
+    expect(downloadUrl).toHaveBeenCalledWith(testAttachmentSrc)
+    expect(mockEnqueueDownload).toHaveBeenCalledWith({
+      url: 'https://server.test/api/attachment/download?ref=attachment%3A%2F%2Fatt-note.txt',
+    })
+  })
+
+  it('copies the canonical reference instead of a transport URL', async () => {
+    await renderAndLoad('release [candidate].txt')
+    fireEvent.click(screen.getByText('复制引用'))
+    expect(mockCopy).toHaveBeenCalledWith(
+      '[release \\[candidate\\].txt](attachment://att-note.txt)',
+    )
+  })
+
+  it('renders Markdown read by Attachment SDK', async () => {
+    read.mockResolvedValue(response('```mermaid\ngraph TD\nA-->B\n```'))
+    render(
+      <TextAttachmentPreviewContent
+        target={{
+          kind: 'text',
+          filename: 'diagram.md',
+          typeFilename: 'diagram.md',
+          attachmentSrc: 'attachment://att-diagram',
+        }}
+        onClose={vi.fn()}
+      />,
+    )
+    expect(await screen.findByTestId('mermaid-diagram')).toBeInTheDocument()
+    expect(read).toHaveBeenCalledWith('attachment://att-diagram', expect.any(AbortSignal))
+    expect(mockRenderMermaid).toHaveBeenCalledOnce()
+    expect(document.querySelector('.markdown-body')).toHaveClass('markdown-body-document')
   })
 })

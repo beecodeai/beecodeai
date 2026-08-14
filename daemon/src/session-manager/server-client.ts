@@ -335,15 +335,15 @@ export class SessionServerClient {
     return parsed.data
   }
 
-  async downloadAttachment(sessionId: string, attachmentRef: string) {
+  async downloadAttachment(attachmentRef: string) {
     let response: Response
     try {
-      response = await this.request(`${this.serverUrl}/api/daemon/attachment/download`, {
-        method: 'POST',
+      const query = new URLSearchParams({ ref: attachmentRef })
+      response = await this.request(`${this.serverUrl}/api/attachment/download?${query}`, {
+        method: 'GET',
         redirect: 'manual',
         signal: AbortSignal.timeout(this.timeoutMs),
-        headers: { 'content-type': 'application/json', 'x-request-id': crypto.randomUUID() },
-        body: JSON.stringify({ sessionId: sessionId, attachmentRef: attachmentRef }),
+        headers: { 'x-request-id': crypto.randomUUID() },
       })
     } catch {
       throw new Error('Server request failed')

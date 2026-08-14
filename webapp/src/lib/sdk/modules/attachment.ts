@@ -24,22 +24,6 @@ function validateAttachment(value: Attachment): Attachment {
   return value
 }
 
-export interface DownloadedAttachment {
-  blob: Blob
-  filename: string
-  mediaType: string
-  sizeBytes: number
-}
-
-const MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024
-const ATTACHMENT_FILENAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
-const ATTACHMENT_MEDIA_TYPE = /^[-+.A-Za-z0-9]+\/[-+.A-Za-z0-9]+$/
-const CANONICAL_LENGTH = /^(?:0|[1-9][0-9]*)$/
-
-function invalidAttachmentResponse(): Error {
-  return new Error('Invalid Attachment response')
-}
-
 export class AttachmentModule {
   readonly #http: HttpClient
 
@@ -73,44 +57,17 @@ export class AttachmentModule {
     )
   }
 
-  downloadEndpoint(): string {
-    return this.#http.url('attachment/download')
+  downloadUrl(attachmentRef: string): string {
+    parseAttachmentRef(attachmentRef)
+    return this.#http.url('attachment/download', new URLSearchParams({ ref: attachmentRef }))
   }
 
-  async read(
-    taskId: string,
-    attachmentRef: string,
-    signal?: AbortSignal,
-  ): Promise<DownloadedAttachment> {
+  read(attachmentRef: string, signal?: AbortSignal): Promise<Response> {
     parseAttachmentRef(attachmentRef)
-    const response = await this.#http.request(
+    return this.#http.request(
       'attachment/download',
-      { taskId, attachmentRef },
+      new URLSearchParams({ ref: attachmentRef }),
       signal,
     )
-    const contentType = response.headers.get('content-type') ?? ''
-    const rawLength = response.headers.get('content-length') ?? ''
-    const filename = response.headers.get('x-attachment-filename') ?? ''
-    const mediaType = response.headers.get('x-attachment-media-type') ?? ''
-    const sizeBytes = CANONICAL_LENGTH.test(rawLength) ? Number(rawLength) : Number.NaN
-    if (
-      contentType.toLowerCase() !== 'application/octet-stream' ||
-      !ATTACHMENT_FILENAME.test(filename) ||
-      !ATTACHMENT_MEDIA_TYPE.test(mediaType) ||
-      !Number.isSafeInteger(sizeBytes) ||
-      sizeBytes < 0 ||
-      sizeBytes > MAX_ATTACHMENT_BYTES
-    ) {
-      await response.body?.cancel().catch(() => undefined)
-      throw invalidAttachmentResponse()
-    }
-    const bytes = await response.arrayBuffer()
-    if (bytes.byteLength !== sizeBytes) throw invalidAttachmentResponse()
-    return {
-      blob: new Blob([bytes], { type: mediaType }),
-      filename,
-      mediaType,
-      sizeBytes,
-    }
   }
 }

@@ -160,14 +160,9 @@ describe('daemon ingress', () => {
     const u = await fetch(`${base}/api/daemon/attachment/upload`, { method: 'POST', body: form })
     expect(u.status).toBe(200)
     const uploaded = (await u.json()) as Record<string, unknown>
-    const d = await fetch(`${base}/api/daemon/attachment/download`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        sessionId: 's',
-        attachmentRef: `attachment://${uploaded.attachmentRef}`,
-      }),
-    })
+    const d = await fetch(
+      `${base}/api/attachment/download?${new URLSearchParams({ ref: `attachment://${uploaded.attachmentRef}` })}`,
+    )
     expect(d.status).toBe(200)
     expect(d.headers.get('content-type')).toBe('application/octet-stream')
     expect(d.headers.get('content-length')).toBe(String(bytes.length))
@@ -191,14 +186,9 @@ describe('daemon ingress', () => {
     const uploaded = (await (
       await fetch(`${base}/api/daemon/attachment/upload`, { method: 'POST', body: form })
     ).json()) as Record<string, unknown>
-    const response = await fetch(`${base}/api/daemon/attachment/download`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        sessionId: 's',
-        attachmentRef: `attachment://${uploaded.attachmentRef}`,
-      }),
-    })
+    const response = await fetch(
+      `${base}/api/attachment/download?${new URLSearchParams({ ref: `attachment://${uploaded.attachmentRef}` })}`,
+    )
     expect(response.status).toBe(200)
     expect(response.headers.get('content-type')).toBe('application/octet-stream')
     expect(response.headers.get('content-length')).toBe('0')

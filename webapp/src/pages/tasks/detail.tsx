@@ -282,7 +282,6 @@ export function TaskDetail() {
                       <div className="w-full rounded-2xl bg-primary/10 text-foreground rounded-tr-md px-4 py-2.5 break-words">
                         <MarkdownRenderer
                           content={item.description}
-                          taskId={id}
                           className="text-[16px] leading-relaxed"
                           enableImagePreview
                           onMentionClick={handleMentionClick}

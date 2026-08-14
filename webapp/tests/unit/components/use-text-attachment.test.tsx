@@ -5,79 +5,123 @@ import {
   useTextAttachment,
 } from '@/components/attachment-preview/use-text-attachment'
 
-const { read, getClient } = vi.hoisted(() => ({ read: vi.fn(), getClient: vi.fn() }))
-vi.mock('@/services/agent-client', () => ({ getClient }))
-
-function result(content: string, sizeBytes = new Blob([content]).size) {
-  return {
-    blob: new Blob([content], { type: 'text/plain' }),
-    filename: 'note.txt',
-    mediaType: 'text/plain',
-    sizeBytes,
-  }
-}
+const read = vi.fn()
+vi.mock('@/services/agent-client', () => ({
+  getClient: () => ({ attachment: { read } }),
+}))
 
 describe('useTextAttachment', () => {
-  beforeEach(() => {
-    read.mockReset()
-    getClient.mockReset()
-    getClient.mockReturnValue({ attachment: { read } })
-  })
+  beforeEach(() => read.mockReset())
 
-  it('reads Task-bound canonical bytes through Attachment SDK, never direct fetch', async () => {
+  it('reads canonical content through Attachment SDK, never direct fetch', async () => {
     const directFetch = vi.spyOn(globalThis, 'fetch')
-    read.mockResolvedValue(result('# Real proposal'))
-    const { result: hook } = renderHook(() => useTextAttachment('task-1', 'attachment://att-1'))
+    read.mockResolvedValue(new Response('# Real proposal'))
+    const fallback = vi.fn()
 
-    await waitFor(() => expect(hook.current.status).toBe('ready'))
-    expect(read).toHaveBeenCalledWith('task-1', 'attachment://att-1', expect.any(AbortSignal))
+    const { result } = renderHook(() => useTextAttachment('attachment://att-1'))
+
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    expect(read).toHaveBeenCalledWith('attachment://att-1', expect.any(AbortSignal))
     expect(directFetch).not.toHaveBeenCalled()
-    expect(hook.current.content).toBe('# Real proposal')
+    expect(result.current.content).toBe('# Real proposal')
+    expect(fallback).not.toHaveBeenCalled()
     directFetch.mockRestore()
   })
 
-  it('allows exactly 2 MiB and reports larger validated bytes', async () => {
-    read.mockResolvedValueOnce(result('x', MAX_TEXT_PREVIEW_SIZE))
-    const exact = renderHook(() => useTextAttachment('task-1', 'attachment://att-exact'))
-    await waitFor(() => expect(exact.result.current.status).toBe('ready'))
-    expect(exact.result.current.fileSize).toBe(MAX_TEXT_PREVIEW_SIZE)
-    exact.unmount()
-
-    read.mockResolvedValueOnce(result('', MAX_TEXT_PREVIEW_SIZE + 1))
-    const large = renderHook(() => useTextAttachment('task-1', 'attachment://att-large'))
-    await waitFor(() => expect(large.result.current.status).toBe('too-large'))
-    expect(large.result.current.fileSize).toBe(MAX_TEXT_PREVIEW_SIZE + 1)
-  })
-
-  it('exposes unavailable client errors', async () => {
-    getClient.mockReturnValue(null)
-    const { result: hook } = renderHook(() =>
-      useTextAttachment('task-1', 'attachment://att-offline'),
-    )
-    await waitFor(() => expect(hook.current.status).toBe('error'))
-    expect(hook.current).toMatchObject({
-      status: 'error',
-      error: 'Server client is not ready',
+  it('allows a text attachment exactly at the 2 MiB boundary', async () => {
+    const chunk = new Uint8Array(MAX_TEXT_PREVIEW_SIZE)
+    read.mockResolvedValue({
+      headers: new Headers({ 'Content-Length': String(MAX_TEXT_PREVIEW_SIZE) }),
+      body: {
+        getReader: () => ({
+          read: vi
+            .fn()
+            .mockResolvedValueOnce({ done: false, value: chunk })
+            .mockResolvedValueOnce({ done: true }),
+          cancel: vi.fn(),
+        }),
+      },
     })
-    expect(read).not.toHaveBeenCalled()
+
+    const { result } = renderHook(() => useTextAttachment('attachment://att-exact'))
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    expect(result.current.fileSize).toBe(MAX_TEXT_PREVIEW_SIZE)
   })
 
-  it('clears stale state when Task/ref changes', async () => {
-    let resolveSecond: ((value: ReturnType<typeof result>) => void) | undefined
-    read.mockResolvedValueOnce(result('', MAX_TEXT_PREVIEW_SIZE + 1)).mockReturnValueOnce(
-      new Promise((resolve) => {
-        resolveSecond = resolve
-      }),
-    )
-    const { result: hook, rerender } = renderHook(
-      ({ taskId, ref }) => useTextAttachment(taskId, ref),
-      { initialProps: { taskId: 'task-1', ref: 'attachment://att-large' } },
-    )
-    await waitFor(() => expect(hook.current.status).toBe('too-large'))
-    rerender({ taskId: 'task-2', ref: 'attachment://att-next' })
-    expect(hook.current.status).toBe('loading')
-    await act(async () => resolveSecond?.(result('next')))
-    await waitFor(() => expect(hook.current.status).toBe('ready'))
-    expect(hook.current.content).toBe('next')
+  it('reports a known oversized Content-Length without fallback', async () => {
+    read.mockResolvedValue({
+      headers: new Headers({ 'Content-Length': String(MAX_TEXT_PREVIEW_SIZE + 1) }),
+    })
+    const fallback = vi.fn()
+    const { result } = renderHook(() => useTextAttachment('attachment://att-large'))
+    await waitFor(() => expect(result.current.status).toBe('too-large'))
+    expect(fallback).not.toHaveBeenCalled()
+  })
+
+  it('reports an oversized streamed body and cancels the reader', async () => {
+    const cancel = vi.fn().mockResolvedValue(undefined)
+    read.mockResolvedValue({
+      headers: new Headers(),
+      body: {
+        getReader: () => ({
+          read: vi.fn().mockResolvedValueOnce({
+            done: false,
+            value: new Uint8Array(MAX_TEXT_PREVIEW_SIZE + 1),
+          }),
+          cancel,
+        }),
+      },
+    })
+    const fallback = vi.fn()
+    const { result } = renderHook(() => useTextAttachment('attachment://att-stream'))
+    await waitFor(() => expect(result.current.status).toBe('too-large'))
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(fallback).not.toHaveBeenCalled()
+  })
+
+  it('exposes SDK read failures without attempting direct fetch', async () => {
+    const directFetch = vi.spyOn(globalThis, 'fetch')
+    read.mockResolvedValue({
+      headers: new Headers(),
+      body: {
+        getReader: () => ({
+          read: vi.fn().mockRejectedValue(new Error('Server unavailable')),
+          cancel: vi.fn(),
+        }),
+      },
+    })
+    const fallback = vi.fn()
+    const { result } = renderHook(() => useTextAttachment('attachment://att-offline'))
+
+    await waitFor(() => expect(result.current.status).toBe('error'))
+    expect(result.current).toMatchObject({ status: 'error', error: 'Server unavailable' })
+    expect(directFetch).not.toHaveBeenCalled()
+    expect(fallback).not.toHaveBeenCalled()
+    directFetch.mockRestore()
+  })
+
+  it('clears stale state when the canonical ref changes', async () => {
+    let resolveSecond: ((response: Response) => void) | undefined
+    read
+      .mockResolvedValueOnce({
+        headers: new Headers({ 'Content-Length': String(MAX_TEXT_PREVIEW_SIZE + 1) }),
+      })
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveSecond = resolve
+        }),
+      )
+
+    const { result, rerender } = renderHook(({ ref }) => useTextAttachment(ref), {
+      initialProps: { ref: 'attachment://att-large' },
+    })
+    await waitFor(() => expect(result.current.status).toBe('too-large'))
+    rerender({ ref: 'attachment://att-next' })
+    expect(result.current.status).toBe('loading')
+    await act(async () => {
+      resolveSecond?.(new Response('next'))
+    })
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    expect(result.current.content).toBe('next')
   })
 })

@@ -132,8 +132,8 @@ export function createSessionComposition(options: SessionCompositionOptions): {
   }
   const attachmentMaterializer = new SessionAttachmentMaterializer({
     root: join(getBeecodeaiDir(), 'session-event-cache'),
-    download: (sessionId, attachmentRef) =>
-      configuredClient(options).downloadAttachment(sessionId, attachmentRef),
+    download: (_sessionId, attachmentRef) =>
+      configuredClient(options).downloadAttachment(attachmentRef),
   })
   const coordinator = new EventAdmissionCoordinator({
     persistedCursor: (sessionId) =>

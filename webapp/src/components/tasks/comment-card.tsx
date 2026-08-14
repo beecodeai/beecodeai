@@ -169,7 +169,6 @@ export const CommentCard = memo(function CommentCard({
             ) : (
               <MarkdownRenderer
                 content={comment.content}
-                taskId={currentTaskId}
                 className="text-[16px] leading-relaxed"
                 enableImagePreview={true}
                 onMentionClick={onMentionClick}

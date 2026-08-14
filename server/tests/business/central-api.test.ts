@@ -305,14 +305,10 @@ describe('center secrets, workflow, context, and attachments', () => {
     const fetched = await rpc('attachment/get', { id: attachment.id })
     expect(fetched.response.status).toBe(200)
     expect(fetched.body).toEqual(attachment)
-    const downloaded = await fetch(`${base}/api/attachment/download`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', origin: 'https://app.example.test' },
-      body: JSON.stringify({
-        taskId: task.id,
-        attachmentRef: String(attachment.attachmentRef),
-      }),
-    })
+    const downloaded = await fetch(
+      `${base}/api/attachment/download?${new URLSearchParams({ ref: String(attachment.attachmentRef) })}`,
+      { headers: { origin: 'https://app.example.test' } },
+    )
     expect(downloaded.status).toBe(200)
     expect(downloaded.headers.get('content-type')).toBe('application/octet-stream')
     expect(downloaded.headers.get('content-length')).toBe(String(bytes.length))
@@ -347,44 +343,9 @@ describe('center secrets, workflow, context, and attachments', () => {
     expect(codeOnly.response.status).toBe(200)
   })
 
-  it('rejects an Agent download when Session context and body Task differ', async () => {
-    const computer = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
-    await rpc('agent/create', { id: 'agent', computerId: computer, runtimeType: 'claude' })
+  it('fails closed for missing refs, invalid metadata, oversized rows, and length drift', async () => {
     await rpc('repo/create', { id: 'repo', repoType: 'git', gitUrl: 'git@example/repo.git' })
     const task = (await rpc('task/create', { repoId: 'repo', title: 'Task' })).body
-    const other = (await rpc('task/create', { repoId: 'repo', title: 'Other' })).body
-    await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [{ action: 'assign_agent', agentId: 'agent' }],
-    })
-    const session = db.sqlite
-      .prepare("SELECT id FROM sessions WHERE taskId=? AND agentId=? AND desiredState='active'")
-      .get(task.id, 'agent') as { id: string }
-    const context = Buffer.from(
-      JSON.stringify({
-        serverUrl: base,
-        daemonUrl: 'http://127.0.0.1:9628',
-        sessionId: session.id,
-        agentId: 'agent',
-        taskId: task.id,
-      }),
-    ).toString('base64url')
-    const response = await fetch(`${base}/api/attachment/download`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-beecodeai-session-context': context,
-      },
-      body: JSON.stringify({ taskId: other.id, attachmentRef: 'attachment://missing' }),
-    })
-    expect(response.status).toBe(403)
-    expect(await response.json()).toMatchObject({ code: 'PermissionDenied' })
-  })
-
-  it('fails closed for cross-Task access, invalid metadata, oversized rows, and length drift', async () => {
-    await rpc('repo/create', { id: 'repo', repoType: 'git', gitUrl: 'git@example/repo.git' })
-    const task = (await rpc('task/create', { repoId: 'repo', title: 'Task' })).body
-    const other = (await rpc('task/create', { repoId: 'repo', title: 'Other' })).body
     const form = new FormData()
     form.set('taskId', String(task.id))
     form.set(
@@ -394,17 +355,10 @@ describe('center secrets, workflow, context, and attachments', () => {
     const attachment = (await (
       await fetch(`${base}/api/attachment/upload`, { method: 'POST', body: form })
     ).json()) as Record<string, unknown>
-    const request = (taskId = task.id) =>
-      fetch(`${base}/api/attachment/download`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          taskId,
-          attachmentRef: String(attachment.attachmentRef),
-        }),
-      })
+    const request = (ref = String(attachment.attachmentRef)) =>
+      fetch(`${base}/api/attachment/download?${new URLSearchParams({ ref })}`)
 
-    expect((await request(other.id)).status).toBe(404)
+    expect((await request('attachment://missing')).status).toBe(404)
     for (const [column, value] of [
       ['filename', 'bad name.bin'],
       ['mediaType', 'not-a-mime'],
@@ -423,6 +377,20 @@ describe('center secrets, workflow, context, and attachments', () => {
     }
   })
 
+  it('accepts only one canonical ref query parameter', async () => {
+    for (const path of [
+      '/api/attachment/download',
+      '/api/attachment/download?ref=attachment%3A%2F%2F',
+      '/api/attachment/download?ref=20260814%2Fbare.bin',
+      '/api/attachment/download?ref=attachment%3A%2F%2Fa&ref=attachment%3A%2F%2Fb',
+      '/api/attachment/download?ref=attachment%3A%2F%2Fa&taskId=t',
+    ]) {
+      const response = await fetch(`${base}${path}`)
+      expect(response.status, path).toBe(400)
+      expect(await response.json(), path).toMatchObject({ code: 'InvalidParams' })
+    }
+  })
+
   it('downloads an empty attachment with canonical zero length', async () => {
     await rpc('repo/create', { id: 'repo', repoType: 'git', gitUrl: 'git@example/repo.git' })
     const task = (await rpc('task/create', { repoId: 'repo', title: 'Task' })).body
@@ -432,14 +400,9 @@ describe('center secrets, workflow, context, and attachments', () => {
     const attachment = (await (
       await fetch(`${base}/api/attachment/upload`, { method: 'POST', body: form })
     ).json()) as Record<string, unknown>
-    const response = await fetch(`${base}/api/attachment/download`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        taskId: task.id,
-        attachmentRef: String(attachment.attachmentRef),
-      }),
-    })
+    const response = await fetch(
+      `${base}/api/attachment/download?${new URLSearchParams({ ref: String(attachment.attachmentRef) })}`,
+    )
     expect(response.status).toBe(200)
     expect(response.headers.get('content-length')).toBe('0')
     expect((await response.arrayBuffer()).byteLength).toBe(0)

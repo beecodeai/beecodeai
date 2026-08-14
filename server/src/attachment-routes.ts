@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { z } from 'zod'
-import { readAttachmentBinary } from './attachment-binary.js'
 import { attachmentPath } from './attachment-path.js'
 import {
   getRow as get,
@@ -15,7 +14,6 @@ import {
   uuid,
 } from './business-shared.js'
 import { extractAttachmentRefs as extractRefs } from './markdown-attachments.js'
-import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 
 function publicAttachment(row: Record<string, unknown>): Record<string, unknown> {
@@ -75,13 +73,6 @@ const attachmentGet: RpcHandler = async (ctx, raw) => {
   if (!r) nf('attachment', p.id)
   return publicAttachment(r)
 }
-const attachmentDownload: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ taskId: z.string(), attachmentRef: z.string() }), raw)
-  const author = resolveRequestAuthor(ctx)
-  if (author.type === 'agent' && author.taskId !== p.taskId)
-    throw new RpcError('PermissionDenied', 'Session context Task mismatch')
-  return readAttachmentBinary(ctx, p.taskId, p.attachmentRef)
-}
 const attachmentDelete: RpcHandler = async (ctx, raw) => {
   const p = parse(strict({ id: z.string() }), raw),
     db = sql(ctx),
@@ -102,7 +93,6 @@ export function registerAttachmentRoutes(register: Register) {
   for (const [method, handler] of Object.entries({
     'attachment/upload': attachmentUpload,
     'attachment/get': attachmentGet,
-    'attachment/download': attachmentDownload,
     'attachment/delete': attachmentDelete,
   }))
     register(method, handler)

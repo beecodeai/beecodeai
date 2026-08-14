@@ -80,6 +80,7 @@ async function startStrictAttachmentEndpoint(options: {
   assertBody(body: Buffer, contentType: string, sessionContext: string): void
   binary?: Buffer
   basePath?: string
+  expectedMethod?: 'GET' | 'POST'
 }): Promise<StrictEndpoint> {
   const requests: RequestRecord[] = []
   const server = createServer(async (request, response) => {
@@ -92,7 +93,7 @@ async function startStrictAttachmentEndpoint(options: {
       body: body.toString('utf8'),
     })
     try {
-      expect(request.method).toBe('POST')
+      expect(request.method).toBe(options.expectedMethod ?? 'POST')
       expect(request.url).toBe(options.expectedPath)
       options.assertBody(
         body,
@@ -1014,22 +1015,15 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     const output = join(dir, 'download.bin')
     const bytes = Buffer.from([0, 1, 2, 255])
     const server = await startStrictAttachmentEndpoint({
-      expectedPath: '/control/api/attachment/download',
+      expectedPath:
+        '/control/api/attachment/download?ref=attachment%3A%2F%2F20260813%2Fstrict-fake.bin',
+      expectedMethod: 'GET',
       basePath: '/control',
       binary: bytes,
       assertBody(body, contentType, sessionContext) {
-        expect(contentType).toBe('application/json')
-        expect(JSON.parse(body.toString('utf8'))).toEqual({
-          taskId: 'task-route-test',
-          attachmentRef: 'attachment://20260813/strict-fake.bin',
-        })
-        expect(JSON.parse(Buffer.from(sessionContext, 'base64url').toString('utf8'))).toEqual({
-          serverUrl: server.url,
-          daemonUrl: daemon.url,
-          sessionId: 'session-route-test',
-          agentId: 'agent-route-test',
-          taskId: 'task-route-test',
-        })
+        expect(body).toHaveLength(0)
+        expect(contentType).toBe('')
+        expect(sessionContext).toBe('')
       },
     })
     const daemon = await startStrictEndpoint([])

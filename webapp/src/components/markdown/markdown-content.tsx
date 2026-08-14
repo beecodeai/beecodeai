@@ -15,9 +15,13 @@ import type {
 } from '@/components/attachment-preview/types'
 import type { PullRequestLink } from '@/lib/schemas/task-events'
 import { cn } from '@/lib/utils'
-import { isAttachmentUrl, withExtensionFallback } from '@/utils/attachment-url'
+import {
+  buildAttachmentUrl,
+  isAttachmentUrl,
+  resolveAttachmentSrc,
+  withExtensionFallback,
+} from '@/utils/attachment-url'
 import { isTextPreviewable } from '@/utils/file-type'
-import { AttachmentImage } from './attachment-image'
 import { CodeBlock } from './code-block'
 import { InlineCode } from './inline-code'
 import { MermaidBlock } from './mermaid-block'
@@ -32,7 +36,6 @@ export type MarkdownAttachmentInfo = TextAttachmentInfo
 
 interface MarkdownContentProps {
   content: string
-  taskId?: string
   className?: string
   variant?: 'compact' | 'document'
   isStreaming?: boolean
@@ -40,7 +43,7 @@ interface MarkdownContentProps {
   enableImagePreview?: boolean
   onMentionClick?: (mention: MentionInfo) => void
   onPreviewRequest?: AttachmentPreviewRequestHandler
-  onAttachmentClick?: (taskId: string, attachmentRef: string, filename: string) => void
+  onAttachmentClick?: (url: string) => void
   onLinkClick?: (url: string) => void
   pullRequestLinks?: PullRequestLink[]
   onPullRequestClick?: (link: PullRequestLink) => void
@@ -61,7 +64,6 @@ export function transformMarkdownUrl(url: string): string {
 
 export const MarkdownContent = memo(function MarkdownContent({
   content,
-  taskId,
   className,
   variant = 'compact',
   isStreaming = false,
@@ -132,33 +134,28 @@ export const MarkdownContent = memo(function MarkdownContent({
         const linkText = typeof props.children === 'string' ? props.children : ''
         const filename = withExtensionFallback(linkText, href)
         const typeFilename = filename
-        if (!taskId) {
-          return (
-            <span className="text-muted-foreground" title="缺少 Task 上下文，无法读取附件">
-              {props.children}
-            </span>
-          )
+        const url = buildAttachmentUrl(href, filename)
+        const handleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
+          event.preventDefault()
+          if (isTextPreviewable(typeFilename) && onPreviewRequest) {
+            onPreviewRequest({
+              kind: 'text',
+              attachmentSrc: href,
+              filename,
+              typeFilename,
+            })
+            return
+          }
+          onAttachmentClick?.(url)
         }
         return (
-          <button
-            type="button"
-            onClick={() => {
-              if (isTextPreviewable(typeFilename) && onPreviewRequest) {
-                onPreviewRequest({
-                  kind: 'text',
-                  taskId,
-                  attachmentSrc: href,
-                  filename,
-                  typeFilename,
-                })
-                return
-              }
-              onAttachmentClick?.(taskId, href, filename)
-            }}
+          <a
+            href={url}
+            onClick={handleClick}
             className="text-primary underline hover:opacity-80 cursor-pointer"
           >
             {props.children}
-          </button>
+          </a>
         )
       }
 
@@ -239,28 +236,13 @@ export const MarkdownContent = memo(function MarkdownContent({
       return <ol className="list-decimal pl-5 my-1 space-y-0.5">{props.children}</ol>
     },
     img(props: React.ImgHTMLAttributes<HTMLImageElement>) {
-      if (isAttachmentUrl(props.src)) {
-        return (
-          <AttachmentImage
-            taskId={taskId}
-            attachmentRef={props.src}
-            alt={props.alt ?? undefined}
-            enablePreview={enableImagePreview && Boolean(onPreviewRequest)}
-            onPreview={(url) =>
-              onPreviewRequest?.({
-                kind: 'image',
-                url,
-                taskId,
-                attachmentSrc: props.src,
-                alt: props.alt ?? undefined,
-              })
-            }
-          />
-        )
-      }
+      const src = isAttachmentUrl(props.src)
+        ? buildAttachmentUrl(props.src, props.alt || '')
+        : props.src
+      const previewSrc = resolveAttachmentSrc(props.src) ?? props.src
       const image = (
         <img
-          src={props.src}
+          src={src}
           alt={props.alt}
           className={cn(
             'max-w-full h-auto rounded',
@@ -271,13 +253,19 @@ export const MarkdownContent = memo(function MarkdownContent({
           style={{ maxHeight: '200px' }}
         />
       )
-      if (!enableImagePreview || !onPreviewRequest || !props.src) return image
+
+      if (!enableImagePreview || !onPreviewRequest || !previewSrc) return image
       return (
         <button
           type="button"
           className="not-prose p-0 border-0 bg-transparent"
           onClick={() =>
-            onPreviewRequest({ kind: 'image', url: props.src!, alt: props.alt ?? undefined })
+            onPreviewRequest({
+              kind: 'image',
+              url: previewSrc,
+              attachmentSrc: isAttachmentUrl(props.src) ? props.src : undefined,
+              alt: props.alt ?? undefined,
+            })
           }
         >
           {image}

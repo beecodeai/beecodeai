@@ -21,25 +21,17 @@ import { ToolUseBlockView } from './tool-use-block-view'
 import { UserMessageBlockView } from './user-message-block-view'
 
 export interface BlockRendererProps {
-  taskId?: string
   block: ContentBlock
   expanded: boolean
   onToggle: () => void
 }
 
-export function BlockRenderer({ taskId, block, expanded, onToggle }: BlockRendererProps) {
+export function BlockRenderer({ block, expanded, onToggle }: BlockRendererProps) {
   switch (block.type) {
     case 'user_message':
       return <UserMessageBlockView block={block as UserMessageBlock} />
     case 'text':
-      return (
-        <TextBlockView
-          taskId={taskId}
-          block={block as TextBlock}
-          expanded={expanded}
-          onToggle={onToggle}
-        />
-      )
+      return <TextBlockView block={block as TextBlock} expanded={expanded} onToggle={onToggle} />
     case 'thinking':
       return (
         <ThinkingBlockView block={block as ThinkingBlock} expanded={expanded} onToggle={onToggle} />

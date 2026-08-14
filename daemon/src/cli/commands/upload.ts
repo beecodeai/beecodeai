@@ -11,7 +11,6 @@ import { request as requestHttps } from 'node:https'
 import { basename, dirname, extname, join } from 'node:path'
 import type { Command } from 'commander'
 import { getUploadTimeoutMs } from '../../env-config'
-import { encodeSessionContext, getSessionContext } from '../../session-context'
 import {
   output,
   requireSessionId,
@@ -169,19 +168,8 @@ async function parseAttachmentError(response: Response): Promise<UploadCommandEr
 }
 
 async function downloadAttachment(attachmentRef: string, outputPath: string): Promise<void> {
-  const context = getSessionContext()
-  if (!context) throw new Error('缺少 session context，无法调用 Server')
-  const response = await fetch(`${resolveServerBaseUrl()}/api/attachment/download`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-beecodeai-session-context': encodeSessionContext(context),
-    },
-    body: JSON.stringify({
-      taskId: context.taskId,
-      attachmentRef: attachmentRef,
-    }),
-  })
+  const query = new URLSearchParams({ ref: attachmentRef })
+  const response = await fetch(`${resolveServerBaseUrl()}/api/attachment/download?${query}`)
   if (!response.ok) throw await parseAttachmentError(response)
 
   const contentType = response.headers.get('content-type')

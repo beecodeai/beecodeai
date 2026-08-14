@@ -2,17 +2,11 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { z } from 'zod'
-import { readAttachmentBinary } from './attachment-binary.js'
 import { attachmentPath } from './attachment-path.js'
 import { parse, type Register, sql, stamp, strict, uuid } from './business-shared.js'
 import { sessionAuthority } from './daemon-authority.js'
 import type { RpcHandler } from './rpc.js'
 
-const download: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ sessionId: z.string(), attachmentRef: z.string() }), raw)
-  const authority = sessionAuthority(sql(ctx), p.sessionId)
-  return readAttachmentBinary(ctx, String(authority.task.id), p.attachmentRef)
-}
 const upload: RpcHandler = async (ctx, raw) => {
   const p = parse(
       strict({
@@ -61,6 +55,5 @@ const upload: RpcHandler = async (ctx, raw) => {
   }
 }
 export function registerDaemonAttachmentRoutes(r: Register) {
-  r('daemon/attachment/download', download)
   r('daemon/attachment/upload', upload)
 }

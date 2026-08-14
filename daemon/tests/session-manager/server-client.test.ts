@@ -500,19 +500,17 @@ describe('SessionServerClient attachment download', () => {
       fetch: request,
     })
 
-    await expect(
-      client.downloadAttachment('s1', 'attachment://20260813/note.txt'),
-    ).resolves.toEqual({
+    await expect(client.downloadAttachment('attachment://20260813/note.txt')).resolves.toEqual({
       bytes: Buffer.from('hello'),
       contentLength: 5,
       filename: 'note.txt',
       mediaType: 'text/plain',
     })
-    expect(JSON.parse(request.mock.calls[0][1]!.body as string)).toEqual({
-      sessionId: 's1',
-      attachmentRef: 'attachment://20260813/note.txt',
-    })
-    expect(request.mock.calls[0][0]).toBe('https://server.example/api/daemon/attachment/download')
+    expect(request.mock.calls[0][0]).toBe(
+      'https://server.example/api/attachment/download?ref=attachment%3A%2F%2F20260813%2Fnote.txt',
+    )
+    expect(request.mock.calls[0][1]).toMatchObject({ method: 'GET' })
+    expect(request.mock.calls[0][1]).not.toHaveProperty('body')
   })
 
   it.each([
@@ -561,7 +559,7 @@ describe('SessionServerClient attachment download', () => {
       computerId: 'c1',
       fetch: async () => new Response(body, { status: 200, headers }),
     })
-    await expect(client.downloadAttachment('s1', 'attachment://20260813/note.txt')).rejects.toThrow(
+    await expect(client.downloadAttachment('attachment://20260813/note.txt')).rejects.toThrow(
       'Invalid attachment download response',
     )
   })
@@ -585,7 +583,7 @@ describe('SessionServerClient attachment download', () => {
           },
         }),
     })
-    await expect(client.downloadAttachment('s1', 'attachment://20260813/note.txt')).rejects.toThrow(
+    await expect(client.downloadAttachment('attachment://20260813/note.txt')).rejects.toThrow(
       'Invalid attachment download response',
     )
   })
@@ -616,7 +614,7 @@ describe('SessionServerClient attachment download', () => {
       computerId: 'c1',
       fetch: async () => response,
     })
-    await expect(client.downloadAttachment('s1', 'attachment://20260813/note.txt')).rejects.toThrow(
+    await expect(client.downloadAttachment('attachment://20260813/note.txt')).rejects.toThrow(
       'Invalid attachment download response',
     )
   })
@@ -627,8 +625,8 @@ describe('SessionServerClient attachment download', () => {
       computerId: 'c1',
       fetch: async () => json({ code: 'AttachmentNotFound', message: 'missing' }, 404),
     })
-    await expect(
-      client.downloadAttachment('s1', 'attachment://20260813/missing.txt'),
-    ).rejects.toThrow('Server request rejected: AttachmentNotFound')
+    await expect(client.downloadAttachment('attachment://20260813/missing.txt')).rejects.toThrow(
+      'Server request rejected: AttachmentNotFound',
+    )
   })
 })

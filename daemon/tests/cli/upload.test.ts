@@ -206,22 +206,19 @@ describe('upload CLI errors', () => {
   })
 
   it('downloads binary bytes through Server and atomically creates the requested output', async () => {
-    let requestBody: unknown
-    let sessionContextHeader = ''
+    let requestMethod = ''
+    let requestUrl = ''
     const server = createServer((req, res) => {
-      sessionContextHeader = String(req.headers['x-beecodeai-session-context'] ?? '')
-      const chunks: Buffer[] = []
-      req.on('data', (chunk: Buffer) => chunks.push(chunk))
-      req.on('end', () => {
-        requestBody = JSON.parse(Buffer.concat(chunks).toString('utf8'))
-        res.writeHead(200, {
-          'Content-Type': 'application/octet-stream',
-          'Content-Length': '5',
-          'X-Attachment-Filename': 'server-note.txt',
-          'X-Attachment-Media-Type': 'text/plain',
-        })
-        res.end('hello')
+      expect(req.headers['x-beecodeai-session-context']).toBeUndefined()
+      requestMethod = req.method ?? ''
+      requestUrl = req.url ?? ''
+      res.writeHead(200, {
+        'Content-Type': 'application/octet-stream',
+        'Content-Length': '5',
+        'X-Attachment-Filename': 'server-note.txt',
+        'X-Attachment-Media-Type': 'text/plain',
       })
+      res.end('hello')
     })
     servers.push(server)
     server.listen(0, '127.0.0.1')
@@ -252,17 +249,8 @@ describe('upload CLI errors', () => {
       target,
     ])
 
-    expect(requestBody).toEqual({
-      taskId: 'task-download',
-      attachmentRef: 'attachment://20260813/note.txt',
-    })
-    expect(JSON.parse(Buffer.from(sessionContextHeader, 'base64url').toString('utf8'))).toEqual({
-      serverUrl: `http://127.0.0.1:${address.port}`,
-      daemonUrl: 'http://127.0.0.1:9689',
-      sessionId: 'session-download',
-      agentId: 'example',
-      taskId: 'task-download',
-    })
+    expect(requestMethod).toBe('GET')
+    expect(requestUrl).toBe('/api/attachment/download?ref=attachment%3A%2F%2F20260813%2Fnote.txt')
     expect(readFileSync(target)).toEqual(Buffer.from('hello'))
     expect(readdirSync(dir)).toEqual(['chosen-name.bin'])
   })

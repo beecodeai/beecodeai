@@ -290,7 +290,6 @@ export function SessionDetail() {
 
       {/* 消息列表 */}
       <ChatMessageList
-        taskId={taskId}
         blocks={blocks}
         expandedBlocks={expandedBlocks}
         isStreaming={isStreaming}

@@ -11,20 +11,13 @@ import { parseErrorMarker } from '@/utils/error-marker'
 import { CollapsibleCard } from '../collapsible-card'
 
 interface TextBlockViewProps {
-  taskId?: string
   block: TextBlock
   isStreaming?: boolean
   expanded: boolean
   onToggle: () => void
 }
 
-export function TextBlockView({
-  taskId,
-  block,
-  isStreaming,
-  expanded,
-  onToggle,
-}: TextBlockViewProps) {
+export function TextBlockView({ block, isStreaming, expanded, onToggle }: TextBlockViewProps) {
   const content = block.content
 
   // 错误标记前置检查：以 *[...]* 格式挂载的错误信息差异化渲染
@@ -61,12 +54,7 @@ export function TextBlockView({
       expandedTitle={<span className="text-muted-foreground">消息内容</span>}
     >
       <div className="px-1 py-1 text-[16px] leading-[24px]">
-        <MarkdownRenderer
-          taskId={taskId}
-          content={content}
-          isStreaming={isStreaming}
-          enableMermaid={true}
-        />
+        <MarkdownRenderer content={content} isStreaming={isStreaming} enableMermaid={true} />
       </div>
     </CollapsibleCard>
   )

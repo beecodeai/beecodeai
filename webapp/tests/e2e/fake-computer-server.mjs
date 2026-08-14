@@ -249,8 +249,8 @@ const server = http
     }
     if (req.url === '/__test/requests') return send(res, 200, requests)
     if (req.url === '/__test/ws') return send(res, 200, { connections: wsConnections })
-    if (acceptance && req.method === 'POST' && requestUrl.pathname === '/api/attachment/download') {
-      return params.taskId === 'task-qa' && params.attachmentRef === 'attachment://attachment-qa'
+    if (acceptance && req.method === 'GET' && requestUrl.pathname === '/api/attachment/download') {
+      return requestUrl.searchParams.get('ref') === 'attachment://attachment-qa'
         ? sendAttachment(res)
         : send(res, 404, { code: 'ObjectNotFound', message: 'Attachment not found' })
     }

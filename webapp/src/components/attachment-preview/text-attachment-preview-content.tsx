@@ -1,11 +1,12 @@
 import * as PopoverPrimitive from '@radix-ui/react-popover'
-import { Check, Copy, Download, FileWarning, MoreHorizontal } from 'lucide-react'
+import { Check, Copy, Download, ExternalLink, FileWarning, MoreHorizontal } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { MarkdownContent } from '@/components/markdown/markdown-content'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { getHighlighter, guessLangFromPath } from '@/lib/shiki'
+import { getClient } from '@/services/agent-client'
 import { getPreviewType } from '@/utils/file-type'
-import { openAttachment } from '@/utils/open-link'
+import { openAttachment, openLinkInBrowser } from '@/utils/open-link'
 import { AttachmentPreviewToolbar } from './attachment-preview-toolbar'
 import { downloadPreviewFile } from './download-preview-file'
 import type { AttachmentPreviewTarget } from './types'
@@ -17,6 +18,12 @@ interface TextAttachmentPreviewContentProps {
 }
 
 type PreviewMode = 'reading' | 'raw'
+
+function getAttachmentDownloadUrl(attachmentSrc: string, _filename: string): string {
+  const client = getClient()
+  if (!client) throw new Error('未初始化，请先连接 Server')
+  return client.attachment.downloadUrl(attachmentSrc)
+}
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes}B`
@@ -81,14 +88,18 @@ function MenuButton({ children, onClick }: { children: React.ReactNode; onClick:
 
 function PreviewActions({
   target,
+  onClose,
   mode,
   onModeChange,
 }: {
   target: Extract<AttachmentPreviewTarget, { kind: 'text' }>
+  onClose: () => void
   mode: PreviewMode | null
   onModeChange: (mode: PreviewMode) => void
 }) {
+  const { copy: copyLink, copied: copiedLink } = useClipboard()
   const { copy: copyReference, copied: copiedReference } = useClipboard()
+  const browserUrl = getAttachmentDownloadUrl(target.attachmentSrc, target.filename)
 
   return (
     <PopoverPrimitive.Root>
@@ -119,9 +130,22 @@ function PreviewActions({
             <div className="my-1 border-t border-slate-100" />
           </>
         )}
-        <MenuButton onClick={() => void downloadPreviewFile(target.taskId, target.attachmentSrc)}>
+        <MenuButton
+          onClick={() => {
+            onClose()
+            void openLinkInBrowser(browserUrl)
+          }}
+        >
+          <ExternalLink size={16} className="shrink-0 text-slate-400" />
+          <span>用浏览器打开</span>
+        </MenuButton>
+        <MenuButton onClick={() => void downloadPreviewFile(target.attachmentSrc)}>
           <Download size={16} className="shrink-0 text-slate-400" />
           <span>下载文件</span>
+        </MenuButton>
+        <MenuButton onClick={() => copyLink(browserUrl)}>
+          {copiedLink ? <Check size={16} /> : <Copy size={16} />}
+          <span>{copiedLink ? '已复制' : '复制链接'}</span>
         </MenuButton>
         <MenuButton
           onClick={() =>
@@ -140,11 +164,12 @@ export function TextAttachmentPreviewContent({
   target,
   onClose,
 }: TextAttachmentPreviewContentProps) {
-  const attachment = useTextAttachment(target.taskId, target.attachmentSrc)
+  const attachment = useTextAttachment(target.attachmentSrc)
   const { content, fileSize, status } = attachment
   const [mode, setMode] = useState<PreviewMode>('reading')
   const previewType = getPreviewType(target.typeFilename)
   const supportsModeSwitch = previewType === 'md' || previewType === 'code'
+  const browserUrl = getAttachmentDownloadUrl(target.attachmentSrc, target.filename)
 
   let body: React.ReactNode = null
   if (status === 'loading') {
@@ -174,8 +199,18 @@ export function TextAttachmentPreviewContent({
         <div className="flex flex-wrap justify-center gap-2">
           <button
             type="button"
+            className="rounded-md border border-border px-3 py-2 text-sm font-medium transition-colors hover:bg-muted"
+            onClick={() => {
+              onClose()
+              void openLinkInBrowser(browserUrl)
+            }}
+          >
+            用浏览器打开
+          </button>
+          <button
+            type="button"
             className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
-            onClick={() => void downloadPreviewFile(target.taskId, target.attachmentSrc)}
+            onClick={() => void downloadPreviewFile(target.attachmentSrc)}
           >
             下载文件
           </button>
@@ -194,7 +229,6 @@ export function TextAttachmentPreviewContent({
         <div className="flex-1 overflow-auto">
           <MarkdownContent
             content={content}
-            taskId={target.taskId}
             className="p-4"
             variant="document"
             onAttachmentClick={(url) => void openAttachment(url)}
@@ -217,6 +251,7 @@ export function TextAttachmentPreviewContent({
         actions={
           <PreviewActions
             target={target}
+            onClose={onClose}
             mode={status === 'ready' && supportsModeSwitch ? mode : null}
             onModeChange={setMode}
           />
