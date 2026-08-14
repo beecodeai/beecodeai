@@ -42,12 +42,15 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   )
 
   await page.goto(`/repos/${repoId}`)
+  const updatedLocalPath = `/tmp/${repoId}-updated`
+  await page.getByPlaceholder('~/my-project 或 /home/user/my-project').fill(updatedLocalPath)
   await page.getByPlaceholder('代码库描述（可选）').fill(`${runPrefix} repository updated`)
   const repoUpdateResponse = await expectMutation(page, 'repo/update', async () => {
     await page.getByRole('button', { name: '保存', exact: true }).click()
   })
   expect(repoUpdateResponse.request().postDataJSON()).toEqual({
     id: repoId,
+    localPath: updatedLocalPath,
     description: `${runPrefix} repository updated`,
     credentialIds: [],
   })
@@ -57,6 +60,7 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   expect(repoPageGet.status()).toBe(200)
   expect(await repoPageGet.json()).toMatchObject({
     id: repoId,
+    localPath: updatedLocalPath,
     description: `${runPrefix} repository updated`,
   })
   await expect(page.getByText(`${runPrefix} repository updated`, { exact: true })).toBeVisible()

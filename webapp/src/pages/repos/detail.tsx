@@ -101,7 +101,7 @@ export function RepoDetail() {
     updateRepo(
       id!,
       isLocalPath
-        ? { ...base, credentialIds: dsPicker.credentialIds }
+        ? { ...base, localPath: localPath || null, credentialIds: dsPicker.credentialIds }
         : {
             ...base,
             gitUrl: gitUrl || undefined,

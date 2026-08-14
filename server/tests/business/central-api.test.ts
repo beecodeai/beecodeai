@@ -204,6 +204,42 @@ describe('central business HTTP API', () => {
     ).toBe(400)
   })
 
+  it('updates local-path Repo localPath and reads it back from get and list', async () => {
+    const computer = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
+    await rpc('repo/create', {
+      id: 'local',
+      repoType: 'local_path',
+      computerId: computer,
+      localPath: '/before',
+    })
+
+    const update = await rpc('repo/update', {
+      id: 'local',
+      localPath: '/after',
+      description: 'after',
+    })
+    expect(update.response.status).toBe(200)
+    expect(update.body).toMatchObject({ id: 'local', localPath: '/after', description: 'after' })
+
+    const get = await rpc('repo/get', { id: 'local' })
+    expect(get.response.status).toBe(200)
+    expect(get.body).toMatchObject({ id: 'local', localPath: '/after', description: 'after' })
+    const list = await rpc('repo/list')
+    expect(list.response.status).toBe(200)
+    expect(list.body.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'local', localPath: '/after', description: 'after' }),
+      ]),
+    )
+
+    const invalidPath = await rpc('repo/update', { id: 'local', localPath: 'relative' })
+    expect(invalidPath.response.status).toBe(400)
+    expect(invalidPath.body.code).toBe('InvalidParams')
+    const immutableComputer = await rpc('repo/update', { id: 'local', computerId: 'other' })
+    expect(immutableComputer.response.status).toBe(409)
+    expect(immutableComputer.body.code).toBe('ImmutableField')
+  })
+
   it('commits Task events and projection atomically and rejects localPath cross-computer members', async () => {
     const c1 = (await rpc('computer/create', { displayName: 'C1' })).body.computerId as string
     const c2 = (await rpc('computer/create', { displayName: 'C2' })).body.computerId as string
