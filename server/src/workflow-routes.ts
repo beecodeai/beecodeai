@@ -8,7 +8,6 @@ import {
   type Register,
   sql,
   stamp,
-  strict,
   taskRow as task,
 } from './business-shared.js'
 import { recurringCursor } from './recurrence.js'
@@ -76,7 +75,7 @@ export function applyWorkflow(
 
 const taskUpdate: RpcHandler = async (ctx, raw) => {
   const p = parse(
-      strict({
+      z.object({
         id: z.string(),
         title: z.string().min(1).optional(),
         description: z.string().optional(),
@@ -118,7 +117,7 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
   return task(get(db, 'tasks', p.id) as Record<string, unknown>)
 }
 const taskAuto: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.string(), enabled: z.boolean() }), raw),
+  const p = parse(z.object({ id: z.string(), enabled: z.boolean() }), raw),
     db = sql(ctx)
   if (!get(db, 'tasks', p.id)) nf('task', p.id)
   db.prepare(
@@ -129,7 +128,7 @@ const taskAuto: RpcHandler = async (ctx, raw) => {
 const taskLifecycle =
   (kind: 'close' | 'reopen'): RpcHandler =>
   async (ctx, raw) => {
-    const p = parse(strict({ id: z.string() }), raw),
+    const p = parse(z.object({ id: z.string() }), raw),
       db = sql(ctx)
     if (!get(db, 'tasks', p.id)) nf('task', p.id)
     const a = resolveRequestAuthor(ctx)
@@ -148,7 +147,7 @@ const taskLifecycle =
     return task(get(db, 'tasks', p.id) as Record<string, unknown>)
   }
 const taskLink: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.string(), relatedId: z.string() }), raw),
+  const p = parse(z.object({ id: z.string(), relatedId: z.string() }), raw),
     db = sql(ctx)
   for (const id of [p.id, p.relatedId]) if (!get(db, 'tasks', id)) nf('task', id)
   db.transaction(() => {
@@ -175,7 +174,7 @@ const taskLink: RpcHandler = async (ctx, raw) => {
   return { linked: true }
 }
 const taskTrigger: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.string() }), raw),
+  const p = parse(z.object({ id: z.string() }), raw),
     db = sql(ctx),
     t = get(db, 'tasks', p.id)
   if (!t) nf('task', p.id)

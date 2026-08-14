@@ -7,7 +7,7 @@ import {
   objectNotFound,
   parse,
   type Register,
-  strict,
+  SlugSchema,
 } from './business-shared.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { AGENT_RUNTIME_TYPES } from './schemas/runtime-types.js'
@@ -15,18 +15,16 @@ import { mapSqliteError } from './sqlite-errors.js'
 
 const agentCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    z
-      .object({
-        id: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/),
-        computerId: z.string(),
-        displayName: z.string().optional(),
-        description: z.string().optional(),
-        providerId: z.string().nullable().optional(),
-        runtimeType: z.enum(AGENT_RUNTIME_TYPES),
-        builtinModel: z.string().optional(),
-        order: z.number().int().nullable().optional(),
-      })
-      .passthrough(),
+    z.object({
+      id: SlugSchema,
+      computerId: z.string(),
+      displayName: z.string().optional(),
+      description: z.string().optional(),
+      providerId: z.string().nullable().optional(),
+      runtimeType: z.enum(AGENT_RUNTIME_TYPES),
+      builtinModel: z.string().optional(),
+      order: z.number().int().nullable().optional(),
+    }),
     raw,
   )
   const sqlite = db(ctx)
@@ -55,18 +53,18 @@ const agentCreate: RpcHandler = async (ctx, raw) => {
   return getRow(sqlite, 'agents', p.id)
 }
 const agentList: RpcHandler = async (ctx, raw) => {
-  parse(strict({}), raw)
+  parse(z.object({}).strict(), raw)
   return {
     items: db(ctx).prepare('SELECT * FROM agents ORDER BY "order" IS NULL,"order",id').all(),
   }
 }
 const agentGet: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.string() }), raw)
+  const p = parse(z.object({ id: z.string() }), raw)
   return getRow(db(ctx), 'agents', p.id) ?? objectNotFound('agent', p.id)
 }
 const agentUpdate: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    strict({
+    z.object({
       id: z.string(),
       computerId: z.string().optional(),
       runtimeType: z.enum(AGENT_RUNTIME_TYPES).optional(),
@@ -109,7 +107,7 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
   return getRow(sqlite, 'agents', p.id)
 }
 const agentDelete: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.string() }), raw)
+  const p = parse(z.object({ id: z.string() }), raw)
   const sqlite = db(ctx)
   if (!getRow(sqlite, 'agents', p.id)) objectNotFound('agent', p.id)
   const used = sqlite
@@ -124,9 +122,9 @@ const agentDelete: RpcHandler = async (ctx, raw) => {
 }
 const agentCopy: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    strict({
+    z.object({
       id: z.string(),
-      newId: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/),
+      newId: SlugSchema,
       computerId: z.string(),
     }),
     raw,

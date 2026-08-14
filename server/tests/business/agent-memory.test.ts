@@ -18,15 +18,12 @@ let taskId: string
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'agent-memory-'))
   db = openDatabase(join(root, 'server.db'))
-  const app = buildApp({
-    deps: createServerDependencies(db, {
-      publicUrl: 'https://center.example.test',
-      attachmentDir: join(root, 'attachments'),
-    }),
-    router: createRouter(),
-    version: 'test',
+  const deps = createServerDependencies(db, {
+    publicUrl: 'https://center.example.test',
+    attachmentDir: join(root, 'attachments'),
   })
-  server = createServer(toNodeHandler(app))
+  const app = buildApp({ deps, router: createRouter(), version: 'test' })
+  server = createServer(toNodeHandler(app, deps))
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('missing address')

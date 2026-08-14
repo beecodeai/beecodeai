@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { parse, type Register, sql, strict } from './business-shared.js'
+import { parse, type Register, sql } from './business-shared.js'
 import type { RpcHandler } from './rpc.js'
 import {
   type AgentMemoryActor,
@@ -75,13 +75,15 @@ function includeForgotten(value: boolean | undefined) {
 }
 
 const memoryList: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict(projectionShape), raw)
+  const p = parse(z.object(projectionShape).strict(), raw)
   return state(listAgentMemoryState(sql(ctx), p.agentId, includeForgotten(p.includeForgotten)))
 }
 
 const memoryAdd: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    strict({ ...projectionShape, ...actorShape, contents: z.array(memoryContent).min(1) }),
+    z
+      .object({ ...projectionShape, ...actorShape, contents: z.array(memoryContent).min(1) })
+      .strict(),
     raw,
   )
   return mutation(
@@ -95,7 +97,10 @@ const memoryAdd: RpcHandler = async (ctx, raw) => {
 }
 
 const memoryReinforce: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ ...projectionShape, ...actorShape, ids: z.array(memoryId).min(1) }), raw)
+  const p = parse(
+    z.object({ ...projectionShape, ...actorShape, ids: z.array(memoryId).min(1) }).strict(),
+    raw,
+  )
   return mutation(
     reinforceAgentMemories(sql(ctx), {
       agentId: p.agentId,
@@ -108,7 +113,7 @@ const memoryReinforce: RpcHandler = async (ctx, raw) => {
 
 const memoryEdit: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    strict({ ...projectionShape, ...actorShape, id: memoryId, content: memoryContent }),
+    z.object({ ...projectionShape, ...actorShape, id: memoryId, content: memoryContent }).strict(),
     raw,
   )
   return mutation(
@@ -135,7 +140,7 @@ function batchHandler(
 ): RpcHandler {
   return async (ctx, raw) => {
     const p = parse(
-      strict({ ...projectionShape, ...actorShape, ids: z.array(memoryId).min(1) }),
+      z.object({ ...projectionShape, ...actorShape, ids: z.array(memoryId).min(1) }).strict(),
       raw,
     )
     return mutation(

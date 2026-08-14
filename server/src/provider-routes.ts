@@ -7,7 +7,6 @@ import {
   type Register,
   sql,
   stamp,
-  strict,
 } from './business-shared.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 
@@ -17,7 +16,7 @@ function sanitizeEnv(env: Record<string, string>): Record<string, string> {
 
 const providerCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(
-      strict({
+      z.object({
         id: z.string(),
         env: z.record(z.string(), z.string()).optional(),
         order: z.number().int().nullable().optional(),
@@ -51,7 +50,7 @@ function providerDetail(db: Database.Database, id: string) {
   }
 }
 const providerList: RpcHandler = async (ctx, raw) => {
-  parse(strict({}), raw)
+  parse(z.object({}).strict(), raw)
   const db = sql(ctx)
   const rows = db
     .prepare('SELECT id FROM modelProviders ORDER BY "order" IS NULL,"order",id')
@@ -59,10 +58,10 @@ const providerList: RpcHandler = async (ctx, raw) => {
   return { items: rows.map((row) => providerDetail(db, row.id)) }
 }
 const providerGet: RpcHandler = async (ctx, raw) =>
-  providerDetail(sql(ctx), parse(strict({ id: z.string() }), raw).id)
+  providerDetail(sql(ctx), parse(z.object({ id: z.string() }), raw).id)
 const providerUpdate: RpcHandler = async (ctx, raw) => {
   const p = parse(
-      strict({
+      z.object({
         id: z.string(),
         env: z.record(z.string(), z.string()).optional(),
         order: z.number().int().nullable().optional(),
@@ -77,7 +76,7 @@ const providerUpdate: RpcHandler = async (ctx, raw) => {
   return providerDetail(db, p.id)
 }
 const providerDelete: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.string() }), raw),
+  const p = parse(z.object({ id: z.string() }), raw),
     db = sql(ctx)
   if (!get(db, 'modelProviders', p.id)) nf('modelProvider', p.id)
   if (db.prepare('SELECT 1 FROM agents WHERE providerId=? LIMIT 1').get(p.id))

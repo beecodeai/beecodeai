@@ -73,7 +73,7 @@ beforeEach(async () => {
     router: createRouter(),
     version: 'test',
   })
-  api = createServer(toNodeHandler(app))
+  api = createServer(toNodeHandler(app, deps))
   await new Promise<void>((r) => api.listen(0, '127.0.0.1', r))
   const ad = api.address()
   if (!ad || typeof ad === 'string') throw new Error()

@@ -7,7 +7,6 @@ import {
   type Register,
   sql,
   stamp,
-  strict,
 } from './business-shared.js'
 import { extractAttachmentRefs as extractRefs } from './markdown-attachments.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
@@ -15,6 +14,18 @@ import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { appendEvent as append } from './task-events.js'
 import { applyWorkflow } from './workflow-routes.js'
+
+const HUMAN_OPTIONAL_CONTENT_ACTIONS = new Set([
+  'approve-proposal',
+  'accept',
+  'end',
+  'enter-privileged',
+  'exit-privileged',
+])
+
+export function isHumanWorkflowContentOptional(action: string): boolean {
+  return HUMAN_OPTIONAL_CONTENT_ACTIONS.has(action)
+}
 
 function commentRow(db: Database.Database, eventId: number) {
   const event = get(db, 'taskEvents', eventId)
@@ -42,9 +53,9 @@ function commentRow(db: Database.Database, eventId: number) {
 
 const commentCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(
-      strict({
+      z.object({
         taskId: z.string(),
-        content: z.string().min(1),
+        content: z.string(),
         attachmentRefs: z.array(z.string()).optional(),
         workflowAction: z.string().optional(),
         authorType: z.string().optional(),
@@ -56,6 +67,16 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
     db = sql(ctx)
   if (!get(db, 'tasks', p.taskId)) nf('task', p.taskId)
   const a = resolveRequestAuthor(ctx)
+  const humanMayOmitContent =
+    a.type === 'human' &&
+    p.content.length === 0 &&
+    p.workflowAction !== undefined &&
+    isHumanWorkflowContentOptional(p.workflowAction)
+  if (
+    (!p.workflowAction && p.content.length === 0) ||
+    (p.workflowAction && !p.content.trim() && !humanMayOmitContent)
+  )
+    throw new RpcError('InvalidParams', 'Workflow action requires content')
   const refs = extractRefs(p.content)
   if (JSON.stringify([...refs].sort()) !== JSON.stringify([...(p.attachmentRefs ?? [])].sort()))
     throw new RpcError('AttachmentReferenceMismatch', 'Attachment references differ')
@@ -64,7 +85,9 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       | Record<string, unknown>
       | undefined
     if (!at || at.taskId !== p.taskId || at.status !== 'ready')
-      throw new RpcError('AttachmentNotReady', 'Attachment is not ready', { contentRef: ref })
+      throw new RpcError('AttachmentNotReady', 'Attachment is not ready', {
+        contentRef: ref,
+      })
   }
   const eventId = db.transaction(() => {
     const id = p.workflowAction
@@ -86,7 +109,10 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
 }
 const commentList: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    strict({ taskId: z.string(), afterEventId: z.number().int().min(0).optional() }),
+    z.object({
+      taskId: z.string(),
+      afterEventId: z.number().int().min(0).optional(),
+    }),
     raw,
   )
   const db = sql(ctx)
