@@ -10,8 +10,23 @@ export function assertInstallPreflight(input: {
   uid: number
   gid: number
 }): Promise<{ existing: boolean; config: CanonicalComputerConfig | null }>
+export function prepareComputerConfigWrite(
+  path: string,
+  value: CanonicalComputerConfig,
+  owner?: {
+    uid?: number
+    gid?: number
+    dataRoot?: string
+    expectedSnapshot?: { existing: boolean; config: CanonicalComputerConfig | null }
+  },
+): Promise<{ commit(): Promise<void>; abort(): Promise<void> }>
 export function writeComputerConfigAtomic(
   path: string,
   value: CanonicalComputerConfig,
-  owner?: { uid?: number; gid?: number; dataRoot?: string },
+  owner?: {
+    uid?: number
+    gid?: number
+    dataRoot?: string
+    expectedSnapshot?: { existing: boolean; config: CanonicalComputerConfig | null }
+  },
 ): Promise<void>

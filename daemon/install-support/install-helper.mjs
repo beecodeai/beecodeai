@@ -1,5 +1,5 @@
-import { pathToFileURL } from 'node:url'
 import { dirname } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import {
   assertInstallPreflight,
   parseComputerConfig,
@@ -12,7 +12,8 @@ function parseOptions(args) {
   for (let index = 0; index < args.length; index += 2) {
     const key = args[index]
     const value = args[index + 1]
-    if (!key?.startsWith('--') || value === undefined) throw new Error('invalid install helper option')
+    if (!key?.startsWith('--') || value === undefined)
+      throw new Error('invalid install helper option')
     if (options.has(key)) throw new Error(`duplicate option: ${key}`)
     options.set(key, value)
   }
@@ -28,7 +29,8 @@ function required(options, name) {
 function integerOption(options, name) {
   const raw = required(options, name)
   const value = Number(raw)
-  if (!Number.isInteger(value) || value < 0) throw new Error(`${name} must be a non-negative integer`)
+  if (!Number.isInteger(value) || value < 0)
+    throw new Error(`${name} must be a non-negative integer`)
   return value
 }
 
@@ -50,7 +52,10 @@ function configCommandInput(args) {
 
 async function requestJson(url, init) {
   const response = await fetch(url, { ...init, signal: AbortSignal.timeout(2000) })
-  if (!response.ok || !/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')) {
+  if (
+    !response.ok ||
+    !/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')
+  ) {
     throw new Error(`HTTP ${response.status}`)
   }
   return response.json()
@@ -84,12 +89,13 @@ export async function runInstallHelper(argv) {
   const [command, ...args] = argv
   if (command === 'preflight' || command === 'write') {
     const input = configCommandInput(args)
-    await assertInstallPreflight(input)
+    const snapshot = await assertInstallPreflight(input)
     if (command === 'write') {
       await writeComputerConfigAtomic(input.path, input.expected, {
         uid: input.uid,
         gid: input.gid,
         dataRoot: dirname(input.path),
+        expectedSnapshot: snapshot,
       })
     }
     return

@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import {
   assertInstallPreflight,
   parseComputerConfig,
+  prepareComputerConfigWrite,
   writeComputerConfigAtomic,
 } from '../install-support/config-contract.mjs'
 
@@ -128,6 +129,38 @@ describe('dependency-free install config contract', () => {
       expect((await lstat(path)).gid).toBe(gid)
     },
   )
+
+  it('rejects a symlink data root before chowning or writing through it', async () => {
+    const parent = await mkdtemp(join(tmpdir(), 'install-contract-root-link-'))
+    const target = await mkdtemp(join(tmpdir(), 'install-contract-target-'))
+    const dataRoot = join(parent, 'data-root')
+    await symlink(target, dataRoot)
+    await expect(
+      writeComputerConfigAtomic(join(dataRoot, 'daemon-config.json'), identity, {
+        uid: process.getuid!(),
+        gid: process.getgid!(),
+        dataRoot,
+      }),
+    ).rejects.toThrow(/data root.*symbolic link/)
+    await expect(lstat(join(target, 'daemon-config.json'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    })
+  })
+
+  it('fails commit when a competing config appears after preparation', async () => {
+    const dataRoot = await mkdtemp(join(tmpdir(), 'install-contract-race-'))
+    const path = join(dataRoot, 'daemon-config.json')
+    const prepared = await prepareComputerConfigWrite(path, identity, {
+      uid: process.getuid!(),
+      gid: process.getgid!(),
+      dataRoot,
+      expectedSnapshot: { existing: false, config: null },
+    })
+    const competing = { computerId: 'other', serverUrl: identity.serverUrl }
+    await writeFile(path, `${JSON.stringify(competing)}\n`, { mode: 0o600 })
+    await expect(prepared.commit()).rejects.toThrow(/configuration changed during install/)
+    expect(JSON.parse(await readFile(path, 'utf8'))).toEqual(competing)
+  })
 
   it('atomically writes canonical 0600 content', async () => {
     const home = await mkdtemp(join(tmpdir(), 'install-contract-'))
