@@ -2,9 +2,8 @@ import { spawn } from 'node:child_process'
 import { chmod, mkdir, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
-import { isAbsolute, join, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { validateAcceptanceHost } from '../../../scripts/acceptance-host.mjs'
 
 const APP_ASSET_TYPES = new Set(['document', 'script', 'stylesheet', 'image', 'font', 'manifest', 'media'])
 
@@ -12,28 +11,6 @@ function requiredOption(values, name) {
   const value = values.get(name)
   if (!value) throw new Error(`${name} is required`)
   return value
-}
-
-function validateServerUrl(value) {
-  let url
-  try {
-    url = new URL(value)
-  } catch {
-    throw new Error('Server URL must be an absolute HTTP URL')
-  }
-  if (
-    url.protocol !== 'http:' ||
-    url.username ||
-    url.password ||
-    url.pathname !== '/' ||
-    url.search ||
-    url.hash ||
-    url.port !== '9630'
-  ) {
-    throw new Error('Server URL must be one canonical http://LAN-host:9630 origin')
-  }
-  validateAcceptanceHost(url.hostname)
-  return url.origin
 }
 
 export function parseDriverArguments(argv) {
@@ -50,10 +27,9 @@ export function parseDriverArguments(argv) {
     throw new Error('Expected only --device, --server-url, and --output-dir')
   }
   const outputDir = requiredOption(values, '--output-dir')
-  if (!isAbsolute(outputDir)) throw new Error('Output directory must be absolute')
   return {
     device: requiredOption(values, '--device'),
-    serverUrl: validateServerUrl(requiredOption(values, '--server-url')),
+    serverUrl: requiredOption(values, '--server-url'),
     outputDir: resolve(outputDir),
   }
 }
@@ -198,17 +174,14 @@ export class AdbClient {
   }
 
   async readDownload(filename) {
-    if (!/^[a-zA-Z0-9._-]+$/.test(filename)) throw new Error('Invalid download filename')
     return (await this.#exec(['exec-out', 'cat', `/sdcard/Download/${filename}`])).stdout
   }
 
   async removeDownload(filename) {
-    if (!/^[a-zA-Z0-9._-]+$/.test(filename)) throw new Error('Invalid download filename')
     await this.#exec(['shell', 'rm', '-f', `/sdcard/Download/${filename}`])
   }
 
   async prepareAndLaunch(packageName) {
-    if (!/^[a-zA-Z0-9._]+$/.test(packageName)) throw new Error('Invalid Android package name')
     await this.#exec(['shell', 'input', 'keyevent', '224'])
     await this.#exec(['shell', 'wm', 'dismiss-keyguard'])
     await this.#exec(['shell', 'pm', 'clear', packageName])

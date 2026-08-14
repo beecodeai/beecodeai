@@ -13,7 +13,7 @@ import {
   sha256Hex,
 } from './st9-real-device-ui.mjs'
 
-test('parseDriverArguments accepts only explicit non-secret device inputs', () => {
+test('parseDriverArguments reads the three required driver inputs without LAN policy', () => {
   assert.deepEqual(
     parseDriverArguments([
       '--device',
@@ -29,20 +29,21 @@ test('parseDriverArguments accepts only explicit non-secret device inputs', () =
       outputDir: '/tmp/st9-output',
     },
   )
+  assert.equal(
+    parseDriverArguments([
+      '--device',
+      'serial-1',
+      '--server-url',
+      'http://localhost:9630',
+      '--output-dir',
+      'relative',
+    ]).serverUrl,
+    'http://localhost:9630',
+  )
   for (const argv of [
     [],
     ['--device', 'serial-1'],
-    ['--device', 'serial-1', '--server-url', 'http://127.0.0.1:9630', '--output-dir', '/tmp/x'],
-    ['--device', 'serial-1', '--server-url', 'http://0.0.0.0:9630', '--output-dir', '/tmp/x'],
-    ['--device', 'serial-1', '--server-url', 'http://0.0.0.1:9630', '--output-dir', '/tmp/x'],
-    ['--device', 'serial-1', '--server-url', 'http://224.0.0.1:9630', '--output-dir', '/tmp/x'],
-    ['--device', 'serial-1', '--server-url', 'http://255.255.255.255:9630', '--output-dir', '/tmp/x'],
-    ['--device', 'serial-1', '--server-url', 'http://localhost.:9630', '--output-dir', '/tmp/x'],
-    ['--device', 'serial-1', '--server-url', 'http://[::1]:9630', '--output-dir', '/tmp/x'],
-    ['--device', 'serial-1', '--server-url', 'https://lan:9630/path', '--output-dir', '/tmp/x'],
-    ['--device', 'serial-1', '--server-url', 'http://lan:9630?secret=x', '--output-dir', '/tmp/x'],
-    ['--device', 'serial-1', '--server-url', 'http://lan:9630', '--output-dir', 'relative'],
-    ['--device', 'serial-1', '--server-url', 'http://lan:9630', '--output-dir', '/tmp/x', '--qa-token', 'x'],
+    ['--device', 'serial-1', '--server-url', 'http://lan:9630', '--output-dir', '/tmp/x', '--extra', 'x'],
   ]) {
     assert.throws(() => parseDriverArguments(argv))
   }
