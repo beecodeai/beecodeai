@@ -210,15 +210,35 @@ describe('legacy attachment upload limit', () => {
       form.set('file', new File([new Uint8Array(size)], 'large.bin'))
       return fetch(`${base}/api/attachment/upload`, { method: 'POST', body: form })
     }
-    expect((await upload(maxBytes)).status).toBe(200)
+    const defaulted = await upload(maxBytes)
+    expect(defaulted.status).toBe(200)
+    expect(await defaulted.json()).toMatchObject({
+      filename: 'large.bin',
+      mediaType: 'application/octet-stream',
+      sizeBytes: maxBytes,
+    })
     expect((await upload(maxBytes + 1)).status).toBe(413)
+    for (const [field, value] of [
+      ['filename', ''],
+      ['mediaType', ''],
+    ] as const) {
+      const invalid = new FormData()
+      invalid.set('taskId', String(task.id))
+      invalid.set('file', new File([new Uint8Array([1])], 'valid.bin'))
+      invalid.set(field, value)
+      expect(
+        (await fetch(`${base}/api/attachment/upload`, { method: 'POST', body: invalid })).status,
+        field,
+      ).toBe(400)
+    }
     expect(db.sqlite.prepare('SELECT count(*) AS count FROM attachments').get()).toEqual({
       count: 1,
     })
     const files = existsSync(deps.attachmentDir)
-      ? readdirSync(deps.attachmentDir, { recursive: true })
+      ? readdirSync(deps.attachmentDir, { recursive: true, withFileTypes: true })
       : []
-    expect(files.some((name) => String(name).endsWith('.uploading'))).toBe(false)
+    expect(files.filter((entry) => entry.isFile())).toHaveLength(1)
+    expect(files.some((entry) => entry.name.endsWith('.uploading'))).toBe(false)
 
     const json = await fetch(`${base}/api/task/get`, {
       method: 'POST',

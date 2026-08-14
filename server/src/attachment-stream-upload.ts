@@ -2,7 +2,8 @@ import { createWriteStream, mkdirSync, rmSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import Busboy from 'busboy'
-import { commitTaskAttachment } from './attachment-routes.js'
+import { AttachmentUploadMetadataSchema, commitTaskAttachment } from './attachment-routes.js'
+import { parse } from './business-shared.js'
 import type { ServerDependencies } from './dependencies.js'
 import { errorCodeToHttpStatus, RpcError } from './errors.js'
 import { logHttp } from './request-logger.js'
@@ -55,6 +56,10 @@ export async function handleAttachmentStreamUpload(
   let taskId = ''
   let filename = ''
   let mediaType = ''
+  let filenameFieldSeen = false
+  let mediaTypeFieldSeen = false
+  let fileFilename = ''
+  let fileMediaType = 'application/octet-stream'
   let fileSeen = false
   let invalid = false
   let tooLarge = false
@@ -98,8 +103,13 @@ export async function handleAttachmentStreamUpload(
 
     parser.on('field', (name, value) => {
       if (name === 'taskId') taskId = value
-      else if (name === 'filename') filename = value
-      else if (name === 'mediaType') mediaType = value
+      else if (name === 'filename') {
+        filenameFieldSeen = true
+        filename = value
+      } else if (name === 'mediaType') {
+        mediaTypeFieldSeen = true
+        mediaType = value
+      }
     })
     parser.on('file', (name, file, info) => {
       if (name !== 'file' || fileSeen) {
@@ -108,8 +118,8 @@ export async function handleAttachmentStreamUpload(
         return
       }
       fileSeen = true
-      filename ||= info.filename
-      mediaType ||= info.mimeType || 'application/octet-stream'
+      fileFilename = info.filename
+      fileMediaType = info.mimeType || 'application/octet-stream'
       output = createWriteStream(tempPath, { flags: 'wx' })
       writeFinished = new Promise<void>((resolveWrite, rejectWrite) => {
         output?.once('finish', resolveWrite)
@@ -148,13 +158,12 @@ export async function handleAttachmentStreamUpload(
           finish(413, { code: 'PayloadTooLarge', message: 'Request body too large' })
           return
         }
-        const attachment = commitTaskAttachment(deps, {
+        const metadata = parse(AttachmentUploadMetadataSchema, {
           taskId,
-          filename,
-          mediaType,
-          tempPath,
-          sizeBytes,
+          filename: filenameFieldSeen ? filename : fileFilename,
+          mediaType: mediaTypeFieldSeen ? mediaType : fileMediaType,
         })
+        const attachment = commitTaskAttachment(deps, { ...metadata, tempPath, sizeBytes })
         settled = true
         logHttp(requestId, 'out', '/api/attachment/upload', attachment, 200)
         writeJson(res, 200, attachment, requestId)
