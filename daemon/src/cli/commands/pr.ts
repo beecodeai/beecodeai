@@ -1,5 +1,5 @@
 import type { Command } from 'commander'
-import { output, requireAgentId, requireTaskId, serverApiCall, withErrorHandling } from '../shared'
+import { output, requireTaskId, serverApiCall, withErrorHandling } from '../shared'
 
 function printSnapshot(data: unknown): void {
   const snapshot = data as {
@@ -34,7 +34,10 @@ export function registerPullRequestCommands(program: Command): void {
     .requiredOption('--url <url>', 'PR/MR URL')
     .action(
       withErrorHandling(async (opts: { url: string }) => {
-        const result = await serverApiCall('pullRequest/view', { url: opts.url })
+        const result = await serverApiCall('pullRequest/view', {
+          taskId: requireTaskId(),
+          url: opts.url,
+        })
         output(result, printSnapshot)
       }),
     )
@@ -44,13 +47,9 @@ export function registerPullRequestCommands(program: Command): void {
     .requiredOption('--url <url>', 'PR/MR URL')
     .action(
       withErrorHandling(async (opts: { url: string }) => {
-        const taskId = requireTaskId()
         const result = await serverApiCall('pullRequest/merge', {
-          taskId: taskId,
+          taskId: requireTaskId(),
           url: opts.url,
-          authorId: requireAgentId(),
-          authorType: 'agent',
-          authorTaskId: taskId,
         })
         output(result, printMergeResult)
         if ((result as { outcome?: string }).outcome !== 'merged') process.exitCode = 1

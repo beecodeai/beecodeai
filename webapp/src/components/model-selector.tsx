@@ -9,7 +9,13 @@ import { ChevronRight, Loader2, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Badge, Button } from '@/components/ui'
-import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/ui/drawer'
+import {
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerHeader,
+  DrawerTitle,
+} from '@/components/ui/drawer'
 import type { RuntimeListModelsResponse } from '@/lib/schemas/runtime-rest'
 import { cn } from '@/lib/utils'
 import { getProviderModel } from '@/services/provider-manager'
@@ -180,6 +186,9 @@ export function ModelSelectField({
         <DrawerContent>
           <DrawerHeader>
             <DrawerTitle>选择模型</DrawerTitle>
+            <DrawerDescription className="sr-only">
+              选择自配模型或当前 Runtime 的内置模型
+            </DrawerDescription>
           </DrawerHeader>
 
           {/* Tab 栏（仅支持内置模型时显示） */}

@@ -208,7 +208,7 @@ const appliedAgentChangeSchema = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('assign_role'),
     role: z.enum(['executor', 'reviewer']),
-    fromAgentId: nullableId,
+    fromAgentId: nullableId.optional().transform((value) => value ?? null),
     toAgentId: nullableId,
   }),
 ])

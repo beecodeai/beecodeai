@@ -21,7 +21,7 @@ export function CollectionDetail() {
   const navigate = useNavigate()
   const { collections, updateCollection, removeCollection, fetchCollections, isDefaultCollection } =
     useCollectionStore()
-  const { repos } = useRepoStore()
+  const { repos, fetchRepos } = useRepoStore()
 
   const collection = collections.find((c) => c.id === Number(id))
   const isDefault = collection ? isDefaultCollection(collection.id) : false
@@ -34,7 +34,8 @@ export function CollectionDetail() {
 
   useEffect(() => {
     fetchCollections()
-  }, [fetchCollections])
+    fetchRepos()
+  }, [fetchCollections, fetchRepos])
 
   useEffect(() => {
     if (collection) {

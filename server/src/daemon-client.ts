@@ -106,8 +106,9 @@ export class DaemonClient {
     schema: z.ZodType<T>,
     requestId: string,
     signal?: AbortSignal,
+    timeoutMs?: number,
   ) {
-    return this.call(endpoint, action, body, schema, requestId, signal)
+    return this.call(endpoint, action, body, schema, requestId, signal, timeoutMs)
   }
   private async call<T>(
     endpoint: string,
@@ -116,9 +117,10 @@ export class DaemonClient {
     schema: z.ZodType<T>,
     requestId: string,
     externalSignal?: AbortSignal,
+    timeoutMs = this.timeoutMs,
   ): Promise<T> {
     const controller = new AbortController(),
-      timer = setTimeout(() => controller.abort(), this.timeoutMs)
+      timer = setTimeout(() => controller.abort(), timeoutMs)
     let response: Response
     try {
       response = await this.fetcher(`${endpoint.replace(/\/+$/, '')}/api/daemon/${action}`, {

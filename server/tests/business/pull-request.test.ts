@@ -13,6 +13,7 @@ let root: string, base: string, daemonBase: string
 let db: ServerDatabase, api: Server, daemon: Server, deps: ServerDependencies
 const calls: Array<{ path: string; body: unknown }> = []
 let baseLabel = 'feature/base'
+let mergeDelayMs = 0
 let merged = false
 const snapshot = () => ({
   title: 'PR title',
@@ -30,6 +31,7 @@ beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'pull-request-'))
   calls.length = 0
   merged = false
+  mergeDelayMs = 0
   baseLabel = 'feature/base'
   daemon = createServer(async (req, res) => {
     const chunks: Buffer[] = []
@@ -39,6 +41,7 @@ beforeEach(async () => {
     let result: unknown
     if (req.url === '/api/daemon/pullRequest/view') result = snapshot()
     else if (req.url === '/api/daemon/pullRequest/merge') {
+      if (mergeDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, mergeDelayMs))
       merged = true
       result = {
         outcome: 'merged',
@@ -67,7 +70,7 @@ beforeEach(async () => {
     INSERT INTO tasks(id,num,repoId,title,status,agentIds,executorAgentId,createdAt,updatedAt) VALUES('t',1,'r','T','open','["a"]','a',1,1);
     INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s','t','a','c','active',1,1);
   `)
-  deps = createServerDependencies(db, { publicUrl: 'https://center.test' })
+  deps = createServerDependencies(db, { publicUrl: 'https://center.test', daemonTimeoutMs: 50 })
   const app = buildApp({
     deps,
     router: createRouter(),
@@ -180,6 +183,13 @@ it('enforces agent role and main-branch privilege before merge execution', async
     '/api/daemon/pullRequest/merge',
     '/api/daemon/pullRequest/view',
   ])
+})
+
+it('allows a real merge to exceed the short read deadline', async () => {
+  mergeDelayMs = 100
+  const result = await rpc('pullRequest/merge', { taskId: 't', url })
+  expect(result.response.status).toBe(200)
+  expect(result.body.outcome).toBe('merged')
 })
 
 it('writes exactly one system success comment only after post-view confirms merged', async () => {
