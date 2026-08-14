@@ -3,6 +3,7 @@ import { access, chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import type { RequestFact } from '../../request-fact'
 import { reserveLoopbackPort, startManagedProcess, stopManagedProcess } from './process'
 import { waitForServerReady } from './readiness'
 
@@ -19,11 +20,15 @@ interface ProcessHandle {
 }
 interface RoundDependencies {
   createIsolation: (round: number) => Promise<Isolation>
-  startServer: (isolation: Isolation, serverPort: number) => ProcessHandle
+  startServer: (
+    isolation: Isolation,
+    serverPort: number,
+    onRequestFact: (fact: RequestFact) => void,
+  ) => ProcessHandle
   waitServer: (serverUrl: string) => Promise<unknown>
   createComputer: (serverUrl: string, round: number) => Promise<string>
   writeDaemonConfig: (isolation: Isolation, serverUrl: string, computerId: string) => Promise<void>
-  startDaemon: (isolation: Isolation) => ProcessHandle
+  startDaemon: (isolation: Isolation, onRequestFact: (fact: RequestFact) => void) => ProcessHandle
   waitDaemon: (computerId: string) => Promise<void>
   waitRegistered: (serverUrl: string, computerId: string) => Promise<void>
   stopProcess: (process: ProcessHandle) => Promise<void>
@@ -48,7 +53,11 @@ async function createIsolation(round: number): Promise<Isolation> {
   return { root, serverDb: join(root, 'server.db'), daemonRoot }
 }
 
-function startServer(isolation: Isolation, serverPort: number): ChildProcess {
+function startServer(
+  isolation: Isolation,
+  serverPort: number,
+  onRequestFact: (fact: RequestFact) => void,
+): ChildProcess {
   const serverUrl = `http://127.0.0.1:${serverPort}`
   return startManagedProcess(process.execPath, [join(repositoryRoot, 'server/dist/index.js')], {
     cwd: join(repositoryRoot, 'server'),
@@ -60,6 +69,7 @@ function startServer(isolation: Isolation, serverPort: number): ChildProcess {
       BEECODEAI_SERVER_DB_PATH: isolation.serverDb,
       BEECODEAI_SERVER_ATTACHMENT_DIR: join(isolation.root, 'attachments'),
     }),
+    onRequestFact,
   })
 }
 
@@ -119,7 +129,10 @@ async function writeDaemonConfig(
   )
 }
 
-function startDaemon(isolation: Isolation): ChildProcess {
+function startDaemon(
+  isolation: Isolation,
+  onRequestFact: (fact: RequestFact) => void,
+): ChildProcess {
   return startManagedProcess(process.execPath, [join(repositoryRoot, 'daemon/dist/index.js')], {
     cwd: join(repositoryRoot, 'daemon'),
     env: childEnvironment({
@@ -128,6 +141,7 @@ function startDaemon(isolation: Isolation): ChildProcess {
       HOME: join(isolation.root, 'home'),
       HOST: '127.0.0.1',
     }),
+    onRequestFact,
   })
 }
 
@@ -222,6 +236,7 @@ export async function runProductionRound<T>(
     serverUrl: string
     computerId: string
     isolation: Isolation
+    requestFacts: RequestFact[]
   }) => Promise<T>,
   overrides: Partial<RoundDependencies> = {},
 ): Promise<ProductionRoundEvidence & { cleanupConfirmed: true; operation: T }> {
@@ -232,17 +247,19 @@ export async function runProductionRound<T>(
   let computerId = ''
   let operationResult!: T
   let primaryError: unknown
+  const requestFacts: RequestFact[] = []
+  const collectRequestFact = (fact: RequestFact) => requestFacts.push(fact)
   try {
     const serverPort = await dependencies.reserveServerPort()
     const serverUrl = `http://127.0.0.1:${serverPort}`
-    server = dependencies.startServer(isolation, serverPort)
+    server = dependencies.startServer(isolation, serverPort, collectRequestFact)
     await dependencies.waitServer(serverUrl)
     computerId = await dependencies.createComputer(serverUrl, round)
     await dependencies.writeDaemonConfig(isolation, serverUrl, computerId)
-    daemon = dependencies.startDaemon(isolation)
+    daemon = dependencies.startDaemon(isolation, collectRequestFact)
     await dependencies.waitDaemon(computerId)
     await dependencies.waitRegistered(serverUrl, computerId)
-    operationResult = await operation({ serverUrl, computerId, isolation })
+    operationResult = await operation({ serverUrl, computerId, isolation, requestFacts })
   } catch (error) {
     primaryError = error
   }

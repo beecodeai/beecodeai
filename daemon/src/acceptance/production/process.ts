@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn } from 'node:child_process'
 import { createServer } from 'node:net'
+import type { RequestFact } from '../../request-fact'
 
 export function runCommand(
   command: string,
@@ -24,9 +25,44 @@ export function runCommand(
 export function startManagedProcess(
   command: string,
   args: string[],
-  options: { cwd: string; env: NodeJS.ProcessEnv },
+  options: { cwd: string; env: NodeJS.ProcessEnv; onRequestFact?: (fact: RequestFact) => void },
 ): ChildProcess {
-  return spawn(command, args, { ...options, stdio: 'ignore', shell: false })
+  const { onRequestFact, ...spawnOptions } = options
+  const child = spawn(command, args, {
+    ...spawnOptions,
+    env: { ...spawnOptions.env, ...(onRequestFact ? { BEECODEAI_REQUEST_FACT_FD: '3' } : {}) },
+    stdio: onRequestFact ? ['ignore', 'ignore', 'ignore', 'pipe'] : 'ignore',
+    shell: false,
+  })
+  if (onRequestFact) {
+    const stream = child.stdio[3]
+    if (!stream || !('setEncoding' in stream)) throw new Error('Request fact pipe was not created')
+    let buffer = ''
+    stream.setEncoding('utf8')
+    stream.on('data', (chunk: string) => {
+      buffer += chunk
+      for (;;) {
+        const index = buffer.indexOf('\n')
+        if (index < 0) break
+        const line = buffer.slice(0, index)
+        buffer = buffer.slice(index + 1)
+        if (!line) continue
+        try {
+          onRequestFact(JSON.parse(line) as RequestFact)
+        } catch {
+          onRequestFact({
+            endpointRole: 'daemon',
+            requestId: 'invalid',
+            method: 'INVALID',
+            path: '/invalid',
+            status: 0,
+            at: Date.now(),
+          })
+        }
+      }
+    })
+  }
+  return child
 }
 
 export async function stopManagedProcess(child: ChildProcess, timeoutMs: number): Promise<void> {

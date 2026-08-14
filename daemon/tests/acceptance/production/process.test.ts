@@ -26,6 +26,30 @@ describe('production acceptance process management', () => {
     expect(child.exitCode ?? child.signalCode).not.toBeNull()
   })
 
+  it('collects request facts only through the inherited audit fd', async () => {
+    const facts: unknown[] = []
+    const child = startManagedProcess(
+      process.execPath,
+      [
+        '-e',
+        `require('node:fs').writeSync(3, JSON.stringify({endpointRole:'server',requestId:'r1',method:'POST',path:'/api/test',status:200,at:1})+'\\n')`,
+      ],
+      { cwd: process.cwd(), env: {}, onRequestFact: (fact) => facts.push(fact) },
+    )
+    await new Promise<void>((resolve) => child.once('exit', () => resolve()))
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(facts).toEqual([
+      {
+        endpointRole: 'server',
+        requestId: 'r1',
+        method: 'POST',
+        path: '/api/test',
+        status: 200,
+        at: 1,
+      },
+    ])
+  })
+
   it('reserves an available loopback port', async () => {
     const port = await reserveLoopbackPort()
     expect(port).toBeGreaterThan(0)

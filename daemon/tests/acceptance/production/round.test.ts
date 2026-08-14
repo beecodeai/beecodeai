@@ -6,8 +6,8 @@ describe('production round process/readiness orchestration', () => {
     const order: string[] = []
     const result = await runProductionRound(
       1,
-      async ({ computerId }) => {
-        order.push(`execute:${computerId}`)
+      async ({ computerId, requestFacts }) => {
+        order.push(`execute:${computerId}:${requestFacts.length}`)
       },
       {
         createIsolation: async () => ({
@@ -15,8 +15,16 @@ describe('production round process/readiness orchestration', () => {
           serverDb: '/tmp/round-1/server.db',
           daemonRoot: '/tmp/round-1/daemon',
         }),
-        startServer: () => {
+        startServer: (_isolation, _port, onRequestFact) => {
           order.push('startServer')
+          onRequestFact({
+            endpointRole: 'server',
+            requestId: 's',
+            method: 'POST',
+            path: '/api/server/health',
+            status: 200,
+            at: 1,
+          })
           return { pid: 1 }
         },
         waitServer: async () => {
@@ -28,8 +36,16 @@ describe('production round process/readiness orchestration', () => {
           return 'computer_1'
         },
         writeDaemonConfig: async () => order.push('writeConfig'),
-        startDaemon: () => {
+        startDaemon: (_isolation, onRequestFact) => {
           order.push('startDaemon')
+          onRequestFact({
+            endpointRole: 'daemon',
+            requestId: 'd',
+            method: 'POST',
+            path: '/api/daemon/computer/health',
+            status: 200,
+            at: 2,
+          })
           return { pid: 2 }
         },
         waitDaemon: async () => {
@@ -52,7 +68,7 @@ describe('production round process/readiness orchestration', () => {
       'startDaemon',
       'daemonHealth',
       'serverStatus',
-      'execute:computer_1',
+      'execute:computer_1:2',
       'stop:2',
       'stop:1',
       'removeIsolation',

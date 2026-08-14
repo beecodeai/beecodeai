@@ -52,7 +52,7 @@ it('writes cleanup evidence and stops after a failed round', async () => {
 
   expect(code).toBe(1)
   expect(reports.at(-1)).toEqual({
-    phase: 'runtimeSelfTests',
+    phase: 'productionRound',
     ok: false,
     error: 'codex failed',
     round: 1,
