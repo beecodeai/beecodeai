@@ -42,6 +42,45 @@ function publicPath(value) {
   }
 }
 
+export class DiagnosticSummary {
+  #counts = { console: 0, page: 0, network: 0 }
+
+  recordConsole(message) {
+    if (message.type() === 'error') this.#counts.console += 1
+  }
+
+  recordPageError() {
+    this.#counts.page += 1
+  }
+
+  recordNetworkError() {
+    this.#counts.network += 1
+  }
+
+  assertClear(phase) {
+    const { console, page, network } = this.#counts
+    if (console + page + network === 0) return
+    throw new Error(
+      `WebView diagnostics before ${phase}: console-error=${console}, page-error=${page}, network-error=${network}`,
+    )
+  }
+}
+
+export async function closeAndroidDevice(device, timeoutMs = 5_000) {
+  if (!device) return
+  let timer
+  try {
+    await Promise.race([
+      device.close(),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Android Playwright close deadline exceeded')), timeoutMs)
+      }),
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 export class NetworkEvidence {
   #serverOrigin
   #appOrigin
@@ -484,14 +523,14 @@ async function clickVisibleRoute(page, step) {
   await page.waitForURL((url) => `${url.pathname}${url.search}` === step.to, { timeout: 20_000 })
 }
 
-async function installWebSocketObserver(page, evidence, errors) {
+async function installWebSocketObserver(page, evidence, diagnostics) {
   await page.exposeFunction('__st9WebSocketEvidence', (kind, value) => {
     try {
       if (kind === 'create') evidence.observeWebSocket(value)
       else if (kind === 'open') evidence.markWebSocketOpen()
       else if (kind === 'message') evidence.markWebSocketMessage()
-    } catch (error) {
-      errors.push(error instanceof Error ? error.message : 'WebSocket evidence failed')
+    } catch {
+      diagnostics.recordNetworkError()
     }
   })
   await page.evaluate(() => {
@@ -529,7 +568,7 @@ async function main() {
   const adb = new AdbClient(serial)
   let androidDevice
   let provider
-  const diagnostics = []
+  const diagnostics = new DiagnosticSummary()
   try {
     await adb.prepareAndLaunch(APP_PACKAGE)
     const attached = await attachWebView(serial)
@@ -538,17 +577,15 @@ async function main() {
     await page.addStyleTag({
       content: '*,*::before,*::after { transition: none !important; animation: none !important; }',
     })
-    page.on('console', (message) => {
-      if (message.type() === 'error') diagnostics.push('console-error')
-    })
-    page.on('pageerror', () => diagnostics.push('page-error'))
+    page.on('console', (message) => diagnostics.recordConsole(message))
+    page.on('pageerror', () => diagnostics.recordPageError())
     const evidence = new NetworkEvidence(serverUrl, new URL(page.url()).origin)
     page.on('request', (request) => {
       if (!/^https?:/.test(request.url())) return
       try {
         evidence.observeHttp(request.method(), request.url(), request.resourceType())
       } catch (error) {
-        diagnostics.push(error instanceof Error ? error.message : 'HTTP evidence failed')
+        diagnostics.recordNetworkError()
       }
     })
     await installWebSocketObserver(page, evidence, diagnostics)
@@ -556,7 +593,7 @@ async function main() {
     const captured = new Set()
     const capture = async (name) => {
       if (!SCREENSHOTS.includes(name)) throw new Error('Unknown screenshot name')
-      if (diagnostics.length > 0) throw new Error(`WebView diagnostics failed (${diagnostics.length})`)
+      diagnostics.assertClear(name)
       await writeFile(join(outputDir, name), await adb.captureScreenshot(), { mode: 0o600 })
       captured.add(name)
     }
@@ -678,14 +715,17 @@ async function main() {
     )
   } finally {
     await provider?.close()
-    await androidDevice?.close()
+    await closeAndroidDevice(androidDevice)
   }
 }
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href
 if (isMain) {
-  main().catch((error) => {
-    console.error(error instanceof Error ? error.message : 'ST-9 driver failed')
-    process.exitCode = 1
-  })
+  main().then(
+    () => process.exit(0),
+    (error) => {
+      console.error(error instanceof Error ? error.message : 'ST-9 driver failed')
+      process.exit(1)
+    },
+  )
 }

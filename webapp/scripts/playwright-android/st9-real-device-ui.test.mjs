@@ -4,6 +4,8 @@ import { test } from 'node:test'
 import {
   AdbClient,
   NetworkEvidence,
+  DiagnosticSummary,
+  closeAndroidDevice,
   RpcClient,
   ScriptedAnthropicServer,
   buildVisibleNavigationMatrix,
@@ -12,6 +14,34 @@ import {
   parseDriverArguments,
   sha256Hex,
 } from './st9-real-device-ui.mjs'
+
+test('DiagnosticSummary reports console and page failures separately without message payloads', () => {
+  const diagnostics = new DiagnosticSummary()
+  diagnostics.recordConsole({ type: () => 'error', text: () => 'token=must-not-appear' })
+  diagnostics.recordConsole({ type: () => 'warning', text: () => 'ignored warning' })
+  diagnostics.recordPageError(new Error('must-not-appear'))
+  assert.throws(
+    () => diagnostics.assertClear('02-computers-online.png'),
+    (error) => {
+      assert.equal(
+        error.message,
+        'WebView diagnostics before 02-computers-online.png: console-error=1, page-error=1, network-error=0',
+      )
+      assert.doesNotMatch(error.message, /must-not-appear|token/)
+      return true
+    },
+  )
+})
+
+test('closeAndroidDevice completes or fails on a bounded deadline', async () => {
+  let closed = false
+  await closeAndroidDevice({ close: async () => { closed = true } }, 50)
+  assert.equal(closed, true)
+  await assert.rejects(
+    closeAndroidDevice({ close: () => new Promise(() => {}) }, 10),
+    /Android Playwright close deadline exceeded/,
+  )
+})
 
 test('parseDriverArguments reads the three required driver inputs without LAN policy', () => {
   assert.deepEqual(
