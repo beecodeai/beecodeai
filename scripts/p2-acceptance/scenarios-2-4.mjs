@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { rpc } from './environment.mjs'
 
 
 function parseCliFailure(error) {
@@ -15,6 +14,7 @@ async function openProfile(page) {
 }
 
 export async function scenario2(env) {
+  const { rpc } = env
   const started = Date.now()
   const { page, computerId } = env
   const consoleEntries = []
@@ -215,6 +215,7 @@ export async function scenario2(env) {
 }
 
 export async function scenario4(env, runId) {
+  const { rpc } = env
   const started = Date.now()
   const { page } = env
   const repos = [`st6-r1-${runId}`, `st6-r2-${runId}`]

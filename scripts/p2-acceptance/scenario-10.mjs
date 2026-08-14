@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { mkdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { rpc, serverRoot, serverUrl } from './environment.mjs'
+import { serverRoot } from './environment.mjs'
 
 const rawRef = (value) => String(value).replace(/^attachment:\/\//, '')
 const unique = (prefix) => `${prefix}-${process.pid}-${Date.now().toString(36)}`
@@ -23,6 +23,7 @@ function targetInventory(env, repoId) {
 }
 
 async function rejectedCopy(env, params, expectedCode) {
+  const { rpc } = env
   const before = targetInventory(env, params.targetRepoId)
   const response = await rpc('task/copy', params, { expectedCode })
   const after = targetInventory(env, params.targetRepoId)
@@ -30,7 +31,7 @@ async function rejectedCopy(env, params, expectedCode) {
   return { code: response.body.code, before, after }
 }
 
-async function download(ref) {
+async function download(serverUrl, ref) {
   const response = await fetch(`${serverUrl}/api/attachment/download?${new URLSearchParams({ ref })}`)
   assert.equal(response.status, 200)
   return {
@@ -42,6 +43,7 @@ async function download(ref) {
 }
 
 export async function scenario10(env) {
+  const { rpc, serverUrl } = env
   const started = Date.now()
   const prefix = unique('st6-copy')
   const sourceRepo = `${prefix}-source`
@@ -104,13 +106,13 @@ export async function scenario10(env) {
   assert.equal(targetAttachment.filename, sourceAttachment.filename)
   assert.equal(targetAttachment.mediaType, sourceAttachment.mediaType)
   assert.equal(targetAttachment.sizeBytes, sourceAttachment.sizeBytes)
-  const targetDownload = await download(targetRef)
+  const targetDownload = await download(serverUrl, targetRef)
   assert.deepEqual(targetDownload.bytes, sourceBytes)
   assert.equal(targetDownload.filename, sourceAttachment.filename)
   assert.equal(targetDownload.mediaType, sourceAttachment.mediaType)
   assert.equal(targetDownload.size, sourceAttachment.sizeBytes)
   await rm(join(env.root, 'attachments', rawRef(sourceRef)))
-  assert.deepEqual((await download(targetRef)).bytes, sourceBytes)
+  assert.deepEqual((await download(serverUrl, targetRef)).bytes, sourceBytes)
 
   const copyFailures = []
   copyFailures.push(await rejectedCopy(env, { id: copied.id, targetRepoId: targetRepo }, 'InvalidParams'))

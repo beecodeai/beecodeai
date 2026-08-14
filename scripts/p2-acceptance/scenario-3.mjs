@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { rpc } from './environment.mjs'
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -28,6 +27,7 @@ function parseCliFailure(error) {
 }
 
 export async function scenario3(env, runId) {
+  const { rpc } = env
   const started = Date.now()
   const name = `st6-heavy-${runId}`.slice(0, 63)
   const pidFile = join(env.root, 'artifacts', `${name}.pids`)

@@ -39,7 +39,7 @@ import { createServer } from 'node:http'
 import { readdir } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
-import { daemonUrl, rpc, serverRoot, setupWebapp } from './environment.mjs'
+import { serverRoot, setupWebapp } from './environment.mjs'
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const unique = (prefix) => `${prefix}-${process.pid}-${Date.now().toString(36)}`
@@ -124,8 +124,8 @@ async function pathsContaining(root, fragments) {
   return matches
 }
 
-async function daemonSessionStatus(sessionId) {
-  const response = await fetch(`${daemonUrl}/api/daemon/session/status`, {
+async function daemonSessionStatus(env, sessionId) {
+  const response = await fetch(`${env.daemonUrl}/api/daemon/session/status`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-request-id': `st6-${Date.now()}` },
     body: JSON.stringify({ sessionIds: [sessionId] }),
@@ -165,6 +165,7 @@ function hiddenRecordCount(env, taskId, sessionId, agentId) {
 }
 
 export async function scenario8(env, secrets) {
+  const { rpc } = env
   const started = Date.now()
   const prefix = unique('st6-selftest')
   const profiles = buildProviderProfiles(secrets, prefix)
@@ -197,7 +198,7 @@ export async function scenario8(env, secrets) {
     })
 
     const { page } = env
-    await setupWebapp(page)
+    await setupWebapp(env)
     await openProfile(page)
     await page.getByText('模型', { exact: true }).click()
     await page.getByRole('heading', { name: '模型' }).waitFor()
@@ -276,7 +277,7 @@ export async function scenario8(env, secrets) {
     assert.equal(await page.getByRole('button', { name: '自检', exact: true }).isEnabled(), true)
     assert.equal(await page.getByText('自检结果', { exact: true }).count(), 0)
     assert.equal(hiddenRecordCount(env, hidden.taskId, hidden.sessionId, failureAgentId), 0)
-    assert.deepEqual((await daemonSessionStatus(hidden.sessionId)).sessions, [])
+    assert.deepEqual((await daemonSessionStatus(env, hidden.sessionId)).sessions, [])
     assert.deepEqual(await pathsContaining(join(env.root, 'daemon'), [hidden.taskId, hidden.sessionId]), [])
     const failureVisibleText = await page.locator('body').innerText()
     assert(!failureVisibleText.includes(failureCanary))

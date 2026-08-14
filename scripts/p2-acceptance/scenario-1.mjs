@@ -1,16 +1,19 @@
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
-import {
-  encodeSessionContext,
-  rpc,
-  runCommand,
-  serverRoot,
-  setupWebapp,
-} from './environment.mjs'
+import { runCommand, serverRoot, setupWebapp } from './environment.mjs'
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const unique = () => `st6-${process.pid}-${Date.now().toString(36)}`
+
+
+export function executorAssignmentChanges(agentId) {
+  return [
+    { action: 'assign_agent', agentId },
+    { action: 'assign_role', role: 'executor', toAgentId: agentId },
+  ]
+}
+
 
 async function waitFor(label, operation, timeoutMs = 30_000) {
   const deadline = Date.now() + timeoutMs
@@ -176,6 +179,7 @@ async function openPullRequest(page, repo, number) {
 }
 
 export async function scenario1(env, githubRepo) {
+  const { rpc } = env
   const started = Date.now()
   const runId = unique()
   const prefix = `st6/${runId}`
@@ -227,7 +231,7 @@ export async function scenario1(env, githubRepo) {
       { expectedCode: 'SessionNotFound' },
     )
     assert.equal(daemonRequestCalls(env, '/api/daemon/pullRequest/view'), noExecutorViewCalls)
-    await rpc('task/updateAgents', { id: task.id, changes: [{ action: 'assign_agent', agentId }] })
+    await rpc('task/updateAgents', { id: task.id, changes: executorAssignmentChanges(agentId) })
     const session = await waitFor('unique active executor Session', async () => {
       const items = (await rpc('session/list', { taskId: task.id, agentId })).body.items
       assert.equal(items.filter((item) => item.desiredState === 'active').length, 1)
@@ -235,7 +239,7 @@ export async function scenario1(env, githubRepo) {
       assert(['idle', 'turn_running'].includes(item.lastStatus), item.lastStatus)
       return item
     }, 60_000)
-    const context = encodeSessionContext({ sessionId: session.id, agentId, taskId: task.id })
+    const context = env.encodeSessionContext({ sessionId: session.id, agentId, taskId: task.id })
     const duplicateViewCalls = daemonRequestCalls(env, '/api/daemon/pullRequest/view')
     const duplicate = await withDuplicateActiveSession(env, session.id, () =>
       rpc(
@@ -252,7 +256,7 @@ export async function scenario1(env, githubRepo) {
     const initialCli = await env.cli(['pr', 'view', '--url', humanPr.html_url], context)
     assert.deepEqual(snapshotFacts(initialCli), snapshotFacts(await githubView(humanPr.html_url)))
 
-    await setupWebapp(env.page)
+    await setupWebapp(env)
     await openTask(env.page, taskTitle)
     await openPullRequest(env.page, githubRepo, humanPr.number)
     await env.page.getByText(humanPr.title, { exact: true }).waitFor()

@@ -5,14 +5,12 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { buildDaemonRuntimeConfiguration } from '../local-acceptance.mjs'
 
 export const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url))
 export const serverRoot = join(repositoryRoot, 'server')
 export const daemonRoot = join(repositoryRoot, 'daemon')
 export const webappRoot = join(repositoryRoot, 'webapp')
-export const serverUrl = 'http://127.0.0.1:9630'
-export const daemonUrl = 'http://127.0.0.1:9690'
-export const webappUrl = 'http://127.0.0.1:9380'
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 function waitForExit(child) {
@@ -201,8 +199,9 @@ async function waitUntil(label, operation, timeoutMs = 30_000) {
   throw new Error(`${label} deadline exceeded: ${lastError instanceof Error ? lastError.message : lastError}`)
 }
 
-export async function rpc(method, params = {}, { expectedCode, headers = {} } = {}) {
-  const response = await fetch(`${serverUrl}/api/${method}`, {
+export function createRpc(serverUrl) {
+  return async function rpc(method, params = {}, { expectedCode, headers = {} } = {}) {
+    const response = await fetch(`${serverUrl}/api/${method}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...headers },
     body: JSON.stringify(params),
@@ -213,7 +212,8 @@ export async function rpc(method, params = {}, { expectedCode, headers = {} } = 
   } else if (!response.ok) {
     throw new Error(`${method} failed ${response.status}: ${body?.code ?? 'Unknown'} ${body?.message ?? ''}`)
   }
-  return { status: response.status, body, requestId: response.headers.get('x-request-id') }
+    return { status: response.status, body, requestId: response.headers.get('x-request-id') }
+  }
 }
 
 function startCaptured(entry, { cwd, env, args = [], logPath, cgroupProcs }) {
@@ -259,8 +259,11 @@ async function buildProducts() {
   }
 }
 
-export async function startEnvironment({ build = true } = {}) {
-  await Promise.all([9630, 9690, 9380].map(portAvailable))
+export async function startEnvironment({ network, build = true } = {}) {
+  if (!network) throw new Error('P2 acceptance network is required')
+  const { serverUrl, daemonUrl, webappUrl, serverPort, daemonPort, webappPort } = network
+  const rpc = createRpc(serverUrl)
+  await Promise.all([serverPort, daemonPort, webappPort].map(portAvailable))
   if (build) await buildProducts()
   const root = await mkdtemp(join(tmpdir(), 'beecodeai-p2-acceptance-'))
   await chmod(root, 0o700)
@@ -283,7 +286,7 @@ export async function startEnvironment({ build = true } = {}) {
       env: {
         BEECODEAI_SERVER_ENV: 'acceptance',
         BEECODEAI_SERVER_HOST: '127.0.0.1',
-        BEECODEAI_SERVER_PORT: '9630',
+        BEECODEAI_SERVER_PORT: String(serverPort),
         BEECODEAI_SERVER_PUBLIC_URL: serverUrl,
         BEECODEAI_SERVER_DB_PATH: join(root, 'server.db'),
         BEECODEAI_SERVER_ATTACHMENT_DIR: join(root, 'attachments'),
@@ -305,19 +308,15 @@ export async function startEnvironment({ build = true } = {}) {
   try {
     server = await startServer()
     const { body: computer } = await rpc('computer/create', { displayName: 'ST6 acceptance computer' })
-    await writeFile(join(root, 'daemon', 'daemon-config.json'), `${JSON.stringify({ computerId: computer.computerId, serverUrl })}\n`, { mode: 0o600, flag: 'wx' })
+    const daemonRuntime = buildDaemonRuntimeConfiguration(network, root, computer.computerId)
+    await writeFile(join(root, 'daemon', 'daemon-config.json'), `${JSON.stringify(daemonRuntime.config)}\n`, { mode: 0o600, flag: 'wx' })
     let daemonGeneration = 0
     let daemon
     const startDaemon = () => {
       daemonGeneration += 1
       const child = startCaptured(join(daemonRoot, 'dist/index.js'), {
         cwd: daemonRoot,
-        env: {
-          BEECODEAI_ENV: 'v6',
-          BEECODEAI_DIR: join(root, 'daemon'),
-          HOME: join(root, 'home'),
-          HOST: '127.0.0.1',
-        },
+        env: daemonRuntime.env,
         logPath: join(root, 'logs', `daemon-${daemonGeneration}.log`),
         cgroupProcs: cgroup.daemonProcs,
       })
@@ -332,7 +331,7 @@ export async function startEnvironment({ build = true } = {}) {
     const webapp = startCaptured(viteEntry(), {
       cwd: webappRoot,
       env: {},
-      args: ['preview', '--host', '127.0.0.1', '--port', '9380', '--strictPort'],
+      args: ['preview', '--host', '127.0.0.1', '--port', String(webappPort), '--strictPort'],
       logPath: join(root, 'logs', 'webapp.log'),
     })
     children.push(webapp)
@@ -347,6 +346,15 @@ export async function startEnvironment({ build = true } = {}) {
     const page = await context.newPage()
     return {
       root,
+      network,
+      serverUrl,
+      daemonUrl,
+      webappUrl,
+      serverPort,
+      daemonPort,
+      webappPort,
+      rpc,
+      encodeSessionContext: (context) => encodeSessionContext(network, context),
       cgroupRoot: cgroup.root,
       computerId: computer.computerId,
       children,
@@ -360,7 +368,7 @@ export async function startEnvironment({ build = true } = {}) {
       browser,
       context,
       page,
-      async cli(args, sessionContext = encodeSessionContext({ sessionId: 'p2-read', agentId: 'p2-read', taskId: 'p2-read' })) {
+      async cli(args, sessionContext = encodeSessionContext(network, { sessionId: 'p2-read', agentId: 'p2-read', taskId: 'p2-read' })) {
         const env = { BEECODEAI_DIR: join(root, 'daemon'), HOME: join(root, 'home') }
         const full = [join(daemonRoot, 'dist/cli/index.js'), '--json']
         if (sessionContext) full.push('--session-context', sessionContext)
@@ -422,7 +430,8 @@ export async function startEnvironment({ build = true } = {}) {
   }
 }
 
-export async function setupWebapp(page) {
+export async function setupWebapp(env) {
+  const { page, webappUrl, serverUrl } = env
   await page.goto(webappUrl)
   const setup = page.getByRole('heading', { name: '连接 BeeCodeAI Server' })
   if (await setup.isVisible().catch(() => false)) {
@@ -432,6 +441,6 @@ export async function setupWebapp(page) {
   await page.getByRole('heading', { name: '电脑' }).waitFor()
 }
 
-export function encodeSessionContext({ sessionId, agentId, taskId }) {
+export function encodeSessionContext({ serverUrl, daemonUrl }, { sessionId, agentId, taskId }) {
   return Buffer.from(JSON.stringify({ serverUrl, daemonUrl, sessionId, agentId, taskId })).toString('base64url')
 }

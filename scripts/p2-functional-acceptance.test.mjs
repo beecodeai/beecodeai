@@ -8,6 +8,7 @@ import {
   loadAcceptanceEnvironment,
   parseArguments,
   redactText,
+  resolveP2Network,
 } from './p2-functional-acceptance.mjs'
 
 test('parseArguments requires the absolute profile and GitHub repository', () => {
@@ -16,7 +17,13 @@ test('parseArguments requires the absolute profile and GitHub repository', () =>
       '--acceptance-env-file=/secure/acceptance.env',
       '--github-repo=owner/repo',
     ]),
-    { acceptanceEnvFile: '/secure/acceptance.env', githubRepo: 'owner/repo' },
+    {
+      acceptanceEnvFile: '/secure/acceptance.env',
+      githubRepo: 'owner/repo',
+      serverPort: undefined,
+      daemonPort: undefined,
+      webappPort: undefined,
+    },
   )
   assert.throws(() => parseArguments(['--github-repo=owner/repo']), /acceptance-env-file is required/)
   assert.throws(
@@ -36,6 +43,46 @@ test('parseArguments requires the absolute profile and GitHub repository', () =>
       ]),
     /Unknown argument/,
   )
+})
+
+
+
+test('P2 network defaults to distinct random ports and supports explicit reproduction ports', async () => {
+  const reserved = [21001, 21002, 21003]
+  const random = await resolveP2Network(
+    {
+      acceptanceEnvFile: '/secure/acceptance.env',
+      githubRepo: 'owner/repo',
+      serverPort: undefined,
+      daemonPort: undefined,
+      webappPort: undefined,
+    },
+    async () => reserved.shift(),
+  )
+  assert.deepEqual(random, {
+    publicHost: '127.0.0.1',
+    serverBindHost: '127.0.0.1',
+    daemonBindHost: '127.0.0.1',
+    serverPort: 21001,
+    daemonPort: 21002,
+    webappPort: 21003,
+    serverUrl: 'http://127.0.0.1:21001',
+    daemonServerUrl: 'http://127.0.0.1:21001',
+    daemonUrl: 'http://127.0.0.1:21002',
+    webappUrl: 'http://127.0.0.1:21003',
+    webSocketUrl: 'ws://127.0.0.1:21001/api/ws/stream',
+  })
+
+  const explicit = parseArguments([
+    '--acceptance-env-file=/secure/acceptance.env',
+    '--github-repo=owner/repo',
+    '--server-port=9630',
+    '--daemon-port=9690',
+    '--webapp-port=9380',
+  ])
+  assert.equal((await resolveP2Network(explicit)).serverUrl, 'http://127.0.0.1:9630')
+  assert.equal((await resolveP2Network(explicit)).daemonUrl, 'http://127.0.0.1:9690')
+  assert.equal((await resolveP2Network(explicit)).webappUrl, 'http://127.0.0.1:9380')
 })
 
 test('loadAcceptanceEnvironment rejects broad permissions and unknown keys', async () => {
@@ -195,4 +242,44 @@ test('acceptance HOME exposes GitHub auth at login-shell default paths', async (
   } finally {
     await rm(root, { recursive: true, force: true })
   }
+})
+
+test('instance RPC and Session context consume the same resolved endpoints', async () => {
+  const { createServer } = await import('node:http')
+  const { createRpc, encodeSessionContext } = await import('./p2-acceptance/environment.mjs')
+  const requests = []
+  const server = createServer((request, response) => {
+    requests.push(request.url)
+    request.resume()
+    response.writeHead(200, { 'content-type': 'application/json', 'x-request-id': 'instance-rpc' })
+    response.end('{"ok":true}')
+  })
+  await new Promise((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', resolve)
+  })
+  try {
+    const address = server.address()
+    const network = {
+      serverUrl: `http://127.0.0.1:${address.port}`,
+      daemonUrl: 'http://127.0.0.1:21002',
+    }
+    const rpc = createRpc(network.serverUrl)
+    assert.equal((await rpc('server/health')).requestId, 'instance-rpc')
+    assert.deepEqual(requests, ['/api/server/health'])
+    assert.deepEqual(
+      JSON.parse(Buffer.from(encodeSessionContext(network, { sessionId: 's', agentId: 'a', taskId: 't' }), 'base64url')),
+      { serverUrl: network.serverUrl, daemonUrl: network.daemonUrl, sessionId: 's', agentId: 'a', taskId: 't' },
+    )
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())))
+  }
+})
+
+test('PR scenario assigns the active Agent as the canonical executor', async () => {
+  const { executorAssignmentChanges } = await import('./p2-acceptance/scenario-1.mjs')
+  assert.deepEqual(executorAssignmentChanges('agent-1'), [
+    { action: 'assign_agent', agentId: 'agent-1' },
+    { action: 'assign_role', role: 'executor', toAgentId: 'agent-1' },
+  ])
 })

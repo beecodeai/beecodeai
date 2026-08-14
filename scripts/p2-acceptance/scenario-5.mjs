@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
-import { rpc, serverRoot } from './environment.mjs'
+import { serverRoot } from './environment.mjs'
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const unique = (prefix) => `${prefix}-${process.pid}-${Date.now().toString(36)}`
@@ -31,6 +31,7 @@ function eventRows(env, taskId) {
 }
 
 export async function scenario5(env) {
+  const { rpc } = env
   const started = Date.now()
   const prefix = unique('st6-scheduler')
   const repoId = `${prefix}-repo`

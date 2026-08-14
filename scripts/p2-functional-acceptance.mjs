@@ -3,7 +3,8 @@ import { isAbsolute, join } from 'node:path'
 import { createServer } from 'node:net'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
-import { repositoryRoot, runCommand, setupWebapp, startEnvironment, webappUrl } from './p2-acceptance/environment.mjs'
+import { resolveAcceptanceNetwork } from './local-acceptance.mjs'
+import { repositoryRoot, runCommand, setupWebapp, startEnvironment } from './p2-acceptance/environment.mjs'
 import { scenario1 } from './p2-acceptance/scenario-1.mjs'
 import { scenario3 } from './p2-acceptance/scenario-3.mjs'
 import { scenario5 } from './p2-acceptance/scenario-5.mjs'
@@ -22,6 +23,9 @@ const ALLOWED_ENV_KEYS = new Set([
 export function parseArguments(argv) {
   let acceptanceEnvFile
   let githubRepo
+  let serverPort
+  let daemonPort
+  let webappPort
   for (const argument of argv) {
     if (argument.startsWith('--acceptance-env-file=')) {
       if (acceptanceEnvFile) throw new Error('acceptance-env-file must be specified once')
@@ -29,6 +33,17 @@ export function parseArguments(argv) {
     } else if (argument.startsWith('--github-repo=')) {
       if (githubRepo) throw new Error('github-repo must be specified once')
       githubRepo = argument.slice('--github-repo='.length)
+    } else if (/^--(?:server|daemon|webapp)-port=/.test(argument)) {
+      const [name, rawValue] = argument.slice(2).split('=', 2)
+      const port = Number(rawValue)
+      if (!/^\d+$/.test(rawValue) || !Number.isInteger(port) || port < 1 || port > 65535) {
+        throw new Error(`${name} must be an integer from 1 to 65535`)
+      }
+      const key = name === 'server-port' ? 'serverPort' : name === 'daemon-port' ? 'daemonPort' : 'webappPort'
+      if ({ serverPort, daemonPort, webappPort }[key] !== undefined) throw new Error(`${name} must be specified once`)
+      if (key === 'serverPort') serverPort = port
+      else if (key === 'daemonPort') daemonPort = port
+      else webappPort = port
     } else {
       throw new Error(`Unknown argument: ${argument}`)
     }
@@ -39,7 +54,21 @@ export function parseArguments(argv) {
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(githubRepo)) {
     throw new Error('github-repo must be owner/name')
   }
-  return { acceptanceEnvFile, githubRepo }
+  const ports = [serverPort, daemonPort, webappPort].filter((port) => port !== undefined)
+  if (new Set(ports).size !== ports.length) throw new Error('Service ports must be distinct')
+  return { acceptanceEnvFile, githubRepo, serverPort, daemonPort, webappPort }
+}
+
+export function resolveP2Network(options, reservePort) {
+  return resolveAcceptanceNetwork(
+    {
+      host: '127.0.0.1',
+      serverPort: options.serverPort,
+      daemonPort: options.daemonPort,
+      webappPort: options.webappPort,
+    },
+    reservePort,
+  )
 }
 
 export async function loadAcceptanceEnvironment(path) {
@@ -94,8 +123,8 @@ function portAvailable(port) {
   })
 }
 
-async function assertCleanup(root) {
-  await Promise.all([9630, 9690, 9380].map(portAvailable))
+async function assertCleanup(root, ports) {
+  await Promise.all(ports.map(portAvailable))
   await stat(root).then(
     () => {
       throw new Error(`acceptance root still exists: ${root}`)
@@ -121,6 +150,7 @@ export async function runP2FunctionalAcceptance(argv = process.argv.slice(2)) {
   const options = parseArguments(argv)
   const acceptedEnvironment = await loadAcceptanceEnvironment(options.acceptanceEnvFile)
   const secrets = Object.values(acceptedEnvironment)
+  const network = await resolveP2Network(options)
   const startedAt = new Date().toISOString()
   const sha = await gitSha()
   const runId = `${Date.now().toString(36)}-${process.pid}`
@@ -129,12 +159,12 @@ export async function runP2FunctionalAcceptance(argv = process.argv.slice(2)) {
   let scenarios
   let failure
   try {
-    environment = await startEnvironment({ build: true })
+    environment = await startEnvironment({ network, build: true })
     root = environment.root
     scenarios = []
     scenarios.push(await scenario1(environment, options.githubRepo))
-    await environment.page.goto(webappUrl)
-    await setupWebapp(environment.page)
+    await environment.page.goto(environment.webappUrl)
+    await setupWebapp(environment)
     scenarios.push(await scenario2(environment))
     scenarios.push(await scenario3(environment))
     scenarios.push(await scenario4(environment, runId))
@@ -149,7 +179,7 @@ export async function runP2FunctionalAcceptance(argv = process.argv.slice(2)) {
   if (environment) {
     try {
       await environment.cleanup()
-      await assertCleanup(root)
+      await assertCleanup(root, [network.serverPort, network.daemonPort, network.webappPort])
     } catch (error) {
       failure = failure ? new AggregateError([failure, error], 'acceptance and cleanup failed') : error
     }
@@ -171,7 +201,7 @@ export async function runP2FunctionalAcceptance(argv = process.argv.slice(2)) {
     startedAt,
     finishedAt: new Date().toISOString(),
     scenarios,
-    cleanup: { ok: true, ports: [9630, 9690, 9380], rootRemoved: true },
+    cleanup: { ok: true, ports: [network.serverPort, network.daemonPort, network.webappPort], rootRemoved: true },
     secretScan: { ok: true },
   })
   assertSecretsAbsent(report, secrets)

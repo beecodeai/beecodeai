@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { rpc, runCommand, serverRoot } from './environment.mjs'
+import { runCommand, serverRoot } from './environment.mjs'
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const unique = (prefix) => `${prefix}-${process.pid}-${Date.now().toString(36)}`
@@ -64,6 +64,7 @@ async function prepareGitOrigin(env, prefix) {
 }
 
 async function createPreparedTask(env, { repoId, agentId, title }) {
+  const { rpc } = env
   const task = (await rpc('task/create', { repoId, title })).body
   await rpc('task/updateAgents', { id: task.id, changes: [{ action: 'assign_agent', agentId }] })
   const session = await waitFor(`${title} session preparation`, async () => {
@@ -83,6 +84,7 @@ async function createPreparedTask(env, { repoId, agentId, title }) {
 }
 
 export async function scenario6(env) {
+  const { rpc, serverUrl } = env
   const started = Date.now()
   const prefix = unique('st6-cleaner')
   const origin = await prepareGitOrigin(env, prefix)
@@ -97,14 +99,14 @@ export async function scenario6(env) {
   const targetForm = new FormData()
   targetForm.set('taskId', target.task.id)
   targetForm.set('file', new File([targetBytes], 'cleaner-target.txt', { type: 'text/plain' }))
-  const targetAttachment = await (await fetch('http://127.0.0.1:9630/api/attachment/upload', { method: 'POST', body: targetForm })).json()
+  const targetAttachment = await (await fetch(`${serverUrl}/api/attachment/upload`, { method: 'POST', body: targetForm })).json()
   const targetRef = String(targetAttachment.attachmentRef).replace(/^attachment:\/\//, '')
   const targetPath = join(env.root, 'attachments', targetRef)
 
   const keepForm = new FormData()
   keepForm.set('taskId', preserved.task.id)
   keepForm.set('file', new File([Buffer.from('keep')], 'keep.txt', { type: 'text/plain' }))
-  const keepAttachment = await (await fetch('http://127.0.0.1:9630/api/attachment/upload', { method: 'POST', body: keepForm })).json()
+  const keepAttachment = await (await fetch(`${serverUrl}/api/attachment/upload`, { method: 'POST', body: keepForm })).json()
   const keepPath = join(env.root, 'attachments', String(keepAttachment.attachmentRef).replace(/^attachment:\/\//, ''))
 
   const orphanDir = join(env.root, 'attachments', 'orphan')
