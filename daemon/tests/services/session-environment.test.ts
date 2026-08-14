@@ -26,11 +26,15 @@ describe('buildSessionEnvironment', () => {
       PORT: '9689',
     }
 
-    const result = buildSessionEnvironment(loginEnv, { wrappersDir })
+    const result = buildSessionEnvironment(loginEnv, {
+      wrappersDir,
+      nodeExecutable: '/managed/node',
+    })
 
     expect(result).toEqual({
       ...loginEnv,
       PATH: [wrappersDir, BIN_DIR, '/custom/bin', '/usr/bin'].join(delimiter),
+      NODE: '/managed/node',
     })
   })
 })

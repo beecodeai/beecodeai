@@ -3,6 +3,7 @@ import { BIN_DIR } from './exec-utils'
 
 export interface SessionEnvironmentContext {
   wrappersDir: string
+  nodeExecutable: string
 }
 
 export function buildSessionEnvironment(
@@ -18,6 +19,7 @@ export function buildSessionEnvironment(
     (entry) => entry && entry !== wrappersDir && entry !== BIN_DIR,
   )
   env.PATH = [wrappersDir, BIN_DIR, ...loginPath].join(delimiter)
+  env.NODE = context.nodeExecutable
   return env
 }
 
