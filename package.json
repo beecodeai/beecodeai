@@ -6,6 +6,7 @@
   },
   "scripts": {
     "acceptance:local": "node scripts/local-acceptance.mjs",
-    "test:acceptance:local": "node --test scripts/local-acceptance.test.mjs"
+    "test:acceptance:local": "node --test scripts/local-acceptance.test.mjs",
+    "test:acceptance:local:concurrent": "node --test scripts/local-acceptance.concurrent.test.mjs"
   }
 }

@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict'
+import { stat } from 'node:fs/promises'
+import { test } from 'node:test'
+import {
+  assertDaemonStatus,
+  assertPortAvailable,
+  buildProducts,
+  startLocalAcceptanceEnvironment,
+} from './local-acceptance.mjs'
+
+const defaultOptions = {
+  keepData: false,
+  host: '127.0.0.1',
+  serverPort: undefined,
+  daemonPort: undefined,
+  webappPort: undefined,
+}
+
+test('two complete local acceptance environments run concurrently without sharing ports', async () => {
+  await buildProducts()
+  const environments = []
+  try {
+    const [first, second] = await Promise.all(
+      [defaultOptions, defaultOptions].map((options) =>
+        startLocalAcceptanceEnvironment(options, { build: false }).then((environment) => {
+          environments.push(environment)
+          return environment
+        }),
+      ),
+    )
+    const ports = [
+      first.network.serverPort,
+      first.network.daemonPort,
+      first.network.webappPort,
+      second.network.serverPort,
+      second.network.daemonPort,
+      second.network.webappPort,
+    ]
+    assert.equal(new Set(ports).size, 6)
+    assert.notEqual(first.computerId, second.computerId)
+
+    for (const environment of [first, second]) {
+      const daemonStatusUrl = `${environment.network.daemonUrl}/api/status`
+      const response = await fetch(daemonStatusUrl)
+      assert.equal(response.status, 200)
+      assert.equal(Number(new URL(response.url).port), environment.network.daemonPort)
+      assertDaemonStatus(await response.json())
+    }
+  } finally {
+    await Promise.all(environments.map((environment) => environment.cleanup()))
+  }
+
+  assert.equal(environments.length, 2)
+  for (const environment of environments) {
+    await assert.rejects(stat(environment.root), { code: 'ENOENT' })
+    await Promise.all(
+      [
+        environment.network.serverPort,
+        environment.network.daemonPort,
+        environment.network.webappPort,
+      ].map(assertPortAvailable),
+    )
+  }
+})
