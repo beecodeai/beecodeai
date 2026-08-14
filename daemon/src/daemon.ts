@@ -158,7 +158,7 @@ export class Daemon {
       },
     })
     const computerControl = new ComputerControl({
-      configPath: resolved.computerConfigPath ?? join(getBeecodeaiDir(), 'computer.json'),
+      configPath: resolved.computerConfigPath ?? join(getBeecodeaiDir(), 'daemon-config.json'),
       stopRuntimes: (reason) => stopCoordinator.drain(reason),
       onRegistered: () => {
         for (const sessionId of sessionManager.listRuntimeSessionIds()) {

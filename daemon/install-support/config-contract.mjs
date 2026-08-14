@@ -1,0 +1,180 @@
+import { randomUUID } from 'node:crypto'
+import { chmod, chown, lstat, mkdir, open, readFile, rename, unlink } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+
+const FIELD_NAMES = new Set(['computerId', 'serverUrl'])
+
+function fail(message) {
+  throw new Error(message)
+}
+
+export function parseComputerConfig(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    fail('config must be an object')
+  }
+  for (const key of Object.keys(value)) {
+    if (!FIELD_NAMES.has(key)) fail(`unknown field: ${key}`)
+  }
+  if (Object.keys(value).length !== FIELD_NAMES.size)
+    fail('config requires computerId and serverUrl')
+  const computerId = value.computerId
+  if (
+    typeof computerId !== 'string' ||
+    computerId.length < 1 ||
+    computerId.length > 256 ||
+    computerId.trim().length === 0
+  ) {
+    fail('computerId must be a non-blank string of at most 256 characters')
+  }
+  if (typeof value.serverUrl !== 'string') fail('serverUrl must be an HTTP(S) origin URL')
+  let url
+  try {
+    url = new URL(value.serverUrl)
+  } catch {
+    fail('serverUrl must be an HTTP(S) origin URL')
+  }
+  if (
+    !['http:', 'https:'].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    url.pathname !== '/'
+  ) {
+    fail('serverUrl must be an HTTP(S) origin URL')
+  }
+  return { computerId, serverUrl: url.origin }
+}
+
+export function parseComputerConfigText(text) {
+  let value
+  try {
+    value = JSON.parse(text)
+  } catch (error) {
+    fail(`invalid JSON: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  return parseComputerConfig(value)
+}
+
+export async function assertInstallPreflight({ path, expected, uid, gid }) {
+  const canonicalExpected = parseComputerConfig(expected)
+  let metadata
+  try {
+    metadata = await lstat(path)
+  } catch (error) {
+    if (error && typeof error === 'object' && error.code === 'ENOENT') {
+      return { existing: false, config: null }
+    }
+    throw error
+  }
+  if (metadata.isSymbolicLink()) fail('existing config must not be a symbolic link')
+  if (!metadata.isFile()) fail('existing config is not a regular file')
+  if ((metadata.mode & 0o777) !== 0o600) fail('existing config must have mode 0600')
+  if (metadata.uid !== uid || metadata.gid !== gid)
+    fail('existing config owner does not match target user')
+  let config
+  try {
+    config = parseComputerConfigText(await readFile(path, 'utf8'))
+  } catch (error) {
+    fail(`invalid existing config: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  if (
+    config.computerId !== canonicalExpected.computerId ||
+    config.serverUrl !== canonicalExpected.serverUrl
+  ) {
+    fail('existing config identity conflict')
+  }
+  return { existing: true, config }
+}
+
+async function ensureOwnedDataRoot(rootPath, uid, gid) {
+  let metadata
+  try {
+    metadata = await lstat(rootPath)
+  } catch (error) {
+    if (!error || typeof error !== 'object' || error.code !== 'ENOENT') throw error
+    await mkdir(rootPath, { recursive: true })
+    metadata = await lstat(rootPath)
+  }
+  if (metadata.isSymbolicLink()) fail('data root must not be a symbolic link')
+  if (!metadata.isDirectory()) fail('data root must be a directory')
+  if (uid !== undefined || gid !== undefined) {
+    if (!Number.isInteger(uid) || !Number.isInteger(gid)) fail('uid and gid must be integers')
+    await chown(rootPath, uid, gid)
+  }
+}
+
+async function assertExpectedSnapshot(path, expectedSnapshot, uid, gid) {
+  if (!expectedSnapshot) return
+  if (!expectedSnapshot.existing) {
+    try {
+      await lstat(path)
+    } catch (error) {
+      if (error && typeof error === 'object' && error.code === 'ENOENT') return
+      throw error
+    }
+    fail('configuration changed during install')
+  }
+  if (!expectedSnapshot.config) fail('invalid expected config snapshot')
+  try {
+    await assertInstallPreflight({ path, expected: expectedSnapshot.config, uid, gid })
+  } catch (error) {
+    throw new Error(
+      `configuration changed during install: ${error instanceof Error ? error.message : String(error)}`,
+    )
+  }
+}
+
+export async function prepareComputerConfigWrite(path, value, options = {}) {
+  const { uid, gid, dataRoot, expectedSnapshot } = options
+  const config = parseComputerConfig(value)
+  const directoryPath = dirname(path)
+  const rootPath = dataRoot ?? directoryPath
+  if (rootPath !== directoryPath) fail('dataRoot must be the config parent directory')
+  await ensureOwnedDataRoot(rootPath, uid, gid)
+  const tempPath = join(directoryPath, `.daemon-config.${randomUUID()}.tmp`)
+  let file
+  try {
+    file = await open(tempPath, 'wx', 0o600)
+    await file.writeFile(`${JSON.stringify(config)}\n`, 'utf8')
+    await file.sync()
+    await file.close()
+    file = undefined
+    if (uid !== undefined || gid !== undefined) await chown(tempPath, uid, gid)
+    await chmod(tempPath, 0o600)
+  } catch (error) {
+    await file?.close().catch(() => undefined)
+    await unlink(tempPath).catch(() => undefined)
+    throw error
+  }
+  let settled = false
+  return {
+    async commit() {
+      if (settled) fail('prepared config write is already settled')
+      settled = true
+      try {
+        await assertExpectedSnapshot(path, expectedSnapshot, uid, gid)
+        await rename(tempPath, path)
+        const directory = await open(directoryPath, 'r')
+        try {
+          await directory.sync()
+        } finally {
+          await directory.close()
+        }
+      } catch (error) {
+        await unlink(tempPath).catch(() => undefined)
+        throw error
+      }
+    },
+    async abort() {
+      if (settled) return
+      settled = true
+      await unlink(tempPath).catch(() => undefined)
+    },
+  }
+}
+
+export async function writeComputerConfigAtomic(path, value, options = {}) {
+  const prepared = await prepareComputerConfigWrite(path, value, options)
+  await prepared.commit()
+}

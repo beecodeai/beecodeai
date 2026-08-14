@@ -19,14 +19,12 @@ describe('computer config CLI primitive', () => {
     await setComputerConfig({
       computerId: 'c1',
       serverUrl: 'https://server.example.com',
-      listenPort: 9690,
     })
     expect(await getComputerConfigData()).toEqual({
       valid: true,
       config: {
         computerId: 'c1',
         serverUrl: 'https://server.example.com',
-        listenPort: 9690,
       },
     })
   })
@@ -39,11 +37,8 @@ describe('computer config CLI primitive', () => {
     await setComputerConfig({
       computerId: 'c1',
       serverUrl: 'https://server.example.com',
-      listenPort: 9690,
     })
-    await expect(
-      setComputerConfig({ computerId: 'c2', serverUrl: 'server', listenPort: 9690 }),
-    ).rejects.toThrow()
+    await expect(setComputerConfig({ computerId: 'c2', serverUrl: 'server' })).rejects.toThrow()
     expect(await getComputerConfigData()).toMatchObject({
       valid: true,
       config: { computerId: 'c1' },

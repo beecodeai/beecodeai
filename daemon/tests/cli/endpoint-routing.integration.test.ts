@@ -1041,11 +1041,6 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
   })
 
   it.each([
-    [
-      'daemon install',
-      ['daemon', 'install', '--port', '19628'],
-      'sudo:tee /etc/systemd/system/beecodeai-daemon-v6.service',
-    ],
     ['daemon uninstall', ['daemon', 'uninstall'], 'sudo:systemctl stop beecodeai-daemon'],
     ['daemon start', ['daemon', 'start'], 'sudo:systemctl start beecodeai-daemon'],
     ['daemon stop', ['daemon', 'stop'], 'sudo:systemctl stop beecodeai-daemon'],
@@ -1099,18 +1094,15 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
         'computer-route-test',
         '--server-url',
         'https://center.test',
-        '--listen-port',
-        '19628',
       ],
       true,
       { env: { BEECODEAI_DIR: dataDir } },
     )
 
     expect(result.status).toBe(0)
-    expect(JSON.parse(readFileSync(join(dataDir, 'computer.json'), 'utf8'))).toMatchObject({
+    expect(JSON.parse(readFileSync(join(dataDir, 'daemon-config.json'), 'utf8'))).toMatchObject({
       computerId: 'computer-route-test',
       serverUrl: 'https://center.test',
-      listenPort: 19628,
     })
     expect(server.requests).toEqual([])
     expect(daemon.requests).toEqual([])

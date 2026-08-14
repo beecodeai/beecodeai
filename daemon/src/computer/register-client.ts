@@ -11,6 +11,7 @@ const errorSchema = z
 
 export async function registerComputer(
   config: ComputerConfig,
+  listenPort: number,
   signal?: AbortSignal,
   timeoutMs = 10_000,
 ): Promise<RegisterResult> {
@@ -25,7 +26,7 @@ export async function registerComputer(
       headers: { 'content-type': 'application/json', 'x-request-id': crypto.randomUUID() },
       body: JSON.stringify({
         computerId: config.computerId,
-        listenPort: config.listenPort,
+        listenPort,
       }),
     })
   } catch (error) {

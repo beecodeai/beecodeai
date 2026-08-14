@@ -8,7 +8,6 @@ const configuration = z
     valid: z.boolean(),
     computerId: z.string().nullable(),
     serverUrl: z.string().nullable(),
-    listenPort: z.number().nullable(),
     issues: z.array(z.string()),
   })
   .strict()
@@ -40,7 +39,7 @@ describe('computer control public status', () => {
       {
         generation: 2,
         valid: true,
-        config: { computerId: ' c ', serverUrl: 'https://s.test', listenPort: 9 },
+        config: { computerId: ' c ', serverUrl: 'https://s.test' },
       },
       {
         state: 'registered',
@@ -59,7 +58,6 @@ describe('computer control public status', () => {
       valid: true,
       computerId: ' c ',
       serverUrl: 'https://s.test',
-      listenPort: 9,
       issues: [],
     })
   })
@@ -83,7 +81,6 @@ describe('computer control public status', () => {
       valid: false,
       computerId: null,
       serverUrl: null,
-      listenPort: null,
       issues: ['watch died'],
     })
     expect(JSON.stringify(value)).not.toMatch(/version|capability|heartbeat|inventory/)

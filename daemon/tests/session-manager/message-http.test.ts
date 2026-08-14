@@ -127,7 +127,6 @@ async function startProductionComposition(serverResponse: () => Response) {
     getComputerConfig: () => ({
       computerId: 'c1',
       serverUrl: 'https://server.example',
-      listenPort: 9628,
     }),
     materialize: vi.fn(),
     rollback: vi.fn(),
