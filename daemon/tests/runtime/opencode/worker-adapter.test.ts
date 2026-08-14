@@ -55,8 +55,8 @@ const config: WorkerStartConfig = {
   wrappersDir: '/session/wrappers',
   opencodeConfigDir: '/configs/daemon-session',
   runtimeEnv: {},
+  modelProviderId: 'provider-a',
   providerEnv: {
-    OPENCODE_PROVIDER_ID: 'provider-a',
     OPENAI_API_KEY: 'key-a',
     OPENAI_BASE_URL: 'https://provider-a.example/v1',
     OPENAI_MODEL: 'model-a',
@@ -85,6 +85,13 @@ describe('createOpenCodeWorkerSession', () => {
         }
       },
     )
+  })
+
+  it('fails before startup when bootstrap modelProviderId is missing', async () => {
+    await expect(
+      createOpenCodeWorkerSession({ ...config, modelProviderId: undefined }),
+    ).rejects.toThrow('OpenCode Worker start config is missing modelProviderId')
+    expect(mockCreateServer).not.toHaveBeenCalled()
   })
 
   it('creates all V2 ownership only in the Worker after start', async () => {

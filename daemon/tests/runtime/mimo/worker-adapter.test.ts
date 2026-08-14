@@ -41,8 +41,8 @@ const config: WorkerStartConfig = {
   workdir: '/workspace/a',
   messageStorePath: '/messages/a.sqlite',
   runtimeEnv: {},
+  modelProviderId: 'provider-a',
   providerEnv: {
-    OPENCODE_PROVIDER_ID: 'provider-a',
     OPENAI_API_KEY: 'key-a',
     OPENAI_BASE_URL: 'https://provider-a.example/v1',
     OPENAI_MODEL: 'model-a',
@@ -75,6 +75,13 @@ describe('createMimoWorkerSession', () => {
         }
       },
     )
+  })
+
+  it('fails before startup when bootstrap modelProviderId is missing', async () => {
+    await expect(
+      createMimoWorkerSession({ ...config, modelProviderId: undefined }),
+    ).rejects.toThrow('MiMo Worker start config is missing modelProviderId')
+    expect(mockCreateServer).not.toHaveBeenCalled()
   })
 
   it('starts mimo serve inside the Worker and returns the real created V1 session ID', async () => {

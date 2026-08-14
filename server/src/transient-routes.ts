@@ -13,6 +13,7 @@ import { DaemonClientError } from './daemon-client.js'
 import { selfTestModelProvider } from './model-provider-self-test.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import {
+  agentSelfTestResponse,
   contextUsageResponse,
   gitStatusResponse,
   interruptResponse,
@@ -149,7 +150,7 @@ const providerSelfTest: RpcHandler = async (_ctx, raw) => {
 const agentSelfTest: RpcHandler = async (ctx, raw) => {
   const p = parse(strict({ agentId: z.string().min(1) }), raw)
   if (!getRow(sql(ctx), 'agents', p.agentId)) objectNotFound('agent', p.agentId)
-  return runAgentSelfTest(ctx, p.agentId)
+  return agentSelfTestResponse.parse(await runAgentSelfTest(ctx, p.agentId))
 }
 export function registerTransientRoutes(register: Register) {
   for (const [method, handler] of Object.entries({

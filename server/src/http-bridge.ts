@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Hono } from 'hono'
+import { emitRequestFact } from './request-fact.js'
 export const MAX_BODY_BYTES = 10 * 1024 * 1024
 function writeError(
   res: ServerResponse,
@@ -48,6 +49,14 @@ export function toNodeHandler(
           body: chunks.length ? Buffer.concat(chunks) : null,
         }),
       )
+      emitRequestFact({
+        endpointRole: 'server',
+        requestId,
+        method: req.method ?? 'GET',
+        path: url.pathname,
+        status: response.status,
+        at: Date.now(),
+      })
       const responseHeaders: Record<string, string> = {}
       response.headers.forEach((value, key) => {
         responseHeaders[key] = value

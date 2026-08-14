@@ -16,7 +16,11 @@ vi.mock('@anthropic-ai/claude-agent-sdk', async (importOriginal) => {
   }
 })
 
-import { buildAgentSdkOptions, resolveStaleEnvOverrides } from '../../../src/runtime/claude/options'
+import {
+  buildAgentSdkOptions,
+  CLAUDE_API_KEY_HELPER_ENV,
+  resolveStaleEnvOverrides,
+} from '../../../src/runtime/claude/options'
 
 // ─── resolveStaleEnvOverrides 单元测试 ────────────────────────────
 
@@ -192,6 +196,20 @@ describe('buildAgentSdkOptions stale settings.json env cleanup', () => {
     }
   })
 
+  function buildTestOptions(overrides: Record<string, unknown>) {
+    return buildAgentSdkOptions(
+      '/tmp/workdir',
+      false,
+      undefined,
+      overrides,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { PATH: '/usr/bin', HOME: tempHome },
+    )
+  }
+
   it('overrides stale ANTHROPIC_MODEL to "" when provider does not define it', async () => {
     writeFileSync(
       settingsPath,
@@ -204,7 +222,7 @@ describe('buildAgentSdkOptions stale settings.json env cleanup', () => {
       }),
     )
 
-    const opts = await buildAgentSdkOptions('/tmp/workdir', false, undefined, {
+    const opts = await buildTestOptions({
       env: {
         ANTHROPIC_AUTH_TOKEN: 'new-token',
         ANTHROPIC_BASE_URL: 'https://api.example.com',
@@ -214,7 +232,8 @@ describe('buildAgentSdkOptions stale settings.json env cleanup', () => {
     const settings = opts.settings as Record<string, unknown>
     const env = settings.env as Record<string, string>
 
-    expect(env.ANTHROPIC_AUTH_TOKEN).toBe('new-token')
+    expect(env.ANTHROPIC_AUTH_TOKEN).toBe('')
+    expect(opts.env![CLAUDE_API_KEY_HELPER_ENV]).toBe('new-token')
     expect(env.ANTHROPIC_BASE_URL).toBe('https://api.example.com')
     expect(env.ANTHROPIC_MODEL).toBe('')
     expect(env.ANTHROPIC_DEFAULT_HAIKU_MODEL).toBe('')
@@ -231,7 +250,7 @@ describe('buildAgentSdkOptions stale settings.json env cleanup', () => {
       }),
     )
 
-    const opts = await buildAgentSdkOptions('/tmp/workdir', false, undefined, {
+    const opts = await buildTestOptions({
       env: {
         ANTHROPIC_AUTH_TOKEN: 'glm-token',
         ANTHROPIC_BASE_URL: 'https://open.bigmodel.cn/api/anthropic',
@@ -250,7 +269,7 @@ describe('buildAgentSdkOptions stale settings.json env cleanup', () => {
   it('does not override anything when settings.json has no env block', async () => {
     writeFileSync(settingsPath, JSON.stringify({ permissions: { allow: ['Bash(*)'] } }))
 
-    const opts = await buildAgentSdkOptions('/tmp/workdir', false, undefined, {
+    const opts = await buildTestOptions({
       env: {
         ANTHROPIC_AUTH_TOKEN: 'token',
         ANTHROPIC_BASE_URL: 'https://example.com',
@@ -260,8 +279,11 @@ describe('buildAgentSdkOptions stale settings.json env cleanup', () => {
     const settings = opts.settings as Record<string, unknown>
     const env = settings.env as Record<string, string>
 
-    expect(env.ANTHROPIC_AUTH_TOKEN).toBe('token')
+    expect(env.ANTHROPIC_AUTH_TOKEN).toBe('')
+    expect(opts.env![CLAUDE_API_KEY_HELPER_ENV]).toBe('token')
     expect(env.ANTHROPIC_BASE_URL).toBe('https://example.com')
-    expect(Object.keys(env)).toHaveLength(2)
+    expect(Object.keys(env)).toEqual(
+      expect.arrayContaining(['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY']),
+    )
   })
 })

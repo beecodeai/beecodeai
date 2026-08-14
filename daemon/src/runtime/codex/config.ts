@@ -59,7 +59,7 @@ export function buildCodexArgs({
   modelContextWindow?: number
   modelAutoCompactTokenLimit?: number
 }): string[] {
-  const provider = `modelProviders.${appServerProviderId}`
+  const provider = `model_providers.${appServerProviderId}`
   const args = [
     'app-server',
     '--listen',
@@ -71,7 +71,7 @@ export function buildCodexArgs({
     '--config',
     `${provider}.env_key=${tomlString('CODEX_API_KEY')}`,
     '--config',
-    `modelProvider=${tomlString(appServerProviderId)}`,
+    `model_provider=${tomlString(appServerProviderId)}`,
     '--config',
     `web_search=${tomlString('disabled')}`,
   ]

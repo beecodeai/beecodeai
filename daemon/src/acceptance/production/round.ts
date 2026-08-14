@@ -1,0 +1,310 @@
+import type { ChildProcess } from 'node:child_process'
+import { access, chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import type { RequestFact } from '../../request-fact'
+import { reserveLoopbackPort, startManagedProcess, stopManagedProcess } from './process'
+import { waitForServerReady } from './readiness'
+
+const repositoryRoot = fileURLToPath(new URL('../../../../', import.meta.url))
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+export interface Isolation {
+  root: string
+  serverDb: string
+  daemonRoot: string
+}
+interface ProcessHandle {
+  pid?: number
+}
+interface RoundDependencies {
+  createIsolation: (round: number) => Promise<Isolation>
+  startServer: (
+    isolation: Isolation,
+    serverPort: number,
+    onRequestFact: (fact: RequestFact) => void,
+  ) => ProcessHandle
+  waitServer: (serverUrl: string) => Promise<unknown>
+  createComputer: (serverUrl: string, round: number) => Promise<string>
+  writeDaemonConfig: (isolation: Isolation, serverUrl: string, computerId: string) => Promise<void>
+  startDaemon: (isolation: Isolation, onRequestFact: (fact: RequestFact) => void) => ProcessHandle
+  waitDaemon: (computerId: string) => Promise<void>
+  waitRegistered: (serverUrl: string, computerId: string) => Promise<void>
+  stopProcess: (process: ProcessHandle) => Promise<void>
+  removeIsolation: (isolation: Isolation) => Promise<void>
+  reserveServerPort: () => Promise<number>
+}
+
+function childEnvironment(extra: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const env = { ...process.env, ...extra }
+  delete env.ACCEPTANCE_ANTHROPIC_API_KEY
+  delete env.ACCEPTANCE_OPENAI_API_KEY
+  delete env.ACCEPTANCE_OPENAI_RESPONSE_API_KEY
+  return env
+}
+
+async function createIsolation(round: number): Promise<Isolation> {
+  const root = await mkdtemp(join(tmpdir(), `beecodeai-production-round-${round}-`))
+  await chmod(root, 0o700)
+  const daemonRoot = join(root, 'daemon')
+  await mkdir(daemonRoot, { mode: 0o700 })
+  await mkdir(join(root, 'home'), { mode: 0o700 })
+  return { root, serverDb: join(root, 'server.db'), daemonRoot }
+}
+
+function startServer(
+  isolation: Isolation,
+  serverPort: number,
+  onRequestFact: (fact: RequestFact) => void,
+): ChildProcess {
+  const serverUrl = `http://127.0.0.1:${serverPort}`
+  return startManagedProcess(process.execPath, [join(repositoryRoot, 'server/dist/index.js')], {
+    cwd: join(repositoryRoot, 'server'),
+    env: childEnvironment({
+      BEECODEAI_SERVER_ENV: 'acceptance',
+      BEECODEAI_SERVER_HOST: '127.0.0.1',
+      BEECODEAI_SERVER_PORT: String(serverPort),
+      BEECODEAI_SERVER_PUBLIC_URL: serverUrl,
+      BEECODEAI_SERVER_DB_PATH: isolation.serverDb,
+      BEECODEAI_SERVER_ATTACHMENT_DIR: join(isolation.root, 'attachments'),
+    }),
+    onRequestFact,
+  })
+}
+
+export async function serverRpc(
+  serverUrl: string,
+  method: string,
+  params: unknown,
+): Promise<Record<string, unknown>> {
+  const response = await fetch(`${serverUrl}/api/${method}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(params),
+  })
+  const body = (await response.json()) as Record<string, unknown>
+  if (!response.ok) {
+    const code = body.code
+    const message = body.message
+    const canonical =
+      typeof code === 'string' &&
+      /^[A-Za-z][A-Za-z0-9]*$/.test(code) &&
+      code.length <= 64 &&
+      typeof message === 'string' &&
+      message.length > 0 &&
+      message.length <= 256 &&
+      [...message].every((character) => {
+        const codePoint = character.codePointAt(0) ?? 0
+        return codePoint >= 32 && codePoint !== 127
+      })
+    throw new Error(
+      canonical
+        ? `${method} failed with ${response.status}: ${code}: ${message}`
+        : `${method} failed with ${response.status}`,
+    )
+  }
+  return body
+}
+
+async function createComputer(serverUrl: string, round: number): Promise<string> {
+  const body = await serverRpc(serverUrl, 'computer/create', {
+    displayName: `Production acceptance round ${round}`,
+  })
+  if (typeof body.computerId !== 'string' || !body.computerId) {
+    throw new Error('computer/create returned an invalid computerId')
+  }
+  return body.computerId
+}
+
+async function writeDaemonConfig(
+  isolation: Isolation,
+  serverUrl: string,
+  computerId: string,
+): Promise<void> {
+  await writeFile(
+    join(isolation.daemonRoot, 'daemon-config.json'),
+    `${JSON.stringify({ computerId, serverUrl })}\n`,
+    { mode: 0o600, flag: 'wx' },
+  )
+}
+
+function startDaemon(
+  isolation: Isolation,
+  onRequestFact: (fact: RequestFact) => void,
+): ChildProcess {
+  return startManagedProcess(process.execPath, [join(repositoryRoot, 'daemon/dist/index.js')], {
+    cwd: join(repositoryRoot, 'daemon'),
+    env: childEnvironment({
+      BEECODEAI_ENV: 'v6',
+      BEECODEAI_DIR: isolation.daemonRoot,
+      HOME: join(isolation.root, 'home'),
+      HOST: '127.0.0.1',
+    }),
+    onRequestFact,
+  })
+}
+
+async function waitForRpc(
+  operation: () => Promise<boolean>,
+  description: string,
+  deadlineMs = 30_000,
+): Promise<void> {
+  const deadline = Date.now() + deadlineMs
+  let lastError = new Error(`${description} not ready`)
+  do {
+    try {
+      if (await operation()) return
+    } catch (error) {
+      lastError = error instanceof Error ? error : new Error(String(error))
+    }
+    await sleep(100)
+  } while (Date.now() < deadline)
+  throw new Error(`${description} deadline exceeded: ${lastError.message}`)
+}
+
+async function waitDaemon(computerId: string): Promise<void> {
+  await waitForRpc(async () => {
+    const response = await fetch('http://127.0.0.1:9690/api/daemon/computer/health', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ computerId }),
+    })
+    if (!response.ok) return false
+    const body = (await response.json()) as Record<string, unknown>
+    return (
+      Object.keys(body).sort().join(',') === 'computerId,ok' &&
+      body.ok === true &&
+      body.computerId === computerId
+    )
+  }, 'Daemon health')
+}
+
+async function waitRegistered(serverUrl: string, computerId: string): Promise<void> {
+  await waitForRpc(async () => {
+    const body = await serverRpc(serverUrl, 'computer/status', { computerId })
+    return body.ok === true && body.computerId === computerId
+  }, 'Server registered Computer')
+}
+
+async function removeIsolation(isolation: Isolation): Promise<void> {
+  await rm(isolation.root, { recursive: true, force: true })
+  try {
+    await access(isolation.root)
+    throw new Error(`Acceptance isolation still exists: ${isolation.root}`)
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('Acceptance isolation')) throw error
+  }
+}
+
+const defaults: RoundDependencies = {
+  createIsolation,
+  startServer,
+  waitServer: (serverUrl) => waitForServerReady(serverUrl),
+  createComputer,
+  writeDaemonConfig,
+  startDaemon,
+  waitDaemon,
+  waitRegistered,
+  stopProcess: (child) => stopManagedProcess(child as ChildProcess, 10_000),
+  removeIsolation,
+  reserveServerPort: reserveLoopbackPort,
+}
+
+export interface ProductionRoundEvidence {
+  round: number
+  computerId: string
+  serverDb: string
+  daemonRoot: string
+  cleanupConfirmed: boolean
+  cleanupIssues: string[]
+}
+
+export class ProductionRoundFailure extends Error {
+  readonly evidence: ProductionRoundEvidence
+
+  constructor(message: string, evidence: ProductionRoundEvidence, options?: ErrorOptions) {
+    super(message, options)
+    this.name = 'ProductionRoundFailure'
+    this.evidence = evidence
+  }
+}
+
+export async function runProductionRound<T>(
+  round: number,
+  operation: (context: {
+    serverUrl: string
+    computerId: string
+    isolation: Isolation
+    requestFacts: RequestFact[]
+  }) => Promise<T>,
+  overrides: Partial<RoundDependencies> = {},
+): Promise<ProductionRoundEvidence & { cleanupConfirmed: true; operation: T }> {
+  const dependencies = { ...defaults, ...overrides }
+  const isolation = await dependencies.createIsolation(round)
+  let server: ProcessHandle | null = null
+  let daemon: ProcessHandle | null = null
+  let computerId = ''
+  let operationResult!: T
+  let primaryError: unknown
+  const requestFacts: RequestFact[] = []
+  const collectRequestFact = (fact: RequestFact) => requestFacts.push(fact)
+  try {
+    const serverPort = await dependencies.reserveServerPort()
+    const serverUrl = `http://127.0.0.1:${serverPort}`
+    server = dependencies.startServer(isolation, serverPort, collectRequestFact)
+    await dependencies.waitServer(serverUrl)
+    computerId = await dependencies.createComputer(serverUrl, round)
+    await dependencies.writeDaemonConfig(isolation, serverUrl, computerId)
+    daemon = dependencies.startDaemon(isolation, collectRequestFact)
+    await dependencies.waitDaemon(computerId)
+    await dependencies.waitRegistered(serverUrl, computerId)
+    operationResult = await operation({ serverUrl, computerId, isolation, requestFacts })
+  } catch (error) {
+    primaryError = error
+  }
+
+  const cleanupIssues: string[] = []
+  if (daemon) {
+    try {
+      await dependencies.stopProcess(daemon)
+    } catch {
+      cleanupIssues.push('Daemon cleanup failed')
+    }
+  }
+  if (server) {
+    try {
+      await dependencies.stopProcess(server)
+    } catch {
+      cleanupIssues.push('Server cleanup failed')
+    }
+  }
+  try {
+    await dependencies.removeIsolation(isolation)
+  } catch {
+    cleanupIssues.push('Isolation cleanup failed')
+  }
+  const evidence: ProductionRoundEvidence = {
+    round,
+    computerId,
+    serverDb: isolation.serverDb,
+    daemonRoot: isolation.daemonRoot,
+    cleanupConfirmed: cleanupIssues.length === 0,
+    cleanupIssues,
+  }
+  if (primaryError !== undefined) {
+    throw new ProductionRoundFailure(
+      primaryError instanceof Error ? primaryError.message : String(primaryError),
+      evidence,
+      { cause: primaryError },
+    )
+  }
+  if (cleanupIssues.length > 0) {
+    throw new ProductionRoundFailure('Production round cleanup failed', evidence)
+  }
+  return { ...evidence, cleanupConfirmed: true, operation: operationResult }
+}
+
+export function runReadinessRound(round: number, overrides: Partial<RoundDependencies> = {}) {
+  return runProductionRound(round, async () => undefined, overrides)
+}

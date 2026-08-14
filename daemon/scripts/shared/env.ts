@@ -11,7 +11,7 @@
  *   ACCEPTANCE_OPENAI_RESPONSE_*    — OpenAI Response API (Codex)
  *
  * API Key 必填，Base URL 和 Model 有默认值。
- * 与 daemon/tests/acceptance/seed.ts 的 getProviders() 保持默认值一致。
+ * 与 production acceptance provider profiles 的 getProviders() 保持默认值一致。
  */
 
 export interface ProviderEnv {

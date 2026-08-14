@@ -1,0 +1,80 @@
+import { fileURLToPath } from 'node:url'
+import { runArtifactPreflight } from './artifact-preflight'
+import { runMinimalGitTask } from './git-task'
+import type { ProductionAcceptanceOptions } from './options.js'
+import { ProductionRoundFailure, runProductionRound, serverRpc } from './round'
+import { loadAcceptanceProviderProfiles, runManagedRuntimeSelfTests } from './runtime-self-tests'
+import { createExecutionPlan } from './state'
+
+const repositoryRoot = fileURLToPath(new URL('../../../../', import.meta.url))
+
+export async function runProduction(
+  options: ProductionAcceptanceOptions,
+  sourceEvidence: { ok: boolean },
+  {
+    artifactPreflight = () => runArtifactPreflight(repositoryRoot),
+    runRounds,
+    runRound = runProductionRound,
+    writeReport = (report: unknown) => process.stderr.write(`${JSON.stringify(report)}\n`),
+  }: {
+    artifactPreflight?: () => Promise<{ ok: boolean; issues: unknown[] }>
+    runRounds?: (options: ProductionAcceptanceOptions) => Promise<number>
+    runRound?: typeof runProductionRound
+    writeReport?: (report: unknown) => void
+  } = {},
+): Promise<number> {
+  if (!sourceEvidence.ok) throw new Error('Compiled runner requires successful source preflight')
+  const artifactEvidence = await artifactPreflight()
+  writeReport({ phase: 'artifactPreflight', ...artifactEvidence })
+  if (!artifactEvidence.ok) return 2
+  const plan = createExecutionPlan(options)
+  writeReport({ status: 'rounds-starting', ...plan, phases: ['rounds'] })
+  if (runRounds) return runRounds(options)
+  const rounds = options.diagnosticOnly ? [1] : [1, 2]
+  const runtimeTypes = plan.runtimes.filter((runtimeType) => runtimeType !== null)
+  for (const round of rounds) {
+    try {
+      const evidence = await runRound(
+        round,
+        async ({ serverUrl, computerId, isolation, requestFacts }) => {
+          const profiles = await loadAcceptanceProviderProfiles(options.envFile)
+          const runtimeSelfTests = await runManagedRuntimeSelfTests({
+            serverUrl,
+            computerId,
+            runtimeTypes,
+            profiles,
+            rpc: serverRpc,
+          })
+          const gitTask = options.diagnosticOnly
+            ? null
+            : await runMinimalGitTask({
+                round,
+                serverUrl,
+                isolationRoot: isolation.root,
+                agentId: `acceptance-${runtimeTypes[0]}`,
+                requestFacts,
+                rpc: serverRpc,
+              })
+          return { runtimeSelfTests, gitTask }
+        },
+      )
+      writeReport({ phase: 'productionRound', ok: true, ...evidence })
+    } catch (error) {
+      if (error instanceof ProductionRoundFailure) {
+        writeReport({
+          phase: 'productionRound',
+          ok: false,
+          error: error.message,
+          ...error.evidence,
+        })
+        return 1
+      }
+      throw error
+    }
+  }
+  writeReport({
+    status: options.diagnosticOnly ? 'diagnostic-complete' : 'acceptance-complete',
+    diagnosticOnly: options.diagnosticOnly,
+  })
+  return 0
+}

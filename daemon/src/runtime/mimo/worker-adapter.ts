@@ -16,8 +16,8 @@ export async function createMimoWorkerSession(
 ): Promise<OpenCodeRuntimeSession> {
   const providerEnv = config.providerEnv
   if (!providerEnv) throw new Error('MiMo Worker start config is missing providerEnv')
-  const providerID = providerEnv.OPENCODE_PROVIDER_ID
-  if (!providerID) throw new Error('Missing OPENCODE_PROVIDER_ID in providerEnv')
+  const providerID = config.modelProviderId
+  if (!providerID) throw new Error('MiMo Worker start config is missing modelProviderId')
 
   const providerConfig = buildOpencodeProviderFromEnv(providerID, providerEnv)
   if (!providerConfig) throw new Error(`Failed to build provider config for "${providerID}"`)

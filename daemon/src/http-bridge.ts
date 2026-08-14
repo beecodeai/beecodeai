@@ -8,6 +8,7 @@
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Hono } from 'hono'
+import { emitRequestFact } from './request-fact'
 
 export const MAX_BODY_BYTES = 10 * 1024 * 1024
 
@@ -89,6 +90,14 @@ export function toNodeHandler(
         signal: abort.signal,
       })
       const response = await app.fetch(request)
+      emitRequestFact({
+        endpointRole: 'daemon',
+        requestId,
+        method,
+        path: url.pathname,
+        status: response.status,
+        at: Date.now(),
+      })
 
       const respHeaders: Record<string, string> = {}
       response.headers.forEach((v, k) => {

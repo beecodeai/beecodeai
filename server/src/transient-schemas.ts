@@ -262,3 +262,18 @@ export const resourceResponse = strict({
     }),
   ),
 })
+
+export const agentSelfTestResponse = strict({
+  ok: z.literal(true),
+  agentComment: z.string().min(1),
+  durationMs: z.number().positive(),
+  taskId: z.string().min(1),
+  sessionId: z.string().min(1),
+  commentObserved: z.literal(true),
+  turnCompleted: z.literal(true),
+  terminalClosed: z.literal(true),
+  statusAcked: z.literal(true),
+  relayDrained: z.literal(true),
+  daemonCleaned: z.literal(true),
+  hiddenRecordsDeleted: z.literal(true),
+})

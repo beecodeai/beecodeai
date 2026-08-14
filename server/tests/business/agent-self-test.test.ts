@@ -11,6 +11,12 @@ afterEach(() => {
   while (cleanups.length) cleanups.pop()?.()
 })
 
+function selfTestNonce(description: string): string {
+  const match = description.match(/--content ([0-9a-f-]{36})/)
+  if (!match) throw new Error('self-test description is missing the nonce command')
+  return match[1]
+}
+
 it('orchestrates nonce, completed turn, single stop, terminal, ACK, cleanup and hard-delete', async () => {
   const root = mkdtempSync(join(tmpdir(), 'agent-self-test-')),
     database = openDatabase(join(root, 'db.sqlite')),
@@ -69,11 +75,7 @@ it('orchestrates nonce, completed turn, single stop, terminal, ACK, cleanup and 
         .get(sessionId) as { taskId: string; description: string }
       db.prepare(
         "INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,payload) VALUES(?,'comment','a','agent',?,2,?)",
-      ).run(
-        task.taskId,
-        task.taskId,
-        JSON.stringify({ content: task.description.split('nonce：')[1] }),
-      )
+      ).run(task.taskId, task.taskId, JSON.stringify({ content: selfTestNonce(task.description) }))
       await sendFrame({
         type: 'session-event',
         event: {
@@ -103,7 +105,16 @@ it('orchestrates nonce, completed turn, single stop, terminal, ACK, cleanup and 
   expect(result.sessionId).toMatch(
     /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
   )
-  expect(result.ok).toBe(true)
+  expect(result).toMatchObject({
+    ok: true,
+    commentObserved: true,
+    turnCompleted: true,
+    terminalClosed: true,
+    statusAcked: true,
+    relayDrained: true,
+    daemonCleaned: true,
+    hiddenRecordsDeleted: true,
+  })
   expect(daemonClient.stop).toHaveBeenCalledTimes(1)
   expect(daemonClient.cleanup).toHaveBeenCalledTimes(1)
   expect(db.prepare('SELECT 1 FROM tasks WHERE id=?').get(result.taskId)).toBeUndefined()
@@ -165,11 +176,7 @@ it('preserves hidden records and lock when cleanup response is unknown', async (
         .get(sessionId) as { taskId: string; description: string }
       db.prepare(
         "INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,payload) VALUES(?,'comment','a','agent',?,2,?)",
-      ).run(
-        task.taskId,
-        task.taskId,
-        JSON.stringify({ content: task.description.split('nonce：')[1] }),
-      )
+      ).run(task.taskId, task.taskId, JSON.stringify({ content: selfTestNonce(task.description) }))
       await sendFrame({
         type: 'session-event',
         event: {

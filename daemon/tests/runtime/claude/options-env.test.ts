@@ -2,14 +2,33 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { buildAgentSdkOptions } from '../../../src/runtime/claude/options'
+import {
+  buildAgentSdkOptions,
+  CLAUDE_API_KEY_HELPER_ENV,
+} from '../../../src/runtime/claude/options'
+
+const MINIMAL_BASE_ENV = { PATH: '/usr/bin', HOME: '/tmp/claude-options-test' }
+
+function buildTestOptions(overrides?: Record<string, unknown>) {
+  return buildAgentSdkOptions(
+    '/tmp/workdir',
+    false,
+    undefined,
+    overrides,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    MINIMAL_BASE_ENV,
+  )
+}
 
 // ─── finalized session environment ────────────────────────────────
 
 describe('buildAgentSdkOptions finalized session environment', () => {
-  it('uses the process PATH without adding another owned prefix when no Worker env is supplied', async () => {
-    const opts = await buildAgentSdkOptions('/tmp/workdir', false)
-    expect(opts.env!.PATH).toBe(process.env.PATH)
+  it('uses the explicitly finalized PATH without adding another owned prefix', async () => {
+    const opts = await buildTestOptions()
+    expect(opts.env).toEqual(MINIMAL_BASE_ENV)
   })
 
   it('passes the Worker-finalized environment through without rebuilding PATH', async () => {
@@ -41,7 +60,7 @@ describe('buildAgentSdkOptions provider env routing', () => {
   // settings.env 属于 "flag settings" 层，优先级最高。
 
   it('routes user.env to settings.env so provider vars survive settings.json override', async () => {
-    const opts = await buildAgentSdkOptions('/tmp/workdir', false, undefined, {
+    const opts = await buildTestOptions({
       env: {
         ANTHROPIC_BASE_URL: 'https://api.example.com',
         ANTHROPIC_AUTH_TOKEN: 'sk-test-token',
@@ -52,17 +71,27 @@ describe('buildAgentSdkOptions provider env routing', () => {
     const settings = opts.settings as Record<string, unknown>
     const env = settings.env as Record<string, string>
     expect(env.ANTHROPIC_BASE_URL).toBe('https://api.example.com')
-    expect(env.ANTHROPIC_AUTH_TOKEN).toBe('sk-test-token')
+    expect(env.ANTHROPIC_AUTH_TOKEN).toBe('')
+    expect(env.ANTHROPIC_API_KEY).toBe('')
+    expect(opts.env![CLAUDE_API_KEY_HELPER_ENV]).toBe('sk-test-token')
+    expect(settings.apiKeyHelper).toMatch(/claude-api-key-helper\.mjs'$/)
     expect(env.ANTHROPIC_MODEL).toBe('glm-5')
     for (const key of Object.keys(env)) {
-      if (!['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_MODEL'].includes(key)) {
+      if (
+        ![
+          'ANTHROPIC_BASE_URL',
+          'ANTHROPIC_AUTH_TOKEN',
+          'ANTHROPIC_API_KEY',
+          'ANTHROPIC_MODEL',
+        ].includes(key)
+      ) {
         expect(env[key]).toBe('')
       }
     }
   })
 
   it('does NOT merge user.env into options.env (only process.env + daemon injection)', async () => {
-    const opts = await buildAgentSdkOptions('/tmp/workdir', false, undefined, {
+    const opts = await buildTestOptions({
       env: {
         PROVIDER_CUSTOM_VAR: 'should-not-be-in-options-env',
       },
@@ -74,12 +103,12 @@ describe('buildAgentSdkOptions provider env routing', () => {
     )
   })
 
-  it('options.env inherits the already-finalized process PATH', async () => {
-    const opts = await buildAgentSdkOptions('/tmp/workdir', false, undefined, {
+  it('options.env inherits the explicitly finalized PATH', async () => {
+    const opts = await buildTestOptions({
       env: { ANTHROPIC_MODEL: 'glm-5' },
     })
     expect(opts.env!.PATH).toBeTruthy()
-    expect(opts.env!.PATH).toBe(process.env.PATH)
+    expect(opts.env!.PATH).toBe(MINIMAL_BASE_ENV.PATH)
   })
 
   it('does not patch identity from adapter arguments', async () => {
@@ -98,12 +127,12 @@ describe('buildAgentSdkOptions provider env routing', () => {
   })
 
   it('omits settings when user.env is empty', async () => {
-    const opts = await buildAgentSdkOptions('/tmp/workdir', false)
+    const opts = await buildTestOptions()
     expect(opts.settings).toBeUndefined()
   })
 
   it('preserves user-provided settings fields alongside env', async () => {
-    const opts = await buildAgentSdkOptions('/tmp/workdir', false, undefined, {
+    const opts = await buildTestOptions({
       settings: { permissions: { allow: ['Bash(*)'] } },
       env: { ANTHROPIC_MODEL: 'glm-5' },
     })
@@ -111,4 +140,33 @@ describe('buildAgentSdkOptions provider env routing', () => {
     expect(settings.permissions).toEqual({ allow: ['Bash(*)'] })
     expect((settings.env as Record<string, string>).ANTHROPIC_MODEL).toBe('glm-5')
   })
+})
+
+it('rejects OpenAI-compatible provider config before it can reach argv or Anthropic auth', async () => {
+  await expect(
+    buildTestOptions({
+      env: {
+        OPENAI_BASE_URL: 'https://openai.example.test/v1',
+        OPENAI_API_KEY: 'openai-secret',
+        OPENAI_MODEL: 'openai-model',
+      },
+    }),
+  ).rejects.toThrow(/does not support OpenAI-compatible/)
+})
+
+it('rejects caller-controlled apiKeyHelper when provider credentials are present', async () => {
+  await expect(
+    buildTestOptions({
+      env: { ANTHROPIC_AUTH_TOKEN: 'secret' },
+      settings: { apiKeyHelper: '/untrusted/helper' },
+    }),
+  ).rejects.toThrow(/apiKeyHelper/)
+})
+
+it('rejects conflicting Anthropic authentication values', async () => {
+  await expect(
+    buildTestOptions({
+      env: { ANTHROPIC_AUTH_TOKEN: 'token-a', ANTHROPIC_API_KEY: 'token-b' },
+    }),
+  ).rejects.toThrow(/multiple authentication secrets/)
 })

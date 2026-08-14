@@ -295,7 +295,7 @@ function generateModelCatalog(
       : [
           {
             slug: model,
-            displayName: model,
+            display_name: model,
             description: `${model} (beecodeai)`,
             default_reasoning_level: 'high',
             supported_reasoning_levels: [
