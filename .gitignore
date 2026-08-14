@@ -22,3 +22,5 @@ tmp/
 # 运行时数据
 data/
 .codebuddy/
+
+/artifacts/p2-acceptance-*.json

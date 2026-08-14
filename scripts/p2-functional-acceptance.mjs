@@ -1,7 +1,16 @@
-import { readFile, stat } from 'node:fs/promises'
-import { isAbsolute } from 'node:path'
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { isAbsolute, join } from 'node:path'
+import { createServer } from 'node:net'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
+import { repositoryRoot, runCommand, setupWebapp, startEnvironment, webappUrl } from './p2-acceptance/environment.mjs'
+import { scenario1 } from './p2-acceptance/scenario-1.mjs'
+import { scenario3 } from './p2-acceptance/scenario-3.mjs'
+import { scenario5 } from './p2-acceptance/scenario-5.mjs'
+import { scenario6 } from './p2-acceptance/scenario-6.mjs'
+import { scenario8 } from './p2-acceptance/scenario-8.mjs'
+import { scenario10 } from './p2-acceptance/scenario-10.mjs'
+import { scenario2, scenario4 } from './p2-acceptance/scenarios-2-4.mjs'
 
 const REQUIRED_SCENARIOS = [1, 2, 3, 4, 5, 6, 8, 10]
 const ALLOWED_ENV_KEYS = new Set([
@@ -75,10 +84,105 @@ export function assertCompleteReport(report) {
   return report
 }
 
+function portAvailable(port) {
+  return new Promise((resolve, reject) => {
+    const server = createServer()
+    server.once('error', reject)
+    server.listen(port, '127.0.0.1', () =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    )
+  })
+}
+
+async function assertCleanup(root) {
+  await Promise.all([9630, 9690, 9380].map(portAvailable))
+  await stat(root).then(
+    () => {
+      throw new Error(`acceptance root still exists: ${root}`)
+    },
+    (error) => {
+      if (error?.code !== 'ENOENT') throw error
+    },
+  )
+}
+
+async function gitSha() {
+  return (await runCommand('git', ['rev-parse', 'HEAD'], { label: 'git rev-parse HEAD' })).stdout.trim()
+}
+
+function assertSecretsAbsent(value, secrets) {
+  const text = typeof value === 'string' ? value : JSON.stringify(value)
+  for (const secret of secrets) {
+    if (secret && text.includes(secret)) throw new Error('acceptance output contains a provider credential')
+  }
+}
+
 export async function runP2FunctionalAcceptance(argv = process.argv.slice(2)) {
   const options = parseArguments(argv)
-  await loadAcceptanceEnvironment(options.acceptanceEnvFile)
-  throw new Error('P2 functional acceptance orchestration is incomplete')
+  const acceptedEnvironment = await loadAcceptanceEnvironment(options.acceptanceEnvFile)
+  const secrets = Object.values(acceptedEnvironment)
+  const startedAt = new Date().toISOString()
+  const sha = await gitSha()
+  const runId = `${Date.now().toString(36)}-${process.pid}`
+  let environment
+  let root
+  let scenarios
+  let failure
+  try {
+    environment = await startEnvironment({ build: true })
+    root = environment.root
+    scenarios = []
+    scenarios.push(await scenario1(environment, options.githubRepo))
+    await environment.page.goto(webappUrl)
+    await setupWebapp(environment.page)
+    scenarios.push(await scenario2(environment))
+    scenarios.push(await scenario3(environment))
+    scenarios.push(await scenario4(environment, runId))
+    scenarios.push(await scenario5(environment))
+    scenarios.push(await scenario6(environment))
+    scenarios.push(await scenario8(environment, acceptedEnvironment))
+    scenarios.push(await scenario10(environment))
+  } catch (error) {
+    failure = error
+  }
+
+  if (environment) {
+    try {
+      await environment.cleanup()
+      await assertCleanup(root)
+    } catch (error) {
+      failure = failure ? new AggregateError([failure, error], 'acceptance and cleanup failed') : error
+    }
+    try {
+      const capturedOutput = environment.children
+        .flatMap((child) => child.acceptanceLog ?? [])
+        .map((chunk) => chunk.toString('utf8'))
+        .join('')
+      assertSecretsAbsent(capturedOutput, secrets)
+      assertSecretsAbsent(scenarios, secrets)
+    } catch (error) {
+      failure = failure ? new AggregateError([failure, error], 'acceptance and output scan failed') : error
+    }
+  }
+  if (failure) throw failure
+
+  const report = assertCompleteReport({
+    gitSha: sha,
+    startedAt,
+    finishedAt: new Date().toISOString(),
+    scenarios,
+    cleanup: { ok: true, ports: [9630, 9690, 9380], rootRemoved: true },
+    secretScan: { ok: true },
+  })
+  assertSecretsAbsent(report, secrets)
+  const artifacts = join(repositoryRoot, 'artifacts')
+  await mkdir(artifacts, { recursive: true })
+  const reportPath = join(artifacts, `p2-acceptance-${sha.slice(0, 12)}-${runId}.json`)
+  await writeFile(reportPath, `${redactText(JSON.stringify(report, null, 2), secrets)}\n`, {
+    mode: 0o600,
+    flag: 'wx',
+  })
+  return { report, reportPath }
 }
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href
