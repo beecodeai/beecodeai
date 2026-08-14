@@ -1,7 +1,7 @@
 # Production acceptance
 
-本目录只保留 production acceptance 的测试。正式 runner 源码位于
-`src/acceptance/production/`，执行时只加载 `dist/` 编译产物。
+本目录只保留 production acceptance 的测试。`bin/acceptance-production.mjs` 先执行无副作用的
+source preflight，再做唯一一次 clean build；后续 runner 只加载 `dist/` 编译产物。
 
 ## 正式全量入口
 

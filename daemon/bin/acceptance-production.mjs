@@ -1,0 +1,67 @@
+#!/usr/bin/env node
+import { spawn } from 'node:child_process'
+import { rm } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { parseProductionAcceptanceArgs } from '../src/acceptance/production/options.js'
+import { runHostPreflight } from './acceptance-source-preflight.mjs'
+
+const daemonRoot = dirname(dirname(fileURLToPath(import.meta.url)))
+const repositoryRoot = dirname(daemonRoot)
+
+function runCommand(command, args, cwd) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { cwd, stdio: 'inherit', shell: false })
+    child.once('error', reject)
+    child.once('exit', (code, signal) => {
+      if (code === 0) resolve()
+      else reject(new Error(`${command} build failed (${code === null ? signal : code})`))
+    })
+  })
+}
+
+async function cleanProductionBuild() {
+  const serverRoot = join(repositoryRoot, 'server')
+  await rm(join(serverRoot, 'dist'), { recursive: true, force: true })
+  await rm(join(daemonRoot, 'dist'), { recursive: true, force: true })
+  await runCommand('npm', ['run', 'build'], serverRoot)
+  await runCommand('npm', ['run', 'build'], daemonRoot)
+}
+
+async function launchCompiled(options, sourceEvidence) {
+  const entry = pathToFileURL(join(daemonRoot, 'dist/acceptance/production/run-production.js')).href
+  const { runProduction } = await import(`${entry}?build=${Date.now()}`)
+  return runProduction(options, sourceEvidence)
+}
+
+function parseArgs(args) {
+  const runnerArgs = [...args]
+  const diagnosticIndex = runnerArgs.indexOf('--diagnostic')
+  const diagnostic = diagnosticIndex >= 0
+  if (diagnostic) runnerArgs.splice(diagnosticIndex, 1)
+  return parseProductionAcceptanceArgs(runnerArgs, { diagnostic })
+}
+
+export async function runBootstrap(
+  args,
+  {
+    sourcePreflight = (envFile) => runHostPreflight(envFile),
+    cleanBuild = cleanProductionBuild,
+    launchCompiled: launch = launchCompiled,
+    writeReport = (report) => process.stderr.write(`${JSON.stringify(report)}\n`),
+  } = {},
+) {
+  const options = parseArgs(args)
+  const sourceEvidence = await sourcePreflight(options.envFile)
+  writeReport({ phase: 'sourcePreflight', ...sourceEvidence })
+  if (!sourceEvidence.ok) return 2
+  await cleanBuild()
+  return launch(options, sourceEvidence)
+}
+
+if (
+  process.argv[1] &&
+  fileURLToPath(import.meta.url) === fileURLToPath(pathToFileURL(process.argv[1]))
+) {
+  process.exitCode = await runBootstrap(process.argv.slice(2))
+}

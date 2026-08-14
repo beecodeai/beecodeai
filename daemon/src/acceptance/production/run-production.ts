@@ -1,13 +1,28 @@
-#!/usr/bin/env node
-import { parseProductionAcceptanceArgs } from './options'
+import { fileURLToPath } from 'node:url'
+import { runArtifactPreflight } from './artifact-preflight'
+import type { ProductionAcceptanceOptions } from './options.js'
 import { createExecutionPlan } from './state'
 
-const argv = process.argv.slice(2)
-const diagnosticIndex = argv.indexOf('--diagnostic')
-const diagnostic = diagnosticIndex >= 0
-if (diagnostic) argv.splice(diagnosticIndex, 1)
-const options = parseProductionAcceptanceArgs(argv, { diagnostic })
-const plan = createExecutionPlan(options)
+const repositoryRoot = fileURLToPath(new URL('../../../../', import.meta.url))
 
-process.stderr.write(`${JSON.stringify({ status: 'preflight-pending', ...plan })}\n`)
-process.exitCode = 2
+export async function runProduction(
+  options: ProductionAcceptanceOptions,
+  sourceEvidence: { ok: boolean },
+  {
+    artifactPreflight = () => runArtifactPreflight(repositoryRoot),
+    runRounds = async () => 2,
+    writeReport = (report: unknown) => process.stderr.write(`${JSON.stringify(report)}\n`),
+  }: {
+    artifactPreflight?: () => Promise<{ ok: boolean; issues: unknown[] }>
+    runRounds?: (options: ProductionAcceptanceOptions) => Promise<number>
+    writeReport?: (report: unknown) => void
+  } = {},
+): Promise<number> {
+  if (!sourceEvidence.ok) throw new Error('Compiled runner requires successful source preflight')
+  const artifactEvidence = await artifactPreflight()
+  writeReport({ phase: 'artifactPreflight', ...artifactEvidence })
+  if (!artifactEvidence.ok) return 2
+  const plan = createExecutionPlan(options)
+  writeReport({ status: 'rounds-pending', ...plan, phases: ['rounds'] })
+  return runRounds(options)
+}

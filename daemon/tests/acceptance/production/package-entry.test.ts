@@ -15,11 +15,9 @@ function trackedSourceFiles(root: string): string[] {
 describe('production acceptance package entry', () => {
   it('runs only the compiled formal and diagnostic entries', () => {
     const pkg = JSON.parse(readFileSync(join(daemonRoot, 'package.json'), 'utf8'))
-    expect(pkg.scripts['acceptance:production']).toBe(
-      'npm run build && node dist/acceptance/production/run-production.js',
-    )
+    expect(pkg.scripts['acceptance:production']).toBe('node bin/acceptance-production.mjs')
     expect(pkg.scripts['acceptance:production:diagnose']).toBe(
-      'npm run build && node dist/acceptance/production/run-production.js --diagnostic',
+      'node bin/acceptance-production.mjs --diagnostic',
     )
     expect(Object.keys(pkg.scripts)).not.toContain('acceptance:test')
     expect(Object.keys(pkg.scripts)).not.toContain('acceptance:server')
@@ -27,7 +25,7 @@ describe('production acceptance package entry', () => {
       [pkg.scripts['acceptance:production'], pkg.scripts['acceptance:production:diagnose']].join(
         '\n',
       ),
-    ).not.toMatch(/tests\/acceptance|tsx/)
+    ).not.toMatch(/tests\/acceptance|tsx|src\/.*\.ts/)
   })
 
   it('physically removes the legacy runner contract and all source references', () => {

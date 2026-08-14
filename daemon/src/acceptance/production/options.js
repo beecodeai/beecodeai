@@ -1,21 +1,15 @@
+// @ts-check
 import { isAbsolute } from 'node:path'
-import {
-  assertManagedRuntimeType,
-  type ManagedRuntimeType,
-} from '../../runtime/managed-runtime-manifest'
+import { assertManagedRuntimeType } from '../../runtime/managed-runtime-manifest.js'
 
-export interface ProductionAcceptanceOptions {
-  diagnosticOnly: boolean
-  envFile: string
-  runtime: ManagedRuntimeType | null
-}
+/** @typedef {{diagnosticOnly: boolean, envFile: string, runtime: import('../../runtime/managed-runtime-manifest.js').ManagedRuntimeType | null}} ProductionAcceptanceOptions */
 
-export function parseProductionAcceptanceArgs(
-  args: string[],
-  { diagnostic }: { diagnostic: boolean },
-): ProductionAcceptanceOptions {
-  let envFile: string | null = null
-  let runtime: string | null = null
+/** @param {string[]} args @param {{diagnostic: boolean}} mode @returns {ProductionAcceptanceOptions} */
+export function parseProductionAcceptanceArgs(args, { diagnostic }) {
+  /** @type {string | null} */
+  let envFile = null
+  /** @type {string | null} */
+  let runtime = null
 
   for (const arg of args) {
     if (arg.startsWith('--acceptance-env-file=')) {
@@ -42,5 +36,12 @@ export function parseProductionAcceptanceArgs(
     assertManagedRuntimeType(runtime)
   }
 
-  return { diagnosticOnly: diagnostic, envFile, runtime: runtime as ManagedRuntimeType | null }
+  return {
+    diagnosticOnly: diagnostic,
+    envFile,
+    runtime:
+      /** @type {import('../../runtime/managed-runtime-manifest.js').ManagedRuntimeType | null} */ (
+        runtime
+      ),
+  }
 }
