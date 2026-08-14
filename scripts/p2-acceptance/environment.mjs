@@ -324,8 +324,12 @@ export async function startEnvironment({ build = true } = {}) {
       cgroupRoot: cgroup.root,
       computerId: computer.computerId,
       children,
-      server,
-      daemon,
+      get server() {
+        return server
+      },
+      get daemon() {
+        return daemon
+      },
       webapp,
       browser,
       context,
