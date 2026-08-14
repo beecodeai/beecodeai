@@ -684,7 +684,8 @@ async function main() {
     })
     await capture('07-attachment-preview.png')
     await adb.removeDownload('st9-attachment.txt')
-    await page.getByRole('button', { name: /下载文件/ }).click()
+    await page.getByRole('button', { name: '更多操作', exact: true }).click()
+    await page.getByRole('button', { name: '下载文件', exact: true }).click()
     const downloaded = await waitFor(
       async () => {
         try {

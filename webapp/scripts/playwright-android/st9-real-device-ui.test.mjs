@@ -351,3 +351,10 @@ test('Task detail success state uses its unique page heading', async () => {
   assert.match(source, /getByRole\('heading', \{ name: 'ST-9 真机界面验收', exact: true \}\)/)
   assert.doesNotMatch(source, /getByText\('ST-9 真机界面验收'\)/)
 })
+
+test('Attachment download opens the visible preview actions menu first', async () => {
+  const source = await readFile(new URL('./st9-real-device-ui.mjs', import.meta.url), 'utf8')
+  const openMenu = source.indexOf("getByRole('button', { name: '更多操作', exact: true }).click()")
+  const download = source.indexOf("getByRole('button', { name: '下载文件', exact: true }).click()")
+  assert.ok(openMenu > 0 && download > openMenu)
+})
