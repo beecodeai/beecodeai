@@ -1,15 +1,20 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { mkdtemp, mkdir, stat } from 'node:fs/promises'
-import { createServer } from 'node:http'
+import { createServer as createHttpServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, test } from 'node:test'
 import {
+  assertDaemonStatus,
   assertServerHealth,
+  buildDaemonRuntimeConfiguration,
+  buildReadyMarker,
+  buildServerRuntimeConfiguration,
   cleanupEnvironment,
   parseArguments,
+  resolveAcceptanceNetwork,
   waitForWebSocketReady,
 } from './local-acceptance.mjs'
 
@@ -29,10 +34,139 @@ afterEach(async () => {
   )
 })
 
-test('parseArguments accepts only the explicit data retention switch', () => {
-  assert.deepEqual(parseArguments([]), { keepData: false })
-  assert.deepEqual(parseArguments(['--keep-data']), { keepData: true })
-  assert.throws(() => parseArguments(['--port=1234']), /Unknown argument: --port=1234/)
+test('parseArguments defaults every service port to random loopback', () => {
+  assert.deepEqual(parseArguments([]), {
+    keepData: false,
+    host: '127.0.0.1',
+    serverPort: undefined,
+    daemonPort: undefined,
+    webappPort: undefined,
+  })
+})
+
+test('parseArguments accepts explicit host and independent service ports', () => {
+  assert.deepEqual(
+    parseArguments([
+      '--keep-data',
+      '--host',
+      '192.0.2.10',
+      '--server-port',
+      '16301',
+      '--daemon-port',
+      '16901',
+      '--webapp-port',
+      '13801',
+    ]),
+    {
+      keepData: true,
+      host: '192.0.2.10',
+      serverPort: 16301,
+      daemonPort: 16901,
+      webappPort: 13801,
+    },
+  )
+})
+
+test('parseArguments rejects unknown, repeated, missing, invalid and duplicate ports', () => {
+  assert.throws(() => parseArguments(['--port', '1234']), /Unknown argument: --port/)
+  assert.throws(() => parseArguments(['--host']), /--host requires a value/)
+  assert.throws(() => parseArguments(['--host', 'a', '--host', 'b']), /Host may be specified only once/)
+  assert.throws(() => parseArguments(['--server-port', '0']), /server port must be an integer from 1 to 65535/)
+  assert.throws(() => parseArguments(['--daemon-port', '1.5']), /daemon port must be an integer from 1 to 65535/)
+  assert.throws(() => parseArguments(['--webapp-port', '65536']), /webapp port must be an integer from 1 to 65535/)
+  assert.throws(
+    () => parseArguments(['--server-port', '12000', '--daemon-port', '12000']),
+    /Service ports must be distinct/,
+  )
+})
+
+test('resolveAcceptanceNetwork allocates only unspecified ports and maps LAN binding', async () => {
+  const allocated = [21001, 21002]
+  const network = await resolveAcceptanceNetwork(
+    {
+      keepData: false,
+      host: '192.0.2.10',
+      serverPort: 20001,
+      daemonPort: undefined,
+      webappPort: undefined,
+    },
+    async () => allocated.shift(),
+  )
+  assert.deepEqual(network, {
+    publicHost: '192.0.2.10',
+    serverBindHost: '0.0.0.0',
+    daemonBindHost: '127.0.0.1',
+    serverPort: 20001,
+    daemonPort: 21001,
+    webappPort: 21002,
+    serverUrl: 'http://192.0.2.10:20001',
+    daemonServerUrl: 'http://127.0.0.1:20001',
+    daemonUrl: 'http://127.0.0.1:21001',
+    webappUrl: 'http://192.0.2.10:21002',
+    webSocketUrl: 'ws://127.0.0.1:20001/api/ws/stream',
+  })
+  assert.equal(allocated.length, 0)
+})
+
+test('resolveAcceptanceNetwork retries a random port that collides with another service', async () => {
+  const allocated = [20001, 21001, 21002]
+  const network = await resolveAcceptanceNetwork(
+    {
+      keepData: false,
+      host: '127.0.0.1',
+      serverPort: 20001,
+      daemonPort: undefined,
+      webappPort: undefined,
+    },
+    async () => allocated.shift(),
+  )
+  assert.deepEqual(
+    [network.serverPort, network.daemonPort, network.webappPort],
+    [20001, 21001, 21002],
+  )
+})
+
+test('runtime configuration and ready marker use one network value set', () => {
+  const network = {
+    publicHost: '127.0.0.1',
+    serverBindHost: '127.0.0.1',
+    daemonBindHost: '127.0.0.1',
+    serverPort: 20001,
+    daemonPort: 20002,
+    webappPort: 20003,
+    serverUrl: 'http://127.0.0.1:20001',
+    daemonServerUrl: 'http://127.0.0.1:20001',
+    daemonUrl: 'http://127.0.0.1:20002',
+    webappUrl: 'http://127.0.0.1:20003',
+    webSocketUrl: 'ws://127.0.0.1:20001/api/ws/stream',
+  }
+  assert.deepEqual(buildServerRuntimeConfiguration(network, '/tmp/acceptance'), {
+    env: {
+      BEECODEAI_SERVER_ENV: 'acceptance',
+      BEECODEAI_SERVER_HOST: '127.0.0.1',
+      BEECODEAI_SERVER_PORT: '20001',
+      BEECODEAI_SERVER_PUBLIC_URL: 'http://127.0.0.1:20001',
+      BEECODEAI_SERVER_DB_PATH: '/tmp/acceptance/server.db',
+      BEECODEAI_SERVER_ATTACHMENT_DIR: '/tmp/acceptance/attachments',
+    },
+    viteArgs: ['preview', '--host', '127.0.0.1', '--port', '20003', '--strictPort'],
+  })
+  assert.deepEqual(buildDaemonRuntimeConfiguration(network, '/tmp/acceptance', 'computer-1'), {
+    config: { computerId: 'computer-1', serverUrl: 'http://127.0.0.1:20001' },
+    entryArgs: [],
+    env: {
+      BEECODEAI_ENV: 'acceptance',
+      BEECODEAI_DIR: '/tmp/acceptance/daemon',
+      HOME: '/tmp/acceptance/home',
+      HOST: '127.0.0.1',
+      PORT: '20002',
+      BEECODEAI_PORT: '20002',
+    },
+  })
+  assert.equal(
+    buildReadyMarker(network, '/tmp/acceptance'),
+    'LOCAL_ACCEPTANCE_READY {"serverUrl":"http://127.0.0.1:20001","daemonUrl":"http://127.0.0.1:20002","webappUrl":"http://127.0.0.1:20003","serverPort":20001,"daemonPort":20002,"webappPort":20003,"dataRoot":"/tmp/acceptance"}',
+  )
 })
 
 test('assertServerHealth accepts only the canonical readiness response', () => {
@@ -46,9 +180,20 @@ test('assertServerHealth accepts only the canonical readiness response', () => {
   )
 })
 
+
+test('assertDaemonStatus accepts only the acceptance direct-entry status', () => {
+  assert.deepEqual(assertDaemonStatus({ status: 'ok', env: 'acceptance', version: '0.1.0' }), {
+    status: 'ok',
+    env: 'acceptance',
+    version: '0.1.0',
+  })
+  assert.throws(() => assertDaemonStatus({ status: 'ok', env: 'v6' }), /Daemon status is not acceptance-ready/)
+  assert.throws(() => assertDaemonStatus({ status: 'down', env: 'acceptance' }), /Daemon status is not acceptance-ready/)
+})
+
 test('waitForWebSocketReady sends the Webapp Origin and requires an application pong', async () => {
   let observedOrigin = null
-  const httpServer = createServer()
+  const httpServer = createHttpServer()
   const wss = new WebSocketServer({ server: httpServer })
   servers.push(wss, httpServer)
   wss.on('connection', (socket, request) => {
