@@ -11,6 +11,7 @@ import { request as requestHttps } from 'node:https'
 import { basename, dirname, extname, join } from 'node:path'
 import type { Command } from 'commander'
 import { getUploadTimeoutMs } from '../../env-config'
+import { encodeSessionContext, getSessionContext } from '../../session-context'
 import {
   output,
   requireSessionId,
@@ -168,11 +169,16 @@ async function parseAttachmentError(response: Response): Promise<UploadCommandEr
 }
 
 async function downloadAttachment(attachmentRef: string, outputPath: string): Promise<void> {
+  const context = getSessionContext()
+  if (!context) throw new Error('缺少 session context，无法调用 Server')
   const response = await fetch(`${resolveServerBaseUrl()}/api/attachment/download`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'x-beecodeai-session-context': encodeSessionContext(context),
+    },
     body: JSON.stringify({
-      ...attachmentContext(),
+      taskId: context.taskId,
       attachmentRef: attachmentRef,
     }),
   })
@@ -183,12 +189,13 @@ async function downloadAttachment(attachmentRef: string, outputPath: string): Pr
   const filename = response.headers.get('x-attachment-filename')
   const mediaType = response.headers.get('x-attachment-media-type')
   if (
-    contentType !== 'application/octet-stream' ||
+    contentType?.toLowerCase() !== 'application/octet-stream' ||
     !rawLength ||
     !/^(0|[1-9][0-9]*)$/.test(rawLength) ||
     !filename ||
-    basename(filename) !== filename ||
-    !mediaType
+    !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(filename) ||
+    !mediaType ||
+    !/^[-+.A-Za-z0-9]+\/[-+.A-Za-z0-9]+$/.test(mediaType)
   ) {
     throw new UploadCommandError('附件下载响应非法', 'InvalidAttachmentResponse', 502)
   }
