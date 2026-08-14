@@ -17,6 +17,7 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
           if (response.url() !== `${serverUrl}/api/${method}`) return
           page.off('response', onResponse)
           try {
+            await response.finished()
             resolve({ response, body: JSON.parse(await response.text()) })
           } catch (error) {
             reject(error)
