@@ -478,12 +478,37 @@ async function waitFor(predicate, label, timeoutMs = 30_000) {
   throw new Error(`${label} deadline exceeded`)
 }
 
-async function navigateInApp(page, path) {
-  await page.evaluate((nextPath) => {
-    window.history.pushState({}, '', nextPath)
-    window.dispatchEvent(new PopStateEvent('popstate'))
-  }, path)
-  await page.waitForURL((url) => url.pathname === path, { timeout: 15_000 })
+export function buildVisibleNavigationMatrix(fixture) {
+  return {
+    computerDetail: { role: 'button', name: '打开电脑 Local acceptance computer', to: `/computers/${fixture.computerId}` },
+    computerList: { role: 'button', name: '返回', to: '/computers' },
+    homeFromComputers: { role: 'button', name: '进入首页', to: '/home' },
+    taskDetail: { role: 'button', name: '打开任务 ST-9 真机界面验收', to: `/home/tasks/${fixture.taskId}` },
+    taskList: { role: 'button', name: '返回任务列表', to: '/home' },
+    profileTab: { role: 'button', name: '我的', to: '/home?tab=profile' },
+    tasksTab: { role: 'button', name: '任务', to: '/home' },
+    agentList: { role: 'button', name: 'Agent', to: '/agents' },
+    agentDetail: { role: 'button', name: `打开 Agent ${fixture.agentId}`, to: `/agents/${fixture.agentId}` },
+    agentMemory: { role: 'button', name: '管理', to: `/agents/${fixture.agentId}/memories` },
+    memoryBack: { role: 'button', name: '返回', to: `/agents/${fixture.agentId}` },
+    agentBack: { role: 'button', name: '返回', to: '/agents' },
+    agentsBack: { role: 'button', name: '返回', to: '/home?tab=profile' },
+    collectionList: { role: 'button', name: '清单', to: '/collections' },
+    collectionDetail: { role: 'button', name: '打开清单 ST-9 真机验收', to: `/collections/${fixture.collectionId}` },
+    collectionBack: { role: 'button', name: '返回', to: '/collections' },
+    collectionsBack: { role: 'button', name: '返回', to: '/home?tab=profile' },
+    modelList: { role: 'button', name: '模型', to: '/models' },
+    providerEdit: { role: 'button', name: `打开模型 ${fixture.providerId}`, to: `/models/${fixture.providerId}/edit` },
+    providerBack: { role: 'button', name: '返回', to: '/models' },
+    modelsBack: { role: 'button', name: '返回', to: '/home?tab=profile' },
+  }
+}
+
+async function clickVisibleRoute(page, step) {
+  const control = page.getByRole(step.role, { name: step.name, exact: true })
+  await control.waitFor({ state: 'visible', timeout: 20_000 })
+  await control.click()
+  await page.waitForURL((url) => `${url.pathname}${url.search}` === step.to, { timeout: 20_000 })
 }
 
 async function installWebSocketObserver(page, evidence, errors) {
@@ -565,11 +590,11 @@ async function main() {
 
     await page.locator('#server-url').waitFor({ state: 'visible' })
     await page.locator('#server-url').fill(serverUrl)
-    await capture('01-setup-health.png')
-    await page.getByRole('button', { name: '连接' }).click()
+    await page.getByRole('button', { name: '连接', exact: true }).click()
     await page.getByText('Local acceptance computer').waitFor({ state: 'visible', timeout: 20_000 })
     await page.getByText('在线', { exact: true }).waitFor({ state: 'visible', timeout: 20_000 })
     await waitFor(() => evidence.summary().wsOpened > 0, 'WebSocket open')
+    await capture('01-setup-health.png')
 
     provider = new ScriptedAnthropicServer()
     await provider.start()
@@ -577,33 +602,45 @@ async function main() {
       providerBaseUrl: provider.baseUrl,
       attachmentBytes: ATTACHMENT_BYTES,
     })
+    const routes = buildVisibleNavigationMatrix(fixture)
     await waitFor(() => evidence.summary().wsMessages > 0, 'WebSocket application frame')
     await capture('02-computers-online.png')
 
-    await navigateInApp(page, `/computers/${fixture.computerId}`)
+    await clickVisibleRoute(page, routes.computerDetail)
     await page.getByText('在线', { exact: true }).waitFor({ state: 'visible', timeout: 20_000 })
     await page.getByText('实时资源').waitFor({ state: 'visible' })
     await page.getByText('实时资源').scrollIntoViewIfNeeded()
     await capture('03-computer-resource.png')
 
-    await navigateInApp(page, `/home/tasks/${fixture.taskId}`)
+    await clickVisibleRoute(page, routes.computerList)
+    await clickVisibleRoute(page, routes.homeFromComputers)
+    await clickVisibleRoute(page, routes.taskDetail)
     await page.getByText('ST-9 真机界面验收').waitFor({ state: 'visible', timeout: 20_000 })
     const attachmentLink = page.getByRole('link', { name: 'st9-attachment.txt' })
     await attachmentLink.waitFor({ state: 'visible', timeout: 20_000 })
     await capture('04-task-comments.png')
-    await page.getByRole('button', { name: '流程' }).click()
+    await page.getByRole('button', { name: '流程', exact: true }).click()
     await page.getByText('任务流程', { exact: true }).waitFor({ state: 'visible' })
     await capture('05-task-workflow.png')
     await page.keyboard.press('Escape')
+    await page.getByText('任务流程', { exact: true }).waitFor({ state: 'hidden' })
 
-    await navigateInApp(page, `/agents/${fixture.agentId}/memories`)
+    await clickVisibleRoute(page, routes.taskList)
+    await clickVisibleRoute(page, routes.profileTab)
+    await clickVisibleRoute(page, routes.agentList)
+    await clickVisibleRoute(page, routes.agentDetail)
+    await clickVisibleRoute(page, routes.agentMemory)
     await page.getByText('有效上下文').waitFor({ state: 'visible', timeout: 20_000 })
     await page.getByText('未注入', { exact: true }).waitFor({ state: 'visible' })
-    await page.getByRole('button', { name: /已忘记（可恢复）1/ }).evaluate((button) => button.click())
+    await page.getByRole('button', { name: /已忘记（可恢复）1/ }).click()
     await page.getByText('已忘记', { exact: true }).waitFor({ state: 'visible' })
     await capture('06-memory-context-overflow-forgotten.png')
 
-    await navigateInApp(page, `/home/tasks/${fixture.taskId}`)
+    await clickVisibleRoute(page, routes.memoryBack)
+    await clickVisibleRoute(page, routes.agentBack)
+    await clickVisibleRoute(page, routes.agentsBack)
+    await clickVisibleRoute(page, routes.tasksTab)
+    await clickVisibleRoute(page, routes.taskDetail)
     await attachmentLink.waitFor({ state: 'visible', timeout: 20_000 })
     await attachmentLink.click()
     await page.getByText('ST-9 attachment downloaded from the real Android device.').waitFor({
@@ -628,19 +665,30 @@ async function main() {
       throw new Error('Android attachment bytes do not match upload')
     }
     await capture('08-attachment-download.png')
+    await page.getByRole('button', { name: '关闭预览', exact: true }).click()
+    await attachmentLink.waitFor({ state: 'visible' })
 
-    await navigateInApp(page, `/collections/${fixture.collectionId}`)
+    await clickVisibleRoute(page, routes.taskList)
+    await clickVisibleRoute(page, routes.profileTab)
+    await clickVisibleRoute(page, routes.collectionList)
+    await clickVisibleRoute(page, routes.collectionDetail)
     await page.getByText('ST-9 真机验收').waitFor({ state: 'visible', timeout: 20_000 })
     await page.getByText('st9-realdevice').waitFor({ state: 'visible' })
     await capture('09-collection-detail.png')
 
-    await navigateInApp(page, `/models/${fixture.providerId}/edit`)
-    await page.getByRole('button', { name: '自检' }).click()
+    await clickVisibleRoute(page, routes.collectionBack)
+    await clickVisibleRoute(page, routes.collectionsBack)
+    await clickVisibleRoute(page, routes.modelList)
+    await clickVisibleRoute(page, routes.providerEdit)
+    await page.getByRole('button', { name: '自检', exact: true }).click()
     await page.getByText(/Anthropic 协议.*通过/).waitFor({ state: 'visible', timeout: 35_000 })
     await capture('10-provider-self-test.png')
 
-    await navigateInApp(page, `/agents/${fixture.agentId}`)
-    await page.getByRole('button', { name: '自检' }).click()
+    await clickVisibleRoute(page, routes.providerBack)
+    await clickVisibleRoute(page, routes.modelsBack)
+    await clickVisibleRoute(page, routes.agentList)
+    await clickVisibleRoute(page, routes.agentDetail)
+    await page.getByRole('button', { name: '自检', exact: true }).click()
     await page.getByText('自检通过', { exact: true }).waitFor({ state: 'visible', timeout: 125_000 })
     await page.getByText('隐藏记录已删除').waitFor({ state: 'visible' })
     await capture('11-agent-self-test.png')

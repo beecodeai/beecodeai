@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import {
   AdbClient,
   NetworkEvidence,
   RpcClient,
   ScriptedAnthropicServer,
+  buildVisibleNavigationMatrix,
   createFixture,
   buildAnthropicReply,
   parseDriverArguments,
@@ -44,6 +46,60 @@ test('parseDriverArguments accepts only explicit non-secret device inputs', () =
   ]) {
     assert.throws(() => parseDriverArguments(argv))
   }
+})
+
+test('visible navigation matrix covers every parent route through semantic controls', () => {
+  const routes = buildVisibleNavigationMatrix({
+    computerId: 'computer-1',
+    taskId: 'task-1',
+    agentId: 'agent-1',
+    collectionId: 41,
+    providerId: 'provider-1',
+  })
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(routes).map(([key, step]) => [key, step.to])),
+    {
+      computerDetail: '/computers/computer-1',
+      computerList: '/computers',
+      homeFromComputers: '/home',
+      taskDetail: '/home/tasks/task-1',
+      taskList: '/home',
+      profileTab: '/home?tab=profile',
+      tasksTab: '/home',
+      agentList: '/agents',
+      agentDetail: '/agents/agent-1',
+      agentMemory: '/agents/agent-1/memories',
+      memoryBack: '/agents/agent-1',
+      agentBack: '/agents',
+      agentsBack: '/home?tab=profile',
+      collectionList: '/collections',
+      collectionDetail: '/collections/41',
+      collectionBack: '/collections',
+      collectionsBack: '/home?tab=profile',
+      modelList: '/models',
+      providerEdit: '/models/provider-1/edit',
+      providerBack: '/models',
+      modelsBack: '/home?tab=profile',
+    },
+  )
+  assert.ok(Object.values(routes).every((step) => step.role === 'button' && step.name.length > 0))
+})
+
+test('real-device journey forbids synthetic navigation and captures Setup only after health success', async () => {
+  const source = await readFile(new URL('./st9-real-device-ui.mjs', import.meta.url), 'utf8')
+  for (const forbidden of [
+    'history.pushState',
+    'PopStateEvent',
+    'navigateInApp',
+    'page.goto(',
+    '.goBack(',
+  ]) {
+    assert.doesNotMatch(source, new RegExp(forbidden.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+  }
+  const connect = source.indexOf("getByRole('button', { name: '连接', exact: true }).click()")
+  const businessVisible = source.indexOf("getByText('Local acceptance computer').waitFor", connect)
+  const healthScreenshot = source.indexOf("capture('01-setup-health.png')", connect)
+  assert.ok(connect > 0 && businessVisible > connect && healthScreenshot > businessVisible)
 })
 
 test('NetworkEvidence allows app assets and exact Server traffic without retaining hosts or payloads', () => {

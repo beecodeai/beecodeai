@@ -75,6 +75,7 @@ export function ComputersList() {
               <button
                 type="button"
                 key={computer.id}
+                aria-label={`打开电脑 ${computer.displayName}`}
                 className="block w-full p-4 text-left"
                 onClick={() => navigate(`/computers/${computer.id}`)}
               >
