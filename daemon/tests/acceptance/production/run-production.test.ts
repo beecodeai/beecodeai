@@ -44,6 +44,11 @@ describe('compiled production runner', () => {
     expect(source).not.toContain('typeof item.workdir')
     expect(source).not.toContain('typeof item.storePath')
     expect(source).toContain("'Git Task message store'")
+    const directEndpoints = readFileSync(
+      join(import.meta.dirname, '../../../src/acceptance/production/direct-endpoints.ts'),
+      'utf8',
+    )
+    expect(directEndpoints).toContain('z.object({ items: z.array(RuntimeInfoSchema) }).strict()')
   })
 })
 

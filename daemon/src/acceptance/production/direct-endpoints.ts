@@ -37,7 +37,7 @@ export interface DirectEndpointEvidence {
 }
 
 const CommentCreateResultSchema = z.object({ eventId: z.number().int().positive() }).strict()
-const RuntimeInfoResultSchema = z.array(RuntimeInfoSchema)
+const RuntimeInfoResultSchema = z.object({ items: z.array(RuntimeInfoSchema) }).strict()
 
 async function startTripwire(): Promise<Tripwire> {
   let connections = 0
