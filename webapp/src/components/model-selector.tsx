@@ -10,10 +10,9 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Badge, Button } from '@/components/ui'
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/ui/drawer'
+import type { ProviderSummary } from '@/lib/schemas/provider-rest'
 import type { RuntimeListModelsResponse } from '@/lib/schemas/runtime-rest'
 import { cn } from '@/lib/utils'
-import { getProviderModel } from '@/services/provider-manager'
-import type { ProviderConfig } from '@/services/provider-store'
 
 export type ModelType = 'provider' | 'builtin'
 
@@ -29,7 +28,7 @@ export interface ModelSelectValue {
 interface ModelSelectFieldProps {
   value: ModelSelectValue
   onChange: (value: ModelSelectValue) => void
-  providers: ProviderConfig[]
+  providers: ProviderSummary[]
   builtinModels: RuntimeListModelsResponse | null
   loading?: boolean
 }
@@ -105,13 +104,9 @@ export function ModelSelectField({
       ? (builtinModels.items.find((m) => m.value === value.builtinModel)?.displayName ??
         value.builtinModel)
       : ''
-  const providerModelName =
-    value.type === 'provider' && value.providerId
-      ? getProviderModel(value.providerId, providers)
-      : undefined
   const displayText =
     value.type === 'provider' && value.providerId
-      ? `${value.providerId}${providerModelName ? ` · ${providerModelName}` : ''}`
+      ? value.providerId
       : value.type === 'builtin'
         ? builtinDisplayName
         : ''
@@ -226,18 +221,15 @@ export function ModelSelectField({
                   </Button>
                 </div>
               ) : (
-                providers.map((p) => {
-                  const modelName = getProviderModel(p.id, providers)
-                  return (
-                    <OptionRow
-                      key={p.id}
-                      selected={value.type === 'provider' && value.providerId === p.id}
-                      title={p.id}
-                      subtitle={modelName}
-                      onClick={() => selectProvider(p.id)}
-                    />
-                  )
-                })
+                providers.map((p) => (
+                  <OptionRow
+                    key={p.id}
+                    selected={value.type === 'provider' && value.providerId === p.id}
+                    title={p.id}
+                    subtitle="打开详情配置"
+                    onClick={() => selectProvider(p.id)}
+                  />
+                ))
               )
             ) : isBuiltinLoggedIn ? (
               builtinModels!.items.map((m) => (

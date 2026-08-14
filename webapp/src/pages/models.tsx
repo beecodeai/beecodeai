@@ -14,7 +14,6 @@ import { Button } from '@/components/ui'
 import { STORAGE_KEYS } from '@/constants/config.js'
 import type { ConnectionStatus } from '@/lib/sdk'
 import { onStatus } from '@/services/agent-client'
-import { cleanModelName } from '@/services/provider-manager'
 import { useProviderStore } from '@/services/provider-store'
 
 export function Models() {
@@ -141,10 +140,7 @@ export function Models() {
                         </span>
                       )}
                     </div>
-                    <div className="text-xs text-muted-foreground truncate">
-                      {cleanModelName(provider.env.ANTHROPIC_MODEL || provider.env.OPENAI_MODEL) ||
-                        '未配置模型'}
-                    </div>
+                    <div className="text-xs text-muted-foreground truncate">打开详情配置</div>
                   </div>
                   <ChevronRight size={18} className="text-muted-foreground shrink-0" />
                 </button>

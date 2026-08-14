@@ -8,6 +8,7 @@ import type {
   CreateProviderParams,
   DeleteProviderParams,
   ProviderResponse,
+  ProviderSummary,
   UpdateProviderParams,
 } from '../../schemas/provider-rest.js'
 
@@ -33,10 +34,10 @@ export class ModelProviderModule {
     this.#http = http
   }
 
-  list(): Promise<ProviderResponse[]> {
+  list(): Promise<ProviderSummary[]> {
     return this.#http
       .post('modelProvider/list')
-      .then((response) => (response as { items: ProviderResponse[] }).items)
+      .then((response) => (response as { items: ProviderSummary[] }).items)
   }
 
   get(params: { id: string }): Promise<ProviderResponse> {

@@ -17,7 +17,6 @@ import { Button } from '@/components/ui'
 import type { GitStatusResult } from '@/lib/schemas/agents-rest'
 import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
-import { getProviderModel } from '@/services/provider-manager'
 import { useProviderStore } from '@/services/provider-store'
 import type { ComputerReachability, SessionOperationResult } from '@/services/session-lifecycle'
 import {
@@ -257,8 +256,8 @@ export function SessionDetail() {
   const canEndSession = session ? canSubmitSessionEndMutation(session.desiredState) : false
   const agentConfig = session?.agentId ? agents.find((a) => a.id === session.agentId) : undefined
   const model =
-    agentConfig && providers.length > 0
-      ? getProviderModel(agentConfig.providerId, providers)
+    agentConfig?.providerId && providers.some((provider) => provider.id === agentConfig.providerId)
+      ? agentConfig.providerId
       : undefined
 
   return (

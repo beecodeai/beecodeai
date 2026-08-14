@@ -21,7 +21,7 @@ import { validateSlug } from '@/utils/validation'
 export function ProviderCreate() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
-  const { addProvider, providers, fetchProviders } = useProviderStore()
+  const { addProvider, providers, getProviderDetail } = useProviderStore()
 
   const fromId = searchParams.get('from')
   const isCopyMode = !!fromId
@@ -46,35 +46,18 @@ export function ProviderCreate() {
 
     async function loadSource() {
       try {
-        // 清除 store 中可能残留的旧错误
-        useProviderStore.getState().clearError()
-        await fetchProviders()
-      } catch {
-        // fetchProviders 内部已捕获错误并写入 store.error
-      }
-
-      const { providers: latest, error: storeErr } = useProviderStore.getState()
-
-      if (storeErr) {
-        setCopyError(storeErr)
+        const source = await getProviderDetail(fromId!)
+        setEnv(source.env)
+        if (source.order != null) setOrder(String(source.order))
+      } catch (error) {
+        setCopyError(error instanceof Error ? error.message : '来源模型不存在')
+      } finally {
         setCopyLoading(false)
-        return
       }
-
-      const source = latest.find((p) => p.id === fromId)
-      if (!source) {
-        setCopyError('来源模型不存在')
-        setCopyLoading(false)
-        return
-      }
-
-      setEnv(source.env)
-      if (source.order != null) setOrder(String(source.order))
-      setCopyLoading(false)
     }
 
     loadSource()
-  }, [isCopyMode, fromId, fetchProviders])
+  }, [isCopyMode, fromId, getProviderDetail])
 
   async function handleSave() {
     const slugErr = validateSlug(slug, 'Provider ID')
