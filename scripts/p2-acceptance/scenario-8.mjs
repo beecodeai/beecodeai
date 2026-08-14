@@ -277,7 +277,10 @@ export async function scenario8(env, secrets) {
     assert.equal(await page.getByRole('button', { name: '自检', exact: true }).isEnabled(), true)
     assert.equal(await page.getByText('自检结果', { exact: true }).count(), 0)
     assert.equal(hiddenRecordCount(env, hidden.taskId, hidden.sessionId, failureAgentId), 0)
-    assert.deepEqual((await daemonSessionStatus(env, hidden.sessionId)).sessions, [])
+    const daemonAfterCleanup = await daemonSessionStatus(env, hidden.sessionId)
+    assert.deepEqual(daemonAfterCleanup.sessions, [
+      { sessionId: hidden.sessionId, runtimePresent: false, lastStatus: 'not_running' },
+    ])
     assert.deepEqual(await pathsContaining(join(env.root, 'daemon'), [hidden.taskId, hidden.sessionId]), [])
     const failureVisibleText = await page.locator('body').innerText()
     assert(!failureVisibleText.includes(failureCanary))
@@ -310,7 +313,7 @@ export async function scenario8(env, secrets) {
         hiddenTaskId: hidden.taskId,
         hiddenSessionId: hidden.sessionId,
         hiddenRecordsAfterCleanup: 0,
-        daemonSessionsAfterCleanup: 0,
+        daemonRuntimeAfterCleanup: daemonAfterCleanup.sessions[0],
       },
       cleanup: { ok: true },
     }
