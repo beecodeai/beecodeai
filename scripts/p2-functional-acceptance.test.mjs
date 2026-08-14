@@ -192,6 +192,43 @@ test('acceptance cgroup cleanup kills populated descendant groups before removal
   }
 })
 
+test('Collection detail reload requires the canonical route and successful built assets', async () => {
+  const { reloadCollectionDetail } = await import('./p2-acceptance/scenarios-2-4.mjs')
+  const listeners = new Set()
+  const response = (url, status, resourceType) => ({
+    url: () => url,
+    status: () => status,
+    request: () => ({ resourceType: () => resourceType }),
+  })
+  const page = {
+    url: () => 'http://127.0.0.1:4173/collections/42',
+    on: (_event, listener) => listeners.add(listener),
+    off: (_event, listener) => listeners.delete(listener),
+    reload: async () => {
+      for (const listener of listeners) {
+        listener(response('http://127.0.0.1:4173/assets/app.js', 200, 'script'))
+        listener(response('http://127.0.0.1:4173/assets/app.css', 200, 'stylesheet'))
+      }
+      return response('http://127.0.0.1:4173/collections/42', 200, 'document')
+    },
+  }
+  assert.deepEqual(await reloadCollectionDetail(page, 42), {
+    path: '/collections/42',
+    documentStatus: 200,
+    assets: [
+      { path: '/assets/app.js', status: 200 },
+      { path: '/assets/app.css', status: 200 },
+    ],
+  })
+
+  page.reload = async () => {
+    for (const listener of listeners)
+      listener(response('http://127.0.0.1:4173/collections/assets/app.js', 404, 'script'))
+    return response('http://127.0.0.1:4173/collections/42', 200, 'document')
+  }
+  await assert.rejects(reloadCollectionDetail(page, 42))
+})
+
 test('P2 Provider profiles map approved acceptance keys to real protocol endpoints', async () => {
   const { buildProviderProfiles } = await import('./p2-acceptance/scenario-8.mjs')
   const profiles = buildProviderProfiles({

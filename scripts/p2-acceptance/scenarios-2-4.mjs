@@ -13,6 +13,32 @@ async function openProfile(page) {
   await page.getByRole('button', { name: '我的' }).click()
 }
 
+export async function reloadCollectionDetail(page, collectionId) {
+  const expectedPath = `/collections/${collectionId}`
+  const origin = new URL(page.url()).origin
+  assert.equal(new URL(page.url()).pathname, expectedPath)
+  const assets = []
+  const onResponse = (response) => {
+    const resourceType = response.request().resourceType()
+    if (!['script', 'stylesheet'].includes(resourceType)) return
+    const url = new URL(response.url())
+    if (url.origin !== origin) return
+    assets.push({ path: url.pathname, status: response.status() })
+  }
+  page.on('response', onResponse)
+  let documentResponse
+  try {
+    documentResponse = await page.reload()
+  } finally {
+    page.off('response', onResponse)
+  }
+  assert(documentResponse)
+  assert.equal(documentResponse.status(), 200)
+  assert(assets.length > 0)
+  for (const asset of assets) assert.equal(asset.status, 200, `${asset.path} returned ${asset.status}`)
+  return { path: expectedPath, documentStatus: documentResponse.status(), assets }
+}
+
 export async function scenario2(env) {
   const { rpc } = env
   const started = Date.now()
@@ -255,6 +281,9 @@ export async function scenario4(env, runId) {
   const detail = await env.cli(['collection', 'get', '--id', String(created.id)])
   assert.equal(detail.name, name)
 
+  await page.getByRole('button', { name }).click()
+  await page.getByPlaceholder('清单名称').waitFor()
+  const reloads = []
   const cliName = `${name} cli`
   await env.cli([
     'collection',
@@ -268,8 +297,7 @@ export async function scenario4(env, runId) {
     '--order',
     '7',
   ])
-  await page.reload()
-  await page.getByRole('button', { name: cliName }).click()
+  reloads.push(await reloadCollectionDetail(page, created.id))
   await page.getByPlaceholder('清单名称').waitFor()
   assert.equal(await page.getByPlaceholder('清单名称').inputValue(), cliName)
   assert.equal(
@@ -302,7 +330,7 @@ export async function scenario4(env, runId) {
   await createRepo(staleUpdateRepo)
   await page.getByRole('button', { name: uiName }).click()
   await page.getByPlaceholder('清单名称').waitFor()
-  await page.reload()
+  reloads.push(await reloadCollectionDetail(page, created.id))
   await page.getByPlaceholder('清单名称').waitFor()
   await selectVisibleRepo(staleUpdateRepo)
   await rpc('repo/delete', { id: staleUpdateRepo })
@@ -311,7 +339,7 @@ export async function scenario4(env, runId) {
   await page.getByRole('button', { name: '保存', exact: true }).click()
   await page.getByText(new RegExp(staleUpdateRepo)).waitFor()
   assert.equal(await page.getByPlaceholder('清单名称').inputValue(), rejectedUpdateName)
-  await page.reload()
+  reloads.push(await reloadCollectionDetail(page, created.id))
   assert.equal(await page.getByPlaceholder('清单名称').inputValue(), uiName)
   const afterRejectedUpdate = await env.cli([
     'collection',
@@ -359,7 +387,7 @@ export async function scenario4(env, runId) {
       'Stale UI create/update repo references failed atomically with visible errors',
       'Referenced Repo deletion was protected until UI deleted the Collection',
     ],
-    evidence: { collectionId: created.id, repoIds: repos },
+    evidence: { collectionId: created.id, repoIds: repos, reloads },
     cleanup: { ok: true },
   }
 }
