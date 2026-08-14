@@ -1,6 +1,10 @@
-import { MANAGED_RUNTIME_TYPES } from '../../../src/runtime/managed-runtime-manifest.ts'
+import {
+  MANAGED_RUNTIME_TYPES,
+  type ManagedRuntimeType,
+} from '../../runtime/managed-runtime-manifest'
+import type { ProductionAcceptanceOptions } from './options'
 
-export function createExecutionPlan({ diagnosticOnly, runtime }) {
+export function createExecutionPlan({ diagnosticOnly, runtime }: ProductionAcceptanceOptions) {
   return {
     diagnosticOnly,
     phases: ['sourcePreflight', 'cleanBuild', 'artifactPreflight'],
@@ -9,9 +13,18 @@ export function createExecutionPlan({ diagnosticOnly, runtime }) {
   }
 }
 
-export function assertFormalRoundResults(rounds) {
+interface FormalRoundResult {
+  ok: boolean
+  cleanupConfirmed: boolean
+  runtimeTypes: ManagedRuntimeType[]
+  serverDb: string
+  daemonRoot: string
+  gitRemote: string
+}
+
+export function assertFormalRoundResults(rounds: FormalRoundResult[]): void {
   if (rounds.length !== 2) throw new Error('Formal acceptance requires exactly two rounds')
-  const identities = new Set()
+  const identities = new Set<string>()
   for (const round of rounds) {
     if (!round.ok || !round.cleanupConfirmed)
       throw new Error('Every formal round must succeed and clean up')

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { MANAGED_RUNTIME_TYPES } from '../../../src/runtime/managed-runtime-manifest'
 import {
   ACCEPTANCE_SECRET_NAMES,
   parseAcceptanceEnv,
   runtimePreflightPlan,
   validateEnvFileMode,
-} from './preflight.mjs'
+} from '../../../src/acceptance/production/preflight'
+import { MANAGED_RUNTIME_TYPES } from '../../../src/runtime/managed-runtime-manifest'
 
 describe('production acceptance preflight', () => {
   it('derives every runtime probe and credential from the canonical manifest', () => {
@@ -52,5 +52,35 @@ describe('production acceptance preflight', () => {
     expect(() => validateEnvFileMode(0o100400)).not.toThrow()
     expect(() => validateEnvFileMode(0o100640)).toThrow(/0600/)
     expect(() => validateEnvFileMode(0o100604)).toThrow(/0600/)
+  })
+})
+
+describe('runtime requirement probes', () => {
+  it('collects all issues instead of shrinking the runtime set', async () => {
+    const { runRuntimeRequirementPreflight } = await import(
+      '../../../src/acceptance/production/preflight'
+    )
+    const result = await runRuntimeRequirementPreflight({
+      resolveExecutable: async (command: string) =>
+        command === 'goose' ? null : { path: `/bin/${command}`, version: '1.0.0' },
+      resolvePackage: async (packageName: string, relativeExecutable?: string) =>
+        packageName === '@qwen-code/sdk'
+          ? null
+          : {
+              path: `/node_modules/${packageName}`,
+              version: '1.0.0',
+              executablePath: relativeExecutable
+                ? `/node_modules/${packageName}/${relativeExecutable}`
+                : null,
+            },
+    })
+
+    expect(result.results).toHaveLength(MANAGED_RUNTIME_TYPES.length)
+    expect(result.issues.map((issue: { runtimeType: string }) => issue.runtimeType)).toEqual([
+      'goose',
+      'qwencode',
+    ])
+    expect(result.ok).toBe(false)
+    expect(JSON.stringify(result)).not.toContain('API_KEY')
   })
 })

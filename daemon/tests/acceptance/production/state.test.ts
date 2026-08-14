@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import {
+  assertFormalRoundResults,
+  createExecutionPlan,
+} from '../../../src/acceptance/production/state'
 import { MANAGED_RUNTIME_TYPES } from '../../../src/runtime/managed-runtime-manifest'
-import { assertFormalRoundResults, createExecutionPlan } from './state.mjs'
 
 describe('production acceptance execution state', () => {
   it('plans build gates before exactly two independent formal rounds', () => {

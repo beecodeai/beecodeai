@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { parseProductionAcceptanceArgs } from './options.mjs'
-import { createExecutionPlan } from './state.mjs'
+import { parseProductionAcceptanceArgs } from './options'
+import { createExecutionPlan } from './state'
 
 const argv = process.argv.slice(2)
 const diagnosticIndex = argv.indexOf('--diagnostic')
