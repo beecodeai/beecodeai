@@ -260,7 +260,7 @@ export async function startEnvironment({ build = true } = {}) {
         BEECODEAI_SERVER_SCHEDULER_INTERVAL_MS: '100',
         BEECODEAI_SERVER_AUTO_FOLLOW_UP_MS: '400',
         BEECODEAI_SERVER_REPLY_REMINDER_MS: '400',
-        BEECODEAI_SERVER_CLEANER_INTERVAL_MS: '100',
+        BEECODEAI_SERVER_CLEANER_INTERVAL_MS: '1000',
         BEECODEAI_SERVER_TASK_TTL_MS: '500',
       },
       logPath: join(root, 'logs', `server-${serverGeneration}.log`),
