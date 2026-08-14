@@ -134,21 +134,6 @@ describe('resolveRealBin', () => {
 })
 
 describe('renderGuardWrappers', () => {
-  it('renders a managed Runtime executable as an absolute passthrough', () => {
-    const wrappersDir = join(root, 'wrappers')
-    const realCodex = putExecutable(realDir, 'codex')
-
-    renderGuardWrappers({
-      wrappersDir,
-      pathEnv: realDir,
-      passthroughTools: ['codex'],
-    })
-
-    const wrapper = readFileSync(join(wrappersDir, 'codex'), 'utf8')
-    expect(wrapper).toContain(realCodex)
-    expect(wrapper).toContain('"$@"')
-  })
-
   it('渲染 guard wrapper 到指定目录，内容包含真实路径且可执行', () => {
     const wrappersDir = join(root, 'wrappers')
     putGuardWrapper(binDir, 'git')

@@ -111,6 +111,7 @@ export async function loadWorkerSession(
   const runtimeEnv = buildSessionEnvironment(process.env, {
     wrappersDir: config.wrappersDir,
     nodeExecutable: process.execPath,
+    daemonPath: config.runtimePath,
   })
   installSessionEnvironment(process.env, runtimeEnv)
   const warnings: string[] = []

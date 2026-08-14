@@ -29,11 +29,12 @@ describe('buildSessionEnvironment', () => {
     const result = buildSessionEnvironment(loginEnv, {
       wrappersDir,
       nodeExecutable: '/managed/node',
+      daemonPath: '/daemon/bin:/custom/bin',
     })
 
     expect(result).toEqual({
       ...loginEnv,
-      PATH: [wrappersDir, BIN_DIR, '/custom/bin', '/usr/bin'].join(delimiter),
+      PATH: [wrappersDir, BIN_DIR, '/custom/bin', '/usr/bin', '/daemon/bin'].join(delimiter),
       NODE: '/managed/node',
     })
   })
