@@ -11,17 +11,18 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   const comment = `${runPrefix} comment`
   const updatedDescription = `${runPrefix} description`
 
-  const repoCreate = await request.post(`${serverUrl}/api/repo/create`, {
-    data: {
-      id: repoId,
-      repoType: 'local_path',
-      computerId: computer.id,
-      localPath: `/tmp/${repoId}`,
-      description: `${runPrefix} repository`,
-    },
+  await page.goto('/repos/create')
+  await page.getByRole('button', { name: '固定路径' }).click()
+  await page.getByPlaceholder('my-repo').fill(repoId)
+  await page.getByPlaceholder('代码库描述（可选）').fill(`${runPrefix} repository`)
+  const chooseComputer = page.getByRole('button', { name: '选择 Computer' })
+  await chooseComputer.click()
+  await page.getByText(computer.displayName, { exact: true }).click()
+  await page.getByPlaceholder('~/my-project 或 /home/user/my-project').fill(`/tmp/${repoId}`)
+  const repoCreateResponse = await expectMutation(page, 'repo/create', async () => {
+    await page.getByRole('button', { name: '创建', exact: true }).click()
   })
-  expect(repoCreate.status()).toBe(200)
-  const repo = await repoCreate.json()
+  const repo = await repoCreateResponse.json()
   expect(repo).toMatchObject({ id: repoId, computerId: computer.id, repoType: 'local_path' })
 
   const repoList = await request.post(`${serverUrl}/api/repo/list`, { data: {} })
@@ -30,11 +31,15 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
     expect.arrayContaining([expect.objectContaining({ id: repoId })]),
   )
 
-  const repoUpdate = await request.post(`${serverUrl}/api/repo/update`, {
-    data: { id: repoId, description: `${runPrefix} repository updated`, branch: 'acceptance' },
+  await page.goto(`/repos/${repoId}`)
+  await page.getByPlaceholder('代码库描述（可选）').fill(`${runPrefix} repository updated`)
+  const repoUpdateResponse = await expectMutation(page, 'repo/update', async () => {
+    await page.getByRole('button', { name: '保存', exact: true }).click()
   })
-  expect(repoUpdate.status()).toBe(200)
-  expect(await repoUpdate.json()).toMatchObject({ id: repoId, branch: 'acceptance' })
+  expect(await repoUpdateResponse.json()).toMatchObject({
+    id: repoId,
+    description: `${runPrefix} repository updated`,
+  })
   const repoGet = await request.post(`${serverUrl}/api/repo/get`, { data: { id: repoId } })
   expect(repoGet.status()).toBe(200)
   expect(await repoGet.json()).toMatchObject({
@@ -42,11 +47,14 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
     description: `${runPrefix} repository updated`,
   })
 
-  const taskCreate = await request.post(`${serverUrl}/api/task/create`, {
-    data: { repoId, title: taskTitle, description: `${runPrefix} initial` },
+  await page.goto('/home/tasks/create')
+  await page.getByRole('button', { name: repoId, exact: true }).click()
+  await page.getByPlaceholder('输入任务标题...').fill(taskTitle)
+  await page.getByPlaceholder('详细描述你的任务...').fill(`${runPrefix} initial`)
+  const taskCreateResponse = await expectMutation(page, 'task/create', async () => {
+    await page.getByRole('button', { name: '创建任务', exact: true }).click()
   })
-  expect(taskCreate.status()).toBe(200)
-  const task = await taskCreate.json()
+  const task = await taskCreateResponse.json()
   expect(task).toMatchObject({ repoId, title: taskTitle, status: 'open' })
 
   const taskList = await request.post(`${serverUrl}/api/task/list`, { data: { repoId } })
@@ -55,11 +63,13 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
     expect.arrayContaining([expect.objectContaining({ id: task.id })]),
   )
 
-  const taskUpdate = await request.post(`${serverUrl}/api/task/update`, {
-    data: { id: task.id, title: updatedTitle, description: updatedDescription },
+  await page.goto(`/home/tasks/${task.id}/edit`)
+  await page.getByPlaceholder('输入任务标题...').fill(updatedTitle)
+  await page.getByPlaceholder('详细描述你的任务...').fill(updatedDescription)
+  const taskUpdateResponse = await expectMutation(page, 'task/update', async () => {
+    await page.getByRole('button', { name: '保存', exact: true }).click()
   })
-  expect(taskUpdate.status()).toBe(200)
-  expect(await taskUpdate.json()).toMatchObject({ id: task.id, title: updatedTitle })
+  expect(await taskUpdateResponse.json()).toMatchObject({ id: task.id, title: updatedTitle })
   const taskGet = await request.post(`${serverUrl}/api/task/get`, { data: { id: task.id } })
   expect(taskGet.status()).toBe(200)
   expect(await taskGet.json()).toMatchObject({
@@ -68,11 +78,12 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
     description: updatedDescription,
   })
 
-  const commentCreate = await request.post(`${serverUrl}/api/comment/create`, {
-    data: { taskId: task.id, content: comment },
+  await page.goto(`/home/tasks/${task.id}`)
+  await page.getByPlaceholder('输入指令...').fill(comment)
+  const commentCreateResponse = await expectMutation(page, 'comment/create', async () => {
+    await page.getByRole('button', { name: '发送（Ctrl/⌘Enter）' }).click()
   })
-  expect(commentCreate.status()).toBe(200)
-  expect(await commentCreate.json()).toMatchObject({ taskId: task.id, content: comment })
+  expect(await commentCreateResponse.json()).toMatchObject({ taskId: task.id, content: comment })
   const comments = await request.post(`${serverUrl}/api/comment/list`, {
     data: { taskId: task.id },
   })
@@ -92,11 +103,13 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
     expect.arrayContaining([expect.objectContaining({ taskId: task.id, content: comment })]),
   )
 
-  const workflow = await request.post(`${serverUrl}/api/comment/create`, {
-    data: { taskId: task.id, content: `${runPrefix} completed`, workflowAction: 'end' },
+  await page.getByRole('button', { name: '流程' }).click()
+  await page.getByRole('button', { name: '结束任务' }).click()
+  await page.getByPlaceholder('请填写「结束任务」的评论...').fill(`${runPrefix} completed`)
+  const workflowResponse = await expectMutation(page, 'comment/create', async () => {
+    await page.getByRole('button', { name: '发送（Ctrl/⌘Enter）' }).click()
   })
-  expect(workflow.status()).toBe(200)
-  expect(await workflow.json()).toMatchObject({
+  expect(await workflowResponse.json()).toMatchObject({
     taskId: task.id,
     content: `${runPrefix} completed`,
   })
@@ -132,17 +145,21 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   await expect(page.getByText(updatedTitle, { exact: true })).toBeVisible()
   await expect(page.getByText(comment, { exact: true })).toBeVisible()
 
-  const collectionCreate = await request.post(`${serverUrl}/api/collection/create`, {
-    data: { name: `${runPrefix} collection`, repoIds: [repoId], order: 17 },
+  await page.goto('/collections/create')
+  await page.getByPlaceholder('我的清单').fill(`${runPrefix} collection`)
+  await page.getByText(repoId, { exact: true }).click()
+  const collectionCreateResponse = await expectMutation(page, 'collection/create', async () => {
+    await page.getByRole('button', { name: '创建', exact: true }).click()
   })
-  expect(collectionCreate.status()).toBe(200)
-  const collection = await collectionCreate.json()
+  const collection = await collectionCreateResponse.json()
   expect(collection).toMatchObject({ name: `${runPrefix} collection`, repoIds: [repoId] })
-  const collectionUpdate = await request.post(`${serverUrl}/api/collection/update`, {
-    data: { id: collection.id, name: `${runPrefix} collection updated`, repoIds: [] },
+  await page.goto(`/collections/${collection.id}`)
+  await page.getByPlaceholder('清单名称').fill(`${runPrefix} collection updated`)
+  await page.getByText(repoId, { exact: true }).click()
+  const collectionUpdateResponse = await expectMutation(page, 'collection/update', async () => {
+    await page.getByRole('button', { name: '保存', exact: true }).click()
   })
-  expect(collectionUpdate.status()).toBe(200)
-  expect(await collectionUpdate.json()).toMatchObject({
+  expect(await collectionUpdateResponse.json()).toMatchObject({
     id: collection.id,
     name: `${runPrefix} collection updated`,
     repoIds: [],
@@ -157,18 +174,22 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   await page.goto('/collections')
   await expect(page.getByText(`${runPrefix} collection updated`, { exact: true })).toBeVisible()
 
-  const collectionDelete = await request.post(`${serverUrl}/api/collection/delete`, {
-    data: { id: collection.id },
+  await page.goto(`/collections/${collection.id}`)
+  page.once('dialog', (dialog) => dialog.accept())
+  await expectMutation(page, 'collection/delete', async () => {
+    await page.getByRole('button', { name: '删除清单' }).click()
   })
-  expect(collectionDelete.status()).toBe(200)
   const afterCollectionDelete = await request.post(`${serverUrl}/api/collection/list`, { data: {} })
   expect(afterCollectionDelete.status()).toBe(200)
   expect((await afterCollectionDelete.json()).items).not.toEqual(
     expect.arrayContaining([expect.objectContaining({ id: collection.id })]),
   )
 
-  const repoDelete = await request.post(`${serverUrl}/api/repo/delete`, { data: { id: repoId } })
-  expect(repoDelete.status()).toBe(200)
+  await page.goto(`/repos/${repoId}`)
+  page.once('dialog', (dialog) => dialog.accept())
+  await expectMutation(page, 'repo/delete', async () => {
+    await page.getByRole('button', { name: '删除代码库' }).click()
+  })
   const finalRepos = await request.post(`${serverUrl}/api/repo/list`, { data: {} })
   expect(finalRepos.status()).toBe(200)
   expect((await finalRepos.json()).items).not.toEqual(
