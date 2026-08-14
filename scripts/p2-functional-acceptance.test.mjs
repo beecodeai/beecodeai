@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -467,4 +468,26 @@ test('output scan accepts an absent partial scenario result without masking the 
 test('P2 checkpoint reads the database selected by the acceptance runtime environment', async () => {
   const { daemonDatabasePath } = await import('./p2-acceptance/environment.mjs')
   assert.equal(daemonDatabasePath('/tmp/p2-root', 'acceptance'), '/tmp/p2-root/daemon/beecodeai-acceptance.db')
+
+  const { checkpoint } = await import('./p2-acceptance/scenario-6.mjs')
+  const root = await mkdtemp(join(tmpdir(), 'p2-checkpoint-'))
+  const dbPath = daemonDatabasePath(root, 'acceptance')
+  const requireFromServer = createRequire(join(process.cwd(), 'server', 'package.json'))
+  const Database = requireFromServer('better-sqlite3')
+  await mkdir(join(root, 'daemon'), { recursive: true })
+  const db = new Database(dbPath)
+  try {
+    db.exec('CREATE TABLE sessionCheckpoints (sessionId TEXT, runtimeSessionId TEXT, lastConsumedEventId INTEGER)')
+    db.prepare('INSERT INTO sessionCheckpoints VALUES (?, ?, ?)').run('session-1', 'runtime-1', 7)
+    assert.deepEqual(checkpoint({ daemonDbPath: dbPath }, 'session-1'), {
+      sessionId: 'session-1', runtimeSessionId: 'runtime-1', lastConsumedEventId: 7,
+    })
+    assert.throws(
+      () => checkpoint({ root, daemonDbPath: undefined }, 'session-1'),
+      /daemonDbPath is required/,
+    )
+  } finally {
+    db.close()
+    await rm(root, { recursive: true, force: true })
+  }
 })
