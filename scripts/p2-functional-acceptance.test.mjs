@@ -230,15 +230,21 @@ test('acceptance HOME exposes GitHub auth at login-shell default paths', async (
     const hosts = 'github.com:\n  oauth_token: acceptance-canary\n'
     await writeFile(join(source, 'hosts.yml'), hosts, { mode: 0o600 })
 
-    await prepareAcceptanceGitHubHome(home, { sourceGhConfigDir: source })
+    await prepareAcceptanceGitHubHome(home, {
+      sourceGhConfigDir: source,
+      sourceEnv: { HTTPS_PROXY: 'http://127.0.0.1:7897' },
+    })
 
     assert.equal(await readFile(join(home, '.config', 'gh', 'hosts.yml'), 'utf8'), hosts)
     assert.equal((await stat(join(home, '.config', 'gh', 'hosts.yml'))).mode & 0o777, 0o600)
-    assert.match(
-      await readFile(join(home, '.gitconfig'), 'utf8'),
-      /helper = !\/usr\/bin\/gh auth git-credential/,
-    )
+    const gitConfig = await readFile(join(home, '.gitconfig'), 'utf8')
+    assert.match(gitConfig, /helper = !\/usr\/bin\/gh auth git-credential/)
+    assert.match(gitConfig, /\[http\]\n\tproxy = http:\/\/127\.0\.0\.1:7897/)
     assert.equal((await stat(join(home, '.gitconfig'))).mode & 0o777, 0o600)
+
+    const directHome = join(root, 'direct-home')
+    await prepareAcceptanceGitHubHome(directHome, { sourceGhConfigDir: source, sourceEnv: {} })
+    assert.doesNotMatch(await readFile(join(directHome, '.gitconfig'), 'utf8'), /\[http\]/)
   } finally {
     await rm(root, { recursive: true, force: true })
   }

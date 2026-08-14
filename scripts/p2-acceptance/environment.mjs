@@ -140,6 +140,7 @@ export async function prepareAcceptanceGitHubHome(
   {
     sourceGhConfigDir =
       process.env.GH_CONFIG_DIR ?? join(process.env.HOME ?? '', '.config', 'gh'),
+    sourceEnv = process.env,
   } = {},
 ) {
   const targetGhConfigDir = join(home, '.config', 'gh')
@@ -149,12 +150,17 @@ export async function prepareAcceptanceGitHubHome(
     await readFile(join(sourceGhConfigDir, 'hosts.yml')),
     { mode: 0o600, flag: 'wx' },
   )
+  const proxy =
+    sourceEnv.HTTPS_PROXY ??
+    sourceEnv.https_proxy ??
+    sourceEnv.HTTP_PROXY ??
+    sourceEnv.http_proxy
   await writeFile(
     join(home, '.gitconfig'),
     `[credential "https://github.com"]
 	helper =
 	helper = !/usr/bin/gh auth git-credential
-`,
+${proxy ? `[http]\n\tproxy = ${proxy}\n` : ''}`,
     { mode: 0o600, flag: 'wx' },
   )
 }
