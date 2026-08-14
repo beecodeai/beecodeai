@@ -88,10 +88,13 @@ describe('createClaudeWorkerSession', () => {
     resolveInitialization()
     const session = await creating
 
-    expect(session.runtimeSessionId).toBe('daemon-session')
+    expect(session.runtimeSessionId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+    )
+    expect(session.runtimeSessionId).not.toBe('daemon-session')
     expect(mocks.capturedOptions).toMatchObject({
       cwd: '/workspace/a',
-      sessionId: 'daemon-session',
+      sessionId: session.runtimeSessionId,
       permissionMode: 'bypassPermissions',
       allowDangerouslySkipPermissions: true,
       systemPrompt: {

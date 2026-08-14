@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { buildImageReadGuardHooks } from '../../services/image-read-guard'
 import { InputInbox } from '../shared/input-inbox'
@@ -17,7 +18,7 @@ export async function createClaudeWorkerSession(
   if (!providerEnv) throw new Error('Claude Worker start config is missing providerEnv')
   assertCompleteProtocolConfig(providerEnv)
 
-  const runtimeSessionId = config.runtimeSessionId ?? config.sessionId
+  const runtimeSessionId = config.runtimeSessionId ?? randomUUID()
   const stderrMessages: string[] = []
   const options = await buildAgentSdkOptions(
     config.workdir,
