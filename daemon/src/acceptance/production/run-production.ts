@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { runArtifactPreflight } from './artifact-preflight'
 import type { ProductionAcceptanceOptions } from './options.js'
+import { runReadinessRound } from './round'
 import { createExecutionPlan } from './state'
 
 const repositoryRoot = fileURLToPath(new URL('../../../../', import.meta.url))
@@ -10,7 +11,7 @@ export async function runProduction(
   sourceEvidence: { ok: boolean },
   {
     artifactPreflight = () => runArtifactPreflight(repositoryRoot),
-    runRounds = async () => 2,
+    runRounds,
     writeReport = (report: unknown) => process.stderr.write(`${JSON.stringify(report)}\n`),
   }: {
     artifactPreflight?: () => Promise<{ ok: boolean; issues: unknown[] }>
@@ -23,6 +24,13 @@ export async function runProduction(
   writeReport({ phase: 'artifactPreflight', ...artifactEvidence })
   if (!artifactEvidence.ok) return 2
   const plan = createExecutionPlan(options)
-  writeReport({ status: 'rounds-pending', ...plan, phases: ['rounds'] })
-  return runRounds(options)
+  writeReport({ status: 'rounds-starting', ...plan, phases: ['rounds'] })
+  if (runRounds) return runRounds(options)
+  const rounds = options.diagnosticOnly ? [1] : [1, 2]
+  for (const round of rounds) {
+    const evidence = await runReadinessRound(round)
+    writeReport({ phase: 'processReadiness', ...evidence })
+  }
+  writeReport({ status: 'runtime-self-tests-pending', diagnosticOnly: options.diagnosticOnly })
+  return 2
 }

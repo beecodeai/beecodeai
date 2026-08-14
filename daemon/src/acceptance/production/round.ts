@@ -1,0 +1,219 @@
+import type { ChildProcess } from 'node:child_process'
+import { access, chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { reserveLoopbackPort, startManagedProcess, stopManagedProcess } from './process'
+import { waitForServerReady } from './readiness'
+
+const repositoryRoot = fileURLToPath(new URL('../../../../', import.meta.url))
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+interface Isolation {
+  root: string
+  serverDb: string
+  daemonRoot: string
+}
+interface ProcessHandle {
+  pid?: number
+}
+interface RoundDependencies {
+  createIsolation: (round: number) => Promise<Isolation>
+  startServer: (isolation: Isolation, serverPort: number) => ProcessHandle
+  waitServer: (serverUrl: string) => Promise<unknown>
+  createComputer: (serverUrl: string, round: number) => Promise<string>
+  writeDaemonConfig: (isolation: Isolation, serverUrl: string, computerId: string) => Promise<void>
+  startDaemon: (isolation: Isolation) => ProcessHandle
+  waitDaemon: (computerId: string) => Promise<void>
+  waitRegistered: (serverUrl: string, computerId: string) => Promise<void>
+  stopProcess: (process: ProcessHandle) => Promise<void>
+  removeIsolation: (isolation: Isolation) => Promise<void>
+  reserveServerPort: () => Promise<number>
+}
+
+function childEnvironment(extra: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const env = { ...process.env, ...extra }
+  delete env.ACCEPTANCE_ANTHROPIC_API_KEY
+  delete env.ACCEPTANCE_OPENAI_API_KEY
+  delete env.ACCEPTANCE_OPENAI_RESPONSE_API_KEY
+  return env
+}
+
+async function createIsolation(round: number): Promise<Isolation> {
+  const root = await mkdtemp(join(tmpdir(), `beecodeai-production-round-${round}-`))
+  await chmod(root, 0o700)
+  const daemonRoot = join(root, 'daemon')
+  await mkdir(daemonRoot, { mode: 0o700 })
+  await mkdir(join(root, 'home'), { mode: 0o700 })
+  return { root, serverDb: join(root, 'server.db'), daemonRoot }
+}
+
+function startServer(isolation: Isolation, serverPort: number): ChildProcess {
+  const serverUrl = `http://127.0.0.1:${serverPort}`
+  return startManagedProcess(process.execPath, [join(repositoryRoot, 'server/dist/index.js')], {
+    cwd: join(repositoryRoot, 'server'),
+    env: childEnvironment({
+      BEECODEAI_SERVER_ENV: 'acceptance',
+      BEECODEAI_SERVER_HOST: '127.0.0.1',
+      BEECODEAI_SERVER_PORT: String(serverPort),
+      BEECODEAI_SERVER_PUBLIC_URL: serverUrl,
+      BEECODEAI_SERVER_DB_PATH: isolation.serverDb,
+      BEECODEAI_SERVER_ATTACHMENT_DIR: join(isolation.root, 'attachments'),
+    }),
+  })
+}
+
+async function rpc(
+  serverUrl: string,
+  method: string,
+  params: unknown,
+): Promise<Record<string, unknown>> {
+  const response = await fetch(`${serverUrl}/api/${method}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(params),
+  })
+  const body = (await response.json()) as Record<string, unknown>
+  if (!response.ok)
+    throw new Error(`${method} failed with ${response.status}: ${String(body.code)}`)
+  return body
+}
+
+async function createComputer(serverUrl: string, round: number): Promise<string> {
+  const body = await rpc(serverUrl, 'computer/create', {
+    displayName: `Production acceptance round ${round}`,
+  })
+  if (typeof body.computerId !== 'string' || !body.computerId) {
+    throw new Error('computer/create returned an invalid computerId')
+  }
+  return body.computerId
+}
+
+async function writeDaemonConfig(
+  isolation: Isolation,
+  serverUrl: string,
+  computerId: string,
+): Promise<void> {
+  await writeFile(
+    join(isolation.daemonRoot, 'daemon-config.json'),
+    `${JSON.stringify({ computerId, serverUrl })}\n`,
+    { mode: 0o600, flag: 'wx' },
+  )
+}
+
+function startDaemon(isolation: Isolation): ChildProcess {
+  return startManagedProcess(process.execPath, [join(repositoryRoot, 'daemon/dist/index.js')], {
+    cwd: join(repositoryRoot, 'daemon'),
+    env: childEnvironment({
+      BEECODEAI_ENV: 'v6',
+      BEECODEAI_DIR: isolation.daemonRoot,
+      HOME: join(isolation.root, 'home'),
+      HOST: '127.0.0.1',
+    }),
+  })
+}
+
+async function waitForRpc(
+  operation: () => Promise<boolean>,
+  description: string,
+  deadlineMs = 30_000,
+): Promise<void> {
+  const deadline = Date.now() + deadlineMs
+  let lastError = new Error(`${description} not ready`)
+  do {
+    try {
+      if (await operation()) return
+    } catch (error) {
+      lastError = error instanceof Error ? error : new Error(String(error))
+    }
+    await sleep(100)
+  } while (Date.now() < deadline)
+  throw new Error(`${description} deadline exceeded: ${lastError.message}`)
+}
+
+async function waitDaemon(computerId: string): Promise<void> {
+  await waitForRpc(async () => {
+    const response = await fetch('http://127.0.0.1:9690/api/daemon/computer/health', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ computerId }),
+    })
+    if (!response.ok) return false
+    const body = (await response.json()) as Record<string, unknown>
+    return (
+      Object.keys(body).sort().join(',') === 'computerId,ok' &&
+      body.ok === true &&
+      body.computerId === computerId
+    )
+  }, 'Daemon health')
+}
+
+async function waitRegistered(serverUrl: string, computerId: string): Promise<void> {
+  await waitForRpc(async () => {
+    const body = await rpc(serverUrl, 'computer/status', { computerId })
+    return body.ok === true && body.computerId === computerId
+  }, 'Server registered Computer')
+}
+
+async function removeIsolation(isolation: Isolation): Promise<void> {
+  await rm(isolation.root, { recursive: true, force: true })
+  try {
+    await access(isolation.root)
+    throw new Error(`Acceptance isolation still exists: ${isolation.root}`)
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('Acceptance isolation')) throw error
+  }
+}
+
+const defaults: RoundDependencies = {
+  createIsolation,
+  startServer,
+  waitServer: (serverUrl) => waitForServerReady(serverUrl),
+  createComputer,
+  writeDaemonConfig,
+  startDaemon,
+  waitDaemon,
+  waitRegistered,
+  stopProcess: (child) => stopManagedProcess(child as ChildProcess, 10_000),
+  removeIsolation,
+  reserveServerPort: reserveLoopbackPort,
+}
+
+export async function runReadinessRound(
+  round: number,
+  overrides: Partial<RoundDependencies> = {},
+): Promise<{
+  round: number
+  computerId: string
+  serverDb: string
+  daemonRoot: string
+  cleanupConfirmed: true
+}> {
+  const dependencies = { ...defaults, ...overrides }
+  const isolation = await dependencies.createIsolation(round)
+  let server: ProcessHandle | null = null
+  let daemon: ProcessHandle | null = null
+  let computerId = ''
+  try {
+    const serverPort = await dependencies.reserveServerPort()
+    const serverUrl = `http://127.0.0.1:${serverPort}`
+    server = dependencies.startServer(isolation, serverPort)
+    await dependencies.waitServer(serverUrl)
+    computerId = await dependencies.createComputer(serverUrl, round)
+    await dependencies.writeDaemonConfig(isolation, serverUrl, computerId)
+    daemon = dependencies.startDaemon(isolation)
+    await dependencies.waitDaemon(computerId)
+    await dependencies.waitRegistered(serverUrl, computerId)
+  } finally {
+    if (daemon) await dependencies.stopProcess(daemon)
+    if (server) await dependencies.stopProcess(server)
+    await dependencies.removeIsolation(isolation)
+  }
+  return {
+    round,
+    computerId,
+    serverDb: isolation.serverDb,
+    daemonRoot: isolation.daemonRoot,
+    cleanupConfirmed: true,
+  }
+}
