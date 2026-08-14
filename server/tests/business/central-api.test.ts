@@ -90,8 +90,12 @@ describe('central business HTTP API', () => {
     const { response, body } = await rpc('computer/create', { displayName: "Boss's laptop" })
     expect(response.status).toBe(200)
     expect(body.computerId).toMatch(/^computer_[a-z0-9]+$/)
-    expect(body.installCommand).toContain('https://center.example.test')
-    expect(body.installCommand).toContain(body.computerId)
+    const expected = `sudo bash daemon/install.sh --server-url 'https://center.example.test' --computer-id '${body.computerId}'`
+    expect(body.installCommand).toBe(expected)
+    expect((await rpc('computer/installCommand', { id: body.computerId })).body).toEqual({
+      computerId: body.computerId,
+      installCommand: expected,
+    })
     expect((await rpc('computer/list')).body).toMatchObject({
       items: [{ displayName: "Boss's laptop" }],
     })
