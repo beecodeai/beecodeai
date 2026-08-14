@@ -53,7 +53,7 @@ describe('Computer SDK HTTP contract', () => {
       { ...computer, displayName: 'Renamed' },
     ],
     ['delete', { id: 'computer-1' }, { deleted: true }],
-    ['status', { computerId: 'computer-1' }, { online: true }],
+    ['status', { computerId: 'computer-1' }, { ok: true, computerId: 'computer-1' }],
     [
       'resource',
       { computerId: 'computer-1' },

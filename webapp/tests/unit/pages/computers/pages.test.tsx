@@ -68,7 +68,7 @@ describe('Computer pages', () => {
     vi.clearAllMocks()
     useComputerStoreState = { computers: [computer], loading: false, error: null }
     api.get.mockResolvedValue(computer)
-    api.status.mockResolvedValue({ online: true })
+    api.status.mockResolvedValue({ ok: true, computerId: 'computer-1' })
     api.resource.mockResolvedValue(resource)
     api.runtimeInfo.mockResolvedValue({ items: [] })
   })
