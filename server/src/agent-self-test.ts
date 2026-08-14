@@ -186,7 +186,14 @@ export async function runAgentSelfTest(
       if (!(comment && turnCompleted)) await sleep(100)
     }
     if (!(comment && turnCompleted))
-      throw new RpcError('OutcomeUnknown', 'Agent self-test completion outcome is unknown')
+      throw new RpcError(
+        'OutcomeUnknown',
+        comment
+          ? 'Agent self-test turn completion is missing'
+          : turnCompleted
+            ? 'Agent self-test nonce comment is missing'
+            : 'Agent self-test comment and turn completion are missing',
+      )
     db.prepare(
       "UPDATE sessions SET desiredState='ended',desiredReason='close',desiredEndedAt=?,updatedAt=? WHERE id=?",
     ).run(Date.now(), Date.now(), sessionId)
