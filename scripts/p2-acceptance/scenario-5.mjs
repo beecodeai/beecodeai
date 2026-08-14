@@ -30,6 +30,11 @@ function eventRows(env, taskId) {
   } finally { db.close() }
 }
 
+export function commentEventId(comment) {
+  assert(Number.isInteger(comment?.id))
+  return comment.id
+}
+
 export async function scenario5(env) {
   const { rpc } = env
   const started = Date.now()
@@ -126,10 +131,11 @@ export async function scenario5(env) {
     content: `@${agentId} deterministic reminder request`,
     attachmentRefs: [],
   })).body
+  const pendingEventId = commentEventId(pending)
   const db3 = openDb(env)
   try {
     db3.prepare("UPDATE taskEvents SET createdAt=? WHERE taskId=? AND type='comment' AND id=?")
-      .run(Date.now() - 2_000, reminderTask.id, pending.eventId)
+      .run(Date.now() - 2_000, reminderTask.id, pendingEventId)
   } finally { db3.close() }
   const reminder = await waitFor('reply reminder', async () => {
     const events = eventRows(env, reminderTask.id).filter((event) => event.payload.kind === 'reply_reminder')
@@ -137,7 +143,7 @@ export async function scenario5(env) {
     return events[0]
   })
   assert.equal(reminder.payload.agentId, agentId)
-  assert.equal(reminder.payload.pendingEventId, pending.eventId)
+  assert.equal(reminder.payload.pendingEventId, pendingEventId)
   assert.equal(reminder.payload.strength, 'strong')
   await delay(250)
   assert.equal(eventRows(env, reminderTask.id).filter((event) => event.payload.kind === 'reply_reminder').length, 1)
@@ -192,12 +198,12 @@ export async function scenario5(env) {
       autoFollowUpEventId: autoEvent.id,
       autoFollowUpCountAfterRepeatedTicks,
       autoFollowUpCountAfterRestart,
-      resumedActivityEventId: resumedActivity.eventId,
+      resumedActivityEventId: commentEventId(resumedActivity),
       secondAutoFollowUpEventId: secondAutoEvent.id,
       autoFollowUpCountAfterNewActivity,
       autoFollowUpCountAfterSecondRestart,
       replyReminderEventId: reminder.id,
-      pendingEventId: pending.eventId,
+      pendingEventId,
       replyReminderCountAfterRestart,
     },
     cleanup: { ok: true },

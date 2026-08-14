@@ -155,8 +155,9 @@ async function gitSha() {
   return (await runCommand('git', ['rev-parse', 'HEAD'], { label: 'git rev-parse HEAD' })).stdout.trim()
 }
 
-function assertSecretsAbsent(value, secrets) {
-  const text = typeof value === 'string' ? value : JSON.stringify(value)
+export function assertSecretsAbsent(value, secrets) {
+  const serialized = typeof value === 'string' ? value : JSON.stringify(value)
+  const text = serialized ?? ''
   for (const secret of secrets) {
     if (secret && text.includes(secret)) throw new Error('acceptance output contains a provider credential')
   }

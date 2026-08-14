@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import {
   assertCompleteReport,
+  assertSecretsAbsent,
   loadAcceptanceEnvironment,
   parseArguments,
   redactText,
@@ -450,4 +451,15 @@ test('P2 scenario boundary preserves the scenario id and original cause', async 
     runScenario(3, async () => { throw rootCause }),
     (error) => error.message === 'scenario #3 failed' && error.cause === rootCause,
   )
+})
+
+
+test('P2 scheduler consumes the canonical Comment row id', async () => {
+  const { commentEventId } = await import('./p2-acceptance/scenario-5.mjs')
+  assert.equal(commentEventId({ id: 26 }), 26)
+})
+
+test('output scan accepts an absent partial scenario result without masking the primary failure', () => {
+  assert.doesNotThrow(() => assertSecretsAbsent(undefined, ['profile-value']))
+  assert.throws(() => assertSecretsAbsent({ failure: 'profile-value' }, ['profile-value']), /provider credential/)
 })
