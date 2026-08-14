@@ -227,7 +227,10 @@ export async function scenario1(env, githubRepo) {
     const taskTitle = `${runId} PR acceptance`
     await rpc('repo/create', { id: repoId, repoType: 'git', gitUrl: `https://github.com/${githubRepo}.git`, branch: 'main' })
     await rpc('agent/create', { id: agentId, computerId: env.computerId, runtimeType: 'codebuddy' })
-    const task = (await rpc('task/create', { repoId, title: taskTitle })).body
+    const taskDescription = [humanPr, agentPr, mergePr]
+      .map((pr) => `[${pr.title}](${pr.html_url})`)
+      .join('\n\n')
+    const task = (await rpc('task/create', { repoId, title: taskTitle, description: taskDescription })).body
     const noExecutorViewCalls = daemonRequestCalls(env, '/api/daemon/pullRequest/view')
     const noExecutor = await rpc(
       'pullRequest/view',
@@ -253,10 +256,6 @@ export async function scenario1(env, githubRepo) {
       ),
     )
     assert.equal(daemonRequestCalls(env, '/api/daemon/pullRequest/view'), duplicateViewCalls)
-    for (const pr of [humanPr, agentPr, mergePr]) {
-      await rpc('comment/create', { taskId: task.id, content: `[${pr.title}](${pr.html_url})` })
-    }
-
     const initialCli = await env.cli(['pr', 'view', '--url', humanPr.html_url], context)
     assert.deepEqual(snapshotFacts(initialCli), snapshotFacts(await githubView(humanPr.html_url)))
 
