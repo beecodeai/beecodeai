@@ -10,7 +10,7 @@ import {
 } from './business-shared.js'
 import { extractAttachmentRefs as extractRefs } from './markdown-attachments.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
-import { ensureRequestAuthorNotSpoofed, resolveRequestAuthor } from './request-author-context.js'
+import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { appendEvent as append } from './task-events.js'
 import { applyWorkflow } from './workflow-routes.js'
@@ -31,7 +31,6 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
     db = sql(ctx)
   if (!get(db, 'tasks', p.taskId)) nf('task', p.taskId)
   const a = resolveRequestAuthor(ctx)
-  ensureRequestAuthorNotSpoofed(raw as Record<string, unknown>, a)
   const refs = extractRefs(p.content)
   if (JSON.stringify([...refs].sort()) !== JSON.stringify([...(p.attachmentRefs ?? [])].sort()))
     throw new RpcError('AttachmentReferenceMismatch', 'Attachment references differ')

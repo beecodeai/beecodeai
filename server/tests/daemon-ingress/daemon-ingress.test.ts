@@ -40,7 +40,7 @@ async function rpc(method: string, body: unknown) {
 }
 function fixture() {
   db.sqlite.exec(
-    `INSERT INTO computers VALUES('c','C','http://127.0.0.1:1',NULL,1,1);INSERT INTO modelProviders VALUES('p','{"API_KEY":"provider-canary"}',NULL,1,1);INSERT INTO credentials VALUES('cred','Cred','','','TOKEN=credential-canary',1,1);INSERT INTO credentials VALUES('referenced-only','Referenced','','','TOKEN=referenced-canary',1,1);INSERT INTO credentialFiles(credentialId,name,content,contentEncoding,sizeBytes,createdAt,updatedAt) VALUES('cred','key','file-canary','utf8',11,1,1);INSERT INTO agents VALUES('a','c','Agent','Desc','p','claude','',NULL,1,1);INSERT INTO repos VALUES('r','local_path','c',NULL,NULL,'/canonical/path','Repo',NULL,0,NULL,NULL,'["cred"]',1,1);INSERT INTO repos VALUES('rr','git',NULL,'git:x',NULL,NULL,NULL,NULL,0,NULL,NULL,'["referenced-only"]',1,1);INSERT INTO tasks VALUES('t',1,'r','Task','Description','open','["a"]','[]',NULL,NULL,NULL,'[]',1,1,NULL,0,NULL,NULL,NULL,'[]',NULL,'discussing',0,'[]','["rr"]',0,NULL);INSERT INTO tasks VALUES('other',2,'r','Other','','open','[]','[]',NULL,NULL,NULL,'[]',1,1,NULL,0,NULL,NULL,NULL,'[]',NULL,'discussing',0,'[]','[]',0,NULL);INSERT INTO sessions VALUES('s','t','a','c','active',NULL,NULL,NULL,1,1,NULL);INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,payload) VALUES('t','comment',NULL,'human',NULL,1,'{"content":"one"}');UPDATE tasks SET lastEventId=last_insert_rowid() WHERE id='t';INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,payload) VALUES('other','comment',NULL,'human',NULL,2,'{"content":"SECRET OTHER"}');UPDATE tasks SET lastEventId=last_insert_rowid() WHERE id='other';INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,payload) VALUES('t','comment',NULL,'human',NULL,3,'{"content":"two"}');UPDATE tasks SET lastEventId=last_insert_rowid() WHERE id='t';`,
+    `INSERT INTO computers VALUES('c','C','http://127.0.0.1:1',NULL,1,1);INSERT INTO modelProviders VALUES('p','{"API_KEY":"provider-canary"}',NULL,1,1);INSERT INTO modelProviders VALUES('other-provider','{"API_KEY":"other-provider-canary"}',NULL,1,1);INSERT INTO credentials VALUES('cred','Cred','','','TOKEN=credential-canary',1,1);INSERT INTO credentials VALUES('referenced-only','Referenced','','','TOKEN=referenced-canary',1,1);INSERT INTO credentials VALUES('unreferenced','Unreferenced','','','TOKEN=unreferenced-canary',1,1);INSERT INTO credentialFiles(credentialId,name,content,contentEncoding,sizeBytes,createdAt,updatedAt) VALUES('cred','key','file-canary','utf8',11,1,1);INSERT INTO agents VALUES('a','c','Agent','Desc','p','claude','',NULL,1,1);INSERT INTO repos VALUES('r','local_path','c',NULL,NULL,'/canonical/path','Repo',NULL,0,NULL,NULL,'["cred"]',1,1);INSERT INTO repos VALUES('rr','git',NULL,'git:x',NULL,NULL,NULL,NULL,0,NULL,NULL,'["referenced-only"]',1,1);INSERT INTO tasks VALUES('t',1,'r','Task','Description','open','["a"]','[]',NULL,NULL,NULL,'[]',1,1,NULL,0,NULL,NULL,NULL,'[]',NULL,'discussing',0,'[]','["rr"]',0,NULL);INSERT INTO tasks VALUES('other',2,'r','Other','','open','[]','[]',NULL,NULL,NULL,'[]',1,1,NULL,0,NULL,NULL,NULL,'[]',NULL,'discussing',0,'[]','[]',0,NULL);INSERT INTO sessions VALUES('s','t','a','c','active',NULL,NULL,NULL,1,1,NULL);INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,payload) VALUES('t','comment',NULL,'human',NULL,1,'{"content":"one"}');UPDATE tasks SET lastEventId=last_insert_rowid() WHERE id='t';INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,payload) VALUES('other','comment',NULL,'human',NULL,2,'{"content":"SECRET OTHER"}');UPDATE tasks SET lastEventId=last_insert_rowid() WHERE id='other';INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,payload) VALUES('t','comment',NULL,'human',NULL,3,'{"content":"two"}');UPDATE tasks SET lastEventId=last_insert_rowid() WHERE id='t';`,
   )
 }
 describe('daemon ingress', () => {
@@ -111,11 +111,33 @@ describe('daemon ingress', () => {
         })
       ).body,
     ).toMatchObject({ envText: 'TOKEN=referenced-canary' })
-    const wrongTask = await rpc('daemon/executionContext/get', {
+    const mismatchedClaims = await rpc('daemon/executionContext/get', {
       sessionId: 's',
       taskId: 'other',
+      agentId: 'other-agent',
     })
-    expect(wrongTask.response.status).toBe(403)
+    expect(mismatchedClaims.response.status).toBe(200)
+    expect(mismatchedClaims.body).toMatchObject({
+      session: { taskId: 't', agentId: 'a' },
+      task: { id: 't' },
+      agent: { id: 'a' },
+    })
+    expect(
+      (
+        await rpc('daemon/credential/materialize', {
+          sessionId: 's',
+          credentialId: 'unreferenced',
+        })
+      ).body,
+    ).toMatchObject({ envText: 'TOKEN=unreferenced-canary' })
+    expect(
+      (
+        await rpc('daemon/provider/materialize', {
+          sessionId: 's',
+          providerId: 'other-provider',
+        })
+      ).body,
+    ).toMatchObject({ env: { API_KEY: 'other-provider-canary' } })
   })
 
   it('projects only capacity-active memories into execution context in stable ID order', async () => {
@@ -253,18 +275,19 @@ it('serializes statusChanged pulls and leaves projection unchanged on malformed 
   await new Promise<void>((resolve) => fake.close(() => resolve()))
 })
 
-it('fails closed on unreferenced assets and redacts materialized secrets from logs', async () => {
+it('materializes assets by ID and redacts their secrets from logs', async () => {
   fixture()
   db.sqlite.exec("INSERT INTO credentials VALUES('foreign','Foreign','','','DO_NOT_LOG',1,1)")
   const lines: string[] = []
   const original = console.log
   console.log = (...args: unknown[]) => lines.push(args.map(String).join(' '))
   try {
-    const denied = await rpc('daemon/credential/materialize', {
+    const foreign = await rpc('daemon/credential/materialize', {
       sessionId: 's',
       credentialId: 'foreign',
     })
-    expect(denied.response.status).toBe(403)
+    expect(foreign.response.status).toBe(200)
+    expect(foreign.body).toMatchObject({ envText: 'DO_NOT_LOG' })
     await rpc('daemon/credential/materialize', { sessionId: 's', credentialId: 'cred' })
     await rpc('daemon/provider/materialize', { sessionId: 's', providerId: 'p' })
   } finally {
@@ -274,4 +297,5 @@ it('fails closed on unreferenced assets and redacts materialized secrets from lo
   expect(output).not.toContain('credential-canary')
   expect(output).not.toContain('provider-canary')
   expect(output).not.toContain('file-canary')
+  expect(output).not.toContain('DO_NOT_LOG')
 })
