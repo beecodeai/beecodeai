@@ -54,6 +54,7 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
     description: `${runPrefix} repository updated`,
     credentialIds: [],
   })
+  await expect(page).toHaveURL(/\/repos$/)
   const repoPageGetPromise = waitForPageRpc('repo/get')
   await page.goto(`/repos/${repoId}`)
   const repoPageGet = await repoPageGetPromise
