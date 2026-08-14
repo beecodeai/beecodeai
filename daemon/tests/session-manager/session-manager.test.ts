@@ -344,6 +344,30 @@ describe('SessionManager runtime observations', () => {
 })
 
 describe('SessionManager event wake ownership', () => {
+  it('defers eventsAvailable while preparing until the Runtime queue exists', async () => {
+    let finishPrepare!: (runtime: { status: () => 'idle'; close: () => Promise<void> }) => void
+    const preparing = new Promise<{ status: () => 'idle'; close: () => Promise<void> }>(
+      (resolve) => {
+        finishPrepare = resolve
+      },
+    )
+    const wakeEvents = vi.fn()
+    const manager = new SessionManager({
+      prepare: async () => preparing,
+      onEventsAvailable: wakeEvents,
+    })
+    await manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+
+    expect(manager.eventsAvailable('s1')).toEqual({ status: 'accepted' })
+    expect(manager.eventsAvailable('s1')).toEqual({ status: 'accepted' })
+    expect(wakeEvents).not.toHaveBeenCalled()
+
+    finishPrepare({ status: () => 'idle', close: async () => undefined })
+    await manager.waitForBackground('s1')
+    expect(wakeEvents).toHaveBeenCalledTimes(1)
+    expect(wakeEvents).toHaveBeenCalledWith({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+  })
+
   it('wakes catch-up after prepare and coalesces explicit eventsAvailable through its callback', async () => {
     const wakeEvents = vi.fn()
     const manager = new SessionManager({

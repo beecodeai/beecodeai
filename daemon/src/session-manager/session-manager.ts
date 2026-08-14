@@ -562,11 +562,13 @@ export class SessionManager {
     const entry = this.entries.get(sessionId)
     if (!entry || (entry.state !== 'preparing' && entry.state !== 'active'))
       throw new RpcError('SessionNotFound', `Session ${sessionId} is not available`)
-    this.onEventsAvailable({
-      sessionId: entry.sessionId,
-      taskId: entry.taskId,
-      agentId: entry.agentId,
-    })
+    if (entry.state === 'active') {
+      this.onEventsAvailable({
+        sessionId: entry.sessionId,
+        taskId: entry.taskId,
+        agentId: entry.agentId,
+      })
+    }
     return { status: 'accepted' }
   }
 
