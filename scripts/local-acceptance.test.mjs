@@ -5,15 +5,19 @@ import { createServer as createHttpServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { PassThrough, Readable } from 'node:stream'
 import { afterEach, test } from 'node:test'
 import {
   assertDaemonStatus,
   assertServerHealth,
   buildDaemonRuntimeConfiguration,
+  buildNetworkMarker,
   buildReadyMarker,
   buildServerRuntimeConfiguration,
   cleanupEnvironment,
   parseArguments,
+  prepareComputerIdentity,
+  readDeferredComputerId,
   resolveAcceptanceNetwork,
   waitForWebSocketReady,
 } from './local-acceptance.mjs'
@@ -41,6 +45,7 @@ test('parseArguments defaults every service port to random loopback', () => {
     serverPort: undefined,
     daemonPort: undefined,
     webappPort: undefined,
+    deferComputer: false,
   })
 })
 
@@ -63,7 +68,60 @@ test('parseArguments accepts explicit host and independent service ports', () =>
       serverPort: 16301,
       daemonPort: 16901,
       webappPort: 13801,
+      deferComputer: false,
     },
+  )
+})
+
+
+test('parseArguments accepts deferred Computer handoff without changing other defaults', () => {
+  assert.deepEqual(parseArguments(['--defer-computer']), {
+    keepData: false,
+    host: '127.0.0.1',
+    serverPort: undefined,
+    daemonPort: undefined,
+    webappPort: undefined,
+    deferComputer: true,
+  })
+})
+
+test('readDeferredComputerId accepts one ID and rejects deadline, EOF, duplicate and oversized input', async () => {
+  assert.equal(await readDeferredComputerId(Readable.from(['computer-from-ui\n'])), 'computer-from-ui')
+  const pending = new PassThrough()
+  await assert.rejects(readDeferredComputerId(pending, { timeoutMs: 5 }), /deadline exceeded/)
+  pending.destroy()
+  await assert.rejects(readDeferredComputerId(Readable.from([])), /ended before a Computer ID/)
+  await assert.rejects(readDeferredComputerId(Readable.from(['computer-a\ncomputer-b\n'])), /exactly one/)
+  await assert.rejects(readDeferredComputerId(Readable.from([`${'a'.repeat(257)}\n`])), /invalid/)
+})
+
+test('prepareComputerIdentity preserves default create and validates deferred Server identity', async () => {
+  assert.equal(
+    await prepareComputerIdentity({
+      deferComputer: false,
+      input: Readable.from([]),
+      createComputer: async () => ({ computerId: 'default-computer' }),
+      getComputer: async () => assert.fail('default path must not read deferred identity'),
+    }),
+    'default-computer',
+  )
+  assert.equal(
+    await prepareComputerIdentity({
+      deferComputer: true,
+      input: Readable.from(['ui-computer\n']),
+      createComputer: async () => assert.fail('deferred path must not create a Computer'),
+      getComputer: async (id) => ({ id }),
+    }),
+    'ui-computer',
+  )
+  await assert.rejects(
+    prepareComputerIdentity({
+      deferComputer: true,
+      input: Readable.from(['missing-computer\n']),
+      createComputer: async () => assert.fail('deferred path must not create a Computer'),
+      getComputer: async () => ({ id: 'different-computer' }),
+    }),
+    /does not match Server state/,
   )
 })
 
@@ -164,6 +222,10 @@ test('runtime configuration and ready marker use one network value set', () => {
     },
   })
   assert.equal(
+    buildNetworkMarker(network, '/tmp/acceptance'),
+    'LOCAL_ACCEPTANCE_NETWORK {"serverUrl":"http://127.0.0.1:20001","daemonUrl":"http://127.0.0.1:20002","webappUrl":"http://127.0.0.1:20003","serverPort":20001,"daemonPort":20002,"webappPort":20003,"dataRoot":"/tmp/acceptance"}',
+  )
+  assert.equal(
     buildReadyMarker(network, '/tmp/acceptance'),
     'LOCAL_ACCEPTANCE_READY {"serverUrl":"http://127.0.0.1:20001","daemonUrl":"http://127.0.0.1:20002","webappUrl":"http://127.0.0.1:20003","serverPort":20001,"daemonPort":20002,"webappPort":20003,"dataRoot":"/tmp/acceptance"}',
   )
@@ -228,4 +290,11 @@ test('cleanupEnvironment terminates owned children and removes only default data
   const keptRoot = await mkdtemp(join(tmpdir(), 'local-acceptance-kept-test-'))
   await cleanupEnvironment({ children: [], root: keptRoot, keepData: true, stopTimeoutMs: 1_000 })
   assert.equal((await stat(keptRoot)).isDirectory(), true)
+})
+
+test('buildProducts uses root web base only for the acceptance webapp build', async () => {
+  const { buildProductEnvironment } = await import('./local-acceptance.mjs')
+  assert.equal(buildProductEnvironment('server').BEECODEAI_WEB_BASE, undefined)
+  assert.equal(buildProductEnvironment('daemon').BEECODEAI_WEB_BASE, undefined)
+  assert.equal(buildProductEnvironment('webapp').BEECODEAI_WEB_BASE, '/')
 })

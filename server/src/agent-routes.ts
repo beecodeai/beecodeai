@@ -90,7 +90,7 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
     ['description', 'description'],
     ['providerId', 'providerId'],
     ['builtinModel', 'builtinModel'],
-    ['order', 'order'],
+    ['order', '"order"'],
   ] as const
   const sets: string[] = []
   const values: unknown[] = []

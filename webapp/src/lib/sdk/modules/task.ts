@@ -76,20 +76,11 @@ export class TaskModule {
     return this.#http.post('task/updateAutoFollowUp', { ...params })
   }
 
-  close(params: {
-    id: string
-    authorId: string
-    authorType: 'human' | 'agent'
-    permanent?: boolean
-  }): Promise<TaskResponse> {
+  close(params: { id: string; permanent?: boolean }): Promise<TaskResponse> {
     return this.#http.post('task/close', { ...params })
   }
 
-  reopen(params: {
-    id: string
-    authorId: string
-    authorType: 'human' | 'agent'
-  }): Promise<TaskResponse> {
+  reopen(params: { id: string }): Promise<TaskResponse> {
     return this.#http.post('task/reopen', { ...params })
   }
 

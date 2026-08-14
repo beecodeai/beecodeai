@@ -313,8 +313,6 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
           recurrenceRule: updates.recurrenceRule,
           dtstart: updates.dtstart,
           recurringAgentIds: updates.recurringAgentIds,
-          authorId: 'boss',
-          authorType: 'human',
         }),
       reconcile: () => get().loadTask(id),
     })
@@ -371,7 +369,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     const client = getClient()
     if (!client) throw new Error('未连接 Server')
     const res = await executeCentralMutation({
-      mutate: () => client.task.close({ id, authorId: 'boss', authorType: 'human', permanent }),
+      mutate: () => client.task.close({ id, permanent }),
       reconcile: () => get().loadTask(id),
     })
     set((state) => ({ tasks: { ...state.tasks, [id]: fromApi(res) } }))
@@ -381,7 +379,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     const client = getClient()
     if (!client) throw new Error('未连接 Server')
     const res = await executeCentralMutation({
-      mutate: () => client.task.reopen({ id, authorId: 'boss', authorType: 'human' }),
+      mutate: () => client.task.reopen({ id }),
       reconcile: () => get().loadTask(id),
     })
     set((state) => ({ tasks: { ...state.tasks, [id]: fromApi(res) } }))

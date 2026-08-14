@@ -53,6 +53,7 @@ export function CredentialList() {
             variant="primary"
             size="icon"
             className="rounded-full"
+            aria-label="创建凭证"
             onClick={() => navigate('/credentials/create')}
           >
             <Plus size={20} />

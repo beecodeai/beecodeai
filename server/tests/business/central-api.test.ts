@@ -130,6 +130,49 @@ describe('central business HTTP API', () => {
     ).not.toContain('message_delivery_script')
   })
 
+  it('updates Agent description, provider, and order together', async () => {
+    const computer = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
+    await rpc('modelProvider/create', { id: 'p1', env: { TOKEN: 'one' } })
+    await rpc('modelProvider/create', { id: 'p2', env: { TOKEN: 'two' } })
+    await rpc('agent/create', {
+      id: 'update-agent',
+      computerId: computer,
+      runtimeType: 'claude',
+      providerId: 'p1',
+      description: 'before',
+      order: 1,
+    })
+
+    const updated = await rpc('agent/update', {
+      id: 'update-agent',
+      description: 'after',
+      providerId: 'p2',
+      order: 4,
+    })
+    expect(updated.response.status).toBe(200)
+    expect(updated.body).toMatchObject({
+      id: 'update-agent',
+      description: 'after',
+      providerId: 'p2',
+      order: 4,
+    })
+    expect((await rpc('agent/get', { id: 'update-agent' })).body).toMatchObject({
+      description: 'after',
+      providerId: 'p2',
+      order: 4,
+    })
+    expect((await rpc('agent/list')).body).toMatchObject({
+      items: [
+        expect.objectContaining({
+          id: 'update-agent',
+          description: 'after',
+          providerId: 'p2',
+          order: 4,
+        }),
+      ],
+    })
+  })
+
   it('enforces immutable Agent and canonical Repo identities', async () => {
     const computer = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
     expect(
@@ -159,6 +202,42 @@ describe('central business HTTP API', () => {
         })
       ).response.status,
     ).toBe(400)
+  })
+
+  it('updates local-path Repo localPath and reads it back from get and list', async () => {
+    const computer = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
+    await rpc('repo/create', {
+      id: 'local',
+      repoType: 'local_path',
+      computerId: computer,
+      localPath: '/before',
+    })
+
+    const update = await rpc('repo/update', {
+      id: 'local',
+      localPath: '/after',
+      description: 'after',
+    })
+    expect(update.response.status).toBe(200)
+    expect(update.body).toMatchObject({ id: 'local', localPath: '/after', description: 'after' })
+
+    const get = await rpc('repo/get', { id: 'local' })
+    expect(get.response.status).toBe(200)
+    expect(get.body).toMatchObject({ id: 'local', localPath: '/after', description: 'after' })
+    const list = await rpc('repo/list')
+    expect(list.response.status).toBe(200)
+    expect(list.body.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'local', localPath: '/after', description: 'after' }),
+      ]),
+    )
+
+    const invalidPath = await rpc('repo/update', { id: 'local', localPath: 'relative' })
+    expect(invalidPath.response.status).toBe(400)
+    expect(invalidPath.body.code).toBe('InvalidParams')
+    const immutableComputer = await rpc('repo/update', { id: 'local', computerId: 'other' })
+    expect(immutableComputer.response.status).toBe(409)
+    expect(immutableComputer.body.code).toBe('ImmutableField')
   })
 
   it('commits Task events and projection atomically and rejects localPath cross-computer members', async () => {
@@ -198,7 +277,7 @@ describe('central business HTTP API', () => {
 })
 
 describe('center secrets, workflow, context, and attachments', () => {
-  it('keeps secret detail out of list responses and logs', async () => {
+  it('keeps Credential detail out of lists and preserves full Provider list rows', async () => {
     const canary = 'SECRET_CANARY_452'
     const lines: string[] = []
     const original = console.log
@@ -220,7 +299,9 @@ describe('center secrets, workflow, context, and attachments', () => {
         (await rpc('modelProvider/create', { id: 'provider', env: { API_KEY: canary } })).response
           .status,
       ).toBe(200)
-      expect(JSON.stringify((await rpc('modelProvider/list')).body)).toContain(canary)
+      expect((await rpc('modelProvider/list')).body).toMatchObject({
+        items: [{ id: 'provider', env: { API_KEY: canary }, order: null }],
+      })
     } finally {
       console.log = original
     }
