@@ -146,6 +146,23 @@ export async function scenario5(env) {
   const autoFollowUpCountAfterRestart = eventRows(env, followUpTask.id).filter((event) => event.payload.kind === 'auto_follow_up').length
   assert.equal(replyReminderCountAfterRestart, 1)
   assert.equal(autoFollowUpCountAfterRestart, 1)
+  const resumedActivity = (await rpc('comment/create', {
+    taskId: followUpTask.id,
+    content: 'Human activity resumes auto follow-up timer',
+    attachmentRefs: [],
+  })).body
+  const secondAutoEvent = await waitFor('auto follow-up after new activity', async () => {
+    const events = eventRows(env, followUpTask.id).filter((event) => event.payload.kind === 'auto_follow_up')
+    assert.equal(events.length, 2)
+    return events[1]
+  })
+  await delay(250)
+  const autoFollowUpCountAfterNewActivity = eventRows(env, followUpTask.id).filter((event) => event.payload.kind === 'auto_follow_up').length
+  assert.equal(autoFollowUpCountAfterNewActivity, 2)
+  await env.restartServer()
+  await delay(250)
+  const autoFollowUpCountAfterSecondRestart = eventRows(env, followUpTask.id).filter((event) => event.payload.kind === 'auto_follow_up').length
+  assert.equal(autoFollowUpCountAfterSecondRestart, 2)
 
   return {
     id: 5,
@@ -174,6 +191,10 @@ export async function scenario5(env) {
       autoFollowUpEventId: autoEvent.id,
       autoFollowUpCountAfterRepeatedTicks,
       autoFollowUpCountAfterRestart,
+      resumedActivityEventId: resumedActivity.eventId,
+      secondAutoFollowUpEventId: secondAutoEvent.id,
+      autoFollowUpCountAfterNewActivity,
+      autoFollowUpCountAfterSecondRestart,
       replyReminderEventId: reminder.id,
       pendingEventId: pending.eventId,
       replyReminderCountAfterRestart,

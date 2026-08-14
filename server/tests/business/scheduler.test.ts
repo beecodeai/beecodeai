@@ -73,13 +73,32 @@ it('emits one durable auto-follow-up after inactivity and survives repeated/rest
   db.sqlite.prepare("UPDATE tasks SET autoFollowUpLastActivityAt=? WHERE id='t'").run(now - 101)
   await scheduler().tick()
   await scheduler().tick()
+  now += 101
   await scheduler().tick()
-  const rows = db.sqlite
+  let rows = db.sqlite
     .prepare("SELECT payload FROM taskEvents WHERE type='comment'")
     .all() as Array<{ payload: string }>
   expect(rows).toHaveLength(1)
   expect(JSON.parse(rows[0]?.payload ?? '{}').kind).toBe('auto_follow_up')
-  expect(wakes).toEqual(['t'])
+
+  const { appendEvent } = await import('../../src/task-events.js')
+  appendEvent(db.sqlite, {
+    taskId: 't',
+    type: 'agents_updated',
+    payload: { changes: [] },
+    author: { type: 'human', id: null, taskId: null },
+    at: now,
+  })
+  now += 101
+  await scheduler().tick()
+  rows = db.sqlite.prepare("SELECT payload FROM taskEvents WHERE type='comment'").all() as Array<{
+    payload: string
+  }>
+  expect(rows.map((row) => JSON.parse(row.payload).kind)).toEqual([
+    'auto_follow_up',
+    'auto_follow_up',
+  ])
+  expect(wakes).toEqual(['t', 't'])
 })
 
 it('emits one reply reminder per pending comment interval and a new one after an agent reply', async () => {
