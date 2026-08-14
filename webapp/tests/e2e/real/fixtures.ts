@@ -45,13 +45,3 @@ export async function expectMutation(page: Page, method: string, operation: () =
   expect(response.status(), `${method} returned ${response.status()}`).toBe(200)
   return response
 }
-
-export async function expectMutationBody(
-  page: Page,
-  method: string,
-  operation: () => Promise<void>,
-) {
-  const response = await expectMutation(page, method, operation)
-  const body = await response.json()
-  return { body, response }
-}
