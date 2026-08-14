@@ -1,4 +1,5 @@
 import { Hono } from 'hono'
+import { cors } from 'hono/cors'
 import { isBinaryResult } from './binary-result.js'
 import type { ServerDependencies } from './dependencies.js'
 import { errorCodeToHttpStatus, RpcError } from './errors.js'
@@ -13,6 +14,14 @@ export interface AppDeps {
 }
 export function buildApp({ deps, router, version }: AppDeps): Hono {
   const app = new Hono()
+  app.use(
+    '/api/*',
+    cors({
+      origin: '*',
+      allowMethods: ['POST', 'OPTIONS'],
+      allowHeaders: ['Content-Type', 'X-Request-Id'],
+    }),
+  )
   app.all('/api/server/health', async (ctx, next) => {
     if (ctx.req.method === 'POST') return next()
     const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
