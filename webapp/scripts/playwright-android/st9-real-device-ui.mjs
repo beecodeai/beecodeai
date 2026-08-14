@@ -233,7 +233,9 @@ export class AdbClient {
   }
 
   async readDownload(filename) {
-    return (await this.#exec(['exec-out', 'cat', `/sdcard/Download/${filename}`])).stdout
+    const path = `/sdcard/Download/${filename}`
+    await this.#exec(['shell', 'test', '-f', path])
+    return (await this.#exec(['exec-out', 'cat', path])).stdout
   }
 
   async removeDownload(filename) {

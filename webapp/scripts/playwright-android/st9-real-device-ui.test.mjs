@@ -41,7 +41,7 @@ test('observePageRequest forwards sanitized HTTP method and path to diagnostics'
   const diagnostics = new DiagnosticSummary()
   const evidence = new NetworkEvidence('http://192.0.2.10:9630', 'http://localhost')
   observePageRequest(evidence, diagnostics, {
-    url: () => 'http://127.0.0.1:9690/api/daemon/resource?token=must-not-appear',
+    url: () => new URL('/api/daemon/resource?token=must-not-appear', 'http://127.0.0.1:9690').toString(),
     method: () => 'POST',
     resourceType: () => 'fetch',
   })
@@ -300,6 +300,7 @@ test('AdbClient passes arguments without a shell and captures exact bytes', asyn
   assert.equal((await adb.readDownload('st9-attachment.txt')).toString(), 'pixels')
   assert.deepEqual(invocations.map((item) => item.args), [
     ['-s', 'serial;not-a-shell', 'exec-out', 'screencap', '-p'],
+    ['-s', 'serial;not-a-shell', 'shell', 'test', '-f', '/sdcard/Download/st9-attachment.txt'],
     ['-s', 'serial;not-a-shell', 'exec-out', 'cat', '/sdcard/Download/st9-attachment.txt'],
   ])
   assert.ok(invocations.every((item) => item.command === 'adb' && item.options.shell === false))
