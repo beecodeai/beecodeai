@@ -1,0 +1,180 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import {
+  AdbClient,
+  NetworkEvidence,
+  RpcClient,
+  createFixture,
+  buildAnthropicReply,
+  parseDriverArguments,
+  sha256Hex,
+} from './st9-real-device-ui.mjs'
+
+test('parseDriverArguments accepts only explicit non-secret device inputs', () => {
+  assert.deepEqual(
+    parseDriverArguments([
+      '--device',
+      'serial-1',
+      '--server-url',
+      'http://192.0.2.10:9630',
+      '--output-dir',
+      '/tmp/st9-output',
+    ]),
+    {
+      device: 'serial-1',
+      serverUrl: 'http://192.0.2.10:9630',
+      outputDir: '/tmp/st9-output',
+    },
+  )
+  for (const argv of [
+    [],
+    ['--device', 'serial-1'],
+    ['--device', 'serial-1', '--server-url', 'http://127.0.0.1:9630', '--output-dir', '/tmp/x'],
+    ['--device', 'serial-1', '--server-url', 'http://0.0.0.0:9630', '--output-dir', '/tmp/x'],
+    ['--device', 'serial-1', '--server-url', 'https://lan:9630/path', '--output-dir', '/tmp/x'],
+    ['--device', 'serial-1', '--server-url', 'http://lan:9630?secret=x', '--output-dir', '/tmp/x'],
+    ['--device', 'serial-1', '--server-url', 'http://lan:9630', '--output-dir', 'relative'],
+    ['--device', 'serial-1', '--server-url', 'http://lan:9630', '--output-dir', '/tmp/x', '--qa-token', 'x'],
+  ]) {
+    assert.throws(() => parseDriverArguments(argv))
+  }
+})
+
+test('NetworkEvidence allows app assets and exact Server traffic without retaining hosts or payloads', () => {
+  const evidence = new NetworkEvidence('http://192.0.2.10:9630', 'http://localhost')
+  evidence.observeHttp('GET', 'http://localhost/index.js', 'script')
+  evidence.observeHttp('POST', 'http://192.0.2.10:9630/api/server/health?ignored=1', 'fetch')
+  evidence.observeWebSocket('ws://192.0.2.10:9630/api/ws/stream')
+  evidence.markWebSocketOpen()
+  evidence.markWebSocketMessage()
+  assert.deepEqual(evidence.summary(), { httpRequests: 1, wsOpened: 1, wsMessages: 1 })
+
+  assert.throws(
+    () => evidence.observeHttp('POST', 'http://other-host:9630/api/task/list?token=secret', 'fetch'),
+    (error) => {
+      assert.match(error.message, /POST \/api\/task\/list/)
+      assert.doesNotMatch(error.message, /other-host|token|secret/)
+      return true
+    },
+  )
+  assert.throws(
+    () => evidence.observeWebSocket('ws://other-host:9630/api/ws/stream?token=secret'),
+    (error) => {
+      assert.match(error.message, /\/api\/ws\/stream/)
+      assert.doesNotMatch(error.message, /other-host|token|secret/)
+      return true
+    },
+  )
+})
+
+test('buildAnthropicReply supports provider text and Agent Bash tool lifecycle', () => {
+  assert.deepEqual(
+    buildAnthropicReply({ messages: [{ role: 'user', content: '请只回复：收到' }] }),
+    { kind: 'text', text: '收到' },
+  )
+  const command = 'beecodeai comment create --task-id selftest-task-1 --content nonce-1'
+  assert.deepEqual(
+    buildAnthropicReply({ messages: [{ role: 'user', content: `Self-test: execute ${command}.` }] }),
+    { kind: 'tool', name: 'Bash', input: { command } },
+  )
+  assert.deepEqual(
+    buildAnthropicReply({
+      messages: [
+        { role: 'user', content: `Self-test: execute ${command}.` },
+        { role: 'assistant', content: [{ type: 'tool_use', id: 'tool-1', name: 'Bash' }] },
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tool-1', content: 'ok' }] },
+      ],
+    }),
+    { kind: 'text', text: '完成' },
+  )
+  assert.throws(
+    () => buildAnthropicReply({ messages: [{ role: 'user', content: 'unrelated prompt' }] }),
+    /Unsupported scripted provider prompt/,
+  )
+})
+
+test('sha256Hex compares exact downloaded bytes', () => {
+  assert.equal(sha256Hex(Buffer.from('st9 attachment\n')), '22bc67fe8fb4ab98f3b614d14769485552dae2426f614afca9af803e5f0b36e9')
+})
+
+test('RpcClient posts JSON and multipart without leaking origins or response payloads', async () => {
+  const calls = []
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, init })
+    if (url.endsWith('/api/fail')) {
+      return new Response(JSON.stringify({ code: 'BadThing', secret: 'do-not-print' }), { status: 400 })
+    }
+    return Response.json({ ok: true })
+  }
+  const client = new RpcClient('http://192.0.2.10:9630', fetchImpl)
+  assert.deepEqual(await client.call('computer/list', {}), { ok: true })
+  assert.equal(calls[0].url, 'http://192.0.2.10:9630/api/computer/list')
+  assert.equal(calls[0].init.body, '{}')
+  await assert.rejects(client.call('fail', { token: 'secret' }), (error) => {
+    assert.equal(error.message, 'fail failed (400 BadThing)')
+    assert.doesNotMatch(error.message, /192\.168|secret|do-not-print/)
+    return true
+  })
+})
+
+test('createFixture builds isolated business data and preserves attachment bytes', async () => {
+  const calls = []
+  const rpc = {
+    async call(method, params) {
+      calls.push({ method, params })
+      const replies = {
+        'computer/list': { items: [{ id: 'computer-1', displayName: 'Local acceptance computer' }] },
+        'repo/create': { id: 'st9-realdevice' },
+        'collection/create': { id: 41 },
+        'task/create': { id: 'task-1' },
+        'modelProvider/create': { id: 'st9-provider' },
+        'agent/create': { id: 'st9-agent' },
+        'memory/add': { affectedMemoryIds: [1, 2, 3] },
+        'memory/forget': { affectedMemoryIds: [3] },
+        'comment/create': { eventId: 9 },
+      }
+      return replies[method]
+    },
+    async uploadAttachment(taskId, filename, mediaType, bytes) {
+      calls.push({ method: 'attachment/upload', params: { taskId, filename, mediaType, bytes } })
+      return { attachmentRef: 'attachment://20260814/file.txt' }
+    },
+  }
+  const bytes = Buffer.from('st9 attachment\n')
+  const result = await createFixture(rpc, {
+    providerBaseUrl: 'http://127.0.0.1:4567',
+    attachmentBytes: bytes,
+  })
+  assert.deepEqual(result, {
+    computerId: 'computer-1',
+    repoId: 'st9-realdevice',
+    collectionId: 41,
+    taskId: 'task-1',
+    providerId: 'st9-provider',
+    agentId: 'st9-agent',
+    attachmentRef: 'attachment://20260814/file.txt',
+    attachmentHash: sha256Hex(bytes),
+  })
+  const comment = calls.find((call) => call.method === 'comment/create')
+  assert.match(comment.params.content, /attachment:\/\/20260814\/file\.txt/)
+  assert.deepEqual(comment.params.attachmentRefs, ['attachment://20260814/file.txt'])
+  const memoryAdds = calls.filter((call) => call.method === 'memory/add')
+  assert.equal(memoryAdds.length, 2)
+  assert.ok(memoryAdds.some((call) => call.params.contents.some((text) => text.length > 8_000)))
+})
+
+test('AdbClient passes arguments without a shell and captures exact bytes', async () => {
+  const invocations = []
+  const runner = async (command, args, options) => {
+    invocations.push({ command, args, options })
+    return { stdout: Buffer.from('pixels'), stderr: Buffer.alloc(0) }
+  }
+  const adb = new AdbClient('serial;not-a-shell', runner)
+  assert.equal((await adb.captureScreenshot()).toString(), 'pixels')
+  assert.equal((await adb.readDownload('st9-attachment.txt')).toString(), 'pixels')
+  assert.deepEqual(invocations.map((item) => item.args), [
+    ['-s', 'serial;not-a-shell', 'exec-out', 'screencap', '-p'],
+    ['-s', 'serial;not-a-shell', 'exec-out', 'cat', '/sdcard/Download/st9-attachment.txt'],
+  ])
+  assert.ok(invocations.every((item) => item.command === 'adb' && item.options.shell === false))
+})
