@@ -55,6 +55,16 @@ async function rpc(method: string, params: unknown = {}) {
   return { response, body: (await response.json()) as Record<string, unknown> }
 }
 
+function expectRpcError(
+  result: Awaited<ReturnType<typeof rpc>>,
+  code: string,
+  message: string,
+) {
+  expect(result.response.status).toBeGreaterThanOrEqual(400)
+  expect(result.body).toMatchObject({ code })
+  expect(result.body.message).toContain(message)
+}
+
 function insertMemory(input: {
   content: string
   lastActivatedAt: number
@@ -197,6 +207,163 @@ describe('Server-owned Agent Memory contract', () => {
     expect(first.body).toMatchObject({ affectedMemoryIds: ids })
     const second = await rpc('memory/reinforce', { ...agentActor(), ids })
     expect(second.body).toMatchObject({ affectedMemoryIds: [] })
+  })
+
+
+  it('rejects mismatched Agent identity, missing Tasks, and Tasks without membership', async () => {
+    expectRpcError(
+      await rpc('memory/add', {
+        ...agentActor(),
+        authorId: 'other-agent',
+        contents: ['fact'],
+      }),
+      'InvalidParams',
+      'Agent 身份不匹配',
+    )
+    expectRpcError(
+      await rpc('memory/add', {
+        ...agentActor(),
+        authorTaskId: 'missing-task',
+        contents: ['fact'],
+      }),
+      'ObjectNotFound',
+      'task not found',
+    )
+
+    const otherTaskId = (await rpc('task/create', { repoId: 'repo-a', title: 'Other task' })).body
+      .id as string
+    const notMember = await rpc('memory/add', {
+      ...agentActor(),
+      authorTaskId: otherTaskId,
+      contents: ['fact'],
+    })
+    expectRpcError(notMember, 'InvalidParams', '不是 Task 当前成员')
+    expect(db.sqlite.prepare('SELECT count(*) FROM agentMemories').pluck().get()).toBe(0)
+  })
+
+  it('prevents Agent edits and forgets of Human Memory and reserves restore purge for Human', async () => {
+    const activeHumanId = insertMemory({ content: 'human active', lastActivatedAt: 100 })
+    const forgottenAgentId = insertMemory({
+      content: 'agent forgotten',
+      lastActivatedAt: 90,
+      maintainedBy: 'agent',
+      deletedAt: 110,
+    })
+
+    expectRpcError(
+      await rpc('memory/edit', {
+        ...agentActor(),
+        id: activeHumanId,
+        content: 'agent rewrite',
+      }),
+      'InvalidParams',
+      'Human 管理的 Memory 不能由 Agent 编辑',
+    )
+    expectRpcError(
+      await rpc('memory/forget', { ...agentActor(), ids: [activeHumanId] }),
+      'InvalidParams',
+      'Human 管理的 Memory 不能由 Agent 忘记',
+    )
+    expectRpcError(
+      await rpc('memory/restore', { ...agentActor(), ids: [forgottenAgentId] }),
+      'InvalidParams',
+      '只能由 Human 执行',
+    )
+    expectRpcError(
+      await rpc('memory/purge', { ...agentActor(), ids: [forgottenAgentId] }),
+      'InvalidParams',
+      '只能由 Human 执行',
+    )
+    expectRpcError(
+      await rpc('memory/restore', { ...humanActor(), ids: [activeHumanId] }),
+      'InvalidParams',
+      '尚未被忘记',
+    )
+    expectRpcError(
+      await rpc('memory/purge', { ...humanActor(), ids: [activeHumanId] }),
+      'InvalidParams',
+      '只能永久删除已忘记',
+    )
+
+    expect(
+      db.sqlite.prepare('SELECT content FROM agentMemories WHERE id=?').pluck().get(activeHumanId),
+    ).toBe('human active')
+    expect(
+      db.sqlite.prepare('SELECT count(*) FROM agentMemories WHERE id=?').pluck().get(forgottenAgentId),
+    ).toBe(1)
+  })
+
+  it('edit clears last-used provenance and repeated same-task reinforce preserves timestamps', async () => {
+    const id = insertMemory({ content: 'agent memory', lastActivatedAt: 10, maintainedBy: 'agent' })
+    db.sqlite
+      .prepare('UPDATE agentMemories SET lastUsedTaskId=?,updatedAt=? WHERE id=?')
+      .run('older-task', 10, id)
+
+    const edited = await rpc('memory/edit', {
+      ...agentActor(),
+      id,
+      content: 'edited memory',
+    })
+    expect(edited.response.status).toBe(200)
+    const afterEdit = db.sqlite
+      .prepare('SELECT lastUsedTaskId,lastActivatedAt FROM agentMemories WHERE id=?')
+      .get(id) as { lastUsedTaskId: string | null; lastActivatedAt: number }
+    expect(afterEdit.lastUsedTaskId).toBeNull()
+    expect(afterEdit.lastActivatedAt).toBeGreaterThan(10)
+
+    const first = await rpc('memory/reinforce', { ...agentActor(), ids: [id] })
+    expect(first.response.status).toBe(200)
+    const afterFirst = db.sqlite
+      .prepare('SELECT lastUsedTaskId,lastActivatedAt,updatedAt FROM agentMemories WHERE id=?')
+      .get(id)
+    const second = await rpc('memory/reinforce', { ...agentActor(), ids: [id] })
+    expect(second.body).toMatchObject({ affectedMemoryIds: [] })
+    expect(
+      db.sqlite
+        .prepare('SELECT lastUsedTaskId,lastActivatedAt,updatedAt FROM agentMemories WHERE id=?')
+        .get(id),
+    ).toEqual(afterFirst)
+  })
+
+  it('rejects blank batch content, duplicate IDs, and cross-Agent IDs with zero partial writes', async () => {
+    const firstId = insertMemory({ content: 'first', lastActivatedAt: 100, maintainedBy: 'agent' })
+    const computerId = db.sqlite.prepare("SELECT computerId FROM agents WHERE id='agent-a'").pluck().get()
+    db.sqlite
+      .prepare(
+        `INSERT INTO agents(id,computerId,displayName,description,providerId,runtimeType,builtinModel,"order",createdAt,updatedAt)
+         VALUES('agent-b',?,'','',NULL,'claude','',NULL,1,1)`,
+      )
+      .run(computerId)
+    const otherId = Number(
+      db.sqlite
+        .prepare(
+          `INSERT INTO agentMemories(agentId,content,maintainedBy,createdTaskId,lastUsedTaskId,lastActivatedAt,createdAt,updatedAt,deletedAt)
+           VALUES('agent-b','other','agent',NULL,NULL,90,90,90,NULL)`,
+        )
+        .run().lastInsertRowid,
+    )
+    const countBefore = db.sqlite.prepare('SELECT count(*) FROM agentMemories').pluck().get()
+
+    expectRpcError(
+      await rpc('memory/add', { ...agentActor(), contents: ['valid', '   '] }),
+      'InvalidParams',
+      'Memory 内容不能为空',
+    )
+    expectRpcError(
+      await rpc('memory/forget', { ...agentActor(), ids: [firstId, firstId] }),
+      'InvalidParams',
+      'Memory ID 不能重复',
+    )
+    expectRpcError(
+      await rpc('memory/forget', { ...agentActor(), ids: [firstId, otherId] }),
+      'InvalidParams',
+      '部分 Memory 不存在或不属于该 Agent',
+    )
+
+    expect(db.sqlite.prepare('SELECT count(*) FROM agentMemories').pluck().get()).toBe(countBefore)
+    expect(
+      db.sqlite.prepare('SELECT count(*) FROM agentMemories WHERE deletedAt IS NOT NULL').pluck().get(),
+    ).toBe(0)
   })
 
   it('strictly rejects the legacy simplified route shapes', async () => {
