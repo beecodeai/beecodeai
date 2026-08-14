@@ -97,6 +97,7 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   await page
     .locator('[contenteditable="true"][data-placeholder="详细描述你的任务..."]')
     .fill(updatedDescription)
+  const taskPageGetPromise = waitForPageRpc('task/get')
   const taskUpdateResponse = await expectMutation(page, 'task/update', async () => {
     await page.getByRole('button', { name: '保存', exact: true }).click()
   })
@@ -106,8 +107,7 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
     description: updatedDescription,
     isRecurring: false,
   })
-  const taskPageGetPromise = waitForPageRpc('task/get')
-  await page.goto(`/home/tasks/${task.id}`)
+  await expect(page).toHaveURL(new RegExp(`/home/tasks/${task.id}$`))
   const taskPageGet = await taskPageGetPromise
   expect(taskPageGet.status()).toBe(200)
   expect(await taskPageGet.json()).toMatchObject({
