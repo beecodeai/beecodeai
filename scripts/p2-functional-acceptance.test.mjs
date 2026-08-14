@@ -412,3 +412,39 @@ test('GitHub cleanup fails after its deadline while either observation remains n
     /GitHub cleanup visibility timed out/,
   )
 })
+
+test('P2 scenario sequence passes the unique run id to scenario 3 in frozen order', async () => {
+  const { runP2ScenarioSequence } = await import('./p2-functional-acceptance.mjs')
+  const calls = []
+  const implementations = Object.fromEntries(
+    [1, 2, 3, 4, 5, 6, 8, 10].map((id) => [
+      `scenario${id}`,
+      async (...args) => {
+        calls.push({ id, args })
+        return { id, ok: true }
+      },
+    ]),
+  )
+  implementations.setupWebapp = async () => calls.push({ id: 'setup' })
+  const environment = { page: { goto: async (url) => calls.push({ id: 'goto', url }) }, webappUrl: 'http://webapp.test' }
+  const acceptedEnvironment = { ACCEPTANCE_ANTHROPIC_API_KEY: 'profile' }
+  const results = await runP2ScenarioSequence(
+    environment,
+    { githubRepo: 'owner/repo' },
+    acceptedEnvironment,
+    'unique-run-id',
+    implementations,
+  )
+  assert.deepEqual(results.map((item) => item.id), [1, 2, 3, 4, 5, 6, 8, 10])
+  assert.deepEqual(calls.filter((call) => typeof call.id === 'number').map((call) => call.id), [1, 2, 3, 4, 5, 6, 8, 10])
+  assert.equal(calls.find((call) => call.id === 3).args[1], 'unique-run-id')
+})
+
+test('P2 scenario boundary preserves the scenario id and original cause', async () => {
+  const { runScenario } = await import('./p2-functional-acceptance.mjs')
+  const rootCause = new Error('26 !== undefined')
+  await assert.rejects(
+    runScenario(3, async () => { throw rootCause }),
+    (error) => error.message === 'scenario #3 failed' && error.cause === rootCause,
+  )
+})

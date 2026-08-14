@@ -162,6 +162,53 @@ function assertSecretsAbsent(value, secrets) {
   }
 }
 
+export async function runScenario(id, operation) {
+  try {
+    return await operation()
+  } catch (error) {
+    throw new Error(`scenario #${id} failed`, { cause: error })
+  }
+}
+
+const scenarioImplementations = {
+  scenario1,
+  scenario2,
+  scenario3,
+  scenario4,
+  scenario5,
+  scenario6,
+  scenario8,
+  scenario10,
+  setupWebapp,
+}
+
+export async function runP2ScenarioSequence(
+  environment,
+  options,
+  acceptedEnvironment,
+  runId,
+  implementations = scenarioImplementations,
+) {
+  const results = []
+  results.push(
+    await runScenario(1, () =>
+      implementations.scenario1(environment, options.githubRepo, acceptedEnvironment),
+    ),
+  )
+  await environment.page.goto(environment.webappUrl)
+  await implementations.setupWebapp(environment)
+  results.push(await runScenario(2, () => implementations.scenario2(environment)))
+  results.push(await runScenario(3, () => implementations.scenario3(environment, runId)))
+  results.push(await runScenario(4, () => implementations.scenario4(environment, runId)))
+  results.push(await runScenario(5, () => implementations.scenario5(environment)))
+  results.push(await runScenario(6, () => implementations.scenario6(environment)))
+  results.push(
+    await runScenario(8, () => implementations.scenario8(environment, acceptedEnvironment)),
+  )
+  results.push(await runScenario(10, () => implementations.scenario10(environment)))
+  return results
+}
+
 export async function runP2FunctionalAcceptance(argv = process.argv.slice(2)) {
   const options = parseArguments(argv)
   const acceptedEnvironment = await loadAcceptanceEnvironment(options.acceptanceEnvFile)
@@ -177,17 +224,12 @@ export async function runP2FunctionalAcceptance(argv = process.argv.slice(2)) {
   try {
     environment = await startEnvironment({ network, build: true })
     root = environment.root
-    scenarios = []
-    scenarios.push(await scenario1(environment, options.githubRepo, acceptedEnvironment))
-    await environment.page.goto(environment.webappUrl)
-    await setupWebapp(environment)
-    scenarios.push(await scenario2(environment))
-    scenarios.push(await scenario3(environment))
-    scenarios.push(await scenario4(environment, runId))
-    scenarios.push(await scenario5(environment))
-    scenarios.push(await scenario6(environment))
-    scenarios.push(await scenario8(environment, acceptedEnvironment))
-    scenarios.push(await scenario10(environment))
+    scenarios = await runP2ScenarioSequence(
+      environment,
+      options,
+      acceptedEnvironment,
+      runId,
+    )
   } catch (error) {
     failure = error
   }
