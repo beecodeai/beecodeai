@@ -1,5 +1,5 @@
 /**
- * validateGitUrl 单元测试 — git_url 安全校验
+ * validateGitUrl 单元测试 — gitUrl 安全校验
  */
 
 import { describe, expect, it } from 'vitest'
@@ -46,7 +46,7 @@ describe('validateGitUrl', () => {
     it('拒绝 ext:: transport（RCE 载体）', () => {
       const result = validateGitUrl('ext::sh -c "whoami"')
       expect(result).not.toBeNull()
-      expect(result).toContain('不支持的 git_url 格式')
+      expect(result).toContain('不支持的 gitUrl 格式')
     })
 
     it('拒绝 ext:: (无参数)', () => {

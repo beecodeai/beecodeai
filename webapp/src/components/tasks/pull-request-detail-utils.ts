@@ -9,7 +9,7 @@ export interface PullRequestErrorPresentation {
 }
 
 export function canonicalLinkUrl(link: PullRequestLink): string {
-  return link.canonical_url
+  return link.canonicalUrl
 }
 
 export function extractMergeDiagnostic(data: unknown): string | null {
@@ -20,7 +20,7 @@ export function extractMergeDiagnostic(data: unknown): string | null {
 
 export function extractCliSucceeded(data: unknown): boolean | null {
   if (!data || typeof data !== 'object') return null
-  const succeeded = (data as { cli_succeeded?: unknown }).cli_succeeded
+  const succeeded = (data as { cliSucceeded?: unknown }).cliSucceeded
   return typeof succeeded === 'boolean' ? succeeded : null
 }
 
@@ -89,7 +89,7 @@ export function formatPullRequestError(error: unknown): PullRequestErrorPresenta
 }
 
 export function mergeFailureText(
-  reason: PullRequestMergeResult['cli_failure_reason'],
+  reason: PullRequestMergeResult['cliFailureReason'],
 ): string | null {
   if (reason === 'unauthenticated') return '平台登录已失效，请在目标电脑重新登录'
   if (reason === 'timeout') return '平台命令执行超时'
@@ -103,5 +103,5 @@ export function mergeFailureText(
 export function formatLinkIdentity(link: PullRequestLink): string {
   const platform = platformName(link.platform)
   const kind = link.platform === 'gitlab' ? 'MR' : 'PR'
-  return `${platform} · ${link.repository_path} · ${kind} ${link.number}`
+  return `${platform} · ${link.repositoryPath} · ${kind} ${link.number}`
 }

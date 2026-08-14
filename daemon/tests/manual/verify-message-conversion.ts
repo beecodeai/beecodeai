@@ -155,13 +155,13 @@ type VerificationEntry = {
 
 /** Session 验证报告 */
 type VerificationReport = {
-  generated_at: string
-  session_id: string
-  runtime_type: string
-  task_id: string
-  agent_id: string
+  generatedAt: string
+  sessionId: string
+  runtimeType: string
+  taskId: string
+  agentId: string
   workdir: string
-  runtime_session_id: string | null
+  runtimeSessionId: string | null
   credential: string
   summary: {
     total_raw_items: number
@@ -234,13 +234,13 @@ const OPENCODE_SERVER_URL = 'http://127.0.0.1:4096'
 
 interface SessionRow {
   id: string
-  task_id: string
-  agent_id: string
+  taskId: string
+  agentId: string
   workdir: string
-  runtime_type: string
-  runtime_session_id: string | null
-  created_at: number
-  ended_at: number | null
+  runtimeType: string
+  runtimeSessionId: string | null
+  createdAt: number
+  endedAt: number | null
 }
 
 async function querySessions(
@@ -253,7 +253,7 @@ async function querySessions(
 
   try {
     let sql = `
-      SELECT id, task_id, agent_id, workdir, runtime_type, runtime_session_id, created_at, ended_at
+      SELECT id, taskId, agentId, workdir, runtimeType, runtimeSessionId, createdAt, endedAt
       FROM sessions
       WHERE 1=1
     `
@@ -264,27 +264,27 @@ async function querySessions(
       params.push(filters.sessionId)
     }
     if (filters?.taskId) {
-      sql += ' AND task_id = ?'
+      sql += ' AND taskId = ?'
       params.push(filters.taskId)
     }
     if (filters?.runtimeType) {
-      sql += ' AND runtime_type = ?'
+      sql += ' AND runtimeType = ?'
       params.push(filters.runtimeType)
     }
 
-    sql += ' ORDER BY created_at DESC'
+    sql += ' ORDER BY createdAt DESC'
 
     const rows = db.prepare(sql).all(...params) as Array<Record<string, unknown>>
     return rows.map(
       (r): SessionRow => ({
         id: r.id as string,
-        task_id: r.task_id as string,
-        agent_id: r.agent_id as string,
+        taskId: r.taskId as string,
+        agentId: r.agentId as string,
         workdir: r.workdir as string,
-        runtime_type: r.runtime_type as string,
-        runtime_session_id: r.runtime_session_id as string | null,
-        created_at: r.created_at as number,
-        ended_at: r.ended_at as number | null,
+        runtimeType: r.runtimeType as string,
+        runtimeSessionId: r.runtimeSessionId as string | null,
+        createdAt: r.createdAt as number,
+        endedAt: r.endedAt as number | null,
       }),
     )
   } finally {
@@ -753,14 +753,14 @@ async function loadConverters(): Promise<void> {
 // ============================================================================
 
 async function verifyCodexSession(session: SessionRow): Promise<VerificationReport | null> {
-  if (!session.runtime_session_id) {
-    console.error(`  Codex session ${session.id} 没有 runtime_session_id (thread_id)`)
+  if (!session.runtimeSessionId) {
+    console.error(`  Codex session ${session.id} 没有 runtimeSessionId (thread_id)`)
     return null
   }
 
-  const rolloutFile = findCodexRolloutFile(session.runtime_session_id)
+  const rolloutFile = findCodexRolloutFile(session.runtimeSessionId)
   if (!rolloutFile) {
-    console.error(`  找不到 rollout 文件 for thread ${session.runtime_session_id}`)
+    console.error(`  找不到 rollout 文件 for thread ${session.runtimeSessionId}`)
     return null
   }
 
@@ -890,13 +890,13 @@ async function verifyCodexSession(session: SessionRow): Promise<VerificationRepo
   }
 
   return {
-    generated_at: new Date().toISOString(),
-    session_id: session.id,
-    runtime_type: 'codex',
-    task_id: session.task_id,
-    agent_id: session.agent_id,
+    generatedAt: new Date().toISOString(),
+    sessionId: session.id,
+    runtimeType: 'codex',
+    taskId: session.taskId,
+    agentId: session.agentId,
     workdir: session.workdir,
-    runtime_session_id: session.runtime_session_id,
+    runtimeSessionId: session.runtimeSessionId,
     credential: rolloutFile,
     summary: {
       total_raw_items: items.length,
@@ -913,16 +913,13 @@ async function verifyCodexSession(session: SessionRow): Promise<VerificationRepo
 }
 
 async function verifyOpenCodeSession(session: SessionRow): Promise<VerificationReport | null> {
-  if (!session.runtime_session_id) {
-    console.error(`  OpenCode session ${session.id} 没有 runtime_session_id`)
+  if (!session.runtimeSessionId) {
+    console.error(`  OpenCode session ${session.id} 没有 runtimeSessionId`)
     return null
   }
 
-  console.log(`  获取 OpenCode 消息: ${session.runtime_session_id}`)
-  const { messages, error } = await fetchOpenCodeMessages(
-    session.runtime_session_id,
-    session.workdir,
-  )
+  console.log(`  获取 OpenCode 消息: ${session.runtimeSessionId}`)
+  const { messages, error } = await fetchOpenCodeMessages(session.runtimeSessionId, session.workdir)
 
   if (error) {
     console.error(`  获取消息失败: ${error}`)
@@ -1041,13 +1038,13 @@ async function verifyOpenCodeSession(session: SessionRow): Promise<VerificationR
   }
 
   return {
-    generated_at: new Date().toISOString(),
-    session_id: session.id,
-    runtime_type: 'opencode',
-    task_id: session.task_id,
-    agent_id: session.agent_id,
+    generatedAt: new Date().toISOString(),
+    sessionId: session.id,
+    runtimeType: 'opencode',
+    taskId: session.taskId,
+    agentId: session.agentId,
     workdir: session.workdir,
-    runtime_session_id: session.runtime_session_id,
+    runtimeSessionId: session.runtimeSessionId,
     credential: `OpenCode API ${OPENCODE_SERVER_URL}`,
     summary: {
       total_raw_items: partIdx,
@@ -1071,7 +1068,7 @@ function saveReport(report: VerificationReport, outputDir: string): string {
     mkdirSync(outputDir, { recursive: true })
   }
 
-  const filename = `verify-${report.session_id.substring(0, 8)}.json`
+  const filename = `verify-${report.sessionId.substring(0, 8)}.json`
   const filepath = join(outputDir, filename)
   writeFileSync(filepath, JSON.stringify(report, null, 2), 'utf-8')
   console.log(`  报告已保存: ${filepath}`)
@@ -1123,10 +1120,10 @@ Agent Session 消息转换验证脚本
 
     // 检查每个 session 是否有可验证的数据
     for (const s of sessions) {
-      if (s.runtime_type === 'claude') continue
+      if (s.runtimeType === 'claude') continue
       let dataInfo = ''
-      if (s.runtime_type === 'codex' && s.runtime_session_id) {
-        const rolloutFile = findCodexRolloutFile(s.runtime_session_id)
+      if (s.runtimeType === 'codex' && s.runtimeSessionId) {
+        const rolloutFile = findCodexRolloutFile(s.runtimeSessionId)
         if (rolloutFile) {
           try {
             const { items } = parseRolloutFile(rolloutFile)
@@ -1137,16 +1134,16 @@ Agent Session 消息转换验证脚本
         } else {
           dataInfo = 'rollout: 未找到'
         }
-      } else if (s.runtime_type === 'opencode' && s.runtime_session_id) {
-        dataInfo = `session: ${s.runtime_session_id}`
+      } else if (s.runtimeType === 'opencode' && s.runtimeSessionId) {
+        dataInfo = `session: ${s.runtimeSessionId}`
       }
-      const status = s.ended_at ? 'ended' : 'active'
+      const status = s.endedAt ? 'ended' : 'active'
       console.log(
-        `  ${s.runtime_type.padEnd(10)} ${status.padEnd(7)} task=${s.task_id.padEnd(30)} agent=${s.agent_id.padEnd(20)} ${dataInfo}`,
+        `  ${s.runtimeType.padEnd(10)} ${status.padEnd(7)} task=${s.taskId.padEnd(30)} agent=${s.agentId.padEnd(20)} ${dataInfo}`,
       )
     }
     console.log(
-      `\n共 ${sessions.filter((s) => s.runtime_type !== 'claude').length} 个非 Claude session`,
+      `\n共 ${sessions.filter((s) => s.runtimeType !== 'claude').length} 个非 Claude session`,
     )
     return
   }
@@ -1159,7 +1156,7 @@ Agent Session 消息转换验证脚本
   })
 
   // 过滤掉 Claude session（无需验证）
-  const toVerify = sessions.filter((s) => s.runtime_type !== 'claude')
+  const toVerify = sessions.filter((s) => s.runtimeType !== 'claude')
 
   if (toVerify.length === 0) {
     console.log('未找到可验证的 session。用 --list 查看所有 session。')
@@ -1169,17 +1166,17 @@ Agent Session 消息转换验证脚本
   console.log(`待验证 session: ${toVerify.length}\n`)
 
   for (const session of toVerify) {
-    console.log(`\n=== ${session.runtime_type} session: ${session.id} ===`)
-    console.log(`  Task: ${session.task_id}, Agent: ${session.agent_id}`)
+    console.log(`\n=== ${session.runtimeType} session: ${session.id} ===`)
+    console.log(`  Task: ${session.taskId}, Agent: ${session.agentId}`)
 
     let report: VerificationReport | null = null
 
-    if (session.runtime_type === 'codex') {
+    if (session.runtimeType === 'codex') {
       report = await verifyCodexSession(session)
-    } else if (session.runtime_type === 'opencode') {
+    } else if (session.runtimeType === 'opencode') {
       report = await verifyOpenCodeSession(session)
     } else {
-      console.log(`  跳过不支持的 runtime: ${session.runtime_type}`)
+      console.log(`  跳过不支持的 runtime: ${session.runtimeType}`)
       continue
     }
 

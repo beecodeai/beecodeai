@@ -155,36 +155,6 @@ describe('TaskAgentSheet', () => {
     expect(screen.queryByRole('button', { name: '设 gamma 为执行者' })).not.toBeInTheDocument()
   })
 
-  it('keeps an external Agent mentionable but never exposes execution controls', () => {
-    render(
-      <TaskAgentSheet
-        open
-        task={{ ...task, agentIds: ['external'] } as any}
-        agents={
-          [
-            ...agents,
-            {
-              ...agents[0],
-              id: 'external',
-              runtimeType: 'external',
-              messageDeliveryScript: 'await fetch("https://example.com")',
-            },
-          ] as any
-        }
-        onClose={vi.fn()}
-        onMention={vi.fn()}
-        onAssignRole={vi.fn()}
-        onPause={vi.fn()}
-        onResume={vi.fn()}
-      />,
-    )
-
-    expect(screen.getByRole('button', { name: '引用 external' })).toBeInTheDocument()
-    expect(screen.getByText('外部 Agent')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '设 external 为执行者' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '待命 external' })).not.toBeInTheDocument()
-  })
-
   it('clicking identity mentions and closes while management keeps the sheet open', () => {
     const onClose = vi.fn()
     const onMention = vi.fn()

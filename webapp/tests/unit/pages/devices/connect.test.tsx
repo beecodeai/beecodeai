@@ -64,8 +64,8 @@ describe('DeviceConnect', () => {
         hostname: 'ubuntu-provisioned',
         vendor: 'Bee Computer',
         model: 'Mini UBT',
-        os_name: 'Ubuntu',
-        os_version: '26.04',
+        osName: 'Ubuntu',
+        osVersion: '26.04',
       }
     })
     renderConnect()
@@ -88,8 +88,8 @@ describe('DeviceConnect', () => {
       hostname: 'stored-host',
       vendor: 'Stored Vendor',
       model: 'Stored Model',
-      os_name: 'Ubuntu',
-      os_version: '26.04',
+      osName: 'Ubuntu',
+      osVersion: '26.04',
     })
 
     renderConnect()

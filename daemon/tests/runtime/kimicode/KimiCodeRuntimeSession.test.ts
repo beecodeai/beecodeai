@@ -43,7 +43,7 @@ function createMockSession(emitter: MockEmitter, overrides?: Record<string, unkn
     prompt: vi.fn().mockResolvedValue(undefined),
     steer: vi.fn().mockResolvedValue(undefined),
     cancel: vi.fn().mockResolvedValue(undefined),
-    getUsage: vi.fn().mockResolvedValue({ total: { input_tokens: 10, output_tokens: 20 } }),
+    getUsage: vi.fn().mockResolvedValue({ total: { inputTokens: 10, outputTokens: 20 } }),
     close: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   }

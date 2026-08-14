@@ -13,7 +13,6 @@ import { EnvKvEditor, filterEmpty } from '@/components/env-kv-editor'
 import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import { type PickerItem, PickerModal } from '@/components/picker-modal'
 import {
   Button,
   Dialog,
@@ -27,7 +26,6 @@ import {
 } from '@/components/ui'
 import type { ProviderSelfTestResult } from '@/lib/sdk/modules/provider'
 import { getClient } from '@/services/agent-client'
-import { useComputerStore } from '@/services/computer-store'
 import { PROVIDER_PRESET_GROUPS, PROVIDER_PRESET_KEYS } from '@/services/model-presets'
 import { useProviderStore } from '@/services/provider-store'
 
@@ -35,11 +33,6 @@ export function ProviderEdit() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const { providers, updateProvider, removeProvider, fetchProviders } = useProviderStore()
-  const computers = useComputerStore((state) => state.computers)
-  const fetchComputers = useComputerStore((state) => state.fetchComputers)
-
-  const [computerId, setComputerId] = useState('')
-  const [computerPickerOpen, setComputerPickerOpen] = useState(false)
   const [env, setEnv] = useState<Record<string, string>>({})
   const [order, setOrder] = useState<string>('')
   const [saving, setSaving] = useState(false)
@@ -50,10 +43,6 @@ export function ProviderEdit() {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
 
   const provider = providers.find((p) => p.id === id)
-
-  useEffect(() => {
-    if (computers.length === 0) void fetchComputers()
-  }, [computers.length, fetchComputers])
 
   useEffect(() => {
     if (providers.length === 0) {
@@ -119,9 +108,7 @@ export function ProviderEdit() {
     try {
       const client = getClient()
       if (!client) throw new Error('未连接 Server')
-      if (!computerId) throw new Error('请选择电脑')
       const result = await client.modelProvider.selfTest({
-        computer_id: computerId,
         env: filterEmpty(env),
       })
       setTestResults(result.results)
@@ -219,7 +206,7 @@ export function ProviderEdit() {
                       ? '未执行'
                       : '失败'}
                   {' · '}
-                  {result.latency_ms}ms
+                  {result.latencyMs}ms
                 </div>
                 <p className="mt-1 text-muted-foreground break-words">
                   {result.reply ?? result.error?.message}
@@ -228,19 +215,6 @@ export function ProviderEdit() {
             ))}
           </div>
         )}
-        <Button
-          variant="outline"
-          size="lg"
-          className="w-full mb-2 justify-between"
-          onClick={() => setComputerPickerOpen(true)}
-          disabled={saving || deleting || testing}
-        >
-          <span>
-            {computers.find((computer) => computer.id === computerId)?.display_name ??
-              '选择自检电脑'}
-          </span>
-          <span aria-hidden>›</span>
-        </Button>
         <Button
           variant="ghost"
           size="lg"
@@ -272,22 +246,6 @@ export function ProviderEdit() {
           删除模型配置
         </Button>
       </PageFooter>
-
-      <PickerModal
-        visible={computerPickerOpen}
-        title="选择自检电脑"
-        items={computers.map(
-          (computer): PickerItem => ({
-            id: computer.id,
-            label: computer.display_name,
-            subtitle: computer.id,
-          }),
-        )}
-        selectedId={computerId}
-        onSelect={(item) => setComputerId(item.id)}
-        onClose={() => setComputerPickerOpen(false)}
-        emptyText="暂无电脑"
-      />
 
       {/* Delete confirmation dialog */}
       <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>

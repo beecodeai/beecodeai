@@ -88,18 +88,18 @@ describe('RepoRowSchema', () => {
   it('parses valid repo with all fields', () => {
     const result = RepoRowSchema.safeParse({
       id: 'my-repo',
-      repo_type: 'git',
-      git_url: 'https://github.com/user/repo.git',
+      repoType: 'git',
+      gitUrl: 'https://github.com/user/repo.git',
       branch: 'main',
       description: 'A test repo',
       subdirectory: 'packages/core',
-      local_path: null,
-      allow_init_script: false,
-      init_sh: null,
-      workdir_cache_json: null,
-      credential_ids: [],
-      created_at: 1700000000000,
-      updated_at: 1700000000000,
+      localPath: null,
+      allowInitScript: false,
+      initSh: null,
+      workdirCacheJson: null,
+      credentialIds: [],
+      createdAt: 1700000000000,
+      updatedAt: 1700000000000,
     })
     expect(result.success).toBe(true)
   })
@@ -107,50 +107,50 @@ describe('RepoRowSchema', () => {
   it('parses repo with null optional fields', () => {
     const result = RepoRowSchema.safeParse({
       id: 'my-repo',
-      repo_type: 'git',
-      git_url: null,
+      repoType: 'git',
+      gitUrl: null,
       branch: 'main',
       description: null,
       subdirectory: null,
-      local_path: null,
-      allow_init_script: false,
-      init_sh: null,
-      workdir_cache_json: null,
-      credential_ids: [],
-      created_at: 1700000000000,
-      updated_at: 1700000000000,
+      localPath: null,
+      allowInitScript: false,
+      initSh: null,
+      workdirCacheJson: null,
+      credentialIds: [],
+      createdAt: 1700000000000,
+      updatedAt: 1700000000000,
     })
     expect(result.success).toBe(true)
   })
 
-  it('parses local_path repo', () => {
+  it('parses localPath repo', () => {
     const result = RepoRowSchema.safeParse({
       id: 'deploy-repo',
-      repo_type: 'local_path',
-      git_url: null,
+      repoType: 'local_path',
+      gitUrl: null,
       branch: 'main',
       description: null,
       subdirectory: null,
-      local_path: '~/my-deploy-dir',
-      allow_init_script: false,
-      init_sh: null,
-      workdir_cache_json: null,
-      credential_ids: [],
-      created_at: 1700000000000,
-      updated_at: 1700000000000,
+      localPath: '~/my-deploy-dir',
+      allowInitScript: false,
+      initSh: null,
+      workdirCacheJson: null,
+      credentialIds: [],
+      createdAt: 1700000000000,
+      updatedAt: 1700000000000,
     })
     expect(result.success).toBe(true)
   })
 
   it('rejects missing id', () => {
     const result = RepoRowSchema.safeParse({
-      repo_type: 'git',
-      git_url: null,
+      repoType: 'git',
+      gitUrl: null,
       branch: 'main',
       description: null,
-      local_path: null,
-      created_at: 1700000000000,
-      updated_at: 1700000000000,
+      localPath: null,
+      createdAt: 1700000000000,
+      updatedAt: 1700000000000,
     })
     expect(result.success).toBe(false)
   })
@@ -158,11 +158,11 @@ describe('RepoRowSchema', () => {
   it('rejects missing timestamps', () => {
     const result = RepoRowSchema.safeParse({
       id: 'my-repo',
-      repo_type: 'git',
-      git_url: null,
+      repoType: 'git',
+      gitUrl: null,
       branch: 'main',
       description: null,
-      local_path: null,
+      localPath: null,
     })
     expect(result.success).toBe(false)
   })
@@ -173,48 +173,48 @@ describe('TaskRowSchema', () => {
     const result = TaskRowSchema.safeParse({
       id: 'repo1_1',
       num: 1,
-      repo_id: 'repo1',
+      repoId: 'repo1',
       title: 'Bug report',
       description: '',
       status: 'open',
-      agent_ids: ['agent1'],
-      last_event_id: 0,
-      created_at: 1700000000000,
-      updated_at: 1700000000000,
-      closed_at: null,
-      is_recurring: false,
-      recurrence_rule: null,
+      agentIds: ['agent1'],
+      lastEventId: 0,
+      createdAt: 1700000000000,
+      updatedAt: 1700000000000,
+      closedAt: null,
+      isRecurring: false,
+      recurrenceRule: null,
       dtstart: null,
-      last_triggered_at: null,
-      recurring_agent_ids: [],
-      next_run_at: null,
-      workflow_stage: 'discussing',
-      privileged_mode: false,
+      lastTriggeredAt: null,
+      recurringAgentIds: [],
+      nextRunAt: null,
+      workflowStage: 'discussing',
+      privilegedMode: false,
     })
     expect(result.success).toBe(true)
   })
 
-  it('parses closed task with closed_at', () => {
+  it('parses closed task with closedAt', () => {
     const result = TaskRowSchema.safeParse({
       id: 'repo1_2',
       num: 2,
-      repo_id: 'repo1',
+      repoId: 'repo1',
       title: 'Fixed bug',
       description: '',
       status: 'closed',
-      agent_ids: [],
-      last_event_id: 100001,
-      created_at: 1700000000000,
-      updated_at: 1700000100000,
-      closed_at: 1700000100000,
-      is_recurring: false,
-      recurrence_rule: null,
+      agentIds: [],
+      lastEventId: 100001,
+      createdAt: 1700000000000,
+      updatedAt: 1700000100000,
+      closedAt: 1700000100000,
+      isRecurring: false,
+      recurrenceRule: null,
       dtstart: null,
-      last_triggered_at: null,
-      recurring_agent_ids: [],
-      next_run_at: null,
-      workflow_stage: 'discussing',
-      privileged_mode: false,
+      lastTriggeredAt: null,
+      recurringAgentIds: [],
+      nextRunAt: null,
+      workflowStage: 'discussing',
+      privilegedMode: false,
     })
     expect(result.success).toBe(true)
   })
@@ -223,19 +223,19 @@ describe('TaskRowSchema', () => {
     const result = TaskRowSchema.safeParse({
       id: 'repo1_1',
       num: 1,
-      repo_id: 'repo1',
+      repoId: 'repo1',
       title: 'Bug',
       status: 'invalid',
-      agent_ids: [],
-      last_event_id: 0,
-      created_at: 1700000000000,
-      updated_at: 1700000000000,
-      closed_at: null,
-      is_recurring: false,
-      recurrence_rule: null,
+      agentIds: [],
+      lastEventId: 0,
+      createdAt: 1700000000000,
+      updatedAt: 1700000000000,
+      closedAt: null,
+      isRecurring: false,
+      recurrenceRule: null,
       dtstart: null,
-      last_triggered_at: null,
-      recurring_agent_ids: [],
+      lastTriggeredAt: null,
+      recurringAgentIds: [],
     })
     expect(result.success).toBe(false)
   })
@@ -245,13 +245,13 @@ describe('CommentRowSchema', () => {
   it('parses human comment', () => {
     const result = CommentRowSchema.safeParse({
       id: 100001,
-      repo_id: 'repo1',
-      task_id: 'repo1_1',
-      author_id: null,
-      author_type: 'human',
+      repoId: 'repo1',
+      taskId: 'repo1_1',
+      authorId: null,
+      authorType: 'human',
       content: 'Hello world',
-      created_at: 1700000000000,
-      pull_request_links: [],
+      createdAt: 1700000000000,
+      pullRequestLinks: [],
     })
     expect(result.success).toBe(true)
   })
@@ -259,13 +259,13 @@ describe('CommentRowSchema', () => {
   it('parses agent comment', () => {
     const result = CommentRowSchema.safeParse({
       id: 100002,
-      repo_id: 'repo1',
-      task_id: 'repo1_1',
-      author_id: 'agent1',
-      author_type: 'agent',
+      repoId: 'repo1',
+      taskId: 'repo1_1',
+      authorId: 'agent1',
+      authorType: 'agent',
       content: 'Working on it',
-      created_at: 1700000000000,
-      pull_request_links: [],
+      createdAt: 1700000000000,
+      pullRequestLinks: [],
     })
     expect(result.success).toBe(true)
   })
@@ -273,13 +273,13 @@ describe('CommentRowSchema', () => {
   it('parses daemon-authored system comments on outbound rows', () => {
     const result = CommentRowSchema.safeParse({
       id: 100003,
-      repo_id: 'repo1',
-      task_id: 'repo1_1',
-      author_id: null,
-      author_type: 'system',
+      repoId: 'repo1',
+      taskId: 'repo1_1',
+      authorId: null,
+      authorType: 'system',
       content: 'PR merge audit',
-      created_at: 1700000000000,
-      pull_request_links: [],
+      createdAt: 1700000000000,
+      pullRequestLinks: [],
     })
     expect(result.success).toBe(true)
   })
@@ -287,16 +287,16 @@ describe('CommentRowSchema', () => {
   it('allows empty content only when the inbound event is a Workflow action', () => {
     expect(
       CommentCreateParamsSchema.safeParse({
-        task_id: 'repo1_1',
-        author_type: 'human',
+        taskId: 'repo1_1',
+        authorType: 'human',
         content: '',
-        workflow_action: 'approve-proposal',
+        workflowAction: 'approve-proposal',
       }).success,
     ).toBe(true)
     expect(
       CommentCreateParamsSchema.safeParse({
-        task_id: 'repo1_1',
-        author_type: 'human',
+        taskId: 'repo1_1',
+        authorType: 'human',
         content: '',
       }).success,
     ).toBe(false)
@@ -305,8 +305,8 @@ describe('CommentRowSchema', () => {
   it('continues to reject forged system comments on inbound create', () => {
     expect(
       CommentCreateParamsSchema.safeParse({
-        task_id: 'repo1_1',
-        author_type: 'system',
+        taskId: 'repo1_1',
+        authorType: 'system',
         content: 'forged audit',
       }).success,
     ).toBe(false)
@@ -315,31 +315,31 @@ describe('CommentRowSchema', () => {
   it('returns derived pull request links on every comment row', () => {
     const result = CommentRowSchema.safeParse({
       id: 100003,
-      repo_id: 'repo1',
-      task_id: 'repo1_1',
-      author_id: 'agent1',
-      author_type: 'agent',
+      repoId: 'repo1',
+      taskId: 'repo1_1',
+      authorId: 'agent1',
+      authorType: 'agent',
       content: '[PR](https://github.com/acme/app/pull/12)',
-      created_at: 1700000000000,
-      pull_request_links: [
+      createdAt: 1700000000000,
+      pullRequestLinks: [
         {
           href: 'https://github.com/acme/app/pull/12',
-          canonical_url: 'https://github.com/acme/app/pull/12',
+          canonicalUrl: 'https://github.com/acme/app/pull/12',
           platform: 'github',
           host: 'github.com',
-          repository_path: 'acme/app',
+          repositoryPath: 'acme/app',
           number: 12,
         },
       ],
     })
     expect(result.success).toBe(true)
-    expect(result.data?.pull_request_links).toEqual([
+    expect(result.data?.pullRequestLinks).toEqual([
       {
         href: 'https://github.com/acme/app/pull/12',
-        canonical_url: 'https://github.com/acme/app/pull/12',
+        canonicalUrl: 'https://github.com/acme/app/pull/12',
         platform: 'github',
         host: 'github.com',
-        repository_path: 'acme/app',
+        repositoryPath: 'acme/app',
         number: 12,
       },
     ])
@@ -348,75 +348,75 @@ describe('CommentRowSchema', () => {
   it('returns a recorded PR state and refresh time together', () => {
     const result = CommentRowSchema.safeParse({
       id: 100004,
-      repo_id: 'repo1',
-      task_id: 'repo1_1',
-      author_id: 'agent1',
-      author_type: 'agent',
+      repoId: 'repo1',
+      taskId: 'repo1_1',
+      authorId: 'agent1',
+      authorType: 'agent',
       content: '[PR](https://github.com/acme/app/pull/12)',
-      created_at: 1700000000000,
-      pull_request_links: [
+      createdAt: 1700000000000,
+      pullRequestLinks: [
         {
           href: 'https://github.com/acme/app/pull/12',
-          canonical_url: 'https://github.com/acme/app/pull/12',
+          canonicalUrl: 'https://github.com/acme/app/pull/12',
           platform: 'github',
           host: 'github.com',
-          repository_path: 'acme/app',
+          repositoryPath: 'acme/app',
           number: 12,
           state: 'merged',
-          last_refreshed_at: 1700000000100,
+          lastRefreshedAt: 1700000000100,
         },
       ],
     })
 
     expect(result.success).toBe(true)
-    expect(result.data?.pull_request_links[0]).toMatchObject({
+    expect(result.data?.pullRequestLinks[0]).toMatchObject({
       state: 'merged',
-      last_refreshed_at: 1700000000100,
+      lastRefreshedAt: 1700000000100,
     })
   })
 
   it('rejects a PR cache projection with only one recorded field', () => {
     const base = {
       id: 100005,
-      repo_id: 'repo1',
-      task_id: 'repo1_1',
-      author_id: 'agent1',
-      author_type: 'agent',
+      repoId: 'repo1',
+      taskId: 'repo1_1',
+      authorId: 'agent1',
+      authorType: 'agent',
       content: '[PR](https://github.com/acme/app/pull/12)',
-      created_at: 1700000000000,
+      createdAt: 1700000000000,
     }
     const link = {
       href: 'https://github.com/acme/app/pull/12',
-      canonical_url: 'https://github.com/acme/app/pull/12',
+      canonicalUrl: 'https://github.com/acme/app/pull/12',
       platform: 'github',
       host: 'github.com',
-      repository_path: 'acme/app',
+      repositoryPath: 'acme/app',
       number: 12,
     }
 
     expect(
       CommentRowSchema.safeParse({
         ...base,
-        pull_request_links: [{ ...link, state: 'open' }],
+        pullRequestLinks: [{ ...link, state: 'open' }],
       }).success,
     ).toBe(false)
     expect(
       CommentRowSchema.safeParse({
         ...base,
-        pull_request_links: [{ ...link, last_refreshed_at: 1700000000100 }],
+        pullRequestLinks: [{ ...link, lastRefreshedAt: 1700000000100 }],
       }).success,
     ).toBe(false)
   })
 
-  it('rejects invalid author_type', () => {
+  it('rejects invalid authorType', () => {
     const result = CommentRowSchema.safeParse({
       id: 100001,
-      repo_id: 'repo1',
-      task_id: 'repo1_1',
-      author_id: null,
-      author_type: 'bot',
+      repoId: 'repo1',
+      taskId: 'repo1_1',
+      authorId: null,
+      authorType: 'bot',
       content: 'Hello',
-      created_at: 1700000000000,
+      createdAt: 1700000000000,
     })
     expect(result.success).toBe(false)
   })
@@ -424,11 +424,11 @@ describe('CommentRowSchema', () => {
   it('rejects missing content', () => {
     const result = CommentRowSchema.safeParse({
       id: 100001,
-      repo_id: 'repo1',
-      task_id: 'repo1_1',
-      author_id: null,
-      author_type: 'human',
-      created_at: 1700000000000,
+      repoId: 'repo1',
+      taskId: 'repo1_1',
+      authorId: null,
+      authorType: 'human',
+      createdAt: 1700000000000,
     })
     expect(result.success).toBe(false)
   })

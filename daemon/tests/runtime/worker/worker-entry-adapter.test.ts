@@ -92,6 +92,7 @@ function expectedResolved(input: WorkerStartConfig): ResolvedWorkerConfig {
     runtimeEnv: {
       HOME: '/home/tester',
       PATH: [input.wrappersDir, BIN_DIR, '/user/bin', '/usr/bin'].join(delimiter),
+      NODE: process.execPath,
       BEECODEAI_PORT: '9689',
       BEECODEAI_ENV: 'v5',
       BEECODEAI_AGENT_ID: 'outer-agent',

@@ -4,25 +4,25 @@
   "id": "7d59b4fe-8633-4f6c-9a83-634f1c2afb74",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
-    "session_checkpoints": {
-      "name": "session_checkpoints",
+    "sessionCheckpoints": {
+      "name": "sessionCheckpoints",
       "columns": {
-        "session_id": {
-          "name": "session_id",
+        "sessionId": {
+          "name": "sessionId",
           "type": "text",
           "primaryKey": true,
           "notNull": true,
           "autoincrement": false
         },
-        "runtime_session_id": {
-          "name": "runtime_session_id",
+        "runtimeSessionId": {
+          "name": "runtimeSessionId",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
         },
-        "last_consumed_event_id": {
-          "name": "last_consumed_event_id",
+        "lastConsumedEventId": {
+          "name": "lastConsumedEventId",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
@@ -35,9 +35,9 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {
-        "session_checkpoints_cursor_non_negative": {
-          "name": "session_checkpoints_cursor_non_negative",
-          "value": "\"session_checkpoints\".\"last_consumed_event_id\" >= 0"
+        "sessionCheckpointsCursorNonNegative": {
+          "name": "sessionCheckpointsCursorNonNegative",
+          "value": "\"sessionCheckpoints\".\"lastConsumedEventId\" >= 0"
         }
       }
     }

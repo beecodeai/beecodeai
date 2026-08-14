@@ -115,10 +115,10 @@ describe('alive 判定', () => {
     const w = results[0]
     expect(w.name).toBe('vm-running')
     expect(w.alive).toBe(true)
-    expect(w.pids_current).toBe(5)
-    expect(w.pids_max).toBe(1024) // 从父节点读取
-    expect(w.memory.current_bytes).toBe(104857600)
-    expect(w.memory.max_bytes).toBe(2147483648) // 从父节点读取
+    expect(w.pidsCurrent).toBe(5)
+    expect(w.pidsMax).toBe(1024) // 从父节点读取
+    expect(w.memory.currentBytes).toBe(104857600)
+    expect(w.memory.maxBytes).toBe(2147483648) // 从父节点读取
   })
 
   it('cgroup.procs 为空 → alive=false，指标归零', async () => {
@@ -136,10 +136,10 @@ describe('alive 判定', () => {
     const w = results[0]
     expect(w.name).toBe('vm-stopped')
     expect(w.alive).toBe(false)
-    expect(w.pids_current).toBe(0)
+    expect(w.pidsCurrent).toBe(0)
     expect(w.cpu.cores).toBe(0)
-    // max_bytes 仍显示父节点限额
-    expect(w.memory.max_bytes).toBe(2147483648)
+    // maxBytes 仍显示父节点限额
+    expect(w.memory.maxBytes).toBe(2147483648)
   })
 })
 
@@ -187,7 +187,7 @@ describe('CPU delta 采样', () => {
     const results = await readHeavyWorkloadStats(heavyRoot)
     expect(results).toHaveLength(1)
     expect(results[0].alive).toBe(true)
-    expect(results[0].pids_current).toBe(3)
+    expect(results[0].pidsCurrent).toBe(3)
     // CPU delta 在此环境中预期为 0（未修改文件），但活 workload 应有值
   })
 })
@@ -212,8 +212,8 @@ describe('限额从父节点读取', () => {
 
     const results = await readHeavyWorkloadStats(heavyRoot)
     expect(results).toHaveLength(1)
-    expect(results[0].memory.max_bytes).toBe(34359738368)
-    expect(results[0].pids_max).toBe(2048)
+    expect(results[0].memory.maxBytes).toBe(34359738368)
+    expect(results[0].pidsMax).toBe(2048)
   })
 })
 
@@ -280,8 +280,8 @@ describe('memory.peak', () => {
 
     const results = await readHeavyWorkloadStats(heavyRoot)
     expect(results).toHaveLength(1)
-    expect(results[0].memory.current_bytes).toBe(52428800)
-    expect(results[0].memory.peak_bytes).toBe(104857600)
+    expect(results[0].memory.currentBytes).toBe(52428800)
+    expect(results[0].memory.peakBytes).toBe(104857600)
   })
 
   it('无 memory.peak → fallback 到 memory.current', async () => {
@@ -297,7 +297,7 @@ describe('memory.peak', () => {
 
     const results = await readHeavyWorkloadStats(heavyRoot)
     expect(results).toHaveLength(1)
-    expect(results[0].memory.peak_bytes).toBe(52428800) // fallback
+    expect(results[0].memory.peakBytes).toBe(52428800) // fallback
   })
 })
 
@@ -313,7 +313,7 @@ describe('OOM killed', () => {
     })
   })
 
-  it('oom_kill > 0 → oom_killed=true', async () => {
+  it('oom_kill > 0 → oomKilled=true', async () => {
     await setupWorkload(heavyRoot, 'oom-vm', {
       cpuStat: cpuStatWithUsec(500000),
       memoryCurrent: '104857600',
@@ -326,10 +326,10 @@ describe('OOM killed', () => {
 
     const results = await readHeavyWorkloadStats(heavyRoot)
     expect(results).toHaveLength(1)
-    expect(results[0].memory.oom_killed).toBe(true)
+    expect(results[0].memory.oomKilled).toBe(true)
   })
 
-  it('oom_kill = 0 → oom_killed=false', async () => {
+  it('oom_kill = 0 → oomKilled=false', async () => {
     await setupWorkload(heavyRoot, 'no-oom-vm', {
       cpuStat: cpuStatWithUsec(500000),
       memoryCurrent: '104857600',
@@ -342,6 +342,6 @@ describe('OOM killed', () => {
 
     const results = await readHeavyWorkloadStats(heavyRoot)
     expect(results).toHaveLength(1)
-    expect(results[0].memory.oom_killed).toBe(false)
+    expect(results[0].memory.oomKilled).toBe(false)
   })
 })

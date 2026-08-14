@@ -22,12 +22,19 @@ interface TerminalEvent {
   error?: { code: string; message: string }
 }
 
+interface ControlFactEvent {
+  kind: 'control_fact'
+  data:
+    | import('./message-projector').TurnEndedFact
+    | import('./message-projector').SessionTerminalFact
+}
+
 interface UserPromptEvent {
   kind: 'user_prompt'
   data: { text: string }
 }
 
-export type BufferEvent = SdkBufferEvent | TerminalEvent | UserPromptEvent
+export type BufferEvent = SdkBufferEvent | TerminalEvent | UserPromptEvent | ControlFactEvent
 
 // ─── SequencedEvent ────────────────────────────────────────────────────
 

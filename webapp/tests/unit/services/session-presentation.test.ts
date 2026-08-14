@@ -21,7 +21,7 @@ describe('central Session presentation', () => {
     expect(canSubmitSessionEndMutation('active')).toBe(true)
   })
 
-  it('uses desired_state, not stale last_status, to constrain end mutations and message subscription', () => {
+  it('uses desiredState, not stale lastStatus, to constrain end mutations and message subscription', () => {
     expect(shouldSubscribeSessionMessages({ desiredState: 'ended', lastStatus: 'idle' })).toBe(true)
     expect(canSubmitSessionEndMutation('ended')).toBe(false)
   })

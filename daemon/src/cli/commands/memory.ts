@@ -3,16 +3,16 @@ import type { Command } from 'commander'
 import { output, requireAgentId, requireTaskId, serverApiCall, withErrorHandling } from '../shared'
 
 interface MemoryListState {
-  affected_memory_ids?: number[]
-  effective_context: { capacity_chars: number; used_chars: number }
-  memories: Array<{
+  affectedMemoryIds?: number[]
+  effectiveContext: { capacityChars: number; usedChars: number }
+  items: Array<{
     id: number
     content: string
-    maintained_by: 'human' | 'agent'
-    last_activated_at: number
+    maintainedBy: 'human' | 'agent'
+    lastActivatedAt: number
     status: 'active' | 'overflow' | 'forgotten'
     rank: number | null
-    content_chars: number
+    contentChars: number
   }>
 }
 
@@ -48,15 +48,15 @@ export function parseMemoryIds(value: string | string[]): number[] {
 
 export function formatMemoryListXml(rawState: unknown): string {
   const state = rawState as MemoryListState
-  const affected = state.affected_memory_ids
-  const affectedAttribute = affected ? ` affected_memory_ids="${affected.join(',')}"` : ''
+  const affected = state.affectedMemoryIds
+  const affectedAttribute = affected ? ` affectedMemoryIds="${affected.join(',')}"` : ''
   const lines = [
-    `<memory_list capacity_chars="${state.effective_context.capacity_chars}" used_chars="${state.effective_context.used_chars}"${affectedAttribute}>`,
+    `<memory_list capacityChars="${state.effectiveContext.capacityChars}" usedChars="${state.effectiveContext.usedChars}"${affectedAttribute}>`,
   ]
-  for (const memory of state.memories) {
+  for (const memory of state.items) {
     const rank = memory.rank === null ? '' : ` rank="${memory.rank}"`
     lines.push(
-      `  <memory id="${memory.id}"${rank} status="${memory.status}" maintained_by="${memory.maintained_by}" content_chars="${memory.content_chars}" last_activated_at="${memory.last_activated_at}">`,
+      `  <memory id="${memory.id}"${rank} status="${memory.status}" maintainedBy="${memory.maintainedBy}" contentChars="${memory.contentChars}" lastActivatedAt="${memory.lastActivatedAt}">`,
     )
     for (const contentLine of escapeXml(memory.content).split('\n')) {
       lines.push(`    ${contentLine}`)
@@ -68,17 +68,17 @@ export function formatMemoryListXml(rawState: unknown): string {
 }
 
 function agentMutationParams(): {
-  agent_id: string
-  author_type: 'agent'
-  author_id: string
-  author_task_id: string
+  agentId: string
+  authorType: 'agent'
+  authorId: string
+  authorTaskId: string
 } {
   const agentId = requireAgentId()
   return {
-    agent_id: agentId,
-    author_type: 'agent',
-    author_id: agentId,
-    author_task_id: requireTaskId(),
+    agentId: agentId,
+    authorType: 'agent',
+    authorId: agentId,
+    authorTaskId: requireTaskId(),
   }
 }
 
@@ -95,8 +95,8 @@ export function registerMemoryCommands(program: Command): void {
     .action(
       withErrorHandling(async () => {
         const result = await serverApiCall('memory/list', {
-          agent_id: requireAgentId(),
-          include_forgotten: false,
+          agentId: requireAgentId(),
+          includeForgotten: false,
         })
         printMemoryState(result)
       }),

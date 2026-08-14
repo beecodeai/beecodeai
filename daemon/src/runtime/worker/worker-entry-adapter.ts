@@ -108,7 +108,11 @@ export async function loadWorkerSession(
       throw new Error(`providerEnv contains reserved Worker environment key: ${key}`)
     }
   }
-  const runtimeEnv = buildSessionEnvironment(process.env, { wrappersDir: config.wrappersDir })
+  const runtimeEnv = buildSessionEnvironment(process.env, {
+    wrappersDir: config.wrappersDir,
+    nodeExecutable: process.execPath,
+    daemonPath: config.runtimePath,
+  })
   installSessionEnvironment(process.env, runtimeEnv)
   const warnings: string[] = []
   if (config.initialization) {

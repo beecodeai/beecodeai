@@ -5,11 +5,11 @@
 export interface StatusResponse {
   status: string
   version: string
-  sdk_version: string
-  active_queries: number
+  sdkVersion: string
+  activeQueries: number
   env: string
   /** ResourceMonitor PSI 健康状态（monitor 未启动时不返回） */
-  resource_monitor?: {
+  resourceMonitor?: {
     psi: {
       memory: 'unknown' | 'ok' | 'error'
       io: 'unknown' | 'ok' | 'error'

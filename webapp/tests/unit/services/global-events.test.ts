@@ -31,7 +31,7 @@ describe('global-event refresh hints', () => {
     'session.updated',
   ] as const)('%s refreshes the authoritative Session list instead of applying its payload', async (type) => {
     const { handleGlobalEvent } = await import('@/services/global-events.js')
-    handleGlobalEvent({ type, session: { id: 'session-1', task_id: 'task-1' } } as never)
+    handleGlobalEvent({ type, session: { id: 'session-1', taskId: 'task-1' } } as never)
     expect(sessionStore.fetchSessions).toHaveBeenCalledWith('task-1')
   })
 
@@ -42,15 +42,15 @@ describe('global-event refresh hints', () => {
 
     handleGlobalEvent({
       type: 'task.updated',
-      task: { id: 'task-1', title: 'malicious newer notification body', last_event_id: 99 },
+      task: { id: 'task-1', title: 'malicious newer notification body', lastEventId: 99 },
     } as never)
     handleGlobalEvent({
       type: 'task.created',
-      task: { id: 'task-1', title: 'stale reordered notification body', last_event_id: 1 },
+      task: { id: 'task-1', title: 'stale reordered notification body', lastEventId: 1 },
     } as never)
     handleGlobalEvent({
       type: 'task.updated',
-      task: { id: 'task-1', title: 'duplicate notification body', last_event_id: 99 },
+      task: { id: 'task-1', title: 'duplicate notification body', lastEventId: 99 },
     } as never)
 
     expect(taskStore.loadTask).toHaveBeenCalledTimes(1)

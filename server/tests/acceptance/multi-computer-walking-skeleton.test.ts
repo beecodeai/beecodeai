@@ -29,11 +29,11 @@ async function fakeDaemon(name: string, calls: Call[], shouldFail: () => boolean
       return
     }
     if (req.url?.endsWith('/computer/health'))
-      res.end(JSON.stringify({ ok: true, computer_id: body.computer_id }))
+      res.end(JSON.stringify({ ok: true, computerId: body.computerId }))
     else if (req.url?.endsWith('/session/status')) res.end(JSON.stringify({ sessions: [] }))
     else if (req.url?.endsWith('/session/ensure'))
-      res.end(JSON.stringify({ status: 'already_exists', last_status: 'idle' }))
-    else if (req.url?.endsWith('/session/events-available'))
+      res.end(JSON.stringify({ status: 'already_exists', lastStatus: 'idle' }))
+    else if (req.url?.endsWith('/session/eventsAvailable'))
       res.end(JSON.stringify({ status: 'accepted' }))
     else if (req.url?.endsWith('/runtime/models'))
       res.end(
@@ -41,24 +41,24 @@ async function fakeDaemon(name: string, calls: Call[], shouldFail: () => boolean
           supported: true,
           loggedIn: true,
           account: null,
-          models: [{ value: name, displayName: name, description: name }],
+          items: [{ value: name, displayName: name, description: name }],
           emptyMessage: '',
         }),
       )
     else if (req.url?.endsWith('/session/interrupt')) res.end(JSON.stringify({ interrupted: true }))
-    else if (req.url?.endsWith('/pull-request/view'))
+    else if (req.url?.endsWith('/pullRequest/view'))
       res.end(
         JSON.stringify({
           title: 'PR',
           state: 'open',
           author: name,
-          is_draft: false,
+          isDraft: false,
           head: { label: 'feature', sha: 'abc' },
           base: { label: 'feature/base' },
-          updated_at: 1,
+          updatedAt: 1,
           mergeable: true,
-          merge_state: 'mergeable',
-          merge_conditions: [],
+          mergeState: 'mergeable',
+          mergeConditions: [],
         }),
       )
     else if (req.url?.endsWith('/session/cleanup')) res.end(JSON.stringify({ status: 'cleaned' }))
@@ -92,13 +92,13 @@ it('routes two Computers independently, survives restart, and cleans only after 
   const endpointB = await fakeDaemon('b', calls, () => failB)
   const seeded = openDatabase(path)
   seeded.sqlite.exec(`
-    INSERT INTO computers(id,display_name,daemon_endpoint,created_at,updated_at) VALUES('ca','A','${endpointA}',1,1),('cb','B','${endpointB}',1,1);
-    INSERT INTO agents(id,computer_id,runtime_type,created_at,updated_at) VALUES('a','ca','claude',1,1),('b','cb','claude',1,1);
-    INSERT INTO repos(id,repo_type,git_url,created_at,updated_at) VALUES('r','git','https://github.com/acme/repo.git',1,1);
-    INSERT INTO tasks(id,num,repo_id,title,status,agent_ids,executor_agent_id,created_at,updated_at) VALUES('live',1,'r','Live','open','["a","b"]','a',1,1);
-    INSERT INTO sessions(id,task_id,agent_id,computer_id,desired_state,last_status,last_status_at,created_at,updated_at) VALUES('sa','live','a','ca','active','idle',1,1,1),('sb','live','b','cb','active','idle',1,1,1);
-    INSERT INTO tasks(id,num,repo_id,title,status,closed_at,agent_ids,created_at,updated_at) VALUES('old',2,'r','Old','closed',1,'["a","b"]',1,1);
-    INSERT INTO sessions(id,task_id,agent_id,computer_id,desired_state,desired_reason,desired_ended_at,created_at,updated_at) VALUES('old-a','old','a','ca','ended','close',1,1,1),('old-b','old','b','cb','ended','close',1,1,1);
+    INSERT INTO computers(id,displayName,daemonEndpoint,createdAt,updatedAt) VALUES('ca','A','${endpointA}',1,1),('cb','B','${endpointB}',1,1);
+    INSERT INTO agents(id,computerId,runtimeType,createdAt,updatedAt) VALUES('a','ca','claude',1,1),('b','cb','claude',1,1);
+    INSERT INTO repos(id,repoType,gitUrl,createdAt,updatedAt) VALUES('r','git','https://github.com/acme/repo.git',1,1);
+    INSERT INTO tasks(id,num,repoId,title,status,agentIds,executorAgentId,createdAt,updatedAt) VALUES('live',1,'r','Live','open','["a","b"]','a',1,1);
+    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,lastStatus,lastStatusAt,createdAt,updatedAt) VALUES('sa','live','a','ca','active','idle',1,1,1),('sb','live','b','cb','active','idle',1,1,1);
+    INSERT INTO tasks(id,num,repoId,title,status,closedAt,agentIds,createdAt,updatedAt) VALUES('old',2,'r','Old','closed',1,'["a","b"]',1,1);
+    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,desiredReason,desiredEndedAt,createdAt,updatedAt) VALUES('old-a','old','a','ca','ended','close',1,1,1),('old-b','old','b','cb','ended','close',1,1,1);
   `)
   seeded.close()
   const center = new BeeCodeAIServer({
@@ -113,25 +113,25 @@ it('routes two Computers independently, survives restart, and cleans only after 
   const address = await center.start()
   const base = `http://127.0.0.1:${address.port}`
   calls.length = 0
-  expect((await rpc(base, 'runtime/models', { computer_id: 'cb' })).body.models).toMatchObject([
-    { value: 'b' },
-  ])
-  expect((await rpc(base, 'session/interrupt', { session_id: 'sa' })).status).toBe(200)
-  await rpc(base, 'pull-request/view', {
-    task_id: 'live',
+  expect(
+    (await rpc(base, 'runtime/listModels', { computerId: 'cb', runtimeType: 'claude' })).body.items,
+  ).toMatchObject([{ value: 'b' }])
+  expect((await rpc(base, 'session/interrupt', { sessionId: 'sa' })).status).toBe(200)
+  await rpc(base, 'pullRequest/view', {
+    taskId: 'live',
     url: 'https://github.com/acme/repo/pull/1',
   })
   const productCalls = calls.filter((call) =>
     [
       '/api/daemon/runtime/models',
       '/api/daemon/session/interrupt',
-      '/api/daemon/pull-request/view',
+      '/api/daemon/pullRequest/view',
     ].includes(call.path),
   )
   expect(productCalls.map((call) => [call.daemon, call.path])).toEqual([
     ['b', '/api/daemon/runtime/models'],
     ['a', '/api/daemon/session/interrupt'],
-    ['a', '/api/daemon/pull-request/view'],
+    ['a', '/api/daemon/pullRequest/view'],
   ])
   await deps(center).cleaner.tick()
   expect(
@@ -149,13 +149,17 @@ it('routes two Computers independently, survives restart, and cleans only after 
   const next = await restarted.start()
   calls.length = 0
   expect(
-    (await rpc(`http://127.0.0.1:${next.port}`, 'runtime/models', { computer_id: 'ca' })).body
-      .models,
+    (
+      await rpc(`http://127.0.0.1:${next.port}`, 'runtime/listModels', {
+        computerId: 'ca',
+        runtimeType: 'claude',
+      })
+    ).body.items,
   ).toMatchObject([{ value: 'a' }])
   expect(calls.some((call) => call.daemon === 'a' && call.path.endsWith('/runtime/models'))).toBe(
     true,
   )
-  expect(
-    deps(restarted).db.sqlite.prepare('SELECT COUNT(*) AS n FROM pull_requests').get(),
-  ).toEqual({ n: 1 })
+  expect(deps(restarted).db.sqlite.prepare('SELECT COUNT(*) AS n FROM pullRequests').get()).toEqual(
+    { n: 1 },
+  )
 })

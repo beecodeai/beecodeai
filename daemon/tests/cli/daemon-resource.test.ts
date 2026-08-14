@@ -9,14 +9,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const { mockDaemonApiCall } = vi.hoisted(() => ({
   mockDaemonApiCall: vi.fn().mockResolvedValue({
     isolation: 'cgroup',
-    fallback_reason: null,
+    fallbackReason: null,
     guard: {
       psi: { memory: 'ok', io: 'ok' },
-      limits: { cpu_cores: 80, memory_high_bytes: 30064771072, memory_max_bytes: 34359738368 },
+      limits: { cpuCores: 80, memoryHighBytes: 30064771072, memoryMaxBytes: 34359738368 },
     },
-    active_session_count: 0,
+    activeSessionCount: 0,
     sessions: [],
-    heavy_workloads: [],
+    heavyWorkloads: [],
   }),
 }))
 
@@ -42,32 +42,32 @@ import { daemonApiCall } from '../../src/cli/shared.js'
 function makeResourceFixture(overrides?: Partial<Record<string, unknown>>) {
   return {
     isolation: 'cgroup' as const,
-    fallback_reason: null,
+    fallbackReason: null,
     guard: {
       psi: { memory: 'ok' as const, io: 'ok' as const },
-      limits: { cpu_cores: 80, memory_high_bytes: 30064771072, memory_max_bytes: 34359738368 },
+      limits: { cpuCores: 80, memoryHighBytes: 30064771072, memoryMaxBytes: 34359738368 },
     },
     disk: {
       status: 'warning' as const,
       path: '/data/tasks',
-      total_bytes: 100 * 1024 ** 3,
-      available_bytes: 15 * 1024 ** 3,
-      used_bytes: 85 * 1024 ** 3,
-      used_percent: 85,
-      warning_percent: 80,
-      block_percent: 95,
+      totalBytes: 100 * 1024 ** 3,
+      availableBytes: 15 * 1024 ** 3,
+      usedBytes: 85 * 1024 ** 3,
+      usedPercent: 85,
+      warningPercent: 80,
+      blockPercent: 95,
     },
     btrfs: {
       health: {
         status: 'warning' as const,
         path: '/data/tasks',
-        metadata_runway: {
+        metadataRunway: {
           chunks: 7.5,
-          current_chunks: 5.5,
-          expandable_chunks: 2,
-          chunk_size_bytes: 1024 ** 3,
-          warning_chunks: 8,
-          critical_chunks: 4,
+          currentChunks: 5.5,
+          expandableChunks: 2,
+          chunkSizeBytes: 1024 ** 3,
+          warningChunks: 8,
+          criticalChunks: 4,
         },
       },
       subvolumes: {
@@ -75,77 +75,77 @@ function makeResourceFixture(overrides?: Partial<Record<string, unknown>>) {
         total: 168,
         task: 140,
         nested: 3,
-        expired_closed: 2,
+        expiredClosed: 2,
       },
     },
     thermal: { sensors: [] },
-    active_session_count: 1,
+    activeSessionCount: 1,
     sessions: [
       {
-        session_id: 'sess-abc123-xxxx',
-        task_id: 'task-1',
-        agent_id: 'dsv4pro',
-        runtime_type: 'claude',
-        task_title: '测试任务',
-        agent_display_name: 'dsv4pro',
+        sessionId: 'sess-abc123-xxxx',
+        taskId: 'task-1',
+        agentId: 'dsv4pro',
+        runtimeType: 'claude',
+        taskTitle: '测试任务',
+        agentDisplayName: 'dsv4pro',
         isolation: 'cgroup' as const,
-        cpu: { cores: 1.2, quota_cores: 6.4, throttle_ratio: 0.01 },
+        cpu: { cores: 1.2, quotaCores: 6.4, throttleRatio: 0.01 },
         memory: {
-          current_bytes: 268435456,
-          peak_bytes: 1610612736,
-          max_bytes: 8589934592,
-          oom_killed: false,
+          currentBytes: 268435456,
+          peakBytes: 1610612736,
+          maxBytes: 8589934592,
+          oomKilled: false,
         },
-        io: { read_bps: 2048, write_bps: 51200 },
+        io: { readBps: 2048, writeBps: 51200 },
         pids: { current: 12, max: 256 },
         breaker: { state: 'normal' as const, dimension: null, since: null },
         activity: {
           status: 'turn-running',
-          runtime_output_age_ms: 2000,
-          turn_age_ms: 5000,
-          idle_deadline_ms: null,
+          runtimeOutputAgeMs: 2000,
+          turnAgeMs: 5000,
+          idleDeadlineMs: null,
         },
       },
       {
-        session_id: 'sess-def456-yyyy',
-        task_id: 'task-2',
-        agent_id: 'gpterra',
-        runtime_type: 'codex',
-        task_title: null,
-        agent_display_name: null,
+        sessionId: 'sess-def456-yyyy',
+        taskId: 'task-2',
+        agentId: 'gpterra',
+        runtimeType: 'codex',
+        taskTitle: null,
+        agentDisplayName: null,
         isolation: 'noop' as const,
-        cpu: { cores: 0.5, quota_cores: 2.0, throttle_ratio: 0 },
+        cpu: { cores: 0.5, quotaCores: 2.0, throttleRatio: 0 },
         memory: {
-          current_bytes: 134217728,
-          peak_bytes: 536870912,
-          max_bytes: 4294967296,
-          oom_killed: true,
+          currentBytes: 134217728,
+          peakBytes: 536870912,
+          maxBytes: 4294967296,
+          oomKilled: true,
         },
-        io: { read_bps: 512, write_bps: 1024 },
+        io: { readBps: 512, writeBps: 1024 },
         pids: { current: 5, max: 256 },
         breaker: { state: 'interrupted' as const, dimension: 'memory', since: 1700000000000 },
         activity: {
           status: 'idle',
-          runtime_output_age_ms: 10000,
-          turn_age_ms: 20000,
-          idle_deadline_ms: 1700003600000,
+          runtimeOutputAgeMs: 10000,
+          turnAgeMs: 20000,
+          idleDeadlineMs: 1700003600000,
         },
       },
     ],
-    heavy_workloads: [
+    heavyWorkloads: [
       {
         name: 'builder',
         alive: true,
-        pids_current: 1,
-        pids_max: 256,
+        pidsCurrent: 1,
+        pidsMax: 256,
         memory: {
-          current_bytes: 536870912,
-          peak_bytes: 1073741824,
-          max_bytes: 2147483648,
-          oom_killed: false,
+          currentBytes: 536870912,
+          peakBytes: 1073741824,
+          maxBytes: 2147483648,
+          oomKilled: false,
         },
-        cpu: { cores: 2.0, throttle_ratio: 0 },
-        io: { read_bps: 1024, write_bps: 2048 },
+        cpu: { cores: 2.0, throttleRatio: 0 },
+        io: { readBps: 1024, writeBps: 2048 },
       },
     ],
     ...overrides,
@@ -179,9 +179,7 @@ describe('daemon resource 命令注册', () => {
     const resourceCmd = daemonCmd.commands.find((c) => c.name() === 'resource')!
     await resourceCmd?.parseAsync(['node', 'test'])
 
-    expect(mockDaemonApiCall).toHaveBeenCalledWith('daemon/runtime/resource', {
-      include_btrfs: true,
-    })
+    expect(mockDaemonApiCall).toHaveBeenCalledWith('daemon/runtime/resource', {})
   })
 })
 
@@ -191,7 +189,7 @@ describe('SESSION_RESOURCE_COLUMNS 列定义', () => {
   it('包含所有展示字段（含隔离列）', () => {
     const keys = SESSION_RESOURCE_COLUMNS.map((c) => c.key)
     expect(keys).toEqual([
-      'session_id',
+      'sessionId',
       'agent',
       'task',
       'isolation',
@@ -259,10 +257,10 @@ describe('humanizeDaemonResource 输出', () => {
         ...fixture.btrfs,
         health: {
           ...fixture.btrfs.health,
-          metadata_runway: {
-            ...fixture.btrfs.health.metadata_runway,
+          metadataRunway: {
+            ...fixture.btrfs.health.metadataRunway,
             chunks: 7.567,
-            current_chunks: 5.567,
+            currentChunks: 5.567,
           },
         },
       },
@@ -288,7 +286,7 @@ describe('humanizeDaemonResource 输出', () => {
 
   it('活跃 Session=0 时显示 (无)', () => {
     humanizeDaemonResource(
-      makeResourceFixture({ active_session_count: 0, sessions: [], heavy_workloads: [] }),
+      makeResourceFixture({ activeSessionCount: 0, sessions: [], heavyWorkloads: [] }),
     )
     const calls = consoleLogSpy.mock.calls.map((c) => c.join(' '))
     expect(calls.some((l) => l.includes('Session 资源: (无)'))).toBe(true)
@@ -302,10 +300,10 @@ describe('humanizeDaemonResource 输出', () => {
     expect(allOutput).toContain('noop')
   })
 
-  it('per-session 内存列使用 max_bytes 而非 peak_bytes', () => {
+  it('per-session 内存列使用 maxBytes 而非 peakBytes', () => {
     humanizeDaemonResource(makeResourceFixture())
     const allOutput = consoleLogSpy.mock.calls.flat().join('\n')
-    // max_bytes=8589934592 ≈ 8.0G; peak_bytes=1610612736 ≈ 1.5G
+    // maxBytes=8589934592 ≈ 8.0G; peakBytes=1610612736 ≈ 1.5G
     // 正确: "256M/8.0G"  错误: "256M/1.5G"
     expect(allOutput).toContain('256M/8.0G')
     expect(allOutput).not.toContain('256M/1.5G')
@@ -314,14 +312,14 @@ describe('humanizeDaemonResource 输出', () => {
   it('per-session CPU 配额保留一位小数', () => {
     humanizeDaemonResource(makeResourceFixture())
     const allOutput = consoleLogSpy.mock.calls.flat().join('\n')
-    // quota_cores=6.4 → 应显示 6.4 而非 6（toFixed(0) 的 bug）
+    // quotaCores=6.4 → 应显示 6.4 而非 6（toFixed(0) 的 bug）
     expect(allOutput).toContain('6.4')
   })
 
   it('OOM killed 会话显示 OOM 标记', () => {
     humanizeDaemonResource(makeResourceFixture())
     const allOutput = consoleLogSpy.mock.calls.flat().join('\n')
-    // 第二个 session oom_killed=true
+    // 第二个 session oomKilled=true
     expect(allOutput).toContain('OOM')
   })
 
@@ -339,7 +337,7 @@ describe('humanizeDaemonResource 输出', () => {
   })
 
   it('无 heavy workloads 时不打印表头', () => {
-    humanizeDaemonResource(makeResourceFixture({ heavy_workloads: [] }))
+    humanizeDaemonResource(makeResourceFixture({ heavyWorkloads: [] }))
     const allOutput = consoleLogSpy.mock.calls.flat().join('\n')
     expect(allOutput).not.toContain('Heavy Workloads')
   })

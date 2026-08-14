@@ -8,6 +8,7 @@ export const WorkerStartConfigSchema = z
     taskId: z.string().min(1),
     agentId: z.string().min(1),
     wrappersDir: z.string().min(1),
+    runtimePath: z.string().min(1).optional(),
     opencodeConfigDir: z.string().min(1).optional(),
     codexCatalogDir: z.string().min(1).optional(),
     workdir: z.string().min(1),

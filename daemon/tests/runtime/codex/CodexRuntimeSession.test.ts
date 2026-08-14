@@ -995,7 +995,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
         (output) => (output as { raw?: { method?: string } }).raw?.method === 'turn/completed',
       ) as { continuationPrompt?: string }
       expect(terminal.continuationPrompt).toContain('请继续完成刚才的工作')
-      expect(terminal.continuationPrompt).toContain('session_id: 37814')
+      expect(terminal.continuationPrompt).toContain('sessionId: 37814')
       expect(terminal.continuationPrompt).toContain('sleep 60')
     })
 
@@ -1054,8 +1054,8 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
         (output) => (output as { raw?: { method?: string } }).raw?.method === 'turn/completed',
       ) as Array<{ continuationPrompt?: string }>
       expect(terminals).toHaveLength(2)
-      expect(terminals[0].continuationPrompt).toContain('session_id: 101')
-      expect(terminals[1].continuationPrompt).toContain('session_id: 202')
+      expect(terminals[0].continuationPrompt).toContain('sessionId: 101')
+      expect(terminals[1].continuationPrompt).toContain('sessionId: 202')
     })
 
     it('does not continue again when the continuation turn starts no new command', async () => {
@@ -1102,7 +1102,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
         (output) => (output as { raw?: { method?: string } }).raw?.method === 'turn/completed',
       ) as Array<{ continuationPrompt?: string }>
       expect(terminals).toHaveLength(2)
-      expect(terminals[0].continuationPrompt).toContain('session_id: 101')
+      expect(terminals[0].continuationPrompt).toContain('sessionId: 101')
       expect(terminals[1].continuationPrompt).toBeUndefined()
     })
 
@@ -1223,8 +1223,8 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       const terminal = outputs.find(
         (output) => (output as { raw?: { method?: string } }).raw?.method === 'turn/completed',
       ) as { continuationPrompt?: string }
-      expect(terminal.continuationPrompt).toContain('session_id: 101')
-      expect(terminal.continuationPrompt).toContain('session_id: 102')
+      expect(terminal.continuationPrompt).toContain('sessionId: 101')
+      expect(terminal.continuationPrompt).toContain('sessionId: 102')
       expect(terminal.continuationPrompt).toContain('sleep 10')
       expect(terminal.continuationPrompt).toContain('make test')
     })

@@ -23,7 +23,7 @@ const providerCreate: RpcHandler = async (ctx, raw) => {
     db = sql(ctx),
     t = stamp()
   try {
-    db.prepare('INSERT INTO model_providers VALUES(?,?,?,?,?)').run(
+    db.prepare('INSERT INTO modelProviders VALUES(?,?,?,?,?)').run(
       p.id,
       JSON.stringify(p.env ?? {}),
       p.order ?? null,
@@ -36,16 +36,22 @@ const providerCreate: RpcHandler = async (ctx, raw) => {
   return providerDetail(db, p.id)
 }
 function providerDetail(db: Database.Database, id: string) {
-  const p = get(db, 'model_providers', id)
-  if (!p) nf('model_provider', id)
-  return { ...p, env: JSON.parse(p.env as string) }
+  const p = get(db, 'modelProviders', id)
+  if (!p) nf('modelProvider', id)
+  return {
+    id: String(p.id),
+    env: JSON.parse(String(p.env)),
+    order: p.order === null ? null : Number(p.order),
+    createdAt: Number(p.createdAt),
+    updatedAt: Number(p.updatedAt),
+  }
 }
 const providerList: RpcHandler = async (ctx, raw) => {
   parse(strict({}), raw)
   return {
-    model_providers: sql(ctx)
+    items: sql(ctx)
       .prepare(
-        'SELECT id,"order",created_at,updated_at FROM model_providers ORDER BY "order" IS NULL,"order",id',
+        'SELECT id,"order",createdAt,updatedAt FROM modelProviders ORDER BY "order" IS NULL,"order",id',
       )
       .all(),
   }
@@ -62,29 +68,29 @@ const providerUpdate: RpcHandler = async (ctx, raw) => {
       raw,
     ),
     db = sql(ctx)
-  if (!get(db, 'model_providers', p.id)) nf('model_provider', p.id)
+  if (!get(db, 'modelProviders', p.id)) nf('modelProvider', p.id)
   db.prepare(
-    'UPDATE model_providers SET env=COALESCE(?,env),"order"=COALESCE(?,"order"),updated_at=? WHERE id=?',
+    'UPDATE modelProviders SET env=COALESCE(?,env),"order"=COALESCE(?,"order"),updatedAt=? WHERE id=?',
   ).run(p.env ? JSON.stringify(p.env) : null, p.order ?? null, stamp(), p.id)
   return providerDetail(db, p.id)
 }
 const providerDelete: RpcHandler = async (ctx, raw) => {
   const p = parse(strict({ id: z.string() }), raw),
     db = sql(ctx)
-  if (!get(db, 'model_providers', p.id)) nf('model_provider', p.id)
-  if (db.prepare('SELECT 1 FROM agents WHERE provider_id=? LIMIT 1').get(p.id))
+  if (!get(db, 'modelProviders', p.id)) nf('modelProvider', p.id)
+  if (db.prepare('SELECT 1 FROM agents WHERE providerId=? LIMIT 1').get(p.id))
     throw new RpcError('ObjectInUse', 'Provider is in use')
-  db.prepare('DELETE FROM model_providers WHERE id=?').run(p.id)
+  db.prepare('DELETE FROM modelProviders WHERE id=?').run(p.id)
   return { deleted: true }
 }
 
 export function registerProviderRoutes(register: Register) {
   for (const [method, handler] of Object.entries({
-    'model-provider/create': providerCreate,
-    'model-provider/list': providerList,
-    'model-provider/get': providerGet,
-    'model-provider/update': providerUpdate,
-    'model-provider/delete': providerDelete,
+    'modelProvider/create': providerCreate,
+    'modelProvider/list': providerList,
+    'modelProvider/get': providerGet,
+    'modelProvider/update': providerUpdate,
+    'modelProvider/delete': providerDelete,
   }))
     register(method, handler)
 }

@@ -15,19 +15,19 @@ import { registerTaskCommands } from '../../src/cli/commands/task.js'
 
 const task = {
   id: 'repo_123',
-  repo_id: 'repo',
+  repoId: 'repo',
   title: '任务',
   status: 'open',
-  workflow_stage: 'developing',
-  privileged_mode: false,
-  agent_ids: ['code1', 'example'],
-  paused_agent_ids: ['review1'],
-  executor_agent_id: 'code1',
-  reviewer_agent_id: 'code1',
-  last_event_id: 12,
-  created_at: 1,
-  updated_at: 2,
-  closed_at: null,
+  workflowStage: 'developing',
+  privilegedMode: false,
+  agentIds: ['code1', 'example'],
+  pausedAgentIds: ['review1'],
+  executorAgentId: 'code1',
+  reviewerAgentId: 'code1',
+  lastEventId: 12,
+  createdAt: 1,
+  updatedAt: 2,
+  closedAt: null,
 }
 
 describe('task CLI human output', () => {
@@ -82,10 +82,10 @@ describe('task CLI human output', () => {
   it('task get 没有成员时在 Agent 表中明确显示无成员', async () => {
     mockServerApiCall.mockResolvedValue({
       ...task,
-      agent_ids: [],
-      paused_agent_ids: [],
-      executor_agent_id: null,
-      reviewer_agent_id: null,
+      agentIds: [],
+      pausedAgentIds: [],
+      executorAgentId: null,
+      reviewerAgentId: null,
     })
 
     const lines = await runTaskCommand(['get', '--id', task.id])
@@ -97,8 +97,8 @@ describe('task CLI human output', () => {
   it('task get 将角色指向非成员的损坏快照显示为数据异常', async () => {
     mockServerApiCall.mockResolvedValue({
       ...task,
-      executor_agent_id: 'ghost',
-      reviewer_agent_id: 'ghost',
+      executorAgentId: 'ghost',
+      reviewerAgentId: 'ghost',
     })
 
     const lines = await runTaskCommand(['get', '--id', task.id])

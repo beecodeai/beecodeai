@@ -6,7 +6,7 @@ import { RUNTIME_TYPES } from '../../runtime/manager'
 
 export const RuntimeListModelsParamsSchema = z
   .object({
-    runtime_type: z.enum(RUNTIME_TYPES),
+    runtimeType: z.enum(RUNTIME_TYPES),
   })
   .strict()
 

@@ -34,19 +34,24 @@ describe('Codex runtime configuration', () => {
     ).toMatchObject({ model: 'mimo-v2', catalogWindow: 128000 })
   })
 
-  it('escapes special characters in CLI TOML string values', () => {
-    expect(
-      buildCodexArgs({
-        appServerProviderId: 'beecodeai',
-        baseUrl: 'https://example.test/a"\\b',
-        model: 'model"name',
-      }),
-    ).toEqual(
+  it('uses canonical Codex snake-case TOML keys and escapes string values', () => {
+    const args = buildCodexArgs({
+      appServerProviderId: 'beecodeai',
+      baseUrl: 'https://example.test/a"\\b',
+      model: 'model"name',
+    })
+
+    expect(args).toEqual(
       expect.arrayContaining([
         'model_providers.beecodeai.base_url="https://example.test/a\\"\\\\b"',
+        'model_providers.beecodeai.wire_api="responses"',
+        'model_provider="beecodeai"',
         'model="model\\"name"',
       ]),
     )
+    expect(
+      args.some((arg) => arg.includes('modelProviders') || arg.startsWith('modelProvider=')),
+    ).toBe(false)
   })
 
   it('builds new-thread params with non-empty developer instructions only', () => {

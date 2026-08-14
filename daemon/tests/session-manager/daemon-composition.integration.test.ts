@@ -39,30 +39,30 @@ describe('production Daemon Session composition', () => {
       request.on('end', async () => {
         response.setHeader('content-type', 'application/json')
         if (request.url === '/api/daemon/computer/register') {
-          response.end('{"ok":true,"computer_id":"c1"}')
+          response.end('{"ok":true,"computerId":"c1"}')
           return
         }
-        if (request.url === '/api/daemon/execution-context/get') {
+        if (request.url === '/api/daemon/executionContext/get') {
           // Unknown fields are rejected by the strict client without echoing the canary.
           response.end('{"secret":"CONTEXT_CANARY"}')
           return
         }
-        if (request.url === '/api/daemon/session/status-changed') {
-          const { session_id } = JSON.parse(raw) as { session_id: string }
+        if (request.url === '/api/daemon/session/statusChanged') {
+          const { sessionId } = JSON.parse(raw) as { sessionId: string }
           const status = await fetch(`http://127.0.0.1:${daemonPort}/api/daemon/session/status`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ session_ids: [session_id] }),
+            body: JSON.stringify({ sessionIds: [sessionId] }),
           })
           const body = (await status.json()) as {
-            sessions: Array<{ last_status: string; runtime_present: boolean }>
+            sessions: Array<{ lastStatus: string; runtimePresent: boolean }>
           }
-          observed.push(body.sessions[0].last_status)
+          observed.push(body.sessions[0].lastStatus)
           response.end(
             JSON.stringify({
               status: 'acknowledged',
-              session_id,
-              observed_status: body.sessions[0].last_status,
+              sessionId,
+              observedStatus: body.sessions[0].lastStatus,
             }),
           )
           return
@@ -79,9 +79,8 @@ describe('production Daemon Session composition', () => {
     const configPath = join(dir, 'computer.json')
     const { writeComputerConfigAtomic } = await import('../../src/computer/config')
     await writeComputerConfigAtomic(configPath, {
-      computer_id: 'c1',
-      server_url: `http://127.0.0.1:${address.port}`,
-      listen_port: 1,
+      computerId: 'c1',
+      serverUrl: `http://127.0.0.1:${address.port}`,
     })
     const { Daemon } = await import('../../src/daemon')
     const daemon = new Daemon({
@@ -96,21 +95,21 @@ describe('production Daemon Session composition', () => {
       const ensure = await fetch(`http://127.0.0.1:${daemonPort}/api/daemon/session/ensure`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ session_id: 's1', task_id: 't1', agent_id: 'a1' }),
+        body: JSON.stringify({ sessionId: 's1', taskId: 't1', agentId: 'a1' }),
       })
       expect(ensure.status).toBe(200)
-      expect(await ensure.json()).toEqual({ status: 'accepted', last_status: 'preparing' })
+      expect(await ensure.json()).toEqual({ status: 'accepted', lastStatus: 'preparing' })
 
       await waitFor(() => observed.includes('failed'))
       await waitFor(async () => {
         const status = await fetch(`http://127.0.0.1:${daemonPort}/api/daemon/session/status`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ session_ids: ['s1'] }),
+          body: JSON.stringify({ sessionIds: ['s1'] }),
         })
         return (
-          ((await status.json()) as { sessions: Array<{ last_status: string }> }).sessions[0]
-            .last_status === 'not_running'
+          ((await status.json()) as { sessions: Array<{ lastStatus: string }> }).sessions[0]
+            .lastStatus === 'not_running'
         )
       })
       expect(JSON.stringify(errorSpy.mock.calls)).not.toContain('CONTEXT_CANARY')

@@ -95,7 +95,7 @@ describe('validateCredentialFilename', () => {
 describe('buildFilesPayload', () => {
   it('utf8 内容原样提交', () => {
     const payload = buildFilesPayload([{ name: 'a.txt', content: 'abc', contentEncoding: 'utf8' }])
-    expect(payload).toEqual([{ name: 'a.txt', content: 'abc', content_encoding: 'utf8' }])
+    expect(payload).toEqual([{ name: 'a.txt', content: 'abc', contentEncoding: 'utf8' }])
   })
 
   it('base64 内容提交前归一化空白', () => {

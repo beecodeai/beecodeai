@@ -25,7 +25,7 @@ function ensureModelCatalog(model: string, workdir: string): string | null {
     models: [
       {
         slug: model,
-        display_name: model,
+        displayName: model,
         description: `${model} (POC)`,
         default_reasoning_level: 'high',
         supported_reasoning_levels: [
@@ -83,13 +83,13 @@ async function main() {
     '--listen',
     'stdio://',
     '--config',
-    `model_providers.${providerId}.name="beecodeai"`,
+    `modelProviders.${providerId}.name="beecodeai"`,
     '--config',
-    `model_providers.${providerId}.requires_openai_auth=true`,
+    `modelProviders.${providerId}.requires_openai_auth=true`,
     '--config',
-    `model_providers.${providerId}.env_key="CODEX_API_KEY"`,
+    `modelProviders.${providerId}.env_key="CODEX_API_KEY"`,
     '--config',
-    `model_provider="${providerId}"`,
+    `modelProvider="${providerId}"`,
     '--config',
     'web_search="disabled"',
     '--config',
@@ -98,9 +98,9 @@ async function main() {
   if (baseUrl) {
     args.push(
       '--config',
-      `model_providers.${providerId}.base_url="${baseUrl}"`,
+      `modelProviders.${providerId}.base_url="${baseUrl}"`,
       '--config',
-      `model_providers.${providerId}.wire_api="${wire}"`,
+      `modelProviders.${providerId}.wire_api="${wire}"`,
     )
   }
 

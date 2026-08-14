@@ -128,14 +128,14 @@ export function attachStreamWebSocket(
             if (!controller.signal.aborted) {
               const row = deps.db.sqlite
                 .prepare(
-                  `SELECT c.daemon_endpoint FROM sessions s JOIN computers c ON c.id=s.computer_id WHERE s.id=?`,
+                  `SELECT c.daemonEndpoint FROM sessions s JOIN computers c ON c.id=s.computerId WHERE s.id=?`,
                 )
-                .get(msg.sessionId) as { daemon_endpoint: string | null } | undefined
-              if (row?.daemon_endpoint)
+                .get(msg.sessionId) as { daemonEndpoint: string | null } | undefined
+              if (row?.daemonEndpoint)
                 logRelayError({
                   requestId: msg.requestId,
                   sessionId: msg.sessionId,
-                  endpoint: row.daemon_endpoint,
+                  endpoint: row.daemonEndpoint,
                   phase: 'stream',
                   error,
                 })
@@ -177,12 +177,12 @@ export function attachStreamWebSocket(
       })
       tasks.set(msg.taskId, { cancel, generation })
       const rows = deps.db.sqlite
-        .prepare('SELECT * FROM task_events WHERE task_id=? AND id>? ORDER BY id')
+        .prepare('SELECT * FROM taskEvents WHERE taskId=? AND id>? ORDER BY id')
         .all(msg.taskId, msg.lastEventId) as Record<string, unknown>[]
       const first =
         (
           deps.db.sqlite
-            .prepare('SELECT MIN(id) AS id FROM task_events WHERE task_id=?')
+            .prepare('SELECT MIN(id) AS id FROM taskEvents WHERE taskId=?')
             .get(msg.taskId) as { id: number | null }
         ).id ?? 0
       void (async () => {

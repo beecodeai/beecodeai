@@ -108,8 +108,8 @@ export function SessionDetail() {
     void (async () => {
       try {
         const result = await client.session.gitStatus({
-          session_id: sessionId,
-          computer_id: session.computerId,
+          sessionId: sessionId,
+          computerId: session.computerId,
         })
         setGitInfo(result.status === 'git' ? result : null)
         setGitStatusMessage(result.status === 'error' ? result.message : null)
@@ -122,8 +122,8 @@ export function SessionDetail() {
     void (async () => {
       try {
         const result = await client.session.getContextUsage({
-          session_id: sessionId,
-          computer_id: session.computerId,
+          sessionId: sessionId,
+          computerId: session.computerId,
         })
         if (result.status === 'available' && result.usage) {
           setContextUsage({ used: result.usage.totalTokens, total: result.usage.maxTokens })
@@ -142,7 +142,7 @@ export function SessionDetail() {
     if (!sessionId) return
     const client = getClient()
     if (!client) return
-    updateSessionFromApi(await client.session.get({ session_id: sessionId }))
+    updateSessionFromApi(await client.session.get({ sessionId: sessionId }))
   }, [sessionId, updateSessionFromApi])
 
   const refreshReachability = useCallback(async () => {
@@ -157,7 +157,7 @@ export function SessionDetail() {
     }
     setReachability(
       await readComputerReachability(() =>
-        client.computer.status({ computer_id: session.computerId }),
+        client.computer.status({ computerId: session.computerId }),
       ),
     )
   }, [session?.computerId])
@@ -203,9 +203,9 @@ export function SessionDetail() {
       }
       const result = await executeSessionLifecycleMutation({
         mutate: () => {
-          if (action === 'interrupt') return client.session.interrupt({ session_id: sessionId })
-          if (action === 'close') return client.session.close({ session_id: sessionId })
-          return client.session.abandon({ session_id: sessionId })
+          if (action === 'interrupt') return client.session.interrupt({ sessionId: sessionId })
+          if (action === 'close') return client.session.close({ sessionId: sessionId })
+          return client.session.abandon({ sessionId: sessionId })
         },
         refreshSession: refreshSessionFacts,
         refreshReachability,

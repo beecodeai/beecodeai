@@ -16,19 +16,19 @@ const COLLECTION_LIST_COLUMNS = [
   { header: 'NAME', key: 'name' },
   {
     header: 'REPOS',
-    key: 'repo_ids',
+    key: 'repoIds',
     format: (v: unknown) => (Array.isArray(v) ? v.join(', ') : '-'),
   },
-  { header: 'UPDATED', key: 'updated_at', format: (v: unknown) => formatTimestamp(v) },
+  { header: 'UPDATED', key: 'updatedAt', format: (v: unknown) => formatTimestamp(v) },
 ]
 
 const COLLECTION_DETAIL_FIELDS: [string, string][] = [
   ['id', 'ID'],
   ['name', '名称'],
-  ['repo_ids', '关联项目'],
+  ['repoIds', '关联项目'],
   ['order', '排序'],
-  ['created_at', '创建时间'],
-  ['updated_at', '更新时间'],
+  ['createdAt', '创建时间'],
+  ['updatedAt', '更新时间'],
 ]
 
 export function registerCollectionCommands(program: Command): void {
@@ -71,7 +71,7 @@ export function registerCollectionCommands(program: Command): void {
       withErrorHandling(async (opts: { name: string; repoIds?: string }) => {
         const params: Record<string, unknown> = { name: opts.name }
         if (opts.repoIds) {
-          params.repo_ids = opts.repoIds
+          params.repoIds = opts.repoIds
             .split(',')
             .map((s) => s.trim())
             .filter(Boolean)
@@ -97,7 +97,7 @@ export function registerCollectionCommands(program: Command): void {
           const params: Record<string, unknown> = { id: parseInt(opts.id, 10) }
           if (opts.name !== undefined) params.name = opts.name
           if (opts.repoIds !== undefined) {
-            params.repo_ids = opts.repoIds
+            params.repoIds = opts.repoIds
               .split(',')
               .map((s) => s.trim())
               .filter(Boolean)

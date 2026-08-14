@@ -9,55 +9,55 @@ const ZERO_TASK_FIELDS = {
   num: 1,
   description: '',
   status: 'open' as const,
-  agent_ids: [],
-  last_event_id: null,
-  created_at: 0,
-  updated_at: 0,
-  closed_at: null,
-  is_recurring: false,
-  recurrence_rule: null,
+  agentIds: [],
+  lastEventId: null,
+  createdAt: 0,
+  updatedAt: 0,
+  closedAt: null,
+  isRecurring: false,
+  recurrenceRule: null,
   dtstart: null,
-  last_triggered_at: null,
-  recurring_agent_ids: [],
-  next_run_at: null,
-  workflow_stage: 'discussing' as const,
-  privileged_mode: false,
-  paused_agent_ids: [],
-  executor_agent_id: null,
-  reviewer_agent_id: null,
-  credential_ids: [],
-  referenced_repo_ids: [],
+  lastTriggeredAt: null,
+  recurringAgentIds: [],
+  nextRunAt: null,
+  workflowStage: 'discussing' as const,
+  privilegedMode: false,
+  pausedAgentIds: [],
+  executorAgentId: null,
+  reviewerAgentId: null,
+  credentialIds: [],
+  referencedRepoIds: [],
 }
 
 function task(id: string, title: string): TaskRow {
-  return { id, repo_id: id.split('_')[0]!, title, ...ZERO_TASK_FIELDS }
+  return { id, repoId: id.split('_')[0]!, title, ...ZERO_TASK_FIELDS }
 }
 
 function agent(id: string, runtimeType: string): AgentRow {
   return {
     id,
-    display_name: id.toUpperCase(),
-    provider_id: '',
-    builtin_model: '',
+    displayName: id.toUpperCase(),
+    providerId: '',
+    builtinModel: '',
     description: '',
-    runtime_type: runtimeType,
+    runtimeType: runtimeType,
     order: null,
-    created_at: 0,
-    updated_at: 0,
+    createdAt: 0,
+    updatedAt: 0,
   }
 }
 
 function session(overrides: Partial<SessionRow> & Pick<SessionRow, 'id'>): SessionRow {
   return {
-    task_id: 'repo_1',
-    agent_id: 'claude-agent',
+    taskId: 'repo_1',
+    agentId: 'claude-agent',
     workdir: '/tmp/workdir',
-    runtime_type: 'claude',
-    runtime_session_id: overrides.id,
-    last_consumed_event_id: 0,
-    created_at: 0,
-    ended_at: null,
-    ended_reason: null,
+    runtimeType: 'claude',
+    runtimeSessionId: overrides.id,
+    lastConsumedEventId: 0,
+    createdAt: 0,
+    endedAt: null,
+    endedReason: null,
     ...overrides,
   }
 }
@@ -192,16 +192,16 @@ describe('generateUsageReport', () => {
         sessions: [
           session({
             id: 'b31021d0-8a81-42d1-9455-5245ca02bf08',
-            task_id: 'example-example-develop_106',
-            agent_id: 'cckimi3',
-            runtime_session_id: 'b31021d0-8a81-42d1-9455-5245ca02bf08',
+            taskId: 'example-example-develop_106',
+            agentId: 'cckimi3',
+            runtimeSessionId: 'b31021d0-8a81-42d1-9455-5245ca02bf08',
           }),
           session({
             id: '4b70f084-98a7-435d-8d1d-bd4a0bc2417c',
-            task_id: 'example-example-develop_76',
-            agent_id: 'gpterra',
-            runtime_type: 'codex',
-            runtime_session_id: '019f5fa5-229c-7352-80d7-3a99aadd7bed',
+            taskId: 'example-example-develop_76',
+            agentId: 'gpterra',
+            runtimeType: 'codex',
+            runtimeSessionId: '019f5fa5-229c-7352-80d7-3a99aadd7bed',
           }),
         ],
         tasks: [
@@ -216,11 +216,11 @@ describe('generateUsageReport', () => {
       expect.objectContaining({ source: 'claude', status: 'ok' }),
       expect.objectContaining({ source: 'codex', status: 'ok' }),
     ])
-    expect(result.task_usage.map((row) => row.task_id).sort()).toEqual([
+    expect(result.taskUsage.map((row) => row.taskId).sort()).toEqual([
       'example-example-develop_106',
       'example-example-develop_76',
     ])
-    expect(result.attribution.matched_sessions).toBe(2)
+    expect(result.attribution.matchedSessions).toBe(2)
   })
 
   it('normalizes Claude and Codex daily/model data and computes input cache hit rate', async () => {
@@ -235,15 +235,15 @@ describe('generateUsageReport', () => {
       expect.objectContaining({
         source: 'claude',
         status: 'ok',
-        totals: expect.objectContaining({ cache_hit_rate: 0.9 }),
-        daily: [expect.objectContaining({ date: '2026-08-01', cache_hit_rate: 0.9 })],
-        models: [expect.objectContaining({ model: 'deepseek-v4-pro', cache_hit_rate: 0.9 })],
+        totals: expect.objectContaining({ cacheHitRate: 0.9 }),
+        daily: [expect.objectContaining({ date: '2026-08-01', cacheHitRate: 0.9 })],
+        models: [expect.objectContaining({ model: 'deepseek-v4-pro', cacheHitRate: 0.9 })],
       }),
       expect.objectContaining({
         source: 'codex',
         status: 'ok',
-        totals: expect.objectContaining({ cache_hit_rate: 0.8 }),
-        models: [expect.objectContaining({ model: 'gpt-5.6-sol', cache_hit_rate: 0.8 })],
+        totals: expect.objectContaining({ cacheHitRate: 0.8 }),
+        models: [expect.objectContaining({ model: 'gpt-5.6-sol', cacheHitRate: 0.8 })],
       }),
     ])
   })
@@ -257,10 +257,10 @@ describe('generateUsageReport', () => {
           session({ id: '11111111-1111-4111-8111-111111111111' }),
           session({
             id: 'daemon-codex-session',
-            task_id: 'repo_2',
-            agent_id: 'codex-agent',
-            runtime_type: 'codex',
-            runtime_session_id: '22222222-2222-4222-8222-222222222222',
+            taskId: 'repo_2',
+            agentId: 'codex-agent',
+            runtimeType: 'codex',
+            runtimeSessionId: '22222222-2222-4222-8222-222222222222',
           }),
         ],
         tasks: [task('repo_1', 'Claude task'), task('repo_2', 'Codex task')],
@@ -268,30 +268,30 @@ describe('generateUsageReport', () => {
       },
     )
 
-    expect(report.task_usage).toEqual([
+    expect(report.taskUsage).toEqual([
       expect.objectContaining({
-        task_id: 'repo_2',
-        task_title: 'Codex task',
-        agent_id: 'codex-agent',
-        runtime_type: 'codex',
-        session_count: 1,
-        total_tokens: 1050,
+        taskId: 'repo_2',
+        taskTitle: 'Codex task',
+        agentId: 'codex-agent',
+        runtimeType: 'codex',
+        sessionCount: 1,
+        totalTokens: 1050,
       }),
       expect.objectContaining({
-        task_id: 'repo_1',
-        task_title: 'Claude task',
-        agent_id: 'claude-agent',
-        runtime_type: 'claude',
-        session_count: 1,
-        total_tokens: 1020,
+        taskId: 'repo_1',
+        taskTitle: 'Claude task',
+        agentId: 'claude-agent',
+        runtimeType: 'claude',
+        sessionCount: 1,
+        totalTokens: 1020,
       }),
     ])
     expect(report.attribution).toEqual({
-      matched_sessions: 2,
-      total_sessions: 3,
-      matched_tokens: 2070,
-      total_session_tokens: 2175,
-      session_token_coverage: 2070 / 2175,
+      matchedSessions: 2,
+      totalSessions: 3,
+      matchedTokens: 2070,
+      totalSessionTokens: 2175,
+      sessionTokenCoverage: 2070 / 2175,
     })
   })
 

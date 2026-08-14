@@ -4,7 +4,7 @@
  * beecodeai comment list --task-id <id>
  * beecodeai comment create --task-id <id> --content <text>
  *
- * author_id / author_task_id 通过 requireAgentId/requireTaskId 注入
+ * authorId / authorTaskId 通过 requireAgentId/requireTaskId 注入
  * （优先环境变量，未设置时从 CWD workdir 路径推断）。
  */
 
@@ -19,15 +19,15 @@ const COMMENT_LIST_COLUMNS = [
   { header: 'ID', key: 'id' },
   {
     header: 'AUTHOR',
-    key: 'author_id',
+    key: 'authorId',
     format: (v: unknown, row: Record<string, unknown>) => {
-      const authorType = row.author_type
+      const authorType = row.authorType
       if (v) return String(v)
       return authorType === 'human' ? '(Boss)' : '(unknown)'
     },
   },
   { header: 'CONTENT', key: 'content', format: (v: unknown) => truncate(String(v ?? ''), 60) },
-  { header: 'CREATED', key: 'created_at', format: (v: unknown) => formatTimestamp(v) },
+  { header: 'CREATED', key: 'createdAt', format: (v: unknown) => formatTimestamp(v) },
 ]
 
 export function registerCommentCommands(program: Command): void {
@@ -41,9 +41,9 @@ export function registerCommentCommands(program: Command): void {
     .option('--after-id <id>', '只显示此 ID 之后的评论')
     .action(
       withErrorHandling(async (opts: { taskId: string; afterId?: string }) => {
-        const params: Record<string, unknown> = { task_id: opts.taskId }
+        const params: Record<string, unknown> = { taskId: opts.taskId }
         if (opts.afterId) {
-          params.after_id = parseInt(opts.afterId, 10)
+          params.afterId = parseInt(opts.afterId, 10)
         }
         const result = await serverApiCall('comment/list', params)
         output(result, (data) => {
@@ -88,14 +88,14 @@ export function registerCommentCommands(program: Command): void {
               ? (opts.content as string)
               : readFileSync(opts.contentFile, 'utf8')
           const params: Record<string, unknown> = {
-            task_id: opts.taskId,
+            taskId: opts.taskId,
             content,
-            author_id: requireAgentId(),
-            author_type: 'agent' as const,
-            author_task_id: requireTaskId(),
+            authorId: requireAgentId(),
+            authorType: 'agent' as const,
+            authorTaskId: requireTaskId(),
           }
           if (opts.workflowAction) {
-            params.workflow_action = opts.workflowAction
+            params.workflowAction = opts.workflowAction
           }
 
           const result = await serverApiCall('comment/create', params)

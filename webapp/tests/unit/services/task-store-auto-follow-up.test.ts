@@ -14,21 +14,21 @@ function taskResponse(overrides: Partial<TaskResponse> = {}): TaskResponse {
   return {
     id: 'task-1',
     num: 1,
-    repo_id: 'repo-1',
+    repoId: 'repo-1',
     title: 'Task',
     status: 'open',
-    agent_ids: ['alpha'],
-    paused_agent_ids: [],
-    executor_agent_id: 'alpha',
-    reviewer_agent_id: 'alpha',
-    workflow_stage: 'discussing',
-    privileged_mode: false,
-    last_event_id: 10,
-    created_at: 1,
-    updated_at: 1,
-    closed_at: null,
-    auto_follow_up_enabled: false,
-    auto_follow_up_last_activity_at: null,
+    agentIds: ['alpha'],
+    pausedAgentIds: [],
+    executorAgentId: 'alpha',
+    reviewerAgentId: 'alpha',
+    workflowStage: 'discussing',
+    privilegedMode: false,
+    lastEventId: 10,
+    createdAt: 1,
+    updatedAt: 1,
+    closedAt: null,
+    autoFollowUpEnabled: false,
+    autoFollowUpLastActivityAt: null,
     ...overrides,
   }
 }
@@ -41,7 +41,7 @@ afterEach(() => {
 describe('task-store auto follow-up', () => {
   it('maps persisted auto follow-up fields from Server snapshots', () => {
     const task = fromApi(
-      taskResponse({ auto_follow_up_enabled: true, auto_follow_up_last_activity_at: 123 }),
+      taskResponse({ autoFollowUpEnabled: true, autoFollowUpLastActivityAt: 123 }),
     )
 
     expect(task.autoFollowUpEnabled).toBe(true)
@@ -51,7 +51,7 @@ describe('task-store auto follow-up', () => {
   it('lets Boss toggle auto follow-up and stores the returned snapshot', async () => {
     useTaskStore.setState({ tasks: { 'task-1': fromApi(taskResponse()) } })
     updateAutoFollowUp.mockResolvedValue(
-      taskResponse({ auto_follow_up_enabled: true, auto_follow_up_last_activity_at: 200 }),
+      taskResponse({ autoFollowUpEnabled: true, autoFollowUpLastActivityAt: 200 }),
     )
 
     await useTaskStore.getState().updateAutoFollowUp('task-1', true)
@@ -59,8 +59,8 @@ describe('task-store auto follow-up', () => {
     expect(updateAutoFollowUp).toHaveBeenCalledWith({
       id: 'task-1',
       enabled: true,
-      author_id: 'boss',
-      author_type: 'human',
+      authorId: 'boss',
+      authorType: 'human',
     })
     expect(useTaskStore.getState().tasks['task-1']?.autoFollowUpEnabled).toBe(true)
     expect(useTaskStore.getState().tasks['task-1']?.autoFollowUpLastActivityAt).toBe(200)

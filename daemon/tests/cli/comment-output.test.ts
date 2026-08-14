@@ -10,9 +10,9 @@ describe('comment create CLI output', () => {
 
     formatCommentCreateResult({
       id: 12,
-      task_id: 'task-1',
-      author_id: 'agent-1',
-      created_at: 0,
+      taskId: 'task-1',
+      authorId: 'agent-1',
+      createdAt: 0,
       content,
     })
 
@@ -32,12 +32,12 @@ describe('comment create CLI output', () => {
 
     formatCommentCreateResult({
       id: 12,
-      task_id: 'task-1',
-      author_id: 'agent-1',
-      created_at: 0,
+      taskId: 'task-1',
+      authorId: 'agent-1',
+      createdAt: 0,
       content: 'hello',
-      old_stage: 'discussing',
-      new_stage: 'developing',
+      oldStage: 'discussing',
+      newStage: 'developing',
     })
 
     expect(log.mock.calls.flat().join('\n')).toContain('discussing')

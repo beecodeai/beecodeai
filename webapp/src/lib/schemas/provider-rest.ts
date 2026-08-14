@@ -6,8 +6,8 @@ export interface ProviderResponse {
   id: string
   env: Record<string, string>
   order: number | null
-  created_at: number
-  updated_at: number
+  createdAt: number
+  updatedAt: number
 }
 
 export interface CreateProviderParams {

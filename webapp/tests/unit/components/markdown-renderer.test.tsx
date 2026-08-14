@@ -334,10 +334,10 @@ describe('MarkdownRenderer', () => {
       const href = 'https://github.com/acme/app/pull/42?tab=files'
       const link = {
         href,
-        canonical_url: 'https://github.com/acme/app/pull/42',
+        canonicalUrl: 'https://github.com/acme/app/pull/42',
         platform: 'github',
         host: 'github.com',
-        repository_path: 'acme/app',
+        repositoryPath: 'acme/app',
         number: 42,
       }
       render(
@@ -370,10 +370,10 @@ describe('MarkdownRenderer', () => {
           pullRequestLinks={[
             {
               href,
-              canonical_url: href,
+              canonicalUrl: href,
               platform: 'gitee',
               host: 'gitee.com',
-              repository_path: 'acme/a-very-long-mobile-repository-name',
+              repositoryPath: 'acme/a-very-long-mobile-repository-name',
               number: 987,
             },
           ]}
@@ -403,10 +403,10 @@ describe('MarkdownRenderer', () => {
           pullRequestLinks={[
             {
               href,
-              canonical_url: href,
+              canonicalUrl: href,
               platform: 'gitlab',
               host: 'gitlab.com',
-              repository_path: 'acme/app',
+              repositoryPath: 'acme/app',
               number: 17,
             },
           ]}
@@ -433,13 +433,13 @@ describe('MarkdownRenderer', () => {
           pullRequestLinks={[
             {
               href,
-              canonical_url: href,
+              canonicalUrl: href,
               platform: 'github',
               host: 'github.com',
-              repository_path: 'acme/app',
+              repositoryPath: 'acme/app',
               number: 42,
               state,
-              last_refreshed_at: 1_700_000_000_000,
+              lastRefreshedAt: 1_700_000_000_000,
             },
           ]}
           onPullRequestClick={vi.fn()}
@@ -457,10 +457,10 @@ describe('MarkdownRenderer', () => {
       const href = 'https://github.com/acme/app/pull/42?tab=checks'
       const link = {
         href,
-        canonical_url: 'https://github.com/acme/app/pull/42',
+        canonicalUrl: 'https://github.com/acme/app/pull/42',
         platform: 'github',
         host: 'github.com',
-        repository_path: 'acme/app',
+        repositoryPath: 'acme/app',
         number: 42,
       } as const
 
@@ -471,7 +471,7 @@ describe('MarkdownRenderer', () => {
           pullRequestStates={{
             [pullRequestProjectionKey(link)]: {
               state: 'merged',
-              last_refreshed_at: 1_700_000_000_000,
+              lastRefreshedAt: 1_700_000_000_000,
             },
           }}
           onPullRequestClick={vi.fn()}

@@ -17,7 +17,6 @@ import { isAbsolute, join } from 'node:path'
 import type { Command } from 'commander'
 import {
   DEPLOY_ENV,
-  DEPLOY_PORT,
   DEV_PORT,
   getDaemonCpuQuotaPercent,
   getDaemonMemoryHighPercent,
@@ -59,6 +58,7 @@ export interface ServiceFileRuntime {
   home: string
   nodeExecPath: string
   user: string
+  group: string
 }
 
 function assertValidSystemdValue(value: string): void {
@@ -79,22 +79,16 @@ function escapeSystemdPath(value: string): string {
   return value.replaceAll('%', '%%').replaceAll('\\', '\\\\')
 }
 
-export function generateServiceFile(port: number, runtime?: Partial<ServiceFileRuntime>): string {
+export function generateServiceFile(runtime?: Partial<ServiceFileRuntime>): string {
   const cwd = runtime?.cwd ?? process.cwd()
   const home = runtime?.home ?? process.env.HOME ?? '/root'
   const nodeExecPath = runtime?.nodeExecPath ?? process.execPath
   const user = runtime?.user ?? process.env.USER ?? 'root'
+  const group = runtime?.group ?? user
   if (!isAbsolute(cwd) || !isAbsolute(nodeExecPath)) {
     throw new Error('daemon service bootstrap requires absolute cwd and Node executable paths')
   }
-  const execArgs = [
-    nodeExecPath,
-    join(cwd, 'dist', 'cli', 'index.js'),
-    'daemon',
-    'run',
-    '--port',
-    String(port),
-  ]
+  const execArgs = [nodeExecPath, join(cwd, 'dist', 'index.js')]
 
   // 服务级资源限额（百分比配置化，运行时自动适配机器）
   // CPU：配置值是「占全系统总核数的百分比」，但 systemd CPUQuota 相对单核，
@@ -122,7 +116,7 @@ StartLimitBurst=5
 [Service]
 Type=simple
 User=${user}
-Group=${user}
+Group=${group}
 WorkingDirectory=${escapeSystemdPath(cwd)}
 Environment=${quoteSystemdWord(`HOME=${home}`)}
 Environment=HOST=0.0.0.0
@@ -165,39 +159,24 @@ export function registerDaemonCommands(program: Command): void {
       import('../../index')
     })
 
-  // daemon install [--port PORT]
   daemon
-    .command('install')
-    .description('安装 systemd 服务')
-    .option('-p, --port <port>', '监听端口', String(DEPLOY_PORT))
-    .action((opts: { port: string }) => {
-      const port = parseInt(opts.port, 10)
-      const serviceContent = generateServiceFile(port)
-
-      try {
-        // 写入 service 文件
-        execSync(`sudo tee ${SERVICE_FILE} > /dev/null`, {
-          input: serviceContent,
-          stdio: ['pipe', 'inherit', 'inherit'],
-        })
-
-        // 重新加载 + 启用 + 重启
-        // 用 restart 而非 start：start 对已运行服务是 no-op，升级部署时新代码不会生效；
-        // restart 在服务未运行时等价于 start（systemd 保证），两种场景都正确。
-        execSync('sudo systemctl daemon-reload', { stdio: 'inherit' })
-        execSync(`sudo systemctl enable ${SERVICE_NAME}`, { stdio: 'inherit' })
-        execSync(`sudo systemctl restart ${SERVICE_NAME}`, {
-          stdio: 'inherit',
-        })
-
-        console.log(`服务已安装并启动 (端口: ${port})`)
-        console.log(`服务文件: ${SERVICE_FILE}`)
-        console.log(`查看日志: beecodeai daemon logs -f`)
-      } catch (err) {
-        console.error('安装服务失败:', err instanceof Error ? err.message : err)
-        console.error('请确保有 sudo 权限')
-        process.exit(1)
-      }
+    .command('_service-file')
+    .description('生成 clone 安装脚本使用的 production systemd unit')
+    .requiredOption('--cwd <path>')
+    .requiredOption('--home <path>')
+    .requiredOption('--node <path>')
+    .requiredOption('--user <name>')
+    .requiredOption('--group <name>')
+    .action((opts: { cwd: string; home: string; node: string; user: string; group: string }) => {
+      process.stdout.write(
+        generateServiceFile({
+          cwd: opts.cwd,
+          home: opts.home,
+          nodeExecPath: opts.node,
+          user: opts.user,
+          group: opts.group,
+        }),
+      )
     })
 
   // daemon uninstall
@@ -300,13 +279,13 @@ export function registerDaemonCommands(program: Command): void {
             if (response.ok) {
               const data = (await response.json()) as Record<string, unknown>
               statusData.version = data.version
-              statusData.sdk_version = data.sdk_version
-              statusData.active_queries = data.active_queries
-              if (data.resource_monitor) {
-                statusData.resource_monitor = data.resource_monitor
+              statusData.sdkVersion = data.sdkVersion
+              statusData.activeQueries = data.activeQueries
+              if (data.resourceMonitor) {
+                statusData.resourceMonitor = data.resourceMonitor
               }
             } else {
-              statusData.http_status = response.status
+              statusData.httpStatus = response.status
             }
           } catch {
             statusData.http_error = `无法连接 daemon (端口 ${port})`
@@ -321,11 +300,11 @@ export function registerDaemonCommands(program: Command): void {
         if (d.port) {
           console.log(`端口: ${d.port}`)
           console.log(`版本: ${d.version}`)
-          console.log(`SDK 版本: ${d.sdk_version}`)
-          console.log(`活跃查询: ${d.active_queries}`)
+          console.log(`SDK 版本: ${d.sdkVersion}`)
+          console.log(`活跃查询: ${d.activeQueries}`)
         }
-        if (d.resource_monitor) {
-          const rm = d.resource_monitor as Record<string, unknown>
+        if (d.resourceMonitor) {
+          const rm = d.resourceMonitor as Record<string, unknown>
           const psi = rm.psi as Record<string, unknown> | undefined
           if (psi) {
             console.log(`PSI 健康: memory=${psi.memory ?? 'unknown'} io=${psi.io ?? 'unknown'}`)
@@ -337,8 +316,8 @@ export function registerDaemonCommands(program: Command): void {
         if (d.http_error) {
           console.log(`HTTP: ${d.http_error}`)
         }
-        if (d.http_status) {
-          console.log(`HTTP 状态: ${d.http_status}`)
+        if (d.httpStatus) {
+          console.log(`HTTP 状态: ${d.httpStatus}`)
         }
       })
     })

@@ -142,7 +142,7 @@ export interface RuntimeSessionCloseContext {
  * IRuntimeSession 消费 messages()；未来 Worker 实现则通过组合控制 HTTP client。
  */
 export interface RuntimeSessionHandle {
-  /** Runtime 自己使用的会话 ID；由 factory 持久化到 sessions.runtime_session_id。 */
+  /** Runtime 自己使用的会话 ID；由 factory 持久化到 sessions.runtimeSessionId。 */
   readonly runtimeSessionId: string
   prompt(input: RuntimeInput): Promise<PromptResult>
   interrupt(): Promise<void>
@@ -157,7 +157,7 @@ export interface RuntimeSessionHandle {
 export interface IRuntimeSession {
   /** SDK 层面的 session ID */
   readonly sessionId: string
-  /** Runtime 自己使用的会话 ID；由 factory 持久化到 sessions.runtime_session_id。 */
+  /** Runtime 自己使用的会话 ID；由 factory 持久化到 sessions.runtimeSessionId。 */
   readonly runtimeSessionId: string
 
   /**
@@ -224,15 +224,15 @@ export interface RuntimeSessionOptions {
 }
 
 export interface AgentContext {
-  agent: { id: string; display_name: string; description: string }
+  agent: { id: string; displayName: string; description: string }
   repo: {
     id: string
-    repo_type: string
-    git_url: string | null
+    repoType: string
+    gitUrl: string | null
     branch: string
     description: string | null
     subdirectory: string | null
-    local_path: string | null
+    localPath: string | null
   }
   /** 当前任务 ID，用于锚定 Agent 分身所在的任务 */
   taskId: string

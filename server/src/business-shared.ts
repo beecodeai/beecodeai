@@ -24,8 +24,8 @@ export function getRow(
 }
 export function objectNotFound(type: string, id: string | number): never {
   throw new RpcError('ObjectNotFound', `${type} not found`, {
-    object_type: type,
-    object_id: String(id),
+    objectType: type,
+    objectId: String(id),
   })
 }
 export const stamp = () => Date.now()
@@ -37,26 +37,66 @@ export function stringArray(value: unknown): string[] {
     throw new Error('InvalidCanonicalJson')
   return parsed
 }
+export function repoRow(row: Record<string, unknown>) {
+  return {
+    id: String(row.id),
+    repoType: String(row.repoType),
+    computerId: row.computerId === null ? null : String(row.computerId),
+    gitUrl: row.gitUrl === null ? null : String(row.gitUrl),
+    branch: row.branch === null ? null : String(row.branch),
+    localPath: row.localPath === null ? null : String(row.localPath),
+    description: row.description === null ? null : String(row.description),
+    subdirectory: row.subdirectory === null ? null : String(row.subdirectory),
+    allowInitScript: Number(row.allowInitScript) === 1,
+    initSh: row.initSh === null ? null : String(row.initSh),
+    workdirCacheJson: row.workdirCacheJson === null ? null : String(row.workdirCacheJson),
+    credentialIds: stringArray(row.credentialIds),
+    createdAt: Number(row.createdAt),
+    updatedAt: Number(row.updatedAt),
+  }
+}
 export function taskRow(row: Record<string, unknown>) {
   return {
-    ...row,
-    agent_ids: stringArray(row.agent_ids),
-    paused_agent_ids: stringArray(row.paused_agent_ids),
-    related_ids: stringArray(row.related_ids),
-    recurring_agent_ids: stringArray(row.recurring_agent_ids),
-    credential_ids: stringArray(row.credential_ids),
-    referenced_repo_ids: stringArray(row.referenced_repo_ids),
-    is_recurring: Boolean(row.is_recurring),
-    privileged_mode: Boolean(row.privileged_mode),
-    auto_follow_up_enabled: Boolean(row.auto_follow_up_enabled),
+    id: String(row.id),
+    num: Number(row.num),
+    repoId: String(row.repoId),
+    title: String(row.title),
+    description: String(row.description),
+    status: String(row.status),
+    agentIds: stringArray(row.agentIds),
+    pausedAgentIds: stringArray(row.pausedAgentIds),
+    executorAgentId: row.executorAgentId === null ? null : String(row.executorAgentId),
+    reviewerAgentId: row.reviewerAgentId === null ? null : String(row.reviewerAgentId),
+    lastEventId: row.lastEventId === null ? null : Number(row.lastEventId),
+    relatedIds: stringArray(row.relatedIds),
+    createdAt: Number(row.createdAt),
+    updatedAt: Number(row.updatedAt),
+    closedAt: row.closedAt === null ? null : Number(row.closedAt),
+    isRecurring: Number(row.isRecurring) === 1,
+    recurrenceRule: row.recurrenceRule === null ? null : String(row.recurrenceRule),
+    dtstart: row.dtstart === null ? null : Number(row.dtstart),
+    lastTriggeredAt: row.lastTriggeredAt === null ? null : Number(row.lastTriggeredAt),
+    recurringAgentIds: stringArray(row.recurringAgentIds),
+    nextRunAt: row.nextRunAt === null ? null : Number(row.nextRunAt),
+    workflowStage: String(row.workflowStage),
+    privilegedMode: Number(row.privilegedMode) === 1,
+    credentialIds: stringArray(row.credentialIds),
+    referencedRepoIds: stringArray(row.referencedRepoIds),
+    autoFollowUpEnabled: Number(row.autoFollowUpEnabled) === 1,
+    autoFollowUpLastActivityAt:
+      row.autoFollowUpLastActivityAt === null ? null : Number(row.autoFollowUpLastActivityAt),
   }
 }
 export function assertComputer(db: Database.Database, computerId: string) {
   const computer = getRow(db, 'computers', computerId)
   if (!computer)
-    throw new RpcError('ComputerNotFound', 'Computer not found', { computer_id: computerId })
-  if (computer.deleted_at !== null)
-    throw new RpcError('ComputerDeleted', 'Computer is deleted', { computer_id: computerId })
+    throw new RpcError('ComputerNotFound', 'Computer not found', {
+      computerId: computerId,
+    })
+  if (computer.deletedAt !== null)
+    throw new RpcError('ComputerDeleted', 'Computer is deleted', {
+      computerId: computerId,
+    })
   return computer
 }
 export type Register = (method: string, handler: RpcHandler) => void

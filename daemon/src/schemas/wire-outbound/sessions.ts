@@ -23,15 +23,15 @@ export type DerivedStatus = (typeof DERIVED_STATUS_VALUES)[number]
 // Session 行 schema（对应数据库记录 + 派生 status）
 export const SessionRowSchema = z.object({
   id: z.string(),
-  task_id: z.string(),
-  agent_id: z.string(),
+  taskId: z.string(),
+  agentId: z.string(),
   workdir: z.string(),
   /** per-session SQLite store 文件路径（供 Agent 直接读 raw message 排查问题） */
-  store_path: z.string(),
+  storePath: z.string(),
   status: z.enum(DERIVED_STATUS_VALUES),
-  created_at: z.number(),
-  ended_at: z.number().nullable(),
-  ended_reason: z.string().nullable(),
+  createdAt: z.number(),
+  endedAt: z.number().nullable(),
+  endedReason: z.string().nullable(),
 })
 export type SessionRowOut = z.infer<typeof SessionRowSchema>
 

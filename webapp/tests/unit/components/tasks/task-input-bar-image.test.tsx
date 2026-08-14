@@ -109,16 +109,16 @@ vi.mock('@/services/agent-client.js', () => ({
 function uploaded(file: File, id = 'att-1') {
   return {
     id,
-    task_id: 't1',
-    owner_kind: 'task',
-    owner_id: null,
+    taskId: 't1',
+    ownerKind: 'task',
+    ownerId: null,
     filename: file.name,
-    media_type: file.type || 'application/octet-stream',
-    size_bytes: file.size,
-    content_ref: `attachment://${id}`,
+    mediaType: file.type || 'application/octet-stream',
+    sizeBytes: file.size,
+    contentRef: `attachment://${id}`,
     status: 'ready' as const,
-    created_at: 1,
-    updated_at: 1,
+    createdAt: 1,
+    updatedAt: 1,
   }
 }
 

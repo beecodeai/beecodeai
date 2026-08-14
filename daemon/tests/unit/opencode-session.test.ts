@@ -54,18 +54,18 @@ function mockClient(opts?: {
 }
 
 const dummyContext: AgentContext = {
-  agent: { id: 'test-agent', display_name: 'Test Agent', description: 'for testing' },
+  agent: { id: 'test-agent', displayName: 'Test Agent', description: 'for testing' },
   repo: {
     id: 'test-repo',
-    repo_type: 'local_path',
-    git_url: null,
+    repoType: 'local_path',
+    gitUrl: null,
     branch: 'main',
     description: null,
     subdirectory: null,
-    local_path: '/tmp/test',
+    localPath: '/tmp/test',
   },
   taskId: 'task-test',
-  agentMemory: '<agent_memory><memory id="7" maintained_by="human">stable</memory></agent_memory>',
+  agentMemory: '<agent_memory><memory id="7" maintainedBy="human">stable</memory></agent_memory>',
 }
 
 /** 通过 prompt() push 输入并 drain messages() */
@@ -110,7 +110,7 @@ describe('OpenCodeRuntimeSession — system prompt injection', () => {
     expect(callBody.system).toBeDefined()
     expect(callBody.system).toBe(buildSystemPrompt(dummyContext))
     expect(callBody.system).toContain('beecodeai comment create')
-    expect(callBody.system).toContain('<memory id="7" maintained_by="human">stable</memory>')
+    expect(callBody.system).toContain('<memory id="7" maintainedBy="human">stable</memory>')
   })
 
   it('第二轮 promptAsync 仍然携带 system 字段（不复用历史）', async () => {

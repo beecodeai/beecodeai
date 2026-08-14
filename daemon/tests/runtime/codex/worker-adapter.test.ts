@@ -173,6 +173,7 @@ describe('createCodexWorkerSession', () => {
     expect(catalogPath).toMatch(new RegExp(`^${codexCatalogDir}/`))
     expect(JSON.parse(readFileSync(catalogPath, 'utf8')).models[0]).toMatchObject({
       slug: 'external-model',
+      display_name: 'external-model',
       context_window: 128000,
       max_context_window: 128000,
     })

@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../src/db/session-checkpoints.js', () => ({
   advanceConsumedEventId: vi.fn(),
-  getOrCreateSessionCheckpoint: vi.fn(() => ({ last_consumed_event_id: 0 })),
+  getOrCreateSessionCheckpoint: vi.fn(() => ({ lastConsumedEventId: 0 })),
 }))
 
 import {
@@ -27,11 +27,11 @@ const NOW = 1_700_000_000_000
 function makeEvent(overrides: Partial<TaskEvent> & { type: TaskEvent['type'] }): TaskEvent {
   return {
     id: 1,
-    task_id: 'repo1_1',
-    author_id: null,
-    author_type: 'human',
-    author_task_id: null,
-    created_at: NOW,
+    taskId: 'repo1_1',
+    authorId: null,
+    authorType: 'human',
+    authorTaskId: null,
+    createdAt: NOW,
     ...overrides,
   } as TaskEvent
 }
@@ -74,7 +74,7 @@ describe('consumeEvents', () => {
           type: 'comment',
           id: 1,
           content: 'hello',
-          author_id: 'u1',
+          authorId: 'u1',
         }),
       ),
     )
@@ -107,7 +107,7 @@ describe('consumeEvents', () => {
           type: 'comment',
           id: 1,
           content: 'hello',
-          author_id: 'boss',
+          authorId: 'boss',
         }),
       ),
     )
@@ -135,9 +135,9 @@ describe('consumeEvents', () => {
           type: 'comment',
           id: 1,
           content: 'self-history',
-          author_id: SELF,
-          author_type: 'agent',
-          author_task_id: 'repo1_1',
+          authorId: SELF,
+          authorType: 'agent',
+          authorTaskId: 'repo1_1',
         }),
       ),
     )
@@ -166,7 +166,7 @@ describe('consumeEvents', () => {
           type: 'comment',
           id: 1,
           content: 'hello',
-          author_id: 'u1',
+          authorId: 'u1',
         }),
       ),
     )
@@ -190,9 +190,9 @@ describe('consumeEvents', () => {
   })
 
   it('批量 drainAll 合并为一条', async () => {
-    tq.push(H(makeEvent({ type: 'comment', id: 1, content: 'm1', author_id: 'u1' })))
-    tq.push(H(makeEvent({ type: 'comment', id: 2, content: 'm2', author_id: 'u1' })))
-    tq.push(H(makeEvent({ type: 'comment', id: 3, content: 'm3', author_id: 'u1' })))
+    tq.push(H(makeEvent({ type: 'comment', id: 1, content: 'm1', authorId: 'u1' })))
+    tq.push(H(makeEvent({ type: 'comment', id: 2, content: 'm2', authorId: 'u1' })))
+    tq.push(H(makeEvent({ type: 'comment', id: 3, content: 'm3', authorId: 'u1' })))
     tq.close()
 
     const batches = await takeN(
@@ -220,7 +220,7 @@ describe('consumeEvents', () => {
           type: 'comment',
           id: 1,
           content: 'hello',
-          author_id: 'u1',
+          authorId: 'u1',
         }),
       ),
     )
@@ -266,7 +266,7 @@ describe('consumeEvents', () => {
           type: 'comment',
           id: 1,
           content: 'hello',
-          author_id: 'u1',
+          authorId: 'u1',
         }),
       ),
     )
@@ -292,7 +292,7 @@ describe('consumeEvents', () => {
           type: 'comment',
           id: 1,
           content: 'hello',
-          author_id: 'u1',
+          authorId: 'u1',
         }),
       ),
     )
@@ -317,11 +317,11 @@ describe('consumeEvents', () => {
   it('id 去重：同 event.id 只消费一次', async () => {
     // snapshot with lastConsumed=1
     vi.mocked(getOrCreateSessionCheckpoint).mockReturnValue({
-      last_consumed_event_id: 1,
+      lastConsumedEventId: 1,
     } as never)
 
-    tq.push(H(makeEvent({ type: 'comment', id: 1, content: 'dup', author_id: 'u1' }))) // <= lastConsumed
-    tq.push(H(makeEvent({ type: 'comment', id: 2, content: 'new', author_id: 'u1' })))
+    tq.push(H(makeEvent({ type: 'comment', id: 1, content: 'dup', authorId: 'u1' }))) // <= lastConsumed
+    tq.push(H(makeEvent({ type: 'comment', id: 2, content: 'new', authorId: 'u1' })))
     tq.close()
 
     const batches = await takeN(
@@ -347,7 +347,7 @@ describe('consumeEvents', () => {
           type: 'comment',
           id: 100,
           content: '分析一下',
-          author_id: 'boss',
+          authorId: 'boss',
         }),
       ),
     )
@@ -359,7 +359,7 @@ describe('consumeEvents', () => {
         agentId: 'agent-a',
         turnQueue: q,
         firstPromptContext: makeCtx({
-          task: { id: 'repo1_1', title: 'T', agent_ids: ['agent-a'] },
+          task: { id: 'repo1_1', title: 'T', agentIds: ['agent-a'] },
         }),
       }),
       1,
@@ -376,7 +376,7 @@ describe('consumeEvents', () => {
           type: 'comment',
           id: 200,
           content: '分析一下',
-          author_id: 'boss',
+          authorId: 'boss',
         }),
       ),
     )
@@ -391,7 +391,7 @@ describe('consumeEvents', () => {
           task: {
             id: 'repo1_1',
             title: 'T',
-            agent_ids: ['agent-a', 'agent-b'],
+            agentIds: ['agent-a', 'agent-b'],
           },
         }),
       }),

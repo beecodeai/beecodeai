@@ -32,7 +32,7 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
     const gitlab = parseCommandJson(
       await this.dependencies.command(
         binary,
-        ['mr', 'view', String(ref.number), '--repo', ref.repository_path, '--output', 'json'],
+        ['mr', 'view', String(ref.number), '--repo', ref.repositoryPath, '--output', 'json'],
         { env: { ...process.env, GITLAB_HOST: ref.host, NO_COLOR: '1' } },
       ),
     )
@@ -42,7 +42,7 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
     const sourceBranch = requiredString(gitlab.source_branch, 'GitLab source_branch')
     const sourceSha = requiredString(gitlab.sha, 'GitLab sha')
     const targetBranch = requiredString(gitlab.target_branch, 'GitLab target_branch')
-    const updatedAt = requiredTimestamp(gitlab.updated_at, 'GitLab updated_at')
+    const updatedAt = requiredTimestamp(gitlab.updatedAt, 'GitLab updatedAt')
     const hasConflicts = requiredBoolean(gitlab.has_conflicts, 'GitLab has_conflicts')
     const decision = gitlabDecision(gitlab.detailed_merge_status, hasConflicts, state, isDraft)
     const behind = nonNegativeInteger(gitlab.diverged_commits_count)
@@ -50,13 +50,13 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
       title,
       state,
       author: objectString(gitlab.author, 'username') ?? objectString(gitlab.author, 'name'),
-      is_draft: isDraft,
+      isDraft: isDraft,
       head: { label: sourceBranch, sha: sourceSha },
       base: { label: targetBranch },
-      updated_at: updatedAt,
+      updatedAt: updatedAt,
       mergeable: decision.mergeState === 'mergeable',
-      merge_state: decision.mergeState,
-      merge_conditions: gitlabMergeConditions({
+      mergeState: decision.mergeState,
+      mergeConditions: gitlabMergeConditions({
         gitlab,
         state,
         isDraft,
@@ -77,7 +77,7 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
         'merge',
         String(ref.number),
         '--repo',
-        ref.repository_path,
+        ref.repositoryPath,
         '--yes',
         '--auto-merge=false',
       ],

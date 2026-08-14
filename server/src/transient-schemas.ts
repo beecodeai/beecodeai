@@ -3,11 +3,11 @@ import { z } from 'zod'
 const strict = <T extends z.ZodRawShape>(shape: T) => z.object(shape).strict()
 const nonnegative = z.number().nonnegative()
 
-export const runtimeModelsResponse = strict({
+export const runtimeListModelsResponse = strict({
   supported: z.boolean(),
   loggedIn: z.boolean(),
   account: strict({ email: z.string().optional(), organization: z.string().optional() }).nullable(),
-  models: z.array(strict({ value: z.string(), displayName: z.string(), description: z.string() })),
+  items: z.array(strict({ value: z.string(), displayName: z.string(), description: z.string() })),
   emptyMessage: z.string(),
 })
 export const interruptResponse = strict({ interrupted: z.literal(true) })
@@ -58,38 +58,30 @@ const providerSelfTestResult = strict({
   protocol: z.enum(['anthropic', 'openai']),
   model: z.string().nullable(),
   status: z.enum(['success', 'failed', 'skipped']),
-  latency_ms: nonnegative,
+  latencyMs: nonnegative,
   reply: z.string().optional(),
   error: strict({
     code: z.string(),
     message: z.string(),
-    http_status: z.number().int().optional(),
+    httpStatus: z.number().int().optional(),
   }).optional(),
 })
 export const providerSelfTestResponse = strict({ results: z.array(providerSelfTestResult) })
-export const agentSelfTestResponse = strict({
-  ok: z.boolean(),
-  agent_comment: z.string().optional(),
-  error: z.string().optional(),
-  duration_ms: nonnegative,
-  task_id: z.string().optional(),
-  session_id: z.string().optional(),
-})
 const tokenUsage = {
-  input_tokens: nonnegative,
-  output_tokens: nonnegative,
-  cache_read_tokens: nonnegative,
-  cache_creation_tokens: nonnegative,
-  total_tokens: nonnegative,
-  cache_hit_rate: z.number().min(0).max(1).nullable(),
+  inputTokens: nonnegative,
+  outputTokens: nonnegative,
+  cacheReadTokens: nonnegative,
+  cacheCreationTokens: nonnegative,
+  totalTokens: nonnegative,
+  cacheHitRate: z.number().min(0).max(1).nullable(),
 }
 export const usageResponse = strict({
-  generated_at: z.number().int().nonnegative(),
-  duration_ms: z.number().int().nonnegative(),
+  generatedAt: z.number().int().nonnegative(),
+  durationMs: z.number().int().nonnegative(),
   since: z.string(),
   until: z.string(),
   timezone: z.string(),
-  ccusage_version: z.string(),
+  ccusageVersion: z.string(),
   sources: z.array(
     z.discriminatedUnion('status', [
       strict({
@@ -106,27 +98,27 @@ export const usageResponse = strict({
       }),
     ]),
   ),
-  task_usage: z.array(
+  taskUsage: z.array(
     strict({
       ...tokenUsage,
-      task_id: z.string(),
-      task_title: z.string(),
-      agent_id: z.string(),
-      agent_display_name: z.string(),
-      runtime_type: z.string(),
-      session_count: z.number().int().nonnegative(),
+      taskId: z.string(),
+      taskTitle: z.string(),
+      agentId: z.string(),
+      agentDisplayName: z.string(),
+      runtimeType: z.string(),
+      sessionCount: z.number().int().nonnegative(),
     }),
   ),
   attribution: strict({
-    matched_sessions: z.number().int().nonnegative(),
-    total_sessions: z.number().int().nonnegative(),
-    matched_tokens: nonnegative,
-    total_session_tokens: nonnegative,
-    session_token_coverage: z.number().min(0).max(1).nullable(),
+    matchedSessions: z.number().int().nonnegative(),
+    totalSessions: z.number().int().nonnegative(),
+    matchedTokens: nonnegative,
+    totalSessionTokens: nonnegative,
+    sessionTokenCoverage: z.number().min(0).max(1).nullable(),
   }),
 })
 export const runtimeInfoResponse = strict({
-  runtimeInfos: z.array(
+  items: z.array(
     strict({
       type: z.string(),
       name: z.string(),
@@ -138,13 +130,13 @@ export const runtimeInfoResponse = strict({
 })
 
 const isolation = z.enum(['cgroup', 'noop'])
-const cpu = strict({ cores: z.number(), throttle_ratio: z.number() })
-const io = strict({ read_bps: z.number(), write_bps: z.number() })
+const cpu = strict({ cores: z.number(), throttleRatio: z.number() })
+const io = strict({ readBps: z.number(), writeBps: z.number() })
 const memory = strict({
-  current_bytes: z.number(),
-  peak_bytes: z.number(),
-  max_bytes: z.number(),
-  oom_killed: z.boolean(),
+  currentBytes: z.number(),
+  peakBytes: z.number(),
+  maxBytes: z.number(),
+  oomKilled: z.boolean(),
 })
 const thermalSensor = strict({
   id: z.string(),
@@ -162,41 +154,41 @@ const thermalSensor = strict({
   source: z.enum(['hwmon', 'thermal-zone']),
   driver: z.string(),
   label: z.string(),
-  input_millicelsius: z.number().int().nullable(),
-  warning_millicelsius: z.number().int().positive(),
-  critical_millicelsius: z.number().int().positive(),
+  inputMillicelsius: z.number().int().nullable(),
+  warningMillicelsius: z.number().int().positive(),
+  criticalMillicelsius: z.number().int().positive(),
   status: z.enum(['normal', 'warning', 'critical', 'unknown']),
   hardware: strict({
-    max_millicelsius: z.number().int().nullable(),
-    critical_millicelsius: z.number().int().nullable(),
+    maxMillicelsius: z.number().int().nullable(),
+    criticalMillicelsius: z.number().int().nullable(),
     alarm: z.boolean().nullable(),
   }),
   error: z.string().nullable(),
 })
 export const resourceResponse = strict({
   isolation,
-  fallback_reason: z.string().nullable(),
+  fallbackReason: z.string().nullable(),
   guard: strict({
     psi: strict({
       memory: z.enum(['ok', 'warning', 'critical']),
       io: z.enum(['ok', 'warning', 'critical']),
     }),
     limits: strict({
-      cpu_cores: z.number(),
-      memory_high_bytes: z.number(),
-      memory_max_bytes: z.number(),
+      cpuCores: z.number(),
+      memoryHighBytes: z.number(),
+      memoryMaxBytes: z.number(),
     }),
   }),
   disk: z.discriminatedUnion('status', [
     strict({
       status: z.enum(['ok', 'warning', 'critical']),
       path: z.string(),
-      total_bytes: z.number(),
-      available_bytes: z.number(),
-      used_bytes: z.number(),
-      warning_percent: z.number(),
-      block_percent: z.number(),
-      used_percent: z.number(),
+      totalBytes: z.number(),
+      availableBytes: z.number(),
+      usedBytes: z.number(),
+      warningPercent: z.number(),
+      blockPercent: z.number(),
+      usedPercent: z.number(),
     }),
     strict({ status: z.literal('unavailable'), path: z.string(), error: z.string() }),
   ]),
@@ -205,13 +197,13 @@ export const resourceResponse = strict({
       strict({
         status: z.enum(['ok', 'warning', 'critical']),
         path: z.string(),
-        metadata_runway: strict({
+        metadataRunway: strict({
           chunks: nonnegative,
-          current_chunks: nonnegative,
-          expandable_chunks: z.number().int().nonnegative(),
-          chunk_size_bytes: z.number().positive(),
-          warning_chunks: z.number().positive(),
-          critical_chunks: z.number().positive(),
+          currentChunks: nonnegative,
+          expandableChunks: z.number().int().nonnegative(),
+          chunkSizeBytes: z.number().positive(),
+          warningChunks: z.number().positive(),
+          criticalChunks: z.number().positive(),
         }),
       }),
       strict({ status: z.literal('not_btrfs'), path: z.string() }),
@@ -223,23 +215,23 @@ export const resourceResponse = strict({
         total: z.number().int().nonnegative(),
         task: z.number().int().nonnegative(),
         nested: z.number().int().nonnegative(),
-        expired_closed: z.number().int().nonnegative(),
+        expiredClosed: z.number().int().nonnegative(),
       }),
       strict({ status: z.literal('unavailable'), error: z.string() }),
     ]),
   }),
   thermal: strict({ sensors: z.array(thermalSensor) }),
-  active_session_count: z.number(),
+  activeSessionCount: z.number(),
   sessions: z.array(
     strict({
-      session_id: z.string(),
-      task_id: z.string(),
-      agent_id: z.string(),
-      runtime_type: z.string(),
-      task_title: z.string().nullable(),
-      agent_display_name: z.string().nullable(),
+      sessionId: z.string(),
+      taskId: z.string(),
+      agentId: z.string(),
+      runtimeType: z.string(),
+      taskTitle: z.string().nullable(),
+      agentDisplayName: z.string().nullable(),
       isolation,
-      cpu: strict({ cores: z.number(), quota_cores: z.number(), throttle_ratio: z.number() }),
+      cpu: strict({ cores: z.number(), quotaCores: z.number(), throttleRatio: z.number() }),
       memory,
       io,
       pids: strict({ current: z.number(), max: z.number() }),
@@ -252,21 +244,36 @@ export const resourceResponse = strict({
         status: z
           .enum(['preparing', 'opening', 'idle', 'turn-running', 'turn-error', 'closing'])
           .nullable(),
-        runtime_output_age_ms: z.number().nullable(),
-        turn_age_ms: z.number().nullable(),
-        idle_deadline_ms: z.number().nullable(),
+        runtimeOutputAgeMs: z.number().nullable(),
+        turnAgeMs: z.number().nullable(),
+        idleDeadlineMs: z.number().nullable(),
       }),
     }),
   ),
-  heavy_workloads: z.array(
+  heavyWorkloads: z.array(
     strict({
       name: z.string(),
       alive: z.boolean(),
-      pids_current: z.number(),
-      pids_max: z.number(),
+      pidsCurrent: z.number(),
+      pidsMax: z.number(),
       memory,
       cpu,
       io,
     }),
   ),
+})
+
+export const agentSelfTestResponse = strict({
+  ok: z.literal(true),
+  agentComment: z.string().min(1),
+  durationMs: z.number().positive(),
+  taskId: z.string().min(1),
+  sessionId: z.string().min(1),
+  commentObserved: z.literal(true),
+  turnCompleted: z.literal(true),
+  terminalClosed: z.literal(true),
+  statusAcked: z.literal(true),
+  relayDrained: z.literal(true),
+  daemonCleaned: z.literal(true),
+  hiddenRecordsDeleted: z.literal(true),
 })

@@ -21,7 +21,7 @@ async function fake(name: string): Promise<{ server: Server; endpoint: string }>
     const chunks: Buffer[] = []
     for await (const c of req) chunks.push(Buffer.from(c))
     const body = JSON.parse(Buffer.concat(chunks).toString() || '{}')
-    calls.push(`${name}:${req.url}:${body.session_id}`)
+    calls.push(`${name}:${req.url}:${body.sessionId}`)
     if (name === 'b' && failB) {
       res.writeHead(503, { 'content-type': 'application/json' })
       res.end(JSON.stringify({ code: 'ComputerOffline', message: 'offline' }))
@@ -49,13 +49,13 @@ beforeEach(async () => {
   endpointB = b.endpoint
   db = openDatabase(join(root, 'server.db'))
   db.sqlite.exec(`
-    INSERT INTO computers(id,display_name,daemon_endpoint,created_at,updated_at) VALUES('ca','A','${endpointA}',1,1),('cb','B','${endpointB}',1,1);
-    INSERT INTO agents(id,computer_id,runtime_type,created_at,updated_at) VALUES('a','ca','claude',1,1),('b','cb','claude',1,1);
-    INSERT INTO repos(id,repo_type,git_url,created_at,updated_at) VALUES('r','git','https://github.com/x/y.git',1,1);
-    INSERT INTO tasks(id,num,repo_id,title,status,closed_at,related_ids,created_at,updated_at) VALUES('old',1,'r','Old','closed',10,'["keep"]',1,1),('keep',2,'r','Keep','open',NULL,'["old"]',1,1);
-    INSERT INTO sessions(id,task_id,agent_id,computer_id,desired_state,desired_reason,desired_ended_at,created_at,updated_at) VALUES('sa','old','a','ca','ended','close',10,1,1),('sb','old','b','cb','ended','close',10,1,1);
-    INSERT INTO task_events(task_id,type,author_type,created_at,payload) VALUES('old','comment','human',1,'{"content":"x"}');
-    INSERT INTO attachments(id,task_id,owner_kind,owner_id,filename,media_type,size_bytes,content_ref,status,created_at,updated_at) VALUES('at','old','task','old','x.txt','text/plain',1,'20260813/x.txt','ready',1,1);
+    INSERT INTO computers(id,displayName,daemonEndpoint,createdAt,updatedAt) VALUES('ca','A','${endpointA}',1,1),('cb','B','${endpointB}',1,1);
+    INSERT INTO agents(id,computerId,runtimeType,createdAt,updatedAt) VALUES('a','ca','claude',1,1),('b','cb','claude',1,1);
+    INSERT INTO repos(id,repoType,gitUrl,createdAt,updatedAt) VALUES('r','git','https://github.com/x/y.git',1,1);
+    INSERT INTO tasks(id,num,repoId,title,status,closedAt,relatedIds,createdAt,updatedAt) VALUES('old',1,'r','Old','closed',10,'["keep"]',1,1),('keep',2,'r','Keep','open',NULL,'["old"]',1,1);
+    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,desiredReason,desiredEndedAt,createdAt,updatedAt) VALUES('sa','old','a','ca','ended','close',10,1,1),('sb','old','b','cb','ended','close',10,1,1);
+    INSERT INTO taskEvents(taskId,type,authorType,createdAt,payload) VALUES('old','comment','human',1,'{"content":"x"}');
+    INSERT INTO attachments(id,taskId,ownerKind,ownerId,filename,mediaType,sizeBytes,contentRef,status,createdAt,updatedAt) VALUES('at','old','task','old','x.txt','text/plain',1,'20260813/x.txt','ready',1,1);
   `)
   writeFileSync(join(attachments, '20260813/x.txt'), 'x')
 })
@@ -79,9 +79,9 @@ it('keeps all central records and bytes when any remote cleanup fails', async ()
   expect(db.sqlite.prepare("SELECT COUNT(*) AS n FROM tasks WHERE id='old'").get()).toEqual({
     n: 1,
   })
-  expect(db.sqlite.prepare("SELECT COUNT(*) AS n FROM sessions WHERE task_id='old'").get()).toEqual(
-    { n: 2 },
-  )
+  expect(db.sqlite.prepare("SELECT COUNT(*) AS n FROM sessions WHERE taskId='old'").get()).toEqual({
+    n: 2,
+  })
   expect(existsSync(join(attachments, '20260813/x.txt'))).toBe(true)
 })
 
@@ -93,19 +93,19 @@ it('after every remote confirms, atomically removes Task records, unlinks relati
   expect(db.sqlite.prepare("SELECT COUNT(*) AS n FROM tasks WHERE id='old'").get()).toEqual({
     n: 0,
   })
-  expect(db.sqlite.prepare("SELECT COUNT(*) AS n FROM sessions WHERE task_id='old'").get()).toEqual(
-    { n: 0 },
-  )
-  expect(db.sqlite.prepare("SELECT related_ids FROM tasks WHERE id='keep'").get()).toEqual({
-    related_ids: '[]',
+  expect(db.sqlite.prepare("SELECT COUNT(*) AS n FROM sessions WHERE taskId='old'").get()).toEqual({
+    n: 0,
+  })
+  expect(db.sqlite.prepare("SELECT relatedIds FROM tasks WHERE id='keep'").get()).toEqual({
+    relatedIds: '[]',
   })
   expect(
     db.sqlite
-      .prepare("SELECT type,payload FROM task_events WHERE task_id='keep' ORDER BY id DESC LIMIT 1")
+      .prepare("SELECT type,payload FROM taskEvents WHERE taskId='keep' ORDER BY id DESC LIMIT 1")
       .get(),
   ).toEqual({
     type: 'tasks_linked',
-    payload: JSON.stringify({ related_task_id: 'old', linked: false }),
+    payload: JSON.stringify({ relatedTaskId: 'old', linked: false }),
   })
   expect(existsSync(join(attachments, '20260813/x.txt'))).toBe(false)
 })

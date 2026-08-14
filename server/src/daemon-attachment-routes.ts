@@ -9,12 +9,12 @@ import { sessionAuthority } from './daemon-authority.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 
 const download: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ session_id: z.string(), attachment_ref: z.string() }), raw),
+  const p = parse(strict({ sessionId: z.string(), attachmentRef: z.string() }), raw),
     db = sql(ctx),
-    a = sessionAuthority(db, p.session_id),
-    ref = p.attachment_ref.replace(/^attachment:\/\//, ''),
+    a = sessionAuthority(db, p.sessionId),
+    ref = p.attachmentRef.replace(/^attachment:\/\//, ''),
     r = db
-      .prepare("SELECT * FROM attachments WHERE task_id=? AND content_ref=? AND status='ready'")
+      .prepare("SELECT * FROM attachments WHERE taskId=? AND contentRef=? AND status='ready'")
       .get(a.task.id, ref) as Record<string, unknown> | undefined
   if (!r) throw new RpcError('ObjectNotFound', 'Attachment not found')
   const path = attachmentPath(ctx.deps.attachmentDir, ref)
@@ -24,27 +24,27 @@ const download: RpcHandler = async (ctx, raw) => {
   } catch {
     throw new RpcError('AttachmentNotReady', 'Attachment bytes missing')
   }
-  if (bytes.length !== r.size_bytes)
+  if (bytes.length !== r.sizeBytes)
     throw new RpcError('AttachmentNotReady', 'Attachment size mismatch')
   return {
     kind: 'binary',
     bytes,
     filename: String(r.filename),
-    mediaType: String(r.media_type),
+    mediaType: String(r.mediaType),
   } satisfies BinaryResult
 }
 const upload: RpcHandler = async (ctx, raw) => {
   const p = parse(
       strict({
-        session_id: z.string(),
+        sessionId: z.string(),
         filename: z.string().min(1),
-        media_type: z.string().min(1),
+        mediaType: z.string().min(1),
         bytes: z.instanceof(Uint8Array),
       }),
       raw,
     ),
     db = sql(ctx),
-    a = sessionAuthority(db, p.session_id),
+    a = sessionAuthority(db, p.sessionId),
     ref = `${new Date().toISOString().slice(0, 10).replaceAll('-', '')}/${randomUUID()}${p.filename.includes('.') ? `.${p.filename.split('.').pop()}` : ''}`,
     final = attachmentPath(ctx.deps.attachmentDir, ref),
     tmp = `${final}.tmp`,
@@ -60,7 +60,7 @@ const upload: RpcHandler = async (ctx, raw) => {
       'task',
       a.task.id,
       p.filename,
-      p.media_type,
+      p.mediaType,
       p.bytes.length,
       ref,
       'ready',
@@ -74,10 +74,10 @@ const upload: RpcHandler = async (ctx, raw) => {
   }
   return {
     id,
-    attachment_ref: ref,
+    attachmentRef: ref,
     filename: p.filename,
-    media_type: p.media_type,
-    size_bytes: p.bytes.length,
+    mediaType: p.mediaType,
+    sizeBytes: p.bytes.length,
   }
 }
 export function registerDaemonAttachmentRoutes(r: Register) {

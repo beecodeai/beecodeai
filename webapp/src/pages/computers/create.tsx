@@ -22,23 +22,17 @@ export function ComputerCreate() {
           </p>
           <section>
             <h2 className="mb-2 text-sm font-medium">Computer ID</h2>
-            <pre className="overflow-auto rounded-lg bg-muted p-3 text-xs">
-              {result.computer_id}
-            </pre>
-            <Button
-              className="mt-2"
-              variant="outline"
-              onClick={() => void copy(result.computer_id)}
-            >
+            <pre className="overflow-auto rounded-lg bg-muted p-3 text-xs">{result.computerId}</pre>
+            <Button className="mt-2" variant="outline" onClick={() => void copy(result.computerId)}>
               复制 ID
             </Button>
           </section>
           <section>
             <h2 className="mb-2 text-sm font-medium">安装命令</h2>
             <pre className="overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs">
-              {result.install_command}
+              {result.installCommand}
             </pre>
-            <Button className="mt-2" onClick={() => void copy(result.install_command)}>
+            <Button className="mt-2" onClick={() => void copy(result.installCommand)}>
               复制安装命令
             </Button>
           </section>

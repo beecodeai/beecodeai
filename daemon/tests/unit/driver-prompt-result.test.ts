@@ -14,10 +14,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('../../src/db/database.js', () => ({ getDatabase: vi.fn(() => ({})) }))
 vi.mock('../../src/db/session-checkpoints.js', () => ({
   advanceConsumedEventId: vi.fn(),
-  getOrCreateSessionCheckpoint: vi.fn(() => ({ last_consumed_event_id: 0 })),
+  getOrCreateSessionCheckpoint: vi.fn(() => ({ lastConsumedEventId: 0 })),
 }))
 vi.mock('../../src/db/tasks.js', () => ({
-  getTask: vi.fn(() => ({ agent_ids: ['a1'] })),
+  getTask: vi.fn(() => ({ agentIds: ['a1'] })),
 }))
 
 import { advanceConsumedEventId } from '../../src/db/session-checkpoints'
@@ -50,11 +50,11 @@ function makeEventStream(text: string) {
   tq.push({
     event: {
       id: 1,
-      task_id: 't1',
-      author_id: 'u1',
-      author_type: 'human',
-      author_task_id: null,
-      created_at: NOW,
+      taskId: 't1',
+      authorId: 'u1',
+      authorType: 'human',
+      authorTaskId: null,
+      createdAt: NOW,
       type: 'comment',
       content: text,
     } as TaskEvent,
@@ -131,11 +131,11 @@ describe('startPromptDriver (production)', () => {
       tq.push({
         event: {
           id,
-          task_id: 't1',
-          author_id: 'u1',
-          author_type: 'human',
-          author_task_id: null,
-          created_at: NOW + id,
+          taskId: 't1',
+          authorId: 'u1',
+          authorType: 'human',
+          authorTaskId: null,
+          createdAt: NOW + id,
           type: 'comment',
           content: `event-${id}`,
         } as TaskEvent,

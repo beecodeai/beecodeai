@@ -55,13 +55,13 @@ export interface ConsumeEventsOptions {
 export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator<EventBatch> {
   const { sessionId, agentId, turnQueue, firstPromptContext, onCommitted } = opts
   let hasDeliveredFirst = firstPromptContext?.isResume ?? false
-  let lastConsumed = getOrCreateSessionCheckpoint(getDatabase(), sessionId).last_consumed_event_id
+  let lastConsumed = getOrCreateSessionCheckpoint(getDatabase(), sessionId).lastConsumedEventId
 
   while (true) {
     const batch = await turnQueue.drainAll()
     if (batch.length === 0) return
 
-    const isSoleAgent = firstPromptContext.task.agent_ids?.length === 1
+    const isSoleAgent = firstPromptContext.task.agentIds?.length === 1
 
     // 保存批量处理前的水位，供 commit 判断是否推进
     const previousLastConsumed = lastConsumed

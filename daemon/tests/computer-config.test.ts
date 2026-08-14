@@ -9,28 +9,24 @@ import {
 } from '../src/computer/config'
 
 const valid = {
-  computer_id: 'computer-1',
-  server_url: 'https://server.example.com',
-  listen_port: 9690,
-  advertise_endpoint: 'http://computer.tailnet.ts.net:9690',
+  computerId: 'computer-1',
+  serverUrl: 'https://server.example.com',
 }
 
 describe('Computer config', () => {
   it('strictly parses and canonicalizes the approved fields', () => {
     expect(
-      ComputerConfigSchema.parse({ ...valid, server_url: 'https://server.example.com/' }),
+      ComputerConfigSchema.parse({ ...valid, serverUrl: 'https://server.example.com/' }),
     ).toEqual(valid)
     expect(() => ComputerConfigSchema.parse({ ...valid, extra: true })).toThrow()
-    expect(() => ComputerConfigSchema.parse({ ...valid, listen_port: '9690' })).toThrow()
+    expect(() => ComputerConfigSchema.parse({ ...valid, listenPort: 9690 })).toThrow()
     expect(() =>
-      ComputerConfigSchema.parse({ ...valid, server_url: 'https://u:p@server.example.com' }),
+      ComputerConfigSchema.parse({ ...valid, serverUrl: 'https://u:p@server.example.com' }),
     ).toThrow()
     expect(() =>
-      ComputerConfigSchema.parse({ ...valid, server_url: 'https://server.example.com/path' }),
+      ComputerConfigSchema.parse({ ...valid, serverUrl: 'https://server.example.com/path' }),
     ).toThrow()
-    expect(() =>
-      ComputerConfigSchema.parse({ ...valid, advertise_endpoint: 'computer:9690' }),
-    ).toThrow()
+    expect(() => ComputerConfigSchema.parse({ ...valid, futureExtension: true })).toThrow()
   })
 
   it('atomically writes a private canonical file and reads it as one snapshot', async () => {
@@ -45,7 +41,7 @@ describe('Computer config', () => {
   it('reports the complete invalid snapshot instead of retaining an old value', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'computer-config-'))
     const path = join(dir, 'computer.json')
-    await writeFile(path, '{"computer_id":')
+    await writeFile(path, '{"computerId":')
     const snapshot = await readComputerConfig(path)
     expect(snapshot.valid).toBe(false)
     if (!snapshot.valid) expect(snapshot.issues[0]).toContain('JSON')

@@ -9,7 +9,7 @@ import type { EnsureSessionRequest, PreparedRuntime } from './session-manager'
 export interface SessionMaterialization {
   context: ExecutionContext
   credentials: CredentialMaterialization[]
-  provider: ProviderMaterialization
+  provider: ProviderMaterialization | null
 }
 
 export interface SessionPrepareOptions<TPreflight = void> {
@@ -48,10 +48,15 @@ export function createSessionPrepare<TPreflight = void>(
       const context = await options.server.getExecutionContext(request)
       throwIfAborted(signal)
 
+      const credentialIds = [
+        ...context.task.credentialIds,
+        ...context.repo.credentialIds,
+        ...context.referencedRepos.flatMap((repo) => repo.credentialIds),
+      ].filter((credentialId, index, all) => all.indexOf(credentialId) === index)
       const credentials: CredentialMaterialization[] = []
-      for (const credentialId of context.task.credential_ids) {
+      for (const credentialId of credentialIds) {
         const credential = await options.server.materializeCredential(
-          request.session_id,
+          request.sessionId,
           credentialId,
         )
         throwIfAborted(signal)
@@ -61,10 +66,9 @@ export function createSessionPrepare<TPreflight = void>(
         credentials.push(credential)
       }
 
-      const provider = await options.server.materializeProvider(
-        request.session_id,
-        context.agent.provider_id,
-      )
+      const provider = context.agent.providerId
+        ? await options.server.materializeProvider(request.sessionId, context.agent.providerId)
+        : null
       throwIfAborted(signal)
       return await options.openRuntime(
         request,
@@ -75,11 +79,11 @@ export function createSessionPrepare<TPreflight = void>(
     } catch (error) {
       if (!materializationStarted) throw error
       try {
-        await options.rollback(request.session_id)
+        await options.rollback(request.sessionId)
       } catch (rollbackError) {
         throw new AggregateError(
           [error, rollbackError],
-          `session materialization failed for ${request.session_id}; rollback also failed`,
+          `session materialization failed for ${request.sessionId}; rollback also failed`,
         )
       }
       throw error

@@ -16,19 +16,19 @@ const collectionCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(
       strict({
         name: z.string().min(1),
-        repo_ids: z.array(z.string()).optional(),
+        repoIds: z.array(z.string()).optional(),
         order: z.number().int().optional(),
       }),
       raw,
     ),
     db = sql(ctx)
-  for (const id of new Set(p.repo_ids ?? [])) if (!get(db, 'repos', id)) nf('repo', id)
+  for (const id of new Set(p.repoIds ?? [])) if (!get(db, 'repos', id)) nf('repo', id)
   const t = stamp(),
     r = db
       .prepare(
-        'INSERT INTO collections(name,repo_ids,"order",created_at,updated_at) VALUES(?,?,?,?,?)',
+        'INSERT INTO collections(name,repoIds,"order",createdAt,updatedAt) VALUES(?,?,?,?,?)',
       )
-      .run(p.name, JSON.stringify([...new Set(p.repo_ids ?? [])]), p.order ?? 0, t, t)
+      .run(p.name, JSON.stringify([...new Set(p.repoIds ?? [])]), p.order ?? 0, t, t)
   return collection(db, Number(r.lastInsertRowid))
 }
 function collection(db: Database.Database, id: number) {
@@ -36,17 +36,31 @@ function collection(db: Database.Database, id: number) {
     | Record<string, unknown>
     | undefined
   if (!r) nf('collection', String(id))
-  return { ...r, repo_ids: arr(r.repo_ids) }
+  return {
+    id: Number(r.id),
+    name: String(r.name),
+    repoIds: arr(r.repoIds),
+    order: Number(r.order),
+    createdAt: Number(r.createdAt),
+    updatedAt: Number(r.updatedAt),
+  }
 }
 const collectionList: RpcHandler = async (ctx, raw) => {
   parse(strict({}), raw)
   return {
-    collections: (
+    items: (
       sql(ctx).prepare('SELECT * FROM collections ORDER BY "order",id').all() as Record<
         string,
         unknown
       >[]
-    ).map((r) => ({ ...r, repo_ids: arr(r.repo_ids) })),
+    ).map((r) => ({
+      id: Number(r.id),
+      name: String(r.name),
+      repoIds: arr(r.repoIds),
+      order: Number(r.order),
+      createdAt: Number(r.createdAt),
+      updatedAt: Number(r.updatedAt),
+    })),
   }
 }
 const collectionGet: RpcHandler = async (ctx, raw) =>
@@ -56,19 +70,19 @@ const collectionUpdate: RpcHandler = async (ctx, raw) => {
       strict({
         id: z.number().int(),
         name: z.string().min(1).optional(),
-        repo_ids: z.array(z.string()).optional(),
+        repoIds: z.array(z.string()).optional(),
         order: z.number().int().optional(),
       }),
       raw,
     ),
     db = sql(ctx)
   collection(db, p.id)
-  for (const id of new Set(p.repo_ids ?? [])) if (!get(db, 'repos', id)) nf('repo', id)
+  for (const id of new Set(p.repoIds ?? [])) if (!get(db, 'repos', id)) nf('repo', id)
   db.prepare(
-    'UPDATE collections SET name=COALESCE(?,name),repo_ids=COALESCE(?,repo_ids),"order"=COALESCE(?,"order"),updated_at=? WHERE id=?',
+    'UPDATE collections SET name=COALESCE(?,name),repoIds=COALESCE(?,repoIds),"order"=COALESCE(?,"order"),updatedAt=? WHERE id=?',
   ).run(
     p.name ?? null,
-    p.repo_ids ? JSON.stringify([...new Set(p.repo_ids)]) : null,
+    p.repoIds ? JSON.stringify([...new Set(p.repoIds)]) : null,
     p.order ?? null,
     stamp(),
     p.id,

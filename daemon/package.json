@@ -48,9 +48,6 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
-    "acceptance:test": "node tests/acceptance/run-acceptance.mjs --mode=test",
-    "acceptance:server": "node tests/acceptance/run-acceptance.mjs --mode=server",
-    "acceptance:webapp-e2e": "node tests/acceptance/run-acceptance.mjs --mode=webapp-e2e",
     "verify:goose-worker-runtime": "RUNTIME_WORKER_VERIFY_RUNTIME=goose tsx scripts/verify-runtime-worker.ts",
     "verify:goose-worker-sigkill": "RUNTIME_WORKER_VERIFY_RUNTIME=goose tsx scripts/verify-runtime-worker-sigkill.ts",
     "verify:goose-worker-crash": "RUNTIME_WORKER_VERIFY_RUNTIME=goose RUNTIME_WORKER_VERIFY_GOOSE_CRASH=1 tsx scripts/verify-runtime-worker.ts",
@@ -61,7 +58,9 @@
     "verify:goose-fs": "tsx scripts/verify-goose-fs.ts",
     "verify:goose-ready-failure": "RUNTIME_WORKER_VERIFY_RUNTIME=goose RUNTIME_WORKER_VERIFY_READY_FAILURE=1 tsx scripts/verify-runtime-worker.ts",
     "verify:goose-terminal-sigkill": "tsx scripts/verify-goose-terminal-sigkill.ts",
-    "verify:fresh-install": "npm run build && tsx scripts/verify-fresh-install.ts"
+    "verify:fresh-install": "npm run build && tsx scripts/verify-fresh-install.ts",
+    "acceptance:production": "node bin/acceptance-production.mjs",
+    "acceptance:production:diagnose": "node bin/acceptance-production.mjs --diagnostic"
   },
   "keywords": [
     "beecodeai",

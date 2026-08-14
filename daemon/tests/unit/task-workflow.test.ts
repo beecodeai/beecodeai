@@ -15,17 +15,15 @@ describe('task workflow', () => {
   })
 
   it('defaults ordinary tasks to discussing and recurring tasks to developing', () => {
-    expect(getEffectiveWorkflowStage({ workflow_stage: null, is_recurring: false })).toBe(
+    expect(getEffectiveWorkflowStage({ workflowStage: null, isRecurring: false })).toBe(
       'discussing',
     )
-    expect(getEffectiveWorkflowStage({ workflow_stage: null, is_recurring: true })).toBe(
-      'developing',
-    )
+    expect(getEffectiveWorkflowStage({ workflowStage: null, isRecurring: true })).toBe('developing')
   })
 
   it('rejects an unknown persisted workflow stage instead of guessing', () => {
     expect(() =>
-      getEffectiveWorkflowStage({ workflow_stage: 'mystery', is_recurring: false }),
+      getEffectiveWorkflowStage({ workflowStage: 'mystery', isRecurring: false }),
     ).toThrow('未知 Workflow 阶段')
   })
 
@@ -56,11 +54,11 @@ describe('task workflow', () => {
       planWorkflowAction({
         action: 'end',
         current_stage: currentStage,
-        author: { author_type: 'human', author_id: null },
-        executor_agent_id: 'exec',
-        reviewer_agent_id: 'review',
+        author: { authorType: 'human', authorId: null },
+        executorAgentId: 'exec',
+        reviewerAgentId: 'review',
       }),
-    ).toEqual({ old_stage: currentStage, new_stage: 'done' })
+    ).toEqual({ oldStage: currentStage, newStage: 'done' })
   })
 
   it('allows the active privileged executor to end a task', () => {
@@ -68,14 +66,14 @@ describe('task workflow', () => {
       planWorkflowAction({
         action: 'end',
         current_stage: 'reviewing',
-        author: { author_type: 'agent', author_id: 'exec' },
-        executor_agent_id: 'exec',
-        reviewer_agent_id: 'review',
-        privileged_mode: true,
+        author: { authorType: 'agent', authorId: 'exec' },
+        executorAgentId: 'exec',
+        reviewerAgentId: 'review',
+        privilegedMode: true,
         task_status: 'open',
-        active_agent_ids: ['exec', 'review'],
+        active_agentIds: ['exec', 'review'],
       }),
-    ).toEqual({ old_stage: 'reviewing', new_stage: 'done' })
+    ).toEqual({ oldStage: 'reviewing', newStage: 'done' })
   })
 
   it.each(['exec', 'review'] as const)('rejects end from ordinary Agent %s', (authorId) => {
@@ -83,9 +81,9 @@ describe('task workflow', () => {
       planWorkflowAction({
         action: 'end',
         current_stage: 'discussing',
-        author: { author_type: 'agent', author_id: authorId },
-        executor_agent_id: 'exec',
-        reviewer_agent_id: 'review',
+        author: { authorType: 'agent', authorId: authorId },
+        executorAgentId: 'exec',
+        reviewerAgentId: 'review',
       }),
     ).toThrow('无权执行 Workflow 动作')
   })
@@ -95,9 +93,9 @@ describe('task workflow', () => {
       planWorkflowAction({
         action: 'end',
         current_stage: 'done',
-        author: { author_type: 'human', author_id: null },
-        executor_agent_id: 'exec',
-        reviewer_agent_id: 'review',
+        author: { authorType: 'human', authorId: null },
+        executorAgentId: 'exec',
+        reviewerAgentId: 'review',
       }),
     ).toThrow('当前 Workflow 阶段不能执行')
   })
@@ -121,10 +119,10 @@ describe('task workflow', () => {
   ] as const)('%s moves %s to %s for the required actor', (action, currentStage, expectedStage, actor) => {
     const author =
       actor === 'human'
-        ? { author_type: 'human' as const, author_id: null }
+        ? { authorType: 'human' as const, authorId: null }
         : {
-            author_type: 'agent' as const,
-            author_id: actor === 'executor' ? 'exec' : 'review',
+            authorType: 'agent' as const,
+            authorId: actor === 'executor' ? 'exec' : 'review',
           }
 
     expect(
@@ -132,10 +130,10 @@ describe('task workflow', () => {
         action,
         current_stage: currentStage,
         author,
-        executor_agent_id: 'exec',
-        reviewer_agent_id: 'review',
+        executorAgentId: 'exec',
+        reviewerAgentId: 'review',
       }),
-    ).toEqual({ old_stage: currentStage, new_stage: expectedStage })
+    ).toEqual({ oldStage: currentStage, newStage: expectedStage })
   })
 
   it.each([
@@ -149,11 +147,11 @@ describe('task workflow', () => {
       planWorkflowAction({
         action,
         current_stage: currentStage,
-        author: { author_type: 'agent', author_id: 'review' },
-        executor_agent_id: 'exec',
-        reviewer_agent_id: 'review',
+        author: { authorType: 'agent', authorId: 'review' },
+        executorAgentId: 'exec',
+        reviewerAgentId: 'review',
       }),
-    ).toEqual({ old_stage: currentStage, new_stage: expectedStage })
+    ).toEqual({ oldStage: currentStage, newStage: expectedStage })
   })
 
   it.each([
@@ -165,12 +163,12 @@ describe('task workflow', () => {
       planWorkflowAction({
         action,
         current_stage: currentStage,
-        author: { author_type: 'agent', author_id: 'exec' },
-        executor_agent_id: 'exec',
-        reviewer_agent_id: 'review',
-        privileged_mode: true,
+        author: { authorType: 'agent', authorId: 'exec' },
+        executorAgentId: 'exec',
+        reviewerAgentId: 'review',
+        privilegedMode: true,
         task_status: 'open',
-        active_agent_ids: ['exec', 'review'],
+        active_agentIds: ['exec', 'review'],
       }),
     ).not.toThrow()
   })
@@ -184,9 +182,9 @@ describe('task workflow', () => {
       planWorkflowAction({
         action,
         current_stage: currentStage,
-        author: { author_type: 'agent', author_id: 'exec' },
-        executor_agent_id: 'exec',
-        reviewer_agent_id: 'review',
+        author: { authorType: 'agent', authorId: 'exec' },
+        executorAgentId: 'exec',
+        reviewerAgentId: 'review',
       }),
     ).toThrow('无权执行 Workflow 动作')
   })
@@ -196,14 +194,14 @@ describe('task workflow', () => {
       planWorkflowAction({
         action: 'rediscuss',
         current_stage: 'done',
-        author: { author_type: 'agent', author_id: 'exec' },
-        executor_agent_id: 'exec',
-        reviewer_agent_id: 'review',
-        privileged_mode: true,
+        author: { authorType: 'agent', authorId: 'exec' },
+        executorAgentId: 'exec',
+        reviewerAgentId: 'review',
+        privilegedMode: true,
         task_status: 'open',
-        active_agent_ids: ['exec', 'review'],
+        active_agentIds: ['exec', 'review'],
       }),
-    ).toEqual({ old_stage: 'done', new_stage: 'discussing' })
+    ).toEqual({ oldStage: 'done', newStage: 'discussing' })
   })
 
   it('keeps rediscussing an accepted task as a Boss-only action', () => {
@@ -211,9 +209,9 @@ describe('task workflow', () => {
       planWorkflowAction({
         action: 'rediscuss',
         current_stage: 'done',
-        author: { author_type: 'agent', author_id: 'review' },
-        executor_agent_id: 'exec',
-        reviewer_agent_id: 'review',
+        author: { authorType: 'agent', authorId: 'review' },
+        executorAgentId: 'exec',
+        reviewerAgentId: 'review',
       }),
     ).toThrow('无权执行 Workflow 动作')
   })
@@ -229,11 +227,11 @@ describe('task workflow', () => {
       planWorkflowAction({
         action: 'rediscuss',
         current_stage: currentStage,
-        author: { author_type: 'human', author_id: null },
-        executor_agent_id: 'exec',
-        reviewer_agent_id: 'review',
+        author: { authorType: 'human', authorId: null },
+        executorAgentId: 'exec',
+        reviewerAgentId: 'review',
       }),
-    ).toEqual({ old_stage: currentStage, new_stage: 'discussing' })
+    ).toEqual({ oldStage: currentStage, newStage: 'discussing' })
   })
 
   it('does not couple workflow actions to task open or closed status', () => {
@@ -241,11 +239,11 @@ describe('task workflow', () => {
       planWorkflowAction({
         action: 'request-review',
         current_stage: 'developing',
-        author: { author_type: 'agent', author_id: 'exec' },
-        executor_agent_id: 'exec',
-        reviewer_agent_id: 'review',
+        author: { authorType: 'agent', authorId: 'exec' },
+        executorAgentId: 'exec',
+        reviewerAgentId: 'review',
       }),
-    ).toEqual({ old_stage: 'developing', new_stage: 'reviewing' })
+    ).toEqual({ oldStage: 'developing', newStage: 'reviewing' })
   })
 
   it('allows one Agent holding both roles to resubmit acceptance', () => {
@@ -253,11 +251,11 @@ describe('task workflow', () => {
       planWorkflowAction({
         action: 'approve-for-acceptance',
         current_stage: 'acceptance',
-        author: { author_type: 'agent', author_id: 'solo' },
-        executor_agent_id: 'solo',
-        reviewer_agent_id: 'solo',
+        author: { authorType: 'agent', authorId: 'solo' },
+        executorAgentId: 'solo',
+        reviewerAgentId: 'solo',
       }),
-    ).toEqual({ old_stage: 'acceptance', new_stage: 'acceptance' })
+    ).toEqual({ oldStage: 'acceptance', newStage: 'acceptance' })
   })
 
   it('rejects acceptance resubmission from an executor who is not the reviewer', () => {
@@ -265,9 +263,9 @@ describe('task workflow', () => {
       planWorkflowAction({
         action: 'approve-for-acceptance',
         current_stage: 'acceptance',
-        author: { author_type: 'agent', author_id: 'exec' },
-        executor_agent_id: 'exec',
-        reviewer_agent_id: 'review',
+        author: { authorType: 'agent', authorId: 'exec' },
+        executorAgentId: 'exec',
+        reviewerAgentId: 'review',
       }),
     ).toThrow('无权执行 Workflow 动作')
   })
@@ -277,11 +275,11 @@ describe('task workflow', () => {
       planWorkflowAction({
         action: 'propose',
         current_stage: 'discussing',
-        author: { author_type: 'agent', author_id: 'solo' },
-        executor_agent_id: 'solo',
-        reviewer_agent_id: 'solo',
+        author: { authorType: 'agent', authorId: 'solo' },
+        executorAgentId: 'solo',
+        reviewerAgentId: 'solo',
       }),
-    ).toEqual({ old_stage: 'discussing', new_stage: 'proposed' })
+    ).toEqual({ oldStage: 'discussing', newStage: 'proposed' })
   })
 
   it.each([
@@ -300,9 +298,9 @@ describe('task workflow', () => {
       planWorkflowAction({
         action,
         current_stage: stageByAction[action],
-        author: { author_type: 'agent', author_id: authorId },
-        executor_agent_id: 'exec',
-        reviewer_agent_id: 'review',
+        author: { authorType: 'agent', authorId: authorId },
+        executorAgentId: 'exec',
+        reviewerAgentId: 'review',
       }),
     ).toThrow('无权执行 Workflow 动作')
   })
@@ -312,9 +310,9 @@ describe('task workflow', () => {
       planWorkflowAction({
         action: 'request-review',
         current_stage: 'reviewing',
-        author: { author_type: 'agent', author_id: 'exec' },
-        executor_agent_id: 'exec',
-        reviewer_agent_id: 'review',
+        author: { authorType: 'agent', authorId: 'exec' },
+        executorAgentId: 'exec',
+        reviewerAgentId: 'review',
       }),
     ).toThrow('当前 Workflow 阶段不能执行')
   })
@@ -327,22 +325,22 @@ describe('task workflow', () => {
       planWorkflowAction({
         action,
         current_stage: 'developing',
-        author: { author_type: 'human', author_id: null },
-        executor_agent_id: 'exec',
-        reviewer_agent_id: 'review',
-        privileged_mode: action === 'exit-privileged',
+        author: { authorType: 'human', authorId: null },
+        executorAgentId: 'exec',
+        reviewerAgentId: 'review',
+        privilegedMode: action === 'exit-privileged',
         task_status: 'open',
       }),
-    ).toEqual({ old_stage: 'developing', new_stage: 'developing' })
+    ).toEqual({ oldStage: 'developing', newStage: 'developing' })
 
     expect(() =>
       planWorkflowAction({
         action,
         current_stage: 'developing',
-        author: { author_type: 'agent', author_id: 'exec' },
-        executor_agent_id: 'exec',
-        reviewer_agent_id: 'review',
-        privileged_mode: action === 'exit-privileged',
+        author: { authorType: 'agent', authorId: 'exec' },
+        executorAgentId: 'exec',
+        reviewerAgentId: 'review',
+        privilegedMode: action === 'exit-privileged',
         task_status: 'open',
       }),
     ).toThrow('无权执行 Workflow 动作')
@@ -353,14 +351,14 @@ describe('task workflow', () => {
       planWorkflowAction({
         action: 'approve-proposal',
         current_stage: 'proposed',
-        author: { author_type: 'agent', author_id: 'exec' },
-        executor_agent_id: 'exec',
-        reviewer_agent_id: 'review',
-        privileged_mode: true,
+        author: { authorType: 'agent', authorId: 'exec' },
+        executorAgentId: 'exec',
+        reviewerAgentId: 'review',
+        privilegedMode: true,
         task_status: 'open',
-        active_agent_ids: ['exec', 'review'],
+        active_agentIds: ['exec', 'review'],
       }),
-    ).toEqual({ old_stage: 'proposed', new_stage: 'developing' })
+    ).toEqual({ oldStage: 'proposed', newStage: 'developing' })
   })
 
   it.each([
@@ -372,9 +370,9 @@ describe('task workflow', () => {
       planWorkflowAction({
         action,
         current_stage: currentStage,
-        author: { author_type: 'agent', author_id: 'agent' },
-        executor_agent_id: executorAgentId,
-        reviewer_agent_id: reviewerAgentId,
+        author: { authorType: 'agent', authorId: 'agent' },
+        executorAgentId: executorAgentId,
+        reviewerAgentId: reviewerAgentId,
       })
     } catch (error) {
       thrown = error

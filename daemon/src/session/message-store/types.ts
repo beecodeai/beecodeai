@@ -2,15 +2,15 @@
  * message-store/types — 业务模型与存储独立类型
  *
  * SessionMessage 是代码/消费者使用的完整业务模型。
- * 存储模型裁剪 sessionId（由文件名推断），保留 runtime_type 冗余确保一行自足。
+ * 存储模型裁剪 sessionId（由文件名推断），保留 runtimeType 冗余确保一行自足。
  */
 
 // ─── ContentType ─────────────────────────────────────────────────────
 
-/** normalized 类 content_type */
+/** normalized 类 contentType */
 export type NormalizedContentType = 'sdk_message' | 'session_terminated' | 'user_prompt'
 
-/** raw 类 content_type */
+/** raw 类 contentType */
 export type RawContentType =
   | 'sdk_message'
   | 'thread_item'
@@ -97,7 +97,7 @@ export interface MessageParser {
 }
 
 /**
- * 根据 runtime_type + kind + content_type 确定解析器。
+ * 根据 runtimeType + kind + contentType 确定解析器。
  * 光靠一行即唯一确定如何处理 content。
  */
 export function resolveParser(

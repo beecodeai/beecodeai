@@ -154,11 +154,11 @@ export class Daemon {
       beginDrain: () => sessionManager.beginDrain(),
       listActive: () => sessionManager.listRuntimeSessionIds(),
       close: async (sessionId, reason) => {
-        await sessionManager.stop({ session_id: sessionId, reason })
+        await sessionManager.stop({ sessionId: sessionId, reason })
       },
     })
     const computerControl = new ComputerControl({
-      configPath: resolved.computerConfigPath ?? join(getBeecodeaiDir(), 'computer.json'),
+      configPath: resolved.computerConfigPath ?? join(getBeecodeaiDir(), 'daemon-config.json'),
       stopRuntimes: (reason) => stopCoordinator.drain(reason),
       onRegistered: () => {
         for (const sessionId of sessionManager.listRuntimeSessionIds()) {

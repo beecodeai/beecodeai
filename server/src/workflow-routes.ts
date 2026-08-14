@@ -53,22 +53,22 @@ export function applyWorkflow(
 ) {
   const t = get(db, 'tasks', taskId) as Record<string, unknown>
   const rule = workflow[action]
-  if (!rule?.from.includes(t.workflow_stage as string))
+  if (!rule?.from.includes(t.workflowStage as string))
     throw new RpcError('InvalidWorkflowTransition', 'Invalid workflow transition')
   const ok =
     a.type === 'human'
       ? ['human', 'human-or-reviewer'].includes(rule.actor)
       : rule.actor === 'executor'
-        ? a.id === t.executor_agent_id
+        ? a.id === t.executorAgentId
         : rule.actor === 'reviewer' || rule.actor === 'human-or-reviewer'
-          ? a.id === t.reviewer_agent_id
+          ? a.id === t.reviewerAgentId
           : false
   if (!ok) throw new RpcError('PermissionDenied', 'Workflow permission denied')
-  db.prepare('UPDATE tasks SET workflow_stage=? WHERE id=?').run(rule.to, taskId)
+  db.prepare('UPDATE tasks SET workflowStage=? WHERE id=?').run(rule.to, taskId)
   const eventId = append(db, {
     taskId,
     type: 'workflow_action',
-    payload: { workflow_action: action, old_stage: t.workflow_stage, new_stage: rule.to, content },
+    payload: { workflowAction: action, oldStage: t.workflowStage, newStage: rule.to, content },
     author: a,
   })
   return eventId
@@ -80,22 +80,22 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
         id: z.string(),
         title: z.string().min(1).optional(),
         description: z.string().optional(),
-        is_recurring: z.boolean().optional(),
-        recurrence_rule: z.string().nullable().optional(),
+        isRecurring: z.boolean().optional(),
+        recurrenceRule: z.string().nullable().optional(),
         dtstart: z.number().int().nullable().optional(),
-        recurring_agent_ids: z.array(z.string()).optional(),
+        recurringAgentIds: z.array(z.string()).optional(),
       }),
       raw,
     ),
     db = sql(ctx)
   const current = get(db, 'tasks', p.id)
   if (!current) nf('task', p.id)
-  const recurring = p.is_recurring ?? Boolean(current.is_recurring)
+  const recurring = p.isRecurring ?? Boolean(current.isRecurring)
   const recurrenceRule =
-    p.recurrence_rule === undefined ? (current.recurrence_rule as string | null) : p.recurrence_rule
+    p.recurrenceRule === undefined ? (current.recurrenceRule as string | null) : p.recurrenceRule
   const dtstart = p.dtstart === undefined ? (current.dtstart as number | null) : p.dtstart
   const nextRunAt = recurringCursor({ enabled: recurring, recurrenceRule, dtstart })
-  const keys = ['title', 'description', 'recurrence_rule', 'dtstart'] as const,
+  const keys = ['title', 'description', 'recurrenceRule', 'dtstart'] as const,
     sets: string[] = [],
     vals: unknown[] = []
   for (const k of keys)
@@ -103,15 +103,15 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
       sets.push(`${k}=?`)
       vals.push(p[k])
     }
-  if (p.is_recurring !== undefined) {
-    sets.push('is_recurring=?')
-    vals.push(p.is_recurring ? 1 : 0)
+  if (p.isRecurring !== undefined) {
+    sets.push('isRecurring=?')
+    vals.push(p.isRecurring ? 1 : 0)
   }
-  if (p.recurring_agent_ids) {
-    sets.push('recurring_agent_ids=?')
-    vals.push(JSON.stringify([...new Set(p.recurring_agent_ids)]))
+  if (p.recurringAgentIds) {
+    sets.push('recurringAgentIds=?')
+    vals.push(JSON.stringify([...new Set(p.recurringAgentIds)]))
   }
-  sets.push('next_run_at=?', 'updated_at=?')
+  sets.push('nextRunAt=?', 'updatedAt=?')
   vals.push(nextRunAt, stamp(), p.id)
   db.prepare(`UPDATE tasks SET ${sets.join(',')} WHERE id=?`).run(...vals)
   ctx.deps.coordinator.wakeTask(p.id)
@@ -122,7 +122,7 @@ const taskAuto: RpcHandler = async (ctx, raw) => {
     db = sql(ctx)
   if (!get(db, 'tasks', p.id)) nf('task', p.id)
   db.prepare(
-    'UPDATE tasks SET auto_follow_up_enabled=?,auto_follow_up_last_activity_at=?,updated_at=? WHERE id=?',
+    'UPDATE tasks SET autoFollowUpEnabled=?,autoFollowUpLastActivityAt=?,updatedAt=? WHERE id=?',
   ).run(p.enabled ? 1 : 0, stamp(), stamp(), p.id)
   return task(get(db, 'tasks', p.id) as Record<string, unknown>)
 }
@@ -138,7 +138,7 @@ const taskLifecycle =
     else
       db.transaction(() => {
         const at = stamp()
-        db.prepare("UPDATE tasks SET status='open',closed_at=NULL,updated_at=? WHERE id=?").run(
+        db.prepare("UPDATE tasks SET status='open',closedAt=NULL,updatedAt=? WHERE id=?").run(
           at,
           p.id,
         )
@@ -149,30 +149,30 @@ const taskLifecycle =
     return task(get(db, 'tasks', p.id) as Record<string, unknown>)
   }
 const taskLink: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.string(), related_id: z.string() }), raw),
+  const p = parse(strict({ id: z.string(), relatedId: z.string() }), raw),
     db = sql(ctx)
-  for (const id of [p.id, p.related_id]) if (!get(db, 'tasks', id)) nf('task', id)
+  for (const id of [p.id, p.relatedId]) if (!get(db, 'tasks', id)) nf('task', id)
   db.transaction(() => {
     for (const [a, b] of [
-      [p.id, p.related_id],
-      [p.related_id, p.id],
+      [p.id, p.relatedId],
+      [p.relatedId, p.id],
     ] as Array<[string, string]>) {
       const t = get(db, 'tasks', a) as Record<string, unknown>
-      const links = arr(t.related_ids)
+      const links = arr(t.relatedIds)
       if (!links.includes(b)) {
         links.push(b)
-        db.prepare('UPDATE tasks SET related_ids=? WHERE id=?').run(JSON.stringify(links), a)
+        db.prepare('UPDATE tasks SET relatedIds=? WHERE id=?').run(JSON.stringify(links), a)
         append(db, {
           taskId: a,
           type: 'tasks_linked',
-          payload: { related_task_id: b },
+          payload: { relatedTaskId: b },
           author: { type: 'system', id: null, taskId: null },
         })
       }
     }
   })()
   ctx.deps.coordinator.wakeTask(p.id)
-  ctx.deps.coordinator.wakeTask(p.related_id)
+  ctx.deps.coordinator.wakeTask(p.relatedId)
   return { linked: true }
 }
 const taskTrigger: RpcHandler = async (ctx, raw) => {
@@ -180,10 +180,10 @@ const taskTrigger: RpcHandler = async (ctx, raw) => {
     db = sql(ctx),
     t = get(db, 'tasks', p.id)
   if (!t) nf('task', p.id)
-  if (!t.is_recurring) throw new RpcError('InvalidParams', 'Task is not recurring')
+  if (!t.isRecurring) throw new RpcError('InvalidParams', 'Task is not recurring')
   const a = resolveRequestAuthor(ctx)
   append(db, { taskId: p.id, type: 'task_triggered', payload: {}, author: a })
-  db.prepare('UPDATE tasks SET last_triggered_at=?,updated_at=? WHERE id=?').run(
+  db.prepare('UPDATE tasks SET lastTriggeredAt=?,updatedAt=? WHERE id=?').run(
     stamp(),
     stamp(),
     p.id,

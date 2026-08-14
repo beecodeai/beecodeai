@@ -15,8 +15,8 @@ export class RuntimeModule {
   }
 
   listModels(params: {
-    computer_id: string
-    runtime_type: string
+    computerId: string
+    runtimeType: string
   }): Promise<RuntimeListModelsResponse> {
     return this.#http.post('runtime/listModels', { ...params })
   }

@@ -42,7 +42,7 @@ const state = {
 }
 
 async function ensureProvider() {
-  const providers = await api('model-provider/list')
+  const providers = await api('modelProvider/list')
   const provider = providers.find((p) => p.id === PROVIDER_ID)
   if (provider) {
     log(`provider: ${provider.id} (existing)`)
@@ -53,7 +53,7 @@ async function ensureProvider() {
   if (!env.CODEBUDDY_API_KEY) {
     fail(`Provider "${PROVIDER_ID}" 不存在，且未提供 CODEBUDDY_API_KEY`)
   }
-  const created = await api('model-provider/create', { id: PROVIDER_ID, env })
+  const created = await api('modelProvider/create', { id: PROVIDER_ID, env })
   log(`provider: ${created.id} created env=${JSON.stringify(maskProviderEnv(env))}`)
   return created
 }
@@ -61,7 +61,7 @@ async function ensureProvider() {
 async function waitForSessionAndSubscribe(ws, agentId, taskId) {
   for (let i = 0; i < 60; i++) {
     await sleep(1000)
-    const sessions = await api('session/list', { task_id: taskId })
+    const sessions = await api('session/list', { taskId: taskId })
     const session = findLatestSession(sessions, agentId)
     if (session) {
       log(`session created: ${session.id} status=${session.status}`)
@@ -118,7 +118,7 @@ async function cleanup() {
   }
   if (state.taskId) {
     try {
-      await api('task/close', { id: state.taskId, author_id: 'boss', author_type: 'human' })
+      await api('task/close', { id: state.taskId, authorId: 'boss', authorType: 'human' })
       log('task closed')
     } catch (err) {
       log(`task cleanup skipped: ${err.message}`)
@@ -150,7 +150,7 @@ async function main() {
   log('\n=== Step 0: 安全检查 ===')
   const status = await getStatus()
   assertSafeDaemonStatus(status)
-  log(`daemon env=${status.env} active_queries=${status.active_queries}`)
+  log(`daemon env=${status.env} activeQueries=${status.activeQueries}`)
 
   log('\n=== Step 1: provider ===')
   await ensureProvider()
@@ -162,28 +162,28 @@ async function main() {
 
   await api('repo/create', {
     id: state.repoId,
-    repo_type: 'local_path',
-    local_path: workdir,
+    repoType: 'local_path',
+    localPath: workdir,
     description: 'CodeBuddy daemon API e2e isolated local repo',
   })
-  log(`repo: ${state.repoId} local_path=${workdir}`)
+  log(`repo: ${state.repoId} localPath=${workdir}`)
 
   const agent = await api('agent/create', {
     id: state.agentId,
-    display_name: 'CB E2E',
-    provider_id: PROVIDER_ID,
-    runtime_type: 'codebuddy',
+    displayName: 'CB E2E',
+    providerId: PROVIDER_ID,
+    runtimeType: 'codebuddy',
   })
-  if (agent.runtime_type !== 'codebuddy') fail('runtime_type mismatch')
-  log(`agent: ${agent.id} rt=${agent.runtime_type}`)
+  if (agent.runtimeType !== 'codebuddy') fail('runtimeType mismatch')
+  log(`agent: ${agent.id} rt=${agent.runtimeType}`)
 
   const task = await api('task/create', {
     title: '[e2e] Reply text only',
     description:
       'E2E harness. Do not inspect files, do not run tools, do not modify files. When mentioned by human, reply with exactly codebuddy_daemon_e2e_passed and finish.',
-    repo_id: state.repoId,
-    author_id: 'boss',
-    author_type: 'human',
+    repoId: state.repoId,
+    authorId: 'boss',
+    authorType: 'human',
   })
   state.taskId = task.id
   log(`task: ${state.taskId}`)
@@ -191,8 +191,8 @@ async function main() {
   await api('task/updateAgents', {
     id: state.taskId,
     add: [state.agentId],
-    author_id: 'boss',
-    author_type: 'human',
+    authorId: 'boss',
+    authorType: 'human',
   })
   log('agent added to task')
 
@@ -222,7 +222,7 @@ async function main() {
   log('assistant/result: ✅')
 
   log('\n=== Step 6: 验证 session/getMessages ===')
-  const msgRes = await api('session/getMessages', { session_id: state.sessionId })
+  const msgRes = await api('session/getMessages', { sessionId: state.sessionId })
   if (!msgRes.messages || msgRes.messages.length === 0) fail('getMessages 返回空')
   log(`getMessages: ${msgRes.messages.length} 条`)
 
@@ -238,7 +238,7 @@ async function main() {
     }),
   )
   await waitForTurnRunning(state.sessionId)
-  const interruptResp = await api('session/interrupt', { session_id: state.sessionId })
+  const interruptResp = await api('session/interrupt', { sessionId: state.sessionId })
   if (interruptResp.interrupted !== true) fail('session/interrupt 返回值不正确')
   log('session/interrupt returned interrupted=true')
   await waitForInterrupt(events, interruptStart)

@@ -36,7 +36,7 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
   ctx,
   rawParams,
 ) => {
-  const params = parseInbound('daemon/runtime/resource', DaemonResourceParamsSchema, rawParams)
+  parseInbound('daemon/runtime/resource', DaemonResourceParamsSchema, rawParams)
   const resourceGuard = getResourceGuard()
   const resourceMonitor = getResourceMonitor()
   const capabilities = resourceGuard.getCapabilities()
@@ -60,18 +60,12 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
 
   const thermal = { sensors: await collectThermalSensors() }
 
-  let btrfs: DaemonResourceOut['btrfs'] = {
-    health: { status: 'unavailable', path: '', error: 'BTRFS query not requested' },
-    subvolumes: { status: 'unavailable', error: 'BTRFS query not requested' },
-  }
-  if (params.include_btrfs) {
-    const health = await getBtrfsHealthService().read()
-    const subvolumes =
-      health.status === 'not_btrfs'
-        ? { status: 'unavailable' as const, error: 'Task storage is not on BTRFS' }
-        : await getBtrfsSubvolumeInventoryService().read(new Set())
-    btrfs = { health, subvolumes }
-  }
+  const health = await getBtrfsHealthService().read()
+  const subvolumes =
+    health.status === 'not_btrfs'
+      ? { status: 'unavailable' as const, error: 'Task storage is not on BTRFS' }
+      : await getBtrfsSubvolumeInventoryService().read(new Set())
+  const btrfs: DaemonResourceOut['btrfs'] = { health, subvolumes }
 
   const sysInfo = await getSystemInfo()
   const daemonCpuQuota = getDaemonCpuQuotaPercent()
@@ -102,27 +96,27 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
     const entry = ctx.registry.get(s.sessionId)
 
     return {
-      session_id: s.sessionId,
-      task_id: entry?.taskId ?? '',
-      agent_id: entry?.agentId ?? '',
-      runtime_type: entry?.runtimeType ?? '',
-      task_title: null,
-      agent_display_name: null,
+      sessionId: s.sessionId,
+      taskId: entry?.taskId ?? '',
+      agentId: entry?.agentId ?? '',
+      runtimeType: entry?.runtimeType ?? '',
+      taskTitle: null,
+      agentDisplayName: null,
       isolation: capabilities.resourceStats ? ('cgroup' as const) : ('noop' as const),
       cpu: {
         cores: s.cpuCores,
-        quota_cores: s.cpuQuotaCores,
-        throttle_ratio: s.cpuThrottleRatio,
+        quotaCores: s.cpuQuotaCores,
+        throttleRatio: s.cpuThrottleRatio,
       },
       memory: {
-        current_bytes: s.memoryCurrentBytes,
-        peak_bytes: s.memoryPeakBytes,
-        max_bytes: sessionMemMaxBytes,
-        oom_killed: s.memoryOomKills > 0,
+        currentBytes: s.memoryCurrentBytes,
+        peakBytes: s.memoryPeakBytes,
+        maxBytes: sessionMemMaxBytes,
+        oomKilled: s.memoryOomKills > 0,
       },
       io: {
-        read_bps: s.ioReadBps,
-        write_bps: s.ioWriteBps,
+        readBps: s.ioReadBps,
+        writeBps: s.ioWriteBps,
       },
       pids: {
         current: s.pidsCurrent,
@@ -135,10 +129,10 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
       },
       activity: {
         status: entry?.status ?? null,
-        runtime_output_age_ms:
+        runtimeOutputAgeMs:
           entry && entry.lastRuntimeOutputAt > 0 ? now - entry.lastRuntimeOutputAt : null,
-        turn_age_ms: entry?.lastTurnAt ? now - entry.lastTurnAt : null,
-        idle_deadline_ms:
+        turnAgeMs: entry?.lastTurnAt ? now - entry.lastTurnAt : null,
+        idleDeadlineMs:
           entry?.status === 'idle' && idleTimeoutMs > 0 ? entry.lastActiveAt + idleTimeoutMs : null,
       },
     }
@@ -153,21 +147,21 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
         heavyWorkloads.push({
           name: w.name,
           alive: w.alive,
-          pids_current: w.pids_current,
-          pids_max: w.pids_max,
+          pidsCurrent: w.pidsCurrent,
+          pidsMax: w.pidsMax,
           memory: {
-            current_bytes: w.memory.current_bytes,
-            peak_bytes: w.memory.peak_bytes,
-            max_bytes: w.memory.max_bytes,
-            oom_killed: w.memory.oom_killed,
+            currentBytes: w.memory.currentBytes,
+            peakBytes: w.memory.peakBytes,
+            maxBytes: w.memory.maxBytes,
+            oomKilled: w.memory.oomKilled,
           },
           cpu: {
             cores: w.cpu.cores,
-            throttle_ratio: w.cpu.throttle_ratio,
+            throttleRatio: w.cpu.throttleRatio,
           },
           io: {
-            read_bps: w.io.read_bps,
-            write_bps: w.io.write_bps,
+            readBps: w.io.readBps,
+            writeBps: w.io.writeBps,
           },
         })
       }
@@ -180,23 +174,23 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
 
   return DaemonResourceSchema.parse({
     isolation,
-    fallback_reason: fallbackReason,
+    fallbackReason: fallbackReason,
     guard: {
       psi: {
         memory: mapPsiLevel(psiHealth.memory),
         io: mapPsiLevel(psiHealth.io),
       },
       limits: {
-        cpu_cores: cpuCores,
-        memory_high_bytes: Math.floor(sysInfo.memTotalBytes * (daemonMemHigh / 100)),
-        memory_max_bytes: Math.floor(sysInfo.memTotalBytes * (daemonMemMax / 100)),
+        cpuCores: cpuCores,
+        memoryHighBytes: Math.floor(sysInfo.memTotalBytes * (daemonMemHigh / 100)),
+        memoryMaxBytes: Math.floor(sysInfo.memTotalBytes * (daemonMemMax / 100)),
       },
     },
     disk,
     btrfs,
     thermal,
-    active_session_count: snapshots.activeSessionCount,
+    activeSessionCount: snapshots.activeSessionCount,
     sessions,
-    heavy_workloads: heavyWorkloads,
+    heavyWorkloads: heavyWorkloads,
   })
 }

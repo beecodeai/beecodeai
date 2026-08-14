@@ -36,8 +36,8 @@ const BetaMessageIterationUsageSchema = z.object({
   cache_creation: BetaCacheCreationSchema.nullable(),
   cache_creation_input_tokens: z.number(),
   cache_read_input_tokens: z.number(),
-  input_tokens: z.number(),
-  output_tokens: z.number(),
+  inputTokens: z.number(),
+  outputTokens: z.number(),
   type: z.literal('message'),
 })
 
@@ -45,8 +45,8 @@ const BetaCompactionIterationUsageSchema = z.object({
   cache_creation: BetaCacheCreationSchema.nullable(),
   cache_creation_input_tokens: z.number(),
   cache_read_input_tokens: z.number(),
-  input_tokens: z.number(),
-  output_tokens: z.number(),
+  inputTokens: z.number(),
+  outputTokens: z.number(),
   type: z.literal('compaction'),
 })
 
@@ -59,9 +59,9 @@ const BetaUsageSchema = z.object({
   cache_creation_input_tokens: z.number().nullable(),
   cache_read_input_tokens: z.number().nullable(),
   inference_geo: z.string().nullable(),
-  input_tokens: z.number(),
+  inputTokens: z.number(),
   iterations: BetaIterationsUsageSchema.nullable(),
-  output_tokens: z.number(),
+  outputTokens: z.number(),
   server_tool_use: BetaServerToolUsageSchema.nullable(),
   service_tier: z.enum(['standard', 'priority', 'batch']).nullable(),
   speed: z.enum(['standard', 'fast']).nullable(),
@@ -70,9 +70,9 @@ const BetaUsageSchema = z.object({
 const BetaMessageDeltaUsageSchema = z.object({
   cache_creation_input_tokens: z.number().nullable(),
   cache_read_input_tokens: z.number().nullable(),
-  input_tokens: z.number().nullable(),
+  inputTokens: z.number().nullable(),
   iterations: BetaIterationsUsageSchema.nullable(),
-  output_tokens: z.number(),
+  outputTokens: z.number(),
   server_tool_use: BetaServerToolUsageSchema.nullable(),
 })
 
@@ -263,13 +263,13 @@ const BetaWebSearchToolResultBlockSchema = z.object({
 // 7. BetaWebFetchToolResultBlock
 const BetaBase64PDFSourceSchema = z.object({
   data: z.string(),
-  media_type: z.literal('application/pdf'),
+  mediaType: z.literal('application/pdf'),
   type: z.literal('base64'),
 })
 
 const BetaPlainTextSourceSchema = z.object({
   data: z.string(),
-  media_type: z.literal('text/plain'),
+  mediaType: z.literal('text/plain'),
   type: z.literal('text'),
 })
 
@@ -295,7 +295,7 @@ const BetaWebFetchToolResultErrorSchema = z.object({
     'url_too_long',
     'url_not_allowed',
     'url_not_accessible',
-    'unsupported_content_type',
+    'unsupported_contentType',
     'too_many_requests',
     'max_uses_exceeded',
     'unavailable',

@@ -2,73 +2,73 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SessionServerClient } from '../../src/session-manager/server-client'
 
 const validContext = {
-  session: { id: 's1', task_id: 't1', agent_id: 'a1', computer_id: 'c1' },
+  session: { id: 's1', taskId: 't1', agentId: 'a1', computerId: 'c1' },
   agent: {
     id: 'a1',
-    computer_id: 'c1',
-    display_name: 'Agent',
+    computerId: 'c1',
+    displayName: 'Agent',
     description: '',
-    provider_id: 'p1',
-    runtime_type: 'claude',
-    builtin_model: '',
-    message_delivery_script: null,
+    providerId: 'p1',
+    runtimeType: 'claude',
+    builtinModel: '',
     order: null,
-    created_at: 1,
-    updated_at: 2,
+    createdAt: 1,
+    updatedAt: 2,
   },
   task: {
     id: 't1',
     num: 1,
-    repo_id: 'r1',
+    repoId: 'r1',
     title: 'Task',
     description: '',
     status: 'open',
-    agent_ids: ['a1'],
-    paused_agent_ids: [],
-    executor_agent_id: 'a1',
-    reviewer_agent_id: null,
-    last_event_id: 0,
-    related_ids: [],
-    created_at: 1,
-    updated_at: 2,
-    closed_at: null,
-    is_recurring: false,
-    recurrence_rule: null,
+    agentIds: ['a1'],
+    pausedAgentIds: [],
+    executorAgentId: 'a1',
+    reviewerAgentId: null,
+    lastEventId: 0,
+    relatedIds: [],
+    createdAt: 1,
+    updatedAt: 2,
+    closedAt: null,
+    isRecurring: false,
+    recurrenceRule: null,
     dtstart: null,
-    last_triggered_at: null,
-    recurring_agent_ids: [],
-    next_run_at: null,
-    workflow_stage: 'developing',
-    privileged_mode: false,
-    credential_ids: ['cred1'],
-    referenced_repo_ids: [],
-    auto_follow_up_enabled: false,
-    auto_follow_up_last_activity_at: null,
+    lastTriggeredAt: null,
+    recurringAgentIds: [],
+    nextRunAt: null,
+    workflowStage: 'developing',
+    privilegedMode: false,
+    credentialIds: ['cred1'],
+    referencedRepoIds: [],
+    autoFollowUpEnabled: false,
+    autoFollowUpLastActivityAt: null,
   },
   repo: {
     id: 'r1',
-    repo_type: 'git',
-    computer_id: null,
-    git_url: 'git@example/repo.git',
+    repoType: 'git',
+    computerId: null,
+    gitUrl: 'git@example/repo.git',
     branch: 'main',
-    local_path: null,
+    localPath: null,
     description: null,
     subdirectory: null,
-    allow_init_script: false,
-    init_sh: null,
-    workdir_cache_json: null,
-    credential_ids: [],
-    created_at: 1,
-    updated_at: 2,
+    allowInitScript: false,
+    initSh: null,
+    workdirCacheJson: null,
+    credentialIds: [],
+    createdAt: 1,
+    updatedAt: 2,
   },
+  referencedRepos: [],
   memories: [
     {
       id: 1,
-      agent_id: 'a1',
+      agentId: 'a1',
       content: 'memory',
-      maintained_by: 'agent',
-      created_at: 1,
-      updated_at: 2,
+      maintainedBy: 'agent',
+      createdAt: 1,
+      updatedAt: 2,
     },
   ],
 }
@@ -83,36 +83,96 @@ function json(body: unknown, status = 200) {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('SessionServerClient', () => {
-  it('accepts strict context and verifies the ensured relationship and computer', async () => {
+  it('accepts canonical context with future fields and verifies the ensured relationship and computer', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => json(validContext)),
+      vi.fn(async () => json({ ...validContext, futureExtension: true })),
     )
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 'c1',
     })
     await expect(
-      client.getExecutionContext({ session_id: 's1', task_id: 't1', agent_id: 'a1' }),
+      client.getExecutionContext({ sessionId: 's1', taskId: 't1', agentId: 'a1' }),
     ).resolves.toEqual(validContext)
   })
 
+  it('accepts canonical systemTest placement without user-owned assets', async () => {
+    const systemTestContext = {
+      ...validContext,
+      task: { ...validContext.task, repoId: '__system_test__', credentialIds: [] },
+      repo: {
+        ...validContext.repo,
+        id: '__system_test__',
+        repoType: 'systemTest',
+        computerId: null,
+        gitUrl: null,
+        branch: null,
+        localPath: null,
+        credentialIds: [],
+        initSh: null,
+      },
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => json(systemTestContext)),
+    )
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 'c1',
+    })
+
+    await expect(
+      client.getExecutionContext({ sessionId: 's1', taskId: 't1', agentId: 'a1' }),
+    ).resolves.toEqual(systemTestContext)
+  })
+
   it.each([
-    ['unknown field', { ...validContext, secret: 'CANARY_SECRET' }],
     [
       'relationship mismatch',
-      { ...validContext, session: { ...validContext.session, task_id: 'other' } },
+      { ...validContext, session: { ...validContext.session, taskId: 'other' } },
     ],
     [
       'computer mismatch',
-      { ...validContext, agent: { ...validContext.agent, computer_id: 'other' } },
+      { ...validContext, agent: { ...validContext.agent, computerId: 'other' } },
+    ],
+    [
+      'missing referenced repo',
+      { ...validContext, task: { ...validContext.task, referencedRepoIds: ['rr1'] } },
+    ],
+    [
+      'reordered referenced repos',
+      {
+        ...validContext,
+        task: { ...validContext.task, referencedRepoIds: ['rr1', 'rr2'] },
+        referencedRepos: [
+          { ...validContext.repo, id: 'rr2' },
+          { ...validContext.repo, id: 'rr1' },
+        ],
+      },
+    ],
+    [
+      'invalid referenced repo placement',
+      {
+        ...validContext,
+        task: { ...validContext.task, referencedRepoIds: ['rr1'] },
+        referencedRepos: [
+          {
+            ...validContext.repo,
+            id: 'rr1',
+            repoType: 'local_path',
+            computerId: 'other',
+            localPath: '/repo',
+          },
+        ],
+      },
     ],
     [
       'memory agent mismatch',
       {
         ...validContext,
         memories: [
-          { ...validContext.memories[0], agent_id: 'other', content: 'MEMORY_CANARY_SECRET' },
+          { ...validContext.memories[0], agentId: 'other', content: 'MEMORY_CANARY_SECRET' },
         ],
       },
     ],
@@ -126,15 +186,15 @@ describe('SessionServerClient', () => {
       computerId: 'c1',
     })
     const error = await client
-      .getExecutionContext({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
+      .getExecutionContext({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
       .catch((value) => value)
     expect(String(error)).toContain('Invalid execution context')
     expect(String(error)).not.toContain('MEMORY_CANARY_SECRET')
   })
 
   it.each([
-    ['task', { session_id: 's1', task_id: 'other', agent_id: 'a1' }],
-    ['agent', { session_id: 's1', task_id: 't1', agent_id: 'other' }],
+    ['task', { sessionId: 's1', taskId: 'other', agentId: 'a1' }],
+    ['agent', { sessionId: 's1', taskId: 't1', agentId: 'other' }],
   ])('rejects an active %s relationship mismatch', async (_field, request) => {
     vi.stubGlobal(
       'fetch',
@@ -153,14 +213,14 @@ describe('SessionServerClient', () => {
       'fetch',
       vi.fn(async () =>
         json({
-          credential_id: 'cred1',
-          env_text: 'TOKEN=CANARY_SECRET',
+          credentialId: 'cred1',
+          envText: 'TOKEN=CANARY_SECRET',
           files: [
             {
               name: '../secret',
-              content_encoding: 'utf8',
+              contentEncoding: 'utf8',
               content: 'CANARY_SECRET',
-              size_bytes: 13,
+              sizeBytes: 13,
             },
           ],
         }),
@@ -173,6 +233,31 @@ describe('SessionServerClient', () => {
     const error = await client.materializeCredential('s1', 'cred1').catch((value) => value)
     expect(String(error)).toContain('Invalid credential materialization')
     expect(String(error)).not.toContain('CANARY_SECRET')
+  })
+
+  it('accepts canonical materialization responses with future fields', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        json({ credentialId: 'cred1', envText: '', files: [], futureExtension: true }),
+      )
+      .mockResolvedValueOnce(
+        json({ providerId: 'p1', env: { API_KEY: 'secret' }, futureExtension: true }),
+      )
+    vi.stubGlobal('fetch', fetch)
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 'c1',
+    })
+    await expect(client.materializeCredential('s1', 'cred1')).resolves.toEqual({
+      credentialId: 'cred1',
+      envText: '',
+      files: [],
+    })
+    await expect(client.materializeProvider('s1', 'p1')).resolves.toEqual({
+      providerId: 'p1',
+      env: { API_KEY: 'secret' },
+    })
   })
 
   it.each([
@@ -193,7 +278,7 @@ describe('SessionServerClient', () => {
   ])('rejects invalid provider env: %s', async (_name, env) => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => json({ provider_id: 'p1', env })),
+      vi.fn(async () => json({ providerId: 'p1', env })),
     )
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
@@ -204,12 +289,35 @@ describe('SessionServerClient', () => {
     expect(String(error)).not.toContain('x'.repeat(100))
   })
 
+  it('accepts a matching status acknowledgement with future response fields', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        json({
+          status: 'acknowledged',
+          sessionId: 's1',
+          observedStatus: 'ended',
+          futureExtension: true,
+        }),
+      ),
+    )
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 'c1',
+    })
+    await expect(client.notifyStatusChanged('s1')).resolves.toEqual({
+      status: 'acknowledged',
+      sessionId: 's1',
+      observedStatus: 'ended',
+    })
+  })
+
   it('validates provider and status acknowledgement IDs exactly', async () => {
     const fetch = vi
       .fn()
-      .mockResolvedValueOnce(json({ provider_id: 'p1', env: { API_KEY: 'secret' } }))
+      .mockResolvedValueOnce(json({ providerId: 'p1', env: { API_KEY: 'secret' } }))
       .mockResolvedValueOnce(
-        json({ status: 'acknowledged', session_id: 'other', observed_status: 'idle' }),
+        json({ status: 'acknowledged', sessionId: 'other', observedStatus: 'idle' }),
       )
     vi.stubGlobal('fetch', fetch)
     const client = new SessionServerClient({
@@ -217,11 +325,11 @@ describe('SessionServerClient', () => {
       computerId: 'c1',
     })
     await expect(client.materializeProvider('s1', 'p1')).resolves.toEqual({
-      provider_id: 'p1',
+      providerId: 'p1',
       env: { API_KEY: 'secret' },
     })
     await expect(client.notifyStatusChanged('s1')).rejects.toThrow('Invalid status acknowledgement')
-    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ session_id: 's1' })
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ sessionId: 's1' })
   })
 
   it('fails closed on disconnects and malformed non-2xx envelopes', async () => {
@@ -235,7 +343,7 @@ describe('SessionServerClient', () => {
       computerId: 'c1',
     })
     await expect(
-      client.getExecutionContext({ session_id: 's1', task_id: 't1', agent_id: 'a1' }),
+      client.getExecutionContext({ sessionId: 's1', taskId: 't1', agentId: 'a1' }),
     ).rejects.toThrow('Server request failed')
     await expect(client.materializeProvider('s1', 'p1')).rejects.toThrow('Malformed Server error')
   })
@@ -244,18 +352,23 @@ describe('SessionServerClient', () => {
 describe('SessionServerClient task event catch-up', () => {
   const event = {
     id: 7,
-    task_id: 't1',
+    taskId: 't1',
     type: 'comment',
-    author_id: null,
-    author_type: 'human',
-    author_task_id: null,
-    created_at: 3,
+    authorId: null,
+    authorType: 'human',
+    authorTaskId: null,
+    createdAt: 3,
     content: 'hello',
   }
 
-  it('posts only the per-request cursor and strictly accepts a catch-up page', async () => {
+  it('posts only the per-request cursor and accepts canonical pages with future fields', async () => {
     const request = vi.fn(async () =>
-      json({ events: [event], read_through_event_id: 7, has_more: false }),
+      json({
+        items: [{ ...event, futureExtension: true }],
+        readThroughEventId: 7,
+        hasMore: false,
+        futureExtension: true,
+      }),
     )
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
@@ -264,83 +377,79 @@ describe('SessionServerClient task event catch-up', () => {
     })
 
     await expect(client.catchUpTaskEvents('s1', 5, 100)).resolves.toEqual({
-      events: [event],
-      read_through_event_id: 7,
-      has_more: false,
+      items: [event],
+      readThroughEventId: 7,
+      hasMore: false,
     })
     expect(request).toHaveBeenCalledOnce()
     expect(JSON.parse(request.mock.calls[0][1]!.body as string)).toEqual({
-      session_id: 's1',
-      after_event_id: 5,
+      sessionId: 's1',
+      afterEventId: 5,
       limit: 100,
     })
     expect(request.mock.calls[0][0]).toBe(
-      'https://server.example/api/daemon/session/task-events-catch-up',
+      'https://server.example/api/daemon/session/taskEventsCatchUp',
     )
   })
 
-  it('accepts mixed legacy and canonical agents_updated history', async () => {
+  it('accepts canonical agents_updated history with future fields', async () => {
     const { content: _content, ...eventBase } = event
-    const legacy = {
-      ...eventBase,
-      id: 6,
-      type: 'agents_updated',
-      added: ['a1'],
-      paused: [],
-      removed: [],
-    }
     const canonical = {
       ...eventBase,
-      id: 7,
       type: 'agents_updated',
-      changes: [{ action: 'assign_agent', agent_id: 'a2' }],
+      changes: [{ action: 'assign_agent', agentId: 'a2', futureExtension: true }],
+      futureExtension: true,
     }
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 'c1',
-      fetch: async () =>
-        json({ events: [legacy, canonical], read_through_event_id: 7, has_more: false }),
+      fetch: async () => json({ items: [canonical], readThroughEventId: 7, hasMore: false }),
     })
-    await expect(client.catchUpTaskEvents('s1', 0, 100)).resolves.toMatchObject({
-      events: [legacy, canonical],
+    await expect(client.catchUpTaskEvents('s1', 0, 100)).resolves.toEqual({
+      items: [
+        {
+          ...canonical,
+          changes: [{ action: 'assign_agent', agentId: 'a2' }],
+          futureExtension: undefined,
+        },
+      ],
+      readThroughEventId: 7,
+      hasMore: false,
     })
   })
 
   it.each([
     [
-      'unknown page field',
-      { events: [event], read_through_event_id: 7, has_more: false, cursor: 7 },
+      'legacy agents_updated',
+      {
+        items: [{ ...event, type: 'agents_updated', added: ['a1'], paused: [], removed: [] }],
+        readThroughEventId: 7,
+        hasMore: false,
+      },
+    ],
+    [
+      'legacy stage_changed',
+      {
+        items: [{ ...event, type: 'stage_changed', oldStage: null, newStage: 'todo' }],
+        readThroughEventId: 7,
+        hasMore: false,
+      },
     ],
     [
       'unknown event type',
-      { events: [{ ...event, type: 'future' }], read_through_event_id: 7, has_more: false },
+      { items: [{ ...event, type: 'future' }], readThroughEventId: 7, hasMore: false },
     ],
     [
-      'unknown nested pull request link field',
+      'malformed nested pull request link',
       {
-        events: [
-          {
-            ...event,
-            pull_request_links: [
-              {
-                href: 'https://github.com/o/r/pull/1',
-                canonical_url: 'https://github.com/o/r/pull/1',
-                platform: 'github',
-                host: 'github.com',
-                repository_path: 'o/r',
-                number: 1,
-                secret: 'forbidden',
-              },
-            ],
-          },
-        ],
-        read_through_event_id: 7,
-        has_more: false,
+        items: [{ ...event, pullRequestLinks: [{ href: 42 }] }],
+        readThroughEventId: 7,
+        hasMore: false,
       },
     ],
     [
       'unsafe read-through',
-      { events: [], read_through_event_id: Number.MAX_SAFE_INTEGER + 1, has_more: false },
+      { items: [], readThroughEventId: Number.MAX_SAFE_INTEGER + 1, hasMore: false },
     ],
   ])('fails closed for malformed catch-up response: %s', async (_name, response) => {
     const client = new SessionServerClient({
@@ -356,7 +465,7 @@ describe('SessionServerClient task event catch-up', () => {
   it.each([
     [-1, 100],
     [0, 0],
-    [0, 1001],
+    [0, 501],
   ])('rejects invalid catch-up request cursor=%s limit=%s before transport', async (after, limit) => {
     const request = vi.fn()
     const client = new SessionServerClient({
@@ -400,8 +509,8 @@ describe('SessionServerClient attachment download', () => {
       mediaType: 'text/plain',
     })
     expect(JSON.parse(request.mock.calls[0][1]!.body as string)).toEqual({
-      session_id: 's1',
-      attachment_ref: 'attachment://20260813/note.txt',
+      sessionId: 's1',
+      attachmentRef: 'attachment://20260813/note.txt',
     })
     expect(request.mock.calls[0][0]).toBe('https://server.example/api/daemon/attachment/download')
   })

@@ -58,21 +58,21 @@ export const CommentCard = memo(function CommentCard({
   onPreviewRequest,
 }: CommentCardProps) {
   const navigate = useNavigate()
-  const isHuman = comment.author_type === 'human'
-  const isAgent = comment.author_type === 'agent'
-  const isSystem = comment.author_type === 'system'
+  const isHuman = comment.authorType === 'human'
+  const isAgent = comment.authorType === 'agent'
+  const isSystem = comment.authorType === 'system'
   const authorName = isHuman
     ? 'Boss'
     : isSystem
       ? '系统'
-      : (agentDisplayName ?? comment.author_id ?? 'Agent')
+      : (agentDisplayName ?? comment.authorId ?? 'Agent')
   const isPending = comment.optimisticStatus === 'pending'
   const isFailed = comment.optimisticStatus === 'failed'
   const mergeSuccessNotice = isSystem ? parseMergeSuccessNotice(comment.content) : null
 
-  // 跨任务标签：仅 agent 评论且 author_task_id 不同于当前任务时才显示
+  // 跨任务标签：仅 agent 评论且 authorTaskId 不同于当前任务时才显示
   const showCrossTaskTag =
-    isAgent && comment.author_task_id && currentTaskId && comment.author_task_id !== currentTaskId
+    isAgent && comment.authorTaskId && currentTaskId && comment.authorTaskId !== currentTaskId
 
   // 测量内容实际高度，判断是否需要折叠
   // 使用 scrollHeight 而非 contentRect.height，避免 max-height 导致的循环：
@@ -122,14 +122,14 @@ export const CommentCard = memo(function CommentCard({
             type="button"
             onClick={(e) => {
               e.stopPropagation()
-              navigate(`/tasks/${comment.author_task_id}`)
+              navigate(`/tasks/${comment.authorTaskId}`)
             }}
             className="text-[12px] text-blue-500 hover:text-blue-600 active:text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded-full font-medium cursor-pointer transition-colors"
           >
-            via #{comment.author_task_id}
+            via #{comment.authorTaskId}
           </button>
         )}
-        <span className="text-[12px] text-slate-400">{formatDateTime(comment.created_at)}</span>
+        <span className="text-[12px] text-slate-400">{formatDateTime(comment.createdAt)}</span>
         {/* 发送状态图标（仅 human 评论，放在时间左边） */}
         {isHuman && isPending && (
           <Loader2 size={16} className="animate-spin text-slate-400 shrink-0" />
@@ -173,7 +173,7 @@ export const CommentCard = memo(function CommentCard({
                 enableImagePreview={true}
                 onMentionClick={onMentionClick}
                 onPreviewRequest={onPreviewRequest}
-                pullRequestLinks={comment.pull_request_links}
+                pullRequestLinks={comment.pullRequestLinks}
                 pullRequestStates={pullRequestStates}
                 onPullRequestClick={onPullRequestClick}
               />

@@ -39,10 +39,10 @@ async function start(storePath: string, buffer?: SessionStreamBuffer, busyTimeou
 }
 
 async function open(port: number, afterSeq = 0, signal?: AbortSignal) {
-  return fetch(`http://127.0.0.1:${port}/api/daemon/session/messages-stream`, {
+  return fetch(`http://127.0.0.1:${port}/api/daemon/session/messagesStream`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
-    body: JSON.stringify({ session_id: 's1', after_seq: afterSeq }),
+    body: JSON.stringify({ sessionId: 's1', afterSeq: afterSeq, futureExtension: true }),
     signal,
   })
 }
@@ -176,6 +176,59 @@ describe('daemon session message SSE', () => {
     expect(buffer.listenerCount).toBe(0)
   })
 
+  it('relays committed lifecycle control facts in replay then live order', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'message-sse-lifecycle-'))
+    dirs.push(dir)
+    const storePath = join(dir, 's1.sqlite')
+    const writer = new SessionMessageWriter('s1', storePath)
+    const turn = writer.append(
+      {
+        runtimeType: 'claude',
+        kind: 'raw',
+        contentType: 'control_fact',
+        refSeq: null,
+        content: JSON.stringify({ type: 'turn-ended', outcome: 'completed' }),
+      },
+      [],
+    )
+    const buffer = new SessionStreamBuffer('s1')
+    const port = await start(storePath, buffer)
+    const abort = new AbortController()
+    const response = await open(port, 0, abort.signal)
+    const reader = response.body!.getReader()
+
+    await expect(nextEvent(reader)).resolves.toEqual({
+      id: turn.committedThrough,
+      event: {
+        sessionId: 's1',
+        seq: turn.committedThrough,
+        type: 'turn-ended',
+        data: { type: 'turn-ended', outcome: 'completed' },
+      },
+    })
+    buffer.broadcast({
+      sessionId: 's1',
+      seq: turn.committedThrough + 1,
+      timestamp: Date.now(),
+      event: {
+        kind: 'control_fact',
+        data: { type: 'session-terminal', reason: 'closed' },
+      },
+    })
+    await expect(nextEvent(reader)).resolves.toEqual({
+      id: turn.committedThrough + 1,
+      event: {
+        sessionId: 's1',
+        seq: turn.committedThrough + 1,
+        type: 'session-terminal',
+        data: { type: 'session-terminal', reason: 'closed' },
+      },
+    })
+    abort.abort()
+    await reader.cancel().catch(() => undefined)
+    writer.close()
+  })
+
   it('keeps replay and live state private for concurrent subscribers', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'message-sse-concurrent-'))
     dirs.push(dir)
@@ -242,7 +295,7 @@ describe('daemon session message SSE', () => {
     writer.close()
   })
 
-  it('resumes after last_seq without replaying an acknowledged event', async () => {
+  it('resumes after lastSeq without replaying an acknowledged event', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'message-sse-resume-'))
     dirs.push(dir)
     const storePath = join(dir, 's1.sqlite')

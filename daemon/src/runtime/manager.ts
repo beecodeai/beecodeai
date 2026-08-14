@@ -3,7 +3,7 @@
  *
  * 职责：
  * - 注册 daemon-local IRuntime 实现和 managed Worker runtime 元数据
- * - 按 runtime_type 路由到对应 IRuntime
+ * - 按 runtimeType 路由到对应 IRuntime
  * - 提供受支持的 runtime type 列表（前端下拉选项用）
  *
  * Session 执行位于 Worker 的 runtime 只在这里注册元数据和版本查询，Daemon
@@ -56,7 +56,7 @@ export function isOpencodeFamily(runtimeType: string): boolean {
   return (OPENCODE_FAMILY_RUNTIME_TYPES as readonly string[]).includes(runtimeType)
 }
 
-/** runtime_type → serveCommand 映射（mimocode→mimo，其余 1:1） */
+/** runtimeType → serveCommand 映射（mimocode→mimo，其余 1:1） */
 export function runtimeToServeCommand(runtimeType: string): string {
   if (runtimeType === 'mimocode') return 'mimo'
   return runtimeType

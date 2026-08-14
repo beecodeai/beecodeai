@@ -13,13 +13,12 @@ import { cpus, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { computeDaemonCpuQuotaPercent, generateServiceFile } from '../../src/cli/commands/daemon'
-import { DEPLOY_PORT } from '../../src/env-config'
 
 describe('generateServiceFile', () => {
   it('生成 systemd 能实际解析的 unit', () => {
     const tempDir = mkdtempSync(join(tmpdir(), 'beecodeai-service-'))
     const serviceFile = join(tempDir, 'beecodeai-test.service')
-    writeFileSync(serviceFile, generateServiceFile(9689))
+    writeFileSync(serviceFile, generateServiceFile())
 
     try {
       expect(() => execFileSync('systemd-analyze', ['verify', serviceFile])).not.toThrow()
@@ -29,44 +28,44 @@ describe('generateServiceFile', () => {
   })
 
   it('binds the generated service to the v6 deployment environment', () => {
-    const content = generateServiceFile(DEPLOY_PORT)
+    const content = generateServiceFile()
 
     expect(content).toMatch(/^Environment=BEECODEAI_ENV=v6$/m)
-    expect(content).toContain('"daemon" "run" "--port" "9690"')
+    expect(content).toContain('dist/index.js')
   })
 
   it('ExecStart 通过 cli daemon run 入口启动', () => {
-    const content = generateServiceFile(9689)
-    expect(content).toMatch(/dist\/cli\/index\.js" "daemon" "run" "--port" "9689"/)
+    const content = generateServiceFile()
+    expect(content).toMatch(/ExecStart=.*dist\/index\.js/)
   })
 
   it('使用绝对宿主 Node 和项目内 tsx CLI 启动（不依赖 service PATH）', () => {
-    const content = generateServiceFile(9689)
+    const content = generateServiceFile()
     expect(content).toContain(`ExecStart="${process.execPath}"`)
-    expect(content).toContain('dist/cli/index.js')
+    expect(content).toContain('dist/index.js')
     expect(content).not.toContain('tsx')
     expect(content).not.toMatch(/\bnpx\b/)
   })
 
   it('ExecStart 指向编译后的生产 CLI，不读取 TypeScript 源码', () => {
-    const content = generateServiceFile(9689)
-    expect(content).toContain('dist/cli/index.js')
+    const content = generateServiceFile()
+    expect(content).toContain('dist/index.js')
     expect(content).not.toContain('/src/')
   })
 
   it('不设置 Environment=PORT（端口由 --port 参数控制）', () => {
-    const content = generateServiceFile(9689)
+    const content = generateServiceFile()
     expect(content).not.toMatch(/^Environment=PORT=/m)
   })
 
   it('不把安装调用者的 PATH 快照写入 unit', () => {
-    const content = generateServiceFile(9689)
+    const content = generateServiceFile()
     expect(content).not.toMatch(/^Environment=PATH=/m)
     expect(content).not.toContain(process.env.PATH ?? '')
   })
 
   it('正确引用并转义包含空格、引号、反斜杠和 systemd specifier 的路径', () => {
-    const content = generateServiceFile(9689, {
+    const content = generateServiceFile({
       cwd: '/opt/Bee Code%/daemon',
       home: '/home/test user%/with"quote\\tail',
       nodeExecPath: '/opt/Node 24%/bin/node',
@@ -76,17 +75,18 @@ describe('generateServiceFile', () => {
     expect(content).toContain('WorkingDirectory=/opt/Bee Code%%/daemon')
     expect(content).toContain('Environment="HOME=/home/test user%%/with\\"quote\\\\tail"')
     expect(content).toContain(
-      'ExecStart="/opt/Node 24%%/bin/node" "/opt/Bee Code%%/daemon/dist/cli/index.js" "daemon" "run" "--port" "9689"',
+      'ExecStart="/opt/Node 24%%/bin/node" "/opt/Bee Code%%/daemon/dist/index.js"',
     )
   })
 
-  it('不同端口被正确写入 ExecStart', () => {
-    expect(generateServiceFile(9628)).toContain('"--port" "9628"')
-    expect(generateServiceFile(9689)).toContain('"--port" "9689"')
+  it('does not encode a configurable listener port in the production unit', () => {
+    const content = generateServiceFile()
+    expect(content).not.toContain('--port')
+    expect(content).not.toMatch(/^Environment=(?:PORT|BEECODEAI_PORT|BEECODEAI_DIR)=/m)
   })
 
   it('保留关键 systemd 进程管理配置', () => {
-    const content = generateServiceFile(9689)
+    const content = generateServiceFile()
     expect(content).toMatch(/^Restart=always$/m)
     expect(content).toMatch(/^KillMode=control-group$/m)
     expect(content).toMatch(/^KillSignal=SIGTERM$/m)
@@ -94,7 +94,7 @@ describe('generateServiceFile', () => {
   })
 
   it('配置资源限制防止异常子进程拖垮系统', () => {
-    const content = generateServiceFile(9689)
+    const content = generateServiceFile()
     // 内存限额：百分比化，运行时按本机物理内存换算
     // MemoryHigh=70%（软线），MemoryMax=80%（硬上限）
     expect(content).toMatch(/^\s*MemoryHigh=\d+%$/m)
@@ -117,7 +117,7 @@ describe('generateServiceFile', () => {
     })
 
     it('生成的 CPUQuota 已乘本机核数（不再是单核百分比）', () => {
-      const content = generateServiceFile(9689)
+      const content = generateServiceFile()
       const match = content.match(/^\s*CPUQuota=(\d+)%$/m)
       expect(match).not.toBeNull()
       const quota = Number(match![1])
@@ -129,22 +129,22 @@ describe('generateServiceFile', () => {
   })
 
   it('通过环境变量把 idle 超时设为 1 小时（默认 24h 太长导致进程堆积）', () => {
-    const content = generateServiceFile(9689)
+    const content = generateServiceFile()
     expect(content).toMatch(/^Environment=BEECODEAI_IDLE_TIMEOUT_MS=3600000$/m)
   })
 
   it('显式落地资源监控采样间隔为 5s（不依赖代码隐性默认）', () => {
-    const content = generateServiceFile(9689)
+    const content = generateServiceFile()
     expect(content).toMatch(/^Environment=BEECODEAI_RESOURCE_MONITOR_INTERVAL_MS=5000$/m)
   })
 
   it('WorkingDirectory 来自当前 cwd', () => {
-    const content = generateServiceFile(9689)
+    const content = generateServiceFile()
     expect(content).toContain(`WorkingDirectory=${process.cwd()}`)
   })
 
   it('生成完整的 systemd unit 框架', () => {
-    const content = generateServiceFile(9689)
+    const content = generateServiceFile()
     expect(content).toContain('[Unit]')
     expect(content).toContain('[Service]')
     expect(content).toContain('[Install]')

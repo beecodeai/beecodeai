@@ -4,7 +4,7 @@ import { RegisterController, type RegisterSnapshot } from '../src/computer/regis
 
 const config: ComputerConfigRead = {
   valid: true,
-  config: { computer_id: 'c-1', server_url: 'https://server.test', listen_port: 9690 },
+  config: { computerId: 'c-1', serverUrl: 'https://server.test' },
 }
 const invalid: ComputerConfigRead = { valid: false, issues: ['bad config'] }
 const tick = async () => {
@@ -54,7 +54,7 @@ function harness(initial: ComputerConfigRead = config) {
 describe('RegisterController', () => {
   it('makes zero network calls for invalid config and wakes on replacement', async () => {
     const h = harness(invalid)
-    h.client.mockResolvedValue({ kind: 'success', computer_id: 'c-1' })
+    h.client.mockResolvedValue({ kind: 'success', computerId: 'c-1' })
     h.controller.listenerReady(9690)
     await tick()
     expect(h.client).not.toHaveBeenCalled()
@@ -69,7 +69,7 @@ describe('RegisterController', () => {
     const h = harness()
     h.client
       .mockResolvedValueOnce({ kind: 'transient', message: 'timeout' })
-      .mockResolvedValueOnce({ kind: 'success', computer_id: 'c-1' })
+      .mockResolvedValueOnce({ kind: 'success', computerId: 'c-1' })
       .mockResolvedValueOnce({ kind: 'transient', message: 'again' })
     h.controller.listenerReady(9690)
     await tick()
@@ -89,7 +89,8 @@ describe('RegisterController', () => {
     await tick()
     expect(h.controller.snapshot().state).toBe('blocked')
     expect(h.sleeps[0]?.ms).toBe(300_000)
-    expect(h.client.mock.calls[0]?.[0].computer_id).toBe('c-1')
+    expect(h.client.mock.calls[0]?.[0].computerId).toBe('c-1')
+    expect(h.client.mock.calls[0]?.[1]).toBe(9690)
   })
 
   it('enters irreversible deleting and retries failed runtime drains before deleted', async () => {
@@ -116,22 +117,22 @@ describe('RegisterController configuration generation', () => {
     let rejectFirst!: (error: Error) => void
     h.client
       .mockImplementationOnce(
-        (_config, signal: AbortSignal) =>
+        (_config, _listenPort: number, signal: AbortSignal) =>
           new Promise((_resolve, reject) => {
             rejectFirst = reject
             signal.addEventListener('abort', () => rejectFirst(new Error('aborted stale attempt')))
           }),
       )
-      .mockResolvedValueOnce({ kind: 'success', computer_id: 'c-2' })
+      .mockResolvedValueOnce({ kind: 'success', computerId: 'c-2' })
     h.controller.listenerReady(9690)
     await tick()
     h.setConfig({
       valid: true,
-      config: { computer_id: 'c-2', server_url: 'https://server.test', listen_port: 9690 },
+      config: { computerId: 'c-2', serverUrl: 'https://server.test' },
     })
     await tick()
     expect(h.client).toHaveBeenCalledTimes(2)
-    expect(h.client.mock.calls[1]?.[0].computer_id).toBe('c-2')
+    expect(h.client.mock.calls[1]?.[0].computerId).toBe('c-2')
     expect(h.controller.snapshot()).toMatchObject({ state: 'registered', last_error: null })
     expect(h.sleeps).toHaveLength(0)
   })
@@ -159,7 +160,7 @@ describe('RegisterController attempt invalidation', () => {
     const h = harness()
     let reject!: (error: Error) => void
     h.client.mockImplementation(
-      (_config, signal: AbortSignal) =>
+      (_config, _listenPort: number, signal: AbortSignal) =>
         new Promise((_resolve, r) => {
           reject = r
           signal.addEventListener('abort', () => reject(new Error('aborted')))

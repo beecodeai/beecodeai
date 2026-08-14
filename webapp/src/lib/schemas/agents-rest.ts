@@ -4,37 +4,34 @@
 
 export interface AgentResponse {
   id: string
-  computer_id: string
-  display_name: string
-  provider_id: string | null
-  builtin_model: string | null
+  computerId: string
+  displayName: string
+  providerId: string | null
+  builtinModel: string | null
   description: string
-  runtime_type: string
-  message_delivery_script: string | null
+  runtimeType: string
   order: number | null
-  created_at: number
-  updated_at: number
+  createdAt: number
+  updatedAt: number
 }
 
 export interface CreateAgentParams {
   id: string
-  computer_id: string
-  provider_id?: string
-  /** Runtime 内置模型名称，与 provider_id 互斥 */
-  builtin_model?: string
+  computerId: string
+  providerId?: string
+  /** Runtime 内置模型名称，与 providerId 互斥 */
+  builtinModel?: string
   description?: string
   /** Runtime 类型，默认 'claude'。创建后不可修改 */
-  runtime_type?: string
-  message_delivery_script?: string | null
+  runtimeType?: string
   order?: number | null
 }
 
 export interface UpdateAgentParams {
-  provider_id?: string
-  /** Runtime 内置模型名称，与 provider_id 互斥 */
-  builtin_model?: string
+  providerId?: string
+  /** Runtime 内置模型名称，与 providerId 互斥 */
+  builtinModel?: string
   description?: string
-  message_delivery_script?: string
   order?: number | null
 }
 

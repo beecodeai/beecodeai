@@ -4,21 +4,21 @@
 
 export interface CommentResponse {
   id: number
-  repo_id: string
-  task_id: string
-  author_id: string | null
-  author_type: 'agent' | 'human' | 'system'
+  repoId: string
+  taskId: string
+  authorId: string | null
+  authorType: 'agent' | 'human' | 'system'
   content: string
-  created_at: number
-  workflow_action?: import('../task-workflow.js').WorkflowAction
-  old_stage?: import('../task-workflow.js').WorkflowStage | string | null
-  new_stage?: import('../task-workflow.js').WorkflowStage | string | null
+  createdAt: number
+  workflowAction?: import('../task-workflow.js').WorkflowAction
+  oldStage?: import('../task-workflow.js').WorkflowStage | string | null
+  newStage?: import('../task-workflow.js').WorkflowStage | string | null
 }
 
 export interface CreateCommentParams {
-  task_id: string
-  author_id?: string
-  author_type: 'agent' | 'human'
+  taskId: string
+  authorId?: string
+  authorType: 'agent' | 'human'
   content: string
-  workflow_action?: import('../task-workflow.js').WorkflowAction
+  workflowAction?: import('../task-workflow.js').WorkflowAction
 }

@@ -24,7 +24,7 @@ async function start(
     gitStatus?: () => Promise<unknown>
     workdir?: (
       sessionId: string,
-      relationship?: { session_id: string; task_id: string; agent_id: string },
+      relationship?: { sessionId: string; taskId: string; agentId: string },
     ) => Promise<string>
     cleanupAssets?: () => Promise<{
       managedRoot: string
@@ -47,7 +47,7 @@ async function start(
       : undefined,
     resolveCleanupAssets: options.cleanupAssets ? async () => options.cleanupAssets!() : undefined,
   })
-  await manager.ensure({ session_id: 's1', task_id: 't1', agent_id: 'a1' })
+  await manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
   await manager.waitForBackground('s1')
   const app = buildApp({
     registry,
@@ -64,7 +64,7 @@ async function post(port: number, method: string) {
   const response = await fetch(`http://127.0.0.1:${port}/api/${method}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ session_id: 's1' }),
+    body: JSON.stringify({ sessionId: 's1' }),
   })
   return { status: response.status, body: await response.json() }
 }
@@ -79,9 +79,9 @@ describe('daemon Session local operations HTTP', () => {
 
     await expect(manager.workdir('s1')).resolves.toBe('/tmp/session-workdir')
     expect(workdir).toHaveBeenCalledWith('s1', {
-      session_id: 's1',
-      task_id: 't1',
-      agent_id: 'a1',
+      sessionId: 's1',
+      taskId: 't1',
+      agentId: 'a1',
     })
   })
 
@@ -131,7 +131,7 @@ describe('daemon Session local operations HTTP', () => {
       },
       { deadlineMs: 10 },
     )
-    await expect(post(port, 'daemon/session/context-usage')).resolves.toMatchObject({ status: 504 })
+    await expect(post(port, 'daemon/session/contextUsage')).resolves.toMatchObject({ status: 504 })
     const request = post(port, 'daemon/session/interrupt')
     status = 'idle'
     release()
@@ -163,7 +163,7 @@ describe('daemon Session local operations HTTP', () => {
 
   it('distinguishes unsupported context usage from failures and timeout', async () => {
     const unsupported = await start({ status: () => 'idle', close: async () => undefined })
-    await expect(post(unsupported.port, 'daemon/session/context-usage')).resolves.toMatchObject({
+    await expect(post(unsupported.port, 'daemon/session/contextUsage')).resolves.toMatchObject({
       status: 200,
       body: { status: 'unavailable', reason: 'sdk_not_supported' },
     })
@@ -174,7 +174,7 @@ describe('daemon Session local operations HTTP', () => {
         throw new Error('usage failed')
       },
     })
-    await expect(post(failed.port, 'daemon/session/context-usage')).resolves.toMatchObject({
+    await expect(post(failed.port, 'daemon/session/contextUsage')).resolves.toMatchObject({
       status: 500,
       body: { code: 'InternalError' },
     })
@@ -186,7 +186,7 @@ describe('daemon Session local operations HTTP', () => {
       },
       { deadlineMs: 10 },
     )
-    await expect(post(timedOut.port, 'daemon/session/context-usage')).resolves.toMatchObject({
+    await expect(post(timedOut.port, 'daemon/session/contextUsage')).resolves.toMatchObject({
       status: 504,
       body: { code: 'OutcomeUnknown' },
     })
@@ -225,7 +225,7 @@ describe('daemon Session local operations HTTP', () => {
       },
     )
     manager.observeRuntimeTerminal('s1', 'ended')
-    await expect(post(port, 'daemon/session/git-status')).resolves.toMatchObject({ status: 504 })
+    await expect(post(port, 'daemon/session/gitStatus')).resolves.toMatchObject({ status: 504 })
     await expect(post(port, 'daemon/session/cleanup')).resolves.toMatchObject({
       status: 409,
       body: { code: 'SessionUnavailable' },
@@ -273,7 +273,7 @@ describe('daemon Session local operations HTTP', () => {
     manager.observeRuntimeTerminal('s1', 'ended')
     const cleanup = post(port, 'daemon/session/cleanup')
     await cleanupEntered
-    await expect(post(port, 'daemon/session/git-status')).resolves.toMatchObject({
+    await expect(post(port, 'daemon/session/gitStatus')).resolves.toMatchObject({
       status: 409,
       body: { code: 'SessionUnavailable' },
     })
@@ -314,7 +314,7 @@ describe('daemon Session local operations HTTP', () => {
       { status: () => 'idle', close: async () => undefined },
       { gitStatus: async () => ({ status: 'not_git' }) },
     )
-    await expect(post(ok.port, 'daemon/session/git-status')).resolves.toEqual({
+    await expect(post(ok.port, 'daemon/session/gitStatus')).resolves.toEqual({
       status: 200,
       body: { status: 'not_git' },
     })
@@ -322,7 +322,7 @@ describe('daemon Session local operations HTTP', () => {
       { status: () => 'idle', close: async () => undefined },
       { deadlineMs: 10, gitStatus: async () => new Promise<never>(() => undefined) },
     )
-    await expect(post(timedOut.port, 'daemon/session/git-status')).resolves.toMatchObject({
+    await expect(post(timedOut.port, 'daemon/session/gitStatus')).resolves.toMatchObject({
       status: 504,
       body: { code: 'OutcomeUnknown' },
     })

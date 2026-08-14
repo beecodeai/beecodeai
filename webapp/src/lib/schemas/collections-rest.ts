@@ -8,20 +8,20 @@
 export interface CollectionResponse {
   id: number
   name: string
-  repo_ids: string[]
+  repoIds: string[]
   order: number
-  created_at: number
-  updated_at: number
+  createdAt: number
+  updatedAt: number
 }
 
 export interface CreateCollectionParams {
   name: string
-  repo_ids?: string[]
+  repoIds?: string[]
 }
 
 export interface UpdateCollectionParams {
   id: number
   name?: string
-  repo_ids?: string[]
+  repoIds?: string[]
   order?: number
 }

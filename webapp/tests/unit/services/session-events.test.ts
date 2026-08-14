@@ -42,7 +42,7 @@ describe('handleSessionEvent', () => {
         message: { content: [{ type: 'text', text: 'hi' }] },
         parent_tool_use_id: null,
         uuid: 'u1',
-        session_id: 'sess-1',
+        sessionId: 'sess-1',
       },
     })
     expect(sessionStoreMock.applySessionEvent).toHaveBeenCalledWith(
@@ -63,7 +63,7 @@ describe('handleSessionEvent', () => {
         message: { role: 'user', content: 'hi' },
         parent_tool_use_id: null,
         uuid: 'u3',
-        session_id: 'sess-1',
+        sessionId: 'sess-1',
       },
     })
     expect(sessionStoreMock.applySessionEvent).toHaveBeenCalledWith(
@@ -78,7 +78,7 @@ describe('handleSessionEvent', () => {
     handleSessionEvent({
       type: 'SDKMessage',
       seq: 1,
-      data: { type: 'assistant', message: {}, uuid: 'u', session_id: 'sess-1' },
+      data: { type: 'assistant', message: {}, uuid: 'u', sessionId: 'sess-1' },
     })
     expect(sessionStoreMock.applySessionEvent).not.toHaveBeenCalled()
   })
@@ -89,7 +89,7 @@ describe('handleSessionEvent', () => {
       type: 'SDKMessage',
       sessionId: 'sess-1',
       seq,
-      data: { type: 'assistant', message: {}, uuid: 'u', session_id: 'sess-1' },
+      data: { type: 'assistant', message: {}, uuid: 'u', sessionId: 'sess-1' },
     })
     expect(sessionStoreMock.applySessionEvent).not.toHaveBeenCalled()
   })
@@ -125,7 +125,7 @@ describe('handleSessionEvent — seq 委托', () => {
         message: { content: [{ type: 'text', text: `msg-${seq}` }] },
         parent_tool_use_id: null,
         uuid,
-        session_id: 'sess-1',
+        sessionId: 'sess-1',
       },
     }
   }

@@ -570,7 +570,7 @@ export class SessionRegistry {
       this.buffers.remove(sessionId)
     }
 
-    // 通知上层更新 DB 的 ended_at（与 onSessionDead 互斥）
+    // 通知上层更新 DB 的 endedAt（与 onSessionDead 互斥）
     console.log(
       `[session-registry] closed session=${sessionId} cause=${closeInfo.closeCause} status=${closeInfo.status} lastActiveAt=${closeInfo.lastActiveAt} lastTurnAt=${closeInfo.lastTurnAt ?? 'none'} lastRuntimeOutputAt=${closeInfo.lastRuntimeOutputAt}`,
     )

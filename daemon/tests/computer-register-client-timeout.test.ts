@@ -15,7 +15,8 @@ describe('registerComputer timeout and codes', () => {
     if (!a || typeof a === 'string') throw new Error()
     await expect(
       registerComputer(
-        { computer_id: 'c', server_url: `http://127.0.0.1:${a.port}`, listen_port: 1 },
+        { computerId: 'c', serverUrl: `http://127.0.0.1:${a.port}` },
+        9690,
         undefined,
         20,
       ),
@@ -32,7 +33,8 @@ describe('registerComputer timeout and codes', () => {
     if (!a || typeof a === 'string') throw new Error()
     await expect(
       registerComputer(
-        { computer_id: 'c', server_url: `http://127.0.0.1:${a.port}`, listen_port: 1 },
+        { computerId: 'c', serverUrl: `http://127.0.0.1:${a.port}` },
+        9690,
         undefined,
         20,
       ),
@@ -50,13 +52,13 @@ describe('registerComputer timeout and codes', () => {
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
     const a = server.address()
     if (!a || typeof a === 'string') throw new Error()
-    const config = { computer_id: 'c', server_url: `http://127.0.0.1:${a.port}`, listen_port: 1 }
-    await expect(registerComputer(config)).resolves.toMatchObject({
+    const config = { computerId: 'c', serverUrl: `http://127.0.0.1:${a.port}` }
+    await expect(registerComputer(config, 9690)).resolves.toMatchObject({
       kind: 'transient',
       code: 'EndpointUnreachable',
     })
     response = { status: 500, body: { code: 'ComputerNotFound', message: 'missing' } }
-    await expect(registerComputer(config)).resolves.toMatchObject({
+    await expect(registerComputer(config, 9690)).resolves.toMatchObject({
       kind: 'blocked',
       code: 'ComputerNotFound',
     })
@@ -72,44 +74,32 @@ describe('registerComputer timeout and codes', () => {
     const address = server.address()
     if (!address || typeof address === 'string') throw new Error()
     await expect(
-      registerComputer({
-        computer_id: 'c',
-        server_url: `http://127.0.0.1:${address.port}`,
-        listen_port: 1,
-      }),
+      registerComputer({ computerId: 'c', serverUrl: `http://127.0.0.1:${address.port}` }, 9690),
     ).resolves.toMatchObject({ kind: 'blocked', status: 404 })
   })
 
   it('rejects a content type that merely starts with application/json', async () => {
     const server = createServer((_req, res) => {
       res.setHeader('content-type', 'application/json-patch+json')
-      res.end('{"ok":true,"computer_id":"c"}')
+      res.end('{"ok":true,"computerId":"c"}')
     })
     servers.push(server)
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
     const a = server.address()
     if (!a || typeof a === 'string') throw new Error()
     await expect(
-      registerComputer({
-        computer_id: 'c',
-        server_url: `http://127.0.0.1:${a.port}`,
-        listen_port: 1,
-      }),
+      registerComputer({ computerId: 'c', serverUrl: `http://127.0.0.1:${a.port}` }, 9690),
     ).resolves.toMatchObject({ kind: 'transient' })
   })
 
   it('rejects JSON-shaped success with a non-JSON content type', async () => {
-    const server = createServer((_req, res) => res.end('{"ok":true,"computer_id":"c"}'))
+    const server = createServer((_req, res) => res.end('{"ok":true,"computerId":"c"}'))
     servers.push(server)
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
     const a = server.address()
     if (!a || typeof a === 'string') throw new Error()
     await expect(
-      registerComputer({
-        computer_id: 'c',
-        server_url: `http://127.0.0.1:${a.port}`,
-        listen_port: 1,
-      }),
+      registerComputer({ computerId: 'c', serverUrl: `http://127.0.0.1:${a.port}` }, 9690),
     ).resolves.toMatchObject({ kind: 'transient' })
   })
 })

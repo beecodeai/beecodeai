@@ -4,7 +4,7 @@ import type { SDKMessage } from './messages'
 const RelayIdentitySchema = z.object({
   type: z.string().min(1),
   sessionId: z.string().min(1),
-  seq: z.number().int().nonnegative().finite(),
+  seq: z.number().int().positive().finite(),
   data: z.unknown(),
 })
 

@@ -2,10 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const computer = {
   id: 'computer-1',
-  display_name: 'Workstation',
-  deleted_at: null,
-  created_at: 1,
-  updated_at: 2,
+  displayName: 'Workstation',
+  deletedAt: null,
+  createdAt: 1,
+  updatedAt: 2,
 }
 const api = {
   list: vi.fn(),
@@ -36,16 +36,16 @@ describe('Computer store', () => {
   })
 
   it('keeps install command only in transient creation result', async () => {
-    api.create.mockResolvedValue({ computer_id: 'computer-1', install_command: 'install now' })
+    api.create.mockResolvedValue({ computerId: 'computer-1', installCommand: 'install now' })
     api.get.mockResolvedValue(computer)
     await expect(useComputerStore.getState().createComputer(' Workstation ')).resolves.toEqual({
-      computer_id: 'computer-1',
-      install_command: 'install now',
+      computerId: 'computer-1',
+      installCommand: 'install now',
     })
-    expect(useComputerStore.getState().creationResult?.install_command).toBe('install now')
+    expect(useComputerStore.getState().creationResult?.installCommand).toBe('install now')
     useComputerStore.getState().clearCreationResult()
     expect(useComputerStore.getState().creationResult).toBeNull()
-    expect(api.create).toHaveBeenCalledWith({ display_name: 'Workstation' })
+    expect(api.create).toHaveBeenCalledWith({ displayName: 'Workstation' })
   })
 
   it('updates only after rename succeeds', async () => {
@@ -54,19 +54,19 @@ describe('Computer store', () => {
     await expect(
       useComputerStore.getState().renameComputer('computer-1', 'Renamed'),
     ).rejects.toThrow()
-    expect(useComputerStore.getState().computers[0].display_name).toBe('Workstation')
+    expect(useComputerStore.getState().computers[0].displayName).toBe('Workstation')
   })
 
   it('reconciles central facts after an OutcomeUnknown rename without replaying the mutation', async () => {
     useComputerStore.setState({ computers: [computer] })
     api.rename.mockRejectedValue(Object.assign(new Error('unknown'), { code: 'OutcomeUnknown' }))
-    api.get.mockResolvedValue({ ...computer, display_name: 'Renamed', updated_at: 3 })
+    api.get.mockResolvedValue({ ...computer, displayName: 'Renamed', updatedAt: 3 })
     await expect(
       useComputerStore.getState().renameComputer('computer-1', 'Renamed'),
     ).rejects.toMatchObject({ code: 'OutcomeUnknown' })
     expect(api.rename).toHaveBeenCalledTimes(1)
     expect(api.get).toHaveBeenCalledWith({ id: 'computer-1' })
-    expect(useComputerStore.getState().computers[0].display_name).toBe('Renamed')
+    expect(useComputerStore.getState().computers[0].displayName).toBe('Renamed')
   })
 
   it('reconciles the list after an OutcomeUnknown create without replaying it', async () => {
@@ -83,7 +83,7 @@ describe('Computer store', () => {
   it('reconciles a committed deletion after OutcomeUnknown', async () => {
     useComputerStore.setState({ computers: [computer] })
     api.delete.mockRejectedValue(Object.assign(new Error('unknown'), { code: 'OutcomeUnknown' }))
-    api.get.mockResolvedValue({ ...computer, deleted_at: 100 })
+    api.get.mockResolvedValue({ ...computer, deletedAt: 100 })
     await expect(useComputerStore.getState().deleteComputer('computer-1')).rejects.toMatchObject({
       code: 'OutcomeUnknown',
     })

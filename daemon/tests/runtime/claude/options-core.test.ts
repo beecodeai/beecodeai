@@ -17,24 +17,24 @@ import { buildAgentSdkOptions, DEFAULT_DISABLED_TOOLS } from '../../../src/runti
 describe('buildAgentSdkOptions basic options', () => {
   it('injects Agent Memory through the shared system prompt', async () => {
     const opts = await buildAgentSdkOptions('/tmp/workdir', false, {
-      agent: { id: 'a1', display_name: 'A1', description: null },
+      agent: { id: 'a1', displayName: 'A1', description: null },
       repo: {
         id: 'r1',
-        repo_type: 'local_path',
-        git_url: null,
+        repoType: 'local_path',
+        gitUrl: null,
         branch: 'main',
         description: null,
         subdirectory: null,
-        local_path: '/tmp/workdir',
+        localPath: '/tmp/workdir',
       },
       taskId: 't1',
       agentMemory:
-        '<agent_memory><memory id="8" maintained_by="agent">verified lesson</memory></agent_memory>',
+        '<agent_memory><memory id="8" maintainedBy="agent">verified lesson</memory></agent_memory>',
     })
 
     expect(opts.systemPrompt).toMatchObject({ type: 'preset', preset: 'claude_code' })
     expect((opts.systemPrompt as { append: string }).append).toContain(
-      '<memory id="8" maintained_by="agent">verified lesson</memory>',
+      '<memory id="8" maintainedBy="agent">verified lesson</memory>',
     )
   })
 

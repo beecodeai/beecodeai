@@ -20,16 +20,14 @@ npm start
 npm run dev
 ```
 
-默认监听 `0.0.0.0:9628`。`HOST`、`PORT` 可覆盖 listener；`BEECODEAI_ENV` 选择隔离的数据目录，`BEECODEAI_DIR` 仅用于明确的数据目录覆盖。
+开发模式固定监听 `0.0.0.0:9628`；production 安装固定监听 `0.0.0.0:9690`。端口不从配置、环境变量或命令行参数读取。`HOST` 可覆盖绑定地址；`BEECODEAI_ENV` 选择隔离的数据目录，`BEECODEAI_DIR` 仅用于开发与测试中的明确数据目录覆盖。
 
-Computer 身份和 Server 地址只从数据目录的 `computer.json` 读取：
+Computer 身份和 Server 地址只从数据目录的 `daemon-config.json` 读取：
 
 ```bash
 beecodeai config set-computer \
   --computer-id '<Server 分配的 computer_id>' \
-  --server-url 'https://server.example.com' \
-  --listen-port 9690 \
-  --advertise-endpoint 'http://computer.tailnet.ts.net:9690'
+  --server-url 'https://server.example.com'
 ```
 
 listener ready 后 Daemon 调用 Server `POST /api/daemon/computer/register`。Daemon 不生成 Computer、Task 或 Session 产品 ID。
@@ -41,17 +39,17 @@ Daemon 主 listener 只接受固定 `POST /api/...` execution routes。唯一清
 主要分组：
 
 - `/api/daemon/computer/health`
-- `/api/daemon/session/*`：ensure、stop、status、events-available、messages、messages-stream、interrupt、close、abandon、cleanup、git-status、context-usage
-- `/api/daemon/runtime/*`：models、resource、runtime-info、usage、provider-self-test、agent-self-test
+- `/api/daemon/session/*`：ensure、stop、status、eventsAvailable、messages、messagesStream、interrupt、close、abandon、cleanup、gitStatus、contextUsage
+- `/api/daemon/runtime/*`：listModels、resource、runtimeInfo、usage
 - `/api/daemon/heavy/*`：start、list、stop
-- `/api/daemon/pull-request/{view,merge}`：仅供 Server 调用的瞬时本机 workdir 执行，不保存 PR 产品事实
+- `/api/daemon/pullRequest/{view,merge}`：仅供 Server 调用的瞬时本机 workdir 执行，不保存 PR 产品事实
 - `/api/runtimeWorker/*`：Runtime Worker 回调
 
 Message 正文只通过 HTTP page 与 SSE replay→live 暴露：
 
 ```text
 POST /api/daemon/session/messages
-POST /api/daemon/session/messages-stream
+POST /api/daemon/session/messagesStream
 ```
 
 显式附件 upload/get/download/delete 由 CLI 或 Server 直连 Server。Daemon 仅在 Session catch-up/materialize 时下载当前 prompt 所需附件到 Session 隔离路径，不提供附件 HTTP proxy。
@@ -68,19 +66,23 @@ Message Store 使用每 Session 既有独立 schema。Daemon 不保存 Task memb
 
 fresh install 运行 checkpoint-only migration。升级时只有与冻结旧 Daemon schema 完全一致、且所有旧中心表为空的数据库可在单事务内 reset；同名异构、未知对象、非空旧表或错误 checkpoint DDL 均 fail closed。
 
-## systemd
+## Production 安装（systemd）
+
+用户先 clone 仓库并进入仓库根目录，再运行：
 
 ```bash
-beecodeai daemon install --port 9690
-beecodeai daemon start
-beecodeai daemon status
-beecodeai daemon logs -f
+sudo bash daemon/install.sh \
+  --server-url 'https://server.example.com' \
+  --computer-id '<Server 分配的 computer_id>'
 ```
 
-安装器生成的 unit 使用同一个 `daemon run` 入口、固定 Node/tsx 绝对路径和资源限制。卸载：
+脚本以真实 sudo 发起用户执行 clean install 与 production build，将只含 `computerId`、`serverUrl` 的配置写入该用户 `~/.beecodeai-v6/daemon-config.json`，安装并启用 `beecodeai-daemon-v6.service`。unit 绑定当前 clone、绝对 Node.js 24、真实用户 HOME 与固定 production 端口 `9690`；脚本只在 listener health、Server 回连注册和最终 `registered` 均成功后退出 0。同一 identity 可重复运行，不同 identity 会在 build 与 restart 前拒绝。
+
+查看服务：
 
 ```bash
-beecodeai daemon uninstall
+systemctl status beecodeai-daemon-v6
+journalctl -u beecodeai-daemon-v6 -f
 ```
 
 ## 开发与验证

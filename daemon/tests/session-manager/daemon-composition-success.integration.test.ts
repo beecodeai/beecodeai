@@ -61,65 +61,65 @@ describe('successful production Daemon Session composition', () => {
     const acceptedPrompts: string[] = []
     const attachmentBytes = Buffer.from('ATTACHMENT_CANARY')
     const context = {
-      session: { id: 's1', task_id: 't1', agent_id: 'a1', computer_id: 'c1' },
+      session: { id: 's1', taskId: 't1', agentId: 'a1', computerId: 'c1' },
       agent: {
         id: 'a1',
-        computer_id: 'c1',
-        display_name: 'Agent',
+        computerId: 'c1',
+        displayName: 'Agent',
         description: '',
-        provider_id: 'p1',
-        runtime_type: 'claude',
-        builtin_model: '',
-        message_delivery_script: null,
+        providerId: 'p1',
+        runtimeType: 'claude',
+        builtinModel: '',
         order: null,
-        created_at: 1,
-        updated_at: 2,
+        createdAt: 1,
+        updatedAt: 2,
       },
       task: {
         id: 't1',
         num: 1,
-        repo_id: 'r1',
+        repoId: 'r1',
         title: 'Task',
         description: '',
         status: 'open',
-        agent_ids: ['a1'],
-        paused_agent_ids: [],
-        executor_agent_id: 'a1',
-        reviewer_agent_id: null,
-        last_event_id: 0,
-        related_ids: [],
-        created_at: 1,
-        updated_at: 2,
-        closed_at: null,
-        is_recurring: false,
-        recurrence_rule: null,
+        agentIds: ['a1'],
+        pausedAgentIds: [],
+        executorAgentId: 'a1',
+        reviewerAgentId: null,
+        lastEventId: 0,
+        relatedIds: [],
+        createdAt: 1,
+        updatedAt: 2,
+        closedAt: null,
+        isRecurring: false,
+        recurrenceRule: null,
         dtstart: null,
-        last_triggered_at: null,
-        recurring_agent_ids: [],
-        next_run_at: null,
-        workflow_stage: 'developing',
-        privileged_mode: false,
-        credential_ids: ['cred1'],
-        referenced_repo_ids: [],
-        auto_follow_up_enabled: false,
-        auto_follow_up_last_activity_at: null,
+        lastTriggeredAt: null,
+        recurringAgentIds: [],
+        nextRunAt: null,
+        workflowStage: 'developing',
+        privilegedMode: false,
+        credentialIds: ['cred1'],
+        referencedRepoIds: [],
+        autoFollowUpEnabled: false,
+        autoFollowUpLastActivityAt: null,
       },
       repo: {
         id: 'r1',
-        repo_type: 'local_path',
-        computer_id: 'c1',
-        git_url: null,
+        repoType: 'local_path',
+        computerId: 'c1',
+        gitUrl: null,
         branch: null,
-        local_path: dir,
+        localPath: dir,
         description: null,
         subdirectory: null,
-        allow_init_script: false,
-        init_sh: null,
-        workdir_cache_json: null,
-        credential_ids: [],
-        created_at: 1,
-        updated_at: 2,
+        allowInitScript: false,
+        initSh: null,
+        workdirCacheJson: null,
+        credentialIds: [],
+        createdAt: 1,
+        updatedAt: 2,
       },
+      referencedRepos: [],
       memories: [],
     }
     const fakeServer = createServer((request, response) => {
@@ -131,8 +131,8 @@ describe('successful production Daemon Session composition', () => {
         requests.push({ method: request.method ?? '', path, body })
         if (request.url === '/api/daemon/attachment/download') {
           expect(JSON.parse(raw)).toEqual({
-            session_id: 's1',
-            attachment_ref: 'attachment://20260813/walking.txt',
+            sessionId: 's1',
+            attachmentRef: 'attachment://20260813/walking.txt',
           })
           response.setHeader('content-type', 'application/octet-stream')
           response.setHeader('content-length', String(attachmentBytes.length))
@@ -142,57 +142,57 @@ describe('successful production Daemon Session composition', () => {
         }
         response.setHeader('content-type', 'application/json')
         if (request.url === '/api/daemon/computer/register')
-          return response.end('{"ok":true,"computer_id":"c1"}')
-        if (request.url === '/api/daemon/execution-context/get')
+          return response.end('{"ok":true,"computerId":"c1"}')
+        if (request.url === '/api/daemon/executionContext/get')
           return response.end(JSON.stringify(context))
         if (request.url === '/api/daemon/credential/materialize')
           return response.end(
-            '{"credential_id":"cred1","env_text":"TOKEN=CREDENTIAL_CANARY","files":[]}',
+            '{"credentialId":"cred1","envText":"TOKEN=CREDENTIAL_CANARY","files":[]}',
           )
         if (request.url === '/api/daemon/provider/materialize')
-          return response.end('{"provider_id":"p1","env":{"MODEL_TOKEN":"PROVIDER_CANARY"}}')
-        if (request.url === '/api/daemon/session/task-events-catch-up') {
-          const body = JSON.parse(raw) as { after_event_id: number }
+          return response.end('{"providerId":"p1","env":{"MODEL_TOKEN":"PROVIDER_CANARY"}}')
+        if (request.url === '/api/daemon/session/taskEventsCatchUp') {
+          const body = JSON.parse(raw) as { afterEventId: number }
           return response.end(
             JSON.stringify(
-              body.after_event_id === 0
+              body.afterEventId === 0
                 ? {
-                    events: [
+                    items: [
                       {
                         id: 1,
-                        task_id: 't1',
-                        author_id: 'boss',
-                        author_type: 'human',
-                        author_task_id: null,
-                        created_at: 1,
+                        taskId: 't1',
+                        authorId: 'boss',
+                        authorType: 'human',
+                        authorTaskId: null,
+                        createdAt: 1,
                         type: 'comment',
                         content: '[walking](attachment://20260813/walking.txt)',
                       },
                     ],
-                    read_through_event_id: 1,
-                    has_more: false,
+                    readThroughEventId: 1,
+                    hasMore: false,
                   }
                 : {
-                    events: [],
-                    read_through_event_id: body.after_event_id,
-                    has_more: false,
+                    items: [],
+                    readThroughEventId: body.afterEventId,
+                    hasMore: false,
                   },
             ),
           )
         }
-        if (request.url === '/api/daemon/session/status-changed') {
-          const { session_id } = JSON.parse(raw) as { session_id: string }
+        if (request.url === '/api/daemon/session/statusChanged') {
+          const { sessionId } = JSON.parse(raw) as { sessionId: string }
           notifications += 1
           const status = await post(daemonPort, 'daemon.session.status', {
-            session_ids: [session_id],
+            sessionIds: [sessionId],
           })
-          const snapshot = (status.body as { sessions: Array<{ last_status: string }> }).sessions[0]
-          observed.push(snapshot.last_status)
+          const snapshot = (status.body as { sessions: Array<{ lastStatus: string }> }).sessions[0]
+          observed.push(snapshot.lastStatus)
           return response.end(
             JSON.stringify({
               status: 'acknowledged',
-              session_id,
-              observed_status: snapshot.last_status,
+              sessionId,
+              observedStatus: snapshot.lastStatus,
             }),
           )
         }
@@ -265,9 +265,8 @@ describe('successful production Daemon Session composition', () => {
     const configPath = join(dir, 'computer.json')
     const { writeComputerConfigAtomic } = await import('../../src/computer/config')
     await writeComputerConfigAtomic(configPath, {
-      computer_id: 'c1',
-      server_url: `http://127.0.0.1:${address.port}`,
-      listen_port: 1,
+      computerId: 'c1',
+      serverUrl: `http://127.0.0.1:${address.port}`,
     })
     const { Daemon } = await import('../../src/daemon')
     const daemon = new Daemon({
@@ -277,11 +276,6 @@ describe('successful production Daemon Session composition', () => {
       onListenerReady: (port) => (daemonPort = port),
     })
     await daemon.start()
-    await writeComputerConfigAtomic(configPath, {
-      computer_id: 'c1',
-      server_url: `http://127.0.0.1:${address.port}`,
-      listen_port: daemonPort,
-    })
     try {
       await waitFor(() =>
         requests.some((request) => request.path === '/api/daemon/computer/register'),
@@ -289,24 +283,24 @@ describe('successful production Daemon Session composition', () => {
       expect(
         (
           await post(daemonPort, 'daemon.session.ensure', {
-            session_id: 's1',
-            task_id: 't1',
-            agent_id: 'a1',
+            sessionId: 's1',
+            taskId: 't1',
+            agentId: 'a1',
           })
         ).body,
-      ).toEqual({ status: 'accepted', last_status: 'preparing' })
+      ).toEqual({ status: 'accepted', lastStatus: 'preparing' })
       await waitFor(() => workerCalls.mock.calls.length === 1)
       await waitFor(
         async () =>
           (
             (
               await post(daemonPort, 'daemon.session.status', {
-                session_ids: ['s1'],
+                sessionIds: ['s1'],
               })
             ).body as {
-              sessions: Array<{ last_status: string }>
+              sessions: Array<{ lastStatus: string }>
             }
-          ).sessions[0].last_status === 'idle',
+          ).sessions[0].lastStatus === 'idle',
       )
       await waitFor(() => observed.includes('idle'))
       expect(workerCalls).toHaveBeenCalledOnce()
@@ -319,25 +313,25 @@ describe('successful production Daemon Session composition', () => {
         's1',
       )
       expect(checkpoint).toEqual({
-        session_id: 's1',
-        runtime_session_id: 'runtime-1',
-        last_consumed_event_id: 1,
+        sessionId: 's1',
+        runtimeSessionId: 'runtime-1',
+        lastConsumedEventId: 1,
       })
       const messages = await post(daemonPort, 'daemon.session.messages', {
-        session_id: 's1',
-        after_seq: 0,
+        sessionId: 's1',
+        afterSeq: 0,
         limit: 10,
       })
       expect(messages.status).toBe(200)
       const stream = await fetch(
-        `http://127.0.0.1:${daemonPort}/api/daemon/session/messages-stream`,
+        `http://127.0.0.1:${daemonPort}/api/daemon/session/messagesStream`,
         {
           method: 'POST',
           headers: {
             'content-type': 'application/json',
             accept: 'text/event-stream',
           },
-          body: JSON.stringify({ session_id: 's1', after_seq: 0 }),
+          body: JSON.stringify({ sessionId: 's1', afterSeq: 0 }),
           signal: AbortSignal.timeout(2_000),
         },
       )
@@ -355,7 +349,7 @@ describe('successful production Daemon Session composition', () => {
       expect(notifications).toBeGreaterThanOrEqual(2)
       expect(requests.map((request) => request.path)).toEqual(
         expect.arrayContaining([
-          '/api/daemon/execution-context/get',
+          '/api/daemon/executionContext/get',
           '/api/daemon/credential/materialize',
           '/api/daemon/provider/materialize',
         ]),
@@ -367,25 +361,25 @@ describe('successful production Daemon Session composition', () => {
         (
           (
             await post(daemonPort, 'daemon.session.status', {
-              session_ids: ['s1'],
+              sessionIds: ['s1'],
             })
           ).body as {
             sessions: object[]
           }
         ).sessions[0],
-      ).toMatchObject({ runtime_present: true, last_status: 'turn_running' })
+      ).toMatchObject({ runtimePresent: true, lastStatus: 'turn_running' })
       failWorker(new Error('WORKER_EXIT_CANARY'))
       await waitFor(
         async () =>
           (
             (
               await post(daemonPort, 'daemon.session.status', {
-                session_ids: ['s1'],
+                sessionIds: ['s1'],
               })
             ).body as {
-              sessions: Array<{ last_status: string }>
+              sessions: Array<{ lastStatus: string }>
             }
-          ).sessions[0].last_status === 'failed',
+          ).sessions[0].lastStatus === 'failed',
       )
       await waitFor(() => observed.includes('failed'))
       await waitFor(
@@ -393,14 +387,14 @@ describe('successful production Daemon Session composition', () => {
           (
             (
               await post(daemonPort, 'daemon.session.status', {
-                session_ids: ['s1'],
+                sessionIds: ['s1'],
               })
             ).body as {
-              sessions: Array<{ last_status: string }>
+              sessions: Array<{ lastStatus: string }>
             }
-          ).sessions[0].last_status === 'not_running',
+          ).sessions[0].lastStatus === 'not_running',
       )
-      const cleanup = await post(daemonPort, 'daemon.session.cleanup', { session_id: 's1' })
+      const cleanup = await post(daemonPort, 'daemon.session.cleanup', { sessionId: 's1' })
       expect(cleanup).toEqual({ status: 200, body: { status: 'cleaned' } })
       expect(existsSync(join(dir, 'data', 'session-event-cache', 's1'))).toBe(false)
       expect(existsSync(join(dir, 'data', 'session-materializations', 's1'))).toBe(false)
@@ -411,9 +405,9 @@ describe('successful production Daemon Session composition', () => {
           's1',
         ),
       ).toEqual({
-        session_id: 's1',
-        runtime_session_id: 'runtime-1',
-        last_consumed_event_id: 1,
+        sessionId: 's1',
+        runtimeSessionId: 'runtime-1',
+        lastConsumedEventId: 1,
       })
       expect(new Set(requests.map((request) => request.method))).toEqual(new Set(['POST']))
       expect(
@@ -422,24 +416,24 @@ describe('successful production Daemon Session composition', () => {
         {
           method: 'POST',
           path: '/api/daemon/computer/register',
-          body: { computer_id: 'c1', listen_port: daemonPort },
+          body: { computerId: 'c1', listenPort: daemonPort },
         },
       ])
       expect(
-        requests.find((request) => request.path === '/api/daemon/session/task-events-catch-up'),
+        requests.find((request) => request.path === '/api/daemon/session/taskEventsCatchUp'),
       ).toEqual({
         method: 'POST',
-        path: '/api/daemon/session/task-events-catch-up',
-        body: { session_id: 's1', after_event_id: 0, limit: 100 },
+        path: '/api/daemon/session/taskEventsCatchUp',
+        body: { sessionId: 's1', afterEventId: 0, limit: 100 },
       })
       const allowedServerPaths = new Set([
         '/api/daemon/computer/register',
-        '/api/daemon/execution-context/get',
+        '/api/daemon/executionContext/get',
         '/api/daemon/credential/materialize',
         '/api/daemon/provider/materialize',
-        '/api/daemon/session/task-events-catch-up',
+        '/api/daemon/session/taskEventsCatchUp',
         '/api/daemon/attachment/download',
-        '/api/daemon/session/status-changed',
+        '/api/daemon/session/statusChanged',
       ])
       expect(requests.filter((request) => !allowedServerPaths.has(request.path))).toEqual([])
     } finally {

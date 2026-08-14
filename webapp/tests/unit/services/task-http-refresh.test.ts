@@ -11,19 +11,19 @@ import { useTaskStore } from '@/services/task-store'
 const task = {
   id: 'task-1',
   num: 1,
-  repo_id: 'repo-1',
+  repoId: 'repo-1',
   title: 'Task',
   status: 'open' as const,
-  agent_ids: [],
-  paused_agent_ids: [],
-  executor_agent_id: null,
-  reviewer_agent_id: null,
-  workflow_stage: 'discussing' as const,
-  privileged_mode: false,
-  last_event_id: 12,
-  created_at: 1,
-  updated_at: 2,
-  closed_at: null,
+  agentIds: [],
+  pausedAgentIds: [],
+  executorAgentId: null,
+  reviewerAgentId: null,
+  workflowStage: 'discussing' as const,
+  privilegedMode: false,
+  lastEventId: 12,
+  createdAt: 1,
+  updatedAt: 2,
+  closedAt: null,
 }
 
 beforeEach(() => {
@@ -33,35 +33,35 @@ beforeEach(() => {
 })
 
 describe('Task HTTP snapshot cursor', () => {
-  it('continues after_event_id pages until the central projection waterline is reached', async () => {
+  it('continues afterEventId pages until the central projection waterline is reached', async () => {
     getEvents
       .mockResolvedValueOnce([
         {
           id: 10,
-          task_id: 'task-1',
+          taskId: 'task-1',
           type: 'comment',
-          author_id: 'boss',
-          author_type: 'human',
-          created_at: 10,
+          authorId: 'boss',
+          authorType: 'human',
+          createdAt: 10,
           content: 'a',
         },
       ])
       .mockResolvedValueOnce([
         {
           id: 12,
-          task_id: 'task-1',
+          taskId: 'task-1',
           type: 'comment',
-          author_id: 'boss',
-          author_type: 'human',
-          created_at: 12,
+          authorId: 'boss',
+          authorType: 'human',
+          createdAt: 12,
           content: 'b',
         },
       ])
 
     await useTaskStore.getState().loadTask('task-1')
 
-    expect(getEvents).toHaveBeenNthCalledWith(1, { task_id: 'task-1', after_event_id: 0 })
-    expect(getEvents).toHaveBeenNthCalledWith(2, { task_id: 'task-1', after_event_id: 10 })
+    expect(getEvents).toHaveBeenNthCalledWith(1, { taskId: 'task-1', afterEventId: 0 })
+    expect(getEvents).toHaveBeenNthCalledWith(2, { taskId: 'task-1', afterEventId: 10 })
     expect(useTaskStore.getState().eventLogs['task-1']?.map((event) => event.id)).toEqual([10, 12])
   })
 
@@ -69,11 +69,11 @@ describe('Task HTTP snapshot cursor', () => {
     getEvents.mockResolvedValueOnce([
       {
         id: 12,
-        task_id: 'task-1',
+        taskId: 'task-1',
         type: 'comment',
-        author_id: 'boss',
-        author_type: 'human',
-        created_at: 12,
+        authorId: 'boss',
+        authorType: 'human',
+        createdAt: 12,
         content: 'snapshot',
       },
     ])

@@ -11,11 +11,11 @@ it('keeps a legal and illegal standalone fixture for every Server to Daemon exec
     expect(fixture.validResponse).not.toEqual(fixture.invalidResponse)
   }
   expect(
-    DAEMON_CONTRACT_FIXTURES.filter((fixture) => fixture.method.startsWith('pull-request/')).map(
+    DAEMON_CONTRACT_FIXTURES.filter((fixture) => fixture.method.startsWith('pullRequest/')).map(
       (fixture) => fixture.validRequest,
     ),
   ).toEqual([
-    { session_id: 'session_a', url: 'https://github.com/a/b/pull/1' },
-    { session_id: 'session_a', url: 'https://github.com/a/b/pull/1' },
+    { sessionId: 'session_a', url: 'https://github.com/a/b/pull/1' },
+    { sessionId: 'session_a', url: 'https://github.com/a/b/pull/1' },
   ])
 })

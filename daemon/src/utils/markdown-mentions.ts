@@ -2,10 +2,10 @@
  * Markdown mention 提取 — 从 markdown 内容中提取 mention:// 协议链接
  *
  * 支持的 mention 格式（Markdown 链接）：
- * - Agent:       `[@agent_id](mention://agent/agent_id)`
- * - Task:        `[#task_id](mention://task/task_id)`
+ * - Agent:       `[@agentId](mention://agent/agentId)`
+ * - Task:        `[#taskId](mention://task/taskId)`
  * - Credential:  `[@名称](mention://credential/id)`
- * - Repo:        `[@repo_id](mention://repo/repo_id)`
+ * - Repo:        `[@repoId](mention://repo/repoId)`
  *
  * 使用 marked lexer 解析 markdown AST，用官方 walkTokens 遍历提取 link tokens。
  * 官方 walkTokens 覆盖所有容器结构（段落、列表、引用块、表格单元格等），
@@ -14,7 +14,7 @@
 import { lexer, walkTokens } from 'marked'
 
 export interface MentionedAgents {
-  agent_ids: string[]
+  agentIds: string[]
 }
 
 export type MentionKind = 'agent' | 'task' | 'credential' | 'repo'
@@ -30,10 +30,10 @@ export interface MentionedTasks {
 }
 
 export interface ExtractedMentions {
-  agent_ids: string[]
+  agentIds: string[]
   task_ids: string[]
-  credential_ids: string[]
-  repo_ids: string[]
+  credentialIds: string[]
+  repoIds: string[]
 }
 
 /**
@@ -47,10 +47,10 @@ export const EXCLUDED_MENTION_AGENT_IDS: ReadonlySet<string> = new Set(['boss'])
  * 从 markdown 内容中提取所有 mention:// 协议链接
  *
  * @param content — markdown 文本
- * @returns 提取到的 agent_ids 和 task_ids（已去重）
+ * @returns 提取到的 agentIds 和 task_ids（已去重）
  */
 export function extractMentions(content: string): ExtractedMentions {
-  if (!content) return { agent_ids: [], task_ids: [], credential_ids: [], repo_ids: [] }
+  if (!content) return { agentIds: [], task_ids: [], credentialIds: [], repoIds: [] }
 
   const agentIds = new Set<string>()
   const taskIds = new Set<string>()
@@ -65,10 +65,10 @@ export function extractMentions(content: string): ExtractedMentions {
   }
 
   return {
-    agent_ids: [...agentIds],
+    agentIds: [...agentIds],
     task_ids: [...taskIds],
-    credential_ids: [...credentialIds],
-    repo_ids: [...repoIds],
+    credentialIds: [...credentialIds],
+    repoIds: [...repoIds],
   }
 }
 
@@ -90,7 +90,7 @@ export function extractMentionLinks(content: string): MentionLink[] {
  * 自动排除 EXCLUDED_MENTION_AGENT_IDS 中的 ID（如 @boss 仅表示通知，不是分配）。
  */
 export function extractMentionedAgentIds(content: string): string[] {
-  return extractMentions(content).agent_ids.filter((id) => !EXCLUDED_MENTION_AGENT_IDS.has(id))
+  return extractMentions(content).agentIds.filter((id) => !EXCLUDED_MENTION_AGENT_IDS.has(id))
 }
 
 /**
@@ -104,14 +104,14 @@ export function extractMentionedTaskIds(content: string): string[] {
  * 仅提取 credential IDs（便捷方法）
  */
 export function extractMentionedCredentialIds(content: string): string[] {
-  return extractMentions(content).credential_ids
+  return extractMentions(content).credentialIds
 }
 
 /**
  * 仅提取 repo IDs（便捷方法）
  */
 export function extractMentionedRepoIds(content: string): string[] {
-  return extractMentions(content).repo_ids
+  return extractMentions(content).repoIds
 }
 
 /**

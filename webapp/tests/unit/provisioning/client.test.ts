@@ -345,8 +345,8 @@ describe('ProvisioningClient', () => {
     const admission = client.connectAndAdmit()
     await vi.waitFor(() => expect(write).toHaveBeenCalled())
     const response = encodeCanonicalCbor({
-      protocol_major: 1,
-      request_id: 1,
+      protocolMajor: 1,
+      requestId: 1,
       ok: true,
       result: { accepted: true, device: { hostname: 'fixture-host' } },
     })
@@ -660,8 +660,8 @@ describe('ProvisioningClient', () => {
 
     const login = client.request('auth.login', { username: 'ubuntu', password: 'secret' })
     const malformed = encodeCanonicalCbor({
-      protocol_major: 2,
-      request_id: 2,
+      protocolMajor: 2,
+      requestId: 2,
       ok: true,
       result: { authenticated: true },
     })
@@ -690,8 +690,8 @@ describe('ProvisioningClient', () => {
 
     const login = client.request('auth.login', { username: 'ubuntu', password: 'secret' })
     const malformed = encodeCanonicalCbor({
-      protocol_major: 1,
-      request_id: 2,
+      protocolMajor: 1,
+      requestId: 2,
       ok: false,
       error: { code: 'auth.failed' },
     })
@@ -736,8 +736,8 @@ function respond(
   result: Record<string, unknown>,
 ): void {
   const response = encodeCanonicalCbor({
-    protocol_major: 1,
-    request_id: requestId,
+    protocolMajor: 1,
+    requestId: requestId,
     ok: true,
     result,
   })
@@ -756,8 +756,8 @@ function respondEnvelope(
   fields: Record<string, unknown>,
 ): void {
   const response = encodeCanonicalCbor({
-    protocol_major: 1,
-    request_id: requestId,
+    protocolMajor: 1,
+    requestId: requestId,
     ok: true,
     ...fields,
   })

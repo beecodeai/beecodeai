@@ -7,17 +7,17 @@ describe('PullRequestModule.merge', () => {
     const pullRequest = new PullRequestModule({ post } as never)
 
     await pullRequest.merge({
-      task_id: 'repo_1',
-      session_id: 'session-1',
+      taskId: 'repo_1',
+      sessionId: 'session-1',
       url: 'https://github.com/acme/app/pull/12',
-      author_type: 'human',
+      authorType: 'human',
     })
 
-    expect(post).toHaveBeenCalledWith('pull-request/merge', {
-      task_id: 'repo_1',
-      session_id: 'session-1',
+    expect(post).toHaveBeenCalledWith('pullRequest/merge', {
+      taskId: 'repo_1',
+      sessionId: 'session-1',
       url: 'https://github.com/acme/app/pull/12',
-      author_type: 'human',
+      authorType: 'human',
     })
   })
 })

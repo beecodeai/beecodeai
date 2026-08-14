@@ -8,14 +8,14 @@ describe('Ubuntu BLE canonical CBOR fixture', () => {
   })
 
   it.each(fixture.cases)('re-encodes the canonical $method request byte-for-byte', (testCase) => {
-    const request = decodeCbor(fromHex(testCase.request_cbor_hex))
+    const request = decodeCbor(fromHex(testCase.requestCborHex))
 
-    expect(toHex(encodeCanonicalCbor(request))).toBe(testCase.request_cbor_hex)
+    expect(toHex(encodeCanonicalCbor(request))).toBe(testCase.requestCborHex)
   })
 
   it.each(fixture.cases)('decodes the canonical $method response', (testCase) => {
-    const response = decodeCbor(fromHex(testCase.response_cbor_hex))
-    expect(toHex(encodeCanonicalCbor(response as never))).toBe(testCase.response_cbor_hex)
+    const response = decodeCbor(fromHex(testCase.responseCborHex))
+    expect(toHex(encodeCanonicalCbor(response as never))).toBe(testCase.responseCborHex)
   })
 })
 

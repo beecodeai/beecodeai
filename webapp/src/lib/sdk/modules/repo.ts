@@ -20,7 +20,9 @@ export class RepoModule {
   }
 
   list(): Promise<RepoListResponse[]> {
-    return this.#http.post('repo/list')
+    return this.#http
+      .post('repo/list')
+      .then((response) => (response as { items: RepoListResponse[] }).items)
   }
 
   get(params: { id: string }): Promise<RepoResponse> {

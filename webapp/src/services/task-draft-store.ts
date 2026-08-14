@@ -2,7 +2,7 @@
  * Task Draft Store — Task 详情页输入框草稿的内存持久化
  *
  * 独立 Zustand store，支持多 Task 草稿。
- * 附件保存 Server canonical Attachment identity 与 content_ref；发送时不自造路径
+ * 附件保存 Server canonical Attachment identity 与 contentRef；发送时不自造路径
  * - type: 'image' | 'file'，区分图片和普通文件
  * - previewData: 图片为 base64 data URL（用于预览恢复），文件为空字符串
  * task 级别粒度：每个 task 独立维护自己的草稿。

@@ -9,7 +9,11 @@ import {
 
 export interface ComputerControlPlaneOptions {
   configPath: string
-  client?: (config: ComputerConfig, signal: AbortSignal) => Promise<RegisterResult>
+  client?: (
+    config: ComputerConfig,
+    listenPort: number,
+    signal: AbortSignal,
+  ) => Promise<RegisterResult>
   stopRuntimes: (
     reason: 'computer_deleted' | 'daemon_shutdown',
   ) => Promise<Array<{ id: string; message: string }>>
@@ -63,10 +67,8 @@ export class ComputerControlPlane {
 export interface PublicComputerConfiguration {
   generation: number
   valid: boolean
-  computer_id: string | null
-  server_url: string | null
-  listen_port: number | null
-  advertise_endpoint: string | null
+  computerId: string | null
+  serverUrl: string | null
   issues: string[]
 }
 export function projectComputerControlStatus(
@@ -78,19 +80,15 @@ export function projectComputerControlStatus(
       ? {
           generation: configuration.generation,
           valid: true,
-          computer_id: configuration.config.computer_id,
-          server_url: configuration.config.server_url,
-          listen_port: configuration.config.listen_port,
-          advertise_endpoint: configuration.config.advertise_endpoint ?? null,
+          computerId: configuration.config.computerId,
+          serverUrl: configuration.config.serverUrl,
           issues: [],
         }
       : {
           generation: configuration.generation,
           valid: false,
-          computer_id: null,
-          server_url: null,
-          listen_port: null,
-          advertise_endpoint: null,
+          computerId: null,
+          serverUrl: null,
           issues: [...configuration.issues],
         },
     register: structuredClone(register),

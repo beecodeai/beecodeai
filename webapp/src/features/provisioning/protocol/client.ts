@@ -157,8 +157,8 @@ export class ProvisioningClient {
     if (this.pending) return Promise.reject(new Error('control.busy'))
     const requestId = this.nextRequestId()
     const payload = encodeCanonicalCbor({
-      protocol_major: PROTOCOL_MAJOR,
-      request_id: requestId,
+      protocolMajor: PROTOCOL_MAJOR,
+      requestId: requestId,
       method,
       params,
     })
@@ -216,7 +216,7 @@ export class ProvisioningClient {
       const message = this.reassembler.push(frame)
       if (!message || this.retiredRequestIds.has(message.requestId)) return
       const response = asRecord(decodeCbor(message.payload))
-      if (response.protocol_major !== PROTOCOL_MAJOR || response.request_id !== message.requestId) {
+      if (response.protocolMajor !== PROTOCOL_MAJOR || response.requestId !== message.requestId) {
         this.rejectPending(new Error('protocol.invalid_frame'))
         void this.close()
         return

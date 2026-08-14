@@ -42,7 +42,7 @@ export const useUsageStore = create<UsageState>()((set, get) => ({
     try {
       const client = getClient()
       if (!client) throw new Error('未连接 Server')
-      const report = await client.usage.generate({ computer_id: computerId, days })
+      const report = await client.usage.generate({ computerId: computerId, days })
       if (get().computerId !== computerId) return
       set({ report, loading: false })
     } catch (error) {

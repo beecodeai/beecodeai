@@ -5,35 +5,35 @@ import { TaskRowSchema } from '../../src/schemas/wire-outbound/tasks'
 const task = {
   id: 'repo_1',
   num: 1,
-  repo_id: 'repo',
+  repoId: 'repo',
   title: 'roles',
   description: '',
   status: 'open' as const,
-  agent_ids: ['alpha'],
-  paused_agent_ids: [],
-  executor_agent_id: 'alpha',
-  reviewer_agent_id: 'alpha',
-  last_event_id: null,
-  created_at: 1,
-  updated_at: 1,
-  closed_at: null,
-  is_recurring: false,
-  recurrence_rule: null,
+  agentIds: ['alpha'],
+  pausedAgentIds: [],
+  executorAgentId: 'alpha',
+  reviewerAgentId: 'alpha',
+  lastEventId: null,
+  createdAt: 1,
+  updatedAt: 1,
+  closedAt: null,
+  isRecurring: false,
+  recurrenceRule: null,
   dtstart: null,
-  last_triggered_at: null,
-  recurring_agent_ids: [],
-  next_run_at: null,
-  workflow_stage: 'discussing' as const,
-  privileged_mode: false,
-  credential_ids: [],
-  referenced_repo_ids: [],
+  lastTriggeredAt: null,
+  recurringAgentIds: [],
+  nextRunAt: null,
+  workflowStage: 'discussing' as const,
+  privilegedMode: false,
+  credentialIds: [],
+  referencedRepoIds: [],
 }
 
 describe('TaskRowSchema roles', () => {
   it('returns both nullable current role snapshots', () => {
     expect(TaskRowSchema.parse(task)).toMatchObject({
-      executor_agent_id: 'alpha',
-      reviewer_agent_id: 'alpha',
+      executorAgentId: 'alpha',
+      reviewerAgentId: 'alpha',
     })
   })
 
@@ -41,19 +41,19 @@ describe('TaskRowSchema roles', () => {
     expect(
       TaskRowSchema.parse({
         ...task,
-        agent_ids: [],
-        executor_agent_id: undefined,
-        reviewer_agent_id: undefined,
+        agentIds: [],
+        executorAgentId: undefined,
+        reviewerAgentId: undefined,
       }),
-    ).toMatchObject({ executor_agent_id: null, reviewer_agent_id: null })
+    ).toMatchObject({ executorAgentId: null, reviewerAgentId: null })
     expect(
       TaskRowSchema.parse({
         ...task,
-        agent_ids: [],
-        executor_agent_id: null,
-        reviewer_agent_id: null,
+        agentIds: [],
+        executorAgentId: null,
+        reviewerAgentId: null,
       }),
-    ).toMatchObject({ executor_agent_id: null, reviewer_agent_id: null })
+    ).toMatchObject({ executorAgentId: null, reviewerAgentId: null })
   })
 })
 
@@ -62,12 +62,12 @@ describe('TaskUpdateAgentsParamsSchema roles', () => {
     expect(
       TaskUpdateAgentsParamsSchema.parse({
         id: 'repo_1',
-        changes: [{ action: 'assign_role', role: 'executor', to_agent_id: 'alpha' }],
-        author_id: 'boss',
-        author_type: 'human',
+        changes: [{ action: 'assign_role', role: 'executor', toAgentId: 'alpha' }],
+        authorId: 'boss',
+        authorType: 'human',
       }),
     ).toMatchObject({
-      changes: [{ action: 'assign_role', role: 'executor', to_agent_id: 'alpha' }],
+      changes: [{ action: 'assign_role', role: 'executor', toAgentId: 'alpha' }],
     })
   })
 })

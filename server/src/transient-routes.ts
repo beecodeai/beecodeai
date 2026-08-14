@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { runAgentSelfTest } from './agent-self-test.js'
 import {
   assertComputer,
   getRow,
@@ -9,6 +10,7 @@ import {
   strict,
 } from './business-shared.js'
 import { DaemonClientError } from './daemon-client.js'
+import { selfTestModelProvider } from './model-provider-self-test.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import {
   agentSelfTestResponse,
@@ -18,31 +20,31 @@ import {
   providerSelfTestResponse,
   resourceResponse,
   runtimeInfoResponse,
-  runtimeModelsResponse,
+  runtimeListModelsResponse,
   usageResponse,
 } from './transient-schemas.js'
 
 type Target = { endpoint: string; computerId: string }
 function computerTarget(ctx: Parameters<RpcHandler>[0], computerId: string): Target {
   const row = assertComputer(sql(ctx), computerId)
-  if (!row.daemon_endpoint)
-    throw new RpcError('ComputerOffline', 'Computer is offline', { computer_id: computerId })
-  return { endpoint: String(row.daemon_endpoint), computerId }
+  if (!row.daemonEndpoint)
+    throw new RpcError('ComputerOffline', 'Computer is offline', { computerId: computerId })
+  return { endpoint: String(row.daemonEndpoint), computerId }
 }
 function sessionTarget(ctx: Parameters<RpcHandler>[0], sessionId: string): Target {
   const row = sql(ctx)
     .prepare(
-      `SELECT s.computer_id,c.daemon_endpoint,c.deleted_at FROM sessions s JOIN computers c ON c.id=s.computer_id WHERE s.id=?`,
+      `SELECT s.computerId,c.daemonEndpoint,c.deletedAt FROM sessions s JOIN computers c ON c.id=s.computerId WHERE s.id=?`,
     )
     .get(sessionId) as
-    | { computer_id: string; daemon_endpoint: string | null; deleted_at: number | null }
+    | { computerId: string; daemonEndpoint: string | null; deletedAt: number | null }
     | undefined
-  if (!row) throw new RpcError('SessionNotFound', 'Session not found', { session_id: sessionId })
-  if (row.deleted_at !== null)
-    throw new RpcError('ComputerDeleted', 'Computer is deleted', { computer_id: row.computer_id })
-  if (!row.daemon_endpoint)
-    throw new RpcError('ComputerOffline', 'Computer is offline', { computer_id: row.computer_id })
-  return { endpoint: row.daemon_endpoint, computerId: row.computer_id }
+  if (!row) throw new RpcError('SessionNotFound', 'Session not found', { sessionId: sessionId })
+  if (row.deletedAt !== null)
+    throw new RpcError('ComputerDeleted', 'Computer is deleted', { computerId: row.computerId })
+  if (!row.daemonEndpoint)
+    throw new RpcError('ComputerOffline', 'Computer is offline', { computerId: row.computerId })
+  return { endpoint: row.daemonEndpoint, computerId: row.computerId }
 }
 async function call<T>(
   ctx: Parameters<RpcHandler>[0],
@@ -85,104 +87,83 @@ async function call<T>(
   }
 }
 const computerStatus: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ computer_id: z.string().min(1) }), raw)
-  const target = computerTarget(ctx, p.computer_id)
+  const p = parse(strict({ computerId: z.string().min(1) }), raw)
+  const target = computerTarget(ctx, p.computerId)
   return call(
     ctx,
     target,
     'computer/health',
-    { computer_id: p.computer_id },
-    z.object({ ok: z.literal(true), computer_id: z.literal(p.computer_id) }).strict(),
+    { computerId: p.computerId },
+    z.object({ ok: z.literal(true), computerId: z.literal(p.computerId) }).strict(),
   )
 }
 const computerResource: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ computer_id: z.string().min(1) }), raw)
-  return call(
-    ctx,
-    computerTarget(ctx, p.computer_id),
-    'runtime/resource',
-    { computer_id: p.computer_id },
-    resourceResponse,
-  )
+  const p = parse(strict({ computerId: z.string().min(1) }), raw)
+  return call(ctx, computerTarget(ctx, p.computerId), 'runtime/resource', {}, resourceResponse)
 }
 const computerRuntimeInfo: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ computer_id: z.string().min(1) }), raw)
+  const p = parse(strict({ computerId: z.string().min(1) }), raw)
   return call(
     ctx,
-    computerTarget(ctx, p.computer_id),
-    'runtime/runtime-info',
-    { computer_id: p.computer_id },
+    computerTarget(ctx, p.computerId),
+    'runtime/runtimeInfo',
+    {},
     runtimeInfoResponse,
   )
 }
 function sessionRoute(action: string, schema: z.ZodType): RpcHandler {
   return async (ctx, raw) => {
-    const p = parse(strict({ session_id: z.string().min(1) }), raw)
-    return call(ctx, sessionTarget(ctx, p.session_id), action, { session_id: p.session_id }, schema)
+    const p = parse(strict({ sessionId: z.string().min(1) }), raw)
+    return call(ctx, sessionTarget(ctx, p.sessionId), action, { sessionId: p.sessionId }, schema)
   }
 }
-const runtimeModels: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ computer_id: z.string().min(1) }), raw)
+const runtimeListModels: RpcHandler = async (ctx, raw) => {
+  const p = parse(strict({ computerId: z.string().min(1), runtimeType: z.string().min(1) }), raw)
   return call(
     ctx,
-    computerTarget(ctx, p.computer_id),
+    computerTarget(ctx, p.computerId),
     'runtime/models',
-    { computer_id: p.computer_id },
-    runtimeModelsResponse,
+    { runtimeType: p.runtimeType },
+    runtimeListModelsResponse,
   )
 }
 const usage: RpcHandler = async (ctx, raw) => {
   const p = parse(
     strict({
-      computer_id: z.string().min(1),
+      computerId: z.string().min(1),
       days: z.union([z.literal(7), z.literal(14), z.literal(30)]),
     }),
     raw,
   )
   return call(
     ctx,
-    computerTarget(ctx, p.computer_id),
+    computerTarget(ctx, p.computerId),
     'runtime/usage',
     { days: p.days },
     usageResponse,
   )
 }
-const providerSelfTest: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ provider_id: z.string().min(1), computer_id: z.string().min(1) }), raw)
-  if (!getRow(sql(ctx), 'model_providers', p.provider_id))
-    objectNotFound('model_provider', p.provider_id)
-  return call(
-    ctx,
-    computerTarget(ctx, p.computer_id),
-    'runtime/provider-self-test',
-    { provider_id: p.provider_id },
-    providerSelfTestResponse,
-  )
+const providerSelfTest: RpcHandler = async (_ctx, raw) => {
+  const p = parse(z.object({ env: z.record(z.string(), z.string()) }), raw)
+  return providerSelfTestResponse.parse(await selfTestModelProvider(p.env))
 }
 const agentSelfTest: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ agent_id: z.string().min(1) }), raw)
-  const agent = getRow(sql(ctx), 'agents', p.agent_id)
-  if (!agent) objectNotFound('agent', p.agent_id)
-  return call(
-    ctx,
-    computerTarget(ctx, String(agent.computer_id)),
-    'runtime/agent-self-test',
-    { agent_id: p.agent_id },
-    agentSelfTestResponse,
-  )
+  const p = parse(strict({ agentId: z.string().min(1) }), raw)
+  if (!getRow(sql(ctx), 'agents', p.agentId)) objectNotFound('agent', p.agentId)
+  return agentSelfTestResponse.parse(await runAgentSelfTest(ctx, p.agentId))
 }
 export function registerTransientRoutes(register: Register) {
   for (const [method, handler] of Object.entries({
     'computer/status': computerStatus,
     'computer/resource': computerResource,
-    'computer/runtime-info': computerRuntimeInfo,
+    'computer/runtimeInfo': computerRuntimeInfo,
     'session/interrupt': sessionRoute('session/interrupt', interruptResponse),
-    'session/git-status': sessionRoute('session/git-status', gitStatusResponse),
-    'session/context-usage': sessionRoute('session/context-usage', contextUsageResponse),
-    'runtime/models': runtimeModels,
+    'session/gitStatus': sessionRoute('session/gitStatus', gitStatusResponse),
+    'session/contextUsage': sessionRoute('session/contextUsage', contextUsageResponse),
+    'runtime/listModels': runtimeListModels,
     'usage/generate': usage,
-    'provider/self-test': providerSelfTest,
-    'agent/self-test': agentSelfTest,
+    'modelProvider/selfTest': providerSelfTest,
+    'agent/selfTest': agentSelfTest,
   }))
     register(method, handler)
 }

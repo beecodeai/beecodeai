@@ -10,9 +10,9 @@ describe('pull request link resolution', () => {
       {
         platform: 'github',
         host: 'github.com',
-        repository_path: 'acme/mobile',
+        repositoryPath: 'acme/mobile',
         number: 128,
-        canonical_url: 'https://github.com/acme/mobile/pull/128',
+        canonicalUrl: 'https://github.com/acme/mobile/pull/128',
       },
     )
   })
@@ -23,9 +23,9 @@ describe('pull request link resolution', () => {
     ).toEqual({
       platform: 'gitlab',
       host: 'gitlab.example.test',
-      repository_path: 'group/subgroup/api',
+      repositoryPath: 'group/subgroup/api',
       number: 42,
-      canonical_url: 'https://gitlab.example.test/group/subgroup/api/-/merge_requests/42',
+      canonicalUrl: 'https://gitlab.example.test/group/subgroup/api/-/merge_requests/42',
     })
   })
 
@@ -35,9 +35,9 @@ describe('pull request link resolution', () => {
     ).toEqual({
       platform: 'gitee',
       host: 'gitee.com',
-      repository_path: 'beecodeai/example-web',
+      repositoryPath: 'beecodeai/example-web',
       number: 17,
-      canonical_url: 'https://gitee.com/beecodeai/example-web/pulls/17',
+      canonicalUrl: 'https://gitee.com/beecodeai/example-web/pulls/17',
     })
   })
 
@@ -58,26 +58,26 @@ https://github.com/acme/mobile/pull/129
     ).toEqual([
       {
         href: 'https://github.com/acme/mobile/pull/128?tab=checks',
-        canonical_url: 'https://github.com/acme/mobile/pull/128',
+        canonicalUrl: 'https://github.com/acme/mobile/pull/128',
         platform: 'github',
         host: 'github.com',
-        repository_path: 'acme/mobile',
+        repositoryPath: 'acme/mobile',
         number: 128,
       },
       {
         href: 'https://gitlab.example.test/group/api/-/merge_requests/42',
-        canonical_url: 'https://gitlab.example.test/group/api/-/merge_requests/42',
+        canonicalUrl: 'https://gitlab.example.test/group/api/-/merge_requests/42',
         platform: 'gitlab',
         host: 'gitlab.example.test',
-        repository_path: 'group/api',
+        repositoryPath: 'group/api',
         number: 42,
       },
       {
         href: 'https://gitee.com/beecodeai/example-web/pulls/17',
-        canonical_url: 'https://gitee.com/beecodeai/example-web/pulls/17',
+        canonicalUrl: 'https://gitee.com/beecodeai/example-web/pulls/17',
         platform: 'gitee',
         host: 'gitee.com',
-        repository_path: 'beecodeai/example-web',
+        repositoryPath: 'beecodeai/example-web',
         number: 17,
       },
     ])

@@ -48,7 +48,7 @@ export class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
       await this.dependencies.command(binary, [
         'pr',
         'view',
-        ref.canonical_url,
+        ref.canonicalUrl,
         '--json',
         VIEW_FIELDS,
       ]),
@@ -66,7 +66,7 @@ export class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
       const comparison = parseCommandJson(
         await this.dependencies.command(binary, [
           'api',
-          `repos/${ref.repository_path}/compare/${base}...${head}`,
+          `repos/${ref.repositoryPath}/compare/${base}...${head}`,
         ]),
       )
       behind = nonNegativeInteger(comparison.behind_by)
@@ -78,13 +78,13 @@ export class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
       title,
       state,
       author: objectString(github.author, 'login'),
-      is_draft: isDraft,
+      isDraft: isDraft,
       head: { label: head, sha: headSha },
       base: { label: base },
-      updated_at: updatedAt,
+      updatedAt: updatedAt,
       mergeable: decision.mergeable,
-      merge_state: decision.mergeState,
-      merge_conditions: githubMergeConditions({
+      mergeState: decision.mergeState,
+      mergeConditions: githubMergeConditions({
         github,
         state,
         isDraft,
@@ -101,7 +101,7 @@ export class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
     return this.dependencies.command(this.requireBinary(), [
       'pr',
       'merge',
-      ref.canonical_url,
+      ref.canonicalUrl,
       '--merge',
     ])
   }

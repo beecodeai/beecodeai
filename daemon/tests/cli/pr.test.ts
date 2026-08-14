@@ -39,7 +39,7 @@ describe('pr CLI', () => {
 
     await run(['view', '--url', 'https://github.com/acme/app/pull/12'])
 
-    expect(serverApiCall).toHaveBeenCalledWith('pull-request/view', {
+    expect(serverApiCall).toHaveBeenCalledWith('pullRequest/view', {
       url: 'https://github.com/acme/app/pull/12',
     })
     expect(output).toHaveBeenCalledWith({ title: 'PR' }, expect.any(Function))
@@ -50,12 +50,12 @@ describe('pr CLI', () => {
 
     await run(['merge', '--url', 'https://github.com/acme/app/pull/12'])
 
-    expect(serverApiCall).toHaveBeenCalledWith('pull-request/merge', {
-      task_id: 'repo_390',
+    expect(serverApiCall).toHaveBeenCalledWith('pullRequest/merge', {
+      taskId: 'repo_390',
       url: 'https://github.com/acme/app/pull/12',
-      author_id: 'example',
-      author_type: 'agent',
-      author_task_id: 'repo_390',
+      authorId: 'example',
+      authorType: 'agent',
+      authorTaskId: 'repo_390',
     })
     expect(process.exitCode).toBeUndefined()
   })

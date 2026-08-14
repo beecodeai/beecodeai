@@ -16,24 +16,20 @@ const BEECODEAI_DIR = getBeecodeaiDir()
 export interface SetComputerConfigInput {
   computerId: string
   serverUrl: string
-  listenPort: number
-  advertiseEndpoint?: string
 }
 
 function computerConfigPath(): string {
-  return join(getBeecodeaiDir(), 'computer.json')
+  return join(getBeecodeaiDir(), 'daemon-config.json')
 }
 
 export function getComputerConfigData() {
   return readComputerConfig(computerConfigPath())
 }
 
-export function setComputerConfig(input: SetComputerConfigInput): Promise<void> {
-  return writeComputerConfigAtomic(computerConfigPath(), {
-    computer_id: input.computerId,
-    server_url: input.serverUrl,
-    listen_port: input.listenPort,
-    ...(input.advertiseEndpoint ? { advertise_endpoint: input.advertiseEndpoint } : {}),
+export async function setComputerConfig(input: SetComputerConfigInput): Promise<void> {
+  await writeComputerConfigAtomic(computerConfigPath(), {
+    computerId: input.computerId,
+    serverUrl: input.serverUrl,
   })
 }
 
@@ -86,26 +82,15 @@ export function registerConfigCommands(program: Command): void {
     .description('原子写入 Computer 身份与 Server 连接配置')
     .requiredOption('--computer-id <id>')
     .requiredOption('--server-url <url>')
-    .requiredOption('--listen-port <port>')
-    .option('--advertise-endpoint <url>')
-    .action(
-      async (opts: {
-        computerId: string
-        serverUrl: string
-        listenPort: string
-        advertiseEndpoint?: string
-      }) => {
-        await setComputerConfig({
-          computerId: opts.computerId,
-          serverUrl: opts.serverUrl,
-          listenPort: Number(opts.listenPort),
-          ...(opts.advertiseEndpoint ? { advertiseEndpoint: opts.advertiseEndpoint } : {}),
-        })
-        output({ ok: true, path: computerConfigPath() }, () =>
-          console.log(`Computer 配置已写入: ${computerConfigPath()}`),
-        )
-      },
-    )
+    .action(async (opts: { computerId: string; serverUrl: string }) => {
+      await setComputerConfig({
+        computerId: opts.computerId,
+        serverUrl: opts.serverUrl,
+      })
+      output({ ok: true, path: computerConfigPath() }, () =>
+        console.log(`Computer 配置已写入: ${computerConfigPath()}`),
+      )
+    })
 
   config
     .command('get')

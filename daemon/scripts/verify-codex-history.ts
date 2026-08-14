@@ -28,7 +28,9 @@ let hasError = false
 for (const m of result.messages) {
   const mm = m as { type: string; subtype?: string; is_error?: boolean; result?: string }
   if (mm.type === 'result' && (mm.is_error || mm.subtype !== 'success')) hasError = true
-  console.log(`  ${mm.type} ${mm.subtype ?? ''} is_error=${mm.is_error ?? ''} :: ${(mm.result ?? '').slice(0, 150)}`)
+  console.log(
+    `  ${mm.type} ${mm.subtype ?? ''} is_error=${mm.is_error ?? ''} :: ${(mm.result ?? '').slice(0, 150)}`,
+  )
 }
 console.log(
   hasError

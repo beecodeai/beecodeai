@@ -21,7 +21,7 @@ export interface RuntimeListModelsResponse {
   /** 登录账号信息 */
   account: { email?: string; organization?: string } | null
   /** 可用模型列表，第一项为默认模型（value=""） */
-  models: RuntimeModelInfo[]
+  items: RuntimeModelInfo[]
   /** 空态提示文案（supported=false / 未登录 / 获取失败时由后端填充） */
   emptyMessage: string
 }

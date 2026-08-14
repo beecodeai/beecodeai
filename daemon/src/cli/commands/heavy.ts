@@ -41,7 +41,7 @@ export function registerHeavyCommands(program: Command): void {
           if (workloads.length === 0) console.log('(无 heavy workload)')
           for (const workload of workloads) {
             console.log(
-              `* ${workload.name} — ${workload.alive ? `PID count ${workload.pids_current}` : '已停止'}, 内存 ${formatMemBytes(workload.memory.current_bytes)}`,
+              `* ${workload.name} — ${workload.alive ? `PID count ${workload.pidsCurrent}` : '已停止'}, 内存 ${formatMemBytes(workload.memory.currentBytes)}`,
             )
           }
         })
@@ -62,6 +62,6 @@ export function registerHeavyCommands(program: Command): void {
 interface HeavyWorkload {
   name: string
   alive: boolean
-  pids_current: number
-  memory: { current_bytes: number }
+  pidsCurrent: number
+  memory: { currentBytes: number }
 }

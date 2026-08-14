@@ -17,6 +17,7 @@ vi.mock('../../../src/runtime/claude/path.js', () => ({
   findClaudeCodePath: vi.fn().mockResolvedValue(undefined),
 }))
 
+import { CLAUDE_API_KEY_HELPER_ENV } from '../../../src/runtime/claude/options'
 import { createClaudeWorkerSession } from '../../../src/runtime/claude/worker-adapter'
 import { RuntimeWorkerResumeInvalidError } from '../../../src/runtime/worker/worker-protocol'
 
@@ -87,10 +88,13 @@ describe('createClaudeWorkerSession', () => {
     resolveInitialization()
     const session = await creating
 
-    expect(session.runtimeSessionId).toBe('daemon-session')
+    expect(session.runtimeSessionId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+    )
+    expect(session.runtimeSessionId).not.toBe('daemon-session')
     expect(mocks.capturedOptions).toMatchObject({
       cwd: '/workspace/a',
-      sessionId: 'daemon-session',
+      sessionId: session.runtimeSessionId,
       permissionMode: 'bypassPermissions',
       allowDangerouslySkipPermissions: true,
       systemPrompt: {
@@ -106,13 +110,17 @@ describe('createClaudeWorkerSession', () => {
     })
     expect(mocks.capturedOptions?.env?.PATH).toContain('/session/bin:/usr/bin')
     expect(mocks.capturedOptions?.env).not.toHaveProperty('ANTHROPIC_AUTH_TOKEN')
+    expect(mocks.capturedOptions?.env?.[CLAUDE_API_KEY_HELPER_ENV]).toBe('session-token-a')
     expect(mocks.capturedOptions?.env).not.toHaveProperty('CLAUDE_CODE_OAUTH_TOKEN')
     expect((mocks.capturedOptions?.settings as { env: Record<string, string> }).env).toMatchObject({
       ANTHROPIC_BASE_URL: 'https://provider-a.test',
-      ANTHROPIC_AUTH_TOKEN: 'session-token-a',
+      ANTHROPIC_AUTH_TOKEN: '',
       ANTHROPIC_MODEL: 'claude-a',
     })
-    expect(mocks.capturedOptions?.spawnClaudeCodeProcess).toBeUndefined()
+    expect(mocks.capturedOptions?.settings).toMatchObject({
+      apiKeyHelper: expect.stringMatching(/claude-api-key-helper\.mjs'$/),
+    })
+    expect(mocks.capturedOptions?.spawnClaudeCodeProcess).toBeTypeOf('function')
   })
 
   it('wires the image-read guard into the Worker Query hooks', async () => {
@@ -131,7 +139,7 @@ describe('createClaudeWorkerSession', () => {
     const result = await matcher!.hooks[0](
       {
         hook_event_name: 'PreToolUse',
-        session_id: 'daemon-session',
+        sessionId: 'daemon-session',
         transcript_path: '/tmp/transcript.jsonl',
         cwd: '/workspace/a',
         permission_mode: 'bypassPermissions',
@@ -215,6 +223,39 @@ describe('createClaudeWorkerSession', () => {
         }),
       ),
     ).rejects.toThrow('ANTHROPIC_AUTH_TOKEN is required for configured provider')
+    expect(mocks.query).not.toHaveBeenCalled()
+  })
+})
+
+describe('Claude provider protocol boundary', () => {
+  it('rejects OpenAI-only config before SDK query spawn', async () => {
+    const error = await createClaudeWorkerSession(
+      config({
+        providerEnv: {
+          OPENAI_BASE_URL: 'http://127.0.0.1:1/v1',
+          OPENAI_API_KEY: 'fixed-openai-canary',
+          OPENAI_MODEL: 'openai-model',
+        },
+      }),
+    ).catch((caught) => caught)
+    expect(error).toBeInstanceOf(Error)
+    expect((error as Error).message).toContain('does not support OpenAI-compatible')
+    expect(mocks.query).not.toHaveBeenCalled()
+  })
+
+  it('rejects mixed Anthropic and OpenAI config before SDK query spawn', async () => {
+    const error = await createClaudeWorkerSession(
+      config({
+        providerEnv: {
+          ANTHROPIC_BASE_URL: 'http://127.0.0.1:2',
+          ANTHROPIC_AUTH_TOKEN: 'fixed-anthropic-canary',
+          ANTHROPIC_MODEL: 'anthropic-model',
+          OPENAI_API_KEY: 'fixed-openai-canary',
+        },
+      }),
+    ).catch((caught) => caught)
+    expect(error).toBeInstanceOf(Error)
+    expect((error as Error).message).toContain('does not support OpenAI-compatible')
     expect(mocks.query).not.toHaveBeenCalled()
   })
 })

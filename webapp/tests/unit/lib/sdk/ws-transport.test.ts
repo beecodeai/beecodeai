@@ -577,7 +577,7 @@ describe('WsTransport — 消息分发', () => {
     const ev = {
       type: 'SDKMessage',
       sessionId: 's1',
-      seq: 0,
+      seq: 1,
       data: { x: 1 },
     } as unknown as StreamEvent
     ws.message({ type: 'session-event', event: ev })

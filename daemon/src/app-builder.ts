@@ -118,26 +118,26 @@ export function buildApp(deps: AppDeps): Hono {
     const body: Record<string, unknown> = {
       status: 'ok',
       version: pkg.version,
-      sdk_version: sdkVersion,
-      active_queries: registry.activeCount,
+      sdkVersion: sdkVersion,
+      activeQueries: registry.activeCount,
       env: getEnv(),
     }
     const computerControl = deps.getComputerControlStatus?.()
-    if (computerControl) body.computer_control = computerControl
+    if (computerControl) body.computerControl = computerControl
     const health = deps.getResourceMonitorHealth?.()
     if (health) {
-      body.resource_monitor = { psi: health }
+      body.resourceMonitor = { psi: health }
     }
     return c.json(body, 200, { 'X-Request-Id': requestId })
   })
 
-  app.post('/api/daemon/session/messages-stream', async (c) => {
+  app.post('/api/daemon/session/messagesStream', async (c) => {
     let opened: Awaited<ReturnType<SessionManager['openMessageStream']>>
     try {
       const raw = await parseHonoJsonBody(c.req.raw)
       opened = (await router.dispatch(
         makeHandlerCtx(registry, c.req.raw.headers.get('X-Request-Id') ?? randomUUID()),
-        'daemon/session/messages-stream',
+        'daemon/session/messagesStream',
         (raw ?? {}) as Record<string, unknown>,
       )) as Awaited<ReturnType<SessionManager['openMessageStream']>>
     } catch (error) {

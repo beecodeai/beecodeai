@@ -5,7 +5,9 @@ import type { RuntimeContextUsageResult } from '../runtime/interface'
 import type { SequencedEvent, SessionStreamBuffer } from '../session/buffer'
 import type { SessionMessageEvent } from '../session/message-event'
 import { sequencedEventToSessionMessageEvent } from '../session/message-event'
+import { ControlFactSchema } from '../session/message-projector'
 import { SessionMessageReader } from '../session/message-store/sqlite-store'
+import type { NormalizedSessionMessage } from '../session/message-store/types'
 import { normalizedSessionMessageToSequencedEvent } from '../session/normalized-message-event'
 import { ManagedRuntimeTerminatedError } from './managed-runtime-adapter'
 import { cleanupSessionAssets, type SessionCleanupAssets } from './session-cleanup'
@@ -26,13 +28,13 @@ export interface PreparedRuntime {
 }
 
 export interface EnsureSessionRequest {
-  session_id: string
-  task_id: string
-  agent_id: string
+  sessionId: string
+  taskId: string
+  agentId: string
 }
 
 export interface StopSessionRequest {
-  session_id: string
+  sessionId: string
   reason: string
 }
 
@@ -44,9 +46,9 @@ interface SessionEntry extends EnsureSessionRequest {
   abort: AbortController
   stoppingTerminal: 'ended' | 'failed' | null
   terminal: null | {
-    last_status: 'ended' | 'failed'
-    ended_at: number
-    ended_reason: string
+    lastStatus: 'ended' | 'failed'
+    endedAt: number
+    endedReason: string
   }
 }
 
@@ -119,22 +121,22 @@ export class SessionManager {
   async ensure(
     request: EnsureSessionRequest,
   ): Promise<
-    | { status: 'accepted'; last_status: 'preparing' }
-    | { status: 'already_exists'; last_status: 'idle' | 'turn_running' }
+    | { status: 'accepted'; lastStatus: 'preparing' }
+    | { status: 'already_exists'; lastStatus: 'idle' | 'turn_running' }
   > {
     if (!this.accepting) throw new RpcError('SessionUnavailable', 'Daemon Sessions are draining')
-    if (this.cleanupReservations.has(request.session_id))
-      throw new RpcError('SessionUnavailable', `Session ${request.session_id} is being cleaned`)
-    const existing = this.entries.get(request.session_id)
+    if (this.cleanupReservations.has(request.sessionId))
+      throw new RpcError('SessionUnavailable', `Session ${request.sessionId} is being cleaned`)
+    const existing = this.entries.get(request.sessionId)
     if (existing) {
       this.assertSameRelationship(existing, request)
-      if (existing.state === 'preparing') return { status: 'accepted', last_status: 'preparing' }
+      if (existing.state === 'preparing') return { status: 'accepted', lastStatus: 'preparing' }
       if (existing.state === 'active' && existing.runtime)
         return {
           status: 'already_exists',
-          last_status: existing.runtime.status(),
+          lastStatus: existing.runtime.status(),
         }
-      throw new RpcError('SessionUnavailable', `Session ${request.session_id} cannot be ensured`)
+      throw new RpcError('SessionUnavailable', `Session ${request.sessionId} cannot be ensured`)
     }
 
     const abort = new AbortController()
@@ -150,9 +152,9 @@ export class SessionManager {
     }
     const background = this.runPrepare(entry, abort.signal)
     entry.background = background
-    this.entries.set(request.session_id, entry)
-    this.onStatusChanged(request.session_id, 'preparing')
-    return { status: 'accepted', last_status: 'preparing' }
+    this.entries.set(request.sessionId, entry)
+    this.onStatusChanged(request.sessionId, 'preparing')
+    return { status: 'accepted', lastStatus: 'preparing' }
   }
 
   private acquireMessageUser(sessionId: string): () => void {
@@ -222,7 +224,7 @@ export class SessionManager {
     reason: 'close' | 'abandon',
   ): Promise<{ status: 'stopped' | 'already_stopped' }> {
     const operation = this.runInOperationLane(sessionId, () =>
-      this.stopDirect({ session_id: sessionId, reason }),
+      this.stopDirect({ sessionId: sessionId, reason }),
     )
     return this.withOutcomeDeadline(operation, `${reason} for Session ${sessionId}`)
   }
@@ -250,9 +252,9 @@ export class SessionManager {
       const entry = this.entries.get(sessionId)
       const relationship = entry
         ? {
-            session_id: entry.session_id,
-            task_id: entry.task_id,
-            agent_id: entry.agent_id,
+            sessionId: entry.sessionId,
+            taskId: entry.taskId,
+            agentId: entry.agentId,
           }
         : undefined
       return this.resolveWorkdir(sessionId, relationship)
@@ -267,9 +269,9 @@ export class SessionManager {
       const entry = this.entries.get(sessionId)
       const relationship = entry
         ? {
-            session_id: entry.session_id,
-            task_id: entry.task_id,
-            agent_id: entry.agent_id,
+            sessionId: entry.sessionId,
+            taskId: entry.taskId,
+            agentId: entry.agentId,
           }
         : undefined
       return this.resolveGitStatus(sessionId, relationship)
@@ -296,27 +298,27 @@ export class SessionManager {
     try {
       const targetRelationship = targetEntry
         ? {
-            session_id: targetEntry.session_id,
-            task_id: targetEntry.task_id,
-            agent_id: targetEntry.agent_id,
+            sessionId: targetEntry.sessionId,
+            taskId: targetEntry.taskId,
+            agentId: targetEntry.agentId,
           }
         : undefined
       const assets = await this.resolveCleanupAssets(sessionId, targetRelationship)
       for (const entry of this.entries.values()) {
-        if (entry.session_id === sessionId || entry.state === 'terminal') continue
+        if (entry.sessionId === sessionId || entry.state === 'terminal') continue
         const relationship = {
-          session_id: entry.session_id,
-          task_id: entry.task_id,
-          agent_id: entry.agent_id,
+          sessionId: entry.sessionId,
+          taskId: entry.taskId,
+          agentId: entry.agentId,
         }
-        const referenced = await this.resolveCleanupAssets(entry.session_id, relationship)
+        const referenced = await this.resolveCleanupAssets(entry.sessionId, relationship)
         if (
           assets.workdirDeletePath &&
           isPathWithin(assets.workdirDeletePath, referenced.workdirReferencePath)
         )
           throw new RpcError(
             'SessionUnavailable',
-            `Session workdir is still referenced by ${entry.session_id}`,
+            `Session workdir is still referenced by ${entry.sessionId}`,
           )
       }
       await this.cleanupAssets(assets)
@@ -327,29 +329,29 @@ export class SessionManager {
   }
 
   async messages(params: {
-    session_id: string
-    after_seq: number
-    before_seq?: number
+    sessionId: string
+    afterSeq: number
+    beforeSeq?: number
     limit: number
-  }): Promise<{ events: unknown[]; next_cursor: number; has_more: boolean }> {
-    const releaseMessageUser = this.acquireMessageUser(params.session_id)
+  }): Promise<{ events: unknown[]; nextCursor: number; hasMore: boolean }> {
+    const releaseMessageUser = this.acquireMessageUser(params.sessionId)
     try {
       if (!this.resolveMessageStorePath)
-        throw new RpcError('SessionNotFound', `Session ${params.session_id} is not available`)
-      const entry = this.entries.get(params.session_id)
+        throw new RpcError('SessionNotFound', `Session ${params.sessionId} is not available`)
+      const entry = this.entries.get(params.sessionId)
       const relationship = entry
         ? {
-            session_id: entry.session_id,
-            task_id: entry.task_id,
-            agent_id: entry.agent_id,
+            sessionId: entry.sessionId,
+            taskId: entry.taskId,
+            agentId: entry.agentId,
           }
         : undefined
-      const path = await this.resolveMessageStorePath(params.session_id, relationship)
+      const path = await this.resolveMessageStorePath(params.sessionId, relationship)
       if (!existsSync(path))
-        throw new RpcError('MessageStoreNotFound', `Message Store not found: ${params.session_id}`)
+        throw new RpcError('MessageStoreNotFound', `Message Store not found: ${params.sessionId}`)
       let reader: SessionMessageReader
       try {
-        reader = new SessionMessageReader(params.session_id, path, this.messageStoreBusyTimeoutMs)
+        reader = new SessionMessageReader(params.sessionId, path, this.messageStoreBusyTimeoutMs)
       } catch (error) {
         if (isSqliteLockError(error))
           throw new RpcError(
@@ -360,13 +362,13 @@ export class SessionManager {
       }
       try {
         const page = reader.listNormalizedRange({
-          afterSeq: params.after_seq,
-          beforeSeq: params.before_seq,
+          afterSeq: params.afterSeq,
+          beforeSeq: params.beforeSeq,
           limit: params.limit,
         })
         const events = page.messages.map((message) => {
           const event = sequencedEventToSessionMessageEvent(
-            normalizedSessionMessageToSequencedEvent(message),
+            normalizedSessionMessageToSequencedEvent(message as NormalizedSessionMessage),
           )
           if (!event)
             throw new Error(`normalized message ${message.seq} has no SessionMessageEvent`)
@@ -374,8 +376,8 @@ export class SessionManager {
         })
         return {
           events,
-          next_cursor: page.messages.at(-1)?.seq ?? params.after_seq,
-          has_more: page.hasMore,
+          nextCursor: page.messages.at(-1)?.seq ?? params.afterSeq,
+          hasMore: page.hasMore,
         }
       } catch (error) {
         if (error instanceof RpcError) throw error
@@ -393,38 +395,38 @@ export class SessionManager {
     }
   }
 
-  async openMessageStream(params: { session_id: string; after_seq: number }): Promise<{
+  async openMessageStream(params: { sessionId: string; afterSeq: number }): Promise<{
     events: AsyncIterable<SessionMessageEvent>
     close(): void
   }> {
-    const releaseMessageUser = this.acquireMessageUser(params.session_id)
+    const releaseMessageUser = this.acquireMessageUser(params.sessionId)
     if (!this.resolveMessageStorePath) {
       releaseMessageUser()
-      throw new RpcError('SessionNotFound', `Session ${params.session_id} is not available`)
+      throw new RpcError('SessionNotFound', `Session ${params.sessionId} is not available`)
     }
-    const entry = this.entries.get(params.session_id)
+    const entry = this.entries.get(params.sessionId)
     const relationship = entry
       ? {
-          session_id: entry.session_id,
-          task_id: entry.task_id,
-          agent_id: entry.agent_id,
+          sessionId: entry.sessionId,
+          taskId: entry.taskId,
+          agentId: entry.agentId,
         }
       : undefined
     let path: string
     try {
-      path = await this.resolveMessageStorePath(params.session_id, relationship)
+      path = await this.resolveMessageStorePath(params.sessionId, relationship)
     } catch (error) {
       releaseMessageUser()
       throw error
     }
     if (!existsSync(path)) {
       releaseMessageUser()
-      throw new RpcError('MessageStoreNotFound', `Message Store not found: ${params.session_id}`)
+      throw new RpcError('MessageStoreNotFound', `Message Store not found: ${params.sessionId}`)
     }
 
     let reader: SessionMessageReader
     try {
-      reader = new SessionMessageReader(params.session_id, path, this.messageStoreBusyTimeoutMs)
+      reader = new SessionMessageReader(params.sessionId, path, this.messageStoreBusyTimeoutMs)
     } catch (error) {
       releaseMessageUser()
       if (isSqliteLockError(error))
@@ -435,13 +437,13 @@ export class SessionManager {
       throw new RpcError('InternalError', `Failed to open Message Store: ${String(error)}`)
     }
 
-    const buffer = this.resolveLiveBuffer?.(params.session_id)
+    const buffer = this.resolveLiveBuffer?.(params.sessionId)
     const liveQueue: SequencedEvent[] = []
     const output: SessionMessageEvent[] = []
     const waiters: Array<(value: IteratorResult<SessionMessageEvent>) => void> = []
     let replaying = true
     let closed = false
-    let lastSentSeq = params.after_seq
+    let lastSentSeq = params.afterSeq
     const push = (event: SessionMessageEvent) => {
       if (closed || event.seq <= lastSentSeq) return
       lastSentSeq = event.seq
@@ -478,12 +480,22 @@ export class SessionManager {
 
     if (buffer && !buffer.completed) buffer.addListener(listener)
     try {
-      const replay = reader.listNormalizedAfter(params.after_seq)
+      const replay = reader.listAfter(params.afterSeq, reader.maxSeq())
       for (const message of replay) {
-        const event = sequencedEventToSessionMessageEvent(
-          normalizedSessionMessageToSequencedEvent(message),
-        )
-        if (!event) throw new Error(`normalized message ${message.seq} has no SessionMessageEvent`)
+        let sequenced: SequencedEvent | undefined
+        if (message.kind === 'normalized') {
+          sequenced = normalizedSessionMessageToSequencedEvent(message as NormalizedSessionMessage)
+        } else if (message.contentType === 'control_fact') {
+          sequenced = {
+            sessionId: message.sessionId,
+            seq: message.seq,
+            timestamp: message.createdAt,
+            event: { kind: 'control_fact', data: ControlFactSchema.parse(message.content) },
+          }
+        }
+        if (!sequenced) continue
+        const event = sequencedEventToSessionMessageEvent(sequenced)
+        if (!event) throw new Error(`message ${message.seq} has no SessionMessageEvent`)
         push(event)
       }
       liveQueue.sort((a, b) => a.seq - b.seq)
@@ -534,37 +546,37 @@ export class SessionManager {
     const entry = this.entries.get(sessionId)
     if (!entry) throw new RpcError('SessionNotFound', `Session ${sessionId} is not available`)
     return {
-      session_id: entry.session_id,
-      task_id: entry.task_id,
-      agent_id: entry.agent_id,
+      sessionId: entry.sessionId,
+      taskId: entry.taskId,
+      agentId: entry.agentId,
     }
   }
 
-  eventsAvailable(sessionId: string): { accepted: true } {
+  eventsAvailable(sessionId: string): { status: 'accepted' } {
     const entry = this.entries.get(sessionId)
     if (!entry || (entry.state !== 'preparing' && entry.state !== 'active'))
       throw new RpcError('SessionNotFound', `Session ${sessionId} is not available`)
     this.onEventsAvailable({
-      session_id: entry.session_id,
-      task_id: entry.task_id,
-      agent_id: entry.agent_id,
+      sessionId: entry.sessionId,
+      taskId: entry.taskId,
+      agentId: entry.agentId,
     })
-    return { accepted: true }
+    return { status: 'accepted' }
   }
 
   stop(request: StopSessionRequest): Promise<{ status: 'stopped' | 'already_stopped' }> {
-    return this.runInOperationLane(request.session_id, () => this.stopDirect(request))
+    return this.runInOperationLane(request.sessionId, () => this.stopDirect(request))
   }
 
   private stopDirect(
     request: StopSessionRequest,
   ): Promise<{ status: 'stopped' | 'already_stopped' }> {
-    const entry = this.entries.get(request.session_id)
+    const entry = this.entries.get(request.sessionId)
     if (!entry) return Promise.resolve({ status: 'already_stopped' })
     if (entry.state === 'terminal') return Promise.resolve({ status: 'already_stopped' })
     if (entry.stopPromise) return entry.stopPromise
     entry.state = 'stopping'
-    this.onSessionClosing(entry.session_id)
+    this.onSessionClosing(entry.sessionId)
     entry.abort.abort()
     const stopping = this.performStop(entry, request.reason)
     entry.stopPromise = stopping
@@ -583,15 +595,15 @@ export class SessionManager {
   observeRuntimeTerminal(sessionId: string, _reason: string, failed = false): void {
     const entry = this.entries.get(sessionId)
     if (!entry || entry.state === 'terminal' || entry.state === 'stopping') return
-    this.onSessionClosing(entry.session_id)
+    this.onSessionClosing(entry.sessionId)
     entry.runtime = null
     entry.state = 'terminal'
     entry.terminal = {
-      last_status: failed ? 'failed' : 'ended',
-      ended_at: this.now(),
-      ended_reason: failed ? 'runtime_failed' : 'runtime_ended',
+      lastStatus: failed ? 'failed' : 'ended',
+      endedAt: this.now(),
+      endedReason: failed ? 'runtime_failed' : 'runtime_ended',
     }
-    this.onStatusChanged(sessionId, entry.terminal.last_status)
+    this.onStatusChanged(sessionId, entry.terminal.lastStatus)
   }
 
   async failRuntime(sessionId: string): Promise<void> {
@@ -600,7 +612,7 @@ export class SessionManager {
     if (entry.state === 'stopping' && entry.stoppingTerminal !== 'failed') return
     entry.state = 'stopping'
     entry.stoppingTerminal = 'failed'
-    this.onSessionClosing(entry.session_id)
+    this.onSessionClosing(entry.sessionId)
     entry.abort.abort()
     await entry.background
     if (entry.runtime) await entry.runtime.close('runtime_failed')
@@ -609,11 +621,11 @@ export class SessionManager {
 
   status(sessionIds: string[]): {
     sessions: Array<{
-      session_id: string
-      runtime_present: boolean
-      last_status: PublicSessionStatus
-      ended_at?: number
-      ended_reason?: string
+      sessionId: string
+      runtimePresent: boolean
+      lastStatus: PublicSessionStatus
+      endedAt?: number
+      endedReason?: string
     }>
   } {
     return {
@@ -621,28 +633,28 @@ export class SessionManager {
         const entry = this.entries.get(sessionId)
         if (!entry)
           return {
-            session_id: sessionId,
-            runtime_present: false,
-            last_status: 'not_running',
+            sessionId: sessionId,
+            runtimePresent: false,
+            lastStatus: 'not_running',
           }
         if (entry.terminal)
           return {
-            session_id: sessionId,
-            runtime_present: false,
-            last_status: entry.terminal.last_status,
-            ended_at: entry.terminal.ended_at,
-            ended_reason: entry.terminal.ended_reason,
+            sessionId: sessionId,
+            runtimePresent: false,
+            lastStatus: entry.terminal.lastStatus,
+            endedAt: entry.terminal.endedAt,
+            endedReason: entry.terminal.endedReason,
           }
         if (entry.runtime)
           return {
-            session_id: sessionId,
-            runtime_present: true,
-            last_status: entry.runtime.status(),
+            sessionId: sessionId,
+            runtimePresent: true,
+            lastStatus: entry.runtime.status(),
           }
         return {
-          session_id: sessionId,
-          runtime_present: false,
-          last_status: 'preparing',
+          sessionId: sessionId,
+          runtimePresent: false,
+          lastStatus: 'preparing',
         }
       }),
     }
@@ -659,14 +671,14 @@ export class SessionManager {
   listRuntimeSessionIds(): string[] {
     return [...this.entries.values()]
       .filter((entry) => entry.state !== 'terminal')
-      .map((entry) => entry.session_id)
+      .map((entry) => entry.sessionId)
       .sort()
   }
 
   acknowledgeStatus(sessionId: string, observedStatus: PublicSessionStatus): void {
     const entry = this.entries.get(sessionId)
     if (!entry?.terminal) return
-    if (entry.terminal.last_status !== observedStatus)
+    if (entry.terminal.lastStatus !== observedStatus)
       throw new Error(`Status acknowledgement mismatch for session ${sessionId}`)
     this.entries.delete(sessionId)
   }
@@ -679,9 +691,9 @@ export class SessionManager {
     try {
       const runtime = await this.prepare(
         {
-          session_id: entry.session_id,
-          task_id: entry.task_id,
-          agent_id: entry.agent_id,
+          sessionId: entry.sessionId,
+          taskId: entry.taskId,
+          agentId: entry.agentId,
         },
         signal,
       )
@@ -691,21 +703,21 @@ export class SessionManager {
       }
       entry.runtime = runtime
       entry.state = 'active'
-      this.onStatusChanged(entry.session_id, runtime.status())
+      this.onStatusChanged(entry.sessionId, runtime.status())
       this.onEventsAvailable({
-        session_id: entry.session_id,
-        task_id: entry.task_id,
-        agent_id: entry.agent_id,
+        sessionId: entry.sessionId,
+        taskId: entry.taskId,
+        agentId: entry.agentId,
       })
     } catch {
       if (entry.state === 'stopping' && signal.aborted) return
       entry.state = 'terminal'
       entry.terminal = {
-        last_status: 'failed',
-        ended_at: this.now(),
-        ended_reason: 'prepare_failed',
+        lastStatus: 'failed',
+        endedAt: this.now(),
+        endedReason: 'prepare_failed',
       }
-      this.onStatusChanged(entry.session_id, 'failed')
+      this.onStatusChanged(entry.sessionId, 'failed')
     }
   }
 
@@ -736,18 +748,18 @@ export class SessionManager {
     entry.runtime = null
     entry.state = 'terminal'
     entry.terminal = {
-      last_status: status,
-      ended_at: this.now(),
-      ended_reason: reason,
+      lastStatus: status,
+      endedAt: this.now(),
+      endedReason: reason,
     }
-    this.onStatusChanged(entry.session_id, status)
+    this.onStatusChanged(entry.sessionId, status)
   }
 
   private assertSameRelationship(entry: SessionEntry, request: EnsureSessionRequest): void {
-    if (entry.task_id !== request.task_id || entry.agent_id !== request.agent_id)
+    if (entry.taskId !== request.taskId || entry.agentId !== request.agentId)
       throw new RpcError(
         'SessionUnavailable',
-        `Session ${request.session_id} relationship does not match`,
+        `Session ${request.sessionId} relationship does not match`,
       )
   }
 }

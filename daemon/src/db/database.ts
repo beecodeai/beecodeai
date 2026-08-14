@@ -9,11 +9,11 @@ import * as schema from './schema'
 
 export type DrizzleDb = ReturnType<typeof drizzle<typeof schema>>
 
-const CHECKPOINT_DDL = `CREATE TABLE session_checkpoints (
-  session_id TEXT PRIMARY KEY NOT NULL,
-  runtime_session_id TEXT,
-  last_consumed_event_id INTEGER DEFAULT 0 NOT NULL,
-  CONSTRAINT session_checkpoints_cursor_non_negative CHECK (last_consumed_event_id >= 0)
+const CHECKPOINT_DDL = `CREATE TABLE sessionCheckpoints (
+  sessionId TEXT PRIMARY KEY NOT NULL,
+  runtimeSessionId TEXT,
+  lastConsumedEventId INTEGER DEFAULT 0 NOT NULL,
+  CONSTRAINT sessionCheckpointsCursorNonNegative CHECK (lastConsumedEventId >= 0)
 )`
 const LEGACY_TABLES = [
   'agent_memories',
@@ -29,7 +29,8 @@ const LEGACY_TABLES = [
   'task_events',
   'tasks',
 ] as const
-const ALLOWED_TABLES = new Set(['__drizzle_migrations', 'session_checkpoints'])
+const LEGACY_SCHEMA_TABLES = [...LEGACY_TABLES, 'session_checkpoints'] as const
+const ALLOWED_TABLES = new Set(['__drizzle_migrations', 'sessionCheckpoints'])
 const BASELINE_HASH = createHash('sha256').update(CHECKPOINT_DDL).digest('hex')
 
 let db: DrizzleDb | null = null
@@ -104,7 +105,7 @@ function objectFingerprint(object: { type: string; name: string; sql?: string | 
 function assertLegacySchema(objects: ReturnType<typeof userObjects>): void {
   const actualLegacy = new Map(
     objects
-      .filter((object) => LEGACY_TABLES.includes(object.tbl_name as never))
+      .filter((object) => LEGACY_SCHEMA_TABLES.includes(object.tbl_name as never))
       .map((object) => [`${object.type}:${object.name}`, objectFingerprint(object)]),
   )
   const hasLegacy = actualLegacy.size > 0
@@ -133,7 +134,7 @@ function assertMigrationMetadata(
   const expected = [
     { name: 'id', type: 'INTEGER', notnull: 0, pk: 1 },
     { name: 'hash', type: 'TEXT', notnull: 1, pk: 0 },
-    { name: 'created_at', type: 'INTEGER', notnull: 1, pk: 0 },
+    { name: 'createdAt', type: 'INTEGER', notnull: 1, pk: 0 },
   ]
   if (
     columns.length !== expected.length ||
@@ -156,23 +157,23 @@ function assertCheckpointDefinition(
   objects: ReturnType<typeof userObjects>,
 ): void {
   const table = objects.find(
-    (object) => object.type === 'table' && object.name === 'session_checkpoints',
+    (object) => object.type === 'table' && object.name === 'sessionCheckpoints',
   )
   if (!table) return
-  const columns = tableColumns(sqlite, 'session_checkpoints')
+  const columns = tableColumns(sqlite, 'sessionCheckpoints')
   const expected = [
-    { name: 'session_id', type: 'TEXT', notnull: 1, dflt_value: null, pk: 1 },
-    { name: 'runtime_session_id', type: 'TEXT', notnull: 0, dflt_value: null, pk: 0 },
-    { name: 'last_consumed_event_id', type: 'INTEGER', notnull: 1, dflt_value: '0', pk: 0 },
+    { name: 'sessionId', type: 'TEXT', notnull: 1, dflt_value: null, pk: 1 },
+    { name: 'runtimeSessionId', type: 'TEXT', notnull: 0, dflt_value: null, pk: 0 },
+    { name: 'lastConsumedEventId', type: 'INTEGER', notnull: 1, dflt_value: '0', pk: 0 },
   ]
   const sql = normalizedSql(
     sqlite
-      .prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='session_checkpoints'")
+      .prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='sessionCheckpoints'")
       .pluck()
       .get() as string | null,
   )
   const hasCursorCheck =
-    /check\s*\(\s*(?:session_checkpoints\.)?last_consumed_event_id\s*>=\s*0\s*\)/.test(sql)
+    /check\s*\(\s*(?:sessioncheckpoints\.)?lastconsumedeventid\s*>=\s*0\s*\)/.test(sql)
   if (
     columns.length !== expected.length ||
     columns.some((column, index) => {
@@ -189,7 +190,7 @@ function assertCheckpointDefinition(
     !hasCursorCheck
   )
     throw new Error(
-      `Invalid session_checkpoints definition: ${JSON.stringify({ objects, columns, sql })}`,
+      `Invalid sessionCheckpoints definition: ${JSON.stringify({ objects, columns, sql })}`,
     )
 }
 
@@ -198,10 +199,11 @@ function initializeDatabase(sqlite: Database.Database): DrizzleDb {
   sqlite.transaction(() => {
     const objects = userObjects(sqlite)
     const unknown = objects.filter((object) => {
-      if (object.type === 'index' && LEGACY_TABLES.includes(object.tbl_name as never)) return false
+      if (object.type === 'index' && LEGACY_SCHEMA_TABLES.includes(object.tbl_name as never))
+        return false
       return (
         object.type !== 'table' ||
-        (!ALLOWED_TABLES.has(object.name) && !LEGACY_TABLES.includes(object.name as never))
+        (!ALLOWED_TABLES.has(object.name) && !LEGACY_SCHEMA_TABLES.includes(object.name as never))
       )
     })
     if (unknown.length > 0)
@@ -213,7 +215,7 @@ function initializeDatabase(sqlite: Database.Database): DrizzleDb {
     assertCheckpointDefinition(sqlite, objects)
     assertLegacySchema(objects)
 
-    const nonEmpty = LEGACY_TABLES.filter((table) => {
+    const nonEmpty = LEGACY_SCHEMA_TABLES.filter((table) => {
       if (!objects.some((object) => object.type === 'table' && object.name === table)) return false
       return sqlite.prepare(`SELECT EXISTS(SELECT 1 FROM "${table}" LIMIT 1)`).pluck().get() === 1
     })
@@ -222,18 +224,18 @@ function initializeDatabase(sqlite: Database.Database): DrizzleDb {
         `Legacy center tables contain data: ${JSON.stringify({ nonEmpty, inventory: objects })}`,
       )
 
-    for (const table of LEGACY_TABLES) sqlite.exec(`DROP TABLE IF EXISTS "${table}"`)
+    for (const table of LEGACY_SCHEMA_TABLES) sqlite.exec(`DROP TABLE IF EXISTS "${table}"`)
     sqlite.exec(`
       CREATE TABLE IF NOT EXISTS __drizzle_migrations (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         hash TEXT NOT NULL,
-        created_at INTEGER NOT NULL
+        createdAt INTEGER NOT NULL
       );
       ${CHECKPOINT_DDL.replace('CREATE TABLE ', 'CREATE TABLE IF NOT EXISTS ')};
       DELETE FROM __drizzle_migrations;
     `)
     sqlite
-      .prepare('INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)')
+      .prepare('INSERT INTO __drizzle_migrations (hash, createdAt) VALUES (?, ?)')
       .run(BASELINE_HASH, 1)
   })()
   return drizzle({ client: sqlite, schema })

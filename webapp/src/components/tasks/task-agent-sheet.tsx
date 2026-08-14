@@ -3,7 +3,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/ui/drawer.js'
 import type { TaskConfig, TaskRole } from '@/lib/schemas/task-events.js'
 import { cn } from '@/lib/utils.js'
-import { type AgentConfig, isExternalAgent } from '@/services/agent-store.js'
+import type { AgentConfig } from '@/services/agent-store.js'
 import { getComputerOwnedAgentLabel } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
 
@@ -109,10 +109,7 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
           {orderedAgents.map((agent) => {
             const isMember = members.has(agent.id)
-            const isExternal = isExternalAgent(agent)
-            const metadata = isExternal
-              ? '外部 Agent'
-              : [agent.providerId, agent.builtinModel].filter(Boolean).join(' · ')
+            const metadata = [agent.providerId, agent.builtinModel].filter(Boolean).join(' · ')
             const paused = task.pausedAgentIds.includes(agent.id)
             const executor = task.executorAgentId === agent.id
             const reviewer = task.reviewerAgentId === agent.id
@@ -160,7 +157,7 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
                     添加
                   </button>
                 )}
-                {isMember && !isExternal && (
+                {isMember && (
                   <>
                     <button
                       type="button"

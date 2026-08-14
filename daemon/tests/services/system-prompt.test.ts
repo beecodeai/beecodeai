@@ -2,8 +2,8 @@
  * services/system-prompt.ts — buildSystemPrompt 单元测试
  *
  * 验证系统提示构建逻辑：
- *  - Agent 身份信息注入（display_name、id、description）
- *  - Repo 信息注入（id、git_url、branch、description）
+ *  - Agent 身份信息注入（displayName、id、description）
+ *  - Repo 信息注入（id、gitUrl、branch、description）
  *  - description 为空时的格式处理
  *
  * 注意：Task 信息已通过 taskId 参数注入系统提示词。
@@ -17,10 +17,10 @@ describe('buildSystemPrompt', () => {
     const result = buildSystemPrompt({
       ...baseContext,
       agentMemory:
-        '<agent_memory>\n  <memory id="7" maintained_by="agent">\n    先跑测试\n  </memory>\n</agent_memory>',
+        '<agent_memory>\n  <memory id="7" maintainedBy="agent">\n    先跑测试\n  </memory>\n</agent_memory>',
     })
     expect(result).toContain('## Agent Memory')
-    expect(result).toContain('<memory id="7" maintained_by="agent">')
+    expect(result).toContain('<memory id="7" maintainedBy="agent">')
     expect(result).toContain('顺序仅用于稳定渲染，不表示优先级')
     expect(result).toContain('系统规则、当前任务指令和代码事实优先于 Memory')
     expect(result).toContain('beecodeai memory reinforce')
@@ -42,12 +42,12 @@ describe('buildSystemPrompt', () => {
   const baseContext = {
     agent: {
       id: 'test-agent',
-      display_name: 'Test Agent',
+      displayName: 'Test Agent',
       description: 'A test agent for unit testing',
     },
     repo: {
       id: 'myrepo',
-      git_url: 'git@github.com:user/myrepo.git',
+      gitUrl: 'git@github.com:user/myrepo.git',
       branch: 'main',
       description: 'My test repository',
     },
@@ -208,7 +208,7 @@ describe('buildSystemPrompt', () => {
   })
 
   describe('Agent 身份信息', () => {
-    it('包含 Agent display_name 和 id', () => {
+    it('包含 Agent displayName 和 id', () => {
       const result = buildSystemPrompt(baseContext)
       expect(result).toContain('Test Agent')
       expect(result).toContain('test-agent')
@@ -252,10 +252,10 @@ describe('buildSystemPrompt', () => {
       expect(result).toContain('My test repository')
     })
 
-    it('git_url 为空时显示 (未配置)', () => {
+    it('gitUrl 为空时显示 (未配置)', () => {
       const context = {
         ...baseContext,
-        repo: { ...baseContext.repo, git_url: null },
+        repo: { ...baseContext.repo, gitUrl: null },
       }
       const result = buildSystemPrompt(context)
       expect(result).toContain('(未配置)')
@@ -341,12 +341,12 @@ describe('buildSystemPrompt', () => {
 
     it('包含 Agent 引用格式', () => {
       const result = buildSystemPrompt(baseContext)
-      expect(result).toContain('[@agent_id](mention://agent/agent_id)')
+      expect(result).toContain('[@agentId](mention://agent/agentId)')
     })
 
     it('包含任务引用格式', () => {
       const result = buildSystemPrompt(baseContext)
-      expect(result).toContain('[#task_id](mention://task/task_id)')
+      expect(result).toContain('[#taskId](mention://task/taskId)')
     })
 
     it('包含 @ 指令说明', () => {
@@ -422,8 +422,8 @@ describe('buildSystemPrompt', () => {
       expect(result).toContain('推进到 reviewing 前')
       expect(result).toContain('质量自查')
       expect(result).toContain('beecodeai pr view --url <PR/MR URL>')
-      expect(result).toContain('merge_state=conflict/blocked')
-      expect(result).toContain('merge_state=checking/unknown')
+      expect(result).toContain('mergeState=conflict/blocked')
+      expect(result).toContain('mergeState=checking/unknown')
     })
 
     it('Stage gate：reviewer 宣布通过前把关', () => {
@@ -610,18 +610,18 @@ describe('buildSystemPrompt', () => {
     })
   })
 
-  describe('repo_type=test', () => {
+  describe('repoType=test', () => {
     it('显示系统自检代码库信息', () => {
       const result = buildSystemPrompt({
-        agent: { id: 't', display_name: 'T', description: '' },
+        agent: { id: 't', displayName: 'T', description: '' },
         repo: {
           id: '__system_test__',
-          repo_type: 'test',
-          git_url: null,
+          repoType: 'test',
+          gitUrl: null,
           branch: 'main',
           description: null,
           subdirectory: null,
-          local_path: null,
+          localPath: null,
         },
         taskId: 'sys-test',
       })

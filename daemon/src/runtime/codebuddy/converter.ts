@@ -52,7 +52,7 @@ function convertSystemMessage(msg: Raw): SDKMessage | null {
     return {
       type: 'system',
       subtype: 'init',
-      session_id: msg.session_id,
+      sessionId: msg.sessionId,
       model: msg.model,
       tools: msg.tools,
       mcp_servers: msg.mcp_servers,
@@ -135,7 +135,7 @@ function convertResultMessage(msg: Raw): SDKMessage {
 
 /**
  * ErrorMessage → result/error SDKMessage（对齐 session.error 语义）。
- * 保留 _requestId 和 session_id 用于问题排查。
+ * 保留 _requestId 和 sessionId 用于问题排查。
  */
 function convertErrorMessage(msg: Raw): SDKMessage | null {
   const errorStr = msg.error != null ? String(msg.error) : 'Unknown error'
@@ -145,6 +145,6 @@ function convertErrorMessage(msg: Raw): SDKMessage | null {
     result: errorStr,
     is_error: true,
     errors: [errorStr],
-    ...(msg.session_id != null ? { session_id: msg.session_id } : {}),
+    ...(msg.sessionId != null ? { sessionId: msg.sessionId } : {}),
   } as SDKMessage
 }

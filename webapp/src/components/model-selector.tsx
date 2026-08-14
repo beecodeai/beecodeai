@@ -102,7 +102,7 @@ export function ModelSelectField({
   // 根据当前值推导表单行展示文本
   const builtinDisplayName =
     value.type === 'builtin' && builtinModels
-      ? (builtinModels.models.find((m) => m.value === value.builtinModel)?.displayName ??
+      ? (builtinModels.items.find((m) => m.value === value.builtinModel)?.displayName ??
         value.builtinModel)
       : ''
   const providerModelName =
@@ -240,7 +240,7 @@ export function ModelSelectField({
                 })
               )
             ) : isBuiltinLoggedIn ? (
-              builtinModels!.models.map((m) => (
+              builtinModels!.items.map((m) => (
                 <OptionRow
                   key={m.value}
                   selected={value.type === 'builtin' && value.builtinModel === m.value}

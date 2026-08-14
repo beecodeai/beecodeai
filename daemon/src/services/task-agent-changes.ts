@@ -1,34 +1,34 @@
 export type TaskRole = 'executor' | 'reviewer'
 
 export type RequestedTaskAgentChange =
-  | { action: 'assign_agent'; agent_id: string }
-  | { action: 'pause_agent'; agent_id: string }
-  | { action: 'resume_agent'; agent_id: string }
-  | { action: 'remove_agent'; agent_id: string }
-  | { action: 'assign_role'; role: TaskRole; to_agent_id: string }
+  | { action: 'assign_agent'; agentId: string }
+  | { action: 'pause_agent'; agentId: string }
+  | { action: 'resume_agent'; agentId: string }
+  | { action: 'remove_agent'; agentId: string }
+  | { action: 'assign_role'; role: TaskRole; toAgentId: string }
 
 type RequestedMembershipChange = Exclude<
   RequestedTaskAgentChange,
-  { action: 'assign_role'; role: TaskRole; to_agent_id: string }
+  { action: 'assign_role'; role: TaskRole; toAgentId: string }
 >
 
 export type AppliedTaskAgentChange =
-  | { action: 'assign_agent'; agent_id: string }
-  | { action: 'pause_agent'; agent_id: string; from_status: 'active'; to_status: 'paused' }
-  | { action: 'resume_agent'; agent_id: string; from_status: 'paused'; to_status: 'active' }
-  | { action: 'remove_agent'; agent_id: string; from_status: 'active' | 'paused' }
+  | { action: 'assign_agent'; agentId: string }
+  | { action: 'pause_agent'; agentId: string; fromStatus: 'active'; toStatus: 'paused' }
+  | { action: 'resume_agent'; agentId: string; fromStatus: 'paused'; toStatus: 'active' }
+  | { action: 'remove_agent'; agentId: string; fromStatus: 'active' | 'paused' }
   | {
       action: 'assign_role'
       role: TaskRole
-      from_agent_id: string | null
-      to_agent_id: string | null
+      fromAgentId: string | null
+      toAgentId: string | null
     }
 
 export interface TaskAgentSnapshot {
-  agent_ids: string[]
-  paused_agent_ids: string[]
-  executor_agent_id: string | null
-  reviewer_agent_id: string | null
+  agentIds: string[]
+  pausedAgentIds: string[]
+  executorAgentId: string | null
+  reviewerAgentId: string | null
 }
 
 export interface PlannedAgentUpdate {
@@ -52,8 +52,8 @@ export function planAgentChanges(
     domainError('InvalidAgentChange', 'changes 不能为空')
   }
 
-  const active = [...task.agent_ids]
-  const paused = [...task.paused_agent_ids]
+  const active = [...task.agentIds]
+  const paused = [...task.pausedAgentIds]
   const originalActive = [...active]
   const originalPaused = [...paused]
   const originalMembers = new Set([...active, ...paused])
@@ -74,31 +74,31 @@ export function planAgentChanges(
       roleChanges.set(change.role, change)
       continue
     }
-    if (membershipChanges.has(change.agent_id)) {
-      domainError('ConflictingAgentChange', `agent "${change.agent_id}" 有多个成员动作`)
+    if (membershipChanges.has(change.agentId)) {
+      domainError('ConflictingAgentChange', `agent "${change.agentId}" 有多个成员动作`)
     }
-    membershipChanges.set(change.agent_id, change)
+    membershipChanges.set(change.agentId, change)
   }
 
   const effectiveMembership: RequestedMembershipChange[] = []
   for (const change of membershipChanges.values()) {
-    const isActive = active.includes(change.agent_id)
-    const isPaused = paused.includes(change.agent_id)
+    const isActive = active.includes(change.agentId)
+    const isPaused = paused.includes(change.agentId)
     switch (change.action) {
       case 'assign_agent':
         if (isActive) continue
         if (isPaused)
-          domainError('AgentPaused', `agent "${change.agent_id}" 已暂停，应使用 resume_agent`)
+          domainError('AgentPaused', `agent "${change.agentId}" 已暂停，应使用 resume_agent`)
         effectiveMembership.push(change)
         break
       case 'pause_agent':
         if (isPaused) continue
-        if (!isActive) domainError('AgentNotMember', `agent "${change.agent_id}" 不是当前成员`)
+        if (!isActive) domainError('AgentNotMember', `agent "${change.agentId}" 不是当前成员`)
         effectiveMembership.push(change)
         break
       case 'resume_agent':
         if (isActive) continue
-        if (!isPaused) domainError('AgentNotMember', `agent "${change.agent_id}" 不是当前成员`)
+        if (!isPaused) domainError('AgentNotMember', `agent "${change.agentId}" 不是当前成员`)
         effectiveMembership.push(change)
         break
       case 'remove_agent':
@@ -109,7 +109,7 @@ export function planAgentChanges(
   }
 
   for (const change of effectiveMembership) {
-    const id = change.agent_id
+    const id = change.agentId
     const activeIndex = active.indexOf(id)
     const pausedIndex = paused.indexOf(id)
     switch (change.action) {
@@ -136,8 +136,8 @@ export function planAgentChanges(
   // Their historical member order is used once to materialize a durable role event.
   const legacyFirst: string | null = originalActive[0] ?? originalPaused[0] ?? null
   const legacySecond: string | null = originalActive[1] ?? originalPaused[0] ?? legacyFirst
-  const originalExecutor = task.executor_agent_id ?? legacyFirst
-  const originalReviewer = task.reviewer_agent_id ?? legacySecond
+  const originalExecutor = task.executorAgentId ?? legacyFirst
+  const originalReviewer = task.reviewerAgentId ?? legacySecond
   let executor: string | null = originalExecutor
   let reviewer: string | null = originalReviewer
   const initialMemberCount = originalMembers.size
@@ -147,18 +147,18 @@ export function planAgentChanges(
   )
 
   if (initialMemberCount === 0 && assignedFromEmpty.length > 0) {
-    executor = assignedFromEmpty[0].agent_id
-    reviewer = assignedFromEmpty[Math.min(1, assignedFromEmpty.length - 1)].agent_id
+    executor = assignedFromEmpty[0].agentId
+    reviewer = assignedFromEmpty[Math.min(1, assignedFromEmpty.length - 1)].agentId
   } else if (initialMemberCount === 1 && finalMembers.size >= 2 && assignedFromEmpty.length > 0) {
-    reviewer = assignedFromEmpty[0].agent_id
+    reviewer = assignedFromEmpty[0].agentId
   }
 
   for (const [role, change] of roleChanges) {
-    if (!finalMembers.has(change.to_agent_id)) {
+    if (!finalMembers.has(change.toAgentId)) {
       domainError('RoleTargetNotMember', `role "${role}" 的目标不是最终成员`)
     }
-    if (role === 'executor') executor = change.to_agent_id
-    else reviewer = change.to_agent_id
+    if (role === 'executor') executor = change.toAgentId
+    else reviewer = change.toAgentId
   }
 
   if (finalMembers.size === 0) {
@@ -171,7 +171,7 @@ export function planAgentChanges(
   const removedRoleHolder = effectiveMembership.some(
     (change) =>
       change.action === 'remove_agent' &&
-      (change.agent_id === originalExecutor || change.agent_id === originalReviewer),
+      (change.agentId === originalExecutor || change.agentId === originalReviewer),
   )
   if (removedRoleHolder && finalMembers.size > 0) {
     if (
@@ -190,28 +190,28 @@ export function planAgentChanges(
     .map((role) => ({
       action: 'assign_role',
       role,
-      from_agent_id: role === 'executor' ? originalExecutor : originalReviewer,
-      to_agent_id: roleTargets[role],
+      fromAgentId: role === 'executor' ? originalExecutor : originalReviewer,
+      toAgentId: roleTargets[role],
     }))
 
   const appliedMembership: AppliedTaskAgentChange[] = []
   for (const change of effectiveMembership) {
-    const wasActive = task.agent_ids.includes(change.agent_id)
-    const wasPaused = task.paused_agent_ids.includes(change.agent_id)
+    const wasActive = task.agentIds.includes(change.agentId)
+    const wasPaused = task.pausedAgentIds.includes(change.agentId)
     switch (change.action) {
       case 'assign_agent':
         appliedMembership.push(change)
         break
       case 'pause_agent':
-        appliedMembership.push({ ...change, from_status: 'active', to_status: 'paused' })
+        appliedMembership.push({ ...change, fromStatus: 'active', toStatus: 'paused' })
         break
       case 'resume_agent':
-        appliedMembership.push({ ...change, from_status: 'paused', to_status: 'active' })
+        appliedMembership.push({ ...change, fromStatus: 'paused', toStatus: 'active' })
         break
       case 'remove_agent':
         appliedMembership.push({
           ...change,
-          from_status: wasActive ? 'active' : wasPaused ? 'paused' : 'active',
+          fromStatus: wasActive ? 'active' : wasPaused ? 'paused' : 'active',
         })
         break
     }
@@ -226,10 +226,10 @@ export function planAgentChanges(
   return {
     changes: [...startsOrResumes, ...roleChangesApplied, ...pauses, ...removals],
     task: {
-      agent_ids: active,
-      paused_agent_ids: paused,
-      executor_agent_id: executor,
-      reviewer_agent_id: reviewer,
+      agentIds: active,
+      pausedAgentIds: paused,
+      executorAgentId: executor,
+      reviewerAgentId: reviewer,
     },
   }
 }

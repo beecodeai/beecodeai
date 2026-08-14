@@ -44,9 +44,9 @@ describe('CodeBuddy daemon API e2e script helpers', () => {
     const { buildTriggerCommentParams } = await import(libPath)
 
     expect(buildTriggerCommentParams({ taskId: 't1', agentId: 'a1', content: 'ping' })).toEqual({
-      task_id: 't1',
-      author_id: 'boss',
-      author_type: 'human',
+      taskId: 't1',
+      authorId: 'boss',
+      authorType: 'human',
       content: '[@a1](mention://agent/a1) ping',
     })
   })

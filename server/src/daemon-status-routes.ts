@@ -1,14 +1,14 @@
 import { z } from 'zod'
-import { parse, type Register, sql, strict } from './business-shared.js'
+import { parse, type Register, sql } from './business-shared.js'
 import { sessionAuthority } from './daemon-authority.js'
 import type { RpcHandler } from './rpc.js'
 
 const changed: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ session_id: z.string() }), raw)
-  sessionAuthority(sql(ctx), p.session_id)
-  await ctx.deps.statusProjector.refresh(p.session_id)
-  return { status: 'accepted' }
+  const p = parse(z.object({ sessionId: z.string() }), raw)
+  sessionAuthority(sql(ctx), p.sessionId)
+  const observedStatus = await ctx.deps.statusProjector.acknowledge(p.sessionId)
+  return { status: 'acknowledged', sessionId: p.sessionId, observedStatus }
 }
 export function registerDaemonStatusRoutes(r: Register) {
-  r('daemon/session/status-changed', changed)
+  r('daemon/session/statusChanged', changed)
 }

@@ -31,13 +31,13 @@ export interface BtrfsFilesystemUsage {
 export interface BtrfsMeasuredHealth {
   status: 'ok' | 'warning' | 'critical'
   path: string
-  metadata_runway: {
+  metadataRunway: {
     chunks: number
-    current_chunks: number
-    expandable_chunks: number
-    chunk_size_bytes: number
-    warning_chunks: number
-    critical_chunks: number
+    currentChunks: number
+    expandableChunks: number
+    chunkSizeBytes: number
+    warningChunks: number
+    criticalChunks: number
   }
 }
 
@@ -63,7 +63,7 @@ export interface BtrfsHealthService {
 export class BtrfsMetadataInsufficientError extends Error {
   constructor(readonly health: BtrfsMeasuredHealth) {
     super(
-      `BTRFS 元数据安全余量不足（剩余 ${health.metadata_runway.chunks.toFixed(1)} chunks），无法创建新的工作目录`,
+      `BTRFS 元数据安全余量不足（剩余 ${health.metadataRunway.chunks.toFixed(1)} chunks），无法创建新的工作目录`,
     )
     this.name = 'BtrfsMetadataInsufficientError'
   }
@@ -178,13 +178,13 @@ export function createBtrfsHealthService(options: BtrfsHealthServiceOptions): Bt
       return {
         status: classifyMetadataRunway(chunks, warningChunks, criticalChunks),
         path: options.targetPath,
-        metadata_runway: {
+        metadataRunway: {
           chunks,
-          current_chunks: currentChunks,
-          expandable_chunks: expandableChunks,
-          chunk_size_bytes: accounting.chunkSizeBytes,
-          warning_chunks: warningChunks,
-          critical_chunks: criticalChunks,
+          currentChunks: currentChunks,
+          expandableChunks: expandableChunks,
+          chunkSizeBytes: accounting.chunkSizeBytes,
+          warningChunks: warningChunks,
+          criticalChunks: criticalChunks,
         },
       }
     } catch (error) {
@@ -242,7 +242,7 @@ async function defaultReadAccounting(uuid: string): Promise<BtrfsMetadataAccount
     zoneUnusableBytes,
     chunkSizeBytes,
   ] = await Promise.all([
-    readNumber('total_bytes'),
+    readNumber('totalBytes'),
     readNumber('bytes_used'),
     readNumber('bytes_may_use'),
     readNumber('bytes_reserved'),

@@ -2,7 +2,7 @@ import { z } from 'zod'
 import type { ComputerConfig } from './config'
 import type { RegisterResult } from './register-controller'
 
-const successSchema = z.object({ ok: z.literal(true), computer_id: z.string() }).strict()
+const successSchema = z.object({ ok: z.literal(true), computerId: z.string() })
 const JSON_CONTENT_TYPE = /^application\/json(?:\s*;|$)/i
 
 const errorSchema = z
@@ -11,6 +11,7 @@ const errorSchema = z
 
 export async function registerComputer(
   config: ComputerConfig,
+  listenPort: number,
   signal?: AbortSignal,
   timeoutMs = 10_000,
 ): Promise<RegisterResult> {
@@ -18,15 +19,14 @@ export async function registerComputer(
   const timeout = AbortSignal.timeout(timeoutMs)
   const combinedSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
   try {
-    response = await fetch(`${config.server_url}/api/daemon/computer/register`, {
+    response = await fetch(`${config.serverUrl}/api/daemon/computer/register`, {
       method: 'POST',
       redirect: 'manual',
       signal: combinedSignal,
       headers: { 'content-type': 'application/json', 'x-request-id': crypto.randomUUID() },
       body: JSON.stringify({
-        computer_id: config.computer_id,
-        listen_port: config.listen_port,
-        ...(config.advertise_endpoint ? { advertise_endpoint: config.advertise_endpoint } : {}),
+        computerId: config.computerId,
+        listenPort,
       }),
     })
   } catch (error) {
@@ -53,8 +53,8 @@ export async function registerComputer(
         message: 'Register success response is not JSON',
       }
     const parsed = successSchema.safeParse(json)
-    if (parsed.success && parsed.data.computer_id === config.computer_id)
-      return { kind: 'success', computer_id: parsed.data.computer_id }
+    if (parsed.success && parsed.data.computerId === config.computerId)
+      return { kind: 'success', computerId: parsed.data.computerId }
     return {
       kind: 'transient',
       status: response.status,

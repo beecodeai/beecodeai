@@ -72,15 +72,15 @@ describe('SessionMessageWriter and SessionMessageReader', () => {
       expect(tables.map(({ name }) => name)).toEqual(['messages', 'sqlite_sequence'])
       expect(columns.map(({ name }) => name)).toEqual([
         'seq',
-        'created_at',
-        'runtime_type',
+        'createdAt',
+        'runtimeType',
         'kind',
-        'content_type',
-        'ref_seq',
+        'contentType',
+        'refSeq',
         'content',
       ])
       expect(columns.map(({ name }) => name)).not.toEqual(
-        expect.arrayContaining(['event_id', 'task_event_id', 'last_consumed_event_id']),
+        expect.arrayContaining(['event_id', 'task_event_id', 'lastConsumedEventId']),
       )
     } finally {
       sqlite.close()
@@ -188,7 +188,7 @@ describe('SessionMessageWriter and SessionMessageReader', () => {
     ])
   })
 
-  it('ref_seq of normalized points to raw seq', () => {
+  it('refSeq of normalized points to raw seq', () => {
     store.append(
       {
         runtimeType: 'codex',
@@ -498,7 +498,7 @@ describe('SessionMessageWriter and SessionMessageReader', () => {
     expect(result.normalizedSeqs).toHaveLength(0)
   })
 
-  it('user_prompt written with raw+normalized content_type', () => {
+  it('user_prompt written with raw+normalized contentType', () => {
     const result = store.append(
       {
         runtimeType: 'claude',

@@ -26,10 +26,10 @@ describe('PullRequestDetailSheet', () => {
         onAgentAction={vi.fn()}
         link={{
           href: 'https://github.com/acme/a-very-long-repository-name/pull/42?tab=checks',
-          canonical_url: 'https://github.com/acme/a-very-long-repository-name/pull/42',
+          canonicalUrl: 'https://github.com/acme/a-very-long-repository-name/pull/42',
           platform: 'github',
           host: 'github.com',
-          repository_path: 'acme/a-very-long-repository-name',
+          repositoryPath: 'acme/a-very-long-repository-name',
           number: 42,
         }}
         open
@@ -67,10 +67,10 @@ describe('PullRequestDetailSheet', () => {
     }
     renderSheet({
       href: 'https://gitee.com/acme/app/pulls/42',
-      canonical_url: 'https://gitee.com/acme/app/pulls/42',
+      canonicalUrl: 'https://gitee.com/acme/app/pulls/42',
       platform: 'gitee',
       host: 'gitee.com',
-      repository_path: 'acme/app',
+      repositoryPath: 'acme/app',
       number: 42,
     })
 
@@ -84,16 +84,14 @@ describe('PullRequestDetailSheet', () => {
     [
       'warning mergeable',
       snapshot({
-        merge_conditions: [
-          { level: 'warning', text: '源分支落后 main 3 个提交', action: 'update' },
-        ],
+        mergeConditions: [{ level: 'warning', text: '源分支落后 main 3 个提交', action: 'update' }],
       }),
       ['merge', 'update'],
     ],
     [
       'failed CI mergeable',
       snapshot({
-        merge_conditions: [{ level: 'warning', text: 'CI 有 1 项失败：unit', action: 'fix_ci' }],
+        mergeConditions: [{ level: 'warning', text: 'CI 有 1 项失败：unit', action: 'fix_ci' }],
       }),
       ['merge', 'fix_ci'],
     ],
@@ -101,8 +99,8 @@ describe('PullRequestDetailSheet', () => {
       'conflict',
       snapshot({
         mergeable: false,
-        merge_state: 'conflict',
-        merge_conditions: [{ level: 'blocking', text: '存在冲突', action: 'resolve_conflict' }],
+        mergeState: 'conflict',
+        mergeConditions: [{ level: 'blocking', text: '存在冲突', action: 'resolve_conflict' }],
       }),
       ['resolve_conflict'],
     ],
@@ -110,15 +108,15 @@ describe('PullRequestDetailSheet', () => {
       'blocked',
       snapshot({
         mergeable: false,
-        merge_state: 'blocked',
-        merge_conditions: [{ level: 'blocking', text: '需要审批', action: 'handle' }],
+        mergeState: 'blocked',
+        mergeConditions: [{ level: 'blocking', text: '需要审批', action: 'handle' }],
       }),
       ['handle'],
     ],
-    ['checking', snapshot({ mergeable: false, merge_state: 'checking' }), []],
-    ['unknown', snapshot({ mergeable: false, merge_state: 'unknown' }), []],
-    ['merged', snapshot({ state: 'merged', mergeable: false, merge_state: 'terminal' }), []],
-    ['closed', snapshot({ state: 'closed', mergeable: false, merge_state: 'terminal' }), []],
+    ['checking', snapshot({ mergeable: false, mergeState: 'checking' }), []],
+    ['unknown', snapshot({ mergeable: false, mergeState: 'unknown' }), []],
+    ['merged', snapshot({ state: 'merged', mergeable: false, mergeState: 'terminal' }), []],
+    ['closed', snapshot({ state: 'closed', mergeable: false, mergeState: 'terminal' }), []],
   ])('derives %s actions only from the refreshed snapshot', (_name, current, expected) => {
     expect(getPullRequestActions(current)).toEqual(expected)
   })
@@ -129,14 +127,14 @@ describe('PullRequestDetailSheet', () => {
         'update',
         {
           href: 'https://github.com/acme/app/pull/42?tab=checks',
-          canonical_url: 'https://github.com/acme/app/pull/42',
+          canonicalUrl: 'https://github.com/acme/app/pull/42',
           platform: 'github',
           host: 'github.com',
-          repository_path: 'acme/app',
+          repositoryPath: 'acme/app',
           number: 42,
         },
         snapshot({
-          merge_conditions: [
+          mergeConditions: [
             { level: 'warning', text: '源分支落后 main 3 个提交', action: 'update' },
           ],
         }),
@@ -153,14 +151,14 @@ describe('PullRequestDetailSheet', () => {
         'fix_ci',
         {
           href: 'https://github.com/acme/app/pull/42',
-          canonical_url: 'https://github.com/acme/app/pull/42',
+          canonicalUrl: 'https://github.com/acme/app/pull/42',
           platform: 'github',
           host: 'github.com',
-          repository_path: 'acme/app',
+          repositoryPath: 'acme/app',
           number: 42,
         },
         snapshot({
-          merge_conditions: [
+          mergeConditions: [
             {
               level: 'blocking',
               text: 'CI 有 2 项失败：unit、lint',
@@ -203,8 +201,8 @@ describe('PullRequestDetailSheet', () => {
 
   it('publishes every successful live snapshot for the comment status projection', async () => {
     const current = {
-      ...snapshot({ state: 'closed', mergeable: false, merge_state: 'terminal' }),
-      last_refreshed_at: 2_345,
+      ...snapshot({ state: 'closed', mergeable: false, mergeState: 'terminal' }),
+      lastRefreshedAt: 2_345,
     }
     const onSnapshotLoaded = vi.fn()
     client.current = {
@@ -220,10 +218,10 @@ describe('PullRequestDetailSheet', () => {
         onSnapshotLoaded={onSnapshotLoaded}
         link={{
           href: 'https://github.com/acme/app/pull/42',
-          canonical_url: 'https://github.com/acme/app/pull/42',
+          canonicalUrl: 'https://github.com/acme/app/pull/42',
           platform: 'github',
           host: 'github.com',
-          repository_path: 'acme/app',
+          repositoryPath: 'acme/app',
           number: 42,
         }}
         open
@@ -233,7 +231,7 @@ describe('PullRequestDetailSheet', () => {
 
     await waitFor(() =>
       expect(onSnapshotLoaded).toHaveBeenCalledWith(
-        expect.objectContaining({ number: 42, repository_path: 'acme/app' }),
+        expect.objectContaining({ number: 42, repositoryPath: 'acme/app' }),
         current,
       ),
     )
@@ -249,10 +247,10 @@ describe('PullRequestDetailSheet', () => {
       onAgentAction: vi.fn(),
       link: {
         href: 'https://github.com/acme/app/pull/42',
-        canonical_url: 'https://github.com/acme/app/pull/42',
+        canonicalUrl: 'https://github.com/acme/app/pull/42',
         platform: 'github',
         host: 'github.com',
-        repository_path: 'acme/app',
+        repositoryPath: 'acme/app',
         number: 42,
       },
       open: true,
@@ -271,9 +269,7 @@ describe('PullRequestDetailSheet', () => {
       pullRequest: {
         view: vi.fn().mockResolvedValue(
           snapshot({
-            merge_conditions: [
-              { level: 'warning', text: 'CI 有 1 项失败：unit', action: 'fix_ci' },
-            ],
+            mergeConditions: [{ level: 'warning', text: 'CI 有 1 项失败：unit', action: 'fix_ci' }],
           }),
         ),
         merge: vi.fn(),
@@ -305,7 +301,7 @@ describe('PullRequestDetailSheet', () => {
       pullRequest: {
         view: vi.fn().mockResolvedValue(
           snapshot({
-            merge_conditions: [
+            mergeConditions: [
               { level: 'warning', text: '源分支落后 main 3 个提交', action: 'update' },
             ],
           }),
@@ -327,8 +323,8 @@ describe('PullRequestDetailSheet', () => {
         view: vi.fn().mockResolvedValue(
           snapshot({
             mergeable: false,
-            merge_state: 'checking',
-            merge_conditions: [{ level: 'pending', text: '平台正在检查是否可合并' }],
+            mergeState: 'checking',
+            mergeConditions: [{ level: 'pending', text: '平台正在检查是否可合并' }],
           }),
         ),
         merge: vi.fn(),
@@ -346,14 +342,14 @@ describe('PullRequestDetailSheet', () => {
     const current = snapshot()
     const merge = vi.fn().mockResolvedValue({
       outcome: 'merged',
-      cli_succeeded: true,
-      cli_failure_reason: null,
+      cliSucceeded: true,
+      cliFailureReason: null,
       snapshot: {
         ...current,
         state: 'merged',
         mergeable: false,
-        merge_state: 'terminal',
-        merge_conditions: [],
+        mergeState: 'terminal',
+        mergeConditions: [],
       },
       diagnostic: null,
     })
@@ -367,10 +363,10 @@ describe('PullRequestDetailSheet', () => {
         onAgentAction={vi.fn()}
         link={{
           href: 'https://github.com/acme/app/pull/42',
-          canonical_url: 'https://github.com/acme/app/pull/42',
+          canonicalUrl: 'https://github.com/acme/app/pull/42',
           platform: 'github',
           host: 'github.com',
-          repository_path: 'acme/app',
+          repositoryPath: 'acme/app',
           number: 42,
         }}
         open
@@ -384,10 +380,10 @@ describe('PullRequestDetailSheet', () => {
 
     await waitFor(() => expect(merge).toHaveBeenCalledTimes(1))
     expect(merge).toHaveBeenCalledWith({
-      task_id: 'repo_1',
-      session_id: 'session-1',
+      taskId: 'repo_1',
+      sessionId: 'session-1',
       url: 'https://github.com/acme/app/pull/42',
-      author_type: 'human',
+      authorType: 'human',
     })
     const mergeResult = await screen.findByText('平台已确认合并')
     expect(mergeResult).toBeInTheDocument()
@@ -402,8 +398,8 @@ describe('PullRequestDetailSheet', () => {
         view: vi.fn().mockResolvedValue(current),
         merge: vi.fn().mockResolvedValue({
           outcome: 'not_merged',
-          cli_succeeded: false,
-          cli_failure_reason: 'rejected',
+          cliSucceeded: false,
+          cliFailureReason: 'rejected',
           snapshot: current,
           diagnostic: 'branch protection blocked the merge',
         }),
@@ -427,8 +423,8 @@ describe('PullRequestDetailSheet', () => {
         merge: vi.fn().mockRejectedValue(
           new SdkError('刷新失败', 500, 'PullRequestMergeFailed', {
             phase: 'post_view',
-            cli_succeeded: true,
-            cli_failure_reason: null,
+            cliSucceeded: true,
+            cliFailureReason: null,
             diagnostic: 'platform unavailable',
           }),
         ),
@@ -452,8 +448,8 @@ describe('PullRequestDetailSheet', () => {
           snapshot({
             state: 'merged',
             mergeable: false,
-            merge_state: 'terminal',
-            merge_conditions: [],
+            mergeState: 'terminal',
+            mergeConditions: [],
           }),
         ),
         merge: vi.fn(),
@@ -499,7 +495,7 @@ describe('PullRequestDetailSheet', () => {
       pullRequest: {
         view: vi.fn().mockResolvedValue(
           snapshot({
-            merge_conditions: [
+            mergeConditions: [
               { level: 'warning', text: '源分支落后 main 2 个提交', action: 'update' },
             ],
           }),
@@ -515,10 +511,10 @@ describe('PullRequestDetailSheet', () => {
         onAgentAction={onAgentAction}
         link={{
           href: 'https://github.com/acme/app/pull/42?tab=checks',
-          canonical_url: 'https://github.com/acme/app/pull/42',
+          canonicalUrl: 'https://github.com/acme/app/pull/42',
           platform: 'github',
           host: 'github.com',
-          repository_path: 'acme/app',
+          repositoryPath: 'acme/app',
           number: 42,
         }}
         open
@@ -538,8 +534,8 @@ describe('PullRequestDetailSheet', () => {
         view: vi.fn().mockResolvedValue(
           snapshot({
             mergeable: false,
-            merge_state: 'conflict',
-            merge_conditions: [{ level: 'blocking', text: '存在冲突', action: 'resolve_conflict' }],
+            mergeState: 'conflict',
+            mergeConditions: [{ level: 'blocking', text: '存在冲突', action: 'resolve_conflict' }],
           }),
         ),
         merge: vi.fn(),
@@ -553,10 +549,10 @@ describe('PullRequestDetailSheet', () => {
         onAgentAction={vi.fn()}
         link={{
           href: 'https://github.com/acme/app/pull/42',
-          canonical_url: 'https://github.com/acme/app/pull/42',
+          canonicalUrl: 'https://github.com/acme/app/pull/42',
           platform: 'github',
           host: 'github.com',
-          repository_path: 'acme/app',
+          repositoryPath: 'acme/app',
           number: 42,
         }}
         open
@@ -579,10 +575,10 @@ describe('PullRequestDetailSheet', () => {
         onAgentAction={vi.fn()}
         link={{
           href: 'https://github.com/acme/app/pull/42',
-          canonical_url: 'https://github.com/acme/app/pull/42',
+          canonicalUrl: 'https://github.com/acme/app/pull/42',
           platform: 'github',
           host: 'github.com',
-          repository_path: 'acme/app',
+          repositoryPath: 'acme/app',
           number: 42,
         }}
         open
@@ -597,10 +593,10 @@ describe('PullRequestDetailSheet', () => {
 function renderSheet(
   link = {
     href: 'https://github.com/acme/app/pull/42',
-    canonical_url: 'https://github.com/acme/app/pull/42',
+    canonicalUrl: 'https://github.com/acme/app/pull/42',
     platform: 'github',
     host: 'github.com',
-    repository_path: 'acme/app',
+    repositoryPath: 'acme/app',
     number: 42,
   },
 ) {
@@ -622,14 +618,14 @@ function snapshot(overrides: Partial<PullRequestSnapshot> = {}): PullRequestSnap
     title: 'PR',
     state: 'open',
     author: 'code1',
-    is_draft: false,
+    isDraft: false,
     head: { label: 'feature', sha: 'abc' },
     base: { label: 'main' },
-    updated_at: 1,
+    updatedAt: 1,
     mergeable: true,
-    merge_state: 'mergeable',
-    merge_conditions: [{ level: 'success', text: '审查已通过' }],
-    last_refreshed_at: 1_000,
+    mergeState: 'mergeable',
+    mergeConditions: [{ level: 'success', text: '审查已通过' }],
+    lastRefreshedAt: 1_000,
     ...overrides,
   }
 }

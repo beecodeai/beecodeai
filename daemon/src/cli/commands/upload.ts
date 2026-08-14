@@ -55,7 +55,7 @@ class UploadCommandError extends Error {
     message: string,
     readonly code: string,
     readonly status: number,
-    readonly max_bytes?: number,
+    readonly maxBytes?: number,
     readonly data?: unknown,
   ) {
     super(message)
@@ -73,7 +73,7 @@ async function doUpload(filePath: string): Promise<void> {
   const field = (name: string, value: string) =>
     `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`
   const preamble = Buffer.from(
-    `${field('session_id', requireSessionId())}${field('task_id', requireTaskId())}--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${fileName.replace(/["\\\r\n]/g, '_')}"\r\nContent-Type: ${mimeType}\r\n\r\n`,
+    `${field('sessionId', requireSessionId())}${field('taskId', requireTaskId())}--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${fileName.replace(/["\\\r\n]/g, '_')}"\r\nContent-Type: ${mimeType}\r\n\r\n`,
   )
   const trailer = Buffer.from(`\r\n--${boundary}--\r\n`)
   const responseBody = await new Promise<string>((resolve, reject) => {
@@ -103,7 +103,7 @@ async function doUpload(filePath: string): Promise<void> {
                     `HTTP ${response.statusCode}`,
                   (JSON.parse(text) as { code?: string }).code ?? 'HttpError',
                   response.statusCode ?? 500,
-                  (JSON.parse(text) as { max_bytes?: number }).max_bytes,
+                  (JSON.parse(text) as { maxBytes?: number }).maxBytes,
                 ),
               )
             } catch {
@@ -147,8 +147,8 @@ async function doUpload(filePath: string): Promise<void> {
   })
 }
 
-function attachmentContext(): { session_id: string; task_id: string } {
-  return { session_id: requireSessionId(), task_id: requireTaskId() }
+function attachmentContext(): { sessionId: string; taskId: string } {
+  return { sessionId: requireSessionId(), taskId: requireTaskId() }
 }
 
 async function parseAttachmentError(response: Response): Promise<UploadCommandError> {
@@ -162,7 +162,7 @@ async function parseAttachmentError(response: Response): Promise<UploadCommandEr
     typeof detail.message === 'string' ? detail.message : fallback,
     typeof detail.code === 'string' ? detail.code : 'HttpError',
     response.status,
-    typeof detail.max_bytes === 'number' ? detail.max_bytes : undefined,
+    typeof detail.maxBytes === 'number' ? detail.maxBytes : undefined,
     detail.data,
   )
 }
@@ -173,7 +173,7 @@ async function downloadAttachment(attachmentRef: string, outputPath: string): Pr
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       ...attachmentContext(),
-      attachment_ref: attachmentRef,
+      attachmentRef: attachmentRef,
     }),
   })
   if (!response.ok) throw await parseAttachmentError(response)
@@ -235,7 +235,7 @@ async function downloadAttachment(attachmentRef: string, outputPath: string): Pr
     throw error
   }
 
-  output({ path: outputPath, filename, media_type: mediaType, size: contentLength }, () =>
+  output({ path: outputPath, filename, mediaType: mediaType, size: contentLength }, () =>
     console.log(`下载成功: ${outputPath}`),
   )
 }

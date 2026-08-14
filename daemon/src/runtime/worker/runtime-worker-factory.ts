@@ -127,6 +127,7 @@ export async function createRuntimeWorkerSession(
   const daemonDataDir = getBeecodeaiDir()
   const controlContext = {
     wrappersDir: taskSessionWrappersDir(options.taskId, options.sessionId),
+    ...(process.env.PATH ? { runtimePath: process.env.PATH } : {}),
     ...(runtimeType === 'opencode'
       ? { opencodeConfigDir: join(daemonDataDir, 'opencode-v2-configs', options.sessionId) }
       : {}),
@@ -405,6 +406,7 @@ function createOpenCodeFamilyStartConfig(
     workdir: options.workdir,
     messageStorePath,
     providerEnv: options.providerEnv,
+    ...(options.modelProviderId ? { modelProviderId: options.modelProviderId } : {}),
     ...(options.context ? { systemPrompt: buildSystemPrompt(options.context) } : {}),
     ...(options.runtimeSessionId ? { runtimeSessionId: options.runtimeSessionId } : {}),
   }

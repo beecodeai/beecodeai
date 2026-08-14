@@ -118,39 +118,39 @@ export type TaskStore = TaskState & TaskActions
 // ---------------------------------------------------------------------------
 
 export function fromApi(r: TaskResponse): TaskConfig {
-  const agentIds = r.agent_ids ?? []
-  const pausedAgentIds = r.paused_agent_ids ?? []
+  const agentIds = r.agentIds ?? []
+  const pausedAgentIds = r.pausedAgentIds ?? []
   const roles = resolveTaskAgentRoles(
     agentIds,
     pausedAgentIds,
-    r.executor_agent_id,
-    r.reviewer_agent_id,
+    r.executorAgentId,
+    r.reviewerAgentId,
   )
   return {
     id: r.id,
     num: r.num,
-    repoId: r.repo_id,
+    repoId: r.repoId,
     title: r.title,
     description: r.description ?? '',
     status: r.status,
     agentIds,
     pausedAgentIds,
     ...roles,
-    workflowStage: r.workflow_stage,
-    privilegedMode: r.privileged_mode ?? false,
-    lastEventId: r.last_event_id ?? null,
-    parentId: r.parent_id ?? null,
-    relatedIds: r.related_ids ?? [],
-    createdAt: r.created_at,
-    updatedAt: r.updated_at,
-    closedAt: r.closed_at,
-    isRecurring: r.is_recurring ?? false,
-    recurrenceRule: r.recurrence_rule ?? null,
+    workflowStage: r.workflowStage,
+    privilegedMode: r.privilegedMode ?? false,
+    lastEventId: r.lastEventId ?? null,
+    parentId: r.parentId ?? null,
+    relatedIds: r.relatedIds ?? [],
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
+    closedAt: r.closedAt,
+    isRecurring: r.isRecurring ?? false,
+    recurrenceRule: r.recurrenceRule ?? null,
     dtstart: r.dtstart ?? null,
-    nextRunAt: r.next_run_at ?? null,
-    lastTriggeredAt: r.last_triggered_at ?? null,
-    recurringAgentIds: r.recurring_agent_ids ?? [],
-    autoFollowUpEnabled: r.auto_follow_up_enabled ?? false,
-    autoFollowUpLastActivityAt: r.auto_follow_up_last_activity_at ?? null,
+    nextRunAt: r.nextRunAt ?? null,
+    lastTriggeredAt: r.lastTriggeredAt ?? null,
+    recurringAgentIds: r.recurringAgentIds ?? [],
+    autoFollowUpEnabled: r.autoFollowUpEnabled ?? false,
+    autoFollowUpLastActivityAt: r.autoFollowUpLastActivityAt ?? null,
   }
 }

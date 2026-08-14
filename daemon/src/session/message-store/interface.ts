@@ -18,7 +18,7 @@ export interface AppendEntry {
   createdAt?: number
 }
 
-/** 写入 normalized 行的受限输入，阻止 raw content_type 混入对外事件流。 */
+/** 写入 normalized 行的受限输入，阻止 raw contentType 混入对外事件流。 */
 export interface NormalizedAppendEntry extends Omit<AppendEntry, 'kind' | 'contentType'> {
   kind: 'normalized'
   contentType: NormalizedContentType

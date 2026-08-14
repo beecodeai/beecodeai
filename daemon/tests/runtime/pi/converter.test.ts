@@ -20,7 +20,7 @@ describe('piEventToRuntimeMessages', () => {
       expect(result).toHaveLength(1)
       expect(result[0]).toEqual({
         type: 'init',
-        session_id: '',
+        sessionId: '',
         model: 'deepseek/deepseek-v4-pro',
       })
     })

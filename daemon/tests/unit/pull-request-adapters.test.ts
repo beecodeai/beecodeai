@@ -49,8 +49,8 @@ describe('pull request adapter registry', () => {
       state: 'open',
       author: 'octocat',
       mergeable: true,
-      merge_state: 'mergeable',
-      merge_conditions: [
+      mergeState: 'mergeable',
+      mergeConditions: [
         {
           level: 'warning',
           text: '源分支落后 main 2 个提交',
@@ -145,8 +145,8 @@ describe('pull request adapter registry', () => {
     const resolved = registry.resolve('https://github.com/acme/mobile/pull/42')
     await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
       mergeable: false,
-      merge_state: 'blocked',
-      merge_conditions: expect.arrayContaining([
+      mergeState: 'blocked',
+      mergeConditions: expect.arrayContaining([
         { level: 'blocking', text: '源分支需要更新', action: 'update' },
       ]),
     })
@@ -180,7 +180,7 @@ describe('pull request adapter registry', () => {
     const resolved = registry.resolve('https://github.com/acme/mobile/pull/42')
     await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
       mergeable: false,
-      merge_state: 'conflict',
+      mergeState: 'conflict',
     })
   })
 
@@ -195,7 +195,7 @@ describe('pull request adapter registry', () => {
     })
 
     const resolved = registry.resolve('https://github.com/acme/mobile/pull/42?tab=checks#top')
-    expect(resolved?.ref.canonical_url).toBe('https://github.com/acme/mobile/pull/42')
+    expect(resolved?.ref.canonicalUrl).toBe('https://github.com/acme/mobile/pull/42')
 
     await expect(resolved?.adapter.merge(resolved.ref)).resolves.toEqual(success)
     expect(calls).toEqual([
@@ -248,7 +248,7 @@ describe('pull request adapter registry', () => {
           source_branch: 'feature',
           sha: 'abc1234',
           target_branch: 'main',
-          updated_at: '2026-07-31T00:00:00Z',
+          updatedAt: '2026-07-31T00:00:00Z',
           detailed_merge_status: 'not_approved',
           has_conflicts: false,
           diverged_commits_count: 0,
@@ -260,8 +260,8 @@ describe('pull request adapter registry', () => {
     const resolved = registry.resolve('https://gitlab.example.test/acme/app/-/merge_requests/42')
     await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
       mergeable: false,
-      merge_state: 'blocked',
-      merge_conditions: [{ level: 'blocking', text: '尚未获得必要审批', action: 'handle' }],
+      mergeState: 'blocked',
+      mergeConditions: [{ level: 'blocking', text: '尚未获得必要审批', action: 'handle' }],
     })
   })
 
@@ -278,7 +278,7 @@ describe('pull request adapter registry', () => {
           source_branch: 'feature',
           sha: 'abc1234',
           target_branch: 'main',
-          updated_at: '2026-07-31T00:00:00Z',
+          updatedAt: '2026-07-31T00:00:00Z',
           detailed_merge_status: 'future_platform_state',
           has_conflicts: false,
           diverged_commits_count: 0,
@@ -290,8 +290,8 @@ describe('pull request adapter registry', () => {
     const resolved = registry.resolve('https://gitlab.example.test/acme/app/-/merge_requests/42')
     await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
       mergeable: false,
-      merge_state: 'unknown',
-      merge_conditions: [
+      mergeState: 'unknown',
+      mergeConditions: [
         {
           level: 'warning',
           text: '平台返回未识别的合并状态：future_platform_state',
@@ -329,8 +329,8 @@ describe('pull request adapter registry', () => {
     await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
       state: 'merged',
       mergeable: false,
-      merge_state: 'terminal',
-      merge_conditions: [],
+      mergeState: 'terminal',
+      mergeConditions: [],
     })
   })
 
@@ -348,7 +348,7 @@ describe('pull request adapter registry', () => {
             draft: false,
             head: { label: 'feature/gitee', sha: 'head-sha' },
             base: { label: 'main', sha: 'base-sha' },
-            updated_at: '2026-07-31T08:00:00+08:00',
+            updatedAt: '2026-07-31T08:00:00+08:00',
             is_conflict: false,
             can_merge_check: false,
           })
@@ -362,13 +362,13 @@ describe('pull request adapter registry', () => {
       title: 'Gitee adapter',
       state: 'open',
       author: 'gitee-user',
-      is_draft: false,
+      isDraft: false,
       head: { label: 'feature/gitee', sha: 'head-sha' },
       base: { label: 'main' },
-      updated_at: Date.parse('2026-07-31T08:00:00+08:00'),
+      updatedAt: Date.parse('2026-07-31T08:00:00+08:00'),
       mergeable: true,
-      merge_state: 'mergeable',
-      merge_conditions: [
+      mergeState: 'mergeable',
+      mergeConditions: [
         {
           level: 'warning',
           text: '源分支落后 main 2 个提交',
@@ -415,7 +415,7 @@ describe('pull request adapter registry', () => {
               draft: false,
               head: { label: 'feature', sha: 'head' },
               base: { label: 'main', sha: 'base' },
-              updated_at: '2026-07-31T08:00:00+08:00',
+              updatedAt: '2026-07-31T08:00:00+08:00',
               is_conflict: true,
             })
           : jsonSuccess({ commits: [{ sha: '1' }], truncated: true }),
@@ -424,8 +424,8 @@ describe('pull request adapter registry', () => {
     const resolved = registry.resolve('https://gitee.com/acme/mobile/pulls/42')
     await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
       mergeable: false,
-      merge_state: 'conflict',
-      merge_conditions: [
+      mergeState: 'conflict',
+      mergeConditions: [
         {
           level: 'blocking',
           text: '源分支与目标分支存在冲突',

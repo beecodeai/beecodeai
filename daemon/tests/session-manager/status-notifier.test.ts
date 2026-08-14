@@ -19,13 +19,13 @@ describe('StatusNotifier', () => {
   it('allows only one request in flight and merges repeated changes into one pending send', async () => {
     const first = deferred<{
       status: 'acknowledged'
-      session_id: string
-      observed_status: 'idle'
+      sessionId: string
+      observedStatus: 'idle'
     }>()
     const send = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue({
       status: 'acknowledged',
-      session_id: 's1',
-      observed_status: 'turn_running',
+      sessionId: 's1',
+      observedStatus: 'turn_running',
     })
     const notifier = new StatusNotifier({ send, sleep: async () => undefined })
     notifier.changed('s1', 'idle')
@@ -33,7 +33,7 @@ describe('StatusNotifier', () => {
     notifier.changed('s1', 'turn_running')
     await flush()
     expect(send).toHaveBeenCalledOnce()
-    first.resolve({ status: 'acknowledged', session_id: 's1', observed_status: 'idle' })
+    first.resolve({ status: 'acknowledged', sessionId: 's1', observedStatus: 'idle' })
     await flush()
     expect(send).toHaveBeenCalledTimes(2)
   })
@@ -46,10 +46,10 @@ describe('StatusNotifier', () => {
       .mockRejectedValueOnce(new Error('timeout'))
       .mockResolvedValueOnce({
         status: 'acknowledged',
-        session_id: 'other',
-        observed_status: 'idle',
+        sessionId: 'other',
+        observedStatus: 'idle',
       })
-      .mockResolvedValueOnce({ status: 'acknowledged', session_id: 's1', observed_status: 'idle' })
+      .mockResolvedValueOnce({ status: 'acknowledged', sessionId: 's1', observedStatus: 'idle' })
     const sleep = vi
       .fn()
       .mockReturnValueOnce(firstSleep.promise)
@@ -69,26 +69,26 @@ describe('StatusNotifier', () => {
   it('does not let a late acknowledgement clear a newer dirty change', async () => {
     const first = deferred<{
       status: 'acknowledged'
-      session_id: string
-      observed_status: 'idle'
+      sessionId: string
+      observedStatus: 'idle'
     }>()
     const second = deferred<{
       status: 'acknowledged'
-      session_id: string
-      observed_status: 'turn_running'
+      sessionId: string
+      observedStatus: 'turn_running'
     }>()
     const send = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
     const notifier = new StatusNotifier({ send, sleep: async () => undefined })
     notifier.changed('s1', 'idle')
     await flush()
     notifier.changed('s1', 'turn_running')
-    first.resolve({ status: 'acknowledged', session_id: 's1', observed_status: 'idle' })
+    first.resolve({ status: 'acknowledged', sessionId: 's1', observedStatus: 'idle' })
     await flush()
     expect(send).toHaveBeenCalledTimes(2)
     second.resolve({
       status: 'acknowledged',
-      session_id: 's1',
-      observed_status: 'turn_running',
+      sessionId: 's1',
+      observedStatus: 'turn_running',
     })
     await notifier.waitForIdle('s1')
   })
@@ -98,8 +98,8 @@ describe('StatusNotifier', () => {
     const notifier = new StatusNotifier({
       send: async () => ({
         status: 'acknowledged',
-        session_id: 's1',
-        observed_status: 'ended',
+        sessionId: 's1',
+        observedStatus: 'ended',
       }),
       sleep: async () => undefined,
       onAcknowledged: acknowledged,
@@ -113,13 +113,13 @@ describe('StatusNotifier', () => {
   it('does not release a terminal state from an acknowledgement for a pre-terminal revision', async () => {
     const first = deferred<{
       status: 'acknowledged'
-      session_id: string
-      observed_status: 'ended'
+      sessionId: string
+      observedStatus: 'ended'
     }>()
     const second = deferred<{
       status: 'acknowledged'
-      session_id: string
-      observed_status: 'ended'
+      sessionId: string
+      observedStatus: 'ended'
     }>()
     const acknowledged = vi.fn()
     const send = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
@@ -131,11 +131,11 @@ describe('StatusNotifier', () => {
     notifier.changed('s1', 'preparing')
     await flush()
     notifier.changed('s1', 'ended')
-    first.resolve({ status: 'acknowledged', session_id: 's1', observed_status: 'ended' })
+    first.resolve({ status: 'acknowledged', sessionId: 's1', observedStatus: 'ended' })
     await flush()
     expect(acknowledged).not.toHaveBeenCalled()
     expect(send).toHaveBeenCalledTimes(2)
-    second.resolve({ status: 'acknowledged', session_id: 's1', observed_status: 'ended' })
+    second.resolve({ status: 'acknowledged', sessionId: 's1', observedStatus: 'ended' })
     await notifier.waitForIdle('s1')
     expect(acknowledged).toHaveBeenCalledOnce()
     expect(send).toHaveBeenCalledTimes(2)
@@ -148,10 +148,10 @@ describe('StatusNotifier', () => {
       .fn()
       .mockResolvedValueOnce({
         status: 'acknowledged',
-        session_id: 's1',
-        observed_status: 'preparing',
+        sessionId: 's1',
+        observedStatus: 'preparing',
       })
-      .mockResolvedValueOnce({ status: 'acknowledged', session_id: 's1', observed_status: 'ended' })
+      .mockResolvedValueOnce({ status: 'acknowledged', sessionId: 's1', observedStatus: 'ended' })
     const notifier = new StatusNotifier({
       send,
       sleep: vi.fn(() => sleep.promise),
