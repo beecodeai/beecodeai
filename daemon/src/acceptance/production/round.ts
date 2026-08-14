@@ -9,7 +9,7 @@ import { waitForServerReady } from './readiness'
 const repositoryRoot = fileURLToPath(new URL('../../../../', import.meta.url))
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-interface Isolation {
+export interface Isolation {
   root: string
   serverDb: string
   daemonRoot: string
@@ -63,7 +63,7 @@ function startServer(isolation: Isolation, serverPort: number): ChildProcess {
   })
 }
 
-async function rpc(
+export async function serverRpc(
   serverUrl: string,
   method: string,
   params: unknown,
@@ -80,7 +80,7 @@ async function rpc(
 }
 
 async function createComputer(serverUrl: string, round: number): Promise<string> {
-  const body = await rpc(serverUrl, 'computer/create', {
+  const body = await serverRpc(serverUrl, 'computer/create', {
     displayName: `Production acceptance round ${round}`,
   })
   if (typeof body.computerId !== 'string' || !body.computerId) {
@@ -150,7 +150,7 @@ async function waitDaemon(computerId: string): Promise<void> {
 
 async function waitRegistered(serverUrl: string, computerId: string): Promise<void> {
   await waitForRpc(async () => {
-    const body = await rpc(serverUrl, 'computer/status', { computerId })
+    const body = await serverRpc(serverUrl, 'computer/status', { computerId })
     return body.ok === true && body.computerId === computerId
   }, 'Server registered Computer')
 }
@@ -179,21 +179,41 @@ const defaults: RoundDependencies = {
   reserveServerPort: reserveLoopbackPort,
 }
 
-export async function runReadinessRound(
-  round: number,
-  overrides: Partial<RoundDependencies> = {},
-): Promise<{
+export interface ProductionRoundEvidence {
   round: number
   computerId: string
   serverDb: string
   daemonRoot: string
-  cleanupConfirmed: true
-}> {
+  cleanupConfirmed: boolean
+  cleanupIssues: string[]
+}
+
+export class ProductionRoundFailure extends Error {
+  readonly evidence: ProductionRoundEvidence
+
+  constructor(message: string, evidence: ProductionRoundEvidence, options?: ErrorOptions) {
+    super(message, options)
+    this.name = 'ProductionRoundFailure'
+    this.evidence = evidence
+  }
+}
+
+export async function runProductionRound<T>(
+  round: number,
+  operation: (context: {
+    serverUrl: string
+    computerId: string
+    isolation: Isolation
+  }) => Promise<T>,
+  overrides: Partial<RoundDependencies> = {},
+): Promise<ProductionRoundEvidence & { cleanupConfirmed: true; operation: T }> {
   const dependencies = { ...defaults, ...overrides }
   const isolation = await dependencies.createIsolation(round)
   let server: ProcessHandle | null = null
   let daemon: ProcessHandle | null = null
   let computerId = ''
+  let operationResult!: T
+  let primaryError: unknown
   try {
     const serverPort = await dependencies.reserveServerPort()
     const serverUrl = `http://127.0.0.1:${serverPort}`
@@ -204,16 +224,52 @@ export async function runReadinessRound(
     daemon = dependencies.startDaemon(isolation)
     await dependencies.waitDaemon(computerId)
     await dependencies.waitRegistered(serverUrl, computerId)
-  } finally {
-    if (daemon) await dependencies.stopProcess(daemon)
-    if (server) await dependencies.stopProcess(server)
-    await dependencies.removeIsolation(isolation)
+    operationResult = await operation({ serverUrl, computerId, isolation })
+  } catch (error) {
+    primaryError = error
   }
-  return {
+
+  const cleanupIssues: string[] = []
+  if (daemon) {
+    try {
+      await dependencies.stopProcess(daemon)
+    } catch {
+      cleanupIssues.push('Daemon cleanup failed')
+    }
+  }
+  if (server) {
+    try {
+      await dependencies.stopProcess(server)
+    } catch {
+      cleanupIssues.push('Server cleanup failed')
+    }
+  }
+  try {
+    await dependencies.removeIsolation(isolation)
+  } catch {
+    cleanupIssues.push('Isolation cleanup failed')
+  }
+  const evidence: ProductionRoundEvidence = {
     round,
     computerId,
     serverDb: isolation.serverDb,
     daemonRoot: isolation.daemonRoot,
-    cleanupConfirmed: true,
+    cleanupConfirmed: cleanupIssues.length === 0,
+    cleanupIssues,
   }
+  if (primaryError !== undefined) {
+    throw new ProductionRoundFailure(
+      primaryError instanceof Error ? primaryError.message : String(primaryError),
+      evidence,
+      { cause: primaryError },
+    )
+  }
+  if (cleanupIssues.length > 0) {
+    throw new ProductionRoundFailure('Production round cleanup failed', evidence)
+  }
+  return { ...evidence, cleanupConfirmed: true, operation: operationResult }
+}
+
+export function runReadinessRound(round: number, overrides: Partial<RoundDependencies> = {}) {
+  return runProductionRound(round, async () => undefined, overrides)
 }

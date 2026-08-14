@@ -44,26 +44,72 @@ describe('managed runtime manifest', () => {
       ),
     ).toEqual({
       claude: {
-        probe: { kind: 'package', packageName: '@anthropic-ai/claude-agent-sdk' },
+        probe: {
+          kind: 'package',
+          packageName: '@anthropic-ai/claude-agent-sdk',
+          remediation: 'npm ci',
+        },
+        compiledAdapter: 'runtime/claude/worker-adapter.js',
         providerProfile: 'anthropic',
       },
       codex: {
-        probe: { kind: 'executable', command: 'codex' },
+        probe: {
+          kind: 'executable',
+          command: 'codex',
+          remediation: 'npm install --global @openai/codex',
+        },
+        compiledAdapter: 'runtime/codex/worker-adapter.js',
         providerProfile: 'openaiResponses',
       },
-      opencode: { probe: { kind: 'executable', command: 'opencode' }, providerProfile: 'openai' },
+      opencode: {
+        probe: {
+          kind: 'executable',
+          command: 'opencode',
+          remediation: 'curl -fsSL https://opencode.ai/install | bash',
+        },
+        providerProfile: 'openai',
+        compiledAdapter: 'runtime/opencode/worker-adapter.js',
+      },
       codebuddy: {
-        probe: { kind: 'package', packageName: '@tencent-ai/agent-sdk' },
+        probe: {
+          kind: 'package',
+          packageName: '@tencent-ai/agent-sdk',
+          remediation: 'npm ci',
+        },
+        compiledAdapter: 'runtime/codebuddy/worker-adapter.js',
         providerProfile: 'openai',
       },
-      goose: { probe: { kind: 'executable', command: 'goose' }, providerProfile: 'anthropic' },
-      mimocode: { probe: { kind: 'executable', command: 'mimo' }, providerProfile: 'openai' },
+      goose: {
+        probe: {
+          kind: 'executable',
+          command: 'goose',
+          remediation:
+            'curl -fsSL https://github.com/block/goose/releases/download/stable/download_cli.sh | bash',
+        },
+        providerProfile: 'anthropic',
+        compiledAdapter: 'runtime/goose/worker-adapter.js',
+      },
+      mimocode: {
+        probe: {
+          kind: 'executable',
+          command: 'mimo',
+          remediation: 'npm install --global @mimo-ai/cli',
+        },
+        providerProfile: 'openai',
+        compiledAdapter: 'runtime/mimo/worker-adapter.js',
+      },
       qwencode: {
-        probe: { kind: 'package', packageName: '@qwen-code/sdk' },
+        probe: { kind: 'package', packageName: '@qwen-code/sdk', remediation: 'npm ci' },
+        compiledAdapter: 'runtime/qwencode/worker-adapter.js',
         providerProfile: 'anthropic',
       },
       kimicode: {
-        probe: { kind: 'package', packageName: '@botiverse/kimi-code-sdk' },
+        probe: {
+          kind: 'package',
+          packageName: '@botiverse/kimi-code-sdk',
+          remediation: 'npm ci',
+        },
+        compiledAdapter: 'runtime/kimicode/worker-adapter.js',
         providerProfile: 'anthropic',
       },
       pi: {
@@ -71,8 +117,10 @@ describe('managed runtime manifest', () => {
           kind: 'packageExecutable',
           packageName: '@earendil-works/pi-coding-agent',
           relativeExecutable: 'dist/cli.js',
+          remediation: 'npm ci',
         },
         providerProfile: 'openai',
+        compiledAdapter: 'runtime/pi/worker-adapter.js',
       },
     })
   })
