@@ -169,6 +169,11 @@ export async function runMinimalGitTask({
   const daemonRoot = join(isolationRoot, 'daemon')
   const workdir = join(daemonRoot, 'tasks', taskId, 'workdirs', agentId)
   const storePath = join(daemonRoot, 'tasks', taskId, 'sessions', `${sessionId}.sqlite`)
+  await waitFor(
+    async () => ((await pathMissing(storePath)) ? undefined : true),
+    'Git Task message store',
+    30_000,
+  )
   const stream = openSessionStream(serverUrl, sessionId)
   await Promise.race([
     stream.ready,

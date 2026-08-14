@@ -43,6 +43,7 @@ describe('compiled production runner', () => {
     expect(source).toMatch(/join\(daemonRoot, 'tasks', taskId, 'sessions', .*sessionId.*sqlite/)
     expect(source).not.toContain('typeof item.workdir')
     expect(source).not.toContain('typeof item.storePath')
+    expect(source).toContain("'Git Task message store'")
   })
 })
 
