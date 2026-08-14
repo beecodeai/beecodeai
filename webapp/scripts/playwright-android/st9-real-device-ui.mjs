@@ -44,6 +44,7 @@ function publicPath(value) {
 
 export class DiagnosticSummary {
   #counts = { console: 0, page: 0, network: 0 }
+  #networkPaths = new Map()
 
   recordConsole(message) {
     if (message.type() === 'error') this.#counts.console += 1
@@ -53,15 +54,20 @@ export class DiagnosticSummary {
     this.#counts.page += 1
   }
 
-  recordNetworkError() {
+  recordNetworkError(error) {
     this.#counts.network += 1
+    const path = error instanceof Error ? error.message : 'Network evidence failed'
+    this.#networkPaths.set(path, (this.#networkPaths.get(path) ?? 0) + 1)
   }
 
   assertClear(phase) {
     const { console, page, network } = this.#counts
     if (console + page + network === 0) return
+    const networkPaths = [...this.#networkPaths]
+      .map(([path, count]) => `${path}${count > 1 ? ` ×${count}` : ''}`)
+      .join(', ')
     throw new Error(
-      `WebView diagnostics before ${phase}: console-error=${console}, page-error=${page}, network-error=${network}`,
+      `WebView diagnostics before ${phase}: console-error=${console}, page-error=${page}, network-error=${network}${networkPaths ? ` [${networkPaths}]` : ''}`,
     )
   }
 }
@@ -529,8 +535,8 @@ async function installWebSocketObserver(page, evidence, diagnostics) {
       if (kind === 'create') evidence.observeWebSocket(value)
       else if (kind === 'open') evidence.markWebSocketOpen()
       else if (kind === 'message') evidence.markWebSocketMessage()
-    } catch {
-      diagnostics.recordNetworkError()
+    } catch (error) {
+      diagnostics.recordNetworkError(error)
     }
   })
   await page.evaluate(() => {

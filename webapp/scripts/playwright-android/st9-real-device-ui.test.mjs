@@ -20,12 +20,14 @@ test('DiagnosticSummary reports console and page failures separately without mes
   diagnostics.recordConsole({ type: () => 'error', text: () => 'token=must-not-appear' })
   diagnostics.recordConsole({ type: () => 'warning', text: () => 'ignored warning' })
   diagnostics.recordPageError(new Error('must-not-appear'))
+  diagnostics.recordNetworkError(new Error('Unexpected business request: GET /avatar.svg'))
+  diagnostics.recordNetworkError(new Error('Unexpected business request: GET /avatar.svg'))
   assert.throws(
     () => diagnostics.assertClear('02-computers-online.png'),
     (error) => {
       assert.equal(
         error.message,
-        'WebView diagnostics before 02-computers-online.png: console-error=1, page-error=1, network-error=0',
+        'WebView diagnostics before 02-computers-online.png: console-error=1, page-error=1, network-error=2 [Unexpected business request: GET /avatar.svg ×2]',
       )
       assert.doesNotMatch(error.message, /must-not-appear|token/)
       return true
