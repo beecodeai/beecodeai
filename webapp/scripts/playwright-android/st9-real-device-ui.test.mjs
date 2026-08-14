@@ -339,6 +339,7 @@ test('ScriptedAnthropicServer serves non-stream and streaming tool lifecycles', 
 })
 
 test('Capacitor favicon keeps the app-root URL after Vite build', async () => {
-  const html = await readFile(new URL('../../index.html', import.meta.url), 'utf8')
-  assert.match(html, /<link\s+rel="icon"\s+type="image\/svg\+xml"\s+href="\/favicon\.svg"\s+vite-ignore\s*\/>/)
+  const html = await readFile(new URL('../../dist/index.html', import.meta.url), 'utf8')
+  assert.match(html, /<link\s+rel="icon"\s+type="image\/svg\+xml"\s+href="\/favicon\.svg"\s*\/>/)
+  assert.doesNotMatch(html, /href="\.\/favicon\.svg"/)
 })
