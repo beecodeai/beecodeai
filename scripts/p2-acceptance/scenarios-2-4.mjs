@@ -260,8 +260,7 @@ export async function scenario4(env, runId) {
   }
   for (const id of repos) await createRepo(id)
 
-  await page.getByRole('button', { name: '返回' }).click()
-  await page.getByRole('button', { name: '我的' }).click()
+  await openProfile(page)
   await page.getByText('清单', { exact: true }).click()
   await page.getByRole('heading', { name: '清单' }).waitFor()
   await page.getByRole('button', { name: '创建清单' }).click()
