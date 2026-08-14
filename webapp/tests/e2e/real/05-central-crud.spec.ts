@@ -32,6 +32,7 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
     localPath: `/tmp/${repoId}`,
     credentialIds: [],
   })
+  await expect(page).toHaveURL(/\/repos$/)
 
   const repoList = await request.post(`${serverUrl}/api/repo/list`, { data: {} })
   expect(repoList.status()).toBe(200)
