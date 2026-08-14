@@ -169,14 +169,16 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
 
   await page.goto(`/home/tasks/${task.id}`)
   await expect(page.getByText(comment, { exact: true })).toBeVisible()
-  const firstCommentPageListPromise = waitForPageRpc('comment/list')
+  const firstCommentPageListPromise = waitForPageRpc('task/getEvents')
   const firstCommentTaskGetPromise = waitForPageRpc('task/get')
   await page.reload()
   const firstCommentPageList = await firstCommentPageListPromise
   const firstCommentTaskGet = await firstCommentTaskGetPromise
   expect(firstCommentPageList.status).toBe(200)
   expect(firstCommentPageList.body.items).toEqual(
-    expect.arrayContaining([expect.objectContaining({ taskId: task.id, content: comment })]),
+    expect.arrayContaining([
+      expect.objectContaining({ taskId: task.id, type: 'comment', content: comment }),
+    ]),
   )
   expect(firstCommentTaskGet.status).toBe(200)
   expect(firstCommentTaskGet.body).toMatchObject({ id: task.id, title: updatedTitle })
@@ -198,7 +200,7 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
     attachmentRefs: [],
   })
   const workflowPageGetPromise = waitForPageRpc('task/get')
-  const workflowPageCommentsPromise = waitForPageRpc('comment/list')
+  const workflowPageCommentsPromise = waitForPageRpc('task/getEvents')
   await page.reload()
   const workflowPageGet = await workflowPageGetPromise
   const workflowPageComments = await workflowPageCommentsPromise
@@ -211,7 +213,12 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   expect(workflowPageComments.status).toBe(200)
   expect(workflowPageComments.body.items).toEqual(
     expect.arrayContaining([
-      expect.objectContaining({ taskId: task.id, content: `${runPrefix} completed` }),
+      expect.objectContaining({
+        taskId: task.id,
+        type: 'workflow_action',
+        workflowAction: 'end',
+        content: `${runPrefix} completed`,
+      }),
     ]),
   )
   await expect(page.getByText(updatedTitle, { exact: true })).toBeVisible()
@@ -237,14 +244,16 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   })
   expect(sessions.status()).toBe(200)
 
-  const commentPageListPromise = waitForPageRpc('comment/list')
+  const commentPageListPromise = waitForPageRpc('task/getEvents')
   const taskCommentPageGetPromise = waitForPageRpc('task/get')
   await page.reload()
   const commentPageList = await commentPageListPromise
   const taskCommentPageGet = await taskCommentPageGetPromise
   expect(commentPageList.status).toBe(200)
   expect(commentPageList.body.items).toEqual(
-    expect.arrayContaining([expect.objectContaining({ taskId: task.id, content: comment })]),
+    expect.arrayContaining([
+      expect.objectContaining({ taskId: task.id, type: 'comment', content: comment }),
+    ]),
   )
   expect(taskCommentPageGet.status).toBe(200)
   expect(taskCommentPageGet.body).toMatchObject({ id: task.id, title: updatedTitle })
