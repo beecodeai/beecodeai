@@ -74,7 +74,7 @@ async function prepareManagedSession(env, prefix) {
     await env.rpc('task/create', {
       repoId,
       title: `${prefix} CLI matrix`,
-      description: '只回复 ready，不执行额外工具或 GitHub 操作。',
+      description: '先回复 ready。收到 ST7_INTERRUPT 后，必须使用 Bash 执行 sleep 60，等待中不要回复。',
     })
   ).body
   await env.rpc('task/updateAgents', {
@@ -305,7 +305,21 @@ export async function runCliMatrix(env, { githubScenario, acceptedEnvironment } 
   await run('cli:session.ts:session-messages', ['session', 'messages', '--id', managed.session.id])
   await run('cli:session.ts:session-git-status', ['session', 'git-status', '--id', managed.session.id])
   await run('cli:session.ts:session-context-usage', ['session', 'context-usage', '--id', managed.session.id])
+  await env.rpc('comment/create', {
+    taskId: managed.task.id,
+    content: 'ST7_INTERRUPT：现在使用 Bash 执行 sleep 60。',
+  })
+  await waitFor('managed Session running before interrupt', async () => {
+    const current = (await env.rpc('session/get', { id: managed.session.id })).body
+    if (current.lastStatus !== 'turn_running') throw new Error(`lastStatus=${current.lastStatus}`)
+    return current
+  })
   await run('cli:session.ts:session-interrupt', ['session', 'interrupt', '--id', managed.session.id])
+  await waitFor('managed Session idle after interrupt', async () => {
+    const current = (await env.rpc('session/get', { id: managed.session.id })).body
+    if (current.lastStatus === 'turn_running') throw new Error('turn still running')
+    return current
+  })
 
   const taskA = await run('cli:task.ts:task-create', [
     'task',
