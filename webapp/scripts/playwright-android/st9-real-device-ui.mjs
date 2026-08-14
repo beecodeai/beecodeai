@@ -278,7 +278,7 @@ export async function createFixture(rpc, { providerBaseUrl, attachmentBytes }) {
     env: {
       ANTHROPIC_BASE_URL: providerBaseUrl,
       ANTHROPIC_AUTH_TOKEN: 'st9-local-fixture',
-      ANTHROPIC_MODEL: 'st9-scripted-model',
+      ANTHROPIC_MODEL: 'claude-sonnet-4-6',
     },
   })
   await rpc.call('agent/create', {

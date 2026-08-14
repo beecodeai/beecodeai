@@ -275,6 +275,8 @@ test('createFixture builds isolated business data and preserves attachment bytes
     attachmentRef: 'attachment://20260814/file.txt',
     attachmentHash: sha256Hex(bytes),
   })
+  const provider = calls.find((call) => call.method === 'modelProvider/create')
+  assert.equal(provider.params.env.ANTHROPIC_MODEL, 'claude-sonnet-4-6')
   const upload = calls.find((call) => call.method === 'attachment/upload')
   assert.equal(upload.params.mediaType, 'text/plain')
   const comment = calls.find((call) => call.method === 'comment/create')
