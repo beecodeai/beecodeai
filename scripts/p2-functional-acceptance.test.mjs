@@ -9,6 +9,7 @@ import {
   parseArguments,
   redactText,
   resolveP2Network,
+  summarizeAcceptanceError,
 } from './p2-functional-acceptance.mjs'
 
 test('parseArguments requires the absolute profile and GitHub repository', () => {
@@ -97,6 +98,19 @@ test('loadAcceptanceEnvironment rejects broad permissions and unknown keys', asy
   await chmod(profile, 0o600)
   await writeFile(profile, 'UNEXPECTED=value\n')
   await assert.rejects(loadAcceptanceEnvironment(profile), /Unknown acceptance environment key/)
+})
+
+
+test('acceptance failure summary preserves nested causes while redacting profile values', () => {
+  const failure = new AggregateError(
+    [new Error('GitHub cleanup still listed pull request 66'), new Error('provider token secret-value failed')],
+    'GitHub acceptance or cleanup failed',
+    { cause: new Error('cleanup observation expired') },
+  )
+  assert.equal(
+    summarizeAcceptanceError(failure, ['secret-value']),
+    'GitHub acceptance or cleanup failed\n[1] GitHub cleanup still listed pull request 66\n[2] provider token [REDACTED] failed\ncaused by: cleanup observation expired',
+  )
 })
 
 test('report requires exactly the frozen eight scenarios and redacts every secret', () => {
@@ -372,4 +386,29 @@ test('PR refresh waits for GitHub to recompute mergeability before the UI merge 
   }, 1_000)
   assert.equal(calls, 2)
   assert.equal(result.mergeable, 'MERGEABLE')
+})
+
+test('GitHub cleanup waits for the closed PR to leave the open search index', async () => {
+  const { waitForGithubCleanup } = await import('./p2-acceptance/scenario-1.mjs')
+  const openPullRequests = [[{ number: 66 }], []]
+  let calls = 0
+  const result = await waitForGithubCleanup(
+    async () => {
+      calls += 1
+      return openPullRequests.shift()
+    },
+    async () => [],
+    1_000,
+  )
+  assert.equal(calls, 2)
+  assert.deepEqual(result, { openPullRequests: 0, temporaryRefs: 0 })
+})
+
+
+test('GitHub cleanup fails after its deadline while either observation remains non-empty', async () => {
+  const { waitForGithubCleanup } = await import('./p2-acceptance/scenario-1.mjs')
+  await assert.rejects(
+    waitForGithubCleanup(async () => [], async () => [{ ref: 'refs/heads/st6/run/base' }], 1),
+    /GitHub cleanup visibility timed out/,
+  )
 })

@@ -99,6 +99,22 @@ export function redactText(value, secrets) {
   return redacted
 }
 
+export function summarizeAcceptanceError(error, secrets = []) {
+  const lines = []
+  const visit = (current, label) => {
+    const message = current instanceof Error ? current.message : String(current)
+    lines.push(`${label}${message}`)
+    if (current instanceof AggregateError) {
+      current.errors.forEach((nested, index) => visit(nested, `[${index + 1}] `))
+    }
+    if (current instanceof Error && current.cause) {
+      visit(current.cause, 'caused by: ')
+    }
+  }
+  visit(error, '')
+  return redactText(lines.join('\n'), secrets)
+}
+
 export function assertCompleteReport(report) {
   const ids = Array.isArray(report?.scenarios) ? report.scenarios.map((scenario) => scenario?.id) : []
   if (ids.join(',') !== REQUIRED_SCENARIOS.join(',')) {
@@ -194,7 +210,12 @@ export async function runP2FunctionalAcceptance(argv = process.argv.slice(2)) {
       failure = failure ? new AggregateError([failure, error], 'acceptance and output scan failed') : error
     }
   }
-  if (failure) throw failure
+  if (failure) {
+    if (failure instanceof Error) {
+      failure.acceptanceSummary = summarizeAcceptanceError(failure, secrets)
+    }
+    throw failure
+  }
 
   const report = assertCompleteReport({
     gitSha: sha,
@@ -218,7 +239,7 @@ export async function runP2FunctionalAcceptance(argv = process.argv.slice(2)) {
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href
 if (isMain) {
   runP2FunctionalAcceptance().catch((error) => {
-    console.error(error instanceof Error ? error.message : error)
+    console.error(error?.acceptanceSummary ?? (error instanceof Error ? error.message : error))
     process.exitCode = 1
   })
 }

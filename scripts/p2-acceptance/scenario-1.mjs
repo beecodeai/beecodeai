@@ -204,6 +204,18 @@ export async function waitForGithubMergeable(
   }, timeoutMs)
 }
 
+export async function waitForGithubCleanup(loadOpenPullRequests, loadTemporaryRefs, timeoutMs = 30_000) {
+  return waitFor('GitHub cleanup visibility', async () => {
+    const [openPullRequests, temporaryRefs] = await Promise.all([
+      loadOpenPullRequests(),
+      loadTemporaryRefs(),
+    ])
+    assert.deepEqual(openPullRequests, [])
+    assert.deepEqual(temporaryRefs, [])
+    return { openPullRequests: 0, temporaryRefs: 0 }
+  }, timeoutMs)
+}
+
 async function openTask(page, title) {
   const home = page.getByRole('button', { name: '进入首页' })
   if (await home.isVisible().catch(() => false)) await home.click()
@@ -530,27 +542,23 @@ export async function scenario1(env, githubRepo, secrets) {
   }
   if (result && cleanupErrors.length === 0) {
     try {
-      const openPullRequests = await ghJson([
-        'pr',
-        'list',
-        '--repo',
-        githubRepo,
-        '--state',
-        'open',
-        '--search',
-        runId,
-        '--json',
-        'number',
-      ])
-      const remainingRefs = await api(
-        'GET',
-        `repos/${githubRepo}/git/matching-refs/heads/${prefix}`,
+      const cleanup = await waitForGithubCleanup(
+        () => ghJson([
+          'pr',
+          'list',
+          '--repo',
+          githubRepo,
+          '--state',
+          'open',
+          '--search',
+          runId,
+          '--json',
+          'number',
+        ]),
+        () => api('GET', `repos/${githubRepo}/git/matching-refs/heads/${prefix}`),
       )
-      assert.deepEqual(openPullRequests, [])
-      assert.deepEqual(remainingRefs, [])
       result.evidence.cleanup = {
-        openPullRequests: openPullRequests.length,
-        temporaryRefs: remainingRefs.length,
+        ...cleanup,
         mergeSettingsRestored: true,
       }
     } catch (error) {
