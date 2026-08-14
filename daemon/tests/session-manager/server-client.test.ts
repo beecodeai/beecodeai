@@ -392,6 +392,32 @@ describe('SessionServerClient task event catch-up', () => {
     )
   })
 
+  it('accepts the Server assign_role event without a previous role holder', async () => {
+    const { content: _content, ...eventBase } = event
+    const canonical = {
+      ...eventBase,
+      type: 'agents_updated',
+      changes: [{ action: 'assign_role', role: 'executor', toAgentId: 'a2' }],
+    }
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 'c1',
+      fetch: async () => json({ items: [canonical], readThroughEventId: 7, hasMore: false }),
+    })
+    await expect(client.catchUpTaskEvents('s1', 0, 100)).resolves.toEqual({
+      items: [
+        {
+          ...canonical,
+          changes: [
+            { action: 'assign_role', role: 'executor', fromAgentId: null, toAgentId: 'a2' },
+          ],
+        },
+      ],
+      readThroughEventId: 7,
+      hasMore: false,
+    })
+  })
+
   it('accepts canonical agents_updated history with future fields', async () => {
     const { content: _content, ...eventBase } = event
     const canonical = {
