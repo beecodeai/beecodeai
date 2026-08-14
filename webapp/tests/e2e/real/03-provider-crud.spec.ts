@@ -113,7 +113,9 @@ test('Provider create, detail, update, persistence, and delete use the real Serv
   const profileListResponse = await profileListPromise
   expect(profileListResponse.status()).toBe(200)
   expect(await profileListResponse.json()).toEqual(createdListBody)
-  await expect(page.getByRole('button', { name: /模型\s*1/ })).toBeVisible()
+  const profileModelsButton = page.getByRole('button', { name: '模型', exact: true })
+  await expect(profileModelsButton).toBeVisible()
+  await expect(profileModelsButton.getByText('1', { exact: true })).toBeVisible()
   await testInfo.attach('provider-profile-page', {
     body: await page.screenshot(),
     contentType: 'image/png',
