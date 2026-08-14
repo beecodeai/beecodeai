@@ -86,6 +86,8 @@ test('Credential create, update, persistence, and delete use the real Server', a
         name: updatedName,
         description: updatedDescription,
         instructions: '',
+        envConfigured: false,
+        files: [],
         createdAt: expect.any(Number),
         updatedAt: expect.any(Number),
       },
