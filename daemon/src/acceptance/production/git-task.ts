@@ -136,15 +136,13 @@ export async function runMinimalGitTask({
     const items = body.items
     if (!Array.isArray(items) || items.length !== 1) return undefined
     const item = items[0] as Record<string, unknown>
-    return typeof item.id === 'string' &&
-      typeof item.workdir === 'string' &&
-      typeof item.storePath === 'string'
-      ? item
-      : undefined
+    if (item.lastStatus === 'failed') throw new Error('Git Task Session preparation failed')
+    return typeof item.id === 'string' ? item : undefined
   }, 'Git Task Session')
   const sessionId = String(session.id)
-  const workdir = String(session.workdir)
-  const storePath = String(session.storePath)
+  const daemonRoot = join(isolationRoot, 'daemon')
+  const workdir = join(daemonRoot, 'tasks', taskId, 'workdirs', agentId)
+  const storePath = join(daemonRoot, 'tasks', taskId, 'sessions', `${sessionId}.sqlite`)
   const stream = openSessionStream(serverUrl, sessionId)
   await Promise.race([
     stream.ready,
