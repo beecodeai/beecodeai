@@ -4,6 +4,7 @@ import {
   AdbClient,
   NetworkEvidence,
   RpcClient,
+  ScriptedAnthropicServer,
   createFixture,
   buildAnthropicReply,
   parseDriverArguments,
@@ -31,6 +32,11 @@ test('parseDriverArguments accepts only explicit non-secret device inputs', () =
     ['--device', 'serial-1'],
     ['--device', 'serial-1', '--server-url', 'http://127.0.0.1:9630', '--output-dir', '/tmp/x'],
     ['--device', 'serial-1', '--server-url', 'http://0.0.0.0:9630', '--output-dir', '/tmp/x'],
+    ['--device', 'serial-1', '--server-url', 'http://0.0.0.1:9630', '--output-dir', '/tmp/x'],
+    ['--device', 'serial-1', '--server-url', 'http://224.0.0.1:9630', '--output-dir', '/tmp/x'],
+    ['--device', 'serial-1', '--server-url', 'http://255.255.255.255:9630', '--output-dir', '/tmp/x'],
+    ['--device', 'serial-1', '--server-url', 'http://localhost.:9630', '--output-dir', '/tmp/x'],
+    ['--device', 'serial-1', '--server-url', 'http://[::1]:9630', '--output-dir', '/tmp/x'],
     ['--device', 'serial-1', '--server-url', 'https://lan:9630/path', '--output-dir', '/tmp/x'],
     ['--device', 'serial-1', '--server-url', 'http://lan:9630?secret=x', '--output-dir', '/tmp/x'],
     ['--device', 'serial-1', '--server-url', 'http://lan:9630', '--output-dir', 'relative'],
@@ -131,6 +137,14 @@ test('createFixture builds isolated business data and preserves attachment bytes
         'agent/create': { id: 'st9-agent' },
         'memory/add': { affectedMemoryIds: [1, 2, 3] },
         'memory/forget': { affectedMemoryIds: [3] },
+        'memory/list': {
+          effectiveContext: { capacityChars: 8_000, usedChars: 7_800 },
+          items: [
+            { id: 1, status: 'active' },
+            { id: 2, status: 'overflow' },
+            { id: 3, status: 'forgotten' },
+          ],
+        },
         'comment/create': { eventId: 9 },
       }
       return replies[method]
@@ -159,8 +173,12 @@ test('createFixture builds isolated business data and preserves attachment bytes
   assert.match(comment.params.content, /attachment:\/\/20260814\/file\.txt/)
   assert.deepEqual(comment.params.attachmentRefs, ['attachment://20260814/file.txt'])
   const memoryAdds = calls.filter((call) => call.method === 'memory/add')
-  assert.equal(memoryAdds.length, 2)
-  assert.ok(memoryAdds.some((call) => call.params.contents.some((text) => text.length > 8_000)))
+  assert.equal(memoryAdds.length, 3)
+  assert.deepEqual(
+    memoryAdds.map((call) => call.params.contents[0].length),
+    [7_800, 8_200, 'ST-9 forgotten memory'.length],
+  )
+  assert.ok(calls.some((call) => call.method === 'memory/list'))
 })
 
 test('AdbClient passes arguments without a shell and captures exact bytes', async () => {
@@ -177,4 +195,39 @@ test('AdbClient passes arguments without a shell and captures exact bytes', asyn
     ['-s', 'serial;not-a-shell', 'exec-out', 'cat', '/sdcard/Download/st9-attachment.txt'],
   ])
   assert.ok(invocations.every((item) => item.command === 'adb' && item.options.shell === false))
+})
+
+test('ScriptedAnthropicServer serves non-stream and streaming tool lifecycles', async () => {
+  const server = new ScriptedAnthropicServer()
+  await server.start()
+  try {
+    const textResponse = await fetch(`${server.baseUrl}/v1/messages`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': 'st9-local-fixture' },
+      body: JSON.stringify({ model: 'm', messages: [{ role: 'user', content: '请只回复：收到' }] }),
+    })
+    const text = await textResponse.json()
+    assert.equal(text.content[0].text, '收到')
+    const unauthorized = await fetch(`${server.baseUrl}/v1/messages`, { method: 'POST' })
+    assert.equal(unauthorized.status, 401)
+    assert.equal(text.stop_reason, 'end_turn')
+
+    const command = 'beecodeai comment create --task-id selftest-task-1 --content nonce-1'
+    const streamResponse = await fetch(`${server.baseUrl}/v1/messages`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer st9-local-fixture' },
+      body: JSON.stringify({
+        stream: true,
+        model: 'm',
+        messages: [{ role: 'user', content: `execute ${command}.` }],
+      }),
+    })
+    const stream = await streamResponse.text()
+    assert.match(stream, /event: content_block_start/)
+    assert.match(stream, /"name":"Bash"/)
+    assert.match(stream, /input_json_delta/)
+    assert.doesNotMatch(stream, /st9-local-fixture/)
+  } finally {
+    await server.close()
+  }
 })

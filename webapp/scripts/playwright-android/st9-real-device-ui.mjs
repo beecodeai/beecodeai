@@ -1,8 +1,10 @@
 import { spawn } from 'node:child_process'
+import { chmod, mkdir, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
-import { isIP } from 'node:net'
-import { isAbsolute, resolve } from 'node:path'
+import { createServer } from 'node:http'
+import { isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { validateAcceptanceHost } from '../../../scripts/acceptance-host.mjs'
 
 const APP_ASSET_TYPES = new Set(['document', 'script', 'stylesheet', 'image', 'font', 'manifest', 'media'])
 
@@ -30,16 +32,7 @@ function validateServerUrl(value) {
   ) {
     throw new Error('Server URL must be one canonical http://LAN-host:9630 origin')
   }
-  const host = url.hostname.toLowerCase()
-  if (
-    host === 'localhost' ||
-    host === '0.0.0.0' ||
-    host === '::' ||
-    host === '::1' ||
-    (isIP(host) === 4 && host.startsWith('127.'))
-  ) {
-    throw new Error('Server URL must use a concrete non-loopback LAN host')
-  }
+  validateAcceptanceHost(url.hostname)
   return url.origin
 }
 
@@ -213,6 +206,14 @@ export class AdbClient {
     if (!/^[a-zA-Z0-9._-]+$/.test(filename)) throw new Error('Invalid download filename')
     await this.#exec(['shell', 'rm', '-f', `/sdcard/Download/${filename}`])
   }
+
+  async prepareAndLaunch(packageName) {
+    if (!/^[a-zA-Z0-9._]+$/.test(packageName)) throw new Error('Invalid Android package name')
+    await this.#exec(['shell', 'input', 'keyevent', '224'])
+    await this.#exec(['shell', 'wm', 'dismiss-keyguard'])
+    await this.#exec(['shell', 'pm', 'clear', packageName])
+    await this.#exec(['shell', 'monkey', '-p', packageName, '-c', 'android.intent.category.LAUNCHER', '1'])
+  }
 }
 
 export async function createFixture(rpc, { providerBaseUrl, attachmentBytes }) {
@@ -253,10 +254,16 @@ export async function createFixture(rpc, { providerBaseUrl, attachmentBytes }) {
     providerId,
     runtimeType: 'claude',
   })
-  const active = await rpc.call('memory/add', {
+  await rpc.call('memory/add', {
     agentId,
     authorType: 'human',
-    contents: ['ST-9 active memory', 'O'.repeat(8_200)],
+    contents: ['A'.repeat(7_800)],
+    includeForgotten: true,
+  })
+  await rpc.call('memory/add', {
+    agentId,
+    authorType: 'human',
+    contents: ['O'.repeat(8_200)],
     includeForgotten: true,
   })
   const forgotten = await rpc.call('memory/add', {
@@ -272,6 +279,16 @@ export async function createFixture(rpc, { providerBaseUrl, attachmentBytes }) {
     ids: [forgottenId],
     includeForgotten: true,
   })
+  const memory = await rpc.call('memory/list', { agentId, includeForgotten: true })
+  const statuses = new Set(memory.items.map((item) => item.status))
+  if (
+    memory.effectiveContext.capacityChars !== 8_000 ||
+    memory.effectiveContext.usedChars < 7_700 ||
+    memory.effectiveContext.usedChars > 7_900 ||
+    !['active', 'overflow', 'forgotten'].every((status) => statuses.has(status))
+  ) {
+    throw new Error('Memory fixture did not produce active/overflow/forgotten near capacity')
+  }
   const filename = 'st9-attachment.txt'
   const attachment = await rpc.uploadAttachment(
     task.id,
@@ -321,13 +338,327 @@ export function buildAnthropicReply(body) {
   throw new Error('Unsupported scripted provider prompt')
 }
 
+
+function anthropicMessage(reply, model) {
+  const content =
+    reply.kind === 'text'
+      ? [{ type: 'text', text: reply.text }]
+      : [{ type: 'tool_use', id: 'tool-st9-1', name: reply.name, input: reply.input }]
+  return {
+    id: 'msg_st9_fixture',
+    type: 'message',
+    role: 'assistant',
+    model: typeof model === 'string' ? model : 'st9-scripted-model',
+    content,
+    stop_reason: reply.kind === 'tool' ? 'tool_use' : 'end_turn',
+    stop_sequence: null,
+    usage: { input_tokens: 1, output_tokens: 1 },
+  }
+}
+
+function sseEvent(event, data) {
+  return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
+}
+
+function anthropicStream(reply, model) {
+  const message = anthropicMessage(reply, model)
+  const block = message.content[0]
+  const startBlock =
+    reply.kind === 'text'
+      ? { type: 'text', text: '' }
+      : { type: 'tool_use', id: block.id, name: block.name, input: {} }
+  const delta =
+    reply.kind === 'text'
+      ? { type: 'text_delta', text: reply.text }
+      : { type: 'input_json_delta', partial_json: JSON.stringify(reply.input) }
+  return [
+    sseEvent('message_start', {
+      type: 'message_start',
+      message: { ...message, content: [], stop_reason: null, usage: { input_tokens: 1, output_tokens: 0 } },
+    }),
+    sseEvent('content_block_start', { type: 'content_block_start', index: 0, content_block: startBlock }),
+    sseEvent('content_block_delta', { type: 'content_block_delta', index: 0, delta }),
+    sseEvent('content_block_stop', { type: 'content_block_stop', index: 0 }),
+    sseEvent('message_delta', {
+      type: 'message_delta',
+      delta: { stop_reason: message.stop_reason, stop_sequence: null },
+      usage: { output_tokens: 1 },
+    }),
+    sseEvent('message_stop', { type: 'message_stop' }),
+  ].join('')
+}
+
+export class ScriptedAnthropicServer {
+  #server = null
+  baseUrl = null
+
+  async start() {
+    if (this.#server) throw new Error('Scripted provider already started')
+    this.#server = createServer(async (request, response) => {
+      try {
+        if (request.method !== 'POST' || request.url !== '/v1/messages') {
+          response.writeHead(404).end()
+          return
+        }
+        const authorized =
+          request.headers['x-api-key'] === 'st9-local-fixture' ||
+          request.headers.authorization === 'Bearer st9-local-fixture'
+        if (!authorized) {
+          response.writeHead(401, { 'content-type': 'application/json' })
+          response.end(JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'Unauthorized' } }))
+          return
+        }
+        const chunks = []
+        for await (const chunk of request) chunks.push(chunk)
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+        const reply = buildAnthropicReply(body)
+        if (body.stream === true) {
+          response.writeHead(200, {
+            'content-type': 'text/event-stream',
+            'cache-control': 'no-cache',
+          })
+          response.end(anthropicStream(reply, body.model))
+        } else {
+          response.writeHead(200, { 'content-type': 'application/json' })
+          response.end(JSON.stringify(anthropicMessage(reply, body.model)))
+        }
+      } catch {
+        response.writeHead(400, { 'content-type': 'application/json' })
+        response.end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'Unsupported fixture request' } }))
+      }
+    })
+    await new Promise((resolve, reject) => {
+      this.#server.once('error', reject)
+      this.#server.listen(0, '127.0.0.1', resolve)
+    })
+    const address = this.#server.address()
+    if (!address || typeof address === 'string') throw new Error('Scripted provider failed to bind')
+    this.baseUrl = `http://127.0.0.1:${address.port}`
+    return this.baseUrl
+  }
+
+  async close() {
+    if (!this.#server) return
+    const server = this.#server
+    this.#server = null
+    this.baseUrl = null
+    await new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())))
+  }
+}
+
 export function sha256Hex(bytes) {
   return createHash('sha256').update(bytes).digest('hex')
 }
 
+
+const SCREENSHOTS = [
+  '01-setup-health.png',
+  '02-computers-online.png',
+  '03-computer-resource.png',
+  '04-task-comments.png',
+  '05-task-workflow.png',
+  '06-memory-context-overflow-forgotten.png',
+  '07-attachment-preview.png',
+  '08-attachment-download.png',
+  '09-collection-detail.png',
+  '10-provider-self-test.png',
+  '11-agent-self-test.png',
+]
+const APP_PACKAGE = 'com.beecodeai.app.dev'
+const ATTACHMENT_BYTES = Buffer.from('ST-9 attachment downloaded from the real Android device.\n')
+const sleep = (ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms))
+
+async function waitFor(predicate, label, timeoutMs = 30_000) {
+  const deadline = Date.now() + timeoutMs
+  do {
+    const value = await predicate()
+    if (value) return value
+    await sleep(200)
+  } while (Date.now() < deadline)
+  throw new Error(`${label} deadline exceeded`)
+}
+
+async function navigateInApp(page, path) {
+  await page.evaluate((nextPath) => {
+    window.history.pushState({}, '', nextPath)
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  }, path)
+  await page.waitForURL((url) => url.pathname === path, { timeout: 15_000 })
+}
+
+async function installWebSocketObserver(page, evidence, errors) {
+  await page.exposeFunction('__st9WebSocketEvidence', (kind, value) => {
+    try {
+      if (kind === 'create') evidence.observeWebSocket(value)
+      else if (kind === 'open') evidence.markWebSocketOpen()
+      else if (kind === 'message') evidence.markWebSocketMessage()
+    } catch (error) {
+      errors.push(error instanceof Error ? error.message : 'WebSocket evidence failed')
+    }
+  })
+  await page.evaluate(() => {
+    if (window.__st9WebSocketWrapped) return
+    const NativeWebSocket = window.WebSocket
+    window.WebSocket = class St9ObservedWebSocket extends NativeWebSocket {
+      constructor(url, protocols) {
+        super(url, protocols)
+        void window.__st9WebSocketEvidence('create', String(url))
+        this.addEventListener('open', () => window.__st9WebSocketEvidence('open', ''))
+        this.addEventListener('message', () => window.__st9WebSocketEvidence('message', ''))
+      }
+    }
+    window.__st9WebSocketWrapped = true
+  })
+}
+
+async function attachWebView(serial) {
+  const { _android: android } = await import('playwright')
+  const devices = await android.devices()
+  const device = devices.find((candidate) => candidate.serial() === serial)
+  if (!device) throw new Error('Acquired Android device is not visible to Playwright')
+  const webview = await waitFor(async () => {
+    const matches = (await device.webViews()).filter((candidate) => candidate.pkg() === APP_PACKAGE)
+    if (matches.length > 1) throw new Error('Multiple dev WebViews found on acquired device')
+    return matches[0]
+  }, 'Dev WebView discovery')
+  return { device, page: await webview.page() }
+}
+
 async function main() {
-  parseDriverArguments(process.argv.slice(2))
-  throw new Error('ST-9 real-device driver implementation is incomplete')
+  const { device: serial, serverUrl, outputDir } = parseDriverArguments(process.argv.slice(2))
+  await mkdir(outputDir, { recursive: false, mode: 0o700 })
+  await chmod(outputDir, 0o700)
+  const adb = new AdbClient(serial)
+  let androidDevice
+  let provider
+  const diagnostics = []
+  try {
+    await adb.prepareAndLaunch(APP_PACKAGE)
+    const attached = await attachWebView(serial)
+    androidDevice = attached.device
+    const page = attached.page
+    await page.addStyleTag({
+      content: '*,*::before,*::after { transition: none !important; animation: none !important; }',
+    })
+    page.on('console', (message) => {
+      if (message.type() === 'error') diagnostics.push('console-error')
+    })
+    page.on('pageerror', () => diagnostics.push('page-error'))
+    const evidence = new NetworkEvidence(serverUrl, new URL(page.url()).origin)
+    page.on('request', (request) => {
+      if (!/^https?:/.test(request.url())) return
+      try {
+        evidence.observeHttp(request.method(), request.url(), request.resourceType())
+      } catch (error) {
+        diagnostics.push(error instanceof Error ? error.message : 'HTTP evidence failed')
+      }
+    })
+    await installWebSocketObserver(page, evidence, diagnostics)
+
+    const captured = new Set()
+    const capture = async (name) => {
+      if (!SCREENSHOTS.includes(name)) throw new Error('Unknown screenshot name')
+      if (diagnostics.length > 0) throw new Error(`WebView diagnostics failed (${diagnostics.length})`)
+      await writeFile(join(outputDir, name), await adb.captureScreenshot(), { mode: 0o600 })
+      captured.add(name)
+    }
+
+    await page.locator('#server-url').waitFor({ state: 'visible' })
+    await page.locator('#server-url').fill(serverUrl)
+    await capture('01-setup-health.png')
+    await page.getByRole('button', { name: '连接' }).click()
+    await page.getByText('Local acceptance computer').waitFor({ state: 'visible', timeout: 20_000 })
+    await page.getByText('在线', { exact: true }).waitFor({ state: 'visible', timeout: 20_000 })
+    await waitFor(() => evidence.summary().wsOpened > 0, 'WebSocket open')
+
+    provider = new ScriptedAnthropicServer()
+    await provider.start()
+    const fixture = await createFixture(new RpcClient(serverUrl), {
+      providerBaseUrl: provider.baseUrl,
+      attachmentBytes: ATTACHMENT_BYTES,
+    })
+    await waitFor(() => evidence.summary().wsMessages > 0, 'WebSocket application frame')
+    await capture('02-computers-online.png')
+
+    await navigateInApp(page, `/computers/${fixture.computerId}`)
+    await page.getByText('在线', { exact: true }).waitFor({ state: 'visible', timeout: 20_000 })
+    await page.getByText('实时资源').waitFor({ state: 'visible' })
+    await page.getByText('实时资源').scrollIntoViewIfNeeded()
+    await capture('03-computer-resource.png')
+
+    await navigateInApp(page, `/home/tasks/${fixture.taskId}`)
+    await page.getByText('ST-9 真机界面验收').waitFor({ state: 'visible', timeout: 20_000 })
+    const attachmentLink = page.getByRole('link', { name: 'st9-attachment.txt' })
+    await attachmentLink.waitFor({ state: 'visible', timeout: 20_000 })
+    await capture('04-task-comments.png')
+    await page.getByRole('button', { name: '流程' }).click()
+    await page.getByText('任务流程', { exact: true }).waitFor({ state: 'visible' })
+    await capture('05-task-workflow.png')
+    await page.keyboard.press('Escape')
+
+    await navigateInApp(page, `/agents/${fixture.agentId}/memories`)
+    await page.getByText('有效上下文').waitFor({ state: 'visible', timeout: 20_000 })
+    await page.getByText('未注入', { exact: true }).waitFor({ state: 'visible' })
+    await page.getByRole('button', { name: /已忘记（可恢复）1/ }).evaluate((button) => button.click())
+    await page.getByText('已忘记', { exact: true }).waitFor({ state: 'visible' })
+    await capture('06-memory-context-overflow-forgotten.png')
+
+    await navigateInApp(page, `/home/tasks/${fixture.taskId}`)
+    await attachmentLink.waitFor({ state: 'visible', timeout: 20_000 })
+    await attachmentLink.click()
+    await page.getByText('ST-9 attachment downloaded from the real Android device.').waitFor({
+      state: 'visible',
+      timeout: 20_000,
+    })
+    await capture('07-attachment-preview.png')
+    await adb.removeDownload('st9-attachment.txt')
+    await page.getByRole('button', { name: /下载文件/ }).click()
+    const downloaded = await waitFor(
+      async () => {
+        try {
+          return await adb.readDownload('st9-attachment.txt')
+        } catch {
+          return null
+        }
+      },
+      'Android attachment download',
+      30_000,
+    )
+    if (sha256Hex(downloaded) !== fixture.attachmentHash || !downloaded.equals(ATTACHMENT_BYTES)) {
+      throw new Error('Android attachment bytes do not match upload')
+    }
+    await capture('08-attachment-download.png')
+
+    await navigateInApp(page, `/collections/${fixture.collectionId}`)
+    await page.getByText('ST-9 真机验收').waitFor({ state: 'visible', timeout: 20_000 })
+    await page.getByText('st9-realdevice').waitFor({ state: 'visible' })
+    await capture('09-collection-detail.png')
+
+    await navigateInApp(page, `/models/${fixture.providerId}/edit`)
+    await page.getByRole('button', { name: '自检' }).click()
+    await page.getByText(/Anthropic 协议.*通过/).waitFor({ state: 'visible', timeout: 35_000 })
+    await capture('10-provider-self-test.png')
+
+    await navigateInApp(page, `/agents/${fixture.agentId}`)
+    await page.getByRole('button', { name: '自检' }).click()
+    await page.getByText('自检通过', { exact: true }).waitFor({ state: 'visible', timeout: 125_000 })
+    await page.getByText('隐藏记录已删除').waitFor({ state: 'visible' })
+    await capture('11-agent-self-test.png')
+
+    evidence.assertComplete()
+    if (captured.size !== SCREENSHOTS.length) throw new Error('Screenshot matrix is incomplete')
+    console.log(
+      JSON.stringify({
+        ok: true,
+        screenshots: SCREENSHOTS.length,
+        network: evidence.summary(),
+        attachmentSha256: fixture.attachmentHash,
+      }),
+    )
+  } finally {
+    await provider?.close()
+    await androidDevice?.close()
+  }
 }
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href
