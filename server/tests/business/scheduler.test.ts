@@ -231,3 +231,24 @@ it('loads the compiled production Scheduler under native Node ESM', async () => 
     stdio: 'pipe',
   })
 })
+
+it('permanently closes a recurring Task without chaining another instance', async () => {
+  db.sqlite.exec(
+    `INSERT INTO tasks(id,num,repoId,title,description,status,isRecurring,recurrenceRule,dtstart,nextRunAt,recurringAgentIds,agentIds,pausedAgentIds,credentialIds,referencedRepoIds,createdAt,updatedAt) VALUES('permanent',2,'r','Permanent','D','open',1,'FREQ=DAILY',900000,1000000,'[]','[]','[]','[]','[]',1,1)`,
+  )
+  const { closeTaskAndChainRecurring } = await import('../../src/recurring-task.js')
+  const nextId = closeTaskAndChainRecurring(
+    db.sqlite,
+    'permanent',
+    now,
+    { type: 'human', id: null, taskId: null },
+    true,
+  )
+
+  expect(nextId).toBeNull()
+  expect(
+    db.sqlite
+      .prepare('SELECT status,isRecurring,nextRunAt FROM tasks WHERE id=?')
+      .get('permanent'),
+  ).toEqual({ status: 'closed', isRecurring: 0, nextRunAt: null })
+})

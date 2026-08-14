@@ -128,11 +128,17 @@ const taskAuto: RpcHandler = async (ctx, raw) => {
 const taskLifecycle =
   (kind: 'close' | 'reopen'): RpcHandler =>
   async (ctx, raw) => {
-    const p = parse(z.object({ id: z.string() }), raw),
+    const p = parse(
+        z.object({
+          id: z.string(),
+          ...(kind === 'close' ? { permanent: z.boolean().optional() } : {}),
+        }),
+        raw,
+      ),
       db = sql(ctx)
     if (!get(db, 'tasks', p.id)) nf('task', p.id)
     const a = resolveRequestAuthor(ctx)
-    if (kind === 'close') closeTaskAndChainRecurring(db, p.id, stamp(), a)
+    if (kind === 'close') closeTaskAndChainRecurring(db, p.id, stamp(), a, p.permanent === true)
     else
       db.transaction(() => {
         const at = stamp()

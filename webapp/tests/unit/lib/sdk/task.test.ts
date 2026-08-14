@@ -65,3 +65,16 @@ describe('TaskModule central event cursor', () => {
     })
   })
 })
+
+describe('TaskModule lifecycle', () => {
+  it('sends only lifecycle fields accepted by the central routes', async () => {
+    const post = vi.fn().mockResolvedValue({})
+    const task = new TaskModule({ post } as never)
+
+    await task.close({ id: 'task-1', permanent: true })
+    await task.reopen({ id: 'task-1' })
+
+    expect(post).toHaveBeenNthCalledWith(1, 'task/close', { id: 'task-1', permanent: true })
+    expect(post).toHaveBeenNthCalledWith(2, 'task/reopen', { id: 'task-1' })
+  })
+})
