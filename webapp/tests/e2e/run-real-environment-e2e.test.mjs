@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -119,9 +119,9 @@ async function allocatePorts(count) {
 }
 
 const environmentFixture = `
-import { mkdir, rm } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
-const [root, mode, rawPorts, keep] = process.argv.slice(2)
+const [root, mode, rawPorts, keep, readySentinel] = process.argv.slice(2)
 const ports = rawPorts.split(',').map(Number)
 await mkdir(root, { recursive: true })
 const servers = []
@@ -149,22 +149,42 @@ process.stdin.setEncoding('utf8')
 let input = ''
 process.stdin.on('data', (chunk) => { input += chunk })
 process.stdin.on('end', () => {
-  if (input === 'computer-test\\n') console.log('Local acceptance environment is ready')
-  else void cleanup(4)
+  if (input !== 'computer-test\\n') {
+    void cleanup(4)
+    return
+  }
+  setTimeout(async () => {
+    await writeFile(readySentinel, 'ready')
+    console.log('Local acceptance environment is ready')
+  }, 30)
 })
 setInterval(() => {}, 1000)
 `
 
 const playwrightFixture = `
-const mode = process.argv[2]
-if (mode === 'normal' || mode === 'nonzero') {
-  console.log('ST5_COMPUTER_CREATED {"computerId":"computer-test"}')
-  setTimeout(() => process.exit(mode === 'normal' ? 0 : 2), 20)
-} else if (mode === 'malformed') {
-  console.log('ST5_COMPUTER_CREATED nope')
-} else if (mode === 'duplicate') {
-  console.log('ST5_COMPUTER_CREATED {"computerId":"computer-test"}')
-  console.log('ST5_COMPUTER_CREATED {"computerId":"computer-test"}')
+import { access } from 'node:fs/promises'
+const [phase, mode, readySentinel, expectedComputerId] = process.argv.slice(2)
+console.log('PLAYWRIGHT_PHASE ' + phase)
+if (phase === 'setup') {
+  if (mode === 'normal' || mode === 'nonzero' || mode === 'business-nonzero' || mode === 'hang') {
+    console.log('ST5_COMPUTER_CREATED {"computerId":"computer-test"}')
+    if (mode !== 'hang') setTimeout(() => process.exit(mode === 'nonzero' ? 2 : 0), 20)
+  } else if (mode === 'malformed') {
+    console.log('ST5_COMPUTER_CREATED nope')
+  } else if (mode === 'duplicate') {
+    console.log('ST5_COMPUTER_CREATED {"computerId":"computer-test"}')
+    console.log('ST5_COMPUTER_CREATED {"computerId":"computer-test"}')
+  }
+} else if (phase === 'business') {
+  if (expectedComputerId !== 'computer-test') process.exit(6)
+  try {
+    await access(readySentinel)
+  } catch {
+    console.error('business phase started before full readiness')
+    process.exit(7)
+  }
+  if (mode === 'business-nonzero') process.exit(8)
+  if (mode !== 'hang') process.exit(0)
 }
 setInterval(() => {}, 1000)
 `
@@ -178,31 +198,92 @@ test('runner cleanup covers normal, Playwright failure, malformed/duplicate mark
   try {
     for (const scenario of [
       { environment: 'normal', playwright: 'normal', error: null },
-      { environment: 'normal', playwright: 'nonzero', error: /Playwright failed/ },
+      {
+        environment: 'normal',
+        playwright: 'nonzero',
+        error: /Playwright setup failed/,
+      },
+      {
+        environment: 'normal',
+        playwright: 'business-nonzero',
+        error: /Playwright business failed/,
+      },
       { environment: 'normal', playwright: 'malformed', error: /invalid JSON/ },
-      { environment: 'normal', playwright: 'duplicate', error: /more than once/ },
-      { environment: 'environment-early', playwright: 'hang', error: /Local acceptance/ },
+      {
+        environment: 'normal',
+        playwright: 'duplicate',
+        error: /more than once/,
+      },
+      {
+        environment: 'environment-early',
+        playwright: 'hang',
+        error: /Local acceptance/,
+      },
     ]) {
       const ports = await allocatePorts(3)
       const dataRoot = join(fixtureRoot, `data-${scenario.environment}-${scenario.playwright}`)
+      const readySentinel = join(
+        fixtureRoot,
+        `ready-${scenario.environment}-${scenario.playwright}`,
+      )
       const promise = runRealEnvironmentE2E(['--acceptance-env-file=/tmp/acceptance.env'], {
         resultsRoot: join(fixtureRoot, `results-${scenario.environment}-${scenario.playwright}`),
+        reportRoot: join(fixtureRoot, `report-${scenario.environment}-${scenario.playwright}`),
         ports,
         environmentCommand: {
           command: process.execPath,
-          args: [environmentScript, dataRoot, scenario.environment, ports.join(','), 'false'],
+          args: [
+            environmentScript,
+            dataRoot,
+            scenario.environment,
+            ports.join(','),
+            'false',
+            readySentinel,
+          ],
           cwd: fixtureRoot,
           env: process.env,
         },
-        playwrightCommand: {
+        playwrightCommand: (phase, computerId) => ({
           command: process.execPath,
-          args: [playwrightScript, scenario.playwright],
+          args: [playwrightScript, phase, scenario.playwright, readySentinel, computerId ?? ''],
           cwd: fixtureRoot,
           env: process.env,
-        },
+        }),
       })
       if (scenario.error) await assert.rejects(promise, scenario.error)
-      else await promise
+      else {
+        await promise
+        const playwrightLog = await readFile(
+          join(
+            fixtureRoot,
+            `results-${scenario.environment}-${scenario.playwright}`,
+            'playwright.log',
+          ),
+          'utf8',
+        )
+        assert.equal(playwrightLog.match(/PLAYWRIGHT_PHASE setup/g)?.length, 1)
+        assert.match(playwrightLog, /ST5_COMPUTER_CREATED/)
+        assert.equal(playwrightLog.match(/PLAYWRIGHT_PHASE business/g)?.length, 1)
+        const controlLog = await readFile(
+          join(
+            fixtureRoot,
+            `results-${scenario.environment}-${scenario.playwright}`,
+            'control.log',
+          ),
+          'utf8',
+        )
+        assert.equal(
+          controlLog,
+          [
+            'PHASE1_START',
+            'PHASE1_MARKER {"computerId":"computer-test"}',
+            'STDIN_HANDOFF {"computerId":"computer-test"}',
+            'FULL_READY {"computerId":"computer-test"}',
+            'PHASE2_START {"computerId":"computer-test"}',
+            '',
+          ].join('\n'),
+        )
+      }
       await assert.rejects(stat(dataRoot), { code: 'ENOENT' })
     }
   } finally {
@@ -223,21 +304,23 @@ test('runner SIGINT and SIGTERM paths synchronously own cleanup and preserve sig
     ]) {
       const ports = await allocatePorts(3)
       const dataRoot = join(fixtureRoot, `data-${signal}`)
+      const readySentinel = join(fixtureRoot, `ready-${signal}`)
       const run = runRealEnvironmentE2E(['--acceptance-env-file=/tmp/acceptance.env'], {
         resultsRoot: join(fixtureRoot, `results-${signal}`),
+        reportRoot: join(fixtureRoot, `report-${signal}`),
         ports,
         environmentCommand: {
           command: process.execPath,
-          args: [environmentScript, dataRoot, 'normal', ports.join(','), 'false'],
+          args: [environmentScript, dataRoot, 'normal', ports.join(','), 'false', readySentinel],
           cwd: fixtureRoot,
           env: process.env,
         },
-        playwrightCommand: {
+        playwrightCommand: (phase, computerId) => ({
           command: process.execPath,
-          args: [playwrightScript, 'hang'],
+          args: [playwrightScript, phase, 'hang', readySentinel, computerId ?? ''],
           cwd: fixtureRoot,
           env: process.env,
-        },
+        }),
       })
       setTimeout(() => process.emit(signal, signal), 50)
       await assert.rejects(run, (error) => error.exitCode === exitCode)
@@ -254,24 +337,26 @@ test('runner keep-data preserves only the explicit data directory while still re
   const playwrightScript = join(fixtureRoot, 'playwright.mjs')
   const dataRoot = join(fixtureRoot, 'kept-data')
   const ports = await allocatePorts(3)
+  const readySentinel = join(fixtureRoot, 'ready-keep')
   await writeFile(environmentScript, environmentFixture)
   await writeFile(playwrightScript, playwrightFixture)
   try {
     await runRealEnvironmentE2E(['--keep-data', '--acceptance-env-file=/tmp/acceptance.env'], {
       resultsRoot: join(fixtureRoot, 'results'),
+      reportRoot: join(fixtureRoot, 'report'),
       ports,
       environmentCommand: {
         command: process.execPath,
-        args: [environmentScript, dataRoot, 'normal', ports.join(','), 'true'],
+        args: [environmentScript, dataRoot, 'normal', ports.join(','), 'true', readySentinel],
         cwd: fixtureRoot,
         env: process.env,
       },
-      playwrightCommand: {
+      playwrightCommand: (phase, computerId) => ({
         command: process.execPath,
-        args: [playwrightScript, 'normal'],
+        args: [playwrightScript, phase, 'normal', readySentinel, computerId ?? ''],
         cwd: fixtureRoot,
         env: process.env,
-      },
+      }),
     })
     assert.equal((await stat(dataRoot)).isDirectory(), true)
   } finally {

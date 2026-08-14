@@ -5,25 +5,35 @@ const serverUrl = process.env.PLAYWRIGHT_SERVER_URL
 const runPrefix = process.env.ST5_RUN_PREFIX
 if (!serverUrl || !runPrefix) throw new Error('real E2E environment variables are required')
 
-test('Setup creates the Computer whose install identity registers and becomes online', async ({
+test('@phase1 Setup persists the Server URL and creates the Computer install identity', async ({
   page,
 }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: '连接 BeeCodeAI Server' })).toBeVisible()
 
-  const healthResponse = page.waitForResponse(
+  const healthResponsePromise = page.waitForResponse(
     (response) => response.url() === `${serverUrl}/api/server/health`,
   )
   await page.getByLabel('Server 地址').fill(`${serverUrl}/`)
   await page.getByRole('button', { name: '连接' }).click()
-  expect((await healthResponse).status()).toBe(200)
+  const healthResponse = await healthResponsePromise
+  expect(healthResponse.status()).toBe(200)
+  await expect(healthResponse.json()).resolves.toEqual({
+    service: 'beecodeai-server',
+    version: '0.1.0',
+    ready: true,
+  })
   await expect(page.getByRole('heading', { name: '电脑' })).toBeVisible()
-  await expect
-    .poll(() => page.evaluate((key) => localStorage.getItem(key), STORAGE_KEYS.SERVER_URL))
-    .toBe(serverUrl)
+  expect(await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEYS.SERVER_URL)).toBe(
+    serverUrl,
+  )
 
   await page.reload()
   await expect(page.getByRole('heading', { name: '电脑' })).toBeVisible()
+  const persistedPage = await page.context().newPage()
+  await persistedPage.goto('/')
+  await expect(persistedPage.getByRole('heading', { name: '电脑' })).toBeVisible()
+  await persistedPage.close()
 
   const displayName = `${runPrefix}-computer`
   await page.getByLabel('添加电脑').click()
@@ -53,37 +63,4 @@ test('Setup creates the Computer whose install identity registers and becomes on
   process.stdout.write(
     `ST5_COMPUTER_CREATED ${JSON.stringify({ computerId: created.computerId })}\n`,
   )
-
-  await page.getByRole('button', { name: '返回' }).click()
-  await page.getByRole('button', { name: displayName }).click()
-  await expect(page.getByText(created.computerId, { exact: true })).toBeVisible()
-  await expect
-    .poll(
-      async () => {
-        const statusResponsePromise = page.waitForResponse(
-          (response) => response.url() === `${serverUrl}/api/computer/status`,
-        )
-        await page.getByRole('button', { name: '刷新实时状态' }).click()
-        return (await statusResponsePromise).status()
-      },
-      {
-        message: `Computer ${created.computerId} did not become online after explicit refresh`,
-        timeout: 30_000,
-        intervals: [250, 500, 1_000],
-      },
-    )
-    .toBe(200)
-  await expect(page.getByText('在线')).toBeVisible()
-  await expect(page.getByRole('heading', { name: '实时资源' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Runtime 信息' })).toBeVisible()
-
-  const status = await page.request.post(`${serverUrl}/api/computer/status`, {
-    data: { computerId: created.computerId },
-  })
-  expect(status.status()).toBe(200)
-  await expect(status.json()).resolves.toMatchObject({ ok: true, computerId: created.computerId })
-
-  await page.reload()
-  await expect(page.getByText(created.computerId, { exact: true })).toBeVisible()
-  await expect(page.getByText('在线')).toBeVisible({ timeout: 10_000 })
 })

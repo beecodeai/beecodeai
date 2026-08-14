@@ -2,6 +2,8 @@ import { defineConfig, devices } from '@playwright/test'
 
 const baseURL = process.env.PLAYWRIGHT_BASE_URL
 if (!baseURL) throw new Error('PLAYWRIGHT_BASE_URL is required')
+const phase = process.env.ST5_PHASE ?? 'all'
+if (!['setup', 'business', 'all'].includes(phase)) throw new Error(`Unknown ST5_PHASE: ${phase}`)
 
 export default defineConfig({
   testDir: './tests/e2e/real',
@@ -12,10 +14,10 @@ export default defineConfig({
   workers: 1,
   reporter: [
     ['list'],
-    ['html', { outputFolder: 'playwright-report/real-environment', open: 'never' }],
-    ['json', { outputFile: 'test-results/real-environment/results.json' }],
+    ['html', { outputFolder: `playwright-report/real-environment/${phase}`, open: 'never' }],
+    ['json', { outputFile: `test-results/real-environment/${phase}.json` }],
   ],
-  outputDir: 'test-results/real-environment/artifacts',
+  outputDir: `test-results/real-environment/artifacts/${phase}`,
   use: {
     baseURL,
     trace: 'retain-on-failure',

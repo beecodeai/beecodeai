@@ -11,6 +11,7 @@ const childStopTimeoutMs = 5_000
 const webappRoot = fileURLToPath(new URL('../../', import.meta.url))
 const repositoryRoot = dirname(webappRoot)
 const resultsRoot = join(webappRoot, 'test-results', 'real-environment')
+const reportRoot = join(webappRoot, 'playwright-report', 'real-environment')
 
 export function parseRunnerArguments(argv) {
   let acceptanceEnvFile
@@ -92,7 +93,11 @@ export function observeLines(stream, { write, onLine, onError }) {
 
 function childExit(child, name) {
   if (child.exitCode !== null || child.signalCode !== null) {
-    return Promise.resolve({ name, code: child.exitCode, signal: child.signalCode })
+    return Promise.resolve({
+      name,
+      code: child.exitCode,
+      signal: child.signalCode,
+    })
   }
   return new Promise((resolve, reject) => {
     child.once('error', reject)
@@ -175,13 +180,20 @@ function installSignalHandlers() {
 export async function runRealEnvironmentE2E(argv = process.argv.slice(2), options = {}) {
   const { acceptanceEnvFile, keepData } = parseRunnerArguments(argv)
   const runResultsRoot = options.resultsRoot ?? resultsRoot
+  const runReportRoot = options.reportRoot ?? reportRoot
   const ports = options.ports ?? [9630, 9690, 9380]
-  await rm(runResultsRoot, { recursive: true, force: true })
-  await mkdir(runResultsRoot, { recursive: true })
-  const environmentLog = createWriteStream(join(runResultsRoot, 'environment.log'), {
-    flags: 'wx',
-    mode: 0o600,
-  })
+  await Promise.all([
+    rm(runResultsRoot, { recursive: true, force: true }),
+    rm(runReportRoot, { recursive: true, force: true }),
+  ])
+  await Promise.all([
+    mkdir(runResultsRoot, { recursive: true }),
+    mkdir(runReportRoot, { recursive: true }),
+  ])
+  const logOptions = { flags: 'wx', mode: 0o600 }
+  const environmentLog = createWriteStream(join(runResultsRoot, 'environment.log'), logOptions)
+  const playwrightLog = createWriteStream(join(runResultsRoot, 'playwright.log'), logOptions)
+  const controlLog = createWriteStream(join(runResultsRoot, 'control.log'), logOptions)
   const webSetupReady = deferred()
   const fullReady = deferred()
   const streamFailure = deferred()
@@ -244,63 +256,87 @@ export async function runRealEnvironmentE2E(argv = process.argv.slice(2), option
       }),
     ])
 
-    const playwrightCommand = options.playwrightCommand ?? {
-      command: process.execPath,
-      args: [
-        join(webappRoot, 'node_modules', '@playwright', 'test', 'cli.js'),
-        'test',
-        '--config',
-        'playwright.real.config.ts',
-      ],
-      cwd: webappRoot,
-      env: {
-        ...process.env,
-        PLAYWRIGHT_BASE_URL: 'http://127.0.0.1:9380',
-        PLAYWRIGHT_SERVER_URL: 'http://127.0.0.1:9630',
-        ST5_RUN_PREFIX: runPrefix(),
-        ST5_ACCEPTANCE_ENV_FILE: acceptanceEnvFile,
-      },
+    const prefix = runPrefix()
+    controlLog.write('PHASE1_START\n')
+    const playwrightCommandFor = (phase) => {
+      if (options.playwrightCommand) return options.playwrightCommand(phase, markerId)
+      return {
+        command: process.execPath,
+        args: [
+          join(webappRoot, 'node_modules', '@playwright', 'test', 'cli.js'),
+          'test',
+          '--config',
+          'playwright.real.config.ts',
+          phase === 'setup' ? '--grep' : '--grep-invert',
+          '@phase1',
+        ],
+        cwd: webappRoot,
+        env: {
+          ...process.env,
+          PLAYWRIGHT_BASE_URL: 'http://127.0.0.1:9380',
+          PLAYWRIGHT_SERVER_URL: 'http://127.0.0.1:9630',
+          ST5_RUN_PREFIX: prefix,
+          ST5_ACCEPTANCE_ENV_FILE: acceptanceEnvFile,
+          ST5_PHASE: phase,
+          ...(phase === 'business' ? { ST5_COMPUTER_ID: markerId } : {}),
+        },
+      }
     }
-    playwright = spawn(playwrightCommand.command, playwrightCommand.args, {
-      cwd: playwrightCommand.cwd,
-      env: playwrightCommand.env,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      shell: false,
-    })
-    observeLines(playwright.stdout, {
-      write: (chunk) => process.stdout.write(chunk),
-      onLine: (line) => {
-        const marker = parseComputerCreatedMarker(line.trim())
-        if (!marker) return
-        if (markerId !== null) throw new Error('ST5 Computer marker was emitted more than once')
-        markerId = marker.computerId
-        environment.stdin.end(`${marker.computerId}\n`)
-      },
-      onError: (error) => markerFailure.resolve(error),
-    })
-    observeLines(playwright.stderr, {
-      write: (chunk) => process.stderr.write(chunk),
-      onLine: () => {},
-      onError: (error) => streamFailure.resolve(error),
-    })
-    const playwrightExit = childExit(playwright, 'Playwright')
-    const playwrightResult = await Promise.race([
-      playwrightExit,
-      exitFailure(environmentExit, 'Local acceptance during Playwright'),
-      signals.promise,
-      streamFailure.promise.then((error) => {
-        throw error
-      }),
-      markerFailure.promise.then((error) => {
-        throw error
-      }),
-    ])
-    if (playwrightResult.code !== 0) {
-      throw new Error(
-        `Playwright failed (${playwrightResult.code === null ? playwrightResult.signal : playwrightResult.code})`,
-      )
+    const runPlaywrightPhase = async (phase) => {
+      const command = playwrightCommandFor(phase)
+      playwright = spawn(command.command, command.args, {
+        cwd: command.cwd,
+        env: command.env,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        shell: false,
+      })
+      observeLines(playwright.stdout, {
+        write: (chunk) => {
+          process.stdout.write(chunk)
+          playwrightLog.write(chunk)
+        },
+        onLine: (line) => {
+          const marker = parseComputerCreatedMarker(line.trim())
+          if (!marker) return
+          if (phase !== 'setup') throw new Error('ST5 Computer marker was emitted outside phase 1')
+          if (markerId !== null) throw new Error('ST5 Computer marker was emitted more than once')
+          markerId = marker.computerId
+          const frame = JSON.stringify({ computerId: marker.computerId })
+          controlLog.write(`PHASE1_MARKER ${frame}\n`)
+          controlLog.write(`STDIN_HANDOFF ${frame}\n`)
+          environment.stdin.end(`${marker.computerId}\n`)
+        },
+        onError: (error) => markerFailure.resolve(error),
+      })
+      observeLines(playwright.stderr, {
+        write: (chunk) => {
+          process.stderr.write(chunk)
+          playwrightLog.write(chunk)
+        },
+        onLine: () => {},
+        onError: (error) => streamFailure.resolve(error),
+      })
+      const phaseExit = childExit(playwright, `Playwright ${phase}`)
+      const result = await Promise.race([
+        phaseExit,
+        exitFailure(environmentExit, `Local acceptance during Playwright ${phase}`),
+        signals.promise,
+        streamFailure.promise.then((error) => {
+          throw error
+        }),
+        markerFailure.promise.then((error) => {
+          throw error
+        }),
+      ])
+      if (result.code !== 0) {
+        throw new Error(
+          `Playwright ${phase} failed (${result.code === null ? result.signal : result.code})`,
+        )
+      }
     }
-    if (!markerId) throw new Error('Playwright did not emit the ST5 Computer marker')
+
+    await runPlaywrightPhase('setup')
+    if (!markerId) throw new Error('Playwright phase 1 did not emit the ST5 Computer marker')
     await Promise.race([
       fullReady.promise,
       exitFailure(environmentExit, 'Local acceptance before full readiness'),
@@ -312,6 +348,10 @@ export async function runRealEnvironmentE2E(argv = process.argv.slice(2), option
         throw error
       }),
     ])
+    const phase2Frame = JSON.stringify({ computerId: markerId })
+    controlLog.write(`FULL_READY ${phase2Frame}\n`)
+    controlLog.write(`PHASE2_START ${phase2Frame}\n`)
+    await runPlaywrightPhase('business')
   } catch (error) {
     primaryError = error instanceof Error ? error : new Error(String(error))
   } finally {
@@ -327,8 +367,12 @@ export async function runRealEnvironmentE2E(argv = process.argv.slice(2), option
         cleanupErrors.push(error)
       }
     }
-    environmentLog.end()
-    await new Promise((resolve) => environmentLog.once('close', resolve))
+    for (const log of [environmentLog, playwrightLog, controlLog]) log.end()
+    await Promise.all(
+      [environmentLog, playwrightLog, controlLog].map(
+        (log) => new Promise((resolve) => log.once('close', resolve)),
+      ),
+    )
     for (const port of ports) {
       try {
         await assertPortReleased(port)
