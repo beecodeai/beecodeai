@@ -1,3 +1,4 @@
+import type Database from 'better-sqlite3'
 import { z } from 'zod'
 import {
   getRow as get,
@@ -14,6 +15,30 @@ import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { appendEvent as append } from './task-events.js'
 import { applyWorkflow } from './workflow-routes.js'
+
+function commentRow(db: Database.Database, eventId: number) {
+  const event = get(db, 'taskEvents', eventId)
+  if (!event) nf('taskEvent', eventId)
+  const task = get(db, 'tasks', String(event.taskId))
+  if (!task) nf('task', String(event.taskId))
+  const payload = JSON.parse(String(event.payload)) as Record<string, unknown>
+  const [row] = enrichPullRequestLinks(db, [
+    {
+      id: Number(event.id),
+      repoId: String(task.repoId),
+      taskId: String(event.taskId),
+      authorId: event.authorId === null ? null : String(event.authorId),
+      authorType:
+        event.authorType === 'agent' || event.authorType === 'system'
+          ? String(event.authorType)
+          : 'human',
+      content:
+        payload.content === null || payload.content === undefined ? '' : String(payload.content),
+      createdAt: Number(event.createdAt),
+    },
+  ])
+  return { ...row, pullRequestLinks: row?.pullRequestLinks ?? [] }
+}
 
 const commentCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(
@@ -57,7 +82,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
     return id
   })()
   ctx.deps.coordinator.wakeTask(p.taskId)
-  return { eventId: eventId }
+  return commentRow(db, eventId)
 }
 const commentList: RpcHandler = async (ctx, raw) => {
   const p = parse(
@@ -65,21 +90,18 @@ const commentList: RpcHandler = async (ctx, raw) => {
     raw,
   )
   const db = sql(ctx)
-  const rows = (
-    db
-      .prepare("SELECT * FROM taskEvents WHERE taskId=? AND type='comment' AND id>? ORDER BY id")
-      .all(p.taskId, p.afterEventId ?? 0) as Record<string, unknown>[]
-  ).map((r) => ({
-    id: Number(r.id),
-    taskId: String(r.taskId),
-    type: String(r.type),
-    authorId: r.authorId === null ? null : String(r.authorId),
-    authorType: String(r.authorType),
-    authorTaskId: r.authorTaskId === null ? null : String(r.authorTaskId),
-    createdAt: Number(r.createdAt),
-    ...(JSON.parse(String(r.payload)) as Record<string, unknown>),
-  }))
-  return { items: enrichPullRequestLinks(db, rows) }
+  const rows = db
+    .prepare(
+      `SELECT id FROM taskEvents
+       WHERE taskId=? AND id>? AND (
+         type='comment' OR
+         (type='stage_changed' AND json_extract(payload,'$.content') IS NOT NULL) OR
+         type='workflow_action'
+       )
+       ORDER BY id`,
+    )
+    .all(p.taskId, p.afterEventId ?? 0) as Array<{ id: number }>
+  return { items: rows.map((row) => commentRow(db, row.id)) }
 }
 export function registerCommentRoutes(register: Register) {
   register('comment/create', commentCreate)

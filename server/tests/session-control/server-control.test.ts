@@ -91,7 +91,7 @@ describe('server session control', () => {
     const port = await daemon(c, seen)
     await rpc('daemon/computer/register', { computerId: c, listenPort: port })
     await rpc('agent/create', { id: 'a1', computerId: c, runtimeType: 'claude' })
-    await rpc('repo/create', { id: 'r1', repoType: 'git', gitUrl: 'x' })
+    await rpc('repo/create', { id: 'r1', repoType: 'git', gitUrl: 'git@example.com:r1.git' })
     const t = (await rpc('task/create', { repoId: 'r1', title: 'T' })).body as { id: string }
     await rpc('task/updateAgents', {
       id: t.id,
@@ -134,7 +134,7 @@ describe('server session control', () => {
     if (!address || typeof address === 'string') throw 0
     await rpc('daemon/computer/register', { computerId: c, listenPort: address.port })
     await rpc('agent/create', { id: 'a1', computerId: c, runtimeType: 'claude' })
-    await rpc('repo/create', { id: 'r1', repoType: 'git', gitUrl: 'x' })
+    await rpc('repo/create', { id: 'r1', repoType: 'git', gitUrl: 'git@example.com:r1.git' })
     const t = (await rpc('task/create', { repoId: 'r1', title: 'T' })).body as { id: string }
     expect(
       (
@@ -154,7 +154,7 @@ describe('server session control', () => {
     const port = await daemon(c, seen)
     await rpc('daemon/computer/register', { computerId: c, listenPort: port })
     await rpc('agent/create', { id: 'a1', computerId: c, runtimeType: 'claude' })
-    await rpc('repo/create', { id: 'r1', repoType: 'git', gitUrl: 'x' })
+    await rpc('repo/create', { id: 'r1', repoType: 'git', gitUrl: 'git@example.com:r1.git' })
     const t = (await rpc('task/create', { repoId: 'r1', title: 'T' })).body as { id: string }
     await rpc('task/updateAgents', {
       id: t.id,
@@ -180,7 +180,7 @@ describe('server session control', () => {
     const port = await daemon(c, seen)
     await rpc('daemon/computer/register', { computerId: c, listenPort: port })
     await rpc('agent/create', { id: 'a1', computerId: c, runtimeType: 'claude' })
-    await rpc('repo/create', { id: 'r1', repoType: 'git', gitUrl: 'x' })
+    await rpc('repo/create', { id: 'r1', repoType: 'git', gitUrl: 'git@example.com:r1.git' })
     const t = (await rpc('task/create', { repoId: 'r1', title: 'T' })).body as { id: string }
     await rpc('task/updateAgents', {
       id: t.id,
@@ -226,7 +226,7 @@ describe('server session control', () => {
     const port = await daemon(c, seen)
     await rpc('daemon/computer/register', { computerId: c, listenPort: port })
     await rpc('agent/create', { id: 'a1', computerId: c, runtimeType: 'claude' })
-    await rpc('repo/create', { id: 'r1', repoType: 'git', gitUrl: 'x' })
+    await rpc('repo/create', { id: 'r1', repoType: 'git', gitUrl: 'git@example.com:r1.git' })
     const t = (await rpc('task/create', { repoId: 'r1', title: 'T' })).body as { id: string }
     await new Promise((resolve) => setTimeout(resolve, 10))
     const before = seen.length
