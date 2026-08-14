@@ -493,6 +493,7 @@ export async function scenario1(env, githubRepo, secrets) {
           inactive: inactive.body.code,
           daemonViewCalls: 0,
         },
+        cliTargets: { viewUrl: humanPr.html_url, mergeUrl: mergePr.html_url },
         initial: snapshotFacts(initialCli),
         refreshed: snapshotFacts(refreshedCli),
         humanMain: { pr: humanPr.number, mainBefore, mainAfter: humanMainSha, systemComments: 1 },

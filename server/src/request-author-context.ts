@@ -32,7 +32,7 @@ export function resolveRequestAuthor(ctx: Parameters<RpcHandler>[0]): Author {
   const context = parseContext(ctx.sessionContext)
   const db = ctx.deps.db.sqlite
   const session = getRow(db, 'sessions', context.sessionId)
-  if (!session)
+  if (session?.desiredState !== 'active')
     throw new RpcError('SessionNotFound', 'Session not found', { sessionId: context.sessionId })
   const taskId = String(session.taskId)
   const agentId = String(session.agentId)

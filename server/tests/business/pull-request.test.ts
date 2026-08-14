@@ -153,6 +153,18 @@ it('rejects unsupported URLs, allows unrelated repositories and requires a uniqu
   expect(calls).toHaveLength(1)
 })
 
+it('rejects an ended agent context before any PR daemon request', async () => {
+  db.sqlite
+    .prepare(
+      "UPDATE sessions SET desiredState='ended',desiredReason='agent_paused',desiredEndedAt=2 WHERE id='s'",
+    )
+    .run()
+  const result = await rpc('pullRequest/merge', { taskId: 't', url }, true)
+  expect(result.response.status).toBe(404)
+  expect(result.body.code).toBe('SessionNotFound')
+  expect(calls).toEqual([])
+})
+
 it('enforces agent role and main-branch privilege before merge execution', async () => {
   db.sqlite.exec(`
     INSERT INTO agents(id,computerId,runtimeType,createdAt,updatedAt) VALUES('b','c','claude',1,1);

@@ -74,3 +74,68 @@ test('checked-in runtime ledger covers the current four-source inventory', async
   const markdown = await readFile(`${repositoryRoot}/docs/api-runtime-ledger.md`, 'utf8')
   assert.doesNotThrow(() => assertLedgerCoverage(inventory, parseLedgerRows(markdown)))
 })
+
+test('ST-7 report requires every mechanical CLI command exactly once', async () => {
+  const { assertCompleteSt7Report } = await import('./st7-functional-acceptance.mjs')
+  const inventory = await enumeratePublicApiInventory(repositoryRoot)
+  const report = {
+    sourceInventory: Object.fromEntries(
+      ['cli', 'webapp', 'server', 'daemon'].map((surface) => [
+        surface,
+        inventory[surface].map((entry) => entry.id),
+      ]),
+    ),
+    cliCommands: inventory.cli.map((entry) => ({ id: entry.id, ok: true })),
+    governance: { ok: true },
+    cleanup: { ok: true },
+    secretScan: { ok: true },
+  }
+  assert.equal(assertCompleteSt7Report(report, inventory), report)
+  assert.throws(
+    () => assertCompleteSt7Report({ ...report, cliCommands: report.cliCommands.slice(1) }, inventory),
+    /CLI report IDs do not match mechanical inventory/,
+  )
+  assert.throws(
+    () =>
+      assertCompleteSt7Report(
+        { ...report, governance: { ok: false }, cliCommands: report.cliCommands },
+        inventory,
+      ),
+    /governance, cleanup, and secret scan must pass/,
+  )
+})
+
+
+test('compiled CLI parser accepts pretty-printed JSON output', async () => {
+  const { parseCliJsonOutput } = await import('./st7-acceptance/cli-matrix.mjs')
+  assert.deepEqual(parseCliJsonOutput('{\n  "items": []\n}'), { items: [] })
+})
+
+test('ST-7 driver composes production environment, CLI matrix, governance, and cleanup', async () => {
+  const { runSt7FunctionalAcceptance } = await import('./st7-functional-acceptance.mjs')
+  const inventory = await enumeratePublicApiInventory(repositoryRoot)
+  const calls = []
+  const environment = {
+    root: '/tmp/st7-test-root',
+    children: [],
+    cleanup: async () => calls.push('cleanup'),
+  }
+  const result = await runSt7FunctionalAcceptance([], {
+    options: { acceptanceEnvFile: '/tmp/acceptance.env', githubRepo: 'owner/repo' },
+    acceptedEnvironment: { ACCEPTANCE_ANTHROPIC_API_KEY: 'fixture-secret' },
+    network: { serverPort: 41001, daemonPort: 41002, webappPort: 41003 },
+    gitSha: 'a'.repeat(40),
+    inventory,
+    startEnvironment: async () => environment,
+    runGithubScenario: async () => ({ ok: true, evidence: { temporaryBase: {} } }),
+    runCliMatrix: async () => inventory.cli.map((entry) => ({ id: entry.id, ok: true })),
+    runGovernanceScenario: async () => ({ ok: true }),
+    assertCleanup: async () => calls.push('assert-cleanup'),
+    writeReport: false,
+  })
+  assert.equal(result.report.gitSha, 'a'.repeat(40))
+  assert.equal(result.report.integrationBaseSha, 'f44b36479b9e97ca5e3890f350d0b98a0299e6c9')
+  assert.deepEqual(calls, ['cleanup', 'assert-cleanup'])
+  assert.equal(result.report.cliCommands.length, 72)
+  assert.equal(result.report.secretScan.ok, true)
+})

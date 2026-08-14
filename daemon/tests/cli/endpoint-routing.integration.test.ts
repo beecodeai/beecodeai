@@ -274,11 +274,20 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     },
     {
       name: 'Agent create',
-      args: ['agent', 'create', '--id', 'agent-new'],
+      args: [
+        'agent',
+        'create',
+        '--id',
+        'agent-new',
+        '--computer-id',
+        'computer-a',
+        '--runtime-type',
+        'codebuddy',
+      ],
       request: {
         method: 'POST',
         path: '/api/agent/create',
-        body: { id: 'agent-new' },
+        body: { id: 'agent-new', computerId: 'computer-a', runtimeType: 'codebuddy' },
       },
     },
     {
@@ -727,6 +736,39 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     const result = await runCli(server.url, daemon.url, args)
     expect(result).toMatchObject({ status: 0 })
     expect(server.requests).toEqual([request])
+    expect(daemon.requests).toEqual([])
+  })
+
+  it('documents and rejects missing Agent Computer/Runtime before transport', async () => {
+    const server = await startStrictEndpoint([])
+    const daemon = await startStrictEndpoint([])
+    const help = await runCli(server.url, daemon.url, ['agent', 'create', '--help'], false)
+    expect(help.status).toBe(0)
+    expect(help.stdout).toContain('--computer-id <id>')
+    expect(help.stdout).toContain('--runtime-type <type>')
+
+    const missingComputer = await runCli(server.url, daemon.url, [
+      'agent',
+      'create',
+      '--id',
+      'missing-computer',
+      '--runtime-type',
+      'codebuddy',
+    ])
+    expect(missingComputer.status).toBe(1)
+    expect(missingComputer.stderr).toContain("required option '--computer-id <id>' not specified")
+
+    const missingRuntime = await runCli(server.url, daemon.url, [
+      'agent',
+      'create',
+      '--id',
+      'missing-runtime',
+      '--computer-id',
+      'computer-a',
+    ])
+    expect(missingRuntime.status).toBe(1)
+    expect(missingRuntime.stderr).toContain("required option '--runtime-type <type>' not specified")
+    expect(server.requests).toEqual([])
     expect(daemon.requests).toEqual([])
   })
 
