@@ -6,9 +6,8 @@ import type { AttachmentPreviewTarget } from '@/components/attachment-preview/ty
 import { openAttachment } from '@/utils/open-link'
 
 const readAttachment = vi.fn()
-const downloadUrl = vi.fn(() => 'https://server.test/api/attachment/download?id=att-text')
 vi.mock('@/services/agent-client', () => ({
-  getClient: () => ({ attachment: { read: readAttachment, downloadUrl } }),
+  getClient: () => ({ attachment: { read: readAttachment } }),
 }))
 
 vi.mock('@/utils/platform', () => ({ isCapacitor: () => true }))
@@ -91,6 +90,7 @@ describe('AttachmentPreviewDialog history', () => {
     const onClosed = vi.fn()
     const target: AttachmentPreviewTarget = {
       kind: 'text',
+      taskId: 'task-1',
       attachmentSrc: 'attachment://att-note',
       filename: 'note.txt',
       typeFilename: 'note.txt',
@@ -109,11 +109,15 @@ describe('AttachmentPreviewDialog history', () => {
 
   it('keeps an oversized text attachment in the full-screen host without fallback', async () => {
     readAttachment.mockResolvedValue({
-      headers: new Headers({ 'Content-Length': String(2 * 1024 * 1024 + 1) }),
+      blob: new Blob([]),
+      filename: 'large.md',
+      mediaType: 'text/markdown',
+      sizeBytes: 2 * 1024 * 1024 + 1,
     })
     const onClosed = vi.fn()
     const target: AttachmentPreviewTarget = {
       kind: 'text',
+      taskId: 'task-1',
       attachmentSrc: 'attachment://att-large',
       filename: 'large.md',
       typeFilename: 'large.md',

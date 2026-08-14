@@ -15,15 +15,21 @@
 
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { downloadPreviewFile } from '@/components/attachment-preview/download-preview-file'
 import { MarkdownRenderer } from '@/components/markdown/markdown-renderer'
 import { pullRequestProjectionKey } from '@/services/pull-request-projection'
 
-const downloadUrl = vi.fn(
-  (ref: string, name?: string) =>
-    `https://server.test/api/attachment/download?id=${ref.slice('attachment://'.length)}${name ? `&name=${encodeURIComponent(name)}` : ''}`,
-)
+const readAttachment = vi.fn().mockResolvedValue({
+  blob: new Blob(['image'], { type: 'image/png' }),
+  filename: 'image.png',
+  mediaType: 'image/png',
+  sizeBytes: 5,
+})
 vi.mock('@/services/agent-client', () => ({
-  getClient: () => ({ attachment: { downloadUrl, read: vi.fn() } }),
+  getClient: () => ({ attachment: { read: readAttachment } }),
+}))
+vi.mock('@/components/attachment-preview/download-preview-file', () => ({
+  downloadPreviewFile: vi.fn(),
 }))
 
 // Mock openLink / openAttachment
@@ -46,6 +52,10 @@ describe('MarkdownRenderer', () => {
     mockOpenAttachment.mockClear()
     mockRenderMermaid.mockReset()
     mockRenderMermaid.mockResolvedValue('<svg data-testid="mermaid-diagram"></svg>')
+    vi.mocked(downloadPreviewFile).mockReset().mockResolvedValue(undefined)
+    readAttachment.mockClear()
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:markdown-image')
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
   })
 
   describe('基本渲染', () => {
@@ -208,6 +218,7 @@ describe('MarkdownRenderer', () => {
       const onPreviewRequest = vi.fn()
       render(
         <MarkdownRenderer
+          taskId="task-1"
           content="[笔记.md](attachment://att-note)"
           onPreviewRequest={onPreviewRequest}
         />,
@@ -218,6 +229,7 @@ describe('MarkdownRenderer', () => {
       expect(onPreviewRequest).toHaveBeenCalledWith({
         kind: 'text',
         attachmentSrc: 'attachment://att-note',
+        taskId: 'task-1',
         filename: '笔记.md',
         typeFilename: '笔记.md',
       })
@@ -228,6 +240,7 @@ describe('MarkdownRenderer', () => {
       const onPreviewRequest = vi.fn()
       render(
         <MarkdownRenderer
+          taskId="task-1"
           content="[二进制附件](attachment://opaque-id.txt)"
           onPreviewRequest={onPreviewRequest}
         />,
@@ -236,65 +249,58 @@ describe('MarkdownRenderer', () => {
       fireEvent.click(screen.getByText('二进制附件'))
 
       expect(onPreviewRequest).not.toHaveBeenCalled()
-      expect(mockOpenAttachment).toHaveBeenCalledWith(
-        expect.stringContaining('/api/attachment/download?id=opaque-id.txt'),
+      expect(downloadPreviewFile).toHaveBeenCalledWith(
+        'task-1',
+        'attachment://opaque-id.txt',
+        '二进制附件',
       )
     })
   })
 
   describe('attachment:// 协议', () => {
-    it('解析图片 attachment:// 链接', () => {
-      const content = '![图片](attachment://att-test.png)'
-      render(<MarkdownRenderer content={content} />)
-      const img = screen.getByRole('img', { name: '图片' })
-      expect(img).toHaveAttribute(
-        'src',
-        expect.stringContaining('attachment/download?id=att-test.png'),
+    it('POST-reads an inline image and never creates an attachment GET URL', async () => {
+      render(<MarkdownRenderer taskId="task-1" content="![图片](attachment://att-test.png)" />)
+      const img = await screen.findByRole('img', { name: '图片' })
+      expect(img).toHaveAttribute('src', 'blob:markdown-image')
+      expect(readAttachment).toHaveBeenCalledWith(
+        'task-1',
+        'attachment://att-test.png',
+        expect.any(AbortSignal),
+      )
+      expect(document.querySelector('a[href*="attachment/download"]')).toBeNull()
+    })
+
+    it('uses a Task-bound button for file refs', () => {
+      render(
+        <MarkdownRenderer taskId="task-1" content="[查看结果](attachment://att-result.json)" />,
+      )
+      fireEvent.click(screen.getByRole('button', { name: '查看结果' }))
+      expect(downloadPreviewFile).toHaveBeenCalledWith(
+        'task-1',
+        'attachment://att-result.json',
+        '查看结果',
       )
     })
 
-    it('解析文件 attachment:// 链接', () => {
-      const content = '[查看结果](attachment://att-result.json)'
-      render(<MarkdownRenderer content={content} />)
-      const link = screen.getByText('查看结果')
-      expect(link).toHaveAttribute(
-        'href',
-        expect.stringContaining('attachment/download?id=att-result.json'),
-      )
+    it('renders deterministic no-request state without Task context', () => {
+      render(<MarkdownRenderer content="[报告](attachment://att-b.md)" />)
+      expect(screen.getByText('报告')).toHaveAttribute('title', '缺少 Task 上下文，无法读取附件')
+      expect(readAttachment).not.toHaveBeenCalled()
+      expect(downloadPreviewFile).not.toHaveBeenCalled()
     })
 
-    it('同时处理图片和文件链接', () => {
-      const content = '![截图](attachment://att-a.png)  [报告](attachment://att-b.md)'
-      render(<MarkdownRenderer content={content} />)
-      const img = screen.getByAltText('截图')
-      expect(img).toHaveAttribute(
-        'src',
-        expect.stringContaining('attachment/download?id=att-a.png'),
-      )
-      const link = screen.getByText('报告')
-      expect(link).toHaveAttribute(
-        'href',
-        expect.stringContaining('attachment/download?id=att-b.md'),
-      )
-    })
+    it('previews text by display filename and downloads non-previewable files', () => {
+      render(<MarkdownRenderer taskId="task-1" content="[笔记.txt](attachment://att-uuid.md)" />)
+      fireEvent.click(screen.getByRole('button', { name: '笔记.txt' }))
+      expect(downloadPreviewFile).not.toHaveBeenCalled()
 
-    it('存储 .md 则按文本预览，不调用 openLink（忽略链接文字扩展名）', () => {
-      // 链接文字 ".txt"，但存储文件是 .md → 应走 APP 内预览
-      const content = '[笔记.txt](attachment://att-uuid.md)'
-      render(<MarkdownRenderer content={content} />)
-      const link = screen.getByText('笔记.txt')
-      fireEvent.click(link)
-      expect(mockOpenAttachment).not.toHaveBeenCalled()
-    })
-
-    it('存储 .pdf 不可预览，点击调用 openAttachment', () => {
-      const content = '[报告.pdf](attachment://att-uuid.pdf)'
-      render(<MarkdownRenderer content={content} />)
-      const link = screen.getByText('报告.pdf')
-      fireEvent.click(link)
-      expect(mockOpenAttachment).toHaveBeenCalled()
-      const calledUrl = mockOpenAttachment.mock.calls[0][0]
-      expect(calledUrl).toContain('&name=')
+      render(<MarkdownRenderer taskId="task-1" content="[报告.pdf](attachment://att-uuid.pdf)" />)
+      fireEvent.click(screen.getByRole('button', { name: '报告.pdf' }))
+      expect(downloadPreviewFile).toHaveBeenCalledWith(
+        'task-1',
+        'attachment://att-uuid.pdf',
+        '报告.pdf',
+      )
     })
   })
 

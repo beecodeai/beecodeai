@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskMessageEditor } from '@/components/tasks/task-message-editor.js'
-import type { Attachment, AttachmentStatus } from '@/lib/sdk/modules/attachment.js'
+import type { Attachment } from '@/lib/sdk/modules/attachment.js'
 import type { TaskDraftAttachment } from '@/services/task-draft-store.js'
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }))
@@ -18,19 +18,13 @@ vi.mock('@/services/agent-client.js', () => ({
   }),
 }))
 
-function attachment(file: File, id: string, status: AttachmentStatus = 'ready'): Attachment {
+function attachment(file: File, id: string): Attachment {
   return {
     id,
-    taskId: 'task-1',
-    ownerKind: 'task',
-    ownerId: null,
+    attachmentRef: `attachment://${id}`,
     filename: file.name,
     mediaType: file.type || 'application/octet-stream',
     sizeBytes: file.size,
-    contentRef: `attachment://${id}`,
-    status,
-    createdAt: 1,
-    updatedAt: 1,
   }
 }
 
@@ -107,17 +101,6 @@ describe('TaskMessageEditor canonical Attachment upload', () => {
         status: 'ready',
       }),
     ])
-  })
-
-  it.each(['pending', 'failed'] as const)('does not persist a %s Attachment', async (status) => {
-    const file = new File(['abc'], `${status}.txt`)
-    upload.mockResolvedValue(attachment(file, `att-${status}`, status))
-    renderEditor('task-1')
-
-    choose([file])
-
-    await screen.findByTitle(`重试 ${status}.txt`)
-    expect(attachmentsChanged).not.toHaveBeenCalled()
   })
 
   it('retains only the failed file and retries it with the same task identity', async () => {

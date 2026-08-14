@@ -12,6 +12,7 @@ export function AttachmentPreviewContent({ target, onClose }: AttachmentPreviewC
     return (
       <ImagePreviewContent
         url={target.url}
+        taskId={target.taskId}
         attachmentSrc={target.attachmentSrc}
         alt={target.alt}
         onClose={onClose}

@@ -14,6 +14,7 @@ import type { ContentBlock } from '@/types/chat'
 import { BlockRenderer } from './blocks/block-renderer'
 
 interface ChatMessageListProps {
+  taskId?: string
   blocks: ContentBlock[]
   expandedBlocks: Set<string>
   isStreaming: boolean
@@ -34,6 +35,7 @@ const LOADING_LABELS: Record<LoadPhase, string> = {
 }
 
 export function ChatMessageList({
+  taskId,
   blocks,
   expandedBlocks,
   isStreaming: _isStreaming,
@@ -192,6 +194,7 @@ export function ChatMessageList({
         itemContent={(_index, block) => (
           <div className="px-3 py-1">
             <BlockRenderer
+              taskId={taskId}
               block={block}
               expanded={expandedBlocks.has(block.id)}
               onToggle={() => onToggleExpand(block.id)}

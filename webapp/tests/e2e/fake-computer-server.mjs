@@ -117,10 +117,13 @@ function readBody(req) {
 function sendAttachment(res) {
   const body = 'central Attachment acceptance content\n'
   res.writeHead(200, {
-    'content-type': 'text/plain; charset=utf-8',
+    'content-type': 'application/octet-stream',
     'content-length': Buffer.byteLength(body),
-    'content-disposition': 'inline; filename=acceptance.txt',
+    'content-disposition': 'attachment; filename=acceptance.txt',
+    'x-attachment-filename': 'acceptance.txt',
+    'x-attachment-media-type': 'text/plain',
     'access-control-allow-origin': '*',
+    'access-control-expose-headers': 'Content-Length,X-Attachment-Filename,X-Attachment-Media-Type',
   })
   res.end(body)
 }
@@ -246,8 +249,8 @@ const server = http
     }
     if (req.url === '/__test/requests') return send(res, 200, requests)
     if (req.url === '/__test/ws') return send(res, 200, { connections: wsConnections })
-    if (acceptance && req.method === 'GET' && requestUrl.pathname === '/api/attachment/download') {
-      return requestUrl.searchParams.get('id') === 'attachment-qa'
+    if (acceptance && req.method === 'POST' && requestUrl.pathname === '/api/attachment/download') {
+      return params.taskId === 'task-qa' && params.attachmentRef === 'attachment://attachment-qa'
         ? sendAttachment(res)
         : send(res, 404, { code: 'ObjectNotFound', message: 'Attachment not found' })
     }

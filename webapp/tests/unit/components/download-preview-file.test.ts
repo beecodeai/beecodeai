@@ -1,37 +1,61 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { downloadPreviewFile } from '@/components/attachment-preview/download-preview-file'
-import { enqueueDownload } from '@/plugins/file-download'
+import { downloadAttachmentNative } from '@/plugins/file-download'
 
-vi.mock('@/plugins/file-download', () => ({ enqueueDownload: vi.fn() }))
-const downloadUrl = vi.fn()
+const read = vi.fn()
+const downloadEndpoint = vi.fn(() => 'https://server.test/api/attachment/download')
 vi.mock('@/services/agent-client', () => ({
-  getClient: () => ({ attachment: { downloadUrl } }),
+  getClient: () => ({ attachment: { read, downloadEndpoint } }),
 }))
+vi.mock('@/plugins/file-download', () => ({ downloadAttachmentNative: vi.fn() }))
+const isCapacitor = vi.fn(() => false)
+vi.mock('@/utils/platform', () => ({ isCapacitor: () => isCapacitor() }))
 
-const mockEnqueueDownload = vi.mocked(enqueueDownload)
+const mockNativeDownload = vi.mocked(downloadAttachmentNative)
 
 describe('downloadPreviewFile', () => {
   beforeEach(() => {
-    mockEnqueueDownload.mockReset().mockResolvedValue({ downloadId: 1, status: 'enqueued' })
-    downloadUrl
-      .mockReset()
-      .mockReturnValue('https://server.test/api/attachment/download?id=att-1&download=1')
+    read.mockReset().mockResolvedValue({
+      blob: new Blob(['hello'], { type: 'text/plain' }),
+      filename: 'server.txt',
+      mediaType: 'text/plain',
+      sizeBytes: 5,
+    })
+    downloadEndpoint.mockClear()
+    mockNativeDownload.mockReset().mockResolvedValue({ downloadId: -1, status: 'success' })
+    isCapacitor.mockReturnValue(false)
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:download')
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
   })
 
-  it('rejects arbitrary HTTP URLs before DownloadManager', async () => {
-    await expect(downloadPreviewFile('https://files.example.test/a-1', 'x.txt')).rejects.toThrow(
-      '不支持下载此附件地址',
+  it('rejects missing Task context and arbitrary HTTP URLs before any request', async () => {
+    await expect(downloadPreviewFile('', 'attachment://a-1', 'x.txt')).rejects.toThrow(
+      '缺少 Task 上下文',
     )
-    expect(downloadUrl).not.toHaveBeenCalled()
-    expect(mockEnqueueDownload).not.toHaveBeenCalled()
+    await expect(
+      downloadPreviewFile('task-1', 'https://files.example.test/a-1', 'x.txt'),
+    ).rejects.toThrow('不支持下载此附件地址')
+    expect(read).not.toHaveBeenCalled()
+    expect(mockNativeDownload).not.toHaveBeenCalled()
   })
 
-  it('uses the Attachment SDK generated Server URL for DownloadManager', async () => {
-    await downloadPreviewFile('attachment://att-1', '/tmp/photo.png')
-    expect(downloadUrl).toHaveBeenCalledWith('attachment://att-1', 'photo.png', true)
-    expect(mockEnqueueDownload).toHaveBeenCalledWith({
-      url: 'https://server.test/api/attachment/download?id=att-1&download=1',
+  it('POST-reads validated bytes and revokes the browser Blob URL', async () => {
+    await downloadPreviewFile('task-1', 'attachment://att-1', '/tmp/photo.png')
+    expect(read).toHaveBeenCalledWith('task-1', 'attachment://att-1')
+    expect(URL.createObjectURL).toHaveBeenCalledOnce()
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:download')
+  })
+
+  it('passes only the POST endpoint and canonical body to Android', async () => {
+    isCapacitor.mockReturnValue(true)
+    await downloadPreviewFile('task-1', 'attachment://att-1', 'photo.png')
+    expect(mockNativeDownload).toHaveBeenCalledWith({
+      url: 'https://server.test/api/attachment/download',
+      taskId: 'task-1',
+      attachmentRef: 'attachment://att-1',
       filename: 'photo.png',
     })
+    expect(read).not.toHaveBeenCalled()
   })
 })

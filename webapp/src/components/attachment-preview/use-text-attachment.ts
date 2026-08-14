@@ -5,78 +5,47 @@ export const MAX_TEXT_PREVIEW_SIZE = 2 * 1024 * 1024
 const FETCH_TIMEOUT_MS = 5_000
 
 export type TextAttachmentState =
-  | { contentRef: string; status: 'loading'; content: null; fileSize: 0 }
-  | { contentRef: string; status: 'ready'; content: string; fileSize: number }
-  | { contentRef: string; status: 'too-large'; content: null; fileSize: number }
-  | { contentRef: string; status: 'error'; content: null; fileSize: 0; error: string }
+  | { key: string; status: 'loading'; content: null; fileSize: 0 }
+  | { key: string; status: 'ready'; content: string; fileSize: number }
+  | { key: string; status: 'too-large'; content: null; fileSize: number }
+  | { key: string; status: 'error'; content: null; fileSize: 0; error: string }
 
-function loadingState(contentRef: string): TextAttachmentState {
-  return { contentRef, status: 'loading', content: null, fileSize: 0 }
+function loadingState(key: string): TextAttachmentState {
+  return { key, status: 'loading', content: null, fileSize: 0 }
 }
 
-export function useTextAttachment(contentRef: string): TextAttachmentState {
-  const [state, setState] = useState<TextAttachmentState>(() => loadingState(contentRef))
+export function useTextAttachment(taskId: string, contentRef: string): TextAttachmentState {
+  const key = `${taskId}\0${contentRef}`
+  const [state, setState] = useState<TextAttachmentState>(() => loadingState(key))
 
   useEffect(() => {
-    setState(loadingState(contentRef))
+    setState(loadingState(key))
     const controller = new AbortController()
     const timeoutId = window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
     let cancelled = false
-
-    const reportTooLarge = (fileSize: number) => {
-      if (!cancelled) setState({ contentRef, status: 'too-large', content: null, fileSize })
-    }
 
     async function load() {
       try {
         const client = getClient()
         if (!client) throw new Error('Server client is not ready')
-        const response = await client.attachment.read(contentRef, controller.signal)
+        const result = await client.attachment.read(taskId, contentRef, controller.signal)
         window.clearTimeout(timeoutId)
         if (cancelled) return
-
-        const contentLength = Number.parseInt(response.headers.get('Content-Length') || '0', 10)
-        if (contentLength > MAX_TEXT_PREVIEW_SIZE) {
-          controller.abort()
-          reportTooLarge(contentLength)
+        if (result.sizeBytes > MAX_TEXT_PREVIEW_SIZE) {
+          setState({ key, status: 'too-large', content: null, fileSize: result.sizeBytes })
           return
         }
-
-        const reader = response.body?.getReader()
-        if (!reader) {
-          const content = await response.text()
-          if (cancelled) return
-          const fileSize = new Blob([content]).size
-          if (fileSize > MAX_TEXT_PREVIEW_SIZE) {
-            reportTooLarge(fileSize)
-            return
-          }
-          setState({ contentRef, status: 'ready', content, fileSize })
-          return
-        }
-
-        const decoder = new TextDecoder()
-        const chunks: string[] = []
-        let fileSize = 0
-        while (true) {
-          const { done, value } = await reader.read()
-          if (cancelled) return
-          if (done) break
-          fileSize += value.length
-          if (fileSize > MAX_TEXT_PREVIEW_SIZE) {
-            await reader.cancel()
-            reportTooLarge(fileSize)
-            return
-          }
-          chunks.push(decoder.decode(value, { stream: true }))
-        }
-        chunks.push(decoder.decode())
-        setState({ contentRef, status: 'ready', content: chunks.join(''), fileSize })
+        setState({
+          key,
+          status: 'ready',
+          content: await result.blob.text(),
+          fileSize: result.sizeBytes,
+        })
       } catch (error) {
         window.clearTimeout(timeoutId)
         if (!cancelled) {
           setState({
-            contentRef,
+            key,
             status: 'error',
             content: null,
             fileSize: 0,
@@ -92,7 +61,7 @@ export function useTextAttachment(contentRef: string): TextAttachmentState {
       window.clearTimeout(timeoutId)
       controller.abort()
     }
-  }, [contentRef])
+  }, [key, taskId, contentRef])
 
-  return state.contentRef === contentRef ? state : loadingState(contentRef)
+  return state.key === key ? state : loadingState(key)
 }

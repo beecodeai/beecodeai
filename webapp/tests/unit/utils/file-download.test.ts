@@ -3,9 +3,7 @@ import { extractFilename } from '@/plugins/file-download'
 
 describe('extractFilename', () => {
   it('从 ?name= 提取展示名（优先）', () => {
-    expect(
-      extractFilename('https://server.test/api/attachment/download?id=a-1&name=test.zip'),
-    ).toBe('test.zip')
+    expect(extractFilename('https://files.example.test/a-1?name=test.zip')).toBe('test.zip')
   })
 
   it('?name= 不存在时回退 pathname basename', () => {
@@ -21,8 +19,8 @@ describe('extractFilename', () => {
   })
 
   it('?name= 包含特殊字符时正常提取', () => {
-    expect(
-      extractFilename('https://server.test/api/attachment/download?id=a-1&name=hello world.pdf'),
-    ).toBe('hello world.pdf')
+    expect(extractFilename('https://files.example.test/a-1?name=hello world.pdf')).toBe(
+      'hello world.pdf',
+    )
   })
 })

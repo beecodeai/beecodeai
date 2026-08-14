@@ -5,6 +5,7 @@
  */
 
 import type { CommentResponse, CreateCommentParams } from '../../schemas/index.js'
+import { extractAttachmentRefs } from '../attachment-refs.js'
 import type { HttpClient } from '../http-transport.js'
 
 export class CommentModule {
@@ -21,6 +22,9 @@ export class CommentModule {
   }
 
   create(params: CreateCommentParams): Promise<CommentResponse> {
-    return this.#http.post('comment/create', { ...params })
+    return this.#http.post('comment/create', {
+      ...params,
+      attachmentRefs: extractAttachmentRefs(params.content),
+    })
   }
 }

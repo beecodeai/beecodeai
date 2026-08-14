@@ -85,9 +85,16 @@ describe('production acceptance fake Server', () => {
       }),
     )
 
-    const attachment = await fetch(`${base}/api/attachment/download?id=attachment-qa`)
+    const attachment = await fetch(`${base}/api/attachment/download`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ taskId: 'task-qa', attachmentRef: 'attachment://attachment-qa' }),
+    })
     expect(attachment.status).toBe(200)
-    expect(attachment.headers.get('content-type')).toContain('text/plain')
+    expect(attachment.headers.get('content-type')).toBe('application/octet-stream')
+    expect(attachment.headers.get('x-attachment-filename')).toBe('acceptance.txt')
+    expect(attachment.headers.get('x-attachment-media-type')).toBe('text/plain')
+    expect(attachment.headers.get('content-length')).toBe('38')
     expect(await attachment.text()).toContain('central Attachment')
   })
 })

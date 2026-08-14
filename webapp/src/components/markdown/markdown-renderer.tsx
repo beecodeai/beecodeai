@@ -2,6 +2,7 @@
 
 import { memo, useCallback, useMemo, useState } from 'react'
 import { AttachmentPreviewDialog } from '@/components/attachment-preview/attachment-preview-dialog'
+import { downloadPreviewFile } from '@/components/attachment-preview/download-preview-file'
 import type {
   AttachmentPreviewRequestHandler,
   AttachmentPreviewTarget,
@@ -11,13 +12,14 @@ import {
   type PullRequestProjectionState,
   projectPullRequestLinks,
 } from '@/services/pull-request-projection'
-import { openAttachment, openLink } from '@/utils/open-link'
+import { openLink } from '@/utils/open-link'
 import { MarkdownContent, type MentionInfo } from './markdown-content'
 
 export type { MentionInfo } from './markdown-content'
 
 interface MarkdownRendererProps {
   content: string
+  taskId?: string
   className?: string
   isStreaming?: boolean
   enableMermaid?: boolean
@@ -31,6 +33,7 @@ interface MarkdownRendererProps {
 
 export const MarkdownRenderer = memo(function MarkdownRenderer({
   content,
+  taskId,
   className,
   isStreaming = false,
   enableMermaid = true,
@@ -65,13 +68,16 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
     <>
       <MarkdownContent
         content={content}
+        taskId={taskId}
         className={className}
         isStreaming={isStreaming}
         enableMermaid={enableMermaid}
         enableImagePreview={enableImagePreview}
         onMentionClick={onMentionClick}
         onPreviewRequest={handlePreviewRequest}
-        onAttachmentClick={openAttachment}
+        onAttachmentClick={(attachmentTaskId, attachmentRef, filename) =>
+          void downloadPreviewFile(attachmentTaskId, attachmentRef, filename)
+        }
         onLinkClick={openLink}
         pullRequestLinks={projectedPullRequestLinks}
         onPullRequestClick={onPullRequestClick}

@@ -1,33 +1,43 @@
 import type { HttpClient } from '../http-transport.js'
 
-export type AttachmentStatus = 'pending' | 'ready' | 'failed'
 export interface Attachment {
   id: string
-  taskId: string
-  ownerKind: string
-  ownerId: string | null
+  attachmentRef: string
   filename: string
   mediaType: string
   sizeBytes: number
-  contentRef: string
-  status: AttachmentStatus
-  createdAt: number
-  updatedAt: number
 }
 
-const CANONICAL_REF = /^attachment:\/\/([A-Za-z0-9][A-Za-z0-9._:-]*)$/
+const CANONICAL_REF = /^attachment:\/\/([A-Za-z0-9][A-Za-z0-9._/-]*)$/
 
 export function parseAttachmentRef(contentRef: string): string {
   const match = CANONICAL_REF.exec(contentRef)
-  if (!match) throw new Error('Invalid canonical Attachment contentRef')
-  return match[1]
+  const ref = match?.[1]
+  if (!ref || ref.split('/').some((segment) => !segment || segment === '.' || segment === '..')) {
+    throw new Error('Invalid canonical Attachment contentRef')
+  }
+  return ref
 }
 
 function validateAttachment(value: Attachment): Attachment {
-  if (parseAttachmentRef(value.contentRef) !== value.id) {
-    throw new Error('Attachment contentRef does not match id')
-  }
+  parseAttachmentRef(value.attachmentRef)
   return value
+}
+
+export interface DownloadedAttachment {
+  blob: Blob
+  filename: string
+  mediaType: string
+  sizeBytes: number
+}
+
+const MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024
+const ATTACHMENT_FILENAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
+const ATTACHMENT_MEDIA_TYPE = /^[-+.A-Za-z0-9]+\/[-+.A-Za-z0-9]+$/
+const CANONICAL_LENGTH = /^(?:0|[1-9][0-9]*)$/
+
+function invalidAttachmentResponse(): Error {
+  return new Error('Invalid Attachment response')
 }
 
 export class AttachmentModule {
@@ -57,20 +67,50 @@ export class AttachmentModule {
     return validateAttachment(result)
   }
 
-  async get(contentRef: string): Promise<Attachment> {
+  async get(attachmentId: string): Promise<Attachment> {
     return validateAttachment(
-      await this.#http.post<Attachment>('attachment/get', { id: parseAttachmentRef(contentRef) }),
+      await this.#http.post<Attachment>('attachment/get', { id: attachmentId }),
     )
   }
 
-  downloadUrl(contentRef: string, filename?: string, download = false): string {
-    const query = new URLSearchParams({ id: parseAttachmentRef(contentRef) })
-    if (filename) query.set('name', filename)
-    if (download) query.set('download', '1')
-    return this.#http.url('attachment/download', query)
+  downloadEndpoint(): string {
+    return this.#http.url('attachment/download')
   }
 
-  read(contentRef: string, signal?: AbortSignal): Promise<Response> {
-    return this.#http.request('attachment/download', { id: parseAttachmentRef(contentRef) }, signal)
+  async read(
+    taskId: string,
+    attachmentRef: string,
+    signal?: AbortSignal,
+  ): Promise<DownloadedAttachment> {
+    parseAttachmentRef(attachmentRef)
+    const response = await this.#http.request(
+      'attachment/download',
+      { taskId, attachmentRef },
+      signal,
+    )
+    const contentType = response.headers.get('content-type') ?? ''
+    const rawLength = response.headers.get('content-length') ?? ''
+    const filename = response.headers.get('x-attachment-filename') ?? ''
+    const mediaType = response.headers.get('x-attachment-media-type') ?? ''
+    const sizeBytes = CANONICAL_LENGTH.test(rawLength) ? Number(rawLength) : Number.NaN
+    if (
+      contentType.toLowerCase() !== 'application/octet-stream' ||
+      !ATTACHMENT_FILENAME.test(filename) ||
+      !ATTACHMENT_MEDIA_TYPE.test(mediaType) ||
+      !Number.isSafeInteger(sizeBytes) ||
+      sizeBytes < 0 ||
+      sizeBytes > MAX_ATTACHMENT_BYTES
+    ) {
+      await response.body?.cancel().catch(() => undefined)
+      throw invalidAttachmentResponse()
+    }
+    const bytes = await response.arrayBuffer()
+    if (bytes.byteLength !== sizeBytes) throw invalidAttachmentResponse()
+    return {
+      blob: new Blob([bytes], { type: mediaType }),
+      filename,
+      mediaType,
+      sizeBytes,
+    }
   }
 }

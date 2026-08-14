@@ -1,22 +1,19 @@
-/**
- * FileDownload Capacitor plugin — Android DownloadManager bridge
- *
- * Provides reliable download for binary files (Office, zip, apk, etc.)
- * via Android's system DownloadManager, with notification bar progress,
- * resume support, and auto-open on completion.
- *
- * Web environment: falls back to window.open().
- */
+/** Capacitor bridge for downloads that cannot be represented as browser GET URLs. */
 
 import { isCapacitor } from '@/utils/platform'
 
 export interface EnqueueDownloadOptions {
-  /** Full HTTP URL to download */
   url: string
-  /** Display filename for the download (shown in notification) */
   filename?: string
-  /** Optional MIME type; if omitted, inferred from extension or server response */
   mimeType?: string
+}
+
+export interface DownloadAttachmentOptions {
+  /** Fixed POST /api/attachment/download endpoint. */
+  url: string
+  taskId: string
+  attachmentRef: string
+  filename?: string
 }
 
 export interface DownloadResult {
@@ -26,44 +23,41 @@ export interface DownloadResult {
   reason?: number
 }
 
-/** Plugin method signatures matching the Android implementation */
 export interface FileDownloadPlugin {
   enqueueDownload(opts: EnqueueDownloadOptions): Promise<DownloadResult>
+  downloadAttachment(opts: DownloadAttachmentOptions): Promise<DownloadResult>
 }
 
-/**
- * Enqueue a file for download via Android DownloadManager.
- * On non-Capacitor (web) environments, falls back to window.open().
- */
+/** Existing GET-only path retained only for ordinary external URLs. */
 export async function enqueueDownload(opts: EnqueueDownloadOptions): Promise<DownloadResult> {
   if (isCapacitor()) {
     const { registerPlugin } = await import('@capacitor/core')
-    const FileDownloadNative = registerPlugin<FileDownloadPlugin>('FileDownload')
-    return await FileDownloadNative.enqueueDownload(opts)
+    return await registerPlugin<FileDownloadPlugin>('FileDownload').enqueueDownload(opts)
   }
-  // Web fallback: open in new tab for browser download
-  const dlUrl = new URL(opts.url)
-  if (!dlUrl.searchParams.has('download')) {
-    dlUrl.searchParams.set('download', '1')
-  }
-  window.open(dlUrl.toString(), '_blank', 'noopener,noreferrer')
+  const url = new URL(opts.url)
+  if (!url.searchParams.has('download')) url.searchParams.set('download', '1')
+  window.open(url.toString(), '_blank', 'noopener,noreferrer')
   return { downloadId: -1, status: 'enqueued' }
 }
 
-/**
- * Extract the display filename from a Server download URL.
- * Priority: ?name= query parameter > path basename > 'download'
- */
+export async function downloadAttachmentNative(
+  opts: DownloadAttachmentOptions,
+): Promise<DownloadResult> {
+  if (!isCapacitor()) throw new Error('Native attachment download is unavailable')
+  const { registerPlugin } = await import('@capacitor/core')
+  return await registerPlugin<FileDownloadPlugin>('FileDownload').downloadAttachment(opts)
+}
+
 export function extractFilename(url: string): string {
   try {
     const parsed = new URL(url)
-    const nameParam = parsed.searchParams.get('name')
-    if (nameParam) return nameParam
+    const name = parsed.searchParams.get('name')
+    if (name) return name
     const pathname = parsed.pathname
     const basename = pathname.substring(pathname.lastIndexOf('/') + 1)
     if (basename) return basename
   } catch {
-    // Not a valid URL, try to extract from raw string
+    // Keep the stable fallback for malformed external URLs.
   }
   return 'download'
 }
