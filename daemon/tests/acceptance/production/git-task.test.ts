@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
+  assertCleanupResult,
   assertSubscribeResponse,
   isMessageStoreReady,
 } from '../../../src/acceptance/production/git-task'
@@ -62,5 +63,15 @@ describe('production Git Task WS subscription', () => {
     } finally {
       await rm(root, { recursive: true, force: true })
     }
+  })
+
+  it('accepts only the canonical Daemon cleanup response', () => {
+    expect(() => assertCleanupResult({ status: 'cleaned' })).not.toThrow()
+    expect(() => assertCleanupResult({ status: 'already-cleaned' })).toThrow(
+      'Git Task cleanup returned an invalid response',
+    )
+    expect(() => assertCleanupResult({ status: 'cleaned', extra: true })).toThrow(
+      'Git Task cleanup returned an invalid response',
+    )
   })
 })

@@ -46,6 +46,12 @@ export function isMessageStoreReady(storePath: string, sessionId: string): boole
   }
 }
 
+export function assertCleanupResult(result: Record<string, unknown>): void {
+  if (result.status !== 'cleaned' || Object.keys(result).length !== 1) {
+    throw new Error('Git Task cleanup returned an invalid response')
+  }
+}
+
 export function assertSubscribeResponse(
   frame: Record<string, unknown>,
   requestId: string,
@@ -84,6 +90,9 @@ function openSessionStream(serverUrl: string, sessionId: string) {
   )
   return {
     frames,
+    closed: new Promise<void>((resolve) => {
+      socket.addEventListener('close', () => resolve())
+    }),
     ready: new Promise<void>((resolve, reject) => {
       socket.addEventListener('open', () => {
         socket.send(JSON.stringify({ type: 'subscribe', requestId, sessionId, lastSeq: 0 }))
@@ -250,6 +259,15 @@ export async function runMinimalGitTask({
       const row = await rpc(serverUrl, 'session/get', { id: sessionId })
       return row.lastStatus === 'ended' ? true : undefined
     }, 'Git Task status ACK')
+    stream.close()
+    await Promise.race([
+      stream.closed,
+      delay(30_000).then(() => {
+        throw new Error('Git Task relay drain deadline exceeded')
+      }),
+    ])
+    const cleanup = await rpc(daemonUrl, 'daemon/session/cleanup', { sessionId })
+    assertCleanupResult(cleanup)
     await waitFor(
       async () =>
         (await pathMissing(workdir)) && (await pathMissing(storePath)) ? true : undefined,
