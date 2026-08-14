@@ -436,7 +436,10 @@ test('P2 scenario sequence passes the unique run id to scenario 3 in frozen orde
     implementations,
   )
   assert.deepEqual(results.map((item) => item.id), [1, 2, 3, 4, 5, 6, 8, 10])
-  assert.deepEqual(calls.filter((call) => typeof call.id === 'number').map((call) => call.id), [1, 2, 3, 4, 5, 6, 8, 10])
+  assert.deepEqual(
+    calls.map((call) => (call.id === 'goto' ? `goto:${call.url}` : call.id)),
+    [1, 'goto:http://webapp.test', 'setup', 2, 3, 4, 5, 6, 8, 10],
+  )
   assert.equal(calls.find((call) => call.id === 3).args[1], 'unique-run-id')
 })
 
