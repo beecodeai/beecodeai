@@ -15,7 +15,7 @@ function shellQuote(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`
 }
 function installCommand(publicUrl: string, computerId: string): string {
-  return `curl -fsSL ${shellQuote(`${publicUrl}/install-daemon.sh`)} | sh -s -- --server-url ${shellQuote(publicUrl)} --computer-id ${shellQuote(computerId)}`
+  return `sudo bash daemon/install.sh --server-url ${shellQuote(publicUrl)} --computer-id ${shellQuote(computerId)}`
 }
 const computerCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(strict({ displayName: z.string().trim().min(1) }), raw)
