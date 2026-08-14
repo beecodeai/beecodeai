@@ -5,7 +5,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { buildDaemonRuntimeConfiguration } from '../local-acceptance.mjs'
+import { buildDaemonRuntimeConfiguration, buildProductEnvironment } from '../local-acceptance.mjs'
 
 export const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url))
 export const serverRoot = join(repositoryRoot, 'server')
@@ -261,7 +261,10 @@ function viteEntry() {
 async function buildProducts() {
   for (const directory of ['server', 'daemon', 'webapp']) {
     await rm(join(repositoryRoot, directory, 'dist'), { recursive: true, force: true })
-    await runCommand('npm', ['--prefix', directory, 'run', 'build'], { label: `${directory} build` })
+    await runCommand('npm', ['--prefix', directory, 'run', 'build'], {
+      env: buildProductEnvironment(directory),
+      label: `${directory} build`,
+    })
   }
 }
 
