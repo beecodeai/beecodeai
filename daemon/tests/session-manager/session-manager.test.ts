@@ -59,6 +59,33 @@ describe('SessionManager', () => {
     })
   })
 
+  it('lets stop abort preparation while workdir is waiting outside the operation lane', async () => {
+    let prepareSignal: AbortSignal | undefined
+    const resolveWorkdir = vi.fn(async () => '/tmp/missing-workdir')
+    const manager = new SessionManager({
+      prepare: (_request, signal) => {
+        prepareSignal = signal
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener(
+            'abort',
+            () => reject(new DOMException('prepare aborted', 'AbortError')),
+            { once: true },
+          )
+        })
+      },
+      resolveWorkdir,
+    })
+    await manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+
+    const resolving = manager.workdir('s1')
+    const stopping = manager.stop({ sessionId: 's1', reason: 'task_lifecycle' })
+
+    expect(prepareSignal?.aborted).toBe(true)
+    await expect(stopping).resolves.toEqual({ status: 'stopped' })
+    await expect(resolving).rejects.toMatchObject({ code: 'SessionUnavailable' })
+    expect(resolveWorkdir).not.toHaveBeenCalled()
+  })
+
   it('rejects workdir resolution without calling the resolver when preparation fails', async () => {
     const gate = deferred<{ close(): Promise<void>; status(): 'idle' | 'turn_running' }>()
     const resolveWorkdir = vi.fn(async () => '/tmp/missing-workdir')

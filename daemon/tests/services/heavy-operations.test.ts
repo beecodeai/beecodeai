@@ -1,5 +1,7 @@
+import { spawn as nodeSpawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdirSync } from 'node:fs'
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
@@ -33,7 +35,7 @@ describe('Daemon heavy owner operations', () => {
     await prepareHeavyRoot(heavyRoot)
     const ready = new PassThrough()
     const child = Object.assign(new EventEmitter(), {
-      pid: 4321,
+      pid: process.pid,
       stdio: [null, null, null, ready],
       unref: vi.fn(),
     })
@@ -48,14 +50,14 @@ describe('Daemon heavy owner operations', () => {
 
     await expect(operations.start('build', ['node', '-e', 'work()'])).resolves.toEqual({
       name: 'build',
-      pid: 4321,
+      pid: process.pid,
       status: 'started',
     })
     expect(spawn).toHaveBeenCalledWith(
       '/bin/bash',
       [
         '-c',
-        'printf "%s" "$$" > "$1"; printf "BEECODEAI_HEAVY_READY\\n" >&3; exec 3>&-; shift; exec "$@"',
+        'if ! printf "%s" "$$" > "$1"; then exit 70; fi; if ! printf "BEECODEAI_HEAVY_READY\\n" >&3; then exit 71; fi; exec 3>&-; shift; exec "$@"',
         'beecodeai-heavy-launch',
         join(heavyRoot, 'build', 'cgroup.procs'),
         'node',
@@ -116,6 +118,61 @@ describe('Daemon heavy owner operations', () => {
     expect(removeWorkloadDir).toHaveBeenCalledWith(join(heavyRoot, 'build'))
   })
 
+  it('rejects and removes the claim when the real launcher cannot attach itself', async () => {
+    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-attach-failure-'))
+    await prepareHeavyRoot(heavyRoot)
+    const removeWorkloadDir = vi.fn(async (path) => rm(path, { recursive: true }))
+    const spawn = vi.fn<typeof nodeSpawn>((command, args, options) => {
+      mkdirSync(args?.[3] as string)
+      return nodeSpawn(command, args, options)
+    })
+    const operations = createHeavyOperations({
+      heavyRoot: () => heavyRoot,
+      spawn,
+      waitPopulatedZero: vi.fn(async () => true),
+      removeWorkloadDir,
+    })
+
+    await expect(operations.start('build', ['/bin/sleep', '10'])).rejects.toThrow()
+    expect(removeWorkloadDir).toHaveBeenCalledWith(join(heavyRoot, 'build'))
+    await expect(operations.start('build', ['/bin/sleep', '10'])).rejects.not.toThrow('目录已存在')
+    expect(spawn).toHaveBeenCalledTimes(2)
+  })
+
+  it('rejects and removes the claim for an X_OK script with a missing interpreter', async () => {
+    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-exec-failure-'))
+    await prepareHeavyRoot(heavyRoot)
+    const command = join(heavyRoot, 'bad-shebang')
+    await writeFile(command, '#!/definitely/missing/st6-interpreter\n')
+    await chmod(command, 0o755)
+    const removeWorkloadDir = vi.fn(async (path) => rm(path, { recursive: true }))
+    const operations = createHeavyOperations({
+      heavyRoot: () => heavyRoot,
+      waitPopulatedZero: vi.fn(async () => true),
+      removeWorkloadDir,
+    })
+
+    await expect(operations.start('build', [command])).rejects.toThrow('exec')
+    expect(removeWorkloadDir).toHaveBeenCalledWith(join(heavyRoot, 'build'))
+  })
+
+  it('rejects and removes the claim when the real launcher cannot exec an X_OK binary', async () => {
+    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-kernel-exec-failure-'))
+    await prepareHeavyRoot(heavyRoot)
+    const command = join(heavyRoot, 'invalid-elf')
+    await writeFile(command, Buffer.from('7f454c46010203', 'hex'))
+    await chmod(command, 0o755)
+    const removeWorkloadDir = vi.fn(async (path) => rm(path, { recursive: true }))
+    const operations = createHeavyOperations({
+      heavyRoot: () => heavyRoot,
+      waitPopulatedZero: vi.fn(async () => true),
+      removeWorkloadDir,
+    })
+
+    await expect(operations.start('build', [command])).rejects.toThrow('exec')
+    expect(removeWorkloadDir).toHaveBeenCalledWith(join(heavyRoot, 'build'))
+  })
+
   it('rejects a non-executable command before spawning and removes the claim', async () => {
     const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-executable-'))
     await prepareHeavyRoot(heavyRoot)
@@ -129,7 +186,7 @@ describe('Daemon heavy owner operations', () => {
     })
 
     await expect(operations.start('build', ['/definitely/missing/st6-command'])).rejects.toThrow(
-      '命令不可执行',
+      'exec 目标不可执行',
     )
     expect(spawn).not.toHaveBeenCalled()
     expect(removeWorkloadDir).toHaveBeenCalledWith(join(heavyRoot, 'build'))
