@@ -81,7 +81,6 @@ describe('production Daemon Session composition', () => {
     await writeComputerConfigAtomic(configPath, {
       computerId: 'c1',
       serverUrl: `http://127.0.0.1:${address.port}`,
-      listenPort: 1,
     })
     const { Daemon } = await import('../../src/daemon')
     const daemon = new Daemon({

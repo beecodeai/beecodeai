@@ -11,7 +11,6 @@ import {
 const valid = {
   computerId: 'computer-1',
   serverUrl: 'https://server.example.com',
-  listenPort: 9690,
 }
 
 describe('Computer config', () => {
@@ -20,7 +19,7 @@ describe('Computer config', () => {
       ComputerConfigSchema.parse({ ...valid, serverUrl: 'https://server.example.com/' }),
     ).toEqual(valid)
     expect(() => ComputerConfigSchema.parse({ ...valid, extra: true })).toThrow()
-    expect(() => ComputerConfigSchema.parse({ ...valid, listenPort: '9690' })).toThrow()
+    expect(() => ComputerConfigSchema.parse({ ...valid, listenPort: 9690 })).toThrow()
     expect(() =>
       ComputerConfigSchema.parse({ ...valid, serverUrl: 'https://u:p@server.example.com' }),
     ).toThrow()

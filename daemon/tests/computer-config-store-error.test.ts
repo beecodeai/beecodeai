@@ -56,7 +56,6 @@ describe('ComputerConfigStore watcher failures', () => {
     await writeComputerConfigAtomic(path, {
       computerId: 'c1',
       serverUrl: 'https://server.test',
-      listenPort: 9690,
     })
     changes[0]?.('computer.json')
     await new Promise<void>((resolve) => setImmediate(resolve))

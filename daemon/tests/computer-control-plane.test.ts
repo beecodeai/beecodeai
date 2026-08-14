@@ -19,7 +19,6 @@ describe('ComputerControlPlane', () => {
     await writeComputerConfigAtomic(path, {
       computerId: 'c1',
       serverUrl: 'http://127.0.0.1:1',
-      listenPort: 19628,
     })
     const client = vi.fn(async () => ({ kind: 'success' as const, computerId: 'c1' }))
     const onRegistered = vi.fn()
@@ -75,7 +74,6 @@ describe('ComputerControlPlane watcher recovery', () => {
     await writeComputerConfigAtomic(path, {
       computerId: 'c1',
       serverUrl: 'http://127.0.0.1:1',
-      listenPort: 9690,
     })
     expect(client).not.toHaveBeenCalled()
     releaseRecovery()

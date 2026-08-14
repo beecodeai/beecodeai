@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { chown, chmod, mkdir, open, readFile, rename, stat, unlink } from 'node:fs/promises'
+import { chown, chmod, lstat, mkdir, open, readFile, rename, unlink } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
 const FIELD_NAMES = new Set(['computerId', 'serverUrl'])
@@ -59,13 +59,14 @@ export async function assertInstallPreflight({ path, expected, uid, gid }) {
   const canonicalExpected = parseComputerConfig(expected)
   let metadata
   try {
-    metadata = await stat(path)
+    metadata = await lstat(path)
   } catch (error) {
     if (error && typeof error === 'object' && error.code === 'ENOENT') {
       return { existing: false, config: null }
     }
     throw error
   }
+  if (metadata.isSymbolicLink()) fail('existing config must not be a symbolic link')
   if (!metadata.isFile()) fail('existing config is not a regular file')
   if ((metadata.mode & 0o777) !== 0o600) fail('existing config must have mode 0600')
   if (metadata.uid !== uid || metadata.gid !== gid) fail('existing config owner does not match target user')
@@ -84,10 +85,16 @@ export async function assertInstallPreflight({ path, expected, uid, gid }) {
   return { existing: true, config }
 }
 
-export async function writeComputerConfigAtomic(path, value, { uid, gid } = {}) {
+export async function writeComputerConfigAtomic(path, value, { uid, gid, dataRoot } = {}) {
   const config = parseComputerConfig(value)
   const directoryPath = dirname(path)
-  await mkdir(directoryPath, { recursive: true })
+  const rootPath = dataRoot ?? directoryPath
+  if (rootPath !== directoryPath) fail('dataRoot must be the config parent directory')
+  await mkdir(rootPath, { recursive: true })
+  if (uid !== undefined || gid !== undefined) {
+    if (!Number.isInteger(uid) || !Number.isInteger(gid)) fail('uid and gid must be integers')
+    await chown(rootPath, uid, gid)
+  }
   const tempPath = join(directoryPath, `.daemon-config.${randomUUID()}.tmp`)
   let file
   try {
@@ -96,10 +103,7 @@ export async function writeComputerConfigAtomic(path, value, { uid, gid } = {}) 
     await file.sync()
     await file.close()
     file = undefined
-    if (uid !== undefined || gid !== undefined) {
-      if (!Number.isInteger(uid) || !Number.isInteger(gid)) fail('uid and gid must be integers')
-      await chown(tempPath, uid, gid)
-    }
+    if (uid !== undefined || gid !== undefined) await chown(tempPath, uid, gid)
     await chmod(tempPath, 0o600)
     await rename(tempPath, path)
     const directory = await open(directoryPath, 'r')

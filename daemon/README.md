@@ -22,7 +22,7 @@ npm run dev
 
 默认监听 `0.0.0.0:9628`。`HOST`、`PORT` 可覆盖 listener；`BEECODEAI_ENV` 选择隔离的数据目录，`BEECODEAI_DIR` 仅用于明确的数据目录覆盖。
 
-Computer 身份和 Server 地址只从数据目录的 `computer.json` 读取：
+Computer 身份和 Server 地址只从数据目录的 `daemon-config.json` 读取：
 
 ```bash
 beecodeai config set-computer \

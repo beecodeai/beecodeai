@@ -16,22 +16,20 @@ const BEECODEAI_DIR = getBeecodeaiDir()
 export interface SetComputerConfigInput {
   computerId: string
   serverUrl: string
-  listenPort: number
 }
 
 function computerConfigPath(): string {
-  return join(getBeecodeaiDir(), 'computer.json')
+  return join(getBeecodeaiDir(), 'daemon-config.json')
 }
 
 export function getComputerConfigData() {
   return readComputerConfig(computerConfigPath())
 }
 
-export function setComputerConfig(input: SetComputerConfigInput): Promise<void> {
-  return writeComputerConfigAtomic(computerConfigPath(), {
+export async function setComputerConfig(input: SetComputerConfigInput): Promise<void> {
+  await writeComputerConfigAtomic(computerConfigPath(), {
     computerId: input.computerId,
     serverUrl: input.serverUrl,
-    listenPort: input.listenPort,
   })
 }
 
@@ -84,12 +82,10 @@ export function registerConfigCommands(program: Command): void {
     .description('原子写入 Computer 身份与 Server 连接配置')
     .requiredOption('--computer-id <id>')
     .requiredOption('--server-url <url>')
-    .requiredOption('--listen-port <port>')
-    .action(async (opts: { computerId: string; serverUrl: string; listenPort: string }) => {
+    .action(async (opts: { computerId: string; serverUrl: string }) => {
       await setComputerConfig({
         computerId: opts.computerId,
         serverUrl: opts.serverUrl,
-        listenPort: Number(opts.listenPort),
       })
       output({ ok: true, path: computerConfigPath() }, () =>
         console.log(`Computer 配置已写入: ${computerConfigPath()}`),

@@ -13,7 +13,7 @@ afterEach(async () => {
 })
 
 function configuredComputer() {
-  return { computerId: 'c1', serverUrl: 'https://server.example', listenPort: 9628 }
+  return { computerId: 'c1', serverUrl: 'https://server.example' }
 }
 
 function validContext(dir: string) {
@@ -128,7 +128,6 @@ describe('Session composition restart boundary', () => {
       getComputerConfig: () => ({
         computerId: 'c1',
         serverUrl: 'https://server.invalid',
-        listenPort: 9628,
       }),
       materialize: vi.fn(),
       rollback: vi.fn(),
@@ -267,7 +266,6 @@ describe('Session composition restart boundary', () => {
       getComputerConfig: () => ({
         computerId: 'c1',
         serverUrl: 'https://server.example',
-        listenPort: 9628,
       }),
       materialize: vi.fn(),
       rollback: vi.fn(),

@@ -28,7 +28,7 @@ export interface RegisterSnapshot {
 
 export interface RegisterControllerDeps {
   getConfig(): ComputerConfigRead
-  client(config: ComputerConfig, signal: AbortSignal): Promise<RegisterResult>
+  client(config: ComputerConfig, listenPort: number, signal: AbortSignal): Promise<RegisterResult>
   stopRuntimes(
     reason: 'computer_deleted' | 'daemon_shutdown',
   ): Promise<Array<{ id: string; message: string }>>
@@ -104,13 +104,11 @@ export class RegisterController {
       while (!this.terminal && !this.stopped) {
         const generation = this.generation
         const read = this.deps.getConfig()
-        if (!read.valid || this.port === null || read.config.listenPort !== this.port) {
+        if (!read.valid || this.port === null) {
           this.publish({
             state: 'configuration_error',
             attempt: 0,
-            last_error: read.valid
-              ? { message: 'listenPort does not match bound port' }
-              : { issues: read.issues },
+            last_error: read.valid ? { message: 'listener is not ready' } : { issues: read.issues },
             next_retry_at: null,
           })
           return
@@ -124,7 +122,7 @@ export class RegisterController {
         })
         let result: RegisterResult
         try {
-          result = await this.deps.client(read.config, this.abort.signal)
+          result = await this.deps.client(read.config, this.port, this.abort.signal)
         } catch (error) {
           result = {
             kind: 'transient',

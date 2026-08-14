@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises'
+import { chmod, lstat, mkdtemp, readFile, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -96,6 +96,38 @@ describe('dependency-free install config contract', () => {
       }),
     ).rejects.toThrow(/owner/)
   })
+
+  it('rejects a symlink instead of following it as an existing config', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'install-contract-'))
+    const target = join(home, 'target.json')
+    const path = join(home, 'daemon-config.json')
+    await writeFile(target, `${JSON.stringify(identity)}\n`, { mode: 0o600 })
+    await symlink(target, path)
+    await expect(
+      assertInstallPreflight({
+        path,
+        expected: identity,
+        uid: process.getuid!(),
+        gid: process.getgid!(),
+      }),
+    ).rejects.toThrow(/symbolic link/)
+  })
+
+  it.runIf(process.getuid?.() === 0)(
+    'owns a newly created data root and config as the target uid and gid',
+    async () => {
+      const parent = await mkdtemp(join(tmpdir(), 'install-contract-root-'))
+      const dataRoot = join(parent, 'data-root')
+      const path = join(dataRoot, 'daemon-config.json')
+      const uid = 65534
+      const gid = 65534
+      await writeComputerConfigAtomic(path, identity, { uid, gid, dataRoot })
+      expect((await lstat(dataRoot)).uid).toBe(uid)
+      expect((await lstat(dataRoot)).gid).toBe(gid)
+      expect((await lstat(path)).uid).toBe(uid)
+      expect((await lstat(path)).gid).toBe(gid)
+    },
+  )
 
   it('atomically writes canonical 0600 content', async () => {
     const home = await mkdtemp(join(tmpdir(), 'install-contract-'))

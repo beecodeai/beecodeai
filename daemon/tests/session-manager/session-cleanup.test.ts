@@ -127,7 +127,6 @@ async function startProduction(
     getComputerConfig: () => ({
       computerId: 'c1',
       serverUrl: 'https://server.example',
-      listenPort: 0,
     }),
     materialize: vi.fn(),
     rollback: vi.fn(),
