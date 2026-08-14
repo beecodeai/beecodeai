@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import {
   assertCleanupResult,
   assertSubscribeResponse,
+  assertUnsubscribeResponse,
   isMessageStoreReady,
 } from '../../../src/acceptance/production/git-task'
 import { SessionMessageWriter } from '../../../src/session/message-store/sqlite-store'
@@ -43,6 +44,33 @@ describe('production Git Task WS subscription', () => {
         'request-1',
       ),
     ).toThrow('Server WS subscribe returned an invalid error')
+  })
+
+  it('accepts only the matching canonical relay drain response', () => {
+    expect(
+      assertUnsubscribeResponse(
+        { type: 'unsubscribe-response', requestId: 'drain-1', ok: true },
+        'drain-1',
+      ),
+    ).toBe(true)
+    expect(assertUnsubscribeResponse({ type: 'session-event' }, 'drain-1')).toBeUndefined()
+    expect(() =>
+      assertUnsubscribeResponse(
+        { type: 'unsubscribe-response', requestId: 'other', ok: true },
+        'drain-1',
+      ),
+    ).toThrow('Server WS unsubscribe response request mismatch')
+    expect(() =>
+      assertUnsubscribeResponse(
+        {
+          type: 'unsubscribe-response',
+          requestId: 'drain-1',
+          ok: false,
+          error: { code: 'RelayFailure', message: 'Relay did not drain' },
+        },
+        'drain-1',
+      ),
+    ).toThrow('Server WS unsubscribe failed: RelayFailure: Relay did not drain')
   })
 
   it('requires the production messages schema before opening the relay', async () => {

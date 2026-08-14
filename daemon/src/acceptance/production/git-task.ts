@@ -75,6 +75,29 @@ export function assertSubscribeResponse(
   throw new Error(`Server WS subscribe failed: ${error.code}: ${error.message}`)
 }
 
+export function assertUnsubscribeResponse(
+  frame: Record<string, unknown>,
+  requestId: string,
+): true | undefined {
+  if (frame.type !== 'unsubscribe-response') return undefined
+  if (frame.requestId !== requestId)
+    throw new Error('Server WS unsubscribe response request mismatch')
+  if (frame.ok === true && Object.keys(frame).length === 3) return true
+  const error = frame.error as Record<string, unknown> | undefined
+  if (
+    frame.ok !== false ||
+    typeof error?.code !== 'string' ||
+    error.code.length === 0 ||
+    error.code.length > 64 ||
+    typeof error.message !== 'string' ||
+    error.message.length === 0 ||
+    error.message.length > 256
+  ) {
+    throw new Error('Server WS unsubscribe returned an invalid error')
+  }
+  throw new Error(`Server WS unsubscribe failed: ${error.code}: ${error.message}`)
+}
+
 function openSessionStream(serverUrl: string, sessionId: string) {
   const frames: Record<string, unknown>[] = []
   const SocketConstructor = Reflect.get(globalThis, ['Web', 'Socket'].join('')) as new (
@@ -84,30 +107,81 @@ function openSessionStream(serverUrl: string, sessionId: string) {
     close(): void
     addEventListener(type: string, listener: (event: { data?: unknown }) => void): void
   }
-  const requestId = randomUUID()
+  const subscribeRequestId = randomUUID()
   const socket = new SocketConstructor(
     `${serverUrl.replace('http:', 'ws:')}/${['api', 'ws', 'stream'].join('/')}`,
   )
+  let drain:
+    | {
+        requestId: string
+        promise: Promise<void>
+        resolve(): void
+        reject(error: Error): void
+      }
+    | undefined
+  const closed = new Promise<void>((resolve) => {
+    socket.addEventListener('close', () => {
+      drain?.reject(new Error('Server WS closed before relay drain ACK'))
+      resolve()
+    })
+  })
+  const ready = new Promise<void>((resolve, reject) => {
+    socket.addEventListener('open', () => {
+      socket.send(
+        JSON.stringify({
+          type: 'subscribe',
+          requestId: subscribeRequestId,
+          sessionId,
+          lastSeq: 0,
+        }),
+      )
+    })
+    socket.addEventListener('message', (event) => {
+      let frame: Record<string, unknown>
+      try {
+        frame = JSON.parse(String(event.data)) as Record<string, unknown>
+        frames.push(frame)
+      } catch {
+        const error = new Error('Server WS returned invalid JSON')
+        reject(error)
+        drain?.reject(error)
+        return
+      }
+      try {
+        if (assertSubscribeResponse(frame, subscribeRequestId)) resolve()
+      } catch (error) {
+        reject(error instanceof Error ? error : new Error('Server WS subscribe failed'))
+      }
+      if (!drain) return
+      try {
+        if (assertUnsubscribeResponse(frame, drain.requestId)) drain.resolve()
+      } catch (error) {
+        drain.reject(error instanceof Error ? error : new Error('Server WS unsubscribe failed'))
+      }
+    })
+    socket.addEventListener('error', () => {
+      const error = new Error('Server WS stream failed')
+      reject(error)
+      drain?.reject(error)
+    })
+  })
   return {
     frames,
-    closed: new Promise<void>((resolve) => {
-      socket.addEventListener('close', () => resolve())
-    }),
-    ready: new Promise<void>((resolve, reject) => {
-      socket.addEventListener('open', () => {
-        socket.send(JSON.stringify({ type: 'subscribe', requestId, sessionId, lastSeq: 0 }))
+    closed,
+    ready,
+    drain: () => {
+      if (drain) return drain.promise
+      const requestId = randomUUID()
+      let resolve!: () => void
+      let reject!: (error: Error) => void
+      const promise = new Promise<void>((onResolve, onReject) => {
+        resolve = onResolve
+        reject = onReject
       })
-      socket.addEventListener('message', (event) => {
-        try {
-          const frame = JSON.parse(String(event.data)) as Record<string, unknown>
-          frames.push(frame)
-          if (assertSubscribeResponse(frame, requestId)) resolve()
-        } catch (error) {
-          reject(error instanceof Error ? error : new Error('Server WS subscribe failed'))
-        }
-      })
-      socket.addEventListener('error', () => reject(new Error('Server WS stream failed')))
-    }),
+      drain = { requestId, promise, resolve, reject }
+      socket.send(JSON.stringify({ type: 'unsubscribe', requestId, sessionId }))
+      return promise
+    },
     close: () => socket.close(),
   }
 }
@@ -259,13 +333,14 @@ export async function runMinimalGitTask({
       const row = await rpc(serverUrl, 'session/get', { id: sessionId })
       return row.lastStatus === 'ended' ? true : undefined
     }, 'Git Task status ACK')
-    stream.close()
     await Promise.race([
-      stream.closed,
+      stream.drain(),
       delay(30_000).then(() => {
         throw new Error('Git Task relay drain deadline exceeded')
       }),
     ])
+    stream.close()
+    await stream.closed
     const cleanup = await rpc(daemonUrl, 'daemon/session/cleanup', { sessionId })
     assertCleanupResult(cleanup)
     await waitFor(
