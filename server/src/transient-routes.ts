@@ -13,10 +13,10 @@ import { DaemonClientError } from './daemon-client.js'
 import { selfTestModelProvider } from './model-provider-self-test.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import {
+  agentSelfTestResponse,
   contextUsageResponse,
   gitStatusResponse,
   interruptResponse,
-  agentSelfTestResponse,
   providerSelfTestResponse,
   resourceResponse,
   runtimeInfoResponse,

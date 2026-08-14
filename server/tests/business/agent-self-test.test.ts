@@ -75,11 +75,7 @@ it('orchestrates nonce, completed turn, single stop, terminal, ACK, cleanup and 
         .get(sessionId) as { taskId: string; description: string }
       db.prepare(
         "INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,payload) VALUES(?,'comment','a','agent',?,2,?)",
-      ).run(
-        task.taskId,
-        task.taskId,
-        JSON.stringify({ content: selfTestNonce(task.description) }),
-      )
+      ).run(task.taskId, task.taskId, JSON.stringify({ content: selfTestNonce(task.description) }))
       await sendFrame({
         type: 'session-event',
         event: {
@@ -180,11 +176,7 @@ it('preserves hidden records and lock when cleanup response is unknown', async (
         .get(sessionId) as { taskId: string; description: string }
       db.prepare(
         "INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,payload) VALUES(?,'comment','a','agent',?,2,?)",
-      ).run(
-        task.taskId,
-        task.taskId,
-        JSON.stringify({ content: selfTestNonce(task.description) }),
-      )
+      ).run(task.taskId, task.taskId, JSON.stringify({ content: selfTestNonce(task.description) }))
       await sendFrame({
         type: 'session-event',
         event: {
