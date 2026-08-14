@@ -198,7 +198,7 @@ describe('central business HTTP API', () => {
 })
 
 describe('center secrets, workflow, context, and attachments', () => {
-  it('keeps secret detail out of list responses and logs', async () => {
+  it('keeps Credential detail out of lists and preserves full Provider list rows', async () => {
     const canary = 'SECRET_CANARY_452'
     const lines: string[] = []
     const original = console.log
@@ -220,7 +220,9 @@ describe('center secrets, workflow, context, and attachments', () => {
         (await rpc('modelProvider/create', { id: 'provider', env: { API_KEY: canary } })).response
           .status,
       ).toBe(200)
-      expect(JSON.stringify((await rpc('modelProvider/list')).body)).toContain(canary)
+      expect((await rpc('modelProvider/list')).body).toMatchObject({
+        items: [{ id: 'provider', env: { API_KEY: canary }, order: null }],
+      })
     } finally {
       console.log = original
     }

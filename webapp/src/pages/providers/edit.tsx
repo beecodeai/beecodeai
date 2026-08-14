@@ -32,7 +32,7 @@ import { useProviderStore } from '@/services/provider-store'
 export function ProviderEdit() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const { updateProvider, removeProvider, getProviderDetail } = useProviderStore()
+  const { providers, updateProvider, removeProvider, fetchProviders } = useProviderStore()
   const [env, setEnv] = useState<Record<string, string>>({})
   const [order, setOrder] = useState<string>('')
   const [saving, setSaving] = useState(false)
@@ -40,39 +40,29 @@ export function ProviderEdit() {
   const [testing, setTesting] = useState(false)
   const [testResults, setTestResults] = useState<ProviderSelfTestResult[]>([])
   const [error, setError] = useState('')
-  const [detailLoading, setDetailLoading] = useState(true)
-  const [detailError, setDetailError] = useState('')
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
 
+  const provider = providers.find((p) => p.id === id)
+
   useEffect(() => {
-    if (!id) {
-      setDetailLoading(false)
-      return
+    if (providers.length === 0) {
+      fetchProviders()
     }
-    let cancelled = false
-    setDetailLoading(true)
-    setDetailError('')
-    getProviderDetail(id)
-      .then((provider) => {
-        if (cancelled) return
-        // 合并：已有 env ∪ 预设 key（确保预设 key 始终显示）
-        const merged = { ...provider.env }
-        for (const preset of PROVIDER_PRESET_KEYS) {
-          if (!(preset.key in merged)) merged[preset.key] = ''
+  }, [providers.length, fetchProviders])
+
+  useEffect(() => {
+    if (provider) {
+      // 合并：已有 env ∪ 预设 key（确保预设 key 始终显示）
+      const merged = { ...provider.env }
+      for (const preset of PROVIDER_PRESET_KEYS) {
+        if (!(preset.key in merged)) {
+          merged[preset.key] = ''
         }
-        setEnv(merged)
-        setOrder(provider.order != null ? String(provider.order) : '')
-      })
-      .catch((error) => {
-        if (!cancelled) setDetailError(error instanceof Error ? error.message : '加载模型配置失败')
-      })
-      .finally(() => {
-        if (!cancelled) setDetailLoading(false)
-      })
-    return () => {
-      cancelled = true
+      }
+      setEnv(merged)
+      setOrder(provider.order != null ? String(provider.order) : '')
     }
-  }, [id, getProviderDetail])
+  }, [provider])
 
   if (!id) {
     return (
@@ -85,12 +75,12 @@ export function ProviderEdit() {
     )
   }
 
-  if (detailLoading || detailError) {
+  if (!provider && providers.length > 0) {
     return (
       <PageLayout>
         <PageHeader title="编辑模型" backButton />
         <div className="flex-1 flex items-center justify-center text-muted-foreground">
-          {detailError || '加载中...'}
+          模型配置不存在
         </div>
       </PageLayout>
     )

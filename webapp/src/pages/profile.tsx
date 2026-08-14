@@ -42,7 +42,7 @@ export function Profile() {
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
   const [serverUrl] = useState(() => getServerUrl())
 
-  const modelCount = providers.length
+  const modelCount = providers.filter((p) => p.env.ANTHROPIC_MODEL || p.env.OPENAI_MODEL).length
 
   useEffect(() => {
     fetchAgents().catch((e) => {

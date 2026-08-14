@@ -3,7 +3,7 @@
  *
  * 6 个标准 key 分属 2 个 LLM 协议适配器，每个适配器 3 个角色化配置项：
  * 服务地址 / API 密钥 / 模型名。创建/编辑 Provider 时按协议分组固定显示，
- * 不可删除。Provider 列表只保存无 env 的 summary，具体值仅在编辑/复制时按 ID 读取 detail。
+ * 不可删除。provider-manager 按 ANTHROPIC_MODEL → OPENAI_MODEL 优先级取模型。
  *
  * placeholder 只用格式提示（如 https://...），不放具体品牌/模型名，避免误导与过时。
  */

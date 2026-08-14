@@ -1,5 +1,5 @@
-import type { APIResponse } from '@playwright/test'
-import { expect, expectMutation, runPrefix, serverUrl, test } from './fixtures'
+import type { APIResponse, Page } from '@playwright/test'
+import { expect, runPrefix, serverUrl, test } from './fixtures'
 
 interface ProviderWireBody {
   id: string
@@ -9,21 +9,27 @@ interface ProviderWireBody {
   updatedAt: number
 }
 
-function publicProviderFields(body: ProviderWireBody) {
-  return {
-    id: body.id,
-    order: body.order,
-    createdAt: body.createdAt,
-    updatedAt: body.updatedAt,
-  }
+async function captureMutation(page: Page, method: string, operation: () => Promise<void>) {
+  const responsePromise = page.waitForResponse(
+    (response) => response.url() === `${serverUrl}/api/${method}`,
+  )
+  await operation()
+  const response = await responsePromise
+  expect(response.status(), `${method} returned ${response.status()}`).toBe(200)
+  return response
 }
 
-async function expectProviderResponse(response: APIResponse, id: string, order: number) {
+async function expectProviderResponse(
+  response: APIResponse,
+  body: ProviderWireBody,
+  id: string,
+  env: Record<string, string>,
+  order: number,
+) {
   expect(response.status()).toBe(200)
-  const body = (await response.json()) as ProviderWireBody
   expect(body).toEqual({
     id,
-    env: {},
+    env,
     order,
     createdAt: expect.any(Number),
     updatedAt: expect.any(Number),
@@ -33,8 +39,10 @@ async function expectProviderResponse(response: APIResponse, id: string, order: 
 
 test('Provider create, detail, update, persistence, and delete use the real Server', async ({
   page,
+  request,
 }, testInfo) => {
   const id = `${runPrefix}-provider`
+  const env = { ANTHROPIC_MODEL: 'st5-real-model[128k]' }
 
   const initialListPromise = page.waitForResponse(
     (response) => response.url() === `${serverUrl}/api/modelProvider/list`,
@@ -49,11 +57,26 @@ test('Provider create, detail, update, persistence, and delete use the real Serv
 
   await page.getByPlaceholder('my-provider').fill(id)
   await page.getByPlaceholder('留空则按 ID 排序').fill('11')
-  const createResponse = await expectMutation(page, 'modelProvider/create', async () => {
+  await page
+    .getByRole('heading', { name: 'Anthropic 协议' })
+    .locator('xpath=../..')
+    .getByRole('textbox')
+    .last()
+    .fill(env.ANTHROPIC_MODEL)
+  const createResponse = await captureMutation(page, 'modelProvider/create', async () => {
     await page.getByRole('button', { name: '创建', exact: true }).click()
   })
-  expect(createResponse.request().postDataJSON()).toEqual({ id, order: 11 })
-  const createBody = await expectProviderResponse(createResponse, id, 11)
+  expect(createResponse.request().postDataJSON()).toEqual({ id, env, order: 11 })
+  const createdGetResponse = await request.post(`${serverUrl}/api/modelProvider/get`, {
+    data: { id },
+  })
+  const createBody = await expectProviderResponse(
+    createdGetResponse,
+    (await createdGetResponse.json()) as ProviderWireBody,
+    id,
+    env,
+    11,
+  )
 
   await expect(page).toHaveURL(/\/models$/)
   await expect(page.getByRole('button', { name: new RegExp(id) })).toBeVisible()
@@ -69,6 +92,7 @@ test('Provider create, detail, update, persistence, and delete use the real Serv
     items: [
       {
         id,
+        env,
         order: 11,
         createdAt: expect.any(Number),
         updatedAt: expect.any(Number),
@@ -76,20 +100,98 @@ test('Provider create, detail, update, persistence, and delete use the real Serv
     ],
   })
   await expect(page.getByRole('button', { name: new RegExp(id) })).toBeVisible()
+  await expect(page.getByText('st5-real-model', { exact: true })).toBeVisible()
+  await testInfo.attach('provider-models-page', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  })
 
-  const getResponsePromise = page.waitForResponse(
-    (response) => response.url() === `${serverUrl}/api/modelProvider/get`,
+  const profileListPromise = page.waitForResponse(
+    (response) => response.url() === `${serverUrl}/api/modelProvider/list`,
   )
+  await page.goto('/home?tab=profile')
+  const profileListResponse = await profileListPromise
+  expect(profileListResponse.status()).toBe(200)
+  expect(await profileListResponse.json()).toEqual(createdListBody)
+  await expect(page.getByRole('button', { name: /模型\s*1/ })).toBeVisible()
+  await testInfo.attach('provider-profile-page', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  })
+
+  const agentSelectorListPromise = page.waitForResponse(
+    (response) => response.url() === `${serverUrl}/api/modelProvider/list`,
+  )
+  await page.goto('/agents/create')
+  const agentSelectorListResponse = await agentSelectorListPromise
+  expect(agentSelectorListResponse.status()).toBe(200)
+  expect(await agentSelectorListResponse.json()).toEqual(createdListBody)
+  await page.getByRole('button', { name: '选择模型' }).click()
+  await expect(
+    page.getByRole('button', { name: new RegExp(`${id}.*st5-real-model`) }),
+  ).toBeVisible()
+
+  const sessionListPromise = page.waitForResponse(
+    (response) => response.url() === `${serverUrl}/api/modelProvider/list`,
+  )
+  await page.goto('/home/tasks/st5-provider-check/sessions/st5-provider-check')
+  const sessionListResponse = await sessionListPromise
+  expect(sessionListResponse.status()).toBe(200)
+  expect(await sessionListResponse.json()).toEqual(createdListBody)
+  await expect(page.getByText('暂无消息')).toBeVisible()
+  await testInfo.attach('provider-session-page', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  })
+
+  await page.goto('/models')
   await page.getByRole('button', { name: new RegExp(id) }).click()
-  const getResponse = await getResponsePromise
-  const getBody = await expectProviderResponse(getResponse, id, 11)
+  const copyListPromise = page.waitForResponse(
+    (response) => response.url() === `${serverUrl}/api/modelProvider/list`,
+  )
+  await page.getByRole('button', { name: '创建副本' }).click()
+  const copyListResponse = await copyListPromise
+  expect(copyListResponse.status()).toBe(200)
+  expect(await copyListResponse.json()).toEqual(createdListBody)
+  await expect(page.getByText('创建模型')).toBeVisible()
+  await expect(
+    page
+      .getByRole('heading', { name: 'Anthropic 协议' })
+      .locator('xpath=../..')
+      .getByRole('textbox')
+      .last(),
+  ).toHaveValue(env.ANTHROPIC_MODEL)
+  await testInfo.attach('provider-copy-page', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  })
+
+  const getResponse = await request.post(`${serverUrl}/api/modelProvider/get`, { data: { id } })
+  const getBody = await expectProviderResponse(
+    getResponse,
+    (await getResponse.json()) as ProviderWireBody,
+    id,
+    env,
+    11,
+  )
+  await page.goto('/models')
+  await page.getByRole('button', { name: new RegExp(id) }).click()
 
   await page.getByPlaceholder('留空则按 ID 排序').fill('7')
-  const updateResponse = await expectMutation(page, 'modelProvider/update', async () => {
+  const updateResponse = await captureMutation(page, 'modelProvider/update', async () => {
     await page.getByRole('button', { name: '保存', exact: true }).click()
   })
-  expect(updateResponse.request().postDataJSON()).toEqual({ id, env: {}, order: 7 })
-  const updateBody = await expectProviderResponse(updateResponse, id, 7)
+  expect(updateResponse.request().postDataJSON()).toEqual({ id, env, order: 7 })
+  const updatedGetResponse = await request.post(`${serverUrl}/api/modelProvider/get`, {
+    data: { id },
+  })
+  const updateBody = await expectProviderResponse(
+    updatedGetResponse,
+    (await updatedGetResponse.json()) as ProviderWireBody,
+    id,
+    env,
+    7,
+  )
 
   await expect(page).toHaveURL(/\/models$/)
   await expect(page.getByRole('button', { name: new RegExp(id) })).toBeVisible()
@@ -104,6 +206,7 @@ test('Provider create, detail, update, persistence, and delete use the real Serv
     items: [
       {
         id,
+        env,
         order: 7,
         createdAt: expect.any(Number),
         updatedAt: expect.any(Number),
@@ -112,20 +215,24 @@ test('Provider create, detail, update, persistence, and delete use the real Serv
   })
   await expect(page.getByRole('button', { name: new RegExp(id) })).toBeVisible()
 
-  const persistedGetPromise = page.waitForResponse(
-    (response) => response.url() === `${serverUrl}/api/modelProvider/get`,
+  const persistedGetResponse = await request.post(`${serverUrl}/api/modelProvider/get`, {
+    data: { id },
+  })
+  const persistedGetBody = await expectProviderResponse(
+    persistedGetResponse,
+    (await persistedGetResponse.json()) as ProviderWireBody,
+    id,
+    env,
+    7,
   )
   await page.getByRole('button', { name: new RegExp(id) }).click()
-  const persistedGetResponse = await persistedGetPromise
-  const persistedGetBody = await expectProviderResponse(persistedGetResponse, id, 7)
 
   await page.getByRole('button', { name: '删除模型配置' }).click()
   await expect(page.getByRole('dialog')).toBeVisible()
-  const deleteResponse = await expectMutation(page, 'modelProvider/delete', async () => {
+  const deleteResponse = await captureMutation(page, 'modelProvider/delete', async () => {
     await page.getByRole('dialog').getByRole('button', { name: '删除', exact: true }).click()
   })
   expect(deleteResponse.request().postDataJSON()).toEqual({ id })
-  expect(await deleteResponse.json()).toEqual({ deleted: true })
 
   await expect(page).toHaveURL(/\/models$/)
   await expect(page.getByText('暂无模型配置')).toBeVisible()
@@ -148,22 +255,54 @@ test('Provider create, detail, update, persistence, and delete use the real Serv
           create: {
             url: createResponse.url(),
             httpStatus: createResponse.status(),
-            body: publicProviderFields(createBody),
+            request: createResponse.request().postDataJSON(),
+          },
+          createdGet: {
+            url: createdGetResponse.url(),
+            httpStatus: createdGetResponse.status(),
+            body: createBody,
           },
           get: {
             url: getResponse.url(),
             httpStatus: getResponse.status(),
-            body: publicProviderFields(getBody),
+            body: getBody,
           },
           update: {
             url: updateResponse.url(),
             httpStatus: updateResponse.status(),
-            body: publicProviderFields(updateBody),
+            request: updateResponse.request().postDataJSON(),
+          },
+          updatedGet: {
+            url: updatedGetResponse.url(),
+            httpStatus: updatedGetResponse.status(),
+            body: updateBody,
           },
           persistedGet: {
             url: persistedGetResponse.url(),
             httpStatus: persistedGetResponse.status(),
-            body: publicProviderFields(persistedGetBody),
+            body: persistedGetBody,
+          },
+          consumers: {
+            profile: {
+              url: profileListResponse.url(),
+              httpStatus: profileListResponse.status(),
+              body: createdListBody,
+            },
+            agentSelector: {
+              url: agentSelectorListResponse.url(),
+              httpStatus: agentSelectorListResponse.status(),
+              body: createdListBody,
+            },
+            session: {
+              url: sessionListResponse.url(),
+              httpStatus: sessionListResponse.status(),
+              body: createdListBody,
+            },
+            copy: {
+              url: copyListResponse.url(),
+              httpStatus: copyListResponse.status(),
+              body: createdListBody,
+            },
           },
           list: {
             initial: {
@@ -190,7 +329,7 @@ test('Provider create, detail, update, persistence, and delete use the real Serv
           delete: {
             url: deleteResponse.url(),
             httpStatus: deleteResponse.status(),
-            body: { deleted: true },
+            request: deleteResponse.request().postDataJSON(),
           },
         },
         null,

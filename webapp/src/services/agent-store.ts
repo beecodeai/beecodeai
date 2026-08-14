@@ -6,9 +6,10 @@
  */
 import { create } from 'zustand'
 import type { AgentResponse } from '@/lib/schemas/agents-rest.js'
-import type { ProviderSummary } from '@/lib/schemas/provider-rest.js'
 import { SdkError } from '@/lib/sdk/errors.js'
 import { getClient } from '@/services/agent-client.js'
+import { getProviderModel } from '@/services/provider-manager.js'
+import type { ProviderConfig } from '@/services/provider-store.js'
 
 // ---------------------------------------------------------------------------
 // 类型定义
@@ -169,7 +170,7 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
 /** 根据 providers 列表判断 Agent 状态文本 */
 export function getAgentStatus(
   agent: AgentConfig,
-  providers: ProviderSummary[] | null,
+  providers: ProviderConfig[] | null,
   runtimeInfos?: Array<{ type: string; supportsBuiltinModels: boolean }>,
 ): string {
   const isBuiltinRuntime =
@@ -181,5 +182,6 @@ export function getAgentStatus(
   // 自配模型路径
   if (!agent.providerId) return '模型未配置'
   if (!providers) return '未连接'
-  return providers.some((provider) => provider.id === agent.providerId) ? '可用' : '模型不可用'
+  const model = getProviderModel(agent.providerId, providers)
+  return model ? '可用' : '模型不可用'
 }

@@ -5,17 +5,23 @@
  * 通过 SDK client.modelProvider.* 读写，启动时调用 fetchProviders() 同步。
  */
 import { create } from 'zustand'
-import type { ProviderResponse, ProviderSummary } from '@/lib/schemas/provider-rest.js'
+import type { ProviderResponse } from '@/lib/schemas/provider-rest.js'
 import { getClient } from '@/services/agent-client.js'
 
 // ---------------------------------------------------------------------------
 // 类型定义
 // ---------------------------------------------------------------------------
 
-export type ProviderDetailConfig = ProviderResponse
+export interface ProviderConfig {
+  id: string
+  env: Record<string, string>
+  order: number | null
+  createdAt: number
+  updatedAt: number
+}
 
 interface ProviderState {
-  providers: ProviderSummary[]
+  providers: ProviderConfig[]
   loading: boolean
   error: string | null
 }
@@ -26,11 +32,10 @@ interface ProviderActions {
     id: string
     env?: Record<string, string>
     order?: number | null
-  }) => Promise<ProviderSummary>
+  }) => Promise<ProviderConfig>
   updateProvider: (id: string, env: Record<string, string>, order?: number | null) => Promise<void>
   removeProvider: (id: string) => Promise<void>
-  getProvider: (id: string) => ProviderSummary | undefined
-  getProviderDetail: (id: string) => Promise<ProviderDetailConfig>
+  getProvider: (id: string) => ProviderConfig | undefined
   clearError: () => void
 }
 
@@ -40,10 +45,11 @@ type ProviderStore = ProviderState & ProviderActions
 // 字段映射
 // ---------------------------------------------------------------------------
 
-/** 将 API 响应映射为公开 Provider summary。 */
-function fromApi(api: ProviderSummary): ProviderSummary {
+/** 将 API 响应映射为 ProviderConfig */
+function fromApi(api: ProviderResponse): ProviderConfig {
   return {
     id: api.id,
+    env: api.env,
     order: api.order,
     createdAt: api.createdAt,
     updatedAt: api.updatedAt,
@@ -106,12 +112,6 @@ export const useProviderStore = create<ProviderStore>()((set, get) => ({
 
   getProvider: (id) => {
     return get().providers.find((p) => p.id === id)
-  },
-
-  getProviderDetail: async (id) => {
-    const client = getClient()
-    if (!client) throw new Error('未连接 Server')
-    return client.modelProvider.get({ id })
   },
 
   clearError: () => set({ error: null }),
