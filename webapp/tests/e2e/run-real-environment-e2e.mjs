@@ -37,6 +37,24 @@ export function parseNetworkMarker(line, prefix) {
   for (const key of ['serverPort', 'daemonPort', 'webappPort'])
     if (!Number.isInteger(value[key]) || value[key] < 1 || value[key] > 65535)
       throw new Error(`${prefix.trim()} marker contains invalid ${key}`)
+  for (const [urlKey, portKey] of [
+    ['serverUrl', 'serverPort'],
+    ['daemonUrl', 'daemonPort'],
+    ['webappUrl', 'webappPort'],
+  ]) {
+    let url
+    try {
+      url = new URL(value[urlKey])
+    } catch {
+      throw new Error(`${prefix.trim()} marker contains invalid ${urlKey}`)
+    }
+    if (url.protocol !== 'http:')
+      throw new Error(`${prefix.trim()} marker contains invalid ${urlKey}`)
+    const authority = value[urlKey].slice('http://'.length).split(/[/?#]/, 1)[0]
+    const portMatch = authority.match(/:(\d+)$/)
+    if (!portMatch || Number(portMatch[1]) !== value[portKey])
+      throw new Error(`${prefix.trim()} marker ${urlKey} port does not match ${portKey}`)
+  }
   return value
 }
 

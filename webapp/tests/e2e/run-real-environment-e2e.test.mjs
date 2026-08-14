@@ -95,6 +95,23 @@ test('parseNetworkMarker validates the shared random network frame', () => {
       ),
     /invalid serverPort/,
   )
+  for (const [field, value, error] of [
+    ['serverUrl', 'not-a-url', /invalid serverUrl/],
+    ['serverUrl', 'http://127.0.0.1:21002', /serverUrl port/],
+    ['daemonUrl', 'http://127.0.0.1:21001', /daemonUrl port/],
+    ['webappUrl', 'http://127.0.0.1:21001', /webappUrl port/],
+  ]) {
+    const marker = JSON.parse(frame.slice('LOCAL_ACCEPTANCE_NETWORK '.length))
+    marker[field] = value
+    assert.throws(
+      () =>
+        parseNetworkMarker(
+          `LOCAL_ACCEPTANCE_NETWORK ${JSON.stringify(marker)}`,
+          'LOCAL_ACCEPTANCE_NETWORK ',
+        ),
+      error,
+    )
+  }
 })
 
 test('observeLines reports parser failures instead of throwing outside the runner cleanup path', async () => {
@@ -305,7 +322,7 @@ test('runner cleanup covers normal, Playwright failure, malformed/duplicate mark
       {
         environment: 'ready-mismatch',
         playwright: 'normal',
-        error: /same network/,
+        error: /serverUrl port/,
         phases: ['setup'],
       },
       {
