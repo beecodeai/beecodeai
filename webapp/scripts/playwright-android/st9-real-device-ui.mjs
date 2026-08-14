@@ -299,7 +299,7 @@ export async function createFixture(rpc, { providerBaseUrl, attachmentBytes }) {
   await rpc.call('comment/create', {
     taskId: task.id,
     content: `真机附件预览与下载：[${filename}](${attachment.attachmentRef})`,
-    attachmentRefs: [attachment.attachmentRef],
+    attachmentRefs: [attachment.attachmentRef.slice('attachment://'.length)],
   })
   return {
     computerId,

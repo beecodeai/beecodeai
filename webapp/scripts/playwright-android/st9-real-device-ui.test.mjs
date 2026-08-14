@@ -237,7 +237,7 @@ test('createFixture builds isolated business data and preserves attachment bytes
   })
   const comment = calls.find((call) => call.method === 'comment/create')
   assert.match(comment.params.content, /attachment:\/\/20260814\/file\.txt/)
-  assert.deepEqual(comment.params.attachmentRefs, ['attachment://20260814/file.txt'])
+  assert.deepEqual(comment.params.attachmentRefs, ['20260814/file.txt'])
   const memoryAdds = calls.filter((call) => call.method === 'memory/add')
   assert.equal(memoryAdds.length, 3)
   assert.deepEqual(
