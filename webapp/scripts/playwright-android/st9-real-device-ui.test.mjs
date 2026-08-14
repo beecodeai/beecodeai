@@ -167,6 +167,7 @@ test('real-device journey captures Setup input before connection and proves heal
 test('NetworkEvidence allows app assets and exact Server traffic without retaining hosts or payloads', () => {
   const evidence = new NetworkEvidence('http://192.0.2.10:9630', 'http://localhost')
   evidence.observeHttp('GET', 'http://localhost/index.js', 'script')
+  evidence.observeHttp('GET', 'http://localhost/favicon.svg', 'other')
   evidence.observeHttp('POST', 'http://192.0.2.10:9630/api/server/health?ignored=1', 'fetch')
   evidence.observeWebSocket('ws://192.0.2.10:9630/api/ws/stream')
   evidence.markWebSocketOpen()

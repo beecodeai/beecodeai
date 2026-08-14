@@ -105,7 +105,10 @@ export class NetworkEvidence {
       this.#httpRequests++
       return
     }
-    if (url.origin === this.#appOrigin && APP_ASSET_TYPES.has(resourceType)) return
+    if (
+      url.origin === this.#appOrigin &&
+      (APP_ASSET_TYPES.has(resourceType) || (resourceType === 'other' && url.pathname === '/favicon.svg'))
+    ) return
     throw new Error(`Unexpected business request: ${method} ${publicPath(value)}`)
   }
 
