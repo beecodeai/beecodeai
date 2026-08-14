@@ -90,8 +90,41 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
   })
   await expect(page.getByText(`${runPrefix} repository updated`, { exact: true })).toBeVisible()
 
+  page.once('dialog', (dialog) => dialog.accept())
+  const deletedRepoPageListPromise = waitForPageRpc('repo/list')
+  const repoDeleteResponse = await expectMutation(page, 'repo/delete', async () => {
+    await page.getByRole('button', { name: '删除代码库' }).click()
+  })
+  expect(repoDeleteResponse.request().postDataJSON()).toEqual({ id: repoId })
+  const deletedRepos = await deletedRepoPageListPromise
+  expect(deletedRepos.status).toBe(200)
+  expect(deletedRepos.body.items).not.toEqual(
+    expect.arrayContaining([expect.objectContaining({ id: repoId })]),
+  )
+
+  const taskRepoId = `${runPrefix}-task-repo`
+  await page.getByRole('button', { name: '创建代码库' }).click()
+  await page.getByRole('button', { name: '固定路径' }).click()
+  await page.getByPlaceholder('my-repo').fill(taskRepoId)
+  await page.getByPlaceholder('代码库描述（可选）').fill(`${runPrefix} task repository`)
+  await page.getByRole('button', { name: '选择 Computer' }).click()
+  await page.getByText(computer.displayName, { exact: true }).click()
+  await page.getByPlaceholder('~/my-project 或 /home/user/my-project').fill(`/tmp/${taskRepoId}`)
+  const taskRepoCreateResponse = await expectMutation(page, 'repo/create', async () => {
+    await page.getByRole('button', { name: '创建', exact: true }).click()
+  })
+  expect(taskRepoCreateResponse.request().postDataJSON()).toEqual({
+    id: taskRepoId,
+    repoType: 'local_path',
+    computerId: computer.id,
+    description: `${runPrefix} task repository`,
+    localPath: `/tmp/${taskRepoId}`,
+    credentialIds: [],
+  })
+  await expect(page).toHaveURL(/\/repos$/)
+
   await page.goto('/home/tasks/create')
-  await page.getByRole('button', { name: repoId, exact: true }).click()
+  await page.getByRole('button', { name: taskRepoId, exact: true }).click()
   await page.getByPlaceholder('输入任务标题...').fill(taskTitle)
   await page
     .locator('[contenteditable="true"][data-placeholder="详细描述你的任务..."]')
@@ -101,7 +134,7 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
     await page.getByRole('button', { name: '创建任务', exact: true }).click()
   })
   expect(taskCreateResponse.request().postDataJSON()).toEqual({
-    repoId,
+    repoId: taskRepoId,
     title: taskTitle,
     description: `${runPrefix} initial`,
     authorId: 'boss',
@@ -114,7 +147,9 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
   expect(taskCreatePageGet.status).toBe(200)
   expect(taskCreatePageGet.body).toMatchObject({ id: task.id, title: taskTitle })
 
-  const taskList = await request.post(`${serverUrl}/api/task/list`, { data: { repoId } })
+  const taskList = await request.post(`${serverUrl}/api/task/list`, {
+    data: { repoId: taskRepoId },
+  })
   expect(taskList.status()).toBe(200)
   expect((await taskList.json()).items).toEqual(
     expect.arrayContaining([expect.objectContaining({ id: task.id })]),
@@ -154,17 +189,4 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
   expect(closedTaskPageGet.status).toBe(200)
   expect(closedTaskPageGet.body).toMatchObject({ id: task.id, status: 'closed' })
   await expect(page.getByRole('button', { name: '重新打开' })).toBeVisible()
-
-  await page.goto(`/repos/${repoId}`)
-  page.once('dialog', (dialog) => dialog.accept())
-  const deletedRepoPageListPromise = waitForPageRpc('repo/list')
-  const repoDeleteResponse = await expectMutation(page, 'repo/delete', async () => {
-    await page.getByRole('button', { name: '删除代码库' }).click()
-  })
-  expect(repoDeleteResponse.request().postDataJSON()).toEqual({ id: repoId })
-  const finalRepos = await deletedRepoPageListPromise
-  expect(finalRepos.status).toBe(200)
-  expect(finalRepos.body.items).not.toEqual(
-    expect.arrayContaining([expect.objectContaining({ id: repoId })]),
-  )
 })
