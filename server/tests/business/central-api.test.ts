@@ -130,6 +130,49 @@ describe('central business HTTP API', () => {
     ).not.toContain('message_delivery_script')
   })
 
+  it('updates Agent description, provider, and order together', async () => {
+    const computer = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
+    await rpc('modelProvider/create', { id: 'p1', env: { TOKEN: 'one' } })
+    await rpc('modelProvider/create', { id: 'p2', env: { TOKEN: 'two' } })
+    await rpc('agent/create', {
+      id: 'update-agent',
+      computerId: computer,
+      runtimeType: 'claude',
+      providerId: 'p1',
+      description: 'before',
+      order: 1,
+    })
+
+    const updated = await rpc('agent/update', {
+      id: 'update-agent',
+      description: 'after',
+      providerId: 'p2',
+      order: 4,
+    })
+    expect(updated.response.status).toBe(200)
+    expect(updated.body).toMatchObject({
+      id: 'update-agent',
+      description: 'after',
+      providerId: 'p2',
+      order: 4,
+    })
+    expect((await rpc('agent/get', { id: 'update-agent' })).body).toMatchObject({
+      description: 'after',
+      providerId: 'p2',
+      order: 4,
+    })
+    expect((await rpc('agent/list')).body).toMatchObject({
+      items: [
+        expect.objectContaining({
+          id: 'update-agent',
+          description: 'after',
+          providerId: 'p2',
+          order: 4,
+        }),
+      ],
+    })
+  })
+
   it('enforces immutable Agent and canonical Repo identities', async () => {
     const computer = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
     expect(
