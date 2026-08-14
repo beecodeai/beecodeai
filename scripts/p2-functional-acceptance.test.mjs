@@ -144,3 +144,29 @@ test('acceptance cgroup cleanup kills populated descendant groups before removal
     await rmdir(group.root).catch(() => undefined)
   }
 })
+
+test('P2 Provider profiles map approved acceptance keys to real protocol endpoints', async () => {
+  const { buildProviderProfiles } = await import('./p2-acceptance/scenario-8.mjs')
+  const profiles = buildProviderProfiles({
+    ACCEPTANCE_ANTHROPIC_API_KEY: 'anthropic-secret',
+    ACCEPTANCE_OPENAI_API_KEY: 'openai-secret',
+    ACCEPTANCE_OPENAI_RESPONSE_API_KEY: 'response-secret',
+  }, 'st6-test')
+  assert.deepEqual(profiles.anthropic, {
+    id: 'st6-test-anthropic',
+    protocol: 'Anthropic',
+    env: {
+      ANTHROPIC_AUTH_TOKEN: 'anthropic-secret',
+      ANTHROPIC_BASE_URL: 'https://api.deepseek.com/anthropic',
+      ANTHROPIC_MODEL: 'deepseek-v4-pro[1m]',
+      ANTHROPIC_DEFAULT_SONNET_MODEL: 'deepseek-v4-pro[1m]',
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: 'deepseek-v4-flash[1m]',
+      ANTHROPIC_DEFAULT_OPUS_MODEL: 'deepseek-v4-pro[1m]',
+    },
+  })
+  assert.equal(profiles.openai.env.OPENAI_API_KEY, 'openai-secret')
+  assert.equal(profiles.openai.env.OPENAI_BASE_URL, 'https://api.deepseek.com/v1')
+  assert.equal(profiles.openaiResponses.env.OPENAI_API_KEY, 'response-secret')
+  assert.equal(profiles.openaiResponses.env.OPENAI_BASE_URL, 'https://token-plan-cn.xiaomimimo.com/v1')
+  assert.equal(profiles.openaiResponses.env.OPENAI_MODEL, 'mimo-v2.5-pro[1m]')
+})

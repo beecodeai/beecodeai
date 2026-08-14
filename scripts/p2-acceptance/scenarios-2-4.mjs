@@ -291,7 +291,7 @@ export async function scenario4(env, runId) {
   assert.equal(afterUi.order, 7)
   assert.deepEqual(afterUi.repoIds, repos)
 
-  await assert.rejects(env.cli(['repo', 'delete', '--id', repos[0]]))
+  await assert.rejects(rpc('repo/delete', { id: repos[0] }))
   assert.deepEqual(
     (await env.cli(['collection', 'get', '--id', String(created.id)])).repoIds,
     repos,
@@ -304,7 +304,7 @@ export async function scenario4(env, runId) {
   await page.reload()
   await page.getByPlaceholder('清单名称').waitFor()
   await selectVisibleRepo(staleUpdateRepo)
-  await env.cli(['repo', 'delete', '--id', staleUpdateRepo])
+  await rpc('repo/delete', { id: staleUpdateRepo })
   const rejectedUpdateName = `${uiName} rejected`
   await page.getByPlaceholder('清单名称').fill(rejectedUpdateName)
   await page.getByRole('button', { name: '保存', exact: true }).click()
@@ -329,7 +329,7 @@ export async function scenario4(env, runId) {
   const rejectedCreateName = `ST6 rejected ${runId}`
   await page.getByPlaceholder('我的清单').fill(rejectedCreateName)
   await selectVisibleRepo(staleCreateRepo)
-  await env.cli(['repo', 'delete', '--id', staleCreateRepo])
+  await rpc('repo/delete', { id: staleCreateRepo })
   await page.getByRole('button', { name: '创建', exact: true }).click()
   await page.getByText(new RegExp(staleCreateRepo)).waitFor()
   await page.getByRole('heading', { name: '创建清单' }).waitFor()
@@ -344,7 +344,7 @@ export async function scenario4(env, runId) {
   await page.getByRole('heading', { name: '清单' }).waitFor()
   await page.getByText(uiName, { exact: true }).waitFor({ state: 'detached' })
   await assert.rejects(env.cli(['collection', 'get', '--id', String(created.id)]))
-  for (const repo of repos) await env.cli(['repo', 'delete', '--id', repo])
+  for (const repo of repos) await rpc('repo/delete', { id: repo })
 
   return {
     id: 4,
