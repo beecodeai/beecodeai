@@ -23,6 +23,14 @@ const claudeApiKeyHelperPath = fileURLToPath(
   new URL('../../../bin/claude-api-key-helper.mjs', import.meta.url),
 )
 
+function shellWord(value: string): string {
+  if (value.includes('\0') || value.includes('\n') || value.includes('\r'))
+    throw new Error('Claude API key helper path is invalid')
+  return `'${value.replaceAll("'", "'\\''")}'`
+}
+
+const claudeApiKeyHelperCommand = `${shellWord(process.execPath)} ${shellWord(claudeApiKeyHelperPath)}`
+
 /**
  * 默认禁用的工具列表 — Plan / Worktree / AskUserQuestion 等交互式工具。
  *
@@ -174,7 +182,7 @@ export async function buildAgentSdkOptions(
     userEnv.ANTHROPIC_AUTH_TOKEN = ''
     userEnv.ANTHROPIC_API_KEY = ''
     userEnv.OPENAI_API_KEY = ''
-    settings = { ...(settings ?? {}), apiKeyHelper: claudeApiKeyHelperPath }
+    settings = { ...(settings ?? {}), apiKeyHelper: claudeApiKeyHelperCommand }
   }
   if (Object.keys(userEnv).length > 0) {
     settings = { ...(settings ?? {}), env: userEnv }
@@ -216,7 +224,7 @@ export async function buildAgentSdkOptions(
     settings,
     env,
     stderr,
-    spawnClaudeCodeProcess: createClaudeCodeSpawner(stderr, claudeApiKeyHelperPath),
+    spawnClaudeCodeProcess: createClaudeCodeSpawner(stderr, claudeApiKeyHelperCommand),
     ...(claudePath ? { pathToClaudeCodeExecutable: claudePath } : {}),
 
     // 显式设置配置源：加载所有三级配置（user/project/local）

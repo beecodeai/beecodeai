@@ -74,7 +74,7 @@ describe('buildAgentSdkOptions provider env routing', () => {
     expect(env.ANTHROPIC_AUTH_TOKEN).toBe('')
     expect(env.ANTHROPIC_API_KEY).toBe('')
     expect(opts.env![CLAUDE_API_KEY_HELPER_ENV]).toBe('sk-test-token')
-    expect(settings.apiKeyHelper).toMatch(/claude-api-key-helper\.mjs$/)
+    expect(settings.apiKeyHelper).toMatch(/claude-api-key-helper\.mjs'$/)
     expect(env.ANTHROPIC_MODEL).toBe('glm-5')
     for (const key of Object.keys(env)) {
       if (

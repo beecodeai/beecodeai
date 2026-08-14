@@ -133,7 +133,7 @@ it('keeps real SDK and system Claude CLI auth off argv while provider settings o
       undefined,
       undefined,
       undefined,
-      { PATH: process.env.PATH ?? '/usr/bin', HOME: root },
+      { PATH: '/usr/bin:/bin', HOME: root },
     )
   const instrumentSpawn = (options: Options) => {
     const productionSpawn = options.spawnClaudeCodeProcess
@@ -220,7 +220,7 @@ it('keeps real SDK and system Claude CLI auth off argv while provider settings o
         undefined,
         undefined,
         undefined,
-        { PATH: process.env.PATH ?? '/usr/bin', HOME: root },
+        { PATH: '/usr/bin:/bin', HOME: root },
       )
     } catch {
       openAiRejected = true
@@ -243,7 +243,7 @@ it('keeps real SDK and system Claude CLI auth off argv while provider settings o
         undefined,
         undefined,
         undefined,
-        { PATH: process.env.PATH ?? '/usr/bin', HOME: root },
+        { PATH: '/usr/bin:/bin', HOME: root },
       )
     } catch {
       mixedRejected = true

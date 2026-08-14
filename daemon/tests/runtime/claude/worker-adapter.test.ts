@@ -115,7 +115,7 @@ describe('createClaudeWorkerSession', () => {
       ANTHROPIC_MODEL: 'claude-a',
     })
     expect(mocks.capturedOptions?.settings).toMatchObject({
-      apiKeyHelper: expect.stringMatching(/claude-api-key-helper\.mjs$/),
+      apiKeyHelper: expect.stringMatching(/claude-api-key-helper\.mjs'$/),
     })
     expect(mocks.capturedOptions?.spawnClaudeCodeProcess).toBeTypeOf('function')
   })
