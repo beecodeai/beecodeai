@@ -156,6 +156,7 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   expect(commentCreateResponse.request().postDataJSON()).toEqual({
     taskId: task.id,
     content: comment,
+    authorType: 'human',
     attachmentRefs: [],
   })
   const comments = await request.post(`${serverUrl}/api/comment/list`, {
@@ -192,6 +193,7 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   expect(workflowResponse.request().postDataJSON()).toEqual({
     taskId: task.id,
     content: `${runPrefix} completed`,
+    authorType: 'human',
     workflowAction: 'end',
     attachmentRefs: [],
   })
