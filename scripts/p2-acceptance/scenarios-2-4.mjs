@@ -25,12 +25,26 @@ export async function reloadCollectionDetail(page, collectionId) {
     if (url.origin !== origin) return
     assets.push({ path: url.pathname, status: response.status() })
   }
+  const reloadRoute = async (route) => {
+    const request = route.request()
+    const headers = { ...request.headers() }
+    if (
+      new URL(request.url()).origin === origin &&
+      ['document', 'script', 'stylesheet'].includes(request.resourceType())
+    ) {
+      delete headers['if-none-match']
+      delete headers['if-modified-since']
+    }
+    await route.continue({ headers })
+  }
+  await page.route('**/*', reloadRoute)
   page.on('response', onResponse)
   let documentResponse
   try {
     documentResponse = await page.reload()
   } finally {
     page.off('response', onResponse)
+    await page.unroute('**/*', reloadRoute)
   }
   assert(documentResponse)
   assert.equal(documentResponse.status(), 200)

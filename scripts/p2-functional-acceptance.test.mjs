@@ -195,6 +195,8 @@ test('acceptance cgroup cleanup kills populated descendant groups before removal
 test('Collection detail reload requires the canonical route and successful built assets', async () => {
   const { reloadCollectionDetail } = await import('./p2-acceptance/scenarios-2-4.mjs')
   const listeners = new Set()
+  let routeHandler
+  const continuedHeaders = []
   const response = (url, status, resourceType) => ({
     url: () => url,
     status: () => status,
@@ -204,7 +206,25 @@ test('Collection detail reload requires the canonical route and successful built
     url: () => 'http://127.0.0.1:4173/collections/42',
     on: (_event, listener) => listeners.add(listener),
     off: (_event, listener) => listeners.delete(listener),
+    route: async (_pattern, listener) => { routeHandler = listener },
+    unroute: async (_pattern, listener) => { if (routeHandler === listener) routeHandler = undefined },
     reload: async () => {
+      await routeHandler({
+        request: () => ({
+          url: () => 'http://127.0.0.1:4173/collections/42',
+          headers: () => ({ 'if-none-match': 'etag', 'if-modified-since': 'yesterday', accept: 'text/html' }),
+          resourceType: () => 'document',
+        }),
+        continue: async ({ headers }) => { continuedHeaders.push(headers) },
+      })
+      await routeHandler({
+        request: () => ({
+          url: () => 'http://127.0.0.1:4173/api/collection/list',
+          headers: () => ({ 'if-none-match': 'api-etag', accept: 'application/json' }),
+          resourceType: () => 'fetch',
+        }),
+        continue: async ({ headers }) => { continuedHeaders.push(headers) },
+      })
       for (const listener of listeners) {
         listener(response('http://127.0.0.1:4173/assets/app.js', 200, 'script'))
         listener(response('http://127.0.0.1:4173/assets/app.css', 200, 'stylesheet'))
@@ -221,7 +241,17 @@ test('Collection detail reload requires the canonical route and successful built
     ],
   })
 
+  assert.deepEqual(continuedHeaders, [
+    { accept: 'text/html' },
+    { 'if-none-match': 'api-etag', accept: 'application/json' },
+  ])
+  assert.equal(routeHandler, undefined)
+
   page.reload = async () => {
+    await routeHandler({
+      request: () => ({ url: () => page.url(), headers: () => ({}), resourceType: () => 'document' }),
+      continue: async () => undefined,
+    })
     for (const listener of listeners)
       listener(response('http://127.0.0.1:4173/collections/assets/app.js', 404, 'script'))
     return response('http://127.0.0.1:4173/collections/42', 200, 'document')
