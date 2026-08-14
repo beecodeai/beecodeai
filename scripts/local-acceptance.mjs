@@ -23,12 +23,17 @@ export function parseArguments(argv) {
     serverPort: undefined,
     daemonPort: undefined,
     webappPort: undefined,
+    deferComputer: false,
   }
   const seen = new Set()
   for (let index = 0; index < argv.length; index++) {
     const argument = argv[index]
     if (argument === '--keep-data') {
       result.keepData = true
+      continue
+    }
+    if (argument === '--defer-computer') {
+      result.deferComputer = true
       continue
     }
     const option = {
@@ -373,7 +378,76 @@ function viteEntry() {
   return join(dirname(requireFromWebapp.resolve('vite/package.json')), 'bin/vite.js')
 }
 
-export async function startLocalAcceptanceEnvironment(options, { build = true } = {}) {
+export function buildNetworkMarker(network, dataRoot) {
+  return `LOCAL_ACCEPTANCE_NETWORK ${JSON.stringify({
+    serverUrl: network.serverUrl,
+    daemonUrl: network.daemonUrl,
+    webappUrl: network.webappUrl,
+    serverPort: network.serverPort,
+    daemonPort: network.daemonPort,
+    webappPort: network.webappPort,
+    dataRoot,
+  })}`
+}
+
+export function readDeferredComputerId(input, { timeoutMs = readinessTimeoutMs } = {}) {
+  return new Promise((resolve, reject) => {
+    let text = ''
+    let settled = false
+    let timer
+    const cleanup = () => {
+      clearTimeout(timer)
+      input.off('data', onData)
+      input.off('end', onEnd)
+      input.off('error', onError)
+      input.pause?.()
+    }
+    const finish = (operation) => {
+      if (settled) return
+      settled = true
+      cleanup()
+      operation()
+    }
+    const fail = (error) => finish(() => reject(error))
+    const onData = (chunk) => {
+      text += chunk.toString()
+      if (Buffer.byteLength(text) > 257) fail(new Error('Deferred Computer ID is invalid'))
+    }
+    const onEnd = () => {
+      if (text.length === 0) return fail(new Error('Deferred input ended before a Computer ID'))
+      if (!text.endsWith('\n') || text.slice(0, -1).includes('\n')) {
+        return fail(new Error('Deferred input must contain exactly one Computer ID'))
+      }
+      const computerId = text.slice(0, -1)
+      if (!/^\S{1,256}$/.test(computerId)) return fail(new Error('Deferred Computer ID is invalid'))
+      finish(() => resolve(computerId))
+    }
+    const onError = (error) => fail(error instanceof Error ? error : new Error(String(error)))
+    timer = setTimeout(() => fail(new Error('Deferred Computer ID deadline exceeded')), timeoutMs)
+    input.on('data', onData)
+    input.once('end', onEnd)
+    input.once('error', onError)
+    input.resume?.()
+  })
+}
+
+export async function prepareComputerIdentity({ deferComputer, input, createComputer, getComputer }) {
+  if (!deferComputer) {
+    const created = await createComputer()
+    if (typeof created?.computerId !== 'string' || !created.computerId) {
+      throw new Error('computer/create returned an invalid computerId')
+    }
+    return created.computerId
+  }
+  const computerId = await readDeferredComputerId(input)
+  const existing = await getComputer(computerId)
+  if (existing?.id !== computerId) {
+    throw new Error('Deferred Computer ID does not match Server state')
+  }
+  return computerId
+}
+
+export async function startLocalAcceptanceEnvironment(options, { build = true, onWebSetupReady } = {}) {
   const children = []
   let isolationRoot = null
   let stopping = false
@@ -387,9 +461,7 @@ export async function startLocalAcceptanceEnvironment(options, { build = true } 
         children,
         root: isolationRoot,
         keepData: options.keepData,
-        ports: network
-          ? [network.serverPort, network.daemonPort, network.webappPort]
-          : [],
+        ports: network ? [network.serverPort, network.daemonPort, network.webappPort] : [],
       })
     }
     return cleanupPromise
@@ -399,9 +471,7 @@ export async function startLocalAcceptanceEnvironment(options, { build = true } 
     if (build) await buildProducts()
     network = await resolveAcceptanceNetwork(options)
     await Promise.all(
-      [options.serverPort, options.daemonPort, options.webappPort]
-        .filter((port) => port !== undefined)
-        .map(assertPortAvailable),
+      [network.serverPort, network.daemonPort, network.webappPort].map(assertPortAvailable),
     )
     isolationRoot = await createIsolation()
 
@@ -413,28 +483,6 @@ export async function startLocalAcceptanceEnvironment(options, { build = true } 
     children.push(server)
     await waitForServer(network)
 
-    const created = await postRpc(network.daemonServerUrl, 'computer/create', {
-      displayName: 'Local acceptance computer',
-    })
-    if (typeof created?.computerId !== 'string' || !created.computerId) {
-      throw new Error('computer/create returned an invalid computerId')
-    }
-    const daemonRuntime = buildDaemonRuntimeConfiguration(network, isolationRoot, created.computerId)
-    await writeFile(
-      join(isolationRoot, 'daemon', 'daemon-config.json'),
-      `${JSON.stringify(daemonRuntime.config)}\n`,
-      { mode: 0o600, flag: 'wx' },
-    )
-
-    const daemon = startProduct(join(daemonRoot, 'dist/index.js'), {
-      cwd: daemonRoot,
-      env: daemonRuntime.env,
-      args: daemonRuntime.entryArgs,
-    })
-    children.push(daemon)
-    await waitForDaemon(network)
-    await waitForComputer(network, created.computerId)
-
     const webapp = startProduct(viteEntry(), {
       cwd: webappRoot,
       env: {},
@@ -443,33 +491,42 @@ export async function startLocalAcceptanceEnvironment(options, { build = true } 
     children.push(webapp)
     await waitForWebapp(network)
     await waitForWebSocketReady(network.webSocketUrl, network.webappUrl)
+    await onWebSetupReady?.({ network, root: isolationRoot })
+
+    const computerId = await prepareComputerIdentity({
+      deferComputer: options.deferComputer,
+      input: process.stdin,
+      createComputer: () => postRpc(network.daemonServerUrl, 'computer/create', {
+        displayName: 'Local acceptance computer',
+      }),
+      getComputer: (id) => postRpc(network.daemonServerUrl, 'computer/get', { id }),
+    })
+
+    const daemonRuntime = buildDaemonRuntimeConfiguration(network, isolationRoot, computerId)
+    await writeFile(
+      join(isolationRoot, 'daemon', 'daemon-config.json'),
+      `${JSON.stringify(daemonRuntime.config)}\n`,
+      { mode: 0o600, flag: 'wx' },
+    )
+    const daemon = startProduct(join(daemonRoot, 'dist/index.js'), {
+      cwd: daemonRoot,
+      env: daemonRuntime.env,
+      args: daemonRuntime.entryArgs,
+    })
+    children.push(daemon)
+    await waitForDaemon(network)
+    await waitForComputer(network, computerId)
 
     let rejectUnexpectedExit
     const unexpectedExit = new Promise((_, reject) => {
       rejectUnexpectedExit = reject
     })
-    for (const [name, child] of [
-      ['Server', server],
-      ['Daemon', daemon],
-      ['Webapp', webapp],
-    ]) {
+    for (const [name, child] of [['Server', server], ['Daemon', daemon], ['Webapp', webapp]]) {
       child.once('exit', (code, signal) => {
-        if (!stopping) {
-          rejectUnexpectedExit(
-            new Error(`${name} exited unexpectedly (${code === null ? signal : code})`),
-          )
-        }
+        if (!stopping) rejectUnexpectedExit(new Error(`${name} exited unexpectedly (${code === null ? signal : code})`))
       })
     }
-
-    return {
-      network,
-      computerId: created.computerId,
-      root: isolationRoot,
-      children,
-      cleanup,
-      unexpectedExit,
-    }
+    return { network, computerId, root: isolationRoot, children, cleanup, unexpectedExit }
   } catch (error) {
     await cleanup()
     throw error
@@ -505,7 +562,17 @@ export async function runLocalAcceptance(argv = process.argv.slice(2)) {
   process.once('SIGTERM', () => exitAfterCleanup(143))
 
   try {
-    environmentPromise = startLocalAcceptanceEnvironment(options)
+    environmentPromise = startLocalAcceptanceEnvironment(options, {
+      onWebSetupReady: options.deferComputer
+        ? ({ network, root }) => {
+            console.log('\nLocal acceptance web setup is ready')
+            console.log(`Webapp: ${network.webappUrl}`)
+            console.log(`Server:  ${network.serverUrl}`)
+            console.log(`Data:    ${root}${options.keepData ? ' (kept on stop)' : ' (removed on stop)'}`)
+            console.log(buildNetworkMarker(network, root))
+          }
+        : undefined,
+    })
     environment = await environmentPromise
     const { network, root } = environment
     console.log('\nLocal acceptance environment is ready')

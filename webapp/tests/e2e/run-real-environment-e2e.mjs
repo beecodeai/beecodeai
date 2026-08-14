@@ -7,6 +7,43 @@ import process from 'node:process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const COMPUTER_MARKER = 'ST5_COMPUTER_CREATED '
+const NETWORK_MARKER = 'LOCAL_ACCEPTANCE_NETWORK '
+const READY_MARKER = 'LOCAL_ACCEPTANCE_READY '
+const NETWORK_FIELDS = [
+  'daemonPort',
+  'daemonUrl',
+  'dataRoot',
+  'serverPort',
+  'serverUrl',
+  'webappPort',
+  'webappUrl',
+]
+
+export function parseNetworkMarker(line, prefix) {
+  if (!line.startsWith(prefix)) return null
+  let value
+  try {
+    value = JSON.parse(line.slice(prefix.length))
+  } catch {
+    throw new Error(`${prefix.trim()} marker contains invalid JSON`)
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw new Error(`${prefix.trim()} marker must contain an object`)
+  if (Object.keys(value).sort().join(',') !== NETWORK_FIELDS.join(','))
+    throw new Error(`${prefix.trim()} marker contains unexpected fields`)
+  for (const key of ['serverUrl', 'daemonUrl', 'webappUrl', 'dataRoot'])
+    if (typeof value[key] !== 'string' || value[key].length === 0)
+      throw new Error(`${prefix.trim()} marker contains invalid ${key}`)
+  for (const key of ['serverPort', 'daemonPort', 'webappPort'])
+    if (!Number.isInteger(value[key]) || value[key] < 1 || value[key] > 65535)
+      throw new Error(`${prefix.trim()} marker contains invalid ${key}`)
+  return value
+}
+
+function assertSameNetwork(expected, actual) {
+  if (JSON.stringify(expected) !== JSON.stringify(actual))
+    throw new Error('LOCAL_ACCEPTANCE markers do not describe the same network')
+}
 const childStopTimeoutMs = 5_000
 const webappRoot = fileURLToPath(new URL('../../', import.meta.url))
 const repositoryRoot = dirname(webappRoot)
@@ -181,7 +218,7 @@ export async function runRealEnvironmentE2E(argv = process.argv.slice(2), option
   const { acceptanceEnvFile, keepData } = parseRunnerArguments(argv)
   const runResultsRoot = options.resultsRoot ?? resultsRoot
   const runReportRoot = options.reportRoot ?? reportRoot
-  const ports = options.ports ?? [9630, 9690, 9380]
+  let ports = null
   await Promise.all([
     rm(runResultsRoot, { recursive: true, force: true }),
     rm(runReportRoot, { recursive: true, force: true }),
@@ -194,12 +231,14 @@ export async function runRealEnvironmentE2E(argv = process.argv.slice(2), option
   const environmentLog = createWriteStream(join(runResultsRoot, 'environment.log'), logOptions)
   const playwrightLog = createWriteStream(join(runResultsRoot, 'playwright.log'), logOptions)
   const controlLog = createWriteStream(join(runResultsRoot, 'control.log'), logOptions)
-  const webSetupReady = deferred()
+  const networkReady = deferred()
   const fullReady = deferred()
   const streamFailure = deferred()
   const markerFailure = deferred()
   const signals = installSignalHandlers()
   let dataRoot = null
+  let networkMarker = null
+  let readyMarker = null
   let markerId = null
   let environment
   let playwright
@@ -224,10 +263,30 @@ export async function runRealEnvironmentE2E(argv = process.argv.slice(2), option
     })
     const environmentExit = childExit(environment, 'local acceptance')
     const environmentLine = (line) => {
-      if (line === 'Local acceptance web setup is ready') webSetupReady.resolve()
-      if (line === 'Local acceptance environment is ready') fullReady.resolve()
+      const network = parseNetworkMarker(line, NETWORK_MARKER)
+      if (network) {
+        if (networkMarker)
+          throw new Error('LOCAL_ACCEPTANCE_NETWORK marker was emitted more than once')
+        if (dataRoot && dataRoot !== network.dataRoot)
+          throw new Error('Data root does not match acceptance marker')
+        networkMarker = network
+        dataRoot = network.dataRoot
+        ports = [network.serverPort, network.daemonPort, network.webappPort]
+        networkReady.resolve(network)
+      }
+      const ready = parseNetworkMarker(line, READY_MARKER)
+      if (ready) {
+        if (!networkMarker) throw new Error('LOCAL_ACCEPTANCE_READY appeared before network marker')
+        assertSameNetwork(networkMarker, ready)
+        if (readyMarker) throw new Error('LOCAL_ACCEPTANCE_READY marker was emitted more than once')
+        readyMarker = ready
+        fullReady.resolve(ready)
+      }
       if (line.startsWith('Data:    ')) {
-        dataRoot = line.slice('Data:    '.length).replace(/ \(.+\)$/, '')
+        const reported = line.slice('Data:    '.length).replace(/ \(.+\)$/, '')
+        if (dataRoot && reported !== dataRoot)
+          throw new Error('Data root does not match acceptance marker')
+        dataRoot = reported
       }
     }
     observeLines(environment.stdout, {
@@ -248,14 +307,15 @@ export async function runRealEnvironmentE2E(argv = process.argv.slice(2), option
     })
 
     await Promise.race([
-      webSetupReady.promise,
-      exitFailure(environmentExit, 'Local acceptance before web setup'),
+      networkReady.promise,
+      exitFailure(environmentExit, 'Local acceptance before network marker'),
       signals.promise,
       streamFailure.promise.then((error) => {
         throw error
       }),
     ])
 
+    if (!networkMarker) throw new Error('Local acceptance did not emit a network marker')
     const prefix = runPrefix()
     controlLog.write('PHASE1_START\n')
     const playwrightCommandFor = (phase) => {
@@ -273,8 +333,8 @@ export async function runRealEnvironmentE2E(argv = process.argv.slice(2), option
         cwd: webappRoot,
         env: {
           ...process.env,
-          PLAYWRIGHT_BASE_URL: 'http://127.0.0.1:9380',
-          PLAYWRIGHT_SERVER_URL: 'http://127.0.0.1:9630',
+          PLAYWRIGHT_BASE_URL: networkMarker.webappUrl,
+          PLAYWRIGHT_SERVER_URL: networkMarker.serverUrl,
           ST5_RUN_PREFIX: prefix,
           ST5_ACCEPTANCE_ENV_FILE: acceptanceEnvFile,
           ST5_PHASE: phase,
@@ -373,7 +433,7 @@ export async function runRealEnvironmentE2E(argv = process.argv.slice(2), option
         (log) => new Promise((resolve) => log.once('close', resolve)),
       ),
     )
-    for (const port of ports) {
+    for (const port of ports ?? []) {
       try {
         await assertPortReleased(port)
       } catch (error) {

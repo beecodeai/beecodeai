@@ -9,6 +9,7 @@ import { test } from 'node:test'
 import {
   observeLines,
   parseComputerCreatedMarker,
+  parseNetworkMarker,
   parseRunnerArguments,
   runRealEnvironmentE2E,
   stopOwnedChild,
@@ -57,6 +58,42 @@ test('parseComputerCreatedMarker ignores normal output and validates the exact J
     () =>
       parseComputerCreatedMarker('ST5_COMPUTER_CREATED {"computerId":"computer-123","extra":true}'),
     /unexpected fields/,
+  )
+})
+
+test('parseNetworkMarker validates the shared random network frame', () => {
+  const frame =
+    'LOCAL_ACCEPTANCE_NETWORK ' +
+    JSON.stringify({
+      serverUrl: 'http://127.0.0.1:21001',
+      daemonUrl: 'http://127.0.0.1:21002',
+      webappUrl: 'http://127.0.0.1:21003',
+      serverPort: 21001,
+      daemonPort: 21002,
+      webappPort: 21003,
+      dataRoot: '/tmp/acceptance',
+    })
+  assert.deepEqual(parseNetworkMarker(frame, 'LOCAL_ACCEPTANCE_NETWORK '), {
+    serverUrl: 'http://127.0.0.1:21001',
+    daemonUrl: 'http://127.0.0.1:21002',
+    webappUrl: 'http://127.0.0.1:21003',
+    serverPort: 21001,
+    daemonPort: 21002,
+    webappPort: 21003,
+    dataRoot: '/tmp/acceptance',
+  })
+  assert.equal(parseNetworkMarker('ordinary output', 'LOCAL_ACCEPTANCE_NETWORK '), null)
+  assert.throws(
+    () => parseNetworkMarker('LOCAL_ACCEPTANCE_NETWORK nope', 'LOCAL_ACCEPTANCE_NETWORK '),
+    /invalid JSON/,
+  )
+  assert.throws(
+    () =>
+      parseNetworkMarker(
+        frame.replace('"serverPort":21001', '"serverPort":0'),
+        'LOCAL_ACCEPTANCE_NETWORK ',
+      ),
+    /invalid serverPort/,
   )
 })
 
@@ -142,9 +179,15 @@ async function cleanup(code) {
   process.exit(code)
 }
 process.on('SIGTERM', () => void cleanup(143))
-console.log('Data:    ' + root + (keep === 'true' ? ' (kept on stop)' : ' (removed on stop)'))
+const reportedRoot = mode === 'data-mismatch' ? root + '-wrong' : root
+console.log('Data:    ' + reportedRoot + (keep === 'true' ? ' (kept on stop)' : ' (removed on stop)'))
+const network = { serverUrl: 'http://127.0.0.1:' + ports[0], daemonUrl: 'http://127.0.0.1:' + ports[1], webappUrl: 'http://127.0.0.1:' + ports[2], serverPort: ports[0], daemonPort: ports[1], webappPort: ports[2], dataRoot: root }
+if (mode === 'network-malformed') console.log('LOCAL_ACCEPTANCE_NETWORK nope')
+else if (mode !== 'network-missing' && mode !== 'ready-first') console.log('LOCAL_ACCEPTANCE_NETWORK ' + JSON.stringify(network))
+if (mode === 'network-duplicate') console.log('LOCAL_ACCEPTANCE_NETWORK ' + JSON.stringify(network))
+if (mode === 'ready-first') console.log('LOCAL_ACCEPTANCE_READY ' + JSON.stringify(network))
 console.log('Local acceptance web setup is ready')
-if (mode === 'environment-early') setTimeout(() => void cleanup(3), 25)
+if (mode === 'environment-early' || mode === 'network-missing' || mode === 'network-malformed' || mode === 'ready-first') setTimeout(() => void cleanup(3), 25)
 process.stdin.setEncoding('utf8')
 let input = ''
 process.stdin.on('data', (chunk) => { input += chunk })
@@ -156,6 +199,16 @@ process.stdin.on('end', () => {
   setTimeout(async () => {
     await writeFile(readySentinel, 'ready')
     console.log('Local acceptance environment is ready')
+    if (mode === 'ready-missing') {
+      await cleanup(3)
+      return
+    }
+    if (mode === 'ready-malformed') console.log('LOCAL_ACCEPTANCE_READY nope')
+    else {
+      const readyNetwork = mode === 'ready-mismatch' ? { ...network, serverPort: network.serverPort + 1 } : network
+      console.log('LOCAL_ACCEPTANCE_READY ' + JSON.stringify(readyNetwork))
+      if (mode === 'ready-duplicate') console.log('LOCAL_ACCEPTANCE_READY ' + JSON.stringify(readyNetwork))
+    }
   }, 30)
 })
 setInterval(() => {}, 1000)
@@ -202,22 +255,64 @@ test('runner cleanup covers normal, Playwright failure, malformed/duplicate mark
         environment: 'normal',
         playwright: 'nonzero',
         error: /Playwright setup failed/,
+        phases: ['setup'],
       },
       {
         environment: 'normal',
         playwright: 'business-nonzero',
         error: /Playwright business failed/,
       },
-      { environment: 'normal', playwright: 'malformed', error: /invalid JSON/ },
+      { environment: 'normal', playwright: 'malformed', error: /invalid JSON/, phases: ['setup'] },
       {
         environment: 'normal',
         playwright: 'duplicate',
         error: /more than once/,
+        phases: ['setup'],
+      },
+      {
+        environment: 'data-mismatch',
+        playwright: 'hang',
+        error: /Data root does not match/,
+        phases: [],
+      },
+      { environment: 'network-missing', playwright: 'hang', error: /Local acceptance/, phases: [] },
+      { environment: 'network-malformed', playwright: 'hang', error: /invalid JSON/, phases: [] },
+      { environment: 'network-duplicate', playwright: 'hang', error: /more than once/, phases: [] },
+      {
+        environment: 'ready-first',
+        playwright: 'hang',
+        error: /before network marker/,
+        phases: [],
+      },
+      {
+        environment: 'ready-missing',
+        playwright: 'normal',
+        error: /Local acceptance/,
+        phases: ['setup'],
+      },
+      {
+        environment: 'ready-malformed',
+        playwright: 'normal',
+        error: /invalid JSON/,
+        phases: ['setup'],
+      },
+      {
+        environment: 'ready-duplicate',
+        playwright: 'normal',
+        error: /more than once/,
+        phases: ['setup'],
+      },
+      {
+        environment: 'ready-mismatch',
+        playwright: 'normal',
+        error: /same network/,
+        phases: ['setup'],
       },
       {
         environment: 'environment-early',
         playwright: 'hang',
         error: /Local acceptance/,
+        phases: ['setup'],
       },
     ]) {
       const ports = await allocatePorts(3)
@@ -251,19 +346,21 @@ test('runner cleanup covers normal, Playwright failure, malformed/duplicate mark
         }),
       })
       if (scenario.error) await assert.rejects(promise, scenario.error)
-      else {
-        await promise
-        const playwrightLog = await readFile(
-          join(
-            fixtureRoot,
-            `results-${scenario.environment}-${scenario.playwright}`,
-            'playwright.log',
-          ),
-          'utf8',
-        )
-        assert.equal(playwrightLog.match(/PLAYWRIGHT_PHASE setup/g)?.length, 1)
+      else await promise
+      const playwrightLog = await readFile(
+        join(
+          fixtureRoot,
+          `results-${scenario.environment}-${scenario.playwright}`,
+          'playwright.log',
+        ),
+        'utf8',
+      )
+      const phases = [...playwrightLog.matchAll(/PLAYWRIGHT_PHASE (setup|business)/g)].map(
+        (match) => match[1],
+      )
+      assert.deepEqual(phases, scenario.phases ?? ['setup', 'business'])
+      if (!scenario.error) {
         assert.match(playwrightLog, /ST5_COMPUTER_CREATED/)
-        assert.equal(playwrightLog.match(/PLAYWRIGHT_PHASE business/g)?.length, 1)
         const controlLog = await readFile(
           join(
             fixtureRoot,
