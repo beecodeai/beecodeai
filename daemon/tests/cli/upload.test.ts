@@ -116,7 +116,15 @@ describe('upload CLI errors', () => {
       req.on('end', () => {
         requestBody = Buffer.concat(chunks)
         res.writeHead(200, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ path: '20260813/note.txt' }))
+        res.end(
+          JSON.stringify({
+            id: 'attachment-a',
+            attachmentRef: 'attachment://20260813/note.txt',
+            filename: 'note.txt',
+            mediaType: 'text/plain',
+            sizeBytes: 5,
+          }),
+        )
       })
     })
     servers.push(server)
@@ -133,8 +141,8 @@ describe('upload CLI errors', () => {
     dirs.push(dir)
     const file = join(dir, 'note.txt')
     writeFileSync(file, 'hello')
-    vi.spyOn(console, 'log').mockImplementation(() => undefined)
-    setGlobalOpts({ json: true })
+    const stdout = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    setGlobalOpts({ json: false })
     const program = new Command()
     registerAttachmentCommands(program)
 
@@ -147,6 +155,7 @@ describe('upload CLI errors', () => {
     expect(body).toContain('name="taskId"\r\n\r\ntask-upload')
     expect(body).toContain('name="file"; filename="note.txt"')
     expect(body).toContain('\r\n\r\nhello\r\n')
+    expect(stdout).toHaveBeenCalledWith('上传成功: attachment://20260813/note.txt')
   })
 
   it.each([

@@ -144,7 +144,7 @@ async function doUpload(filePath: string): Promise<void> {
   const result = JSON.parse(responseBody)
   output(result, (data) => {
     const d = data as Record<string, unknown>
-    console.log(`上传成功: ${d.path}`)
+    console.log(`上传成功: ${d.attachmentRef}`)
   })
 }
 
