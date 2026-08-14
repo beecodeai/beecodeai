@@ -248,15 +248,17 @@ test('Collection detail reload requires the canonical route and successful built
   assert.equal(routeHandler, undefined)
 
   page.reload = async () => {
-    await routeHandler({
-      request: () => ({ url: () => page.url(), headers: () => ({}), resourceType: () => 'document' }),
-      continue: async () => undefined,
-    })
     for (const listener of listeners)
       listener(response('http://127.0.0.1:4173/collections/assets/app.js', 404, 'script'))
     return response('http://127.0.0.1:4173/collections/42', 200, 'document')
   }
-  await assert.rejects(reloadCollectionDetail(page, 42))
+  await assert.rejects(reloadCollectionDetail(page, 42), (error) => {
+    assert.equal(error.actual, 404)
+    assert.equal(error.expected, 200)
+    assert.match(error.message, /\/collections\/assets\/app\.js returned 404/)
+    return true
+  })
+  assert.equal(routeHandler, undefined)
 })
 
 test('P2 Provider profiles map approved acceptance keys to real protocol endpoints', async () => {
