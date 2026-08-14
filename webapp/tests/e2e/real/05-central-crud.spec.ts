@@ -187,7 +187,7 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   await page.getByRole('button', { name: '流程' }).click()
   await page.getByRole('button', { name: '结束任务' }).click()
   await page
-    .locator('[contenteditable="true"][data-placeholder="请填写「结束任务」的评论..."]')
+    .locator('[contenteditable="true"][data-placeholder="可选：补充「结束任务」的说明..."]')
     .fill(`${runPrefix} completed`)
   const workflowResponse = await expectMutation(page, 'comment/create', async () => {
     await page.getByRole('button', { name: '发送（Ctrl/⌘Enter）' }).click()
