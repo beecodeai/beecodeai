@@ -11,9 +11,14 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   const comment = `${runPrefix} comment`
   const updatedDescription = `${runPrefix} description`
   const waitForPageRpc = (method: string) =>
-    page
-      .waitForResponse((response) => response.url() === `${serverUrl}/api/${method}`)
-      .then(async (response) => ({ response, body: await response.json() }))
+    new Promise<{ response: import('@playwright/test').Response; body: unknown }>((resolve) => {
+      const onResponse = async (response: import('@playwright/test').Response) => {
+        if (response.url() !== `${serverUrl}/api/${method}`) return
+        page.off('response', onResponse)
+        resolve({ response, body: JSON.parse(await response.text()) })
+      }
+      page.on('response', onResponse)
+    })
 
   await page.goto('/repos')
   await page.getByRole('button', { name: '创建代码库' }).click()
