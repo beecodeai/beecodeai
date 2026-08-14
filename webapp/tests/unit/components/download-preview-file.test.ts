@@ -30,31 +30,32 @@ describe('downloadPreviewFile', () => {
   })
 
   it('rejects missing Task context and arbitrary HTTP URLs before any request', async () => {
-    await expect(downloadPreviewFile('', 'attachment://a-1', 'x.txt')).rejects.toThrow(
-      '缺少 Task 上下文',
+    await expect(downloadPreviewFile('', 'attachment://a-1')).rejects.toThrow('缺少 Task 上下文')
+    await expect(downloadPreviewFile('task-1', 'https://files.example.test/a-1')).rejects.toThrow(
+      '不支持下载此附件地址',
     )
-    await expect(
-      downloadPreviewFile('task-1', 'https://files.example.test/a-1', 'x.txt'),
-    ).rejects.toThrow('不支持下载此附件地址')
     expect(read).not.toHaveBeenCalled()
     expect(mockNativeDownload).not.toHaveBeenCalled()
   })
 
-  it('POST-reads validated bytes and revokes the browser Blob URL', async () => {
-    await downloadPreviewFile('task-1', 'attachment://att-1', '/tmp/photo.png')
+  it('uses only the canonical response filename and revokes the browser Blob URL', async () => {
+    await downloadPreviewFile('task-1', 'attachment://att-1')
     expect(read).toHaveBeenCalledWith('task-1', 'attachment://att-1')
+    expect(HTMLAnchorElement.prototype.click).toHaveBeenCalledOnce()
+    const anchor = vi.mocked(HTMLAnchorElement.prototype.click).mock
+      .contexts[0] as HTMLAnchorElement
+    expect(anchor.download).toBe('server.txt')
     expect(URL.createObjectURL).toHaveBeenCalledOnce()
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:download')
   })
 
   it('passes only the POST endpoint and canonical body to Android', async () => {
     isCapacitor.mockReturnValue(true)
-    await downloadPreviewFile('task-1', 'attachment://att-1', 'photo.png')
+    await downloadPreviewFile('task-1', 'attachment://att-1')
     expect(mockNativeDownload).toHaveBeenCalledWith({
       url: 'https://server.test/api/attachment/download',
       taskId: 'task-1',
       attachmentRef: 'attachment://att-1',
-      filename: 'photo.png',
     })
     expect(read).not.toHaveBeenCalled()
   })

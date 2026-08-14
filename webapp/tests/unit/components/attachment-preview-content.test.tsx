@@ -103,7 +103,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
     expect(screen.queryByText('用浏览器打开')).not.toBeInTheDocument()
     expect(screen.queryByText('复制链接')).not.toBeInTheDocument()
     fireEvent.click(screen.getByText('下载文件'))
-    expect(downloadPreviewFile).toHaveBeenCalledWith('task-1', target.attachmentSrc, 'test.txt')
+    expect(downloadPreviewFile).toHaveBeenCalledWith('task-1', target.attachmentSrc)
   })
 
   it('copies only the canonical Markdown reference', async () => {

@@ -13,7 +13,6 @@ export interface DownloadAttachmentOptions {
   url: string
   taskId: string
   attachmentRef: string
-  filename?: string
 }
 
 export interface DownloadResult {

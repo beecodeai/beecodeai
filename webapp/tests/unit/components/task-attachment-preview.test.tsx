@@ -69,7 +69,7 @@ describe('TaskAttachmentPreview', () => {
     await screen.findByText('hello preview')
     fireEvent.click(screen.getByLabelText('更多操作'))
     fireEvent.click(screen.getByText('下载文件'))
-    expect(downloadPreviewFile).toHaveBeenCalledWith('task-1', 'attachment://att-note', 'note.txt')
+    expect(downloadPreviewFile).toHaveBeenCalledWith('task-1', 'attachment://att-note')
 
     rerender(
       <TaskAttachmentPreview
@@ -85,11 +85,7 @@ describe('TaskAttachmentPreview', () => {
     )
     fireEvent.click(screen.getByLabelText('更多操作'))
     fireEvent.click(screen.getByRole('button', { name: '下载图片' }))
-    expect(downloadPreviewFile).toHaveBeenCalledWith(
-      'task-1',
-      'attachment://att-photo',
-      'photo.png',
-    )
+    expect(downloadPreviewFile).toHaveBeenCalledWith('task-1', 'attachment://att-photo')
   })
 
   it('does not offer central download for non-Attachment images', () => {

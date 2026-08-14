@@ -75,8 +75,8 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
         enableImagePreview={enableImagePreview}
         onMentionClick={onMentionClick}
         onPreviewRequest={handlePreviewRequest}
-        onAttachmentClick={(attachmentTaskId, attachmentRef, filename) =>
-          void downloadPreviewFile(attachmentTaskId, attachmentRef, filename)
+        onAttachmentClick={(attachmentTaskId, attachmentRef) =>
+          void downloadPreviewFile(attachmentTaskId, attachmentRef)
         }
         onLinkClick={openLink}
         pullRequestLinks={projectedPullRequestLinks}

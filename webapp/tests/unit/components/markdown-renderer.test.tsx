@@ -249,11 +249,7 @@ describe('MarkdownRenderer', () => {
       fireEvent.click(screen.getByText('二进制附件'))
 
       expect(onPreviewRequest).not.toHaveBeenCalled()
-      expect(downloadPreviewFile).toHaveBeenCalledWith(
-        'task-1',
-        'attachment://opaque-id.txt',
-        '二进制附件',
-      )
+      expect(downloadPreviewFile).toHaveBeenCalledWith('task-1', 'attachment://opaque-id.txt')
     })
   })
 
@@ -275,11 +271,7 @@ describe('MarkdownRenderer', () => {
         <MarkdownRenderer taskId="task-1" content="[查看结果](attachment://att-result.json)" />,
       )
       fireEvent.click(screen.getByRole('button', { name: '查看结果' }))
-      expect(downloadPreviewFile).toHaveBeenCalledWith(
-        'task-1',
-        'attachment://att-result.json',
-        '查看结果',
-      )
+      expect(downloadPreviewFile).toHaveBeenCalledWith('task-1', 'attachment://att-result.json')
     })
 
     it('renders deterministic no-request state without Task context', () => {
@@ -296,11 +288,7 @@ describe('MarkdownRenderer', () => {
 
       render(<MarkdownRenderer taskId="task-1" content="[报告.pdf](attachment://att-uuid.pdf)" />)
       fireEvent.click(screen.getByRole('button', { name: '报告.pdf' }))
-      expect(downloadPreviewFile).toHaveBeenCalledWith(
-        'task-1',
-        'attachment://att-uuid.pdf',
-        '报告.pdf',
-      )
+      expect(downloadPreviewFile).toHaveBeenCalledWith('task-1', 'attachment://att-uuid.pdf')
     })
   })
 

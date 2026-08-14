@@ -119,11 +119,7 @@ function PreviewActions({
             <div className="my-1 border-t border-slate-100" />
           </>
         )}
-        <MenuButton
-          onClick={() =>
-            void downloadPreviewFile(target.taskId, target.attachmentSrc, target.filename)
-          }
-        >
+        <MenuButton onClick={() => void downloadPreviewFile(target.taskId, target.attachmentSrc)}>
           <Download size={16} className="shrink-0 text-slate-400" />
           <span>下载文件</span>
         </MenuButton>
@@ -179,9 +175,7 @@ export function TextAttachmentPreviewContent({
           <button
             type="button"
             className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
-            onClick={() =>
-              void downloadPreviewFile(target.taskId, target.attachmentSrc, target.filename)
-            }
+            onClick={() => void downloadPreviewFile(target.taskId, target.attachmentSrc)}
           >
             下载文件
           </button>

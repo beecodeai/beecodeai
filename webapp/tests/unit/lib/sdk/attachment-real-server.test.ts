@@ -37,19 +37,10 @@ describe('Web Attachment SDK against a real Server', () => {
     })
     const address = await server.start()
     const baseUrl = `http://127.0.0.1:${address.port}`
-    const post = async (method: string, body: Record<string, unknown>) => {
-      const response = await fetch(`${baseUrl}/api/${method}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body),
-      })
-      expect(response.status).toBe(200)
-      return (await response.json()) as Record<string, unknown>
-    }
-    await post('repo/create', { id: 'repo', repoType: 'git', gitUrl: 'git@example/repo.git' })
-    const task = await post('task/create', { repoId: 'repo', title: 'Attachment Task' })
-    const taskId = String(task.id)
     const client = new SdkClient({ url: baseUrl, logger: silentLogger })
+    await client.repo.create({ id: 'repo', repoType: 'git', gitUrl: 'git@example/repo.git' })
+    const task = await client.task.create({ repoId: 'repo', title: 'Attachment Task' })
+    const taskId = task.id
     const expected = new Uint8Array([0, 1, 255, 2])
 
     const attachment = await client.attachment.upload({
@@ -66,9 +57,7 @@ describe('Web Attachment SDK against a real Server', () => {
     await expect(client.attachment.get(attachment.id)).resolves.toEqual(attachment)
 
     await client.comment.create({ taskId, content: `[bytes](${attachment.attachmentRef})` })
-    const events = (await post('task/getEvents', { taskId })).items as Array<
-      Record<string, unknown>
-    >
+    const events = await client.task.getEvents({ taskId })
     expect(events.at(-1)).toMatchObject({
       type: 'comment',
       content: `[bytes](${attachment.attachmentRef})`,

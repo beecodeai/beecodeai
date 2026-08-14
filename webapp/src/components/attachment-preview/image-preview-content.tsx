@@ -15,11 +15,9 @@ interface ImagePreviewContentProps {
 function ImagePreviewActions({
   taskId,
   attachmentSrc,
-  title,
 }: {
   taskId?: string
   attachmentSrc?: string
-  title: string
 }) {
   if (!taskId || !attachmentSrc || !canDownloadPreviewUrl(attachmentSrc)) return null
 
@@ -42,7 +40,7 @@ function ImagePreviewActions({
         <PopoverPrimitive.Close asChild>
           <button
             type="button"
-            onClick={() => void downloadPreviewFile(taskId, attachmentSrc, title)}
+            onClick={() => void downloadPreviewFile(taskId, attachmentSrc)}
             className="flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-sm text-slate-700 transition-all hover:bg-slate-50 active:scale-[0.98]"
           >
             <Download size={16} className="shrink-0 text-slate-400" />
@@ -69,9 +67,7 @@ export function ImagePreviewContent({
         title={title}
         onClose={onClose}
         tone="dark"
-        actions={
-          <ImagePreviewActions taskId={taskId} attachmentSrc={attachmentSrc} title={title} />
-        }
+        actions={<ImagePreviewActions taskId={taskId} attachmentSrc={attachmentSrc} />}
       />
       <div className="relative flex min-h-0 flex-1 items-center justify-center">
         <TransformWrapper

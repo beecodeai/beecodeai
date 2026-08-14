@@ -1,26 +1,48 @@
 package com.beecodeai.app;
 
+import android.Manifest;
 import android.app.DownloadManager;
 import android.content.BroadcastReceiver;
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Environment;
+import android.provider.MediaStore;
 import android.webkit.MimeTypeMap;
 import android.widget.Toast;
 
 import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 
-@CapacitorPlugin(name = "FileDownload")
+@CapacitorPlugin(
+        name = "FileDownload",
+        permissions = {
+                @Permission(strings = {Manifest.permission.WRITE_EXTERNAL_STORAGE}, alias = "storage")
+        }
+)
 public class FileDownloadPlugin extends Plugin {
 
     private final Map<Long, PluginCall> pendingCalls = new HashMap<>();
@@ -152,6 +174,123 @@ public class FileDownloadPlugin extends Plugin {
             call.resolve(result);
         } catch (Exception e) {
             call.reject("Download failed: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void downloadAttachment(PluginCall call) {
+        String url = call.getString("url");
+        String taskId = call.getString("taskId");
+        String attachmentRef = call.getString("attachmentRef");
+        if (url == null || url.isEmpty() || taskId == null || taskId.isEmpty()
+                || attachmentRef == null || attachmentRef.isEmpty()) {
+            call.reject("url, taskId and attachmentRef are required");
+            return;
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+                && getPermissionState("storage") != PermissionState.GRANTED) {
+            requestPermissionForAlias("storage", call, "storagePermissionCallback");
+            return;
+        }
+        new Thread(() -> downloadAttachmentInBackground(call, url, taskId, attachmentRef),
+                "attachment-download").start();
+    }
+
+    @PermissionCallback
+    public void storagePermissionCallback(PluginCall call) {
+        if (getPermissionState("storage") == PermissionState.GRANTED) {
+            downloadAttachment(call);
+        } else {
+            call.reject("Storage permission is required");
+        }
+    }
+
+    private void downloadAttachmentInBackground(
+            PluginCall call,
+            String urlValue,
+            String taskId,
+            String attachmentRef
+    ) {
+        HttpURLConnection connection = null;
+        Uri pendingUri = null;
+        File tempFile = null;
+        try {
+            URL url = new URL(urlValue);
+            if (!"http".equals(url.getProtocol()) && !"https".equals(url.getProtocol())) {
+                throw new IllegalArgumentException("Attachment endpoint must be HTTP(S)");
+            }
+            connection = (HttpURLConnection) url.openConnection();
+            connection.setRequestMethod("POST");
+            connection.setConnectTimeout(30_000);
+            connection.setReadTimeout(600_000);
+            connection.setDoOutput(true);
+            connection.setRequestProperty("Content-Type", "application/json");
+            JSONObject request = new JSONObject();
+            request.put("taskId", taskId);
+            request.put("attachmentRef", attachmentRef);
+            byte[] requestBytes = request.toString().getBytes(StandardCharsets.UTF_8);
+            connection.setFixedLengthStreamingMode(requestBytes.length);
+            try (OutputStream output = connection.getOutputStream()) {
+                output.write(requestBytes);
+            }
+
+            String localUri;
+            try (AttachmentDownloadResponse response = AttachmentDownloadResponse.open(connection)) {
+                String filename = response.filename();
+                String mediaType = response.mediaType();
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ContentResolver resolver = getContext().getContentResolver();
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Downloads.DISPLAY_NAME, filename);
+                    values.put(MediaStore.Downloads.MIME_TYPE, mediaType);
+                    values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                    values.put(MediaStore.Downloads.IS_PENDING, 1);
+                    pendingUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    if (pendingUri == null) throw new IllegalStateException("Cannot create download");
+                    try (OutputStream output = resolver.openOutputStream(pendingUri, "w")) {
+                        if (output == null) throw new IllegalStateException("Cannot open download");
+                        response.copyTo(output);
+                    }
+                    ContentValues publish = new ContentValues();
+                    publish.put(MediaStore.Downloads.IS_PENDING, 0);
+                    if (resolver.update(pendingUri, publish, null, null) != 1) {
+                        throw new IllegalStateException("Cannot publish download");
+                    }
+                    localUri = pendingUri.toString();
+                    pendingUri = null;
+                } else {
+                    File downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                    if (!downloads.exists() && !downloads.mkdirs()) {
+                        throw new IllegalStateException("Cannot create Downloads directory");
+                    }
+                    File finalFile = new File(downloads, filename);
+                    if (finalFile.exists()) throw new IllegalStateException("Download already exists");
+                    tempFile = new File(downloads, "." + filename + "." + UUID.randomUUID() + ".part");
+                    try (FileOutputStream output = new FileOutputStream(tempFile)) {
+                        response.copyTo(output);
+                        output.getFD().sync();
+                    }
+                    if (!tempFile.renameTo(finalFile)) {
+                        throw new IllegalStateException("Cannot publish download");
+                    }
+                    tempFile = null;
+                    localUri = Uri.fromFile(finalFile).toString();
+                }
+            }
+
+            JSObject result = new JSObject();
+            result.put("downloadId", -1);
+            result.put("localUri", localUri);
+            result.put("status", "success");
+            call.resolve(result);
+        } catch (Exception error) {
+            if (pendingUri != null) {
+                getContext().getContentResolver().delete(pendingUri, null, null);
+            }
+            if (tempFile != null) tempFile.delete();
+            call.reject("Attachment download failed: " + error.getMessage());
+        } finally {
+            if (connection != null) connection.disconnect();
         }
     }
 
