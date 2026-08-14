@@ -11,6 +11,12 @@ afterEach(() => {
   while (cleanups.length) cleanups.pop()?.()
 })
 
+function selfTestNonce(description: string): string {
+  const match = description.match(/--content ([0-9a-f-]{36})/)
+  if (!match) throw new Error('self-test description is missing the nonce command')
+  return match[1]
+}
+
 it('orchestrates nonce, completed turn, single stop, terminal, ACK, cleanup and hard-delete', async () => {
   const root = mkdtempSync(join(tmpdir(), 'agent-self-test-')),
     database = openDatabase(join(root, 'db.sqlite')),
@@ -72,7 +78,7 @@ it('orchestrates nonce, completed turn, single stop, terminal, ACK, cleanup and 
       ).run(
         task.taskId,
         task.taskId,
-        JSON.stringify({ content: task.description.split('nonce：')[1] }),
+        JSON.stringify({ content: selfTestNonce(task.description) }),
       )
       await sendFrame({
         type: 'session-event',
@@ -177,7 +183,7 @@ it('preserves hidden records and lock when cleanup response is unknown', async (
       ).run(
         task.taskId,
         task.taskId,
-        JSON.stringify({ content: task.description.split('nonce：')[1] }),
+        JSON.stringify({ content: selfTestNonce(task.description) }),
       )
       await sendFrame({
         type: 'session-event',
