@@ -597,7 +597,7 @@ const server = http
         return send(res, 503, { code: 'ComputerOffline', message: 'offline' })
       return offline
         ? send(res, 503, { code: 'ComputerOffline', message: 'offline' })
-        : send(res, 200, { ok: true, computerId: params.computerId })
+        : send(res, 200, { ok: true, computerId: 'computer-1' })
     }
     if (req.url === '/api/computer/resource') {
       return offline

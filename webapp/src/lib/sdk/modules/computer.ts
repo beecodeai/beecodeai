@@ -36,7 +36,9 @@ export class ComputerModule {
     return DeleteComputerResultSchema.parse(await this.http.post('computer/delete', params))
   }
   async status(params: { computerId: string }): Promise<ComputerStatus> {
-    return ComputerStatusSchema.parse(await this.http.post('computer/status', params))
+    return ComputerStatusSchema.extend({ computerId: z.literal(params.computerId) }).parse(
+      await this.http.post('computer/status', params),
+    )
   }
   async resource(params: { computerId: string }): Promise<ComputerResource> {
     return ComputerResourceSchema.parse(await this.http.post('computer/resource', params))

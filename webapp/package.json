@@ -19,7 +19,8 @@
     "check:zustand": "node scripts/check-zustand-selectors.mjs",
     "postinstall": "ln -sf ../../.husky/pre-commit ../.git/hooks/pre-commit && ln -sf ../../.husky/commit-msg ../.git/hooks/commit-msg",
     "check:server-only": "node scripts/check-server-only.mjs",
-    "test:st9-real-device-ui": "npm run build && node --test scripts/playwright-android/st9-real-device-ui.test.mjs"
+    "test:e2e:real": "playwright test --config playwright.real.config.ts",
+    "test:e2e:real:unit": "node --test tests/e2e/run-real-environment-e2e.test.mjs"
   },
   "dependencies": {
     "@capacitor-community/bluetooth-le": "^8.2.0",
