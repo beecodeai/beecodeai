@@ -156,14 +156,18 @@ async function deleteRefIfPresent(repo, branch) {
   }
 }
 
-async function waitForGithubMergeable(url) {
+export async function waitForGithubMergeable(
+  url,
+  loadView = githubView,
+  timeoutMs = 60_000,
+) {
   return waitFor(`GitHub mergeable ${url}`, async () => {
-    const view = await githubView(url)
+    const view = await loadView(url)
     assert.equal(view.state, 'OPEN')
     assert.equal(view.mergeable, 'MERGEABLE')
     assert(['CLEAN', 'HAS_HOOKS', 'UNSTABLE'].includes(view.mergeStateStatus), view.mergeStateStatus)
     return view
-  }, 60_000)
+  }, timeoutMs)
 }
 
 async function openTask(page, title) {
@@ -278,6 +282,7 @@ export async function scenario1(env, githubRepo) {
       assert.equal(view.headRefOid, refreshedSha)
       return view
     })
+    await waitForGithubMergeable(humanPr.html_url)
     const refreshResponse = env.page.waitForResponse((response) => response.url().endsWith('/api/pullRequest/view'))
     await env.page.getByRole('button', { name: '刷新平台状态' }).click()
     assert.equal((await refreshResponse).status(), 200)

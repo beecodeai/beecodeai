@@ -283,3 +283,18 @@ test('PR scenario assigns the active Agent as the canonical executor', async () 
     { action: 'assign_role', role: 'executor', toAgentId: 'agent-1' },
   ])
 })
+
+test('PR refresh waits for GitHub to recompute mergeability before the UI merge action', async () => {
+  const { waitForGithubMergeable } = await import('./p2-acceptance/scenario-1.mjs')
+  const views = [
+    { state: 'OPEN', mergeable: 'UNKNOWN', mergeStateStatus: 'UNKNOWN' },
+    { state: 'OPEN', mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN' },
+  ]
+  let calls = 0
+  const result = await waitForGithubMergeable('https://github.test/acme/app/pull/1', async () => {
+    calls += 1
+    return views.shift()
+  }, 1_000)
+  assert.equal(calls, 2)
+  assert.equal(result.mergeable, 'MERGEABLE')
+})
