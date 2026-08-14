@@ -32,6 +32,29 @@ async function pathMissing(path: string): Promise<boolean> {
   }
 }
 
+export function assertSubscribeResponse(
+  frame: Record<string, unknown>,
+  requestId: string,
+): true | undefined {
+  if (frame.type !== 'subscribe-response') return undefined
+  if (frame.requestId !== requestId)
+    throw new Error('Server WS subscribe response request mismatch')
+  if (frame.ok === true) return true
+  const error = frame.error as Record<string, unknown> | undefined
+  if (
+    frame.ok !== false ||
+    typeof error?.code !== 'string' ||
+    error.code.length === 0 ||
+    error.code.length > 64 ||
+    typeof error.message !== 'string' ||
+    error.message.length === 0 ||
+    error.message.length > 256
+  ) {
+    throw new Error('Server WS subscribe returned an invalid error')
+  }
+  throw new Error(`Server WS subscribe failed: ${error.code}: ${error.message}`)
+}
+
 function openSessionStream(serverUrl: string, sessionId: string) {
   const frames: Record<string, unknown>[] = []
   const SocketConstructor = Reflect.get(globalThis, ['Web', 'Socket'].join('')) as new (
@@ -41,6 +64,7 @@ function openSessionStream(serverUrl: string, sessionId: string) {
     close(): void
     addEventListener(type: string, listener: (event: { data?: unknown }) => void): void
   }
+  const requestId = randomUUID()
   const socket = new SocketConstructor(
     `${serverUrl.replace('http:', 'ws:')}/${['api', 'ws', 'stream'].join('/')}`,
   )
@@ -48,14 +72,16 @@ function openSessionStream(serverUrl: string, sessionId: string) {
     frames,
     ready: new Promise<void>((resolve, reject) => {
       socket.addEventListener('open', () => {
-        socket.send(
-          JSON.stringify({ type: 'subscribe', requestId: randomUUID(), sessionId, lastSeq: 0 }),
-        )
+        socket.send(JSON.stringify({ type: 'subscribe', requestId, sessionId, lastSeq: 0 }))
       })
       socket.addEventListener('message', (event) => {
-        const frame = JSON.parse(String(event.data)) as Record<string, unknown>
-        frames.push(frame)
-        if (frame.type === 'subscribe-response' && frame.ok === true) resolve()
+        try {
+          const frame = JSON.parse(String(event.data)) as Record<string, unknown>
+          frames.push(frame)
+          if (assertSubscribeResponse(frame, requestId)) resolve()
+        } catch (error) {
+          reject(error instanceof Error ? error : new Error('Server WS subscribe failed'))
+        }
       })
       socket.addEventListener('error', () => reject(new Error('Server WS stream failed')))
     }),
