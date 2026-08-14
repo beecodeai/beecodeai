@@ -281,7 +281,11 @@ export async function scenario8(env, secrets) {
     assert.deepEqual(daemonAfterCleanup.sessions, [
       { sessionId: hidden.sessionId, runtimePresent: false, lastStatus: 'not_running' },
     ])
-    assert.deepEqual(await pathsContaining(join(env.root, 'daemon'), [hidden.taskId, hidden.sessionId]), [])
+    const daemonSessionAssetsAfterCleanup = await pathsContaining(join(env.root, 'daemon'), [
+      hidden.sessionId,
+      failureAgentId,
+    ])
+    assert.deepEqual(daemonSessionAssetsAfterCleanup, [])
     const failureVisibleText = await page.locator('body').innerText()
     assert(!failureVisibleText.includes(failureCanary))
     assert(!JSON.stringify(failureBody).includes(failureCanary))
@@ -314,6 +318,7 @@ export async function scenario8(env, secrets) {
         hiddenSessionId: hidden.sessionId,
         hiddenRecordsAfterCleanup: 0,
         daemonRuntimeAfterCleanup: daemonAfterCleanup.sessions[0],
+        daemonSessionAssetsAfterCleanup,
       },
       cleanup: { ok: true },
     }
