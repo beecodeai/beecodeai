@@ -211,8 +211,11 @@ async function openTask(page, title) {
   await page.getByRole('heading', { name: title }).waitFor()
 }
 
-async function openPullRequest(page, repo, number) {
-  await page.getByRole('button', { name: `GitHub PR ${repo} ${number}` }).first().click()
+async function openPullRequest(page, repo, number, humanInstruction) {
+  const humanComment = page
+    .locator('.comment-card-container')
+    .filter({ has: page.getByText(humanInstruction, { exact: true }) })
+  await humanComment.getByRole('button', { name: `GitHub PR ${repo} ${number}` }).click()
   await page.getByRole('button', { name: '刷新平台状态' }).waitFor()
 }
 
@@ -272,9 +275,10 @@ export async function scenario1(env, githubRepo, secrets) {
     })
 
     const humanTask = (await rpc('task/create', { repoId, title: humanTaskTitle })).body
+    const humanInstruction = `ST-6 human card ${runId}：请只确认已看到这个 PR 链接，不要执行 GitHub 操作。`
     const humanComment = (await rpc('comment/create', {
       taskId: humanTask.id,
-      content: `[${humanPr.title}](${humanPr.html_url})\n\n请只确认已看到这个 PR 链接，不要执行 GitHub 操作。`,
+      content: `[${humanPr.title}](${humanPr.html_url})\n\n${humanInstruction}`,
     })).body
     const noExecutorViewCalls = daemonRequestCalls(env, '/api/daemon/pullRequest/view')
     const noExecutor = await rpc(
@@ -334,7 +338,7 @@ export async function scenario1(env, githubRepo, secrets) {
 
     await setupWebapp(env)
     await openTask(env.page, humanTaskTitle)
-    await openPullRequest(env.page, githubRepo, humanPr.number)
+    await openPullRequest(env.page, githubRepo, humanPr.number, humanInstruction)
     await env.page.getByText(humanPr.title, { exact: true }).waitFor()
     await env.page.getByRole('group', { name: '分支信息' }).getByText('main', { exact: true }).waitFor()
 
