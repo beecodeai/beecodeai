@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { ProductionRoundFailure } from '../../../src/acceptance/production/round'
 import { runProduction } from '../../../src/acceptance/production/run-production'
@@ -26,6 +28,17 @@ describe('compiled production runner', () => {
     expect(reports).toContainEqual(
       expect.objectContaining({ phase: 'artifactPreflight', ok: false }),
     )
+  })
+
+  it('binds the Git fixture and repository contract to the explicit main branch', () => {
+    const source = readFileSync(
+      join(import.meta.dirname, '../../../src/acceptance/production/git-task.ts'),
+      'utf8',
+    )
+    expect(source).toContain("['init', '--bare', '--initial-branch=main', remote]")
+    expect(source).toContain("['init', '--initial-branch=main']")
+    expect(source).toContain("['push', '-u', 'origin', 'main']")
+    expect(source).toContain("branch: 'main'")
   })
 })
 

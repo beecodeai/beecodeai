@@ -96,19 +96,26 @@ export async function runMinimalGitTask({
   const nonce = randomUUID()
   const remote = join(isolationRoot, 'remote.git')
   const seed = join(isolationRoot, 'seed')
-  await runCommand('git', ['init', '--bare', remote], { cwd: isolationRoot })
+  await runCommand('git', ['init', '--bare', '--initial-branch=main', remote], {
+    cwd: isolationRoot,
+  })
   await mkdir(seed)
-  await runCommand('git', ['init'], { cwd: seed })
+  await runCommand('git', ['init', '--initial-branch=main'], { cwd: seed })
   await runCommand('git', ['config', 'user.email', 'acceptance@localhost'], { cwd: seed })
   await runCommand('git', ['config', 'user.name', 'Production Acceptance'], { cwd: seed })
   await writeFile(join(seed, 'seed.txt'), `${nonce}\n`)
   await runCommand('git', ['add', 'seed.txt'], { cwd: seed })
   await runCommand('git', ['commit', '-m', 'seed'], { cwd: seed })
   await runCommand('git', ['remote', 'add', 'origin', remote], { cwd: seed })
-  await runCommand('git', ['push', '-u', 'origin', 'HEAD'], { cwd: seed })
+  await runCommand('git', ['push', '-u', 'origin', 'main'], { cwd: seed })
 
   const repoId = `acceptance-git-${round}`
-  await rpc(serverUrl, 'repo/create', { id: repoId, repoType: 'git', gitUrl: remote })
+  await rpc(serverUrl, 'repo/create', {
+    id: repoId,
+    repoType: 'git',
+    gitUrl: remote,
+    branch: 'main',
+  })
   const task = await rpc(serverUrl, 'task/create', {
     repoId,
     title: `Production Git acceptance ${round}`,
