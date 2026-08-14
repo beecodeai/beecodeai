@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { RequestFact } from '../../request-fact'
+import { SessionMessageReader } from '../../session/message-store/sqlite-store'
 import { type DirectEndpointEvidence, verifyCompiledCliDirectEndpoints } from './direct-endpoints'
 import { runCommand } from './process'
 
@@ -29,6 +30,19 @@ async function pathMissing(path: string): Promise<boolean> {
     return false
   } catch {
     return true
+  }
+}
+
+export function isMessageStoreReady(storePath: string, sessionId: string): boolean {
+  let reader: SessionMessageReader | undefined
+  try {
+    reader = new SessionMessageReader(sessionId, storePath)
+    reader.maxSeq()
+    return true
+  } catch {
+    return false
+  } finally {
+    reader?.close()
   }
 }
 
@@ -170,7 +184,7 @@ export async function runMinimalGitTask({
   const workdir = join(daemonRoot, 'tasks', taskId, 'workdirs', agentId)
   const storePath = join(daemonRoot, 'tasks', taskId, 'sessions', `${sessionId}.sqlite`)
   await waitFor(
-    async () => ((await pathMissing(storePath)) ? undefined : true),
+    async () => (isMessageStoreReady(storePath, sessionId) ? true : undefined),
     'Git Task message store',
     30_000,
   )

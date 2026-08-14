@@ -1,5 +1,12 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { assertSubscribeResponse } from '../../../src/acceptance/production/git-task'
+import {
+  assertSubscribeResponse,
+  isMessageStoreReady,
+} from '../../../src/acceptance/production/git-task'
+import { SessionMessageWriter } from '../../../src/session/message-store/sqlite-store'
 
 describe('production Git Task WS subscription', () => {
   it('accepts only the matching canonical success response', () => {
@@ -35,5 +42,25 @@ describe('production Git Task WS subscription', () => {
         'request-1',
       ),
     ).toThrow('Server WS subscribe returned an invalid error')
+  })
+
+  it('requires the production messages schema before opening the relay', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'beecodeai-git-store-'))
+    try {
+      const emptyPath = join(root, 'empty.sqlite')
+      await writeFile(emptyPath, '')
+      expect(isMessageStoreReady(emptyPath, 'session-empty')).toBe(false)
+
+      const readyPath = join(root, 'ready.sqlite')
+      const writer = new SessionMessageWriter('session-ready', readyPath)
+      try {
+        expect(isMessageStoreReady(readyPath, 'session-ready')).toBe(true)
+      } finally {
+        writer.close()
+      }
+      expect(isMessageStoreReady(readyPath, 'session-ready')).toBe(true)
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
   })
 })
