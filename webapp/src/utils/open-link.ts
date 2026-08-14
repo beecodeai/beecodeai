@@ -126,7 +126,9 @@ export async function openAttachment(url: string): Promise<void> {
     }
   } else {
     if (needsDownload(url)) {
-      await enqueueDownload({ url, filename: extractFilename(url) })
+      const dlUrl = new URL(url)
+      dlUrl.searchParams.set('download', '1')
+      await enqueueDownload({ url: dlUrl.toString(), filename: extractFilename(url) })
     } else {
       window.open(url, '_blank', 'noopener,noreferrer')
     }

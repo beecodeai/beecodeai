@@ -48,7 +48,7 @@ if (typeof globalThis.DataTransfer === 'undefined') {
   })
 }
 
-if (typeof globalThis.DragEvent === 'undefined') {
+if (typeof globalThis.DragEvent === 'undefined' && typeof globalThis.MouseEvent !== 'undefined') {
   class DragEventMock extends MouseEvent {
     declare dataTransfer: DataTransfer | null
     constructor(type: string, init?: DragEventInit) {

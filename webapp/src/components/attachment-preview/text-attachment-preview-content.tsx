@@ -19,10 +19,10 @@ interface TextAttachmentPreviewContentProps {
 
 type PreviewMode = 'reading' | 'raw'
 
-function getAttachmentDownloadUrl(attachmentSrc: string, filename: string): string {
+function getAttachmentDownloadUrl(attachmentSrc: string, _filename: string): string {
   const client = getClient()
   if (!client) throw new Error('未初始化，请先连接 Server')
-  return client.attachment.downloadUrl(attachmentSrc, filename)
+  return client.attachment.downloadUrl(attachmentSrc)
 }
 
 function formatSize(bytes: number): string {
@@ -139,7 +139,7 @@ function PreviewActions({
           <ExternalLink size={16} className="shrink-0 text-slate-400" />
           <span>用浏览器打开</span>
         </MenuButton>
-        <MenuButton onClick={() => void downloadPreviewFile(target.attachmentSrc, target.filename)}>
+        <MenuButton onClick={() => void downloadPreviewFile(target.attachmentSrc)}>
           <Download size={16} className="shrink-0 text-slate-400" />
           <span>下载文件</span>
         </MenuButton>
@@ -210,7 +210,7 @@ export function TextAttachmentPreviewContent({
           <button
             type="button"
             className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
-            onClick={() => void downloadPreviewFile(target.attachmentSrc, target.filename)}
+            onClick={() => void downloadPreviewFile(target.attachmentSrc)}
           >
             下载文件
           </button>

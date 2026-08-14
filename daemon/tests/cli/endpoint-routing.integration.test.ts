@@ -77,9 +77,10 @@ async function startStrictEndpoint(
 
 async function startStrictAttachmentEndpoint(options: {
   expectedPath: string
-  assertBody(body: Buffer, contentType: string): void
+  assertBody(body: Buffer, contentType: string, sessionContext: string): void
   binary?: Buffer
   basePath?: string
+  expectedMethod?: 'GET' | 'POST'
 }): Promise<StrictEndpoint> {
   const requests: RequestRecord[] = []
   const server = createServer(async (request, response) => {
@@ -92,9 +93,13 @@ async function startStrictAttachmentEndpoint(options: {
       body: body.toString('utf8'),
     })
     try {
-      expect(request.method).toBe('POST')
+      expect(request.method).toBe(options.expectedMethod ?? 'POST')
       expect(request.url).toBe(options.expectedPath)
-      options.assertBody(body, String(request.headers['content-type'] ?? ''))
+      options.assertBody(
+        body,
+        String(request.headers['content-type'] ?? ''),
+        String(request.headers['x-beecodeai-session-context'] ?? ''),
+      )
     } catch (error) {
       response.writeHead(418, { 'Content-Type': 'application/json' })
       response.end(
@@ -1010,16 +1015,15 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     const output = join(dir, 'download.bin')
     const bytes = Buffer.from([0, 1, 2, 255])
     const server = await startStrictAttachmentEndpoint({
-      expectedPath: '/control/api/attachment/download',
+      expectedPath:
+        '/control/api/attachment/download?ref=attachment%3A%2F%2F20260813%2Fstrict-fake.bin',
+      expectedMethod: 'GET',
       basePath: '/control',
       binary: bytes,
-      assertBody(body, contentType) {
-        expect(contentType).toBe('application/json')
-        expect(JSON.parse(body.toString('utf8'))).toEqual({
-          sessionId: 'session-route-test',
-          taskId: 'task-route-test',
-          attachmentRef: 'attachment://20260813/strict-fake.bin',
-        })
+      assertBody(body, contentType, sessionContext) {
+        expect(body).toHaveLength(0)
+        expect(contentType).toBe('')
+        expect(sessionContext).toBe('')
       },
     })
     const daemon = await startStrictEndpoint([])

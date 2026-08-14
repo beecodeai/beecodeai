@@ -22,7 +22,7 @@ vi.mock('@/services/agent-client', () => ({
 
 const mockEnqueueDownload = vi.mocked(enqueueDownload)
 const mockOpenLinkInBrowser = vi.mocked(openLinkInBrowser)
-const SERVER_URL = 'https://server.test/api/attachment/download?id=att-note'
+const SERVER_URL = 'https://server.test/api/attachment/download?ref=attachment%3A%2F%2Fatt-note'
 
 function response(content: string, length = content.length): Response {
   return new Response(content, { headers: { 'Content-Length': String(length) } })
@@ -34,8 +34,7 @@ describe('TaskAttachmentPreview', () => {
     downloadUrl
       .mockReset()
       .mockImplementation(
-        (ref, _name, download) =>
-          `https://server.test/api/attachment/download?id=${ref.slice('attachment://'.length)}${download ? '&download=1' : ''}`,
+        (ref) => `https://server.test/api/attachment/download?${new URLSearchParams({ ref })}`,
       )
     mockEnqueueDownload.mockReset().mockResolvedValue({ downloadId: 1, status: 'enqueued' })
     mockOpenLinkInBrowser.mockClear()
@@ -93,21 +92,20 @@ describe('TaskAttachmentPreview', () => {
     await screen.findByText('hello preview')
     fireEvent.click(screen.getByLabelText('更多操作'))
     fireEvent.click(await screen.findByText('下载文件'))
-    expect(downloadUrl).toHaveBeenCalledWith('attachment://att-note', 'note.txt', true)
+    expect(downloadUrl).toHaveBeenCalledWith('attachment://att-note')
     expect(mockEnqueueDownload).toHaveBeenCalledWith({
-      url: `${SERVER_URL}&download=1`,
-      filename: 'note.txt',
+      url: SERVER_URL,
     })
 
     downloadUrl.mockReturnValue(
-      'https://server.test/api/attachment/download?id=att-photo&download=1',
+      'https://server.test/api/attachment/download?ref=attachment%3A%2F%2Fatt-photo',
     )
     rerender(
       <TaskAttachmentPreview
         target={{
           kind: 'image',
           attachmentSrc: 'attachment://att-photo',
-          url: 'https://server.test/api/attachment/download?id=att-photo',
+          url: 'https://server.test/api/attachment/download?ref=attachment%3A%2F%2Fatt-photo',
           alt: 'photo.png',
         }}
         onClose={vi.fn()}
@@ -115,7 +113,7 @@ describe('TaskAttachmentPreview', () => {
     )
     fireEvent.click(screen.getByLabelText('更多操作'))
     fireEvent.click(await screen.findByRole('button', { name: '下载图片' }))
-    expect(downloadUrl).toHaveBeenCalledWith('attachment://att-photo', 'photo.png', true)
+    expect(downloadUrl).toHaveBeenCalledWith('attachment://att-photo')
   })
 
   it('does not offer central download for non-Attachment images', () => {
@@ -149,7 +147,7 @@ describe('TaskAttachmentPreview', () => {
     fireEvent.click(screen.getByRole('button', { name: '用浏览器打开' }))
     expect(onClose).toHaveBeenCalledOnce()
     expect(mockOpenLinkInBrowser).toHaveBeenCalledWith(
-      'https://server.test/api/attachment/download?id=att-large',
+      'https://server.test/api/attachment/download?ref=attachment%3A%2F%2Fatt-large',
     )
   })
 

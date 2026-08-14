@@ -152,24 +152,49 @@ describe('daemon ingress', () => {
     const bytes = new Uint8Array([0, 255, 1, 2, 3])
     const form = new FormData()
     form.set('sessionId', 's')
-    form.set('metadata', JSON.stringify({ filename: '测试.bin', mediaType: 'application/x-test' }))
+    form.set(
+      'metadata',
+      JSON.stringify({ filename: 'fixture.bin', mediaType: 'application/x-test' }),
+    )
     form.set('file', new File([bytes], 'ignored'))
     const u = await fetch(`${base}/api/daemon/attachment/upload`, { method: 'POST', body: form })
     expect(u.status).toBe(200)
     const uploaded = (await u.json()) as Record<string, unknown>
-    const d = await fetch(`${base}/api/daemon/attachment/download`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ sessionId: 's', attachmentRef: uploaded.attachmentRef }),
-    })
+    const d = await fetch(
+      `${base}/api/attachment/download?${new URLSearchParams({ ref: `attachment://${uploaded.attachmentRef}` })}`,
+    )
     expect(d.status).toBe(200)
-    expect(d.headers.get('content-type')).toBe('application/x-test')
+    expect(d.headers.get('content-type')).toBe('application/octet-stream')
     expect(d.headers.get('content-length')).toBe(String(bytes.length))
+    expect(d.headers.get('x-attachment-filename')).toBe('fixture.bin')
+    expect(d.headers.get('x-attachment-media-type')).toBe('application/x-test')
     expect(
       createHash('sha256')
         .update(Buffer.from(await d.arrayBuffer()))
         .digest('hex'),
     ).toBe(createHash('sha256').update(bytes).digest('hex'))
+  })
+  it('downloads an empty session attachment with canonical zero length', async () => {
+    fixture()
+    const form = new FormData()
+    form.set('sessionId', 's')
+    form.set(
+      'metadata',
+      JSON.stringify({ filename: 'empty.bin', mediaType: 'application/octet-stream' }),
+    )
+    form.set('file', new File([], 'ignored'))
+    const uploaded = (await (
+      await fetch(`${base}/api/daemon/attachment/upload`, { method: 'POST', body: form })
+    ).json()) as Record<string, unknown>
+    const response = await fetch(
+      `${base}/api/attachment/download?${new URLSearchParams({ ref: `attachment://${uploaded.attachmentRef}` })}`,
+    )
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toBe('application/octet-stream')
+    expect(response.headers.get('content-length')).toBe('0')
+    expect(response.headers.get('x-attachment-filename')).toBe('empty.bin')
+    expect(response.headers.get('x-attachment-media-type')).toBe('application/octet-stream')
+    expect((await response.arrayBuffer()).byteLength).toBe(0)
   })
 })
 

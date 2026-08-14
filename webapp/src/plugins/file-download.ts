@@ -41,12 +41,8 @@ export async function enqueueDownload(opts: EnqueueDownloadOptions): Promise<Dow
     const FileDownloadNative = registerPlugin<FileDownloadPlugin>('FileDownload')
     return await FileDownloadNative.enqueueDownload(opts)
   }
-  // Web fallback: open in new tab for browser download
-  const dlUrl = new URL(opts.url)
-  if (!dlUrl.searchParams.has('download')) {
-    dlUrl.searchParams.set('download', '1')
-  }
-  window.open(dlUrl.toString(), '_blank', 'noopener,noreferrer')
+  // Web fallback: callers own the URL contract; never append transport-specific query fields.
+  window.open(opts.url, '_blank', 'noopener,noreferrer')
   return { downloadId: -1, status: 'enqueued' }
 }
 

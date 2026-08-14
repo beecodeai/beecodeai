@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { z } from 'zod'
 import { attachmentPath } from './attachment-path.js'
-import type { BinaryResult } from './binary-result.js'
 import {
   getRow as get,
   objectNotFound as nf,
@@ -16,6 +15,16 @@ import {
 } from './business-shared.js'
 import { extractAttachmentRefs as extractRefs } from './markdown-attachments.js'
 import { RpcError, type RpcHandler } from './rpc.js'
+
+function publicAttachment(row: Record<string, unknown>): Record<string, unknown> {
+  return {
+    id: row.id,
+    attachmentRef: `attachment://${String(row.contentRef)}`,
+    filename: row.filename,
+    mediaType: row.mediaType,
+    sizeBytes: row.sizeBytes,
+  }
+}
 
 const attachmentUpload: RpcHandler = async (ctx, raw) => {
   const p = parse(
@@ -56,39 +65,13 @@ const attachmentUpload: RpcHandler = async (ctx, raw) => {
     rmSync(final, { force: true })
     throw e
   }
-  return get(db, 'attachments', aid)
+  return publicAttachment(get(db, 'attachments', aid) as Record<string, unknown>)
 }
 const attachmentGet: RpcHandler = async (ctx, raw) => {
   const p = parse(strict({ id: z.string() }), raw),
     r = get(sql(ctx), 'attachments', p.id)
   if (!r) nf('attachment', p.id)
-  return r
-}
-const attachmentDownload: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.string().optional(), ref: z.string().optional() }), raw)
-  if (!p.id && !p.ref) throw new RpcError('InvalidParams', 'id or ref required')
-  const r = (
-    p.id
-      ? get(sql(ctx), 'attachments', p.id)
-      : sql(ctx)
-          .prepare('SELECT * FROM attachments WHERE contentRef=?')
-          .get((p.ref ?? '').replace(/^attachment:\/\//, ''))
-  ) as Record<string, unknown> | undefined
-  if (!r) nf('attachment', p.id ?? (p.ref as string))
-  if (r.status !== 'ready') throw new RpcError('AttachmentNotReady', 'Attachment not ready')
-  const path = attachmentPath(ctx.deps.attachmentDir, r.contentRef as string)
-  let bytes: Buffer
-  try {
-    bytes = readFileSync(path)
-  } catch {
-    throw new RpcError('AttachmentNotReady', 'Attachment bytes missing')
-  }
-  return {
-    kind: 'binary',
-    bytes,
-    filename: r.filename as string,
-    mediaType: r.mediaType as string,
-  } satisfies BinaryResult
+  return publicAttachment(r)
 }
 const attachmentDelete: RpcHandler = async (ctx, raw) => {
   const p = parse(strict({ id: z.string() }), raw),
@@ -110,7 +93,6 @@ export function registerAttachmentRoutes(register: Register) {
   for (const [method, handler] of Object.entries({
     'attachment/upload': attachmentUpload,
     'attachment/get': attachmentGet,
-    'attachment/download': attachmentDownload,
     'attachment/delete': attachmentDelete,
   }))
     register(method, handler)

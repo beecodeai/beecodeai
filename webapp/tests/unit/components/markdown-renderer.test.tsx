@@ -19,8 +19,7 @@ import { MarkdownRenderer } from '@/components/markdown/markdown-renderer'
 import { pullRequestProjectionKey } from '@/services/pull-request-projection'
 
 const downloadUrl = vi.fn(
-  (ref: string, name?: string) =>
-    `https://server.test/api/attachment/download?id=${ref.slice('attachment://'.length)}${name ? `&name=${encodeURIComponent(name)}` : ''}`,
+  (ref: string) => `https://server.test/api/attachment/download?${new URLSearchParams({ ref })}`,
 )
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({ attachment: { downloadUrl, read: vi.fn() } }),
@@ -237,7 +236,7 @@ describe('MarkdownRenderer', () => {
 
       expect(onPreviewRequest).not.toHaveBeenCalled()
       expect(mockOpenAttachment).toHaveBeenCalledWith(
-        expect.stringContaining('/api/attachment/download?id=opaque-id.txt'),
+        expect.stringContaining('/api/attachment/download?ref=attachment%3A%2F%2Fopaque-id.txt'),
       )
     })
   })
@@ -249,7 +248,7 @@ describe('MarkdownRenderer', () => {
       const img = screen.getByRole('img', { name: '图片' })
       expect(img).toHaveAttribute(
         'src',
-        expect.stringContaining('attachment/download?id=att-test.png'),
+        expect.stringContaining('attachment/download?ref=attachment%3A%2F%2Fatt-test.png'),
       )
     })
 
@@ -259,7 +258,7 @@ describe('MarkdownRenderer', () => {
       const link = screen.getByText('查看结果')
       expect(link).toHaveAttribute(
         'href',
-        expect.stringContaining('attachment/download?id=att-result.json'),
+        expect.stringContaining('attachment/download?ref=attachment%3A%2F%2Fatt-result.json'),
       )
     })
 
@@ -269,12 +268,12 @@ describe('MarkdownRenderer', () => {
       const img = screen.getByAltText('截图')
       expect(img).toHaveAttribute(
         'src',
-        expect.stringContaining('attachment/download?id=att-a.png'),
+        expect.stringContaining('attachment/download?ref=attachment%3A%2F%2Fatt-a.png'),
       )
       const link = screen.getByText('报告')
       expect(link).toHaveAttribute(
         'href',
-        expect.stringContaining('attachment/download?id=att-b.md'),
+        expect.stringContaining('attachment/download?ref=attachment%3A%2F%2Fatt-b.md'),
       )
     })
 
@@ -294,7 +293,7 @@ describe('MarkdownRenderer', () => {
       fireEvent.click(link)
       expect(mockOpenAttachment).toHaveBeenCalled()
       const calledUrl = mockOpenAttachment.mock.calls[0][0]
-      expect(calledUrl).toContain('&name=')
+      expect(calledUrl).toContain('?ref=attachment%3A%2F%2F')
     })
   })
 

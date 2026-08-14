@@ -13,6 +13,12 @@ let root: string
 let db: ServerDatabase
 let server: Server
 let base: string
+
+function rawAttachmentRef(value: unknown): string {
+  const ref = String(value)
+  expect(ref).toMatch(/^attachment:\/\/[A-Za-z0-9][A-Za-z0-9._/-]*$/)
+  return ref.slice('attachment://'.length)
+}
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'central-api-'))
   db = openDatabase(join(root, 'server.db'))
@@ -289,30 +295,120 @@ describe('center secrets, workflow, context, and attachments', () => {
     const uploaded = await fetch(`${base}/api/attachment/upload`, { method: 'POST', body: form })
     expect(uploaded.status).toBe(200)
     const attachment = (await uploaded.json()) as Record<string, unknown>
-    const downloaded = await fetch(`${base}/api/attachment/download`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ id: attachment.id }),
+    expect(attachment).toEqual({
+      id: expect.any(String),
+      attachmentRef: expect.stringMatching(/^attachment:\/\/[A-Za-z0-9][A-Za-z0-9._/-]*$/),
+      filename: 'blob.bin',
+      mediaType: 'application/octet-stream',
+      sizeBytes: bytes.length,
     })
+    const fetched = await rpc('attachment/get', { id: attachment.id })
+    expect(fetched.response.status).toBe(200)
+    expect(fetched.body).toEqual(attachment)
+    const downloaded = await fetch(
+      `${base}/api/attachment/download?${new URLSearchParams({ ref: String(attachment.attachmentRef) })}`,
+      { headers: { origin: 'https://app.example.test' } },
+    )
+    expect(downloaded.status).toBe(200)
+    expect(downloaded.headers.get('content-type')).toBe('application/octet-stream')
+    expect(downloaded.headers.get('content-length')).toBe(String(bytes.length))
+    expect(downloaded.headers.get('x-attachment-filename')).toBe('blob.bin')
+    expect(downloaded.headers.get('x-attachment-media-type')).toBe('application/octet-stream')
+    expect(downloaded.headers.get('content-disposition')).toBe(
+      "attachment; filename*=UTF-8''blob.bin",
+    )
+    expect(downloaded.headers.get('access-control-expose-headers')).toBe(
+      'Content-Length,X-Attachment-Filename,X-Attachment-Media-Type',
+    )
     expect(new Uint8Array(await downloaded.arrayBuffer())).toEqual(bytes)
+    const commentContent = `[file](${attachment.attachmentRef})`
     expect(
       (
         await rpc('comment/create', {
           taskId: task.id,
-          content: `[file](attachment://${attachment.contentRef})`,
-          attachmentRefs: [attachment.contentRef],
+          content: commentContent,
+          attachmentRefs: [rawAttachmentRef(attachment.attachmentRef)],
         })
       ).response.status,
     ).toBe(200)
+    const events = (await rpc('task/getEvents', { taskId: task.id })).body.items as Array<
+      Record<string, unknown>
+    >
+    expect(events.at(-1)).toMatchObject({ type: 'comment', content: commentContent })
     const deletion = await rpc('attachment/delete', { id: attachment.id })
     expect(deletion.response.status).toBe(409)
     expect(deletion.body.code).toBe('ObjectInUse')
     const codeOnly = await rpc('comment/create', {
       taskId: task.id,
-      content: `\`[fake](attachment://${attachment.contentRef})\``,
+      content: `\`[fake](${attachment.attachmentRef})\``,
       attachmentRefs: [],
     })
     expect(codeOnly.response.status).toBe(200)
+  })
+
+  it('fails closed for missing refs, invalid metadata, oversized rows, and length drift', async () => {
+    await rpc('repo/create', { id: 'repo', repoType: 'git', gitUrl: 'git@example/repo.git' })
+    const task = (await rpc('task/create', { repoId: 'repo', title: 'Task' })).body
+    const form = new FormData()
+    form.set('taskId', String(task.id))
+    form.set(
+      'file',
+      new File([new Uint8Array([1, 2, 3])], 'valid.bin', { type: 'application/x-test' }),
+    )
+    const attachment = (await (
+      await fetch(`${base}/api/attachment/upload`, { method: 'POST', body: form })
+    ).json()) as Record<string, unknown>
+    const request = (ref = String(attachment.attachmentRef)) =>
+      fetch(`${base}/api/attachment/download?${new URLSearchParams({ ref })}`)
+
+    expect((await request('attachment://missing')).status).toBe(404)
+    for (const [column, value] of [
+      ['filename', 'bad name.bin'],
+      ['mediaType', 'not-a-mime'],
+      ['sizeBytes', 100 * 1024 * 1024 + 1],
+      ['sizeBytes', 4],
+    ] as const) {
+      db.sqlite.prepare(`UPDATE attachments SET ${column}=? WHERE id=?`).run(value, attachment.id)
+      const response = await request()
+      expect(response.status, `${column}=${value}`).not.toBe(200)
+      expect(response.headers.get('x-attachment-filename')).toBeNull()
+      expect(response.headers.get('x-attachment-media-type')).toBeNull()
+      await response.json()
+      db.sqlite
+        .prepare('UPDATE attachments SET filename=?,mediaType=?,sizeBytes=? WHERE id=?')
+        .run('valid.bin', 'application/x-test', 3, attachment.id)
+    }
+  })
+
+  it('accepts only one canonical ref query parameter', async () => {
+    for (const path of [
+      '/api/attachment/download',
+      '/api/attachment/download?ref=attachment%3A%2F%2F',
+      '/api/attachment/download?ref=20260814%2Fbare.bin',
+      '/api/attachment/download?ref=attachment%3A%2F%2Fa&ref=attachment%3A%2F%2Fb',
+      '/api/attachment/download?ref=attachment%3A%2F%2Fa&taskId=t',
+    ]) {
+      const response = await fetch(`${base}${path}`)
+      expect(response.status, path).toBe(400)
+      expect(await response.json(), path).toMatchObject({ code: 'InvalidParams' })
+    }
+  })
+
+  it('downloads an empty attachment with canonical zero length', async () => {
+    await rpc('repo/create', { id: 'repo', repoType: 'git', gitUrl: 'git@example/repo.git' })
+    const task = (await rpc('task/create', { repoId: 'repo', title: 'Task' })).body
+    const form = new FormData()
+    form.set('taskId', String(task.id))
+    form.set('file', new File([], 'empty.bin', { type: 'application/octet-stream' }))
+    const attachment = (await (
+      await fetch(`${base}/api/attachment/upload`, { method: 'POST', body: form })
+    ).json()) as Record<string, unknown>
+    const response = await fetch(
+      `${base}/api/attachment/download?${new URLSearchParams({ ref: String(attachment.attachmentRef) })}`,
+    )
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-length')).toBe('0')
+    expect((await response.arrayBuffer()).byteLength).toBe(0)
   })
 
   it('copies attachment bytes and rewrites only Markdown links', async () => {
@@ -327,8 +423,8 @@ describe('center secrets, workflow, context, and attachments', () => {
     ).json()) as Record<string, unknown>
     await rpc('comment/create', {
       taskId: task.id,
-      content: `[file](attachment://${attachment.contentRef}) and \`attachment://${attachment.contentRef}\``,
-      attachmentRefs: [attachment.contentRef],
+      content: `[file](${attachment.attachmentRef}) and \`${attachment.attachmentRef}\``,
+      attachmentRefs: [rawAttachmentRef(attachment.attachmentRef)],
     })
     const copied = await rpc('task/copy', { id: task.id, targetRepoId: 'target' })
     expect(copied.response.status).toBe(200)
@@ -337,7 +433,7 @@ describe('center secrets, workflow, context, and attachments', () => {
       content: string
     }>
     expect(comments[0]?.content).toContain('`attachment://')
-    expect(comments[0]?.content).not.toContain(`[file](attachment://${attachment.contentRef})`)
+    expect(comments[0]?.content).not.toContain(`[file](${attachment.attachmentRef})`)
     expect((await rpc('task/get', { id: task.id })).body.status).toBe('closed')
   })
 

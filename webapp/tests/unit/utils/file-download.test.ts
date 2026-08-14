@@ -1,11 +1,11 @@
-import { describe, expect, it } from 'vitest'
-import { extractFilename } from '@/plugins/file-download'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { enqueueDownload, extractFilename } from '@/plugins/file-download'
 
 describe('extractFilename', () => {
   it('从 ?name= 提取展示名（优先）', () => {
-    expect(
-      extractFilename('https://server.test/api/attachment/download?id=a-1&name=test.zip'),
-    ).toBe('test.zip')
+    expect(extractFilename('https://files.example.test/download?id=a-1&name=test.zip')).toBe(
+      'test.zip',
+    )
   })
 
   it('?name= 不存在时回退 pathname basename', () => {
@@ -21,8 +21,25 @@ describe('extractFilename', () => {
   })
 
   it('?name= 包含特殊字符时正常提取', () => {
-    expect(
-      extractFilename('https://server.test/api/attachment/download?id=a-1&name=hello world.pdf'),
-    ).toBe('hello world.pdf')
+    expect(extractFilename('https://files.example.test/download?id=a-1&name=hello world.pdf')).toBe(
+      'hello world.pdf',
+    )
+  })
+})
+
+describe('enqueueDownload web fallback', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('opens a canonical Attachment GET URL without adding query parameters', async () => {
+    delete (window as unknown as { Capacitor?: unknown }).Capacitor
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const url =
+      'https://server.test/api/attachment/download?ref=attachment%3A%2F%2F20260814%2Fa.bin'
+
+    await enqueueDownload({ url })
+
+    expect(open).toHaveBeenCalledWith(url, '_blank', 'noopener,noreferrer')
   })
 })

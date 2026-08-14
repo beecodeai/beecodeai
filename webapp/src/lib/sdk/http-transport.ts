@@ -2,7 +2,8 @@
  * HttpClient — HTTP POST 客户端
  *
  * Wire protocol v4:
- * - 所有 RPC: POST /api/{module}/{action}
+ * - JSON RPC: POST /api/{module}/{action}
+ * - Attachment binary: GET /api/attachment/download?ref=...
  * - 请求体 = 参数对象（无信封）
  * - 成功: 200 + JSON body（无信封）
  * - 错误: 非 2xx + {code, message, data?}
@@ -41,15 +42,10 @@ export class HttpClient {
     return `${this.#baseUrl}/api/${method}${suffix}`
   }
 
-  async request(
-    method: string,
-    params: Record<string, unknown>,
-    signal?: AbortSignal,
-  ): Promise<Response> {
-    const response = await fetch(this.url(method), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Request-Id': generateRequestId() },
-      body: JSON.stringify(params),
+  async request(method: string, query: URLSearchParams, signal?: AbortSignal): Promise<Response> {
+    const response = await fetch(this.url(method, query), {
+      method: 'GET',
+      headers: { 'X-Request-Id': generateRequestId() },
       signal,
     })
     if (!response.ok) throw new SdkError(`HTTP ${response.status}`, response.status, 'HttpError')

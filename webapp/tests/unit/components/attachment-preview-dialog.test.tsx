@@ -6,7 +6,9 @@ import type { AttachmentPreviewTarget } from '@/components/attachment-preview/ty
 import { openAttachment } from '@/utils/open-link'
 
 const readAttachment = vi.fn()
-const downloadUrl = vi.fn(() => 'https://server.test/api/attachment/download?id=att-text')
+const downloadUrl = vi.fn(
+  () => 'https://server.test/api/attachment/download?ref=attachment%3A%2F%2Fatt-text',
+)
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({ attachment: { read: readAttachment, downloadUrl } }),
 }))

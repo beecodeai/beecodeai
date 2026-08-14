@@ -129,11 +129,12 @@ describe('successful production Daemon Session composition', () => {
         const path = request.url ?? ''
         const body = raw ? (JSON.parse(raw) as unknown) : null
         requests.push({ method: request.method ?? '', path, body })
-        if (request.url === '/api/daemon/attachment/download') {
-          expect(JSON.parse(raw)).toEqual({
-            sessionId: 's1',
-            attachmentRef: 'attachment://20260813/walking.txt',
-          })
+        if (request.url?.startsWith('/api/attachment/download?')) {
+          expect(request.method).toBe('GET')
+          expect(request.url).toBe(
+            '/api/attachment/download?ref=attachment%3A%2F%2F20260813%2Fwalking.txt',
+          )
+          expect(raw).toBe('')
           response.setHeader('content-type', 'application/octet-stream')
           response.setHeader('content-length', String(attachmentBytes.length))
           response.setHeader('x-attachment-filename', 'walking.txt')
@@ -305,9 +306,18 @@ describe('successful production Daemon Session composition', () => {
       await waitFor(() => observed.includes('idle'))
       expect(workerCalls).toHaveBeenCalledOnce()
       await waitFor(() => acceptedPrompts.length === 1)
-      expect(acceptedPrompts[0]).toContain(
-        join(dir, 'data', 'session-event-cache', 's1', 'uploads', '20260813', 'walking.txt'),
+      const materializedPath = join(
+        dir,
+        'data',
+        'session-event-cache',
+        's1',
+        'uploads',
+        '20260813',
+        'walking.txt',
       )
+      expect(acceptedPrompts[0]).toContain('<attachment-paths>')
+      expect(acceptedPrompts[0]).toContain(materializedPath)
+      expect(await readFile(materializedPath)).toEqual(attachmentBytes)
       const checkpoint = (await import('../../src/db/session-checkpoints')).getSessionCheckpoint(
         (await import('../../src/db/database')).getDatabase(),
         's1',
@@ -409,7 +419,7 @@ describe('successful production Daemon Session composition', () => {
         runtimeSessionId: 'runtime-1',
         lastConsumedEventId: 1,
       })
-      expect(new Set(requests.map((request) => request.method))).toEqual(new Set(['POST']))
+      expect(new Set(requests.map((request) => request.method))).toEqual(new Set(['GET', 'POST']))
       expect(
         requests.filter((request) => request.path === '/api/daemon/computer/register'),
       ).toEqual([
@@ -432,7 +442,7 @@ describe('successful production Daemon Session composition', () => {
         '/api/daemon/credential/materialize',
         '/api/daemon/provider/materialize',
         '/api/daemon/session/taskEventsCatchUp',
-        '/api/daemon/attachment/download',
+        '/api/attachment/download?ref=attachment%3A%2F%2F20260813%2Fwalking.txt',
         '/api/daemon/session/statusChanged',
       ])
       expect(requests.filter((request) => !allowedServerPaths.has(request.path))).toEqual([])

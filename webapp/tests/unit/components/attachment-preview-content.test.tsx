@@ -25,8 +25,7 @@ vi.mock('@/hooks/use-clipboard', () => ({
 
 const read = vi.fn()
 const downloadUrl = vi.fn(
-  (ref: string, name?: string, download?: boolean) =>
-    `https://server.test/api/attachment/download?id=${ref.slice('attachment://'.length)}${name ? `&name=${encodeURIComponent(name)}` : ''}${download ? '&download=1' : ''}`,
+  (ref: string) => `https://server.test/api/attachment/download?${new URLSearchParams({ ref })}`,
 )
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({ attachment: { read, downloadUrl } }),
@@ -46,11 +45,11 @@ describe('MarkdownContent central Attachment links', () => {
     )
     expect(screen.getByText('报告.pdf')).toHaveAttribute(
       'href',
-      'https://server.test/api/attachment/download?id=att-report&name=%E6%8A%A5%E5%91%8A.pdf',
+      'https://server.test/api/attachment/download?ref=attachment%3A%2F%2Fatt-report',
     )
     expect(screen.getByAltText('图片.png')).toHaveAttribute(
       'src',
-      'https://server.test/api/attachment/download?id=att-image&name=%E5%9B%BE%E7%89%87.png',
+      'https://server.test/api/attachment/download?ref=attachment%3A%2F%2Fatt-image',
     )
   })
 
@@ -109,28 +108,27 @@ describe('TextAttachmentPreviewContent central actions', () => {
   it('opens only the SDK-derived Server URL after explicit user action', async () => {
     await renderAndLoad()
     fireEvent.click(screen.getByText('用浏览器打开'))
-    expect(downloadUrl).toHaveBeenCalledWith(testAttachmentSrc, 'test.txt')
+    expect(downloadUrl).toHaveBeenCalledWith(testAttachmentSrc)
     expect(mockOpenLinkInBrowser).toHaveBeenCalledWith(
-      'https://server.test/api/attachment/download?id=att-note.txt&name=test.txt',
+      'https://server.test/api/attachment/download?ref=attachment%3A%2F%2Fatt-note.txt',
     )
   })
 
   it('copies only the SDK-derived Server URL', async () => {
     await renderAndLoad()
     fireEvent.click(screen.getByText('复制链接'))
-    expect(downloadUrl).toHaveBeenCalledWith(testAttachmentSrc, 'test.txt')
+    expect(downloadUrl).toHaveBeenCalledWith(testAttachmentSrc)
     expect(mockCopy).toHaveBeenCalledWith(
-      'https://server.test/api/attachment/download?id=att-note.txt&name=test.txt',
+      'https://server.test/api/attachment/download?ref=attachment%3A%2F%2Fatt-note.txt',
     )
   })
 
   it('downloads through the canonical ref and Attachment SDK', async () => {
     await renderAndLoad()
     fireEvent.click(screen.getByText('下载文件'))
-    expect(downloadUrl).toHaveBeenCalledWith(testAttachmentSrc, 'test.txt', true)
+    expect(downloadUrl).toHaveBeenCalledWith(testAttachmentSrc)
     expect(mockEnqueueDownload).toHaveBeenCalledWith({
-      url: 'https://server.test/api/attachment/download?id=att-note.txt&name=test.txt&download=1',
-      filename: 'test.txt',
+      url: 'https://server.test/api/attachment/download?ref=attachment%3A%2F%2Fatt-note.txt',
     })
   })
 

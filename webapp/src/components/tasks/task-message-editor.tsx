@@ -228,11 +228,9 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                 }),
                 previewData,
               ])
-              if (result.status !== 'ready')
-                throw new Error(`Attachment upload is ${result.status}`)
               const completedAttachment: TaskDraftAttachment = {
                 id: result.id,
-                contentRef: result.contentRef,
+                contentRef: result.attachmentRef,
                 name: result.filename,
                 previewData: resolvedPreviewData,
                 type: pendingAttachment.type,
