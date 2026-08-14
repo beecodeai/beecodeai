@@ -85,7 +85,7 @@ test('visible navigation matrix covers every parent route through semantic contr
   assert.ok(Object.values(routes).every((step) => step.role === 'button' && step.name.length > 0))
 })
 
-test('real-device journey forbids synthetic navigation and captures Setup only after health success', async () => {
+test('real-device journey captures Setup input before connection and proves health after the same click', async () => {
   const source = await readFile(new URL('./st9-real-device-ui.mjs', import.meta.url), 'utf8')
   for (const forbidden of [
     'history.pushState',
@@ -96,10 +96,20 @@ test('real-device journey forbids synthetic navigation and captures Setup only a
   ]) {
     assert.doesNotMatch(source, new RegExp(forbidden.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
   }
-  const connect = source.indexOf("getByRole('button', { name: '连接', exact: true }).click()")
+  const fill = source.indexOf("locator('#server-url').fill(serverUrl)")
+  const setupScreenshot = source.indexOf("capture('01-setup-health.png')", fill)
+  const connect = source.indexOf("getByRole('button', { name: '连接', exact: true }).click()", fill)
   const businessVisible = source.indexOf("getByText('Local acceptance computer').waitFor", connect)
-  const healthScreenshot = source.indexOf("capture('01-setup-health.png')", connect)
-  assert.ok(connect > 0 && businessVisible > connect && healthScreenshot > businessVisible)
+  const online = source.indexOf("getByText('在线', { exact: true }).waitFor", connect)
+  const webSocketOpen = source.indexOf("evidence.summary().wsOpened > 0", connect)
+  assert.ok(
+    fill > 0 &&
+      setupScreenshot > fill &&
+      connect > setupScreenshot &&
+      businessVisible > connect &&
+      online > businessVisible &&
+      webSocketOpen > online,
+  )
 })
 
 test('NetworkEvidence allows app assets and exact Server traffic without retaining hosts or payloads', () => {

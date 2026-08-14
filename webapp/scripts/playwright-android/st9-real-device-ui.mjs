@@ -590,11 +590,11 @@ async function main() {
 
     await page.locator('#server-url').waitFor({ state: 'visible' })
     await page.locator('#server-url').fill(serverUrl)
+    await capture('01-setup-health.png')
     await page.getByRole('button', { name: '连接', exact: true }).click()
     await page.getByText('Local acceptance computer').waitFor({ state: 'visible', timeout: 20_000 })
     await page.getByText('在线', { exact: true }).waitFor({ state: 'visible', timeout: 20_000 })
     await waitFor(() => evidence.summary().wsOpened > 0, 'WebSocket open')
-    await capture('01-setup-health.png')
 
     provider = new ScriptedAnthropicServer()
     await provider.start()
