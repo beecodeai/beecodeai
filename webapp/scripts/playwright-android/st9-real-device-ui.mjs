@@ -529,6 +529,15 @@ async function clickVisibleRoute(page, step) {
   await page.waitForURL((url) => `${url.pathname}${url.search}` === step.to, { timeout: 20_000 })
 }
 
+export function observePageRequest(evidence, diagnostics, request) {
+  if (!/^https?:/.test(request.url())) return
+  try {
+    evidence.observeHttp(request.method(), request.url(), request.resourceType())
+  } catch (error) {
+    diagnostics.recordNetworkError(error)
+  }
+}
+
 async function installWebSocketObserver(page, evidence, diagnostics) {
   await page.exposeFunction('__st9WebSocketEvidence', (kind, value) => {
     try {
@@ -586,14 +595,7 @@ async function main() {
     page.on('console', (message) => diagnostics.recordConsole(message))
     page.on('pageerror', () => diagnostics.recordPageError())
     const evidence = new NetworkEvidence(serverUrl, new URL(page.url()).origin)
-    page.on('request', (request) => {
-      if (!/^https?:/.test(request.url())) return
-      try {
-        evidence.observeHttp(request.method(), request.url(), request.resourceType())
-      } catch (error) {
-        diagnostics.recordNetworkError()
-      }
-    })
+    page.on('request', (request) => observePageRequest(evidence, diagnostics, request))
     await installWebSocketObserver(page, evidence, diagnostics)
 
     const captured = new Set()

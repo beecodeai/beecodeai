@@ -6,6 +6,7 @@ import {
   NetworkEvidence,
   DiagnosticSummary,
   closeAndroidDevice,
+  observePageRequest,
   RpcClient,
   ScriptedAnthropicServer,
   buildVisibleNavigationMatrix,
@@ -30,6 +31,24 @@ test('DiagnosticSummary reports console and page failures separately without mes
         'WebView diagnostics before 02-computers-online.png: console-error=1, page-error=1, network-error=2 [Unexpected business request: GET /avatar.svg ×2]',
       )
       assert.doesNotMatch(error.message, /must-not-appear|token/)
+      return true
+    },
+  )
+})
+
+test('observePageRequest forwards sanitized HTTP method and path to diagnostics', () => {
+  const diagnostics = new DiagnosticSummary()
+  const evidence = new NetworkEvidence('http://192.0.2.10:9630', 'http://localhost')
+  observePageRequest(evidence, diagnostics, {
+    url: () => 'http://127.0.0.1:9690/api/daemon/resource?token=must-not-appear',
+    method: () => 'POST',
+    resourceType: () => 'fetch',
+  })
+  assert.throws(
+    () => diagnostics.assertClear('02-computers-online.png'),
+    (error) => {
+      assert.match(error.message, /Unexpected business request: POST \/api\/daemon\/resource/)
+      assert.doesNotMatch(error.message, /127\.0\.0\.1|token|must-not-appear/)
       return true
     },
   )
