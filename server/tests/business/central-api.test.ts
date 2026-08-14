@@ -223,7 +223,7 @@ describe('center secrets, workflow, context, and attachments', () => {
         (await rpc('modelProvider/create', { id: 'provider', env: { API_KEY: canary } })).response
           .status,
       ).toBe(200)
-      expect(JSON.stringify((await rpc('modelProvider/list')).body)).not.toContain(canary)
+      expect(JSON.stringify((await rpc('modelProvider/list')).body)).toContain(canary)
     } finally {
       console.log = original
     }

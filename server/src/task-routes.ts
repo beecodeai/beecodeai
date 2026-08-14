@@ -11,6 +11,7 @@ import {
   strict,
   taskRow,
 } from './business-shared.js'
+import { extractMentions } from './markdown-mentions.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
 import { recurringCursor } from './recurrence.js'
 import { resolveRequestAuthor } from './request-author-context.js'
@@ -40,6 +41,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
   if (!repo || repo.repoType === 'systemTest') objectNotFound('repo', p.repoId)
   const taskId = id('task')
   const time = now()
+  const mentions = extractMentions(p.description ?? '')
   const nextRunAt = recurringCursor({
     enabled: p.isRecurring ?? false,
     recurrenceRule: p.recurrenceRule ?? null,
@@ -53,7 +55,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
     ).n
     sqlite
       .prepare(
-        `INSERT INTO tasks(id,num,repoId,title,description,status,createdAt,updatedAt,isRecurring,recurrenceRule,dtstart,recurringAgentIds,nextRunAt) VALUES(?,?,?,?,?,'open',?,?,?,?,?,?,?)`,
+        `INSERT INTO tasks(id,num,repoId,title,description,status,createdAt,updatedAt,isRecurring,recurrenceRule,dtstart,recurringAgentIds,nextRunAt,credentialIds,referencedRepoIds) VALUES(?,?,?,?,?,'open',?,?,?,?,?,?,?,?,?)`,
       )
       .run(
         taskId,
@@ -68,6 +70,8 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
         p.dtstart ?? null,
         JSON.stringify(p.recurringAgentIds ?? []),
         nextRunAt,
+        JSON.stringify(mentions.credentialIds),
+        JSON.stringify(mentions.repoIds),
       )
     append(sqlite, {
       taskId: taskId,
@@ -88,12 +92,16 @@ export const taskGet: RpcHandler = async (ctx, raw) => {
 }
 const taskList: RpcHandler = async (ctx, raw) => {
   parse(
-    strict({ repoId: z.string().optional(), status: z.enum(['open', 'closed']).optional() }),
+    strict({
+      repoId: z.string().optional(),
+      status: z.enum(['open', 'closed']).optional(),
+      isRecurring: z.boolean().optional(),
+    }),
     raw,
   )
-  const p = raw as { repoId?: string; status?: string }
+  const p = raw as { repoId?: string; status?: string; isRecurring?: boolean }
   let q = 'SELECT * FROM tasks WHERE 1=1'
-  const vals: string[] = []
+  const vals: unknown[] = []
   if (p.repoId) {
     q += ' AND repoId=?'
     vals.push(p.repoId)
@@ -102,6 +110,12 @@ const taskList: RpcHandler = async (ctx, raw) => {
     q += ' AND status=?'
     vals.push(p.status)
   }
+  if (p.isRecurring !== undefined) {
+    q += ' AND isRecurring=?'
+    vals.push(p.isRecurring ? 1 : 0)
+  }
+  q +=
+    " AND EXISTS(SELECT 1 FROM repos WHERE repos.id=tasks.repoId AND repos.repoType<>'systemTest')"
   return {
     items: db(ctx)
       .prepare(`${q} ORDER BY createdAt,id`)
@@ -125,16 +139,25 @@ const taskEvents: RpcHandler = async (ctx, raw) => {
   return {
     items: enrichPullRequestLinks(
       db(ctx),
-      rows.map((r) => ({
-        id: Number(r.id),
-        taskId: String(r.taskId),
-        type: String(r.type),
-        authorId: r.authorId === null ? null : String(r.authorId),
-        authorType: String(r.authorType),
-        authorTaskId: r.authorTaskId === null ? null : String(r.authorTaskId),
-        createdAt: Number(r.createdAt),
-        ...(JSON.parse(String(r.payload)) as Record<string, unknown>),
-      })),
+      rows
+        .map(
+          (r): Record<string, unknown> => ({
+            id: Number(r.id),
+            taskId: String(r.taskId),
+            type: String(r.type),
+            authorId: r.authorId === null ? null : String(r.authorId),
+            authorType: String(r.authorType),
+            authorTaskId: r.authorTaskId === null ? null : String(r.authorTaskId),
+            createdAt: Number(r.createdAt),
+            ...(JSON.parse(String(r.payload)) as Record<string, unknown>),
+          }),
+        )
+        .filter(
+          (event) =>
+            event.type !== 'title_changed' &&
+            (event.type !== 'stage_changed' ||
+              (typeof event.content === 'string' && event.content.trim().length > 0)),
+        ),
     ),
   }
 }

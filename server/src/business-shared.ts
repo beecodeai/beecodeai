@@ -43,7 +43,7 @@ export function repoRow(row: Record<string, unknown>) {
     repoType: String(row.repoType),
     computerId: row.computerId === null ? null : String(row.computerId),
     gitUrl: row.gitUrl === null ? null : String(row.gitUrl),
-    branch: row.branch === null ? null : String(row.branch),
+    branch: row.branch === null ? 'main' : String(row.branch),
     localPath: row.localPath === null ? null : String(row.localPath),
     description: row.description === null ? null : String(row.description),
     subdirectory: row.subdirectory === null ? null : String(row.subdirectory),

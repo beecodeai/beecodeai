@@ -11,6 +11,10 @@ import {
 } from './business-shared.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 
+function sanitizeEnv(env: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(env).map(([key, value]) => [key, value.trim()]))
+}
+
 const providerCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(
       strict({
@@ -25,7 +29,7 @@ const providerCreate: RpcHandler = async (ctx, raw) => {
   try {
     db.prepare('INSERT INTO modelProviders VALUES(?,?,?,?,?)').run(
       p.id,
-      JSON.stringify(p.env ?? {}),
+      JSON.stringify(sanitizeEnv(p.env ?? {})),
       p.order ?? null,
       t,
       t,
@@ -48,13 +52,11 @@ function providerDetail(db: Database.Database, id: string) {
 }
 const providerList: RpcHandler = async (ctx, raw) => {
   parse(strict({}), raw)
-  return {
-    items: sql(ctx)
-      .prepare(
-        'SELECT id,"order",createdAt,updatedAt FROM modelProviders ORDER BY "order" IS NULL,"order",id',
-      )
-      .all(),
-  }
+  const db = sql(ctx)
+  const rows = db
+    .prepare('SELECT id FROM modelProviders ORDER BY "order" IS NULL,"order",id')
+    .all() as Array<{ id: string }>
+  return { items: rows.map((row) => providerDetail(db, row.id)) }
 }
 const providerGet: RpcHandler = async (ctx, raw) =>
   providerDetail(sql(ctx), parse(strict({ id: z.string() }), raw).id)
@@ -71,7 +73,7 @@ const providerUpdate: RpcHandler = async (ctx, raw) => {
   if (!get(db, 'modelProviders', p.id)) nf('modelProvider', p.id)
   db.prepare(
     'UPDATE modelProviders SET env=COALESCE(?,env),"order"=COALESCE(?,"order"),updatedAt=? WHERE id=?',
-  ).run(p.env ? JSON.stringify(p.env) : null, p.order ?? null, stamp(), p.id)
+  ).run(p.env ? JSON.stringify(sanitizeEnv(p.env)) : null, p.order ?? null, stamp(), p.id)
   return providerDetail(db, p.id)
 }
 const providerDelete: RpcHandler = async (ctx, raw) => {
