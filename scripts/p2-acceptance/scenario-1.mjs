@@ -212,7 +212,7 @@ async function openTask(page, title) {
 }
 
 async function openPullRequest(page, repo, number) {
-  await page.getByRole('button', { name: `GitHub PR ${repo} ${number}` }).click()
+  await page.getByRole('button', { name: `GitHub PR ${repo} ${number}` }).first().click()
   await page.getByRole('button', { name: '刷新平台状态' }).waitFor()
 }
 
@@ -305,6 +305,20 @@ export async function scenario1(env, githubRepo, secrets) {
       agentId,
       taskId: agentTask.id,
     })
+
+    const postTurnPullRequests = []
+    for (const pr of prs) {
+      const view = await githubView(pr.html_url)
+      assert.equal(view.state, 'OPEN')
+      assert.equal(view.mergedAt, null)
+      assert.equal(
+        systemMergeComments(env, humanTask.id, pr.html_url) +
+          systemMergeComments(env, agentTask.id, pr.html_url),
+        0,
+      )
+      postTurnPullRequests.push({ number: pr.number, state: view.state, mergedAt: view.mergedAt })
+    }
+    assert.equal((await api('GET', `repos/${githubRepo}/git/ref/heads/main`)).object.sha, mainBefore)
 
     const duplicateViewCalls = daemonRequestCalls(env, '/api/daemon/pullRequest/view')
     const duplicate = await withDuplicateActiveSession(env, humanSession.id, () =>
@@ -442,6 +456,11 @@ export async function scenario1(env, githubRepo, secrets) {
             finalStatusBeforePause: agentSession.lastStatus,
             agentReplyEventIds: agentTurn.replies.map((reply) => reply.id),
           },
+        },
+        fixtureAfterManagedTurns: {
+          mainSha: mainBefore,
+          pullRequests: postTurnPullRequests,
+          systemMergeComments: 0,
         },
         executorResolution: {
           noExecutor: noExecutor.body.code,
