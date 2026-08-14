@@ -137,6 +137,30 @@ async function portAvailable(port) {
   })
 }
 
+export async function prepareAcceptanceGitHubHome(
+  home,
+  {
+    sourceGhConfigDir =
+      process.env.GH_CONFIG_DIR ?? join(process.env.HOME ?? '', '.config', 'gh'),
+  } = {},
+) {
+  const targetGhConfigDir = join(home, '.config', 'gh')
+  await mkdir(targetGhConfigDir, { recursive: true, mode: 0o700 })
+  await writeFile(
+    join(targetGhConfigDir, 'hosts.yml'),
+    await readFile(join(sourceGhConfigDir, 'hosts.yml')),
+    { mode: 0o600, flag: 'wx' },
+  )
+  await writeFile(
+    join(home, '.gitconfig'),
+    `[credential "https://github.com"]
+	helper =
+	helper = !/usr/bin/gh auth git-credential
+`,
+    { mode: 0o600, flag: 'wx' },
+  )
+}
+
 export function runCommand(command, args, { cwd = repositoryRoot, env = {}, label = command } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
@@ -241,6 +265,12 @@ export async function startEnvironment({ build = true } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'beecodeai-p2-acceptance-'))
   await chmod(root, 0o700)
   for (const name of ['attachments', 'daemon', 'home', 'logs', 'artifacts']) await mkdir(join(root, name), { mode: 0o700 })
+  try {
+    await prepareAcceptanceGitHubHome(join(root, 'home'))
+  } catch (error) {
+    await rm(root, { recursive: true, force: true })
+    throw error
+  }
   const cgroup = await createAcceptanceCgroup(root.split('/').at(-1).replace(/[^a-zA-Z0-9_-]/g, '-'))
   const children = []
   let browser
@@ -287,10 +317,6 @@ export async function startEnvironment({ build = true } = {}) {
           BEECODEAI_DIR: join(root, 'daemon'),
           HOME: join(root, 'home'),
           HOST: '127.0.0.1',
-          GH_CONFIG_DIR:
-            process.env.GH_CONFIG_DIR ?? join(process.env.HOME ?? '', '.config', 'gh'),
-          GIT_CONFIG_GLOBAL:
-            process.env.GIT_CONFIG_GLOBAL ?? join(process.env.HOME ?? '', '.gitconfig'),
         },
         logPath: join(root, 'logs', `daemon-${daemonGeneration}.log`),
         cgroupProcs: cgroup.daemonProcs,

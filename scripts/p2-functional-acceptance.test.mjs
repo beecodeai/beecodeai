@@ -170,3 +170,25 @@ test('P2 Provider profiles map approved acceptance keys to real protocol endpoin
   assert.equal(profiles.openaiResponses.env.OPENAI_BASE_URL, 'https://token-plan-cn.xiaomimimo.com/v1')
   assert.equal(profiles.openaiResponses.env.OPENAI_MODEL, 'mimo-v2.5-pro[1m]')
 })
+
+test('acceptance HOME exposes GitHub auth at login-shell default paths', async () => {
+  const { prepareAcceptanceGitHubHome } = await import('./p2-acceptance/environment.mjs')
+  assert.equal(typeof prepareAcceptanceGitHubHome, 'function')
+  const root = await mkdtemp(join(tmpdir(), 'p2-github-home-'))
+  const source = join(root, 'source-gh')
+  const home = join(root, 'home')
+  const { mkdir, readFile, stat } = await import('node:fs/promises')
+  await mkdir(source)
+  const hosts = 'github.com:\n  oauth_token: acceptance-canary\n'
+  await writeFile(join(source, 'hosts.yml'), hosts, { mode: 0o600 })
+
+  await prepareAcceptanceGitHubHome(home, { sourceGhConfigDir: source })
+
+  assert.equal(await readFile(join(home, '.config', 'gh', 'hosts.yml'), 'utf8'), hosts)
+  assert.equal((await stat(join(home, '.config', 'gh', 'hosts.yml'))).mode & 0o777, 0o600)
+  assert.match(
+    await readFile(join(home, '.gitconfig'), 'utf8'),
+    /helper = !\/usr\/bin\/gh auth git-credential/,
+  )
+  assert.equal((await stat(join(home, '.gitconfig'))).mode & 0o777, 0o600)
+})
