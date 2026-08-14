@@ -357,10 +357,19 @@ function startProduct(entry, { cwd, env, args = [] }) {
   })
 }
 
+export function buildProductEnvironment(directory) {
+  return directory === 'webapp'
+    ? { ...process.env, BEECODEAI_WEB_BASE: '/' }
+    : { ...process.env }
+}
+
 export async function buildProducts() {
   for (const directory of ['server', 'daemon', 'webapp']) {
     await rm(join(repositoryRoot, directory, 'dist'), { recursive: true, force: true })
-    await runCommand('npm', ['--prefix', directory, 'run', 'build'], { cwd: repositoryRoot })
+    await runCommand('npm', ['--prefix', directory, 'run', 'build'], {
+      cwd: repositoryRoot,
+      env: buildProductEnvironment(directory),
+    })
   }
 }
 
