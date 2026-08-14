@@ -149,7 +149,15 @@ export async function runManagedRuntimeSelfTests({
       runtimeType,
       providerId: profiles[profileName].id,
     })
-    const body = await rpc(serverUrl, 'agent/selfTest', { agentId })
+    let body: Record<string, unknown>
+    try {
+      body = await rpc(serverUrl, 'agent/selfTest', { agentId })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'unknown error'
+      throw new Error(`Managed Runtime self-test failed (${runtimeType}): ${message}`, {
+        cause: error,
+      })
+    }
     assertSelfTestResult(runtimeType, body)
     results.push({
       runtimeType,
