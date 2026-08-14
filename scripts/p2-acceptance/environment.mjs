@@ -11,6 +11,10 @@ export const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url))
 export const serverRoot = join(repositoryRoot, 'server')
 export const daemonRoot = join(repositoryRoot, 'daemon')
 export const webappRoot = join(repositoryRoot, 'webapp')
+
+export function daemonDatabasePath(root, environment) {
+  return join(root, 'daemon', `beecodeai-${environment}.db`)
+}
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 function waitForExit(child) {
@@ -358,6 +362,7 @@ export async function startEnvironment({ network, build = true } = {}) {
       network,
       serverUrl,
       daemonUrl,
+      daemonDbPath: daemonDatabasePath(root, daemonRuntime.env.BEECODEAI_ENV),
       webappUrl,
       serverPort,
       daemonPort,

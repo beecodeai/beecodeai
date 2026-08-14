@@ -463,3 +463,8 @@ test('output scan accepts an absent partial scenario result without masking the 
   assert.doesNotThrow(() => assertSecretsAbsent(undefined, ['profile-value']))
   assert.throws(() => assertSecretsAbsent({ failure: 'profile-value' }, ['profile-value']), /provider credential/)
 })
+
+test('P2 checkpoint reads the database selected by the acceptance runtime environment', async () => {
+  const { daemonDatabasePath } = await import('./p2-acceptance/environment.mjs')
+  assert.equal(daemonDatabasePath('/tmp/p2-root', 'acceptance'), '/tmp/p2-root/daemon/beecodeai-acceptance.db')
+})

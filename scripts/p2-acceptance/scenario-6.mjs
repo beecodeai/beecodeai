@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { runCommand, serverRoot } from './environment.mjs'
+import { daemonDatabasePath, runCommand, serverRoot } from './environment.mjs'
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const unique = (prefix) => `${prefix}-${process.pid}-${Date.now().toString(36)}`
@@ -40,7 +40,7 @@ function centerCounts(env, taskId) {
 }
 
 function checkpoint(env, sessionId) {
-  const db = database(join(env.root, 'daemon', 'beecodeai-v6.db'), serverRoot, { readonly: true })
+  const db = database(env.daemonDbPath ?? daemonDatabasePath(env.root, 'acceptance'), serverRoot, { readonly: true })
   try { return db.prepare('SELECT sessionId,runtimeSessionId,lastConsumedEventId FROM sessionCheckpoints WHERE sessionId=?').get(sessionId) }
   finally { db.close() }
 }
