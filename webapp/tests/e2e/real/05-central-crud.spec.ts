@@ -13,7 +13,8 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   const waitForPageRpc = (method: string) =>
     page.waitForResponse((response) => response.url() === `${serverUrl}/api/${method}`)
 
-  await page.goto('/repos/create')
+  await page.goto('/repos')
+  await page.getByRole('button', { name: '创建代码库' }).click()
   await page.getByRole('button', { name: '固定路径' }).click()
   await page.getByPlaceholder('my-repo').fill(repoId)
   await page.getByPlaceholder('代码库描述（可选）').fill(`${runPrefix} repository`)
