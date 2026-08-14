@@ -17,12 +17,9 @@ afterEach(() => {
 const dbPath = () => join(mkdtempSync(join(tmpdir(), 'server-kernel-')), 'server.db')
 async function startHttp(): Promise<string> {
   const db = openDatabase(dbPath())
-  const app = buildApp({
-    deps: createServerDependencies(db, { publicUrl: 'http://127.0.0.1' }),
-    router: createRouter(),
-    version: 'test',
-  })
-  const server = createServer(toNodeHandler(app))
+  const deps = createServerDependencies(db, { publicUrl: 'http://127.0.0.1' })
+  const app = buildApp({ deps, router: createRouter(), version: 'test' })
+  const server = createServer(toNodeHandler(app, deps))
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   cleanup.push(() => {
     server.close()

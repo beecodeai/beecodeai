@@ -7,7 +7,6 @@ import {
   parse,
   type Register,
   sql,
-  strict,
 } from './business-shared.js'
 import { DaemonClientError } from './daemon-client.js'
 import { selfTestModelProvider } from './model-provider-self-test.js'
@@ -87,7 +86,7 @@ async function call<T>(
   }
 }
 const computerStatus: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ computerId: z.string().min(1) }), raw)
+  const p = parse(z.object({ computerId: z.string().min(1) }).strict(), raw)
   const target = computerTarget(ctx, p.computerId)
   return call(
     ctx,
@@ -98,11 +97,11 @@ const computerStatus: RpcHandler = async (ctx, raw) => {
   )
 }
 const computerResource: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ computerId: z.string().min(1) }), raw)
+  const p = parse(z.object({ computerId: z.string().min(1) }).strict(), raw)
   return call(ctx, computerTarget(ctx, p.computerId), 'runtime/resource', {}, resourceResponse)
 }
 const computerRuntimeInfo: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ computerId: z.string().min(1) }), raw)
+  const p = parse(z.object({ computerId: z.string().min(1) }).strict(), raw)
   return call(
     ctx,
     computerTarget(ctx, p.computerId),
@@ -113,12 +112,15 @@ const computerRuntimeInfo: RpcHandler = async (ctx, raw) => {
 }
 function sessionRoute(action: string, schema: z.ZodType): RpcHandler {
   return async (ctx, raw) => {
-    const p = parse(strict({ sessionId: z.string().min(1) }), raw)
+    const p = parse(z.object({ sessionId: z.string().min(1) }), raw)
     return call(ctx, sessionTarget(ctx, p.sessionId), action, { sessionId: p.sessionId }, schema)
   }
 }
 const runtimeListModels: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ computerId: z.string().min(1), runtimeType: z.string().min(1) }), raw)
+  const p = parse(
+    z.object({ computerId: z.string().min(1), runtimeType: z.string().min(1) }).strict(),
+    raw,
+  )
   return call(
     ctx,
     computerTarget(ctx, p.computerId),
@@ -129,7 +131,7 @@ const runtimeListModels: RpcHandler = async (ctx, raw) => {
 }
 const usage: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    strict({
+    z.object({
       computerId: z.string().min(1),
       days: z.union([z.literal(7), z.literal(14), z.literal(30)]),
     }),
@@ -148,7 +150,7 @@ const providerSelfTest: RpcHandler = async (_ctx, raw) => {
   return providerSelfTestResponse.parse(await selfTestModelProvider(p.env))
 }
 const agentSelfTest: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ agentId: z.string().min(1) }), raw)
+  const p = parse(z.object({ agentId: z.string().min(1) }).strict(), raw)
   if (!getRow(sql(ctx), 'agents', p.agentId)) objectNotFound('agent', p.agentId)
   return agentSelfTestResponse.parse(await runAgentSelfTest(ctx, p.agentId))
 }

@@ -1,13 +1,5 @@
 import { z } from 'zod'
-import {
-  getRow,
-  objectNotFound,
-  parse,
-  type Register,
-  sql,
-  stamp,
-  strict,
-} from './business-shared.js'
+import { getRow, objectNotFound, parse, type Register, sql, stamp } from './business-shared.js'
 import { DaemonClientError } from './daemon-client.js'
 import { mergeResult, pullRequestSnapshot, type Ref, resolveUrl } from './pull-request-contract.js'
 import { resolveRequestAuthor } from './request-author-context.js'
@@ -107,7 +99,7 @@ function isMain(label: string) {
   return ['main', 'master', 'develop', 'development', 'dev'].includes(s) || s.startsWith('release/')
 }
 const view: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ taskId: z.string().min(1), url: z.url() }), raw),
+  const p = parse(z.object({ taskId: z.string().min(1), url: z.url() }).strict(), raw),
     ref = resolveUrl(p.url),
     t = target(ctx, p.taskId)
   const result = await daemonCall(
@@ -120,7 +112,7 @@ const view: RpcHandler = async (ctx, raw) => {
   return upsert(ctx, ref, result)
 }
 const merge: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ taskId: z.string().min(1), url: z.url() }), raw),
+  const p = parse(z.object({ taskId: z.string().min(1), url: z.url() }).strict(), raw),
     ref = resolveUrl(p.url)
   const author = resolveRequestAuthor(ctx),
     firstTarget = target(ctx, p.taskId)

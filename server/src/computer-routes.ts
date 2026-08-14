@@ -7,7 +7,6 @@ import {
   stamp as now,
   parse,
   type Register,
-  strict,
 } from './business-shared.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 
@@ -18,7 +17,7 @@ function installCommand(publicUrl: string, computerId: string): string {
   return `sudo bash daemon/install.sh --server-url ${shellQuote(publicUrl)} --computer-id ${shellQuote(computerId)}`
 }
 const computerCreate: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ displayName: z.string().trim().min(1) }), raw)
+  const p = parse(z.object({ displayName: z.string().trim().min(1) }), raw)
   const computerId = id('computer')
   const time = now()
   db(ctx)
@@ -32,7 +31,7 @@ const computerCreate: RpcHandler = async (ctx, raw) => {
   }
 }
 const computerList: RpcHandler = async (ctx, raw) => {
-  parse(strict({ includeDeleted: z.boolean().optional() }), raw)
+  parse(z.object({ includeDeleted: z.boolean().optional() }), raw)
   const include = (raw as { includeDeleted?: boolean }).includeDeleted
   return {
     items: db(ctx)
@@ -43,13 +42,13 @@ const computerList: RpcHandler = async (ctx, raw) => {
   }
 }
 const computerGet: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.string().min(1) }), raw)
+  const p = parse(z.object({ id: z.string().min(1) }), raw)
   const row = getRow(db(ctx), 'computers', p.id)
   if (!row) throw new RpcError('ComputerNotFound', 'Computer not found', { computerId: p.id })
   return row
 }
 const computerRename: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.string().min(1), displayName: z.string().trim().min(1) }), raw)
+  const p = parse(z.object({ id: z.string().min(1), displayName: z.string().trim().min(1) }), raw)
   const result = db(ctx)
     .prepare('UPDATE computers SET displayName=?,updatedAt=? WHERE id=?')
     .run(p.displayName, now(), p.id)
@@ -58,7 +57,7 @@ const computerRename: RpcHandler = async (ctx, raw) => {
   return getRow(db(ctx), 'computers', p.id)
 }
 const computerInstall: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.string().min(1) }), raw)
+  const p = parse(z.object({ id: z.string().min(1) }), raw)
   assertComputer(db(ctx), p.id)
   return { computerId: p.id, installCommand: installCommand(ctx.deps.publicUrl, p.id) }
 }
@@ -98,7 +97,7 @@ const computerRegister: RpcHandler = async (ctx, raw) => {
 }
 
 const computerDelete: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.string() }), raw)
+  const p = parse(z.object({ id: z.string() }), raw)
   const sqlite = db(ctx)
   let endpoint: string | null = null
   const ids: string[] = []

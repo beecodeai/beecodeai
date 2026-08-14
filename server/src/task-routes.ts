@@ -8,7 +8,6 @@ import {
   objectNotFound,
   parse,
   type Register,
-  strict,
   taskRow,
 } from './business-shared.js'
 import { extractMentions } from './markdown-mentions.js'
@@ -21,7 +20,7 @@ import { appendEvent as append } from './task-events.js'
 
 const taskCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    strict({
+    z.object({
       repoId: z.string(),
       title: z.string().trim().min(1),
       description: z.string().optional(),
@@ -85,18 +84,20 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
   return taskRow(getRow(sqlite, 'tasks', taskId) as Record<string, unknown>)
 }
 export const taskGet: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.string() }), raw)
+  const p = parse(z.object({ id: z.string() }), raw)
   const r = getRow(db(ctx), 'tasks', p.id)
   if (!r) objectNotFound('task', p.id)
   return taskRow(r)
 }
 const taskList: RpcHandler = async (ctx, raw) => {
   parse(
-    strict({
-      repoId: z.string().optional(),
-      status: z.enum(['open', 'closed']).optional(),
-      isRecurring: z.boolean().optional(),
-    }),
+    z
+      .object({
+        repoId: z.string().optional(),
+        status: z.enum(['open', 'closed']).optional(),
+        isRecurring: z.boolean().optional(),
+      })
+      .strict(),
     raw,
   )
   const p = raw as { repoId?: string; status?: string; isRecurring?: boolean }
@@ -118,46 +119,35 @@ const taskList: RpcHandler = async (ctx, raw) => {
     " AND EXISTS(SELECT 1 FROM repos WHERE repos.id=tasks.repoId AND repos.repoType<>'systemTest')"
   return {
     items: db(ctx)
-      .prepare(`${q} ORDER BY createdAt,id`)
+      .prepare(`${q} ORDER BY createdAt DESC`)
       .all(...vals)
       .map((r) => taskRow(r as Record<string, unknown>)),
   }
 }
 const taskEvents: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    strict({
+    z.object({
       taskId: z.string(),
       afterEventId: z.number().int().min(0).optional(),
-      limit: z.number().int().min(1).max(500).optional(),
     }),
     raw,
   )
-  if (!getRow(db(ctx), 'tasks', p.taskId)) objectNotFound('task', p.taskId)
   const rows = db(ctx)
-    .prepare('SELECT * FROM taskEvents WHERE taskId=? AND id>? ORDER BY id LIMIT ?')
-    .all(p.taskId, p.afterEventId ?? 0, p.limit ?? 100) as Record<string, unknown>[]
+    .prepare('SELECT * FROM taskEvents WHERE taskId=? AND id>? ORDER BY id')
+    .all(p.taskId, p.afterEventId ?? 0) as Record<string, unknown>[]
   return {
     items: enrichPullRequestLinks(
       db(ctx),
-      rows
-        .map(
-          (r): Record<string, unknown> => ({
-            id: Number(r.id),
-            taskId: String(r.taskId),
-            type: String(r.type),
-            authorId: r.authorId === null ? null : String(r.authorId),
-            authorType: String(r.authorType),
-            authorTaskId: r.authorTaskId === null ? null : String(r.authorTaskId),
-            createdAt: Number(r.createdAt),
-            ...(JSON.parse(String(r.payload)) as Record<string, unknown>),
-          }),
-        )
-        .filter(
-          (event) =>
-            event.type !== 'title_changed' &&
-            (event.type !== 'stage_changed' ||
-              (typeof event.content === 'string' && event.content.trim().length > 0)),
-        ),
+      rows.map((r) => ({
+        id: Number(r.id),
+        taskId: String(r.taskId),
+        type: String(r.type),
+        authorId: r.authorId === null ? null : String(r.authorId),
+        authorType: String(r.authorType),
+        authorTaskId: r.authorTaskId === null ? null : String(r.authorTaskId),
+        createdAt: Number(r.createdAt),
+        ...(JSON.parse(String(r.payload)) as Record<string, unknown>),
+      })),
     ),
   }
 }
@@ -169,24 +159,22 @@ type Change = {
 }
 const updateAgents: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    strict({
+    z.object({
       id: z.string(),
       changes: z
         .array(
-          z
-            .object({
-              action: z.enum([
-                'assign_agent',
-                'pause_agent',
-                'resume_agent',
-                'remove_agent',
-                'assign_role',
-              ]),
-              agentId: z.string().optional(),
-              role: z.enum(['executor', 'reviewer']).optional(),
-              toAgentId: z.string().optional(),
-            })
-            .strict(),
+          z.object({
+            action: z.enum([
+              'assign_agent',
+              'pause_agent',
+              'resume_agent',
+              'remove_agent',
+              'assign_role',
+            ]),
+            agentId: z.string().optional(),
+            role: z.enum(['executor', 'reviewer']).optional(),
+            toAgentId: z.string().optional(),
+          }),
         )
         .min(1),
     }),

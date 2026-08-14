@@ -1,11 +1,11 @@
 import { z } from 'zod'
-import { getRow, parse, type Register, sql, stamp, strict } from './business-shared.js'
+import { getRow, parse, type Register, sql, stamp } from './business-shared.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import type { EndReason } from './session-planner.js'
 
 const list: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    strict({
+    z.object({
       taskId: z.string().optional(),
       agentId: z.string().optional(),
       computerId: z.string().optional(),
@@ -28,7 +28,7 @@ const list: RpcHandler = async (ctx, raw) => {
   }
 }
 const get: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.string() }), raw),
+  const p = parse(z.object({ id: z.string() }), raw),
     r = getRow(sql(ctx), 'sessions', p.id)
   if (!r) throw new RpcError('SessionNotFound', 'Session not found', { sessionId: p.id })
   return r
@@ -36,7 +36,7 @@ const get: RpcHandler = async (ctx, raw) => {
 const end =
   (reason: EndReason): RpcHandler =>
   async (ctx, raw) => {
-    const p = parse(strict({ sessionId: z.string() }), raw),
+    const p = parse(z.object({ sessionId: z.string() }), raw),
       db = sql(ctx)
     const r = getRow(db, 'sessions', p.sessionId)
     if (!r) throw new RpcError('SessionNotFound', 'Session not found', { sessionId: p.sessionId })

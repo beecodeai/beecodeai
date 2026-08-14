@@ -3,13 +3,13 @@ import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { z } from 'zod'
 import { attachmentPath } from './attachment-path.js'
-import { parse, type Register, sql, stamp, strict, uuid } from './business-shared.js'
+import { parse, type Register, sql, stamp, uuid } from './business-shared.js'
 import { sessionAuthority } from './daemon-authority.js'
 import type { RpcHandler } from './rpc.js'
 
 const upload: RpcHandler = async (ctx, raw) => {
   const p = parse(
-      strict({
+      z.object({
         sessionId: z.string(),
         filename: z.string().min(1),
         mediaType: z.string().min(1),

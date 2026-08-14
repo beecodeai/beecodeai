@@ -22,7 +22,7 @@ beforeEach(async () => {
     retryMaxMs: 20,
   })
   const app = buildApp({ deps, router: createRouter(), version: 'test' })
-  server = createServer(toNodeHandler(app))
+  server = createServer(toNodeHandler(app, deps))
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
   const a = server.address()
   if (!a || typeof a === 'string') throw 0

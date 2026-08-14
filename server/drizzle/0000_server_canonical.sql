@@ -40,7 +40,7 @@ CREATE TABLE repos (
  initSh TEXT, workdirCacheJson TEXT, credentialIds TEXT NOT NULL DEFAULT '[]',
  createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL,
  CHECK(json_valid(credentialIds) AND json_type(credentialIds)='array'),
- CHECK((repoType='git' AND computerId IS NULL AND localPath IS NULL AND gitUrl IS NOT NULL)
+ CHECK((repoType='git' AND localPath IS NULL AND gitUrl IS NOT NULL)
     OR (repoType='local_path' AND computerId IS NOT NULL AND localPath IS NOT NULL AND gitUrl IS NULL)
     OR (repoType='systemTest' AND computerId IS NULL AND localPath IS NULL AND gitUrl IS NULL))
 );
@@ -104,7 +104,7 @@ CREATE TABLE pullRequests (
 );
 CREATE TRIGGER agents_identity_immutable BEFORE UPDATE OF id,computerId,runtimeType ON agents
 BEGIN SELECT RAISE(ABORT,'agent identity is immutable'); END;
-CREATE TRIGGER repos_identity_immutable BEFORE UPDATE OF id,repoType,computerId,localPath ON repos
+CREATE TRIGGER repos_identity_immutable BEFORE UPDATE OF id,computerId ON repos
 BEGIN SELECT RAISE(ABORT,'repo identity is immutable'); END;
 CREATE TRIGGER sessions_identity_immutable BEFORE UPDATE OF id,taskId,agentId,computerId,createdAt ON sessions
 BEGIN SELECT RAISE(ABORT,'session identity is immutable'); END;

@@ -7,7 +7,6 @@ import {
   type Register,
   sql,
   stamp,
-  strict,
 } from './business-shared.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 
@@ -31,7 +30,7 @@ const credentialSchema = {
   envText: z.string().optional(),
   files: z
     .array(
-      strict({
+      z.object({
         name: z.string().min(1),
         content: z.string(),
         contentEncoding: z.enum(['utf8', 'base64']),
@@ -162,7 +161,7 @@ function replaceFiles(
 }
 
 const credentialCreate: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.string().min(1), ...credentialSchema }), raw)
+  const p = parse(z.object({ id: z.string().min(1), ...credentialSchema }), raw)
   if (p.id.length > 64 || !SLUG.test(p.id))
     throw new RpcError('InvalidParams', 'Invalid Credential id')
   validateEnvText(p.envText)
@@ -189,7 +188,7 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
 }
 
 const credentialList: RpcHandler = async (ctx, raw) => {
-  parse(strict({}), raw)
+  parse(z.object({}).strict(), raw)
   const db = sql(ctx)
   const rows = db.prepare('SELECT id FROM credentials ORDER BY createdAt DESC').all() as Array<{
     id: string
@@ -198,12 +197,12 @@ const credentialList: RpcHandler = async (ctx, raw) => {
 }
 
 const credentialGet: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.string() }), raw)
+  const p = parse(z.object({ id: z.string() }), raw)
   return credentialDetail(sql(ctx), p.id)
 }
 
 const credentialUpdate: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.string(), ...credentialSchema }), raw)
+  const p = parse(z.object({ id: z.string(), ...credentialSchema }), raw)
   if (
     p.name === undefined &&
     p.description === undefined &&
@@ -235,7 +234,7 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
 }
 
 const credentialDelete: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.string() }), raw)
+  const p = parse(z.object({ id: z.string() }), raw)
   const db = sql(ctx)
   if (!get(db, 'credentials', p.id)) nf('credential', p.id)
   const used = db

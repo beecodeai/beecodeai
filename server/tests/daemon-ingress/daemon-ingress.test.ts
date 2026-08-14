@@ -18,7 +18,9 @@ beforeEach(async () => {
     publicUrl: 'http://center.test',
     attachmentDir: join(root, 'attachments'),
   })
-  server = createServer(toNodeHandler(buildApp({ deps, router: createRouter(), version: 'test' })))
+  server = createServer(
+    toNodeHandler(buildApp({ deps, router: createRouter(), version: 'test' }), deps),
+  )
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
   const a = server.address()
   if (!a || typeof a === 'string') throw 0

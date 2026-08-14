@@ -59,7 +59,7 @@ export class BeeCodeAIServer {
       router: createRouter(dependencies.committedChanges),
       version: pkg.version,
     })
-    const httpServer = createServer(toNodeHandler(app))
+    const httpServer = createServer(toNodeHandler(app, dependencies))
     this.httpServer = httpServer
     this.closeWebSocket = attachStreamWebSocket(httpServer, dependencies).close
     const host = this.config.host ?? process.env.BEECODEAI_SERVER_HOST ?? '0.0.0.0'
