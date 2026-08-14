@@ -10,22 +10,36 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   const updatedTitle = `${runPrefix} task updated`
   const comment = `${runPrefix} comment`
   const updatedDescription = `${runPrefix} description`
+  type PageRpcResult = { status: number; body: unknown }
+  type PageRpcWaiter = {
+    resolve: (result: PageRpcResult) => void
+    reject: (error: unknown) => void
+  }
+  const pageRpcWaiters = new Map<string, PageRpcWaiter[]>()
+  await page.route(`${serverUrl}/api/**`, async (route) => {
+    const method = new URL(route.request().url()).pathname.slice('/api/'.length)
+    const waiter = pageRpcWaiters.get(method)?.shift()
+    if (!waiter) {
+      await route.continue()
+      return
+    }
+    try {
+      const fetchUpstream = route.fetch.bind(route)
+      const upstream = await fetchUpstream()
+      const text = await upstream.text()
+      await route.fulfill({ response: upstream, body: text })
+      waiter.resolve({ status: upstream.status(), body: JSON.parse(text) })
+    } catch (error) {
+      waiter.reject(error)
+      await route.abort()
+    }
+  })
   const waitForPageRpc = (method: string) =>
-    new Promise<{ response: import('@playwright/test').Response; body: unknown }>(
-      (resolve, reject) => {
-        const onResponse = async (response: import('@playwright/test').Response) => {
-          if (response.url() !== `${serverUrl}/api/${method}`) return
-          page.off('response', onResponse)
-          try {
-            await response.finished()
-            resolve({ response, body: JSON.parse(await response.text()) })
-          } catch (error) {
-            reject(error)
-          }
-        }
-        page.on('response', onResponse)
-      },
-    )
+    new Promise<PageRpcResult>((resolve, reject) => {
+      const waiters = pageRpcWaiters.get(method) ?? []
+      waiters.push({ resolve, reject })
+      pageRpcWaiters.set(method, waiters)
+    })
 
   await page.goto('/repos')
   await page.getByRole('button', { name: '创建代码库' }).click()
@@ -72,7 +86,7 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   const repoPageGetPromise = waitForPageRpc('repo/get')
   await page.goto(`/repos/${repoId}`)
   const repoPageGet = await repoPageGetPromise
-  expect(repoPageGet.response.status()).toBe(200)
+  expect(repoPageGet.status).toBe(200)
   expect(repoPageGet.body).toMatchObject({
     id: repoId,
     localPath: updatedLocalPath,
@@ -101,7 +115,7 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   await expect(page).toHaveURL(/\/home\/tasks\/[^/]+$/)
   const task = { id: page.url().split('/').pop()! }
   const taskCreatePageGet = await taskCreatePageGetPromise
-  expect(taskCreatePageGet.response.status()).toBe(200)
+  expect(taskCreatePageGet.status).toBe(200)
   expect(taskCreatePageGet.body).toMatchObject({ id: task.id, title: taskTitle })
 
   const taskList = await request.post(`${serverUrl}/api/task/list`, { data: { repoId } })
@@ -127,7 +141,7 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   })
   await expect(page).toHaveURL(new RegExp(`/home/tasks/${task.id}$`))
   const taskPageGet = await taskPageGetPromise
-  expect(taskPageGet.response.status()).toBe(200)
+  expect(taskPageGet.status).toBe(200)
   expect(taskPageGet.body).toMatchObject({
     id: task.id,
     title: updatedTitle,
@@ -159,11 +173,11 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   await page.reload()
   const firstCommentPageList = await firstCommentPageListPromise
   const firstCommentTaskGet = await firstCommentTaskGetPromise
-  expect(firstCommentPageList.response.status()).toBe(200)
+  expect(firstCommentPageList.status).toBe(200)
   expect(firstCommentPageList.body.items).toEqual(
     expect.arrayContaining([expect.objectContaining({ taskId: task.id, content: comment })]),
   )
-  expect(firstCommentTaskGet.response.status()).toBe(200)
+  expect(firstCommentTaskGet.status).toBe(200)
   expect(firstCommentTaskGet.body).toMatchObject({ id: task.id, title: updatedTitle })
   await expect(page.getByText(comment, { exact: true })).toBeVisible()
 
@@ -186,13 +200,13 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   await page.reload()
   const workflowPageGet = await workflowPageGetPromise
   const workflowPageComments = await workflowPageCommentsPromise
-  expect(workflowPageGet.response.status()).toBe(200)
+  expect(workflowPageGet.status).toBe(200)
   expect(workflowPageGet.body).toMatchObject({
     id: task.id,
     status: 'closed',
     workflowStage: 'done',
   })
-  expect(workflowPageComments.response.status()).toBe(200)
+  expect(workflowPageComments.status).toBe(200)
   expect(workflowPageComments.body.items).toEqual(
     expect.arrayContaining([
       expect.objectContaining({ taskId: task.id, content: `${runPrefix} completed` }),
@@ -226,11 +240,11 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   await page.reload()
   const commentPageList = await commentPageListPromise
   const taskCommentPageGet = await taskCommentPageGetPromise
-  expect(commentPageList.response.status()).toBe(200)
+  expect(commentPageList.status).toBe(200)
   expect(commentPageList.body.items).toEqual(
     expect.arrayContaining([expect.objectContaining({ taskId: task.id, content: comment })]),
   )
-  expect(taskCommentPageGet.response.status()).toBe(200)
+  expect(taskCommentPageGet.status).toBe(200)
   expect(taskCommentPageGet.body).toMatchObject({ id: task.id, title: updatedTitle })
   await expect(page.getByText(updatedTitle, { exact: true })).toBeVisible()
   await expect(page.getByText(comment, { exact: true })).toBeVisible()
@@ -261,7 +275,7 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   const collectionPageGetPromise = waitForPageRpc('collection/get')
   await page.reload()
   const collectionPageGet = await collectionPageGetPromise
-  expect(collectionPageGet.response.status()).toBe(200)
+  expect(collectionPageGet.status).toBe(200)
   expect(collectionPageGet.body).toMatchObject({
     id: collection.id,
     name: `${runPrefix} collection updated`,
@@ -278,7 +292,7 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   const collectionPageListPromise = waitForPageRpc('collection/list')
   await page.goto('/collections')
   const collectionPageList = await collectionPageListPromise
-  expect(collectionPageList.response.status()).toBe(200)
+  expect(collectionPageList.status).toBe(200)
   expect(collectionPageList.body.items).toEqual(
     expect.arrayContaining([
       expect.objectContaining({ id: collection.id, name: `${runPrefix} collection updated` }),
@@ -294,7 +308,7 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   })
   expect(collectionDeleteResponse.request().postDataJSON()).toEqual({ id: collection.id })
   const afterCollectionDelete = await deletedCollectionPageListPromise
-  expect(afterCollectionDelete.response.status()).toBe(200)
+  expect(afterCollectionDelete.status).toBe(200)
   expect(afterCollectionDelete.body.items).not.toEqual(
     expect.arrayContaining([expect.objectContaining({ id: collection.id })]),
   )
@@ -307,7 +321,7 @@ test('Repo, Task, Comment, Workflow and Collection read after write on the real 
   })
   expect(repoDeleteResponse.request().postDataJSON()).toEqual({ id: repoId })
   const finalRepos = await deletedRepoPageListPromise
-  expect(finalRepos.response.status()).toBe(200)
+  expect(finalRepos.status).toBe(200)
   expect(finalRepos.body.items).not.toEqual(
     expect.arrayContaining([expect.objectContaining({ id: repoId })]),
   )
