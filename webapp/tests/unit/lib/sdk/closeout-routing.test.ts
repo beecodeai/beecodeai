@@ -12,7 +12,7 @@ describe('multi-Computer transient routing contracts', () => {
     await session.getContextUsage({ sessionId: 's-1', computerId: 'c-1' })
     expect(post.mock.calls).toEqual([
       ['session/gitStatus', { sessionId: 's-1', computerId: 'c-1' }],
-      ['session/getContextUsage', { sessionId: 's-1', computerId: 'c-1' }],
+      ['session/contextUsage', { sessionId: 's-1', computerId: 'c-1' }],
     ])
   })
 

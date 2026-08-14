@@ -255,7 +255,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
       request: {
         method: 'POST',
         path: '/api/pullRequest/view',
-        body: { url: 'https://github.com/acme/repo/pull/1' },
+        body: { taskId: 'task-route-test', url: 'https://github.com/acme/repo/pull/1' },
       },
     },
     {
@@ -495,9 +495,6 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
         body: {
           taskId: 'task-route-test',
           url: 'https://github.com/acme/repo/pull/1',
-          authorId: 'agent-route-test',
-          authorType: 'agent',
-          authorTaskId: 'task-route-test',
         },
       },
     },
@@ -628,7 +625,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
       args: ['task', 'auto-follow-up', '--id', 'task-a', '--disable'],
       request: {
         method: 'POST',
-        path: '/api/task/updateAutoFollowUp',
+        path: '/api/task/setAutoFollowUp',
         body: {
           id: 'task-a',
           enabled: false,
@@ -855,7 +852,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     const request = {
       method: 'POST',
       path: '/api/pullRequest/view',
-      body: { url: 'https://github.com/acme/repo/pull/1' },
+      body: { taskId: 'task-route-test', url: 'https://github.com/acme/repo/pull/1' },
     }
     const server = await startStrictEndpoint([request], 500)
     const daemon = await startStrictEndpoint([])

@@ -287,7 +287,7 @@ export function registerTaskCommands(program: Command): void {
     .requiredOption('--disable', '关闭自动跟进')
     .action(
       withErrorHandling(async (opts: { id: string; disable: boolean }) => {
-        const result = await serverApiCall('task/updateAutoFollowUp', {
+        const result = await serverApiCall('task/setAutoFollowUp', {
           id: opts.id,
           enabled: false,
           ...author(),

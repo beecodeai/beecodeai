@@ -10,6 +10,7 @@
     "test:acceptance:local:concurrent": "node --test scripts/local-acceptance.concurrent.test.mjs",
     "acceptance:webapp-e2e": "node webapp/tests/e2e/run-real-environment-e2e.mjs",
     "acceptance:p2": "node scripts/p2-functional-acceptance.mjs",
-    "test:acceptance:p2": "node --test scripts/p2-functional-acceptance.test.mjs"
+    "test:acceptance:p2": "node --test scripts/p2-functional-acceptance.test.mjs",
+    "test:acceptance:st7": "node --test scripts/st7-acceptance.test.mjs"
   }
 }

@@ -530,7 +530,7 @@ const server = http
       return send(res, 503, { code: 'OutcomeUnknown', message: 'unknown' })
     if (
       taskSession &&
-      (req.url === '/api/session/gitStatus' || req.url === '/api/session/getContextUsage')
+      (req.url === '/api/session/gitStatus' || req.url === '/api/session/contextUsage')
     )
       return send(
         res,
