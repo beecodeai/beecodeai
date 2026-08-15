@@ -512,7 +512,7 @@ function rpcContractFor(id, args, identity, envRootForContract) {
       const body = { taskId: cliOption(args, '--id') }
       const afterId = cliOption(args, '--after-id')
       if (afterId !== undefined) body.afterEventId = Number.parseInt(afterId, 10)
-      return { endpoint: 'server', path: '/api/task/getEvents', sessionContext: true, body, responseShape: { items: [{ id: '$integer', taskId: body.taskId, authorType: '$string', content: '$string' }] } }
+      return { endpoint: 'server', path: '/api/task/getEvents', sessionContext: true, body, responseShape: { items: [{ id: '$integer', taskId: body.taskId, type: '$string', authorType: '$string' }] } }
     }
     case 'cli:session.ts:session-list': {
       const body = { taskId: cliOption(args, '--task-id') ?? identity.taskId }
