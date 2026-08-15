@@ -227,7 +227,7 @@ export type {
 
 export type { ConnectionStatus } from './session-options'
 
-// ─── REST API Types ──────────────────────────────────────────────────
+// ─── Server RPC API Types ────────────────────────────────────────────
 
 export type {
   AgentResponse,
@@ -236,16 +236,16 @@ export type {
   GitChange,
   GitStatusResult,
   UpdateAgentParams,
-} from './agents-rest'
+} from './agents-api'
 export type {
   CollectionResponse,
   CreateCollectionParams,
   UpdateCollectionParams,
-} from './collections-rest'
+} from './collections-api'
 export type {
   CommentResponse,
   CreateCommentParams,
-} from './comments-rest'
+} from './comments-api'
 export type {
   AgentMemoryMaintainer,
   AgentMemoryMutationState,
@@ -253,26 +253,20 @@ export type {
   AgentMemoryState,
   AgentMemoryStatus,
   AgentMemoryView,
-} from './memories-rest'
+} from './memories-api'
 export type {
   CreateRepoParams,
   RepoListResponse,
   RepoResponse,
   UpdateRepoParams,
-} from './repos-rest'
+} from './repos-api'
 export type {
   RuntimeListModelsResponse,
   RuntimeModelInfo,
-} from './runtime-rest'
-export type {
-  CreateStageParams,
-  DeleteStageParams,
-  StageResponse,
-  UpdateStageParams,
-} from './stage-rest'
+} from './runtime-api'
 export type { StatusResponse } from './status'
 export type {
   CreateTaskParams,
   TaskResponse,
   UpdateTaskParams,
-} from './tasks-rest'
+} from './tasks-api'

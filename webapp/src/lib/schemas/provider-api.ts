@@ -1,5 +1,5 @@
 /**
- * Model Provider 类型 — Server REST API 的 Provider 响应
+ * Model Provider 类型 — Server RPC API 的 Provider 响应
  */
 
 export interface ProviderResponse {

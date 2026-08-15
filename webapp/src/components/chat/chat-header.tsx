@@ -10,7 +10,7 @@
  */
 import { ArrowLeft, Clock, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui'
-import { type GitStatusResult, getGitBranchLabel } from '@/lib/schemas/agents-rest'
+import { type GitStatusResult, getGitBranchLabel } from '@/lib/schemas/agents-api'
 import type { AgentConfig } from '@/services/agent-store'
 import { ContextRingIndicator } from './context-ring-indicator'
 

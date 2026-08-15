@@ -59,6 +59,28 @@ async function createRepoAndTask(repoId = 'repo', title = 'Task') {
   return task.body
 }
 
+describe('session/get RPC contract', () => {
+  it('accepts sessionId and rejects the legacy id field', async () => {
+    const computerId = (await rpc('computer/create', { displayName: 'Contract computer' })).body
+      .computerId as string
+    await rpc('agent/create', { id: 'contract-agent', computerId, runtimeType: 'claude' })
+    const task = await createRepoAndTask('contract-repo', 'Contract task')
+    db.sqlite
+      .prepare(
+        "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('session-contract',?,?,?,'active',1,1)",
+      )
+      .run(task.id, 'contract-agent', computerId)
+
+    const found = await rpc('session/get', { sessionId: 'session-contract' })
+    expect(found.response.status).toBe(200)
+    expect(found.body).toMatchObject({ id: 'session-contract', desiredState: 'active' })
+
+    const legacy = await rpc('session/get', { id: 'session-contract' })
+    expect(legacy.response.status).toBe(400)
+    expect(legacy.body.code).toBe('InvalidParams')
+  })
+})
+
 describe('legacy permissive inbound schemas', () => {
   it('strips unknown top-level fields while preserving legacy strict list schemas', async () => {
     const created = await rpc('repo/create', {
@@ -119,9 +141,9 @@ describe('legacy permissive inbound schemas', () => {
     expect(
       (await rpc('comment/list', { taskId: task.id, extensionField: true })).response.status,
     ).toBe(200)
-    expect((await rpc('session/get', { id: 'missing', extensionField: true })).body.code).toBe(
-      'SessionNotFound',
-    )
+    expect(
+      (await rpc('session/get', { sessionId: 'missing', extensionField: true })).body.code,
+    ).toBe('SessionNotFound')
   })
 
   it('strips unknown fields inside task update-agent changes', async () => {

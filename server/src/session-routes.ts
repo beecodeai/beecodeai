@@ -28,9 +28,9 @@ const list: RpcHandler = async (ctx, raw) => {
   }
 }
 const get: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: z.string() }), raw),
-    r = getRow(sql(ctx), 'sessions', p.id)
-  if (!r) throw new RpcError('SessionNotFound', 'Session not found', { sessionId: p.id })
+  const p = parse(z.object({ sessionId: z.string() }), raw),
+    r = getRow(sql(ctx), 'sessions', p.sessionId)
+  if (!r) throw new RpcError('SessionNotFound', 'Session not found', { sessionId: p.sessionId })
   return r
 }
 const end =

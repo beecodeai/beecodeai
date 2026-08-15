@@ -527,7 +527,7 @@ function rpcContractFor(id, args, identity, envRootForContract) {
     }
     case 'cli:session.ts:session-get': {
       const idValue = cliOption(args, '--id')
-      return { endpoint: 'server', path: '/api/session/get', sessionContext: true, body: { id: idValue }, responseShape: { id: idValue, taskId: '$string', agentId: '$string', desiredState: '$string', lastStatus: '$string' } }
+      return { endpoint: 'server', path: '/api/session/get', sessionContext: true, body: { sessionId: idValue }, responseShape: { id: idValue, taskId: '$string', agentId: '$string', desiredState: '$string', lastStatus: '$string' } }
     }
     case 'cli:session.ts:session-close':
     case 'cli:session.ts:session-abandon': {
@@ -1380,13 +1380,13 @@ async function runCliMatrixWithRecorders(
     content: 'ST7_INTERRUPT：现在使用 Bash 执行 sleep 60。',
   })
   await waitFor('managed Session running before interrupt', async () => {
-    const current = (await env.rpc('session/get', { id: managed.session.id })).body
+    const current = (await env.rpc('session/get', { sessionId: managed.session.id })).body
     if (current.lastStatus !== 'turn_running') throw new Error(`lastStatus=${current.lastStatus}`)
     return current
   })
   await run('cli:session.ts:session-interrupt', ['session', 'interrupt', '--id', managed.session.id])
   await waitFor('managed Session idle after interrupt', async () => {
-    const current = (await env.rpc('session/get', { id: managed.session.id })).body
+    const current = (await env.rpc('session/get', { sessionId: managed.session.id })).body
     if (current.lastStatus === 'turn_running') throw new Error('turn still running')
     return current
   })
@@ -1609,7 +1609,7 @@ async function runCliMatrixWithRecorders(
 
   await run('cli:session.ts:session-close', ['session', 'close', '--id', managed.session.id])
   await waitFor('managed Session ended before cleanup', async () => {
-    const current = (await env.rpc('session/get', { id: managed.session.id })).body
+    const current = (await env.rpc('session/get', { sessionId: managed.session.id })).body
     if (current.desiredState !== 'ended' || current.lastStatus !== 'ended') {
       throw new Error(`desiredState=${current.desiredState} lastStatus=${current.lastStatus}`)
     }

@@ -5,7 +5,7 @@
  * 通过 SDK client.repo.* 读写，启动时调用 fetchRepos() 同步。
  */
 import { create } from 'zustand'
-import type { RepoListResponse, RepoResponse, RepoType } from '@/lib/schemas/repos-rest.js'
+import type { RepoListResponse, RepoResponse, RepoType } from '@/lib/schemas/repos-api.js'
 import { getClient } from '@/services/agent-client.js'
 
 // ---------------------------------------------------------------------------

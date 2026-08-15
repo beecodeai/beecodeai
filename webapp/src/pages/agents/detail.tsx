@@ -11,7 +11,7 @@ import { type PickerItem, PickerModal } from '@/components/picker-modal'
 
 import { Button, FormField, Input, Textarea } from '@/components/ui'
 import { getRuntimeLabel } from '@/lib/runtime-labels'
-import type { RuntimeListModelsResponse } from '@/lib/schemas/runtime-rest'
+import type { RuntimeListModelsResponse } from '@/lib/schemas/runtime-api'
 import type { SelfTestResult } from '@/lib/sdk/index.js'
 import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'

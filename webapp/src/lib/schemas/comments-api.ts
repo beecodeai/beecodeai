@@ -1,5 +1,5 @@
 /**
- * Comment 类型 — 任务驱动 APP 的 Comment REST API
+ * Comment 类型 — 任务驱动 APP 的 Comment RPC API
  */
 
 export interface CommentResponse {

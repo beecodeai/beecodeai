@@ -9,7 +9,7 @@ import type {
   DeleteProviderParams,
   ProviderResponse,
   UpdateProviderParams,
-} from '../../schemas/provider-rest.js'
+} from '../../schemas/provider-api.js'
 
 export interface ProviderSelfTestResult {
   protocol: 'anthropic' | 'openai'

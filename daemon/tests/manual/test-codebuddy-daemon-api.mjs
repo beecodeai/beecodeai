@@ -100,7 +100,7 @@ async function waitForInterrupt(events, fromIndex) {
 async function waitForTurnRunning(sessionId) {
   for (let i = 0; i < 45; i++) {
     await sleep(1000)
-    const session = await api('session/get', { id: sessionId })
+    const session = await api('session/get', { sessionId })
     if (session.status === 'turn-running') return
   }
   fail('interrupt 前未观察到 turn-running')

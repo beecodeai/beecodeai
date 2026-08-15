@@ -5,7 +5,7 @@
  * 通过 SDK client.modelProvider.* 读写，启动时调用 fetchProviders() 同步。
  */
 import { create } from 'zustand'
-import type { ProviderResponse } from '@/lib/schemas/provider-rest.js'
+import type { ProviderResponse } from '@/lib/schemas/provider-api.js'
 import { getClient } from '@/services/agent-client.js'
 
 // ---------------------------------------------------------------------------

@@ -16,7 +16,7 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from '@/components/ui/drawer'
-import type { RuntimeListModelsResponse } from '@/lib/schemas/runtime-rest'
+import type { RuntimeListModelsResponse } from '@/lib/schemas/runtime-api'
 import { cn } from '@/lib/utils'
 import { getProviderModel } from '@/services/provider-manager'
 import type { ProviderConfig } from '@/services/provider-store'

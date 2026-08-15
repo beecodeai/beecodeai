@@ -1,4 +1,4 @@
-import type { Computer } from '@/lib/schemas/computers-rest'
+import type { Computer } from '@/lib/schemas/computers-api'
 import type { SessionDesiredReason } from '@/lib/schemas/sessions'
 import type { ComputerReachability } from '@/services/session-lifecycle'
 

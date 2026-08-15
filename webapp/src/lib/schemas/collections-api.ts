@@ -1,7 +1,6 @@
 /**
- * Collection 类型 — 清单 REST API
- *
- * Server API 返回 snake_case，前端使用 camelCase。
+ * Collection 类型 — 清单 RPC API
+
  */
 
 /** Server API 返回格式 */

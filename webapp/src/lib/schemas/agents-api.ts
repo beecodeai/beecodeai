@@ -1,5 +1,5 @@
 /**
- * Agent 类型 — Server REST API 的 Agent 响应
+ * Agent 类型 — Server RPC API 的 Agent 响应
  */
 
 export interface AgentResponse {

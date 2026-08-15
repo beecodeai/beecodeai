@@ -3,7 +3,7 @@
  *
  * 从 task-store.ts 拆分，保持主文件低于 300 行。
  */
-import type { CreateCommentParams } from '@/lib/schemas/comments-rest.js'
+import type { CreateCommentParams } from '@/lib/schemas/comments-api.js'
 import type {
   CommentEvent,
   TaskConfig,

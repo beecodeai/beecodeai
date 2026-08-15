@@ -5,7 +5,7 @@
  * 通过 SDK client.agent.* 读写，启动时调用 fetchAgents() 同步。
  */
 import { create } from 'zustand'
-import type { AgentResponse } from '@/lib/schemas/agents-rest.js'
+import type { AgentResponse } from '@/lib/schemas/agents-api.js'
 import { SdkError } from '@/lib/sdk/errors.js'
 import { getClient } from '@/services/agent-client.js'
 import { getProviderModel } from '@/services/provider-manager.js'

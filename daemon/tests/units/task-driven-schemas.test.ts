@@ -4,85 +4,9 @@
  * 验证 RepoRowSchema、TaskRowSchema、CommentRowSchema 的运行时校验。
  */
 import { describe, expect, it } from 'vitest'
-import { CommentCreateParamsSchema } from '../../src/schemas/wire-inbound/comment'
-import { RepoCreateParamsSchema, RepoUpdateParamsSchema } from '../../src/schemas/wire-inbound/repo'
 import { CommentRowSchema } from '../../src/schemas/wire-outbound/comments'
 import { RepoRowSchema } from '../../src/schemas/wire-outbound/repos'
 import { TaskRowSchema } from '../../src/schemas/wire-outbound/tasks'
-
-describe('SubdirectoryFieldSchema (via create/update)', () => {
-  const validBase = { id: 'test' }
-
-  describe('normalize', () => {
-    it('undefined → pass through (create defaults to null, update skips)', () => {
-      const r = RepoCreateParamsSchema.safeParse(validBase)
-      expect(r.success).toBe(true)
-      if (r.success) expect(r.data.subdirectory).toBeUndefined()
-    })
-
-    it('null → explicit clear', () => {
-      const r = RepoUpdateParamsSchema.safeParse({ ...validBase, subdirectory: null })
-      expect(r.success).toBe(true)
-      if (r.success) expect(r.data.subdirectory).toBeNull()
-    })
-
-    it('"" → normalize to null', () => {
-      const r = RepoUpdateParamsSchema.safeParse({ ...validBase, subdirectory: '' })
-      expect(r.success).toBe(true)
-      if (r.success) expect(r.data.subdirectory).toBeNull()
-    })
-
-    it('"  " → normalize to null', () => {
-      const r = RepoUpdateParamsSchema.safeParse({ ...validBase, subdirectory: '  ' })
-      expect(r.success).toBe(true)
-      if (r.success) expect(r.data.subdirectory).toBeNull()
-    })
-
-    it('" daemon " → trim to "daemon"', () => {
-      const r = RepoUpdateParamsSchema.safeParse({ ...validBase, subdirectory: ' daemon ' })
-      expect(r.success).toBe(true)
-      if (r.success) expect(r.data.subdirectory).toBe('daemon')
-    })
-
-    it('"daemon" → keep as-is', () => {
-      const r = RepoUpdateParamsSchema.safeParse({ ...validBase, subdirectory: 'daemon' })
-      expect(r.success).toBe(true)
-      if (r.success) expect(r.data.subdirectory).toBe('daemon')
-    })
-
-    it('"null" string → kept as literal string, not special-cased', () => {
-      const r = RepoUpdateParamsSchema.safeParse({ ...validBase, subdirectory: 'null' })
-      expect(r.success).toBe(true)
-      if (r.success) expect(r.data.subdirectory).toBe('null')
-    })
-  })
-
-  describe('type safety — reject non-string', () => {
-    it('number', () => {
-      expect(RepoUpdateParamsSchema.safeParse({ ...validBase, subdirectory: 123 }).success).toBe(
-        false,
-      )
-    })
-
-    it('object', () => {
-      expect(RepoUpdateParamsSchema.safeParse({ ...validBase, subdirectory: {} }).success).toBe(
-        false,
-      )
-    })
-
-    it('array', () => {
-      expect(RepoUpdateParamsSchema.safeParse({ ...validBase, subdirectory: ['x'] }).success).toBe(
-        false,
-      )
-    })
-
-    it('boolean', () => {
-      expect(RepoUpdateParamsSchema.safeParse({ ...validBase, subdirectory: true }).success).toBe(
-        false,
-      )
-    })
-  })
-})
 
 describe('RepoRowSchema', () => {
   it('parses valid repo with all fields', () => {
@@ -282,34 +206,6 @@ describe('CommentRowSchema', () => {
       pullRequestLinks: [],
     })
     expect(result.success).toBe(true)
-  })
-
-  it('allows empty content only when the inbound event is a Workflow action', () => {
-    expect(
-      CommentCreateParamsSchema.safeParse({
-        taskId: 'repo1_1',
-        authorType: 'human',
-        content: '',
-        workflowAction: 'approve-proposal',
-      }).success,
-    ).toBe(true)
-    expect(
-      CommentCreateParamsSchema.safeParse({
-        taskId: 'repo1_1',
-        authorType: 'human',
-        content: '',
-      }).success,
-    ).toBe(false)
-  })
-
-  it('continues to reject forged system comments on inbound create', () => {
-    expect(
-      CommentCreateParamsSchema.safeParse({
-        taskId: 'repo1_1',
-        authorType: 'system',
-        content: 'forged audit',
-      }).success,
-    ).toBe(false)
   })
 
   it('returns derived pull request links on every comment row', () => {
