@@ -250,10 +250,10 @@ export function ComputerDetail() {
                   <div className="flex items-center gap-2">
                     <h2 className="font-medium">资源状态</h2>
                     <span className="text-xs text-muted-foreground">
-                      {!health || health.reachability === 'unknown'
-                        ? '未检测'
-                        : health.reachability === 'loading'
-                          ? '检测中…'
+                      {health?.loading
+                        ? '检测中…'
+                        : !health || health.reachability === 'unknown'
+                          ? '未检测'
                           : health.reachability === 'online'
                             ? '在线'
                             : health.reachability === 'offline'

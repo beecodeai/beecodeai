@@ -176,7 +176,7 @@ export const useComputerStore = create<ComputerState>()((set) => ({
               error: null,
               fetchedAt: null,
             }),
-            reachability: 'loading',
+            reachability: state.healthByComputerId[computerId]?.reachability ?? 'unknown',
             loading: true,
             error: null,
           },
@@ -190,7 +190,6 @@ export const useComputerStore = create<ComputerState>()((set) => ({
             ...state.healthByComputerId,
             [computerId]: {
               ...state.healthByComputerId[computerId],
-              reachability: 'error',
               error: '未连接 Server',
               loading: false,
             },

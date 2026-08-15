@@ -41,6 +41,7 @@ const resource = {
   heavyWorkloads: [],
 }
 
+let clientAvailable = true
 const api = {
   list: vi.fn(),
   get: vi.fn(),
@@ -54,7 +55,7 @@ vi.mock('@/lib/sdk', () => ({
   isSdkError: (error: unknown) => error instanceof Error && 'code' in error,
 }))
 vi.mock('@/services/agent-client', () => ({
-  getClient: () => ({ computer: api }),
+  getClient: () => (clientAvailable ? { computer: api } : null),
 }))
 
 import { useComputerStore } from '@/services/computer-store'
@@ -62,6 +63,7 @@ import { useComputerStore } from '@/services/computer-store'
 describe('Computer store', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    clientAvailable = true
     useComputerStore.getState().reset()
   })
 
@@ -69,6 +71,18 @@ describe('Computer store', () => {
     api.list.mockResolvedValue([computer])
     await useComputerStore.getState().fetchComputers()
     expect(useComputerStore.getState().computers).toEqual([computer])
+  })
+
+  it('does not turn a missing Server connection into a Computer reachability error', async () => {
+    clientAvailable = false
+
+    await useComputerStore.getState().refreshComputerHealth('computer-1')
+
+    expect(useComputerStore.getState().healthByComputerId['computer-1']).toMatchObject({
+      reachability: 'unknown',
+      error: '未连接 Server',
+      loading: false,
+    })
   })
 
   it('stores a successful resource snapshot as online without a status request', async () => {

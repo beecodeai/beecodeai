@@ -10,8 +10,8 @@ import { type ComputerHealthEntry, useComputerStore } from '@/services/computer-
 import { formatAgo } from './resource-format'
 
 function reachabilityText(entry: ComputerHealthEntry | undefined): string {
-  if (!entry || entry.reachability === 'unknown' || entry.reachability === 'loading')
-    return '检测中…'
+  if (entry?.loading) return '检测中…'
+  if (!entry || entry.reachability === 'unknown') return '未检测'
   if (entry.reachability === 'online') return '在线'
   if (entry.reachability === 'offline') return '离线'
   return '状态异常'
