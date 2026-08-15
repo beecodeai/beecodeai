@@ -294,7 +294,7 @@ export async function runGovernanceScenario(env, { acceptedEnvironment, githubRe
     await cleanupMainPullRequest(githubRepo, mainFixture)
   }
 
-  const done = await humanWorkflow(env, '验收通过', 'done')
+  const done = await humanWorkflow(env, '验收完成', 'done')
   assert.equal(done.privilegedMode, false)
 
   const events = (await env.rpc('task/getEvents', { taskId: task.id })).body.items
