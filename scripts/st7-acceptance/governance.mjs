@@ -99,13 +99,19 @@ async function openTask(env, taskId, title) {
 }
 
 async function openAgentSheet(page) {
-  await page.locator('button').filter({ hasText: /^智能体$/ }).click()
-  await page.getByRole('heading', { name: '@智能体' }).waitFor()
+  const heading = page.getByRole('heading', { name: '@智能体' })
+  if (!(await heading.isVisible())) {
+    await page.locator('button').filter({ hasText: /^智能体$/ }).click()
+  }
+  await heading.waitFor()
 }
 
 async function clickAgentAction(page, label) {
   await openAgentSheet(page)
   await page.getByRole('button', { name: label }).click()
+}
+
+async function closeAgentSheet(page) {
   await page.keyboard.press('Escape')
   await page.getByRole('heading', { name: '@智能体' }).waitFor({ state: 'hidden' })
 }
@@ -208,6 +214,7 @@ export async function runGovernanceScenario(env, { acceptedEnvironment, githubRe
   ])
   assert.equal(pausedComment.payload.taskId, task.id)
   await clickAgentAction(env.page, `恢复 ${reviewerId}`)
+  await closeAgentSheet(env.page)
   const resumedReviewerSession = await activeSession(env, task.id, reviewerId)
   const resumedReviewerContext = env.encodeSessionContext({
     sessionId: resumedReviewerSession.id,
