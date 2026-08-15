@@ -48,7 +48,6 @@ describe('copied daemon schema reset', () => {
     expect(inspectCanonicalSchema(db).tables).toEqual([
       '__server_migrations',
       'agentMemories',
-      'agentSelfTestLocks',
       'agents',
       'attachments',
       'collections',
@@ -62,6 +61,33 @@ describe('copied daemon schema reset', () => {
       'taskEvents',
       'tasks',
     ])
+    db.close()
+  })
+
+  it('drops the retired Agent self-test lock from an existing canonical database without changing business data', () => {
+    const root = mkdtempSync(join(tmpdir(), 'canonical-server-schema-'))
+    cleanup.push(root)
+    const db = new Database(join(root, 'existing.db'))
+    db.exec(`
+      CREATE TABLE __server_migrations (id TEXT PRIMARY KEY, applied_at INTEGER NOT NULL);
+      INSERT INTO __server_migrations VALUES('0000_server_canonical',1);
+      CREATE TABLE agents (id TEXT PRIMARY KEY);
+      INSERT INTO agents VALUES('agent-sentinel');
+      CREATE TABLE agentSelfTestLocks (agentId TEXT PRIMARY KEY REFERENCES agents(id), taskId TEXT NOT NULL, createdAt INTEGER NOT NULL);
+      INSERT INTO agentSelfTestLocks VALUES('agent-sentinel','task-sentinel',1);
+    `)
+
+    migrateServerDatabase(db)
+
+    expect(inspectCanonicalSchema(db).tables).not.toContain('agentSelfTestLocks')
+    expect(db.prepare("SELECT id FROM agents WHERE id='agent-sentinel'").get()).toEqual({
+      id: 'agent-sentinel',
+    })
+    expect(
+      db
+        .prepare("SELECT 1 FROM __server_migrations WHERE id='0001_remove_agent_self_test_locks'")
+        .get(),
+    ).toBeDefined()
     db.close()
   })
 
