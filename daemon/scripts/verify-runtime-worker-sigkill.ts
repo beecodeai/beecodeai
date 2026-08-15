@@ -14,9 +14,9 @@
  *      - SIGKILL → supervisor.handleUnexpectedExit → registry.failWorkerSession
  *      - 断言：commit durability（新 reader 可读）、cgroup/port/lease 全清理
  *
- *   3. closing 阶段 SIGKILL — /close 进行中杀 Worker 根进程
- *      - Worker 正在处理 /close（关闭 Runtime session、写 terminal、释放 lease）
- *      - SIGKILL → /close HTTP 失败 → supervisor.shutdown → cleanupScope
+ *   3. closing 阶段 SIGKILL — /api/worker/close 进行中杀 Worker 根进程
+ *      - Worker 正在处理 /api/worker/close（关闭 Runtime session、写 terminal、释放 lease）
+ *      - SIGKILL → /api/worker/close HTTP 失败 → supervisor.shutdown → cleanupScope
  *      - 断言：commit durability、cgroup/port/lease 全清理
  *
  * 环境变量：
@@ -193,20 +193,20 @@ const callbackServer = createServer(async (request, response) => {
       port?: number
       committedThrough?: number
     }
-    if (request.url === '/api/runtimeWorker/attach') {
+    if (request.url === '/api/daemon/runtimeWorker/attach') {
       await runtimeWorkerRegistry.attach(body.sessionId, body.pid!)
-    } else if (request.url === '/api/runtimeWorker/bootstrap') {
+    } else if (request.url === '/api/daemon/runtimeWorker/bootstrap') {
       workerPorts.set(body.sessionId, body.port!)
       const config = await runtimeWorkerRegistry.bootstrap(body.sessionId, body.pid!, body.port!)
       response.writeHead(200, { 'content-type': 'application/json' })
       response.end(JSON.stringify(config))
       return
-    } else if (request.url === '/api/runtimeWorker/startupResult') {
+    } else if (request.url === '/api/daemon/runtimeWorker/startupResult') {
       runtimeWorkerRegistry.reportStartupResult(
         body.sessionId,
         body as Parameters<typeof runtimeWorkerRegistry.reportStartupResult>[1],
       )
-    } else if (request.url === '/api/runtimeWorker/messageCommitted') {
+    } else if (request.url === '/api/daemon/runtimeWorker/messageCommitted') {
       runtimeWorkerRegistry.reportCommitted(body.sessionId, body.committedThrough!)
       committedThrough.set(body.sessionId, body.committedThrough!)
     } else {
@@ -373,7 +373,7 @@ async function waitForSessionDead(id: string, timeoutMs: number): Promise<void> 
 
 async function isPortAlive(port: number): Promise<boolean> {
   try {
-    const res = await fetch(`http://127.0.0.1:${port}/input`, { method: 'POST' })
+    const res = await fetch(`http://127.0.0.1:${port}/api/worker/input`, { method: 'POST' })
     return res.status !== undefined
   } catch {
     return false
@@ -659,7 +659,7 @@ async function scenarioClosingSigkill(): Promise<void> {
     const port = workerPorts.get(sessionId)
     assert(port, 'worker port not reported')
 
-    // Send a long prompt so the Runtime stays mid-turn while /close is in flight.
+    // Send a long prompt so the Runtime stays mid-turn while /api/worker/close is in flight.
     // A short prompt may finish before SIGKILL can be injected.
     const promptResult = await worker.handle.prompt({
       text: 'Write a detailed essay about the history of computing. At least 300 words. Take your time and be thorough.',
@@ -676,22 +676,22 @@ async function scenarioClosingSigkill(): Promise<void> {
     const beforeReader = new SessionMessageReader(sessionId, messageStorePath)
     const maxSeqBefore = beforeReader.maxSeq()
     beforeReader.close()
-    assert(maxSeqBefore > 0, 'no messages committed before /close')
+    assert(maxSeqBefore > 0, 'no messages committed before /api/worker/close')
 
-    // 不 await close() — /close 并行进行。
+    // 不 await close() — /api/worker/close 并行进行。
     // worker.handle.close() 内部链路：close() → request() → supervisor.shutdown() →
-    // performShutdown() → await closeRequest() → await fetch('/close')。
+    // performShutdown() → await closeRequest() → await fetch('/api/worker/close')。
     // 整条链路到 fetch() 都是同步的，closePromise 返回时 HTTP 刚发出，Worker 还活着。
-    // 因此零 sleep 直接 SIGKILL，保证 Worker 在处理 /close（或刚收到 /close）时被杀。
+    // 因此零 sleep 直接 SIGKILL，保证 Worker 在处理 /api/worker/close（或刚收到 /api/worker/close）时被杀。
     const closePromise = worker.handle.close()
-    console.log('  /close dispatched (HTTP in flight), injecting SIGKILL immediately...')
+    console.log('  /api/worker/close dispatched (HTTP in flight), injecting SIGKILL immediately...')
 
     // 零 sleep — 立即找 PID 并 SIGKILL
     const workerPid = findWorkerPid(sessionId, cgroupPath)
     assert(workerPid, 'worker root PID not found before SIGKILL')
     // 确认进程还活着（process.kill with signal 0 = existence check）
     process.kill(workerPid, 0)
-    console.log(`  SIGKILL worker pid=${workerPid} (mid-/close)`)
+    console.log(`  SIGKILL worker pid=${workerPid} (mid-/api/worker/close)`)
     process.kill(workerPid, 'SIGKILL')
 
     // close 与 SIGKILL 竞态：HTTP response 可先于 kill 到达，也可能被 kill 中断；
@@ -703,10 +703,10 @@ async function scenarioClosingSigkill(): Promise<void> {
       ),
       sleep(30_000).then(() => 'timeout' as const),
     ])
-    assert(closeOutcome !== 'timeout', 'close() timed out after Worker SIGKILL during /close')
+    assert(closeOutcome !== 'timeout', 'close() timed out after Worker SIGKILL during /api/worker/close')
     console.log(`  ✓ close/SIGKILL race settled: ${closeOutcome}`)
 
-    // commit durability：新 readonly reader 读已提交消息（/close 中断不丢已 commit 数据）
+    // commit durability：新 readonly reader 读已提交消息（/api/worker/close 中断不丢已 commit 数据）
     const reader = new SessionMessageReader(sessionId, messageStorePath)
     const maxSeqAfter = reader.maxSeq()
     const normalizedTypes = reader.listNormalizedAfter(0).map((m) => m.contentType)
@@ -717,7 +717,7 @@ async function scenarioClosingSigkill(): Promise<void> {
     )
     assert(
       normalizedTypes.includes('user_prompt'),
-      'user_prompt not durable after mid-/close SIGKILL',
+      'user_prompt not durable after mid-/api/worker/close SIGKILL',
     )
     console.log(
       `  ✓ commit durability verified (maxSeq before=${maxSeqBefore} after=${maxSeqAfter})`,

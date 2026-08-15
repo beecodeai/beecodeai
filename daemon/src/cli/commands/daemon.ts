@@ -271,7 +271,7 @@ export function registerDaemonCommands(program: Command): void {
           statusData.port_error = '无法从 systemd service 解析监听端口'
         } else {
           statusData.port = port
-          const url = `http://localhost:${port}/api/status`
+          const url = `http://localhost:${port}/api/daemon/status`
           try {
             const response = await fetch(url, {
               signal: AbortSignal.timeout(3000),

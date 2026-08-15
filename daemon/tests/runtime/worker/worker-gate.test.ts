@@ -28,7 +28,7 @@ describe('managed Runtime Worker gate', () => {
 
     expect(events).toEqual(['attach', 'exec'])
     expect(fetchImpl).toHaveBeenCalledWith(
-      'http://127.0.0.1:9628/api/runtimeWorker/attach',
+      'http://127.0.0.1:9628/api/daemon/runtimeWorker/attach',
       expect.objectContaining({ method: 'POST' }),
     )
     expect(execve).toHaveBeenCalledWith(

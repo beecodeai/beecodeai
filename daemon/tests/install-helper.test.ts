@@ -67,7 +67,7 @@ describe('install helper', () => {
         res.end('{"ok":true,"computerId":"c1"}')
         return
       }
-      if (req.method === 'GET' && req.url === '/api/status') {
+      if (req.method === 'GET' && req.url === '/api/daemon/status') {
         statusCalls++
         res.end(
           JSON.stringify({

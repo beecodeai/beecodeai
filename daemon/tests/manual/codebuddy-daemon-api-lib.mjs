@@ -34,7 +34,9 @@ export function assertSafeDaemonStatus(status, env = process.env) {
   const daemonEnv = String(status?.env || '').toLowerCase()
 
   if (!daemonEnv) {
-    throw new Error('Daemon /api/status does not expose env; restart with updated dev daemon')
+    throw new Error(
+      'Daemon /api/daemon/status does not expose env; restart with updated dev daemon',
+    )
   }
   if (PROD_ENV_NAMES.has(daemonEnv)) {
     throw new Error(`Refusing to run against production daemon env ${daemonEnv}`)
@@ -146,8 +148,8 @@ export function createApiClient(daemonUrl) {
   }
 
   async function getStatus() {
-    const res = await fetch(`${daemonUrl}/api/status`)
-    if (!res.ok) throw new Error(`/api/status failed: ${res.status} ${await res.text()}`)
+    const res = await fetch(`${daemonUrl}/api/daemon/status`)
+    if (!res.ok) throw new Error(`/api/daemon/status failed: ${res.status} ${await res.text()}`)
     return res.json()
   }
 

@@ -72,18 +72,18 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
       sendJson(response, 409, { error: 'worker session not started' })
       return
     }
-    if (path === '/input') {
+    if (path === '/api/worker/input') {
       const input = WorkerInputSchema.parse(await readJson(request))
       sendJson(response, 200, await active.session.input(input))
       return
     }
-    if (path === '/interrupt') {
+    if (path === '/api/worker/interrupt') {
       EmptyWorkerControlSchema.parse(await readJson(request))
       await active.runtime.interrupt()
       sendJson(response, 200, null)
       return
     }
-    if (path === '/contextUsage') {
+    if (path === '/api/worker/contextUsage') {
       EmptyWorkerControlSchema.parse(await readJson(request))
       const usage = (await active.runtime.getContextUsage?.()) ?? {
         status: 'unavailable',
@@ -93,7 +93,7 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
       sendJson(response, 200, usage)
       return
     }
-    if (path === '/close') {
+    if (path === '/api/worker/close') {
       if (closeStarted) {
         sendJson(response, 409, { error: 'worker close already started' })
         return
@@ -143,7 +143,7 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
       let startupReported = false
       try {
         config = await postDaemon(
-          '/api/runtimeWorker/bootstrap',
+          '/api/daemon/runtimeWorker/bootstrap',
           {
             sessionId: options.sessionId,
             pid: process.pid,
@@ -168,7 +168,7 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
           writer.close()
           if (isResumeInvalidError(error)) {
             await postDaemon(
-              '/api/runtimeWorker/startupResult',
+              '/api/daemon/runtimeWorker/startupResult',
               {
                 status: 'resume-invalid',
                 sessionId: options.sessionId,
@@ -187,7 +187,7 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
         const notifier = new CommittedWatermarkNotifier({
           send: (committedThrough) =>
             postDaemon(
-              '/api/runtimeWorker/messageCommitted',
+              '/api/daemon/runtimeWorker/messageCommitted',
               { sessionId: options.sessionId, committedThrough },
               z.null(),
             ).then(() => undefined),
@@ -222,7 +222,7 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
           }
         })
         await postDaemon(
-          '/api/runtimeWorker/startupResult',
+          '/api/daemon/runtimeWorker/startupResult',
           {
             status: 'started',
             sessionId: options.sessionId,
@@ -246,7 +246,7 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
         if (config && !startupReported) {
           try {
             await postDaemon(
-              '/api/runtimeWorker/startupResult',
+              '/api/daemon/runtimeWorker/startupResult',
               {
                 status: 'failed',
                 sessionId: options.sessionId,

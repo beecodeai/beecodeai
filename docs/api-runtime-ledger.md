@@ -495,13 +495,13 @@
 <!-- api-ledger-row {"id":"daemon:runtime/runtimeInfo","status":"未验证","evidence":"none"} -->
 | `daemon:runtime/usage` | `daemon/runtime/usage` | 未验证 | none |
 <!-- api-ledger-row {"id":"daemon:runtime/usage","status":"未验证","evidence":"none"} -->
-| `daemon:runtimeWorker/attach` | `runtimeWorker/attach` | 未验证 | none |
+| `daemon:runtimeWorker/attach` | `daemon/runtimeWorker/attach` | 未验证 | none |
 <!-- api-ledger-row {"id":"daemon:runtimeWorker/attach","status":"未验证","evidence":"none"} -->
-| `daemon:runtimeWorker/bootstrap` | `runtimeWorker/bootstrap` | 未验证 | none |
+| `daemon:runtimeWorker/bootstrap` | `daemon/runtimeWorker/bootstrap` | 未验证 | none |
 <!-- api-ledger-row {"id":"daemon:runtimeWorker/bootstrap","status":"未验证","evidence":"none"} -->
-| `daemon:runtimeWorker/messageCommitted` | `runtimeWorker/messageCommitted` | 未验证 | none |
+| `daemon:runtimeWorker/messageCommitted` | `daemon/runtimeWorker/messageCommitted` | 未验证 | none |
 <!-- api-ledger-row {"id":"daemon:runtimeWorker/messageCommitted","status":"未验证","evidence":"none"} -->
-| `daemon:runtimeWorker/startupResult` | `runtimeWorker/startupResult` | 未验证 | none |
+| `daemon:runtimeWorker/startupResult` | `daemon/runtimeWorker/startupResult` | 未验证 | none |
 <!-- api-ledger-row {"id":"daemon:runtimeWorker/startupResult","status":"未验证","evidence":"none"} -->
 | `daemon:session/abandon` | `daemon/session/abandon` | 未验证 | none |
 <!-- api-ledger-row {"id":"daemon:session/abandon","status":"未验证","evidence":"none"} -->

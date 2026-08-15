@@ -40,11 +40,12 @@ test('two complete local acceptance environments run concurrently without sharin
     assert.notEqual(first.computerId, second.computerId)
 
     for (const environment of [first, second]) {
-      const daemonStatusUrl = `${environment.network.daemonUrl}/api/status`
+      const daemonStatusUrl = `${environment.network.daemonUrl}/api/daemon/status`
       const response = await fetch(daemonStatusUrl)
       assert.equal(response.status, 200)
       assert.equal(Number(new URL(response.url).port), environment.network.daemonPort)
       assertDaemonStatus(await response.json())
+      assert.equal((await fetch(`${environment.network.daemonUrl}/api/status`)).status, 404)
     }
   } finally {
     await Promise.all(environments.map((environment) => environment.cleanup()))

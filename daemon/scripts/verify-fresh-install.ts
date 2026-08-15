@@ -87,7 +87,7 @@ try {
 
   await waitFor(async () => {
     try {
-      const response = await fetch(`http://127.0.0.1:${daemonPort}/api/status`)
+      const response = await fetch(`http://127.0.0.1:${daemonPort}/api/daemon/status`)
       return response.ok
     } catch {
       return false

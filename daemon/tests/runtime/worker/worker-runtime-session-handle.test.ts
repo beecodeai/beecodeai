@@ -9,7 +9,9 @@ describe('WorkerRuntimeSessionHandle', () => {
     await expect(handle.prompt({ text: 'continue from the committed event' })).resolves.toEqual({
       disposition: 'steered-turn',
     })
-    expect(request).toHaveBeenCalledWith('/input', { text: 'continue from the committed event' })
+    expect(request).toHaveBeenCalledWith('/api/worker/input', {
+      text: 'continue from the committed event',
+    })
   })
 
   it('uses the dedicated worker control endpoints', async () => {
@@ -23,9 +25,9 @@ describe('WorkerRuntimeSessionHandle', () => {
     await handle.close()
 
     expect(request.mock.calls.map(([path]) => path)).toEqual([
-      '/interrupt',
-      '/contextUsage',
-      '/close',
+      '/api/worker/interrupt',
+      '/api/worker/contextUsage',
+      '/api/worker/close',
     ])
   })
 
@@ -57,6 +59,6 @@ describe('WorkerRuntimeSessionHandle', () => {
 
     await handle.close(context)
 
-    expect(request).toHaveBeenCalledWith('/close', context)
+    expect(request).toHaveBeenCalledWith('/api/worker/close', context)
   })
 })

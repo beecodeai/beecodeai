@@ -34,12 +34,12 @@ describe('managed Runtime Worker bootstrap process', () => {
         port?: number
       }
       callbacks.push({ path: request.url!, body })
-      if (request.url === '/api/runtimeWorker/attach') {
+      if (request.url === '/api/daemon/runtimeWorker/attach') {
         response.writeHead(200, { 'content-type': 'application/json' })
         response.end('null')
         return
       }
-      if (request.url === '/api/runtimeWorker/bootstrap') {
+      if (request.url === '/api/daemon/runtimeWorker/bootstrap') {
         bootstrapResponse = response
         resolveBootstrap(body.port!)
       }
@@ -89,11 +89,11 @@ describe('managed Runtime Worker bootstrap process', () => {
     const pid = child.pid!
     expect(callbacks).toEqual([
       {
-        path: '/api/runtimeWorker/attach',
+        path: '/api/daemon/runtimeWorker/attach',
         body: { sessionId: 'bootstrap-process-test', pid },
       },
       {
-        path: '/api/runtimeWorker/bootstrap',
+        path: '/api/daemon/runtimeWorker/bootstrap',
         body: { sessionId: 'bootstrap-process-test', pid, port },
       },
     ])
@@ -101,14 +101,18 @@ describe('managed Runtime Worker bootstrap process', () => {
     expect(commandLine).toContain(workerEntry)
     expect(commandLine).not.toContain(gateEntry)
 
-    const beforeConfig = await fetch(`http://127.0.0.1:${port}/input`, { method: 'POST' })
+    const beforeConfig = await fetch(`http://127.0.0.1:${port}/api/worker/input`, {
+      method: 'POST',
+    })
     expect(beforeConfig.status).toBe(409)
 
     child.kill('SIGKILL')
     await once(child, 'exit')
     bootstrapResponse?.destroy()
     await expect(readFile(`/proc/${pid}/stat`, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
-    await expect(fetch(`http://127.0.0.1:${port}/input`, { method: 'POST' })).rejects.toThrow()
+    await expect(
+      fetch(`http://127.0.0.1:${port}/api/worker/input`, { method: 'POST' }),
+    ).rejects.toThrow()
     await new Promise<void>((resolve, reject) =>
       daemon.close((error) => (error ? reject(error) : resolve())),
     )

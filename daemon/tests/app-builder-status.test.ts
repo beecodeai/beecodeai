@@ -3,7 +3,7 @@ import { buildApp } from '../src/app-builder'
 
 const originalEnv = { ...process.env }
 
-describe('GET /api/status', () => {
+describe('GET /api/daemon/status', () => {
   beforeEach(() => {
     process.env.BEECODEAI_ENV = 'dev'
     process.env.BEECODEAI_DB_PATH = 'data/codebuddy-e2e-status-test.db'
@@ -20,9 +20,11 @@ describe('GET /api/status', () => {
       pkg: { version: '0.1.0', dependencies: {} },
     } as never)
 
-    const res = await app.request('/api/status')
+    const res = await app.request('/api/daemon/status')
     const body = await res.json()
+    const oldRes = await app.request('/api/status')
 
+    expect(oldRes.status).toBe(404)
     expect(body).toMatchObject({
       status: 'ok',
       env: 'dev',

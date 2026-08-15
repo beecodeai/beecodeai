@@ -19,6 +19,10 @@ daemon/runtime/models
 daemon/runtime/resource
 daemon/runtime/runtimeInfo
 daemon/runtime/usage
+daemon/runtimeWorker/attach
+daemon/runtimeWorker/bootstrap
+daemon/runtimeWorker/messageCommitted
+daemon/runtimeWorker/startupResult
 daemon/session/abandon
 daemon/session/cleanup
 daemon/session/close
@@ -31,10 +35,6 @@ daemon/session/messages
 daemon/session/messagesStream
 daemon/session/status
 daemon/session/stop
-runtimeWorker/attach
-runtimeWorker/bootstrap
-runtimeWorker/messageCommitted
-runtimeWorker/startupResult
 `
   .trim()
   .split('\n')

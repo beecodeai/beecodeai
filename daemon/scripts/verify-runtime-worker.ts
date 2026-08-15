@@ -142,21 +142,21 @@ const callbackServer = createServer(async (request, response) => {
       port?: number
       committedThrough?: number
     }
-    if (request.url === '/api/runtimeWorker/attach') {
+    if (request.url === '/api/daemon/runtimeWorker/attach') {
       await runtimeWorkerRegistry.attach(body.sessionId, body.pid!)
-    } else if (request.url === '/api/runtimeWorker/bootstrap') {
+    } else if (request.url === '/api/daemon/runtimeWorker/bootstrap') {
       workerPort = body.port
       if (pauseBootstrapConfig) await bootstrapGate
       const config = await runtimeWorkerRegistry.bootstrap(body.sessionId, body.pid!, body.port!)
       response.writeHead(200, { 'content-type': 'application/json' })
       response.end(JSON.stringify(config))
       return
-    } else if (request.url === '/api/runtimeWorker/startupResult') {
+    } else if (request.url === '/api/daemon/runtimeWorker/startupResult') {
       runtimeWorkerRegistry.reportStartupResult(
         body.sessionId,
         body as Parameters<typeof runtimeWorkerRegistry.reportStartupResult>[1],
       )
-    } else if (request.url === '/api/runtimeWorker/messageCommitted') {
+    } else if (request.url === '/api/daemon/runtimeWorker/messageCommitted') {
       runtimeWorkerRegistry.reportCommitted(body.sessionId, body.committedThrough!)
     } else {
       response.writeHead(404)
@@ -678,7 +678,7 @@ try {
     let portClosed = true
     if (workerPort) {
       try {
-        await fetch(`http://127.0.0.1:${workerPort}/input`, { method: 'POST' })
+        await fetch(`http://127.0.0.1:${workerPort}/api/worker/input`, { method: 'POST' })
         portClosed = false
       } catch {
         portClosed = true
@@ -899,7 +899,7 @@ function readCommand(pid: number): string {
 function asyncPortClosed(port: number): () => Promise<boolean> {
   return async () => {
     try {
-      await fetch(`http://127.0.0.1:${port}/input`, { method: 'POST' })
+      await fetch(`http://127.0.0.1:${port}/api/worker/input`, { method: 'POST' })
       return false
     } catch {
       return true

@@ -11,7 +11,7 @@ describe('WorkerHttpClient', () => {
     )
     const client = new WorkerHttpClient('http://127.0.0.1:12345', { fetchImpl })
 
-    await expect(client.request('/input', { text: 'hello' })).rejects.toThrow(
+    await expect(client.request('/api/worker/input', { text: 'hello' })).rejects.toThrow(
       /invalid worker response/i,
     )
   })
@@ -21,7 +21,7 @@ describe('WorkerHttpClient', () => {
       fetchImpl: vi.fn().mockResolvedValue(new Response('worker died', { status: 503 })),
     })
 
-    await expect(client.request('/interrupt')).rejects.toThrow(/HTTP 503/)
+    await expect(client.request('/api/worker/interrupt')).rejects.toThrow(/HTTP 503/)
   })
 
   it('strictly validates close lifecycle responses', async () => {
@@ -30,7 +30,7 @@ describe('WorkerHttpClient', () => {
       .mockResolvedValueOnce(new Response(JSON.stringify({ committedThrough: 17 })))
     const client = new WorkerHttpClient('http://127.0.0.1:12345', { fetchImpl })
 
-    await expect(client.request('/close')).resolves.toEqual({ committedThrough: 17 })
+    await expect(client.request('/api/worker/close')).resolves.toEqual({ committedThrough: 17 })
   })
 
   it('rejects malformed close lifecycle responses', async () => {
@@ -39,7 +39,7 @@ describe('WorkerHttpClient', () => {
       .mockResolvedValueOnce(new Response(JSON.stringify({ committedThrough: -1 })))
     const client = new WorkerHttpClient('http://127.0.0.1:12345', { fetchImpl })
 
-    await expect(client.request('/close')).rejects.toThrow(/invalid worker response/)
+    await expect(client.request('/api/worker/close')).rejects.toThrow(/invalid worker response/)
   })
 
   it('rejects the removed start control path before issuing a request', async () => {
@@ -70,7 +70,7 @@ describe('WorkerHttpClient', () => {
     })
     const controller = new AbortController()
 
-    const pending = client.request('/interrupt', undefined, controller.signal)
+    const pending = client.request('/api/worker/interrupt', undefined, controller.signal)
     controller.abort(new Error('supervisor closing'))
 
     await expect(pending).rejects.toThrow('supervisor closing')

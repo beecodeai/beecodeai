@@ -139,31 +139,34 @@ describe('managed Runtime Worker HTTP server', () => {
       daemonBaseUrl: 'http://127.0.0.1:9628',
     })
     expect(callbacks[0]).toEqual({
-      path: '/api/runtimeWorker/bootstrap',
+      path: '/api/daemon/runtimeWorker/bootstrap',
       body: { sessionId: 's1', pid: process.pid, port },
     })
 
     const baseUrl = `http://127.0.0.1:${port}`
 
-    const inputResponse = await fetch(`${baseUrl}/input`, {
+    const oldInputResponse = await fetch(`${baseUrl}/input`, { method: 'POST' })
+    expect(oldInputResponse.status).toBe(404)
+
+    const inputResponse = await fetch(`${baseUrl}/api/worker/input`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ text: 'hello' }),
     })
     await expect(inputResponse.json()).resolves.toEqual({ disposition: 'started-turn' })
 
-    const usageResponse = await fetch(`${baseUrl}/contextUsage`, { method: 'POST' })
+    const usageResponse = await fetch(`${baseUrl}/api/worker/contextUsage`, { method: 'POST' })
     await expect(usageResponse.json()).resolves.toMatchObject({ status: 'unavailable' })
-    const invalidInterruptResponse = await fetch(`${baseUrl}/interrupt`, {
+    const invalidInterruptResponse = await fetch(`${baseUrl}/api/worker/interrupt`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ unexpected: true }),
     })
     expect(invalidInterruptResponse.status).toBe(500)
-    const interruptResponse = await fetch(`${baseUrl}/interrupt`, { method: 'POST' })
+    const interruptResponse = await fetch(`${baseUrl}/api/worker/interrupt`, { method: 'POST' })
     await expect(interruptResponse.json()).resolves.toBeNull()
 
-    const closeResponse = await fetch(`${baseUrl}/close`, {
+    const closeResponse = await fetch(`${baseUrl}/api/worker/close`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -270,13 +273,13 @@ describe('managed Runtime Worker HTTP server', () => {
       loadSession: vi.fn().mockResolvedValue({ runtime: makeSession(), warnings: [] }),
     })
     const port = await worker.start()
-    const input = await fetch(`http://127.0.0.1:${port}/input`, {
+    const input = await fetch(`http://127.0.0.1:${port}/api/worker/input`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ text: 'hello' }),
     })
     expect(input.status).toBe(200)
-    await fetch(`http://127.0.0.1:${port}/close`, { method: 'POST' })
+    await fetch(`http://127.0.0.1:${port}/api/worker/close`, { method: 'POST' })
     await worker.closed
 
     const reader = new SessionMessageReader('s1', storePath)
@@ -311,13 +314,13 @@ describe('managed Runtime Worker HTTP server', () => {
     })
     const port = await worker.start()
 
-    const input = await fetch(`http://127.0.0.1:${port}/input`, {
+    const input = await fetch(`http://127.0.0.1:${port}/api/worker/input`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ text: 'hello' }),
     })
     expect(input.status).toBe(200)
-    await fetch(`http://127.0.0.1:${port}/close`, { method: 'POST' })
+    await fetch(`http://127.0.0.1:${port}/api/worker/close`, { method: 'POST' })
     await worker.closed
 
     const reader = new SessionMessageReader('s1', storePath)
@@ -363,8 +366,10 @@ describe('managed Runtime Worker HTTP server', () => {
     const port = await worker.start()
     const client = new WorkerHttpClient(`http://127.0.0.1:${port}`)
     const handle = new WorkerRuntimeSessionHandle('pi-native-1', async (path, body) => {
-      if (path !== '/close') return client.request(path, body)
-      const result = (await client.request('/close', body)) as { committedThrough: number }
+      if (path !== '/api/worker/close') return client.request(path, body)
+      const result = (await client.request('/api/worker/close', body)) as {
+        committedThrough: number
+      }
       expect(registry.get('s1')).toBeDefined()
       registry.projectWorkerMessages('s1', result.committedThrough)
       return null
@@ -507,7 +512,7 @@ describe('managed Runtime Worker HTTP server', () => {
     expect(existsSync(`${storePath}.writer-lease`)).toBe(false)
     expect(onClosed).toHaveBeenCalledWith('mimocode')
     await expect(
-      fetch(`http://127.0.0.1:${port}/contextUsage`, { method: 'POST' }),
+      fetch(`http://127.0.0.1:${port}/api/worker/contextUsage`, { method: 'POST' }),
     ).rejects.toThrow()
   })
 })

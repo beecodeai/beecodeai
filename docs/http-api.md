@@ -4,8 +4,10 @@ BeeCodeAI 的第一方 HTTP API 采用 **RPC 风格**，不是 RESTful API。本
 
 ## 1. RPC 路径与方法
 
-- 主接口统一使用 `POST /api/{module}/{action}`。
-- 需要显式作用域时使用 `POST /api/{scope}/{module}/{action}`，例如 Daemon 的 `/api/daemon/session/ensure`。
+- 所有第一方 HTTP API 都以 `/api` 开头。
+- Server RPC 统一使用 `POST /api/{module}/{action}`。
+- Daemon RPC 统一使用 `POST /api/daemon/{module}/{action}`；健康检查使用 `GET /api/daemon/status`。
+- Runtime Worker 私有控制面统一使用 `POST /api/worker/{action}`。
 - `module` 和 `action` 使用 lowerCamelCase；action 表达动作或命令，例如 `session/get`、`runtime/listModels`。
 - 不引入 RESTful CRUD 路径、`/api/v1` 前缀或由 HTTP verb 承载业务动作的设计。
 
@@ -14,7 +16,7 @@ BeeCodeAI 的第一方 HTTP API 采用 **RPC 风格**，不是 RESTful API。本
 - attachment 下载与 multipart 上传；
 - Session 消息 SSE；
 - Server、Daemon 健康探针；
-- Runtime Worker 的 `/input` 等进程内私有控制面。
+- Runtime Worker 的 `/api/worker/{action}` 进程内私有控制面。
 
 ## 2. 字段和值
 

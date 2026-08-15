@@ -28,7 +28,7 @@ describe('computer HTTP surface', () => {
     expect(health.status).toBe(200)
     expect(health.headers.get('x-request-id')).toBe('r1')
     expect(await health.json()).toEqual({ ok: true, computerId: 'c1' })
-    const current = await app.request('/api/status')
+    const current = await app.request('/api/daemon/status')
     expect(await current.json()).toMatchObject({ computerControl: status })
   })
   it('rejects non-POST on the three-segment route', async () => {

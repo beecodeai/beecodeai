@@ -34,7 +34,7 @@ writeFileSync(
   }),
 )
 
-const bootstrapResponse = await post('/api/runtimeWorker/bootstrap', {
+const bootstrapResponse = await post('/api/daemon/runtimeWorker/bootstrap', {
   sessionId,
   pid: process.pid,
   port,
@@ -44,7 +44,7 @@ const config = await bootstrapResponse.json()
 if (config.sessionId !== sessionId)
   throw new Error(`bootstrap session mismatch: ${config.sessionId}`)
 
-const startupResponse = await post('/api/runtimeWorker/startupResult', {
+const startupResponse = await post('/api/daemon/runtimeWorker/startupResult', {
   status: 'started',
   sessionId,
   runtimeSessionId: `stress-${sessionId}`,

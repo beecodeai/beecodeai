@@ -169,7 +169,7 @@ describe('WorkerSession', () => {
     expect(writer.close).toHaveBeenCalledOnce()
     // The close response is the final-watermark barrier. Sending the terminal
     // through messageCommitted as well would let the daemon tear down its reader
-    // before it can validate the /close response.
+    // before it can validate the /api/worker/close response.
     expect(notifyCommitted.mock.calls.map(([watermark]) => watermark)).toEqual([1])
   })
 

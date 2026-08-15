@@ -33,10 +33,10 @@ export const Methods = {
     usage: 'daemon/runtime/usage',
   },
   runtimeWorker: {
-    attach: 'runtimeWorker/attach',
-    bootstrap: 'runtimeWorker/bootstrap',
-    startupResult: 'runtimeWorker/startupResult',
-    messageCommitted: 'runtimeWorker/messageCommitted',
+    attach: 'daemon/runtimeWorker/attach',
+    bootstrap: 'daemon/runtimeWorker/bootstrap',
+    startupResult: 'daemon/runtimeWorker/startupResult',
+    messageCommitted: 'daemon/runtimeWorker/messageCommitted',
   },
 } as const
 
