@@ -342,6 +342,7 @@ MDEOF
 
 - 确认当前 Workflow 阶段的目标已完成后再推进
 - Boss 提出疑问后，问题未确认时保持当前阶段；按上述提案规则修订或回到讨论
+- Reviewer 发现 blocking 时必须在评论中列明依据并退回：\`reviewing\` 执行 \`request-changes\`，\`acceptance\` 执行 \`reject\`
 - Workflow 动作必须附带评论说明
 - 验收阶段收到 Boss 的普通评论后，处理并复核完成时，Reviewer 必须再次执行 \`approve-for-acceptance\`；该评论写明本轮结论和验证，有代码库时再次附当前 PR/MR 链接，供 Boss 重新验收。
 - 需要其他 Agent 参与时在评论中 @agent

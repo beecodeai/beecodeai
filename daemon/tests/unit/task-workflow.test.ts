@@ -309,6 +309,20 @@ describe('task workflow', () => {
     },
   )
 
+  it('points acceptance request-changes to the reviewer reject action', () => {
+    expect(() =>
+      planWorkflowAction({
+        action: 'request-changes',
+        current_stage: 'acceptance',
+        author: { authorType: 'agent', authorId: 'review' },
+        executorAgentId: 'exec',
+        reviewerAgentId: 'review',
+      }),
+    ).toThrow(
+      '当前 Workflow 阶段不能执行 request-changes: acceptance；Reviewer 发现 blocking 时应执行 reject',
+    )
+  })
+
   it('rejects an action from the wrong source stage', () => {
     expect(() =>
       planWorkflowAction({

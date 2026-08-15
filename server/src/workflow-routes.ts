@@ -71,8 +71,13 @@ export function applyWorkflow(
     })
   }
   const rule = workflow[action]
-  if (!rule?.from.includes(t.workflowStage as string))
-    throw new RpcError('InvalidWorkflowTransition', 'Invalid workflow transition')
+  if (!rule?.from.includes(t.workflowStage as string)) {
+    const message =
+      action === 'request-changes' && t.workflowStage === 'acceptance'
+        ? '当前 Workflow 阶段不能执行 request-changes: acceptance；Reviewer 发现 blocking 时应执行 reject'
+        : 'Invalid workflow transition'
+    throw new RpcError('InvalidWorkflowTransition', message)
+  }
   const ok =
     a.type === 'human'
       ? ['human', 'human-or-reviewer'].includes(rule.actor)
