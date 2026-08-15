@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -46,6 +46,25 @@ describe('Task materialization cleanup', () => {
     expect(await exists(sessions)).toBe(false)
     expect(await exists(checkpoint)).toBe(true)
     await expect(subject.cleanupTask('task-1')).resolves.toEqual({ status: 'already-cleaned' })
+  })
+
+  it('rejects the entire cleanup when a target path contains a symbolic link', async () => {
+    const workdirs = taskWorkdirsDir('task-1')
+    const sessions = taskSessionsDir('task-1')
+    const externalSessions = join(root, 'external-sessions')
+    await mkdir(workdirs, { recursive: true })
+    await writeFile(join(workdirs, 'keep.txt'), 'worktree')
+    await mkdir(externalSessions, { recursive: true })
+    await writeFile(join(externalSessions, 'keep.sqlite'), 'messages')
+    await symlink(externalSessions, sessions, 'dir')
+
+    await expect(manager().cleanupTask('task-1')).rejects.toMatchObject({
+      code: 'InternalError',
+      message: expect.stringContaining('symbolic link'),
+    })
+    expect(await exists(workdirs)).toBe(true)
+    expect(await exists(sessions)).toBe(true)
+    expect(await exists(join(externalSessions, 'keep.sqlite'))).toBe(true)
   })
 
   it('rejects cleanup while the Task has a non-terminal Session', async () => {
