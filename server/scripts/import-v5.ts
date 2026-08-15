@@ -21,6 +21,7 @@
 
 import { parseArgs } from 'node:util'
 import Database from 'better-sqlite3'
+import { migrateServerDatabase } from '../src/db/migrations.js'
 import { runV5Import } from '../src/services/v5-import.js'
 
 interface CliArgs {
@@ -65,6 +66,7 @@ function main(): void {
   const args = parseCliArgs()
   const source = new Database(args.snapshot, { readonly: true })
   const target = new Database(args.db)
+  migrateServerDatabase(target)
   try {
     const report = runV5Import({
       target,
