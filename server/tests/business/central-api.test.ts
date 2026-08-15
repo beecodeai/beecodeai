@@ -583,6 +583,30 @@ describe('center secrets, workflow, context, and attachments', () => {
     expect(response.status).toBe(200)
     expect((await rpc('task/get', { id: task.id })).body.workflowStage).toBe('proposed')
     expect(
+      (
+        await rpc('comment/create', {
+          taskId: task.id,
+          content: '',
+          attachmentRefs: [],
+          workflowAction: 'enter-privileged',
+        })
+      ).response.status,
+    ).toBe(200)
+    expect(await rpc('task/get', { id: task.id })).toMatchObject({
+      body: { workflowStage: 'proposed', privilegedMode: true },
+    })
+    expect(
+      (
+        await rpc('comment/create', {
+          taskId: task.id,
+          content: '',
+          attachmentRefs: [],
+          workflowAction: 'exit-privileged',
+        })
+      ).response.status,
+    ).toBe(200)
+    expect((await rpc('task/get', { id: task.id })).body.privilegedMode).toBe(false)
+    expect(
       db.sqlite
         .prepare('SELECT desiredState FROM sessions WHERE id=?')
         .get(plannedReviewerSession.id),

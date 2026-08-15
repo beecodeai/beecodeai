@@ -51,6 +51,28 @@ export function applyWorkflow(
   a: Author,
 ) {
   const t = get(db, 'tasks', taskId) as Record<string, unknown>
+  if (action === 'enter-privileged' || action === 'exit-privileged') {
+    if (a.type !== 'human') throw new RpcError('PermissionDenied', 'Workflow permission denied')
+    const entering = action === 'enter-privileged'
+    if (
+      t.status !== 'open' ||
+      (entering && t.workflowStage === 'done') ||
+      Boolean(t.privilegedMode) === entering
+    )
+      throw new RpcError('InvalidWorkflowTransition', 'Invalid workflow transition')
+    db.prepare('UPDATE tasks SET privilegedMode=? WHERE id=?').run(entering ? 1 : 0, taskId)
+    return append(db, {
+      taskId,
+      type: 'workflow_action',
+      payload: {
+        workflowAction: action,
+        oldStage: t.workflowStage,
+        newStage: t.workflowStage,
+        content,
+      },
+      author: a,
+    })
+  }
   const rule = workflow[action]
   if (!rule?.from.includes(t.workflowStage as string))
     throw new RpcError('InvalidWorkflowTransition', 'Invalid workflow transition')
