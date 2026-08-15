@@ -570,7 +570,10 @@ function rpcContractFor(id, args, identity, envRootForContract) {
     case 'cli:repo.ts:repo-create':
     case 'cli:repo.ts:repo-update': {
       const body = { id: cliOption(args, '--id') }
-      if (id.endsWith('repo-create')) body.branch = cliOption(args, '--branch') ?? 'main'
+      if (id.endsWith('repo-create')) {
+        body.repoType = cliOption(args, '--repo-type') ?? 'git'
+        body.branch = cliOption(args, '--branch') ?? 'main'
+      }
       for (const [option, key] of [['--repo-type', 'repoType'], ['--git-url', 'gitUrl'], ['--local-path', 'localPath'], ['--branch', 'branch'], ['--description', 'description'], ['--subdirectory', 'subdirectory']]) {
         const value = cliOption(args, option)
         if (value !== undefined) body[key] = value
