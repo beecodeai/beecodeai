@@ -229,13 +229,13 @@ const updateAgents: RpcHandler = async (ctx, raw) => {
         else reviewer = aid
       }
     }
-    const members = [...active, ...paused]
-    if (members.length === 0) {
+    const [firstMember, secondMember] = [...active, ...paused]
+    if (firstMember === undefined) {
       executor = null
       reviewer = null
     } else {
-      executor ??= members[0]!
-      reviewer ??= members[1] ?? executor
+      executor ??= firstMember
+      reviewer ??= secondMember ?? executor
     }
     sqlite
       .prepare(

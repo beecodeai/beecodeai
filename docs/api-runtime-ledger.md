@@ -3,157 +3,161 @@
 本台账由 ST-7 的机械 inventory 与源码逐行对账。状态只表示绑定证据能够证明的最高等级，不以模块推断未运行 method。
 
 - 基线：`integration/task-472-p0-closure@f44b36479b9e97ca5e3890f350d0b98a0299e6c9`
-- ST-7 验收报告：待 production 运行后填写文件名、SHA-256 与任务附件
+- ST-7 验收报告：[st7-acceptance-98e73ff15f19-mstq2x6x-2389059.json](attachment://20260815/01a00324-6051-72ca-b384-8212945500b8.json)
+- 报告 Git SHA：`98e73ff15f19bfcde5414ea3f462cc91a454e102`
+- 报告 SHA-256：`b41f5443851d3e9ea7fb7100232b57f51d5adcba7fb17a3df3cdc86910bca301`
+- 证据 ID `ST7-PROD-98e73ff1`：上述报告；compiled CLI + 真实 Server/Daemon/本地入口，逐 command 保存请求、响应、错误与分流记录
+- production 结果：CLI 72/72；双 Agent 六阶段与特权 main PR merge 通过；清理与 secret scan 通过
 - 状态：`production 真实通过` / `仅单元或 fake 通过` / `未验证` / `已知不通`
 
 ## Agent CLI
 
 | ID | 源码/命令 | 状态 | 证据 |
 |---|---|---|---|
-| `cli:agent.ts:agent-create` | `agent create` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:agent.ts:agent-create","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:agent.ts:agent-get` | `agent get` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:agent.ts:agent-get","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:agent.ts:agent-list` | `agent list` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:agent.ts:agent-list","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:agent.ts:agent-update` | `agent update` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:agent.ts:agent-update","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:collection.ts:collection-create` | `collection create` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:collection.ts:collection-create","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:collection.ts:collection-get` | `collection get` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:collection.ts:collection-get","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:collection.ts:collection-list` | `collection list` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:collection.ts:collection-list","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:collection.ts:collection-update` | `collection update` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:collection.ts:collection-update","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:comment.ts:comment-create` | `comment create` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:comment.ts:comment-create","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:comment.ts:comment-list` | `comment list` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:comment.ts:comment-list","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:config.ts:config-get` | `config get` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:config.ts:config-get","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:config.ts:config-set-computer` | `config set-computer` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:config.ts:config-set-computer","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:credential.ts:credential-create` | `credential create` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:credential.ts:credential-create","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:credential.ts:credential-get` | `credential get` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:credential.ts:credential-get","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:credential.ts:credential-list` | `credential list` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:credential.ts:credential-list","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:credential.ts:credential-update` | `credential update` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:credential.ts:credential-update","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:daemon-resource.ts:daemon-resource` | `daemon resource` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:daemon-resource.ts:daemon-resource","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:daemon.ts:daemon-logs` | `daemon logs` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:daemon.ts:daemon-logs","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:daemon.ts:daemon-restart` | `daemon restart` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:daemon.ts:daemon-restart","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:daemon.ts:daemon-run` | `daemon run` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:daemon.ts:daemon-run","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:daemon.ts:daemon-service-file` | `daemon service-file` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:daemon.ts:daemon-service-file","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:daemon.ts:daemon-start` | `daemon start` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:daemon.ts:daemon-start","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:daemon.ts:daemon-status` | `daemon status` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:daemon.ts:daemon-status","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:daemon.ts:daemon-stop` | `daemon stop` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:daemon.ts:daemon-stop","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:daemon.ts:daemon-uninstall` | `daemon uninstall` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:daemon.ts:daemon-uninstall","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:heavy.ts:heavy-ls` | `heavy ls` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:heavy.ts:heavy-ls","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:heavy.ts:heavy-start` | `heavy start` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:heavy.ts:heavy-start","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:heavy.ts:heavy-stop` | `heavy stop` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:heavy.ts:heavy-stop","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:internal.ts:internal-guard` | `internal guard` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:internal.ts:internal-guard","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:memory.ts:memory-add` | `memory add` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:memory.ts:memory-add","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:memory.ts:memory-edit` | `memory edit` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:memory.ts:memory-edit","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:memory.ts:memory-forget` | `memory forget` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:memory.ts:memory-forget","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:memory.ts:memory-list` | `memory list` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:memory.ts:memory-list","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:memory.ts:memory-reinforce` | `memory reinforce` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:memory.ts:memory-reinforce","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:model-provider.ts:model-provider-create` | `model-provider create` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:model-provider.ts:model-provider-create","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:model-provider.ts:model-provider-get` | `model-provider get` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:model-provider.ts:model-provider-get","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:model-provider.ts:model-provider-list` | `model-provider list` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:model-provider.ts:model-provider-list","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:model-provider.ts:model-provider-update` | `model-provider update` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:model-provider.ts:model-provider-update","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:pr.ts:pr-merge` | `pr merge` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:pr.ts:pr-merge","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:pr.ts:pr-view` | `pr view` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:pr.ts:pr-view","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:repo.ts:repo-create` | `repo create` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:repo.ts:repo-create","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:repo.ts:repo-get` | `repo get` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:repo.ts:repo-get","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:repo.ts:repo-list` | `repo list` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:repo.ts:repo-list","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:repo.ts:repo-update` | `repo update` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:repo.ts:repo-update","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:runtime.ts:runtime-info` | `runtime info` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:runtime.ts:runtime-info","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:runtime.ts:runtime-list-models` | `runtime list-models` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:runtime.ts:runtime-list-models","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:session.ts:session-abandon` | `session abandon` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:session.ts:session-abandon","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:session.ts:session-cleanup` | `session cleanup` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:session.ts:session-cleanup","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:session.ts:session-close` | `session close` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:session.ts:session-close","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:session.ts:session-context-usage` | `session context-usage` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:session.ts:session-context-usage","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:session.ts:session-get` | `session get` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:session.ts:session-get","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:session.ts:session-git-status` | `session git-status` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:session.ts:session-git-status","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:session.ts:session-interrupt` | `session interrupt` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:session.ts:session-interrupt","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:session.ts:session-list` | `session list` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:session.ts:session-list","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:session.ts:session-messages` | `session messages` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:session.ts:session-messages","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:task.ts:task-auto-follow-up` | `task auto-follow-up` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:task.ts:task-auto-follow-up","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:task.ts:task-close` | `task close` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:task.ts:task-close","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:task.ts:task-copy` | `task copy` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:task.ts:task-copy","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:task.ts:task-create` | `task create` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:task.ts:task-create","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:task.ts:task-events` | `task events` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:task.ts:task-events","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:task.ts:task-get` | `task get` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:task.ts:task-get","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:task.ts:task-link` | `task link` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:task.ts:task-link","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:task.ts:task-list` | `task list` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:task.ts:task-list","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:task.ts:task-reopen` | `task reopen` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:task.ts:task-reopen","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:task.ts:task-trigger` | `task trigger` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:task.ts:task-trigger","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:task.ts:task-update` | `task update` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:task.ts:task-update","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:task.ts:task-update-agents` | `task update-agents` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:task.ts:task-update-agents","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:upload.ts:attachment-delete` | `attachment delete` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:upload.ts:attachment-delete","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:upload.ts:attachment-download` | `attachment download` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:upload.ts:attachment-download","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:upload.ts:attachment-get` | `attachment get` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:upload.ts:attachment-get","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:upload.ts:attachment-upload` | `attachment upload` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:upload.ts:attachment-upload","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
-| `cli:usage.ts:usage` | `usage` | 仅单元或 fake 通过 | daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production） |
-<!-- api-ledger-row {"id":"cli:usage.ts:usage","status":"仅单元或 fake 通过","evidence":"daemon/tests/cli/endpoint-routing.integration.test.ts（compiled CLI + strict fake；不计 production）"} -->
+| `cli:agent.ts:agent-create` | `agent create` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:agent.ts:agent-create","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:agent.ts:agent-get` | `agent get` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:agent.ts:agent-get","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:agent.ts:agent-list` | `agent list` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:agent.ts:agent-list","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:agent.ts:agent-update` | `agent update` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:agent.ts:agent-update","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:collection.ts:collection-create` | `collection create` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:collection.ts:collection-create","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:collection.ts:collection-get` | `collection get` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:collection.ts:collection-get","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:collection.ts:collection-list` | `collection list` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:collection.ts:collection-list","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:collection.ts:collection-update` | `collection update` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:collection.ts:collection-update","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:comment.ts:comment-create` | `comment create` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:comment.ts:comment-create","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:comment.ts:comment-list` | `comment list` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:comment.ts:comment-list","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:config.ts:config-get` | `config get` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:config.ts:config-get","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:config.ts:config-set-computer` | `config set-computer` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:config.ts:config-set-computer","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:credential.ts:credential-create` | `credential create` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:credential.ts:credential-create","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:credential.ts:credential-get` | `credential get` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:credential.ts:credential-get","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:credential.ts:credential-list` | `credential list` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:credential.ts:credential-list","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:credential.ts:credential-update` | `credential update` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:credential.ts:credential-update","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:daemon-resource.ts:daemon-resource` | `daemon resource` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:daemon-resource.ts:daemon-resource","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:daemon.ts:daemon-logs` | `daemon logs` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:daemon.ts:daemon-logs","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:daemon.ts:daemon-restart` | `daemon restart` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:daemon.ts:daemon-restart","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:daemon.ts:daemon-run` | `daemon run` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:daemon.ts:daemon-run","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:daemon.ts:daemon-service-file` | `daemon service-file` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:daemon.ts:daemon-service-file","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:daemon.ts:daemon-start` | `daemon start` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:daemon.ts:daemon-start","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:daemon.ts:daemon-status` | `daemon status` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:daemon.ts:daemon-status","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:daemon.ts:daemon-stop` | `daemon stop` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:daemon.ts:daemon-stop","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:daemon.ts:daemon-uninstall` | `daemon uninstall` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:daemon.ts:daemon-uninstall","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:heavy.ts:heavy-ls` | `heavy ls` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:heavy.ts:heavy-ls","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:heavy.ts:heavy-start` | `heavy start` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:heavy.ts:heavy-start","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:heavy.ts:heavy-stop` | `heavy stop` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:heavy.ts:heavy-stop","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:internal.ts:internal-guard` | `internal guard` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:internal.ts:internal-guard","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:memory.ts:memory-add` | `memory add` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:memory.ts:memory-add","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:memory.ts:memory-edit` | `memory edit` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:memory.ts:memory-edit","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:memory.ts:memory-forget` | `memory forget` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:memory.ts:memory-forget","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:memory.ts:memory-list` | `memory list` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:memory.ts:memory-list","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:memory.ts:memory-reinforce` | `memory reinforce` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:memory.ts:memory-reinforce","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:model-provider.ts:model-provider-create` | `model-provider create` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:model-provider.ts:model-provider-create","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:model-provider.ts:model-provider-get` | `model-provider get` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:model-provider.ts:model-provider-get","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:model-provider.ts:model-provider-list` | `model-provider list` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:model-provider.ts:model-provider-list","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:model-provider.ts:model-provider-update` | `model-provider update` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:model-provider.ts:model-provider-update","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:pr.ts:pr-merge` | `pr merge` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:pr.ts:pr-merge","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:pr.ts:pr-view` | `pr view` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:pr.ts:pr-view","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:repo.ts:repo-create` | `repo create` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:repo.ts:repo-create","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:repo.ts:repo-get` | `repo get` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:repo.ts:repo-get","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:repo.ts:repo-list` | `repo list` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:repo.ts:repo-list","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:repo.ts:repo-update` | `repo update` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:repo.ts:repo-update","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:runtime.ts:runtime-info` | `runtime info` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:runtime.ts:runtime-info","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:runtime.ts:runtime-list-models` | `runtime list-models` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:runtime.ts:runtime-list-models","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:session.ts:session-abandon` | `session abandon` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:session.ts:session-abandon","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:session.ts:session-cleanup` | `session cleanup` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:session.ts:session-cleanup","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:session.ts:session-close` | `session close` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:session.ts:session-close","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:session.ts:session-context-usage` | `session context-usage` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:session.ts:session-context-usage","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:session.ts:session-get` | `session get` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:session.ts:session-get","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:session.ts:session-git-status` | `session git-status` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:session.ts:session-git-status","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:session.ts:session-interrupt` | `session interrupt` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:session.ts:session-interrupt","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:session.ts:session-list` | `session list` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:session.ts:session-list","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:session.ts:session-messages` | `session messages` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:session.ts:session-messages","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:task.ts:task-auto-follow-up` | `task auto-follow-up` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:task.ts:task-auto-follow-up","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:task.ts:task-close` | `task close` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:task.ts:task-close","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:task.ts:task-copy` | `task copy` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:task.ts:task-copy","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:task.ts:task-create` | `task create` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:task.ts:task-create","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:task.ts:task-events` | `task events` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:task.ts:task-events","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:task.ts:task-get` | `task get` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:task.ts:task-get","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:task.ts:task-link` | `task link` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:task.ts:task-link","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:task.ts:task-list` | `task list` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:task.ts:task-list","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:task.ts:task-reopen` | `task reopen` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:task.ts:task-reopen","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:task.ts:task-trigger` | `task trigger` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:task.ts:task-trigger","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:task.ts:task-update` | `task update` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:task.ts:task-update","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:task.ts:task-update-agents` | `task update-agents` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:task.ts:task-update-agents","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:upload.ts:attachment-delete` | `attachment delete` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:upload.ts:attachment-delete","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:upload.ts:attachment-download` | `attachment download` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:upload.ts:attachment-download","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:upload.ts:attachment-get` | `attachment get` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:upload.ts:attachment-get","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:upload.ts:attachment-upload` | `attachment upload` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:upload.ts:attachment-upload","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
+| `cli:usage.ts:usage` | `usage` | production 真实通过 | `ST7-PROD-98e73ff1`（报告逐 command 记录） |
+<!-- api-ledger-row {"id":"cli:usage.ts:usage","status":"production 真实通过","evidence":"`ST7-PROD-98e73ff1`（报告逐 command 记录）"} -->
 
 ## Webapp SDK
 
