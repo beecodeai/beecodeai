@@ -1,6 +1,6 @@
-import { spawn } from 'node:child_process'
 import { createServer } from 'node:net'
 import process from 'node:process'
+import { startOwnedProcess, stopOwnedProcesses, waitForProcessExit } from './process-tree.mjs'
 
 async function freePort() {
   return await new Promise((resolve, reject) => {
@@ -31,7 +31,7 @@ const webappUrl = `http://127.0.0.1:${webappPort}`
 const children = []
 
 function start(command, args, env = {}) {
-  const child = spawn(command, args, {
+  const child = startOwnedProcess(command, args, {
     stdio: 'inherit',
     env: { ...process.env, ...env },
   })
@@ -39,15 +39,21 @@ function start(command, args, env = {}) {
   return child
 }
 
+let cleanupPromise
 function cleanup() {
-  for (const child of children) child.kill('SIGTERM')
+  cleanupPromise ??= stopOwnedProcesses(children)
+  return cleanupPromise
 }
 
-process.on('SIGINT', () => {
-  cleanup()
-  process.exit(130)
-})
-process.on('SIGTERM', cleanup)
+for (const [signal, exitCode] of [
+  ['SIGINT', 130],
+  ['SIGTERM', 143],
+]) {
+  process.on(signal, async () => {
+    await cleanup()
+    process.exit(exitCode)
+  })
+}
 
 try {
   start(process.execPath, ['tests/e2e/fake-computer-server.mjs'], {
@@ -56,7 +62,7 @@ try {
   start('npm', ['run', 'preview', '--', '--host', '127.0.0.1', '--port', String(webappPort)])
   await Promise.all([waitFor(`${serverUrl}/__test/requests`), waitFor(webappUrl)])
 
-  const playwright = spawn(
+  const playwright = start(
     'npx',
     [
       'playwright',
@@ -66,19 +72,16 @@ try {
       'tests/e2e/computers.spec.ts',
       'tests/e2e/ownership.spec.ts',
       'tests/e2e/task-session.spec.ts',
+      'tests/e2e/markdown-typography.spec.ts',
       ...process.argv.slice(2),
     ],
     {
-      stdio: 'inherit',
-      env: {
-        ...process.env,
-        PLAYWRIGHT_BASE_URL: webappUrl,
-        PLAYWRIGHT_SERVER_URL: serverUrl,
-      },
+      PLAYWRIGHT_BASE_URL: webappUrl,
+      PLAYWRIGHT_SERVER_URL: serverUrl,
     },
   )
-  const status = await new Promise((resolve) => playwright.on('exit', resolve))
-  if (status !== 0) process.exitCode = status ?? 1
+  const { code } = await waitForProcessExit(playwright)
+  if (code !== 0) process.exitCode = code ?? 1
 } finally {
-  cleanup()
+  await cleanup()
 }

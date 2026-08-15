@@ -1,27 +1,31 @@
-# OpenCode SDK Manual Verification Scripts
+# Manual runtime verification
 
-These scripts verify OpenCode SDK behavior end-to-end with a real opencode server.
-Run from the `daemon/` directory with `node tests/manual/<script>.mjs`.
+These scripts exercise external runtime SDKs and CLIs against real providers. They are intentionally
+separate from the automated Vitest suite because they require local credentials or installed runtime
+executables.
 
-Requires `opencode` CLI in PATH: `export PATH="$HOME/.opencode/bin:$PATH"`
+Run a script from `daemon/`, for example:
 
-## Scripts
+```bash
+node tests/manual/test-opencode-sdk.mjs
+```
 
-| Script | Verifies |
-|--------|----------|
-| `test-opencode-sdk.mjs` | Basic SDK APIs: session.create, prompt, promptAsync, event.subscribe, session.messages |
-| `test-opencode-tools.mjs` | ToolPart state machine: pending → running → completed |
-| `test-sse-timing.mjs` | SSE subscription timing: must subscribe before promptAsync |
-| `test-sse-reuse2.mjs` | SSE connection reuse across turns (without break) |
-| `test-per-turn-sse.mjs` | Per-turn SSE approach (with break) — the production strategy |
-| `test-text-accumulation.mjs` | TextPart accumulation: only 2 updates (empty → full) |
-| `test-text-accumulation2.mjs` | Long text: delta events (349) vs part.updated (2) |
-| `test-abort2.mjs` | session.abort behavior: abort + session continues |
+## OpenCode
 
-## Key Findings
+Requires the `opencode` CLI in `PATH`.
 
-1. **SSE break closes generator**: `for await (x of gen) { break }` calls `gen.return()`, cannot reuse
-2. **Must subscribe before promptAsync**: subscribing after loses early events
-3. **TextPart only updates twice**: empty → full text (not N cumulative updates)
-4. **session.abort() allows continued prompting**: abort doesn't destroy the session
-5. **session.error followed by session.idle**: error doesn't hang, idle always comes
+- `test-opencode-sdk.mjs`: basic session, prompt, event, and message APIs.
+- `test-opencode-tools.mjs`: tool-part lifecycle.
+- `test-sse-timing.mjs`, `test-sse-reuse2.mjs`, `test-per-turn-sse.mjs`: SSE timing and reuse.
+- `test-text-accumulation.mjs`, `test-text-accumulation2.mjs`: text event accumulation.
+- `test-abort2.mjs`: abort and subsequent prompting.
+
+## Other runtimes and protocol diagnostics
+
+- `test-codebuddy-daemon-api.mjs`, `test-codebuddy-sdk.mjs`: CodeBuddy API and SDK behavior.
+- `test-kimicode-events.mjs`: Kimi Code events.
+- `test-mimo-runtime-direct.mjs`: direct Mimo runtime behavior.
+- `verify-message-conversion.ts`: message conversion inspection.
+
+These are diagnostics, not release gates. Add stable regressions to the automated test suite instead of
+expanding this directory.

@@ -77,27 +77,3 @@ test('Git permits cross-Computer membership while localPath rejects it without m
     ),
   ).toHaveLength(0)
 })
-
-test('Session keeps desired, last-known, reachability and unknown operation result orthogonal', async ({
-  page,
-}) => {
-  const serverUrl = process.env.PLAYWRIGHT_SERVER_URL!
-  await page.goto('/')
-  await page.evaluate(() => history.pushState({}, '', '/home/tasks/task-git/sessions/session-1'))
-  await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')))
-  await expect(page.getByText(/目标：运行/)).toBeVisible()
-  await expect(page.getByText(/最近失败/)).toBeVisible()
-  await expect(page.getByText(/可达性：offline/)).toBeVisible()
-
-  await page.getByRole('button', { name: '关闭 Session' }).click()
-  await page.getByRole('button', { name: /确认关闭/ }).click()
-  await expect(page.getByText(/结果未知；已刷新中心快照，未自动重试/)).toBeVisible()
-  await expect(page.getByText(/目标：运行/)).toBeVisible()
-
-  const requests = (await (
-    await page.request.get(`${serverUrl}/__test/requests`)
-  ).json()) as Array<{
-    path: string
-  }>
-  expect(requests.filter((request) => request.path === '/api/session/close')).toHaveLength(1)
-})

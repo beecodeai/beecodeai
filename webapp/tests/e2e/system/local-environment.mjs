@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { WebSocket } from 'ws'
+import { startOwnedProcess, stopOwnedProcess } from '../process-tree.mjs'
 
 const webappRoot = fileURLToPath(new URL('../../../', import.meta.url))
 const repositoryRoot = dirname(webappRoot)
@@ -229,7 +230,8 @@ export async function cleanupEnvironment({
   const errors = []
   for (const child of [...children].reverse()) {
     try {
-      await stopChild(child, stopTimeoutMs)
+      if (child.processGroup === true) await stopOwnedProcess(child, stopTimeoutMs)
+      else await stopChild(child, stopTimeoutMs)
     } catch (error) {
       errors.push(error)
     }
@@ -378,14 +380,13 @@ async function waitForWebapp(network) {
 }
 
 function startProduct(args, { cwd, env }) {
-  const child = spawn('npm', args, {
+  const child = startOwnedProcess('npm', args, {
     cwd,
     env: { ...process.env, ...env },
     stdio: 'inherit',
     shell: false,
     detached: true,
   })
-  child.processGroup = true
   return child
 }
 
@@ -601,6 +602,9 @@ export async function runLocalAcceptance(argv = process.argv.slice(2)) {
     return cleanupPromise
   }
   const exitAfterCleanup = (code) => {
+    if (!environment && environmentPromise) {
+      process.stdin.destroy(new Error('Deferred Computer handoff interrupted by shutdown'))
+    }
     void cleanup().then(
       () => process.exit(code),
       (error) => {

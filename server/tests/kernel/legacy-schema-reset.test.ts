@@ -1,5 +1,4 @@
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
@@ -14,28 +13,16 @@ afterEach(() => {
 function createLegacyDatabase(): Database.Database {
   const root = mkdtempSync(join(tmpdir(), 'legacy-daemon-schema-'))
   cleanup.push(root)
-  execFileSync('git', ['archive', 'a2f10d91469d6429055cbb1d14940a6a3f36abd5', 'server/drizzle'], {
-    cwd: new URL('../../../', import.meta.url),
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-  const archive = execFileSync(
-    'git',
-    ['archive', 'a2f10d91469d6429055cbb1d14940a6a3f36abd5', 'server/drizzle'],
-    { cwd: new URL('../../../', import.meta.url) },
-  )
-  execFileSync('tar', ['-x', '-C', root], { input: archive })
   const db = new Database(join(root, 'legacy.db'))
-  const dir = join(root, 'server/drizzle')
-  for (const file of readdirSync(dir)
-    .filter((name) => /^\d+.*\.sql$/.test(name))
-    .sort()) {
-    const sql = readFileSync(join(dir, file), 'utf8')
-    for (const statement of sql
-      .split('--> statement-breakpoint')
-      .map((part) => part.trim())
-      .filter(Boolean))
-      db.exec(statement)
-  }
+  const sql = readFileSync(
+    new URL('../fixtures/legacy-daemon-schema-a2f10d9.sql', import.meta.url),
+    'utf8',
+  )
+  for (const statement of sql
+    .split('--> statement-breakpoint')
+    .map((part) => part.trim())
+    .filter(Boolean))
+    db.exec(statement)
   db.pragma('foreign_keys = ON')
   return db
 }

@@ -22,7 +22,7 @@
     "test:e2e:real": "playwright test --config playwright.real.config.ts",
     "test:e2e:real:unit": "node --test tests/e2e/run-real-environment-e2e.test.mjs",
     "acceptance:local": "node tests/e2e/system/local-environment.mjs",
-    "test:acceptance:local": "node --test tests/e2e/system/local-environment.test.mjs tests/e2e/system-boundaries.test.mjs",
+    "test:acceptance:local": "node --test tests/e2e/process-tree.test.mjs tests/e2e/system/local-environment.test.mjs tests/e2e/system-boundaries.test.mjs",
     "test:acceptance:local:concurrent": "node --test tests/e2e/system/local-environment.concurrent.test.mjs",
     "acceptance:webapp-e2e": "node tests/e2e/run-real-environment-e2e.mjs",
     "format:check": "biome format .",

@@ -9,7 +9,10 @@
       "!tmp",
       "!.claude",
       "!package-lock.json",
-      "!public"
+      "!public",
+      "!coverage",
+      "!playwright-report",
+      "!test-results"
     ]
   },
   "formatter": {

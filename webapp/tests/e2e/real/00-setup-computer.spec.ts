@@ -23,18 +23,20 @@ test('@phase1 Setup persists the Server URL and creates the Computer install ide
     version: '0.1.0',
     ready: true,
   })
-  await expect(page.getByRole('heading', { name: '电脑' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '全部任务' })).toBeVisible()
   expect(await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEYS.SERVER_URL)).toBe(
     serverUrl,
   )
 
   await page.reload()
-  await expect(page.getByRole('heading', { name: '电脑' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '全部任务' })).toBeVisible()
   const persistedPage = await page.context().newPage()
   await persistedPage.goto('/')
-  await expect(persistedPage.getByRole('heading', { name: '电脑' })).toBeVisible()
+  await expect(persistedPage.getByRole('heading', { name: '全部任务' })).toBeVisible()
   await persistedPage.close()
 
+  await page.goto('/computers')
+  await expect(page.getByRole('heading', { name: '电脑' })).toBeVisible()
   const displayName = `${runPrefix}-computer`
   await page.getByLabel('添加电脑').click()
   await page.getByLabel('显示名称').fill(displayName)

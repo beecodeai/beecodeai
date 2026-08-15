@@ -45,6 +45,9 @@ const transportAllow = new Set([
   'scripts/playwright-android/st9-real-device-ui.test.mjs',
   'scripts/playwright-android/test-qa-acceptance.js',
   'tests/e2e/run-computer-e2e.mjs',
+  // Webapp-owned system acceptance drives the three services only through public network APIs.
+  'tests/e2e/system/local-environment.mjs',
+  'tests/e2e/system/local-environment.concurrent.test.mjs',
   // Real E2E uses route.fetch/fulfill only for a pre-registered waiter on the page's original RPC,
   // so the Webapp consumes the exact real Server response while the test captures its body.
   'tests/e2e/real/06-comment-workflow-collection.spec.ts',
