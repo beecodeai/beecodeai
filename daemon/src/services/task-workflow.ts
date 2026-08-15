@@ -151,10 +151,11 @@ export function planWorkflowAction(input: {
 
   const rule = WORKFLOW_RULES[input.action]
   if (!rule.from.includes(input.current_stage)) {
-    throw new TaskWorkflowError(
-      'WorkflowInvalidTransition',
-      `当前 Workflow 阶段不能执行 ${input.action}: ${input.current_stage}`,
-    )
+    const message =
+      input.action === 'request-changes' && input.current_stage === 'acceptance'
+        ? '当前 Workflow 阶段不能执行 request-changes: acceptance；Reviewer 发现 blocking 时应执行 reject'
+        : `当前 Workflow 阶段不能执行 ${input.action}: ${input.current_stage}`
+    throw new TaskWorkflowError('WorkflowInvalidTransition', message)
   }
 
   const agentActor =

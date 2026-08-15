@@ -684,6 +684,37 @@ describe('center secrets, workflow, context, and attachments', () => {
     })
     expect(response.status).toBe(200)
     expect((await rpc('task/get', { id: task.id })).body.workflowStage).toBe('proposed')
+    db.sqlite.prepare("UPDATE tasks SET workflowStage='acceptance' WHERE id=?").run(task.id)
+    const invalidRequestChanges = await fetch(`${base}/api/comment/create`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-beecodeai-session-context': context },
+      body: JSON.stringify({
+        taskId: task.id,
+        content: 'blocking evidence',
+        attachmentRefs: [],
+        workflowAction: 'request-changes',
+      }),
+    })
+    expect(invalidRequestChanges.status).toBe(409)
+    expect(await invalidRequestChanges.json()).toMatchObject({
+      code: 'InvalidWorkflowTransition',
+      message:
+        '当前 Workflow 阶段不能执行 request-changes: acceptance；Reviewer 发现 blocking 时应执行 reject',
+    })
+    expect((await rpc('task/get', { id: task.id })).body.workflowStage).toBe('acceptance')
+    const reviewerReject = await fetch(`${base}/api/comment/create`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-beecodeai-session-context': context },
+      body: JSON.stringify({
+        taskId: task.id,
+        content: 'blocking evidence',
+        attachmentRefs: [],
+        workflowAction: 'reject',
+      }),
+    })
+    expect(reviewerReject.status).toBe(200)
+    expect((await rpc('task/get', { id: task.id })).body.workflowStage).toBe('developing')
+    db.sqlite.prepare("UPDATE tasks SET workflowStage='proposed' WHERE id=?").run(task.id)
     expect(
       (
         await rpc('comment/create', {

@@ -91,6 +91,9 @@ describe('buildSystemPrompt', () => {
       expect(result).toContain('`end` 将任一未完成阶段直接推进到 `done`')
       expect(result).not.toContain('Boss 执行 `approve-proposal`')
       expect(result).toContain('问题未确认时保持当前阶段；按上述提案规则修订或回到讨论')
+      expect(result).toContain(
+        'Reviewer 发现 blocking 时必须在评论中列明依据并退回：`reviewing` 执行 `request-changes`，`acceptance` 执行 `reject`',
+      )
     })
   })
 
