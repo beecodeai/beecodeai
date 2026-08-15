@@ -66,6 +66,7 @@ export const SERVER_METHODS = [
   'session/gitStatus',
   'session/interrupt',
   'session/list',
+  'session/status',
   'task/close',
   'task/copy',
   'task/create',

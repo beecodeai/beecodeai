@@ -11,6 +11,23 @@ export const runtimeListModelsResponse = strict({
   emptyMessage: z.string(),
 })
 export const interruptResponse = strict({ interrupted: z.literal(true) })
+
+export const sessionStatusItemResponse = z.discriminatedUnion('runtimePresent', [
+  strict({
+    sessionId: z.string(),
+    runtimePresent: z.literal(true),
+    lastStatus: z.enum(['idle', 'turn_running']),
+    workdir: z.string().min(1),
+  }),
+  strict({
+    sessionId: z.string(),
+    runtimePresent: z.literal(false),
+    lastStatus: z.enum(['not_running', 'preparing', 'ended', 'failed']),
+    endedAt: z.number().optional(),
+    endedReason: z.string().optional(),
+  }),
+])
+export const sessionStatusResponse = strict({ sessions: z.array(sessionStatusItemResponse) })
 export const gitStatusResponse = z.discriminatedUnion('status', [
   strict({
     status: z.literal('git'),

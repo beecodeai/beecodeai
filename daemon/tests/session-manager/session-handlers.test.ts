@@ -24,6 +24,40 @@ describe('daemon session handlers', () => {
     ).resolves.toEqual({ status: 'already_stopped' })
   })
 
+  it('returns exact workdirs for each active Session in a filtered batch', async () => {
+    const sessionManager = new SessionManager({
+      prepare: async (request) => ({
+        workdir: `/runtime/${request.sessionId} exact`,
+        close: vi.fn(),
+        status: () => 'idle' as const,
+      }),
+    })
+    const handlers = createDaemonSessionHandlers(sessionManager)
+    await sessionManager.ensure({ sessionId: 'a', taskId: 'same-task', agentId: 'same-agent' })
+    await sessionManager.ensure({ sessionId: 'b', taskId: 'same-task', agentId: 'same-agent' })
+    await Promise.all([
+      sessionManager.waitForBackground('a'),
+      sessionManager.waitForBackground('b'),
+    ])
+
+    await expect(handlers.status({} as never, { sessionIds: ['b', 'a'] })).resolves.toEqual({
+      sessions: [
+        {
+          sessionId: 'b',
+          runtimePresent: true,
+          lastStatus: 'idle',
+          workdir: '/runtime/b exact',
+        },
+        {
+          sessionId: 'a',
+          runtimePresent: true,
+          lastStatus: 'idle',
+          workdir: '/runtime/a exact',
+        },
+      ],
+    })
+  })
+
   it('implements batch status omission, explicit empty and unknown ID semantics', async () => {
     const sessionManager = manager()
     const handlers = createDaemonSessionHandlers(sessionManager)

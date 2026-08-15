@@ -190,6 +190,7 @@ export async function openManagedRuntime(
   }
 
   return {
+    workdir: options.workdir,
     status: () => (registry.get(sessionId)?.status === 'turn-running' ? 'turn_running' : 'idle'),
     interrupt: async () => {
       const entry = registry.get(sessionId)

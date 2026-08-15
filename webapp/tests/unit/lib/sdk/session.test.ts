@@ -21,6 +21,28 @@ describe('SessionModule central Session contract', () => {
     })
   })
 
+  it('queries transient status with sessionId only and validates the response', async () => {
+    const post = vi.fn().mockResolvedValue({
+      sessionId: 'session-1',
+      runtimePresent: true,
+      lastStatus: 'idle',
+      workdir: '/tmp/exact cwd',
+    })
+    const session = new SessionModule({ post } as never)
+
+    await expect(session.status({ sessionId: 'session-1' })).resolves.toMatchObject({
+      workdir: '/tmp/exact cwd',
+    })
+    expect(post).toHaveBeenCalledWith('session/status', { sessionId: 'session-1' })
+
+    post.mockResolvedValueOnce({
+      sessionId: 'session-1',
+      runtimePresent: true,
+      lastStatus: 'idle',
+    })
+    await expect(session.status({ sessionId: 'session-1' })).rejects.toThrow()
+  })
+
   it('gets and mutates a Session by canonical sessionId', async () => {
     const row = {
       id: 'session-1',

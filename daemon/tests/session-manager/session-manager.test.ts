@@ -13,7 +13,11 @@ function deferred<T>() {
 
 describe('SessionManager', () => {
   it('returns accepted immediately and shares one prepare across concurrent ensure retries', async () => {
-    const gate = deferred<{ close(): Promise<void>; status(): 'idle' | 'turn_running' }>()
+    const gate = deferred<{
+      workdir: string
+      close(): Promise<void>
+      status(): 'idle' | 'turn_running'
+    }>()
     const prepare = vi.fn(() => gate.promise)
     const manager = new SessionManager({ prepare })
 
@@ -30,10 +34,17 @@ describe('SessionManager', () => {
       sessions: [{ sessionId: 's1', runtimePresent: false, lastStatus: 'preparing' }],
     })
 
-    gate.resolve({ close: vi.fn(), status: () => 'idle' })
+    gate.resolve({ workdir: '/tmp/exact runtime cwd', close: vi.fn(), status: () => 'idle' })
     await manager.waitForBackground('s1')
     expect(manager.status(['s1'])).toEqual({
-      sessions: [{ sessionId: 's1', runtimePresent: true, lastStatus: 'idle' }],
+      sessions: [
+        {
+          sessionId: 's1',
+          runtimePresent: true,
+          lastStatus: 'idle',
+          workdir: '/tmp/exact runtime cwd',
+        },
+      ],
     })
     await expect(manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })).resolves.toEqual(
       { status: 'already_exists', lastStatus: 'idle' },

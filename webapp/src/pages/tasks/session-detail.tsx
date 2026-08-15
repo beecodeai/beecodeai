@@ -20,12 +20,14 @@ import { useAgentStore } from '@/services/agent-store'
 import { useComputerStore } from '@/services/computer-store'
 import { getProviderModel } from '@/services/provider-manager'
 import { useProviderStore } from '@/services/provider-store'
+import { deriveResourceFact, deriveWorkdirFact } from '@/services/session-info-facts'
 import type { ComputerReachability, SessionOperationResult } from '@/services/session-lifecycle'
 import {
   executeSessionLifecycleMutation,
   readComputerReachability,
 } from '@/services/session-lifecycle'
 import { deriveSessionPresentation } from '@/services/session-presentation'
+import { useSessionStatusStore } from '@/services/session-status-store'
 import { useSessionStore } from '@/services/session-store'
 import { useTaskStore } from '@/services/task-store'
 import { SessionConfirmDialogs } from './session-confirm-dialogs'
@@ -55,11 +57,19 @@ export function SessionDetail() {
   const providers = useProviderStore((s) => s.providers)
   const computers = useComputerStore((state) => state.computers)
   const fetchComputers = useComputerStore((state) => state.fetchComputers)
+  const refreshComputerHealth = useComputerStore((state) => state.refreshComputerHealth)
   const fetchProviders = useProviderStore((s) => s.fetchProviders)
+  const refreshSessionStatus = useSessionStatusStore((state) => state.refreshSessionStatus)
 
   const task = tasks[taskId ?? '']
   const allSessions = sessionMap[taskId ?? ''] ?? []
   const session = allSessions.find((s) => s.id === sessionId)
+  const sessionStatusEntry = useSessionStatusStore((state) =>
+    session ? state.statusBySessionId[session.id] : undefined,
+  )
+  const computerHealthEntry = useComputerStore((state) =>
+    session?.computerId ? state.healthByComputerId[session.computerId] : undefined,
+  )
   const blocks = useMemo(() => blocksMap[sessionId ?? ''] ?? [], [blocksMap, sessionId])
   const isStreaming = false
 
@@ -82,10 +92,6 @@ export function SessionDetail() {
   const [gitStatusMessage, setGitStatusMessage] = useState<string | null>(null)
   const [contextUsage, setContextUsage] = useState<{ used: number; total: number } | null>(null)
   const [contextUsageMessage, setContextUsageMessage] = useState<string | null>(null)
-  const [sessionMemory] = useState<{
-    rss_bytes: number
-    process_count: number
-  } | null>(null)
   const [showSessionInfo, setShowSessionInfo] = useState(false)
   const [reachability, setReachability] = useState<ComputerReachability>('unknown')
   const [operationResult, setOperationResult] = useState<SessionOperationResult | null>(null)
@@ -149,6 +155,26 @@ export function SessionDetail() {
       }
     })()
   }, [session?.computerId, sessionId])
+
+  useEffect(() => {
+    if (!session) return
+    void refreshSessionStatus(session.id)
+    void refreshComputerHealth(session.computerId)
+  }, [refreshComputerHealth, refreshSessionStatus, session])
+
+  const workdirFact = useMemo(() => deriveWorkdirFact(sessionStatusEntry), [sessionStatusEntry])
+  const resourceFact = useMemo(
+    () => deriveResourceFact(computerHealthEntry, session?.id ?? ''),
+    [computerHealthEntry, session?.id],
+  )
+
+  const retryWorkdir = useCallback(() => {
+    if (session) void refreshSessionStatus(session.id)
+  }, [refreshSessionStatus, session])
+
+  const retryResource = useCallback(() => {
+    if (session) void refreshComputerHealth(session.computerId)
+  }, [refreshComputerHealth, session])
 
   const refreshSessionFacts = useCallback(async () => {
     if (!sessionId) return
@@ -398,12 +424,14 @@ export function SessionDetail() {
         computerId={session?.computerId}
         reachability={reachability}
         model={model}
-        workdir={undefined}
+        workdirFact={workdirFact}
+        resourceFact={resourceFact}
+        onRetryWorkdir={retryWorkdir}
+        onRetryResource={retryResource}
         contextUsage={contextUsage}
         contextUsageMessage={contextUsageMessage}
         gitInfo={gitInfo}
         gitStatusMessage={gitStatusMessage}
-        memoryUsage={sessionMemory}
       />
     </PageLayout>
   )

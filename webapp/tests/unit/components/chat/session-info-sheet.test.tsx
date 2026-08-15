@@ -1,6 +1,9 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { SessionInfoSheet } from '@/components/chat/session-info-sheet'
+
+const copy = vi.fn()
+vi.mock('@/hooks/use-clipboard', () => ({ useClipboard: () => ({ copy, copied: false }) }))
 
 describe('SessionInfoSheet Git changes', () => {
   it('shows normal and untracked paths once, and rename paths from old to new without altering spaces or Unicode', () => {
@@ -59,5 +62,91 @@ describe('SessionInfoSheet central state facts', () => {
     expect(screen.getByText('Workstation（computer-a）')).toBeInTheDocument()
     expect(screen.getByText('可达性')).toBeInTheDocument()
     expect(screen.getByText('offline')).toBeInTheDocument()
+  })
+})
+
+describe('SessionInfoSheet runtime facts', () => {
+  it('shows and copies the exact available workdir', () => {
+    copy.mockClear()
+    render(
+      <SessionInfoSheet
+        open
+        onClose={vi.fn()}
+        contextUsage={null}
+        workdirFact={{ status: 'available', value: '/tmp/精确 path ' }}
+        resourceFact={{ status: 'available', currentBytes: 0, processCount: 0 }}
+      />,
+    )
+
+    const workdir = screen.getByText('/tmp/精确 path', { exact: true })
+    expect(workdir.textContent).toBe('/tmp/精确 path ')
+    fireEvent.click(screen.getByRole('button', { name: '复制' }))
+    expect(copy).toHaveBeenCalledWith('/tmp/精确 path ')
+    expect(screen.getByText('0 B · 0 个进程')).toBeInTheDocument()
+  })
+
+  it.each([
+    [{ status: 'loading' as const }, '正在加载工作目录…'],
+    [
+      { status: 'unavailable' as const, reason: 'ended' as const },
+      '当前 Runtime 已结束，工作目录不可用',
+    ],
+    [{ status: 'offline' as const, message: 'Computer 离线' }, 'Computer 离线'],
+    [{ status: 'error' as const, message: 'Daemon 响应失败' }, 'Daemon 响应失败'],
+  ])('shows non-available workdir state without a copy button', (workdirFact, text) => {
+    render(
+      <SessionInfoSheet
+        open
+        onClose={vi.fn()}
+        contextUsage={null}
+        workdirFact={workdirFact}
+        resourceFact={{ status: 'empty' }}
+        onRetryWorkdir={vi.fn()}
+      />,
+    )
+    expect(screen.getByText(text)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '复制' })).not.toBeInTheDocument()
+  })
+
+  it('distinguishes an empty resource snapshot from stale values and retries each fact separately', () => {
+    const retryWorkdir = vi.fn()
+    const retryResource = vi.fn()
+    const { rerender } = render(
+      <SessionInfoSheet
+        open
+        onClose={vi.fn()}
+        contextUsage={null}
+        workdirFact={{ status: 'error', message: 'status failed' }}
+        resourceFact={{ status: 'empty' }}
+        onRetryWorkdir={retryWorkdir}
+        onRetryResource={retryResource}
+      />,
+    )
+    expect(screen.getByText('无当前活跃资源记录')).toBeInTheDocument()
+    expect(screen.queryByText(/0 B/)).not.toBeInTheDocument()
+    const retryButtons = screen.getAllByRole('button', { name: '重试' })
+    fireEvent.click(retryButtons[0]!)
+    fireEvent.click(retryButtons[1]!)
+    expect(retryWorkdir).toHaveBeenCalledOnce()
+    expect(retryResource).toHaveBeenCalledOnce()
+
+    rerender(
+      <SessionInfoSheet
+        open
+        onClose={vi.fn()}
+        contextUsage={null}
+        workdirFact={{ status: 'loading' }}
+        resourceFact={{
+          status: 'stale',
+          currentBytes: 1048576,
+          processCount: 2,
+          fetchedAt: 100,
+          message: '刷新失败',
+        }}
+      />,
+    )
+    expect(screen.getByText(/上次数据/)).toBeInTheDocument()
+    expect(screen.getByText(/1.0 MB · 2 个进程/)).toBeInTheDocument()
+    expect(screen.getByText(/刷新失败/)).toBeInTheDocument()
   })
 })

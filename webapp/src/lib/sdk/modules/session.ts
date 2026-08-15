@@ -6,7 +6,12 @@ import { z } from 'zod'
  */
 
 import type { GitStatusResult } from '../../schemas/agents-api.js'
-import { type SessionRow, SessionRowSchema } from '../../schemas/sessions.js'
+import {
+  type SessionRow,
+  SessionRowSchema,
+  type SessionStatus,
+  SessionStatusSchema,
+} from '../../schemas/sessions.js'
 import type { HttpClient } from '../http-transport.js'
 
 // ─── Context Usage ────────────────────────────────────────────────
@@ -75,6 +80,12 @@ export class SessionModule {
   }
 
   // ─── Session Info ─────────────────────────────────────────────────
+
+  status(params: { sessionId: string }): Promise<SessionStatus> {
+    return this.#http
+      .post('session/status', { ...params })
+      .then((response) => SessionStatusSchema.parse(response))
+  }
 
   gitStatus(params: { sessionId: string; computerId: string }): Promise<GitStatusResult> {
     return this.#http.post('session/gitStatus', { ...params })

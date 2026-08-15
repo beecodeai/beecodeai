@@ -57,3 +57,37 @@ describe('SessionRowSchema — canonical central projection', () => {
     ).toBe(true)
   })
 })
+
+describe('SessionStatusSchema — transient Runtime facts', () => {
+  it('requires exact workdir only for an active Runtime', async () => {
+    const { SessionStatusSchema } = await import('@/lib/schemas/sessions.js')
+    expect(
+      SessionStatusSchema.parse({
+        sessionId: 'session-1',
+        runtimePresent: true,
+        lastStatus: 'idle',
+        workdir: '/tmp/exact cwd',
+      }),
+    ).toEqual({
+      sessionId: 'session-1',
+      runtimePresent: true,
+      lastStatus: 'idle',
+      workdir: '/tmp/exact cwd',
+    })
+    expect(
+      SessionStatusSchema.safeParse({
+        sessionId: 'session-1',
+        runtimePresent: true,
+        lastStatus: 'idle',
+      }).success,
+    ).toBe(false)
+    expect(
+      SessionStatusSchema.safeParse({
+        sessionId: 'session-1',
+        runtimePresent: false,
+        lastStatus: 'ended',
+        workdir: '/tmp/stale',
+      }).success,
+    ).toBe(false)
+  })
+})
