@@ -63,7 +63,7 @@ describe('session CLI 参数映射', () => {
 
   beforeEach(() => {
     vi.mocked(serverApiCall).mockReset()
-    vi.mocked(serverApiCall).mockResolvedValue([])
+    vi.mocked(serverApiCall).mockResolvedValue({ items: [] })
     vi.mocked(daemonApiCall).mockReset()
     vi.mocked(daemonApiCall).mockResolvedValue([])
     mockGetAuthorTaskId.mockReturnValue('task-ctx')

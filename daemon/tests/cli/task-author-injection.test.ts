@@ -28,7 +28,7 @@ import { serverApiCall } from '../../src/cli/shared.js'
 describe('task CLI author 注入', () => {
   beforeEach(() => {
     vi.mocked(serverApiCall).mockReset()
-    vi.mocked(serverApiCall).mockResolvedValue([])
+    vi.mocked(serverApiCall).mockResolvedValue({})
     setTestSessionContext({ agentId: 'claude-dev', taskId: 'test-task-ctx' })
   })
 
@@ -245,6 +245,7 @@ describe('task CLI author 注入', () => {
   })
 
   it('task list（读操作）不注入 author', async () => {
+    vi.mocked(serverApiCall).mockResolvedValue({ items: [] })
     await runTaskCommand(['list'])
     expect(serverApiCall).toHaveBeenCalledWith('task/list', {})
   })
@@ -269,7 +270,7 @@ describe('task CLI author 注入', () => {
 describe('comment CLI author 注入', () => {
   beforeEach(() => {
     vi.mocked(serverApiCall).mockReset()
-    vi.mocked(serverApiCall).mockResolvedValue([])
+    vi.mocked(serverApiCall).mockResolvedValue({})
     setTestSessionContext({ agentId: 'claude-dev', taskId: 'test-task-ctx' })
   })
 
@@ -384,6 +385,7 @@ describe('comment CLI author 注入', () => {
   })
 
   it('comment list（读操作）不注入 author', async () => {
+    vi.mocked(serverApiCall).mockResolvedValue({ items: [] })
     await runCommentCommand(['list', '--task-id', 'i1'])
     expect(serverApiCall).toHaveBeenCalledWith('comment/list', { taskId: 'i1' })
   })

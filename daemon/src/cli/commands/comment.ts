@@ -47,7 +47,8 @@ export function registerCommentCommands(program: Command): void {
         }
         const result = await serverApiCall('comment/list', params)
         output(result, (data) => {
-          formatTable(data as Record<string, unknown>[], COMMENT_LIST_COLUMNS)
+          const { items } = data as { items: Record<string, unknown>[] }
+          formatTable(items, COMMENT_LIST_COLUMNS)
         })
       }),
     )

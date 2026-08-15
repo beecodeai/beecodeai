@@ -84,7 +84,8 @@ export function registerCredentialCommands(program: Command): void {
       withErrorHandling(async () => {
         const result = await serverApiCall('credential/list')
         output(result, (data) => {
-          formatTable(data as Record<string, unknown>[], CREDENTIAL_LIST_COLUMNS)
+          const { items } = data as { items: Record<string, unknown>[] }
+          formatTable(items, CREDENTIAL_LIST_COLUMNS)
         })
       }),
     )

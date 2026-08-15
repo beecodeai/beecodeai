@@ -68,7 +68,7 @@ describe('task CLI human output', () => {
   })
 
   it('task list 每个任务一行并显示在岗和待命数量', async () => {
-    mockServerApiCall.mockResolvedValue([task])
+    mockServerApiCall.mockResolvedValue({ items: [task] })
 
     const lines = await runTaskCommand(['list'])
 

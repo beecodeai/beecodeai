@@ -42,7 +42,8 @@ export function registerCollectionCommands(program: Command): void {
       withErrorHandling(async () => {
         const result = await serverApiCall('collection/list')
         output(result, (data) => {
-          formatTable(data as Record<string, unknown>[], COLLECTION_LIST_COLUMNS)
+          const { items } = data as { items: Record<string, unknown>[] }
+          formatTable(items, COLLECTION_LIST_COLUMNS)
         })
       }),
     )

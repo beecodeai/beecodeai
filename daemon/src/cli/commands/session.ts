@@ -76,7 +76,8 @@ export function registerSessionCommands(program: Command): void {
         if (opts.status) params.lastStatus = opts.status.replaceAll('-', '_')
         const result = await serverApiCall('session/list', params)
         output(result, (data) => {
-          formatTable(data as Record<string, unknown>[], SESSION_LIST_COLUMNS)
+          const { items } = data as { items: Record<string, unknown>[] }
+          formatTable(items, SESSION_LIST_COLUMNS)
         })
       }),
     )
