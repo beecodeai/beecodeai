@@ -73,6 +73,17 @@ describe('daemon routing', () => {
     })
   })
 
+  it('maps endpoint connection failures to the canonical transport error', async () => {
+    await installContext()
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('fetch failed'))
+    const { serverApiCall } = await import('../../src/cli/shared.js')
+
+    await expect(serverApiCall('agent/list')).rejects.toMatchObject({
+      code: 'EndpointUnreachable',
+      status: 503,
+    })
+  })
+
   it('fails a stalled Daemon request at the canonical deadline', async () => {
     await installContext()
     const controller = new AbortController()

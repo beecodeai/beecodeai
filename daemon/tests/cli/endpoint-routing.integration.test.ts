@@ -255,7 +255,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
       request: {
         method: 'POST',
         path: '/api/pullRequest/view',
-        body: { url: 'https://github.com/acme/repo/pull/1' },
+        body: { taskId: 'task-route-test', url: 'https://github.com/acme/repo/pull/1' },
       },
     },
     {
@@ -274,11 +274,20 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     },
     {
       name: 'Agent create',
-      args: ['agent', 'create', '--id', 'agent-new'],
+      args: [
+        'agent',
+        'create',
+        '--id',
+        'agent-new',
+        '--computer-id',
+        'computer-a',
+        '--runtime-type',
+        'codebuddy',
+      ],
       request: {
         method: 'POST',
         path: '/api/agent/create',
-        body: { id: 'agent-new' },
+        body: { id: 'agent-new', computerId: 'computer-a', runtimeType: 'codebuddy' },
       },
     },
     {
@@ -320,11 +329,11 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     },
     {
       name: 'Comment list',
-      args: ['comment', 'list', '--task-id', 'task-a'],
+      args: ['comment', 'list', '--task-id', 'task-a', '--after-id', '7'],
       request: {
         method: 'POST',
         path: '/api/comment/list',
-        body: { taskId: 'task-a' },
+        body: { taskId: 'task-a', afterEventId: 7 },
       },
     },
     {
@@ -495,9 +504,6 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
         body: {
           taskId: 'task-route-test',
           url: 'https://github.com/acme/repo/pull/1',
-          authorId: 'agent-route-test',
-          authorType: 'agent',
-          authorTaskId: 'task-route-test',
         },
       },
     },
@@ -535,11 +541,11 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     },
     {
       name: 'Session list',
-      args: ['session', 'list'],
+      args: ['session', 'list', '--status', 'turn-running'],
       request: {
         method: 'POST',
         path: '/api/session/list',
-        body: { taskId: 'task-route-test' },
+        body: { taskId: 'task-route-test', lastStatus: 'turn_running' },
       },
     },
     {
@@ -628,7 +634,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
       args: ['task', 'auto-follow-up', '--id', 'task-a', '--disable'],
       request: {
         method: 'POST',
-        path: '/api/task/updateAutoFollowUp',
+        path: '/api/task/setAutoFollowUp',
         body: {
           id: 'task-a',
           enabled: false,
@@ -661,7 +667,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
         path: '/api/task/link',
         body: {
           id: 'task-a',
-          relatedTaskId: 'task-b',
+          relatedId: 'task-b',
           authorId: 'agent-route-test',
           authorType: 'agent',
           authorTaskId: 'task-route-test',
@@ -685,11 +691,11 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     },
     {
       name: 'Task events',
-      args: ['task', 'events', '--id', 'task-a'],
+      args: ['task', 'events', '--id', 'task-a', '--after-id', '7'],
       request: {
         method: 'POST',
         path: '/api/task/getEvents',
-        body: { taskId: 'task-a' },
+        body: { taskId: 'task-a', afterEventId: 7 },
       },
     },
     {
@@ -712,7 +718,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
       request: {
         method: 'POST',
         path: '/api/session/close',
-        body: { id: 'session-a' },
+        body: { sessionId: 'session-a' },
       },
     },
     {
@@ -721,7 +727,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
       request: {
         method: 'POST',
         path: '/api/session/abandon',
-        body: { id: 'session-a' },
+        body: { sessionId: 'session-a' },
       },
     },
   ])('$name requests only Server', async ({ args, request }) => {
@@ -730,6 +736,39 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     const result = await runCli(server.url, daemon.url, args)
     expect(result).toMatchObject({ status: 0 })
     expect(server.requests).toEqual([request])
+    expect(daemon.requests).toEqual([])
+  })
+
+  it('documents and rejects missing Agent Computer/Runtime before transport', async () => {
+    const server = await startStrictEndpoint([])
+    const daemon = await startStrictEndpoint([])
+    const help = await runCli(server.url, daemon.url, ['agent', 'create', '--help'], false)
+    expect(help.status).toBe(0)
+    expect(help.stdout).toContain('--computer-id <id>')
+    expect(help.stdout).toContain('--runtime-type <type>')
+
+    const missingComputer = await runCli(server.url, daemon.url, [
+      'agent',
+      'create',
+      '--id',
+      'missing-computer',
+      '--runtime-type',
+      'codebuddy',
+    ])
+    expect(missingComputer.status).toBe(1)
+    expect(missingComputer.stderr).toContain("required option '--computer-id <id>' not specified")
+
+    const missingRuntime = await runCli(server.url, daemon.url, [
+      'agent',
+      'create',
+      '--id',
+      'missing-runtime',
+      '--computer-id',
+      'computer-a',
+    ])
+    expect(missingRuntime.status).toBe(1)
+    expect(missingRuntime.stderr).toContain("required option '--runtime-type <type>' not specified")
+    expect(server.requests).toEqual([])
     expect(daemon.requests).toEqual([])
   })
 
@@ -855,7 +894,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     const request = {
       method: 'POST',
       path: '/api/pullRequest/view',
-      body: { url: 'https://github.com/acme/repo/pull/1' },
+      body: { taskId: 'task-route-test', url: 'https://github.com/acme/repo/pull/1' },
     }
     const server = await startStrictEndpoint([request], 500)
     const daemon = await startStrictEndpoint([])

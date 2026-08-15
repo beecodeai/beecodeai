@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { ErrorCode, type ErrorCodeValue, RpcError } from '../errors'
 import { MANAGED_RUNTIME_TYPES } from '../runtime/managed-runtime-manifest'
 import { WORKFLOW_ACTIONS, WORKFLOW_STAGES } from '../services/task-workflow'
 import type { EnsureSessionRequest } from './session-manager'
@@ -246,6 +247,14 @@ const errorSchema = z
   .object({ code: z.string(), message: z.string(), data: z.unknown().optional() })
   .strict()
 const JSON_CONTENT_TYPE = /^application\/json(?:\s*;|$)/i
+const SERVER_ERROR_CODES = new Set<string>(Object.values(ErrorCode))
+
+function throwServerRejection(error: z.infer<typeof errorSchema>): never {
+  if (SERVER_ERROR_CODES.has(error.code)) {
+    throw new RpcError(error.code as ErrorCodeValue, error.message, error.data)
+  }
+  throw new Error(`Server request rejected: ${error.code}`)
+}
 
 export type ExecutionContext = z.infer<typeof executionContextSchema>
 export type CredentialMaterialization = z.infer<typeof credentialSchema>
@@ -360,7 +369,7 @@ export class SessionServerClient {
         ? errorSchema.safeParse(raw)
         : { success: false as const }
       if (!parsed.success) throw new Error('Malformed Server error')
-      throw new Error(`Server request rejected: ${parsed.data.code}`)
+      throwServerRejection(parsed.data)
     }
 
     const contentType = response.headers.get('content-type') ?? ''
@@ -479,7 +488,7 @@ export class SessionServerClient {
         ? errorSchema.safeParse(raw)
         : { success: false as const }
       if (!parsed.success) throw new Error('Malformed Server error')
-      throw new Error(`Server request rejected: ${parsed.data.code}`)
+      throwServerRejection(parsed.data)
     }
     if (!JSON_CONTENT_TYPE.test(contentType) || raw === undefined)
       throw new Error('Malformed Server success response')

@@ -229,6 +229,14 @@ const updateAgents: RpcHandler = async (ctx, raw) => {
         else reviewer = aid
       }
     }
+    const [firstMember, secondMember] = [...active, ...paused]
+    if (firstMember === undefined) {
+      executor = null
+      reviewer = null
+    } else {
+      executor ??= firstMember
+      reviewer ??= secondMember ?? executor
+    }
     sqlite
       .prepare(
         'UPDATE tasks SET agentIds=?,pausedAgentIds=?,executorAgentId=?,reviewerAgentId=? WHERE id=?',

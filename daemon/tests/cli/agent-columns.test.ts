@@ -5,8 +5,7 @@
  * 不引用不存在的字段（name, status）。
  *
  * Agent 真实字段来自 src/schemas/wire-outbound/agents.ts 的 AgentWithPathsSchema，
- * 实测 --json agent list 输出字段：id, displayName, providerId, description,
- * deletedAt, createdAt, updatedAt。
+ * 实测 --json agent list 输出字段包含 canonical computerId/runtimeType 归属。
  */
 
 import { describe, expect, it } from 'vitest'
@@ -46,6 +45,12 @@ describe('AGENT_DETAIL_FIELDS 字段名', () => {
   it('不包含 status（schema 没有此字段）', () => {
     const keys = AGENT_DETAIL_FIELDS.map(([k]) => k)
     expect(keys).not.toContain('status')
+  })
+
+  it('包含 canonical Computer 与 Runtime 归属', () => {
+    const keys = AGENT_DETAIL_FIELDS.map(([k]) => k)
+    expect(keys).toContain('computerId')
+    expect(keys).toContain('runtimeType')
   })
 
   it('包含 providerId 字段', () => {

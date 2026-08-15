@@ -287,7 +287,7 @@ export function registerTaskCommands(program: Command): void {
     .requiredOption('--disable', '关闭自动跟进')
     .action(
       withErrorHandling(async (opts: { id: string; disable: boolean }) => {
-        const result = await serverApiCall('task/updateAutoFollowUp', {
+        const result = await serverApiCall('task/setAutoFollowUp', {
           id: opts.id,
           enabled: false,
           ...author(),
@@ -401,7 +401,7 @@ export function registerTaskCommands(program: Command): void {
       withErrorHandling(async (opts: { id: string; relatedId: string }) => {
         const result = await serverApiCall('task/link', {
           id: opts.id,
-          relatedTaskId: opts.relatedId,
+          relatedId: opts.relatedId,
           ...author(),
         })
         output(result, (data) => {
@@ -439,7 +439,7 @@ export function registerTaskCommands(program: Command): void {
       withErrorHandling(async (opts: { id: string; afterId?: string }) => {
         const params: Record<string, unknown> = { taskId: opts.id }
         if (opts.afterId) {
-          params.afterId = parseInt(opts.afterId, 10)
+          params.afterEventId = parseInt(opts.afterId, 10)
         }
         const result = await serverApiCall('task/getEvents', params)
         output(result, (data) => {

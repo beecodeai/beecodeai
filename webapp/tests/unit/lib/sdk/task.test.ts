@@ -45,7 +45,7 @@ describe('TaskModule.updateAutoFollowUp', () => {
       authorType: 'human',
     })
 
-    expect(post).toHaveBeenCalledWith('task/updateAutoFollowUp', {
+    expect(post).toHaveBeenCalledWith('task/setAutoFollowUp', {
       id: 'repo_1',
       enabled: true,
       authorId: 'boss',

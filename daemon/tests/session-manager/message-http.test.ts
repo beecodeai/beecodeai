@@ -291,10 +291,10 @@ describe('daemon session messages HTTP', () => {
 
     const result = await post(port, { sessionId: 's1' })
 
-    expect(result.status).toBe(500)
+    expect(result.status).toBe(404)
     expect(result.body).toEqual({
-      code: 'InternalError',
-      message: 'Server request rejected: SessionNotFound',
+      code: 'SessionNotFound',
+      message: 'missing',
     })
     expect(requests).toEqual([{ sessionId: 's1' }])
   })

@@ -113,6 +113,14 @@ describe('central business HTTP API', () => {
     })
     expect(external.response.status).toBe(400)
     expect(external.body.code).toBe('InvalidParams')
+    for (const incomplete of [
+      { id: 'missing-computer', runtimeType: 'claude' },
+      { id: 'missing-runtime', computerId: computer },
+    ]) {
+      const rejected = await rpc('agent/create', incomplete)
+      expect(rejected.response.status).toBe(400)
+      expect(rejected.body.code).toBe('InvalidParams')
+    }
     const created = await rpc('agent/create', {
       id: 'managed',
       computerId: computer,
@@ -314,9 +322,13 @@ describe('center secrets, workflow, context, and attachments', () => {
     await rpc('agent/create', { id: 'agent', computerId: computer, runtimeType: 'claude' })
     await rpc('repo/create', { id: 'repo', repoType: 'git', gitUrl: 'git@example/repo.git' })
     const task = (await rpc('task/create', { repoId: 'repo', title: 'Task' })).body
-    await rpc('task/updateAgents', {
+    const assigned = await rpc('task/updateAgents', {
       id: task.id,
       changes: [{ action: 'assign_agent', agentId: 'agent' }],
+    })
+    expect(assigned.body).toMatchObject({
+      executorAgentId: 'agent',
+      reviewerAgentId: 'agent',
     })
     const plannedSession = db.sqlite
       .prepare("SELECT id FROM sessions WHERE taskId=? AND agentId=? AND desiredState='active'")
@@ -570,6 +582,46 @@ describe('center secrets, workflow, context, and attachments', () => {
     })
     expect(response.status).toBe(200)
     expect((await rpc('task/get', { id: task.id })).body.workflowStage).toBe('proposed')
+    expect(
+      (
+        await rpc('comment/create', {
+          taskId: task.id,
+          content: '',
+          attachmentRefs: [],
+          workflowAction: 'enter-privileged',
+        })
+      ).response.status,
+    ).toBe(200)
+    expect(await rpc('task/get', { id: task.id })).toMatchObject({
+      body: { workflowStage: 'proposed', privilegedMode: true },
+    })
+    expect(
+      (
+        await rpc('comment/create', {
+          taskId: task.id,
+          content: '',
+          attachmentRefs: [],
+          workflowAction: 'exit-privileged',
+        })
+      ).response.status,
+    ).toBe(200)
+    expect((await rpc('task/get', { id: task.id })).body.privilegedMode).toBe(false)
+    db.sqlite
+      .prepare("UPDATE tasks SET workflowStage='acceptance',privilegedMode=1 WHERE id=?")
+      .run(task.id)
+    expect(
+      (
+        await rpc('comment/create', {
+          taskId: task.id,
+          content: '',
+          attachmentRefs: [],
+          workflowAction: 'accept',
+        })
+      ).response.status,
+    ).toBe(200)
+    expect(await rpc('task/get', { id: task.id })).toMatchObject({
+      body: { workflowStage: 'done', privilegedMode: false },
+    })
     expect(
       db.sqlite
         .prepare('SELECT desiredState FROM sessions WHERE id=?')

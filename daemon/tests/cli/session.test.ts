@@ -104,7 +104,7 @@ describe('session CLI 参数映射', () => {
     await runSessionCommand(['list', '--status', 'turn-running'])
     expect(serverApiCall).toHaveBeenCalledWith('session/list', {
       taskId: 'task-ctx',
-      status: 'turn-running',
+      lastStatus: 'turn_running',
     })
   })
 
@@ -113,7 +113,7 @@ describe('session CLI 参数映射', () => {
     expect(serverApiCall).toHaveBeenCalledWith('session/list', {
       taskId: 't1',
       agentId: 'a1',
-      status: 'idle',
+      lastStatus: 'idle',
     })
   })
 
@@ -153,14 +153,14 @@ describe('session CLI 参数映射', () => {
 
   it('session close 传 id', async () => {
     await runSessionCommand(['close', '--id', 'sess-1'])
-    expect(serverApiCall).toHaveBeenCalledWith('session/close', { id: 'sess-1' })
+    expect(serverApiCall).toHaveBeenCalledWith('session/close', { sessionId: 'sess-1' })
   })
 
   // ─── abandon ─────────────────────────────────────────────────────
 
   it('session abandon 传 id', async () => {
     await runSessionCommand(['abandon', '--id', 'sess-1'])
-    expect(serverApiCall).toHaveBeenCalledWith('session/abandon', { id: 'sess-1' })
+    expect(serverApiCall).toHaveBeenCalledWith('session/abandon', { sessionId: 'sess-1' })
   })
 
   it.each([

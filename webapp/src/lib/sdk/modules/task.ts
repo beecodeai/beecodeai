@@ -73,7 +73,7 @@ export class TaskModule {
     authorId: string
     authorType: 'human' | 'agent'
   }): Promise<TaskResponse> {
-    return this.#http.post('task/updateAutoFollowUp', { ...params })
+    return this.#http.post('task/setAutoFollowUp', { ...params })
   }
 
   close(params: { id: string; permanent?: boolean }): Promise<TaskResponse> {

@@ -3,11 +3,11 @@
  *
  * beecodeai agent list
  * beecodeai agent get --id <slug>
- * beecodeai agent create --id <slug> [--display-name <name>] [--provider-id <id>] [--builtin-model <model>] [--description <desc>] [--runtime-type <type>] [--message-delivery-script <script>] [--order <n>]
+ * beecodeai agent create --id <slug> --computer-id <id> --runtime-type <type> [--display-name <name>] [--provider-id <id>] [--builtin-model <model>] [--description <desc>] [--order <n>]
  * beecodeai agent update --id <slug> [--display-name <name>] [--provider-id <id>] [--builtin-model <model>] [--description <desc>] [--message-delivery-script <script>] [--order <n>]
  *
  * Agent 真实返回字段（来自 AgentWithPathsSchema + DB description 列）：
- * id, displayName, providerId, description, deletedAt, createdAt, updatedAt
+ * id, computerId, runtimeType, displayName, providerId, description, createdAt, updatedAt
  */
 
 import type { Command } from 'commander'
@@ -24,8 +24,9 @@ export const AGENT_LIST_COLUMNS = [
 export const AGENT_DETAIL_FIELDS: [string, string][] = [
   ['id', 'ID'],
   ['displayName', '名称'],
-  ['providerId', 'Provider'],
+  ['computerId', 'Computer'],
   ['runtimeType', 'Runtime'],
+  ['providerId', 'Provider'],
   ['description', '描述'],
   ['createdAt', '创建时间'],
   ['updatedAt', '更新时间'],
@@ -66,6 +67,8 @@ export function registerAgentCommands(program: Command): void {
     .command('create')
     .description('创建 Agent')
     .requiredOption('--id <slug>', 'Agent ID（slug 格式）')
+    .requiredOption('--computer-id <id>', '所属 Computer ID')
+    .requiredOption('--runtime-type <type>', 'Runtime 类型（claude | codex | codebuddy）')
     .option('--display-name <name>', '显示名称')
     .option('--provider-id <id>', '模型供应商 ID')
     .option('--builtin-model <model>', 'Runtime 内置模型名称')
@@ -75,13 +78,19 @@ export function registerAgentCommands(program: Command): void {
       withErrorHandling(
         async (opts: {
           id: string
+          computerId: string
+          runtimeType: string
           displayName?: string
           providerId?: string
           builtinModel?: string
           description?: string
           order?: string
         }) => {
-          const params: Record<string, unknown> = { id: opts.id }
+          const params: Record<string, unknown> = {
+            id: opts.id,
+            computerId: opts.computerId,
+            runtimeType: opts.runtimeType,
+          }
           if (opts.displayName !== undefined) params.displayName = opts.displayName
           if (opts.providerId !== undefined) params.providerId = opts.providerId
           if (opts.builtinModel !== undefined) params.builtinModel = opts.builtinModel
