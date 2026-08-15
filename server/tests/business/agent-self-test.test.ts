@@ -402,67 +402,66 @@ it('preserves unknown hidden records without blocking a later independent self-t
   expect(db.prepare('SELECT id FROM tasks WHERE id=?').get(result.taskId)).toBeUndefined()
 })
 
-it.each([
-  'subscription-error',
-  'early-eof',
-  'reader-error',
-] as const)('fails closed and drains relay %s without cleanup replay', async (failure) => {
-  const root = mkdtempSync(join(tmpdir(), `agent-self-test-relay-${failure}-`)),
-    database = openDatabase(join(root, 'db.sqlite')),
-    db = database.sqlite
-  cleanups.push(() => {
-    database.close()
-    rmSync(root, { recursive: true, force: true })
-  })
-  db.exec(
-    `INSERT INTO computers VALUES('c','C','http://daemon',NULL,1,1); INSERT INTO agents VALUES('a','c','A','',NULL,'claude','',NULL,1,1);`,
-  )
-  const cleanup = vi.fn(async () => ({ status: 'cleaned' })),
-    eventsAvailable = vi.fn(async () => ({ status: 'accepted' }))
-  const ctx = {
-    requestId: 'r',
-    deps: {
-      db: database,
-      daemonClient: {
-        ensure: vi.fn(async () => ({ status: 'accepted', lastStatus: 'preparing' })),
-        eventsAvailable,
-        status: vi.fn(async (_endpoint: string, sessionIds: string[]) => ({
-          sessions: [{ sessionId: sessionIds[0], lastStatus: 'idle' }],
-        })),
-        transient: cleanup,
+it.each(['subscription-error', 'early-eof', 'reader-error'] as const)(
+  'fails closed and drains relay %s without cleanup replay',
+  async (failure) => {
+    const root = mkdtempSync(join(tmpdir(), `agent-self-test-relay-${failure}-`)),
+      database = openDatabase(join(root, 'db.sqlite')),
+      db = database.sqlite
+    cleanups.push(() => {
+      database.close()
+      rmSync(root, { recursive: true, force: true })
+    })
+    db.exec(
+      `INSERT INTO computers VALUES('c','C','http://daemon',NULL,1,1); INSERT INTO agents VALUES('a','c','A','',NULL,'claude','',NULL,1,1);`,
+    )
+    const cleanup = vi.fn(async () => ({ status: 'cleaned' })),
+      eventsAvailable = vi.fn(async () => ({ status: 'accepted' }))
+    const ctx = {
+      requestId: 'r',
+      deps: {
+        db: database,
+        daemonClient: {
+          ensure: vi.fn(async () => ({ status: 'accepted', lastStatus: 'preparing' })),
+          eventsAvailable,
+          status: vi.fn(async (_endpoint: string, sessionIds: string[]) => ({
+            sessions: [{ sessionId: sessionIds[0], lastStatus: 'idle' }],
+          })),
+          transient: cleanup,
+        },
+        statusProjector: { acknowledgedStatus: vi.fn(() => undefined) },
       },
-      statusProjector: { acknowledgedStatus: vi.fn(() => undefined) },
-    },
-  } as unknown as HandlerCtx
-  const relay = vi.fn(
-    async (
-      _deps,
-      _sessionId,
-      _lastSeq,
-      requestId: string,
-      _controller,
-      sendFrame: (value: unknown) => Promise<void>,
-    ) => {
-      if (failure === 'reader-error') throw new Error('invalid SSE sequence')
-      await sendFrame({
-        type: 'subscribe-response',
-        requestId,
-        ok: failure !== 'subscription-error',
-        ...(failure === 'subscription-error'
-          ? { error: { code: 'MessageStoreNotFound', message: 'Message store not found' } }
-          : { result: { status: 'idle' } }),
-      })
-    },
-  )
-  await expect(runAgentSelfTest(ctx, 'a', 100, relay)).rejects.toMatchObject({
-    code: 'OutcomeUnknown',
-  })
-  expect(cleanup).toHaveBeenCalledTimes(1)
-  if (failure === 'subscription-error') expect(eventsAvailable).not.toHaveBeenCalled()
-  expect(
-    db.prepare('SELECT count(*) count FROM tasks WHERE repoId=?').get(SYSTEM_TEST_REPO_ID),
-  ).toEqual({ count: 0 })
-})
+    } as unknown as HandlerCtx
+    const relay = vi.fn(
+      async (
+        _deps,
+        _sessionId,
+        _lastSeq,
+        requestId: string,
+        _controller,
+        sendFrame: (value: unknown) => Promise<void>,
+      ) => {
+        if (failure === 'reader-error') throw new Error('invalid SSE sequence')
+        await sendFrame({
+          type: 'subscribe-response',
+          requestId,
+          ok: failure !== 'subscription-error',
+          ...(failure === 'subscription-error'
+            ? { error: { code: 'MessageStoreNotFound', message: 'Message store not found' } }
+            : { result: { status: 'idle' } }),
+        })
+      },
+    )
+    await expect(runAgentSelfTest(ctx, 'a', 100, relay)).rejects.toMatchObject({
+      code: 'OutcomeUnknown',
+    })
+    expect(cleanup).toHaveBeenCalledTimes(1)
+    if (failure === 'subscription-error') expect(eventsAvailable).not.toHaveBeenCalled()
+    expect(
+      db.prepare('SELECT count(*) count FROM tasks WHERE repoId=?').get(SYSTEM_TEST_REPO_ID),
+    ).toEqual({ count: 0 })
+  },
+)
 
 it('does not retry a timed out cleanup mutation and preserves unknown state', async () => {
   const root = mkdtempSync(join(tmpdir(), 'agent-self-test-cleanup-timeout-')),
