@@ -401,7 +401,7 @@ function rpcContractFor(id, args, identity, envRootForContract) {
           fields: { sessionId: identity.sessionId, taskId: identity.taskId },
           file: { field: 'file', filename: filePath.split('/').at(-1), contentType: 'text/plain', sizeBytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') },
         },
-        responseShape: { id: '$string', taskId: identity.taskId, attachmentRef: '$string', status: '$string' },
+        responseShape: { id: '$string', attachmentRef: '$string', filename: '$string', mediaType: '$string', sizeBytes: '$integer' },
       }
     }
     case 'cli:upload.ts:attachment-download': {
@@ -432,7 +432,7 @@ function rpcContractFor(id, args, identity, envRootForContract) {
       const operation = id.endsWith('attachment-get') ? 'get' : 'delete'
       const body = { sessionId: identity.sessionId, taskId: identity.taskId, id: cliOption(args, '--id') }
       const responseShape = operation === 'get'
-        ? { id: body.id, taskId: body.taskId, contentRef: '$string', status: '$string' }
+        ? { id: body.id, attachmentRef: '$string', filename: '$string', mediaType: '$string', sizeBytes: '$integer' }
         : { deleted: true }
       return { endpoint: 'server', path: `/api/attachment/${operation}`, sessionContext: true, body, responseShape }
     }
