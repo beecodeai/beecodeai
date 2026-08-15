@@ -1,13 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ConnectionStatus } from '@/lib/sdk/index.js'
 
-const taskStore = { tasks: {} as Record<string, unknown>, fetchTasks: vi.fn(), loadTask: vi.fn() }
-const sessionStore = { fetchAllSessions: vi.fn() }
+const refreshAppData = vi.fn()
 const relayRegistry = { interruptAll: vi.fn(), resumeAll: vi.fn() }
-vi.mock('@/services/task-store.js', () => ({ useTaskStore: { getState: () => taskStore } }))
-vi.mock('@/services/session-store.js', () => ({
-  useSessionStore: { getState: () => sessionStore },
-}))
+vi.mock('@/services/app-data.js', () => ({ refreshAppData }))
 vi.mock('@/services/subscription-registry.js', () => ({ subscriptionRegistry: relayRegistry }))
 
 let statusCallback: ((status: ConnectionStatus) => void) | null = null
@@ -24,10 +20,7 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 beforeEach(() => {
   vi.clearAllMocks()
   statusCallback = null
-  taskStore.tasks = {}
-  taskStore.fetchTasks.mockResolvedValue(undefined)
-  taskStore.loadTask.mockResolvedValue(undefined)
-  sessionStore.fetchAllSessions.mockResolvedValue(undefined)
+  refreshAppData.mockResolvedValue(undefined)
   relayRegistry.resumeAll.mockResolvedValue(undefined)
 })
 
@@ -40,15 +33,34 @@ describe('ReconnectHandler', () => {
     expect(relayRegistry.interruptAll).toHaveBeenCalledTimes(1)
   })
 
-  it('resumes relays and refreshes central snapshots after reconnect', async () => {
+  it('uses the same global App refresh after reconnect and then resumes relays', async () => {
+    const { initReconnectHandler } = await import('@/services/reconnect-handler.js')
+    initReconnectHandler(client)
+    statusCallback?.('connected')
+    expect(refreshAppData).not.toHaveBeenCalled()
+
+    statusCallback?.('disconnected')
+    statusCallback?.('connected')
+    await flush()
+
+    expect(refreshAppData).toHaveBeenCalledTimes(1)
+    expect(relayRegistry.resumeAll).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps reconnect failures contained instead of producing an unhandled rejection', async () => {
+    refreshAppData.mockRejectedValue(new Error('snapshot refresh unavailable'))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const { initReconnectHandler } = await import('@/services/reconnect-handler.js')
     initReconnectHandler(client)
     statusCallback?.('connected')
     statusCallback?.('disconnected')
     statusCallback?.('connected')
     await flush()
-    expect(relayRegistry.resumeAll).toHaveBeenCalledTimes(1)
-    expect(taskStore.fetchTasks).toHaveBeenCalledTimes(1)
-    expect(sessionStore.fetchAllSessions).toHaveBeenCalledTimes(1)
+
+    expect(warn).toHaveBeenCalledWith(
+      '[Reconnect] global App refresh failed',
+      expect.objectContaining({ message: 'snapshot refresh unavailable' }),
+    )
+    warn.mockRestore()
   })
 })

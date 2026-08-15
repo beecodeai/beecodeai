@@ -39,7 +39,7 @@ interface SessionState {
 
 interface SessionActions {
   fetchSessions: (taskId: string) => Promise<void>
-  fetchAllSessions: () => Promise<void>
+  fetchAllSessions: (options?: { throwOnError?: boolean }) => Promise<void>
   addSessionOptimistic: (taskId: string, session: SessionConfig) => void
   addSessionFromApi: (session: SessionRowResponse) => void
   updateSessionFromApi: (session: SessionRowResponse) => void
@@ -83,12 +83,14 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
     }
   },
 
-  fetchAllSessions: async () => {
+  fetchAllSessions: async (options) => {
     set({ loading: true, error: null })
     try {
       const client = getClient()
       if (!client) {
-        set({ loading: false, error: '客户端未连接' })
+        const error = new Error('客户端未连接')
+        set({ loading: false, error: error.message })
+        if (options?.throwOnError) throw error
         return
       }
       const list = await client.session.list({})
@@ -100,6 +102,7 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
       set({ sessions: grouped, loading: false })
     } catch (e) {
       set({ loading: false, error: e instanceof Error ? e.message : '加载全部会话失败' })
+      if (options?.throwOnError) throw e
     }
   },
 

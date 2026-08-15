@@ -11,8 +11,19 @@ test('connects to the configured Server health endpoint', async ({ page }) => {
   await expect(page.getByRole('heading', { name: '连接 BeeCodeAI Server' })).toBeVisible()
   await page.getByLabel('Server 地址').fill(serverUrl)
   await page.getByRole('button', { name: '连接' }).click()
-  await expect(page.getByRole('heading', { name: '电脑' })).toBeVisible()
-  expect(apiRequests).toContain(`${serverUrl}/api/server/health`)
+  await expect(page.getByRole('heading', { name: '全部任务' })).toBeVisible()
+  for (const path of [
+    'server/health',
+    'computer/list',
+    'agent/list',
+    'repo/list',
+    'collection/list',
+    'modelProvider/list',
+    'task/list',
+    'session/list',
+  ]) {
+    expect(apiRequests).toContain(`${serverUrl}/api/${path}`)
+  }
   expect(apiRequests.every((url) => url.startsWith(serverUrl))).toBe(true)
   await expect
     .poll(async () =>

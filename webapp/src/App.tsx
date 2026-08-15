@@ -39,7 +39,7 @@ import { clearServerUrl } from './services/server-url'
 export function ProductRoutes() {
   return (
     <Routes>
-      <Route path="/" element={<Navigate to="/computers" replace />} />
+      <Route path="/" element={<Navigate to="/home" replace />} />
       <Route element={<Layout />}>
         <Route path="/home" element={<TabsLayout />}>
           <Route index element={null} />
@@ -72,7 +72,7 @@ export function ProductRoutes() {
         <Route path="/devices/connect" element={<DeviceConnect />} />
         <Route path="/devices/install" element={<DeviceInstall />} />
       </Route>
-      <Route path="*" element={<Navigate to="/computers" replace />} />
+      <Route path="*" element={<Navigate to="/home" replace />} />
     </Routes>
   )
 }

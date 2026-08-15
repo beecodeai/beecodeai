@@ -27,7 +27,7 @@ interface ProviderState {
 }
 
 interface ProviderActions {
-  fetchProviders: () => Promise<void>
+  fetchProviders: (options?: { throwOnError?: boolean }) => Promise<void>
   addProvider: (data: {
     id: string
     env?: Record<string, string>
@@ -65,9 +65,12 @@ export const useProviderStore = create<ProviderStore>()((set, get) => ({
   loading: false,
   error: null,
 
-  fetchProviders: async () => {
+  fetchProviders: async (options) => {
     const client = getClient()
-    if (!client) return
+    if (!client) {
+      if (options?.throwOnError) throw new Error('未连接 Server')
+      return
+    }
     set({ loading: true, error: null })
     try {
       const list = await client.modelProvider.list()
@@ -77,6 +80,7 @@ export const useProviderStore = create<ProviderStore>()((set, get) => ({
         loading: false,
         error: e instanceof Error ? e.message : '加载模型列表失败',
       })
+      if (options?.throwOnError) throw e
     }
   },
 

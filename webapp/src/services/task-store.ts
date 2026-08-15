@@ -141,9 +141,12 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     get as Parameters<typeof createOptimisticActions>[1],
   ),
 
-  fetchTasks: async (params) => {
+  fetchTasks: async (params, options) => {
     const client = getClient()
-    if (!client) return
+    if (!client) {
+      if (options?.throwOnError) throw new Error('未连接 Server')
+      return
+    }
     set({ loading: true, error: null, errorDetail: null })
     try {
       const list = await client.task.list(params ?? {})
@@ -156,12 +159,16 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       const message = e instanceof Error ? e.message : '加载失败'
       const detail = e instanceof Error ? e.stack || e.message : String(e)
       set({ error: message, errorDetail: detail, loading: false })
+      if (options?.throwOnError) throw e
     }
   },
 
-  loadTask: async (taskId) => {
+  loadTask: async (taskId, options) => {
     const client = getClient()
-    if (!client) return
+    if (!client) {
+      if (options?.throwOnError) throw new Error('未连接 Server')
+      return
+    }
 
     try {
       const taskResponse = await client.task.get({ id: taskId })
@@ -204,6 +211,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       const message = e instanceof Error ? e.message : '加载失败'
       const detail = e instanceof Error ? e.stack || e.message : String(e)
       set({ error: message, errorDetail: detail })
+      if (options?.throwOnError) throw e
     }
   },
 

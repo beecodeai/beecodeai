@@ -31,7 +31,7 @@ interface CollectionState {
 }
 
 interface CollectionActions {
-  fetchCollections: () => Promise<void>
+  fetchCollections: (options?: { throwOnError?: boolean }) => Promise<void>
   addCollection: (data: { name: string; repoIds?: string[] }) => Promise<CollectionConfig>
   updateCollection: (
     id: number,
@@ -124,9 +124,12 @@ export const useCollectionStore = create<CollectionState & CollectionActions>((s
   loading: false,
   error: null,
 
-  fetchCollections: async () => {
+  fetchCollections: async (options) => {
     const client = getClient()
-    if (!client) return
+    if (!client) {
+      if (options?.throwOnError) throw new Error('未连接 Server')
+      return
+    }
     set({ loading: true, error: null })
     try {
       const list = await client.collection.list()
@@ -159,6 +162,7 @@ export const useCollectionStore = create<CollectionState & CollectionActions>((s
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : '加载失败'
       set({ error: message, loading: false })
+      if (options?.throwOnError) throw e
     }
   },
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ensureConnected, getClient, initClient } from '@/services/agent-client'
-import { useComputerStore } from '@/services/computer-store'
+import { refreshAppData } from '@/services/app-data'
 import { getServerUrl } from '@/services/server-url'
 
 export type AppStatus = 'init' | 'loading' | 'setup' | 'ready' | 'error'
@@ -27,10 +27,7 @@ export function useAppState(): AppState {
       const client = getClient()
       if (!client) throw new Error('Server client 初始化失败')
       await client.server.health()
-      const [, dataResult] = await Promise.allSettled([
-        ensureConnected(),
-        useComputerStore.getState().fetchComputers(),
-      ])
+      const [, dataResult] = await Promise.allSettled([ensureConnected(), refreshAppData()])
       // Realtime improves freshness but HTTP snapshots remain the durable product baseline.
       if (dataResult.status === 'rejected') throw dataResult.reason
       setStatus('ready')

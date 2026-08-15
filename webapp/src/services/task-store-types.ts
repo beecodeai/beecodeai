@@ -44,8 +44,11 @@ export interface TaskState {
 }
 
 export interface TaskActions {
-  fetchTasks: (params?: { repoId?: string; status?: 'open' | 'closed' }) => Promise<void>
-  loadTask: (taskId: string) => Promise<void>
+  fetchTasks: (
+    params?: { repoId?: string; status?: 'open' | 'closed' },
+    options?: { throwOnError?: boolean },
+  ) => Promise<void>
+  loadTask: (taskId: string, options?: { throwOnError?: boolean }) => Promise<void>
   applyEvent: (event: TaskEvent) => void
   addTask: (data: {
     repoId: string

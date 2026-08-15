@@ -42,6 +42,7 @@ import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import type { ConnectionStatus } from '@/lib/sdk'
 import { onStatus } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
+import { refreshAppData } from '@/services/app-data'
 import { useCollectionStore } from '@/services/collection-store'
 import { useRepoStore } from '@/services/repo-store'
 import { useTaskStore } from '@/services/task-store'
@@ -159,7 +160,7 @@ function RecurringSection({
 
 export function TaskList() {
   const navigate = useNavigate()
-  const { fetchTasks, getGroupedTasks, isUnread, triggerTask, error, errorDetail } = useTaskStore()
+  const { getGroupedTasks, isUnread, triggerTask, error, errorDetail } = useTaskStore()
   const repos = useRepoStore((s) => s.repos)
   const agents = useAgentStore((s) => s.agents)
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
@@ -172,10 +173,6 @@ export function TaskList() {
   const activeCollectionId = useCollectionStore((s) => s.activeCollectionId)
   const setActiveCollection = useCollectionStore((s) => s.setActiveCollection)
   const getCollectionTaskCount = useCollectionStore((s) => s.getCollectionTaskCount)
-
-  useEffect(() => {
-    fetchTasks()
-  }, [fetchTasks])
 
   useEffect(() => {
     const unsub = onStatus((status: ConnectionStatus) => {
@@ -223,8 +220,10 @@ export function TaskList() {
   )
 
   const handleRetry = useCallback(() => {
-    fetchTasks()
-  }, [fetchTasks])
+    void refreshAppData().catch((refreshError) => {
+      console.warn('[TaskList] global App refresh failed', refreshError)
+    })
+  }, [])
 
   const handleCopyError = useCallback(async () => {
     const now = new Date()
