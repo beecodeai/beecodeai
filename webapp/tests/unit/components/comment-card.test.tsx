@@ -40,7 +40,7 @@ const systemComment: CommentEvent = {
   authorType: 'system',
   content: 'PR 合并审计内容',
   createdAt: '2026-06-17T00:00:02Z',
-  authorTaskId: 'other-task',
+  authorTaskId: null,
 }
 
 /**
@@ -96,38 +96,26 @@ describe('CommentCard', () => {
     expect(screen.queryByText('展开全文')).toBeNull()
   })
 
-  it('将合并成功 system 评论显示为紧凑且可展开诊断的系统通知', () => {
+  it('将 canonical PR 合并 Markdown 作为普通 system 评论完整展示', () => {
     render(
       <MemoryRouter>
         <CommentCard
           comment={{
             ...systemComment,
-            content: [
-              '### PR/MR 合并成功',
-              '',
-              '- URL：https://gitee.com/acme/mobile/pulls/42',
-              '- 平台：gitee',
-              '- 操作时间：2026-07-31T08:00:00.000Z',
-              '- CLI 结果：失败（exit 1）',
-              '- 刷新状态：merged',
-              '- 诊断：command reported an already merged pull request',
-            ].join('\n'),
+            content:
+              '### PR/MR 合并成功\n\n[PR #42](https://gitee.com/acme/mobile/pulls/42) 已合并',
           }}
         />
       </MemoryRouter>,
     )
 
-    expect(screen.getByText('Gitee 平台已确认合并')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '#42' })).toHaveAttribute(
+    expect(screen.getByRole('heading', { name: 'PR/MR 合并成功' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'PR #42' })).toHaveAttribute(
       'href',
       'https://gitee.com/acme/mobile/pulls/42',
     )
-    expect(screen.getByText('CLI 失败（exit 1）')).toBeInTheDocument()
-    expect(screen.getByText('平台状态 merged')).toBeInTheDocument()
-    expect(screen.queryByText(/command reported/)).not.toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: '查看技术诊断' }))
-    expect(screen.getByText(/command reported an already merged/)).toBeInTheDocument()
+    expect(screen.queryByText('Gitee 平台已确认合并')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '查看技术诊断' })).not.toBeInTheDocument()
   })
 
   // ---- 跨任务标签回归测试 ----

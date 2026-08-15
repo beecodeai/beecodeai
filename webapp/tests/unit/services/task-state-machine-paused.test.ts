@@ -1,10 +1,10 @@
 /**
  * task-state-machine — agents_updated 互斥双写测试
  *
- * 与 daemon 的 applyEventToTask 投影逻辑对齐：
- *  - agents_updated(added)：把 agent 加入 active，从 paused 清理
- *  - agents_updated(paused)：把 agent 从 active 移到 paused
- *  - agents_updated(removed)：把 agent 从 active 和 paused 双清
+ * 与 daemon 的 canonical applied changes 投影逻辑对齐：
+ *  - pause_agent：把 agent 从 active 移到 paused
+ *  - resume_agent：把 agent 从 paused 移回 active
+ *  - remove_agent：按 fromStatus 删除成员
  *  - agentIds（active）与 pausedAgentIds（paused）始终互斥
  */
 import { describe, expect, it } from 'vitest'
@@ -30,13 +30,16 @@ describe('task-state-machine: agents_updated 互斥双写', () => {
   })
 
   it('agents_updated(paused) 把 agent 从 agentIds 移到 pausedAgentIds（互斥）', () => {
-    const task = { ...createInitialTaskConfig(), agentIds: ['a1', 'a2'] }
+    const task = {
+      ...createInitialTaskConfig(),
+      agentIds: ['a1', 'a2'],
+      executorAgentId: 'a1',
+      reviewerAgentId: 'a2',
+    }
     const event: TaskEvent = {
       ...baseEvent,
       type: 'agents_updated',
-      added: [],
-      paused: ['a1'],
-      removed: [],
+      changes: [{ action: 'pause_agent', agentId: 'a1', fromStatus: 'active', toStatus: 'paused' }],
     }
     const result = applyEvent(event, task)
     expect(result.agentIds).toEqual(['a2'])
@@ -44,14 +47,20 @@ describe('task-state-machine: agents_updated 互斥双写', () => {
   })
 
   it('agents_updated(added) 把 agent 从 pausedAgentIds 移回 agentIds（互斥）', () => {
-    const task = { ...createInitialTaskConfig(), agentIds: ['a2'], pausedAgentIds: ['a1'] }
+    const task = {
+      ...createInitialTaskConfig(),
+      agentIds: ['a2'],
+      pausedAgentIds: ['a1'],
+      executorAgentId: 'a1',
+      reviewerAgentId: 'a2',
+    }
     const event: TaskEvent = {
       ...baseEvent,
       id: 101,
       type: 'agents_updated',
-      added: ['a1'],
-      paused: [],
-      removed: [],
+      changes: [
+        { action: 'resume_agent', agentId: 'a1', fromStatus: 'paused', toStatus: 'active' },
+      ],
     }
     const result = applyEvent(event, task)
     expect(result.pausedAgentIds).toEqual([])
@@ -59,30 +68,38 @@ describe('task-state-machine: agents_updated 互斥双写', () => {
   })
 
   it('暂停多个 agent 保持互斥', () => {
-    const task = { ...createInitialTaskConfig(), agentIds: ['a1', 'a2', 'a3'] }
+    const task = {
+      ...createInitialTaskConfig(),
+      agentIds: ['a1', 'a2', 'a3'],
+      executorAgentId: 'a1',
+      reviewerAgentId: 'a2',
+    }
     const event: TaskEvent = {
       ...baseEvent,
       type: 'agents_updated',
-      added: [],
-      paused: ['a1', 'a3'],
-      removed: [],
+      changes: [
+        { action: 'pause_agent', agentId: 'a1', fromStatus: 'active', toStatus: 'paused' },
+        { action: 'pause_agent', agentId: 'a3', fromStatus: 'active', toStatus: 'paused' },
+      ],
     }
     const result = applyEvent(event, task)
     expect(result.agentIds).toEqual(['a2'])
     expect(result.pausedAgentIds).toEqual(['a1', 'a3'])
   })
 
-  it('暂停已在 paused 的 agent 幂等（不重复入列）', () => {
-    const task = { ...createInitialTaskConfig(), pausedAgentIds: ['a1'] }
+  it('重复 pause_agent 明确暴露非法 replay', () => {
+    const task = {
+      ...createInitialTaskConfig(),
+      pausedAgentIds: ['a1'],
+      executorAgentId: 'a1',
+      reviewerAgentId: 'a1',
+    }
     const event: TaskEvent = {
       ...baseEvent,
       type: 'agents_updated',
-      added: [],
-      paused: ['a1'],
-      removed: [],
+      changes: [{ action: 'pause_agent', agentId: 'a1', fromStatus: 'active', toStatus: 'paused' }],
     }
-    const result = applyEvent(event, task)
-    expect(result.pausedAgentIds).toEqual(['a1'])
+    expect(() => applyEvent(event, task)).toThrow('pause_agent target is not active: a1')
   })
 
   it('agents_updated 更新 lastEventId 和 updatedAt', () => {
@@ -91,9 +108,11 @@ describe('task-state-machine: agents_updated 互斥双写', () => {
       ...baseEvent,
       id: 42,
       type: 'agents_updated',
-      added: [],
-      paused: [],
-      removed: [],
+      changes: [
+        { action: 'assign_agent', agentId: 'a1' },
+        { action: 'assign_role', role: 'executor', fromAgentId: null, toAgentId: 'a1' },
+        { action: 'assign_role', role: 'reviewer', fromAgentId: null, toAgentId: 'a1' },
+      ],
     }
     const result = applyEvent(event, task)
     expect(result.lastEventId).toBe(42)
@@ -105,13 +124,18 @@ describe('task-state-machine: agents_updated 互斥双写', () => {
       ...createInitialTaskConfig(),
       agentIds: ['a1'],
       pausedAgentIds: ['a2'],
+      executorAgentId: 'a1',
+      reviewerAgentId: 'a2',
     }
     const event: TaskEvent = {
       ...baseEvent,
       type: 'agents_updated',
-      added: [],
-      paused: [],
-      removed: ['a1', 'a2'],
+      changes: [
+        { action: 'assign_role', role: 'executor', fromAgentId: 'a1', toAgentId: null },
+        { action: 'assign_role', role: 'reviewer', fromAgentId: 'a2', toAgentId: null },
+        { action: 'remove_agent', agentId: 'a1', fromStatus: 'active' },
+        { action: 'remove_agent', agentId: 'a2', fromStatus: 'paused' },
+      ],
     }
     const result = applyEvent(event, task)
     expect(result.agentIds).toEqual([])
@@ -120,10 +144,33 @@ describe('task-state-machine: agents_updated 互斥双写', () => {
 
   it('完整序列：分配 → 暂停 → 恢复，agent 在 active/paused 间来回切换', () => {
     const events: TaskEvent[] = [
-      { ...baseEvent, id: 1, type: 'task_created', title: 'T', repoId: 'r1' },
-      { ...baseEvent, id: 2, type: 'agents_updated', added: ['a1'], paused: [], removed: [] },
-      { ...baseEvent, id: 3, type: 'agents_updated', added: [], paused: ['a1'], removed: [] },
-      { ...baseEvent, id: 4, type: 'agents_updated', added: ['a1'], paused: [], removed: [] },
+      { ...baseEvent, id: 1, type: 'task_created' },
+      {
+        ...baseEvent,
+        id: 2,
+        type: 'agents_updated',
+        changes: [
+          { action: 'assign_agent', agentId: 'a1' },
+          { action: 'assign_role', role: 'executor', fromAgentId: null, toAgentId: 'a1' },
+          { action: 'assign_role', role: 'reviewer', fromAgentId: null, toAgentId: 'a1' },
+        ],
+      },
+      {
+        ...baseEvent,
+        id: 3,
+        type: 'agents_updated',
+        changes: [
+          { action: 'pause_agent', agentId: 'a1', fromStatus: 'active', toStatus: 'paused' },
+        ],
+      },
+      {
+        ...baseEvent,
+        id: 4,
+        type: 'agents_updated',
+        changes: [
+          { action: 'resume_agent', agentId: 'a1', fromStatus: 'paused', toStatus: 'active' },
+        ],
+      },
     ]
     const task = buildTaskFromEvents(events)
     expect(task.agentIds).toEqual(['a1'])
@@ -133,9 +180,25 @@ describe('task-state-machine: agents_updated 互斥双写', () => {
 
   it('完整序列：分配 → 暂停，agent 落在 paused 不在 active', () => {
     const events: TaskEvent[] = [
-      { ...baseEvent, id: 1, type: 'task_created', title: 'T', repoId: 'r1' },
-      { ...baseEvent, id: 2, type: 'agents_updated', added: ['a1'], paused: [], removed: [] },
-      { ...baseEvent, id: 3, type: 'agents_updated', added: [], paused: ['a1'], removed: [] },
+      { ...baseEvent, id: 1, type: 'task_created' },
+      {
+        ...baseEvent,
+        id: 2,
+        type: 'agents_updated',
+        changes: [
+          { action: 'assign_agent', agentId: 'a1' },
+          { action: 'assign_role', role: 'executor', fromAgentId: null, toAgentId: 'a1' },
+          { action: 'assign_role', role: 'reviewer', fromAgentId: null, toAgentId: 'a1' },
+        ],
+      },
+      {
+        ...baseEvent,
+        id: 3,
+        type: 'agents_updated',
+        changes: [
+          { action: 'pause_agent', agentId: 'a1', fromStatus: 'active', toStatus: 'paused' },
+        ],
+      },
     ]
     const task = buildTaskFromEvents(events)
     expect(task.agentIds).toEqual([])
@@ -144,9 +207,27 @@ describe('task-state-machine: agents_updated 互斥双写', () => {
 
   it('完整序列：分配 → 移除，agent 完全消失不进 paused', () => {
     const events: TaskEvent[] = [
-      { ...baseEvent, id: 1, type: 'task_created', title: 'T', repoId: 'r1' },
-      { ...baseEvent, id: 2, type: 'agents_updated', added: ['a1'], paused: [], removed: [] },
-      { ...baseEvent, id: 3, type: 'agents_updated', added: [], paused: [], removed: ['a1'] },
+      { ...baseEvent, id: 1, type: 'task_created' },
+      {
+        ...baseEvent,
+        id: 2,
+        type: 'agents_updated',
+        changes: [
+          { action: 'assign_agent', agentId: 'a1' },
+          { action: 'assign_role', role: 'executor', fromAgentId: null, toAgentId: 'a1' },
+          { action: 'assign_role', role: 'reviewer', fromAgentId: null, toAgentId: 'a1' },
+        ],
+      },
+      {
+        ...baseEvent,
+        id: 3,
+        type: 'agents_updated',
+        changes: [
+          { action: 'assign_role', role: 'executor', fromAgentId: 'a1', toAgentId: null },
+          { action: 'assign_role', role: 'reviewer', fromAgentId: 'a1', toAgentId: null },
+          { action: 'remove_agent', agentId: 'a1', fromStatus: 'active' },
+        ],
+      },
     ]
     const task = buildTaskFromEvents(events)
     expect(task.agentIds).toEqual([])
@@ -163,15 +244,21 @@ describe('task-state-machine: agents_updated 加固互斥（与 daemon 投影对
     createdAt: 1700000000000,
   }
 
-  it('agents_updated(added) 一个 paused agent → 从 paused 清理并加入 active，保持互斥', () => {
-    const task = { ...createInitialTaskConfig(), agentIds: ['a2'], pausedAgentIds: ['a1'] }
+  it('resume_agent 把 paused agent → 从 paused 清理并加入 active，保持互斥', () => {
+    const task = {
+      ...createInitialTaskConfig(),
+      agentIds: ['a2'],
+      pausedAgentIds: ['a1'],
+      executorAgentId: 'a1',
+      reviewerAgentId: 'a2',
+    }
     const event: TaskEvent = {
       ...baseEvent,
       id: 101,
       type: 'agents_updated',
-      added: ['a1'],
-      paused: [],
-      removed: [],
+      changes: [
+        { action: 'resume_agent', agentId: 'a1', fromStatus: 'paused', toStatus: 'active' },
+      ],
     }
     const result = applyEvent(event, task)
     expect(result.agentIds).toEqual(['a2', 'a1'])
@@ -266,34 +353,6 @@ describe('task-state-machine: canonical changes 完整性', () => {
     expect(() => applyEvent(event, task)).toThrow('assign_role fromAgentId mismatch: executor')
     expect(task.executorAgentId).toBe('alpha')
     expect(task.reviewerAgentId).toBe('beta')
-  })
-
-  it('旧 Task 的空职责按成员顺序投影后再处理 canonical change', () => {
-    const task = {
-      ...createInitialTaskConfig(),
-      agentIds: ['alpha', 'beta'],
-      executorAgentId: null,
-      reviewerAgentId: null,
-    }
-    const event: TaskEvent = {
-      ...baseEvent,
-      type: 'agents_updated',
-      changes: [
-        {
-          action: 'pause_agent',
-          agentId: 'alpha',
-          fromStatus: 'active',
-          toStatus: 'paused',
-        },
-      ],
-    }
-
-    const result = applyEvent(event, task)
-
-    expect(result.agentIds).toEqual(['beta'])
-    expect(result.pausedAgentIds).toEqual(['alpha'])
-    expect(result.executorAgentId).toBe('alpha')
-    expect(result.reviewerAgentId).toBe('beta')
   })
 
   it('依次投影五种 canonical action，并允许同一 Agent 兼任双职责', () => {

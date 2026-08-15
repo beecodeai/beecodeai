@@ -4,8 +4,6 @@ import { createBufferSink } from '../../src/session/sink-factory'
 import { type QueuedTaskEvent, TurnQueue } from '../../src/session/turn-queue'
 import type { SessionEntry } from '../../src/session/types'
 
-vi.mock('../../src/services/reply-reminder', () => ({ checkReplyReminder: () => null }))
-
 function makeEntry(): SessionEntry {
   return {
     sessionId: 'session-1',
@@ -89,6 +87,39 @@ const outputWithContinuation: RuntimeOutput = {
 }
 
 describe('background command continuation queue', () => {
+  it('injects a reply reminder only into the target Session and suppresses the next turn-end loop', async () => {
+    const target = makeEntry()
+    const other = makeEntry()
+    other.sessionId = 'session-2'
+    target.replyReminder = { agentIds: ['agent-1'], strong: 1, soft: 0 }
+    const targetStore = makeStore()
+    target.messageWriter = targetStore.writer as never
+    target.messageReader = targetStore.reader as never
+    const targetSink = createBufferSink(target, makeCleanup())
+
+    targetSink.onRuntimeOutput({
+      raw: { method: 'turn/completed' },
+      normalized: [],
+      rawContentType: 'thread_item',
+    })
+    targetSink.onTerminal({ status: 'completed' })
+    const first = await target.turnQueue.drainAll()
+    expect(first).toEqual([
+      expect.objectContaining({ kind: 'synthetic-prompt', source: 'reply-reminder' }),
+    ])
+    expect(other.turnQueue).toMatchObject({ queue: [] })
+
+    target.status = 'turn-running'
+    targetSink.onRuntimeOutput({
+      raw: { method: 'turn/completed' },
+      normalized: [],
+      rawContentType: 'thread_item',
+    })
+    targetSink.onTerminal({ status: 'completed' })
+    expect(target.replyReminderSent).toBe(false)
+    expect(target.turnQueue).toMatchObject({ queue: [] })
+  })
+
   it('enqueues the continuation only after the completed turn reaches the sink', async () => {
     const entry = makeEntry()
     const store = makeStore()

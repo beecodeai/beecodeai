@@ -211,44 +211,57 @@ const appliedAgentChangeSchema = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('assign_role'),
     role: z.enum(['executor', 'reviewer']),
-    fromAgentId: nullableId.optional().transform((value) => value ?? null),
+    fromAgentId: nullableId,
     toAgentId: nullableId,
   }),
 ])
-const taskEventSchema = z.union([
-  taskEventBaseSchema.extend({ type: z.literal('task_created') }),
-  taskEventBaseSchema.extend({
-    type: z.literal('agents_updated'),
-    changes: z.array(appliedAgentChangeSchema),
-  }),
-  taskEventBaseSchema.extend({ type: z.literal('task_closed') }),
-  taskEventBaseSchema.extend({ type: z.literal('task_reopened') }),
-  taskEventBaseSchema.extend({
-    type: z.literal('comment'),
-    content: z.string(),
-    pullRequestLinks: z.array(pullRequestLinkSchema).optional(),
-  }),
-  taskEventBaseSchema.extend({
-    type: z.literal('auto_follow_up'),
-    content: z.string(),
-    pullRequestLinks: z.array(pullRequestLinkSchema).optional(),
-  }),
-  taskEventBaseSchema.extend({
-    type: z.literal('pull_request_merged'),
-    content: z.string(),
-    pullRequestLinks: z.array(pullRequestLinkSchema).optional(),
-  }),
-  taskEventBaseSchema.extend({ type: z.literal('tasks_linked'), relatedTaskId: id }),
-  taskEventBaseSchema.extend({
-    type: z.literal('workflow_action'),
-    workflowAction: z.enum(WORKFLOW_ACTIONS),
-    oldStage: z.enum(WORKFLOW_STAGES),
-    newStage: z.enum(WORKFLOW_STAGES),
-    content: z.string(),
-    pullRequestLinks: z.array(pullRequestLinkSchema).optional(),
-  }),
-  taskEventBaseSchema.extend({ type: z.literal('task_triggered') }),
-])
+const taskEventSchema = z
+  .union([
+    taskEventBaseSchema.extend({ type: z.literal('task_created') }),
+    taskEventBaseSchema.extend({
+      type: z.literal('agents_updated'),
+      changes: z.array(appliedAgentChangeSchema),
+    }),
+    taskEventBaseSchema.extend({ type: z.literal('task_closed') }),
+    taskEventBaseSchema.extend({ type: z.literal('task_reopened') }),
+    taskEventBaseSchema.extend({
+      type: z.literal('comment'),
+      content: z.string(),
+      pullRequestLinks: z.array(pullRequestLinkSchema).optional(),
+    }),
+    taskEventBaseSchema.extend({
+      type: z.literal('auto_follow_up'),
+      content: z.string(),
+      pullRequestLinks: z.array(pullRequestLinkSchema).optional(),
+    }),
+    taskEventBaseSchema.extend({
+      type: z.literal('pull_request_merged'),
+      content: z.string(),
+      pullRequestLinks: z.array(pullRequestLinkSchema).optional(),
+    }),
+    taskEventBaseSchema.extend({ type: z.literal('tasks_linked'), relatedTaskId: id }),
+    taskEventBaseSchema.extend({
+      type: z.literal('workflow_action'),
+      workflowAction: z.enum(WORKFLOW_ACTIONS),
+      oldStage: z.enum(WORKFLOW_STAGES),
+      newStage: z.enum(WORKFLOW_STAGES),
+      content: z.string(),
+      pullRequestLinks: z.array(pullRequestLinkSchema).optional(),
+    }),
+    taskEventBaseSchema.extend({ type: z.literal('task_triggered') }),
+  ])
+  .superRefine((value, ctx) => {
+    if (value.authorType === 'agent') {
+      if (value.authorId === null || value.authorTaskId === null)
+        ctx.addIssue({ code: 'custom', message: 'agent author requires authorId and authorTaskId' })
+      return
+    }
+    if (value.authorId !== null || value.authorTaskId !== null)
+      ctx.addIssue({
+        code: 'custom',
+        message: `${value.authorType} author cannot identify an Agent`,
+      })
+  })
 const catchUpPageSchema = z.object({
   agentIds: z.array(id),
   items: z.array(taskEventSchema),

@@ -6,7 +6,6 @@
 import type { PullRequestLink, TaskConfig, TaskEvent, TaskRole } from '@/lib/schemas/task-events.js'
 import type { TaskResponse } from '@/lib/schemas/tasks-api.js'
 import type { PullRequestProjectionState } from '@/services/pull-request-projection.js'
-import { resolveTaskAgentRoles } from '@/services/task-agent-roles.js'
 
 // ---------------------------------------------------------------------------
 // 乐观更新 ID 计数器（负数，避免与服务端 ID 冲突）
@@ -123,12 +122,6 @@ export type TaskStore = TaskState & TaskActions
 export function fromApi(r: TaskResponse): TaskConfig {
   const agentIds = r.agentIds ?? []
   const pausedAgentIds = r.pausedAgentIds ?? []
-  const roles = resolveTaskAgentRoles(
-    agentIds,
-    pausedAgentIds,
-    r.executorAgentId,
-    r.reviewerAgentId,
-  )
   return {
     id: r.id,
     num: r.num,
@@ -138,7 +131,8 @@ export function fromApi(r: TaskResponse): TaskConfig {
     status: r.status,
     agentIds,
     pausedAgentIds,
-    ...roles,
+    executorAgentId: r.executorAgentId ?? null,
+    reviewerAgentId: r.reviewerAgentId ?? null,
     workflowStage: r.workflowStage,
     privilegedMode: r.privilegedMode ?? false,
     lastEventId: r.lastEventId ?? null,

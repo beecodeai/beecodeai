@@ -24,7 +24,6 @@ daemon/runtimeWorker/bootstrap
 daemon/runtimeWorker/messageCommitted
 daemon/runtimeWorker/startupResult
 daemon/session/abandon
-daemon/session/cleanup
 daemon/session/close
 daemon/session/contextUsage
 daemon/session/ensure
@@ -35,6 +34,7 @@ daemon/session/messages
 daemon/session/messagesStream
 daemon/session/status
 daemon/session/stop
+daemon/task/cleanup
 `
   .trim()
   .split('\n')

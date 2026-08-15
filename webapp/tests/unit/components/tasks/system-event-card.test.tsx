@@ -40,20 +40,9 @@ describe('SystemEventCard', () => {
       {
         ...baseEvent,
         type: 'agents_updated' as const,
-        added: ['agent-1'],
-        paused: [],
-        removed: [],
+        changes: [{ action: 'assign_agent' as const, agentId: 'agent-1' }],
       },
       '分配了 Agent: agent-1',
-    ],
-    [
-      {
-        ...baseEvent,
-        type: 'stage_changed' as const,
-        oldStage: 'developing',
-        newStage: 'reviewing',
-      },
-      '阶段从「developing」变为「reviewing」',
     ],
     [
       {
@@ -81,7 +70,7 @@ describe('SystemEventCard', () => {
   })
 
   it.each([
-    [{ ...baseEvent, type: 'task_created' as const, title: 'Task', repoId: 'repo' }],
+    [{ ...baseEvent, type: 'task_created' as const }],
     [{ ...baseEvent, type: 'comment' as const, content: 'Comment' }],
   ])('does not duplicate %s events already rendered elsewhere', (event) => {
     const { container } = renderEvent(event)
@@ -89,38 +78,26 @@ describe('SystemEventCard', () => {
     expect(container).toBeEmptyDOMElement()
   })
 
-  it.each([
-    [
-      'workflow action',
+  it('delegates image previews from workflow content to the task host', () => {
+    const onPreviewRequest = vi.fn()
+    renderEvent(
       {
         ...baseEvent,
-        type: 'workflow_action' as const,
-        workflowAction: 'request-review' as const,
-        oldStage: 'developing' as const,
-        newStage: 'reviewing' as const,
-        content: '![成果截图](http://example.com/result.png)',
-      },
-    ],
-    [
-      'stage change',
-      {
-        ...baseEvent,
-        type: 'stage_changed' as const,
+        type: 'workflow_action',
+        workflowAction: 'request-review',
         oldStage: 'developing',
         newStage: 'reviewing',
-        content: '![阶段截图](http://example.com/stage.png)',
+        content: '![成果截图](http://example.com/result.png)',
       },
-    ],
-  ])('delegates image previews from %s content to the task host', (_label, event) => {
-    const onPreviewRequest = vi.fn()
-    renderEvent(event, { onPreviewRequest })
+      { onPreviewRequest },
+    )
 
-    fireEvent.click(screen.getByRole('button', { name: /截图/ }))
+    fireEvent.click(screen.getByRole('button', { name: '成果截图' }))
 
     expect(onPreviewRequest).toHaveBeenCalledWith({
       kind: 'image',
-      url: expect.stringMatching(/^http:\/\/example\.com\/(result|stage)\.png$/),
-      alt: expect.stringMatching(/截图$/),
+      url: 'http://example.com/result.png',
+      alt: '成果截图',
     })
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
@@ -148,18 +125,25 @@ describe('SystemEventCard', () => {
     expect(onMentionClick).toHaveBeenNthCalledWith(2, { type: 'agent', id: 'code1' })
   })
 
-  it('renders markdown content carried by a non-whitelisted system event', () => {
-    const event = {
-      ...baseEvent,
-      type: 'agents_updated',
-      changes: [{ action: 'assign_agent', agentId: 'alpha' }],
-      content: '## 分工说明\n\n- 负责前端',
-    } as TaskEvent
+  it.each([
+    ['auto follow-up', 'auto_follow_up' as const, '请继续推进任务'],
+    [
+      'pull request merged',
+      'pull_request_merged' as const,
+      '[PR #42](https://github.com/acme/app/pull/42) 已合并',
+    ],
+  ])('renders canonical %s Markdown content', (_label, type, content) => {
+    renderEvent({ ...baseEvent, type, content })
 
-    renderEvent(event)
-
-    expect(screen.getByRole('heading', { name: '分工说明' })).toBeInTheDocument()
-    expect(screen.getByRole('list')).toHaveTextContent('负责前端')
+    expect(
+      screen.getByText(type === 'auto_follow_up' ? '自动跟进' : 'PR/MR 合并成功'),
+    ).toBeInTheDocument()
+    if (type === 'auto_follow_up') expect(screen.getByText(content)).toBeInTheDocument()
+    else
+      expect(screen.getByRole('link', { name: 'PR #42' })).toHaveAttribute(
+        'href',
+        'https://github.com/acme/app/pull/42',
+      )
   })
 
   it('renders an empty workflow action without a comment bubble', () => {

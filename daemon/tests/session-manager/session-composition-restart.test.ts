@@ -431,7 +431,7 @@ describe('Session composition accepted checkpoint boundary', () => {
           id,
           taskId: 't1',
           type: 'comment',
-          authorId: 'human-1',
+          authorId: null,
           authorType: 'human',
           authorTaskId: null,
           createdAt: id,
@@ -439,10 +439,11 @@ describe('Session composition accepted checkpoint boundary', () => {
         })
         body =
           request.afterEventId === 0
-            ? { items: [event(1)], readThroughEventId: 1, hasMore: false }
+            ? { agentIds: ['a1'], items: [event(1)], readThroughEventId: 1, hasMore: false }
             : request.afterEventId === 1
-              ? { items: [event(2)], readThroughEventId: 2, hasMore: false }
+              ? { agentIds: ['a1'], items: [event(2)], readThroughEventId: 2, hasMore: false }
               : {
+                  agentIds: ['a1'],
                   items: [],
                   readThroughEventId: request.afterEventId,
                   hasMore: false,

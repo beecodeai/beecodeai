@@ -364,6 +364,7 @@ describe('SessionServerClient task event catch-up', () => {
   it('posts only the per-request cursor and accepts canonical pages with future fields', async () => {
     const request = vi.fn(async () =>
       json({
+        agentIds: ['a1'],
         items: [{ ...event, futureExtension: true }],
         readThroughEventId: 7,
         hasMore: false,
@@ -377,6 +378,7 @@ describe('SessionServerClient task event catch-up', () => {
     })
 
     await expect(client.catchUpTaskEvents('s1', 5, 100)).resolves.toEqual({
+      agentIds: ['a1'],
       items: [event],
       readThroughEventId: 7,
       hasMore: false,
@@ -397,14 +399,16 @@ describe('SessionServerClient task event catch-up', () => {
     const canonical = {
       ...eventBase,
       type: 'agents_updated',
-      changes: [{ action: 'assign_role', role: 'executor', toAgentId: 'a2' }],
+      changes: [{ action: 'assign_role', role: 'executor', fromAgentId: null, toAgentId: 'a2' }],
     }
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 'c1',
-      fetch: async () => json({ items: [canonical], readThroughEventId: 7, hasMore: false }),
+      fetch: async () =>
+        json({ agentIds: ['a1'], items: [canonical], readThroughEventId: 7, hasMore: false }),
     })
     await expect(client.catchUpTaskEvents('s1', 0, 100)).resolves.toEqual({
+      agentIds: ['a1'],
       items: [
         {
           ...canonical,
@@ -429,9 +433,11 @@ describe('SessionServerClient task event catch-up', () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 'c1',
-      fetch: async () => json({ items: [canonical], readThroughEventId: 7, hasMore: false }),
+      fetch: async () =>
+        json({ agentIds: ['a1'], items: [canonical], readThroughEventId: 7, hasMore: false }),
     })
     await expect(client.catchUpTaskEvents('s1', 0, 100)).resolves.toEqual({
+      agentIds: ['a1'],
       items: [
         {
           ...canonical,
@@ -446,28 +452,36 @@ describe('SessionServerClient task event catch-up', () => {
 
   it.each([
     [
-      'legacy agents_updated',
+      'agent author without authorTaskId',
       {
-        items: [{ ...event, type: 'agents_updated', added: ['a1'], paused: [], removed: [] }],
+        agentIds: ['a1'],
+        items: [{ ...event, authorType: 'agent', authorId: 'a1', authorTaskId: null }],
         readThroughEventId: 7,
         hasMore: false,
       },
     ],
     [
-      'legacy stage_changed',
+      'system author with an authorId',
       {
-        items: [{ ...event, type: 'stage_changed', oldStage: null, newStage: 'todo' }],
+        agentIds: ['a1'],
+        items: [{ ...event, authorType: 'system', authorId: 'system' }],
         readThroughEventId: 7,
         hasMore: false,
       },
     ],
     [
       'unknown event type',
-      { items: [{ ...event, type: 'future' }], readThroughEventId: 7, hasMore: false },
+      {
+        agentIds: ['a1'],
+        items: [{ ...event, type: 'future' }],
+        readThroughEventId: 7,
+        hasMore: false,
+      },
     ],
     [
       'malformed nested pull request link',
       {
+        agentIds: ['a1'],
         items: [{ ...event, pullRequestLinks: [{ href: 42 }] }],
         readThroughEventId: 7,
         hasMore: false,
@@ -475,7 +489,12 @@ describe('SessionServerClient task event catch-up', () => {
     ],
     [
       'unsafe read-through',
-      { items: [], readThroughEventId: Number.MAX_SAFE_INTEGER + 1, hasMore: false },
+      {
+        agentIds: ['a1'],
+        items: [],
+        readThroughEventId: Number.MAX_SAFE_INTEGER + 1,
+        hasMore: false,
+      },
     ],
   ])('fails closed for malformed catch-up response: %s', async (_name, response) => {
     const client = new SessionServerClient({

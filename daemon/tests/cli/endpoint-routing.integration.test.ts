@@ -827,15 +827,6 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
       },
     },
     {
-      name: 'local Session cleanup',
-      args: ['session', 'cleanup', '--id', 'session-a'],
-      request: {
-        method: 'POST',
-        path: '/api/daemon/session/cleanup',
-        body: { sessionId: 'session-a' },
-      },
-    },
-    {
       name: 'local heavy start',
       args: ['heavy', 'build', '--', 'node', '-e', 'work()'],
       request: {

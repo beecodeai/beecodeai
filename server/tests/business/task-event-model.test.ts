@@ -139,7 +139,7 @@ describe('transactional event projection', () => {
   })
 
   it('rejects unknown event and author values instead of falling back', () => {
-    expect(() => taskEventRow({ type: 'stage_changed' })).toThrow(/Unknown task event type/)
+    expect(() => taskEventRow({ type: 'future_event' })).toThrow(/Unknown task event type/)
     expect(() => taskEventRow({ type: 'comment', authorType: 'unknown' })).toThrow(
       /Unknown task event author type/,
     )

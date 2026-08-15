@@ -166,7 +166,6 @@ describe('session CLI 参数映射', () => {
   it.each([
     ['git-status', 'daemon/session/gitStatus'],
     ['context-usage', 'daemon/session/contextUsage'],
-    ['cleanup', 'daemon/session/cleanup'],
   ])('routes session %s only through Daemon', async (command, method) => {
     await runSessionCommand([command, '--id', 'sess-1'])
     expect(daemonApiCall).toHaveBeenCalledWith(method, { sessionId: 'sess-1' })
