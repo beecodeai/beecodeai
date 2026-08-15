@@ -2,17 +2,20 @@ import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { taskSessionsDir, taskWorkdirsDir } from '../../src/services/task-paths'
+import { taskSessionsDir, tasksRoot, taskWorkdirsDir } from '../../src/services/task-paths'
 import { SessionManager } from '../../src/session-manager/session-manager'
 
 let root: string
+let externalRoot: string | undefined
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'task-cleanup-'))
+  externalRoot = undefined
   vi.stubEnv('BEECODEAI_DIR', root)
 })
 afterEach(async () => {
   vi.unstubAllEnvs()
   await rm(root, { recursive: true, force: true })
+  if (externalRoot) await rm(externalRoot, { recursive: true, force: true })
 })
 async function exists(path: string): Promise<boolean> {
   try {
@@ -48,22 +51,22 @@ describe('Task materialization cleanup', () => {
     await expect(subject.cleanupTask('task-1')).resolves.toEqual({ status: 'already-cleaned' })
   })
 
-  it('rejects the entire cleanup when a target path contains a symbolic link', async () => {
-    const workdirs = taskWorkdirsDir('task-1')
-    const sessions = taskSessionsDir('task-1')
-    const externalSessions = join(root, 'external-sessions')
-    await mkdir(workdirs, { recursive: true })
-    await writeFile(join(workdirs, 'keep.txt'), 'worktree')
+  it('rejects cleanup when an intermediate Task directory is a symbolic link', async () => {
+    externalRoot = await mkdtemp(join(tmpdir(), 'task-cleanup-external-'))
+    const externalWorkdirs = join(externalRoot, 'workdirs')
+    const externalSessions = join(externalRoot, 'sessions')
+    await mkdir(externalWorkdirs, { recursive: true })
     await mkdir(externalSessions, { recursive: true })
+    await writeFile(join(externalWorkdirs, 'keep.txt'), 'worktree')
     await writeFile(join(externalSessions, 'keep.sqlite'), 'messages')
-    await symlink(externalSessions, sessions, 'dir')
+    await mkdir(tasksRoot(), { recursive: true })
+    await symlink(externalRoot, join(tasksRoot(), 'task-1'), 'dir')
 
     await expect(manager().cleanupTask('task-1')).rejects.toMatchObject({
       code: 'InternalError',
       message: expect.stringContaining('symbolic link'),
     })
-    expect(await exists(workdirs)).toBe(true)
-    expect(await exists(sessions)).toBe(true)
+    expect(await exists(join(externalWorkdirs, 'keep.txt'))).toBe(true)
     expect(await exists(join(externalSessions, 'keep.sqlite'))).toBe(true)
   })
 
