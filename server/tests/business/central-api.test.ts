@@ -322,9 +322,13 @@ describe('center secrets, workflow, context, and attachments', () => {
     await rpc('agent/create', { id: 'agent', computerId: computer, runtimeType: 'claude' })
     await rpc('repo/create', { id: 'repo', repoType: 'git', gitUrl: 'git@example/repo.git' })
     const task = (await rpc('task/create', { repoId: 'repo', title: 'Task' })).body
-    await rpc('task/updateAgents', {
+    const assigned = await rpc('task/updateAgents', {
       id: task.id,
       changes: [{ action: 'assign_agent', agentId: 'agent' }],
+    })
+    expect(assigned.body).toMatchObject({
+      executorAgentId: 'agent',
+      reviewerAgentId: 'agent',
     })
     const plannedSession = db.sqlite
       .prepare("SELECT id FROM sessions WHERE taskId=? AND agentId=? AND desiredState='active'")
