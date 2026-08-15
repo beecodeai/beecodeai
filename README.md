@@ -26,6 +26,10 @@
 
 APP 不直连电脑；Server 不缓存执行结果，执行事实始终在目标电脑上。
 
+## 环境要求
+
+- **Node.js 24**（Server、daemon、webapp 开发构建均需要）
+
 ## 使用
 
 三步把整套系统跑起来：
@@ -48,7 +52,7 @@ monorepo，包含三个独立可构建的组件：
 
 ## 开发
 
-需要 Node.js 24。本地开发三件套：先启动 `server`，再把 `daemon` 注册到 Server（`beecodeai config set-computer`），最后 `webapp` 填入 Server 地址连接：
+本地开发三件套：先启动 `server`，再把 `daemon` 注册到 Server（`beecodeai config set-computer`），最后 `webapp` 填入 Server 地址连接：
 
 ```bash
 # 终端 1：Server
