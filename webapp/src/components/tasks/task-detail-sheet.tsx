@@ -50,9 +50,10 @@ export function TaskDetailSheet({
 
   const hasAnyAgent = task.agentIds.length > 0 || task.pausedAgentIds.length > 0
 
-  // 统计：评论数（历史 stage_changed 已由 Server 事件投影归一为 comment）、事件数
+  // 统计：所有带 Markdown 正文的时间线事件
   const commentCount = eventLogs.filter((e) => {
-    if (e.type === 'comment') return true
+    if (e.type === 'comment' || e.type === 'auto_follow_up' || e.type === 'pull_request_merged')
+      return true
     if (e.type === 'workflow_action') return true
     return false
   }).length

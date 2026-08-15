@@ -4,7 +4,7 @@ import { DaemonClientError } from './daemon-client.js'
 import { mergeResult, pullRequestSnapshot, type Ref, resolveUrl } from './pull-request-contract.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
-import { appendEvent } from './task-events.js'
+import { recordTaskEvent } from './task-events.js'
 
 const PR_MERGE_DAEMON_TIMEOUT_MS = 25_000
 
@@ -172,23 +172,18 @@ const merge: RpcHandler = async (ctx, raw) => {
     throw new RpcError('OutcomeUnknown', 'Merge was not confirmed by a fresh platform view', {
       cliSucceeded: executed.cliSucceeded,
     })
-  const existing = sql(ctx)
-    .prepare(
-      "SELECT 1 FROM taskEvents WHERE taskId=? AND type='comment' AND authorType='system' AND json_extract(payload,'$.pullRequestUrl')=? LIMIT 1",
-    )
-    .get(p.taskId, ref.canonicalUrl)
-  if (!existing) {
-    appendEvent(sql(ctx), {
-      taskId: p.taskId,
-      type: 'comment',
-      payload: {
-        content: `Pull request merged: ${ref.canonicalUrl}`,
-        pullRequestUrl: ref.canonicalUrl,
-      },
-      author: { type: 'system', id: null, taskId: null },
-    })
-    ctx.deps.coordinator.wakeTask(p.taskId)
-  }
+  const content = `Pull request merged: ${ref.canonicalUrl}`
+  const emitted = sql(ctx).transaction(() => {
+    const existing = sql(ctx)
+      .prepare(
+        "SELECT 1 FROM taskEvents WHERE taskId=? AND type='pull_request_merged' AND content=? LIMIT 1",
+      )
+      .get(p.taskId, content)
+    if (existing) return false
+    recordTaskEvent(sql(ctx), { taskId: p.taskId, type: 'pull_request_merged', content })
+    return true
+  })()
+  if (emitted) ctx.deps.coordinator.wakeTask(p.taskId)
   return {
     outcome: 'merged',
     cliSucceeded: executed.cliSucceeded,

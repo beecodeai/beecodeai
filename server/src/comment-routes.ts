@@ -2,6 +2,7 @@ import type Database from 'better-sqlite3'
 import { z } from 'zod'
 import { parseAttachmentRef } from './attachment-ref.js'
 import {
+  assertComputer,
   getRow as get,
   objectNotFound as nf,
   parse,
@@ -9,10 +10,13 @@ import {
   sql,
 } from './business-shared.js'
 import { extractAttachmentRefs as extractRefs } from './markdown-attachments.js'
+import { extractMentions } from './markdown-mentions.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
-import { appendEvent as append } from './task-events.js'
+import { planSessionTarget } from './session-planner.js'
+import { planAgentChanges, type RequestedTaskAgentChange } from './task-agent-changes.js'
+import { recordTaskEvent } from './task-events.js'
 import { applyWorkflow } from './workflow-routes.js'
 
 const HUMAN_OPTIONAL_CONTENT_ACTIONS = new Set([
@@ -32,7 +36,6 @@ function commentRow(db: Database.Database, eventId: number) {
   if (!event) nf('taskEvent', eventId)
   const task = get(db, 'tasks', String(event.taskId))
   if (!task) nf('task', String(event.taskId))
-  const payload = JSON.parse(String(event.payload)) as Record<string, unknown>
   const [row] = enrichPullRequestLinks(db, [
     {
       id: Number(event.id),
@@ -43,8 +46,7 @@ function commentRow(db: Database.Database, eventId: number) {
         event.authorType === 'agent' || event.authorType === 'system'
           ? String(event.authorType)
           : 'human',
-      content:
-        payload.content === null || payload.content === undefined ? '' : String(payload.content),
+      content: event.content === null || event.content === undefined ? '' : String(event.content),
       createdAt: Number(event.createdAt),
     },
   ])
@@ -58,9 +60,6 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
         content: z.string(),
         attachmentRefs: z.array(z.string()).optional(),
         workflowAction: z.string().optional(),
-        authorType: z.string().optional(),
-        authorId: z.string().nullable().optional(),
-        authorTaskId: z.string().nullable().optional(),
       }),
       raw,
     ),
@@ -90,19 +89,88 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
         attachmentRef: ref,
       })
   }
-  const eventId = db.transaction(() =>
-    p.workflowAction
-      ? applyWorkflow(db, p.taskId, p.workflowAction, p.content, a)
-      : append(db, {
-          taskId: p.taskId,
-          type: 'comment',
-          payload: { content: p.content },
-          author: a,
-        }),
-  )()
-  ctx.deps.coordinator.wakeTask(p.taskId)
-  return commentRow(db, eventId)
+  const mentions = extractMentions(p.content)
+  const wakeTaskIds = new Set<string>()
+  const result = db.transaction(() => {
+    const current = get(db, 'tasks', p.taskId) as Record<string, unknown>
+    let membershipChanged = false
+
+    if (current.status === 'open') {
+      const active = JSON.parse(String(current.agentIds)) as string[]
+      const paused = JSON.parse(String(current.pausedAgentIds)) as string[]
+      const repo = get(db, 'repos', String(current.repoId)) as Record<string, unknown>
+      const requested: RequestedTaskAgentChange[] = []
+      for (const agentId of mentions.agentIds) {
+        const agent = get(db, 'agents', agentId)
+        if (!agent || active.includes(agentId)) continue
+        assertComputer(db, String(agent.computerId))
+        if (repo.repoType === 'local_path' && agent.computerId !== repo.computerId)
+          throw new RpcError('RepoComputerMismatch', 'Agent belongs to another Computer', {
+            repoId: repo.id,
+            repoComputerId: repo.computerId,
+            agentId,
+            agentComputerId: agent.computerId,
+          })
+        if (paused.includes(agentId)) {
+          if (a.type === 'human') requested.push({ action: 'resume_agent', agentId })
+        } else requested.push({ action: 'assign_agent', agentId })
+      }
+      if (requested.length > 0) {
+        const planned = planAgentChanges(
+          {
+            agentIds: active,
+            pausedAgentIds: paused,
+            executorAgentId:
+              current.executorAgentId === null ? null : String(current.executorAgentId),
+            reviewerAgentId:
+              current.reviewerAgentId === null ? null : String(current.reviewerAgentId),
+          },
+          requested,
+        )
+        if (planned.changes.length > 0) {
+          recordTaskEvent(db, {
+            taskId: p.taskId,
+            type: 'agents_updated',
+            author: a,
+            changes: planned.changes,
+            task: planned.task,
+          })
+          planSessionTarget(db, p.taskId, Date.now(), { endReason: 'agent_paused' })
+          membershipChanged = true
+        }
+      }
+    }
+
+    const eventId = p.workflowAction
+      ? applyWorkflow(db, p.taskId, p.workflowAction, p.content, a, current)
+      : recordTaskEvent(db, { taskId: p.taskId, type: 'comment', content: p.content, author: a })
+
+    for (const relatedTaskId of mentions.taskIds) {
+      if (relatedTaskId === p.taskId || !get(db, 'tasks', relatedTaskId)) continue
+      for (const [taskId, otherTaskId] of [
+        [p.taskId, relatedTaskId],
+        [relatedTaskId, p.taskId],
+      ] as Array<[string, string]>) {
+        const task = get(db, 'tasks', taskId) as Record<string, unknown>
+        const relatedIds = JSON.parse(String(task.relatedIds)) as string[]
+        if (!relatedIds.includes(otherTaskId))
+          recordTaskEvent(db, {
+            taskId,
+            type: 'tasks_linked',
+            relatedTaskId: otherTaskId,
+            author: a,
+          })
+        wakeTaskIds.add(taskId)
+      }
+    }
+    return { eventId, membershipChanged }
+  })()
+  if (result.membershipChanged) ctx.deps.coordinator.enqueueTask(p.taskId)
+  else ctx.deps.coordinator.wakeTask(p.taskId)
+  for (const taskId of wakeTaskIds) if (taskId !== p.taskId) ctx.deps.coordinator.wakeTask(taskId)
+  return commentRow(db, result.eventId)
 }
+
 const commentList: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({
@@ -115,11 +183,8 @@ const commentList: RpcHandler = async (ctx, raw) => {
   const rows = db
     .prepare(
       `SELECT id FROM taskEvents
-       WHERE taskId=? AND id>? AND (
-         type='comment' OR
-         (type='stage_changed' AND json_extract(payload,'$.content') IS NOT NULL) OR
-         type='workflow_action'
-       )
+       WHERE taskId=? AND id>? AND
+         type IN ('comment','auto_follow_up','pull_request_merged','workflow_action')
        ORDER BY id`,
     )
     .all(p.taskId, p.afterEventId ?? 0) as Array<{ id: number }>

@@ -5,6 +5,7 @@
  * 无 store 时直接拒绝——store 是 history/realtime 同源的基础设施。
  */
 
+import { buildReplyReminder } from '../services/reply-reminder'
 import {
   MessageProjector,
   type ProjectionEffects,
@@ -94,7 +95,19 @@ function applyTurnEnded(
     }
   }
 
-  entry.replyReminderSent = false
+  if (entry.replyReminderSent) {
+    entry.replyReminderSent = false
+  } else if (!entry.turnQueue.isClosed()) {
+    const reminder = buildReplyReminder(entry)
+    if (reminder) {
+      entry.replyReminderSent = true
+      try {
+        entry.turnQueue.push({ kind: 'synthetic-prompt', text: reminder, source: 'reply-reminder' })
+      } catch {
+        // turnQueue raced with close; reminder is best-effort.
+      }
+    }
+  }
 }
 
 function applyTerminal(

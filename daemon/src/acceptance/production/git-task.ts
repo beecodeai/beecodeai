@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { RequestFact } from '../../request-fact'
 import { SessionMessageReader } from '../../session/message-store/sqlite-store'
@@ -22,15 +22,6 @@ async function waitFor<T>(
     await delay(100)
   } while (Date.now() < deadline)
   throw new Error(`${label} deadline exceeded`)
-}
-
-async function pathMissing(path: string): Promise<boolean> {
-  try {
-    await access(path)
-    return false
-  } catch {
-    return true
-  }
 }
 
 export function isMessageStoreReady(storePath: string, sessionId: string): boolean {
@@ -341,13 +332,6 @@ export async function runMinimalGitTask({
     ])
     stream.close()
     await stream.closed
-    const cleanup = await rpc(daemonUrl, 'daemon/session/cleanup', { sessionId })
-    assertCleanupResult(cleanup)
-    await waitFor(
-      async () =>
-        (await pathMissing(workdir)) && (await pathMissing(storePath)) ? true : undefined,
-      'Git Task cleanup',
-    )
     return {
       repoId,
       taskId,

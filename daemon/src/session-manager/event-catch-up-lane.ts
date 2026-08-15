@@ -18,6 +18,7 @@ export interface EventCatchUpLaneOptions<Event extends CatchUpEvent> {
   initialAdmittedEventIds?: Iterable<number>
   sleep?(delayMs: number): Promise<void>
   onError?(error: unknown): void
+  onPage?(page: CatchUpPage<Event>): void
   retryDelayMs?: number
 }
 
@@ -35,6 +36,7 @@ export class EventCatchUpLane<Event extends CatchUpEvent> {
   private readonly admitBatch: (events: Event[], isCurrent: () => boolean) => Promise<void>
   private readonly sleep: (delayMs: number) => Promise<void>
   private readonly onError: (error: unknown) => void
+  private readonly onPage: (page: CatchUpPage<Event>) => void
   private readonly retryDelayMs: number
   private readonly admittedIds: Set<number>
   private running: Promise<void> | null = null
@@ -52,6 +54,7 @@ export class EventCatchUpLane<Event extends CatchUpEvent> {
     this.sleep =
       options.sleep ?? ((delayMs) => new Promise((resolve) => setTimeout(resolve, delayMs)))
     this.onError = options.onError ?? (() => undefined)
+    this.onPage = options.onPage ?? (() => undefined)
     this.retryDelayMs = options.retryDelayMs ?? 250
   }
 
@@ -123,6 +126,7 @@ export class EventCatchUpLane<Event extends CatchUpEvent> {
       const page = await this.fetchPage(fetchCursor)
       if (this.closed) return
       this.validatePage(page, fetchCursor)
+      this.onPage(page)
       const currentPersisted = this.persistedCursor()
       const candidates = page.items.filter(
         (event) => event.id > currentPersisted && !this.admittedIds.has(event.id),

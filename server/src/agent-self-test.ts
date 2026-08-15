@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import type Database from 'better-sqlite3'
+import { z } from 'zod'
 import { DaemonClientError } from './daemon-client.js'
 import type { HandlerCtx } from './rpc.js'
 import { RpcError } from './rpc.js'
-import { appendEvent } from './task-events.js'
+import { recordTaskEvent } from './task-events.js'
 import { openRelay } from './ws-relay.js'
 
 export const SYSTEM_TEST_REPO_ID = '__beecodeai_system_test__'
@@ -42,14 +43,14 @@ function isClosedTerminal(event: unknown, sessionId: string): boolean {
 function hasNonceComment(db: Database.Database, taskId: string, agentId: string, nonce: string) {
   const rows = db
     .prepare(
-      "SELECT payload,authorId,authorType,authorTaskId FROM taskEvents WHERE taskId=? AND type='comment' AND authorType='agent' AND authorId=?",
+      "SELECT content,authorId,authorType,authorTaskId FROM taskEvents WHERE taskId=? AND type='comment' AND authorType='agent' AND authorId=?",
     )
     .all(taskId, agentId) as Record<string, unknown>[]
   return rows.some((row) => {
     if (row.authorId !== agentId || row.authorType !== 'agent' || row.authorTaskId !== taskId)
       return false
     try {
-      return (JSON.parse(String(row.payload)) as Record<string, unknown>).content === nonce
+      return row.content === nonce
     } catch {
       return false
     }
@@ -94,10 +95,9 @@ export async function runAgentSelfTest(
     db.prepare(
       "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(?,?,?,?,'active',?,?)",
     ).run(sessionId, taskId, agentId, agent.computerId, at, at)
-    appendEvent(db, {
+    recordTaskEvent(db, {
       taskId,
       type: 'task_created',
-      payload: { title: 'Managed Agent self-test', repoId: SYSTEM_TEST_REPO_ID },
       author: { type: 'system', id: null, taskId: null },
       at,
     })
@@ -215,7 +215,13 @@ export async function runAgentSelfTest(
     if (!relayDrained)
       throw new RpcError('OutcomeUnknown', 'Agent self-test relay drain outcome is unknown')
     cleanupAttempted = true
-    await ctx.deps.daemonClient.cleanup(computer.daemonEndpoint, sessionId, ctx.requestId)
+    await ctx.deps.daemonClient.transient(
+      computer.daemonEndpoint,
+      'task/cleanup',
+      { taskId },
+      z.object({ status: z.enum(['cleaned', 'already-cleaned']) }),
+      ctx.requestId,
+    )
     db.transaction(() => {
       db.prepare('DELETE FROM taskEvents WHERE taskId=?').run(taskId)
       db.prepare('DELETE FROM sessions WHERE id=?').run(sessionId)
@@ -254,7 +260,13 @@ export async function runAgentSelfTest(
     try {
       if (!cleanupAttempted) {
         cleanupAttempted = true
-        await ctx.deps.daemonClient.cleanup(computer.daemonEndpoint, sessionId, ctx.requestId)
+        await ctx.deps.daemonClient.transient(
+          computer.daemonEndpoint,
+          'task/cleanup',
+          { taskId },
+          z.object({ status: z.enum(['cleaned', 'already-cleaned']) }),
+          ctx.requestId,
+        )
         cleanupConfirmed = true
       }
     } catch {

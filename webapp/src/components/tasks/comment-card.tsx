@@ -23,7 +23,6 @@ import { useClipboard } from '@/hooks/use-clipboard'
 import type { CommentEvent, PullRequestLink } from '@/lib/schemas/task-events.js'
 import { cn } from '@/lib/utils'
 import type { PullRequestProjectionState } from '@/services/pull-request-projection.js'
-import { openLink } from '@/utils/open-link'
 import { formatDateTime } from '@/utils/time-format.js'
 
 /** Agent 长评论折叠态最大高度（160vh） */
@@ -68,7 +67,6 @@ export const CommentCard = memo(function CommentCard({
       : (agentDisplayName ?? comment.authorId ?? 'Agent')
   const isPending = comment.optimisticStatus === 'pending'
   const isFailed = comment.optimisticStatus === 'failed'
-  const mergeSuccessNotice = isSystem ? parseMergeSuccessNotice(comment.content) : null
 
   // 跨任务标签：仅 agent 评论且 authorTaskId 不同于当前任务时才显示
   const showCrossTaskTag =
@@ -164,20 +162,16 @@ export const CommentCard = memo(function CommentCard({
             className={cn('relative', isAgent && 'px-4 py-2.5', isCollapsed && 'overflow-hidden')}
             style={isCollapsed ? { maxHeight: LONG_COMMENT_MAX_HEIGHT } : undefined}
           >
-            {mergeSuccessNotice ? (
-              <MergeSuccessNotice notice={mergeSuccessNotice} />
-            ) : (
-              <MarkdownRenderer
-                content={comment.content}
-                className="text-[16px] leading-relaxed"
-                enableImagePreview={true}
-                onMentionClick={onMentionClick}
-                onPreviewRequest={onPreviewRequest}
-                pullRequestLinks={comment.pullRequestLinks}
-                pullRequestStates={pullRequestStates}
-                onPullRequestClick={onPullRequestClick}
-              />
-            )}
+            <MarkdownRenderer
+              content={comment.content}
+              className="text-[16px] leading-relaxed"
+              enableImagePreview={true}
+              onMentionClick={onMentionClick}
+              onPreviewRequest={onPreviewRequest}
+              pullRequestLinks={comment.pullRequestLinks}
+              pullRequestStates={pullRequestStates}
+              onPullRequestClick={onPullRequestClick}
+            />
 
             {/* 渐变遮罩（仅 Agent 长评论折叠态） */}
             {isCollapsed && (
@@ -224,96 +218,3 @@ export const CommentCard = memo(function CommentCard({
     </div>
   )
 })
-
-interface MergeSuccessNoticeData {
-  url: string
-  platform: string
-  attemptedAt: string
-  cliResult: string
-  refreshState: string
-  diagnostic: string | null
-}
-
-function parseMergeSuccessNotice(content: string): MergeSuccessNoticeData | null {
-  if (!content.startsWith('### PR/MR 合并成功\n')) return null
-  const fields = new Map<string, string>()
-  for (const line of content.split('\n')) {
-    const match = /^- ([^:：]+)[：:](.*)$/.exec(line)
-    if (match) fields.set(match[1].trim(), match[2].trim())
-  }
-  const url = fields.get('URL')
-  const platform = fields.get('平台')
-  const attemptedAt = fields.get('操作时间')
-  const cliResult = fields.get('CLI 结果')
-  const refreshState = fields.get('刷新状态')
-  if (!url || !platform || !attemptedAt || !cliResult || !refreshState) return null
-  return {
-    url,
-    platform,
-    attemptedAt,
-    cliResult,
-    refreshState,
-    diagnostic: fields.get('诊断') ?? null,
-  }
-}
-
-function MergeSuccessNotice({ notice }: { notice: MergeSuccessNoticeData }) {
-  const [showDiagnostic, setShowDiagnostic] = useState(false)
-  const platform =
-    notice.platform === 'github'
-      ? 'GitHub'
-      : notice.platform === 'gitlab'
-        ? 'GitLab'
-        : notice.platform === 'gitee'
-          ? 'Gitee'
-          : notice.platform
-  let identity = notice.url
-  try {
-    const parsed = new URL(notice.url)
-    const number = parsed.pathname.split('/').filter(Boolean).at(-1)
-    identity = `${notice.platform === 'gitlab' ? '!' : '#'}${number ?? ''}`
-  } catch {
-    // Keep the canonical URL visible if an old stored notice is malformed.
-  }
-  return (
-    <div className="min-w-0 space-y-2 text-sm">
-      <div className="flex items-center gap-2 font-medium text-emerald-700 dark:text-emerald-400">
-        <Check size={16} className="shrink-0" />
-        <span>{platform} 平台已确认合并</span>
-      </div>
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-slate-600">
-        <a
-          href={notice.url}
-          className="font-medium text-primary underline"
-          onClick={(event) => {
-            event.preventDefault()
-            void openLink(notice.url)
-          }}
-        >
-          {identity}
-        </a>
-        <span>{new Date(notice.attemptedAt).toLocaleString()}</span>
-      </div>
-      <div className="flex flex-wrap gap-x-3 gap-y-1 text-slate-600">
-        <span>{`CLI ${notice.cliResult}`}</span>
-        <span>{`平台状态 ${notice.refreshState}`}</span>
-      </div>
-      {notice.diagnostic && (
-        <div>
-          <button
-            type="button"
-            className="text-xs text-slate-500 underline"
-            onClick={() => setShowDiagnostic((value) => !value)}
-          >
-            {showDiagnostic ? '收起技术诊断' : '查看技术诊断'}
-          </button>
-          {showDiagnostic && (
-            <p className="mt-1 break-words rounded bg-slate-100 p-2 font-mono text-xs text-slate-700">
-              {notice.diagnostic}
-            </p>
-          )}
-        </div>
-      )}
-    </div>
-  )
-}

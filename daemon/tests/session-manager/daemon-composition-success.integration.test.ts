@@ -47,7 +47,7 @@ async function post(port: number, method: string, body: object) {
 }
 
 describe('successful production Daemon Session composition', () => {
-  it('walks register, context/materialize, attachment catch-up, Runtime, Message HTTP/SSE, and terminal cleanup', async () => {
+  it('walks register, context/materialize, attachment catch-up, Runtime, Message HTTP/SSE, and terminal Task cleanup', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'daemon-session-success-'))
     dirs.push(dir)
     vi.stubEnv('BEECODEAI_ENV', 'test')
@@ -154,11 +154,12 @@ describe('successful production Daemon Session composition', () => {
             JSON.stringify(
               body.afterEventId === 0
                 ? {
+                    agentIds: ['a1'],
                     items: [
                       {
                         id: 1,
                         taskId: 't1',
-                        authorId: 'boss',
+                        authorId: null,
                         authorType: 'human',
                         authorTaskId: null,
                         createdAt: 1,
@@ -170,6 +171,7 @@ describe('successful production Daemon Session composition', () => {
                     hasMore: false,
                   }
                 : {
+                    agentIds: ['a1'],
                     items: [],
                     readThroughEventId: body.afterEventId,
                     hasMore: false,
@@ -400,10 +402,10 @@ describe('successful production Daemon Session composition', () => {
             }
           ).sessions[0].lastStatus === 'not_running',
       )
-      const cleanup = await post(daemonPort, 'daemon.session.cleanup', { sessionId: 's1' })
+      const cleanup = await post(daemonPort, 'daemon.task.cleanup', { taskId: 't1' })
       expect(cleanup).toEqual({ status: 200, body: { status: 'cleaned' } })
-      expect(existsSync(join(dir, 'data', 'session-event-cache', 's1'))).toBe(false)
-      expect(existsSync(join(dir, 'data', 'session-materializations', 's1'))).toBe(false)
+      expect(existsSync(join(dir, 'data', 'session-event-cache', 's1'))).toBe(true)
+      expect(existsSync(join(dir, 'data', 'session-materializations', 's1'))).toBe(true)
       expect(existsSync(join(dir, 'data', 'tasks', 't1', 'sessions', 's1.sqlite'))).toBe(false)
       expect(
         (await import('../../src/db/session-checkpoints')).getSessionCheckpoint(

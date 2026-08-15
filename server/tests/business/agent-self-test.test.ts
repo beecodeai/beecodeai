@@ -40,13 +40,8 @@ async function completeSelfTestRelay(
     )
     .get(sessionId) as { taskId: string; description: string }
   db.prepare(
-    "INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,payload) VALUES(?,'comment',?,'agent',?,2,?)",
-  ).run(
-    task.taskId,
-    agentId,
-    task.taskId,
-    JSON.stringify({ content: selfTestNonce(task.description) }),
-  )
+    "INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,content) VALUES(?,'comment',?,'agent',?,2,?)",
+  ).run(task.taskId, agentId, task.taskId, selfTestNonce(task.description))
   await sendFrame({
     type: 'session-event',
     event: {
@@ -97,7 +92,7 @@ it('orchestrates nonce, completed turn, single stop, terminal, ACK, cleanup and 
       sessions: [{ sessionId: sessionIds[0], lastStatus: 'idle' }],
     })),
     stop: vi.fn(async () => ({ status: 'stopped' })),
-    cleanup: vi.fn(async () => ({ status: 'cleaned' })),
+    transient: vi.fn(async () => ({ status: 'cleaned' })),
   }
   const ctx = {
     requestId: 'r',
@@ -128,8 +123,8 @@ it('orchestrates nonce, completed turn, single stop, terminal, ACK, cleanup and 
         )
         .get(sessionId) as { taskId: string; description: string }
       db.prepare(
-        "INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,payload) VALUES(?,'comment','a','agent',?,2,?)",
-      ).run(task.taskId, task.taskId, JSON.stringify({ content: selfTestNonce(task.description) }))
+        "INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,content) VALUES(?,'comment','a','agent',?,2,?)",
+      ).run(task.taskId, task.taskId, selfTestNonce(task.description))
       await sendFrame({
         type: 'session-event',
         event: {
@@ -170,7 +165,7 @@ it('orchestrates nonce, completed turn, single stop, terminal, ACK, cleanup and 
     hiddenRecordsDeleted: true,
   })
   expect(daemonClient.stop).toHaveBeenCalledTimes(1)
-  expect(daemonClient.cleanup).toHaveBeenCalledTimes(1)
+  expect(daemonClient.transient).toHaveBeenCalledTimes(1)
   expect(db.prepare('SELECT 1 FROM tasks WHERE id=?').get(result.taskId)).toBeUndefined()
   expect(db.prepare('SELECT repoType FROM repos WHERE id=?').get(SYSTEM_TEST_REPO_ID)).toEqual({
     repoType: 'systemTest',
@@ -198,7 +193,7 @@ it('runs two self-tests for the same Agent concurrently with isolated sessions',
         sessions: [{ sessionId: sessionIds[0], lastStatus: 'idle' }],
       })),
       stop,
-      cleanup,
+      transient: cleanup,
     }
   const relayedSessions = new Set<string>()
   let releaseRelays = () => {}
@@ -252,8 +247,8 @@ it('runs two self-tests for the same Agent concurrently with isolated sessions',
   expect(stop.mock.calls.map((call) => call[1].sessionId).sort()).toEqual(
     fulfilled.map((result) => result.sessionId).sort(),
   )
-  expect(cleanup.mock.calls.map((call) => call[1]).sort()).toEqual(
-    fulfilled.map((result) => result.sessionId).sort(),
+  expect(cleanup.mock.calls.map((call) => (call[2] as { taskId: string }).taskId).sort()).toEqual(
+    fulfilled.map((result) => result.taskId).sort(),
   )
   expect(
     db.prepare('SELECT count(*) count FROM tasks WHERE repoId=?').get(SYSTEM_TEST_REPO_ID),
@@ -285,7 +280,7 @@ it('preserves unknown hidden records without blocking a later independent self-t
           sessions: [{ sessionId: sessionIds[0], lastStatus: 'idle' }],
         })),
         stop: vi.fn(async () => ({ status: 'stopped' })),
-        cleanup,
+        transient: cleanup,
       },
       statusProjector: { acknowledgedStatus: vi.fn(() => undefined) },
     },
@@ -312,8 +307,8 @@ it('preserves unknown hidden records without blocking a later independent self-t
         )
         .get(sessionId) as { taskId: string; description: string }
       db.prepare(
-        "INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,payload) VALUES(?,'comment','a','agent',?,2,?)",
-      ).run(task.taskId, task.taskId, JSON.stringify({ content: selfTestNonce(task.description) }))
+        "INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,content) VALUES(?,'comment','a','agent',?,2,?)",
+      ).run(task.taskId, task.taskId, selfTestNonce(task.description))
       await sendFrame({
         type: 'session-event',
         event: {
@@ -369,7 +364,7 @@ it('preserves unknown hidden records without blocking a later independent self-t
           sessions: [{ sessionId: sessionIds[0], lastStatus: 'idle' }],
         })),
         stop: vi.fn(async () => ({ status: 'stopped' })),
-        cleanup: successfulCleanup,
+        transient: successfulCleanup,
       },
       statusProjector: { acknowledgedStatus: vi.fn(() => 'ended') },
     },
@@ -391,7 +386,13 @@ it('preserves unknown hidden records without blocking a later independent self-t
 
   expect(result.taskId).not.toBe(retained.taskId)
   expect(result.sessionId).not.toBe(retained.sessionId)
-  expect(successfulCleanup).toHaveBeenCalledWith('http://daemon', result.sessionId, 'r-success')
+  expect(successfulCleanup).toHaveBeenCalledWith(
+    'http://daemon',
+    'task/cleanup',
+    { taskId: result.taskId },
+    expect.anything(),
+    'r-success',
+  )
   expect(db.prepare('SELECT id FROM tasks WHERE id=?').get(retained.taskId)).toEqual({
     id: retained.taskId,
   })
@@ -426,7 +427,7 @@ it.each(['subscription-error', 'early-eof', 'reader-error'] as const)(
           status: vi.fn(async (_endpoint: string, sessionIds: string[]) => ({
             sessions: [{ sessionId: sessionIds[0], lastStatus: 'idle' }],
           })),
-          cleanup,
+          transient: cleanup,
         },
         statusProjector: { acknowledgedStatus: vi.fn(() => undefined) },
       },
@@ -484,7 +485,7 @@ it('does not retry a timed out cleanup mutation and preserves unknown state', as
         ensure: vi.fn(async () => {
           throw new Error('ensure unknown')
         }),
-        cleanup,
+        transient: cleanup,
       },
       statusProjector: { acknowledgedStatus: vi.fn(() => undefined) },
     },

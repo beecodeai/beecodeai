@@ -7,7 +7,6 @@
 
 import type {
   AgentsUpdatedEvent,
-  StageChangedEvent,
   TaskConfig,
   TaskCreatedEvent,
   TaskEvent,
@@ -15,7 +14,6 @@ import type {
   TaskTriggeredEvent,
   WorkflowActionEvent,
 } from '../lib/schemas/task-events'
-import { resolveTaskAgentRoles } from './task-agent-roles.js'
 
 type EventHandler = (event: TaskEvent, task: TaskConfig) => TaskConfig
 
@@ -23,11 +21,12 @@ type EventHandler = (event: TaskEvent, task: TaskConfig) => TaskConfig
 const eventHandlers: Record<string, EventHandler> = {
   task_created: handleTaskCreated,
   agents_updated: handleAgentsUpdated,
-  stage_changed: handleStageChanged,
   workflow_action: handleWorkflowAction,
   task_closed: handleTaskClosed,
   task_reopened: handleTaskReopened,
   comment: handleComment,
+  auto_follow_up: handleComment,
+  pull_request_merged: handleComment,
   tasks_linked: handleTasksLinked,
   task_triggered: handleTaskTriggered,
 }
@@ -108,8 +107,6 @@ function handleTaskCreated(event: TaskEvent, task: TaskConfig): TaskConfig {
   return {
     ...task,
     id: e.taskId,
-    repoId: e.repoId,
-    title: e.title,
     status: 'open',
     createdAt: e.createdAt,
     updatedAt: e.createdAt,
@@ -118,70 +115,7 @@ function handleTaskCreated(event: TaskEvent, task: TaskConfig): TaskConfig {
 }
 
 function handleAgentsUpdated(event: TaskEvent, task: TaskConfig): TaskConfig {
-  const e = event as AgentsUpdatedEvent
-  if ('changes' in e) return applyAgentChanges(e, task)
-  const agentIds = [...task.agentIds]
-  const pausedIds = [...(task.pausedAgentIds ?? [])]
-  const added = Array.isArray(e.added) ? e.added : []
-  const paused = Array.isArray(e.paused) ? e.paused : []
-  const removed = Array.isArray(e.removed) ? e.removed : []
-  const addedSet = new Set(added)
-  const pausedSet = new Set(paused)
-
-  // ─── 优先级：added > paused > removed ───
-  // added: 入 active，从 paused 清
-  for (const id of added) {
-    if (!agentIds.includes(id)) agentIds.push(id)
-    const idx = pausedIds.indexOf(id)
-    if (idx !== -1) pausedIds.splice(idx, 1)
-  }
-  // paused: 入 paused，从 active 清（不影响 added）
-  for (const id of paused) {
-    if (!addedSet.has(id)) {
-      if (!pausedIds.includes(id)) pausedIds.push(id)
-      const idx = agentIds.indexOf(id)
-      if (idx !== -1) agentIds.splice(idx, 1)
-    }
-  }
-  // removed: 从 active 和 paused 清（不影响 added 和 paused）
-  for (const id of removed) {
-    if (!addedSet.has(id) && !pausedSet.has(id)) {
-      const idxA = agentIds.indexOf(id)
-      if (idxA !== -1) agentIds.splice(idxA, 1)
-      const idxP = pausedIds.indexOf(id)
-      if (idxP !== -1) pausedIds.splice(idxP, 1)
-    }
-  }
-
-  return {
-    ...task,
-    agentIds,
-    pausedAgentIds: pausedIds,
-    updatedAt: e.createdAt,
-    lastEventId: e.id,
-  }
-}
-
-function handleStageChanged(event: TaskEvent, task: TaskConfig): TaskConfig {
-  const e = event as StageChangedEvent
-  const result: TaskConfig = {
-    ...task,
-    updatedAt: e.createdAt,
-    lastEventId: e.id,
-  }
-  // 处理 addAgents（与 handleAgentsUpdated 逻辑一致）
-  if (e.addAgents && e.addAgents.length > 0) {
-    const agentIds = [...task.agentIds]
-    const pausedIds = [...(task.pausedAgentIds ?? [])]
-    const addSet = new Set(e.addAgents)
-    for (const id of e.addAgents) {
-      if (!agentIds.includes(id)) agentIds.push(id)
-    }
-    result.agentIds = agentIds
-    // add 时同步从 paused 清理，保证互斥
-    result.pausedAgentIds = pausedIds.filter((id) => !addSet.has(id))
-  }
-  return result
+  return applyAgentChanges(event as AgentsUpdatedEvent, task)
 }
 
 function handleTaskClosed(event: TaskEvent, task: TaskConfig): TaskConfig {
@@ -206,18 +140,10 @@ function handleTaskReopened(event: TaskEvent, task: TaskConfig): TaskConfig {
   }
 }
 
-function applyAgentChanges(
-  event: Extract<AgentsUpdatedEvent, { changes: unknown }>,
-  task: TaskConfig,
-): TaskConfig {
+function applyAgentChanges(event: AgentsUpdatedEvent, task: TaskConfig): TaskConfig {
   const agentIds = [...task.agentIds]
   const pausedAgentIds = [...task.pausedAgentIds]
-  let { executorAgentId, reviewerAgentId } = resolveTaskAgentRoles(
-    agentIds,
-    pausedAgentIds,
-    task.executorAgentId,
-    task.reviewerAgentId,
-  )
+  let { executorAgentId, reviewerAgentId } = task
 
   for (const change of event.changes) {
     const activeIndex = 'agentId' in change ? agentIds.indexOf(change.agentId) : -1

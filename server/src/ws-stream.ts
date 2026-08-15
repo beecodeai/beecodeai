@@ -2,6 +2,7 @@ import type { IncomingMessage, Server } from 'node:http'
 import { WebSocket, WebSocketServer } from 'ws'
 import { z } from 'zod'
 import type { ServerDependencies } from './dependencies.js'
+import { taskEventRow } from './task-events.js'
 import { logRelayError, openRelay } from './ws-relay.js'
 
 const inbound = z.discriminatedUnion('type', [
@@ -63,10 +64,8 @@ class SendLane {
     return next
   }
 }
-function wireTaskEvent(row: Record<string, unknown>) {
-  const payload = JSON.parse(String(row.payload ?? '{}')) as object
-  return { ...row, ...payload, payload: undefined }
-}
+const wireTaskEvent = taskEventRow
+
 export function attachStreamWebSocket(
   server: Server,
   deps: ServerDependencies,

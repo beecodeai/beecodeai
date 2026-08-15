@@ -268,13 +268,14 @@ ${errorDetail || '无详细信息'}`
       const logs = eventLogs[task.id] ?? []
       for (let i = logs.length - 1; i >= 0; i--) {
         const ev = logs[i]
-        if (ev.type === 'comment' && ev.content) {
+        if (
+          (ev.type === 'comment' ||
+            ev.type === 'auto_follow_up' ||
+            ev.type === 'pull_request_merged' ||
+            ev.type === 'workflow_action') &&
+          ev.content
+        )
           return ev.content.slice(0, 80)
-        }
-        if (ev.type === 'stage_changed' && (ev as { content?: string }).content) {
-          return (ev as { content: string }).content.slice(0, 80)
-        }
-        if (ev.type === 'workflow_action' && ev.content) return ev.content.slice(0, 80)
       }
       return null
     },

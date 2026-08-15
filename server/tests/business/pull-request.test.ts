@@ -208,14 +208,16 @@ it('writes exactly one system success comment only after post-view confirms merg
   const first = await rpc('pullRequest/merge', { taskId: 't', url })
   expect(first.response.status).toBe(200)
   const events = db.sqlite
-    .prepare("SELECT authorType,type,payload FROM taskEvents WHERE type='comment'")
+    .prepare("SELECT authorType,type,content FROM taskEvents WHERE type='pull_request_merged'")
     .all() as Array<Record<string, unknown>>
   expect(events).toHaveLength(1)
   expect(events[0]?.authorType).toBe('system')
-  expect(String(events[0]?.payload)).toContain('https://github.com/acme/repo/pull/42')
+  expect(String(events[0]?.content)).toContain('https://github.com/acme/repo/pull/42')
   await rpc('pullRequest/merge', { taskId: 't', url })
   expect(
-    db.sqlite.prepare("SELECT COUNT(*) AS n FROM taskEvents WHERE type='comment'").get(),
+    db.sqlite
+      .prepare("SELECT COUNT(*) AS n FROM taskEvents WHERE type='pull_request_merged'")
+      .get(),
   ).toEqual({ n: 1 })
 })
 

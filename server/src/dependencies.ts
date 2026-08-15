@@ -18,7 +18,6 @@ export interface ServerDependencyOptions {
   retryMaxMs?: number
   schedulerIntervalMs?: number
   autoFollowUpMs?: number
-  replyReminderMs?: number
   cleanerIntervalMs?: number
   taskTtlMs?: number
 }
@@ -93,17 +92,15 @@ export function createServerDependencies(
   )
   const scheduler = new Scheduler(db.sqlite, {
     wakeTask: (taskId) => coordinator.wakeTask(taskId),
+    enqueueTask: (taskId) => coordinator.enqueueTask(taskId),
     autoFollowUpMs: options.autoFollowUpMs ?? 15 * 60_000,
-    replyReminderMs: options.replyReminderMs ?? 5 * 60_000,
     committedChanges,
     ...(options.schedulerIntervalMs === undefined
       ? {}
       : { intervalMs: options.schedulerIntervalMs }),
   })
   const cleaner = new Cleaner(db.sqlite, daemonClient, {
-    attachmentDir,
     ttlMs: options.taskTtlMs ?? 0,
-    committedChanges,
     ...(options.cleanerIntervalMs === undefined ? {} : { intervalMs: options.cleanerIntervalMs }),
   })
   return {

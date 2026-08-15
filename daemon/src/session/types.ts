@@ -7,6 +7,7 @@
 
 import type { RuntimeSessionHandle } from '../runtime/interface'
 import type { FirstPromptContext } from '../services/event-first-prompt'
+import type { ReplyReminderState } from '../services/reply-reminder'
 import type { SessionStreamBuffer } from './buffer'
 import type {
   MessageProjector,
@@ -104,6 +105,7 @@ export interface SessionEntry {
   lastActiveAt: number
   /** reply-reminder 安全阀：已推送过提醒 → 下次 turn 完成时跳过检查（等价 stop_hook_active） */
   replyReminderSent?: boolean
+  replyReminder?: ReplyReminderState
 }
 
 export interface SessionRegistryOptions {

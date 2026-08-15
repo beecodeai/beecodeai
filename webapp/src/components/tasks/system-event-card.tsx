@@ -1,10 +1,10 @@
 /**
  * SystemEventCard — 系统事件卡片
  *
- * 渲染非 comment 的 Task 事件（stage_changed, agents_updated 等）。
+ * 渲染非 comment 的 Task 事件。
  * 紧凑、居中、灰色样式，区别于 CommentCard 的卡片式布局。
  *
- * 对于有 content 的事件（stage_changed），使用 CommentCard 展示内容。
+ * 对于有 content 的事件，使用 CommentCard 展示内容。
  * 注意：task_created 事件不在详情页展示（描述从 TaskConfig.description 直接渲染）。
  */
 
@@ -42,18 +42,9 @@ interface SystemEventCardProps {
 function formatEventText(
   event: TaskEvent,
   getAgentName: (id: string) => string,
-  getStageName: (id: string) => string,
+  _getStageName: (id: string) => string,
 ): string | null {
   switch (event.type) {
-    case 'stage_changed': {
-      const oldStage = event.oldStage ? getStageName(event.oldStage) : '未设置'
-      const newStage = event.newStage ? getStageName(event.newStage) : '未设置'
-      let text = `阶段从「${oldStage}」变为「${newStage}」`
-      if (event.addAgents && event.addAgents.length > 0) {
-        text += `，分配了 ${event.addAgents.map(getAgentName).join(', ')}`
-      }
-      return text
-    }
     case 'workflow_action':
       if (
         event.workflowAction === 'enter-privileged' ||
@@ -64,32 +55,17 @@ function formatEventText(
       return `${WORKFLOW_ACTION_LABELS[event.workflowAction]}：${WORKFLOW_STAGE_LABELS[event.oldStage]} → ${WORKFLOW_STAGE_LABELS[event.newStage]}`
     case 'agents_updated': {
       const parts: string[] = []
-      if ('changes' in event) {
-        for (const change of event.changes) {
-          if (change.action === 'assign_agent')
-            parts.push(`分配了 Agent: ${getAgentName(change.agentId)}`)
-          if (change.action === 'pause_agent') parts.push(`${getAgentName(change.agentId)} 待命`)
-          if (change.action === 'resume_agent') parts.push(`${getAgentName(change.agentId)} 恢复`)
-          if (change.action === 'remove_agent')
-            parts.push(`移除了 Agent: ${getAgentName(change.agentId)}`)
-          if (change.action === 'assign_role') {
-            const target = change.toAgentId === null ? '未设置' : getAgentName(change.toAgentId)
-            parts.push(`${change.role === 'executor' ? '执行者' : '审查者'} → ${target}`)
-          }
+      for (const change of event.changes) {
+        if (change.action === 'assign_agent')
+          parts.push(`分配了 Agent: ${getAgentName(change.agentId)}`)
+        if (change.action === 'pause_agent') parts.push(`${getAgentName(change.agentId)} 待命`)
+        if (change.action === 'resume_agent') parts.push(`${getAgentName(change.agentId)} 恢复`)
+        if (change.action === 'remove_agent')
+          parts.push(`移除了 Agent: ${getAgentName(change.agentId)}`)
+        if (change.action === 'assign_role') {
+          const target = change.toAgentId === null ? '未设置' : getAgentName(change.toAgentId)
+          parts.push(`${change.role === 'executor' ? '执行者' : '审查者'} → ${target}`)
         }
-        return parts.join('；')
-      }
-      const added = event.added ?? []
-      const paused = event.paused ?? []
-      const removed = event.removed ?? []
-      if (added.length > 0) {
-        parts.push(`分配了 Agent: ${added.map(getAgentName).join(', ')}`)
-      }
-      if (paused.length > 0) {
-        parts.push(`${paused.map(getAgentName).join(', ')} 待命`)
-      }
-      if (removed.length > 0) {
-        parts.push(`移除了 Agent: ${removed.map(getAgentName).join(', ')}`)
       }
       return parts.join('；')
     }
@@ -101,6 +77,10 @@ function formatEventText(
       return `关联了 Task #${event.relatedTaskId}`
     case 'task_triggered':
       return '触发了任务'
+    case 'auto_follow_up':
+      return '自动跟进'
+    case 'pull_request_merged':
+      return 'PR/MR 合并成功'
     case 'task_created':
     case 'comment':
       return null

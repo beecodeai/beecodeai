@@ -66,8 +66,8 @@ export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
     invalidResponse: null,
   },
   {
-    method: 'session/cleanup',
-    validRequest: session,
+    method: 'task/cleanup',
+    validRequest: { taskId: 'task_a' },
     invalidRequest: {},
     validResponse: { status: 'cleaned' },
     invalidResponse: { status: 'ok' },

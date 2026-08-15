@@ -146,7 +146,6 @@ export function registerSessionCommands(program: Command): void {
   for (const operation of [
     ['git-status', '查看 Session workdir Git 状态', 'daemon/session/gitStatus'],
     ['context-usage', '查看 Session Runtime 上下文用量', 'daemon/session/contextUsage'],
-    ['cleanup', '清理 Session 本机执行资产', 'daemon/session/cleanup'],
   ] as const) {
     session
       .command(operation[0])

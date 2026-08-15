@@ -18,7 +18,8 @@ import { recurringCursor } from './recurrence.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { planSessionTarget } from './session-planner.js'
-import { appendEvent as append } from './task-events.js'
+import { planAgentChanges, type RequestedTaskAgentChange } from './task-agent-changes.js'
+import { recordTaskEvent, taskEventRow } from './task-events.js'
 
 const taskCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(
@@ -30,9 +31,6 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
       recurrenceRule: z.string().nullable().optional(),
       dtstart: z.number().int().nullable().optional(),
       recurringAgentIds: z.array(z.string()).optional(),
-      authorType: z.string().optional(),
-      authorId: z.string().nullable().optional(),
-      authorTaskId: z.string().nullable().optional(),
     }),
     raw,
   )
@@ -84,12 +82,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
         .prepare('UPDATE attachments SET taskId=COALESCE(taskId,?) WHERE id=?')
         .run(taskId, attachmentId)
     }
-    append(sqlite, {
-      taskId: taskId,
-      type: 'task_created',
-      payload: { title: p.title, repoId: p.repoId },
-      author: requestAuthor,
-    })
+    recordTaskEvent(sqlite, { taskId, type: 'task_created', author: requestAuthor, at: time })
   })
   tx()
   ctx.deps.coordinator.wakeTask(taskId)
@@ -148,117 +141,73 @@ const taskEvents: RpcHandler = async (ctx, raw) => {
     .prepare('SELECT * FROM taskEvents WHERE taskId=? AND id>? ORDER BY id')
     .all(p.taskId, p.afterEventId ?? 0) as Record<string, unknown>[]
   return {
-    items: enrichPullRequestLinks(
-      db(ctx),
-      rows.map((r) => ({
-        id: Number(r.id),
-        taskId: String(r.taskId),
-        type: String(r.type),
-        authorId: r.authorId === null ? null : String(r.authorId),
-        authorType: String(r.authorType),
-        authorTaskId: r.authorTaskId === null ? null : String(r.authorTaskId),
-        createdAt: Number(r.createdAt),
-        ...(JSON.parse(String(r.payload)) as Record<string, unknown>),
-      })),
-    ),
+    items: enrichPullRequestLinks(db(ctx), rows.map(taskEventRow)),
   }
 }
-type Change = {
-  action: 'assign_agent' | 'pause_agent' | 'resume_agent' | 'remove_agent' | 'assign_role'
-  agentId?: string
-  role?: 'executor' | 'reviewer'
-  toAgentId?: string
-}
+const changeSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('assign_agent'), agentId: z.string() }),
+  z.object({ action: z.literal('pause_agent'), agentId: z.string() }),
+  z.object({ action: z.literal('resume_agent'), agentId: z.string() }),
+  z.object({ action: z.literal('remove_agent'), agentId: z.string() }),
+  z.object({
+    action: z.literal('assign_role'),
+    role: z.enum(['executor', 'reviewer']),
+    toAgentId: z.string(),
+  }),
+])
 const updateAgents: RpcHandler = async (ctx, raw) => {
-  const p = parse(
-    z.object({
-      id: z.string(),
-      changes: z
-        .array(
-          z.object({
-            action: z.enum([
-              'assign_agent',
-              'pause_agent',
-              'resume_agent',
-              'remove_agent',
-              'assign_role',
-            ]),
-            agentId: z.string().optional(),
-            role: z.enum(['executor', 'reviewer']).optional(),
-            toAgentId: z.string().optional(),
-          }),
-        )
-        .min(1),
-    }),
-    raw,
-  ) as { id: string; changes: Change[] }
+  const p = parse(z.object({ id: z.string(), changes: z.array(changeSchema).min(1) }), raw) as {
+    id: string
+    changes: RequestedTaskAgentChange[]
+  }
   const sqlite = db(ctx)
-  const tx = sqlite.transaction(() => {
+  const author = resolveRequestAuthor(ctx)
+  let changed = false
+  sqlite.transaction(() => {
     const taskRaw = getRow(sqlite, 'tasks', p.id)
     if (!taskRaw) objectNotFound('task', p.id)
-    const task = taskRow(taskRaw) as Record<string, unknown> & ReturnType<typeof taskRow>
-    const active = [...(task.agentIds as string[])],
-      paused = [...(task.pausedAgentIds as string[])]
-    let executor = task.executorAgentId as string | null,
-      reviewer = task.reviewerAgentId as string | null
-    const repo = getRow(sqlite, 'repos', task.repoId as string) as Record<string, unknown>
+    const task = taskRow(taskRaw)
+    const repo = getRow(sqlite, 'repos', task.repoId) as Record<string, unknown>
     for (const change of p.changes) {
-      const aid = change.agentId ?? change.toAgentId
-      if (!aid) throw new RpcError('InvalidParams', 'Agent change requires agent id')
-      const agent = getRow(sqlite, 'agents', aid)
-      if (!agent) objectNotFound('agent', aid)
-      assertComputer(sqlite, agent.computerId as string)
+      const agentId = change.action === 'assign_role' ? change.toAgentId : change.agentId
+      const agent = getRow(sqlite, 'agents', agentId)
+      if (!agent) objectNotFound('agent', agentId)
+      assertComputer(sqlite, String(agent.computerId))
       if (repo.repoType === 'local_path' && agent.computerId !== repo.computerId)
         throw new RpcError('RepoComputerMismatch', 'Agent belongs to another Computer', {
           repoId: repo.id,
           repoComputerId: repo.computerId,
-          agentId: aid,
+          agentId,
           agentComputerId: agent.computerId,
         })
-      if (change.action === 'assign_agent') {
-        if (!active.includes(aid)) active.push(aid)
-        const i = paused.indexOf(aid)
-        if (i >= 0) paused.splice(i, 1)
-      } else if (change.action === 'pause_agent') {
-        const i = active.indexOf(aid)
-        if (i >= 0) active.splice(i, 1)
-        if (!paused.includes(aid)) paused.push(aid)
-      } else if (change.action === 'resume_agent') {
-        const i = paused.indexOf(aid)
-        if (i >= 0) paused.splice(i, 1)
-        if (!active.includes(aid)) active.push(aid)
-      } else if (change.action === 'remove_agent') {
-        for (const list of [active, paused]) {
-          const i = list.indexOf(aid)
-          if (i >= 0) list.splice(i, 1)
-        }
-        if (executor === aid) executor = null
-        if (reviewer === aid) reviewer = null
-      } else {
-        if (!active.includes(aid))
-          throw new RpcError('InvalidParams', 'Role target must be active member')
-        if (change.role === 'executor') executor = aid
-        else reviewer = aid
-      }
     }
-    const [firstMember, secondMember] = [...active, ...paused]
-    if (firstMember === undefined) {
-      executor = null
-      reviewer = null
-    } else {
-      executor ??= firstMember
-      reviewer ??= secondMember ?? executor
-    }
-    sqlite
-      .prepare(
-        'UPDATE tasks SET agentIds=?,pausedAgentIds=?,executorAgentId=?,reviewerAgentId=? WHERE id=?',
+    let planned: ReturnType<typeof planAgentChanges>
+    try {
+      planned = planAgentChanges(
+        {
+          agentIds: task.agentIds,
+          pausedAgentIds: task.pausedAgentIds,
+          executorAgentId: task.executorAgentId,
+          reviewerAgentId: task.reviewerAgentId,
+        },
+        p.changes,
       )
-      .run(JSON.stringify(active), JSON.stringify(paused), executor, reviewer, p.id)
-    append(sqlite, { taskId: p.id, type: 'agents_updated', payload: { changes: p.changes } })
+    } catch (error) {
+      throw new RpcError('InvalidParams', error instanceof Error ? error.message : String(error))
+    }
+    if (planned.changes.length > 0) {
+      recordTaskEvent(sqlite, {
+        taskId: p.id,
+        type: 'agents_updated',
+        author,
+        changes: planned.changes,
+        task: planned.task,
+      })
+      changed = true
+    }
     planSessionTarget(sqlite, p.id, now(), { endReason: 'agent_paused' })
-  })
-  tx()
-  ctx.deps.coordinator.enqueueTask(p.id)
+  })()
+  if (changed) ctx.deps.coordinator.enqueueTask(p.id)
   return taskGet(ctx, { id: p.id })
 }
 

@@ -1,6 +1,5 @@
 import { z } from 'zod'
 import {
-  stringArray as arr,
   getRow as get,
   objectNotFound as nf,
   parse,
@@ -12,7 +11,7 @@ import {
 } from './business-shared.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
-import { type Author, appendEvent as append } from './task-events.js'
+import { recordTaskEvent, taskEventAuthor } from './task-events.js'
 
 const taskCopy: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: z.string(), targetRepoId: z.string() }), raw),
@@ -39,61 +38,44 @@ const taskCopy: RpcHandler = async (ctx, raw) => {
     db.prepare(
       `INSERT INTO tasks(id,num,repoId,title,description,status,createdAt,updatedAt) VALUES(?,?,?,?,?,'open',?,?)`,
     ).run(newId, num, p.targetRepoId, source.title, source.description, t, t)
-    append(db, {
+    recordTaskEvent(db, {
       taskId: newId,
       type: 'task_created',
-      payload: { title: source.title, repoId: p.targetRepoId },
       author: resolveRequestAuthor(ctx),
     })
     for (const e of comments)
-      append(db, {
+      recordTaskEvent(db, {
         taskId: newId,
         type: 'comment',
-        payload: {
-          content: (JSON.parse(e.payload as string) as { content: string }).content,
-        },
-        author: {
-          type: e.authorType as Author['type'],
-          id: e.authorId as string | null,
-          taskId: e.authorTaskId as string | null,
-        },
+        content: String(e.content),
+        author: taskEventAuthor(e),
         at: Math.min(e.createdAt as number, t - 1),
       })
-    db.prepare("UPDATE tasks SET status='closed',closedAt=?,updatedAt=? WHERE id=?").run(t, t, p.id)
-    append(db, {
+    recordTaskEvent(db, {
       taskId: p.id,
       type: 'task_closed',
-      payload: {},
       author: { type: 'system', id: null, taskId: null },
     })
-    append(db, {
+    recordTaskEvent(db, {
       taskId: newId,
       type: 'comment',
-      payload: {
-        content: `此任务从 ${source.repoId} 复制过来 → [#${p.id}](mention://task/${p.id})`,
-      },
+      content: `此任务从 ${source.repoId} 复制过来 → [#${p.id}](mention://task/${p.id})`,
       author: { type: 'system', id: null, taskId: null },
     })
-    append(db, {
+    recordTaskEvent(db, {
       taskId: p.id,
       type: 'comment',
-      payload: {
-        content: `此任务已复制到 ${p.targetRepoId} → [#${newId}](mention://task/${newId})`,
-      },
+      content: `此任务已复制到 ${p.targetRepoId} → [#${newId}](mention://task/${newId})`,
       author: { type: 'system', id: null, taskId: null },
     })
     for (const [a, b] of [
       [p.id, newId],
       [newId, p.id],
     ] as Array<[string, string]>) {
-      const row = get(db, 'tasks', a) as Record<string, unknown>
-      const links = arr(row.relatedIds)
-      links.push(b)
-      db.prepare('UPDATE tasks SET relatedIds=? WHERE id=?').run(JSON.stringify(links), a)
-      append(db, {
+      recordTaskEvent(db, {
         taskId: a,
         type: 'tasks_linked',
-        payload: { relatedTaskId: b },
+        relatedTaskId: b,
         author: { type: 'system', id: null, taskId: null },
       })
     }

@@ -421,15 +421,15 @@ it('publishes scheduler-created Events and projections to already connected subs
     .run()
   await new (await import('../../src/scheduler.js')).Scheduler(d.db.sqlite, {
     wakeTask: () => {},
+    enqueueTask: () => {},
     autoFollowUpMs: 1,
-    replyReminderMs: 60_000,
     now: () => 10,
     committedChanges: d.committedChanges,
   }).tick()
   await waitFor(
     () =>
       got.some(
-        (x) => x.type === 'task-event' && (x.event as { kind?: string }).kind === 'auto_follow_up',
+        (x) => x.type === 'task-event' && (x.event as { type?: string }).type === 'auto_follow_up',
       ) &&
       got.some(
         (x) => x.type === 'global-event' && (x.event as { type?: string }).type === 'task.updated',
@@ -445,7 +445,7 @@ it('deduplicates Task Event publication from overlapping committed snapshots', (
   const second = deps.committedChanges.capture()
   deps.db.sqlite
     .prepare(
-      "INSERT INTO taskEvents(taskId,type,authorType,createdAt,payload) VALUES('t','comment','system',2,'{\"content\":\"once\"}')",
+      "INSERT INTO taskEvents(taskId,type,authorType,createdAt,content) VALUES('t','comment','system',2,'once')",
     )
     .run()
   deps.committedChanges.publish(first)

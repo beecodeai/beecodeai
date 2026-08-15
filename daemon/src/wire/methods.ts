@@ -7,6 +7,7 @@ export const Methods = {
     view: 'daemon/pullRequest/view',
     merge: 'daemon/pullRequest/merge',
   },
+  task: { cleanup: 'daemon/task/cleanup' },
   session: {
     ensure: 'daemon/session/ensure',
     stop: 'daemon/session/stop',
@@ -14,7 +15,6 @@ export const Methods = {
     eventsAvailable: 'daemon/session/eventsAvailable',
     messages: 'daemon/session/messages',
     messagesStream: 'daemon/session/messagesStream',
-    cleanup: 'daemon/session/cleanup',
     interrupt: 'daemon/session/interrupt',
     close: 'daemon/session/close',
     abandon: 'daemon/session/abandon',
@@ -43,6 +43,7 @@ export const Methods = {
 export type MethodPath =
   | (typeof Methods.daemon)[keyof typeof Methods.daemon]
   | (typeof Methods.pullRequest)[keyof typeof Methods.pullRequest]
+  | (typeof Methods.task)[keyof typeof Methods.task]
   | (typeof Methods.session)[keyof typeof Methods.session]
   | (typeof Methods.heavy)[keyof typeof Methods.heavy]
   | (typeof Methods.runtime)[keyof typeof Methods.runtime]

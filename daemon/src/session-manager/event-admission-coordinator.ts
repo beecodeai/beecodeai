@@ -12,13 +12,14 @@ interface FetchRequest extends EnsureSessionRequest {
 
 export interface EventAdmissionCoordinatorOptions {
   persistedCursor(sessionId: string): number
-  fetchPage(request: FetchRequest): Promise<CatchUpPage<TaskEvent>>
+  fetchPage(request: FetchRequest): Promise<CatchUpPage<TaskEvent> & { agentIds: string[] }>
   materialize(sessionId: string, refs: string[]): Promise<MaterializedAttachment[]>
   uploadsRoot(sessionId: string): string
   queueForSession(sessionId: string): TurnQueue<QueuedTaskEvent> | undefined
   sleep?(delayMs: number): Promise<void>
   onError?(sessionId: string, error: unknown): void
   onAdmitted?(sessionId: string, events: TaskEvent[]): void
+  onAgentIds?(sessionId: string, agentIds: string[]): void
 }
 
 function attachmentRefs(events: TaskEvent[]): string[] {
@@ -86,6 +87,11 @@ export class EventAdmissionCoordinator {
           this.options.onAdmitted?.(request.sessionId, events)
         },
         sleep: this.options.sleep,
+        onPage: (page) =>
+          this.options.onAgentIds?.(
+            request.sessionId,
+            (page as CatchUpPage<TaskEvent> & { agentIds: string[] }).agentIds,
+          ),
         onError: (error) => this.options.onError?.(request.sessionId, error),
       })
       this.lanes.set(request.sessionId, lane)
