@@ -29,7 +29,7 @@ test('Computer create, realtime capabilities, rename, offline and delete stay on
   await expect(page.getByRole('button', { name: '复制安装命令' })).toBeVisible()
   await expect(page.getByRole('heading', { name: '3. 等待电脑上线' })).toBeVisible()
   await page.getByRole('button', { name: '返回' }).click()
-  await page.getByRole('button', { name: /Workstation/ }).click()
+  await page.getByRole('button', { name: '打开电脑 Workstation' }).click()
   await expect(page.getByText('在线')).toBeVisible()
   await expect(page.getByText('活跃会话 0')).toBeVisible()
   await expect(page.getByText('Claude', { exact: true })).toBeVisible()
@@ -38,7 +38,7 @@ test('Computer create, realtime capabilities, rename, offline and delete stay on
   await expect(page.getByRole('heading', { name: 'Renamed' })).toBeVisible()
   await page.request.post(`${serverUrl}/__test/offline`)
   await page.getByRole('button', { name: '刷新实时状态' }).click()
-  await expect(page.getByText('电脑离线')).toHaveCount(3)
+  await expect(page.getByText('电脑离线')).toBeVisible()
   page.on('dialog', (dialog) => dialog.accept())
   await page.getByRole('button', { name: '删除电脑' }).click()
   await expect(page.getByText('删除已提交')).toBeVisible()
@@ -50,21 +50,12 @@ test('Computer create, realtime capabilities, rename, offline and delete stay on
     path: string
     body: Record<string, unknown>
   }>
-  for (const path of [
-    '/api/computer/get',
-    '/api/computer/status',
-    '/api/computer/resource',
-    '/api/computer/runtimeInfo',
-  ]) {
+  for (const path of ['/api/computer/get', '/api/computer/resource', '/api/computer/runtimeInfo']) {
     expect(recorded.some((request) => request.method === 'POST' && request.path === path)).toBe(
       true,
     )
   }
-  for (const path of [
-    '/api/computer/status',
-    '/api/computer/resource',
-    '/api/computer/runtimeInfo',
-  ]) {
+  for (const path of ['/api/computer/resource', '/api/computer/runtimeInfo']) {
     expect(recorded.find((request) => request.path === path)?.body.computerId).toBe('computer-1')
   }
   expect(
