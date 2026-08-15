@@ -203,24 +203,43 @@ describe('MarkdownRenderer', () => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     })
 
-    it('将可预览文本附件委托为 text target', () => {
+    it('根据 canonical ref 扩展名预览无后缀标题的 Markdown 附件', () => {
       const onPreviewRequest = vi.fn()
       render(
         <MarkdownRenderer
-          content="[笔记.md](attachment://20260815/4594e2bb-28a7-4a5d-a32c-172664141f04.bin)"
+          content="[笔记](attachment://20260815/4594e2bb-28a7-4a5d-a32c-172664141f04.md)"
+          onPreviewRequest={onPreviewRequest}
+        />,
+      )
+
+      fireEvent.click(screen.getByText('笔记'))
+
+      expect(onPreviewRequest).toHaveBeenCalledWith({
+        kind: 'text',
+        attachmentSrc: 'attachment://20260815/4594e2bb-28a7-4a5d-a32c-172664141f04.md',
+        filename: '笔记',
+        typeFilename: '20260815/4594e2bb-28a7-4a5d-a32c-172664141f04.md',
+      })
+      expect(mockOpenAttachment).not.toHaveBeenCalled()
+    })
+
+    it('标题后缀不能把 canonical PDF ref 误判为文本预览', () => {
+      const onPreviewRequest = vi.fn()
+      render(
+        <MarkdownRenderer
+          content="[笔记.md](attachment://20260815/ba6adbec-c4ba-4849-a3d9-a12833ac18d6.pdf)"
           onPreviewRequest={onPreviewRequest}
         />,
       )
 
       fireEvent.click(screen.getByText('笔记.md'))
 
-      expect(onPreviewRequest).toHaveBeenCalledWith({
-        kind: 'text',
-        attachmentSrc: 'attachment://20260815/4594e2bb-28a7-4a5d-a32c-172664141f04.bin',
-        filename: '笔记.md',
-        typeFilename: '笔记.md',
-      })
-      expect(mockOpenAttachment).not.toHaveBeenCalled()
+      expect(onPreviewRequest).not.toHaveBeenCalled()
+      expect(mockOpenAttachment).toHaveBeenCalledWith(
+        expect.stringContaining(
+          '/api/attachment/20260815/ba6adbec-c4ba-4849-a3d9-a12833ac18d6.pdf',
+        ),
+      )
     })
 
     it('does not infer previewability for a binary Attachment extension', () => {
