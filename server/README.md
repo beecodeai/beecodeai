@@ -34,7 +34,7 @@ All duration values are integer milliseconds. Invalid, negative, or (where requi
 | `BEECODEAI_SERVER_AUTO_FOLLOW_UP_MS` | `900000` | inactivity window |
 | `BEECODEAI_SERVER_REPLY_REMINDER_MS` | `300000` | pending-reply window |
 | `BEECODEAI_SERVER_CLEANER_INTERVAL_MS` | `60000` | expired Task scan |
-| `BEECODEAI_SERVER_TASK_TTL_MS` | `0` | closed Task retention; zero disables cleaner |
+| `BEECODEAI_SERVER_TASK_TTL_MS` | `0` | closed Task Daemon-materialization cleanup delay; zero disables cleaner |
 
 V1 permits one active Server process. SQLite and Attachment paths require persistent storage and must never be shared with a Daemon database or Message/workdir tree. Shutdown on SIGTERM/SIGINT stops new scheduler/cleaner ticks, drains in-flight work, closes WebSocket/HTTP, then closes SQLite.
 

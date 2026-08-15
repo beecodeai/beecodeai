@@ -3,7 +3,6 @@ import { z } from 'zod'
 import type { DaemonClient } from './daemon-client.js'
 
 export interface CleanerOptions {
-  attachmentDir: string
   ttlMs: number
   now?: () => number
   intervalMs?: number

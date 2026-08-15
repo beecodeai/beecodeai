@@ -1,16 +1,12 @@
 import type Database from 'better-sqlite3'
-import rrule from 'rrule'
-
-const { RRule } = rrule
-
-import { stringArray } from './business-shared.js'
 import type { CommittedChangePublisher } from './committed-changes.js'
-import { planSessionTarget } from './session-planner.js'
+import { triggerRecurringTask } from './recurring-task.js'
 import { recordTaskEvent } from './task-events.js'
 
 export interface SchedulerOptions {
   now?: () => number
   wakeTask: (taskId: string) => void
+  enqueueTask: (taskId: string) => void
   autoFollowUpMs: number
   intervalMs?: number
   committedChanges?: CommittedChangePublisher
@@ -58,47 +54,19 @@ export class Scheduler {
       let emitted = false
       try {
         this.db.transaction(() => {
-          const task = this.db
+          const due = this.db
             .prepare(
-              "SELECT * FROM tasks WHERE id=? AND status='open' AND isRecurring=1 AND nextRunAt IS NOT NULL AND nextRunAt<=?",
+              "SELECT 1 FROM tasks WHERE id=? AND status='open' AND isRecurring=1 AND nextRunAt IS NOT NULL AND nextRunAt<=?",
             )
-            .get(id, now) as Record<string, unknown> | undefined
-          if (!task) return
-          if (!task.recurrenceRule || task.dtstart === null)
-            throw new Error(`Invalid recurring configuration for ${id}`)
-          const rule = new RRule({
-            ...RRule.parseString(String(task.recurrenceRule)),
-            dtstart: new Date(Number(task.dtstart)),
+            .get(id, now)
+          if (!due) return
+          emitted = triggerRecurringTask(this.db, id, now, {
+            type: 'system',
+            id: null,
+            taskId: null,
           })
-          const next = rule.after(new Date(now), false)?.getTime() ?? null
-          const busy = Boolean(
-            this.db
-              .prepare(
-                "SELECT 1 FROM sessions WHERE taskId=? AND desiredState='active' AND lastStatus IN ('preparing','turn_running') LIMIT 1",
-              )
-              .get(id),
-          )
-          if (!busy) {
-            const members = stringArray(task.recurringAgentIds)
-            this.db
-              .prepare(
-                "UPDATE tasks SET agentIds=?,pausedAgentIds='[]',nextRunAt=?,updatedAt=? WHERE id=?",
-              )
-              .run(JSON.stringify(members), next, now, id)
-            recordTaskEvent(this.db, {
-              taskId: id,
-              type: 'task_triggered',
-              author: { type: 'system', id: null, taskId: null },
-              at: now,
-            })
-            planSessionTarget(this.db, id, now)
-            emitted = true
-          } else
-            this.db
-              .prepare('UPDATE tasks SET nextRunAt=?,updatedAt=? WHERE id=?')
-              .run(next, now, id)
         })()
-        if (emitted) this.options.wakeTask(id)
+        if (emitted) this.options.enqueueTask(id)
       } catch (error) {
         console.error(
           JSON.stringify({
@@ -112,6 +80,7 @@ export class Scheduler {
       }
     }
   }
+
   private autoFollowUp() {
     const now = this.now(),
       cutoff = now - this.options.autoFollowUpMs

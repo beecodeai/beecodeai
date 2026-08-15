@@ -205,10 +205,9 @@ describe('legacy workflow and event query behavior', () => {
   it('returns every remaining event and an empty list for a missing task', async () => {
     const task = await createRepoAndTask()
     const insert = db.sqlite.prepare(
-      "INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,payload) VALUES(?,'comment',NULL,'human',NULL,?,?)",
+      "INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,content) VALUES(?,'comment',NULL,'human',NULL,?,?)",
     )
-    for (let index = 0; index < 125; index += 1)
-      insert.run(task.id, index + 10, JSON.stringify({ content: `event-${index}` }))
+    for (let index = 0; index < 125; index += 1) insert.run(task.id, index + 10, `event-${index}`)
 
     const all = (await rpc('task/getEvents', { taskId: task.id, afterEventId: 0 })).body
       .items as unknown[]

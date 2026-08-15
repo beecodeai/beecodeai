@@ -266,6 +266,16 @@ describe('central business HTTP API', () => {
     })
     expect(mismatch.response.status).toBe(409)
     expect(mismatch.body.code).toBe('RepoComputerMismatch')
+    const commentMismatch = await rpc('comment/create', {
+      taskId: task.id,
+      content: 'please join [@a2](mention://agent/a2)',
+      attachmentRefs: [],
+    })
+    expect(commentMismatch.response.status).toBe(409)
+    expect(commentMismatch.body.code).toBe('RepoComputerMismatch')
+    expect(
+      (await rpc('task/getEvents', { taskId: task.id, afterEventId: 0 })).body.items,
+    ).toHaveLength(1)
     expect(
       (
         await rpc('task/updateAgents', {
@@ -280,6 +290,92 @@ describe('central business HTTP API', () => {
     expect((await rpc('task/get', { id: task.id })).body).toMatchObject({
       agentIds: ['a1'],
       lastEventId: events[1]?.id,
+    })
+  })
+
+  it('manually triggers recurring membership and Session planning in one transaction', async () => {
+    const computer = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
+    await rpc('agent/create', { id: 'a', computerId: computer, runtimeType: 'claude' })
+    await rpc('repo/create', { id: 'repo', repoType: 'git', gitUrl: 'git@example/repo.git' })
+    const task = (
+      await rpc('task/create', {
+        repoId: 'repo',
+        title: 'Recurring',
+        isRecurring: true,
+        recurrenceRule: 'FREQ=DAILY',
+        dtstart: Date.now() - 1_000,
+        recurringAgentIds: ['a'],
+      })
+    ).body
+
+    const triggered = await rpc('task/trigger', { id: task.id })
+    expect(triggered.response.status).toBe(200)
+    expect(triggered.body).toMatchObject({
+      agentIds: ['a'],
+      executorAgentId: 'a',
+      reviewerAgentId: 'a',
+    })
+    const events = (await rpc('task/getEvents', { taskId: task.id, afterEventId: 0 })).body
+      .items as Array<Record<string, unknown>>
+    expect(events.map((event) => event.type)).toEqual([
+      'task_created',
+      'task_triggered',
+      'agents_updated',
+    ])
+    expect(events.at(-1)).toMatchObject({
+      authorType: 'human',
+      changes: expect.arrayContaining([
+        { action: 'assign_agent', agentId: 'a' },
+        { action: 'assign_role', role: 'executor', fromAgentId: null, toAgentId: 'a' },
+        { action: 'assign_role', role: 'reviewer', fromAgentId: null, toAgentId: 'a' },
+      ]),
+    })
+    expect(
+      db.sqlite
+        .prepare("SELECT desiredState FROM sessions WHERE taskId=? AND agentId='a'")
+        .get(task.id),
+    ).toEqual({ desiredState: 'active' })
+  })
+
+  it('applies Human comment mentions before recording the comment event', async () => {
+    const computer = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
+    await rpc('agent/create', { id: 'mentioned', computerId: computer, runtimeType: 'claude' })
+    await rpc('repo/create', { id: 'repo', repoType: 'git', gitUrl: 'git@example/repo.git' })
+    const task = (await rpc('task/create', { repoId: 'repo', title: 'Task' })).body
+
+    const comment = await rpc('comment/create', {
+      taskId: task.id,
+      content: 'please join [@mentioned](mention://agent/mentioned)',
+      attachmentRefs: [],
+    })
+    expect(comment.response.status).toBe(200)
+
+    const events = (await rpc('task/getEvents', { taskId: task.id, afterEventId: 0 })).body
+      .items as Array<Record<string, unknown>>
+    expect(events.map((event) => event.type)).toEqual(['task_created', 'agents_updated', 'comment'])
+    expect(events[1]).toMatchObject({
+      authorType: 'human',
+      changes: [
+        { action: 'assign_agent', agentId: 'mentioned' },
+        {
+          action: 'assign_role',
+          role: 'executor',
+          fromAgentId: null,
+          toAgentId: 'mentioned',
+        },
+        {
+          action: 'assign_role',
+          role: 'reviewer',
+          fromAgentId: null,
+          toAgentId: 'mentioned',
+        },
+      ],
+    })
+    expect((await rpc('task/get', { id: task.id })).body).toMatchObject({
+      agentIds: ['mentioned'],
+      executorAgentId: 'mentioned',
+      reviewerAgentId: 'mentioned',
+      lastEventId: events[2]?.id,
     })
   })
 })
@@ -317,9 +413,10 @@ describe('center secrets, workflow, context, and attachments', () => {
     expect(lines.join('\n')).toContain('credential/create')
   })
 
-  it('records Agent author from the DB Session relation and ignores claimed author fields', async () => {
+  it('uses the authoritative Agent author for comments and mention-derived membership', async () => {
     const computer = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
     await rpc('agent/create', { id: 'agent', computerId: computer, runtimeType: 'claude' })
+    await rpc('agent/create', { id: 'mentioned', computerId: computer, runtimeType: 'claude' })
     await rpc('repo/create', { id: 'repo', repoType: 'git', gitUrl: 'git@example/repo.git' })
     const task = (await rpc('task/create', { repoId: 'repo', title: 'Task' })).body
     const assigned = await rpc('task/updateAgents', {
@@ -345,12 +442,23 @@ describe('center secrets, workflow, context, and attachments', () => {
     const response = await fetch(`${base}/api/comment/create`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-beecodeai-session-context': encoded },
-      body: JSON.stringify({ taskId: task.id, content: 'agent comment', attachmentRefs: [] }),
+      body: JSON.stringify({
+        taskId: task.id,
+        content: 'agent comment [@mentioned](mention://agent/mentioned)',
+        attachmentRefs: [],
+      }),
     })
     expect(response.status).toBe(200)
     const events = (await rpc('task/getEvents', { taskId: task.id })).body.items as Array<
       Record<string, unknown>
     >
+    expect(events.slice(-2).map((event) => event.type)).toEqual(['agents_updated', 'comment'])
+    expect(events.at(-2)).toMatchObject({
+      authorType: 'agent',
+      authorId: 'agent',
+      authorTaskId: task.id,
+      changes: expect.arrayContaining([{ action: 'assign_agent', agentId: 'mentioned' }]),
+    })
     expect(events.at(-1)).toMatchObject({
       authorType: 'agent',
       authorId: 'agent',

@@ -2,6 +2,7 @@ import type Database from 'better-sqlite3'
 import { z } from 'zod'
 import { parseAttachmentRef } from './attachment-ref.js'
 import {
+  assertComputer,
   getRow as get,
   objectNotFound as nf,
   parse,
@@ -89,19 +90,27 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       })
   }
   const mentions = extractMentions(p.content)
-  const wakeTaskIds = new Set([p.taskId])
-  const eventId = db.transaction(() => {
+  const wakeTaskIds = new Set<string>()
+  const result = db.transaction(() => {
     const current = get(db, 'tasks', p.taskId) as Record<string, unknown>
-    const eventId = p.workflowAction
-      ? applyWorkflow(db, p.taskId, p.workflowAction, p.content, a)
-      : recordTaskEvent(db, { taskId: p.taskId, type: 'comment', content: p.content, author: a })
+    let membershipChanged = false
 
     if (current.status === 'open') {
       const active = JSON.parse(String(current.agentIds)) as string[]
       const paused = JSON.parse(String(current.pausedAgentIds)) as string[]
+      const repo = get(db, 'repos', String(current.repoId)) as Record<string, unknown>
       const requested: RequestedTaskAgentChange[] = []
       for (const agentId of mentions.agentIds) {
-        if (!get(db, 'agents', agentId) || active.includes(agentId)) continue
+        const agent = get(db, 'agents', agentId)
+        if (!agent || active.includes(agentId)) continue
+        assertComputer(db, String(agent.computerId))
+        if (repo.repoType === 'local_path' && agent.computerId !== repo.computerId)
+          throw new RpcError('RepoComputerMismatch', 'Agent belongs to another Computer', {
+            repoId: repo.id,
+            repoComputerId: repo.computerId,
+            agentId,
+            agentComputerId: agent.computerId,
+          })
         if (paused.includes(agentId)) {
           if (a.type === 'human') requested.push({ action: 'resume_agent', agentId })
         } else requested.push({ action: 'assign_agent', agentId })
@@ -127,9 +136,14 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
             task: planned.task,
           })
           planSessionTarget(db, p.taskId, Date.now(), { endReason: 'agent_paused' })
+          membershipChanged = true
         }
       }
     }
+
+    const eventId = p.workflowAction
+      ? applyWorkflow(db, p.taskId, p.workflowAction, p.content, a, current)
+      : recordTaskEvent(db, { taskId: p.taskId, type: 'comment', content: p.content, author: a })
 
     for (const relatedTaskId of mentions.taskIds) {
       if (relatedTaskId === p.taskId || !get(db, 'tasks', relatedTaskId)) continue
@@ -149,11 +163,14 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
         wakeTaskIds.add(taskId)
       }
     }
-    return eventId
+    return { eventId, membershipChanged }
   })()
-  for (const taskId of wakeTaskIds) ctx.deps.coordinator.wakeTask(taskId)
-  return commentRow(db, eventId)
+  if (result.membershipChanged) ctx.deps.coordinator.enqueueTask(p.taskId)
+  else ctx.deps.coordinator.wakeTask(p.taskId)
+  for (const taskId of wakeTaskIds) if (taskId !== p.taskId) ctx.deps.coordinator.wakeTask(taskId)
+  return commentRow(db, result.eventId)
 }
+
 const commentList: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({

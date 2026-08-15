@@ -262,32 +262,39 @@ describe('legacy center API behavior', () => {
     ).toBe(400)
   })
 
-  it('projects legacy comment visibility into exact CommentRow fields and create returns the row', async () => {
+  it('projects canonical comment event types into exact CommentRow fields and create returns the row', async () => {
     await createGitRepo()
     const task = (await rpc('task/create', { repoId: 'repo', title: 'Task' })).body
     const taskId = String(task.id)
-    sqlite().pragma('ignore_check_constraints = ON')
-    const insert = sqlite().prepare(
-      'INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,payload) VALUES(?,?,?,?,?,?,?)',
-    )
-    insert.run(taskId, 'comment', null, 'human', null, 10, JSON.stringify({ content: 'plain' }))
-    insert.run(taskId, 'stage_changed', null, 'system', null, 11, JSON.stringify({ content: '' }))
-    insert.run(taskId, 'stage_changed', null, 'system', null, 12, JSON.stringify({}))
-    insert.run(taskId, 'stage_changed', null, 'system', null, 13, JSON.stringify({ content: null }))
-    insert.run(
-      taskId,
-      'workflow_action',
-      'reviewer',
-      'agent',
-      taskId,
-      14,
-      JSON.stringify({
-        content: 'approved',
-        workflowAction: 'propose',
-        oldStage: 'discussing',
-        newStage: 'proposed',
-      }),
-    )
+    sqlite()
+      .prepare(
+        `INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,content,workflowAction,oldStage,newStage)
+         VALUES(?,?,?,?,?,?,?,?,?,?)`,
+      )
+      .run(taskId, 'comment', null, 'human', null, 10, 'plain', null, null, null)
+    sqlite()
+      .prepare(
+        `INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,content,workflowAction,oldStage,newStage)
+         VALUES(?,?,?,?,?,?,?,?,?,?)`,
+      )
+      .run(taskId, 'auto_follow_up', null, 'system', null, 11, '', null, null, null)
+    sqlite()
+      .prepare(
+        `INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,content,workflowAction,oldStage,newStage)
+         VALUES(?,?,?,?,?,?,?,?,?,?)`,
+      )
+      .run(
+        taskId,
+        'workflow_action',
+        'reviewer',
+        'agent',
+        taskId,
+        14,
+        'approved',
+        'propose',
+        'discussing',
+        'proposed',
+      )
 
     const items = (await rpc('comment/list', { taskId })).body.items as Record<string, unknown>[]
     expect(items.map((item) => item.content)).toEqual(['plain', '', 'approved'])
@@ -308,8 +315,8 @@ describe('legacy center API behavior', () => {
       expect(item.pullRequestLinks).toEqual([])
     }
 
-    const afterStage = (await rpc('comment/list', { taskId, afterEventId: 3 })).body
-      .items as Record<string, unknown>[]
+    const afterStage = (await rpc('comment/list', { taskId, afterEventId: Number(items[1]?.id) }))
+      .body.items as Record<string, unknown>[]
     expect(afterStage.map((item) => item.content)).toEqual(['approved'])
 
     const created = await rpc('comment/create', { taskId, content: 'created' })
@@ -499,23 +506,33 @@ describe('legacy center API behavior', () => {
     ).toEqual([])
   })
 
-  it('returns all task events while enriching comment PR links', async () => {
+  it('returns canonical task events while enriching Markdown PR links', async () => {
     await createGitRepo()
     const taskId = String((await rpc('task/create', { repoId: 'repo', title: 'Task' })).body.id)
-    sqlite().pragma('ignore_check_constraints = ON')
     const insert = sqlite().prepare(
-      'INSERT INTO taskEvents(taskId,type,authorType,createdAt,payload) VALUES(?,?,?,?,?)',
+      'INSERT INTO taskEvents(taskId,type,authorType,createdAt,content,workflowAction,oldStage,newStage) VALUES(?,?,?,?,?,?,?,?)',
     )
-    insert.run(taskId, 'title_changed', 'human', 10, JSON.stringify({ title: 'ignored' }))
-    insert.run(taskId, 'stage_changed', 'human', 11, JSON.stringify({ content: '' }))
-    insert.run(taskId, 'stage_changed', 'human', 12, JSON.stringify({ content: '   ' }))
-    insert.run(taskId, 'stage_changed', 'human', 13, JSON.stringify({ content: 'visible' }))
+    insert.run(taskId, 'comment', 'human', 10, 'plain', null, null, null)
+    insert.run(taskId, 'auto_follow_up', 'system', 11, 'follow up', null, null, null)
     insert.run(
       taskId,
-      'comment',
+      'pull_request_merged',
+      'system',
+      12,
+      '[PR](https://github.com/acme/repo/pull/42)',
+      null,
+      null,
+      null,
+    )
+    insert.run(
+      taskId,
+      'workflow_action',
       'human',
-      14,
-      JSON.stringify({ content: '[PR](https://github.com/acme/repo/pull/42)' }),
+      13,
+      'visible',
+      'propose',
+      'discussing',
+      'proposed',
     )
 
     const items = (await rpc('task/getEvents', { taskId, afterEventId: 0 })).body.items as Record<
@@ -524,14 +541,13 @@ describe('legacy center API behavior', () => {
     >[]
     expect(items.map((item) => item.type)).toEqual([
       'task_created',
-      'title_changed',
-      'stage_changed',
-      'stage_changed',
-      'stage_changed',
       'comment',
+      'auto_follow_up',
+      'pull_request_merged',
+      'workflow_action',
     ])
     expect(items[4]?.content).toBe('visible')
-    expect(items[5]?.pullRequestLinks).toMatchObject([
+    expect(items[3]?.pullRequestLinks).toMatchObject([
       { canonicalUrl: 'https://github.com/acme/repo/pull/42' },
     ])
   })

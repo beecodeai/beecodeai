@@ -10,7 +10,7 @@ import {
   taskRow as task,
 } from './business-shared.js'
 import { recurringCursor } from './recurrence.js'
-import { closeTaskAndChainRecurring } from './recurring-task.js'
+import { closeTaskAndChainRecurring, triggerRecurringTask } from './recurring-task.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { planSessionTarget } from './session-planner.js'
@@ -48,8 +48,9 @@ export function applyWorkflow(
   action: string,
   content: string,
   a: Author,
+  taskSnapshot?: Record<string, unknown>,
 ) {
-  const t = get(db, 'tasks', taskId) as Record<string, unknown>
+  const t = taskSnapshot ?? (get(db, 'tasks', taskId) as Record<string, unknown>)
   if (action === 'enter-privileged' || action === 'exit-privileged') {
     if (a.type !== 'human') throw new RpcError('PermissionDenied', 'Workflow permission denied')
     const entering = action === 'enter-privileged'
@@ -199,8 +200,8 @@ const taskTrigger: RpcHandler = async (ctx, raw) => {
   if (!t) nf('task', p.id)
   if (!t.isRecurring) throw new RpcError('InvalidParams', 'Task is not recurring')
   const a = resolveRequestAuthor(ctx)
-  db.transaction(() => recordTaskEvent(db, { taskId: p.id, type: 'task_triggered', author: a }))()
-  ctx.deps.coordinator.wakeTask(p.id)
+  const emitted = db.transaction(() => triggerRecurringTask(db, p.id, stamp(), a))()
+  if (emitted) ctx.deps.coordinator.enqueueTask(p.id)
   return task(get(db, 'tasks', p.id) as Record<string, unknown>)
 }
 

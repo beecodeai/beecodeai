@@ -11,7 +11,7 @@ import {
 } from './business-shared.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
-import { recordTaskEvent } from './task-events.js'
+import { recordTaskEvent, taskEventAuthor } from './task-events.js'
 
 const taskCopy: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: z.string(), targetRepoId: z.string() }), raw),
@@ -48,14 +48,7 @@ const taskCopy: RpcHandler = async (ctx, raw) => {
         taskId: newId,
         type: 'comment',
         content: String(e.content),
-        author:
-          e.authorType === 'agent'
-            ? {
-                type: 'agent',
-                id: String(e.authorId),
-                taskId: String(e.authorTaskId),
-              }
-            : { type: e.authorType === 'system' ? 'system' : 'human', id: null, taskId: null },
+        author: taskEventAuthor(e),
         at: Math.min(e.createdAt as number, t - 1),
       })
     recordTaskEvent(db, {

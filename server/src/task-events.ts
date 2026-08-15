@@ -31,6 +31,26 @@ export type TaskEventInput =
 
 const systemAuthor: Author = { type: 'system', id: null, taskId: null }
 
+export function taskEventAuthor(row: Record<string, unknown>): Author {
+  const authorType = String(row.authorType)
+  if (authorType === 'agent') {
+    if (
+      typeof row.authorId !== 'string' ||
+      row.authorId.length === 0 ||
+      typeof row.authorTaskId !== 'string' ||
+      row.authorTaskId.length === 0
+    )
+      throw new Error('Invalid agent event author')
+    return { type: 'agent', id: row.authorId, taskId: row.authorTaskId }
+  }
+  if (authorType === 'human' || authorType === 'system') {
+    if (row.authorId !== null || row.authorTaskId !== null)
+      throw new Error(`Invalid ${authorType} event author`)
+    return { type: authorType, id: null, taskId: null }
+  }
+  throw new Error(`Unknown task event author type: ${authorType}`)
+}
+
 export function recordTaskEvent(db: Database.Database, input: TaskEventInput): number {
   const author: Author =
     input.type === 'auto_follow_up' || input.type === 'pull_request_merged'
@@ -151,16 +171,14 @@ const eventTypes = new Set([
 export function taskEventRow(row: Record<string, unknown>): Record<string, unknown> {
   const type = String(row.type)
   if (!eventTypes.has(type)) throw new Error(`Unknown task event type: ${type}`)
-  const authorType = String(row.authorType)
-  if (!['human', 'agent', 'system'].includes(authorType))
-    throw new Error(`Unknown task event author type: ${authorType}`)
+  const author = taskEventAuthor(row)
   return {
     id: Number(row.id),
     taskId: String(row.taskId),
     type,
-    authorId: row.authorId === null ? null : String(row.authorId),
-    authorType,
-    authorTaskId: row.authorTaskId === null ? null : String(row.authorTaskId),
+    authorId: author.id,
+    authorType: author.type,
+    authorTaskId: author.taskId,
     createdAt: Number(row.createdAt),
     ...(row.content === null ? {} : { content: String(row.content) }),
     ...(row.agentChanges === null

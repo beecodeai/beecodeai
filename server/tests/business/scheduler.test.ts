@@ -25,8 +25,8 @@ function scheduler() {
   return new Scheduler(db.sqlite, {
     now: () => now,
     wakeTask: (id) => wakes.push(id),
+    enqueueTask: (id) => wakes.push(id),
     autoFollowUpMs: 100,
-    replyReminderMs: 100,
   })
 }
 function task(values: string) {
@@ -38,19 +38,37 @@ function task(values: string) {
   )
 }
 
-it('triggers a due recurring Task once, restores members, plans Session and advances durable cursor', async () => {
+it('triggers a due recurring Task once with canonical applied membership and role Events', async () => {
   db.sqlite.exec(
     `INSERT INTO tasks(id,num,repoId,title,status,isRecurring,recurrenceRule,dtstart,nextRunAt,recurringAgentIds,createdAt,updatedAt) VALUES('t',1,'r','T','open',1,'FREQ=SECONDLY;INTERVAL=10',900000,999999,'["a"]',1,1)`,
   )
   const s = scheduler()
   await s.tick()
   await s.tick()
+  expect(db.sqlite.prepare('SELECT type,agentChanges FROM taskEvents ORDER BY id').all()).toEqual([
+    { type: 'task_triggered', agentChanges: null },
+    {
+      type: 'agents_updated',
+      agentChanges: JSON.stringify([
+        { action: 'assign_agent', agentId: 'a' },
+        { action: 'assign_role', role: 'executor', fromAgentId: null, toAgentId: 'a' },
+        { action: 'assign_role', role: 'reviewer', fromAgentId: null, toAgentId: 'a' },
+      ]),
+    },
+  ])
   expect(
-    db.sqlite.prepare("SELECT COUNT(*) AS n FROM taskEvents WHERE type='task_triggered'").get(),
-  ).toEqual({ n: 1 })
-  expect(
-    db.sqlite.prepare("SELECT agentIds,lastTriggeredAt,nextRunAt FROM tasks WHERE id='t'").get(),
-  ).toEqual({ agentIds: '["a"]', lastTriggeredAt: now, nextRunAt: 1010000 })
+    db.sqlite
+      .prepare(
+        "SELECT agentIds,executorAgentId,reviewerAgentId,lastTriggeredAt,nextRunAt FROM tasks WHERE id='t'",
+      )
+      .get(),
+  ).toEqual({
+    agentIds: '["a"]',
+    executorAgentId: 'a',
+    reviewerAgentId: 'a',
+    lastTriggeredAt: now,
+    nextRunAt: 1010000,
+  })
   expect(db.sqlite.prepare("SELECT desiredState FROM sessions WHERE taskId='t'").get()).toEqual({
     desiredState: 'active',
   })
@@ -68,75 +86,26 @@ it('skips a busy recurring occurrence and advances without emitting an Event', a
   })
 })
 
-it('emits one durable auto-follow-up after inactivity and survives repeated/restarted ticks', async () => {
+it('emits durable auto-follow-ups and uses their activity projection for the interval', async () => {
   task('autoFollowUpEnabled=1')
   db.sqlite.prepare("UPDATE tasks SET autoFollowUpLastActivityAt=? WHERE id='t'").run(now - 101)
   await scheduler().tick()
   await scheduler().tick()
-  now += 101
-  await scheduler().tick()
   let rows = db.sqlite
-    .prepare("SELECT payload FROM taskEvents WHERE type='comment'")
-    .all() as Array<{ payload: string }>
-  expect(rows).toHaveLength(1)
-  expect(JSON.parse(rows[0]?.payload ?? '{}').kind).toBe('auto_follow_up')
+    .prepare("SELECT type,content FROM taskEvents WHERE type='auto_follow_up'")
+    .all()
+  expect(rows).toEqual([
+    { type: 'auto_follow_up', content: 'Automatic follow-up: please continue this Task.' },
+  ])
+  expect(
+    db.sqlite.prepare("SELECT autoFollowUpLastActivityAt FROM tasks WHERE id='t'").get(),
+  ).toEqual({ autoFollowUpLastActivityAt: now })
 
-  const { appendEvent } = await import('../../src/task-events.js')
-  appendEvent(db.sqlite, {
-    taskId: 't',
-    type: 'agents_updated',
-    payload: { changes: [] },
-    author: { type: 'human', id: null, taskId: null },
-    at: now,
-  })
   now += 101
   await scheduler().tick()
-  rows = db.sqlite.prepare("SELECT payload FROM taskEvents WHERE type='comment'").all() as Array<{
-    payload: string
-  }>
-  expect(rows.map((row) => JSON.parse(row.payload).kind)).toEqual([
-    'auto_follow_up',
-    'auto_follow_up',
-  ])
+  rows = db.sqlite.prepare("SELECT type,content FROM taskEvents WHERE type='auto_follow_up'").all()
+  expect(rows).toHaveLength(2)
   expect(wakes).toEqual(['t', 't'])
-})
-
-it('emits one reply reminder per pending comment interval and a new one after an agent reply', async () => {
-  task('autoFollowUpEnabled=0')
-  db.sqlite
-    .prepare(
-      "INSERT INTO taskEvents(taskId,type,authorType,createdAt,payload) VALUES('t','comment','human',?,?)",
-    )
-    .run(now - 101, JSON.stringify({ content: 'please reply' }))
-  await scheduler().tick()
-  await scheduler().tick()
-  expect(
-    db.sqlite
-      .prepare(
-        "SELECT COUNT(*) AS n FROM taskEvents WHERE json_extract(payload,'$.kind')='reply_reminder'",
-      )
-      .get(),
-  ).toEqual({ n: 1 })
-  now += 1000
-  db.sqlite
-    .prepare(
-      "INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,payload) VALUES('t','comment','a','agent','t',?,?)",
-    )
-    .run(now, JSON.stringify({ content: 'done' }))
-  db.sqlite
-    .prepare(
-      "INSERT INTO taskEvents(taskId,type,authorType,createdAt,payload) VALUES('t','comment','human',?,?)",
-    )
-    .run(now + 1, JSON.stringify({ content: 'one more' }))
-  now += 102
-  await scheduler().tick()
-  expect(
-    db.sqlite
-      .prepare(
-        "SELECT COUNT(*) AS n FROM taskEvents WHERE json_extract(payload,'$.kind')='reply_reminder'",
-      )
-      .get(),
-  ).toEqual({ n: 2 })
 })
 
 it('closing a recurring instance atomically creates and links an empty next instance', async () => {
@@ -193,11 +162,11 @@ it('closing a recurring instance atomically creates and links an empty next inst
 it('resets auto-follow-up activity from canonical activity Events and clears it on close', async () => {
   task('autoFollowUpEnabled=1')
   db.sqlite.prepare("UPDATE tasks SET autoFollowUpLastActivityAt=? WHERE id='t'").run(7)
-  const { appendEvent } = await import('../../src/task-events.js')
-  appendEvent(db.sqlite, {
+  const { recordTaskEvent } = await import('../../src/task-events.js')
+  recordTaskEvent(db.sqlite, {
     taskId: 't',
     type: 'comment',
-    payload: { content: 'human activity' },
+    content: 'human activity',
     author: { type: 'human', id: null, taskId: null },
     at: now,
   })
@@ -213,32 +182,6 @@ it('resets auto-follow-up activity from canonical activity Events and clears it 
   expect(
     db.sqlite.prepare("SELECT autoFollowUpLastActivityAt FROM tasks WHERE id='t'").get(),
   ).toEqual({ autoFollowUpLastActivityAt: null })
-})
-
-it('isolates malformed reply-reminder candidates and continues evaluating healthy Tasks', async () => {
-  task('autoFollowUpEnabled=0')
-  db.sqlite.exec(
-    `INSERT INTO tasks(id,num,repoId,title,status,agentIds,executorAgentId,createdAt,updatedAt) VALUES('bad',2,'r','Bad','open','["a"]','a',1,1);
-     INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,lastStatus,lastStatusAt,createdAt,updatedAt) VALUES('bad-s','bad','a','c','active','idle',1,1,1);`,
-  )
-  db.sqlite
-    .prepare(
-      "INSERT INTO taskEvents(taskId,type,authorType,createdAt,payload) VALUES('bad','comment','human',?,'null')",
-    )
-    .run(now - 101)
-  db.sqlite
-    .prepare(
-      "INSERT INTO taskEvents(taskId,type,authorType,createdAt,payload) VALUES('t','comment','human',?,?)",
-    )
-    .run(now - 101, JSON.stringify({ content: 'healthy pending comment' }))
-  await scheduler().tick()
-  expect(
-    db.sqlite
-      .prepare(
-        "SELECT taskId FROM taskEvents WHERE json_extract(payload,'$.kind')='reply_reminder'",
-      )
-      .all(),
-  ).toEqual([{ taskId: 't' }])
 })
 
 it('loads the compiled production Scheduler under native Node ESM', async () => {

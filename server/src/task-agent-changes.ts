@@ -36,6 +36,49 @@ export interface PlannedAgentUpdate {
   task: TaskAgentSnapshot
 }
 
+/** Replays canonical applied changes onto a Task projection snapshot. */
+export function applyAgentChanges(
+  task: TaskAgentSnapshot,
+  changes: AppliedTaskAgentChange[],
+): TaskAgentSnapshot {
+  const agentIds = [...task.agentIds]
+  const pausedAgentIds = [...task.pausedAgentIds]
+  let executorAgentId = task.executorAgentId
+  let reviewerAgentId = task.reviewerAgentId
+
+  const remove = (ids: string[], agentId: string) => {
+    const index = ids.indexOf(agentId)
+    if (index !== -1) ids.splice(index, 1)
+  }
+
+  for (const change of changes) {
+    switch (change.action) {
+      case 'assign_agent':
+        remove(pausedAgentIds, change.agentId)
+        if (!agentIds.includes(change.agentId)) agentIds.push(change.agentId)
+        break
+      case 'pause_agent':
+        remove(agentIds, change.agentId)
+        if (!pausedAgentIds.includes(change.agentId)) pausedAgentIds.push(change.agentId)
+        break
+      case 'resume_agent':
+        remove(pausedAgentIds, change.agentId)
+        if (!agentIds.includes(change.agentId)) agentIds.push(change.agentId)
+        break
+      case 'remove_agent':
+        remove(agentIds, change.agentId)
+        remove(pausedAgentIds, change.agentId)
+        break
+      case 'assign_role':
+        if (change.role === 'executor') executorAgentId = change.toAgentId
+        else reviewerAgentId = change.toAgentId
+        break
+    }
+  }
+
+  return { agentIds, pausedAgentIds, executorAgentId, reviewerAgentId }
+}
+
 function domainError(code: string, message: string): never {
   throw new Error(`${code}: ${message}`)
 }

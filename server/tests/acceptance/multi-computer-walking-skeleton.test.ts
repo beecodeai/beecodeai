@@ -23,7 +23,7 @@ async function fakeDaemon(name: string, calls: Call[], shouldFail: () => boolean
     const body = JSON.parse(Buffer.concat(chunks).toString() || '{}') as Record<string, unknown>
     calls.push({ daemon: name, path: req.url ?? '', body })
     res.setHeader('content-type', 'application/json')
-    if (shouldFail() && req.url?.endsWith('/session/cleanup')) {
+    if (shouldFail() && req.url?.endsWith('/task/cleanup')) {
       res.statusCode = 503
       res.end(JSON.stringify({ code: 'ComputerOffline', message: 'offline' }))
       return
@@ -61,7 +61,7 @@ async function fakeDaemon(name: string, calls: Call[], shouldFail: () => boolean
           mergeConditions: [],
         }),
       )
-    else if (req.url?.endsWith('/session/cleanup')) res.end(JSON.stringify({ status: 'cleaned' }))
+    else if (req.url?.endsWith('/task/cleanup')) res.end(JSON.stringify({ status: 'cleaned' }))
     else res.end(JSON.stringify({ status: 'accepted' }))
   })
   servers.push(server)
@@ -83,7 +83,7 @@ async function rpc(base: string, method: string, body: Record<string, unknown>) 
   })
   return { status: response.status, body: (await response.json()) as Record<string, unknown> }
 }
-it('routes two Computers independently, survives restart, and cleans only after every Daemon confirms', async () => {
+it('routes two Computers independently, survives restart, and cleans Daemon Task data without deleting central records', async () => {
   root = mkdtempSync(join(tmpdir(), 'server-two-computers-'))
   const path = join(root, 'server.db')
   const calls: Call[] = []
@@ -141,7 +141,10 @@ it('routes two Computers independently, survives restart, and cleans only after 
   await deps(center).cleaner.tick()
   expect(
     deps(center).db.sqlite.prepare("SELECT COUNT(*) AS n FROM tasks WHERE id='old'").get(),
-  ).toEqual({ n: 0 })
+  ).toEqual({ n: 1 })
+  expect(
+    calls.filter((call) => call.path === '/api/daemon/task/cleanup').map((call) => call.body),
+  ).toContainEqual({ taskId: 'old' })
   await center.stop()
   centers.splice(centers.indexOf(center), 1)
   const restarted = new BeeCodeAIServer({ databasePath: path, host: '127.0.0.1', port: 0 })

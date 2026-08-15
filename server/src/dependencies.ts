@@ -92,6 +92,7 @@ export function createServerDependencies(
   )
   const scheduler = new Scheduler(db.sqlite, {
     wakeTask: (taskId) => coordinator.wakeTask(taskId),
+    enqueueTask: (taskId) => coordinator.enqueueTask(taskId),
     autoFollowUpMs: options.autoFollowUpMs ?? 15 * 60_000,
     committedChanges,
     ...(options.schedulerIntervalMs === undefined
@@ -99,7 +100,6 @@ export function createServerDependencies(
       : { intervalMs: options.schedulerIntervalMs }),
   })
   const cleaner = new Cleaner(db.sqlite, daemonClient, {
-    attachmentDir,
     ttlMs: options.taskTtlMs ?? 0,
     ...(options.cleanerIntervalMs === undefined ? {} : { intervalMs: options.cleanerIntervalMs }),
   })
