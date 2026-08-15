@@ -153,6 +153,7 @@ describe('TaskAgentSheet', () => {
     )
     expect(screen.getByRole('button', { name: '恢复 beta' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '设 gamma 为执行者' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '添加 gamma' })).not.toBeInTheDocument()
   })
 
   it('clicking identity mentions and closes while management keeps the sheet open', () => {

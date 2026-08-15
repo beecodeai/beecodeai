@@ -89,20 +89,6 @@ export function useTaskDetailActions(taskId: string | undefined) {
     }
   }, [taskId, reopening, reopenTask])
 
-  const handleAddTaskAgent = useCallback(
-    async (agentId: string) => {
-      if (!taskId) return
-      try {
-        await updateAgents(taskId, [agentId])
-        void fetchSessions(taskId)
-      } catch (e) {
-        toast.error(e instanceof Error ? e.message : '添加 Agent 失败')
-        await loadTask(taskId)
-      }
-    },
-    [taskId, updateAgents, fetchSessions, loadTask],
-  )
-
   const handleAssignTaskRole = useCallback(
     async (agentId: string, role: 'executor' | 'reviewer') => {
       if (!taskId) return
@@ -221,7 +207,6 @@ export function useTaskDetailActions(taskId: string | undefined) {
     handleClose,
     handleReopen,
     handleMoveToPending,
-    handleAddTaskAgent,
     handleAssignTaskRole,
     handlePauseTaskAgent,
     handleResumeTaskAgent,

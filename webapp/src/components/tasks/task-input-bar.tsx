@@ -51,7 +51,6 @@ interface TaskInputBarProps {
   /** 任务所属代码库 ID（用于置灰当前代码库） */
   repoId?: string
   task?: TaskConfig
-  onAddTaskAgent?: (agentId: string) => Promise<void>
   onAssignTaskRole?: (agentId: string, role: TaskRole) => Promise<void>
   onPauseTaskAgent?: (agentId: string) => Promise<void>
   onResumeTaskAgent?: (agentId: string) => Promise<void>
@@ -75,7 +74,6 @@ export function TaskInputBar({
   privilegedMode = false,
   repoId,
   task,
-  onAddTaskAgent,
   onAssignTaskRole,
   onPauseTaskAgent,
   onResumeTaskAgent,
@@ -302,7 +300,6 @@ export function TaskInputBar({
           onClose={closeAgentSheet}
           onAfterClose={restoreEditorFocus}
           onMention={handleMentionPick}
-          onAdd={onAddTaskAgent}
           onAssignRole={onAssignTaskRole}
           onPause={onPauseTaskAgent}
           onResume={onResumeTaskAgent}

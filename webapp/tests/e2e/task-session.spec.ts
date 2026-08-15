@@ -33,7 +33,7 @@ test('Task converges from the central HTTP cursor snapshot after a lost notifica
   ).toContainEqual({ taskId: 'task-git', afterEventId: 0 })
 })
 
-test('Git permits cross-Computer membership while localPath rejects it without mutation', async ({
+test('Task agent sheet mentions non-members without exposing membership mutation', async ({
   page,
 }) => {
   const serverUrl = process.env.PLAYWRIGHT_SERVER_URL!
@@ -41,39 +41,15 @@ test('Git permits cross-Computer membership while localPath rejects it without m
   await page.evaluate(() => history.pushState({}, '', '/home/tasks/task-git'))
   await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')))
   await page.getByRole('button', { name: '智能体' }).click()
-  await page.getByRole('button', { name: '添加 agent-b' }).click()
-  await expect(page.getByRole('button', { name: /agent-b/ }).first()).toBeVisible()
 
-  await page.goto('/')
-  await page.evaluate(() => history.pushState({}, '', '/home/tasks/task-local'))
-  await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')))
-  await page.getByRole('button', { name: '智能体' }).click()
-  await page.getByRole('button', { name: '添加 agent-b' }).click()
-  await expect(page.getByText(/does not belong to Repo Computer/)).toBeVisible()
+  await expect(page.getByRole('button', { name: '添加 agent-b' })).toHaveCount(0)
+  await page.getByRole('button', { name: '引用 agent-b' }).click()
+  await expect(page.locator('.mention-chip').filter({ hasText: 'agent-b' })).toBeVisible()
 
   const requests = (await (
     await page.request.get(`${serverUrl}/__test/requests`)
   ).json()) as Array<{
     path: string
-    body: Record<string, unknown>
   }>
-  expect(
-    requests.filter(
-      (request) => request.path === '/api/task/updateAgents' && request.body.id === 'task-git',
-    ),
-  ).toEqual([
-    expect.objectContaining({
-      body: {
-        id: 'task-git',
-        changes: [{ action: 'assign_agent', agentId: 'agent-b' }],
-        authorId: 'boss',
-        authorType: 'human',
-      },
-    }),
-  ])
-  expect(
-    requests.filter(
-      (request) => request.path === '/api/task/updateAgents' && request.body.id === 'task-local',
-    ),
-  ).toHaveLength(0)
+  expect(requests.filter((request) => request.path === '/api/task/updateAgents')).toHaveLength(0)
 })
