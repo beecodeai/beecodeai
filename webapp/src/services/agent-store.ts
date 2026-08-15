@@ -171,10 +171,11 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
 export function getAgentStatus(
   agent: AgentConfig,
   providers: ProviderConfig[] | null,
-  runtimeInfos?: Array<{ type: string; supportsBuiltinModels: boolean }>,
+  runtimeInfos?: Array<{ type: string; supportsBuiltinModels: boolean; registered?: boolean }>,
 ): string {
-  const isBuiltinRuntime =
-    runtimeInfos?.find((r) => r.type === agent.runtimeType)?.supportsBuiltinModels ?? false
+  const runtimeInfo = runtimeInfos?.find((runtime) => runtime.type === agent.runtimeType)
+  if (runtimeInfo?.registered === false) return 'Runtime 未注册'
+  const isBuiltinRuntime = runtimeInfo?.supportsBuiltinModels ?? false
   // 内置模型路径：providerId 为空 + runtime 支持内置模型
   if (!agent.providerId && isBuiltinRuntime) {
     return agent.builtinModel ? `内置模型 · ${agent.builtinModel}` : '内置模型 · 默认'

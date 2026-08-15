@@ -17,6 +17,7 @@ import { Button } from '@/components/ui'
 import type { GitStatusResult } from '@/lib/schemas/agents-rest'
 import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
+import { useComputerStore } from '@/services/computer-store'
 import { getProviderModel } from '@/services/provider-manager'
 import { useProviderStore } from '@/services/provider-store'
 import type { ComputerReachability, SessionOperationResult } from '@/services/session-lifecycle'
@@ -24,7 +25,7 @@ import {
   executeSessionLifecycleMutation,
   readComputerReachability,
 } from '@/services/session-lifecycle'
-import { canSubmitSessionEndMutation } from '@/services/session-presentation'
+import { deriveSessionPresentation } from '@/services/session-presentation'
 import { useSessionStore } from '@/services/session-store'
 import { useTaskStore } from '@/services/task-store'
 import { SessionConfirmDialogs } from './session-confirm-dialogs'
@@ -52,6 +53,8 @@ export function SessionDetail() {
   const agents = useAgentStore((s) => s.agents)
   const fetchAgents = useAgentStore((s) => s.fetchAgents)
   const providers = useProviderStore((s) => s.providers)
+  const computers = useComputerStore((state) => state.computers)
+  const fetchComputers = useComputerStore((state) => state.fetchComputers)
   const fetchProviders = useProviderStore((s) => s.fetchProviders)
 
   const task = tasks[taskId ?? '']
@@ -93,8 +96,17 @@ export function SessionDetail() {
     fetchTasks()
     fetchAgents()
     fetchProviders()
+    if (computers.length === 0) void fetchComputers()
     if (taskId) fetchSessions(taskId)
-  }, [taskId, fetchTasks, fetchSessions, fetchAgents, fetchProviders])
+  }, [
+    computers.length,
+    taskId,
+    fetchTasks,
+    fetchSessions,
+    fetchAgents,
+    fetchProviders,
+    fetchComputers,
+  ])
 
   // ─── 加载 Session 信息（Git 状态、上下文用量） ──────────────────────
 
@@ -254,7 +266,14 @@ export function SessionDetail() {
     )
   }
 
-  const canEndSession = session ? canSubmitSessionEndMutation(session.desiredState) : false
+  const presentation = session
+    ? deriveSessionPresentation({
+        desiredState: session.desiredState,
+        lastStatus: session.lastStatus,
+        lastStatusAt: session.lastStatusAt,
+        reachability,
+      })
+    : null
   const agentConfig = session?.agentId ? agents.find((a) => a.id === session.agentId) : undefined
   const model =
     agentConfig && providers.length > 0
@@ -310,7 +329,7 @@ export function SessionDetail() {
           style={{ paddingBottom: 'max(var(--safe-area-bottom), 0px)' }}
         >
           <div className="flex gap-3">
-            {session?.desiredState === 'active' && (
+            {presentation?.canInterrupt && (
               <Button
                 variant="ghost"
                 className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-full"
@@ -320,7 +339,7 @@ export function SessionDetail() {
                 {isInterrupting ? '中断中...' : '中断会话'}
               </Button>
             )}
-            {canEndSession && (
+            {presentation?.canClose && (
               <Button
                 variant="ghost"
                 className="flex-1 bg-red-50 hover:bg-red-100 text-red-600 rounded-full"
@@ -334,7 +353,7 @@ export function SessionDetail() {
               variant="ghost"
               className="flex-1 bg-amber-50 hover:bg-amber-100 text-amber-700 rounded-full"
               onClick={() => setShowAbandonDialog(true)}
-              disabled={isAbandoning}
+              disabled={isAbandoning || !presentation?.canControl}
             >
               {isAbandoning ? '废弃中...' : '废弃 Session'}
             </Button>
@@ -366,8 +385,18 @@ export function SessionDetail() {
         taskId={taskId}
         agentId={session?.agentId}
         taskStatus={task?.status}
-        sessionStatus={undefined}
-        endedReason={session?.desiredReason}
+        desiredState={session?.desiredState}
+        desiredReason={session?.desiredReason}
+        lastStatus={session?.lastStatus}
+        lastStatusAt={session?.lastStatusAt}
+        presentationState={presentation?.badgeState}
+        computerName={
+          session?.computerId
+            ? computers.find((computer) => computer.id === session.computerId)?.displayName
+            : undefined
+        }
+        computerId={session?.computerId}
+        reachability={reachability}
         model={model}
         workdir={undefined}
         contextUsage={contextUsage}

@@ -1,5 +1,6 @@
 import { ArrowLeft } from 'lucide-react'
 import { useNavigate } from 'react-router'
+import { AgentStateBadge } from '@/components/agent-state-badge'
 import { ContextRingIndicator } from '@/components/chat/context-ring-indicator'
 import { type GitStatusResult, getGitBranchLabel } from '@/lib/schemas/agents-rest'
 import type {
@@ -9,7 +10,7 @@ import type {
 } from '@/lib/schemas/sessions'
 import { cn } from '@/lib/utils'
 import type { ComputerReachability } from '@/services/session-lifecycle'
-import { formatSessionLastKnownStatus } from '@/services/session-presentation'
+import { deriveSessionPresentation } from '@/services/session-presentation'
 
 interface SessionDetailHeaderProps {
   agentId: string
@@ -28,22 +29,28 @@ interface SessionDetailHeaderProps {
 export function SessionDetailHeader({
   agentId,
   desiredState,
-  desiredReason,
   lastStatus,
   lastStatusAt,
   taskTitle,
-  computerId,
   reachability,
   gitInfo,
   contextUsage,
   onClick,
 }: SessionDetailHeaderProps) {
   const navigate = useNavigate()
+  const presentation = deriveSessionPresentation({
+    desiredState,
+    lastStatus,
+    lastStatusAt,
+    reachability,
+  })
+
   return (
     <div className="shrink-0 bg-white border-b border-slate-100 w-full">
       <div className="px-4 pt-2 pb-1.5 flex items-center">
         <button
           type="button"
+          aria-label="返回"
           className="w-12 h-8 flex items-center pl-1"
           onClick={() => navigate(-1)}
         >
@@ -51,11 +58,13 @@ export function SessionDetailHeader({
         </button>
         <button type="button" className="flex-1 min-w-0 text-center" onClick={onClick}>
           <div className="flex items-center justify-center gap-2 min-w-0">
-            <span className="text-[13px] font-medium">{agentId}</span>
-            <span className="text-[12px] text-slate-600">
-              目标：{desiredState === 'active' ? '运行' : '结束'}
-              {desiredReason ? ` · ${desiredReason}` : ''}
-            </span>
+            <AgentStateBadge
+              state={presentation.badgeState}
+              name={agentId}
+              size="md"
+              label={presentation.badgeLabel}
+              reachability={presentation.reachability}
+            />
             {gitInfo && (
               <span
                 className={cn(
@@ -68,13 +77,7 @@ export function SessionDetailHeader({
             )}
             <ContextRingIndicator contextUsage={contextUsage} size={16} />
           </div>
-          <p className="text-[12px] text-slate-500 truncate mt-1">
-            {formatSessionLastKnownStatus(lastStatus, lastStatusAt)}
-          </p>
-          <p className="text-[12px] text-slate-400 truncate">
-            Computer：{computerId} · 可达性：{reachability}
-          </p>
-          {taskTitle && <p className="text-[12px] text-slate-400 truncate">{taskTitle}</p>}
+          {taskTitle && <p className="text-[12px] text-slate-400 truncate mt-1">{taskTitle}</p>}
         </button>
         <div className="w-12" />
       </div>

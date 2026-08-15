@@ -1,4 +1,5 @@
 import type { Computer } from '@/lib/schemas/computers-rest'
+import type { ComputerReachability } from '@/services/session-lifecycle'
 
 export interface ComputerOwnedAgent {
   id: string
@@ -40,4 +41,12 @@ export function groupAgentsByComputer<T extends ComputerOwnedAgent>(
       ),
     }))
     .sort((a, b) => a.label.localeCompare(b.label) || a.computerId.localeCompare(b.computerId))
+}
+
+export function getKnownComputerReachability(
+  computerId: string,
+  computers: Computer[],
+): ComputerReachability {
+  const computer = computers.find((item) => item.id === computerId)
+  return computer?.deletedAt != null ? 'deleted' : 'unknown'
 }

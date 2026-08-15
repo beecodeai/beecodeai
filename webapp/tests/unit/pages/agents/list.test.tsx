@@ -5,11 +5,13 @@ import { AgentsList } from '@/pages/agents/list'
 import { useAgentStore } from '@/services/agent-store'
 import { useComputerStore } from '@/services/computer-store'
 import { useProviderStore } from '@/services/provider-store'
+import { useRuntimeInfoStore } from '@/services/runtime-info-store'
 
 vi.mock('@/services/agent-client', () => ({ getClient: () => null }))
 
 describe('AgentsList', () => {
   beforeEach(() => {
+    useRuntimeInfoStore.getState().reset()
     useAgentStore.setState({
       agents: [
         {
@@ -49,6 +51,53 @@ describe('AgentsList', () => {
       error: null,
       fetchProviders: vi.fn().mockResolvedValue(undefined),
     })
+  })
+
+  it('shows Runtime metadata from the Agent Computer', () => {
+    useRuntimeInfoStore.setState({
+      itemsByComputerId: {
+        'computer-qa': [
+          {
+            type: 'claude',
+            name: 'Claude Runtime',
+            registered: true,
+            supportsBuiltinModels: true,
+          },
+        ],
+      },
+      loadingByComputerId: {},
+      errorByComputerId: {},
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/agents']}>
+        <Routes>
+          <Route path="/agents" element={<AgentsList />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText(/Claude Runtime · 内置模型 · 默认/)).toBeInTheDocument()
+  })
+
+  it('shows a retryable Runtime error without hiding the raw runtime type', () => {
+    useRuntimeInfoStore.setState({
+      itemsByComputerId: {},
+      loadingByComputerId: {},
+      errorByComputerId: { 'computer-qa': 'Computer offline' },
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/agents']}>
+        <Routes>
+          <Route path="/agents" element={<AgentsList />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText(/claude · 模型未配置/)).toBeInTheDocument()
+    expect(screen.getByText('Computer offline')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '重试 BPR 5 验收电脑 Runtime' })).toBeEnabled()
   })
 
   it('returns to Profile instead of re-entering Agent detail history', async () => {

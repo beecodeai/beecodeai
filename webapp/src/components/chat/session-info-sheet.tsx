@@ -10,7 +10,14 @@ import { Check, Copy, GitBranch } from 'lucide-react'
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/ui'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { type GitStatusResult, getGitBranchLabel } from '@/lib/schemas/agents-rest'
+import type {
+  SessionDesiredReason,
+  SessionDesiredState,
+  SessionLastStatus,
+} from '@/lib/schemas/sessions'
 import { cn } from '@/lib/utils'
+import type { ComputerReachability } from '@/services/session-lifecycle'
+import { formatSessionLastKnownStatus } from '@/services/session-presentation'
 import type { AgentState } from '@/utils/agent-state'
 
 interface SessionInfoSheetProps {
@@ -21,8 +28,14 @@ interface SessionInfoSheetProps {
   taskId?: string
   agentId?: string
   taskStatus?: 'open' | 'closed'
-  sessionStatus?: AgentState
-  endedReason?: string | null
+  desiredState?: SessionDesiredState
+  desiredReason?: SessionDesiredReason
+  lastStatus?: SessionLastStatus
+  lastStatusAt?: number | null
+  presentationState?: AgentState
+  computerName?: string
+  computerId?: string
+  reachability?: ComputerReachability
   model?: string
   workdir?: string
   contextUsage: { used: number; total: number } | null
@@ -39,8 +52,14 @@ export function SessionInfoSheet({
   taskId,
   agentId,
   taskStatus,
-  sessionStatus,
-  endedReason,
+  desiredState,
+  desiredReason,
+  lastStatus,
+  lastStatusAt,
+  presentationState,
+  computerName,
+  computerId,
+  reachability,
   model,
   workdir,
   contextUsage,
@@ -80,19 +99,22 @@ export function SessionInfoSheet({
             {taskId && <InfoRow label="任务 ID" value={taskId} />}
             {agentId && <InfoRow label="Agent ID" value={agentId} />}
             {taskStatus && <InfoRow label="任务状态" value={taskStatus} />}
-            {sessionStatus && <InfoRow label="Session 状态" value={sessionStatus} />}
-            {endedReason && (
+            {desiredState && <InfoRow label="期望状态" value={desiredState} />}
+            {desiredReason && <InfoRow label="期望原因" value={desiredReason} />}
+            {lastStatus !== undefined && (
               <InfoRow
-                label="结束原因"
-                value={
-                  endedReason === 'abandoned'
-                    ? '已废弃'
-                    : endedReason === 'failed'
-                      ? '启动失败'
-                      : endedReason
-                }
+                label="最后观测"
+                value={formatSessionLastKnownStatus(lastStatus, lastStatusAt ?? null)}
               />
             )}
+            {presentationState && <InfoRow label="展示状态" value={presentationState} />}
+            {computerId && (
+              <InfoRow
+                label="Computer"
+                value={`${computerName ?? '未知 Computer'}（${computerId}）`}
+              />
+            )}
+            {reachability && <InfoRow label="可达性" value={reachability} />}
             {model && <InfoRow label="模型" value={model} />}
           </div>
 

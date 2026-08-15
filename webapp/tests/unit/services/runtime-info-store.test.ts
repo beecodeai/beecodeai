@@ -1,0 +1,107 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useRuntimeInfoStore } from '@/services/runtime-info-store'
+
+const runtimeInfo = vi.fn()
+vi.mock('@/services/agent-client', () => ({
+  getClient: () => ({ computer: { runtimeInfo } }),
+}))
+
+const alphaRuntime = {
+  type: 'shared',
+  name: 'Alpha Runtime',
+  version: '1.0.0',
+  registered: true,
+  supportsBuiltinModels: true,
+}
+const betaRuntime = {
+  ...alphaRuntime,
+  name: 'Beta Runtime',
+  supportsBuiltinModels: false,
+}
+
+describe('runtime info store', () => {
+  beforeEach(() => {
+    runtimeInfo.mockReset()
+    useRuntimeInfoStore.getState().reset()
+  })
+
+  it('isolates metadata for Computers that expose the same runtime type', async () => {
+    runtimeInfo.mockImplementation(async ({ computerId }: { computerId: string }) => ({
+      items: computerId === 'alpha' ? [alphaRuntime] : [betaRuntime],
+    }))
+
+    await Promise.all([
+      useRuntimeInfoStore.getState().fetchRuntimeInfos('alpha'),
+      useRuntimeInfoStore.getState().fetchRuntimeInfos('beta'),
+    ])
+
+    const state = useRuntimeInfoStore.getState()
+    expect(state.itemsByComputerId.alpha).toEqual([alphaRuntime])
+    expect(state.itemsByComputerId.beta).toEqual([betaRuntime])
+  })
+
+  it('deduplicates concurrent requests for one Computer', async () => {
+    let resolveRequest!: (value: { items: (typeof alphaRuntime)[] }) => void
+    runtimeInfo.mockReturnValue(
+      new Promise<{ items: (typeof alphaRuntime)[] }>((resolve) => {
+        resolveRequest = resolve
+      }),
+    )
+
+    const first = useRuntimeInfoStore.getState().fetchRuntimeInfos('alpha')
+    const second = useRuntimeInfoStore.getState().fetchRuntimeInfos('alpha')
+    expect(runtimeInfo).toHaveBeenCalledTimes(1)
+    resolveRequest({ items: [alphaRuntime] })
+    await Promise.all([first, second])
+  })
+
+  it('keeps one Computer usable when another fails and retries only the failed Computer', async () => {
+    runtimeInfo.mockImplementation(async ({ computerId }: { computerId: string }) => {
+      if (computerId === 'beta') throw new Error('Computer offline')
+      return { items: [alphaRuntime] }
+    })
+
+    await Promise.all([
+      useRuntimeInfoStore.getState().fetchRuntimeInfos('alpha'),
+      useRuntimeInfoStore.getState().fetchRuntimeInfos('beta'),
+    ])
+
+    let state = useRuntimeInfoStore.getState()
+    expect(state.itemsByComputerId.alpha).toEqual([alphaRuntime])
+    expect(state.errorByComputerId.beta).toBe('Computer offline')
+
+    runtimeInfo.mockResolvedValue({ items: [betaRuntime] })
+    await useRuntimeInfoStore.getState().fetchRuntimeInfos('beta', { force: true })
+    state = useRuntimeInfoStore.getState()
+    expect(state.itemsByComputerId.alpha).toEqual([alphaRuntime])
+    expect(state.itemsByComputerId.beta).toEqual([betaRuntime])
+    expect(state.errorByComputerId.beta).toBeNull()
+    expect(runtimeInfo).toHaveBeenLastCalledWith({ computerId: 'beta' })
+
+    runtimeInfo.mockRejectedValueOnce(new Error('Computer offline again'))
+    await useRuntimeInfoStore.getState().fetchRuntimeInfos('beta', { force: true })
+    state = useRuntimeInfoStore.getState()
+    expect(state.itemsByComputerId.beta).toBeUndefined()
+    expect(state.errorByComputerId.beta).toBe('Computer offline again')
+  })
+})
+
+it('does not let an old connection response overwrite state after reset', async () => {
+  runtimeInfo.mockReset()
+  useRuntimeInfoStore.getState().reset()
+  let resolveOld!: (value: { items: (typeof alphaRuntime)[] }) => void
+  runtimeInfo.mockReturnValueOnce(
+    new Promise<{ items: (typeof alphaRuntime)[] }>((resolve) => {
+      resolveOld = resolve
+    }),
+  )
+  const oldRequest = useRuntimeInfoStore.getState().fetchRuntimeInfos('alpha')
+
+  useRuntimeInfoStore.getState().reset()
+  runtimeInfo.mockResolvedValueOnce({ items: [betaRuntime] })
+  await useRuntimeInfoStore.getState().fetchRuntimeInfos('alpha')
+  resolveOld({ items: [alphaRuntime] })
+  await oldRequest
+
+  expect(useRuntimeInfoStore.getState().itemsByComputerId.alpha).toEqual([betaRuntime])
+})
