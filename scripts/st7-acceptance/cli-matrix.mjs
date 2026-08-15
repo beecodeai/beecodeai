@@ -502,7 +502,7 @@ function rpcContractFor(id, args, identity, envRootForContract) {
     }
     case 'cli:task.ts:task-link': {
       const body = { id: cliOption(args, '--id'), relatedId: cliOption(args, '--related-id'), authorId: identity.agentId, authorType: 'agent', authorTaskId: identity.taskId }
-      return { endpoint: 'server', path: '/api/task/link', sessionContext: true, body, responseShape: { id: body.id, relatedIds: ['$string'] } }
+      return { endpoint: 'server', path: '/api/task/link', sessionContext: true, body, responseShape: { linked: true } }
     }
     case 'cli:task.ts:task-copy': {
       const body = { id: cliOption(args, '--id'), targetRepoId: cliOption(args, '--target-repo-id'), authorId: identity.agentId, authorType: 'agent', authorTaskId: identity.taskId }
