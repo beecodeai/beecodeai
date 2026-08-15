@@ -486,7 +486,7 @@ it('composes supervisor shutdown failure through Registry and Manager terminal s
     const handle = new WorkerRuntimeSessionHandle(
       `runtime-${sessionId}`,
       async (path) => {
-        if (path !== '/close') throw new Error(`unexpected control path ${path}`)
+        if (path !== '/api/worker/close') throw new Error(`unexpected control path ${path}`)
         return supervisor.shutdown(async () => {
           throw closeError
         })

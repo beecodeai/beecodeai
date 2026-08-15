@@ -19,19 +19,19 @@ export class WorkerRuntimeSessionHandle implements RuntimeSessionHandle {
   ) {}
 
   async prompt(input: RuntimeInput): Promise<PromptResult> {
-    return (await this.request('/input', input)) as PromptResult
+    return (await this.request('/api/worker/input', input)) as PromptResult
   }
 
   async interrupt(): Promise<void> {
-    await this.request('/interrupt')
+    await this.request('/api/worker/interrupt')
   }
 
   async getContextUsage(): Promise<RuntimeContextUsageResult> {
-    return (await this.request('/contextUsage')) as RuntimeContextUsageResult
+    return (await this.request('/api/worker/contextUsage')) as RuntimeContextUsageResult
   }
 
   async close(context?: RuntimeSessionCloseContext): Promise<void> {
-    await this.request('/close', context)
+    await this.request('/api/worker/close', context)
   }
 
   getCleanupOutcome(): ScopeCleanupOutcome | undefined {

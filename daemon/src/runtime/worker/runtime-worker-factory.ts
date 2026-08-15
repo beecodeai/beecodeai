@@ -154,7 +154,7 @@ export async function createRuntimeWorkerSession(
     onScopeCleanup: (sessionId) => {
       runtimeWorkerRegistry.unregister(sessionId)
       options.onScopeCleanup?.(sessionId)
-      // 统一在 scope cleanup 清理 Worker writer-lease（覆盖正常 /close、SIGKILL、abort）。
+      // 统一在 scope cleanup 清理 Worker writer-lease（覆盖正常 /api/worker/close、SIGKILL、abort）。
       // 非 ENOENT 失败 throw → cleanupScope 聚合 → shutdown/registry.close 向上暴露。
       cleanStaleLease(messageStorePath, sessionId)
       // Worker 被 SIGKILL 时无法自行删除 session 私有临时文件。Daemon 不创建/读取
@@ -223,7 +223,7 @@ export async function createRuntimeWorkerSession(
     client = new WorkerHttpClient(`http://127.0.0.1:${port}`)
     const activeClient = client
     const request = async (path: WorkerControlPath, body?: unknown): Promise<unknown> => {
-      if (path !== '/close') {
+      if (path !== '/api/worker/close') {
         return activeClient.request(path, body, supervisor.controlSignal)
       }
       try {
@@ -249,7 +249,7 @@ export async function createRuntimeWorkerSession(
       abort: async () => {
         try {
           await supervisor.shutdown(async () => {
-            await activeClient.request('/close')
+            await activeClient.request('/api/worker/close')
           })
         } finally {
           runtimeWorkerRegistry.unregister(options.sessionId)
@@ -414,7 +414,7 @@ function createOpenCodeFamilyStartConfig(
 
 export function cleanStaleLease(messageStorePath: string, sessionId: string): void {
   // 只把 lease 已清（ENOENT）视为幂等成功；其他 unlink 失败（权限/IO）必须抛出，
-  // 由 cleanupScope 聚合进 shutdown 错误（正常 /close 向上暴露为 registry.close reject；
+  // 由 cleanupScope 聚合进 shutdown 错误（正常 /api/worker/close 向上暴露为 registry.close reject；
   // 异常退出记录为 cleanup failure），不能静默吞。
   try {
     unlinkSync(`${messageStorePath}.writer-lease`)

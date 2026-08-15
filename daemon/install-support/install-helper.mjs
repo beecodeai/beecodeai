@@ -66,7 +66,7 @@ export async function waitForDaemonReady({ baseUrl, computerId, timeoutMs, inter
   let lastError = 'not started'
   while (Date.now() < deadline) {
     try {
-      const status = await requestJson(`${baseUrl}/api/status`)
+      const status = await requestJson(`${baseUrl}/api/daemon/status`)
       const health = await requestJson(`${baseUrl}/api/daemon/computer/health`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },

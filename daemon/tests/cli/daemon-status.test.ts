@@ -41,7 +41,7 @@ describe('daemon status', () => {
     await program.parseAsync(['node', 'test', 'daemon', 'status'])
 
     expect(fetchMock).toHaveBeenCalledWith(
-      'http://localhost:9690/api/status',
+      'http://localhost:9690/api/daemon/status',
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     )
     expect(console.log).toHaveBeenCalledWith('端口: 9690')

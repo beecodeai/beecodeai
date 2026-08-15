@@ -319,7 +319,7 @@ async function waitForServer(network) {
 
 async function waitForDaemon(network) {
   return waitUntil('Daemon', async () => {
-    const response = await fetch(`${network.daemonUrl}/api/status`)
+    const response = await fetch(`${network.daemonUrl}/api/daemon/status`)
     if (!response.ok) throw new Error(`Daemon returned ${response.status}`)
     const url = new URL(response.url)
     if (Number(url.port) !== network.daemonPort) {

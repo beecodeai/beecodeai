@@ -144,7 +144,7 @@ async function waitForFile(path: string, timeoutMs: number): Promise<string> {
 
 async function portIsClosed(port: number): Promise<boolean> {
   try {
-    await fetch(`http://127.0.0.1:${port}/input`, { method: 'POST' })
+    await fetch(`http://127.0.0.1:${port}/api/worker/input`, { method: 'POST' })
     return false
   } catch {
     return true
@@ -412,20 +412,20 @@ async function runScenario(target: SigkillTarget): Promise<void> {
         port?: number
         committedThrough?: number
       }
-      if (req.url === '/api/runtimeWorker/attach') {
+      if (req.url === '/api/daemon/runtimeWorker/attach') {
         await runtimeWorkerRegistry.attach(body.sessionId, body.pid!)
-      } else if (req.url === '/api/runtimeWorker/bootstrap') {
+      } else if (req.url === '/api/daemon/runtimeWorker/bootstrap') {
         workerControlPort = body.port
         const config = await runtimeWorkerRegistry.bootstrap(body.sessionId, body.pid!, body.port!)
         res.writeHead(200, { 'content-type': 'application/json' })
         res.end(JSON.stringify(config))
         return
-      } else if (req.url === '/api/runtimeWorker/startupResult') {
+      } else if (req.url === '/api/daemon/runtimeWorker/startupResult') {
         runtimeWorkerRegistry.reportStartupResult(
           body.sessionId,
           body as Parameters<typeof runtimeWorkerRegistry.reportStartupResult>[1],
         )
-      } else if (req.url === '/api/runtimeWorker/messageCommitted') {
+      } else if (req.url === '/api/daemon/runtimeWorker/messageCommitted') {
         runtimeWorkerRegistry.reportCommitted(body.sessionId, body.committedThrough!)
       }
       res.writeHead(200)

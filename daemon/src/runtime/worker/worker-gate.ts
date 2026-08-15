@@ -28,7 +28,7 @@ export function parseWorkerGateArgs(argv: string[]): WorkerGateArguments {
 
 export async function runWorkerGate(options: RunWorkerGateOptions): Promise<never> {
   const response = await options.fetchImpl(
-    `${options.daemonBaseUrl.replace(/\/$/, '')}/api/runtimeWorker/attach`,
+    `${options.daemonBaseUrl.replace(/\/$/, '')}/api/daemon/runtimeWorker/attach`,
     {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

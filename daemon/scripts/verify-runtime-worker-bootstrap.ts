@@ -21,12 +21,12 @@ const callbackServer = createServer(async (request, response) => {
     pid: number
     port: number
   }
-  if (request.url === '/api/runtimeWorker/attach') {
+  if (request.url === '/api/daemon/runtimeWorker/attach') {
     response.writeHead(200, { 'content-type': 'application/json' })
     response.end('null')
     return
   }
-  if (request.url === '/api/runtimeWorker/bootstrap') {
+  if (request.url === '/api/daemon/runtimeWorker/bootstrap') {
     resolveBootstrap(body.port)
     await holdBootstrapResponse
   }
@@ -65,13 +65,13 @@ try {
     .filter(Boolean)
   assert.deepEqual(children, [], 'bootstrap spawned a Pi/CLI child before startup')
 
-  const response = await fetch(`http://127.0.0.1:${port}/input`, { method: 'POST' })
+  const response = await fetch(`http://127.0.0.1:${port}/api/worker/input`, { method: 'POST' })
   assert.equal(response.status, 409, 'bootstrap accepted input before startup')
 
   worker.kill('SIGKILL')
   await once(worker, 'exit')
   await assert.rejects(readFile(`/proc/${worker.pid}/stat`, 'utf8'), { code: 'ENOENT' })
-  await assert.rejects(fetch(`http://127.0.0.1:${port}/input`, { method: 'POST' }))
+  await assert.rejects(fetch(`http://127.0.0.1:${port}/api/worker/input`, { method: 'POST' }))
   console.log(
     JSON.stringify({
       ok: true,

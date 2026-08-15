@@ -2,7 +2,7 @@
  * Hono 应用构建 — v4.1 协议
  *
  * - POST /api/{module}/{action} → router.dispatch
- * - GET  /api/status            → 健康检查（特例）
+ * - GET  /api/daemon/status            → 健康检查（特例）
  * - 响应：200 + 裸 result；错误 { code, message, data? } + HTTP 状态码
  * - X-Request-Id: 客户端可传，服务端必回显
  * - 详细 in/out 日志
@@ -110,8 +110,8 @@ export function buildApp(deps: AppDeps): Hono {
     }),
   )
 
-  // GET /api/status — 健康检查（特例，唯一 GET 端点）
-  app.get('/api/status', (c) => {
+  // GET /api/daemon/status — 健康检查（特例，唯一 GET 端点）
+  app.get('/api/daemon/status', (c) => {
     const sdkVersion =
       pkg.dependencies['@anthropic-ai/claude-agent-sdk']?.replace(/^\^/, '') ?? 'unknown'
     const requestId = c.req.raw.headers.get('X-Request-Id') ?? randomUUID()

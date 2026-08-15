@@ -65,7 +65,7 @@ describe('Computer register walking skeleton', () => {
     await waitFor(() => registerCompleted)
     expect(healthBody).toEqual({ ok: true, computerId: 'c1' })
     await waitFor(async () => {
-      const status = await fetch(`http://127.0.0.1:${daemonPort}/api/status`)
+      const status = await fetch(`http://127.0.0.1:${daemonPort}/api/daemon/status`)
       const body = (await status.json()) as { computerControl?: { register?: { state?: string } } }
       return body.computerControl?.register?.state === 'registered'
     })

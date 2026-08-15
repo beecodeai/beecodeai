@@ -69,11 +69,11 @@ describe('managed Runtime Worker startup handshake', () => {
       daemonBaseUrl: 'http://127.0.0.1:9628',
     })
     expect(callbacks[0]).toEqual({
-      path: '/api/runtimeWorker/bootstrap',
+      path: '/api/daemon/runtimeWorker/bootstrap',
       body: expect.objectContaining({ sessionId: 's1', pid: process.pid }),
     })
     expect(callbacks.at(-1)).toEqual({
-      path: '/api/runtimeWorker/startupResult',
+      path: '/api/daemon/runtimeWorker/startupResult',
       body: {
         status: 'started',
         sessionId: 's1',
@@ -82,7 +82,7 @@ describe('managed Runtime Worker startup handshake', () => {
       },
     })
 
-    await fetch(`http://127.0.0.1:${port}/close`, { method: 'POST' })
+    await fetch(`http://127.0.0.1:${port}/api/worker/close`, { method: 'POST' })
     await worker.closed
   })
 
@@ -114,7 +114,7 @@ describe('managed Runtime Worker startup handshake', () => {
     await expect(worker.start()).rejects.toThrow('missing runtime session')
     expect(loadSession).toHaveBeenCalledOnce()
     expect(callbacks.at(-1)).toEqual({
-      path: '/api/runtimeWorker/startupResult',
+      path: '/api/daemon/runtimeWorker/startupResult',
       body: {
         status: 'resume-invalid',
         sessionId: 's1',
@@ -166,7 +166,7 @@ describe('managed Runtime Worker startup handshake', () => {
 
     await expect(worker.start()).rejects.toThrow('boom')
     expect(callbacks.at(-1)).toEqual({
-      path: '/api/runtimeWorker/startupResult',
+      path: '/api/daemon/runtimeWorker/startupResult',
       body: { status: 'failed', sessionId: 's1', message: 'boom' },
     })
     await worker.closed

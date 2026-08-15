@@ -34,13 +34,17 @@ const ContextUsageSchema = z.discriminatedUnion('status', [
 
 const CloseResultSchema = z.object({ committedThrough: z.number().int().nonnegative() }).strict()
 
-export type WorkerControlPath = '/input' | '/interrupt' | '/contextUsage' | '/close'
+export type WorkerControlPath =
+  | '/api/worker/input'
+  | '/api/worker/interrupt'
+  | '/api/worker/contextUsage'
+  | '/api/worker/close'
 
 const WORKER_CONTROL_PATHS: ReadonlySet<string> = new Set<WorkerControlPath>([
-  '/input',
-  '/interrupt',
-  '/contextUsage',
-  '/close',
+  '/api/worker/input',
+  '/api/worker/interrupt',
+  '/api/worker/contextUsage',
+  '/api/worker/close',
 ])
 
 export interface WorkerHttpClientOptions {
@@ -86,10 +90,10 @@ export class WorkerHttpClient {
       throw new Error(`invalid worker response for ${path}: response is not JSON`)
     }
     try {
-      if (path === '/input') return PromptResultSchema.parse(parsed)
-      if (path === '/contextUsage') return ContextUsageSchema.parse(parsed)
-      if (path === '/interrupt') return z.null().parse(parsed)
-      if (path === '/close') return CloseResultSchema.parse(parsed)
+      if (path === '/api/worker/input') return PromptResultSchema.parse(parsed)
+      if (path === '/api/worker/contextUsage') return ContextUsageSchema.parse(parsed)
+      if (path === '/api/worker/interrupt') return z.null().parse(parsed)
+      if (path === '/api/worker/close') return CloseResultSchema.parse(parsed)
       const exhaustive: never = path
       throw new Error(`unsupported worker path: ${exhaustive}`)
     } catch (error) {

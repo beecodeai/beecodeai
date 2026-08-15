@@ -152,7 +152,7 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
       /* best-effort */
     }
     // 真正关闭 active query（return + 私有 cleanup 释放 lock / 关闭 transport）。
-    // 关闭失败必须返回给 Worker /close，不能把 session lock 泄漏伪装成成功关闭。
+    // 关闭失败必须返回给 Worker /api/worker/close，不能把 session lock 泄漏伪装成成功关闭。
     await this.closeQuery(this.activeQuery)
   }
 

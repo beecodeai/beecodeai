@@ -47,7 +47,7 @@ export interface PsiReadError {
 
 export type PsiReadResult = PsiReadOk | PsiReadError
 
-/** PSI 健康状态（暴露给 /api/status 和 CLI status） */
+/** PSI 健康状态（暴露给 /api/daemon/status 和 CLI status） */
 export interface PsiHealth {
   memory: 'unknown' | 'ok' | 'error'
   io: 'unknown' | 'ok' | 'error'
@@ -468,7 +468,7 @@ export class ResourceMonitor {
     this.psiHealth[dimension] = 'error'
   }
 
-  /** 暴露 PSI 健康状态（供 /api/status 使用） */
+  /** 暴露 PSI 健康状态（供 /api/daemon/status 使用） */
   getPsiHealth(): PsiHealth {
     return {
       memory: this.psiHealth.memory,

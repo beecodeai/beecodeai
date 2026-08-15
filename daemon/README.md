@@ -34,16 +34,17 @@ listener ready 后 Daemon 调用 Server `POST /api/daemon/computer/register`。D
 
 ## API
 
-Daemon 主 listener 只接受固定 `POST /api/...` execution routes。唯一清单见 `src/wire/methods.ts`，路由注册见 `src/router-setup.ts`；表外路径返回 404/MethodNotFound。
+Daemon 主 listener 只接受固定 `POST /api/daemon/...` execution routes。唯一清单见 `src/wire/methods.ts`，路由注册见 `src/router-setup.ts`；表外路径返回 404/MethodNotFound。
 
 主要分组：
 
 - `/api/daemon/computer/health`
 - `/api/daemon/session/*`：ensure、stop、status、eventsAvailable、messages、messagesStream、interrupt、close、abandon、cleanup、gitStatus、contextUsage
-- `/api/daemon/runtime/*`：listModels、resource、runtimeInfo、usage
+- `/api/daemon/runtime/*`：models、resource、runtimeInfo、usage
 - `/api/daemon/heavy/*`：start、list、stop
 - `/api/daemon/pullRequest/{view,merge}`：仅供 Server 调用的瞬时本机 workdir 执行，不保存 PR 产品事实
-- `/api/runtimeWorker/*`：Runtime Worker 回调
+- `/api/daemon/runtimeWorker/*`：Runtime Worker 回调
+- Runtime Worker 独立 loopback listener 使用 `/api/worker/{action}` 私有控制面
 
 Message 正文只通过 HTTP page 与 SSE replay→live 暴露：
 

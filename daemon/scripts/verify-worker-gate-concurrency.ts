@@ -39,16 +39,16 @@ const callbackServer = createServer(async (request, response) => {
     }
     const supervisor = supervisors.get(body.sessionId)
     if (!supervisor) throw new Error(`unknown stress session ${body.sessionId}`)
-    if (request.url === '/api/runtimeWorker/attach') {
+    if (request.url === '/api/daemon/runtimeWorker/attach') {
       await supervisor.attach(body.pid)
       sendJson(response, null)
       return
     }
-    if (request.url === '/api/runtimeWorker/bootstrap') {
+    if (request.url === '/api/daemon/runtimeWorker/bootstrap') {
       sendJson(response, await supervisor.bootstrap(body.pid, body.port!))
       return
     }
-    if (request.url === '/api/runtimeWorker/startupResult') {
+    if (request.url === '/api/daemon/runtimeWorker/startupResult') {
       supervisor.reportStartupResult(body as WorkerStartupResult)
       sendJson(response, null)
       return

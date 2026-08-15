@@ -30,7 +30,7 @@ export const handleRuntimeWorkerAttach: RpcHandler<Record<string, unknown>, null
   _ctx,
   rawParams,
 ) => {
-  const params = parseInbound('runtimeWorker/attach', AttachParamsSchema, rawParams)
+  const params = parseInbound('daemon/runtimeWorker/attach', AttachParamsSchema, rawParams)
   try {
     await runtimeWorkerRegistry.attach(params.sessionId, params.pid)
   } catch (error) {
@@ -40,7 +40,7 @@ export const handleRuntimeWorkerAttach: RpcHandler<Record<string, unknown>, null
 }
 
 export const handleRuntimeWorkerBootstrap: RpcHandler = async (_ctx, rawParams) => {
-  const params = parseInbound('runtimeWorker/bootstrap', BootstrapParamsSchema, rawParams)
+  const params = parseInbound('daemon/runtimeWorker/bootstrap', BootstrapParamsSchema, rawParams)
   try {
     return await runtimeWorkerRegistry.bootstrap(params.sessionId, params.pid, params.port)
   } catch (error) {
@@ -52,7 +52,11 @@ export const handleRuntimeWorkerStartupResult: RpcHandler<Record<string, unknown
   _ctx,
   rawParams,
 ) => {
-  const params = parseInbound('runtimeWorker/startupResult', WorkerStartupResultSchema, rawParams)
+  const params = parseInbound(
+    'daemon/runtimeWorker/startupResult',
+    WorkerStartupResultSchema,
+    rawParams,
+  )
   try {
     runtimeWorkerRegistry.reportStartupResult(params.sessionId, params)
   } catch (error) {
@@ -66,7 +70,7 @@ export const handleRuntimeWorkerMessageCommitted: RpcHandler<
   null
 > = async (_ctx, rawParams) => {
   const params = parseInbound(
-    'runtimeWorker/messageCommitted',
+    'daemon/runtimeWorker/messageCommitted',
     MessageCommittedParamsSchema,
     rawParams,
   )
