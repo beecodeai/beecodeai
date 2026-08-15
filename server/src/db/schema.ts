@@ -154,7 +154,12 @@ export const taskEvents = sqliteTable(
     authorType: text('authorType').notNull(),
     authorTaskId: text('authorTaskId'),
     createdAt: integer('createdAt').notNull(),
-    payload: text('payload').notNull(),
+    content: text('content'),
+    agentChanges: text('agentChanges'),
+    relatedTaskId: text('relatedTaskId'),
+    workflowAction: text('workflowAction'),
+    oldStage: text('oldStage'),
+    newStage: text('newStage'),
   },
   (table) => [index('idx_taskEvents_taskId_id').on(table.taskId, table.id)],
 )

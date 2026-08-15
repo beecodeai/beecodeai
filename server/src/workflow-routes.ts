@@ -1,7 +1,6 @@
 import type Database from 'better-sqlite3'
 import { z } from 'zod'
 import {
-  stringArray as arr,
   getRow as get,
   objectNotFound as nf,
   parse,
@@ -15,7 +14,7 @@ import { closeTaskAndChainRecurring } from './recurring-task.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { planSessionTarget } from './session-planner.js'
-import { type Author, appendEvent as append } from './task-events.js'
+import { type Author, recordTaskEvent } from './task-events.js'
 
 const workflow: Record<
   string,
@@ -60,16 +59,13 @@ export function applyWorkflow(
       Boolean(t.privilegedMode) === entering
     )
       throw new RpcError('InvalidWorkflowTransition', 'Invalid workflow transition')
-    db.prepare('UPDATE tasks SET privilegedMode=? WHERE id=?').run(entering ? 1 : 0, taskId)
-    return append(db, {
+    return recordTaskEvent(db, {
       taskId,
       type: 'workflow_action',
-      payload: {
-        workflowAction: action,
-        oldStage: t.workflowStage,
-        newStage: t.workflowStage,
-        content,
-      },
+      workflowAction: action,
+      oldStage: String(t.workflowStage),
+      newStage: String(t.workflowStage),
+      content,
       author: a,
     })
   }
@@ -85,16 +81,15 @@ export function applyWorkflow(
           ? a.id === t.reviewerAgentId
           : false
   if (!ok) throw new RpcError('PermissionDenied', 'Workflow permission denied')
-  if (rule.to === 'done')
-    db.prepare('UPDATE tasks SET workflowStage=?,privilegedMode=0 WHERE id=?').run(rule.to, taskId)
-  else db.prepare('UPDATE tasks SET workflowStage=? WHERE id=?').run(rule.to, taskId)
-  const eventId = append(db, {
+  return recordTaskEvent(db, {
     taskId,
     type: 'workflow_action',
-    payload: { workflowAction: action, oldStage: t.workflowStage, newStage: rule.to, content },
+    workflowAction: action,
+    oldStage: String(t.workflowStage),
+    newStage: rule.to,
+    content,
     author: a,
   })
-  return eventId
 }
 
 const taskUpdate: RpcHandler = async (ctx, raw) => {
@@ -166,11 +161,7 @@ const taskLifecycle =
     else
       db.transaction(() => {
         const at = stamp()
-        db.prepare("UPDATE tasks SET status='open',closedAt=NULL,updatedAt=? WHERE id=?").run(
-          at,
-          p.id,
-        )
-        append(db, { taskId: p.id, type: 'task_reopened', payload: {}, author: a, at })
+        recordTaskEvent(db, { taskId: p.id, type: 'task_reopened', author: a, at })
         planSessionTarget(db, p.id, at)
       })()
     ctx.deps.coordinator.enqueueTask(p.id)
@@ -180,23 +171,21 @@ const taskLink: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: z.string(), relatedId: z.string() }), raw),
     db = sql(ctx)
   for (const id of [p.id, p.relatedId]) if (!get(db, 'tasks', id)) nf('task', id)
+  const author = resolveRequestAuthor(ctx)
   db.transaction(() => {
     for (const [a, b] of [
       [p.id, p.relatedId],
       [p.relatedId, p.id],
     ] as Array<[string, string]>) {
       const t = get(db, 'tasks', a) as Record<string, unknown>
-      const links = arr(t.relatedIds)
-      if (!links.includes(b)) {
-        links.push(b)
-        db.prepare('UPDATE tasks SET relatedIds=? WHERE id=?').run(JSON.stringify(links), a)
-        append(db, {
+      const links = JSON.parse(String(t.relatedIds)) as string[]
+      if (!links.includes(b))
+        recordTaskEvent(db, {
           taskId: a,
           type: 'tasks_linked',
-          payload: { relatedTaskId: b },
-          author: { type: 'system', id: null, taskId: null },
+          relatedTaskId: b,
+          author,
         })
-      }
     }
   })()
   ctx.deps.coordinator.wakeTask(p.id)
@@ -210,12 +199,7 @@ const taskTrigger: RpcHandler = async (ctx, raw) => {
   if (!t) nf('task', p.id)
   if (!t.isRecurring) throw new RpcError('InvalidParams', 'Task is not recurring')
   const a = resolveRequestAuthor(ctx)
-  append(db, { taskId: p.id, type: 'task_triggered', payload: {}, author: a })
-  db.prepare('UPDATE tasks SET lastTriggeredAt=?,updatedAt=? WHERE id=?').run(
-    stamp(),
-    stamp(),
-    p.id,
-  )
+  db.transaction(() => recordTaskEvent(db, { taskId: p.id, type: 'task_triggered', author: a }))()
   ctx.deps.coordinator.wakeTask(p.id)
   return task(get(db, 'tasks', p.id) as Record<string, unknown>)
 }

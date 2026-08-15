@@ -216,7 +216,7 @@ const appliedAgentChangeSchema = z.discriminatedUnion('action', [
   }),
 ])
 const taskEventSchema = z.union([
-  taskEventBaseSchema.extend({ type: z.literal('task_created'), title: z.string(), repoId: id }),
+  taskEventBaseSchema.extend({ type: z.literal('task_created') }),
   taskEventBaseSchema.extend({
     type: z.literal('agents_updated'),
     changes: z.array(appliedAgentChangeSchema),
@@ -225,6 +225,16 @@ const taskEventSchema = z.union([
   taskEventBaseSchema.extend({ type: z.literal('task_reopened') }),
   taskEventBaseSchema.extend({
     type: z.literal('comment'),
+    content: z.string(),
+    pullRequestLinks: z.array(pullRequestLinkSchema).optional(),
+  }),
+  taskEventBaseSchema.extend({
+    type: z.literal('auto_follow_up'),
+    content: z.string(),
+    pullRequestLinks: z.array(pullRequestLinkSchema).optional(),
+  }),
+  taskEventBaseSchema.extend({
+    type: z.literal('pull_request_merged'),
     content: z.string(),
     pullRequestLinks: z.array(pullRequestLinkSchema).optional(),
   }),
@@ -240,6 +250,7 @@ const taskEventSchema = z.union([
   taskEventBaseSchema.extend({ type: z.literal('task_triggered') }),
 ])
 const catchUpPageSchema = z.object({
+  agentIds: z.array(id),
   items: z.array(taskEventSchema),
   readThroughEventId: z.number().int().nonnegative().safe(),
   hasMore: z.boolean(),

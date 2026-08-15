@@ -14,8 +14,9 @@ import { getGitStatus } from '../handlers/git-status'
 import { getResourceGuard } from '../resources/resource-guard-singleton'
 import { createRuntimeWorkerSession } from '../runtime/worker/runtime-worker-factory'
 import type { FirstPromptContext } from '../services/event-first-prompt'
+import { observeReplyReminderEvents, updateReplyReminderMembers } from '../services/reply-reminder'
 import { startDriver } from '../services/runtime-session-factory'
-import { taskSessionsDir, taskSessionWrappersDir, taskWorkdir } from '../services/task-paths'
+import { taskSessionsDir, taskWorkdir } from '../services/task-paths'
 import {
   prepareLocalPath,
   prepareWorkdir,
@@ -144,6 +145,14 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     uploadsRoot: (sessionId) =>
       join(getBeecodeaiDir(), 'session-event-cache', sessionId, 'uploads'),
     queueForSession: (sessionId) => options.registry.get(sessionId)?.turnQueue,
+    onAgentIds: (sessionId, agentIds) => {
+      const entry = options.registry.get(sessionId)
+      if (entry) updateReplyReminderMembers(entry, agentIds)
+    },
+    onAdmitted: (sessionId, events) => {
+      const entry = options.registry.get(sessionId)
+      if (entry) observeReplyReminderEvents(entry, events)
+    },
     onError: (sessionId, error) =>
       console.error(`[event-catch-up] session ${sessionId} failed:`, error),
   })
@@ -215,29 +224,6 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     onEventsAvailable: (request) => coordinator.wake(request),
     onSessionClosing: (sessionId) => void coordinator.close(sessionId),
     resolveLiveBuffer: (sessionId) => options.registry.getStreamBuffer(sessionId),
-    resolveCleanupAssets: async (sessionId, activeRelationship) => {
-      const context = await configuredClient(options).getExecutionContext(
-        activeRelationship ?? { sessionId: sessionId },
-      )
-      if (activeRelationship) {
-        if (
-          context.session.taskId !== activeRelationship.taskId ||
-          context.session.agentId !== activeRelationship.agentId
-        )
-          throw new Error(`execution context relationship mismatch for session ${sessionId}`)
-      }
-      const taskId = context.session.taskId
-      const workdir = resolveCleanupWorkdirBinding(context)
-      return {
-        managedRoot: getBeecodeaiDir(),
-        storePath: join(taskSessionsDir(taskId), `${sessionId}.sqlite`),
-        wrapperPath: taskSessionWrappersDir(taskId, sessionId),
-        workdirReferencePath: workdir.referencePath,
-        workdirDeletePath: workdir.managedRoot,
-        eventCachePath: join(getBeecodeaiDir(), 'session-event-cache', sessionId),
-        materializationPath: join(options.credentialRoot, sessionId),
-      }
-    },
     operationDeadlineMs: options.operationDeadlineMs,
     messageStoreBusyTimeoutMs: options.messageStoreBusyTimeoutMs,
     resolveWorkdir: async (sessionId, activeRelationship) => {

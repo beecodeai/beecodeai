@@ -64,16 +64,6 @@ export class DaemonClient {
       signal,
     )
   }
-  cleanup(e: string, s: string, r: string, signal?: AbortSignal) {
-    return this.call(
-      e,
-      'session/cleanup',
-      { sessionId: s },
-      z.object({ status: z.literal('cleaned') }).strict(),
-      r,
-      signal,
-    )
-  }
   close(e: string, s: string, r: string, signal?: AbortSignal) {
     return this.call(e, 'session/close', { sessionId: s }, objectResponse, r, signal)
   }

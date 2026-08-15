@@ -67,9 +67,10 @@ CREATE TABLE tasks (
 );
 CREATE TABLE taskEvents (
  id INTEGER PRIMARY KEY AUTOINCREMENT, taskId TEXT NOT NULL REFERENCES tasks(id),
- type TEXT NOT NULL CHECK(type IN ('task_created','agents_updated','task_closed','task_reopened','comment','tasks_linked','workflow_action','task_triggered')),
+ type TEXT NOT NULL CHECK(type IN ('task_created','agents_updated','task_closed','task_reopened','comment','auto_follow_up','pull_request_merged','tasks_linked','workflow_action','task_triggered')),
  authorId TEXT, authorType TEXT NOT NULL CHECK(authorType IN ('human','agent','system')),
- authorTaskId TEXT, createdAt INTEGER NOT NULL, payload TEXT NOT NULL CHECK(json_valid(payload))
+ authorTaskId TEXT, createdAt INTEGER NOT NULL, content TEXT, agentChanges TEXT, relatedTaskId TEXT,
+ workflowAction TEXT, oldStage TEXT, newStage TEXT
 );
 CREATE INDEX idx_taskEvents_taskId_id ON taskEvents(taskId,id);
 CREATE TABLE sessions (

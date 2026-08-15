@@ -1,0 +1,44 @@
+import type { TaskEvent } from '../schemas/task-events'
+import type { SessionEntry } from '../session/types'
+import { extractMentionedAgentIds } from '../utils/markdown-mentions'
+
+export interface ReplyReminderState {
+  agentIds: string[]
+  strong: number
+  soft: number
+}
+export const STRONG_REMINDER =
+  '⚠️ 你有 N 条评论未回复。终端输出的文字别人看不到。请用 beecodeai comment create 按系统提示词「事事有回应」的要求，根据评论内容给出对应的实质回应（不是"收到"）。'
+export const SOFT_REMINDER =
+  'ℹ️ 有 N 条评论未 @ 你。先看内容是否涉及你的工作（你写的代码、你的分工），再决定是否回复：涉及则按「事事有回应」要求用 beecodeai comment create 回复；明显与你无关的可不回应。'
+
+function state(entry: SessionEntry): ReplyReminderState {
+  if (!entry.replyReminder) entry.replyReminder = { agentIds: [], strong: 0, soft: 0 }
+  return entry.replyReminder
+}
+export function updateReplyReminderMembers(entry: SessionEntry, agentIds: string[]): void {
+  state(entry).agentIds = [...agentIds]
+}
+export function observeReplyReminderEvents(entry: SessionEntry, events: TaskEvent[]): void {
+  const current = state(entry)
+  for (const event of events) {
+    const content =
+      'content' in event && typeof event.content === 'string' ? event.content.trim() : ''
+    if (!content) continue
+    if (event.authorType === 'agent' && event.authorId === entry.agentId) {
+      current.strong = 0
+      current.soft = 0
+      continue
+    }
+    const strong =
+      current.agentIds.length === 1 || extractMentionedAgentIds(content).includes(entry.agentId)
+    if (strong) current.strong += 1
+    else current.soft += 1
+  }
+}
+export function buildReplyReminder(entry: SessionEntry): string | null {
+  const current = state(entry)
+  const total = current.strong + current.soft
+  if (total === 0) return null
+  return (current.strong > 0 ? STRONG_REMINDER : SOFT_REMINDER).replace('N', String(total))
+}

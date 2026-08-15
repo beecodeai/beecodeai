@@ -1,8 +1,8 @@
 import type Database from 'better-sqlite3'
-import { stringArray, uuid } from './business-shared.js'
+import { uuid } from './business-shared.js'
 import { planSessionTarget } from './session-planner.js'
 import type { Author } from './task-events.js'
-import { appendEvent } from './task-events.js'
+import { recordTaskEvent } from './task-events.js'
 
 export function closeTaskAndChainRecurring(
   db: Database.Database,
@@ -18,12 +18,7 @@ export function closeTaskAndChainRecurring(
       | undefined
     if (!task) throw new Error('TaskNotFound')
     if (task.status !== 'open') return
-    db.prepare("UPDATE tasks SET status='closed',closedAt=?,updatedAt=? WHERE id=?").run(
-      at,
-      at,
-      taskId,
-    )
-    appendEvent(db, { taskId, type: 'task_closed', payload: {}, author, at })
+    recordTaskEvent(db, { taskId, type: 'task_closed', author, at })
     planSessionTarget(db, taskId, at, { endReason: 'task_lifecycle' })
     if (!task.isRecurring) return
     if (permanent) {
@@ -55,31 +50,23 @@ export function closeTaskAndChainRecurring(
       task.recurringAgentIds,
       task.nextRunAt,
     )
-    appendEvent(db, {
+    recordTaskEvent(db, {
       taskId: nextId,
       type: 'task_created',
-      payload: { title: task.title, repoId: task.repoId },
       author: { type: 'system', id: null, taskId: null },
       at: at + 1,
     })
-    const currentLinks = stringArray(task.relatedIds)
-    if (!currentLinks.includes(nextId)) currentLinks.push(nextId)
-    db.prepare('UPDATE tasks SET relatedIds=?,updatedAt=? WHERE id=?').run(
-      JSON.stringify(currentLinks),
-      at + 2,
-      taskId,
-    )
-    appendEvent(db, {
+    recordTaskEvent(db, {
       taskId,
       type: 'tasks_linked',
-      payload: { relatedTaskId: nextId },
+      relatedTaskId: nextId,
       author: { type: 'system', id: null, taskId: null },
       at: at + 2,
     })
-    appendEvent(db, {
+    recordTaskEvent(db, {
       taskId: nextId,
       type: 'tasks_linked',
-      payload: { relatedTaskId: taskId },
+      relatedTaskId: taskId,
       author: { type: 'system', id: null, taskId: null },
       at: at + 3,
     })

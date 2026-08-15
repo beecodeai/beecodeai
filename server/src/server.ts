@@ -17,7 +17,6 @@ export interface ServerConfig {
   daemonTimeoutMs?: number
   schedulerIntervalMs?: number
   autoFollowUpMs?: number
-  replyReminderMs?: number
   cleanerIntervalMs?: number
   taskTtlMs?: number
 }
@@ -47,8 +46,6 @@ export class BeeCodeAIServer {
         integerEnv('BEECODEAI_SERVER_SCHEDULER_INTERVAL_MS', 30000),
       autoFollowUpMs:
         this.config.autoFollowUpMs ?? integerEnv('BEECODEAI_SERVER_AUTO_FOLLOW_UP_MS', 900000),
-      replyReminderMs:
-        this.config.replyReminderMs ?? integerEnv('BEECODEAI_SERVER_REPLY_REMINDER_MS', 300000),
       cleanerIntervalMs:
         this.config.cleanerIntervalMs ?? integerEnv('BEECODEAI_SERVER_CLEANER_INTERVAL_MS', 60000),
       taskTtlMs: this.config.taskTtlMs ?? integerEnv('BEECODEAI_SERVER_TASK_TTL_MS', 0, false),

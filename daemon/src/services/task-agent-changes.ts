@@ -54,8 +54,6 @@ export function planAgentChanges(
 
   const active = [...task.agentIds]
   const paused = [...task.pausedAgentIds]
-  const originalActive = [...active]
-  const originalPaused = [...paused]
   const originalMembers = new Set([...active, ...paused])
   if (active.some((id) => paused.includes(id))) {
     domainError('InvalidRoleAssignment', 'active 与 paused 成员不能重叠')
@@ -132,12 +130,8 @@ export function planAgentChanges(
   }
 
   const finalMembers = new Set([...active, ...paused])
-  // Pre-role snapshots can exist only from databases created before the migration.
-  // Their historical member order is used once to materialize a durable role event.
-  const legacyFirst: string | null = originalActive[0] ?? originalPaused[0] ?? null
-  const legacySecond: string | null = originalActive[1] ?? originalPaused[0] ?? legacyFirst
-  const originalExecutor = task.executorAgentId ?? legacyFirst
-  const originalReviewer = task.reviewerAgentId ?? legacySecond
+  const originalExecutor = task.executorAgentId
+  const originalReviewer = task.reviewerAgentId
   let executor: string | null = originalExecutor
   let reviewer: string | null = originalReviewer
   const initialMemberCount = originalMembers.size

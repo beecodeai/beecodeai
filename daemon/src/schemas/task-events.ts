@@ -1,163 +1,39 @@
-/**
- * Task Event Sourcing — 事件类型定义
- *
- * 所有 Task 变更都建模为不可变事件。
- * 事件存储在 taskEvents 表，实时投影到 tasks 表。
- */
-
+/** Canonical immutable Task Event wire model. */
+import type { AppliedTaskAgentChange } from '../services/task-agent-changes'
 import type { WorkflowAction, WorkflowStage } from '../services/task-workflow'
 import type { PullRequestLink } from './pull-request'
 
+interface BaseEvent {
+  id: number
+  taskId: string
+  authorId: string | null
+  authorType: 'human' | 'agent' | 'system'
+  authorTaskId: string | null
+  createdAt: number
+}
 export type TaskEvent =
-  | TaskCreatedEvent
-  | AgentsUpdatedEvent
-  | TaskClosedEvent
-  | TaskReopenedEvent
-  | CommentEvent
-  | TasksLinkedEvent
-  | StageChangedEvent
-  | WorkflowActionEvent
-  | TaskTriggeredEvent
+  | (BaseEvent & { type: 'task_created' })
+  | (BaseEvent & { type: 'agents_updated'; changes: AppliedTaskAgentChange[] })
+  | (BaseEvent & { type: 'task_closed' })
+  | (BaseEvent & { type: 'task_reopened' })
+  | (BaseEvent & { type: 'comment'; content: string; pullRequestLinks?: PullRequestLink[] })
+  | (BaseEvent & { type: 'auto_follow_up'; content: string; pullRequestLinks?: PullRequestLink[] })
+  | (BaseEvent & {
+      type: 'pull_request_merged'
+      content: string
+      pullRequestLinks?: PullRequestLink[]
+    })
+  | (BaseEvent & { type: 'tasks_linked'; relatedTaskId: string })
+  | (BaseEvent & {
+      type: 'workflow_action'
+      workflowAction: WorkflowAction
+      oldStage: WorkflowStage
+      newStage: WorkflowStage
+      content: string
+      pullRequestLinks?: PullRequestLink[]
+    })
+  | (BaseEvent & { type: 'task_triggered' })
 
-export interface TaskCreatedEvent {
-  id: number
-  taskId: string
-  type: 'task_created'
-  authorId: string | null
-  authorType: 'human' | 'agent' | 'system'
-  authorTaskId: string | null
-  createdAt: number
-  // 操作数
-  // title 复用 taskEvents.newTitle 列持久化
-  // repoId 不持久化（不可变字段），listTaskEvents 时从 tasks 表查回填
-  title: string
-  repoId: string
-}
-
-import type { AppliedTaskAgentChange } from '../services/task-agent-changes'
-
-export interface NewAgentsUpdatedEvent {
-  id: number
-  taskId: string
-  type: 'agents_updated'
-  authorId: string | null
-  authorType: 'human' | 'agent' | 'system'
-  authorTaskId: string | null
-  createdAt: number
-  /** 新事件的唯一成员/职责事实。 */
-  changes: AppliedTaskAgentChange[]
-}
-
-/** 仅用于读取和 replay 旧数据库行；新代码不得写入这些数组。 */
-export interface LegacyAgentsUpdatedEvent {
-  id: number
-  taskId: string
-  type: 'agents_updated'
-  authorId: string | null
-  authorType: 'human' | 'agent' | 'system'
-  authorTaskId: string | null
-  createdAt: number
-  added: string[] // 加入 active（新增分配 / 恢复待命）
-  paused: string[] // 待命（active → paused）
-  removed: string[] // 彻底取消分配（active/paused → 未分配）
-}
-
-export type AgentsUpdatedEvent = NewAgentsUpdatedEvent | LegacyAgentsUpdatedEvent
-
-export interface TaskClosedEvent {
-  id: number
-  taskId: string
-  type: 'task_closed'
-  authorId: string | null
-  authorType: 'human' | 'agent' | 'system'
-  authorTaskId: string | null
-  createdAt: number
-}
-
-export interface TaskReopenedEvent {
-  id: number
-  taskId: string
-  type: 'task_reopened'
-  authorId: string | null
-  authorType: 'human' | 'agent' | 'system'
-  authorTaskId: string | null
-  createdAt: number
-}
-
-export interface CommentEvent {
-  id: number
-  taskId: string
-  type: 'comment'
-  authorId: string | null
-  authorType: 'human' | 'agent' | 'system'
-  authorTaskId: string | null
-  createdAt: number
-  // 操作数
-  content: string
-  /** Web-only projection from explicit Markdown PR/MR links; never persisted. */
-  pullRequestLinks?: PullRequestLink[]
-}
-
-export interface TasksLinkedEvent {
-  id: number
-  taskId: string
-  type: 'tasks_linked'
-  authorId: string | null
-  authorType: 'human' | 'agent' | 'system'
-  authorTaskId: string | null
-  createdAt: number
-  // 操作数
-  relatedTaskId: string
-}
-
-export interface StageChangedEvent {
-  id: number
-  taskId: string
-  type: 'stage_changed'
-  authorId: string | null
-  authorType: 'human' | 'agent' | 'system'
-  authorTaskId: string | null
-  createdAt: number
-  // 操作数（null 表示未设置阶段）
-  oldStage: string | null
-  newStage: string | null
-  /** 阶段自动评论（合并自 stage auto_comment → comment 事件，避免拆分为两个事件） */
-  content?: string
-  /** Web-only projection present when this stage event has comment content. */
-  pullRequestLinks?: PullRequestLink[]
-  /** 自动分配的 agent（合并自 mentioned_agentIds → agents_updated 事件，避免拆分为两个事件） */
-  addAgents?: string[]
-}
-
-export interface WorkflowActionEvent {
-  id: number
-  taskId: string
-  type: 'workflow_action'
-  workflowAction: WorkflowAction
-  authorId: string | null
-  authorType: 'human' | 'agent' | 'system'
-  authorTaskId: string | null
-  createdAt: number
-  oldStage: WorkflowStage
-  newStage: WorkflowStage
-  content: string
-  /** Web-only projection from explicit Markdown PR/MR links; never persisted. */
-  pullRequestLinks?: PullRequestLink[]
-}
-
-export interface TaskTriggeredEvent {
-  id: number
-  taskId: string
-  type: 'task_triggered'
-  authorId: string | null
-  authorType: 'human' | 'agent' | 'system'
-  authorTaskId: string | null
-  createdAt: number
-}
-
-/**
- * Task 配置类型（从事件投影的快照）
- */
 export interface TaskConfig {
   id: string
   num: number
@@ -176,6 +52,5 @@ export interface TaskConfig {
   lastTriggeredAt: number | null
   recurringAgentIds: string[]
   nextRunAt: number | null
-  /** 固定六阶段 Workflow 的有效阶段。 */
   workflowStage: WorkflowStage
 }

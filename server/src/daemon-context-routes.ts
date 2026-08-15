@@ -3,6 +3,7 @@ import { parse, type Register, repoRow, sql, stringArray, taskRow } from './busi
 import { sessionAuthority } from './daemon-authority.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { listAgentMemoryState } from './services/agent-memory.js'
+import { taskEventRow } from './task-events.js'
 
 const catchUp: RpcHandler = async (ctx, raw) => {
   const p = parse(
@@ -27,16 +28,8 @@ const catchUp: RpcHandler = async (ctx, raw) => {
         .prepare('SELECT * FROM taskEvents WHERE taskId=? AND id>? AND id<=? ORDER BY id LIMIT ?')
         .all(a.task.id, p.afterEventId, watermark, p.limit + 1) as Record<string, unknown>[]
     return {
-      items: rows.slice(0, p.limit).map((r) => ({
-        id: Number(r.id),
-        taskId: String(r.taskId),
-        type: String(r.type),
-        authorId: r.authorId === null ? null : String(r.authorId),
-        authorType: String(r.authorType),
-        authorTaskId: r.authorTaskId === null ? null : String(r.authorTaskId),
-        createdAt: Number(r.createdAt),
-        ...(JSON.parse(String(r.payload)) as Record<string, unknown>),
-      })),
+      items: rows.slice(0, p.limit).map(taskEventRow),
+      agentIds: stringArray(a.task.agentIds),
       readThroughEventId: watermark,
       hasMore: rows.length > p.limit,
     }

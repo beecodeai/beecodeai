@@ -56,11 +56,17 @@ export function taskRoot(taskId: string): string {
   return join(tasksRoot(), taskId)
 }
 
+/** task 的全部 clone workdir 目录。 */
+export function taskWorkdirsDir(taskId: string): string {
+  assertSafeId(taskId, 'taskId')
+  return join(tasksRoot(), taskId, WORKDIRS_DIR)
+}
+
 /** agent 的 clone workdir：{beecodeaiDir}/tasks/{taskId}/workdirs/{agentId} */
 export function taskWorkdir(taskId: string, agentId: string): string {
   assertSafeId(taskId, 'taskId')
   assertSafeId(agentId, 'agentId')
-  return join(tasksRoot(), taskId, WORKDIRS_DIR, agentId)
+  return join(taskWorkdirsDir(taskId), agentId)
 }
 
 /** task 的 session store 目录：{beecodeaiDir}/tasks/{taskId}/sessions */

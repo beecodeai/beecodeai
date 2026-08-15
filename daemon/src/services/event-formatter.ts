@@ -173,45 +173,34 @@ export function formatTaskEvent(
 
   switch (event.type) {
     case 'task_created': {
-      return `<task-created id="${id}" author="${author}" title="${escapeAttr(event.title)}" repo="${escapeAttr(event.repoId)}" time="${escapeAttr(time)}" />`
+      return `<task-created id="${id}" author="${author}" time="${escapeAttr(time)}" />`
     }
 
     case 'agents_updated': {
-      if ('changes' in event) {
-        const attrs: string[] = [`id="${id}"`, `author="${author}"`]
-        const added: string[] = []
-        const paused: string[] = []
-        const resumed: string[] = []
-        const removed: string[] = []
-        for (const change of event.changes) {
-          if (change.action === 'assign_agent') {
-            added.push(change.agentId)
-          } else if (change.action === 'pause_agent') {
-            paused.push(change.agentId)
-          } else if (change.action === 'resume_agent') {
-            resumed.push(change.agentId)
-          } else if (change.action === 'remove_agent') {
-            removed.push(change.agentId)
-          } else {
-            attrs.push(
-              `${change.role}-from="${escapeAttr(change.fromAgentId ?? '')}"`,
-              `${change.role}-to="${escapeAttr(change.toAgentId ?? '')}"`,
-            )
-          }
-        }
-        if (added.length > 0) attrs.push(`added="${formatAgentIds(added, selfAgentId)}"`)
-        if (paused.length > 0) attrs.push(`paused="${formatAgentIds(paused, selfAgentId)}"`)
-        if (resumed.length > 0) attrs.push(`resumed="${formatAgentIds(resumed, selfAgentId)}"`)
-        if (removed.length > 0) attrs.push(`removed="${formatAgentIds(removed, selfAgentId)}"`)
-        attrs.push(`time="${escapeAttr(time)}"`)
-        return `<agents-updated ${attrs.join(' ')} />`
-      }
-      const added = event.added || []
-      const paused = event.paused || []
-      const removed = event.removed || []
       const attrs: string[] = [`id="${id}"`, `author="${author}"`]
+      const added: string[] = []
+      const paused: string[] = []
+      const resumed: string[] = []
+      const removed: string[] = []
+      for (const change of event.changes) {
+        if (change.action === 'assign_agent') {
+          added.push(change.agentId)
+        } else if (change.action === 'pause_agent') {
+          paused.push(change.agentId)
+        } else if (change.action === 'resume_agent') {
+          resumed.push(change.agentId)
+        } else if (change.action === 'remove_agent') {
+          removed.push(change.agentId)
+        } else {
+          attrs.push(
+            `${change.role}-from="${escapeAttr(change.fromAgentId ?? '')}"`,
+            `${change.role}-to="${escapeAttr(change.toAgentId ?? '')}"`,
+          )
+        }
+      }
       if (added.length > 0) attrs.push(`added="${formatAgentIds(added, selfAgentId)}"`)
       if (paused.length > 0) attrs.push(`paused="${formatAgentIds(paused, selfAgentId)}"`)
+      if (resumed.length > 0) attrs.push(`resumed="${formatAgentIds(resumed, selfAgentId)}"`)
       if (removed.length > 0) attrs.push(`removed="${formatAgentIds(removed, selfAgentId)}"`)
       attrs.push(`time="${escapeAttr(time)}"`)
       return `<agents-updated ${attrs.join(' ')} />`
@@ -223,7 +212,9 @@ export function formatTaskEvent(
     case 'task_reopened':
       return `<task-reopened id="${id}" author="${author}" time="${escapeAttr(time)}" privileged="off" />`
 
-    case 'comment': {
+    case 'comment':
+    case 'auto_follow_up':
+    case 'pull_request_merged': {
       const content = event.content || ''
       const pathsNode = buildAttachmentPathsNode(content, attachmentPaths)
       const mentionTargetsNode = buildMentionTargetsNode(content, selfAgentId, isSoleAgent)
@@ -242,28 +233,6 @@ export function formatTaskEvent(
 
     case 'tasks_linked':
       return `<tasks-linked id="${id}" author="${author}" related="${escapeAttr(event.relatedTaskId)}" time="${escapeAttr(time)}" />`
-
-    case 'stage_changed': {
-      // null 表示未设置阶段，格式化时显示为"(无)"
-      const oldStage = event.oldStage ?? '(无)'
-      const newStage = event.newStage ?? '(无)'
-      const authorTaskAttr = formatAuthorTaskAttr(event)
-      const attrs = [
-        `id="${id}"`,
-        `author="${author}"`,
-        `old="${escapeAttr(oldStage)}"`,
-        `new="${escapeAttr(newStage)}"`,
-        `time="${escapeAttr(time)}"`,
-        ...(authorTaskAttr ? [authorTaskAttr] : []),
-      ]
-      if (event.addAgents && event.addAgents.length > 0) {
-        attrs.push(`added="${formatAgentIds(event.addAgents, selfAgentId)}"`)
-      }
-      if (event.content) {
-        return `<stage-changed ${attrs.join(' ')}>${cdata(event.content)}</stage-changed>${buildAttachmentPathsNode(event.content, attachmentPaths)}${buildMentionTargetsNode(event.content, selfAgentId, isSoleAgent)}`
-      }
-      return `<stage-changed ${attrs.join(' ')} />`
-    }
 
     case 'workflow_action': {
       const authorTaskAttr = formatAuthorTaskAttr(event)

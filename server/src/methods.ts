@@ -89,7 +89,7 @@ export const DAEMON_EXECUTION_METHODS = [
   'runtime/runtimeInfo',
   'runtime/usage',
   'session/abandon',
-  'session/cleanup',
+  'task/cleanup',
   'session/close',
   'session/contextUsage',
   'session/ensure',

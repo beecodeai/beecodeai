@@ -54,7 +54,7 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
         eventsAvailable: unavailable('session event catch-up'),
         messages: unavailable('session messages'),
         messagesStream: unavailable('session message stream'),
-        cleanup: unavailable('session cleanup'),
+        taskCleanup: unavailable('task cleanup'),
         interrupt: unavailable('session interrupt'),
         close: unavailable('session close'),
         abandon: unavailable('session abandon'),
@@ -67,7 +67,7 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
   router.register(Methods.session.eventsAvailable, session.eventsAvailable)
   router.register(Methods.session.messages, session.messages)
   router.register(Methods.session.messagesStream, session.messagesStream)
-  router.register(Methods.session.cleanup, session.cleanup)
+  router.register(Methods.task.cleanup, session.taskCleanup)
   router.register(Methods.session.interrupt, session.interrupt)
   router.register(Methods.session.close, session.close)
   router.register(Methods.session.abandon, session.abandon)
