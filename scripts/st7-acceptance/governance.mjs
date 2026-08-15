@@ -109,7 +109,13 @@ async function clickAgentAction(page, label) {
     (response) =>
       response.url().endsWith('/api/task/updateAgents') && response.request().method() === 'POST',
   )
-  await page.getByRole('button', { name: label }).click()
+  const action = page.getByRole('button', { name: label })
+  if ((await action.getAttribute('aria-pressed')) === 'true') {
+    await page.reload()
+    await page.locator('button').filter({ hasText: /^智能体$/ }).waitFor()
+    return
+  }
+  await action.click()
   const response = await responsePromise
   assert.equal(response.status(), 200)
   await page.reload()
