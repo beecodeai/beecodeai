@@ -538,7 +538,7 @@ function rpcContractFor(id, args, identity, envRootForContract) {
       const limit = cliOption(args, '--limit')
       if (beforeSeq !== undefined) body.beforeSeq = Number.parseInt(beforeSeq, 10)
       if (limit !== undefined) body.limit = Number.parseInt(limit, 10)
-      return { endpoint: 'daemon', path: '/api/daemon/session/messages', sessionContext: false, body, responseShape: { messages: '$array', snapshotSeq: '$integer', hasMore: '$boolean' } }
+      return { endpoint: 'daemon', path: '/api/daemon/session/messages', sessionContext: false, body, responseShape: { events: '$array', nextCursor: '$integer', hasMore: '$boolean' } }
     }
     case 'cli:session.ts:session-interrupt':
     case 'cli:session.ts:session-git-status':

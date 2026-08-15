@@ -159,14 +159,12 @@ export async function runGovernanceScenario(env, { acceptedEnvironment } = {}) {
     const sessions = (await env.rpc('session/list', { taskId: task.id, agentId: reviewerId })).body.items
     assert.equal(sessions.filter((session) => session.desiredState === 'active').length, 0)
   })
-  await runAgentCli(
-    env,
-    reviewerContext,
-    ['comment', 'create', '--task-id', task.id, '--content', 'paused reviewer denied', '--workflow-action', 'propose'],
-    'SessionNotFound',
-  )
+  const pausedComment = await runAgentCli(env, reviewerContext, [
+    'comment', 'create', '--task-id', task.id, '--content', 'paused reviewer old context remains valid',
+  ])
+  assert.equal(pausedComment.payload.taskId, task.id)
   await clickAgentAction(env.page, `恢复 ${reviewerId}`)
-  const resumedReviewerSession = await activeSession(env, task.id, reviewerId, reviewerSession.id)
+  const resumedReviewerSession = await activeSession(env, task.id, reviewerId)
   const resumedReviewerContext = env.encodeSessionContext({
     sessionId: resumedReviewerSession.id,
     agentId: reviewerId,

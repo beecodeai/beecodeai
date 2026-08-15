@@ -104,7 +104,7 @@ describe('session CLI 参数映射', () => {
     await runSessionCommand(['list', '--status', 'turn-running'])
     expect(serverApiCall).toHaveBeenCalledWith('session/list', {
       taskId: 'task-ctx',
-      status: 'turn-running',
+      lastStatus: 'turn_running',
     })
   })
 
@@ -113,7 +113,7 @@ describe('session CLI 参数映射', () => {
     expect(serverApiCall).toHaveBeenCalledWith('session/list', {
       taskId: 't1',
       agentId: 'a1',
-      status: 'idle',
+      lastStatus: 'idle',
     })
   })
 
