@@ -99,7 +99,7 @@ async function openTask(env, taskId, title) {
 }
 
 async function openAgentSheet(page) {
-  await page.getByRole('button', { name: '智能体' }).click()
+  await page.locator('button').filter({ hasText: /^智能体$/ }).click()
   await page.getByRole('heading', { name: '@智能体' }).waitFor()
 }
 
