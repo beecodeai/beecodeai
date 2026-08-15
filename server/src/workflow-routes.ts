@@ -85,7 +85,9 @@ export function applyWorkflow(
           ? a.id === t.reviewerAgentId
           : false
   if (!ok) throw new RpcError('PermissionDenied', 'Workflow permission denied')
-  db.prepare('UPDATE tasks SET workflowStage=? WHERE id=?').run(rule.to, taskId)
+  if (rule.to === 'done')
+    db.prepare('UPDATE tasks SET workflowStage=?,privilegedMode=0 WHERE id=?').run(rule.to, taskId)
+  else db.prepare('UPDATE tasks SET workflowStage=? WHERE id=?').run(rule.to, taskId)
   const eventId = append(db, {
     taskId,
     type: 'workflow_action',

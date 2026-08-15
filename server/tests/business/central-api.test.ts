@@ -606,6 +606,22 @@ describe('center secrets, workflow, context, and attachments', () => {
       ).response.status,
     ).toBe(200)
     expect((await rpc('task/get', { id: task.id })).body.privilegedMode).toBe(false)
+    db.sqlite
+      .prepare("UPDATE tasks SET workflowStage='acceptance',privilegedMode=1 WHERE id=?")
+      .run(task.id)
+    expect(
+      (
+        await rpc('comment/create', {
+          taskId: task.id,
+          content: '',
+          attachmentRefs: [],
+          workflowAction: 'accept',
+        })
+      ).response.status,
+    ).toBe(200)
+    expect(await rpc('task/get', { id: task.id })).toMatchObject({
+      body: { workflowStage: 'done', privilegedMode: false },
+    })
     expect(
       db.sqlite
         .prepare('SELECT desiredState FROM sessions WHERE id=?')
