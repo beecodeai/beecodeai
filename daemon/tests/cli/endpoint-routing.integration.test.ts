@@ -10,6 +10,14 @@ const BIN = resolve(import.meta.dirname, '../../bin/beecodeai')
 
 type RequestRecord = { method: string; path: string; body: unknown }
 
+const STRICT_ATTACHMENT = {
+  id: 'attachment-route-test',
+  attachmentRef: 'attachment://20260815/strict-fake.txt',
+  filename: 'note.txt',
+  mediaType: 'text/plain',
+  sizeBytes: 19,
+}
+
 type StrictEndpoint = {
   url: string
   requests: RequestRecord[]
@@ -121,7 +129,7 @@ async function startStrictAttachmentEndpoint(options: {
       return
     }
     response.writeHead(200, { 'Content-Type': 'application/json' })
-    response.end(JSON.stringify({ path: '20260813/strict-fake.txt' }))
+    response.end(JSON.stringify(STRICT_ATTACHMENT))
   })
   await new Promise<void>((resolveListen) => server.listen(0, '127.0.0.1', resolveListen))
   const address = server.address()
@@ -1044,6 +1052,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     const result = await runCli(server.url, daemon.url, ['attachment', 'upload', '--file', file])
 
     expect(result.status).toBe(0)
+    expect(JSON.parse(result.stdout)).toEqual(STRICT_ATTACHMENT)
     expect(server.requests).toHaveLength(1)
     expect(daemon.requests).toEqual([])
   })

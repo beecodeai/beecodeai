@@ -313,9 +313,12 @@ describe('buildSystemPrompt', () => {
       expect(result).not.toContain('--content "已完成"')
     })
 
-    it('包含上传命令', () => {
+    it('只公开 Attachment 上传命令和 canonical attachmentRef', () => {
       const result = buildSystemPrompt(baseContext)
-      expect(result).toContain('beecodeai upload')
+      expect(result).toContain('beecodeai attachment upload --file <path> --json')
+      expect(result).not.toContain('beecodeai upload --file')
+      expect(result).toContain('attachmentRef')
+      expect(result).not.toContain('{ "path": "yyyymmdd/uuid.ext" }')
     })
   })
 

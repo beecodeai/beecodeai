@@ -218,7 +218,7 @@ ${subdirLine}`
 ### 其他工具
 
 - \`beecodeai repo create|list|get|update\` — 项目管理
-- \`beecodeai upload --file <path> --json\` — 上传文件
+- \`beecodeai attachment upload --file <path> --json\` — 上传文件
 - \`beecodeai agent list|get|create|update|self-test\` — Agent 管理
 - \`beecodeai credential list|get|create|update\` — Credential 管理
 - \`beecodeai model-provider list|get|create|update\` — 模型供应商管理
@@ -267,7 +267,7 @@ beecodeai comment create --task-id X --content '代码: \`npm run dev\`'
 
 ### 文件上传和引用
 
-- \`beecodeai upload --file <path> --json\` — 上传文件（支持图片、文档、代码等任意类型），返回 \`{ "path": "yyyymmdd/uuid.ext" }\`
+- \`beecodeai attachment upload --file <path> --json\` — 上传文件（支持图片、文档、代码等任意类型），返回结果包含 \`{ "attachmentRef": "attachment://yyyymmdd/uuid.ext" }\`
 - 在评论中引用图片：\`![](attachment://yyyymmdd/uuid.ext)\`
 - 在评论中引用文件：\`[文件名](attachment://yyyymmdd/uuid.ext)\`
 
@@ -275,8 +275,8 @@ beecodeai comment create --task-id X --content '代码: \`npm run dev\`'
 
 \`\`\`bash
 # 1. 上传文件
-beecodeai upload --file result.json --json
-# 输出: { "path": "20260614/0197e1a2-b3c4-7568-9abc-def012345678.json" }
+beecodeai attachment upload --file result.json --json
+# 输出包含: { "attachmentRef": "attachment://20260614/0197e1a2-b3c4-7568-9abc-def012345678.json" }
 
 # 2. 在评论中引用文件（使用 heredoc）
 beecodeai comment create --task-id <task-id> --content "$(cat <<'MDEOF'
