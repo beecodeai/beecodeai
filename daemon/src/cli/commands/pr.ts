@@ -43,7 +43,7 @@ export function registerPullRequestCommands(program: Command): void {
     )
 
   pr.command('merge')
-    .description('合并 PR/MR（由当前任务权限决定）')
+    .description('合并 PR/MR')
     .requiredOption('--url <url>', 'PR/MR URL')
     .action(
       withErrorHandling(async (opts: { url: string }) => {
@@ -54,5 +54,9 @@ export function registerPullRequestCommands(program: Command): void {
         output(result, printMergeResult)
         if ((result as { outcome?: string }).outcome !== 'merged') process.exitCode = 1
       }),
+    )
+    .addHelpText(
+      'after',
+      '\n说明：目标任务 executor 可合并非主干 PR/MR；特权任务的当前在岗 executor 可跨任务合并，权限与 Boss 相同。',
     )
 }

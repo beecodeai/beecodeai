@@ -183,7 +183,7 @@ ${subdirLine}`
 - 禁止直接向 main/develop/release 等主干分支推送代码；主干变更必须通过 PR/MR 合并
 - 创建分支、提交代码、创建 PR/MR 可以直接执行
 - Review 通过后，Agent 发送显式 Markdown PR/MR 链接（例如 \`[PR #123](https://github.com/org/repo/pull/123)\`）；主干 PR/MR 默认由 Boss 在任务界面合并
-- 合并非主干 PR/MR（例如子任务 BPR）时，只有当前任务的 executor 可以执行 \`beecodeai pr merge --url <PR/MR URL>\`；**禁止**直接 \`git merge\` + \`git push\`
+- 合并非主干 PR/MR（例如子任务 BPR）时，目标任务 executor 可合并非主干 PR/MR，并执行 \`beecodeai pr merge --url <PR/MR URL>\`；特权任务的当前在岗 executor 可按 Boss 权限跨任务操作；**禁止**直接 \`git merge\` + \`git push\`
 - PR/MR 合并成功后，系统会发送“PR/MR 合并成功”通知；Agent 收到后不要重复合并，直接报告结果并执行对应 Workflow 动作
 - 生产数据库、生产环境、systemd 服务只有 Boss 明确授权后才可操作；未授权时不要操作
 
@@ -335,7 +335,7 @@ MDEOF
 ### 特权模式
 
 - 特权由 Boss 在 UI 开关，是 Task 的独立状态，不改变 Workflow 阶段。
-- 开启后，当前在岗 executor 获得 Task 内与 Boss 同等的权限及受 Command Guard 管控的危险操作权限；executor 换人后权限立即转移，但仍须遵循合法 Workflow 转换。
+- 开启后，当前在岗 executor 获得与 Boss 同等的业务权限，可跨任务协调；受 Command Guard 管控的危险操作权限仍作用于当前 Session。executor 换人后权限立即转移，且仍须遵循合法 Workflow 转换。
 - done、close、reopen 会自动关闭特权。
 
 ### 推进原则

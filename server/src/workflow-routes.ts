@@ -11,7 +11,11 @@ import {
 } from './business-shared.js'
 import { recurringCursor } from './recurrence.js'
 import { closeTaskAndChainRecurring, triggerRecurringTask } from './recurring-task.js'
-import { resolveRequestAuthor } from './request-author-context.js'
+import {
+  isActiveTaskRole,
+  isPrivilegedExecutor,
+  resolveRequestAuthor,
+} from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { planSessionTarget } from './session-planner.js'
 import { type Author, recordTaskEvent } from './task-events.js'
@@ -51,8 +55,9 @@ export function applyWorkflow(
   taskSnapshot?: Record<string, unknown>,
 ) {
   const t = taskSnapshot ?? (get(db, 'tasks', taskId) as Record<string, unknown>)
+  const bossEquivalent = a.type === 'human' || isPrivilegedExecutor(db, a)
   if (action === 'enter-privileged' || action === 'exit-privileged') {
-    if (a.type !== 'human') throw new RpcError('PermissionDenied', 'Workflow permission denied')
+    if (!bossEquivalent) throw new RpcError('PermissionDenied', 'Workflow permission denied')
     const entering = action === 'enter-privileged'
     if (
       t.status !== 'open' ||
@@ -79,13 +84,12 @@ export function applyWorkflow(
     throw new RpcError('InvalidWorkflowTransition', message)
   }
   const ok =
-    a.type === 'human'
-      ? ['human', 'human-or-reviewer'].includes(rule.actor)
-      : rule.actor === 'executor'
-        ? a.id === t.executorAgentId
-        : rule.actor === 'reviewer' || rule.actor === 'human-or-reviewer'
-          ? a.id === t.reviewerAgentId
-          : false
+    (bossEquivalent && ['human', 'human-or-reviewer'].includes(rule.actor)) ||
+    (rule.actor === 'executor'
+      ? isActiveTaskRole(db, a, taskId, 'executor')
+      : rule.actor === 'reviewer' || rule.actor === 'human-or-reviewer'
+        ? isActiveTaskRole(db, a, taskId, 'reviewer')
+        : false)
   if (!ok) throw new RpcError('PermissionDenied', 'Workflow permission denied')
   return recordTaskEvent(db, {
     taskId,

@@ -1,3 +1,4 @@
+import type Database from 'better-sqlite3'
 import { z } from 'zod'
 import { getRow, objectNotFound } from './business-shared.js'
 import { RpcError, type RpcHandler } from './rpc.js'
@@ -39,4 +40,31 @@ export function resolveRequestAuthor(ctx: Parameters<RpcHandler>[0]): Author {
   const task = getRow(db, 'tasks', taskId)
   if (!task) objectNotFound('task', taskId)
   return { type: 'agent', id: agentId, taskId }
+}
+
+export function isPrivilegedExecutor(db: Database.Database, author: Author): boolean {
+  if (author.type !== 'agent' || author.taskId === null) return false
+  const task = getRow(db, 'tasks', author.taskId)
+  if (!task) return false
+  const activeAgentIds = JSON.parse(String(task.agentIds)) as string[]
+  return (
+    task.status === 'open' &&
+    Boolean(task.privilegedMode) &&
+    task.executorAgentId === author.id &&
+    activeAgentIds.includes(author.id)
+  )
+}
+
+export function isActiveTaskRole(
+  db: Database.Database,
+  author: Author,
+  taskId: string,
+  role: 'executor' | 'reviewer',
+): boolean {
+  if (author.type !== 'agent' || author.taskId !== taskId) return false
+  const task = getRow(db, 'tasks', taskId)
+  if (task?.status !== 'open') return false
+  const activeAgentIds = JSON.parse(String(task.agentIds)) as string[]
+  const roleAgentId = role === 'executor' ? task.executorAgentId : task.reviewerAgentId
+  return roleAgentId === author.id && activeAgentIds.includes(author.id)
 }
