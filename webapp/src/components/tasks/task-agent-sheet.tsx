@@ -19,7 +19,6 @@ interface TaskAgentSheetProps {
   onClose: () => void
   onAfterClose?: () => void
   onMention: (agentId: string) => void
-  onAdd?: (agentId: string) => Promise<void> | void
   onAssignRole: (agentId: string, role: TaskRole) => Promise<void> | void
   onPause: (agentId: string) => Promise<void> | void
   onResume: (agentId: string) => Promise<void> | void
@@ -41,7 +40,6 @@ function taskAgentSheetPropsEqual(previous: TaskAgentSheetProps, next: TaskAgent
     previous.onClose === next.onClose &&
     previous.onAfterClose === next.onAfterClose &&
     previous.onMention === next.onMention &&
-    previous.onAdd === next.onAdd &&
     previous.onAssignRole === next.onAssignRole &&
     previous.onPause === next.onPause &&
     previous.onResume === next.onResume
@@ -55,7 +53,6 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
   onClose,
   onAfterClose,
   onMention,
-  onAdd,
   onAssignRole,
   onPause,
   onResume,
@@ -141,22 +138,6 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
                     </p>
                   )}
                 </button>
-                {!isMember && onAdd && (
-                  <button
-                    type="button"
-                    aria-label={`添加 ${agent.id}`}
-                    aria-disabled={pendingActions.status !== null}
-                    onClick={() => void run('status', `add:${agent.id}`, () => onAdd(agent.id))}
-                    className="min-w-11 min-h-11 px-1 text-[12px] font-medium text-slate-500 inline-flex flex-col items-center justify-center"
-                  >
-                    {pendingActions.status === `add:${agent.id}` ? (
-                      <Loader2 size={16} className="animate-spin" />
-                    ) : (
-                      <Play size={16} />
-                    )}
-                    添加
-                  </button>
-                )}
                 {isMember && (
                   <>
                     <button
