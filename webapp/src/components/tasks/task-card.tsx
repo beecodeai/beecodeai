@@ -42,7 +42,11 @@ export function TaskCard({ task, isUnread, commentPreview, onClick }: TaskCardPr
               desiredState: session.desiredState,
               lastStatus: session.lastStatus,
               lastStatusAt: session.lastStatusAt,
-              reachability: getKnownComputerReachability(session.computerId, computers),
+              reachability: getKnownComputerReachability(
+                session.computerId,
+                computers,
+                session.desiredReason,
+              ),
             })
           : null
         return { id: agentId, presentation }

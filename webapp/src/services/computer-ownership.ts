@@ -1,4 +1,5 @@
 import type { Computer } from '@/lib/schemas/computers-rest'
+import type { SessionDesiredReason } from '@/lib/schemas/sessions'
 import type { ComputerReachability } from '@/services/session-lifecycle'
 
 export interface ComputerOwnedAgent {
@@ -46,7 +47,9 @@ export function groupAgentsByComputer<T extends ComputerOwnedAgent>(
 export function getKnownComputerReachability(
   computerId: string,
   computers: Computer[],
+  desiredReason?: SessionDesiredReason,
 ): ComputerReachability {
+  if (desiredReason === 'computer_deleted') return 'deleted'
   const computer = computers.find((item) => item.id === computerId)
   return computer?.deletedAt != null ? 'deleted' : 'unknown'
 }

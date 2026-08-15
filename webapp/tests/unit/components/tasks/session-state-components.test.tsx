@@ -77,6 +77,30 @@ describe('Session state components', () => {
     expect(screen.queryByText(/目标：/)).not.toBeInTheDocument()
   })
 
+  it('marks a Session ended by Computer deletion even when deleted Computers are absent from list', () => {
+    useSessionStore.setState({
+      sessions: {
+        'task-1': [
+          {
+            ...session,
+            desiredState: 'ended',
+            desiredReason: 'computer_deleted',
+            lastStatus: 'turn_running',
+          },
+        ],
+      },
+    })
+    useComputerStore.setState({ computers: [] })
+
+    const { container } = render(
+      <TaskCard task={task} isUnread={false} commentPreview={null} onClick={vi.fn()} />,
+    )
+    const badge = container.querySelector('[data-state="closing"]')
+    expect(badge).toHaveTextContent('已删除')
+    expect(badge).toHaveAttribute('data-reachability', 'deleted')
+    expect(badge).toHaveAttribute('data-live', 'false')
+  })
+
   it('keeps SessionDetailHeader compact and places exact state outside the title', () => {
     const { container } = render(
       <MemoryRouter>

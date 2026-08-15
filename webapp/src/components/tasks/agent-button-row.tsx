@@ -31,7 +31,11 @@ export const AgentButtonRow = memo(function AgentButtonRow({
             desiredState: session.desiredState,
             lastStatus: session.lastStatus,
             lastStatusAt: session.lastStatusAt,
-            reachability: getKnownComputerReachability(session.computerId, computers),
+            reachability: getKnownComputerReachability(
+              session.computerId,
+              computers,
+              session.desiredReason,
+            ),
           })
           return (
             <button
