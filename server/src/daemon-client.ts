@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { sessionStatusResponse } from './transient-schemas.js'
 export type DaemonClientErrorCode =
   | 'DaemonTimeout'
   | 'ComputerOffline'
@@ -78,20 +79,11 @@ export class DaemonClient {
     return this.call(e, 'session/close', { sessionId: s }, objectResponse, r, signal)
   }
   status(e: string, sessionIds: string[] | undefined, r: string, signal?: AbortSignal) {
-    const status = z
-      .object({
-        sessionId: z.string(),
-        runtimePresent: z.boolean(),
-        lastStatus: z.enum(['not_running', 'preparing', 'idle', 'turn_running', 'ended', 'failed']),
-        endedAt: z.number().optional(),
-        endedReason: z.string().optional(),
-      })
-      .strict()
     return this.call(
       e,
       'session/status',
       sessionIds ? { sessionIds: sessionIds } : {},
-      z.object({ sessions: z.array(status) }).strict(),
+      sessionStatusResponse,
       r,
       signal,
     )

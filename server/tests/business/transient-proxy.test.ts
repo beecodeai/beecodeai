@@ -33,6 +33,19 @@ beforeEach(async () => {
           emptyMessage: '',
         },
       }
+    if (path === '/api/daemon/session/status')
+      return {
+        body: {
+          sessions: [
+            {
+              sessionId: 's1',
+              runtimePresent: true,
+              lastStatus: 'idle',
+              workdir: '/srv/exact runtime cwd',
+            },
+          ],
+        },
+      }
     if (path === '/api/daemon/session/interrupt') return { body: { interrupted: true } }
     if (path === '/api/daemon/session/gitStatus') return { body: { status: 'not_git' } }
     if (path === '/api/daemon/session/contextUsage')
@@ -125,6 +138,7 @@ it('validates canonical relations then routes transient calls with exact bodies 
       '/api/daemon/runtime/models',
       { runtimeType: 'claude' },
     ],
+    ['session/status', { sessionId: 's1' }, '/api/daemon/session/status', { sessionIds: ['s1'] }],
     [
       'session/interrupt',
       { sessionId: 's1' },
@@ -170,6 +184,77 @@ it('strips unknown session input while rejecting missing relations and offline c
       body: { sessionId: 's1' },
     }),
   ])
+})
+
+it('returns exact active Session status and rejects caller-selected Computer routing', async () => {
+  const active = await rpc('session/status', { sessionId: 's1' })
+  expect(active.response.status).toBe(200)
+  expect(active.body).toEqual({
+    sessionId: 's1',
+    runtimePresent: true,
+    lastStatus: 'idle',
+    workdir: '/srv/exact runtime cwd',
+  })
+  expect(calls.at(-1)).toMatchObject({
+    path: '/api/daemon/session/status',
+    body: { sessionIds: ['s1'] },
+  })
+
+  calls.length = 0
+  const forged = await rpc('session/status', { sessionId: 's1', computerId: 'c2' })
+  expect(forged.response.status).toBe(400)
+  expect(forged.body.code).toBe('InvalidParams')
+  expect(calls).toEqual([])
+})
+
+it('returns inactive status without workdir and exposes central routing failures', async () => {
+  daemonHandler = () => ({
+    body: { sessions: [{ sessionId: 's1', runtimePresent: false, lastStatus: 'ended' }] },
+  })
+  expect((await rpc('session/status', { sessionId: 's1' })).body).toEqual({
+    sessionId: 's1',
+    runtimePresent: false,
+    lastStatus: 'ended',
+  })
+
+  calls.length = 0
+  expect((await rpc('session/status', { sessionId: 'missing' })).body.code).toBe('SessionNotFound')
+  db.sqlite.prepare("UPDATE computers SET daemonEndpoint=NULL WHERE id='c1'").run()
+  expect((await rpc('session/status', { sessionId: 's1' })).body.code).toBe('ComputerOffline')
+  db.sqlite.prepare("UPDATE computers SET deletedAt=10 WHERE id='c1'").run()
+  expect((await rpc('session/status', { sessionId: 's1' })).body.code).toBe('ComputerDeleted')
+  expect(calls).toEqual([])
+})
+
+it('maps a Session status Daemon timeout without retrying', async () => {
+  daemonHandler = () => {
+    const until = Date.now() + 600
+    while (Date.now() < until) {}
+    return {
+      body: { sessions: [{ sessionId: 's1', runtimePresent: false, lastStatus: 'ended' }] },
+    }
+  }
+  const result = await rpc('session/status', { sessionId: 's1' })
+  expect(result.response.status).toBe(504)
+  expect(result.body.code).toBe('OutcomeUnknown')
+  expect(calls).toHaveLength(1)
+})
+
+it('rejects Session status responses that do not identify one valid target runtime', async () => {
+  for (const body of [
+    { sessions: [] },
+    {
+      sessions: [
+        { sessionId: 'other', runtimePresent: true, lastStatus: 'idle', workdir: '/wrong' },
+      ],
+    },
+    { sessions: [{ sessionId: 's1', runtimePresent: true, lastStatus: 'idle' }] },
+  ]) {
+    daemonHandler = () => ({ body })
+    const result = await rpc('session/status', { sessionId: 's1' })
+    expect(result.response.status).toBe(502)
+    expect(result.body.code).toBe('InvalidDaemonResponse')
+  }
 })
 
 it('maps malformed daemon success to 502 and timeout to OutcomeUnknown without retry', async () => {

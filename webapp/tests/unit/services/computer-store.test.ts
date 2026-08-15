@@ -102,6 +102,22 @@ describe('Computer store', () => {
     expect(api.status).not.toHaveBeenCalled()
   })
 
+  it('preserves the canonical error code for Session resource projection', async () => {
+    api.resource.mockRejectedValue(
+      Object.assign(new Error('Computer is deleted'), { code: 'ComputerDeleted' }),
+    )
+    api.status.mockRejectedValue(
+      Object.assign(new Error('Computer is deleted'), { code: 'ComputerDeleted' }),
+    )
+
+    await useComputerStore.getState().refreshComputerHealth('computer-1')
+
+    expect(useComputerStore.getState().healthByComputerId['computer-1']).toMatchObject({
+      errorCode: 'ComputerDeleted',
+      error: 'Computer is deleted',
+    })
+  })
+
   it('preserves the last successful snapshot when the Computer becomes offline', async () => {
     api.resource
       .mockResolvedValueOnce(resource)

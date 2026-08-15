@@ -90,7 +90,14 @@ describe('server startup inventory', () => {
         } else
           res.end(
             JSON.stringify({
-              sessions: [{ sessionId: 's', runtimePresent: true, lastStatus: 'idle' }],
+              sessions: [
+                {
+                  sessionId: 's',
+                  runtimePresent: true,
+                  lastStatus: 'idle',
+                  workdir: '/runtime/s',
+                },
+              ],
             }),
           )
         return

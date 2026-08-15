@@ -21,6 +21,7 @@ export type PublicSessionStatus =
   | 'failed'
 
 export interface PreparedRuntime {
+  workdir: string
   close(reason: string): Promise<void>
   interrupt?(): Promise<void>
   getContextUsage?(): Promise<RuntimeContextUsageResult>
@@ -628,13 +629,21 @@ export class SessionManager {
   }
 
   status(sessionIds: string[]): {
-    sessions: Array<{
-      sessionId: string
-      runtimePresent: boolean
-      lastStatus: PublicSessionStatus
-      endedAt?: number
-      endedReason?: string
-    }>
+    sessions: Array<
+      | {
+          sessionId: string
+          runtimePresent: true
+          lastStatus: 'idle' | 'turn_running'
+          workdir: string
+        }
+      | {
+          sessionId: string
+          runtimePresent: false
+          lastStatus: 'not_running' | 'preparing' | 'ended' | 'failed'
+          endedAt?: number
+          endedReason?: string
+        }
+    >
   } {
     return {
       sessions: sessionIds.map((sessionId) => {
@@ -658,6 +667,7 @@ export class SessionManager {
             sessionId: sessionId,
             runtimePresent: true,
             lastStatus: entry.runtime.status(),
+            workdir: entry.runtime.workdir,
           }
         return {
           sessionId: sessionId,

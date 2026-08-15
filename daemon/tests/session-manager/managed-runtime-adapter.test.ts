@@ -63,6 +63,7 @@ describe('openManagedRuntime', () => {
     expect(worker.activate.mock.invocationCallOrder[0]).toBeLessThan(
       reg.openWorkerSession.mock.invocationCallOrder[0]!,
     )
+    expect(runtime.workdir).toBe('/tmp/workdir')
     await runtime.close('stop')
     expect(reg.close).toHaveBeenCalledWith('s1', { closeCause: 'stop' })
   })

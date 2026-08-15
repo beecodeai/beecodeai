@@ -247,6 +247,7 @@ it('serializes statusChanged pulls and leaves projection unchanged on malformed 
                   sessionId: 's',
                   runtimePresent: true,
                   lastStatus: 'turn_running',
+                  workdir: '/runtime/s',
                 },
               ],
             })

@@ -20,6 +20,7 @@ import {
   resourceResponse,
   runtimeInfoResponse,
   runtimeListModelsResponse,
+  sessionStatusResponse,
   usageResponse,
 } from './transient-schemas.js'
 
@@ -110,6 +111,20 @@ const computerRuntimeInfo: RpcHandler = async (ctx, raw) => {
     runtimeInfoResponse,
   )
 }
+const sessionStatus: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ sessionId: z.string().min(1) }).strict(), raw)
+  const result = await call(
+    ctx,
+    sessionTarget(ctx, p.sessionId),
+    'session/status',
+    { sessionIds: [p.sessionId] },
+    sessionStatusResponse,
+  )
+  if (result.sessions.length !== 1 || result.sessions[0]?.sessionId !== p.sessionId)
+    throw new RpcError('InvalidDaemonResponse', 'Daemon returned an invalid Session status')
+  return result.sessions[0]
+}
+
 function sessionRoute(action: string, schema: z.ZodType): RpcHandler {
   return async (ctx, raw) => {
     const p = parse(z.object({ sessionId: z.string().min(1) }), raw)
@@ -159,6 +174,7 @@ export function registerTransientRoutes(register: Register) {
     'computer/status': computerStatus,
     'computer/resource': computerResource,
     'computer/runtimeInfo': computerRuntimeInfo,
+    'session/status': sessionStatus,
     'session/interrupt': sessionRoute('session/interrupt', interruptResponse),
     'session/gitStatus': sessionRoute('session/gitStatus', gitStatusResponse),
     'session/contextUsage': sessionRoute('session/contextUsage', contextUsageResponse),

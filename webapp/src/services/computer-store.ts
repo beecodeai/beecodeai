@@ -9,6 +9,7 @@ export interface ComputerHealthEntry {
   reachability: 'unknown' | 'loading' | 'online' | 'offline' | 'error'
   resource: ComputerResource | null
   health: HealthStatus | null
+  errorCode: string | null
   error: string | null
   fetchedAt: number | null
   loading: boolean
@@ -173,6 +174,7 @@ export const useComputerStore = create<ComputerState>()((set) => ({
               reachability: 'unknown',
               resource: null,
               health: null,
+              errorCode: null,
               error: null,
               fetchedAt: null,
             }),
@@ -190,6 +192,7 @@ export const useComputerStore = create<ComputerState>()((set) => ({
             ...state.healthByComputerId,
             [computerId]: {
               ...state.healthByComputerId[computerId],
+              errorCode: null,
               error: '未连接 Server',
               loading: false,
             },
@@ -212,6 +215,7 @@ export const useComputerStore = create<ComputerState>()((set) => ({
               reachability: 'online',
               resource,
               health: deriveHealth(resource),
+              errorCode: null,
               error: null,
               fetchedAt: Date.now(),
               loading: false,
@@ -247,9 +251,11 @@ export const useComputerStore = create<ComputerState>()((set) => ({
               ...(state.healthByComputerId[computerId] ?? {
                 resource: null,
                 health: null,
+                errorCode: null,
                 fetchedAt: null,
               }),
               reachability,
+              errorCode: isSdkError(resourceError) ? resourceError.code : null,
               error: message,
               loading: false,
             },
