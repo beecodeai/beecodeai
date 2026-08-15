@@ -19,10 +19,10 @@ interface TextAttachmentPreviewContentProps {
 
 type PreviewMode = 'reading' | 'raw'
 
-function getAttachmentDownloadUrl(attachmentSrc: string, filename: string): string {
+function getAttachmentDownloadUrl(attachmentSrc: string, _filename: string): string {
   const client = getClient()
   if (!client) throw new Error('未初始化，请先连接 Server')
-  return client.attachment.downloadUrl(attachmentSrc, filename)
+  return client.attachment.downloadUrl(attachmentSrc)
 }
 
 function formatSize(bytes: number): string {

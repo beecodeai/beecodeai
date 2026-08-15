@@ -1,9 +1,21 @@
+import { spawn as nodeSpawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdirSync } from 'node:fs'
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { PassThrough } from 'node:stream'
 import { describe, expect, it, vi } from 'vitest'
 import { createHeavyOperations } from '../../src/services/heavy-operations'
+
+function createTestHeavyOperations(options: Parameters<typeof createHeavyOperations>[0]) {
+  return createHeavyOperations({
+    waitLauncherReady: async (child, cgroupPath) => {
+      await writeFile(join(cgroupPath, 'cgroup.procs'), String(child.pid))
+    },
+    ...options,
+  })
+}
 
 async function prepareHeavyRoot(path: string): Promise<void> {
   await mkdir(path, { recursive: true })
@@ -18,31 +30,166 @@ async function prepareHeavyRoot(path: string): Promise<void> {
 }
 
 describe('Daemon heavy owner operations', () => {
-  it('claims a cgroup, starts a detached process, and assigns only the child pid', async () => {
+  it('places the launcher in the cgroup before it execs the user command', async () => {
     const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-'))
     await prepareHeavyRoot(heavyRoot)
-    const child = Object.assign(new EventEmitter(), { pid: 4321, unref: vi.fn() })
+    const ready = new PassThrough()
+    const child = Object.assign(new EventEmitter(), {
+      pid: process.pid,
+      stdio: [null, null, null, ready],
+      unref: vi.fn(),
+    })
     const spawn = vi.fn(() => {
-      queueMicrotask(() => child.emit('spawn'))
+      queueMicrotask(() => {
+        child.emit('spawn')
+        ready.end('BEECODEAI_HEAVY_READY\n')
+      })
       return child as never
     })
     const operations = createHeavyOperations({ heavyRoot: () => heavyRoot, spawn })
 
     await expect(operations.start('build', ['node', '-e', 'work()'])).resolves.toEqual({
       name: 'build',
-      pid: 4321,
+      pid: process.pid,
       status: 'started',
     })
-    expect(spawn).toHaveBeenCalledWith('node', ['-e', 'work()'], {
-      detached: true,
-      env: process.env,
-      stdio: 'ignore',
-    })
-    expect(await readFile(join(heavyRoot, 'build', 'cgroup.procs'), 'utf8')).toBe('4321')
-    expect(await readFile(join(heavyRoot, 'build', 'cgroup.procs'), 'utf8')).not.toBe(
-      String(process.pid),
+    expect(spawn).toHaveBeenCalledWith(
+      '/bin/bash',
+      [
+        '-c',
+        'if ! printf "%s" "$$" > "$1"; then exit 70; fi; if ! printf "BEECODEAI_HEAVY_READY\\n" >&3; then exit 71; fi; exec 3>&-; shift; exec "$@"',
+        'beecodeai-heavy-launch',
+        join(heavyRoot, 'build', 'cgroup.procs'),
+        'node',
+        '-e',
+        'work()',
+      ],
+      {
+        detached: true,
+        env: process.env,
+        stdio: ['ignore', 'ignore', 'ignore', 'pipe'],
+      },
     )
     expect(child.unref).toHaveBeenCalledTimes(1)
+    expect(ready.readableEnded).toBe(true)
+    expect(ready.listenerCount('data')).toBe(0)
+    expect(ready.listenerCount('end')).toBe(0)
+    expect(ready.listenerCount('error')).toBe(0)
+  })
+
+  it.each([
+    '',
+    'UNEXPECTED\n',
+  ])('fails closed when launcher readiness is %j', async (readinessValue) => {
+    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-readiness-'))
+    await prepareHeavyRoot(heavyRoot)
+    const ready = new PassThrough()
+    const child = Object.assign(new EventEmitter(), {
+      pid: 4321,
+      stdio: [null, null, null, ready],
+      kill: vi.fn(() => {
+        queueMicrotask(() => child.emit('exit', null, 'SIGTERM'))
+        return true
+      }),
+      unref: vi.fn(),
+    })
+    const removeWorkloadDir = vi.fn(async (path) => rm(path, { recursive: true }))
+    const operations = createHeavyOperations({
+      heavyRoot: () => heavyRoot,
+      spawn: vi.fn(() => {
+        queueMicrotask(() => {
+          child.emit('spawn')
+          ready.end(readinessValue)
+        })
+        return child as never
+      }),
+      waitPopulatedZero: vi.fn(async () => true),
+      removeWorkloadDir,
+    })
+
+    await expect(operations.start('build', ['node'])).rejects.toThrow(
+      'heavy launcher readiness 无效',
+    )
+    expect(child.kill).toHaveBeenCalledTimes(1)
+    expect(ready.readableEnded).toBe(true)
+    expect(ready.listenerCount('data')).toBe(0)
+    expect(ready.listenerCount('end')).toBe(0)
+    expect(ready.listenerCount('error')).toBe(0)
+    expect(removeWorkloadDir).toHaveBeenCalledWith(join(heavyRoot, 'build'))
+  })
+
+  it('rejects and removes the claim when the real launcher cannot attach itself', async () => {
+    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-attach-failure-'))
+    await prepareHeavyRoot(heavyRoot)
+    const removeWorkloadDir = vi.fn(async (path) => rm(path, { recursive: true }))
+    const spawn = vi.fn<typeof nodeSpawn>((command, args, options) => {
+      mkdirSync(args?.[3] as string)
+      return nodeSpawn(command, args, options)
+    })
+    const operations = createHeavyOperations({
+      heavyRoot: () => heavyRoot,
+      spawn,
+      waitPopulatedZero: vi.fn(async () => true),
+      removeWorkloadDir,
+    })
+
+    await expect(operations.start('build', ['/bin/sleep', '10'])).rejects.toThrow()
+    expect(removeWorkloadDir).toHaveBeenCalledWith(join(heavyRoot, 'build'))
+    await expect(operations.start('build', ['/bin/sleep', '10'])).rejects.not.toThrow('目录已存在')
+    expect(spawn).toHaveBeenCalledTimes(2)
+  })
+
+  it('rejects and removes the claim for an X_OK script with a missing interpreter', async () => {
+    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-exec-failure-'))
+    await prepareHeavyRoot(heavyRoot)
+    const command = join(heavyRoot, 'bad-shebang')
+    await writeFile(command, '#!/definitely/missing/st6-interpreter\n')
+    await chmod(command, 0o755)
+    const removeWorkloadDir = vi.fn(async (path) => rm(path, { recursive: true }))
+    const operations = createHeavyOperations({
+      heavyRoot: () => heavyRoot,
+      waitPopulatedZero: vi.fn(async () => true),
+      removeWorkloadDir,
+    })
+
+    await expect(operations.start('build', [command])).rejects.toThrow('exec')
+    expect(removeWorkloadDir).toHaveBeenCalledWith(join(heavyRoot, 'build'))
+  })
+
+  it('rejects and removes the claim when the real launcher cannot exec an X_OK binary', async () => {
+    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-kernel-exec-failure-'))
+    await prepareHeavyRoot(heavyRoot)
+    const command = join(heavyRoot, 'invalid-elf')
+    await writeFile(command, Buffer.from('7f454c46010203', 'hex'))
+    await chmod(command, 0o755)
+    const removeWorkloadDir = vi.fn(async (path) => rm(path, { recursive: true }))
+    const operations = createHeavyOperations({
+      heavyRoot: () => heavyRoot,
+      waitPopulatedZero: vi.fn(async () => true),
+      removeWorkloadDir,
+    })
+
+    await expect(operations.start('build', [command])).rejects.toThrow('exec')
+    expect(removeWorkloadDir).toHaveBeenCalledWith(join(heavyRoot, 'build'))
+  })
+
+  it('rejects a non-executable command before spawning and removes the claim', async () => {
+    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-executable-'))
+    await prepareHeavyRoot(heavyRoot)
+    const spawn = vi.fn()
+    const removeWorkloadDir = vi.fn(async (path) => rm(path, { recursive: true }))
+    const operations = createHeavyOperations({
+      heavyRoot: () => heavyRoot,
+      spawn,
+      waitPopulatedZero: vi.fn(async () => true),
+      removeWorkloadDir,
+    })
+
+    await expect(operations.start('build', ['/definitely/missing/st6-command'])).rejects.toThrow(
+      'exec 目标不可执行',
+    )
+    expect(spawn).not.toHaveBeenCalled()
+    expect(removeWorkloadDir).toHaveBeenCalledWith(join(heavyRoot, 'build'))
   })
 
   it('kills, waits for empty, removes the claim, and permits the same name after assignment fails', async () => {
@@ -63,16 +210,15 @@ describe('Daemon heavy owner operations', () => {
     })
     const replacementChild = Object.assign(new EventEmitter(), { pid: 5678, unref: vi.fn() })
     let spawnCount = 0
-    const operations = createHeavyOperations({
+    const operations = createTestHeavyOperations({
       heavyRoot: () => heavyRoot,
       spawn: vi.fn(() => {
         const child = spawnCount++ === 0 ? failedChild : replacementChild
         queueMicrotask(() => child.emit('spawn'))
         return child as never
       }),
-      assignProcess: vi.fn(async (path, pid) => {
-        await writeFile(join(path, 'cgroup.procs'), String(pid))
-        if (pid === 4321) throw new Error('assignment failed')
+      waitLauncherReady: vi.fn(async (child) => {
+        if (child.pid === 4321) throw new Error('launcher readiness failed')
       }),
       waitPopulatedZero: vi.fn(async (path) => {
         order.push('wait-empty')
@@ -87,7 +233,7 @@ describe('Daemon heavy owner operations', () => {
       }),
     })
 
-    await expect(operations.start('build', ['node'])).rejects.toThrow('assignment failed')
+    await expect(operations.start('build', ['node'])).rejects.toThrow('launcher readiness failed')
     expect(order).toEqual(['kill', 'exit', 'wait-empty', 'remove'])
     await expect(operations.start('build', ['node'])).resolves.toMatchObject({ pid: 5678 })
   })
@@ -103,15 +249,15 @@ describe('Daemon heavy owner operations', () => {
       }),
       unref: vi.fn(),
     })
-    const startError = new Error('assignment failed')
+    const startError = new Error('launcher readiness failed')
     const cleanupError = new Error('claim remained populated')
-    const operations = createHeavyOperations({
+    const operations = createTestHeavyOperations({
       heavyRoot: () => heavyRoot,
       spawn: vi.fn(() => {
         queueMicrotask(() => child.emit('spawn'))
         return child as never
       }),
-      assignProcess: vi.fn(async () => {
+      waitLauncherReady: vi.fn(async () => {
         throw startError
       }),
       waitPopulatedZero: vi.fn(async () => {
@@ -129,7 +275,7 @@ describe('Daemon heavy owner operations', () => {
     const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-sync-spawn-error-'))
     await prepareHeavyRoot(heavyRoot)
     const removeWorkloadDir = vi.fn(async (path) => rm(path, { recursive: true }))
-    const operations = createHeavyOperations({
+    const operations = createTestHeavyOperations({
       heavyRoot: () => heavyRoot,
       spawn: vi.fn(() => {
         throw new Error('spawn threw')
@@ -154,15 +300,15 @@ describe('Daemon heavy owner operations', () => {
       }),
       unref: vi.fn(),
     })
-    const startError = new Error('assignment failed')
+    const startError = new Error('launcher readiness failed')
     const removeError = new Error('rmdir busy')
-    const operations = createHeavyOperations({
+    const operations = createTestHeavyOperations({
       heavyRoot: () => heavyRoot,
       spawn: vi.fn(() => {
         queueMicrotask(() => child.emit('spawn'))
         return child as never
       }),
-      assignProcess: vi.fn(async () => {
+      waitLauncherReady: vi.fn(async () => {
         throw startError
       }),
       waitPopulatedZero: vi.fn(async () => true),
@@ -182,7 +328,7 @@ describe('Daemon heavy owner operations', () => {
     await prepareHeavyRoot(heavyRoot)
     const child = Object.assign(new EventEmitter(), { pid: 4321, kill: vi.fn(), unref: vi.fn() })
     const removeWorkloadDir = vi.fn(async () => undefined)
-    const operations = createHeavyOperations({
+    const operations = createTestHeavyOperations({
       heavyRoot: () => heavyRoot,
       spawn: vi.fn(() => {
         queueMicrotask(() => child.emit('error', new Error('spawn failed')))
@@ -202,28 +348,28 @@ describe('Daemon heavy owner operations', () => {
     await mkdir(join(heavyRoot, 'build'))
     await writeFile(join(heavyRoot, 'build', 'cgroup.procs'), '4321')
     const spawn = vi.fn()
-    const operations = createHeavyOperations({ heavyRoot: () => heavyRoot, spawn })
+    const operations = createTestHeavyOperations({ heavyRoot: () => heavyRoot, spawn })
 
     await expect(operations.start('build', ['node'])).rejects.toThrow('已在运行中')
     expect(spawn).not.toHaveBeenCalled()
   })
 
-  it('cleans a child that exits while its PID is being assigned', async () => {
+  it('cleans a child that exits while launcher readiness is pending', async () => {
     const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-fast-exit-'))
     await prepareHeavyRoot(heavyRoot)
     const child = Object.assign(new EventEmitter(), { pid: 4321, unref: vi.fn() })
-    let releaseAssignment!: () => void
-    const assignment = new Promise<void>((resolve) => {
-      releaseAssignment = resolve
+    let releaseReadiness!: () => void
+    const readiness = new Promise<void>((resolve) => {
+      releaseReadiness = resolve
     })
     const removeWorkloadDir = vi.fn(async () => undefined)
-    const operations = createHeavyOperations({
+    const operations = createTestHeavyOperations({
       heavyRoot: () => heavyRoot,
       spawn: vi.fn(() => {
         queueMicrotask(() => child.emit('spawn'))
         return child as never
       }),
-      assignProcess: vi.fn(async () => assignment),
+      waitLauncherReady: vi.fn(async () => readiness),
       waitPopulatedZero: vi.fn(async () => true),
       removeWorkloadDir,
     })
@@ -231,7 +377,7 @@ describe('Daemon heavy owner operations', () => {
     const starting = operations.start('build', ['node'])
     await vi.waitFor(() => expect(child.listenerCount('exit')).toBe(1))
     child.emit('exit', 0, null)
-    releaseAssignment()
+    releaseReadiness()
     await starting
     await vi.waitFor(() => expect(removeWorkloadDir).toHaveBeenCalledWith(join(heavyRoot, 'build')))
   })
@@ -241,7 +387,7 @@ describe('Daemon heavy owner operations', () => {
     await prepareHeavyRoot(heavyRoot)
     const child = Object.assign(new EventEmitter(), { pid: 4321, unref: vi.fn() })
     const removeWorkloadDir = vi.fn(async () => undefined)
-    const operations = createHeavyOperations({
+    const operations = createTestHeavyOperations({
       heavyRoot: () => heavyRoot,
       spawn: vi.fn(() => {
         queueMicrotask(() => child.emit('spawn'))
@@ -271,7 +417,7 @@ describe('Daemon heavy owner operations', () => {
       throw cleanupError
     })
     const reportBackgroundError = vi.fn()
-    const operations = createHeavyOperations({
+    const operations = createTestHeavyOperations({
       heavyRoot: () => heavyRoot,
       spawn: vi.fn(() => {
         queueMicrotask(() => child.emit('spawn'))
@@ -308,7 +454,7 @@ describe('Daemon heavy owner operations', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const waitPopulatedZero = vi.fn(async () => false)
     const removeWorkloadDir = vi.fn(async () => undefined)
-    const operations = createHeavyOperations({
+    const operations = createTestHeavyOperations({
       heavyRoot: () => heavyRoot,
       spawn: vi.fn(() => {
         queueMicrotask(() => child.emit('spawn'))
@@ -348,7 +494,7 @@ describe('Daemon heavy owner operations', () => {
       error.code = 'ENOENT'
       throw error
     })
-    const operations = createHeavyOperations({
+    const operations = createTestHeavyOperations({
       heavyRoot: () => heavyRoot,
       waitPopulatedZero: vi.fn(async () => true),
       removeWorkloadDir,

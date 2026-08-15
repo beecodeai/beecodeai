@@ -3,6 +3,7 @@ import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type Database from 'better-sqlite3'
+import { z } from 'zod'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DaemonClient, DaemonClientError } from '../../src/daemon-client.js'
 import { openDatabase } from '../../src/db/database.js'
@@ -49,6 +50,26 @@ describe('typed daemon client', () => {
       body: { sessionId: 's1', taskId: 't1', agentId: 'a1' },
     })
     expect(result.status).toBe('accepted')
+  })
+
+  it('allows a longer deadline for a known long transient operation', async () => {
+    const delayed = await fake((_req, res) => {
+      setTimeout(() => {
+        res.setHeader('content-type', 'application/json')
+        res.end('{"ok":true}')
+      }, 30)
+    })
+    await expect(
+      new DaemonClient({ timeoutMs: 10 }).transient(
+        delayed,
+        'pullRequest/merge',
+        {},
+        z.object({ ok: z.literal(true) }).strict(),
+        'rid',
+        undefined,
+        100,
+      ),
+    ).resolves.toEqual({ ok: true })
   })
 
   it('maps timeout and malformed success without guessing', async () => {

@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Hono } from 'hono'
+import { handleAttachmentStreamUpload } from './attachment-stream-upload.js'
+import type { ServerDependencies } from './dependencies.js'
 import { emitRequestFact } from './request-fact.js'
 export const MAX_BODY_BYTES = 10 * 1024 * 1024
 function writeError(
@@ -15,12 +17,29 @@ function writeError(
 }
 export function toNodeHandler(
   app: Hono,
+  deps: ServerDependencies,
 ): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
   return async (req, res) => {
     const rawId = req.headers['x-request-id']
     const requestId = (Array.isArray(rawId) ? rawId[0] : rawId)?.trim() || randomUUID()
     try {
       const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`)
+      if (
+        req.method === 'POST' &&
+        url.pathname === '/api/attachment/upload' &&
+        req.headers['content-type']?.startsWith('multipart/form-data')
+      ) {
+        const status = await handleAttachmentStreamUpload(req, res, deps, requestId)
+        emitRequestFact({
+          endpointRole: 'server',
+          requestId,
+          method: req.method,
+          path: url.pathname,
+          status,
+          at: Date.now(),
+        })
+        return
+      }
       const headers = new Headers()
       for (const [key, value] of Object.entries(req.headers)) {
         if (Array.isArray(value)) {

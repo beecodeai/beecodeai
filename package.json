@@ -1,0 +1,17 @@
+{
+  "name": "beecodeai-local-acceptance",
+  "private": true,
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "acceptance:local": "node scripts/local-acceptance.mjs",
+    "test:acceptance:local": "node --test scripts/local-acceptance.test.mjs",
+    "test:acceptance:local:concurrent": "node --test scripts/local-acceptance.concurrent.test.mjs",
+    "acceptance:webapp-e2e": "node webapp/tests/e2e/run-real-environment-e2e.mjs",
+    "acceptance:p2": "node scripts/p2-functional-acceptance.mjs",
+    "test:acceptance:p2": "node --test scripts/p2-functional-acceptance.test.mjs",
+    "test:acceptance:st7": "node --test scripts/st7-acceptance.test.mjs",
+    "acceptance:st7": "node scripts/st7-functional-acceptance.mjs"
+  }
+}

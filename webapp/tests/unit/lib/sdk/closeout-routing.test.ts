@@ -12,7 +12,7 @@ describe('multi-Computer transient routing contracts', () => {
     await session.getContextUsage({ sessionId: 's-1', computerId: 'c-1' })
     expect(post.mock.calls).toEqual([
       ['session/gitStatus', { sessionId: 's-1', computerId: 'c-1' }],
-      ['session/getContextUsage', { sessionId: 's-1', computerId: 'c-1' }],
+      ['session/contextUsage', { sessionId: 's-1', computerId: 'c-1' }],
     ])
   })
 
@@ -28,25 +28,21 @@ describe('multi-Computer transient routing contracts', () => {
     ])
   })
 
-  it('routes PR operations through the executor Session', async () => {
+  it('routes PR operations through the Task executor', async () => {
     const post = vi.fn().mockResolvedValue({})
     const pr = new PullRequestModule({ post } as never)
-    await pr.view({ taskId: 't-1', sessionId: 's-1', url: 'https://example.test/pr/1' })
+    await pr.view({ taskId: 't-1', url: 'https://example.test/pr/1' })
     await pr.merge({
       taskId: 't-1',
-      sessionId: 's-1',
       url: 'https://example.test/pr/1',
-      authorType: 'human',
     })
     expect(post.mock.calls).toEqual([
-      ['pullRequest/view', { taskId: 't-1', sessionId: 's-1', url: 'https://example.test/pr/1' }],
+      ['pullRequest/view', { taskId: 't-1', url: 'https://example.test/pr/1' }],
       [
         'pullRequest/merge',
         {
           taskId: 't-1',
-          sessionId: 's-1',
           url: 'https://example.test/pr/1',
-          authorType: 'human',
         },
       ],
     ])

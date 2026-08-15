@@ -53,7 +53,7 @@ describe('Computer SDK HTTP contract', () => {
       { ...computer, displayName: 'Renamed' },
     ],
     ['delete', { id: 'computer-1' }, { deleted: true }],
-    ['status', { computerId: 'computer-1' }, { online: true }],
+    ['status', { computerId: 'computer-1' }, { ok: true, computerId: 'computer-1' }],
     [
       'resource',
       { computerId: 'computer-1' },
@@ -99,6 +99,16 @@ describe('Computer SDK HTTP contract', () => {
       `http://server.test:9630/api/computer/${action}`,
       expect.objectContaining({ method: 'POST', body: JSON.stringify(body) }),
     )
+  })
+
+  it.each([
+    { online: true },
+    { ok: true },
+    { ok: true, computerId: 'different-computer' },
+  ])('rejects a non-canonical computer/status success body: %j', async (response) => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(response))
+    const client = createClient({ url: 'http://server.test:9630' })
+    await expect(client.computer.status({ computerId: 'computer-1' })).rejects.toThrow()
   })
 
   it('strips daemonEndpoint from the Computer product object', async () => {

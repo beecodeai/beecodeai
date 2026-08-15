@@ -9,16 +9,25 @@ import {
   parse,
   type Register,
   repoRow,
-  strict,
+  SlugSchema,
 } from './business-shared.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { mapSqliteError } from './sqlite-errors.js'
 
+function validateGitUrl(url: string): string | null {
+  if (url.startsWith('-')) return `gitUrl cannot start with "-": ${url}`
+  if (url.startsWith('/')) return null
+  const allowedSchemes = ['https://', 'http://', 'git@', 'ssh://', 'git://', 'file://']
+  if (!allowedSchemes.some((scheme) => url.startsWith(scheme)))
+    return `Unsupported gitUrl format. Allowed: ${allowedSchemes.join(', ')}, or an absolute path`
+  return null
+}
+
 const repoCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    strict({
-      id: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/),
-      repoType: z.enum(['git', 'local_path']),
+    z.object({
+      id: SlugSchema,
+      repoType: z.enum(['git', 'local_path']).optional().default('git'),
       computerId: z.string().nullable().optional(),
       gitUrl: z.string().nullable().optional(),
       branch: z.string().nullable().optional(),
@@ -39,6 +48,8 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
         'InvalidParams',
         'Git repo requires gitUrl and forbids computerId/localPath',
       )
+    const urlError = validateGitUrl(p.gitUrl)
+    if (urlError) throw new RpcError('InvalidParams', urlError)
   } else {
     if (
       !p.computerId ||
@@ -63,7 +74,7 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
         p.repoType,
         p.computerId ?? null,
         p.gitUrl ?? null,
-        p.branch ?? null,
+        p.branch ?? 'main',
         p.localPath ?? null,
         p.description ?? null,
         p.subdirectory ?? null,
@@ -80,28 +91,32 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
   return repoRow(getRow(sqlite, 'repos', p.id) as Record<string, unknown>)
 }
 const repoList: RpcHandler = async (ctx, raw) => {
-  parse(strict({}), raw)
+  parse(z.object({}).strict(), raw)
   return {
     items: db(ctx)
-      .prepare("SELECT * FROM repos WHERE repoType<>'systemTest' ORDER BY id")
+      .prepare("SELECT * FROM repos WHERE repoType<>'systemTest' ORDER BY createdAt DESC")
       .all()
       .map((value) => {
         const r = value as Record<string, unknown>
-        return repoRow(r)
+        return {
+          ...repoRow(r),
+          initSource: r.initSh === null ? 'repo_file' : 'database',
+          workdirCacheSource: r.workdirCacheJson === null ? 'repo_file' : 'database',
+        }
       }),
   }
 }
 const repoGet: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.string() }), raw)
+  const p = parse(z.object({ id: z.string() }), raw)
   const r = getRow(db(ctx), 'repos', p.id)
   if (!r || r.repoType === 'systemTest') objectNotFound('repo', p.id)
   return repoRow(r)
 }
 const repoUpdate: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    strict({
+    z.object({
       id: z.string(),
-      repoType: z.string().optional(),
+      repoType: z.enum(['git', 'local_path']).optional(),
       computerId: z.string().nullable().optional(),
       localPath: z.string().nullable().optional(),
       gitUrl: z.string().nullable().optional(),
@@ -115,11 +130,36 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
     }),
     raw,
   )
-  if (p.repoType !== undefined || p.computerId !== undefined || p.localPath !== undefined)
-    throw new RpcError('ImmutableField', 'Repo identity is immutable')
+  if (p.computerId !== undefined)
+    throw new RpcError('ImmutableField', 'Repo computerId is immutable')
   const sqlite = db(ctx)
-  if (!getRow(sqlite, 'repos', p.id)) objectNotFound('repo', p.id)
+  const current = getRow(sqlite, 'repos', p.id)
+  if (!current) objectNotFound('repo', p.id)
+  const targetType = p.repoType ?? String(current.repoType)
+  const targetLocalPath =
+    p.localPath === undefined ? (current.localPath as string | null) : p.localPath
+  const targetGitUrl = p.gitUrl === undefined ? (current.gitUrl as string | null) : p.gitUrl
+  if (targetType === 'local_path') {
+    if (
+      !current.computerId ||
+      !targetLocalPath ||
+      (!isAbsolute(targetLocalPath) && !targetLocalPath.startsWith('~/')) ||
+      targetGitUrl
+    )
+      throw new RpcError(
+        'InvalidParams',
+        'localPath repo requires computerId and absolute/~ path, and forbids gitUrl',
+      )
+  } else {
+    if (targetLocalPath) throw new RpcError('InvalidParams', 'Git repo forbids localPath')
+    if (targetGitUrl) {
+      const urlError = validateGitUrl(targetGitUrl)
+      if (urlError) throw new RpcError('InvalidParams', urlError)
+    }
+  }
   const keys = [
+    'repoType',
+    'localPath',
     'gitUrl',
     'branch',
     'description',
@@ -132,7 +172,7 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
   for (const k of keys)
     if (p[k] !== undefined) {
       sets.push(`${k}=?`)
-      vals.push(p[k])
+      vals.push(k === 'branch' && p[k] === null ? 'main' : p[k])
     }
   if (p.allowInitScript !== undefined) {
     sets.push('allowInitScript=?')
@@ -150,7 +190,7 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
   return repoGet(ctx, { id: p.id })
 }
 const repoDelete: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.string() }), raw)
+  const p = parse(z.object({ id: z.string() }), raw)
   const sqlite = db(ctx)
   if (!getRow(sqlite, 'repos', p.id)) objectNotFound('repo', p.id)
   const used = sqlite

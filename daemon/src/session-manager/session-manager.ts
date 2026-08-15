@@ -246,19 +246,25 @@ export class SessionManager {
   }
 
   workdir(sessionId: string): Promise<string> {
-    const operation = this.runInOperationLane(sessionId, async () => {
-      if (!this.resolveWorkdir)
-        throw new RpcError('SessionNotFound', `Session ${sessionId} is not available`)
-      const entry = this.entries.get(sessionId)
-      const relationship = entry
-        ? {
-            sessionId: entry.sessionId,
-            taskId: entry.taskId,
-            agentId: entry.agentId,
-          }
-        : undefined
-      return this.resolveWorkdir(sessionId, relationship)
-    })
+    const preparing = this.entries.get(sessionId)
+    const readiness = preparing?.state === 'preparing' ? preparing.background : Promise.resolve()
+    const operation = readiness.then(() =>
+      this.runInOperationLane(sessionId, async () => {
+        if (!this.resolveWorkdir)
+          throw new RpcError('SessionNotFound', `Session ${sessionId} is not available`)
+        const entry = this.entries.get(sessionId)
+        if (entry && (entry.state !== 'active' || !entry.runtime))
+          throw new RpcError('SessionUnavailable', `Session ${sessionId} is not active`)
+        const relationship = entry
+          ? {
+              sessionId: entry.sessionId,
+              taskId: entry.taskId,
+              agentId: entry.agentId,
+            }
+          : undefined
+        return this.resolveWorkdir(sessionId, relationship)
+      }),
+    )
     return this.withOutcomeDeadline(operation, `Workdir resolution for Session ${sessionId}`)
   }
 
@@ -556,11 +562,13 @@ export class SessionManager {
     const entry = this.entries.get(sessionId)
     if (!entry || (entry.state !== 'preparing' && entry.state !== 'active'))
       throw new RpcError('SessionNotFound', `Session ${sessionId} is not available`)
-    this.onEventsAvailable({
-      sessionId: entry.sessionId,
-      taskId: entry.taskId,
-      agentId: entry.agentId,
-    })
+    if (entry.state === 'active') {
+      this.onEventsAvailable({
+        sessionId: entry.sessionId,
+        taskId: entry.taskId,
+        agentId: entry.agentId,
+      })
+    }
     return { status: 'accepted' }
   }
 

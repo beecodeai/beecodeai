@@ -10,7 +10,6 @@ import {
   type Register,
   sql,
   stamp,
-  strict,
   taskRow as task,
   uuid,
 } from './business-shared.js'
@@ -23,7 +22,7 @@ import { RpcError, type RpcHandler } from './rpc.js'
 import { type Author, appendEvent as append } from './task-events.js'
 
 const taskCopy: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.string(), targetRepoId: z.string() }), raw),
+  const p = parse(z.object({ id: z.string(), targetRepoId: z.string() }), raw),
     db = sql(ctx),
     source = get(db, 'tasks', p.id)
   if (!source) nf('task', p.id)

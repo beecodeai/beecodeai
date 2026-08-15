@@ -17,12 +17,9 @@ afterEach(() => {
 const dbPath = () => join(mkdtempSync(join(tmpdir(), 'server-kernel-')), 'server.db')
 async function startHttp(): Promise<string> {
   const db = openDatabase(dbPath())
-  const app = buildApp({
-    deps: createServerDependencies(db, { publicUrl: 'http://127.0.0.1' }),
-    router: createRouter(),
-    version: 'test',
-  })
-  const server = createServer(toNodeHandler(app))
+  const deps = createServerDependencies(db, { publicUrl: 'http://127.0.0.1' })
+  const app = buildApp({ deps, router: createRouter(), version: 'test' })
+  const server = createServer(toNodeHandler(app, deps))
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   cleanup.push(() => {
     server.close()
@@ -63,6 +60,32 @@ describe('minimal HTTP kernel', () => {
       code: 'MethodNotAllowed',
       message: 'Method not allowed',
     })
+  })
+
+  it('allows Webapp cross-origin POST requests and their preflight', async () => {
+    const base = await startHttp()
+    const origin = 'http://127.0.0.1:9380'
+    const preflight = await fetch(`${base}/api/server/health`, {
+      method: 'OPTIONS',
+      headers: {
+        origin,
+        'access-control-request-method': 'POST',
+        'access-control-request-headers': 'content-type,x-request-id',
+      },
+    })
+    expect(preflight.status).toBe(204)
+    expect(preflight.headers.get('access-control-allow-origin')).toBe('*')
+    expect(preflight.headers.get('access-control-allow-methods')).toBe('GET,POST,OPTIONS')
+    expect(preflight.headers.get('access-control-allow-headers')).toBe('Content-Type,X-Request-Id')
+
+    for (const body of ['{}', '{']) {
+      const response = await fetch(`${base}/api/server/health`, {
+        method: 'POST',
+        headers: { origin, 'content-type': 'application/json', 'x-request-id': 'webapp-rid' },
+        body,
+      })
+      expect(response.headers.get('access-control-allow-origin')).toBe('*')
+    }
   })
 
   it('returns a flat parse error with no advisory fields', async () => {

@@ -13,6 +13,12 @@ let root: string
 let db: ServerDatabase
 let server: Server
 let base: string
+
+function rawAttachmentRef(value: unknown): string {
+  const ref = String(value)
+  expect(ref).toMatch(/^attachment:\/\/[A-Za-z0-9][A-Za-z0-9._/-]*$/)
+  return ref.slice('attachment://'.length)
+}
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'central-api-'))
   db = openDatabase(join(root, 'server.db'))
@@ -42,15 +48,12 @@ beforeEach(async () => {
     }
     return {}
   })
-  const app = buildApp({
-    deps: createServerDependencies(db, {
-      publicUrl: 'https://center.example.test',
-      attachmentDir: join(root, 'attachments'),
-    }),
-    router,
-    version: 'test',
+  const deps = createServerDependencies(db, {
+    publicUrl: 'https://center.example.test',
+    attachmentDir: join(root, 'attachments'),
   })
-  server = createServer(toNodeHandler(app))
+  const app = buildApp({ deps, router, version: 'test' })
+  server = createServer(toNodeHandler(app, deps))
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('missing address')
@@ -90,8 +93,12 @@ describe('central business HTTP API', () => {
     const { response, body } = await rpc('computer/create', { displayName: "Boss's laptop" })
     expect(response.status).toBe(200)
     expect(body.computerId).toMatch(/^computer_[a-z0-9]+$/)
-    expect(body.installCommand).toContain('https://center.example.test')
-    expect(body.installCommand).toContain(body.computerId)
+    const expected = `sudo bash daemon/install.sh --server-url 'https://center.example.test' --computer-id '${body.computerId}'`
+    expect(body.installCommand).toBe(expected)
+    expect((await rpc('computer/installCommand', { id: body.computerId })).body).toEqual({
+      computerId: body.computerId,
+      installCommand: expected,
+    })
     expect((await rpc('computer/list')).body).toMatchObject({
       items: [{ displayName: "Boss's laptop" }],
     })
@@ -106,6 +113,14 @@ describe('central business HTTP API', () => {
     })
     expect(external.response.status).toBe(400)
     expect(external.body.code).toBe('InvalidParams')
+    for (const incomplete of [
+      { id: 'missing-computer', runtimeType: 'claude' },
+      { id: 'missing-runtime', computerId: computer },
+    ]) {
+      const rejected = await rpc('agent/create', incomplete)
+      expect(rejected.response.status).toBe(400)
+      expect(rejected.body.code).toBe('InvalidParams')
+    }
     const created = await rpc('agent/create', {
       id: 'managed',
       computerId: computer,
@@ -121,6 +136,49 @@ describe('central business HTTP API', () => {
         .all()
         .map((row) => (row as { name: string }).name),
     ).not.toContain('message_delivery_script')
+  })
+
+  it('updates Agent description, provider, and order together', async () => {
+    const computer = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
+    await rpc('modelProvider/create', { id: 'p1', env: { TOKEN: 'one' } })
+    await rpc('modelProvider/create', { id: 'p2', env: { TOKEN: 'two' } })
+    await rpc('agent/create', {
+      id: 'update-agent',
+      computerId: computer,
+      runtimeType: 'claude',
+      providerId: 'p1',
+      description: 'before',
+      order: 1,
+    })
+
+    const updated = await rpc('agent/update', {
+      id: 'update-agent',
+      description: 'after',
+      providerId: 'p2',
+      order: 4,
+    })
+    expect(updated.response.status).toBe(200)
+    expect(updated.body).toMatchObject({
+      id: 'update-agent',
+      description: 'after',
+      providerId: 'p2',
+      order: 4,
+    })
+    expect((await rpc('agent/get', { id: 'update-agent' })).body).toMatchObject({
+      description: 'after',
+      providerId: 'p2',
+      order: 4,
+    })
+    expect((await rpc('agent/list')).body).toMatchObject({
+      items: [
+        expect.objectContaining({
+          id: 'update-agent',
+          description: 'after',
+          providerId: 'p2',
+          order: 4,
+        }),
+      ],
+    })
   })
 
   it('enforces immutable Agent and canonical Repo identities', async () => {
@@ -152,6 +210,42 @@ describe('central business HTTP API', () => {
         })
       ).response.status,
     ).toBe(400)
+  })
+
+  it('updates local-path Repo localPath and reads it back from get and list', async () => {
+    const computer = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
+    await rpc('repo/create', {
+      id: 'local',
+      repoType: 'local_path',
+      computerId: computer,
+      localPath: '/before',
+    })
+
+    const update = await rpc('repo/update', {
+      id: 'local',
+      localPath: '/after',
+      description: 'after',
+    })
+    expect(update.response.status).toBe(200)
+    expect(update.body).toMatchObject({ id: 'local', localPath: '/after', description: 'after' })
+
+    const get = await rpc('repo/get', { id: 'local' })
+    expect(get.response.status).toBe(200)
+    expect(get.body).toMatchObject({ id: 'local', localPath: '/after', description: 'after' })
+    const list = await rpc('repo/list')
+    expect(list.response.status).toBe(200)
+    expect(list.body.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'local', localPath: '/after', description: 'after' }),
+      ]),
+    )
+
+    const invalidPath = await rpc('repo/update', { id: 'local', localPath: 'relative' })
+    expect(invalidPath.response.status).toBe(400)
+    expect(invalidPath.body.code).toBe('InvalidParams')
+    const immutableComputer = await rpc('repo/update', { id: 'local', computerId: 'other' })
+    expect(immutableComputer.response.status).toBe(409)
+    expect(immutableComputer.body.code).toBe('ImmutableField')
   })
 
   it('commits Task events and projection atomically and rejects localPath cross-computer members', async () => {
@@ -191,7 +285,7 @@ describe('central business HTTP API', () => {
 })
 
 describe('center secrets, workflow, context, and attachments', () => {
-  it('keeps secret detail out of list responses and logs', async () => {
+  it('keeps Credential detail out of lists and preserves full Provider list rows', async () => {
     const canary = 'SECRET_CANARY_452'
     const lines: string[] = []
     const original = console.log
@@ -213,7 +307,9 @@ describe('center secrets, workflow, context, and attachments', () => {
         (await rpc('modelProvider/create', { id: 'provider', env: { API_KEY: canary } })).response
           .status,
       ).toBe(200)
-      expect(JSON.stringify((await rpc('modelProvider/list')).body)).not.toContain(canary)
+      expect((await rpc('modelProvider/list')).body).toMatchObject({
+        items: [{ id: 'provider', env: { API_KEY: canary }, order: null }],
+      })
     } finally {
       console.log = original
     }
@@ -221,14 +317,18 @@ describe('center secrets, workflow, context, and attachments', () => {
     expect(lines.join('\n')).toContain('credential/create')
   })
 
-  it('records Agent author only from a matching trusted Session context', async () => {
+  it('records Agent author from the DB Session relation and ignores claimed author fields', async () => {
     const computer = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
     await rpc('agent/create', { id: 'agent', computerId: computer, runtimeType: 'claude' })
     await rpc('repo/create', { id: 'repo', repoType: 'git', gitUrl: 'git@example/repo.git' })
     const task = (await rpc('task/create', { repoId: 'repo', title: 'Task' })).body
-    await rpc('task/updateAgents', {
+    const assigned = await rpc('task/updateAgents', {
       id: task.id,
       changes: [{ action: 'assign_agent', agentId: 'agent' }],
+    })
+    expect(assigned.body).toMatchObject({
+      executorAgentId: 'agent',
+      reviewerAgentId: 'agent',
     })
     const plannedSession = db.sqlite
       .prepare("SELECT id FROM sessions WHERE taskId=? AND agentId=? AND desiredState='active'")
@@ -256,23 +356,39 @@ describe('center secrets, workflow, context, and attachments', () => {
       authorId: 'agent',
       authorTaskId: task.id,
     })
-    const bad = await fetch(`${base}/api/comment/create`, {
+    const mismatched = await fetch(`${base}/api/comment/create`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
         'x-beecodeai-session-context': Buffer.from(
           JSON.stringify({
-            serverUrl: base,
-            daemonUrl: 'http://127.0.0.1:9628',
+            serverUrl: 'https://user:pass@ignored.test/path?query=1#fragment',
+            daemonUrl: 'file:///ignored',
             sessionId: plannedSession.id,
             agentId: 'other',
-            taskId: task.id,
+            taskId: 'other-task',
           }),
         ).toString('base64url'),
       },
-      body: JSON.stringify({ taskId: task.id, content: 'bad', attachmentRefs: [] }),
+      body: JSON.stringify({
+        taskId: task.id,
+        content: 'accepted',
+        attachmentRefs: [],
+        authorType: 'human',
+        authorId: 'spoofed',
+        authorTaskId: 'spoofed-task',
+      }),
     })
-    expect(bad.status).toBe(403)
+    expect(mismatched.status).toBe(200)
+    const updatedEvents = (await rpc('task/getEvents', { taskId: task.id })).body.items as Array<
+      Record<string, unknown>
+    >
+    expect(updatedEvents.at(-1)).toMatchObject({
+      authorType: 'agent',
+      authorId: 'agent',
+      authorTaskId: task.id,
+      content: 'accepted',
+    })
   })
 
   it('stores exact attachment bytes, validates references, and protects referenced deletion', async () => {
@@ -285,30 +401,120 @@ describe('center secrets, workflow, context, and attachments', () => {
     const uploaded = await fetch(`${base}/api/attachment/upload`, { method: 'POST', body: form })
     expect(uploaded.status).toBe(200)
     const attachment = (await uploaded.json()) as Record<string, unknown>
-    const downloaded = await fetch(`${base}/api/attachment/download`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ id: attachment.id }),
+    expect(attachment).toEqual({
+      id: expect.any(String),
+      attachmentRef: expect.stringMatching(/^attachment:\/\/[A-Za-z0-9][A-Za-z0-9._/-]*$/),
+      filename: 'blob.bin',
+      mediaType: 'application/octet-stream',
+      sizeBytes: bytes.length,
     })
+    const fetched = await rpc('attachment/get', { id: attachment.id })
+    expect(fetched.response.status).toBe(200)
+    expect(fetched.body).toEqual(attachment)
+    const downloaded = await fetch(
+      `${base}/api/attachment/download?${new URLSearchParams({ ref: String(attachment.attachmentRef) })}`,
+      { headers: { origin: 'https://app.example.test' } },
+    )
+    expect(downloaded.status).toBe(200)
+    expect(downloaded.headers.get('content-type')).toBe('application/octet-stream')
+    expect(downloaded.headers.get('content-length')).toBe(String(bytes.length))
+    expect(downloaded.headers.get('x-attachment-filename')).toBe('blob.bin')
+    expect(downloaded.headers.get('x-attachment-media-type')).toBe('application/octet-stream')
+    expect(downloaded.headers.get('content-disposition')).toBe(
+      "attachment; filename*=UTF-8''blob.bin",
+    )
+    expect(downloaded.headers.get('access-control-expose-headers')).toBe(
+      'Content-Length,X-Attachment-Filename,X-Attachment-Media-Type',
+    )
     expect(new Uint8Array(await downloaded.arrayBuffer())).toEqual(bytes)
+    const commentContent = `[file](${attachment.attachmentRef})`
     expect(
       (
         await rpc('comment/create', {
           taskId: task.id,
-          content: `[file](attachment://${attachment.contentRef})`,
-          attachmentRefs: [attachment.contentRef],
+          content: commentContent,
+          attachmentRefs: [rawAttachmentRef(attachment.attachmentRef)],
         })
       ).response.status,
     ).toBe(200)
+    const events = (await rpc('task/getEvents', { taskId: task.id })).body.items as Array<
+      Record<string, unknown>
+    >
+    expect(events.at(-1)).toMatchObject({ type: 'comment', content: commentContent })
     const deletion = await rpc('attachment/delete', { id: attachment.id })
     expect(deletion.response.status).toBe(409)
     expect(deletion.body.code).toBe('ObjectInUse')
     const codeOnly = await rpc('comment/create', {
       taskId: task.id,
-      content: `\`[fake](attachment://${attachment.contentRef})\``,
+      content: `\`[fake](${attachment.attachmentRef})\``,
       attachmentRefs: [],
     })
     expect(codeOnly.response.status).toBe(200)
+  })
+
+  it('fails closed for missing refs, invalid metadata, oversized rows, and length drift', async () => {
+    await rpc('repo/create', { id: 'repo', repoType: 'git', gitUrl: 'git@example/repo.git' })
+    const task = (await rpc('task/create', { repoId: 'repo', title: 'Task' })).body
+    const form = new FormData()
+    form.set('taskId', String(task.id))
+    form.set(
+      'file',
+      new File([new Uint8Array([1, 2, 3])], 'valid.bin', { type: 'application/x-test' }),
+    )
+    const attachment = (await (
+      await fetch(`${base}/api/attachment/upload`, { method: 'POST', body: form })
+    ).json()) as Record<string, unknown>
+    const request = (ref = String(attachment.attachmentRef)) =>
+      fetch(`${base}/api/attachment/download?${new URLSearchParams({ ref })}`)
+
+    expect((await request('attachment://missing')).status).toBe(404)
+    for (const [column, value] of [
+      ['filename', 'bad name.bin'],
+      ['mediaType', 'not-a-mime'],
+      ['sizeBytes', 100 * 1024 * 1024 + 1],
+      ['sizeBytes', 4],
+    ] as const) {
+      db.sqlite.prepare(`UPDATE attachments SET ${column}=? WHERE id=?`).run(value, attachment.id)
+      const response = await request()
+      expect(response.status, `${column}=${value}`).not.toBe(200)
+      expect(response.headers.get('x-attachment-filename')).toBeNull()
+      expect(response.headers.get('x-attachment-media-type')).toBeNull()
+      await response.json()
+      db.sqlite
+        .prepare('UPDATE attachments SET filename=?,mediaType=?,sizeBytes=? WHERE id=?')
+        .run('valid.bin', 'application/x-test', 3, attachment.id)
+    }
+  })
+
+  it('accepts only one canonical ref query parameter', async () => {
+    for (const path of [
+      '/api/attachment/download',
+      '/api/attachment/download?ref=attachment%3A%2F%2F',
+      '/api/attachment/download?ref=20260814%2Fbare.bin',
+      '/api/attachment/download?ref=attachment%3A%2F%2Fa&ref=attachment%3A%2F%2Fb',
+      '/api/attachment/download?ref=attachment%3A%2F%2Fa&taskId=t',
+    ]) {
+      const response = await fetch(`${base}${path}`)
+      expect(response.status, path).toBe(400)
+      expect(await response.json(), path).toMatchObject({ code: 'InvalidParams' })
+    }
+  })
+
+  it('downloads an empty attachment with canonical zero length', async () => {
+    await rpc('repo/create', { id: 'repo', repoType: 'git', gitUrl: 'git@example/repo.git' })
+    const task = (await rpc('task/create', { repoId: 'repo', title: 'Task' })).body
+    const form = new FormData()
+    form.set('taskId', String(task.id))
+    form.set('file', new File([], 'empty.bin', { type: 'application/octet-stream' }))
+    const attachment = (await (
+      await fetch(`${base}/api/attachment/upload`, { method: 'POST', body: form })
+    ).json()) as Record<string, unknown>
+    const response = await fetch(
+      `${base}/api/attachment/download?${new URLSearchParams({ ref: String(attachment.attachmentRef) })}`,
+    )
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-length')).toBe('0')
+    expect((await response.arrayBuffer()).byteLength).toBe(0)
   })
 
   it('copies attachment bytes and rewrites only Markdown links', async () => {
@@ -323,8 +529,8 @@ describe('center secrets, workflow, context, and attachments', () => {
     ).json()) as Record<string, unknown>
     await rpc('comment/create', {
       taskId: task.id,
-      content: `[file](attachment://${attachment.contentRef}) and \`attachment://${attachment.contentRef}\``,
-      attachmentRefs: [attachment.contentRef],
+      content: `[file](${attachment.attachmentRef}) and \`${attachment.attachmentRef}\``,
+      attachmentRefs: [rawAttachmentRef(attachment.attachmentRef)],
     })
     const copied = await rpc('task/copy', { id: task.id, targetRepoId: 'target' })
     expect(copied.response.status).toBe(200)
@@ -333,7 +539,7 @@ describe('center secrets, workflow, context, and attachments', () => {
       content: string
     }>
     expect(comments[0]?.content).toContain('`attachment://')
-    expect(comments[0]?.content).not.toContain(`[file](attachment://${attachment.contentRef})`)
+    expect(comments[0]?.content).not.toContain(`[file](${attachment.attachmentRef})`)
     expect((await rpc('task/get', { id: task.id })).body.status).toBe('closed')
   })
 
@@ -376,6 +582,46 @@ describe('center secrets, workflow, context, and attachments', () => {
     })
     expect(response.status).toBe(200)
     expect((await rpc('task/get', { id: task.id })).body.workflowStage).toBe('proposed')
+    expect(
+      (
+        await rpc('comment/create', {
+          taskId: task.id,
+          content: '',
+          attachmentRefs: [],
+          workflowAction: 'enter-privileged',
+        })
+      ).response.status,
+    ).toBe(200)
+    expect(await rpc('task/get', { id: task.id })).toMatchObject({
+      body: { workflowStage: 'proposed', privilegedMode: true },
+    })
+    expect(
+      (
+        await rpc('comment/create', {
+          taskId: task.id,
+          content: '',
+          attachmentRefs: [],
+          workflowAction: 'exit-privileged',
+        })
+      ).response.status,
+    ).toBe(200)
+    expect((await rpc('task/get', { id: task.id })).body.privilegedMode).toBe(false)
+    db.sqlite
+      .prepare("UPDATE tasks SET workflowStage='acceptance',privilegedMode=1 WHERE id=?")
+      .run(task.id)
+    expect(
+      (
+        await rpc('comment/create', {
+          taskId: task.id,
+          content: '',
+          attachmentRefs: [],
+          workflowAction: 'accept',
+        })
+      ).response.status,
+    ).toBe(200)
+    expect(await rpc('task/get', { id: task.id })).toMatchObject({
+      body: { workflowStage: 'done', privilegedMode: false },
+    })
     expect(
       db.sqlite
         .prepare('SELECT desiredState FROM sessions WHERE id=?')
@@ -467,15 +713,16 @@ describe('CRUD completeness and Task copy protection', () => {
       credentialIds: ['c'],
     })
     expect((await rpc('credential/delete', { id: 'c' })).body.code).toBe('ObjectInUse')
-    const memory = (
-      await rpc('memory/add', { agentId: 'a', content: 'remember', maintainedBy: 'human' })
-    ).body
-    expect((await rpc('memory/edit', { id: memory.id, content: 'updated' })).body.content).toBe(
-      'updated',
-    )
-    await rpc('memory/forget', { id: memory.id })
+    const human = { agentId: 'a', authorType: 'human' as const, includeForgotten: true }
+    const added = (await rpc('memory/add', { ...human, contents: ['remember'] })).body
+    const memoryId = (added.affectedMemoryIds as number[])[0]
+    const edited = await rpc('memory/edit', { ...human, id: memoryId, content: 'updated' })
+    expect(edited.body.items).toEqual([
+      expect.objectContaining({ id: memoryId, content: 'updated' }),
+    ])
+    await rpc('memory/forget', { ...human, ids: [memoryId] })
     expect((await rpc('memory/list', { agentId: 'a' })).body.items).toEqual([])
-    await rpc('memory/restore', { id: memory.id })
+    await rpc('memory/restore', { ...human, ids: [memoryId] })
     expect(((await rpc('memory/list', { agentId: 'a' })).body.items as unknown[]).length).toBe(1)
     const collection = (await rpc('collection/create', { name: 'View', repoIds: ['r'] })).body
     expect((await rpc('collection/get', { id: collection.id })).body.repoIds).toEqual(['r'])

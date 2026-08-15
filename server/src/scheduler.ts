@@ -120,7 +120,7 @@ export class Scheduler {
       cutoff = now - this.options.autoFollowUpMs
     const ids = this.db
       .prepare(
-        `SELECT id FROM tasks WHERE status='open' AND workflowStage!='done' AND autoFollowUpEnabled=1 AND executorAgentId IS NOT NULL AND autoFollowUpLastActivityAt IS NOT NULL AND autoFollowUpLastActivityAt<=? AND EXISTS(SELECT 1 FROM sessions WHERE taskId=tasks.id AND agentId=tasks.executorAgentId AND desiredState='active')`,
+        `SELECT id FROM tasks WHERE status='open' AND workflowStage!='done' AND autoFollowUpEnabled=1 AND executorAgentId IS NOT NULL AND autoFollowUpLastActivityAt IS NOT NULL AND autoFollowUpLastActivityAt<=? AND EXISTS(SELECT 1 FROM sessions WHERE taskId=tasks.id AND agentId=tasks.executorAgentId AND desiredState='active') AND NOT EXISTS(SELECT 1 FROM taskEvents followUp WHERE followUp.taskId=tasks.id AND followUp.type='comment' AND json_extract(followUp.payload,'$.kind')='auto_follow_up' AND followUp.id>COALESCE((SELECT MAX(activity.id) FROM taskEvents activity WHERE activity.taskId=tasks.id AND activity.authorType!='system' AND activity.type IN ('comment','workflow_action','agents_updated','task_closed','task_reopened')),0))`,
       )
       .all(cutoff) as Array<{ id: string }>
     for (const { id } of ids) {
@@ -128,7 +128,7 @@ export class Scheduler {
       this.db.transaction(() => {
         const row = this.db
           .prepare(
-            `SELECT autoFollowUpLastActivityAt FROM tasks WHERE id=? AND status='open' AND workflowStage!='done' AND autoFollowUpEnabled=1 AND executorAgentId IS NOT NULL AND EXISTS(SELECT 1 FROM sessions WHERE taskId=tasks.id AND agentId=tasks.executorAgentId AND desiredState='active')`,
+            `SELECT autoFollowUpLastActivityAt FROM tasks WHERE id=? AND status='open' AND workflowStage!='done' AND autoFollowUpEnabled=1 AND executorAgentId IS NOT NULL AND EXISTS(SELECT 1 FROM sessions WHERE taskId=tasks.id AND agentId=tasks.executorAgentId AND desiredState='active') AND NOT EXISTS(SELECT 1 FROM taskEvents followUp WHERE followUp.taskId=tasks.id AND followUp.type='comment' AND json_extract(followUp.payload,'$.kind')='auto_follow_up' AND followUp.id>COALESCE((SELECT MAX(activity.id) FROM taskEvents activity WHERE activity.taskId=tasks.id AND activity.authorType!='system' AND activity.type IN ('comment','workflow_action','agents_updated','task_closed','task_reopened')),0))`,
           )
           .get(id) as { autoFollowUpLastActivityAt: number | null } | undefined
         if (!row?.autoFollowUpLastActivityAt || row.autoFollowUpLastActivityAt > cutoff) return
@@ -142,9 +142,6 @@ export class Scheduler {
           author: { type: 'system', id: null, taskId: null },
           at: now,
         })
-        this.db
-          .prepare('UPDATE tasks SET autoFollowUpLastActivityAt=?,updatedAt=? WHERE id=?')
-          .run(now, now, id)
         emitted = true
       })()
       if (emitted) this.options.wakeTask(id)

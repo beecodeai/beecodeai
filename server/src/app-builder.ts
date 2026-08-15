@@ -1,5 +1,7 @@
 import { Hono } from 'hono'
-import { isBinaryResult } from './binary-result.js'
+import { cors } from 'hono/cors'
+import { readAttachmentBinary } from './attachment-binary.js'
+import { type BinaryResult, isBinaryResult } from './binary-result.js'
 import type { ServerDependencies } from './dependencies.js'
 import { errorCodeToHttpStatus, RpcError } from './errors.js'
 import { logHttp } from './request-logger.js'
@@ -13,6 +15,58 @@ export interface AppDeps {
 }
 export function buildApp({ deps, router, version }: AppDeps): Hono {
   const app = new Hono()
+  app.use(
+    '/api/*',
+    cors({
+      origin: '*',
+      allowMethods: ['GET', 'POST', 'OPTIONS'],
+      allowHeaders: ['Content-Type', 'X-Request-Id'],
+      exposeHeaders: ['Content-Length', 'X-Attachment-Filename', 'X-Attachment-Media-Type'],
+    }),
+  )
+  const binaryResponse = (result: BinaryResult, requestId: string): Response =>
+    new Response(result.bytes, {
+      status: 200,
+      headers: {
+        'content-type': 'application/octet-stream',
+        'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(result.filename)}`,
+        'x-attachment-filename': result.filename,
+        'x-attachment-media-type': result.mediaType,
+        'x-request-id': requestId,
+        'content-length': String(result.bytes.length),
+      },
+    })
+  app.get('/api/attachment/download', (ctx) => {
+    const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
+    const query = new URL(ctx.req.url).searchParams
+    const refs = query.getAll('ref')
+    const params = { attachmentRef: refs.length === 1 ? (refs[0] ?? '') : '' }
+    logHttp(requestId, 'in', ctx.req.path, params)
+    try {
+      if ([...query.keys()].some((key) => key !== 'ref') || refs.length !== 1)
+        throw new RpcError('InvalidParams', 'Expected one canonical ref query parameter')
+      const result = readAttachmentBinary(makeHandlerCtx(deps, requestId), params.attachmentRef)
+      logHttp(
+        requestId,
+        'out',
+        ctx.req.path,
+        { bytes: '[REDACTED]', sizeBytes: result.bytes.length },
+        200,
+      )
+      return binaryResponse(result, requestId)
+    } catch (error) {
+      const mapped = mapSqliteError(error)
+      const rpcError =
+        mapped instanceof RpcError ? mapped : new RpcError('InternalError', 'Internal error')
+      const body =
+        rpcError.data === undefined
+          ? { code: rpcError.code, message: rpcError.message }
+          : { code: rpcError.code, message: rpcError.message, data: rpcError.data }
+      const status = errorCodeToHttpStatus(rpcError.code)
+      logHttp(requestId, 'out', ctx.req.path, body, status)
+      return ctx.json(body as never, status as 400, { 'x-request-id': requestId })
+    }
+  })
   app.all('/api/server/health', async (ctx, next) => {
     if (ctx.req.method === 'POST') return next()
     const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
@@ -74,15 +128,7 @@ export function buildApp({ deps, router, version }: AppDeps): Hono {
           { bytes: '[REDACTED]', sizeBytes: result.bytes.length },
           200,
         )
-        return new Response(result.bytes, {
-          status: 200,
-          headers: {
-            'content-type': result.mediaType,
-            'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(result.filename)}`,
-            'x-request-id': requestId,
-            'content-length': String(result.bytes.length),
-          },
-        })
+        return binaryResponse(result, requestId)
       }
       logHttp(requestId, 'out', ctx.req.path, result, 200)
       return ctx.json(result as never, 200, { 'x-request-id': requestId })

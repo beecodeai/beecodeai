@@ -40,6 +40,65 @@ describe('SessionManager', () => {
     )
   })
 
+  it('does not resolve a workdir until Session preparation has completed', async () => {
+    const gate = deferred<{ close(): Promise<void>; status(): 'idle' | 'turn_running' }>()
+    const resolveWorkdir = vi.fn(async () => '/tmp/prepared-workdir')
+    const manager = new SessionManager({ prepare: () => gate.promise, resolveWorkdir })
+    await manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+
+    const resolving = manager.workdir('s1')
+    await Promise.resolve()
+    expect(resolveWorkdir).not.toHaveBeenCalled()
+
+    gate.resolve({ close: vi.fn(), status: () => 'idle' })
+    await expect(resolving).resolves.toBe('/tmp/prepared-workdir')
+    expect(resolveWorkdir).toHaveBeenCalledWith('s1', {
+      sessionId: 's1',
+      taskId: 't1',
+      agentId: 'a1',
+    })
+  })
+
+  it('lets stop abort preparation while workdir is waiting outside the operation lane', async () => {
+    let prepareSignal: AbortSignal | undefined
+    const resolveWorkdir = vi.fn(async () => '/tmp/missing-workdir')
+    const manager = new SessionManager({
+      prepare: (_request, signal) => {
+        prepareSignal = signal
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener(
+            'abort',
+            () => reject(new DOMException('prepare aborted', 'AbortError')),
+            { once: true },
+          )
+        })
+      },
+      resolveWorkdir,
+    })
+    await manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+
+    const resolving = manager.workdir('s1')
+    const stopping = manager.stop({ sessionId: 's1', reason: 'task_lifecycle' })
+
+    expect(prepareSignal?.aborted).toBe(true)
+    await expect(stopping).resolves.toEqual({ status: 'stopped' })
+    await expect(resolving).rejects.toMatchObject({ code: 'SessionUnavailable' })
+    expect(resolveWorkdir).not.toHaveBeenCalled()
+  })
+
+  it('rejects workdir resolution without calling the resolver when preparation fails', async () => {
+    const gate = deferred<{ close(): Promise<void>; status(): 'idle' | 'turn_running' }>()
+    const resolveWorkdir = vi.fn(async () => '/tmp/missing-workdir')
+    const manager = new SessionManager({ prepare: () => gate.promise, resolveWorkdir })
+    await manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+
+    const resolving = manager.workdir('s1')
+    gate.reject(new Error('clone failed'))
+
+    await expect(resolving).rejects.toMatchObject({ code: 'SessionUnavailable' })
+    expect(resolveWorkdir).not.toHaveBeenCalled()
+  })
+
   it('rejects a relationship mismatch without replacing the in-flight entry', async () => {
     const gate = deferred<{ close(): Promise<void>; status(): 'idle' | 'turn_running' }>()
     const manager = new SessionManager({ prepare: () => gate.promise })
@@ -285,6 +344,30 @@ describe('SessionManager runtime observations', () => {
 })
 
 describe('SessionManager event wake ownership', () => {
+  it('defers eventsAvailable while preparing until the Runtime queue exists', async () => {
+    let finishPrepare!: (runtime: { status: () => 'idle'; close: () => Promise<void> }) => void
+    const preparing = new Promise<{ status: () => 'idle'; close: () => Promise<void> }>(
+      (resolve) => {
+        finishPrepare = resolve
+      },
+    )
+    const wakeEvents = vi.fn()
+    const manager = new SessionManager({
+      prepare: async () => preparing,
+      onEventsAvailable: wakeEvents,
+    })
+    await manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+
+    expect(manager.eventsAvailable('s1')).toEqual({ status: 'accepted' })
+    expect(manager.eventsAvailable('s1')).toEqual({ status: 'accepted' })
+    expect(wakeEvents).not.toHaveBeenCalled()
+
+    finishPrepare({ status: () => 'idle', close: async () => undefined })
+    await manager.waitForBackground('s1')
+    expect(wakeEvents).toHaveBeenCalledTimes(1)
+    expect(wakeEvents).toHaveBeenCalledWith({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+  })
+
   it('wakes catch-up after prepare and coalesces explicit eventsAvailable through its callback', async () => {
     const wakeEvents = vi.fn()
     const manager = new SessionManager({

@@ -89,12 +89,12 @@ beforeEach(async () => {
     INSERT INTO tasks(id,num,repoId,title,status,agentIds,executorAgentId,createdAt,updatedAt) VALUES('t1',1,'r1','T','open','["a1"]','a1',1,1);
     INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s1','t1','a1','c1','active',1,1);
   `)
-  const app = buildApp({
-    deps: createServerDependencies(db, { publicUrl: 'https://center.test', daemonTimeoutMs: 500 }),
-    router: createRouter(),
-    version: 'test',
+  const deps = createServerDependencies(db, {
+    publicUrl: 'https://center.test',
+    daemonTimeoutMs: 500,
   })
-  api = createServer(toNodeHandler(app))
+  const app = buildApp({ deps, router: createRouter(), version: 'test' })
+  api = createServer(toNodeHandler(app, deps))
   await new Promise<void>((resolve) => api.listen(0, '127.0.0.1', resolve))
   const address = api.address()
   if (!address || typeof address === 'string') throw new Error('api address')
@@ -153,7 +153,7 @@ it('validates canonical relations then routes transient calls with exact bodies 
   expect(db.sqlite.serialize()).toStrictEqual(before)
 })
 
-it('rejects unknown input, missing relations, deleted/offline computers before any daemon call', async () => {
+it('strips unknown session input while rejecting missing relations and offline computers before calls', async () => {
   expect((await rpc('session/gitStatus', { sessionId: 'missing' })).body.code).toBe(
     'SessionNotFound',
   )
@@ -161,10 +161,15 @@ it('rejects unknown input, missing relations, deleted/offline computers before a
     (await rpc('runtime/listModels', { computerId: 'c2', runtimeType: 'claude' })).body.code,
   ).toBe('ComputerOffline')
   expect((await rpc('agent/selfTest', { agentId: 'missing' })).body.code).toBe('ObjectNotFound')
-  expect((await rpc('session/interrupt', { sessionId: 's1', computerId: 'c2' })).body.code).toBe(
-    'InvalidParams',
-  )
-  expect(calls).toHaveLength(0)
+  expect(
+    (await rpc('session/interrupt', { sessionId: 's1', computerId: 'c2' })).response.status,
+  ).toBe(200)
+  expect(calls).toEqual([
+    expect.objectContaining({
+      path: '/api/daemon/session/interrupt',
+      body: { sessionId: 's1' },
+    }),
+  ])
 })
 
 it('maps malformed daemon success to 502 and timeout to OutcomeUnknown without retry', async () => {

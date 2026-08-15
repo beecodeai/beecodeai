@@ -106,6 +106,7 @@ export function CollectionsList() {
                   return (
                     <div
                       role="button"
+                      aria-label={`打开清单 ${collection.name}`}
                       tabIndex={0}
                       key={collection.id}
                       onClick={() => navigate(`/collections/${collection.id}`)}

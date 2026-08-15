@@ -4,18 +4,18 @@ import { buildAttachmentUrl, isAttachmentUrl, resolveAttachmentSrc } from '@/uti
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
     attachment: {
-      downloadUrl: (ref: string, name?: string) =>
-        `https://server.test/api/attachment/download?id=${ref.slice('attachment://'.length)}${name ? `&name=${name}` : ''}`,
+      downloadUrl: (ref: string) =>
+        `https://server.test/api/attachment/download?${new URLSearchParams({ ref })}`,
     },
   }),
 }))
 describe('central attachment URLs', () => {
   it('uses the Server attachment download API instead of /uploads paths', () => {
     expect(buildAttachmentUrl('attachment://a-1', 'report.pdf')).toBe(
-      'https://server.test/api/attachment/download?id=a-1&name=report.pdf',
+      'https://server.test/api/attachment/download?ref=attachment%3A%2F%2Fa-1',
     )
     expect(resolveAttachmentSrc('attachment://a-1')).toBe(
-      'https://server.test/api/attachment/download?id=a-1',
+      'https://server.test/api/attachment/download?ref=attachment%3A%2F%2Fa-1',
     )
   })
   it('never treats arbitrary HTTP URLs as central attachments', () => {

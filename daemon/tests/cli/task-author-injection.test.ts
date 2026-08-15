@@ -136,7 +136,7 @@ describe('task CLI author 注入', () => {
 
   it('task auto-follow-up --disable 以当前 Agent 身份关闭自动跟进', async () => {
     await runTaskCommand(['auto-follow-up', '--id', 'i1', '--disable'])
-    expect(serverApiCall).toHaveBeenCalledWith('task/updateAutoFollowUp', {
+    expect(serverApiCall).toHaveBeenCalledWith('task/setAutoFollowUp', {
       id: 'i1',
       enabled: false,
       authorId: 'claude-dev',
@@ -237,7 +237,7 @@ describe('task CLI author 注入', () => {
     await runTaskCommand(['link', '--id', 'i1', '--related-id', 'i2'])
     expect(serverApiCall).toHaveBeenCalledWith('task/link', {
       id: 'i1',
-      relatedTaskId: 'i2',
+      relatedId: 'i2',
       authorId: 'claude-dev',
       authorType: 'agent',
       authorTaskId: 'test-task-ctx',

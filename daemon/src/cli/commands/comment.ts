@@ -43,7 +43,7 @@ export function registerCommentCommands(program: Command): void {
       withErrorHandling(async (opts: { taskId: string; afterId?: string }) => {
         const params: Record<string, unknown> = { taskId: opts.taskId }
         if (opts.afterId) {
-          params.afterId = parseInt(opts.afterId, 10)
+          params.afterEventId = parseInt(opts.afterId, 10)
         }
         const result = await serverApiCall('comment/list', params)
         output(result, (data) => {

@@ -8,19 +8,19 @@ import {
   objectNotFound,
   parse,
   type Register,
-  strict,
   taskRow,
 } from './business-shared.js'
+import { extractMentions } from './markdown-mentions.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
 import { recurringCursor } from './recurrence.js'
-import { ensureRequestAuthorNotSpoofed, resolveRequestAuthor } from './request-author-context.js'
+import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { planSessionTarget } from './session-planner.js'
 import { appendEvent as append } from './task-events.js'
 
 const taskCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    strict({
+    z.object({
       repoId: z.string(),
       title: z.string().trim().min(1),
       description: z.string().optional(),
@@ -36,11 +36,11 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
   )
   const sqlite = db(ctx)
   const requestAuthor = resolveRequestAuthor(ctx)
-  ensureRequestAuthorNotSpoofed(raw as Record<string, unknown>, requestAuthor)
   const repo = getRow(sqlite, 'repos', p.repoId)
   if (!repo || repo.repoType === 'systemTest') objectNotFound('repo', p.repoId)
   const taskId = id('task')
   const time = now()
+  const mentions = extractMentions(p.description ?? '')
   const nextRunAt = recurringCursor({
     enabled: p.isRecurring ?? false,
     recurrenceRule: p.recurrenceRule ?? null,
@@ -54,7 +54,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
     ).n
     sqlite
       .prepare(
-        `INSERT INTO tasks(id,num,repoId,title,description,status,createdAt,updatedAt,isRecurring,recurrenceRule,dtstart,recurringAgentIds,nextRunAt) VALUES(?,?,?,?,?,'open',?,?,?,?,?,?,?)`,
+        `INSERT INTO tasks(id,num,repoId,title,description,status,createdAt,updatedAt,isRecurring,recurrenceRule,dtstart,recurringAgentIds,nextRunAt,credentialIds,referencedRepoIds) VALUES(?,?,?,?,?,'open',?,?,?,?,?,?,?,?,?)`,
       )
       .run(
         taskId,
@@ -69,6 +69,8 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
         p.dtstart ?? null,
         JSON.stringify(p.recurringAgentIds ?? []),
         nextRunAt,
+        JSON.stringify(mentions.credentialIds),
+        JSON.stringify(mentions.repoIds),
       )
     append(sqlite, {
       taskId: taskId,
@@ -82,19 +84,25 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
   return taskRow(getRow(sqlite, 'tasks', taskId) as Record<string, unknown>)
 }
 export const taskGet: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.string() }), raw)
+  const p = parse(z.object({ id: z.string() }), raw)
   const r = getRow(db(ctx), 'tasks', p.id)
   if (!r) objectNotFound('task', p.id)
   return taskRow(r)
 }
 const taskList: RpcHandler = async (ctx, raw) => {
   parse(
-    strict({ repoId: z.string().optional(), status: z.enum(['open', 'closed']).optional() }),
+    z
+      .object({
+        repoId: z.string().optional(),
+        status: z.enum(['open', 'closed']).optional(),
+        isRecurring: z.boolean().optional(),
+      })
+      .strict(),
     raw,
   )
-  const p = raw as { repoId?: string; status?: string }
+  const p = raw as { repoId?: string; status?: string; isRecurring?: boolean }
   let q = 'SELECT * FROM tasks WHERE 1=1'
-  const vals: string[] = []
+  const vals: unknown[] = []
   if (p.repoId) {
     q += ' AND repoId=?'
     vals.push(p.repoId)
@@ -103,26 +111,30 @@ const taskList: RpcHandler = async (ctx, raw) => {
     q += ' AND status=?'
     vals.push(p.status)
   }
+  if (p.isRecurring !== undefined) {
+    q += ' AND isRecurring=?'
+    vals.push(p.isRecurring ? 1 : 0)
+  }
+  q +=
+    " AND EXISTS(SELECT 1 FROM repos WHERE repos.id=tasks.repoId AND repos.repoType<>'systemTest')"
   return {
     items: db(ctx)
-      .prepare(`${q} ORDER BY createdAt,id`)
+      .prepare(`${q} ORDER BY createdAt DESC`)
       .all(...vals)
       .map((r) => taskRow(r as Record<string, unknown>)),
   }
 }
 const taskEvents: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    strict({
+    z.object({
       taskId: z.string(),
       afterEventId: z.number().int().min(0).optional(),
-      limit: z.number().int().min(1).max(500).optional(),
     }),
     raw,
   )
-  if (!getRow(db(ctx), 'tasks', p.taskId)) objectNotFound('task', p.taskId)
   const rows = db(ctx)
-    .prepare('SELECT * FROM taskEvents WHERE taskId=? AND id>? ORDER BY id LIMIT ?')
-    .all(p.taskId, p.afterEventId ?? 0, p.limit ?? 100) as Record<string, unknown>[]
+    .prepare('SELECT * FROM taskEvents WHERE taskId=? AND id>? ORDER BY id')
+    .all(p.taskId, p.afterEventId ?? 0) as Record<string, unknown>[]
   return {
     items: enrichPullRequestLinks(
       db(ctx),
@@ -147,32 +159,28 @@ type Change = {
 }
 const updateAgents: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    strict({
+    z.object({
       id: z.string(),
       changes: z
         .array(
-          z
-            .object({
-              action: z.enum([
-                'assign_agent',
-                'pause_agent',
-                'resume_agent',
-                'remove_agent',
-                'assign_role',
-              ]),
-              agentId: z.string().optional(),
-              role: z.enum(['executor', 'reviewer']).optional(),
-              toAgentId: z.string().optional(),
-            })
-            .strict(),
+          z.object({
+            action: z.enum([
+              'assign_agent',
+              'pause_agent',
+              'resume_agent',
+              'remove_agent',
+              'assign_role',
+            ]),
+            agentId: z.string().optional(),
+            role: z.enum(['executor', 'reviewer']).optional(),
+            toAgentId: z.string().optional(),
+          }),
         )
         .min(1),
     }),
     raw,
   ) as { id: string; changes: Change[] }
   const sqlite = db(ctx)
-  const requestAuthor = resolveRequestAuthor(ctx)
-  ensureRequestAuthorNotSpoofed(raw as Record<string, unknown>, requestAuthor)
   const tx = sqlite.transaction(() => {
     const taskRaw = getRow(sqlite, 'tasks', p.id)
     if (!taskRaw) objectNotFound('task', p.id)
@@ -220,6 +228,14 @@ const updateAgents: RpcHandler = async (ctx, raw) => {
         if (change.role === 'executor') executor = aid
         else reviewer = aid
       }
+    }
+    const [firstMember, secondMember] = [...active, ...paused]
+    if (firstMember === undefined) {
+      executor = null
+      reviewer = null
+    } else {
+      executor ??= firstMember
+      reviewer ??= secondMember ?? executor
     }
     sqlite
       .prepare(

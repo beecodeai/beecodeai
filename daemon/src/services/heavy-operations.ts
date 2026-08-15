@@ -1,11 +1,30 @@
 import { type ChildProcess, spawn as nodeSpawn } from 'node:child_process'
-import { mkdir, readFile, rmdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import {
+  access,
+  mkdir,
+  open,
+  readFile,
+  readlink,
+  realpath,
+  rmdir,
+  stat,
+  writeFile,
+} from 'node:fs/promises'
+import { delimiter, join, resolve } from 'node:path'
 import { type HeavyWorkloadStats, readHeavyWorkloadStats } from '../resources/heavy-stats'
 
 const POPULATED_TIMEOUT_MS = 30_000
+const EXEC_CONFIRM_TIMEOUT_MS = 5_000
+const HEAVY_LAUNCH_READY = 'BEECODEAI_HEAVY_READY\n'
+const HEAVY_LAUNCH_SCRIPT =
+  'if ! printf "%s" "$$" > "$1"; then exit 70; fi; if ! printf "BEECODEAI_HEAVY_READY\\n" >&3; then exit 71; fi; exec 3>&-; shift; exec "$@"'
 
 type Spawn = typeof nodeSpawn
+
+interface ExecutableTarget {
+  path: string
+  interpreter: string | null
+}
 
 export interface HeavyOperations {
   start(name: string, argv: string[]): Promise<{ name: string; pid: number; status: 'started' }>
@@ -18,16 +37,19 @@ export function createHeavyOperations(options: {
   spawn?: Spawn
   waitPopulatedZero?: (cgroupPath: string, timeoutMs: number) => Promise<boolean>
   removeWorkloadDir?: (cgroupPath: string) => Promise<void>
-  assignProcess?: (cgroupPath: string, pid: number) => Promise<void>
   reportBackgroundError?: (error: unknown, context: Record<string, unknown>) => void
+  waitLauncherReady?: (
+    child: ChildProcess,
+    cgroupPath: string,
+    executable: ExecutableTarget,
+  ) => Promise<void>
 }): HeavyOperations {
   const spawn = options.spawn ?? nodeSpawn
   const waitForEmpty = options.waitPopulatedZero ?? waitPopulatedZero
   const removeWorkloadDir = options.removeWorkloadDir ?? ((path) => rmdir(path))
-  const assignProcess =
-    options.assignProcess ?? ((path, pid) => writeFile(join(path, 'cgroup.procs'), String(pid)))
   const workloadCleanups = new Map<string, () => Promise<void>>()
   const reportBackgroundError = options.reportBackgroundError ?? defaultBackgroundErrorReporter
+  const waitLauncherReady = options.waitLauncherReady ?? waitForLauncherReady
 
   return {
     async start(name, argv) {
@@ -60,12 +82,23 @@ export function createHeavyOperations(options: {
       workloadCleanups.set(cgroupPath, cleanupOnce)
 
       try {
-        const [command, ...args] = argv
-        child = spawn(command, args, {
-          detached: true,
-          env: process.env,
-          stdio: 'ignore',
-        })
+        const [command] = argv
+        const executable = await assertExecutable(command)
+        child = spawn(
+          '/bin/bash',
+          [
+            '-c',
+            HEAVY_LAUNCH_SCRIPT,
+            'beecodeai-heavy-launch',
+            join(cgroupPath, 'cgroup.procs'),
+            ...argv,
+          ],
+          {
+            detached: true,
+            env: process.env,
+            stdio: ['ignore', 'ignore', 'ignore', 'pipe'],
+          },
+        )
         child.once('exit', () => {
           exited = true
           resolveExit()
@@ -82,7 +115,7 @@ export function createHeavyOperations(options: {
         await waitForSpawn(child)
         spawned = true
         if (child.pid === undefined) throw new Error('heavy child PID 不可用')
-        await assignProcess(cgroupPath, child.pid)
+        await waitLauncherReady(child, cgroupPath, executable)
         assigned = true
         if (exited) {
           void cleanupOnce().catch((error) =>
@@ -200,6 +233,105 @@ async function cleanupWorkloadClaim(
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
   }
+}
+
+async function assertExecutable(command: string | undefined): Promise<ExecutableTarget> {
+  if (!command) throw new Error('heavy workload 命令不能为空')
+  const candidates = command.includes('/')
+    ? [resolve(command)]
+    : (process.env.PATH ?? '')
+        .split(delimiter)
+        .filter(Boolean)
+        .map((path) => join(path, command))
+  for (const candidate of candidates) {
+    try {
+      await access(candidate, 1)
+      if (!(await stat(candidate)).isFile()) continue
+      const handle = await open(candidate, 'r')
+      try {
+        const prefix = Buffer.alloc(256)
+        const { bytesRead } = await handle.read(prefix, 0, prefix.length, 0)
+        const firstLine = prefix.subarray(0, bytesRead).toString('utf8').split('\n', 1)[0]
+        if (firstLine?.startsWith('#!')) {
+          const interpreter = firstLine.slice(2).trim().split(/\s+/, 1)[0]
+          if (!interpreter) continue
+          await access(interpreter, 1)
+          if (!(await stat(interpreter)).isFile()) continue
+          return { path: await realpath(candidate), interpreter: await realpath(interpreter) }
+        }
+      } finally {
+        await handle.close()
+      }
+      return { path: await realpath(candidate), interpreter: null }
+    } catch {
+      // Continue searching the remaining PATH entries.
+    }
+  }
+  throw new Error(`heavy workload exec 目标不可执行: ${command}`)
+}
+
+async function waitForLauncherReady(
+  child: ChildProcess,
+  _cgroupPath: string,
+  executable: ExecutableTarget,
+): Promise<void> {
+  const readiness = child.stdio?.[3]
+  if (!readiness) throw new Error('heavy launcher readiness pipe 不可用')
+  await new Promise<void>((resolveReady, reject) => {
+    const chunks: Buffer[] = []
+    const onData = (chunk: Buffer | string) => chunks.push(Buffer.from(chunk))
+    const onError = (error: Error) => {
+      cleanup()
+      reject(error)
+    }
+    const onEnd = () => {
+      cleanup()
+      const value = Buffer.concat(chunks).toString('utf8')
+      if (value === HEAVY_LAUNCH_READY) resolveReady()
+      else reject(new Error(`heavy launcher readiness 无效: ${JSON.stringify(value)}`))
+    }
+    const cleanup = () => {
+      readiness.off('data', onData)
+      readiness.off('error', onError)
+      readiness.off('end', onEnd)
+    }
+    readiness.on('data', onData)
+    readiness.once('error', onError)
+    readiness.once('end', onEnd)
+  })
+  await waitForLauncherExec(child, executable)
+}
+
+async function waitForLauncherExec(
+  child: ChildProcess,
+  executable: ExecutableTarget,
+): Promise<void> {
+  if (child.pid === undefined) throw new Error('heavy launcher PID 不可用')
+  const deadline = Date.now() + EXEC_CONFIRM_TIMEOUT_MS
+  const launcherExecutable = await realpath('/bin/bash')
+  while (Date.now() < deadline) {
+    let commandLine: Buffer
+    let runningExecutable: string
+    try {
+      commandLine = await readFile(`/proc/${child.pid}/cmdline`)
+      runningExecutable = await readlink(`/proc/${child.pid}/exe`)
+    } catch (error) {
+      if (['ENOENT', 'ESRCH'].includes((error as NodeJS.ErrnoException).code ?? ''))
+        throw new Error('heavy launcher exec 未成功：进程已退出')
+      throw error
+    }
+    const argv = commandLine.toString('utf8').split('\0')
+    const stillLauncher =
+      argv[1] === '-c' && argv[2] === HEAVY_LAUNCH_SCRIPT && argv[3] === 'beecodeai-heavy-launch'
+    if (executable.interpreter) {
+      if (runningExecutable !== launcherExecutable) return
+      if (executable.interpreter === launcherExecutable && !stillLauncher) return
+    } else if (runningExecutable === executable.path) {
+      return
+    }
+    await new Promise<void>((resolveTurn) => setImmediate(resolveTurn))
+  }
+  throw new Error(`heavy launcher exec 未在 ${EXEC_CONFIRM_TIMEOUT_MS}ms 内完成`)
 }
 
 async function waitForChildExit(child: ChildProcess, exitPromise: Promise<void>): Promise<void> {

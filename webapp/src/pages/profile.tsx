@@ -191,6 +191,7 @@ function ListItem({
   return (
     <div
       role="button"
+      aria-label={label}
       tabIndex={0}
       onClick={onClick}
       onKeyDown={(e) => {

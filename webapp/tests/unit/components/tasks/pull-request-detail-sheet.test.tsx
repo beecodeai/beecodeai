@@ -258,6 +258,10 @@ describe('PullRequestDetailSheet', () => {
     } as const
     const rendered = render(<PullRequestDetailSheet {...props} onSnapshotLoaded={vi.fn()} />)
     await waitFor(() => expect(view).toHaveBeenCalledTimes(1))
+    expect(view).toHaveBeenCalledWith({
+      taskId: 'repo_1',
+      url: 'https://github.com/acme/app/pull/42',
+    })
 
     rendered.rerender(<PullRequestDetailSheet {...props} onSnapshotLoaded={vi.fn()} />)
 
@@ -381,9 +385,7 @@ describe('PullRequestDetailSheet', () => {
     await waitFor(() => expect(merge).toHaveBeenCalledTimes(1))
     expect(merge).toHaveBeenCalledWith({
       taskId: 'repo_1',
-      sessionId: 'session-1',
       url: 'https://github.com/acme/app/pull/42',
-      authorType: 'human',
     })
     const mergeResult = await screen.findByText('平台已确认合并')
     expect(mergeResult).toBeInTheDocument()

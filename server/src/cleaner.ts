@@ -96,6 +96,11 @@ export class Cleaner {
           component: 'cleaner',
           taskId: taskId,
           phase: 'remote',
+          code:
+            error && typeof error === 'object' && 'code' in error
+              ? String(error.code)
+              : 'UnknownError',
+          message: error instanceof Error ? error.message : String(error),
           error: String(error),
         }),
       )

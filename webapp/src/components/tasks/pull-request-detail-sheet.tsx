@@ -103,7 +103,6 @@ export function PullRequestDetailSheet({
     try {
       const next = await client.pullRequest.view({
         taskId: taskId,
-        sessionId: executorSessionId,
         url: link.href,
       })
       hasSnapshotRef.current = true
@@ -155,9 +154,7 @@ export function PullRequestDetailSheet({
     try {
       const result = await client.pullRequest.merge({
         taskId: taskId,
-        sessionId: executorSessionId,
         url: canonicalLinkUrl(link),
-        authorType: 'human',
       })
       setSnapshot(result.snapshot)
       onSnapshotLoadedRef.current?.(link, result.snapshot)

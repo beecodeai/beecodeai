@@ -3,7 +3,9 @@ import type Database from 'better-sqlite3'
 import { z } from 'zod'
 import { RpcError, type RpcHandler } from './rpc.js'
 
-export const strict = <T extends z.ZodRawShape>(shape: T) => z.object(shape).strict()
+export const SLUG_RE = /^[a-zA-Z0-9]([a-zA-Z0-9._-]*[a-zA-Z0-9])?$/
+export const SlugSchema = z.string().min(1).max(64).regex(SLUG_RE)
+
 export function parse<T>(schema: z.ZodType<T>, raw: unknown): T {
   const result = schema.safeParse(raw)
   if (!result.success)
@@ -43,7 +45,7 @@ export function repoRow(row: Record<string, unknown>) {
     repoType: String(row.repoType),
     computerId: row.computerId === null ? null : String(row.computerId),
     gitUrl: row.gitUrl === null ? null : String(row.gitUrl),
-    branch: row.branch === null ? null : String(row.branch),
+    branch: row.branch === null ? 'main' : String(row.branch),
     localPath: row.localPath === null ? null : String(row.localPath),
     description: row.description === null ? null : String(row.description),
     subdirectory: row.subdirectory === null ? null : String(row.subdirectory),

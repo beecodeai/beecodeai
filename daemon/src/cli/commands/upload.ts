@@ -143,7 +143,7 @@ async function doUpload(filePath: string): Promise<void> {
   const result = JSON.parse(responseBody)
   output(result, (data) => {
     const d = data as Record<string, unknown>
-    console.log(`上传成功: ${d.path}`)
+    console.log(`上传成功: ${d.attachmentRef}`)
   })
 }
 
@@ -168,14 +168,8 @@ async function parseAttachmentError(response: Response): Promise<UploadCommandEr
 }
 
 async function downloadAttachment(attachmentRef: string, outputPath: string): Promise<void> {
-  const response = await fetch(`${resolveServerBaseUrl()}/api/attachment/download`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      ...attachmentContext(),
-      attachmentRef: attachmentRef,
-    }),
-  })
+  const query = new URLSearchParams({ ref: attachmentRef })
+  const response = await fetch(`${resolveServerBaseUrl()}/api/attachment/download?${query}`)
   if (!response.ok) throw await parseAttachmentError(response)
 
   const contentType = response.headers.get('content-type')
@@ -183,12 +177,13 @@ async function downloadAttachment(attachmentRef: string, outputPath: string): Pr
   const filename = response.headers.get('x-attachment-filename')
   const mediaType = response.headers.get('x-attachment-media-type')
   if (
-    contentType !== 'application/octet-stream' ||
+    contentType?.toLowerCase() !== 'application/octet-stream' ||
     !rawLength ||
     !/^(0|[1-9][0-9]*)$/.test(rawLength) ||
     !filename ||
-    basename(filename) !== filename ||
-    !mediaType
+    !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(filename) ||
+    !mediaType ||
+    !/^[-+.A-Za-z0-9]+\/[-+.A-Za-z0-9]+$/.test(mediaType)
   ) {
     throw new UploadCommandError('附件下载响应非法', 'InvalidAttachmentResponse', 502)
   }

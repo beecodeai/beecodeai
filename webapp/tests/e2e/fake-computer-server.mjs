@@ -117,10 +117,13 @@ function readBody(req) {
 function sendAttachment(res) {
   const body = 'central Attachment acceptance content\n'
   res.writeHead(200, {
-    'content-type': 'text/plain; charset=utf-8',
+    'content-type': 'application/octet-stream',
     'content-length': Buffer.byteLength(body),
-    'content-disposition': 'inline; filename=acceptance.txt',
+    'content-disposition': 'attachment; filename=acceptance.txt',
+    'x-attachment-filename': 'acceptance.txt',
+    'x-attachment-media-type': 'text/plain',
     'access-control-allow-origin': '*',
+    'access-control-expose-headers': 'Content-Length,X-Attachment-Filename,X-Attachment-Media-Type',
   })
   res.end(body)
 }
@@ -247,7 +250,7 @@ const server = http
     if (req.url === '/__test/requests') return send(res, 200, requests)
     if (req.url === '/__test/ws') return send(res, 200, { connections: wsConnections })
     if (acceptance && req.method === 'GET' && requestUrl.pathname === '/api/attachment/download') {
-      return requestUrl.searchParams.get('id') === 'attachment-qa'
+      return requestUrl.searchParams.get('ref') === 'attachment://attachment-qa'
         ? sendAttachment(res)
         : send(res, 404, { code: 'ObjectNotFound', message: 'Attachment not found' })
     }
@@ -340,7 +343,8 @@ const server = http
       }
       return send(res, 200, {
         computerId: 'computer-1',
-        installCommand: 'install beecodeai --computer computer-1',
+        installCommand:
+          "sudo bash daemon/install.sh --server-url 'http://127.0.0.1:9628' --computer-id 'computer-1'",
       })
     }
     if (req.url === '/api/computer/get') {
@@ -526,7 +530,7 @@ const server = http
       return send(res, 503, { code: 'OutcomeUnknown', message: 'unknown' })
     if (
       taskSession &&
-      (req.url === '/api/session/gitStatus' || req.url === '/api/session/getContextUsage')
+      (req.url === '/api/session/gitStatus' || req.url === '/api/session/contextUsage')
     )
       return send(
         res,
@@ -593,7 +597,7 @@ const server = http
         return send(res, 503, { code: 'ComputerOffline', message: 'offline' })
       return offline
         ? send(res, 503, { code: 'ComputerOffline', message: 'offline' })
-        : send(res, 200, { online: true })
+        : send(res, 200, { ok: true, computerId: params.computerId })
     }
     if (req.url === '/api/computer/resource') {
       return offline

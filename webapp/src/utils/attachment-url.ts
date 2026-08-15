@@ -16,16 +16,9 @@ export function getAttachmentId(src: string): string {
 export function extractStoredFilename(src: string): string {
   return getAttachmentId(src)
 }
-export interface BuildAttachmentUrlOpts {
-  download?: boolean
-}
-export function buildAttachmentUrl(
-  src: string,
-  displayName: string,
-  opts?: BuildAttachmentUrlOpts,
-): string {
+export function buildAttachmentUrl(src: string, _displayName: string): string {
   if (!isAttachmentUrl(src)) return src
-  return getClient()?.attachment.downloadUrl(src, displayName || undefined, opts?.download) ?? src
+  return getClient()?.attachment.downloadUrl(src) ?? src
 }
 export function resolveAttachmentSrc(raw: string | undefined): string | undefined {
   return raw && isAttachmentUrl(raw) ? buildAttachmentUrl(raw, '') : raw

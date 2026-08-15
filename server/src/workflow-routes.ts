@@ -8,12 +8,11 @@ import {
   type Register,
   sql,
   stamp,
-  strict,
   taskRow as task,
 } from './business-shared.js'
 import { recurringCursor } from './recurrence.js'
 import { closeTaskAndChainRecurring } from './recurring-task.js'
-import { ensureRequestAuthorNotSpoofed, resolveRequestAuthor } from './request-author-context.js'
+import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { planSessionTarget } from './session-planner.js'
 import { type Author, appendEvent as append } from './task-events.js'
@@ -52,6 +51,28 @@ export function applyWorkflow(
   a: Author,
 ) {
   const t = get(db, 'tasks', taskId) as Record<string, unknown>
+  if (action === 'enter-privileged' || action === 'exit-privileged') {
+    if (a.type !== 'human') throw new RpcError('PermissionDenied', 'Workflow permission denied')
+    const entering = action === 'enter-privileged'
+    if (
+      t.status !== 'open' ||
+      (entering && t.workflowStage === 'done') ||
+      Boolean(t.privilegedMode) === entering
+    )
+      throw new RpcError('InvalidWorkflowTransition', 'Invalid workflow transition')
+    db.prepare('UPDATE tasks SET privilegedMode=? WHERE id=?').run(entering ? 1 : 0, taskId)
+    return append(db, {
+      taskId,
+      type: 'workflow_action',
+      payload: {
+        workflowAction: action,
+        oldStage: t.workflowStage,
+        newStage: t.workflowStage,
+        content,
+      },
+      author: a,
+    })
+  }
   const rule = workflow[action]
   if (!rule?.from.includes(t.workflowStage as string))
     throw new RpcError('InvalidWorkflowTransition', 'Invalid workflow transition')
@@ -64,7 +85,9 @@ export function applyWorkflow(
           ? a.id === t.reviewerAgentId
           : false
   if (!ok) throw new RpcError('PermissionDenied', 'Workflow permission denied')
-  db.prepare('UPDATE tasks SET workflowStage=? WHERE id=?').run(rule.to, taskId)
+  if (rule.to === 'done')
+    db.prepare('UPDATE tasks SET workflowStage=?,privilegedMode=0 WHERE id=?').run(rule.to, taskId)
+  else db.prepare('UPDATE tasks SET workflowStage=? WHERE id=?').run(rule.to, taskId)
   const eventId = append(db, {
     taskId,
     type: 'workflow_action',
@@ -76,7 +99,7 @@ export function applyWorkflow(
 
 const taskUpdate: RpcHandler = async (ctx, raw) => {
   const p = parse(
-      strict({
+      z.object({
         id: z.string(),
         title: z.string().min(1).optional(),
         description: z.string().optional(),
@@ -118,7 +141,7 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
   return task(get(db, 'tasks', p.id) as Record<string, unknown>)
 }
 const taskAuto: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.string(), enabled: z.boolean() }), raw),
+  const p = parse(z.object({ id: z.string(), enabled: z.boolean() }), raw),
     db = sql(ctx)
   if (!get(db, 'tasks', p.id)) nf('task', p.id)
   db.prepare(
@@ -129,12 +152,17 @@ const taskAuto: RpcHandler = async (ctx, raw) => {
 const taskLifecycle =
   (kind: 'close' | 'reopen'): RpcHandler =>
   async (ctx, raw) => {
-    const p = parse(strict({ id: z.string() }), raw),
+    const p = parse(
+        z.object({
+          id: z.string(),
+          ...(kind === 'close' ? { permanent: z.boolean().optional() } : {}),
+        }),
+        raw,
+      ),
       db = sql(ctx)
     if (!get(db, 'tasks', p.id)) nf('task', p.id)
     const a = resolveRequestAuthor(ctx)
-    ensureRequestAuthorNotSpoofed(raw as Record<string, unknown>, a)
-    if (kind === 'close') closeTaskAndChainRecurring(db, p.id, stamp(), a)
+    if (kind === 'close') closeTaskAndChainRecurring(db, p.id, stamp(), a, p.permanent === true)
     else
       db.transaction(() => {
         const at = stamp()
@@ -149,7 +177,7 @@ const taskLifecycle =
     return task(get(db, 'tasks', p.id) as Record<string, unknown>)
   }
 const taskLink: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.string(), relatedId: z.string() }), raw),
+  const p = parse(z.object({ id: z.string(), relatedId: z.string() }), raw),
     db = sql(ctx)
   for (const id of [p.id, p.relatedId]) if (!get(db, 'tasks', id)) nf('task', id)
   db.transaction(() => {
@@ -176,7 +204,7 @@ const taskLink: RpcHandler = async (ctx, raw) => {
   return { linked: true }
 }
 const taskTrigger: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.string() }), raw),
+  const p = parse(z.object({ id: z.string() }), raw),
     db = sql(ctx),
     t = get(db, 'tasks', p.id)
   if (!t) nf('task', p.id)

@@ -8,13 +8,12 @@ import {
   type Register,
   sql,
   stamp,
-  strict,
 } from './business-shared.js'
 import type { RpcHandler } from './rpc.js'
 
 const collectionCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(
-      strict({
+      z.object({
         name: z.string().min(1),
         repoIds: z.array(z.string()).optional(),
         order: z.number().int().optional(),
@@ -46,13 +45,12 @@ function collection(db: Database.Database, id: number) {
   }
 }
 const collectionList: RpcHandler = async (ctx, raw) => {
-  parse(strict({}), raw)
+  parse(z.object({}).strict(), raw)
   return {
     items: (
-      sql(ctx).prepare('SELECT * FROM collections ORDER BY "order",id').all() as Record<
-        string,
-        unknown
-      >[]
+      sql(ctx)
+        .prepare('SELECT * FROM collections ORDER BY "order" DESC,createdAt DESC')
+        .all() as Record<string, unknown>[]
     ).map((r) => ({
       id: Number(r.id),
       name: String(r.name),
@@ -64,10 +62,10 @@ const collectionList: RpcHandler = async (ctx, raw) => {
   }
 }
 const collectionGet: RpcHandler = async (ctx, raw) =>
-  collection(sql(ctx), parse(strict({ id: z.number().int() }), raw).id)
+  collection(sql(ctx), parse(z.object({ id: z.number().int() }), raw).id)
 const collectionUpdate: RpcHandler = async (ctx, raw) => {
   const p = parse(
-      strict({
+      z.object({
         id: z.number().int(),
         name: z.string().min(1).optional(),
         repoIds: z.array(z.string()).optional(),
@@ -90,7 +88,7 @@ const collectionUpdate: RpcHandler = async (ctx, raw) => {
   return collection(db, p.id)
 }
 const collectionDelete: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.number().int() }), raw),
+  const p = parse(z.object({ id: z.number().int() }), raw),
     db = sql(ctx)
   collection(db, p.id)
   db.prepare('DELETE FROM collections WHERE id=?').run(p.id)

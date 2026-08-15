@@ -68,12 +68,12 @@ describe('Computer pages', () => {
     vi.clearAllMocks()
     useComputerStoreState = { computers: [computer], loading: false, error: null }
     api.get.mockResolvedValue(computer)
-    api.status.mockResolvedValue({ online: true })
+    api.status.mockResolvedValue({ ok: true, computerId: 'computer-1' })
     api.resource.mockResolvedValue(resource)
     api.runtimeInfo.mockResolvedValue({ items: [] })
   })
 
-  it('lists central Computers without endpoint or fake reachability', () => {
+  it('lists central Computers with realtime online status', async () => {
     render(
       <MemoryRouter>
         <ComputersList />
@@ -81,7 +81,19 @@ describe('Computer pages', () => {
     )
     expect(screen.getByText('Workstation')).toBeInTheDocument()
     expect(screen.getByText('computer-1')).toBeInTheDocument()
-    expect(screen.queryByText(/online|offline|endpoint/i)).not.toBeInTheDocument()
+    expect(await screen.findByText('在线')).toBeInTheDocument()
+    expect(api.status).toHaveBeenCalledWith({ computerId: 'computer-1' })
+  })
+
+  it('does not mislabel an unknown list status failure as offline', async () => {
+    api.status.mockRejectedValue(new Error('transport failed'))
+    render(
+      <MemoryRouter>
+        <ComputersList />
+      </MemoryRouter>,
+    )
+    expect(await screen.findByText('状态异常')).toBeInTheDocument()
+    expect(screen.queryByText('离线')).not.toBeInTheDocument()
   })
 
   it('loads independent realtime capability sections by computerId', async () => {

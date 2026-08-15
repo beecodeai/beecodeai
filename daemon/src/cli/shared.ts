@@ -140,15 +140,37 @@ async function endpointApiCall(
   method: string,
   params: Record<string, unknown>,
   sessionContext?: string,
+  signal?: AbortSignal,
 ): Promise<unknown> {
-  const response = await fetch(`${baseUrl}/api/${method}`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(sessionContext ? { 'x-beecodeai-session-context': sessionContext } : {}),
-    },
-    body: JSON.stringify(params),
-  })
+  let response: Response
+  try {
+    response = await fetch(`${baseUrl}/api/${method}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(sessionContext ? { 'x-beecodeai-session-context': sessionContext } : {}),
+      },
+      body: JSON.stringify(params),
+      signal,
+    })
+  } catch {
+    if (
+      signal?.aborted &&
+      signal.reason instanceof DOMException &&
+      signal.reason.name === 'TimeoutError'
+    ) {
+      throw new EndpointApiError({
+        code: 'OutcomeUnknown',
+        message: `Daemon request timed out after 5000ms: ${method}`,
+        status: 504,
+      })
+    }
+    throw new EndpointApiError({
+      code: 'EndpointUnreachable',
+      message: `Endpoint request failed: ${method}`,
+      status: 503,
+    })
+  }
 
   if (!response.ok) {
     const payload = await response.json().catch(() => null)
@@ -181,7 +203,13 @@ export function daemonApiCall(
   method: string,
   params: Record<string, unknown> = {},
 ): Promise<unknown> {
-  return endpointApiCall(resolveDaemonBaseUrl(), method, params)
+  return endpointApiCall(
+    resolveDaemonBaseUrl(),
+    method,
+    params,
+    undefined,
+    AbortSignal.timeout(5000),
+  )
 }
 
 /**

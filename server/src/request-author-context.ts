@@ -1,11 +1,9 @@
 import { z } from 'zod'
-import { getRow, objectNotFound, strict, stringArray } from './business-shared.js'
+import { getRow, objectNotFound } from './business-shared.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import type { Author } from './task-events.js'
 
 type Context = {
-  serverUrl: string
-  daemonUrl: string
   sessionId: string
   agentId: string
   taskId: string
@@ -19,19 +17,14 @@ function parseContext(encoded: string): Context {
   } catch {
     throw new RpcError('InvalidParams', 'Invalid Session context')
   }
-  const result = strict({
-    serverUrl: z.url(),
-    daemonUrl: z.url(),
-    sessionId: z.string().min(1),
-    agentId: z.string().min(1),
-    taskId: z.string().min(1),
-  }).safeParse(value)
+  const result = z
+    .object({
+      sessionId: z.string().min(1),
+      agentId: z.string().min(1),
+      taskId: z.string().min(1),
+    })
+    .safeParse(value)
   if (!result.success) throw new RpcError('InvalidParams', 'Invalid Session context')
-  for (const rawUrl of [result.data.serverUrl, result.data.daemonUrl]) {
-    const url = new URL(rawUrl)
-    if (!['http:', 'https:'].includes(url.protocol) || url.search || url.hash)
-      throw new RpcError('InvalidParams', 'Invalid Session context URL')
-  }
   return result.data
 }
 export function resolveRequestAuthor(ctx: Parameters<RpcHandler>[0]): Author {
@@ -41,22 +34,9 @@ export function resolveRequestAuthor(ctx: Parameters<RpcHandler>[0]): Author {
   const session = getRow(db, 'sessions', context.sessionId)
   if (!session)
     throw new RpcError('SessionNotFound', 'Session not found', { sessionId: context.sessionId })
-  if (session.taskId !== context.taskId || session.agentId !== context.agentId)
-    throw new RpcError('PermissionDenied', 'Session context relation mismatch')
-  const task = getRow(db, 'tasks', context.taskId)
-  if (!task) objectNotFound('task', context.taskId)
-  if (
-    ![...stringArray(task.agentIds), ...stringArray(task.pausedAgentIds)].includes(context.agentId)
-  )
-    throw new RpcError('PermissionDenied', 'Agent is not a Task member')
-  return { type: 'agent', id: context.agentId, taskId: context.taskId }
-}
-export function ensureRequestAuthorNotSpoofed(raw: Record<string, unknown>, author: Author) {
-  for (const [key, expected] of [
-    ['authorType', author.type],
-    ['authorId', author.id],
-    ['authorTaskId', author.taskId],
-  ] as const)
-    if (raw[key] !== undefined && raw[key] !== expected)
-      throw new RpcError('InvalidParams', 'Author conflicts with Session context')
+  const taskId = String(session.taskId)
+  const agentId = String(session.agentId)
+  const task = getRow(db, 'tasks', taskId)
+  if (!task) objectNotFound('task', taskId)
+  return { type: 'agent', id: agentId, taskId }
 }

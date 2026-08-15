@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { z } from 'zod'
 import { attachmentPath } from './attachment-path.js'
-import type { BinaryResult } from './binary-result.js'
 import {
   getRow as get,
   objectNotFound as nf,
@@ -11,87 +10,88 @@ import {
   type Register,
   sql,
   stamp,
-  strict,
   uuid,
 } from './business-shared.js'
+import type { ServerDependencies } from './dependencies.js'
 import { extractAttachmentRefs as extractRefs } from './markdown-attachments.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 
-const attachmentUpload: RpcHandler = async (ctx, raw) => {
-  const p = parse(
-      strict({
-        taskId: z.string(),
-        filename: z.string().min(1),
-        mediaType: z.string().min(1),
-        bytes: z.instanceof(Uint8Array),
-      }),
-      raw,
-    ),
-    db = sql(ctx)
-  if (!get(db, 'tasks', p.taskId)) nf('task', p.taskId)
-  const aid = uuid('attachment'),
-    ref = `${new Date().toISOString().slice(0, 10).replaceAll('-', '')}/${randomUUID()}${p.filename.includes('.') ? `.${p.filename.split('.').pop()}` : ''}`,
-    final = attachmentPath(ctx.deps.attachmentDir, ref),
-    tmp = `${final}.tmp`
+function publicAttachment(row: Record<string, unknown>): Record<string, unknown> {
+  return {
+    id: row.id,
+    attachmentRef: `attachment://${String(row.contentRef)}`,
+    filename: row.filename,
+    mediaType: row.mediaType,
+    sizeBytes: row.sizeBytes,
+  }
+}
+
+export const AttachmentUploadMetadataSchema = z.object({
+  taskId: z.string(),
+  filename: z.string().min(1),
+  mediaType: z.string().min(1),
+})
+
+export function commitTaskAttachment(
+  deps: ServerDependencies,
+  input: z.infer<typeof AttachmentUploadMetadataSchema> & { tempPath: string; sizeBytes: number },
+): Record<string, unknown> {
+  const db = deps.db.sqlite
+  if (!get(db, 'tasks', input.taskId)) nf('task', input.taskId)
+  const aid = uuid('attachment')
+  const ref = `${new Date().toISOString().slice(0, 10).replaceAll('-', '')}/${randomUUID()}${input.filename.includes('.') ? `.${input.filename.split('.').pop()}` : ''}`
+  const final = attachmentPath(deps.attachmentDir, ref)
   mkdirSync(dirname(final), { recursive: true })
   try {
-    writeFileSync(tmp, p.bytes)
-    renameSync(tmp, final)
+    renameSync(input.tempPath, final)
     const t = stamp()
     db.prepare('INSERT INTO attachments VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(
       aid,
-      p.taskId,
+      input.taskId,
       'task',
-      p.taskId,
-      p.filename,
-      p.mediaType,
-      p.bytes.byteLength,
+      input.taskId,
+      input.filename,
+      input.mediaType,
+      input.sizeBytes,
       ref,
       'ready',
       t,
       t,
     )
-  } catch (e) {
-    rmSync(tmp, { force: true })
+  } catch (error) {
+    rmSync(input.tempPath, { force: true })
     rmSync(final, { force: true })
-    throw e
+    throw error
   }
-  return get(db, 'attachments', aid)
+  return publicAttachment(get(db, 'attachments', aid) as Record<string, unknown>)
+}
+
+const attachmentUpload: RpcHandler = async (ctx, raw) => {
+  const p = parse(AttachmentUploadMetadataSchema.extend({ bytes: z.instanceof(Uint8Array) }), raw)
+  const tempPath = `${attachmentPath(ctx.deps.attachmentDir, randomUUID())}.tmp`
+  mkdirSync(dirname(tempPath), { recursive: true })
+  try {
+    writeFileSync(tempPath, p.bytes)
+    return commitTaskAttachment(ctx.deps, {
+      taskId: p.taskId,
+      filename: p.filename,
+      mediaType: p.mediaType,
+      tempPath,
+      sizeBytes: p.bytes.byteLength,
+    })
+  } catch (error) {
+    rmSync(tempPath, { force: true })
+    throw error
+  }
 }
 const attachmentGet: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.string() }), raw),
+  const p = parse(z.object({ id: z.string() }), raw),
     r = get(sql(ctx), 'attachments', p.id)
   if (!r) nf('attachment', p.id)
-  return r
-}
-const attachmentDownload: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.string().optional(), ref: z.string().optional() }), raw)
-  if (!p.id && !p.ref) throw new RpcError('InvalidParams', 'id or ref required')
-  const r = (
-    p.id
-      ? get(sql(ctx), 'attachments', p.id)
-      : sql(ctx)
-          .prepare('SELECT * FROM attachments WHERE contentRef=?')
-          .get((p.ref ?? '').replace(/^attachment:\/\//, ''))
-  ) as Record<string, unknown> | undefined
-  if (!r) nf('attachment', p.id ?? (p.ref as string))
-  if (r.status !== 'ready') throw new RpcError('AttachmentNotReady', 'Attachment not ready')
-  const path = attachmentPath(ctx.deps.attachmentDir, r.contentRef as string)
-  let bytes: Buffer
-  try {
-    bytes = readFileSync(path)
-  } catch {
-    throw new RpcError('AttachmentNotReady', 'Attachment bytes missing')
-  }
-  return {
-    kind: 'binary',
-    bytes,
-    filename: r.filename as string,
-    mediaType: r.mediaType as string,
-  } satisfies BinaryResult
+  return publicAttachment(r)
 }
 const attachmentDelete: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ id: z.string() }), raw),
+  const p = parse(z.object({ id: z.string() }), raw),
     db = sql(ctx),
     r = get(db, 'attachments', p.id)
   if (!r) nf('attachment', p.id)
@@ -110,7 +110,6 @@ export function registerAttachmentRoutes(register: Register) {
   for (const [method, handler] of Object.entries({
     'attachment/upload': attachmentUpload,
     'attachment/get': attachmentGet,
-    'attachment/download': attachmentDownload,
     'attachment/delete': attachmentDelete,
   }))
     register(method, handler)

@@ -1,45 +1,17 @@
 import { z } from 'zod'
-import {
-  getRow,
-  objectNotFound,
-  parse,
-  type Register,
-  sql,
-  stamp,
-  strict,
-  stringArray,
-} from './business-shared.js'
+import { getRow, objectNotFound, parse, type Register, sql, stamp } from './business-shared.js'
 import { DaemonClientError } from './daemon-client.js'
-import {
-  mergeResult,
-  pullRequestSnapshot,
-  type Ref,
-  repoIdentity,
-  resolveUrl,
-} from './pull-request-contract.js'
+import { mergeResult, pullRequestSnapshot, type Ref, resolveUrl } from './pull-request-contract.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { appendEvent } from './task-events.js'
 
-function target(ctx: Parameters<RpcHandler>[0], taskId: string, ref: Ref) {
+const PR_MERGE_DAEMON_TIMEOUT_MS = 25_000
+
+function target(ctx: Parameters<RpcHandler>[0], taskId: string) {
   const db = sql(ctx),
     task = getRow(db, 'tasks', taskId)
   if (!task) objectNotFound('task', taskId)
-  const repoIds = [String(task.repoId), ...stringArray(task.referencedRepoIds)]
-  const repos = repoIds.map((id) => getRow(db, 'repos', id)).filter(Boolean) as Record<
-    string,
-    unknown
-  >[]
-  if (
-    !repos.some((r) => {
-      const id = r.gitUrl ? repoIdentity(String(r.gitUrl)) : null
-      return (
-        id?.host === ref.host.toLowerCase() &&
-        id.path.toLowerCase() === ref.repositoryPath.toLowerCase()
-      )
-    })
-  )
-    throw new RpcError('PermissionDenied', 'Pull request repository is not visible to Task')
   if (!task.executorAgentId) throw new RpcError('SessionNotFound', 'Task has no executor Session')
   const rows = db
     .prepare(
@@ -63,9 +35,18 @@ async function daemonCall<T>(
   action: string,
   body: unknown,
   schema: z.ZodType<T>,
+  timeoutMs?: number,
 ): Promise<T> {
   try {
-    return await ctx.deps.daemonClient.transient(endpoint, action, body, schema, ctx.requestId)
+    return await ctx.deps.daemonClient.transient(
+      endpoint,
+      action,
+      body,
+      schema,
+      ctx.requestId,
+      undefined,
+      timeoutMs,
+    )
   } catch (e) {
     if (e instanceof DaemonClientError) {
       if (e.code === 'ComputerOffline') throw new RpcError('ComputerOffline', e.message)
@@ -128,24 +109,10 @@ function isMain(label: string) {
   const s = label.replace(/^\+/, '').replace(/^refs\/heads\//, '')
   return ['main', 'master', 'develop', 'development', 'dev'].includes(s) || s.startsWith('release/')
 }
-function authorizeAgent(ctx: Parameters<RpcHandler>[0], taskId: string) {
-  const author = resolveRequestAuthor(ctx)
-  if (author.type !== 'agent') return author
-  const task = getRow(sql(ctx), 'tasks', taskId)
-  if (
-    !task ||
-    author.taskId !== taskId ||
-    task.status !== 'open' ||
-    !stringArray(task.agentIds).includes(String(author.id)) ||
-    task.executorAgentId !== author.id
-  )
-    throw new RpcError('PermissionDenied', 'Only the active Task executor may merge')
-  return author
-}
 const view: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ taskId: z.string().min(1), url: z.url() }), raw),
+  const p = parse(z.object({ taskId: z.string().min(1), url: z.url() }).strict(), raw),
     ref = resolveUrl(p.url),
-    t = target(ctx, p.taskId, ref)
+    t = target(ctx, p.taskId)
   const result = await daemonCall(
     ctx,
     t.endpoint,
@@ -156,10 +123,10 @@ const view: RpcHandler = async (ctx, raw) => {
   return upsert(ctx, ref, result)
 }
 const merge: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ taskId: z.string().min(1), url: z.url() }), raw),
+  const p = parse(z.object({ taskId: z.string().min(1), url: z.url() }).strict(), raw),
     ref = resolveUrl(p.url)
-  const author = authorizeAgent(ctx, p.taskId),
-    firstTarget = target(ctx, p.taskId, ref)
+  const author = resolveRequestAuthor(ctx),
+    firstTarget = target(ctx, p.taskId)
   const before = await daemonCall(
     ctx,
     firstTarget.endpoint,
@@ -168,6 +135,14 @@ const merge: RpcHandler = async (ctx, raw) => {
     pullRequestSnapshot,
   )
   upsert(ctx, ref, before)
+  if (author.type === 'agent') {
+    const task = getRow(sql(ctx), 'tasks', p.taskId) as Record<string, unknown>
+    if (task.executorAgentId !== author.id || (isMain(before.base.label) && !task.privilegedMode))
+      throw new RpcError(
+        'PermissionDenied',
+        `Target branch ${before.base.label} requires privileged executor`,
+      )
+  }
   if (before.state === 'merged')
     return {
       outcome: 'merged',
@@ -176,26 +151,14 @@ const merge: RpcHandler = async (ctx, raw) => {
       diagnostic: null,
       snapshot: snapshotDto(before, stamp()),
     }
-  const current = target(ctx, p.taskId, ref)
-  if (author.type === 'agent') {
-    const task = getRow(sql(ctx), 'tasks', p.taskId) as Record<string, unknown>
-    if (
-      task.status !== 'open' ||
-      task.executorAgentId !== author.id ||
-      !stringArray(task.agentIds).includes(String(author.id)) ||
-      (isMain(before.base.label) && !task.privilegedMode)
-    )
-      throw new RpcError(
-        'PermissionDenied',
-        `Target branch ${before.base.label} requires privileged executor`,
-      )
-  }
+  const current = target(ctx, p.taskId)
   const executed = await daemonCall(
     ctx,
     current.endpoint,
     'pullRequest/merge',
     { sessionId: current.sessionId, url: ref.canonicalUrl },
     mergeResult,
+    PR_MERGE_DAEMON_TIMEOUT_MS,
   )
   const after = await daemonCall(
     ctx,

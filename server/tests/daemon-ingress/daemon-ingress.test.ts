@@ -18,7 +18,9 @@ beforeEach(async () => {
     publicUrl: 'http://center.test',
     attachmentDir: join(root, 'attachments'),
   })
-  server = createServer(toNodeHandler(buildApp({ deps, router: createRouter(), version: 'test' })))
+  server = createServer(
+    toNodeHandler(buildApp({ deps, router: createRouter(), version: 'test' }), deps),
+  )
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
   const a = server.address()
   if (!a || typeof a === 'string') throw 0
@@ -40,7 +42,7 @@ async function rpc(method: string, body: unknown) {
 }
 function fixture() {
   db.sqlite.exec(
-    `INSERT INTO computers VALUES('c','C','http://127.0.0.1:1',NULL,1,1);INSERT INTO modelProviders VALUES('p','{"API_KEY":"provider-canary"}',NULL,1,1);INSERT INTO credentials VALUES('cred','Cred','','','TOKEN=credential-canary',1,1);INSERT INTO credentials VALUES('referenced-only','Referenced','','','TOKEN=referenced-canary',1,1);INSERT INTO credentialFiles(credentialId,name,content,contentEncoding,sizeBytes,createdAt,updatedAt) VALUES('cred','key','file-canary','utf8',11,1,1);INSERT INTO agents VALUES('a','c','Agent','Desc','p','claude','',NULL,1,1);INSERT INTO repos VALUES('r','local_path','c',NULL,NULL,'/canonical/path','Repo',NULL,0,NULL,NULL,'["cred"]',1,1);INSERT INTO repos VALUES('rr','git',NULL,'git:x',NULL,NULL,NULL,NULL,0,NULL,NULL,'["referenced-only"]',1,1);INSERT INTO tasks VALUES('t',1,'r','Task','Description','open','["a"]','[]',NULL,NULL,NULL,'[]',1,1,NULL,0,NULL,NULL,NULL,'[]',NULL,'discussing',0,'[]','["rr"]',0,NULL);INSERT INTO tasks VALUES('other',2,'r','Other','','open','[]','[]',NULL,NULL,NULL,'[]',1,1,NULL,0,NULL,NULL,NULL,'[]',NULL,'discussing',0,'[]','[]',0,NULL);INSERT INTO sessions VALUES('s','t','a','c','active',NULL,NULL,NULL,1,1,NULL);INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,payload) VALUES('t','comment',NULL,'human',NULL,1,'{"content":"one"}');UPDATE tasks SET lastEventId=last_insert_rowid() WHERE id='t';INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,payload) VALUES('other','comment',NULL,'human',NULL,2,'{"content":"SECRET OTHER"}');UPDATE tasks SET lastEventId=last_insert_rowid() WHERE id='other';INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,payload) VALUES('t','comment',NULL,'human',NULL,3,'{"content":"two"}');UPDATE tasks SET lastEventId=last_insert_rowid() WHERE id='t';`,
+    `INSERT INTO computers VALUES('c','C','http://127.0.0.1:1',NULL,1,1);INSERT INTO modelProviders VALUES('p','{"API_KEY":"provider-canary"}',NULL,1,1);INSERT INTO modelProviders VALUES('other-provider','{"API_KEY":"other-provider-canary"}',NULL,1,1);INSERT INTO credentials VALUES('cred','Cred','','','TOKEN=credential-canary',1,1);INSERT INTO credentials VALUES('referenced-only','Referenced','','','TOKEN=referenced-canary',1,1);INSERT INTO credentials VALUES('unreferenced','Unreferenced','','','TOKEN=unreferenced-canary',1,1);INSERT INTO credentialFiles(credentialId,name,content,contentEncoding,sizeBytes,createdAt,updatedAt) VALUES('cred','key','file-canary','utf8',11,1,1);INSERT INTO agents VALUES('a','c','Agent','Desc','p','claude','',NULL,1,1);INSERT INTO repos VALUES('r','local_path','c',NULL,NULL,'/canonical/path','Repo',NULL,0,NULL,NULL,'["cred"]',1,1);INSERT INTO repos VALUES('rr','git',NULL,'git:x',NULL,NULL,NULL,NULL,0,NULL,NULL,'["referenced-only"]',1,1);INSERT INTO tasks VALUES('t',1,'r','Task','Description','open','["a"]','[]',NULL,NULL,NULL,'[]',1,1,NULL,0,NULL,NULL,NULL,'[]',NULL,'discussing',0,'[]','["rr"]',0,NULL);INSERT INTO tasks VALUES('other',2,'r','Other','','open','[]','[]',NULL,NULL,NULL,'[]',1,1,NULL,0,NULL,NULL,NULL,'[]',NULL,'discussing',0,'[]','[]',0,NULL);INSERT INTO sessions VALUES('s','t','a','c','active',NULL,NULL,NULL,1,1,NULL);INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,payload) VALUES('t','comment',NULL,'human',NULL,1,'{"content":"one"}');UPDATE tasks SET lastEventId=last_insert_rowid() WHERE id='t';INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,payload) VALUES('other','comment',NULL,'human',NULL,2,'{"content":"SECRET OTHER"}');UPDATE tasks SET lastEventId=last_insert_rowid() WHERE id='other';INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,payload) VALUES('t','comment',NULL,'human',NULL,3,'{"content":"two"}');UPDATE tasks SET lastEventId=last_insert_rowid() WHERE id='t';`,
   )
 }
 describe('daemon ingress', () => {
@@ -111,35 +113,112 @@ describe('daemon ingress', () => {
         })
       ).body,
     ).toMatchObject({ envText: 'TOKEN=referenced-canary' })
-    const wrongTask = await rpc('daemon/executionContext/get', {
+    const mismatchedClaims = await rpc('daemon/executionContext/get', {
       sessionId: 's',
       taskId: 'other',
+      agentId: 'other-agent',
     })
-    expect(wrongTask.response.status).toBe(403)
+    expect(mismatchedClaims.response.status).toBe(200)
+    expect(mismatchedClaims.body).toMatchObject({
+      session: { taskId: 't', agentId: 'a' },
+      task: { id: 't' },
+      agent: { id: 'a' },
+    })
+    expect(
+      (
+        await rpc('daemon/credential/materialize', {
+          sessionId: 's',
+          credentialId: 'unreferenced',
+        })
+      ).body,
+    ).toMatchObject({ envText: 'TOKEN=unreferenced-canary' })
+    expect(
+      (
+        await rpc('daemon/provider/materialize', {
+          sessionId: 's',
+          providerId: 'other-provider',
+        })
+      ).body,
+    ).toMatchObject({ env: { API_KEY: 'other-provider-canary' } })
+  })
+
+  it('projects only capacity-active memories into execution context in stable ID order', async () => {
+    fixture()
+    const insert = db.sqlite.prepare(
+      `INSERT INTO agentMemories(
+        agentId,content,maintainedBy,createdTaskId,lastUsedTaskId,
+        lastActivatedAt,createdAt,updatedAt,deletedAt
+      ) VALUES('a',?,'human',NULL,NULL,?,?,?,?)`,
+    )
+    const oldActiveId = Number(insert.run('old active', 100, 100, 100, null).lastInsertRowid)
+    const overflowId = Number(insert.run('x'.repeat(8_001), 300, 300, 300, null).lastInsertRowid)
+    const newActiveId = Number(insert.run('new active', 200, 200, 200, null).lastInsertRowid)
+    insert.run('forgotten', 400, 400, 400, 500)
+
+    const context = await rpc('daemon/executionContext/get', {
+      sessionId: 's',
+      taskId: 't',
+      agentId: 'a',
+    })
+
+    expect(context.response.status).toBe(200)
+    expect(context.body.memories).toEqual([
+      expect.objectContaining({ id: oldActiveId, content: 'old active' }),
+      expect.objectContaining({ id: newActiveId, content: 'new active' }),
+    ])
+    expect(
+      (context.body.memories as Array<{ id: number }>).map((memory) => memory.id),
+    ).not.toContain(overflowId)
+    expect(JSON.stringify(context.body.memories)).not.toContain('forgotten')
   })
   it('uploads and downloads exact session-task bytes', async () => {
     fixture()
     const bytes = new Uint8Array([0, 255, 1, 2, 3])
     const form = new FormData()
     form.set('sessionId', 's')
-    form.set('metadata', JSON.stringify({ filename: '测试.bin', mediaType: 'application/x-test' }))
+    form.set(
+      'metadata',
+      JSON.stringify({ filename: 'fixture.bin', mediaType: 'application/x-test' }),
+    )
     form.set('file', new File([bytes], 'ignored'))
     const u = await fetch(`${base}/api/daemon/attachment/upload`, { method: 'POST', body: form })
     expect(u.status).toBe(200)
     const uploaded = (await u.json()) as Record<string, unknown>
-    const d = await fetch(`${base}/api/daemon/attachment/download`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ sessionId: 's', attachmentRef: uploaded.attachmentRef }),
-    })
+    const d = await fetch(
+      `${base}/api/attachment/download?${new URLSearchParams({ ref: `attachment://${uploaded.attachmentRef}` })}`,
+    )
     expect(d.status).toBe(200)
-    expect(d.headers.get('content-type')).toBe('application/x-test')
+    expect(d.headers.get('content-type')).toBe('application/octet-stream')
     expect(d.headers.get('content-length')).toBe(String(bytes.length))
+    expect(d.headers.get('x-attachment-filename')).toBe('fixture.bin')
+    expect(d.headers.get('x-attachment-media-type')).toBe('application/x-test')
     expect(
       createHash('sha256')
         .update(Buffer.from(await d.arrayBuffer()))
         .digest('hex'),
     ).toBe(createHash('sha256').update(bytes).digest('hex'))
+  })
+  it('downloads an empty session attachment with canonical zero length', async () => {
+    fixture()
+    const form = new FormData()
+    form.set('sessionId', 's')
+    form.set(
+      'metadata',
+      JSON.stringify({ filename: 'empty.bin', mediaType: 'application/octet-stream' }),
+    )
+    form.set('file', new File([], 'ignored'))
+    const uploaded = (await (
+      await fetch(`${base}/api/daemon/attachment/upload`, { method: 'POST', body: form })
+    ).json()) as Record<string, unknown>
+    const response = await fetch(
+      `${base}/api/attachment/download?${new URLSearchParams({ ref: `attachment://${uploaded.attachmentRef}` })}`,
+    )
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toBe('application/octet-stream')
+    expect(response.headers.get('content-length')).toBe('0')
+    expect(response.headers.get('x-attachment-filename')).toBe('empty.bin')
+    expect(response.headers.get('x-attachment-media-type')).toBe('application/octet-stream')
+    expect((await response.arrayBuffer()).byteLength).toBe(0)
   })
 })
 
@@ -198,18 +277,19 @@ it('serializes statusChanged pulls and leaves projection unchanged on malformed 
   await new Promise<void>((resolve) => fake.close(() => resolve()))
 })
 
-it('fails closed on unreferenced assets and redacts materialized secrets from logs', async () => {
+it('materializes assets by ID and redacts their secrets from logs', async () => {
   fixture()
   db.sqlite.exec("INSERT INTO credentials VALUES('foreign','Foreign','','','DO_NOT_LOG',1,1)")
   const lines: string[] = []
   const original = console.log
   console.log = (...args: unknown[]) => lines.push(args.map(String).join(' '))
   try {
-    const denied = await rpc('daemon/credential/materialize', {
+    const foreign = await rpc('daemon/credential/materialize', {
       sessionId: 's',
       credentialId: 'foreign',
     })
-    expect(denied.response.status).toBe(403)
+    expect(foreign.response.status).toBe(200)
+    expect(foreign.body).toMatchObject({ envText: 'DO_NOT_LOG' })
     await rpc('daemon/credential/materialize', { sessionId: 's', credentialId: 'cred' })
     await rpc('daemon/provider/materialize', { sessionId: 's', providerId: 'p' })
   } finally {
@@ -219,4 +299,5 @@ it('fails closed on unreferenced assets and redacts materialized secrets from lo
   expect(output).not.toContain('credential-canary')
   expect(output).not.toContain('provider-canary')
   expect(output).not.toContain('file-canary')
+  expect(output).not.toContain('DO_NOT_LOG')
 })

@@ -73,6 +73,40 @@ describe('daemon routing', () => {
     })
   })
 
+  it('maps endpoint connection failures to the canonical transport error', async () => {
+    await installContext()
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('fetch failed'))
+    const { serverApiCall } = await import('../../src/cli/shared.js')
+
+    await expect(serverApiCall('agent/list')).rejects.toMatchObject({
+      code: 'EndpointUnreachable',
+      status: 503,
+    })
+  })
+
+  it('fails a stalled Daemon request at the canonical deadline', async () => {
+    await installContext()
+    const controller = new AbortController()
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(controller.signal)
+    vi.spyOn(globalThis, 'fetch').mockImplementation((_url, init) => {
+      const signal = init?.signal
+      if (!signal) return Promise.reject(new Error('Daemon request has no deadline signal'))
+      return new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+      })
+    })
+    const { daemonApiCall } = await import('../../src/cli/shared.js')
+
+    const pending = daemonApiCall('daemon/resource')
+    controller.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'))
+
+    await expect(pending).rejects.toMatchObject({
+      code: 'OutcomeUnknown',
+      status: 504,
+    })
+    expect(timeout).toHaveBeenCalledWith(5000)
+  })
+
   it('resolves Server and Daemon URLs independently', async () => {
     await installContext()
     const { resolveDaemonBaseUrl, resolveServerBaseUrl } = await import('../../src/cli/shared.js')

@@ -18,7 +18,10 @@
     "test:e2e": "npm run build && node tests/e2e/run-computer-e2e.mjs",
     "check:zustand": "node scripts/check-zustand-selectors.mjs",
     "postinstall": "ln -sf ../../.husky/pre-commit ../.git/hooks/pre-commit && ln -sf ../../.husky/commit-msg ../.git/hooks/commit-msg",
-    "check:server-only": "node scripts/check-server-only.mjs"
+    "check:server-only": "node scripts/check-server-only.mjs",
+    "test:st9-real-device-ui": "npm run build && node --test scripts/playwright-android/st9-real-device-ui.test.mjs",
+    "test:e2e:real": "playwright test --config playwright.real.config.ts",
+    "test:e2e:real:unit": "node --test tests/e2e/run-real-environment-e2e.test.mjs"
   },
   "dependencies": {
     "@capacitor-community/bluetooth-le": "^8.2.0",
@@ -50,6 +53,7 @@
     "fflate": "^0.8.3",
     "immer": "^11.1.8",
     "lucide-react": "^0.511.0",
+    "mdast-util-from-markdown": "^2.0.3",
     "mdast-util-gfm-footnote": "^2.1.0",
     "mdast-util-gfm-strikethrough": "^2.0.0",
     "mdast-util-gfm-table": "^2.0.0",

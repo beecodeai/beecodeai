@@ -1,6 +1,7 @@
 import { z } from 'zod'
-import { strict } from './business-shared.js'
 import { RpcError } from './rpc.js'
+
+const strict = <T extends z.ZodRawShape>(shape: T) => z.object(shape).strict()
 
 const mergeCondition = strict({
   level: z.enum(['success', 'pending', 'warning', 'blocking']),

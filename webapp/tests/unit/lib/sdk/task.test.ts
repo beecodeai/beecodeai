@@ -1,6 +1,17 @@
 import { describe, expect, it, vi } from 'vitest'
 import { TaskModule } from '../../../../src/lib/sdk/modules/task.js'
 
+describe('TaskModule.update', () => {
+  it('sends only task update fields accepted by the central route', async () => {
+    const post = vi.fn().mockResolvedValue({})
+    const task = new TaskModule({ post } as never)
+
+    await task.update({ id: 'task-1', title: 'updated' })
+
+    expect(post).toHaveBeenCalledWith('task/update', { id: 'task-1', title: 'updated' })
+  })
+})
+
 describe('TaskModule.updateAgents', () => {
   it('sends an independent role assignment through the shared SDK contract', async () => {
     const post = vi.fn().mockResolvedValue({})
@@ -34,7 +45,7 @@ describe('TaskModule.updateAutoFollowUp', () => {
       authorType: 'human',
     })
 
-    expect(post).toHaveBeenCalledWith('task/updateAutoFollowUp', {
+    expect(post).toHaveBeenCalledWith('task/setAutoFollowUp', {
       id: 'repo_1',
       enabled: true,
       authorId: 'boss',
@@ -52,5 +63,18 @@ describe('TaskModule central event cursor', () => {
       taskId: 'task-1',
       afterEventId: 41,
     })
+  })
+})
+
+describe('TaskModule lifecycle', () => {
+  it('sends only lifecycle fields accepted by the central routes', async () => {
+    const post = vi.fn().mockResolvedValue({})
+    const task = new TaskModule({ post } as never)
+
+    await task.close({ id: 'task-1', permanent: true })
+    await task.reopen({ id: 'task-1' })
+
+    expect(post).toHaveBeenNthCalledWith(1, 'task/close', { id: 'task-1', permanent: true })
+    expect(post).toHaveBeenNthCalledWith(2, 'task/reopen', { id: 'task-1' })
   })
 })

@@ -1,41 +1,15 @@
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { z } from 'zod'
 import { attachmentPath } from './attachment-path.js'
-import type { BinaryResult } from './binary-result.js'
-import { parse, type Register, sql, stamp, strict, uuid } from './business-shared.js'
+import { parse, type Register, sql, stamp, uuid } from './business-shared.js'
 import { sessionAuthority } from './daemon-authority.js'
-import { RpcError, type RpcHandler } from './rpc.js'
+import type { RpcHandler } from './rpc.js'
 
-const download: RpcHandler = async (ctx, raw) => {
-  const p = parse(strict({ sessionId: z.string(), attachmentRef: z.string() }), raw),
-    db = sql(ctx),
-    a = sessionAuthority(db, p.sessionId),
-    ref = p.attachmentRef.replace(/^attachment:\/\//, ''),
-    r = db
-      .prepare("SELECT * FROM attachments WHERE taskId=? AND contentRef=? AND status='ready'")
-      .get(a.task.id, ref) as Record<string, unknown> | undefined
-  if (!r) throw new RpcError('ObjectNotFound', 'Attachment not found')
-  const path = attachmentPath(ctx.deps.attachmentDir, ref)
-  let bytes: Buffer
-  try {
-    bytes = readFileSync(path)
-  } catch {
-    throw new RpcError('AttachmentNotReady', 'Attachment bytes missing')
-  }
-  if (bytes.length !== r.sizeBytes)
-    throw new RpcError('AttachmentNotReady', 'Attachment size mismatch')
-  return {
-    kind: 'binary',
-    bytes,
-    filename: String(r.filename),
-    mediaType: String(r.mediaType),
-  } satisfies BinaryResult
-}
 const upload: RpcHandler = async (ctx, raw) => {
   const p = parse(
-      strict({
+      z.object({
         sessionId: z.string(),
         filename: z.string().min(1),
         mediaType: z.string().min(1),
@@ -81,6 +55,5 @@ const upload: RpcHandler = async (ctx, raw) => {
   }
 }
 export function registerDaemonAttachmentRoutes(r: Register) {
-  r('daemon/attachment/download', download)
   r('daemon/attachment/upload', upload)
 }

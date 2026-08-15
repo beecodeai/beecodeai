@@ -20,6 +20,13 @@ export interface SelfTestResult {
   taskId?: string
   /** sessionId 在找不到活跃 session 时可能为 undefined */
   sessionId?: string
+  commentObserved?: boolean
+  turnCompleted?: boolean
+  terminalClosed?: boolean
+  statusAcked?: boolean
+  relayDrained?: boolean
+  daemonCleaned?: boolean
+  hiddenRecordsDeleted?: boolean
 }
 
 // ---------------------------------------------------------------------------

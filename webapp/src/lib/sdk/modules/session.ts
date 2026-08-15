@@ -84,6 +84,6 @@ export class SessionModule {
     sessionId: string
     computerId: string
   }): Promise<ContextUsageResponse> {
-    return this.#http.post('session/getContextUsage', { ...params })
+    return this.#http.post('session/contextUsage', { ...params })
   }
 }
