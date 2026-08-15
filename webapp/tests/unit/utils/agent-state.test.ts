@@ -2,8 +2,8 @@
  * AGENT_STATE_VALUES 与 AgentState 类型同步性测试
  *
  * 验证：
- * - AGENT_STATE_VALUES 数组包含全部 8 个 AgentState 字面量
- * - 顺序符合业务语义（preparing → opening → ... → failed）
+ * - AGENT_STATE_VALUES 数组包含全部 9 个 AgentState 字面量
+ * - 顺序符合业务语义（not-running → preparing → opening → ... → failed）
  * - 与 AGENT_STATE_META 的 key 集合完全一致
  */
 
@@ -16,8 +16,9 @@ import {
 } from '@/utils/agent-state.js'
 
 describe('AGENT_STATE_VALUES — AgentState 值数组', () => {
-  it('包含全部 8 个 AgentState 字面量', () => {
+  it('包含全部 9 个 AgentState 字面量', () => {
     expect(AGENT_STATE_VALUES).toEqual([
+      'not-running',
       'preparing',
       'opening',
       'idle',
@@ -41,6 +42,9 @@ describe('AGENT_STATE_VALUES — AgentState 值数组', () => {
 })
 
 describe('isAgentActive', () => {
+  it('not-running → false', () => {
+    expect(isAgentActive('not-running')).toBe(false)
+  })
   it('turn-running → true', () => {
     expect(isAgentActive('turn-running')).toBe(true)
   })
@@ -70,3 +74,9 @@ describe('isAgentActive', () => {
 // 类型层面的编译期校验（如果类型不匹配会编译失败）
 const _typeCheck: AgentState = AGENT_STATE_VALUES[0]
 void _typeCheck
+
+describe('Agent state colors', () => {
+  it('does not use the running green for idle', () => {
+    expect(AGENT_STATE_META.idle.color).not.toBe(AGENT_STATE_META['turn-running'].color)
+  })
+})

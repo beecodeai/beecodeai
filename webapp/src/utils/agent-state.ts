@@ -16,6 +16,7 @@
 
 /** Agent/Session 统一状态枚举 */
 export type AgentState =
+  | 'not-running'
   | 'preparing'
   | 'opening'
   | 'idle'
@@ -32,6 +33,7 @@ export type AgentState =
  * satisfies 校验确保每个元素都符合 AgentState 类型。
  */
 export const AGENT_STATE_VALUES = [
+  'not-running',
   'preparing',
   'opening',
   'idle',
@@ -61,6 +63,12 @@ export const UNREAD_COLOR = '#007aff' // 蓝 — Task 未读
 
 /** 全部状态的视觉元数据。task-card / list / agent-button-row 等组件通过 state 反查颜色和图标。 */
 export const AGENT_STATE_META: Record<AgentState, AgentStateMeta> = {
+  'not-running': {
+    color: '#8e8e93',
+    label: '未运行',
+    icon: 'M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z M9 12h6',
+    isAnimated: false,
+  },
   preparing: {
     color: '#64d2ff',
     label: '准备中',
@@ -74,7 +82,7 @@ export const AGENT_STATE_META: Record<AgentState, AgentStateMeta> = {
     isAnimated: true,
   },
   idle: {
-    color: '#34c759',
+    color: '#30b0c7',
     label: '空闲',
     icon: 'M8 9.5a1.5 1.5 0 100-3 1.5 1.5 0 000 3z M8 0a8 8 0 110 16A8 8 0 018 0zM1.5 8a6.5 6.5 0 1013 0 6.5 6.5 0 00-13 0z',
     isAnimated: false,

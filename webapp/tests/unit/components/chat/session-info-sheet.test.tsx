@@ -28,3 +28,36 @@ describe('SessionInfoSheet Git changes', () => {
     expect(screen.queryByText(/R\. sub\/新 name\.txt -> sub\/旧 name\.txt/)).not.toBeInTheDocument()
   })
 })
+
+describe('SessionInfoSheet central state facts', () => {
+  it('shows desired, last observed, Computer ownership, reachability, and projected state separately', () => {
+    render(
+      <SessionInfoSheet
+        open
+        onClose={vi.fn()}
+        contextUsage={null}
+        desiredState="ended"
+        desiredReason="close"
+        lastStatus="turn_running"
+        lastStatusAt={100}
+        presentationState="closing"
+        computerName="Workstation"
+        computerId="computer-a"
+        reachability="offline"
+      />,
+    )
+
+    expect(screen.getByText('期望状态')).toBeInTheDocument()
+    expect(screen.getByText('ended')).toBeInTheDocument()
+    expect(screen.getByText('期望原因')).toBeInTheDocument()
+    expect(screen.getByText('close')).toBeInTheDocument()
+    expect(screen.getByText('最后观测')).toBeInTheDocument()
+    expect(screen.getByText(/执行中（记录于/)).toBeInTheDocument()
+    expect(screen.getByText('展示状态')).toBeInTheDocument()
+    expect(screen.getByText('closing')).toBeInTheDocument()
+    expect(screen.getByText('Computer')).toBeInTheDocument()
+    expect(screen.getByText('Workstation（computer-a）')).toBeInTheDocument()
+    expect(screen.getByText('可达性')).toBeInTheDocument()
+    expect(screen.getByText('offline')).toBeInTheDocument()
+  })
+})

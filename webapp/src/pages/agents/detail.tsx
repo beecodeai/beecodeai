@@ -19,6 +19,7 @@ import { getComputerLabel } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
 
 import { useProviderStore } from '@/services/provider-store'
+import { useRuntimeInfoStore } from '@/services/runtime-info-store'
 
 export function AgentDetail() {
   const { id } = useParams<{ id: string }>()
@@ -27,10 +28,18 @@ export function AgentDetail() {
   const computers = useComputerStore((state) => state.computers)
   const fetchComputers = useComputerStore((state) => state.fetchComputers)
   const { providers, fetchProviders } = useProviderStore()
-  const runtimeInfos = undefined
-  const isBuiltinRuntime = useCallback((_rt: string): boolean => false, [])
+  const itemsByComputerId = useRuntimeInfoStore((state) => state.itemsByComputerId)
+  const loadingByComputerId = useRuntimeInfoStore((state) => state.loadingByComputerId)
+  const errorByComputerId = useRuntimeInfoStore((state) => state.errorByComputerId)
+  const fetchRuntimeInfos = useRuntimeInfoStore((state) => state.fetchRuntimeInfos)
 
   const agent = agents.find((a) => a.id === id)
+  const runtimeInfos = agent ? itemsByComputerId[agent.computerId] : undefined
+  const runtimeInfo = runtimeInfos?.find((item) => item.type === agent?.runtimeType)
+  const isBuiltinRuntime =
+    runtimeInfo?.registered === true && runtimeInfo.supportsBuiltinModels === true
+  const runtimeLoading = agent ? loadingByComputerId[agent.computerId] === true : false
+  const runtimeError = agent ? errorByComputerId[agent.computerId] : null
 
   const [description, setDescription] = useState(() => agent?.description ?? '')
   const [providerId, setProviderId] = useState(() => agent?.providerId ?? '')
@@ -49,7 +58,7 @@ export function AgentDetail() {
       ? 'provider'
       : agent?.builtinModel
         ? 'builtin'
-        : isBuiltinRuntime(agent?.runtimeType ?? '')
+        : isBuiltinRuntime
           ? 'builtin'
           : 'provider',
     providerId: agent?.providerId ?? '',
@@ -65,14 +74,24 @@ export function AgentDetail() {
   useEffect(() => {
     fetchAgents()
     if (computers.length === 0) void fetchComputers()
-    if (providers.length === 0) {
-      fetchProviders()
-    }
-  }, [computers.length, fetchAgents, fetchComputers, providers.length, fetchProviders])
+    if (providers.length === 0) fetchProviders()
+    if (agent?.computerId) void fetchRuntimeInfos(agent.computerId)
+  }, [
+    agent?.computerId,
+    computers.length,
+    fetchAgents,
+    fetchComputers,
+    fetchProviders,
+    fetchRuntimeInfos,
+    providers.length,
+  ])
 
   const fetchBuiltinModels = useCallback(
     async (rt: string) => {
-      if (!agent) return
+      if (!agent || !isBuiltinRuntime) {
+        setBuiltinModelsInfo(null)
+        return
+      }
       setLoadingBuiltinModels(true)
       try {
         const client = getClient()
@@ -88,7 +107,7 @@ export function AgentDetail() {
         setLoadingBuiltinModels(false)
       }
     },
-    [agent],
+    [agent, isBuiltinRuntime],
   )
 
   useEffect(() => {
@@ -102,7 +121,7 @@ export function AgentDetail() {
         ? 'provider'
         : agent.builtinModel
           ? 'builtin'
-          : isBuiltinRuntime(agent.runtimeType)
+          : isBuiltinRuntime
             ? 'builtin'
             : 'provider',
       providerId: agent.providerId ?? '',
@@ -199,7 +218,11 @@ export function AgentDetail() {
     builtinModel !== (agent.builtinModel ?? '') ||
     order !== (agent.order != null ? String(agent.order) : '')
 
-  const canTest = !!agent.providerId || (!agent.providerId && isBuiltinRuntime(agent.runtimeType))
+  const runtimeMetadataReady = runtimeInfos !== undefined && !runtimeLoading && !runtimeError
+  const canTest =
+    runtimeMetadataReady &&
+    runtimeInfo?.registered !== false &&
+    (!!agent.providerId || (!agent.providerId && isBuiltinRuntime))
 
   return (
     <PageLayout>
@@ -258,6 +281,22 @@ export function AgentDetail() {
               readOnly
               className="bg-muted/30"
             />
+            {runtimeLoading && <p className="text-xs text-muted-foreground">Runtime 信息加载中</p>}
+            {runtimeInfo?.registered === false && (
+              <p className="text-xs text-destructive">Runtime 未注册</p>
+            )}
+            {runtimeError && (
+              <div className="flex items-center justify-between gap-3 text-xs text-destructive">
+                <span>{runtimeError}</span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => void fetchRuntimeInfos(agent.computerId, { force: true })}
+                >
+                  重试
+                </Button>
+              </div>
+            )}
           </FormField>
 
           <FormField label="描述">

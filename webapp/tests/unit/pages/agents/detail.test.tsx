@@ -5,6 +5,7 @@ import { AgentDetail } from '@/pages/agents/detail'
 import { useAgentStore } from '@/services/agent-store'
 import { useComputerStore } from '@/services/computer-store'
 import { useProviderStore } from '@/services/provider-store'
+import { useRuntimeInfoStore } from '@/services/runtime-info-store'
 
 const agent = {
   id: 'agent-qa',
@@ -20,10 +21,101 @@ const agent = {
 }
 
 afterEach(() => {
+  useRuntimeInfoStore.getState().reset()
   vi.restoreAllMocks()
 })
 
 describe('AgentDetail Memory entry', () => {
+  it('uses the Agent Computer Runtime metadata for friendly name and builtin self-test', () => {
+    useAgentStore.setState({ agents: [agent], fetchAgents: vi.fn().mockResolvedValue(undefined) })
+    useComputerStore.setState({
+      computers: [
+        {
+          id: 'computer-qa',
+          displayName: 'QA Computer',
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      fetchComputers: vi.fn().mockResolvedValue(undefined),
+    })
+    useProviderStore.setState({
+      providers: [],
+      fetchProviders: vi.fn().mockResolvedValue(undefined),
+    })
+    useRuntimeInfoStore.setState({
+      itemsByComputerId: {
+        'computer-qa': [
+          {
+            type: 'claude',
+            name: 'Claude Runtime',
+            registered: true,
+            supportsBuiltinModels: true,
+          },
+        ],
+      },
+      loadingByComputerId: {},
+      errorByComputerId: {},
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/agents/agent-qa']}>
+        <Routes>
+          <Route path="/agents/:id" element={<AgentDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByDisplayValue('Claude Runtime')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '自检' })).toBeEnabled()
+  })
+
+  it('keeps self-test disabled while Runtime metadata is loading', () => {
+    useAgentStore.setState({ agents: [agent], fetchAgents: vi.fn().mockResolvedValue(undefined) })
+    useComputerStore.setState({
+      computers: [
+        {
+          id: 'computer-qa',
+          displayName: 'QA Computer',
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      fetchComputers: vi.fn().mockResolvedValue(undefined),
+    })
+    useProviderStore.setState({
+      providers: [],
+      fetchProviders: vi.fn().mockResolvedValue(undefined),
+    })
+    useRuntimeInfoStore.setState({
+      itemsByComputerId: {
+        'computer-qa': [
+          {
+            type: 'claude',
+            name: 'Claude Runtime',
+            registered: true,
+            supportsBuiltinModels: true,
+          },
+        ],
+      },
+      loadingByComputerId: { 'computer-qa': true },
+      errorByComputerId: { 'computer-qa': null },
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/agents/agent-qa']}>
+        <Routes>
+          <Route path="/agents/:id" element={<AgentDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText('Runtime 信息加载中')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '自检' })).toBeDisabled()
+  })
+
   it('returns to the Agent list instead of re-entering memories history', async () => {
     useAgentStore.setState({ agents: [agent], fetchAgents: vi.fn().mockResolvedValue(undefined) })
     useComputerStore.setState({

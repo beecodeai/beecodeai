@@ -1,32 +1,38 @@
 /**
- * AgentStateBadge — Agent 状态徽章（原子组件）
+ * Agent/Session 的紧凑统一状态徽章。
  *
- * 单一形态，统一无背景。靠 size 和 onClick 区分用途：
- *  - size="sm"（默认）：12px 字号，TaskCard 行 2 紧凑布局
- *  - size="md"：13px 字号，AgentButtonRow 胶囊按钮
- *  - 传 onClick：渲染为 button（点击跳转，44px 触控目标 + 胶囊轮廓 + active 反馈）
- *  - 不传 onClick：渲染为 span（纯展示）
- *
- * 图标、颜色、动画在所有使用点完全一致：
- *  - 颜色来自 AGENT_STATE_META[state].color
- *  - 图标来自 AGENT_STATE_META[state].icon
- *  - 动画：turn-running / preparing / opening 自动触发 breathe + shimmer（CSS 选择器精确匹配）
+ * 颜色、图标和动画由 AGENT_STATE_META 统一维护；label 承载 last-known 语义，
+ * reachability 只增加离线/已删除标记，不改写最后观测状态。
  */
-
 import { AgentStatusIcon } from '@/components/agent-status-icon'
 import { cn } from '@/lib/utils'
+import type { ComputerReachability } from '@/services/session-lifecycle'
 import { AGENT_STATE_META, type AgentState } from '@/utils/agent-state'
 
 interface AgentStateBadgeProps {
   state: AgentState
-  /** 显示文本（通常是 agentId） */
   name: string
   size?: 'sm' | 'md'
   onClick?: () => void
+  /** 完整状态说明，用于 title 和无障碍名称。 */
+  label?: string
+  /** 已知不可达时显示紧凑附加标记。 */
+  reachability?: ComputerReachability
 }
 
-export function AgentStateBadge({ state, name, size = 'sm', onClick }: AgentStateBadgeProps) {
+export function AgentStateBadge({
+  state,
+  name,
+  size = 'sm',
+  onClick,
+  label,
+  reachability,
+}: AgentStateBadgeProps) {
   const meta = AGENT_STATE_META[state]
+  const accessibleLabel = `${name}：${label ?? meta.label}`
+  const unreachableLabel =
+    reachability === 'offline' ? '离线' : reachability === 'deleted' ? '已删除' : null
+  const isLive = reachability !== 'offline' && reachability !== 'deleted'
 
   const className = cn(
     'agent-status-row inline-flex items-center gap-1 shrink-0 font-medium',
@@ -34,9 +40,6 @@ export function AgentStateBadge({ state, name, size = 'sm', onClick }: AgentStat
     onClick &&
       'px-2 py-1 rounded-full hover:opacity-80 active:scale-95 transition-all cursor-pointer',
   )
-
-  const style = { color: meta.color }
-
   const content = (
     <>
       <span
@@ -45,34 +48,41 @@ export function AgentStateBadge({ state, name, size = 'sm', onClick }: AgentStat
         <AgentStatusIcon d={meta.icon} label={meta.label} useFill={meta.useFill} />
       </span>
       <span className="agent-status-name">{name}</span>
+      {unreachableLabel && (
+        <span className="text-[10px] text-slate-500" aria-hidden="true">
+          {unreachableLabel}
+        </span>
+      )}
     </>
   )
+  const shared = {
+    'data-state': state,
+    'data-reachability': reachability,
+    'data-live': String(isLive),
+    className,
+    style: { color: isLive ? meta.color : '#8e8e93' },
+    title: label ?? meta.label,
+    'aria-label': accessibleLabel,
+  }
 
   if (onClick) {
     return (
       <div
+        {...shared}
         role="button"
         tabIndex={0}
-        data-state={state}
-        className={className}
-        style={style}
         onClick={onClick}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault()
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault()
             onClick()
           }
         }}
-        title={meta.label}
       >
         {content}
       </div>
     )
   }
 
-  return (
-    <span data-state={state} className={className} style={style} title={meta.label}>
-      {content}
-    </span>
-  )
+  return <span {...shared}>{content}</span>
 }
