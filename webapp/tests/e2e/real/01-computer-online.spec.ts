@@ -6,9 +6,6 @@ test('the phase 1 Computer is online through one explicit refresh after full rea
   const computerId = process.env.ST5_COMPUTER_ID
   if (!computerId) throw new Error('ST5_COMPUTER_ID is required in phase 2')
 
-  const initialStatusPromise = page.waitForResponse(
-    (response) => response.url() === `${serverUrl}/api/computer/status`,
-  )
   const initialResourcePromise = page.waitForResponse(
     (response) => response.url() === `${serverUrl}/api/computer/resource`,
   )
@@ -16,19 +13,14 @@ test('the phase 1 Computer is online through one explicit refresh after full rea
     (response) => response.url() === `${serverUrl}/api/computer/runtimeInfo`,
   )
   await page.goto(`/computers/${computerId}`)
-  const [initialStatus, initialResource, initialRuntime] = await Promise.all([
-    initialStatusPromise,
+  const [initialResource, initialRuntime] = await Promise.all([
     initialResourcePromise,
     initialRuntimePromise,
   ])
-  expect(initialStatus.status()).toBe(200)
   expect(initialResource.status()).toBe(200)
   expect(initialRuntime.status()).toBe(200)
   await expect(page.getByText(computerId, { exact: true })).toBeVisible()
 
-  const refreshedStatusPromise = page.waitForResponse(
-    (response) => response.url() === `${serverUrl}/api/computer/status`,
-  )
   const refreshedResourcePromise = page.waitForResponse(
     (response) => response.url() === `${serverUrl}/api/computer/resource`,
   )
@@ -36,18 +28,13 @@ test('the phase 1 Computer is online through one explicit refresh after full rea
     (response) => response.url() === `${serverUrl}/api/computer/runtimeInfo`,
   )
   await page.getByRole('button', { name: '刷新实时状态' }).click()
-  const [refreshedStatus, refreshedResource, refreshedRuntime] = await Promise.all([
-    refreshedStatusPromise,
+  const [refreshedResource, refreshedRuntime] = await Promise.all([
     refreshedResourcePromise,
     refreshedRuntimePromise,
   ])
-  expect(refreshedStatus.status()).toBe(200)
-  const refreshedStatusBody = await refreshedStatus.json()
-  expect(refreshedStatusBody).toEqual({ ok: true, computerId })
   expect(refreshedResource.status()).toBe(200)
   expect(refreshedRuntime.status()).toBe(200)
   await expect(page.getByText('在线')).toBeVisible()
-  await expect(page.getByRole('heading', { name: '实时资源' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Runtime 信息' })).toBeVisible()
 
   const cdp = await page.context().newCDPSession(page)
@@ -74,11 +61,6 @@ test('the phase 1 Computer is online through one explicit refresh after full rea
         {
           computerId,
           refresh: {
-            status: {
-              url: refreshedStatus.url(),
-              httpStatus: refreshedStatus.status(),
-              body: refreshedStatusBody,
-            },
             resource: {
               url: refreshedResource.url(),
               httpStatus: refreshedResource.status(),

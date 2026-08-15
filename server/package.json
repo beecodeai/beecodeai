@@ -13,10 +13,13 @@
     "dev": "tsx watch src/index.ts",
     "test": "npm run build && vitest run",
     "typecheck": "tsc --noEmit",
-    "lint": "biome check src/ tests/",
-    "format": "biome format --write src/ tests/",
-    "format:check": "biome format src/ tests/",
-    "db:check": "tsx src/db/check-migration.ts"
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
+    "db:check": "tsx src/db/check-migration.ts",
+    "start:production": "node dist/index.js",
+    "lint:fix": "biome check --write .",
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm run db:check && npm test"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.112.5",
@@ -32,13 +35,13 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.4.5",
+    "@biomejs/biome": "^2.5.8",
     "@types/better-sqlite3": "^7.6.13",
     "@types/busboy": "^1.5.4",
     "@types/node": "^24.10.13",
     "@types/ws": "^8.18.1",
     "tsx": "^4.21.0",
     "typescript": "^5.9.3",
-    "vitest": "^4.1.9"
+    "vitest": "^4.1.10"
   }
 }

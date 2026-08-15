@@ -706,19 +706,19 @@ describe('WsTransport — 重连', () => {
     expect(states).toEqual(['reconnecting', 'connected'])
   })
 
-  it.each([
-    'foreground',
-    'online',
-  ] as const)('重复的 %s recovery 复用同一个 attempt', async (reason) => {
-    const { t } = await connected({ reconnect: { enabled: true } })
+  it.each(['foreground', 'online'] as const)(
+    '重复的 %s recovery 复用同一个 attempt',
+    async (reason) => {
+      const { t } = await connected({ reconnect: { enabled: true } })
 
-    const first = t.reconnectNow(reason)
-    const second = t.reconnectNow(reason)
+      const first = t.reconnectNow(reason)
+      const second = t.reconnectNow(reason)
 
-    expect(MockWebSocket.instances).toHaveLength(2)
-    MockWebSocket.instances[1].open()
-    await expect(Promise.all([first, second])).resolves.toEqual([undefined, undefined])
-  })
+      expect(MockWebSocket.instances).toHaveLength(2)
+      MockWebSocket.instances[1].open()
+      await expect(Promise.all([first, second])).resolves.toEqual([undefined, undefined])
+    },
+  )
 
   it('foreground 不替换仍在握手的 online recovery attempt', async () => {
     const { t } = await connected({ reconnect: { enabled: true } })

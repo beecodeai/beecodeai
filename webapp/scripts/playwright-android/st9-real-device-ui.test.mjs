@@ -3,17 +3,17 @@ import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import {
   AdbClient,
-  NetworkEvidence,
-  DiagnosticSummary,
-  closeAndroidDevice,
-  observePageRequest,
-  RpcClient,
-  ScriptedAnthropicServer,
-  buildVisibleNavigationMatrix,
-  createFixture,
   buildAnthropicReply,
+  buildVisibleNavigationMatrix,
+  closeAndroidDevice,
+  createFixture,
+  DiagnosticSummary,
+  NetworkEvidence,
+  observePageRequest,
   parseDriverArguments,
   parseLocalAcceptanceReady,
+  RpcClient,
+  ScriptedAnthropicServer,
   sha256Hex,
 } from './st9-real-device-ui.mjs'
 
@@ -41,7 +41,8 @@ test('observePageRequest forwards sanitized HTTP method and path to diagnostics'
   const diagnostics = new DiagnosticSummary()
   const evidence = new NetworkEvidence('http://192.0.2.10:9630', 'http://localhost')
   observePageRequest(evidence, diagnostics, {
-    url: () => new URL('/api/daemon/resource?token=must-not-appear', 'http://127.0.0.1:9690').toString(),
+    url: () =>
+      new URL('/api/daemon/resource?token=must-not-appear', 'http://127.0.0.1:9690').toString(),
     method: () => 'POST',
     resourceType: () => 'fetch',
   })
@@ -57,22 +58,45 @@ test('observePageRequest forwards sanitized HTTP method and path to diagnostics'
 
 test('closeAndroidDevice completes or fails on a bounded deadline', async () => {
   let closed = false
-  await closeAndroidDevice({ close: async () => { closed = true } }, 50)
+  await closeAndroidDevice(
+    {
+      close: async () => {
+        closed = true
+      },
+    },
+    50,
+  )
   assert.equal(closed, true)
   await assert.rejects(
-    closeAndroidDevice({ close: () => new Promise(() => {}) }, 10),
+    closeAndroidDevice(
+      {
+        close: () =>
+          new Promise(() => {
+            // Deliberately never settles to exercise the timeout.
+          }),
+      },
+      10,
+    ),
     /Android Playwright close deadline exceeded/,
   )
 })
 
 test('parseLocalAcceptanceReady and driver arguments consume the runner marker', () => {
-  const marker = 'LOCAL_ACCEPTANCE_READY {"serverUrl":"http://192.0.2.10:24567","daemonUrl":"http://127.0.0.1:24568","webappUrl":"http://192.0.2.10:24569","serverPort":24567,"daemonPort":24568,"webappPort":24569,"dataRoot":"/tmp/st9"}'
+  const marker =
+    'LOCAL_ACCEPTANCE_READY {"serverUrl":"http://192.0.2.10:24567","daemonUrl":"http://127.0.0.1:24568","webappUrl":"http://192.0.2.10:24569","serverPort":24567,"daemonPort":24568,"webappPort":24569,"dataRoot":"/tmp/st9"}'
   assert.deepEqual(parseLocalAcceptanceReady(marker), {
     serverUrl: 'http://192.0.2.10:24567',
     webappUrl: 'http://192.0.2.10:24569',
   })
   assert.deepEqual(
-    parseDriverArguments(['--device', 'serial-1', '--ready-marker', marker, '--output-dir', '/tmp/st9-output']),
+    parseDriverArguments([
+      '--device',
+      'serial-1',
+      '--ready-marker',
+      marker,
+      '--output-dir',
+      '/tmp/st9-output',
+    ]),
     {
       device: 'serial-1',
       serverUrl: 'http://192.0.2.10:24567',
@@ -84,7 +108,8 @@ test('parseLocalAcceptanceReady and driver arguments consume the runner marker',
     [],
     ['--device', 'serial-1'],
     ['--device', 'serial-1', '--server-url', 'http://lan:9630', '--output-dir', '/tmp/x'],
-  ]) assert.throws(() => parseDriverArguments(argv))
+  ])
+    assert.throws(() => parseDriverArguments(argv))
 })
 
 test('visible navigation matrix covers every parent route through semantic controls', () => {
@@ -140,7 +165,7 @@ test('real-device journey captures Setup input before connection and proves heal
   const connect = source.indexOf("getByRole('button', { name: '连接', exact: true }).click()", fill)
   const businessVisible = source.indexOf("getByText('Local acceptance computer').waitFor", connect)
   const online = source.indexOf("getByText('在线', { exact: true }).waitFor", connect)
-  const webSocketOpen = source.indexOf("evidence.summary().wsOpened > 0", connect)
+  const webSocketOpen = source.indexOf('evidence.summary().wsOpened > 0', connect)
   assert.ok(
     fill > 0 &&
       setupScreenshot > fill &&
@@ -162,7 +187,8 @@ test('NetworkEvidence allows app assets and exact Server traffic without retaini
   assert.deepEqual(evidence.summary(), { httpRequests: 1, wsOpened: 1, wsMessages: 1 })
 
   assert.throws(
-    () => evidence.observeHttp('POST', 'http://other-host:9630/api/task/list?token=secret', 'fetch'),
+    () =>
+      evidence.observeHttp('POST', 'http://other-host:9630/api/task/list?token=secret', 'fetch'),
     (error) => {
       assert.match(error.message, /POST \/api\/task\/list/)
       assert.doesNotMatch(error.message, /other-host|token|secret/)
@@ -186,7 +212,9 @@ test('buildAnthropicReply supports provider text and Agent Bash tool lifecycle',
   )
   const command = 'beecodeai comment create --task-id selftest-task-1 --content nonce-1'
   assert.deepEqual(
-    buildAnthropicReply({ messages: [{ role: 'user', content: `Self-test: execute ${command}.` }] }),
+    buildAnthropicReply({
+      messages: [{ role: 'user', content: `Self-test: execute ${command}.` }],
+    }),
     { kind: 'tool', name: 'Bash', input: { command } },
   )
   assert.deepEqual(
@@ -206,7 +234,10 @@ test('buildAnthropicReply supports provider text and Agent Bash tool lifecycle',
 })
 
 test('sha256Hex compares exact downloaded bytes', () => {
-  assert.equal(sha256Hex(Buffer.from('st9 attachment\n')), '22bc67fe8fb4ab98f3b614d14769485552dae2426f614afca9af803e5f0b36e9')
+  assert.equal(
+    sha256Hex(Buffer.from('st9 attachment\n')),
+    '22bc67fe8fb4ab98f3b614d14769485552dae2426f614afca9af803e5f0b36e9',
+  )
 })
 
 test('RpcClient posts JSON and multipart without leaking origins or response payloads', async () => {
@@ -214,7 +245,9 @@ test('RpcClient posts JSON and multipart without leaking origins or response pay
   const fetchImpl = async (url, init) => {
     calls.push({ url, init })
     if (url.endsWith('/api/fail')) {
-      return new Response(JSON.stringify({ code: 'BadThing', secret: 'do-not-print' }), { status: 400 })
+      return new Response(JSON.stringify({ code: 'BadThing', secret: 'do-not-print' }), {
+        status: 400,
+      })
     }
     return Response.json({ ok: true })
   }
@@ -235,7 +268,9 @@ test('createFixture builds isolated business data and preserves attachment bytes
     async call(method, params) {
       calls.push({ method, params })
       const replies = {
-        'computer/list': { items: [{ id: 'computer-1', displayName: 'Local acceptance computer' }] },
+        'computer/list': {
+          items: [{ id: 'computer-1', displayName: 'Local acceptance computer' }],
+        },
         'repo/create': { id: 'st9-realdevice' },
         'collection/create': { id: 41 },
         'task/create': { id: 'task-1' },
@@ -300,11 +335,14 @@ test('AdbClient passes arguments without a shell and captures exact bytes', asyn
   const adb = new AdbClient('serial;not-a-shell', runner)
   assert.equal((await adb.captureScreenshot()).toString(), 'pixels')
   assert.equal((await adb.readDownload('st9-attachment.txt')).toString(), 'pixels')
-  assert.deepEqual(invocations.map((item) => item.args), [
-    ['-s', 'serial;not-a-shell', 'exec-out', 'screencap', '-p'],
-    ['-s', 'serial;not-a-shell', 'shell', 'test', '-f', '/sdcard/Download/st9-attachment.txt'],
-    ['-s', 'serial;not-a-shell', 'exec-out', 'cat', '/sdcard/Download/st9-attachment.txt'],
-  ])
+  assert.deepEqual(
+    invocations.map((item) => item.args),
+    [
+      ['-s', 'serial;not-a-shell', 'exec-out', 'screencap', '-p'],
+      ['-s', 'serial;not-a-shell', 'shell', 'test', '-f', '/sdcard/Download/st9-attachment.txt'],
+      ['-s', 'serial;not-a-shell', 'exec-out', 'cat', '/sdcard/Download/st9-attachment.txt'],
+    ],
+  )
   assert.ok(invocations.every((item) => item.command === 'adb' && item.options.shell === false))
 })
 

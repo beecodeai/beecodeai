@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { createWriteStream } from 'node:fs'
 import { mkdir, rm, stat } from 'node:fs/promises'
 import { createServer } from 'node:net'
-import { dirname, isAbsolute, join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -64,7 +64,6 @@ function assertSameNetwork(expected, actual) {
 }
 const childStopTimeoutMs = 5_000
 const webappRoot = fileURLToPath(new URL('../../', import.meta.url))
-const repositoryRoot = dirname(webappRoot)
 const resultsRoot = join(webappRoot, 'test-results', 'real-environment')
 const reportRoot = join(webappRoot, 'playwright-report', 'real-environment')
 
@@ -266,11 +265,11 @@ export async function runRealEnvironmentE2E(argv = process.argv.slice(2), option
     const environmentCommand = options.environmentCommand ?? {
       command: process.execPath,
       args: [
-        join(repositoryRoot, 'scripts', 'local-acceptance.mjs'),
+        join(webappRoot, 'tests', 'e2e', 'system', 'local-environment.mjs'),
         '--defer-computer',
         ...(keepData ? ['--keep-data'] : []),
       ],
-      cwd: repositoryRoot,
+      cwd: webappRoot,
       env: process.env,
     }
     environment = spawn(environmentCommand.command, environmentCommand.args, {

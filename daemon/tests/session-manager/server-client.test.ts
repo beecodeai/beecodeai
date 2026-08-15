@@ -492,18 +492,21 @@ describe('SessionServerClient task event catch-up', () => {
     [-1, 100],
     [0, 0],
     [0, 501],
-  ])('rejects invalid catch-up request cursor=%s limit=%s before transport', async (after, limit) => {
-    const request = vi.fn()
-    const client = new SessionServerClient({
-      serverUrl: 'https://server.example',
-      computerId: 'c1',
-      fetch: request,
-    })
-    await expect(client.catchUpTaskEvents('s1', after, limit)).rejects.toThrow(
-      'Invalid task event catch-up request',
-    )
-    expect(request).not.toHaveBeenCalled()
-  })
+  ])(
+    'rejects invalid catch-up request cursor=%s limit=%s before transport',
+    async (after, limit) => {
+      const request = vi.fn()
+      const client = new SessionServerClient({
+        serverUrl: 'https://server.example',
+        computerId: 'c1',
+        fetch: request,
+      })
+      await expect(client.catchUpTaskEvents('s1', after, limit)).rejects.toThrow(
+        'Invalid task event catch-up request',
+      )
+      expect(request).not.toHaveBeenCalled()
+    },
+  )
 })
 
 describe('SessionServerClient attachment download', () => {

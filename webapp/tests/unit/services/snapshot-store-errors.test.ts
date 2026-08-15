@@ -55,13 +55,14 @@ beforeEach(() => {
 })
 
 describe('App snapshot store failure contract', () => {
-  it.each(
-    operations,
-  )('%s keeps existing page callers non-throwing after recording an error', async (_, api, load) => {
-    api.mockRejectedValue(new Error('snapshot unavailable'))
+  it.each(operations)(
+    '%s keeps existing page callers non-throwing after recording an error',
+    async (_, api, load) => {
+      api.mockRejectedValue(new Error('snapshot unavailable'))
 
-    await expect(load()).resolves.toBeUndefined()
-  })
+      await expect(load()).resolves.toBeUndefined()
+    },
+  )
 
   it.each(operations)('%s rejects for the App bootstrap when requested', async (_, api, load) => {
     api.mockRejectedValue(new Error('snapshot unavailable'))

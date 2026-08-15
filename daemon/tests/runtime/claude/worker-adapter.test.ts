@@ -112,12 +112,12 @@ describe('createClaudeWorkerSession', () => {
     expect(mocks.capturedOptions?.env).not.toHaveProperty('ANTHROPIC_AUTH_TOKEN')
     expect(mocks.capturedOptions?.env?.[CLAUDE_API_KEY_HELPER_ENV]).toBe('session-token-a')
     expect(mocks.capturedOptions?.env).not.toHaveProperty('CLAUDE_CODE_OAUTH_TOKEN')
-    expect((mocks.capturedOptions?.settings as { env: Record<string, string> }).env).toMatchObject({
-      ANTHROPIC_BASE_URL: 'https://provider-a.test',
-      ANTHROPIC_AUTH_TOKEN: '',
-      ANTHROPIC_MODEL: 'claude-a',
-    })
     expect(mocks.capturedOptions?.settings).toMatchObject({
+      env: {
+        ANTHROPIC_BASE_URL: 'https://provider-a.test',
+        ANTHROPIC_AUTH_TOKEN: '',
+        ANTHROPIC_MODEL: 'claude-a',
+      },
       apiKeyHelper: expect.stringMatching(/claude-api-key-helper\.mjs'$/),
     })
     expect(mocks.capturedOptions?.spawnClaudeCodeProcess).toBeTypeOf('function')
@@ -162,21 +162,24 @@ describe('createClaudeWorkerSession', () => {
     ['not_found', 'No conversation found with session ID: runtime-old'],
     ['corrupt', 'Session runtime-old is corrupt'],
     ['incompatible', 'Session runtime-old is incompatible with this version'],
-  ] as const)('maps only an exact %s resume startup signal to resume-invalid', async (reason, message) => {
-    mocks.initializationResult.mockRejectedValue(new Error(message))
+  ] as const)(
+    'maps only an exact %s resume startup signal to resume-invalid',
+    async (reason, message) => {
+      mocks.initializationResult.mockRejectedValue(new Error(message))
 
-    const error = await createClaudeWorkerSession(
-      config({ runtimeSessionId: 'runtime-old' }),
-    ).catch((caught) => caught)
+      const error = await createClaudeWorkerSession(
+        config({ runtimeSessionId: 'runtime-old' }),
+      ).catch((caught) => caught)
 
-    expect(error).toBeInstanceOf(RuntimeWorkerResumeInvalidError)
-    expect((error as RuntimeWorkerResumeInvalidError).reason).toBe(reason)
-    expect(mocks.capturedOptions).toMatchObject({
-      resume: 'runtime-old',
-    })
-    expect(mocks.capturedOptions?.sessionId).toBeUndefined()
-    expect(mocks.queryReturn).toHaveBeenCalledOnce()
-  })
+      expect(error).toBeInstanceOf(RuntimeWorkerResumeInvalidError)
+      expect((error as RuntimeWorkerResumeInvalidError).reason).toBe(reason)
+      expect(mocks.capturedOptions).toMatchObject({
+        resume: 'runtime-old',
+      })
+      expect(mocks.capturedOptions?.sessionId).toBeUndefined()
+      expect(mocks.queryReturn).toHaveBeenCalledOnce()
+    },
+  )
 
   it('keeps an unrelated corrupt-session message fatal', async () => {
     const startupError = new Error('MCP session data is corrupt')

@@ -202,9 +202,10 @@ describe('assistant messages', () => {
     expect(result).not.toBeNull()
     expect(result!.type).toBe('assistant')
     const asst = result as Record<string, unknown>
-    expect(asst.message?.content).toHaveLength(2)
-    expect((asst.message?.content as Array<Record<string, unknown>>)[0].type).toBe('thinking')
-    expect((asst.message?.content as Array<Record<string, unknown>>)[1].type).toBe('text')
+    const content = asst.message?.content as Array<Record<string, unknown>> | undefined
+    expect(content).toHaveLength(2)
+    expect(content?.[0]?.type).toBe('thinking')
+    expect(content?.[1]?.type).toBe('text')
   })
 
   it('parent_tool_use_id → 透传到 SDKMessage', () => {

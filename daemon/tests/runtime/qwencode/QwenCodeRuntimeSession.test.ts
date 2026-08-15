@@ -110,23 +110,22 @@ describe('QwenCodeRuntimeSession', () => {
       expect((results[2] as { type: string }).type).toBe('result')
     })
 
-    it.each([
-      'thinking_tokens',
-      'task_started',
-      'task_notification',
-    ])('keeps system/%s in raw audit data but excludes it from normalized messages', async (subtype) => {
-      const message = { type: 'system', subtype, sessionId: 's1' }
-      const { query } = makeMockQuery([message])
-      const session = new QwenCodeRuntimeSession({
-        sessionId: 'ses-001',
-        query: query as never,
-      })
+    it.each(['thinking_tokens', 'task_started', 'task_notification'])(
+      'keeps system/%s in raw audit data but excludes it from normalized messages',
+      async (subtype) => {
+        const message = { type: 'system', subtype, sessionId: 's1' }
+        const { query } = makeMockQuery([message])
+        const session = new QwenCodeRuntimeSession({
+          sessionId: 'ses-001',
+          query: query as never,
+        })
 
-      const outputs = []
-      for await (const output of session.messages()) outputs.push(output)
+        const outputs = []
+        for await (const output of session.messages()) outputs.push(output)
 
-      expect(outputs).toEqual([{ raw: message, normalized: [], rawContentType: 'sdk_message' }])
-    })
+        expect(outputs).toEqual([{ raw: message, normalized: [], rawContentType: 'sdk_message' }])
+      },
+    )
 
     it('空消息流正常结束', async () => {
       const { query } = makeMockQuery([])

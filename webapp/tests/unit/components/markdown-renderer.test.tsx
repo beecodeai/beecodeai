@@ -431,33 +431,36 @@ describe('MarkdownRenderer', () => {
       ['open', 'Open', 'text-emerald-600'],
       ['merged', '已合并', 'text-violet-600'],
       ['closed', '已关闭', 'text-muted-foreground'],
-    ] as const)('renders recorded %s state immediately after the PR number', (state, label, color) => {
-      const href = 'https://github.com/acme/app/pull/42'
-      render(
-        <MarkdownRenderer
-          content={`[PR](${href})`}
-          pullRequestLinks={[
-            {
-              href,
-              canonicalUrl: href,
-              platform: 'github',
-              host: 'github.com',
-              repositoryPath: 'acme/app',
-              number: 42,
-              state,
-              lastRefreshedAt: 1_700_000_000_000,
-            },
-          ]}
-          onPullRequestClick={vi.fn()}
-        />,
-      )
+    ] as const)(
+      'renders recorded %s state immediately after the PR number',
+      (state, label, color) => {
+        const href = 'https://github.com/acme/app/pull/42'
+        render(
+          <MarkdownRenderer
+            content={`[PR](${href})`}
+            pullRequestLinks={[
+              {
+                href,
+                canonicalUrl: href,
+                platform: 'github',
+                host: 'github.com',
+                repositoryPath: 'acme/app',
+                number: 42,
+                state,
+                lastRefreshedAt: 1_700_000_000_000,
+              },
+            ]}
+            onPullRequestClick={vi.fn()}
+          />,
+        )
 
-      const number = screen.getByText('42')
-      const status = screen.getByText(label)
-      expect(status).toHaveClass(color)
-      expect(number.nextElementSibling).toBe(status)
-      expect(status.nextElementSibling).toHaveTextContent('·')
-    })
+        const number = screen.getByText('42')
+        const status = screen.getByText(label)
+        expect(status).toHaveClass(color)
+        expect(number.nextElementSibling).toBe(status)
+        expect(status.nextElementSibling).toHaveTextContent('·')
+      },
+    )
 
     it('derives status from the independent PR projection without changing the event link', () => {
       const href = 'https://github.com/acme/app/pull/42?tab=checks'
@@ -536,15 +539,13 @@ describe('MarkdownRenderer', () => {
       expect(mockOpenLink).not.toHaveBeenCalled()
     })
 
-    it.each([
-      'javascript:alert(1)',
-      'data:text/html,evil',
-      'vbscript:evil',
-      'blob:https://evil',
-    ])('从 DOM 中移除非白名单协议 %s', (url) => {
-      render(<MarkdownRenderer content={`[恶意链接](${url})`} />)
-      expect(screen.getByText('恶意链接')).not.toHaveAttribute('href')
-    })
+    it.each(['javascript:alert(1)', 'data:text/html,evil', 'vbscript:evil', 'blob:https://evil'])(
+      '从 DOM 中移除非白名单协议 %s',
+      (url) => {
+        render(<MarkdownRenderer content={`[恶意链接](${url})`} />)
+        expect(screen.getByText('恶意链接')).not.toHaveAttribute('href')
+      },
+    )
 
     it('处理 mailto: 协议链接', () => {
       render(<MarkdownRenderer content="[邮件](mailto:test@example.com)" />)

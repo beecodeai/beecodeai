@@ -1,7 +1,19 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.4.16/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.5.8/schema.json",
   "files": {
-    "includes": ["**", "!**/dist", "!**/node_modules", "!**/tmp", "!**/.claude", "!package.json", "!package-lock.json"]
+    "includes": [
+      "**",
+      "!android",
+      "!dist",
+      "!node_modules",
+      "!tmp",
+      "!.claude",
+      "!package-lock.json",
+      "!public",
+      "!coverage",
+      "!playwright-report",
+      "!test-results"
+    ]
   },
   "formatter": {
     "indentStyle": "space",
@@ -23,7 +35,7 @@
   "linter": {
     "enabled": true,
     "rules": {
-      "recommended": true,
+      "preset": "recommended",
       "suspicious": {
         "noConsole": "off",
         "noEmptyBlockStatements": "error"

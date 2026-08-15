@@ -157,15 +157,14 @@ describe('Computer SDK HTTP contract', () => {
     expect(resource.sessions[0]?.activity).toEqual(response.sessions[0]?.activity)
   })
 
-  it.each([
-    { online: true },
-    { ok: true },
-    { ok: true, computerId: 'different-computer' },
-  ])('rejects a non-canonical computer/status success body: %j', async (response) => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(response))
-    const client = createClient({ url: 'http://server.test:9630' })
-    await expect(client.computer.status({ computerId: 'computer-1' })).rejects.toThrow()
-  })
+  it.each([{ online: true }, { ok: true }, { ok: true, computerId: 'different-computer' }])(
+    'rejects a non-canonical computer/status success body: %j',
+    async (response) => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(response))
+      const client = createClient({ url: 'http://server.test:9630' })
+      await expect(client.computer.status({ computerId: 'computer-1' })).rejects.toThrow()
+    },
+  )
 
   it('strips daemonEndpoint from the Computer product object', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(computer))

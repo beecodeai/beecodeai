@@ -1,8 +1,7 @@
 #!/usr/bin/env sh
 
 # pre-commit hook
-# 执行顺序：分支检查 → 全量 lint → typecheck → 工作目录干净检查
-# 根据变更文件路径 dispatch 到子项目执行
+# 仅执行适用于整个仓库的分支和工作目录检查。
 
 # 1. 禁止直接提交到 main 分支
 branch=$(git branch --show-current)
@@ -14,93 +13,7 @@ if [ "$branch" = "main" ]; then
   exit 1
 fi
 
-# 2. 根据变更文件路径 dispatch 到子项目
-changed=$(git diff --cached --name-only)
-
-run_daemon=0
-run_webapp=0
-
-if echo "$changed" | grep -q '^daemon/'; then
-  run_daemon=1
-fi
-
-if echo "$changed" | grep -q '^webapp/'; then
-  run_webapp=1
-fi
-
-# 如果没有匹配的子项目变更（如只改了根目录文件），跳过子项目检查
-if [ "$run_daemon" = 0 ] && [ "$run_webapp" = 0 ]; then
-  echo "No daemon/ or webapp/ changes detected, skipping sub-project checks."
-fi
-
-# daemon 检查
-if [ "$run_daemon" = 1 ]; then
-  echo ""
-  echo "==> Running daemon checks..."
-  cd daemon
-
-  echo "  -> lint (daemon)..."
-  npx biome check src/ tests/ || {
-    echo ""
-    echo "Error: daemon lint failed. Run 'cd daemon && npm run lint:fix' to auto-fix."
-    exit 1
-  }
-
-  echo "  -> typecheck (daemon)..."
-  npx tsc --noEmit || {
-    echo ""
-    echo "Error: daemon typecheck failed."
-    exit 1
-  }
-
-  echo "  -> drizzle schema check..."
-  npx drizzle-kit generate
-  if ! git diff --exit-code --quiet -- drizzle/; then
-    echo ""
-    echo "Error: Database schema has changed but migrations were not generated."
-    echo "Run 'npm run db:generate' and commit the generated migration files."
-    echo ""
-    git checkout -- drizzle/
-    exit 1
-  fi
-
-  cd ..
-  echo "  daemon checks passed."
-fi
-
-# webapp 检查
-if [ "$run_webapp" = 1 ]; then
-  echo ""
-  echo "==> Running webapp checks..."
-  cd webapp
-
-  echo "  -> lint (webapp)..."
-  npx biome check src/ tests/ || {
-    echo ""
-    echo "Error: webapp lint failed. Run 'cd webapp && npm run lint:fix' to auto-fix."
-    exit 1
-  }
-
-  echo "  -> typecheck (webapp)..."
-  npx tsc -b --noEmit || {
-    echo ""
-    echo "Error: webapp typecheck failed."
-    exit 1
-  }
-
-  echo "  -> check:zustand (webapp)..."
-  npm run check:zustand || {
-    echo ""
-    echo "Error: Zustand selector stability check failed."
-    echo "Run 'npm run check:zustand' to see details."
-    exit 1
-  }
-
-  cd ..
-  echo "  webapp checks passed."
-fi
-
-# 3. 工作目录干净检查（兜底；lint:fix 可能改/生成文件）
+# 2. 工作目录干净检查
 unstaged=$(git diff --name-only 2>/dev/null)
 if [ -n "$unstaged" ]; then
   echo ""

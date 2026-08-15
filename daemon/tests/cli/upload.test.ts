@@ -171,39 +171,42 @@ describe('upload CLI errors', () => {
       '/api/attachment/delete',
       { sessionId: 'session-a', taskId: 'task-a', id: 'attachment-a' },
     ],
-  ] as const)('sends attachment %s with exact Session context', async (command, args, expectedPath, expectedBody) => {
-    let requestPath = ''
-    let requestBody: unknown
-    const server = createServer((req, res) => {
-      requestPath = req.url ?? ''
-      const chunks: Buffer[] = []
-      req.on('data', (chunk: Buffer) => chunks.push(chunk))
-      req.on('end', () => {
-        requestBody = JSON.parse(Buffer.concat(chunks).toString('utf8'))
-        res.writeHead(200, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ ok: true }))
+  ] as const)(
+    'sends attachment %s with exact Session context',
+    async (command, args, expectedPath, expectedBody) => {
+      let requestPath = ''
+      let requestBody: unknown
+      const server = createServer((req, res) => {
+        requestPath = req.url ?? ''
+        const chunks: Buffer[] = []
+        req.on('data', (chunk: Buffer) => chunks.push(chunk))
+        req.on('end', () => {
+          requestBody = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+          res.writeHead(200, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ ok: true }))
+        })
       })
-    })
-    servers.push(server)
-    server.listen(0, '127.0.0.1')
-    await once(server, 'listening')
-    const address = server.address()
-    if (!address || typeof address === 'string') throw new Error('server did not bind')
-    setTestSessionContext({
-      serverUrl: `http://127.0.0.1:${address.port}`,
-      sessionId: 'session-a',
-      taskId: 'task-a',
-    })
-    vi.spyOn(console, 'log').mockImplementation(() => undefined)
-    setGlobalOpts({ json: true })
-    const program = new Command()
-    registerAttachmentCommands(program)
+      servers.push(server)
+      server.listen(0, '127.0.0.1')
+      await once(server, 'listening')
+      const address = server.address()
+      if (!address || typeof address === 'string') throw new Error('server did not bind')
+      setTestSessionContext({
+        serverUrl: `http://127.0.0.1:${address.port}`,
+        sessionId: 'session-a',
+        taskId: 'task-a',
+      })
+      vi.spyOn(console, 'log').mockImplementation(() => undefined)
+      setGlobalOpts({ json: true })
+      const program = new Command()
+      registerAttachmentCommands(program)
 
-    await program.parseAsync(['node', 'beecodeai', 'attachment', command, ...args])
+      await program.parseAsync(['node', 'beecodeai', 'attachment', command, ...args])
 
-    expect(requestPath).toBe(expectedPath)
-    expect(requestBody).toEqual(expectedBody)
-  })
+      expect(requestPath).toBe(expectedPath)
+      expect(requestBody).toEqual(expectedBody)
+    },
+  )
 
   it('downloads binary bytes through Server and atomically creates the requested output', async () => {
     let requestMethod = ''

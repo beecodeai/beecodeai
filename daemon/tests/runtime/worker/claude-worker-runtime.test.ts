@@ -107,43 +107,44 @@ describe('createRuntimeWorkerSession Claude configuration', () => {
     expect(mocks.request).not.toHaveBeenCalled()
   })
 
-  it.each(
-    MANAGED_RUNTIME_TYPES,
-  )('builds an explicit %s start config from the exhaustive definition map', async (runtimeType) => {
-    await createRuntimeWorkerSession({
-      serverUrl: 'https://server.example.test',
-      registry: {
-        failWorkerSession: vi.fn(),
-        projectWorkerMessages: vi.fn(),
-      } as never,
-      scope: {
+  it.each(MANAGED_RUNTIME_TYPES)(
+    'builds an explicit %s start config from the exhaustive definition map',
+    async (runtimeType) => {
+      await createRuntimeWorkerSession({
+        serverUrl: 'https://server.example.test',
+        registry: {
+          failWorkerSession: vi.fn(),
+          projectWorkerMessages: vi.fn(),
+        } as never,
+        scope: {
+          sessionId: 'daemon-session',
+          attachPid: vi.fn(),
+          waitUntilEmpty: vi.fn(),
+          kill: vi.fn(),
+          close: vi.fn(),
+        },
         sessionId: 'daemon-session',
-        attachPid: vi.fn(),
-        waitUntilEmpty: vi.fn(),
-        kill: vi.fn(),
-        close: vi.fn(),
-      },
-      sessionId: 'daemon-session',
-      taskId: 'task-a',
-      agentId: 'agent-a',
-      workdir: '/workspace/a',
-      context: undefined,
-      providerEnv: {
-        ANTHROPIC_AUTH_TOKEN: 'anthropic-key',
-        ANTHROPIC_BASE_URL: 'https://anthropic.test',
-        ANTHROPIC_MODEL: 'claude-test',
-        OPENAI_API_KEY: 'openai-key',
-        OPENAI_BASE_URL: 'https://openai.test',
-        OPENAI_MODEL: 'openai-test',
-      },
-      runtimeSessionId: undefined,
-      runtimeType,
-    })
+        taskId: 'task-a',
+        agentId: 'agent-a',
+        workdir: '/workspace/a',
+        context: undefined,
+        providerEnv: {
+          ANTHROPIC_AUTH_TOKEN: 'anthropic-key',
+          ANTHROPIC_BASE_URL: 'https://anthropic.test',
+          ANTHROPIC_MODEL: 'claude-test',
+          OPENAI_API_KEY: 'openai-key',
+          OPENAI_BASE_URL: 'https://openai.test',
+          OPENAI_MODEL: 'openai-test',
+        },
+        runtimeSessionId: undefined,
+        runtimeType,
+      })
 
-    expect((mocks.supervisorOptions as { startConfig: unknown }).startConfig).toEqual(
-      expect.objectContaining({ runtimeType }),
-    )
-  })
+      expect((mocks.supervisorOptions as { startConfig: unknown }).startConfig).toEqual(
+        expect.objectContaining({ runtimeType }),
+      )
+    },
+  )
 
   it('routes Claude through a session-private Worker start payload and environment', async () => {
     const originalAgentId = process.env.BEECODEAI_AGENT_ID

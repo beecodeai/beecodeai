@@ -11,8 +11,7 @@
     "build": "tsc && tsc-alias -f -fe .js",
     "start": "tsx src/index.ts",
     "dev": "tsx watch src/index.ts",
-    "test": "BEECODEAI_ENV=dev vitest run --project=unit",
-    "test:all": "BEECODEAI_ENV=dev vitest run",
+    "test": "BEECODEAI_ENV=dev vitest run",
     "test:watch": "BEECODEAI_ENV=dev vitest --project=unit",
     "verify:message-store-multiprocess": "tsx scripts/verify-message-store-multiprocess.ts",
     "verify:pi-worker-bootstrap": "tsx scripts/verify-runtime-worker-bootstrap.ts",
@@ -41,9 +40,9 @@
     "verify:codex-worker-sigkill": "RUNTIME_WORKER_VERIFY_RUNTIME=codex tsx scripts/verify-runtime-worker-sigkill.ts",
     "verify:qwencode-loopback": "tsx scripts/verify-qwencode-loopback.ts",
     "typecheck": "tsc --noEmit",
-    "lint": "biome check src/ tests/",
-    "lint:fix": "biome check --write src/ tests/",
-    "format": "biome format --write src/ tests/",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "format": "biome format --write .",
     "db:check": "tsx scripts/check-drizzle-assets.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
@@ -60,7 +59,10 @@
     "verify:goose-terminal-sigkill": "tsx scripts/verify-goose-terminal-sigkill.ts",
     "verify:fresh-install": "npm run build && tsx scripts/verify-fresh-install.ts",
     "acceptance:production": "node bin/acceptance-production.mjs",
-    "acceptance:production:diagnose": "node bin/acceptance-production.mjs --diagnostic"
+    "acceptance:production:diagnose": "node bin/acceptance-production.mjs --diagnostic",
+    "start:production": "node dist/index.js",
+    "format:check": "biome format .",
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm run db:check && npm test"
   },
   "keywords": [
     "beecodeai",
@@ -103,7 +105,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.4.16",
+    "@biomejs/biome": "^2.5.8",
     "@types/better-sqlite3": "^7.6.13",
     "@types/mime-types": "^3.0.1",
     "@types/node": "^22.15.0",
@@ -115,7 +117,7 @@
     "tsc-alias": "^1.9.1",
     "tsx": "^4.19.0",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.8"
+    "vitest": "^4.1.10"
   },
   "files": [
     "dist",

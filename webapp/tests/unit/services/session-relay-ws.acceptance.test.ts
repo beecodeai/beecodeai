@@ -155,22 +155,25 @@ describe('Session relay over real WebSocket frames', () => {
     ['MessageStoreNotFound', 'store-not-found'],
     ['ComputerOffline', 'computer-offline'],
     ['ComputerDeleted', 'computer-deleted'],
-  ] as const)('routes %s subscribe response without turning it into an empty success', async (code, reason) => {
-    server.setError('broken', code)
-    const states: SessionRelayState[] = []
-    await subscriptionRegistry.register({
-      sessionId: 'broken',
-      getLastSeq: () => 0,
-      onState: (state) => states.push(state),
-      client: relayClient(transport),
-    })
-    expect(states.at(-1)).toMatchObject({
-      kind: 'unavailable',
-      reason,
-      diagnostic: `${code}: fake ${code}`,
-    })
-    expect(useSessionStore.getState().messages.broken).toBeUndefined()
-  })
+  ] as const)(
+    'routes %s subscribe response without turning it into an empty success',
+    async (code, reason) => {
+      server.setError('broken', code)
+      const states: SessionRelayState[] = []
+      await subscriptionRegistry.register({
+        sessionId: 'broken',
+        getLastSeq: () => 0,
+        onState: (state) => states.push(state),
+        client: relayClient(transport),
+      })
+      expect(states.at(-1)).toMatchObject({
+        kind: 'unavailable',
+        reason,
+        diagnostic: `${code}: fake ${code}`,
+      })
+      expect(useSessionStore.getState().messages.broken).toBeUndefined()
+    },
+  )
 
   it('distinguishes a successful zero-message subscription', async () => {
     const states: SessionRelayState[] = []

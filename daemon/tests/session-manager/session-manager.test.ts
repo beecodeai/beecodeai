@@ -325,22 +325,22 @@ describe('SessionManager runtime observations', () => {
     expect(manager.status(['failed']).sessions[0].lastStatus).toBe('not_running')
   })
 
-  it.each([
-    'computer_deleted',
-    'daemon_shutdown',
-  ] as const)('preserves %s as the drain terminal reason', async (reason) => {
-    const manager = new SessionManager({
-      prepare: async () => ({ status: () => 'idle', close: async () => undefined }),
-      now: () => 789,
-    })
-    await manager.ensure({ sessionId: reason, taskId: 't1', agentId: 'a1' })
-    await manager.waitForBackground(reason)
-    await manager.stop({ sessionId: reason, reason })
-    expect(manager.status([reason]).sessions[0]).toMatchObject({
-      lastStatus: 'ended',
-      endedReason: reason,
-    })
-  })
+  it.each(['computer_deleted', 'daemon_shutdown'] as const)(
+    'preserves %s as the drain terminal reason',
+    async (reason) => {
+      const manager = new SessionManager({
+        prepare: async () => ({ status: () => 'idle', close: async () => undefined }),
+        now: () => 789,
+      })
+      await manager.ensure({ sessionId: reason, taskId: 't1', agentId: 'a1' })
+      await manager.waitForBackground(reason)
+      await manager.stop({ sessionId: reason, reason })
+      expect(manager.status([reason]).sessions[0]).toMatchObject({
+        lastStatus: 'ended',
+        endedReason: reason,
+      })
+    },
+  )
 })
 
 describe('SessionManager event wake ownership', () => {

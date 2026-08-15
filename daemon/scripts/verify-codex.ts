@@ -88,5 +88,7 @@ try {
 console.log(`  → 共 ${n} 条 | success=${sawOk} result-error=${sawErr}`)
 if (scenario === 'normal') console.log(sawOk ? '  ✅ codex normal 成功' : '  ⚠️ codex normal 未成功')
 else console.log(sawErr ? '  ✅ 错误产出 result-error（对齐 SDK）' : '  ⚠️ 错误未产出 result-error')
-await session.close().catch(() => {})
+await session.close().catch(() => {
+  // Best-effort cleanup for this standalone diagnostic script.
+})
 process.exit(0)

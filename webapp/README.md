@@ -177,7 +177,10 @@ Playwright E2E 测试中也可通过 `page.evaluate(() => window.__APP_DIAGNOSTI
 | 开发服务器 | `npm run dev` |
 | 类型检查 | `npm run typecheck` |
 | 单元测试 | `npm test` |
-| E2E 验收测试 | `npm run test:e2e` |
+| Fake Server E2E | `npm run test:e2e` |
+| 启动本地三模块验收环境 | `npm run acceptance:local` |
+| 本地验收 Runner 自测 | `npm run test:acceptance:local` |
+| 真实三模块浏览器验收 | `npm run acceptance:webapp-e2e` |
 | Lint | `npm run lint` |
 | 构建 Web | `npm run build` |
 | 同步 Android | `npx cap sync android` |
@@ -186,7 +189,27 @@ Playwright E2E 测试中也可通过 `page.evaluate(() => window.__APP_DIAGNOSTI
 
 ### 本地手工验收环境
 
+启动脚本位于 `tests/e2e/system/local-environment.mjs`，由 Webapp 模块统一驱动真实 Server、Daemon 和 Webapp：
+
+```bash
+npm run acceptance:local
+```
+
+命令使用随机 loopback 端口，输出本轮 Webapp、Server、Daemon URL 和父进程 PID。按 Ctrl-C 或向该 PID 发送 `SIGTERM` 会停止本轮全部子进程并删除临时数据。Runner 的参数、网络边界和进程清理回归通过下面的命令执行：
+
+```bash
+npm run test:acceptance:local
+```
+
 Webapp 只连接一个完整 Server URL。首次打开在 Setup 输入地址，或在测试启动前写入当前环境的 `SERVER_URL` storage key。Server 健康检查固定为 `POST /api/server/health`，Computer 业务固定为 `POST /api/computer/{action}`；不存在 Daemon URL 或失败 fallback。
+
+真实三模块的七个浏览器用户场景由 `tests/e2e/run-real-environment-e2e.mjs` 编排：
+
+```bash
+npm run acceptance:webapp-e2e
+```
+
+该命令需要验收 Provider 环境变量；它先通过 Webapp UI 创建 Computer，再启动 Daemon 并运行其余真实场景，最后复用同一进程组清理合同。
 
 ### 自动化 E2E 验收
 

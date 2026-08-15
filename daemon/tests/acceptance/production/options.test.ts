@@ -10,18 +10,16 @@ describe('production acceptance options', () => {
     ).toEqual({ diagnosticOnly: false, envFile: '/secure/acceptance.env', runtime: null })
   })
 
-  it.each([
-    '--runtime=claude',
-    '--skip-webapp',
-    '--keep-artifacts',
-    '--mode=test',
-  ])('rejects formal scope reduction option %s', (option) => {
-    expect(() =>
-      parseProductionAcceptanceArgs(['--acceptance-env-file=/secure/acceptance.env', option], {
-        diagnostic: false,
-      }),
-    ).toThrow(/not allowed in formal acceptance/)
-  })
+  it.each(['--runtime=claude', '--skip-webapp', '--keep-artifacts', '--mode=test'])(
+    'rejects formal scope reduction option %s',
+    (option) => {
+      expect(() =>
+        parseProductionAcceptanceArgs(['--acceptance-env-file=/secure/acceptance.env', option], {
+          diagnostic: false,
+        }),
+      ).toThrow(/not allowed in formal acceptance/)
+    },
+  )
 
   it('requires exactly one canonical runtime in diagnostic mode', () => {
     expect(
