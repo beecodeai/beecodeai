@@ -562,7 +562,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
       request: {
         method: 'POST',
         path: '/api/session/get',
-        body: { id: 'session-a' },
+        body: { sessionId: 'session-a' },
       },
     },
     {

@@ -1,5 +1,5 @@
 /**
- * Task 类型 — 任务驱动 APP 的 Task REST API
+ * Task 类型 — 任务驱动 APP 的 Task RPC API
  */
 
 export interface TaskResponse {

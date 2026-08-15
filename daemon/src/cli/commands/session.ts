@@ -89,7 +89,7 @@ export function registerSessionCommands(program: Command): void {
     .requiredOption('--id <id>', 'Session ID')
     .action(
       withErrorHandling(async (opts: { id: string }) => {
-        const result = await serverApiCall('session/get', { id: opts.id })
+        const result = await serverApiCall('session/get', { sessionId: opts.id })
         output(result, (data) => {
           formatDetail(data as Record<string, unknown>, SESSION_DETAIL_FIELDS)
         })

@@ -132,5 +132,5 @@ export type {
   AgentMemoryState,
   AgentMemoryStatus,
   AgentMemoryView,
-} from '../schemas/memories-rest.js'
+} from '../schemas/memories-api.js'
 export type { PullRequestMergeResult, PullRequestSnapshot } from '../schemas/pull-request.js'

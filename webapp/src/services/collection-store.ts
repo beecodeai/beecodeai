@@ -7,7 +7,7 @@
  */
 import { create } from 'zustand'
 import { KEY_SUFFIX } from '@/constants/config.js'
-import type { CollectionResponse } from '@/lib/schemas/collections-rest.js'
+import type { CollectionResponse } from '@/lib/schemas/collections-api.js'
 import { getClient } from '@/services/agent-client.js'
 
 // ---------------------------------------------------------------------------

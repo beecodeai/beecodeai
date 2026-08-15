@@ -5,7 +5,7 @@ import { z } from 'zod'
  * POST /api/session/{action}
  */
 
-import type { GitStatusResult } from '../../schemas/agents-rest.js'
+import type { GitStatusResult } from '../../schemas/agents-api.js'
 import { type SessionRow, SessionRowSchema } from '../../schemas/sessions.js'
 import type { HttpClient } from '../http-transport.js'
 

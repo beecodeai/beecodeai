@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Computer, ComputerResource, CreateComputerResult } from '@/lib/schemas/computers-rest'
+import type { Computer, ComputerResource, CreateComputerResult } from '@/lib/schemas/computers-api'
 import { isSdkError } from '@/lib/sdk'
 import type { HealthStatus } from '@/pages/computers/resource-format'
 import { deriveHealth } from '@/pages/computers/resource-format'

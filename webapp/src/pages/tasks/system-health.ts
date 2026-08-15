@@ -1,4 +1,4 @@
-import type { Computer } from '@/lib/schemas/computers-rest'
+import type { Computer } from '@/lib/schemas/computers-api'
 import type { ComputerHealthEntry } from '@/services/computer-store'
 
 export interface AggregatedComputerHealth {

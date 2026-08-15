@@ -2,7 +2,7 @@ import { ArrowLeft } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { AgentStateBadge } from '@/components/agent-state-badge'
 import { ContextRingIndicator } from '@/components/chat/context-ring-indicator'
-import { type GitStatusResult, getGitBranchLabel } from '@/lib/schemas/agents-rest'
+import { type GitStatusResult, getGitBranchLabel } from '@/lib/schemas/agents-api'
 import type {
   SessionDesiredReason,
   SessionDesiredState,

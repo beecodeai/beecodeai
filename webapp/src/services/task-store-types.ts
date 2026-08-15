@@ -4,7 +4,7 @@
  * 从 task-store.ts 拆分，保持主文件低于 300 行。
  */
 import type { PullRequestLink, TaskConfig, TaskEvent, TaskRole } from '@/lib/schemas/task-events.js'
-import type { TaskResponse } from '@/lib/schemas/tasks-rest.js'
+import type { TaskResponse } from '@/lib/schemas/tasks-api.js'
 import type { PullRequestProjectionState } from '@/services/pull-request-projection.js'
 import { resolveTaskAgentRoles } from '@/services/task-agent-roles.js'
 
@@ -77,7 +77,7 @@ export interface TaskActions {
    * 4. 失败 → 标记为 failed
    */
   addComment: (
-    params: import('@/lib/schemas/comments-rest.js').CreateCommentParams,
+    params: import('@/lib/schemas/comments-api.js').CreateCommentParams,
   ) => Promise<{ ok: true } | { ok: false; error: string }>
   /** 移除乐观事件（用于重试前清理） */
   removeOptimisticComment: (optimisticKey: string) => void

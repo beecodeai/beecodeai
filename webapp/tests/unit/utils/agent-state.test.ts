@@ -30,7 +30,7 @@ describe('AGENT_STATE_VALUES — AgentState 值数组', () => {
     ])
   })
 
-  it('包含 turn-error（之前 DERIVED_STATUS_VALUES 遗漏的状态）', () => {
+  it('包含 turn-error 状态', () => {
     expect(AGENT_STATE_VALUES).toContain('turn-error')
   })
 

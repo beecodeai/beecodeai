@@ -11,7 +11,7 @@ import {
   type CreateComputerResult,
   CreateComputerResultSchema,
   DeleteComputerResultSchema,
-} from '../../schemas/computers-rest'
+} from '../../schemas/computers-api'
 import type { HttpClient } from '../http-transport'
 
 export class ComputerModule {

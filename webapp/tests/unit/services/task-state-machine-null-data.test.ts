@@ -7,7 +7,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { TaskEvent } from '@/lib/schemas/task-events'
-import type { TaskResponse } from '@/lib/schemas/tasks-rest'
+import type { TaskResponse } from '@/lib/schemas/tasks-api'
 import {
   applyEvent,
   buildTaskFromEvents,

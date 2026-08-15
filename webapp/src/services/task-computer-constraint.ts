@@ -1,4 +1,4 @@
-import type { RepoType } from '@/lib/schemas/repos-rest.js'
+import type { RepoType } from '@/lib/schemas/repos-api.js'
 
 interface AgentComputerAssignment {
   id: string

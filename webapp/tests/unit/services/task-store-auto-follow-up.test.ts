@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { TaskResponse } from '@/lib/schemas/tasks-rest'
+import type { TaskResponse } from '@/lib/schemas/tasks-api'
 
 const updateAutoFollowUp = vi.fn()
 

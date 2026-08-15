@@ -10,7 +10,7 @@
  */
 
 import type { SessionRow } from './sessions'
-import type { TaskResponse } from './tasks-rest'
+import type { TaskResponse } from './tasks-api'
 
 /** task.created 全局通知 payload */
 export interface TaskCreatedGlobalEvent {
@@ -27,7 +27,7 @@ export interface TaskUpdatedGlobalEvent {
 /** session.created 全局通知 payload */
 export interface SessionCreatedGlobalEvent {
   type: 'session.created'
-  /** Server 的 SessionRowOut 字段（snake_case），由消费方转换 */
+  /** Server 与客户端共享 camelCase Session 字段。 */
   session: SessionRow
 }
 

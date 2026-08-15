@@ -1,5 +1,5 @@
 /**
- * Repo 类型 — 任务驱动 APP 的 Repo REST API
+ * Repo 类型 — 任务驱动 APP 的 Repo RPC API
  */
 
 export type RepoType = 'git' | 'local_path'

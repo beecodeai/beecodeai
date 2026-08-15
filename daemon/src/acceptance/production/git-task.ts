@@ -330,7 +330,7 @@ export async function runMinimalGitTask({
       'Git Task terminal',
     )
     await waitFor(async () => {
-      const row = await rpc(serverUrl, 'session/get', { id: sessionId })
+      const row = await rpc(serverUrl, 'session/get', { sessionId })
       return row.lastStatus === 'ended' ? true : undefined
     }, 'Git Task status ACK')
     await Promise.race([

@@ -12,7 +12,7 @@
  */
 import { create, type StoreApi } from 'zustand'
 import type { TaskConfig, TaskEvent } from '@/lib/schemas/task-events.js'
-import type { CreateTaskParams, TaskResponse } from '@/lib/schemas/tasks-rest.js'
+import type { CreateTaskParams, TaskResponse } from '@/lib/schemas/tasks-api.js'
 import { SdkError } from '@/lib/sdk/errors.js'
 import { getClient } from '@/services/agent-client.js'
 import { useAgentStore } from '@/services/agent-store.js'

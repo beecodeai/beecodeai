@@ -1,5 +1,5 @@
 /**
- * Runtime REST API 类型 — runtime/listModels
+ * Runtime RPC API 类型 — runtime/listModels
  */
 
 /** 单个内置模型条目 */

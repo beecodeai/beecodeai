@@ -1,4 +1,4 @@
-import type { AgentMemoryMutationState, AgentMemoryState } from '../../schemas/memories-rest.js'
+import type { AgentMemoryMutationState, AgentMemoryState } from '../../schemas/memories-api.js'
 import type { HttpClient } from '../http-transport.js'
 
 interface AgentMemoryTarget {

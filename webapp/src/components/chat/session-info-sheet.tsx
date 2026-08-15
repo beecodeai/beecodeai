@@ -9,7 +9,7 @@
 import { Check, Copy, GitBranch } from 'lucide-react'
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/ui'
 import { useClipboard } from '@/hooks/use-clipboard'
-import { type GitStatusResult, getGitBranchLabel } from '@/lib/schemas/agents-rest'
+import { type GitStatusResult, getGitBranchLabel } from '@/lib/schemas/agents-api'
 import type {
   SessionDesiredReason,
   SessionDesiredState,

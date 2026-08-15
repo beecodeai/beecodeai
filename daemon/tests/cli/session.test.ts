@@ -121,7 +121,7 @@ describe('session CLI 参数映射', () => {
 
   it('session get 传 --id', async () => {
     await runSessionCommand(['get', '--id', 'sess-1'])
-    expect(serverApiCall).toHaveBeenCalledWith('session/get', { id: 'sess-1' })
+    expect(serverApiCall).toHaveBeenCalledWith('session/get', { sessionId: 'sess-1' })
   })
 
   // ─── messages ────────────────────────────────────────────────────

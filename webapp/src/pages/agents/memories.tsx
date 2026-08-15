@@ -27,7 +27,7 @@ import type {
   AgentMemoryMutationState,
   AgentMemoryState,
   AgentMemoryView,
-} from '@/lib/schemas/memories-rest'
+} from '@/lib/schemas/memories-api'
 import { cn } from '@/lib/utils'
 import { getClient } from '@/services/agent-client'
 
