@@ -527,4 +527,3 @@
 <!-- api-ledger-row {"id":"daemon:session/status","status":"未验证","evidence":"none"} -->
 | `daemon:session/stop` | `daemon/session/stop` | 未验证 | none |
 <!-- api-ledger-row {"id":"daemon:session/stop","status":"未验证","evidence":"none"} -->
-
