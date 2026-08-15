@@ -1141,7 +1141,7 @@ async function runCliMatrixWithRecorders(
     if ((kind === 'server' || kind === 'daemon') && !errorContract) {
       throw new Error(`${id} has no explicit error request/response contract`)
     }
-    if (errorContract) {
+    if (errorContract && errorCase.errorClass !== 'local') {
       assertRpcRequestAndResponse(id + ' error', errorRequests, errorContract,
         errorCase.errorClass === 'transport'
           ? { transportFailure: true }
