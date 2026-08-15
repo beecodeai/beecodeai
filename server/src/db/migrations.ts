@@ -3,12 +3,17 @@ import { join } from 'node:path'
 import type Database from 'better-sqlite3'
 export const SERVER_MIGRATION_ID = '0000_server_canonical'
 const REMOVE_AGENT_SELF_TEST_LOCKS_MIGRATION_ID = '0001_remove_agent_self_test_locks'
+const ATTACHMENT_MIGRATION_ID = '0002_attachment_identity'
 const migrationSql = readFileSync(
   join(import.meta.dirname, '../../drizzle/0000_server_canonical.sql'),
   'utf8',
 )
 const removeAgentSelfTestLocksSql = readFileSync(
   join(import.meta.dirname, '../../drizzle/0001_remove_agent_self_test_locks.sql'),
+  'utf8',
+)
+const attachmentSql = readFileSync(
+  join(import.meta.dirname, '../../drizzle/0002_attachment_identity.sql'),
   'utf8',
 )
 function userTables(sqlite: Database.Database): string[] {
@@ -63,5 +68,13 @@ export function migrateServerDatabase(sqlite: Database.Database): void {
     sqlite.transaction(() => {
       sqlite.exec(removeAgentSelfTestLocksSql)
       recordMigration(sqlite, REMOVE_AGENT_SELF_TEST_LOCKS_MIGRATION_ID)
+    })()
+  if (!migrationApplied(sqlite, ATTACHMENT_MIGRATION_ID))
+    sqlite.transaction(() => {
+      const columns = sqlite.prepare('PRAGMA table_info(attachments)').all() as Array<{
+        name: string
+      }>
+      if (columns.some((column) => column.name === 'contentRef')) sqlite.exec(attachmentSql)
+      recordMigration(sqlite, ATTACHMENT_MIGRATION_ID)
     })()
 }

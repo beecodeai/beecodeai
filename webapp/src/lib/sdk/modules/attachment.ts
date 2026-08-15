@@ -8,14 +8,12 @@ export interface Attachment {
   sizeBytes: number
 }
 
-const CANONICAL_REF = /^attachment:\/\/([A-Za-z0-9][A-Za-z0-9._/-]*)$/
+const CANONICAL_REF =
+  /^attachment:\/\/(\d{8}\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.[A-Za-z0-9]{1,10})$/i
 
 export function parseAttachmentRef(contentRef: string): string {
-  const match = CANONICAL_REF.exec(contentRef)
-  const ref = match?.[1]
-  if (!ref || ref.split('/').some((segment) => !segment || segment === '.' || segment === '..')) {
-    throw new Error('Invalid canonical Attachment contentRef')
-  }
+  const ref = CANONICAL_REF.exec(contentRef)?.[1]
+  if (!ref) throw new Error('Invalid canonical Attachment contentRef')
   return ref
 }
 
@@ -32,22 +30,22 @@ export class AttachmentModule {
   }
 
   async upload(params: {
-    taskId: string
+    taskId?: string
     file: File
     onProgress?: (loaded: number, total: number) => void
+    signal?: AbortSignal
   }): Promise<Attachment> {
     const form = new FormData()
-    form.append('taskId', params.taskId)
-    form.append('filename', params.file.name)
-    form.append('mediaType', params.file.type || 'application/octet-stream')
+    if (params.taskId) form.append('taskId', params.taskId)
     form.append('file', params.file)
     const result = params.onProgress
       ? await this.#http.postFormWithProgress<Attachment>(
           'attachment/upload',
           form,
           params.onProgress,
+          params.signal,
         )
-      : await this.#http.postForm<Attachment>('attachment/upload', form, 600_000)
+      : await this.#http.postForm<Attachment>('attachment/upload', form, 600_000, params.signal)
     return validateAttachment(result)
   }
 
@@ -58,15 +56,13 @@ export class AttachmentModule {
   }
 
   downloadUrl(attachmentRef: string): string {
-    parseAttachmentRef(attachmentRef)
-    return this.#http.url('attachment/download', new URLSearchParams({ ref: attachmentRef }))
+    return this.#http.url(`attachment/${parseAttachmentRef(attachmentRef)}`)
   }
 
   read(attachmentRef: string, signal?: AbortSignal): Promise<Response> {
-    parseAttachmentRef(attachmentRef)
     return this.#http.request(
-      'attachment/download',
-      new URLSearchParams({ ref: attachmentRef }),
+      `attachment/${parseAttachmentRef(attachmentRef)}`,
+      new URLSearchParams(),
       signal,
     )
   }

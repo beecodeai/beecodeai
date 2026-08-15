@@ -129,16 +129,12 @@ describe('successful production Daemon Session composition', () => {
         const path = request.url ?? ''
         const body = raw ? (JSON.parse(raw) as unknown) : null
         requests.push({ method: request.method ?? '', path, body })
-        if (request.url?.startsWith('/api/attachment/download?')) {
+        if (request.url === '/api/attachment/20260813/walking.txt') {
           expect(request.method).toBe('GET')
-          expect(request.url).toBe(
-            '/api/attachment/download?ref=attachment%3A%2F%2F20260813%2Fwalking.txt',
-          )
+          expect(request.url).toBe('/api/attachment/20260813/walking.txt')
           expect(raw).toBe('')
-          response.setHeader('content-type', 'application/octet-stream')
+          response.setHeader('content-type', 'text/plain')
           response.setHeader('content-length', String(attachmentBytes.length))
-          response.setHeader('x-attachment-filename', 'walking.txt')
-          response.setHeader('x-attachment-media-type', 'text/plain')
           return response.end(attachmentBytes)
         }
         response.setHeader('content-type', 'application/json')
@@ -442,7 +438,7 @@ describe('successful production Daemon Session composition', () => {
         '/api/daemon/credential/materialize',
         '/api/daemon/provider/materialize',
         '/api/daemon/session/taskEventsCatchUp',
-        '/api/attachment/download?ref=attachment%3A%2F%2F20260813%2Fwalking.txt',
+        '/api/attachment/20260813/walking.txt',
         '/api/daemon/session/statusChanged',
       ])
       expect(requests.filter((request) => !allowedServerPaths.has(request.path))).toEqual([])

@@ -19,7 +19,7 @@ import { MarkdownRenderer } from '@/components/markdown/markdown-renderer'
 import { pullRequestProjectionKey } from '@/services/pull-request-projection'
 
 const downloadUrl = vi.fn(
-  (ref: string) => `https://server.test/api/attachment/download?${new URLSearchParams({ ref })}`,
+  (ref: string) => `https://server.test/api/attachment/${ref.slice('attachment://'.length)}`,
 )
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({ attachment: { downloadUrl, read: vi.fn() } }),
@@ -207,7 +207,7 @@ describe('MarkdownRenderer', () => {
       const onPreviewRequest = vi.fn()
       render(
         <MarkdownRenderer
-          content="[笔记.md](attachment://att-note)"
+          content="[笔记.md](attachment://20260815/4594e2bb-28a7-4a5d-a32c-172664141f04.bin)"
           onPreviewRequest={onPreviewRequest}
         />,
       )
@@ -216,18 +216,18 @@ describe('MarkdownRenderer', () => {
 
       expect(onPreviewRequest).toHaveBeenCalledWith({
         kind: 'text',
-        attachmentSrc: 'attachment://att-note',
+        attachmentSrc: 'attachment://20260815/4594e2bb-28a7-4a5d-a32c-172664141f04.bin',
         filename: '笔记.md',
         typeFilename: '笔记.md',
       })
       expect(mockOpenAttachment).not.toHaveBeenCalled()
     })
 
-    it('does not infer previewability from an extension-like canonical ID', () => {
+    it('does not infer previewability for a binary Attachment extension', () => {
       const onPreviewRequest = vi.fn()
       render(
         <MarkdownRenderer
-          content="[二进制附件](attachment://opaque-id.txt)"
+          content="[二进制附件](attachment://20260815/ba6adbec-c4ba-4849-a3d9-a12833ac18d6.bin)"
           onPreviewRequest={onPreviewRequest}
         />,
       )
@@ -236,50 +236,53 @@ describe('MarkdownRenderer', () => {
 
       expect(onPreviewRequest).not.toHaveBeenCalled()
       expect(mockOpenAttachment).toHaveBeenCalledWith(
-        expect.stringContaining('/api/attachment/download?ref=attachment%3A%2F%2Fopaque-id.txt'),
+        expect.stringContaining(
+          '/api/attachment/20260815/ba6adbec-c4ba-4849-a3d9-a12833ac18d6.bin',
+        ),
       )
     })
   })
 
   describe('attachment:// 协议', () => {
     it('解析图片 attachment:// 链接', () => {
-      const content = '![图片](attachment://att-test.png)'
+      const content = '![图片](attachment://20260815/9c2e3eed-0bad-44b0-a99e-49f61987ce7b.png)'
       render(<MarkdownRenderer content={content} />)
       const img = screen.getByRole('img', { name: '图片' })
       expect(img).toHaveAttribute(
         'src',
-        expect.stringContaining('attachment/download?ref=attachment%3A%2F%2Fatt-test.png'),
+        expect.stringContaining('attachment/20260815/9c2e3eed-0bad-44b0-a99e-49f61987ce7b.png'),
       )
     })
 
     it('解析文件 attachment:// 链接', () => {
-      const content = '[查看结果](attachment://att-result.json)'
+      const content = '[查看结果](attachment://20260815/c9aac596-7825-4379-a883-0eee2cf49a7e.json)'
       render(<MarkdownRenderer content={content} />)
       const link = screen.getByText('查看结果')
       expect(link).toHaveAttribute(
         'href',
-        expect.stringContaining('attachment/download?ref=attachment%3A%2F%2Fatt-result.json'),
+        expect.stringContaining('attachment/20260815/c9aac596-7825-4379-a883-0eee2cf49a7e.json'),
       )
     })
 
     it('同时处理图片和文件链接', () => {
-      const content = '![截图](attachment://att-a.png)  [报告](attachment://att-b.md)'
+      const content =
+        '![截图](attachment://20260815/c2b53482-7519-47f6-a59c-0c1d3f839b01.png)  [报告](attachment://20260815/a8e13856-abe0-43f2-a190-a2a3aeb5a430.md)'
       render(<MarkdownRenderer content={content} />)
       const img = screen.getByAltText('截图')
       expect(img).toHaveAttribute(
         'src',
-        expect.stringContaining('attachment/download?ref=attachment%3A%2F%2Fatt-a.png'),
+        expect.stringContaining('attachment/20260815/c2b53482-7519-47f6-a59c-0c1d3f839b01.png'),
       )
       const link = screen.getByText('报告')
       expect(link).toHaveAttribute(
         'href',
-        expect.stringContaining('attachment/download?ref=attachment%3A%2F%2Fatt-b.md'),
+        expect.stringContaining('attachment/20260815/a8e13856-abe0-43f2-a190-a2a3aeb5a430.md'),
       )
     })
 
     it('存储 .md 则按文本预览，不调用 openLink（忽略链接文字扩展名）', () => {
       // 链接文字 ".txt"，但存储文件是 .md → 应走 APP 内预览
-      const content = '[笔记.txt](attachment://att-uuid.md)'
+      const content = '[笔记.txt](attachment://20260815/5ad54746-ae45-4a49-a0b7-fa260afd7706.md)'
       render(<MarkdownRenderer content={content} />)
       const link = screen.getByText('笔记.txt')
       fireEvent.click(link)
@@ -287,13 +290,13 @@ describe('MarkdownRenderer', () => {
     })
 
     it('存储 .pdf 不可预览，点击调用 openAttachment', () => {
-      const content = '[报告.pdf](attachment://att-uuid.pdf)'
+      const content = '[报告.pdf](attachment://20260815/379fb9cd-8876-4c28-ae67-3c9302decbab.pdf)'
       render(<MarkdownRenderer content={content} />)
       const link = screen.getByText('报告.pdf')
       fireEvent.click(link)
       expect(mockOpenAttachment).toHaveBeenCalled()
       const calledUrl = mockOpenAttachment.mock.calls[0][0]
-      expect(calledUrl).toContain('?ref=attachment%3A%2F%2F')
+      expect(calledUrl).toContain('/api/attachment/20260815/')
     })
   })
 
@@ -347,7 +350,9 @@ describe('MarkdownRenderer', () => {
         />,
       )
 
-      const button = screen.getByRole('button', { name: 'GitHub PR acme/app 42' })
+      const button = screen.getByRole('button', {
+        name: 'GitHub PR acme/app 42',
+      })
       expect(button).toHaveClass('text-primary', 'font-medium')
       expect(button).not.toHaveTextContent('#')
       expect(button).not.toHaveTextContent('GitHub PR')
@@ -413,7 +418,9 @@ describe('MarkdownRenderer', () => {
         />,
       )
 
-      const button = screen.getByRole('button', { name: 'GitLab MR acme/app 17' })
+      const button = screen.getByRole('button', {
+        name: 'GitLab MR acme/app 17',
+      })
       expect(button).toHaveTextContent('17')
       expect(button).not.toHaveTextContent('!')
       expect(button).not.toHaveTextContent('GitLab MR')
@@ -505,7 +512,10 @@ describe('MarkdownRenderer', () => {
       const link = screen.getByText('链接')
 
       // 模拟点击事件
-      const clickEvent = new MouseEvent('click', { bubbles: true, cancelable: true })
+      const clickEvent = new MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+      })
       link.dispatchEvent(clickEvent)
 
       // openLink 应该被调用
@@ -516,7 +526,10 @@ describe('MarkdownRenderer', () => {
       render(<MarkdownRenderer content="[恶意链接](javascript:alert(1))" />)
       const link = screen.getByText('恶意链接')
 
-      const clickEvent = new MouseEvent('click', { bubbles: true, cancelable: true })
+      const clickEvent = new MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+      })
       link.dispatchEvent(clickEvent)
 
       // openLink 不应该被调用
@@ -537,7 +550,10 @@ describe('MarkdownRenderer', () => {
       render(<MarkdownRenderer content="[邮件](mailto:test@example.com)" />)
       const link = screen.getByText('邮件')
 
-      const clickEvent = new MouseEvent('click', { bubbles: true, cancelable: true })
+      const clickEvent = new MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+      })
       link.dispatchEvent(clickEvent)
 
       expect(mockOpenLink).toHaveBeenCalledWith('mailto:test@example.com')

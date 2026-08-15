@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { parseAttachmentRef } from './attachment-ref.js'
 import {
   assertComputer,
   sql as db,
@@ -10,6 +11,7 @@ import {
   type Register,
   taskRow,
 } from './business-shared.js'
+import { extractAttachmentRefs } from './markdown-attachments.js'
 import { extractMentions } from './markdown-mentions.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
 import { recurringCursor } from './recurrence.js'
@@ -40,7 +42,11 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
   if (!repo || repo.repoType === 'systemTest') objectNotFound('repo', p.repoId)
   const taskId = id('task')
   const time = now()
-  const mentions = extractMentions(p.description ?? '')
+  const description = p.description ?? ''
+  const mentions = extractMentions(description)
+  const attachmentIds = [...extractAttachmentRefs(description)].map(
+    (ref) => parseAttachmentRef(ref).id,
+  )
   const nextRunAt = recurringCursor({
     enabled: p.isRecurring ?? false,
     recurrenceRule: p.recurrenceRule ?? null,
@@ -61,7 +67,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
         num,
         p.repoId,
         p.title,
-        p.description ?? '',
+        description,
         time,
         time,
         p.isRecurring ? 1 : 0,
@@ -72,6 +78,12 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
         JSON.stringify(mentions.credentialIds),
         JSON.stringify(mentions.repoIds),
       )
+    for (const attachmentId of attachmentIds) {
+      if (!getRow(sqlite, 'attachments', attachmentId)) objectNotFound('attachment', attachmentId)
+      sqlite
+        .prepare('UPDATE attachments SET taskId=COALESCE(taskId,?) WHERE id=?')
+        .run(taskId, attachmentId)
+    }
     append(sqlite, {
       taskId: taskId,
       type: 'task_created',

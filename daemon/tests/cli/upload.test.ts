@@ -151,7 +151,7 @@ describe('upload CLI errors', () => {
     expect(requestPath).toBe('/control/api/attachment/upload')
     expect(contentType).toMatch(/^multipart\/form-data; boundary=/)
     const body = requestBody.toString('utf8')
-    expect(body).toContain('name="sessionId"\r\n\r\nsession-upload')
+    expect(body).not.toContain('name="sessionId"')
     expect(body).toContain('name="taskId"\r\n\r\ntask-upload')
     expect(body).toContain('name="file"; filename="note.txt"')
     expect(body).toContain('\r\n\r\nhello\r\n')
@@ -250,60 +250,9 @@ describe('upload CLI errors', () => {
     ])
 
     expect(requestMethod).toBe('GET')
-    expect(requestUrl).toBe('/api/attachment/download?ref=attachment%3A%2F%2F20260813%2Fnote.txt')
+    expect(requestUrl).toBe('/api/attachment/20260813/note.txt')
     expect(readFileSync(target)).toEqual(Buffer.from('hello'))
     expect(readdirSync(dir)).toEqual(['chosen-name.bin'])
-  })
-
-  it.each([
-    ['space in filename', 'bad name.txt', 'text/plain', '5'],
-    ['non-ASCII filename', 'é.txt', 'text/plain', '5'],
-    ['overlong filename', `${'a'.repeat(125)}.txt`, 'text/plain', '5'],
-    ['path filename', '../bad.txt', 'text/plain', '5'],
-    ['invalid media type', 'valid.txt', 'not-a-mime', '5'],
-    ['oversized content length', 'valid.txt', 'text/plain', String(100 * 1024 * 1024 + 1)],
-  ])('rejects %s before creating a download file', async (_name, filename, mediaType, contentLength) => {
-    const server = createServer((_req, res) => {
-      res.writeHead(200, {
-        'Content-Type': 'application/octet-stream',
-        'Content-Length': contentLength,
-        'X-Attachment-Filename': filename,
-        'X-Attachment-Media-Type': mediaType,
-      })
-      res.end('hello')
-    })
-    servers.push(server)
-    server.listen(0, '127.0.0.1')
-    await once(server, 'listening')
-    const address = server.address()
-    if (!address || typeof address === 'string') throw new Error('server did not bind')
-    setTestSessionContext({ serverUrl: `http://127.0.0.1:${address.port}` })
-    const dir = mkdtempSync(join(tmpdir(), 'beecodeai-download-invalid-headers-'))
-    dirs.push(dir)
-    const target = join(dir, 'target.txt')
-    const stderr = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never)
-    setGlobalOpts({ json: true })
-    const program = new Command()
-    registerAttachmentCommands(program)
-
-    await program.parseAsync([
-      'node',
-      'beecodeai',
-      'attachment',
-      'download',
-      '--ref',
-      'attachment://20260813/invalid.txt',
-      '--output',
-      target,
-    ])
-
-    expect(existsSync(target)).toBe(false)
-    expect(readdirSync(dir)).toEqual([])
-    expect(JSON.parse(stderr.mock.calls[0][0] as string)).toMatchObject({
-      code: 'InvalidAttachmentResponse',
-      status: 502,
-    })
   })
 
   it('refuses to overwrite an existing download target', async () => {

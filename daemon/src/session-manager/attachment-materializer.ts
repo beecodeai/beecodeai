@@ -1,6 +1,7 @@
 import { constants } from 'node:fs'
 import { access, lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, posix, resolve, sep } from 'node:path'
+import { attachmentRelativePath } from '../utils/attachment-ref.js'
 
 export interface DownloadedAttachment {
   bytes: Buffer
@@ -37,29 +38,6 @@ function assertCanonicalSessionId(sessionId: string): void {
     sessionId.includes('\0')
   )
     throw new Error('Invalid Session ID')
-}
-
-function attachmentRelativePath(ref: string): string {
-  const prefix = 'attachment://'
-  if (!ref.startsWith(prefix)) throw new Error('Invalid attachment ref')
-  const relative = ref.slice(prefix.length)
-  let decoded: string
-  try {
-    decoded = decodeURIComponent(relative)
-  } catch {
-    throw new Error('Invalid attachment ref')
-  }
-  if (
-    !relative ||
-    relative.startsWith('/') ||
-    relative.includes('\\') ||
-    relative.includes('//') ||
-    decoded !== relative ||
-    posix.normalize(relative) !== relative ||
-    relative.split('/').some((segment) => !segment || segment === '.' || segment === '..')
-  )
-    throw new Error('Invalid attachment ref')
-  return relative
 }
 
 async function ensureRealDirectories(root: string, relativeDirectory: string): Promise<void> {

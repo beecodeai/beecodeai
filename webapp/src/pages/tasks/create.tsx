@@ -11,6 +11,7 @@ import { PageHeader } from '@/components/page-header.js'
 import { PageLayout } from '@/components/page-layout.js'
 import { TaskForm } from '@/components/tasks/task-form.js'
 import { useAgentStore } from '@/services/agent-store.js'
+import { isOutcomeUnknown } from '@/services/central-mutation.js'
 import { useCollectionStore } from '@/services/collection-store.js'
 import { useRepoStore } from '@/services/repo-store.js'
 import { useTaskStore } from '@/services/task-store.js'
@@ -65,7 +66,13 @@ export function TaskCreate() {
       navigate(`/home/tasks/${task.id}`, { replace: true })
     } catch (e) {
       console.error('[TaskCreate] create failed:', e)
-      setError(e instanceof Error ? e.message : '创建失败，请重试')
+      setError(
+        isOutcomeUnknown(e)
+          ? '创建结果未知；已刷新中心任务列表，未自动重试，请先返回任务列表确认'
+          : e instanceof Error
+            ? e.message
+            : '创建失败，请重试',
+      )
     } finally {
       setSubmitting(false)
     }

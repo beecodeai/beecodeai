@@ -3,7 +3,7 @@
  *
  * Wire protocol v4:
  * - JSON RPC: POST /api/{module}/{action}
- * - Attachment binary: GET /api/attachment/download?ref=...
+ * - Attachment binary: GET /api/attachment/<date>/<uuid>.<ext>
  * - 请求体 = 参数对象（无信封）
  * - 成功: 200 + JSON body（无信封）
  * - 错误: 非 2xx + {code, message, data?}
@@ -100,7 +100,9 @@ export class HttpClient {
       if (response.status === 204) return undefined as T
 
       const data = await response.json()
-      this.#logger.debug(`HTTP POST ${method} response`, { status: response.status })
+      this.#logger.debug(`HTTP POST ${method} response`, {
+        status: response.status,
+      })
       return data as T
     } catch (err) {
       clearTimeout(timer)
@@ -120,7 +122,12 @@ export class HttpClient {
    * 不设 Content-Type（由浏览器自动生成 boundary），复用超时+SdkError。
    * @param method RPC 方法名，如 'upload'
    */
-  async postForm<T = unknown>(method: string, formData: FormData, timeoutMs?: number): Promise<T> {
+  async postForm<T = unknown>(
+    method: string,
+    formData: FormData,
+    timeoutMs?: number,
+    signal?: AbortSignal,
+  ): Promise<T> {
     const url = `${this.#baseUrl}/api/${method}`
     const effectiveTimeout = timeoutMs ?? this.#timeoutMs
     const requestId = generateRequestId()
@@ -128,6 +135,9 @@ export class HttpClient {
     this.#logger.debug(`HTTP POST form ${url}`, { requestId })
 
     const controller = new AbortController()
+    const abort = () => controller.abort()
+    signal?.addEventListener('abort', abort, { once: true })
+    if (signal?.aborted) controller.abort()
     const timer = setTimeout(() => controller.abort(), effectiveTimeout)
 
     try {
@@ -159,7 +169,9 @@ export class HttpClient {
       }
 
       const data = await response.json()
-      this.#logger.debug(`HTTP POST form ${url} response`, { status: response.status })
+      this.#logger.debug(`HTTP POST form ${url} response`, {
+        status: response.status,
+      })
       return data as T
     } catch (err) {
       clearTimeout(timer)
@@ -171,6 +183,8 @@ export class HttpClient {
       }
 
       throw new SdkError(err instanceof Error ? err.message : String(err), 0, 'NetworkError')
+    } finally {
+      signal?.removeEventListener('abort', abort)
     }
   }
 
@@ -178,6 +192,7 @@ export class HttpClient {
     method: string,
     formData: FormData,
     onProgress: (loaded: number, total: number) => void,
+    signal?: AbortSignal,
   ): Promise<T> {
     const url = `${this.#baseUrl}/api/${method}`
     const requestId = generateRequestId()
@@ -189,9 +204,23 @@ export class HttpClient {
       xhr.upload.onprogress = (event) => {
         if (event.lengthComputable) onProgress(event.loaded, event.total)
       }
-      xhr.onerror = () => reject(new SdkError('Upload network error', 0, 'NetworkError'))
-      xhr.ontimeout = () => reject(new SdkError(`Upload timeout: ${url}`, 408, 'Timeout'))
+      const abort = () => xhr.abort()
+      signal?.addEventListener('abort', abort, { once: true })
+      const cleanup = () => signal?.removeEventListener('abort', abort)
+      xhr.onerror = () => {
+        cleanup()
+        reject(new SdkError('Upload network error', 0, 'NetworkError'))
+      }
+      xhr.onabort = () => {
+        cleanup()
+        reject(new SdkError('Upload cancelled', 0, 'Aborted'))
+      }
+      xhr.ontimeout = () => {
+        cleanup()
+        reject(new SdkError(`Upload timeout: ${url}`, 408, 'Timeout'))
+      }
       xhr.onload = () => {
+        cleanup()
         let body: unknown
         try {
           body = xhr.responseText ? JSON.parse(xhr.responseText) : undefined
@@ -210,6 +239,10 @@ export class HttpClient {
           return
         }
         resolve(body as T)
+      }
+      if (signal?.aborted) {
+        xhr.abort()
+        return
       }
       xhr.send(formData)
     })

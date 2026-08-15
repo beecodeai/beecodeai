@@ -1,0 +1,44 @@
+import { extname } from 'node:path'
+import { attachmentPath } from './attachment-path.js'
+import { RpcError } from './rpc.js'
+
+const REF =
+  /^(\d{8})\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.([A-Za-z0-9]{1,10})$/i
+
+export interface AttachmentLocation {
+  date: string
+  id: string
+  extension: string
+}
+
+export function attachmentDate(createdAt: number): string {
+  return new Date(createdAt).toISOString().slice(0, 10).replaceAll('-', '')
+}
+
+export function attachmentExtension(filename: string): string {
+  const extension = extname(filename).slice(1)
+  return /^[A-Za-z0-9]{1,10}$/.test(extension) ? extension.toLowerCase() : 'bin'
+}
+
+export function attachmentRelativePath(location: AttachmentLocation): string {
+  return `${location.date}/${location.id}.${location.extension}`
+}
+
+export function attachmentRef(location: AttachmentLocation): string {
+  return `attachment://${attachmentRelativePath(location)}`
+}
+
+export function parseAttachmentRef(value: string): AttachmentLocation {
+  const match = REF.exec(
+    value.startsWith('attachment://') ? value.slice('attachment://'.length) : value,
+  )
+  if (!match) throw new RpcError('InvalidParams', 'Invalid attachment reference')
+  const [, date, id, extension] = match
+  if (!date || !id || !extension)
+    throw new RpcError('InvalidParams', 'Invalid attachment reference')
+  return { date, id, extension: extension.toLowerCase() }
+}
+
+export function attachmentFilePath(root: string, location: AttachmentLocation): string {
+  return attachmentPath(root, attachmentRelativePath(location))
+}

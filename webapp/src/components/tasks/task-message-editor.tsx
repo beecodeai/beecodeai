@@ -85,6 +85,8 @@ export interface TaskMessageEditorProps {
   onTriggerMention?: () => void
   /** Called when uploading state changes (for parent to disable send/submit) */
   onUploadingChange?: (uploading: boolean) => void
+  /** Creation forms also block submit while a failed upload is awaiting retry. */
+  blockOnFailedUpload?: boolean
   /** Task-specific Mod-Enter action for the embedded MentionEditor. */
   onSubmitShortcut?: () => void
 }
@@ -104,6 +106,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       children,
       onTriggerMention,
       onUploadingChange,
+      blockOnFailedUpload = false,
       onSubmitShortcut,
     },
     ref,
@@ -114,6 +117,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     const attachmentsRef = useRef(attachments)
     const nextUploadIdRef = useRef(0)
     const retryingRef = useRef(false)
+    const uploadControllersRef = useRef(new Map<number, AbortController>())
 
     // Keep ref in sync
     attachmentsRef.current = attachments
@@ -122,14 +126,11 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     const [uploadingAttachments, setUploadingAttachments] = useState<UploadingAttachment[]>([])
     const [failedUploads, setFailedUploads] = useState<FailedUploadAttachment[]>([])
 
-    // Wrap setUploading to also notify parent
-    const setUploadingState = useCallback(
-      (v: boolean) => {
-        setUploading(v)
-        onUploadingChange?.(v)
-      },
-      [onUploadingChange],
-    )
+    const setUploadingState = useCallback((value: boolean) => setUploading(value), [])
+
+    useEffect(() => {
+      onUploadingChange?.(uploading || (blockOnFailedUpload && failedUploads.length > 0))
+    }, [blockOnFailedUpload, failedUploads.length, onUploadingChange, uploading])
     const [credentialPickerOpen, setCredentialPickerOpen] = useState(false)
     const [credentials, setCredentials] = useState<CredentialSummary[]>([])
 
@@ -171,8 +172,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
 
     const uploadFiles = useCallback(
       async (files: File[]) => {
-        if (!taskId || files.length === 0) return
-        const attachmentTaskId = taskId
+        if (files.length === 0) return
         const client = getClient()
         if (!client) {
           toast.error('上传服务未就绪，请稍后重试')
@@ -211,11 +211,14 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                     return preview
                   })
                 : Promise.resolve('')
+            const controller = new AbortController()
+            uploadControllersRef.current.set(pendingAttachment.id, controller)
             try {
               const [result, resolvedPreviewData] = await Promise.all([
                 client.attachment.upload({
-                  taskId: attachmentTaskId,
+                  ...(taskId ? { taskId } : {}),
                   file,
+                  signal: controller.signal,
                   onProgress: (loaded) => {
                     setUploadingAttachments((current) =>
                       current.map((attachment) =>
@@ -244,12 +247,16 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                 current.filter((attachment) => attachment.id !== pendingAttachment.id),
               )
             } catch (err) {
-              console.error('[TaskMessageEditor] Upload failed:', err)
-              failedNames.push(file.name)
-              setFailedUploads((current) => [...current, { id: pendingAttachment.id, file }])
+              if (!controller.signal.aborted) {
+                console.error('[TaskMessageEditor] Upload failed:', err)
+                failedNames.push(file.name)
+                setFailedUploads((current) => [...current, { id: pendingAttachment.id, file }])
+              }
               setUploadingAttachments((current) =>
                 current.filter((attachment) => attachment.id !== pendingAttachment.id),
               )
+            } finally {
+              uploadControllersRef.current.delete(pendingAttachment.id)
             }
           }),
         )
@@ -264,6 +271,20 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
         setUploadingState(false)
       },
       [onAttachmentsChange, setUploadingState, taskId],
+    )
+
+    const cancelUpload = useCallback((id: number) => {
+      uploadControllersRef.current.get(id)?.abort()
+      uploadControllersRef.current.delete(id)
+      setUploadingAttachments((current) => current.filter((attachment) => attachment.id !== id))
+    }, [])
+
+    useEffect(
+      () => () => {
+        for (const controller of uploadControllersRef.current.values()) controller.abort()
+        uploadControllersRef.current.clear()
+      },
+      [],
     )
 
     const retryUpload = useCallback(
@@ -441,7 +462,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     const hasAttachments =
       attachments.length > 0 || uploadingAttachments.length > 0 || failedUploads.length > 0
     const actionDisabled = disabled || uploading
-    const attachmentUploadDisabled = actionDisabled || !taskId
+    const attachmentUploadDisabled = actionDisabled
 
     return (
       <div
@@ -540,6 +561,14 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                   <span className="absolute bottom-0 inset-x-0 bg-black/60 text-white text-[9px] text-center">
                     {formatUploadBytes(att.loaded)}/{formatUploadBytes(att.size)}
                   </span>
+                  <button
+                    type="button"
+                    onClick={() => cancelUpload(att.id)}
+                    className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[#333] text-white flex items-center justify-center shadow-sm"
+                    title={`取消上传 ${att.name}`}
+                  >
+                    <X size={10} />
+                  </button>
                 </div>
               ) : (
                 <div key={att.id} className="relative shrink-0">
@@ -558,6 +587,14 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                   <span className="absolute bottom-0 inset-x-0 bg-black/60 text-white text-[9px] text-center">
                     {formatUploadBytes(att.loaded)}/{formatUploadBytes(att.size)}
                   </span>
+                  <button
+                    type="button"
+                    onClick={() => cancelUpload(att.id)}
+                    className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[#333] text-white flex items-center justify-center shadow-sm"
+                    title={`取消上传 ${att.name}`}
+                  >
+                    <X size={10} />
+                  </button>
                 </div>
               ),
             )}
@@ -599,7 +636,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
               onClick={handlePickImage}
               disabled={attachmentUploadDisabled}
               className="inline-flex items-center justify-center w-9 h-9 rounded-full text-[#999] hover:text-[#333] hover:bg-[#F5F5F5] active:scale-95 transition-all disabled:opacity-50"
-              title={!taskId ? '创建任务后可添加图片' : uploading ? '上传中...' : '添加图片'}
+              title={uploading ? '上传中...' : '添加图片'}
             >
               {uploading ? <Loader2 size={20} className="animate-spin" /> : <ImagePlus size={20} />}
             </button>
@@ -608,7 +645,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
               onClick={handlePickFile}
               disabled={attachmentUploadDisabled}
               className="inline-flex items-center justify-center w-9 h-9 rounded-full text-[#999] hover:text-[#333] hover:bg-[#F5F5F5] active:scale-95 transition-all disabled:opacity-50"
-              title={!taskId ? '创建任务后可添加文件' : uploading ? '上传中...' : '添加文件'}
+              title={uploading ? '上传中...' : '添加文件'}
             >
               {uploading ? <Loader2 size={20} className="animate-spin" /> : <Paperclip size={20} />}
             </button>

@@ -1,12 +1,12 @@
 import type Database from 'better-sqlite3'
 import { z } from 'zod'
+import { parseAttachmentRef } from './attachment-ref.js'
 import {
   getRow as get,
   objectNotFound as nf,
   parse,
   type Register,
   sql,
-  stamp,
 } from './business-shared.js'
 import { extractAttachmentRefs as extractRefs } from './markdown-attachments.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
@@ -81,33 +81,34 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
   if (JSON.stringify([...refs].sort()) !== JSON.stringify([...(p.attachmentRefs ?? [])].sort()))
     throw new RpcError('AttachmentReferenceMismatch', 'Attachment references differ')
   for (const ref of refs) {
-    const at = db.prepare('SELECT * FROM attachments WHERE contentRef=?').get(ref) as
+    const attachmentId = parseAttachmentRef(ref).id
+    const at = db.prepare('SELECT * FROM attachments WHERE id=?').get(attachmentId) as
       | Record<string, unknown>
       | undefined
-    if (!at || at.taskId !== p.taskId || at.status !== 'ready')
-      throw new RpcError('AttachmentNotReady', 'Attachment is not ready', { contentRef: ref })
+    if (!at || at.taskId !== p.taskId)
+      throw new RpcError('AttachmentNotReady', 'Attachment is not ready', {
+        attachmentRef: ref,
+      })
   }
-  const eventId = db.transaction(() => {
-    const id = p.workflowAction
+  const eventId = db.transaction(() =>
+    p.workflowAction
       ? applyWorkflow(db, p.taskId, p.workflowAction, p.content, a)
       : append(db, {
           taskId: p.taskId,
           type: 'comment',
           payload: { content: p.content },
           author: a,
-        })
-    for (const ref of refs)
-      db.prepare(
-        "UPDATE attachments SET ownerKind='comment',ownerId=?,updatedAt=? WHERE contentRef=?",
-      ).run(String(id), stamp(), ref)
-    return id
-  })()
+        }),
+  )()
   ctx.deps.coordinator.wakeTask(p.taskId)
   return commentRow(db, eventId)
 }
 const commentList: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    z.object({ taskId: z.string(), afterEventId: z.number().int().min(0).optional() }),
+    z.object({
+      taskId: z.string(),
+      afterEventId: z.number().int().min(0).optional(),
+    }),
     raw,
   )
   const db = sql(ctx)

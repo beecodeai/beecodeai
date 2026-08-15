@@ -39,14 +39,23 @@ describe('Web Attachment SDK against a real Server', () => {
     const address = await server.start()
     const baseUrl = `http://127.0.0.1:${address.port}`
     const client = new SdkClient({ url: baseUrl, logger: silentLogger })
-    await client.repo.create({ id: 'repo', repoType: 'git', gitUrl: 'git@example/repo.git' })
-    const task = await client.task.create({ repoId: 'repo', title: 'Attachment Task' })
+    await client.repo.create({
+      id: 'repo',
+      repoType: 'git',
+      gitUrl: 'git@example/repo.git',
+    })
+    const task = await client.task.create({
+      repoId: 'repo',
+      title: 'Attachment Task',
+    })
     const taskId = task.id
     const expected = new Uint8Array([0, 1, 255, 2])
 
     const attachment = await client.attachment.upload({
       taskId,
-      file: new File([expected], 'bytes.bin', { type: 'application/octet-stream' }),
+      file: new File([expected], 'bytes.bin', {
+        type: 'application/octet-stream',
+      }),
     })
     expect(attachment).toEqual({
       id: expect.any(String),
@@ -57,7 +66,10 @@ describe('Web Attachment SDK against a real Server', () => {
     })
     await expect(client.attachment.get(attachment.id)).resolves.toEqual(attachment)
 
-    await client.comment.create({ taskId, content: `[bytes](${attachment.attachmentRef})` })
+    await client.comment.create({
+      taskId,
+      content: `[bytes](${attachment.attachmentRef})`,
+    })
     const events = await client.task.getEvents({ taskId })
     expect(events.at(-1)).toMatchObject({
       type: 'comment',
@@ -65,26 +77,31 @@ describe('Web Attachment SDK against a real Server', () => {
     })
 
     const browserUrl = new URL(client.attachment.downloadUrl(attachment.attachmentRef))
-    expect([...browserUrl.searchParams.keys()]).toEqual(['ref'])
-    expect(browserUrl.searchParams.get('ref')).toBe(attachment.attachmentRef)
-    const browserDownload = await new Promise<{ status: number; bytes: Buffer }>(
-      (resolve, reject) => {
-        httpGet(browserUrl, (response) => {
-          const chunks: Buffer[] = []
-          response.on('data', (chunk: Buffer) => chunks.push(chunk))
-          response.on('end', () =>
-            resolve({ status: response.statusCode ?? 0, bytes: Buffer.concat(chunks) }),
-          )
-          response.on('error', reject)
-        }).on('error', reject)
-      },
+    expect([...browserUrl.searchParams.keys()]).toEqual([])
+    expect(browserUrl.pathname).toBe(
+      `/api/attachment/${attachment.attachmentRef.slice('attachment://'.length)}`,
     )
+    const browserDownload = await new Promise<{
+      status: number
+      bytes: Buffer
+    }>((resolve, reject) => {
+      httpGet(browserUrl, (response) => {
+        const chunks: Buffer[] = []
+        response.on('data', (chunk: Buffer) => chunks.push(chunk))
+        response.on('end', () =>
+          resolve({
+            status: response.statusCode ?? 0,
+            bytes: Buffer.concat(chunks),
+          }),
+        )
+        response.on('error', reject)
+      }).on('error', reject)
+    })
     expect(browserDownload.status).toBe(200)
     expect(new Uint8Array(browserDownload.bytes)).toEqual(expected)
 
     const downloaded = await client.attachment.read(attachment.attachmentRef)
-    expect(downloaded.headers.get('x-attachment-filename')).toBe('bytes.bin')
-    expect(downloaded.headers.get('x-attachment-media-type')).toBe('application/octet-stream')
+    expect(downloaded.headers.get('content-type')).toBe('application/octet-stream')
     expect(new Uint8Array(await downloaded.arrayBuffer())).toEqual(expected)
   })
 })

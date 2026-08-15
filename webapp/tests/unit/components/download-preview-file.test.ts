@@ -15,7 +15,9 @@ describe('downloadPreviewFile', () => {
     mockEnqueueDownload.mockReset().mockResolvedValue({ downloadId: 1, status: 'enqueued' })
     downloadUrl
       .mockReset()
-      .mockReturnValue('https://server.test/api/attachment/download?ref=attachment%3A%2F%2Fatt-1')
+      .mockReturnValue(
+        'https://server.test/api/attachment/20260815/0c3947c7-51c8-43a7-a943-a22df6e3235b.bin',
+      )
   })
 
   it('rejects arbitrary HTTP URLs before DownloadManager', async () => {
@@ -27,10 +29,15 @@ describe('downloadPreviewFile', () => {
   })
 
   it('uses the Attachment SDK generated Server URL for DownloadManager', async () => {
-    await downloadPreviewFile('attachment://att-1', 'report.txt')
-    expect(downloadUrl).toHaveBeenCalledWith('attachment://att-1')
+    await downloadPreviewFile(
+      'attachment://20260815/0c3947c7-51c8-43a7-a943-a22df6e3235b.bin',
+      'report.txt',
+    )
+    expect(downloadUrl).toHaveBeenCalledWith(
+      'attachment://20260815/0c3947c7-51c8-43a7-a943-a22df6e3235b.bin',
+    )
     expect(mockEnqueueDownload).toHaveBeenCalledWith({
-      url: 'https://server.test/api/attachment/download?ref=attachment%3A%2F%2Fatt-1',
+      url: 'https://server.test/api/attachment/20260815/0c3947c7-51c8-43a7-a943-a22df6e3235b.bin',
       filename: 'report.txt',
     })
   })

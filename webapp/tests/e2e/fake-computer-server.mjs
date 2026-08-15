@@ -117,13 +117,10 @@ function readBody(req) {
 function sendAttachment(res) {
   const body = 'central Attachment acceptance content\n'
   res.writeHead(200, {
-    'content-type': 'application/octet-stream',
+    'content-type': 'text/plain',
     'content-length': Buffer.byteLength(body),
-    'content-disposition': 'attachment; filename=acceptance.txt',
-    'x-attachment-filename': 'acceptance.txt',
-    'x-attachment-media-type': 'text/plain',
     'access-control-allow-origin': '*',
-    'access-control-expose-headers': 'Content-Length,X-Attachment-Filename,X-Attachment-Media-Type',
+    'access-control-expose-headers': 'Content-Length',
   })
   res.end(body)
 }
@@ -249,10 +246,12 @@ const server = http
     }
     if (req.url === '/__test/requests') return send(res, 200, requests)
     if (req.url === '/__test/ws') return send(res, 200, { connections: wsConnections })
-    if (acceptance && req.method === 'GET' && requestUrl.pathname === '/api/attachment/download') {
-      return requestUrl.searchParams.get('ref') === 'attachment://attachment-qa'
-        ? sendAttachment(res)
-        : send(res, 404, { code: 'ObjectNotFound', message: 'Attachment not found' })
+    if (
+      acceptance &&
+      req.method === 'GET' &&
+      requestUrl.pathname === '/api/attachment/20260815/0198a123-4567-7890-abcd-ef0123456789.txt'
+    ) {
+      return sendAttachment(res)
     }
     if (req.method !== 'POST') {
       return send(res, 405, { code: 'MethodNotAllowed', message: 'POST only' })
@@ -370,7 +369,8 @@ const server = http
             num: 462,
             repoId: 'repo-qa',
             title: 'BPR 5 APK 验收',
-            description: '[acceptance.txt](attachment://attachment-qa)',
+            description:
+              '[acceptance.txt](attachment://20260815/0198a123-4567-7890-abcd-ef0123456789.txt)',
             status: 'open',
             agentIds: ['agent-qa'],
             pausedAgentIds: [],
@@ -414,7 +414,8 @@ const server = http
         num: 462,
         repoId: 'repo-qa',
         title: 'BPR 5 APK 验收',
-        description: '[acceptance.txt](attachment://attachment-qa)',
+        description:
+          '[acceptance.txt](attachment://20260815/0198a123-4567-7890-abcd-ef0123456789.txt)',
         status: 'open',
         agentIds: ['agent-qa'],
         pausedAgentIds: [],

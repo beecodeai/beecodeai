@@ -188,18 +188,12 @@ export const sessions = sqliteTable(
 )
 export const attachments = sqliteTable('attachments', {
   id: text('id').primaryKey(),
-  taskId: text('taskId')
-    .notNull()
-    .references(() => tasks.id),
-  ownerKind: text('ownerKind').notNull(),
-  ownerId: text('ownerId').notNull(),
+  taskId: text('taskId'),
   filename: text('filename').notNull(),
+  extension: text('extension').notNull(),
   mediaType: text('mediaType').notNull(),
   sizeBytes: integer('sizeBytes').notNull(),
-  contentRef: text('contentRef').notNull().unique(),
-  status: text('status').notNull(),
   createdAt: integer('createdAt').notNull(),
-  updatedAt: integer('updatedAt').notNull(),
 })
 export const collections = sqliteTable('collections', {
   id: integer('id').primaryKey({ autoIncrement: true }),
