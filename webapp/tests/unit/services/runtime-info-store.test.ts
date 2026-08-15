@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useRuntimeInfoStore } from '@/services/runtime-info-store'
 
-const runtimeInfo = vi.fn()
-vi.mock('@/services/agent-client', () => ({
-  getClient: () => ({ computer: { runtimeInfo } }),
+const { runtimeInfo, getClient } = vi.hoisted(() => ({
+  runtimeInfo: vi.fn(),
+  getClient: vi.fn(),
 }))
+vi.mock('@/services/agent-client', () => ({ getClient }))
 
 const alphaRuntime = {
   type: 'shared',
@@ -22,6 +23,8 @@ const betaRuntime = {
 describe('runtime info store', () => {
   beforeEach(() => {
     runtimeInfo.mockReset()
+    getClient.mockReset()
+    getClient.mockReturnValue({ computer: { runtimeInfo } })
     useRuntimeInfoStore.getState().reset()
   })
 
@@ -86,9 +89,8 @@ describe('runtime info store', () => {
   })
 })
 
-it('does not let an old connection response overwrite state after reset', async () => {
+it('does not let an old Server response overwrite the same Computer cache', async () => {
   runtimeInfo.mockReset()
-  useRuntimeInfoStore.getState().reset()
   let resolveOld!: (value: { items: (typeof alphaRuntime)[] }) => void
   runtimeInfo.mockReturnValueOnce(
     new Promise<{ items: (typeof alphaRuntime)[] }>((resolve) => {
@@ -97,11 +99,12 @@ it('does not let an old connection response overwrite state after reset', async 
   )
   const oldRequest = useRuntimeInfoStore.getState().fetchRuntimeInfos('alpha')
 
-  useRuntimeInfoStore.getState().reset()
-  runtimeInfo.mockResolvedValueOnce({ items: [betaRuntime] })
+  const nextRuntimeInfo = vi.fn().mockResolvedValue({ items: [betaRuntime] })
+  getClient.mockReturnValue({ computer: { runtimeInfo: nextRuntimeInfo } })
   await useRuntimeInfoStore.getState().fetchRuntimeInfos('alpha')
   resolveOld({ items: [alphaRuntime] })
   await oldRequest
 
+  expect(nextRuntimeInfo).toHaveBeenCalledOnce()
   expect(useRuntimeInfoStore.getState().itemsByComputerId.alpha).toEqual([betaRuntime])
 })

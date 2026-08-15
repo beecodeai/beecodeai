@@ -13,6 +13,7 @@ interface RuntimeInfoState {
 const inFlight = new Map<string, Promise<void>>()
 const requestTokens = new Map<string, symbol>()
 let connectionGeneration = 0
+let activeClient: ReturnType<typeof getClient> = null
 
 const initialState = {
   itemsByComputerId: {} as Record<string, RuntimeInfo[]>,
@@ -23,6 +24,15 @@ const initialState = {
 export const useRuntimeInfoStore = create<RuntimeInfoState>()((set, get) => ({
   ...initialState,
   fetchRuntimeInfos(computerId, options) {
+    const client = getClient()
+    if (client !== activeClient) {
+      activeClient = client
+      connectionGeneration += 1
+      inFlight.clear()
+      requestTokens.clear()
+      set(initialState)
+    }
+
     const existing = inFlight.get(computerId)
     if (existing) return existing
     if (
@@ -41,7 +51,6 @@ export const useRuntimeInfoStore = create<RuntimeInfoState>()((set, get) => ({
         errorByComputerId: { ...state.errorByComputerId, [computerId]: null },
       }))
       try {
-        const client = getClient()
         if (!client) throw new Error('未连接 Server')
         const response = await client.computer.runtimeInfo({ computerId })
         if (requestGeneration !== connectionGeneration) return
@@ -76,6 +85,7 @@ export const useRuntimeInfoStore = create<RuntimeInfoState>()((set, get) => ({
   },
   reset() {
     connectionGeneration += 1
+    activeClient = getClient()
     inFlight.clear()
     requestTokens.clear()
     set(initialState)
