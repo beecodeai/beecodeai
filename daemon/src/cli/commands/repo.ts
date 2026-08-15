@@ -126,7 +126,8 @@ export function registerRepoCommands(program: Command): void {
       withErrorHandling(async () => {
         const result = await serverApiCall('repo/list')
         output(result, (data) => {
-          formatTable(data as Record<string, unknown>[], REPO_LIST_COLUMNS)
+          const { items } = data as { items: Record<string, unknown>[] }
+          formatTable(items, REPO_LIST_COLUMNS)
         })
       }),
     )

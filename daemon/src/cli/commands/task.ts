@@ -194,7 +194,8 @@ export function registerTaskCommands(program: Command): void {
         if (opts.repoId) params.repoId = opts.repoId
         const result = await serverApiCall('task/list', params)
         output(result, (data) => {
-          formatTable(data as Record<string, unknown>[], TASK_LIST_COLUMNS)
+          const { items } = data as { items: Record<string, unknown>[] }
+          formatTable(items, TASK_LIST_COLUMNS)
         })
       }),
     )

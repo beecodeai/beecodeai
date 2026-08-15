@@ -43,7 +43,8 @@ export function registerAgentCommands(program: Command): void {
       withErrorHandling(async () => {
         const result = await serverApiCall('agent/list')
         output(result, (data) => {
-          formatTable(data as Record<string, unknown>[], AGENT_LIST_COLUMNS)
+          const { items } = data as { items: Record<string, unknown>[] }
+          formatTable(items, AGENT_LIST_COLUMNS)
         })
       }),
     )
