@@ -1,7 +1,7 @@
 /**
  * line-diff PBT — 用 fast-check 验证 LCS diff 算法的属性
  *
- * 被测代码：webapp/src/utils/line-diff.ts 的 computeLineDiff + generateUnifiedDiff
+ * 被测代码：src/utils/line-diff.ts 的 computeLineDiff + generateUnifiedDiff
  *
  * 属性：
  * 1. Round-trip: 对 oldText 应用 diff → 恢复 newText
@@ -11,8 +11,7 @@
  */
 import fc from 'fast-check'
 import { describe, it } from 'vitest'
-// 直接引用 webapp 源码（纯函数，无副作用）
-import { computeLineDiff, generateUnifiedDiff } from '../../../webapp/src/utils/line-diff'
+import { computeLineDiff, generateUnifiedDiff } from '@/utils/line-diff'
 
 // ─── fast-check arbitraries ────────────────────────────────────────────
 

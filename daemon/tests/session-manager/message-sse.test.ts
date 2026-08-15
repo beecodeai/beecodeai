@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import Database from 'better-sqlite3'
 import { afterEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder'
@@ -90,6 +91,16 @@ function append(writer: SessionMessageWriter, text: string) {
   )
 }
 
+async function expectListenerCount(
+  buffer: SessionStreamBuffer,
+  expected: number,
+  timeoutMs = 1_000,
+) {
+  const deadline = Date.now() + timeoutMs
+  while (buffer.listenerCount !== expected && Date.now() < deadline) await sleep(5)
+  expect(buffer.listenerCount).toBe(expected)
+}
+
 describe('daemon session message SSE', () => {
   it('returns JSON MessageStoreNotFound before committing SSE headers', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'message-sse-missing-'))
@@ -125,8 +136,7 @@ describe('daemon session message SSE', () => {
 
     abort.abort()
     await reader.cancel().catch(() => undefined)
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(buffer.listenerCount).toBe(0)
+    await expectListenerCount(buffer, 0)
     writer.close()
   })
 
@@ -256,12 +266,10 @@ describe('daemon session message SSE', () => {
     await expect(nextEvent(readerTwo)).resolves.toMatchObject({ id: 4 })
     abortOne.abort()
     await readerOne.cancel().catch(() => undefined)
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(buffer.listenerCount).toBe(1)
+    await expectListenerCount(buffer, 1)
     abortTwo.abort()
     await readerTwo.cancel().catch(() => undefined)
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(buffer.listenerCount).toBe(0)
+    await expectListenerCount(buffer, 0)
     writer.close()
   })
 

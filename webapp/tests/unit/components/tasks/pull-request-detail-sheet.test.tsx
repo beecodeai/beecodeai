@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   buildPullRequestAgentPrompt,
   getPullRequestActions,
@@ -15,6 +16,11 @@ const client = vi.hoisted(() => ({
 }))
 
 vi.mock('@/services/agent-client', () => ({ getClient: () => client.current }))
+
+afterEach(async () => {
+  cleanup()
+  await sleep(0)
+})
 
 describe('PullRequestDetailSheet', () => {
   it('keeps the number visible while truncating a long repository in the compact Sheet header', () => {
