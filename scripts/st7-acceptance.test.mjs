@@ -299,3 +299,44 @@ test('transparent recorder normalizes multipart fields and exact file digest', a
     await new Promise((resolve, reject) => upstream.close((error) => error ? reject(error) : resolve()))
   }
 })
+
+test('hybrid internal guard evidence requires local and Server authorization subscenarios', async () => {
+  const { assertHybridInternalGuardEvidence } = await import('./st7-acceptance/cli-matrix.mjs')
+  const evidence = {
+    nonDangerousLocal: {
+      exitCode: 0,
+      requests: { server: [], daemon: [], serverTransport: [], daemonTransport: [] },
+    },
+    nonPrivilegedDangerous: {
+      exitCode: 126,
+      code: 'GuardDenied',
+      requests: {
+        server: [{
+          endpoint: 'server', method: 'POST', path: '/api/task/get',
+          request: { contentType: 'application/json', sessionContext: true, body: { id: 'task-a' } },
+          response: { status: 200, contentType: 'application/json', body: { id: 'task-a', status: 'open', workflowStage: 'developing' } },
+        }],
+        daemon: [], serverTransport: [], daemonTransport: [],
+      },
+      dangerousExecutions: 0,
+    },
+  }
+  assert.doesNotThrow(() => assertHybridInternalGuardEvidence('task-a', evidence))
+  assert.throws(
+    () => assertHybridInternalGuardEvidence('task-a', {
+      ...evidence,
+      nonPrivilegedDangerous: { ...evidence.nonPrivilegedDangerous, dangerousExecutions: 1 },
+    }),
+    /dangerous binary execution/,
+  )
+  assert.throws(
+    () => assertHybridInternalGuardEvidence('task-a', {
+      ...evidence,
+      nonPrivilegedDangerous: {
+        ...evidence.nonPrivilegedDangerous,
+        requests: { ...evidence.nonPrivilegedDangerous.requests, server: [] },
+      },
+    }),
+    /unique server recorder entry/,
+  )
+})

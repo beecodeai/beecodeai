@@ -131,7 +131,10 @@ export function assertRecordedRpcContract(id, record, expected) {
   assert.equal(record.response.status, expected.response.status, `${id} response status`)
   assert.match(record.response.contentType, expected.response.contentType ?? /^application\/json(?:\s*;|$)/i, `${id} response content type`)
   try {
-    assertContractShape(`${id} response body`, record.response.body, expected.response.shape)
+    const responseShape = /^application\/json(?:\s*;|$)/i.test(record.response.contentType)
+      ? redact(expected.response.shape)
+      : expected.response.shape
+    assertContractShape(`${id} response body`, record.response.body, responseShape)
   } catch (error) {
     if (error instanceof Error && error.message.startsWith(`${id} response body`)) throw error
     throw new Error(`${id} response body mismatch: ${error instanceof Error ? error.message : error}`)
@@ -676,6 +679,43 @@ function rpcContractFor(id, args, identity, envRootForContract) {
   }
 }
 
+export function assertHybridInternalGuardEvidence(taskId, evidence) {
+  const local = evidence?.nonDangerousLocal
+  if (local?.exitCode !== 0) throw new Error('internal guard non-dangerous local scenario did not succeed')
+  for (const key of ['server', 'daemon', 'serverTransport', 'daemonTransport']) {
+    if (local.requests?.[key]?.length !== 0) {
+      throw new Error(`internal guard non-dangerous local ${key} requests must be zero`)
+    }
+  }
+
+  const denied = evidence?.nonPrivilegedDangerous
+  if (denied?.exitCode !== 126 || denied?.code !== 'GuardDenied') {
+    throw new Error('internal guard non-privileged dangerous scenario did not fail closed')
+  }
+  if (denied.dangerousExecutions !== 0) {
+    throw new Error('internal guard denial allowed dangerous binary execution')
+  }
+  if (denied.requests?.server?.length !== 1) {
+    throw new Error('internal guard denial requires a unique server recorder entry')
+  }
+  for (const key of ['daemon', 'serverTransport', 'daemonTransport']) {
+    if (denied.requests?.[key]?.length !== 0) {
+      throw new Error(`internal guard denial ${key} requests must be zero`)
+    }
+  }
+  assertRecordedRpcContract('internal guard non-privileged authorization', denied.requests.server[0], {
+    endpoint: 'server',
+    path: '/api/task/get',
+    sessionContext: true,
+    body: { id: taskId },
+    response: {
+      status: 200,
+      shape: { id: taskId, status: 'open', workflowStage: '$string' },
+    },
+  })
+  return evidence
+}
+
 function assertRpcRequestAndResponse(id, requests, contract, response) {
   if (!contract) return
   const requestKey = response.transportFailure ? `${contract.endpoint}Transport` : contract.endpoint
@@ -872,13 +912,6 @@ async function runCliMatrixWithRecorders(
           items: (value.items ?? []).filter((item) => item.name === args[2]).map(({ name, alive, pidsCurrent }) => ({ name, alive, pidsCurrent })),
         })),
       }),
-      'cli:internal.ts:internal-guard': () => ({
-        args: ['internal', 'guard', 'unsupported-tool'],
-        errorClass: 'local',
-        expectedCode: 'UnsupportedGuardTool',
-        stderrIncludes: '不支持的工具',
-        probe: async () => ({ childProcessStarted: false }),
-      }),
       'cli:runtime.ts:runtime-list-models': () => ({
         args: replaceOption(args, '--runtime-type', 'invalid-runtime'),
         errorClass: 'parameter',
@@ -970,7 +1003,71 @@ async function runCliMatrixWithRecorders(
     return null
   }
 
+  const runHybridInternalGuard = async (id, args) => {
+    const localBefore = snapshotLengths()
+    const localResult = await runCompiledCli(env, args, { context: routedContext })
+    const localRequests = requestDeltas(localBefore)
+    const parsedSuccess = resultRecord(id, args.join(' '), localResult)
+
+    const guardBin = await mkdtemp(join(env.root, 'st7-guard-bin-'))
+    const executionMarker = join(guardBin, 'gh-executed')
+    const fakeGh = join(guardBin, 'gh')
+    await writeFile(fakeGh, `#!/bin/sh\nprintf x >> '${executionMarker}'\nexit 99\n`)
+    await chmod(fakeGh, 0o755)
+
+    const dangerousArgs = ['internal', 'guard', 'gh', 'pr', 'merge', 'https://github.com/example/repo/pull/1']
+    const deniedBefore = snapshotLengths()
+    const deniedResult = await runCompiledCli(env, dangerousArgs, {
+      context: routedContext,
+      extraEnv: { PATH: guardBin },
+    })
+    const deniedRequests = requestDeltas(deniedBefore)
+    const dangerousExecutions = await readFile(executionMarker, 'utf8').then(
+      (value) => value.length,
+      (error) => error?.code === 'ENOENT' ? 0 : Promise.reject(error),
+    )
+    await rm(guardBin, { recursive: true, force: true })
+
+    const evidence = assertHybridInternalGuardEvidence(identity.taskId, {
+      nonDangerousLocal: {
+        exitCode: localResult.status,
+        response: parseCliOutput(localResult.stdout),
+        requests: localRequests,
+      },
+      nonPrivilegedDangerous: {
+        exitCode: deniedResult.status,
+        code: 'GuardDenied',
+        stderr: deniedResult.stderr,
+        requests: deniedRequests,
+        dangerousExecutions,
+      },
+    })
+    if (!deniedResult.stderr.includes('当前任务未开启特权')) {
+      throw new Error(`${id} denial did not expose the non-privileged contract: ${deniedResult.stderr}`)
+    }
+    records.push({
+      ...parsedSuccess,
+      kind: 'hybrid',
+      success: {
+        exitCode: localResult.status,
+        response: redact(parseCliOutput(localResult.stdout)),
+        requests: localRequests,
+      },
+      error: {
+        errorClass: 'authorization',
+        exitCode: deniedResult.status,
+        code: 'GuardDenied',
+        status: null,
+        requests: deniedRequests,
+        sideEffectsUnchanged: dangerousExecutions === 0,
+      },
+      hybridScenarios: evidence,
+    })
+    return parseCliOutput(localResult.stdout)
+  }
+
   const run = async (id, args, options = {}) => {
+    if (id === 'cli:internal.ts:internal-guard') return runHybridInternalGuard(id, args)
     const kind = kinds.get(id)
     if (!kind) throw new Error(`missing mechanical CLI kind for ${id}`)
     const before = snapshotLengths()
