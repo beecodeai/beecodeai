@@ -329,11 +329,11 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     },
     {
       name: 'Comment list',
-      args: ['comment', 'list', '--task-id', 'task-a'],
+      args: ['comment', 'list', '--task-id', 'task-a', '--after-id', '7'],
       request: {
         method: 'POST',
         path: '/api/comment/list',
-        body: { taskId: 'task-a' },
+        body: { taskId: 'task-a', afterEventId: 7 },
       },
     },
     {
@@ -541,11 +541,11 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     },
     {
       name: 'Session list',
-      args: ['session', 'list'],
+      args: ['session', 'list', '--status', 'turn-running'],
       request: {
         method: 'POST',
         path: '/api/session/list',
-        body: { taskId: 'task-route-test' },
+        body: { taskId: 'task-route-test', lastStatus: 'turn_running' },
       },
     },
     {

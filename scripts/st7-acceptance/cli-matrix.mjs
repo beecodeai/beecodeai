@@ -1,7 +1,9 @@
+import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -22,7 +24,41 @@ function redact(value) {
   )
 }
 
+function multipartSummary(bytes, contentType) {
+  const boundary = /boundary=(?:"([^"]+)"|([^;\s]+))/i.exec(contentType)?.slice(1).find(Boolean)
+  if (!boundary) return null
+  const parts = bytes.toString('latin1').split(`--${boundary}`).slice(1, -1)
+  const fields = {}
+  let file = null
+  for (const rawPart of parts) {
+    const part = rawPart.replace(/^\r\n/, '').replace(/\r\n$/, '')
+    const separator = part.indexOf('\r\n\r\n')
+    if (separator < 0) return null
+    const headerText = part.slice(0, separator)
+    const payload = Buffer.from(part.slice(separator + 4), 'latin1')
+    const disposition = /content-disposition:\s*form-data;\s*name="([^"]+)"(?:;\s*filename="([^"]*)")?/i.exec(headerText)
+    if (!disposition) return null
+    const [, name, filename] = disposition
+    if (filename !== undefined) {
+      file = {
+        field: name,
+        filename,
+        contentType: /content-type:\s*([^\r\n]+)/i.exec(headerText)?.[1] ?? '',
+        sizeBytes: payload.length,
+        sha256: createHash('sha256').update(payload).digest('hex'),
+      }
+    } else {
+      fields[name] = payload.toString('utf8')
+    }
+  }
+  return redact({ fields, file })
+}
+
 function payloadSummary(bytes, contentType) {
+  if (contentType.toLowerCase().includes('multipart/form-data')) {
+    const summary = multipartSummary(bytes, contentType)
+    if (summary) return summary
+  }
   if (contentType.includes('application/json')) {
     try {
       return redact(JSON.parse(bytes.toString('utf8')))
@@ -33,6 +69,72 @@ function payloadSummary(bytes, contentType) {
   return {
     sizeBytes: bytes.length,
     sha256: createHash('sha256').update(bytes).digest('hex'),
+  }
+}
+
+function assertContractShape(label, actual, expected) {
+  if (typeof expected === 'string' && expected.startsWith('$')) {
+    const token = expected.slice(1)
+    const valid =
+      (token === 'array' && Array.isArray(actual)) ||
+      (token === 'null' && actual === null) ||
+      (token === 'integer' && Number.isInteger(actual)) ||
+      (token === 'number' && typeof actual === 'number' && Number.isFinite(actual)) ||
+      (token === 'string' && typeof actual === 'string') ||
+      (token === 'boolean' && typeof actual === 'boolean') ||
+      (token === 'object' && actual !== null && typeof actual === 'object' && !Array.isArray(actual))
+    if (!valid) throw new Error(`${label} expected ${expected}, got ${JSON.stringify(actual)}`)
+    return
+  }
+  if (Array.isArray(expected)) {
+    if (!Array.isArray(actual)) throw new Error(`${label} expected array`)
+    if (expected.length === 1) {
+      actual.forEach((item, index) => assertContractShape(`${label}[${index}]`, item, expected[0]))
+      return
+    }
+    assert.deepEqual(actual, expected, `${label} mismatch`)
+    return
+  }
+  if (expected && typeof expected === 'object') {
+    if (!actual || typeof actual !== 'object' || Array.isArray(actual)) {
+      throw new Error(`${label} expected object`)
+    }
+    for (const [key, value] of Object.entries(expected)) {
+      if (!Object.hasOwn(actual, key)) throw new Error(`${label} missing ${key}`)
+      assertContractShape(`${label}.${key}`, actual[key], value)
+    }
+    return
+  }
+  assert.deepEqual(actual, expected, `${label} mismatch`)
+}
+
+export function assertRecordedRpcContract(id, record, expected) {
+  if (!record) throw new Error(`${id} missing recorder entry`)
+  assert.equal(record.endpoint, expected.endpoint, `${id} endpoint`)
+  assert.equal(record.method, expected.method ?? 'POST', `${id} method`)
+  assert.equal(record.path, expected.path, `${id} path`)
+  assert.match(record.request.contentType, expected.requestContentType ?? /^application\/json(?:\s*;|$)/i, `${id} content type`)
+  assert.equal(record.request.sessionContext, expected.sessionContext, `${id} Session context header`)
+  try {
+    assert.deepEqual(record.request.body, redact(expected.body))
+  } catch (error) {
+    throw new Error(`${id} request body mismatch: ${error instanceof Error ? error.message : error}`)
+  }
+  if (expected.transportFailure) {
+    if (record.response !== null) throw new Error(`${id} transport response must be null`)
+    if (!record.forwardError?.name || !record.forwardError?.message) {
+      throw new Error(`${id} forwardError missing`)
+    }
+    return
+  }
+  if (!record.response) throw new Error(`${id} response missing`)
+  assert.equal(record.response.status, expected.response.status, `${id} response status`)
+  assert.match(record.response.contentType, expected.response.contentType ?? /^application\/json(?:\s*;|$)/i, `${id} response content type`)
+  try {
+    assertContractShape(`${id} response body`, record.response.body, expected.response.shape)
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith(`${id} response body`)) throw error
+    throw new Error(`${id} response body mismatch: ${error instanceof Error ? error.message : error}`)
   }
 }
 
@@ -246,6 +348,350 @@ function optionValue(args, option) {
   const index = args.indexOf(option)
   if (index < 0 || index + 1 >= args.length) throw new Error(`${args.join(' ')} has no ${option}`)
   return args[index + 1]
+}
+
+function cliOption(args, name) {
+  const index = args.indexOf(name)
+  return index >= 0 ? args[index + 1] : undefined
+}
+
+function rpcContractFor(id, args, identity, envRootForContract) {
+  switch (id) {
+    case 'cli:agent.ts:agent-list':
+      return { endpoint: 'server', path: '/api/agent/list', sessionContext: true, body: {}, responseShape: { items: [{ id: '$string', computerId: '$string', runtimeType: '$string' }] } }
+    case 'cli:agent.ts:agent-get':
+      return { endpoint: 'server', path: '/api/agent/get', sessionContext: true, body: { id: cliOption(args, '--id') }, responseShape: { id: cliOption(args, '--id'), computerId: '$string', runtimeType: '$string' } }
+    case 'cli:agent.ts:agent-create': {
+      const body = {
+        id: cliOption(args, '--id'),
+        computerId: cliOption(args, '--computer-id'),
+        runtimeType: cliOption(args, '--runtime-type'),
+      }
+      for (const [option, key] of [['--display-name', 'displayName'], ['--provider-id', 'providerId'], ['--builtin-model', 'builtinModel'], ['--description', 'description']]) {
+        const value = cliOption(args, option)
+        if (value !== undefined) body[key] = value
+      }
+      const order = cliOption(args, '--order')
+      if (order !== undefined) body.order = Number.parseInt(order, 10)
+      return { endpoint: 'server', path: '/api/agent/create', sessionContext: true, body, responseShape: { id: body.id, computerId: body.computerId, runtimeType: body.runtimeType } }
+    }
+    case 'cli:agent.ts:agent-update': {
+      const body = { id: cliOption(args, '--id') }
+      for (const [option, key] of [['--display-name', 'displayName'], ['--provider-id', 'providerId'], ['--builtin-model', 'builtinModel'], ['--description', 'description']]) {
+        const value = cliOption(args, option)
+        if (value !== undefined) body[key] = value
+      }
+      const order = cliOption(args, '--order')
+      if (order !== undefined) body.order = Number.parseInt(order, 10)
+      return { endpoint: 'server', path: '/api/agent/update', sessionContext: true, body, responseShape: { id: body.id } }
+    }
+    case 'cli:upload.ts:attachment-upload': {
+      const filePath = cliOption(args, '--file')
+      const bytes = readFileSync(filePath)
+      return {
+        endpoint: 'server',
+        path: '/api/attachment/upload',
+        method: 'POST',
+        requestContentType: /^multipart\/form-data;\s*boundary=/i,
+        sessionContext: false,
+        body: {
+          fields: { sessionId: identity.sessionId, taskId: identity.taskId },
+          file: { field: 'file', filename: filePath.split('/').at(-1), contentType: 'text/plain', sizeBytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') },
+        },
+        responseShape: { id: '$string', taskId: identity.taskId, attachmentRef: '$string', status: '$string' },
+      }
+    }
+    case 'cli:upload.ts:attachment-download': {
+      const ref = cliOption(args, '--ref')
+      const body = { sizeBytes: 0, sha256: createHash('sha256').update(Buffer.alloc(0)).digest('hex') }
+      const isMissing = ref.includes('/missing.')
+      let responseShape = '$object'
+      let responseContentType
+      if (!isMissing) {
+        const sourcePath = join(envRootForContract, 'st7-attachment.txt')
+        const bytes = readFileSync(sourcePath)
+        responseShape = { sizeBytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
+        responseContentType = /^application\/octet-stream(?:\s*;|$)/i
+      }
+      return {
+        endpoint: 'server',
+        path: `/api/attachment/download?ref=${encodeURIComponent(ref)}`,
+        method: 'GET',
+        requestContentType: /^$/,
+        sessionContext: false,
+        body,
+        responseShape,
+        responseContentType,
+      }
+    }
+    case 'cli:upload.ts:attachment-get':
+    case 'cli:upload.ts:attachment-delete': {
+      const operation = id.endsWith('attachment-get') ? 'get' : 'delete'
+      const body = { sessionId: identity.sessionId, taskId: identity.taskId, id: cliOption(args, '--id') }
+      const responseShape = operation === 'get'
+        ? { id: body.id, taskId: body.taskId, contentRef: '$string', status: '$string' }
+        : { deleted: true }
+      return { endpoint: 'server', path: `/api/attachment/${operation}`, sessionContext: true, body, responseShape }
+    }
+    case 'cli:heavy.ts:heavy-start': {
+      const separator = args.indexOf('--')
+      const name = args[2]
+      const argv = separator < 0 ? [] : args.slice(separator + 1)
+      return { endpoint: 'daemon', path: '/api/daemon/heavy/start', sessionContext: false, body: { name, argv }, responseShape: { name, pid: '$integer', status: 'started' } }
+    }
+    case 'cli:heavy.ts:heavy-ls':
+      return { endpoint: 'daemon', path: '/api/daemon/heavy/list', sessionContext: false, body: {}, responseShape: { items: [{ name: '$string', alive: '$boolean', pidsCurrent: '$integer', memory: '$object' }] } }
+    case 'cli:heavy.ts:heavy-stop': {
+      const name = args[2]
+      return { endpoint: 'daemon', path: '/api/daemon/heavy/stop', sessionContext: false, body: { name }, responseShape: { name, stopped: true } }
+    }
+    case 'cli:daemon-resource.ts:daemon-resource':
+      return { endpoint: 'daemon', path: '/api/daemon/runtime/resource', sessionContext: false, body: {}, responseShape: { isolation: '$string', sessions: '$array', heavyWorkloads: '$array' } }
+    case 'cli:usage.ts:usage':
+      return { endpoint: 'daemon', path: '/api/daemon/runtime/usage', sessionContext: false, body: { days: Number(cliOption(args, '--days') ?? 7) }, responseShape: { generatedAt: '$integer', durationMs: '$integer', since: '$string', until: '$string', sources: '$array', taskUsage: '$array' } }
+    case 'cli:task.ts:task-list': {
+      const body = {}
+      for (const [option, key] of [['--status', 'status'], ['--repo-id', 'repoId']]) {
+        const value = cliOption(args, option)
+        if (value !== undefined) body[key] = value
+      }
+      return { endpoint: 'server', path: '/api/task/list', sessionContext: true, body, responseShape: { items: [{ id: '$string', repoId: '$string', title: '$string', status: '$string', workflowStage: '$string' }] } }
+    }
+    case 'cli:task.ts:task-get': {
+      const idValue = cliOption(args, '--id')
+      return { endpoint: 'server', path: '/api/task/get', sessionContext: true, body: { id: idValue }, responseShape: { id: idValue, repoId: '$string', status: '$string', workflowStage: '$string' } }
+    }
+    case 'cli:task.ts:task-create': {
+      const body = { repoId: cliOption(args, '--repo-id'), title: cliOption(args, '--title'), authorId: identity.agentId, authorType: 'agent', authorTaskId: identity.taskId }
+      const description = cliOption(args, '--description')
+      if (description !== undefined) body.description = description
+      return { endpoint: 'server', path: '/api/task/create', sessionContext: true, body, responseShape: { id: '$string', repoId: body.repoId, title: body.title, status: 'open', workflowStage: 'discussing' } }
+    }
+    case 'cli:task.ts:task-update':
+    case 'cli:task.ts:task-close':
+    case 'cli:task.ts:task-reopen':
+    case 'cli:task.ts:task-trigger': {
+      const operation = id.split(':').at(-1).slice('task-'.length)
+      const body = { id: cliOption(args, '--id'), authorId: identity.agentId, authorType: 'agent', authorTaskId: identity.taskId }
+      const title = cliOption(args, '--title')
+      if (title !== undefined) body.title = title
+      const description = cliOption(args, '--description')
+      if (description !== undefined) body.description = description
+      if (args.includes('--permanent')) body.permanent = true
+      const responseId = operation === 'trigger' ? '$string' : body.id
+      return { endpoint: 'server', path: `/api/task/${operation}`, sessionContext: true, body, responseShape: { id: responseId, repoId: '$string', status: '$string', workflowStage: '$string' } }
+    }
+    case 'cli:task.ts:task-auto-follow-up': {
+      const body = { id: cliOption(args, '--id'), enabled: false, authorId: identity.agentId, authorType: 'agent', authorTaskId: identity.taskId }
+      return { endpoint: 'server', path: '/api/task/setAutoFollowUp', sessionContext: true, body, responseShape: { id: body.id, autoFollowUpEnabled: false } }
+    }
+    case 'cli:task.ts:task-update-agents': {
+      const body = { id: cliOption(args, '--id'), changes: [], authorId: identity.agentId, authorType: 'agent', authorTaskId: identity.taskId }
+      const split = (option) => (cliOption(args, option) ?? '').split(',').map((value) => value.trim()).filter(Boolean)
+      body.changes.push(...split('--resume').map((agentId) => ({ action: 'resume_agent', agentId })))
+      const executor = cliOption(args, '--executor')
+      if (executor !== undefined) body.changes.push({ action: 'assign_role', role: 'executor', toAgentId: executor })
+      const reviewer = cliOption(args, '--reviewer')
+      if (reviewer !== undefined) body.changes.push({ action: 'assign_role', role: 'reviewer', toAgentId: reviewer })
+      body.changes.push(...split('--pause').map((agentId) => ({ action: 'pause_agent', agentId })))
+      body.changes.push(...split('--remove').map((agentId) => ({ action: 'remove_agent', agentId })))
+      return { endpoint: 'server', path: '/api/task/updateAgents', sessionContext: true, body, responseShape: { id: body.id, agentIds: '$array', pausedAgentIds: '$array' } }
+    }
+    case 'cli:task.ts:task-link': {
+      const body = { id: cliOption(args, '--id'), relatedId: cliOption(args, '--related-id'), authorId: identity.agentId, authorType: 'agent', authorTaskId: identity.taskId }
+      return { endpoint: 'server', path: '/api/task/link', sessionContext: true, body, responseShape: { id: body.id, relatedIds: ['$string'] } }
+    }
+    case 'cli:task.ts:task-copy': {
+      const body = { id: cliOption(args, '--id'), targetRepoId: cliOption(args, '--target-repo-id'), authorId: identity.agentId, authorType: 'agent', authorTaskId: identity.taskId }
+      return { endpoint: 'server', path: '/api/task/copy', sessionContext: true, body, responseShape: { id: '$string', repoId: body.targetRepoId, status: '$string' } }
+    }
+    case 'cli:task.ts:task-events': {
+      const body = { taskId: cliOption(args, '--id') }
+      const afterId = cliOption(args, '--after-id')
+      if (afterId !== undefined) body.afterEventId = Number.parseInt(afterId, 10)
+      return { endpoint: 'server', path: '/api/task/getEvents', sessionContext: true, body, responseShape: { items: [{ id: '$integer', taskId: body.taskId, authorType: '$string', content: '$string' }] } }
+    }
+    case 'cli:session.ts:session-list': {
+      const body = { taskId: cliOption(args, '--task-id') ?? identity.taskId }
+      const agentId = cliOption(args, '--agent-id')
+      if (agentId !== undefined) body.agentId = agentId
+      const status = cliOption(args, '--status')
+      if (status !== undefined) body.lastStatus = status.replaceAll('-', '_')
+      return { endpoint: 'server', path: '/api/session/list', sessionContext: true, body, responseShape: { items: [{ id: '$string', taskId: body.taskId, agentId: '$string', desiredState: '$string', lastStatus: '$string' }] } }
+    }
+    case 'cli:session.ts:session-get': {
+      const idValue = cliOption(args, '--id')
+      return { endpoint: 'server', path: '/api/session/get', sessionContext: true, body: { id: idValue }, responseShape: { id: idValue, taskId: '$string', agentId: '$string', desiredState: '$string', lastStatus: '$string' } }
+    }
+    case 'cli:session.ts:session-close':
+    case 'cli:session.ts:session-abandon': {
+      const operation = id.endsWith('session-close') ? 'close' : 'abandon'
+      const sessionId = cliOption(args, '--id')
+      return { endpoint: 'server', path: `/api/session/${operation}`, sessionContext: true, body: { sessionId }, responseShape: { accepted: true, sessionId } }
+    }
+    case 'cli:session.ts:session-messages': {
+      const body = { sessionId: cliOption(args, '--id') }
+      const beforeSeq = cliOption(args, '--before-seq')
+      const limit = cliOption(args, '--limit')
+      if (beforeSeq !== undefined) body.beforeSeq = Number.parseInt(beforeSeq, 10)
+      if (limit !== undefined) body.limit = Number.parseInt(limit, 10)
+      return { endpoint: 'daemon', path: '/api/daemon/session/messages', sessionContext: false, body, responseShape: { messages: '$array', snapshotSeq: '$integer', hasMore: '$boolean' } }
+    }
+    case 'cli:session.ts:session-interrupt':
+    case 'cli:session.ts:session-git-status':
+    case 'cli:session.ts:session-context-usage':
+    case 'cli:session.ts:session-cleanup': {
+      const suffix = id.split(':').at(-1).slice('session-'.length)
+      const operation = { interrupt: 'interrupt', 'git-status': 'gitStatus', 'context-usage': 'contextUsage', cleanup: 'cleanup' }[suffix]
+      const responseShape = { interrupt: { interrupted: true }, gitStatus: { status: '$string' }, contextUsage: { status: '$string' }, cleanup: { status: 'cleaned' } }[operation]
+      return { endpoint: 'daemon', path: `/api/daemon/session/${operation}`, sessionContext: false, body: { sessionId: cliOption(args, '--id') }, responseShape }
+    }
+    case 'cli:runtime.ts:runtime-info':
+      return { endpoint: 'daemon', path: '/api/daemon/runtime/runtimeInfo', sessionContext: false, body: {}, responseShape: { items: [{ type: '$string', name: '$string', registered: '$boolean' }] } }
+    case 'cli:runtime.ts:runtime-list-models': {
+      const runtimeType = cliOption(args, '--runtime-type')
+      return { endpoint: 'daemon', path: '/api/daemon/runtime/models', sessionContext: false, body: { runtimeType }, responseShape: { supported: '$boolean', loggedIn: '$boolean', items: '$array' } }
+    }
+    case 'cli:pr.ts:pr-view':
+    case 'cli:pr.ts:pr-merge': {
+      const operation = id.endsWith('pr-view') ? 'view' : 'merge'
+      const body = { taskId: identity.taskId, url: cliOption(args, '--url') }
+      return { endpoint: 'server', path: `/api/pullRequest/${operation}`, sessionContext: true, body, responseShape: operation === 'view' ? { title: '$string', state: '$string', head: '$object', base: '$object', mergeState: '$string' } : { outcome: '$string' } }
+    }
+    case 'cli:repo.ts:repo-list':
+      return { endpoint: 'server', path: '/api/repo/list', sessionContext: true, body: {}, responseShape: { items: [{ id: '$string', repoType: '$string', branch: '$string' }] } }
+    case 'cli:repo.ts:repo-get': {
+      const idValue = cliOption(args, '--id')
+      return { endpoint: 'server', path: '/api/repo/get', sessionContext: true, body: { id: idValue }, responseShape: { id: idValue, repoType: '$string', branch: '$string' } }
+    }
+    case 'cli:repo.ts:repo-create':
+    case 'cli:repo.ts:repo-update': {
+      const body = { id: cliOption(args, '--id') }
+      if (id.endsWith('repo-create')) body.branch = cliOption(args, '--branch') ?? 'main'
+      for (const [option, key] of [['--repo-type', 'repoType'], ['--git-url', 'gitUrl'], ['--local-path', 'localPath'], ['--branch', 'branch'], ['--description', 'description'], ['--subdirectory', 'subdirectory']]) {
+        const value = cliOption(args, option)
+        if (value !== undefined) body[key] = value
+      }
+      if (args.includes('--allow-init-script')) body.allowInitScript = true
+      const credentialIds = cliOption(args, '--credential-ids')
+      if (credentialIds !== undefined) body.credentialIds = credentialIds.split(',').map((value) => value.trim()).filter(Boolean)
+      const operation = id.endsWith('repo-create') ? 'create' : 'update'
+      return { endpoint: 'server', path: `/api/repo/${operation}`, sessionContext: true, body, responseShape: { id: body.id, repoType: '$string', branch: '$string' } }
+    }
+    case 'cli:memory.ts:memory-list':
+      return { endpoint: 'server', path: '/api/memory/list', sessionContext: true, body: { agentId: identity.agentId, includeForgotten: false }, responseShape: { effectiveContext: { capacityChars: '$integer', usedChars: '$integer' }, items: [{ id: '$integer', maintainedBy: '$string', status: '$string' }] } }
+    case 'cli:memory.ts:memory-add':
+    case 'cli:memory.ts:memory-reinforce':
+    case 'cli:memory.ts:memory-edit':
+    case 'cli:memory.ts:memory-forget': {
+      const operation = id.split(':').at(-1).slice('memory-'.length)
+      const body = { agentId: identity.agentId, authorType: 'agent', authorId: identity.agentId, authorTaskId: identity.taskId }
+      if (operation === 'add') body.contents = [cliOption(args, '--content')]
+      else if (operation === 'edit') {
+        body.id = Number.parseInt(cliOption(args, '--id'), 10)
+        body.content = cliOption(args, '--content')
+      } else {
+        body.ids = cliOption(args, '--id').split(',').map((value) => Number.parseInt(value, 10))
+      }
+      return { endpoint: 'server', path: `/api/memory/${operation}`, sessionContext: true, body, responseShape: { effectiveContext: { capacityChars: '$integer', usedChars: '$integer' }, items: [{ id: '$integer', maintainedBy: '$string', status: '$string' }], affectedMemoryIds: ['$integer'] } }
+    }
+    case 'cli:model-provider.ts:model-provider-list':
+      return { endpoint: 'server', path: '/api/modelProvider/list', sessionContext: true, body: {}, responseShape: { items: [{ id: '$string', env: '$object' }] } }
+    case 'cli:model-provider.ts:model-provider-get': {
+      const idValue = cliOption(args, '--id')
+      return { endpoint: 'server', path: '/api/modelProvider/get', sessionContext: true, body: { id: idValue }, responseShape: { id: idValue, env: '$object' } }
+    }
+    case 'cli:model-provider.ts:model-provider-create':
+    case 'cli:model-provider.ts:model-provider-update': {
+      const body = { id: cliOption(args, '--id') }
+      const envValue = cliOption(args, '--env')
+      if (envValue !== undefined) body.env = JSON.parse(envValue)
+      const order = cliOption(args, '--order')
+      if (order !== undefined) body.order = Number.parseInt(order, 10)
+      const operation = id.endsWith('model-provider-create') ? 'create' : 'update'
+      return { endpoint: 'server', path: `/api/modelProvider/${operation}`, sessionContext: true, body, responseShape: { id: body.id, env: '$object' } }
+    }
+    case 'cli:credential.ts:credential-list':
+      return { endpoint: 'server', path: '/api/credential/list', sessionContext: true, body: {}, responseShape: { items: [{ id: '$string' }] } }
+    case 'cli:credential.ts:credential-get': {
+      const idValue = cliOption(args, '--id')
+      return { endpoint: 'server', path: '/api/credential/get', sessionContext: true, body: { id: idValue }, responseShape: { id: idValue } }
+    }
+    case 'cli:credential.ts:credential-create':
+    case 'cli:credential.ts:credential-update': {
+      const body = { id: cliOption(args, '--id') }
+      for (const [option, key] of [['--name', 'name'], ['--description', 'description'], ['--instructions', 'instructions'], ['--env-text', 'envText']]) {
+        const value = cliOption(args, option)
+        if (value !== undefined) body[key] = value
+      }
+      const envFile = cliOption(args, '--env-file')
+      if (envFile !== undefined) body.envText = readFileSync(envFile, 'utf8')
+      const operation = id.endsWith('credential-create') ? 'create' : 'update'
+      return { endpoint: 'server', path: `/api/credential/${operation}`, sessionContext: true, body, responseShape: { id: body.id } }
+    }
+    case 'cli:comment.ts:comment-list': {
+      const body = { taskId: cliOption(args, '--task-id') }
+      const afterId = cliOption(args, '--after-id')
+      if (afterId !== undefined) body.afterEventId = Number.parseInt(afterId, 10)
+      return { endpoint: 'server', path: '/api/comment/list', sessionContext: true, body, responseShape: { items: [{ id: '$integer', taskId: body.taskId, authorType: '$string', content: '$string' }] } }
+    }
+    case 'cli:comment.ts:comment-create': {
+      const body = {
+        taskId: cliOption(args, '--task-id'),
+        content: cliOption(args, '--content'),
+        authorId: identity.agentId,
+        authorType: 'agent',
+        authorTaskId: identity.taskId,
+      }
+      const workflowAction = cliOption(args, '--workflow-action')
+      if (workflowAction !== undefined) body.workflowAction = workflowAction
+      return { endpoint: 'server', path: '/api/comment/create', sessionContext: true, body, responseShape: { id: '$integer', taskId: body.taskId, authorType: 'agent', content: body.content } }
+    }
+    case 'cli:collection.ts:collection-list':
+      return { endpoint: 'server', path: '/api/collection/list', sessionContext: true, body: {}, responseShape: { items: [{ id: '$integer', name: '$string', repoIds: ['$string'] }] } }
+    case 'cli:collection.ts:collection-get': {
+      const idValue = Number.parseInt(cliOption(args, '--id'), 10)
+      return { endpoint: 'server', path: '/api/collection/get', sessionContext: true, body: { id: idValue }, responseShape: { id: idValue, name: '$string', repoIds: ['$string'] } }
+    }
+    case 'cli:collection.ts:collection-create': {
+      const body = { name: cliOption(args, '--name') }
+      const repoIds = cliOption(args, '--repo-ids')
+      if (repoIds !== undefined) body.repoIds = repoIds.split(',').map((value) => value.trim())
+      const order = cliOption(args, '--order')
+      if (order !== undefined) body.order = Number.parseInt(order, 10)
+      return { endpoint: 'server', path: '/api/collection/create', sessionContext: true, body, responseShape: { id: '$integer', name: body.name, repoIds: body.repoIds ?? [] } }
+    }
+    case 'cli:collection.ts:collection-update': {
+      const body = { id: Number.parseInt(cliOption(args, '--id'), 10) }
+      const name = cliOption(args, '--name')
+      if (name !== undefined) body.name = name
+      const repoIds = cliOption(args, '--repo-ids')
+      if (repoIds !== undefined) body.repoIds = repoIds.split(',').map((value) => value.trim())
+      const order = cliOption(args, '--order')
+      if (order !== undefined) body.order = Number.parseInt(order, 10)
+      return { endpoint: 'server', path: '/api/collection/update', sessionContext: true, body, responseShape: { id: body.id, name: body.name ?? '$string', repoIds: body.repoIds ?? ['$string'] } }
+    }
+    default:
+      return null
+  }
+}
+
+function assertRpcRequestAndResponse(id, requests, contract, response) {
+  if (!contract) return
+  const requestKey = response.transportFailure ? `${contract.endpoint}Transport` : contract.endpoint
+  const entries = requests[requestKey]
+  if (entries.length !== 1) throw new Error(`${id} has no unique ${requestKey} recorder entry`)
+  assertRecordedRpcContract(id, entries[0], {
+    endpoint: contract.endpoint,
+    path: contract.path,
+    method: contract.method,
+    requestContentType: contract.requestContentType,
+    sessionContext: contract.sessionContext,
+    body: contract.body,
+    ...(response.transportFailure
+      ? { transportFailure: true }
+      : { response: { status: response.status, shape: response.shape, contentType: response.contentType } }),
+  })
 }
 
 async function runCliMatrixWithRecorders(
@@ -497,6 +943,7 @@ async function runCliMatrixWithRecorders(
       'cli:upload.ts:attachment-upload': () => ({
         args,
         context: missingContext,
+        contractIdentity: { ...identity, taskId: `${prefix}-missing-task` },
         errorClass: 'business',
         expectedCode: 'ObjectNotFound',
         probe: countProbe('SELECT * FROM attachments WHERE taskId=?', [`${prefix}-missing-task`]),
@@ -541,6 +988,17 @@ async function runCliMatrixWithRecorders(
           : { server: 0, daemon: 0, serverTransport: 0, daemonTransport: 0 }
     assertCounts(`${id} success`, requests, expectedSuccess)
     const parsedSuccess = resultRecord(id, args.join(' '), result, options.expectedCode)
+    const successContract = rpcContractFor(id, args, identity, env.root)
+    if ((kind === 'server' || kind === 'daemon') && !successContract) {
+      throw new Error(`${id} has no explicit success request/response contract`)
+    }
+    if (successContract) {
+      assertRpcRequestAndResponse(id + ' success', requests, successContract, {
+        status: 200,
+        shape: successContract.responseShape,
+        contentType: successContract.responseContentType,
+      })
+    }
 
     let errorCase = options.error
     if (!errorCase && TOTAL_TRANSPORT_IDS.has(id)) {
@@ -577,6 +1035,20 @@ async function runCliMatrixWithRecorders(
     if (errorResult.status === 0 || parsedError?.code !== errorCase.expectedCode) {
       throw new Error(
         `${id} error expected ${errorCase.expectedCode}, got ${errorResult.status} ${errorResult.stderr}`,
+      )
+    }
+    const errorContract = rpcContractFor(id, errorCase.args, errorCase.contractIdentity ?? identity, env.root)
+    if ((kind === 'server' || kind === 'daemon') && !errorContract) {
+      throw new Error(`${id} has no explicit error request/response contract`)
+    }
+    if (errorContract) {
+      assertRpcRequestAndResponse(id + ' error', errorRequests, errorContract,
+        errorCase.errorClass === 'transport'
+          ? { transportFailure: true }
+          : {
+              status: parsedError.status,
+              shape: { code: errorCase.expectedCode, message: '$string' },
+            },
       )
     }
     const expectedError = errorCase.expectedRequests ??
@@ -666,7 +1138,7 @@ async function runCliMatrixWithRecorders(
     '--content',
     `${prefix} compiled CLI comment`,
   ])
-  await run('cli:comment.ts:comment-list', ['comment', 'list', '--task-id', managed.task.id])
+  await run('cli:comment.ts:comment-list', ['comment', 'list', '--task-id', managed.task.id, '--after-id', '0'])
 
   const configRoot = await mkdtemp(join(tmpdir(), 'st7-config-'))
   const configEnv = { HOME: configRoot, BEECODEAI_DIR: join(configRoot, 'data') }
@@ -795,7 +1267,7 @@ async function runCliMatrixWithRecorders(
 
   await run('cli:internal.ts:internal-guard', ['internal', 'guard', 'git', 'status'])
 
-  await run('cli:session.ts:session-list', ['session', 'list', '--task-id', managed.task.id])
+  await run('cli:session.ts:session-list', ['session', 'list', '--task-id', managed.task.id, '--status', 'idle'])
   await run('cli:session.ts:session-get', ['session', 'get', '--id', managed.session.id])
   await run('cli:session.ts:session-messages', ['session', 'messages', '--id', managed.session.id])
   await run('cli:session.ts:session-git-status', ['session', 'git-status', '--id', managed.session.id])

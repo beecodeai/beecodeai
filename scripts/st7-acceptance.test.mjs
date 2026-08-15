@@ -216,3 +216,86 @@ test('transparent recorder preserves endpoint evidence when its upstream is unre
     await recorder.close()
   }
 })
+
+test('RPC contract assertion rejects request, response, and transport drift', async () => {
+  const { assertRecordedRpcContract } = await import('./st7-acceptance/cli-matrix.mjs')
+  const record = {
+    endpoint: 'server',
+    method: 'POST',
+    path: '/api/task/link',
+    request: {
+      contentType: 'application/json',
+      sessionContext: true,
+      body: { id: 'task-a', relatedId: 'task-b' },
+    },
+    response: {
+      status: 200,
+      contentType: 'application/json',
+      body: { id: 'task-a', relatedTaskIds: ['task-b'] },
+    },
+  }
+  const expected = {
+    endpoint: 'server',
+    path: '/api/task/link',
+    sessionContext: true,
+    body: { id: 'task-a', relatedId: 'task-b' },
+    response: { status: 200, shape: { id: 'task-a', relatedTaskIds: ['$string'] } },
+  }
+  assert.doesNotThrow(() => assertRecordedRpcContract('task-link success', record, expected))
+  assert.throws(
+    () => assertRecordedRpcContract('task-link success', { ...record, request: { ...record.request, body: { id: 'task-a', relatedTaskId: 'task-b' } } }, expected),
+    /request body/,
+  )
+  assert.throws(
+    () => assertRecordedRpcContract('task-link success', { ...record, response: { ...record.response, body: { id: 'task-a' } } }, expected),
+    /response body/,
+  )
+  assert.throws(
+    () => assertRecordedRpcContract('task-list transport', { ...record, path: '/api/task/list', request: { ...record.request, body: {} }, response: null }, {
+      endpoint: 'server', path: '/api/task/list', sessionContext: true, body: {}, transportFailure: true,
+    }),
+    /forwardError/,
+  )
+})
+
+test('transparent recorder normalizes multipart fields and exact file digest', async () => {
+  const { createHash } = await import('node:crypto')
+  const { createServer } = await import('node:http')
+  const boundary = 'st7-boundary'
+  const file = Buffer.from('attachment bytes\n')
+  const body = Buffer.concat([
+    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="sessionId"\r\n\r\nsession-a\r\n`),
+    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="taskId"\r\n\r\ntask-a\r\n`),
+    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="a.txt"\r\nContent-Type: text/plain\r\n\r\n`),
+    file,
+    Buffer.from(`\r\n--${boundary}--\r\n`),
+  ])
+  const upstream = createServer((_request, response) => {
+    response.writeHead(200, { 'content-type': 'application/json' })
+    response.end('{}')
+  })
+  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve))
+  const address = upstream.address()
+  const { startForwardRecorder } = await import('./st7-acceptance/cli-matrix.mjs')
+  const recorder = await startForwardRecorder(`http://127.0.0.1:${address.port}`, 'server')
+  try {
+    await fetch(`${recorder.url}/api/attachment/upload`, {
+      method: 'POST',
+      headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+      body,
+    })
+    assert.deepEqual(recorder.records[0].request.body, {
+      fields: { sessionId: 'session-a', taskId: 'task-a' },
+      file: {
+        field: 'file',
+        filename: 'a.txt',
+        contentType: '[REDACTED]',
+        sizeBytes: '[REDACTED]',
+        sha256: createHash('sha256').update(file).digest('hex'),
+      },
+    })
+  } finally {
+    await recorder.close()
+    await new Promise((resolve, reject) => upstream.close((error) => error ? reject(error) : resolve()))
+  }
+})

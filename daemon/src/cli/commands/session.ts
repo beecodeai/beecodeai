@@ -73,7 +73,7 @@ export function registerSessionCommands(program: Command): void {
         if (!taskId) throw new Error('session list 必须提供 --task-id 或 session context')
         const params: Record<string, unknown> = { taskId: taskId }
         if (opts.agentId) params.agentId = opts.agentId
-        if (opts.status) params.status = opts.status
+        if (opts.status) params.lastStatus = opts.status.replaceAll('-', '_')
         const result = await serverApiCall('session/list', params)
         output(result, (data) => {
           formatTable(data as Record<string, unknown>[], SESSION_LIST_COLUMNS)
