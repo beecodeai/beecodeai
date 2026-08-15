@@ -116,7 +116,10 @@ export function assertRecordedRpcContract(id, record, expected) {
   assert.match(record.request.contentType, expected.requestContentType ?? /^application\/json(?:\s*;|$)/i, `${id} content type`)
   assert.equal(record.request.sessionContext, expected.sessionContext, `${id} Session context header`)
   try {
-    assert.deepEqual(record.request.body, redact(expected.body))
+    const requestBody = /^(?:application\/json|multipart\/form-data)(?:\s*;|$)/i.test(record.request.contentType)
+      ? redact(expected.body)
+      : expected.body
+    assert.deepEqual(record.request.body, requestBody)
   } catch (error) {
     throw new Error(`${id} request body mismatch: ${error instanceof Error ? error.message : error}`)
   }
