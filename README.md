@@ -5,55 +5,63 @@
 
 **指挥你的 AI 编程团队**：在手机上随时随地跟电脑上的 AI Agent 沟通。
 
-- 手机上就能看到你的 AI Agent 在干活、发指令
-- 不需要服务器，不需要云账号，数据不出你的设备
-
+- 手机上实时看到 AI Agent 在干什么，随时发指令、看 diff、合并 PR
+- 一套 Server 管理多台电脑（家里的、公司的、云上的），任务集中跟踪
+- 完全自托管：Server 跑在你自己的电脑主机上，没有云服务，数据不出你的设备
 
 ## 架构
 
-手机 APP 通过局域网 WebSocket 直连电脑上的 daemon，由 daemon 驱动本地的 Claude Code Agent。
+三层组成：手机 APP 只连接自托管的 Server；Server 持有中心业务事实（Task / Session / Agent / Memory 等），并把执行类操作路由到目标电脑；daemon 是单台电脑上的执行 owner，驱动本机 AI Agent、Git、文件与资源隔离。
 
 ```
-手机 APP  ──(局域网 IP + 端口 / WebSocket 直连)──▶  daemon (电脑上)
-                                                    · AI Agent (Claude Code)
-                                                    · 文件系统 / 命令执行 / 终端
+手机 APP ──HTTP / WebSocket──▶ Server（自托管）
+                                 · Task / Session / Agent / Memory 等中心数据
+                                 · 按 Computer / Session 路由执行
+                                      │ 单次直连调用
+                                      ▼
+                               电脑 daemon × N
+                                 · AI Agent (Claude Code)
+                                 · Git / 文件 / 终端 / 资源隔离
 ```
 
+APP 不直连电脑；Server 不缓存执行结果，执行事实始终在目标电脑上。
+
+## 使用
+
+三步把整套系统跑起来：
+
+1. **部署 Server**：Docker 或 npm，见 [`server/README.md`](./server/README.md)
+2. **在电脑上安装 daemon**：一条 `install.sh` 命令装成 systemd 服务，见 [`daemon/README.md`](./daemon/README.md)
+3. **手机安装 APP**：APK 打包见 [`webapp/README.md`](./webapp/README.md)；打开后填入 Server 地址即可使用
 
 ## 仓库结构
 
-这是一个 monorepo，包含两个独立可构建的组件：
+monorepo，包含三个独立可构建的组件：
 
-| 组件 | 定位 | 技术 | 说明 |
-|------|------|------|------|
-| [`daemon`](./daemon) | 设备端守护进程 | TypeScript + Hono + claude-agent-sdk + SQLite | 在电脑上运行，驱动 AI Agent，对外提供 HTTP + WebSocket API |
-| [`webapp`](./webapp) | 手机客户端 | React 19 + Capacitor + WebSocket | 打包成 Android APK，通过局域网连接 daemon |
+| 组件 | 定位 | 技术 |
+|------|------|------|
+| [`server`](./server) | 中心服务器 | TypeScript + Hono + SQLite |
+| [`daemon`](./daemon) | 设备端守护进程 | TypeScript + Hono + claude-agent-sdk + SQLite |
+| [`webapp`](./webapp) | 手机客户端（Android APK） | React 19 + Capacitor |
 
 各组件的安装、开发、构建、部署说明见各自目录下的 README。
-架构决策记录见 [docs/architecture-decisions.md](./docs/architecture-decisions.md)。
 
+## 开发
 
-## 快速开始
-
-需要 Node.js 24+。分别进入对应目录安装依赖并开发：
+需要 Node.js 24。本地开发三件套：先启动 `server`，再把 `daemon` 注册到 Server（`beecodeai config set-computer`），最后 `webapp` 填入 Server 地址连接：
 
 ```bash
-# daemon（默认监听 0.0.0.0:9628）
-cd daemon
-npm ci
-npm run dev
+# 终端 1：Server
+cd server && npm ci && npm run dev
 
-# webapp
-cd webapp
-npm install --include=dev
-npm run dev
+# 终端 2：daemon
+cd daemon && npm ci && npm run dev
+
+# 终端 3：webapp
+cd webapp && npm install --include=dev && npm run dev
 ```
 
-
-## 下载 APK
-
-不想自己打包，可直接从 [GitHub Releases](https://github.com/beecodeai/beecodeai/releases) 下载预编译的 Android APK；打包与安装说明见 [`webapp/README.md`](./webapp/README.md)。
-
+详细流程见各组件 README。架构决策记录（ADR）见 [docs/architecture-decisions.md](./docs/architecture-decisions.md)。
 
 ## License
 
