@@ -109,6 +109,12 @@ export interface DaemonResourceSession {
     dimension: string | null
     since: number | null
   }
+  activity: {
+    status: 'preparing' | 'opening' | 'idle' | 'turn-running' | 'turn-error' | 'closing' | null
+    runtimeOutputAgeMs: number | null
+    turnAgeMs: number | null
+    idleDeadlineMs: number | null
+  }
 }
 
 /** Heavy workload 资源状态 */
@@ -313,6 +319,14 @@ export const DaemonResourceSchema: z.ZodType<DaemonResource> = z.object({
         state: z.enum(['normal', 'interrupted']),
         dimension: z.string().nullable(),
         since: z.number().nullable(),
+      }),
+      activity: z.object({
+        status: z
+          .enum(['preparing', 'opening', 'idle', 'turn-running', 'turn-error', 'closing'])
+          .nullable(),
+        runtimeOutputAgeMs: z.number().nullable(),
+        turnAgeMs: z.number().nullable(),
+        idleDeadlineMs: z.number().nullable(),
       }),
     }),
   ),

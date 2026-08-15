@@ -101,6 +101,62 @@ describe('Computer SDK HTTP contract', () => {
     )
   })
 
+  it('preserves resource Session activity fields', async () => {
+    const response = {
+      isolation: 'cgroup',
+      fallbackReason: null,
+      guard: {
+        psi: { memory: 'ok', io: 'ok' },
+        limits: { cpuCores: 4, memoryHighBytes: 1024, memoryMaxBytes: 2048 },
+      },
+      disk: {
+        status: 'ok',
+        path: '/',
+        totalBytes: 1000,
+        availableBytes: 600,
+        usedBytes: 400,
+        warningPercent: 80,
+        blockPercent: 95,
+        usedPercent: 40,
+      },
+      btrfs: {
+        health: { status: 'not_btrfs', path: '/' },
+        subvolumes: { status: 'ok', total: 0, task: 0, nested: 0, expiredClosed: 0 },
+      },
+      thermal: { sensors: [] },
+      activeSessionCount: 1,
+      sessions: [
+        {
+          sessionId: 'session-1',
+          taskId: 'task-1',
+          agentId: 'agent-1',
+          runtimeType: 'claude',
+          taskTitle: 'Task',
+          agentDisplayName: 'Agent',
+          isolation: 'cgroup',
+          cpu: { cores: 0.5, quotaCores: 2, throttleRatio: 0 },
+          memory: { currentBytes: 100, peakBytes: 200, maxBytes: 300, oomKilled: false },
+          io: { readBps: 1, writeBps: 2 },
+          pids: { current: 3, max: 4 },
+          breaker: { state: 'normal', dimension: null, since: null },
+          activity: {
+            status: 'turn-running',
+            runtimeOutputAgeMs: 1200,
+            turnAgeMs: 3400,
+            idleDeadlineMs: null,
+          },
+        },
+      ],
+      heavyWorkloads: [],
+    }
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(response))
+    const client = createClient({ url: 'http://server.test:9630' })
+
+    const resource = await client.computer.resource({ computerId: 'computer-1' })
+
+    expect(resource.sessions[0]?.activity).toEqual(response.sessions[0]?.activity)
+  })
+
   it.each([
     { online: true },
     { ok: true },

@@ -1,40 +1,52 @@
-import { House, Monitor, Plus } from 'lucide-react'
+import { House, Monitor, Plus, RefreshCw } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
-import { isSdkError } from '@/lib/sdk'
-import { getClient } from '@/services/agent-client'
-import { useComputerStore } from '@/services/computer-store'
+import type { ConnectionStatus } from '@/lib/sdk'
+import { onStatus } from '@/services/agent-client'
+import { type ComputerHealthEntry, useComputerStore } from '@/services/computer-store'
+import { formatAgo } from './resource-format'
+
+function reachabilityText(entry: ComputerHealthEntry | undefined): string {
+  if (!entry || entry.reachability === 'unknown' || entry.reachability === 'loading')
+    return '检测中…'
+  if (entry.reachability === 'online') return '在线'
+  if (entry.reachability === 'offline') return '离线'
+  return '状态异常'
+}
+
+function healthText(entry: ComputerHealthEntry | undefined): string | null {
+  if (!entry?.health) return null
+  if (entry.health.level === 'ok') return '系统运行正常'
+  return entry.health.text
+}
 
 export function ComputersList() {
   const navigate = useNavigate()
   const computers = useComputerStore((state) => state.computers)
-  const [statuses, setStatuses] = useState<
-    Record<string, 'checking' | 'online' | 'offline' | 'error'>
-  >({})
+  const healthByComputerId = useComputerStore((state) => state.healthByComputerId)
+  const refreshComputerHealthList = useComputerStore((state) => state.refreshComputerHealthList)
+  const refreshComputerHealth = useComputerStore((state) => state.refreshComputerHealth)
+  const [, setClock] = useState(0)
+  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
+
+  useEffect(() => onStatus(setConnectionStatus), [])
+
   useEffect(() => {
-    const client = getClient()
-    if (!client) return
-    let active = true
-    setStatuses(Object.fromEntries(computers.map((computer) => [computer.id, 'checking'])))
-    for (const computer of computers) {
-      void client.computer.status({ computerId: computer.id }).then(
-        () => active && setStatuses((value) => ({ ...value, [computer.id]: 'online' })),
-        (error) =>
-          active &&
-          setStatuses((value) => ({
-            ...value,
-            [computer.id]:
-              isSdkError(error) && error.code === 'ComputerOffline' ? 'offline' : 'error',
-          })),
-      )
-    }
-    return () => {
-      active = false
-    }
-  }, [computers])
+    if (connectionStatus !== 'connected') return
+    const ids = computers
+      .filter((computer) => computer.deletedAt === null)
+      .map((computer) => computer.id)
+    void refreshComputerHealthList(ids)
+  }, [computers, connectionStatus, refreshComputerHealthList])
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock((value) => value + 1), 30_000)
+    return () => window.clearInterval(timer)
+  }, [])
+
   return (
     <PageLayout>
       <PageHeader
@@ -71,37 +83,59 @@ export function ComputersList() {
           </div>
         ) : (
           <div className="divide-y divide-border rounded-xl border">
-            {computers.map((computer) => (
-              <button
-                type="button"
-                key={computer.id}
-                aria-label={`打开电脑 ${computer.displayName}`}
-                className="block w-full p-4 text-left"
-                onClick={() => navigate(`/computers/${computer.id}`)}
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <p className="font-medium">{computer.displayName}</p>
-                  <span
-                    className={
-                      statuses[computer.id] === 'online'
-                        ? 'text-xs font-medium text-emerald-600'
-                        : statuses[computer.id] === 'offline'
-                          ? 'text-xs font-medium text-muted-foreground'
-                          : 'text-xs text-muted-foreground'
-                    }
+            {computers.map((computer) => {
+              const entry = healthByComputerId[computer.id]
+              const health = healthText(entry)
+              const lastKnown = Boolean(
+                entry?.resource && (entry.error || connectionStatus !== 'connected'),
+              )
+              return (
+                <div key={computer.id} className="flex items-center gap-2 p-4">
+                  <button
+                    type="button"
+                    aria-label={`打开电脑 ${computer.displayName}`}
+                    className="min-w-0 flex-1 text-left"
+                    onClick={() => navigate(`/computers/${computer.id}`)}
                   >
-                    {statuses[computer.id] === 'online'
-                      ? '在线'
-                      : statuses[computer.id] === 'offline'
-                        ? '离线'
-                        : statuses[computer.id] === 'error'
-                          ? '状态异常'
-                          : '检测中…'}
-                  </span>
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="font-medium">{computer.displayName}</p>
+                      <span
+                        className={
+                          entry?.reachability === 'online'
+                            ? 'text-xs font-medium text-emerald-600'
+                            : 'text-xs font-medium text-muted-foreground'
+                        }
+                      >
+                        {reachabilityText(entry)}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-muted-foreground">{computer.id}</p>
+                    {health && (
+                      <p className="mt-2 text-sm">
+                        {lastKnown ? '上次状态：' : ''}
+                        {health}
+                      </p>
+                    )}
+                    {entry?.error && <p className="mt-1 text-xs text-destructive">{entry.error}</p>}
+                    {entry?.fetchedAt !== null && entry?.fetchedAt !== undefined && (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {lastKnown ? '上次更新于' : '更新于'}{' '}
+                        {formatAgo(Date.now() - entry.fetchedAt)}
+                      </p>
+                    )}
+                  </button>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    aria-label={`刷新 ${computer.displayName}`}
+                    disabled={entry?.loading}
+                    onClick={() => void refreshComputerHealth(computer.id)}
+                  >
+                    <RefreshCw size={16} className={entry?.loading ? 'animate-spin' : undefined} />
+                  </Button>
                 </div>
-                <p className="mt-1 text-xs text-muted-foreground">{computer.id}</p>
-              </button>
-            ))}
+              )
+            })}
           </div>
         )}
       </div>

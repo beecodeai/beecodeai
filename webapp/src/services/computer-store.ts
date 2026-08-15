@@ -1,19 +1,50 @@
 import { create } from 'zustand'
-import type { Computer, CreateComputerResult } from '@/lib/schemas/computers-rest'
+import type { Computer, ComputerResource, CreateComputerResult } from '@/lib/schemas/computers-rest'
 import { isSdkError } from '@/lib/sdk'
+import type { HealthStatus } from '@/pages/computers/resource-format'
+import { deriveHealth } from '@/pages/computers/resource-format'
 import { getClient } from '@/services/agent-client'
+
+export interface ComputerHealthEntry {
+  reachability: 'unknown' | 'loading' | 'online' | 'offline' | 'error'
+  resource: ComputerResource | null
+  health: HealthStatus | null
+  error: string | null
+  fetchedAt: number | null
+  loading: boolean
+}
 
 interface ComputerState {
   computers: Computer[]
   loading: boolean
   error: string | null
   creationResult: CreateComputerResult | null
+  healthByComputerId: Record<string, ComputerHealthEntry>
   fetchComputers(): Promise<void>
   createComputer(displayName: string): Promise<CreateComputerResult>
   renameComputer(id: string, displayName: string): Promise<void>
   deleteComputer(id: string): Promise<void>
+  refreshComputerHealth(computerId: string): Promise<void>
+  refreshComputerHealthList(computerIds: string[]): Promise<void>
   clearCreationResult(): void
   reset(): void
+}
+
+const healthInFlight = new Map<string, Promise<void>>()
+const healthVersions = new Map<string, number>()
+let healthGeneration = 0
+
+function invalidateComputerHealth(computerId: string): void {
+  healthVersions.set(computerId, (healthVersions.get(computerId) ?? 0) + 1)
+  healthInFlight.delete(computerId)
+}
+
+function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback
+}
+
+function isComputerOffline(error: unknown): boolean {
+  return isSdkError(error) && error.code === 'ComputerOffline'
 }
 
 function isOutcomeUnknown(error: unknown): boolean {
@@ -25,6 +56,7 @@ const initialState = {
   loading: false,
   error: null as string | null,
   creationResult: null as CreateComputerResult | null,
+  healthByComputerId: {} as Record<string, ComputerHealthEntry>,
 }
 
 export const useComputerStore = create<ComputerState>()((set) => ({
@@ -78,22 +110,46 @@ export const useComputerStore = create<ComputerState>()((set) => ({
     if (!client) throw new Error('未连接 Server')
     try {
       await client.computer.delete({ id })
-      set((state) => ({ computers: state.computers.filter((computer) => computer.id !== id) }))
+      invalidateComputerHealth(id)
+      set((state) => {
+        const healthByComputerId = { ...state.healthByComputerId }
+        delete healthByComputerId[id]
+        return {
+          computers: state.computers.filter((computer) => computer.id !== id),
+          healthByComputerId,
+        }
+      })
     } catch (error) {
       if (isOutcomeUnknown(error)) {
         try {
           const actual = await client.computer.get({ id })
-          set((state) => ({
-            computers:
-              actual.deletedAt === null
-                ? state.computers.map((computer) => (computer.id === id ? actual : computer))
-                : state.computers.filter((computer) => computer.id !== id),
-          }))
+          if (actual.deletedAt !== null) invalidateComputerHealth(id)
+          set((state) => {
+            if (actual.deletedAt === null) {
+              return {
+                computers: state.computers.map((computer) =>
+                  computer.id === id ? actual : computer,
+                ),
+              }
+            }
+            const healthByComputerId = { ...state.healthByComputerId }
+            delete healthByComputerId[id]
+            return {
+              computers: state.computers.filter((computer) => computer.id !== id),
+              healthByComputerId,
+            }
+          })
         } catch (reconcileError) {
           if (isSdkError(reconcileError) && reconcileError.code === 'ComputerNotFound') {
-            set((state) => ({
-              computers: state.computers.filter((computer) => computer.id !== id),
-            }))
+            invalidateComputerHealth(id)
+            set((state) => {
+              const healthByComputerId = { ...state.healthByComputerId }
+              delete healthByComputerId[id]
+              return {
+                computers: state.computers.filter((computer) => computer.id !== id),
+                healthByComputerId,
+              }
+            })
           } else {
             throw reconcileError
           }
@@ -102,6 +158,122 @@ export const useComputerStore = create<ComputerState>()((set) => ({
       throw error
     }
   },
+  refreshComputerHealth(computerId) {
+    const existing = healthInFlight.get(computerId)
+    if (existing) return existing
+
+    const requestGeneration = healthGeneration
+    const requestVersion = healthVersions.get(computerId) ?? 0
+    const request = (async () => {
+      set((state) => ({
+        healthByComputerId: {
+          ...state.healthByComputerId,
+          [computerId]: {
+            ...(state.healthByComputerId[computerId] ?? {
+              reachability: 'unknown',
+              resource: null,
+              health: null,
+              error: null,
+              fetchedAt: null,
+            }),
+            reachability: 'loading',
+            loading: true,
+            error: null,
+          },
+        },
+      }))
+
+      const client = getClient()
+      if (!client) {
+        set((state) => ({
+          healthByComputerId: {
+            ...state.healthByComputerId,
+            [computerId]: {
+              ...state.healthByComputerId[computerId],
+              reachability: 'error',
+              error: '未连接 Server',
+              loading: false,
+            },
+          },
+        }))
+        return
+      }
+
+      try {
+        const resource = await client.computer.resource({ computerId })
+        if (
+          requestGeneration !== healthGeneration ||
+          requestVersion !== (healthVersions.get(computerId) ?? 0)
+        )
+          return
+        set((state) => ({
+          healthByComputerId: {
+            ...state.healthByComputerId,
+            [computerId]: {
+              reachability: 'online',
+              resource,
+              health: deriveHealth(resource),
+              error: null,
+              fetchedAt: Date.now(),
+              loading: false,
+            },
+          },
+        }))
+      } catch (resourceError) {
+        let reachability: ComputerHealthEntry['reachability'] = 'error'
+        let message = errorMessage(resourceError, '资源不可用')
+        if (isComputerOffline(resourceError)) {
+          reachability = 'offline'
+          message = '电脑离线'
+        } else {
+          try {
+            await client.computer.status({ computerId })
+            reachability = 'online'
+          } catch (statusError) {
+            if (isComputerOffline(statusError)) {
+              reachability = 'offline'
+              message = '电脑离线'
+            }
+          }
+        }
+        if (
+          requestGeneration !== healthGeneration ||
+          requestVersion !== (healthVersions.get(computerId) ?? 0)
+        )
+          return
+        set((state) => ({
+          healthByComputerId: {
+            ...state.healthByComputerId,
+            [computerId]: {
+              ...(state.healthByComputerId[computerId] ?? {
+                resource: null,
+                health: null,
+                fetchedAt: null,
+              }),
+              reachability,
+              error: message,
+              loading: false,
+            },
+          },
+        }))
+      }
+    })().finally(() => {
+      if (healthInFlight.get(computerId) === request) healthInFlight.delete(computerId)
+    })
+
+    healthInFlight.set(computerId, request)
+    return request
+  },
+  async refreshComputerHealthList(computerIds) {
+    await Promise.all(
+      computerIds.map((id) => useComputerStore.getState().refreshComputerHealth(id)),
+    )
+  },
   clearCreationResult: () => set({ creationResult: null }),
-  reset: () => set(initialState),
+  reset: () => {
+    healthGeneration += 1
+    healthInFlight.clear()
+    healthVersions.clear()
+    set(initialState)
+  },
 }))
