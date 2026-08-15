@@ -1,7 +1,9 @@
+import { basename } from 'node:path'
 import { z } from 'zod'
 import { ErrorCode, type ErrorCodeValue, RpcError } from '../errors'
 import { MANAGED_RUNTIME_TYPES } from '../runtime/managed-runtime-manifest'
 import { WORKFLOW_ACTIONS, WORKFLOW_STAGES } from '../services/task-workflow'
+import { attachmentDownloadPath, attachmentRelativePath } from '../utils/attachment-ref.js'
 import type { EnsureSessionRequest } from './session-manager'
 import type { StatusAcknowledgement } from './status-notifier'
 
@@ -345,10 +347,10 @@ export class SessionServerClient {
   }
 
   async downloadAttachment(attachmentRef: string) {
+    const relative = attachmentRelativePath(attachmentRef)
     let response: Response
     try {
-      const query = new URLSearchParams({ ref: attachmentRef })
-      response = await this.request(`${this.serverUrl}/api/attachment/download?${query}`, {
+      response = await this.request(`${this.serverUrl}${attachmentDownloadPath(attachmentRef)}`, {
         method: 'GET',
         redirect: 'manual',
         signal: AbortSignal.timeout(this.timeoutMs),
@@ -372,43 +374,12 @@ export class SessionServerClient {
       throwServerRejection(parsed.data)
     }
 
-    const contentType = response.headers.get('content-type') ?? ''
-    const contentLengthHeader = response.headers.get('content-length')
-    const filename = response.headers.get('x-attachment-filename') ?? ''
-    const mediaType = response.headers.get('x-attachment-media-type') ?? ''
-    const canonicalContentLength = /^(?:0|[1-9][0-9]*)$/.test(contentLengthHeader ?? '')
-    const contentLength = canonicalContentLength ? Number(contentLengthHeader) : Number.NaN
-    if (
-      contentType.toLowerCase() !== 'application/octet-stream' ||
-      !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(filename) ||
-      !/^[-+.A-Za-z0-9]+\/[-+.A-Za-z0-9]+$/.test(mediaType) ||
-      !contentLengthHeader ||
-      !Number.isSafeInteger(contentLength) ||
-      contentLength < 0 ||
-      contentLength > 100 * 1024 * 1024
-    )
-      throw new Error('Invalid attachment download response')
-
-    const chunks: Uint8Array[] = []
-    let received = 0
-    const reader = response.body?.getReader()
-    if (!reader) throw new Error('Invalid attachment download response')
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      received += value.byteLength
-      if (received > contentLength || received > 100 * 1024 * 1024) {
-        await reader.cancel()
-        throw new Error('Invalid attachment download response')
-      }
-      chunks.push(value)
-    }
-    if (received !== contentLength) throw new Error('Invalid attachment download response')
+    const bytes = Buffer.from(await response.arrayBuffer())
     return {
-      bytes: Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))),
-      contentLength,
-      filename,
-      mediaType,
+      bytes,
+      contentLength: bytes.length,
+      filename: basename(relative),
+      mediaType: response.headers.get('content-type') || 'application/octet-stream',
     }
   }
 

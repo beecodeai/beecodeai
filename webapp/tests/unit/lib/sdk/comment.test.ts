@@ -1,22 +1,20 @@
 import { describe, expect, it, vi } from 'vitest'
 import { CommentModule } from '@/lib/sdk/modules/comment.js'
 
+const FILE = '20260814/0198a123-4567-7890-abcd-ef0123456789.txt'
+const IMAGE = '20260814/0198a123-4567-7890-abcd-ef0123456790.png'
+
 describe('CommentModule attachment references', () => {
   it('submits exactly the canonical Markdown attachment refs as storage refs', async () => {
     const post = vi.fn().mockResolvedValue({ id: 1 })
     const comment = new CommentModule({ post } as never)
-    await comment.create({
-      taskId: 'task-1',
-      authorType: 'human',
-      content:
-        '[file](attachment://20260814/a.txt) ![image](attachment://20260814/b.png) `attachment://ignored`',
-    })
+    const content = `[file](attachment://${FILE}) ![image](attachment://${IMAGE}) \`attachment://20260814/0198a123-4567-7890-abcd-ef0123456791.txt\``
+    await comment.create({ taskId: 'task-1', authorType: 'human', content })
     expect(post).toHaveBeenCalledWith('comment/create', {
       taskId: 'task-1',
       authorType: 'human',
-      content:
-        '[file](attachment://20260814/a.txt) ![image](attachment://20260814/b.png) `attachment://ignored`',
-      attachmentRefs: ['20260814/a.txt', '20260814/b.png'],
+      content,
+      attachmentRefs: [FILE, IMAGE],
     })
   })
 })

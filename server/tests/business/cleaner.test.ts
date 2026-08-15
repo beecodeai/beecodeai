@@ -55,7 +55,7 @@ beforeEach(async () => {
     INSERT INTO tasks(id,num,repoId,title,status,closedAt,relatedIds,createdAt,updatedAt) VALUES('old',1,'r','Old','closed',10,'["keep"]',1,1),('keep',2,'r','Keep','open',NULL,'["old"]',1,1);
     INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,desiredReason,desiredEndedAt,createdAt,updatedAt) VALUES('sa','old','a','ca','ended','close',10,1,1),('sb','old','b','cb','ended','close',10,1,1);
     INSERT INTO taskEvents(taskId,type,authorType,createdAt,payload) VALUES('old','comment','human',1,'{"content":"x"}');
-    INSERT INTO attachments(id,taskId,ownerKind,ownerId,filename,mediaType,sizeBytes,contentRef,status,createdAt,updatedAt) VALUES('at','old','task','old','x.txt','text/plain',1,'20260813/x.txt','ready',1,1);
+    INSERT INTO attachments(id,taskId,filename,extension,mediaType,sizeBytes,createdAt) VALUES('0198a123-4567-7890-abcd-ef0123456789','old','x.txt','txt','text/plain',1,1);
   `)
   writeFileSync(join(attachments, '20260813/x.txt'), 'x')
 })
@@ -94,7 +94,7 @@ it('keeps all central records and bytes when any remote cleanup fails', async ()
   expect(existsSync(join(attachments, '20260813/x.txt'))).toBe(true)
 })
 
-it('after every remote confirms, atomically removes Task records, unlinks relations and removes bytes', async () => {
+it('after every remote confirms, removes Task records but preserves independent Attachment bytes and rows', async () => {
   failB = false
   const c = cleaner()
   await c.tick()
@@ -116,14 +116,8 @@ it('after every remote confirms, atomically removes Task records, unlinks relati
     type: 'tasks_linked',
     payload: JSON.stringify({ relatedTaskId: 'old', linked: false }),
   })
-  expect(existsSync(join(attachments, '20260813/x.txt'))).toBe(false)
-})
-
-it('retries orphan bytes left after metadata deletion without accepting user paths', async () => {
-  db.sqlite.prepare("DELETE FROM attachments WHERE id='at'").run()
-  writeFileSync(join(attachments, '20260813/orphan.txt'), 'x')
-  await cleaner().scanOrphans()
-  expect(existsSync(join(attachments, '20260813/orphan.txt'))).toBe(false)
+  expect(existsSync(join(attachments, '20260813/x.txt'))).toBe(true)
+  expect(db.sqlite.prepare('SELECT COUNT(*) AS n FROM attachments').get()).toEqual({ n: 1 })
 })
 
 it('aborts and drains an in-flight remote cleanup when stopped', async () => {

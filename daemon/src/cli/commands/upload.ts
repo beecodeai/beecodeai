@@ -11,6 +11,7 @@ import { request as requestHttps } from 'node:https'
 import { basename, dirname, extname, join } from 'node:path'
 import type { Command } from 'commander'
 import { getUploadTimeoutMs } from '../../env-config'
+import { attachmentDownloadPath, attachmentRelativePath } from '../../utils/attachment-ref.js'
 import {
   output,
   requireSessionId,
@@ -73,7 +74,7 @@ async function doUpload(filePath: string): Promise<void> {
   const field = (name: string, value: string) =>
     `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`
   const preamble = Buffer.from(
-    `${field('sessionId', requireSessionId())}${field('taskId', requireTaskId())}--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${fileName.replace(/["\\\r\n]/g, '_')}"\r\nContent-Type: ${mimeType}\r\n\r\n`,
+    `${field('taskId', requireTaskId())}--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${fileName.replace(/["\\\r\n]/g, '_')}"\r\nContent-Type: ${mimeType}\r\n\r\n`,
   )
   const trailer = Buffer.from(`\r\n--${boundary}--\r\n`)
   const responseBody = await new Promise<string>((resolve, reject) => {
@@ -168,57 +169,19 @@ async function parseAttachmentError(response: Response): Promise<UploadCommandEr
 }
 
 async function downloadAttachment(attachmentRef: string, outputPath: string): Promise<void> {
-  const query = new URLSearchParams({ ref: attachmentRef })
-  const response = await fetch(`${resolveServerBaseUrl()}/api/attachment/download?${query}`)
+  const relative = attachmentRelativePath(attachmentRef)
+  const response = await fetch(`${resolveServerBaseUrl()}${attachmentDownloadPath(attachmentRef)}`)
   if (!response.ok) throw await parseAttachmentError(response)
 
-  const contentType = response.headers.get('content-type')
-  const rawLength = response.headers.get('content-length')
-  const filename = response.headers.get('x-attachment-filename')
-  const mediaType = response.headers.get('x-attachment-media-type')
-  if (
-    contentType?.toLowerCase() !== 'application/octet-stream' ||
-    !rawLength ||
-    !/^(0|[1-9][0-9]*)$/.test(rawLength) ||
-    !filename ||
-    !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(filename) ||
-    !mediaType ||
-    !/^[-+.A-Za-z0-9]+\/[-+.A-Za-z0-9]+$/.test(mediaType)
-  ) {
-    throw new UploadCommandError('附件下载响应非法', 'InvalidAttachmentResponse', 502)
-  }
-  const contentLength = Number(rawLength)
-  if (
-    !Number.isSafeInteger(contentLength) ||
-    contentLength < 0 ||
-    contentLength > 100 * 1024 * 1024
-  ) {
-    throw new UploadCommandError('附件下载响应非法', 'InvalidAttachmentResponse', 502)
-  }
-  if (!response.body) {
-    throw new UploadCommandError('附件下载响应非法', 'InvalidAttachmentResponse', 502)
-  }
-
+  const bytes = Buffer.from(await response.arrayBuffer())
+  const filename = basename(relative)
+  const mediaType = response.headers.get('content-type') || 'application/octet-stream'
   const targetDir = dirname(outputPath)
   const tempPath = join(targetDir, `.${basename(outputPath)}.beecodeai-${crypto.randomUUID()}.tmp`)
   let handle: Awaited<ReturnType<typeof open>> | undefined
   try {
     handle = await open(tempPath, 'wx', 0o600)
-    const reader = response.body.getReader()
-    let received = 0
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      received += value.byteLength
-      if (received > contentLength) {
-        await reader.cancel()
-        throw new UploadCommandError('附件下载响应长度不匹配', 'InvalidAttachmentResponse', 502)
-      }
-      await handle.write(value)
-    }
-    if (received !== contentLength) {
-      throw new UploadCommandError('附件下载响应长度不匹配', 'InvalidAttachmentResponse', 502)
-    }
+    await handle.write(bytes)
     await handle.sync()
     await handle.close()
     handle = undefined
@@ -230,7 +193,7 @@ async function downloadAttachment(attachmentRef: string, outputPath: string): Pr
     throw error
   }
 
-  output({ path: outputPath, filename, mediaType: mediaType, size: contentLength }, () =>
+  output({ path: outputPath, filename, mediaType, size: bytes.length }, () =>
     console.log(`下载成功: ${outputPath}`),
   )
 }

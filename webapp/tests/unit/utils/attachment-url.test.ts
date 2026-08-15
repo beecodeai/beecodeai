@@ -5,18 +5,21 @@ vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
     attachment: {
       downloadUrl: (ref: string) =>
-        `https://server.test/api/attachment/download?${new URLSearchParams({ ref })}`,
+        `https://server.test/api/attachment/${ref.slice('attachment://'.length)}`,
     },
   }),
 }))
 describe('central attachment URLs', () => {
   it('uses the Server attachment download API instead of /uploads paths', () => {
-    expect(buildAttachmentUrl('attachment://a-1', 'report.pdf')).toBe(
-      'https://server.test/api/attachment/download?ref=attachment%3A%2F%2Fa-1',
-    )
-    expect(resolveAttachmentSrc('attachment://a-1')).toBe(
-      'https://server.test/api/attachment/download?ref=attachment%3A%2F%2Fa-1',
-    )
+    expect(
+      buildAttachmentUrl(
+        'attachment://20260815/737c191a-ed52-450b-ac65-5083c9971bdd.bin',
+        'report.pdf',
+      ),
+    ).toBe('https://server.test/api/attachment/20260815/737c191a-ed52-450b-ac65-5083c9971bdd.bin')
+    expect(
+      resolveAttachmentSrc('attachment://20260815/737c191a-ed52-450b-ac65-5083c9971bdd.bin'),
+    ).toBe('https://server.test/api/attachment/20260815/737c191a-ed52-450b-ac65-5083c9971bdd.bin')
   })
   it('never treats arbitrary HTTP URLs as central attachments', () => {
     expect(isAttachmentUrl('https://files.example.test/a-1')).toBe(false)

@@ -1041,7 +1041,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
       assertBody(body, contentType) {
         expect(contentType).toMatch(/^multipart\/form-data; boundary=/)
         const text = body.toString('utf8')
-        expect(text).toContain('name="sessionId"\r\n\r\nsession-route-test')
+        expect(text).not.toContain('name="sessionId"')
         expect(text).toContain('name="taskId"\r\n\r\ntask-route-test')
         expect(text).toContain('name="file"; filename="note.txt"')
         expect(text).toContain('\r\n\r\nhello strict upload\r\n')
@@ -1063,8 +1063,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     const output = join(dir, 'download.bin')
     const bytes = Buffer.from([0, 1, 2, 255])
     const server = await startStrictAttachmentEndpoint({
-      expectedPath:
-        '/control/api/attachment/download?ref=attachment%3A%2F%2F20260813%2Fstrict-fake.bin',
+      expectedPath: '/control/api/attachment/20260813/strict-fake.bin',
       expectedMethod: 'GET',
       basePath: '/control',
       binary: bytes,

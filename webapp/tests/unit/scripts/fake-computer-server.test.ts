@@ -81,17 +81,17 @@ describe('production acceptance fake Server', () => {
     ])
     expect(await post('task/get', { id: 'task-qa' })).toEqual(
       expect.objectContaining({
-        description: expect.stringContaining('attachment://attachment-qa'),
+        description: expect.stringContaining(
+          'attachment://20260815/0198a123-4567-7890-abcd-ef0123456789.txt',
+        ),
       }),
     )
 
     const attachment = await fetch(
-      `${base}/api/attachment/download?ref=attachment%3A%2F%2Fattachment-qa`,
+      `${base}/api/attachment/20260815/0198a123-4567-7890-abcd-ef0123456789.txt`,
     )
     expect(attachment.status).toBe(200)
-    expect(attachment.headers.get('content-type')).toBe('application/octet-stream')
-    expect(attachment.headers.get('x-attachment-filename')).toBe('acceptance.txt')
-    expect(attachment.headers.get('x-attachment-media-type')).toBe('text/plain')
+    expect(attachment.headers.get('content-type')).toBe('text/plain')
     expect(attachment.headers.get('content-length')).toBe('38')
     expect(await attachment.text()).toContain('central Attachment')
   })

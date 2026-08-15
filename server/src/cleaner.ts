@@ -1,5 +1,3 @@
-import { readdirSync, rmSync } from 'node:fs'
-import { join, relative, sep } from 'node:path'
 import type Database from 'better-sqlite3'
 import { z } from 'zod'
 import { stringArray } from './business-shared.js'
@@ -43,7 +41,6 @@ export class Cleaner {
     this.inFlight = new AbortController()
     const before = this.options.committedChanges?.capture()
     try {
-      await this.scanOrphans()
       const cutoff = this.now() - this.options.ttlMs
       const tasks = this.db
         .prepare(
@@ -56,19 +53,6 @@ export class Cleaner {
       if (before) this.options.committedChanges?.publish(before)
       this.inFlight = undefined
       this.running = false
-    }
-  }
-  async scanOrphans() {
-    const known = new Set(
-      (
-        this.db.prepare('SELECT contentRef FROM attachments').all() as Array<{
-          contentRef: string
-        }>
-      ).map((r) => r.contentRef),
-    )
-    for (const file of files(this.options.attachmentDir)) {
-      const ref = relative(this.options.attachmentDir, file).split(sep).join('/')
-      if (ref.endsWith('.tmp') || !known.has(ref)) rmSync(file, { force: true })
     }
   }
   private async cleanTask(taskId: string, closedAt: number, cutoff: number, signal: AbortSignal) {
@@ -106,7 +90,6 @@ export class Cleaner {
       )
       return
     }
-    let refs: string[] = []
     try {
       this.db.transaction(() => {
         const current = this.db
@@ -118,11 +101,6 @@ export class Cleaner {
           current.closedAt > cutoff
         )
           return
-        refs = (
-          this.db
-            .prepare('SELECT contentRef FROM attachments WHERE taskId=?')
-            .all(taskId) as Array<{ contentRef: string }>
-        ).map((r) => r.contentRef)
         for (const row of this.db
           .prepare('SELECT id,relatedIds FROM tasks WHERE id!=?')
           .all(taskId) as Array<{ id: string; relatedIds: string }>) {
@@ -141,7 +119,6 @@ export class Cleaner {
             })
           }
         }
-        this.db.prepare('DELETE FROM attachments WHERE taskId=?').run(taskId)
         this.db.prepare('DELETE FROM taskEvents WHERE taskId=?').run(taskId)
         this.db.prepare('DELETE FROM sessions WHERE taskId=?').run(taskId)
         this.db.prepare('DELETE FROM tasks WHERE id=?').run(taskId)
@@ -158,23 +135,8 @@ export class Cleaner {
       )
       return
     }
-    for (const ref of refs) {
-      if (ref.includes('..') || ref.startsWith('/') || ref.startsWith('\\')) continue
-      rmSync(join(this.options.attachmentDir, ref), { force: true })
-    }
   }
   private now() {
     return this.options.now?.() ?? Date.now()
   }
-}
-function files(root: string): string[] {
-  const result: string[] = []
-  try {
-    for (const entry of readdirSync(root, { withFileTypes: true })) {
-      const path = join(root, entry.name)
-      if (entry.isDirectory()) result.push(...files(path))
-      else if (entry.isFile()) result.push(path)
-    }
-  } catch {}
-  return result
 }

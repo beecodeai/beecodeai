@@ -6,7 +6,10 @@ import { enqueueDownload } from '@/plugins/file-download'
 import { openLinkInBrowser } from '@/utils/open-link'
 
 vi.mock('@/plugins/file-download', () => ({ enqueueDownload: vi.fn() }))
-vi.mock('@/utils/open-link', () => ({ openAttachment: vi.fn(), openLinkInBrowser: vi.fn() }))
+vi.mock('@/utils/open-link', () => ({
+  openAttachment: vi.fn(),
+  openLinkInBrowser: vi.fn(),
+}))
 vi.mock('@/lib/shiki', () => ({
   getHighlighter: () => Promise.resolve(null),
   guessLangFromPath: () => 'text',
@@ -25,7 +28,7 @@ vi.mock('@/hooks/use-clipboard', () => ({
 
 const read = vi.fn()
 const downloadUrl = vi.fn(
-  (ref: string) => `https://server.test/api/attachment/download?${new URLSearchParams({ ref })}`,
+  (ref: string) => `https://server.test/api/attachment/${ref.slice('attachment://'.length)}`,
 )
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({ attachment: { read, downloadUrl } }),
@@ -35,21 +38,23 @@ const mockEnqueueDownload = vi.mocked(enqueueDownload)
 const mockOpenLinkInBrowser = vi.mocked(openLinkInBrowser)
 
 function response(content: string): Response {
-  return new Response(content, { headers: { 'Content-Length': String(content.length) } })
+  return new Response(content, {
+    headers: { 'Content-Length': String(content.length) },
+  })
 }
 
 describe('MarkdownContent central Attachment links', () => {
   it('uses the SDK Server URL for canonical file and image refs', () => {
     render(
-      <MarkdownContent content="[报告.pdf](attachment://att-report) ![图片.png](attachment://att-image)" />,
+      <MarkdownContent content="[报告.pdf](attachment://20260815/8b402b2c-5355-48d9-ab93-d3c3820c45d1.bin) ![图片.png](attachment://20260815/c578bc9c-85b7-4218-a303-0c8e83496f1c.bin)" />,
     )
     expect(screen.getByText('报告.pdf')).toHaveAttribute(
       'href',
-      'https://server.test/api/attachment/download?ref=attachment%3A%2F%2Fatt-report',
+      'https://server.test/api/attachment/20260815/8b402b2c-5355-48d9-ab93-d3c3820c45d1.bin',
     )
     expect(screen.getByAltText('图片.png')).toHaveAttribute(
       'src',
-      'https://server.test/api/attachment/download?ref=attachment%3A%2F%2Fatt-image',
+      'https://server.test/api/attachment/20260815/c578bc9c-85b7-4218-a303-0c8e83496f1c.bin',
     )
   })
 
@@ -62,7 +67,7 @@ describe('MarkdownContent central Attachment links', () => {
     const onPreviewRequest = vi.fn()
     render(
       <MarkdownContent
-        content="[笔记.txt](attachment://att-note.txt)"
+        content="[笔记.txt](attachment://20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt)"
         onPreviewRequest={onPreviewRequest}
       />,
     )
@@ -71,13 +76,13 @@ describe('MarkdownContent central Attachment links', () => {
       kind: 'text',
       filename: '笔记.txt',
       typeFilename: '笔记.txt',
-      attachmentSrc: 'attachment://att-note.txt',
+      attachmentSrc: 'attachment://20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt',
     })
   })
 })
 
 describe('TextAttachmentPreviewContent central actions', () => {
-  const testAttachmentSrc = 'attachment://att-note.txt'
+  const testAttachmentSrc = 'attachment://20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt'
 
   beforeEach(() => {
     read.mockReset().mockResolvedValue(response('hello'))
@@ -110,7 +115,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
     fireEvent.click(screen.getByText('用浏览器打开'))
     expect(downloadUrl).toHaveBeenCalledWith(testAttachmentSrc)
     expect(mockOpenLinkInBrowser).toHaveBeenCalledWith(
-      'https://server.test/api/attachment/download?ref=attachment%3A%2F%2Fatt-note.txt',
+      'https://server.test/api/attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt',
     )
   })
 
@@ -119,7 +124,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
     fireEvent.click(screen.getByText('复制链接'))
     expect(downloadUrl).toHaveBeenCalledWith(testAttachmentSrc)
     expect(mockCopy).toHaveBeenCalledWith(
-      'https://server.test/api/attachment/download?ref=attachment%3A%2F%2Fatt-note.txt',
+      'https://server.test/api/attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt',
     )
   })
 
@@ -128,7 +133,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
     fireEvent.click(screen.getByText('下载文件'))
     expect(downloadUrl).toHaveBeenCalledWith(testAttachmentSrc)
     expect(mockEnqueueDownload).toHaveBeenCalledWith({
-      url: 'https://server.test/api/attachment/download?ref=attachment%3A%2F%2Fatt-note.txt',
+      url: 'https://server.test/api/attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt',
       filename: 'test.txt',
     })
   })
@@ -137,7 +142,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
     await renderAndLoad('release [candidate].txt')
     fireEvent.click(screen.getByText('复制引用'))
     expect(mockCopy).toHaveBeenCalledWith(
-      '[release \\[candidate\\].txt](attachment://att-note.txt)',
+      '[release \\[candidate\\].txt](attachment://20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt)',
     )
   })
 
@@ -149,13 +154,16 @@ describe('TextAttachmentPreviewContent central actions', () => {
           kind: 'text',
           filename: 'diagram.md',
           typeFilename: 'diagram.md',
-          attachmentSrc: 'attachment://att-diagram',
+          attachmentSrc: 'attachment://20260815/f844b8a0-aa28-483a-ac3d-c6e81c71e054.bin',
         }}
         onClose={vi.fn()}
       />,
     )
     expect(await screen.findByTestId('mermaid-diagram')).toBeInTheDocument()
-    expect(read).toHaveBeenCalledWith('attachment://att-diagram', expect.any(AbortSignal))
+    expect(read).toHaveBeenCalledWith(
+      'attachment://20260815/f844b8a0-aa28-483a-ac3d-c6e81c71e054.bin',
+      expect.any(AbortSignal),
+    )
     expect(mockRenderMermaid).toHaveBeenCalledOnce()
     expect(document.querySelector('.markdown-body')).toHaveClass('markdown-body-document')
   })

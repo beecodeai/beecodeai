@@ -85,10 +85,8 @@ CREATE TABLE sessions (
 CREATE UNIQUE INDEX idx_sessions_active_task_agent ON sessions(taskId,agentId) WHERE desiredState='active';
 CREATE INDEX idx_sessions_computerId ON sessions(computerId);
 CREATE TABLE attachments (
- id TEXT PRIMARY KEY, taskId TEXT NOT NULL REFERENCES tasks(id), ownerKind TEXT NOT NULL CHECK(ownerKind IN ('task','comment')),
- ownerId TEXT NOT NULL, filename TEXT NOT NULL, mediaType TEXT NOT NULL, sizeBytes INTEGER NOT NULL CHECK(sizeBytes >= 0),
- contentRef TEXT NOT NULL UNIQUE, status TEXT NOT NULL CHECK(status IN ('uploading','ready','failed')),
- createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL
+ id TEXT PRIMARY KEY, taskId TEXT, filename TEXT NOT NULL, extension TEXT NOT NULL,
+ mediaType TEXT NOT NULL, sizeBytes INTEGER NOT NULL CHECK(sizeBytes >= 0), createdAt INTEGER NOT NULL
 );
 CREATE TABLE collections (
  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, repoIds TEXT NOT NULL DEFAULT '[]', "order" INTEGER NOT NULL DEFAULT 0,

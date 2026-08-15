@@ -21,31 +21,24 @@ export function buildApp({ deps, router, version }: AppDeps): Hono {
       origin: '*',
       allowMethods: ['GET', 'POST', 'OPTIONS'],
       allowHeaders: ['Content-Type', 'X-Request-Id'],
-      exposeHeaders: ['Content-Length', 'X-Attachment-Filename', 'X-Attachment-Media-Type'],
+      exposeHeaders: ['Content-Length'],
     }),
   )
   const binaryResponse = (result: BinaryResult, requestId: string): Response =>
     new Response(result.bytes, {
       status: 200,
       headers: {
-        'content-type': 'application/octet-stream',
-        'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(result.filename)}`,
-        'x-attachment-filename': result.filename,
-        'x-attachment-media-type': result.mediaType,
+        'content-type': result.mediaType,
         'x-request-id': requestId,
         'content-length': String(result.bytes.length),
       },
     })
-  app.get('/api/attachment/download', (ctx) => {
+  app.get('/api/attachment/:date/:file', (ctx) => {
     const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
-    const query = new URL(ctx.req.url).searchParams
-    const refs = query.getAll('ref')
-    const params = { attachmentRef: refs.length === 1 ? (refs[0] ?? '') : '' }
-    logHttp(requestId, 'in', ctx.req.path, params)
+    const value = `${ctx.req.param('date')}/${ctx.req.param('file')}`
+    logHttp(requestId, 'in', ctx.req.path, {})
     try {
-      if ([...query.keys()].some((key) => key !== 'ref') || refs.length !== 1)
-        throw new RpcError('InvalidParams', 'Expected one canonical ref query parameter')
-      const result = readAttachmentBinary(makeHandlerCtx(deps, requestId), params.attachmentRef)
+      const result = readAttachmentBinary(makeHandlerCtx(deps, requestId), value)
       logHttp(
         requestId,
         'out',
@@ -94,11 +87,9 @@ export function buildApp({ deps, router, version }: AppDeps): Hono {
                 bytes: new Uint8Array(await file.arrayBuffer()),
               }
             : {
-                taskId: String(form.get('taskId') ?? ''),
-                filename: String(form.get('filename') ?? file.name),
-                mediaType: String(
-                  form.get('mediaType') ?? (file.type || 'application/octet-stream'),
-                ),
+                ...(form.get('taskId') ? { taskId: String(form.get('taskId')) } : {}),
+                filename: file.name,
+                mediaType: file.type || 'application/octet-stream',
                 bytes: new Uint8Array(await file.arrayBuffer()),
               }
       } else params = await ctx.req.json<Record<string, unknown>>()

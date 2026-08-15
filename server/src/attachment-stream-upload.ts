@@ -2,7 +2,7 @@ import { createWriteStream, mkdirSync, rmSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import Busboy from 'busboy'
-import { AttachmentUploadMetadataSchema, commitTaskAttachment } from './attachment-routes.js'
+import { AttachmentUploadMetadataSchema, commitAttachment } from './attachment-routes.js'
 import { parse } from './business-shared.js'
 import type { ServerDependencies } from './dependencies.js'
 import { errorCodeToHttpStatus, RpcError } from './errors.js'
@@ -53,11 +53,7 @@ export async function handleAttachmentStreamUpload(
 
   mkdirSync(deps.attachmentDir, { recursive: true })
   const tempPath = join(deps.attachmentDir, `${crypto.randomUUID()}.uploading`)
-  let taskId = ''
-  let filename = ''
-  let mediaType = ''
-  let filenameFieldSeen = false
-  let mediaTypeFieldSeen = false
+  let taskId: string | undefined
   let fileFilename = ''
   let fileMediaType = 'application/octet-stream'
   let fileSeen = false
@@ -94,22 +90,25 @@ export async function handleAttachmentStreamUpload(
     try {
       parser = Busboy({
         headers: req.headers,
-        limits: { files: 1, fileSize: maxBytes + 1, fields: 3, fieldSize: 64 * 1024 },
+        defParamCharset: 'utf8',
+        limits: {
+          files: 1,
+          fileSize: maxBytes + 1,
+          fields: 1,
+          fieldSize: 64 * 1024,
+        },
       })
     } catch {
-      finish(400, { code: 'InvalidParams', message: 'Invalid multipart request' })
+      finish(400, {
+        code: 'InvalidParams',
+        message: 'Invalid multipart request',
+      })
       return
     }
 
     parser.on('field', (name, value) => {
-      if (name === 'taskId') taskId = value
-      else if (name === 'filename') {
-        filenameFieldSeen = true
-        filename = value
-      } else if (name === 'mediaType') {
-        mediaTypeFieldSeen = true
-        mediaType = value
-      }
+      if (name === 'taskId') taskId = value || undefined
+      else invalid = true
     })
     parser.on('file', (name, file, info) => {
       if (name !== 'file' || fileSeen) {
@@ -151,19 +150,29 @@ export async function handleAttachmentStreamUpload(
       try {
         await writeFinished
         if (invalid) {
-          finish(400, { code: 'InvalidParams', message: 'Invalid upload form' })
+          finish(400, {
+            code: 'InvalidParams',
+            message: 'Invalid upload form',
+          })
           return
         }
         if (tooLarge) {
-          finish(413, { code: 'PayloadTooLarge', message: 'Request body too large' })
+          finish(413, {
+            code: 'PayloadTooLarge',
+            message: 'Request body too large',
+          })
           return
         }
         const metadata = parse(AttachmentUploadMetadataSchema, {
           taskId,
-          filename: filenameFieldSeen ? filename : fileFilename,
-          mediaType: mediaTypeFieldSeen ? mediaType : fileMediaType,
+          filename: fileFilename,
+          mediaType: fileMediaType,
         })
-        const attachment = commitTaskAttachment(deps, { ...metadata, tempPath, sizeBytes })
+        const attachment = commitAttachment(deps, {
+          ...metadata,
+          tempPath,
+          sizeBytes,
+        })
         settled = true
         logHttp(requestId, 'out', '/api/attachment/upload', attachment, 200)
         writeJson(res, 200, attachment, requestId)

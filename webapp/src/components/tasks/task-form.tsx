@@ -97,6 +97,7 @@ export function TaskForm({
   const [closingPermanent, setClosingPermanent] = useState(false)
   const [isUploading, setIsUploading] = useState(false)
   const isUploadingRef = useRef(false)
+  const submitInFlightRef = useRef(false)
 
   const handleUploadingChange = useCallback((v: boolean) => {
     isUploadingRef.current = v
@@ -127,54 +128,60 @@ export function TaskForm({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!canSubmit || isUploadingRef.current) return
+    if (!canSubmit || isUploadingRef.current || submitInFlightRef.current) return
+    submitInFlightRef.current = true
+    try {
+      // Build description with attachment markdown
+      const attachmentMd = getAttachmentMarkdown(
+        attachments.map((att) => ({
+          contentRef: att.contentRef,
+          name: att.name,
+          previewUrl: att.previewData,
+          type: att.type,
+        })),
+      )
+      const fullDescription =
+        [description.trim(), attachmentMd].filter(Boolean).join('\n\n') || undefined
 
-    // Build description with attachment markdown
-    const attachmentMd = getAttachmentMarkdown(
-      attachments.map((att) => ({
-        contentRef: att.contentRef,
-        name: att.name,
-        previewUrl: att.previewData,
-        type: att.type,
-      })),
-    )
-    const fullDescription =
-      [description.trim(), attachmentMd].filter(Boolean).join('\n\n') || undefined
+      const base = {
+        title: title.trim(),
+        description: fullDescription,
+        repoId,
+      }
 
-    const base = {
-      title: title.trim(),
-      description: fullDescription,
-      repoId,
-    }
+      if (!recurringState.isRecurring) {
+        await onSubmit({
+          ...base,
+          isRecurring: false,
+        })
+        return
+      }
 
-    if (!recurringState.isRecurring) {
-      await onSubmit({
-        ...base,
-        isRecurring: false,
-      })
-      return
-    }
+      if (recurringState.triggerMode === 'manual') {
+        await onSubmit({
+          ...base,
+          isRecurring: true,
+          recurrenceRule: null,
+          dtstart: null,
+          recurringAgentIds: recurringState.recurringAgentId
+            ? [recurringState.recurringAgentId]
+            : [],
+        })
+        return
+      }
 
-    if (recurringState.triggerMode === 'manual') {
+      // scheduled: draft → RRULE 字符串 + dtstart
+      const { recurrenceRule, dtstart } = draftToRrule(recurringState.draft)
       await onSubmit({
         ...base,
         isRecurring: true,
-        recurrenceRule: null,
-        dtstart: null,
+        recurrenceRule,
+        dtstart,
         recurringAgentIds: recurringState.recurringAgentId ? [recurringState.recurringAgentId] : [],
       })
-      return
+    } finally {
+      submitInFlightRef.current = false
     }
-
-    // scheduled: draft → RRULE 字符串 + dtstart
-    const { recurrenceRule, dtstart } = draftToRrule(recurringState.draft)
-    await onSubmit({
-      ...base,
-      isRecurring: true,
-      recurrenceRule,
-      dtstart,
-      recurringAgentIds: recurringState.recurringAgentId ? [recurringState.recurringAgentId] : [],
-    })
   }
 
   return (
@@ -209,6 +216,7 @@ export function TaskForm({
               disabled={submitting}
               allowedCategories={['credential', 'repo']}
               onUploadingChange={handleUploadingChange}
+              blockOnFailedUpload
             />
           </div>
 

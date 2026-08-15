@@ -2,8 +2,13 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { z } from 'zod'
-import { attachmentPath } from './attachment-path.js'
-import { parse, type Register, sql, stamp, uuid } from './business-shared.js'
+import {
+  attachmentDate,
+  attachmentExtension,
+  attachmentFilePath,
+  attachmentRef,
+} from './attachment-ref.js'
+import { parse, type Register, sql, stamp } from './business-shared.js'
 import { sessionAuthority } from './daemon-authority.js'
 import type { RpcHandler } from './rpc.js'
 
@@ -19,28 +24,22 @@ const upload: RpcHandler = async (ctx, raw) => {
     ),
     db = sql(ctx),
     a = sessionAuthority(db, p.sessionId),
-    ref = `${new Date().toISOString().slice(0, 10).replaceAll('-', '')}/${randomUUID()}${p.filename.includes('.') ? `.${p.filename.split('.').pop()}` : ''}`,
-    final = attachmentPath(ctx.deps.attachmentDir, ref),
-    tmp = `${final}.tmp`,
-    id = uuid('attachment'),
-    at = stamp()
+    id = randomUUID(),
+    at = stamp(),
+    location = {
+      date: attachmentDate(at),
+      id,
+      extension: attachmentExtension(p.filename),
+    },
+    final = attachmentFilePath(ctx.deps.attachmentDir, location),
+    tmp = `${final}.tmp`
   mkdirSync(dirname(final), { recursive: true })
   try {
     writeFileSync(tmp, p.bytes)
     renameSync(tmp, final)
-    db.prepare('INSERT INTO attachments VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(
-      id,
-      a.task.id,
-      'task',
-      a.task.id,
-      p.filename,
-      p.mediaType,
-      p.bytes.length,
-      ref,
-      'ready',
-      at,
-      at,
-    )
+    db.prepare(
+      'INSERT INTO attachments(id,taskId,filename,extension,mediaType,sizeBytes,createdAt) VALUES(?,?,?,?,?,?,?)',
+    ).run(id, a.task.id, p.filename, location.extension, p.mediaType, p.bytes.length, at)
   } catch (e) {
     rmSync(tmp, { force: true })
     rmSync(final, { force: true })
@@ -48,7 +47,7 @@ const upload: RpcHandler = async (ctx, raw) => {
   }
   return {
     id,
-    attachmentRef: ref,
+    attachmentRef: attachmentRef(location),
     filename: p.filename,
     mediaType: p.mediaType,
     sizeBytes: p.bytes.length,

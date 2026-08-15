@@ -6,7 +6,9 @@ import type { Attachment } from '@/lib/sdk/modules/attachment.js'
 import type { TaskDraftAttachment } from '@/services/task-draft-store.js'
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }))
-vi.mock('@/components/mention-editor.js', () => ({ MentionEditor: () => <div /> }))
+vi.mock('@/components/mention-editor.js', () => ({
+  MentionEditor: () => <div />,
+}))
 vi.mock('@/components/picker-modal.js', () => ({ PickerModal: () => null }))
 
 const upload = vi.fn()
@@ -21,7 +23,7 @@ vi.mock('@/services/agent-client.js', () => ({
 function attachment(file: File, id: string): Attachment {
   return {
     id,
-    attachmentRef: `attachment://${id}`,
+    attachmentRef: `attachment://20260815/${id}.txt`,
     filename: file.name,
     mediaType: file.type || 'application/octet-stream',
     sizeBytes: file.size,
@@ -53,7 +55,11 @@ describe('TaskMessageEditor canonical Attachment upload', () => {
 
   beforeEach(() => vi.clearAllMocks())
 
-  function renderEditor(taskId?: string) {
+  function renderEditor(
+    taskId?: string,
+    onUploadingChange?: (blocked: boolean) => void,
+    blockOnFailedUpload = false,
+  ) {
     function Harness() {
       const [attachments, setAttachments] = useState<TaskDraftAttachment[]>([])
       return (
@@ -66,17 +72,29 @@ describe('TaskMessageEditor canonical Attachment upload', () => {
             attachmentsChanged(next)
             setAttachments(next)
           }}
+          onUploadingChange={onUploadingChange}
+          blockOnFailedUpload={blockOnFailedUpload}
         />
       )
     }
     return render(<Harness />)
   }
 
-  it('disables upload before the Server has created the Task', () => {
+  it('uploads before the Server has created the Task without taskId', async () => {
+    const file = new File(['abc'], 'report.txt', { type: 'text/plain' })
+    upload.mockResolvedValue(attachment(file, '0198a123-4567-7890-abcd-ef0123456789'))
     renderEditor(undefined)
-    expect(screen.getByTitle('创建任务后可添加图片')).toBeDisabled()
-    expect(screen.getByTitle('创建任务后可添加文件')).toBeDisabled()
-    expect(upload).not.toHaveBeenCalled()
+
+    expect(screen.getByTitle('添加图片')).toBeEnabled()
+    expect(screen.getByTitle('添加文件')).toBeEnabled()
+    choose([file])
+
+    await waitFor(() => expect(upload).toHaveBeenCalledOnce())
+    expect(upload).toHaveBeenCalledWith({
+      file,
+      signal: expect.any(AbortSignal),
+      onProgress: expect.any(Function),
+    })
   })
 
   it('sends the real taskId and stores only the Server id/contentRef', async () => {
@@ -90,32 +108,80 @@ describe('TaskMessageEditor canonical Attachment upload', () => {
     expect(upload).toHaveBeenCalledWith({
       taskId: 'task-1',
       file,
+      signal: expect.any(AbortSignal),
       onProgress: expect.any(Function),
     })
     await waitFor(() => expect(attachmentsChanged).toHaveBeenCalledOnce())
     expect(attachmentsChanged).toHaveBeenLastCalledWith([
       expect.objectContaining({
         id: 'att-1',
-        contentRef: 'attachment://att-1',
+        contentRef: 'attachment://20260815/att-1.txt',
         name: 'report.txt',
         status: 'ready',
       }),
     ])
   })
 
+  it('uploads multiple files and keeps every completed attachment', async () => {
+    const files = [new File(['a'], 'a.txt'), new File(['b'], 'b.txt')]
+    upload.mockImplementation(({ file }: { file: File }) =>
+      Promise.resolve(
+        attachment(
+          file,
+          file.name === 'a.txt'
+            ? '0198a123-4567-7890-abcd-ef0123456789'
+            : '0198a123-4567-7890-abcd-ef0123456790',
+        ),
+      ),
+    )
+    renderEditor(undefined)
+
+    choose(files)
+
+    await waitFor(() => expect(attachmentsChanged).toHaveBeenCalledTimes(2))
+    expect(attachmentsChanged).toHaveBeenLastCalledWith([
+      expect.objectContaining({ name: 'a.txt' }),
+      expect.objectContaining({ name: 'b.txt' }),
+    ])
+  })
+
+  it('cancels an in-flight upload without turning it into a retry item', async () => {
+    const file = new File(['abc'], 'cancel.bin')
+    let signal: AbortSignal | undefined
+    upload.mockImplementation(({ signal: uploadSignal }: { signal: AbortSignal }) => {
+      signal = uploadSignal
+      return new Promise((_resolve, reject) =>
+        uploadSignal.addEventListener('abort', () => reject(new Error('cancelled')), {
+          once: true,
+        }),
+      )
+    })
+    renderEditor(undefined)
+
+    choose([file])
+    const cancel = await screen.findByTitle('取消上传 cancel.bin')
+    fireEvent.click(cancel)
+
+    await waitFor(() => expect(signal?.aborted).toBe(true))
+    expect(screen.queryByTitle('重试 cancel.bin')).not.toBeInTheDocument()
+  })
+
   it('retains only the failed file and retries it with the same task identity', async () => {
     const file = new File(['abc'], 'retry.bin')
     const retry = deferred<Attachment>()
+    const blocked = vi.fn()
     upload.mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(retry.promise)
-    renderEditor('task-1')
+    renderEditor('task-1', blocked, true)
 
     choose([file])
     await screen.findByTitle('重试 retry.bin')
+    await waitFor(() => expect(blocked).toHaveBeenLastCalledWith(true))
     fireEvent.click(screen.getByTitle('重试 retry.bin'))
     await waitFor(() => expect(upload).toHaveBeenCalledTimes(2))
     retry.resolve(attachment(file, 'att-retry'))
 
     await waitFor(() => expect(attachmentsChanged).toHaveBeenCalledOnce())
+    await waitFor(() => expect(blocked).toHaveBeenLastCalledWith(false))
     expect(upload.mock.calls.map(([params]) => params.taskId)).toEqual(['task-1', 'task-1'])
   })
 

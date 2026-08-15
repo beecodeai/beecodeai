@@ -36,7 +36,7 @@ describe('enqueueDownload web fallback', () => {
     delete (window as unknown as { Capacitor?: unknown }).Capacitor
     const open = vi.spyOn(window, 'open').mockReturnValue(null)
     const url =
-      'https://server.test/api/attachment/download?ref=attachment%3A%2F%2F20260814%2Fa.bin'
+      'https://server.test/api/attachment/20260814/0198a123-4567-7890-abcd-ef0123456789.bin'
 
     await enqueueDownload({ url })
 
