@@ -64,15 +64,14 @@ async function main() {
 
   const q = query({
     prompt: promptGen(),
-    options: { permissionMode: 'bypassPermissions' as any, env: loadAcceptanceEnv().anthropic.env },
+    options: { permissionMode: 'bypassPermissions', env: loadAcceptanceEnv().anthropic.env },
   })
 
   let injectDone = false
-  let injectionTime = 0
   let injectionVerified = false
 
   for await (const msg of q) {
-    const m = msg as any
+    const m = msg
     const content = m.message?.content
 
     if (m.type === 'assistant' && content) {
@@ -83,7 +82,6 @@ async function main() {
 
           if (!injectDone) {
             injectDone = true
-            injectionTime = Date.now() - t0
             setTimeout(() => resolveInject(), 50)
           }
         }

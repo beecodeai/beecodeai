@@ -183,58 +183,83 @@ describe('WorkerSession', () => {
     'codebuddy',
     'claude',
     'codex',
-  ])('%s close interrupts an active turn and persists its terminal before native close', async (runtimeType) => {
-    let releaseInterruptedTurn!: () => void
-    let releaseMessages!: () => void
-    const interrupted = new Promise<void>((resolve) => {
-      releaseInterruptedTurn = resolve
-    })
-    const closed = new Promise<void>((resolve) => {
-      releaseMessages = resolve
-    })
-    const order: string[] = []
-    async function* messages() {
-      await interrupted
-      yield {
-        raw: { type: 'turn/interrupted' },
-        rawContentType: 'durable_event' as const,
-        normalized: [{ type: 'result', subtype: 'success', is_error: false }],
+  ])(
+    '%s close interrupts an active turn and persists its terminal before native close',
+    async (runtimeType) => {
+      let releaseInterruptedTurn!: () => void
+      let releaseMessages!: () => void
+      const interrupted = new Promise<void>((resolve) => {
+        releaseInterruptedTurn = resolve
+      })
+      const closed = new Promise<void>((resolve) => {
+        releaseMessages = resolve
+      })
+      const order: string[] = []
+      async function* messages() {
+        await interrupted
+        yield {
+          raw: { type: 'turn/interrupted' },
+          rawContentType: 'durable_event' as const,
+          normalized: [{ type: 'result', subtype: 'success', is_error: false }],
+        }
+        await closed
       }
-      await closed
-    }
-    let seq = 0
-    const writer = {
-      append: vi.fn(() => {
-        const labels = ['user_prompt', 'turn/interrupted', 'turn-ended', 'session-terminal']
-        order.push(labels[seq])
-        return { committedThrough: ++seq }
-      }),
-      close: vi.fn(() => order.push('writer-close')),
-    }
-    const session = {
-      runtimeSessionId: 'pi-1',
-      messages,
-      prompt: vi.fn().mockResolvedValue({ disposition: 'started-turn' }),
-      interrupt: vi.fn(async () => {
-        order.push('interrupt')
-        releaseInterruptedTurn()
-      }),
-      close: vi.fn(async () => {
-        order.push('native-close')
-        releaseMessages()
-      }),
-    }
-    const worker = new WorkerSession({
-      session: session as never,
-      runtimeType,
-      writer: writer as never,
-      notifyCommitted: vi.fn().mockResolvedValue(undefined),
-    })
-    worker.startOutputConsumer()
-    await worker.input({ text: 'long turn' })
+      let seq = 0
+      const writer = {
+        append: vi.fn(() => {
+          const labels = ['user_prompt', 'turn/interrupted', 'turn-ended', 'session-terminal']
+          order.push(labels[seq])
+          return { committedThrough: ++seq }
+        }),
+        close: vi.fn(() => order.push('writer-close')),
+      }
+      const session = {
+        runtimeSessionId: 'pi-1',
+        messages,
+        prompt: vi.fn().mockResolvedValue({ disposition: 'started-turn' }),
+        interrupt: vi.fn(async () => {
+          order.push('interrupt')
+          releaseInterruptedTurn()
+        }),
+        close: vi.fn(async () => {
+          order.push('native-close')
+          releaseMessages()
+        }),
+      }
+      const worker = new WorkerSession({
+        session: session as never,
+        runtimeType,
+        writer: writer as never,
+        notifyCommitted: vi.fn().mockResolvedValue(undefined),
+      })
+      worker.startOutputConsumer()
+      await worker.input({ text: 'long turn' })
 
-    await expect(
-      worker.close({
+      await expect(
+        worker.close({
+          closeInfo: {
+            closeCause: 'task_lifecycle',
+            status: 'turn-running',
+            lastActiveAt: 10,
+            lastTurnAt: 9,
+            lastRuntimeOutputAt: 8,
+          },
+          details: { source: 'task-close' },
+        }),
+      ).resolves.toEqual({ committedThrough: 4 })
+
+      expect(order).toEqual([
+        'user_prompt',
+        'interrupt',
+        'turn/interrupted',
+        'turn-ended',
+        'native-close',
+        'session-terminal',
+        'writer-close',
+      ])
+      expect(JSON.parse(writer.append.mock.calls[3][0].content)).toEqual({
+        type: 'session-terminal',
+        reason: 'closed',
         closeInfo: {
           closeCause: 'task_lifecycle',
           status: 'turn-running',
@@ -243,31 +268,9 @@ describe('WorkerSession', () => {
           lastRuntimeOutputAt: 8,
         },
         details: { source: 'task-close' },
-      }),
-    ).resolves.toEqual({ committedThrough: 4 })
-
-    expect(order).toEqual([
-      'user_prompt',
-      'interrupt',
-      'turn/interrupted',
-      'turn-ended',
-      'native-close',
-      'session-terminal',
-      'writer-close',
-    ])
-    expect(JSON.parse(writer.append.mock.calls[3][0].content)).toEqual({
-      type: 'session-terminal',
-      reason: 'closed',
-      closeInfo: {
-        closeCause: 'task_lifecycle',
-        status: 'turn-running',
-        lastActiveAt: 10,
-        lastTurnAt: 9,
-        lastRuntimeOutputAt: 8,
-      },
-      details: { source: 'task-close' },
-    })
-  })
+      })
+    },
+  )
 
   it('writes a durable turn-ended control fact after a Runtime result message', async () => {
     async function* messages() {

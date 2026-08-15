@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdtemp, mkdir, stat } from 'node:fs/promises'
+import { mkdir, mkdtemp, stat } from 'node:fs/promises'
 import { createServer as createHttpServer } from 'node:http'
-import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough, Readable } from 'node:stream'
 import { afterEach, test } from 'node:test'
+import { WebSocketServer } from 'ws'
 import {
   assertDaemonStatus,
   assertServerHealth,
@@ -20,10 +20,8 @@ import {
   readDeferredComputerId,
   resolveAcceptanceNetwork,
   waitForWebSocketReady,
-} from './local-acceptance.mjs'
+} from './local-environment.mjs'
 
-const requireFromServer = createRequire(new URL('../server/package.json', import.meta.url))
-const { WebSocketServer } = requireFromServer('ws')
 const servers = []
 const children = []
 
@@ -32,9 +30,7 @@ afterEach(async () => {
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
   }
   await Promise.all(
-    servers.splice(0).map(
-      (server) => new Promise((resolve) => server.close(() => resolve())),
-    ),
+    servers.splice(0).map((server) => new Promise((resolve) => server.close(() => resolve()))),
   )
 })
 
@@ -73,7 +69,6 @@ test('parseArguments accepts explicit host and independent service ports', () =>
   )
 })
 
-
 test('parseArguments accepts deferred Computer handoff without changing other defaults', () => {
   assert.deepEqual(parseArguments(['--defer-computer']), {
     keepData: false,
@@ -86,12 +81,18 @@ test('parseArguments accepts deferred Computer handoff without changing other de
 })
 
 test('readDeferredComputerId accepts one ID and rejects deadline, EOF, duplicate and oversized input', async () => {
-  assert.equal(await readDeferredComputerId(Readable.from(['computer-from-ui\n'])), 'computer-from-ui')
+  assert.equal(
+    await readDeferredComputerId(Readable.from(['computer-from-ui\n'])),
+    'computer-from-ui',
+  )
   const pending = new PassThrough()
   await assert.rejects(readDeferredComputerId(pending, { timeoutMs: 5 }), /deadline exceeded/)
   pending.destroy()
   await assert.rejects(readDeferredComputerId(Readable.from([])), /ended before a Computer ID/)
-  await assert.rejects(readDeferredComputerId(Readable.from(['computer-a\ncomputer-b\n'])), /exactly one/)
+  await assert.rejects(
+    readDeferredComputerId(Readable.from(['computer-a\ncomputer-b\n'])),
+    /exactly one/,
+  )
   await assert.rejects(readDeferredComputerId(Readable.from([`${'a'.repeat(257)}\n`])), /invalid/)
 })
 
@@ -128,10 +129,22 @@ test('prepareComputerIdentity preserves default create and validates deferred Se
 test('parseArguments rejects unknown, repeated, missing, invalid and duplicate ports', () => {
   assert.throws(() => parseArguments(['--port', '1234']), /Unknown argument: --port/)
   assert.throws(() => parseArguments(['--host']), /--host requires a value/)
-  assert.throws(() => parseArguments(['--host', 'a', '--host', 'b']), /Host may be specified only once/)
-  assert.throws(() => parseArguments(['--server-port', '0']), /server port must be an integer from 1 to 65535/)
-  assert.throws(() => parseArguments(['--daemon-port', '1.5']), /daemon port must be an integer from 1 to 65535/)
-  assert.throws(() => parseArguments(['--webapp-port', '65536']), /webapp port must be an integer from 1 to 65535/)
+  assert.throws(
+    () => parseArguments(['--host', 'a', '--host', 'b']),
+    /Host may be specified only once/,
+  )
+  assert.throws(
+    () => parseArguments(['--server-port', '0']),
+    /server port must be an integer from 1 to 65535/,
+  )
+  assert.throws(
+    () => parseArguments(['--daemon-port', '1.5']),
+    /daemon port must be an integer from 1 to 65535/,
+  )
+  assert.throws(
+    () => parseArguments(['--webapp-port', '65536']),
+    /webapp port must be an integer from 1 to 65535/,
+  )
   assert.throws(
     () => parseArguments(['--server-port', '12000', '--daemon-port', '12000']),
     /Service ports must be distinct/,
@@ -237,11 +250,11 @@ test('assertServerHealth accepts only the canonical readiness response', () => {
     { service: 'beecodeai-server', version: '0.1.0', ready: true },
   )
   assert.throws(
-    () => assertServerHealth({ service: 'beecodeai-server', version: '0.1.0', ready: true, extra: 1 }),
+    () =>
+      assertServerHealth({ service: 'beecodeai-server', version: '0.1.0', ready: true, extra: 1 }),
     /Server health response is not canonical/,
   )
 })
-
 
 test('assertDaemonStatus accepts only the acceptance direct-entry status', () => {
   assert.deepEqual(assertDaemonStatus({ status: 'ok', env: 'acceptance', version: '0.1.0' }), {
@@ -249,8 +262,14 @@ test('assertDaemonStatus accepts only the acceptance direct-entry status', () =>
     env: 'acceptance',
     version: '0.1.0',
   })
-  assert.throws(() => assertDaemonStatus({ status: 'ok', env: 'v6' }), /Daemon status is not acceptance-ready/)
-  assert.throws(() => assertDaemonStatus({ status: 'down', env: 'acceptance' }), /Daemon status is not acceptance-ready/)
+  assert.throws(
+    () => assertDaemonStatus({ status: 'ok', env: 'v6' }),
+    /Daemon status is not acceptance-ready/,
+  )
+  assert.throws(
+    () => assertDaemonStatus({ status: 'down', env: 'acceptance' }),
+    /Daemon status is not acceptance-ready/,
+  )
 })
 
 test('waitForWebSocketReady sends the Webapp Origin and requires an application pong', async () => {
@@ -267,11 +286,9 @@ test('waitForWebSocketReady sends the Webapp Origin and requires an application 
   await new Promise((resolve) => httpServer.listen(0, '127.0.0.1', resolve))
   const address = httpServer.address()
   assert(address && typeof address !== 'string')
-  await waitForWebSocketReady(
-    `ws://127.0.0.1:${address.port}`,
-    'http://127.0.0.1:9380',
-    { timeoutMs: 1_000 },
-  )
+  await waitForWebSocketReady(`ws://127.0.0.1:${address.port}`, 'http://127.0.0.1:9380', {
+    timeoutMs: 1_000,
+  })
   assert.equal(observedOrigin, 'http://127.0.0.1:9380')
 })
 
@@ -293,7 +310,7 @@ test('cleanupEnvironment terminates owned children and removes only default data
 })
 
 test('buildProducts uses root web base only for the acceptance webapp build', async () => {
-  const { buildProductEnvironment } = await import('./local-acceptance.mjs')
+  const { buildProductEnvironment } = await import('./local-environment.mjs')
   assert.equal(buildProductEnvironment('server').BEECODEAI_WEB_BASE, undefined)
   assert.equal(buildProductEnvironment('daemon').BEECODEAI_WEB_BASE, undefined)
   assert.equal(buildProductEnvironment('webapp').BEECODEAI_WEB_BASE, '/')

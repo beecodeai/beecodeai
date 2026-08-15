@@ -2,7 +2,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'drizzle-kit'
-import { isProductionPath, getEnvSuffixFor } from './src/env-config'
+import { getEnvSuffixFor, isProductionPath } from './src/env-config'
 
 /** 构建 DB 路径：prod→~/.beecodeai/beecodeai.db, dev→data/beecodeai-dev.db, v6→~/.beecodeai-v6/beecodeai-v6.db */
 function resolveDbUrl(): string {

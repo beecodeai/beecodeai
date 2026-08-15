@@ -266,8 +266,6 @@ it('permanently closes a recurring Task without chaining another instance', asyn
 
   expect(nextId).toBeNull()
   expect(
-    db.sqlite
-      .prepare('SELECT status,isRecurring,nextRunAt FROM tasks WHERE id=?')
-      .get('permanent'),
+    db.sqlite.prepare('SELECT status,isRecurring,nextRunAt FROM tasks WHERE id=?').get('permanent'),
   ).toEqual({ status: 'closed', isRecurring: 0, nextRunAt: null })
 })

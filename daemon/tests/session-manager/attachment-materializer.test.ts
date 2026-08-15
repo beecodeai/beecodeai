@@ -25,17 +25,20 @@ describe('SessionAttachmentMaterializer', () => {
     'nested\\session',
     'mixed/\\path',
     'nul\0id',
-  ])('rejects non-canonical Session ID %j before download or directory creation', async (sessionId) => {
-    const base = await root()
-    const download = vi.fn()
-    const materializer = new SessionAttachmentMaterializer({ root: base, download })
+  ])(
+    'rejects non-canonical Session ID %j before download or directory creation',
+    async (sessionId) => {
+      const base = await root()
+      const download = vi.fn()
+      const materializer = new SessionAttachmentMaterializer({ root: base, download })
 
-    await expect(
-      materializer.materialize(sessionId, ['attachment://20260813/a.txt']),
-    ).rejects.toThrow('Invalid Session ID')
-    expect(download).not.toHaveBeenCalled()
-    expect(await readdir(base)).toEqual([])
-  })
+      await expect(
+        materializer.materialize(sessionId, ['attachment://20260813/a.txt']),
+      ).rejects.toThrow('Invalid Session ID')
+      expect(download).not.toHaveBeenCalled()
+      expect(await readdir(base)).toEqual([])
+    },
+  )
 
   it('downloads all references to a session-isolated staging area before publishing', async () => {
     const base = await root()

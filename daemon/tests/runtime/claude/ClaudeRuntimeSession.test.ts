@@ -263,7 +263,7 @@ describe('ClaudeRuntimeSession', () => {
     expect(mockInterrupt).toHaveBeenCalledOnce()
     expect(mockQueryReturn).not.toHaveBeenCalled()
     const result = await gen.next()
-    expect((result.value?.raw as { type?: string }).type).toBe('result')
+    expect(result.value?.raw).toMatchObject({ type: 'result' })
     expect(mockQueryReturn).not.toHaveBeenCalled()
     await gen.next()
     expect(mockQueryReturn).toHaveBeenCalled()

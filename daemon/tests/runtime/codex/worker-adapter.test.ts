@@ -312,16 +312,16 @@ describe('createCodexWorkerSession', () => {
     })
   })
 
-  it.each([
-    undefined,
-    '  ',
-  ])('does not send empty developer instructions when resuming a thread', async (systemPrompt) => {
-    await createCodexWorkerSession(config({ runtimeSessionId: 'thread-existing', systemPrompt }))
+  it.each([undefined, '  '])(
+    'does not send empty developer instructions when resuming a thread',
+    async (systemPrompt) => {
+      await createCodexWorkerSession(config({ runtimeSessionId: 'thread-existing', systemPrompt }))
 
-    expect(mocks.threadResume).toHaveBeenCalledWith(
-      expect.not.objectContaining({ developerInstructions: expect.anything() }),
-    )
-  })
+      expect(mocks.threadResume).toHaveBeenCalledWith(
+        expect.not.objectContaining({ developerInstructions: expect.anything() }),
+      )
+    },
+  )
 
   it.each([
     ['thread thread-existing is corrupt', 'corrupt'],

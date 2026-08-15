@@ -703,7 +703,10 @@ async function scenarioClosingSigkill(): Promise<void> {
       ),
       sleep(30_000).then(() => 'timeout' as const),
     ])
-    assert(closeOutcome !== 'timeout', 'close() timed out after Worker SIGKILL during /api/worker/close')
+    assert(
+      closeOutcome !== 'timeout',
+      'close() timed out after Worker SIGKILL during /api/worker/close',
+    )
     console.log(`  ✓ close/SIGKILL race settled: ${closeOutcome}`)
 
     // commit durability：新 readonly reader 读已提交消息（/api/worker/close 中断不丢已 commit 数据）

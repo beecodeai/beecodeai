@@ -1098,20 +1098,23 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     ['daemon restart', ['daemon', 'restart'], 'sudo:systemctl restart beecodeai-daemon'],
     ['daemon status', ['daemon', 'status'], 'systemctl:is-active beecodeai-daemon'],
     ['daemon logs', ['daemon', 'logs', '--lines', '3'], 'journalctl:-u beecodeai-daemon-v6 -n 3'],
-  ] as const)('%s is a successful local service command with zero endpoint requests', async (_name, args, logged) => {
-    const server = await startStrictEndpoint([])
-    const daemon = await startStrictEndpoint([])
-    const commands = createServiceCommandPath()
+  ] as const)(
+    '%s is a successful local service command with zero endpoint requests',
+    async (_name, args, logged) => {
+      const server = await startStrictEndpoint([])
+      const daemon = await startStrictEndpoint([])
+      const commands = createServiceCommandPath()
 
-    const result = await runCli(server.url, daemon.url, [...args], true, {
-      env: { PATH: `${commands.dir}:${process.env.PATH ?? ''}` },
-    })
+      const result = await runCli(server.url, daemon.url, [...args], true, {
+        env: { PATH: `${commands.dir}:${process.env.PATH ?? ''}` },
+      })
 
-    expect(result.status).toBe(0)
-    expect(readFileSync(commands.log, 'utf8')).toContain(logged)
-    expect(server.requests).toEqual([])
-    expect(daemon.requests).toEqual([])
-  })
+      expect(result.status).toBe(0)
+      expect(readFileSync(commands.log, 'utf8')).toContain(logged)
+      expect(server.requests).toEqual([])
+      expect(daemon.requests).toEqual([])
+    },
+  )
 
   it('config get is a successful local command with zero endpoint requests', async () => {
     const server = await startStrictEndpoint([])
@@ -1229,15 +1232,18 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
         id: 'attachment-a',
       },
     ],
-  ] as const)('preserves the Server base path for attachment %s', async (command, args, path, body) => {
-    const server = await startStrictEndpoint([{ method: 'POST', path, body }])
-    server.url += '/control'
-    const daemon = await startStrictEndpoint([])
+  ] as const)(
+    'preserves the Server base path for attachment %s',
+    async (command, args, path, body) => {
+      const server = await startStrictEndpoint([{ method: 'POST', path, body }])
+      server.url += '/control'
+      const daemon = await startStrictEndpoint([])
 
-    const result = await runCli(server.url, daemon.url, ['attachment', command, ...args])
+      const result = await runCli(server.url, daemon.url, ['attachment', command, ...args])
 
-    expect(result.status).toBe(0)
-    expect(server.requests).toEqual([{ method: 'POST', path, body }])
-    expect(daemon.requests).toEqual([])
-  })
+      expect(result.status).toBe(0)
+      expect(server.requests).toEqual([{ method: 'POST', path, body }])
+      expect(daemon.requests).toEqual([])
+    },
+  )
 })

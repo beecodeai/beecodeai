@@ -70,7 +70,6 @@ async function main() {
 
   // 2. 启动 opencode server
   console.log('   Starting opencode serve...')
-  let serverPid: number | undefined
   const serverProc: ChildProcess = spawn(
     'opencode',
     ['serve', '--hostname=127.0.0.1', '--port=0'],
@@ -84,7 +83,7 @@ async function main() {
       },
     },
   )
-  serverPid = serverProc.pid
+  const serverPid = serverProc.pid
   results.serverPid = serverPid
 
   // 从 stdout 解析 server URL
@@ -211,7 +210,9 @@ async function main() {
       eventIdx++
     }
 
-    await prompt1Promise.catch(() => {})
+    await prompt1Promise.catch(() => {
+      // The event stream below remains the authoritative diagnostic result.
+    })
     results.turn1 = { stepEndedEvents, promptedEvents, eventCount: eventIdx + 1 }
 
     if (!turn1Done) {
@@ -234,8 +235,6 @@ async function main() {
 
     // 消费事件直到下一个终步
     const T2_DEADLINE = Date.now() + 90_000
-    let turn2Done = false
-
     for await (const raw of stream) {
       if (Date.now() > T2_DEADLINE) break
 
@@ -258,7 +257,6 @@ async function main() {
         const finish = dataObj?.finish as string | undefined
         stepEndedEvents.push({ finish: finish ?? '<missing>', idx: eventIdx })
         if (finish !== 'tool-calls') {
-          turn2Done = true
           break
         }
       }
@@ -269,7 +267,9 @@ async function main() {
       eventIdx++
     }
 
-    await prompt2Promise.catch(() => {})
+    await prompt2Promise.catch(() => {
+      // The event stream below remains the authoritative diagnostic result.
+    })
     results.turn2 = {
       stepEndedEvents: stepEndedEvents.slice(
         results.turn1

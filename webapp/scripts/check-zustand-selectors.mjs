@@ -20,8 +20,8 @@
  *   // zustand-stability: ignore
  */
 
-import { readdirSync, readFileSync, statSync } from 'fs'
-import { extname, join, relative } from 'path'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { extname, join, relative } from 'node:path'
 
 const ROOT_DIR = process.cwd()
 const SRC_DIR = join(ROOT_DIR, 'src')
@@ -62,7 +62,7 @@ function getAllFiles(dir, extensions) {
  * 检测单行中的危险模式
  * 返回 { hasStore, issues }
  */
-function checkLine(line, lineNum) {
+function checkLine(line) {
   // 跳过忽略注释
   if (IGNORE_COMMENT.test(line)) return { hasStore: false, issues: [] }
 

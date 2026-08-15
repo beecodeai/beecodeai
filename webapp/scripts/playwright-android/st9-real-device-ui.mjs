@@ -1,11 +1,19 @@
 import { spawn } from 'node:child_process'
-import { chmod, mkdir, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
+import { chmod, mkdir, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-const APP_ASSET_TYPES = new Set(['document', 'script', 'stylesheet', 'image', 'font', 'manifest', 'media'])
+const APP_ASSET_TYPES = new Set([
+  'document',
+  'script',
+  'stylesheet',
+  'image',
+  'font',
+  'manifest',
+  'media',
+])
 
 function requiredOption(values, name) {
   const value = values.get(name)
@@ -28,7 +36,11 @@ export function parseDriverArguments(argv) {
   for (let index = 0; index < argv.length; index += 2) {
     const name = argv[index]
     const value = argv[index + 1]
-    if (!['--device', '--ready-marker', '--output-dir'].includes(name) || !value || values.has(name)) {
+    if (
+      !['--device', '--ready-marker', '--output-dir'].includes(name) ||
+      !value ||
+      values.has(name)
+    ) {
       throw new Error('Expected one value for --device, --ready-marker, and --output-dir')
     }
     values.set(name, value)
@@ -90,7 +102,10 @@ export async function closeAndroidDevice(device, timeoutMs = 5_000) {
     await Promise.race([
       device.close(),
       new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error('Android Playwright close deadline exceeded')), timeoutMs)
+        timer = setTimeout(
+          () => reject(new Error('Android Playwright close deadline exceeded')),
+          timeoutMs,
+        )
       }),
     ])
   } finally {
@@ -118,8 +133,10 @@ export class NetworkEvidence {
     }
     if (
       url.origin === this.#appOrigin &&
-      (APP_ASSET_TYPES.has(resourceType) || (resourceType === 'other' && url.pathname === '/favicon.svg'))
-    ) return
+      (APP_ASSET_TYPES.has(resourceType) ||
+        (resourceType === 'other' && url.pathname === '/favicon.svg'))
+    )
+      return
     throw new Error(`Unexpected business request: ${method} ${publicPath(value)}`)
   }
 
@@ -153,7 +170,6 @@ export class NetworkEvidence {
     }
   }
 }
-
 
 function defaultCommandRunner(command, args, options = {}) {
   return new Promise((resolve, reject) => {
@@ -246,7 +262,15 @@ export class AdbClient {
     await this.#exec(['shell', 'input', 'keyevent', '224'])
     await this.#exec(['shell', 'wm', 'dismiss-keyguard'])
     await this.#exec(['shell', 'pm', 'clear', packageName])
-    await this.#exec(['shell', 'monkey', '-p', packageName, '-c', 'android.intent.category.LAUNCHER', '1'])
+    await this.#exec([
+      'shell',
+      'monkey',
+      '-p',
+      packageName,
+      '-c',
+      'android.intent.category.LAUNCHER',
+      '1',
+    ])
   }
 }
 
@@ -267,7 +291,10 @@ export async function createFixture(rpc, { providerBaseUrl, attachmentBytes }) {
     localPath: '/tmp/st9-realdevice',
     description: 'ST-9 real-device UI fixture',
   })
-  const collection = await rpc.call('collection/create', { name: 'ST-9 真机验收', repoIds: [repoId] })
+  const collection = await rpc.call('collection/create', {
+    name: 'ST-9 真机验收',
+    repoIds: [repoId],
+  })
   const task = await rpc.call('task/create', {
     repoId,
     title: 'ST-9 真机界面验收',
@@ -324,12 +351,7 @@ export async function createFixture(rpc, { providerBaseUrl, attachmentBytes }) {
     throw new Error('Memory fixture did not produce active/overflow/forgotten near capacity')
   }
   const filename = 'st9-attachment.txt'
-  const attachment = await rpc.uploadAttachment(
-    task.id,
-    filename,
-    'text/plain',
-    attachmentBytes,
-  )
+  const attachment = await rpc.uploadAttachment(task.id, filename, 'text/plain', attachmentBytes)
   await rpc.call('comment/create', {
     taskId: task.id,
     content: `真机附件预览与下载：[${filename}](${attachment.attachmentRef})`,
@@ -365,13 +387,10 @@ export function buildAnthropicReply(body) {
   if (hasToolResult) return { kind: 'text', text: '完成' }
   const prompt = messages.map((message) => flattenText(message?.content)).join('\n')
   if (prompt.includes('请只回复：收到')) return { kind: 'text', text: '收到' }
-  const command = prompt.match(
-    /beecodeai comment create --task-id [^\s.]+ --content [^\s.]+/,
-  )?.[0]
+  const command = prompt.match(/beecodeai comment create --task-id [^\s.]+ --content [^\s.]+/)?.[0]
   if (command) return { kind: 'tool', name: 'Bash', input: { command } }
   throw new Error('Unsupported scripted provider prompt')
 }
-
 
 function anthropicMessage(reply, model) {
   const content =
@@ -408,9 +427,18 @@ function anthropicStream(reply, model) {
   return [
     sseEvent('message_start', {
       type: 'message_start',
-      message: { ...message, content: [], stop_reason: null, usage: { input_tokens: 1, output_tokens: 0 } },
+      message: {
+        ...message,
+        content: [],
+        stop_reason: null,
+        usage: { input_tokens: 1, output_tokens: 0 },
+      },
     }),
-    sseEvent('content_block_start', { type: 'content_block_start', index: 0, content_block: startBlock }),
+    sseEvent('content_block_start', {
+      type: 'content_block_start',
+      index: 0,
+      content_block: startBlock,
+    }),
     sseEvent('content_block_delta', { type: 'content_block_delta', index: 0, delta }),
     sseEvent('content_block_stop', { type: 'content_block_stop', index: 0 }),
     sseEvent('message_delta', {
@@ -440,7 +468,12 @@ export class ScriptedAnthropicServer {
           request.headers.authorization === 'Bearer st9-local-fixture'
         if (!authorized) {
           response.writeHead(401, { 'content-type': 'application/json' })
-          response.end(JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'Unauthorized' } }))
+          response.end(
+            JSON.stringify({
+              type: 'error',
+              error: { type: 'authentication_error', message: 'Unauthorized' },
+            }),
+          )
           return
         }
         const chunks = []
@@ -459,7 +492,12 @@ export class ScriptedAnthropicServer {
         }
       } catch {
         response.writeHead(400, { 'content-type': 'application/json' })
-        response.end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'Unsupported fixture request' } }))
+        response.end(
+          JSON.stringify({
+            type: 'error',
+            error: { type: 'invalid_request_error', message: 'Unsupported fixture request' },
+          }),
+        )
       }
     })
     await new Promise((resolve, reject) => {
@@ -477,14 +515,15 @@ export class ScriptedAnthropicServer {
     const server = this.#server
     this.#server = null
     this.baseUrl = null
-    await new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())))
+    await new Promise((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    )
   }
 }
 
 export function sha256Hex(bytes) {
   return createHash('sha256').update(bytes).digest('hex')
 }
-
 
 const SCREENSHOTS = [
   '01-setup-health.png',
@@ -515,25 +554,45 @@ async function waitFor(predicate, label, timeoutMs = 30_000) {
 
 export function buildVisibleNavigationMatrix(fixture) {
   return {
-    computerDetail: { role: 'button', name: '打开电脑 Local acceptance computer', to: `/computers/${fixture.computerId}` },
+    computerDetail: {
+      role: 'button',
+      name: '打开电脑 Local acceptance computer',
+      to: `/computers/${fixture.computerId}`,
+    },
     computerList: { role: 'button', name: '返回', to: '/computers' },
     homeFromComputers: { role: 'button', name: '进入首页', to: '/home' },
-    taskDetail: { role: 'button', name: '打开任务 ST-9 真机界面验收', to: `/home/tasks/${fixture.taskId}` },
+    taskDetail: {
+      role: 'button',
+      name: '打开任务 ST-9 真机界面验收',
+      to: `/home/tasks/${fixture.taskId}`,
+    },
     taskList: { role: 'button', name: '返回任务列表', to: '/home' },
     profileTab: { role: 'button', name: '我的', to: '/home?tab=profile' },
     tasksTab: { role: 'button', name: '任务', to: '/home' },
     agentList: { role: 'button', name: 'Agent', to: '/agents' },
-    agentDetail: { role: 'button', name: `打开 Agent ${fixture.agentId}`, to: `/agents/${fixture.agentId}` },
+    agentDetail: {
+      role: 'button',
+      name: `打开 Agent ${fixture.agentId}`,
+      to: `/agents/${fixture.agentId}`,
+    },
     agentMemory: { role: 'button', name: '管理', to: `/agents/${fixture.agentId}/memories` },
     memoryBack: { role: 'button', name: '返回', to: `/agents/${fixture.agentId}` },
     agentBack: { role: 'button', name: '返回', to: '/agents' },
     agentsBack: { role: 'button', name: '返回', to: '/home?tab=profile' },
     collectionList: { role: 'button', name: '清单', to: '/collections' },
-    collectionDetail: { role: 'button', name: '打开清单 ST-9 真机验收', to: `/collections/${fixture.collectionId}` },
+    collectionDetail: {
+      role: 'button',
+      name: '打开清单 ST-9 真机验收',
+      to: `/collections/${fixture.collectionId}`,
+    },
     collectionBack: { role: 'button', name: '返回', to: '/collections' },
     collectionsBack: { role: 'button', name: '返回', to: '/home?tab=profile' },
     modelList: { role: 'button', name: '模型', to: '/models' },
-    providerEdit: { role: 'button', name: `打开模型 ${fixture.providerId}`, to: `/models/${fixture.providerId}/edit` },
+    providerEdit: {
+      role: 'button',
+      name: `打开模型 ${fixture.providerId}`,
+      to: `/models/${fixture.providerId}/edit`,
+    },
     providerBack: { role: 'button', name: '返回', to: '/models' },
     modelsBack: { role: 'button', name: '返回', to: '/home?tab=profile' },
   }
@@ -728,7 +787,9 @@ async function main() {
     await clickVisibleRoute(page, routes.agentList)
     await clickVisibleRoute(page, routes.agentDetail)
     await page.getByRole('button', { name: '自检', exact: true }).click()
-    await page.getByText('自检通过', { exact: true }).waitFor({ state: 'visible', timeout: 125_000 })
+    await page
+      .getByText('自检通过', { exact: true })
+      .waitFor({ state: 'visible', timeout: 125_000 })
     await page.getByText('隐藏记录已删除').waitFor({ state: 'visible' })
     await capture('11-agent-self-test.png')
 

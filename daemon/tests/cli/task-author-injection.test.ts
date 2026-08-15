@@ -312,28 +312,28 @@ describe('comment CLI author 注入', () => {
     })
   })
 
-  it.each([
-    'request-review',
-    'end',
-  ])('comment create 传递 --workflow-action %s 并保留 Agent 身份', async (workflowAction) => {
-    await runCommentCommand([
-      'create',
-      '--task-id',
-      'i1',
-      '--workflow-action',
-      workflowAction,
-      '--content',
-      '成果',
-    ])
-    expect(serverApiCall).toHaveBeenCalledWith('comment/create', {
-      taskId: 'i1',
-      content: '成果',
-      workflowAction: workflowAction,
-      authorId: 'claude-dev',
-      authorType: 'agent',
-      authorTaskId: 'test-task-ctx',
-    })
-  })
+  it.each(['request-review', 'end'])(
+    'comment create 传递 --workflow-action %s 并保留 Agent 身份',
+    async (workflowAction) => {
+      await runCommentCommand([
+        'create',
+        '--task-id',
+        'i1',
+        '--workflow-action',
+        workflowAction,
+        '--content',
+        '成果',
+      ])
+      expect(serverApiCall).toHaveBeenCalledWith('comment/create', {
+        taskId: 'i1',
+        content: '成果',
+        workflowAction: workflowAction,
+        authorId: 'claude-dev',
+        authorType: 'agent',
+        authorTaskId: 'test-task-ctx',
+      })
+    },
+  )
 
   it('comment create 拒绝未知 --workflow-action', async () => {
     const exit = vi.spyOn(process, 'exit').mockImplementation((() => {

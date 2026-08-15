@@ -1,20 +1,34 @@
 import { spawn } from 'node:child_process'
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
-import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { reserveLoopbackPort } from '../daemon/src/acceptance/production/process.ts'
+import { WebSocket } from 'ws'
 
-const repositoryRoot = fileURLToPath(new URL('../', import.meta.url))
+const webappRoot = fileURLToPath(new URL('../../../', import.meta.url))
+const repositoryRoot = dirname(webappRoot)
 const serverRoot = join(repositoryRoot, 'server')
 const daemonRoot = join(repositoryRoot, 'daemon')
-const webappRoot = join(repositoryRoot, 'webapp')
 const readinessTimeoutMs = 30_000
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+export async function reserveLoopbackPort() {
+  return await new Promise((resolve, reject) => {
+    const server = createServer()
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address()
+      if (!address || typeof address === 'string') {
+        server.close(() => reject(new Error('Loopback port reservation returned no TCP port')))
+        return
+      }
+      server.close((error) => (error ? reject(error) : resolve(address.port)))
+    })
+  })
+}
 
 export function parseArguments(argv) {
   const result = {
@@ -46,7 +60,8 @@ export function parseArguments(argv) {
     const [key, label] = option
     if (seen.has(key)) throw new Error(`${label} may be specified only once`)
     const value = argv[++index]
-    if (value === undefined || value.startsWith('--')) throw new Error(`${argument} requires a value`)
+    if (value === undefined || value.startsWith('--'))
+      throw new Error(`${argument} requires a value`)
     seen.add(key)
     if (key === 'host') result.host = value
     else {
@@ -176,15 +191,27 @@ function waitForExit(child) {
   return new Promise((resolve) => child.once('exit', resolve))
 }
 
+function signalChild(child, signal) {
+  if (child.processGroup === true && child.pid) {
+    try {
+      process.kill(-child.pid, signal)
+      return
+    } catch (error) {
+      if (error?.code !== 'ESRCH') throw error
+    }
+  }
+  child.kill(signal)
+}
+
 async function stopChild(child, timeoutMs) {
   if (child.exitCode !== null || child.signalCode !== null) return
-  child.kill('SIGTERM')
+  signalChild(child, 'SIGTERM')
   let timer
   await Promise.race([
     waitForExit(child),
     new Promise((resolve) => {
       timer = setTimeout(() => {
-        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+        if (child.exitCode === null && child.signalCode === null) signalChild(child, 'SIGKILL')
         void waitForExit(child).then(resolve)
       }, timeoutMs)
     }),
@@ -224,12 +251,7 @@ export async function cleanupEnvironment({
   if (errors.length > 0) throw new AggregateError(errors, 'Local acceptance cleanup failed')
 }
 
-function requireFromServer() {
-  return createRequire(join(serverRoot, 'package.json'))
-}
-
 export function waitForWebSocketReady(url, origin, { timeoutMs = readinessTimeoutMs } = {}) {
-  const { WebSocket } = requireFromServer()('ws')
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(url, { origin })
     const timer = setTimeout(() => {
@@ -265,7 +287,12 @@ function runCommand(command, args, options) {
     child.once('error', reject)
     child.once('exit', (code, signal) => {
       if (code === 0) resolve()
-      else reject(new Error(`${command} failed with ${code === null ? `signal ${signal}` : `exit ${code}`}`))
+      else
+        reject(
+          new Error(
+            `${command} failed with ${code === null ? `signal ${signal}` : `exit ${code}`}`,
+          ),
+        )
     })
   })
 }
@@ -274,7 +301,9 @@ export async function assertPortAvailable(port) {
   await new Promise((resolve, reject) => {
     const server = createServer()
     server.once('error', reject)
-    server.listen(port, '127.0.0.1', () => server.close((error) => (error ? reject(error) : resolve())))
+    server.listen(port, '127.0.0.1', () =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    )
   })
 }
 
@@ -348,26 +377,30 @@ async function waitForWebapp(network) {
   })
 }
 
-function startProduct(entry, { cwd, env, args = [] }) {
-  return spawn(process.execPath, [entry, ...args], {
+function startProduct(args, { cwd, env }) {
+  const child = spawn('npm', args, {
     cwd,
     env: { ...process.env, ...env },
     stdio: 'inherit',
     shell: false,
+    detached: true,
   })
+  child.processGroup = true
+  return child
 }
 
 export function buildProductEnvironment(directory) {
-  return directory === 'webapp'
-    ? { ...process.env, BEECODEAI_WEB_BASE: '/' }
-    : { ...process.env }
+  return directory === 'webapp' ? { ...process.env, BEECODEAI_WEB_BASE: '/' } : { ...process.env }
 }
 
 export async function buildProducts() {
-  for (const directory of ['server', 'daemon', 'webapp']) {
-    await rm(join(repositoryRoot, directory, 'dist'), { recursive: true, force: true })
-    await runCommand('npm', ['--prefix', directory, 'run', 'build'], {
-      cwd: repositoryRoot,
+  for (const [directory, root] of [
+    ['server', serverRoot],
+    ['daemon', daemonRoot],
+    ['webapp', webappRoot],
+  ]) {
+    await runCommand('npm', ['run', 'build'], {
+      cwd: root,
       env: buildProductEnvironment(directory),
     })
   }
@@ -380,11 +413,6 @@ async function createIsolation() {
   await mkdir(join(root, 'daemon'), { mode: 0o700 })
   await mkdir(join(root, 'home'), { mode: 0o700 })
   return root
-}
-
-function viteEntry() {
-  const requireFromWebapp = createRequire(join(webappRoot, 'package.json'))
-  return join(dirname(requireFromWebapp.resolve('vite/package.json')), 'bin/vite.js')
 }
 
 export function buildNetworkMarker(network, dataRoot) {
@@ -440,7 +468,12 @@ export function readDeferredComputerId(input, { timeoutMs = readinessTimeoutMs }
   })
 }
 
-export async function prepareComputerIdentity({ deferComputer, input, createComputer, getComputer }) {
+export async function prepareComputerIdentity({
+  deferComputer,
+  input,
+  createComputer,
+  getComputer,
+}) {
   if (!deferComputer) {
     const created = await createComputer()
     if (typeof created?.computerId !== 'string' || !created.computerId) {
@@ -456,7 +489,10 @@ export async function prepareComputerIdentity({ deferComputer, input, createComp
   return computerId
 }
 
-export async function startLocalAcceptanceEnvironment(options, { build = true, onWebSetupReady } = {}) {
+export async function startLocalAcceptanceEnvironment(
+  options,
+  { build = true, onWebSetupReady } = {},
+) {
   const children = []
   let isolationRoot = null
   let stopping = false
@@ -485,17 +521,16 @@ export async function startLocalAcceptanceEnvironment(options, { build = true, o
     isolationRoot = await createIsolation()
 
     const serverRuntime = buildServerRuntimeConfiguration(network, isolationRoot)
-    const server = startProduct(join(serverRoot, 'dist/index.js'), {
+    const server = startProduct(['run', 'start:production'], {
       cwd: serverRoot,
       env: serverRuntime.env,
     })
     children.push(server)
     await waitForServer(network)
 
-    const webapp = startProduct(viteEntry(), {
+    const webapp = startProduct(['run', 'preview', '--', ...serverRuntime.viteArgs.slice(1)], {
       cwd: webappRoot,
       env: {},
-      args: serverRuntime.viteArgs,
     })
     children.push(webapp)
     await waitForWebapp(network)
@@ -505,9 +540,10 @@ export async function startLocalAcceptanceEnvironment(options, { build = true, o
     const computerId = await prepareComputerIdentity({
       deferComputer: options.deferComputer,
       input: process.stdin,
-      createComputer: () => postRpc(network.daemonServerUrl, 'computer/create', {
-        displayName: 'Local acceptance computer',
-      }),
+      createComputer: () =>
+        postRpc(network.daemonServerUrl, 'computer/create', {
+          displayName: 'Local acceptance computer',
+        }),
       getComputer: (id) => postRpc(network.daemonServerUrl, 'computer/get', { id }),
     })
 
@@ -517,10 +553,9 @@ export async function startLocalAcceptanceEnvironment(options, { build = true, o
       `${JSON.stringify(daemonRuntime.config)}\n`,
       { mode: 0o600, flag: 'wx' },
     )
-    const daemon = startProduct(join(daemonRoot, 'dist/index.js'), {
+    const daemon = startProduct(['run', 'start:production'], {
       cwd: daemonRoot,
       env: daemonRuntime.env,
-      args: daemonRuntime.entryArgs,
     })
     children.push(daemon)
     await waitForDaemon(network)
@@ -530,9 +565,16 @@ export async function startLocalAcceptanceEnvironment(options, { build = true, o
     const unexpectedExit = new Promise((_, reject) => {
       rejectUnexpectedExit = reject
     })
-    for (const [name, child] of [['Server', server], ['Daemon', daemon], ['Webapp', webapp]]) {
+    for (const [name, child] of [
+      ['Server', server],
+      ['Daemon', daemon],
+      ['Webapp', webapp],
+    ]) {
       child.once('exit', (code, signal) => {
-        if (!stopping) rejectUnexpectedExit(new Error(`${name} exited unexpectedly (${code === null ? signal : code})`))
+        if (!stopping)
+          rejectUnexpectedExit(
+            new Error(`${name} exited unexpectedly (${code === null ? signal : code})`),
+          )
       })
     }
     return { network, computerId, root: isolationRoot, children, cleanup, unexpectedExit }
@@ -551,10 +593,10 @@ export async function runLocalAcceptance(argv = process.argv.slice(2)) {
     if (!cleanupPromise) {
       cleanupPromise = environment
         ? environment.cleanup()
-        : environmentPromise?.then(
+        : (environmentPromise?.then(
             (started) => started.cleanup(),
             () => undefined,
-          ) ?? Promise.resolve()
+          ) ?? Promise.resolve())
     }
     return cleanupPromise
   }
@@ -577,7 +619,9 @@ export async function runLocalAcceptance(argv = process.argv.slice(2)) {
             console.log('\nLocal acceptance web setup is ready')
             console.log(`Webapp: ${network.webappUrl}`)
             console.log(`Server:  ${network.serverUrl}`)
-            console.log(`Data:    ${root}${options.keepData ? ' (kept on stop)' : ' (removed on stop)'}`)
+            console.log(
+              `Data:    ${root}${options.keepData ? ' (kept on stop)' : ' (removed on stop)'}`,
+            )
             console.log(buildNetworkMarker(network, root))
           }
         : undefined,

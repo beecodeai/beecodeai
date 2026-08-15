@@ -77,46 +77,46 @@ describe('Daemon heavy owner operations', () => {
     expect(ready.listenerCount('error')).toBe(0)
   })
 
-  it.each([
-    '',
-    'UNEXPECTED\n',
-  ])('fails closed when launcher readiness is %j', async (readinessValue) => {
-    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-readiness-'))
-    await prepareHeavyRoot(heavyRoot)
-    const ready = new PassThrough()
-    const child = Object.assign(new EventEmitter(), {
-      pid: 4321,
-      stdio: [null, null, null, ready],
-      kill: vi.fn(() => {
-        queueMicrotask(() => child.emit('exit', null, 'SIGTERM'))
-        return true
-      }),
-      unref: vi.fn(),
-    })
-    const removeWorkloadDir = vi.fn(async (path) => rm(path, { recursive: true }))
-    const operations = createHeavyOperations({
-      heavyRoot: () => heavyRoot,
-      spawn: vi.fn(() => {
-        queueMicrotask(() => {
-          child.emit('spawn')
-          ready.end(readinessValue)
-        })
-        return child as never
-      }),
-      waitPopulatedZero: vi.fn(async () => true),
-      removeWorkloadDir,
-    })
+  it.each(['', 'UNEXPECTED\n'])(
+    'fails closed when launcher readiness is %j',
+    async (readinessValue) => {
+      const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-readiness-'))
+      await prepareHeavyRoot(heavyRoot)
+      const ready = new PassThrough()
+      const child = Object.assign(new EventEmitter(), {
+        pid: 4321,
+        stdio: [null, null, null, ready],
+        kill: vi.fn(() => {
+          queueMicrotask(() => child.emit('exit', null, 'SIGTERM'))
+          return true
+        }),
+        unref: vi.fn(),
+      })
+      const removeWorkloadDir = vi.fn(async (path) => rm(path, { recursive: true }))
+      const operations = createHeavyOperations({
+        heavyRoot: () => heavyRoot,
+        spawn: vi.fn(() => {
+          queueMicrotask(() => {
+            child.emit('spawn')
+            ready.end(readinessValue)
+          })
+          return child as never
+        }),
+        waitPopulatedZero: vi.fn(async () => true),
+        removeWorkloadDir,
+      })
 
-    await expect(operations.start('build', ['node'])).rejects.toThrow(
-      'heavy launcher readiness 无效',
-    )
-    expect(child.kill).toHaveBeenCalledTimes(1)
-    expect(ready.readableEnded).toBe(true)
-    expect(ready.listenerCount('data')).toBe(0)
-    expect(ready.listenerCount('end')).toBe(0)
-    expect(ready.listenerCount('error')).toBe(0)
-    expect(removeWorkloadDir).toHaveBeenCalledWith(join(heavyRoot, 'build'))
-  })
+      await expect(operations.start('build', ['node'])).rejects.toThrow(
+        'heavy launcher readiness 无效',
+      )
+      expect(child.kill).toHaveBeenCalledTimes(1)
+      expect(ready.readableEnded).toBe(true)
+      expect(ready.listenerCount('data')).toBe(0)
+      expect(ready.listenerCount('end')).toBe(0)
+      expect(ready.listenerCount('error')).toBe(0)
+      expect(removeWorkloadDir).toHaveBeenCalledWith(join(heavyRoot, 'build'))
+    },
+  )
 
   it('rejects and removes the claim when the real launcher cannot attach itself', async () => {
     const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-attach-failure-'))

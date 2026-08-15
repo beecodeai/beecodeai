@@ -91,17 +91,14 @@ describe('resolveExistingSubdir', () => {
     })
   })
 
-  it.each([
-    '/absolute',
-    '.',
-    '..',
-    './child',
-    'child/../escape',
-  ])('fails closed and falls back for unsafe lexical path %s', (subdirectory) => {
-    const result = resolveExistingSubdir(cloneRoot, subdirectory)
-    expect(result.cwd).toBe(cloneRoot)
-    expect(result.warning).toContain('已回退到仓库根目录')
-  })
+  it.each(['/absolute', '.', '..', './child', 'child/../escape'])(
+    'fails closed and falls back for unsafe lexical path %s',
+    (subdirectory) => {
+      const result = resolveExistingSubdir(cloneRoot, subdirectory)
+      expect(result.cwd).toBe(cloneRoot)
+      expect(result.warning).toContain('已回退到仓库根目录')
+    },
+  )
 
   it('falls back when the configured path is missing', () => {
     const result = resolveExistingSubdir(cloneRoot, 'missing')

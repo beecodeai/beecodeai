@@ -1,7 +1,7 @@
-import { cp, mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
+import { spawnSync } from 'node:child_process'
+import { cp, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { spawnSync } from 'node:child_process'
 
 async function inventory(root: string): Promise<Map<string, Buffer>> {
   const result = new Map<string, Buffer>()

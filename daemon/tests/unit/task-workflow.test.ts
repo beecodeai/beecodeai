@@ -43,23 +43,20 @@ describe('task workflow', () => {
     expect(isHumanWorkflowContentOptional(action)).toBe(expected)
   })
 
-  it.each([
-    'discussing',
-    'proposed',
-    'developing',
-    'reviewing',
-    'acceptance',
-  ] as const)('allows Boss to end a task from %s', (currentStage) => {
-    expect(
-      planWorkflowAction({
-        action: 'end',
-        current_stage: currentStage,
-        author: { authorType: 'human', authorId: null },
-        executorAgentId: 'exec',
-        reviewerAgentId: 'review',
-      }),
-    ).toEqual({ oldStage: currentStage, newStage: 'done' })
-  })
+  it.each(['discussing', 'proposed', 'developing', 'reviewing', 'acceptance'] as const)(
+    'allows Boss to end a task from %s',
+    (currentStage) => {
+      expect(
+        planWorkflowAction({
+          action: 'end',
+          current_stage: currentStage,
+          author: { authorType: 'human', authorId: null },
+          executorAgentId: 'exec',
+          reviewerAgentId: 'review',
+        }),
+      ).toEqual({ oldStage: currentStage, newStage: 'done' })
+    },
+  )
 
   it('allows the active privileged executor to end a task', () => {
     expect(
@@ -116,25 +113,28 @@ describe('task workflow', () => {
     ['approve-for-acceptance', 'acceptance', 'acceptance', 'reviewer'],
     ['reject', 'acceptance', 'developing', 'human'],
     ['accept', 'acceptance', 'done', 'human'],
-  ] as const)('%s moves %s to %s for the required actor', (action, currentStage, expectedStage, actor) => {
-    const author =
-      actor === 'human'
-        ? { authorType: 'human' as const, authorId: null }
-        : {
-            authorType: 'agent' as const,
-            authorId: actor === 'executor' ? 'exec' : 'review',
-          }
+  ] as const)(
+    '%s moves %s to %s for the required actor',
+    (action, currentStage, expectedStage, actor) => {
+      const author =
+        actor === 'human'
+          ? { authorType: 'human' as const, authorId: null }
+          : {
+              authorType: 'agent' as const,
+              authorId: actor === 'executor' ? 'exec' : 'review',
+            }
 
-    expect(
-      planWorkflowAction({
-        action,
-        current_stage: currentStage,
-        author,
-        executorAgentId: 'exec',
-        reviewerAgentId: 'review',
-      }),
-    ).toEqual({ oldStage: currentStage, newStage: expectedStage })
-  })
+      expect(
+        planWorkflowAction({
+          action,
+          current_stage: currentStage,
+          author,
+          executorAgentId: 'exec',
+          reviewerAgentId: 'review',
+        }),
+      ).toEqual({ oldStage: currentStage, newStage: expectedStage })
+    },
+  )
 
   it.each([
     ['rediscuss', 'proposed', 'discussing'],
@@ -142,36 +142,42 @@ describe('task workflow', () => {
     ['rediscuss', 'developing', 'discussing'],
     ['rediscuss', 'reviewing', 'discussing'],
     ['rediscuss', 'acceptance', 'discussing'],
-  ] as const)('allows the reviewer to perform rollback action %s from %s', (action, currentStage, expectedStage) => {
-    expect(
-      planWorkflowAction({
-        action,
-        current_stage: currentStage,
-        author: { authorType: 'agent', authorId: 'review' },
-        executorAgentId: 'exec',
-        reviewerAgentId: 'review',
-      }),
-    ).toEqual({ oldStage: currentStage, newStage: expectedStage })
-  })
+  ] as const)(
+    'allows the reviewer to perform rollback action %s from %s',
+    (action, currentStage, expectedStage) => {
+      expect(
+        planWorkflowAction({
+          action,
+          current_stage: currentStage,
+          author: { authorType: 'agent', authorId: 'review' },
+          executorAgentId: 'exec',
+          reviewerAgentId: 'review',
+        }),
+      ).toEqual({ oldStage: currentStage, newStage: expectedStage })
+    },
+  )
 
   it.each([
     ['rediscuss', 'proposed'],
     ['reject', 'acceptance'],
     ['rediscuss', 'reviewing'],
-  ] as const)('allows the privileged executor to perform rollback action %s', (action, currentStage) => {
-    expect(() =>
-      planWorkflowAction({
-        action,
-        current_stage: currentStage,
-        author: { authorType: 'agent', authorId: 'exec' },
-        executorAgentId: 'exec',
-        reviewerAgentId: 'review',
-        privilegedMode: true,
-        task_status: 'open',
-        active_agentIds: ['exec', 'review'],
-      }),
-    ).not.toThrow()
-  })
+  ] as const)(
+    'allows the privileged executor to perform rollback action %s',
+    (action, currentStage) => {
+      expect(() =>
+        planWorkflowAction({
+          action,
+          current_stage: currentStage,
+          author: { authorType: 'agent', authorId: 'exec' },
+          executorAgentId: 'exec',
+          reviewerAgentId: 'review',
+          privilegedMode: true,
+          task_status: 'open',
+          active_agentIds: ['exec', 'review'],
+        }),
+      ).not.toThrow()
+    },
+  )
 
   it.each([
     ['rediscuss', 'proposed'],
@@ -216,23 +222,20 @@ describe('task workflow', () => {
     ).toThrow('无权执行 Workflow 动作')
   })
 
-  it.each([
-    'proposed',
-    'developing',
-    'reviewing',
-    'acceptance',
-    'done',
-  ] as const)('allows Boss to rediscuss from %s', (currentStage) => {
-    expect(
-      planWorkflowAction({
-        action: 'rediscuss',
-        current_stage: currentStage,
-        author: { authorType: 'human', authorId: null },
-        executorAgentId: 'exec',
-        reviewerAgentId: 'review',
-      }),
-    ).toEqual({ oldStage: currentStage, newStage: 'discussing' })
-  })
+  it.each(['proposed', 'developing', 'reviewing', 'acceptance', 'done'] as const)(
+    'allows Boss to rediscuss from %s',
+    (currentStage) => {
+      expect(
+        planWorkflowAction({
+          action: 'rediscuss',
+          current_stage: currentStage,
+          author: { authorType: 'human', authorId: null },
+          executorAgentId: 'exec',
+          reviewerAgentId: 'review',
+        }),
+      ).toEqual({ oldStage: currentStage, newStage: 'discussing' })
+    },
+  )
 
   it('does not couple workflow actions to task open or closed status', () => {
     expect(
@@ -286,24 +289,25 @@ describe('task workflow', () => {
     ['propose', 'exec'],
     ['request-review', 'review'],
     ['accept', 'exec'],
-  ] as Array<
-    [WorkflowAction, string]
-  >)('rejects %s when the actor lacks the required role', (action, authorId) => {
-    const stageByAction = {
-      propose: 'discussing',
-      'request-review': 'developing',
-      accept: 'acceptance',
-    } as const
-    expect(() =>
-      planWorkflowAction({
-        action,
-        current_stage: stageByAction[action],
-        author: { authorType: 'agent', authorId: authorId },
-        executorAgentId: 'exec',
-        reviewerAgentId: 'review',
-      }),
-    ).toThrow('无权执行 Workflow 动作')
-  })
+  ] as Array<[WorkflowAction, string]>)(
+    'rejects %s when the actor lacks the required role',
+    (action, authorId) => {
+      const stageByAction = {
+        propose: 'discussing',
+        'request-review': 'developing',
+        accept: 'acceptance',
+      } as const
+      expect(() =>
+        planWorkflowAction({
+          action,
+          current_stage: stageByAction[action],
+          author: { authorType: 'agent', authorId: authorId },
+          executorAgentId: 'exec',
+          reviewerAgentId: 'review',
+        }),
+      ).toThrow('无权执行 Workflow 动作')
+    },
+  )
 
   it('rejects an action from the wrong source stage', () => {
     expect(() =>
@@ -317,34 +321,34 @@ describe('task workflow', () => {
     ).toThrow('当前 Workflow 阶段不能执行')
   })
 
-  it.each([
-    'enter-privileged',
-    'exit-privileged',
-  ] as const)('allows only Boss to perform %s without changing the workflow stage', (action) => {
-    expect(
-      planWorkflowAction({
-        action,
-        current_stage: 'developing',
-        author: { authorType: 'human', authorId: null },
-        executorAgentId: 'exec',
-        reviewerAgentId: 'review',
-        privilegedMode: action === 'exit-privileged',
-        task_status: 'open',
-      }),
-    ).toEqual({ oldStage: 'developing', newStage: 'developing' })
+  it.each(['enter-privileged', 'exit-privileged'] as const)(
+    'allows only Boss to perform %s without changing the workflow stage',
+    (action) => {
+      expect(
+        planWorkflowAction({
+          action,
+          current_stage: 'developing',
+          author: { authorType: 'human', authorId: null },
+          executorAgentId: 'exec',
+          reviewerAgentId: 'review',
+          privilegedMode: action === 'exit-privileged',
+          task_status: 'open',
+        }),
+      ).toEqual({ oldStage: 'developing', newStage: 'developing' })
 
-    expect(() =>
-      planWorkflowAction({
-        action,
-        current_stage: 'developing',
-        author: { authorType: 'agent', authorId: 'exec' },
-        executorAgentId: 'exec',
-        reviewerAgentId: 'review',
-        privilegedMode: action === 'exit-privileged',
-        task_status: 'open',
-      }),
-    ).toThrow('无权执行 Workflow 动作')
-  })
+      expect(() =>
+        planWorkflowAction({
+          action,
+          current_stage: 'developing',
+          author: { authorType: 'agent', authorId: 'exec' },
+          executorAgentId: 'exec',
+          reviewerAgentId: 'review',
+          privilegedMode: action === 'exit-privileged',
+          task_status: 'open',
+        }),
+      ).toThrow('无权执行 Workflow 动作')
+    },
+  )
 
   it('lets the active privileged executor perform a Boss workflow action', () => {
     expect(
@@ -364,19 +368,22 @@ describe('task workflow', () => {
   it.each([
     ['propose', 'discussing', null, 'exec'],
     ['request-review', 'developing', 'review', null],
-  ] as const)('reports a missing required role for %s', (action, currentStage, reviewerAgentId, executorAgentId) => {
-    let thrown: unknown
-    try {
-      planWorkflowAction({
-        action,
-        current_stage: currentStage,
-        author: { authorType: 'agent', authorId: 'agent' },
-        executorAgentId: executorAgentId,
-        reviewerAgentId: reviewerAgentId,
-      })
-    } catch (error) {
-      thrown = error
-    }
-    expect(thrown).toMatchObject({ code: 'WorkflowRoleMissing' })
-  })
+  ] as const)(
+    'reports a missing required role for %s',
+    (action, currentStage, reviewerAgentId, executorAgentId) => {
+      let thrown: unknown
+      try {
+        planWorkflowAction({
+          action,
+          current_stage: currentStage,
+          author: { authorType: 'agent', authorId: 'agent' },
+          executorAgentId: executorAgentId,
+          reviewerAgentId: reviewerAgentId,
+        })
+      } catch (error) {
+        thrown = error
+      }
+      expect(thrown).toMatchObject({ code: 'WorkflowRoleMissing' })
+    },
+  )
 })

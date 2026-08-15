@@ -17,23 +17,23 @@ beforeEach(() => {
 })
 
 describe('global-event refresh hints', () => {
-  it.each([
-    'task.created',
-    'task.updated',
-  ] as const)('%s refreshes the authoritative Task snapshot instead of applying its payload', async (type) => {
-    const { handleGlobalEvent } = await import('@/services/global-events.js')
-    handleGlobalEvent({ type, task: { id: 'task-1', title: 'stale payload' } } as never)
-    expect(taskStore.loadTask).toHaveBeenCalledWith('task-1')
-  })
+  it.each(['task.created', 'task.updated'] as const)(
+    '%s refreshes the authoritative Task snapshot instead of applying its payload',
+    async (type) => {
+      const { handleGlobalEvent } = await import('@/services/global-events.js')
+      handleGlobalEvent({ type, task: { id: 'task-1', title: 'stale payload' } } as never)
+      expect(taskStore.loadTask).toHaveBeenCalledWith('task-1')
+    },
+  )
 
-  it.each([
-    'session.created',
-    'session.updated',
-  ] as const)('%s refreshes the authoritative Session list instead of applying its payload', async (type) => {
-    const { handleGlobalEvent } = await import('@/services/global-events.js')
-    handleGlobalEvent({ type, session: { id: 'session-1', taskId: 'task-1' } } as never)
-    expect(sessionStore.fetchSessions).toHaveBeenCalledWith('task-1')
-  })
+  it.each(['session.created', 'session.updated'] as const)(
+    '%s refreshes the authoritative Session list instead of applying its payload',
+    async (type) => {
+      const { handleGlobalEvent } = await import('@/services/global-events.js')
+      handleGlobalEvent({ type, session: { id: 'session-1', taskId: 'task-1' } } as never)
+      expect(sessionStore.fetchSessions).toHaveBeenCalledWith('task-1')
+    },
+  )
 
   it('coalesces duplicate and reordered hints and never forwards their untrusted bodies', async () => {
     let resolveRefresh: () => void = () => undefined

@@ -27,7 +27,10 @@ export function closeTaskAndChainRecurring(
     planSessionTarget(db, taskId, at, { endReason: 'task_lifecycle' })
     if (!task.isRecurring) return
     if (permanent) {
-      db.prepare('UPDATE tasks SET isRecurring=0,nextRunAt=NULL,updatedAt=? WHERE id=?').run(at, taskId)
+      db.prepare('UPDATE tasks SET isRecurring=0,nextRunAt=NULL,updatedAt=? WHERE id=?').run(
+        at,
+        taskId,
+      )
       return
     }
     nextId = uuid('task')
