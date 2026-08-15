@@ -44,10 +44,11 @@ import { onStatus } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { refreshAppData } from '@/services/app-data'
 import { useCollectionStore } from '@/services/collection-store'
+import { useComputerStore } from '@/services/computer-store'
 import { useRepoStore } from '@/services/repo-store'
 import { useTaskStore } from '@/services/task-store'
 import { getTriggerErrorMessage } from '@/utils/trigger-error.js'
-import type { HealthStatus } from '../computers/resource-format'
+import { aggregateComputerHealth } from './system-health'
 
 // ---------------------------------------------------------------------------
 // SetupGuide — 新用户引导（没有项目或 Agent 时显示）
@@ -164,10 +165,21 @@ export function TaskList() {
   const repos = useRepoStore((s) => s.repos)
   const agents = useAgentStore((s) => s.agents)
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
-  const [systemHealth] = useState<HealthStatus | null>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [triggeringTaskId, setTriggeringTaskId] = useState<string | null>(null)
   const [showErrorDetail, setShowErrorDetail] = useState(false)
+  const computers = useComputerStore((state) => state.computers)
+  const healthByComputerId = useComputerStore((state) => state.healthByComputerId)
+  const refreshComputerHealthList = useComputerStore((state) => state.refreshComputerHealthList)
+  const activeComputerIds = useMemo(
+    () =>
+      computers.filter((computer) => computer.deletedAt === null).map((computer) => computer.id),
+    [computers],
+  )
+  const systemHealth = useMemo(
+    () => aggregateComputerHealth(computers, healthByComputerId, connectionStatus === 'connected'),
+    [computers, healthByComputerId, connectionStatus],
+  )
 
   const collections = useCollectionStore((s) => s.collections)
   const activeCollectionId = useCollectionStore((s) => s.activeCollectionId)
@@ -180,6 +192,15 @@ export function TaskList() {
     })
     return unsub
   }, [])
+
+  useEffect(() => {
+    if (connectionStatus !== 'connected' || activeComputerIds.length === 0) return
+    void refreshComputerHealthList(activeComputerIds)
+    const timer = window.setInterval(() => {
+      void refreshComputerHealthList(activeComputerIds)
+    }, 60_000)
+    return () => window.clearInterval(timer)
+  }, [activeComputerIds, connectionStatus, refreshComputerHealthList])
 
   const tasks = useTaskStore((s) => s.tasks)
   // 订阅 eventLogs 变化，确保评论更新时 Comment Preview 重算
@@ -325,12 +346,23 @@ ${errorDetail || '无详细信息'}`
               </DrawerContent>
             </Drawer>
             <ConnectionStatusText status={connectionStatus} />
-            {systemHealth && systemHealth.level !== 'ok' && (
+            {systemHealth && (
               <button
                 type="button"
-                onClick={() => navigate('/computers')}
-                className={systemHealth.level === 'busy' ? 'text-yellow-500' : 'text-destructive'}
-                aria-label={`${systemHealth.text}，打开系统页`}
+                onClick={() =>
+                  navigate(
+                    systemHealth.computerIds.length === 1
+                      ? `/computers/${systemHealth.computerIds[0]}`
+                      : '/computers',
+                  )
+                }
+                className={[
+                  systemHealth.level === 'busy' ? 'text-yellow-500' : 'text-destructive',
+                  systemHealth.lastKnown ? 'opacity-50' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+                aria-label={`${systemHealth.lastKnown ? '上次状态：' : ''}${systemHealth.text}`}
               >
                 <AlertTriangle size={14} />
               </button>

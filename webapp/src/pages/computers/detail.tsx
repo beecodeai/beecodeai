@@ -1,19 +1,17 @@
 import { Cpu, Gauge, Layers, RefreshCw, Server } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import { useParams } from 'react-router'
+import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button, Input } from '@/components/ui'
-import type {
-  Computer,
-  ComputerResource,
-  ComputerRuntimeInfo,
-  ComputerStatus,
-} from '@/lib/schemas/computers-rest'
+import type { RuntimeInfo } from '@/lib/schemas/computer-capabilities'
+import type { Computer, ComputerResource } from '@/lib/schemas/computers-rest'
+import type { ConnectionStatus } from '@/lib/sdk'
 import { isSdkError } from '@/lib/sdk'
-import { getClient } from '@/services/agent-client'
+import { getClient, onStatus } from '@/services/agent-client'
 import { useComputerStore } from '@/services/computer-store'
+import { useRuntimeInfoStore } from '@/services/runtime-info-store'
 import { HeavyResourceRow } from './heavy-resource-row'
 import { HealthBanner, InfoRow, PsiPill } from './overview'
 import {
@@ -25,21 +23,8 @@ import {
   formatCores,
   sortSessions,
 } from './resource-format'
+import { SessionResourceRow } from './session-resource-row'
 import { cpuTemperatureSummary, ThermalSection } from './thermal-section'
-
-type RealtimeResult<T> = {
-  value: T | null
-  error: string | null
-  fetchedAt: number | null
-  loading: boolean
-}
-
-const emptyRealtime = <T,>(): RealtimeResult<T> => ({
-  value: null,
-  error: null,
-  fetchedAt: null,
-  loading: false,
-})
 
 function errorCode(error: unknown): string | undefined {
   if (isSdkError(error)) return error.code
@@ -51,34 +36,35 @@ function errorCode(error: unknown): string | undefined {
 
 function errorMessage(error: unknown, fallback: string): string {
   const code = errorCode(error)
-  if (code) {
-    if (code === 'ComputerOffline') return '电脑离线'
-    if (code === 'RuntimeUnavailable') return 'Runtime 信息当前不可用'
-    if (code === 'OutcomeUnknown' || code === 'Timeout') {
-      return '操作结果未知，已重新读取中心事实，请确认后再操作'
-    }
+  if (code === 'ComputerOffline') return '电脑离线'
+  if (code === 'RuntimeUnavailable') return 'Runtime 信息当前不可用'
+  if (code === 'OutcomeUnknown' || code === 'Timeout') {
+    return '操作结果未知，已重新读取中心事实，请确认后再操作'
   }
   return error instanceof Error ? error.message : fallback
 }
 
-function fetchedAtLabel(fetchedAt: number | null): string {
-  return fetchedAt === null ? '' : `更新于 ${formatAgo(Date.now() - fetchedAt)}`
-}
-
 export function ComputerDetail() {
   const { computerId = '' } = useParams()
+  const navigate = useNavigate()
   const existing = useComputerStore((state) =>
     state.computers.find((item) => item.id === computerId),
   )
+  const health = useComputerStore((state) => state.healthByComputerId[computerId])
+  const refreshComputerHealth = useComputerStore((state) => state.refreshComputerHealth)
   const [computer, setComputer] = useState<Computer | null>(existing ?? null)
   const [name, setName] = useState(existing?.displayName ?? '')
   const [centralLoading, setCentralLoading] = useState(!existing)
   const [centralError, setCentralError] = useState<string | null>(null)
-  const [status, setStatus] = useState<RealtimeResult<ComputerStatus>>(emptyRealtime())
-  const [resource, setResource] = useState<RealtimeResult<ComputerResource>>(emptyRealtime())
-  const [runtime, setRuntime] = useState<RealtimeResult<ComputerRuntimeInfo>>(emptyRealtime())
+  const runtimeInfos = useRuntimeInfoStore((state) => state.itemsByComputerId[computerId])
+  const runtimeLoading = useRuntimeInfoStore((state) => state.loadingByComputerId[computerId])
+  const runtimeError = useRuntimeInfoStore((state) => state.errorByComputerId[computerId])
+  const fetchRuntimeInfos = useRuntimeInfoStore((state) => state.fetchRuntimeInfos)
   const [deletedCommitted, setDeletedCommitted] = useState(false)
   const [mutationError, setMutationError] = useState<string | null>(null)
+  const [closingSessionId, setClosingSessionId] = useState<string | null>(null)
+  const [, setClock] = useState(0)
+  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
 
   const loadCentral = useCallback(async (): Promise<Computer | null> => {
     const client = getClient()
@@ -103,62 +89,17 @@ export function ComputerDetail() {
     }
   }, [computerId])
 
-  const loadStatus = useCallback(async () => {
-    const client = getClient()
-    if (!client) return
-    setStatus({ value: null, error: null, fetchedAt: null, loading: true })
-    try {
-      const value = await client.computer.status({ computerId: computerId })
-      setStatus({ value, error: null, fetchedAt: Date.now(), loading: false })
-    } catch (error) {
-      setStatus({
-        value: null,
-        error: errorMessage(error, '状态不可用'),
-        fetchedAt: Date.now(),
-        loading: false,
-      })
-    }
-  }, [computerId])
+  const loadRealtime = useCallback(
+    async (forceRuntime = false) => {
+      await Promise.all([
+        refreshComputerHealth(computerId),
+        fetchRuntimeInfos(computerId, { force: forceRuntime }),
+      ])
+    },
+    [computerId, fetchRuntimeInfos, refreshComputerHealth],
+  )
 
-  const loadResource = useCallback(async () => {
-    const client = getClient()
-    if (!client) return
-    setResource({ value: null, error: null, fetchedAt: null, loading: true })
-    try {
-      const value = await client.computer.resource({
-        computerId: computerId,
-      })
-      setResource({ value, error: null, fetchedAt: Date.now(), loading: false })
-    } catch (error) {
-      setResource({
-        value: null,
-        error: errorMessage(error, '资源不可用'),
-        fetchedAt: Date.now(),
-        loading: false,
-      })
-    }
-  }, [computerId])
-
-  const loadRuntime = useCallback(async () => {
-    const client = getClient()
-    if (!client) return
-    setRuntime({ value: null, error: null, fetchedAt: null, loading: true })
-    try {
-      const value = await client.computer.runtimeInfo({ computerId: computerId })
-      setRuntime({ value, error: null, fetchedAt: Date.now(), loading: false })
-    } catch (error) {
-      setRuntime({
-        value: null,
-        error: errorMessage(error, 'Runtime 信息不可用'),
-        fetchedAt: Date.now(),
-        loading: false,
-      })
-    }
-  }, [computerId])
-
-  const loadRealtime = useCallback(async () => {
-    await Promise.all([loadStatus(), loadResource(), loadRuntime()])
-  }, [loadResource, loadRuntime, loadStatus])
+  useEffect(() => onStatus(setConnectionStatus), [])
 
   useEffect(() => {
     let active = true
@@ -171,11 +112,16 @@ export function ComputerDetail() {
     }
   }, [loadCentral, loadRealtime])
 
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock((value) => value + 1), 30_000)
+    return () => window.clearInterval(timer)
+  }, [])
+
   const deleted = computer?.deletedAt !== null && computer !== null
 
   async function refreshAll() {
     const central = await loadCentral()
-    if (central?.deletedAt === null) await loadRealtime()
+    if (central?.deletedAt === null) await loadRealtime(true)
   }
 
   async function rename() {
@@ -186,8 +132,7 @@ export function ComputerDetail() {
       const actual = await loadCentral()
       if (actual) toast.success('名称已更新')
     } catch (error) {
-      const text = errorMessage(error, '重命名失败')
-      setMutationError(text)
+      setMutationError(errorMessage(error, '重命名失败'))
       if (isSdkError(error) && (error.code === 'OutcomeUnknown' || error.code === 'Timeout')) {
         await loadCentral()
       }
@@ -202,12 +147,26 @@ export function ComputerDetail() {
       setDeletedCommitted(true)
       setComputer((value) => (value ? { ...value, deletedAt: Date.now() } : value))
     } catch (error) {
-      const text = errorMessage(error, '删除失败')
-      setMutationError(text)
+      setMutationError(errorMessage(error, '删除失败'))
       if (isSdkError(error) && (error.code === 'OutcomeUnknown' || error.code === 'Timeout')) {
         const actual = await loadCentral()
         if (actual?.deletedAt !== null) setDeletedCommitted(true)
       }
+    }
+  }
+
+  async function closeSession(sessionId: string) {
+    if (!window.confirm('关闭这个会话并释放资源？')) return
+    const client = getClient()
+    if (!client) return
+    setClosingSessionId(sessionId)
+    try {
+      await client.session.close({ sessionId })
+      await refreshComputerHealth(computerId)
+    } catch (error) {
+      toast.error(errorMessage(error, '关闭会话失败'))
+    } finally {
+      setClosingSessionId(null)
     }
   }
 
@@ -245,9 +204,10 @@ export function ComputerDetail() {
               size="icon"
               variant="ghost"
               aria-label="刷新实时状态"
+              disabled={health?.loading}
               onClick={() => void refreshAll()}
             >
-              <RefreshCw size={18} />
+              <RefreshCw size={18} className={health?.loading ? 'animate-spin' : undefined} />
             </Button>
           )
         }
@@ -284,32 +244,85 @@ export function ComputerDetail() {
 
         {!deleted && (
           <>
-            <RealtimeSection
-              title="实时状态"
-              result={status}
-              retryLabel="重试实时状态"
-              onRetry={loadStatus}
-            >
-              {status.value && <p className="text-emerald-600">在线</p>}
-            </RealtimeSection>
+            <section className="overflow-hidden rounded-xl border">
+              <div className="flex items-center justify-between border-b px-4 py-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="font-medium">资源状态</h2>
+                    <span className="text-xs text-muted-foreground">
+                      {health?.loading
+                        ? '检测中…'
+                        : !health || health.reachability === 'unknown'
+                          ? '未检测'
+                          : health.reachability === 'online'
+                            ? '在线'
+                            : health.reachability === 'offline'
+                              ? '离线'
+                              : '状态异常'}
+                    </span>
+                  </div>
+                  {health?.fetchedAt !== null && health?.fetchedAt !== undefined && (
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      {health.error ? '上次更新于' : '更新于'}{' '}
+                      {formatAgo(Date.now() - health.fetchedAt)}
+                    </p>
+                  )}
+                </div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label="刷新实时资源"
+                  disabled={health?.loading}
+                  onClick={() => void refreshComputerHealth(computerId)}
+                >
+                  <RefreshCw size={14} />
+                </Button>
+              </div>
+              {health?.error && (
+                <p className="px-4 pt-3 text-sm text-destructive">{health.error}</p>
+              )}
+              {!health?.resource && health?.loading && (
+                <p className="p-4 text-sm text-muted-foreground">正在刷新…</p>
+              )}
+              {!health?.resource && !health?.loading && !health?.error && (
+                <p className="p-4 text-sm text-muted-foreground">暂无资源数据</p>
+              )}
+              {health?.resource && (
+                <ResourceSnapshot
+                  resource={health.resource}
+                  lastKnown={Boolean(health.error || connectionStatus !== 'connected')}
+                  closingSessionId={closingSessionId}
+                  runtimeInfos={runtimeInfos}
+                  onOpenSession={(taskId, sessionId) =>
+                    navigate(`/home/tasks/${taskId}/sessions/${sessionId}`)
+                  }
+                  onCloseSession={(sessionId) => void closeSession(sessionId)}
+                />
+              )}
+            </section>
 
-            <RealtimeSection
-              title="实时资源"
-              result={resource}
-              retryLabel="重试实时资源"
-              onRetry={loadResource}
-            >
-              {resource.value && <ResourceSnapshot resource={resource.value} />}
-            </RealtimeSection>
-
-            <RealtimeSection
-              title="Runtime 信息"
-              result={runtime}
-              retryLabel="重试 Runtime 信息"
-              onRetry={loadRuntime}
-            >
-              {runtime.value && <RuntimeSnapshot runtime={runtime.value} />}
-            </RealtimeSection>
+            <section className="overflow-hidden rounded-xl border">
+              <div className="flex items-center justify-between border-b px-4 py-3">
+                <h2 className="font-medium">Runtime 信息</h2>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label="重试 Runtime 信息"
+                  disabled={runtimeLoading}
+                  onClick={() => void fetchRuntimeInfos(computerId, { force: true })}
+                >
+                  <RefreshCw size={14} />
+                </Button>
+              </div>
+              <div className="p-4">
+                {runtimeError && <p className="mb-3 text-sm text-destructive">{runtimeError}</p>}
+                {runtimeLoading && !runtimeInfos ? (
+                  <p className="text-sm text-muted-foreground">正在刷新…</p>
+                ) : (
+                  <RuntimeSnapshot runtimeInfos={runtimeInfos ?? []} />
+                )}
+              </div>
+            </section>
 
             <Button variant="destructive" className="w-full" onClick={() => void remove()}>
               删除电脑
@@ -321,59 +334,29 @@ export function ComputerDetail() {
   )
 }
 
-function RealtimeSection<T>({
-  title,
-  result,
-  retryLabel,
-  onRetry,
-  children,
+function ResourceSnapshot({
+  resource,
+  lastKnown,
+  closingSessionId,
+  runtimeInfos,
+  onOpenSession,
+  onCloseSession,
 }: {
-  title: string
-  result: RealtimeResult<T>
-  retryLabel: string
-  onRetry(): Promise<void>
-  children: React.ReactNode
+  resource: ComputerResource
+  lastKnown: boolean
+  closingSessionId: string | null
+  runtimeInfos?: RuntimeInfo[]
+  onOpenSession(taskId: string, sessionId: string): void
+  onCloseSession(sessionId: string): void
 }) {
-  return (
-    <section className="overflow-hidden rounded-xl border">
-      <div className="flex items-center justify-between border-b px-4 py-3">
-        <div>
-          <h2 className="font-medium">{title}</h2>
-          {result.fetchedAt !== null && (
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              {fetchedAtLabel(result.fetchedAt)}
-            </p>
-          )}
-        </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label={retryLabel}
-          disabled={result.loading}
-          onClick={() => void onRetry()}
-        >
-          <RefreshCw size={14} />
-        </Button>
-      </div>
-      <div className="p-4">
-        {result.loading ? (
-          <p className="text-sm text-muted-foreground">正在刷新…</p>
-        ) : result.error ? (
-          <p className="text-sm text-destructive">{result.error}</p>
-        ) : (
-          children
-        )}
-      </div>
-    </section>
-  )
-}
-
-function ResourceSnapshot({ resource }: { resource: ComputerResource }) {
-  const health = deriveHealth(resource)
   const sessions = sortSessions(resource.sessions)
+  const health = deriveHealth(resource)
   return (
-    <div className="-m-4">
-      <HealthBanner level={health.level} text={health.text} />
+    <div>
+      <HealthBanner
+        level={health.level}
+        text={lastKnown ? `上次状态：${health.text}` : health.text}
+      />
       <p className="sr-only">活跃会话 {resource.activeSessionCount}</p>
       <div className="divide-y divide-border">
         <div className="flex items-center gap-3 px-4 py-3">
@@ -422,13 +405,14 @@ function ResourceSnapshot({ resource }: { resource: ComputerResource }) {
       ) : (
         <div className="divide-y border-t">
           {sessions.map((session) => (
-            <div key={session.sessionId} className="px-4 py-3 text-sm">
-              <p className="font-medium">{session.taskTitle ?? session.taskId}</p>
-              <p className="text-xs text-muted-foreground">
-                {session.agentDisplayName ?? session.agentId} · {session.runtimeType} · 内存{' '}
-                {formatBytes(session.memory.currentBytes)}
-              </p>
-            </div>
+            <SessionResourceRow
+              key={session.sessionId}
+              session={session}
+              closing={closingSessionId === session.sessionId}
+              runtimeInfos={runtimeInfos}
+              onClick={() => onOpenSession(session.taskId, session.sessionId)}
+              onClose={() => onCloseSession(session.sessionId)}
+            />
           ))}
         </div>
       )}
@@ -452,13 +436,13 @@ function ResourceSnapshot({ resource }: { resource: ComputerResource }) {
   )
 }
 
-function RuntimeSnapshot({ runtime }: { runtime: ComputerRuntimeInfo }) {
-  if (runtime.items.length === 0) {
+function RuntimeSnapshot({ runtimeInfos }: { runtimeInfos: RuntimeInfo[] }) {
+  if (runtimeInfos.length === 0) {
     return <p className="text-sm text-muted-foreground">未注册 Runtime</p>
   }
   return (
     <div className="divide-y">
-      {runtime.items.map((info) => (
+      {runtimeInfos.map((info) => (
         <div
           key={info.type}
           className="flex items-center justify-between py-2 first:pt-0 last:pb-0"

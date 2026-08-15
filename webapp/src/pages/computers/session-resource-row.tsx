@@ -12,6 +12,29 @@ import type { DaemonResourceSession, RuntimeInfo } from '@/lib/schemas/computer-
 import { cn } from '@/lib/utils'
 import { barColor, formatBps, formatBytes, formatCores } from './resource-format'
 
+const ACTIVITY_LABEL = {
+  preparing: '准备中',
+  opening: '启动中',
+  idle: '空闲',
+  'turn-running': '运行中',
+  'turn-error': '运行异常',
+  closing: '关闭中',
+} as const
+
+function activityText(session: DaemonResourceSession): string | null {
+  const { activity } = session
+  if (activity.status === null) return null
+  let suffix: string | null = null
+  if (activity.status === 'turn-running' && activity.turnAgeMs !== null) {
+    suffix = `${Math.max(0, Math.floor(activity.turnAgeMs / 1000))} 秒`
+  } else if (activity.status === 'idle' && activity.idleDeadlineMs !== null) {
+    suffix = `剩余 ${Math.max(0, Math.ceil((activity.idleDeadlineMs - Date.now()) / 1000))} 秒`
+  } else if (activity.runtimeOutputAgeMs !== null) {
+    suffix = `输出 ${Math.max(0, Math.floor(activity.runtimeOutputAgeMs / 1000))} 秒前`
+  }
+  return suffix ? `${ACTIVITY_LABEL[activity.status]} · ${suffix}` : ACTIVITY_LABEL[activity.status]
+}
+
 const BREAKER_DIM_LABEL: Record<string, string> = {
   cpu: 'CPU',
   memory: '内存',
@@ -59,6 +82,7 @@ export function SessionResourceRow({
       : 0
   const throttlePct = Math.round(session.cpu.throttleRatio * 100)
   const pidsHot = session.pids.max > 0 && session.pids.current / session.pids.max > 0.8
+  const activity = activityText(session)
 
   return (
     <div
@@ -66,10 +90,16 @@ export function SessionResourceRow({
     >
       {/* 标题行 + 关闭按钮 */}
       <div className="flex items-start justify-between gap-2">
-        <button type="button" onClick={onClick} className="min-w-0 flex-1 text-left">
+        <button
+          type="button"
+          aria-label={`打开会话 ${title}`}
+          onClick={onClick}
+          className="min-w-0 flex-1 text-left"
+        >
           <p className="truncate text-[15px] font-medium text-foreground">{title}</p>
           <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
             <span className="text-xs text-muted-foreground">{agentLabel}</span>
+            {activity && <span className="text-xs text-muted-foreground">{activity}</span>}
             <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
               {getRuntimeLabel(session.runtimeType, runtimeInfos)}
             </Badge>
