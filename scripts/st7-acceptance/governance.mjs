@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { runCompiledCli } from './cli-matrix.mjs'
+import { parseCliJsonOutput, runCompiledCli } from './cli-matrix.mjs'
 import { runCommand, setupWebapp } from '../p2-acceptance/environment.mjs'
 import { buildProviderProfiles } from '../p2-acceptance/scenario-8.mjs'
 
@@ -63,11 +63,6 @@ async function cleanupMainPullRequest(repository, fixture) {
   await githubApi('DELETE', `repos/${repository}/git/refs/heads/${fixture.branch}`).catch(() => undefined)
 }
 
-function parseCliJson(text) {
-  if (!text) return null
-  return JSON.parse(text.split(/\r?\n/).at(-1))
-}
-
 async function activeSession(env, taskId, agentId, excludedId) {
   return waitFor(`active Session for ${agentId}`, async () => {
     const sessions = (await env.rpc('session/list', { taskId, agentId })).body.items
@@ -82,7 +77,7 @@ async function activeSession(env, taskId, agentId, excludedId) {
 
 async function runAgentCli(env, context, args, expectedCode) {
   const result = await runCompiledCli(env, args, { context })
-  const payload = parseCliJson(result.status === 0 ? result.stdout : result.stderr)
+  const payload = parseCliJsonOutput(result.status === 0 ? result.stdout : result.stderr)
   if (expectedCode) {
     assert.notEqual(result.status, 0)
     assert.equal(payload?.code, expectedCode)
