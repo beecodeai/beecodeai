@@ -17,6 +17,7 @@ import type { PullRequestLink } from '@/lib/schemas/task-events'
 import { cn } from '@/lib/utils'
 import {
   buildAttachmentUrl,
+  extractStoredFilename,
   isAttachmentUrl,
   resolveAttachmentSrc,
   withExtensionFallback,
@@ -133,7 +134,7 @@ export const MarkdownContent = memo(function MarkdownContent({
       if (isAttachmentUrl(href)) {
         const linkText = typeof props.children === 'string' ? props.children : ''
         const filename = withExtensionFallback(linkText, href)
-        const typeFilename = filename
+        const typeFilename = extractStoredFilename(href)
         const url = buildAttachmentUrl(href, filename)
         const handleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
           event.preventDefault()
