@@ -15,10 +15,13 @@ test('two Computers preserve Agent and localPath ownership without Daemon routin
   await expect(page.getByText('Alpha', { exact: true })).toBeVisible()
   await expect(page.getByText('Beta Offline', { exact: true })).toBeVisible()
   await expect(page.getByText('Retired', { exact: true })).toHaveCount(0)
-  await page.getByText('Beta Offline', { exact: true }).click()
+  await page.getByText('Alpha', { exact: true }).click()
   await page.getByPlaceholder('my-agent').fill('remote-agent')
-  await page.getByRole('button', { name: '外部 Agent' }).click()
-  await page.getByPlaceholder(/example\.com\/webhook/).fill('return true')
+  await page.getByRole('button', { name: '选择 Runtime' }).click()
+  await page.getByText('Claude', { exact: true }).click()
+  await page.getByRole('button', { name: '选择模型' }).click()
+  await page.getByRole('button', { name: '内置模型' }).click()
+  await page.getByText('Claude Default', { exact: true }).click()
   await page.getByRole('button', { name: '创建' }).click()
   await expect(page).toHaveURL(/\/agents\/remote-agent$/)
 
@@ -27,7 +30,7 @@ test('two Computers preserve Agent and localPath ownership without Daemon routin
   await page.getByRole('button', { name: '创建代码库' }).click()
   await page.getByRole('button', { name: '固定路径' }).click()
   await page.getByRole('button', { name: '选择 Computer' }).click()
-  await page.getByText('Alpha', { exact: true }).click()
+  await page.getByText('Beta Offline', { exact: true }).click()
   await page.getByPlaceholder('my-repo').fill('local-repo')
   await page.getByPlaceholder(/my-project/).fill('/srv/repo')
   await page.getByRole('button', { name: '创建' }).click()
@@ -36,12 +39,12 @@ test('two Computers preserve Agent and localPath ownership without Daemon routin
     await page.request.get(`${serverUrl}/__test/requests`)
   ).json()) as Array<{ path: string; body: Record<string, unknown> }>
   expect(recorded.find((request) => request.path === '/api/agent/create')?.body.computerId).toBe(
-    'computer-b',
+    'computer-a',
   )
   const repoCreate = recorded.find((request) => request.path === '/api/repo/create')?.body
   expect(repoCreate).toMatchObject({
     repoType: 'local_path',
-    computerId: 'computer-a',
+    computerId: 'computer-b',
     localPath: '/srv/repo',
   })
   expect(recorded.every((request) => !request.path.includes('/daemon/'))).toBe(true)

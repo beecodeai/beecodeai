@@ -35,7 +35,7 @@ interface AgentState {
 }
 
 interface AgentActions {
-  fetchAgents: () => Promise<void>
+  fetchAgents: (options?: { throwOnError?: boolean }) => Promise<void>
   addAgent: (data: {
     id: string
     computerId: string
@@ -91,9 +91,12 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
   loading: false,
   error: null,
 
-  fetchAgents: async () => {
+  fetchAgents: async (options) => {
     const client = getClient()
-    if (!client) return
+    if (!client) {
+      if (options?.throwOnError) throw new Error('未连接 Server')
+      return
+    }
     set({ loading: true, error: null })
     try {
       const list = await client.agent.list()
@@ -103,6 +106,7 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
         loading: false,
         error: e instanceof SdkError ? e.message : '加载 Agent 列表失败',
       })
+      if (options?.throwOnError) throw e
     }
   },
 

@@ -69,7 +69,7 @@ test('Computer create, realtime capabilities, rename, offline and delete stay on
   }
   expect(
     businessRequests.every((url) =>
-      /\/api\/(server\/health|computer\/(create|list|get|rename|delete|status|resource|runtimeInfo))$/.test(
+      /\/api\/(server\/health|computer\/(create|list|get|rename|delete|status|resource|runtimeInfo)|agent\/list|repo\/list|collection\/list|modelProvider\/list|task\/list|session\/list)$/.test(
         new URL(url).pathname,
       ),
     ),

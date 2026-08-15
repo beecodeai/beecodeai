@@ -273,6 +273,7 @@ const server = http
           },
         ],
       })
+    if (req.url === '/api/collection/list') return send(res, 200, { items: [] })
     if (acceptance && req.url === '/api/memory/list')
       return send(res, 200, {
         effectiveContext: { capacityChars: 20000, usedChars: 18 },
@@ -406,6 +407,7 @@ const server = http
         })),
       })
     }
+    if (req.url === '/api/task/list') return send(res, 200, { items: [] })
     if (acceptance && req.url === '/api/task/get' && params.id === 'task-qa') {
       return send(res, 200, {
         id: 'task-qa',
@@ -512,6 +514,7 @@ const server = http
           },
         ],
       })
+    if (req.url === '/api/session/list') return send(res, 200, { items: [] })
     if (taskSession && req.url === '/api/session/get')
       return send(res, 200, {
         id: 'session-1',

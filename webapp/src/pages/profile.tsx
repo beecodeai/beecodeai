@@ -34,10 +34,6 @@ export function Profile() {
   const repos = useRepoStore((s) => s.repos)
   const collections = useCollectionStore((s) => s.collections)
   const providers = useProviderStore((s) => s.providers)
-  const fetchAgents = useAgentStore((s) => s.fetchAgents)
-  const fetchRepos = useRepoStore((s) => s.fetchRepos)
-  const fetchCollections = useCollectionStore((s) => s.fetchCollections)
-  const fetchProviders = useProviderStore((s) => s.fetchProviders)
 
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
   const [serverUrl] = useState(() => getServerUrl())
@@ -45,31 +41,11 @@ export function Profile() {
   const modelCount = providers.filter((p) => p.env.ANTHROPIC_MODEL || p.env.OPENAI_MODEL).length
 
   useEffect(() => {
-    fetchAgents().catch((e) => {
-      console.warn('[Profile] fetchAgents failed:', e)
-    })
-    fetchRepos().catch((e) => {
-      console.warn('[Profile] fetchRepos failed:', e)
-    })
-    fetchCollections().catch((e) => {
-      console.warn('[Profile] fetchCollections failed:', e)
-    })
-  }, [fetchAgents, fetchRepos, fetchCollections])
-
-  useEffect(() => {
     const unsub = onStatus((status: ConnectionStatus) => {
       setConnectionStatus(status)
     })
     return unsub
   }, [])
-
-  useEffect(() => {
-    if (connectionStatus === 'connected') {
-      fetchProviders().catch((e) => {
-        console.warn('[Profile] fetchProviders failed:', e)
-      })
-    }
-  }, [connectionStatus, fetchProviders])
 
   function handleSwitchDevice() {
     const confirmed = window.confirm('确定要更换 Server吗？将断开当前连接。')

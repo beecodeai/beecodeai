@@ -39,7 +39,7 @@ interface RepoState {
 }
 
 interface RepoActions {
-  fetchRepos: () => Promise<void>
+  fetchRepos: (options?: { throwOnError?: boolean }) => Promise<void>
   addRepo: (data: {
     id: string
     repoType: RepoType
@@ -115,9 +115,12 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
   loading: false,
   error: null,
 
-  fetchRepos: async () => {
+  fetchRepos: async (options) => {
     const client = getClient()
-    if (!client) return
+    if (!client) {
+      if (options?.throwOnError) throw new Error('未连接 Server')
+      return
+    }
     set({ loading: true, error: null })
     try {
       const list = await client.repo.list()
@@ -125,6 +128,7 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : '加载失败'
       set({ error: message, loading: false })
+      if (options?.throwOnError) throw e
     }
   },
 
