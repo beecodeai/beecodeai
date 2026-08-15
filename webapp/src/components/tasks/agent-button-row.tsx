@@ -41,7 +41,7 @@ export const AgentButtonRow = memo(function AgentButtonRow({
             <button
               key={session.id}
               type="button"
-              className="shrink-0 rounded-full border border-slate-200 px-2 py-1"
+              className="shrink-0 rounded-full px-2 py-1"
               onClick={() => onAgentClick?.(session.id)}
             >
               <AgentStateBadge
