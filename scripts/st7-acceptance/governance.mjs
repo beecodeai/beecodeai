@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { runCompiledCli } from './cli-matrix.mjs'
-import { setupWebapp } from '../p2-acceptance/environment.mjs'
+import { runCommand, setupWebapp } from '../p2-acceptance/environment.mjs'
 import { buildProviderProfiles } from '../p2-acceptance/scenario-8.mjs'
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -18,6 +18,49 @@ async function waitFor(label, operation, timeoutMs = 180_000) {
     }
   }
   throw new Error(`${label} timed out: ${lastError instanceof Error ? lastError.message : lastError}`)
+}
+
+async function ghJson(args, label = `gh ${args.join(' ')}`) {
+  const result = await runCommand('gh', args, { label })
+  return result.stdout.trim() ? JSON.parse(result.stdout) : null
+}
+
+async function githubApi(method, path, fields = {}) {
+  const args = ['api', '--method', method, path]
+  for (const [key, value] of Object.entries(fields)) {
+    args.push(typeof value === 'number' || typeof value === 'boolean' ? '-F' : '-f', `${key}=${value}`)
+  }
+  return ghJson(args, `GitHub ${method} ${path}`)
+}
+
+async function createMainPullRequest(repository, prefix) {
+  const main = await githubApi('GET', `repos/${repository}/git/ref/heads/main`)
+  const branch = `${prefix}-privileged`
+  await githubApi('POST', `repos/${repository}/git/refs`, {
+    ref: `refs/heads/${branch}`,
+    sha: main.object.sha,
+  })
+  await githubApi('PUT', `repos/${repository}/contents/${prefix}.txt`, {
+    message: `${prefix} privileged main acceptance`,
+    content: Buffer.from(`${prefix} privileged main acceptance\n`).toString('base64'),
+    branch,
+  })
+  const pullRequest = await githubApi('POST', `repos/${repository}/pulls`, {
+    title: `${prefix} privileged main acceptance`,
+    head: branch,
+    base: 'main',
+    body: 'ST-7 privileged main acceptance; cleaned by the scenario.',
+  })
+  return { branch, mainBefore: main.object.sha, pullRequest }
+}
+
+async function cleanupMainPullRequest(repository, fixture) {
+  if (!fixture) return
+  const state = await ghJson(['pr', 'view', fixture.pullRequest.html_url, '--json', 'state'], 'view ST-7 governance PR').catch(() => null)
+  if (state?.state === 'OPEN') {
+    await githubApi('PATCH', `repos/${repository}/pulls/${fixture.pullRequest.number}`, { state: 'closed' })
+  }
+  await githubApi('DELETE', `repos/${repository}/git/refs/heads/${fixture.branch}`).catch(() => undefined)
 }
 
 function parseCliJson(text) {
@@ -86,7 +129,7 @@ async function humanWorkflow(env, label, expectedStage) {
   return task
 }
 
-export async function runGovernanceScenario(env, { acceptedEnvironment } = {}) {
+export async function runGovernanceScenario(env, { acceptedEnvironment, githubRepo } = {}) {
   const prefix = unique()
   const repoId = `${prefix}-repo`
   const executorId = `${prefix}-executor`
@@ -96,8 +139,8 @@ export async function runGovernanceScenario(env, { acceptedEnvironment } = {}) {
   await env.rpc('repo/create', {
     id: repoId,
     repoType: 'git',
-    gitUrl: 'https://github.com/octocat/Hello-World.git',
-    branch: 'master',
+    gitUrl: `https://github.com/${githubRepo}.git`,
+    branch: 'main',
   })
   const provider = buildProviderProfiles(acceptedEnvironment, `${prefix}-provider`).anthropic
   await env.rpc('modelProvider/create', { id: provider.id, env: provider.env })
@@ -212,6 +255,37 @@ export async function runGovernanceScenario(env, { acceptedEnvironment } = {}) {
   ])
   await humanWorkflow(env, '开启特权', 'acceptance')
   assert.equal((await env.rpc('task/get', { id: task.id })).body.privilegedMode, true)
+
+  let mainFixture
+  let privilegedMain
+  try {
+    mainFixture = await createMainPullRequest(githubRepo, prefix)
+    const guard = await runCompiledCli(env, [
+      'internal', 'guard', 'gh', 'pr', 'merge', mainFixture.pullRequest.html_url,
+    ], { context: executorContext })
+    assert.equal(guard.status, 0, guard.stderr)
+    assert(guard.stdout.includes('/gh'))
+    const merged = await runAgentCli(env, executorContext, [
+      'pr', 'merge', '--url', mainFixture.pullRequest.html_url,
+    ])
+    assert.equal(merged.payload.outcome, 'merged')
+    const platform = await ghJson([
+      'pr', 'view', mainFixture.pullRequest.html_url, '--json', 'state,mergeCommit',
+    ], 'verify ST-7 privileged main merge')
+    assert.equal(platform.state, 'MERGED')
+    const mainAfter = (await githubApi('GET', `repos/${githubRepo}/git/ref/heads/main`)).object.sha
+    assert.notEqual(mainAfter, mainFixture.mainBefore)
+    privilegedMain = {
+      guardExitCode: guard.status,
+      pullRequest: mainFixture.pullRequest.number,
+      mainBefore: mainFixture.mainBefore,
+      mainAfter,
+      mergeCommit: platform.mergeCommit?.oid ?? null,
+    }
+  } finally {
+    await cleanupMainPullRequest(githubRepo, mainFixture)
+  }
+
   const done = await humanWorkflow(env, '验收通过', 'done')
   assert.equal(done.privilegedMode, false)
 
@@ -240,5 +314,6 @@ export async function runGovernanceScenario(env, { acceptedEnvironment } = {}) {
     workflowActions,
     finalStage: done.workflowStage,
     privilegedModeAfterDone: done.privilegedMode,
+    privilegedMain,
   }
 }
