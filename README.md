@@ -32,7 +32,7 @@ APP 不直连电脑；Server 不缓存执行结果，执行事实始终在目标
 
 1. **部署 Server**：Docker 或 npm，见 [`server/README.md`](./server/README.md)
 2. **在电脑上安装 daemon**：一条 `install.sh` 命令装成 systemd 服务，见 [`daemon/README.md`](./daemon/README.md)
-3. **手机安装 APP**：APK 下载与打包见 [`webapp/README.md`](./webapp/README.md)；打开后填入 Server 地址即可使用
+3. **手机安装 APP**：APK 打包见 [`webapp/README.md`](./webapp/README.md)；打开后填入 Server 地址即可使用
 
 ## 仓库结构
 
@@ -51,9 +51,14 @@ monorepo，包含三个独立可构建的组件：
 需要 Node.js 24。本地开发三件套：先启动 `server`，再把 `daemon` 注册到 Server（`beecodeai config set-computer`），最后 `webapp` 填入 Server 地址连接：
 
 ```bash
-cd server  && npm ci && npm run dev
-cd daemon  && npm ci && npm run dev
-cd webapp  && npm install --include=dev && npm run dev
+# 终端 1：Server
+cd server && npm ci && npm run dev
+
+# 终端 2：daemon
+cd daemon && npm ci && npm run dev
+
+# 终端 3：webapp
+cd webapp && npm install --include=dev && npm run dev
 ```
 
 详细流程见各组件 README。架构决策记录（ADR）见 [docs/architecture-decisions.md](./docs/architecture-decisions.md)。
