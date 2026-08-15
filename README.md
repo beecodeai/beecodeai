@@ -41,7 +41,7 @@ monorepo，包含三个独立可构建的组件：
 | 组件 | 定位 | 技术 |
 |------|------|------|
 | [`server`](./server) | 中心服务器 | TypeScript + Hono + SQLite |
-| [`daemon`](./daemon) | 设备端守护进程 | TypeScript + claude-agent-sdk + SQLite |
+| [`daemon`](./daemon) | 设备端守护进程 | TypeScript + Hono + claude-agent-sdk + SQLite |
 | [`webapp`](./webapp) | 手机客户端（Android APK） | React 19 + Capacitor |
 
 各组件的安装、开发、构建、部署说明见各自目录下的 README。
