@@ -85,7 +85,12 @@ test('ST-7 report requires every mechanical CLI command exactly once', async () 
         inventory[surface].map((entry) => entry.id),
       ]),
     ),
-    cliCommands: inventory.cli.map((entry) => ({ id: entry.id, ok: true })),
+    cliCommands: inventory.cli.map((entry) => ({
+      id: entry.id,
+      ok: true,
+      success: { exitCode: 0, requests: { server: [], daemon: [] } },
+      error: { errorClass: 'business', exitCode: 1, code: 'ObjectNotFound', requests: { server: [], daemon: [] }, sideEffectsUnchanged: true },
+    })),
     governance: { ok: true },
     cleanup: { ok: true },
     secretScan: { ok: true },
@@ -102,6 +107,10 @@ test('ST-7 report requires every mechanical CLI command exactly once', async () 
         inventory,
       ),
     /governance, cleanup, and secret scan must pass/,
+  )
+  assert.throws(
+    () => assertCompleteSt7Report({ ...report, cliCommands: report.cliCommands.map((entry) => ({ ...entry, success: null })) }, inventory),
+    /success and error contract evidence/,
   )
 })
 
@@ -128,7 +137,12 @@ test('ST-7 driver composes production environment, CLI matrix, governance, and c
     inventory,
     startEnvironment: async () => environment,
     runGithubScenario: async () => ({ ok: true, evidence: { temporaryBase: {} } }),
-    runCliMatrix: async () => inventory.cli.map((entry) => ({ id: entry.id, ok: true })),
+    runCliMatrix: async () => inventory.cli.map((entry) => ({
+      id: entry.id,
+      ok: true,
+      success: { exitCode: 0, requests: { server: [], daemon: [] } },
+      error: { errorClass: 'business', exitCode: 1, code: 'ObjectNotFound', requests: { server: [], daemon: [] }, sideEffectsUnchanged: true },
+    })),
     runGovernanceScenario: async () => ({ ok: true }),
     assertCleanup: async () => calls.push('assert-cleanup'),
     writeReport: false,
@@ -138,4 +152,67 @@ test('ST-7 driver composes production environment, CLI matrix, governance, and c
   assert.deepEqual(calls, ['cleanup', 'assert-cleanup'])
   assert.equal(result.report.cliCommands.length, 72)
   assert.equal(result.report.secretScan.ok, true)
+})
+
+test('transparent recorder forwards exact bytes and records a redacted contract', async () => {
+  const { createServer } = await import('node:http')
+  const upstream = createServer(async (request, response) => {
+    const chunks = []
+    for await (const chunk of request) chunks.push(Buffer.from(chunk))
+    assert.equal(Buffer.concat(chunks).toString(), JSON.stringify({ id: 'agent-a', content: 'secret' }))
+    response.writeHead(409, { 'content-type': 'application/json' })
+    response.end(JSON.stringify({ code: 'Conflict', content: 'secret response' }))
+  })
+  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve))
+  const address = upstream.address()
+  const { startForwardRecorder } = await import('./st7-acceptance/cli-matrix.mjs')
+  const recorder = await startForwardRecorder(`http://127.0.0.1:${address.port}`, 'server')
+  try {
+    const response = await fetch(`${recorder.url}/api/agent/create`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-beecodeai-session-context': 'opaque' },
+      body: JSON.stringify({ id: 'agent-a', content: 'secret' }),
+    })
+    assert.equal(response.status, 409)
+    assert.deepEqual(await response.json(), { code: 'Conflict', content: 'secret response' })
+    assert.deepEqual(recorder.records, [
+      {
+        endpoint: 'server',
+        method: 'POST',
+        path: '/api/agent/create',
+        request: { contentType: 'application/json', sessionContext: true, body: { id: 'agent-a', content: '[REDACTED]' } },
+        response: { status: 409, contentType: 'application/json', body: { code: 'Conflict', content: '[REDACTED]' } },
+      },
+    ])
+  } finally {
+    await recorder.close()
+    await new Promise((resolve, reject) => upstream.close((error) => error ? reject(error) : resolve()))
+  }
+})
+
+test('transparent recorder preserves endpoint evidence when its upstream is unreachable', async () => {
+  const { createServer } = await import('node:http')
+  const probe = createServer()
+  await new Promise((resolve) => probe.listen(0, '127.0.0.1', resolve))
+  const address = probe.address()
+  assert(address && typeof address !== 'string')
+  const unavailable = `http://127.0.0.1:${address.port}`
+  await new Promise((resolve, reject) => probe.close((error) => error ? reject(error) : resolve()))
+
+  const { startForwardRecorder } = await import('./st7-acceptance/cli-matrix.mjs')
+  const recorder = await startForwardRecorder(unavailable, 'server')
+  try {
+    await assert.rejects(fetch(`${recorder.url}/api/agent/list`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    }))
+    assert.equal(recorder.records.length, 1)
+    assert.equal(recorder.records[0].endpoint, 'server')
+    assert.equal(recorder.records[0].path, '/api/agent/list')
+    assert.equal(recorder.records[0].response, null)
+    assert.equal(recorder.records[0].forwardError?.name, 'TypeError')
+  } finally {
+    await recorder.close()
+  }
 })

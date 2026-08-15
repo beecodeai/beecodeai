@@ -667,7 +667,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
         path: '/api/task/link',
         body: {
           id: 'task-a',
-          relatedTaskId: 'task-b',
+          relatedId: 'task-b',
           authorId: 'agent-route-test',
           authorType: 'agent',
           authorTaskId: 'task-route-test',
@@ -691,11 +691,11 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     },
     {
       name: 'Task events',
-      args: ['task', 'events', '--id', 'task-a'],
+      args: ['task', 'events', '--id', 'task-a', '--after-id', '7'],
       request: {
         method: 'POST',
         path: '/api/task/getEvents',
-        body: { taskId: 'task-a' },
+        body: { taskId: 'task-a', afterEventId: 7 },
       },
     },
     {
@@ -718,7 +718,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
       request: {
         method: 'POST',
         path: '/api/session/close',
-        body: { id: 'session-a' },
+        body: { sessionId: 'session-a' },
       },
     },
     {
@@ -727,7 +727,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
       request: {
         method: 'POST',
         path: '/api/session/abandon',
-        body: { id: 'session-a' },
+        body: { sessionId: 'session-a' },
       },
     },
   ])('$name requests only Server', async ({ args, request }) => {

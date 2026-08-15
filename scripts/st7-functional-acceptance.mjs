@@ -31,6 +31,19 @@ export function assertCompleteSt7Report(report, inventory) {
   if (report.cliCommands.some((entry) => entry?.ok !== true)) {
     throw new Error('every CLI report entry must pass')
   }
+  if (
+    report.cliCommands.some(
+      (entry) =>
+        !entry?.success ||
+        !entry?.error ||
+        entry.error.exitCode === 0 ||
+        entry.error.sideEffectsUnchanged !== true ||
+        !entry.success.requests ||
+        !entry.error.requests,
+    )
+  ) {
+    throw new Error('every CLI command requires success and error contract evidence')
+  }
   for (const surface of ['cli', 'webapp', 'server', 'daemon']) {
     const actual = sorted(report.sourceInventory?.[surface] ?? [])
     const expected = sorted(inventory[surface].map((entry) => entry.id))
@@ -111,6 +124,7 @@ export async function runSt7FunctionalAcceptance(argv = process.argv.slice(2), o
     cliCommands = await runMatrix(environment, {
       githubScenario: github,
       acceptedEnvironment,
+      inventory,
     })
     governance = await runGovernance(environment, { acceptedEnvironment, githubRepo: options.githubRepo })
   } catch (error) {
@@ -183,7 +197,7 @@ if (isMain) {
   runSt7FunctionalAcceptance()
     .then(({ reportPath }) => console.log(reportPath))
     .catch((error) => {
-      console.error(error instanceof Error ? error.stack : error)
+      console.error(error)
       process.exitCode = 1
     })
 }

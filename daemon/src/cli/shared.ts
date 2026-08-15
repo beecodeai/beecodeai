@@ -153,7 +153,7 @@ async function endpointApiCall(
       body: JSON.stringify(params),
       signal,
     })
-  } catch (error) {
+  } catch {
     if (
       signal?.aborted &&
       signal.reason instanceof DOMException &&
@@ -165,7 +165,11 @@ async function endpointApiCall(
         status: 504,
       })
     }
-    throw error
+    throw new EndpointApiError({
+      code: 'EndpointUnreachable',
+      message: `Endpoint request failed: ${method}`,
+      status: 503,
+    })
   }
 
   if (!response.ok) {

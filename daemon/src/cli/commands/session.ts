@@ -166,7 +166,7 @@ export function registerSessionCommands(program: Command): void {
     .requiredOption('--id <id>', 'Session ID')
     .action(
       withErrorHandling(async (opts: { id: string }) => {
-        const result = await serverApiCall('session/close', { id: opts.id })
+        const result = await serverApiCall('session/close', { sessionId: opts.id })
         output(result, (data) => {
           formatDetail(data as Record<string, unknown>, SESSION_DETAIL_FIELDS)
         })
@@ -180,7 +180,7 @@ export function registerSessionCommands(program: Command): void {
     .requiredOption('--id <id>', 'Session ID')
     .action(
       withErrorHandling(async (opts: { id: string }) => {
-        const result = await serverApiCall('session/abandon', { id: opts.id })
+        const result = await serverApiCall('session/abandon', { sessionId: opts.id })
         output(result, (data) => {
           formatDetail(data as Record<string, unknown>, SESSION_DETAIL_FIELDS)
         })

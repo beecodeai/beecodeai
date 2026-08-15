@@ -153,14 +153,14 @@ describe('session CLI 参数映射', () => {
 
   it('session close 传 id', async () => {
     await runSessionCommand(['close', '--id', 'sess-1'])
-    expect(serverApiCall).toHaveBeenCalledWith('session/close', { id: 'sess-1' })
+    expect(serverApiCall).toHaveBeenCalledWith('session/close', { sessionId: 'sess-1' })
   })
 
   // ─── abandon ─────────────────────────────────────────────────────
 
   it('session abandon 传 id', async () => {
     await runSessionCommand(['abandon', '--id', 'sess-1'])
-    expect(serverApiCall).toHaveBeenCalledWith('session/abandon', { id: 'sess-1' })
+    expect(serverApiCall).toHaveBeenCalledWith('session/abandon', { sessionId: 'sess-1' })
   })
 
   it.each([

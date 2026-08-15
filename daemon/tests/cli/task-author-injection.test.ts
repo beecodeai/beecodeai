@@ -237,7 +237,7 @@ describe('task CLI author 注入', () => {
     await runTaskCommand(['link', '--id', 'i1', '--related-id', 'i2'])
     expect(serverApiCall).toHaveBeenCalledWith('task/link', {
       id: 'i1',
-      relatedTaskId: 'i2',
+      relatedId: 'i2',
       authorId: 'claude-dev',
       authorType: 'agent',
       authorTaskId: 'test-task-ctx',
