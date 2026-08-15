@@ -106,7 +106,8 @@ async function openAgentSheet(page) {
 async function clickAgentAction(page, label) {
   await openAgentSheet(page)
   await page.getByRole('button', { name: label }).click()
-  await page.getByRole('heading', { name: '@智能体' }).waitFor({ state: 'hidden' }).catch(() => undefined)
+  await page.keyboard.press('Escape')
+  await page.getByRole('heading', { name: '@智能体' }).waitFor({ state: 'hidden' })
 }
 
 async function humanWorkflow(env, label, expectedStage) {
