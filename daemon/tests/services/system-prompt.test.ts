@@ -115,6 +115,36 @@ describe('buildSystemPrompt', () => {
       expect(result).not.toContain('界面名称“回到讨论”')
       expect(result).not.toContain('request-revision')
     })
+
+    it('有明显疑问先讨论清楚，不在不清楚的情况下写提案', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('有明显疑问或问题时先提出来讨论清楚')
+      expect(result).toContain('不在不清楚的情况下写提案')
+      expect(result).toContain('避免走弯路')
+    })
+
+    it('Boss 认可方向后 executor 主动定稿提案，并区分三种推进信号', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('Boss 认可方案方向')
+      expect(result).toContain('不需要 Boss 再说"开始实施"才动笔')
+      expect(result).toContain('区分三种信号')
+      expect(result).toContain('方向认可** = 方向已定，executor 主动定稿提案')
+      expect(result).toContain('propose**（reviewer）= 提案完整自包含，提交 Boss 审批')
+      expect(result).toContain('approve-proposal**/"开始实施" = 获得代码实现授权')
+    })
+
+    it('.md 附件与 Draft PR 是 Executor 的明确待办，口头方案不算提案就绪', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('Executor 的明确待办，不是可选项')
+      expect(result).toContain('只在评论里口头描述方案')
+      expect(result).toContain('不算提案就绪')
+    })
+
+    it('discussing 且方向已明确时优先检查是否已有提案', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('优先检查是否已有提案')
+      expect(result).toContain('"等待审批"不是工作终点')
+    })
   })
 
   describe('验收阶段', () => {
