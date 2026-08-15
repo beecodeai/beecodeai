@@ -109,7 +109,6 @@ describe('canonical database', () => {
     expect(schema.tables).toEqual([
       '__server_migrations',
       'agentMemories',
-      'agentSelfTestLocks',
       'agents',
       'attachments',
       'collections',

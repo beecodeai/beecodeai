@@ -67,8 +67,6 @@ export async function runAgentSelfTest(
     | Record<string, unknown>
     | undefined
   if (!agent) throw new RpcError('ObjectNotFound', 'Agent not found')
-  const active = db.prepare('SELECT 1 FROM agentSelfTestLocks WHERE agentId=?').get(agentId)
-  if (active) throw new RpcError('InvalidParams', 'Agent self-test is already running')
   const computer = db
     .prepare('SELECT daemonEndpoint FROM computers WHERE id=? AND deletedAt IS NULL')
     .get(agent.computerId) as { daemonEndpoint: string | null } | undefined
@@ -77,15 +75,6 @@ export async function runAgentSelfTest(
     taskId = `selftest-task-${randomUUID()}`,
     sessionId = randomUUID(),
     at = Date.now()
-  try {
-    db.prepare('INSERT INTO agentSelfTestLocks(agentId,taskId,createdAt) VALUES(?,?,?)').run(
-      agentId,
-      taskId,
-      at,
-    )
-  } catch {
-    throw new RpcError('InvalidParams', 'Agent self-test is already running')
-  }
   db.transaction(() => {
     db.prepare(
       `INSERT OR IGNORE INTO repos(id,repoType,computerId,gitUrl,branch,localPath,description,subdirectory,allowInitScript,initSh,workdirCacheJson,credentialIds,createdAt,updatedAt) VALUES(?, 'systemTest',NULL,NULL,NULL,NULL,'System self-test',NULL,0,NULL,NULL,'[]',?,?)`,
@@ -231,7 +220,6 @@ export async function runAgentSelfTest(
       db.prepare('DELETE FROM taskEvents WHERE taskId=?').run(taskId)
       db.prepare('DELETE FROM sessions WHERE id=?').run(sessionId)
       db.prepare('DELETE FROM tasks WHERE id=?').run(taskId)
-      db.prepare('DELETE FROM agentSelfTestLocks WHERE agentId=? AND taskId=?').run(agentId, taskId)
     })()
     const daemonCleaned = true
     const hiddenRecords = db
@@ -239,10 +227,9 @@ export async function runAgentSelfTest(
         `SELECT
           (SELECT count(*) FROM taskEvents WHERE taskId=?) +
           (SELECT count(*) FROM sessions WHERE id=?) +
-          (SELECT count(*) FROM tasks WHERE id=?) +
-          (SELECT count(*) FROM agentSelfTestLocks WHERE agentId=? AND taskId=?) AS count`,
+          (SELECT count(*) FROM tasks WHERE id=?) AS count`,
       )
-      .get(taskId, sessionId, taskId, agentId, taskId) as { count: number }
+      .get(taskId, sessionId, taskId) as { count: number }
     const hiddenRecordsDeleted = hiddenRecords.count === 0
     if (!hiddenRecordsDeleted)
       throw new RpcError('OutcomeUnknown', 'Agent self-test hidden record cleanup is unknown')
@@ -271,17 +258,13 @@ export async function runAgentSelfTest(
         cleanupConfirmed = true
       }
     } catch {
-      // Preserve the hidden records and lock: a dropped cleanup response is OutcomeUnknown.
+      // Preserve the hidden records: a dropped cleanup response is OutcomeUnknown.
     }
     if (cleanupConfirmed)
       db.transaction(() => {
         db.prepare('DELETE FROM taskEvents WHERE taskId=?').run(taskId)
         db.prepare('DELETE FROM sessions WHERE id=?').run(sessionId)
         db.prepare('DELETE FROM tasks WHERE id=?').run(taskId)
-        db.prepare('DELETE FROM agentSelfTestLocks WHERE agentId=? AND taskId=?').run(
-          agentId,
-          taskId,
-        )
       })()
     if (error instanceof RpcError) throw error
     if (error instanceof DaemonClientError)

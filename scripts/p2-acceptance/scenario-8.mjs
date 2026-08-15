@@ -139,26 +139,28 @@ function hiddenSelfTest(env, agentId) {
   const db = openDb(env)
   try {
     return db.prepare(
-      `SELECT l.taskId,s.id AS sessionId
-       FROM agentSelfTestLocks l
-       JOIN sessions s ON s.taskId=l.taskId AND s.agentId=l.agentId
-       WHERE l.agentId=?`,
+      `SELECT t.id AS taskId,s.id AS sessionId
+       FROM tasks t
+       JOIN repos r ON r.id=t.repoId AND r.repoType='systemTest'
+       JOIN sessions s ON s.taskId=t.id AND s.agentId=t.executorAgentId
+       WHERE t.executorAgentId=? AND t.status='open' AND s.desiredState='active'
+       ORDER BY t.createdAt DESC,t.num DESC
+       LIMIT 1`,
     ).get(agentId)
   } finally {
     db.close()
   }
 }
 
-function hiddenRecordCount(env, taskId, sessionId, agentId) {
+function hiddenRecordCount(env, taskId, sessionId) {
   const db = openDb(env)
   try {
     return db.prepare(
       `SELECT
         (SELECT count(*) FROM taskEvents WHERE taskId=?) +
         (SELECT count(*) FROM sessions WHERE id=?) +
-        (SELECT count(*) FROM tasks WHERE id=?) +
-        (SELECT count(*) FROM agentSelfTestLocks WHERE agentId=?) AS count`,
-    ).get(taskId, sessionId, taskId, agentId).count
+        (SELECT count(*) FROM tasks WHERE id=?) AS count`,
+    ).get(taskId, sessionId, taskId).count
   } finally {
     db.close()
   }
@@ -276,7 +278,7 @@ export async function scenario8(env, secrets) {
     await page.getByRole('button', { name: '自检', exact: true }).waitFor({ state: 'visible' })
     assert.equal(await page.getByRole('button', { name: '自检', exact: true }).isEnabled(), true)
     assert.equal(await page.getByText('自检结果', { exact: true }).count(), 0)
-    assert.equal(hiddenRecordCount(env, hidden.taskId, hidden.sessionId, failureAgentId), 0)
+    assert.equal(hiddenRecordCount(env, hidden.taskId, hidden.sessionId), 0)
     const daemonAfterCleanup = await daemonSessionStatus(env, hidden.sessionId)
     assert.deepEqual(daemonAfterCleanup.sessions, [
       { sessionId: hidden.sessionId, runtimePresent: false, lastStatus: 'not_running' },
