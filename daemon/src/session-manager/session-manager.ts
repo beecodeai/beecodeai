@@ -1,10 +1,8 @@
 import { existsSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
 
 import { RpcError } from '../errors'
 import type { RuntimeContextUsageResult } from '../runtime/interface'
-import { assertNoSymlink } from '../services/safe-cleanup'
-import { taskSessionsDir, tasksRoot, taskWorkdirsDir } from '../services/task-paths'
+import { cleanupTaskStorage } from '../services/task-cleanup'
 import type { SequencedEvent, SessionStreamBuffer } from '../session/buffer'
 import type { SessionMessageEvent } from '../session/message-event'
 import { sequencedEventToSessionMessageEvent } from '../session/message-event'
@@ -274,11 +272,7 @@ export class SessionManager {
       )
     )
       throw new RpcError('SessionUnavailable', `Task ${taskId} still has an active Session`)
-    const targets = [taskWorkdirsDir(taskId), taskSessionsDir(taskId)]
-    for (const target of targets) await assertNoSymlink(tasksRoot(), target)
-    const existed = targets.some((target) => existsSync(target))
-    for (const target of targets) await rm(target, { recursive: true, force: true })
-    return { status: existed ? 'cleaned' : 'already-cleaned' }
+    return cleanupTaskStorage(taskId)
   }
 
   async messages(params: {
