@@ -695,5 +695,17 @@ describe('runV5Import', () => {
     expect(target.prepare('SELECT * FROM tasks ORDER BY id').all()).toEqual(before.tasks)
     expect(target.prepare('SELECT * FROM taskEvents ORDER BY id').all()).toEqual(before.events)
     expect(target.prepare('SELECT * FROM sessions ORDER BY id').all()).toEqual(before.sessions)
+
+    // 导入使用显式大 id；导入后业务自增必须从 max 之上继续，不与导入行冲突
+    const maxImportedId = (
+      target.prepare('SELECT MAX(id) AS m FROM tasks').get() as { m: number }
+    ).m
+    target
+      .prepare(
+        "INSERT INTO tasks(repoId,title,description,status,agentIds,pausedAgentIds,relatedIds,createdAt,updatedAt,isRecurring,recurringAgentIds,workflowStage,privilegedMode,credentialIds,referencedRepoIds,autoFollowUpEnabled) VALUES (2,'new after import','','open','[]','[]','[]',1,1,0,'[]','discussing',0,'[]','[]',0)",
+      )
+      .run()
+    const freshId = (target.prepare('SELECT MAX(id) AS m FROM tasks').get() as { m: number }).m
+    expect(freshId).toBeGreaterThan(maxImportedId)
   })
 })
