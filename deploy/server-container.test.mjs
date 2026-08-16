@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict'
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { spawnSync } from 'node:child_process'
+import test from 'node:test'
+
+const script = resolve('deploy/server-container.sh')
+
+test('recreates one constrained bridge container from a local Build ID image', () => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-deploy-test-'))
+  const log = join(root, 'docker.log')
+  const docker = join(root, 'docker')
+  const envFile = join(root, 'server.env')
+  writeFileSync(envFile, 'BEECODEAI_SERVER_DB_PATH=/var/lib/beecodeai-server/server.db\n')
+  writeFileSync(
+    docker,
+    `#!/bin/sh\nprintf '%s\\n' "$*" >> "$DOCKER_TEST_LOG"\ncase "$1 $2" in\n  "image inspect"|"container inspect") exit 0 ;;\n  "inspect --format") printf 'healthy\\n'; exit 0 ;;\n  "run -d") printf 'container-id\\n'; exit 0 ;;\n  *) exit 0 ;;\nesac\n`,
+  )
+  chmodSync(docker, 0o755)
+  const buildId = '20260816190500-0123456789ab'
+  const result = spawnSync(script, [], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      PATH: `${root}:${process.env.PATH}`,
+      DOCKER_TEST_LOG: log,
+      BUILD_ID: buildId,
+      TAILSCALE_IP: '100.64.1.2',
+      SERVER_PUBLIC_URL: 'http://100.64.1.2:9630',
+      SERVER_ENV_FILE: envFile,
+      CPU_LIMIT: '1.5',
+      MEMORY_LIMIT: '2g',
+      LOG_MAX_SIZE: '20m',
+      LOG_MAX_FILE: '4',
+    },
+  })
+  assert.equal(result.status, 0, result.stderr)
+  const calls = readFileSync(log, 'utf8')
+  assert.match(calls, new RegExp(`image inspect beecodeai-server:${buildId}`))
+  assert.match(calls, /stop --time 20 beecodeai-server/)
+  assert.match(calls, /rm beecodeai-server/)
+  assert.match(calls, /run -d --name beecodeai-server/)
+  assert.match(calls, /--restart unless-stopped/)
+  assert.match(calls, /--cpus 1.5/)
+  assert.match(calls, /--memory 2g/)
+  assert.match(calls, /--log-driver json-file/)
+  assert.match(calls, /--log-opt max-size=20m/)
+  assert.match(calls, /--log-opt max-file=4/)
+  assert.match(calls, /--publish 100.64.1.2:9630:9630/)
+  assert.match(calls, /--volume beecodeai-server-data:\/var\/lib\/beecodeai-server/)
+  assert.match(calls, new RegExp(`beecodeai-server:${buildId}`))
+  assert.doesNotMatch(calls, /--network host/)
+})
+
+test('rejects a non-canonical Build ID before invoking Docker', () => {
+  const result = spawnSync(script, [], {
+    encoding: 'utf8',
+    env: { ...process.env, BUILD_ID: 'latest' },
+  })
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /BUILD_ID/)
+})

@@ -1,0 +1,71 @@
+# Server 单容器部署
+
+Server 镜像只在部署主机本地构建和使用，不依赖镜像仓库。镜像名固定为 `beecodeai-server:<Build ID>`；Build ID 使用 A1 的完整 `YYYYMMDDHHMMSS-12位commit`，不使用 `latest`。
+
+## 构建
+
+从仓库根目录执行，并传入本次发布已经确定的 A1 Build ID：
+
+```bash
+BUILD_ID=20260816123045-6d71ed2d1234
+docker build \
+  --build-arg BEECODEAI_BUILD_ID="$BUILD_ID" \
+  -f server/Dockerfile \
+  -t "beecodeai-server:$BUILD_ID" \
+  .
+```
+
+Docker 会分别在干净 stage 中对 `server/package-lock.json` 和 `webapp/package-lock.json` 执行 `npm ci`。最终镜像包含 Server production dependencies、Server dist、migration 和 Web dist；Server 与 Web 都注入同一个 Build ID。
+
+## 部署
+
+准备只含 Server 运行配置的 env 文件。SQLite 和附件路径由部署脚本固定到持久卷内，`BEECODEAI_SERVER_PUBLIC_URL` 由命令显式传入：
+
+```bash
+BUILD_ID=20260816123045-6d71ed2d1234 \
+TAILSCALE_IP=100.x.y.z \
+SERVER_PUBLIC_URL=http://100.x.y.z:9630 \
+SERVER_ENV_FILE=/secure/beecodeai-server.env \
+CPU_LIMIT=1 \
+MEMORY_LIMIT=1g \
+LOG_MAX_SIZE=10m \
+LOG_MAX_FILE=3 \
+./deploy/server-container.sh
+```
+
+脚本使用默认 bridge 网络，将 `TAILSCALE_IP:9630` 发布到容器 9630；固定 `unless-stopped`、CPU/memory 限制、named volume 和 `json-file` 日志轮转。它不会使用 host network、Compose、push/pull，也不管理 Daemon、APK 或数据库服务。
+
+可选参数：`CONTAINER_NAME`、`DATA_VOLUME`、`HOST_PORT`、`HEALTH_TIMEOUT_SECONDS`、`STOP_TIMEOUT_SECONDS`。默认容器名和 volume 分别是 `beecodeai-server`、`beecodeai-server-data`。
+
+## 升级与回滚
+
+先在本机保留旧镜像并构建新 Build ID，然后用同一命令传新 Build ID。脚本有界停止并重建同名容器，等待镜像 healthcheck 通过；持久 volume 不删除。
+
+若新版本失败，传旧 Build ID 再执行同一命令：
+
+```bash
+BUILD_ID=<旧Build ID> \
+TAILSCALE_IP=100.x.y.z \
+SERVER_PUBLIC_URL=http://100.x.y.z:9630 \
+SERVER_ENV_FILE=/secure/beecodeai-server.env \
+./deploy/server-container.sh
+```
+
+回滚只替换容器，不覆盖 SQLite 或附件。当前单实例 SQLite 合同接受这段短暂停机；脚本不做双容器切流或数据库降级。
+
+## 网络与核验
+
+浏览器、APP 和 Daemon 通过宿主 Tailscale IP 与发布端口访问 Server。Server 访问 Daemon 时使用 Daemon 的 Tailscale 地址；容器内 `localhost` 不是宿主地址。同机部署前必须从容器内实测该 Tailscale 地址可达。
+
+```bash
+docker inspect beecodeai-server
+docker exec beecodeai-server node -e \
+  "fetch('http://100.x.y.z:<daemon-port>/api/daemon/status').then(r=>{if(!r.ok)process.exit(1)})"
+```
+
+镜像 healthcheck 使用 Node 真实 POST `/api/server/health`，校验 `ready=true`、Server identity、A1 Build ID 格式以及 Build ID 与镜像一致。浏览器同源验收：
+
+```bash
+BEECODEAI_SERVER_CONTAINER_URL=http://100.x.y.z:9630 \
+npm --prefix webapp run test:e2e:server-container
+```

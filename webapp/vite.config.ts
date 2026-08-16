@@ -4,12 +4,6 @@ import tailwindcss from '@tailwindcss/vite'
 import react, { reactCompilerPreset } from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
-export function resolveWebBase(value = process.env.BEECODEAI_WEB_BASE) {
-  if (value === undefined) return './'
-  if (value === '/') return value
-  throw new Error('BEECODEAI_WEB_BASE must be / when provided')
-}
-
 export default defineConfig({
   plugins: [
     babel({
@@ -23,8 +17,7 @@ export default defineConfig({
       ? JSON.stringify(process.env.BEECODEAI_BUILD_ID)
       : 'undefined',
   },
-  // Capacitor: 用相对路径，WebView 用 capacitor:// 协议加载
-  base: resolveWebBase(),
+  base: '/',
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),

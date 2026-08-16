@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { resolveWebBase } from '../../vite.config'
+import config from '../../vite.config'
 
-describe('Webapp build base', () => {
-  it('preserves the Capacitor default and accepts an explicit Web deployment root', () => {
-    expect(resolveWebBase(undefined)).toBe('./')
-    expect(resolveWebBase('/')).toBe('/')
-    expect(() => resolveWebBase('/nested/')).toThrow(/must be \//)
+describe('Vite Web base', () => {
+  it('uses the same root-relative asset base for Web and Capacitor builds', () => {
+    expect(config.base).toBe('/')
   })
 })

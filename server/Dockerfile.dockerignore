@@ -1,0 +1,14 @@
+**/node_modules
+**/dist
+**/data
+**/coverage
+**/.git
+**/.env
+**/*.db
+**/*.db-*
+daemon
+webapp/android
+webapp/tests
+webapp/scripts/playwright-android
+webapp/scripts/qa-tests
+server/tests

@@ -1,4 +1,5 @@
 import { STORAGE_KEYS } from '@/constants/config'
+import { isCapacitor } from '@/utils/platform'
 
 let cachedServerUrl: string | null = null
 
@@ -24,7 +25,7 @@ export function normalizeServerUrl(input: string): string {
 export function getServerUrl(): string | null {
   if (cachedServerUrl) return cachedServerUrl
   const stored = localStorage.getItem(STORAGE_KEYS.SERVER_URL)
-  if (!stored) return null
+  if (!stored) return import.meta.env.PROD && !isCapacitor() ? window.location.origin : null
   try {
     cachedServerUrl = normalizeServerUrl(stored)
     return cachedServerUrl

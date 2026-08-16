@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { STORAGE_KEYS } from '@/constants/config'
 import {
   clearServerUrl,
@@ -8,7 +8,15 @@ import {
 } from '@/services/server-url'
 
 describe('Server URL identity', () => {
-  beforeEach(() => localStorage.clear())
+  beforeEach(() => {
+    clearServerUrl()
+    localStorage.clear()
+    vi.unstubAllEnvs()
+  })
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    delete (window as { Capacitor?: unknown }).Capacitor
+  })
 
   it.each([
     ['http://localhost:9630/', 'http://localhost:9630'],
@@ -27,6 +35,20 @@ describe('Server URL identity', () => {
     'https://server.example.com/#fragment',
   ])('rejects invalid server URL %s', (input) => {
     expect(() => normalizeServerUrl(input)).toThrow('Server 地址')
+  })
+
+  it('defaults an unconfigured production Web browser to its own origin', () => {
+    vi.stubEnv('PROD', true)
+    expect(getServerUrl()).toBe(window.location.origin)
+  })
+
+  it('keeps an unconfigured production Capacitor APP on Setup', () => {
+    vi.stubEnv('PROD', true)
+    ;(window as { Capacitor?: { isNativePlatform: () => boolean } }).Capacitor = {
+      isNativePlatform: () => true,
+    }
+
+    expect(getServerUrl()).toBeNull()
   })
 
   it('persists only SERVER_URL and never reads legacy DAEMON_URL', () => {

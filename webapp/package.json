@@ -27,7 +27,8 @@
     "test:acceptance:local:concurrent": "node --test tests/e2e/system/local-environment.concurrent.test.mjs",
     "acceptance:webapp-e2e": "node tests/e2e/run-real-environment-e2e.mjs",
     "format:check": "biome format .",
-    "check": "npm run format:check && npm run lint && npm run typecheck && npm run check:server-only && npm run check:zustand && npm test"
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm run check:server-only && npm run check:zustand && npm test",
+    "test:e2e:server-container": "node tests/e2e/run-server-container-e2e.mjs"
   },
   "dependencies": {
     "@capacitor-community/bluetooth-le": "^8.2.0",

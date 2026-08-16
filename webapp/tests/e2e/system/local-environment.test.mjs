@@ -317,9 +317,9 @@ test('cleanupEnvironment terminates owned children and removes only default data
   assert.equal((await stat(keptRoot)).isDirectory(), true)
 })
 
-test('buildProducts uses root web base only for the acceptance webapp build', async () => {
+test('buildProducts does not inject a Web-only asset base', async () => {
   const { buildProductEnvironment } = await import('./local-environment.mjs')
   assert.equal(buildProductEnvironment('server').BEECODEAI_WEB_BASE, undefined)
   assert.equal(buildProductEnvironment('daemon').BEECODEAI_WEB_BASE, undefined)
-  assert.equal(buildProductEnvironment('webapp').BEECODEAI_WEB_BASE, '/')
+  assert.equal(buildProductEnvironment('webapp').BEECODEAI_WEB_BASE, undefined)
 })
