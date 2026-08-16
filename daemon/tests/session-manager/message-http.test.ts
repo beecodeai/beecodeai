@@ -33,7 +33,6 @@ async function start(
   const app = buildApp({
     registry,
     router: createRouter({ sessionManager: manager }),
-    pkg: { dependencies: {} },
   })
   const transport = new DaemonTransport({ host: '127.0.0.1', port: 0, app, registry })
   transports.push(transport)
@@ -137,7 +136,6 @@ async function startProductionComposition(serverResponse: () => Response) {
   const app = buildApp({
     registry,
     router: createRouter({ sessionManager: manager }),
-    pkg: { dependencies: {} },
   })
   const transport = new DaemonTransport({ host: '127.0.0.1', port: 0, app, registry })
   transports.push(transport)
@@ -339,7 +337,10 @@ it('returns JSON OutcomeUnknown after the explicit busy deadline and reads after
   )
   writer.close()
   const locker = new Database(storePath)
-  locker.exec('PRAGMA journal_mode=DELETE; BEGIN EXCLUSIVE')
+  locker.exec('PRAGMA journal_mode=DELETE')
+  locker.exec(
+    'PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; UPDATE messages SET content = content',
+  )
   const port = await start(async () => storePath, 25)
   const started = Date.now()
   const locked = await post(port, { sessionId: 335153 })

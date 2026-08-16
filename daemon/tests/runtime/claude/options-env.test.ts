@@ -2,10 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 
-import {
-  buildAgentSdkOptions,
-  CLAUDE_API_KEY_HELPER_ENV,
-} from '../../../src/runtime/claude/options'
+import { buildAgentSdkOptions } from '../../../src/runtime/claude/options'
 
 const MINIMAL_BASE_ENV = { PATH: '/usr/bin', HOME: '/tmp/claude-options-test' }
 
@@ -71,10 +68,8 @@ describe('buildAgentSdkOptions provider env routing', () => {
     const settings = opts.settings as Record<string, unknown>
     const env = settings.env as Record<string, string>
     expect(env.ANTHROPIC_BASE_URL).toBe('https://api.example.com')
-    expect(env.ANTHROPIC_AUTH_TOKEN).toBe('')
-    expect(env.ANTHROPIC_API_KEY).toBe('')
-    expect(opts.env![CLAUDE_API_KEY_HELPER_ENV]).toBe('sk-test-token')
-    expect(settings.apiKeyHelper).toMatch(/claude-api-key-helper\.mjs'$/)
+    expect(env.ANTHROPIC_AUTH_TOKEN).toBe('sk-test-token')
+    expect(settings).not.toHaveProperty('apiKeyHelper')
     expect(env.ANTHROPIC_MODEL).toBe('glm-5')
     for (const key of Object.keys(env)) {
       if (

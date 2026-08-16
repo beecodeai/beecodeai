@@ -1,6 +1,7 @@
-import { createServer, type Server } from 'node:http'
+import { randomUUID } from 'node:crypto'
 import type { Hono } from 'hono'
-import { toNodeHandler } from '../http-bridge'
+import { MAX_BODY_BYTES } from '../http-bridge'
+import { emitRequestFact } from '../request-fact'
 import type { SessionRegistry } from '../session/registry'
 
 const KEEPALIVE_INTERVAL_MS = 60_000
@@ -14,36 +15,39 @@ export interface DaemonTransportConfig {
 
 export class DaemonTransport {
   private readonly config: DaemonTransportConfig
-  private readonly httpServer: Server
+  private httpServer: Bun.Server<unknown> | null = null
   private keepaliveTimer: ReturnType<typeof setInterval> | null = null
   private startPromise: Promise<{ port: number }> | null = null
   private stopPromise: Promise<void> | null = null
-  private listening = false
 
   constructor(config: DaemonTransportConfig) {
     this.config = config
-    this.httpServer = createServer(toNodeHandler(config.app))
   }
 
   start(): Promise<{ port: number }> {
     if (!this.startPromise) {
-      this.startPromise = new Promise((resolve, reject) => {
-        const onError = (error: Error) => {
-          this.httpServer.off('error', onError)
-          reject(error)
-        }
-        this.httpServer.once('error', onError)
-        this.httpServer.listen(this.config.port, this.config.host, () => {
-          this.httpServer.off('error', onError)
-          const address = this.httpServer.address()
-          if (!address || typeof address === 'string') {
-            reject(new Error('daemon HTTP server did not expose a TCP address'))
-            return
-          }
-          this.listening = true
-          console.log(`Daemon listening on http://${this.config.host}:${address.port}`)
-          resolve({ port: address.port })
+      this.startPromise = Promise.resolve().then(() => {
+        this.httpServer = Bun.serve({
+          hostname: this.config.host,
+          port: this.config.port,
+          maxRequestBodySize: MAX_BODY_BYTES,
+          fetch: async (request) => {
+            const response = await this.config.app.fetch(request)
+            emitRequestFact({
+              endpointRole: 'daemon',
+              requestId: request.headers.get('X-Request-Id')?.trim() || randomUUID(),
+              method: request.method,
+              path: new URL(request.url).pathname,
+              status: response.status,
+              at: Date.now(),
+            })
+            return response
+          },
         })
+        const port = this.httpServer.port
+        if (port === undefined) throw new Error('daemon HTTP server did not expose a TCP port')
+        console.log(`Daemon listening on http://${this.config.host}:${port}`)
+        return { port }
       })
     }
     return this.startPromise
@@ -69,13 +73,8 @@ export class DaemonTransport {
 
   private async performStop(): Promise<void> {
     this.stopKeepalive()
-    if (!this.listening) return
-    await new Promise<void>((resolve, reject) => {
-      this.httpServer.close((error) => {
-        if (error) reject(error)
-        else resolve()
-      })
-    })
-    this.listening = false
+    if (!this.httpServer) return
+    await this.httpServer.stop(true)
+    this.httpServer = null
   }
 }

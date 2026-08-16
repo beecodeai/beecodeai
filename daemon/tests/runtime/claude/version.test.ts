@@ -1,17 +1,19 @@
-import { readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
-import { dirname, join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { execFile } from 'node:child_process'
+import { describe, expect, it, vi } from 'vitest'
+
+vi.mock('node:child_process', () => ({ execFile: vi.fn() }))
+vi.mock('../../../src/runtime/claude/path.js', () => ({
+  findClaudeCodePath: vi.fn().mockResolvedValue('/usr/bin/claude'),
+}))
+
 import { getClaudeVersion } from '../../../src/runtime/claude/version'
 
 describe('getClaudeVersion', () => {
-  it('reads the bundled CLI version without spawning Claude or loading the SDK', async () => {
-    const sdkRequire = createRequire(import.meta.url)
-    const sdkDir = dirname(sdkRequire.resolve('@anthropic-ai/claude-agent-sdk'))
-    const manifest = JSON.parse(readFileSync(join(sdkDir, 'manifest.json'), 'utf8')) as {
-      version: string
-    }
+  it('reports the external Claude Code product version', async () => {
+    vi.mocked(execFile).mockImplementation((_command, _args, callback: any) => {
+      callback(null, { stdout: '2.1.0 (Claude Code)\n', stderr: '' })
+    })
 
-    await expect(getClaudeVersion()).resolves.toBe(manifest.version)
+    await expect(getClaudeVersion()).resolves.toBe('2.1.0 (Claude Code)')
   })
 })

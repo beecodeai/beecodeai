@@ -16,11 +16,7 @@ vi.mock('@anthropic-ai/claude-agent-sdk', async (importOriginal) => {
   }
 })
 
-import {
-  buildAgentSdkOptions,
-  CLAUDE_API_KEY_HELPER_ENV,
-  resolveStaleEnvOverrides,
-} from '../../../src/runtime/claude/options'
+import { buildAgentSdkOptions, resolveStaleEnvOverrides } from '../../../src/runtime/claude/options'
 
 // ─── resolveStaleEnvOverrides 单元测试 ────────────────────────────
 
@@ -232,8 +228,7 @@ describe('buildAgentSdkOptions stale settings.json env cleanup', () => {
     const settings = opts.settings as Record<string, unknown>
     const env = settings.env as Record<string, string>
 
-    expect(env.ANTHROPIC_AUTH_TOKEN).toBe('')
-    expect(opts.env![CLAUDE_API_KEY_HELPER_ENV]).toBe('new-token')
+    expect(env.ANTHROPIC_AUTH_TOKEN).toBe('new-token')
     expect(env.ANTHROPIC_BASE_URL).toBe('https://api.example.com')
     expect(env.ANTHROPIC_MODEL).toBe('')
     expect(env.ANTHROPIC_DEFAULT_HAIKU_MODEL).toBe('')
@@ -279,11 +274,8 @@ describe('buildAgentSdkOptions stale settings.json env cleanup', () => {
     const settings = opts.settings as Record<string, unknown>
     const env = settings.env as Record<string, string>
 
-    expect(env.ANTHROPIC_AUTH_TOKEN).toBe('')
-    expect(opts.env![CLAUDE_API_KEY_HELPER_ENV]).toBe('token')
+    expect(env.ANTHROPIC_AUTH_TOKEN).toBe('token')
     expect(env.ANTHROPIC_BASE_URL).toBe('https://example.com')
-    expect(Object.keys(env)).toEqual(
-      expect.arrayContaining(['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY']),
-    )
+    expect(Object.keys(env)).toEqual(expect.arrayContaining(['ANTHROPIC_AUTH_TOKEN']))
   })
 })

@@ -115,7 +115,6 @@ export class DaemonLifecycle {
   }
 }
 
-import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { buildApp } from './app-builder'
 import { buildId } from './build-id'
@@ -130,9 +129,6 @@ import { SessionCredentialWriter } from './session-manager/credential-writer'
 import { createSessionComposition } from './session-manager/session-composition'
 import type { SessionManager } from './session-manager/session-manager'
 import { DaemonTransport as Transport } from './transport/daemon-transport'
-
-const require = createRequire(import.meta.url)
-const pkg = require('../package.json') as { dependencies: Record<string, string> }
 
 export interface DaemonConfig {
   port: number
@@ -217,7 +213,6 @@ export class Daemon {
           resolveWorkdir: (sessionId) => sessionManager.workdir(sessionId),
         }),
       }),
-      pkg,
       buildId,
       getResourceMonitorHealth: () => runtimeHost.getResourceMonitorHealth(),
       getComputerControlStatus: () => computerControl.snapshot(),

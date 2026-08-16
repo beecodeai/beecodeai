@@ -523,6 +523,24 @@ describe('SessionMessageWriter and SessionMessageReader', () => {
     expect(msgs[0].contentType).toBe('sdk_message')
   })
 
+  it('close releases SQLite statements so the file can take an exclusive lock', () => {
+    store.maxSeq()
+    store.close()
+
+    const locker = new Database(dbPath)
+    try {
+      expect(() => locker.exec('PRAGMA journal_mode=DELETE')).not.toThrow()
+      expect(() =>
+        locker.exec(
+          'PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; UPDATE messages SET content = content',
+        ),
+      ).not.toThrow()
+      locker.exec('ROLLBACK')
+    } finally {
+      locker.close()
+    }
+  })
+
   it('close + reopen preserves data through a fresh writer and reader', () => {
     store.append(
       {

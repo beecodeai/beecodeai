@@ -215,6 +215,11 @@ class SessionSqliteStore {
   // ─── 生命周期 ─────────────────────────────────────────────────────
 
   close(): void {
+    this.insertStmt.finalize()
+    this.listNormalizedAfterStmt.finalize()
+    this.listNormalizedPageStmt.finalize()
+    this.listAfterStmt.finalize()
+    this.maxSeqStmt.finalize()
     this.db.close()
   }
 }
@@ -380,40 +385,49 @@ function readLinuxProcessIdentity(pid: number): { state: string; starttime: numb
 export class SessionMessageReader {
   private readonly db: Database
   private readonly sessionId: number
+  private readonly listNormalizedAfterStmt: Statement<unknown, SQLQueryBindings[]>
+  private readonly listAfterStmt: Statement<unknown, SQLQueryBindings[]>
+  private readonly listNormalizedPageStmt: Statement<unknown, SQLQueryBindings[]>
+  private readonly listNormalizedRangeStmt: Statement<unknown, SQLQueryBindings[]>
+  private readonly maxSeqStmt: Statement<unknown, SQLQueryBindings[]>
 
   constructor(sessionId: number, dbPath: string, busyTimeoutMs = 250) {
     this.sessionId = sessionId
     this.db = new Database(dbPath, { readonly: true, strict: true })
     this.db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs}`)
+    this.listNormalizedAfterStmt = this.db.prepare(/* sql */ `
+      SELECT seq, createdAt, runtimeType, kind, contentType, refSeq, content
+      FROM messages WHERE kind = 'normalized' AND seq > ? ORDER BY seq ASC
+    `)
+    this.listAfterStmt = this.db.prepare(/* sql */ `
+      SELECT seq, createdAt, runtimeType, kind, contentType, refSeq, content
+      FROM messages WHERE seq > ? AND seq <= ? ORDER BY seq ASC
+    `)
+    this.listNormalizedPageStmt = this.db.prepare(/* sql */ `
+      SELECT seq, createdAt, runtimeType, kind, contentType, refSeq, content
+      FROM messages WHERE kind = 'normalized' AND seq < ? ORDER BY seq DESC LIMIT ?
+    `)
+    this.listNormalizedRangeStmt = this.db.prepare(/* sql */ `
+      SELECT seq, createdAt, runtimeType, kind, contentType, refSeq, content
+      FROM messages
+      WHERE kind = 'normalized' AND seq > ? AND (? IS NULL OR seq < ?)
+      ORDER BY seq ASC LIMIT ?
+    `)
+    this.maxSeqStmt = this.db.prepare('SELECT COALESCE(MAX(seq), 0) AS max_seq FROM messages')
   }
 
   listNormalizedAfter(afterSeq: number): NormalizedSessionMessage[] {
-    const rows = this.db
-      .prepare(/* sql */ `
-        SELECT seq, createdAt, runtimeType, kind, contentType, refSeq, content
-        FROM messages WHERE kind = 'normalized' AND seq > ? ORDER BY seq ASC
-      `)
-      .all(afterSeq) as MessageRow[]
+    const rows = this.listNormalizedAfterStmt.all(afterSeq) as MessageRow[]
     return rows.map((row) => rowToSessionMessage(row, this.sessionId) as NormalizedSessionMessage)
   }
 
   listAfter(afterSeq: number, throughSeq: number): SessionMessage[] {
-    const rows = this.db
-      .prepare(/* sql */ `
-        SELECT seq, createdAt, runtimeType, kind, contentType, refSeq, content
-        FROM messages WHERE seq > ? AND seq <= ? ORDER BY seq ASC
-      `)
-      .all(afterSeq, throughSeq) as MessageRow[]
+    const rows = this.listAfterStmt.all(afterSeq, throughSeq) as MessageRow[]
     return rows.map((row) => rowToSessionMessage(row, this.sessionId))
   }
 
   listNormalizedPage(params: ListNormalizedPageParams): ListNormalizedPageResult {
-    const rows = this.db
-      .prepare(/* sql */ `
-        SELECT seq, createdAt, runtimeType, kind, contentType, refSeq, content
-        FROM messages WHERE kind = 'normalized' AND seq < ? ORDER BY seq DESC LIMIT ?
-      `)
-      .all(params.beforeSeq, params.limit + 1) as MessageRow[]
+    const rows = this.listNormalizedPageStmt.all(params.beforeSeq, params.limit + 1) as MessageRow[]
     const hasMore = rows.length > params.limit
     if (hasMore) rows.pop()
     rows.reverse()
@@ -426,19 +440,12 @@ export class SessionMessageReader {
   }
 
   listNormalizedRange(params: ListNormalizedRangeParams): ListNormalizedRangeResult {
-    const rows = this.db
-      .prepare(/* sql */ `
-        SELECT seq, createdAt, runtimeType, kind, contentType, refSeq, content
-        FROM messages
-        WHERE kind = 'normalized' AND seq > ? AND (? IS NULL OR seq < ?)
-        ORDER BY seq ASC LIMIT ?
-      `)
-      .all(
-        params.afterSeq,
-        params.beforeSeq ?? null,
-        params.beforeSeq ?? null,
-        params.limit + 1,
-      ) as MessageRow[]
+    const rows = this.listNormalizedRangeStmt.all(
+      params.afterSeq,
+      params.beforeSeq ?? null,
+      params.beforeSeq ?? null,
+      params.limit + 1,
+    ) as MessageRow[]
     const hasMore = rows.length > params.limit
     if (hasMore) rows.pop()
     return {
@@ -450,14 +457,15 @@ export class SessionMessageReader {
   }
 
   maxSeq(): number {
-    return (
-      this.db.prepare('SELECT COALESCE(MAX(seq), 0) AS max_seq FROM messages').get() as {
-        max_seq: number
-      }
-    ).max_seq
+    return (this.maxSeqStmt.get() as { max_seq: number }).max_seq
   }
 
   close(): void {
+    this.listNormalizedAfterStmt.finalize()
+    this.listAfterStmt.finalize()
+    this.listNormalizedPageStmt.finalize()
+    this.listNormalizedRangeStmt.finalize()
+    this.maxSeqStmt.finalize()
     this.db.close()
   }
 }

@@ -1,35 +1,24 @@
 import { fileURLToPath } from 'node:url'
-import { defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from 'vitest/config'
+import { nodeCompatTestFiles } from './vitest.test-files.ts'
 
-const bunSqliteShim = fileURLToPath(new URL('./tests/support/bun-sqlite-node.ts', import.meta.url))
-const sqliteAliases = {
-  'bun:sqlite': bunSqliteShim,
-  'drizzle-orm/bun-sqlite': 'drizzle-orm/better-sqlite3',
-}
+const zodCompat = fileURLToPath(new URL('./tests/support/zod-bun-vitest.ts', import.meta.url))
 
 export default defineConfig({
   plugins: [
     {
-      name: 'bun-sqlite-node-test-shim',
+      name: 'zod-bun-vitest-compat',
       enforce: 'pre',
       resolveId(id) {
-        return id === 'bun:sqlite' ? bunSqliteShim : null
+        return id === 'zod' ? zodCompat : null
       },
     },
   ],
-  resolve: { alias: sqliteAliases },
   test: {
-    alias: sqliteAliases,
+    name: 'unit',
+    include: ['tests/**/*.test.ts'],
+    exclude: [...configDefaults.exclude, ...nodeCompatTestFiles],
     globalSetup: ['tests/global-setup.ts'],
-    projects: [
-      {
-        test: {
-          alias: sqliteAliases,
-          name: 'unit',
-          include: ['tests/**/*.test.ts'],
-          setupFiles: ['tests/setup.ts'],
-        },
-      },
-    ],
+    setupFiles: ['tests/setup.ts'],
   },
 })

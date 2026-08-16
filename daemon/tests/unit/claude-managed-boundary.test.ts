@@ -35,16 +35,20 @@ describe('Claude managed Worker production boundary', () => {
     expect(daemonSources).not.toContain("from './runtime/claude/ClaudeRuntime'")
   })
 
-  it('reads managed bundled CLI metadata without spawning Claude CLI', () => {
+  it('reports the external Claude Code product and never resolves the package CLI', () => {
     const version = readFileSync(
       new URL('../../src/runtime/claude/version.ts', import.meta.url),
       'utf8',
     )
+    const options = readFileSync(
+      new URL('../../src/runtime/claude/options.ts', import.meta.url),
+      'utf8',
+    )
 
-    expect(version).toContain("sdkRequire.resolve('@anthropic-ai/claude-agent-sdk')")
-    expect(version).toContain("'manifest.json'")
-    expect(version).not.toContain("from 'node:child_process'")
-    expect(version).not.toContain('execFile')
-    expect(version).not.toContain('claude --version')
+    expect(version).toContain('findClaudeCodePath()')
+    expect(version).toContain("['--version']")
+    expect(version).not.toContain('manifest.json')
+    expect(options).toContain('pathToClaudeCodeExecutable: claudePath')
+    expect(options).toContain('Claude Code executable is unavailable')
   })
 })

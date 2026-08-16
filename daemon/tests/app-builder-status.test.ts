@@ -17,7 +17,6 @@ describe('GET /api/daemon/status', () => {
     const app = buildApp({
       registry: { activeCount: 0 },
       router: { dispatch: async () => null },
-      pkg: { dependencies: {} },
       buildId: '20260816051456-6a335a4155d9',
     } as never)
 
@@ -30,6 +29,7 @@ describe('GET /api/daemon/status', () => {
       status: 'ok',
       env: 'dev',
       buildId: '20260816051456-6a335a4155d9',
+      sdkVersion: '0.3.201',
     })
     expect(body).not.toHaveProperty('version')
   })

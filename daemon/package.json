@@ -12,8 +12,10 @@
     "build:production": "node scripts/build-production.mjs",
     "start": "tsx src/index.ts",
     "dev": "tsx watch src/index.ts",
-    "test": "BEECODEAI_ENV=dev vitest run",
-    "test:watch": "BEECODEAI_ENV=dev vitest --project=unit",
+    "test": "npm run test:bun && npm run test:node-compat",
+    "test:bun": "BEECODEAI_ENV=dev bunx --bun vitest run",
+    "test:node-compat": "BEECODEAI_ENV=dev vitest run --config vitest.node.config.ts",
+    "test:watch": "BEECODEAI_ENV=dev bunx --bun vitest --project=unit",
     "verify:message-store-multiprocess": "tsx scripts/verify-message-store-multiprocess.ts",
     "verify:task-cleanup-btrfs": "tsx scripts/verify-task-cleanup-btrfs.ts",
     "verify:pi-worker-bootstrap": "tsx scripts/verify-runtime-worker-bootstrap.ts",
@@ -65,8 +67,7 @@
     "start:production": "node dist/index.js",
     "format:check": "biome format .",
     "check": "npm run format:check && npm run lint && npm run typecheck && npm run db:check && npm test",
-    "verify:task-storage-ext4": "tsx scripts/verify-task-storage-ext4.ts",
-    "test:sqlite-bun": "BEECODEAI_ENV=dev bunx --bun vitest run --config vitest.bun.config.ts"
+    "verify:task-storage-ext4": "tsx scripts/verify-task-storage-ext4.ts"
   },
   "keywords": [
     "beecodeai",
@@ -108,14 +109,12 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.8",
-    "@types/better-sqlite3": "^7.6.13",
     "@types/bun": "^1.3.14",
     "@types/mime-types": "^3.0.1",
     "@types/node": "^22.15.0",
     "@types/rrule": "^2.1.7",
     "@types/uuid": "^10.0.0",
     "@types/which": "^3.0.4",
-    "better-sqlite3": "^12.9.0",
     "drizzle-kit": "^0.31.10",
     "fast-check": "^4.8.0",
     "tsc-alias": "^1.9.1",

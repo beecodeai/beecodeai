@@ -32,7 +32,6 @@ async function start(storePath: string, buffer?: SessionStreamBuffer, busyTimeou
     registry,
     router: createRouter({ sessionManager: manager }),
     sessionManager: manager,
-    pkg: { dependencies: {} },
   })
   const transport = new DaemonTransport({ host: '127.0.0.1', port: 0, app, registry })
   transports.push(transport)
@@ -328,7 +327,10 @@ it('returns JSON OutcomeUnknown before SSE headers after the explicit busy deadl
   append(writer, 'one')
   writer.close()
   const locker = new Database(storePath)
-  locker.exec('PRAGMA journal_mode=DELETE; BEGIN EXCLUSIVE')
+  locker.exec('PRAGMA journal_mode=DELETE')
+  locker.exec(
+    'PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; UPDATE messages SET content = content',
+  )
   const port = await start(storePath, undefined, 25)
   const started = Date.now()
   const locked = await open(port)
