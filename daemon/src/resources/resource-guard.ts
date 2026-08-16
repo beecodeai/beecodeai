@@ -41,7 +41,7 @@ const EXPLICIT_DISABLE = process.env.BEECODEAI_DISABLE_RESOURCE_GUARD === '1'
 
 export class ResourceGuard {
   private readonly delegatedRoot: string
-  private readonly _scopes = new Map<string, RuntimeResourceScope>()
+  private readonly _scopes = new Map<number, RuntimeResourceScope>()
   private _isReady = false
   private _sessionsReady = false
   private _fallbackReason: FallbackReason | 'cgroup-ready' | null = null
@@ -72,7 +72,7 @@ export class ResourceGuard {
   }
 
   /** 获取指定 session 的 scope */
-  getScope(sessionId: string): RuntimeResourceScope | undefined {
+  getScope(sessionId: number): RuntimeResourceScope | undefined {
     return this._scopes.get(sessionId)
   }
 
@@ -82,7 +82,7 @@ export class ResourceGuard {
   }
 
   /** 注销 scope（session 关闭时调用） */
-  unregisterScope(sessionId: string): void {
+  unregisterScope(sessionId: number): void {
     this._scopes.delete(sessionId)
   }
 
@@ -161,7 +161,7 @@ export class ResourceGuard {
    *
    * @param sessionId — DB sessions.id
    */
-  async createScope(sessionId: string): Promise<RuntimeResourceScope> {
+  async createScope(sessionId: number): Promise<RuntimeResourceScope> {
     // 幂等：已存在 scope 时先检查 alive，stale 则移除重新创建
     const existing = this._scopes.get(sessionId)
     if (existing) {

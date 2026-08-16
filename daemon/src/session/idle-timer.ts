@@ -6,7 +6,7 @@
  */
 
 export class IdleTimerManager {
-  private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
+  private readonly timers = new Map<number, ReturnType<typeof setTimeout>>()
   private readonly timeoutMs: number
 
   /**
@@ -17,7 +17,7 @@ export class IdleTimerManager {
   }
 
   /** 重置 sessionId 的空闲定时器 */
-  schedule(sessionId: string, onIdle: () => void): void {
+  schedule(sessionId: number, onIdle: () => void): void {
     if (this.timeoutMs <= 0) return
     this.cancel(sessionId)
     const timer = setTimeout(() => {
@@ -28,7 +28,7 @@ export class IdleTimerManager {
   }
 
   /** 取消 sessionId 的空闲定时器 */
-  cancel(sessionId: string): void {
+  cancel(sessionId: number): void {
     const t = this.timers.get(sessionId)
     if (t) {
       clearTimeout(t)

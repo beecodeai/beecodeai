@@ -36,7 +36,7 @@ describe('session checkpoint repository', () => {
     const sqlite = db.$client as unknown as Database.Database
     const columns = sqlite.prepare('PRAGMA table_info(sessionCheckpoints)').all()
     expect(columns).toEqual([
-      expect.objectContaining({ name: 'sessionId', type: 'TEXT', notnull: 1, pk: 1 }),
+      expect.objectContaining({ name: 'sessionId', type: 'INTEGER', notnull: 1, pk: 1 }),
       expect.objectContaining({ name: 'runtimeSessionId', type: 'TEXT', notnull: 0, pk: 0 }),
       expect.objectContaining({
         name: 'lastConsumedEventId',
@@ -49,28 +49,28 @@ describe('session checkpoint repository', () => {
     expect(() =>
       sqlite
         .prepare('INSERT INTO sessionCheckpoints (sessionId, lastConsumedEventId) VALUES (?, ?)')
-        .run('negative', -1),
+        .run(1, -1),
     ).toThrow()
   })
 
   it('persists runtime hints across a real SQLite restart without autonomous recovery data', () => {
     const db = database.getDatabase()
-    expect(checkpoints.getOrCreateSessionCheckpoint(db, 's1')).toEqual({
-      sessionId: 's1',
+    expect(checkpoints.getOrCreateSessionCheckpoint(db, 335153)).toEqual({
+      sessionId: 335153,
       runtimeSessionId: null,
       lastConsumedEventId: 0,
     })
-    checkpoints.setRuntimeSessionId(db, 's1', 'runtime-1')
-    checkpoints.advanceConsumedEventId(db, 's1', 12)
+    checkpoints.setRuntimeSessionId(db, 335153, 'runtime-1')
+    checkpoints.advanceConsumedEventId(db, 335153, 12)
     database.closeDatabase()
 
     vi.resetModules()
     return import('../../src/db/database.js').then(async (reopenedDatabase) => {
       const reopenedCheckpoints = await import('../../src/db/session-checkpoints.js')
       expect(
-        reopenedCheckpoints.getSessionCheckpoint(reopenedDatabase.getDatabase(), 's1'),
+        reopenedCheckpoints.getSessionCheckpoint(reopenedDatabase.getDatabase(), 335153),
       ).toEqual({
-        sessionId: 's1',
+        sessionId: 335153,
         runtimeSessionId: 'runtime-1',
         lastConsumedEventId: 12,
       })
@@ -80,16 +80,16 @@ describe('session checkpoint repository', () => {
 
   it('advances the cursor monotonically and atomically resets hint and cursor for fresh execution', () => {
     const db = database.getDatabase()
-    checkpoints.getOrCreateSessionCheckpoint(db, 's1')
-    checkpoints.setRuntimeSessionId(db, 's1', 'runtime-1')
-    checkpoints.advanceConsumedEventId(db, 's1', 12)
-    checkpoints.advanceConsumedEventId(db, 's1', 5)
-    expect(checkpoints.getSessionCheckpoint(db, 's1')).toMatchObject({
+    checkpoints.getOrCreateSessionCheckpoint(db, 335153)
+    checkpoints.setRuntimeSessionId(db, 335153, 'runtime-1')
+    checkpoints.advanceConsumedEventId(db, 335153, 12)
+    checkpoints.advanceConsumedEventId(db, 335153, 5)
+    expect(checkpoints.getSessionCheckpoint(db, 335153)).toMatchObject({
       runtimeSessionId: 'runtime-1',
       lastConsumedEventId: 12,
     })
-    expect(checkpoints.resetSessionCheckpointForFreshExecution(db, 's1')).toEqual({
-      sessionId: 's1',
+    expect(checkpoints.resetSessionCheckpointForFreshExecution(db, 335153)).toEqual({
+      sessionId: 335153,
       runtimeSessionId: null,
       lastConsumedEventId: 0,
     })

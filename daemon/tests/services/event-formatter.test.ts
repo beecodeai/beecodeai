@@ -43,11 +43,11 @@ describe('formatTaskEvent — XML 格式化', () => {
     const event = makeEvent({
       id: 123,
       type: 'comment',
-      authorId: 'boss',
+      authorId: null,
       authorType: 'human',
       content: '带消息 ID 的评论',
     })
-    expect(formatTaskEvent(event, 'agent-a')).toContain('<boss-comment id="123" author="boss"')
+    expect(formatTaskEvent(event, 529838)).toContain('<boss-comment id="123" author="boss"')
   })
 
   it('所有事件类型的根节点都透传各自的 TaskEvent.id', () => {
@@ -59,7 +59,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       {
         event: makeEvent({
           type: 'agents_updated',
-          changes: [{ action: 'assign_agent', agentId: 'agent-a' }],
+          changes: [{ action: 'assign_agent', agentId: 529838 }],
         }),
         tag: 'agents-updated',
       },
@@ -81,7 +81,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         event: makeEvent({
           type: 'comment',
           authorType: 'agent',
-          authorId: 'agent-b',
+          authorId: 346360,
           content: '回复',
         }),
         tag: 'agent-comment',
@@ -121,15 +121,15 @@ describe('formatTaskEvent — XML 格式化', () => {
 
     events.forEach(({ event, tag }, index) => {
       const id = 100 + index
-      const out = formatTaskEvent({ ...event, id }, 'agent-a')
+      const out = formatTaskEvent({ ...event, id }, 529838)
       expect(out).toContain(`<${tag} id="${id}"`)
     })
   })
 
   describe('task_created', () => {
     it('outputs only the canonical creation marker fields', () => {
-      const event = makeEvent({ type: 'task_created', authorId: 'boss' })
-      expect(formatTaskEvent(event, 'agent-a')).toBe(
+      const event = makeEvent({ type: 'task_created', authorId: null })
+      expect(formatTaskEvent(event, 529838)).toBe(
         `<task-created id="1" author="boss" time="${BASE_TIME_STR}" />`,
       )
     })
@@ -140,88 +140,88 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'agents_updated',
         changes: [
-          { action: 'assign_agent', agentId: 'a' },
-          { action: 'assign_agent', agentId: 'b' },
-          { action: 'assign_agent', agentId: 'c' },
+          { action: 'assign_agent', agentId: 155908 },
+          { action: 'assign_agent', agentId: 338682 },
+          { action: 'assign_agent', agentId: 344656 },
         ],
       })
-      expect(formatTaskEvent(event, 'self')).toContain('added="a, b, c"')
+      expect(formatTaskEvent(event, 999999)).toContain('added="155908, 338682, 344656"')
     })
 
     it('输出 <agents-updated> 自闭合标签 + added 属性', () => {
       const event = makeEvent({
         type: 'agents_updated',
-        authorId: 'boss',
-        changes: [{ action: 'assign_agent', agentId: 'agent-b' }],
+        authorId: null,
+        changes: [{ action: 'assign_agent', agentId: 346360 }],
       })
-      const out = formatTaskEvent(event, 'agent-a')
+      const out = formatTaskEvent(event, 529838)
       expect(out).toBe(
-        `<agents-updated id="1" author="boss" added="agent-b" time="${BASE_TIME_STR}" />`,
+        `<agents-updated id="1" author="boss" added="346360" time="${BASE_TIME_STR}" />`,
       )
     })
 
     it('自己在 added 中 → 保留 id + "(你)" 后缀', () => {
       const event = makeEvent({
         type: 'agents_updated',
-        authorId: 'boss',
-        changes: [{ action: 'assign_agent', agentId: 'agent-a' }],
+        authorId: null,
+        changes: [{ action: 'assign_agent', agentId: 529838 }],
       })
-      const out = formatTaskEvent(event, 'agent-a')
-      expect(out).toContain('added="agent-a(你)"')
+      const out = formatTaskEvent(event, 529838)
+      expect(out).toContain('added="529838(你)"')
     })
 
     it('added 和 removed 都有 → 两个属性', () => {
       const event = makeEvent({
         type: 'agents_updated',
-        authorId: 'boss',
+        authorId: null,
         changes: [
-          { action: 'assign_agent', agentId: 'agent-a' },
-          { action: 'remove_agent', agentId: 'agent-b', fromStatus: 'active' },
+          { action: 'assign_agent', agentId: 529838 },
+          { action: 'remove_agent', agentId: 346360, fromStatus: 'active' },
         ],
       })
-      const out = formatTaskEvent(event, 'agent-a')
-      expect(out).toContain('added="agent-a(你)"')
-      expect(out).toContain('removed="agent-b"')
+      const out = formatTaskEvent(event, 529838)
+      expect(out).toContain('added="529838(你)"')
+      expect(out).toContain('removed="346360"')
     })
 
     it('多个 agent 加入 → 逗号分隔', () => {
       const event = makeEvent({
         type: 'agents_updated',
-        authorId: 'boss',
+        authorId: null,
         changes: [
-          { action: 'assign_agent', agentId: 'agent-a' },
-          { action: 'assign_agent', agentId: 'agent-b' },
-          { action: 'assign_agent', agentId: 'agent-c' },
+          { action: 'assign_agent', agentId: 529838 },
+          { action: 'assign_agent', agentId: 346360 },
+          { action: 'assign_agent', agentId: 397474 },
         ],
       })
-      const out = formatTaskEvent(event, 'agent-a')
-      expect(out).toContain('added="agent-a(你), agent-b, agent-c"')
+      const out = formatTaskEvent(event, 529838)
+      expect(out).toContain('added="529838(你), 346360, 397474"')
     })
 
     it('agent id 含双引号 → escape', () => {
       const event = makeEvent({
         type: 'agents_updated',
-        authorId: 'boss',
-        changes: [{ action: 'assign_agent', agentId: 'agent-b' }],
+        authorId: null,
+        changes: [{ action: 'assign_agent', agentId: 346360 }],
       })
       // agent id 本身不含双引号，但 escape 逻辑仍生效
-      const out = formatTaskEvent(event, 'agent-a')
-      expect(out).toContain('added="agent-b"')
+      const out = formatTaskEvent(event, 529838)
+      expect(out).toContain('added="346360"')
     })
   })
 
   describe('task_closed / task_reopened', () => {
     it('task_closed 输出自闭合标签 + time 属性', () => {
-      const event = makeEvent({ type: 'task_closed', authorId: 'boss' })
-      const out = formatTaskEvent(event, 'agent-a')
+      const event = makeEvent({ type: 'task_closed', authorId: null })
+      const out = formatTaskEvent(event, 529838)
       expect(out).toBe(
         `<task-closed id="1" author="boss" time="${BASE_TIME_STR}" privileged="off" />`,
       )
     })
 
     it('task_reopened 输出自闭合标签 + time 属性', () => {
-      const event = makeEvent({ type: 'task_reopened', authorId: 'boss' })
-      const out = formatTaskEvent(event, 'agent-a')
+      const event = makeEvent({ type: 'task_reopened', authorId: null })
+      const out = formatTaskEvent(event, 529838)
       expect(out).toBe(
         `<task-reopened id="1" author="boss" time="${BASE_TIME_STR}" privileged="off" />`,
       )
@@ -236,7 +236,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         authorType: 'system',
         relatedTaskId: 1006,
       })
-      const out = formatTaskEvent(event, 'agent-a')
+      const out = formatTaskEvent(event, 529838)
       expect(out).toBe(
         `<tasks-linked id="1" author="system" related="1006" time="${BASE_TIME_STR}" />`,
       )
@@ -247,11 +247,11 @@ describe('formatTaskEvent — XML 格式化', () => {
     it('human author → <boss-comment> 标签 + author 属性 + CDATA', () => {
       const event = makeEvent({
         type: 'comment',
-        authorId: 'boss',
+        authorId: null,
         authorType: 'human',
         content: '简单讲讲',
       })
-      const out = formatTaskEvent(event, 'agent-a')
+      const out = formatTaskEvent(event, 529838)
       expect(out).toBe(
         `<boss-comment id="1" author="boss" time="${BASE_TIME_STR}"><![CDATA[简单讲讲]]></boss-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
       )
@@ -264,7 +264,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         authorType: 'system',
         content: '系统通知内容',
       })
-      const out = formatTaskEvent(event, 'agent-a')
+      const out = formatTaskEvent(event, 529838)
       expect(out).toBe(
         `<system-notification id="1" author="system" time="${BASE_TIME_STR}"><![CDATA[系统通知内容]]></system-notification>\n<mention-targets>未 @ 任何人</mention-targets>`,
       )
@@ -273,48 +273,48 @@ describe('formatTaskEvent — XML 格式化', () => {
     it('agent author → <agent-comment> 标签 + author 属性 + CDATA', () => {
       const event = makeEvent({
         type: 'comment',
-        authorId: 'agent-b',
+        authorId: 346360,
         authorType: 'agent',
         content: '我处理一下',
       })
-      const out = formatTaskEvent(event, 'agent-a')
+      const out = formatTaskEvent(event, 529838)
       expect(out).toBe(
-        `<agent-comment id="1" author="agent-b" time="${BASE_TIME_STR}"><![CDATA[我处理一下]]></agent-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
+        `<agent-comment id="1" author="346360" time="${BASE_TIME_STR}"><![CDATA[我处理一下]]></agent-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
       )
     })
 
     it('agent 自己是 author → author 属性追加 "(你)" 后缀', () => {
       const event = makeEvent({
         type: 'comment',
-        authorId: 'agent-a',
+        authorId: 529838,
         authorType: 'agent',
         content: '我来处理',
       })
-      const out = formatTaskEvent(event, 'agent-a')
+      const out = formatTaskEvent(event, 529838)
       expect(out).toBe(
-        `<agent-comment id="1" author="agent-a(你)" time="${BASE_TIME_STR}"><![CDATA[我来处理]]></agent-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
+        `<agent-comment id="1" author="529838(你)" time="${BASE_TIME_STR}"><![CDATA[我来处理]]></agent-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
       )
     })
 
     it('content 多行 → CDATA 内部保留原样', () => {
       const event = makeEvent({
         type: 'comment',
-        authorId: 'boss',
+        authorId: null,
         authorType: 'human',
         content: '第一行\n第二行\n第三行',
       })
-      const out = formatTaskEvent(event, 'agent-a')
+      const out = formatTaskEvent(event, 529838)
       expect(out).toContain('<![CDATA[第一行\n第二行\n第三行]]>')
     })
 
     it('content 含 < > & " 不需要 escape（CDATA 内部）', () => {
       const event = makeEvent({
         type: 'comment',
-        authorId: 'boss',
+        authorId: null,
         authorType: 'human',
         content: 'a < b && c > "d"',
       })
-      const out = formatTaskEvent(event, 'agent-a')
+      const out = formatTaskEvent(event, 529838)
       // CDATA 内部原样保留
       expect(out).toContain('<![CDATA[a < b && c > "d"]]>')
       expect(out).not.toContain('&lt;')
@@ -325,11 +325,11 @@ describe('formatTaskEvent — XML 格式化', () => {
     it('content 含 ]]> → 拆开以避免破坏 CDATA 边界', () => {
       const event = makeEvent({
         type: 'comment',
-        authorId: 'boss',
+        authorId: null,
         authorType: 'human',
         content: '前]]>后',
       })
-      const out = formatTaskEvent(event, 'agent-a')
+      const out = formatTaskEvent(event, 529838)
       // CDATA 内部出现 ]]> 时，要拆成 ]]]]><![CDATA[>
       expect(out).toContain('<![CDATA[前]]]]><![CDATA[>后]]>')
     })
@@ -337,11 +337,11 @@ describe('formatTaskEvent — XML 格式化', () => {
     it('content 为空 → CDATA 内部为空', () => {
       const event = makeEvent({
         type: 'comment',
-        authorId: 'boss',
+        authorId: null,
         authorType: 'human',
         content: '',
       })
-      const out = formatTaskEvent(event, 'agent-a')
+      const out = formatTaskEvent(event, 529838)
       expect(out).toContain('<![CDATA[]]>')
     })
   })
@@ -351,53 +351,53 @@ describe('formatTaskEvent — XML 格式化', () => {
   it('agents_updated paused → paused 属性', () => {
     const event = makeEvent({
       type: 'agents_updated',
-      authorId: 'boss',
+      authorId: null,
       authorType: 'human',
       changes: [
-        { action: 'pause_agent', agentId: 'agent-x', fromStatus: 'active', toStatus: 'paused' },
-        { action: 'pause_agent', agentId: 'agent-y', fromStatus: 'active', toStatus: 'paused' },
+        { action: 'pause_agent', agentId: 263662, fromStatus: 'active', toStatus: 'paused' },
+        { action: 'pause_agent', agentId: 96636, fromStatus: 'active', toStatus: 'paused' },
       ],
     })
-    const out = formatTaskEvent(event, 'agent-a')
+    const out = formatTaskEvent(event, 529838)
     expect(out).toContain('<agents-updated ')
-    expect(out).toContain('paused="agent-x, agent-y"')
+    expect(out).toContain('paused="263662, 96636"')
     expect(out).toContain('author="boss"')
   })
 
   it('agents_updated added → added 属性', () => {
     const event = makeEvent({
       type: 'agents_updated',
-      authorId: 'boss',
+      authorId: null,
       authorType: 'human',
-      changes: [{ action: 'assign_agent', agentId: 'agent-x' }],
+      changes: [{ action: 'assign_agent', agentId: 263662 }],
     })
-    const out = formatTaskEvent(event, 'agent-a')
+    const out = formatTaskEvent(event, 529838)
     expect(out).toContain('<agents-updated ')
-    expect(out).toContain('added="agent-x"')
+    expect(out).toContain('added="263662"')
   })
 
   it('agents_updated 自己是暂停对象 → 保留 id + "(你)" 后缀', () => {
     const event = makeEvent({
       type: 'agents_updated',
-      authorId: 'boss',
+      authorId: null,
       authorType: 'human',
       changes: [
-        { action: 'pause_agent', agentId: 'agent-a', fromStatus: 'active', toStatus: 'paused' },
+        { action: 'pause_agent', agentId: 529838, fromStatus: 'active', toStatus: 'paused' },
       ],
     })
-    const out = formatTaskEvent(event, 'agent-a')
-    expect(out).toContain('paused="agent-a(你)"')
+    const out = formatTaskEvent(event, 529838)
+    expect(out).toContain('paused="529838(你)"')
   })
 
   it('agents_updated 自己是被移除对象 → 保留 id + "(你)" 后缀', () => {
     const event = makeEvent({
       type: 'agents_updated',
-      authorId: 'boss',
+      authorId: null,
       authorType: 'human',
-      changes: [{ action: 'remove_agent', agentId: 'agent-a', fromStatus: 'active' }],
+      changes: [{ action: 'remove_agent', agentId: 529838, fromStatus: 'active' }],
     })
-    const out = formatTaskEvent(event, 'agent-a')
-    expect(out).toContain('removed="agent-a(你)"')
+    const out = formatTaskEvent(event, 529838)
+    expect(out).toContain('removed="529838(你)"')
   })
 
   // ─── task_triggered ───────────────────────────────
@@ -408,13 +408,13 @@ describe('formatTaskEvent — XML 格式化', () => {
       authorId: null,
       authorType: 'system',
     })
-    const out = formatTaskEvent(event, 'agent-a')
+    const out = formatTaskEvent(event, 529838)
     expect(out).toBe(`<task-triggered id="1" author="system" time="${BASE_TIME_STR}" />`)
   })
 
   it('未知事件类型 fail closed', () => {
     const event = makeEvent({ type: 'unknown_type' as TaskEvent['type'] })
-    expect(() => formatTaskEvent(event, 'agent-a')).toThrow(
+    expect(() => formatTaskEvent(event, 529838)).toThrow(
       'Unsupported Task Event type: unknown_type',
     )
   })
@@ -423,14 +423,14 @@ describe('formatTaskEvent — XML 格式化', () => {
     it('原文保持 attachment:// 不动，绝对路径放独立 <attachment-paths> 节点', () => {
       const event = makeEvent({
         type: 'comment',
-        authorId: 'boss',
+        authorId: null,
         authorType: 'human',
         content:
           '看这个截图：\n\n![](attachment://20260617/0197e1a2-b3c4-7568-9abc-def012345678.png)',
       })
       const out = formatTaskEvent(
         event,
-        'agent-a',
+        529838,
         false,
         attachmentPaths('attachment://20260617/0197e1a2-b3c4-7568-9abc-def012345678.png'),
       )
@@ -447,14 +447,14 @@ describe('formatTaskEvent — XML 格式化', () => {
     it('多个 attachment:// 链接 → 原文各自完整，映射各自给出', () => {
       const event = makeEvent({
         type: 'comment',
-        authorId: 'boss',
+        authorId: null,
         authorType: 'human',
         content:
           '图片1：![](attachment://20260617/uuid1.png)\n图片2：![](attachment://20260617/uuid2.jpg)',
       })
       const out = formatTaskEvent(
         event,
-        'agent-a',
+        529838,
         false,
         attachmentPaths('attachment://20260617/uuid1.png', 'attachment://20260617/uuid2.jpg'),
       )
@@ -469,13 +469,13 @@ describe('formatTaskEvent — XML 格式化', () => {
     it('同一附件重复引用 → 映射去重，只出现一次', () => {
       const event = makeEvent({
         type: 'comment',
-        authorId: 'boss',
+        authorId: null,
         authorType: 'human',
         content: '见 ![](attachment://20260617/uuid.png) 再见 ![](attachment://20260617/uuid.png)',
       })
       const out = formatTaskEvent(
         event,
-        'agent-a',
+        529838,
         false,
         attachmentPaths('attachment://20260617/uuid.png'),
       )
@@ -487,14 +487,14 @@ describe('formatTaskEvent — XML 格式化', () => {
       const ref = 'attachment://20260617/shared.png'
       const event = makeEvent({
         type: 'comment',
-        authorId: 'boss',
+        authorId: null,
         authorType: 'human',
         content: `![shared](${ref})`,
       })
-      const first = formatBatch([event], 'agent-a', false, {
+      const first = formatBatch([event], 529838, false, {
         [ref]: '/session-event-cache/session-a/uploads/20260617/shared.png',
       })
-      const second = formatBatch([event], 'agent-a', false, {
+      const second = formatBatch([event], 529838, false, {
         [ref]: '/session-event-cache/session-b/uploads/20260617/shared.png',
       })
       expect(first).toContain('/session-event-cache/session-a/uploads/20260617/shared.png')
@@ -506,11 +506,11 @@ describe('formatTaskEvent — XML 格式化', () => {
     it('有 AST attachment ref 但缺少本批 mapping 时 fail closed', () => {
       const event = makeEvent({
         type: 'comment',
-        authorId: 'boss',
+        authorId: null,
         authorType: 'human',
         content: '![missing](attachment://20260617/missing.png)',
       })
-      expect(() => formatTaskEvent(event, 'agent-a', false, {})).toThrow(
+      expect(() => formatTaskEvent(event, '529838', false, {})).toThrow(
         'Missing materialized attachment path',
       )
     })
@@ -518,11 +518,11 @@ describe('formatTaskEvent — XML 格式化', () => {
     it('不含 attachment:// 链接 → 不输出 <attachment-paths> 节点', () => {
       const event = makeEvent({
         type: 'comment',
-        authorId: 'boss',
+        authorId: null,
         authorType: 'human',
         content: '这是一条普通评论',
       })
-      const out = formatTaskEvent(event, 'agent-a')
+      const out = formatTaskEvent(event, 529838)
       expect(out).not.toContain('<attachment-paths>')
       expect(out).not.toContain('(file: ')
     })
@@ -530,25 +530,25 @@ describe('formatTaskEvent — XML 格式化', () => {
     it('attachment:// 后无路径 → 不识别', () => {
       const event = makeEvent({
         type: 'comment',
-        authorId: 'boss',
+        authorId: null,
         authorType: 'human',
         content: '这是 attachment:// 链接但没有路径',
       })
-      const out = formatTaskEvent(event, 'agent-a')
+      const out = formatTaskEvent(event, 529838)
       expect(out).not.toContain('<attachment-paths>')
     })
 
     it('代码块里的 attachment:// 不被识别（只处理真正的 markdown 链接/图片）', () => {
       const event = makeEvent({
         type: 'comment',
-        authorId: 'boss',
+        authorId: null,
         authorType: 'human',
         content:
           '示例：\n```ts\nconst u = "attachment://20260630/fake.png"\n```\n真实图：![](attachment://20260630/real.png)',
       })
       const out = formatTaskEvent(
         event,
-        'agent-a',
+        529838,
         false,
         attachmentPaths('attachment://20260630/real.png'),
       )
@@ -562,14 +562,14 @@ describe('formatTaskEvent — XML 格式化', () => {
     it('行内代码里的 attachment:// 不被识别', () => {
       const event = makeEvent({
         type: 'comment',
-        authorId: 'boss',
+        authorId: null,
         authorType: 'human',
         content:
           '行内 `attachment://20260630/inline.png`，真实：![](attachment://20260630/real.png)',
       })
       const out = formatTaskEvent(
         event,
-        'agent-a',
+        529838,
         false,
         attachmentPaths('attachment://20260630/real.png'),
       )
@@ -583,74 +583,74 @@ describe('formatTaskEvent — XML 格式化', () => {
     it('@ 了当前 agent → 列表含 (你)，CDATA 原文不动', () => {
       const event = makeEvent({
         type: 'comment',
-        authorId: 'boss',
+        authorId: null,
         authorType: 'human',
-        content: '[@agent-a](mention://agent/agent-a) [@agent-b](mention://agent/agent-b) 先分析',
+        content: '[@529838](mention://agent/529838) [@346360](mention://agent/346360) 先分析',
       })
-      const out = formatTaskEvent(event, 'agent-a')
-      expect(out).toContain('<mention-targets>agent-a(你), agent-b</mention-targets>')
+      const out = formatTaskEvent(event, 529838)
+      expect(out).toContain('<mention-targets>529838(你), 346360</mention-targets>')
       // CDATA 原文保持不动（不做 markdown 改写）
-      expect(out).toContain('[@agent-a](mention://agent/agent-a)')
-      expect(out).toContain('[@agent-b](mention://agent/agent-b)')
+      expect(out).toContain('[@529838](mention://agent/529838)')
+      expect(out).toContain('[@346360](mention://agent/346360)')
     })
 
     it('@ 了别人没 @ 当前 → 列表无 (你)', () => {
       const event = makeEvent({
         type: 'comment',
-        authorId: 'boss',
+        authorId: null,
         authorType: 'human',
-        content: '[@agent-a](mention://agent/agent-a) 你来做',
+        content: '[@529838](mention://agent/529838) 你来做',
       })
-      const out = formatTaskEvent(event, 'agent-b')
-      expect(out).toContain('<mention-targets>agent-a</mention-targets>')
+      const out = formatTaskEvent(event, 346360)
+      expect(out).toContain('<mention-targets>529838</mention-targets>')
       expect(out).not.toContain('(你)')
     })
 
     it('没 @ 任何 agent → 未 @ 任何人', () => {
       const event = makeEvent({
         type: 'comment',
-        authorId: 'boss',
+        authorId: null,
         authorType: 'human',
         content: '大家看看这个方案',
       })
-      const out = formatTaskEvent(event, 'agent-a')
+      const out = formatTaskEvent(event, 529838)
       expect(out).toContain('<mention-targets>未 @ 任何人</mention-targets>')
     })
 
     it('单 Agent 任务 + 没 @ 任何人 → 渲染为 selfAgentId(你)', () => {
       const event = makeEvent({
         type: 'comment',
-        authorId: 'boss',
+        authorId: null,
         authorType: 'human',
         content: '开始分析这个任务',
       })
-      const out = formatTaskEvent(event, 'agent-a', true)
-      expect(out).toContain('<mention-targets>agent-a(你)</mention-targets>')
+      const out = formatTaskEvent(event, '529838', true)
+      expect(out).toContain('<mention-targets>529838(你)</mention-targets>')
       expect(out).not.toContain('未 @ 任何人')
     })
 
     it('单 Agent + 显式 @ 了别的真实 agent → 按原逻辑显示被 @ 者，不覆盖', () => {
       const event = makeEvent({
         type: 'comment',
-        authorId: 'boss',
+        authorId: null,
         authorType: 'human',
-        content: '[@agent-b](mention://agent/agent-b) 你来加入这个任务',
+        content: '[@346360](mention://agent/346360) 你来加入这个任务',
       })
-      const out = formatTaskEvent(event, 'agent-a', true)
-      expect(out).toContain('<mention-targets>agent-b</mention-targets>')
-      expect(out).not.toContain('agent-a(你)')
+      const out = formatTaskEvent(event, '529838', true)
+      expect(out).toContain('<mention-targets>346360</mention-targets>')
+      expect(out).not.toContain('529838(你)')
       expect(out).not.toContain('未 @ 任何人')
     })
 
     it('@ boss 不计入（boss 被排除）', () => {
       const event = makeEvent({
         type: 'comment',
-        authorId: 'agent-x',
+        authorId: 263662,
         authorType: 'agent',
-        content: '[@boss](mention://agent/boss) [@agent-a](mention://agent/agent-a) 帮看下',
+        content: '[@boss](mention://agent/boss) [@529838](mention://agent/529838) 帮看下',
       })
-      const out = formatTaskEvent(event, 'agent-a')
-      expect(out).toContain('<mention-targets>agent-a(你)</mention-targets>')
+      const out = formatTaskEvent(event, 529838)
+      expect(out).toContain('<mention-targets>529838(你)</mention-targets>')
       const node = out.slice(out.indexOf('<mention-targets>'))
       expect(node).not.toContain('boss')
     })
@@ -658,58 +658,58 @@ describe('formatTaskEvent — XML 格式化', () => {
     it('代码块里的 mention 不被识别（跳过代码块）', () => {
       const event = makeEvent({
         type: 'comment',
-        authorId: 'boss',
+        authorId: null,
         authorType: 'human',
         content:
-          '示例：\n```ts\nconst x = "[@agent-b](mention://agent/agent-b)"\n```\n真实：[@agent-a](mention://agent/agent-a)',
+          '示例：\n```ts\nconst x = "[@346360](mention://agent/346360)"\n```\n真实：[@529838](mention://agent/529838)',
       })
-      const out = formatTaskEvent(event, 'agent-a')
-      expect(out).toContain('<mention-targets>agent-a(你)</mention-targets>')
+      const out = formatTaskEvent(event, 529838)
+      expect(out).toContain('<mention-targets>529838(你)</mention-targets>')
       const node = out.slice(out.indexOf('<mention-targets>'))
-      expect(node).not.toContain('agent-b')
+      expect(node).not.toContain('346360')
     })
 
     it('workflow_action 有 content + @ → 加 mention-targets', () => {
       const event = makeEvent({
         type: 'workflow_action',
-        authorId: 'boss',
+        authorId: null,
         workflowAction: 'approve-proposal',
         oldStage: 'proposed',
         newStage: 'developing',
-        content: '[@agent-a](mention://agent/agent-a) 开始实施',
+        content: '[@529838](mention://agent/529838) 开始实施',
       })
-      const out = formatTaskEvent(event, 'agent-a')
-      expect(out).toContain('<mention-targets>agent-a(你)</mention-targets>')
+      const out = formatTaskEvent(event, 529838)
+      expect(out).toContain('<mention-targets>529838(你)</mention-targets>')
     })
 
     it('workflow_action 无 content → 不加 mention-targets', () => {
       const event = makeEvent({
         type: 'workflow_action',
-        authorId: 'boss',
+        authorId: null,
         workflowAction: 'approve-proposal',
         oldStage: 'proposed',
         newStage: 'developing',
         content: '',
       })
-      const out = formatTaskEvent(event, 'agent-a')
+      const out = formatTaskEvent(event, 529838)
       expect(out).not.toContain('<mention-targets>')
     })
 
     it('content 同时含 attachment 和 mention → 两节点并存', () => {
       const event = makeEvent({
         type: 'comment',
-        authorId: 'boss',
+        authorId: null,
         authorType: 'human',
-        content: '[@agent-a](mention://agent/agent-a) 看图：![](attachment://20260617/uuid.png)',
+        content: '[@529838](mention://agent/529838) 看图：![](attachment://20260617/uuid.png)',
       })
       const out = formatTaskEvent(
         event,
-        'agent-a',
+        529838,
         false,
         attachmentPaths('attachment://20260617/uuid.png'),
       )
       expect(out).toContain('<attachment-paths>')
-      expect(out).toContain('<mention-targets>agent-a(你)</mention-targets>')
+      expect(out).toContain('<mention-targets>529838(你)</mention-targets>')
     })
   })
 
@@ -718,13 +718,13 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'workflow_action',
         workflowAction: 'approve-proposal',
-        authorId: 'boss',
+        authorId: null,
         authorType: 'human',
         oldStage: 'proposed',
         newStage: 'developing',
         content: '',
       })
-      expect(formatTaskEvent(event, 'agent-b')).toBe(
+      expect(formatTaskEvent(event, 346360)).toBe(
         `<workflow-action id="1" author="boss" action="approve-proposal" old="proposed" new="developing" time="${BASE_TIME_STR}" />`,
       )
     })
@@ -733,15 +733,15 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'workflow_action',
         workflowAction: 'request-review',
-        authorId: 'agent-a',
+        authorId: 529838,
         authorType: 'agent',
         authorTaskId: 1012,
         oldStage: 'developing',
         newStage: 'reviewing',
         content: '成果与证据',
       })
-      expect(formatTaskEvent(event, 'agent-b')).toBe(
-        `<workflow-action id="1" author="agent-a" action="request-review" old="developing" new="reviewing" time="${BASE_TIME_STR}" from-task="1012"><![CDATA[成果与证据]]></workflow-action>\n<mention-targets>未 @ 任何人</mention-targets>`,
+      expect(formatTaskEvent(event, 346360)).toBe(
+        `<workflow-action id="1" author="529838" action="request-review" old="developing" new="reviewing" time="${BASE_TIME_STR}" from-task="1012"><![CDATA[成果与证据]]></workflow-action>\n<mention-targets>未 @ 任何人</mention-targets>`,
       )
     })
 
@@ -749,13 +749,13 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'workflow_action',
         workflowAction: 'accept',
-        authorId: 'boss',
+        authorId: null,
         authorType: 'human',
         oldStage: 'acceptance',
         newStage: 'done',
         content: '验收通过',
       })
-      const out = formatTaskEvent(event, 'agent-a')
+      const out = formatTaskEvent(event, 529838)
       expect(out).toContain('<workflow-action ')
       expect(out).toContain('<memory-maintenance>')
       expect(out).toContain('beecodeai memory list')
@@ -773,7 +773,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         newStage: 'done',
         content: '',
       })
-      const out = formatTaskEvent(event, 'agent-a')
+      const out = formatTaskEvent(event, 529838)
       expect(out).toContain('action="end"')
       expect(out).toContain('<memory-maintenance>')
     })
@@ -786,7 +786,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         newStage: 'reviewing',
         content: '提交审查',
       })
-      expect(formatTaskEvent(event, 'agent-a')).not.toContain('<memory-maintenance>')
+      expect(formatTaskEvent(event, 529838)).not.toContain('<memory-maintenance>')
     })
   })
 })
@@ -796,17 +796,17 @@ describe('formatBatch', () => {
     const events: TaskEvent[] = [
       makeEvent({
         type: 'task_created',
-        authorId: 'boss',
+        authorId: null,
       }),
       makeEvent({
         id: 2,
         type: 'comment',
-        authorId: 'boss',
+        authorId: null,
         authorType: 'human',
         content: 'C1',
       }),
     ]
-    const out = formatBatch(events, 'agent-a')
+    const out = formatBatch(events, 529838)
     expect(out).toContain('<task-created')
     expect(out).toContain('<boss-comment')
     // 两个标签之间有空行分隔
@@ -814,23 +814,23 @@ describe('formatBatch', () => {
   })
 
   it('空数组 → 空字符串', () => {
-    const out = formatBatch([], 'agent-a')
+    const out = formatBatch([], 529838)
     expect(out).toBe('')
   })
 })
 
 describe('buildFirstPrompt — 头部 Markdown', () => {
   it('includes the task role snapshot and the current agent roles', () => {
-    const out = buildFirstPrompt([], 'agent-b', {
+    const out = buildFirstPrompt([], 346360, {
       task: {
         id: 'task-1',
         title: 'Role-aware task',
-        executorAgentId: 'agent-a',
-        reviewerAgentId: 'agent-b',
+        executorAgentId: 529838,
+        reviewerAgentId: 346360,
       },
     })
 
-    expect(out).toContain('**当前任务职责**：executor=agent-a；reviewer=agent-b。')
+    expect(out).toContain('**当前任务职责**：executor=529838；reviewer=346360。')
     expect(out).toContain('**你当前担任**：审查者。')
   })
 
@@ -842,11 +842,11 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
     const events: TaskEvent[] = [
       makeEvent({
         type: 'agents_updated',
-        authorId: 'boss',
-        changes: [{ action: 'assign_agent', agentId: 'agent-a' }],
+        authorId: null,
+        changes: [{ action: 'assign_agent', agentId: 529838 }],
       }),
     ]
-    const out = buildFirstPrompt(events, 'agent-a', ctx)
+    const out = buildFirstPrompt(events, 529838, ctx)
     expect(out).toContain('## 当前任务')
     expect(out).toContain('**任务 ID**: repo1_1')
     expect(out).toContain('**标题**: T')
@@ -863,23 +863,23 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
       makeEvent({
         id: 1,
         type: 'task_created',
-        authorId: 'boss',
+        authorId: null,
       }),
       makeEvent({
         id: 2,
         type: 'comment',
-        authorId: 'boss',
+        authorId: null,
         authorType: 'human',
         content: '简单讲讲',
       }),
       makeEvent({
         id: 3,
         type: 'agents_updated',
-        authorId: 'boss',
-        changes: [{ action: 'assign_agent', agentId: 'agent-a' }],
+        authorId: null,
+        changes: [{ action: 'assign_agent', agentId: 529838 }],
       }),
     ]
-    const out = buildFirstPrompt(events, 'agent-a', ctx)
+    const out = buildFirstPrompt(events, 529838, ctx)
     // 包含头部
     expect(out).toContain('## 当前任务')
     expect(out).toContain('**任务 ID**: repo1_1')
@@ -893,14 +893,14 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
   })
 
   it('空事件列表只输出 header', () => {
-    const out = buildFirstPrompt([], 'agent-a', ctx)
+    const out = buildFirstPrompt([], 529838, ctx)
     expect(out).toContain('## 当前任务')
     expect(out).toContain('repo1_1')
     expect(out).not.toContain('---')
   })
 
   it('展示 Workflow 阶段和特权状态', () => {
-    const out = buildFirstPrompt([], 'agent-a', {
+    const out = buildFirstPrompt([], 529838, {
       task: {
         id: 'repo1_1',
         title: 'T',
@@ -918,7 +918,7 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
   it('Partial 缺字段（task 只有 id/title）→ 退化为普通任务 discussing', () => {
     // ctx 的 task 只有 { id, title }，模拟调用方忘传 Workflow 字段
     // 必须始终输出阶段信息，不能静默回退（否则重新引入"agent 不知该讨论还是实施"的问题）
-    const out = buildFirstPrompt([], 'agent-a', ctx)
+    const out = buildFirstPrompt([], 529838, ctx)
     expect(out).toContain('**流程阶段**: discussing（讨论）')
     expect(out).toContain('**特权模式**: 未开启')
     expect(out).toContain('**阶段规则**: 按系统提示词的讨论阶段规则执行。')
@@ -927,7 +927,7 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
   })
 
   it('普通任务 workflowStage=null → 当前阶段 discussing + 阶段规则引用行', () => {
-    const out = buildFirstPrompt([], 'agent-a', {
+    const out = buildFirstPrompt([], 529838, {
       task: {
         id: 'repo1_1',
         title: 'T',
@@ -946,7 +946,7 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
   })
 
   it('重复任务（定时触发）Workflow 为空 → 任务类型 + developing + 阶段规则', () => {
-    const out = buildFirstPrompt([], 'agent-a', {
+    const out = buildFirstPrompt([], 529838, {
       task: {
         id: 'repo1_2',
         title: '每日巡检',
@@ -964,7 +964,7 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
   })
 
   it('重复任务（手动触发）Workflow 为空 → 任务类型 + developing + 阶段规则', () => {
-    const out = buildFirstPrompt([], 'agent-a', {
+    const out = buildFirstPrompt([], 529838, {
       task: {
         id: 'repo1_3',
         title: '手动巡检',
@@ -979,7 +979,7 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
   })
 
   it('特权状态不覆盖重复任务的默认 Workflow 阶段', () => {
-    const out = buildFirstPrompt([], 'agent-a', {
+    const out = buildFirstPrompt([], 529838, {
       task: {
         id: 'repo1_4',
         title: '重复任务但先讨论',
@@ -995,7 +995,7 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
   })
 
   it('reviewing Workflow 不加讨论/实施规则，特权状态独立展示', () => {
-    const out = buildFirstPrompt([], 'agent-a', {
+    const out = buildFirstPrompt([], 529838, {
       task: {
         id: 'repo1_5',
         title: 'Review',

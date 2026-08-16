@@ -44,7 +44,7 @@ export interface StallDetectorConfig {
 }
 
 interface SessionStallState {
-  sessionId: string
+  sessionId: number
 
   lastSample: {
     timestamp: number
@@ -65,10 +65,10 @@ export class StallDetector {
   private readonly registry: SessionRegistry
   private readonly resourceGuard: ResourceGuard | null
   private readonly config: Required<StallDetectorConfig>
-  private readonly sessionStates = new Map<string, SessionStallState>()
+  private readonly sessionStates = new Map<number, SessionStallState>()
   private timer: ReturnType<typeof setInterval> | null = null
   private log: (msg: string) => void
-  private onKillAudit?: (sessionId: string, metrics: Record<string, number | string>) => void
+  private onKillAudit?: (sessionId: number, metrics: Record<string, number | string>) => void
 
   constructor(
     registry: SessionRegistry,
@@ -103,7 +103,7 @@ export class StallDetector {
 
   /** 设置 kill 审计回调 */
   setOnKillAudit(
-    cb: (sessionId: string, metrics: Record<string, number | string>) => Promise<void>,
+    cb: (sessionId: number, metrics: Record<string, number | string>) => Promise<void>,
   ): void {
     this.onKillAudit = cb
   }
@@ -121,7 +121,7 @@ export class StallDetector {
     return this.sampleAndEvaluate()
   }
 
-  getState(sessionId: string): SessionStallState | undefined {
+  getState(sessionId: number): SessionStallState | undefined {
     return this.sessionStates.get(sessionId)
   }
 
@@ -307,7 +307,7 @@ export class StallDetector {
   }
 
   /** 通过 ResourceGuard 读取 session cgroup stats */
-  private async getSessionStats(sessionId: string): Promise<{ cpuUsageUsec: number } | null> {
+  private async getSessionStats(sessionId: number): Promise<{ cpuUsageUsec: number } | null> {
     if (!this.resourceGuard) return null
     const scope = this.resourceGuard.getScope(sessionId)
     if (!scope) return null
@@ -320,7 +320,7 @@ export class StallDetector {
   }
 
   /** 执行真实的 kill 流程：registry.close 负责 scope drain 后的 hard-kill fallback。 */
-  private async executeKill(sessionId: string, type: StallType): Promise<void> {
+  private async executeKill(sessionId: number, type: StallType): Promise<void> {
     const entry = this.registry.get(sessionId)
     const lastRuntimeOutputAt = entry?.lastRuntimeOutputAt ?? 0
     const outputAgeMs = lastRuntimeOutputAt > 0 ? Date.now() - lastRuntimeOutputAt : -1

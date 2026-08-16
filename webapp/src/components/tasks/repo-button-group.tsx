@@ -12,9 +12,9 @@ interface RepoButtonGroupProps {
   /** 可选项目列表 */
   repos: RepoConfig[]
   /** 当前选中的 repo id */
-  selectedId?: string
+  selectedId?: number | null
   /** 选中回调 */
-  onSelect: (id: string) => void
+  onSelect: (id: number) => void
   /** 是否禁用（编辑模式） */
   disabled?: boolean
 }
@@ -55,7 +55,7 @@ export function RepoButtonGroup({
                   disabled ? 'opacity-60 cursor-not-allowed' : !isSelected && 'active:bg-muted/50',
                 )}
               >
-                {repo.id}
+                {repo.name} · #{repo.id}
               </button>
             )
           })}

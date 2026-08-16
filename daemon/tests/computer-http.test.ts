@@ -8,7 +8,7 @@ describe('computer HTTP surface', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     const config = () => ({
       valid: true as const,
-      config: { computerId: 'c1', serverUrl: 'http://127.0.0.1:1' },
+      config: { computerId: 859458, serverUrl: 'http://127.0.0.1:1' },
     })
     const status = {
       configuration: { generation: 1, ...config() },
@@ -23,11 +23,11 @@ describe('computer HTTP surface', () => {
     const health = await app.request('/api/daemon/computer/health', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-request-id': 'r1' },
-      body: '{"computerId":"c1"}',
+      body: '{"computerId":859458}',
     })
     expect(health.status).toBe(200)
     expect(health.headers.get('x-request-id')).toBe('r1')
-    expect(await health.json()).toEqual({ ok: true, computerId: 'c1' })
+    expect(await health.json()).toEqual({ ok: true, computerId: 859458 })
     const current = await app.request('/api/daemon/status')
     expect(await current.json()).toMatchObject({ computerControl: status })
   })

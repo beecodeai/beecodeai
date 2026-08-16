@@ -23,7 +23,7 @@ import { useTaskStore } from '@/services/task-store.js'
 
 const unknown = () => Object.assign(new Error('timeout'), { code: 'OutcomeUnknown' })
 
-const taskResponse = (id: number, repoId = 'repo-git') => ({
+const taskResponse = (id: number, repoId = 201) => ({
   id,
   repoId,
   title: String(id),
@@ -56,7 +56,7 @@ describe('Task central mutation wiring', () => {
     listTasks.mockResolvedValue([taskResponse(101)])
 
     await expect(
-      useTaskStore.getState().addTask({ repoId: 'repo-git', title: 'created' }),
+      useTaskStore.getState().addTask({ repoId: 201, title: 'created' }),
     ).rejects.toMatchObject({ code: 'OutcomeUnknown' })
 
     expect(createTask).toHaveBeenCalledTimes(1)
@@ -69,48 +69,48 @@ describe('Task central mutation wiring', () => {
     useTaskStore.setState({ tasks: { 101: current } })
     changeRepo.mockResolvedValue({ task: current, resetRequired: true })
 
-    await expect(useTaskStore.getState().changeRepo(101, 'target')).resolves.toMatchObject({
+    await expect(useTaskStore.getState().changeRepo(101, 202)).resolves.toMatchObject({
       resetRequired: true,
     })
     expect(changeRepo).toHaveBeenCalledWith({
       id: 101,
-      repoId: 'target',
+      repoId: 202,
     })
-    expect(useTaskStore.getState().tasks[101]?.repoId).toBe('repo-git')
+    expect(useTaskStore.getState().tasks[101]?.repoId).toBe(201)
   })
 
   it('sends confirmReset, stores the changed Repo, and removes deleted Session caches', async () => {
-    const changed = taskResponse(101, 'target')
+    const changed = taskResponse(101, 202)
     changeRepo.mockResolvedValue({ task: changed, resetRequired: false })
     useSessionStore.setState({
-      sessions: { 101: [{ id: 'session-old', taskId: 101 }] as never },
-      messages: { 'session-old': [{ type: 'message' }] },
-      lastSeq: { 'session-old': 3 },
-      blocks: { 'session-old': [] },
-      smContexts: { 'session-old': {} as never },
+      sessions: { 101: [{ id: 301, taskId: 101 }] as never },
+      messages: { 301: [{ type: 'message' }] },
+      lastSeq: { 301: 3 },
+      blocks: { 301: [] },
+      smContexts: { 301: {} as never },
     })
 
-    await expect(useTaskStore.getState().changeRepo(101, 'target', true)).resolves.toMatchObject({
+    await expect(useTaskStore.getState().changeRepo(101, 202, true)).resolves.toMatchObject({
       resetRequired: false,
     })
     expect(changeRepo).toHaveBeenCalledWith({
       id: 101,
-      repoId: 'target',
+      repoId: 202,
       confirmReset: true,
     })
-    expect(useTaskStore.getState().tasks[101]?.repoId).toBe('target')
+    expect(useTaskStore.getState().tasks[101]?.repoId).toBe(202)
     expect(useSessionStore.getState().sessions[101]).toEqual([])
-    expect(useSessionStore.getState().messages['session-old']).toBeUndefined()
-    expect(useSessionStore.getState().lastSeq['session-old']).toBeUndefined()
-    expect(useSessionStore.getState().blocks['session-old']).toBeUndefined()
-    expect(useSessionStore.getState().smContexts['session-old']).toBeUndefined()
+    expect(useSessionStore.getState().messages[301]).toBeUndefined()
+    expect(useSessionStore.getState().lastSeq[301]).toBeUndefined()
+    expect(useSessionStore.getState().blocks[301]).toBeUndefined()
+    expect(useSessionStore.getState().smContexts[301]).toBeUndefined()
   })
 
   it('reloads the original Task after an unknown change outcome without replaying', async () => {
     changeRepo.mockRejectedValue(unknown())
     getTask.mockResolvedValue(taskResponse(101))
 
-    await expect(useTaskStore.getState().changeRepo(101, 'target')).rejects.toMatchObject({
+    await expect(useTaskStore.getState().changeRepo(101, 202)).rejects.toMatchObject({
       code: 'OutcomeUnknown',
     })
 

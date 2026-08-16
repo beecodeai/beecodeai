@@ -8,38 +8,38 @@ type CallbackTarget = Pick<
 
 /** In-memory ownership map for callbacks from managed runtime Workers. */
 export class RuntimeWorkerRegistry {
-  private readonly workers = new Map<string, CallbackTarget>()
+  private readonly workers = new Map<number, CallbackTarget>()
 
-  register(sessionId: string, supervisor: CallbackTarget): void {
+  register(sessionId: number, supervisor: CallbackTarget): void {
     if (this.workers.has(sessionId)) {
       throw new Error(`runtime worker already registered for session ${sessionId}`)
     }
     this.workers.set(sessionId, supervisor)
   }
 
-  unregister(sessionId: string): void {
+  unregister(sessionId: number): void {
     this.workers.delete(sessionId)
   }
 
-  attach(sessionId: string, pid: number): Promise<void> {
+  attach(sessionId: number, pid: number): Promise<void> {
     const supervisor = this.workers.get(sessionId)
     if (!supervisor) throw new Error(`runtime worker not found for session ${sessionId}`)
     return supervisor.attach(pid)
   }
 
-  bootstrap(sessionId: string, pid: number, port: number): Promise<WorkerStartConfig> {
+  bootstrap(sessionId: number, pid: number, port: number): Promise<WorkerStartConfig> {
     const supervisor = this.workers.get(sessionId)
     if (!supervisor) throw new Error(`runtime worker not found for session ${sessionId}`)
     return supervisor.bootstrap(pid, port)
   }
 
-  reportStartupResult(sessionId: string, result: WorkerStartupResult): void {
+  reportStartupResult(sessionId: number, result: WorkerStartupResult): void {
     const supervisor = this.workers.get(sessionId)
     if (!supervisor) throw new Error(`runtime worker not found for session ${sessionId}`)
     supervisor.reportStartupResult(result)
   }
 
-  reportCommitted(sessionId: string, committedThrough: number): void {
+  reportCommitted(sessionId: number, committedThrough: number): void {
     const supervisor = this.workers.get(sessionId)
     if (!supervisor) throw new Error(`runtime worker not found for session ${sessionId}`)
     supervisor.reportCommitted(committedThrough)

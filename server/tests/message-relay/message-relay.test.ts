@@ -79,7 +79,7 @@ async function waitFor(f: () => boolean) {
 }
 function fixture(endpoint: string) {
   db.sqlite.exec(
-    `INSERT INTO computers(id,displayName,daemonEndpoint,createdAt,updatedAt) VALUES('c','C','${endpoint}',1,1); INSERT INTO agents(id,computerId,runtimeType,createdAt,updatedAt) VALUES('a','c','claude',1,1); INSERT INTO repos(id,repoType,gitUrl,createdAt,updatedAt) VALUES('r','git','x',1,1); INSERT INTO tasks(id,repoId,title,description,status,createdAt,updatedAt) VALUES(1,'r','T','','open',1,1); INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,lastStatus,lastStatusAt,createdAt,updatedAt) VALUES('s',1,'a','c','active','idle',1,1,1);`,
+    `INSERT INTO computers(id,name,daemonEndpoint,createdAt,updatedAt) VALUES(1,'C','${endpoint}',1,1); INSERT INTO agents(id,name,computerId,runtimeType,createdAt,updatedAt) VALUES(2,'Agent 2',1,'claude',1,1); INSERT INTO repos(id,name,repoType,gitUrl,createdAt,updatedAt) VALUES(1,'Repo 1','git','x',1,1); INSERT INTO tasks(id,repoId,title,description,status,createdAt,updatedAt) VALUES(1,1,'T','','open',1,1); INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,lastStatus,lastStatusAt,createdAt,updatedAt) VALUES(1,1,2,1,'active','idle',1,1,1);`,
   )
 }
 async function fake(h: Parameters<typeof createServer>[0]) {
@@ -91,7 +91,7 @@ async function fake(h: Parameters<typeof createServer>[0]) {
   return `http://127.0.0.1:${a.port}`
 }
 const event = (seq: number, text: string) => ({
-  sessionId: 's',
+  sessionId: 1,
   seq,
   type: 'UserPrompt',
   data: { text },
@@ -104,7 +104,7 @@ describe('message relay', () => {
     const ws = await connect(),
       got = frames(ws)
     ws.send(JSON.stringify({ type: 'ping' }))
-    ws.send(JSON.stringify({ type: 'subscribe', requestId: 'x', sessionId: 'missing', lastSeq: 0 }))
+    ws.send(JSON.stringify({ type: 'subscribe', requestId: 'x', sessionId: 999, lastSeq: 0 }))
     await waitFor(() => got.length === 2)
     expect(got).toContainEqual({ type: 'pong' })
     expect(got).toContainEqual({
@@ -130,9 +130,9 @@ describe('message relay', () => {
     fixture(endpoint)
     const ws = await connect(),
       got = frames(ws)
-    ws.send(JSON.stringify({ type: 'subscribe', requestId: 'one', sessionId: 's', lastSeq: 1 }))
+    ws.send(JSON.stringify({ type: 'subscribe', requestId: 'one', sessionId: 1, lastSeq: 1 }))
     await waitFor(() => got.filter((x) => x.type === 'session-event').length === 2)
-    expect(requests).toEqual([{ sessionId: 's', afterSeq: 1 }])
+    expect(requests).toEqual([{ sessionId: 1, afterSeq: 1 }])
     expect(
       got.filter((x) => x.type === 'session-event').map((x) => (x.event as { seq: number }).seq),
     ).toEqual([2, 5])
@@ -144,14 +144,14 @@ describe('message relay', () => {
       }
       res.writeHead(200, { 'content-type': 'text/event-stream' })
       const known = {
-        sessionId: 's',
+        sessionId: 1,
         seq: 2,
         type: 'UserPrompt',
         data: { text: 'go', futureData: 1 },
         futureEvent: true,
       }
       const future = {
-        sessionId: 's',
+        sessionId: 1,
         seq: 3,
         type: 'FutureEvent',
         data: { raw: 'visible' },
@@ -164,18 +164,18 @@ describe('message relay', () => {
     fixture(endpoint)
     const ws = await connect(),
       got = frames(ws)
-    ws.send(JSON.stringify({ type: 'subscribe', requestId: 'future', sessionId: 's', lastSeq: 0 }))
+    ws.send(JSON.stringify({ type: 'subscribe', requestId: 'future', sessionId: 1, lastSeq: 0 }))
     await waitFor(() => got.filter((x) => x.type === 'session-event').length === 2)
     const events = got.filter((x) => x.type === 'session-event').map((x) => x.event)
     expect(events).toEqual([
       {
-        sessionId: 's',
+        sessionId: 1,
         seq: 2,
         type: 'UserPrompt',
         data: { text: 'go', futureData: 1 },
         futureEvent: true,
       },
-      { sessionId: 's', seq: 3, type: 'FutureEvent', data: { raw: 'visible' }, futureEvent: 2 },
+      { sessionId: 1, seq: 3, type: 'FutureEvent', data: { raw: 'visible' }, futureEvent: 2 },
     ])
   })
   it('uses independent streams and aborts one on unsubscribe', async () => {
@@ -194,15 +194,15 @@ describe('message relay', () => {
       b = await connect(),
       af = frames(a),
       bf = frames(b)
-    a.send(JSON.stringify({ type: 'subscribe', requestId: 'a', sessionId: 's', lastSeq: 0 }))
-    b.send(JSON.stringify({ type: 'subscribe', requestId: 'b', sessionId: 's', lastSeq: 0 }))
+    a.send(JSON.stringify({ type: 'subscribe', requestId: 'a', sessionId: 1, lastSeq: 0 }))
+    b.send(JSON.stringify({ type: 'subscribe', requestId: 'b', sessionId: 1, lastSeq: 0 }))
     await waitFor(
       () =>
         opened === 2 &&
         af.some((x) => x.type === 'session-event') &&
         bf.some((x) => x.type === 'session-event'),
     )
-    a.send(JSON.stringify({ type: 'unsubscribe', requestId: 'u', sessionId: 's' }))
+    a.send(JSON.stringify({ type: 'unsubscribe', requestId: 'u', sessionId: 1 }))
     await waitFor(() => aborted >= 1 && af.some((x) => x.type === 'unsubscribe-response'))
     expect(b.readyState).toBe(WebSocket.OPEN)
   })
@@ -214,15 +214,15 @@ describe('message relay', () => {
     ws.send(JSON.stringify({ type: 'subscribe-task', requestId: 't1', taskId: 1, lastEventId: 0 }))
     await waitFor(() => got.some((x) => x.type === 'task-event'))
     await rpc('comment/create', { taskId: 1, content: 'live' })
-    await rpc('agent/create', { id: 'a2', computerId: 'c', runtimeType: 'claude' })
-    const created = await rpc('task/create', { repoId: 'r', title: 'Created over WS' })
+    await rpc('agent/create', { name: 'Fixture agent a2', computerId: 1, runtimeType: 'claude' })
+    const created = await rpc('task/create', { repoId: 1, title: 'Created over WS' })
     await rpc('task/updateAgents', {
       id: created.id,
-      changes: [{ action: 'assign_agent', agentId: 'a2' }],
+      changes: [{ action: 'assign_agent', agentId: 2 }],
     })
     await rpc('task/updateAgents', {
       id: created.id,
-      changes: [{ action: 'pause_agent', agentId: 'a2' }],
+      changes: [{ action: 'pause_agent', agentId: 2 }],
     })
     await waitFor(() => {
       const types = got
@@ -255,7 +255,7 @@ describe('message relay', () => {
     fixture(endpoint)
     const ws = await connect(),
       got = frames(ws)
-    ws.send(JSON.stringify({ type: 'subscribe', requestId: 'e', sessionId: 's', lastSeq: 0 }))
+    ws.send(JSON.stringify({ type: 'subscribe', requestId: 'e', sessionId: 1, lastSeq: 0 }))
     await waitFor(() => got.some((x) => x.type === 'subscribe-response'))
     expect(got).toContainEqual({
       type: 'subscribe-response',
@@ -263,7 +263,7 @@ describe('message relay', () => {
       ok: false,
       error: { code: 'MessageStoreNotFound', message: 'Message store not found' },
     })
-    ws.send(JSON.stringify({ type: 'subscribe', requestId: 'p', sessionId: 's', lastSeq: 0 }))
+    ws.send(JSON.stringify({ type: 'subscribe', requestId: 'p', sessionId: 1, lastSeq: 0 }))
     await waitFor(() => got.some((x) => x.type === 'session-event'))
     await new Promise((r) => setTimeout(r, 20))
     expect(
@@ -282,7 +282,7 @@ describe('message relay', () => {
     fixture(endpoint)
     const ws = await connect(),
       got = frames(ws)
-    ws.send(JSON.stringify({ type: 'subscribe', requestId: 'x', sessionId: 's', lastSeq: 0 }))
+    ws.send(JSON.stringify({ type: 'subscribe', requestId: 'x', sessionId: 1, lastSeq: 0 }))
     await waitFor(() => got.some((x) => x.type === 'session-event'))
     ws.close()
     await waitFor(() => closed)
@@ -299,7 +299,7 @@ describe('message relay', () => {
     fixture(endpoint)
     const ws = await connect(),
       got = frames(ws)
-    ws.send(JSON.stringify({ type: 'subscribe', requestId: 'long', sessionId: 's', lastSeq: 0 }))
+    ws.send(JSON.stringify({ type: 'subscribe', requestId: 'long', sessionId: 1, lastSeq: 0 }))
     await waitFor(() => got.filter((x) => x.type === 'session-event').length === 2)
     expect(
       got.filter((x) => x.type === 'session-event').map((x) => (x.event as { seq: number }).seq),
@@ -325,7 +325,7 @@ describe('message relay', () => {
     fixture(endpoint)
     const ws = await connect(),
       got = frames(ws)
-    ws.send(JSON.stringify({ type: 'subscribe', requestId: 'slow', sessionId: 's', lastSeq: 0 }))
+    ws.send(JSON.stringify({ type: 'subscribe', requestId: 'slow', sessionId: 1, lastSeq: 0 }))
     await waitFor(() => sessionSends === 1)
     await new Promise((resolve) => setTimeout(resolve, 30))
     expect(sessionSends).toBe(1)
@@ -344,7 +344,7 @@ describe('message relay', () => {
     fixture(endpoint)
     const ws = await connect(),
       got = frames(ws)
-    ws.send(JSON.stringify({ type: 'subscribe', requestId: 'stop', sessionId: 's', lastSeq: 0 }))
+    ws.send(JSON.stringify({ type: 'subscribe', requestId: 'stop', sessionId: 1, lastSeq: 0 }))
     await waitFor(() => got.some((x) => x.type === 'session-event'))
     await closeRelay()
     await waitFor(() => closed)
@@ -361,7 +361,7 @@ describe('message relay', () => {
         res.writeHead(200, { 'content-type': 'text/event-stream' })
         res.write(
           Buffer.from(
-            `id: 2\nevent: session-message\ndata: {"sessionId":"s","seq":2,"type":"UserPrompt","data":{"text":"${canary}`,
+            `id: 2\nevent: session-message\ndata: {"sessionId":1,"seq":2,"type":"UserPrompt","data":{"text":"${canary}`,
             'utf8',
           ),
         )
@@ -370,7 +370,7 @@ describe('message relay', () => {
       fixture(endpoint)
       const ws = await connect(),
         got = frames(ws)
-      ws.send(JSON.stringify({ type: 'subscribe', requestId: 'utf8', sessionId: 's', lastSeq: 0 }))
+      ws.send(JSON.stringify({ type: 'subscribe', requestId: 'utf8', sessionId: 1, lastSeq: 0 }))
       await waitFor(() => logs.length === 1)
       expect(got.filter((x) => x.type === 'session-event')).toEqual([])
       expect(logs[0]).toContain('InvalidUtf8')
@@ -392,7 +392,7 @@ describe('message relay', () => {
     fixture(endpoint)
     const ws = await connect(),
       got = frames(ws)
-    ws.send(JSON.stringify({ type: 'subscribe', requestId: 'x', sessionId: 's', lastSeq: 0 }))
+    ws.send(JSON.stringify({ type: 'subscribe', requestId: 'x', sessionId: 1, lastSeq: 0 }))
     await waitFor(() => got.some((x) => x.type === 'session-event'))
     for (const file of readdirSync(root, { recursive: true })
       .map(String)
@@ -412,7 +412,7 @@ it('publishes scheduler-created Events and projections to already connected subs
   const d = deps
   d.db.sqlite
     .prepare(
-      `UPDATE tasks SET agentIds='["a"]',executorAgentId='a',autoFollowUpEnabled=1,autoFollowUpLastActivityAt=1 WHERE id=1`,
+      `UPDATE tasks SET agentIds='[2]',executorAgentId=2,autoFollowUpEnabled=1,autoFollowUpLastActivityAt=1 WHERE id=1`,
     )
     .run()
   await new (await import('../../src/scheduler.js')).Scheduler(d.db.sqlite, {

@@ -71,13 +71,13 @@ vi.mock('../../../src/runtime/codex/worker-adapter.js', () => ({
 
 import { loadWorkerSession } from '../../../src/runtime/worker/worker-entry-adapter'
 
-const wrappersDir = taskSessionWrappersDir(1013, 's1')
+const wrappersDir = taskSessionWrappersDir(1013, 335153)
 
 const config: WorkerStartConfig = {
   runtimeType: 'opencode',
-  sessionId: 's1',
+  sessionId: 335153,
   taskId: 1013,
-  agentId: 'a1',
+  agentId: 603396,
   workdir: '/work',
   messageStorePath: '/messages.sqlite',
   providerEnv: { OPENCODE_PROVIDER_ID: 'provider-a' },

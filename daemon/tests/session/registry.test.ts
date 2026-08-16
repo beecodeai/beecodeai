@@ -34,7 +34,7 @@ function makeMockRuntimeSession(opts?: {
   getContextUsage?: () => Promise<any>
 }): IRuntimeSession {
   return {
-    sessionId: 'rs1',
+    sessionId: 308836,
     messages:
       opts?.messages ??
       async function* () {
@@ -53,7 +53,7 @@ function makeCrashingRuntimeSession(crashAfterMs = 5): {
 } {
   let throwError: Error | null = null
   const rs: IRuntimeSession = {
-    sessionId: 'rs1',
+    sessionId: 308836,
     messages: async function* () {
       while (!throwError) {
         await new Promise((r) => setTimeout(r, crashAfterMs))
@@ -75,10 +75,10 @@ describe('SessionRegistry (Route S)', () => {
   it('openSession creates an entry with idle status', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     registry.openSession({
-      sessionId: 's1',
+      sessionId: 335153,
       runtimeSession: makeMockRuntimeSession(),
     })
-    const entry = registry.get('s1')
+    const entry = registry.get(335153)
     expect(entry).toBeDefined()
     expect(entry!.status).toBe('idle')
     expect(entry!.buffer).toBeDefined()
@@ -88,12 +88,12 @@ describe('SessionRegistry (Route S)', () => {
   it('openSession throws if sessionId already exists', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     registry.openSession({
-      sessionId: 's1',
+      sessionId: 335153,
       runtimeSession: makeMockRuntimeSession(),
     })
     expect(() =>
       registry.openSession({
-        sessionId: 's1',
+        sessionId: 335153,
         runtimeSession: makeMockRuntimeSession(),
       }),
     ).toThrow(/already exists/)
@@ -103,7 +103,7 @@ describe('SessionRegistry (Route S)', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     expect(registry.activeCount).toBe(0)
     registry.openSession({
-      sessionId: 's1',
+      sessionId: 335153,
       runtimeSession: makeMockRuntimeSession(),
     })
     expect(registry.activeCount).toBe(1)
@@ -113,35 +113,35 @@ describe('SessionRegistry (Route S)', () => {
     const onStatusChange = vi.fn()
     const registry = new SessionRegistry({ idleTimeoutMs: 0, onStatusChange })
     registry.openSession({
-      sessionId: 's1',
+      sessionId: 335153,
       runtimeSession: makeMockRuntimeSession(),
     })
-    expect(registry.get('s1')!.status).toBe('idle')
-    expect(onStatusChange).toHaveBeenCalledWith('s1', 'idle')
+    expect(registry.get(335153)!.status).toBe('idle')
+    expect(onStatusChange).toHaveBeenCalledWith(335153, 'idle')
   })
 
   it('markTurnRunning 更新状态并广播 onStatusChange（idle → turn-running）', () => {
     const onStatusChange = vi.fn()
     const registry = new SessionRegistry({ idleTimeoutMs: 0, onStatusChange })
     registry.openSession({
-      sessionId: 's1',
+      sessionId: 335153,
       runtimeSession: makeMockRuntimeSession(),
     })
     onStatusChange.mockClear()
 
-    registry.markTurnRunning('s1')
-    expect(registry.get('s1')!.status).toBe('turn-running')
-    expect(onStatusChange).toHaveBeenCalledWith('s1', 'turn-running')
+    registry.markTurnRunning(335153)
+    expect(registry.get(335153)!.status).toBe('turn-running')
+    expect(onStatusChange).toHaveBeenCalledWith(335153, 'turn-running')
   })
 
   it('markTurnRunning 只更新 Registry 状态，不访问 Handle 内部状态', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     registry.openSession({
-      sessionId: 's1',
+      sessionId: 335153,
       runtimeSession: makeMockRuntimeSession(),
     })
-    registry.markTurnRunning('s1')
-    const entry = registry.get('s1')!
+    registry.markTurnRunning(335153)
+    const entry = registry.get(335153)!
     expect(entry.status).toBe('turn-running')
     expect(entry.lastTurnAt).toBeDefined()
   })
@@ -156,10 +156,10 @@ describe('SessionRegistry (Route S)', () => {
         }
       },
     })
-    registry.openSession({ sessionId: 's1', runtimeSession: rs })
+    registry.openSession({ sessionId: 335153, runtimeSession: rs })
     closed = true
-    await registry.close('s1')
-    expect(registry.get('s1')).toBeUndefined()
+    await registry.close(335153)
+    expect(registry.get(335153)).toBeUndefined()
     expect(registry.activeCount).toBe(0)
   })
 
@@ -174,19 +174,19 @@ describe('SessionRegistry (Route S)', () => {
     const onSessionClosed = vi.fn()
     const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionClosed })
     registry.openSession({
-      sessionId: 's1',
+      sessionId: 335153,
       runtimeSession: makeMockRuntimeSession({ close: runtimeClose }),
     })
 
-    const first = registry.close('s1', { closeCause: 'task_lifecycle' })
-    const second = registry.close('s1', { closeCause: 'resource_killed', dimension: 'memory' })
+    const first = registry.close(335153, { closeCause: 'task_lifecycle' })
+    const second = registry.close(335153, { closeCause: 'resource_killed', dimension: 'memory' })
     expect(runtimeClose).toHaveBeenCalledOnce()
 
     releaseClose()
     await expect(Promise.all([first, second])).resolves.toEqual([undefined, undefined])
     expect(onSessionClosed).toHaveBeenCalledOnce()
     expect(onSessionClosed).toHaveBeenCalledWith(
-      's1',
+      335153,
       expect.objectContaining({ closeCause: 'task_lifecycle' }),
     )
   })
@@ -198,15 +198,15 @@ describe('SessionRegistry (Route S)', () => {
       .mockResolvedValueOnce(undefined)
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     registry.openSession({
-      sessionId: 's1',
+      sessionId: 335153,
       runtimeSession: makeMockRuntimeSession({ close }),
     })
 
-    await expect(registry.close('s1')).rejects.toThrow('close transport failed')
-    expect(registry.get('s1')).toBeDefined()
-    await expect(registry.close('s1')).resolves.toBeUndefined()
+    await expect(registry.close(335153)).rejects.toThrow('close transport failed')
+    expect(registry.get(335153)).toBeDefined()
+    await expect(registry.close(335153)).resolves.toBeUndefined()
     expect(close).toHaveBeenCalledTimes(2)
-    expect(registry.get('s1')).toBeUndefined()
+    expect(registry.get(335153)).toBeUndefined()
   })
 
   it('close on unknown session is a no-op', async () => {
@@ -217,11 +217,11 @@ describe('SessionRegistry (Route S)', () => {
   it('close persists supplied terminal diagnostics without changing reopen semantics', async () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     const rs = makeMockRuntimeSession()
-    const entry = registry.openSession({ sessionId: 's1', runtimeSession: rs })
+    const entry = registry.openSession({ sessionId: 335153, runtimeSession: rs })
     const append = vi.fn().mockReturnValue({ normalizedMessages: [] })
     entry.messageWriter = { append, close: vi.fn() } as never
 
-    await registry.close('s1', {
+    await registry.close(335153, {
       reason: 'stalled',
       stallType: 'quiet-hot',
       lastRuntimeOutputAt: 123,
@@ -240,14 +240,14 @@ describe('SessionRegistry (Route S)', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionDead })
     const { rs, trigger } = makeCrashingRuntimeSession()
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    registry.openSession({ sessionId: 's1', runtimeSession: rs })
+    registry.openSession({ sessionId: 335153, runtimeSession: rs })
     trigger()
     await new Promise((r) => setTimeout(r, 20))
     expect(onSessionDead).toHaveBeenCalledWith(
-      's1',
+      335153,
       expect.objectContaining({ message: 'SDK exploded' }),
     )
-    expect(registry.get('s1')).toBeUndefined()
+    expect(registry.get(335153)).toBeUndefined()
     consoleSpy.mockRestore()
   })
 
@@ -262,9 +262,9 @@ describe('SessionRegistry (Route S)', () => {
         }
       },
     })
-    registry.openSession({ sessionId: 's1', runtimeSession: rs })
+    registry.openSession({ sessionId: 335153, runtimeSession: rs })
     closed = true
-    await registry.close('s1')
+    await registry.close(335153)
     expect(onSessionDead).not.toHaveBeenCalled()
   })
 
@@ -292,11 +292,11 @@ describe('SessionRegistry (Route S)', () => {
         await new Promise(() => {})
       },
     })
-    registry.openSession({ sessionId: 's1', runtimeSession: rs })
+    registry.openSession({ sessionId: 335153, runtimeSession: rs })
     // 让 consumer 循环消费到 result 消息（onTurnError 在 onTurnEnd 内同步触发）
     await new Promise((r) => setTimeout(r, 20))
     expect(onTurnError).toHaveBeenCalledWith(
-      's1',
+      335153,
       expect.objectContaining({
         code: 'TURN_ERROR',
         message: expect.stringContaining('image_url'),
@@ -305,8 +305,8 @@ describe('SessionRegistry (Route S)', () => {
     // 不应走 SDK 死亡路径
     expect(onSessionDead).not.toHaveBeenCalled()
     // session 仍保留在 registry（本次不关闭），状态为 turn-error
-    expect(registry.get('s1')).toBeDefined()
-    expect(registry.get('s1')!.status).toBe('turn-error')
+    expect(registry.get(335153)).toBeDefined()
+    expect(registry.get(335153)!.status).toBe('turn-error')
   })
 
   it('onTurnError NOT invoked on a successful (completed) turn', async () => {
@@ -324,10 +324,10 @@ describe('SessionRegistry (Route S)', () => {
         await new Promise(() => {})
       },
     })
-    registry.openSession({ sessionId: 's1', runtimeSession: rs })
+    registry.openSession({ sessionId: 335153, runtimeSession: rs })
     await new Promise((r) => setTimeout(r, 20))
     expect(onTurnError).not.toHaveBeenCalled()
-    expect(registry.get('s1')!.status).toBe('idle')
+    expect(registry.get(335153)!.status).toBe('idle')
   })
 
   it('onTurnError NOT invoked on explicit close (no error result)', async () => {
@@ -341,9 +341,9 @@ describe('SessionRegistry (Route S)', () => {
         }
       },
     })
-    registry.openSession({ sessionId: 's1', runtimeSession: rs })
+    registry.openSession({ sessionId: 335153, runtimeSession: rs })
     closed = true
-    await registry.close('s1')
+    await registry.close(335153)
     expect(onTurnError).not.toHaveBeenCalled()
   })
 
@@ -358,11 +358,11 @@ describe('SessionRegistry (Route S)', () => {
         }
       },
     })
-    registry.openSession({ sessionId: 's1', runtimeSession: rs })
+    registry.openSession({ sessionId: 335153, runtimeSession: rs })
     closed = true
-    await registry.close('s1')
+    await registry.close(335153)
     expect(onSessionClosed).toHaveBeenCalledWith(
-      's1',
+      335153,
       expect.objectContaining({ closeCause: 'manual' }),
     )
   })
@@ -371,26 +371,26 @@ describe('SessionRegistry (Route S)', () => {
     const onSessionClosed = vi.fn()
     const registry = new SessionRegistry({ idleTimeoutMs: 50, onSessionClosed })
     registry.openSession({
-      sessionId: 's1',
+      sessionId: 335153,
       runtimeSession: makeMockRuntimeSession(),
     })
     await new Promise((r) => setTimeout(r, 700))
     expect(onSessionClosed).toHaveBeenCalledWith(
-      's1',
+      335153,
       expect.objectContaining({ closeCause: 'idle_timeout' }),
     )
-    expect(registry.get('s1')).toBeUndefined()
+    expect(registry.get(335153)).toBeUndefined()
   })
 
   it('reports idle_timeout as the close cause', async () => {
     const onSessionClosed = vi.fn()
     const registry = new SessionRegistry({ idleTimeoutMs: 50, onSessionClosed })
-    registry.openSession({ sessionId: 's1', runtimeSession: makeMockRuntimeSession() })
+    registry.openSession({ sessionId: 335153, runtimeSession: makeMockRuntimeSession() })
 
     await new Promise((resolve) => setTimeout(resolve, 700))
 
     expect(onSessionClosed).toHaveBeenCalledWith(
-      's1',
+      335153,
       expect.objectContaining({ closeCause: 'idle_timeout', status: 'idle' }),
     )
   })
@@ -401,7 +401,7 @@ describe('SessionRegistry (Route S)', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionClosed, onSessionDead })
     const { rs, trigger } = makeCrashingRuntimeSession()
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    registry.openSession({ sessionId: 's1', runtimeSession: rs })
+    registry.openSession({ sessionId: 335153, runtimeSession: rs })
     trigger()
     await new Promise((r) => setTimeout(r, 20))
     expect(onSessionDead).toHaveBeenCalled()
@@ -418,7 +418,7 @@ describe('SessionRegistry (Route S)', () => {
   it('stalled close: runtime death during kill does not preempt stalled terminal', async () => {
     let killTriggered = false
     const rs: IRuntimeSession = {
-      sessionId: 'rs1',
+      sessionId: 308836,
       messages: async function* () {
         while (!killTriggered) await new Promise((r) => setTimeout(r, 2))
         throw new Error('runtime killed by cgroup')
@@ -431,21 +431,21 @@ describe('SessionRegistry (Route S)', () => {
     const onSessionClosed = vi.fn()
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionDead, onSessionClosed })
-    registry.openSession({ sessionId: 's1', runtimeSession: rs })
+    registry.openSession({ sessionId: 335153, runtimeSession: rs })
 
     // 1. 先 beginClose 封住 closing 边界（stall-detector 在 cgroup.kill 前调用）
-    expect(registry.beginClose('s1')).toBe(true)
-    expect(registry.get('s1')!.status).toBe('closing')
+    expect(registry.beginClose(335153)).toBe(true)
+    expect(registry.get(335153)!.status).toBe('closing')
     // 2. cgroup.kill 副作用：consumer 抛错（runtime death）
     killTriggered = true
     await new Promise((r) => setTimeout(r, 30))
     // 3. registry.close 写唯一 stalled terminal 并清理
-    await registry.close('s1', { reason: 'stalled', stallType: 'quiet-hot' })
+    await registry.close(335153, { reason: 'stalled', stallType: 'quiet-hot' })
 
     // onSessionClosed 恰好一次；runtime death 发生在 closing 之后被 sink 屏蔽，不走 onSessionDead
     expect(onSessionClosed).toHaveBeenCalledTimes(1)
     expect(onSessionDead).not.toHaveBeenCalled()
-    expect(registry.get('s1')).toBeUndefined()
+    expect(registry.get(335153)).toBeUndefined()
     consoleSpy.mockRestore()
   })
 
@@ -455,30 +455,30 @@ describe('SessionRegistry (Route S)', () => {
     const onSessionDead = vi.fn()
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionDead })
-    registry.openSession({ sessionId: 's1', runtimeSession: makeMockRuntimeSession() })
+    registry.openSession({ sessionId: 335153, runtimeSession: makeMockRuntimeSession() })
     // 提前持有 buffer 引用：markSessionFailed 会清理 entry，之后 registry.get 返回 undefined
-    const _buffer = registry.get('s1')!.buffer
+    const _buffer = registry.get(335153)!.buffer
 
     // 挂一个 driver，验证 markSessionFailed 会取消它
     let driverCancelled = false
-    registry.setPromptDriver('s1', {
+    registry.setPromptDriver(335153, {
       done: Promise.resolve(),
       cancel: () => {
         driverCancelled = true
       },
     })
 
-    registry.markSessionFailed('s1', 'native crash: boom')
+    registry.markSessionFailed(335153, 'native crash: boom')
 
     // 1. prompt driver 被取消
     expect(driverCancelled).toBe(true)
     // 2. onSessionDead 被触发
-    expect(onSessionDead).toHaveBeenCalledWith('s1', {
+    expect(onSessionDead).toHaveBeenCalledWith(335153, {
       code: 'SESSION_FAILED',
       message: 'native crash: boom',
     })
     // 4. entry 清理
-    expect(registry.get('s1')).toBeUndefined()
+    expect(registry.get(335153)).toBeUndefined()
     expect(registry.activeCount).toBe(0)
 
     consoleSpy.mockRestore()
@@ -494,26 +494,26 @@ describe('SessionRegistry (Route S)', () => {
   it('idle TTL auto-closes after idleTimeoutMs', async () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 50 })
     registry.openSession({
-      sessionId: 's1',
+      sessionId: 335153,
       runtimeSession: makeMockRuntimeSession(),
     })
-    expect(registry.get('s1')).toBeDefined()
+    expect(registry.get(335153)).toBeDefined()
     await new Promise((r) => setTimeout(r, 700))
-    expect(registry.get('s1')).toBeUndefined()
+    expect(registry.get(335153)).toBeUndefined()
   })
 
   it('does not close a turn-running session when the idle TTL elapses', async () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 50 })
     registry.openSession({
-      sessionId: 's1',
+      sessionId: 335153,
       runtimeSession: makeMockRuntimeSession(),
     })
 
-    registry.markTurnRunning('s1')
+    registry.markTurnRunning(335153)
     await new Promise((resolve) => setTimeout(resolve, 80))
 
-    expect(registry.get('s1')).toBeDefined()
-    expect(registry.get('s1')!.status).toBe('turn-running')
+    expect(registry.get(335153)).toBeDefined()
+    expect(registry.get(335153)!.status).toBe('turn-running')
   })
 
   it('starts idle TTL after a turn completes rather than when the turn starts', async () => {
@@ -523,7 +523,7 @@ describe('SessionRegistry (Route S)', () => {
     })
     const registry = new SessionRegistry({ idleTimeoutMs: 50 })
     registry.openSession({
-      sessionId: 's1',
+      sessionId: 335153,
       runtimeSession: makeMockRuntimeSession({
         messages: async function* () {
           await turnCompleted
@@ -536,103 +536,103 @@ describe('SessionRegistry (Route S)', () => {
       }),
     })
 
-    registry.markTurnRunning('s1')
+    registry.markTurnRunning(335153)
     await new Promise((resolve) => setTimeout(resolve, 30))
     completeTurn()
     await new Promise((resolve) => setTimeout(resolve, 30))
 
-    expect(registry.get('s1')).toBeDefined()
-    expect(registry.get('s1')!.status).toBe('idle')
+    expect(registry.get(335153)).toBeDefined()
+    expect(registry.get(335153)!.status).toBe('idle')
   })
 
   it('idleTimeoutMs=0 disables idle TTL', async () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     registry.openSession({
-      sessionId: 's1',
+      sessionId: 335153,
       runtimeSession: makeMockRuntimeSession(),
     })
     await new Promise((r) => setTimeout(r, 50))
-    expect(registry.get('s1')).toBeDefined()
+    expect(registry.get(335153)).toBeDefined()
   })
 
   it('touch refreshes idle TTL', async () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 50 })
     registry.openSession({
-      sessionId: 's1',
+      sessionId: 335153,
       runtimeSession: makeMockRuntimeSession(),
     })
     await new Promise((r) => setTimeout(r, 30))
-    registry.touch('s1')
+    registry.touch(335153)
     await new Promise((r) => setTimeout(r, 30))
-    expect(registry.get('s1')).toBeDefined()
+    expect(registry.get(335153)).toBeDefined()
   })
 
   // ─── registerPlaceholder + preparing 状态 ─────────────────────────────
 
   it('registerPlaceholder creates entry with preparing status', () => {
     const registry = new SessionRegistry()
-    const entry = registry.registerPlaceholder('s1')
-    expect(entry.sessionId).toBe('s1')
+    const entry = registry.registerPlaceholder(335153)
+    expect(entry.sessionId).toBe(335153)
     expect(entry.status).toBe('preparing')
     expect(entry.session).toBeNull()
     expect(entry.turnQueue).toBeNull()
     expect(entry.buffer).toBeDefined()
-    expect(registry.get('s1')).toBe(entry)
+    expect(registry.get(335153)).toBe(entry)
     expect(registry.activeCount).toBe(1)
   })
 
   it('does not run the idle TTL while a session is preparing', async () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 50 })
-    registry.registerPlaceholder('s1')
+    registry.registerPlaceholder(335153)
 
     await new Promise((resolve) => setTimeout(resolve, 80))
 
-    expect(registry.get('s1')).toBeDefined()
-    expect(registry.get('s1')!.status).toBe('preparing')
+    expect(registry.get(335153)).toBeDefined()
+    expect(registry.get(335153)!.status).toBe('preparing')
   })
 
   it('registerPlaceholder throws if sessionId already exists', () => {
     const registry = new SessionRegistry()
-    registry.registerPlaceholder('s1')
-    expect(() => registry.registerPlaceholder('s1')).toThrow('Session already exists')
+    registry.registerPlaceholder(335153)
+    expect(() => registry.registerPlaceholder(335153)).toThrow('Session already exists')
   })
 
   it('registerPlaceholder throws if session already opened', () => {
     const registry = new SessionRegistry()
     registry.openSession({
-      sessionId: 's1',
+      sessionId: 335153,
       runtimeSession: makeMockRuntimeSession(),
     })
-    expect(() => registry.registerPlaceholder('s1')).toThrow('Session already exists')
+    expect(() => registry.registerPlaceholder(335153)).toThrow('Session already exists')
   })
 
   it('close works on preparing entry', async () => {
     const registry = new SessionRegistry()
-    registry.registerPlaceholder('s1')
-    await registry.close('s1')
-    expect(registry.get('s1')).toBeUndefined()
+    registry.registerPlaceholder(335153)
+    await registry.close(335153)
+    expect(registry.get(335153)).toBeUndefined()
     expect(registry.activeCount).toBe(0)
   })
 
   it('interrupt throws SessionNotReady on preparing entry', async () => {
     const registry = new SessionRegistry()
-    registry.registerPlaceholder('s1')
-    await expect(registry.interrupt('s1')).rejects.toThrow('Session s1 is still preparing')
+    registry.registerPlaceholder(335153)
+    await expect(registry.interrupt(335153)).rejects.toThrow('Session 335153 is still preparing')
   })
 
   it('openSession reuses preparing entry', () => {
     const registry = new SessionRegistry()
-    const placeholder = registry.registerPlaceholder('s1')
-    registry.attachTurnQueue('s1')
+    const placeholder = registry.registerPlaceholder(335153)
+    registry.attachTurnQueue(335153)
     const entry = registry.openSession({
-      sessionId: 's1',
-      agentId: 'a1',
+      sessionId: 335153,
+      agentId: 603396,
       taskId: 1000,
       runtimeSession: makeMockRuntimeSession(),
     })
     expect(entry).toBe(placeholder)
     expect(entry.status).toBe('idle')
-    expect(entry.agentId).toBe('a1')
+    expect(entry.agentId).toBe(603396)
     expect(entry.taskId).toBe(1000)
     expect(entry.session).toBeDefined()
     expect(entry.turnQueue).toBeDefined()
@@ -640,11 +640,11 @@ describe('SessionRegistry (Route S)', () => {
 
   it('openSession with preparing entry does not create new buffer', () => {
     const registry = new SessionRegistry()
-    const placeholder = registry.registerPlaceholder('s1')
-    registry.attachTurnQueue('s1')
+    const placeholder = registry.registerPlaceholder(335153)
+    registry.attachTurnQueue(335153)
     const bufferBefore = placeholder.buffer
     const entry = registry.openSession({
-      sessionId: 's1',
+      sessionId: 335153,
       runtimeSession: makeMockRuntimeSession(),
     })
     expect(entry.buffer).toBe(bufferBefore)
@@ -654,10 +654,10 @@ describe('SessionRegistry (Route S)', () => {
 describe('attachTurnQueue (turnQueue 生命周期收口)', () => {
   it('创建并挂载空 turnQueue；Task Event 只能由 catch-up admission pushBatch', async () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
-    registry.registerPlaceholder('s1')
-    const q = registry.attachTurnQueue('s1')
+    registry.registerPlaceholder(335153)
+    const q = registry.attachTurnQueue(335153)
     expect(q).toBeDefined()
-    expect(registry.get('s1')!.turnQueue).toBe(q)
+    expect(registry.get(335153)!.turnQueue).toBe(q)
     q.close()
     await expect(q.drainAll()).resolves.toEqual([])
   })
@@ -669,26 +669,26 @@ describe('attachTurnQueue (turnQueue 生命周期收口)', () => {
 
   it('turnQueue 已挂载时抛错（防重复挂载）', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
-    registry.registerPlaceholder('s1')
-    registry.attachTurnQueue('s1')
-    expect(() => registry.attachTurnQueue('s1')).toThrow(/already attached/i)
+    registry.registerPlaceholder(335153)
+    registry.attachTurnQueue(335153)
+    expect(() => registry.attachTurnQueue(335153)).toThrow(/already attached/i)
   })
 
   it('挂载后 entry 仍为 preparing 状态（attach 不改变 status）', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
-    registry.registerPlaceholder('s1')
-    registry.attachTurnQueue('s1')
-    expect(registry.get('s1')!.status).toBe('preparing')
+    registry.registerPlaceholder(335153)
+    registry.attachTurnQueue(335153)
+    expect(registry.get(335153)!.status).toBe('preparing')
   })
 })
 
 describe('openSession 强制 attach 收口（防延迟挂载回归）', () => {
   it('复用 preparing entry 但未 attach turnQueue → 抛错', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
-    registry.registerPlaceholder('s1')
+    registry.registerPlaceholder(335153)
     expect(() =>
       registry.openSession({
-        sessionId: 's1',
+        sessionId: 335153,
         runtimeSession: makeMockRuntimeSession(),
       }),
     ).toThrow(/not attached/i)
@@ -696,10 +696,10 @@ describe('openSession 强制 attach 收口（防延迟挂载回归）', () => {
 
   it('复用 preparing entry 且已 attach turnQueue → 正常 openSession', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
-    registry.registerPlaceholder('s1')
-    registry.attachTurnQueue('s1')
+    registry.registerPlaceholder(335153)
+    registry.attachTurnQueue(335153)
     const entry = registry.openSession({
-      sessionId: 's1',
+      sessionId: 335153,
       runtimeSession: makeMockRuntimeSession(),
     })
     expect(entry.status).toBe('idle')
@@ -709,7 +709,7 @@ describe('openSession 强制 attach 收口（防延迟挂载回归）', () => {
   it('新建路径内部只自动 attach 空队列', async () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     const entry = registry.openSession({
-      sessionId: 's1',
+      sessionId: 335153,
       runtimeSession: makeMockRuntimeSession(),
     })
     expect(entry.status).toBe('idle')
@@ -735,8 +735,8 @@ describe('closeAll', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     const first = makeMockRuntimeSession()
     const second = makeMockRuntimeSession()
-    registry.openSession({ sessionId: 's1', runtimeSession: first })
-    registry.openSession({ sessionId: 's2', runtimeSession: second })
+    registry.openSession({ sessionId: 335153, runtimeSession: first })
+    registry.openSession({ sessionId: 449419, runtimeSession: second })
 
     await registry.closeAll({ closeCause: 'manual' })
 
@@ -751,7 +751,7 @@ describe('message resource failure cleanup', () => {
     const onSessionDead = vi.fn()
     const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionDead })
     const entry = registry.openSession({
-      sessionId: 'writer-failure',
+      sessionId: 783611,
       runtimeSession: makeMockRuntimeSession(),
     })
     const writerClose = vi.fn()
@@ -764,13 +764,13 @@ describe('message resource failure cleanup', () => {
     } as never
     entry.messageReader = { close: readerClose } as never
 
-    registry.writeUserPrompt('writer-failure', 'hello')
+    registry.writeUserPrompt(783611, 'hello')
 
     expect(readerClose).toHaveBeenCalledOnce()
     expect(writerClose).toHaveBeenCalledOnce()
-    expect(registry.get('writer-failure')).toBeUndefined()
+    expect(registry.get(783611)).toBeUndefined()
     expect(onSessionDead).toHaveBeenCalledWith(
-      'writer-failure',
+      783611,
       expect.objectContaining({
         code: 'MESSAGE_PROJECTION_FAILED',
         message: expect.stringContaining('SQLITE_FULL'),

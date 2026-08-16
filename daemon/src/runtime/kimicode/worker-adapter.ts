@@ -1,3 +1,4 @@
+import { v7 } from 'uuid'
 import { parseModelWithContextWindow } from '../../services/model-utils'
 import {
   type ResolvedWorkerConfig,
@@ -34,7 +35,7 @@ export async function createKimiWorkerSession(
     }
     const baseKaos = await rawRpc.core.getKaos()
     const sessionKaos = baseKaos
-    const runtimeSessionId = config.runtimeSessionId ?? config.sessionId
+    const runtimeSessionId = config.runtimeSessionId ?? v7()
     let session: KimiSession
     if (config.runtimeSessionId) {
       try {

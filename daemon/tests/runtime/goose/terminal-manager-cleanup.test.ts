@@ -126,7 +126,7 @@ describe('process group cleanup（真实进程）', () => {
     let grandchildPid: number | undefined
     try {
       const { terminalId } = await manager.createTerminal({
-        sessionId: 's1',
+        sessionId: 335153,
         command: process.execPath,
         args: ['-e', command],
       })
@@ -159,7 +159,7 @@ describe('process group cleanup（真实进程）', () => {
       expect(processExists(grandchildPid)).toBe(true)
       expect(processGroupExists(gatePgid)).toBe(true)
 
-      await manager.releaseTerminal({ terminalId, sessionId: 's1' })
+      await manager.releaseTerminal({ terminalId, sessionId: 335153 })
       expect(processExists(commandPid)).toBe(false)
       expect(processExists(grandchildPid)).toBe(false)
       expect(processGroupExists(gatePgid)).toBe(false)
@@ -196,7 +196,7 @@ describe('process group cleanup（真实进程）', () => {
 
     try {
       const creating = manager.createTerminal({
-        sessionId: 's1',
+        sessionId: 335153,
         command: process.execPath,
         args: ['-e', command],
       })
@@ -264,12 +264,12 @@ describe('process group cleanup（真实进程）', () => {
     let pid: number | undefined
     try {
       const { terminalId } = await manager.createTerminal({
-        sessionId: 's1',
+        sessionId: 335153,
         command: process.execPath,
         args: ['-e', longRunningNode(marker)],
       })
       pid = await waitForValue(() => findPidByCommandName(marker))
-      await manager.releaseTerminal({ terminalId, sessionId: 's1' })
+      await manager.releaseTerminal({ terminalId, sessionId: 335153 })
       expect(processExists(pid)).toBe(false)
     } finally {
       await manager.shutdown().catch(() => undefined)
@@ -283,14 +283,14 @@ describe('process group cleanup（真实进程）', () => {
     let pid: number | undefined
     try {
       const { terminalId } = await manager.createTerminal({
-        sessionId: 's1',
+        sessionId: 335153,
         command: process.execPath,
         args: ['-e', longRunningNode(marker)],
       })
       pid = await waitForValue(() => findPidByCommandName(marker))
-      await manager.killTerminal({ terminalId, sessionId: 's1' })
+      await manager.killTerminal({ terminalId, sessionId: 335153 })
       await new Promise((r) => setTimeout(r, 200))
-      const out = await manager.terminalOutput({ terminalId, sessionId: 's1' })
+      const out = await manager.terminalOutput({ terminalId, sessionId: 335153 })
       expect(out.exitStatus).toBeDefined()
       expect(processExists(pid)).toBe(false)
     } finally {
@@ -305,13 +305,13 @@ describe('process group cleanup（真实进程）', () => {
     let pid: number | undefined
     try {
       const { terminalId } = await manager.createTerminal({
-        sessionId: 's1',
+        sessionId: 335153,
         command: process.execPath,
         args: ['-e', longRunningNode(marker, true)],
       })
       pid = await waitForValue(() => findPidByCommandName(marker))
-      await manager.killTerminal({ terminalId, sessionId: 's1' })
-      const out = await manager.terminalOutput({ terminalId, sessionId: 's1' })
+      await manager.killTerminal({ terminalId, sessionId: 335153 })
+      const out = await manager.terminalOutput({ terminalId, sessionId: 335153 })
       expect(out.exitStatus).toBeDefined()
       expect(processExists(pid)).toBe(false)
     } finally {
@@ -328,7 +328,7 @@ describe('process group cleanup（真实进程）', () => {
     let pid: number | undefined
     try {
       const { terminalId } = await manager.createTerminal({
-        sessionId: 's1',
+        sessionId: 335153,
         command: process.execPath,
         args: ['-e', longRunningNode(marker)],
       })
@@ -339,12 +339,12 @@ describe('process group cleanup（真实进程）', () => {
       process.kill(pid!, 'SIGKILL')
 
       // waitForTerminalExit should return signal=SIGKILL
-      const exitResult = await manager.waitForTerminalExit({ terminalId, sessionId: 's1' })
+      const exitResult = await manager.waitForTerminalExit({ terminalId, sessionId: 335153 })
       expect(exitResult.exitCode).toBeNull()
       expect(exitResult.signal).toBe('SIGKILL')
 
       // terminalOutput should also report signal=SIGKILL
-      const out = await manager.terminalOutput({ terminalId, sessionId: 's1' })
+      const out = await manager.terminalOutput({ terminalId, sessionId: 335153 })
       expect(out.exitStatus).toBeDefined()
       expect(out.exitStatus!.exitCode).toBeNull()
       expect(out.exitStatus!.signal).toBe('SIGKILL')

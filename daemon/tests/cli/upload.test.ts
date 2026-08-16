@@ -134,7 +134,7 @@ describe('upload CLI errors', () => {
     if (!address || typeof address === 'string') throw new Error('server did not bind')
     setTestSessionContext({
       serverUrl: `http://127.0.0.1:${address.port}/control`,
-      sessionId: 'session-upload',
+      sessionId: 305925,
       taskId: 1027,
     })
     const dir = mkdtempSync(join(tmpdir(), 'beecodeai-upload-context-'))
@@ -163,13 +163,13 @@ describe('upload CLI errors', () => {
       'get',
       ['--id', 'attachment-a'],
       '/api/attachment/get',
-      { sessionId: 'session-a', taskId: 1019, id: 'attachment-a' },
+      { sessionId: 627611, taskId: 1019, id: 'attachment-a' },
     ],
     [
       'delete',
       ['--id', 'attachment-a'],
       '/api/attachment/delete',
-      { sessionId: 'session-a', taskId: 1019, id: 'attachment-a' },
+      { sessionId: 627611, taskId: 1019, id: 'attachment-a' },
     ],
   ] as const)(
     'sends attachment %s with exact Session context',
@@ -193,7 +193,7 @@ describe('upload CLI errors', () => {
       if (!address || typeof address === 'string') throw new Error('server did not bind')
       setTestSessionContext({
         serverUrl: `http://127.0.0.1:${address.port}`,
-        sessionId: 'session-a',
+        sessionId: 627611,
         taskId: 1019,
       })
       vi.spyOn(console, 'log').mockImplementation(() => undefined)
@@ -230,7 +230,7 @@ describe('upload CLI errors', () => {
     if (!address || typeof address === 'string') throw new Error('server did not bind')
     setTestSessionContext({
       serverUrl: `http://127.0.0.1:${address.port}`,
-      sessionId: 'session-download',
+      sessionId: 353772,
       taskId: 1023,
     })
     const dir = mkdtempSync(join(tmpdir(), 'beecodeai-download-'))

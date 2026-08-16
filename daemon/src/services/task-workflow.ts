@@ -121,12 +121,12 @@ export function encodeWorkflowStage(
 export function planWorkflowAction(input: {
   action: WorkflowAction
   current_stage: WorkflowStage
-  author: { authorType: 'human' | 'agent'; authorId: string | null }
-  executorAgentId: string | null
-  reviewerAgentId: string | null
+  author: { authorType: 'human' | 'agent'; authorId: number | null }
+  executorAgentId: number | null
+  reviewerAgentId: number | null
   privilegedMode?: boolean
   task_status?: string
-  active_agentIds?: string[]
+  active_agentIds?: number[]
 }): { oldStage: WorkflowStage; newStage: WorkflowStage } {
   if (input.action === 'enter-privileged' || input.action === 'exit-privileged') {
     if (input.author.authorType !== 'human') {

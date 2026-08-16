@@ -10,7 +10,7 @@ import { z } from 'zod'
 // ─── ActiveSessionInfo ────────────────────────────────────────────────
 
 export const ActiveSessionInfoSchema = z.object({
-  sessionId: z.string(),
+  sessionId: z.number().int().positive().safe(),
   status: z.enum(['idle', 'turn-running', 'closing', 'dead']),
   lastTurnAt: z.number().optional(),
 })

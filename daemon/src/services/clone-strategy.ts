@@ -154,7 +154,7 @@ export async function cloneToWorkdir(
  */
 export async function cloneRepoOptimized(
   workdir: string,
-  repoId: string,
+  repoId: number,
   gitUrl: string,
   branch: string,
   allowRepoSetup = false,

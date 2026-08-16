@@ -2,12 +2,13 @@ import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import {
   getRow,
+  IdSchema,
+  numberArray,
   objectNotFound,
   parse,
   type Register,
   sql,
   stamp,
-  stringArray,
   taskRow,
 } from './business-shared.js'
 import { DaemonClientError } from './daemon-client.js'
@@ -19,13 +20,13 @@ import { recordTaskEvent } from './task-events.js'
 const cleanupResponse = z.object({ status: z.enum(['cleaned', 'already-cleaned']) }).strict()
 
 type ComputerTarget = {
-  computerId: string
+  computerId: number
   daemonEndpoint: string | null
   computerDeletedAt: number | null
 }
 
 type SessionTarget = ComputerTarget & {
-  id: string
+  id: number
   shouldStop: boolean
 }
 
@@ -36,8 +37,8 @@ type ResetTargets = {
 
 function hasNonSessionExecutionState(task: Record<string, unknown>): boolean {
   return (
-    stringArray(task.agentIds).length > 0 ||
-    stringArray(task.pausedAgentIds).length > 0 ||
+    numberArray(task.agentIds).length > 0 ||
+    numberArray(task.pausedAgentIds).length > 0 ||
     task.executorAgentId !== null ||
     task.reviewerAgentId !== null ||
     Boolean(task.privilegedMode) ||
@@ -47,7 +48,7 @@ function hasNonSessionExecutionState(task: Record<string, unknown>): boolean {
     task.recurrenceRule !== null ||
     task.dtstart !== null ||
     task.lastTriggeredAt !== null ||
-    stringArray(task.recurringAgentIds).length > 0 ||
+    numberArray(task.recurringAgentIds).length > 0 ||
     task.nextRunAt !== null
   )
 }
@@ -59,7 +60,7 @@ function requiresReset(db: ReturnType<typeof sql>, task: Record<string, unknown>
   )
 }
 
-function daemonError(error: unknown, computerId: string): never {
+function daemonError(error: unknown, computerId: number): never {
   if (!(error instanceof DaemonClientError)) throw error
   if (error.code === 'ComputerOffline')
     throw new RpcError('ComputerOffline', error.message, { computerId })
@@ -80,15 +81,15 @@ function resetTaskExecution(
   return db.transaction(() => {
     const task = getRow(db, 'tasks', taskId)
     if (!task) objectNotFound('task', taskId)
-    const active = stringArray(task.agentIds)
-    const paused = stringArray(task.pausedAgentIds)
+    const active = numberArray(task.agentIds)
+    const paused = numberArray(task.pausedAgentIds)
     if (active.length > 0 || paused.length > 0) {
       const planned = planAgentChanges(
         {
           agentIds: active,
           pausedAgentIds: paused,
-          executorAgentId: task.executorAgentId === null ? null : String(task.executorAgentId),
-          reviewerAgentId: task.reviewerAgentId === null ? null : String(task.reviewerAgentId),
+          executorAgentId: task.executorAgentId === null ? null : Number(task.executorAgentId),
+          reviewerAgentId: task.reviewerAgentId === null ? null : Number(task.reviewerAgentId),
         },
         [...new Set([...active, ...paused])].map((agentId) => ({
           action: 'remove_agent' as const,
@@ -112,15 +113,15 @@ function resetTaskExecution(
          WHERE s.taskId=? ORDER BY s.id`,
       )
       .all(taskId) as SessionTarget[]
-    const computers = new Map<string, ComputerTarget>()
+    const computers = new Map<number, ComputerTarget>()
     for (const session of sessions) computers.set(session.computerId, session)
     for (const agentId of new Set([...active, ...paused])) {
       const agent = getRow(db, 'agents', agentId)
       if (!agent) continue
-      const computer = getRow(db, 'computers', String(agent.computerId))
+      const computer = getRow(db, 'computers', Number(agent.computerId))
       if (!computer) continue
-      computers.set(String(computer.id), {
-        computerId: String(computer.id),
+      computers.set(Number(computer.id), {
+        computerId: Number(computer.id),
         daemonEndpoint: computer.daemonEndpoint === null ? null : String(computer.daemonEndpoint),
         computerDeletedAt: computer.deletedAt === null ? null : Number(computer.deletedAt),
       })
@@ -145,7 +146,7 @@ const changeRepo: RpcHandler = async (ctx, raw) => {
     z
       .object({
         id: z.number().int().positive(),
-        repoId: z.string().min(1),
+        repoId: IdSchema,
         confirmReset: z.boolean().optional(),
       })
       .strict(),
@@ -165,7 +166,7 @@ const changeRepo: RpcHandler = async (ctx, raw) => {
   if (requiresReset(db, current) && input.confirmReset !== true)
     return { task: taskRow(current), resetRequired: true }
 
-  const originalRepoId = String(current.repoId)
+  const originalRepoId = Number(current.repoId)
   const resetTargets =
     input.confirmReset === true
       ? resetTaskExecution(db, input.id, author)
@@ -205,7 +206,7 @@ const changeRepo: RpcHandler = async (ctx, raw) => {
     if (!task) objectNotFound('task', input.id)
     const currentSessionIds = (
       db.prepare('SELECT id FROM sessions WHERE taskId=? ORDER BY id').all(input.id) as Array<{
-        id: string
+        id: number
       }>
     ).map((row) => row.id)
     const capturedSessionIds = resetTargets.sessions.map((session) => session.id)

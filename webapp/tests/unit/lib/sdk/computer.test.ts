@@ -9,8 +9,8 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 const computer = {
-  id: 'computer-1',
-  displayName: 'Workstation',
+  id: 31,
+  name: 'Workstation',
   deletedAt: null,
   createdAt: 1,
   updatedAt: 2,
@@ -64,31 +64,23 @@ describe('Computer SDK HTTP contract', () => {
   )
 
   it.each([
-    [
-      'create',
-      { displayName: 'Workstation' },
-      { computerId: 'computer-1', installCommand: 'install' },
-    ],
+    ['create', { name: 'Workstation' }, { computerId: 31, installCommand: 'install' }],
     ['list', {}, { items: [computer] }],
-    ['get', { id: 'computer-1' }, computer],
-    [
-      'rename',
-      { id: 'computer-1', displayName: 'Renamed' },
-      { ...computer, displayName: 'Renamed' },
-    ],
-    ['delete', { id: 'computer-1' }, { deleted: true }],
+    ['get', { id: 31 }, computer],
+    ['rename', { id: 31, name: 'Renamed' }, { ...computer, name: 'Renamed' }],
+    ['delete', { id: 31 }, { deleted: true }],
     [
       'status',
-      { computerId: 'computer-1' },
+      { computerId: 31 },
       {
         ok: true,
-        computerId: 'computer-1',
+        computerId: 31,
         buildId: '20260816051456-6a335a4155d9',
       },
     ],
     [
       'resource',
-      { computerId: 'computer-1' },
+      { computerId: 31 },
       {
         isolation: 'cgroup',
         fallbackReason: null,
@@ -116,7 +108,7 @@ describe('Computer SDK HTTP contract', () => {
         heavyWorkloads: [],
       },
     ],
-    ['runtimeInfo', { computerId: 'computer-1' }, { items: [] }],
+    ['runtimeInfo', { computerId: 31 }, { items: [] }],
   ] as const)('posts computer/%s with the exact body', async (action, body, response) => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(response))
     const client = createClient({ url: 'http://server.test:9630' })
@@ -159,12 +151,12 @@ describe('Computer SDK HTTP contract', () => {
       activeSessionCount: 1,
       sessions: [
         {
-          sessionId: 'session-1',
+          sessionId: 11,
           taskId: 101,
-          agentId: 'agent-1',
+          agentId: 21,
           runtimeType: 'claude',
           taskTitle: 'Task',
-          agentDisplayName: 'Agent',
+          agentName: 'Agent',
           isolation: 'cgroup',
           cpu: { cores: 0.5, quotaCores: 2, throttleRatio: 0 },
           memory: { currentBytes: 100, peakBytes: 200, maxBytes: 300, oomKilled: false },
@@ -184,7 +176,7 @@ describe('Computer SDK HTTP contract', () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(response))
     const client = createClient({ url: 'http://server.test:9630' })
 
-    const resource = await client.computer.resource({ computerId: 'computer-1' })
+    const resource = await client.computer.resource({ computerId: 31 })
 
     expect(resource.sessions[0]?.activity).toEqual(response.sessions[0]?.activity)
   })
@@ -192,24 +184,24 @@ describe('Computer SDK HTTP contract', () => {
   it.each([
     { online: true },
     { ok: true },
-    { ok: true, computerId: 'different-computer' },
+    { ok: true, computerId: 32 },
     {
       ok: true,
-      computerId: 'computer-1',
+      computerId: 31,
       buildId: '20260230051456-6a335a4155d9',
     },
   ])('rejects a non-canonical computer/status success body: %j', async (response) => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(response))
     const client = createClient({ url: 'http://server.test:9630' })
-    await expect(client.computer.status({ computerId: 'computer-1' })).rejects.toThrow()
+    await expect(client.computer.status({ computerId: 31 })).rejects.toThrow()
   })
 
   it('strips daemonEndpoint from the Computer product object', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(computer))
     const client = createClient({ url: 'http://server.test:9630' })
-    await expect(client.computer.get({ id: 'computer-1' })).resolves.toEqual({
-      id: 'computer-1',
-      displayName: 'Workstation',
+    await expect(client.computer.get({ id: 31 })).resolves.toEqual({
+      id: 31,
+      name: 'Workstation',
       deletedAt: null,
       createdAt: 1,
       updatedAt: 2,
@@ -218,20 +210,17 @@ describe('Computer SDK HTTP contract', () => {
 
   it('preserves flat structured errors without fallback', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      jsonResponse(
-        { code: 'ComputerOffline', message: 'offline', data: { id: 'computer-1' } },
-        503,
-      ),
+      jsonResponse({ code: 'ComputerOffline', message: 'offline', data: { id: 31 } }, 503),
     )
     const client = createClient({ url: 'http://server.test:9630' })
 
-    const error = await client.computer.status({ computerId: 'computer-1' }).catch((e) => e)
+    const error = await client.computer.status({ computerId: 31 }).catch((e) => e)
     expect(isSdkError(error)).toBe(true)
     expect(error).toMatchObject({
       code: 'ComputerOffline',
       message: 'offline',
       status: 503,
-      data: { id: 'computer-1' },
+      data: { id: 31 },
     })
     expect(globalThis.fetch).toHaveBeenCalledTimes(1)
   })
@@ -239,6 +228,6 @@ describe('Computer SDK HTTP contract', () => {
   it('rejects malformed successful responses', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({ id: 123 }))
     const client = createClient({ url: 'http://server.test:9630' })
-    await expect(client.computer.get({ id: 'computer-1' })).rejects.toThrow()
+    await expect(client.computer.get({ id: 31 })).rejects.toThrow()
   })
 })

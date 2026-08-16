@@ -1,21 +1,21 @@
-import { randomUUID } from 'node:crypto'
 import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { z } from 'zod'
+import { createAttachmentId } from './attachment-id.js'
 import {
   attachmentDate,
   attachmentExtension,
   attachmentFilePath,
   attachmentRef,
 } from './attachment-ref.js'
-import { parse, type Register, sql, stamp } from './business-shared.js'
+import { IdSchema, parse, type Register, sql, stamp } from './business-shared.js'
 import { sessionAuthority } from './daemon-authority.js'
 import type { RpcHandler } from './rpc.js'
 
 const upload: RpcHandler = async (ctx, raw) => {
   const p = parse(
       z.object({
-        sessionId: z.string(),
+        sessionId: IdSchema,
         filename: z.string().min(1),
         mediaType: z.string().min(1),
         bytes: z.instanceof(Uint8Array),
@@ -24,7 +24,7 @@ const upload: RpcHandler = async (ctx, raw) => {
     ),
     db = sql(ctx),
     a = sessionAuthority(db, p.sessionId),
-    id = randomUUID(),
+    id = createAttachmentId(),
     at = stamp(),
     location = {
       date: attachmentDate(at),

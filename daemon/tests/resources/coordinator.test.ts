@@ -24,7 +24,7 @@ describe('CircuitBreakerCoordinator', () => {
     vi.useFakeTimers()
     const calls: string[] = []
     const registry = {
-      get: () => ({ sessionId: 's1' }),
+      get: () => ({ sessionId: 335153 }),
       async interrupt() {
         calls.push('interrupt')
       },
@@ -33,7 +33,7 @@ describe('CircuitBreakerCoordinator', () => {
     coordinator.registerDetector({
       evaluate: async () => [
         {
-          sessionId: 's1',
+          sessionId: 335153,
           source: 'resource-monitor' as const,
           dimension: 'cpu' as const,
           action: 'kill' as const,

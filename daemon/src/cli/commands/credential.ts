@@ -2,10 +2,10 @@
  * credential 子命令组 — Credential 管理
  *
  * beecodeai credential list
- * beecodeai credential get --id <slug>
- * beecodeai credential create --id <slug> [--name <name>] [--description <desc>]
+ * beecodeai credential get --id <id>
+ * beecodeai credential create --name <name> [--description <desc>]
  *   [--instructions <text>] [--env-file <path>] [--file <path>...]
- * beecodeai credential update --id <slug> [--name <name>] [--description <desc>]
+ * beecodeai credential update --id <id> [--name <name>] [--description <desc>]
  *   [--instructions <text>] [--env-file <path>] [--file <path>...] [--delete-file <name>...]
  *
  * 安全边界：
@@ -19,7 +19,7 @@ import type { Command } from 'commander'
 import type { CliFileInput } from '../credential-files'
 import { loadCredentialFile, mergeFileSnapshot } from '../credential-files'
 import { formatDetail, formatTable, formatTimestamp, truncate } from '../formatter'
-import { output, serverApiCall, withErrorHandling } from '../shared'
+import { output, parsePositiveId, serverApiCall, withErrorHandling } from '../shared'
 
 /** commander 收集重复选项为数组 */
 function collect(value: string, previous: string[]): string[] {
@@ -93,9 +93,9 @@ export function registerCredentialCommands(program: Command): void {
   // credential get
   ds.command('get')
     .description('获取 Credential 详情（含 envText 与文件元数据）')
-    .requiredOption('--id <slug>', 'Credential ID')
+    .requiredOption('--id <id>', 'Credential ID', parsePositiveId)
     .action(
-      withErrorHandling(async (opts: { id: string }) => {
+      withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('credential/get', { id: opts.id })
         output(result, (data) => {
           formatCredentialDetail(data as Record<string, unknown>, true)
@@ -106,8 +106,7 @@ export function registerCredentialCommands(program: Command): void {
   // credential create
   ds.command('create')
     .description('创建 Credential')
-    .requiredOption('--id <slug>', 'Credential ID（slug 格式）')
-    .option('--name <name>', '名称')
+    .requiredOption('--name <name>', '名称')
     .option('--description <desc>', '描述')
     .option('--instructions <text>', '使用说明（AI 可见）')
     .option('--env-file <path>', '从文件读取环境变量文本（.env 格式，内容不进 argv）')
@@ -116,16 +115,14 @@ export function registerCredentialCommands(program: Command): void {
     .action(
       withErrorHandling(
         async (opts: {
-          id: string
-          name?: string
+          name: string
           description?: string
           instructions?: string
           envText?: string
           envFile?: string
           file?: string[]
         }) => {
-          const params: Record<string, unknown> = { id: opts.id }
-          if (opts.name !== undefined) params.name = opts.name
+          const params: Record<string, unknown> = { name: opts.name }
           if (opts.description !== undefined) params.description = opts.description
           if (opts.instructions !== undefined) params.instructions = opts.instructions
           if (opts.envFile !== undefined) params.envText = readFileSync(opts.envFile, 'utf8')
@@ -148,7 +145,7 @@ export function registerCredentialCommands(program: Command): void {
   // credential update
   ds.command('update')
     .description('更新 Credential（文件为增量语义，未指定的文件保持不变）')
-    .requiredOption('--id <slug>', 'Credential ID')
+    .requiredOption('--id <id>', 'Credential ID', parsePositiveId)
     .option('--name <name>', '名称')
     .option('--description <desc>', '描述')
     .option('--instructions <text>', '使用说明（AI 可见）')
@@ -159,7 +156,7 @@ export function registerCredentialCommands(program: Command): void {
     .action(
       withErrorHandling(
         async (opts: {
-          id: string
+          id: number
           name?: string
           description?: string
           instructions?: string

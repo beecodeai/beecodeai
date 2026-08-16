@@ -18,7 +18,7 @@ export interface SessionPrepareOptions<TPreflight = void> {
     SessionServerClient,
     'getExecutionContext' | 'materializeCredential' | 'materializeProvider'
   >
-  rollback(sessionId: string): Promise<void>
+  rollback(sessionId: number): Promise<void>
   materialize(
     request: EnsureSessionRequest,
     credential: CredentialMaterialization,

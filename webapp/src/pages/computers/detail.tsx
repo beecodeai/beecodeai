@@ -12,6 +12,7 @@ import { isSdkError } from '@/lib/sdk'
 import { getClient, onStatus } from '@/services/agent-client'
 import { useComputerStore } from '@/services/computer-store'
 import { useRuntimeInfoStore } from '@/services/runtime-info-store'
+import { parsePositiveIdParam } from '@/utils/task-id'
 import { HeavyResourceRow } from './heavy-resource-row'
 import { HealthBanner, InfoRow, PsiPill } from './overview'
 import {
@@ -45,31 +46,32 @@ function errorMessage(error: unknown, fallback: string): string {
 }
 
 export function ComputerDetail() {
-  const { computerId = '' } = useParams()
+  const { computerId: computerIdParam } = useParams()
+  const computerId = parsePositiveIdParam(computerIdParam)
   const navigate = useNavigate()
   const existing = useComputerStore((state) =>
     state.computers.find((item) => item.id === computerId),
   )
-  const health = useComputerStore((state) => state.healthByComputerId[computerId])
+  const health = useComputerStore((state) => state.healthByComputerId[computerId ?? 0])
   const refreshComputerHealth = useComputerStore((state) => state.refreshComputerHealth)
   const [computer, setComputer] = useState<Computer | null>(existing ?? null)
-  const [name, setName] = useState(existing?.displayName ?? '')
+  const [name, setName] = useState(existing?.name ?? '')
   const [centralLoading, setCentralLoading] = useState(!existing)
   const [centralError, setCentralError] = useState<string | null>(null)
-  const runtimeInfos = useRuntimeInfoStore((state) => state.itemsByComputerId[computerId])
-  const runtimeLoading = useRuntimeInfoStore((state) => state.loadingByComputerId[computerId])
-  const runtimeError = useRuntimeInfoStore((state) => state.errorByComputerId[computerId])
+  const runtimeInfos = useRuntimeInfoStore((state) => state.itemsByComputerId[computerId ?? 0])
+  const runtimeLoading = useRuntimeInfoStore((state) => state.loadingByComputerId[computerId ?? 0])
+  const runtimeError = useRuntimeInfoStore((state) => state.errorByComputerId[computerId ?? 0])
   const fetchRuntimeInfos = useRuntimeInfoStore((state) => state.fetchRuntimeInfos)
   const [deletedCommitted, setDeletedCommitted] = useState(false)
   const [mutationError, setMutationError] = useState<string | null>(null)
-  const [closingSessionId, setClosingSessionId] = useState<string | null>(null)
+  const [closingSessionId, setClosingSessionId] = useState<number | null>(null)
   const [, setClock] = useState(0)
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
   const currentComputerId = useRef(computerId)
   currentComputerId.current = computerId
   const realtimeGeneration = useRef(0)
   const [daemonBuild, setDaemonBuild] = useState<{
-    computerId: string
+    computerId: number | undefined
     state: 'loading' | 'ready' | 'unavailable'
     buildId?: string
   }>({ computerId, state: 'loading' })
@@ -77,6 +79,7 @@ export function ComputerDetail() {
     daemonBuild.computerId === computerId ? daemonBuild : { state: 'loading' as const }
 
   const loadCentral = useCallback(async (): Promise<Computer | null> => {
+    if (computerId === undefined) return null
     const requestedComputerId = computerId
     const client = getClient()
     if (!client) return null
@@ -86,7 +89,7 @@ export function ComputerDetail() {
       const value = await client.computer.get({ id: requestedComputerId })
       if (currentComputerId.current !== requestedComputerId) return null
       setComputer(value)
-      setName(value.displayName)
+      setName(value.name)
       return value
     } catch (error) {
       if (currentComputerId.current !== requestedComputerId) return null
@@ -104,6 +107,7 @@ export function ComputerDetail() {
 
   const loadRealtime = useCallback(
     async (forceRuntime = false) => {
+      if (computerId === undefined) return
       const requestedComputerId = computerId
       const generation = ++realtimeGeneration.current
       const isCurrent = () =>
@@ -177,7 +181,7 @@ export function ComputerDetail() {
   }
 
   async function rename() {
-    if (!name.trim()) return
+    if (computerId === undefined || !name.trim()) return
     setMutationError(null)
     try {
       await useComputerStore.getState().renameComputer(computerId, name)
@@ -192,6 +196,7 @@ export function ComputerDetail() {
   }
 
   async function remove() {
+    if (computerId === undefined) return
     if (!window.confirm('删除这台电脑？中心删除会结束其未完成 Session。')) return
     setMutationError(null)
     try {
@@ -207,7 +212,8 @@ export function ComputerDetail() {
     }
   }
 
-  async function closeSession(sessionId: string) {
+  async function closeSession(sessionId: number) {
+    if (computerId === undefined) return
     if (!window.confirm('关闭这个会话并释放资源？')) return
     const client = getClient()
     if (!client) return
@@ -248,7 +254,7 @@ export function ComputerDetail() {
   return (
     <PageLayout>
       <PageHeader
-        title={computer.displayName}
+        title={computer.name}
         backButton
         rightAction={
           !deleted && (
@@ -336,7 +342,7 @@ export function ComputerDetail() {
                   size="sm"
                   aria-label="刷新实时资源"
                   disabled={health?.loading}
-                  onClick={() => void refreshComputerHealth(computerId)}
+                  onClick={() => computerId !== undefined && void refreshComputerHealth(computerId)}
                 >
                   <RefreshCw size={14} />
                 </Button>
@@ -372,7 +378,9 @@ export function ComputerDetail() {
                   size="sm"
                   aria-label="重试 Runtime 信息"
                   disabled={runtimeLoading}
-                  onClick={() => void fetchRuntimeInfos(computerId, { force: true })}
+                  onClick={() =>
+                    computerId !== undefined && void fetchRuntimeInfos(computerId, { force: true })
+                  }
                 >
                   <RefreshCw size={14} />
                 </Button>
@@ -407,10 +415,10 @@ function ResourceSnapshot({
 }: {
   resource: ComputerResource
   lastKnown: boolean
-  closingSessionId: string | null
+  closingSessionId: number | null
   runtimeInfos?: RuntimeInfo[]
-  onOpenSession(taskId: number, sessionId: string): void
-  onCloseSession(sessionId: string): void
+  onOpenSession(taskId: number, sessionId: number): void
+  onCloseSession(sessionId: number): void
 }) {
   const sessions = sortSessions(resource.sessions)
   const health = deriveHealth(resource)

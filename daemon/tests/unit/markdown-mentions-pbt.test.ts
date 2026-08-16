@@ -18,8 +18,8 @@ import { extractMentionedAgentIds, extractMentions } from '../../src/utils/markd
 
 // ─── arbitraries ───────────────────────────────────────────────────────
 
-/** agent/task ID（字母数字 + 下划线 + 连字符） */
-const idArb = fc.string({ minLength: 1, maxLength: 10 }).filter((s) => /^[a-z0-9_-]+$/i.test(s))
+/** 中心实体 ID（正整数） */
+const idArb = fc.integer({ min: 1, max: 1_000_000 })
 
 /**
  * 随机"无关文本"片段。

@@ -93,12 +93,12 @@ export function ComputersList() {
                 <div key={computer.id} className="flex items-center gap-2 p-4">
                   <button
                     type="button"
-                    aria-label={`打开电脑 ${computer.displayName}`}
+                    aria-label={`打开电脑 ${computer.name}`}
                     className="min-w-0 flex-1 text-left"
                     onClick={() => navigate(`/computers/${computer.id}`)}
                   >
                     <div className="flex items-center justify-between gap-3">
-                      <p className="font-medium">{computer.displayName}</p>
+                      <p className="font-medium">{computer.name}</p>
                       <span
                         className={
                           entry?.reachability === 'online'
@@ -127,7 +127,7 @@ export function ComputersList() {
                   <Button
                     size="icon"
                     variant="ghost"
-                    aria-label={`刷新 ${computer.displayName}`}
+                    aria-label={`刷新 ${computer.name}`}
                     disabled={entry?.loading}
                     onClick={() => void refreshComputerHealth(computer.id)}
                   >

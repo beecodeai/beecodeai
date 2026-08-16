@@ -13,12 +13,12 @@ export type SessionRelayState =
   | { kind: 'unavailable'; reason: RelayUnavailableReason; diagnostic: string }
 
 export interface SessionRelayClient {
-  subscribeSession(sessionId: string, options: { lastSeq: number }): Promise<unknown>
-  unsubscribeSession(sessionId: string): Promise<void>
+  subscribeSession(sessionId: number, options: { lastSeq: number }): Promise<unknown>
+  unsubscribeSession(sessionId: number): Promise<void>
 }
 
 interface Subscription {
-  sessionId: string
+  sessionId: number
   getLastSeq: () => number
   onState: (state: SessionRelayState) => void
   client: SessionRelayClient
@@ -40,7 +40,7 @@ function unavailableState(error: unknown): SessionRelayState {
 }
 
 class SubscriptionRegistry {
-  private sessions = new Map<string, Subscription>()
+  private sessions = new Map<number, Subscription>()
   private nextGeneration = 0
 
   async register(input: Omit<Subscription, 'generation'>): Promise<void> {
@@ -49,7 +49,7 @@ class SubscriptionRegistry {
     await this.subscribe(subscription)
   }
 
-  async unregister(sessionId: string): Promise<void> {
+  async unregister(sessionId: number): Promise<void> {
     const subscription = this.sessions.get(sessionId)
     if (!subscription) return
     this.sessions.delete(sessionId)
@@ -72,11 +72,11 @@ class SubscriptionRegistry {
     )
   }
 
-  getSessionSubscriptions(): string[] {
+  getSessionSubscriptions(): number[] {
     return [...this.sessions.keys()]
   }
 
-  hasSession(sessionId: string): boolean {
+  hasSession(sessionId: number): boolean {
     return this.sessions.has(sessionId)
   }
 

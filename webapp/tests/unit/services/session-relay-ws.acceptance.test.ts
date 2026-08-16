@@ -27,9 +27,9 @@ const waitFor = async (predicate: () => boolean, message: string): Promise<void>
 
 function relayClient(transport: WsTransport) {
   return {
-    subscribeSession: (sessionId: string, options: { lastSeq: number }) =>
+    subscribeSession: (sessionId: number, options: { lastSeq: number }) =>
       transport.subscribe(sessionId, options.lastSeq, { timeoutMs: 1_000 }),
-    unsubscribeSession: (sessionId: string) =>
+    unsubscribeSession: (sessionId: number) =>
       transport.unsubscribe(sessionId, { timeoutMs: 1_000 }),
   }
 }
@@ -70,85 +70,86 @@ describe('Session relay over real WebSocket frames', () => {
   })
 
   it('isolates A/B replay and live frames and deduplicates replay/live overlap', async () => {
-    server.setReplay('a', [
-      { type: 'UserPrompt', sessionId: 'a', seq: 1, data: { text: 'a replay' } },
-      { type: 'UserPrompt', sessionId: 'a', seq: 2, data: { text: 'a overlap' } },
+    server.setReplay(101, [
+      { type: 'UserPrompt', sessionId: 101, seq: 1, data: { text: 'a replay' } },
+      { type: 'UserPrompt', sessionId: 101, seq: 2, data: { text: 'a overlap' } },
     ])
-    server.setReplay('b', [
-      { type: 'UserPrompt', sessionId: 'b', seq: 1, data: { text: 'b replay' } },
+    server.setReplay(102, [
+      { type: 'UserPrompt', sessionId: 102, seq: 1, data: { text: 'b replay' } },
     ])
     const client = relayClient(transport)
     await Promise.all([
       subscriptionRegistry.register({
-        sessionId: 'a',
-        getLastSeq: () => useSessionStore.getState().lastSeq.a ?? 0,
+        sessionId: 101,
+        getLastSeq: () => useSessionStore.getState().lastSeq[101] ?? 0,
         onState: vi.fn(),
         client,
       }),
       subscriptionRegistry.register({
-        sessionId: 'b',
-        getLastSeq: () => useSessionStore.getState().lastSeq.b ?? 0,
+        sessionId: 102,
+        getLastSeq: () => useSessionStore.getState().lastSeq[102] ?? 0,
         onState: vi.fn(),
         client,
       }),
     ])
-    server.live({ type: 'UserPrompt', sessionId: 'a', seq: 2, data: { text: 'duplicate' } })
-    server.live({ type: 'UserPrompt', sessionId: 'b', seq: 2, data: { text: 'b live' } })
-    server.live({ type: 'UserPrompt', sessionId: 'a', seq: 3, data: { text: 'a live' } })
+    server.live({ type: 'UserPrompt', sessionId: 101, seq: 2, data: { text: 'duplicate' } })
+    server.live({ type: 'UserPrompt', sessionId: 102, seq: 2, data: { text: 'b live' } })
+    server.live({ type: 'UserPrompt', sessionId: 101, seq: 3, data: { text: 'a live' } })
     await waitFor(
       () =>
-        useSessionStore.getState().lastSeq.a === 3 && useSessionStore.getState().lastSeq.b === 2,
+        useSessionStore.getState().lastSeq[101] === 3 &&
+        useSessionStore.getState().lastSeq[102] === 2,
       'live frames',
     )
 
     expect(
       server.subscribeFrames.map(({ sessionId, lastSeq }) => ({ sessionId, lastSeq })),
     ).toEqual([
-      { sessionId: 'a', lastSeq: 0 },
-      { sessionId: 'b', lastSeq: 0 },
+      { sessionId: 101, lastSeq: 0 },
+      { sessionId: 102, lastSeq: 0 },
     ])
-    expect(useSessionStore.getState().messages.a).toHaveLength(3)
-    expect(useSessionStore.getState().messages.b).toHaveLength(2)
+    expect(useSessionStore.getState().messages[101]).toHaveLength(3)
+    expect(useSessionStore.getState().messages[102]).toHaveLength(2)
   })
 
   it('resubscribes only registered sessions with independent watermarks after a disconnect window', async () => {
-    server.setReplay('a', [{ type: 'UserPrompt', sessionId: 'a', seq: 1, data: { text: 'a1' } }])
-    server.setReplay('b', [{ type: 'UserPrompt', sessionId: 'b', seq: 4, data: { text: 'b4' } }])
+    server.setReplay(101, [{ type: 'UserPrompt', sessionId: 101, seq: 1, data: { text: 'a1' } }])
+    server.setReplay(102, [{ type: 'UserPrompt', sessionId: 102, seq: 4, data: { text: 'b4' } }])
     const client = relayClient(transport)
     await subscriptionRegistry.register({
-      sessionId: 'a',
-      getLastSeq: () => useSessionStore.getState().lastSeq.a ?? 0,
+      sessionId: 101,
+      getLastSeq: () => useSessionStore.getState().lastSeq[101] ?? 0,
       onState: vi.fn(),
       client,
     })
     await subscriptionRegistry.register({
-      sessionId: 'b',
-      getLastSeq: () => useSessionStore.getState().lastSeq.b ?? 0,
+      sessionId: 102,
+      getLastSeq: () => useSessionStore.getState().lastSeq[102] ?? 0,
       onState: vi.fn(),
       client,
     })
-    await subscriptionRegistry.unregister('a')
-    server.setReplay('a', [
-      { type: 'UserPrompt', sessionId: 'a', seq: 2, data: { text: 'a window' } },
+    await subscriptionRegistry.unregister(101)
+    server.setReplay(101, [
+      { type: 'UserPrompt', sessionId: 101, seq: 2, data: { text: 'a window' } },
     ])
-    server.setReplay('b', [
-      { type: 'UserPrompt', sessionId: 'b', seq: 5, data: { text: 'b window' } },
-      { type: 'UserPrompt', sessionId: 'b', seq: 6, data: { text: 'b overlap' } },
+    server.setReplay(102, [
+      { type: 'UserPrompt', sessionId: 102, seq: 5, data: { text: 'b window' } },
+      { type: 'UserPrompt', sessionId: 102, seq: 6, data: { text: 'b overlap' } },
     ])
     server.disconnectClients()
     await waitFor(() => server.connectionCount >= 2, 'transport reconnect')
     await waitFor(
-      () => server.subscribeFrames.some((frame) => frame.sessionId === 'b' && frame.lastSeq === 4),
+      () => server.subscribeFrames.some((frame) => frame.sessionId === 102 && frame.lastSeq === 4),
       'B resume',
     )
-    server.live({ type: 'UserPrompt', sessionId: 'b', seq: 6, data: { text: 'duplicate' } })
-    server.live({ type: 'UserPrompt', sessionId: 'b', seq: 7, data: { text: 'b live' } })
-    await waitFor(() => useSessionStore.getState().lastSeq.b === 7, 'B post-reconnect live')
+    server.live({ type: 'UserPrompt', sessionId: 102, seq: 6, data: { text: 'duplicate' } })
+    server.live({ type: 'UserPrompt', sessionId: 102, seq: 7, data: { text: 'b live' } })
+    await waitFor(() => useSessionStore.getState().lastSeq[102] === 7, 'B post-reconnect live')
 
-    expect(server.subscribeFrames.filter((frame) => frame.sessionId === 'a')).toHaveLength(1)
-    expect(server.unsubscribeFrames).toContain('a')
-    expect(useSessionStore.getState().lastSeq.a).toBe(1)
-    expect(useSessionStore.getState().messages.b).toHaveLength(4)
+    expect(server.subscribeFrames.filter((frame) => frame.sessionId === 101)).toHaveLength(1)
+    expect(server.unsubscribeFrames).toContain(101)
+    expect(useSessionStore.getState().lastSeq[101]).toBe(1)
+    expect(useSessionStore.getState().messages[102]).toHaveLength(4)
   })
 
   it.each([
@@ -158,10 +159,10 @@ describe('Session relay over real WebSocket frames', () => {
   ] as const)(
     'routes %s subscribe response without turning it into an empty success',
     async (code, reason) => {
-      server.setError('broken', code)
+      server.setError(103, code)
       const states: SessionRelayState[] = []
       await subscriptionRegistry.register({
-        sessionId: 'broken',
+        sessionId: 103,
         getLastSeq: () => 0,
         onState: (state) => states.push(state),
         client: relayClient(transport),
@@ -171,19 +172,19 @@ describe('Session relay over real WebSocket frames', () => {
         reason,
         diagnostic: `${code}: fake ${code}`,
       })
-      expect(useSessionStore.getState().messages.broken).toBeUndefined()
+      expect(useSessionStore.getState().messages[103]).toBeUndefined()
     },
   )
 
   it('distinguishes a successful zero-message subscription', async () => {
     const states: SessionRelayState[] = []
     await subscriptionRegistry.register({
-      sessionId: 'empty',
+      sessionId: 104,
       getLastSeq: () => 0,
       onState: (state) => states.push(state),
       client: relayClient(transport),
     })
     expect(states.at(-1)).toEqual({ kind: 'live' })
-    expect(useSessionStore.getState().messages.empty).toBeUndefined()
+    expect(useSessionStore.getState().messages[104]).toBeUndefined()
   })
 })

@@ -160,7 +160,7 @@ export class SdkClient {
    * 用于离开 Session 页面时停止 Server relay，节省带宽。
    * 不会清理 messages[sid] 历史（详情页仍可访问）。
    */
-  unsubscribeSession(sessionId: string): Promise<void> {
+  unsubscribeSession(sessionId: number): Promise<void> {
     return this.#ws.unsubscribe(sessionId)
   }
 
@@ -174,7 +174,7 @@ export class SdkClient {
    * 新协议：传 `lastSeq` 增量起点（默认 0），Server 从目标 Daemon relay `seq > lastSeq` 的消息并衔接 live。
    */
   async subscribeSession(
-    sessionId: string,
+    sessionId: number,
     options?: { lastSeq?: number },
   ): Promise<import('./ws-transport.js').SubscribeResult> {
     return this.#ws.subscribe(sessionId, options?.lastSeq)

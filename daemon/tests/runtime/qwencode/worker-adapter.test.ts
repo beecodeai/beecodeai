@@ -9,9 +9,9 @@ import { createQwenWorkerSession } from '../../../src/runtime/qwencode/worker-ad
 
 const config = {
   runtimeType: 'qwencode',
-  sessionId: '22222222-2222-4222-8222-222222222222',
+  sessionId: 754906,
   taskId: 1019,
-  agentId: 'agent-a',
+  agentId: 529838,
   workdir: '/workspace/a',
   messageStorePath: '/messages/a.sqlite',
   runtimeEnv: {
@@ -53,7 +53,7 @@ describe('createQwenWorkerSession', () => {
         cwd: '/workspace/a',
         model: 'model-a',
         authType: 'anthropic',
-        sessionId: config.sessionId,
+        sessionId: expect.any(String),
         resume: undefined,
         permissionMode: 'yolo',
         includePartialMessages: false,

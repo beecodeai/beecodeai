@@ -22,8 +22,8 @@ function database() {
   const result = openDatabase(join(root, 'server.db'))
   databases.push(result)
   result.sqlite.exec(`
-    INSERT INTO repos(id,repoType,gitUrl,createdAt,updatedAt) VALUES('r','git','https://example.test/r.git',1,1);
-    INSERT INTO tasks(id,repoId,title,status,createdAt,updatedAt) VALUES(1,'r','Task','open',1,1);
+    INSERT INTO repos(id,name,repoType,gitUrl,createdAt,updatedAt) VALUES(1,'Repo 1','git','https://example.test/r.git',1,1);
+    INSERT INTO tasks(id,repoId,title,status,createdAt,updatedAt) VALUES(1,1,'Task','open',1,1);
   `)
   return result.sqlite
 }
@@ -125,7 +125,7 @@ describe('transactional event projection', () => {
     expect(() =>
       db.transaction(() => {
         db.prepare(
-          "INSERT INTO tasks(id,repoId,title,status,createdAt,updatedAt) VALUES(2,'r','New','open',2,2)",
+          "INSERT INTO tasks(id,repoId,title,status,createdAt,updatedAt) VALUES(2,1,'New','open',2,2)",
         ).run()
         recordTaskEvent(db, {
           taskId: 2,

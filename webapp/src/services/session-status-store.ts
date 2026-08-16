@@ -11,18 +11,19 @@ export interface SessionStatusEntry {
 }
 
 interface SessionStatusState {
-  statusBySessionId: Record<string, SessionStatusEntry>
-  refreshSessionStatus(sessionId: string): Promise<void>
+  statusBySessionId: Record<number, SessionStatusEntry>
+  refreshSessionStatus(sessionId: number): Promise<void>
+  removeSessions(sessionIds: number[]): void
   reset(): void
 }
 
-const inFlight = new Map<string, Promise<void>>()
-const requestTokens = new Map<string, symbol>()
+const inFlight = new Map<number, Promise<void>>()
+const requestTokens = new Map<number, symbol>()
 let clientGeneration = 0
 let activeClient: ReturnType<typeof getClient> = null
 
 const initialState = {
-  statusBySessionId: {} as Record<string, SessionStatusEntry>,
+  statusBySessionId: {} as Record<number, SessionStatusEntry>,
 }
 
 export const useSessionStatusStore = create<SessionStatusState>()((set) => ({
@@ -85,6 +86,21 @@ export const useSessionStatusStore = create<SessionStatusState>()((set) => ({
 
     inFlight.set(sessionId, request)
     return request
+  },
+  removeSessions(sessionIds) {
+    if (sessionIds.length === 0) return
+    const removed = new Set(sessionIds)
+    for (const sessionId of removed) {
+      requestTokens.delete(sessionId)
+      inFlight.delete(sessionId)
+    }
+    set((state) => ({
+      statusBySessionId: Object.fromEntries(
+        Object.entries(state.statusBySessionId).filter(
+          ([sessionId]) => !removed.has(Number(sessionId)),
+        ),
+      ),
+    }))
   },
   reset() {
     activeClient = getClient()

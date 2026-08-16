@@ -16,18 +16,18 @@ import { PageLayout } from '@/components/page-layout'
 import { Button, FormField, Input } from '@/components/ui'
 import { PROVIDER_PRESET_GROUPS } from '@/services/model-presets'
 import { useProviderStore } from '@/services/provider-store'
-import { validateSlug } from '@/utils/validation'
+import { parsePositiveIdParam } from '@/utils/task-id'
 
 export function ProviderCreate() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const { addProvider, providers, fetchProviders } = useProviderStore()
 
-  const fromId = searchParams.get('from')
+  const fromId = parsePositiveIdParam(searchParams.get('from') ?? undefined)
   const isCopyMode = !!fromId
   const prefilledRef = useRef(false)
 
-  const [slug, setSlug] = useState('')
+  const [name, setName] = useState('')
   const [env, setEnv] = useState<Record<string, string>>({})
   const [order, setOrder] = useState<string>('')
   const [saving, setSaving] = useState(false)
@@ -35,8 +35,10 @@ export function ProviderCreate() {
   const [copyLoading, setCopyLoading] = useState(isCopyMode)
   const [copyError, setCopyError] = useState('')
 
-  const slugError = slug ? validateSlug(slug, 'Provider ID') : null
-  const slugDuplicate = providers.some((p) => p.id === slug)
+  const normalizedName = name.trim()
+  const nameDuplicate = providers.some(
+    (provider) => provider.name.toLocaleLowerCase() === normalizedName.toLocaleLowerCase(),
+  )
 
   // copy 模式：串行加载来源 provider 并预填配置
   // 请求完成 → 基于该次请求结果解析来源 → 一次性预填或显示错误
@@ -77,13 +79,12 @@ export function ProviderCreate() {
   }, [isCopyMode, fromId, fetchProviders])
 
   async function handleSave() {
-    const slugErr = validateSlug(slug, 'Provider ID')
-    if (slugErr) {
-      setError(slugErr)
+    if (!normalizedName) {
+      setError('请输入名称')
       return
     }
-    if (slugDuplicate) {
-      setError('该 Provider ID 已存在')
+    if (nameDuplicate) {
+      setError('该名称已存在')
       return
     }
     setError('')
@@ -93,7 +94,7 @@ export function ProviderCreate() {
       const filtered = filterEmpty(env)
       const orderValue = order.trim() ? Number(order) : null
       const provider = await addProvider({
-        id: slug,
+        name: normalizedName,
         env: Object.keys(filtered).length > 0 ? filtered : undefined,
         order: orderValue,
       })
@@ -111,13 +112,7 @@ export function ProviderCreate() {
     }
   }
 
-  const canSave =
-    slug &&
-    !validateSlug(slug, 'Provider ID') &&
-    !slugDuplicate &&
-    !saving &&
-    !copyLoading &&
-    !copyError
+  const canSave = normalizedName && !nameDuplicate && !saving && !copyLoading && !copyError
 
   // copy 模式加载中
   if (isCopyMode && copyLoading && !copyError) {
@@ -150,16 +145,14 @@ export function ProviderCreate() {
       {/* Form */}
       <div className="flex-1 overflow-auto pb-4">
         <div className="mt-2 divide-y divide-border">
-          <FormField label="ID" required>
+          <FormField label="名称" required>
             <Input
               type="text"
-              value={slug}
-              onChange={(e) => setSlug(e.target.value)}
-              placeholder="my-provider"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="例如：Claude 主模型"
               autoComplete="off"
-              error={
-                slugError || (slugDuplicate && !slugError ? '该 Provider ID 已存在' : undefined)
-              }
+              error={nameDuplicate ? '该名称已存在' : undefined}
             />
             <p className="text-xs text-muted-foreground mt-1">英文标识，如 glm51、ds、claude</p>
           </FormField>

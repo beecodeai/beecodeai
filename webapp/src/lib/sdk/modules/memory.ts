@@ -2,7 +2,7 @@ import type { AgentMemoryMutationState, AgentMemoryState } from '../../schemas/m
 import type { HttpClient } from '../http-transport.js'
 
 interface AgentMemoryTarget {
-  agentId: string
+  agentId: number
 }
 
 const humanProjection = { includeForgotten: true, authorType: 'human' as const }

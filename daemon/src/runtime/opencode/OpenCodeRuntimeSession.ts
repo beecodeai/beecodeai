@@ -18,7 +18,7 @@ import { convertV2Event, parseV2SSEEvent } from './converter-v2'
 
 /** OpenCodeRuntimeSession 初始化参数 */
 export interface OpenCodeSessionInit {
-  sessionId: string
+  sessionId: number
   /** OpenCode session ID（ses_xxx） */
   opencodeSessionId: string
   /** V2 客户端 */
@@ -33,7 +33,7 @@ export interface OpenCodeSessionInit {
 }
 
 export class OpenCodeRuntimeSession extends TurnOrientedSession {
-  readonly sessionId: string
+  readonly sessionId: number
   readonly runtimeSessionId: string
   /** OpenCode 服务端 session ID（ses_xxx），供调用方持久化等操作 */
   readonly opencodeSessionId: string

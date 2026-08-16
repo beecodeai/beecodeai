@@ -18,15 +18,15 @@ import { useTaskStore } from '@/services/task-store'
 
 function taskResponse(overrides: Partial<TaskResponse> = {}): TaskResponse {
   return {
-    id: 'task-1',
+    id: 101,
     num: 1,
-    repoId: 'repo-1',
+    repoId: 201,
     title: 'Task',
     status: 'open',
-    agentIds: ['alpha', 'beta'],
+    agentIds: [1, 2],
     pausedAgentIds: [],
-    executorAgentId: 'alpha',
-    reviewerAgentId: 'beta',
+    executorAgentId: 1,
+    reviewerAgentId: 2,
     workflowStage: 'discussing',
     privilegedMode: false,
     lastEventId: 10,
@@ -38,10 +38,10 @@ function taskResponse(overrides: Partial<TaskResponse> = {}): TaskResponse {
 }
 
 beforeEach(() => {
-  repoState.repos = [{ id: 'repo-1', repoType: 'git', computerId: null }]
+  repoState.repos = [{ id: 201, repoType: 'git', computerId: null }]
   agentState.agents = [
-    { id: 'alpha', computerId: 'computer-a' },
-    { id: 'beta', computerId: 'computer-b' },
+    { id: 1, computerId: 'computer-a' },
+    { id: 2, computerId: 'computer-b' },
   ]
 })
 
@@ -58,13 +58,13 @@ describe('task-store agent management actions', () => {
   it('does not call updateAgents when the latest Task already has the requested role', async () => {
     useTaskStore.setState({
       tasks: {
-        'task-1': {
+        101: {
           ...taskResponse(),
-          repoId: 'repo-1',
-          agentIds: ['alpha', 'beta'],
+          repoId: 201,
+          agentIds: [1, 2],
           pausedAgentIds: [],
-          executorAgentId: 'alpha',
-          reviewerAgentId: 'beta',
+          executorAgentId: 1,
+          reviewerAgentId: 2,
           parentId: null,
           relatedIds: [],
           createdAt: 1,
@@ -80,8 +80,8 @@ describe('task-store agent management actions', () => {
       },
     })
 
-    await useTaskStore.getState().assignTaskRole('task-1', 'executor', 'alpha')
-    await useTaskStore.getState().assignTaskRole('task-1', 'reviewer', 'beta')
+    await useTaskStore.getState().assignTaskRole(101, 'executor', 1)
+    await useTaskStore.getState().assignTaskRole(101, 'reviewer', 2)
 
     expect(updateAgents).not.toHaveBeenCalled()
   })
@@ -89,13 +89,13 @@ describe('task-store agent management actions', () => {
   it('assignTaskRole sends one canonical assign_role change', async () => {
     useTaskStore.setState({
       tasks: {
-        'task-1': {
+        101: {
           ...taskResponse(),
-          repoId: 'repo-1',
-          agentIds: ['alpha', 'beta'],
+          repoId: 201,
+          agentIds: [1, 2],
           pausedAgentIds: [],
-          executorAgentId: 'alpha',
-          reviewerAgentId: 'beta',
+          executorAgentId: 1,
+          reviewerAgentId: 2,
           parentId: null,
           relatedIds: [],
           createdAt: 1,
@@ -110,29 +110,27 @@ describe('task-store agent management actions', () => {
         },
       },
     })
-    updateAgents.mockResolvedValue(taskResponse({ executorAgentId: 'beta', lastEventId: 11 }))
+    updateAgents.mockResolvedValue(taskResponse({ executorAgentId: 2, lastEventId: 11 }))
 
-    await (useTaskStore.getState() as any).assignTaskRole('task-1', 'executor', 'beta')
+    await (useTaskStore.getState() as any).assignTaskRole(101, 'executor', 2)
 
     expect(updateAgents).toHaveBeenCalledWith({
-      id: 'task-1',
-      changes: [{ action: 'assign_role', role: 'executor', toAgentId: 'beta' }],
-      authorId: 'boss',
-      authorType: 'human',
+      id: 101,
+      changes: [{ action: 'assign_role', role: 'executor', toAgentId: 2 }],
     })
-    expect(useTaskStore.getState().tasks['task-1']?.executorAgentId).toBe('beta')
+    expect(useTaskStore.getState().tasks[101]?.executorAgentId).toBe(2)
   })
 
   it('pauseTaskAgent sends one canonical pause_agent change', async () => {
     useTaskStore.setState({
       tasks: {
-        'task-1': {
+        101: {
           ...taskResponse(),
-          repoId: 'repo-1',
-          agentIds: ['alpha', 'beta'],
+          repoId: 201,
+          agentIds: [1, 2],
           pausedAgentIds: [],
-          executorAgentId: 'alpha',
-          reviewerAgentId: 'beta',
+          executorAgentId: 1,
+          reviewerAgentId: 2,
           parentId: null,
           relatedIds: [],
           createdAt: 1,
@@ -148,30 +146,28 @@ describe('task-store agent management actions', () => {
       },
     })
     updateAgents.mockResolvedValue(
-      taskResponse({ agentIds: ['beta'], pausedAgentIds: ['alpha'], lastEventId: 11 }),
+      taskResponse({ agentIds: [2], pausedAgentIds: [1], lastEventId: 11 }),
     )
 
-    await (useTaskStore.getState() as any).pauseTaskAgent('task-1', 'alpha')
+    await (useTaskStore.getState() as any).pauseTaskAgent(101, 1)
 
     expect(updateAgents).toHaveBeenCalledWith({
-      id: 'task-1',
-      changes: [{ action: 'pause_agent', agentId: 'alpha' }],
-      authorId: 'boss',
-      authorType: 'human',
+      id: 101,
+      changes: [{ action: 'pause_agent', agentId: 1 }],
     })
-    expect(useTaskStore.getState().tasks['task-1']?.pausedAgentIds).toEqual(['alpha'])
+    expect(useTaskStore.getState().tasks[101]?.pausedAgentIds).toEqual([1])
   })
 
   it('resumeTaskAgent sends one canonical resume_agent change', async () => {
     useTaskStore.setState({
       tasks: {
-        'task-1': {
-          ...taskResponse({ agentIds: ['beta'], pausedAgentIds: ['alpha'] }),
-          repoId: 'repo-1',
-          agentIds: ['beta'],
-          pausedAgentIds: ['alpha'],
-          executorAgentId: 'alpha',
-          reviewerAgentId: 'beta',
+        101: {
+          ...taskResponse({ agentIds: [2], pausedAgentIds: [1] }),
+          repoId: 201,
+          agentIds: [2],
+          pausedAgentIds: [1],
+          executorAgentId: 1,
+          reviewerAgentId: 2,
           parentId: null,
           relatedIds: [],
           createdAt: 1,
@@ -187,30 +183,28 @@ describe('task-store agent management actions', () => {
       },
     })
     updateAgents.mockResolvedValue(
-      taskResponse({ agentIds: ['beta', 'alpha'], pausedAgentIds: [], lastEventId: 11 }),
+      taskResponse({ agentIds: [2, 1], pausedAgentIds: [], lastEventId: 11 }),
     )
 
-    await (useTaskStore.getState() as any).resumeTaskAgent('task-1', 'alpha')
+    await (useTaskStore.getState() as any).resumeTaskAgent(101, 1)
 
     expect(updateAgents).toHaveBeenCalledWith({
-      id: 'task-1',
-      changes: [{ action: 'resume_agent', agentId: 'alpha' }],
-      authorId: 'boss',
-      authorType: 'human',
+      id: 101,
+      changes: [{ action: 'resume_agent', agentId: 1 }],
     })
-    expect(useTaskStore.getState().tasks['task-1']?.agentIds).toEqual(['beta', 'alpha'])
+    expect(useTaskStore.getState().tasks[101]?.agentIds).toEqual([2, 1])
   })
 
   it('does not let an older RPC response overwrite a newer task event', async () => {
     useTaskStore.setState({
       tasks: {
-        'task-1': {
+        101: {
           ...taskResponse(),
-          repoId: 'repo-1',
-          agentIds: ['alpha', 'beta'],
+          repoId: 201,
+          agentIds: [1, 2],
           pausedAgentIds: [],
-          executorAgentId: 'alpha',
-          reviewerAgentId: 'beta',
+          executorAgentId: 1,
+          reviewerAgentId: 2,
           parentId: null,
           relatedIds: [],
           createdAt: 1,
@@ -232,37 +226,33 @@ describe('task-store agent management actions', () => {
       }),
     )
 
-    const pending = (useTaskStore.getState() as any).assignTaskRole('task-1', 'executor', 'beta')
+    const pending = (useTaskStore.getState() as any).assignTaskRole(101, 'executor', 2)
     useTaskStore.getState().applyEvent({
       id: 12,
-      taskId: 'task-1',
+      taskId: 101,
       type: 'agents_updated',
-      authorId: 'boss',
-      authorType: 'human',
       createdAt: 12,
-      changes: [
-        { action: 'assign_role', role: 'executor', fromAgentId: 'alpha', toAgentId: 'beta' },
-      ],
+      changes: [{ action: 'assign_role', role: 'executor', fromAgentId: 1, toAgentId: 2 }],
     })
 
-    resolveResponse(taskResponse({ executorAgentId: 'alpha', lastEventId: 11 }))
+    resolveResponse(taskResponse({ executorAgentId: 1, lastEventId: 11 }))
     await pending
 
-    expect(useTaskStore.getState().tasks['task-1']?.executorAgentId).toBe('beta')
-    expect(useTaskStore.getState().tasks['task-1']?.lastEventId).toBe(12)
+    expect(useTaskStore.getState().tasks[101]?.executorAgentId).toBe(2)
+    expect(useTaskStore.getState().tasks[101]?.lastEventId).toBe(12)
   })
 
   it('does not rewrite the Task when WS and RPC carry the same event waterline', async () => {
     useTaskStore.setState({
       tasks: {
-        'task-1': {
+        101: {
           ...taskResponse({ title: 'newer metadata', lastEventId: 12 }),
-          repoId: 'repo-1',
+          repoId: 201,
           title: 'newer metadata',
-          agentIds: ['alpha', 'beta'],
+          agentIds: [1, 2],
           pausedAgentIds: [],
-          executorAgentId: 'beta',
-          reviewerAgentId: 'beta',
+          executorAgentId: 2,
+          reviewerAgentId: 2,
           lastEventId: 12,
           parentId: null,
           relatedIds: [],
@@ -281,29 +271,29 @@ describe('task-store agent management actions', () => {
     updateAgents.mockResolvedValue(
       taskResponse({
         title: 'stale metadata',
-        executorAgentId: 'beta',
-        reviewerAgentId: 'beta',
+        executorAgentId: 2,
+        reviewerAgentId: 2,
         lastEventId: 12,
       }),
     )
 
-    await (useTaskStore.getState() as any).assignTaskRole('task-1', 'executor', 'beta')
+    await (useTaskStore.getState() as any).assignTaskRole(101, 'executor', 2)
 
-    expect(useTaskStore.getState().tasks['task-1']?.title).toBe('newer metadata')
-    expect(useTaskStore.getState().tasks['task-1']?.lastEventId).toBe(12)
+    expect(useTaskStore.getState().tasks[101]?.title).toBe('newer metadata')
+    expect(useTaskStore.getState().tasks[101]?.lastEventId).toBe(12)
   })
 
   it('does not let an older refresh overwrite a newer task event', async () => {
     useTaskStore.setState({
       tasks: {
-        'task-1': {
+        101: {
           ...taskResponse({ title: 'newer metadata', lastEventId: 12 }),
-          repoId: 'repo-1',
+          repoId: 201,
           title: 'newer metadata',
-          agentIds: ['alpha', 'beta'],
+          agentIds: [1, 2],
           pausedAgentIds: [],
-          executorAgentId: 'beta',
-          reviewerAgentId: 'beta',
+          executorAgentId: 2,
+          reviewerAgentId: 2,
           lastEventId: 12,
           parentId: null,
           relatedIds: [],
@@ -327,25 +317,25 @@ describe('task-store agent management actions', () => {
     )
     getEvents.mockResolvedValue([])
 
-    const pending = useTaskStore.getState().loadTask('task-1')
+    const pending = useTaskStore.getState().loadTask(101)
     resolveTask(taskResponse({ title: 'stale refresh', lastEventId: 11 }))
     await pending
 
-    expect(useTaskStore.getState().tasks['task-1']?.title).toBe('newer metadata')
-    expect(useTaskStore.getState().tasks['task-1']?.executorAgentId).toBe('beta')
-    expect(useTaskStore.getState().tasks['task-1']?.lastEventId).toBe(12)
+    expect(useTaskStore.getState().tasks[101]?.title).toBe('newer metadata')
+    expect(useTaskStore.getState().tasks[101]?.executorAgentId).toBe(2)
+    expect(useTaskStore.getState().tasks[101]?.lastEventId).toBe(12)
   })
 
   it('merges refresh events without dropping a same-waterline WebSocket event', async () => {
     useTaskStore.setState({
       tasks: {
-        'task-1': {
+        101: {
           ...taskResponse({ lastEventId: 12 }),
-          repoId: 'repo-1',
-          agentIds: ['alpha', 'beta'],
+          repoId: 201,
+          agentIds: [1, 2],
           pausedAgentIds: [],
-          executorAgentId: 'alpha',
-          reviewerAgentId: 'beta',
+          executorAgentId: 1,
+          reviewerAgentId: 2,
           lastEventId: 12,
           parentId: null,
           relatedIds: [],
@@ -361,13 +351,11 @@ describe('task-store agent management actions', () => {
         },
       },
       eventLogs: {
-        'task-1': [
+        101: [
           {
             id: 12,
-            taskId: 'task-1',
+            taskId: 101,
             type: 'task_reopened',
-            authorId: 'boss',
-            authorType: 'human',
             createdAt: 12,
           },
         ],
@@ -377,37 +365,33 @@ describe('task-store agent management actions', () => {
     getEvents.mockResolvedValue([
       {
         id: 11,
-        taskId: 'task-1',
+        taskId: 101,
         type: 'task_closed',
-        authorId: 'boss',
-        authorType: 'human',
         createdAt: 11,
       },
       {
         id: 12,
-        taskId: 'task-1',
+        taskId: 101,
         type: 'task_reopened',
-        authorId: 'boss',
-        authorType: 'human',
         createdAt: 12,
       },
     ])
 
-    await useTaskStore.getState().loadTask('task-1')
+    await useTaskStore.getState().loadTask(101)
 
-    expect(useTaskStore.getState().eventLogs['task-1']?.map((event) => event.id)).toEqual([11, 12])
+    expect(useTaskStore.getState().eventLogs[101]?.map((event) => event.id)).toEqual([11, 12])
   })
 
   it('serializes mutations for the same task', async () => {
     useTaskStore.setState({
       tasks: {
-        'task-1': {
+        101: {
           ...taskResponse(),
-          repoId: 'repo-1',
-          agentIds: ['alpha', 'beta'],
+          repoId: 201,
+          agentIds: [1, 2],
           pausedAgentIds: [],
-          executorAgentId: 'alpha',
-          reviewerAgentId: 'beta',
+          executorAgentId: 1,
+          reviewerAgentId: 2,
           parentId: null,
           relatedIds: [],
           createdAt: 1,
@@ -436,34 +420,32 @@ describe('task-store agent management actions', () => {
         }),
       )
 
-    const first = (useTaskStore.getState() as any).pauseTaskAgent('task-1', 'alpha')
-    const second = (useTaskStore.getState() as any).resumeTaskAgent('task-1', 'alpha')
+    const first = (useTaskStore.getState() as any).pauseTaskAgent(101, 1)
+    const second = (useTaskStore.getState() as any).resumeTaskAgent(101, 1)
 
     await vi.waitFor(() => expect(updateAgents).toHaveBeenCalledTimes(1))
-    resolveFirst(taskResponse({ agentIds: ['beta'], pausedAgentIds: ['alpha'], lastEventId: 11 }))
+    resolveFirst(taskResponse({ agentIds: [2], pausedAgentIds: [1], lastEventId: 11 }))
     await first
     await vi.waitFor(() => expect(updateAgents).toHaveBeenCalledTimes(2))
-    resolveSecond(
-      taskResponse({ agentIds: ['beta', 'alpha'], pausedAgentIds: [], lastEventId: 12 }),
-    )
+    resolveSecond(taskResponse({ agentIds: [2, 1], pausedAgentIds: [], lastEventId: 12 }))
     await second
 
-    expect(useTaskStore.getState().tasks['task-1']?.agentIds).toEqual(['beta', 'alpha'])
+    expect(useTaskStore.getState().tasks[101]?.agentIds).toEqual([2, 1])
   })
   it('rejects a localPath final membership mismatch without sending a mutation', async () => {
-    repoState.repos = [{ id: 'repo-1', repoType: 'local_path', computerId: 'computer-a' }]
+    repoState.repos = [{ id: 201, repoType: 'local_path', computerId: 'computer-a' }]
     agentState.agents = [
-      { id: 'alpha', computerId: 'computer-a' },
-      { id: 'beta', computerId: 'computer-b' },
+      { id: 1, computerId: 'computer-a' },
+      { id: 2, computerId: 'computer-b' },
     ]
     useTaskStore.setState({
       tasks: {
-        'task-1': {
-          ...taskResponse({ agentIds: ['alpha'], pausedAgentIds: [] }),
-          repoId: 'repo-1',
-          agentIds: ['alpha'],
+        101: {
+          ...taskResponse({ agentIds: [1], pausedAgentIds: [] }),
+          repoId: 201,
+          agentIds: [1],
           pausedAgentIds: [],
-          executorAgentId: 'alpha',
+          executorAgentId: 1,
           reviewerAgentId: null,
           parentId: null,
           relatedIds: [],
@@ -482,9 +464,7 @@ describe('task-store agent management actions', () => {
       },
     })
 
-    await expect(
-      useTaskStore.getState().assignTaskRole('task-1', 'reviewer', 'beta'),
-    ).rejects.toMatchObject({
+    await expect(useTaskStore.getState().assignTaskRole(101, 'reviewer', 2)).rejects.toMatchObject({
       code: 'RepoComputerMismatch',
     })
     expect(updateAgents).not.toHaveBeenCalled()

@@ -26,11 +26,11 @@ interface RoundDependencies {
     onRequestFact: (fact: RequestFact) => void,
   ) => ProcessHandle
   waitServer: (serverUrl: string) => Promise<unknown>
-  createComputer: (serverUrl: string, round: number) => Promise<string>
-  writeDaemonConfig: (isolation: Isolation, serverUrl: string, computerId: string) => Promise<void>
+  createComputer: (serverUrl: string, round: number) => Promise<number>
+  writeDaemonConfig: (isolation: Isolation, serverUrl: string, computerId: number) => Promise<void>
   startDaemon: (isolation: Isolation, onRequestFact: (fact: RequestFact) => void) => ProcessHandle
-  waitDaemon: (computerId: string) => Promise<void>
-  waitRegistered: (serverUrl: string, computerId: string) => Promise<void>
+  waitDaemon: (computerId: number) => Promise<void>
+  waitRegistered: (serverUrl: string, computerId: number) => Promise<void>
   stopProcess: (process: ProcessHandle) => Promise<void>
   removeIsolation: (isolation: Isolation) => Promise<void>
   reserveServerPort: () => Promise<number>
@@ -107,11 +107,15 @@ export async function serverRpc(
   return body
 }
 
-async function createComputer(serverUrl: string, round: number): Promise<string> {
+async function createComputer(serverUrl: string, round: number): Promise<number> {
   const body = await serverRpc(serverUrl, 'computer/create', {
-    displayName: `Production acceptance round ${round}`,
+    name: `Production acceptance round ${round}`,
   })
-  if (typeof body.computerId !== 'string' || !body.computerId) {
+  if (
+    typeof body.computerId !== 'number' ||
+    !Number.isSafeInteger(body.computerId) ||
+    body.computerId <= 0
+  ) {
     throw new Error('computer/create returned an invalid computerId')
   }
   return body.computerId
@@ -120,7 +124,7 @@ async function createComputer(serverUrl: string, round: number): Promise<string>
 async function writeDaemonConfig(
   isolation: Isolation,
   serverUrl: string,
-  computerId: string,
+  computerId: number,
 ): Promise<void> {
   await writeFile(
     join(isolation.daemonRoot, 'daemon-config.json'),
@@ -163,7 +167,7 @@ async function waitForRpc(
   throw new Error(`${description} deadline exceeded: ${lastError.message}`)
 }
 
-async function waitDaemon(computerId: string): Promise<void> {
+async function waitDaemon(computerId: number): Promise<void> {
   await waitForRpc(async () => {
     const response = await fetch('http://127.0.0.1:9690/api/daemon/computer/health', {
       method: 'POST',
@@ -180,7 +184,7 @@ async function waitDaemon(computerId: string): Promise<void> {
   }, 'Daemon health')
 }
 
-async function waitRegistered(serverUrl: string, computerId: string): Promise<void> {
+async function waitRegistered(serverUrl: string, computerId: number): Promise<void> {
   await waitForRpc(async () => {
     const body = await serverRpc(serverUrl, 'computer/status', { computerId })
     return body.ok === true && body.computerId === computerId
@@ -213,7 +217,7 @@ const defaults: RoundDependencies = {
 
 export interface ProductionRoundEvidence {
   round: number
-  computerId: string
+  computerId: number
   serverDb: string
   daemonRoot: string
   cleanupConfirmed: boolean
@@ -234,7 +238,7 @@ export async function runProductionRound<T>(
   round: number,
   operation: (context: {
     serverUrl: string
-    computerId: string
+    computerId: number
     isolation: Isolation
     requestFacts: RequestFact[]
   }) => Promise<T>,
@@ -244,7 +248,7 @@ export async function runProductionRound<T>(
   const isolation = await dependencies.createIsolation(round)
   let server: ProcessHandle | null = null
   let daemon: ProcessHandle | null = null
-  let computerId = ''
+  let computerId = 0
   let operationResult!: T
   let primaryError: unknown
   const requestFacts: RequestFact[] = []

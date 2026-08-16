@@ -420,13 +420,13 @@ export class WsTransport {
    *
    * Server relay：传 `lastSeq` 增量起点（默认 0），Server 先 replay `seq > lastSeq`，再衔接 live。
    */
-  subscribe(sessionId: string, lastSeq?: number, opts?: WsCallOptions): Promise<SubscribeResult> {
+  subscribe(sessionId: number, lastSeq?: number, opts?: WsCallOptions): Promise<SubscribeResult> {
     const payload: Record<string, unknown> = { sessionId }
     if (lastSeq !== undefined) payload.lastSeq = lastSeq
     return this.rpc.wsCall<SubscribeResult>('subscribe', payload, opts)
   }
 
-  unsubscribe(sessionId: string, opts?: WsCallOptions): Promise<void> {
+  unsubscribe(sessionId: number, opts?: WsCallOptions): Promise<void> {
     return this.rpc.wsCall<void>('unsubscribe', { sessionId }, opts)
   }
 

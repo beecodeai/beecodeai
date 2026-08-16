@@ -93,10 +93,10 @@ describe('session CLI 参数映射', () => {
   })
 
   it('session list 传 --agent-id 筛选', async () => {
-    await runSessionCommand(['list', '--agent-id', 'agent-x'])
+    await runSessionCommand(['list', '--agent-id', '263662'])
     expect(serverApiCall).toHaveBeenCalledWith('session/list', {
       taskId: 1022,
-      agentId: 'agent-x',
+      agentId: 263662,
     })
   })
 
@@ -109,10 +109,18 @@ describe('session CLI 参数映射', () => {
   })
 
   it('session list 所有参数组合', async () => {
-    await runSessionCommand(['list', '--task-id', '1013', '--agent-id', 'a1', '--status', 'idle'])
+    await runSessionCommand([
+      'list',
+      '--task-id',
+      '1013',
+      '--agent-id',
+      '603396',
+      '--status',
+      'idle',
+    ])
     expect(serverApiCall).toHaveBeenCalledWith('session/list', {
       taskId: 1013,
-      agentId: 'a1',
+      agentId: 603396,
       lastStatus: 'idle',
     })
   })
@@ -120,23 +128,23 @@ describe('session CLI 参数映射', () => {
   // ─── get ─────────────────────────────────────────────────────────
 
   it('session get 传 --id', async () => {
-    await runSessionCommand(['get', '--id', 'sess-1'])
-    expect(serverApiCall).toHaveBeenCalledWith('session/get', { sessionId: 'sess-1' })
+    await runSessionCommand(['get', '--id', '754848'])
+    expect(serverApiCall).toHaveBeenCalledWith('session/get', { sessionId: 754848 })
   })
 
   // ─── messages ────────────────────────────────────────────────────
 
   it('session messages 基础调用', async () => {
     vi.mocked(daemonApiCall).mockResolvedValue({ messages: [], snapshotSeq: 0, hasMore: false })
-    await runSessionCommand(['messages', '--id', 'sess-1'])
-    expect(daemonApiCall).toHaveBeenCalledWith('daemon/session/messages', { sessionId: 'sess-1' })
+    await runSessionCommand(['messages', '--id', '754848'])
+    expect(daemonApiCall).toHaveBeenCalledWith('daemon/session/messages', { sessionId: 754848 })
   })
 
   it('session messages 传 --before-seq 和 --limit', async () => {
     vi.mocked(daemonApiCall).mockResolvedValue({ messages: [], snapshotSeq: 0, hasMore: false })
-    await runSessionCommand(['messages', '--id', 'sess-1', '--before-seq', '42', '--limit', '10'])
+    await runSessionCommand(['messages', '--id', '754848', '--before-seq', '42', '--limit', '10'])
     expect(daemonApiCall).toHaveBeenCalledWith('daemon/session/messages', {
-      sessionId: 'sess-1',
+      sessionId: 754848,
       beforeSeq: 42,
       limit: 10,
     })
@@ -145,30 +153,30 @@ describe('session CLI 参数映射', () => {
   // ─── interrupt ───────────────────────────────────────────────────
 
   it('session interrupt 传 sessionId', async () => {
-    await runSessionCommand(['interrupt', '--id', 'sess-1'])
-    expect(daemonApiCall).toHaveBeenCalledWith('daemon/session/interrupt', { sessionId: 'sess-1' })
+    await runSessionCommand(['interrupt', '--id', '754848'])
+    expect(daemonApiCall).toHaveBeenCalledWith('daemon/session/interrupt', { sessionId: 754848 })
   })
 
   // ─── close ───────────────────────────────────────────────────────
 
   it('session close 传 id', async () => {
-    await runSessionCommand(['close', '--id', 'sess-1'])
-    expect(serverApiCall).toHaveBeenCalledWith('session/close', { sessionId: 'sess-1' })
+    await runSessionCommand(['close', '--id', '754848'])
+    expect(serverApiCall).toHaveBeenCalledWith('session/close', { sessionId: 754848 })
   })
 
   // ─── abandon ─────────────────────────────────────────────────────
 
   it('session abandon 传 id', async () => {
-    await runSessionCommand(['abandon', '--id', 'sess-1'])
-    expect(serverApiCall).toHaveBeenCalledWith('session/abandon', { sessionId: 'sess-1' })
+    await runSessionCommand(['abandon', '--id', '754848'])
+    expect(serverApiCall).toHaveBeenCalledWith('session/abandon', { sessionId: 754848 })
   })
 
   it.each([
     ['git-status', 'daemon/session/gitStatus'],
     ['context-usage', 'daemon/session/contextUsage'],
   ])('routes session %s only through Daemon', async (command, method) => {
-    await runSessionCommand([command, '--id', 'sess-1'])
-    expect(daemonApiCall).toHaveBeenCalledWith(method, { sessionId: 'sess-1' })
+    await runSessionCommand([command, '--id', '754848'])
+    expect(daemonApiCall).toHaveBeenCalledWith(method, { sessionId: 754848 })
     expect(serverApiCall).not.toHaveBeenCalled()
   })
 })

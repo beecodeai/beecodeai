@@ -8,7 +8,7 @@ export type AgentMemoryStatus = 'active' | 'overflow' | 'forgotten'
 
 export interface AgentMemory {
   id: number
-  agent_id: string
+  agent_id: number
   content: string
   maintained_by: AgentMemoryMaintainer
   created_task_id: number | null
@@ -36,12 +36,12 @@ export interface AgentMemoryMutationState extends AgentMemoryState {
 
 export interface AgentMemoryActor {
   author_type: 'human' | 'agent'
-  author_id: string | null
+  author_id: number | null
   author_task_id: number | null
 }
 
 interface MutationInput {
-  agentId: string
+  agentId: number
   actor: AgentMemoryActor
   includeForgotten?: boolean
   now?: number
@@ -58,7 +58,7 @@ function unicodeLength(value: string): number {
 
 interface AgentMemoryDbRow {
   id: number
-  agentId: string
+  agentId: number
   content: string
   maintainedBy: string
   createdTaskId: number | null
@@ -87,7 +87,7 @@ function toAgentMemory(row: AgentMemoryDbRow): AgentMemory {
   }
 }
 
-function assertAgentExists(db: Database.Database, agentId: string): void {
+function assertAgentExists(db: Database.Database, agentId: number): void {
   if (!db.prepare('SELECT id FROM agents WHERE id=?').get(agentId)) {
     throw new RpcError('ObjectNotFound', `Agent ${agentId} 不存在`, {
       objectType: 'agent',
@@ -96,7 +96,7 @@ function assertAgentExists(db: Database.Database, agentId: string): void {
   }
 }
 
-function assertAgentActor(db: Database.Database, agentId: string, actor: AgentMemoryActor): number {
+function assertAgentActor(db: Database.Database, agentId: number, actor: AgentMemoryActor): number {
   if (actor.author_type !== 'agent') {
     throw new RpcError('InvalidParams', '此操作只能由 Agent 执行')
   }
@@ -119,7 +119,10 @@ function assertAgentActor(db: Database.Database, agentId: string, actor: AgentMe
     throw new Error(`任务 ${actor.author_task_id} 的 agent_ids 数据无效`)
   }
   const agentIds = JSON.parse(task.agentIds) as unknown
-  if (!Array.isArray(agentIds) || !agentIds.every((id) => typeof id === 'string')) {
+  if (
+    !Array.isArray(agentIds) ||
+    !agentIds.every((id) => Number.isSafeInteger(id) && Number(id) > 0)
+  ) {
     throw new Error(`任务 ${actor.author_task_id} 的 agent_ids 数据无效`)
   }
   if (!agentIds.includes(agentId)) {
@@ -128,7 +131,7 @@ function assertAgentActor(db: Database.Database, agentId: string, actor: AgentMe
   return actor.author_task_id
 }
 
-function validateActor(db: Database.Database, agentId: string, actor: AgentMemoryActor): void {
+function validateActor(db: Database.Database, agentId: number, actor: AgentMemoryActor): void {
   if (actor.author_type === 'agent') assertAgentActor(db, agentId, actor)
 }
 
@@ -145,7 +148,7 @@ function validateIds(ids: readonly number[]): void {
 
 function readState(
   db: Database.Database,
-  agentId: string,
+  agentId: number,
   includeForgotten = false,
 ): AgentMemoryState {
   const rows = db
@@ -156,7 +159,7 @@ function readState(
 
 function mutationState(
   db: Database.Database,
-  agentId: string,
+  agentId: number,
   affectedMemoryIds: number[],
   includeForgotten = false,
 ): AgentMemoryMutationState {
@@ -165,7 +168,7 @@ function mutationState(
 
 function loadTargetMemories(
   db: Database.Database,
-  agentId: string,
+  agentId: number,
   ids: readonly number[],
 ): AgentMemoryDbRow[] {
   validateIds(ids)
@@ -193,7 +196,7 @@ function assertHumanActor(actor: AgentMemoryActor): void {
 
 export function listAgentMemoryState(
   db: Database.Database,
-  agentId: string,
+  agentId: number,
   options: { includeForgotten?: boolean } = {},
 ): AgentMemoryState {
   assertAgentExists(db, agentId)
@@ -201,7 +204,7 @@ export function listAgentMemoryState(
 }
 
 /** Session 启动时读取 Agent 当前 Memory，并编译为所有 Runtime 共用的最小 XML。 */
-export function getEffectiveAgentMemory(db: Database.Database, agentId: string): string {
+export function getEffectiveAgentMemory(db: Database.Database, agentId: number): string {
   return renderEffectiveAgentMemory(listAgentMemoryState(db, agentId).memories)
 }
 

@@ -67,7 +67,7 @@ function assertSelfTestResult(
   agentComment: string
   durationMs: number
   taskId: number
-  sessionId: string
+  sessionId: number
   commentObserved: true
   turnCompleted: true
   terminalClosed: true
@@ -85,8 +85,9 @@ function assertSelfTestResult(
     typeof body.taskId !== 'number' ||
     !Number.isSafeInteger(body.taskId) ||
     body.taskId <= 0 ||
-    typeof body.sessionId !== 'string' ||
-    !body.sessionId ||
+    typeof body.sessionId !== 'number' ||
+    !Number.isSafeInteger(body.sessionId) ||
+    body.sessionId <= 0 ||
     body.commentObserved !== true ||
     body.turnCompleted !== true ||
     body.terminalClosed !== true ||
@@ -107,7 +108,7 @@ export async function runManagedRuntimeSelfTests({
   rpc,
 }: {
   serverUrl: string
-  computerId: string
+  computerId: number
   runtimeTypes: ManagedRuntimeType[]
   profiles: AcceptanceProviderProfiles
   rpc: Rpc
@@ -118,7 +119,8 @@ export async function runManagedRuntimeSelfTests({
     ok: true
     durationMs: number
     taskId: number
-    sessionId: string
+    sessionId: number
+    agentId: number
     commentObserved: true
     turnCompleted: true
     terminalClosed: true
@@ -135,21 +137,32 @@ export async function runManagedRuntimeSelfTests({
       ),
     ),
   ]
+  const providerIds = new Map<string, number>()
   for (const profileName of requiredProfileNames) {
     const profile = profiles[profileName]
-    await rpc(serverUrl, 'modelProvider/create', { id: profile.id, env: profile.env })
+    const provider = await rpc(serverUrl, 'modelProvider/create', {
+      name: profile.id,
+      env: profile.env,
+    })
+    if (typeof provider.id !== 'number' || !Number.isSafeInteger(provider.id) || provider.id <= 0)
+      throw new Error(`modelProvider/create returned invalid id: ${profileName}`)
+    providerIds.set(profileName, provider.id)
   }
 
   const results = []
   for (const runtimeType of runtimeTypes) {
     const profileName = MANAGED_RUNTIME_MANIFEST[runtimeType].acceptance.providerProfile
-    const agentId = `acceptance-${runtimeType}`
-    await rpc(serverUrl, 'agent/create', {
-      id: agentId,
+    const providerId = providerIds.get(profileName)
+    if (!providerId) throw new Error(`Missing provider ID: ${profileName}`)
+    const agent = await rpc(serverUrl, 'agent/create', {
+      name: `Acceptance ${runtimeType}`,
       computerId,
       runtimeType,
-      providerId: profiles[profileName].id,
+      providerId,
     })
+    if (typeof agent.id !== 'number' || !Number.isSafeInteger(agent.id) || agent.id <= 0)
+      throw new Error(`agent/create returned invalid id: ${runtimeType}`)
+    const agentId = agent.id
     let body: Record<string, unknown>
     try {
       body = await rpc(serverUrl, 'agent/selfTest', { agentId })
@@ -166,6 +179,7 @@ export async function runManagedRuntimeSelfTests({
       durationMs: body.durationMs,
       taskId: body.taskId,
       sessionId: body.sessionId,
+      agentId,
       commentObserved: body.commentObserved,
       turnCompleted: body.turnCompleted,
       terminalClosed: body.terminalClosed,

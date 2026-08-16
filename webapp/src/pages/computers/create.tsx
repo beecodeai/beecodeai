@@ -23,7 +23,11 @@ export function ComputerCreate() {
           <section>
             <h2 className="mb-2 text-sm font-medium">Computer ID</h2>
             <pre className="overflow-auto rounded-lg bg-muted p-3 text-xs">{result.computerId}</pre>
-            <Button className="mt-2" variant="outline" onClick={() => void copy(result.computerId)}>
+            <Button
+              className="mt-2"
+              variant="outline"
+              onClick={() => void copy(String(result.computerId))}
+            >
               复制 ID
             </Button>
           </section>

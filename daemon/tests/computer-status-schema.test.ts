@@ -6,7 +6,7 @@ const configuration = z
   .object({
     generation: z.number(),
     valid: z.boolean(),
-    computerId: z.string().nullable(),
+    computerId: z.number().int().positive().nullable(),
     serverUrl: z.string().nullable(),
     issues: z.array(z.string()),
   })
@@ -39,7 +39,7 @@ describe('computer control public status', () => {
       {
         generation: 2,
         valid: true,
-        config: { computerId: ' c ', serverUrl: 'https://s.test' },
+        config: { computerId: 144511, serverUrl: 'https://s.test' },
       },
       {
         state: 'registered',
@@ -56,7 +56,7 @@ describe('computer control public status', () => {
     expect(value.configuration).toEqual({
       generation: 2,
       valid: true,
-      computerId: ' c ',
+      computerId: 144511,
       serverUrl: 'https://s.test',
       issues: [],
     })

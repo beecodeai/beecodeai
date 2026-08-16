@@ -4,17 +4,17 @@ import { TaskAgentSheet } from '@/components/tasks/task-agent-sheet'
 
 const task = {
   status: 'open' as const,
-  agentIds: ['alpha'],
-  pausedAgentIds: ['beta'],
-  executorAgentId: 'alpha',
-  reviewerAgentId: 'beta',
+  agentIds: [1],
+  pausedAgentIds: [2],
+  executorAgentId: 1,
+  reviewerAgentId: 2,
 }
 const agents = [
   {
-    id: 'gamma',
-    computerId: 'computer-a',
-    displayName: 'Gamma',
-    providerId: 'p3',
+    id: 3,
+    computerId: 11,
+    name: 'Gamma',
+    providerId: 23,
     builtinModel: '',
     description: '',
     runtimeType: '',
@@ -23,10 +23,10 @@ const agents = [
     updatedAt: 0,
   },
   {
-    id: 'beta',
-    computerId: 'computer-a',
-    displayName: 'Beta',
-    providerId: 'p2',
+    id: 2,
+    computerId: 11,
+    name: 'Beta',
+    providerId: 22,
     builtinModel: '',
     description: '',
     runtimeType: '',
@@ -35,10 +35,10 @@ const agents = [
     updatedAt: 0,
   },
   {
-    id: 'alpha',
-    computerId: 'computer-a',
-    displayName: 'Alpha',
-    providerId: 'p1',
+    id: 1,
+    computerId: 11,
+    name: 'Alpha',
+    providerId: 21,
     builtinModel: '',
     description: '',
     runtimeType: '',
@@ -66,8 +66,7 @@ describe('TaskAgentSheet', () => {
     const sheet = screen.getByRole('dialog')
     expect(sheet).toHaveClass('min-h-[30vh]', 'max-h-[70vh]')
 
-    const agentList = screen.getByRole('button', { name: '引用 alpha' }).parentElement
-      ?.parentElement
+    const agentList = screen.getByRole('button', { name: '引用 1' }).parentElement?.parentElement
     expect(agentList).toHaveClass('min-h-0', 'flex-1', 'overflow-y-auto')
   })
 
@@ -85,9 +84,9 @@ describe('TaskAgentSheet', () => {
       />,
     )
 
-    const name = screen.getByText('computer-a（未知 Computer） / alpha')
+    const name = screen.getByText('11（未知 Computer） / Alpha · #1')
     expect(name).toHaveClass('text-[17px]', 'leading-6')
-    expect(screen.getByText('p1')).toHaveClass(
+    expect(screen.getByText('21')).toHaveClass(
       'mt-0.5',
       'text-[13px]',
       'leading-5',
@@ -141,19 +140,19 @@ describe('TaskAgentSheet', () => {
       screen
         .getAllByRole('button', { name: /引用/ })
         .map((node) => node.getAttribute('aria-label')),
-    ).toEqual(['引用 beta', '引用 alpha', '引用 gamma'])
-    expect(screen.getByRole('button', { name: '设 beta 为执行者' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '设 alpha 为执行者' })).toHaveAttribute(
+    ).toEqual(['引用 2', '引用 1', '引用 3'])
+    expect(screen.getByRole('button', { name: '设 2 为执行者' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '设 1 为执行者' })).toHaveAttribute(
       'aria-pressed',
       'true',
     )
-    expect(screen.getByRole('button', { name: '设 beta 为审查者' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: '设 2 为审查者' })).toHaveAttribute(
       'aria-pressed',
       'true',
     )
-    expect(screen.getByRole('button', { name: '恢复 beta' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '设 gamma 为执行者' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '添加 gamma' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '恢复 2' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '设 3 为执行者' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '添加 3' })).not.toBeInTheDocument()
   })
 
   it('clicking identity mentions and closes while management keeps the sheet open', () => {
@@ -173,12 +172,12 @@ describe('TaskAgentSheet', () => {
       />,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: '引用 gamma' }))
-    expect(onMention).toHaveBeenCalledWith('gamma')
+    fireEvent.click(screen.getByRole('button', { name: '引用 3' }))
+    expect(onMention).toHaveBeenCalledWith(3)
     expect(onClose).toHaveBeenCalledTimes(1)
 
-    fireEvent.click(screen.getByRole('button', { name: '设 beta 为执行者' }))
-    expect(onAssignRole).toHaveBeenCalledWith('beta', 'executor')
+    fireEvent.click(screen.getByRole('button', { name: '设 2 为执行者' }))
+    expect(onAssignRole).toHaveBeenCalledWith(2, 'executor')
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
@@ -197,8 +196,8 @@ describe('TaskAgentSheet', () => {
       />,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: '设 alpha 为执行者' }))
-    fireEvent.click(screen.getByRole('button', { name: '设 beta 为审查者' }))
+    fireEvent.click(screen.getByRole('button', { name: '设 1 为执行者' }))
+    fireEvent.click(screen.getByRole('button', { name: '设 2 为审查者' }))
 
     expect(onAssignRole).not.toHaveBeenCalled()
   })
@@ -246,7 +245,7 @@ describe('TaskAgentSheet', () => {
       />,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: '设 beta 为执行者' }))
+    fireEvent.click(screen.getByRole('button', { name: '设 2 为执行者' }))
 
     const executorButtons = screen.getAllByRole('button', { name: /为执行者/ })
     expect(executorButtons.every((button) => !(button as HTMLButtonElement).disabled)).toBe(true)
@@ -261,8 +260,8 @@ describe('TaskAgentSheet', () => {
         .getAllByRole('button', { name: /为审查者/ })
         .every((button) => !(button as HTMLButtonElement).disabled),
     ).toBe(true)
-    fireEvent.click(screen.getByRole('button', { name: '待命 alpha' }))
-    expect(onPause).toHaveBeenCalledWith('alpha')
+    fireEvent.click(screen.getByRole('button', { name: '待命 1' }))
+    expect(onPause).toHaveBeenCalledWith(1)
 
     await act(async () => resolveExecutor())
   })
@@ -286,35 +285,25 @@ describe('TaskAgentSheet', () => {
     }
     const { rerender } = render(<TaskAgentSheet {...props} task={task as any} />)
 
-    fireEvent.click(screen.getByRole('button', { name: '待命 alpha' }))
+    fireEvent.click(screen.getByRole('button', { name: '待命 1' }))
 
     expect(
-      screen.getByRole('button', { name: '待命 alpha' }).querySelector('.animate-spin'),
+      screen.getByRole('button', { name: '待命 1' }).querySelector('.animate-spin'),
     ).toBeTruthy()
-    expect(
-      screen.getByRole('button', { name: '恢复 beta' }).querySelector('.animate-spin'),
-    ).toBeNull()
-    expect(screen.getByRole('button', { name: '恢复 beta' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    )
-    expect(screen.getByRole('button', { name: '恢复 beta' })).not.toBeDisabled()
+    expect(screen.getByRole('button', { name: '恢复 2' }).querySelector('.animate-spin')).toBeNull()
+    expect(screen.getByRole('button', { name: '恢复 2' })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('button', { name: '恢复 2' })).not.toBeDisabled()
 
     rerender(
-      <TaskAgentSheet
-        {...props}
-        task={{ ...task, agentIds: [], pausedAgentIds: ['alpha', 'beta'] } as any}
-      />,
+      <TaskAgentSheet {...props} task={{ ...task, agentIds: [], pausedAgentIds: [1, 2] } as any} />,
     )
 
-    expect(screen.getByRole('button', { name: '待命 alpha' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '恢复 alpha' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '待命 1' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '恢复 1' })).not.toBeInTheDocument()
 
     await act(async () => resolvePause())
 
-    expect(screen.getByRole('button', { name: '恢复 alpha' })).toBeInTheDocument()
-    expect(
-      screen.getByRole('button', { name: '恢复 alpha' }).querySelector('.animate-spin'),
-    ).toBeNull()
+    expect(screen.getByRole('button', { name: '恢复 1' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '恢复 1' }).querySelector('.animate-spin')).toBeNull()
   })
 })

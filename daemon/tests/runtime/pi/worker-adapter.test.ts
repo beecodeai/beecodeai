@@ -47,9 +47,9 @@ import {
 
 function config(overrides: Partial<ResolvedWorkerConfig> = {}): ResolvedWorkerConfig {
   return {
-    sessionId: 's1',
+    sessionId: 335153,
     taskId: 1013,
-    agentId: 'a1',
+    agentId: 603396,
     workdir: '/work',
     messageStorePath: '/messages/s1.sqlite',
     sessionDir: '/sessions/pi',
@@ -81,7 +81,7 @@ describe('Pi Worker adapter', () => {
   it('creates a new Pi session only after Worker bootstrap materializes its full config', async () => {
     const session = await createPiWorkerSession(config({ systemPrompt: 'system prompt' }))
 
-    expect(session.runtimeSessionId).toBe('s1')
+    expect(session.runtimeSessionId).toEqual(expect.any(String))
     expect(mocks.rpcOptions).toMatchObject({
       cliPath: '/daemon/node_modules/pi/dist/cli.js',
       cwd: '/work',
@@ -90,7 +90,7 @@ describe('Pi Worker adapter', () => {
     })
     expect(mocks.rpcOptions?.args).toEqual([
       '--session-id',
-      's1',
+      session.runtimeSessionId,
       '--session-dir',
       '/sessions/pi',
       '--append-system-prompt',

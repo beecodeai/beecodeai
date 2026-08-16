@@ -1,8 +1,10 @@
 import type Database from 'better-sqlite3'
 import { z } from 'zod'
 import {
-  stringArray as arr,
+  numberArray as arr,
   getRow as get,
+  IdSchema,
+  NameSchema,
   objectNotFound as nf,
   parse,
   type Register,
@@ -14,8 +16,8 @@ import type { RpcHandler } from './rpc.js'
 const collectionCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(
       z.object({
-        name: z.string().min(1),
-        repoIds: z.array(z.string()).optional(),
+        name: NameSchema,
+        repoIds: z.array(IdSchema).optional(),
         order: z.number().int().optional(),
       }),
       raw,
@@ -62,13 +64,13 @@ const collectionList: RpcHandler = async (ctx, raw) => {
   }
 }
 const collectionGet: RpcHandler = async (ctx, raw) =>
-  collection(sql(ctx), parse(z.object({ id: z.number().int() }), raw).id)
+  collection(sql(ctx), parse(z.object({ id: IdSchema }), raw).id)
 const collectionUpdate: RpcHandler = async (ctx, raw) => {
   const p = parse(
       z.object({
-        id: z.number().int(),
-        name: z.string().min(1).optional(),
-        repoIds: z.array(z.string()).optional(),
+        id: IdSchema,
+        name: NameSchema.optional(),
+        repoIds: z.array(IdSchema).optional(),
         order: z.number().int().optional(),
       }),
       raw,
@@ -88,7 +90,7 @@ const collectionUpdate: RpcHandler = async (ctx, raw) => {
   return collection(db, p.id)
 }
 const collectionDelete: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: z.number().int() }), raw),
+  const p = parse(z.object({ id: IdSchema }), raw),
     db = sql(ctx)
   collection(db, p.id)
   db.prepare('DELETE FROM collections WHERE id=?').run(p.id)

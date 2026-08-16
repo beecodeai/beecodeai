@@ -12,9 +12,9 @@ beforeEach(() => {
   now = 1_000_000
   wakes = []
   db.sqlite.exec(`
-    INSERT INTO computers(id,displayName,createdAt,updatedAt) VALUES('c','C',1,1);
-    INSERT INTO agents(id,computerId,runtimeType,createdAt,updatedAt) VALUES('a','c','claude',1,1),('b','c','claude',1,1);
-    INSERT INTO repos(id,repoType,gitUrl,createdAt,updatedAt) VALUES('r','git','https://github.com/x/y.git',1,1);
+    INSERT INTO computers(id,name,createdAt,updatedAt) VALUES(1,'C',1,1);
+    INSERT INTO agents(id,name,computerId,runtimeType,createdAt,updatedAt) VALUES(1,'Agent 1',1,'claude',1,1),(2,'Agent 2',1,'claude',1,1);
+    INSERT INTO repos(id,name,repoType,gitUrl,createdAt,updatedAt) VALUES(1,'Repo 1','git','https://github.com/x/y.git',1,1);
   `)
 })
 afterEach(() => {
@@ -31,16 +31,16 @@ function scheduler() {
 }
 function task(values: string) {
   db.sqlite.exec(
-    `INSERT INTO tasks(id,repoId,title,status,agentIds,executorAgentId,createdAt,updatedAt,${values.split('=')[0]}) VALUES(1,'r','T','open','["a"]','a',1,1,${values.split('=').slice(1).join('=')})`,
+    `INSERT INTO tasks(id,repoId,title,status,agentIds,executorAgentId,createdAt,updatedAt,${values.split('=')[0]}) VALUES(1,1,'T','open','[1]',1,1,1,${values.split('=').slice(1).join('=')})`,
   )
   db.sqlite.exec(
-    "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,lastStatus,lastStatusAt,createdAt,updatedAt) VALUES('s',1,'a','c','active','idle',1,1,1)",
+    "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,lastStatus,lastStatusAt,createdAt,updatedAt) VALUES(1,1,1,1,'active','idle',1,1,1)",
   )
 }
 
 it('triggers a due recurring Task once with canonical applied membership and role Events', async () => {
   db.sqlite.exec(
-    `INSERT INTO tasks(id,repoId,title,status,isRecurring,recurrenceRule,dtstart,nextRunAt,recurringAgentIds,createdAt,updatedAt) VALUES(1,'r','T','open',1,'FREQ=SECONDLY;INTERVAL=10',900000,999999,'["a"]',1,1)`,
+    `INSERT INTO tasks(id,repoId,title,status,isRecurring,recurrenceRule,dtstart,nextRunAt,recurringAgentIds,createdAt,updatedAt) VALUES(1,1,'T','open',1,'FREQ=SECONDLY;INTERVAL=10',900000,999999,'[1]',1,1)`,
   )
   const s = scheduler()
   await s.tick()
@@ -50,9 +50,9 @@ it('triggers a due recurring Task once with canonical applied membership and rol
     {
       type: 'agents_updated',
       agentChanges: JSON.stringify([
-        { action: 'assign_agent', agentId: 'a' },
-        { action: 'assign_role', role: 'executor', fromAgentId: null, toAgentId: 'a' },
-        { action: 'assign_role', role: 'reviewer', fromAgentId: null, toAgentId: 'a' },
+        { action: 'assign_agent', agentId: 1 },
+        { action: 'assign_role', role: 'executor', fromAgentId: null, toAgentId: 1 },
+        { action: 'assign_role', role: 'reviewer', fromAgentId: null, toAgentId: 1 },
       ]),
     },
   ])
@@ -63,9 +63,9 @@ it('triggers a due recurring Task once with canonical applied membership and rol
       )
       .get(),
   ).toEqual({
-    agentIds: '["a"]',
-    executorAgentId: 'a',
-    reviewerAgentId: 'a',
+    agentIds: '[1]',
+    executorAgentId: 1,
+    reviewerAgentId: 1,
     lastTriggeredAt: now,
     nextRunAt: 1010000,
   })
@@ -77,7 +77,7 @@ it('triggers a due recurring Task once with canonical applied membership and rol
 
 it('skips a busy recurring occurrence and advances without emitting an Event', async () => {
   db.sqlite.exec(
-    `INSERT INTO tasks(id,repoId,title,status,isRecurring,recurrenceRule,dtstart,nextRunAt,recurringAgentIds,agentIds,createdAt,updatedAt) VALUES(1,'r','T','open',1,'FREQ=SECONDLY;INTERVAL=10',900000,999999,'["a"]','["a"]',1,1); INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,lastStatus,lastStatusAt,createdAt,updatedAt) VALUES('s',1,'a','c','active','turn_running',1,1,1)`,
+    `INSERT INTO tasks(id,repoId,title,status,isRecurring,recurrenceRule,dtstart,nextRunAt,recurringAgentIds,agentIds,createdAt,updatedAt) VALUES(1,1,'T','open',1,'FREQ=SECONDLY;INTERVAL=10',900000,999999,'[1]','[1]',1,1); INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,lastStatus,lastStatusAt,createdAt,updatedAt) VALUES(1,1,1,1,'active','turn_running',1,1,1)`,
   )
   await scheduler().tick()
   expect(db.sqlite.prepare('SELECT COUNT(*) AS n FROM taskEvents').get()).toEqual({ n: 0 })
@@ -110,7 +110,7 @@ it('emits durable auto-follow-ups and uses their activity projection for the int
 
 it('closing a recurring instance atomically creates and links an empty next instance', async () => {
   db.sqlite.exec(
-    `INSERT INTO tasks(id,repoId,title,description,status,isRecurring,recurrenceRule,dtstart,nextRunAt,recurringAgentIds,agentIds,pausedAgentIds,executorAgentId,credentialIds,referencedRepoIds,createdAt,updatedAt) VALUES(1,'r','T','D','open',1,'FREQ=DAILY',900000,1000000,'["a"]','["a"]','["b"]','a','["cred"]','["r"]',1,1); INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s',1,'a','c','active',1,1)`,
+    `INSERT INTO tasks(id,repoId,title,description,status,isRecurring,recurrenceRule,dtstart,nextRunAt,recurringAgentIds,agentIds,pausedAgentIds,executorAgentId,credentialIds,referencedRepoIds,createdAt,updatedAt) VALUES(1,1,'T','D','open',1,'FREQ=DAILY',900000,1000000,'[1]','[1]','["b"]',1,'["cred"]','[1]',1,1); INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(1,1,1,1,'active',1,1)`,
   )
   const { closeTaskAndChainRecurring } = await import('../../src/recurring-task.js')
   const nextId = closeTaskAndChainRecurring(db.sqlite, 1, now, {
@@ -136,7 +136,7 @@ it('closing a recurring instance atomically creates and links an empty next inst
     recurrenceRule: 'FREQ=DAILY',
     dtstart: 900000,
     nextRunAt: 1000000,
-    recurringAgentIds: '["a"]',
+    recurringAgentIds: '[1]',
     agentIds: '[]',
     pausedAgentIds: '[]',
     executorAgentId: null,
@@ -196,7 +196,7 @@ it('loads the compiled production Scheduler under native Node ESM', async () => 
 
 it('permanently closes a recurring Task without chaining another instance', async () => {
   db.sqlite.exec(
-    `INSERT INTO tasks(id,repoId,title,description,status,isRecurring,recurrenceRule,dtstart,nextRunAt,recurringAgentIds,agentIds,pausedAgentIds,credentialIds,referencedRepoIds,createdAt,updatedAt) VALUES(2,'r','Permanent','D','open',1,'FREQ=DAILY',900000,1000000,'[]','[]','[]','[]','[]',1,1)`,
+    `INSERT INTO tasks(id,repoId,title,description,status,isRecurring,recurrenceRule,dtstart,nextRunAt,recurringAgentIds,agentIds,pausedAgentIds,credentialIds,referencedRepoIds,createdAt,updatedAt) VALUES(2,1,'Permanent','D','open',1,'FREQ=DAILY',900000,1000000,'[]','[]','[]','[]','[]',1,1)`,
   )
   const { closeTaskAndChainRecurring } = await import('../../src/recurring-task.js')
   const nextId = closeTaskAndChainRecurring(

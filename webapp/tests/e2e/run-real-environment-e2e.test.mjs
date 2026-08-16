@@ -45,18 +45,16 @@ test('parseRunnerArguments requires one absolute acceptance env file', () => {
 
 test('parseComputerCreatedMarker ignores normal output and validates the exact JSON frame', () => {
   assert.equal(parseComputerCreatedMarker('ordinary Playwright output'), null)
-  assert.deepEqual(
-    parseComputerCreatedMarker('ST5_COMPUTER_CREATED {"computerId":"computer-123"}'),
-    { computerId: 'computer-123' },
-  )
+  assert.deepEqual(parseComputerCreatedMarker('ST5_COMPUTER_CREATED {"computerId":123}'), {
+    computerId: 123,
+  })
   assert.throws(() => parseComputerCreatedMarker('ST5_COMPUTER_CREATED nope'), /invalid JSON/)
   assert.throws(
-    () => parseComputerCreatedMarker('ST5_COMPUTER_CREATED {"computerId":""}'),
+    () => parseComputerCreatedMarker('ST5_COMPUTER_CREATED {"computerId":0}'),
     /invalid computerId/,
   )
   assert.throws(
-    () =>
-      parseComputerCreatedMarker('ST5_COMPUTER_CREATED {"computerId":"computer-123","extra":true}'),
+    () => parseComputerCreatedMarker('ST5_COMPUTER_CREATED {"computerId":123,"extra":true}'),
     /unexpected fields/,
   )
 })
@@ -209,7 +207,7 @@ process.stdin.setEncoding('utf8')
 let input = ''
 process.stdin.on('data', (chunk) => { input += chunk })
 process.stdin.on('end', () => {
-  if (input !== 'computer-test\\n') {
+  if (input !== '17\\n') {
     void cleanup(4)
     return
   }
@@ -237,16 +235,16 @@ const [phase, mode, readySentinel, expectedComputerId] = process.argv.slice(2)
 console.log('PLAYWRIGHT_PHASE ' + phase)
 if (phase === 'setup') {
   if (mode === 'normal' || mode === 'nonzero' || mode === 'business-nonzero' || mode === 'hang') {
-    console.log('ST5_COMPUTER_CREATED {"computerId":"computer-test"}')
+    console.log('ST5_COMPUTER_CREATED {"computerId":17}')
     if (mode !== 'hang') setTimeout(() => process.exit(mode === 'nonzero' ? 2 : 0), 20)
   } else if (mode === 'malformed') {
     console.log('ST5_COMPUTER_CREATED nope')
   } else if (mode === 'duplicate') {
-    console.log('ST5_COMPUTER_CREATED {"computerId":"computer-test"}')
-    console.log('ST5_COMPUTER_CREATED {"computerId":"computer-test"}')
+    console.log('ST5_COMPUTER_CREATED {"computerId":17}')
+    console.log('ST5_COMPUTER_CREATED {"computerId":17}')
   }
 } else if (phase === 'business') {
-  if (expectedComputerId !== 'computer-test') process.exit(6)
+  if (expectedComputerId !== '17') process.exit(6)
   try {
     await access(readySentinel)
   } catch {
@@ -390,10 +388,10 @@ test('runner cleanup covers normal, Playwright failure, malformed/duplicate mark
           controlLog,
           [
             'PHASE1_START',
-            'PHASE1_MARKER {"computerId":"computer-test"}',
-            'STDIN_HANDOFF {"computerId":"computer-test"}',
-            'FULL_READY {"computerId":"computer-test"}',
-            'PHASE2_START {"computerId":"computer-test"}',
+            'PHASE1_MARKER {"computerId":17}',
+            'STDIN_HANDOFF {"computerId":17}',
+            'FULL_READY {"computerId":17}',
+            'PHASE2_START {"computerId":17}',
             '',
           ].join('\n'),
         )

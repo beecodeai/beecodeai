@@ -41,12 +41,13 @@ describe('buildSystemPrompt', () => {
 
   const baseContext = {
     agent: {
-      id: 'test-agent',
-      displayName: 'Test Agent',
+      id: 529838,
+      name: 'Test Agent',
       description: 'A test agent for unit testing',
     },
     repo: {
-      id: 'myrepo',
+      id: 323794,
+      name: 'My Repo',
       gitUrl: 'git@github.com:user/myrepo.git',
       branch: 'main',
       description: 'My test repository',
@@ -245,7 +246,7 @@ describe('buildSystemPrompt', () => {
     it('包含 Agent displayName 和 id', () => {
       const result = buildSystemPrompt(baseContext)
       expect(result).toContain('Test Agent')
-      expect(result).toContain('test-agent')
+      expect(result).toContain('529838')
     })
 
     it('包含 Agent description', () => {
@@ -261,7 +262,7 @@ describe('buildSystemPrompt', () => {
       const result = buildSystemPrompt(context)
       // 不应该包含 "，。" 这样的孤立标点
       expect(result).not.toContain('，。')
-      expect(result).toContain('Test Agent（ID: test-agent）')
+      expect(result).toContain('Test Agent（ID: 529838）')
     })
   })
 
@@ -653,9 +654,10 @@ describe('buildSystemPrompt', () => {
   describe('repoType=test', () => {
     it('显示系统自检代码库信息', () => {
       const result = buildSystemPrompt({
-        agent: { id: 't', displayName: 'T', description: '' },
+        agent: { id: 529838, name: 'T', description: '' },
         repo: {
-          id: '__system_test__',
+          id: 1,
+          name: '系统自检',
           repoType: 'test',
           gitUrl: null,
           branch: 'main',

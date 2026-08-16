@@ -61,7 +61,9 @@ export async function createCodexWorkerSession(
     if (!bundledModel) {
       catalogPath = generateModelCatalog(
         catalogDir,
-        workerConfig.modelProviderId,
+        workerConfig.modelProviderId === undefined
+          ? undefined
+          : String(workerConfig.modelProviderId),
         config.model,
         config.catalogWindow,
       )
@@ -77,7 +79,9 @@ export async function createCodexWorkerSession(
       } else {
         catalogPath = generateModelCatalog(
           catalogDir,
-          workerConfig.modelProviderId,
+          workerConfig.modelProviderId === undefined
+            ? undefined
+            : String(workerConfig.modelProviderId),
           config.model,
           config.catalogWindow,
           bundledModel,
@@ -87,7 +91,7 @@ export async function createCodexWorkerSession(
   } else if (config.model && bundledCatalogLoaded && !bundledModel) {
     catalogPath = generateModelCatalog(
       catalogDir,
-      workerConfig.modelProviderId,
+      workerConfig.modelProviderId === undefined ? undefined : String(workerConfig.modelProviderId),
       config.model,
       DEFAULT_EXTERNAL_MODEL_CONTEXT_WINDOW,
     )

@@ -1,3 +1,4 @@
+import { v7 } from 'uuid'
 import {
   type ResolvedWorkerConfig,
   RuntimeWorkerResumeInvalidError,
@@ -27,7 +28,7 @@ export async function createPiWorkerSession(
   if (!config.provider || !config.modelId || !config.sessionDir) {
     throw new Error('Pi Worker start config is missing provider, modelId, or sessionDir')
   }
-  const runtimeSessionId = config.runtimeSessionId ?? config.sessionId
+  const runtimeSessionId = config.runtimeSessionId ?? v7()
   const imageGuard = buildImageReadGuardExtension(config.modelId)
   const runtimeEnv = { ...config.runtimeEnv, ...config.providerEnv }
   const args = config.runtimeSessionId
@@ -74,9 +75,9 @@ export async function createPiWorkerSession(
     config.sessionId,
     rpcClient,
     pid,
+    runtimeSessionId,
     { provider: config.provider, modelId: config.modelId },
     imageGuard,
-    runtimeSessionId,
   )
 }
 

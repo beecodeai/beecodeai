@@ -17,21 +17,21 @@ interface ManagedWorker {
 }
 
 interface ManagedRuntimeRegistry {
-  registerPlaceholder(sessionId: string): unknown
-  attachTurnQueue(sessionId: string): unknown
+  registerPlaceholder(sessionId: number): unknown
+  attachTurnQueue(sessionId: number): unknown
   openWorkerSession(args: {
-    sessionId: string
-    agentId: string
+    sessionId: number
+    agentId: number
     taskId: number
     runtimeType: ManagedRuntimeType
     runtimeSession: ManagedWorker['handle']
     messageStorePath: string
   }): unknown
-  discardOpeningSession(sessionId: string): void
-  discardWorkerSetupSession(sessionId: string): void
-  close(sessionId: string, options: { closeCause: string }): Promise<unknown>
+  discardOpeningSession(sessionId: number): void
+  discardWorkerSetupSession(sessionId: number): void
+  close(sessionId: number, options: { closeCause: string }): Promise<unknown>
   get(
-    sessionId: string,
+    sessionId: number,
   ):
     | { status: string; turnQueue: TurnQueue<QueuedTaskEvent>; session: RuntimeSessionHandle }
     | undefined
@@ -50,22 +50,22 @@ export interface OpenManagedRuntimeOptions {
     registry: SessionRegistry
     serverUrl: string
     scope: RuntimeResourceScope
-    sessionId: string
+    sessionId: number
     taskId: number
-    agentId: string
+    agentId: number
     workdir: string
     context: AgentContext
     providerEnv: Record<string, string>
-    modelProviderId?: string
+    modelProviderId?: number
     runtimeSessionId: string | undefined
     runtimeType: ManagedRuntimeType
-    onScopeCleanup(sessionId: string): void
+    onScopeCleanup(sessionId: number): void
   }): Promise<ManagedWorker>
-  createScope(sessionId: string): Promise<RuntimeResourceScope>
-  unregisterScope(sessionId: string): void
-  setRuntimeSessionId(sessionId: string, runtimeSessionId: string): void
+  createScope(sessionId: number): Promise<RuntimeResourceScope>
+  unregisterScope(sessionId: number): void
+  setRuntimeSessionId(sessionId: number, runtimeSessionId: string): void
   startEventDriver(
-    sessionId: string,
+    sessionId: number,
     turnQueue: TurnQueue<QueuedTaskEvent>,
     session: RuntimeSessionHandle,
   ): void
@@ -91,7 +91,7 @@ function toAgentContext(
   return {
     agent: {
       id: context.agent.id,
-      displayName: context.agent.displayName,
+      name: context.agent.name,
       description: context.agent.description,
     },
     repo: {
@@ -108,7 +108,7 @@ function toAgentContext(
       context.memories.map((memory) => memory.content).join('\n'),
       ...materialization.credentials.map(
         (credential) =>
-          `Credential ${credential.credentialId}: env file ${join(credentialRoot, request.sessionId, credential.credentialId, 'env')}; files directory ${join(credentialRoot, request.sessionId, credential.credentialId)}`,
+          `Credential ${credential.credentialId}: env file ${join(credentialRoot, String(request.sessionId), String(credential.credentialId), 'env')}; files directory ${join(credentialRoot, String(request.sessionId), String(credential.credentialId))}`,
       ),
     ]
       .filter(Boolean)

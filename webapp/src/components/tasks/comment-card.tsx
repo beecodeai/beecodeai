@@ -30,7 +30,7 @@ const LONG_COMMENT_MAX_HEIGHT = '160vh'
 
 interface CommentCardProps {
   comment: CommentEvent
-  agentDisplayName?: string
+  agentName?: string
   onMentionClick?: (mention: MentionInfo) => void
   onRetry?: (comment: CommentEvent) => void
   /** 是否展开（仅 Agent 长评论有意义） */
@@ -46,7 +46,7 @@ interface CommentCardProps {
 
 export const CommentCard = memo(function CommentCard({
   comment,
-  agentDisplayName,
+  agentName,
   onMentionClick,
   onRetry,
   expanded = true,
@@ -64,7 +64,7 @@ export const CommentCard = memo(function CommentCard({
     ? 'Boss'
     : isSystem
       ? '系统'
-      : (agentDisplayName ?? comment.authorId ?? 'Agent')
+      : (agentName ?? comment.authorId ?? 'Agent')
   const isPending = comment.optimisticStatus === 'pending'
   const isFailed = comment.optimisticStatus === 'failed'
 

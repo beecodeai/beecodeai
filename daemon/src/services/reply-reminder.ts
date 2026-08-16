@@ -3,7 +3,7 @@ import type { SessionEntry } from '../session/types'
 import { extractMentionedAgentIds } from '../utils/markdown-mentions'
 
 export interface ReplyReminderState {
-  agentIds: string[]
+  agentIds: number[]
   strong: number
   soft: number
 }
@@ -16,7 +16,7 @@ function state(entry: SessionEntry): ReplyReminderState {
   if (!entry.replyReminder) entry.replyReminder = { agentIds: [], strong: 0, soft: 0 }
   return entry.replyReminder
 }
-export function updateReplyReminderMembers(entry: SessionEntry, agentIds: string[]): void {
+export function updateReplyReminderMembers(entry: SessionEntry, agentIds: number[]): void {
   state(entry).agentIds = [...agentIds]
 }
 export function observeReplyReminderEvents(entry: SessionEntry, events: TaskEvent[]): void {

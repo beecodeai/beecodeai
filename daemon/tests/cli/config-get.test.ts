@@ -42,14 +42,14 @@ describe('config get', () => {
       sessionContext.encodeSessionContext({
         serverUrl: 'https://server.example.test',
         daemonUrl: 'http://127.0.0.1:9689',
-        sessionId: 'session-config-get',
-        agentId: 'claude-dev',
+        sessionId: 549090,
+        agentId: 500954,
         taskId: 1019,
       }),
     )
     const { getConfigData } = await import('../../src/cli/commands/config.js')
     const data = getConfigData()
-    expect(data.agentId).toBe('claude-dev')
+    expect(data.agentId).toBe(500954)
   })
 
   it('未设置 session context 时不从 CWD 推断 agent id', async () => {

@@ -20,7 +20,7 @@ const TURN_STARTED_TIMEOUT_MS = 1_000
 
 /** CodexRuntimeSession 初始化参数 */
 export interface CodexSessionInit {
-  sessionId: string
+  sessionId: number
   /** app-server 客户端（已连接、已握手） */
   client: ManagedAppServerClient
   /** Codex thread ID */
@@ -80,7 +80,7 @@ function hasNoActiveTurn(message: string): boolean {
 }
 
 export class CodexRuntimeSession extends TurnOrientedSession {
-  readonly sessionId: string
+  readonly sessionId: number
   readonly runtimeSessionId: string
   readonly #client: ManagedAppServerClient
   readonly #threadId: string

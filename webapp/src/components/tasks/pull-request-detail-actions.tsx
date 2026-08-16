@@ -19,7 +19,7 @@ export function buildPullRequestAgentPrompt(
   action: Exclude<PullRequestAction, 'merge'>,
   link: PullRequestLink,
   snapshot: PullRequestSnapshot,
-  executorAgentId: string,
+  executorAgentId: number,
 ): string {
   const mention = `[@${executorAgentId}](mention://agent/${executorAgentId})`
   const details = snapshot.mergeConditions
@@ -45,7 +45,7 @@ export function ActionPanel({
   kind: 'PR' | 'MR'
   warningMerge: boolean
   mergeDisabled: boolean
-  executorAgentId: string | null
+  executorAgentId: number | null
   merging: boolean
   agentSubmitting: boolean
   onMerge: () => void

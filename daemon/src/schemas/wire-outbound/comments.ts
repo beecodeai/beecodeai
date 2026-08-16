@@ -29,9 +29,9 @@ const PullRequestLinkSchema = z
 
 export const CommentRowSchema = z.object({
   id: z.number(),
-  repoId: z.string(),
+  repoId: z.number().int().positive().safe(),
   taskId: z.number().int().positive(),
-  authorId: z.string().nullable(),
+  authorId: z.number().int().positive().safe().nullable(),
   authorType: z.enum(['agent', 'human', 'system']),
   content: z.string(),
   createdAt: z.number(),

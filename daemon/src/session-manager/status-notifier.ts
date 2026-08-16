@@ -8,7 +8,7 @@ export type ObservedSessionStatus =
 
 export interface StatusAcknowledgement {
   status: 'acknowledged'
-  sessionId: string
+  sessionId: number
   observedStatus: ObservedSessionStatus
 }
 
@@ -20,19 +20,19 @@ interface NotificationState {
 }
 
 export interface StatusNotifierOptions {
-  send(sessionId: string): Promise<StatusAcknowledgement>
+  send(sessionId: number): Promise<StatusAcknowledgement>
   sleep(ms: number): Promise<void>
   random?: () => number
   baseDelayMs?: number
   maxDelayMs?: number
   onAcknowledged?: (
-    sessionId: string,
+    sessionId: number,
     observedStatus: ObservedSessionStatus,
   ) => void | Promise<void>
 }
 
 export class StatusNotifier {
-  private readonly states = new Map<string, NotificationState>()
+  private readonly states = new Map<number, NotificationState>()
   private readonly send: StatusNotifierOptions['send']
   private readonly sleep: StatusNotifierOptions['sleep']
   private readonly random: () => number
@@ -49,7 +49,7 @@ export class StatusNotifier {
     this.onAcknowledged = options.onAcknowledged ?? (() => undefined)
   }
 
-  changed(sessionId: string, status?: ObservedSessionStatus): void {
+  changed(sessionId: number, status?: ObservedSessionStatus): void {
     const state = this.states.get(sessionId) ?? {
       revision: 0,
       acknowledgedRevision: 0,
@@ -67,11 +67,11 @@ export class StatusNotifier {
     }
   }
 
-  waitForIdle(sessionId: string): Promise<void> {
+  waitForIdle(sessionId: number): Promise<void> {
     return this.states.get(sessionId)?.running ?? Promise.resolve()
   }
 
-  private async run(sessionId: string, state: NotificationState): Promise<void> {
+  private async run(sessionId: number, state: NotificationState): Promise<void> {
     let failures = 0
     while (state.acknowledgedRevision < state.revision) {
       const sentRevision = state.revision

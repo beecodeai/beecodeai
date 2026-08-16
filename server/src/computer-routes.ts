@@ -3,61 +3,73 @@ import {
   assertComputer,
   sql as db,
   getRow,
-  uuid as id,
+  IdSchema,
+  NameSchema,
   stamp as now,
   parse,
   type Register,
 } from './business-shared.js'
 import { RpcError, type RpcHandler } from './rpc.js'
+import { mapSqliteError } from './sqlite-errors.js'
 
 function shellQuote(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`
 }
-function installCommand(publicUrl: string, computerId: string): string {
-  return `sudo bash daemon/install.sh --server-url ${shellQuote(publicUrl)} --computer-id ${shellQuote(computerId)}`
+function installCommand(publicUrl: string, computerId: number): string {
+  return `sudo bash daemon/install.sh --server-url ${shellQuote(publicUrl)} --computer-id ${shellQuote(String(computerId))}`
 }
 const computerCreate: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ displayName: z.string().trim().min(1) }), raw)
-  const computerId = id('computer')
+  const p = parse(z.object({ name: NameSchema }), raw)
   const time = now()
-  db(ctx)
-    .prepare(
-      'INSERT INTO computers(id,displayName,daemonEndpoint,deletedAt,createdAt,updatedAt) VALUES(?,?,NULL,NULL,?,?)',
+  let computerId: number
+  try {
+    computerId = Number(
+      db(ctx)
+        .prepare(
+          'INSERT INTO computers(name,daemonEndpoint,deletedAt,createdAt,updatedAt) VALUES(?,NULL,NULL,?,?)',
+        )
+        .run(p.name, time, time).lastInsertRowid,
     )
-    .run(computerId, p.displayName, time, time)
+  } catch (error) {
+    throw mapSqliteError(error)
+  }
   return {
-    computerId: computerId,
+    computerId,
     installCommand: installCommand(ctx.deps.publicUrl, computerId),
   }
 }
 const computerList: RpcHandler = async (ctx, raw) => {
-  parse(z.object({ includeDeleted: z.boolean().optional() }), raw)
-  const include = (raw as { includeDeleted?: boolean }).includeDeleted
+  const p = parse(z.object({ includeDeleted: z.boolean().optional() }), raw)
   return {
     items: db(ctx)
       .prepare(
-        `SELECT * FROM computers ${include ? '' : 'WHERE deletedAt IS NULL'} ORDER BY createdAt,id`,
+        `SELECT * FROM computers ${p.includeDeleted ? '' : 'WHERE deletedAt IS NULL'} ORDER BY createdAt,id`,
       )
       .all(),
   }
 }
 const computerGet: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: z.string().min(1) }), raw)
+  const p = parse(z.object({ id: IdSchema }), raw)
   const row = getRow(db(ctx), 'computers', p.id)
   if (!row) throw new RpcError('ComputerNotFound', 'Computer not found', { computerId: p.id })
   return row
 }
 const computerRename: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: z.string().min(1), displayName: z.string().trim().min(1) }), raw)
-  const result = db(ctx)
-    .prepare('UPDATE computers SET displayName=?,updatedAt=? WHERE id=?')
-    .run(p.displayName, now(), p.id)
-  if (!result.changes)
-    throw new RpcError('ComputerNotFound', 'Computer not found', { computerId: p.id })
+  const p = parse(z.object({ id: IdSchema, name: NameSchema }), raw)
+  try {
+    const result = db(ctx)
+      .prepare('UPDATE computers SET name=?,updatedAt=? WHERE id=?')
+      .run(p.name, now(), p.id)
+    if (!result.changes)
+      throw new RpcError('ComputerNotFound', 'Computer not found', { computerId: p.id })
+  } catch (error) {
+    if (error instanceof RpcError) throw error
+    throw mapSqliteError(error)
+  }
   return getRow(db(ctx), 'computers', p.id)
 }
 const computerInstall: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: z.string().min(1) }), raw)
+  const p = parse(z.object({ id: IdSchema }), raw)
   assertComputer(db(ctx), p.id)
   return { computerId: p.id, installCommand: installCommand(ctx.deps.publicUrl, p.id) }
 }
@@ -65,7 +77,7 @@ const computerInstall: RpcHandler = async (ctx, raw) => {
 const computerRegister: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({
-      computerId: z.string(),
+      computerId: IdSchema,
       listenPort: z.number().int().min(1).max(65535),
     }),
     raw,
@@ -87,39 +99,38 @@ const computerRegister: RpcHandler = async (ctx, raw) => {
     if (error instanceof RpcError) throw error
     throw new RpcError('EndpointUnreachable', 'Daemon endpoint is unreachable')
   }
-  db(ctx).transaction(() =>
-    db(ctx)
-      .prepare('UPDATE computers SET daemonEndpoint=?,updatedAt=? WHERE id=? AND deletedAt IS NULL')
-      .run(endpoint, now(), p.computerId),
-  )()
+  db(ctx)
+    .prepare('UPDATE computers SET daemonEndpoint=?,updatedAt=? WHERE id=? AND deletedAt IS NULL')
+    .run(endpoint, now(), p.computerId)
   queueMicrotask(() => ctx.deps.coordinator.enqueueComputer(p.computerId))
   return { ok: true, computerId: p.computerId }
 }
 
 const computerDelete: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: z.string() }), raw)
+  const p = parse(z.object({ id: IdSchema }), raw)
   const sqlite = db(ctx)
   let endpoint: string | null = null
-  const ids: string[] = []
+  const ids: number[] = []
   sqlite.transaction(() => {
-    const c = getRow(sqlite, 'computers', p.id)
-    if (!c) throw new RpcError('ComputerNotFound', 'Computer not found', { computerId: p.id })
-    if (c.deletedAt !== null) return
-    endpoint = c.daemonEndpoint as string | null
+    const computer = getRow(sqlite, 'computers', p.id)
+    if (!computer)
+      throw new RpcError('ComputerNotFound', 'Computer not found', { computerId: p.id })
+    if (computer.deletedAt !== null) return
+    endpoint = computer.daemonEndpoint as string | null
     const at = now()
-    for (const r of sqlite
+    for (const row of sqlite
       .prepare("SELECT id FROM sessions WHERE computerId=? AND desiredState='active'")
-      .all(p.id) as { id: string }[]) {
+      .all(p.id) as { id: number }[]) {
       sqlite
         .prepare(
           "UPDATE sessions SET desiredState='ended',desiredReason='computer_deleted',desiredEndedAt=?,updatedAt=? WHERE id=?",
         )
-        .run(at, at, r.id)
-      ids.push(r.id)
+        .run(at, at, row.id)
+      ids.push(row.id)
     }
     sqlite.prepare('UPDATE computers SET deletedAt=?,updatedAt=? WHERE id=?').run(at, at, p.id)
   })()
-  for (const sid of ids) ctx.deps.coordinator.enqueueSession(sid, endpoint ?? undefined)
+  for (const sessionId of ids) ctx.deps.coordinator.enqueueSession(sessionId, endpoint ?? undefined)
   return { deleted: true }
 }
 

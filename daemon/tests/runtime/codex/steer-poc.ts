@@ -77,7 +77,7 @@ async function main() {
   const tmpDir = join(workdir, 'tmp')
   mkdirSync(tmpDir, { recursive: true })
 
-  const providerId = 'poc-beecodeai'
+  const providerId = 457077
   const args = [
     'app-server',
     '--listen',

@@ -21,7 +21,7 @@ import type { RuntimeResourceScope, ScopeCleanupOutcome } from './interface'
 import { drainAndCloseScope } from './scope-cleanup'
 
 /** scope 清理完成后的回调（用于注销多 session 注册表） */
-export type ScopeCleanupCallback = (sessionId: string) => void
+export type ScopeCleanupCallback = (sessionId: number) => void
 export class ScopedRuntimeSession implements IRuntimeSession {
   private readonly inner: IRuntimeSession
   private readonly scope: RuntimeResourceScope
@@ -40,7 +40,7 @@ export class ScopedRuntimeSession implements IRuntimeSession {
     this.onScopeCleanup = onScopeCleanup
   }
 
-  get sessionId(): string {
+  get sessionId(): number {
     return this.inner.sessionId
   }
 

@@ -32,9 +32,9 @@ vi.mock('@botiverse/kimi-code-sdk', () => ({
 
 const config = {
   runtimeType: 'kimicode',
-  sessionId: 'daemon-session',
+  sessionId: 585616,
   taskId: 1019,
-  agentId: 'agent-a',
+  agentId: 529838,
   workdir: '/workspace/a',
   messageStorePath: '/messages/a.sqlite',
   runtimeEnv: {},
@@ -101,7 +101,7 @@ describe('createKimiWorkerSession', () => {
     expect(process.env.BEECODEAI_AGENT_ID).toBeUndefined()
     expect(process.env.BEECODEAI_TASK_ID).toBeUndefined()
     expect(mockCreateSession).toHaveBeenCalledWith({
-      id: 'daemon-session',
+      id: expect.any(String),
       workDir: '/workspace/a',
       permission: 'yolo',
       kaos: mockBaseKaos,

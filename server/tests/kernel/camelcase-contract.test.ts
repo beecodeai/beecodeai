@@ -24,7 +24,7 @@ it('defines fresh Server SQL with camelCase owned identifiers', () => {
     'utf8',
   )
   expect(sql).toContain('CREATE TABLE modelProviders')
-  expect(sql).toContain('displayName TEXT NOT NULL')
+  expect(sql).toContain('name TEXT NOT NULL')
   expect(sql).toContain('CREATE TABLE taskEvents')
   expect(sql).toContain('CREATE TABLE pullRequests')
   expect(sql).not.toMatch(

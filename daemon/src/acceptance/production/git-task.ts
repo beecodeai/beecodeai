@@ -24,7 +24,7 @@ async function waitFor<T>(
   throw new Error(`${label} deadline exceeded`)
 }
 
-export function isMessageStoreReady(storePath: string, sessionId: string): boolean {
+export function isMessageStoreReady(storePath: string, sessionId: number): boolean {
   let reader: SessionMessageReader | undefined
   try {
     reader = new SessionMessageReader(sessionId, storePath)
@@ -89,7 +89,7 @@ export function assertUnsubscribeResponse(
   throw new Error(`Server WS unsubscribe failed: ${error.code}: ${error.message}`)
 }
 
-function openSessionStream(serverUrl: string, sessionId: string) {
+function openSessionStream(serverUrl: string, sessionId: number) {
   const frames: Record<string, unknown>[] = []
   const SocketConstructor = Reflect.get(globalThis, ['Web', 'Socket'].join('')) as new (
     url: string,
@@ -178,10 +178,10 @@ function openSessionStream(serverUrl: string, sessionId: string) {
 }
 
 export interface GitTaskEvidence {
-  repoId: string
+  repoId: number
   taskId: number
-  sessionId: string
-  agentId: string
+  sessionId: number
+  agentId: number
   remoteSeedConfirmed: true
   worktreeChangeConfirmed: true
   commentConfirmed: true
@@ -203,7 +203,7 @@ export async function runMinimalGitTask({
   round: number
   serverUrl: string
   isolationRoot: string
-  agentId: string
+  agentId: number
   requestFacts: RequestFact[]
   rpc: Rpc
 }): Promise<GitTaskEvidence> {
@@ -223,13 +223,15 @@ export async function runMinimalGitTask({
   await runCommand('git', ['remote', 'add', 'origin', remote], { cwd: seed })
   await runCommand('git', ['push', '-u', 'origin', 'main'], { cwd: seed })
 
-  const repoId = `acceptance-git-${round}`
-  await rpc(serverUrl, 'repo/create', {
-    id: repoId,
+  const repo = await rpc(serverUrl, 'repo/create', {
+    name: `Production Git acceptance ${round}`,
     repoType: 'git',
     gitUrl: remote,
     branch: 'main',
   })
+  if (typeof repo.id !== 'number' || !Number.isSafeInteger(repo.id) || repo.id <= 0)
+    throw new Error('repo/create returned invalid id')
+  const repoId = repo.id
   const task = await rpc(serverUrl, 'task/create', {
     repoId,
     title: `Production Git acceptance ${round}`,
@@ -252,11 +254,11 @@ export async function runMinimalGitTask({
     if (!Array.isArray(items) || items.length !== 1) return undefined
     const item = items[0] as Record<string, unknown>
     if (item.lastStatus === 'failed') throw new Error('Git Task Session preparation failed')
-    return typeof item.id === 'string' ? item : undefined
+    return typeof item.id === 'number' ? item : undefined
   }, 'Git Task Session')
-  const sessionId = String(session.id)
+  const sessionId = Number(session.id)
   const daemonRoot = join(isolationRoot, 'daemon')
-  const workdir = join(daemonRoot, 'tasks', String(taskId), 'workdirs', agentId)
+  const workdir = join(daemonRoot, 'tasks', String(taskId), 'workdirs', String(agentId))
   const storePath = join(daemonRoot, 'tasks', String(taskId), 'sessions', `${sessionId}.sqlite`)
   await waitFor(
     async () => (isMessageStoreReady(storePath, sessionId) ? true : undefined),

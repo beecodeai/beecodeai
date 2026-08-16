@@ -235,23 +235,23 @@ describe('WsTransport — subscribe RPC (v4.2)', () => {
   it('subscribe 发出 { type:"subscribe", requestId, sessionId } 帧并返回 Promise', async () => {
     const { t, ws } = await connected()
 
-    const promise = t.subscribe('sess-1')
+    const promise = t.subscribe(101)
     expect(promise).toBeInstanceOf(Promise)
 
     const frame = sentJson(ws)[0]
     expect(frame.type).toBe('subscribe')
-    expect(frame.sessionId).toBe('sess-1')
+    expect(frame.sessionId).toBe(101)
     expect(typeof frame.requestId).toBe('string')
     expect(frame.requestId as string).toMatch(/^c-/)
   })
 
   it('subscribe 带 lastSeq 时正确拼接进帧', async () => {
     const { t, ws } = await connected()
-    void t.subscribe('sess-1', 42)
+    void t.subscribe(101, 42)
     const frame = sentJson(ws)[0]
     expect(frame).toMatchObject({
       type: 'subscribe',
-      sessionId: 'sess-1',
+      sessionId: 101,
       lastSeq: 42,
     })
     expect(frame).toHaveProperty('requestId')
@@ -259,7 +259,7 @@ describe('WsTransport — subscribe RPC (v4.2)', () => {
 
   it('subscribe-response ok:true 时 Promise resolve 为 { status }', async () => {
     const { t, ws } = await connected()
-    const promise = t.subscribe('sess-1')
+    const promise = t.subscribe(101)
     const requestId = sentJson(ws)[0].requestId as string
 
     ws.message({
@@ -275,7 +275,7 @@ describe('WsTransport — subscribe RPC (v4.2)', () => {
 
   it('subscribe-response ok:false 时 Promise reject 为 SdkError，code/message 正确', async () => {
     const { t, ws } = await connected()
-    const promise = t.subscribe('sess-x')
+    const promise = t.subscribe(102)
     const requestId = sentJson(ws)[0].requestId as string
 
     ws.message({
@@ -297,18 +297,18 @@ describe('WsTransport — subscribe RPC (v4.2)', () => {
 describe('WsTransport — unsubscribe RPC (v4.2)', () => {
   it('unsubscribe 发出 { type:"unsubscribe", requestId, sessionId } 帧并返回 Promise', async () => {
     const { t, ws } = await connected()
-    const promise = t.unsubscribe('sess-1')
+    const promise = t.unsubscribe(101)
     expect(promise).toBeInstanceOf(Promise)
 
     const frame = sentJson(ws)[0]
     expect(frame.type).toBe('unsubscribe')
-    expect(frame.sessionId).toBe('sess-1')
+    expect(frame.sessionId).toBe(101)
     expect(typeof frame.requestId).toBe('string')
   })
 
   it('unsubscribe-response ok:true 无 result 时 resolve(undefined)', async () => {
     const { t, ws } = await connected()
-    const promise = t.unsubscribe('sess-1')
+    const promise = t.unsubscribe(101)
     const requestId = sentJson(ws)[0].requestId as string
 
     ws.message({ type: 'unsubscribe-response', requestId, ok: true })
@@ -318,7 +318,7 @@ describe('WsTransport — unsubscribe RPC (v4.2)', () => {
 
   it('unsubscribe-response ok:false 时 Promise reject 为 SdkError', async () => {
     const { t, ws } = await connected()
-    const promise = t.unsubscribe('sess-1')
+    const promise = t.unsubscribe(101)
     const requestId = sentJson(ws)[0].requestId as string
 
     ws.message({
@@ -337,8 +337,8 @@ describe('WsTransport — pendingCalls 排队 / flush', () => {
     const t = new WsTransport({ url: URL, logger: makeLogger(), reconnect: { enabled: false } })
 
     // 未 connect — subscribe 入队，不抛错
-    const p1 = t.subscribe('s1')
-    const p2 = t.unsubscribe('s2')
+    const p1 = t.subscribe(201)
+    const p2 = t.unsubscribe(202)
     expect(p1).toBeInstanceOf(Promise)
     expect(p2).toBeInstanceOf(Promise)
 
@@ -350,8 +350,8 @@ describe('WsTransport — pendingCalls 排队 / flush', () => {
 
     const frames = sentJson(ws)
     expect(frames).toHaveLength(2)
-    expect(frames[0]).toMatchObject({ type: 'subscribe', sessionId: 's1' })
-    expect(frames[1]).toMatchObject({ type: 'unsubscribe', sessionId: 's2' })
+    expect(frames[0]).toMatchObject({ type: 'subscribe', sessionId: 201 })
+    expect(frames[1]).toMatchObject({ type: 'unsubscribe', sessionId: 202 })
 
     // flush 后 pendingCalls 清空：响应仍能路由
     ws.message({
@@ -365,7 +365,7 @@ describe('WsTransport — pendingCalls 排队 / flush', () => {
 
   it('flush 后 pendingCalls 不重发', async () => {
     const t = new WsTransport({ url: URL, logger: makeLogger(), reconnect: { enabled: false } })
-    void t.subscribe('s1')
+    void t.subscribe(201)
 
     const cp = t.connect()
     const ws = MockWebSocket.instances[0]
@@ -374,7 +374,7 @@ describe('WsTransport — pendingCalls 排队 / flush', () => {
     expect(ws.sent).toHaveLength(1)
 
     // 已连接后新 call 直接发，不重发旧的
-    void t.subscribe('s2')
+    void t.subscribe(202)
     expect(ws.sent).toHaveLength(2)
   })
 
@@ -390,7 +390,7 @@ describe('WsTransport — pendingCalls 排队 / flush', () => {
     expect(t.status).toBe('connecting')
 
     // subscribe 应该入 pendingCalls
-    const _subscribePromise = t.subscribe('s1')
+    const _subscribePromise = t.subscribe(201)
     expect(ws.sent).toHaveLength(0)
 
     // 真正 OPEN 后才发布 connected 并 drain pending
@@ -398,17 +398,17 @@ describe('WsTransport — pendingCalls 排队 / flush', () => {
     await p
     expect(t.status).toBe('connected')
     expect(ws.sent).toHaveLength(1)
-    expect(JSON.parse(ws.sent[0])).toMatchObject({ type: 'subscribe', sessionId: 's1' })
+    expect(JSON.parse(ws.sent[0])).toMatchObject({ type: 'subscribe', sessionId: 201 })
 
-    const _subscribePromise2 = t.subscribe('s2')
+    const _subscribePromise2 = t.subscribe(202)
     expect(ws.sent).toHaveLength(2)
-    expect(JSON.parse(ws.sent[1])).toMatchObject({ type: 'subscribe', sessionId: 's2' })
+    expect(JSON.parse(ws.sent[1])).toMatchObject({ type: 'subscribe', sessionId: 202 })
   })
 
   it('连接换代时保留 pending RPC，并在新 generation 连接后发送', async () => {
     const t = new WsTransport({ url: URL, logger: makeLogger(), reconnect: { enabled: true } })
     const initial = t.connect()
-    const pending = t.subscribe('s-pending')
+    const pending = t.subscribe(203)
 
     const recovery = t.reconnectNow('foreground')
     const recoveryWs = MockWebSocket.instances[1]
@@ -418,7 +418,7 @@ describe('WsTransport — pendingCalls 排队 / flush', () => {
     await Promise.all([initial, recovery])
 
     expect(sentJson(recoveryWs)).toEqual([
-      expect.objectContaining({ type: 'subscribe', sessionId: 's-pending' }),
+      expect.objectContaining({ type: 'subscribe', sessionId: 203 }),
     ])
 
     const frame = sentJson(recoveryWs)[0]
@@ -440,7 +440,7 @@ describe('WsTransport — 超时', () => {
       heartbeat: { intervalMs: 1_000_000 },
     })
 
-    const promise = t.subscribe('s1', undefined, { timeoutMs: 5000 })
+    const promise = t.subscribe(201, undefined, { timeoutMs: 5000 })
     // 先挂载 rejection 断言，避免推进定时器时出现瞬时 unhandled rejection
     const rejection = expect(promise).rejects.toMatchObject({ name: 'SdkError', code: 'Timeout' })
     const requestId = sentJson(ws)[0].requestId as string
@@ -465,7 +465,7 @@ describe('WsTransport — 超时', () => {
     vi.useFakeTimers()
     const { t, ws } = await connected({ heartbeat: { intervalMs: 1_000_000 } })
 
-    const promise = t.subscribe('s1', undefined, { timeoutMs: 5000 })
+    const promise = t.subscribe(201, undefined, { timeoutMs: 5000 })
     const requestId = sentJson(ws)[0].requestId as string
 
     await vi.advanceTimersByTimeAsync(4000)
@@ -486,8 +486,8 @@ describe('WsTransport — 断连拒绝 inflight / pending', () => {
   it('断连时所有 inflight 被 reject', async () => {
     const { t, ws } = await connected({ reconnect: { enabled: true, baseDelayMs: 1_000_000 } })
 
-    const p1 = t.subscribe('s1')
-    const p2 = t.unsubscribe('s2')
+    const p1 = t.subscribe(201)
+    const p2 = t.unsubscribe(202)
 
     ws.closeEvent(1006, 'lost')
 
@@ -498,14 +498,14 @@ describe('WsTransport — 断连拒绝 inflight / pending', () => {
   it('disconnect() 时 pendingCalls 与 inflight 都被 reject', async () => {
     const t = new WsTransport({ url: URL, logger: makeLogger(), reconnect: { enabled: false } })
     // 未连接 — 入 pendingCalls
-    const pending = t.subscribe('s-pending')
+    const pending = t.subscribe(203)
 
     const cp = t.connect()
     const ws = MockWebSocket.instances[0]
     ws.open()
     await cp
     // 已连接 — 入 inflight
-    const inflight = t.subscribe('s-inflight')
+    const inflight = t.subscribe(204)
 
     await t.disconnect()
 
@@ -530,9 +530,9 @@ describe('WsTransport — response 路由', () => {
   it('多个并发 inflight 按 requestId 严格路由不串台', async () => {
     const { t, ws } = await connected()
 
-    const pA = t.subscribe('sA')
-    const pB = t.subscribe('sB')
-    const pC = t.unsubscribe('sC')
+    const pA = t.subscribe(205)
+    const pB = t.subscribe(206)
+    const pC = t.unsubscribe(207)
 
     const frames = sentJson(ws)
     const idA = frames[0].requestId as string
@@ -576,7 +576,7 @@ describe('WsTransport — 消息分发', () => {
 
     const ev = {
       type: 'SDKMessage',
-      sessionId: 's1',
+      sessionId: 201,
       seq: 1,
       data: { x: 1 },
     } as unknown as StreamEvent
@@ -592,13 +592,13 @@ describe('WsTransport — 消息分发', () => {
     t.onEvent(cb)
     ws.message({
       type: 'session-event',
-      event: { type: 'SDKMessage', sessionId: 's', seq: -1, data: {} },
+      event: { type: 'SDKMessage', sessionId: 208, seq: -1, data: {} },
     })
     expect(cb).not.toHaveBeenCalled()
     expect(logger.warn).toHaveBeenCalledWith(
       'Invalid session relay event',
       expect.objectContaining({
-        rawEvent: { type: 'SDKMessage', sessionId: 's', seq: -1, data: {} },
+        rawEvent: { type: 'SDKMessage', sessionId: 208, seq: -1, data: {} },
       }),
     )
   })

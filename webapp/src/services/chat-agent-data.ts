@@ -33,7 +33,7 @@ interface PanelsState {
 // ── Session 数据（session-scoped，切换 session 时替换） ──
 
 export interface SessionData {
-  sessionId: string
+  sessionId: number | null
   /** 所有消息按时间序排列的 flat 列表（不再有 Turn 概念） */
   blocks: ContentBlock[]
   eventLog: SDKMessage[]
@@ -73,7 +73,7 @@ export interface AgentCoreData {
 
 // ── 工厂函数 ──
 
-export function createInitialSessionData(sessionId: string): SessionData {
+export function createInitialSessionData(sessionId: number | null): SessionData {
   return {
     sessionId,
     blocks: [],
@@ -95,7 +95,7 @@ export function createInitialSMContext(): StateMachineContext {
 
 export function createInitialAgentCoreData(): AgentCoreData {
   return {
-    sessionData: createInitialSessionData(''),
+    sessionData: createInitialSessionData(null),
     smContext: createInitialSMContext(),
     selectedProvider: null,
     panels: {

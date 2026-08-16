@@ -26,7 +26,7 @@ beforeEach(async () => {
       return {
         body: {
           ok: true,
-          computerId: 'c1',
+          computerId: 1,
           buildId: '20260816051456-6a335a4155d9',
         },
       }
@@ -45,7 +45,7 @@ beforeEach(async () => {
         body: {
           sessions: [
             {
-              sessionId: 's1',
+              sessionId: 1,
               runtimePresent: true,
               lastStatus: 'idle',
               workdir: '/srv/exact runtime cwd',
@@ -102,12 +102,12 @@ beforeEach(async () => {
 
   db = openDatabase(join(root, 'server.db'))
   db.sqlite.exec(`
-    INSERT INTO computers(id,displayName,daemonEndpoint,createdAt,updatedAt) VALUES('c1','C1','${daemonBase}',1,1),('c2','C2',NULL,1,1);
-    INSERT INTO modelProviders(id,createdAt,updatedAt) VALUES('p1',1,1);
-    INSERT INTO agents(id,computerId,providerId,runtimeType,createdAt,updatedAt) VALUES('a1','c1','p1','claude',1,1);
-    INSERT INTO repos(id,repoType,gitUrl,createdAt,updatedAt) VALUES('r1','git','https://github.com/acme/repo.git',1,1);
-    INSERT INTO tasks(id,repoId,title,status,agentIds,executorAgentId,createdAt,updatedAt) VALUES(1,'r1','T','open','["a1"]','a1',1,1);
-    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s1',1,'a1','c1','active',1,1);
+    INSERT INTO computers(id,name,daemonEndpoint,createdAt,updatedAt) VALUES(1,'C1','${daemonBase}',1,1),(2,'C2',NULL,1,1);
+    INSERT INTO modelProviders(id,name,createdAt,updatedAt) VALUES(1,'Provider 1',1,1);
+    INSERT INTO agents(id,name,computerId,providerId,runtimeType,createdAt,updatedAt) VALUES(1,'Agent 1',1,1,'claude',1,1);
+    INSERT INTO repos(id,name,repoType,gitUrl,createdAt,updatedAt) VALUES(1,'Repo 1','git','https://github.com/acme/repo.git',1,1);
+    INSERT INTO tasks(id,repoId,title,status,agentIds,executorAgentId,createdAt,updatedAt) VALUES(1,1,'T','open','[1]',1,1,1);
+    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(1,1,1,1,'active',1,1);
   `)
   const deps = createServerDependencies(db, {
     publicUrl: 'https://center.test',
@@ -138,33 +138,23 @@ async function rpc(method: string, params: unknown, requestId = 'request-1') {
 it('validates canonical relations then routes transient calls with exact bodies and no persistence', async () => {
   const before = db.sqlite.serialize()
   const cases = [
-    ['computer/status', { computerId: 'c1' }, '/api/daemon/computer/health', { computerId: 'c1' }],
+    ['computer/status', { computerId: 1 }, '/api/daemon/computer/health', { computerId: 1 }],
     [
       'runtime/listModels',
-      { computerId: 'c1', runtimeType: 'claude' },
+      { computerId: 1, runtimeType: 'claude' },
       '/api/daemon/runtime/models',
       { runtimeType: 'claude' },
     ],
-    ['session/status', { sessionId: 's1' }, '/api/daemon/session/status', { sessionIds: ['s1'] }],
-    [
-      'session/interrupt',
-      { sessionId: 's1' },
-      '/api/daemon/session/interrupt',
-      { sessionId: 's1' },
-    ],
-    [
-      'session/gitStatus',
-      { sessionId: 's1' },
-      '/api/daemon/session/gitStatus',
-      { sessionId: 's1' },
-    ],
+    ['session/status', { sessionId: 1 }, '/api/daemon/session/status', { sessionIds: [1] }],
+    ['session/interrupt', { sessionId: 1 }, '/api/daemon/session/interrupt', { sessionId: 1 }],
+    ['session/gitStatus', { sessionId: 1 }, '/api/daemon/session/gitStatus', { sessionId: 1 }],
     [
       'session/contextUsage',
-      { sessionId: 's1' },
+      { sessionId: 1 },
       '/api/daemon/session/contextUsage',
-      { sessionId: 's1' },
+      { sessionId: 1 },
     ],
-    ['usage/generate', { computerId: 'c1', days: 7 }, '/api/daemon/runtime/usage', { days: 7 }],
+    ['usage/generate', { computerId: 1, days: 7 }, '/api/daemon/runtime/usage', { days: 7 }],
   ] as const
   for (const [method, params, path, body] of cases) {
     const result = await rpc(method, params)
@@ -175,57 +165,55 @@ it('validates canonical relations then routes transient calls with exact bodies 
 })
 
 it('forwards the target Daemon buildId and rejects a malformed one', async () => {
-  const status = await rpc('computer/status', { computerId: 'c1' })
+  const status = await rpc('computer/status', { computerId: 1 })
   expect(status.response.status).toBe(200)
   expect(status.body).toEqual({
     ok: true,
-    computerId: 'c1',
+    computerId: 1,
     buildId: '20260816051456-6a335a4155d9',
   })
 
   daemonHandler = () => ({
-    body: { ok: true, computerId: 'c1', buildId: '20260230051456-6a335a4155d9' },
+    body: { ok: true, computerId: 1, buildId: '20260230051456-6a335a4155d9' },
   })
-  const malformed = await rpc('computer/status', { computerId: 'c1' })
+  const malformed = await rpc('computer/status', { computerId: 1 })
   expect(malformed.response.status).toBe(502)
   expect(malformed.body.code).toBe('InvalidDaemonResponse')
 })
 
 it('strips unknown session input while rejecting missing relations and offline computers before calls', async () => {
-  expect((await rpc('session/gitStatus', { sessionId: 'missing' })).body.code).toBe(
-    'SessionNotFound',
-  )
+  expect((await rpc('session/gitStatus', { sessionId: 999 })).body.code).toBe('SessionNotFound')
   expect(
-    (await rpc('runtime/listModels', { computerId: 'c2', runtimeType: 'claude' })).body.code,
+    (await rpc('runtime/listModels', { computerId: 2, runtimeType: 'claude' })).body.code,
   ).toBe('ComputerOffline')
-  expect((await rpc('agent/selfTest', { agentId: 'missing' })).body.code).toBe('ObjectNotFound')
-  expect(
-    (await rpc('session/interrupt', { sessionId: 's1', computerId: 'c2' })).response.status,
-  ).toBe(200)
+  expect((await rpc('agent/selfTest', { agentId: 999 })).body.code).toBe('ObjectNotFound')
+  expect((await rpc('session/interrupt', { sessionId: 1, computerId: 2 })).response.status).toBe(
+    200,
+  )
   expect(calls).toEqual([
     expect.objectContaining({
       path: '/api/daemon/session/interrupt',
-      body: { sessionId: 's1' },
+      body: { sessionId: 1 },
     }),
   ])
 })
 
 it('returns exact active Session status and rejects caller-selected Computer routing', async () => {
-  const active = await rpc('session/status', { sessionId: 's1' })
+  const active = await rpc('session/status', { sessionId: 1 })
   expect(active.response.status).toBe(200)
   expect(active.body).toEqual({
-    sessionId: 's1',
+    sessionId: 1,
     runtimePresent: true,
     lastStatus: 'idle',
     workdir: '/srv/exact runtime cwd',
   })
   expect(calls.at(-1)).toMatchObject({
     path: '/api/daemon/session/status',
-    body: { sessionIds: ['s1'] },
+    body: { sessionIds: [1] },
   })
 
   calls.length = 0
-  const forged = await rpc('session/status', { sessionId: 's1', computerId: 'c2' })
+  const forged = await rpc('session/status', { sessionId: 1, computerId: 2 })
   expect(forged.response.status).toBe(400)
   expect(forged.body.code).toBe('InvalidParams')
   expect(calls).toEqual([])
@@ -233,20 +221,20 @@ it('returns exact active Session status and rejects caller-selected Computer rou
 
 it('returns inactive status without workdir and exposes central routing failures', async () => {
   daemonHandler = () => ({
-    body: { sessions: [{ sessionId: 's1', runtimePresent: false, lastStatus: 'ended' }] },
+    body: { sessions: [{ sessionId: 1, runtimePresent: false, lastStatus: 'ended' }] },
   })
-  expect((await rpc('session/status', { sessionId: 's1' })).body).toEqual({
-    sessionId: 's1',
+  expect((await rpc('session/status', { sessionId: 1 })).body).toEqual({
+    sessionId: 1,
     runtimePresent: false,
     lastStatus: 'ended',
   })
 
   calls.length = 0
-  expect((await rpc('session/status', { sessionId: 'missing' })).body.code).toBe('SessionNotFound')
-  db.sqlite.prepare("UPDATE computers SET daemonEndpoint=NULL WHERE id='c1'").run()
-  expect((await rpc('session/status', { sessionId: 's1' })).body.code).toBe('ComputerOffline')
-  db.sqlite.prepare("UPDATE computers SET deletedAt=10 WHERE id='c1'").run()
-  expect((await rpc('session/status', { sessionId: 's1' })).body.code).toBe('ComputerDeleted')
+  expect((await rpc('session/status', { sessionId: 999 })).body.code).toBe('SessionNotFound')
+  db.sqlite.prepare('UPDATE computers SET daemonEndpoint=NULL WHERE id=1').run()
+  expect((await rpc('session/status', { sessionId: 1 })).body.code).toBe('ComputerOffline')
+  db.sqlite.prepare('UPDATE computers SET deletedAt=10 WHERE id=1').run()
+  expect((await rpc('session/status', { sessionId: 1 })).body.code).toBe('ComputerDeleted')
   expect(calls).toEqual([])
 })
 
@@ -255,10 +243,10 @@ it('maps a Session status Daemon timeout without retrying', async () => {
     const until = Date.now() + 600
     while (Date.now() < until) {}
     return {
-      body: { sessions: [{ sessionId: 's1', runtimePresent: false, lastStatus: 'ended' }] },
+      body: { sessions: [{ sessionId: 1, runtimePresent: false, lastStatus: 'ended' }] },
     }
   }
-  const result = await rpc('session/status', { sessionId: 's1' })
+  const result = await rpc('session/status', { sessionId: 1 })
   expect(result.response.status).toBe(504)
   expect(result.body.code).toBe('OutcomeUnknown')
   expect(calls).toHaveLength(1)
@@ -268,14 +256,12 @@ it('rejects Session status responses that do not identify one valid target runti
   for (const body of [
     { sessions: [] },
     {
-      sessions: [
-        { sessionId: 'other', runtimePresent: true, lastStatus: 'idle', workdir: '/wrong' },
-      ],
+      sessions: [{ sessionId: 2, runtimePresent: true, lastStatus: 'idle', workdir: '/wrong' }],
     },
-    { sessions: [{ sessionId: 's1', runtimePresent: true, lastStatus: 'idle' }] },
+    { sessions: [{ sessionId: 1, runtimePresent: true, lastStatus: 'idle' }] },
   ]) {
     daemonHandler = () => ({ body })
-    const result = await rpc('session/status', { sessionId: 's1' })
+    const result = await rpc('session/status', { sessionId: 1 })
     expect(result.response.status).toBe(502)
     expect(result.body.code).toBe('InvalidDaemonResponse')
   }
@@ -283,7 +269,7 @@ it('rejects Session status responses that do not identify one valid target runti
 
 it('maps malformed daemon success to 502 and timeout to OutcomeUnknown without retry', async () => {
   daemonHandler = () => ({ body: { supported: true, unexpected: true } })
-  const malformed = await rpc('runtime/listModels', { computerId: 'c1', runtimeType: 'claude' })
+  const malformed = await rpc('runtime/listModels', { computerId: 1, runtimeType: 'claude' })
   expect(malformed.response.status).toBe(502)
   expect(malformed.body.code).toBe('InvalidDaemonResponse')
   expect(calls).toHaveLength(1)
@@ -295,7 +281,7 @@ it('maps malformed daemon success to 502 and timeout to OutcomeUnknown without r
       body: { supported: false, loggedIn: false, account: null, items: [], emptyMessage: '' },
     }
   }
-  const timeout = await rpc('runtime/listModels', { computerId: 'c1', runtimeType: 'claude' })
+  const timeout = await rpc('runtime/listModels', { computerId: 1, runtimeType: 'claude' })
   expect(timeout.response.status).toBe(504)
   expect(timeout.body.code).toBe('OutcomeUnknown')
   expect(calls).toHaveLength(2)
@@ -339,11 +325,11 @@ it('proxies camelCase resource and runtimeInfo responses without schema rejectio
     return { status: 404, body: { code: 'MethodNotFound', message: 'missing' } }
   }
 
-  const runtimeInfo = await rpc('computer/runtimeInfo', { computerId: 'c1' })
+  const runtimeInfo = await rpc('computer/runtimeInfo', { computerId: 1 })
   expect(runtimeInfo.response.status).toBe(200)
   expect(runtimeInfo.body.items).toMatchObject([{ type: 'claude' }])
 
-  const resource = await rpc('computer/resource', { computerId: 'c1' })
+  const resource = await rpc('computer/resource', { computerId: 1 })
   expect(resource.response.status).toBe(200)
   expect(resource.body).toMatchObject({
     fallbackReason: 'not-delegated',

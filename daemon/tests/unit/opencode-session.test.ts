@@ -93,7 +93,7 @@ describe('OpenCodeRuntimeSession — system prompt injection', () => {
     const { client, promptAsyncSpy } = mockClient()
 
     const session = new OpenCodeRuntimeSession({
-      sessionId: 's1',
+      sessionId: 335153,
       opencodeSessionId: 'ses_test',
       client: client as never,
       agentContext: dummyContext,
@@ -117,7 +117,7 @@ describe('OpenCodeRuntimeSession — system prompt injection', () => {
     const { client, promptAsyncSpy } = mockClient()
 
     const session = new OpenCodeRuntimeSession({
-      sessionId: 's2',
+      sessionId: 449419,
       opencodeSessionId: 'ses_test',
       client: client as never,
       agentContext: dummyContext,
@@ -147,7 +147,7 @@ describe('OpenCodeRuntimeSession — system prompt injection', () => {
     const { client, promptAsyncSpy } = mockClient()
 
     const session = new OpenCodeRuntimeSession({
-      sessionId: 's3',
+      sessionId: 296477,
       opencodeSessionId: 'ses_test',
       client: client as never,
       // agentContext 未提供
@@ -193,7 +193,7 @@ describe('OpenCodeRuntimeSession — SSE error handling', () => {
     })
 
     const session = new OpenCodeRuntimeSession({
-      sessionId: 's_err',
+      sessionId: 189210,
       opencodeSessionId: 'ses_test',
       client: client as never,
     })
@@ -216,7 +216,7 @@ describe('OpenCodeRuntimeSession — SSE error handling', () => {
     })
 
     const session = new OpenCodeRuntimeSession({
-      sessionId: 's_ok',
+      sessionId: 588860,
       opencodeSessionId: 'ses_test',
       client: client as never,
     })
@@ -256,7 +256,7 @@ describe('OpenCodeRuntimeSession — SSE error handling', () => {
     })
 
     const session = new OpenCodeRuntimeSession({
-      sessionId: 's_warn',
+      sessionId: 697008,
       opencodeSessionId: 'ses_test',
       client: client as never,
     })
@@ -283,7 +283,7 @@ describe('OpenCodeRuntimeSession legacy bridge — managed server lifecycle', ()
     }
     const { client } = mockClient()
     const session = new OpenCodeRuntimeSession({
-      sessionId: 's_server_exit_idle',
+      sessionId: 655003,
       opencodeSessionId: 'ses_test',
       client: client as never,
       serverInstance: server,
@@ -329,7 +329,7 @@ describe('OpenCodeRuntimeSession legacy bridge — managed server lifecycle', ()
       event: { subscribe },
     }
     const session = new OpenCodeRuntimeSession({
-      sessionId: 's_server_exit_running',
+      sessionId: 14125,
       opencodeSessionId: 'ses_test',
       client: client as never,
       serverInstance: server,
@@ -373,7 +373,7 @@ describe('OpenCodeRuntimeSession legacy bridge — managed server lifecycle', ()
       event: { subscribe: vi.fn().mockResolvedValue({ stream }) },
     }
     const session = new OpenCodeRuntimeSession({
-      sessionId: 's_close_errors',
+      sessionId: 325833,
       opencodeSessionId: 'ses_test',
       client: client as never,
       serverInstance: server,
@@ -406,7 +406,7 @@ describe('OpenCodeRuntimeSession legacy bridge — managed server lifecycle', ()
       event: { subscribe: vi.fn().mockResolvedValue({ stream }) },
     }
     const session = new OpenCodeRuntimeSession({
-      sessionId: 's_close_clean',
+      sessionId: 729953,
       opencodeSessionId: 'ses_test',
       client: client as never,
       serverInstance: { close: vi.fn(), onExit: vi.fn(() => vi.fn()) },
@@ -431,7 +431,7 @@ describe('OpenCodeRuntimeSession legacy bridge — managed server lifecycle', ()
       ],
     })
     const session = new OpenCodeRuntimeSession({
-      sessionId: 's_session_error',
+      sessionId: 384733,
       opencodeSessionId: 'ses_test',
       client: client as never,
     })
@@ -465,7 +465,7 @@ describe('OpenCodeRuntimeSession legacy bridge — managed server lifecycle', ()
       event: { subscribe: vi.fn().mockResolvedValue({ stream }) },
     }
     const session = new OpenCodeRuntimeSession({
-      sessionId: 's_interrupted_session_error',
+      sessionId: 467935,
       opencodeSessionId: 'ses_test',
       client: client as never,
     })
@@ -520,7 +520,7 @@ describe('OpenCodeRuntimeSession legacy bridge — managed server lifecycle', ()
       event: { subscribe: vi.fn().mockResolvedValue({ stream }) },
     }
     const session = new OpenCodeRuntimeSession({
-      sessionId: 's_delayed_abort_terminal',
+      sessionId: 691825,
       opencodeSessionId: 'ses_test',
       client: client as never,
     })
@@ -570,7 +570,7 @@ describe('OpenCodeRuntimeSession legacy bridge — managed server lifecycle', ()
       event: { subscribe: vi.fn() },
     }
     const session = new OpenCodeRuntimeSession({
-      sessionId: 's_interrupt_stream_race',
+      sessionId: 257121,
       opencodeSessionId: 'ses_test',
       client: client as never,
     })
@@ -618,7 +618,7 @@ describe('OpenCodeRuntimeSession legacy bridge — unknown raw durability', () =
       ],
     })
     const runtime = new OpenCodeRuntimeSession({
-      sessionId: 's_unknown_raw',
+      sessionId: 640446,
       opencodeSessionId: 'ses_test',
       client: client as never,
     })

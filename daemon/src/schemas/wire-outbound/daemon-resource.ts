@@ -9,12 +9,12 @@
 import { z } from 'zod'
 
 const SessionResourceSchema = z.object({
-  sessionId: z.string(),
+  sessionId: z.number().int().positive().safe(),
   taskId: z.number().int().positive(),
-  agentId: z.string(),
+  agentId: z.number().int().positive().safe(),
   runtimeType: z.string(),
   taskTitle: z.string().nullable(),
-  agentDisplayName: z.string().nullable(),
+  agentName: z.string().nullable(),
   isolation: z.enum(['cgroup', 'noop']),
   cpu: z.object({
     cores: z.number(),

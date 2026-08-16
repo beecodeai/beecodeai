@@ -4,6 +4,7 @@ import { BuildIdSchema } from './build-id-format.js'
 import {
   assertComputer,
   getRow,
+  IdSchema,
   objectNotFound,
   parse,
   type Register,
@@ -25,20 +26,20 @@ import {
   usageResponse,
 } from './transient-schemas.js'
 
-type Target = { endpoint: string; computerId: string }
-function computerTarget(ctx: Parameters<RpcHandler>[0], computerId: string): Target {
+type Target = { endpoint: string; computerId: number }
+function computerTarget(ctx: Parameters<RpcHandler>[0], computerId: number): Target {
   const row = assertComputer(sql(ctx), computerId)
   if (!row.daemonEndpoint)
     throw new RpcError('ComputerOffline', 'Computer is offline', { computerId: computerId })
   return { endpoint: String(row.daemonEndpoint), computerId }
 }
-function sessionTarget(ctx: Parameters<RpcHandler>[0], sessionId: string): Target {
+function sessionTarget(ctx: Parameters<RpcHandler>[0], sessionId: number): Target {
   const row = sql(ctx)
     .prepare(
       `SELECT s.computerId,c.daemonEndpoint,c.deletedAt FROM sessions s JOIN computers c ON c.id=s.computerId WHERE s.id=?`,
     )
     .get(sessionId) as
-    | { computerId: string; daemonEndpoint: string | null; deletedAt: number | null }
+    | { computerId: number; daemonEndpoint: string | null; deletedAt: number | null }
     | undefined
   if (!row) throw new RpcError('SessionNotFound', 'Session not found', { sessionId: sessionId })
   if (row.deletedAt !== null)
@@ -88,7 +89,7 @@ async function call<T>(
   }
 }
 const computerStatus: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ computerId: z.string().min(1) }).strict(), raw)
+  const p = parse(z.object({ computerId: IdSchema }).strict(), raw)
   const target = computerTarget(ctx, p.computerId)
   return call(
     ctx,
@@ -105,11 +106,11 @@ const computerStatus: RpcHandler = async (ctx, raw) => {
   )
 }
 const computerResource: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ computerId: z.string().min(1) }).strict(), raw)
+  const p = parse(z.object({ computerId: IdSchema }).strict(), raw)
   return call(ctx, computerTarget(ctx, p.computerId), 'runtime/resource', {}, resourceResponse)
 }
 const computerRuntimeInfo: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ computerId: z.string().min(1) }).strict(), raw)
+  const p = parse(z.object({ computerId: IdSchema }).strict(), raw)
   return call(
     ctx,
     computerTarget(ctx, p.computerId),
@@ -119,7 +120,7 @@ const computerRuntimeInfo: RpcHandler = async (ctx, raw) => {
   )
 }
 const sessionStatus: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ sessionId: z.string().min(1) }).strict(), raw)
+  const p = parse(z.object({ sessionId: IdSchema }).strict(), raw)
   const result = await call(
     ctx,
     sessionTarget(ctx, p.sessionId),
@@ -134,15 +135,12 @@ const sessionStatus: RpcHandler = async (ctx, raw) => {
 
 function sessionRoute(action: string, schema: z.ZodType): RpcHandler {
   return async (ctx, raw) => {
-    const p = parse(z.object({ sessionId: z.string().min(1) }), raw)
+    const p = parse(z.object({ sessionId: IdSchema }), raw)
     return call(ctx, sessionTarget(ctx, p.sessionId), action, { sessionId: p.sessionId }, schema)
   }
 }
 const runtimeListModels: RpcHandler = async (ctx, raw) => {
-  const p = parse(
-    z.object({ computerId: z.string().min(1), runtimeType: z.string().min(1) }).strict(),
-    raw,
-  )
+  const p = parse(z.object({ computerId: IdSchema, runtimeType: z.string().min(1) }).strict(), raw)
   return call(
     ctx,
     computerTarget(ctx, p.computerId),
@@ -154,7 +152,7 @@ const runtimeListModels: RpcHandler = async (ctx, raw) => {
 const usage: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({
-      computerId: z.string().min(1),
+      computerId: IdSchema,
       days: z.union([z.literal(7), z.literal(14), z.literal(30)]),
     }),
     raw,
@@ -172,7 +170,7 @@ const providerSelfTest: RpcHandler = async (_ctx, raw) => {
   return providerSelfTestResponse.parse(await selfTestModelProvider(p.env))
 }
 const agentSelfTest: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ agentId: z.string().min(1) }).strict(), raw)
+  const p = parse(z.object({ agentId: IdSchema }).strict(), raw)
   if (!getRow(sql(ctx), 'agents', p.agentId)) objectNotFound('agent', p.agentId)
   return agentSelfTestResponse.parse(await runAgentSelfTest(ctx, p.agentId))
 }

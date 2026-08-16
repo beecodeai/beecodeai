@@ -482,8 +482,10 @@ export function readDeferredComputerId(input, { timeoutMs = readinessTimeoutMs }
       if (!text.endsWith('\n') || text.slice(0, -1).includes('\n')) {
         return fail(new Error('Deferred input must contain exactly one Computer ID'))
       }
-      const computerId = text.slice(0, -1)
-      if (!/^\S{1,256}$/.test(computerId)) return fail(new Error('Deferred Computer ID is invalid'))
+      const computerId = Number(text.slice(0, -1))
+      if (!Number.isSafeInteger(computerId) || computerId <= 0) {
+        return fail(new Error('Deferred Computer ID is invalid'))
+      }
       finish(() => resolve(computerId))
     }
     const onError = (error) => fail(error instanceof Error ? error : new Error(String(error)))
@@ -503,7 +505,7 @@ export async function prepareComputerIdentity({
 }) {
   if (!deferComputer) {
     const created = await createComputer()
-    if (typeof created?.computerId !== 'string' || !created.computerId) {
+    if (!Number.isSafeInteger(created?.computerId) || created.computerId <= 0) {
       throw new Error('computer/create returned an invalid computerId')
     }
     return created.computerId

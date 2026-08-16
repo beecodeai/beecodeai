@@ -3,8 +3,8 @@ import { BuildIdSchema } from './build-id'
 import { DaemonResourceSchema, RuntimeInfoSchema } from './computer-capabilities'
 
 export const ComputerSchema = z.object({
-  id: z.string().min(1),
-  displayName: z.string(),
+  id: z.number().int().positive().safe(),
+  name: z.string(),
   deletedAt: z.number().nullable(),
   createdAt: z.number(),
   updatedAt: z.number(),
@@ -12,7 +12,7 @@ export const ComputerSchema = z.object({
 export type Computer = z.infer<typeof ComputerSchema>
 
 export const CreateComputerResultSchema = z.object({
-  computerId: z.string().min(1),
+  computerId: z.number().int().positive().safe(),
   installCommand: z.string().min(1),
 })
 export type CreateComputerResult = z.infer<typeof CreateComputerResultSchema>
@@ -23,7 +23,7 @@ export type DeleteComputerResult = z.infer<typeof DeleteComputerResultSchema>
 export const ComputerStatusSchema = z
   .object({
     ok: z.literal(true),
-    computerId: z.string().min(1),
+    computerId: z.number().int().positive().safe(),
     buildId: BuildIdSchema.optional(),
   })
   .strict()

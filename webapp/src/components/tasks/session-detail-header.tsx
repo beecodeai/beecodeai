@@ -13,13 +13,13 @@ import type { ComputerReachability } from '@/services/session-lifecycle'
 import { deriveSessionPresentation } from '@/services/session-presentation'
 
 interface SessionDetailHeaderProps {
-  agentId: string
+  agentId?: number
   desiredState: SessionDesiredState
   desiredReason: SessionDesiredReason
   lastStatus: SessionLastStatus
   lastStatusAt: number | null
   taskTitle?: string
-  computerId: string
+  computerId?: number
   reachability: ComputerReachability
   gitInfo?: Extract<GitStatusResult, { status: 'git' }> | null
   contextUsage: { used: number; total: number } | null
@@ -60,7 +60,7 @@ export function SessionDetailHeader({
           <div className="flex items-center justify-center gap-2 min-w-0">
             <AgentStateBadge
               state={presentation.badgeState}
-              name={agentId}
+              name={String(agentId)}
               size="md"
               label={presentation.badgeLabel}
               reachability={presentation.reachability}

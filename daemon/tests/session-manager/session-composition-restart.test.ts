@@ -13,18 +13,18 @@ afterEach(async () => {
 })
 
 function configuredComputer() {
-  return { computerId: 'c1', serverUrl: 'https://server.example' }
+  return { computerId: 859458, serverUrl: 'https://server.example' }
 }
 
 function validContext(dir: string) {
   return {
-    session: { id: 's1', taskId: 1013, agentId: 'a1', computerId: 'c1' },
+    session: { id: 335153, taskId: 1013, agentId: 603396, computerId: 859458 },
     agent: {
-      id: 'a1',
-      computerId: 'c1',
-      displayName: 'Agent',
+      id: 603396,
+      computerId: 859458,
+      name: 'Agent',
       description: '',
-      providerId: 'p1',
+      providerId: 462068,
       runtimeType: 'claude',
       builtinModel: '',
       order: null,
@@ -33,13 +33,13 @@ function validContext(dir: string) {
     },
     task: {
       id: 1013,
-      repoId: 'r1',
+      repoId: 323794,
       title: 'Task',
       description: '',
       status: 'open',
-      agentIds: ['a1'],
+      agentIds: [603396],
       pausedAgentIds: [],
-      executorAgentId: 'a1',
+      executorAgentId: 603396,
       reviewerAgentId: null,
       lastEventId: 0,
       relatedIds: [],
@@ -54,15 +54,16 @@ function validContext(dir: string) {
       nextRunAt: null,
       workflowStage: 'developing',
       privilegedMode: false,
-      credentialIds: ['cred1'],
+      credentialIds: [138918],
       referencedRepoIds: [],
       autoFollowUpEnabled: false,
       autoFollowUpLastActivityAt: null,
     },
     repo: {
-      id: 'r1',
+      id: 323794,
+      name: 'Repo',
       repoType: 'local_path',
-      computerId: 'c1',
+      computerId: 859458,
       gitUrl: null,
       branch: null,
       localPath: dir,
@@ -86,10 +87,10 @@ function strictCompositionFetch(context: ReturnType<typeof validContext>) {
     const body = path.endsWith('executionContext/get')
       ? context
       : path.endsWith('credential/materialize')
-        ? { credentialId: 'cred1', envText: 'TOKEN=value', files: [] }
+        ? { credentialId: 138918, envText: 'TOKEN=value', files: [] }
         : path.endsWith('provider/materialize')
-          ? { providerId: 'p1', env: { MODEL_TOKEN: 'value' } }
-          : { status: 'acknowledged', sessionId: 's1', observedStatus: 'idle' }
+          ? { providerId: 462068, env: { MODEL_TOKEN: 'value' } }
+          : { status: 'acknowledged', sessionId: 335153, observedStatus: 'idle' }
     return new Response(JSON.stringify(body), {
       status: 200,
       headers: { 'content-type': 'application/json' },
@@ -110,9 +111,9 @@ describe('Session composition restart boundary', () => {
     let checkpoints = await import('../../src/db/session-checkpoints')
     let composition = await import('../../src/session-manager/session-composition')
     const db = database.getDatabase()
-    checkpoints.getOrCreateSessionCheckpoint(db, 's1')
-    checkpoints.setRuntimeSessionId(db, 's1', 'runtime-1')
-    checkpoints.advanceConsumedEventId(db, 's1', 12)
+    checkpoints.getOrCreateSessionCheckpoint(db, 335153)
+    checkpoints.setRuntimeSessionId(db, 335153, 'runtime-1')
+    checkpoints.advanceConsumedEventId(db, 335153, 12)
     database.closeDatabase()
 
     vi.resetModules()
@@ -125,7 +126,7 @@ describe('Session composition restart boundary', () => {
       db: restartedDb,
       registry: new SessionRegistry({ idleTimeoutMs: 0 }),
       getComputerConfig: () => ({
-        computerId: 'c1',
+        computerId: 859458,
         serverUrl: 'https://server.invalid',
       }),
       materialize: vi.fn(),
@@ -138,13 +139,13 @@ describe('Session composition restart boundary', () => {
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(fetch).not.toHaveBeenCalled()
     expect(createWorker).not.toHaveBeenCalled()
-    expect(built.manager.status(['s1']).sessions[0]).toEqual({
-      sessionId: 's1',
+    expect(built.manager.status([335153]).sessions[0]).toEqual({
+      sessionId: 335153,
       runtimePresent: false,
       lastStatus: 'not_running',
     })
-    expect(checkpoints.getSessionCheckpoint(restartedDb, 's1')).toEqual({
-      sessionId: 's1',
+    expect(checkpoints.getSessionCheckpoint(restartedDb, 335153)).toEqual({
+      sessionId: 335153,
       runtimeSessionId: 'runtime-1',
       lastConsumedEventId: 12,
     })
@@ -161,18 +162,18 @@ describe('Session composition restart boundary', () => {
       '../../src/session-manager/session-composition'
     )
     const db = database.getDatabase()
-    checkpoints.getOrCreateSessionCheckpoint(db, 's1')
-    checkpoints.setRuntimeSessionId(db, 's1', 'stale-runtime')
-    checkpoints.advanceConsumedEventId(db, 's1', 12)
+    checkpoints.getOrCreateSessionCheckpoint(db, 335153)
+    checkpoints.setRuntimeSessionId(db, 335153, 'stale-runtime')
+    checkpoints.advanceConsumedEventId(db, 335153, 12)
     const requests: string[] = []
     const context = {
-      session: { id: 's1', taskId: 1013, agentId: 'a1', computerId: 'c1' },
+      session: { id: 335153, taskId: 1013, agentId: 603396, computerId: 859458 },
       agent: {
-        id: 'a1',
-        computerId: 'c1',
-        displayName: 'Agent',
+        id: 603396,
+        computerId: 859458,
+        name: 'Agent',
         description: '',
-        providerId: 'p1',
+        providerId: 462068,
         runtimeType: 'claude',
         builtinModel: '',
         order: null,
@@ -181,13 +182,13 @@ describe('Session composition restart boundary', () => {
       },
       task: {
         id: 1013,
-        repoId: 'r1',
+        repoId: 323794,
         title: 'Task',
         description: '',
         status: 'open',
-        agentIds: ['a1'],
+        agentIds: [603396],
         pausedAgentIds: [],
-        executorAgentId: 'a1',
+        executorAgentId: 603396,
         reviewerAgentId: null,
         lastEventId: 0,
         relatedIds: [],
@@ -202,15 +203,16 @@ describe('Session composition restart boundary', () => {
         nextRunAt: null,
         workflowStage: 'developing',
         privilegedMode: false,
-        credentialIds: ['cred1'],
+        credentialIds: [138918],
         referencedRepoIds: [],
         autoFollowUpEnabled: false,
         autoFollowUpLastActivityAt: null,
       },
       repo: {
-        id: 'r1',
+        id: 323794,
+        name: 'Repo',
         repoType: 'local_path',
-        computerId: 'c1',
+        computerId: 859458,
         gitUrl: null,
         branch: null,
         localPath: dir,
@@ -234,10 +236,10 @@ describe('Session composition restart boundary', () => {
         const body = path.endsWith('executionContext/get')
           ? context
           : path.endsWith('credential/materialize')
-            ? { credentialId: 'cred1', envText: 'TOKEN=CANARY', files: [] }
+            ? { credentialId: 138918, envText: 'TOKEN=CANARY', files: [] }
             : path.endsWith('provider/materialize')
-              ? { providerId: 'p1', env: { MODEL_TOKEN: 'CANARY' } }
-              : { status: 'acknowledged', sessionId: 's1', observedStatus: 'idle' }
+              ? { providerId: 462068, env: { MODEL_TOKEN: 'CANARY' } }
+              : { status: 'acknowledged', sessionId: 335153, observedStatus: 'idle' }
         return new Response(JSON.stringify(body), {
           status: 200,
           headers: { 'content-type': 'application/json' },
@@ -249,7 +251,7 @@ describe('Session composition restart boundary', () => {
       expect(options.runtimeSessionId).toBeUndefined()
       const storePath = join(dir, 'fresh.sqlite')
       const { SessionMessageWriter } = await import('../../src/session/message-store/sqlite-store')
-      new SessionMessageWriter('s1', storePath).close()
+      new SessionMessageWriter(335153, storePath).close()
       return {
         handle: { runtimeSessionId: 'fresh-runtime', close: runtimeClose },
         messageStorePath: storePath,
@@ -262,7 +264,7 @@ describe('Session composition restart boundary', () => {
       db,
       registry: new SessionRegistry({ idleTimeoutMs: 0 }),
       getComputerConfig: () => ({
-        computerId: 'c1',
+        computerId: 859458,
         serverUrl: 'https://server.example',
       }),
       materialize: vi.fn(),
@@ -272,8 +274,8 @@ describe('Session composition restart boundary', () => {
       prepareWorkdir: vi.fn(async () => dir),
     })
 
-    await built.manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
-    await built.manager.waitForBackground('s1')
+    await built.manager.ensure({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+    await built.manager.waitForBackground(335153)
     expect(createWorker).toHaveBeenCalledOnce()
     expect(requests).toEqual(
       expect.arrayContaining([
@@ -282,12 +284,12 @@ describe('Session composition restart boundary', () => {
         '/api/daemon/provider/materialize',
       ]),
     )
-    expect(checkpoints.getSessionCheckpoint(db, 's1')).toEqual({
-      sessionId: 's1',
+    expect(checkpoints.getSessionCheckpoint(db, 335153)).toEqual({
+      sessionId: 335153,
       runtimeSessionId: 'fresh-runtime',
       lastConsumedEventId: 0,
     })
-    expect(built.manager.status(['s1']).sessions[0]).toMatchObject({
+    expect(built.manager.status([335153]).sessions[0]).toMatchObject({
       runtimePresent: true,
       lastStatus: 'idle',
     })
@@ -306,18 +308,18 @@ describe('Session composition restart boundary', () => {
       '../../src/session-manager/session-composition'
     )
     const db = database.getDatabase()
-    checkpoints.getOrCreateSessionCheckpoint(db, 's1')
-    checkpoints.setRuntimeSessionId(db, 's1', 'runtime-1')
-    checkpoints.advanceConsumedEventId(db, 's1', 12)
+    checkpoints.getOrCreateSessionCheckpoint(db, 335153)
+    checkpoints.setRuntimeSessionId(db, 335153, 'runtime-1')
+    checkpoints.advanceConsumedEventId(db, 335153, 12)
     const sessionsDir = taskSessionsDir(1013)
     await mkdir(sessionsDir, { recursive: true })
-    await writeFile(join(sessionsDir, 's1.sqlite'), '')
+    await writeFile(join(sessionsDir, '335153.sqlite'), '')
     vi.stubGlobal('fetch', strictCompositionFetch(validContext(dir)))
     const createWorker = vi.fn(async (options: { runtimeSessionId?: string }) => {
       expect(options.runtimeSessionId).toBe('runtime-1')
       const storePath = join(dir, 'resumed.sqlite')
       const { SessionMessageWriter } = await import('../../src/session/message-store/sqlite-store')
-      new SessionMessageWriter('s1', storePath).close()
+      new SessionMessageWriter(335153, storePath).close()
       return {
         handle: { runtimeSessionId: 'runtime-1', close: vi.fn(async () => undefined) },
         messageStorePath: storePath,
@@ -336,11 +338,11 @@ describe('Session composition restart boundary', () => {
       createWorker: createWorker as never,
       prepareWorkdir: vi.fn(async () => dir),
     })
-    await built.manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
-    await built.manager.waitForBackground('s1')
+    await built.manager.ensure({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+    await built.manager.waitForBackground(335153)
     expect(createWorker).toHaveBeenCalledOnce()
-    expect(checkpoints.getSessionCheckpoint(db, 's1')).toEqual({
-      sessionId: 's1',
+    expect(checkpoints.getSessionCheckpoint(db, 335153)).toEqual({
+      sessionId: 335153,
       runtimeSessionId: 'runtime-1',
       lastConsumedEventId: 12,
     })
@@ -359,9 +361,9 @@ describe('Session composition restart boundary', () => {
       '../../src/session-manager/session-composition'
     )
     const db = database.getDatabase()
-    checkpoints.getOrCreateSessionCheckpoint(db, 's1')
-    checkpoints.setRuntimeSessionId(db, 's1', 'stale-runtime')
-    checkpoints.advanceConsumedEventId(db, 's1', 12)
+    checkpoints.getOrCreateSessionCheckpoint(db, 335153)
+    checkpoints.setRuntimeSessionId(db, 335153, 'stale-runtime')
+    checkpoints.advanceConsumedEventId(db, 335153, 12)
     db.run(
       `CREATE TRIGGER reject_fresh_reset BEFORE UPDATE OF runtimeSessionId ON sessionCheckpoints WHEN NEW.runtimeSessionId IS NULL BEGIN SELECT RAISE(ABORT, 'RESET_CANARY'); END`,
     )
@@ -380,8 +382,8 @@ describe('Session composition restart boundary', () => {
       createWorker,
       prepareWorkdir: vi.fn(async () => dir),
     })
-    await built.manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
-    await built.manager.waitForBackground('s1')
+    await built.manager.ensure({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+    await built.manager.waitForBackground(335153)
     expect(
       fetch.mock.calls.filter(([input]) =>
         /execution-context|get|credential\/materialize|provider\/materialize/.test(String(input)),
@@ -390,12 +392,12 @@ describe('Session composition restart boundary', () => {
     expect(materialize).not.toHaveBeenCalled()
     expect(createWorker).not.toHaveBeenCalled()
     expect(rollback).not.toHaveBeenCalled()
-    expect(checkpoints.getSessionCheckpoint(db, 's1')).toEqual({
-      sessionId: 's1',
+    expect(checkpoints.getSessionCheckpoint(db, 335153)).toEqual({
+      sessionId: 335153,
       runtimeSessionId: 'stale-runtime',
       lastConsumedEventId: 12,
     })
-    expect(built.manager.status(['s1']).sessions[0]).toMatchObject({
+    expect(built.manager.status([335153]).sessions[0]).toMatchObject({
       runtimePresent: false,
       lastStatus: 'failed',
       endedReason: 'prepare_failed',
@@ -419,9 +421,9 @@ describe('Session composition accepted checkpoint boundary', () => {
       let body: unknown
       if (path.endsWith('executionContext/get')) body = context
       else if (path.endsWith('credential/materialize'))
-        body = { credentialId: 'cred1', envText: 'TOKEN=value', files: [] }
+        body = { credentialId: 138918, envText: 'TOKEN=value', files: [] }
       else if (path.endsWith('provider/materialize'))
-        body = { providerId: 'p1', env: { MODEL_TOKEN: 'value' } }
+        body = { providerId: 462068, env: { MODEL_TOKEN: 'value' } }
       else if (path.endsWith('taskEventsCatchUp')) {
         const request = JSON.parse(String(init?.body)) as { afterEventId: number }
         requestedAfter.push(request.afterEventId)
@@ -437,11 +439,11 @@ describe('Session composition accepted checkpoint boundary', () => {
         })
         body =
           request.afterEventId === 0
-            ? { agentIds: ['a1'], items: [event(1)], readThroughEventId: 1, hasMore: false }
+            ? { agentIds: [603396], items: [event(1)], readThroughEventId: 1, hasMore: false }
             : request.afterEventId === 1
-              ? { agentIds: ['a1'], items: [event(2)], readThroughEventId: 2, hasMore: false }
+              ? { agentIds: [603396], items: [event(2)], readThroughEventId: 2, hasMore: false }
               : {
-                  agentIds: ['a1'],
+                  agentIds: [603396],
                   items: [],
                   readThroughEventId: request.afterEventId,
                   hasMore: false,
@@ -482,7 +484,7 @@ describe('Session composition accepted checkpoint boundary', () => {
     const createWorker = vi.fn(async () => {
       const storePath = join(dir, 'accepted-store.sqlite')
       const { SessionMessageWriter } = await import('../../src/session/message-store/sqlite-store')
-      new SessionMessageWriter('s1', storePath).close()
+      new SessionMessageWriter(335153, storePath).close()
       return {
         handle: {
           runtimeSessionId: 'runtime-accepted',
@@ -511,16 +513,16 @@ describe('Session composition accepted checkpoint boundary', () => {
       prepareWorkdir: vi.fn(async () => dir),
     })
 
-    await built.manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
-    await built.manager.waitForBackground('s1')
-    await waitFor(() => checkpoints.getSessionCheckpoint(db, 's1')?.lastConsumedEventId === 2)
+    await built.manager.ensure({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+    await built.manager.waitForBackground(335153)
+    await waitFor(() => checkpoints.getSessionCheckpoint(db, 335153)?.lastConsumedEventId === 2)
 
     expect(prompts).toHaveLength(2)
     expect(prompts[0]).toContain('event-1')
     expect(prompts[1]).toContain('event-2')
     expect(requestedAfter).toEqual(expect.arrayContaining([0, 1, 2]))
-    expect(checkpoints.getSessionCheckpoint(db, 's1')?.lastConsumedEventId).toBe(2)
-    expect(built.manager.status(['s1']).sessions[0]).toMatchObject({
+    expect(checkpoints.getSessionCheckpoint(db, 335153)?.lastConsumedEventId).toBe(2)
+    expect(built.manager.status([335153]).sessions[0]).toMatchObject({
       runtimePresent: true,
       lastStatus: 'turn_running',
     })
@@ -539,7 +541,7 @@ describe('Session composition accepted checkpoint boundary', () => {
       '../../src/session-manager/session-composition'
     )
     const db = database.getDatabase()
-    checkpoints.getOrCreateSessionCheckpoint(db, 's1')
+    checkpoints.getOrCreateSessionCheckpoint(db, 335153)
     db.$client.exec(
       `CREATE TRIGGER reject_event_checkpoint BEFORE UPDATE OF lastConsumedEventId ON sessionCheckpoints WHEN NEW.lastConsumedEventId > OLD.lastConsumedEventId BEGIN SELECT RAISE(ABORT, 'CHECKPOINT_CANARY'); END`,
     )
@@ -550,7 +552,7 @@ describe('Session composition accepted checkpoint boundary', () => {
     const createWorker = vi.fn(async () => {
       const storePath = join(dir, 'failed-store.sqlite')
       const { SessionMessageWriter } = await import('../../src/session/message-store/sqlite-store')
-      new SessionMessageWriter('s1', storePath).close()
+      new SessionMessageWriter(335153, storePath).close()
       return {
         handle: {
           runtimeSessionId: 'runtime-failed',
@@ -580,17 +582,17 @@ describe('Session composition accepted checkpoint boundary', () => {
       prepareWorkdir: vi.fn(async () => dir),
     })
 
-    await built.manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
-    await built.manager.waitForBackground('s1')
-    await waitFor(() => built.manager.status(['s1']).sessions[0]?.lastStatus === 'failed')
+    await built.manager.ensure({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+    await built.manager.waitForBackground(335153)
+    await waitFor(() => built.manager.status([335153]).sessions[0]?.lastStatus === 'failed')
 
     expect(prompts).toHaveLength(1)
     expect(prompts[0]).toContain('event-1')
     expect(prompts[0]).not.toContain('event-2')
-    expect(checkpoints.getSessionCheckpoint(db, 's1')?.lastConsumedEventId).toBe(0)
+    expect(checkpoints.getSessionCheckpoint(db, 335153)?.lastConsumedEventId).toBe(0)
     expect(runtimeClose).toHaveBeenCalled()
-    expect(registry.get('s1')).toBeUndefined()
-    expect(built.manager.status(['s1']).sessions[0]).toMatchObject({
+    expect(registry.get(335153)).toBeUndefined()
+    expect(built.manager.status([335153]).sessions[0]).toMatchObject({
       runtimePresent: false,
       lastStatus: 'failed',
       endedReason: 'runtime_failed',
@@ -599,7 +601,7 @@ describe('Session composition accepted checkpoint boundary', () => {
     expect(requestedAfter).not.toContain(2)
     const fetchCountAfterFailure = requestedAfter.length
     const materializeCountAfterFailure = materialize.mock.calls.length
-    expect(() => built.manager.eventsAvailable('s1')).toThrow('not available')
+    expect(() => built.manager.eventsAvailable(335153)).toThrow('not available')
     await new Promise((resolve) => setTimeout(resolve, 300))
     expect(requestedAfter).toHaveLength(fetchCountAfterFailure)
     expect(materialize).toHaveBeenCalledTimes(materializeCountAfterFailure)
@@ -619,14 +621,14 @@ describe('Session composition accepted checkpoint boundary', () => {
       createWorker: createWorker as never,
       prepareWorkdir: vi.fn(async () => dir),
     })
-    await restarted.manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
-    await restarted.manager.waitForBackground('s1')
-    await waitFor(() => checkpoints.getSessionCheckpoint(db, 's1')?.lastConsumedEventId === 2)
+    await restarted.manager.ensure({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+    await restarted.manager.waitForBackground(335153)
+    await waitFor(() => checkpoints.getSessionCheckpoint(db, 335153)?.lastConsumedEventId === 2)
 
     expect(requestedAfter.slice(fetchCountAfterFailure)).toEqual(expect.arrayContaining([0, 1, 2]))
     expect(prompts.filter((prompt) => prompt.includes('event-1'))).toHaveLength(2)
     expect(prompts.filter((prompt) => prompt.includes('event-2'))).toHaveLength(1)
-    expect(checkpoints.getSessionCheckpoint(db, 's1')?.lastConsumedEventId).toBe(2)
+    expect(checkpoints.getSessionCheckpoint(db, 335153)?.lastConsumedEventId).toBe(2)
     database.closeDatabase()
   })
 
@@ -651,7 +653,7 @@ describe('Session composition accepted checkpoint boundary', () => {
       const droppedWorker = workerCount === 1
       const storePath = join(dir, `dropped-store-${workerCount}.sqlite`)
       const { SessionMessageWriter } = await import('../../src/session/message-store/sqlite-store')
-      new SessionMessageWriter('s1', storePath).close()
+      new SessionMessageWriter(335153, storePath).close()
       return {
         handle: {
           runtimeSessionId: `runtime-dropped-${workerCount}`,
@@ -681,16 +683,16 @@ describe('Session composition accepted checkpoint boundary', () => {
       prepareWorkdir: vi.fn(async () => dir),
     })
 
-    await first.manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
-    await first.manager.waitForBackground('s1')
-    await waitFor(() => first.manager.status(['s1']).sessions[0]?.lastStatus === 'failed')
+    await first.manager.ensure({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+    await first.manager.waitForBackground(335153)
+    await waitFor(() => first.manager.status([335153]).sessions[0]?.lastStatus === 'failed')
 
-    expect(checkpoints.getSessionCheckpoint(db, 's1')?.lastConsumedEventId).toBe(0)
+    expect(checkpoints.getSessionCheckpoint(db, 335153)?.lastConsumedEventId).toBe(0)
     expect(prompts).toHaveLength(1)
     expect(prompts[0]).toContain('event-1')
     expect(prompts[0]).not.toContain('event-2')
     const fetchCountAfterDrop = requestedAfter.length
-    expect(() => first.manager.eventsAvailable('s1')).toThrow('not available')
+    expect(() => first.manager.eventsAvailable(335153)).toThrow('not available')
     await new Promise((resolve) => setTimeout(resolve, 300))
     expect(requestedAfter).toHaveLength(fetchCountAfterDrop)
 
@@ -704,9 +706,9 @@ describe('Session composition accepted checkpoint boundary', () => {
       createWorker: createWorker as never,
       prepareWorkdir: vi.fn(async () => dir),
     })
-    await restarted.manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
-    await restarted.manager.waitForBackground('s1')
-    await waitFor(() => checkpoints.getSessionCheckpoint(db, 's1')?.lastConsumedEventId === 2)
+    await restarted.manager.ensure({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+    await restarted.manager.waitForBackground(335153)
+    await waitFor(() => checkpoints.getSessionCheckpoint(db, 335153)?.lastConsumedEventId === 2)
 
     expect(requestedAfter.slice(fetchCountAfterDrop)).toEqual(expect.arrayContaining([0, 1, 2]))
     expect(prompts.filter((prompt) => prompt.includes('event-1'))).toHaveLength(2)

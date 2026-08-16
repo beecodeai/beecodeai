@@ -1,34 +1,34 @@
 export type TaskRole = 'executor' | 'reviewer'
 
 export type RequestedTaskAgentChange =
-  | { action: 'assign_agent'; agentId: string }
-  | { action: 'pause_agent'; agentId: string }
-  | { action: 'resume_agent'; agentId: string }
-  | { action: 'remove_agent'; agentId: string }
-  | { action: 'assign_role'; role: TaskRole; toAgentId: string }
+  | { action: 'assign_agent'; agentId: number }
+  | { action: 'pause_agent'; agentId: number }
+  | { action: 'resume_agent'; agentId: number }
+  | { action: 'remove_agent'; agentId: number }
+  | { action: 'assign_role'; role: TaskRole; toAgentId: number }
 
 type RequestedMembershipChange = Exclude<
   RequestedTaskAgentChange,
-  { action: 'assign_role'; role: TaskRole; toAgentId: string }
+  { action: 'assign_role'; role: TaskRole; toAgentId: number }
 >
 
 export type AppliedTaskAgentChange =
-  | { action: 'assign_agent'; agentId: string }
-  | { action: 'pause_agent'; agentId: string; fromStatus: 'active'; toStatus: 'paused' }
-  | { action: 'resume_agent'; agentId: string; fromStatus: 'paused'; toStatus: 'active' }
-  | { action: 'remove_agent'; agentId: string; fromStatus: 'active' | 'paused' }
+  | { action: 'assign_agent'; agentId: number }
+  | { action: 'pause_agent'; agentId: number; fromStatus: 'active'; toStatus: 'paused' }
+  | { action: 'resume_agent'; agentId: number; fromStatus: 'paused'; toStatus: 'active' }
+  | { action: 'remove_agent'; agentId: number; fromStatus: 'active' | 'paused' }
   | {
       action: 'assign_role'
       role: TaskRole
-      fromAgentId: string | null
-      toAgentId: string | null
+      fromAgentId: number | null
+      toAgentId: number | null
     }
 
 export interface TaskAgentSnapshot {
-  agentIds: string[]
-  pausedAgentIds: string[]
-  executorAgentId: string | null
-  reviewerAgentId: string | null
+  agentIds: number[]
+  pausedAgentIds: number[]
+  executorAgentId: number | null
+  reviewerAgentId: number | null
 }
 
 export interface PlannedAgentUpdate {
@@ -46,7 +46,7 @@ export function applyAgentChanges(
   let executorAgentId = task.executorAgentId
   let reviewerAgentId = task.reviewerAgentId
 
-  const remove = (ids: string[], agentId: string) => {
+  const remove = (ids: number[], agentId: number) => {
     const index = ids.indexOf(agentId)
     if (index !== -1) ids.splice(index, 1)
   }
@@ -102,7 +102,7 @@ export function planAgentChanges(
     domainError('InvalidRoleAssignment', 'active 与 paused 成员不能重叠')
   }
 
-  const membershipChanges = new Map<string, RequestedMembershipChange>()
+  const membershipChanges = new Map<number, RequestedMembershipChange>()
   const roleChanges = new Map<
     TaskRole,
     Extract<RequestedTaskAgentChange, { action: 'assign_role' }>
@@ -175,8 +175,8 @@ export function planAgentChanges(
   const finalMembers = new Set([...active, ...paused])
   const originalExecutor = task.executorAgentId
   const originalReviewer = task.reviewerAgentId
-  let executor: string | null = originalExecutor
-  let reviewer: string | null = originalReviewer
+  let executor: number | null = originalExecutor
+  let reviewer: number | null = originalReviewer
   const initialMemberCount = originalMembers.size
   const assignedFromEmpty = effectiveMembership.filter(
     (change): change is Extract<RequestedMembershipChange, { action: 'assign_agent' }> =>
@@ -220,7 +220,7 @@ export function planAgentChanges(
     }
   }
 
-  const roleTargets: Record<TaskRole, string | null> = { executor, reviewer }
+  const roleTargets: Record<TaskRole, number | null> = { executor, reviewer }
   const roleChangesApplied: AppliedTaskAgentChange[] = (['executor', 'reviewer'] as const)
     .filter(
       (role) => (role === 'executor' ? originalExecutor : originalReviewer) !== roleTargets[role],

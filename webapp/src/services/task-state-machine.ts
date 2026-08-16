@@ -58,7 +58,7 @@ export function buildTaskFromEvents(events: TaskEvent[]): TaskConfig {
 export function createInitialTaskConfig(): TaskConfig {
   return {
     id: 0,
-    repoId: '',
+    repoId: 0,
     title: '',
     description: '',
     status: 'open',

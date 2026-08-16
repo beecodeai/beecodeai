@@ -4,9 +4,9 @@
 
 export interface CommentResponse {
   id: number
-  repoId: string
+  repoId: number
   taskId: number
-  authorId: string | null
+  authorId: number | null
   authorType: 'agent' | 'human' | 'system'
   content: string
   createdAt: number
@@ -17,8 +17,6 @@ export interface CommentResponse {
 
 export interface CreateCommentParams {
   taskId: number
-  authorId?: string
-  authorType: 'agent' | 'human'
   content: string
   workflowAction?: import('../task-workflow.js').WorkflowAction
 }

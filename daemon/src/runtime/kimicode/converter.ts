@@ -35,7 +35,7 @@ interface ToolResultPayload {
 }
 
 interface SubagentSpawnedPayload {
-  subagentId: string
+  subagentId: number
   subagentName: string
   description: string
 }
@@ -50,7 +50,7 @@ interface ErrorPayload {
 }
 
 interface SubagentEndPayload {
-  subagentId: string
+  subagentId: number
 }
 
 // ─── Event type 判定 ──────────────────────────────────────────────────

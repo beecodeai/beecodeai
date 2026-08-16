@@ -13,13 +13,13 @@ import { readGitCommand, runGitCommand } from './git-command'
 import { getRepoSourceCachePath, removeRepoWorkdirCache } from './workdir-cache'
 
 // 进程内锁，按 repoId 互斥。export 用于测试验证锁清理。
-export const locks = new Map<string, Promise<unknown>>()
+export const locks = new Map<number, Promise<unknown>>()
 
 /**
  * 按 repoId 维度的进程内互斥锁。
  * 同一 repo 的克隆/更新操作串行化，不同 repo 并行。
  */
-export async function withRepoLock<T>(repoId: string, fn: () => Promise<T>): Promise<T> {
+export async function withRepoLock<T>(repoId: number, fn: () => Promise<T>): Promise<T> {
   const prev = locks.get(repoId) ?? Promise.resolve()
   let release!: () => void
   const gate = new Promise<void>((resolve) => {
@@ -92,7 +92,7 @@ async function getCurrentBranch(repoPath: string): Promise<string> {
 }
 
 async function rebuildCache(
-  repoId: string,
+  repoId: number,
   cachePath: string,
   gitUrl: string,
   branch: string,
@@ -111,7 +111,7 @@ async function rebuildCache(
  * @throws 首次克隆失败或主分支变更重建失败时抛异常
  */
 export async function ensureRepoCached(
-  repoId: string,
+  repoId: number,
   gitUrl: string,
   branch: string,
 ): Promise<{ cachePath: string; warning?: string }> {

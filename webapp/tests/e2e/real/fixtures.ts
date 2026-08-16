@@ -27,10 +27,10 @@ export async function rpc<T>(request: APIRequestContext, method: string, body = 
 
 export async function anchorComputer(request: APIRequestContext) {
   const result = await rpc<{
-    items: Array<{ id: string; displayName: string; deletedAt: number | null }>
+    items: Array<{ id: number; name: string; deletedAt: number | null }>
   }>(request, 'computer/list')
   const anchor = result.items.find(
-    (computer) => computer.displayName === `${runPrefix}-computer` && computer.deletedAt === null,
+    (computer) => computer.name === `${runPrefix}-computer` && computer.deletedAt === null,
   )
   expect(anchor, 'setup spec did not create the anchor Computer').toBeTruthy()
   return anchor!

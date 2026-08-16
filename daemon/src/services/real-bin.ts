@@ -208,8 +208,8 @@ export interface SessionCliContext {
   executable: string
   serverUrl: string
   daemonUrl: string
-  sessionId: string
-  agentId: string
+  sessionId: number
+  agentId: number
   taskId: number
 }
 

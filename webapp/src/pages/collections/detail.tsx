@@ -27,7 +27,7 @@ export function CollectionDetail() {
   const isDefault = collection ? isDefaultCollection(collection.id) : false
 
   const [name, setName] = useState(() => collection?.name ?? '')
-  const [selectedRepoIds, setSelectedRepoIds] = useState<string[]>(() => collection?.repoIds ?? [])
+  const [selectedRepoIds, setSelectedRepoIds] = useState<number[]>(() => collection?.repoIds ?? [])
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
@@ -58,7 +58,7 @@ export function CollectionDetail() {
     )
   }
 
-  function toggleRepo(repoId: string) {
+  function toggleRepo(repoId: number) {
     if (isDefault) return
     setSelectedRepoIds((prev) =>
       prev.includes(repoId) ? prev.filter((id) => id !== repoId) : [...prev, repoId],
@@ -151,7 +151,9 @@ export function CollectionDetail() {
                     className="pointer-events-none"
                   />
                   <div className="flex-1 min-w-0">
-                    <div className="text-[17px] text-foreground truncate">{repo.id}</div>
+                    <div className="text-[17px] text-foreground truncate">
+                      {repo.name} · #{repo.id}
+                    </div>
                     {repo.description && (
                       <div className="text-xs text-muted-foreground mt-0.5 truncate">
                         {repo.description}

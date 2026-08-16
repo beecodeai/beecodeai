@@ -111,13 +111,13 @@ export function canSubmitSessionEndMutation(desiredState: SessionDesiredState): 
 
 export function getLatestSessionProjection<
   T extends {
-    id: string
-    agentId: string
+    id: number
+    agentId: number
     createdAt: number
     desiredState: SessionDesiredState
     lastStatus: SessionLastStatus
   },
->(sessions: T[], agentId: string): T | null {
+>(sessions: T[], agentId: number): T | null {
   return (
     sessions
       .filter((session) => session.agentId === agentId)

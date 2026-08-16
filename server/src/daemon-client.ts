@@ -16,7 +16,11 @@ export class DaemonClientError extends Error {
   }
 }
 const healthResponse = z
-  .object({ ok: z.literal(true), computerId: z.string(), buildId: BuildIdSchema.optional() })
+  .object({
+    ok: z.literal(true),
+    computerId: z.number().int().positive().safe(),
+    buildId: BuildIdSchema.optional(),
+  })
   .strict()
 const ensureResponse = z.discriminatedUnion('status', [
   z.object({ status: z.literal('accepted'), lastStatus: z.literal('preparing') }).strict(),
@@ -37,24 +41,24 @@ export class DaemonClient {
     this.timeoutMs = options.timeoutMs ?? 5000
     this.fetcher = options.fetch ?? fetch
   }
-  health(e: string, c: string, r: string, signal?: AbortSignal) {
+  health(e: string, c: number, r: string, signal?: AbortSignal) {
     return this.call(e, 'computer/health', { computerId: c }, healthResponse, r, signal)
   }
   ensure(
     e: string,
-    b: { sessionId: string; taskId: number; agentId: string },
+    b: { sessionId: number; taskId: number; agentId: number },
     r: string,
     signal?: AbortSignal,
   ) {
     return this.call(e, 'session/ensure', b, ensureResponse, r, signal)
   }
-  stop(e: string, b: { sessionId: string; reason: string }, r: string, signal?: AbortSignal) {
+  stop(e: string, b: { sessionId: number; reason: string }, r: string, signal?: AbortSignal) {
     return this.call(e, 'session/stop', b, stopResponse, r, signal)
   }
-  eventsAvailable(e: string, s: string, r: string, signal?: AbortSignal) {
+  eventsAvailable(e: string, s: number, r: string, signal?: AbortSignal) {
     return this.call(e, 'session/eventsAvailable', { sessionId: s }, acceptedResponse, r, signal)
   }
-  messages(e: string, s: string, afterSeq: number, r: string, signal?: AbortSignal) {
+  messages(e: string, s: number, afterSeq: number, r: string, signal?: AbortSignal) {
     return this.call(
       e,
       'session/messages',
@@ -68,10 +72,10 @@ export class DaemonClient {
       signal,
     )
   }
-  close(e: string, s: string, r: string, signal?: AbortSignal) {
+  close(e: string, s: number, r: string, signal?: AbortSignal) {
     return this.call(e, 'session/close', { sessionId: s }, objectResponse, r, signal)
   }
-  status(e: string, sessionIds: string[] | undefined, r: string, signal?: AbortSignal) {
+  status(e: string, sessionIds: number[] | undefined, r: string, signal?: AbortSignal) {
     return this.call(
       e,
       'session/status',
@@ -81,7 +85,7 @@ export class DaemonClient {
       signal,
     )
   }
-  abandon(e: string, s: string, r: string, signal?: AbortSignal) {
+  abandon(e: string, s: number, r: string, signal?: AbortSignal) {
     return this.call(e, 'session/abandon', { sessionId: s }, objectResponse, r, signal)
   }
   transient<T>(

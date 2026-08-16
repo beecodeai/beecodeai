@@ -44,19 +44,19 @@ export interface TaskState {
 
 export interface TaskActions {
   fetchTasks: (
-    params?: { repoId?: string; status?: 'open' | 'closed' },
+    params?: { repoId?: number; status?: 'open' | 'closed' },
     options?: { throwOnError?: boolean },
   ) => Promise<void>
   loadTask: (taskId: number, options?: { throwOnError?: boolean }) => Promise<void>
   applyEvent: (event: TaskEvent) => void
   addTask: (data: {
-    repoId: string
+    repoId: number
     title: string
     description?: string
     isRecurring?: boolean
     recurrenceRule?: string | null
     dtstart?: number | null
-    recurringAgentIds?: string[]
+    recurringAgentIds?: number[]
   }) => Promise<TaskConfig>
   /** 处理 task.created 全局通知：用 Server TaskResponse 转换后追加到 tasks */
   addTaskFromApi: (task: TaskResponse) => void
@@ -90,22 +90,22 @@ export interface TaskActions {
       isRecurring?: boolean
       recurrenceRule?: string | null
       dtstart?: number | null
-      recurringAgentIds?: string[]
+      recurringAgentIds?: number[]
     },
   ) => Promise<void>
   updateAutoFollowUp: (id: number, enabled: boolean) => Promise<void>
   triggerTask: (taskId: number) => Promise<TaskConfig>
   changeRepo: (
     id: number,
-    targetRepoId: string,
+    targetRepoId: number,
     confirmReset?: boolean,
   ) => Promise<{ task: TaskConfig; resetRequired: boolean }>
   closeTask: (id: number, permanent?: boolean) => Promise<void>
   reopenTask: (id: number) => Promise<void>
-  updateAgents: (id: number, add?: string[], pause?: string[], remove?: string[]) => Promise<void>
-  assignTaskRole: (id: number, role: TaskRole, agentId: string) => Promise<void>
-  pauseTaskAgent: (id: number, agentId: string) => Promise<void>
-  resumeTaskAgent: (id: number, agentId: string) => Promise<void>
+  updateAgents: (id: number, add?: number[], pause?: number[], remove?: number[]) => Promise<void>
+  assignTaskRole: (id: number, role: TaskRole, agentId: number) => Promise<void>
+  pauseTaskAgent: (id: number, agentId: number) => Promise<void>
+  resumeTaskAgent: (id: number, agentId: number) => Promise<void>
   markAsRead: (taskId: number) => void
   isUnread: (taskId: number) => boolean
   getGroupedTasks: (

@@ -137,7 +137,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     const { mock } = makeMockClient()
     let stderrHandler: ((line: string) => void) | undefined
     const session = new CodexRuntimeSession({
-      sessionId: 'test-stderr',
+      sessionId: 259061,
       client: mock as never,
       threadId: 'thread-1',
       pendingStderr: ['startup diagnostic'],
@@ -172,7 +172,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },
     })
     const session = new CodexRuntimeSession({
-      sessionId: 'test-effort',
+      sessionId: 570585,
       client: mock as never,
       threadId: 'thread-1',
       effort: 'medium',
@@ -190,7 +190,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },
     })
     const session = new CodexRuntimeSession({
-      sessionId: 'test-no-effort',
+      sessionId: 864972,
       client: mock as never,
       threadId: 'thread-1',
     })
@@ -208,7 +208,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     })
 
     const session = new CodexRuntimeSession({
-      sessionId: 'test-raw-notification',
+      sessionId: 841941,
       client: mock as never,
       threadId: 'thread-1',
     })
@@ -247,7 +247,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
   it('persists a late completed notification as raw output', async () => {
     const { notificationListeners, mock } = makeMockClient()
     const session = new CodexRuntimeSession({
-      sessionId: 'test-late-completed',
+      sessionId: 849114,
       client: mock as never,
       threadId: 'thread-1',
     })
@@ -282,7 +282,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
   it('projects a continuation turn command even when it was not launched locally', async () => {
     const { notificationListeners, mock } = makeMockClient()
     const session = new CodexRuntimeSession({
-      sessionId: 'test-continuation-command',
+      sessionId: 601716,
       client: mock as never,
       threadId: 'thread-1',
     })
@@ -344,7 +344,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       turn: { id: 'controlled-turn', status: 'inProgress' as const, items: [] },
     })
     const session = new CodexRuntimeSession({
-      sessionId: 'test-continuation-completion',
+      sessionId: 379956,
       client: mock as never,
       threadId: 'thread-1',
     })
@@ -382,7 +382,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },
     })
     const session = new CodexRuntimeSession({
-      sessionId: 'test-raw-completed-item',
+      sessionId: 270986,
       client: mock as never,
       threadId: 'thread-1',
     })
@@ -427,7 +427,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     )
 
     const session = new CodexRuntimeSession({
-      sessionId: 'test-pre',
+      sessionId: 726162,
       client: mock as never,
       threadId: 'thread-1',
     })
@@ -477,7 +477,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     turnSteer.mockResolvedValueOnce({ turnId: 'turn-notification' })
 
     const session = new CodexRuntimeSession({
-      sessionId: 'test-buffered-turn-id',
+      sessionId: 391114,
       client: mock as never,
       threadId: 'thread-1',
     })
@@ -509,7 +509,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     turnSteer.mockResolvedValueOnce({ turnId: 'turn-1' })
 
     const session = new CodexRuntimeSession({
-      sessionId: 'test-started-ready',
+      sessionId: 13073,
       client: mock as never,
       threadId: 'thread-1',
     })
@@ -544,7 +544,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
         turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },
       })
       const session = new CodexRuntimeSession({
-        sessionId: 'test-started-timeout',
+        sessionId: 745350,
         client: mock as never,
         threadId: 'thread-1',
       })
@@ -586,7 +586,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },
     })
     const session = new CodexRuntimeSession({
-      sessionId: 'test-started-close',
+      sessionId: 587932,
       client: mock as never,
       threadId: 'thread-1',
     })
@@ -617,7 +617,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
         }),
       )
       const session = new CodexRuntimeSession({
-        sessionId: 'test-started-close-before-response',
+        sessionId: 276043,
         client: mock as never,
         threadId: 'thread-1',
       })
@@ -649,7 +649,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     turnSteer.mockResolvedValueOnce({ turnId: 'turn-1' })
 
     const session = new CodexRuntimeSession({
-      sessionId: 'test-steer',
+      sessionId: 504050,
       client: mock as never,
       threadId: 'thread-1',
     })
@@ -684,7 +684,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       .mockResolvedValueOnce({ turnId: 'turn-active' })
 
     const session = new CodexRuntimeSession({
-      sessionId: 'test-steer-resync',
+      sessionId: 734491,
       client: mock as never,
       threadId: 'thread-1',
     })
@@ -721,7 +721,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       .mockResolvedValueOnce({ turnId: 'turn-active' })
 
     const session = new CodexRuntimeSession({
-      sessionId: 'test-in-flight-steer-resync',
+      sessionId: 50272,
       client: mock as never,
       threadId: 'thread-1',
     })
@@ -755,7 +755,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     })
 
     const session = new CodexRuntimeSession({
-      sessionId: 'test-stale',
+      sessionId: 876580,
       client: mock as never,
       threadId: 'thread-1',
     })
@@ -793,7 +793,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     turnSteer.mockRejectedValueOnce(new Error('RPC timeout'))
 
     const session = new CodexRuntimeSession({
-      sessionId: 'test-rpc-err',
+      sessionId: 314314,
       client: mock as never,
       threadId: 'thread-1',
     })
@@ -822,7 +822,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     turnInterrupt.mockResolvedValueOnce(undefined)
 
     const session = new CodexRuntimeSession({
-      sessionId: 'test-int',
+      sessionId: 213346,
       client: mock as never,
       threadId: 'thread-1',
     })
@@ -861,7 +861,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     })
 
     const session = new CodexRuntimeSession({
-      sessionId: 'test-close',
+      sessionId: 167302,
       client: mock as never,
       threadId: 'thread-1',
     })
@@ -894,7 +894,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       })
     })
     const session = new CodexRuntimeSession({
-      sessionId: 'test-close-drain',
+      sessionId: 340655,
       client: mock as never,
       threadId: 'thread-1',
     })
@@ -930,7 +930,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     })
 
     const session = new CodexRuntimeSession({
-      sessionId: 'test-failed-recover',
+      sessionId: 468382,
       client: mock as never,
       threadId: 'thread-1',
     })
@@ -966,7 +966,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
         turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },
       })
       const session = new CodexRuntimeSession({
-        sessionId: 'test-command-continuation',
+        sessionId: 218957,
         client: mock as never,
         threadId: 'thread-1',
       })
@@ -1009,7 +1009,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
           turn: { id: 'turn-2', status: 'inProgress' as const, items: [] },
         })
       const session = new CodexRuntimeSession({
-        sessionId: 'test-command-continuation-twice',
+        sessionId: 735945,
         client: mock as never,
         threadId: 'thread-1',
       })
@@ -1068,7 +1068,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
           turn: { id: 'turn-2', status: 'inProgress' as const, items: [] },
         })
       const session = new CodexRuntimeSession({
-        sessionId: 'test-command-continuation-once',
+        sessionId: 167469,
         client: mock as never,
         threadId: 'thread-1',
       })
@@ -1112,7 +1112,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
         turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },
       })
       const session = new CodexRuntimeSession({
-        sessionId: 'test-command-finished',
+        sessionId: 648134,
         client: mock as never,
         threadId: 'thread-1',
       })
@@ -1161,7 +1161,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
         turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },
       })
       const session = new CodexRuntimeSession({
-        sessionId: 'test-command-approval',
+        sessionId: 354131,
         client: mock as never,
         threadId: 'thread-1',
       })
@@ -1197,7 +1197,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
         turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },
       })
       const session = new CodexRuntimeSession({
-        sessionId: 'test-command-batch',
+        sessionId: 713578,
         client: mock as never,
         threadId: 'thread-1',
       })
@@ -1235,7 +1235,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
         turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },
       })
       const session = new CodexRuntimeSession({
-        sessionId: 'test-command-interrupted',
+        sessionId: 854129,
         client: mock as never,
         threadId: 'thread-1',
       })
@@ -1278,7 +1278,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     )
 
     const session = new CodexRuntimeSession({
-      sessionId: 'test-pre-start-continuation',
+      sessionId: 7264,
       client: mock as never,
       threadId: 'thread-1',
     })
@@ -1343,7 +1343,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     )
 
     const session = new CodexRuntimeSession({
-      sessionId: 'test-fast',
+      sessionId: 491589,
       client: mock as never,
       threadId: 'thread-1',
     })
@@ -1379,7 +1379,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
   it('uses the latest request context instead of cumulative thread token usage', async () => {
     const { notificationListeners, mock } = makeMockClient()
     const session = new CodexRuntimeSession({
-      sessionId: 'test-context-usage',
+      sessionId: 504097,
       client: mock as never,
       threadId: 'thread-1',
       model: 'gpt-5-codex',
@@ -1424,7 +1424,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
   it('does not present cumulative usage when the app-server omits latest request usage', async () => {
     const { notificationListeners, mock } = makeMockClient()
     const session = new CodexRuntimeSession({
-      sessionId: 'test-context-usage-without-last',
+      sessionId: 837674,
       client: mock as never,
       threadId: 'thread-1',
     })
@@ -1447,7 +1447,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
   it('keeps the resumed thread latest context usage from the pre-session notification buffer', async () => {
     const { mock } = makeMockClient()
     const session = new CodexRuntimeSession({
-      sessionId: 'test-resumed-context-usage',
+      sessionId: 439579,
       client: mock as never,
       threadId: 'thread-1',
       pendingNotifications: [
@@ -1475,7 +1475,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
   it('does not accept context usage from another thread', async () => {
     const { notificationListeners, mock } = makeMockClient()
     const session = new CodexRuntimeSession({
-      sessionId: 'test-other-thread-context-usage',
+      sessionId: 657406,
       client: mock as never,
       threadId: 'thread-1',
     })

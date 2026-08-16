@@ -146,13 +146,35 @@ describe('canonical database', () => {
       'desiredEndedAt',
     ])
     expect(schema.columns.tasks).not.toContain('num')
-    expect(schema.ddl.join('\n')).toMatch(
-      /CREATE TABLE tasks \(\s*id INTEGER PRIMARY KEY AUTOINCREMENT/,
-    )
+    expect(schema.columns.computers).toContain('name')
+    expect(schema.columns.agents).toContain('name')
+    expect(schema.columns.modelProviders).toContain('name')
+    expect(schema.columns.repos).toContain('name')
     expect(schema.ddl.join('\n')).not.toContain('idx_tasks_repo_num')
+    for (const table of [
+      'computers',
+      'modelProviders',
+      'credentials',
+      'agents',
+      'repos',
+      'sessions',
+    ])
+      expect(schema.ddl.join('\n')).toContain(
+        `CREATE TABLE ${table} (\n id INTEGER PRIMARY KEY AUTOINCREMENT`,
+      )
     for (const [table, column] of [
+      ['credentialFiles', 'credentialId'],
+      ['agents', 'computerId'],
+      ['agents', 'providerId'],
+      ['agentMemories', 'agentId'],
+      ['repos', 'computerId'],
+      ['tasks', 'repoId'],
       ['taskEvents', 'taskId'],
+      ['taskEvents', 'authorId'],
+      ['sessions', 'id'],
       ['sessions', 'taskId'],
+      ['sessions', 'agentId'],
+      ['sessions', 'computerId'],
       ['attachments', 'taskId'],
       ['agentMemories', 'createdTaskId'],
       ['agentMemories', 'lastUsedTaskId'],
@@ -193,44 +215,60 @@ describe('canonical database', () => {
     cleanup.push(() => database.close())
     const db = database.sqlite
     db.exec(`
-      INSERT INTO computers VALUES('c1','Computer',NULL,NULL,1,1);
-      INSERT INTO modelProviders VALUES('p1','{}',NULL,1,1);
-      INSERT INTO agents VALUES('a1','c1','Agent','','p1','claude','',NULL,1,1);
-      INSERT INTO repos VALUES('r1','git',NULL,'git@example/repo.git','main',NULL,NULL,NULL,0,NULL,NULL,'[]',1,1);
-      INSERT INTO tasks(id,repoId,title,status,createdAt,updatedAt) VALUES(1,'r1','Task','open',1,1);
-      INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s1',1,'a1','c1','active',1,1);
+      INSERT INTO computers(name,createdAt,updatedAt) VALUES('Computer',1,1);
+      INSERT INTO modelProviders(name,env,createdAt,updatedAt) VALUES('Provider','{}',1,1);
+      INSERT INTO credentials(name,createdAt,updatedAt) VALUES('Credential',1,1);
+      INSERT INTO agents(computerId,name,providerId,runtimeType,createdAt,updatedAt) VALUES(1,'Agent',1,'claude',1,1);
+      INSERT INTO repos(name,repoType,gitUrl,branch,credentialIds,createdAt,updatedAt) VALUES('Repo','git','git@example/repo.git','main','[1]',1,1);
+      INSERT INTO tasks(id,repoId,title,status,agentIds,credentialIds,createdAt,updatedAt) VALUES(1,1,'Task','open','[1]','[1]',1,1);
+      INSERT INTO sessions(taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(1,1,1,'active',1,1);
     `)
+    db.prepare("INSERT INTO collections(name,createdAt,updatedAt) VALUES('Collection',1,1)").run()
+    for (const statement of [
+      "INSERT INTO computers(name,createdAt,updatedAt) VALUES('computer',1,1)",
+      "INSERT INTO modelProviders(name,createdAt,updatedAt) VALUES('provider',1,1)",
+      "INSERT INTO credentials(name,createdAt,updatedAt) VALUES('credential',1,1)",
+      "INSERT INTO agents(computerId,name,runtimeType,createdAt,updatedAt) VALUES(1,'agent','claude',1,1)",
+      "INSERT INTO repos(name,repoType,gitUrl,createdAt,updatedAt) VALUES('repo','git','git:y',1,1)",
+      "INSERT INTO collections(name,createdAt,updatedAt) VALUES('collection',1,1)",
+    ])
+      expect(() => db.prepare(statement).run()).toThrow()
     expect(() =>
       db
         .prepare(
-          "INSERT INTO agents(id,computerId,runtimeType,createdAt,updatedAt) VALUES('bad','missing','claude',1,1)",
+          "INSERT INTO agents(computerId,name,runtimeType,createdAt,updatedAt) VALUES(999,'Bad','claude',1,1)",
         )
         .run(),
     ).toThrow()
     expect(() =>
       db
         .prepare(
-          "INSERT INTO agents(id,computerId,runtimeType,createdAt,updatedAt) VALUES('bad','c1','unknown',1,1)",
+          "INSERT INTO agents(computerId,name,runtimeType,createdAt,updatedAt) VALUES(1,'Bad','unknown',1,1)",
         )
         .run(),
     ).toThrow()
     expect(() =>
       db
         .prepare(
-          "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,desiredReason,createdAt,updatedAt) VALUES('bad',1,'a1','c1','active','close',1,1)",
+          "INSERT INTO sessions(taskId,agentId,computerId,desiredState,desiredReason,createdAt,updatedAt) VALUES(1,1,1,'active','close',1,1)",
         )
         .run(),
     ).toThrow()
     expect(() =>
       db
         .prepare(
-          "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s2',1,'a1','c1','active',1,1)",
+          "INSERT INTO sessions(taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(1,1,1,'active',1,1)",
         )
         .run(),
     ).toThrow()
-    expect(() => db.prepare("UPDATE agents SET computerId='c1' WHERE id='a1'").run()).toThrow()
-    db.prepare("UPDATE computers SET deletedAt=2 WHERE id='c1'").run()
-    expect(() => db.prepare("UPDATE computers SET deletedAt=NULL WHERE id='c1'").run()).toThrow()
+    expect(() => db.prepare('UPDATE agents SET computerId=1 WHERE id=1').run()).toThrow()
+    db.prepare('UPDATE computers SET deletedAt=2 WHERE id=1').run()
+    expect(() => db.prepare('UPDATE computers SET deletedAt=NULL WHERE id=1').run()).toThrow()
+    db.prepare('DELETE FROM credentials WHERE id=1').run()
+    const recreatedCredential = db
+      .prepare('INSERT INTO credentials(name,createdAt,updatedAt) VALUES(820014,2,2)')
+      .run()
+    expect(Number(recreatedCredential.lastInsertRowid)).toBeGreaterThan(1)
   })
 })
 

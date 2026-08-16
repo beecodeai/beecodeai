@@ -31,7 +31,7 @@ describe('usage/generate handler', () => {
     const generateReport = vi.fn(async () => emptyReport)
     const handler = createUsageGenerateHandler({
       getDatabase: () => ({}) as never,
-      listSessions: () => [{ id: 'session-1' }] as never,
+      listSessions: () => [{ id: 191146 }] as never,
       generateReport: generateReport as never,
       runCommand: vi.fn() as never,
     })
@@ -40,7 +40,7 @@ describe('usage/generate handler', () => {
     expect(generateReport).toHaveBeenCalledWith(
       { days: 14, timezone: 'Asia/Shanghai' },
       expect.objectContaining({
-        sessions: [{ id: 'session-1' }],
+        sessions: [{ id: 191146 }],
         tasks: [],
         agents: [],
       }),

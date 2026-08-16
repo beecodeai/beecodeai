@@ -68,9 +68,9 @@ export function formatMemoryListXml(rawState: unknown): string {
 }
 
 function agentMutationParams(): {
-  agentId: string
+  agentId: number
   authorType: 'agent'
-  authorId: string
+  authorId: number
   authorTaskId: number
 } {
   const agentId = requireAgentId()

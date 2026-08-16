@@ -2,6 +2,8 @@ import type Database from 'better-sqlite3'
 import { z } from 'zod'
 import {
   getRow as get,
+  IdSchema,
+  NameSchema,
   objectNotFound as nf,
   parse,
   type Register,
@@ -9,12 +11,12 @@ import {
   stamp,
 } from './business-shared.js'
 import { RpcError, type RpcHandler } from './rpc.js'
+import { mapSqliteError } from './sqlite-errors.js'
 
 const MAX_FILES = 32
 const MAX_FILE_BYTES = 100 * 1024
 const MAX_ENV_TEXT_BYTES = 100 * 1024
 const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
-const SLUG = /^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$/
 
 type FileWrite = {
   name: string
@@ -24,7 +26,7 @@ type FileWrite = {
 }
 
 const credentialSchema = {
-  name: z.string().optional(),
+  name: NameSchema.optional(),
   description: z.string().optional(),
   instructions: z.string().optional(),
   envText: z.string().optional(),
@@ -68,7 +70,7 @@ function fileWrites(
   })
 }
 
-function fileMeta(db: Database.Database, credentialId: string) {
+function fileMeta(db: Database.Database, credentialId: number) {
   return (
     db
       .prepare(
@@ -85,11 +87,11 @@ function fileMeta(db: Database.Database, credentialId: string) {
   }))
 }
 
-function credentialSummary(db: Database.Database, id: string) {
+function credentialSummary(db: Database.Database, id: number) {
   const c = get(db, 'credentials', id)
   if (!c) nf('credential', id)
   return {
-    id: String(c.id),
+    id: Number(c.id),
     name: String(c.name),
     description: String(c.description),
     instructions: String(c.instructions),
@@ -100,11 +102,11 @@ function credentialSummary(db: Database.Database, id: string) {
   }
 }
 
-function credentialDetail(db: Database.Database, id: string) {
+function credentialDetail(db: Database.Database, id: number) {
   const c = get(db, 'credentials', id)
   if (!c) nf('credential', id)
   return {
-    id: String(c.id),
+    id: Number(c.id),
     name: String(c.name),
     description: String(c.description),
     instructions: String(c.instructions),
@@ -131,7 +133,7 @@ function credentialDetail(db: Database.Database, id: string) {
 
 function replaceFiles(
   db: Database.Database,
-  credentialId: string,
+  credentialId: number,
   files: FileWrite[],
   time: number,
 ) {
@@ -161,48 +163,46 @@ function replaceFiles(
 }
 
 const credentialCreate: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: z.string().min(1), ...credentialSchema }), raw)
-  if (p.id.length > 64 || !SLUG.test(p.id))
-    throw new RpcError('InvalidParams', 'Invalid Credential id')
+  const p = parse(z.object({ ...credentialSchema, name: NameSchema }), raw)
   validateEnvText(p.envText)
   const files = fileWrites(p.files) ?? []
   const db = sql(ctx)
   const time = stamp()
-  db.transaction(() => {
-    try {
-      db.prepare('INSERT INTO credentials VALUES(?,?,?,?,?,?,?)').run(
-        p.id,
-        p.name ?? '',
-        p.description ?? '',
-        p.instructions ?? '',
-        p.envText ?? '',
-        time,
-        time,
+  let credentialId = 0
+  try {
+    db.transaction(() => {
+      credentialId = Number(
+        db
+          .prepare(
+            'INSERT INTO credentials(name,description,instructions,envText,createdAt,updatedAt) VALUES(?,?,?,?,?,?)',
+          )
+          .run(p.name, p.description ?? '', p.instructions ?? '', p.envText ?? '', time, time)
+          .lastInsertRowid,
       )
-    } catch {
-      throw new RpcError('ObjectAlreadyExists', 'Credential already exists')
-    }
-    replaceFiles(db, p.id, files, time)
-  })()
-  return credentialSummary(db, p.id)
+      replaceFiles(db, credentialId, files, time)
+    })()
+  } catch (error) {
+    throw mapSqliteError(error)
+  }
+  return credentialSummary(db, credentialId)
 }
 
 const credentialList: RpcHandler = async (ctx, raw) => {
   parse(z.object({}).strict(), raw)
   const db = sql(ctx)
   const rows = db.prepare('SELECT id FROM credentials ORDER BY createdAt DESC').all() as Array<{
-    id: string
+    id: number
   }>
   return { items: rows.map((row) => credentialSummary(db, row.id)) }
 }
 
 const credentialGet: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: z.string() }), raw)
+  const p = parse(z.object({ id: IdSchema }), raw)
   return credentialDetail(sql(ctx), p.id)
 }
 
 const credentialUpdate: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: z.string(), ...credentialSchema }), raw)
+  const p = parse(z.object({ id: IdSchema, ...credentialSchema }), raw)
   if (
     p.name === undefined &&
     p.description === undefined &&
@@ -234,7 +234,7 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
 }
 
 const credentialDelete: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: z.string() }), raw)
+  const p = parse(z.object({ id: IdSchema }), raw)
   const db = sql(ctx)
   if (!get(db, 'credentials', p.id)) nf('credential', p.id)
   const used = db

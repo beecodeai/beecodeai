@@ -6,7 +6,7 @@ import type { PullRequestLink } from './pull-request'
 interface BaseEvent {
   id: number
   taskId: number
-  authorId: string | null
+  authorId: number | null
   authorType: 'human' | 'agent' | 'system'
   authorTaskId: number | null
   createdAt: number
@@ -36,10 +36,10 @@ export type TaskEvent =
 
 export interface TaskConfig {
   id: number
-  repoId: string
+  repoId: number
   title: string
   status: 'open' | 'closed'
-  agentIds: string[]
+  agentIds: number[]
   lastEventId: number | null
   relatedIds: number[]
   createdAt: number
@@ -49,7 +49,7 @@ export interface TaskConfig {
   recurrenceRule: string | null
   dtstart: number | null
   lastTriggeredAt: number | null
-  recurringAgentIds: string[]
+  recurringAgentIds: number[]
   nextRunAt: number | null
   workflowStage: WorkflowStage
 }

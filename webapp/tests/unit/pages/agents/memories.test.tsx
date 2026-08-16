@@ -20,7 +20,7 @@ const state = {
   items: [
     {
       id: 1,
-      agentId: 'example',
+      agentId: 1,
       content: 'Prefer concise explanations',
       maintainedBy: 'human' as const,
       createdTaskId: null,
@@ -35,10 +35,10 @@ const state = {
     },
     {
       id: 2,
-      agentId: 'example',
+      agentId: 1,
       content: 'Old experimental lesson',
       maintainedBy: 'agent' as const,
-      createdTaskId: 'task-1',
+      createdTaskId: 1,
       lastUsedTaskId: null,
       lastActivatedAt: 90,
       createdAt: 90,
@@ -50,10 +50,10 @@ const state = {
     },
     {
       id: 3,
-      agentId: 'example',
+      agentId: 1,
       content: 'Obsolete preference',
       maintainedBy: 'agent' as const,
-      createdTaskId: 'task-1',
+      createdTaskId: 1,
       lastUsedTaskId: null,
       lastActivatedAt: 80,
       createdAt: 80,
@@ -68,7 +68,7 @@ const state = {
 
 function renderPage() {
   return render(
-    <MemoryRouter initialEntries={['/agents/example/memories']}>
+    <MemoryRouter initialEntries={['/agents/1/memories']}>
       <Routes>
         <Route path="/agents/:id/memories" element={<AgentMemories />} />
       </Routes>
@@ -111,12 +111,12 @@ describe('AgentMemories', () => {
     const card = content.closest('[class*="rounded-lg"]')
     expect(card).not.toBeNull()
     expect(within(card as HTMLElement).getByText('最近活跃 2 小时前')).toBeInTheDocument()
-    expect(within(card as HTMLElement).getByText('来源 Task #task-1')).toBeInTheDocument()
+    expect(within(card as HTMLElement).getByText('来源 Task #1')).toBeInTheDocument()
 
     fireEvent.click(within(card as HTMLElement).getByRole('button', { name: '编辑' }))
     const drawer = screen.getByRole('dialog')
     expect(within(drawer).getByText('最近活跃 2 小时前')).toBeInTheDocument()
-    expect(within(drawer).getByText('来源 Task #task-1')).toBeInTheDocument()
+    expect(within(drawer).getByText('来源 Task #1')).toBeInTheDocument()
   })
 
   it('replaces the complete view with the mutation response', async () => {
@@ -136,7 +136,7 @@ describe('AgentMemories', () => {
     fireEvent.click(screen.getByRole('button', { name: /已忘记（可恢复）1/ }))
     fireEvent.click(screen.getByRole('button', { name: '恢复 Memory 3' }))
 
-    await waitFor(() => expect(restore).toHaveBeenCalledWith({ agentId: 'example', ids: [3] }))
+    await waitFor(() => expect(restore).toHaveBeenCalledWith({ agentId: 1, ids: [3] }))
     expect(await screen.findByText('Obsolete preference')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /已忘记（可恢复）1/ })).not.toBeInTheDocument()
   })
@@ -165,7 +165,7 @@ describe('AgentMemories', () => {
 
     await waitFor(() =>
       expect(add).toHaveBeenCalledWith({
-        agentId: 'example',
+        agentId: 1,
         contents: ['Always verify migrations'],
       }),
     )
@@ -192,7 +192,7 @@ describe('AgentMemories', () => {
     expect(card).not.toBeNull()
     fireEvent.click(within(card as HTMLElement).getByRole('button', { name: '忘记' }))
 
-    await waitFor(() => expect(forget).toHaveBeenCalledWith({ agentId: 'example', ids: [1] }))
+    await waitFor(() => expect(forget).toHaveBeenCalledWith({ agentId: 1, ids: [1] }))
     expect(screen.queryByText('Prefer concise explanations')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /已忘记（可恢复）2/ })).toBeInTheDocument()
   })

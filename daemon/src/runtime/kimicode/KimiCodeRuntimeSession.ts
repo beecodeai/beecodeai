@@ -92,7 +92,7 @@ interface TurnBuffer {
 
 // ─── init 参数 ───────────────────────────────────────────────────────
 export interface KimiSessionInit {
-  sessionId: string
+  sessionId: number
   runtimeSessionId?: string
   harness: KimiHarness
   session: KimiSession
@@ -103,7 +103,7 @@ export interface KimiSessionInit {
 // ─── KimiCodeRuntimeSession ───────────────────────────────��──────────
 
 export class KimiCodeRuntimeSession extends TurnOrientedSession {
-  readonly sessionId: string
+  readonly sessionId: number
   readonly runtimeSessionId: string
   private readonly harness: KimiHarness
   private readonly session: KimiSession

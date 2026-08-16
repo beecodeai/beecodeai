@@ -29,12 +29,16 @@ beforeEach(async () => {
   if (!address || typeof address === 'string') throw new Error('missing address')
   base = `http://127.0.0.1:${address.port}`
 
-  const computerId = (await rpc('computer/create', { displayName: 'Memory computer' })).body
-    .computerId as string
-  await rpc('agent/create', { id: 'agent-a', computerId, runtimeType: 'claude' })
-  await rpc('repo/create', { id: 'repo-a', repoType: 'git', gitUrl: 'git@example/repo.git' })
-  taskId = (await rpc('task/create', { repoId: 'repo-a', title: 'Memory task' })).body.id as number
-  db.sqlite.prepare('UPDATE tasks SET agentIds=? WHERE id=?').run('["agent-a"]', taskId)
+  const computerId = (await rpc('computer/create', { name: 'Memory computer' })).body
+    .computerId as number
+  await rpc('agent/create', { name: 'Fixture agent agent-a', computerId, runtimeType: 'claude' })
+  await rpc('repo/create', {
+    name: 'Fixture repo repo-a',
+    repoType: 'git',
+    gitUrl: 'git@example/repo.git',
+  })
+  taskId = (await rpc('task/create', { repoId: 1, title: 'Memory task' })).body.id as number
+  db.sqlite.prepare('UPDATE tasks SET agentIds=? WHERE id=?').run('[1]', taskId)
 })
 
 afterEach(async () => {
@@ -69,7 +73,7 @@ function insertMemory(input: {
       `INSERT INTO agentMemories(
         agentId,content,maintainedBy,createdTaskId,lastUsedTaskId,
         lastActivatedAt,createdAt,updatedAt,deletedAt
-      ) VALUES('agent-a',?,?,NULL,NULL,?,?,?,?)`,
+      ) VALUES(1,?,?,NULL,NULL,?,?,?,?)`,
     )
     .run(
       input.content,
@@ -83,14 +87,14 @@ function insertMemory(input: {
 }
 
 const humanActor = () => ({
-  agentId: 'agent-a',
+  agentId: 1,
   authorType: 'human' as const,
   includeForgotten: true,
 })
 const agentActor = () => ({
-  agentId: 'agent-a',
+  agentId: 1,
   authorType: 'agent' as const,
-  authorId: 'agent-a',
+  authorId: 1,
   authorTaskId: taskId,
 })
 
@@ -100,7 +104,7 @@ describe('Server-owned Agent Memory contract', () => {
     const overflowId = insertMemory({ content: 'too large', lastActivatedAt: 200 })
     const laterId = insertMemory({ content: '', lastActivatedAt: 100 })
 
-    const result = await rpc('memory/list', { agentId: 'agent-a', includeForgotten: false })
+    const result = await rpc('memory/list', { agentId: 1, includeForgotten: false })
 
     expect(result.response.status).toBe(200)
     expect(result.body).toEqual({
@@ -161,16 +165,16 @@ describe('Server-owned Agent Memory contract', () => {
 
   it('requires the full Agent actor triple but allows Human mutations without author IDs', async () => {
     const human = await rpc('memory/add', {
-      agentId: 'agent-a',
+      agentId: 1,
       authorType: 'human',
       contents: ['human fact'],
     })
     expect(human.response.status).toBe(200)
 
     const missingTask = await rpc('memory/add', {
-      agentId: 'agent-a',
+      agentId: 1,
       authorType: 'agent',
-      authorId: 'agent-a',
+      authorId: 1,
       contents: ['agent fact'],
     })
     expect(missingTask.response.status).toBe(400)
@@ -211,7 +215,7 @@ describe('Server-owned Agent Memory contract', () => {
     expectRpcError(
       await rpc('memory/add', {
         ...agentActor(),
-        authorId: 'other-agent',
+        authorId: 999,
         contents: ['fact'],
       }),
       'InvalidParams',
@@ -227,7 +231,7 @@ describe('Server-owned Agent Memory contract', () => {
       '任务 999999 不存在',
     )
 
-    const otherTaskId = (await rpc('task/create', { repoId: 'repo-a', title: 'Other task' })).body
+    const otherTaskId = (await rpc('task/create', { repoId: 1, title: 'Other task' })).body
       .id as string
     const notMember = await rpc('memory/add', {
       ...agentActor(),
@@ -327,21 +331,18 @@ describe('Server-owned Agent Memory contract', () => {
 
   it('rejects blank batch content, duplicate IDs, and cross-Agent IDs with zero partial writes', async () => {
     const firstId = insertMemory({ content: 'first', lastActivatedAt: 100, maintainedBy: 'agent' })
-    const computerId = db.sqlite
-      .prepare("SELECT computerId FROM agents WHERE id='agent-a'")
-      .pluck()
-      .get()
+    const computerId = db.sqlite.prepare('SELECT computerId FROM agents WHERE id=1').pluck().get()
     db.sqlite
       .prepare(
-        `INSERT INTO agents(id,computerId,displayName,description,providerId,runtimeType,builtinModel,"order",createdAt,updatedAt)
-         VALUES('agent-b',?,'','',NULL,'claude','',NULL,1,1)`,
+        `INSERT INTO agents(id,name,computerId,name,description,providerId,runtimeType,builtinModel,"order",createdAt,updatedAt)
+         VALUES(2,'Agent 2',?,'','',NULL,'claude','',NULL,1,1)`,
       )
       .run(computerId)
     const otherId = Number(
       db.sqlite
         .prepare(
           `INSERT INTO agentMemories(agentId,content,maintainedBy,createdTaskId,lastUsedTaskId,lastActivatedAt,createdAt,updatedAt,deletedAt)
-           VALUES('agent-b','other','agent',NULL,NULL,90,90,90,NULL)`,
+           VALUES(2,'other','agent',NULL,NULL,90,90,90,NULL)`,
         )
         .run().lastInsertRowid,
     )
@@ -373,13 +374,13 @@ describe('Server-owned Agent Memory contract', () => {
   })
 
   it('strictly rejects the legacy simplified route shapes', async () => {
-    expect(
-      (await rpc('memory/list', { agentId: 'agent-a', includeDeleted: true })).response.status,
-    ).toBe(400)
+    expect((await rpc('memory/list', { agentId: 1, includeDeleted: true })).response.status).toBe(
+      400,
+    )
     expect(
       (
         await rpc('memory/add', {
-          agentId: 'agent-a',
+          agentId: 1,
           content: 'legacy',
           maintainedBy: 'human',
         })

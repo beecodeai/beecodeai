@@ -26,14 +26,14 @@ function getInitialsLines(name: string): string[] {
 }
 
 interface AgentAvatarProps {
-  agentId: string
+  agentId: number
   className?: string
 }
 
 export function AgentAvatar({ agentId, className }: AgentAvatarProps) {
-  const name = agentId
-  const bgColor = getAgentColor(agentId)
-  const lines = getInitialsLines(name)
+  const idText = String(agentId)
+  const bgColor = getAgentColor(idText)
+  const lines = getInitialsLines(idText)
   const isMultiline = lines.length > 1
 
   return (

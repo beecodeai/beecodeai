@@ -14,7 +14,7 @@ async function server(handler: Parameters<typeof createServer>[0]) {
   if (!a || typeof a === 'string') throw new Error()
   return `http://127.0.0.1:${a.port}`
 }
-const config = { computerId: 'c-1', serverUrl: '' } as const
+const config = { computerId: 356799, serverUrl: '' } as const
 
 describe('registerComputer', () => {
   it('sends only the approved body and accepts strict success', async () => {
@@ -25,16 +25,16 @@ describe('registerComputer', () => {
       req.on('end', () => {
         seen = { url: req.url, method: req.method, body: JSON.parse(body) }
         res.setHeader('content-type', 'application/json')
-        res.end('{"ok":true,"computerId":"c-1","futureExtension":true}')
+        res.end('{"ok":true,"computerId":356799,"futureExtension":true}')
       })
     })
     await expect(
       registerComputer({ ...config, serverUrl: url }, 9690, AbortSignal.timeout(1000)),
-    ).resolves.toEqual({ kind: 'success', computerId: 'c-1' })
+    ).resolves.toEqual({ kind: 'success', computerId: 356799 })
     expect(seen).toEqual({
       url: '/api/daemon/computer/register',
       method: 'POST',
-      body: { computerId: 'c-1', listenPort: 9690 },
+      body: { computerId: 356799, listenPort: 9690 },
     })
   })
   it('classifies only structured errors and does not follow redirects', async () => {
@@ -73,7 +73,7 @@ describe('registerComputer', () => {
     ).resolves.toMatchObject({ kind: 'transient', code: 'EndpointUnreachable' })
     const malformed = await server((_req, res) => {
       res.setHeader('content-type', 'application/json')
-      res.end('{"ok":true,"computerId":"other"}')
+      res.end('{"ok":true,"computerId":999999}')
     })
     await expect(
       registerComputer({ ...config, serverUrl: malformed }, 9690, AbortSignal.timeout(1000)),

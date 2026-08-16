@@ -4,9 +4,9 @@ import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { BufferEvent, SequencedEvent } from './buffer'
 
 export type SessionMessageEvent =
-  | { sessionId: string; seq: number; type: 'SDKMessage'; data: SDKMessage }
+  | { sessionId: number; seq: number; type: 'SDKMessage'; data: SDKMessage }
   | {
-      sessionId: string
+      sessionId: number
       seq: number
       type: 'SessionTerminated'
       data: {
@@ -15,19 +15,19 @@ export type SessionMessageEvent =
       }
     }
   | {
-      sessionId: string
+      sessionId: number
       seq: number
       type: 'turn-ended'
       data: import('./message-projector').TurnEndedFact
     }
   | {
-      sessionId: string
+      sessionId: number
       seq: number
       type: 'session-terminal'
       data: import('./message-projector').SessionTerminalFact
     }
   | {
-      sessionId: string
+      sessionId: number
       seq: number
       type: 'UserPrompt'
       data: { text: string }
@@ -35,7 +35,7 @@ export type SessionMessageEvent =
 
 export function bufferEventToSessionMessageEvent(
   event: BufferEvent,
-  sessionId: string,
+  sessionId: number,
   seq: number,
 ): SessionMessageEvent | null {
   const base = { sessionId, seq }

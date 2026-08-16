@@ -6,9 +6,9 @@ import {
 } from '../../../src/runtime/worker/worker-protocol'
 
 const baseConfig = {
-  sessionId: 'session-1',
+  sessionId: 434159,
   taskId: 1017,
-  agentId: 'agent-1',
+  agentId: 282554,
   wrappersDir: '/task/session/wrappers',
   workdir: '/work',
   messageStorePath: '/work/messages.sqlite',
@@ -54,7 +54,7 @@ describe('WorkerStartupResultSchema', () => {
     expect(
       WorkerStartupResultSchema.parse({
         status: 'started',
-        sessionId: 'session-1',
+        sessionId: 434159,
         runtimeSessionId: 'runtime-1',
         warnings: ['init failed but runtime started'],
       }),
@@ -63,7 +63,7 @@ describe('WorkerStartupResultSchema', () => {
     expect(() =>
       WorkerStartupResultSchema.parse({
         status: 'started',
-        sessionId: 'session-1',
+        sessionId: 434159,
         runtimeSessionId: 'runtime-1',
       }),
     ).toThrow(/warnings/)

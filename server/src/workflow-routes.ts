@@ -2,6 +2,7 @@ import type Database from 'better-sqlite3'
 import { z } from 'zod'
 import {
   getRow as get,
+  IdSchema,
   objectNotFound as nf,
   parse,
   type Register,
@@ -111,7 +112,7 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
         isRecurring: z.boolean().optional(),
         recurrenceRule: z.string().nullable().optional(),
         dtstart: z.number().int().nullable().optional(),
-        recurringAgentIds: z.array(z.string()).optional(),
+        recurringAgentIds: z.array(IdSchema).optional(),
       }),
       raw,
     ),

@@ -12,6 +12,7 @@ import { getClient } from '@/services/agent-client.js'
 import type { StateMachineContext } from '@/services/chat-agent-data.js'
 import { createInitialSessionData, createInitialSMContext } from '@/services/chat-agent-data.js'
 import { applyEvent } from '@/services/chat-state-machine/index.js'
+import { useSessionStatusStore } from '@/services/session-status-store.js'
 import type { ContentBlock } from '@/types/chat.js'
 import { fromApi, type SessionConfig, type SessionRowResponse } from './session-store-types.js'
 
@@ -21,15 +22,15 @@ export type { SessionConfig, SessionRowResponse } from './session-store-types.js
 // Store 内部类型
 // ---------------------------------------------------------------------------
 
-type SessionMessages = Record<string, unknown[]>
-type SessionBlocks = Record<string, ContentBlock[]>
-type SessionSMContexts = Record<string, StateMachineContext>
+type SessionMessages = Record<number, unknown[]>
+type SessionBlocks = Record<number, ContentBlock[]>
+type SessionSMContexts = Record<number, StateMachineContext>
 type NormalizedSessionEvent = Record<string, unknown>
 
 interface SessionState {
   sessions: Record<string, SessionConfig[]>
   messages: SessionMessages
-  lastSeq: Record<string, number>
+  lastSeq: Record<number, number>
   /** 每个 session 的 flat block 列表 */
   blocks: SessionBlocks
   smContexts: SessionSMContexts
@@ -44,13 +45,13 @@ interface SessionActions {
   addSessionFromApi: (session: SessionRowResponse) => void
   updateSessionFromApi: (session: SessionRowResponse) => void
   removeTaskSessions: (taskId: number) => void
-  setMessages: (sessionId: string, messages: unknown[]) => void
-  setLastSeq: (sessionId: string, seq: number) => void
+  setMessages: (sessionId: number, messages: unknown[]) => void
+  setLastSeq: (sessionId: number, seq: number) => void
   /** 原子应用一条已归一的实时事件（event 必须带 _seq）。 */
-  applySessionEvent: (sessionId: string, seq: number, event: NormalizedSessionEvent) => void
+  applySessionEvent: (sessionId: number, seq: number, event: NormalizedSessionEvent) => void
   /** 从缓存消息重建 blocks。 */
-  buildBlocks: (sessionId: string) => void
-  getBlocks: (sessionId: string) => ContentBlock[]
+  buildBlocks: (sessionId: number) => void
+  getBlocks: (sessionId: number) => ContentBlock[]
   getAllActiveSessions: () => SessionConfig[]
   getActiveSessions: (taskId: number) => SessionConfig[]
 }
@@ -150,11 +151,12 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
   },
 
   removeTaskSessions: (taskId) => {
+    const sessionIds = new Set((get().sessions[taskId] ?? []).map((session) => session.id))
+    useSessionStatusStore.getState().removeSessions([...sessionIds])
     set((state) => {
-      const sessionIds = new Set((state.sessions[taskId] ?? []).map((session) => session.id))
-      const withoutTaskSessions = <T>(record: Record<string, T>): Record<string, T> =>
+      const withoutTaskSessions = <T>(record: Record<number, T>): Record<number, T> =>
         Object.fromEntries(
-          Object.entries(record).filter(([sessionId]) => !sessionIds.has(sessionId)),
+          Object.entries(record).filter(([sessionId]) => !sessionIds.has(Number(sessionId))),
         )
       return {
         sessions: { ...state.sessions, [taskId]: [] },

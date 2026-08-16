@@ -18,13 +18,8 @@ export function parseComputerConfig(value) {
   if (Object.keys(value).length !== FIELD_NAMES.size)
     fail('config requires computerId and serverUrl')
   const computerId = value.computerId
-  if (
-    typeof computerId !== 'string' ||
-    computerId.length < 1 ||
-    computerId.length > 256 ||
-    computerId.trim().length === 0
-  ) {
-    fail('computerId must be a non-blank string of at most 256 characters')
+  if (!Number.isSafeInteger(computerId) || computerId <= 0) {
+    fail('computerId must be a positive safe integer')
   }
   if (typeof value.serverUrl !== 'string') fail('serverUrl must be an HTTP(S) origin URL')
   let url

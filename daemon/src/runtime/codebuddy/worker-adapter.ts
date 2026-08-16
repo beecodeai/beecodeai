@@ -4,6 +4,7 @@ import {
   type Query,
   query as sdkQuery,
 } from '@tencent-ai/agent-sdk'
+import { v7 } from 'uuid'
 import { buildImageReadGuardHooks } from '../../services/image-read-guard'
 import {
   type ResolvedWorkerConfig,
@@ -75,7 +76,7 @@ export async function createCodeBuddyWorkerSession(
   if (config.runtimeSessionId) {
     await verifyResumableSession(config.runtimeSessionId, baseOptions)
   }
-  const runtimeSessionId = config.runtimeSessionId ?? config.sessionId
+  const runtimeSessionId = config.runtimeSessionId ?? v7()
   return new CodeBuddyRuntimeSession({
     sessionId: config.sessionId,
     baseOptions,

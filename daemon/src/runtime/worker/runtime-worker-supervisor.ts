@@ -15,7 +15,7 @@ export interface RuntimeWorkerSupervisorOptions {
   spawn(): WorkerChild
   onUnexpectedExit?(error: Error): void | Promise<void>
   onMessageCommitted?(committedThrough: number): void
-  onScopeCleanup?(sessionId: string): void
+  onScopeCleanup?(sessionId: number): void
   bootstrapTimeoutMs?: number
   startupTimeoutMs?: number
   reapTimeoutMs?: number

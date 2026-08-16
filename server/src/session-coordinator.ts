@@ -12,9 +12,9 @@ type Job = {
   running?: Promise<void>
 }
 export class SessionCoordinator {
-  private readonly jobs = new Map<string, Job>()
+  private readonly jobs = new Map<number, Job>()
   private readonly inventoryJobs = new Map<
-    string,
+    number,
     { controller: AbortController; running: Promise<void> }
   >()
   private stopped = false
@@ -26,7 +26,7 @@ export class SessionCoordinator {
     private readonly random: () => number = Math.random,
     private readonly statusProjector?: StatusProjector,
   ) {}
-  enqueueSession(sessionId: string, endpointOverride?: string) {
+  enqueueSession(sessionId: number, endpointOverride?: string) {
     if (this.stopped) return
     const current = this.jobs.get(sessionId)
     if (current) {
@@ -40,17 +40,17 @@ export class SessionCoordinator {
   }
   enqueueTask(taskId: number) {
     for (const r of this.db.prepare('SELECT id FROM sessions WHERE taskId=?').all(taskId) as {
-      id: string
+      id: number
     }[])
       this.enqueueSession(r.id)
   }
   wakeTask(taskId: number) {
     for (const r of this.db
       .prepare("SELECT id FROM sessions WHERE taskId=? AND desiredState='active'")
-      .all(taskId) as { id: string }[])
+      .all(taskId) as { id: number }[])
       this.enqueueSession(r.id)
   }
-  async endSession(sessionId: string, action: 'close' | 'abandon', requestId: string) {
+  async endSession(sessionId: number, action: 'close' | 'abandon', requestId: string) {
     const row = this.db
       .prepare(
         `SELECT c.daemonEndpoint FROM sessions s JOIN computers c ON c.id=s.computerId WHERE s.id=?`,
@@ -67,7 +67,7 @@ export class SessionCoordinator {
       this.enqueueSession(sessionId)
     }
   }
-  enqueueComputer(computerId: string) {
+  enqueueComputer(computerId: number) {
     if (this.stopped || this.inventoryJobs.has(computerId)) return
     const controller = new AbortController()
     const running = this.refreshInventory(computerId, controller.signal).finally(() => {
@@ -75,7 +75,7 @@ export class SessionCoordinator {
       if (this.stopped) return
       for (const row of this.db
         .prepare('SELECT id FROM sessions WHERE computerId=?')
-        .all(computerId) as { id: string }[])
+        .all(computerId) as { id: number }[])
         this.enqueueSession(row.id)
     })
     this.inventoryJobs.set(computerId, { controller, running })
@@ -83,11 +83,11 @@ export class SessionCoordinator {
   startup() {
     for (const r of this.db
       .prepare('SELECT id FROM computers WHERE deletedAt IS NULL AND daemonEndpoint IS NOT NULL')
-      .all() as { id: string }[])
+      .all() as { id: number }[])
       this.enqueueComputer(r.id)
   }
 
-  private async refreshInventory(computerId: string, signal: AbortSignal) {
+  private async refreshInventory(computerId: number, signal: AbortSignal) {
     if (!this.statusProjector || this.stopped) return
     const row = this.db
       .prepare('SELECT daemonEndpoint FROM computers WHERE id=? AND deletedAt IS NULL')
@@ -123,13 +123,13 @@ export class SessionCoordinator {
     this.inventoryJobs.clear()
     await this.statusProjector?.stop()
   }
-  private launch(id: string, job: Job) {
+  private launch(id: number, job: Job) {
     const running = this.run(id, job).finally(() => {
       if (job.running === running) delete job.running
     })
     job.running = running
   }
-  private async run(id: string, job: Job) {
+  private async run(id: number, job: Job) {
     if (this.stopped || this.jobs.get(id) !== job) return
     job.dirty = false
     const row = this.db
@@ -153,7 +153,7 @@ export class SessionCoordinator {
       if (row.desiredState === 'active' && row.deletedAt === null) {
         await this.client.ensure(
           endpoint,
-          { sessionId: id, taskId: Number(row.taskId), agentId: String(row.agentId) },
+          { sessionId: id, taskId: Number(row.taskId), agentId: Number(row.agentId) },
           rid,
           controller.signal,
         )

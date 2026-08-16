@@ -18,14 +18,14 @@ import { InputInbox } from '../shared/input-inbox'
 
 /** QwenCodeRuntimeSession 初始化参数 */
 export interface QwenCodeSessionInit {
-  sessionId: string
-  runtimeSessionId?: string
+  sessionId: number
+  runtimeSessionId: string
   query: Query
   inbox?: InputInbox<QwenSDKUserMessage>
 }
 
 export class QwenCodeRuntimeSession implements IRuntimeSession {
-  readonly sessionId: string
+  readonly sessionId: number
   readonly runtimeSessionId: string
   private readonly query: Query
   private readonly inbox: InputInbox<QwenSDKUserMessage>
@@ -35,7 +35,7 @@ export class QwenCodeRuntimeSession implements IRuntimeSession {
 
   constructor(init: QwenCodeSessionInit) {
     this.sessionId = init.sessionId
-    this.runtimeSessionId = init.runtimeSessionId ?? init.sessionId
+    this.runtimeSessionId = init.runtimeSessionId
     this.query = init.query
     this.inbox = init.inbox ?? new InputInbox<QwenSDKUserMessage>()
   }

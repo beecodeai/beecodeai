@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { parse, type Register, sql } from './business-shared.js'
+import { IdSchema, parse, type Register, sql } from './business-shared.js'
 import type { RpcHandler } from './rpc.js'
 import {
   type AgentMemoryActor,
@@ -19,16 +19,16 @@ const memoryId = z.number().int().positive()
 const memoryContent = z.string().refine((value) => value.trim().length > 0, {
   message: 'Memory 内容不能为空',
 })
-const projectionShape = { agentId: z.string().min(1), includeForgotten: z.boolean().optional() }
+const projectionShape = { agentId: IdSchema, includeForgotten: z.boolean().optional() }
 const actorShape = {
   authorType: z.enum(['human', 'agent']),
-  authorId: z.string().nullable().optional(),
+  authorId: IdSchema.nullable().optional(),
   authorTaskId: z.number().int().positive().nullable().optional(),
 }
 
 function actor(value: {
   authorType: 'human' | 'agent'
-  authorId?: string | null | undefined
+  authorId?: number | null | undefined
   authorTaskId?: number | null | undefined
 }): AgentMemoryActor {
   return {
@@ -131,7 +131,7 @@ function batchHandler(
   operation: (
     db: ReturnType<typeof sql>,
     input: {
-      agentId: string
+      agentId: number
       actor: AgentMemoryActor
       ids: number[]
       includeForgotten?: boolean

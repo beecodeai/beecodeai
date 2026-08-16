@@ -1,23 +1,23 @@
 import type { RepoType } from '@/lib/schemas/repos-api.js'
 
 interface AgentComputerAssignment {
-  id: string
-  computerId: string
+  id: number
+  computerId: number
 }
 
 interface TaskComputerConstraintInput {
-  repo: { repoType: RepoType; computerId: string | null }
+  repo: { repoType: RepoType; computerId: number | null }
   agents: AgentComputerAssignment[]
-  activeAgentIds: string[]
-  pausedAgentIds: string[]
-  executorAgentId: string | null
-  reviewerAgentId: string | null
+  activeAgentIds: number[]
+  pausedAgentIds: number[]
+  executorAgentId: number | null
+  reviewerAgentId: number | null
 }
 
 export interface TaskComputerConstraintViolation {
-  agentId: string
-  agentComputerId: string | null
-  repoComputerId: string
+  agentId: number
+  agentComputerId: number | null
+  repoComputerId: number
 }
 
 export function validateTaskAgentComputerConstraint({
@@ -46,18 +46,18 @@ export function validateTaskAgentComputerConstraint({
 }
 
 export interface TaskAgentMembership {
-  activeAgentIds: string[]
-  pausedAgentIds: string[]
-  executorAgentId: string | null
-  reviewerAgentId: string | null
+  activeAgentIds: number[]
+  pausedAgentIds: number[]
+  executorAgentId: number | null
+  reviewerAgentId: number | null
 }
 
 type CanonicalTaskAgentChange =
-  | { action: 'assign_agent'; agentId: string }
-  | { action: 'pause_agent'; agentId: string }
-  | { action: 'resume_agent'; agentId: string }
-  | { action: 'remove_agent'; agentId: string }
-  | { action: 'assign_role'; role: 'executor' | 'reviewer'; toAgentId: string }
+  | { action: 'assign_agent'; agentId: number }
+  | { action: 'pause_agent'; agentId: number }
+  | { action: 'resume_agent'; agentId: number }
+  | { action: 'remove_agent'; agentId: number }
+  | { action: 'assign_role'; role: 'executor' | 'reviewer'; toAgentId: number }
 
 export function applyTaskAgentChanges(
   membership: TaskAgentMembership,

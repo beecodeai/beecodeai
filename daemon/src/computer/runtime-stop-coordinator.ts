@@ -1,14 +1,14 @@
 export interface RuntimeStopDeps {
   beginDrain?(): void
-  listActive(): string[]
-  close(id: string, reason: 'computer_deleted' | 'daemon_shutdown'): Promise<void>
+  listActive(): number[]
+  close(id: number, reason: 'computer_deleted' | 'daemon_shutdown'): Promise<void>
 }
 export class RuntimeStopCoordinator {
-  private inFlight: Promise<Array<{ id: string; message: string }>> | null = null
+  private inFlight: Promise<Array<{ id: number; message: string }>> | null = null
   constructor(private readonly deps: RuntimeStopDeps) {}
   drain(
     reason: 'computer_deleted' | 'daemon_shutdown',
-  ): Promise<Array<{ id: string; message: string }>> {
+  ): Promise<Array<{ id: number; message: string }>> {
     if (!this.inFlight)
       this.inFlight = this.attempt(reason).finally(() => {
         this.inFlight = null
@@ -19,7 +19,7 @@ export class RuntimeStopCoordinator {
     this.deps.beginDrain?.()
     const ids = this.deps.listActive()
     const settled = await Promise.allSettled(ids.map((id) => this.deps.close(id, reason)))
-    const errors: Array<{ id: string; message: string }> = []
+    const errors: Array<{ id: number; message: string }> = []
     settled.forEach((result, index) => {
       if (result.status === 'rejected')
         errors.push({

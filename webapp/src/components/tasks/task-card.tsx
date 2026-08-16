@@ -96,7 +96,7 @@ export function TaskCard({ task, isUnread, commentPreview, onClick }: TaskCardPr
                   <AgentStateBadge
                     key={id}
                     state={presentation?.badgeState ?? 'not-running'}
-                    name={id}
+                    name={`#${id}`}
                     label={presentation?.badgeLabel ?? '无 Session'}
                     reachability={presentation?.reachability}
                   />

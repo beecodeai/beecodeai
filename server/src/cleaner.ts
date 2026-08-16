@@ -52,7 +52,7 @@ export class Cleaner {
       .prepare(
         `SELECT DISTINCT c.id,c.daemonEndpoint FROM sessions s JOIN computers c ON c.id=s.computerId WHERE s.taskId=? ORDER BY c.id`,
       )
-      .all(taskId) as Array<{ id: string; daemonEndpoint: string | null }>
+      .all(taskId) as Array<{ id: number; daemonEndpoint: string | null }>
     for (const computer of computers) {
       try {
         if (!computer.daemonEndpoint) throw new Error('ComputerOffline')

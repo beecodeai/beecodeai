@@ -16,16 +16,16 @@ class FakeChild extends EventEmitter {
 
 const startConfig: WorkerStartConfig = {
   runtimeType: 'pi',
-  sessionId: 's1',
+  sessionId: 335153,
   taskId: 1013,
-  agentId: 'a1',
+  agentId: 603396,
   workdir: '/workdir',
   messageStorePath: '/sessions/s1.sqlite',
 }
 
 function makeScope(overrides: Record<string, unknown> = {}) {
   return {
-    sessionId: 's1',
+    sessionId: 335153,
     attachPid: vi.fn().mockResolvedValue(undefined),
     waitUntilEmpty: vi.fn().mockResolvedValue(false),
     kill: vi.fn().mockResolvedValue(undefined),
@@ -55,7 +55,7 @@ async function completeStartup(
   supervisor: RuntimeWorkerSupervisor,
   result: WorkerStartupResult = {
     status: 'started',
-    sessionId: 's1',
+    sessionId: 335153,
     runtimeSessionId: 'pi-native-1',
   },
 ) {
@@ -76,14 +76,14 @@ describe('RuntimeWorkerSupervisor', () => {
     await expect(supervisor.bootstrap(4312, 43123)).resolves.toEqual(startConfig)
     supervisor.reportStartupResult({
       status: 'started',
-      sessionId: 's1',
+      sessionId: 335153,
       runtimeSessionId: 'pi-native-1',
     })
     await expect(startup).resolves.toEqual({
       port: 43123,
       result: {
         status: 'started',
-        sessionId: 's1',
+        sessionId: 335153,
         runtimeSessionId: 'pi-native-1',
       },
     })
@@ -123,7 +123,7 @@ describe('RuntimeWorkerSupervisor', () => {
     expect(() =>
       supervisor.reportStartupResult({
         status: 'started',
-        sessionId: 's1',
+        sessionId: 335153,
         runtimeSessionId: 'pi-native-1',
       }),
     ).toThrow(/not bootstrapped/)
@@ -177,7 +177,7 @@ describe('RuntimeWorkerSupervisor', () => {
     await supervisor.bootstrap(4312, 43123)
     supervisor.reportStartupResult({
       status: 'resume-invalid',
-      sessionId: 's1',
+      sessionId: 335153,
       reason: 'not_found',
       message: 'missing',
     })
@@ -186,7 +186,7 @@ describe('RuntimeWorkerSupervisor', () => {
       port: 43123,
       result: {
         status: 'resume-invalid',
-        sessionId: 's1',
+        sessionId: 335153,
         reason: 'not_found',
         message: 'missing',
       },
@@ -308,7 +308,7 @@ describe('RuntimeWorkerSupervisor', () => {
     child.emit('exit', 9, null)
     await vi.waitFor(() => expect(scope.close).toHaveBeenCalledOnce())
     expect(scope.kill).toHaveBeenCalledOnce()
-    expect(onScopeCleanup).toHaveBeenCalledWith('s1')
+    expect(onScopeCleanup).toHaveBeenCalledWith(335153)
     expect(onUnexpectedExit).toHaveBeenCalledWith(
       expect.objectContaining({ message: expect.stringContaining('code=9') }),
     )
@@ -357,7 +357,9 @@ describe('RuntimeWorkerSupervisor', () => {
     const { child, scope, supervisor } = makeSupervisor(new FakeChild(), makeScope(), {
       bootstrapTimeoutMs: 30,
     })
-    await expect(supervisor.start()).rejects.toThrow('worker bootstrap timed out for session s1')
+    await expect(supervisor.start()).rejects.toThrow(
+      'worker bootstrap timed out for session 335153',
+    )
     await supervisor.shutdown(async () => undefined).catch(() => undefined)
     expect(child.kill).toHaveBeenCalledWith('SIGTERM')
     expect(scope.kill).toHaveBeenCalledOnce()
@@ -372,7 +374,7 @@ describe('RuntimeWorkerSupervisor', () => {
     await supervisor.attach(4312)
     await supervisor.bootstrap(4312, 43123)
 
-    await expect(startup).rejects.toThrow('worker startup timed out for session s1')
+    await expect(startup).rejects.toThrow('worker startup timed out for session 335153')
     await supervisor.shutdown(async () => undefined).catch(() => undefined)
     expect(child.kill).toHaveBeenCalledWith('SIGTERM')
     expect(scope.kill).toHaveBeenCalledOnce()

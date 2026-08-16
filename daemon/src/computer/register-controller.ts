@@ -1,7 +1,7 @@
 import type { ComputerConfig, ComputerConfigRead } from './config'
 
 export type RegisterResult =
-  | { kind: 'success'; computerId: string }
+  | { kind: 'success'; computerId: number }
   | { kind: 'transient'; message: string; status?: number; code?: string }
   | { kind: 'blocked'; message: string; status?: number; code?: string }
   | { kind: 'deleted'; message: string; code: 'ComputerDeleted' }
@@ -22,7 +22,7 @@ export interface RegisterSnapshot {
   next_retry_at: number | null
   registered_at: number | null
   runtime_stop_attempt: number
-  runtime_stop_errors: Array<{ id: string; message: string }>
+  runtime_stop_errors: Array<{ id: number; message: string }>
   next_runtime_stop_retry_at: number | null
 }
 
@@ -31,7 +31,7 @@ export interface RegisterControllerDeps {
   client(config: ComputerConfig, listenPort: number, signal: AbortSignal): Promise<RegisterResult>
   stopRuntimes(
     reason: 'computer_deleted' | 'daemon_shutdown',
-  ): Promise<Array<{ id: string; message: string }>>
+  ): Promise<Array<{ id: number; message: string }>>
   sleep(ms: number): Promise<void>
   now(): number
   random(): number
@@ -48,7 +48,7 @@ export class RegisterController {
   private transientAttempt = 0
   private abort: AbortController | null = null
   private wakeWaiter: (() => void) | null = null
-  private runtimeDrain: Promise<Array<{ id: string; message: string }>> | null = null
+  private runtimeDrain: Promise<Array<{ id: number; message: string }>> | null = null
   private current: RegisterSnapshot = {
     state: 'configuration_error',
     attempt: 0,
@@ -205,7 +205,7 @@ export class RegisterController {
 
   private drainRuntimes(
     reason: 'computer_deleted' | 'daemon_shutdown',
-  ): Promise<Array<{ id: string; message: string }>> {
+  ): Promise<Array<{ id: number; message: string }>> {
     if (!this.runtimeDrain)
       this.runtimeDrain = this.deps.stopRuntimes(reason).finally(() => {
         this.runtimeDrain = null

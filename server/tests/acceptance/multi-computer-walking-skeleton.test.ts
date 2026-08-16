@@ -92,13 +92,13 @@ it('routes two Computers independently, survives restart, and cleans Daemon Task
   const endpointB = await fakeDaemon('b', calls, () => failB)
   const seeded = openDatabase(path)
   seeded.sqlite.exec(`
-    INSERT INTO computers(id,displayName,daemonEndpoint,createdAt,updatedAt) VALUES('ca','A','${endpointA}',1,1),('cb','B','${endpointB}',1,1);
-    INSERT INTO agents(id,computerId,runtimeType,createdAt,updatedAt) VALUES('a','ca','claude',1,1),('b','cb','claude',1,1);
-    INSERT INTO repos(id,repoType,gitUrl,createdAt,updatedAt) VALUES('r','git','https://github.com/acme/repo.git',1,1);
-    INSERT INTO tasks(id,repoId,title,status,agentIds,executorAgentId,createdAt,updatedAt) VALUES(1,'r','Live','open','["a","b"]','a',1,1);
-    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,lastStatus,lastStatusAt,createdAt,updatedAt) VALUES('sa',1,'a','ca','active','idle',1,1,1),('sb',1,'b','cb','active','idle',1,1,1);
-    INSERT INTO tasks(id,repoId,title,status,closedAt,agentIds,createdAt,updatedAt) VALUES(2,'r','Old','closed',1,'["a","b"]',1,1);
-    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,desiredReason,desiredEndedAt,createdAt,updatedAt) VALUES('old-a',2,'a','ca','ended','close',1,1,1),('old-b',2,'b','cb','ended','close',1,1,1);
+    INSERT INTO computers(id,name,daemonEndpoint,createdAt,updatedAt) VALUES(1,'A','${endpointA}',1,1),(2,'B','${endpointB}',1,1);
+    INSERT INTO agents(id,name,computerId,runtimeType,createdAt,updatedAt) VALUES(1,'Agent 1',1,'claude',1,1),(2,'Agent 2',2,'claude',1,1);
+    INSERT INTO repos(id,name,repoType,gitUrl,createdAt,updatedAt) VALUES(1,'Repo 1','git','https://github.com/acme/repo.git',1,1);
+    INSERT INTO tasks(id,repoId,title,status,agentIds,executorAgentId,createdAt,updatedAt) VALUES(1,1,'Live','open','[1,2]',1,1,1);
+    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,lastStatus,lastStatusAt,createdAt,updatedAt) VALUES(1,1,1,1,'active','idle',1,1,1),(2,1,2,2,'active','idle',1,1,1);
+    INSERT INTO tasks(id,repoId,title,status,closedAt,agentIds,createdAt,updatedAt) VALUES(2,1,'Old','closed',1,'[1,2]',1,1);
+    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,desiredReason,desiredEndedAt,createdAt,updatedAt) VALUES(3,2,1,1,'ended','close',1,1,1),(4,2,2,2,'ended','close',1,1,1);
   `)
   seeded.close()
   const center = new BeeCodeAIServer({
@@ -114,9 +114,9 @@ it('routes two Computers independently, survives restart, and cleans Daemon Task
   const base = `http://127.0.0.1:${address.port}`
   calls.length = 0
   expect(
-    (await rpc(base, 'runtime/listModels', { computerId: 'cb', runtimeType: 'claude' })).body.items,
+    (await rpc(base, 'runtime/listModels', { computerId: 2, runtimeType: 'claude' })).body.items,
   ).toMatchObject([{ value: 'b' }])
-  expect((await rpc(base, 'session/interrupt', { sessionId: 'sa' })).status).toBe(200)
+  expect((await rpc(base, 'session/interrupt', { sessionId: 1 })).status).toBe(200)
   await rpc(base, 'pullRequest/view', {
     taskId: 1,
     url: 'https://github.com/acme/repo/pull/1',
@@ -154,7 +154,7 @@ it('routes two Computers independently, survives restart, and cleans Daemon Task
   expect(
     (
       await rpc(`http://127.0.0.1:${next.port}`, 'runtime/listModels', {
-        computerId: 'ca',
+        computerId: 1,
         runtimeType: 'claude',
       })
     ).body.items,

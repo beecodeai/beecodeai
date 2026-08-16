@@ -18,7 +18,7 @@ interface SdkBufferEvent {
 interface TerminalEvent {
   kind: 'terminal'
   reason: 'dead' | 'closed'
-  sessionId: string
+  sessionId: number
   error?: { code: string; message: string }
 }
 
@@ -40,7 +40,7 @@ export type BufferEvent = SdkBufferEvent | TerminalEvent | UserPromptEvent | Con
 
 export interface SequencedEvent {
   seq: number
-  sessionId: string
+  sessionId: number
   timestamp: number
   event: BufferEvent
 }
@@ -50,7 +50,7 @@ export interface SequencedEvent {
 export type BufferEventCallback = (event: SequencedEvent) => void
 
 export class SessionStreamBuffer {
-  readonly sessionId: string
+  readonly sessionId: number
   completed = false
   /** 最近一次 append 的时间戳（供 ResourceMonitor 判断 turn 是否仍在产出） */
   lastAppendAt = 0
@@ -59,7 +59,7 @@ export class SessionStreamBuffer {
 
   private listeners = new Set<BufferEventCallback>()
 
-  constructor(sessionId: string) {
+  constructor(sessionId: number) {
     this.sessionId = sessionId
   }
 
@@ -99,25 +99,25 @@ export class SessionStreamBuffer {
 // ─── SessionStreamBufferManager ────────────────────────────────────────
 
 export class SessionStreamBufferManager {
-  private buffers = new Map<string, SessionStreamBuffer>()
+  private buffers = new Map<number, SessionStreamBuffer>()
 
-  create(sessionId: string): SessionStreamBuffer {
+  create(sessionId: number): SessionStreamBuffer {
     const buffer = new SessionStreamBuffer(sessionId)
     this.buffers.set(sessionId, buffer)
     return buffer
   }
 
-  getOrCreate(sessionId: string): SessionStreamBuffer {
+  getOrCreate(sessionId: number): SessionStreamBuffer {
     const existing = this.buffers.get(sessionId)
     if (existing) return existing
     return this.create(sessionId)
   }
 
-  get(sessionId: string): SessionStreamBuffer | undefined {
+  get(sessionId: number): SessionStreamBuffer | undefined {
     return this.buffers.get(sessionId)
   }
 
-  remove(sessionId: string): void {
+  remove(sessionId: number): void {
     this.buffers.delete(sessionId)
   }
 

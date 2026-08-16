@@ -4,12 +4,13 @@ import {
   assertComputer,
   sql as db,
   getRow,
+  IdSchema,
+  NameSchema,
   stamp as now,
   objectNotFound,
   parse,
   type Register,
   repoRow,
-  SlugSchema,
 } from './business-shared.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { mapSqliteError } from './sqlite-errors.js'
@@ -26,9 +27,9 @@ function validateGitUrl(url: string): string | null {
 const repoCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({
-      id: SlugSchema,
+      name: NameSchema,
       repoType: z.enum(['git', 'local_path']).optional().default('git'),
-      computerId: z.string().nullable().optional(),
+      computerId: IdSchema.nullable().optional(),
       gitUrl: z.string().nullable().optional(),
       branch: z.string().nullable().optional(),
       localPath: z.string().nullable().optional(),
@@ -37,7 +38,7 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
       allowInitScript: z.boolean().optional(),
       initSh: z.string().nullable().optional(),
       workdirCacheJson: z.string().nullable().optional(),
-      credentialIds: z.array(z.string()).optional(),
+      credentialIds: z.array(IdSchema).optional(),
     }),
     raw,
   )
@@ -67,10 +68,12 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
     if (!getRow(sqlite, 'credentials', cid)) objectNotFound('credential', cid)
   const t = now()
   try {
-    sqlite
-      .prepare('INSERT INTO repos VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    const result = sqlite
+      .prepare(
+        'INSERT INTO repos(name,repoType,computerId,gitUrl,branch,localPath,description,subdirectory,allowInitScript,initSh,workdirCacheJson,credentialIds,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      )
       .run(
-        p.id,
+        p.name,
         p.repoType,
         p.computerId ?? null,
         p.gitUrl ?? null,
@@ -85,10 +88,12 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
         t,
         t,
       )
+    return repoRow(
+      getRow(sqlite, 'repos', Number(result.lastInsertRowid)) as Record<string, unknown>,
+    )
   } catch (e) {
     throw mapSqliteError(e)
   }
-  return repoRow(getRow(sqlite, 'repos', p.id) as Record<string, unknown>)
 }
 const repoList: RpcHandler = async (ctx, raw) => {
   parse(z.object({}).strict(), raw)
@@ -107,7 +112,7 @@ const repoList: RpcHandler = async (ctx, raw) => {
   }
 }
 const repoGet: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: z.string() }), raw)
+  const p = parse(z.object({ id: IdSchema }), raw)
   const r = getRow(db(ctx), 'repos', p.id)
   if (!r || r.repoType === 'systemTest') objectNotFound('repo', p.id)
   return repoRow(r)
@@ -115,9 +120,10 @@ const repoGet: RpcHandler = async (ctx, raw) => {
 const repoUpdate: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({
-      id: z.string(),
+      id: IdSchema,
+      name: NameSchema.optional(),
       repoType: z.enum(['git', 'local_path']).optional(),
-      computerId: z.string().nullable().optional(),
+      computerId: IdSchema.nullable().optional(),
       localPath: z.string().nullable().optional(),
       gitUrl: z.string().nullable().optional(),
       branch: z.string().nullable().optional(),
@@ -126,7 +132,7 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
       allowInitScript: z.boolean().optional(),
       initSh: z.string().nullable().optional(),
       workdirCacheJson: z.string().nullable().optional(),
-      credentialIds: z.array(z.string()).optional(),
+      credentialIds: z.array(IdSchema).optional(),
     }),
     raw,
   )
@@ -158,6 +164,7 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
     }
   }
   const keys = [
+    'name',
     'repoType',
     'localPath',
     'gitUrl',
@@ -190,7 +197,7 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
   return repoGet(ctx, { id: p.id })
 }
 const repoDelete: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: z.string() }), raw)
+  const p = parse(z.object({ id: IdSchema }), raw)
   const sqlite = db(ctx)
   if (!getRow(sqlite, 'repos', p.id)) objectNotFound('repo', p.id)
   const used = sqlite

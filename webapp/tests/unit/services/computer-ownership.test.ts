@@ -6,22 +6,22 @@ import {
 } from '@/services/computer-ownership'
 
 const computers = [
-  { id: 'computer-a', displayName: 'Alpha', deletedAt: null, createdAt: 1, updatedAt: 1 },
-  { id: 'computer-b', displayName: 'Beta', deletedAt: 2, createdAt: 1, updatedAt: 2 },
+  { id: 1, name: 'Alpha', deletedAt: null, createdAt: 1, updatedAt: 1 },
+  { id: 2, name: 'Beta', deletedAt: 2, createdAt: 1, updatedAt: 2 },
 ]
 
 const agents = [
-  { id: 'zeta', computerId: 'computer-a', order: null },
-  { id: 'alpha', computerId: 'computer-a', order: 1 },
-  { id: 'orphan', computerId: 'computer-x', order: null },
+  { id: 11, name: 'Zeta', computerId: 1, order: null },
+  { id: 12, name: 'Alpha agent', computerId: 1, order: 1 },
+  { id: 13, name: 'Orphan', computerId: 99, order: null },
 ]
 
 describe('Computer ownership labels', () => {
   it('preserves normal, deleted, and unknown Computer identities', () => {
-    expect(getComputerLabel('computer-a', computers)).toBe('Alpha')
-    expect(getComputerLabel('computer-b', computers)).toBe('Beta（已删除）')
-    expect(getComputerLabel('computer-x', computers)).toBe('computer-x（未知 Computer）')
-    expect(getComputerOwnedAgentLabel(agents[0], computers)).toBe('Alpha / zeta')
+    expect(getComputerLabel(1, computers)).toBe('Alpha')
+    expect(getComputerLabel(2, computers)).toBe('Beta（已删除）')
+    expect(getComputerLabel(99, computers)).toBe('99（未知 Computer）')
+    expect(getComputerOwnedAgentLabel(agents[0], computers)).toBe('Alpha / Zeta · #11')
   })
 
   it('groups deterministically by Computer and Agent order', () => {
@@ -31,8 +31,8 @@ describe('Computer ownership labels', () => {
         group.agents.map((a) => a.id),
       ]),
     ).toEqual([
-      ['Alpha', ['alpha', 'zeta']],
-      ['computer-x（未知 Computer）', ['orphan']],
+      ['99（未知 Computer）', [13]],
+      ['Alpha', [12, 11]],
     ])
   })
 })

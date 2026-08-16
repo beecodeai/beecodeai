@@ -30,7 +30,7 @@ describe('Computer register walking skeleton', () => {
       req.on('end', async () => {
         registers++
         const register = JSON.parse(body)
-        expect(register).toEqual({ computerId: 'c1', listenPort: daemonPort })
+        expect(register).toEqual({ computerId: 859458, listenPort: daemonPort })
         const health = await fetch(`http://127.0.0.1:${daemonPort}/api/daemon/computer/health`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
@@ -38,7 +38,7 @@ describe('Computer register walking skeleton', () => {
         })
         healthBody = await health.json()
         res.setHeader('content-type', 'application/json')
-        res.end('{"ok":true,"computerId":"c1"}')
+        res.end('{"ok":true,"computerId":859458}')
         registerCompleted = true
       })
     })
@@ -57,13 +57,13 @@ describe('Computer register walking skeleton', () => {
       },
     })
     await writeComputerConfigAtomic(configPath, {
-      computerId: 'c1',
+      computerId: 859458,
       serverUrl: `http://127.0.0.1:${address.port}`,
     })
     expect(registers).toBe(0)
     await daemon.start()
     await waitFor(() => registerCompleted)
-    expect(healthBody).toEqual({ ok: true, computerId: 'c1' })
+    expect(healthBody).toEqual({ ok: true, computerId: 859458 })
     await waitFor(async () => {
       const status = await fetch(`http://127.0.0.1:${daemonPort}/api/daemon/status`)
       const body = (await status.json()) as { computerControl?: { register?: { state?: string } } }

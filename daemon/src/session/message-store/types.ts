@@ -54,7 +54,7 @@ export type MessageKind = 'raw' | 'normalized'
 // ─── SessionMessage 业务模型 ─────────────────────────────────────────
 
 export interface SessionMessage {
-  sessionId: string
+  sessionId: number
   runtimeType: string
   seq: number
   kind: MessageKind

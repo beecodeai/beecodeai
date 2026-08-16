@@ -1,4 +1,5 @@
 import type { Query, SDKUserMessage as QwenSDKUserMessage } from '@qwen-code/sdk'
+import { v7 } from 'uuid'
 import { resolveProviderModelInfo } from '../../services/model-utils'
 import { InputInbox } from '../shared/input-inbox'
 import {
@@ -75,7 +76,7 @@ export async function createQwenWorkerSession(
         includePartialMessages: false,
         ...(config.runtimeSessionId
           ? { resume: config.runtimeSessionId, sessionId: undefined }
-          : { sessionId: config.sessionId, resume: undefined }),
+          : { sessionId: v7(), resume: undefined }),
         stderr,
         logLevel: 'debug',
         excludeTools: ['ask_user_question', 'exit_plan_mode'],

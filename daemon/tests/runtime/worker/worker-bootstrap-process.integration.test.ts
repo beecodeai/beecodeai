@@ -59,7 +59,7 @@ describe('managed Runtime Worker bootstrap process', () => {
         'tsx',
         gateEntry,
         '--session-id',
-        'bootstrap-process-test',
+        '30556',
         '--daemon-url',
         `http://127.0.0.1:${daemonPort}`,
         '--',
@@ -68,7 +68,7 @@ describe('managed Runtime Worker bootstrap process', () => {
         'tsx',
         workerEntry,
         '--session-id',
-        'bootstrap-process-test',
+        '30556',
         '--daemon-url',
         `http://127.0.0.1:${daemonPort}`,
       ],
@@ -90,11 +90,11 @@ describe('managed Runtime Worker bootstrap process', () => {
     expect(callbacks).toEqual([
       {
         path: '/api/daemon/runtimeWorker/attach',
-        body: { sessionId: 'bootstrap-process-test', pid },
+        body: { sessionId: 30556, pid },
       },
       {
         path: '/api/daemon/runtimeWorker/bootstrap',
-        body: { sessionId: 'bootstrap-process-test', pid, port },
+        body: { sessionId: 30556, pid, port },
       },
     ])
     const commandLine = (await readFile(`/proc/${pid}/cmdline`, 'utf8')).split('\0')

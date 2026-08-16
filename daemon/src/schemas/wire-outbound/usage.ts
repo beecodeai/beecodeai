@@ -34,8 +34,8 @@ export const UsageReportSchema = z.object({
     TokenUsageSchema.extend({
       taskId: z.number().int().positive(),
       taskTitle: z.string(),
-      agentId: z.string(),
-      agentDisplayName: z.string(),
+      agentId: z.number().int().positive().safe(),
+      agentName: z.string(),
       runtimeType: z.string(),
       sessionCount: z.number().int().nonnegative(),
     }),

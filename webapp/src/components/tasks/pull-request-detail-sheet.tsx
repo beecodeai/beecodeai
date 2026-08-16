@@ -44,8 +44,8 @@ export {
 
 interface PullRequestDetailSheetProps {
   taskId: number
-  executorSessionId: string | null
-  executorAgentId: string | null
+  executorSessionId: number | null
+  executorAgentId: number | null
   onAgentAction: (content: string) => Promise<boolean>
   onSnapshotLoaded?: (link: PullRequestLink, snapshot: PullRequestSnapshot) => void
   link: PullRequestLink | null

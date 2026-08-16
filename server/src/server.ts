@@ -5,6 +5,7 @@ import { openDatabase, type ServerDatabase } from './db/database.js'
 import { createServerDependencies, type ServerDependencies } from './dependencies.js'
 import { toNodeHandler } from './http-bridge.js'
 import { createRouter } from './router-setup.js'
+import { ensureSystemTestRepo } from './system-test-repo.js'
 import { attachStreamWebSocket } from './ws-stream.js'
 
 export interface ServerConfig {
@@ -28,6 +29,7 @@ export class BeeCodeAIServer {
   async start(): Promise<{ host: string; port: number }> {
     if (this.httpServer) throw new Error('ServerAlreadyStarted')
     this.database = openDatabase(this.config.databasePath)
+    ensureSystemTestRepo(this.database.sqlite)
     const dependencies = createServerDependencies(this.database, {
       publicUrl:
         process.env.BEECODEAI_SERVER_PUBLIC_URL ??

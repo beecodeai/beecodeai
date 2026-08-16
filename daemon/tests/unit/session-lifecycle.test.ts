@@ -13,7 +13,7 @@ import { makeSinkEvents } from '../../src/session/turn-executor'
 
 function mockRuntime(messages: RuntimeOutput[]): IRuntimeSession {
   return {
-    sessionId: 'test',
+    sessionId: 733997,
     async *messages() {
       for (const m of messages) yield m
     },
@@ -39,7 +39,7 @@ describe('LongLivedSession + TurnSink (v4.3)', () => {
       onTerminal: vi.fn(),
     }
     const session = new LongLivedSession({
-      sessionId: 's1',
+      sessionId: 335153,
       runtimeSession: mockRuntime([output]),
       events: makeSinkEvents(sink),
     })
@@ -51,7 +51,7 @@ describe('LongLivedSession + TurnSink (v4.3)', () => {
 
   it('emits onDead from sink via onTerminal error', async () => {
     const errRuntime: IRuntimeSession = {
-      sessionId: 'err',
+      sessionId: 472062,
       async *messages() {
         yield { raw: {}, normalized: [] } as RuntimeOutput
         throw new Error('SDK crash')
@@ -65,7 +65,7 @@ describe('LongLivedSession + TurnSink (v4.3)', () => {
       onTerminal: vi.fn(),
     }
     const session = new LongLivedSession({
-      sessionId: 's2',
+      sessionId: 449419,
       runtimeSession: errRuntime,
       events: makeSinkEvents(sink),
     })
@@ -84,7 +84,7 @@ describe('LongLivedSession + TurnSink (v4.3)', () => {
       onTerminal: vi.fn(),
     }
     const session = new LongLivedSession({
-      sessionId: 's3',
+      sessionId: 296477,
       runtimeSession: mockRuntime([output]),
       events: makeSinkEvents(sink),
     })

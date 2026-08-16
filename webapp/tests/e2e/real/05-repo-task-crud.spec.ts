@@ -2,7 +2,8 @@ import { anchorComputer, expect, expectMutation, runPrefix, serverUrl, test } fr
 
 test('Repo and Task UI mutations read back from the real Server', async ({ page, request }) => {
   const computer = await anchorComputer(request)
-  const repoId = `${runPrefix}-repo`
+  const repoName = `${runPrefix} Repo`
+  const repoPath = `/tmp/${runPrefix}-repo`
   const taskTitle = `${runPrefix} task`
   const updatedTitle = `${runPrefix} task updated`
   const updatedDescription = `${runPrefix} description`
@@ -40,23 +41,26 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
   await page.goto('/repos')
   await page.getByRole('button', { name: '创建代码库' }).click()
   await page.getByRole('button', { name: '固定路径' }).click()
-  await page.getByPlaceholder('my-repo').fill(repoId)
+  await page.getByPlaceholder('例如：官方网站').fill(repoName)
   await page.getByPlaceholder('代码库描述（可选）').fill(`${runPrefix} repository`)
   const chooseComputer = page.getByRole('button', { name: '选择 Computer' })
   await chooseComputer.click()
-  await page.getByText(computer.displayName, { exact: true }).click()
-  await page.getByPlaceholder('~/my-project 或 /home/user/my-project').fill(`/tmp/${repoId}`)
+  await page.getByRole('button', { name: `${computer.name} #${computer.id}` }).click()
+  await page.getByPlaceholder('~/my-project 或 /home/user/my-project').fill(repoPath)
   const repoCreateResponse = await expectMutation(page, 'repo/create', async () => {
     await page.getByRole('button', { name: '创建', exact: true }).click()
   })
   expect(repoCreateResponse.request().postDataJSON()).toEqual({
-    id: repoId,
+    name: repoName,
     repoType: 'local_path',
     computerId: computer.id,
     description: `${runPrefix} repository`,
-    localPath: `/tmp/${repoId}`,
+    localPath: repoPath,
     credentialIds: [],
   })
+  const createdRepo = await repoCreateResponse.json()
+  const repoId = createdRepo.id as number
+  expect(Number.isSafeInteger(repoId) && repoId > 0).toBe(true)
   await expect(page).toHaveURL(/\/repos$/)
 
   const repoList = await request.post(`${serverUrl}/api/repo/list`, { data: {} })
@@ -66,7 +70,7 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
   )
 
   await page.goto(`/repos/${repoId}`)
-  const updatedLocalPath = `/tmp/${repoId}-updated`
+  const updatedLocalPath = `${repoPath}-updated`
   await page.getByPlaceholder('~/my-project 或 /home/user/my-project').fill(updatedLocalPath)
   await page.getByPlaceholder('代码库描述（可选）').fill(`${runPrefix} repository updated`)
   const repoUpdateResponse = await expectMutation(page, 'repo/update', async () => {
@@ -74,6 +78,7 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
   })
   expect(repoUpdateResponse.request().postDataJSON()).toEqual({
     id: repoId,
+    name: repoName,
     localPath: updatedLocalPath,
     description: `${runPrefix} repository updated`,
     credentialIds: [],
@@ -102,29 +107,33 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
     expect.arrayContaining([expect.objectContaining({ id: repoId })]),
   )
 
-  const taskRepoId = `${runPrefix}-task-repo`
+  const taskRepoName = `${runPrefix} Task Repo`
+  const taskRepoPath = `/tmp/${runPrefix}-task-repo`
   await page.getByRole('button', { name: '创建代码库' }).click()
   await page.getByRole('button', { name: '固定路径' }).click()
-  await page.getByPlaceholder('my-repo').fill(taskRepoId)
+  await page.getByPlaceholder('例如：官方网站').fill(taskRepoName)
   await page.getByPlaceholder('代码库描述（可选）').fill(`${runPrefix} task repository`)
   await page.getByRole('button', { name: '选择 Computer' }).click()
-  await page.getByText(computer.displayName, { exact: true }).click()
-  await page.getByPlaceholder('~/my-project 或 /home/user/my-project').fill(`/tmp/${taskRepoId}`)
+  await page.getByRole('button', { name: `${computer.name} #${computer.id}` }).click()
+  await page.getByPlaceholder('~/my-project 或 /home/user/my-project').fill(taskRepoPath)
   const taskRepoCreateResponse = await expectMutation(page, 'repo/create', async () => {
     await page.getByRole('button', { name: '创建', exact: true }).click()
   })
   expect(taskRepoCreateResponse.request().postDataJSON()).toEqual({
-    id: taskRepoId,
+    name: taskRepoName,
     repoType: 'local_path',
     computerId: computer.id,
     description: `${runPrefix} task repository`,
-    localPath: `/tmp/${taskRepoId}`,
+    localPath: taskRepoPath,
     credentialIds: [],
   })
+  const createdTaskRepo = await taskRepoCreateResponse.json()
+  const taskRepoId = createdTaskRepo.id as number
+  expect(Number.isSafeInteger(taskRepoId) && taskRepoId > 0).toBe(true)
   await expect(page).toHaveURL(/\/repos$/)
 
   await page.goto('/home/tasks/create')
-  await page.getByRole('button', { name: taskRepoId, exact: true }).click()
+  await page.getByRole('button', { name: `${taskRepoName} · #${taskRepoId}`, exact: true }).click()
   await page.getByPlaceholder('输入任务标题...').fill(taskTitle)
   await page
     .locator('[contenteditable="true"][data-placeholder="详细描述你的任务..."]')
@@ -137,12 +146,11 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
     repoId: taskRepoId,
     title: taskTitle,
     description: `${runPrefix} initial`,
-    authorId: 'boss',
-    authorType: 'human',
   })
 
   await expect(page).toHaveURL(/\/home\/tasks\/[^/]+$/)
-  const task = { id: page.url().split('/').pop()! }
+  const task = { id: Number(page.url().split('/').pop()) }
+  expect(Number.isSafeInteger(task.id) && task.id > 0).toBe(true)
   const taskCreatePageGet = await taskCreatePageGetPromise
   expect(taskCreatePageGet.status).toBe(200)
   expect(taskCreatePageGet.body).toMatchObject({ id: task.id, title: taskTitle })

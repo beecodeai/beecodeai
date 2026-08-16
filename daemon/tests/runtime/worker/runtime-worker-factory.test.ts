@@ -32,7 +32,7 @@ vi.mock('../../../src/runtime/worker/runtime-worker-supervisor.js', () => ({
         port: 4321,
         result: {
           status: 'started',
-          sessionId: 's-opencode',
+          sessionId: 586789,
           runtimeSessionId: 'runtime-opencode',
           warnings: [],
         },
@@ -74,7 +74,7 @@ describe('cleanStaleLease', () => {
     dirs.push(dir)
     const storePath = join(dir, 's.sqlite')
 
-    expect(() => cleanStaleLease(storePath, 's1')).not.toThrow()
+    expect(() => cleanStaleLease(storePath, 335153)).not.toThrow()
   })
 
   it('removes an existing stale lease file', () => {
@@ -84,7 +84,7 @@ describe('cleanStaleLease', () => {
     const leasePath = `${storePath}.writer-lease`
     writeFileSync(leasePath, '{"pid":99999}')
 
-    cleanStaleLease(storePath, 's1')
+    cleanStaleLease(storePath, 335153)
 
     expect(existsSync(leasePath)).toBe(false)
   })
@@ -98,7 +98,7 @@ describe('cleanStaleLease', () => {
     chmodSync(dir, 0o500)
 
     try {
-      expect(() => cleanStaleLease(storePath, 's1')).toThrow(/failed to clean stale writer-lease/)
+      expect(() => cleanStaleLease(storePath, 335153)).toThrow(/failed to clean stale writer-lease/)
     } finally {
       chmodSync(dir, 0o700)
     }
@@ -130,46 +130,46 @@ describe('OpenCode daemon-owned artifact path', () => {
           projectWorkerMessages: vi.fn(),
         } as never,
         scope: {
-          sessionId: 's-opencode',
+          sessionId: 586789,
           attachPid: vi.fn(),
           waitUntilEmpty: vi.fn(),
           kill: vi.fn(),
           close: vi.fn(),
         },
         serverUrl: 'https://server.example.test',
-        sessionId: 's-opencode',
+        sessionId: 586789,
         taskId: 1019,
-        agentId: 'agent-a',
+        agentId: 529838,
         workdir: dataDir,
         context: undefined,
         providerEnv: { OPENAI_API_KEY: 'key-a' },
-        modelProviderId: 'provider-a',
+        modelProviderId: 462068,
         runtimeSessionId: undefined,
         runtimeType: 'opencode',
       })
 
       const options = workerMocks.supervisorOptions as {
-        startConfig: { opencodeConfigDir?: string; modelProviderId?: string }
-        onScopeCleanup(sessionId: string): void
+        startConfig: { opencodeConfigDir?: string; modelProviderId?: number }
+        onScopeCleanup(sessionId: number): void
       }
-      const expectedConfigDir = join(dataDir, 'opencode-v2-configs', 's-opencode')
+      const expectedConfigDir = join(dataDir, 'opencode-v2-configs', '586789')
       expect(options.startConfig.opencodeConfigDir).toBe(expectedConfigDir)
-      expect(options.startConfig.modelProviderId).toBe('provider-a')
+      expect(options.startConfig.modelProviderId).toBe(462068)
       expect(workerMocks.renderGuardWrappers).toHaveBeenCalledWith({
         wrappersDir: expect.any(String),
         cliContext: {
           executable: expect.stringMatching(/beecodeai$/),
           serverUrl: 'https://server.example.test',
           daemonUrl: 'http://127.0.0.1:3000',
-          sessionId: 's-opencode',
-          agentId: 'agent-a',
+          sessionId: 586789,
+          agentId: 529838,
           taskId: 1019,
         },
       })
 
       mkdirSync(expectedConfigDir, { recursive: true })
       writeFileSync(join(expectedConfigDir, 'opencode.json'), '{}')
-      options.onScopeCleanup('s-opencode')
+      options.onScopeCleanup(586789)
 
       expect(existsSync(expectedConfigDir)).toBe(false)
     } finally {

@@ -11,9 +11,9 @@ import type { WorkerStartConfig } from '../../src/runtime/worker/worker-protocol
 const registered: string[] = []
 const startConfig: WorkerStartConfig = {
   runtimeType: 'pi',
-  sessionId: 's1',
+  sessionId: 335153,
   taskId: 1013,
-  agentId: 'a1',
+  agentId: 603396,
   workdir: '/workdir',
   messageStorePath: '/sessions/s1.sqlite',
   runtimeEnv: {},
@@ -26,8 +26,8 @@ function registerSupervisor() {
     reportStartupResult: vi.fn(),
     reportCommitted: vi.fn(),
   }
-  runtimeWorkerRegistry.register('s1', supervisor)
-  registered.push('s1')
+  runtimeWorkerRegistry.register(335153, supervisor)
+  registered.push(335153)
   return supervisor
 }
 
@@ -41,7 +41,7 @@ describe('runtimeWorker daemon callbacks', () => {
     await expect(
       handleRuntimeWorkerAttach(
         { registry: {} as never, requestId: 'r1' },
-        { sessionId: 's1', pid: 4312 },
+        { sessionId: 335153, pid: 4312 },
       ),
     ).resolves.toBeNull()
     expect(supervisor.attach).toHaveBeenCalledWith(4312)
@@ -52,7 +52,7 @@ describe('runtimeWorker daemon callbacks', () => {
     await expect(
       handleRuntimeWorkerBootstrap(
         { registry: {} as never, requestId: 'r1' },
-        { sessionId: 's1', pid: 4312, port: 43123 },
+        { sessionId: 335153, pid: 4312, port: 43123 },
       ),
     ).resolves.toEqual(startConfig)
     expect(supervisor.bootstrap).toHaveBeenCalledWith(4312, 43123)
@@ -62,7 +62,7 @@ describe('runtimeWorker daemon callbacks', () => {
     const supervisor = registerSupervisor()
     const result = {
       status: 'resume-invalid' as const,
-      sessionId: 's1',
+      sessionId: 335153,
       reason: 'not_found' as const,
       message: 'missing runtime session',
     }
@@ -76,13 +76,13 @@ describe('runtimeWorker daemon callbacks', () => {
     await expect(
       handleRuntimeWorkerAttach(
         { registry: {} as never, requestId: 'r1' },
-        { sessionId: 'missing', pid: 4312 },
+        { sessionId: 549306, pid: 4312 },
       ),
     ).rejects.toThrow(/not found/i)
     await expect(
       handleRuntimeWorkerBootstrap(
         { registry: {} as never, requestId: 'r1' },
-        { sessionId: 's1', pid: 4312, port: 0 },
+        { sessionId: 335153, pid: 4312, port: 0 },
       ),
     ).rejects.toThrow(/runtimeWorker\/bootstrap/)
   })
@@ -92,7 +92,7 @@ describe('runtimeWorker daemon callbacks', () => {
     await expect(
       handleRuntimeWorkerMessageCommitted(
         { registry: {} as never, requestId: 'r1' },
-        { sessionId: 's1', committedThrough: 17 },
+        { sessionId: 335153, committedThrough: 17 },
       ),
     ).resolves.toBeNull()
     expect(supervisor.reportCommitted).toHaveBeenCalledWith(17)

@@ -12,10 +12,10 @@ import { describe, expect, it } from 'vitest'
 import { AGENT_DETAIL_FIELDS, AGENT_LIST_COLUMNS } from '../../src/cli/commands/agent.js'
 
 describe('AGENT_LIST_COLUMNS 字段名', () => {
-  it('包含 displayName（不是错误的 name）', () => {
+  it('包含 name', () => {
     const keys = AGENT_LIST_COLUMNS.map((c) => c.key)
-    expect(keys).toContain('displayName')
-    expect(keys).not.toContain('name')
+    expect(keys).toContain('name')
+    expect(keys).not.toContain('displayName')
   })
 
   it('不包含 status（schema 没有此字段）', () => {
@@ -36,10 +36,10 @@ describe('AGENT_LIST_COLUMNS 字段名', () => {
 })
 
 describe('AGENT_DETAIL_FIELDS 字段名', () => {
-  it('包含 displayName（不是错误的 name）', () => {
+  it('包含 name', () => {
     const keys = AGENT_DETAIL_FIELDS.map(([k]) => k)
-    expect(keys).toContain('displayName')
-    expect(keys).not.toContain('name')
+    expect(keys).toContain('name')
+    expect(keys).not.toContain('displayName')
   })
 
   it('不包含 status（schema 没有此字段）', () => {

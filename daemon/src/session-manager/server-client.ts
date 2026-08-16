@@ -7,11 +7,7 @@ import { attachmentDownloadPath, attachmentRelativePath } from '../utils/attachm
 import type { EnsureSessionRequest } from './session-manager'
 import type { StatusAcknowledgement } from './status-notifier'
 
-const id = z
-  .string()
-  .min(1)
-  .max(256)
-  .refine((value) => value.trim().length > 0)
+const id = z.number().int().positive().safe()
 const nullableId = id.nullable()
 const timestamp = z.number().int().nonnegative()
 const nullableTimestamp = timestamp.nullable()
@@ -29,7 +25,7 @@ const sessionSchema = z.object({ id, taskId, agentId: id, computerId: id })
 const agentSchema = z.object({
   id,
   computerId: id,
-  displayName: z.string().max(10_000),
+  name: z.string().max(10_000),
   description: z.string().max(100_000),
   providerId: nullableId,
   runtimeType: z.enum(MANAGED_RUNTIME_TYPES),
@@ -68,6 +64,7 @@ const taskSchema = z.object({
 })
 const repoSchema = z.object({
   id,
+  name: z.string().max(10_000),
   repoType: z.enum(['git', 'local_path', 'systemTest']),
   computerId: nullableId,
   gitUrl: z.string().nullable(),
@@ -292,14 +289,14 @@ export type ProviderMaterialization = z.infer<typeof providerSchema>
 
 export interface SessionServerClientOptions {
   serverUrl: string
-  computerId: string
+  computerId: number
   timeoutMs?: number
   fetch?: typeof fetch
 }
 
 export class SessionServerClient {
   private readonly serverUrl: string
-  private readonly computerId: string
+  private readonly computerId: number
   private readonly timeoutMs: number
   private readonly request: typeof fetch
 
@@ -325,8 +322,8 @@ export class SessionServerClient {
   }
 
   async materializeCredential(
-    sessionId: string,
-    credentialId: string,
+    sessionId: number,
+    credentialId: number,
   ): Promise<CredentialMaterialization> {
     const parsed = credentialSchema.safeParse(
       await this.post('/api/daemon/credential/materialize', {
@@ -340,8 +337,8 @@ export class SessionServerClient {
   }
 
   async materializeProvider(
-    sessionId: string,
-    providerId: string,
+    sessionId: number,
+    providerId: number,
   ): Promise<ProviderMaterialization> {
     const parsed = providerSchema.safeParse(
       await this.post('/api/daemon/provider/materialize', {
@@ -354,7 +351,7 @@ export class SessionServerClient {
     return parsed.data
   }
 
-  async catchUpTaskEvents(sessionId: string, afterEventId: number, limit: number) {
+  async catchUpTaskEvents(sessionId: number, afterEventId: number, limit: number) {
     if (
       !Number.isSafeInteger(afterEventId) ||
       afterEventId < 0 ||
@@ -411,7 +408,7 @@ export class SessionServerClient {
     }
   }
 
-  async notifyStatusChanged(sessionId: string): Promise<StatusAcknowledgement> {
+  async notifyStatusChanged(sessionId: number): Promise<StatusAcknowledgement> {
     const parsed = acknowledgementSchema.safeParse(
       await this.post('/api/daemon/session/statusChanged', {
         sessionId: sessionId,

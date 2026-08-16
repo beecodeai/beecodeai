@@ -21,11 +21,11 @@ function sdkAssist(): BufferEvent {
 }
 
 function terminal(reason: 'dead' | 'closed' = 'closed'): BufferEvent {
-  return { kind: 'terminal', reason, sessionId: 'sess' }
+  return { kind: 'terminal', reason, sessionId: 333687 }
 }
 
 function sequenced(seq: number, event: BufferEvent): SequencedEvent {
-  return { seq, sessionId: 'sess', timestamp: Date.now(), event }
+  return { seq, sessionId: 333687, timestamp: Date.now(), event }
 }
 
 // ─── SessionStreamBuffer ──────────────────────────────────────────────
@@ -77,7 +77,7 @@ describe('SessionStreamBuffer.broadcast', () => {
       sequenced(2, {
         kind: 'terminal',
         reason: 'dead',
-        sessionId: 'sess',
+        sessionId: 333687,
         error: { code: 'InternalError', message: 'boom' },
       }),
     )
@@ -124,9 +124,9 @@ describe('SessionStreamBufferManager', () => {
 
   it('remove drops the buffer immediately', () => {
     const m = new SessionStreamBufferManager()
-    m.create('sess')
-    m.remove('sess')
-    expect(m.get('sess')).toBeUndefined()
+    m.create(333687)
+    m.remove(333687)
+    expect(m.get(333687)).toBeUndefined()
   })
 
   it('activeCount reflects current buffer count', () => {

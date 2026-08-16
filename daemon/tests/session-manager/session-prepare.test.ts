@@ -2,13 +2,13 @@ import { describe, expect, it, vi } from 'vitest'
 import { createSessionPrepare } from '../../src/session-manager/session-prepare'
 
 const context = {
-  session: { id: 's1', taskId: 1013, agentId: 'a1', computerId: 'c1' },
-  agent: { id: 'a1', providerId: 'p1' },
-  task: { credentialIds: ['task', 'shared', 'task'] },
-  repo: { id: 'r1', credentialIds: ['repo', 'shared'] },
+  session: { id: 335153, taskId: 1013, agentId: 603396, computerId: 859458 },
+  agent: { id: 603396, providerId: 462068 },
+  task: { credentialIds: [150227, 125972, 150227] },
+  repo: { id: 'r1', credentialIds: [488764, 125972] },
   referencedRepos: [
-    { id: 'rr1', credentialIds: ['referenced', 'repo'] },
-    { id: 'rr2', credentialIds: ['last', 'shared'] },
+    { id: 'rr1', credentialIds: [730758, 488764] },
+    { id: 'rr2', credentialIds: [822812, 125972] },
   ],
   memories: [],
 } as never
@@ -29,7 +29,7 @@ describe('createSessionPrepare', () => {
         }),
         materializeProvider: vi.fn(async () => {
           calls.push('provider')
-          return { providerId: 'p1', env: {} }
+          return { providerId: 462068, env: {} }
         }),
       },
       rollback: vi.fn(async () => undefined),
@@ -42,19 +42,19 @@ describe('createSessionPrepare', () => {
       }),
     })
     await expect(
-      prepare({ sessionId: 's1', taskId: 1013, agentId: 'a1' }, new AbortController().signal),
+      prepare({ sessionId: 335153, taskId: 1013, agentId: 603396 }, new AbortController().signal),
     ).resolves.toBe(runtime)
     expect(calls).toEqual([
       'context',
-      'credential:task',
+      'credential:150227',
       'local-materialize',
-      'credential:shared',
+      'credential:125972',
       'local-materialize',
-      'credential:repo',
+      'credential:488764',
       'local-materialize',
-      'credential:referenced',
+      'credential:730758',
       'local-materialize',
-      'credential:last',
+      'credential:822812',
       'local-materialize',
       'provider',
       'runtime',
@@ -68,7 +68,7 @@ describe('createSessionPrepare', () => {
         getExecutionContext: async () =>
           ({
             ...context,
-            task: { credentialIds: ['task'] },
+            task: { credentialIds: [150227] },
             repo: { ...context.repo, credentialIds: [] },
             referencedRepos: [],
           }) as never,
@@ -82,7 +82,7 @@ describe('createSessionPrepare', () => {
       openRuntime,
     })
     await expect(
-      prepare({ sessionId: 's1', taskId: 1013, agentId: 'a1' }, new AbortController().signal),
+      prepare({ sessionId: 335153, taskId: 1013, agentId: 603396 }, new AbortController().signal),
     ).rejects.toThrow('invalid credential')
     expect(openRuntime).not.toHaveBeenCalled()
   })
@@ -104,7 +104,7 @@ describe('createSessionPrepare', () => {
       openRuntime,
     })
     await expect(
-      prepare({ sessionId: 's1', taskId: 1013, agentId: 'a1' }, abort.signal),
+      prepare({ sessionId: 335153, taskId: 1013, agentId: 603396 }, abort.signal),
     ).rejects.toMatchObject({ name: 'AbortError' })
     expect(openRuntime).not.toHaveBeenCalled()
   })
@@ -114,8 +114,8 @@ describe('createSessionPrepare', () => {
     const openRuntime = vi.fn()
     const twoCredentials = {
       ...context,
-      task: { credentialIds: ['c1'] },
-      repo: { ...context.repo, credentialIds: ['c2'] },
+      task: { credentialIds: [859458] },
+      repo: { ...context.repo, credentialIds: [140408] },
       referencedRepos: [],
     } as never
     const prepare = createSessionPrepare({
@@ -123,7 +123,7 @@ describe('createSessionPrepare', () => {
         getExecutionContext: async () => twoCredentials,
         materializeCredential: vi
           .fn()
-          .mockResolvedValueOnce({ credentialId: 'c1', envText: 'CANARY', files: [] })
+          .mockResolvedValueOnce({ credentialId: 859458, envText: 'CANARY', files: [] })
           .mockRejectedValueOnce(new Error('second credential failed')),
         materializeProvider: vi.fn(),
       },
@@ -132,9 +132,9 @@ describe('createSessionPrepare', () => {
       openRuntime,
     })
     await expect(
-      prepare({ sessionId: 's1', taskId: 1013, agentId: 'a1' }, new AbortController().signal),
+      prepare({ sessionId: 335153, taskId: 1013, agentId: 603396 }, new AbortController().signal),
     ).rejects.toThrow('second credential failed')
-    expect(rollback).toHaveBeenCalledWith('s1')
+    expect(rollback).toHaveBeenCalledWith(335153)
     expect(openRuntime).not.toHaveBeenCalled()
   })
 
@@ -143,8 +143,8 @@ describe('createSessionPrepare', () => {
     const prepare = createSessionPrepare({
       server: {
         getExecutionContext: async () => context,
-        materializeCredential: async () => ({ credentialId: 'c1', envText: 'CANARY', files: [] }),
-        materializeProvider: async () => ({ providerId: 'p1', env: {} }),
+        materializeCredential: async () => ({ credentialId: 859458, envText: 'CANARY', files: [] }),
+        materializeProvider: async () => ({ providerId: 462068, env: {} }),
       },
       materialize: vi.fn(async () => undefined),
       rollback,
@@ -153,8 +153,8 @@ describe('createSessionPrepare', () => {
       },
     })
     await expect(
-      prepare({ sessionId: 's1', taskId: 1013, agentId: 'a1' }, new AbortController().signal),
+      prepare({ sessionId: 335153, taskId: 1013, agentId: 603396 }, new AbortController().signal),
     ).rejects.toThrow('Runtime open failed')
-    expect(rollback).toHaveBeenCalledWith('s1')
+    expect(rollback).toHaveBeenCalledWith(335153)
   })
 })

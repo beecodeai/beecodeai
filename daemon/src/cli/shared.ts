@@ -75,7 +75,7 @@ export function resolveDaemonBaseUrl(): string {
 }
 
 /** Read the current session agent identity, when available. */
-export function getAgentId(): string | null {
+export function getAgentId(): number | null {
   return getSessionContext()?.agentId ?? null
 }
 
@@ -85,7 +85,7 @@ export function getAgentId(): string | null {
  * 适用场景：task create/close/update...、comment create 等写命令。
  * 异常由 withErrorHandling 捕获 → 打印错误信息 → exit(1)。
  */
-export function requireAgentId(): string {
+export function requireAgentId(): number {
   const id = getAgentId()
   if (!id) {
     throw new Error('无法确定 Agent 身份：缺少 session context')
@@ -104,6 +104,12 @@ export function getAuthorTaskId(): number | null {
  * 适用场景：task create/close/update...、comment create 等写命令。
  * 异常由 withErrorHandling 捕获 → 打印错误信息 → exit(1)。
  */
+export function parsePositiveId(value: string): number {
+  const id = Number(value)
+  if (!Number.isSafeInteger(id) || id <= 0) throw new Error('ID 必须是正整数')
+  return id
+}
+
 export function parseTaskId(value: string): number {
   const id = Number(value)
   if (!Number.isSafeInteger(id) || id <= 0) {
@@ -121,7 +127,7 @@ export function requireTaskId(): number {
 }
 
 /** 必须获取当前 Session identity。 */
-export function requireSessionId(): string {
+export function requireSessionId(): number {
   const id = getSessionContext()?.sessionId
   if (!id) {
     throw new Error('无法确定 Session 上下文：缺少 session context')

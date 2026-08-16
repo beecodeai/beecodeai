@@ -33,7 +33,7 @@ describe('production round process/readiness orchestration', () => {
         },
         createComputer: async () => {
           order.push('computerCreate')
-          return 'computer_1'
+          return 483267
         },
         writeDaemonConfig: async () => order.push('writeConfig'),
         startDaemon: (_isolation, onRequestFact) => {
@@ -59,7 +59,7 @@ describe('production round process/readiness orchestration', () => {
       },
     )
 
-    expect(result).toMatchObject({ round: 1, computerId: 'computer_1', cleanupConfirmed: true })
+    expect(result).toMatchObject({ round: 1, computerId: 483267, cleanupConfirmed: true })
     expect(order).toEqual([
       'startServer',
       'serverHealth',
@@ -68,7 +68,7 @@ describe('production round process/readiness orchestration', () => {
       'startDaemon',
       'daemonHealth',
       'serverStatus',
-      'execute:computer_1:2',
+      'execute:483267:2',
       'stop:2',
       'stop:1',
       'removeIsolation',
@@ -92,7 +92,7 @@ it('reports failed operations only after attempting every cleanup step', async (
       }),
       startServer: () => ({ pid: 1 }),
       waitServer: async () => undefined,
-      createComputer: async () => 'computer-2',
+      createComputer: async () => 772653,
       writeDaemonConfig: async () => undefined,
       startDaemon: () => ({ pid: 2 }),
       waitDaemon: async () => undefined,
@@ -109,7 +109,7 @@ it('reports failed operations only after attempting every cleanup step', async (
     message: 'runtime failed',
     evidence: {
       round: 2,
-      computerId: 'computer-2',
+      computerId: 772653,
       cleanupConfirmed: false,
       cleanupIssues: ['Daemon cleanup failed'],
     },

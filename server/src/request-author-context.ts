@@ -1,12 +1,12 @@
 import type Database from 'better-sqlite3'
 import { z } from 'zod'
-import { getRow, objectNotFound } from './business-shared.js'
+import { getRow, IdSchema, numberArray, objectNotFound } from './business-shared.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import type { Author } from './task-events.js'
 
 type Context = {
-  sessionId: string
-  agentId: string
+  sessionId: number
+  agentId: number
   taskId: number
 }
 function parseContext(encoded: string): Context {
@@ -20,8 +20,8 @@ function parseContext(encoded: string): Context {
   }
   const result = z
     .object({
-      sessionId: z.string().min(1),
-      agentId: z.string().min(1),
+      sessionId: IdSchema,
+      agentId: IdSchema,
       taskId: z.number().int().positive(),
     })
     .safeParse(value)
@@ -36,7 +36,7 @@ export function resolveRequestAuthor(ctx: Parameters<RpcHandler>[0]): Author {
   if (!session)
     throw new RpcError('SessionNotFound', 'Session not found', { sessionId: context.sessionId })
   const taskId = Number(session.taskId)
-  const agentId = String(session.agentId)
+  const agentId = Number(session.agentId)
   const task = getRow(db, 'tasks', taskId)
   if (!task) objectNotFound('task', taskId)
   return { type: 'agent', id: agentId, taskId }
@@ -46,7 +46,7 @@ export function isPrivilegedExecutor(db: Database.Database, author: Author): boo
   if (author.type !== 'agent' || author.taskId === null) return false
   const task = getRow(db, 'tasks', author.taskId)
   if (!task) return false
-  const activeAgentIds = JSON.parse(String(task.agentIds)) as string[]
+  const activeAgentIds = numberArray(task.agentIds)
   return (
     task.status === 'open' &&
     Boolean(task.privilegedMode) &&
@@ -64,7 +64,7 @@ export function isActiveTaskRole(
   if (author.type !== 'agent' || author.taskId !== taskId) return false
   const task = getRow(db, 'tasks', taskId)
   if (task?.status !== 'open') return false
-  const activeAgentIds = JSON.parse(String(task.agentIds)) as string[]
+  const activeAgentIds = numberArray(task.agentIds)
   const roleAgentId = role === 'executor' ? task.executorAgentId : task.reviewerAgentId
   return roleAgentId === author.id && activeAgentIds.includes(author.id)
 }

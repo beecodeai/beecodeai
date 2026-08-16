@@ -68,7 +68,7 @@ async function daemon(computerId: string, seen: string[]) {
 
 describe('server session control', () => {
   it('registers only after health identity verification and keeps list/get center-only', async () => {
-    const c = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
+    const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const seen: string[] = []
     const port = await daemon(c, seen)
     const registered = await rpc('daemon/computer/register', {
@@ -86,23 +86,27 @@ describe('server session control', () => {
     expect(seen).toHaveLength(before)
   })
   it('atomically plans desired sessions and dispatches ensure after commit', async () => {
-    const c = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
+    const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const seen: string[] = []
     const port = await daemon(c, seen)
     await rpc('daemon/computer/register', { computerId: c, listenPort: port })
-    await rpc('agent/create', { id: 'a1', computerId: c, runtimeType: 'claude' })
-    await rpc('repo/create', { id: 'r1', repoType: 'git', gitUrl: 'git@example.com:r1.git' })
-    const t = (await rpc('task/create', { repoId: 'r1', title: 'T' })).body as { id: string }
+    await rpc('agent/create', { name: 'Fixture agent a1', computerId: c, runtimeType: 'claude' })
+    await rpc('repo/create', {
+      name: 'Fixture repo r1',
+      repoType: 'git',
+      gitUrl: 'git@example.com:r1.git',
+    })
+    const t = (await rpc('task/create', { repoId: 1, title: 'T' })).body as { id: string }
     await rpc('task/updateAgents', {
       id: t.id,
-      changes: [{ action: 'assign_agent', agentId: 'a1' }],
+      changes: [{ action: 'assign_agent', agentId: 1 }],
     })
     await new Promise((r) => setTimeout(r, 20))
     expect((await rpc('session/list', {})).body.items).toHaveLength(1)
     expect(seen).toContain('/api/daemon/session/ensure')
   })
   it('rejects a wrong health identity without overwriting the prior endpoint', async () => {
-    const c = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
+    const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const goodSeen: string[] = []
     const goodPort = await daemon(c, goodSeen)
     await rpc('daemon/computer/register', { computerId: c, listenPort: goodPort })
@@ -116,7 +120,7 @@ describe('server session control', () => {
     )
   })
   it('keeps committed desired state when post-commit delivery fails', async () => {
-    const c = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
+    const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const failing = createServer(async (req, res) => {
       const chunks = []
       for await (const chunk of req) chunks.push(chunk)
@@ -133,14 +137,18 @@ describe('server session control', () => {
     const address = failing.address()
     if (!address || typeof address === 'string') throw 0
     await rpc('daemon/computer/register', { computerId: c, listenPort: address.port })
-    await rpc('agent/create', { id: 'a1', computerId: c, runtimeType: 'claude' })
-    await rpc('repo/create', { id: 'r1', repoType: 'git', gitUrl: 'git@example.com:r1.git' })
-    const t = (await rpc('task/create', { repoId: 'r1', title: 'T' })).body as { id: string }
+    await rpc('agent/create', { name: 'Fixture agent a1', computerId: c, runtimeType: 'claude' })
+    await rpc('repo/create', {
+      name: 'Fixture repo r1',
+      repoType: 'git',
+      gitUrl: 'git@example.com:r1.git',
+    })
+    const t = (await rpc('task/create', { repoId: 1, title: 'T' })).body as { id: string }
     expect(
       (
         await rpc('task/updateAgents', {
           id: t.id,
-          changes: [{ action: 'assign_agent', agentId: 'a1' }],
+          changes: [{ action: 'assign_agent', agentId: 1 }],
         })
       ).response.status,
     ).toBe(200)
@@ -149,16 +157,20 @@ describe('server session control', () => {
     ])
   })
   it('closes then reopens with a new session id and does not wait for event delivery', async () => {
-    const c = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
+    const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const seen: string[] = []
     const port = await daemon(c, seen)
     await rpc('daemon/computer/register', { computerId: c, listenPort: port })
-    await rpc('agent/create', { id: 'a1', computerId: c, runtimeType: 'claude' })
-    await rpc('repo/create', { id: 'r1', repoType: 'git', gitUrl: 'git@example.com:r1.git' })
-    const t = (await rpc('task/create', { repoId: 'r1', title: 'T' })).body as { id: string }
+    await rpc('agent/create', { name: 'Fixture agent a1', computerId: c, runtimeType: 'claude' })
+    await rpc('repo/create', {
+      name: 'Fixture repo r1',
+      repoType: 'git',
+      gitUrl: 'git@example.com:r1.git',
+    })
+    const t = (await rpc('task/create', { repoId: 1, title: 'T' })).body as { id: string }
     await rpc('task/updateAgents', {
       id: t.id,
-      changes: [{ action: 'assign_agent', agentId: 'a1' }],
+      changes: [{ action: 'assign_agent', agentId: 1 }],
     })
     const first = (
       (await rpc('session/list', { taskId: t.id })).body.items as Array<{ id: string }>
@@ -175,24 +187,28 @@ describe('server session control', () => {
     expect(active).not.toBe(first)
   })
   it('computer delete ends sessions without changing membership and stops after commit', async () => {
-    const c = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
+    const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const seen: string[] = []
     const port = await daemon(c, seen)
     await rpc('daemon/computer/register', { computerId: c, listenPort: port })
-    await rpc('agent/create', { id: 'a1', computerId: c, runtimeType: 'claude' })
-    await rpc('repo/create', { id: 'r1', repoType: 'git', gitUrl: 'git@example.com:r1.git' })
-    const t = (await rpc('task/create', { repoId: 'r1', title: 'T' })).body as { id: string }
+    await rpc('agent/create', { name: 'Fixture agent a1', computerId: c, runtimeType: 'claude' })
+    await rpc('repo/create', {
+      name: 'Fixture repo r1',
+      repoType: 'git',
+      gitUrl: 'git@example.com:r1.git',
+    })
+    const t = (await rpc('task/create', { repoId: 1, title: 'T' })).body as { id: string }
     await rpc('task/updateAgents', {
       id: t.id,
-      changes: [{ action: 'assign_agent', agentId: 'a1' }],
+      changes: [{ action: 'assign_agent', agentId: 1 }],
     })
     await rpc('computer/delete', { id: c })
     await new Promise((r) => setTimeout(r, 20))
-    expect((await rpc('task/get', { id: t.id })).body.agentIds).toEqual(['a1'])
+    expect((await rpc('task/get', { id: t.id })).body.agentIds).toEqual([1])
     expect(seen).toContain('/api/daemon/session/stop')
   })
   it('ignores an unknown register extension and always routes through the socket peer', async () => {
-    const c = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
+    const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const seen: string[] = []
     const port = await daemon(c, seen)
     const registered = await rpc('daemon/computer/register', {
@@ -208,7 +224,7 @@ describe('server session control', () => {
   })
 
   it('uses the socket peer instead of a forged peer header', async () => {
-    const c = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
+    const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const seen: string[] = []
     const port = await daemon(c, seen)
     const registered = await rpc(
@@ -221,13 +237,17 @@ describe('server session control', () => {
   })
 
   it('does not dispatch when the desired-state transaction rolls back', async () => {
-    const c = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
+    const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const seen: string[] = []
     const port = await daemon(c, seen)
     await rpc('daemon/computer/register', { computerId: c, listenPort: port })
-    await rpc('agent/create', { id: 'a1', computerId: c, runtimeType: 'claude' })
-    await rpc('repo/create', { id: 'r1', repoType: 'git', gitUrl: 'git@example.com:r1.git' })
-    const t = (await rpc('task/create', { repoId: 'r1', title: 'T' })).body as { id: string }
+    await rpc('agent/create', { name: 'Fixture agent a1', computerId: c, runtimeType: 'claude' })
+    await rpc('repo/create', {
+      name: 'Fixture repo r1',
+      repoType: 'git',
+      gitUrl: 'git@example.com:r1.git',
+    })
+    const t = (await rpc('task/create', { repoId: 1, title: 'T' })).body as { id: string }
     await new Promise((resolve) => setTimeout(resolve, 10))
     const before = seen.length
     db.sqlite.exec(
@@ -235,7 +255,7 @@ describe('server session control', () => {
     )
     const failed = await rpc('task/updateAgents', {
       id: t.id,
-      changes: [{ action: 'assign_agent', agentId: 'a1' }],
+      changes: [{ action: 'assign_agent', agentId: 1 }],
     })
     expect(failed.response.status).toBe(500)
     await new Promise((resolve) => setTimeout(resolve, 20))
@@ -244,12 +264,12 @@ describe('server session control', () => {
   })
 
   it('returns register before asynchronous reconcile completes', async () => {
-    const c = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
+    const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     db.sqlite.exec(`
-      INSERT INTO repos(id,repoType,gitUrl,createdAt,updatedAt) VALUES('r1','git','x',1,1);
-      INSERT INTO agents(id,computerId,runtimeType,createdAt,updatedAt) VALUES('a1','${c}','claude',1,1);
-      INSERT INTO tasks(id,repoId,title,description,status,agentIds,createdAt,updatedAt) VALUES(1,'r1','T','','open','["a1"]',1,1);
-      INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s1',1,'a1','${c}','active',1,1);
+      INSERT INTO repos(id,name,repoType,gitUrl,createdAt,updatedAt) VALUES(1,'Repo 1','git','x',1,1);
+      INSERT INTO agents(id,name,computerId,runtimeType,createdAt,updatedAt) VALUES(1,'Agent 1','${c}','claude',1,1);
+      INSERT INTO tasks(id,repoId,title,description,status,agentIds,createdAt,updatedAt) VALUES(1,1,'T','','open','[1]',1,1);
+      INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(1,1,1,'${c}','active',1,1);
     `)
     let releaseEnsure!: () => void
     const ensureBlocked = new Promise<void>((resolve) => (releaseEnsure = resolve))

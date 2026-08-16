@@ -1,54 +1,60 @@
 CREATE TABLE computers (
- id TEXT PRIMARY KEY, displayName TEXT NOT NULL, daemonEndpoint TEXT,
+ id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE CHECK(length(trim(name)) > 0), daemonEndpoint TEXT,
  deletedAt INTEGER, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL,
  CHECK(deletedAt IS NULL OR deletedAt >= createdAt)
 );
+CREATE UNIQUE INDEX idx_computers_name ON computers(name);
 CREATE TABLE modelProviders (
- id TEXT PRIMARY KEY, env TEXT NOT NULL DEFAULT '{}', "order" INTEGER,
+ id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE CHECK(length(trim(name)) > 0), env TEXT NOT NULL DEFAULT '{}', "order" INTEGER,
  createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, CHECK(json_valid(env))
 );
+CREATE UNIQUE INDEX idx_modelProviders_name ON modelProviders(name);
 CREATE TABLE credentials (
- id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '',
+ id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE CHECK(length(trim(name)) > 0), description TEXT NOT NULL DEFAULT '',
  instructions TEXT NOT NULL DEFAULT '', envText TEXT NOT NULL DEFAULT '', createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL
 );
+CREATE UNIQUE INDEX idx_credentials_name ON credentials(name);
 CREATE TABLE credentialFiles (
- id INTEGER PRIMARY KEY AUTOINCREMENT, credentialId TEXT NOT NULL REFERENCES credentials(id),
+ id INTEGER PRIMARY KEY AUTOINCREMENT, credentialId INTEGER NOT NULL REFERENCES credentials(id),
  name TEXT NOT NULL, content TEXT NOT NULL, contentEncoding TEXT NOT NULL CHECK(contentEncoding IN ('utf8','base64')),
  sizeBytes INTEGER NOT NULL CHECK(sizeBytes >= 0), createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL,
  UNIQUE(credentialId,name)
 );
 CREATE INDEX idx_credentialFiles_credentialId ON credentialFiles(credentialId);
 CREATE TABLE agents (
- id TEXT PRIMARY KEY, computerId TEXT NOT NULL REFERENCES computers(id), displayName TEXT NOT NULL DEFAULT '',
- description TEXT NOT NULL DEFAULT '', providerId TEXT REFERENCES modelProviders(id),
+ id INTEGER PRIMARY KEY AUTOINCREMENT, computerId INTEGER NOT NULL REFERENCES computers(id), name TEXT NOT NULL COLLATE NOCASE CHECK(length(trim(name)) > 0),
+ description TEXT NOT NULL DEFAULT '', providerId INTEGER REFERENCES modelProviders(id),
  runtimeType TEXT NOT NULL CHECK(runtimeType IN ('claude','codex','opencode','codebuddy','goose','mimocode','qwencode','kimicode','pi')),
  builtinModel TEXT NOT NULL DEFAULT '', "order" INTEGER,
  createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL
 );
+CREATE UNIQUE INDEX idx_agents_name ON agents(name);
 CREATE INDEX idx_agents_computerId ON agents(computerId);
 CREATE TABLE agentMemories (
- id INTEGER PRIMARY KEY AUTOINCREMENT, agentId TEXT NOT NULL REFERENCES agents(id), content TEXT NOT NULL,
+ id INTEGER PRIMARY KEY AUTOINCREMENT, agentId INTEGER NOT NULL REFERENCES agents(id), content TEXT NOT NULL,
  maintainedBy TEXT NOT NULL CHECK(maintainedBy IN ('human','agent')), createdTaskId INTEGER,
  lastUsedTaskId INTEGER, lastActivatedAt INTEGER NOT NULL, createdAt INTEGER NOT NULL,
  updatedAt INTEGER NOT NULL, deletedAt INTEGER
 );
 CREATE INDEX idx_agentMemories_agentId ON agentMemories(agentId);
 CREATE TABLE repos (
- id TEXT PRIMARY KEY, repoType TEXT NOT NULL CHECK(repoType IN ('git','local_path','systemTest')),
- computerId TEXT REFERENCES computers(id), gitUrl TEXT, branch TEXT, localPath TEXT, description TEXT,
+ id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE CHECK(length(trim(name)) > 0), repoType TEXT NOT NULL CHECK(repoType IN ('git','local_path','systemTest')),
+ computerId INTEGER REFERENCES computers(id), gitUrl TEXT, branch TEXT, localPath TEXT, description TEXT,
  subdirectory TEXT, allowInitScript INTEGER NOT NULL DEFAULT 0 CHECK(allowInitScript IN (0,1)),
  initSh TEXT, workdirCacheJson TEXT, credentialIds TEXT NOT NULL DEFAULT '[]',
  createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL,
  CHECK(json_valid(credentialIds) AND json_type(credentialIds)='array'),
- CHECK((repoType='git' AND localPath IS NULL AND gitUrl IS NOT NULL)
+ CHECK((repoType='git' AND localPath IS NULL)
     OR (repoType='local_path' AND computerId IS NOT NULL AND localPath IS NOT NULL AND gitUrl IS NULL)
     OR (repoType='systemTest' AND computerId IS NULL AND localPath IS NULL AND gitUrl IS NULL))
 );
+CREATE UNIQUE INDEX idx_repos_name ON repos(name);
+CREATE UNIQUE INDEX idx_repos_systemTest ON repos(repoType) WHERE repoType='systemTest';
 CREATE TABLE tasks (
- id INTEGER PRIMARY KEY AUTOINCREMENT, repoId TEXT NOT NULL REFERENCES repos(id), title TEXT NOT NULL,
+ id INTEGER PRIMARY KEY AUTOINCREMENT, repoId INTEGER NOT NULL REFERENCES repos(id), title TEXT NOT NULL,
  description TEXT NOT NULL DEFAULT '', status TEXT NOT NULL CHECK(status IN ('open','closed')),
- agentIds TEXT NOT NULL DEFAULT '[]', pausedAgentIds TEXT NOT NULL DEFAULT '[]', executorAgentId TEXT,
- reviewerAgentId TEXT, lastEventId INTEGER, relatedIds TEXT NOT NULL DEFAULT '[]',
+ agentIds TEXT NOT NULL DEFAULT '[]', pausedAgentIds TEXT NOT NULL DEFAULT '[]', executorAgentId INTEGER,
+ reviewerAgentId INTEGER, lastEventId INTEGER, relatedIds TEXT NOT NULL DEFAULT '[]',
  createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, closedAt INTEGER,
  isRecurring INTEGER NOT NULL DEFAULT 0 CHECK(isRecurring IN (0,1)), recurrenceRule TEXT, dtstart INTEGER,
  lastTriggeredAt INTEGER, recurringAgentIds TEXT NOT NULL DEFAULT '[]', nextRunAt INTEGER,
@@ -67,14 +73,14 @@ CREATE TABLE tasks (
 CREATE TABLE taskEvents (
  id INTEGER PRIMARY KEY AUTOINCREMENT, taskId INTEGER NOT NULL REFERENCES tasks(id),
  type TEXT NOT NULL CHECK(type IN ('task_created','agents_updated','task_closed','task_reopened','comment','auto_follow_up','pull_request_merged','tasks_linked','workflow_action','task_triggered')),
- authorId TEXT, authorType TEXT NOT NULL CHECK(authorType IN ('human','agent','system')),
+ authorId INTEGER, authorType TEXT NOT NULL CHECK(authorType IN ('human','agent','system')),
  authorTaskId INTEGER, createdAt INTEGER NOT NULL, content TEXT, agentChanges TEXT, relatedTaskId INTEGER,
  workflowAction TEXT, oldStage TEXT, newStage TEXT
 );
 CREATE INDEX idx_taskEvents_taskId_id ON taskEvents(taskId,id);
 CREATE TABLE sessions (
- id TEXT PRIMARY KEY, taskId INTEGER NOT NULL REFERENCES tasks(id), agentId TEXT NOT NULL REFERENCES agents(id),
- computerId TEXT NOT NULL REFERENCES computers(id), desiredState TEXT NOT NULL CHECK(desiredState IN ('active','ended')),
+ id INTEGER PRIMARY KEY AUTOINCREMENT, taskId INTEGER NOT NULL REFERENCES tasks(id), agentId INTEGER NOT NULL REFERENCES agents(id),
+ computerId INTEGER NOT NULL REFERENCES computers(id), desiredState TEXT NOT NULL CHECK(desiredState IN ('active','ended')),
  desiredReason TEXT CHECK(desiredReason IN ('task_lifecycle','agent_paused','close','abandon','computer_deleted')),
  lastStatus TEXT CHECK(lastStatus IN ('not_running','preparing','idle','turn_running','ended','failed')),
  lastStatusAt INTEGER, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, desiredEndedAt INTEGER,
@@ -89,9 +95,10 @@ CREATE TABLE attachments (
  mediaType TEXT NOT NULL, sizeBytes INTEGER NOT NULL CHECK(sizeBytes >= 0), createdAt INTEGER NOT NULL
 );
 CREATE TABLE collections (
- id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, repoIds TEXT NOT NULL DEFAULT '[]', "order" INTEGER NOT NULL DEFAULT 0,
+ id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE CHECK(length(trim(name)) > 0), repoIds TEXT NOT NULL DEFAULT '[]', "order" INTEGER NOT NULL DEFAULT 0,
  createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, CHECK(json_valid(repoIds) AND json_type(repoIds)='array')
 );
+CREATE UNIQUE INDEX idx_collections_name ON collections(name);
 CREATE TABLE pullRequests (
  id INTEGER PRIMARY KEY AUTOINCREMENT, canonicalUrl TEXT NOT NULL UNIQUE, platform TEXT NOT NULL,
  host TEXT NOT NULL, repositoryPath TEXT NOT NULL, number INTEGER NOT NULL, title TEXT NOT NULL,

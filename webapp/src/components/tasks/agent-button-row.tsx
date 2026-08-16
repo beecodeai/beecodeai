@@ -7,7 +7,7 @@ import { useSessionStore } from '@/services/session-store'
 
 interface AgentButtonRowProps {
   taskId: number
-  onAgentClick?: (sessionId: string) => void
+  onAgentClick?: (sessionId: number) => void
 }
 
 export const AgentButtonRow = memo(function AgentButtonRow({
@@ -46,7 +46,7 @@ export const AgentButtonRow = memo(function AgentButtonRow({
             >
               <AgentStateBadge
                 state={presentation.badgeState}
-                name={session.agentId}
+                name={`#${session.agentId}`}
                 size="md"
                 label={presentation.badgeLabel}
                 reachability={presentation.reachability}

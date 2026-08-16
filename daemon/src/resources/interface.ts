@@ -13,7 +13,7 @@
  */
 export interface RuntimeResourceScope {
   /** 所属 session ID */
-  readonly sessionId: string
+  readonly sessionId: number
 
   /** 将指定 PID 及其后代移入 session cgroup */
   attachPid(pid: number): Promise<void>

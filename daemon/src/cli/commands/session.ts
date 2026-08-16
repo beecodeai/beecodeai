@@ -20,6 +20,7 @@ import {
   daemonApiCall,
   getAuthorTaskId,
   output,
+  parsePositiveId,
   parseTaskId,
   serverApiCall,
   withErrorHandling,
@@ -69,13 +70,13 @@ export function registerSessionCommands(program: Command): void {
     .command('list')
     .description('列出 Session')
     .option('--task-id <id>', '按任务 ID 筛选（session 内默认使用当前 task）', parseTaskId)
-    .option('--agent-id <id>', '按 Agent ID 筛选')
+    .option('--agent-id <id>', '按 Agent ID 筛选', parsePositiveId)
     .option(
       '--status <status>',
       '按状态筛选: preparing|opening|idle|turn-running|turn-error|closing|ended|failed',
     )
     .action(
-      withErrorHandling(async (opts: { taskId?: number; agentId?: string; status?: string }) => {
+      withErrorHandling(async (opts: { taskId?: number; agentId?: number; status?: string }) => {
         const taskId = opts.taskId ?? getAuthorTaskId()
         if (!taskId) throw new Error('session list 必须提供 --task-id 或 session context')
         const params: Record<string, unknown> = { taskId: taskId }
@@ -93,9 +94,9 @@ export function registerSessionCommands(program: Command): void {
   session
     .command('get')
     .description('获取 Session 详情（含 workdir 和 storePath）')
-    .requiredOption('--id <id>', 'Session ID')
+    .requiredOption('--id <id>', 'Session ID', parsePositiveId)
     .action(
-      withErrorHandling(async (opts: { id: string }) => {
+      withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('session/get', { sessionId: opts.id })
         output(result, (data) => {
           formatDetail(data as Record<string, unknown>, SESSION_DETAIL_FIELDS)
@@ -107,11 +108,11 @@ export function registerSessionCommands(program: Command): void {
   session
     .command('messages')
     .description('查看 Session 消息（normalized，界面展示用）')
-    .requiredOption('--id <id>', 'Session ID')
+    .requiredOption('--id <id>', 'Session ID', parsePositiveId)
     .option('--before-seq <n>', '翻页锚点：只返回 seq 小于此值的消息', parseNumericOption)
     .option('--limit <n>', '每页条数（默认 50）', parseNumericOption)
     .action(
-      withErrorHandling(async (opts: { id: string; beforeSeq?: number; limit?: number }) => {
+      withErrorHandling(async (opts: { id: number; beforeSeq?: number; limit?: number }) => {
         const params: Record<string, unknown> = { sessionId: opts.id }
         if (opts.beforeSeq !== undefined) params.beforeSeq = opts.beforeSeq
         if (opts.limit !== undefined) params.limit = opts.limit
@@ -140,9 +141,9 @@ export function registerSessionCommands(program: Command): void {
   session
     .command('interrupt')
     .description('中断 Session 当前 turn')
-    .requiredOption('--id <id>', 'Session ID')
+    .requiredOption('--id <id>', 'Session ID', parsePositiveId)
     .action(
-      withErrorHandling(async (opts: { id: string }) => {
+      withErrorHandling(async (opts: { id: number }) => {
         const result = await daemonApiCall('daemon/session/interrupt', { sessionId: opts.id })
         output(result, (data) => {
           console.log(data)
@@ -157,9 +158,9 @@ export function registerSessionCommands(program: Command): void {
     session
       .command(operation[0])
       .description(operation[1])
-      .requiredOption('--id <id>', 'Session ID')
+      .requiredOption('--id <id>', 'Session ID', parsePositiveId)
       .action(
-        withErrorHandling(async (opts: { id: string }) => {
+        withErrorHandling(async (opts: { id: number }) => {
           const result = await daemonApiCall(operation[2], { sessionId: opts.id })
           output(result, (data) => console.log(JSON.stringify(data, null, 2)))
         }),
@@ -170,9 +171,9 @@ export function registerSessionCommands(program: Command): void {
   session
     .command('close')
     .description('关闭 Session')
-    .requiredOption('--id <id>', 'Session ID')
+    .requiredOption('--id <id>', 'Session ID', parsePositiveId)
     .action(
-      withErrorHandling(async (opts: { id: string }) => {
+      withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('session/close', { sessionId: opts.id })
         output(result, (data) => {
           formatDetail(data as Record<string, unknown>, SESSION_DETAIL_FIELDS)
@@ -184,9 +185,9 @@ export function registerSessionCommands(program: Command): void {
   session
     .command('abandon')
     .description('废弃 Session（永久关闭，不可 reopen）')
-    .requiredOption('--id <id>', 'Session ID')
+    .requiredOption('--id <id>', 'Session ID', parsePositiveId)
     .action(
-      withErrorHandling(async (opts: { id: string }) => {
+      withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('session/abandon', { sessionId: opts.id })
         output(result, (data) => {
           formatDetail(data as Record<string, unknown>, SESSION_DETAIL_FIELDS)

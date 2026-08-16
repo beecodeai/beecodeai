@@ -4,6 +4,7 @@ import {
   assertComputer,
   sql as db,
   getRow,
+  IdSchema,
   stamp as now,
   objectNotFound,
   parse,
@@ -23,13 +24,13 @@ import { recordTaskEvent, taskEventRow } from './task-events.js'
 const taskCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({
-      repoId: z.string(),
+      repoId: IdSchema,
       title: z.string().trim().min(1),
       description: z.string().optional(),
       isRecurring: z.boolean().optional(),
       recurrenceRule: z.string().nullable().optional(),
       dtstart: z.number().int().nullable().optional(),
-      recurringAgentIds: z.array(z.string()).optional(),
+      recurringAgentIds: z.array(IdSchema).optional(),
     }),
     raw,
   )
@@ -92,7 +93,7 @@ const taskList: RpcHandler = async (ctx, raw) => {
   parse(
     z
       .object({
-        repoId: z.string().optional(),
+        repoId: IdSchema.optional(),
         status: z.enum(['open', 'closed']).optional(),
         isRecurring: z.boolean().optional(),
       })
@@ -139,14 +140,14 @@ const taskEvents: RpcHandler = async (ctx, raw) => {
   }
 }
 const changeSchema = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('assign_agent'), agentId: z.string() }),
-  z.object({ action: z.literal('pause_agent'), agentId: z.string() }),
-  z.object({ action: z.literal('resume_agent'), agentId: z.string() }),
-  z.object({ action: z.literal('remove_agent'), agentId: z.string() }),
+  z.object({ action: z.literal('assign_agent'), agentId: IdSchema }),
+  z.object({ action: z.literal('pause_agent'), agentId: IdSchema }),
+  z.object({ action: z.literal('resume_agent'), agentId: IdSchema }),
+  z.object({ action: z.literal('remove_agent'), agentId: IdSchema }),
   z.object({
     action: z.literal('assign_role'),
     role: z.enum(['executor', 'reviewer']),
-    toAgentId: z.string(),
+    toAgentId: IdSchema,
   }),
 ])
 const updateAgents: RpcHandler = async (ctx, raw) => {
@@ -171,7 +172,7 @@ const updateAgents: RpcHandler = async (ctx, raw) => {
       const agentId = change.action === 'assign_role' ? change.toAgentId : change.agentId
       const agent = getRow(sqlite, 'agents', agentId)
       if (!agent) objectNotFound('agent', agentId)
-      assertComputer(sqlite, String(agent.computerId))
+      assertComputer(sqlite, Number(agent.computerId))
       if (repo.repoType === 'local_path' && agent.computerId !== repo.computerId)
         throw new RpcError('RepoComputerMismatch', 'Agent belongs to another Computer', {
           repoId: repo.id,

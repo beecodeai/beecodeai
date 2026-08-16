@@ -4,13 +4,13 @@ import { z } from 'zod'
 import { DaemonClientError } from './daemon-client.js'
 import type { HandlerCtx } from './rpc.js'
 import { RpcError } from './rpc.js'
+import { ensureSystemTestRepo } from './system-test-repo.js'
 import { recordTaskEvent } from './task-events.js'
 import { openRelay } from './ws-relay.js'
 
-export const SYSTEM_TEST_REPO_ID = '__beecodeai_system_test__'
 const DEADLINE_MS = 120_000
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-function isTurnCompleted(event: unknown, sessionId: string): boolean {
+function isTurnCompleted(event: unknown, sessionId: number): boolean {
   if (!event || typeof event !== 'object') return false
   const e = event as Record<string, unknown>,
     fact = e.data
@@ -25,7 +25,7 @@ function isTurnCompleted(event: unknown, sessionId: string): boolean {
     (fact as Record<string, unknown>).outcome === 'completed'
   )
 }
-function isClosedTerminal(event: unknown, sessionId: string): boolean {
+function isClosedTerminal(event: unknown, sessionId: number): boolean {
   if (!event || typeof event !== 'object') return false
   const e = event as Record<string, unknown>,
     fact = e.data
@@ -40,7 +40,7 @@ function isClosedTerminal(event: unknown, sessionId: string): boolean {
     (fact as Record<string, unknown>).reason === 'closed'
   )
 }
-function hasNonceComment(db: Database.Database, taskId: number, agentId: string, nonce: string) {
+function hasNonceComment(db: Database.Database, taskId: number, agentId: number, nonce: string) {
   const rows = db
     .prepare(
       "SELECT content,authorId,authorType,authorTaskId FROM taskEvents WHERE taskId=? AND type='comment' AND authorType='agent' AND authorId=?",
@@ -59,7 +59,7 @@ function hasNonceComment(db: Database.Database, taskId: number, agentId: string,
 
 export async function runAgentSelfTest(
   ctx: HandlerCtx,
-  agentId: string,
+  agentId: number,
   timeoutMs = DEADLINE_MS,
   relay = openRelay,
 ) {
@@ -72,35 +72,41 @@ export async function runAgentSelfTest(
     .prepare('SELECT daemonEndpoint FROM computers WHERE id=? AND deletedAt IS NULL')
     .get(agent.computerId) as { daemonEndpoint: string | null } | undefined
   if (!computer?.daemonEndpoint) throw new RpcError('ComputerOffline', 'Computer is offline')
+  ensureSystemTestRepo(db)
   const nonce = randomUUID(),
-    sessionId = randomUUID(),
     at = Date.now()
-  const taskId = db.transaction(() => {
-    db.prepare(
-      `INSERT OR IGNORE INTO repos(id,repoType,computerId,gitUrl,branch,localPath,description,subdirectory,allowInitScript,initSh,workdirCacheJson,credentialIds,createdAt,updatedAt) VALUES(?, 'systemTest',NULL,NULL,NULL,NULL,'System self-test',NULL,0,NULL,NULL,'[]',?,?)`,
-    ).run(SYSTEM_TEST_REPO_ID, at, at)
+  const ids = db.transaction(() => {
+    const systemRepo = db.prepare("SELECT id FROM repos WHERE repoType='systemTest'").get() as
+      | { id: number }
+      | undefined
+    if (!systemRepo) throw new Error('System test Repo is missing')
     const taskId = Number(
       db
         .prepare(
           `INSERT INTO tasks(repoId,title,description,status,agentIds,executorAgentId,createdAt,updatedAt,workflowStage) VALUES(?,'Managed Agent self-test','','open',?,?,?,?,'developing')`,
         )
-        .run(SYSTEM_TEST_REPO_ID, JSON.stringify([agentId]), agentId, at, at).lastInsertRowid,
+        .run(systemRepo.id, JSON.stringify([agentId]), agentId, at, at).lastInsertRowid,
     )
     db.prepare('UPDATE tasks SET description=? WHERE id=?').run(
       `Self-test: execute this command now as the only action, then end the turn: beecodeai comment create --task-id ${taskId} --content ${nonce}. The comment content must equal the nonce exactly; plain-text output is not a substitute.`,
       taskId,
     )
-    db.prepare(
-      "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(?,?,?,?,'active',?,?)",
-    ).run(sessionId, taskId, agentId, agent.computerId, at, at)
+    const sessionId = Number(
+      db
+        .prepare(
+          "INSERT INTO sessions(taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(?,?,?,'active',?,?)",
+        )
+        .run(taskId, agentId, agent.computerId, at, at).lastInsertRowid,
+    )
     recordTaskEvent(db, {
       taskId,
       type: 'task_created',
       author: { type: 'system', id: null, taskId: null },
       at,
     })
-    return taskId
+    return { taskId, sessionId }
   })()
+  const { taskId, sessionId } = ids
   const started = Date.now(),
     deadline = started + timeoutMs
   let stopCount = 0,

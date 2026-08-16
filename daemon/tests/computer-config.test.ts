@@ -9,7 +9,7 @@ import {
 } from '../src/computer/config'
 
 const valid = {
-  computerId: 'computer-1',
+  computerId: 248727,
   serverUrl: 'https://server.example.com',
 }
 

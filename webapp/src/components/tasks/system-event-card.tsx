@@ -24,7 +24,7 @@ import { formatDateTime } from '@/utils/time-format.js'
 
 interface SystemEventCardProps {
   event: TaskEvent
-  getAgentName: (agentId: string) => string
+  getAgentName: (agentId: number) => string
   /** 从 stage ID 获取显示名称（由父组件注入，避免组件内 getState） */
   getStageName?: (id: string) => string
   /** 当前查看的任务 ID，传递给 CommentCard 用于跨任务标签 */
@@ -41,7 +41,7 @@ interface SystemEventCardProps {
  */
 function formatEventText(
   event: TaskEvent,
-  getAgentName: (id: string) => string,
+  getAgentName: (id: number) => string,
   _getStageName: (id: string) => string,
 ): string | null {
   switch (event.type) {

@@ -95,7 +95,7 @@ describe('daemon ownership database allowlist', () => {
       { type: 'table', name: 'sessionCheckpoints' },
     ])
     expect(sqlite.prepare('PRAGMA table_info(sessionCheckpoints)').all()).toEqual([
-      expect.objectContaining({ name: 'sessionId', type: 'TEXT', notnull: 1, pk: 1 }),
+      expect.objectContaining({ name: 'sessionId', type: 'INTEGER', notnull: 1, pk: 1 }),
       expect.objectContaining({ name: 'runtimeSessionId', type: 'TEXT', notnull: 0, pk: 0 }),
       expect.objectContaining({
         name: 'lastConsumedEventId',

@@ -3,7 +3,6 @@ import { expect, expectMutation, runPrefix, serverUrl, test } from './fixtures'
 test('Credential create, update, persistence, and delete use the real Server', async ({
   page,
 }, testInfo) => {
-  const id = `${runPrefix}-credential`
   const createdName = `${runPrefix} Credential`
   const updatedName = `${runPrefix} Credential Updated`
   const createdDescription = 'ST-5 public integration fixture'
@@ -20,7 +19,6 @@ test('Credential create, update, persistence, and delete use the real Server', a
   await expect(page.getByRole('heading', { name: '凭证' })).toBeVisible()
   await page.getByRole('button', { name: '创建凭证' }).click()
 
-  await page.getByPlaceholder('github-issues').fill(id)
   await page.getByPlaceholder('GitHub Issues').fill(createdName)
   await page.getByPlaceholder('简短描述').fill(createdDescription)
 
@@ -28,7 +26,6 @@ test('Credential create, update, persistence, and delete use the real Server', a
     await page.getByRole('button', { name: '创建', exact: true }).click()
   })
   expect(createResponse.request().postDataJSON()).toEqual({
-    id,
     name: createdName,
     description: createdDescription,
     instructions: '',
@@ -36,7 +33,13 @@ test('Credential create, update, persistence, and delete use the real Server', a
     files: [],
   })
   const createBody = await createResponse.json()
-  expect(createBody).toMatchObject({ id, name: createdName, description: createdDescription })
+  expect(createBody).toMatchObject({
+    id: expect.any(Number),
+    name: createdName,
+    description: createdDescription,
+  })
+  const id = createBody.id as number
+  expect(Number.isSafeInteger(id) && id > 0).toBe(true)
 
   await expect(page).toHaveURL(/\/credentials$/)
   await expect(page.getByText(createdName, { exact: true })).toBeVisible()

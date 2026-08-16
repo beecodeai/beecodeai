@@ -8,7 +8,8 @@ function arg(name: string): string {
   return value
 }
 
-const sessionId = arg('--session-id')
+const sessionId = Number(arg('--session-id'))
+if (!Number.isSafeInteger(sessionId) || sessionId <= 0) throw new Error('invalid --session-id')
 const daemonBaseUrl = arg('--daemon-url')
 
 const worker = createWorkerServer({

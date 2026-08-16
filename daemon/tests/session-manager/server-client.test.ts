@@ -2,13 +2,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SessionServerClient } from '../../src/session-manager/server-client'
 
 const validContext = {
-  session: { id: 's1', taskId: 1013, agentId: 'a1', computerId: 'c1' },
+  session: { id: 335153, taskId: 1013, agentId: 603396, computerId: 859458 },
   agent: {
-    id: 'a1',
-    computerId: 'c1',
-    displayName: 'Agent',
+    id: 603396,
+    computerId: 859458,
+    name: 'Agent',
     description: '',
-    providerId: 'p1',
+    providerId: 462068,
     runtimeType: 'claude',
     builtinModel: '',
     order: null,
@@ -17,13 +17,13 @@ const validContext = {
   },
   task: {
     id: 1013,
-    repoId: 'r1',
+    repoId: 323794,
     title: 'Task',
     description: '',
     status: 'open',
-    agentIds: ['a1'],
+    agentIds: [603396],
     pausedAgentIds: [],
-    executorAgentId: 'a1',
+    executorAgentId: 603396,
     reviewerAgentId: null,
     lastEventId: 0,
     relatedIds: [],
@@ -38,13 +38,14 @@ const validContext = {
     nextRunAt: null,
     workflowStage: 'developing',
     privilegedMode: false,
-    credentialIds: ['cred1'],
+    credentialIds: [138918],
     referencedRepoIds: [],
     autoFollowUpEnabled: false,
     autoFollowUpLastActivityAt: null,
   },
   repo: {
-    id: 'r1',
+    id: 323794,
+    name: 'Repo',
     repoType: 'git',
     computerId: null,
     gitUrl: 'git@example/repo.git',
@@ -63,7 +64,7 @@ const validContext = {
   memories: [
     {
       id: 1,
-      agentId: 'a1',
+      agentId: 603396,
       content: 'memory',
       maintainedBy: 'agent',
       createdAt: 1,
@@ -89,20 +90,20 @@ describe('SessionServerClient', () => {
     )
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
-      computerId: 'c1',
+      computerId: 859458,
     })
     await expect(
-      client.getExecutionContext({ sessionId: 's1', taskId: 1013, agentId: 'a1' }),
+      client.getExecutionContext({ sessionId: 335153, taskId: 1013, agentId: 603396 }),
     ).resolves.toEqual(validContext)
   })
 
   it('accepts canonical systemTest placement without user-owned assets', async () => {
     const systemTestContext = {
       ...validContext,
-      task: { ...validContext.task, repoId: '__system_test__', credentialIds: [] },
+      task: { ...validContext.task, repoId: 876010, credentialIds: [] },
       repo: {
         ...validContext.repo,
-        id: '__system_test__',
+        id: 876010,
         repoType: 'systemTest',
         computerId: null,
         gitUrl: null,
@@ -118,11 +119,11 @@ describe('SessionServerClient', () => {
     )
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
-      computerId: 'c1',
+      computerId: 859458,
     })
 
     await expect(
-      client.getExecutionContext({ sessionId: 's1', taskId: 1013, agentId: 'a1' }),
+      client.getExecutionContext({ sessionId: 335153, taskId: 1013, agentId: 603396 }),
     ).resolves.toEqual(systemTestContext)
   })
 
@@ -133,17 +134,17 @@ describe('SessionServerClient', () => {
     ],
     [
       'computer mismatch',
-      { ...validContext, agent: { ...validContext.agent, computerId: 'other' } },
+      { ...validContext, agent: { ...validContext.agent, computerId: 536641 } },
     ],
     [
       'missing referenced repo',
-      { ...validContext, task: { ...validContext.task, referencedRepoIds: ['rr1'] } },
+      { ...validContext, task: { ...validContext.task, referencedRepoIds: [158860] } },
     ],
     [
       'reordered referenced repos',
       {
         ...validContext,
-        task: { ...validContext.task, referencedRepoIds: ['rr1', 'rr2'] },
+        task: { ...validContext.task, referencedRepoIds: [158860, 288057] },
         referencedRepos: [
           { ...validContext.repo, id: 'rr2' },
           { ...validContext.repo, id: 'rr1' },
@@ -154,13 +155,13 @@ describe('SessionServerClient', () => {
       'invalid referenced repo placement',
       {
         ...validContext,
-        task: { ...validContext.task, referencedRepoIds: ['rr1'] },
+        task: { ...validContext.task, referencedRepoIds: [158860] },
         referencedRepos: [
           {
             ...validContext.repo,
             id: 'rr1',
             repoType: 'local_path',
-            computerId: 'other',
+            computerId: 536641,
             localPath: '/repo',
           },
         ],
@@ -171,7 +172,7 @@ describe('SessionServerClient', () => {
       {
         ...validContext,
         memories: [
-          { ...validContext.memories[0], agentId: 'other', content: 'MEMORY_CANARY_SECRET' },
+          { ...validContext.memories[0], agentId: 536641, content: 'MEMORY_CANARY_SECRET' },
         ],
       },
     ],
@@ -182,18 +183,18 @@ describe('SessionServerClient', () => {
     )
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
-      computerId: 'c1',
+      computerId: 859458,
     })
     const error = await client
-      .getExecutionContext({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
+      .getExecutionContext({ sessionId: 335153, taskId: 1013, agentId: 603396 })
       .catch((value) => value)
     expect(String(error)).toContain('Invalid execution context')
     expect(String(error)).not.toContain('MEMORY_CANARY_SECRET')
   })
 
   it.each([
-    ['task', { sessionId: 's1', taskId: 1002, agentId: 'a1' }],
-    ['agent', { sessionId: 's1', taskId: 1013, agentId: 'other' }],
+    ['task', { sessionId: 335153, taskId: 1002, agentId: 603396 }],
+    ['agent', { sessionId: 335153, taskId: 1013, agentId: 536641 }],
   ])('rejects an active %s relationship mismatch', async (_field, request) => {
     vi.stubGlobal(
       'fetch',
@@ -201,7 +202,7 @@ describe('SessionServerClient', () => {
     )
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
-      computerId: 'c1',
+      computerId: 859458,
     })
 
     await expect(client.getExecutionContext(request)).rejects.toThrow('Invalid execution context')
@@ -212,7 +213,7 @@ describe('SessionServerClient', () => {
       'fetch',
       vi.fn(async () =>
         json({
-          credentialId: 'cred1',
+          credentialId: 138918,
           envText: 'TOKEN=CANARY_SECRET',
           files: [
             {
@@ -227,9 +228,9 @@ describe('SessionServerClient', () => {
     )
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
-      computerId: 'c1',
+      computerId: 859458,
     })
-    const error = await client.materializeCredential('s1', 'cred1').catch((value) => value)
+    const error = await client.materializeCredential(335153, 138918).catch((value) => value)
     expect(String(error)).toContain('Invalid credential materialization')
     expect(String(error)).not.toContain('CANARY_SECRET')
   })
@@ -238,23 +239,23 @@ describe('SessionServerClient', () => {
     const fetch = vi
       .fn()
       .mockResolvedValueOnce(
-        json({ credentialId: 'cred1', envText: '', files: [], futureExtension: true }),
+        json({ credentialId: 138918, envText: '', files: [], futureExtension: true }),
       )
       .mockResolvedValueOnce(
-        json({ providerId: 'p1', env: { API_KEY: 'secret' }, futureExtension: true }),
+        json({ providerId: 462068, env: { API_KEY: 'secret' }, futureExtension: true }),
       )
     vi.stubGlobal('fetch', fetch)
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
-      computerId: 'c1',
+      computerId: 859458,
     })
-    await expect(client.materializeCredential('s1', 'cred1')).resolves.toEqual({
-      credentialId: 'cred1',
+    await expect(client.materializeCredential(335153, 138918)).resolves.toEqual({
+      credentialId: 138918,
       envText: '',
       files: [],
     })
-    await expect(client.materializeProvider('s1', 'p1')).resolves.toEqual({
-      providerId: 'p1',
+    await expect(client.materializeProvider(335153, 462068)).resolves.toEqual({
+      providerId: 462068,
       env: { API_KEY: 'secret' },
     })
   })
@@ -277,13 +278,13 @@ describe('SessionServerClient', () => {
   ])('rejects invalid provider env: %s', async (_name, env) => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => json({ providerId: 'p1', env })),
+      vi.fn(async () => json({ providerId: 462068, env })),
     )
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
-      computerId: 'c1',
+      computerId: 859458,
     })
-    const error = await client.materializeProvider('s1', 'p1').catch((value) => value)
+    const error = await client.materializeProvider(335153, 462068).catch((value) => value)
     expect(String(error)).toContain('Invalid provider materialization')
     expect(String(error)).not.toContain('x'.repeat(100))
   })
@@ -294,7 +295,7 @@ describe('SessionServerClient', () => {
       vi.fn(async () =>
         json({
           status: 'acknowledged',
-          sessionId: 's1',
+          sessionId: 335153,
           observedStatus: 'ended',
           futureExtension: true,
         }),
@@ -302,11 +303,11 @@ describe('SessionServerClient', () => {
     )
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
-      computerId: 'c1',
+      computerId: 859458,
     })
-    await expect(client.notifyStatusChanged('s1')).resolves.toEqual({
+    await expect(client.notifyStatusChanged(335153)).resolves.toEqual({
       status: 'acknowledged',
-      sessionId: 's1',
+      sessionId: 335153,
       observedStatus: 'ended',
     })
   })
@@ -314,21 +315,23 @@ describe('SessionServerClient', () => {
   it('validates provider and status acknowledgement IDs exactly', async () => {
     const fetch = vi
       .fn()
-      .mockResolvedValueOnce(json({ providerId: 'p1', env: { API_KEY: 'secret' } }))
+      .mockResolvedValueOnce(json({ providerId: 462068, env: { API_KEY: 'secret' } }))
       .mockResolvedValueOnce(
-        json({ status: 'acknowledged', sessionId: 'other', observedStatus: 'idle' }),
+        json({ status: 'acknowledged', sessionId: 536641, observedStatus: 'idle' }),
       )
     vi.stubGlobal('fetch', fetch)
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
-      computerId: 'c1',
+      computerId: 859458,
     })
-    await expect(client.materializeProvider('s1', 'p1')).resolves.toEqual({
-      providerId: 'p1',
+    await expect(client.materializeProvider(335153, 462068)).resolves.toEqual({
+      providerId: 462068,
       env: { API_KEY: 'secret' },
     })
-    await expect(client.notifyStatusChanged('s1')).rejects.toThrow('Invalid status acknowledgement')
-    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ sessionId: 's1' })
+    await expect(client.notifyStatusChanged(335153)).rejects.toThrow(
+      'Invalid status acknowledgement',
+    )
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ sessionId: 335153 })
   })
 
   it('fails closed on disconnects and malformed non-2xx envelopes', async () => {
@@ -339,12 +342,14 @@ describe('SessionServerClient', () => {
     vi.stubGlobal('fetch', fetch)
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
-      computerId: 'c1',
+      computerId: 859458,
     })
     await expect(
-      client.getExecutionContext({ sessionId: 's1', taskId: 1013, agentId: 'a1' }),
+      client.getExecutionContext({ sessionId: 335153, taskId: 1013, agentId: 603396 }),
     ).rejects.toThrow('Server request failed')
-    await expect(client.materializeProvider('s1', 'p1')).rejects.toThrow('Malformed Server error')
+    await expect(client.materializeProvider(335153, 462068)).rejects.toThrow(
+      'Malformed Server error',
+    )
   })
 })
 
@@ -363,7 +368,7 @@ describe('SessionServerClient task event catch-up', () => {
   it('posts only the per-request cursor and accepts canonical pages with future fields', async () => {
     const request = vi.fn(async () =>
       json({
-        agentIds: ['a1'],
+        agentIds: [603396],
         items: [{ ...event, futureExtension: true }],
         readThroughEventId: 7,
         hasMore: false,
@@ -372,19 +377,19 @@ describe('SessionServerClient task event catch-up', () => {
     )
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
-      computerId: 'c1',
+      computerId: 859458,
       fetch: request,
     })
 
-    await expect(client.catchUpTaskEvents('s1', 5, 100)).resolves.toEqual({
-      agentIds: ['a1'],
+    await expect(client.catchUpTaskEvents(335153, 5, 100)).resolves.toEqual({
+      agentIds: [603396],
       items: [event],
       readThroughEventId: 7,
       hasMore: false,
     })
     expect(request).toHaveBeenCalledOnce()
     expect(JSON.parse(request.mock.calls[0][1]!.body as string)).toEqual({
-      sessionId: 's1',
+      sessionId: 335153,
       afterEventId: 5,
       limit: 100,
     })
@@ -398,21 +403,21 @@ describe('SessionServerClient task event catch-up', () => {
     const canonical = {
       ...eventBase,
       type: 'agents_updated',
-      changes: [{ action: 'assign_role', role: 'executor', fromAgentId: null, toAgentId: 'a2' }],
+      changes: [{ action: 'assign_role', role: 'executor', fromAgentId: null, toAgentId: 850356 }],
     }
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
-      computerId: 'c1',
+      computerId: 859458,
       fetch: async () =>
-        json({ agentIds: ['a1'], items: [canonical], readThroughEventId: 7, hasMore: false }),
+        json({ agentIds: [603396], items: [canonical], readThroughEventId: 7, hasMore: false }),
     })
-    await expect(client.catchUpTaskEvents('s1', 0, 100)).resolves.toEqual({
-      agentIds: ['a1'],
+    await expect(client.catchUpTaskEvents(335153, 0, 100)).resolves.toEqual({
+      agentIds: [603396],
       items: [
         {
           ...canonical,
           changes: [
-            { action: 'assign_role', role: 'executor', fromAgentId: null, toAgentId: 'a2' },
+            { action: 'assign_role', role: 'executor', fromAgentId: null, toAgentId: 850356 },
           ],
         },
       ],
@@ -426,21 +431,21 @@ describe('SessionServerClient task event catch-up', () => {
     const canonical = {
       ...eventBase,
       type: 'agents_updated',
-      changes: [{ action: 'assign_agent', agentId: 'a2', futureExtension: true }],
+      changes: [{ action: 'assign_agent', agentId: 28826, futureExtension: true }],
       futureExtension: true,
     }
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
-      computerId: 'c1',
+      computerId: 859458,
       fetch: async () =>
-        json({ agentIds: ['a1'], items: [canonical], readThroughEventId: 7, hasMore: false }),
+        json({ agentIds: [603396], items: [canonical], readThroughEventId: 7, hasMore: false }),
     })
-    await expect(client.catchUpTaskEvents('s1', 0, 100)).resolves.toEqual({
-      agentIds: ['a1'],
+    await expect(client.catchUpTaskEvents(335153, 0, 100)).resolves.toEqual({
+      agentIds: [603396],
       items: [
         {
           ...canonical,
-          changes: [{ action: 'assign_agent', agentId: 'a2' }],
+          changes: [{ action: 'assign_agent', agentId: 28826 }],
           futureExtension: undefined,
         },
       ],
@@ -453,8 +458,8 @@ describe('SessionServerClient task event catch-up', () => {
     [
       'agent author without authorTaskId',
       {
-        agentIds: ['a1'],
-        items: [{ ...event, authorType: 'agent', authorId: 'a1', authorTaskId: null }],
+        agentIds: [603396],
+        items: [{ ...event, authorType: 'agent', authorId: 603396, authorTaskId: null }],
         readThroughEventId: 7,
         hasMore: false,
       },
@@ -462,8 +467,8 @@ describe('SessionServerClient task event catch-up', () => {
     [
       'system author with an authorId',
       {
-        agentIds: ['a1'],
-        items: [{ ...event, authorType: 'system', authorId: 'system' }],
+        agentIds: [603396],
+        items: [{ ...event, authorType: 'system', authorId: 435261 }],
         readThroughEventId: 7,
         hasMore: false,
       },
@@ -471,7 +476,7 @@ describe('SessionServerClient task event catch-up', () => {
     [
       'unknown event type',
       {
-        agentIds: ['a1'],
+        agentIds: [603396],
         items: [{ ...event, type: 'future' }],
         readThroughEventId: 7,
         hasMore: false,
@@ -480,7 +485,7 @@ describe('SessionServerClient task event catch-up', () => {
     [
       'malformed nested pull request link',
       {
-        agentIds: ['a1'],
+        agentIds: [603396],
         items: [{ ...event, pullRequestLinks: [{ href: 42 }] }],
         readThroughEventId: 7,
         hasMore: false,
@@ -489,7 +494,7 @@ describe('SessionServerClient task event catch-up', () => {
     [
       'unsafe read-through',
       {
-        agentIds: ['a1'],
+        agentIds: [603396],
         items: [],
         readThroughEventId: Number.MAX_SAFE_INTEGER + 1,
         hasMore: false,
@@ -498,10 +503,10 @@ describe('SessionServerClient task event catch-up', () => {
   ])('fails closed for malformed catch-up response: %s', async (_name, response) => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
-      computerId: 'c1',
+      computerId: 859458,
       fetch: async () => json(response),
     })
-    await expect(client.catchUpTaskEvents('s1', 0, 100)).rejects.toThrow(
+    await expect(client.catchUpTaskEvents(335153, 0, 100)).rejects.toThrow(
       'Invalid task event catch-up response',
     )
   })
@@ -516,10 +521,10 @@ describe('SessionServerClient task event catch-up', () => {
       const request = vi.fn()
       const client = new SessionServerClient({
         serverUrl: 'https://server.example',
-        computerId: 'c1',
+        computerId: 859458,
         fetch: request,
       })
-      await expect(client.catchUpTaskEvents('s1', after, limit)).rejects.toThrow(
+      await expect(client.catchUpTaskEvents(335153, after, limit)).rejects.toThrow(
         'Invalid task event catch-up request',
       )
       expect(request).not.toHaveBeenCalled()
@@ -540,7 +545,7 @@ describe('SessionServerClient attachment download', () => {
     )
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
-      computerId: 'c1',
+      computerId: 859458,
       fetch: request,
     })
 
@@ -560,7 +565,7 @@ describe('SessionServerClient attachment download', () => {
   it('rejects a structured Server error without treating it as binary', async () => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
-      computerId: 'c1',
+      computerId: 859458,
       fetch: async () => json({ code: 'AttachmentNotFound', message: 'missing' }, 404),
     })
     await expect(client.downloadAttachment(ref)).rejects.toThrow(

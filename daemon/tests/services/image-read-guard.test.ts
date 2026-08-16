@@ -24,7 +24,7 @@ import {
 /** 模拟 SDK PreToolUse Hook input（主线程，agentId 为 undefined） */
 function makeMainThreadInput(overrides: Record<string, unknown> = {}) {
   return {
-    sessionId: 'test-session-001',
+    sessionId: 727412,
     transcript_path: '/tmp/test-transcript.json',
     cwd: '/home/user/project',
     hook_event_name: 'PreToolUse' as const,
@@ -38,7 +38,7 @@ function makeMainThreadInput(overrides: Record<string, unknown> = {}) {
 /** 模拟 SDK PreToolUse Hook input（子 agent，agentId 非空） */
 function makeSubAgentInput(overrides: Record<string, unknown> = {}) {
   return makeMainThreadInput({
-    agentId: 'sub-agent-abc',
+    agentId: 357701,
     agent_type: 'general-purpose',
     ...overrides,
   })

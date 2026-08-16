@@ -8,7 +8,7 @@ import {
 } from '../../src/services/reply-reminder'
 import type { SessionEntry } from '../../src/session/types'
 
-function entry(agentId = 'agent-a'): SessionEntry {
+function entry(agentId = 529838): SessionEntry {
   return { agentId } as SessionEntry
 }
 
@@ -28,7 +28,7 @@ function event(overrides: Partial<TaskEvent> & Pick<TaskEvent, 'type'>): TaskEve
 describe('Session reply reminder tracker', () => {
   it('classifies every content event as strong for a single-Agent Task', () => {
     const session = entry()
-    updateReplyReminderMembers(session, ['agent-a'])
+    updateReplyReminderMembers(session, [529838])
     observeReplyReminderEvents(session, [event({ type: 'comment' })])
 
     expect(session.replyReminder).toMatchObject({ strong: 1, soft: 0 })
@@ -37,13 +37,13 @@ describe('Session reply reminder tracker', () => {
 
   it('uses explicit mentions as strong and unmentioned content as soft for multiple Agents', () => {
     const session = entry()
-    updateReplyReminderMembers(session, ['agent-a', 'agent-b'])
+    updateReplyReminderMembers(session, [529838, 603396])
     observeReplyReminderEvents(session, [
       event({ id: 1, type: 'comment', content: 'general update' }),
       event({
         id: 2,
         type: 'comment',
-        content: 'please act [@agent-a](mention://agent/agent-a)',
+        content: 'please act [@agent-a](mention://agent/529838)',
       }),
     ])
 
@@ -53,7 +53,7 @@ describe('Session reply reminder tracker', () => {
 
   it('tracks System content and clears covered comments after the current Agent replies', () => {
     const session = entry()
-    updateReplyReminderMembers(session, ['agent-a'])
+    updateReplyReminderMembers(session, [529838])
     observeReplyReminderEvents(session, [
       event({ id: 1, type: 'auto_follow_up', authorType: 'system' }),
       event({ id: 2, type: 'pull_request_merged', authorType: 'system' }),
@@ -66,7 +66,7 @@ describe('Session reply reminder tracker', () => {
         id: 4,
         type: 'comment',
         authorType: 'agent',
-        authorId: 'agent-a',
+        authorId: 529838,
         authorTaskId: 1017,
         content: 'handled',
       }),

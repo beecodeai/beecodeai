@@ -10,7 +10,7 @@ import { z } from 'zod'
 export const CollectionRowSchema = z.object({
   id: z.number(),
   name: z.string(),
-  repoIds: z.array(z.string()),
+  repoIds: z.array(z.number().int().positive().safe()),
   order: z.number(),
   createdAt: z.number(),
   updatedAt: z.number(),

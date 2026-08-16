@@ -2,10 +2,10 @@ import type { APIResponse } from '@playwright/test'
 import { anchorComputer, expect, expectMutation, rpc, runPrefix, serverUrl, test } from './fixtures'
 
 interface AgentWireBody {
-  id: string
-  computerId: string
-  displayName: string
-  providerId: string | null
+  id: number
+  computerId: number
+  name: string
+  providerId: number | null
   builtinModel: string | null
   description: string
   runtimeType: string
@@ -17,9 +17,10 @@ interface AgentWireBody {
 async function expectAgentResponse(
   response: APIResponse,
   expected: {
-    id: string
-    computerId: string
-    providerId: string
+    id: number
+    computerId: number
+    name: string
+    providerId: number
     description: string
     order: number | null
   },
@@ -28,7 +29,6 @@ async function expectAgentResponse(
   const body = (await response.json()) as AgentWireBody
   expect(body).toEqual({
     ...expected,
-    displayName: '',
     builtinModel: '',
     runtimeType: 'claude',
     createdAt: expect.any(Number),
@@ -42,12 +42,14 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   request,
 }, testInfo) => {
   const computer = await anchorComputer(request)
-  const id = `${runPrefix}-agent`
-  const providerId = `${runPrefix}-agent-provider`
+  const name = `${runPrefix} Agent`
+  const provider = await rpc<{ id: number }>(request, 'modelProvider/create', {
+    name: `${runPrefix} Agent Provider`,
+    order: 23,
+  })
+  const providerId = provider.id
   const initialDescription = 'ST-5 real Agent'
   const updatedDescription = 'ST-5 real Agent updated'
-
-  await rpc(request, 'modelProvider/create', { id: providerId, order: 23 })
 
   const initialListPromise = page.waitForResponse(
     (response) => response.url() === `${serverUrl}/api/agent/list`,
@@ -63,7 +65,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   const runtimeInfoPromise = page.waitForResponse(
     (response) => response.url() === `${serverUrl}/api/computer/runtimeInfo`,
   )
-  await page.getByText(computer.displayName, { exact: true }).click()
+  await page.getByRole('button', { name: `${computer.name} · #${computer.id}` }).click()
   const runtimeInfoResponse = await runtimeInfoPromise
   expect(runtimeInfoResponse.status()).toBe(200)
   const runtimeInfoBody = await runtimeInfoResponse.json()
@@ -73,7 +75,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
     ]),
   )
 
-  await page.getByPlaceholder('my-agent').fill(id)
+  await page.getByPlaceholder('例如：代码助手').fill(name)
   await page.getByPlaceholder('可选，Agent 的描述信息').fill(initialDescription)
   await page.getByRole('button', { name: '选择 Runtime' }).click()
   const listModelsPromise = page.waitForResponse(
@@ -88,28 +90,32 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   })
 
   await page.getByRole('button', { name: '选择模型' }).click()
-  await page.getByRole('button', { name: new RegExp(providerId) }).click()
+  await page.getByRole('button', { name: new RegExp(`#${providerId}`) }).click()
 
   const createResponse = await expectMutation(page, 'agent/create', async () => {
     await page.getByRole('button', { name: '创建', exact: true }).click()
   })
   expect(createResponse.request().postDataJSON()).toEqual({
-    id,
+    name,
     computerId: computer.id,
     providerId,
     builtinModel: '',
     description: initialDescription,
     runtimeType: 'claude',
   })
+  const created = (await createResponse.json()) as AgentWireBody
+  const id = created.id
+  expect(Number.isSafeInteger(id) && id > 0).toBe(true)
   const createBody = await expectAgentResponse(createResponse, {
     id,
     computerId: computer.id,
+    name,
     providerId,
     description: initialDescription,
     order: null,
   })
   await expect(page).toHaveURL(new RegExp(`/agents/${id}$`))
-  await expect(page.getByRole('heading', { name: id })).toBeVisible()
+  await expect(page.getByRole('heading', { name })).toBeVisible()
 
   const createdListPromise = page.waitForResponse(
     (response) => response.url() === `${serverUrl}/api/agent/list`,
@@ -119,18 +125,19 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   expect(createdListResponse.status()).toBe(200)
   const createdListBody = await createdListResponse.json()
   expect(createdListBody).toEqual({ items: [createBody] })
-  await expect(page.getByRole('button', { name: new RegExp(id) })).toBeVisible()
+  await expect(page.getByRole('button', { name: new RegExp(`打开 Agent ${id}`) })).toBeVisible()
 
   const getResponse = await request.post(`${serverUrl}/api/agent/get`, { data: { id } })
   const getBody = await expectAgentResponse(getResponse, {
     id,
     computerId: computer.id,
+    name,
     providerId,
     description: initialDescription,
     order: null,
   })
 
-  await page.getByRole('button', { name: new RegExp(id) }).click()
+  await page.getByRole('button', { name: new RegExp(`打开 Agent ${id}`) }).click()
   await page.getByPlaceholder('可选，Agent 的描述信息').fill(updatedDescription)
   await page.getByPlaceholder('留空则按 ID 排序').fill('4')
   const updateResponse = await expectMutation(page, 'agent/update', async () => {
@@ -138,6 +145,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   })
   expect(updateResponse.request().postDataJSON()).toEqual({
     id,
+    name,
     providerId,
     description: updatedDescription,
     order: 4,
@@ -145,6 +153,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   const updateBody = await expectAgentResponse(updateResponse, {
     id,
     computerId: computer.id,
+    name,
     providerId,
     description: updatedDescription,
     order: 4,
@@ -159,18 +168,19 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   expect(persistedListResponse.status()).toBe(200)
   const persistedListBody = await persistedListResponse.json()
   expect(persistedListBody).toEqual({ items: [updateBody] })
-  await expect(page.getByRole('button', { name: new RegExp(id) })).toBeVisible()
+  await expect(page.getByRole('button', { name: new RegExp(`打开 Agent ${id}`) })).toBeVisible()
 
   const persistedGetResponse = await request.post(`${serverUrl}/api/agent/get`, { data: { id } })
   const persistedGetBody = await expectAgentResponse(persistedGetResponse, {
     id,
     computerId: computer.id,
+    name,
     providerId,
     description: updatedDescription,
     order: 4,
   })
 
-  await page.getByRole('button', { name: new RegExp(id) }).click()
+  await page.getByRole('button', { name: new RegExp(`打开 Agent ${id}`) }).click()
   page.once('dialog', (dialog) => dialog.accept())
   const deleteResponse = await expectMutation(page, 'agent/delete', async () => {
     await page.getByRole('button', { name: '删除 Agent' }).click()

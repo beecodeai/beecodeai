@@ -36,9 +36,9 @@ test('@phase1 Setup persists the Server URL and creates the Computer install ide
 
   await page.goto('/computers')
   await expect(page.getByRole('heading', { name: '电脑' })).toBeVisible()
-  const displayName = `${runPrefix}-computer`
+  const name = `${runPrefix}-computer`
   await page.getByLabel('添加电脑').click()
-  await page.getByLabel('显示名称').fill(displayName)
+  await page.getByLabel('显示名称').fill(name)
   const createResponsePromise = page.waitForResponse(
     (response) => response.url() === `${serverUrl}/api/computer/create`,
   )
@@ -46,15 +46,15 @@ test('@phase1 Setup persists the Server URL and creates the Computer install ide
   const createResponse = await createResponsePromise
   expect(createResponse.status()).toBe(200)
   const created = (await createResponse.json()) as {
-    computerId: string
+    computerId: number
     installCommand: string
   }
-  expect(created.computerId).toMatch(/^\S+$/)
+  expect(Number.isSafeInteger(created.computerId) && created.computerId > 0).toBe(true)
   expect(created.installCommand).toBe(
     `sudo bash daemon/install.sh --server-url '${serverUrl}' --computer-id '${created.computerId}'`,
   )
 
-  await expect(page.getByText(created.computerId, { exact: true })).toBeVisible()
+  await expect(page.getByText(String(created.computerId), { exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: '1. Clone 仓库' })).toBeVisible()
   await expect(page.getByRole('heading', { name: '2. 执行安装命令' })).toBeVisible()
   await expect(page.getByText(created.installCommand, { exact: true })).toBeVisible()

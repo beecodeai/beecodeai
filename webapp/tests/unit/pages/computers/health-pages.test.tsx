@@ -3,20 +3,20 @@ import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const computer = {
-  id: 'computer-1',
-  displayName: 'Workstation',
+  id: 1,
+  name: 'Workstation',
   deletedAt: null,
   createdAt: 1,
   updatedAt: 2,
 }
 
 const session = {
-  sessionId: 'session-1',
-  taskId: 'task-1',
-  agentId: 'agent-1',
+  sessionId: 101,
+  taskId: 201,
+  agentId: 301,
   runtimeType: 'claude',
   taskTitle: 'Resource task',
-  agentDisplayName: 'Agent',
+  agentName: 'Agent',
   isolation: 'cgroup' as const,
   cpu: { cores: 1, quotaCores: 2, throttleRatio: 0.25 },
   memory: { currentBytes: 1024, peakBytes: 2048, maxBytes: 4096, oomKilled: true },
@@ -95,7 +95,7 @@ import { useRuntimeInfoStore } from '@/services/runtime-info-store'
 function NavigateToSecondComputer() {
   const navigate = useNavigate()
   return (
-    <button type="button" onClick={() => navigate('/computers/computer-2')}>
+    <button type="button" onClick={() => navigate('/computers/2')}>
       Second computer
     </button>
   )
@@ -112,7 +112,7 @@ describe('Computer health pages', () => {
     api.resource.mockResolvedValue(resource)
     api.status.mockResolvedValue({
       ok: true,
-      computerId: 'computer-1',
+      computerId: 1,
       buildId: '20260816051456-6a335a4155d9',
     })
     api.runtimeInfo.mockResolvedValue({
@@ -139,7 +139,7 @@ describe('Computer health pages', () => {
     expect(await screen.findByText('在线')).toBeInTheDocument()
     expect(screen.getByText('系统运行正常')).toBeInTheDocument()
     expect(screen.getByText(/更新于/)).toBeInTheDocument()
-    expect(api.resource).toHaveBeenCalledWith({ computerId: 'computer-1' })
+    expect(api.resource).toHaveBeenCalledWith({ computerId: 1 })
     expect(api.status).not.toHaveBeenCalled()
   })
 
@@ -158,7 +158,7 @@ describe('Computer health pages', () => {
 
   it('renders the complete Session resource row and navigates to the Session', async () => {
     render(
-      <MemoryRouter initialEntries={['/computers/computer-1']}>
+      <MemoryRouter initialEntries={['/computers/1']}>
         <Routes>
           <Route path="/computers/:computerId" element={<ComputerDetail />} />
           <Route
@@ -178,7 +178,7 @@ describe('Computer health pages', () => {
 
   it('shows the target Daemon buildId from computer/status', async () => {
     render(
-      <MemoryRouter initialEntries={['/computers/computer-1']}>
+      <MemoryRouter initialEntries={['/computers/1']}>
         <Routes>
           <Route path="/computers/:computerId" element={<ComputerDetail />} />
         </Routes>
@@ -187,12 +187,12 @@ describe('Computer health pages', () => {
 
     expect(await screen.findByText('Daemon 构建')).toBeInTheDocument()
     expect(screen.getByText('20260816051456-6a335a4155d9')).toBeInTheDocument()
-    expect(api.status).toHaveBeenCalledWith({ computerId: 'computer-1' })
+    expect(api.status).toHaveBeenCalledWith({ computerId: 1 })
   })
 
   it('does not keep showing a stale Daemon build after the Server disconnects', async () => {
     render(
-      <MemoryRouter initialEntries={['/computers/computer-1']}>
+      <MemoryRouter initialEntries={['/computers/1']}>
         <Routes>
           <Route path="/computers/:computerId" element={<ComputerDetail />} />
         </Routes>
@@ -206,13 +206,13 @@ describe('Computer health pages', () => {
   })
 
   it('immediately hides the previous Daemon build when navigating to a Computer whose center lookup fails', async () => {
-    api.get.mockImplementation(async ({ id }: { id: string }) => {
-      if (id === 'computer-2') throw new Error('center unavailable')
+    api.get.mockImplementation(async ({ id }: { id: number }) => {
+      if (id === 2) throw new Error('center unavailable')
       return computer
     })
 
     render(
-      <MemoryRouter initialEntries={['/computers/computer-1']}>
+      <MemoryRouter initialEntries={['/computers/1']}>
         <NavigateToSecondComputer />
         <Routes>
           <Route path="/computers/:computerId" element={<ComputerDetail />} />
@@ -229,23 +229,23 @@ describe('Computer health pages', () => {
 
   it('ignores a stale Daemon build response after navigating to another Computer', async () => {
     const resolvers = new Map<
-      string,
-      (value: { ok: true; computerId: string; buildId: string }) => void
+      number,
+      (value: { ok: true; computerId: number; buildId: string }) => void
     >()
-    api.get.mockImplementation(async ({ id }: { id: string }) => ({
+    api.get.mockImplementation(async ({ id }: { id: number }) => ({
       ...computer,
       id,
-      displayName: id === 'computer-1' ? 'Workstation' : 'Second workstation',
+      name: id === 1 ? 'Workstation' : 'Second workstation',
     }))
     api.status.mockImplementation(
-      ({ computerId }: { computerId: string }) =>
+      ({ computerId }: { computerId: number }) =>
         new Promise((resolve) => {
           resolvers.set(computerId, resolve)
         }),
     )
 
     render(
-      <MemoryRouter initialEntries={['/computers/computer-1']}>
+      <MemoryRouter initialEntries={['/computers/1']}>
         <NavigateToSecondComputer />
         <Routes>
           <Route path="/computers/:computerId" element={<ComputerDetail />} />
@@ -253,23 +253,23 @@ describe('Computer health pages', () => {
       </MemoryRouter>,
     )
 
-    await waitFor(() => expect(resolvers.has('computer-1')).toBe(true))
+    await waitFor(() => expect(resolvers.has(1)).toBe(true))
     fireEvent.click(screen.getByText('Second computer'))
-    await waitFor(() => expect(resolvers.has('computer-2')).toBe(true))
+    await waitFor(() => expect(resolvers.has(2)).toBe(true))
 
     await act(async () => {
-      resolvers.get('computer-2')?.({
+      resolvers.get(2)?.({
         ok: true,
-        computerId: 'computer-2',
+        computerId: 2,
         buildId: '20260816051457-bbbbbbbbbbbb',
       })
     })
     expect(await screen.findByText('20260816051457-bbbbbbbbbbbb')).toBeInTheDocument()
 
     await act(async () => {
-      resolvers.get('computer-1')?.({
+      resolvers.get(1)?.({
         ok: true,
-        computerId: 'computer-1',
+        computerId: 1,
         buildId: '20260816051456-aaaaaaaaaaaa',
       })
     })
@@ -280,7 +280,7 @@ describe('Computer health pages', () => {
   it('marks the Daemon build unavailable instead of borrowing another module identity', async () => {
     api.status.mockRejectedValueOnce(new Error('offline'))
     render(
-      <MemoryRouter initialEntries={['/computers/computer-1']}>
+      <MemoryRouter initialEntries={['/computers/1']}>
         <Routes>
           <Route path="/computers/:computerId" element={<ComputerDetail />} />
         </Routes>
@@ -294,7 +294,7 @@ describe('Computer health pages', () => {
   it('closes a Session by sessionId and refreshes the current Computer', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     render(
-      <MemoryRouter initialEntries={['/computers/computer-1']}>
+      <MemoryRouter initialEntries={['/computers/1']}>
         <Routes>
           <Route path="/computers/:computerId" element={<ComputerDetail />} />
         </Routes>
@@ -302,13 +302,13 @@ describe('Computer health pages', () => {
     )
     await screen.findByText('运行中 · 3 秒')
     fireEvent.click(screen.getByTitle('关闭会话并释放资源'))
-    await waitFor(() => expect(close).toHaveBeenCalledWith({ sessionId: 'session-1' }))
+    await waitFor(() => expect(close).toHaveBeenCalledWith({ sessionId: 101 }))
     await waitFor(() => expect(api.resource).toHaveBeenCalledTimes(2))
   })
 
   it('keeps the last resource snapshot visible when manual refresh fails', async () => {
     render(
-      <MemoryRouter initialEntries={['/computers/computer-1']}>
+      <MemoryRouter initialEntries={['/computers/1']}>
         <Routes>
           <Route path="/computers/:computerId" element={<ComputerDetail />} />
         </Routes>

@@ -20,9 +20,11 @@ import { useComputerStore } from '@/services/computer-store'
 
 import { useProviderStore } from '@/services/provider-store'
 import { useRuntimeInfoStore } from '@/services/runtime-info-store'
+import { parsePositiveIdParam } from '@/utils/task-id'
 
 export function AgentDetail() {
-  const { id } = useParams<{ id: string }>()
+  const { id: idParam } = useParams<{ id: string }>()
+  const id = parsePositiveIdParam(idParam)
   const navigate = useNavigate()
   const { agents, copyAgent, updateAgent, removeAgent, fetchAgents } = useAgentStore()
   const computers = useComputerStore((state) => state.computers)
@@ -41,16 +43,17 @@ export function AgentDetail() {
   const runtimeLoading = agent ? loadingByComputerId[agent.computerId] === true : false
   const runtimeError = agent ? errorByComputerId[agent.computerId] : null
 
+  const [name, setName] = useState(() => agent?.name ?? '')
   const [description, setDescription] = useState(() => agent?.description ?? '')
-  const [providerId, setProviderId] = useState(() => agent?.providerId ?? '')
+  const [providerId, setProviderId] = useState<number | null>(() => agent?.providerId ?? null)
   const [builtinModel, setBuiltinModel] = useState(() => agent?.builtinModel ?? '')
   const [order, setOrder] = useState(() => (agent?.order != null ? String(agent.order) : ''))
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
   const [copyOpen, setCopyOpen] = useState(false)
-  const [copyId, setCopyId] = useState('')
-  const [copyComputerId, setCopyComputerId] = useState('')
+  const [copyName, setCopyName] = useState('')
+  const [copyComputerId, setCopyComputerId] = useState<number | null>(null)
   const [computerPickerOpen, setComputerPickerOpen] = useState(false)
 
   const [modelValue, setModelValue] = useState<ModelSelectValue>(() => ({
@@ -61,7 +64,7 @@ export function AgentDetail() {
         : isBuiltinRuntime
           ? 'builtin'
           : 'provider',
-    providerId: agent?.providerId ?? '',
+    providerId: agent?.providerId ?? null,
     builtinModel: agent?.builtinModel ?? '',
   }))
 
@@ -112,8 +115,9 @@ export function AgentDetail() {
 
   useEffect(() => {
     if (!agent) return
+    setName(agent.name)
     setDescription(agent.description ?? '')
-    setProviderId(agent.providerId ?? '')
+    setProviderId(agent.providerId ?? null)
     setBuiltinModel(agent.builtinModel ?? '')
     setOrder(agent.order != null ? String(agent.order) : '')
     setModelValue({
@@ -124,7 +128,7 @@ export function AgentDetail() {
           : isBuiltinRuntime
             ? 'builtin'
             : 'provider',
-      providerId: agent.providerId ?? '',
+      providerId: agent.providerId ?? null,
       builtinModel: agent.builtinModel ?? '',
     })
 
@@ -152,13 +156,16 @@ export function AgentDetail() {
   }
 
   async function handleSave() {
+    if (!agent) return
     setSaving(true)
     setError('')
     try {
       const orderValue = order.trim() ? Number(order) : null
-      await updateAgent(id!, {
+      await updateAgent(agent.id, {
+        name: name.trim(),
         description,
-        providerId: modelValue.type === 'provider' ? modelValue.providerId || undefined : undefined,
+        providerId:
+          modelValue.type === 'provider' ? (modelValue.providerId ?? undefined) : undefined,
         builtinModel: modelValue.type === 'builtin' ? modelValue.builtinModel : undefined,
         order: orderValue,
       })
@@ -173,12 +180,12 @@ export function AgentDetail() {
 
   async function handleDelete() {
     if (!agent) return
-    const confirmed = window.confirm(`确定删除 Agent "${agent.id}" 吗？此操作不可撤销。`)
+    const confirmed = window.confirm(`确定删除 Agent“${agent.name}”吗？此操作不可撤销。`)
     if (!confirmed) return
     setDeleting(true)
     setError('')
     try {
-      await removeAgent(id!)
+      await removeAgent(agent.id)
       toast.success('Agent 已删除')
       navigate('/agents', { replace: true })
     } catch (e) {
@@ -189,6 +196,7 @@ export function AgentDetail() {
   }
 
   async function handleTest() {
+    if (!agent) return
     setTesting(true)
     setError('')
     try {
@@ -197,7 +205,7 @@ export function AgentDetail() {
         setError('未连接 Server')
         return
       }
-      const result = await client.agent.selfTest({ id: id! })
+      const result = await client.agent.selfTest({ id: agent.id })
       setTestResult(result)
       setTestDrawerOpen(true)
       if (result.ok) {
@@ -213,6 +221,7 @@ export function AgentDetail() {
   }
 
   const hasChanges =
+    name.trim() !== agent.name ||
     description !== agent.description ||
     providerId !== agent.providerId ||
     builtinModel !== (agent.builtinModel ?? '') ||
@@ -226,7 +235,7 @@ export function AgentDetail() {
 
   return (
     <PageLayout>
-      <PageHeader title={agent.id} backButton="/agents" />
+      <PageHeader title={`${agent.name} · #${agent.id}`} backButton="/agents" />
       <div className="flex-1 overflow-auto">
         <div className="mt-2 divide-y divide-border">
           <section
@@ -252,7 +261,7 @@ export function AgentDetail() {
             <div>
               <p className="text-sm font-medium">复制 Agent</p>
               <p className="mt-1 text-xs text-muted-foreground">
-                选择目标 Computer，生成新的 Agent ID
+                选择目标 Computer，并为副本填写名称
               </p>
             </div>
             <Button variant="outline" size="sm" onClick={() => setCopyOpen(true)}>
@@ -260,6 +269,10 @@ export function AgentDetail() {
               复制
             </Button>
           </div>
+
+          <FormField label="名称" required>
+            <Input value={name} onChange={(event) => setName(event.target.value)} />
+          </FormField>
 
           <FormField label="Computer">
             <Input
@@ -271,7 +284,7 @@ export function AgentDetail() {
           </FormField>
 
           <FormField label="ID">
-            <Input type="text" value={agent.id} readOnly className="bg-muted/30" />
+            <Input type="text" value={String(agent.id)} readOnly className="bg-muted/30" />
           </FormField>
 
           <FormField label="Runtime">
@@ -334,8 +347,8 @@ export function AgentDetail() {
 
       {copyOpen && (
         <div className="border-t border-border p-4 space-y-3">
-          <FormField label="新 Agent ID">
-            <Input value={copyId} onChange={(event) => setCopyId(event.target.value)} />
+          <FormField label="新 Agent 名称">
+            <Input value={copyName} onChange={(event) => setCopyName(event.target.value)} />
           </FormField>
           <FormField label="目标 Computer">
             <button
@@ -343,17 +356,19 @@ export function AgentDetail() {
               className="w-full rounded-md border border-input px-3 py-2 text-left text-sm"
               onClick={() => setComputerPickerOpen(true)}
             >
-              {copyComputerId ? getComputerLabel(copyComputerId, computers) : '选择 Computer'}
+              {copyComputerId !== null
+                ? getComputerLabel(copyComputerId, computers)
+                : '选择 Computer'}
             </button>
           </FormField>
           <Button
             className="w-full"
-            disabled={!copyId || !copyComputerId}
+            disabled={!copyName.trim() || copyComputerId === null}
             onClick={async () => {
               try {
-                await copyAgent(agent.id, copyId, copyComputerId)
+                const copied = await copyAgent(agent.id, copyName.trim(), copyComputerId!)
                 toast.success('Agent 已复制')
-                navigate(`/agents/${copyId}`)
+                navigate(`/agents/${copied.id}`)
               } catch (e) {
                 setError(e instanceof Error ? e.message : '复制失败')
               }
@@ -372,12 +387,14 @@ export function AgentDetail() {
             (computer) =>
               ({
                 id: computer.id,
-                label: computer.displayName,
-                subtitle: computer.id,
+                label: `${computer.name} · #${computer.id}`,
+                subtitle: undefined,
               }) satisfies PickerItem,
           )}
         selectedId={copyComputerId}
-        onSelect={(item) => setCopyComputerId(item.id)}
+        onSelect={(item) => {
+          if (typeof item.id === 'number') setCopyComputerId(item.id)
+        }}
         onClose={() => setComputerPickerOpen(false)}
       />
 

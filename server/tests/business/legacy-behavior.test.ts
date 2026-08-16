@@ -48,11 +48,11 @@ async function rpc(method: string, params: unknown = {}) {
 
 const sqlite = () => database.sqlite
 
-async function createGitRepo(id = 'repo', extra: Record<string, unknown> = {}) {
+async function createGitRepo(name = 'Repo', extra: Record<string, unknown> = {}) {
   const result = await rpc('repo/create', {
-    id,
+    name,
     repoType: 'git',
-    gitUrl: `git@example.com:${id}.git`,
+    gitUrl: `git@example.com:${encodeURIComponent(name)}.git`,
     ...extra,
   })
   expect(result.response.status).toBe(200)
@@ -62,7 +62,8 @@ async function createGitRepo(id = 'repo', extra: Record<string, unknown> = {}) {
 describe('legacy center API behavior', () => {
   it('returns complete provider list rows and trims provider env values on create/update', async () => {
     const created = await rpc('modelProvider/create', {
-      id: 'provider',
+      name: 'Fixture provider provider',
+
       env: { API_KEY: '  secret  ', ' KEY ': ' value ' },
       order: 2,
     })
@@ -73,7 +74,8 @@ describe('legacy center API behavior', () => {
     expect(list.body).toEqual({
       items: [
         {
-          id: 'provider',
+          id: 1,
+          name: 'Fixture provider provider',
           env: { API_KEY: 'secret', ' KEY ': 'value' },
           order: 2,
           createdAt: expect.any(Number),
@@ -83,23 +85,23 @@ describe('legacy center API behavior', () => {
     })
 
     const updated = await rpc('modelProvider/update', {
-      id: 'provider',
+      id: 1,
       env: { API_KEY: ' next ' },
     })
     expect(updated.body.env).toEqual({ API_KEY: 'next' })
   })
 
   it('uses legacy Credential Summary/Detail shapes and createdAt-desc ordering', async () => {
-    sqlite().prepare("INSERT INTO credentials VALUES('older','Older','','','',10,10)").run()
-    sqlite().prepare("INSERT INTO credentials VALUES('newer','Newer','','','TOKEN=x',20,20)").run()
+    sqlite().prepare("INSERT INTO credentials VALUES(4,'Older','','','',10,10)").run()
+    sqlite().prepare("INSERT INTO credentials VALUES(5,'Newer','','','TOKEN=x',20,20)").run()
     sqlite()
       .prepare(
-        "INSERT INTO credentialFiles(credentialId,name,content,contentEncoding,sizeBytes,createdAt,updatedAt) VALUES('newer','b.txt','hello','utf8',5,21,22)",
+        "INSERT INTO credentialFiles(credentialId,name,content,contentEncoding,sizeBytes,createdAt,updatedAt) VALUES(5,'b.txt','hello','utf8',5,21,22)",
       )
       .run()
 
     const list = (await rpc('credential/list')).body.items as Record<string, unknown>[]
-    expect(list.map((item) => item.id)).toEqual(['newer', 'older'])
+    expect(list.map((item) => item.id)).toEqual([5, 4])
     expect(Object.keys(list[0] ?? {}).sort()).toEqual(
       [
         'id',
@@ -128,7 +130,7 @@ describe('legacy center API behavior', () => {
     expect(JSON.stringify(list)).not.toContain('TOKEN=x')
     expect(JSON.stringify(list)).not.toContain('hello')
 
-    const detail = (await rpc('credential/get', { id: 'newer' })).body
+    const detail = (await rpc('credential/get', { id: 5 })).body
     const detailFiles = detail.files as Record<string, unknown>[]
     expect(Object.keys(detailFiles[0] ?? {}).sort()).toEqual(
       ['id', 'name', 'content', 'contentEncoding', 'sizeBytes', 'createdAt', 'updatedAt'].sort(),
@@ -136,7 +138,7 @@ describe('legacy center API behavior', () => {
     expect(detail).toMatchObject({ envText: 'TOKEN=x', files: [{ content: 'hello' }] })
 
     const created = await rpc('credential/create', {
-      id: 'created',
+      name: 'Created',
       envText: 'SECRET=y',
       files: [{ name: 'a.txt', content: 'secret-file', contentEncoding: 'utf8' }],
     })
@@ -145,88 +147,84 @@ describe('legacy center API behavior', () => {
     expect(created.body).not.toHaveProperty('envText')
     expect((created.body.files as Record<string, unknown>[])[0]).not.toHaveProperty('content')
 
-    const updated = await rpc('credential/update', { id: 'created', name: 'Renamed' })
+    const updated = await rpc('credential/update', { id: created.body.id, name: 'Renamed' })
     expect(updated.body.name).toBe('Renamed')
     expect(updated.body).not.toHaveProperty('envText')
   })
 
   it('preserves unchanged credential file identity and counts strict base64 decoded bytes', async () => {
     await rpc('credential/create', {
-      id: 'cred',
+      name: 'Binary credential',
       files: [
         { name: 'same.bin', content: 'AQID', contentEncoding: 'base64' },
         { name: 'remove.txt', content: 'x', contentEncoding: 'utf8' },
       ],
     })
     const before = sqlite()
-      .prepare("SELECT * FROM credentialFiles WHERE credentialId='cred' AND name='same.bin'")
+      .prepare("SELECT * FROM credentialFiles WHERE credentialId=1 AND name='same.bin'")
       .get() as Record<string, unknown>
     expect(before.sizeBytes).toBe(3)
     sqlite()
-      .prepare("UPDATE credentialFiles SET createdAt=10,updatedAt=11 WHERE credentialId='cred'")
+      .prepare('UPDATE credentialFiles SET createdAt=10,updatedAt=11 WHERE credentialId=1')
       .run()
 
     await rpc('credential/update', {
-      id: 'cred',
+      id: 1,
       files: [
         { name: 'same.bin', content: 'AQID', contentEncoding: 'base64' },
         { name: 'new.txt', content: '你好', contentEncoding: 'utf8' },
       ],
     })
     const unchanged = sqlite()
-      .prepare("SELECT * FROM credentialFiles WHERE credentialId='cred' AND name='same.bin'")
+      .prepare("SELECT * FROM credentialFiles WHERE credentialId=1 AND name='same.bin'")
       .get() as Record<string, unknown>
     expect(unchanged).toMatchObject({ id: before.id, createdAt: 10, updatedAt: 11, sizeBytes: 3 })
     expect(
       sqlite()
-        .prepare(
-          "SELECT sizeBytes FROM credentialFiles WHERE credentialId='cred' AND name='new.txt'",
-        )
+        .prepare("SELECT sizeBytes FROM credentialFiles WHERE credentialId=1 AND name='new.txt'")
         .get(),
     ).toEqual({ sizeBytes: 6 })
     expect(
       sqlite()
-        .prepare("SELECT 1 FROM credentialFiles WHERE credentialId='cred' AND name='remove.txt'")
+        .prepare("SELECT 1 FROM credentialFiles WHERE credentialId=1 AND name='remove.txt'")
         .get(),
     ).toBeUndefined()
 
     await rpc('credential/update', {
-      id: 'cred',
+      id: 1,
       files: [{ name: 'same.bin', content: 'BAUG', contentEncoding: 'base64' }],
     })
     const changed = sqlite()
-      .prepare("SELECT * FROM credentialFiles WHERE credentialId='cred' AND name='same.bin'")
+      .prepare("SELECT * FROM credentialFiles WHERE credentialId=1 AND name='same.bin'")
       .get() as Record<string, unknown>
     expect(changed.id).toBe(before.id)
     expect(changed.createdAt).toBe(10)
     expect(Number(changed.updatedAt)).toBeGreaterThan(11)
     expect(changed.sizeBytes).toBe(3)
 
-    await rpc('credential/update', { id: 'cred', name: 'renamed' })
+    await rpc('credential/update', { id: 1, name: 'renamed' })
     expect(
       sqlite()
-        .prepare("SELECT id FROM credentialFiles WHERE credentialId='cred' AND name='same.bin'")
+        .prepare("SELECT id FROM credentialFiles WHERE credentialId=1 AND name='same.bin'")
         .get(),
     ).toEqual({ id: before.id })
-    await rpc('credential/update', { id: 'cred', files: [] })
+    await rpc('credential/update', { id: 1, files: [] })
     expect(
-      sqlite()
-        .prepare("SELECT COUNT(*) AS count FROM credentialFiles WHERE credentialId='cred'")
-        .get(),
+      sqlite().prepare('SELECT COUNT(*) AS count FROM credentialFiles WHERE credentialId=1').get(),
     ).toEqual({ count: 0 })
   })
 
   it('restores legacy Credential validation and rejects empty update', async () => {
-    expect((await rpc('credential/update', { id: 'missing' })).body.code).toBe('InvalidParams')
-    expect((await rpc('credential/update', { id: 'missing', name: 'x' })).body.code).toBe(
+    expect((await rpc('credential/update', { id: 999999 })).body.code).toBe('InvalidParams')
+    expect((await rpc('credential/update', { id: 999999, name: 'x' })).body.code).toBe(
       'ObjectNotFound',
     )
-    await rpc('credential/create', { id: 'cred', envText: ' A=  value  \n' })
-    expect((await rpc('credential/get', { id: 'cred' })).body.envText).toBe(' A=  value  \n')
-    const badId = await rpc('credential/create', { id: '.bad' })
+    await rpc('credential/create', { name: 'Fixture credential cred', envText: ' A=  value  \n' })
+    expect((await rpc('credential/get', { id: 1 })).body.envText).toBe(' A=  value  \n')
+    const badId = await rpc('credential/create', { name: '   ' })
     expect(badId.response.status).toBe(400)
     expect(badId.body.code).toBe('InvalidParams')
-    const empty = await rpc('credential/update', { id: 'cred' })
+    const empty = await rpc('credential/update', { id: 2 })
     expect(empty.response.status).toBe(400)
     expect(empty.body.code).toBe('InvalidParams')
 
@@ -238,7 +236,7 @@ describe('legacy center API behavior', () => {
       ],
       [{ name: 'bad64', content: 'AQI', contentEncoding: 'base64' }],
     ]) {
-      const result = await rpc('credential/update', { id: 'cred', files })
+      const result = await rpc('credential/update', { id: 1, files })
       expect(result.response.status).toBe(400)
       expect(result.body.code).toBe('InvalidParams')
     }
@@ -248,13 +246,11 @@ describe('legacy center API behavior', () => {
       content: '',
       contentEncoding: 'utf8',
     }))
-    expect((await rpc('credential/update', { id: 'cred', files: tooMany })).response.status).toBe(
-      400,
-    )
+    expect((await rpc('credential/update', { id: 1, files: tooMany })).response.status).toBe(400)
     expect(
       (
         await rpc('credential/update', {
-          id: 'cred',
+          id: 1,
           envText: 'x'.repeat(100 * 1024 + 1),
         })
       ).response.status,
@@ -262,8 +258,8 @@ describe('legacy center API behavior', () => {
   })
 
   it('projects canonical comment event types into exact CommentRow fields and create returns the row', async () => {
-    await createGitRepo()
-    const task = (await rpc('task/create', { repoId: 'repo', title: 'Task' })).body
+    const repo = await createGitRepo()
+    const task = (await rpc('task/create', { repoId: repo.id, title: 'Task' })).body
     const taskId = Number(task.id)
     sqlite()
       .prepare(
@@ -285,8 +281,8 @@ describe('legacy center API behavior', () => {
       .run(
         taskId,
         'workflow_action',
-        'reviewer',
-        'agent',
+        null,
+        'human',
         taskId,
         14,
         'approved',
@@ -310,7 +306,7 @@ describe('legacy center API behavior', () => {
           'pullRequestLinks',
         ].sort(),
       )
-      expect(item.repoId).toBe('repo')
+      expect(item.repoId).toBe(repo.id)
       expect(item.pullRequestLinks).toEqual([])
     }
 
@@ -333,7 +329,7 @@ describe('legacy center API behavior', () => {
       ].sort(),
     )
     expect(created.body).toMatchObject({
-      repoId: 'repo',
+      repoId: repo.id,
       taskId,
       content: 'created',
       pullRequestLinks: [],
@@ -359,7 +355,7 @@ describe('legacy center API behavior', () => {
       ].sort(),
     )
     expect(workflow.body).toMatchObject({
-      repoId: 'repo',
+      repoId: repo.id,
       taskId,
       content: 'approved by boss',
       pullRequestLinks: [],
@@ -373,19 +369,21 @@ describe('legacy center API behavior', () => {
       workdirCacheJson: '{}',
     })
     expect(created.branch).toBe('main')
-    sqlite().prepare("UPDATE repos SET branch=NULL WHERE id='repo'").run()
-    expect((await rpc('repo/get', { id: 'repo' })).body.branch).toBe('main')
+    sqlite().prepare('UPDATE repos SET branch=NULL WHERE id=?').run(created.id)
+    expect((await rpc('repo/get', { id: created.id })).body.branch).toBe('main')
 
     const list = (await rpc('repo/list')).body.items as Record<string, unknown>[]
-    expect(list.find((item) => item.id === 'repo')).toMatchObject({
-      id: 'repo',
+    expect(list.find((item) => item.id === created.id)).toMatchObject({
+      id: created.id,
       branch: 'main',
       initSource: 'repo_file',
       workdirCacheSource: 'database',
     })
-    expect((await rpc('repo/update', { id: 'repo', branch: 'dev' })).body.branch).toBe('dev')
-    expect((await rpc('repo/update', { id: 'repo', description: 'kept' })).body.branch).toBe('dev')
-    expect((await rpc('repo/update', { id: 'repo', branch: null })).body.branch).toBe('main')
+    expect((await rpc('repo/update', { id: created.id, branch: 'dev' })).body.branch).toBe('dev')
+    expect((await rpc('repo/update', { id: created.id, description: 'kept' })).body.branch).toBe(
+      'dev',
+    )
+    expect((await rpc('repo/update', { id: created.id, branch: null })).body.branch).toBe('main')
 
     const allowedUrls = [
       '/tmp/repo',
@@ -397,13 +395,14 @@ describe('legacy center API behavior', () => {
       'file:///tmp/repo',
     ]
     for (const [index, gitUrl] of allowedUrls.entries())
-      expect((await createGitRepo(`zallowed${index}`, { gitUrl })).id).toBe(`zallowed${index}`)
+      expect((await createGitRepo(`zallowed${index}`, { gitUrl })).id).toEqual(expect.any(Number))
 
-    const computer = (await rpc('computer/create', { displayName: 'Local' })).body.computerId
+    const computer = (await rpc('computer/create', { name: 'Local' })).body.computerId
     expect(
       (
         await rpc('repo/create', {
-          id: 'zlocal',
+          name: 'Fixture repo zlocal',
+
           repoType: 'local_path',
           computerId: computer,
           localPath: '/tmp/local',
@@ -417,8 +416,8 @@ describe('legacy center API behavior', () => {
     const sources = (await rpc('repo/list')).body.items as Record<string, unknown>[]
     expect(
       sources
-        .filter((item) => String(item.id).startsWith('zsource'))
-        .map((item) => [item.id, item.initSource, item.workdirCacheSource]),
+        .filter((item) => String(item.name).startsWith('zsource'))
+        .map((item) => [item.name, item.initSource, item.workdirCacheSource]),
     ).toEqual([
       ['zsource3', 'database', 'database'],
       ['zsource2', 'repo_file', 'database'],
@@ -427,7 +426,7 @@ describe('legacy center API behavior', () => {
 
     for (const gitUrl of ['ext::sh -c bad', 'ftp://example/repo.git', '-uploader']) {
       const invalid = await rpc('repo/create', {
-        id: `bad${gitUrl.length}`,
+        name: `bad${gitUrl.length}`,
         repoType: 'git',
         gitUrl,
       })
@@ -437,28 +436,28 @@ describe('legacy center API behavior', () => {
   })
 
   it('filters task lists and projects only Markdown AST credential/repo mentions on create', async () => {
-    await createGitRepo('repo')
+    const repo = await createGitRepo('repo')
     sqlite()
       .prepare(
-        "INSERT INTO repos(id,repoType,gitUrl,branch,allowInitScript,credentialIds,createdAt,updatedAt) VALUES('system','systemTest',NULL,NULL,0,'[]',1,1)",
+        "INSERT INTO repos(id,name,repoType,gitUrl,branch,allowInitScript,credentialIds,createdAt,updatedAt) VALUES(2,'Repo 2','systemTest',NULL,NULL,0,'[]',1,1)",
       )
       .run()
     const normal = await rpc('task/create', {
-      repoId: 'repo',
+      repoId: repo.id,
       title: 'Normal',
       description: [
         'bare mention://credential/bare',
         '`[code](mention://credential/code)`',
         '```md\n[fenced](mention://repo/fenced)\n```',
-        '[credential](mention://credential/cred%20one?x=1)',
-        '- [repo](mention://repo/repo-two?source=x)',
-        '[duplicate](mention://credential/cred%20one)',
-        '[agent](mention://agent/a)',
+        '[credential](mention://credential/2?x=1)',
+        '- [repo](mention://repo/2?source=x)',
+        '[duplicate](mention://credential/2)',
+        '[agent](mention://agent/1)',
       ].join('\n'),
       isRecurring: false,
     })
     const recurring = await rpc('task/create', {
-      repoId: 'repo',
+      repoId: repo.id,
       title: 'Recurring',
       isRecurring: true,
       recurrenceRule: 'FREQ=DAILY',
@@ -466,13 +465,13 @@ describe('legacy center API behavior', () => {
     })
     sqlite()
       .prepare(
-        "INSERT INTO tasks(id,repoId,title,description,status,createdAt,updatedAt,isRecurring,recurringAgentIds,credentialIds,referencedRepoIds) VALUES(999,'system','Hidden','','open',1,1,0,'[]','[]','[]')",
+        "INSERT INTO tasks(id,repoId,title,description,status,createdAt,updatedAt,isRecurring,recurringAgentIds,credentialIds,referencedRepoIds) VALUES(999,2,'Hidden','','open',1,1,0,'[]','[]','[]')",
       )
       .run()
 
     expect(normal.body).toMatchObject({
-      credentialIds: ['cred one'],
-      referencedRepoIds: ['repo-two'],
+      credentialIds: [2],
+      referencedRepoIds: [2],
     })
     expect(
       (
@@ -506,8 +505,8 @@ describe('legacy center API behavior', () => {
   })
 
   it('returns canonical task events while enriching Markdown PR links', async () => {
-    await createGitRepo()
-    const taskId = Number((await rpc('task/create', { repoId: 'repo', title: 'Task' })).body.id)
+    const repo = await createGitRepo()
+    const taskId = Number((await rpc('task/create', { repoId: repo.id, title: 'Task' })).body.id)
     const insert = sqlite().prepare(
       'INSERT INTO taskEvents(taskId,type,authorType,createdAt,content,workflowAction,oldStage,newStage) VALUES(?,?,?,?,?,?,?,?)',
     )

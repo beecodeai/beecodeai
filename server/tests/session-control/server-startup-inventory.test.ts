@@ -33,11 +33,11 @@ async function fakeDaemon(handler: Parameters<typeof createServer>[0]) {
 function seed(path: string, endpoint: string) {
   const database = openDatabase(path)
   database.sqlite.exec(`
-    INSERT INTO computers VALUES('c','C','${endpoint}',NULL,1,1);
-    INSERT INTO repos(id,repoType,gitUrl,createdAt,updatedAt) VALUES('r','git','x',1,1);
-    INSERT INTO agents(id,computerId,runtimeType,createdAt,updatedAt) VALUES('a','c','claude',1,1);
-    INSERT INTO tasks(id,repoId,title,description,status,agentIds,createdAt,updatedAt) VALUES(1,'r','T','','open','["a"]',1,1);
-    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,lastStatus,lastStatusAt,createdAt,updatedAt) VALUES('s',1,'a','c','active','preparing',1,1,1);
+    INSERT INTO computers VALUES(1,'C','${endpoint}',NULL,1,1);
+    INSERT INTO repos(id,name,repoType,gitUrl,createdAt,updatedAt) VALUES(1,'Repo 1','git','x',1,1);
+    INSERT INTO agents(id,name,computerId,runtimeType,createdAt,updatedAt) VALUES(1,'Agent 1',1,'claude',1,1);
+    INSERT INTO tasks(id,repoId,title,description,status,agentIds,createdAt,updatedAt) VALUES(1,1,'T','','open','[1]',1,1);
+    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,lastStatus,lastStatusAt,createdAt,updatedAt) VALUES(1,1,1,1,'active','preparing',1,1,1);
   `)
   database.close()
 }
@@ -92,7 +92,7 @@ describe('server startup inventory', () => {
             JSON.stringify({
               sessions: [
                 {
-                  sessionId: 's',
+                  sessionId: 1,
                   runtimePresent: true,
                   lastStatus: 'idle',
                   workdir: '/runtime/s',
@@ -116,7 +116,7 @@ describe('server startup inventory', () => {
     const firstDb = dependencies(first)?.db.sqlite
     if (!firstDb) throw new Error('MissingServerDependencies')
     await until(() => statusCalls === 1)
-    expect(firstDb.prepare("SELECT lastStatus FROM sessions WHERE id='s'").get()).toMatchObject({
+    expect(firstDb.prepare('SELECT lastStatus FROM sessions WHERE id=1').get()).toMatchObject({
       lastStatus: 'preparing',
     })
     await first.stop()
@@ -133,7 +133,7 @@ describe('server startup inventory', () => {
     await until(
       () =>
         (
-          restartedDeps.db.sqlite.prepare("SELECT lastStatus FROM sessions WHERE id='s'").get() as {
+          restartedDeps.db.sqlite.prepare('SELECT lastStatus FROM sessions WHERE id=1').get() as {
             lastStatus: string
           }
         ).lastStatus === 'idle',
@@ -153,7 +153,7 @@ describe('server startup inventory', () => {
     failedDeps.globalEvents.subscribe((event) => failedPublished.push(event))
     await until(() => statusCalls > callsBeforeFailure)
     expect(
-      failedDeps.db.sqlite.prepare("SELECT lastStatus FROM sessions WHERE id='s'").get(),
+      failedDeps.db.sqlite.prepare('SELECT lastStatus FROM sessions WHERE id=1').get(),
     ).toMatchObject({ lastStatus: 'idle' })
     expect(failedPublished).toEqual([])
   })
@@ -183,7 +183,7 @@ describe('server startup inventory', () => {
     const published: unknown[] = []
     deps.globalEvents.subscribe((event) => published.push(event))
     await until(() => statusStarted)
-    const before = deps.db.sqlite.prepare("SELECT * FROM sessions WHERE id='s'").get()
+    const before = deps.db.sqlite.prepare('SELECT * FROM sessions WHERE id=1').get()
 
     await server.stop()
     centers.splice(centers.indexOf(server), 1)
@@ -193,7 +193,7 @@ describe('server startup inventory', () => {
     expect((deps.statusProjector as unknown as { tails: Map<string, unknown> }).tails.size).toBe(0)
 
     const reopened = openDatabase(path)
-    expect(reopened.sqlite.prepare("SELECT * FROM sessions WHERE id='s'").get()).toEqual(before)
+    expect(reopened.sqlite.prepare('SELECT * FROM sessions WHERE id=1').get()).toEqual(before)
     reopened.close()
     expect(published).toEqual([])
   })

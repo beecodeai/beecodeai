@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { getRow, parse, type Register, sql, stamp } from './business-shared.js'
+import { getRow, IdSchema, parse, type Register, sql, stamp } from './business-shared.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import type { EndReason } from './session-planner.js'
 
@@ -7,19 +7,19 @@ const list: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({
       taskId: z.number().int().positive().optional(),
-      agentId: z.string().optional(),
-      computerId: z.string().optional(),
+      agentId: IdSchema.optional(),
+      computerId: IdSchema.optional(),
       desiredState: z.enum(['active', 'ended']).optional(),
       lastStatus: z.string().optional(),
     }),
     raw,
   )
   let q = 'SELECT * FROM sessions WHERE 1=1'
-  const v: string[] = []
+  const v: unknown[] = []
   for (const k of ['taskId', 'agentId', 'computerId', 'desiredState', 'lastStatus'] as const)
     if (p[k]) {
       q += ` AND ${k}=?`
-      v.push(p[k] as string)
+      v.push(p[k])
     }
   return {
     items: sql(ctx)
@@ -28,7 +28,7 @@ const list: RpcHandler = async (ctx, raw) => {
   }
 }
 const get: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ sessionId: z.string() }), raw),
+  const p = parse(z.object({ sessionId: IdSchema }), raw),
     r = getRow(sql(ctx), 'sessions', p.sessionId)
   if (!r) throw new RpcError('SessionNotFound', 'Session not found', { sessionId: p.sessionId })
   return r
@@ -36,7 +36,7 @@ const get: RpcHandler = async (ctx, raw) => {
 const end =
   (reason: EndReason): RpcHandler =>
   async (ctx, raw) => {
-    const p = parse(z.object({ sessionId: z.string() }), raw),
+    const p = parse(z.object({ sessionId: IdSchema }), raw),
       db = sql(ctx)
     const r = getRow(db, 'sessions', p.sessionId)
     if (!r) throw new RpcError('SessionNotFound', 'Session not found', { sessionId: p.sessionId })

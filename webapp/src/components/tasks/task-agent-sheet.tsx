@@ -18,13 +18,13 @@ interface TaskAgentSheetProps {
   agents: AgentConfig[]
   onClose: () => void
   onAfterClose?: () => void
-  onMention: (agentId: string) => void
-  onAssignRole: (agentId: string, role: TaskRole) => Promise<void> | void
-  onPause: (agentId: string) => Promise<void> | void
-  onResume: (agentId: string) => Promise<void> | void
+  onMention: (agentId: number) => void
+  onAssignRole: (agentId: number, role: TaskRole) => Promise<void> | void
+  onPause: (agentId: number) => Promise<void> | void
+  onResume: (agentId: number) => Promise<void> | void
 }
 
-function sameIds(left: string[], right: string[]) {
+function sameIds(left: number[], right: number[]) {
   return left.length === right.length && left.every((id, index) => id === right[index])
 }
 

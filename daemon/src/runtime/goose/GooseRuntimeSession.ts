@@ -24,7 +24,7 @@ import {
 import type { TerminalManager } from './terminal-manager'
 
 export interface GooseSessionInit {
-  sessionId: string
+  sessionId: number
   extSessionId: string
   conn: ClientSideConnection
   proc: ChildProcess
@@ -33,7 +33,7 @@ export interface GooseSessionInit {
 }
 
 export class GooseRuntimeSession implements IRuntimeSession {
-  readonly sessionId: string
+  readonly sessionId: number
   readonly runtimeSessionId: string
   readonly extSessionId: string
   private readonly conn: ClientSideConnection

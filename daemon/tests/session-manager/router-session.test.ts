@@ -16,9 +16,9 @@ describe('daemon session router', () => {
     expect(router.has(Methods.session.eventsAvailable)).toBe(true)
     await expect(
       router.dispatch(ctx, Methods.session.ensure, {
-        sessionId: 's1',
+        sessionId: 335153,
         taskId: 1013,
-        agentId: 'a1',
+        agentId: 603396,
       }),
     ).resolves.toEqual({ status: 'accepted', lastStatus: 'preparing' })
   })

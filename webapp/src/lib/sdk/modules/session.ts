@@ -49,7 +49,7 @@ export class SessionModule {
 
   list(params?: {
     taskId?: number
-    agentId?: string
+    agentId?: number
     computerId?: string
     desiredState?: 'active' | 'ended'
     lastStatus?: NonNullable<SessionRow['lastStatus']>
@@ -59,7 +59,7 @@ export class SessionModule {
       .then((response) => z.object({ items: SessionRowSchema.array() }).parse(response).items)
   }
 
-  get(params: { sessionId: string }): Promise<SessionRow> {
+  get(params: { sessionId: number }): Promise<SessionRow> {
     return this.#http
       .post('session/get', { ...params })
       .then((response) => SessionRowSchema.parse(response))
@@ -67,33 +67,33 @@ export class SessionModule {
 
   // ─── Session 生命周期 ──────────────────────────────────────────────
 
-  close(params: { sessionId: string }): Promise<unknown> {
+  close(params: { sessionId: number }): Promise<unknown> {
     return this.#http.post('session/close', { ...params })
   }
 
-  abandon(params: { sessionId: string }): Promise<unknown> {
+  abandon(params: { sessionId: number }): Promise<unknown> {
     return this.#http.post('session/abandon', { ...params })
   }
 
-  interrupt(params: { sessionId: string }): Promise<{ interrupted: true }> {
+  interrupt(params: { sessionId: number }): Promise<{ interrupted: true }> {
     return this.#http.post('session/interrupt', { ...params })
   }
 
   // ─── Session Info ─────────────────────────────────────────────────
 
-  status(params: { sessionId: string }): Promise<SessionStatus> {
+  status(params: { sessionId: number }): Promise<SessionStatus> {
     return this.#http
       .post('session/status', { ...params })
       .then((response) => SessionStatusSchema.parse(response))
   }
 
-  gitStatus(params: { sessionId: string; computerId: string }): Promise<GitStatusResult> {
+  gitStatus(params: { sessionId: number; computerId: number }): Promise<GitStatusResult> {
     return this.#http.post('session/gitStatus', { ...params })
   }
 
   getContextUsage(params: {
-    sessionId: string
-    computerId: string
+    sessionId: number
+    computerId: number
   }): Promise<ContextUsageResponse> {
     return this.#http.post('session/contextUsage', { ...params })
   }

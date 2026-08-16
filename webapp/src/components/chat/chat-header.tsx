@@ -16,8 +16,8 @@ import { ContextRingIndicator } from './context-ring-indicator'
 
 interface ChatHeaderProps {
   agent?: AgentConfig
-  agentId: string
-  sessionId?: string
+  agentId: number
+  sessionId?: number
   customTitle?: string
   contextUsage: { used: number; total: number } | null
   gitInfo?: Extract<GitStatusResult, { status: 'git' }>
@@ -37,11 +37,11 @@ export function ChatHeader({
   onOpenHistory,
   historyLoading,
 }: ChatHeaderProps) {
-  const displayName = agentId
+  const displayName = agent?.name ?? `已删除 Agent #${agentId}`
 
   const subtitleParts: string[] = []
   if (gitInfo) subtitleParts.push(getGitBranchLabel(gitInfo.branch))
-  if (agent?.providerId) subtitleParts.push(agent.providerId)
+  if (agent?.providerId) subtitleParts.push(`#${agent.providerId}`)
   const subtitle = subtitleParts.join(' · ')
 
   return (
@@ -62,7 +62,7 @@ export function ChatHeader({
             <span className="font-semibold text-[17px] text-foreground truncate">
               {displayName}
             </span>
-            <span className="text-xs text-muted-foreground truncate">({agentId})</span>
+            <span className="text-xs text-muted-foreground truncate">(#${agentId})</span>
             <ContextRingIndicator contextUsage={contextUsage} />
           </div>
           {subtitle && (

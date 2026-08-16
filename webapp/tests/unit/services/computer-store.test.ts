@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const computer = {
-  id: 'computer-1',
-  displayName: 'Workstation',
+  id: 31,
+  name: 'Workstation',
   deletedAt: null,
   createdAt: 1,
   updatedAt: 2,
@@ -76,9 +76,9 @@ describe('Computer store', () => {
   it('does not turn a missing Server connection into a Computer reachability error', async () => {
     clientAvailable = false
 
-    await useComputerStore.getState().refreshComputerHealth('computer-1')
+    await useComputerStore.getState().refreshComputerHealth(31)
 
-    expect(useComputerStore.getState().healthByComputerId['computer-1']).toMatchObject({
+    expect(useComputerStore.getState().healthByComputerId[31]).toMatchObject({
       reachability: 'unknown',
       error: '未连接 Server',
       loading: false,
@@ -88,15 +88,15 @@ describe('Computer store', () => {
   it('stores a successful resource snapshot as online without a status request', async () => {
     api.resource.mockResolvedValue(resource)
 
-    await useComputerStore.getState().refreshComputerHealth('computer-1')
+    await useComputerStore.getState().refreshComputerHealth(31)
 
-    expect(useComputerStore.getState().healthByComputerId['computer-1']).toMatchObject({
+    expect(useComputerStore.getState().healthByComputerId[31]).toMatchObject({
       reachability: 'online',
       resource,
       error: null,
       loading: false,
     })
-    expect(useComputerStore.getState().healthByComputerId['computer-1']?.fetchedAt).toEqual(
+    expect(useComputerStore.getState().healthByComputerId[31]?.fetchedAt).toEqual(
       expect.any(Number),
     )
     expect(api.status).not.toHaveBeenCalled()
@@ -110,9 +110,9 @@ describe('Computer store', () => {
       Object.assign(new Error('Computer is deleted'), { code: 'ComputerDeleted' }),
     )
 
-    await useComputerStore.getState().refreshComputerHealth('computer-1')
+    await useComputerStore.getState().refreshComputerHealth(31)
 
-    expect(useComputerStore.getState().healthByComputerId['computer-1']).toMatchObject({
+    expect(useComputerStore.getState().healthByComputerId[31]).toMatchObject({
       errorCode: 'ComputerDeleted',
       error: 'Computer is deleted',
     })
@@ -122,12 +122,12 @@ describe('Computer store', () => {
     api.resource
       .mockResolvedValueOnce(resource)
       .mockRejectedValueOnce(Object.assign(new Error('offline'), { code: 'ComputerOffline' }))
-    await useComputerStore.getState().refreshComputerHealth('computer-1')
-    const fetchedAt = useComputerStore.getState().healthByComputerId['computer-1']?.fetchedAt
+    await useComputerStore.getState().refreshComputerHealth(31)
+    const fetchedAt = useComputerStore.getState().healthByComputerId[31]?.fetchedAt
 
-    await useComputerStore.getState().refreshComputerHealth('computer-1')
+    await useComputerStore.getState().refreshComputerHealth(31)
 
-    expect(useComputerStore.getState().healthByComputerId['computer-1']).toMatchObject({
+    expect(useComputerStore.getState().healthByComputerId[31]).toMatchObject({
       reachability: 'offline',
       resource,
       error: '电脑离线',
@@ -139,12 +139,12 @@ describe('Computer store', () => {
 
   it('classifies a resource failure as degraded only after status confirms online', async () => {
     api.resource.mockRejectedValue(new Error('resource failed'))
-    api.status.mockResolvedValue({ ok: true, computerId: 'computer-1' })
+    api.status.mockResolvedValue({ ok: true, computerId: 31 })
 
-    await useComputerStore.getState().refreshComputerHealth('computer-1')
+    await useComputerStore.getState().refreshComputerHealth(31)
 
-    expect(api.status).toHaveBeenCalledWith({ computerId: 'computer-1' })
-    expect(useComputerStore.getState().healthByComputerId['computer-1']).toMatchObject({
+    expect(api.status).toHaveBeenCalledWith({ computerId: 31 })
+    expect(useComputerStore.getState().healthByComputerId[31]).toMatchObject({
       reachability: 'online',
       resource: null,
       error: 'resource failed',
@@ -156,9 +156,9 @@ describe('Computer store', () => {
     api.resource.mockRejectedValue(new Error('resource failed'))
     api.status.mockRejectedValue(new Error('status failed'))
 
-    await useComputerStore.getState().refreshComputerHealth('computer-1')
+    await useComputerStore.getState().refreshComputerHealth(31)
 
-    expect(useComputerStore.getState().healthByComputerId['computer-1']).toMatchObject({
+    expect(useComputerStore.getState().healthByComputerId[31]).toMatchObject({
       reachability: 'error',
       error: 'resource failed',
       loading: false,
@@ -173,8 +173,8 @@ describe('Computer store', () => {
       }),
     )
 
-    const first = useComputerStore.getState().refreshComputerHealth('computer-1')
-    const second = useComputerStore.getState().refreshComputerHealth('computer-1')
+    const first = useComputerStore.getState().refreshComputerHealth(31)
+    const second = useComputerStore.getState().refreshComputerHealth(31)
     expect(api.resource).toHaveBeenCalledTimes(1)
     resolveResource?.(resource)
     await Promise.all([first, second])
@@ -183,49 +183,47 @@ describe('Computer store', () => {
   it('keeps parallel Computer responses keyed by Computer', async () => {
     const secondResource = { ...resource, activeSessionCount: 2 }
     api.resource.mockImplementation(({ computerId }: { computerId: string }) =>
-      Promise.resolve(computerId === 'computer-1' ? resource : secondResource),
+      Promise.resolve(computerId === 31 ? resource : secondResource),
     )
 
-    await useComputerStore.getState().refreshComputerHealthList(['computer-1', 'computer-2'])
+    await useComputerStore.getState().refreshComputerHealthList([31, 'computer-2'])
 
-    expect(useComputerStore.getState().healthByComputerId['computer-1']?.resource).toBe(resource)
+    expect(useComputerStore.getState().healthByComputerId[31]?.resource).toBe(resource)
     expect(useComputerStore.getState().healthByComputerId['computer-2']?.resource).toBe(
       secondResource,
     )
   })
 
   it('keeps install command only in transient creation result', async () => {
-    api.create.mockResolvedValue({ computerId: 'computer-1', installCommand: 'install now' })
+    api.create.mockResolvedValue({ computerId: 31, installCommand: 'install now' })
     api.get.mockResolvedValue(computer)
     await expect(useComputerStore.getState().createComputer(' Workstation ')).resolves.toEqual({
-      computerId: 'computer-1',
+      computerId: 31,
       installCommand: 'install now',
     })
     expect(useComputerStore.getState().creationResult?.installCommand).toBe('install now')
     useComputerStore.getState().clearCreationResult()
     expect(useComputerStore.getState().creationResult).toBeNull()
-    expect(api.create).toHaveBeenCalledWith({ displayName: 'Workstation' })
+    expect(api.create).toHaveBeenCalledWith({ name: 'Workstation' })
   })
 
   it('updates only after rename succeeds', async () => {
     useComputerStore.setState({ computers: [computer] })
     api.rename.mockRejectedValue(new Error('failed'))
-    await expect(
-      useComputerStore.getState().renameComputer('computer-1', 'Renamed'),
-    ).rejects.toThrow()
-    expect(useComputerStore.getState().computers[0].displayName).toBe('Workstation')
+    await expect(useComputerStore.getState().renameComputer(31, 'Renamed')).rejects.toThrow()
+    expect(useComputerStore.getState().computers[0].name).toBe('Workstation')
   })
 
   it('reconciles central facts after an OutcomeUnknown rename without replaying the mutation', async () => {
     useComputerStore.setState({ computers: [computer] })
     api.rename.mockRejectedValue(Object.assign(new Error('unknown'), { code: 'OutcomeUnknown' }))
-    api.get.mockResolvedValue({ ...computer, displayName: 'Renamed', updatedAt: 3 })
-    await expect(
-      useComputerStore.getState().renameComputer('computer-1', 'Renamed'),
-    ).rejects.toMatchObject({ code: 'OutcomeUnknown' })
+    api.get.mockResolvedValue({ ...computer, name: 'Renamed', updatedAt: 3 })
+    await expect(useComputerStore.getState().renameComputer(31, 'Renamed')).rejects.toMatchObject({
+      code: 'OutcomeUnknown',
+    })
     expect(api.rename).toHaveBeenCalledTimes(1)
-    expect(api.get).toHaveBeenCalledWith({ id: 'computer-1' })
-    expect(useComputerStore.getState().computers[0].displayName).toBe('Renamed')
+    expect(api.get).toHaveBeenCalledWith({ id: 31 })
+    expect(useComputerStore.getState().computers[0].name).toBe('Renamed')
   })
 
   it('reconciles the list after an OutcomeUnknown create without replaying it', async () => {
@@ -243,7 +241,7 @@ describe('Computer store', () => {
     useComputerStore.setState({
       computers: [computer],
       healthByComputerId: {
-        'computer-1': {
+        31: {
           reachability: 'online',
           resource,
           health: { level: 'ok', text: '运行正常' },
@@ -255,7 +253,7 @@ describe('Computer store', () => {
     })
     api.delete.mockRejectedValue(Object.assign(new Error('unknown'), { code: 'OutcomeUnknown' }))
     api.get.mockResolvedValue({ ...computer, deletedAt: 100 })
-    await expect(useComputerStore.getState().deleteComputer('computer-1')).rejects.toMatchObject({
+    await expect(useComputerStore.getState().deleteComputer(31)).rejects.toMatchObject({
       code: 'OutcomeUnknown',
     })
     expect(api.delete).toHaveBeenCalledTimes(1)
@@ -266,7 +264,7 @@ describe('Computer store', () => {
   it('removes a Computer only after delete is committed', async () => {
     useComputerStore.setState({ computers: [computer] })
     api.delete.mockResolvedValue({ deleted: true })
-    await useComputerStore.getState().deleteComputer('computer-1')
+    await useComputerStore.getState().deleteComputer(31)
     expect(useComputerStore.getState().computers).toEqual([])
   })
 
@@ -278,7 +276,7 @@ describe('Computer store', () => {
       }),
     )
 
-    const refresh = useComputerStore.getState().refreshComputerHealth('computer-1')
+    const refresh = useComputerStore.getState().refreshComputerHealth(31)
     useComputerStore.getState().reset()
     resolveResource?.(resource)
     await refresh
@@ -296,8 +294,8 @@ describe('Computer store', () => {
     api.delete.mockResolvedValue({ deleted: true })
     useComputerStore.setState({ computers: [computer] })
 
-    const refresh = useComputerStore.getState().refreshComputerHealth('computer-1')
-    await useComputerStore.getState().deleteComputer('computer-1')
+    const refresh = useComputerStore.getState().refreshComputerHealth(31)
+    await useComputerStore.getState().deleteComputer(31)
     resolveResource?.(resource)
     await refresh
 

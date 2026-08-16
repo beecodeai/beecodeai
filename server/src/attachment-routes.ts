@@ -1,7 +1,7 @@
-import { randomUUID } from 'node:crypto'
 import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { z } from 'zod'
+import { createAttachmentId } from './attachment-id.js'
 import {
   type AttachmentLocation,
   attachmentDate,
@@ -50,7 +50,7 @@ export function commitAttachment(
 ): Record<string, unknown> {
   const db = deps.db.sqlite
   if (input.taskId && !get(db, 'tasks', input.taskId)) nf('task', input.taskId)
-  const id = randomUUID()
+  const id = createAttachmentId()
   const createdAt = stamp()
   const extension = attachmentExtension(input.filename)
   const final = attachmentFilePath(deps.attachmentDir, {
@@ -84,7 +84,7 @@ const attachmentUpload: RpcHandler = async (ctx, raw) => {
   const p = parse(AttachmentUploadMetadataSchema.extend({ bytes: z.instanceof(Uint8Array) }), raw)
   const tempPath = attachmentFilePath(ctx.deps.attachmentDir, {
     date: attachmentDate(stamp()),
-    id: randomUUID(),
+    id: createAttachmentId(),
     extension: 'uploading',
   })
   mkdirSync(dirname(tempPath), { recursive: true })

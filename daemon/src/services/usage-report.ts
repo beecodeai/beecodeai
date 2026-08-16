@@ -187,10 +187,10 @@ function attributeSessions(
   taskUsage: UsageTaskRow[]
   summary: UsageReport['attribution']
 } {
-  const sessionByClaudeId = new Map<string, LocalUsageSession>()
+  const sessionByCentralId = new Map<number, LocalUsageSession>()
   const sessionByRuntimeId = new Map<string, LocalUsageSession>()
   for (const session of dbSessions) {
-    sessionByClaudeId.set(session.id, session)
+    sessionByCentralId.set(session.id, session)
     if (session.runtimeSessionId) sessionByRuntimeId.set(session.runtimeSessionId, session)
   }
 
@@ -205,7 +205,7 @@ function attributeSessions(
       usage.source === 'codex' ? extractCodexThreadId(usage.sessionId) : usage.sessionId
     const session =
       usage.source === 'claude'
-        ? (sessionByRuntimeId.get(externalId) ?? sessionByClaudeId.get(externalId))
+        ? sessionByRuntimeId.get(externalId)
         : sessionByRuntimeId.get(externalId)
     if (!session) continue
 
@@ -216,7 +216,7 @@ function attributeSessions(
       taskId: session.taskId,
       taskTitle: taskById.get(session.taskId)?.title ?? String(session.taskId),
       agentId: session.agentId,
-      agentDisplayName: agentById.get(session.agentId)?.displayName || session.agentId,
+      agentName: agentById.get(session.agentId)?.name ?? `Agent #${session.agentId}`,
       runtimeType: session.runtimeType,
       sessionCount: 0,
       inputTokens: 0,

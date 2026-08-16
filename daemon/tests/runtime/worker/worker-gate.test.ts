@@ -6,7 +6,7 @@ describe('managed Runtime Worker gate', () => {
     const events: string[] = []
     const fetchImpl = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
       events.push('attach')
-      expect(JSON.parse(String(init?.body))).toEqual({ sessionId: 's1', pid: 4312 })
+      expect(JSON.parse(String(init?.body))).toEqual({ sessionId: 335153, pid: 4312 })
       return new Response('null', { status: 200 })
     }) as unknown as typeof fetch
     const execve = vi.fn(() => {
@@ -16,7 +16,7 @@ describe('managed Runtime Worker gate', () => {
 
     await expect(
       runWorkerGate({
-        sessionId: 's1',
+        sessionId: 335153,
         daemonBaseUrl: 'http://127.0.0.1:9628/',
         command: [process.execPath, '--import', 'tsx', '/worker-entry.ts'],
         pid: 4312,
@@ -42,7 +42,7 @@ describe('managed Runtime Worker gate', () => {
     const execve = vi.fn()
     await expect(
       runWorkerGate({
-        sessionId: 's1',
+        sessionId: 335153,
         daemonBaseUrl: 'http://127.0.0.1:9628',
         command: ['/absolute/node', '/worker-entry.js'],
         pid: 4312,
@@ -60,7 +60,7 @@ describe('managed Runtime Worker gate', () => {
     const execve = vi.fn()
     await expect(
       runWorkerGate({
-        sessionId: 's1',
+        sessionId: 335153,
         daemonBaseUrl: 'http://127.0.0.1:9628',
         command: ['/definitely/missing/worker', '/worker-entry.js'],
         pid: 4312,
@@ -76,7 +76,7 @@ describe('managed Runtime Worker gate', () => {
     expect(
       parseWorkerGateArgs([
         '--session-id',
-        's1',
+        335153,
         '--daemon-url',
         'http://127.0.0.1:9628',
         '--',
@@ -85,12 +85,12 @@ describe('managed Runtime Worker gate', () => {
         'tsx',
         '/worker-entry.ts',
         '--session-id',
-        's1',
+        335153,
       ]),
     ).toEqual({
-      sessionId: 's1',
+      sessionId: 335153,
       daemonBaseUrl: 'http://127.0.0.1:9628',
-      command: ['/absolute/node', '--import', 'tsx', '/worker-entry.ts', '--session-id', 's1'],
+      command: ['/absolute/node', '--import', 'tsx', '/worker-entry.ts', '--session-id', 335153],
     })
   })
 })

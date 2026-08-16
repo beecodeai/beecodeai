@@ -24,11 +24,11 @@ describe('StreamEvent — v4.2 discriminated union', () => {
     const ev: StreamEventSDKMessage = {
       type: 'SDKMessage',
       data: { type: 'result', subtype: 'success' } as never,
-      sessionId: 's1',
+      sessionId: 11,
       seq: 3,
     }
     expect(ev.type).toBe('SDKMessage')
-    expect(ev.sessionId).toBe('s1')
+    expect(ev.sessionId).toBe(11)
     expect(ev.seq).toBe(3)
   })
 
@@ -36,7 +36,7 @@ describe('StreamEvent — v4.2 discriminated union', () => {
     const ev: StreamEventSDKCallback = {
       type: 'SDKCallback',
       data: { type: 'can_use_tool' } as never,
-      sessionId: 's1',
+      sessionId: 11,
       seq: 4,
     }
     expect(ev.type).toBe('SDKCallback')
@@ -46,7 +46,7 @@ describe('StreamEvent — v4.2 discriminated union', () => {
     const ev: StreamEventSDKCallbackResolve = {
       type: 'SDKCallbackResolve',
       data: { type: 'can_use_tool_resolve' } as never,
-      sessionId: 's1',
+      sessionId: 11,
       seq: 5,
     }
     expect(ev.type).toBe('SDKCallbackResolve')
@@ -56,7 +56,7 @@ describe('StreamEvent — v4.2 discriminated union', () => {
     const ev: StreamEventSessionTerminated = {
       type: 'SessionTerminated',
       data: { reason: 'dead', error: { code: 'TransportError', message: 'subprocess exited' } },
-      sessionId: 's1',
+      sessionId: 11,
       seq: 99,
     }
     expect(ev.type).toBe('SessionTerminated')
@@ -68,7 +68,7 @@ describe('StreamEvent — v4.2 discriminated union', () => {
     const ev: StreamEventSessionTerminated = {
       type: 'SessionTerminated',
       data: { reason: 'closed' },
-      sessionId: 's1',
+      sessionId: 11,
       seq: 100,
     }
     expect(ev.data.reason).toBe('closed')
@@ -95,10 +95,10 @@ describe('StreamEvent — v4.2 discriminated union', () => {
     }
 
     const events: StreamEvent[] = [
-      { type: 'SDKMessage', data: {} as never, sessionId: 's', seq: 0 },
-      { type: 'SDKCallback', data: {} as never, sessionId: 's', seq: 1 },
-      { type: 'SDKCallbackResolve', data: {} as never, sessionId: 's', seq: 2 },
-      { type: 'SessionTerminated', data: { reason: 'closed' }, sessionId: 's', seq: 3 },
+      { type: 'SDKMessage', data: {} as never, sessionId: 11, seq: 0 },
+      { type: 'SDKCallback', data: {} as never, sessionId: 11, seq: 1 },
+      { type: 'SDKCallbackResolve', data: {} as never, sessionId: 11, seq: 2 },
+      { type: 'SessionTerminated', data: { reason: 'closed' }, sessionId: 11, seq: 3 },
     ]
     expect(events.map(variantName)).toEqual(['msg', 'cb', 'cb-resolve', 'terminated'])
   })
@@ -108,13 +108,13 @@ describe('Session relay runtime schema', () => {
   it('accepts known and unknown event types when routing identity is valid', async () => {
     const { SessionRelayEventSchema } = await import('@/lib/schemas/stream.js')
     expect(
-      SessionRelayEventSchema.safeParse({ type: 'SDKMessage', sessionId: 's', seq: 1, data: {} })
+      SessionRelayEventSchema.safeParse({ type: 'SDKMessage', sessionId: 11, seq: 1, data: {} })
         .success,
     ).toBe(true)
     expect(
       SessionRelayEventSchema.safeParse({
         type: 'FutureEvent',
-        sessionId: 's',
+        sessionId: 11,
         seq: 2,
         data: { raw: true },
       }).success,
@@ -122,11 +122,11 @@ describe('Session relay runtime schema', () => {
   })
 
   it.each([
-    { type: 'SDKMessage', sessionId: '', seq: 1, data: {} },
-    { type: 'SDKMessage', sessionId: 's', seq: 0, data: {} },
-    { type: 'SDKMessage', sessionId: 's', seq: -1, data: {} },
-    { type: 'SDKMessage', sessionId: 's', seq: 1.5, data: {} },
-    { type: 'SDKMessage', sessionId: 's', seq: Number.NaN, data: {} },
+    { type: 'SDKMessage', sessionId: 0, seq: 1, data: {} },
+    { type: 'SDKMessage', sessionId: 11, seq: 0, data: {} },
+    { type: 'SDKMessage', sessionId: 11, seq: -1, data: {} },
+    { type: 'SDKMessage', sessionId: 11, seq: 1.5, data: {} },
+    { type: 'SDKMessage', sessionId: 11, seq: Number.NaN, data: {} },
   ])('rejects invalid relay identity %#', async (event) => {
     const { SessionRelayEventSchema } = await import('@/lib/schemas/stream.js')
     expect(SessionRelayEventSchema.safeParse(event).success).toBe(false)

@@ -21,8 +21,8 @@ interface Tripwire {
 export interface DirectEndpointContext {
   serverUrl: string
   daemonUrl: string
-  sessionId: string
-  agentId: string
+  sessionId: number
+  agentId: number
   taskId: number
 }
 
@@ -214,7 +214,7 @@ export async function verifyCompiledCliDirectEndpoints({
     category: 'git',
     target: 'daemon',
     path: '/api/daemon/session/gitStatus',
-    args: ['session', 'git-status', '--id', context.sessionId],
+    args: ['session', 'git-status', '--id', String(context.sessionId)],
     context,
     schema: GitStatusResponseSchema,
     requestFacts,

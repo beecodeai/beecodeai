@@ -27,7 +27,7 @@ export interface RecurringFormState {
   triggerMode: TriggerMode
   /** RRuleDraft；triggerMode='manual' 时强制为 { kind: 'manual' } */
   draft: RRuleDraft
-  recurringAgentId: string | null
+  recurringAgentId: number | null
 }
 
 interface RecurringSettingsProps {
@@ -193,11 +193,13 @@ export function RecurringSettings({
           (a): PickerItem => ({
             id: a.id,
             label: getComputerOwnedAgentLabel(a, computers),
-            subtitle: a.providerId,
+            subtitle: a.providerId === null ? undefined : `Provider #${a.providerId}`,
           }),
         )}
         selectedId={state.recurringAgentId}
-        onSelect={(item) => update({ recurringAgentId: item.id })}
+        onSelect={(item) => {
+          if (typeof item.id === 'number') update({ recurringAgentId: item.id })
+        }}
         onClose={() => setAgentSheetOpen(false)}
         emptyText="还没有 Agent"
       />

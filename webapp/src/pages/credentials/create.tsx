@@ -17,17 +17,17 @@ import { PageLayout } from '@/components/page-layout'
 import { Button, FormField, Input, Textarea } from '@/components/ui'
 import type { CredentialDetail } from '@/lib/sdk/modules/credential.js'
 import { getClient } from '@/services/agent-client'
-import { validateSlug } from '@/utils/validation'
+import { parsePositiveIdParam } from '@/utils/task-id'
 import { useCredentialFiles } from './use-credential-files'
 
 const ENV_TEXT_MAX_BYTES = 100 * 1024
 
 export function CredentialCreate() {
-  const { id } = useParams<{ id?: string }>()
+  const { id: idParam } = useParams<{ id?: string }>()
+  const id = parsePositiveIdParam(idParam)
   const navigate = useNavigate()
   const isEdit = !!id
 
-  const [slug, setSlug] = useState('')
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [instructions, setInstructions] = useState('')
@@ -35,7 +35,6 @@ export function CredentialCreate() {
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
-  const [existingIds, setExistingIds] = useState<string[]>([])
   const {
     files,
     setFiles,
@@ -43,20 +42,6 @@ export function CredentialCreate() {
     toSubmit,
     validate: validateFiles,
   } = useCredentialFiles()
-
-  // Fetch existing credentials to validate duplicate ID on create
-  useEffect(() => {
-    const client = getClient()
-    if (!client) return
-    client.credential
-      .list()
-      .then((list) => {
-        setExistingIds(list.map((ds) => ds.id))
-      })
-      .catch(() => {
-        // Ignore errors here
-      })
-  }, [])
 
   // Load existing data for edit mode
   useEffect(() => {
@@ -67,7 +52,6 @@ export function CredentialCreate() {
     client.credential
       .get({ id })
       .then((ds: CredentialDetail) => {
-        setSlug(ds.id)
         setName(ds.name)
         setDescription(ds.description || '')
         setInstructions(ds.instructions || '')
@@ -82,26 +66,11 @@ export function CredentialCreate() {
       })
   }, [isEdit, id, loadFromDetail])
 
-  const slugError = slug && !isEdit ? validateSlug(slug, '凭证 ID') : null
-  const slugDuplicate = !isEdit && existingIds.includes(slug)
-
   async function handleSave() {
     const client = getClient()
     if (!client) {
       setError('SDK client 未初始化')
       return
-    }
-
-    if (!isEdit) {
-      const slugErr = validateSlug(slug, '凭证 ID')
-      if (slugErr) {
-        setError(slugErr)
-        return
-      }
-      if (slugDuplicate) {
-        setError('该凭证 ID 已存在')
-        return
-      }
     }
 
     if (!name.trim()) {
@@ -135,7 +104,7 @@ export function CredentialCreate() {
         await client.credential.update({ id, ...base })
         toast.success('凭证已更新')
       } else {
-        await client.credential.create({ id: slug, ...base })
+        await client.credential.create(base)
         toast.success('凭证已创建')
       }
       navigate(-1)
@@ -165,9 +134,7 @@ export function CredentialCreate() {
     }
   }
 
-  const canSave = !isEdit
-    ? slug && !validateSlug(slug, '凭证 ID') && !slugDuplicate && name.trim() && !saving
-    : name.trim() && !saving
+  const canSave = !!name.trim() && !saving
 
   return (
     <PageLayout>
@@ -179,23 +146,6 @@ export function CredentialCreate() {
           凭证用于 AI 在任务中访问外部系统。
         </p>
         <div className="mt-2 divide-y divide-border">
-          <FormField label="ID" required={!isEdit}>
-            {isEdit ? (
-              <div className="py-2.5 text-[17px] text-foreground">{id}</div>
-            ) : (
-              <Input
-                type="text"
-                value={slug}
-                onChange={(e) => setSlug(e.target.value)}
-                placeholder="github-issues"
-                autoComplete="off"
-                disabled={saving}
-                error={slugError || (slugDuplicate && !slugError ? '该凭证 ID 已存在' : undefined)}
-              />
-            )}
-            <p className="text-xs text-muted-foreground mt-1">英文标识，作为凭证唯一标识</p>
-          </FormField>
-
           <FormField label="名称" required>
             <Input
               type="text"

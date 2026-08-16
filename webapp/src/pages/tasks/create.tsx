@@ -44,11 +44,11 @@ export function TaskCreate() {
   const handleSubmit = async (data: {
     title: string
     description?: string
-    repoId: string
+    repoId: number
     isRecurring?: boolean
     recurrenceRule?: string | null
     dtstart?: number | null
-    recurringAgentIds?: string[]
+    recurringAgentIds?: number[]
   }) => {
     if (submitting) return
     setSubmitting(true)

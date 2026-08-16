@@ -78,8 +78,8 @@ export function humanizeDaemonResource(data: DaemonResourceOut): void {
   if (data.sessions.length > 0) {
     console.log('\nSession 资源:')
     const rows = data.sessions.map((s) => ({
-      sessionId: truncate(s.sessionId, 16),
-      agent: s.agentDisplayName ?? s.agentId,
+      sessionId: truncate(String(s.sessionId), 16),
+      agent: s.agentName ?? s.agentId,
       task: truncate(s.taskTitle ?? String(s.taskId), 16),
       isolation: s.isolation,
       cpu: `${s.cpu.cores.toFixed(1)}/${s.cpu.quotaCores.toFixed(1)}核`,

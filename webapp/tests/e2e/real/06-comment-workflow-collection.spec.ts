@@ -5,7 +5,8 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
   request,
 }) => {
   const computer = await anchorComputer(request)
-  const repoId = `${runPrefix}-central-repo`
+  const repoName = `${runPrefix} Central Repo`
+  const repoPath = `/tmp/${runPrefix}-central-repo`
   const taskTitle = `${runPrefix} central task`
   const comment = `${runPrefix} comment`
   const workflowContent = `${runPrefix} completed`
@@ -43,26 +44,29 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
   await page.goto('/repos')
   await page.getByRole('button', { name: '创建代码库' }).click()
   await page.getByRole('button', { name: '固定路径' }).click()
-  await page.getByPlaceholder('my-repo').fill(repoId)
+  await page.getByPlaceholder('例如：官方网站').fill(repoName)
   await page.getByPlaceholder('代码库描述（可选）').fill(`${runPrefix} central repository`)
   await page.getByRole('button', { name: '选择 Computer' }).click()
-  await page.getByText(computer.displayName, { exact: true }).click()
-  await page.getByPlaceholder('~/my-project 或 /home/user/my-project').fill(`/tmp/${repoId}`)
+  await page.getByRole('button', { name: `${computer.name} #${computer.id}` }).click()
+  await page.getByPlaceholder('~/my-project 或 /home/user/my-project').fill(repoPath)
   const repoCreateResponse = await expectMutation(page, 'repo/create', async () => {
     await page.getByRole('button', { name: '创建', exact: true }).click()
   })
   expect(repoCreateResponse.request().postDataJSON()).toEqual({
-    id: repoId,
+    name: repoName,
     repoType: 'local_path',
     computerId: computer.id,
     description: `${runPrefix} central repository`,
-    localPath: `/tmp/${repoId}`,
+    localPath: repoPath,
     credentialIds: [],
   })
+  const createdRepo = await repoCreateResponse.json()
+  const repoId = createdRepo.id as number
+  expect(Number.isSafeInteger(repoId) && repoId > 0).toBe(true)
   await expect(page).toHaveURL(/\/repos$/)
 
   await page.goto('/home/tasks/create')
-  await page.getByRole('button', { name: repoId, exact: true }).click()
+  await page.getByText(`${repoName} · #${repoId}`, { exact: true }).click()
   await page.getByPlaceholder('输入任务标题...').fill(taskTitle)
   await page
     .locator('[contenteditable="true"][data-placeholder="详细描述你的任务..."]')
@@ -75,11 +79,10 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
     repoId,
     title: taskTitle,
     description: `${runPrefix} initial`,
-    authorId: 'boss',
-    authorType: 'human',
   })
   await expect(page).toHaveURL(/\/home\/tasks\/[^/]+$/)
-  const taskId = page.url().split('/').pop()!
+  const taskId = Number(page.url().split('/').pop())
+  expect(Number.isSafeInteger(taskId) && taskId > 0).toBe(true)
   const taskCreatePageGet = await taskCreatePageGetPromise
   expect(taskCreatePageGet.status).toBe(200)
   expect(taskCreatePageGet.body).toMatchObject({ id: taskId, repoId, title: taskTitle })
@@ -91,7 +94,6 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
   expect(commentCreateResponse.request().postDataJSON()).toEqual({
     taskId,
     content: comment,
-    authorType: 'human',
     attachmentRefs: [],
   })
   const commentPageEventsPromise = waitForPageRpc('task/getEvents')
@@ -120,7 +122,6 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
   expect(workflowResponse.request().postDataJSON()).toEqual({
     taskId,
     content: workflowContent,
-    authorType: 'human',
     workflowAction: 'end',
     attachmentRefs: [],
   })
@@ -170,7 +171,7 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
 
   await page.goto('/collections/create')
   await page.getByPlaceholder('我的清单').fill(`${runPrefix} collection`)
-  await page.getByText(repoId, { exact: true }).click()
+  await page.getByText(`${repoName} · #${repoId}`, { exact: true }).click()
   const collectionCreatePageListPromise = waitForPageRpc('collection/list')
   const collectionCreateResponse = await expectMutation(page, 'collection/create', async () => {
     await page.getByRole('button', { name: '创建', exact: true }).click()
@@ -209,7 +210,7 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
   await expect(page.getByText(`${runPrefix} collection`, { exact: true })).toBeVisible()
 
   await page.getByPlaceholder('清单名称').fill(`${runPrefix} collection updated`)
-  await page.getByText(repoId, { exact: true }).click()
+  await page.getByText(`${repoName} · #${repoId}`, { exact: true }).click()
   const collectionUpdatePageListPromise = waitForPageRpc('collection/list')
   const collectionUpdateResponse = await expectMutation(page, 'collection/update', async () => {
     await page.getByRole('button', { name: '保存', exact: true }).click()

@@ -15,9 +15,9 @@ function makeFakeRegistry() {
   const entries = new Map<
     string,
     {
-      sessionId: string
+      sessionId: number
       taskId: number
-      agentId: string
+      agentId: number
       status: string
       lastActiveAt: number
       lastTurnAt?: number
@@ -26,24 +26,24 @@ function makeFakeRegistry() {
       buffer: { lastAppendAt: number; appendCount: number }
     }
   >()
-  const interrupted = new Set<string>()
-  const closed = new Set<string>()
+  const interrupted = new Set<number>()
+  const closed = new Set<number>()
 
   return {
     entries,
     interrupted,
     closed,
-    get(sessionId: string) {
+    get(sessionId: number) {
       return entries.get(sessionId)
     },
-    async interrupt(sessionId: string) {
+    async interrupt(sessionId: number) {
       interrupted.add(sessionId)
     },
-    async close(sessionId: string) {
+    async close(sessionId: number) {
       closed.add(sessionId)
       entries.delete(sessionId)
     },
-    beginClose(sessionId: string) {
+    beginClose(sessionId: number) {
       const entry = entries.get(sessionId)
       if (!entry || entry.status === 'closing') return false
       entry.status = 'closing'
@@ -53,7 +53,7 @@ function makeFakeRegistry() {
       return [...entries.values()].filter((e) => e.status === 'turn-running')
     },
     registerEntry(
-      sessionId: string,
+      sessionId: number,
       opts: {
         status?: string
         lastTurnAt?: number
@@ -93,7 +93,7 @@ function makeFakeGuard(
     listActiveScopes: () => [],
     daemonCgroupPath: '/sys/fs/cgroup',
     getScope: () => ({
-      sessionId: 's1',
+      sessionId: 335153,
       async attachPid() {},
       async stats(): Promise<ResourceStats> {
         callCount++
@@ -158,18 +158,18 @@ function makeTestConfig(overrides: Partial<StallDetectorConfig> = {}): StallDete
 describe('StallDetector', () => {
   it('joins an in-flight registry close instead of dropping the stalled cleanup', async () => {
     const registry = makeFakeRegistry() as any
-    registry.registerEntry('s1')
-    registry.get('s1').status = 'closing'
+    registry.registerEntry(335153)
+    registry.get(335153).status = 'closing'
     const detector = new StallDetector(registry, null, makeTestConfig())
 
-    await (detector as any).executeKill('s1', 'quiet-hot')
+    await (detector as any).executeKill(335153, 'quiet-hot')
 
-    expect(registry.closed).toContain('s1')
+    expect(registry.closed).toContain(335153)
   })
 
   it('reports an unknown cleanup outcome when registry close fails after shutdown', async () => {
     const registry = makeFakeRegistry() as any
-    registry.registerEntry('s1')
+    registry.registerEntry(335153)
     registry.close = async () => {
       throw new Error('terminal projection failed')
     }
@@ -179,7 +179,7 @@ describe('StallDetector', () => {
       audits.push(metrics)
     })
 
-    await (detector as any).executeKill('s1', 'quiet-hot')
+    await (detector as any).executeKill(335153, 'quiet-hot')
 
     expect(audits).toEqual([expect.objectContaining({ cleanupOutcome: 'unknown', killSuccess: 0 })])
   })
@@ -196,7 +196,7 @@ describe('StallDetector', () => {
   describe('state filtering', () => {
     it('does not trigger for idle sessions', async () => {
       const registry = makeFakeRegistry() as any
-      registry.registerEntry('s1', {
+      registry.registerEntry(335153, {
         status: 'idle',
         lastAppendAt: 0,
         lastTurnAt: Date.now() - 900_000,
@@ -209,7 +209,7 @@ describe('StallDetector', () => {
 
     it('does not trigger for turn-error sessions', async () => {
       const registry = makeFakeRegistry() as any
-      registry.registerEntry('s1', {
+      registry.registerEntry(335153, {
         status: 'turn-error',
         lastAppendAt: 0,
         lastTurnAt: Date.now() - 900_000,
@@ -222,7 +222,7 @@ describe('StallDetector', () => {
 
     it('does not trigger when lastTurnAt is missing', async () => {
       const registry = makeFakeRegistry() as any
-      registry.registerEntry('s1', {
+      registry.registerEntry(335153, {
         status: 'turn-running',
         lastTurnAt: undefined,
         lastAppendAt: 0,
@@ -236,7 +236,7 @@ describe('StallDetector', () => {
     it('does not trigger for short turns', async () => {
       const registry = makeFakeRegistry() as any
       // only 50ms old — below minTurnAgeMs(100)
-      registry.registerEntry('s1', {
+      registry.registerEntry(335153, {
         status: 'turn-running',
         lastTurnAt: Date.now() - 50,
         lastAppendAt: 0,
@@ -252,7 +252,7 @@ describe('StallDetector', () => {
     it('does not classify raw-only runtime activity as stalled when UI buffer is silent', async () => {
       const registry = makeFakeRegistry() as any
       const now = Date.now()
-      registry.registerEntry('s1', {
+      registry.registerEntry(335153, {
         status: 'turn-running',
         lastTurnAt: now - 900_000,
         lastAppendAt: now - 900_000,
@@ -274,7 +274,7 @@ describe('StallDetector', () => {
     it('closes a confirmed no-output + CPU-hot session', async () => {
       const registry = makeFakeRegistry() as any
       const now = Date.now()
-      registry.registerEntry('s1', {
+      registry.registerEntry(335153, {
         status: 'turn-running',
         lastTurnAt: now - 900_000, // 15 min ago → long turn
         lastAppendAt: 0, // no output ever
@@ -304,7 +304,7 @@ describe('StallDetector', () => {
 
     it('closes quiet-hot on its first confirmed detection', async () => {
       const registry = makeFakeRegistry() as any
-      registry.registerEntry('s1', {
+      registry.registerEntry(335153, {
         status: 'turn-running',
         lastTurnAt: Date.now() - 900_000,
         lastAppendAt: 0,
@@ -333,7 +333,7 @@ describe('StallDetector', () => {
   describe('spam-hot', () => {
     it('default does not auto-kill', async () => {
       const registry = makeFakeRegistry() as any
-      registry.registerEntry('s1', {
+      registry.registerEntry(335153, {
         status: 'turn-running',
         lastTurnAt: Date.now() - 900_000,
         lastAppendAt: Date.now(), // fresh output
@@ -353,7 +353,7 @@ describe('StallDetector', () => {
 
     it('can enable auto-kill with config', async () => {
       const registry = makeFakeRegistry() as any
-      registry.registerEntry('s1', {
+      registry.registerEntry(335153, {
         status: 'turn-running',
         lastTurnAt: Date.now() - 900_000,
         lastAppendAt: Date.now(),
@@ -379,7 +379,7 @@ describe('StallDetector', () => {
   describe('quiet sessions', () => {
     it('does not propose an action for a long-running session with no output and low resource usage', async () => {
       const registry = makeFakeRegistry() as any
-      registry.registerEntry('s1', {
+      registry.registerEntry(335153, {
         status: 'turn-running',
         lastTurnAt: Date.now() - 900_000,
         lastRuntimeOutputAt: 0,
@@ -403,7 +403,7 @@ describe('StallDetector', () => {
   describe('proposal lifecycle', () => {
     it('rejected proposal does not advance strike count', async () => {
       const registry = makeFakeRegistry() as any
-      registry.registerEntry('s1', {
+      registry.registerEntry(335153, {
         status: 'turn-running',
         lastTurnAt: Date.now() - 900_000,
         lastAppendAt: 0,
@@ -415,7 +415,7 @@ describe('StallDetector', () => {
 
       // Do NOT call onAccepted — simulate rejected proposal
       // Get the state and check strikes are 0
-      const state = sd.getState('s1')
+      const state = sd.getState(335153)
       // State might be null or strikes might be 0 since onAccepted not called
       if (state) {
         expect(state.strikesByType['quiet-hot']).toBe(0)
@@ -424,7 +424,7 @@ describe('StallDetector', () => {
 
     it('accepting a proposal advances strike', async () => {
       const registry = makeFakeRegistry() as any
-      registry.registerEntry('s1', {
+      registry.registerEntry(335153, {
         status: 'turn-running',
         lastTurnAt: Date.now() - 900_000,
         lastAppendAt: 0,
@@ -436,7 +436,7 @@ describe('StallDetector', () => {
       const hotProposal = proposals.find((p) => p.metrics.stallType === 'quiet-hot')
       if (hotProposal) {
         hotProposal.onAccepted?.()
-        const state = sd.getState('s1')
+        const state = sd.getState(335153)
         if (state) {
           expect(state.strikesByType['quiet-hot']).toBeGreaterThanOrEqual(1)
         }
@@ -452,7 +452,7 @@ describe('CircuitBreakerCoordinator', () => {
 
     const proposals: ActionProposal[] = [
       {
-        sessionId: 's1',
+        sessionId: 335153,
         source: 'stall-detector',
         dimension: 'progress',
         action: 'interrupt',
@@ -460,7 +460,7 @@ describe('CircuitBreakerCoordinator', () => {
         metrics: { stallType: 'spam-hot' },
       },
       {
-        sessionId: 's1',
+        sessionId: 335153,
         source: 'stall-detector',
         dimension: 'progress',
         action: 'kill',
@@ -482,7 +482,7 @@ describe('CircuitBreakerCoordinator', () => {
 
     const proposals: ActionProposal[] = [
       {
-        sessionId: 's1',
+        sessionId: 335153,
         source: 'stall-detector',
         dimension: 'progress',
         action: 'interrupt',
@@ -490,7 +490,7 @@ describe('CircuitBreakerCoordinator', () => {
         metrics: {},
       },
       {
-        sessionId: 's2',
+        sessionId: 449419,
         source: 'stall-detector',
         dimension: 'progress',
         action: 'kill',

@@ -15,9 +15,9 @@ describe('AgentsList', () => {
     useAgentStore.setState({
       agents: [
         {
-          id: 'agent-qa',
-          computerId: 'computer-qa',
-          displayName: 'QA Agent',
+          id: 1,
+          computerId: 11,
+          name: 'QA Agent',
           providerId: '',
           builtinModel: '',
           description: '',
@@ -34,8 +34,8 @@ describe('AgentsList', () => {
     useComputerStore.setState({
       computers: [
         {
-          id: 'computer-qa',
-          displayName: 'BPR 5 验收电脑',
+          id: 11,
+          name: 'BPR 5 验收电脑',
           deletedAt: null,
           createdAt: 1,
           updatedAt: 1,
@@ -56,7 +56,7 @@ describe('AgentsList', () => {
   it('shows Runtime metadata from the Agent Computer', () => {
     useRuntimeInfoStore.setState({
       itemsByComputerId: {
-        'computer-qa': [
+        11: [
           {
             type: 'claude',
             name: 'Claude Runtime',
@@ -84,7 +84,7 @@ describe('AgentsList', () => {
     useRuntimeInfoStore.setState({
       itemsByComputerId: {},
       loadingByComputerId: {},
-      errorByComputerId: { 'computer-qa': 'Computer offline' },
+      errorByComputerId: { 11: 'Computer offline' },
     })
 
     render(
@@ -102,10 +102,7 @@ describe('AgentsList', () => {
 
   it('returns to Profile instead of re-entering Agent detail history', async () => {
     render(
-      <MemoryRouter
-        initialEntries={['/home?tab=profile', '/agents/agent-qa', '/agents']}
-        initialIndex={2}
-      >
+      <MemoryRouter initialEntries={['/home?tab=profile', '/agents/1', '/agents']} initialIndex={2}>
         <Routes>
           <Route path="/home" element={<div>Profile reached</div>} />
           <Route path="/agents" element={<AgentsList />} />
@@ -128,7 +125,7 @@ describe('AgentsList', () => {
       </MemoryRouter>,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: '打开 Agent agent-qa' }))
+    fireEvent.click(screen.getByRole('button', { name: '打开 Agent 1' }))
     expect(await screen.findByText('Agent 详情')).toBeInTheDocument()
   })
 })

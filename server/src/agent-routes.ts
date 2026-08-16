@@ -3,24 +3,25 @@ import {
   assertComputer,
   sql as db,
   getRow,
+  IdSchema,
+  NameSchema,
   stamp as now,
   objectNotFound,
   parse,
   type Register,
-  SlugSchema,
 } from './business-shared.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { AGENT_RUNTIME_TYPES } from './schemas/runtime-types.js'
 import { mapSqliteError } from './sqlite-errors.js'
 
+const NullableIdSchema = IdSchema.nullable()
 const agentCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({
-      id: SlugSchema,
-      computerId: z.string(),
-      displayName: z.string().optional(),
+      name: NameSchema,
+      computerId: IdSchema,
       description: z.string().optional(),
-      providerId: z.string().nullable().optional(),
+      providerId: NullableIdSchema.optional(),
       runtimeType: z.enum(AGENT_RUNTIME_TYPES),
       builtinModel: z.string().optional(),
       order: z.number().int().nullable().optional(),
@@ -31,46 +32,47 @@ const agentCreate: RpcHandler = async (ctx, raw) => {
   assertComputer(sqlite, p.computerId)
   if (p.providerId && !getRow(sqlite, 'modelProviders', p.providerId))
     objectNotFound('modelProvider', p.providerId)
-  const t = now()
+  const time = now()
   try {
-    sqlite
-      .prepare('INSERT INTO agents VALUES(?,?,?,?,?,?,?,?,?,?)')
+    const result = sqlite
+      .prepare(
+        'INSERT INTO agents(computerId,name,description,providerId,runtimeType,builtinModel,"order",createdAt,updatedAt) VALUES(?,?,?,?,?,?,?,?,?)',
+      )
       .run(
-        p.id,
         p.computerId,
-        p.displayName ?? '',
+        p.name,
         p.description ?? '',
         p.providerId ?? null,
         p.runtimeType,
         p.builtinModel ?? '',
         p.order ?? null,
-        t,
-        t,
+        time,
+        time,
       )
-  } catch (e) {
-    throw mapSqliteError(e)
+    return getRow(sqlite, 'agents', Number(result.lastInsertRowid))
+  } catch (error) {
+    throw mapSqliteError(error)
   }
-  return getRow(sqlite, 'agents', p.id)
 }
 const agentList: RpcHandler = async (ctx, raw) => {
   parse(z.object({}).strict(), raw)
   return {
-    items: db(ctx).prepare('SELECT * FROM agents ORDER BY "order" IS NULL,"order",id').all(),
+    items: db(ctx).prepare('SELECT * FROM agents ORDER BY "order" IS NULL,"order",name,id').all(),
   }
 }
 const agentGet: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: z.string() }), raw)
+  const p = parse(z.object({ id: IdSchema }), raw)
   return getRow(db(ctx), 'agents', p.id) ?? objectNotFound('agent', p.id)
 }
 const agentUpdate: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({
-      id: z.string(),
-      computerId: z.string().optional(),
+      id: IdSchema,
+      computerId: IdSchema.optional(),
       runtimeType: z.enum(AGENT_RUNTIME_TYPES).optional(),
-      displayName: z.string().optional(),
+      name: NameSchema.optional(),
       description: z.string().optional(),
-      providerId: z.string().nullable().optional(),
+      providerId: NullableIdSchema.optional(),
       builtinModel: z.string().optional(),
       order: z.number().int().nullable().optional(),
     }),
@@ -81,12 +83,11 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
       fields: ['computerId', 'runtimeType'],
     })
   const sqlite = db(ctx)
-  const old = getRow(sqlite, 'agents', p.id)
-  if (!old) objectNotFound('agent', p.id)
+  if (!getRow(sqlite, 'agents', p.id)) objectNotFound('agent', p.id)
   if (p.providerId && !getRow(sqlite, 'modelProviders', p.providerId))
     objectNotFound('modelProvider', p.providerId)
   const allowed = [
-    ['displayName', 'displayName'],
+    ['name', 'name'],
     ['description', 'description'],
     ['providerId', 'providerId'],
     ['builtinModel', 'builtinModel'],
@@ -99,15 +100,18 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
       sets.push(`${column}=?`)
       values.push(p[wireKey])
     }
-  if (sets.length) {
-    sets.push('updatedAt=?')
-    values.push(now(), p.id)
+  if (!sets.length) throw new RpcError('InvalidParams', 'Empty request body')
+  sets.push('updatedAt=?')
+  values.push(now(), p.id)
+  try {
     sqlite.prepare(`UPDATE agents SET ${sets.join(',')} WHERE id=?`).run(...values)
+  } catch (error) {
+    throw mapSqliteError(error)
   }
   return getRow(sqlite, 'agents', p.id)
 }
 const agentDelete: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: z.string() }), raw)
+  const p = parse(z.object({ id: IdSchema }), raw)
   const sqlite = db(ctx)
   if (!getRow(sqlite, 'agents', p.id)) objectNotFound('agent', p.id)
   const used = sqlite
@@ -121,20 +125,12 @@ const agentDelete: RpcHandler = async (ctx, raw) => {
   return { deleted: true }
 }
 const agentCopy: RpcHandler = async (ctx, raw) => {
-  const p = parse(
-    z.object({
-      id: z.string(),
-      newId: SlugSchema,
-      computerId: z.string(),
-    }),
-    raw,
-  )
+  const p = parse(z.object({ id: IdSchema, name: NameSchema, computerId: IdSchema }), raw)
   const source = getRow(db(ctx), 'agents', p.id)
   if (!source) objectNotFound('agent', p.id)
   return agentCreate(ctx, {
-    id: p.newId,
+    name: p.name,
     computerId: p.computerId,
-    displayName: source.displayName,
     description: source.description,
     providerId: source.providerId,
     runtimeType: source.runtimeType,

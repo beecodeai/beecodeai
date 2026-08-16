@@ -24,7 +24,7 @@ export function deriveWorkdirFact(entry: SessionStatusEntry | undefined): Workdi
 
 export function deriveResourceFact(
   entry: ComputerHealthEntry | undefined,
-  sessionId: string,
+  sessionId: number,
 ): ResourceFact {
   if (!entry || entry.loading) return { status: 'loading' }
 

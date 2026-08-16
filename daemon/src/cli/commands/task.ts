@@ -24,6 +24,7 @@ import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp } from '../formatter'
 import {
   output,
+  parsePositiveId,
   parseTaskId,
   requireAgentId,
   requireTaskId,
@@ -32,7 +33,7 @@ import {
 } from '../shared'
 
 /** 自动注入调用者身份（agent slug + agent 类型 + 当前 Task 上下文） */
-function author(): { authorId: string; authorType: 'agent'; authorTaskId: number } {
+function author(): { authorId: number; authorType: 'agent'; authorTaskId: number } {
   return {
     authorId: requireAgentId(),
     authorType: 'agent',
@@ -85,12 +86,12 @@ export function formatTaskDetail(task: Record<string, unknown>): void {
 }
 
 function formatTaskAgents(task: Record<string, unknown>): void {
-  const active = Array.isArray(task.agentIds) ? task.agentIds.filter(isString) : []
-  const paused = Array.isArray(task.pausedAgentIds) ? task.pausedAgentIds.filter(isString) : []
-  const executor = typeof task.executorAgentId === 'string' ? task.executorAgentId : null
-  const reviewer = typeof task.reviewerAgentId === 'string' ? task.reviewerAgentId : null
+  const active = Array.isArray(task.agentIds) ? task.agentIds.filter(isNumber) : []
+  const paused = Array.isArray(task.pausedAgentIds) ? task.pausedAgentIds.filter(isNumber) : []
+  const executor = typeof task.executorAgentId === 'number' ? task.executorAgentId : null
+  const reviewer = typeof task.reviewerAgentId === 'number' ? task.reviewerAgentId : null
   const memberIds = new Set([...active, ...paused])
-  const invalidRoleAgentIds = [...new Set([executor, reviewer].filter(isString))].filter(
+  const invalidRoleAgentIds = [...new Set([executor, reviewer].filter(isNumber))].filter(
     (agentId) => !memberIds.has(agentId),
   )
   const rows = [
@@ -110,10 +111,10 @@ function formatTaskAgents(task: Record<string, unknown>): void {
 }
 
 function taskAgentRow(
-  agentId: string,
+  agentId: number,
   status: '在岗' | '待命' | '异常（非成员）',
-  executor: string | null,
-  reviewer: string | null,
+  executor: number | null,
+  reviewer: number | null,
 ): Record<string, unknown> {
   const roles: string[] = []
   if (agentId === executor) roles.push('执行者')
@@ -121,15 +122,15 @@ function taskAgentRow(
   return { agentId: agentId, status, roles: roles.join('+') || '-' }
 }
 
-function isString(value: unknown): value is string {
-  return typeof value === 'string'
+function isNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
 }
 
-function parseAgentList(value: string | undefined): string[] {
+function parseAgentList(value: string | undefined): number[] {
   if (!value) return []
-  const agentIds = value.split(',').map((agentId) => agentId.trim())
-  if (agentIds.some((agentId) => agentId.length === 0)) {
-    throw new Error('AgentID 不能为空')
+  const agentIds = value.split(',').map((agentId) => Number(agentId.trim()))
+  if (agentIds.some((agentId) => !Number.isSafeInteger(agentId) || agentId <= 0)) {
+    throw new Error('Agent ID 必须是正整数')
   }
   return agentIds
 }
@@ -154,14 +155,14 @@ export function registerTaskCommands(program: Command): void {
   task
     .command('create')
     .description('创建任务')
-    .requiredOption('--repo-id <repo>', '项目 ID')
+    .requiredOption('--repo-id <repo>', '项目 ID', parsePositiveId)
     .requiredOption('--title <title>', '任务标题')
     .option('--description <description>', '任务描述（自动创建为第一条评论）')
     .option('--description-file <path>', '从文件读取任务描述（长内容或含代码块时使用）')
     .action(
       withErrorHandling(
         async (opts: {
-          repoId: string
+          repoId: number
           title: string
           description?: string
           descriptionFile?: string
@@ -195,7 +196,7 @@ export function registerTaskCommands(program: Command): void {
     .option('--status <status>', '状态筛选 (open|closed)')
     .option('--repo-id <repo>', '项目 ID 筛选')
     .action(
-      withErrorHandling(async (opts: { status?: string; repoId?: string }) => {
+      withErrorHandling(async (opts: { status?: string; repoId?: number }) => {
         const params: Record<string, unknown> = {}
         if (opts.status) params.status = opts.status
         if (opts.repoId) params.repoId = opts.repoId
@@ -344,7 +345,7 @@ export function registerTaskCommands(program: Command): void {
                   {
                     action: 'assign_role' as const,
                     role: 'executor' as const,
-                    toAgentId: opts.executor,
+                    toAgentId: Number(opts.executor),
                   },
                 ]
               : []),
@@ -353,7 +354,7 @@ export function registerTaskCommands(program: Command): void {
                   {
                     action: 'assign_role' as const,
                     role: 'reviewer' as const,
-                    toAgentId: opts.reviewer,
+                    toAgentId: Number(opts.reviewer),
                   },
                 ]
               : []),
@@ -424,11 +425,11 @@ export function registerTaskCommands(program: Command): void {
     .command('change-repo')
     .description('更换任务代码库；存在执行数据时需使用 --confirm-reset 确认清理')
     .requiredOption('--id <id>', '任务 ID', parseTaskId)
-    .requiredOption('--target-repo-id <repo>', '目标项目 ID')
+    .requiredOption('--target-repo-id <repo>', '目标项目 ID', parsePositiveId)
     .option('--confirm-reset', '确认清理执行数据后更换代码库')
     .action(
       withErrorHandling(
-        async (opts: { id: number; targetRepoId: string; confirmReset?: boolean }) => {
+        async (opts: { id: number; targetRepoId: number; confirmReset?: boolean }) => {
           const params: Record<string, unknown> = {
             id: opts.id,
             repoId: opts.targetRepoId,
@@ -495,8 +496,8 @@ export function registerTaskCommands(program: Command): void {
     )
 }
 
-function validateMembershipActions(actions: Record<string, string[]>): void {
-  const actionByAgent = new Map<string, string>()
+function validateMembershipActions(actions: Record<string, number[]>): void {
+  const actionByAgent = new Map<number, string>()
   for (const [action, agentIds] of Object.entries(actions)) {
     for (const agentId of agentIds) {
       const previousAction = actionByAgent.get(agentId)

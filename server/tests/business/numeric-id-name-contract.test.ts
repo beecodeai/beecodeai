@@ -1,0 +1,97 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, expect, it } from 'vitest'
+import { buildApp } from '../../src/app-builder.js'
+import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
+import { createServerDependencies } from '../../src/dependencies.js'
+import { toNodeHandler } from '../../src/http-bridge.js'
+import { createRouter } from '../../src/router-setup.js'
+
+let root: string
+let database: ServerDatabase
+let server: Server
+let baseUrl: string
+
+beforeEach(async () => {
+  root = mkdtempSync(join(tmpdir(), 'numeric-id-contract-'))
+  database = openDatabase(join(root, 'server.db'))
+  const deps = createServerDependencies(database, {
+    publicUrl: 'https://center.example.test',
+    attachmentDir: join(root, 'attachments'),
+  })
+  server = createServer(
+    toNodeHandler(buildApp({ deps, router: createRouter(), version: 'test' }), deps),
+  )
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('missing address')
+  baseUrl = `http://127.0.0.1:${address.port}`
+})
+
+afterEach(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()))
+  database.close()
+  rmSync(root, { recursive: true, force: true })
+})
+
+async function rpc(method: string, params: unknown = {}) {
+  const response = await fetch(`${baseUrl}/api/${method}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(params),
+  })
+  return { response, body: (await response.json()) as Record<string, unknown> }
+}
+
+it('creates named product objects with Server-generated numeric IDs', async () => {
+  const computer = await rpc('computer/create', { id: 'ignored', name: '  开发电脑  ' })
+  expect(computer.response.status).toBe(200)
+  expect(computer.body).toMatchObject({ computerId: 1 })
+  expect(computer.body.installCommand).toContain("--computer-id '1'")
+
+  const provider = await rpc('modelProvider/create', { id: 'ignored', name: '供应商' })
+  const credential = await rpc('credential/create', { id: 'ignored', name: '凭证' })
+  const agent = await rpc('agent/create', {
+    id: 'ignored',
+    name: '助手',
+    computerId: 1,
+    providerId: 1,
+    runtimeType: 'claude',
+  })
+  const repo = await rpc('repo/create', {
+    id: 'ignored',
+    name: '代码库',
+    repoType: 'git',
+    gitUrl: 'git@example/repo.git',
+  })
+  const collection = await rpc('collection/create', { name: '清单', repoIds: [repo.body.id] })
+
+  for (const result of [provider, credential, agent, repo, collection])
+    expect(result.response.status).toBe(200)
+  expect(provider.body.id).toBe(1)
+  expect(credential.body.id).toBe(1)
+  expect(agent.body.id).toBe(1)
+  expect(repo.body.id).toBe(1)
+  expect(collection.body.id).toBe(1)
+  expect((await rpc('computer/get', { id: 1 })).body).toMatchObject({ id: 1, name: '开发电脑' })
+  expect((await rpc('agent/get', { id: 1 })).body).toMatchObject({
+    id: 1,
+    name: '助手',
+    computerId: 1,
+    providerId: 1,
+  })
+  expect((await rpc('repo/get', { id: 1 })).body).toMatchObject({ id: 1, name: '代码库' })
+})
+
+it('enforces trimmed non-empty names and same-table case-insensitive uniqueness', async () => {
+  expect((await rpc('credential/create', { name: '  Main  ' })).response.status).toBe(200)
+  const duplicate = await rpc('credential/create', { name: 'main' })
+  expect(duplicate.response.status).toBe(409)
+  expect(duplicate.body.code).toBe('ObjectAlreadyExists')
+  const blank = await rpc('credential/create', { name: ' \n\t ' })
+  expect(blank.response.status).toBe(400)
+  expect(blank.body.code).toBe('InvalidParams')
+  expect((await rpc('credential/get', { id: 1 })).body).toMatchObject({ name: 'Main' })
+})

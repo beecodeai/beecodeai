@@ -38,7 +38,6 @@ export function useTaskDetailActions(taskId: number | undefined) {
       const result = await addComment({
         taskId: taskId,
         content,
-        authorType: 'human',
         ...(workflowAction ? { workflowAction: workflowAction } : {}),
       })
       if (!result.ok) toast.error(result.error)
@@ -57,7 +56,6 @@ export function useTaskDetailActions(taskId: number | undefined) {
       const result = await addComment({
         taskId: taskId,
         content: comment.content,
-        authorType: 'human',
         ...(workflowAction ? { workflowAction: workflowAction } : {}),
       })
       if (!result.ok) toast.error(result.error)
@@ -90,7 +88,7 @@ export function useTaskDetailActions(taskId: number | undefined) {
   }, [taskId, reopening, reopenTask])
 
   const handleAssignTaskRole = useCallback(
-    async (agentId: string, role: 'executor' | 'reviewer') => {
+    async (agentId: number, role: 'executor' | 'reviewer') => {
       if (!taskId) return
       try {
         await assignTaskRole(taskId, role, agentId)
@@ -103,7 +101,7 @@ export function useTaskDetailActions(taskId: number | undefined) {
   )
 
   const handlePauseTaskAgent = useCallback(
-    async (agentId: string) => {
+    async (agentId: number) => {
       if (!taskId) return
       try {
         await pauseTaskAgent(taskId, agentId)
@@ -117,7 +115,7 @@ export function useTaskDetailActions(taskId: number | undefined) {
   )
 
   const handleResumeTaskAgent = useCallback(
-    async (agentId: string) => {
+    async (agentId: number) => {
       if (!taskId) return
       try {
         await resumeTaskAgent(taskId, agentId)
@@ -131,7 +129,7 @@ export function useTaskDetailActions(taskId: number | undefined) {
   )
 
   const handleMoveToPending = useCallback(
-    async (allAgentIds: string[], allPausedAgentIds: string[]) => {
+    async (allAgentIds: number[], allPausedAgentIds: number[]) => {
       if (!taskId) return
       const allIds = [...allAgentIds, ...allPausedAgentIds]
       if (allIds.length === 0) {
@@ -151,7 +149,7 @@ export function useTaskDetailActions(taskId: number | undefined) {
   )
 
   const handleAgentClick = useCallback(
-    (sessionId: string) => {
+    (sessionId: number) => {
       navigate(`/home/tasks/${taskId}/sessions/${sessionId}`)
     },
     [taskId, navigate],

@@ -146,7 +146,7 @@ describe('session beecodeai wrapper', () => {
           executable: realCli,
           serverUrl: 'https://server.example.test',
           daemonUrl: 'http://127.0.0.1:9689',
-          sessionId: 'session-context-a',
+          sessionId: 573468,
           agentId: "agent'quoted",
           taskId: 1016,
         },
@@ -178,7 +178,7 @@ describe('session beecodeai wrapper', () => {
       expect(JSON.parse(Buffer.from(match![1], 'base64url').toString('utf8'))).toEqual({
         serverUrl: 'https://server.example.test',
         daemonUrl: 'http://127.0.0.1:9689',
-        sessionId: 'session-context-a',
+        sessionId: 573468,
         agentId: "agent'quoted",
         taskId: 1016,
       })
@@ -224,8 +224,8 @@ exec "$@"
           executable: realCli,
           serverUrl: 'https://server-heavy.example.test',
           daemonUrl: 'http://127.0.0.1:9689',
-          sessionId: 'session-heavy',
-          agentId: 'agent-heavy',
+          sessionId: 244100,
+          agentId: 719054,
           taskId: 1024,
         },
       })
@@ -281,8 +281,8 @@ printf '%s\n' ${JSON.stringify(realGit)}
           executable: realCli,
           serverUrl: 'https://server-guard.example.test',
           daemonUrl: 'http://127.0.0.1:9689',
-          sessionId: 'session-a',
-          agentId: 'agent-a',
+          sessionId: 627611,
+          agentId: 529838,
           taskId: 1019,
         },
       })
@@ -315,8 +315,8 @@ printf '%s\n' ${JSON.stringify(realGit)}
       expect(JSON.parse(Buffer.from(match![1], 'base64url').toString('utf8'))).toEqual({
         serverUrl: 'https://server-guard.example.test',
         daemonUrl: 'http://127.0.0.1:9689',
-        sessionId: 'session-a',
-        agentId: 'agent-a',
+        sessionId: 627611,
+        agentId: 529838,
         taskId: 1019,
       })
       expect(result.stdout.trim()).toBe('|||||push origin main')

@@ -16,8 +16,8 @@ const REQUIRED_CONTROLLERS = ['cpu', 'io', 'memory', 'pids'] as const
  * cgroup 目录名只允许字母数字、连字符、下划线。
  * 将其他字符替换为 '-'。
  */
-export function safeSessionId(sessionId: string): string {
-  return sessionId.replace(/[^a-zA-Z0-9_-]/g, '-')
+export function safeSessionId(sessionId: number): string {
+  return String(sessionId)
 }
 
 /**

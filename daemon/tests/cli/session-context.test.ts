@@ -16,8 +16,8 @@ const cli = join(daemonRoot, 'bin', 'beecodeai')
 const context: SessionContext = {
   serverUrl: 'https://server.example.test/api/',
   daemonUrl: 'http://127.0.0.1:9689/control/',
-  sessionId: 'session-a',
-  agentId: 'agent-a',
+  sessionId: 627611,
+  agentId: 529838,
   taskId: 1019,
 }
 
@@ -62,7 +62,7 @@ describe('session context codec', () => {
           serverUrl: context.serverUrl,
           daemonUrl: context.daemonUrl,
           sessionId: context.sessionId,
-          agentId: 'agent-a',
+          agentId: 529838,
         }),
       ).toString('base64url'),
       /taskId/,
@@ -109,11 +109,11 @@ describe('CLI session context option', () => {
         },
       },
     )
-    expect(JSON.parse(result)).toMatchObject({ agentId: 'agent-a' })
+    expect(JSON.parse(result)).toMatchObject({ agentId: 529838 })
   })
 
   it('rejects write commands without context even when legacy identity env is set', () => {
-    const result = spawnSync(cli, ['task', 'create', '--repo-id', 'repo', '--title', 'title'], {
+    const result = spawnSync(cli, ['task', 'create', '--repo-id', '323794', '--title', 'title'], {
       encoding: 'utf8',
       env: {
         ...process.env,

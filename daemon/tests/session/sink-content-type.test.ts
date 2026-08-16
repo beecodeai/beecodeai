@@ -25,13 +25,13 @@ function tempDir(): string {
 
 function makeEntry(writer: SessionMessageWriter, reader: SessionMessageReader): SessionEntry {
   return {
-    sessionId: 'test-sink-ct',
-    agentId: 'a1',
+    sessionId: 48644,
+    agentId: 603396,
     taskId: 1013,
     runtimeType: 'test',
     session: null as never,
     turnQueue: null as never,
-    buffer: new SessionStreamBufferManager().create('test-sink-ct'),
+    buffer: new SessionStreamBufferManager().create(48644),
     status: 'idle',
     lastActiveAt: Date.now(),
     lastRuntimeOutputAt: 0,

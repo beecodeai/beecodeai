@@ -10,7 +10,7 @@ export interface CatchUpPage<Event extends CatchUpEvent> {
 }
 
 export interface EventCatchUpLaneOptions<Event extends CatchUpEvent> {
-  sessionId: string
+  sessionId: number
   taskId: number
   persistedCursor(): number
   fetchPage(afterEventId: number): Promise<CatchUpPage<Event>>
@@ -29,7 +29,7 @@ function safeNonNegativeInteger(value: number, label: string): void {
 
 /** Serializes fail-closed catch-up and admission for one Session. */
 export class EventCatchUpLane<Event extends CatchUpEvent> {
-  private readonly sessionId: string
+  private readonly sessionId: number
   private readonly taskId: number
   private readonly persistedCursor: () => number
   private readonly fetchPage: (afterEventId: number) => Promise<CatchUpPage<Event>>

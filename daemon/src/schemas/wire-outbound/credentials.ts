@@ -18,7 +18,7 @@ export const CredentialFileMetaSchema = z.object({
 export type CredentialFileMetaOut = z.infer<typeof CredentialFileMetaSchema>
 
 export const CredentialSummarySchema = z.object({
-  id: z.string(),
+  id: z.number().int().positive().safe(),
   name: z.string(),
   description: z.string(),
   instructions: z.string(),
@@ -41,7 +41,7 @@ export const CredentialFileDetailSchema = z.object({
 export type CredentialFileDetailOut = z.infer<typeof CredentialFileDetailSchema>
 
 export const CredentialRowSchema = z.object({
-  id: z.string(),
+  id: z.number().int().positive().safe(),
   name: z.string(),
   description: z.string(),
   instructions: z.string(),

@@ -13,7 +13,8 @@ import { getClient } from '@/services/agent-client.js'
 // ---------------------------------------------------------------------------
 
 export interface ProviderConfig {
-  id: string
+  id: number
+  name: string
   env: Record<string, string>
   order: number | null
   createdAt: number
@@ -29,13 +30,16 @@ interface ProviderState {
 interface ProviderActions {
   fetchProviders: (options?: { throwOnError?: boolean }) => Promise<void>
   addProvider: (data: {
-    id: string
+    name: string
     env?: Record<string, string>
     order?: number | null
   }) => Promise<ProviderConfig>
-  updateProvider: (id: string, env: Record<string, string>, order?: number | null) => Promise<void>
-  removeProvider: (id: string) => Promise<void>
-  getProvider: (id: string) => ProviderConfig | undefined
+  updateProvider: (
+    id: number,
+    updates: { name?: string; env: Record<string, string>; order?: number | null },
+  ) => Promise<void>
+  removeProvider: (id: number) => Promise<void>
+  getProvider: (id: number) => ProviderConfig | undefined
   clearError: () => void
 }
 
@@ -49,6 +53,7 @@ type ProviderStore = ProviderState & ProviderActions
 function fromApi(api: ProviderResponse): ProviderConfig {
   return {
     id: api.id,
+    name: api.name,
     env: api.env,
     order: api.order,
     createdAt: api.createdAt,
@@ -88,7 +93,7 @@ export const useProviderStore = create<ProviderStore>()((set, get) => ({
     const client = getClient()
     if (!client) throw new Error('未连接 Server')
     const provider = await client.modelProvider.create({
-      id: data.id,
+      name: data.name,
       env: data.env,
       order: data.order,
     })
@@ -97,10 +102,15 @@ export const useProviderStore = create<ProviderStore>()((set, get) => ({
     return config
   },
 
-  updateProvider: async (id, env, order) => {
+  updateProvider: async (id, updates) => {
     const client = getClient()
     if (!client) throw new Error('未连接 Server')
-    const result = await client.modelProvider.update({ id, env, order })
+    const result = await client.modelProvider.update({
+      id,
+      name: updates.name,
+      env: updates.env,
+      order: updates.order,
+    })
     const config = fromApi(result)
     set((state) => ({
       providers: state.providers.map((p) => (p.id === id ? config : p)),

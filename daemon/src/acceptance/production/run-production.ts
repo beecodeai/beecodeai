@@ -51,7 +51,7 @@ export async function runProduction(
                 round,
                 serverUrl,
                 isolationRoot: isolation.root,
-                agentId: `acceptance-${runtimeTypes[0]}`,
+                agentId: runtimeSelfTests.results[0]!.agentId,
                 requestFacts,
                 rpc: serverRpc,
               })

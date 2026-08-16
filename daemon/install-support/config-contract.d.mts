@@ -1,5 +1,5 @@
 export interface CanonicalComputerConfig {
-  computerId: string
+  computerId: number
   serverUrl: string
 }
 export function parseComputerConfig(value: unknown): CanonicalComputerConfig

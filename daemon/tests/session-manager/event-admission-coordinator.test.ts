@@ -30,10 +30,10 @@ describe('EventAdmissionCoordinator', () => {
     dirs.push(root)
     const queue = new TurnQueue<QueuedTaskEvent>()
     const order: string[] = []
-    const materialize = vi.fn(async (_sessionId: string, refs: string[]) => {
+    const materialize = vi.fn(async (_sessionId: number, refs: string[]) => {
       order.push('materialize')
       expect(refs).toEqual(['attachment://20260813/a.txt'])
-      return [{ ref: refs[0], path: join(root, 's1', 'uploads', '20260813', 'a.txt') }]
+      return [{ ref: refs[0], path: join(root, String(335153), 'uploads', '20260813', 'a.txt') }]
     })
     const coordinator = new EventAdmissionCoordinator({
       persistedCursor: () => 0,
@@ -46,13 +46,13 @@ describe('EventAdmissionCoordinator', () => {
             }
           : { items: [], readThroughEventId: request.afterEventId, hasMore: false },
       materialize,
-      uploadsRoot: (sessionId) => join(root, sessionId, 'uploads'),
+      uploadsRoot: (sessionId) => join(root, String(sessionId), 'uploads'),
       queueForSession: () => queue,
       onAdmitted: () => order.push('admitted'),
     })
 
-    coordinator.wake({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
-    await coordinator.waitForIdle('s1')
+    coordinator.wake({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+    await coordinator.waitForIdle(335153)
     expect(order).toEqual(['materialize', 'admitted'])
     queue.close()
     await expect(queue.drainAll()).resolves.toMatchObject([
@@ -78,10 +78,10 @@ describe('EventAdmissionCoordinator', () => {
       queueForSession: () => queue,
       sleep: async () => new Promise(() => undefined),
     })
-    coordinator.wake({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
-    await vi.waitFor(() => expect(coordinator.error('s1')).toBeInstanceOf(Error))
+    coordinator.wake({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+    await vi.waitFor(() => expect(coordinator.error(335153)).toBeInstanceOf(Error))
     expect(cursors).toEqual([0])
-    coordinator.close('s1')
+    coordinator.close(335153)
     queue.close()
     await expect(queue.drainAll()).resolves.toEqual([])
   })
@@ -111,9 +111,9 @@ describe('EventAdmissionCoordinator', () => {
       queueForSession: () => queue,
       onAdmitted,
     })
-    coordinator.wake({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
+    coordinator.wake({ sessionId: 335153, taskId: 1013, agentId: 603396 })
     await vi.waitFor(() => expect(coordinator.laneCount).toBe(1))
-    const closing = coordinator.close('s1')
+    const closing = coordinator.close(335153)
     release()
     await closing
     queue.close()
@@ -127,16 +127,24 @@ describe('EventAdmissionCoordinator', () => {
     const invalidResults = [
       [],
       [
-        { ref: 'attachment://date/a', path: join(root, 's1', 'uploads', 'date', 'a') },
-        { ref: 'attachment://date/extra', path: join(root, 's1', 'uploads', 'date', 'extra') },
+        { ref: 'attachment://date/a', path: join(root, String(335153), 'uploads', 'date', 'a') },
+        {
+          ref: 'attachment://date/extra',
+          path: join(root, String(335153), 'uploads', 'date', 'extra'),
+        },
       ],
       [
-        { ref: 'attachment://date/a', path: join(root, 's1', 'uploads', 'date', 'a') },
-        { ref: 'attachment://date/a', path: join(root, 's1', 'uploads', 'date', 'a') },
+        { ref: 'attachment://date/a', path: join(root, String(335153), 'uploads', 'date', 'a') },
+        { ref: 'attachment://date/a', path: join(root, String(335153), 'uploads', 'date', 'a') },
       ],
       [{ ref: 'attachment://date/a', path: join(root, 'outside', 'a') }],
-      [{ ref: 'attachment://date/a', path: join(root, 's2', 'uploads', 'date', 'a') }],
-      [{ ref: 'attachment://date/a', path: join(root, 's1', 'uploads', 'date', '..', 'a') }],
+      [{ ref: 'attachment://date/a', path: join(root, String(549306), 'uploads', 'date', 'a') }],
+      [
+        {
+          ref: 'attachment://date/a',
+          path: join(root, String(335153), 'uploads', 'date', '..', 'a'),
+        },
+      ],
     ]
 
     for (const result of invalidResults) {
@@ -148,14 +156,14 @@ describe('EventAdmissionCoordinator', () => {
           readThroughEventId: 1,
           hasMore: false,
         }),
-        uploadsRoot: (sessionId) => join(root, sessionId, 'uploads'),
+        uploadsRoot: (sessionId) => join(root, String(sessionId), 'uploads'),
         materialize: async () => result,
         queueForSession: () => queue,
         sleep: async () => new Promise(() => undefined),
       })
-      coordinator.wake({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
-      await vi.waitFor(() => expect(coordinator.error('s1')).toBeInstanceOf(Error))
-      void coordinator.close('s1')
+      coordinator.wake({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+      await vi.waitFor(() => expect(coordinator.error(335153)).toBeInstanceOf(Error))
+      void coordinator.close(335153)
       queue.close()
       await expect(queue.drainAll()).resolves.toEqual([])
     }
@@ -187,22 +195,22 @@ describe('EventAdmissionCoordinator', () => {
           hasMore: false,
         }
       },
-      uploadsRoot: (sessionId) => join(root, sessionId, 'uploads'),
+      uploadsRoot: (sessionId) => join(root, String(sessionId), 'uploads'),
       materialize: async (_sessionId, refs) => {
         materializations += 1
         if (materializations === 1) await blocked
-        return [{ ref: refs[0], path: resolve(root, 's1', 'uploads', 'date', 'a') }]
+        return [{ ref: refs[0], path: resolve(root, String(335153), 'uploads', 'date', 'a') }]
       },
       queueForSession: () => activeQueue,
       onAdmitted,
     })
-    const request = { sessionId: 's1', taskId: 1013, agentId: 'a1' }
+    const request = { sessionId: 335153, taskId: 1013, agentId: 603396 }
     coordinator.wake(request)
     await vi.waitFor(() => expect(materializations).toBe(1))
-    const closing = coordinator.close('s1')
+    const closing = coordinator.close(335153)
     activeQueue = newQueue
     coordinator.wake(request)
-    await coordinator.waitForIdle('s1')
+    await coordinator.waitForIdle(335153)
     release()
     await closing
 
@@ -217,21 +225,21 @@ describe('EventAdmissionCoordinator', () => {
     const root = await mkdtemp(join(tmpdir(), 'event-admission-multi-session-'))
     dirs.push(root)
     const queues = new Map([
-      ['s1', new TurnQueue<QueuedTaskEvent>()],
-      ['s2', new TurnQueue<QueuedTaskEvent>()],
+      [335153, new TurnQueue<QueuedTaskEvent>()],
+      [549306, new TurnQueue<QueuedTaskEvent>()],
     ])
     const cursors = new Map([
-      ['s1', 0],
-      ['s2', 10],
+      [335153, 0],
+      [549306, 10],
     ])
-    const requested = new Map<string, number[]>()
+    const requested = new Map<number, number[]>()
     const coordinator = new EventAdmissionCoordinator({
       persistedCursor: (sessionId) => cursors.get(sessionId) ?? 0,
       fetchPage: async (request) => {
         const seen = requested.get(request.sessionId) ?? []
         seen.push(request.afterEventId)
         requested.set(request.sessionId, seen)
-        const id = request.sessionId === 's1' ? 1 : 11
+        const id = request.sessionId === 335153 ? 1 : 11
         const event = {
           ...comment(id, '[shared](attachment://date/shared.txt)'),
           taskId: request.taskId,
@@ -247,20 +255,20 @@ describe('EventAdmissionCoordinator', () => {
       materialize: async (sessionId, refs) => [
         {
           ref: refs[0],
-          path: resolve(root, sessionId, 'uploads', 'date', 'shared.txt'),
+          path: resolve(root, String(sessionId), 'uploads', 'date', 'shared.txt'),
         },
       ],
-      uploadsRoot: (sessionId) => join(root, sessionId, 'uploads'),
+      uploadsRoot: (sessionId) => join(root, String(sessionId), 'uploads'),
       queueForSession: (sessionId) => queues.get(sessionId),
     })
 
-    coordinator.wake({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
-    coordinator.wake({ sessionId: 's2', taskId: 1014, agentId: 'a2' })
-    await Promise.all([coordinator.waitForIdle('s1'), coordinator.waitForIdle('s2')])
+    coordinator.wake({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+    coordinator.wake({ sessionId: 549306, taskId: 1014, agentId: 28826 })
+    await Promise.all([coordinator.waitForIdle(335153), coordinator.waitForIdle(549306)])
 
     expect(coordinator.laneCount).toBe(2)
-    expect(requested.get('s1')).toEqual([0, 1])
-    expect(requested.get('s2')).toEqual([10, 11])
+    expect(requested.get(335153)).toEqual([0, 1])
+    expect(requested.get(549306)).toEqual([10, 11])
     for (const [sessionId, queue] of queues) {
       await coordinator.close(sessionId)
       queue.close()
@@ -269,7 +277,13 @@ describe('EventAdmissionCoordinator', () => {
       expect(items[0]).toMatchObject({
         kind: 'task-event',
         attachmentPaths: {
-          'attachment://date/shared.txt': resolve(root, sessionId, 'uploads', 'date', 'shared.txt'),
+          'attachment://date/shared.txt': resolve(
+            root,
+            String(sessionId),
+            'uploads',
+            'date',
+            'shared.txt',
+          ),
         },
       })
     }
@@ -291,11 +305,11 @@ describe('EventAdmissionCoordinator', () => {
       uploadsRoot: (sessionId) => `/cache/${sessionId}/uploads`,
       queueForSession: () => queue,
     })
-    const request = { sessionId: 's1', taskId: 1013, agentId: 'a1' }
+    const request = { sessionId: 335153, taskId: 1013, agentId: 603396 }
     coordinator.wake(request)
     coordinator.wake(request)
     expect(coordinator.laneCount).toBe(1)
-    const closed = coordinator.close('s1')
+    const closed = coordinator.close(335153)
     release()
     await closed
     queue.close()

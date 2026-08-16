@@ -101,8 +101,8 @@ async function fetchPrivilegeAuthorization() {
     const task = (await serverApiCall('task/get', { id })) as {
       status?: string
       privilegedMode?: boolean
-      agentIds?: string[]
-      executorAgentId?: string | null
+      agentIds?: number[]
+      executorAgentId?: number | null
     }
     return {
       taskStatus: task.status ?? 'unknown',

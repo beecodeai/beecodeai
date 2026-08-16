@@ -103,7 +103,7 @@ export function parseComputerCreatedMarker(line) {
   if (Object.keys(value).sort().join(',') !== 'computerId') {
     throw new Error('ST5 Computer marker contains unexpected fields')
   }
-  if (typeof value.computerId !== 'string' || !/^\S{1,256}$/.test(value.computerId)) {
+  if (!Number.isSafeInteger(value.computerId) || value.computerId <= 0) {
     throw new Error('ST5 Computer marker contains an invalid computerId')
   }
   return { computerId: value.computerId }

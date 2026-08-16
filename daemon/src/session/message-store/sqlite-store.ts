@@ -35,7 +35,7 @@ interface MessageRow {
 
 // ─── 辅助函数 ─────────────────────────────────────────────────────────
 
-function rowToSessionMessage(row: MessageRow, sessionId: string): SessionMessage {
+function rowToSessionMessage(row: MessageRow, sessionId: number): SessionMessage {
   let content: unknown
   try {
     content = JSON.parse(row.content)
@@ -59,7 +59,7 @@ function rowToSessionMessage(row: MessageRow, sessionId: string): SessionMessage
 
 class SessionSqliteStore {
   private db: Database.Database
-  private readonly sessionId: string
+  private readonly sessionId: number
 
   private readonly insertStmt: Database.Statement
   private readonly listNormalizedAfterStmt: Database.Statement
@@ -67,7 +67,7 @@ class SessionSqliteStore {
   private readonly listAfterStmt: Database.Statement
   private readonly maxSeqStmt: Database.Statement
 
-  constructor(sessionId: string, dbPath: string) {
+  constructor(sessionId: number, dbPath: string) {
     this.sessionId = sessionId
 
     // 确保目录存在
@@ -230,7 +230,7 @@ export class SessionMessageWriter {
   private readonly ownerToken: string
   private closed = false
 
-  constructor(sessionId: string, dbPath: string) {
+  constructor(sessionId: number, dbPath: string) {
     mkdirSync(dirname(dbPath), { recursive: true })
     this.leasePath = `${dbPath}.writer-lease`
     this.ownerToken = crypto.randomUUID()
@@ -380,9 +380,9 @@ function readLinuxProcessIdentity(pid: number): { state: string; starttime: numb
 /** Strict read-only facade. It never creates schema, directories, or WAL state. */
 export class SessionMessageReader {
   private readonly db: Database.Database
-  private readonly sessionId: string
+  private readonly sessionId: number
 
-  constructor(sessionId: string, dbPath: string, busyTimeoutMs = 250) {
+  constructor(sessionId: number, dbPath: string, busyTimeoutMs = 250) {
     this.sessionId = sessionId
     this.db = new Database(dbPath, { readonly: true, fileMustExist: true, timeout: busyTimeoutMs })
     this.db.pragma(`busy_timeout = ${busyTimeoutMs}`)

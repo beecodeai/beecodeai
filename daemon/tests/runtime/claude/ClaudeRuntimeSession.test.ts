@@ -74,7 +74,7 @@ function makeSession(): ClaudeRuntimeSession {
     },
   ) as unknown as Query
   return new ClaudeRuntimeSession({
-    sessionId: 'test-session',
+    sessionId: 129746,
     runtimeSessionId: 'test-session',
     query,
     inbox: new InputInbox<SDKUserMessage>(),

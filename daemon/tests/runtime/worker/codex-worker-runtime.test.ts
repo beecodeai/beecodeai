@@ -39,7 +39,7 @@ vi.mock('../../../src/runtime/worker/runtime-worker-supervisor.js', () => ({
         port: 4321,
         result: {
           status: 'started',
-          sessionId: 'daemon-session',
+          sessionId: 585616,
           runtimeSessionId: 'codex-thread',
         },
       }
@@ -83,15 +83,15 @@ describe('createRuntimeWorkerSession Codex environment isolation', () => {
           projectWorkerMessages: vi.fn(),
         } as never,
         scope: {
-          sessionId: 'daemon-session',
+          sessionId: 585616,
           attachPid: vi.fn(),
           waitUntilEmpty: vi.fn(),
           kill: vi.fn(),
           close: vi.fn(),
         },
-        sessionId: 'daemon-session',
+        sessionId: 585616,
         taskId: 1019,
-        agentId: 'agent-a',
+        agentId: 529838,
         workdir: '/workspace/a',
         context: undefined,
         providerEnv: {

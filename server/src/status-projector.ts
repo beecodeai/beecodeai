@@ -3,23 +3,23 @@ import type Database from 'better-sqlite3'
 type Status = 'not_running' | 'preparing' | 'idle' | 'turn_running' | 'ended' | 'failed'
 type Publish = (event: { type: 'session.updated'; session: Record<string, unknown> }) => void
 export class StatusProjector {
-  private readonly tails = new Map<string, Promise<void>>()
+  private readonly tails = new Map<number, Promise<void>>()
   private stopped = false
-  private readonly acknowledgements = new Map<string, Status>()
+  private readonly acknowledgements = new Map<number, Status>()
   constructor(
     private readonly db: Database.Database,
-    private readonly pull: (sessionId: string) => Promise<Status>,
+    private readonly pull: (sessionId: number) => Promise<Status>,
     private readonly publish: Publish,
   ) {}
-  acknowledgedStatus(id: string): Status | undefined {
+  acknowledgedStatus(id: number): Status | undefined {
     return this.acknowledgements.get(id)
   }
-  async acknowledge(id: string): Promise<Status> {
+  async acknowledge(id: number): Promise<Status> {
     const status = await this.refresh(id)
     this.acknowledgements.set(id, status)
     return status
   }
-  refresh(id: string): Promise<Status> {
+  refresh(id: number): Promise<Status> {
     return this.queue(id, async () => {
       const status = await this.pull(id)
       this.commit(id, status)
@@ -27,14 +27,14 @@ export class StatusProjector {
     })
   }
   async applyInventory(
-    computerId: string,
-    items: Array<{ sessionId: string; lastStatus: Status }>,
+    computerId: number,
+    items: Array<{ sessionId: number; lastStatus: Status }>,
   ) {
     const found = new Set(items.map((x) => x.sessionId))
     if (found.size !== items.length) throw new Error('InvalidDaemonResponse')
     const center = this.db
       .prepare('SELECT id FROM sessions WHERE computerId=?')
-      .all(computerId) as { id: string }[]
+      .all(computerId) as { id: number }[]
     if (items.some((item) => !center.some((row) => row.id === item.sessionId)))
       throw new Error('InvalidDaemonResponse')
     for (const item of items)
@@ -48,7 +48,7 @@ export class StatusProjector {
     await Promise.allSettled(this.tails.values())
     this.tails.clear()
   }
-  private queue<T>(id: string, work: () => Promise<T>): Promise<T> {
+  private queue<T>(id: number, work: () => Promise<T>): Promise<T> {
     if (this.stopped) return Promise.reject(new Error('StatusProjectorStopped'))
     const previous = this.tails.get(id) ?? Promise.resolve()
     const next = previous.catch(() => {}).then(work)
@@ -61,7 +61,7 @@ export class StatusProjector {
       if (this.tails.get(id) === tail) this.tails.delete(id)
     })
   }
-  private commit(id: string, status: Status) {
+  private commit(id: number, status: Status) {
     if (this.stopped) return
     const at = Date.now()
     this.db

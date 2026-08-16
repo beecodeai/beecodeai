@@ -73,7 +73,7 @@ export function SessionResourceRow({
   const interrupted = session.breaker.state === 'interrupted'
   const noop = session.isolation === 'noop'
   const title = session.taskTitle || session.taskId
-  const agentLabel = session.agentDisplayName || session.agentId
+  const agentLabel = session.agentName || session.agentId
   const cpuPct =
     session.cpu.quotaCores > 0 ? Math.min(1, session.cpu.cores / session.cpu.quotaCores) : 0
   const memPct =

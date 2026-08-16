@@ -3,7 +3,8 @@
  */
 
 export interface ProviderResponse {
-  id: string
+  id: number
+  name: string
   env: Record<string, string>
   order: number | null
   createdAt: number
@@ -11,17 +12,18 @@ export interface ProviderResponse {
 }
 
 export interface CreateProviderParams {
-  id: string
+  name: string
   env?: Record<string, string>
   order?: number | null
 }
 
 export interface UpdateProviderParams {
-  id: string
+  id: number
+  name?: string
   env: Record<string, string>
   order?: number | null
 }
 
 export interface DeleteProviderParams {
-  id: string
+  id: number
 }

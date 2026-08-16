@@ -2,7 +2,7 @@
  * SystemPrompt 构建模块 — 为 Agent 构建系统提示
  *
  * 使用 SDK 的 systemPrompt.preset.append 选项，在 Claude Code 基础提示后追加：
- * - Agent 身份信息（id、displayName、description）
+ * - Agent 身份信息（id、name、description）
  * - Repo 信息（id、gitUrl、branch、description）
  * - beecodeai CLI 命令参考
  * - 回复规则
@@ -14,9 +14,9 @@
 
 /** Execution context materialized by Server for one local Runtime. */
 export interface AgentContext {
-  agent: { id: string; displayName: string; description: string }
+  agent: { id: number; name: string; description: string }
   repo: {
-    id: string
+    id: number
     repoType: string
     gitUrl: string | null
     branch: string
@@ -504,7 +504,7 @@ ${context.agentMemory || '当前没有可注入的 Effective Memory。'}
 
 ## 你的身份
 
-你是 ${agent.displayName}（ID: ${agent.id}）${descPart}，当前在任务 #${context.taskId} 的 Agent 分身。你的会话历史、临时状态和工作目录只属于当前任务；长期 Memory 属于 Agent，可由新 Session 继承。评论是跨任务沟通通道，你可以去其他任务发评论。
+你是 ${agent.name}（ID: ${agent.id}）${descPart}，当前在任务 #${context.taskId} 的 Agent 分身。你的会话历史、临时状态和工作目录只属于当前任务；长期 Memory 属于 Agent，可由新 Session 继承。评论是跨任务沟通通道，你可以去其他任务发评论。
 
 ## 代码库
 

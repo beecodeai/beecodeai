@@ -8,9 +8,9 @@ import { useProviderStore } from '@/services/provider-store'
 import { useRuntimeInfoStore } from '@/services/runtime-info-store'
 
 const agent = {
-  id: 'agent-qa',
-  computerId: 'computer-qa',
-  displayName: 'agent-qa',
+  id: 1,
+  computerId: 11,
+  name: 'QA Agent',
   providerId: '',
   builtinModel: '',
   description: 'QA Agent',
@@ -31,8 +31,8 @@ describe('AgentDetail Memory entry', () => {
     useComputerStore.setState({
       computers: [
         {
-          id: 'computer-qa',
-          displayName: 'QA Computer',
+          id: 11,
+          name: 'QA Computer',
           deletedAt: null,
           createdAt: 1,
           updatedAt: 1,
@@ -46,7 +46,7 @@ describe('AgentDetail Memory entry', () => {
     })
     useRuntimeInfoStore.setState({
       itemsByComputerId: {
-        'computer-qa': [
+        11: [
           {
             type: 'claude',
             name: 'Claude Runtime',
@@ -60,7 +60,7 @@ describe('AgentDetail Memory entry', () => {
     })
 
     render(
-      <MemoryRouter initialEntries={['/agents/agent-qa']}>
+      <MemoryRouter initialEntries={['/agents/1']}>
         <Routes>
           <Route path="/agents/:id" element={<AgentDetail />} />
         </Routes>
@@ -76,8 +76,8 @@ describe('AgentDetail Memory entry', () => {
     useComputerStore.setState({
       computers: [
         {
-          id: 'computer-qa',
-          displayName: 'QA Computer',
+          id: 11,
+          name: 'QA Computer',
           deletedAt: null,
           createdAt: 1,
           updatedAt: 1,
@@ -91,7 +91,7 @@ describe('AgentDetail Memory entry', () => {
     })
     useRuntimeInfoStore.setState({
       itemsByComputerId: {
-        'computer-qa': [
+        11: [
           {
             type: 'claude',
             name: 'Claude Runtime',
@@ -100,12 +100,12 @@ describe('AgentDetail Memory entry', () => {
           },
         ],
       },
-      loadingByComputerId: { 'computer-qa': true },
-      errorByComputerId: { 'computer-qa': null },
+      loadingByComputerId: { 11: true },
+      errorByComputerId: { 11: null },
     })
 
     render(
-      <MemoryRouter initialEntries={['/agents/agent-qa']}>
+      <MemoryRouter initialEntries={['/agents/1']}>
         <Routes>
           <Route path="/agents/:id" element={<AgentDetail />} />
         </Routes>
@@ -119,7 +119,7 @@ describe('AgentDetail Memory entry', () => {
   it('returns to the Agent list instead of re-entering memories history', async () => {
     useAgentStore.setState({ agents: [agent], fetchAgents: vi.fn().mockResolvedValue(undefined) })
     useComputerStore.setState({
-      computers: [{ id: 'computer-qa', displayName: 'QA Computer' }],
+      computers: [{ id: 11, name: 'QA Computer' }],
       fetchComputers: vi.fn().mockResolvedValue(undefined),
     })
     useProviderStore.setState({
@@ -128,10 +128,7 @@ describe('AgentDetail Memory entry', () => {
     })
 
     render(
-      <MemoryRouter
-        initialEntries={['/agents/agent-qa/memories', '/agents/agent-qa']}
-        initialIndex={1}
-      >
+      <MemoryRouter initialEntries={['/agents/1/memories', '/agents/1']} initialIndex={1}>
         <Routes>
           <Route path="/agents" element={<div>Agent list reached</div>} />
           <Route path="/agents/:id" element={<AgentDetail />} />
@@ -150,7 +147,7 @@ describe('AgentDetail Memory entry', () => {
       fetchAgents: vi.fn().mockResolvedValue(undefined),
     })
     useComputerStore.setState({
-      computers: [{ id: 'computer-qa', displayName: 'QA Computer' }],
+      computers: [{ id: 11, name: 'QA Computer' }],
       fetchComputers: vi.fn().mockResolvedValue(undefined),
     })
     useProviderStore.setState({
@@ -159,7 +156,7 @@ describe('AgentDetail Memory entry', () => {
     })
 
     render(
-      <MemoryRouter initialEntries={['/agents/agent-qa']}>
+      <MemoryRouter initialEntries={['/agents/1']}>
         <Routes>
           <Route path="/agents/:id" element={<AgentDetail />} />
           <Route path="/agents/:id/memories" element={<div>Memory route reached</div>} />
@@ -184,7 +181,7 @@ describe('AgentDetail Memory entry', () => {
       }),
     })
     useComputerStore.setState({
-      computers: [{ id: 'computer-qa', displayName: 'QA Computer' }],
+      computers: [{ id: 11, name: 'QA Computer' }],
       fetchComputers: vi.fn().mockResolvedValue(undefined),
     })
     useProviderStore.setState({
@@ -193,7 +190,7 @@ describe('AgentDetail Memory entry', () => {
     })
 
     render(
-      <MemoryRouter initialEntries={['/agents/agent-qa']}>
+      <MemoryRouter initialEntries={['/agents/1']}>
         <Routes>
           <Route path="/agents/:id" element={<AgentDetail />} />
           <Route path="/agents/:id/memories" element={<div>Memory route reached</div>} />

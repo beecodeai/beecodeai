@@ -22,7 +22,7 @@ import type { ProjectedSessionLifecycleEvent, SessionEntry } from './types'
 
 /** createLongLivedSession 的参数 */
 interface SessionCreationArgs {
-  sessionId: string
+  sessionId: number
   runtimeSession: import('../runtime/interface').IRuntimeSession
 }
 
@@ -44,15 +44,15 @@ export function createLongLivedSession(
 
 /** createBufferSink 的清理回调参数 */
 export interface BufferSinkCleanup {
-  entries: Map<string, SessionEntry>
-  buffers: { remove(sessionId: string): void }
-  clearIdleTimer: (sessionId: string) => void
+  entries: Map<number, SessionEntry>
+  buffers: { remove(sessionId: number): void }
+  clearIdleTimer: (sessionId: number) => void
   releaseMessageResources?: (entry: SessionEntry) => void
-  onSessionDead?: (sessionId: string, error: { code: string; message: string }) => void
+  onSessionDead?: (sessionId: number, error: { code: string; message: string }) => void
   onMessageStoreError?: (entry: SessionEntry, error: unknown) => void
-  onTurnError?: (sessionId: string, error: { code: string; message: string }) => void
-  onStatusChange?: (sessionId: string, newStatus: SessionEntry['status']) => void
-  scheduleIdleTimer?: (sessionId: string) => void
+  onTurnError?: (sessionId: number, error: { code: string; message: string }) => void
+  onStatusChange?: (sessionId: number, newStatus: SessionEntry['status']) => void
+  scheduleIdleTimer?: (sessionId: number) => void
   onProjectedLifecycle?: (event: ProjectedSessionLifecycleEvent) => void
 }
 

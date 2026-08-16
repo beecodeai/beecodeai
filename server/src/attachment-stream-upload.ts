@@ -2,6 +2,7 @@ import { createWriteStream, mkdirSync, rmSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import Busboy from 'busboy'
+import { createAttachmentId } from './attachment-id.js'
 import { AttachmentUploadMetadataSchema, commitAttachment } from './attachment-routes.js'
 import { parse } from './business-shared.js'
 import type { ServerDependencies } from './dependencies.js'
@@ -52,7 +53,7 @@ export async function handleAttachmentStreamUpload(
   }
 
   mkdirSync(deps.attachmentDir, { recursive: true })
-  const tempPath = join(deps.attachmentDir, `${crypto.randomUUID()}.uploading`)
+  const tempPath = join(deps.attachmentDir, `${createAttachmentId()}.uploading`)
   let taskId: number | undefined
   let fileFilename = ''
   let fileMediaType = 'application/octet-stream'

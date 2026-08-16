@@ -3,8 +3,8 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const computer = {
-  id: 'computer-1',
-  displayName: 'Workstation',
+  id: 1,
+  name: 'Workstation',
   deletedAt: null,
   createdAt: 1,
   updatedAt: 2,
@@ -85,7 +85,7 @@ describe('Computer pages', () => {
     api.get.mockResolvedValue({ ...computer, deletedAt: 100 })
     useComputerStore.setState({ computers: [] })
     render(
-      <MemoryRouter initialEntries={['/computers/computer-1']}>
+      <MemoryRouter initialEntries={['/computers/1']}>
         <Routes>
           <Route path="/computers/:computerId" element={<ComputerDetail />} />
         </Routes>
@@ -100,7 +100,7 @@ describe('Computer pages', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     api.delete.mockRejectedValueOnce(new Error('delete failed'))
     render(
-      <MemoryRouter initialEntries={['/computers/computer-1']}>
+      <MemoryRouter initialEntries={['/computers/1']}>
         <Routes>
           <Route path="/computers/:computerId" element={<ComputerDetail />} />
         </Routes>

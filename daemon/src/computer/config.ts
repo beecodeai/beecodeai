@@ -7,7 +7,7 @@ import {
 
 export const ComputerConfigSchema = z
   .object({
-    computerId: z.string(),
+    computerId: z.number().int().positive().safe(),
     serverUrl: z.string(),
   })
   .strict()

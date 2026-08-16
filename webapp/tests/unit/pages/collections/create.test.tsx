@@ -9,7 +9,7 @@ vi.mock('@/services/collection-store', () => ({
 }))
 vi.mock('@/services/repo-store', () => ({
   useRepoStore: () => ({
-    repos: [{ id: 'repo-1', description: null }],
+    repos: [{ id: 1, name: 'Repo 1', description: null }],
     fetchRepos,
   }),
 }))
@@ -26,6 +26,6 @@ it('loads repository choices when opened directly after a page reload', () => {
   )
 
   expect(screen.getByPlaceholderText('我的清单')).toBeEnabled()
-  expect(screen.getByText('repo-1')).toBeInTheDocument()
+  expect(screen.getByText('Repo 1 · #1')).toBeInTheDocument()
   expect(fetchRepos).toHaveBeenCalledOnce()
 })
