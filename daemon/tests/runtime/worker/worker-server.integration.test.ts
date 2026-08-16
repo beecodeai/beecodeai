@@ -1,4 +1,5 @@
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -511,8 +512,25 @@ describe('managed Runtime Worker HTTP server', () => {
     expect(registry.get(335153)).toBeUndefined()
     expect(existsSync(`${storePath}.writer-lease`)).toBe(false)
     expect(onClosed).toHaveBeenCalledWith('mimocode')
-    await expect(
-      fetch(`http://127.0.0.1:${port}/api/worker/contextUsage`, { method: 'POST' }),
-    ).rejects.toThrow()
+    await expectPortClosed(port)
   })
 })
+
+function expectPortClosed(port: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const socket = connect({ host: '127.0.0.1', port })
+    const timer = setTimeout(() => {
+      socket.destroy()
+      reject(new Error(`worker port ${port} did not reject the connection`))
+    }, 1_000)
+    socket.once('connect', () => {
+      clearTimeout(timer)
+      socket.destroy()
+      reject(new Error(`worker port ${port} still accepts connections`))
+    })
+    socket.once('error', () => {
+      clearTimeout(timer)
+      resolve()
+    })
+  })
+}

@@ -1,7 +1,5 @@
 export interface DaemonTransport {
   start(): Promise<{ port: number }>
-  startKeepalive(): void
-  stopKeepalive(): void
   stop(): Promise<void>
 }
 
@@ -31,7 +29,6 @@ export class DaemonLifecycle {
   private databaseInitialized = false
   private transportStarted = false
   private computerControlStarted = false
-  private keepaliveStarted = false
   private monitoringStarted = false
   private stopPromise: Promise<void> | null = null
 
@@ -49,8 +46,6 @@ export class DaemonLifecycle {
       const address = await this.dependencies.transport.start()
       this.dependencies.runtimeHost.setDaemonBaseUrl(address.port)
       this.dependencies.computerControl.listenerReady(address.port)
-      this.dependencies.transport.startKeepalive()
-      this.keepaliveStarted = true
       await this.dependencies.runtimeHost.prepareResources()
       this.dependencies.runtimeHost.startMonitoring()
       this.monitoringStarted = true
@@ -75,7 +70,6 @@ export class DaemonLifecycle {
       this.databaseInitialized ||
       this.transportStarted ||
       this.computerControlStarted ||
-      this.keepaliveStarted ||
       this.monitoringStarted
     )
   }
@@ -93,10 +87,6 @@ export class DaemonLifecycle {
     if (this.computerControlStarted) {
       await run(() => this.dependencies.computerControl.stop())
       this.computerControlStarted = false
-    }
-    if (this.keepaliveStarted) {
-      await run(() => this.dependencies.transport.stopKeepalive())
-      this.keepaliveStarted = false
     }
     if (this.monitoringStarted) {
       await run(() => this.dependencies.runtimeHost.stopMonitoring())

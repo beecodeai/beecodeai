@@ -1,0 +1,117 @@
+import { request } from 'node:http'
+import { Hono } from 'hono'
+import { afterEach, describe, expect, it } from 'vitest'
+import { MAX_BODY_BYTES } from '../src/http-body'
+import { DaemonTransport } from '../src/transport/daemon-transport'
+
+const transports: DaemonTransport[] = []
+
+afterEach(async () => {
+  await Promise.all(transports.splice(0).map((transport) => transport.stop()))
+})
+
+async function start(app: Hono): Promise<string> {
+  const transport = new DaemonTransport({
+    host: '127.0.0.1',
+    port: 0,
+    app,
+    registry: {} as never,
+  })
+  transports.push(transport)
+  const { port } = await transport.start()
+  return `http://127.0.0.1:${port}`
+}
+
+describe('DaemonTransport wire protocol', () => {
+  it('returns the canonical 413 JSON body and echoes a client request id', async () => {
+    const app = new Hono()
+    app.post('/upload', (c) => c.json({ ok: true }))
+    const baseUrl = await start(app)
+
+    const response = await fetch(`${baseUrl}/upload`, {
+      method: 'POST',
+      headers: { 'X-Request-Id': 'rid-abc' },
+      body: new Uint8Array(MAX_BODY_BYTES + 1),
+    })
+
+    expect(response.status).toBe(413)
+    expect(response.headers.get('X-Request-Id')).toBe('rid-abc')
+    expect(await response.json()).toEqual({
+      code: 'PayloadTooLarge',
+      message: `请求体超过 ${MAX_BODY_BYTES} 字节限制`,
+    })
+  })
+
+  it('enforces the same payload limit for a chunked request without content-length', async () => {
+    const app = new Hono()
+    app.post('/upload', (c) => c.json({ ok: true }))
+    const baseUrl = await start(app)
+
+    const response = await postChunked(`${baseUrl}/upload`, [
+      new Uint8Array(MAX_BODY_BYTES),
+      new Uint8Array(1),
+    ])
+
+    expect(response.status).toBe(413)
+    expect(response.body).toEqual({
+      code: 'PayloadTooLarge',
+      message: `请求体超过 ${MAX_BODY_BYTES} 字节限制`,
+    })
+  })
+
+  it('generates a request id for the canonical 413 response when omitted', async () => {
+    const app = new Hono()
+    app.post('/upload', (c) => c.json({ ok: true }))
+    const baseUrl = await start(app)
+
+    const response = await fetch(`${baseUrl}/upload`, {
+      method: 'POST',
+      body: new Uint8Array(MAX_BODY_BYTES + 1),
+    })
+
+    expect(response.status).toBe(413)
+    expect(response.headers.get('X-Request-Id')).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    )
+  })
+
+  it('returns the canonical 500 JSON response when the app throws', async () => {
+    const app = new Hono()
+    app.onError(() => {
+      throw new Error('boom')
+    })
+    app.get('/boom', () => {
+      throw new Error('route failed')
+    })
+    const baseUrl = await start(app)
+
+    const response = await fetch(`${baseUrl}/boom`, {
+      headers: { 'X-Request-Id': 'rid-xyz' },
+    })
+
+    expect(response.status).toBe(500)
+    expect(response.headers.get('X-Request-Id')).toBe('rid-xyz')
+    expect(await response.json()).toEqual({ code: 'InternalError', message: '内部错误' })
+  })
+})
+
+function postChunked(
+  url: string,
+  chunks: Uint8Array[],
+): Promise<{ status: number; body: unknown }> {
+  return new Promise((resolve, reject) => {
+    const req = request(url, { method: 'POST' }, (res) => {
+      const responseChunks: Buffer[] = []
+      res.on('data', (chunk) => responseChunks.push(Buffer.from(chunk)))
+      res.on('end', () => {
+        resolve({
+          status: res.statusCode ?? 0,
+          body: JSON.parse(Buffer.concat(responseChunks).toString('utf8')),
+        })
+      })
+    })
+    req.on('error', reject)
+    for (const chunk of chunks) req.write(chunk)
+    req.end()
+  })
+}
