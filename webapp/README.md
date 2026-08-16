@@ -58,35 +58,50 @@ Markdown	react-markdown + remark-gfm	latest
 
 包名和应用名由 `src/constants/env.ts`（APP_ENV）和 `build.gradle`（appEnv）统一控制；当前发布环境为 v6。
 
-### 一键打包与上传
+### 统一构建
 
-`build-apk.sh` 只负责构建。上传路径由环境变量提供、不写入仓库；需要打包并上传时，先 source 开发设备凭证提供的 env 文件，再执行：
+正式产品构建只使用仓库级入口，在仓库根目录执行：
+
+```bash
+node deploy/build-all.mjs
+```
+
+该命令为所有模块生成同一个 Build ID，并输出两个 Android debug APK：
+
+```text
+dist/app/beecodeai-app-<Build ID>-prod-debug.apk
+dist/app/beecodeai-app-<Build ID>-dev-debug.apk
+```
+
+两个 APK 内的版本页显示同一个 Build ID。Gradle `versionCode` / `versionName` 仅是 Android 技术字段，不是 BeeCodeAI 产品版本。Web 与 APP 共用 Vite `base: '/'`；Capacitor 从 `http://localhost/` 加载 APK 内资源。
+
+`webapp/scripts/build-apk.sh` 是供 `deploy/build-all.mjs` 调用的模块内部构建脚本，需要显式传入 `BEECODEAI_BUILD_ID` 和 `--output`，不是另一套正式构建入口。
+
+### 复制到内部共享目录
+
+先完成统一构建，再复制已经生成的两个 APK：
 
 ```bash
 source <credential-env-file>
+cd webapp
 ./scripts/build-and-upload-apk.sh
 ```
 
-- `APK_UPLOAD_DIR`：上传目录；默认上传时必填。
-- `APK_DOWNLOAD_URL`：可选，上传完成后显示下载地址。
-- `QA_APK_PROD_DEBUG`、`QA_APK_DEV_DEBUG`：可选，覆盖 prod/dev APK 输出路径。
+- `APK_UPLOAD_DIR`：已有内部共享目录，必填；
+- `APK_DOWNLOAD_URL`：可选，仅用于打印下载地址。
 
-上传文件名为 `beecodeai-<MMdd-HHmmss>-prod.apk` 和 `beecodeai-<MMdd-HHmmss>-dev.apk`。
+复制脚本读取根 `dist/build-info.json`，保留两个 APK 的 Build ID 文件名，不重新构建或按本地时间改名。
 
-### 手动执行各步骤
+### 模块内排查
+
+需要单独排查 Android 构建时，可从 Webapp 目录使用与总入口相同的 Build ID：
 
 ```bash
-npm install --include=dev    # 安装依赖
-npx vite build               # 构建 Web 资源
-npx cap sync android         # 同步到 Android
-cd android && ./gradlew assembleProdDebug assembleDevDebug  # 构建 APK
+BEECODEAI_BUILD_ID=20260816125546-2596f075393f \
+  ./scripts/build-apk.sh --output ../dist/app
 ```
 
-APK 输出路径：
-- 正式包: `android/app/build/outputs/apk/prod/debug/app-prod-debug.apk`
-- 测试包: `android/app/build/outputs/apk/dev/debug/app-dev-debug.apk`
-
-Capacitor 配置见 `capacitor.config.ts`。Web 资源目录为 `dist`。
+脚本依次执行 production Web 构建、`npx cap sync android` 和 `./gradlew clean assembleProdDebug assembleDevDebug`。
 
 
 ## APK 安装
@@ -99,12 +114,12 @@ Capacitor 配置见 `capacitor.config.ts`。Web 资源目录为 `dist`。
 adb devices                                    # 查看已连接设备
 
 # 正式包
-adb install -r android/app/build/outputs/apk/prod/debug/app-prod-debug.apk
+adb install -r ../dist/app/beecodeai-app-<Build ID>-prod-debug.apk
 adb shell am start -n com.beecodeai.app.v6/com.beecodeai.app.MainActivity
 adb uninstall com.beecodeai.app.v6
 
 # 测试包
-adb install -r android/app/build/outputs/apk/dev/debug/app-dev-debug.apk
+adb install -r ../dist/app/beecodeai-app-<Build ID>-dev-debug.apk
 adb shell am start -n com.beecodeai.app.dev/com.beecodeai.app.MainActivity
 adb uninstall com.beecodeai.app.dev
 ```
@@ -118,7 +133,7 @@ adb uninstall com.beecodeai.app.dev
 adb devices
 
 # 2. 安装 APK（以 dev 为例；正式包路径见上面 APK 安装节）
-adb install -r android/app/build/outputs/apk/dev/debug/app-dev-debug.apk
+adb install -r ../dist/app/beecodeai-app-<Build ID>-dev-debug.apk
 
 # 3. 启动 APP（包名和 flavor 对应：dev→com.beecodeai.app.dev，prod→com.beecodeai.app.v6）
 adb shell am start -n com.beecodeai.app.dev/com.beecodeai.app.MainActivity
