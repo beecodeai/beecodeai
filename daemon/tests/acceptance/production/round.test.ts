@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  isCanonicalDaemonHealth,
   resolveProductionDaemonExecutable,
   resolveProductionServerLaunch,
   runProductionRound,
@@ -12,6 +13,25 @@ describe('production round process/readiness orchestration', () => {
       command: 'node',
       args: ['/repo/server/dist/index.js'],
     })
+  })
+
+  it('accepts the compiled Daemon health response with its canonical build ID', () => {
+    expect(
+      isCanonicalDaemonHealth(
+        {
+          ok: true,
+          computerId: 483267,
+          buildId: '20260816223137-ffa8f34d6b21',
+        },
+        483267,
+      ),
+    ).toBe(true)
+    expect(
+      isCanonicalDaemonHealth(
+        { ok: true, computerId: 483267, buildId: 'development-build' },
+        483267,
+      ),
+    ).toBe(false)
   })
 
   it('runs the x64 single-file Daemon artifact directly', () => {

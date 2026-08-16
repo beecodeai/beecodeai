@@ -3,6 +3,7 @@ import { access, chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { isCanonicalBuildId } from '../../build-id-format'
 import type { RequestFact } from '../../request-fact'
 import { reserveLoopbackPort, startManagedProcess, stopManagedProcess } from './process'
 import { waitForServerReady } from './readiness'
@@ -176,6 +177,18 @@ async function waitForRpc(
   throw new Error(`${description} deadline exceeded: ${lastError.message}`)
 }
 
+export function isCanonicalDaemonHealth(value: unknown, computerId: number): boolean {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const health = value as Record<string, unknown>
+  const keys = Object.keys(health).sort().join(',')
+  if (keys !== 'computerId,ok' && keys !== 'buildId,computerId,ok') return false
+  if (health.ok !== true || health.computerId !== computerId) return false
+  return (
+    health.buildId === undefined ||
+    (typeof health.buildId === 'string' && isCanonicalBuildId(health.buildId))
+  )
+}
+
 async function waitDaemon(computerId: number): Promise<void> {
   await waitForRpc(async () => {
     const response = await fetch('http://127.0.0.1:9690/api/daemon/computer/health', {
@@ -184,12 +197,7 @@ async function waitDaemon(computerId: number): Promise<void> {
       body: JSON.stringify({ computerId }),
     })
     if (!response.ok) return false
-    const body = (await response.json()) as Record<string, unknown>
-    return (
-      Object.keys(body).sort().join(',') === 'computerId,ok' &&
-      body.ok === true &&
-      body.computerId === computerId
-    )
+    return isCanonicalDaemonHealth(await response.json(), computerId)
   }, 'Daemon health')
 }
 
