@@ -29,12 +29,16 @@ describe('registerComputer', () => {
       })
     })
     await expect(
-      registerComputer({ ...config, serverUrl: url }, 9690, AbortSignal.timeout(1000)),
+      registerComputer(
+        { ...config, serverUrl: url.replace('127.0.0.1', 'localhost') },
+        9690,
+        AbortSignal.timeout(1000),
+      ),
     ).resolves.toEqual({ kind: 'success', computerId: 356799 })
     expect(seen).toEqual({
       url: '/api/daemon/computer/register',
       method: 'POST',
-      body: { computerId: 356799, listenPort: 9690 },
+      body: { computerId: 356799, daemonUrl: 'http://127.0.0.1:9690' },
     })
   })
   it('classifies only structured errors and does not follow redirects', async () => {

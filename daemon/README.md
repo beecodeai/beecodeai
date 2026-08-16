@@ -27,10 +27,10 @@ Computer 身份和 Server 地址只从数据目录的 `daemon-config.json` 读�
 ```bash
 beecodeai config set-computer \
   --computer-id '<Server 分配的 computer_id>' \
-  --server-url 'https://server.example.com'
+  --server-url 'http://server.tailnet-name.ts.net:9630'
 ```
 
-listener ready 后 Daemon 调用 Server `POST /api/daemon/computer/register`。Daemon 不生成 Computer、Task 或 Session 产品 ID。
+listener ready 后 Daemon 调用 Server `POST /api/daemon/computer/register`，并从该连接的 socket 源地址与真实监听端口自动生成 Server 可回连的 `daemonUrl`。`serverUrl` 应使用 Server 的 Tailscale IPv4 或 MagicDNS 地址，不能在容器部署中使用 `127.0.0.1`。Daemon 不生成 Computer、Task 或 Session 产品 ID。
 
 ## API
 
@@ -73,7 +73,7 @@ fresh install 运行 checkpoint-only migration。升级时只有与冻结旧 Dae
 
 ```bash
 sudo bash daemon/install.sh \
-  --server-url 'https://server.example.com' \
+  --server-url 'http://server.tailnet-name.ts.net:9630' \
   --computer-id '<Server 分配的 computer_id>'
 ```
 

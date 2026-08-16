@@ -1,3 +1,6 @@
+import { request as httpRequest } from 'node:http'
+import { request as httpsRequest } from 'node:https'
+import { isIP } from 'node:net'
 import { z } from 'zod'
 import type { ComputerConfig } from './config'
 import type { RegisterResult } from './register-controller'
@@ -12,44 +15,98 @@ const errorSchema = z
   .object({ code: z.string(), message: z.string(), data: z.unknown().optional() })
   .strict()
 
+function daemonUrlForSource(localAddress: string, listenPort: number): string {
+  const address = localAddress.replace(/^::ffff:/, '')
+  return address.includes(':')
+    ? `http://[${address}]:${listenPort}`
+    : `http://${address}:${listenPort}`
+}
+
+interface RegisterResponse {
+  status: number
+  contentType: string
+  text: string
+}
+
+function sendRegisterRequest(
+  config: ComputerConfig,
+  listenPort: number,
+  signal: AbortSignal,
+): Promise<RegisterResponse> {
+  const url = new URL('/api/daemon/computer/register', config.serverUrl)
+  const hostname = url.hostname.replace(/^\[|\]$/g, '')
+  const family = isIP(hostname) || 4
+  const request = url.protocol === 'https:' ? httpsRequest : httpRequest
+  return new Promise((resolve, reject) => {
+    const req = request(
+      url,
+      {
+        method: 'POST',
+        family,
+        signal,
+        headers: {
+          'content-type': 'application/json',
+          'x-request-id': crypto.randomUUID(),
+        },
+      },
+      (response) => {
+        const chunks: Buffer[] = []
+        response.on('data', (chunk) => chunks.push(Buffer.from(chunk)))
+        response.on('end', () =>
+          resolve({
+            status: response.statusCode ?? 0,
+            contentType: Array.isArray(response.headers['content-type'])
+              ? (response.headers['content-type'][0] ?? '')
+              : (response.headers['content-type'] ?? ''),
+            text: Buffer.concat(chunks).toString(),
+          }),
+        )
+        response.on('error', reject)
+      },
+    )
+    req.on('error', reject)
+    req.on('socket', (socket) => {
+      const send = () => {
+        const localAddress = socket.localAddress
+        if (!localAddress) {
+          req.destroy(new Error('Register connection has no local address'))
+          return
+        }
+        req.end(
+          JSON.stringify({
+            computerId: config.computerId,
+            daemonUrl: daemonUrlForSource(localAddress, listenPort),
+          }),
+        )
+      }
+      if (socket.connecting) socket.once('connect', send)
+      else send()
+    })
+  })
+}
+
 export async function registerComputer(
   config: ComputerConfig,
   listenPort: number,
   signal?: AbortSignal,
   timeoutMs = 10_000,
 ): Promise<RegisterResult> {
-  let response: Response
+  let response: RegisterResponse
   const timeout = AbortSignal.timeout(timeoutMs)
   const combinedSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
   try {
-    response = await fetch(`${config.serverUrl}/api/daemon/computer/register`, {
-      method: 'POST',
-      redirect: 'manual',
-      signal: combinedSignal,
-      headers: { 'content-type': 'application/json', 'x-request-id': crypto.randomUUID() },
-      body: JSON.stringify({
-        computerId: config.computerId,
-        listenPort,
-      }),
-    })
-  } catch (error) {
-    return { kind: 'transient', message: error instanceof Error ? error.message : String(error) }
-  }
-  const contentType = response.headers.get('content-type') ?? ''
-  let text: string
-  try {
-    text = await response.text()
+    response = await sendRegisterRequest(config, listenPort, combinedSignal)
   } catch (error) {
     return { kind: 'transient', message: error instanceof Error ? error.message : String(error) }
   }
   let json: unknown
   try {
-    json = JSON.parse(text)
+    json = JSON.parse(response.text)
   } catch {
     json = undefined
   }
-  if (response.ok) {
-    if (!JSON_CONTENT_TYPE.test(contentType))
+  if (response.status >= 200 && response.status < 300) {
+    if (!JSON_CONTENT_TYPE.test(response.contentType))
       return {
         kind: 'transient',
         status: response.status,
@@ -64,7 +121,7 @@ export async function registerComputer(
       message: 'Malformed or mismatched register success response',
     }
   }
-  const parsed = JSON_CONTENT_TYPE.test(contentType)
+  const parsed = JSON_CONTENT_TYPE.test(response.contentType)
     ? errorSchema.safeParse(json)
     : { success: false as const }
   if (parsed.success && parsed.data.code === 'ComputerDeleted')

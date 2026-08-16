@@ -25,7 +25,8 @@ All duration values are integer milliseconds. Invalid, negative, or (where requi
 
 | Variable | Default | Meaning |
 |---|---:|---|
-| `BEECODEAI_SERVER_PUBLIC_URL` | derived listener URL | URL embedded in Computer install and execution context |
+| `BEECODEAI_SERVER_PUBLIC_URL` | derived listener URL | external URL used by App and execution context |
+| `BEECODEAI_SERVER_INTERNAL_URL` | public URL | Tailscale/MagicDNS URL embedded in Computer install commands for Daemon access |
 | `BEECODEAI_SERVER_HOST` / `BEECODEAI_SERVER_PORT` | `0.0.0.0` / `9630` | HTTP listener |
 | `BEECODEAI_SERVER_DB_PATH` | environment-specific local path | canonical SQLite database |
 | `BEECODEAI_SERVER_ATTACHMENT_DIR` | beside DB | center attachment bytes |

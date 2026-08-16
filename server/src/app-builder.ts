@@ -101,12 +101,7 @@ export function buildApp({ deps, router, buildId }: AppDeps): Hono {
     logHttp(requestId, 'in', ctx.req.path, params)
     try {
       let result = await router.dispatch(
-        makeHandlerCtx(
-          deps,
-          requestId,
-          ctx.req.header('x-beecodeai-session-context'),
-          ctx.req.header('x-beecodeai-peer-ip'),
-        ),
+        makeHandlerCtx(deps, requestId, ctx.req.header('x-beecodeai-session-context')),
         method,
         params,
       )

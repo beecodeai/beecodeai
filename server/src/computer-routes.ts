@@ -15,8 +15,8 @@ import { mapSqliteError } from './sqlite-errors.js'
 function shellQuote(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`
 }
-function installCommand(publicUrl: string, computerId: number): string {
-  return `sudo bash daemon/install.sh --server-url ${shellQuote(publicUrl)} --computer-id ${shellQuote(String(computerId))}`
+function installCommand(internalUrl: string, computerId: number): string {
+  return `sudo bash daemon/install.sh --server-url ${shellQuote(internalUrl)} --computer-id ${shellQuote(String(computerId))}`
 }
 const computerCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ name: NameSchema }), raw)
@@ -35,7 +35,7 @@ const computerCreate: RpcHandler = async (ctx, raw) => {
   }
   return {
     computerId,
-    installCommand: installCommand(ctx.deps.publicUrl, computerId),
+    installCommand: installCommand(ctx.deps.internalUrl, computerId),
   }
 }
 const computerList: RpcHandler = async (ctx, raw) => {
@@ -71,14 +71,14 @@ const computerRename: RpcHandler = async (ctx, raw) => {
 const computerInstall: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
   assertComputer(db(ctx), p.id)
-  return { computerId: p.id, installCommand: installCommand(ctx.deps.publicUrl, p.id) }
+  return { computerId: p.id, installCommand: installCommand(ctx.deps.internalUrl, p.id) }
 }
 
 const computerRegister: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({
       computerId: IdSchema,
-      listenPort: z.number().int().min(1).max(65535),
+      daemonUrl: z.string(),
     }),
     raw,
   )
@@ -87,10 +87,23 @@ const computerRegister: RpcHandler = async (ctx, raw) => {
     throw new RpcError('ComputerNotFound', 'Computer not found', { computerId: p.computerId })
   if (computer.deletedAt !== null)
     throw new RpcError('ComputerDeleted', 'Computer is deleted', { computerId: p.computerId })
-  const peer = (ctx.peerIp ?? '').replace(/^::ffff:/, '')
-  const endpoint = peer.includes(':')
-    ? `http://[${peer}]:${p.listenPort}`
-    : `http://${peer}:${p.listenPort}`
+  let endpoint: string
+  try {
+    const url = new URL(p.daemonUrl)
+    if (
+      !['http:', 'https:'].includes(url.protocol) ||
+      url.username ||
+      url.password ||
+      url.pathname !== '/' ||
+      url.search ||
+      url.hash ||
+      !url.hostname
+    )
+      throw new Error('invalid origin')
+    endpoint = url.origin
+  } catch {
+    throw new RpcError('InvalidDaemonUrl', 'Daemon URL must be an HTTP(S) origin')
+  }
   try {
     const health = await ctx.deps.daemonClient.health(endpoint, p.computerId, ctx.requestId)
     if (health.computerId !== p.computerId)

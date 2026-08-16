@@ -50,6 +50,7 @@ beforeEach(async () => {
   })
   const deps = createServerDependencies(db, {
     publicUrl: 'https://center.example.test',
+    internalUrl: 'http://server.tailnet.test:9630',
     attachmentDir: join(root, 'attachments'),
   })
   const app = buildApp({ deps, router })
@@ -95,7 +96,7 @@ describe('central business HTTP API', () => {
     })
     expect(response.status).toBe(200)
     expect(body.computerId).toEqual(expect.any(Number))
-    const expected = `sudo bash daemon/install.sh --server-url 'https://center.example.test' --computer-id '${body.computerId}'`
+    const expected = `sudo bash daemon/install.sh --server-url 'http://server.tailnet.test:9630' --computer-id '${body.computerId}'`
     expect(body.installCommand).toBe(expected)
     expect((await rpc('computer/installCommand', { id: body.computerId })).body).toEqual({
       computerId: body.computerId,
