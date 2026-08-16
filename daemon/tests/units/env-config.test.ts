@@ -12,7 +12,6 @@ import {
   DEPLOY_ENV,
   DEPLOY_PORT,
   getIdleTimeoutMs,
-  isTaskBtrfsSubvolumesEnabled,
   isWorkdirCacheEnabled,
 } from '../../src/env-config'
 
@@ -32,7 +31,6 @@ function withEnv(name: string, value: string | undefined, fn: () => void): void 
 
 afterEach(() => {
   delete process.env.BEECODEAI_IDLE_TIMEOUT_MS
-  delete process.env.BEECODEAI_TASK_BTRFS_SUBVOLUMES_ENABLED
   delete process.env.BEECODEAI_WORKDIR_CACHE_ENABLED
 })
 
@@ -97,26 +95,6 @@ describe('getIdleTimeoutMs', () => {
   it('falls back to default when env is non-numeric', () => {
     withEnv('BEECODEAI_IDLE_TIMEOUT_MS', 'soon', () => {
       expect(getIdleTimeoutMs()).toBe(DEFAULT_IDLE_TIMEOUT_MS)
-    })
-  })
-})
-
-describe('isTaskBtrfsSubvolumesEnabled', () => {
-  it('defaults to enabled and accepts explicit false-like values as disabled', () => {
-    withEnv('BEECODEAI_TASK_BTRFS_SUBVOLUMES_ENABLED', undefined, () => {
-      expect(isTaskBtrfsSubvolumesEnabled()).toBe(true)
-    })
-    withEnv('BEECODEAI_TASK_BTRFS_SUBVOLUMES_ENABLED', '1', () => {
-      expect(isTaskBtrfsSubvolumesEnabled()).toBe(true)
-    })
-    withEnv('BEECODEAI_TASK_BTRFS_SUBVOLUMES_ENABLED', 'true', () => {
-      expect(isTaskBtrfsSubvolumesEnabled()).toBe(true)
-    })
-    withEnv('BEECODEAI_TASK_BTRFS_SUBVOLUMES_ENABLED', 'yes', () => {
-      expect(isTaskBtrfsSubvolumesEnabled()).toBe(false)
-    })
-    withEnv('BEECODEAI_TASK_BTRFS_SUBVOLUMES_ENABLED', 'false', () => {
-      expect(isTaskBtrfsSubvolumesEnabled()).toBe(false)
     })
   })
 })

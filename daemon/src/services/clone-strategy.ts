@@ -5,37 +5,14 @@
  * 使用临时目录 + fs.rename 原子替换，避免降级时 workdir 污染。
  */
 
-import { writeFileSync } from 'node:fs'
 import { mkdir, rename, rm } from 'node:fs/promises'
-import { join } from 'node:path'
-import { CACHE_DIR, execFileAsync, validateGitUrl, WORKDIR_CLONE_TIMEOUT_MS } from './exec-utils'
+import { detectCoWSupport } from './cow-support'
+import { execFileAsync, validateGitUrl, WORKDIR_CLONE_TIMEOUT_MS } from './exec-utils'
 import { ensureRepoCached, withRepoLock } from './git-cache'
 import { runGitCommand } from './git-command'
 import { hydrateWorkdirCache, prepareWorkdirCache } from './workdir-cache'
 
-let cowSupported: boolean | null = null
-
-export async function detectCoWSupport(): Promise<boolean> {
-  if (cowSupported !== null) return cowSupported
-
-  await mkdir(CACHE_DIR, { recursive: true })
-
-  const testFile = join(CACHE_DIR, '.cow-test')
-  const copyFile = `${testFile}.copy`
-  try {
-    writeFileSync(testFile, '')
-    await execFileAsync('cp', ['--reflink=always', testFile, copyFile])
-    cowSupported = true
-  } catch {
-    cowSupported = false
-  } finally {
-    // 清理测试文件（忽略错误）
-    await rm(testFile, { force: true }).catch(() => undefined)
-    await rm(copyFile, { force: true }).catch(() => undefined)
-  }
-
-  return cowSupported
-}
+export { detectCoWSupport } from './cow-support'
 
 function isErrnoException(e: unknown): e is NodeJS.ErrnoException {
   return e instanceof Error && 'code' in e

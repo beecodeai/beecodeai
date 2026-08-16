@@ -5,19 +5,24 @@
  * BEECODEAI_DIR=/path/on/btrfs npm run verify:task-cleanup-btrfs
  */
 
+import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { cleanupTaskStorage } from '../src/services/task-cleanup'
 import { taskRoot, tasksRoot } from '../src/services/task-paths'
 import { ensureTaskSubvolume, inspectTaskStorage } from '../src/services/task-subvolume'
+import { copyTree } from '../src/services/workdir-cache'
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message)
 }
 
-function testTaskId(scenario: string): string {
-  return `verify-task-cleanup-${scenario}-${process.pid}-${Date.now()}`
+let taskSequence = 0
+
+function testTaskId(): number {
+  taskSequence += 1
+  return Date.now() + taskSequence
 }
 
 async function writeTaskData(root: string): Promise<void> {
@@ -35,7 +40,7 @@ async function writeTaskData(root: string): Promise<void> {
 }
 
 async function verifySubvolume(): Promise<void> {
-  const taskId = testTaskId('subvolume')
+  const taskId = testTaskId()
   const storage = await ensureTaskSubvolume(taskId)
   assert(storage.kind === 'subvolume', `expected Btrfs subvolume, got ${storage.kind}`)
 
@@ -52,20 +57,23 @@ async function verifySubvolume(): Promise<void> {
   )
 }
 
-async function verifyLegacyDirectory(): Promise<void> {
-  const taskId = testTaskId('legacy')
+async function verifyDirectoryOnBtrfs(): Promise<void> {
+  const taskId = testTaskId()
   const root = taskRoot(taskId)
   await writeTaskData(root)
   assert(
-    (await inspectTaskStorage(taskId)).kind === 'legacy',
-    'directory was not identified as legacy',
+    (await inspectTaskStorage(taskId)).kind === 'directory',
+    'directory was not identified as directory',
   )
-  assert((await cleanupTaskStorage(taskId)).status === 'cleaned', 'legacy cleanup was not cleaned')
-  assert(!existsSync(root), 'legacy Task root remains after cleanup')
+  assert(
+    (await cleanupTaskStorage(taskId)).status === 'cleaned',
+    'directory cleanup was not cleaned',
+  )
+  assert(!existsSync(root), 'directory Task root remains after cleanup')
 }
 
 async function verifySymlink(): Promise<void> {
-  const taskId = testTaskId('symlink')
+  const taskId = testTaskId()
   const root = taskRoot(taskId)
   const external = join(tasksRoot(), `${taskId}-external`)
   await mkdir(external, { recursive: true })
@@ -83,14 +91,40 @@ async function verifySymlink(): Promise<void> {
   }
 }
 
+async function verifyWorkdirCacheReflink(): Promise<void> {
+  const taskId = testTaskId()
+  const storage = await ensureTaskSubvolume(taskId)
+  assert(storage.kind === 'subvolume', `expected Btrfs subvolume, got ${storage.kind}`)
+  const root = taskRoot(taskId)
+  const source = join(tasksRoot(), `.verify-cache-source-${taskId}`)
+  const destination = join(root, 'workdirs', 'agent-a', 'cache-output')
+  await mkdir(source, { recursive: true })
+  await writeFile(join(source, 'payload.bin'), Buffer.alloc(8 * 1024 * 1024, 0x5a))
+  try {
+    await copyTree(source, destination)
+    const output = execFileSync(
+      '/usr/bin/btrfs',
+      ['filesystem', 'du', '-s', '--raw', destination],
+      {
+        encoding: 'utf8',
+      },
+    )
+    const line = output.trim().split('\n').at(-1)
+    const exclusiveBytes = Number(line?.trim().split(/\s+/)[1])
+    assert(exclusiveBytes === 0, `expected reflink exclusive bytes 0, got ${exclusiveBytes}`)
+    assert((await cleanupTaskStorage(taskId)).status === 'cleaned', 'cache Task cleanup failed')
+    assert(!existsSync(root), 'cache Task root remains after cleanup')
+  } finally {
+    await rm(source, { recursive: true, force: true })
+    if (existsSync(root)) await cleanupTaskStorage(taskId)
+  }
+}
+
 async function main(): Promise<void> {
   assert(process.env.BEECODEAI_DIR, 'BEECODEAI_DIR must name an isolated Btrfs-backed directory')
-  assert(
-    process.env.BEECODEAI_TASK_BTRFS_SUBVOLUMES_ENABLED === '1',
-    'BEECODEAI_TASK_BTRFS_SUBVOLUMES_ENABLED must be 1',
-  )
   await verifySubvolume()
-  await verifyLegacyDirectory()
+  await verifyWorkdirCacheReflink()
+  await verifyDirectoryOnBtrfs()
   await verifySymlink()
   console.log('Task cleanup Btrfs verification passed')
 }

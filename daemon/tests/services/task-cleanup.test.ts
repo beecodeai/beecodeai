@@ -10,7 +10,7 @@ describe('Task cleanup storage', () => {
     const rm = vi.fn().mockResolvedValue(undefined)
     const service = createTaskCleanupService({
       taskRoot: () => '/data/tasks/task_1',
-      inspect: vi.fn().mockResolvedValue({ kind: 'disabled' }),
+      inspect: vi.fn().mockResolvedValue({ kind: 'directory' }),
       lstat: vi.fn().mockResolvedValue({}),
       rm,
     })
@@ -24,7 +24,7 @@ describe('Task cleanup storage', () => {
     const rm = vi.fn()
     const service = createTaskCleanupService({
       taskRoot: () => '/data/tasks/task_1',
-      inspect: vi.fn().mockResolvedValue({ kind: 'disabled' }),
+      inspect: vi.fn().mockResolvedValue({ kind: 'directory' }),
       lstat: vi.fn().mockRejectedValue(missingError()),
       rm,
     })
@@ -60,7 +60,7 @@ describe('Task cleanup storage', () => {
     const deleteTaskStorage = vi.fn()
     const service = createTaskCleanupService({
       taskRoot: () => '/data/tasks/task_1',
-      inspect: vi.fn().mockResolvedValue({ kind: 'legacy' }),
+      inspect: vi.fn().mockResolvedValue({ kind: 'directory' }),
       deleteTaskStorage,
       lstat: vi.fn(),
       rm,
@@ -94,7 +94,7 @@ describe('Task cleanup storage', () => {
     const directoryFailure = new Error('directory delete failed')
     const directoryService = createTaskCleanupService({
       taskRoot: () => '/data/tasks/task_1',
-      inspect: vi.fn().mockResolvedValue({ kind: 'disabled' }),
+      inspect: vi.fn().mockResolvedValue({ kind: 'directory' }),
       lstat: vi.fn().mockResolvedValue({}),
       rm: vi.fn().mockRejectedValue(directoryFailure),
     })

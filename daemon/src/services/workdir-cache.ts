@@ -1,7 +1,9 @@
 import { existsSync, statSync } from 'node:fs'
-import { cp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, normalize, relative } from 'node:path'
 import { isDevEnv, isWorkdirCacheEnabled } from '../env-config'
+import { type DiskCapacity, getDiskCapacityService } from '../resources/disk-capacity'
+import { detectCoWSupport } from './cow-support'
 import { CACHE_DIR, execFileAsync } from './exec-utils'
 import { runLoginShellCommand } from './login-shell'
 import {
@@ -46,14 +48,69 @@ function safeJoin(base: string, relPath: string): string {
   return resolved
 }
 
-async function copyTree(src: string, dst: string): Promise<void> {
+type CopyExecute = (file: string, args: string[]) => Promise<unknown>
+
+export type WorkdirCacheCopyOptions = {
+  assertCapacity?: (paths: string[]) => Promise<void>
+}
+
+export class WorkdirCacheCapacityError extends Error {
+  constructor(
+    readonly requiredBytes: number,
+    readonly capacity: DiskCapacity,
+  ) {
+    super(`Workdir Cache requires ${requiredBytes} bytes without crossing the disk block threshold`)
+    this.name = 'WorkdirCacheCapacityError'
+  }
+}
+
+export function assertWorkdirCacheCopyCapacity(
+  capacity: DiskCapacity,
+  requiredBytes: number,
+): void {
+  const reserveBytes = capacity.totalBytes * ((100 - capacity.blockPercent) / 100)
+  if (capacity.availableBytes - requiredBytes < reserveBytes) {
+    throw new WorkdirCacheCapacityError(requiredBytes, capacity)
+  }
+}
+
+export async function copyTree(
+  src: string,
+  dst: string,
+  execute: CopyExecute = execFileAsync,
+): Promise<void> {
   await rm(dst, { recursive: true, force: true })
   await mkdir(dirname(dst), { recursive: true })
-  try {
-    await execFileAsync('cp', ['--reflink=always', '-a', src, dst])
-  } catch {
-    await cp(src, dst, { recursive: true, force: true, verbatimSymlinks: true })
-  }
+  await execute('cp', ['--reflink=auto', '-a', '--', src, dst])
+}
+
+async function allocatedBytes(paths: string[]): Promise<number> {
+  if (paths.length === 0) return 0
+  const { stdout } = await execFileAsync('du', ['-s', '-B1', '--', ...paths])
+  return stdout
+    .trim()
+    .split('\n')
+    .filter(Boolean)
+    .reduce((total, line) => {
+      const value = Number(line.split('\t', 1)[0])
+      if (!Number.isSafeInteger(value) || value < 0) {
+        throw new Error(`invalid allocated size from du: ${line}`)
+      }
+      return total + value
+    }, 0)
+}
+
+async function assertDefaultCopyCapacity(paths: string[]): Promise<void> {
+  if (await detectCoWSupport()) return
+  const requiredBytes = await allocatedBytes(paths)
+  assertWorkdirCacheCopyCapacity(await getDiskCapacityService().read(), requiredBytes)
+}
+
+async function assertCopyCapacity(
+  paths: string[],
+  options?: WorkdirCacheCopyOptions,
+): Promise<void> {
+  await (options?.assertCapacity ?? assertDefaultCopyCapacity)(paths)
 }
 
 async function readManifest(entryRoot: string): Promise<WorkdirCacheManifest | null> {
@@ -116,15 +173,19 @@ async function buildEntry(
       timeoutMs: WORKDIR_CACHE_TIMEOUT_MS,
       label: 'beecodeai-workdir-cache',
     })
-    await mkdir(join(stagedEntry, 'outputs'), { recursive: true })
-    for (const output of entry.outputs) {
-      const src = resolveEntryPath(buildWorkdir, entry, output)
-      if (!existsSync(src) || !statSync(src).isDirectory()) {
+    const outputPaths = entry.outputs.map((output) => {
+      const path = resolveEntryPath(buildWorkdir, entry, output)
+      if (!existsSync(path) || !statSync(path).isDirectory()) {
         throw new Error(
           `workdir-cache output must be an existing directory: ${entry.cwd}/${output}`,
         )
       }
-      await copyTree(src, join(stagedEntry, 'outputs', output))
+      return path
+    })
+    await assertCopyCapacity(outputPaths)
+    await mkdir(join(stagedEntry, 'outputs'), { recursive: true })
+    for (const [index, output] of entry.outputs.entries()) {
+      await copyTree(outputPaths[index], join(stagedEntry, 'outputs', output))
     }
     await writeFile(join(stagedEntry, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`)
     await publishEntry(workdirCachePath, entry.id, stagedEntry)
@@ -186,14 +247,19 @@ async function ensureConfigEntries(
 export async function hydrateWorkdirCache(
   workdir: string,
   prepared: PreparedWorkdirCache | null,
+  options?: WorkdirCacheCopyOptions,
 ): Promise<void> {
   if (!prepared) return
-  for (const entry of prepared.entries) {
+  const copies = prepared.entries.flatMap((entry) => {
     const entryRoot = join(prepared.repoCacheRoot, 'workdir-cache', entry.id)
-    for (const output of entry.outputs) {
-      const src = join(entryRoot, 'outputs', output)
-      const dst = safeJoin(join(workdir, entry.cwd), output)
-      await copyTree(src, dst)
-    }
-  }
+    return entry.outputs.map((output) => ({
+      src: join(entryRoot, 'outputs', output),
+      dst: safeJoin(join(workdir, entry.cwd), output),
+    }))
+  })
+  await assertCopyCapacity(
+    copies.map(({ src }) => src),
+    options,
+  )
+  for (const { src, dst } of copies) await copyTree(src, dst)
 }

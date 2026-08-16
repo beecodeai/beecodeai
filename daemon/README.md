@@ -100,3 +100,16 @@ npm run db:check
 `db:check` 在隔离临时目录重新生成 migration 并与当前 `drizzle/` 逐文件比较，不依赖 Git merge-base。
 
 Runtime/Worker、cgroup、resume 和 Message Store 的专项 verifier 见 `package.json` 的 `verify:*` scripts。资源隔离说明见 [docs/resource-guard.md](docs/resource-guard.md)，Message Store 说明见 [docs/message-store.md](docs/message-store.md)。
+
+## Task 存储与 Workdir Cache
+
+Daemon 不需要配置存储后端。它会检查 `BEECODEAI_DIR/tasks` 所在文件系统：Linux Btrfs 自动为每个 Task 创建子卷，其他文件系统（包括 ext4）使用普通目录。ext4 安装不需要 `btrfs-progs` 或 Btrfs sudo 权限；Btrfs 安装仍需 `/usr/bin/btrfs` 及现有的免交互 sudo 授权。
+
+Workdir Cache 始终保存为目录，Linux 统一使用 `cp --reflink=auto -a` hydrate。Btrfs 等支持 reflink 的文件系统共享数据 extent；ext4 会执行普通复制，因此每个 workdir 的 cache outputs 会线性占用磁盘空间。无 CoW 时 Daemon 会在复制前按 outputs 的实际分配量检查磁盘阈值，容量不足则保留 source-only workdir，不发布半成品。
+
+真实文件系统验证需要传入隔离数据目录：
+
+```bash
+BEECODEAI_DIR=/path/on/btrfs npm run verify:task-cleanup-btrfs
+BEECODEAI_DIR=/path/on/ext4 npm run verify:task-storage-ext4
+```
