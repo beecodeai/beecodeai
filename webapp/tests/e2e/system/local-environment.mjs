@@ -416,8 +416,8 @@ function startProduct(args, { cwd, env }) {
   return child
 }
 
-export function buildProductEnvironment(directory) {
-  return directory === 'webapp' ? { ...process.env, BEECODEAI_WEB_BASE: '/' } : { ...process.env }
+export function buildProductEnvironment(_directory) {
+  return { ...process.env }
 }
 
 export async function buildProducts() {

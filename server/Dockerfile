@@ -1,22 +1,45 @@
-FROM node:24-bookworm-slim AS build
+FROM node:24-bookworm-slim AS web-build
+ARG BEECODEAI_BUILD_ID
+WORKDIR /build/webapp
+COPY webapp/package.json webapp/package-lock.json ./
+RUN npm ci
+COPY webapp/tsconfig.json webapp/tsconfig.app.json webapp/tsconfig.node.json webapp/vite.config.ts webapp/index.html ./
+COPY webapp/public ./public
+COPY webapp/src ./src
+COPY webapp/scripts/build-production.mjs ./scripts/build-production.mjs
+RUN npm run build:production -- --output /build/web
+
+FROM node:24-bookworm-slim AS server-build
+ARG BEECODEAI_BUILD_ID
 WORKDIR /build/server
 COPY server/package.json server/package-lock.json ./
 RUN npm ci
 COPY server/tsconfig.json ./
 COPY server/src ./src
-COPY server/drizzle ./drizzle
-RUN npm run build
-RUN npm prune --omit=dev
+COPY server/scripts/build-production.mjs ./scripts/build-production.mjs
+RUN npm run build:production -- --output /build/server-dist \
+  && npm prune --omit=dev
 
 FROM node:24-bookworm-slim
-ENV NODE_ENV=production BEECODEAI_SERVER_ENV=prod BEECODEAI_SERVER_HOST=0.0.0.0 BEECODEAI_SERVER_PORT=9630
+ARG BEECODEAI_BUILD_ID
+ENV NODE_ENV=production \
+    BEECODEAI_SERVER_ENV=prod \
+    BEECODEAI_SERVER_HOST=0.0.0.0 \
+    BEECODEAI_SERVER_PORT=9630 \
+    BEECODEAI_BUILD_ID=${BEECODEAI_BUILD_ID}
+LABEL org.opencontainers.image.revision="${BEECODEAI_BUILD_ID}"
 WORKDIR /app
-COPY --from=build /build/server/package.json ./
-COPY --from=build /build/server/node_modules ./node_modules
-COPY --from=build /build/server/dist ./dist
-COPY --from=build /build/server/drizzle ./drizzle
-RUN mkdir -p /var/lib/beecodeai-server && chown -R node:node /app /var/lib/beecodeai-server
+COPY --from=server-build /build/server/package.json ./package.json
+COPY --from=server-build /build/server/node_modules ./node_modules
+COPY --from=server-build /build/server-dist ./dist
+COPY server/drizzle ./drizzle
+COPY --from=web-build /build/web ./web
+RUN test -f /app/web/index.html \
+  && mkdir -p /var/lib/beecodeai-server \
+  && chown node:node /var/lib/beecodeai-server
 USER node
 EXPOSE 9630
 VOLUME ["/var/lib/beecodeai-server"]
+HEALTHCHECK --interval=10s --timeout=4s --start-period=10s --retries=3 \
+  CMD ["node", "dist/container-healthcheck.js"]
 CMD ["node", "dist/index.js"]

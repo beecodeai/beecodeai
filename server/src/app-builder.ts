@@ -1,3 +1,4 @@
+import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { readAttachmentBinary } from './attachment-binary.js'
@@ -12,8 +13,9 @@ export interface AppDeps {
   deps: ServerDependencies
   router: Router
   buildId?: string
+  webRoot?: string
 }
-export function buildApp({ deps, router, buildId }: AppDeps): Hono {
+export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
   const app = new Hono()
   app.use(
     '/api/*',
@@ -132,8 +134,41 @@ export function buildApp({ deps, router, buildId }: AppDeps): Hono {
       return ctx.json(body as never, status as 400, { 'x-request-id': requestId })
     }
   })
-  app.notFound((ctx) =>
-    ctx.json({ code: 'MethodNotFound', message: `Method not found: ${ctx.req.path}` }, 404),
-  )
+  const methodNotFound = (path: string) => ({
+    code: 'MethodNotFound',
+    message: `Method not found: ${path}`,
+  })
+  app.all('/api/*', (ctx) => ctx.json(methodNotFound(ctx.req.path), 404))
+  if (webRoot) {
+    const withStaticCache = (response: Response, path: string) => {
+      const headers = new Headers(response.headers)
+      const immutableAsset = /^\/assets\/.+-[A-Za-z0-9_-]{8,}\.[^/]+$/.test(path)
+      headers.set(
+        'Cache-Control',
+        immutableAsset ? 'public, max-age=31536000, immutable' : 'no-cache',
+      )
+      return new Response(response.body, { status: response.status, headers })
+    }
+    const staticFiles = serveStatic({ root: webRoot })
+    app.use('*', async (ctx, next) => {
+      if (ctx.req.method !== 'GET' && ctx.req.method !== 'HEAD') return next()
+      const response = (await staticFiles(ctx, next)) ?? ctx.res
+      return response.status < 400 ? withStaticCache(response, ctx.req.path) : response
+    })
+    const spaIndex = serveStatic({ root: webRoot, path: 'index.html' })
+    app.use('*', async (ctx, next) => {
+      const path = ctx.req.path
+      const pageNavigation =
+        (ctx.req.method === 'GET' || ctx.req.method === 'HEAD') &&
+        ctx.req.header('accept')?.includes('text/html') &&
+        ctx.req.header('upgrade') === undefined &&
+        !path.startsWith('/api/') &&
+        !/\.[^/]+$/.test(path)
+      if (!pageNavigation) return next()
+      const response = (await spaIndex(ctx, next)) ?? ctx.res
+      return response.status < 400 ? withStaticCache(response, 'index.html') : response
+    })
+  }
+  app.notFound((ctx) => ctx.json(methodNotFound(ctx.req.path), 404))
   return app
 }

@@ -24,6 +24,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.112.5",
+    "@hono/node-server": "^1.19.17",
     "better-sqlite3": "^12.8.0",
     "busboy": "^1.6.0",
     "drizzle-orm": "^0.45.2",

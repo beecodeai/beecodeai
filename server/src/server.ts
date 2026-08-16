@@ -1,4 +1,6 @@
+import { statSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
+import { join } from 'node:path'
 import { buildApp } from './app-builder.js'
 import { buildId } from './build-id.js'
 import { openDatabase, type ServerDatabase } from './db/database.js'
@@ -19,6 +21,7 @@ export interface ServerConfig {
   autoFollowUpMs?: number
   cleanerIntervalMs?: number
   taskTtlMs?: number
+  webRoot?: string
 }
 export class BeeCodeAIServer {
   private database: ServerDatabase | null = null
@@ -29,6 +32,9 @@ export class BeeCodeAIServer {
   constructor(private readonly config: ServerConfig = {}) {}
   async start(): Promise<{ host: string; port: number }> {
     if (this.httpServer) throw new Error('ServerAlreadyStarted')
+    const webRoot =
+      this.config.webRoot ?? (process.env.BEECODEAI_SERVER_ENV === 'prod' ? '/app/web' : undefined)
+    if (webRoot) validateWebRoot(webRoot)
     this.database = openDatabase(this.config.databasePath)
     ensureSystemTestRepo(this.database.sqlite)
     const dependencies = createServerDependencies(this.database, {
@@ -60,6 +66,7 @@ export class BeeCodeAIServer {
       deps: dependencies,
       router: createRouter(dependencies.committedChanges),
       ...(buildId ? { buildId } : {}),
+      ...(webRoot ? { webRoot } : {}),
     })
     const httpServer = createServer(toNodeHandler(app, dependencies))
     this.httpServer = httpServer
@@ -125,4 +132,12 @@ function integerEnv(name: string, fallback: number, positive = true): number {
   if (!Number.isSafeInteger(value) || (positive ? value <= 0 : value < 0))
     throw new Error(`${name} must be ${positive ? 'a positive' : 'a non-negative'} integer`)
   return value
+}
+
+function validateWebRoot(webRoot: string): void {
+  const indexPath = join(webRoot, 'index.html')
+  try {
+    if (statSync(indexPath).isFile()) return
+  } catch {}
+  throw new Error(`Server Web index.html is missing: ${indexPath}`)
 }

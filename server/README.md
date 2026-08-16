@@ -40,12 +40,18 @@ V1 permits one active Server process. SQLite and Attachment paths require persis
 
 ## Container
 
-Build from the repository root:
+The production image includes the Server, migrations and Web static output on one listener. Build from the repository root with the A1 Build ID, then deploy through the maintained bridge-network script:
 
 ```bash
-docker build -f server/Dockerfile -t beecodeai-server .
-docker run --rm -p 9630:9630 --env-file server/.env.example \
-  -v beecodeai-server-data:/var/lib/beecodeai-server beecodeai-server
+BUILD_ID=<A1_BUILD_ID>
+docker build --build-arg BEECODEAI_BUILD_ID="$BUILD_ID" \
+  -f server/Dockerfile -t "beecodeai-server:$BUILD_ID" .
+
+BUILD_ID=<A1_BUILD_ID> TAILSCALE_IP=100.x.y.z \
+SERVER_PUBLIC_URL=http://100.x.y.z:9630 \
+SERVER_INTERNAL_URL=http://100.x.y.z:9630 \
+SERVER_ENV_FILE=/secure/beecodeai-server.env \
+./deploy/server-container.sh
 ```
 
-The image contains only Server production dependencies and compiled `dist/`; it does not copy Daemon, Webapp, tests, or credentials.
+See [`docs/server-container-deployment.md`](../docs/server-container-deployment.md) for resource limits, logging, upgrade, rollback and Tailscale verification.
