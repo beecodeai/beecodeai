@@ -9,9 +9,9 @@ import {
 } from '../../../src/acceptance/production/round'
 
 describe('production round process/readiness orchestration', () => {
-  it('seeds the isolated login shell with the acceptance host PATH', () => {
+  it('appends the acceptance host PATH without replacing the session wrapper prefix', () => {
     expect(buildAcceptanceLoginProfile("/opt/runtime's/bin:/usr/bin")).toBe(
-      "export PATH='/opt/runtime'\"'\"'s/bin:/usr/bin'\n",
+      "export PATH=\"$PATH\":'/opt/runtime'\"'\"'s/bin:/usr/bin'\n",
     )
   })
 

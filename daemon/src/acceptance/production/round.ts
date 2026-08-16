@@ -20,7 +20,7 @@ export function resolveProductionServerLaunch(root: string): { command: string; 
 }
 
 export function buildAcceptanceLoginProfile(path: string): string {
-  return `export PATH='${path.replaceAll("'", `'"'"'`)}'\n`
+  return `export PATH="$PATH":'${path.replaceAll("'", `'"'"'`)}'\n`
 }
 
 export interface Isolation {
