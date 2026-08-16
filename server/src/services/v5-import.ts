@@ -78,6 +78,17 @@ export interface DroppedCredentialRef {
   credential: string
 }
 
+/** 各实体新数字 ID 的区间摘要（导入后业务自增从 max 之上继续） */
+export interface V5IdRanges {
+  modelProviders: { min: number; max: number } | null
+  credentials: { min: number; max: number } | null
+  repos: { min: number; max: number } | null
+  deadAuthors: { min: number; max: number } | null
+  agents: { min: number; max: number } | null
+  tasks: { min: number; max: number } | null
+  sessions: { min: number; max: number } | null
+}
+
 export interface V5ImportReport {
   tables: TableCount[]
   taskEvents: { source: number; imported: number; dropped: number }
@@ -95,6 +106,8 @@ export interface V5ImportReport {
   droppedAgentChanges: number
   /** mention 文本重写计数（keptUnmapped 为死引用/保留别名原样保留数） */
   mentions: { rewritten: number; keptUnmapped: number }
+  /** 各实体新数字 ID 区间（空表为 null） */
+  idRanges: V5IdRanges
   attachments: {
     filesFound: number
     imported: number
@@ -188,6 +201,17 @@ function int(value: unknown): number {
 
 function nullableInt(value: unknown): number | null {
   return value === null || value === undefined ? null : Number(value)
+}
+
+/** 映射表值域摘要；空表返回 null。 */
+function rangeOf(map: Map<string, number>): { min: number; max: number } | null {
+  let min = Number.POSITIVE_INFINITY
+  let max = 0
+  for (const id of map.values()) {
+    if (id < min) min = id
+    if (id > max) max = id
+  }
+  return Number.isFinite(min) ? { min, max } : null
 }
 
 /** 清空 v6 业务表（FK 约束下子表先删），保留 computers 与 __server_migrations。 */
@@ -854,6 +878,15 @@ export function runV5Import(options: V5ImportOptions): V5ImportReport {
     droppedCredentialRefs: [],
     droppedAgentChanges: 0,
     mentions: { rewritten: 0, keptUnmapped: 0 },
+    idRanges: {
+      modelProviders: rangeOf(maps.providers),
+      credentials: rangeOf(maps.credentials),
+      repos: rangeOf(maps.repos),
+      deadAuthors: rangeOf(maps.deadAuthors),
+      agents: rangeOf(maps.agents),
+      tasks: rangeOf(maps.tasks),
+      sessions: rangeOf(maps.sessions),
+    },
     attachments: { filesFound: 0, imported: 0, orphans: 0, missing: 0, missingRefs: [] },
   }
 

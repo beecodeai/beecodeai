@@ -68,6 +68,10 @@ function parseCliArgs(): CliArgs {
   return args
 }
 
+function fmtRange(range: { min: number; max: number } | null): string {
+  return range ? `${range.min}..${range.max}` : '(空)'
+}
+
 function main(): void {
   const args = parseCliArgs()
   const source = new Database(args.snapshot, { readonly: true })
@@ -110,6 +114,10 @@ function main(): void {
       console.log(`  剔除 agentChanges 死条目：${report.droppedAgentChanges} 处`)
     console.log(
       `  mention 重写：rewritten=${report.mentions.rewritten} keptUnmapped=${report.mentions.keptUnmapped}（死引用/别名保留）`,
+    )
+    const ranges = report.idRanges
+    console.log(
+      `  ID 区间：repos ${fmtRange(ranges.repos)} tasks ${fmtRange(ranges.tasks)} agents ${fmtRange(ranges.agents)} 墓碑 ${fmtRange(ranges.deadAuthors)} sessions ${fmtRange(ranges.sessions)} providers ${fmtRange(ranges.modelProviders)} credentials ${fmtRange(ranges.credentials)}`,
     )
     console.log(
       `  taskEvents: source=${report.taskEvents.source} imported=${report.taskEvents.imported} dropped=${report.taskEvents.dropped} (stage_changed)`,

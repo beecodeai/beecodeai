@@ -586,6 +586,15 @@ describe('runV5Import', () => {
       droppedCredentialRefs: [{ task: 'a-repo_1', credential: 'example-prod-providers' }],
       droppedAgentChanges: 1,
       mentions: { rewritten: 3, keptUnmapped: 2 },
+      idRanges: {
+        modelProviders: { min: 1, max: 2 },
+        credentials: { min: 1, max: 2 },
+        repos: { min: 1, max: 4 },
+        deadAuthors: { min: 1, max: 1 },
+        agents: { min: 2, max: 3 },
+        tasks: { min: 1001, max: 3001 },
+        sessions: { min: 1, max: 2 },
+      },
       attachments: { filesFound: 2, imported: 1, orphans: 1, missing: 0 },
     })
   })
@@ -697,9 +706,8 @@ describe('runV5Import', () => {
     expect(target.prepare('SELECT * FROM sessions ORDER BY id').all()).toEqual(before.sessions)
 
     // 导入使用显式大 id；导入后业务自增必须从 max 之上继续，不与导入行冲突
-    const maxImportedId = (
-      target.prepare('SELECT MAX(id) AS m FROM tasks').get() as { m: number }
-    ).m
+    const maxImportedId = (target.prepare('SELECT MAX(id) AS m FROM tasks').get() as { m: number })
+      .m
     target
       .prepare(
         "INSERT INTO tasks(repoId,title,description,status,agentIds,pausedAgentIds,relatedIds,createdAt,updatedAt,isRecurring,recurringAgentIds,workflowStage,privilegedMode,credentialIds,referencedRepoIds,autoFollowUpEnabled) VALUES (2,'new after import','','open','[]','[]','[]',1,1,0,'[]','discussing',0,'[]','[]',0)",
