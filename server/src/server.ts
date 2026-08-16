@@ -13,6 +13,7 @@ export interface ServerConfig {
   port?: number
   databasePath?: string
   attachmentDir?: string
+  internalUrl?: string
   daemonTimeoutMs?: number
   schedulerIntervalMs?: number
   autoFollowUpMs?: number
@@ -34,6 +35,10 @@ export class BeeCodeAIServer {
       publicUrl:
         process.env.BEECODEAI_SERVER_PUBLIC_URL ??
         `http://${this.config.host ?? process.env.BEECODEAI_SERVER_HOST ?? '127.0.0.1'}:${this.config.port ?? integerEnv('BEECODEAI_SERVER_PORT', 9630, false)}`,
+      ...(() => {
+        const internalUrl = this.config.internalUrl ?? process.env.BEECODEAI_SERVER_INTERNAL_URL
+        return internalUrl ? { internalUrl } : {}
+      })(),
       ...(() => {
         const attachmentDir =
           this.config.attachmentDir ?? process.env.BEECODEAI_SERVER_ATTACHMENT_DIR

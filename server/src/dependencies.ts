@@ -12,6 +12,7 @@ import { StatusProjector } from './status-projector.js'
 import { TaskEventPublisher } from './task-event-publisher.js'
 export interface ServerDependencyOptions {
   publicUrl?: string
+  internalUrl?: string
   attachmentDir?: string
   daemonTimeoutMs?: number
   retryBaseMs?: number
@@ -24,6 +25,7 @@ export interface ServerDependencyOptions {
 export interface ServerDependencies {
   readonly db: ServerDatabase
   readonly publicUrl: string
+  readonly internalUrl: string
   readonly attachmentDir: string
   readonly daemonClient: DaemonClient
   readonly coordinator: SessionCoordinator
@@ -44,6 +46,13 @@ export function createServerDependencies(
   )
   if (!publicUrl || !/^https?:\/\//.test(publicUrl))
     throw new Error('BEECODEAI_SERVER_PUBLIC_URL must be an HTTP(S) URL')
+  const internalUrl = (
+    options.internalUrl ??
+    process.env.BEECODEAI_SERVER_INTERNAL_URL ??
+    publicUrl
+  ).replace(/\/+$/, '')
+  if (!internalUrl || !/^https?:\/\//.test(internalUrl))
+    throw new Error('BEECODEAI_SERVER_INTERNAL_URL must be an HTTP(S) URL')
   const attachmentDir = options.attachmentDir ?? join(dirname(db.sqlite.name), 'attachments')
   mkdirSync(attachmentDir, { recursive: true })
   const daemonClient = new DaemonClient(
@@ -106,6 +115,7 @@ export function createServerDependencies(
   return {
     db,
     publicUrl,
+    internalUrl,
     attachmentDir,
     daemonClient,
     coordinator,

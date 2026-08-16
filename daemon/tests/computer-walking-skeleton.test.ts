@@ -30,7 +30,10 @@ describe('Computer register walking skeleton', () => {
       req.on('end', async () => {
         registers++
         const register = JSON.parse(body)
-        expect(register).toEqual({ computerId: 859458, listenPort: daemonPort })
+        expect(register).toEqual({
+          computerId: 859458,
+          daemonUrl: `http://127.0.0.1:${daemonPort}`,
+        })
         const health = await fetch(`http://127.0.0.1:${daemonPort}/api/daemon/computer/health`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },

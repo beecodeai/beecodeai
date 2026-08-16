@@ -96,7 +96,7 @@ try {
   await waitFor(() => registerBody !== undefined, 'fresh Computer registration')
   assert(
     JSON.stringify(registerBody) ===
-      JSON.stringify({ computerId: 'fresh-computer', listenPort: daemonPort }),
+      JSON.stringify({ computerId: 'fresh-computer', daemonUrl: `http://127.0.0.1:${daemonPort}` }),
     `unexpected register body: ${JSON.stringify(registerBody)}`,
   )
 

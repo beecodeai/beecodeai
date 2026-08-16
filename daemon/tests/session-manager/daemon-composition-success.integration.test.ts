@@ -431,7 +431,7 @@ describe('successful production Daemon Session composition', () => {
         {
           method: 'POST',
           path: '/api/daemon/computer/register',
-          body: { computerId: 859458, listenPort: daemonPort },
+          body: { computerId: 859458, daemonUrl: `http://127.0.0.1:${daemonPort}` },
         },
       ])
       expect(

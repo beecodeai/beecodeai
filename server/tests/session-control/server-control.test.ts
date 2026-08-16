@@ -43,7 +43,7 @@ async function rpc(method: string, params: unknown = {}, headers: Record<string,
   })
   return { response, body: (await response.json()) as Record<string, unknown> }
 }
-async function daemon(computerId: string, seen: string[]) {
+async function daemon(computerId: number, seen: string[]) {
   const s = createServer(async (req, res) => {
     seen.push(req.url ?? '')
     const chunks = []
@@ -73,7 +73,7 @@ describe('server session control', () => {
     const port = await daemon(c, seen)
     const registered = await rpc('daemon/computer/register', {
       computerId: c,
-      listenPort: port,
+      daemonUrl: `http://127.0.0.1:${port}`,
       futureExtension: true,
     })
     expect(registered.response.status).toBe(200)
@@ -89,7 +89,7 @@ describe('server session control', () => {
     const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const seen: string[] = []
     const port = await daemon(c, seen)
-    await rpc('daemon/computer/register', { computerId: c, listenPort: port })
+    await rpc('daemon/computer/register', { computerId: c, daemonUrl: `http://127.0.0.1:${port}` })
     await rpc('agent/create', { name: 'Fixture agent a1', computerId: c, runtimeType: 'claude' })
     await rpc('repo/create', {
       name: 'Fixture repo r1',
@@ -109,10 +109,16 @@ describe('server session control', () => {
     const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const goodSeen: string[] = []
     const goodPort = await daemon(c, goodSeen)
-    await rpc('daemon/computer/register', { computerId: c, listenPort: goodPort })
+    await rpc('daemon/computer/register', {
+      computerId: c,
+      daemonUrl: `http://127.0.0.1:${goodPort}`,
+    })
     const wrongSeen: string[] = []
     const wrongPort = await daemon('other', wrongSeen)
-    const failed = await rpc('daemon/computer/register', { computerId: c, listenPort: wrongPort })
+    const failed = await rpc('daemon/computer/register', {
+      computerId: c,
+      daemonUrl: `http://127.0.0.1:${wrongPort}`,
+    })
     expect(failed.response.status).toBe(503)
     expect(failed.body.code).toBe('EndpointUnreachable')
     expect((await rpc('computer/get', { id: c })).body.daemonEndpoint).toBe(
@@ -136,7 +142,10 @@ describe('server session control', () => {
     await new Promise<void>((r) => failing.listen(0, '127.0.0.1', r))
     const address = failing.address()
     if (!address || typeof address === 'string') throw 0
-    await rpc('daemon/computer/register', { computerId: c, listenPort: address.port })
+    await rpc('daemon/computer/register', {
+      computerId: c,
+      daemonUrl: `http://127.0.0.1:${address.port}`,
+    })
     await rpc('agent/create', { name: 'Fixture agent a1', computerId: c, runtimeType: 'claude' })
     await rpc('repo/create', {
       name: 'Fixture repo r1',
@@ -160,7 +169,7 @@ describe('server session control', () => {
     const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const seen: string[] = []
     const port = await daemon(c, seen)
-    await rpc('daemon/computer/register', { computerId: c, listenPort: port })
+    await rpc('daemon/computer/register', { computerId: c, daemonUrl: `http://127.0.0.1:${port}` })
     await rpc('agent/create', { name: 'Fixture agent a1', computerId: c, runtimeType: 'claude' })
     await rpc('repo/create', {
       name: 'Fixture repo r1',
@@ -190,7 +199,7 @@ describe('server session control', () => {
     const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const seen: string[] = []
     const port = await daemon(c, seen)
-    await rpc('daemon/computer/register', { computerId: c, listenPort: port })
+    await rpc('daemon/computer/register', { computerId: c, daemonUrl: `http://127.0.0.1:${port}` })
     await rpc('agent/create', { name: 'Fixture agent a1', computerId: c, runtimeType: 'claude' })
     await rpc('repo/create', {
       name: 'Fixture repo r1',
@@ -207,13 +216,13 @@ describe('server session control', () => {
     expect((await rpc('task/get', { id: t.id })).body.agentIds).toEqual([1])
     expect(seen).toContain('/api/daemon/session/stop')
   })
-  it('ignores an unknown register extension and always routes through the socket peer', async () => {
+  it('accepts an unknown register extension and routes through the declared daemon URL', async () => {
     const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const seen: string[] = []
     const port = await daemon(c, seen)
     const registered = await rpc('daemon/computer/register', {
       computerId: c,
-      listenPort: port,
+      daemonUrl: `http://127.0.0.1:${port}`,
       futureExtension: { value: true },
     })
     expect(registered.response.status).toBe(200)
@@ -223,24 +232,37 @@ describe('server session control', () => {
     )
   })
 
-  it('uses the socket peer instead of a forged peer header', async () => {
+  it('rejects daemon URLs that are not plain HTTP origins', async () => {
     const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
-    const seen: string[] = []
-    const port = await daemon(c, seen)
+    for (const daemonUrl of [
+      'ftp://127.0.0.1:9690',
+      'http://user:pass@127.0.0.1:9690',
+      'http://127.0.0.1:9690/path',
+      'http://127.0.0.1:9690?query=1',
+      'http://127.0.0.1:9690#fragment',
+    ]) {
+      const result = await rpc('daemon/computer/register', { computerId: c, daemonUrl })
+      expect(result.response.status, daemonUrl).toBe(400)
+      expect(result.body.code, daemonUrl).toBe('InvalidDaemonUrl')
+    }
+  })
+
+  it('rejects the old listenPort-only contract even with a forged peer header', async () => {
+    const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const registered = await rpc(
       'daemon/computer/register',
-      { computerId: c, listenPort: port },
-      { 'x-beecodeai-peer-ip': '203.0.113.9' },
+      { computerId: c, listenPort: 9690 },
+      { 'x-beecodeai-peer-ip': '127.0.0.1' },
     )
-    expect(registered.response.status).toBe(200)
-    expect(registered.body).toEqual({ ok: true, computerId: c })
+    expect(registered.response.status).toBe(400)
+    expect(registered.body.code).toBe('InvalidParams')
   })
 
   it('does not dispatch when the desired-state transaction rolls back', async () => {
     const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const seen: string[] = []
     const port = await daemon(c, seen)
-    await rpc('daemon/computer/register', { computerId: c, listenPort: port })
+    await rpc('daemon/computer/register', { computerId: c, daemonUrl: `http://127.0.0.1:${port}` })
     await rpc('agent/create', { name: 'Fixture agent a1', computerId: c, runtimeType: 'claude' })
     await rpc('repo/create', {
       name: 'Fixture repo r1',
@@ -290,7 +312,10 @@ describe('server session control', () => {
     const address = fake.address()
     if (!address || typeof address === 'string') throw new Error('address')
     const result = await Promise.race([
-      rpc('daemon/computer/register', { computerId: c, listenPort: address.port }),
+      rpc('daemon/computer/register', {
+        computerId: c,
+        daemonUrl: `http://127.0.0.1:${address.port}`,
+      }),
       new Promise<never>((_, reject) =>
         setTimeout(() => reject(new Error('register blocked')), 50),
       ),
