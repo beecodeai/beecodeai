@@ -8,7 +8,9 @@
 import { GitPullRequest } from 'lucide-react'
 import { memo } from 'react'
 import ReactMarkdown from 'react-markdown'
+import rehypeKatex from 'rehype-katex'
 import remarkBreaks from 'remark-breaks'
+import remarkMath from 'remark-math'
 import type {
   AttachmentPreviewRequestHandler,
   TextAttachmentInfo,
@@ -286,7 +288,8 @@ export const MarkdownContent = memo(function MarkdownContent({
       )}
     >
       <ReactMarkdown
-        remarkPlugins={[remarkGfmWithoutAutolinks, remarkBreaks]}
+        remarkPlugins={[remarkGfmWithoutAutolinks, remarkMath, remarkBreaks]}
+        rehypePlugins={[[rehypeKatex, { throwOnError: false }]]}
         components={components}
         urlTransform={transformMarkdownUrl}
       >

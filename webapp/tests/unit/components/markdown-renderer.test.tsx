@@ -70,6 +70,69 @@ describe('MarkdownRenderer', () => {
     })
   })
 
+  describe('数学公式', () => {
+    it('渲染行内公式并保留前后正文', () => {
+      const { container } = render(<MarkdownRenderer content="能量公式 $E = mc^2$ 很重要" />)
+
+      expect(container.querySelector('p')).toHaveTextContent('能量公式')
+      expect(container.querySelector('p')).toHaveTextContent('很重要')
+      expect(container.querySelector('.katex')).toBeInTheDocument()
+      expect(container.querySelector('annotation')).toHaveTextContent('E = mc^2')
+    })
+
+    it('渲染独立块级矩阵公式', () => {
+      const { container } = render(
+        <MarkdownRenderer content={'$$\n\\begin{matrix}a & b \\\\ c & d\\end{matrix}\n$$'} />,
+      )
+
+      expect(container.querySelector('.katex-display')).toBeInTheDocument()
+      expect(container.querySelector('annotation')).toHaveTextContent(
+        '\\begin{matrix}a & b \\\\ c & d\\end{matrix}',
+      )
+    })
+
+    it('在 GFM 表格中渲染公式', () => {
+      const { container } = render(<MarkdownRenderer content={'| 公式 |\n| --- |\n| $x^2$ |'} />)
+
+      expect(screen.getByRole('table')).toBeInTheDocument()
+      expect(container.querySelector('.katex')).toBeInTheDocument()
+    })
+
+    it('不解析行内代码和 fenced code 中的美元符号', () => {
+      const { container } = render(<MarkdownRenderer content={'`$x$`\n\n```text\n$y$\n```'} />)
+
+      expect(container.querySelector('.katex')).not.toBeInTheDocument()
+      expect(screen.getByText('$x$')).toBeInTheDocument()
+      expect(screen.getByText('$y$')).toBeInTheDocument()
+    })
+
+    it('保留转义的美元符号文本', () => {
+      const { container } = render(<MarkdownRenderer content={'价格是 \\$20'} />)
+
+      expect(container.querySelector('.katex')).not.toBeInTheDocument()
+      expect(screen.getByText('价格是 $20')).toBeInTheDocument()
+    })
+
+    it('无效公式显示源码且不影响后续正文', () => {
+      const { container } = render(<MarkdownRenderer content={'错误 $\\frac{1}{$ 后续正文'} />)
+
+      expect(container.querySelector('.katex-error')).toHaveTextContent('\\frac{1}{')
+      expect(container.querySelector('p')).toHaveTextContent('后续正文')
+    })
+
+    it('流式未闭合公式先显示原文，闭合后渲染公式', () => {
+      const { container, rerender } = render(
+        <MarkdownRenderer content="计算 $x + 1" isStreaming={true} />,
+      )
+
+      expect(container.querySelector('.katex')).not.toBeInTheDocument()
+      expect(screen.getByText(/\$x \+ 1/)).toBeInTheDocument()
+
+      rerender(<MarkdownRenderer content="计算 $x + 1$" isStreaming={true} />)
+      expect(container.querySelector('.katex')).toBeInTheDocument()
+    })
+  })
+
   describe('表格渲染', () => {
     it('渲染带边框的表格', () => {
       const content = `
