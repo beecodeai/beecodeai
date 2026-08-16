@@ -1,19 +1,23 @@
 /**
  * v5 快照 → v6 Server 库的可复用导入核心。
  *
- * 设计约定（docs/proposals/beecodeai_509-v5-data-import.md）：
+ * 设计约定（docs/proposals/beecodeai_518-v5-import-numeric-id.md）：
  * - 幂等：每次执行先清空 v6 业务表（保留 computers / __server_migrations）再全量导入；
+ *   数字 ID 由确定性规则分配（见 v5-import-ids.ts），重复导入结果一致；
  * - 源数据出现映射规则未覆盖的值时抛错终止，不静默转换或丢弃；
  * - stage_changed 事件与 external agent 按拍板丢弃，计入对账报告；
+ *   死事件 author 获小 ID 段墓碑（agents 表无行，UI 显示已删除 Agent）；
+ *   死 credential 引用与 agentChanges 死条目按拍板剔除并报告；
  * - 附件以引用驱动：被 tasks.description / taskEvents.content 引用且文件存在的建行并拷贝，
- *   死引用与孤儿文件计入报告不中断。
+ *   死引用与孤儿文件计入报告不中断；拷贝失败回滚 DB 并清理本次已拷贝文件。
  */
 
-import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type Database from 'better-sqlite3'
 import { parseAttachmentRef } from '../attachment-ref.js'
 import { extractAttachmentRefs } from '../markdown-attachments.js'
+import { buildV5IdMaps, type V5IdMaps } from './v5-import-ids.js'
 import {
   buildAgentChanges,
   isImportableEventType,
@@ -22,9 +26,13 @@ import {
   normalizeEventAuthor,
   resolveWorkflowStage,
 } from './v5-import-mapping.js'
+import { type NameRename, proposedAgentName, resolveUniqueNames } from './v5-import-names.js'
+import { rewriteAgentChanges, rewriteIdArray, rewriteMentions } from './v5-import-text.js'
 
 export interface V5ImportFs {
   copyAttachment(from: string, to: string): void
+  /** 失败清理：删除本次导入已拷贝的附件文件 */
+  removeAttachment(path: string): void
   listUploadFiles(): Array<{ relativePath: string; absolutePath: string; sizeBytes: number }>
 }
 
@@ -33,8 +41,8 @@ export interface V5ImportOptions {
   target: Database.Database
   /** v5 快照库（建议 readonly 打开） */
   source: Database.Database
-  /** agents / sessions / local_path repos 挂载的 computer id */
-  computerId: string
+  /** agents / sessions / local_path repos 挂载的目标 computer 数字 id */
+  computerId: number
   /** uploads 根目录（按序查找，v5 优先、v4 兜底恢复 v4→v5 导入未跟随的文件） */
   uploadsDirs: string[]
   /** v6 附件根目录 */
@@ -52,13 +60,41 @@ interface TableCount {
   dropped: number
 }
 
+export interface DeadAuthorReport {
+  slug: string
+  tombstoneId: number
+  events: number
+}
+
+export interface RenamedName {
+  table: string
+  key: string
+  from: string
+  to: string
+}
+
+export interface DroppedCredentialRef {
+  task: string
+  credential: string
+}
+
 export interface V5ImportReport {
   tables: TableCount[]
   taskEvents: { source: number; imported: number; dropped: number }
   agents: { source: number; imported: number; dropped: number }
   sessions: { source: number; imported: number; dropped: number }
-  /** v5 已删除 repo 但任务仍在：补建的 git 桩 repo id 列表 */
+  /** v5 已删除 repo 但任务仍在：补建的 git 桩 repo（占 repo ID 小段） */
   stubRepos: string[]
+  /** 死事件 author → 墓碑 ID 与命中事件数 */
+  deadAuthors: DeadAuthorReport[]
+  /** NOCASE 撞名消歧明细（真实数据无冲突，规则兜底） */
+  renamedNames: RenamedName[]
+  /** 任务 credentialIds 中被剔除的死凭证引用 */
+  droppedCredentialRefs: DroppedCredentialRef[]
+  /** agentChanges 中被剔除的死 agent 条目数 */
+  droppedAgentChanges: number
+  /** mention 文本重写计数（keptUnmapped 为死引用/保留别名原样保留数） */
+  mentions: { rewritten: number; keptUnmapped: number }
   attachments: {
     filesFound: number
     imported: number
@@ -111,6 +147,9 @@ function defaultFs(uploadsDirs: string[]): V5ImportFs {
     copyAttachment(from: string, to: string) {
       mkdirSync(dirname(to), { recursive: true })
       copyFileSync(from, to)
+    },
+    removeAttachment(path: string) {
+      unlinkSync(path)
     },
     listUploadFiles() {
       const files: Array<{ relativePath: string; absolutePath: string; sizeBytes: number }> = []
@@ -188,42 +227,553 @@ function collectAttachmentRefs(source: Database.Database): Map<string, string> {
   return refs
 }
 
-function importAttachments(
-  target: Database.Database,
-  source: Database.Database,
-  options: Required<Pick<V5ImportOptions, 'attachmentDir' | 'now'>> &
-    Pick<V5ImportOptions, 'fs'> & { uploadsDirs: string[] },
-): V5ImportReport['attachments'] {
-  const refs = collectAttachmentRefs(source)
-  const files = (options.fs ?? defaultFs(options.uploadsDirs)).listUploadFiles()
-  const filesByRef = new Map(files.map((file) => [file.relativePath, file]))
-  const copy = options.fs?.copyAttachment.bind(options.fs)
-  const fallbackFs = defaultFs(options.uploadsDirs)
-  const report: V5ImportReport['attachments'] = {
-    filesFound: files.length,
-    imported: 0,
-    orphans: 0,
-    missing: 0,
-    missingRefs: [],
+interface ImportContext {
+  target: Database.Database
+  source: Database.Database
+  computerId: number
+  maps: V5IdMaps
+  names: {
+    providers: Map<string, string>
+    credentials: Map<string, string>
+    repos: Map<string, string>
+    agents: Map<string, string>
   }
+  now: number
+  report: V5ImportReport
+  fs: V5ImportFs
+  uploadsDirs: string[]
+  attachmentDir: string
+  /** 本次导入已拷贝的附件目标路径（失败清理用） */
+  copiedAttachments: string[]
+}
+
+function trackMentionRewrite(ctx: ImportContext, text: string | null): string | null {
+  if (text === null) return null
+  const result = rewriteMentions(text, {
+    agents: ctx.maps.agents,
+    tasks: ctx.maps.tasks,
+    repos: ctx.maps.repos,
+    credentials: ctx.maps.credentials,
+  })
+  ctx.report.mentions.rewritten += result.rewritten
+  ctx.report.mentions.keptUnmapped += result.matched - result.rewritten
+  return result.text
+}
+
+function importModelProviders(ctx: ImportContext): void {
+  const { source, target, maps, names, report } = ctx
+  const table = 'modelProviders'
+  const sourceCount = (
+    source.prepare(`SELECT COUNT(*) AS n FROM model_providers`).get() as { n: number }
+  ).n
+  const insert = target.prepare(
+    'INSERT INTO modelProviders(id,name,env,"order",createdAt,updatedAt) VALUES(?,?,?,?,?,?)',
+  )
+  for (const row of source
+    .prepare('SELECT * FROM model_providers ORDER BY created_at,id')
+    .iterate() as Iterable<Row>) {
+    const id = str(row.id)
+    insert.run(
+      maps.providers.get(id),
+      names.providers.get(id),
+      str(row.env ?? '{}'),
+      nullableInt(row.order),
+      int(row.created_at),
+      int(row.updated_at),
+    )
+  }
+  report.tables.push({ table, source: sourceCount, imported: sourceCount, dropped: 0 })
+}
+
+function importCredentials(ctx: ImportContext): void {
+  const { source, target, maps, names, report } = ctx
+  const sourceCount = (
+    source.prepare(`SELECT COUNT(*) AS n FROM credentials`).get() as { n: number }
+  ).n
+  const insert = target.prepare(
+    'INSERT INTO credentials(id,name,description,instructions,envText,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?)',
+  )
+  for (const row of source
+    .prepare('SELECT * FROM credentials ORDER BY created_at,id')
+    .iterate() as Iterable<Row>) {
+    const id = str(row.id)
+    insert.run(
+      maps.credentials.get(id),
+      names.credentials.get(id),
+      str(row.description ?? ''),
+      str(row.instructions ?? ''),
+      str(row.env_text ?? ''),
+      int(row.created_at),
+      int(row.updated_at),
+    )
+  }
+  report.tables.push({
+    table: 'credentials',
+    source: sourceCount,
+    imported: sourceCount,
+    dropped: 0,
+  })
+
+  const fileCount = (
+    source.prepare(`SELECT COUNT(*) AS n FROM credential_files`).get() as { n: number }
+  ).n
+  const insertFile = target.prepare(
+    'INSERT INTO credentialFiles(id,credentialId,name,content,contentEncoding,sizeBytes,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?,?)',
+  )
+  for (const row of source
+    .prepare('SELECT * FROM credential_files ORDER BY id')
+    .iterate() as Iterable<Row>) {
+    const credentialId = maps.credentials.get(str(row.credential_id))
+    if (credentialId === undefined)
+      throw new Error(
+        `credential_files.${row.id} references unmapped credential ${row.credential_id}`,
+      )
+    insertFile.run(
+      int(row.id),
+      credentialId,
+      str(row.name),
+      str(row.content),
+      str(row.content_encoding),
+      int(row.size_bytes),
+      int(row.created_at),
+      int(row.updated_at),
+    )
+  }
+  report.tables.push({
+    table: 'credentialFiles',
+    source: fileCount,
+    imported: fileCount,
+    dropped: 0,
+  })
+}
+
+function importRepos(ctx: ImportContext, stubRepos: string[]): void {
+  const { source, target, maps, names, computerId, report } = ctx
+  const table = 'repos'
+  const sourceCount = (source.prepare(`SELECT COUNT(*) AS n FROM repos`).get() as { n: number }).n
+  const insert = target.prepare(
+    'INSERT INTO repos(id,name,repoType,computerId,gitUrl,branch,localPath,description,subdirectory,allowInitScript,initSh,workdirCacheJson,credentialIds,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+  )
+  let imported = 0
+  for (const row of source
+    .prepare('SELECT * FROM repos ORDER BY created_at,id')
+    .iterate() as Iterable<Row>) {
+    const id = str(row.id)
+    const repoType = mapRepoType(str(row.repo_type))
+    const credentialIds = rewriteIdArray(str(row.credential_ids ?? '[]'), maps.credentials, {
+      label: `repos.${id}.credentialIds`,
+      onUnmapped: 'throw',
+    })
+    insert.run(
+      maps.repos.get(id),
+      names.repos.get(id),
+      repoType,
+      repoType === 'local_path' ? computerId : null,
+      nullableStr(row.git_url),
+      nullableStr(row.branch),
+      nullableStr(row.local_path),
+      nullableStr(row.description),
+      nullableStr(row.subdirectory),
+      int(row.allow_init_script ?? 0),
+      nullableStr(row.init_sh),
+      nullableStr(row.workdir_cache_json),
+      credentialIds.json,
+      int(row.created_at),
+      int(row.updated_at),
+    )
+    imported += 1
+  }
+  // v5 历史上删除 repo 不清任务：为仍被任务引用的缺失 repo 补建 git 桩（无 remote，占小 ID 段）
+  for (const repoId of stubRepos) {
+    const earliest = (
+      source.prepare('SELECT MIN(created_at) AS at FROM tasks WHERE repo_id=?').get(repoId) as {
+        at: number
+      }
+    ).at
+    insert.run(
+      maps.repos.get(repoId),
+      names.repos.get(repoId),
+      'git',
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      0,
+      null,
+      null,
+      '[]',
+      earliest,
+      earliest,
+    )
+    report.stubRepos.push(repoId)
+  }
+  report.tables.push({ table, source: sourceCount, imported, dropped: sourceCount - imported })
+}
+
+function importAgents(ctx: ImportContext): void {
+  const { source, target, maps, names, computerId, report } = ctx
+  const sourceCount = (source.prepare(`SELECT COUNT(*) AS n FROM agents`).get() as { n: number }).n
+  const insert = target.prepare(
+    'INSERT INTO agents(id,computerId,name,description,providerId,runtimeType,builtinModel,"order",createdAt,updatedAt) VALUES(?,?,?,?,?,?,?,?,?,?)',
+  )
+  let imported = 0
+  for (const row of source
+    .prepare('SELECT * FROM agents ORDER BY created_at,id')
+    .iterate() as Iterable<Row>) {
+    if (str(row.runtime_type) === 'external') continue
+    const id = str(row.id)
+    let providerId: number | null = null
+    const rawProvider = nullableStr(row.provider_id)
+    if (rawProvider !== null && rawProvider !== '') {
+      providerId = maps.providers.get(rawProvider) ?? null
+      if (providerId === null)
+        throw new Error(`agents.${id} references unmapped provider ${rawProvider}`)
+    }
+    insert.run(
+      maps.agents.get(id),
+      computerId,
+      names.agents.get(id),
+      str(row.description ?? ''),
+      providerId,
+      str(row.runtime_type),
+      str(row.builtin_model ?? ''),
+      nullableInt(row.order),
+      int(row.created_at),
+      int(row.updated_at),
+    )
+    imported += 1
+  }
+  report.agents = { source: sourceCount, imported, dropped: sourceCount - imported }
+}
+
+function importAgentMemories(ctx: ImportContext): void {
+  const { source, target, maps, report } = ctx
+  const table = 'agentMemories'
+  const sourceCount = (
+    source.prepare(`SELECT COUNT(*) AS n FROM agent_memories`).get() as { n: number }
+  ).n
+  const insert = target.prepare(
+    'INSERT INTO agentMemories(id,agentId,content,maintainedBy,createdTaskId,lastUsedTaskId,lastActivatedAt,createdAt,updatedAt,deletedAt) VALUES(?,?,?,?,?,?,?,?,?,?)',
+  )
+  const mapTask = (value: string | null, label: string): number | null => {
+    if (value === null) return null
+    const mapped = maps.tasks.get(value)
+    if (mapped === undefined) throw new Error(`${label} references unmapped task ${value}`)
+    return mapped
+  }
+  for (const row of source
+    .prepare('SELECT * FROM agent_memories ORDER BY id')
+    .iterate() as Iterable<Row>) {
+    const agentId = maps.agents.get(str(row.agent_id))
+    if (agentId === undefined)
+      throw new Error(`agent_memories.${row.id} references unmapped agent ${row.agent_id}`)
+    insert.run(
+      int(row.id),
+      agentId,
+      str(row.content),
+      str(row.maintained_by),
+      mapTask(nullableStr(row.created_task_id), `agent_memories.${row.id}.createdTaskId`),
+      mapTask(nullableStr(row.last_used_task_id), `agent_memories.${row.id}.lastUsedTaskId`),
+      int(row.last_activated_at),
+      int(row.created_at),
+      int(row.updated_at),
+      nullableInt(row.deleted_at),
+    )
+  }
+  report.tables.push({ table, source: sourceCount, imported: sourceCount, dropped: 0 })
+}
+
+function importTasks(ctx: ImportContext): void {
+  const { source, target, maps, report } = ctx
+  const table = 'tasks'
+  const sourceCount = (source.prepare(`SELECT COUNT(*) AS n FROM tasks`).get() as { n: number }).n
+  const insert = target.prepare(
+    'INSERT INTO tasks(id,repoId,title,description,status,agentIds,pausedAgentIds,executorAgentId,reviewerAgentId,lastEventId,relatedIds,createdAt,updatedAt,closedAt,isRecurring,recurrenceRule,dtstart,lastTriggeredAt,recurringAgentIds,nextRunAt,workflowStage,privilegedMode,credentialIds,referencedRepoIds,autoFollowUpEnabled,autoFollowUpLastActivityAt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+  )
+  const mapAgentRef = (value: string | null, label: string): number | null => {
+    if (value === null) return null
+    const mapped = maps.agents.get(value)
+    if (mapped === undefined) throw new Error(`${label} references unmapped agent ${value}`)
+    return mapped
+  }
+  for (const row of source
+    .prepare('SELECT * FROM tasks ORDER BY created_at,id')
+    .iterate() as Iterable<Row>) {
+    const id = str(row.id)
+    const newId = maps.tasks.get(id)
+    if (newId === undefined) throw new Error(`Unmapped task ${id}`)
+    const agentIds = rewriteIdArray(str(row.agent_ids ?? '[]'), maps.agents, {
+      label: `tasks.${id}.agentIds`,
+      onUnmapped: 'throw',
+    })
+    const pausedAgentIds = rewriteIdArray(str(row.paused_agent_ids ?? '[]'), maps.agents, {
+      label: `tasks.${id}.pausedAgentIds`,
+      onUnmapped: 'throw',
+    })
+    const recurringAgentIds = rewriteIdArray(str(row.recurring_agent_ids ?? '[]'), maps.agents, {
+      label: `tasks.${id}.recurringAgentIds`,
+      onUnmapped: 'throw',
+    })
+    const relatedIds = rewriteIdArray(str(row.related_ids ?? '[]'), maps.tasks, {
+      label: `tasks.${id}.relatedIds`,
+      onUnmapped: 'throw',
+    })
+    const referencedRepoIds = rewriteIdArray(str(row.referenced_repo_ids ?? '[]'), maps.repos, {
+      label: `tasks.${id}.referencedRepoIds`,
+      onUnmapped: 'throw',
+    })
+    // 死凭证引用已拍板剔除（不补假凭证），明细进报告
+    const credentialIds = rewriteIdArray(str(row.credential_ids ?? '[]'), maps.credentials, {
+      label: `tasks.${id}.credentialIds`,
+      onUnmapped: 'drop',
+    })
+    for (const dropped of credentialIds.dropped)
+      report.droppedCredentialRefs.push({ task: id, credential: dropped })
+    const workflowStage = resolveWorkflowStage(
+      nullableStr(row.workflow_stage),
+      nullableStr(row.stage),
+      str(row.status),
+    )
+    insert.run(
+      newId,
+      maps.repos.get(str(row.repo_id)),
+      str(row.title),
+      trackMentionRewrite(ctx, str(row.description ?? '')) ?? '',
+      str(row.status),
+      agentIds.json,
+      pausedAgentIds.json,
+      mapAgentRef(nullableStr(row.executor_agent_id), `tasks.${id}.executorAgentId`),
+      mapAgentRef(nullableStr(row.reviewer_agent_id), `tasks.${id}.reviewerAgentId`),
+      nullableInt(row.last_event_id),
+      relatedIds.json,
+      int(row.created_at),
+      int(row.updated_at),
+      nullableInt(row.closed_at),
+      int(row.is_recurring ?? 0),
+      nullableStr(row.recurrence_rule),
+      nullableInt(row.dtstart),
+      nullableInt(row.last_triggered_at),
+      recurringAgentIds.json,
+      nullableInt(row.next_run_at),
+      workflowStage,
+      int(row.privileged_mode ?? 0),
+      credentialIds.json,
+      referencedRepoIds.json,
+      int(row.auto_follow_up_enabled ?? 0),
+      nullableInt(row.auto_follow_up_last_activity_at),
+    )
+  }
+  report.tables.push({ table, source: sourceCount, imported: sourceCount, dropped: 0 })
+}
+
+function importTaskEvents(ctx: ImportContext): void {
+  const { source, target, maps, report } = ctx
+  const sourceCount = (
+    source.prepare(`SELECT COUNT(*) AS n FROM task_events`).get() as { n: number }
+  ).n
+  const insert = target.prepare(
+    'INSERT INTO taskEvents(id,taskId,type,authorId,authorType,authorTaskId,createdAt,content,agentChanges,relatedTaskId,workflowAction,oldStage,newStage) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+  )
+  const deadAuthorEvents = new Map<string, number>()
+  let imported = 0
+  for (const row of source
+    .prepare('SELECT * FROM task_events ORDER BY id')
+    .iterate() as Iterable<Row>) {
+    const type = str(row.type)
+    if (!isImportableEventType(type)) continue
+    const v5TaskId = str(row.task_id)
+    const newTaskId = maps.tasks.get(v5TaskId)
+    if (newTaskId === undefined)
+      throw new Error(`task_events.${row.id} references unmapped task ${v5TaskId}`)
+    const author = normalizeEventAuthor(
+      str(row.author_type),
+      nullableStr(row.author_id),
+      nullableStr(row.author_task_id),
+      v5TaskId,
+    )
+    let authorId: number | null = null
+    let authorTaskId: number | null = null
+    if (author.authorId !== null) {
+      const slug = author.authorId
+      authorId = maps.agents.get(slug) ?? maps.deadAuthors.get(slug) ?? null
+      if (authorId === null)
+        throw new Error(`task_events.${row.id} references unmapped author ${slug}`)
+      if (!maps.agents.has(slug)) deadAuthorEvents.set(slug, (deadAuthorEvents.get(slug) ?? 0) + 1)
+      const rawTask = author.authorTaskId
+      authorTaskId = (rawTask !== null ? maps.tasks.get(rawTask) : undefined) ?? newTaskId
+    }
+    let agentChanges: string | null = null
+    if (type === 'agents_updated') {
+      const changes = JSON.parse(
+        buildAgentChanges(
+          nullableStr(row.changes_json),
+          nullableStr(row.agents_added),
+          nullableStr(row.agents_removed),
+          nullableStr(row.agents_paused),
+        ),
+      ) as Array<Record<string, unknown>>
+      const rewritten = rewriteAgentChanges(changes, maps.agents)
+      report.droppedAgentChanges += rewritten.dropped
+      agentChanges = JSON.stringify(rewritten.changes)
+    }
+    const relatedTaskId =
+      type === 'tasks_linked' && row.related_task_id !== null && row.related_task_id !== undefined
+        ? (() => {
+            const mapped = maps.tasks.get(str(row.related_task_id))
+            if (mapped === undefined)
+              throw new Error(
+                `task_events.${row.id} references unmapped related task ${row.related_task_id}`,
+              )
+            return mapped
+          })()
+        : null
+    insert.run(
+      int(row.id),
+      newTaskId,
+      type,
+      authorId,
+      str(row.author_type),
+      authorTaskId,
+      int(row.created_at),
+      trackMentionRewrite(ctx, nullableStr(row.content)),
+      agentChanges,
+      relatedTaskId,
+      type === 'workflow_action' ? nullableStr(row.workflow_action) : null,
+      type === 'workflow_action' ? nullableStr(row.old_stage) : null,
+      type === 'workflow_action' ? nullableStr(row.new_stage) : null,
+    )
+    imported += 1
+  }
+  for (const [slug, events] of deadAuthorEvents)
+    report.deadAuthors.push({ slug, tombstoneId: maps.deadAuthors.get(slug) as number, events })
+  report.taskEvents = { source: sourceCount, imported, dropped: sourceCount - imported }
+}
+
+function importSessions(ctx: ImportContext): void {
+  const { source, target, maps, computerId, now, report } = ctx
+  const sourceCount = (source.prepare(`SELECT COUNT(*) AS n FROM sessions`).get() as { n: number })
+    .n
+  const insert = target.prepare(
+    "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,desiredReason,lastStatus,lastStatusAt,createdAt,updatedAt,desiredEndedAt) VALUES(?,?,?,?,'ended',?,?,?,?,?,?)",
+  )
+  let imported = 0
+  for (const row of source
+    .prepare('SELECT * FROM sessions ORDER BY created_at,id')
+    .iterate() as Iterable<Row>) {
+    const sid = str(row.id)
+    const newId = maps.sessions.get(sid)
+    if (newId === undefined) continue // 引用不存在 agent/task 的孤儿投影（#509 拍板跳过）
+    const endedAt = nullableInt(row.ended_at) ?? now
+    const rawReason = nullableStr(row.ended_reason)
+    const reason = mapEndedReason(rawReason) ?? 'abandon'
+    const lastStatus = rawReason === 'failed' ? 'failed' : 'ended'
+    insert.run(
+      newId,
+      maps.tasks.get(str(row.task_id)),
+      maps.agents.get(str(row.agent_id)),
+      computerId,
+      reason,
+      lastStatus,
+      endedAt,
+      int(row.created_at),
+      endedAt,
+      endedAt,
+    )
+    imported += 1
+  }
+  report.sessions = { source: sourceCount, imported, dropped: sourceCount - imported }
+}
+
+function importCollectionsAndPullRequests(ctx: ImportContext): void {
+  const { source, target, maps, report } = ctx
+  const collectionCount = (
+    source.prepare(`SELECT COUNT(*) AS n FROM collections`).get() as { n: number }
+  ).n
+  const insertCollection = target.prepare(
+    'INSERT INTO collections(id,name,repoIds,"order",createdAt,updatedAt) VALUES(?,?,?,?,?,?)',
+  )
+  for (const row of source
+    .prepare('SELECT * FROM collections ORDER BY id')
+    .iterate() as Iterable<Row>) {
+    const repoIds = rewriteIdArray(str(row.repo_ids ?? '[]'), maps.repos, {
+      label: `collections.${row.id}.repoIds`,
+      onUnmapped: 'throw',
+    })
+    insertCollection.run(
+      int(row.id),
+      str(row.name),
+      repoIds.json,
+      int(row.order ?? 0),
+      int(row.created_at),
+      int(row.updated_at),
+    )
+  }
+  report.tables.push({
+    table: 'collections',
+    source: collectionCount,
+    imported: collectionCount,
+    dropped: 0,
+  })
+
+  const prCount = (source.prepare(`SELECT COUNT(*) AS n FROM pull_requests`).get() as { n: number })
+    .n
+  const insertPr = target.prepare(
+    'INSERT INTO pullRequests(id,canonicalUrl,platform,host,repositoryPath,number,title,state,author,isDraft,headLabel,baseLabel,mergeState,platformUpdatedAt,createdAt,lastRefreshedAt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+  )
+  for (const row of source
+    .prepare('SELECT * FROM pull_requests ORDER BY id')
+    .iterate() as Iterable<Row>)
+    insertPr.run(
+      int(row.id),
+      str(row.canonical_url),
+      str(row.platform),
+      str(row.host),
+      str(row.repository_path),
+      int(row.number),
+      str(row.title),
+      str(row.state),
+      nullableStr(row.author),
+      int(row.is_draft ?? 0),
+      str(row.head_label),
+      str(row.base_label),
+      str(row.merge_state),
+      int(row.platform_updated_at),
+      int(row.created_at),
+      int(row.last_refreshed_at),
+    )
+  report.tables.push({ table: 'pullRequests', source: prCount, imported: prCount, dropped: 0 })
+}
+
+function importAttachments(ctx: ImportContext): void {
+  const { target, source, maps, report, fs, attachmentDir } = ctx
+  const refs = collectAttachmentRefs(source)
+  const files = fs.listUploadFiles()
+  const filesByRef = new Map(files.map((file) => [file.relativePath, file]))
+  const copy = fs.copyAttachment.bind(fs)
+  report.attachments.filesFound = files.length
   const insert = target.prepare(
     'INSERT INTO attachments(id,taskId,filename,extension,mediaType,sizeBytes,createdAt) VALUES(?,?,?,?,?,?,?)',
   )
-  for (const [ref, taskId] of refs) {
+  for (const [ref, v5TaskId] of refs) {
     const file = filesByRef.get(ref)
     if (!file) {
-      report.missing += 1
-      report.missingRefs.push(ref)
+      report.attachments.missing += 1
+      report.attachments.missingRefs.push(ref)
       continue
     }
     let location: { date: string; id: string; extension: string }
     try {
       location = parseAttachmentRef(ref)
     } catch {
-      report.missing += 1
-      report.missingRefs.push(ref)
+      report.attachments.missing += 1
+      report.attachments.missingRefs.push(ref)
       continue
     }
+    const taskId = maps.tasks.get(v5TaskId)
+    if (taskId === undefined)
+      throw new Error(`Attachment ${ref} references unmapped task ${v5TaskId}`)
     const filename = `${location.id}.${location.extension}`
     insert.run(
       location.id,
@@ -234,417 +784,125 @@ function importAttachments(
       file.sizeBytes,
       createdAtFromDir(location.date),
     )
-    const destination = join(options.attachmentDir, ref)
-    if (copy) copy(file.absolutePath, destination)
-    else fallbackFs.copyAttachment(file.absolutePath, destination)
-    report.imported += 1
+    const destination = join(attachmentDir, ref)
+    copy(file.absolutePath, destination)
+    ctx.copiedAttachments.push(destination)
+    report.attachments.imported += 1
   }
-  for (const file of files) if (!refs.has(file.relativePath)) report.orphans += 1
-  return report
+  for (const file of files) if (!refs.has(file.relativePath)) report.attachments.orphans += 1
 }
 
 export function runV5Import(options: V5ImportOptions): V5ImportReport {
   const { target, source, computerId } = options
   const now = options.now ?? Date.now()
-  const tables: TableCount[] = []
-  const count = (table: string) =>
-    (source.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n
+
+  // 数字 ID 映射与名称在事务前构建：源数据越界/异常此时抛错，目标库完全未动
+  const assignment = buildV5IdMaps(source)
+  const maps = assignment.maps
+  const providerRows = source
+    .prepare('SELECT id FROM model_providers ORDER BY created_at,id')
+    .all() as Array<{ id: string }>
+  const providerNames = resolveUniqueNames(
+    providerRows.map((row) => ({ key: row.id, proposed: row.id })),
+  )
+  const credentialRows = source
+    .prepare('SELECT id,name FROM credentials ORDER BY created_at,id')
+    .all() as Array<{ id: string; name: string }>
+  const credentialNames = resolveUniqueNames(
+    credentialRows.map((row) => ({ key: row.id, proposed: row.name })),
+  )
+  const repoRows = source.prepare('SELECT id FROM repos ORDER BY created_at,id').all() as Array<{
+    id: string
+  }>
+  const repoNames = resolveUniqueNames(
+    [...assignment.stubRepos, ...repoRows.map((row) => row.id)].map((id) => ({
+      key: id,
+      proposed: id,
+    })),
+  )
+  const agentRows = source
+    .prepare(
+      "SELECT id,display_name FROM agents WHERE runtime_type != 'external' ORDER BY created_at,id",
+    )
+    .all() as Array<{ id: string; display_name: string }>
+  const agentNames = resolveUniqueNames(
+    agentRows.map((row) => ({
+      key: row.id,
+      proposed: proposedAgentName(row.display_name, row.id),
+    })),
+  )
+  const renamedNames: RenamedName[] = []
+  const collectRenames = (table: string, renames: NameRename[]) => {
+    for (const item of renames) renamedNames.push({ table, ...item })
+  }
+  collectRenames('modelProviders', providerNames.renames)
+  collectRenames('credentials', credentialNames.renames)
+  collectRenames('repos', repoNames.renames)
+  collectRenames('agents', agentNames.renames)
 
   const computer = target.prepare('SELECT id FROM computers WHERE id=?').get(computerId)
   if (!computer) throw new Error(`Target computer not found: ${computerId}`)
 
   const report: V5ImportReport = {
-    tables,
+    tables: [],
     taskEvents: { source: 0, imported: 0, dropped: 0 },
     agents: { source: 0, imported: 0, dropped: 0 },
     sessions: { source: 0, imported: 0, dropped: 0 },
     stubRepos: [],
+    deadAuthors: [],
+    renamedNames,
+    droppedCredentialRefs: [],
+    droppedAgentChanges: 0,
+    mentions: { rewritten: 0, keptUnmapped: 0 },
     attachments: { filesFound: 0, imported: 0, orphans: 0, missing: 0, missingRefs: [] },
   }
 
+  const fs = options.fs ?? defaultFs(options.uploadsDirs)
+  const ctx: ImportContext = {
+    target,
+    source,
+    computerId,
+    maps,
+    names: {
+      providers: providerNames.names,
+      credentials: credentialNames.names,
+      repos: repoNames.names,
+      agents: agentNames.names,
+    },
+    now,
+    report,
+    fs,
+    uploadsDirs: options.uploadsDirs,
+    attachmentDir: options.attachmentDir,
+    copiedAttachments: [],
+  }
+
   target.pragma('foreign_keys = ON')
-  const run = target.transaction(() => {
-    clearBusinessTables(target)
-
-    // modelProviders
-    {
-      const table = 'modelProviders'
-      const sourceCount = count('model_providers')
-      const insert = target.prepare(
-        'INSERT INTO modelProviders(id,env,"order",createdAt,updatedAt) VALUES(?,?,?,?,?)',
-      )
-      for (const row of source
-        .prepare('SELECT * FROM model_providers ORDER BY created_at,id')
-        .iterate() as Iterable<Row>)
-        insert.run(
-          str(row.id),
-          str(row.env ?? '{}'),
-          nullableInt(row.order),
-          int(row.created_at),
-          int(row.updated_at),
-        )
-      tables.push({ table, source: sourceCount, imported: sourceCount, dropped: 0 })
-    }
-
-    // credentials
-    {
-      const table = 'credentials'
-      const sourceCount = count('credentials')
-      const insert = target.prepare(
-        'INSERT INTO credentials(id,name,description,instructions,envText,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?)',
-      )
-      for (const row of source
-        .prepare('SELECT * FROM credentials ORDER BY created_at,id')
-        .iterate() as Iterable<Row>)
-        insert.run(
-          str(row.id),
-          str(row.name ?? ''),
-          str(row.description ?? ''),
-          str(row.instructions ?? ''),
-          str(row.env_text ?? ''),
-          int(row.created_at),
-          int(row.updated_at),
-        )
-      tables.push({ table, source: sourceCount, imported: sourceCount, dropped: 0 })
-    }
-
-    // credentialFiles
-    {
-      const table = 'credentialFiles'
-      const sourceCount = count('credential_files')
-      const insert = target.prepare(
-        'INSERT INTO credentialFiles(id,credentialId,name,content,contentEncoding,sizeBytes,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?,?)',
-      )
-      for (const row of source
-        .prepare('SELECT * FROM credential_files ORDER BY id')
-        .iterate() as Iterable<Row>)
-        insert.run(
-          int(row.id),
-          str(row.credential_id),
-          str(row.name),
-          str(row.content),
-          str(row.content_encoding),
-          int(row.size_bytes),
-          int(row.created_at),
-          int(row.updated_at),
-        )
-      tables.push({ table, source: sourceCount, imported: sourceCount, dropped: 0 })
-    }
-
-    // repos
-    {
-      const table = 'repos'
-      const sourceCount = count('repos')
-      const insert = target.prepare(
-        'INSERT INTO repos(id,repoType,computerId,gitUrl,branch,localPath,description,subdirectory,allowInitScript,initSh,workdirCacheJson,credentialIds,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-      )
-      let imported = 0
-      for (const row of source
-        .prepare('SELECT * FROM repos ORDER BY created_at,id')
-        .iterate() as Iterable<Row>) {
-        const repoType = mapRepoType(str(row.repo_type))
-        const repoComputerId = repoType === 'local_path' ? computerId : null
-        insert.run(
-          str(row.id),
-          repoType,
-          repoComputerId,
-          nullableStr(row.git_url),
-          nullableStr(row.branch),
-          nullableStr(row.local_path),
-          nullableStr(row.description),
-          nullableStr(row.subdirectory),
-          int(row.allow_init_script ?? 0),
-          nullableStr(row.init_sh),
-          nullableStr(row.workdir_cache_json),
-          str(row.credential_ids ?? '[]'),
-          int(row.created_at),
-          int(row.updated_at),
-        )
-        imported += 1
+  try {
+    target.transaction(() => {
+      clearBusinessTables(target)
+      importModelProviders(ctx)
+      importCredentials(ctx)
+      importRepos(ctx, assignment.stubRepos)
+      importAgents(ctx)
+      importAgentMemories(ctx)
+      importTasks(ctx)
+      importTaskEvents(ctx)
+      importSessions(ctx)
+      importCollectionsAndPullRequests(ctx)
+      importAttachments(ctx)
+    })()
+  } catch (error) {
+    // DB 已由事务回滚；文件系统非事务，逐个清理本次已拷贝的附件
+    for (const path of ctx.copiedAttachments) {
+      try {
+        fs.removeAttachment(path)
+      } catch {
+        // 清理失败不掩盖原始导入错误
       }
-      // v5 历史上删除 repo 不清任务：为仍被任务引用的缺失 repo 补建 git 桩（无 remote）
-      const missingRepoIds = (
-        source
-          .prepare(
-            'SELECT DISTINCT repo_id AS id FROM tasks WHERE repo_id NOT IN (SELECT id FROM repos)',
-          )
-          .all() as Array<{ id: string }>
-      ).map((row) => row.id)
-      for (const repoId of missingRepoIds.sort()) {
-        const earliest = (
-          source.prepare('SELECT MIN(created_at) AS at FROM tasks WHERE repo_id=?').get(repoId) as {
-            at: number
-          }
-        ).at
-        insert.run(
-          repoId,
-          'git',
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          0,
-          null,
-          null,
-          '[]',
-          earliest,
-          earliest,
-        )
-        report.stubRepos.push(repoId)
-      }
-      tables.push({ table, source: sourceCount, imported, dropped: sourceCount - imported })
     }
-
-    // agents（external runtime 丢弃）
-    {
-      const sourceCount = count('agents')
-      const insert = target.prepare(
-        'INSERT INTO agents(id,computerId,displayName,description,providerId,runtimeType,builtinModel,"order",createdAt,updatedAt) VALUES(?,?,?,?,?,?,?,?,?,?)',
-      )
-      let imported = 0
-      for (const row of source
-        .prepare('SELECT * FROM agents ORDER BY created_at,id')
-        .iterate() as Iterable<Row>) {
-        if (str(row.runtime_type) === 'external') continue
-        insert.run(
-          str(row.id),
-          computerId,
-          str(row.display_name ?? ''),
-          str(row.description ?? ''),
-          row.provider_id === '' || row.provider_id === null ? null : str(row.provider_id),
-          str(row.runtime_type),
-          str(row.builtin_model ?? ''),
-          nullableInt(row.order),
-          int(row.created_at),
-          int(row.updated_at),
-        )
-        imported += 1
-      }
-      report.agents = { source: sourceCount, imported, dropped: sourceCount - imported }
-    }
-
-    // agentMemories
-    {
-      const table = 'agentMemories'
-      const sourceCount = count('agent_memories')
-      const insert = target.prepare(
-        'INSERT INTO agentMemories(id,agentId,content,maintainedBy,createdTaskId,lastUsedTaskId,lastActivatedAt,createdAt,updatedAt,deletedAt) VALUES(?,?,?,?,?,?,?,?,?,?)',
-      )
-      for (const row of source
-        .prepare('SELECT * FROM agent_memories ORDER BY id')
-        .iterate() as Iterable<Row>)
-        insert.run(
-          int(row.id),
-          str(row.agent_id),
-          str(row.content),
-          str(row.maintained_by),
-          nullableStr(row.created_task_id),
-          nullableStr(row.last_used_task_id),
-          int(row.last_activated_at),
-          int(row.created_at),
-          int(row.updated_at),
-          nullableInt(row.deleted_at),
-        )
-      tables.push({ table, source: sourceCount, imported: sourceCount, dropped: 0 })
-    }
-
-    // tasks
-    {
-      const table = 'tasks'
-      const sourceCount = count('tasks')
-      const insert = target.prepare(
-        'INSERT INTO tasks(id,num,repoId,title,description,status,agentIds,pausedAgentIds,executorAgentId,reviewerAgentId,lastEventId,relatedIds,createdAt,updatedAt,closedAt,isRecurring,recurrenceRule,dtstart,lastTriggeredAt,recurringAgentIds,nextRunAt,workflowStage,privilegedMode,credentialIds,referencedRepoIds,autoFollowUpEnabled,autoFollowUpLastActivityAt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-      )
-      for (const row of source
-        .prepare('SELECT * FROM tasks ORDER BY created_at,id')
-        .iterate() as Iterable<Row>) {
-        const workflowStage = resolveWorkflowStage(
-          nullableStr(row.workflow_stage),
-          nullableStr(row.stage),
-          str(row.status),
-        )
-        insert.run(
-          str(row.id),
-          int(row.num),
-          str(row.repo_id),
-          str(row.title),
-          str(row.description ?? ''),
-          str(row.status),
-          str(row.agent_ids ?? '[]'),
-          str(row.paused_agent_ids ?? '[]'),
-          nullableStr(row.executor_agent_id),
-          nullableStr(row.reviewer_agent_id),
-          nullableInt(row.last_event_id),
-          str(row.related_ids ?? '[]'),
-          int(row.created_at),
-          int(row.updated_at),
-          nullableInt(row.closed_at),
-          int(row.is_recurring ?? 0),
-          nullableStr(row.recurrence_rule),
-          nullableInt(row.dtstart),
-          nullableInt(row.last_triggered_at),
-          str(row.recurring_agent_ids ?? '[]'),
-          nullableInt(row.next_run_at),
-          workflowStage,
-          int(row.privileged_mode ?? 0),
-          str(row.credential_ids ?? '[]'),
-          str(row.referenced_repo_ids ?? '[]'),
-          int(row.auto_follow_up_enabled ?? 0),
-          nullableInt(row.auto_follow_up_last_activity_at),
-        )
-      }
-      tables.push({ table, source: sourceCount, imported: sourceCount, dropped: 0 })
-    }
-
-    // taskEvents（stage_changed 丢弃；author 修整；agentChanges 合成）
-    {
-      const sourceCount = count('task_events')
-      const insert = target.prepare(
-        'INSERT INTO taskEvents(id,taskId,type,authorId,authorType,authorTaskId,createdAt,content,agentChanges,relatedTaskId,workflowAction,oldStage,newStage) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
-      )
-      let imported = 0
-      for (const row of source
-        .prepare('SELECT * FROM task_events ORDER BY id')
-        .iterate() as Iterable<Row>) {
-        const type = str(row.type)
-        if (!isImportableEventType(type)) continue
-        const author = normalizeEventAuthor(
-          str(row.author_type),
-          nullableStr(row.author_id),
-          nullableStr(row.author_task_id),
-          str(row.task_id),
-        )
-        const agentChanges =
-          type === 'agents_updated'
-            ? buildAgentChanges(
-                nullableStr(row.changes_json),
-                nullableStr(row.agents_added),
-                nullableStr(row.agents_removed),
-                nullableStr(row.agents_paused),
-              )
-            : null
-        const relatedTaskId = type === 'tasks_linked' ? nullableStr(row.related_task_id) : null
-        const workflowAction = type === 'workflow_action' ? nullableStr(row.workflow_action) : null
-        const oldStage = type === 'workflow_action' ? nullableStr(row.old_stage) : null
-        const newStage = type === 'workflow_action' ? nullableStr(row.new_stage) : null
-        insert.run(
-          int(row.id),
-          str(row.task_id),
-          type,
-          author.authorId,
-          str(row.author_type),
-          author.authorTaskId,
-          int(row.created_at),
-          nullableStr(row.content),
-          agentChanges,
-          relatedTaskId,
-          workflowAction,
-          oldStage,
-          newStage,
-        )
-        imported += 1
-      }
-      report.taskEvents = { source: sourceCount, imported, dropped: sourceCount - imported }
-    }
-
-    // sessions（全部终态化为 ended；引用不存在 agent/task 的孤儿跳过并计数）
-    {
-      const sourceCount = count('sessions')
-      const insert = target.prepare(
-        "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,desiredReason,lastStatus,lastStatusAt,createdAt,updatedAt,desiredEndedAt) VALUES(?,?,?,?,'ended',?,?,?,?,?,?)",
-      )
-      const taskExists = target.prepare('SELECT 1 FROM tasks WHERE id=?')
-      const agentExists = target.prepare('SELECT 1 FROM agents WHERE id=?')
-      let imported = 0
-      for (const row of source
-        .prepare('SELECT * FROM sessions ORDER BY created_at,id')
-        .iterate() as Iterable<Row>) {
-        const taskId = str(row.task_id)
-        const agentId = str(row.agent_id)
-        if (!taskExists.get(taskId) || !agentExists.get(agentId)) continue
-        const endedAt = nullableInt(row.ended_at) ?? now
-        const rawReason = nullableStr(row.ended_reason)
-        const reason = mapEndedReason(rawReason) ?? 'abandon'
-        const lastStatus = rawReason === 'failed' ? 'failed' : 'ended'
-        insert.run(
-          str(row.id),
-          taskId,
-          agentId,
-          computerId,
-          reason,
-          lastStatus,
-          endedAt,
-          int(row.created_at),
-          endedAt,
-          endedAt,
-        )
-        imported += 1
-      }
-      report.sessions = { source: sourceCount, imported, dropped: sourceCount - imported }
-    }
-
-    // collections
-    {
-      const table = 'collections'
-      const sourceCount = count('collections')
-      const insert = target.prepare(
-        'INSERT INTO collections(id,name,repoIds,"order",createdAt,updatedAt) VALUES(?,?,?,?,?,?)',
-      )
-      for (const row of source
-        .prepare('SELECT * FROM collections ORDER BY id')
-        .iterate() as Iterable<Row>)
-        insert.run(
-          int(row.id),
-          str(row.name),
-          str(row.repo_ids ?? '[]'),
-          int(row.order ?? 0),
-          int(row.created_at),
-          int(row.updated_at),
-        )
-      tables.push({ table, source: sourceCount, imported: sourceCount, dropped: 0 })
-    }
-
-    // pullRequests
-    {
-      const table = 'pullRequests'
-      const sourceCount = count('pull_requests')
-      const insert = target.prepare(
-        'INSERT INTO pullRequests(id,canonicalUrl,platform,host,repositoryPath,number,title,state,author,isDraft,headLabel,baseLabel,mergeState,platformUpdatedAt,createdAt,lastRefreshedAt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-      )
-      for (const row of source
-        .prepare('SELECT * FROM pull_requests ORDER BY id')
-        .iterate() as Iterable<Row>)
-        insert.run(
-          int(row.id),
-          str(row.canonical_url),
-          str(row.platform),
-          str(row.host),
-          str(row.repository_path),
-          int(row.number),
-          str(row.title),
-          str(row.state),
-          nullableStr(row.author),
-          int(row.is_draft ?? 0),
-          str(row.head_label),
-          str(row.base_label),
-          str(row.merge_state),
-          int(row.platform_updated_at),
-          int(row.created_at),
-          int(row.last_refreshed_at),
-        )
-      tables.push({ table, source: sourceCount, imported: sourceCount, dropped: 0 })
-    }
-
-    // attachments（引用驱动，含文件拷贝）
-    report.attachments = importAttachments(target, source, {
-      ...options,
-      now,
-      attachmentDir: options.attachmentDir,
-    })
-  })
-  run()
+    throw error
+  }
 
   const violations = target.pragma('foreign_key_check') as unknown[]
   if (violations.length > 0)

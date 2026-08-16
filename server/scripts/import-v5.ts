@@ -7,16 +7,18 @@
  *     --snapshot ~/v5-import/beecodeai-v5-backup.db \
  *     --uploads ~/v5-import/uploads --uploads ~/v5-import/uploads-v4 \
  *     --attachments ~/.beecodeai-v6/server/attachments \
- *     --computer computer_xxx
+ *     --computer 3
  *
  * --uploads 可重复传入多代数据目录（按序查找，先新版后旧版），
  * 用于恢复 v4→v5 导入时未跟随拷贝的附件文件。
+ * --computer 是目标库 computers 表的数字 id（SELECT id,name FROM computers 查看）。
  *
  * 快照用 sqlite 原生在线备份生成：
  *   sqlite3 -readonly ~/.beecodeai-v5/beecodeai-v5.db ".backup '<snapshot>'"
  *
  * 执行前请停止 beecodeai-server（避免内存态与调度竞态）。脚本会清空目标库
- * 业务表（保留 computers / __server_migrations）后全量导入，可重复执行。
+ * 业务表（保留 computers / __server_migrations）后全量导入，可重复执行；
+ * 数字 ID 由确定性规则分配（v5-import-ids.ts），重导结果一致。
  */
 
 import { parseArgs } from 'node:util'
@@ -29,7 +31,7 @@ interface CliArgs {
   snapshot: string
   uploads: string[]
   attachments: string
-  computer: string
+  computer: number
 }
 
 function parseCliArgs(): CliArgs {
@@ -47,13 +49,17 @@ function parseCliArgs(): CliArgs {
     snapshot: values.snapshot,
     uploads: values.uploads ?? [],
     attachments: values.attachments,
-    computer: values.computer,
+    computer: Number(values.computer),
   } as CliArgs
-  for (const key of ['db', 'snapshot', 'attachments', 'computer'] as const) {
+  for (const key of ['db', 'snapshot', 'attachments'] as const) {
     if (!args[key]) {
       console.error(`Missing required argument: --${key}`)
       process.exit(2)
     }
+  }
+  if (!Number.isInteger(args.computer) || args.computer <= 0) {
+    console.error('Missing or invalid argument: --computer (positive integer computer id)')
+    process.exit(2)
   }
   if (args.uploads.length === 0) {
     console.error('Missing required argument: --uploads (repeatable, newest generation first)')
@@ -84,7 +90,27 @@ function main(): void {
       `  agents: source=${report.agents.source} imported=${report.agents.imported} dropped=${report.agents.dropped} (external runtime)`,
     )
     if (report.stubRepos.length > 0)
-      console.log(`  补建 repo 桩（v5 已删 repo 但任务仍在）：${report.stubRepos.join(', ')}`)
+      console.log(`  补建 repo 桩（占 repo ID 小段）：${report.stubRepos.join(', ')}`)
+    if (report.deadAuthors.length > 0) {
+      console.log(`  死事件 author 墓碑（agents 表无行，UI 显示已删除 Agent）：`)
+      for (const item of report.deadAuthors)
+        console.log(`    #${item.tombstoneId} ← ${item.slug}（${item.events} 条事件）`)
+    }
+    if (report.renamedNames.length > 0) {
+      console.log('  名称消歧（NOCASE 撞名追加后缀）：')
+      for (const item of report.renamedNames)
+        console.log(`    ${item.table}.${item.key}: ${item.from} → ${item.to}`)
+    }
+    if (report.droppedCredentialRefs.length > 0) {
+      console.log('  剔除的死凭证引用（任务保持，引用删除）：')
+      for (const item of report.droppedCredentialRefs)
+        console.log(`    ${item.task} → ${item.credential}`)
+    }
+    if (report.droppedAgentChanges > 0)
+      console.log(`  剔除 agentChanges 死条目：${report.droppedAgentChanges} 处`)
+    console.log(
+      `  mention 重写：rewritten=${report.mentions.rewritten} keptUnmapped=${report.mentions.keptUnmapped}（死引用/别名保留）`,
+    )
     console.log(
       `  taskEvents: source=${report.taskEvents.source} imported=${report.taskEvents.imported} dropped=${report.taskEvents.dropped} (stage_changed)`,
     )
