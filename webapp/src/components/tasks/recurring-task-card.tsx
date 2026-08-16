@@ -203,7 +203,7 @@ export function RecurringTaskCard({
                 <AgentStateBadge
                   key={id}
                   state={presentation?.badgeState ?? 'not-running'}
-                  name={id}
+                  name={`#${id}`}
                   label={presentation?.badgeLabel ?? '无 Session'}
                   reachability={presentation?.reachability}
                 />

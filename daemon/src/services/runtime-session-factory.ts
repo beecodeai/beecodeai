@@ -8,8 +8,8 @@ import type { FirstPromptContext } from './event-first-prompt'
 
 export function startDriver(
   registry: SessionRegistry,
-  sessionId: string,
-  agentId: string,
+  sessionId: number,
+  agentId: number,
   turnQueue: TurnQueue<QueuedTaskEvent>,
   firstPromptContext: FirstPromptContext,
   session: RuntimeSessionHandle,
@@ -58,7 +58,7 @@ export interface PromptDriverHandle {
 export function startPromptDriver(
   promptStream: AsyncGenerator<EventBatch>,
   session: RuntimeSessionHandle,
-  sessionId: string,
+  sessionId: number,
   registry: SessionRegistry,
   writeUserPrompt = true,
   onFailure?: (error: unknown) => void | Promise<void>,

@@ -9,7 +9,7 @@ import { taskSessionWrappersDir } from '../../src/services/task-paths'
 
 describe('buildSessionEnvironment', () => {
   it('preserves the trusted login environment while only reordering PATH', () => {
-    const wrappersDir = taskSessionWrappersDir(1001, 'session-1')
+    const wrappersDir = taskSessionWrappersDir(1001, 191146)
     const loginEnv = {
       HOME: '/home/user',
       PATH: ['/custom/bin', wrappersDir, '/usr/bin', BIN_DIR, '/custom/bin'].join(delimiter),

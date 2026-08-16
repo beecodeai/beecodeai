@@ -123,8 +123,8 @@ async function runCli(
   const context = encodeSessionContext({
     serverUrl,
     daemonUrl: 'http://127.0.0.1:1',
-    sessionId: 'session-list-output',
-    agentId: 'agent-list-output',
+    sessionId: 810447,
+    agentId: 720410,
     taskId: TASK_ID,
   })
   const cwd = mkdtempSync(join(tmpdir(), 'cli-list-output-'))

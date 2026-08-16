@@ -49,10 +49,10 @@ export type ResourceFact =
 interface SessionInfoSheetProps {
   open: boolean
   onClose: () => void
-  sessionId?: string
+  sessionId?: number
   taskTitle?: string
   taskId?: number
-  agentId?: string
+  agentId?: number
   taskStatus?: 'open' | 'closed'
   desiredState?: SessionDesiredState
   desiredReason?: SessionDesiredReason
@@ -60,7 +60,7 @@ interface SessionInfoSheetProps {
   lastStatusAt?: number | null
   presentationState?: AgentState
   computerName?: string
-  computerId?: string
+  computerId?: number
   reachability?: ComputerReachability
   model?: string
   workdirFact?: WorkdirFact
@@ -130,7 +130,7 @@ export function SessionInfoSheet({
           <div className="divide-y divide-border">
             {taskTitle && <InfoRow label="任务标题" value={taskTitle} multiline />}
             {taskId && <InfoRow label="任务 ID" value={String(taskId)} />}
-            {agentId && <InfoRow label="Agent ID" value={agentId} />}
+            {agentId && <InfoRow label="Agent ID" value={String(agentId)} />}
             {taskStatus && <InfoRow label="任务状态" value={taskStatus} />}
             {desiredState && <InfoRow label="期望状态" value={desiredState} />}
             {desiredReason && <InfoRow label="期望原因" value={desiredReason} />}

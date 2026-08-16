@@ -1,10 +1,10 @@
 import type { SessionRow } from '@/lib/schemas/sessions.js'
 
 export interface SessionConfig {
-  id: string
+  id: number
   taskId: number
-  agentId: string
-  computerId: string
+  agentId: number
+  computerId: number
   desiredState: SessionRow['desiredState']
   desiredReason: SessionRow['desiredReason']
   lastStatus: SessionRow['lastStatus']

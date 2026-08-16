@@ -47,17 +47,26 @@ describe('production managed Runtime self-tests', () => {
 
   it('creates required providers once and runs manifest-derived runtimes sequentially', async () => {
     const calls: Array<{ method: string; params: Record<string, unknown> }> = []
+    let providerIndex = 0
+    const agentRuntime = new Map<number, string>()
     const rpc = vi.fn(
       async (_serverUrl: string, method: string, params: Record<string, unknown>) => {
         calls.push({ method, params })
+        if (method === 'modelProvider/create')
+          return { id: [774688, 879680, 753370][providerIndex++] }
+        if (method === 'agent/create') {
+          const id = 603396 + agentRuntime.size
+          agentRuntime.set(id, String(params.runtimeType))
+          return { id }
+        }
         if (method === 'agent/selfTest') {
-          const runtime = String(params.agentId).replace('acceptance-', '')
+          const runtime = agentRuntime.get(Number(params.agentId))!
           return {
             ok: true,
             agentComment: `nonce-${runtime}`,
             durationMs: 10,
             taskId: runtime === 'claude' ? 1 : runtime === 'codex' ? 2 : 3,
-            sessionId: `session-${runtime}`,
+            sessionId: runtime === 'claude' ? 335153 : runtime === 'codex' ? 335154 : 335155,
             ...CLOSED_SELF_TEST_EVIDENCE,
           }
         }
@@ -65,14 +74,14 @@ describe('production managed Runtime self-tests', () => {
       },
     )
     const profiles = {
-      anthropic: { id: 'acc-anthropic', env: { TOKEN: 'secret-a' } },
+      anthropic: { id: 774688, env: { TOKEN: 'secret-a' } },
       openai: { id: 'acc-openai', env: { TOKEN: 'secret-b' } },
       openaiResponses: { id: 'acc-response', env: { TOKEN: 'secret-c' } },
     }
 
     const result = await runManagedRuntimeSelfTests({
       serverUrl: 'http://server',
-      computerId: 'computer-1',
+      computerId: 248727,
       runtimeTypes: ['claude', 'codex', 'opencode'],
       profiles,
       rpc,
@@ -92,10 +101,10 @@ describe('production managed Runtime self-tests', () => {
     expect(calls[3]).toEqual({
       method: 'agent/create',
       params: {
-        id: 'acceptance-claude',
-        computerId: 'computer-1',
+        name: 'Acceptance claude',
+        computerId: 248727,
         runtimeType: 'claude',
-        providerId: 'acc-anthropic',
+        providerId: 774688,
       },
     })
     expect(result.runtimeTypes).toEqual(['claude', 'codex', 'opencode'])
@@ -103,15 +112,19 @@ describe('production managed Runtime self-tests', () => {
   })
 
   it('fails closed on the first invalid or failed Runtime outcome', async () => {
+    let providerId = 700000
+    let agentId = 603395
     const rpc = vi.fn(async (_url: string, method: string, params: Record<string, unknown>) => {
+      if (method === 'modelProvider/create') return { id: ++providerId }
+      if (method === 'agent/create') return { id: ++agentId }
       if (method !== 'agent/selfTest') return { ok: true }
-      if (params.agentId === 'acceptance-codex') return { ok: false }
+      if (params.agentId === 603397) return { ok: false }
       return {
         ok: true,
         agentComment: 'nonce',
         durationMs: 1,
         taskId: 1015,
-        sessionId: 'session',
+        sessionId: 372117,
         ...CLOSED_SELF_TEST_EVIDENCE,
       }
     })
@@ -119,7 +132,7 @@ describe('production managed Runtime self-tests', () => {
     await expect(
       runManagedRuntimeSelfTests({
         serverUrl: 'http://server',
-        computerId: 'computer-1',
+        computerId: 248727,
         runtimeTypes: ['claude', 'codex', 'opencode'],
         profiles: {
           anthropic: { id: 'a', env: {} },
@@ -138,23 +151,26 @@ describe('production managed Runtime self-tests', () => {
 })
 
 it('rejects a success-shaped response when any closure evidence is missing or false', async () => {
+  let generatedId = 700000
   const rpc = vi.fn(async (_url: string, method: string) =>
-    method === 'agent/selfTest'
-      ? {
-          ok: true,
-          agentComment: 'nonce',
-          durationMs: 1,
-          taskId: 1015,
-          sessionId: 'session',
-          ...CLOSED_SELF_TEST_EVIDENCE,
-          relayDrained: false,
-        }
-      : { ok: true },
+    method === 'modelProvider/create' || method === 'agent/create'
+      ? { id: ++generatedId }
+      : method === 'agent/selfTest'
+        ? {
+            ok: true,
+            agentComment: 'nonce',
+            durationMs: 1,
+            taskId: 1015,
+            sessionId: 372117,
+            ...CLOSED_SELF_TEST_EVIDENCE,
+            relayDrained: false,
+          }
+        : { ok: true },
   )
   await expect(
     runManagedRuntimeSelfTests({
       serverUrl: 'http://server',
-      computerId: 'computer-1',
+      computerId: 248727,
       runtimeTypes: ['claude'],
       profiles: {
         anthropic: { id: 'a', env: {} },

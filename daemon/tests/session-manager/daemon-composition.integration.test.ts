@@ -79,7 +79,7 @@ describe('production Daemon Session composition', () => {
     const configPath = join(dir, 'computer.json')
     const { writeComputerConfigAtomic } = await import('../../src/computer/config')
     await writeComputerConfigAtomic(configPath, {
-      computerId: 'c1',
+      computerId: 859458,
       serverUrl: `http://127.0.0.1:${address.port}`,
     })
     const { Daemon } = await import('../../src/daemon')
@@ -95,7 +95,7 @@ describe('production Daemon Session composition', () => {
       const ensure = await fetch(`http://127.0.0.1:${daemonPort}/api/daemon/session/ensure`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ sessionId: 's1', taskId: 1013, agentId: 'a1' }),
+        body: JSON.stringify({ sessionId: 335153, taskId: 1013, agentId: 603396 }),
       })
       expect(ensure.status).toBe(200)
       expect(await ensure.json()).toEqual({ status: 'accepted', lastStatus: 'preparing' })
@@ -105,7 +105,7 @@ describe('production Daemon Session composition', () => {
         const status = await fetch(`http://127.0.0.1:${daemonPort}/api/daemon/session/status`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ sessionIds: ['s1'] }),
+          body: JSON.stringify({ sessionIds: [335153] }),
         })
         return (
           ((await status.json()) as { sessions: Array<{ lastStatus: string }> }).sessions[0]

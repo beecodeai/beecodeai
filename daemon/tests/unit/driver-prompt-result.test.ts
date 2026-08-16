@@ -17,7 +17,7 @@ vi.mock('../../src/db/session-checkpoints.js', () => ({
   getOrCreateSessionCheckpoint: vi.fn(() => ({ lastConsumedEventId: 0 })),
 }))
 vi.mock('../../src/db/tasks.js', () => ({
-  getTask: vi.fn(() => ({ agentIds: ['a1'] })),
+  getTask: vi.fn(() => ({ agentIds: [603396] })),
 }))
 
 import { advanceConsumedEventId } from '../../src/db/session-checkpoints'
@@ -51,7 +51,7 @@ function makeEventStream(text: string) {
     event: {
       id: 1,
       taskId: 1013,
-      authorId: 'u1',
+      authorId: 114423,
       authorType: 'human',
       authorTaskId: null,
       createdAt: NOW,
@@ -62,8 +62,8 @@ function makeEventStream(text: string) {
   })
   tq.close()
   return consumeEvents({
-    sessionId: 's1',
-    agentId: 'a1',
+    sessionId: 335153,
+    agentId: 603396,
     turnQueue: tq,
     firstPromptContext: { task: { id: 1013, title: 'T' } },
   })
@@ -132,7 +132,7 @@ describe('startPromptDriver (production)', () => {
         event: {
           id,
           taskId: 1013,
-          authorId: 'u1',
+          authorId: 114423,
           authorType: 'human',
           authorTaskId: null,
           createdAt: NOW + id,
@@ -144,8 +144,8 @@ describe('startPromptDriver (production)', () => {
     }
     tq.close()
     const stream = consumeEvents({
-      sessionId: 's1',
-      agentId: 'a1',
+      sessionId: 335153,
+      agentId: 603396,
       turnQueue: tq,
       firstPromptContext: { task: { id: 1013, title: 'T' } },
     })

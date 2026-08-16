@@ -54,7 +54,7 @@ describe('ComputerConfigStore watcher failures', () => {
       issues: ['watch: watch died'],
     })
     await writeComputerConfigAtomic(path, {
-      computerId: 'c1',
+      computerId: 859458,
       serverUrl: 'https://server.test',
     })
     changes[0]?.('computer.json')
@@ -67,7 +67,7 @@ describe('ComputerConfigStore watcher failures', () => {
     expect(store.snapshot()).toMatchObject({
       generation: 3,
       valid: true,
-      config: { computerId: 'c1' },
+      config: { computerId: 859458 },
     })
     expect(seen).toEqual([1, 2, 3])
     await store.stop()

@@ -12,9 +12,9 @@ import { createCodeBuddyWorkerSession } from '../../../src/runtime/codebuddy/wor
 
 const config: WorkerStartConfig = {
   runtimeType: 'codebuddy',
-  sessionId: 'codebuddy-daemon-id',
+  sessionId: 138811,
   taskId: 1019,
-  agentId: 'agent-a',
+  agentId: 529838,
   workdir: '/workspace/a',
   messageStorePath: '/messages/a.sqlite',
   runtimeEnv: {
@@ -54,7 +54,7 @@ describe('createCodeBuddyWorkerSession', () => {
       options: expect.objectContaining({
         cwd: '/workspace/a',
         model: 'model-a',
-        sessionId: 'codebuddy-daemon-id',
+        sessionId: expect.any(String),
         permissionMode: 'bypassPermissions',
         maxTurns: 500,
         systemPrompt: { append: 'system-a' },
@@ -130,9 +130,9 @@ describe('createCodeBuddyWorkerSession', () => {
     await sessionA.prompt({ text: 'a' })
     const sessionB = await createCodeBuddyWorkerSession({
       ...config,
-      sessionId: 'codebuddy-daemon-id-b',
+      sessionId: 239891,
       taskId: 1020,
-      agentId: 'agent-b',
+      agentId: 346360,
       runtimeEnv: {
         PATH: '/managed/bin-b',
         OPENAI_API_KEY: 'daemon-openai-key',

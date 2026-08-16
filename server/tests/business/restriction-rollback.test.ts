@@ -49,33 +49,38 @@ async function rpc(method: string, params: unknown = {}) {
   return { response, body: (await response.json()) as Record<string, unknown> }
 }
 
-async function createRepoAndTask(repoId = 'repo', title = 'Task') {
-  expect(
-    (await rpc('repo/create', { id: repoId, gitUrl: `https://example.test/${repoId}.git` }))
-      .response.status,
-  ).toBe(200)
-  const task = await rpc('task/create', { repoId, title })
+async function createRepoAndTask(repoName = 'Repo', title = 'Task') {
+  const repo = await rpc('repo/create', {
+    name: repoName,
+    gitUrl: `https://example.test/${encodeURIComponent(repoName)}.git`,
+  })
+  expect(repo.response.status).toBe(200)
+  const task = await rpc('task/create', { repoId: repo.body.id, title })
   expect(task.response.status).toBe(200)
   return task.body
 }
 
 describe('session/get RPC contract', () => {
   it('accepts sessionId and rejects the legacy id field', async () => {
-    const computerId = (await rpc('computer/create', { displayName: 'Contract computer' })).body
-      .computerId as string
-    await rpc('agent/create', { id: 'contract-agent', computerId, runtimeType: 'claude' })
+    const computerId = (await rpc('computer/create', { name: 'Contract computer' })).body
+      .computerId as number
+    await rpc('agent/create', {
+      name: 'Fixture agent contract-agent',
+      computerId,
+      runtimeType: 'claude',
+    })
     const task = await createRepoAndTask('contract-repo', 'Contract task')
     db.sqlite
       .prepare(
-        "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('session-contract',?,?,?,'active',1,1)",
+        "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(1,?,?,?,'active',1,1)",
       )
-      .run(task.id, 'contract-agent', computerId)
+      .run(task.id, 1, computerId)
 
-    const found = await rpc('session/get', { sessionId: 'session-contract' })
+    const found = await rpc('session/get', { sessionId: 1 })
     expect(found.response.status).toBe(200)
-    expect(found.body).toMatchObject({ id: 'session-contract', desiredState: 'active' })
+    expect(found.body).toMatchObject({ id: 1, desiredState: 'active' })
 
-    const legacy = await rpc('session/get', { id: 'session-contract' })
+    const legacy = await rpc('session/get', { id: 1 })
     expect(legacy.response.status).toBe(400)
     expect(legacy.body.code).toBe('InvalidParams')
   })
@@ -84,7 +89,8 @@ describe('session/get RPC contract', () => {
 describe('legacy permissive inbound schemas', () => {
   it('strips unknown top-level fields while preserving legacy strict list schemas', async () => {
     const created = await rpc('repo/create', {
-      id: 'repo.with.dot',
+      name: 'Fixture repo repo.with.dot',
+
       gitUrl: 'https://example.test/repo.git',
       extensionField: { future: true },
     })
@@ -97,8 +103,12 @@ describe('legacy permissive inbound schemas', () => {
   })
 
   it('preserves every legacy strict list, memory, PR, and transient contract', async () => {
-    const computer = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
-    await rpc('agent/create', { id: 'agent', computerId: computer, runtimeType: 'claude' })
+    const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
+    await rpc('agent/create', {
+      name: 'Fixture agent agent',
+      computerId: computer,
+      runtimeType: 'claude',
+    })
     const task = await createRepoAndTask()
     const strictCalls: Array<[string, Record<string, unknown>]> = [
       ['agent/list', { extensionField: true }],
@@ -107,7 +117,7 @@ describe('legacy permissive inbound schemas', () => {
       ['modelProvider/list', { extensionField: true }],
       ['repo/list', { extensionField: true }],
       ['task/list', { extensionField: true }],
-      ['memory/list', { agentId: 'agent', extensionField: true }],
+      ['memory/list', { agentId: 1, extensionField: true }],
       [
         'pullRequest/view',
         { taskId: task.id, url: 'https://github.com/example/repo/pull/1', extensionField: true },
@@ -122,10 +132,11 @@ describe('legacy permissive inbound schemas', () => {
   })
 
   it('strips unknown fields across CRUD, comment, workflow, and transient routes', async () => {
-    const computer = (await rpc('computer/create', { displayName: 'C', extensionField: true })).body
-      .computerId as string
+    const computer = (await rpc('computer/create', { name: 'C', extensionField: true })).body
+      .computerId as number
     const agent = await rpc('agent/create', {
-      id: 'agent',
+      name: 'Fixture agent agent',
+
       computerId: computer,
       runtimeType: 'claude',
       extensionField: true,
@@ -141,18 +152,22 @@ describe('legacy permissive inbound schemas', () => {
     expect(
       (await rpc('comment/list', { taskId: task.id, extensionField: true })).response.status,
     ).toBe(200)
-    expect(
-      (await rpc('session/get', { sessionId: 'missing', extensionField: true })).body.code,
-    ).toBe('SessionNotFound')
+    expect((await rpc('session/get', { sessionId: 999999, extensionField: true })).body.code).toBe(
+      'SessionNotFound',
+    )
   })
 
   it('strips unknown fields inside task update-agent changes', async () => {
-    const computer = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
-    await rpc('agent/create', { id: 'agent', computerId: computer, runtimeType: 'claude' })
+    const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
+    await rpc('agent/create', {
+      name: 'Fixture agent agent',
+      computerId: computer,
+      runtimeType: 'claude',
+    })
     const task = await createRepoAndTask()
     const updated = await rpc('task/updateAgents', {
       id: task.id,
-      changes: [{ action: 'assign_agent', agentId: 'agent', futureField: 'ignored' }],
+      changes: [{ action: 'assign_agent', agentId: 1, futureField: 'ignored' }],
     })
     expect(updated.response.status).toBe(200)
     const events = (await rpc('task/getEvents', { taskId: task.id })).body.items as Array<
@@ -272,23 +287,23 @@ describe('legacy attachment upload limit', () => {
 
 describe('legacy ordering', () => {
   it('orders tasks and repos by createdAt descending', async () => {
-    for (const [id, createdAt, taskId] of [
-      ['older', 100, 1],
-      ['newer', 200, 2],
+    for (const [id, name, createdAt, taskId] of [
+      [10, 'Older', 100, 1],
+      [11, 'Newer', 200, 2],
     ] as const) {
       db.sqlite
         .prepare(
-          "INSERT INTO repos(id,repoType,gitUrl,credentialIds,createdAt,updatedAt) VALUES(?,'git',?,'[]',?,?)",
+          "INSERT INTO repos(id,name,repoType,gitUrl,credentialIds,createdAt,updatedAt) VALUES(?,?,'git',?,'[]',?,?)",
         )
-        .run(id, `https://example.test/${id}.git`, createdAt, createdAt)
+        .run(id, name, `https://example.test/${id}.git`, createdAt, createdAt)
       db.sqlite
         .prepare(
           "INSERT INTO tasks(id,repoId,title,description,status,agentIds,pausedAgentIds,relatedIds,recurringAgentIds,credentialIds,referencedRepoIds,createdAt,updatedAt) VALUES(?,?,?,?,'open','[]','[]','[]','[]','[]','[]',?,?)",
         )
-        .run(taskId, id, id, '', createdAt, createdAt)
+        .run(taskId, id, name, '', createdAt, createdAt)
     }
-    expect(((await rpc('repo/list')).body.items as Array<{ id: string }>).map((x) => x.id)).toEqual(
-      ['newer', 'older'],
+    expect(((await rpc('repo/list')).body.items as Array<{ id: number }>).map((x) => x.id)).toEqual(
+      [11, 10],
     )
     expect(((await rpc('task/list')).body.items as Array<{ id: number }>).map((x) => x.id)).toEqual(
       [2, 1],
@@ -309,28 +324,37 @@ describe('legacy ordering', () => {
 })
 
 describe('legacy repo mutation and slug behavior', () => {
-  it('defaults repoType to git and accepts legacy 1-64 character slugs including dots', async () => {
-    for (const id of ['a', 'repo.with-dots_1', `a${'b'.repeat(62)}z`]) {
-      const result = await rpc('repo/create', { id, gitUrl: `https://example.test/${id}.git` })
-      expect(result.response.status, id).toBe(200)
-      expect(result.body.repoType).toBe('git')
-    }
-    for (const id of ['.bad', 'bad.', `a${'b'.repeat(64)}`])
-      expect(
-        (await rpc('repo/create', { id, gitUrl: 'https://example.test/x.git' })).response.status,
-      ).toBe(400)
+  it('allocates numeric IDs and normalizes required case-insensitive unique names', async () => {
+    const first = await rpc('repo/create', {
+      name: '  Example Repo  ',
+      gitUrl: 'https://example.test/a.git',
+    })
+    expect(first.response.status).toBe(200)
+    expect(first.body).toMatchObject({
+      id: expect.any(Number),
+      name: 'Example Repo',
+      repoType: 'git',
+    })
+    expect(
+      (await rpc('repo/create', { name: 'example repo', gitUrl: 'https://example.test/b.git' }))
+        .response.status,
+    ).toBe(409)
+    expect(
+      (await rpc('repo/create', { name: '   ', gitUrl: 'https://example.test/c.git' })).response
+        .status,
+    ).toBe(400)
   })
 
   it('updates repoType and localPath atomically while keeping computerId immutable', async () => {
-    const computer = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
+    const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     db.sqlite
       .prepare(
-        "INSERT INTO repos(id,repoType,computerId,gitUrl,localPath,credentialIds,createdAt,updatedAt) VALUES('switchable','git',?,'https://example.test/x.git',NULL,'[]',1,1)",
+        "INSERT INTO repos(id,name,repoType,computerId,gitUrl,localPath,credentialIds,createdAt,updatedAt) VALUES(2,'Repo 2','git',?,'https://example.test/x.git',NULL,'[]',1,1)",
       )
       .run(computer)
 
     const local = await rpc('repo/update', {
-      id: 'switchable',
+      id: 2,
       repoType: 'local_path',
       localPath: '/workspace/repo',
       gitUrl: null,
@@ -344,7 +368,7 @@ describe('legacy repo mutation and slug behavior', () => {
     })
 
     const git = await rpc('repo/update', {
-      id: 'switchable',
+      id: 2,
       repoType: 'git',
       localPath: null,
       gitUrl: 'https://example.test/next.git',
@@ -352,7 +376,9 @@ describe('legacy repo mutation and slug behavior', () => {
     expect(git.response.status).toBe(200)
     expect(git.body).toMatchObject({ repoType: 'git', localPath: null })
 
-    const immutable = await rpc('repo/update', { id: 'switchable', computerId: 'other' })
+    const otherComputer = (await rpc('computer/create', { name: 'Other' })).body
+      .computerId as number
+    const immutable = await rpc('repo/update', { id: 2, computerId: otherComputer })
     expect(immutable.response.status).toBe(409)
     expect(immutable.body.code).toBe('ImmutableField')
   })

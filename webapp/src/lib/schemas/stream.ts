@@ -3,7 +3,7 @@ import type { SDKMessage } from './messages'
 
 const RelayIdentitySchema = z.object({
   type: z.string().min(1),
-  sessionId: z.string().min(1),
+  sessionId: z.number().int().positive().safe(),
   seq: z.number().int().positive().finite(),
   data: z.unknown(),
 })
@@ -15,7 +15,7 @@ export type SessionRelayEvent = z.infer<typeof SessionRelayEventSchema>
 export type StreamEventSDKMessage = {
   type: 'SDKMessage'
   data: SDKMessage
-  sessionId: string
+  sessionId: number
   seq: number
 }
 
@@ -25,14 +25,14 @@ export type StreamEventSessionTerminated = {
     reason: 'dead' | 'closed'
     error?: { code: string; message: string }
   }
-  sessionId: string
+  sessionId: number
   seq: number
 }
 
 export type StreamEventUserPrompt = {
   type: 'UserPrompt'
   data: { text: string }
-  sessionId: string
+  sessionId: number
   seq: number
 }
 

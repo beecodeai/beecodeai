@@ -5,11 +5,7 @@ import { RpcError, type RpcHandler } from '../rpc'
 
 const HealthSchema = z
   .object({
-    computerId: z
-      .string()
-      .min(1)
-      .max(256)
-      .refine((value) => value.trim().length > 0, 'computerId must not be blank'),
+    computerId: z.number().int().positive().safe(),
   })
   .strict()
 export function createComputerHealthHandler(

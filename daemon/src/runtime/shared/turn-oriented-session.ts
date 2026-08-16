@@ -22,7 +22,7 @@ interface QueueEntry {
 }
 
 export abstract class TurnOrientedSession implements IRuntimeSession {
-  abstract readonly sessionId: string
+  abstract readonly sessionId: number
   abstract readonly runtimeSessionId: string
 
   private outQueue: QueueEntry[] = []

@@ -2,7 +2,10 @@ import { z } from 'zod'
 import type { ComputerConfig } from './config'
 import type { RegisterResult } from './register-controller'
 
-const successSchema = z.object({ ok: z.literal(true), computerId: z.string() })
+const successSchema = z.object({
+  ok: z.literal(true),
+  computerId: z.number().int().positive().safe(),
+})
 const JSON_CONTENT_TYPE = /^application\/json(?:\s*;|$)/i
 
 const errorSchema = z

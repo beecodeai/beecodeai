@@ -49,11 +49,11 @@ interface TaskInputBarProps {
   currentWorkflowStage?: WorkflowStage
   privilegedMode?: boolean
   /** 任务所属代码库 ID（用于置灰当前代码库） */
-  repoId?: string
+  repoId?: number
   task?: TaskConfig
-  onAssignTaskRole?: (agentId: string, role: TaskRole) => Promise<void>
-  onPauseTaskAgent?: (agentId: string) => Promise<void>
-  onResumeTaskAgent?: (agentId: string) => Promise<void>
+  onAssignTaskRole?: (agentId: number, role: TaskRole) => Promise<void>
+  onPauseTaskAgent?: (agentId: number) => Promise<void>
+  onResumeTaskAgent?: (agentId: number) => Promise<void>
 }
 
 export function TaskInputBar({
@@ -153,7 +153,7 @@ export function TaskInputBar({
   const restoreEditorFocus = useCallback(() => editorRef.current?.focus(), [])
   const closeAgentSheet = useCallback(() => setMentionPickerOpen(false), [])
   const handleMentionPick = useCallback(
-    (agentId: string) => {
+    (agentId: number) => {
       editorRef.current?.insertMention(agentId)
       requestAnimationFrame(restoreEditorFocus)
     },

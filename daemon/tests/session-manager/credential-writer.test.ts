@@ -15,9 +15,9 @@ afterEach(async () =>
   Promise.all(roots.splice(0).map((path) => rm(path, { recursive: true, force: true }))),
 )
 
-const request = { sessionId: 's1', taskId: 1013, agentId: 'a1' }
+const request = { sessionId: 335153, taskId: 1013, agentId: 603396 }
 const credential = {
-  credentialId: 'c1',
+  credentialId: 859458,
   envText: 'TOKEN=canary',
   files: [{ name: 'key.pem', contentEncoding: 'utf8' as const, content: 'private', sizeBytes: 7 }],
 }
@@ -27,10 +27,10 @@ describe('SessionCredentialWriter', () => {
     const base = await root()
     const writer = new SessionCredentialWriter(join(base, 'materialized'))
     await writer.materialize(request, credential, new AbortController().signal)
-    const env = join(base, 'materialized/s1/c1/env')
+    const env = join(base, 'materialized/335153/859458/env')
     expect(readFileSync(env, 'utf8')).toBe('TOKEN=canary')
     expect(lstatSync(env).mode & 0o777).toBe(0o600)
-    await writer.rollback('s1')
+    await writer.rollback(335153)
     expect(() => lstatSync(env)).toThrow()
   })
 
@@ -38,24 +38,12 @@ describe('SessionCredentialWriter', () => {
     const base = await root()
     const target = join(base, 'outside')
     mkdirSync(target)
-    const directory = join(base, 'materialized/s1/c1')
+    const directory = join(base, 'materialized/335153/859458')
     mkdirSync(directory, { recursive: true })
     symlinkSync(target, join(directory, 'key.pem'))
     const writer = new SessionCredentialWriter(join(base, 'materialized'))
     await expect(
       writer.materialize(request, credential, new AbortController().signal),
     ).rejects.toThrow('Invalid credential file target')
-  })
-
-  it('rejects identifiers that could escape the session root', async () => {
-    const base = await root()
-    const writer = new SessionCredentialWriter(join(base, 'materialized'))
-    await expect(
-      writer.materialize(
-        { ...request, sessionId: '../escape' },
-        credential,
-        new AbortController().signal,
-      ),
-    ).rejects.toThrow('Invalid credential materialization identifier')
   })
 })

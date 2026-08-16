@@ -1,8 +1,8 @@
 export interface LocalUsageSession {
-  id: string
+  id: number
   runtimeSessionId?: string | null
   taskId: number
-  agentId: string
+  agentId: number
   runtimeType: string
 }
 
@@ -12,8 +12,8 @@ export interface UsageTask {
 }
 
 export interface UsageAgent {
-  id: string
-  displayName: string
+  id: number
+  name: string
 }
 
 export type UsageSource = 'claude' | 'codex'
@@ -55,8 +55,8 @@ export type UsageSourceReport =
 export interface UsageTaskRow extends TokenUsage {
   taskId: number
   taskTitle: string
-  agentId: string
-  agentDisplayName: string
+  agentId: number
+  agentName: string
   runtimeType: string
   sessionCount: number
 }

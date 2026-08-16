@@ -16,7 +16,7 @@ export interface ComputerControlPlaneOptions {
   ) => Promise<RegisterResult>
   stopRuntimes: (
     reason: 'computer_deleted' | 'daemon_shutdown',
-  ) => Promise<Array<{ id: string; message: string }>>
+  ) => Promise<Array<{ id: number; message: string }>>
   sleep?: (ms: number) => Promise<void>
   now?: () => number
   random?: () => number
@@ -67,7 +67,7 @@ export class ComputerControlPlane {
 export interface PublicComputerConfiguration {
   generation: number
   valid: boolean
-  computerId: string | null
+  computerId: number | null
   serverUrl: string | null
   issues: string[]
 }

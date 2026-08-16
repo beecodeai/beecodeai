@@ -47,9 +47,9 @@ import { createOpenCodeWorkerSession } from '../../../src/runtime/opencode/worke
 
 const config: WorkerStartConfig = {
   runtimeType: 'opencode',
-  sessionId: 'daemon-session',
+  sessionId: 585616,
   taskId: 1019,
-  agentId: 'agent-a',
+  agentId: 529838,
   workdir: '/workspace/a',
   messageStorePath: '/messages/a.sqlite',
   wrappersDir: '/session/wrappers',
@@ -69,7 +69,7 @@ describe('createOpenCodeWorkerSession', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    mockBuildProvider.mockReturnValue({ providerId: 'provider-a', modelID: 'model-a' })
+    mockBuildProvider.mockReturnValue({ providerId: 480203, modelID: 'model-a' })
     mockCreateConfig.mockReturnValue('/configs/daemon-session')
     mockCreateServer.mockResolvedValue({ url: 'http://127.0.0.1:9999', close: closeServer })
     mockCreateClient.mockReturnValue({
@@ -99,12 +99,12 @@ describe('createOpenCodeWorkerSession', () => {
 
     expect(mockCreateConfig).toHaveBeenCalledWith(
       '/configs/daemon-session',
-      [expect.objectContaining({ providerId: 'provider-a' })],
+      [expect.objectContaining({ providerId: 480203 })],
       'system-a',
     )
     expect(mockCreateServer).toHaveBeenCalledWith(
       'opencode',
-      [expect.objectContaining({ providerId: 'provider-a' })],
+      [expect.objectContaining({ providerId: 480203 })],
       expect.objectContaining({ v2ConfigDir: '/configs/daemon-session' }),
     )
     expect(mockCreateClient).toHaveBeenCalledWith({

@@ -35,7 +35,7 @@ describe('EventCatchUpLane', () => {
       [5, { items: [], readThroughEventId: 5, hasMore: false }],
     ])
     const lane = new EventCatchUpLane<Event>({
-      sessionId: 's1',
+      sessionId: 335153,
       taskId: 1013,
       persistedCursor: () => 0,
       fetchPage: async (after) => {
@@ -72,7 +72,7 @@ describe('EventCatchUpLane', () => {
       })
       .mockResolvedValue({ items: [], readThroughEventId: 6, hasMore: false })
     const lane = new EventCatchUpLane<Event>({
-      sessionId: 's1',
+      sessionId: 335153,
       taskId: 1013,
       persistedCursor: () => 0,
       fetchPage,
@@ -90,7 +90,7 @@ describe('EventCatchUpLane', () => {
 
   it('keeps the page blocked when validation or atomic admission fails', async () => {
     const invalid = new EventCatchUpLane<Event>({
-      sessionId: 's1',
+      sessionId: 335153,
       taskId: 1013,
       persistedCursor: () => 0,
       fetchPage: async () => ({
@@ -112,7 +112,7 @@ describe('EventCatchUpLane', () => {
 
     const admit = vi.fn().mockRejectedValue(new Error('atomic admission failed'))
     const blocked = new EventCatchUpLane<Event>({
-      sessionId: 's1',
+      sessionId: 335153,
       taskId: 1013,
       persistedCursor: () => 0,
       fetchPage: async () => ({
@@ -143,7 +143,7 @@ describe('EventCatchUpLane', () => {
       })
       .mockResolvedValue({ items: [], readThroughEventId: 0, hasMore: false })
     const lane = new EventCatchUpLane<Event>({
-      sessionId: 's1',
+      sessionId: 335153,
       taskId: 1013,
       persistedCursor: () => 0,
       fetchPage,
@@ -165,7 +165,7 @@ describe('EventCatchUpLane fail-closed recovery', () => {
     const admitBatch = vi.fn()
     const onError = vi.fn()
     const lane = new EventCatchUpLane<Event>({
-      sessionId: 's1',
+      sessionId: 335153,
       taskId: 1013,
       persistedCursor: () => 0,
       initialAdmittedEventIds: [5],
@@ -199,7 +199,7 @@ describe('EventCatchUpLane fail-closed recovery', () => {
         admitted.push(events.map((event) => event.id))
       })
     const lane = new EventCatchUpLane<Event>({
-      sessionId: 's1',
+      sessionId: 335153,
       taskId: 1013,
       persistedCursor: () => 0,
       fetchPage: async (after) => {
@@ -240,7 +240,7 @@ describe('EventCatchUpLane durable commit release', () => {
         : { items: [], readThroughEventId: after, hasMore: false },
     )
     const lane = new EventCatchUpLane<Event>({
-      sessionId: 's1',
+      sessionId: 335153,
       taskId: 1013,
       persistedCursor: () => persisted,
       fetchPage,
@@ -275,7 +275,7 @@ describe('EventCatchUpLane durable commit release', () => {
         : { items: [], readThroughEventId: after, hasMore: false },
     )
     const lane = new EventCatchUpLane<Event>({
-      sessionId: 's1',
+      sessionId: 335153,
       taskId: 1013,
       persistedCursor: () => persisted,
       fetchPage,

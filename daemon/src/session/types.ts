@@ -47,32 +47,32 @@ export type SessionEntryStatus =
 export type ProjectedSessionLifecycleEvent =
   | {
       type: 'result'
-      sessionId: string
+      sessionId: number
       taskId: number
-      agentId: string
+      agentId: number
       seq: number
       data: unknown
     }
   | {
       type: 'turn-ended'
-      sessionId: string
+      sessionId: number
       taskId: number
-      agentId: string
+      agentId: number
       seq: number
       fact: TurnEndedFact
     }
   | {
       type: 'session-terminal'
-      sessionId: string
+      sessionId: number
       taskId: number
-      agentId: string
+      agentId: number
       seq: number
       fact: SessionTerminalFact
     }
 
 export interface SessionEntry {
-  sessionId: string
-  agentId: string
+  sessionId: number
+  agentId: number
   taskId: number
   /** Runtime 类型（用于 store 写入等场景，冗余 agents.runtimeType） */
   runtimeType: string
@@ -117,41 +117,41 @@ export interface SessionRegistryOptions {
    * Session 死亡回调（SDK spawn 失败、consumer 抛错等）。
    * 由 DaemonRuntimeHost 注册，用于清理 DB 状态并广播。
    */
-  onSessionDead?: (sessionId: string, error: { code: string; message: string }) => void
+  onSessionDead?: (sessionId: number, error: { code: string; message: string }) => void
   /**
    * 运行中 turn 出错回调（如 Provider 返回 400、模型不支持图片等）。
    * 由 DaemonRuntimeHost 注册，用于把错误写进任务评论，避免用户只看到会话卡死。
    * 与 onSessionDead 互斥：onTurnError 是"turn 正常结束但结果错误"；
    * onSessionDead 是"consumer 抛异常 / session 不可用"。
    */
-  onTurnError?: (sessionId: string, error: { code: string; message: string }) => void
+  onTurnError?: (sessionId: number, error: { code: string; message: string }) => void
   /**
    * Session 关闭回调（显式 close 或 idle 超时关闭时触发）。
    * 由 DaemonRuntimeHost 注册，用于设置 endedAt 并广播。
    * 与 onSessionDead 互斥：SDK 死亡走 onSessionDead，正常关闭走 onSessionClosed。
    */
-  onSessionClosed?: (sessionId: string, info: SessionCloseInfo) => void
+  onSessionClosed?: (sessionId: number, info: SessionCloseInfo) => void
   /**
    * 状态变更回调（任何 registry 状态转换时触发）。
    * 由 DaemonRuntimeHost 注册，用于派生 status 广播 session.updated。
    */
-  onStatusChange?: (sessionId: string, newStatus: SessionEntryStatus) => void
+  onStatusChange?: (sessionId: number, newStatus: SessionEntryStatus) => void
 }
 
 export interface OpenSessionArgs {
-  sessionId: string
+  sessionId: number
   runtimeSession?: import('../runtime/interface').IRuntimeSession
   runtimeType?: string
-  agentId?: string
-  taskId?: number
+  agentId: number
+  taskId: number
   firstPromptContext?: FirstPromptContext
 }
 
 export interface OpenWorkerSessionArgs {
-  sessionId: string
+  sessionId: number
   runtimeSession: RuntimeSessionHandle
   runtimeType: string
   messageStorePath: string
-  agentId?: string
-  taskId?: number
+  agentId: number
+  taskId: number
 }

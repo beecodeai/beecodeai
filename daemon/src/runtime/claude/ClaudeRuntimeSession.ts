@@ -18,14 +18,14 @@ import type { InputInbox } from '../shared/input-inbox'
 
 /** ClaudeRuntimeSession 初始化参数 */
 export interface ClaudeSessionInit {
-  sessionId: string
+  sessionId: number
   runtimeSessionId: string
   query: Query
   inbox: InputInbox<SDKUserMessage>
 }
 
 export class ClaudeRuntimeSession implements IRuntimeSession {
-  readonly sessionId: string
+  readonly sessionId: number
   readonly runtimeSessionId: string
   private readonly query: Query
   private readonly inbox: InputInbox<SDKUserMessage>

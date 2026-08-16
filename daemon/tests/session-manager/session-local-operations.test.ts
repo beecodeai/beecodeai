@@ -32,8 +32,8 @@ async function start(
       ? async (sessionId, relationship) => options.workdir!(sessionId, relationship)
       : undefined,
   })
-  await manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
-  await manager.waitForBackground('s1')
+  await manager.ensure({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+  await manager.waitForBackground(335153)
   const app = buildApp({
     registry,
     router: createRouter({ sessionManager: manager }),
@@ -49,7 +49,7 @@ async function post(port: number, method: string) {
   const response = await fetch(`http://127.0.0.1:${port}/api/${method}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ sessionId: 's1' }),
+    body: JSON.stringify({ sessionId: 335153 }),
   })
   return { status: response.status, body: await response.json() }
 }
@@ -62,11 +62,11 @@ describe('daemon Session local operations HTTP', () => {
       { workdir },
     )
 
-    await expect(manager.workdir('s1')).resolves.toBe('/tmp/session-workdir')
-    expect(workdir).toHaveBeenCalledWith('s1', {
-      sessionId: 's1',
+    await expect(manager.workdir(335153)).resolves.toBe('/tmp/session-workdir')
+    expect(workdir).toHaveBeenCalledWith(335153, {
+      sessionId: 335153,
       taskId: 1013,
-      agentId: 'a1',
+      agentId: 603396,
     })
   })
 

@@ -12,7 +12,8 @@ import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
 import { useRepoStore } from '@/services/repo-store'
 
-function folderColorIndex(id: string): number {
+function folderColorIndex(repoId: number): number {
+  const id = String(repoId)
   let hash = 0
   for (let i = 0; i < id.length; i++) {
     hash = id.charCodeAt(i) + ((hash << 5) - hash)
@@ -113,7 +114,7 @@ export function ReposList() {
 
                   <div className="flex-1 min-w-0">
                     <div className="text-[17px] font-medium text-foreground truncate">
-                      {repo.id}
+                      {repo.name} · #{repo.id}
                     </div>
                     <div className="flex items-center gap-1 text-xs text-muted-foreground mt-0.5 truncate">
                       {repo.repoType === 'local_path' ? (

@@ -38,8 +38,8 @@ export interface EventBatch {
 }
 
 export interface ConsumeEventsOptions {
-  sessionId: string
-  agentId: string
+  sessionId: number
+  agentId: number
   turnQueue: TurnQueue<QueuedTaskEvent>
   firstPromptContext: FirstPromptContext
   onCommitted?(maxEventId: number): void

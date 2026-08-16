@@ -3,10 +3,10 @@
  */
 
 export interface AgentResponse {
-  id: string
-  computerId: string
-  displayName: string
-  providerId: string | null
+  id: number
+  computerId: number
+  name: string
+  providerId: number | null
   builtinModel: string | null
   description: string
   runtimeType: string
@@ -16,9 +16,9 @@ export interface AgentResponse {
 }
 
 export interface CreateAgentParams {
-  id: string
-  computerId: string
-  providerId?: string
+  name: string
+  computerId: number
+  providerId?: number
   /** Runtime 内置模型名称，与 providerId 互斥 */
   builtinModel?: string
   description?: string
@@ -28,7 +28,8 @@ export interface CreateAgentParams {
 }
 
 export interface UpdateAgentParams {
-  providerId?: string
+  name?: string
+  providerId?: number
   /** Runtime 内置模型名称，与 providerId 互斥 */
   builtinModel?: string
   description?: string

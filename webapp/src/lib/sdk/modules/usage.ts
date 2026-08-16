@@ -30,8 +30,8 @@ export type UsageSourceReport =
 export interface UsageTaskRow extends TokenUsage {
   taskId: number
   taskTitle: string
-  agentId: string
-  agentDisplayName: string
+  agentId: number
+  agentName: string
   runtimeType: string
   sessionCount: number
 }
@@ -61,7 +61,7 @@ export class UsageModule {
     this.#http = http
   }
 
-  generate(params: { computerId: string; days: 7 | 14 | 30 }): Promise<UsageReport> {
+  generate(params: { computerId: number; days: 7 | 14 | 30 }): Promise<UsageReport> {
     return this.#http.post<UsageReport>('usage/generate', { ...params }, 70_000)
   }
 }

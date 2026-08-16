@@ -25,7 +25,7 @@ import type { TaskDraftAttachment } from '@/services/task-draft-store.js'
 
 export interface TaskMessageEditorRef {
   /** Insert an agent mention chip at the current cursor position */
-  insertMention: (agentId: string) => void
+  insertMention: (agentId: number) => void
   consumeMentionTrigger: () => void
   focus: () => void
 }
@@ -78,7 +78,7 @@ export interface TaskMessageEditorProps {
   /** Restrict mention categories. undefined = allow all. */
   allowedCategories?: ('agent' | 'credential' | 'repo')[]
   /** Current task's repo ID — used to gray out in picker */
-  repoId?: string
+  repoId?: number
   /** Rendered on the right side of the action bar (e.g., Send button) */
   children?: React.ReactNode
   /** Called when user types @ in the editor (for Agent picker trigger) */
@@ -428,25 +428,25 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     }))
 
     const handleCredentialPick = useCallback((item: PickerItem) => {
-      editorRef.current?.insertCredentialMention(item.id, item.label)
+      typeof item.id === 'number' && editorRef.current?.insertCredentialMention(item.id, item.label)
     }, [])
 
     // ── Repo Picker ──
 
     const repoPickerItems: PickerItem[] = repos.map((r) => ({
       id: r.id,
-      label: r.id,
+      label: `${r.name} · #${r.id}`,
       subtitle: r.description || undefined,
       disabled: repoId ? r.id === repoId : false,
     }))
 
     const handleRepoPick = useCallback((item: PickerItem) => {
-      editorRef.current?.insertRepoMention(item.id)
+      typeof item.id === 'number' && editorRef.current?.insertRepoMention(item.id)
     }, [])
 
     // Expose insertMention for parent (task-input-bar Agent picker)
     useImperativeHandle(ref, () => ({
-      insertMention: (agentId: string) => {
+      insertMention: (agentId: number) => {
         editorRef.current?.insertMention(agentId)
       },
       consumeMentionTrigger: () => {

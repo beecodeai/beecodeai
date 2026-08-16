@@ -148,7 +148,7 @@ async function doUpload(filePath: string): Promise<void> {
   })
 }
 
-function attachmentContext(): { sessionId: string; taskId: number } {
+function attachmentContext(): { sessionId: number; taskId: number } {
   return { sessionId: requireSessionId(), taskId: requireTaskId() }
 }
 

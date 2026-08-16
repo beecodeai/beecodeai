@@ -8,19 +8,19 @@ describe('computer health', () => {
     const handler = createComputerHealthHandler(
       () => ({
         valid: true,
-        config: { computerId: 'c1', serverUrl: 'http://127.0.0.1:1' },
+        config: { computerId: 859458, serverUrl: 'http://127.0.0.1:1' },
       }),
       '20260816051456-6a335a4155d9',
     )
-    await expect(handler(ctx, { computerId: 'c1' })).resolves.toEqual({
+    await expect(handler(ctx, { computerId: 859458 })).resolves.toEqual({
       ok: true,
-      computerId: 'c1',
+      computerId: 859458,
       buildId: '20260816051456-6a335a4155d9',
     })
-    await expect(handler(ctx, { computerId: 'other' })).rejects.toMatchObject({
+    await expect(handler(ctx, { computerId: 536641 })).rejects.toMatchObject({
       code: 'InvalidParams',
     })
-    await expect(handler(ctx, { computerId: 'c1', extra: true } as never)).rejects.toMatchObject({
+    await expect(handler(ctx, { computerId: 859458, extra: true } as never)).rejects.toMatchObject({
       code: 'InvalidParams',
     })
   })
@@ -28,20 +28,20 @@ describe('computer health', () => {
   it('compares the original identity bytes without trimming', async () => {
     const handler = createComputerHealthHandler(() => ({
       valid: true,
-      config: { computerId: ' c1 ', serverUrl: 'http://127.0.0.1:1' },
+      config: { computerId: 72034, serverUrl: 'http://127.0.0.1:1' },
     }))
-    await expect(handler(ctx, { computerId: ' c1 ' })).resolves.toEqual({
+    await expect(handler(ctx, { computerId: 72034 })).resolves.toEqual({
       ok: true,
-      computerId: ' c1 ',
+      computerId: 72034,
     })
-    await expect(handler(ctx, { computerId: 'c1' })).rejects.toMatchObject({
+    await expect(handler(ctx, { computerId: 859458 })).rejects.toMatchObject({
       code: 'InvalidParams',
     })
   })
 
   it('fails closed while configuration is invalid', async () => {
     const handler = createComputerHealthHandler(() => ({ valid: false, issues: ['broken'] }))
-    await expect(handler(ctx, { computerId: 'c1' })).rejects.toMatchObject({
+    await expect(handler(ctx, { computerId: 859458 })).rejects.toMatchObject({
       code: 'InvalidParams',
       data: { issues: ['broken'] },
     })

@@ -34,7 +34,7 @@ function makeFakeProc(pid?: number) {
 function makeProviders() {
   return [
     {
-      providerId: 'p1',
+      providerId: 462068,
       apiKey: 'sk-test',
       baseURL: 'https://api.test.com',
       modelID: 'model',
@@ -45,14 +45,14 @@ function makeProviders() {
 
 describe('buildOpencodeProviderFromEnv', () => {
   it('Anthropic env → 返回单 provider 配置', () => {
-    const result = buildOpencodeProviderFromEnv('p1', {
+    const result = buildOpencodeProviderFromEnv(462068, {
       ANTHROPIC_AUTH_TOKEN: 'sk-anthro',
       ANTHROPIC_BASE_URL: 'https://api.anthropic.example.com',
       ANTHROPIC_MODEL: 'mimo-v2.5-pro[1m]',
     })
 
     expect(result).toEqual({
-      providerId: 'p1',
+      providerId: 462068,
       apiKey: 'sk-anthro',
       baseURL: 'https://api.anthropic.example.com',
       modelID: 'mimo-v2.5-pro',
@@ -61,7 +61,7 @@ describe('buildOpencodeProviderFromEnv', () => {
   })
 
   it('Anthropic 无 baseURL → 不构造 provider', () => {
-    const result = buildOpencodeProviderFromEnv('p2', {
+    const result = buildOpencodeProviderFromEnv(322058, {
       ANTHROPIC_AUTH_TOKEN: 'sk-test',
       ANTHROPIC_MODEL: 'model[1m]',
     })
@@ -70,14 +70,14 @@ describe('buildOpencodeProviderFromEnv', () => {
   })
 
   it('OpenAI env → 返回单 provider 配置', () => {
-    const result = buildOpencodeProviderFromEnv('p3', {
+    const result = buildOpencodeProviderFromEnv(879680, {
       OPENAI_API_KEY: 'sk-openai',
       OPENAI_BASE_URL: 'https://api.openai.example.com/v1',
       OPENAI_MODEL: 'gpt-5.5',
     })
 
     expect(result).toEqual({
-      providerId: 'p3',
+      providerId: 879680,
       apiKey: 'sk-openai',
       baseURL: 'https://api.openai.example.com/v1',
       modelID: 'gpt-5.5',
@@ -392,7 +392,7 @@ vi.mock('../../src/env-config', () => ({
 }))
 
 describe('createV2ConfigDir', () => {
-  const sessionId = 'test-session-v2'
+  const sessionId = 545974
 
   beforeEach(async () => {
     const { mkdirSync } = await import('node:fs')
@@ -412,7 +412,7 @@ describe('createV2ConfigDir', () => {
 
     const providers = [
       {
-        providerId: 'test-provider',
+        providerId: 753370,
         apiKey: 'sk-test',
         baseURL: 'https://api.test.com',
         modelID: 'test-model',
@@ -421,7 +421,7 @@ describe('createV2ConfigDir', () => {
     ]
 
     const configDir = createV2ConfigDir(
-      join(v2ConfigBeecodeaiDir, 'opencode-v2-configs', sessionId),
+      join(v2ConfigBeecodeaiDir, 'opencode-v2-configs', String(sessionId)),
       providers,
       'test system prompt',
     )
@@ -441,7 +441,7 @@ describe('createV2ConfigDir', () => {
 
     const providers = [
       {
-        providerId: 'test-provider',
+        providerId: 753370,
         apiKey: 'sk-test',
         baseURL: 'https://api.test.com',
         modelID: 'test-model',
@@ -467,7 +467,7 @@ describe('createV2ConfigDir', () => {
 
     const providers = [
       {
-        providerId: 'test-provider',
+        providerId: 753370,
         apiKey: 'sk-test',
         baseURL: 'https://api.test.com',
         modelID: 'test-model',

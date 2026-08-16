@@ -109,7 +109,7 @@ export async function prepareExecutionWorkdir(
   return referencePath
 }
 
-function resumableRuntimeId(options: SessionCompositionOptions, sessionId: string, taskId: number) {
+function resumableRuntimeId(options: SessionCompositionOptions, sessionId: number, taskId: number) {
   const checkpoint = getSessionCheckpoint(options.db, sessionId)
   if (!checkpoint?.runtimeSessionId) return null
   const messageStorePath = join(taskSessionsDir(taskId), `${sessionId}.sqlite`)
@@ -126,9 +126,9 @@ export function createSessionComposition(options: SessionCompositionOptions): {
   const server = {
     getExecutionContext: (request: Parameters<SessionServerClient['getExecutionContext']>[0]) =>
       configuredClient(options).getExecutionContext(request),
-    materializeCredential: (sessionId: string, credentialId: string) =>
+    materializeCredential: (sessionId: number, credentialId: number) =>
       configuredClient(options).materializeCredential(sessionId, credentialId),
-    materializeProvider: (sessionId: string, providerId: string) =>
+    materializeProvider: (sessionId: number, providerId: number) =>
       configuredClient(options).materializeProvider(sessionId, providerId),
   }
   const attachmentMaterializer = new SessionAttachmentMaterializer({
@@ -143,7 +143,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
       configuredClient(options).catchUpTaskEvents(sessionId, afterEventId, 100),
     materialize: (sessionId, refs) => attachmentMaterializer.materialize(sessionId, refs),
     uploadsRoot: (sessionId) =>
-      join(getBeecodeaiDir(), 'session-event-cache', sessionId, 'uploads'),
+      join(getBeecodeaiDir(), 'session-event-cache', String(sessionId), 'uploads'),
     queueForSession: (sessionId) => options.registry.get(sessionId)?.turnQueue,
     onAgentIds: (sessionId, agentIds) => {
       const entry = options.registry.get(sessionId)

@@ -4,7 +4,7 @@ import type { ComputerHealthEntry } from '@/services/computer-store'
 export interface AggregatedComputerHealth {
   level: 'critical' | 'unavailable' | 'busy'
   text: string
-  computerIds: string[]
+  computerIds: number[]
   lastKnown: boolean
 }
 
@@ -12,7 +12,7 @@ type Candidate = AggregatedComputerHealth & { rank: number }
 
 export function aggregateComputerHealth(
   computers: Computer[],
-  entries: Record<string, ComputerHealthEntry>,
+  entries: Record<number, ComputerHealthEntry>,
   serverConnected: boolean,
 ): AggregatedComputerHealth | null {
   const candidates: Candidate[] = []

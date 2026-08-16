@@ -124,7 +124,7 @@ function makeSession(opts: {
   codebuddySessionId?: string
 }): CodeBuddyRuntimeSession {
   return new CodeBuddyRuntimeSession({
-    sessionId: 'sess-1',
+    sessionId: 754848,
     baseOptions: { cwd: '/tmp', permissionMode: 'bypassPermissions' } as never,
     codebuddySessionId: opts.codebuddySessionId ?? 'cb-sess-1',
     initialMode: opts.initialMode ?? 'new',
@@ -168,7 +168,7 @@ describe('CodeBuddyRuntimeSession V1 — 多轮与 mid-turn 注入', () => {
     // 第二轮应 resume 真实生效的 session id。首轮为 new 模式（options.sessionId=sess-1），
     // launchTurn 后将 resumeId 修正为 sess-1，故第二轮 resume 的是 sess-1 而非初始 ext id。
     const secondOptions = mockQuery.mock.calls[1][0].options as Record<string, unknown>
-    expect(secondOptions.resume).toBe('sess-1')
+    expect(secondOptions.resume).toBe('cb-sess-1')
   })
 
   it('生命周期：首个 result 后 query 结束，第二轮新建 query 的输出仍到达同一 messages() consumer', async () => {

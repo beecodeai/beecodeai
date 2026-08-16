@@ -6,10 +6,10 @@ const mocks = vi.hoisted(() => ({
   refreshSessionStatus: vi.fn().mockResolvedValue(undefined),
   refreshComputerHealth: vi.fn().mockResolvedValue(undefined),
   statusBySessionId: {
-    'session-a': {
+    1: {
       loading: false,
       value: {
-        sessionId: 'session-a',
+        sessionId: 1,
         runtimePresent: true,
         lastStatus: 'idle',
         workdir: '/runtime/a ',
@@ -17,20 +17,20 @@ const mocks = vi.hoisted(() => ({
       errorCode: null,
       error: null,
     },
-    'session-b': {
+    2: {
       loading: false,
-      value: { sessionId: 'session-b', runtimePresent: false, lastStatus: 'ended' },
+      value: { sessionId: 2, runtimePresent: false, lastStatus: 'ended' },
       errorCode: null,
       error: null,
     },
   },
   healthByComputerId: {
-    'computer-a': {
+    11: {
       reachability: 'online',
       resource: {
         sessions: [
-          { sessionId: 'other', memory: { currentBytes: 999 }, pids: { current: 9 } },
-          { sessionId: 'session-a', memory: { currentBytes: 123 }, pids: { current: 4 } },
+          { sessionId: 999, memory: { currentBytes: 999 }, pids: { current: 9 } },
+          { sessionId: 1, memory: { currentBytes: 123 }, pids: { current: 4 } },
         ],
       },
       health: null,
@@ -39,10 +39,10 @@ const mocks = vi.hoisted(() => ({
       fetchedAt: 100,
       loading: false,
     },
-    'computer-b': {
+    12: {
       reachability: 'online',
       resource: {
-        sessions: [{ sessionId: 'session-a', memory: { currentBytes: 777 }, pids: { current: 7 } }],
+        sessions: [{ sessionId: 1, memory: { currentBytes: 777 }, pids: { current: 7 } }],
       },
       health: null,
       errorCode: null,
@@ -55,20 +55,20 @@ const mocks = vi.hoisted(() => ({
 
 const sessions = [
   {
-    id: 'session-a',
+    id: 1,
     taskId: 101,
-    computerId: 'computer-a',
-    agentId: 'agent-a',
+    computerId: 11,
+    agentId: 21,
     desiredState: 'active',
     desiredReason: null,
     lastStatus: 'idle',
     lastStatusAt: 1,
   },
   {
-    id: 'session-b',
+    id: 2,
     taskId: 101,
-    computerId: 'computer-b',
-    agentId: 'agent-b',
+    computerId: 12,
+    agentId: 22,
     desiredState: 'ended',
     desiredReason: 'close',
     lastStatus: 'ended',
@@ -147,8 +147,8 @@ vi.mock('@/services/computer-store', () => ({
   useComputerStore: (selector: (state: unknown) => unknown) =>
     selector({
       computers: [
-        { id: 'computer-a', displayName: 'A' },
-        { id: 'computer-b', displayName: 'B' },
+        { id: 11, name: 'A' },
+        { id: 12, name: 'B' },
       ],
       fetchComputers: vi.fn(),
       healthByComputerId: mocks.healthByComputerId,
@@ -169,7 +169,7 @@ import { SessionDetail } from '@/pages/tasks/session-detail'
 function Navigation() {
   const navigate = useNavigate()
   return (
-    <button type="button" onClick={() => navigate('/home/tasks/101/sessions/session-b')}>
+    <button type="button" onClick={() => navigate('/home/tasks/101/sessions/2')}>
       Session B
     </button>
   )
@@ -177,7 +177,7 @@ function Navigation() {
 
 function Subject() {
   return (
-    <MemoryRouter initialEntries={['/home/tasks/101/sessions/session-a']}>
+    <MemoryRouter initialEntries={['/home/tasks/101/sessions/1']}>
       <Navigation />
       <Routes>
         <Route path="/home/tasks/:id/sessions/:sessionId" element={<SessionDetail />} />
@@ -193,8 +193,8 @@ describe('SessionDetail runtime facts', () => {
     render(<Subject />)
 
     await waitFor(() => {
-      expect(mocks.refreshSessionStatus).toHaveBeenCalledWith('session-a')
-      expect(mocks.refreshComputerHealth).toHaveBeenCalledWith('computer-a')
+      expect(mocks.refreshSessionStatus).toHaveBeenCalledWith(1)
+      expect(mocks.refreshComputerHealth).toHaveBeenCalledWith(11)
     })
     expect(screen.getByTestId('workdir-fact')).toHaveTextContent(
       JSON.stringify({ status: 'available', value: '/runtime/a ' }),
@@ -205,8 +205,8 @@ describe('SessionDetail runtime facts', () => {
 
     fireEvent.click(screen.getByText('Session B'))
     await waitFor(() => {
-      expect(mocks.refreshSessionStatus).toHaveBeenCalledWith('session-b')
-      expect(mocks.refreshComputerHealth).toHaveBeenCalledWith('computer-b')
+      expect(mocks.refreshSessionStatus).toHaveBeenCalledWith(2)
+      expect(mocks.refreshComputerHealth).toHaveBeenCalledWith(12)
     })
     expect(screen.getByTestId('workdir-fact')).toHaveTextContent(
       JSON.stringify({ status: 'unavailable', reason: 'ended' }),
@@ -219,7 +219,7 @@ describe('SessionDetail runtime facts', () => {
     mocks.refreshComputerHealth.mockClear()
     fireEvent.click(screen.getByText('retry workdir'))
     fireEvent.click(screen.getByText('retry resource'))
-    expect(mocks.refreshSessionStatus).toHaveBeenCalledWith('session-b')
-    expect(mocks.refreshComputerHealth).toHaveBeenCalledWith('computer-b')
+    expect(mocks.refreshSessionStatus).toHaveBeenCalledWith(2)
+    expect(mocks.refreshComputerHealth).toHaveBeenCalledWith(12)
   })
 })

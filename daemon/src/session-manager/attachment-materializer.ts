@@ -17,7 +17,7 @@ export interface MaterializedAttachment {
 
 export interface SessionAttachmentMaterializerOptions {
   root: string
-  download(sessionId: string, attachmentRef: string): Promise<DownloadedAttachment>
+  download(sessionId: number, attachmentRef: string): Promise<DownloadedAttachment>
 }
 
 interface PreparedFile {
@@ -28,16 +28,8 @@ interface PreparedFile {
   bytes: Buffer
 }
 
-function assertCanonicalSessionId(sessionId: string): void {
-  if (
-    !sessionId ||
-    sessionId === '.' ||
-    sessionId === '..' ||
-    sessionId.includes('/') ||
-    sessionId.includes('\\') ||
-    sessionId.includes('\0')
-  )
-    throw new Error('Invalid Session ID')
+function assertCanonicalSessionId(sessionId: number): void {
+  if (!Number.isSafeInteger(sessionId) || sessionId <= 0) throw new Error('Invalid Session ID')
 }
 
 async function ensureRealDirectories(root: string, relativeDirectory: string): Promise<void> {
@@ -74,10 +66,10 @@ export class SessionAttachmentMaterializer {
     this.download = options.download
   }
 
-  async materialize(sessionId: string, refs: string[]): Promise<MaterializedAttachment[]> {
+  async materialize(sessionId: number, refs: string[]): Promise<MaterializedAttachment[]> {
     assertCanonicalSessionId(sessionId)
     const unique = [...new Set(refs)]
-    const sessionRoot = join(this.root, sessionId)
+    const sessionRoot = join(this.root, String(sessionId))
     const uploadsRoot = join(sessionRoot, 'uploads')
     const stagingRoot = join(sessionRoot, '.attachment-staging', crypto.randomUUID())
     const prepared: PreparedFile[] = []

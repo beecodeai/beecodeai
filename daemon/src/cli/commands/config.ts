@@ -11,10 +11,16 @@ import { readComputerConfig, writeComputerConfigAtomic } from '../../computer/co
 import { getBeecodeaiDir, getEnv, getEnvSuffix } from '../../env-config'
 import { getAgentId, output, resolveDaemonPort } from '../shared'
 
+function parsePositiveId(value: string): number {
+  const id = Number(value)
+  if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Computer ID 必须是正整数')
+  return id
+}
+
 const BEECODEAI_DIR = getBeecodeaiDir()
 
 export interface SetComputerConfigInput {
-  computerId: string
+  computerId: number
   serverUrl: string
 }
 
@@ -36,7 +42,7 @@ export async function setComputerConfig(input: SetComputerConfigInput): Promise<
 export interface ConfigData {
   dataDir: string
   port: number
-  agentId: string
+  agentId: number | string
   host: string
   database: string
   uploads: string
@@ -80,9 +86,9 @@ export function registerConfigCommands(program: Command): void {
   config
     .command('set-computer')
     .description('原子写入 Computer 身份与 Server 连接配置')
-    .requiredOption('--computer-id <id>')
+    .requiredOption('--computer-id <id>', 'Computer ID', parsePositiveId)
     .requiredOption('--server-url <url>')
-    .action(async (opts: { computerId: string; serverUrl: string }) => {
+    .action(async (opts: { computerId: number; serverUrl: string }) => {
       await setComputerConfig({
         computerId: opts.computerId,
         serverUrl: opts.serverUrl,

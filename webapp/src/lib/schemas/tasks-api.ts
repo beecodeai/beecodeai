@@ -4,15 +4,15 @@
 
 export interface TaskResponse {
   id: number
-  repoId: string
+  repoId: number
   title: string
   description?: string
   status: 'open' | 'closed'
-  agentIds: string[]
+  agentIds: number[]
   /** 暂停（待命）的 agent ID 列表，与 agentIds 互斥 */
-  pausedAgentIds?: string[]
-  executorAgentId?: string | null
-  reviewerAgentId?: string | null
+  pausedAgentIds?: number[]
+  executorAgentId?: number | null
+  reviewerAgentId?: number | null
   workflowStage: import('../task-workflow.js').WorkflowStage
   privilegedMode?: boolean
   lastEventId: number | null
@@ -26,25 +26,23 @@ export interface TaskResponse {
   dtstart?: number | null
   nextRunAt?: number | null
   lastTriggeredAt?: number | null
-  recurringAgentIds?: string[]
+  recurringAgentIds?: number[]
   autoFollowUpEnabled?: boolean
   autoFollowUpLastActivityAt?: number | null
   /** 任务引用的 credential ID 列表（从 markdown mention 解析投影，去重） */
-  credentialIds?: string[]
+  credentialIds?: number[]
   /** 任务引用的 repo ID 列表（从 markdown mention 解析投影，去重） */
-  referencedRepoIds?: string[]
+  referencedRepoIds?: number[]
 }
 
 export interface CreateTaskParams {
-  repoId: string
+  repoId: number
   title: string
   description?: string
-  authorId: string
-  authorType: 'human' | 'agent'
   isRecurring?: boolean
   recurrenceRule?: string | null
   dtstart?: number | null
-  recurringAgentIds?: string[]
+  recurringAgentIds?: number[]
 }
 
 export interface UpdateTaskParams {
@@ -55,5 +53,5 @@ export interface UpdateTaskParams {
   isRecurring?: boolean
   recurrenceRule?: string | null
   dtstart?: number | null
-  recurringAgentIds?: string[]
+  recurringAgentIds?: number[]
 }

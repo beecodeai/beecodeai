@@ -29,14 +29,15 @@ const ZERO_TASK_FIELDS = {
 }
 
 function task(id: number, title: string): TaskRow {
-  return { id, repoId: `repo-${id}`, title, ...ZERO_TASK_FIELDS }
+  return { id, repoId: id + 10000, title, ...ZERO_TASK_FIELDS }
 }
 
-function agent(id: string, runtimeType: string): AgentRow {
+function agent(id: number, runtimeType: string): AgentRow {
   return {
     id,
-    displayName: id.toUpperCase(),
-    providerId: '',
+    name: `Agent ${id}`,
+    computerId: 859458,
+    providerId: null,
     builtinModel: '',
     description: '',
     runtimeType: runtimeType,
@@ -49,10 +50,10 @@ function agent(id: string, runtimeType: string): AgentRow {
 function session(overrides: Partial<SessionRow> & Pick<SessionRow, 'id'>): SessionRow {
   return {
     taskId: 1007,
-    agentId: 'claude-agent',
+    agentId: 478296,
     workdir: '/tmp/workdir',
     runtimeType: 'claude',
-    runtimeSessionId: overrides.id,
+    runtimeSessionId: String(overrides.id),
     lastConsumedEventId: 0,
     createdAt: 0,
     endedAt: null,
@@ -93,7 +94,7 @@ const claudeDaily = {
 const claudeSession = {
   sessions: [
     {
-      sessionId: '11111111-1111-4111-8111-111111111111',
+      sessionId: 'claude-native-1',
       inputTokens: 100,
       outputTokens: 20,
       cacheReadTokens: 900,
@@ -139,7 +140,7 @@ const codexDaily = {
 const codexSession = {
   sessions: [
     {
-      sessionId: '2026/08/01/rollout-2026-08-01T10-00-00-22222222-2222-4222-8222-222222222222',
+      sessionId: '22222222-2222-4222-8222-222222222222',
       sessionFile: 'rollout-2026-08-01T10-00-00-22222222-2222-4222-8222-222222222222',
       inputTokens: 200,
       outputTokens: 50,
@@ -149,7 +150,7 @@ const codexSession = {
       models: {},
     },
     {
-      sessionId: '2026/08/01/rollout-2026-08-01T11-00-00-33333333-3333-4333-8333-333333333333',
+      sessionId: '33333333-3333-4333-8333-333333333333',
       sessionFile: 'rollout-2026-08-01T11-00-00-33333333-3333-4333-8333-333333333333',
       inputTokens: 20,
       outputTokens: 5,
@@ -190,21 +191,21 @@ describe('generateUsageReport', () => {
         runCommand,
         sessions: [
           session({
-            id: 'b31021d0-8a81-42d1-9455-5245ca02bf08',
+            id: 385697,
             taskId: 1003,
-            agentId: 'cckimi3',
+            agentId: 629805,
             runtimeSessionId: 'b31021d0-8a81-42d1-9455-5245ca02bf08',
           }),
           session({
-            id: '4b70f084-98a7-435d-8d1d-bd4a0bc2417c',
+            id: 548705,
             taskId: 1004,
-            agentId: 'gpterra',
+            agentId: 110447,
             runtimeType: 'codex',
             runtimeSessionId: '019f5fa5-229c-7352-80d7-3a99aadd7bed',
           }),
         ],
         tasks: [task(1003, 'Claude real task'), task(1004, 'Codex real task')],
-        agents: [agent('cckimi3', 'claude'), agent('gpterra', 'codex')],
+        agents: [agent(629805, 'claude'), agent(110447, 'codex')],
       },
     )
 
@@ -247,17 +248,17 @@ describe('generateUsageReport', () => {
       {
         runCommand: successfulRunner(),
         sessions: [
-          session({ id: '11111111-1111-4111-8111-111111111111' }),
+          session({ id: 385697, runtimeSessionId: 'claude-native-1' }),
           session({
-            id: 'daemon-codex-session',
+            id: 548705,
             taskId: 1008,
-            agentId: 'codex-agent',
+            agentId: 321596,
             runtimeType: 'codex',
             runtimeSessionId: '22222222-2222-4222-8222-222222222222',
           }),
         ],
         tasks: [task(1007, 'Claude task'), task(1008, 'Codex task')],
-        agents: [agent('claude-agent', 'claude'), agent('codex-agent', 'codex')],
+        agents: [agent(478296, 'claude'), agent(321596, 'codex')],
       },
     )
 
@@ -265,7 +266,7 @@ describe('generateUsageReport', () => {
       expect.objectContaining({
         taskId: 1008,
         taskTitle: 'Codex task',
-        agentId: 'codex-agent',
+        agentId: 321596,
         runtimeType: 'codex',
         sessionCount: 1,
         totalTokens: 1050,
@@ -273,7 +274,7 @@ describe('generateUsageReport', () => {
       expect.objectContaining({
         taskId: 1007,
         taskTitle: 'Claude task',
-        agentId: 'claude-agent',
+        agentId: 478296,
         runtimeType: 'claude',
         sessionCount: 1,
         totalTokens: 1020,

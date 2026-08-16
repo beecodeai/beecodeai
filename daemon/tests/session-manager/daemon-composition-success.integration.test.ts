@@ -61,13 +61,13 @@ describe('successful production Daemon Session composition', () => {
     const acceptedPrompts: string[] = []
     const attachmentBytes = Buffer.from('ATTACHMENT_CANARY')
     const context = {
-      session: { id: 's1', taskId: 1013, agentId: 'a1', computerId: 'c1' },
+      session: { id: 335153, taskId: 1013, agentId: 603396, computerId: 859458 },
       agent: {
-        id: 'a1',
-        computerId: 'c1',
-        displayName: 'Agent',
+        id: 603396,
+        computerId: 859458,
+        name: 'Agent',
         description: '',
-        providerId: 'p1',
+        providerId: 462068,
         runtimeType: 'claude',
         builtinModel: '',
         order: null,
@@ -76,13 +76,13 @@ describe('successful production Daemon Session composition', () => {
       },
       task: {
         id: 1013,
-        repoId: 'r1',
+        repoId: 323794,
         title: 'Task',
         description: '',
         status: 'open',
-        agentIds: ['a1'],
+        agentIds: [603396],
         pausedAgentIds: [],
-        executorAgentId: 'a1',
+        executorAgentId: 603396,
         reviewerAgentId: null,
         lastEventId: 0,
         relatedIds: [],
@@ -97,15 +97,16 @@ describe('successful production Daemon Session composition', () => {
         nextRunAt: null,
         workflowStage: 'developing',
         privilegedMode: false,
-        credentialIds: ['cred1'],
+        credentialIds: [514511],
         referencedRepoIds: [],
         autoFollowUpEnabled: false,
         autoFollowUpLastActivityAt: null,
       },
       repo: {
-        id: 'r1',
+        id: 323794,
+        name: 'Repo',
         repoType: 'local_path',
-        computerId: 'c1',
+        computerId: 859458,
         gitUrl: null,
         branch: null,
         localPath: dir,
@@ -138,22 +139,22 @@ describe('successful production Daemon Session composition', () => {
         }
         response.setHeader('content-type', 'application/json')
         if (request.url === '/api/daemon/computer/register')
-          return response.end('{"ok":true,"computerId":"c1"}')
+          return response.end('{"ok":true,"computerId":859458}')
         if (request.url === '/api/daemon/executionContext/get')
           return response.end(JSON.stringify(context))
         if (request.url === '/api/daemon/credential/materialize')
           return response.end(
-            '{"credentialId":"cred1","envText":"TOKEN=CREDENTIAL_CANARY","files":[]}',
+            '{"credentialId":514511,"envText":"TOKEN=CREDENTIAL_CANARY","files":[]}',
           )
         if (request.url === '/api/daemon/provider/materialize')
-          return response.end('{"providerId":"p1","env":{"MODEL_TOKEN":"PROVIDER_CANARY"}}')
+          return response.end('{"providerId":462068,"env":{"MODEL_TOKEN":"PROVIDER_CANARY"}}')
         if (request.url === '/api/daemon/session/taskEventsCatchUp') {
           const body = JSON.parse(raw) as { afterEventId: number }
           return response.end(
             JSON.stringify(
               body.afterEventId === 0
                 ? {
-                    agentIds: ['a1'],
+                    agentIds: [603396],
                     items: [
                       {
                         id: 1,
@@ -170,7 +171,7 @@ describe('successful production Daemon Session composition', () => {
                     hasMore: false,
                   }
                 : {
-                    agentIds: ['a1'],
+                    agentIds: [603396],
                     items: [],
                     readThroughEventId: body.afterEventId,
                     hasMore: false,
@@ -206,7 +207,7 @@ describe('successful production Daemon Session composition', () => {
     let failWorker!: (error: Error) => void
     workerCalls.mockImplementation(
       async (options: {
-        registry: { failWorkerSession(sessionId: string, error: Error): void }
+        registry: { failWorkerSession(sessionId: number, error: Error): void }
         sessionId: string
         providerEnv: object
         runtimeSessionId?: string
@@ -263,7 +264,7 @@ describe('successful production Daemon Session composition', () => {
     const configPath = join(dir, 'computer.json')
     const { writeComputerConfigAtomic } = await import('../../src/computer/config')
     await writeComputerConfigAtomic(configPath, {
-      computerId: 'c1',
+      computerId: 859458,
       serverUrl: `http://127.0.0.1:${address.port}`,
     })
     const { Daemon } = await import('../../src/daemon')
@@ -281,9 +282,9 @@ describe('successful production Daemon Session composition', () => {
       expect(
         (
           await post(daemonPort, 'daemon.session.ensure', {
-            sessionId: 's1',
+            sessionId: 335153,
             taskId: 1013,
-            agentId: 'a1',
+            agentId: 603396,
           })
         ).body,
       ).toEqual({ status: 'accepted', lastStatus: 'preparing' })
@@ -293,7 +294,7 @@ describe('successful production Daemon Session composition', () => {
           (
             (
               await post(daemonPort, 'daemon.session.status', {
-                sessionIds: ['s1'],
+                sessionIds: [335153],
               })
             ).body as {
               sessions: Array<{ lastStatus: string }>
@@ -307,7 +308,7 @@ describe('successful production Daemon Session composition', () => {
         dir,
         'data',
         'session-event-cache',
-        's1',
+        '335153',
         'uploads',
         '20260813',
         'walking.txt',
@@ -317,15 +318,15 @@ describe('successful production Daemon Session composition', () => {
       expect(await readFile(materializedPath)).toEqual(attachmentBytes)
       const checkpoint = (await import('../../src/db/session-checkpoints')).getSessionCheckpoint(
         (await import('../../src/db/database')).getDatabase(),
-        's1',
+        335153,
       )
       expect(checkpoint).toEqual({
-        sessionId: 's1',
+        sessionId: 335153,
         runtimeSessionId: 'runtime-1',
         lastConsumedEventId: 1,
       })
       const messages = await post(daemonPort, 'daemon.session.messages', {
-        sessionId: 's1',
+        sessionId: 335153,
         afterSeq: 0,
         limit: 10,
       })
@@ -338,7 +339,7 @@ describe('successful production Daemon Session composition', () => {
             'content-type': 'application/json',
             accept: 'text/event-stream',
           },
-          body: JSON.stringify({ sessionId: 's1', afterSeq: 0 }),
+          body: JSON.stringify({ sessionId: 335153, afterSeq: 0 }),
           signal: AbortSignal.timeout(2_000),
         },
       )
@@ -361,14 +362,21 @@ describe('successful production Daemon Session composition', () => {
           '/api/daemon/provider/materialize',
         ]),
       )
-      const credentialPath = join(dir, 'data', 'session-materializations', 's1', 'cred1', 'env')
+      const credentialPath = join(
+        dir,
+        'data',
+        'session-materializations',
+        '335153',
+        '514511',
+        'env',
+      )
       expect(existsSync(credentialPath)).toBe(true)
       expect(await readFile(credentialPath, 'utf8')).toBe('TOKEN=CREDENTIAL_CANARY')
       expect(
         (
           (
             await post(daemonPort, 'daemon.session.status', {
-              sessionIds: ['s1'],
+              sessionIds: [335153],
             })
           ).body as {
             sessions: object[]
@@ -381,7 +389,7 @@ describe('successful production Daemon Session composition', () => {
           (
             (
               await post(daemonPort, 'daemon.session.status', {
-                sessionIds: ['s1'],
+                sessionIds: [335153],
               })
             ).body as {
               sessions: Array<{ lastStatus: string }>
@@ -394,7 +402,7 @@ describe('successful production Daemon Session composition', () => {
           (
             (
               await post(daemonPort, 'daemon.session.status', {
-                sessionIds: ['s1'],
+                sessionIds: [335153],
               })
             ).body as {
               sessions: Array<{ lastStatus: string }>
@@ -403,16 +411,16 @@ describe('successful production Daemon Session composition', () => {
       )
       const cleanup = await post(daemonPort, 'daemon.task.cleanup', { taskId: 1013 })
       expect(cleanup).toEqual({ status: 200, body: { status: 'cleaned' } })
-      expect(existsSync(join(dir, 'data', 'session-event-cache', 's1'))).toBe(true)
-      expect(existsSync(join(dir, 'data', 'session-materializations', 's1'))).toBe(true)
+      expect(existsSync(join(dir, 'data', 'session-event-cache', '335153'))).toBe(true)
+      expect(existsSync(join(dir, 'data', 'session-materializations', '335153'))).toBe(true)
       expect(existsSync(join(dir, 'data', 'tasks', 't1', 'sessions', 's1.sqlite'))).toBe(false)
       expect(
         (await import('../../src/db/session-checkpoints')).getSessionCheckpoint(
           (await import('../../src/db/database')).getDatabase(),
-          's1',
+          335153,
         ),
       ).toEqual({
-        sessionId: 's1',
+        sessionId: 335153,
         runtimeSessionId: 'runtime-1',
         lastConsumedEventId: 1,
       })
@@ -423,7 +431,7 @@ describe('successful production Daemon Session composition', () => {
         {
           method: 'POST',
           path: '/api/daemon/computer/register',
-          body: { computerId: 'c1', listenPort: daemonPort },
+          body: { computerId: 859458, listenPort: daemonPort },
         },
       ])
       expect(
@@ -431,7 +439,7 @@ describe('successful production Daemon Session composition', () => {
       ).toEqual({
         method: 'POST',
         path: '/api/daemon/session/taskEventsCatchUp',
-        body: { sessionId: 's1', afterEventId: 0, limit: 100 },
+        body: { sessionId: 335153, afterEventId: 0, limit: 100 },
       })
       const allowedServerPaths = new Set([
         '/api/daemon/computer/register',

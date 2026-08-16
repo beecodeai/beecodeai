@@ -19,7 +19,7 @@ import {
 } from './model-utils'
 
 export interface OpencodeProviderConfig {
-  providerId: string
+  providerId: number
   apiKey: string
   baseURL: string
   modelID: string
@@ -526,7 +526,7 @@ export async function createPerSessionServer(
  *   3. 都不存在 → 返回 undefined
  */
 export function buildOpencodeProviderFromEnv(
-  providerId: string,
+  providerId: number,
   providerEnv: Record<string, string>,
 ): OpencodeProviderConfig | undefined {
   const info: ResolvedModelInfo | undefined = resolveProviderModelInfo(providerEnv)
@@ -674,7 +674,7 @@ function buildV2Config(
 }
 
 /** 返回当前 session 的 V2 agent 名称（供 v2.session.create 使用） */
-export function getV2AgentName(providerId: string): string {
+export function getV2AgentName(providerId: number): string {
   return `${V2_AGENT_PREFIX}-${providerId}`
 }
 

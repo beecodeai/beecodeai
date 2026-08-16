@@ -8,8 +8,10 @@
 import { z } from 'zod'
 
 export const RepoRowSchema = z.object({
-  id: z.string(),
+  id: z.number().int().positive().safe(),
+  name: z.string(),
   repoType: z.string(),
+  computerId: z.number().int().positive().safe().nullable(),
   gitUrl: z.string().nullable(),
   branch: z.string(),
   description: z.string().nullable(),
@@ -22,7 +24,7 @@ export const RepoRowSchema = z.object({
   initSh: z.string().nullable(),
   workdirCacheJson: z.string().nullable(),
   /** 关联的凭证 ID 列表 */
-  credentialIds: z.array(z.string()),
+  credentialIds: z.array(z.number().int().positive().safe()),
   createdAt: z.number(),
   updatedAt: z.number(),
 })

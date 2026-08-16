@@ -39,7 +39,9 @@ describe('compiled production runner', () => {
     expect(source).toContain("['init', '--initial-branch=main']")
     expect(source).toContain("['push', '-u', 'origin', 'main']")
     expect(source).toContain("branch: 'main'")
-    expect(source).toContain("join(daemonRoot, 'tasks', String(taskId), 'workdirs', agentId)")
+    expect(source).toContain(
+      "join(daemonRoot, 'tasks', String(taskId), 'workdirs', String(agentId))",
+    )
     expect(source).toMatch(
       /join\(daemonRoot, 'tasks', String\(taskId\), 'sessions', .*sessionId.*sqlite/,
     )
@@ -64,7 +66,7 @@ it('writes cleanup evidence and stops after a failed round', async () => {
       runRound: async () => {
         throw new ProductionRoundFailure('codex failed', {
           round: 1,
-          computerId: 'computer-1',
+          computerId: 248727,
           serverDb: '/tmp/server.db',
           daemonRoot: '/tmp/daemon',
           cleanupConfirmed: true,
@@ -81,7 +83,7 @@ it('writes cleanup evidence and stops after a failed round', async () => {
     ok: false,
     error: 'codex failed',
     round: 1,
-    computerId: 'computer-1',
+    computerId: 248727,
     serverDb: '/tmp/server.db',
     daemonRoot: '/tmp/daemon',
     cleanupConfirmed: true,

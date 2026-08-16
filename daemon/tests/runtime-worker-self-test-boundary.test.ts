@@ -5,9 +5,9 @@ describe('Runtime self-test Worker boundary', () => {
   it('rejects Server URL and self-test control fields from Worker start config', () => {
     const base = {
       runtimeType: 'claude',
-      sessionId: 's1',
+      sessionId: 335153,
       taskId: 1013,
-      agentId: 'a1',
+      agentId: 603396,
       wrappersDir: '/tmp/wrappers',
       workdir: '/tmp/workdir',
       messageStorePath: '/tmp/messages.sqlite',

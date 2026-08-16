@@ -38,7 +38,7 @@ describe('CredentialCreate 编辑保存', () => {
 
   it('清空 description/instructions 后以空字符串提交（而非 undefined）', async () => {
     getMock.mockResolvedValue({
-      id: 'c1',
+      id: 1,
       name: '凭证',
       description: '旧描述',
       instructions: '旧说明',
@@ -48,7 +48,7 @@ describe('CredentialCreate 编辑保存', () => {
       updatedAt: 0,
     })
     updateMock.mockResolvedValue({
-      id: 'c1',
+      id: 1,
       name: '凭证',
       description: '',
       instructions: '',
@@ -60,7 +60,7 @@ describe('CredentialCreate 编辑保存', () => {
     listMock.mockResolvedValue([])
 
     render(
-      <MemoryRouter initialEntries={['/credentials/c1/edit']}>
+      <MemoryRouter initialEntries={['/credentials/1/edit']}>
         <Routes>
           <Route path="/credentials/:id/edit" element={<CredentialCreate />} />
         </Routes>
@@ -86,7 +86,7 @@ describe('CredentialCreate 编辑保存', () => {
 
   it('编辑时未修改的字段按加载值原样提交', async () => {
     getMock.mockResolvedValue({
-      id: 'c1',
+      id: 1,
       name: '凭证',
       description: '描述',
       instructions: '说明',
@@ -99,7 +99,7 @@ describe('CredentialCreate 编辑保存', () => {
     listMock.mockResolvedValue([])
 
     render(
-      <MemoryRouter initialEntries={['/credentials/c1/edit']}>
+      <MemoryRouter initialEntries={['/credentials/1/edit']}>
         <Routes>
           <Route path="/credentials/:id/edit" element={<CredentialCreate />} />
         </Routes>

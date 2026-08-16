@@ -156,7 +156,7 @@ export interface RuntimeSessionHandle {
 
 export interface IRuntimeSession {
   /** SDK 层面的 session ID */
-  readonly sessionId: string
+  readonly sessionId: number
   /** Runtime 自己使用的会话 ID；由 factory 持久化到 sessions.runtimeSessionId。 */
   readonly runtimeSessionId: string
 
@@ -201,11 +201,11 @@ export interface IRuntimeSession {
 
 export interface RuntimeSessionOptions {
   /** DB sessions.id — daemon 预生成的 UUID */
-  sessionId: string
+  sessionId: number
   /** 工作目录 */
   workdir: string
   /** Agent ID */
-  agentId: string
+  agentId: number
   /** 当前 session 所属 Task ID（通过 Worker bootstrap config 传递） */
   taskId: number
   /** Agent 上下文（身份 + Repo 信息），用于构建系统提示词 */
@@ -213,7 +213,7 @@ export interface RuntimeSessionOptions {
   /** Provider 环境变量（API key、base URL、model 等，opaque 配置袋） */
   providerEnv: Record<string, string>
   /** Model Provider 的唯一 ID，用于 runtime 隔离 provider 级本地资源。 */
-  modelProviderId?: string
+  modelProviderId?: number
   /** 已持久化的 Runtime 会话 ID，用于恢复。 */
   runtimeSessionId?: string
   /** SDK resume 信号，由 computeSdkResume() 计算后传入。
@@ -224,9 +224,9 @@ export interface RuntimeSessionOptions {
 }
 
 export interface AgentContext {
-  agent: { id: string; displayName: string; description: string }
+  agent: { id: number; name: string; description: string }
   repo: {
-    id: string
+    id: number
     repoType: string
     gitUrl: string | null
     branch: string

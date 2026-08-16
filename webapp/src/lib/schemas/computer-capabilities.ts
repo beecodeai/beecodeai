@@ -67,12 +67,12 @@ export interface ThermalSensor {
 }
 
 export interface DaemonResourceSession {
-  sessionId: string
+  sessionId: number
   taskId: number
-  agentId: string
+  agentId: number
   runtimeType: string
   taskTitle: string | null
-  agentDisplayName: string | null
+  agentName: string | null
   /** 本会话是否被隔离；noop 时下方指标不可信，前端据此渲染"未隔离"态 */
   isolation: IsolationStatus
   cpu: {
@@ -299,12 +299,12 @@ export const DaemonResourceSchema: z.ZodType<DaemonResource> = z.object({
   activeSessionCount: z.number(),
   sessions: z.array(
     z.object({
-      sessionId: z.string(),
+      sessionId: z.number().int().positive().safe(),
       taskId: z.number().int().positive(),
-      agentId: z.string(),
+      agentId: z.number().int().positive().safe(),
       runtimeType: z.string(),
       taskTitle: z.string().nullable(),
-      agentDisplayName: z.string().nullable(),
+      agentName: z.string().nullable(),
       isolation: z.enum(['cgroup', 'noop']),
       cpu: z.object({ cores: z.number(), quotaCores: z.number(), throttleRatio: z.number() }),
       memory: z.object({

@@ -27,7 +27,7 @@ export interface ModelSelectValue {
   /** 当前选择类型 */
   type: ModelType
   /** 自配模型 provider id（type=provider 时有效） */
-  providerId: string
+  providerId: number | null
   /** 内置模型 value，空字符串表示默认模型（type=builtin 时有效） */
   builtinModel: string
 }
@@ -117,7 +117,7 @@ export function ModelSelectField({
       : undefined
   const displayText =
     value.type === 'provider' && value.providerId
-      ? `${value.providerId}${providerModelName ? ` · ${providerModelName}` : ''}`
+      ? `${providers.find((provider) => provider.id === value.providerId)?.name ?? `#${value.providerId}`}${providerModelName ? ` · ${providerModelName}` : ''}`
       : value.type === 'builtin'
         ? builtinDisplayName
         : ''
@@ -128,13 +128,13 @@ export function ModelSelectField({
     setOpen(true)
   }
 
-  function selectProvider(id: string) {
+  function selectProvider(id: number) {
     onChange({ type: 'provider', providerId: id, builtinModel: '' })
     setOpen(false)
   }
 
   function selectBuiltin(modelValue: string) {
-    onChange({ type: 'builtin', providerId: '', builtinModel: modelValue })
+    onChange({ type: 'builtin', providerId: null, builtinModel: modelValue })
     setOpen(false)
   }
 
@@ -241,7 +241,7 @@ export function ModelSelectField({
                     <OptionRow
                       key={p.id}
                       selected={value.type === 'provider' && value.providerId === p.id}
-                      title={p.id}
+                      title={`${p.name} · #${p.id}`}
                       subtitle={modelName}
                       onClick={() => selectProvider(p.id)}
                     />

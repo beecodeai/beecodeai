@@ -20,7 +20,7 @@ function wo(raw: unknown, msg: SDKMessage): import('../interface').RuntimeOutput
 }
 
 export interface LegacySessionInit {
-  sessionId: string
+  sessionId: number
   opencodeSessionId: string
   client: OpencodeClient
   agentName?: string
@@ -34,7 +34,7 @@ export interface LegacySessionInit {
 }
 
 export class OpenCodeRuntimeSession implements IRuntimeSession {
-  readonly sessionId: string
+  readonly sessionId: number
   readonly runtimeSessionId: string
   readonly opencodeSessionId: string
   get opencodeClient(): OpencodeClient {

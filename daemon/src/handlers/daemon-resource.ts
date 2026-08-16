@@ -94,14 +94,17 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
   const idleTimeoutMs = getIdleTimeoutMs()
   const sessions = snapshots.sessions.map((s) => {
     const entry = ctx.registry.get(s.sessionId)
+    if (!entry) {
+      throw new Error(`resource snapshot references unknown session ${s.sessionId}`)
+    }
 
     return {
       sessionId: s.sessionId,
-      taskId: entry?.taskId ?? '',
-      agentId: entry?.agentId ?? '',
-      runtimeType: entry?.runtimeType ?? '',
+      taskId: entry.taskId,
+      agentId: entry.agentId,
+      runtimeType: entry.runtimeType,
       taskTitle: null,
-      agentDisplayName: null,
+      agentName: null,
       isolation: capabilities.resourceStats ? ('cgroup' as const) : ('noop' as const),
       cpu: {
         cores: s.cpuCores,

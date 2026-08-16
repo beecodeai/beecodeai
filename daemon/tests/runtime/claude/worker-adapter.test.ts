@@ -24,9 +24,9 @@ import { RuntimeWorkerResumeInvalidError } from '../../../src/runtime/worker/wor
 function config(overrides: Partial<WorkerStartConfig> = {}): WorkerStartConfig {
   return {
     runtimeType: 'claude',
-    sessionId: 'daemon-session',
+    sessionId: 585616,
     taskId: 1019,
-    agentId: 'agent-a',
+    agentId: 529838,
     workdir: '/workspace/a',
     messageStorePath: '/messages/a.sqlite',
     runtimeEnv: {
@@ -139,7 +139,7 @@ describe('createClaudeWorkerSession', () => {
     const result = await matcher!.hooks[0](
       {
         hook_event_name: 'PreToolUse',
-        sessionId: 'daemon-session',
+        sessionId: 585616,
         transcript_path: '/tmp/transcript.jsonl',
         cwd: '/workspace/a',
         permission_mode: 'bypassPermissions',

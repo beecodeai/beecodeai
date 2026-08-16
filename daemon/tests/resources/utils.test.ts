@@ -15,19 +15,8 @@ import {
 } from '../../src/resources/utils'
 
 describe('safeSessionId', () => {
-  it('replaces non-alphanumeric characters with hyphens', () => {
-    expect(safeSessionId('abc123-def_456')).toBe('abc123-def_456')
-    expect(safeSessionId('a/b:c d')).toBe('a-b-c-d')
-    expect(safeSessionId('中文')).toBe('--')
-  })
-
-  it('handles UUID format safely', () => {
-    const uuid = '550e8400-e29b-41d4-a716-446655440000'
-    expect(safeSessionId(uuid)).toBe(uuid)
-  })
-
-  it('preserves alphanumeric, hyphens, and underscores', () => {
-    expect(safeSessionId('session_abc-123')).toBe('session_abc-123')
+  it('serializes a positive numeric Session ID', () => {
+    expect(safeSessionId(335153)).toBe('335153')
   })
 })
 

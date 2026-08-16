@@ -25,7 +25,7 @@ export class RepoModule {
       .then((response) => (response as { items: RepoListResponse[] }).items)
   }
 
-  get(params: { id: string }): Promise<RepoResponse> {
+  get(params: { id: number }): Promise<RepoResponse> {
     return this.#http.post('repo/get', { ...params })
   }
 
@@ -37,7 +37,7 @@ export class RepoModule {
     return this.#http.post('repo/update', { ...params })
   }
 
-  delete(params: { id: string }): Promise<{ ok: true }> {
+  delete(params: { id: number }): Promise<{ ok: true }> {
     return this.#http.post('repo/delete', { ...params })
   }
 }

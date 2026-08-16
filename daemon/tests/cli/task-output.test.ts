@@ -15,15 +15,15 @@ import { registerTaskCommands } from '../../src/cli/commands/task.js'
 
 const task = {
   id: 123,
-  repoId: 'repo',
+  repoId: 681312,
   title: '任务',
   status: 'open',
   workflowStage: 'developing',
   privilegedMode: false,
-  agentIds: ['code1', 'example'],
-  pausedAgentIds: ['review1'],
-  executorAgentId: 'code1',
-  reviewerAgentId: 'code1',
+  agentIds: [432914, 534104],
+  pausedAgentIds: [192553],
+  executorAgentId: 432914,
+  reviewerAgentId: 432914,
   lastEventId: 12,
   createdAt: 1,
   updatedAt: 2,
@@ -53,24 +53,24 @@ describe('task CLI human output', () => {
     const lines = await runTaskCommand(['get', '--id', String(task.id)])
 
     expect(lines).toContain('AgentID  状态  角色')
-    expect(lines).toContain('code1    在岗  执行者+审查者')
-    expect(lines).toContain('example   在岗  -')
-    expect(lines).toContain('review1  待命  -')
+    expect(lines.some((line) => /^432914\s+在岗\s+执行者\+审查者$/.test(line))).toBe(true)
+    expect(lines.some((line) => /^534104\s+在岗\s+-$/.test(line))).toBe(true)
+    expect(lines.some((line) => /^192553\s+待命\s+-$/.test(line))).toBe(true)
     expect(lines.some((line) => line.startsWith('Agent   '))).toBe(false)
   })
 
   it('task update-agents 复用同一份 Agent 列表输出', async () => {
-    setTestSessionContext({ agentId: 'example', taskId: 1010 })
+    setTestSessionContext({ agentId: 534104, taskId: 1010 })
     const lines = await runTaskCommand([
       'update-agents',
       '--id',
       String(task.id),
       '--pause',
-      'example',
+      '534104',
     ])
 
     expect(lines).toContain('AgentID  状态  角色')
-    expect(lines).toContain('code1    在岗  执行者+审查者')
+    expect(lines.some((line) => /^432914\s+在岗\s+执行者\+审查者$/.test(line))).toBe(true)
   })
 
   it('task list 每个任务一行并显示在岗和待命数量', async () => {
@@ -103,12 +103,12 @@ describe('task CLI human output', () => {
   it('task get 将角色指向非成员的损坏快照显示为数据异常', async () => {
     mockServerApiCall.mockResolvedValue({
       ...task,
-      executorAgentId: 'ghost',
-      reviewerAgentId: 'ghost',
+      executorAgentId: 8162,
+      reviewerAgentId: 8162,
     })
 
     const lines = await runTaskCommand(['get', '--id', String(task.id)])
 
-    expect(lines).toContain('ghost    异常（非成员）  执行者+审查者')
+    expect(lines.some((line) => /^8162\s+异常（非成员）\s+执行者\+审查者$/.test(line))).toBe(true)
   })
 })

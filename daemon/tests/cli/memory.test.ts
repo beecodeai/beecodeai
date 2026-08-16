@@ -7,7 +7,7 @@ vi.mock('../../src/cli/shared.js', async (importOriginal) => {
     ...actual,
     serverApiCall: vi.fn(),
     output: vi.fn((result: unknown, humanize: (data: unknown) => void) => humanize(result)),
-    requireAgentId: vi.fn(() => 'agent-a'),
+    requireAgentId: vi.fn(() => 529838),
     requireTaskId: vi.fn(() => 1019),
   }
 })
@@ -25,7 +25,7 @@ const state = {
   items: [
     {
       id: 2,
-      agentId: 'agent-a',
+      agentId: 529838,
       content: 'A < B & C',
       maintainedBy: 'agent',
       createdTaskId: 1019,
@@ -79,10 +79,10 @@ describe('memory CLI', () => {
       '第二条',
     ])
     expect(serverApiCall).toHaveBeenCalledWith('memory/add', {
-      agentId: 'agent-a',
+      agentId: 529838,
       contents: ['第一条', '第二条'],
       authorType: 'agent',
-      authorId: 'agent-a',
+      authorId: 529838,
       authorTaskId: 1019,
     })
   })

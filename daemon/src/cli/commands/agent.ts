@@ -2,28 +2,28 @@
  * agent 子命令组 — Agent 管理
  *
  * beecodeai agent list
- * beecodeai agent get --id <slug>
- * beecodeai agent create --id <slug> --computer-id <id> --runtime-type <type> [--display-name <name>] [--provider-id <id>] [--builtin-model <model>] [--description <desc>] [--order <n>]
- * beecodeai agent update --id <slug> [--display-name <name>] [--provider-id <id>] [--builtin-model <model>] [--description <desc>] [--message-delivery-script <script>] [--order <n>]
+ * beecodeai agent get --id <id>
+ * beecodeai agent create --id <id> --computer-id <id> --runtime-type <type> [--name <name>] [--provider-id <id>] [--builtin-model <model>] [--description <desc>] [--order <n>]
+ * beecodeai agent update --id <id> [--name <name>] [--provider-id <id>] [--builtin-model <model>] [--description <desc>] [--message-delivery-script <script>] [--order <n>]
  *
  * Agent 真实返回字段（来自 AgentWithPathsSchema + DB description 列）：
- * id, computerId, runtimeType, displayName, providerId, description, createdAt, updatedAt
+ * id, computerId, runtimeType, name, providerId, description, createdAt, updatedAt
  */
 
 import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp } from '../formatter'
-import { output, serverApiCall, withErrorHandling } from '../shared'
+import { output, parsePositiveId, serverApiCall, withErrorHandling } from '../shared'
 
 export const AGENT_LIST_COLUMNS = [
   { header: 'ID', key: 'id' },
-  { header: 'NAME', key: 'displayName', format: (v: unknown) => (v ? String(v) : '-') },
+  { header: 'NAME', key: 'name', format: (v: unknown) => (v ? String(v) : '-') },
   { header: 'PROVIDER', key: 'providerId', format: (v: unknown) => (v ? String(v) : '-') },
   { header: 'UPDATED', key: 'updatedAt', format: (v: unknown) => formatTimestamp(v) },
 ]
 
 export const AGENT_DETAIL_FIELDS: [string, string][] = [
   ['id', 'ID'],
-  ['displayName', '名称'],
+  ['name', '名称'],
   ['computerId', 'Computer'],
   ['runtimeType', 'Runtime'],
   ['providerId', 'Provider'],
@@ -53,9 +53,9 @@ export function registerAgentCommands(program: Command): void {
   agent
     .command('get')
     .description('获取 Agent 详情')
-    .requiredOption('--id <slug>', 'Agent ID')
+    .requiredOption('--id <id>', 'Agent ID', parsePositiveId)
     .action(
-      withErrorHandling(async (opts: { id: string }) => {
+      withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('agent/get', { id: opts.id })
         output(result, (data) => {
           formatDetail(data as Record<string, unknown>, AGENT_DETAIL_FIELDS)
@@ -67,32 +67,30 @@ export function registerAgentCommands(program: Command): void {
   agent
     .command('create')
     .description('创建 Agent')
-    .requiredOption('--id <slug>', 'Agent ID（slug 格式）')
-    .requiredOption('--computer-id <id>', '所属 Computer ID')
+    .requiredOption('--name <name>', 'Agent 名称')
+    .requiredOption('--computer-id <id>', '所属 Computer ID', parsePositiveId)
     .requiredOption('--runtime-type <type>', 'Runtime 类型（claude | codex | codebuddy）')
-    .option('--display-name <name>', '显示名称')
-    .option('--provider-id <id>', '模型供应商 ID')
+    .option('--provider-id <id>', '模型供应商 ID', parsePositiveId)
     .option('--builtin-model <model>', 'Runtime 内置模型名称')
     .option('--description <desc>', '描述')
     .option('--order <n>', '排序序号')
     .action(
       withErrorHandling(
         async (opts: {
-          id: string
-          computerId: string
+          name: string
+          computerId: number
           runtimeType: string
-          displayName?: string
-          providerId?: string
+          providerId?: number
           builtinModel?: string
           description?: string
           order?: string
         }) => {
           const params: Record<string, unknown> = {
-            id: opts.id,
+            name: opts.name,
             computerId: opts.computerId,
             runtimeType: opts.runtimeType,
           }
-          if (opts.displayName !== undefined) params.displayName = opts.displayName
+          if (opts.name !== undefined) params.name = opts.name
           if (opts.providerId !== undefined) params.providerId = opts.providerId
           if (opts.builtinModel !== undefined) params.builtinModel = opts.builtinModel
           if (opts.description !== undefined) params.description = opts.description
@@ -109,24 +107,24 @@ export function registerAgentCommands(program: Command): void {
   agent
     .command('update')
     .description('更新 Agent')
-    .requiredOption('--id <slug>', 'Agent ID')
-    .option('--display-name <name>', '显示名称')
-    .option('--provider-id <id>', '模型供应商 ID')
+    .requiredOption('--id <id>', 'Agent ID', parsePositiveId)
+    .option('--name <name>', '名称')
+    .option('--provider-id <id>', '模型供应商 ID', parsePositiveId)
     .option('--builtin-model <model>', 'Runtime 内置模型名称')
     .option('--description <desc>', '描述')
     .option('--order <n>', '排序序号')
     .action(
       withErrorHandling(
         async (opts: {
-          id: string
-          displayName?: string
-          providerId?: string
+          id: number
+          name?: string
+          providerId?: number
           builtinModel?: string
           description?: string
           order?: string
         }) => {
           const params: Record<string, unknown> = { id: opts.id }
-          if (opts.displayName !== undefined) params.displayName = opts.displayName
+          if (opts.name !== undefined) params.name = opts.name
           if (opts.providerId !== undefined) params.providerId = opts.providerId
           if (opts.builtinModel !== undefined) params.builtinModel = opts.builtinModel
           if (opts.description !== undefined) params.description = opts.description

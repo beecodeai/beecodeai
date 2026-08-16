@@ -43,10 +43,10 @@ describe('pull request execution operations', () => {
       }),
     })
 
-    await expect(
-      operations.view('session-1', 'https://github.com/acme/repo/pull/7'),
-    ).resolves.toEqual(snapshot)
-    expect(resolveWorkdir).toHaveBeenCalledWith('session-1')
+    await expect(operations.view(191146, 'https://github.com/acme/repo/pull/7')).resolves.toEqual(
+      snapshot,
+    )
+    expect(resolveWorkdir).toHaveBeenCalledWith(191146)
     expect(command).toHaveBeenCalledWith('gh', ['pr', 'view'], { cwd: '/tmp/session-1' })
   })
 
@@ -74,9 +74,7 @@ describe('pull request execution operations', () => {
       createRegistry: () => ({ resolve: () => ({ ref: {} as never, adapter }) }),
     })
 
-    await expect(
-      operations.merge('session-1', 'https://github.com/acme/repo/pull/7'),
-    ).resolves.toEqual({
+    await expect(operations.merge(191146, 'https://github.com/acme/repo/pull/7')).resolves.toEqual({
       outcome: 'merged',
       cliSucceeded: true,
       cliFailureReason: null,
@@ -92,7 +90,7 @@ describe('pull request execution operations', () => {
       createRegistry: () => ({ resolve: () => null }),
     })
 
-    await expect(operations.view('session-1', 'https://example.com/pr/7')).rejects.toEqual(
+    await expect(operations.view(191146, 'https://example.com/pr/7')).rejects.toEqual(
       expect.objectContaining<RpcError>({ code: 'UnsupportedPullRequestPlatform' }),
     )
   })

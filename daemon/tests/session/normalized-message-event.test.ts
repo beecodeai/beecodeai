@@ -6,7 +6,7 @@ describe('normalizedSessionMessageToSequencedEvent', () => {
     const content = { type: 'assistant', message: { role: 'assistant', content: [] } }
     expect(
       normalizedSessionMessageToSequencedEvent({
-        sessionId: 'session-1',
+        sessionId: 434159,
         runtimeType: 'claude',
         seq: 11,
         kind: 'normalized',
@@ -17,7 +17,7 @@ describe('normalizedSessionMessageToSequencedEvent', () => {
       }),
     ).toEqual({
       seq: 11,
-      sessionId: 'session-1',
+      sessionId: 434159,
       timestamp: 1_784_251_199_000,
       event: { kind: 'sdk', data: content },
     })
@@ -26,7 +26,7 @@ describe('normalizedSessionMessageToSequencedEvent', () => {
   it('projects a stored user prompt as a UserPrompt buffer event', () => {
     expect(
       normalizedSessionMessageToSequencedEvent({
-        sessionId: 'session-1',
+        sessionId: 434159,
         runtimeType: 'claude',
         seq: 17,
         kind: 'normalized',
@@ -37,7 +37,7 @@ describe('normalizedSessionMessageToSequencedEvent', () => {
       }),
     ).toEqual({
       seq: 17,
-      sessionId: 'session-1',
+      sessionId: 434159,
       timestamp: 1_784_251_200_000,
       event: { kind: 'user_prompt', data: { text: 'hello' } },
     })
@@ -46,7 +46,7 @@ describe('normalizedSessionMessageToSequencedEvent', () => {
   it('projects terminal storage content to the terminal buffer payload', () => {
     expect(
       normalizedSessionMessageToSequencedEvent({
-        sessionId: 'session-1',
+        sessionId: 434159,
         runtimeType: 'claude',
         seq: 19,
         kind: 'normalized',
@@ -57,12 +57,12 @@ describe('normalizedSessionMessageToSequencedEvent', () => {
       }),
     ).toEqual({
       seq: 19,
-      sessionId: 'session-1',
+      sessionId: 434159,
       timestamp: 1_784_251_200_100,
       event: {
         kind: 'terminal',
         reason: 'dead',
-        sessionId: 'session-1',
+        sessionId: 434159,
         error: { code: 'InternalError', message: 'process exited' },
       },
     })

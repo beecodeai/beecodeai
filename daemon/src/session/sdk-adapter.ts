@@ -48,13 +48,13 @@ export interface SessionEvents {
 }
 
 interface LongLivedSessionInit {
-  sessionId: string
+  sessionId: number
   runtimeSession: IRuntimeSession
   events?: Partial<SessionEvents>
 }
 
 export class LongLivedSession implements RuntimeSessionHandle {
-  private readonly sessionId: string
+  private readonly sessionId: number
   get runtimeSessionId(): string {
     return this.runtimeSession.runtimeSessionId
   }

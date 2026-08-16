@@ -21,9 +21,9 @@ export interface FirstPromptContext {
     privilegedMode?: boolean
     isRecurring?: boolean
     recurrenceRule?: string | null
-    executorAgentId?: string | null
-    reviewerAgentId?: string | null
-    agentIds?: string[]
+    executorAgentId?: number | null
+    reviewerAgentId?: number | null
+    agentIds?: number[]
   }
   /** 是否为恢复 session（SDK resume 已恢复完整对话历史）。true 时 consumeEvents 跳过 buildFirstPrompt */
   isResume?: boolean
@@ -96,7 +96,7 @@ function resolveStageHint(task: FirstPromptContext['task']): StageHint {
  */
 export function buildFirstPrompt(
   events: TaskEvent[],
-  selfAgentId: string,
+  selfAgentId: number,
   ctx: FirstPromptContext,
   isSoleAgent = false,
   attachmentPaths?: Readonly<Record<string, string>>,

@@ -30,11 +30,13 @@ import type {
 } from '@/lib/schemas/memories-api'
 import { cn } from '@/lib/utils'
 import { getClient } from '@/services/agent-client'
+import { parsePositiveIdParam } from '@/utils/task-id'
 
 type EditorState = { mode: 'add'; memory: null } | { mode: 'edit'; memory: AgentMemoryView }
 
 export function AgentMemories() {
-  const { id: agentId } = useParams<{ id: string }>()
+  const { id: agentIdParam } = useParams<{ id: string }>()
+  const agentId = parsePositiveIdParam(agentIdParam)
   const [state, setState] = useState<AgentMemoryState | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)

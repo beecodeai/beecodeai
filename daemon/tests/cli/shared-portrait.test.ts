@@ -23,8 +23,8 @@ async function installContext(
     sessionContext.encodeSessionContext({
       serverUrl: 'https://server.example.test/control/',
       daemonUrl: 'http://127.0.0.1:9876/control/',
-      sessionId: 'session-context',
-      agentId: 'agent-context',
+      sessionId: 682442,
+      agentId: 331866,
       taskId: 1021,
       ...overrides,
     }),
@@ -52,7 +52,7 @@ describe('daemon routing', () => {
   })
 
   it('carries the canonical Session context on Server requests', async () => {
-    await installContext({ sessionId: 'session-a', agentId: 'agent-a', taskId: 1019 })
+    await installContext({ sessionId: 627611, agentId: 529838, taskId: 1019 })
     const fetchMock = vi
       .spyOn(globalThis, 'fetch')
       .mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }))
@@ -67,8 +67,8 @@ describe('daemon routing', () => {
     expect(JSON.parse(Buffer.from(encoded as string, 'base64url').toString('utf8'))).toEqual({
       serverUrl: 'https://server.example.test/control',
       daemonUrl: 'http://127.0.0.1:9876/control',
-      sessionId: 'session-a',
-      agentId: 'agent-a',
+      sessionId: 627611,
+      agentId: 529838,
       taskId: 1019,
     })
   })
@@ -169,9 +169,9 @@ describe('session identity', () => {
   })
 
   it('reads agent and task identity from session context', async () => {
-    await installContext({ agentId: 'agent-a', taskId: 1019 })
+    await installContext({ agentId: 529838, taskId: 1019 })
     const { getAgentId, getAuthorTaskId } = await import('../../src/cli/shared.js')
-    expect(getAgentId()).toBe('agent-a')
+    expect(getAgentId()).toBe(529838)
     expect(getAuthorTaskId()).toBe(1019)
   })
 

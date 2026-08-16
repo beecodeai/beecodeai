@@ -64,7 +64,7 @@ export async function createOpenCodeWorkerSession(
       const created = await client.v2.session.create(
         {
           agent: getV2AgentName(providerID),
-          model: info ? { id: info.modelID, providerID } : undefined,
+          model: info ? { id: info.modelID, providerID: String(providerID) } : undefined,
           location: { directory: config.workdir },
         },
         { throwOnError: true },

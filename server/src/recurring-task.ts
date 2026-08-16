@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3'
 import rrule from 'rrule'
+import { numberArray } from './business-shared.js'
 import { RpcError } from './rpc.js'
 import { planSessionTarget } from './session-planner.js'
 import { planAgentChanges } from './task-agent-changes.js'
@@ -87,7 +88,7 @@ export function triggerRecurringTask(
   if (!task.isRecurring) throw new RpcError('InvalidParams', 'Task is not recurring')
   if (task.status !== 'open') throw new RpcError('InvalidParams', 'Task is closed')
 
-  const recurringAgentIds = JSON.parse(String(task.recurringAgentIds)) as string[]
+  const recurringAgentIds = numberArray(task.recurringAgentIds)
   if (recurringAgentIds.length === 0) throw new Error('RecurringAgentsRequired')
   if (!task.recurrenceRule || task.dtstart === null)
     throw new Error('InvalidRecurringConfiguration')
@@ -109,14 +110,14 @@ export function triggerRecurringTask(
     return false
   }
 
-  const activeAgentIds = JSON.parse(String(task.agentIds)) as string[]
-  const pausedAgentIds = JSON.parse(String(task.pausedAgentIds)) as string[]
+  const activeAgentIds = numberArray(task.agentIds)
+  const pausedAgentIds = numberArray(task.pausedAgentIds)
   const planned = planAgentChanges(
     {
       agentIds: activeAgentIds,
       pausedAgentIds,
-      executorAgentId: task.executorAgentId === null ? null : String(task.executorAgentId),
-      reviewerAgentId: task.reviewerAgentId === null ? null : String(task.reviewerAgentId),
+      executorAgentId: task.executorAgentId === null ? null : Number(task.executorAgentId),
+      reviewerAgentId: task.reviewerAgentId === null ? null : Number(task.reviewerAgentId),
     },
     recurringAgentIds.map((agentId) =>
       pausedAgentIds.includes(agentId)

@@ -16,7 +16,7 @@ const warnedReasons = new Set<string>()
  * @param sessionId — session ID
  * @param reason — 降级原因
  */
-export function createNoopScope(sessionId: string, reason: FallbackReason): NoopResourceScope {
+export function createNoopScope(sessionId: number, reason: FallbackReason): NoopResourceScope {
   if (!warnedReasons.has(reason)) {
     warnedReasons.add(reason)
     console.warn(`[ResourceGuard] 资源管控降级: ${reason}（scope=noop）`)
@@ -25,10 +25,10 @@ export function createNoopScope(sessionId: string, reason: FallbackReason): Noop
 }
 
 export class NoopResourceScope implements RuntimeResourceScope {
-  readonly sessionId: string
+  readonly sessionId: number
   readonly fallbackReason: FallbackReason
 
-  constructor(sessionId: string, reason: FallbackReason) {
+  constructor(sessionId: number, reason: FallbackReason) {
     this.sessionId = sessionId
     this.fallbackReason = reason
   }

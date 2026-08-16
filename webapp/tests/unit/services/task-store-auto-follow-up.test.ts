@@ -12,15 +12,15 @@ import { fromApi } from '@/services/task-store-types'
 
 function taskResponse(overrides: Partial<TaskResponse> = {}): TaskResponse {
   return {
-    id: 'task-1',
+    id: 101,
     num: 1,
-    repoId: 'repo-1',
+    repoId: 201,
     title: 'Task',
     status: 'open',
-    agentIds: ['alpha'],
+    agentIds: [1],
     pausedAgentIds: [],
-    executorAgentId: 'alpha',
-    reviewerAgentId: 'alpha',
+    executorAgentId: 1,
+    reviewerAgentId: 1,
     workflowStage: 'discussing',
     privilegedMode: false,
     lastEventId: 10,
@@ -49,20 +49,18 @@ describe('task-store auto follow-up', () => {
   })
 
   it('lets Boss toggle auto follow-up and stores the returned snapshot', async () => {
-    useTaskStore.setState({ tasks: { 'task-1': fromApi(taskResponse()) } })
+    useTaskStore.setState({ tasks: { 101: fromApi(taskResponse()) } })
     updateAutoFollowUp.mockResolvedValue(
       taskResponse({ autoFollowUpEnabled: true, autoFollowUpLastActivityAt: 200 }),
     )
 
-    await useTaskStore.getState().updateAutoFollowUp('task-1', true)
+    await useTaskStore.getState().updateAutoFollowUp(101, true)
 
     expect(updateAutoFollowUp).toHaveBeenCalledWith({
-      id: 'task-1',
+      id: 101,
       enabled: true,
-      authorId: 'boss',
-      authorType: 'human',
     })
-    expect(useTaskStore.getState().tasks['task-1']?.autoFollowUpEnabled).toBe(true)
-    expect(useTaskStore.getState().tasks['task-1']?.autoFollowUpLastActivityAt).toBe(200)
+    expect(useTaskStore.getState().tasks[101]?.autoFollowUpEnabled).toBe(true)
+    expect(useTaskStore.getState().tasks[101]?.autoFollowUpLastActivityAt).toBe(200)
   })
 })

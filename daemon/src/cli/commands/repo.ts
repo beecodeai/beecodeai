@@ -1,16 +1,16 @@
 /**
  * repo 子命令组 — 项目管理
  *
- * beecodeai repo create --id <slug> [--repo-type <type>] [--git-url <url>] [--local-path <path>] [--credential-ids <ids>]
+ * beecodeai repo create --id <id> [--repo-type <type>] [--git-url <url>] [--local-path <path>] [--credential-ids <ids>]
  * beecodeai repo list
- * beecodeai repo get --id <slug>
- * beecodeai repo update --id <slug> [--repo-type <type>] [--git-url <url>] [--local-path <path>] [--credential-ids <ids>]
+ * beecodeai repo get --id <id>
+ * beecodeai repo update --id <id> [--repo-type <type>] [--git-url <url>] [--local-path <path>] [--credential-ids <ids>]
  */
 
 import { readFileSync } from 'node:fs'
 import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp } from '../formatter'
-import { output, serverApiCall, withErrorHandling } from '../shared'
+import { output, parsePositiveId, serverApiCall, withErrorHandling } from '../shared'
 
 export const REPO_SETUP_HELP = `
 Repo setup（init.sh / Workdir Cache）：
@@ -35,6 +35,7 @@ Workdir Cache JSON（v1）：
 
 const REPO_LIST_COLUMNS = [
   { header: 'ID', key: 'id' },
+  { header: 'NAME', key: 'name' },
   { header: 'TYPE', key: 'repoType' },
   { header: 'GIT_URL', key: 'gitUrl', format: (v: unknown) => (v ? String(v) : '-') },
   { header: 'LOCAL_PATH', key: 'local_path', format: (v: unknown) => (v ? String(v) : '-') },
@@ -46,6 +47,7 @@ const REPO_LIST_COLUMNS = [
 
 const REPO_DETAIL_FIELDS: [string, string][] = [
   ['id', 'ID'],
+  ['name', '名称'],
   ['repoType', '类型'],
   ['gitUrl', 'Git URL'],
   ['local_path', '本地路径'],
@@ -64,7 +66,7 @@ export function registerRepoCommands(program: Command): void {
     .command('create')
     .description('创建项目')
     .addHelpText('after', REPO_SETUP_HELP)
-    .requiredOption('--id <slug>', '项目 ID（slug 格式）')
+    .requiredOption('--name <name>', '项目名称')
     .option('--repo-type <type>', '代码库类型（git | localPath）', 'git')
     .option('--git-url <url>', 'Git 仓库地址')
     .option('--local-path <path>', '固定本地路径（仅 localPath 类型）')
@@ -78,7 +80,7 @@ export function registerRepoCommands(program: Command): void {
     .action(
       withErrorHandling(
         async (opts: {
-          id: string
+          name: string
           repoType?: string
           gitUrl?: string
           localPath?: string
@@ -91,7 +93,7 @@ export function registerRepoCommands(program: Command): void {
           credentialIds?: string
         }) => {
           const params: Record<string, unknown> = {
-            id: opts.id,
+            name: opts.name,
             branch: opts.branch,
           }
           if (opts.repoType) params.repoType = opts.repoType
@@ -104,10 +106,7 @@ export function registerRepoCommands(program: Command): void {
           if (opts.workdirCacheJsonFile)
             params.workdirCacheJson = readFileSync(opts.workdirCacheJsonFile, 'utf8')
           if (opts.credentialIds) {
-            params.credentialIds = opts.credentialIds
-              .split(',')
-              .map((s) => s.trim())
-              .filter(Boolean)
+            params.credentialIds = opts.credentialIds.split(',').map(parsePositiveId)
           }
 
           const result = await serverApiCall('repo/create', params)
@@ -136,9 +135,9 @@ export function registerRepoCommands(program: Command): void {
   repo
     .command('get')
     .description('获取项目详情')
-    .requiredOption('--id <slug>', '项目 ID')
+    .requiredOption('--id <id>', '项目 ID', parsePositiveId)
     .action(
-      withErrorHandling(async (opts: { id: string }) => {
+      withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('repo/get', { id: opts.id })
         output(result, (data) => {
           formatDetail(data as Record<string, unknown>, REPO_DETAIL_FIELDS)
@@ -151,7 +150,8 @@ export function registerRepoCommands(program: Command): void {
     .command('update')
     .description('更新项目')
     .addHelpText('after', REPO_SETUP_HELP)
-    .requiredOption('--id <slug>', '项目 ID')
+    .requiredOption('--id <id>', '项目 ID', parsePositiveId)
+    .option('--name <name>', '项目名称')
     .option('--repo-type <type>', '代码库类型（git | localPath）')
     .option('--git-url <url>', 'Git 仓库地址')
     .option('--local-path <path>', '固定本地路径（仅 localPath 类型）')
@@ -167,7 +167,8 @@ export function registerRepoCommands(program: Command): void {
     .action(
       withErrorHandling(
         async (opts: {
-          id: string
+          id: number
+          name?: string
           repoType?: string
           gitUrl?: string
           localPath?: string
@@ -182,6 +183,7 @@ export function registerRepoCommands(program: Command): void {
           credentialIds?: string
         }) => {
           const params: Record<string, unknown> = { id: opts.id }
+          if (opts.name !== undefined) params.name = opts.name
           if (opts.repoType) params.repoType = opts.repoType
           if (opts.gitUrl) params.gitUrl = opts.gitUrl
           if (opts.localPath) params.localPath = opts.localPath
@@ -199,10 +201,7 @@ export function registerRepoCommands(program: Command): void {
             params.workdirCacheJson = readFileSync(opts.workdirCacheJsonFile, 'utf8')
           else if (opts.clearWorkdirCacheJson) params.workdirCacheJson = null
           if (opts.credentialIds) {
-            params.credentialIds = opts.credentialIds
-              .split(',')
-              .map((s) => s.trim())
-              .filter(Boolean)
+            params.credentialIds = opts.credentialIds.split(',').map(parsePositiveId)
           }
 
           const result = await serverApiCall('repo/update', params)

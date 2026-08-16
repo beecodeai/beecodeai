@@ -82,7 +82,7 @@ export function buildApp({ deps, router, buildId }: AppDeps): Hono {
         params =
           method === 'daemon/attachment/upload'
             ? {
-                sessionId: String(form.get('sessionId') ?? ''),
+                sessionId: Number(form.get('sessionId')),
                 ...JSON.parse(String(form.get('metadata') ?? '{}')),
                 bytes: new Uint8Array(await file.arrayBuffer()),
               }

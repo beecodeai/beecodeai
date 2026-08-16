@@ -118,7 +118,7 @@ async function cleanup() {
   }
   if (state.taskId) {
     try {
-      await api('task/close', { id: state.taskId, authorId: 'boss', authorType: 'human' })
+      await api('task/close', { id: state.taskId, authorId: 613681, authorType: 'human' })
       log('task closed')
     } catch (err) {
       log(`task cleanup skipped: ${err.message}`)
@@ -182,7 +182,7 @@ async function main() {
     description:
       'E2E harness. Do not inspect files, do not run tools, do not modify files. When mentioned by human, reply with exactly codebuddy_daemon_e2e_passed and finish.',
     repoId: state.repoId,
-    authorId: 'boss',
+    authorId: 613681,
     authorType: 'human',
   })
   state.taskId = task.id
@@ -191,7 +191,7 @@ async function main() {
   await api('task/updateAgents', {
     id: state.taskId,
     add: [state.agentId],
-    authorId: 'boss',
+    authorId: 613681,
     authorType: 'human',
   })
   log('agent added to task')

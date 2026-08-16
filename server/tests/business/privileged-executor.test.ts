@@ -74,18 +74,18 @@ beforeEach(async () => {
 
   db = openDatabase(join(root, 'server.db'))
   db.sqlite.exec(`
-    INSERT INTO computers(id,displayName,daemonEndpoint,createdAt,updatedAt) VALUES('c','C','${daemonBase}',1,1);
-    INSERT INTO agents(id,computerId,runtimeType,createdAt,updatedAt) VALUES
-      ('coordinator','c','claude',1,1),
-      ('target-executor','c','claude',1,1),
-      ('target-reviewer','c','claude',1,1);
-    INSERT INTO repos(id,repoType,gitUrl,createdAt,updatedAt) VALUES('r','git','https://github.com/acme/repo.git',1,1);
+    INSERT INTO computers(id,name,daemonEndpoint,createdAt,updatedAt) VALUES(1,'C','${daemonBase}',1,1);
+    INSERT INTO agents(id,name,computerId,runtimeType,createdAt,updatedAt) VALUES
+      (1,'Agent 1',1,'claude',1,1),
+      (2,'Target executor',1,'claude',1,1),
+      (3,'Target reviewer',1,'claude',1,1);
+    INSERT INTO repos(id,name,repoType,gitUrl,createdAt,updatedAt) VALUES(1,'Repo 1','git','https://github.com/acme/repo.git',1,1);
     INSERT INTO tasks(id,repoId,title,status,agentIds,executorAgentId,reviewerAgentId,workflowStage,privilegedMode,createdAt,updatedAt) VALUES
-      (1,'r','Source','open','["coordinator"]','coordinator','coordinator','developing',0,1,1),
-      (2,'r','Target','open','["target-executor","target-reviewer"]','target-executor','target-executor','proposed',0,1,1);
+      (1,1,'Source','open','[1]',1,1,'developing',0,1,1),
+      (2,1,'Target','open','[2,3]',2,2,'proposed',0,1,1);
     INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES
-      ('source-session',1,'coordinator','c','active',1,1),
-      ('target-session',2,'target-executor','c','active',1,1);
+      (1,1,1,1,'active',1,1),
+      (2,2,2,1,'active',1,1);
   `)
   deps = createServerDependencies(db, { publicUrl: 'https://center.test' })
   api = createServer(toNodeHandler(buildApp({ deps, router: createRouter() }), deps))
@@ -106,8 +106,8 @@ afterEach(async () => {
 function sourceContext() {
   return Buffer.from(
     JSON.stringify({
-      sessionId: 'source-session',
-      agentId: 'coordinator',
+      sessionId: 1,
+      agentId: 1,
       taskId: 1,
     }),
   ).toString('base64url')
@@ -129,7 +129,7 @@ describe('privileged executor Boss-equivalent permissions', () => {
   it('allows cross-task member management only after the source executor gains privilege', async () => {
     const params = {
       id: 2,
-      changes: [{ action: 'assign_role', role: 'reviewer', toAgentId: 'target-reviewer' }],
+      changes: [{ action: 'assign_role', role: 'reviewer', toAgentId: 3 }],
     }
     const denied = await agentRpc('task/updateAgents', params)
     expect(denied.response.status).toBe(403)
@@ -138,12 +138,12 @@ describe('privileged executor Boss-equivalent permissions', () => {
     db.sqlite.prepare('UPDATE tasks SET privilegedMode=1 WHERE id=1').run()
     const allowed = await agentRpc('task/updateAgents', params)
     expect(allowed.response.status).toBe(200)
-    expect(allowed.body.reviewerAgentId).toBe('target-reviewer')
+    expect(allowed.body.reviewerAgentId).toBe(3)
     expect(
       db.sqlite
         .prepare('SELECT authorId,authorTaskId FROM taskEvents WHERE taskId=2 ORDER BY id DESC')
         .get(),
-    ).toEqual({ authorId: 'coordinator', authorTaskId: 1 })
+    ).toEqual({ authorId: 1, authorTaskId: 1 })
   })
 
   it('allows cross-task Boss workflow actions only for the privileged source executor', async () => {
@@ -204,7 +204,7 @@ describe('privileged executor Boss-equivalent permissions', () => {
       .run()
     const denied = await agentRpc('task/updateAgents', {
       id: 2,
-      changes: [{ action: 'assign_role', role: 'reviewer', toAgentId: 'target-reviewer' }],
+      changes: [{ action: 'assign_role', role: 'reviewer', toAgentId: 3 }],
     })
     expect(denied.response.status).toBe(403)
     expect(denied.body.code).toBe('PermissionDenied')

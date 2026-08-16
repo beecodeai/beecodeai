@@ -6,8 +6,8 @@ import type { SessionEntry } from '../../src/session/types'
 
 function makeEntry(): SessionEntry {
   return {
-    sessionId: 'session-1',
-    agentId: 'agent-1',
+    sessionId: 434159,
+    agentId: 282554,
     taskId: 1017,
     runtimeType: 'codex',
     session: null as never,
@@ -26,7 +26,7 @@ function makeStore() {
   const append = vi.fn((raw, normalized) => {
     const rawSeq = nextSeq++
     rows.push({
-      sessionId: 'session-1',
+      sessionId: 434159,
       seq: rawSeq,
       runtimeType: raw.runtimeType,
       kind: 'raw',
@@ -38,7 +38,7 @@ function makeStore() {
     const normalizedMessages = normalized.map((item) => {
       const seq = nextSeq++
       const row = {
-        sessionId: 'session-1',
+        sessionId: 434159,
         seq,
         runtimeType: item.runtimeType,
         kind: 'normalized' as const,
@@ -91,7 +91,7 @@ describe('background command continuation queue', () => {
     const target = makeEntry()
     const other = makeEntry()
     other.sessionId = 'session-2'
-    target.replyReminder = { agentIds: ['agent-1'], strong: 1, soft: 0 }
+    target.replyReminder = { agentIds: [282554], strong: 1, soft: 0 }
     const targetStore = makeStore()
     target.messageWriter = targetStore.writer as never
     target.messageReader = targetStore.reader as never

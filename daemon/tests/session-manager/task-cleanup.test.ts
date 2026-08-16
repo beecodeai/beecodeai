@@ -67,11 +67,11 @@ describe('Task materialization cleanup', () => {
 
   it('rejects cleanup while the Task has a non-terminal Session', async () => {
     const subject = manager()
-    await subject.ensure({ sessionId: 'session-1', taskId: 1017, agentId: 'agent-a' })
+    await subject.ensure({ sessionId: 434159, taskId: 1017, agentId: 529838 })
     await expect(subject.cleanupTask(1017)).rejects.toMatchObject({
       code: 'SessionUnavailable',
     })
-    await subject.closeLocal('session-1', 'close')
+    await subject.closeLocal(434159, 'close')
     await expect(subject.cleanupTask(1017)).resolves.toEqual({ status: 'already-cleaned' })
   })
 

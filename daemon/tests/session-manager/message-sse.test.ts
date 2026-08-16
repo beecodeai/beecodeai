@@ -43,7 +43,7 @@ async function open(port: number, afterSeq = 0, signal?: AbortSignal) {
   return fetch(`http://127.0.0.1:${port}/api/daemon/session/messagesStream`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
-    body: JSON.stringify({ sessionId: 's1', afterSeq: afterSeq, futureExtension: true }),
+    body: JSON.stringify({ sessionId: 335153, afterSeq: afterSeq, futureExtension: true }),
     signal,
   })
 }
@@ -118,9 +118,9 @@ describe('daemon session message SSE', () => {
     const dir = await mkdtemp(join(tmpdir(), 'message-sse-live-'))
     dirs.push(dir)
     const storePath = join(dir, 's1.sqlite')
-    const writer = new SessionMessageWriter('s1', storePath)
+    const writer = new SessionMessageWriter(335153, storePath)
     append(writer, 'replay')
-    const buffer = new SessionStreamBuffer('s1')
+    const buffer = new SessionStreamBuffer(335153)
     const port = await start(storePath, buffer)
     const abort = new AbortController()
 
@@ -144,7 +144,7 @@ describe('daemon session message SSE', () => {
     const dir = await mkdtemp(join(tmpdir(), 'message-sse-overlap-'))
     dirs.push(dir)
     const storePath = join(dir, 's1.sqlite')
-    const writer = new SessionMessageWriter('s1', storePath)
+    const writer = new SessionMessageWriter(335153, storePath)
     append(writer, 'replay')
     class HookedBuffer extends SessionStreamBuffer {
       override addListener(callback: Parameters<SessionStreamBuffer['addListener']>[0]) {
@@ -153,7 +153,7 @@ describe('daemon session message SSE', () => {
         this.broadcast(normalizedSessionMessageToSequencedEvent(overlap))
       }
     }
-    const buffer = new HookedBuffer('s1')
+    const buffer = new HookedBuffer(335153)
     const port = await start(storePath, buffer)
     const abort = new AbortController()
     const response = await open(port, 0, abort.signal)
@@ -172,10 +172,10 @@ describe('daemon session message SSE', () => {
     const dir = await mkdtemp(join(tmpdir(), 'message-sse-completed-'))
     dirs.push(dir)
     const storePath = join(dir, 's1.sqlite')
-    const writer = new SessionMessageWriter('s1', storePath)
+    const writer = new SessionMessageWriter(335153, storePath)
     append(writer, 'history')
     writer.close()
-    const buffer = new SessionStreamBuffer('s1')
+    const buffer = new SessionStreamBuffer(335153)
     buffer.markCompleted()
     const port = await start(storePath, buffer)
     const response = await open(port)
@@ -190,7 +190,7 @@ describe('daemon session message SSE', () => {
     const dir = await mkdtemp(join(tmpdir(), 'message-sse-lifecycle-'))
     dirs.push(dir)
     const storePath = join(dir, 's1.sqlite')
-    const writer = new SessionMessageWriter('s1', storePath)
+    const writer = new SessionMessageWriter(335153, storePath)
     const turn = writer.append(
       {
         runtimeType: 'claude',
@@ -201,7 +201,7 @@ describe('daemon session message SSE', () => {
       },
       [],
     )
-    const buffer = new SessionStreamBuffer('s1')
+    const buffer = new SessionStreamBuffer(335153)
     const port = await start(storePath, buffer)
     const abort = new AbortController()
     const response = await open(port, 0, abort.signal)
@@ -210,14 +210,14 @@ describe('daemon session message SSE', () => {
     await expect(nextEvent(reader)).resolves.toEqual({
       id: turn.committedThrough,
       event: {
-        sessionId: 's1',
+        sessionId: 335153,
         seq: turn.committedThrough,
         type: 'turn-ended',
         data: { type: 'turn-ended', outcome: 'completed' },
       },
     })
     buffer.broadcast({
-      sessionId: 's1',
+      sessionId: 335153,
       seq: turn.committedThrough + 1,
       timestamp: Date.now(),
       event: {
@@ -228,7 +228,7 @@ describe('daemon session message SSE', () => {
     await expect(nextEvent(reader)).resolves.toEqual({
       id: turn.committedThrough + 1,
       event: {
-        sessionId: 's1',
+        sessionId: 335153,
         seq: turn.committedThrough + 1,
         type: 'session-terminal',
         data: { type: 'session-terminal', reason: 'closed' },
@@ -243,9 +243,9 @@ describe('daemon session message SSE', () => {
     const dir = await mkdtemp(join(tmpdir(), 'message-sse-concurrent-'))
     dirs.push(dir)
     const storePath = join(dir, 's1.sqlite')
-    const writer = new SessionMessageWriter('s1', storePath)
+    const writer = new SessionMessageWriter(335153, storePath)
     append(writer, 'replay')
-    const buffer = new SessionStreamBuffer('s1')
+    const buffer = new SessionStreamBuffer(335153)
     const port = await start(storePath, buffer)
     const abortOne = new AbortController()
     const abortTwo = new AbortController()
@@ -277,9 +277,9 @@ describe('daemon session message SSE', () => {
     const dir = await mkdtemp(join(tmpdir(), 'message-sse-stream-error-'))
     dirs.push(dir)
     const storePath = join(dir, 's1.sqlite')
-    const writer = new SessionMessageWriter('s1', storePath)
+    const writer = new SessionMessageWriter(335153, storePath)
     append(writer, 'replay')
-    const buffer = new SessionStreamBuffer('s1')
+    const buffer = new SessionStreamBuffer(335153)
     const port = await start(storePath, buffer)
     const response = await open(port)
     const reader = response.body!.getReader()
@@ -287,7 +287,7 @@ describe('daemon session message SSE', () => {
 
     buffer.broadcast({
       seq: 4,
-      sessionId: 's1',
+      sessionId: 335153,
       timestamp: Date.now(),
       event: { kind: 'user_prompt', data: { text: 1 as never } },
     })
@@ -307,7 +307,7 @@ describe('daemon session message SSE', () => {
     const dir = await mkdtemp(join(tmpdir(), 'message-sse-resume-'))
     dirs.push(dir)
     const storePath = join(dir, 's1.sqlite')
-    const writer = new SessionMessageWriter('s1', storePath)
+    const writer = new SessionMessageWriter(335153, storePath)
     append(writer, 'one')
     append(writer, 'two')
     writer.close()
@@ -324,7 +324,7 @@ it('returns JSON OutcomeUnknown before SSE headers after the explicit busy deadl
   const dir = await mkdtemp(join(tmpdir(), 'message-sse-locked-'))
   dirs.push(dir)
   const storePath = join(dir, 's1.sqlite')
-  const writer = new SessionMessageWriter('s1', storePath)
+  const writer = new SessionMessageWriter(335153, storePath)
   append(writer, 'one')
   writer.close()
   const locker = new Database(storePath)

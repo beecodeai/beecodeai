@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type Database from 'better-sqlite3'
 import { afterEach, expect, it, vi } from 'vitest'
-import { runAgentSelfTest, SYSTEM_TEST_REPO_ID } from '../../src/agent-self-test.js'
+import { runAgentSelfTest } from '../../src/agent-self-test.js'
 import { openDatabase } from '../../src/db/database.js'
 import type { HandlerCtx } from '../../src/rpc.js'
 
@@ -11,6 +11,14 @@ const cleanups: Array<() => void> = []
 afterEach(() => {
   while (cleanups.length) cleanups.pop()?.()
 })
+
+function systemTestRepoId(db: Database.Database): number {
+  const row = db.prepare("SELECT id FROM repos WHERE repoType='systemTest'").get() as
+    | { id: number }
+    | undefined
+  if (!row) throw new Error('system test repo missing')
+  return row.id
+}
 
 function selfTestNonce(description: string): string {
   const match = description.match(/--content ([0-9a-f-]{36})/)
@@ -20,8 +28,8 @@ function selfTestNonce(description: string): string {
 
 async function completeSelfTestRelay(
   db: Database.Database,
-  agentId: string,
-  sessionId: string,
+  agentId: number,
+  sessionId: number,
   requestId: string,
   controller: AbortController,
   sendFrame: (value: unknown) => Promise<void>,
@@ -75,7 +83,7 @@ it('orchestrates nonce, completed turn, single stop, terminal, ACK, cleanup and 
     rmSync(root, { recursive: true, force: true })
   })
   db.exec(
-    `INSERT INTO computers VALUES('c','C','http://daemon',NULL,1,1); INSERT INTO agents VALUES('a','c','A','',NULL,'claude','',NULL,1,1);`,
+    `INSERT INTO computers VALUES(1,'C','http://daemon',NULL,1,1); INSERT INTO agents VALUES(1,1,'A','',NULL,'claude','',NULL,1,1);`,
   )
   let advertisedEventId: number | null = null
   const daemonClient = {
@@ -105,7 +113,7 @@ it('orchestrates nonce, completed turn, single stop, terminal, ACK, cleanup and 
   const relay = vi.fn(
     async (
       _deps,
-      sessionId: string,
+      sessionId: number,
       _lastSeq,
       requestId,
       controller: AbortController,
@@ -123,7 +131,7 @@ it('orchestrates nonce, completed turn, single stop, terminal, ACK, cleanup and 
         )
         .get(sessionId) as { taskId: number; description: string }
       db.prepare(
-        "INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,content) VALUES(?,'comment','a','agent',?,2,?)",
+        "INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,content) VALUES(?,'comment',1,'agent',?,2,?)",
       ).run(task.taskId, task.taskId, selfTestNonce(task.description))
       await sendFrame({
         type: 'session-event',
@@ -149,11 +157,9 @@ it('orchestrates nonce, completed turn, single stop, terminal, ACK, cleanup and 
       )
     },
   )
-  const result = await runAgentSelfTest(ctx, 'a', 2_000, relay)
+  const result = await runAgentSelfTest(ctx, 1, 2_000, relay)
   expect(advertisedEventId).toEqual(expect.any(Number))
-  expect(result.sessionId).toMatch(
-    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
-  )
+  expect(result.sessionId).toEqual(expect.any(Number))
   expect(result).toMatchObject({
     ok: true,
     commentObserved: true,
@@ -167,7 +173,7 @@ it('orchestrates nonce, completed turn, single stop, terminal, ACK, cleanup and 
   expect(daemonClient.stop).toHaveBeenCalledTimes(1)
   expect(daemonClient.transient).toHaveBeenCalledTimes(1)
   expect(db.prepare('SELECT 1 FROM tasks WHERE id=?').get(result.taskId)).toBeUndefined()
-  expect(db.prepare('SELECT repoType FROM repos WHERE id=?').get(SYSTEM_TEST_REPO_ID)).toEqual({
+  expect(db.prepare('SELECT repoType FROM repos WHERE id=?').get(systemTestRepoId(db))).toEqual({
     repoType: 'systemTest',
   })
 })
@@ -181,7 +187,7 @@ it('runs two self-tests for the same Agent concurrently with isolated sessions',
     rmSync(root, { recursive: true, force: true })
   })
   db.exec(
-    `INSERT INTO computers VALUES('c','C','http://daemon',NULL,1,1); INSERT INTO agents VALUES('a','c','A','',NULL,'claude','',NULL,1,1);`,
+    `INSERT INTO computers VALUES(1,'C','http://daemon',NULL,1,1); INSERT INTO agents VALUES(1,1,'A','',NULL,'claude','',NULL,1,1);`,
   )
   const ensure = vi.fn(async () => ({ status: 'accepted', lastStatus: 'preparing' })),
     stop = vi.fn(async () => ({ status: 'stopped' })),
@@ -204,25 +210,17 @@ it('runs two self-tests for the same Agent concurrently with isolated sessions',
   const relay = vi.fn(
     async (
       _deps,
-      sessionId: string,
+      sessionId: number,
       _lastSeq,
       requestId: string,
       controller: AbortController,
       sendFrame: (value: unknown) => Promise<void>,
     ) => {
-      await completeSelfTestRelay(
-        db,
-        'a',
-        sessionId,
-        requestId,
-        controller,
-        sendFrame,
-        async () => {
-          relayedSessions.add(sessionId)
-          if (relayedSessions.size === 2) releaseRelays()
-          await relayGate
-        },
-      )
+      await completeSelfTestRelay(db, 1, sessionId, requestId, controller, sendFrame, async () => {
+        relayedSessions.add(sessionId)
+        if (relayedSessions.size === 2) releaseRelays()
+        await relayGate
+      })
     },
   )
   const deps = {
@@ -231,8 +229,8 @@ it('runs two self-tests for the same Agent concurrently with isolated sessions',
     statusProjector: { acknowledgedStatus: vi.fn(() => 'ended') },
   }
   const results = await Promise.allSettled([
-    runAgentSelfTest({ requestId: 'r1', deps } as unknown as HandlerCtx, 'a', 2_000, relay),
-    runAgentSelfTest({ requestId: 'r2', deps } as unknown as HandlerCtx, 'a', 2_000, relay),
+    runAgentSelfTest({ requestId: 'r1', deps } as unknown as HandlerCtx, 1, 2_000, relay),
+    runAgentSelfTest({ requestId: 'r2', deps } as unknown as HandlerCtx, 1, 2_000, relay),
   ])
   clearTimeout(releaseTimeout)
 
@@ -251,7 +249,7 @@ it('runs two self-tests for the same Agent concurrently with isolated sessions',
     fulfilled.map((result) => result.taskId).sort(),
   )
   expect(
-    db.prepare('SELECT count(*) count FROM tasks WHERE repoId=?').get(SYSTEM_TEST_REPO_ID),
+    db.prepare('SELECT count(*) count FROM tasks WHERE repoId=?').get(systemTestRepoId(db)),
   ).toEqual({ count: 0 })
 })
 
@@ -264,7 +262,7 @@ it('preserves unknown hidden records without blocking a later independent self-t
     rmSync(root, { recursive: true, force: true })
   })
   db.exec(
-    `INSERT INTO computers VALUES('c','C','http://daemon',NULL,1,1); INSERT INTO agents VALUES('a','c','A','',NULL,'claude','',NULL,1,1);`,
+    `INSERT INTO computers VALUES(1,'C','http://daemon',NULL,1,1); INSERT INTO agents VALUES(1,1,'A','',NULL,'claude','',NULL,1,1);`,
   )
   const cleanup = vi.fn(async () => {
     throw new Error('response dropped')
@@ -289,7 +287,7 @@ it('preserves unknown hidden records without blocking a later independent self-t
   const relay = vi.fn(
     async (
       _deps,
-      sessionId: string,
+      sessionId: number,
       _lastSeq,
       requestId,
       controller: AbortController,
@@ -307,7 +305,7 @@ it('preserves unknown hidden records without blocking a later independent self-t
         )
         .get(sessionId) as { taskId: number; description: string }
       db.prepare(
-        "INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,content) VALUES(?,'comment','a','agent',?,2,?)",
+        "INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,content) VALUES(?,'comment',1,'agent',?,2,?)",
       ).run(task.taskId, task.taskId, selfTestNonce(task.description))
       await sendFrame({
         type: 'session-event',
@@ -339,19 +337,19 @@ it('preserves unknown hidden records without blocking a later independent self-t
       )
     },
   )
-  await expect(runAgentSelfTest(ctx, 'a', 30, relay)).rejects.toMatchObject({
+  await expect(runAgentSelfTest(ctx, 1, 30, relay)).rejects.toMatchObject({
     code: 'OutcomeUnknown',
   })
   expect(cleanup).toHaveBeenCalledTimes(1)
   expect(relayAborted).toBe(true)
   expect(
-    db.prepare('SELECT count(*) count FROM tasks WHERE repoId=?').get(SYSTEM_TEST_REPO_ID),
+    db.prepare('SELECT count(*) count FROM tasks WHERE repoId=?').get(systemTestRepoId(db)),
   ).toEqual({ count: 1 })
   const retained = db
     .prepare(
       'SELECT tasks.id AS taskId,sessions.id AS sessionId FROM tasks JOIN sessions ON sessions.taskId=tasks.id WHERE tasks.repoId=?',
     )
-    .get(SYSTEM_TEST_REPO_ID) as { taskId: number; sessionId: string }
+    .get(systemTestRepoId(db)) as { taskId: number; sessionId: number }
   const successfulCleanup = vi.fn(async () => ({ status: 'cleaned' }))
   const successfulCtx = {
     requestId: 'r-success',
@@ -372,17 +370,17 @@ it('preserves unknown hidden records without blocking a later independent self-t
   const successfulRelay = vi.fn(
     async (
       _deps,
-      sessionId: string,
+      sessionId: number,
       _lastSeq,
       requestId,
       controller: AbortController,
       sendFrame: (value: unknown) => Promise<void>,
     ) => {
-      await completeSelfTestRelay(db, 'a', sessionId, requestId, controller, sendFrame)
+      await completeSelfTestRelay(db, 1, sessionId, requestId, controller, sendFrame)
     },
   )
 
-  const result = await runAgentSelfTest(successfulCtx, 'a', 2_000, successfulRelay)
+  const result = await runAgentSelfTest(successfulCtx, 1, 2_000, successfulRelay)
 
   expect(result.taskId).not.toBe(retained.taskId)
   expect(result.sessionId).not.toBe(retained.sessionId)
@@ -413,7 +411,7 @@ it.each(['subscription-error', 'early-eof', 'reader-error'] as const)(
       rmSync(root, { recursive: true, force: true })
     })
     db.exec(
-      `INSERT INTO computers VALUES('c','C','http://daemon',NULL,1,1); INSERT INTO agents VALUES('a','c','A','',NULL,'claude','',NULL,1,1);`,
+      `INSERT INTO computers VALUES(1,'C','http://daemon',NULL,1,1); INSERT INTO agents VALUES(1,1,'A','',NULL,'claude','',NULL,1,1);`,
     )
     const cleanup = vi.fn(async () => ({ status: 'cleaned' })),
       eventsAvailable = vi.fn(async () => ({ status: 'accepted' }))
@@ -452,13 +450,13 @@ it.each(['subscription-error', 'early-eof', 'reader-error'] as const)(
         })
       },
     )
-    await expect(runAgentSelfTest(ctx, 'a', 100, relay)).rejects.toMatchObject({
+    await expect(runAgentSelfTest(ctx, 1, 100, relay)).rejects.toMatchObject({
       code: 'OutcomeUnknown',
     })
     expect(cleanup).toHaveBeenCalledTimes(1)
     if (failure === 'subscription-error') expect(eventsAvailable).not.toHaveBeenCalled()
     expect(
-      db.prepare('SELECT count(*) count FROM tasks WHERE repoId=?').get(SYSTEM_TEST_REPO_ID),
+      db.prepare('SELECT count(*) count FROM tasks WHERE repoId=?').get(systemTestRepoId(db)),
     ).toEqual({ count: 0 })
   },
 )
@@ -472,7 +470,7 @@ it('does not retry a timed out cleanup mutation and preserves unknown state', as
     rmSync(root, { recursive: true, force: true })
   })
   db.exec(
-    `INSERT INTO computers VALUES('c','C','http://daemon',NULL,1,1); INSERT INTO agents VALUES('a','c','A','',NULL,'claude','',NULL,1,1);`,
+    `INSERT INTO computers VALUES(1,'C','http://daemon',NULL,1,1); INSERT INTO agents VALUES(1,1,'A','',NULL,'claude','',NULL,1,1);`,
   )
   const cleanup = vi.fn(async () => {
     throw new DOMException('timed out', 'TimeoutError')
@@ -491,11 +489,11 @@ it('does not retry a timed out cleanup mutation and preserves unknown state', as
     },
   } as unknown as HandlerCtx
   const relay = vi.fn(async () => undefined)
-  await expect(runAgentSelfTest(ctx, 'a', 100, relay)).rejects.toMatchObject({
+  await expect(runAgentSelfTest(ctx, 1, 100, relay)).rejects.toMatchObject({
     code: 'OutcomeUnknown',
   })
   expect(cleanup).toHaveBeenCalledTimes(1)
   expect(
-    db.prepare('SELECT count(*) count FROM tasks WHERE repoId=?').get(SYSTEM_TEST_REPO_ID),
+    db.prepare('SELECT count(*) count FROM tasks WHERE repoId=?').get(systemTestRepoId(db)),
   ).toEqual({ count: 1 })
 })

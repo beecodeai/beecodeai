@@ -7,7 +7,7 @@ const fetchRepos = vi.fn()
 const collection = {
   id: 2,
   name: 'Release repos',
-  repoIds: ['repo-1'],
+  repoIds: [1],
   order: 0,
   createdAt: 1,
   updatedAt: 1,
@@ -26,7 +26,8 @@ vi.mock('@/services/repo-store', () => ({
   useRepoStore: () => ({
     repos: [
       {
-        id: 'repo-1',
+        id: 1,
+        name: 'Repo 1',
         description: null,
       },
     ],
@@ -50,7 +51,7 @@ it('loads repository choices when opened directly after a page reload', async ()
   )
 
   expect(screen.getByPlaceholderText('清单名称')).toHaveValue('Release repos')
-  expect(screen.getByText('repo-1')).toBeInTheDocument()
+  expect(screen.getByText('Repo 1 · #1')).toBeInTheDocument()
   await waitFor(() => expect(fetchCollections).toHaveBeenCalledOnce())
   expect(fetchRepos).toHaveBeenCalledOnce()
 })

@@ -1,6 +1,7 @@
 import type { IncomingMessage, Server } from 'node:http'
 import { WebSocket, WebSocketServer } from 'ws'
 import { z } from 'zod'
+import { IdSchema } from './business-shared.js'
 import type { ServerDependencies } from './dependencies.js'
 import { taskEventRow } from './task-events.js'
 import { logRelayError, openRelay } from './ws-relay.js'
@@ -10,7 +11,7 @@ const inbound = z.discriminatedUnion('type', [
     .object({
       type: z.literal('subscribe'),
       requestId: z.string().min(1),
-      sessionId: z.string().min(1),
+      sessionId: IdSchema,
       lastSeq: z.number().int().safe().min(0).default(0),
     })
     .strict(),
@@ -18,7 +19,7 @@ const inbound = z.discriminatedUnion('type', [
     .object({
       type: z.literal('unsubscribe'),
       requestId: z.string().min(1),
-      sessionId: z.string().min(1),
+      sessionId: IdSchema,
     })
     .strict(),
   z
@@ -81,7 +82,7 @@ export function attachStreamWebSocket(
     wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req))
   })
   wss.on('connection', (ws: WebSocket, _req: IncomingMessage) => {
-    const subscriptions = new Map<string, Subscription>(),
+    const subscriptions = new Map<number, Subscription>(),
       tasks = new Map<number, TaskSubscription>(),
       lane = new SendLane(ws, options.send)
     const cancelGlobal = deps.globalEvents.subscribe((event) => {

@@ -35,9 +35,9 @@ import { createMimoWorkerSession } from '../../../src/runtime/mimo/worker-adapte
 
 const config: WorkerStartConfig = {
   runtimeType: 'mimocode',
-  sessionId: 'daemon-session',
+  sessionId: 585616,
   taskId: 1019,
-  agentId: 'agent-a',
+  agentId: 529838,
   workdir: '/workspace/a',
   messageStorePath: '/messages/a.sqlite',
   runtimeEnv: {},
@@ -56,7 +56,7 @@ describe('createMimoWorkerSession', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    mockBuildProvider.mockReturnValue({ providerId: 'provider-a', modelID: 'model-a' })
+    mockBuildProvider.mockReturnValue({ providerId: 480203, modelID: 'model-a' })
     mockCreateServer.mockResolvedValue({
       url: 'http://127.0.0.1:9999',
       close: closeServer,
@@ -89,7 +89,7 @@ describe('createMimoWorkerSession', () => {
 
     expect(mockCreateServer).toHaveBeenCalledWith(
       'mimo',
-      [expect.objectContaining({ providerId: 'provider-a' })],
+      [expect.objectContaining({ providerId: 480203 })],
       expect.objectContaining({ cwd: '/workspace/a' }),
     )
     expect(mockCreateServer.mock.calls[0][2]).not.toHaveProperty('onSpawn')
@@ -98,7 +98,7 @@ describe('createMimoWorkerSession', () => {
       directory: '/workspace/a',
     })
     expect(mockCreateSession).toHaveBeenCalledWith({
-      body: { title: 'BeeCodeAI Session daemon-session' },
+      body: { title: 'BeeCodeAI Session 585616' },
       throwOnError: true,
     })
     expect(mockBridge).toHaveBeenCalledWith(

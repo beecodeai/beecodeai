@@ -24,10 +24,10 @@ import {
 const DRAIN_POLL_INTERVAL_MS = 300
 
 export class CgroupResourceScope implements RuntimeResourceScope {
-  readonly sessionId: string
+  readonly sessionId: number
   private readonly cgroupPath: string
 
-  constructor(cgroupPath: string, sessionId: string) {
+  constructor(cgroupPath: string, sessionId: number) {
     this.cgroupPath = cgroupPath
     this.sessionId = sessionId
   }

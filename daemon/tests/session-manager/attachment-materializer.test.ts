@@ -51,21 +51,21 @@ describe('SessionAttachmentMaterializer', () => {
     const materializer = new SessionAttachmentMaterializer({ root: base, download })
 
     await expect(
-      materializer.materialize('s1', [
+      materializer.materialize(335153, [
         'attachment://20260813/a.txt',
         'attachment://20260813/b.txt',
       ]),
     ).resolves.toEqual([
       {
         ref: 'attachment://20260813/a.txt',
-        path: join(base, 's1', 'uploads', '20260813', 'a.txt'),
+        path: join(base, String(335153), 'uploads', '20260813', 'a.txt'),
       },
       {
         ref: 'attachment://20260813/b.txt',
-        path: join(base, 's1', 'uploads', '20260813', 'b.txt'),
+        path: join(base, String(335153), 'uploads', '20260813', 'b.txt'),
       },
     ])
-    expect(await readFile(join(base, 's1', 'uploads', '20260813', 'a.txt'), 'utf8')).toBe(
+    expect(await readFile(join(base, String(335153), 'uploads', '20260813', 'a.txt'), 'utf8')).toBe(
       'attachment://20260813/a.txt',
     )
     expect(download).toHaveBeenCalledTimes(2)
@@ -81,7 +81,7 @@ describe('SessionAttachmentMaterializer', () => {
   ])('rejects non-canonical attachment ref %s before download', async (ref) => {
     const download = vi.fn()
     const materializer = new SessionAttachmentMaterializer({ root: await root(), download })
-    await expect(materializer.materialize('s1', [ref])).rejects.toThrow('Invalid attachment ref')
+    await expect(materializer.materialize(335153, [ref])).rejects.toThrow('Invalid attachment ref')
     expect(download).not.toHaveBeenCalled()
   })
 
@@ -97,17 +97,17 @@ describe('SessionAttachmentMaterializer', () => {
       }),
     })
     await expect(
-      materializer.materialize('s1', ['attachment://date/good', 'attachment://date/bad']),
+      materializer.materialize(335153, ['attachment://date/good', 'attachment://date/bad']),
     ).rejects.toThrow('Attachment length mismatch')
-    await expect(lstat(join(base, 's1', 'uploads', 'date', 'good'))).rejects.toThrow()
-    await expect(lstat(join(base, 's1', 'uploads', 'date', 'bad'))).rejects.toThrow()
+    await expect(lstat(join(base, String(335153), 'uploads', 'date', 'good'))).rejects.toThrow()
+    await expect(lstat(join(base, String(335153), 'uploads', 'date', 'bad'))).rejects.toThrow()
   })
 
   it('fails closed when the canonical destination escapes through a symlink', async () => {
     const base = await root()
     const outside = await root()
-    await mkdir(join(base, 's1', 'uploads'), { recursive: true })
-    await symlink(outside, join(base, 's1', 'uploads', 'date'))
+    await mkdir(join(base, String(335153), 'uploads'), { recursive: true })
+    await symlink(outside, join(base, String(335153), 'uploads', 'date'))
     const materializer = new SessionAttachmentMaterializer({
       root: base,
       download: async () => ({
@@ -117,7 +117,7 @@ describe('SessionAttachmentMaterializer', () => {
         filename: 'file',
       }),
     })
-    await expect(materializer.materialize('s1', ['attachment://date/file'])).rejects.toThrow(
+    await expect(materializer.materialize(335153, ['attachment://date/file'])).rejects.toThrow(
       'Attachment destination is not a directory',
     )
     await expect(lstat(join(outside, 'file'))).rejects.toThrow()
@@ -125,7 +125,7 @@ describe('SessionAttachmentMaterializer', () => {
 
   it('reuses only byte-identical immutable files and rejects conflicts', async () => {
     const base = await root()
-    const target = join(base, 's1', 'uploads', 'date')
+    const target = join(base, String(335153), 'uploads', 'date')
     await mkdir(target, { recursive: true })
     await writeFile(join(target, 'file'), 'old')
     const materializer = new SessionAttachmentMaterializer({
@@ -137,7 +137,7 @@ describe('SessionAttachmentMaterializer', () => {
         filename: 'file',
       }),
     })
-    await expect(materializer.materialize('s1', ['attachment://date/file'])).rejects.toThrow(
+    await expect(materializer.materialize(335153, ['attachment://date/file'])).rejects.toThrow(
       'Attachment content conflict',
     )
     expect(await readFile(join(target, 'file'), 'utf8')).toBe('old')
@@ -146,9 +146,9 @@ describe('SessionAttachmentMaterializer', () => {
   it('rejects a byte-identical leaf symlink that escapes the uploads root', async () => {
     const base = await root()
     const outside = await root()
-    await mkdir(join(base, 's1', 'uploads', 'date'), { recursive: true })
+    await mkdir(join(base, String(335153), 'uploads', 'date'), { recursive: true })
     await writeFile(join(outside, 'file'), 'same')
-    await symlink(join(outside, 'file'), join(base, 's1', 'uploads', 'date', 'file'))
+    await symlink(join(outside, 'file'), join(base, String(335153), 'uploads', 'date', 'file'))
     const materializer = new SessionAttachmentMaterializer({
       root: base,
       download: async () => ({
@@ -158,7 +158,7 @@ describe('SessionAttachmentMaterializer', () => {
         filename: 'file',
       }),
     })
-    await expect(materializer.materialize('s1', ['attachment://date/file'])).rejects.toThrow(
+    await expect(materializer.materialize(335153, ['attachment://date/file'])).rejects.toThrow(
       'Attachment destination is not a regular file',
     )
     expect(await readFile(join(outside, 'file'), 'utf8')).toBe('same')

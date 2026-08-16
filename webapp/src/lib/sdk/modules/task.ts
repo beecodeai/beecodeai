@@ -9,18 +9,13 @@ import type { TaskEvent } from '../../schemas/task-events.js'
 import type { HttpClient } from '../http-transport.js'
 
 export type TaskAgentChange =
-  | { action: 'assign_agent'; agentId: string }
-  | { action: 'pause_agent'; agentId: string }
-  | { action: 'resume_agent'; agentId: string }
-  | { action: 'remove_agent'; agentId: string }
-  | { action: 'assign_role'; role: 'executor' | 'reviewer'; toAgentId: string }
+  | { action: 'assign_agent'; agentId: number }
+  | { action: 'pause_agent'; agentId: number }
+  | { action: 'resume_agent'; agentId: number }
+  | { action: 'remove_agent'; agentId: number }
+  | { action: 'assign_role'; role: 'executor' | 'reviewer'; toAgentId: number }
 
-type TaskUpdateAgentsAuthor = {
-  id: number
-  authorId: string
-  authorType: 'human' | 'agent'
-  authorTaskId?: number
-}
+type TaskUpdateAgentsAuthor = { id: number }
 
 export type TaskUpdateAgentsParams = TaskUpdateAgentsAuthor &
   (
@@ -32,9 +27,9 @@ export type TaskUpdateAgentsParams = TaskUpdateAgentsAuthor &
       }
     | {
         changes?: never
-        add?: string[]
-        pause?: string[]
-        remove?: string[]
+        add?: number[]
+        pause?: number[]
+        remove?: number[]
       }
   )
 
@@ -46,7 +41,7 @@ export class TaskModule {
   }
 
   list(params?: {
-    repoId?: string
+    repoId?: number
     status?: 'open' | 'closed'
     isRecurring?: boolean
   }): Promise<TaskResponse[]> {
@@ -67,12 +62,7 @@ export class TaskModule {
     return this.#http.post('task/update', { ...params })
   }
 
-  updateAutoFollowUp(params: {
-    id: number
-    enabled: boolean
-    authorId: string
-    authorType: 'human' | 'agent'
-  }): Promise<TaskResponse> {
+  updateAutoFollowUp(params: { id: number; enabled: boolean }): Promise<TaskResponse> {
     return this.#http.post('task/setAutoFollowUp', { ...params })
   }
 
@@ -98,17 +88,13 @@ export class TaskModule {
       .then((response) => (response as { items: TaskEvent[] }).items)
   }
 
-  trigger(params: {
-    id: number
-    authorId: string
-    authorType: 'human' | 'agent'
-  }): Promise<TaskResponse> {
+  trigger(params: { id: number }): Promise<TaskResponse> {
     return this.#http.post('task/trigger', { ...params })
   }
 
   changeRepo(params: {
     id: number
-    repoId: string
+    repoId: number
     confirmReset?: boolean
   }): Promise<{ task: TaskResponse; resetRequired: boolean }> {
     return this.#http.post('task/changeRepo', { ...params })

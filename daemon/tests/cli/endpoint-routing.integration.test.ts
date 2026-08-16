@@ -156,8 +156,8 @@ function responseBody(path: string): unknown {
     return {
       status: 'open',
       privilegedMode: true,
-      agentIds: ['agent-route-test'],
-      executorAgentId: 'agent-route-test',
+      agentIds: [508284],
+      executorAgentId: 508284,
     }
   }
   if (path === '/api/daemon/heavy/start') return { name: 'build', pid: 4321, status: 'started' }
@@ -195,8 +195,8 @@ async function runCli(
   const context = encodeSessionContext({
     serverUrl,
     daemonUrl,
-    sessionId: 'session-route-test',
-    agentId: 'agent-route-test',
+    sessionId: 330000,
+    agentId: 508284,
     taskId: 513,
   })
   return new Promise((resolveRun, reject) => {
@@ -273,11 +273,11 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     },
     {
       name: 'Agent get',
-      args: ['agent', 'get', '--id', 'agent-a'],
+      args: ['agent', 'get', '--id', '529838'],
       request: {
         method: 'POST',
         path: '/api/agent/get',
-        body: { id: 'agent-a' },
+        body: { id: 529838 },
       },
     },
     {
@@ -285,26 +285,26 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
       args: [
         'agent',
         'create',
-        '--id',
-        'agent-new',
+        '--name',
+        'Agent New',
         '--computer-id',
-        'computer-a',
+        '59843',
         '--runtime-type',
         'codebuddy',
       ],
       request: {
         method: 'POST',
         path: '/api/agent/create',
-        body: { id: 'agent-new', computerId: 'computer-a', runtimeType: 'codebuddy' },
+        body: { name: 'Agent New', computerId: 59843, runtimeType: 'codebuddy' },
       },
     },
     {
       name: 'Agent update',
-      args: ['agent', 'update', '--id', 'agent-a', '--description', 'updated'],
+      args: ['agent', 'update', '--id', '529838', '--description', 'updated'],
       request: {
         method: 'POST',
         path: '/api/agent/update',
-        body: { id: 'agent-a', description: 'updated' },
+        body: { id: 529838, description: 'updated' },
       },
     },
     {
@@ -362,7 +362,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
         body: {
           taskId: 101,
           content: 'done',
-          authorId: 'agent-route-test',
+          authorId: 508284,
           authorType: 'agent',
           authorTaskId: 513,
           workflowAction: 'request-review',
@@ -376,29 +376,29 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     },
     {
       name: 'Credential get',
-      args: ['credential', 'get', '--id', 'cred-a'],
+      args: ['credential', 'get', '--id', '771001'],
       request: {
         method: 'POST',
         path: '/api/credential/get',
-        body: { id: 'cred-a' },
+        body: { id: 771001 },
       },
     },
     {
       name: 'Credential create',
-      args: ['credential', 'create', '--id', 'cred-new'],
+      args: ['credential', 'create', '--name', 'Credential New'],
       request: {
         method: 'POST',
         path: '/api/credential/create',
-        body: { id: 'cred-new' },
+        body: { name: 'Credential New' },
       },
     },
     {
       name: 'Credential update',
-      args: ['credential', 'update', '--id', 'cred-a', '--name', 'renamed'],
+      args: ['credential', 'update', '--id', '771001', '--name', 'renamed'],
       request: {
         method: 'POST',
         path: '/api/credential/update',
-        body: { id: 'cred-a', name: 'renamed' },
+        body: { id: 771001, name: 'renamed' },
       },
     },
     {
@@ -407,7 +407,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
       request: {
         method: 'POST',
         path: '/api/memory/list',
-        body: { agentId: 'agent-route-test', includeForgotten: false },
+        body: { agentId: 508284, includeForgotten: false },
       },
     },
     {
@@ -417,9 +417,9 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
         method: 'POST',
         path: '/api/memory/add',
         body: {
-          agentId: 'agent-route-test',
+          agentId: 508284,
           authorType: 'agent',
-          authorId: 'agent-route-test',
+          authorId: 508284,
           authorTaskId: 513,
           contents: ['fact'],
         },
@@ -432,9 +432,9 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
         method: 'POST',
         path: '/api/memory/reinforce',
         body: {
-          agentId: 'agent-route-test',
+          agentId: 508284,
           authorType: 'agent',
-          authorId: 'agent-route-test',
+          authorId: 508284,
           authorTaskId: 513,
           ids: [1],
         },
@@ -447,9 +447,9 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
         method: 'POST',
         path: '/api/memory/edit',
         body: {
-          agentId: 'agent-route-test',
+          agentId: 508284,
           authorType: 'agent',
-          authorId: 'agent-route-test',
+          authorId: 508284,
           authorTaskId: 513,
           id: 1,
           content: 'updated',
@@ -463,9 +463,9 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
         method: 'POST',
         path: '/api/memory/forget',
         body: {
-          agentId: 'agent-route-test',
+          agentId: 508284,
           authorType: 'agent',
-          authorId: 'agent-route-test',
+          authorId: 508284,
           authorTaskId: 513,
           ids: [1],
         },
@@ -478,29 +478,29 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     },
     {
       name: 'Provider get',
-      args: ['model-provider', 'get', '--id', 'provider-a'],
+      args: ['model-provider', 'get', '--id', '772001'],
       request: {
         method: 'POST',
         path: '/api/modelProvider/get',
-        body: { id: 'provider-a' },
+        body: { id: 772001 },
       },
     },
     {
       name: 'Provider create',
-      args: ['model-provider', 'create', '--id', 'provider-new'],
+      args: ['model-provider', 'create', '--name', 'Provider New'],
       request: {
         method: 'POST',
         path: '/api/modelProvider/create',
-        body: { id: 'provider-new' },
+        body: { name: 'Provider New' },
       },
     },
     {
       name: 'Provider update',
-      args: ['model-provider', 'update', '--id', 'provider-a', '--env', '{}'],
+      args: ['model-provider', 'update', '--id', '772001', '--env', '{}'],
       request: {
         method: 'POST',
         path: '/api/modelProvider/update',
-        body: { id: 'provider-a', env: {} },
+        body: { id: 772001, env: {} },
       },
     },
     {
@@ -522,29 +522,29 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     },
     {
       name: 'Repo get',
-      args: ['repo', 'get', '--id', 'repo-a'],
+      args: ['repo', 'get', '--id', '178997'],
       request: {
         method: 'POST',
         path: '/api/repo/get',
-        body: { id: 'repo-a' },
+        body: { id: 178997 },
       },
     },
     {
       name: 'Repo create',
-      args: ['repo', 'create', '--id', 'repo-new'],
+      args: ['repo', 'create', '--name', 'Repo New'],
       request: {
         method: 'POST',
         path: '/api/repo/create',
-        body: { id: 'repo-new', branch: 'main', repoType: 'git' },
+        body: { name: 'Repo New', branch: 'main', repoType: 'git' },
       },
     },
     {
       name: 'Repo update',
-      args: ['repo', 'update', '--id', 'repo-a', '--description', 'updated'],
+      args: ['repo', 'update', '--id', '178997', '--description', 'updated'],
       request: {
         method: 'POST',
         path: '/api/repo/update',
-        body: { id: 'repo-a', description: 'updated' },
+        body: { id: 178997, description: 'updated' },
       },
     },
     {
@@ -558,11 +558,11 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     },
     {
       name: 'Session get',
-      args: ['session', 'get', '--id', 'session-a'],
+      args: ['session', 'get', '--id', '627611'],
       request: {
         method: 'POST',
         path: '/api/session/get',
-        body: { sessionId: 'session-a' },
+        body: { sessionId: 627611 },
       },
     },
     {
@@ -581,14 +581,14 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     },
     {
       name: 'Task create',
-      args: ['task', 'create', '--repo-id', 'repo-a', '--title', 'title'],
+      args: ['task', 'create', '--repo-id', '178997', '--title', 'title'],
       request: {
         method: 'POST',
         path: '/api/task/create',
         body: {
-          repoId: 'repo-a',
+          repoId: 178997,
           title: 'title',
-          authorId: 'agent-route-test',
+          authorId: 508284,
           authorType: 'agent',
           authorTaskId: 513,
         },
@@ -602,7 +602,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
         path: '/api/task/update',
         body: {
           id: 101,
-          authorId: 'agent-route-test',
+          authorId: 508284,
           authorType: 'agent',
           authorTaskId: 513,
           title: 'next',
@@ -617,7 +617,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
         path: '/api/task/close',
         body: {
           id: 101,
-          authorId: 'agent-route-test',
+          authorId: 508284,
           authorType: 'agent',
           authorTaskId: 513,
         },
@@ -631,7 +631,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
         path: '/api/task/reopen',
         body: {
           id: 101,
-          authorId: 'agent-route-test',
+          authorId: 508284,
           authorType: 'agent',
           authorTaskId: 513,
         },
@@ -646,7 +646,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
         body: {
           id: 101,
           enabled: false,
-          authorId: 'agent-route-test',
+          authorId: 508284,
           authorType: 'agent',
           authorTaskId: 513,
         },
@@ -654,14 +654,14 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     },
     {
       name: 'Task update agents',
-      args: ['task', 'update-agents', '--id', '101', '--pause', 'agent-a'],
+      args: ['task', 'update-agents', '--id', '101', '--pause', '529838'],
       request: {
         method: 'POST',
         path: '/api/task/updateAgents',
         body: {
           id: 101,
-          changes: [{ action: 'pause_agent', agentId: 'agent-a' }],
-          authorId: 'agent-route-test',
+          changes: [{ action: 'pause_agent', agentId: 529838 }],
+          authorId: 508284,
           authorType: 'agent',
           authorTaskId: 513,
         },
@@ -676,7 +676,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
         body: {
           id: 101,
           relatedId: 102,
-          authorId: 'agent-route-test',
+          authorId: 508284,
           authorType: 'agent',
           authorTaskId: 513,
         },
@@ -684,25 +684,25 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     },
     {
       name: 'Task change repo without reset confirmation',
-      args: ['task', 'change-repo', '--id', '101', '--target-repo-id', 'repo-b'],
+      args: ['task', 'change-repo', '--id', '101', '--target-repo-id', '93199'],
       request: {
         method: 'POST',
         path: '/api/task/changeRepo',
         body: {
           id: 101,
-          repoId: 'repo-b',
+          repoId: 93199,
         },
       },
     },
     {
       name: 'Task change repo with reset confirmation',
-      args: ['task', 'change-repo', '--id', '101', '--target-repo-id', 'repo-b', '--confirm-reset'],
+      args: ['task', 'change-repo', '--id', '101', '--target-repo-id', '93199', '--confirm-reset'],
       request: {
         method: 'POST',
         path: '/api/task/changeRepo',
         body: {
           id: 101,
-          repoId: 'repo-b',
+          repoId: 93199,
           confirmReset: true,
         },
       },
@@ -724,7 +724,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
         path: '/api/task/trigger',
         body: {
           id: 101,
-          authorId: 'agent-route-test',
+          authorId: 508284,
           authorType: 'agent',
           authorTaskId: 513,
         },
@@ -732,20 +732,20 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     },
     {
       name: 'session close desired mutation',
-      args: ['session', 'close', '--id', 'session-a'],
+      args: ['session', 'close', '--id', '627611'],
       request: {
         method: 'POST',
         path: '/api/session/close',
-        body: { sessionId: 'session-a' },
+        body: { sessionId: 627611 },
       },
     },
     {
       name: 'session abandon desired mutation',
-      args: ['session', 'abandon', '--id', 'session-a'],
+      args: ['session', 'abandon', '--id', '627611'],
       request: {
         method: 'POST',
         path: '/api/session/abandon',
-        body: { sessionId: 'session-a' },
+        body: { sessionId: 627611 },
       },
     },
   ])('$name requests only Server', async ({ args, request }) => {
@@ -768,8 +768,8 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     const missingComputer = await runCli(server.url, daemon.url, [
       'agent',
       'create',
-      '--id',
-      'missing-computer',
+      '--name',
+      'Missing Computer',
       '--runtime-type',
       'codebuddy',
     ])
@@ -779,10 +779,10 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     const missingRuntime = await runCli(server.url, daemon.url, [
       'agent',
       'create',
-      '--id',
-      'missing-runtime',
+      '--name',
+      'Missing Runtime',
       '--computer-id',
-      'computer-a',
+      '59843',
     ])
     expect(missingRuntime.status).toBe(1)
     expect(missingRuntime.stderr).toContain("required option '--runtime-type <type>' not specified")
@@ -802,20 +802,20 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     },
     {
       name: 'local Session messages',
-      args: ['session', 'messages', '--id', 'session-a'],
+      args: ['session', 'messages', '--id', '627611'],
       request: {
         method: 'POST',
         path: '/api/daemon/session/messages',
-        body: { sessionId: 'session-a' },
+        body: { sessionId: 627611 },
       },
     },
     {
       name: 'local Session interrupt',
-      args: ['session', 'interrupt', '--id', 'session-a'],
+      args: ['session', 'interrupt', '--id', '627611'],
       request: {
         method: 'POST',
         path: '/api/daemon/session/interrupt',
-        body: { sessionId: 'session-a' },
+        body: { sessionId: 627611 },
       },
     },
     {
@@ -829,11 +829,11 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     },
     {
       name: 'local Session context usage',
-      args: ['session', 'context-usage', '--id', 'session-a'],
+      args: ['session', 'context-usage', '--id', '627611'],
       request: {
         method: 'POST',
         path: '/api/daemon/session/contextUsage',
-        body: { sessionId: 'session-a' },
+        body: { sessionId: 627611 },
       },
     },
     {
@@ -879,11 +879,11 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     },
     {
       name: 'local Session git status',
-      args: ['session', 'git-status', '--id', 'session-a'],
+      args: ['session', 'git-status', '--id', '627611'],
       request: {
         method: 'POST',
         path: '/api/daemon/session/gitStatus',
-        body: { sessionId: 'session-a' },
+        body: { sessionId: 627611 },
       },
     },
   ])('$name requests only Daemon', async ({ args, request, stdout, humanOutput }) => {
@@ -928,16 +928,11 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     const request = {
       method: 'POST',
       path: '/api/daemon/session/interrupt',
-      body: { sessionId: 'session-a' },
+      body: { sessionId: 627611 },
     }
     const server = await startStrictEndpoint([])
     const daemon = await startStrictEndpoint([request], 500)
-    const result = await runCli(server.url, daemon.url, [
-      'session',
-      'interrupt',
-      '--id',
-      'session-a',
-    ])
+    const result = await runCli(server.url, daemon.url, ['session', 'interrupt', '--id', '627611'])
     expect(result.status).not.toBe(0)
     expect(JSON.parse(result.stderr.trim())).toEqual({
       code: 'StrictFakeFailure',
@@ -967,7 +962,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     {
       name: 'local command with Daemon offline',
       owner: 'daemon' as const,
-      args: ['session', 'interrupt', '--id', 'session-a'],
+      args: ['session', 'interrupt', '--id', '627611'],
     },
   ])('$name fails closed without trying the other endpoint', async ({ owner, args }) => {
     const offline = await startStrictEndpoint([])
@@ -1142,21 +1137,14 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     const result = await runCli(
       server.url,
       daemon.url,
-      [
-        'config',
-        'set-computer',
-        '--computer-id',
-        'computer-route-test',
-        '--server-url',
-        'https://center.test',
-      ],
+      ['config', 'set-computer', '--computer-id', '52633', '--server-url', 'https://center.test'],
       true,
       { env: { BEECODEAI_DIR: dataDir } },
     )
 
     expect(result.status).toBe(0)
     expect(JSON.parse(readFileSync(join(dataDir, 'daemon-config.json'), 'utf8'))).toMatchObject({
-      computerId: 'computer-route-test',
+      computerId: 52633,
       serverUrl: 'https://center.test',
     })
     expect(server.requests).toEqual([])
@@ -1218,7 +1206,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
       ['--id', 'attachment-a'],
       '/control/api/attachment/get',
       {
-        sessionId: 'session-route-test',
+        sessionId: 330000,
         taskId: 513,
         id: 'attachment-a',
       },
@@ -1228,7 +1216,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
       ['--id', 'attachment-a'],
       '/control/api/attachment/delete',
       {
-        sessionId: 'session-route-test',
+        sessionId: 330000,
         taskId: 513,
         id: 'attachment-a',
       },

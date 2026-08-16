@@ -16,10 +16,10 @@ import type { ProviderConfig } from '@/services/provider-store.js'
 // ---------------------------------------------------------------------------
 
 export interface AgentConfig {
-  id: string
-  computerId: string
-  displayName: string
-  providerId: string
+  id: number
+  computerId: number
+  name: string
+  providerId: number | null
   builtinModel: string
   description: string
   runtimeType: string
@@ -37,26 +37,27 @@ interface AgentState {
 interface AgentActions {
   fetchAgents: (options?: { throwOnError?: boolean }) => Promise<void>
   addAgent: (data: {
-    id: string
-    computerId: string
-    providerId?: string
+    name: string
+    computerId: number
+    providerId?: number
     builtinModel?: string
     description?: string
     runtimeType?: string
     order?: number | null
   }) => Promise<AgentConfig>
-  copyAgent: (sourceAgentId: string, id: string, computerId: string) => Promise<AgentConfig>
+  copyAgent: (sourceAgentId: number, name: string, computerId: number) => Promise<AgentConfig>
   updateAgent: (
-    id: string,
+    id: number,
     updates: {
-      providerId?: string
+      name?: string
+      providerId?: number
       builtinModel?: string
       description?: string
       order?: number | null
     },
   ) => Promise<void>
-  removeAgent: (id: string) => Promise<void>
-  getAgent: (id: string) => AgentConfig | undefined
+  removeAgent: (id: number) => Promise<void>
+  getAgent: (id: number) => AgentConfig | undefined
   clearError: () => void
 }
 
@@ -71,8 +72,8 @@ export function fromApi(api: AgentResponse): AgentConfig {
   return {
     id: api.id,
     computerId: api.computerId,
-    displayName: api.displayName,
-    providerId: api.providerId ?? '',
+    name: api.name,
+    providerId: api.providerId,
     builtinModel: api.builtinModel ?? '',
     description: api.description,
     runtimeType: api.runtimeType,
@@ -114,7 +115,7 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
     const client = getClient()
     if (!client) throw new Error('未连接 Server')
     const agent = await client.agent.create({
-      id: data.id,
+      name: data.name,
       computerId: data.computerId,
       providerId: data.providerId,
       builtinModel: data.builtinModel,
@@ -127,12 +128,10 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
     return config
   },
 
-  copyAgent: async (sourceAgentId, id, computerId) => {
+  copyAgent: async (sourceAgentId, name, computerId) => {
     const client = getClient()
     if (!client) throw new Error('未连接 Server')
-    const config = fromApi(
-      await client.agent.copy({ sourceAgentId: sourceAgentId, id, computerId: computerId }),
-    )
+    const config = fromApi(await client.agent.copy({ sourceAgentId, name, computerId }))
     set((state) => ({ agents: [...state.agents, config] }))
     return config
   },
@@ -142,6 +141,7 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
     if (!client) throw new Error('未连接 Server')
     const result = await client.agent.update({
       id,
+      name: updates.name,
       providerId: updates.providerId,
       builtinModel: updates.builtinModel,
       description: updates.description,

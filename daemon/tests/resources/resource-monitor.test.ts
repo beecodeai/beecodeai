@@ -55,9 +55,9 @@ function makeFakeRegistry() {
   const entries = new Map<
     string,
     {
-      sessionId: string
+      sessionId: number
       taskId: number
-      agentId: string
+      agentId: number
       status: string
       lastActiveAt: number
       lastRuntimeOutputAt: number
@@ -65,33 +65,33 @@ function makeFakeRegistry() {
       buffer: { lastAppendAt: number }
     }
   >()
-  const interrupted = new Set<string>()
-  const closed = new Set<string>()
+  const interrupted = new Set<number>()
+  const closed = new Set<number>()
 
   return {
     entries,
     interrupted,
     closed,
-    get(sessionId: string) {
+    get(sessionId: number) {
       return entries.get(sessionId)
     },
-    async interrupt(sessionId: string) {
+    async interrupt(sessionId: number) {
       interrupted.add(sessionId)
     },
-    beginClose(sessionId: string) {
+    beginClose(sessionId: number) {
       const entry = entries.get(sessionId)
       if (!entry || entry.status === 'closing') return false
       entry.status = 'closing'
       return true
     },
-    async close(sessionId: string) {
+    async close(sessionId: number) {
       closed.add(sessionId)
       entries.delete(sessionId)
     },
     registerEntry(
-      sessionId: string,
-      taskId = 'task-1',
-      agentId = 'agent-1',
+      sessionId: number,
+      taskId = 1013,
+      agentId = 603396,
       runtimeOutput: { lastAt?: number; count?: number } = {},
     ) {
       entries.set(sessionId, {
@@ -197,13 +197,13 @@ describe('computeIoRate', () => {
 describe('ResourceMonitor', () => {
   it('joins an in-flight registry close instead of dropping the resource-kill audit', async () => {
     const registry = makeFakeRegistry() as any
-    registry.registerEntry('session-closing')
-    registry.get('session-closing').status = 'closing'
+    registry.registerEntry(362199)
+    registry.get(362199).status = 'closing'
     const monitor = new ResourceMonitor(makeFakeGuard([]), registry, {}, { onLog: () => {} })
 
-    await (monitor as any).doKill('session-closing', 'memory', { memoryCurrent: 10 }, 5000)
+    await (monitor as any).doKill(362199, 'memory', { memoryCurrent: 10 }, 5000)
 
-    expect(registry.closed).toContain('session-closing')
+    expect(registry.closed).toContain(362199)
   })
 
   describe('CPU circuit breaker', () => {
@@ -211,7 +211,7 @@ describe('ResourceMonitor', () => {
       const events: CircuitBreakerEvent[] = []
       let callIdx = 0
       const scope: RuntimeResourceScope = {
-        sessionId: 'session-raw-active',
+        sessionId: 191146,
         async attachPid() {},
         async stats() {
           callIdx++
@@ -229,7 +229,7 @@ describe('ResourceMonitor', () => {
       }
       const guard = makeFakeGuard([scope])
       const registry = makeFakeRegistry() as any
-      registry.registerEntry('session-raw-active', 'task-1', 'agent-1', {
+      registry.registerEntry(191146, 1013, 603396, {
         lastAt: Date.now(),
         count: 1,
       })
@@ -259,7 +259,7 @@ describe('ResourceMonitor', () => {
       // 使用固定增量确保 CPU% 计算稳定
       let lastCpuUsec = 0
       const highCpuScope: RuntimeResourceScope = {
-        sessionId: 'session-1',
+        sessionId: 434159,
         async attachPid() {},
         async stats() {
           lastCpuUsec += 9000 // 每次调用增加 9ms CPU 时间
@@ -278,7 +278,7 @@ describe('ResourceMonitor', () => {
 
       const guard = makeFakeGuard([highCpuScope])
       const registry = makeFakeRegistry() as any
-      registry.registerEntry('session-1')
+      registry.registerEntry(434159)
 
       // cpuMaxQuotaCores=1 → 阈值 = 1核 × 100% × 0.9 = 90%
       // 测试产生的 CPU% = 9000/10000 × 100 = 90% ≥ 阈值
@@ -314,7 +314,7 @@ describe('ResourceMonitor', () => {
 
       expect(audits.length).toBeGreaterThanOrEqual(1)
       expect(audits[0].action).toBe('kill')
-      expect(audits[0].sessionId).toBe('session-1')
+      expect(audits[0].sessionId).toBe(434159)
       expect(audits[0].dimension).toBe('cpu')
       expect(audits[0].runtimeType).toBe('claude')
     })
@@ -325,7 +325,7 @@ describe('ResourceMonitor', () => {
       // session-A: CPU 90%
       let callIdxA = 0
       const scopeA: RuntimeResourceScope = {
-        sessionId: 'session-A',
+        sessionId: 143443,
         async attachPid() {},
         async stats() {
           callIdxA++
@@ -341,7 +341,7 @@ describe('ResourceMonitor', () => {
       // session-B: CPU 95%（更高）
       let callIdxB = 0
       const scopeB: RuntimeResourceScope = {
-        sessionId: 'session-B',
+        sessionId: 878505,
         async attachPid() {},
         async stats() {
           callIdxB++
@@ -356,8 +356,8 @@ describe('ResourceMonitor', () => {
 
       const guard = makeFakeGuard([scopeA, scopeB])
       const registry = makeFakeRegistry() as any
-      registry.registerEntry('session-A')
-      registry.registerEntry('session-B')
+      registry.registerEntry(143443)
+      registry.registerEntry(878505)
 
       const monitor = new ResourceMonitor(
         guard,
@@ -381,7 +381,7 @@ describe('ResourceMonitor', () => {
       // 应该只杀 top consumer（session-B），不是两个都杀
       const kills = events.filter((e) => e.action === 'kill')
       if (kills.length > 0) {
-        expect(kills[0].sessionId).toBe('session-B')
+        expect(kills[0].sessionId).toBe(878505)
       }
     })
 
@@ -390,7 +390,7 @@ describe('ResourceMonitor', () => {
 
       let callIdx = 0
       const lowCpuScope: RuntimeResourceScope = {
-        sessionId: 'session-low',
+        sessionId: 37101,
         async attachPid() {},
         async stats() {
           callIdx++
@@ -406,7 +406,7 @@ describe('ResourceMonitor', () => {
 
       const guard = makeFakeGuard([lowCpuScope])
       const registry = makeFakeRegistry() as any
-      registry.registerEntry('session-low')
+      registry.registerEntry(37101)
 
       const monitor = new ResourceMonitor(guard, registry, {
         cpuSustainedWindowMs: 50,
@@ -428,7 +428,7 @@ describe('ResourceMonitor', () => {
       const audits: AuditInfo[] = []
 
       const scope: RuntimeResourceScope = {
-        sessionId: 'session-pids',
+        sessionId: 614576,
         async attachPid() {},
         async stats() {
           return makeStats({ pidsCurrent: 500 }) // 接近 512 上限
@@ -442,7 +442,7 @@ describe('ResourceMonitor', () => {
 
       const guard = makeFakeGuard([scope])
       const registry = makeFakeRegistry() as any
-      registry.registerEntry('session-pids')
+      registry.registerEntry(614576)
 
       const monitor = new ResourceMonitor(
         guard,
@@ -481,7 +481,7 @@ describe('ResourceMonitor', () => {
     it('removes state after kill', async () => {
       let callIdx = 0
       const scope: RuntimeResourceScope = {
-        sessionId: 'session-cleanup',
+        sessionId: 285711,
         async attachPid() {},
         async stats() {
           callIdx++
@@ -502,7 +502,7 @@ describe('ResourceMonitor', () => {
 
       const guard = makeFakeGuard([scope])
       const registry = makeFakeRegistry() as any
-      registry.registerEntry('session-cleanup')
+      registry.registerEntry(285711)
 
       const monitor = new ResourceMonitor(guard, registry, {
         cpuSustainedWindowMs: 30,
@@ -517,17 +517,17 @@ describe('ResourceMonitor', () => {
       await driveRounds(monitor, {
         rounds: 200,
         gapMs: 5,
-        until: () => monitor.getSessionState('session-cleanup') === undefined,
+        until: () => monitor.getSessionState(735710) === undefined,
       })
 
-      expect(monitor.getSessionState('session-cleanup')).toBeUndefined()
+      expect(monitor.getSessionState(735710)).toBeUndefined()
     })
   })
 
   describe('session state GC', () => {
     it('removes stale state when scope is no longer active', async () => {
       const scope: RuntimeResourceScope = {
-        sessionId: 'session-gc',
+        sessionId: 266989,
         async attachPid() {},
         async stats() {
           return makeStats({ cpuUsageUsec: 1000, cpuNrThrottled: 0 })
@@ -538,7 +538,7 @@ describe('ResourceMonitor', () => {
 
       const guard = makeMutableGuard([scope])
       const registry = makeFakeRegistry() as any
-      registry.registerEntry('session-gc')
+      registry.registerEntry(266989)
 
       const monitor = new ResourceMonitor(guard, registry, {
         cpuSustainedWindowMs: 999_999,
@@ -549,19 +549,19 @@ describe('ResourceMonitor', () => {
 
       // 采样建立 state
       await driveRounds(monitor, { rounds: 6, gapMs: 12 })
-      expect(monitor.getSessionState('session-gc')).toBeDefined()
+      expect(monitor.getSessionState(266989)).toBeDefined()
 
       // 模拟 session 关闭：从 active scopes 移除 scope
       guard.scopes.length = 0
 
       // 下一轮采样触发 GC
       await driveRounds(monitor, { rounds: 6, gapMs: 12 })
-      expect(monitor.getSessionState('session-gc')).toBeUndefined()
+      expect(monitor.getSessionState(266989)).toBeUndefined()
     })
 
     it('sessionId reuse with immediate reopen gets fresh baseline', async () => {
       const scope1: RuntimeResourceScope = {
-        sessionId: 'session-reuse',
+        sessionId: 234151,
         async attachPid() {},
         async stats() {
           return makeStats({ cpuUsageUsec: 1000, cpuNrThrottled: 0 })
@@ -572,7 +572,7 @@ describe('ResourceMonitor', () => {
 
       const guard = makeMutableGuard([scope1])
       const registry = makeFakeRegistry() as any
-      registry.registerEntry('session-reuse')
+      registry.registerEntry(234151)
 
       const monitor = new ResourceMonitor(guard, registry, {
         cpuSustainedWindowMs: 999_999,
@@ -586,7 +586,7 @@ describe('ResourceMonitor', () => {
 
       // 用新 scope 原子替换旧 scope（不经过 GC 空窗，模拟立即 reopen）
       const scope2: RuntimeResourceScope = {
-        sessionId: 'session-reuse',
+        sessionId: 234151,
         async attachPid() {},
         async stats() {
           return makeStats({ cpuUsageUsec: 5000, cpuNrThrottled: 0 })
@@ -599,7 +599,7 @@ describe('ResourceMonitor', () => {
       // 采样，应通过 scopeRef !== scope 检测，重建 fresh baseline
       await driveRounds(monitor, { rounds: 6, gapMs: 12 })
 
-      const newState = monitor.getSessionState('session-reuse')
+      const newState = monitor.getSessionState(234151)
       expect(newState).toBeDefined()
       // lastSample 应为新 scope 的 stats 值（5000），非旧 scope 的 1000 残留
       expect(newState!.lastSample!.stats.cpuUsageUsec).toBe(5000)
@@ -619,7 +619,7 @@ describe('ResourceMonitor', () => {
       const audits: AuditInfo[] = []
 
       const scope: RuntimeResourceScope = {
-        sessionId: 'session-mem',
+        sessionId: 572364,
         async attachPid() {},
         async stats() {
           return makeStats({ memoryAnon: 500_000_000 })
@@ -633,7 +633,7 @@ describe('ResourceMonitor', () => {
 
       const guard = makeFakeGuard([scope])
       const registry = makeFakeRegistry() as any
-      registry.registerEntry('session-mem', 'task-1', 'agent-1')
+      registry.registerEntry(572364, 1013, 603396)
 
       const monitor = new ResourceMonitor(
         guard,
@@ -668,13 +668,13 @@ describe('ResourceMonitor', () => {
 
       expect(audits.length).toBeGreaterThanOrEqual(1)
       expect(audits[0].dimension).toBe('memory')
-      expect(audits[0].sessionId).toBe('session-mem')
+      expect(audits[0].sessionId).toBe(572364)
       expect(audits[0].metrics.victimAnonBytes).toBe(500_000_000)
     })
 
     it('completes the interrupted IO shutdown without waiting for another monitor tick', async () => {
       const scope: RuntimeResourceScope = {
-        sessionId: 'session-io-self-contained',
+        sessionId: 649290,
         async attachPid() {},
         async stats() {
           return makeStats({
@@ -723,7 +723,7 @@ describe('ResourceMonitor', () => {
 
       let ioCallIdxA = 0
       const scopeA: RuntimeResourceScope = {
-        sessionId: 'session-io-a',
+        sessionId: 19405,
         async attachPid() {},
         async stats() {
           ioCallIdxA++
@@ -752,7 +752,7 @@ describe('ResourceMonitor', () => {
 
       let ioCallIdxB = 0
       const scopeB: RuntimeResourceScope = {
-        sessionId: 'session-io-b',
+        sessionId: 362199,
         async attachPid() {},
         async stats() {
           ioCallIdxB++
@@ -781,8 +781,8 @@ describe('ResourceMonitor', () => {
 
       const guard = makeFakeGuard([scopeA, scopeB])
       const registry = makeFakeRegistry() as any
-      registry.registerEntry('session-io-a')
-      registry.registerEntry('session-io-b')
+      registry.registerEntry(178026)
+      registry.registerEntry(362199)
 
       const monitor = new ResourceMonitor(
         guard,
@@ -806,9 +806,9 @@ describe('ResourceMonitor', () => {
       const ioKills = events.filter((e) => e.dimension === 'io' && e.action === 'kill')
 
       expect(ioInterrupts.length).toBeGreaterThanOrEqual(1)
-      expect(ioInterrupts[0].sessionId).toBe('session-io-b')
+      expect(ioInterrupts[0].sessionId).toBe(362199)
       expect(ioKills.length).toBeGreaterThanOrEqual(1)
-      expect(ioKills[0].sessionId).toBe('session-io-b')
+      expect(ioKills[0].sessionId).toBe(362199)
       expect(ioKills[0].metrics.sessionsIoPressureFullAvg10).toBe(75)
       expect(ioKills[0].metrics.victimIoPressureFullAvg10).toBe(75)
     })
@@ -816,7 +816,7 @@ describe('ResourceMonitor', () => {
     it('does not select an IO victim when aggregate pressure is high but every session PSI is zero', async () => {
       const events: CircuitBreakerEvent[] = []
       const scope: RuntimeResourceScope = {
-        sessionId: 'session-io-idle',
+        sessionId: 387949,
         async attachPid() {},
         async stats() {
           return makeStats()
@@ -857,7 +857,7 @@ describe('ResourceMonitor', () => {
     it('does not trigger when only the sibling heavy domain is under IO pressure', async () => {
       const events: CircuitBreakerEvent[] = []
       const scope: RuntimeResourceScope = {
-        sessionId: 'session-not-heavy',
+        sessionId: 847347,
         async attachPid() {},
         async stats() {
           return makeStats()
@@ -893,7 +893,7 @@ describe('ResourceMonitor', () => {
       const events: CircuitBreakerEvent[] = []
       let localPressure = 75
       const scope: RuntimeResourceScope = {
-        sessionId: 'session-io-recovers',
+        sessionId: 120795,
         async attachPid() {},
         async stats() {
           return makeStats({
@@ -943,7 +943,7 @@ describe('ResourceMonitor', () => {
     it('starts a new sustained window after a coordinator-accepted IO kill', async () => {
       const events: CircuitBreakerEvent[] = []
       let activeScopes: RuntimeResourceScope[] = []
-      const makePressureScope = (sessionId: string, pressure: number): RuntimeResourceScope => ({
+      const makePressureScope = (sessionId: number, pressure: number): RuntimeResourceScope => ({
         sessionId,
         async attachPid() {},
         async stats() {
@@ -962,8 +962,8 @@ describe('ResourceMonitor', () => {
           return true
         },
       })
-      const scopeA = makePressureScope('session-io-first', 80)
-      const scopeB = makePressureScope('session-io-second', 70)
+      const scopeA = makePressureScope(273036, 80)
+      const scopeB = makePressureScope(268479, 70)
       activeScopes = [scopeA, scopeB]
       const guard = {
         listActiveScopes: () => activeScopes,
@@ -1011,7 +1011,7 @@ describe('ResourceMonitor', () => {
     it('does not trigger for Noop scope (stats all zero)', async () => {
       const events: CircuitBreakerEvent[] = []
       const scope: RuntimeResourceScope = {
-        sessionId: 'session-noop',
+        sessionId: 822593,
         async attachPid() {},
         async stats() {
           return makeStats()
@@ -1025,7 +1025,7 @@ describe('ResourceMonitor', () => {
 
       const guard = makeFakeGuard([scope])
       const registry = makeFakeRegistry() as any
-      registry.registerEntry('session-noop')
+      registry.registerEntry(822593)
 
       const monitor = new ResourceMonitor(guard, registry, {
         cpuSustainedWindowMs: 50,
@@ -1046,7 +1046,7 @@ describe('ResourceMonitor', () => {
       let callCount = 0
       let resolveSlowStats: (() => void) | null = null
       const slowScope: RuntimeResourceScope = {
-        sessionId: 'session-slow',
+        sessionId: 151545,
         async attachPid() {},
         async stats() {
           callCount++
@@ -1063,7 +1063,7 @@ describe('ResourceMonitor', () => {
 
       const guard = makeFakeGuard([slowScope])
       const registry = makeFakeRegistry() as any
-      registry.registerEntry('session-slow')
+      registry.registerEntry(151545)
 
       const monitor = new ResourceMonitor(guard, registry, {
         cpuSustainedWindowMs: 5000,
@@ -1110,7 +1110,7 @@ describe('ResourceMonitor', () => {
       let resolveSlowStats: (() => void) | null = null
       let statsCalled = false
       const slowScope: RuntimeResourceScope = {
-        sessionId: 'session-log',
+        sessionId: 808649,
         async attachPid() {},
         async stats() {
           if (!statsCalled) {
@@ -1174,7 +1174,7 @@ describe('ResourceMonitor', () => {
     it('normal fast sampling path is unaffected', async () => {
       const events: CircuitBreakerEvent[] = []
       const scope: RuntimeResourceScope = {
-        sessionId: 'session-normal',
+        sessionId: 772768,
         async attachPid() {},
         async stats() {
           return makeStats()
@@ -1185,7 +1185,7 @@ describe('ResourceMonitor', () => {
 
       const guard = makeFakeGuard([scope])
       const registry = makeFakeRegistry() as any
-      registry.registerEntry('session-normal')
+      registry.registerEntry(772768)
 
       const monitor = new ResourceMonitor(guard, registry, {
         cpuSustainedWindowMs: 5000,
@@ -1212,7 +1212,7 @@ describe('ResourceMonitor', () => {
       // 模拟会触发 CPU 熔断的场景（90%+ CPU + 持续 throttling），
       // 但第一次 stats 阻塞足够久，保证 interval 多次 tick
       const slowHighCpuScope: RuntimeResourceScope = {
-        sessionId: 'session-reentry-kill',
+        sessionId: 607284,
         async attachPid() {},
         async stats() {
           callCount++
@@ -1234,7 +1234,7 @@ describe('ResourceMonitor', () => {
 
       const guard = makeFakeGuard([slowHighCpuScope])
       const registry = makeFakeRegistry() as any
-      registry.registerEntry('session-reentry-kill')
+      registry.registerEntry(607284)
 
       const monitor = new ResourceMonitor(
         guard,
@@ -1288,12 +1288,12 @@ describe('ResourceMonitor', () => {
 
       const kills = events.filter((e) => e.action === 'kill')
       expect(kills.length).toBe(1)
-      expect(kills[0].sessionId).toBe('session-reentry-kill')
+      expect(kills[0].sessionId).toBe(607284)
       expect(kills[0].dimension).toBe('cpu')
 
       expect(audits.length).toBe(1)
       expect(audits[0].action).toBe('kill')
-      expect(audits[0].sessionId).toBe('session-reentry-kill')
+      expect(audits[0].sessionId).toBe(607284)
     })
   })
 
@@ -1301,7 +1301,7 @@ describe('ResourceMonitor', () => {
     it('一轮采样耗时超过 slowRoundLogMs 阈值时打慢轮告警（含耗时与 scope 数）', async () => {
       const logs: string[] = []
       const slowScope: RuntimeResourceScope = {
-        sessionId: 'session-slowround',
+        sessionId: 368026,
         async attachPid() {},
         async stats() {
           // 阻塞 ~40ms，使单轮耗时超过 10ms 阈值
@@ -1317,7 +1317,7 @@ describe('ResourceMonitor', () => {
 
       const guard = makeFakeGuard([slowScope])
       const registry = makeFakeRegistry() as any
-      registry.registerEntry('session-slowround')
+      registry.registerEntry(368026)
 
       const monitor = new ResourceMonitor(
         guard,
@@ -1337,7 +1337,7 @@ describe('ResourceMonitor', () => {
     it('正常快轮不打慢轮告警', async () => {
       const logs: string[] = []
       const fastScope: RuntimeResourceScope = {
-        sessionId: 'session-fastround',
+        sessionId: 430499,
         async attachPid() {},
         async stats() {
           return makeStats()
@@ -1350,7 +1350,7 @@ describe('ResourceMonitor', () => {
       }
       const guard = makeFakeGuard([fastScope])
       const registry = makeFakeRegistry() as any
-      registry.registerEntry('session-fastround')
+      registry.registerEntry(430499)
 
       const monitor = new ResourceMonitor(
         guard,
@@ -1369,8 +1369,8 @@ describe('ResourceMonitor', () => {
     it('reports a failed hard kill accurately after registry cleanup completes', async () => {
       const audits: AuditInfo[] = []
       const registry = makeFakeRegistry() as any
-      registry.registerEntry('session-audit-failed-kill', 'task-42', 'agent-7')
-      registry.close = async (sessionId: string) => {
+      registry.registerEntry(481695, 1042, 607007)
+      registry.close = async (sessionId: number) => {
         registry.closed.add(sessionId)
         registry.entries.delete(sessionId)
         return 'hard-kill-failed'
@@ -1385,7 +1385,7 @@ describe('ResourceMonitor', () => {
         },
       )
 
-      await (monitor as any).doKill('session-audit-failed-kill', 'cpu', {}, 123)
+      await (monitor as any).doKill(481695, 'cpu', {}, 123)
 
       expect(audits).toEqual([
         expect.objectContaining({
@@ -1399,7 +1399,7 @@ describe('ResourceMonitor', () => {
     it('does not misreport a later registry close error as a failed hard kill', async () => {
       const audits: AuditInfo[] = []
       const registry = makeFakeRegistry() as any
-      registry.registerEntry('session-audit-close-error', 'task-42', 'agent-7')
+      registry.registerEntry(415384, 1042, 607007)
       registry.close = async () => {
         throw new Error('terminal projection failed')
       }
@@ -1413,7 +1413,7 @@ describe('ResourceMonitor', () => {
         },
       )
 
-      await (monitor as any).doKill('session-audit-close-error', 'cpu', {}, 123)
+      await (monitor as any).doKill(415384, 'cpu', {}, 123)
 
       expect(audits).toEqual([
         expect.objectContaining({
@@ -1429,7 +1429,7 @@ describe('ResourceMonitor', () => {
 
       let lastCpuUsec = 0
       const scope: RuntimeResourceScope = {
-        sessionId: 'session-audit',
+        sessionId: 90150,
         async attachPid() {},
         async stats() {
           lastCpuUsec += 9000
@@ -1448,7 +1448,7 @@ describe('ResourceMonitor', () => {
 
       const guard = makeFakeGuard([scope])
       const registry = makeFakeRegistry() as any
-      registry.registerEntry('session-audit', 'task-42', 'agent-7')
+      registry.registerEntry(90150, 1042, 607007)
 
       const monitor = new ResourceMonitor(
         guard,
@@ -1474,9 +1474,9 @@ describe('ResourceMonitor', () => {
 
       expect(audits.length).toBeGreaterThanOrEqual(1)
       const audit = audits[0]
-      expect(audit.sessionId).toBe('session-audit')
-      expect(audit.taskId).toBe('task-42')
-      expect(audit.agentId).toBe('agent-7')
+      expect(audit.sessionId).toBe(90150)
+      expect(audit.taskId).toBe(1042)
+      expect(audit.agentId).toBe(607007)
       expect(audit.runtimeType).toBe('opencode')
       expect(audit.dimension).toBe('cpu')
       expect(audit.action).toBe('kill')
@@ -1570,7 +1570,7 @@ describe('ResourceMonitor', () => {
       const events: CircuitBreakerEvent[] = []
 
       const scope: RuntimeResourceScope = {
-        sessionId: 'session-after-recovery',
+        sessionId: 576609,
         async attachPid() {},
         async stats() {
           return makeStats({ memoryAnon: 500_000_000 })
@@ -1581,7 +1581,7 @@ describe('ResourceMonitor', () => {
 
       const guard = makeFakeGuard([scope], '/sys/fs/cgroup')
       const registry = makeFakeRegistry() as any
-      registry.registerEntry('session-after-recovery', 'task-1', 'agent-1')
+      registry.registerEntry(576609, 1013, 603396)
 
       const monitor = new ResourceMonitor(
         guard,
@@ -1702,7 +1702,7 @@ describe('ResourceMonitor', () => {
     it('daemon memory pressure → interrupt grace → kill via coordinator', async () => {
       const kill = vi.fn()
       const scope: RuntimeResourceScope = {
-        sessionId: 'coord-mem',
+        sessionId: 373509,
         async attachPid() {},
         async stats() {
           return makeStats({ memoryAnon: 1_000_000_000 })
@@ -1718,7 +1718,7 @@ describe('ResourceMonitor', () => {
 
       const guard = makeMutableGuard([scope])
       const registry = makeFakeRegistry() as any
-      registry.registerEntry('coord-mem', 'task-coord', 'agent-coord')
+      registry.registerEntry(373509, 1013, 603396)
 
       const monitor = new ResourceMonitor(
         guard,
@@ -1745,7 +1745,7 @@ describe('ResourceMonitor', () => {
         await new Promise((r) => setTimeout(r, 15))
       }
 
-      expect(registry.interrupted.has('coord-mem')).toBe(true)
+      expect(registry.interrupted.has(373509)).toBe(true)
 
       // Wait for grace to expire
       await new Promise((r) => setTimeout(r, 30))
@@ -1756,14 +1756,14 @@ describe('ResourceMonitor', () => {
         await new Promise((r) => setTimeout(r, 15))
       }
 
-      expect(registry.closed.has('coord-mem')).toBe(true)
+      expect(registry.closed.has(373509)).toBe(true)
       expect(kill).not.toHaveBeenCalled()
     })
 
     it('CPU no-output: 1st and 2nd strikes interrupt, 3rd kills', async () => {
       let lastCpuUsec = 0
       const scope: RuntimeResourceScope = {
-        sessionId: 'coord-cpu',
+        sessionId: 884877,
         async attachPid() {},
         async stats() {
           lastCpuUsec += 9000
@@ -1782,7 +1782,7 @@ describe('ResourceMonitor', () => {
 
       const guard = makeMutableGuard([scope])
       const registry = makeFakeRegistry() as any
-      registry.registerEntry('coord-cpu')
+      registry.registerEntry(884877)
 
       const events: CircuitBreakerEvent[] = []
       const monitor = new ResourceMonitor(
@@ -1827,7 +1827,7 @@ describe('ResourceMonitor', () => {
 
       let callCount = 0
       const scope: RuntimeResourceScope = {
-        sessionId: 'session-fs',
+        sessionId: 178026,
         async attachPid() {},
         async stats() {
           callCount++
@@ -1851,7 +1851,7 @@ describe('ResourceMonitor', () => {
 
       const guard = makeFakeGuard([scope])
       const registry = makeFakeRegistry() as any
-      registry.registerEntry('session-fs')
+      registry.registerEntry(178026)
 
       const monitor = new ResourceMonitor(
         guard,
@@ -1880,7 +1880,7 @@ describe('ResourceMonitor', () => {
 
       expect(snapshot.activeSessionCount).toBe(1)
       expect(snapshot.sessions).toHaveLength(1)
-      expect(snapshot.sessions[0].sessionId).toBe('session-fs')
+      expect(snapshot.sessions[0].sessionId).toBe(178026)
       expect(snapshot.sessions[0].cpuCores).toBeCloseTo(5.6, 0)
       expect(snapshot.sessions[0].cpuCores).toBeLessThan(10) // not 31.36
       expect(snapshot.sessions[0].cpuQuotaCores).toBe(5.6)

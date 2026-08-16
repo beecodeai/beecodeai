@@ -25,12 +25,12 @@ function setup(handle = makeHandle(), registry = new SessionRegistry({ idleTimeo
   const dir = mkdtempSync(join(tmpdir(), 'worker-projection-'))
   dirs.push(dir)
   const storePath = join(dir, 'session.sqlite')
-  const writer = new SessionMessageWriter('s1', storePath)
-  registry.registerPlaceholder('s1')
-  registry.attachTurnQueue('s1')
+  const writer = new SessionMessageWriter(335153, storePath)
+  registry.registerPlaceholder(335153)
+  registry.attachTurnQueue(335153)
   const entry = registry.openWorkerSession({
-    sessionId: 's1',
-    agentId: 'a1',
+    sessionId: 335153,
+    agentId: 603396,
     taskId: 1013,
     runtimeType: 'pi',
     runtimeSession: handle,
@@ -86,31 +86,31 @@ describe('Pi Worker committed message projection', () => {
       [],
     )
 
-    registry.projectWorkerMessages('s1', result.committedThrough)
-    registry.projectWorkerMessages('s1', terminal.committedThrough)
-    registry.projectWorkerMessages('s1', terminal.committedThrough)
+    registry.projectWorkerMessages(335153, result.committedThrough)
+    registry.projectWorkerMessages(335153, terminal.committedThrough)
+    registry.projectWorkerMessages(335153, terminal.committedThrough)
 
     expect(events).toEqual([
       expect.objectContaining({
         type: 'result',
-        sessionId: 's1',
+        sessionId: 335153,
         taskId: 1013,
-        agentId: 'a1',
+        agentId: 603396,
         seq: result.committedThrough,
         data: expect.objectContaining({ type: 'result', subtype: 'success' }),
       }),
       {
         type: 'turn-ended',
-        sessionId: 's1',
+        sessionId: 335153,
         taskId: 1013,
-        agentId: 'a1',
+        agentId: 603396,
         seq: terminal.committedThrough,
         fact: { type: 'turn-ended', outcome: 'completed' },
       },
     ])
 
     unsubscribe()
-    registry.failMessageStore('s1', new Error('test cleanup'))
+    registry.failMessageStore(335153, new Error('test cleanup'))
     writer.close()
   })
 
@@ -142,16 +142,16 @@ describe('Pi Worker committed message projection', () => {
       ],
     )
 
-    registry.projectWorkerMessages('s1', result.committedThrough)
-    registry.projectWorkerMessages('s1', result.committedThrough)
-    registry.projectWorkerMessages('s1', result.committedThrough - 1)
+    registry.projectWorkerMessages(335153, result.committedThrough)
+    registry.projectWorkerMessages(335153, result.committedThrough)
+    registry.projectWorkerMessages(335153, result.committedThrough - 1)
 
     expect(events).toHaveLength(1)
     expect(events[0]).toMatchObject({
       seq: result.committedThrough,
       event: { kind: 'user_prompt' },
     })
-    registry.failMessageStore('s1', new Error('test cleanup'))
+    registry.failMessageStore(335153, new Error('test cleanup'))
     writer.close()
   })
 
@@ -160,21 +160,21 @@ describe('Pi Worker committed message projection', () => {
     const dir = mkdtempSync(join(tmpdir(), 'worker-projection-invalid-'))
     dirs.push(dir)
     const storePath = join(dir, 'session.sqlite')
-    const writer = new SessionMessageWriter('s1', storePath)
+    const writer = new SessionMessageWriter(335153, storePath)
     const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionDead })
-    registry.registerPlaceholder('s1')
-    registry.attachTurnQueue('s1')
+    registry.registerPlaceholder(335153)
+    registry.attachTurnQueue(335153)
     registry.openWorkerSession({
-      sessionId: 's1',
+      sessionId: 335153,
       runtimeType: 'pi',
       runtimeSession: makeHandle(),
       messageStorePath: storePath,
     })
 
-    expect(() => registry.projectWorkerMessages('s1', 1)).toThrow(/exceeds store maxSeq/)
-    expect(registry.get('s1')).toBeUndefined()
+    expect(() => registry.projectWorkerMessages(335153, 1)).toThrow(/exceeds store maxSeq/)
+    expect(registry.get(335153)).toBeUndefined()
     expect(onSessionDead).toHaveBeenCalledWith(
-      's1',
+      335153,
       expect.objectContaining({ code: 'MESSAGE_PROJECTION_FAILED' }),
     )
     writer.close()
@@ -204,15 +204,15 @@ describe('Pi Worker committed message projection', () => {
           },
         ],
       )
-      registry.projectWorkerMessages('s1', result.committedThrough)
+      registry.projectWorkerMessages(335153, result.committedThrough)
       writer.close()
     })
     const opened = setup(handle, registry)
     writer = opened.writer
 
-    await registry.close('s1')
+    await registry.close(335153)
 
-    expect(registry.get('s1')).toBeUndefined()
+    expect(registry.get(335153)).toBeUndefined()
     expect(onSessionClosed).toHaveBeenCalledOnce()
   })
 
@@ -222,9 +222,9 @@ describe('Pi Worker committed message projection', () => {
     const dir = mkdtempSync(join(tmpdir(), 'kimi-worker-projection-'))
     dirs.push(dir)
     const storePath = join(dir, 'session.sqlite')
-    const writer = new SessionMessageWriter('s1', storePath)
-    registry.registerPlaceholder('s1')
-    registry.attachTurnQueue('s1')
+    const writer = new SessionMessageWriter(335153, storePath)
+    registry.registerPlaceholder(335153)
+    registry.attachTurnQueue(335153)
     const handle = makeHandle()
     handle.close = vi.fn(async () => {
       const result = writer.append(
@@ -245,18 +245,18 @@ describe('Pi Worker committed message projection', () => {
           },
         ],
       )
-      registry.projectWorkerMessages('s1', result.committedThrough)
+      registry.projectWorkerMessages(335153, result.committedThrough)
       writer.close()
     })
     registry.openWorkerSession({
-      sessionId: 's1',
+      sessionId: 335153,
       runtimeType: 'kimicode' as never,
       runtimeSession: handle,
       messageStorePath: storePath,
     })
 
-    await expect(registry.close('s1')).resolves.toBeUndefined()
-    expect(registry.get('s1')).toBeUndefined()
+    await expect(registry.close(335153)).resolves.toBeUndefined()
+    expect(registry.get(335153)).toBeUndefined()
     expect(onSessionClosed).toHaveBeenCalledOnce()
   })
 
@@ -265,8 +265,8 @@ describe('Pi Worker committed message projection', () => {
     handle.close = vi.fn().mockRejectedValue(new Error('final watermark projection failed'))
     const { registry, writer } = setup(handle)
 
-    await expect(registry.close('s1')).rejects.toThrow('final watermark projection failed')
-    registry.failMessageStore('s1', new Error('test cleanup'))
+    await expect(registry.close(335153)).rejects.toThrow('final watermark projection failed')
+    registry.failMessageStore(335153, new Error('test cleanup'))
     writer.close()
   })
 
@@ -295,11 +295,11 @@ describe('Pi Worker committed message projection', () => {
       ],
     )
 
-    registry.failWorkerSession('s1', new Error('worker exited code=9'))
+    registry.failWorkerSession(335153, new Error('worker exited code=9'))
 
     expect(events).toHaveLength(1)
-    expect(registry.get('s1')).toBeUndefined()
-    expect(onSessionDead).toHaveBeenCalledWith('s1', {
+    expect(registry.get(335153)).toBeUndefined()
+    expect(onSessionDead).toHaveBeenCalledWith(335153, {
       code: 'RUNTIME_WORKER_EXITED',
       message: 'worker exited code=9',
     })
@@ -313,11 +313,11 @@ describe('Pi Worker committed message projection', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionDead })
     const { writer } = setup(handle, registry)
 
-    registry.markSessionFailed('s1', 'prompt transport failed')
+    registry.markSessionFailed(335153, 'prompt transport failed')
 
-    await vi.waitFor(() => expect(registry.get('s1')).toBeUndefined())
+    await vi.waitFor(() => expect(registry.get(335153)).toBeUndefined())
     expect(onSessionDead).toHaveBeenCalledTimes(1)
-    expect(onSessionDead).toHaveBeenCalledWith('s1', {
+    expect(onSessionDead).toHaveBeenCalledWith(335153, {
       code: 'SESSION_FAILED',
       message: 'prompt transport failed',
     })

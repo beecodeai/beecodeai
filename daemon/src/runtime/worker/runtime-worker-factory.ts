@@ -31,15 +31,15 @@ export interface CreateRuntimeWorkerSessionOptions {
   registry: SessionRegistry
   scope: RuntimeResourceScope
   serverUrl: string
-  sessionId: string
+  sessionId: number
   taskId: number
-  agentId: string
+  agentId: number
   workdir: string
   context: AgentContext | undefined
   providerEnv: Record<string, string>
-  modelProviderId?: string
+  modelProviderId?: number
   runtimeSessionId: string | undefined
-  onScopeCleanup?(sessionId: string): void
+  onScopeCleanup?(sessionId: number): void
   runtimeType: ManagedRuntimeType
   initialization?: WorkerStartConfig['initialization']
 }
@@ -129,7 +129,7 @@ export async function createRuntimeWorkerSession(
     wrappersDir: taskSessionWrappersDir(options.taskId, options.sessionId),
     ...(process.env.PATH ? { runtimePath: process.env.PATH } : {}),
     ...(runtimeType === 'opencode'
-      ? { opencodeConfigDir: join(daemonDataDir, 'opencode-v2-configs', options.sessionId) }
+      ? { opencodeConfigDir: join(daemonDataDir, 'opencode-v2-configs', String(options.sessionId)) }
       : {}),
     ...(runtimeType === 'codex' ? { codexCatalogDir: join(daemonDataDir, 'codex-catalogs') } : {}),
   }
@@ -177,7 +177,7 @@ export async function createRuntimeWorkerSession(
           ...process.execArgv,
           entry,
           '--session-id',
-          options.sessionId,
+          String(options.sessionId),
           '--daemon-url',
           daemonCallbackBaseUrl!,
         ],
@@ -189,7 +189,7 @@ export async function createRuntimeWorkerSession(
           ...process.execArgv,
           gateEntry,
           '--session-id',
-          options.sessionId,
+          String(options.sessionId),
           '--daemon-url',
           daemonCallbackBaseUrl!,
           '--',
@@ -412,7 +412,7 @@ function createOpenCodeFamilyStartConfig(
   }
 }
 
-export function cleanStaleLease(messageStorePath: string, sessionId: string): void {
+export function cleanStaleLease(messageStorePath: string, sessionId: number): void {
   // 只把 lease 已清（ENOENT）视为幂等成功；其他 unlink 失败（权限/IO）必须抛出，
   // 由 cleanupScope 聚合进 shutdown 错误（正常 /api/worker/close 向上暴露为 registry.close reject；
   // 异常退出记录为 cleanup failure），不能静默吞。

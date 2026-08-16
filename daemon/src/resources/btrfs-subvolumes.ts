@@ -18,7 +18,7 @@ export interface BtrfsSubvolumeInventoryServiceOptions {
 }
 
 export interface BtrfsSubvolumeInventoryService {
-  read(expiredClosedTaskIds: ReadonlySet<string>): Promise<BtrfsSubvolumeInventory>
+  read(expiredClosedTaskIds: ReadonlySet<number>): Promise<BtrfsSubvolumeInventory>
 }
 
 function errorMessage(error: unknown): string {
@@ -64,7 +64,7 @@ export function createBtrfsSubvolumeInventoryService(
           if (segments.length === 0) continue
           task += 1
           if (segments.length > 1) nested += 1
-          else if (expiredClosedTaskIds.has(segments[0])) expiredClosed += 1
+          else if (expiredClosedTaskIds.has(Number(segments[0]))) expiredClosed += 1
         }
 
         return {

@@ -11,13 +11,13 @@ import type { CredentialSummary } from '@/lib/sdk/modules/credential.js'
 import { getClient } from '@/services/agent-client'
 
 export interface SelectedCredential {
-  id: string
+  id: number
   name: string
   description: string
 }
 
-export function useRepoCredentials(initialIds: string[] = []) {
-  const [credentialIds, setCredentialIds] = useState<string[]>(initialIds)
+export function useRepoCredentials(initialIds: number[] = []) {
+  const [credentialIds, setCredentialIds] = useState<number[]>(initialIds)
   const [credentials, setCredentials] = useState<CredentialSummary[]>([])
   const [pickerOpen, setPickerOpen] = useState(false)
 
@@ -34,7 +34,7 @@ export function useRepoCredentials(initialIds: string[] = []) {
 
   const selectedCredentials: SelectedCredential[] = credentialIds.map((id) => {
     const ds = credentials.find((d) => d.id === id)
-    return { id, name: ds?.name ?? id, description: ds?.description ?? '' }
+    return { id, name: ds?.name ?? `#${id}`, description: ds?.description ?? '' }
   })
 
   const pickerItems: PickerItem[] = credentials.map((ds) => ({
@@ -44,12 +44,12 @@ export function useRepoCredentials(initialIds: string[] = []) {
   }))
 
   const toggle = (item: PickerItem) => {
-    setCredentialIds((prev) =>
-      prev.includes(item.id) ? prev.filter((x) => x !== item.id) : [...prev, item.id],
-    )
+    if (typeof item.id !== 'number') return
+    const id = item.id
+    setCredentialIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
   }
 
-  const remove = (id: string) => {
+  const remove = (id: number) => {
     setCredentialIds((prev) => prev.filter((x) => x !== id))
   }
 
@@ -65,7 +65,7 @@ export function useRepoCredentials(initialIds: string[] = []) {
   }
 }
 
-/** 顺序敏感地比较两个字符串数组是否相等，用于判断表单是否有改动 */
-export function sameArray(a: string[], b: string[]): boolean {
+/** 顺序敏感地比较两个数字数组是否相等，用于判断表单是否有改动 */
+export function sameArray(a: number[], b: number[]): boolean {
   return a.length === b.length && a.every((v, i) => v === b[i])
 }

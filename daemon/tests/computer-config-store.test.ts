@@ -23,14 +23,14 @@ describe('ComputerConfigStore', () => {
     await store.start()
     expect(store.snapshot()).toMatchObject({ generation: 1, valid: false })
     await writeComputerConfigAtomic(path, {
-      computerId: 'c1',
+      computerId: 859458,
       serverUrl: 'http://127.0.0.1:1',
     })
     await waitFor(() => store.snapshot().valid)
     expect(store.snapshot()).toMatchObject({
       generation: 2,
       valid: true,
-      config: { computerId: 'c1' },
+      config: { computerId: 859458 },
     })
     expect(generations).toEqual([1, 2])
     await store.stop()

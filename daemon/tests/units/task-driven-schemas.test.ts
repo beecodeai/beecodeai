@@ -11,8 +11,10 @@ import { TaskRowSchema } from '../../src/schemas/wire-outbound/tasks'
 describe('RepoRowSchema', () => {
   it('parses valid repo with all fields', () => {
     const result = RepoRowSchema.safeParse({
-      id: 'my-repo',
+      id: 323794,
+      name: 'My Repo',
       repoType: 'git',
+      computerId: null,
       gitUrl: 'https://github.com/user/repo.git',
       branch: 'main',
       description: 'A test repo',
@@ -30,8 +32,10 @@ describe('RepoRowSchema', () => {
 
   it('parses repo with null optional fields', () => {
     const result = RepoRowSchema.safeParse({
-      id: 'my-repo',
+      id: 323794,
+      name: 'My Repo',
       repoType: 'git',
+      computerId: null,
       gitUrl: null,
       branch: 'main',
       description: null,
@@ -49,8 +53,10 @@ describe('RepoRowSchema', () => {
 
   it('parses localPath repo', () => {
     const result = RepoRowSchema.safeParse({
-      id: 'deploy-repo',
+      id: 722313,
+      name: 'Deploy Repo',
       repoType: 'local_path',
+      computerId: 859458,
       gitUrl: null,
       branch: 'main',
       description: null,
@@ -69,6 +75,7 @@ describe('RepoRowSchema', () => {
   it('rejects missing id', () => {
     const result = RepoRowSchema.safeParse({
       repoType: 'git',
+      computerId: null,
       gitUrl: null,
       branch: 'main',
       description: null,
@@ -81,8 +88,10 @@ describe('RepoRowSchema', () => {
 
   it('rejects missing timestamps', () => {
     const result = RepoRowSchema.safeParse({
-      id: 'my-repo',
+      id: 323794,
+      name: 'My Repo',
       repoType: 'git',
+      computerId: null,
       gitUrl: null,
       branch: 'main',
       description: null,
@@ -96,11 +105,11 @@ describe('TaskRowSchema', () => {
   it('parses valid open task', () => {
     const result = TaskRowSchema.safeParse({
       id: 1001,
-      repoId: 'repo1',
+      repoId: 78946,
       title: 'Bug report',
       description: '',
       status: 'open',
-      agentIds: ['agent1'],
+      agentIds: [296051],
       lastEventId: 0,
       createdAt: 1700000000000,
       updatedAt: 1700000000000,
@@ -120,7 +129,7 @@ describe('TaskRowSchema', () => {
   it('parses closed task with closedAt', () => {
     const result = TaskRowSchema.safeParse({
       id: 1002,
-      repoId: 'repo1',
+      repoId: 78946,
       title: 'Fixed bug',
       description: '',
       status: 'closed',
@@ -144,7 +153,7 @@ describe('TaskRowSchema', () => {
   it('rejects invalid status', () => {
     const result = TaskRowSchema.safeParse({
       id: 1001,
-      repoId: 'repo1',
+      repoId: 78946,
       title: 'Bug',
       status: 'invalid',
       agentIds: [],
@@ -166,7 +175,7 @@ describe('CommentRowSchema', () => {
   it('parses human comment', () => {
     const result = CommentRowSchema.safeParse({
       id: 100001,
-      repoId: 'repo1',
+      repoId: 78946,
       taskId: 1005,
       authorId: null,
       authorType: 'human',
@@ -180,9 +189,9 @@ describe('CommentRowSchema', () => {
   it('parses agent comment', () => {
     const result = CommentRowSchema.safeParse({
       id: 100002,
-      repoId: 'repo1',
+      repoId: 78946,
       taskId: 1005,
-      authorId: 'agent1',
+      authorId: 296051,
       authorType: 'agent',
       content: 'Working on it',
       createdAt: 1700000000000,
@@ -194,7 +203,7 @@ describe('CommentRowSchema', () => {
   it('parses daemon-authored system comments on outbound rows', () => {
     const result = CommentRowSchema.safeParse({
       id: 100003,
-      repoId: 'repo1',
+      repoId: 78946,
       taskId: 1005,
       authorId: null,
       authorType: 'system',
@@ -208,9 +217,9 @@ describe('CommentRowSchema', () => {
   it('returns derived pull request links on every comment row', () => {
     const result = CommentRowSchema.safeParse({
       id: 100003,
-      repoId: 'repo1',
+      repoId: 78946,
       taskId: 1005,
-      authorId: 'agent1',
+      authorId: 296051,
       authorType: 'agent',
       content: '[PR](https://github.com/acme/app/pull/12)',
       createdAt: 1700000000000,
@@ -241,9 +250,9 @@ describe('CommentRowSchema', () => {
   it('returns a recorded PR state and refresh time together', () => {
     const result = CommentRowSchema.safeParse({
       id: 100004,
-      repoId: 'repo1',
+      repoId: 78946,
       taskId: 1005,
-      authorId: 'agent1',
+      authorId: 296051,
       authorType: 'agent',
       content: '[PR](https://github.com/acme/app/pull/12)',
       createdAt: 1700000000000,
@@ -271,9 +280,9 @@ describe('CommentRowSchema', () => {
   it('rejects a PR cache projection with only one recorded field', () => {
     const base = {
       id: 100005,
-      repoId: 'repo1',
+      repoId: 78946,
       taskId: 1005,
-      authorId: 'agent1',
+      authorId: 296051,
       authorType: 'agent',
       content: '[PR](https://github.com/acme/app/pull/12)',
       createdAt: 1700000000000,
@@ -304,7 +313,7 @@ describe('CommentRowSchema', () => {
   it('rejects invalid authorType', () => {
     const result = CommentRowSchema.safeParse({
       id: 100001,
-      repoId: 'repo1',
+      repoId: 78946,
       taskId: 1005,
       authorId: null,
       authorType: 'bot',
@@ -317,7 +326,7 @@ describe('CommentRowSchema', () => {
   it('rejects missing content', () => {
     const result = CommentRowSchema.safeParse({
       id: 100001,
-      repoId: 'repo1',
+      repoId: 78946,
       taskId: 1005,
       authorId: null,
       authorType: 'human',

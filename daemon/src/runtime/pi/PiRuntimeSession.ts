@@ -125,7 +125,7 @@ function compactRawForStorage(event: PiEvent): PiEvent {
 // ─── PiRuntimeSession ────────────────────────────────────────────────
 
 export class PiRuntimeSession implements IRuntimeSession {
-  readonly sessionId: string
+  readonly sessionId: number
   readonly runtimeSessionId: string
   readonly pid: number
   private readonly rpcClient: PiRpcClient
@@ -156,12 +156,12 @@ export class PiRuntimeSession implements IRuntimeSession {
   }
 
   constructor(
-    sessionId: string,
+    sessionId: number,
     rpcClient: PiRpcClient,
     pid: number,
+    runtimeSessionId: string,
     modelInfo?: PiModelInfo,
     imageGuard?: ImageGuardExtension,
-    runtimeSessionId = sessionId,
   ) {
     this.sessionId = sessionId
     this.runtimeSessionId = runtimeSessionId

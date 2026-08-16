@@ -2,16 +2,12 @@ import { z } from 'zod'
 import { parseInbound } from '../api-helpers'
 import type { RpcHandler } from '../rpc'
 
-const sessionId = z
-  .string()
-  .min(1)
-  .max(256)
-  .regex(/^[^/\\]+$/, 'sessionId must be one canonical path segment')
+const sessionId = z.number().int().positive().safe()
 const paramsSchema = z.object({ sessionId: sessionId, url: z.url() }).strict()
 
 export interface PullRequestExecutionOperations {
-  view(sessionId: string, url: string): Promise<unknown>
-  merge(sessionId: string, url: string): Promise<unknown>
+  view(sessionId: number, url: string): Promise<unknown>
+  merge(sessionId: number, url: string): Promise<unknown>
 }
 
 export function createPullRequestExecutionHandlers(operations: PullRequestExecutionOperations): {

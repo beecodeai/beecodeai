@@ -18,7 +18,7 @@ interface ChangeRepoDialogProps {
   open: boolean
   onClose: () => void
   taskId: number
-  currentRepoId: string
+  currentRepoId: number
 }
 
 type Step = 'select' | 'confirmReset'
@@ -27,7 +27,7 @@ export function ChangeRepoDialog({ open, onClose, taskId, currentRepoId }: Chang
   const { repos, loading: reposLoading, fetchRepos } = useRepoStore()
   const { changeRepo, loadTask } = useTaskStore()
   const [step, setStep] = useState<Step>('select')
-  const [selectedRepoId, setSelectedRepoId] = useState<string | null>(null)
+  const [selectedRepoId, setSelectedRepoId] = useState<number | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
   useEffect(() => {
@@ -42,7 +42,7 @@ export function ChangeRepoDialog({ open, onClose, taskId, currentRepoId }: Chang
 
   const submit = useCallback(
     async (confirmReset: boolean) => {
-      if (!selectedRepoId) return
+      if (selectedRepoId === null) return
       setSubmitting(true)
       try {
         const result = await changeRepo(taskId, selectedRepoId, confirmReset)
@@ -92,7 +92,7 @@ export function ChangeRepoDialog({ open, onClose, taskId, currentRepoId }: Chang
                           : 'border border-border text-foreground active:bg-muted/50',
                       )}
                     >
-                      {repo.id}
+                      {repo.name} · #{repo.id}
                     </button>
                   ))}
                 </div>
@@ -105,7 +105,7 @@ export function ChangeRepoDialog({ open, onClose, taskId, currentRepoId }: Chang
               <Button
                 variant="primary"
                 onClick={() => void submit(false)}
-                disabled={!selectedRepoId || submitting}
+                disabled={selectedRepoId === null || submitting}
               >
                 {submitting ? '处理中…' : '更换'}
               </Button>

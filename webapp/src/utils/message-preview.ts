@@ -51,7 +51,7 @@ export function derivePreview(data: AgentChatData | undefined) {
     return { preview: '', lastModified: undefined as number | undefined, hasSession: false }
 
   const blocks = data.sessionData.blocks
-  const hasSession = data.sessionData.sessionId !== '' || blocks.length > 0
+  const hasSession = data.sessionData.sessionId !== null || blocks.length > 0
 
   // First user_message → preview text
   const firstUser = blocks.find((b) => b.type === 'user_message' && b.source === 'daemon')

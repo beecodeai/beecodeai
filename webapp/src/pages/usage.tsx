@@ -27,8 +27,8 @@ export function UsagePage() {
   const selectedComputer = computers.find((computer) => computer.id === computerId)
   const computerItems: PickerItem[] = computers.map((computer) => ({
     id: computer.id,
-    label: computer.displayName,
-    subtitle: computer.id,
+    label: computer.name,
+    subtitle: `#${computer.id}`,
   }))
   const isGenerating = loading || (!!computerId && !report && !error)
   const daily = useMemo(() => combineDailyUsage(report?.sources ?? []), [report])
@@ -79,7 +79,7 @@ export function UsagePage() {
             variant="outline"
             onClick={() => setComputerPickerOpen(true)}
           >
-            <span>{selectedComputer?.displayName ?? '选择电脑'}</span>
+            <span>{selectedComputer?.name ?? '选择电脑'}</span>
             <ChevronRight size={16} />
           </Button>
           <div className="grid grid-cols-3 rounded-lg bg-muted p-1">
@@ -200,7 +200,7 @@ export function UsagePage() {
                           {task.taskTitle}
                         </div>
                         <div className="mt-0.5 truncate text-xs text-muted-foreground">
-                          {task.agentDisplayName} · {task.sessionCount} 个会话 · 命中{' '}
+                          {task.agentName} · {task.sessionCount} 个会话 · 命中{' '}
                           {formatPercent(task.cacheHitRate)}
                         </div>
                       </div>
@@ -225,7 +225,9 @@ export function UsagePage() {
         title="选择电脑"
         items={computerItems}
         selectedId={computerId}
-        onSelect={(item) => selectComputer(item.id)}
+        onSelect={(item) => {
+          if (typeof item.id === 'number') selectComputer(item.id)
+        }}
         onClose={() => setComputerPickerOpen(false)}
         emptyText="暂无电脑"
       />

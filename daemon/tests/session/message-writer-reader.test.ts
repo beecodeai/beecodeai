@@ -32,16 +32,16 @@ describe('SessionMessageWriter and SessionMessageReader', () => {
   it('reader never creates a missing database or its parent directory', () => {
     const dbPath = join(tmpdir(), `missing-reader-${Date.now()}`, 'messages.sqlite')
 
-    expect(() => new SessionMessageReader('session-1', dbPath)).toThrow()
+    expect(() => new SessionMessageReader(191146, dbPath)).toThrow()
     expect(existsSync(dbPath)).toBe(false)
     expect(existsSync(join(dbPath, '..'))).toBe(false)
   })
 
   it('refuses a second writer while the first writer owns the lease', () => {
     const dbPath = messagePath()
-    const first = new SessionMessageWriter('session-1', dbPath)
+    const first = new SessionMessageWriter(191146, dbPath)
 
-    expect(() => new SessionMessageWriter('session-1', dbPath)).toThrow(/lease/i)
+    expect(() => new SessionMessageWriter(191146, dbPath)).toThrow(/lease/i)
 
     first.close()
   })
@@ -66,7 +66,7 @@ describe('SessionMessageWriter and SessionMessageReader', () => {
       { mode: 0o600 },
     )
 
-    const writer = new SessionMessageWriter('session-1', dbPath)
+    const writer = new SessionMessageWriter(191146, dbPath)
 
     writer.close()
   })
@@ -76,14 +76,14 @@ describe('SessionMessageWriter and SessionMessageReader', () => {
     const leasePath = `${dbPath}.writer-lease`
     writeFileSync(leasePath, 'not-json', { mode: 0o600 })
 
-    expect(() => new SessionMessageWriter('session-1', dbPath)).toThrow(/lease/i)
+    expect(() => new SessionMessageWriter(191146, dbPath)).toThrow(/lease/i)
     expect(readFileSync(leasePath, 'utf8')).toBe('not-json')
   })
 
   it('makes committed rows visible through an independent readonly reader', () => {
     const dbPath = messagePath()
-    const writer = new SessionMessageWriter('session-1', dbPath)
-    const reader = new SessionMessageReader('session-1', dbPath)
+    const writer = new SessionMessageWriter(191146, dbPath)
+    const reader = new SessionMessageReader(191146, dbPath)
 
     const committed = writer.append(
       {

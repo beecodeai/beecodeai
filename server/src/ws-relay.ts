@@ -1,9 +1,10 @@
 import { z } from 'zod'
+import { IdSchema } from './business-shared.js'
 import type { ServerDependencies } from './dependencies.js'
 
 const streamIdentity = z
   .object({
-    sessionId: z.string(),
+    sessionId: IdSchema,
     seq: z.number().int().safe().positive(),
     type: z.string().min(1),
     data: z.unknown(),
@@ -43,7 +44,7 @@ export class RelayProtocolError extends Error {
 }
 export function logRelayError(input: {
   requestId: string
-  sessionId: string
+  sessionId: number
   endpoint: string
   phase: 'connect' | 'stream'
   error: unknown
@@ -107,7 +108,7 @@ function daemonError(error: unknown) {
 }
 export async function openRelay(
   deps: ServerDependencies,
-  sessionId: string,
+  sessionId: number,
   lastSeq: number,
   requestId: string,
   controller: AbortController,

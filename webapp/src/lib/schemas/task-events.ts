@@ -12,20 +12,20 @@ export interface PullRequestLink {
 }
 export type TaskRole = 'executor' | 'reviewer'
 export type AppliedTaskAgentChange =
-  | { action: 'assign_agent'; agentId: string }
-  | { action: 'pause_agent'; agentId: string; fromStatus: 'active'; toStatus: 'paused' }
-  | { action: 'resume_agent'; agentId: string; fromStatus: 'paused'; toStatus: 'active' }
-  | { action: 'remove_agent'; agentId: string; fromStatus: 'active' | 'paused' }
+  | { action: 'assign_agent'; agentId: number }
+  | { action: 'pause_agent'; agentId: number; fromStatus: 'active'; toStatus: 'paused' }
+  | { action: 'resume_agent'; agentId: number; fromStatus: 'paused'; toStatus: 'active' }
+  | { action: 'remove_agent'; agentId: number; fromStatus: 'active' | 'paused' }
   | {
       action: 'assign_role'
       role: TaskRole
-      fromAgentId: string | null
-      toAgentId: string | null
+      fromAgentId: number | null
+      toAgentId: number | null
     }
 interface BaseEvent {
   id: number
   taskId: number
-  authorId: string | null
+  authorId: number | null
   authorType: 'human' | 'agent' | 'system'
   authorTaskId?: number | null
   createdAt: number
@@ -69,14 +69,14 @@ export type TaskEvent =
 
 export interface TaskConfig {
   id: number
-  repoId: string
+  repoId: number
   title: string
   description: string
   status: 'open' | 'closed'
-  agentIds: string[]
-  pausedAgentIds: string[]
-  executorAgentId: string | null
-  reviewerAgentId: string | null
+  agentIds: number[]
+  pausedAgentIds: number[]
+  executorAgentId: number | null
+  reviewerAgentId: number | null
   workflowStage: WorkflowStage
   privilegedMode: boolean
   lastEventId: number | null
@@ -89,7 +89,7 @@ export interface TaskConfig {
   recurrenceRule: string | null
   dtstart: number | null
   lastTriggeredAt: number | null
-  recurringAgentIds: string[]
+  recurringAgentIds: number[]
   nextRunAt: number | null
   autoFollowUpEnabled: boolean
   autoFollowUpLastActivityAt: number | null

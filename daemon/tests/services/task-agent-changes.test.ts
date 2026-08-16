@@ -10,18 +10,18 @@ const emptyTask = {
 
 describe('planAgentChanges', () => {
   it('assigns both roles to the first member', () => {
-    const plan = planAgentChanges(emptyTask, [{ action: 'assign_agent', agentId: 'alpha' }])
+    const plan = planAgentChanges(emptyTask, [{ action: 'assign_agent', agentId: 655691 }])
 
     expect(plan.changes).toEqual([
-      { action: 'assign_agent', agentId: 'alpha' },
-      { action: 'assign_role', role: 'executor', fromAgentId: null, toAgentId: 'alpha' },
-      { action: 'assign_role', role: 'reviewer', fromAgentId: null, toAgentId: 'alpha' },
+      { action: 'assign_agent', agentId: 655691 },
+      { action: 'assign_role', role: 'executor', fromAgentId: null, toAgentId: 655691 },
+      { action: 'assign_role', role: 'reviewer', fromAgentId: null, toAgentId: 655691 },
     ])
     expect(plan.task).toEqual({
-      agentIds: ['alpha'],
+      agentIds: [655691],
       pausedAgentIds: [],
-      executorAgentId: 'alpha',
-      reviewerAgentId: 'alpha',
+      executorAgentId: 655691,
+      reviewerAgentId: 655691,
     })
   })
 
@@ -29,73 +29,73 @@ describe('planAgentChanges', () => {
     const plan = planAgentChanges(
       {
         ...emptyTask,
-        agentIds: ['alpha'],
-        executorAgentId: 'alpha',
-        reviewerAgentId: 'alpha',
+        agentIds: [655691],
+        executorAgentId: 655691,
+        reviewerAgentId: 655691,
       },
-      [{ action: 'assign_agent', agentId: 'beta' }],
+      [{ action: 'assign_agent', agentId: 245732 }],
     )
 
     expect(plan.changes).toEqual([
-      { action: 'assign_agent', agentId: 'beta' },
-      { action: 'assign_role', role: 'reviewer', fromAgentId: 'alpha', toAgentId: 'beta' },
+      { action: 'assign_agent', agentId: 245732 },
+      { action: 'assign_role', role: 'reviewer', fromAgentId: 655691, toAgentId: 245732 },
     ])
-    expect(plan.task.reviewerAgentId).toBe('beta')
+    expect(plan.task.reviewerAgentId).toBe(245732)
   })
 
   it('requires a same-request role handoff before removing a role holder', () => {
     const task = {
       ...emptyTask,
-      agentIds: ['alpha', 'beta', 'gamma'],
-      executorAgentId: 'alpha',
-      reviewerAgentId: 'beta',
+      agentIds: [655691, 245732, 578610],
+      executorAgentId: 655691,
+      reviewerAgentId: 245732,
     }
 
-    expect(() => planAgentChanges(task, [{ action: 'remove_agent', agentId: 'alpha' }])).toThrow(
+    expect(() => planAgentChanges(task, [{ action: 'remove_agent', agentId: 655691 }])).toThrow(
       /RoleHandoffRequired/,
     )
 
     const plan = planAgentChanges(task, [
-      { action: 'remove_agent', agentId: 'alpha' },
-      { action: 'assign_role', role: 'executor', toAgentId: 'gamma' },
+      { action: 'remove_agent', agentId: 655691 },
+      { action: 'assign_role', role: 'executor', toAgentId: 578610 },
     ])
     expect(plan.changes).toEqual([
-      { action: 'assign_role', role: 'executor', fromAgentId: 'alpha', toAgentId: 'gamma' },
-      { action: 'remove_agent', agentId: 'alpha', fromStatus: 'active' },
+      { action: 'assign_role', role: 'executor', fromAgentId: 655691, toAgentId: 578610 },
+      { action: 'remove_agent', agentId: 655691, fromStatus: 'active' },
     ])
   })
 
   it('preserves a paused successor during handoff and removal', () => {
     const task = {
       ...emptyTask,
-      agentIds: ['alpha', 'beta'],
-      pausedAgentIds: ['gamma'],
-      executorAgentId: 'alpha',
-      reviewerAgentId: 'beta',
+      agentIds: [655691, 245732],
+      pausedAgentIds: [578610],
+      executorAgentId: 655691,
+      reviewerAgentId: 245732,
     }
 
     const plan = planAgentChanges(task, [
-      { action: 'assign_role', role: 'executor', toAgentId: 'gamma' },
-      { action: 'remove_agent', agentId: 'alpha' },
+      { action: 'assign_role', role: 'executor', toAgentId: 578610 },
+      { action: 'remove_agent', agentId: 655691 },
     ])
 
     expect(plan.task).toEqual({
-      agentIds: ['beta'],
-      pausedAgentIds: ['gamma'],
-      executorAgentId: 'gamma',
-      reviewerAgentId: 'beta',
+      agentIds: [245732],
+      pausedAgentIds: [578610],
+      executorAgentId: 578610,
+      reviewerAgentId: 245732,
     })
   })
 
   it('emits no event changes for a retry that already reached its target', () => {
     const task = {
       ...emptyTask,
-      agentIds: ['alpha'],
-      executorAgentId: 'alpha',
-      reviewerAgentId: 'alpha',
+      agentIds: [655691],
+      executorAgentId: 655691,
+      reviewerAgentId: 655691,
     }
 
-    const plan = planAgentChanges(task, [{ action: 'assign_agent', agentId: 'alpha' }])
+    const plan = planAgentChanges(task, [{ action: 'assign_agent', agentId: 655691 }])
 
     expect(plan.changes).toEqual([])
     expect(plan.task).toEqual(task)

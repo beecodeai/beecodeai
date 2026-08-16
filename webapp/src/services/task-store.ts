@@ -262,8 +262,6 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       repoId: data.repoId,
       title: data.title,
       description: data.description,
-      authorId: 'boss',
-      authorType: 'human',
     }
     if (data.isRecurring) {
       params.isRecurring = true
@@ -335,8 +333,6 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
         client.task.updateAutoFollowUp({
           id,
           enabled,
-          authorId: 'boss',
-          authorType: 'human',
         }),
       reconcile: () => get().loadTask(id),
     })
@@ -347,7 +343,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     const client = getClient()
     if (!client) throw new Error('未连接 Server')
     const res = await executeCentralMutation({
-      mutate: () => client.task.trigger({ id: taskId, authorId: 'boss', authorType: 'human' }),
+      mutate: () => client.task.trigger({ id: taskId }),
       reconcile: () => get().loadTask(taskId),
     })
     const config = fromApi(res)
@@ -405,8 +401,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     ]
     assertTaskAgentChangesAllowed(id, changes)
     const res = await executeCentralMutation({
-      mutate: () =>
-        client.task.updateAgents({ id, changes, authorId: 'boss', authorType: 'human' }),
+      mutate: () => client.task.updateAgents({ id, changes }),
       reconcile: () => get().loadTask(id),
     })
     set((state) => ({ tasks: { ...state.tasks, [id]: fromApi(res) } }))
@@ -422,8 +417,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       const changes = [{ action: 'assign_role' as const, role, toAgentId: agentId }]
       assertTaskAgentChangesAllowed(id, changes)
       const res = await executeCentralMutation({
-        mutate: () =>
-          client.task.updateAgents({ id, changes, authorId: 'boss', authorType: 'human' }),
+        mutate: () => client.task.updateAgents({ id, changes }),
         reconcile: () => get().loadTask(id),
       })
       applyTaskResponseIfFresh(set, id, res)
@@ -436,8 +430,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       const changes = [{ action: 'pause_agent' as const, agentId: agentId }]
       assertTaskAgentChangesAllowed(id, changes)
       const res = await executeCentralMutation({
-        mutate: () =>
-          client.task.updateAgents({ id, changes, authorId: 'boss', authorType: 'human' }),
+        mutate: () => client.task.updateAgents({ id, changes }),
         reconcile: () => get().loadTask(id),
       })
       applyTaskResponseIfFresh(set, id, res)
@@ -450,8 +443,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       const changes = [{ action: 'resume_agent' as const, agentId: agentId }]
       assertTaskAgentChangesAllowed(id, changes)
       const res = await executeCentralMutation({
-        mutate: () =>
-          client.task.updateAgents({ id, changes, authorId: 'boss', authorType: 'human' }),
+        mutate: () => client.task.updateAgents({ id, changes }),
         reconcile: () => get().loadTask(id),
       })
       applyTaskResponseIfFresh(set, id, res)

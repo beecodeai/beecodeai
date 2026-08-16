@@ -20,22 +20,22 @@ describe('task-paths 正向构造', () => {
   it('uses the numeric Task ID as the task directory', async () => {
     const { paths, dir } = await load()
     expect(paths.taskRoot(1013)).toBe(`${dir}/tasks/1013`)
-    expect(paths.taskWorkdir(1013, 'a1')).toBe(`${dir}/tasks/1013/workdirs/a1`)
+    expect(paths.taskWorkdir(1013, 11)).toBe(`${dir}/tasks/1013/workdirs/11`)
     expect(paths.taskSessionsDir(1013)).toBe(`${dir}/tasks/1013/sessions`)
     expect(paths.taskCredentialsDir(1013)).toBe(`${dir}/tasks/1013/credentials`)
-    expect(paths.taskCredentialEnv(1013, 'ds1')).toBe(`${dir}/tasks/1013/credentials/ds1.env`)
-    expect(paths.taskCredentialDir(1013, 'ds1')).toBe(`${dir}/tasks/1013/credentials/ds1`)
-    expect(paths.taskCredentialFile(1013, 'ds1', 'sa.json')).toBe(
-      `${dir}/tasks/1013/credentials/ds1/sa.json`,
+    expect(paths.taskCredentialEnv(1013, 21)).toBe(`${dir}/tasks/1013/credentials/21.env`)
+    expect(paths.taskCredentialDir(1013, 21)).toBe(`${dir}/tasks/1013/credentials/21`)
+    expect(paths.taskCredentialFile(1013, 21, 'sa.json')).toBe(
+      `${dir}/tasks/1013/credentials/21/sa.json`,
     )
     expect(paths.taskReferencedReposDir(1013)).toBe(`${dir}/tasks/1013/referenced-repos`)
-    expect(paths.taskReferencedRepoDir(1013, 'r1')).toBe(`${dir}/tasks/1013/referenced-repos/r1`)
+    expect(paths.taskReferencedRepoDir(1013, 31)).toBe(`${dir}/tasks/1013/referenced-repos/31`)
   })
 })
 
 describe('task-paths input validation', () => {
   const badTaskIds = [0, -1, 1.2, Number.NaN]
-  const badStringIds = ['', '.', '..', 'a/b', 'a\\b', '../evil', 'foo/..', './x']
+  const badEntityIds = [0, -1, 1.2, Number.NaN]
 
   it('rejects invalid Task IDs', async () => {
     const { paths } = await load()
@@ -47,9 +47,9 @@ describe('task-paths input validation', () => {
     }
   })
 
-  it('rejects invalid string path components', async () => {
+  it('rejects invalid entity IDs', async () => {
     const { paths } = await load()
-    for (const id of badStringIds) {
+    for (const id of badEntityIds) {
       expect(() => paths.taskWorkdir(1013, id)).toThrow()
       expect(() => paths.taskCredentialEnv(1013, id)).toThrow()
       expect(() => paths.taskCredentialDir(1013, id)).toThrow()

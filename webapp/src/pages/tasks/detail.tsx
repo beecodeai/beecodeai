@@ -213,7 +213,11 @@ export function TaskDetail() {
     )
     return matches.length === 1 ? matches[0].id : null
   }, [id, sessionsMap, task?.executorAgentId])
-  const getAgentName = useCallback((agentId: string) => agentId, [])
+  const getAgentName = useCallback(
+    (agentId: number) =>
+      agents.find((agent) => agent.id === agentId)?.name ?? `已删除 Agent #${agentId}`,
+    [agents],
+  )
 
   // Agent 评论折叠/展开切换（页面级状态保持）
   const handleToggleCommentExpand = useCallback((commentId: number) => {
@@ -297,7 +301,7 @@ export function TaskDetail() {
                     <div className="px-3 py-2 comment-card-container">
                       <CommentCard
                         comment={item}
-                        agentDisplayName={item.authorId ?? undefined}
+                        agentName={item.authorId === null ? undefined : getAgentName(item.authorId)}
                         onMentionClick={handleMentionClick}
                         onRetry={handleRetry}
                         expanded={expandedComments.has(item.id)}

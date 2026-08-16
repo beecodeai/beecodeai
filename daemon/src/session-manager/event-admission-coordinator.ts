@@ -11,15 +11,15 @@ interface FetchRequest extends EnsureSessionRequest {
 }
 
 export interface EventAdmissionCoordinatorOptions {
-  persistedCursor(sessionId: string): number
-  fetchPage(request: FetchRequest): Promise<CatchUpPage<TaskEvent> & { agentIds: string[] }>
-  materialize(sessionId: string, refs: string[]): Promise<MaterializedAttachment[]>
-  uploadsRoot(sessionId: string): string
-  queueForSession(sessionId: string): TurnQueue<QueuedTaskEvent> | undefined
+  persistedCursor(sessionId: number): number
+  fetchPage(request: FetchRequest): Promise<CatchUpPage<TaskEvent> & { agentIds: number[] }>
+  materialize(sessionId: number, refs: string[]): Promise<MaterializedAttachment[]>
+  uploadsRoot(sessionId: number): string
+  queueForSession(sessionId: number): TurnQueue<QueuedTaskEvent> | undefined
   sleep?(delayMs: number): Promise<void>
-  onError?(sessionId: string, error: unknown): void
-  onAdmitted?(sessionId: string, events: TaskEvent[]): void
-  onAgentIds?(sessionId: string, agentIds: string[]): void
+  onError?(sessionId: number, error: unknown): void
+  onAdmitted?(sessionId: number, events: TaskEvent[]): void
+  onAgentIds?(sessionId: number, agentIds: number[]): void
 }
 
 function attachmentRefs(events: TaskEvent[]): string[] {
@@ -33,7 +33,7 @@ function attachmentRefs(events: TaskEvent[]): string[] {
 
 /** Owns exactly one catch-up/admission lane for each locally ensured Session. */
 export class EventAdmissionCoordinator {
-  private readonly lanes = new Map<string, EventCatchUpLane<TaskEvent>>()
+  private readonly lanes = new Map<number, EventCatchUpLane<TaskEvent>>()
   private readonly options: EventAdmissionCoordinatorOptions
 
   constructor(options: EventAdmissionCoordinatorOptions) {
@@ -90,7 +90,7 @@ export class EventAdmissionCoordinator {
         onPage: (page) =>
           this.options.onAgentIds?.(
             request.sessionId,
-            (page as CatchUpPage<TaskEvent> & { agentIds: string[] }).agentIds,
+            (page as CatchUpPage<TaskEvent> & { agentIds: number[] }).agentIds,
           ),
         onError: (error) => this.options.onError?.(request.sessionId, error),
       })
@@ -99,15 +99,15 @@ export class EventAdmissionCoordinator {
     lane.wake()
   }
 
-  error(sessionId: string): unknown {
+  error(sessionId: number): unknown {
     return this.lanes.get(sessionId)?.error ?? null
   }
 
-  waitForIdle(sessionId: string): Promise<void> {
+  waitForIdle(sessionId: number): Promise<void> {
     return this.lanes.get(sessionId)?.waitForIdle() ?? Promise.resolve()
   }
 
-  async close(sessionId: string): Promise<void> {
+  async close(sessionId: number): Promise<void> {
     const lane = this.lanes.get(sessionId)
     if (!lane) return
     lane.close()
@@ -115,7 +115,7 @@ export class EventAdmissionCoordinator {
     await lane.waitForIdle()
   }
 
-  committed(sessionId: string, committedThrough: number): void {
+  committed(sessionId: number, committedThrough: number): void {
     const lane = this.lanes.get(sessionId)
     if (!lane) throw new Error(`Session ${sessionId} catch-up lane is unavailable`)
     lane.committed(committedThrough)

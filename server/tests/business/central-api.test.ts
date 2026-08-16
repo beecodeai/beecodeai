@@ -31,7 +31,7 @@ beforeEach(async () => {
       )
     } else if (kind === 'foreign-key') {
       ctx.deps.db.sqlite.exec(
-        "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('missing','missing','missing','missing','active',1,1)",
+        "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(1,1,1,1,'active',1,1)",
       )
     } else if (kind === 'check') {
       ctx.deps.db.sqlite.exec(
@@ -91,10 +91,10 @@ describe('central business HTTP API', () => {
 
   it('creates computers and returns a safely quoted install command', async () => {
     const { response, body } = await rpc('computer/create', {
-      displayName: "Boss's laptop",
+      name: "Boss's laptop",
     })
     expect(response.status).toBe(200)
-    expect(body.computerId).toMatch(/^computer_[a-z0-9]+$/)
+    expect(body.computerId).toEqual(expect.any(Number))
     const expected = `sudo bash daemon/install.sh --server-url 'https://center.example.test' --computer-id '${body.computerId}'`
     expect(body.installCommand).toBe(expected)
     expect((await rpc('computer/installCommand', { id: body.computerId })).body).toEqual({
@@ -102,14 +102,15 @@ describe('central business HTTP API', () => {
       installCommand: expected,
     })
     expect((await rpc('computer/list')).body).toMatchObject({
-      items: [{ displayName: "Boss's laptop" }],
+      items: [{ name: "Boss's laptop" }],
     })
   })
 
   it('rejects external runtime and ignores legacy script without storing or returning it', async () => {
-    const computer = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
+    const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const external = await rpc('agent/create', {
-      id: 'external',
+      name: 'Fixture agent external',
+
       computerId: computer,
       runtimeType: 'external',
     })
@@ -124,7 +125,8 @@ describe('central business HTTP API', () => {
       expect(rejected.body.code).toBe('InvalidParams')
     }
     const created = await rpc('agent/create', {
-      id: 'managed',
+      name: 'Fixture agent managed',
+
       computerId: computer,
       runtimeType: 'claude',
       message_delivery_script: 'legacy-secret',
@@ -141,42 +143,43 @@ describe('central business HTTP API', () => {
   })
 
   it('updates Agent description, provider, and order together', async () => {
-    const computer = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
-    await rpc('modelProvider/create', { id: 'p1', env: { TOKEN: 'one' } })
-    await rpc('modelProvider/create', { id: 'p2', env: { TOKEN: 'two' } })
+    const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
+    await rpc('modelProvider/create', { name: 'Fixture provider p1', env: { TOKEN: 'one' } })
+    await rpc('modelProvider/create', { name: 'Fixture provider p2', env: { TOKEN: 'two' } })
     await rpc('agent/create', {
-      id: 'update-agent',
+      name: 'Fixture agent update-agent',
+
       computerId: computer,
       runtimeType: 'claude',
-      providerId: 'p1',
+      providerId: 1,
       description: 'before',
       order: 1,
     })
 
     const updated = await rpc('agent/update', {
-      id: 'update-agent',
+      id: 1,
       description: 'after',
-      providerId: 'p2',
+      providerId: 2,
       order: 4,
     })
     expect(updated.response.status).toBe(200)
     expect(updated.body).toMatchObject({
-      id: 'update-agent',
+      id: 1,
       description: 'after',
-      providerId: 'p2',
+      providerId: 2,
       order: 4,
     })
-    expect((await rpc('agent/get', { id: 'update-agent' })).body).toMatchObject({
+    expect((await rpc('agent/get', { id: 1 })).body).toMatchObject({
       description: 'after',
-      providerId: 'p2',
+      providerId: 2,
       order: 4,
     })
     expect((await rpc('agent/list')).body).toMatchObject({
       items: [
         expect.objectContaining({
-          id: 'update-agent',
+          id: 1,
           description: 'after',
-          providerId: 'p2',
+          providerId: 2,
           order: 4,
         }),
       ],
@@ -184,26 +187,30 @@ describe('central business HTTP API', () => {
   })
 
   it('enforces immutable Agent and canonical Repo identities', async () => {
-    const computer = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
+    const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     expect(
       (
         await rpc('agent/create', {
-          id: 'a1',
+          name: 'Fixture agent a1',
+
           computerId: computer,
           runtimeType: 'claude',
         })
       ).response.status,
     ).toBe(200)
+    const otherComputer = (await rpc('computer/create', { name: 'Other' })).body
+      .computerId as number
     const immutable = await rpc('agent/update', {
-      id: 'a1',
-      computerId: 'other',
+      id: 1,
+      computerId: otherComputer,
     })
     expect(immutable.response.status).toBe(409)
     expect(immutable.body.code).toBe('ImmutableField')
     expect(
       (
         await rpc('repo/create', {
-          id: 'r1',
+          name: 'Fixture repo r1',
+
           repoType: 'git',
           gitUrl: 'git@example/repo.git',
           localPath: '/bad',
@@ -213,7 +220,8 @@ describe('central business HTTP API', () => {
     expect(
       (
         await rpc('repo/create', {
-          id: 'local',
+          name: 'Fixture repo local',
+
           repoType: 'local_path',
           computerId: computer,
           localPath: 'relative',
@@ -223,30 +231,31 @@ describe('central business HTTP API', () => {
   })
 
   it('updates local-path Repo localPath and reads it back from get and list', async () => {
-    const computer = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
+    const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     await rpc('repo/create', {
-      id: 'local',
+      name: 'Fixture repo local',
+
       repoType: 'local_path',
       computerId: computer,
       localPath: '/before',
     })
 
     const update = await rpc('repo/update', {
-      id: 'local',
+      id: 1,
       localPath: '/after',
       description: 'after',
     })
     expect(update.response.status).toBe(200)
     expect(update.body).toMatchObject({
-      id: 'local',
+      id: 1,
       localPath: '/after',
       description: 'after',
     })
 
-    const get = await rpc('repo/get', { id: 'local' })
+    const get = await rpc('repo/get', { id: 1 })
     expect(get.response.status).toBe(200)
     expect(get.body).toMatchObject({
-      id: 'local',
+      id: 1,
       localPath: '/after',
       description: 'after',
     })
@@ -255,7 +264,7 @@ describe('central business HTTP API', () => {
     expect(list.body.items).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          id: 'local',
+          id: 1,
           localPath: '/after',
           description: 'after',
         }),
@@ -263,48 +272,53 @@ describe('central business HTTP API', () => {
     )
 
     const invalidPath = await rpc('repo/update', {
-      id: 'local',
+      id: 1,
       localPath: 'relative',
     })
     expect(invalidPath.response.status).toBe(400)
     expect(invalidPath.body.code).toBe('InvalidParams')
+    const otherComputer = (await rpc('computer/create', { name: 'Other' })).body
+      .computerId as number
     const immutableComputer = await rpc('repo/update', {
-      id: 'local',
-      computerId: 'other',
+      id: 1,
+      computerId: otherComputer,
     })
     expect(immutableComputer.response.status).toBe(409)
     expect(immutableComputer.body.code).toBe('ImmutableField')
   })
 
   it('commits Task events and projection atomically and rejects localPath cross-computer members', async () => {
-    const c1 = (await rpc('computer/create', { displayName: 'C1' })).body.computerId as string
-    const c2 = (await rpc('computer/create', { displayName: 'C2' })).body.computerId as string
+    const c1 = (await rpc('computer/create', { name: 'C1' })).body.computerId as number
+    const c2 = (await rpc('computer/create', { name: 'C2' })).body.computerId as number
     await rpc('agent/create', {
-      id: 'a1',
+      name: 'Fixture agent a1',
+
       computerId: c1,
       runtimeType: 'claude',
     })
     await rpc('agent/create', {
-      id: 'a2',
+      name: 'Fixture agent a2',
+
       computerId: c2,
       runtimeType: 'claude',
     })
     await rpc('repo/create', {
-      id: 'r1',
+      name: 'Fixture repo r1',
+
       repoType: 'local_path',
       computerId: c1,
       localPath: '/repo',
     })
-    const task = (await rpc('task/create', { repoId: 'r1', title: 'Task' })).body
+    const task = (await rpc('task/create', { repoId: 1, title: 'Task' })).body
     const mismatch = await rpc('task/updateAgents', {
       id: task.id,
-      changes: [{ action: 'assign_agent', agentId: 'a2' }],
+      changes: [{ action: 'assign_agent', agentId: 2 }],
     })
     expect(mismatch.response.status).toBe(409)
     expect(mismatch.body.code).toBe('RepoComputerMismatch')
     const commentMismatch = await rpc('comment/create', {
       taskId: task.id,
-      content: 'please join [@a2](mention://agent/a2)',
+      content: 'please join [@a2](mention://agent/2)',
       attachmentRefs: [],
     })
     expect(commentMismatch.response.status).toBe(409)
@@ -316,7 +330,7 @@ describe('central business HTTP API', () => {
       (
         await rpc('task/updateAgents', {
           id: task.id,
-          changes: [{ action: 'assign_agent', agentId: 'a1' }],
+          changes: [{ action: 'assign_agent', agentId: 1 }],
         })
       ).response.status,
     ).toBe(200)
@@ -324,40 +338,42 @@ describe('central business HTTP API', () => {
       .items as Array<Record<string, unknown>>
     expect(events.map((event) => event.type)).toEqual(['task_created', 'agents_updated'])
     expect((await rpc('task/get', { id: task.id })).body).toMatchObject({
-      agentIds: ['a1'],
+      agentIds: [1],
       lastEventId: events[1]?.id,
     })
   })
 
   it('manually triggers recurring membership and Session planning in one transaction', async () => {
-    const computer = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
+    const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     await rpc('agent/create', {
-      id: 'a',
+      name: 'Fixture agent a',
+
       computerId: computer,
       runtimeType: 'claude',
     })
     await rpc('repo/create', {
-      id: 'repo',
+      name: 'Fixture repo repo',
+
       repoType: 'git',
       gitUrl: 'git@example/repo.git',
     })
     const task = (
       await rpc('task/create', {
-        repoId: 'repo',
+        repoId: 1,
         title: 'Recurring',
         isRecurring: true,
         recurrenceRule: 'FREQ=DAILY',
         dtstart: Date.now() - 1_000,
-        recurringAgentIds: ['a'],
+        recurringAgentIds: [1],
       })
     ).body
 
     const triggered = await rpc('task/trigger', { id: task.id })
     expect(triggered.response.status).toBe(200)
     expect(triggered.body).toMatchObject({
-      agentIds: ['a'],
-      executorAgentId: 'a',
-      reviewerAgentId: 'a',
+      agentIds: [1],
+      executorAgentId: 1,
+      reviewerAgentId: 1,
     })
     const events = (await rpc('task/getEvents', { taskId: task.id, afterEventId: 0 })).body
       .items as Array<Record<string, unknown>>
@@ -369,45 +385,47 @@ describe('central business HTTP API', () => {
     expect(events.at(-1)).toMatchObject({
       authorType: 'human',
       changes: expect.arrayContaining([
-        { action: 'assign_agent', agentId: 'a' },
+        { action: 'assign_agent', agentId: 1 },
         {
           action: 'assign_role',
           role: 'executor',
           fromAgentId: null,
-          toAgentId: 'a',
+          toAgentId: 1,
         },
         {
           action: 'assign_role',
           role: 'reviewer',
           fromAgentId: null,
-          toAgentId: 'a',
+          toAgentId: 1,
         },
       ]),
     })
     expect(
       db.sqlite
-        .prepare("SELECT desiredState FROM sessions WHERE taskId=? AND agentId='a'")
+        .prepare('SELECT desiredState FROM sessions WHERE taskId=? AND agentId=1')
         .get(task.id),
     ).toEqual({ desiredState: 'active' })
   })
 
   it('applies Human comment mentions before recording the comment event', async () => {
-    const computer = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
+    const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     await rpc('agent/create', {
-      id: 'mentioned',
+      name: 'Fixture agent mentioned',
+
       computerId: computer,
       runtimeType: 'claude',
     })
     await rpc('repo/create', {
-      id: 'repo',
+      name: 'Fixture repo repo',
+
       repoType: 'git',
       gitUrl: 'git@example/repo.git',
     })
-    const task = (await rpc('task/create', { repoId: 'repo', title: 'Task' })).body
+    const task = (await rpc('task/create', { repoId: 1, title: 'Task' })).body
 
     const comment = await rpc('comment/create', {
       taskId: task.id,
-      content: 'please join [@mentioned](mention://agent/mentioned)',
+      content: 'please join [@mentioned](mention://agent/1)',
       attachmentRefs: [],
     })
     expect(comment.response.status).toBe(200)
@@ -418,25 +436,25 @@ describe('central business HTTP API', () => {
     expect(events[1]).toMatchObject({
       authorType: 'human',
       changes: [
-        { action: 'assign_agent', agentId: 'mentioned' },
+        { action: 'assign_agent', agentId: 1 },
         {
           action: 'assign_role',
           role: 'executor',
           fromAgentId: null,
-          toAgentId: 'mentioned',
+          toAgentId: 1,
         },
         {
           action: 'assign_role',
           role: 'reviewer',
           fromAgentId: null,
-          toAgentId: 'mentioned',
+          toAgentId: 1,
         },
       ],
     })
     expect((await rpc('task/get', { id: task.id })).body).toMatchObject({
-      agentIds: ['mentioned'],
-      executorAgentId: 'mentioned',
-      reviewerAgentId: 'mentioned',
+      agentIds: [1],
+      executorAgentId: 1,
+      reviewerAgentId: 1,
       lastEventId: events[2]?.id,
     })
   })
@@ -452,25 +470,25 @@ describe('center secrets, workflow, context, and attachments', () => {
       expect(
         (
           await rpc('credential/create', {
-            id: 'cred',
             name: 'Credential',
             envText: `TOKEN=${canary}`,
             files: [{ name: 'secret.txt', content: canary, contentEncoding: 'utf8' }],
           })
         ).response.status,
       ).toBe(200)
-      expect(JSON.stringify((await rpc('credential/get', { id: 'cred' })).body)).toContain(canary)
+      expect(JSON.stringify((await rpc('credential/get', { id: 1 })).body)).toContain(canary)
       expect(JSON.stringify((await rpc('credential/list')).body)).not.toContain(canary)
       expect(
         (
           await rpc('modelProvider/create', {
-            id: 'provider',
+            name: 'Fixture provider provider',
+
             env: { API_KEY: canary },
           })
         ).response.status,
       ).toBe(200)
       expect((await rpc('modelProvider/list')).body).toMatchObject({
-        items: [{ id: 'provider', env: { API_KEY: canary }, order: null }],
+        items: [{ id: 1, env: { API_KEY: canary }, order: null }],
       })
     } finally {
       console.log = original
@@ -480,40 +498,43 @@ describe('center secrets, workflow, context, and attachments', () => {
   })
 
   it('uses the authoritative Agent author for comments and mention-derived membership', async () => {
-    const computer = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
+    const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     await rpc('agent/create', {
-      id: 'agent',
+      name: 'Fixture agent agent',
+
       computerId: computer,
       runtimeType: 'claude',
     })
     await rpc('agent/create', {
-      id: 'mentioned',
+      name: 'Fixture agent mentioned',
+
       computerId: computer,
       runtimeType: 'claude',
     })
     await rpc('repo/create', {
-      id: 'repo',
+      name: 'Fixture repo repo',
+
       repoType: 'git',
       gitUrl: 'git@example/repo.git',
     })
-    const task = (await rpc('task/create', { repoId: 'repo', title: 'Task' })).body
+    const task = (await rpc('task/create', { repoId: 1, title: 'Task' })).body
     const assigned = await rpc('task/updateAgents', {
       id: task.id,
-      changes: [{ action: 'assign_agent', agentId: 'agent' }],
+      changes: [{ action: 'assign_agent', agentId: 1 }],
     })
     expect(assigned.body).toMatchObject({
-      executorAgentId: 'agent',
-      reviewerAgentId: 'agent',
+      executorAgentId: 1,
+      reviewerAgentId: 1,
     })
     const plannedSession = db.sqlite
       .prepare("SELECT id FROM sessions WHERE taskId=? AND agentId=? AND desiredState='active'")
-      .get(task.id, 'agent') as { id: string }
+      .get(task.id, 1) as { id: string }
     const encoded = Buffer.from(
       JSON.stringify({
         serverUrl: base,
         daemonUrl: 'http://127.0.0.1:9628',
         sessionId: plannedSession.id,
-        agentId: 'agent',
+        agentId: 1,
         taskId: task.id,
       }),
     ).toString('base64url')
@@ -525,7 +546,7 @@ describe('center secrets, workflow, context, and attachments', () => {
       },
       body: JSON.stringify({
         taskId: task.id,
-        content: 'agent comment [@mentioned](mention://agent/mentioned)',
+        content: 'agent comment [@mentioned](mention://agent/2)',
         attachmentRefs: [],
       }),
     })
@@ -536,13 +557,13 @@ describe('center secrets, workflow, context, and attachments', () => {
     expect(events.slice(-2).map((event) => event.type)).toEqual(['agents_updated', 'comment'])
     expect(events.at(-2)).toMatchObject({
       authorType: 'agent',
-      authorId: 'agent',
+      authorId: 1,
       authorTaskId: task.id,
-      changes: expect.arrayContaining([{ action: 'assign_agent', agentId: 'mentioned' }]),
+      changes: expect.arrayContaining([{ action: 'assign_agent', agentId: 2 }]),
     })
     expect(events.at(-1)).toMatchObject({
       authorType: 'agent',
-      authorId: 'agent',
+      authorId: 1,
       authorTaskId: task.id,
     })
     const mismatched = await fetch(`${base}/api/comment/create`, {
@@ -554,7 +575,7 @@ describe('center secrets, workflow, context, and attachments', () => {
             serverUrl: 'https://user:pass@ignored.test/path?query=1#fragment',
             daemonUrl: 'file:///ignored',
             sessionId: plannedSession.id,
-            agentId: 'other',
+            agentId: 1,
             taskId: task.id + 999,
           }),
         ).toString('base64url'),
@@ -574,7 +595,7 @@ describe('center secrets, workflow, context, and attachments', () => {
     >
     expect(updatedEvents.at(-1)).toMatchObject({
       authorType: 'agent',
-      authorId: 'agent',
+      authorId: 1,
       authorTaskId: task.id,
       content: 'accepted',
     })
@@ -582,7 +603,8 @@ describe('center secrets, workflow, context, and attachments', () => {
 
   it('uploads image and file before Task creation, binds both, and downloads exact bytes', async () => {
     await rpc('repo/create', {
-      id: 'repo',
+      name: 'Fixture repo repo',
+
       repoType: 'git',
       gitUrl: 'git@example/repo.git',
     })
@@ -634,7 +656,7 @@ describe('center secrets, workflow, context, and attachments', () => {
     const description = attachments
       .map((attachment, index) => `[附件 ${index + 1}](${attachment.attachmentRef})`)
       .join('\n')
-    const task = (await rpc('task/create', { repoId: 'repo', title: 'Task', description })).body
+    const task = (await rpc('task/create', { repoId: 1, title: 'Task', description })).body
     expect((await rpc('task/get', { id: task.id })).body.description).toBe(description)
     for (let index = 0; index < attachments.length; index++) {
       const attachment = attachments[index]
@@ -653,13 +675,14 @@ describe('center secrets, workflow, context, and attachments', () => {
 
   it('rejects Task creation when a referenced Attachment does not exist', async () => {
     await rpc('repo/create', {
-      id: 'repo',
+      name: 'Fixture repo repo',
+
       repoType: 'git',
       gitUrl: 'git@example/repo.git',
     })
     const missing = 'attachment://20260815/0198a123-4567-7890-abcd-ef0123456789.txt'
     const created = await rpc('task/create', {
-      repoId: 'repo',
+      repoId: 1,
       title: 'Task',
       description: `[missing](${missing})`,
     })
@@ -687,16 +710,18 @@ describe('center secrets, workflow, context, and attachments', () => {
 
   it('reuses an Attachment reference across Tasks without copying bytes or changing its source', async () => {
     await rpc('repo/create', {
-      id: 'source',
+      name: 'Fixture repo source',
+
       repoType: 'git',
       gitUrl: 'git@example/source.git',
     })
     await rpc('repo/create', {
-      id: 'target',
+      name: 'Fixture repo target',
+
       repoType: 'git',
       gitUrl: 'git@example/target.git',
     })
-    const task = (await rpc('task/create', { repoId: 'source', title: 'Task' })).body
+    const task = (await rpc('task/create', { repoId: 1, title: 'Task' })).body
     const form = new FormData()
     form.set('taskId', String(task.id))
     form.set('file', new File([new Uint8Array([7, 8, 9])], 'a.bin'))
@@ -713,7 +738,7 @@ describe('center secrets, workflow, context, and attachments', () => {
       attachmentRefs: [rawAttachmentRef(attachment.attachmentRef)],
     })
     const before = db.sqlite.prepare('SELECT COUNT(*) n FROM attachments').get()
-    const target = (await rpc('task/create', { repoId: 'target', title: 'Target' })).body
+    const target = (await rpc('task/create', { repoId: 2, title: 'Target' })).body
     const reused = await rpc('comment/create', {
       taskId: target.id,
       content,
@@ -733,34 +758,36 @@ describe('center secrets, workflow, context, and attachments', () => {
   })
 
   it('enforces Workflow roles without changing active Session desired state', async () => {
-    const computer = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
+    const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     await rpc('agent/create', {
-      id: 'reviewer',
+      name: 'Fixture agent reviewer',
+
       computerId: computer,
       runtimeType: 'claude',
     })
     await rpc('repo/create', {
-      id: 'repo',
+      name: 'Fixture repo repo',
+
       repoType: 'git',
       gitUrl: 'git@example/repo.git',
     })
-    const task = (await rpc('task/create', { repoId: 'repo', title: 'Task' })).body
+    const task = (await rpc('task/create', { repoId: 1, title: 'Task' })).body
     await rpc('task/updateAgents', {
       id: task.id,
       changes: [
-        { action: 'assign_agent', agentId: 'reviewer' },
-        { action: 'assign_role', role: 'reviewer', toAgentId: 'reviewer' },
+        { action: 'assign_agent', agentId: 1 },
+        { action: 'assign_role', role: 'reviewer', toAgentId: 1 },
       ],
     })
     const plannedReviewerSession = db.sqlite
       .prepare("SELECT id FROM sessions WHERE taskId=? AND agentId=? AND desiredState='active'")
-      .get(task.id, 'reviewer') as { id: string }
+      .get(task.id, 1) as { id: string }
     const context = Buffer.from(
       JSON.stringify({
         serverUrl: base,
         daemonUrl: 'http://127.0.0.1:9628',
         sessionId: plannedReviewerSession.id,
-        agentId: 'reviewer',
+        agentId: 1,
         taskId: task.id,
       }),
     ).toString('base64url')
@@ -897,15 +924,15 @@ describe('error mapping and boundary guards', () => {
   })
 
   it('rejects writes tied to a deleted Computer fixture', async () => {
-    const computer = (await rpc('computer/create', { displayName: 'Deleted' })).body
-      .computerId as string
+    const computer = (await rpc('computer/create', { name: 'Deleted' })).body.computerId as number
     db.sqlite
       .prepare('UPDATE computers SET deletedAt=?,updatedAt=? WHERE id=?')
       .run(Date.now(), Date.now(), computer)
     expect(
       (
         await rpc('agent/create', {
-          id: 'agent',
+          name: 'Fixture agent agent',
+
           computerId: computer,
           runtimeType: 'claude',
         })
@@ -914,7 +941,8 @@ describe('error mapping and boundary guards', () => {
     expect(
       (
         await rpc('repo/create', {
-          id: 'repo',
+          name: 'Fixture repo repo',
+
           repoType: 'local_path',
           computerId: computer,
           localPath: '/repo',
@@ -925,13 +953,14 @@ describe('error mapping and boundary guards', () => {
 
   it('allocates globally unique numeric Task IDs under concurrent HTTP creates', async () => {
     await rpc('repo/create', {
-      id: 'repo',
+      name: 'Fixture repo repo',
+
       repoType: 'git',
       gitUrl: 'git@example/repo.git',
     })
     const created = await Promise.all(
       Array.from({ length: 12 }, (_, index) =>
-        rpc('task/create', { repoId: 'repo', title: `T${index}` }),
+        rpc('task/create', { repoId: 1, title: `T${index}` }),
       ),
     )
     expect(created.every(({ response }) => response.status === 200)).toBe(true)
@@ -944,25 +973,27 @@ describe('error mapping and boundary guards', () => {
 
 describe('CRUD completeness and Task copy protection', () => {
   it('supports Provider, Credential, Memory, Collection CRUD and ObjectInUse', async () => {
-    await rpc('modelProvider/create', { id: 'p', env: { TOKEN: 'x' } })
-    const computer = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
+    await rpc('modelProvider/create', { name: 'Fixture provider p', env: { TOKEN: 'x' } })
+    const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     await rpc('agent/create', {
-      id: 'a',
+      name: 'Fixture agent a',
+
       computerId: computer,
       runtimeType: 'claude',
-      providerId: 'p',
+      providerId: 1,
     })
-    expect((await rpc('modelProvider/delete', { id: 'p' })).body.code).toBe('ObjectInUse')
-    await rpc('credential/create', { id: 'c', envText: 'A=B' })
+    expect((await rpc('modelProvider/delete', { id: 1 })).body.code).toBe('ObjectInUse')
+    await rpc('credential/create', { name: 'Fixture credential c', envText: 'A=B' })
     await rpc('repo/create', {
-      id: 'r',
+      name: 'Fixture repo r',
+
       repoType: 'git',
       gitUrl: 'git@example/r.git',
-      credentialIds: ['c'],
+      credentialIds: [1],
     })
-    expect((await rpc('credential/delete', { id: 'c' })).body.code).toBe('ObjectInUse')
+    expect((await rpc('credential/delete', { id: 1 })).body.code).toBe('ObjectInUse')
     const human = {
-      agentId: 'a',
+      agentId: 1,
       authorType: 'human' as const,
       includeForgotten: true,
     }
@@ -977,43 +1008,46 @@ describe('CRUD completeness and Task copy protection', () => {
       expect.objectContaining({ id: memoryId, content: 'updated' }),
     ])
     await rpc('memory/forget', { ...human, ids: [memoryId] })
-    expect((await rpc('memory/list', { agentId: 'a' })).body.items).toEqual([])
+    expect((await rpc('memory/list', { agentId: 1 })).body.items).toEqual([])
     await rpc('memory/restore', { ...human, ids: [memoryId] })
-    expect(((await rpc('memory/list', { agentId: 'a' })).body.items as unknown[]).length).toBe(1)
-    const collection = (await rpc('collection/create', { name: 'View', repoIds: ['r'] })).body
-    expect((await rpc('collection/get', { id: collection.id })).body.repoIds).toEqual(['r'])
+    expect(((await rpc('memory/list', { agentId: 1 })).body.items as unknown[]).length).toBe(1)
+    const collection = (await rpc('collection/create', { name: 'View', repoIds: [1] })).body
+    expect((await rpc('collection/get', { id: collection.id })).body.repoIds).toEqual([1])
     await rpc('collection/update', { id: collection.id, name: 'Renamed' })
     expect((await rpc('collection/delete', { id: collection.id })).body.deleted).toBe(true)
   })
 
   it('returns resetRequired without changing a Task that has a Session', async () => {
-    const computer = (await rpc('computer/create', { displayName: 'C' })).body.computerId as string
+    const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     await rpc('agent/create', {
-      id: 'a',
+      name: 'Fixture agent a',
+
       computerId: computer,
       runtimeType: 'claude',
     })
     await rpc('repo/create', {
-      id: 'r1',
+      name: 'Fixture repo r1',
+
       repoType: 'git',
       gitUrl: 'git@example/r1.git',
     })
     await rpc('repo/create', {
-      id: 'r2',
+      name: 'Fixture repo r2',
+
       repoType: 'git',
       gitUrl: 'git@example/r2.git',
     })
-    const task = (await rpc('task/create', { repoId: 'r1', title: 'T' })).body
+    const task = (await rpc('task/create', { repoId: 1, title: 'T' })).body
     db.sqlite
       .prepare(
-        "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s',?,?,?,'active',1,1)",
+        "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(2,?,?,?,'active',1,1)",
       )
-      .run(task.id, 'a', computer)
-    const result = await rpc('task/changeRepo', { id: task.id, repoId: 'r2' })
+      .run(task.id, 1, computer)
+    const result = await rpc('task/changeRepo', { id: task.id, repoId: 2 })
     expect(result.response.status).toBe(200)
     expect(result.body).toMatchObject({
       resetRequired: true,
-      task: { id: task.id, repoId: 'r1' },
+      task: { id: task.id, repoId: 1 },
     })
     expect(
       db.sqlite.prepare('SELECT COUNT(*) AS count FROM sessions WHERE taskId=?').get(task.id),
@@ -1041,50 +1075,52 @@ describe('CRUD completeness and Task copy protection', () => {
       const address = daemon.address()
       if (!address || typeof address === 'string') throw new Error('missing daemon address')
       const endpoint = `http://127.0.0.1:${address.port}`
-      const computer = (await rpc('computer/create', { displayName: 'C' })).body
-        .computerId as string
+      const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
       db.sqlite.prepare('UPDATE computers SET daemonEndpoint=? WHERE id=?').run(endpoint, computer)
       await rpc('agent/create', {
-        id: 'a',
+        name: 'Fixture agent a',
+
         computerId: computer,
         runtimeType: 'claude',
       })
       await rpc('repo/create', {
-        id: 'r1',
+        name: 'Fixture repo r1',
+
         repoType: 'git',
         gitUrl: 'git@example/r1.git',
       })
       await rpc('repo/create', {
-        id: 'r2',
+        name: 'Fixture repo r2',
+
         repoType: 'git',
         gitUrl: 'git@example/r2.git',
       })
-      const task = (await rpc('task/create', { repoId: 'r1', title: 'T' })).body
+      const task = (await rpc('task/create', { repoId: 1, title: 'T' })).body
       db.sqlite
         .prepare(
-          "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s',?,?,?,'active',1,1)",
+          "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(2,?,?,?,'active',1,1)",
         )
-        .run(task.id, 'a', computer)
+        .run(task.id, 1, computer)
       db.sqlite
         .prepare(
-          "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,desiredReason,desiredEndedAt,createdAt,updatedAt) VALUES('ended',?,?,?,'ended','task_lifecycle',1,1,1)",
+          "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,desiredReason,desiredEndedAt,createdAt,updatedAt) VALUES(3,?,?,?,'ended','task_lifecycle',1,1,1)",
         )
-        .run(task.id, 'a', computer)
+        .run(task.id, 1, computer)
 
       const result = await rpc('task/changeRepo', {
         id: task.id,
-        repoId: 'r2',
+        repoId: 2,
         confirmReset: true,
       })
       expect(result.response.status).toBe(200)
       expect(result.body).toMatchObject({
         resetRequired: false,
-        task: { id: task.id, repoId: 'r2', agentIds: [] },
+        task: { id: task.id, repoId: 2, agentIds: [] },
       })
       expect(calls).toEqual([
         {
           path: '/api/daemon/session/stop',
-          body: { sessionId: 's', reason: 'task_lifecycle' },
+          body: { sessionId: 2, reason: 'task_lifecycle' },
         },
         { path: '/api/daemon/task/cleanup', body: { taskId: task.id } },
       ])
@@ -1116,49 +1152,49 @@ describe('CRUD completeness and Task copy protection', () => {
     try {
       const address = daemon.address()
       if (!address || typeof address === 'string') throw new Error('missing daemon address')
-      const computer = (await rpc('computer/create', { displayName: 'C' })).body
-        .computerId as string
+      const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
       db.sqlite
         .prepare('UPDATE computers SET daemonEndpoint=? WHERE id=?')
         .run(`http://127.0.0.1:${address.port}`, computer)
       await rpc('agent/create', {
-        id: 'a',
+        name: 'Fixture agent a',
+
         computerId: computer,
         runtimeType: 'claude',
       })
       await rpc('repo/create', {
-        id: 'r1',
+        name: 'Fixture repo r1',
+
         repoType: 'git',
         gitUrl: 'git@example/r1.git',
       })
       await rpc('repo/create', {
-        id: 'r2',
+        name: 'Fixture repo r2',
+
         repoType: 'git',
         gitUrl: 'git@example/r2.git',
       })
-      const task = (await rpc('task/create', { repoId: 'r1', title: 'T' })).body
+      const task = (await rpc('task/create', { repoId: 1, title: 'T' })).body
       db.sqlite
         .prepare(
-          "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s',?,?,?,'active',1,1)",
+          "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(2,?,?,?,'active',1,1)",
         )
-        .run(task.id, 'a', computer)
-      db.sqlite
-        .prepare(`UPDATE tasks SET agentIds='["a"]',executorAgentId='a' WHERE id=?`)
-        .run(task.id)
+        .run(task.id, 1, computer)
+      db.sqlite.prepare(`UPDATE tasks SET agentIds='[1]',executorAgentId=1 WHERE id=?`).run(task.id)
 
       const result = await rpc('task/changeRepo', {
         id: task.id,
-        repoId: 'r2',
+        repoId: 2,
         confirmReset: true,
       })
       expect(result.response.status).toBe(409)
       expect(result.body.code).toBe('ObjectInUse')
       expect((await rpc('task/get', { id: task.id })).body).toMatchObject({
-        repoId: 'r1',
+        repoId: 1,
         agentIds: [],
         executorAgentId: null,
       })
-      expect(db.sqlite.prepare('SELECT desiredState FROM sessions WHERE id=?').get('s')).toEqual({
+      expect(db.sqlite.prepare('SELECT desiredState FROM sessions WHERE id=?').get(2)).toEqual({
         desiredState: 'ended',
       })
     } finally {
@@ -1168,60 +1204,64 @@ describe('CRUD completeness and Task copy protection', () => {
 
   it('changes a clean Task Repo directly and treats the same Repo as a safe no-op', async () => {
     await rpc('repo/create', {
-      id: 'r1',
+      name: 'Fixture repo r1',
+
       repoType: 'git',
       gitUrl: 'git@example/r1.git',
     })
     await rpc('repo/create', {
-      id: 'r2',
+      name: 'Fixture repo r2',
+
       repoType: 'git',
       gitUrl: 'git@example/r2.git',
     })
-    const task = (await rpc('task/create', { repoId: 'r1', title: 'T' })).body
-    const changed = await rpc('task/changeRepo', { id: task.id, repoId: 'r2' })
+    const task = (await rpc('task/create', { repoId: 1, title: 'T' })).body
+    const changed = await rpc('task/changeRepo', { id: task.id, repoId: 2 })
     expect(changed.body).toMatchObject({
       resetRequired: false,
-      task: { id: task.id, repoId: 'r2' },
+      task: { id: task.id, repoId: 2 },
     })
     const same = await rpc('task/changeRepo', {
       id: task.id,
-      repoId: 'r2',
+      repoId: 2,
       confirmReset: true,
     })
     expect(same.body).toMatchObject({
       resetRequired: false,
-      task: { id: task.id, repoId: 'r2' },
+      task: { id: task.id, repoId: 2 },
     })
-    expect((await rpc('task/copy', { id: task.id, targetRepoId: 'r1' })).response.status).toBe(404)
+    expect((await rpc('task/copy', { id: task.id, targetRepoId: 1 })).response.status).toBe(404)
   })
 
   it('confirmed Repo change clears non-session execution state and preserves status and Workflow', async () => {
     await rpc('repo/create', {
-      id: 'r1',
+      name: 'Fixture repo r1',
+
       repoType: 'git',
       gitUrl: 'git@example/r1.git',
     })
     await rpc('repo/create', {
-      id: 'r2',
+      name: 'Fixture repo r2',
+
       repoType: 'git',
       gitUrl: 'git@example/r2.git',
     })
-    const task = (await rpc('task/create', { repoId: 'r1', title: 'T' })).body
+    const task = (await rpc('task/create', { repoId: 1, title: 'T' })).body
     db.sqlite
       .prepare(
-        `UPDATE tasks SET status='closed',closedAt=1,workflowStage='acceptance',agentIds='["a"]',pausedAgentIds='["b"]',executorAgentId='a',reviewerAgentId='b',privilegedMode=1,isRecurring=1,recurrenceRule='FREQ=DAILY',dtstart=1,lastTriggeredAt=2,recurringAgentIds='["a"]',nextRunAt=3,autoFollowUpEnabled=1,autoFollowUpLastActivityAt=4 WHERE id=?`,
+        `UPDATE tasks SET status='closed',closedAt=1,workflowStage='acceptance',agentIds='[]',pausedAgentIds='[]',executorAgentId=NULL,reviewerAgentId=NULL,privilegedMode=1,isRecurring=1,recurrenceRule='FREQ=DAILY',dtstart=1,lastTriggeredAt=2,recurringAgentIds='[]',nextRunAt=3,autoFollowUpEnabled=1,autoFollowUpLastActivityAt=4 WHERE id=?`,
       )
       .run(task.id)
     const result = await rpc('task/changeRepo', {
       id: task.id,
-      repoId: 'r2',
+      repoId: 2,
       confirmReset: true,
     })
     expect(result.body).toMatchObject({
       resetRequired: false,
       task: {
         id: task.id,
-        repoId: 'r2',
+        repoId: 2,
         status: 'closed',
         workflowStage: 'acceptance',
         agentIds: [],
@@ -1239,16 +1279,13 @@ describe('CRUD completeness and Task copy protection', () => {
 })
 
 it('validates recurring configuration and derives the durable next occurrence on create and update', async () => {
-  const repo = 'recurring-repo'
-  expect(
-    (
-      await rpc('repo/create', {
-        id: repo,
-        repoType: 'git',
-        gitUrl: 'https://github.com/acme/recurring.git',
-      })
-    ).response.status,
-  ).toBe(200)
+  const repoResult = await rpc('repo/create', {
+    name: 'Recurring repo',
+    repoType: 'git',
+    gitUrl: 'https://github.com/acme/recurring.git',
+  })
+  expect(repoResult.response.status).toBe(200)
+  const repo = repoResult.body.id as number
   expect(
     (
       await rpc('task/create', {

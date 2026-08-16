@@ -15,9 +15,9 @@ function io(overrides: Record<string, unknown> = {}) {
     getPrivilegeAuthorization: vi.fn(async () => ({
       taskStatus: 'open',
       privilegedMode: true,
-      agentId: 'code1',
-      activeAgentIds: ['code1', 'review1'],
-      executorAgentId: 'code1',
+      agentId: 432914,
+      activeAgentIds: [432914, 579047],
+      executorAgentId: 432914,
     })),
     resolveBin: vi.fn((tool: string) => `/usr/bin/${tool}`),
     ...overrides,
@@ -38,9 +38,9 @@ describe('runGuard — 危险命令实时检查特权', () => {
       getPrivilegeAuthorization: vi.fn(async () => ({
         taskStatus: 'open',
         privilegedMode: false,
-        agentId: 'code1',
-        activeAgentIds: ['code1'],
-        executorAgentId: 'code1',
+        agentId: 432914,
+        activeAgentIds: [432914],
+        executorAgentId: 432914,
       })),
     })
     const r = await runGuard('git', ['push'], deps)
@@ -68,16 +68,16 @@ describe('runGuard — 危险命令实时检查特权', () => {
       .mockResolvedValueOnce({
         taskStatus: 'open',
         privilegedMode: true,
-        agentId: 'old-executor',
-        activeAgentIds: ['old-executor', 'new-executor'],
-        executorAgentId: 'new-executor',
+        agentId: 867179,
+        activeAgentIds: [867179, 266156],
+        executorAgentId: 266156,
       })
       .mockResolvedValueOnce({
         taskStatus: 'open',
         privilegedMode: true,
-        agentId: 'new-executor',
-        activeAgentIds: ['old-executor', 'new-executor'],
-        executorAgentId: 'new-executor',
+        agentId: 266156,
+        activeAgentIds: [867179, 266156],
+        executorAgentId: 266156,
       })
     const deps = io({ getPrivilegeAuthorization })
 
@@ -118,9 +118,9 @@ describe('runGuard — 平台 merge 使用同一特权授权', () => {
       getPrivilegeAuthorization: vi.fn(async () => ({
         taskStatus: 'open',
         privilegedMode: true,
-        agentId: 'review1',
-        activeAgentIds: ['code1', 'review1'],
-        executorAgentId: 'code1',
+        agentId: 378036,
+        activeAgentIds: [432914, 579047],
+        executorAgentId: 432914,
       })),
     })
     const r = await runGuard('gh', ['pr', 'merge'], deps)

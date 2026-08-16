@@ -1,17 +1,23 @@
 import { lexer, walkTokens } from 'marked'
 
 export interface ExtractedMentions {
-  agentIds: string[]
+  agentIds: number[]
   taskIds: number[]
-  credentialIds: string[]
-  repoIds: string[]
+  credentialIds: number[]
+  repoIds: number[]
+}
+
+function parseMentionId(id: string): number | undefined {
+  if (!/^[1-9]\d*$/.test(id)) return undefined
+  const value = Number(id)
+  return Number.isSafeInteger(value) ? value : undefined
 }
 
 export function extractMentions(content: string): ExtractedMentions {
-  const agentIds = new Set<string>()
+  const agentIds = new Set<number>()
   const taskIds = new Set<number>()
-  const credentialIds = new Set<string>()
-  const repoIds = new Set<string>()
+  const credentialIds = new Set<number>()
+  const repoIds = new Set<number>()
   if (!content) return { agentIds: [], taskIds: [], credentialIds: [], repoIds: [] }
   walkTokens(lexer(content), (token) => {
     if (token.type !== 'link' || !token.href) return
@@ -24,13 +30,12 @@ export function extractMentions(content: string): ExtractedMentions {
     if (url.protocol !== 'mention:') return
     const id = decodeURIComponent(url.pathname.slice(1))
     if (!id) return
-    if (url.hostname === 'agent' && id !== 'boss') agentIds.add(id)
-    if (url.hostname === 'task' && /^[1-9]\d*$/.test(id)) {
-      const taskId = Number(id)
-      if (Number.isSafeInteger(taskId)) taskIds.add(taskId)
-    }
-    if (url.hostname === 'credential') credentialIds.add(id)
-    if (url.hostname === 'repo') repoIds.add(id)
+    const numericId = parseMentionId(id)
+    if (numericId === undefined) return
+    if (url.hostname === 'agent') agentIds.add(numericId)
+    if (url.hostname === 'task') taskIds.add(numericId)
+    if (url.hostname === 'credential') credentialIds.add(numericId)
+    if (url.hostname === 'repo') repoIds.add(numericId)
   })
   return {
     agentIds: [...agentIds],

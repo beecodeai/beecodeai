@@ -8,7 +8,7 @@ import type { IRuntimeSession } from '../../src/runtime/interface'
 
 function createMockScope(): RuntimeResourceScope & { killCalls: number; closeCalls: number } {
   return {
-    sessionId: 'test',
+    sessionId: 733997,
     killCalls: 0,
     closeCalls: 0,
     async attachPid(_pid: number) {},
@@ -37,7 +37,7 @@ function createMockScope(): RuntimeResourceScope & { killCalls: number; closeCal
 
 function createMockSession(): IRuntimeSession & { closeCalled: boolean } {
   return {
-    sessionId: 'test-session',
+    sessionId: 129746,
     closeCalled: false,
     async *messages() {
       yield {
@@ -66,7 +66,7 @@ describe('ScopedRuntimeSession', () => {
     const inner = createMockSession()
     const scope = createMockScope()
     const wrapped = new ScopedRuntimeSession(inner, scope)
-    expect(wrapped.sessionId).toBe('test-session')
+    expect(wrapped.sessionId).toBe(129746)
   })
 
   it('delegates context usage to the inner runtime session', async () => {

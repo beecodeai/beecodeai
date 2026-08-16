@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { SESSION_LAST_STATUS_VALUES, SessionRowSchema } from '@/lib/schemas/sessions.js'
 
 const VALID_ROW = {
-  id: 'sess-1',
+  id: 11,
   taskId: 101,
-  agentId: 'agent-1',
-  computerId: 'computer-1',
+  agentId: 21,
+  computerId: 31,
   desiredState: 'active',
   desiredReason: null,
   lastStatus: null,
@@ -63,27 +63,27 @@ describe('SessionStatusSchema — transient Runtime facts', () => {
     const { SessionStatusSchema } = await import('@/lib/schemas/sessions.js')
     expect(
       SessionStatusSchema.parse({
-        sessionId: 'session-1',
+        sessionId: 11,
         runtimePresent: true,
         lastStatus: 'idle',
         workdir: '/tmp/exact cwd',
       }),
     ).toEqual({
-      sessionId: 'session-1',
+      sessionId: 11,
       runtimePresent: true,
       lastStatus: 'idle',
       workdir: '/tmp/exact cwd',
     })
     expect(
       SessionStatusSchema.safeParse({
-        sessionId: 'session-1',
+        sessionId: 11,
         runtimePresent: true,
         lastStatus: 'idle',
       }).success,
     ).toBe(false)
     expect(
       SessionStatusSchema.safeParse({
-        sessionId: 'session-1',
+        sessionId: 11,
         runtimePresent: false,
         lastStatus: 'ended',
         workdir: '/tmp/stale',

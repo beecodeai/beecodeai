@@ -37,7 +37,7 @@ function createEmitter(): MockEmitter {
 /** 创建最小化的 mock KimiSession */
 function createMockSession(emitter: MockEmitter, overrides?: Record<string, unknown>) {
   return {
-    id: 'test-session-1',
+    id: 586338,
     onEvent: (fn: (e: unknown) => void) => emitter.onEvent(fn),
     setApprovalHandler: vi.fn(),
     prompt: vi.fn().mockResolvedValue(undefined),
@@ -57,13 +57,13 @@ describe('KimiCodeRuntimeSession', () => {
   it('creates successfully', () => {
     const emitter = createEmitter()
     const init: KimiSessionInit = {
-      sessionId: 'test-session-1',
+      sessionId: 586338,
       harness: { close: vi.fn() },
       session: createMockSession(emitter),
     }
 
     const session = new KimiCodeRuntimeSession(init)
-    expect(session.sessionId).toBe('test-session-1')
+    expect(session.sessionId).toBe(586338)
   })
 
   // ── prompt() 语义 ─────────────────────────────────────────────────
@@ -78,7 +78,7 @@ describe('KimiCodeRuntimeSession', () => {
       }),
     })
     const session = new KimiCodeRuntimeSession({
-      sessionId: 's1',
+      sessionId: 335153,
       harness: { close: vi.fn() },
       session: ks,
       systemPrompt: '测试系统提示词',
@@ -98,7 +98,7 @@ describe('KimiCodeRuntimeSession', () => {
       }),
     })
     const session = new KimiCodeRuntimeSession({
-      sessionId: 's1',
+      sessionId: 335153,
       harness: { close: vi.fn() },
       session: ks,
       systemPrompt: '测试系统提示词',
@@ -126,7 +126,7 @@ describe('KimiCodeRuntimeSession', () => {
       }),
     })
     const session = new KimiCodeRuntimeSession({
-      sessionId: 's1',
+      sessionId: 335153,
       harness: { close: vi.fn() },
       session: ks,
       // 不传 systemPrompt
@@ -141,7 +141,7 @@ describe('KimiCodeRuntimeSession', () => {
     const emitter = createEmitter()
     const ks = createMockSession(emitter)
     const session = new KimiCodeRuntimeSession({
-      sessionId: 's1',
+      sessionId: 335153,
       harness: { close: vi.fn() },
       session: ks,
     })
@@ -156,7 +156,7 @@ describe('KimiCodeRuntimeSession', () => {
     const emitter = createEmitter()
     const ks = createMockSession(emitter)
     const session = new KimiCodeRuntimeSession({
-      sessionId: 's1',
+      sessionId: 335153,
       harness: { close: vi.fn() },
       session: ks,
     })
@@ -177,7 +177,7 @@ describe('KimiCodeRuntimeSession', () => {
       steer: vi.fn().mockRejectedValue(new Error('steer failed')),
     })
     const session = new KimiCodeRuntimeSession({
-      sessionId: 's1',
+      sessionId: 335153,
       harness: { close: vi.fn() },
       session: ks,
     })
@@ -196,7 +196,7 @@ describe('KimiCodeRuntimeSession', () => {
     const emitter = createEmitter()
     const ks = createMockSession(emitter)
     const session = new KimiCodeRuntimeSession({
-      sessionId: 's1',
+      sessionId: 335153,
       harness: { close: vi.fn() },
       session: ks,
     })
@@ -225,7 +225,7 @@ describe('KimiCodeRuntimeSession', () => {
       }),
     })
     const session = new KimiCodeRuntimeSession({
-      sessionId: 's1',
+      sessionId: 335153,
       harness: { close: vi.fn() },
       session: ks,
     })
@@ -280,7 +280,7 @@ describe('KimiCodeRuntimeSession', () => {
       }),
     })
     const session = new KimiCodeRuntimeSession({
-      sessionId: 's1',
+      sessionId: 335153,
       harness: { close: vi.fn() },
       session: ks,
     })
@@ -336,7 +336,7 @@ describe('KimiCodeRuntimeSession', () => {
       }),
     })
     const session = new KimiCodeRuntimeSession({
-      sessionId: 's1',
+      sessionId: 335153,
       harness: { close: vi.fn() },
       session: ks,
     })
@@ -403,7 +403,7 @@ describe('KimiCodeRuntimeSession', () => {
       }),
     })
     const session = new KimiCodeRuntimeSession({
-      sessionId: 's1',
+      sessionId: 335153,
       harness: { close: vi.fn() },
       session: ks,
     })
@@ -444,7 +444,7 @@ describe('KimiCodeRuntimeSession', () => {
       }),
     })
     const session = new KimiCodeRuntimeSession({
-      sessionId: 's1',
+      sessionId: 335153,
       harness: { close: vi.fn() },
       session: ks,
     })
@@ -488,7 +488,7 @@ describe('KimiCodeRuntimeSession', () => {
       }),
     })
     const session = new KimiCodeRuntimeSession({
-      sessionId: 's1',
+      sessionId: 335153,
       harness: { close: vi.fn() },
       session: ks,
     })
@@ -534,7 +534,7 @@ describe('KimiCodeRuntimeSession', () => {
       }),
     })
     const session = new KimiCodeRuntimeSession({
-      sessionId: 's1',
+      sessionId: 335153,
       harness: { close: vi.fn() },
       session: ks,
     })
@@ -581,7 +581,7 @@ describe('KimiCodeRuntimeSession', () => {
       }),
     })
     const session = new KimiCodeRuntimeSession({
-      sessionId: 's1',
+      sessionId: 335153,
       harness: { close: vi.fn() },
       session: ks,
     })
@@ -606,7 +606,7 @@ describe('KimiCodeRuntimeSession', () => {
     const cancel = vi.fn().mockResolvedValue(undefined)
     const emitter = createEmitter()
     const session = new KimiCodeRuntimeSession({
-      sessionId: 's1',
+      sessionId: 335153,
       harness: { close: vi.fn() },
       session: createMockSession(emitter, { cancel }),
     })
@@ -624,7 +624,7 @@ describe('KimiCodeRuntimeSession', () => {
     const harnessClose = vi.fn().mockResolvedValue(undefined)
     const emitter = createEmitter()
     const session = new KimiCodeRuntimeSession({
-      sessionId: 's1',
+      sessionId: 335153,
       harness: { close: harnessClose },
       session: createMockSession(emitter, { close: sessionClose }),
     })
@@ -640,7 +640,7 @@ describe('KimiCodeRuntimeSession', () => {
     const harnessClose = vi.fn().mockResolvedValue(undefined)
     const emitter = createEmitter()
     const session = new KimiCodeRuntimeSession({
-      sessionId: 's1',
+      sessionId: 335153,
       harness: { close: harnessClose },
       session: createMockSession(emitter, { close: sessionClose }),
     })
@@ -668,7 +668,7 @@ describe('KimiCodeRuntimeSession', () => {
       }),
     })
     const session = new KimiCodeRuntimeSession({
-      sessionId: 's1',
+      sessionId: 335153,
       harness: { close: harnessClose },
       session: ks,
     })
@@ -709,7 +709,7 @@ describe('KimiCodeRuntimeSession', () => {
       })
       const emitter = createEmitter()
       const session = new KimiCodeRuntimeSession({
-        sessionId: 's1',
+        sessionId: 335153,
         harness: { close: vi.fn() },
         session: createMockSession(emitter, { getStatus }),
       })
@@ -734,7 +734,7 @@ describe('KimiCodeRuntimeSession', () => {
       const getStatus = vi.fn().mockResolvedValue(null)
       const emitter = createEmitter()
       const session = new KimiCodeRuntimeSession({
-        sessionId: 's1',
+        sessionId: 335153,
         harness: { close: vi.fn() },
         session: createMockSession(emitter, { getStatus }),
       })
@@ -752,7 +752,7 @@ describe('KimiCodeRuntimeSession', () => {
       const getStatus = vi.fn().mockRejectedValue(new Error('connection lost'))
       const emitter = createEmitter()
       const session = new KimiCodeRuntimeSession({
-        sessionId: 's1',
+        sessionId: 335153,
         harness: { close: vi.fn() },
         session: createMockSession(emitter, { getStatus }),
       })

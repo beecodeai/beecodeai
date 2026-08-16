@@ -34,7 +34,7 @@ function makeSession(
     signal: new AbortController().signal,
   }
   const session = new GooseRuntimeSession({
-    sessionId: 'daemon-session',
+    sessionId: 585616,
     extSessionId: 'goose-session',
     conn: conn as never,
     proc: proc as never,

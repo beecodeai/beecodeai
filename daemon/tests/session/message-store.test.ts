@@ -17,7 +17,7 @@ function tempDir(): string {
   return mkdtempSync(join(tmpdir(), 'message-store-test-'))
 }
 
-function openStore(sessionId: string, dbPath: string) {
+function openStore(sessionId: number, dbPath: string) {
   const writer = new SessionMessageWriter(sessionId, dbPath)
   const reader = new SessionMessageReader(sessionId, dbPath)
   return {
@@ -40,7 +40,7 @@ describe('SessionMessageWriter and SessionMessageReader', () => {
   beforeEach(() => {
     const dir = tempDir()
     dbPath = join(dir, 'test-store.sqlite')
-    store = openStore('test-session', dbPath)
+    store = openStore(129746, dbPath)
   })
 
   afterEach(() => {
@@ -176,7 +176,7 @@ describe('SessionMessageWriter and SessionMessageReader', () => {
 
     expect(result.normalizedMessages).toEqual([
       {
-        sessionId: 'test-session',
+        sessionId: 129746,
         runtimeType: 'claude',
         seq: 2,
         kind: 'normalized',
@@ -543,7 +543,7 @@ describe('SessionMessageWriter and SessionMessageReader', () => {
       ],
     )
     store.close()
-    const reopened = openStore('test-session', dbPath)
+    const reopened = openStore(129746, dbPath)
     try {
       expect(reopened.maxSeq()).toBe(2)
       expect(reopened.listNormalizedAfter(0)).toHaveLength(1)

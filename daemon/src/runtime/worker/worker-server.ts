@@ -14,7 +14,7 @@ import {
 } from './worker-protocol'
 
 export interface WorkerServerOptions {
-  sessionId: string
+  sessionId: number
   daemonBaseUrl: string
   loadSession(
     config: WorkerStartConfig,

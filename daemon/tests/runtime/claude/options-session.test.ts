@@ -59,7 +59,7 @@ describe('buildAgentSdkOptions sessionId/resume selection', () => {
           '/tmp/workdir',
           false,
           undefined,
-          { sessionId: 'caller-attempt' },
+          { sessionId: 488225 },
           'daemon-uuid',
         ),
       ).rejects.toThrow(/sessionId.*不允许传入|not allowed/i)

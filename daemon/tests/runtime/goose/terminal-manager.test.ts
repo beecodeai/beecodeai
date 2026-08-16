@@ -91,7 +91,7 @@ describe('TerminalManager', () => {
   describe('createTerminal', () => {
     it('返回 terminalId', async () => {
       const m = new TerminalManager()
-      const r = await m.createTerminal({ sessionId: 's1', command: 'echo', args: ['hello'] })
+      const r = await m.createTerminal({ sessionId: 335153, command: 'echo', args: ['hello'] })
       expect(r.terminalId).toBeTypeOf('string')
       expect(r.terminalId.length).toBeGreaterThan(0)
     })
@@ -99,7 +99,7 @@ describe('TerminalManager', () => {
     it('gate runner 保留结构化 argv，不被 shell 解析', async () => {
       const m = new TerminalManager()
       await m.createTerminal({
-        sessionId: 's1',
+        sessionId: 335153,
         command: '/bin/echo',
         args: ['comment', 'create', '--task-id', 'X', '--content', 'hello world'],
       })
@@ -126,7 +126,7 @@ describe('TerminalManager', () => {
       const m = new TerminalManager()
       // 模拟 Goose 行为：完整 shell 命令塞在 command，args 为空
       await m.createTerminal({
-        sessionId: 's1',
+        sessionId: 335153,
         command: 'beecodeai comment create --task-id X --content "hello world"',
       })
       expect(spawnCalls.length).toBe(1)
@@ -146,14 +146,14 @@ describe('TerminalManager', () => {
 
     it('指定 cwd', async () => {
       const m = new TerminalManager()
-      await m.createTerminal({ sessionId: 's1', command: 'ls', cwd: '/tmp' })
+      await m.createTerminal({ sessionId: 335153, command: 'ls', cwd: '/tmp' })
       expect(spawnCalls[0].options.cwd).toBe('/tmp')
     })
 
     it('合并 env，保留 process.env', async () => {
       const m = new TerminalManager()
       await m.createTerminal({
-        sessionId: 's1',
+        sessionId: 335153,
         command: 'echo',
         env: [
           { name: 'MY_VAR', value: 'hello' },
@@ -171,12 +171,12 @@ describe('TerminalManager', () => {
     it('进程未退出时返回 output，无 exitStatus', async () => {
       const m = new TerminalManager()
       const { terminalId } = await m.createTerminal({
-        sessionId: 's1',
+        sessionId: 335153,
         command: 'echo',
         args: ['hello'],
       })
       lastChild().stdout!.emit('data', Buffer.from('hello world\n'))
-      const r = await m.terminalOutput({ terminalId, sessionId: 's1' })
+      const r = await m.terminalOutput({ terminalId, sessionId: 335153 })
       expect(r.output).toContain('hello world')
       expect(r.truncated).toBe(false)
       expect(r.exitStatus).toBeUndefined()
@@ -185,19 +185,19 @@ describe('TerminalManager', () => {
     it('进程退出后 output 包含 exitStatus', async () => {
       const m = new TerminalManager()
       const { terminalId } = await m.createTerminal({
-        sessionId: 's1',
+        sessionId: 335153,
         command: 'echo',
       })
       exitLast(0, null)
       await new Promise((r) => setTimeout(r, 5))
-      const result = await m.terminalOutput({ terminalId, sessionId: 's1' })
+      const result = await m.terminalOutput({ terminalId, sessionId: 335153 })
       expect(result.exitStatus).toEqual({ exitCode: 0, signal: null })
     })
 
     it('未知 terminalId 抛错', async () => {
       const m = new TerminalManager()
       await expect(
-        m.terminalOutput({ terminalId: 'nonexistent', sessionId: 's1' }),
+        m.terminalOutput({ terminalId: 'nonexistent', sessionId: 335153 }),
       ).rejects.toThrow('Terminal not found')
     })
   })
@@ -206,11 +206,11 @@ describe('TerminalManager', () => {
     it('等待进程退出并返回 exitCode', async () => {
       const m = new TerminalManager()
       const { terminalId } = await m.createTerminal({
-        sessionId: 's1',
+        sessionId: 335153,
         command: 'echo',
       })
       exitLast(0, null)
-      const r = await m.waitForTerminalExit({ terminalId, sessionId: 's1' })
+      const r = await m.waitForTerminalExit({ terminalId, sessionId: 335153 })
       expect(r.exitCode).toBe(0)
       expect(r.signal).toBeNull()
     })
@@ -218,13 +218,13 @@ describe('TerminalManager', () => {
     it('运行时 error 后 exitPromise 仍 resolve，不挂起', async () => {
       const m = new TerminalManager()
       const { terminalId } = await m.createTerminal({
-        sessionId: 's1',
+        sessionId: 335153,
         command: 'echo',
       })
       setTimeout(() => {
         lastChild().emit('error', Object.assign(new Error('EPIPE'), { code: 'EPIPE' }))
       }, 0)
-      const r = await m.waitForTerminalExit({ terminalId, sessionId: 's1' })
+      const r = await m.waitForTerminalExit({ terminalId, sessionId: 335153 })
       expect(r.exitCode).toBeNull()
     })
   })
@@ -233,11 +233,11 @@ describe('TerminalManager', () => {
     it('发送 SIGTERM 到进程（直接 spawn）', async () => {
       const m = new TerminalManager()
       const { terminalId } = await m.createTerminal({
-        sessionId: 's1',
+        sessionId: 335153,
         command: 'sleep',
         args: ['10'],
       })
-      await m.killTerminal({ terminalId, sessionId: 's1' })
+      await m.killTerminal({ terminalId, sessionId: 335153 })
       expect(lastChild().kill).toHaveBeenCalledWith('SIGTERM')
     })
   })
@@ -246,15 +246,15 @@ describe('TerminalManager', () => {
     it('释放后 terminalId 失效', async () => {
       const m = new TerminalManager()
       const { terminalId } = await m.createTerminal({
-        sessionId: 's1',
+        sessionId: 335153,
         command: 'echo',
       })
       lastChild().kill.mockImplementation(() => {
         exitLast(null, 'SIGTERM')
         return true
       })
-      await m.releaseTerminal({ terminalId, sessionId: 's1' })
-      await expect(m.terminalOutput({ terminalId, sessionId: 's1' })).rejects.toThrow(
+      await m.releaseTerminal({ terminalId, sessionId: 335153 })
+      await expect(m.terminalOutput({ terminalId, sessionId: 335153 })).rejects.toThrow(
         'Terminal not found',
       )
     })
@@ -262,15 +262,15 @@ describe('TerminalManager', () => {
     it('已释放的 terminal 不报错', async () => {
       const m = new TerminalManager()
       const { terminalId } = await m.createTerminal({
-        sessionId: 's1',
+        sessionId: 335153,
         command: 'echo',
       })
       lastChild().kill.mockImplementation(() => {
         exitLast(null, 'SIGTERM')
         return true
       })
-      await m.releaseTerminal({ terminalId, sessionId: 's1' })
-      await expect(m.releaseTerminal({ terminalId, sessionId: 's1' })).resolves.toEqual({})
+      await m.releaseTerminal({ terminalId, sessionId: 335153 })
+      await expect(m.releaseTerminal({ terminalId, sessionId: 335153 })).resolves.toEqual({})
     })
   })
 
@@ -278,12 +278,12 @@ describe('TerminalManager', () => {
     it('清理所有 terminal', async () => {
       const m = new TerminalManager()
       const { terminalId: id1 } = await m.createTerminal({
-        sessionId: 's1',
+        sessionId: 335153,
         command: 'a',
       })
       const firstChild = lastChild()
       const { terminalId: id2 } = await m.createTerminal({
-        sessionId: 's1',
+        sessionId: 335153,
         command: 'b',
       })
       const secondChild = lastChild()
@@ -296,10 +296,10 @@ describe('TerminalManager', () => {
         return true
       })
       await m.shutdown()
-      await expect(m.terminalOutput({ terminalId: id1, sessionId: 's1' })).rejects.toThrow(
+      await expect(m.terminalOutput({ terminalId: id1, sessionId: 335153 })).rejects.toThrow(
         'Terminal not found',
       )
-      await expect(m.terminalOutput({ terminalId: id2, sessionId: 's1' })).rejects.toThrow(
+      await expect(m.terminalOutput({ terminalId: id2, sessionId: 335153 })).rejects.toThrow(
         'Terminal not found',
       )
     })
@@ -309,12 +309,12 @@ describe('TerminalManager', () => {
     it('超过 outputByteLimit 时截断并标记 truncated', async () => {
       const m = new TerminalManager()
       const { terminalId } = await m.createTerminal({
-        sessionId: 's1',
+        sessionId: 335153,
         command: 'cat',
         outputByteLimit: 10,
       })
       lastChild().stdout!.emit('data', Buffer.from('hello world!'))
-      const r = await m.terminalOutput({ terminalId, sessionId: 's1' })
+      const r = await m.terminalOutput({ terminalId, sessionId: 335153 })
       expect(r.truncated).toBe(true)
       expect(Buffer.byteLength(r.output, 'utf8')).toBeLessThanOrEqual(14)
     })

@@ -49,7 +49,7 @@ export function assertSafeDaemonStatus(status, env = process.env) {
 export function buildTriggerCommentParams({ taskId, agentId, content }) {
   return {
     taskId: taskId,
-    authorId: 'boss',
+    authorId: 613681,
     authorType: 'human',
     content: `[@${agentId}](mention://agent/${agentId}) ${content}`,
   }

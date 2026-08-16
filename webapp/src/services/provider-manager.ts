@@ -25,7 +25,7 @@ export function cleanModelName(raw: string | undefined): string | undefined {
  * 展示时剥离 [1m] 后缀。
  */
 export function getProviderModel(
-  providerId: string,
+  providerId: number,
   providers: ProviderConfig[],
 ): string | undefined {
   const provider = providers.find((p) => p.id === providerId)

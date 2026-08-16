@@ -11,7 +11,7 @@ export interface LoadTiming {
 }
 
 interface Options {
-  sessionId: string | undefined
+  sessionId: number | undefined
   session: SessionConfig | undefined
   taskId: number | undefined
 }
@@ -24,7 +24,7 @@ export function useSessionSubscription({ sessionId, session }: Options): {
   relayState: SessionRelayState | null
   retryLoad: () => void
 } {
-  const [states, setStates] = useState<Record<string, SessionRelayState>>({})
+  const [states, setStates] = useState<Record<number, SessionRelayState>>({})
   const [retryToken, setRetryToken] = useState(0)
   const relayState = sessionId ? (states[sessionId] ?? null) : null
   const canSubscribe = Boolean(sessionId && session)

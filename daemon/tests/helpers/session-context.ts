@@ -7,8 +7,8 @@ import {
 const DEFAULT_CONTEXT: SessionContext = {
   serverUrl: 'https://server.example.test',
   daemonUrl: 'http://127.0.0.1:9689',
-  sessionId: 'test-session',
-  agentId: 'example',
+  sessionId: 129746,
+  agentId: 534104,
   taskId: 1028,
 }
 

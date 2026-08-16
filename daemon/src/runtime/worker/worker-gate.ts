@@ -1,7 +1,7 @@
 import { accessSync, constants } from 'node:fs'
 
 export interface WorkerGateArguments {
-  sessionId: string
+  sessionId: number
   daemonBaseUrl: string
   command: string[]
 }
@@ -13,6 +13,12 @@ interface RunWorkerGateOptions extends WorkerGateArguments {
   execve(file: string, args: string[], env: NodeJS.ProcessEnv): never
 }
 
+function parsePositiveId(value: string): number {
+  const id = Number(value)
+  if (!Number.isSafeInteger(id) || id <= 0) throw new Error('session ID must be a positive integer')
+  return id
+}
+
 export function parseWorkerGateArgs(argv: string[]): WorkerGateArguments {
   const separator = argv.indexOf('--')
   if (separator < 0 || separator === argv.length - 1) {
@@ -20,7 +26,7 @@ export function parseWorkerGateArgs(argv: string[]): WorkerGateArguments {
   }
   const options = argv.slice(0, separator)
   return {
-    sessionId: requiredOption(options, '--session-id'),
+    sessionId: parsePositiveId(requiredOption(options, '--session-id')),
     daemonBaseUrl: requiredOption(options, '--daemon-url'),
     command: argv.slice(separator + 1),
   }

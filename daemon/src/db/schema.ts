@@ -5,7 +5,7 @@ import { check, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 export const sessionCheckpoints = sqliteTable(
   'sessionCheckpoints',
   {
-    sessionId: text('sessionId').primaryKey(),
+    sessionId: integer('sessionId').primaryKey(),
     runtimeSessionId: text('runtimeSessionId'),
     lastConsumedEventId: integer('lastConsumedEventId').notNull().default(0),
   },

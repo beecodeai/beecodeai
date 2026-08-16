@@ -18,7 +18,7 @@ describe('pr CLI', () => {
   beforeEach(() => {
     serverApiCall.mockReset()
     output.mockReset()
-    setTestSessionContext({ agentId: 'example', taskId: 1009 })
+    setTestSessionContext({ agentId: 534104, taskId: 1009 })
     process.exitCode = undefined
   })
 

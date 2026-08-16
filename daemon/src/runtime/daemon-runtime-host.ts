@@ -202,7 +202,7 @@ export class DaemonRuntimeHost {
     return cpus().length * (daemonPct / 100) * (sessionPct / 100)
   }
 
-  private getRuntimeType(_sessionId: string): string {
+  private getRuntimeType(_sessionId: number): string {
     return 'unknown'
   }
 }

@@ -14,13 +14,13 @@ export const interruptResponse = strict({ interrupted: z.literal(true) })
 
 export const sessionStatusItemResponse = z.discriminatedUnion('runtimePresent', [
   strict({
-    sessionId: z.string(),
+    sessionId: z.number().int().positive(),
     runtimePresent: z.literal(true),
     lastStatus: z.enum(['idle', 'turn_running']),
     workdir: z.string().min(1),
   }),
   strict({
-    sessionId: z.string(),
+    sessionId: z.number().int().positive(),
     runtimePresent: z.literal(false),
     lastStatus: z.enum(['not_running', 'preparing', 'ended', 'failed']),
     endedAt: z.number().optional(),
@@ -120,8 +120,8 @@ export const usageResponse = strict({
       ...tokenUsage,
       taskId: z.number().int().positive(),
       taskTitle: z.string(),
-      agentId: z.string(),
-      agentDisplayName: z.string(),
+      agentId: z.number().int().positive(),
+      agentName: z.string(),
       runtimeType: z.string(),
       sessionCount: z.number().int().nonnegative(),
     }),
@@ -241,12 +241,12 @@ export const resourceResponse = strict({
   activeSessionCount: z.number(),
   sessions: z.array(
     strict({
-      sessionId: z.string(),
+      sessionId: z.number().int().positive(),
       taskId: z.number().int().positive(),
-      agentId: z.string(),
+      agentId: z.number().int().positive(),
       runtimeType: z.string(),
       taskTitle: z.string().nullable(),
-      agentDisplayName: z.string().nullable(),
+      agentName: z.string().nullable(),
       isolation,
       cpu: strict({ cores: z.number(), quotaCores: z.number(), throttleRatio: z.number() }),
       memory,
@@ -285,7 +285,7 @@ export const agentSelfTestResponse = strict({
   agentComment: z.string().min(1),
   durationMs: z.number().positive(),
   taskId: z.number().int().positive(),
-  sessionId: z.string().min(1),
+  sessionId: z.number().int().positive(),
   commentObserved: z.literal(true),
   turnCompleted: z.literal(true),
   terminalClosed: z.literal(true),

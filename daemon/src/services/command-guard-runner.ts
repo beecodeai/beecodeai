@@ -29,9 +29,9 @@ export interface GuardIO {
 export interface PrivilegeAuthorizationContext {
   taskStatus: string
   privilegedMode: boolean
-  agentId: string | null
-  activeAgentIds: string[]
-  executorAgentId: string | null
+  agentId: number | null
+  activeAgentIds: number[]
+  executorAgentId: number | null
 }
 
 /** guard 结果：退出码 + 输出 */

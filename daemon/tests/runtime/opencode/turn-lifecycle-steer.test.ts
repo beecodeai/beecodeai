@@ -242,7 +242,7 @@ describe('Turn 生命周期 + Steer 路由', () => {
 
 function makeMockSession(outputs: RuntimeOutput[]): IRuntimeSession {
   return {
-    sessionId: 'mock-sid',
+    sessionId: 785379,
     async *messages() {
       for (const o of outputs) yield o
     },
@@ -262,7 +262,7 @@ describe('LongLivedSession result 消息契约', () => {
 
     const mock = makeMockSession([{ raw: {}, normalized: [sdkMsg] }])
     const lls = new LongLivedSession({
-      sessionId: 'test',
+      sessionId: 733997,
       runtimeSession: mock,
       events: { onTurnEnd: (info) => onTurnEnd(info) },
     })
@@ -299,7 +299,7 @@ describe('LongLivedSession result 消息契约', () => {
 
     const mock = makeMockSession([brokenOutput])
     const lls = new LongLivedSession({
-      sessionId: 'test',
+      sessionId: 733997,
       runtimeSession: mock,
       events: { onTurnEnd: (info) => onTurnEnd(info) },
     })

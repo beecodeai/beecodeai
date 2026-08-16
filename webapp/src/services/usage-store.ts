@@ -5,18 +5,18 @@ import { getClient } from '@/services/agent-client'
 type UsageDays = 7 | 14 | 30
 
 interface UsageState {
-  computerId: string
+  computerId: number
   report: UsageReport | null
   days: UsageDays
   loading: boolean
   error: string | null
-  selectComputer: (computerId: string) => void
+  selectComputer: (computerId: number) => void
   refresh: (days?: UsageDays) => Promise<void>
   reset: () => void
 }
 
 const initialState = {
-  computerId: '',
+  computerId: 0,
   report: null,
   days: 7 as UsageDays,
   loading: false,

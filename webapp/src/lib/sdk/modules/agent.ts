@@ -19,7 +19,7 @@ export interface SelfTestResult {
   /** taskId 在 comment 创建异常时可能缺失（前端按 Server 响应容错） */
   taskId?: number
   /** sessionId 在找不到活跃 session 时可能为 undefined */
-  sessionId?: string
+  sessionId?: number
   commentObserved?: boolean
   turnCompleted?: boolean
   terminalClosed?: boolean
@@ -50,20 +50,24 @@ export class AgentModule {
     return this.#http.post('agent/create', { ...params })
   }
 
-  copy(params: { sourceAgentId: string; id: string; computerId: string }): Promise<AgentResponse> {
+  copy(params: {
+    sourceAgentId: number
+    name: string
+    computerId: number
+  }): Promise<AgentResponse> {
     return this.#http.post('agent/copy', { ...params })
   }
 
-  update(params: { id: string } & UpdateAgentParams): Promise<AgentResponse> {
+  update(params: { id: number } & UpdateAgentParams): Promise<AgentResponse> {
     return this.#http.post('agent/update', { ...params })
   }
 
-  delete(params: { id: string }): Promise<{ deleted: true }> {
+  delete(params: { id: number }): Promise<{ deleted: true }> {
     return this.#http.post('agent/delete', { ...params })
   }
 
   /** 发送一条测试消息给 Agent，验证其能否正常工作 */
-  selfTest(params: { id: string }): Promise<SelfTestResult> {
+  selfTest(params: { id: number }): Promise<SelfTestResult> {
     return this.#http.post('agent/selfTest', { agentId: params.id }, 60_000)
   }
 }

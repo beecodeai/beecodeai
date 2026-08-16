@@ -18,9 +18,9 @@ afterEach(() => {
 function config(workdir: string): WorkerStartConfig {
   return {
     runtimeType: 'pi',
-    sessionId: 's1',
+    sessionId: 335153,
     taskId: 1013,
-    agentId: 'a1',
+    agentId: 603396,
     wrappersDir: '/task/session/wrappers',
     workdir,
     messageStorePath: join(workdir, 'messages.sqlite'),
@@ -29,7 +29,7 @@ function config(workdir: string): WorkerStartConfig {
 
 function session(): IRuntimeSession {
   return {
-    sessionId: 's1',
+    sessionId: 335153,
     runtimeSessionId: 'pi-native-1',
     prompt: vi.fn(),
     interrupt: vi.fn(),
@@ -58,7 +58,7 @@ describe('managed Runtime Worker startup handshake', () => {
     }) as unknown as typeof fetch
     const loadSession = vi.fn().mockResolvedValue({ runtime: session(), warnings: [] })
     const worker = createWorkerServer({
-      sessionId: 's1',
+      sessionId: 335153,
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
       loadSession,
@@ -70,13 +70,13 @@ describe('managed Runtime Worker startup handshake', () => {
     })
     expect(callbacks[0]).toEqual({
       path: '/api/daemon/runtimeWorker/bootstrap',
-      body: expect.objectContaining({ sessionId: 's1', pid: process.pid }),
+      body: expect.objectContaining({ sessionId: 335153, pid: process.pid }),
     })
     expect(callbacks.at(-1)).toEqual({
       path: '/api/daemon/runtimeWorker/startupResult',
       body: {
         status: 'started',
-        sessionId: 's1',
+        sessionId: 335153,
         runtimeSessionId: 'pi-native-1',
         warnings: [],
       },
@@ -105,7 +105,7 @@ describe('managed Runtime Worker startup handshake', () => {
         new RuntimeWorkerResumeInvalidError('not_found', 'missing runtime session'),
       )
     const worker = createWorkerServer({
-      sessionId: 's1',
+      sessionId: 335153,
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
       loadSession,
@@ -117,7 +117,7 @@ describe('managed Runtime Worker startup handshake', () => {
       path: '/api/daemon/runtimeWorker/startupResult',
       body: {
         status: 'resume-invalid',
-        sessionId: 's1',
+        sessionId: 335153,
         reason: 'not_found',
         message: 'missing runtime session',
       },
@@ -132,7 +132,7 @@ describe('managed Runtime Worker startup handshake', () => {
     ) as unknown as typeof fetch
     const loadSession = vi.fn().mockResolvedValue({ runtime: session(), warnings: [] })
     const worker = createWorkerServer({
-      sessionId: 's1',
+      sessionId: 335153,
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
       loadSession,
@@ -158,7 +158,7 @@ describe('managed Runtime Worker startup handshake', () => {
     }) as unknown as typeof fetch
     const loadSession = vi.fn().mockRejectedValue(new Error('boom'))
     const worker = createWorkerServer({
-      sessionId: 's1',
+      sessionId: 335153,
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
       loadSession,
@@ -167,7 +167,7 @@ describe('managed Runtime Worker startup handshake', () => {
     await expect(worker.start()).rejects.toThrow('boom')
     expect(callbacks.at(-1)).toEqual({
       path: '/api/daemon/runtimeWorker/startupResult',
-      body: { status: 'failed', sessionId: 's1', message: 'boom' },
+      body: { status: 'failed', sessionId: 335153, message: 'boom' },
     })
     await worker.closed
   })
@@ -188,7 +188,7 @@ describe('managed Runtime Worker startup handshake', () => {
       return new Response('null', { status: 200 })
     }) as unknown as typeof fetch
     const worker = createWorkerServer({
-      sessionId: 's1',
+      sessionId: 335153,
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
       loadSession: vi.fn().mockResolvedValue({ runtime, warnings: [] }),

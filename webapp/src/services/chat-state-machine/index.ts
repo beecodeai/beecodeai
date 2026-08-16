@@ -81,7 +81,7 @@ export function applyEvent(
 }
 
 export function buildStateFromEvents(messages: SDKMessage[]): SessionData {
-  const session = createInitialSessionData('')
+  const session = createInitialSessionData(null)
   const ctx = createInitialSMContext()
   for (const msg of messages) applyEvent(msg, session, ctx)
   return session

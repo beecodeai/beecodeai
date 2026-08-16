@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { ChatMessageList } from '@/components/chat/chat-message-list'
-import { SessionInfoSheet } from '@/components/chat/session-info-sheet'
+import { type ResourceFact, SessionInfoSheet } from '@/components/chat/session-info-sheet'
 import { PageLayout } from '@/components/page-layout'
 import { SessionDetailHeader } from '@/components/tasks/session-detail-header'
 import { Button } from '@/components/ui'
@@ -37,11 +37,15 @@ import { useSessionSubscription } from './use-session-subscription'
 // SessionDetail Page
 // ---------------------------------------------------------------------------
 
-import { parseTaskIdParam } from '@/utils/task-id'
+import { parsePositiveIdParam, parseTaskIdParam } from '@/utils/task-id'
 export function SessionDetail() {
   const navigate = useNavigate()
-  const { id: taskIdParam, sessionId } = useParams<{ id: string; sessionId: string }>()
+  const { id: taskIdParam, sessionId: sessionIdParam } = useParams<{
+    id: string
+    sessionId: string
+  }>()
   const taskId = parseTaskIdParam(taskIdParam)
+  const sessionId = parsePositiveIdParam(sessionIdParam)
 
   // 展开/折叠状态
   const [expandedBlocks, setExpandedBlocks] = useState<Set<string>>(new Set())
@@ -72,7 +76,10 @@ export function SessionDetail() {
   const computerHealthEntry = useComputerStore((state) =>
     session?.computerId ? state.healthByComputerId[session.computerId] : undefined,
   )
-  const blocks = useMemo(() => blocksMap[sessionId ?? ''] ?? [], [blocksMap, sessionId])
+  const blocks = useMemo(
+    () => (sessionId === undefined ? [] : (blocksMap[sessionId] ?? [])),
+    [blocksMap, sessionId],
+  )
   const isStreaming = false
 
   // 订阅逻辑提取到 hook
@@ -165,10 +172,9 @@ export function SessionDetail() {
   }, [refreshComputerHealth, refreshSessionStatus, session])
 
   const workdirFact = useMemo(() => deriveWorkdirFact(sessionStatusEntry), [sessionStatusEntry])
-  const resourceFact = useMemo(
-    () => deriveResourceFact(computerHealthEntry, session?.id ?? ''),
-    [computerHealthEntry, session?.id],
-  )
+  const resourceFact: ResourceFact = session
+    ? deriveResourceFact(computerHealthEntry, session.id)
+    : { status: 'loading' }
 
   const retryWorkdir = useCallback(() => {
     if (session) void refreshSessionStatus(session.id)
@@ -304,20 +310,20 @@ export function SessionDetail() {
     : null
   const agentConfig = session?.agentId ? agents.find((a) => a.id === session.agentId) : undefined
   const model =
-    agentConfig && providers.length > 0
+    agentConfig?.providerId !== null && agentConfig !== undefined && providers.length > 0
       ? getProviderModel(agentConfig.providerId, providers)
       : undefined
 
   return (
     <PageLayout className="bg-muted/30">
       <SessionDetailHeader
-        agentId={session?.agentId ?? ''}
+        agentId={session?.agentId}
         desiredState={session?.desiredState ?? 'active'}
         desiredReason={session?.desiredReason ?? null}
         lastStatus={session?.lastStatus ?? null}
         lastStatusAt={session?.lastStatusAt ?? null}
         taskTitle={task?.title}
-        computerId={session?.computerId ?? ''}
+        computerId={session?.computerId}
         reachability={reachability}
         gitInfo={gitInfo}
         contextUsage={contextUsage}
@@ -420,7 +426,7 @@ export function SessionDetail() {
         presentationState={presentation?.badgeState}
         computerName={
           session?.computerId
-            ? computers.find((computer) => computer.id === session.computerId)?.displayName
+            ? computers.find((computer) => computer.id === session.computerId)?.name
             : undefined
         }
         computerId={session?.computerId}

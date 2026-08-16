@@ -18,7 +18,7 @@ describe('install helper', () => {
       '--path',
       path,
       '--computer-id',
-      'c1',
+      '859458',
       '--server-url',
       'https://server.example.com/',
       '--uid',
@@ -29,7 +29,7 @@ describe('install helper', () => {
     await expect(runInstallHelper(['preflight', ...common])).resolves.toBeUndefined()
     await expect(runInstallHelper(['write', ...common])).resolves.toBeUndefined()
     expect(JSON.parse(await readFile(path, 'utf8'))).toEqual({
-      computerId: 'c1',
+      computerId: 859458,
       serverUrl: 'https://server.example.com',
     })
     expect((await stat(path)).mode & 0o777).toBe(0o600)
@@ -38,7 +38,7 @@ describe('install helper', () => {
   it('fails preflight for an identity conflict without rewriting it', async () => {
     const root = await mkdtemp(join(tmpdir(), 'install-helper-'))
     const path = join(root, 'daemon-config.json')
-    await writeFile(path, '{"computerId":"old","serverUrl":"https://server.example.com"}\n', {
+    await writeFile(path, '{"computerId":111,"serverUrl":"https://server.example.com"}\n', {
       mode: 0o600,
     })
     await expect(
@@ -47,7 +47,7 @@ describe('install helper', () => {
         '--path',
         path,
         '--computer-id',
-        'new',
+        '222',
         '--server-url',
         'https://server.example.com',
         '--uid',
@@ -56,7 +56,7 @@ describe('install helper', () => {
         String(process.getgid!()),
       ]),
     ).rejects.toThrow(/identity conflict/)
-    expect(await readFile(path, 'utf8')).toContain('"old"')
+    expect(await readFile(path, 'utf8')).toContain('111')
   })
 
   it('waits for status, exact health identity, and registered state', async () => {
@@ -64,7 +64,7 @@ describe('install helper', () => {
     const server = createServer((req, res) => {
       res.setHeader('content-type', 'application/json')
       if (req.method === 'POST' && req.url === '/api/daemon/computer/health') {
-        res.end('{"ok":true,"computerId":"c1"}')
+        res.end('{"ok":true,"computerId":859458}')
         return
       }
       if (req.method === 'GET' && req.url === '/api/daemon/status') {
@@ -88,7 +88,7 @@ describe('install helper', () => {
     await expect(
       waitForDaemonReady({
         baseUrl: `http://127.0.0.1:${address.port}`,
-        computerId: 'c1',
+        computerId: 859458,
         timeoutMs: 1000,
         intervalMs: 1,
       }),
@@ -99,7 +99,7 @@ describe('install helper', () => {
   it('does not accept a mismatched health identity', async () => {
     const server = createServer((req, res) => {
       res.setHeader('content-type', 'application/json')
-      if (req.method === 'POST') res.end('{"ok":true,"computerId":"other"}')
+      if (req.method === 'POST') res.end('{"ok":true,"computerId":999999}')
       else res.end('{"computerControl":{"register":{"state":"registered"}}}')
     })
     servers.push(server)
@@ -109,7 +109,7 @@ describe('install helper', () => {
     await expect(
       waitForDaemonReady({
         baseUrl: `http://127.0.0.1:${address.port}`,
-        computerId: 'c1',
+        computerId: 859458,
         timeoutMs: 30,
         intervalMs: 1,
       }),

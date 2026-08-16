@@ -64,9 +64,9 @@ export class SessionCredentialWriter {
   ): Promise<void> {
     if (signal.aborted) throw new DOMException('Session preparation aborted', 'AbortError')
     ensureDirectory(this.root, true)
-    const sessionRoot = join(this.root, safeComponent(request.sessionId))
+    const sessionRoot = join(this.root, safeComponent(String(request.sessionId)))
     ensureDirectory(sessionRoot)
-    const credentialRoot = join(sessionRoot, safeComponent(credential.credentialId))
+    const credentialRoot = join(sessionRoot, safeComponent(String(credential.credentialId)))
     ensureDirectory(credentialRoot)
     writeAtomic(credentialRoot, 'env', Buffer.from(credential.envText, 'utf8'))
     for (const file of credential.files) {
@@ -79,8 +79,8 @@ export class SessionCredentialWriter {
     }
   }
 
-  async rollback(sessionId: string): Promise<void> {
+  async rollback(sessionId: number): Promise<void> {
     ensureDirectory(this.root, true)
-    rmSync(join(this.root, safeComponent(sessionId)), { recursive: true, force: true })
+    rmSync(join(this.root, safeComponent(String(sessionId))), { recursive: true, force: true })
   }
 }

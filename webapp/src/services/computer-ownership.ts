@@ -3,29 +3,30 @@ import type { SessionDesiredReason } from '@/lib/schemas/sessions'
 import type { ComputerReachability } from '@/services/session-lifecycle'
 
 export interface ComputerOwnedAgent {
-  id: string
-  computerId: string
+  id: number
+  computerId: number
+  name: string
   order: number | null
 }
 
-export function getComputerLabel(computerId: string, computers: Computer[]): string {
+export function getComputerLabel(computerId: number, computers: Computer[]): string {
   const computer = computers.find((item) => item.id === computerId)
   if (!computer) return `${computerId}（未知 Computer）`
-  return computer.deletedAt === null ? computer.displayName : `${computer.displayName}（已删除）`
+  return computer.deletedAt === null ? computer.name : `${computer.name}（已删除）`
 }
 
 export function getComputerOwnedAgentLabel(
-  agent: Pick<ComputerOwnedAgent, 'id' | 'computerId'>,
+  agent: Pick<ComputerOwnedAgent, 'id' | 'name' | 'computerId'>,
   computers: Computer[],
 ): string {
-  return `${getComputerLabel(agent.computerId, computers)} / ${agent.id}`
+  return `${getComputerLabel(agent.computerId, computers)} / ${agent.name} · #${agent.id}`
 }
 
 export function groupAgentsByComputer<T extends ComputerOwnedAgent>(
   agents: T[],
   computers: Computer[],
-): Array<{ computerId: string; label: string; agents: T[] }> {
-  const groups = new Map<string, T[]>()
+): Array<{ computerId: number; label: string; agents: T[] }> {
+  const groups = new Map<number, T[]>()
   for (const agent of agents) {
     const group = groups.get(agent.computerId) ?? []
     group.push(agent)
@@ -38,14 +39,14 @@ export function groupAgentsByComputer<T extends ComputerOwnedAgent>(
       agents: values.sort(
         (a, b) =>
           (a.order ?? Number.POSITIVE_INFINITY) - (b.order ?? Number.POSITIVE_INFINITY) ||
-          a.id.localeCompare(b.id),
+          a.id - b.id,
       ),
     }))
-    .sort((a, b) => a.label.localeCompare(b.label) || a.computerId.localeCompare(b.computerId))
+    .sort((a, b) => a.label.localeCompare(b.label) || a.computerId - b.computerId)
 }
 
 export function getKnownComputerReachability(
-  computerId: string,
+  computerId: number,
   computers: Computer[],
   desiredReason?: SessionDesiredReason,
 ): ComputerReachability {

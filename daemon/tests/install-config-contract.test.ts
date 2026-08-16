@@ -9,7 +9,7 @@ import {
   writeComputerConfigAtomic,
 } from '../install-support/config-contract.mjs'
 
-const identity = { computerId: 'computer-1', serverUrl: 'https://server.example.com' }
+const identity = { computerId: 248727, serverUrl: 'https://server.example.com' }
 
 describe('dependency-free install config contract', () => {
   it('strictly canonicalizes only computerId and serverUrl', () => {
@@ -20,9 +20,7 @@ describe('dependency-free install config contract', () => {
     expect(() =>
       parseComputerConfig({ ...identity, serverUrl: 'https://server.example.com/path' }),
     ).toThrow(/HTTP\(S\) origin/)
-    expect(() => parseComputerConfig({ ...identity, computerId: ' '.repeat(3) })).toThrow(
-      /computerId/,
-    )
+    expect(() => parseComputerConfig({ ...identity, computerId: 0 })).toThrow(/computerId/)
   })
 
   it('permits a missing config and an exact private owned identity', async () => {
@@ -59,7 +57,7 @@ describe('dependency-free install config contract', () => {
     await expect(
       assertInstallPreflight({
         path,
-        expected: { ...identity, computerId: 'other' },
+        expected: { ...identity, computerId: 536641 },
         uid: process.getuid!(),
         gid: process.getgid!(),
       }),
@@ -156,7 +154,7 @@ describe('dependency-free install config contract', () => {
       dataRoot,
       expectedSnapshot: { existing: false, config: null },
     })
-    const competing = { computerId: 'other', serverUrl: identity.serverUrl }
+    const competing = { computerId: 536641, serverUrl: identity.serverUrl }
     await writeFile(path, `${JSON.stringify(competing)}\n`, { mode: 0o600 })
     await expect(prepared.commit()).rejects.toThrow(/configuration changed during install/)
     expect(JSON.parse(await readFile(path, 'utf8'))).toEqual(competing)

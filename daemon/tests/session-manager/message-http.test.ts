@@ -21,7 +21,7 @@ afterEach(async () => {
 })
 
 async function start(
-  resolveMessageStorePath: (sessionId: string) => Promise<string>,
+  resolveMessageStorePath: (sessionId: number) => Promise<string>,
   busyTimeoutMs = 250,
 ) {
   const registry = new SessionRegistry({ idleTimeoutMs: 0 })
@@ -42,13 +42,13 @@ async function start(
 
 function validContext(repoPath: string) {
   return {
-    session: { id: 's1', taskId: 1013, agentId: 'a1', computerId: 'c1' },
+    session: { id: 335153, taskId: 1013, agentId: 603396, computerId: 859458 },
     agent: {
-      id: 'a1',
-      computerId: 'c1',
-      displayName: 'Agent',
+      id: 603396,
+      computerId: 859458,
+      name: 'Agent',
       description: '',
-      providerId: 'p1',
+      providerId: 462068,
       runtimeType: 'claude',
       builtinModel: '',
       order: null,
@@ -57,13 +57,13 @@ function validContext(repoPath: string) {
     },
     task: {
       id: 1013,
-      repoId: 'r1',
+      repoId: 323794,
       title: 'Task',
       description: '',
       status: 'open',
-      agentIds: ['a1'],
+      agentIds: [603396],
       pausedAgentIds: [],
-      executorAgentId: 'a1',
+      executorAgentId: 603396,
       reviewerAgentId: null,
       lastEventId: 0,
       relatedIds: [],
@@ -84,9 +84,10 @@ function validContext(repoPath: string) {
       autoFollowUpLastActivityAt: null,
     },
     repo: {
-      id: 'r1',
+      id: 323794,
+      name: 'Repo',
       repoType: 'local_path',
-      computerId: 'c1',
+      computerId: 859458,
       gitUrl: null,
       branch: null,
       localPath: repoPath,
@@ -124,7 +125,7 @@ async function startProductionComposition(serverResponse: () => Response) {
     db: {} as never,
     registry,
     getComputerConfig: () => ({
-      computerId: 'c1',
+      computerId: 859458,
       serverUrl: 'https://server.example',
     }),
     materialize: vi.fn(),
@@ -157,7 +158,7 @@ describe('daemon session messages HTTP', () => {
     const dir = await mkdtemp(join(tmpdir(), 'message-http-'))
     dirs.push(dir)
     const storePath = join(dir, 's1.sqlite')
-    const writer = new SessionMessageWriter('s1', storePath)
+    const writer = new SessionMessageWriter(335153, storePath)
     writer.append(
       {
         runtimeType: 'claude',
@@ -197,16 +198,16 @@ describe('daemon session messages HTTP', () => {
     writer.close()
     const port = await start(async () => storePath)
 
-    const first = await post(port, { sessionId: 's1', afterSeq: 0, limit: 1 })
+    const first = await post(port, { sessionId: 335153, afterSeq: 0, limit: 1 })
     expect(first.status).toBe(200)
     expect(first.body).toEqual({
-      events: [{ sessionId: 's1', seq: 2, type: 'UserPrompt', data: { text: 'one' } }],
+      events: [{ sessionId: 335153, seq: 2, type: 'UserPrompt', data: { text: 'one' } }],
       nextCursor: 2,
       hasMore: true,
     })
-    const second = await post(port, { sessionId: 's1', afterSeq: 2, beforeSeq: 5, limit: 10 })
+    const second = await post(port, { sessionId: 335153, afterSeq: 2, beforeSeq: 5, limit: 10 })
     expect(second.body).toEqual({
-      events: [{ sessionId: 's1', seq: 4, type: 'UserPrompt', data: { text: 'two' } }],
+      events: [{ sessionId: 335153, seq: 4, type: 'UserPrompt', data: { text: 'two' } }],
       nextCursor: 4,
       hasMore: false,
     })
@@ -216,7 +217,7 @@ describe('daemon session messages HTTP', () => {
     const dir = await mkdtemp(join(tmpdir(), 'message-http-missing-'))
     dirs.push(dir)
     const port = await start(async () => join(dir, 'missing.sqlite'))
-    const result = await post(port, { sessionId: 's1' })
+    const result = await post(port, { sessionId: 335153 })
     expect(result.status).toBe(404)
     expect(result.body).toMatchObject({ code: 'MessageStoreNotFound' })
   })
@@ -227,7 +228,7 @@ describe('daemon session messages HTTP', () => {
     const storePath = join(dir, 's1.sqlite')
     await writeFile(storePath, 'not sqlite')
     const port = await start(async () => storePath)
-    const result = await post(port, { sessionId: 's1' })
+    const result = await post(port, { sessionId: 335153 })
     expect(result.status).toBe(500)
     expect(result.body).toMatchObject({ code: 'InternalError' })
   })
@@ -238,7 +239,7 @@ describe('daemon session messages HTTP', () => {
     vi.stubEnv('BEECODEAI_DIR', dir)
     const storeDir = join(dir, 'tasks', '1013', 'sessions')
     await mkdir(storeDir, { recursive: true })
-    const writer = new SessionMessageWriter('s1', join(storeDir, 's1.sqlite'))
+    const writer = new SessionMessageWriter(335153, join(storeDir, '335153.sqlite'))
     writer.append(
       {
         runtimeType: 'claude',
@@ -267,13 +268,13 @@ describe('daemon session messages HTTP', () => {
         }),
     )
 
-    const result = await post(port, { sessionId: 's1' })
+    const result = await post(port, { sessionId: 335153 })
 
     expect(result.status).toBe(200)
     expect(result.body).toMatchObject({
-      events: [{ sessionId: 's1', seq: 2, type: 'UserPrompt', data: { text: 'history' } }],
+      events: [{ sessionId: 335153, seq: 2, type: 'UserPrompt', data: { text: 'history' } }],
     })
-    expect(requests).toEqual([{ sessionId: 's1' }])
+    expect(requests).toEqual([{ sessionId: 335153 }])
   })
 
   it('returns a structured error when production composition cannot obtain context', async () => {
@@ -288,14 +289,14 @@ describe('daemon session messages HTTP', () => {
         }),
     )
 
-    const result = await post(port, { sessionId: 's1' })
+    const result = await post(port, { sessionId: 335153 })
 
     expect(result.status).toBe(404)
     expect(result.body).toEqual({
       code: 'SessionNotFound',
       message: 'missing',
     })
-    expect(requests).toEqual([{ sessionId: 's1' }])
+    expect(requests).toEqual([{ sessionId: 335153 }])
   })
 
   it('returns MessageStoreNotFound through production composition when context exists but Store does not', async () => {
@@ -311,11 +312,11 @@ describe('daemon session messages HTTP', () => {
         }),
     )
 
-    const result = await post(port, { sessionId: 's1' })
+    const result = await post(port, { sessionId: 335153 })
 
     expect(result.status).toBe(404)
     expect(result.body).toMatchObject({ code: 'MessageStoreNotFound' })
-    expect(requests).toEqual([{ sessionId: 's1' }])
+    expect(requests).toEqual([{ sessionId: 335153 }])
   })
 })
 
@@ -323,7 +324,7 @@ it('returns JSON OutcomeUnknown after the explicit busy deadline and reads after
   const dir = await mkdtemp(join(tmpdir(), 'message-http-locked-'))
   dirs.push(dir)
   const storePath = join(dir, 's1.sqlite')
-  const writer = new SessionMessageWriter('s1', storePath)
+  const writer = new SessionMessageWriter(335153, storePath)
   writer.append(
     { runtimeType: 'claude', kind: 'raw', contentType: 'user_prompt', refSeq: null, content: '{}' },
     [
@@ -341,13 +342,13 @@ it('returns JSON OutcomeUnknown after the explicit busy deadline and reads after
   locker.exec('PRAGMA journal_mode=DELETE; BEGIN EXCLUSIVE')
   const port = await start(async () => storePath, 25)
   const started = Date.now()
-  const locked = await post(port, { sessionId: 's1' })
+  const locked = await post(port, { sessionId: 335153 })
   expect(locked).toMatchObject({ status: 504, body: { code: 'OutcomeUnknown' } })
   expect(Date.now() - started).toBeGreaterThanOrEqual(20)
   expect(Date.now() - started).toBeLessThan(1_000)
   locker.exec('ROLLBACK')
   locker.close()
-  await expect(post(port, { sessionId: 's1' })).resolves.toMatchObject({
+  await expect(post(port, { sessionId: 335153 })).resolves.toMatchObject({
     status: 200,
     body: { events: [{ seq: 2 }] },
   })

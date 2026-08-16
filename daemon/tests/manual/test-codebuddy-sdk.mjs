@@ -57,7 +57,7 @@ async function testBasicChat() {
     ...BASE_OPTIONS,
     model: MODEL,
     cwd: process.cwd(),
-    sessionId: 'v2-test-basic',
+    sessionId: 697781,
     systemPrompt: { append: '你是铁蛋。回复以【铁蛋】开头。' },
   })
 
@@ -91,7 +91,7 @@ async function testMultiTurn() {
     ...BASE_OPTIONS,
     model: MODEL,
     cwd: process.cwd(),
-    sessionId: 'v2-test-multi',
+    sessionId: 62307,
   })
 
   // Turn 1
@@ -129,7 +129,7 @@ async function testInterrupt() {
     ...BASE_OPTIONS,
     model: MODEL,
     cwd: process.cwd(),
-    sessionId: 'v2-test-interrupt',
+    sessionId: 384518,
     systemPrompt: { append: '保持简短。' },
   })
 
@@ -164,7 +164,7 @@ async function testResumeHistory() {
     ...BASE_OPTIONS,
     model: MODEL,
     cwd: process.cwd(),
-    sessionId: 'v2-test-resume',
+    sessionId: 664167,
     systemPrompt: { append: '你的代号是海棠。' },
   })
   await s1.send('记住：密码是1234。回复"已记录"。')
@@ -212,7 +212,7 @@ async function testErrorScenario() {
     ...BASE_OPTIONS,
     model: MODEL,
     cwd: process.cwd(),
-    sessionId: 'v2-test-error',
+    sessionId: 264759,
     env: {
       CODEBUDDY_API_KEY: 'THIS-IS-A-BAD-KEY',
       CODEBUDDY_BASE_URL: BASE_URL,

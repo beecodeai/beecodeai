@@ -29,13 +29,13 @@ export interface PreparedRuntime {
 }
 
 export interface EnsureSessionRequest {
-  sessionId: string
+  sessionId: number
   taskId: number
-  agentId: string
+  agentId: number
 }
 
 export interface StopSessionRequest {
-  sessionId: string
+  sessionId: number
   reason: string
 }
 
@@ -56,13 +56,13 @@ interface SessionEntry extends EnsureSessionRequest {
 export interface SessionManagerOptions {
   prepare(request: EnsureSessionRequest, signal: AbortSignal): Promise<PreparedRuntime>
   now?: () => number
-  onStatusChanged?(sessionId: string, status: PublicSessionStatus): void
+  onStatusChanged?(sessionId: number, status: PublicSessionStatus): void
   onEventsAvailable?(request: EnsureSessionRequest): void
-  onSessionClosing?(sessionId: string): void
-  resolveMessageStorePath?(sessionId: string, relationship?: EnsureSessionRequest): Promise<string>
-  resolveLiveBuffer?(sessionId: string): SessionStreamBuffer | undefined
-  resolveGitStatus?(sessionId: string, relationship?: EnsureSessionRequest): Promise<unknown>
-  resolveWorkdir?(sessionId: string, relationship?: EnsureSessionRequest): Promise<string>
+  onSessionClosing?(sessionId: number): void
+  resolveMessageStorePath?(sessionId: number, relationship?: EnsureSessionRequest): Promise<string>
+  resolveLiveBuffer?(sessionId: number): SessionStreamBuffer | undefined
+  resolveGitStatus?(sessionId: number, relationship?: EnsureSessionRequest): Promise<unknown>
+  resolveWorkdir?(sessionId: number, relationship?: EnsureSessionRequest): Promise<string>
   operationDeadlineMs?: number
   messageStoreBusyTimeoutMs?: number
 }
@@ -74,9 +74,9 @@ function isSqliteLockError(error: unknown): boolean {
 }
 
 export class SessionManager {
-  private readonly entries = new Map<string, SessionEntry>()
-  private readonly messageUsers = new Map<string, number>()
-  private readonly operationLanes = new Map<string, Promise<void>>()
+  private readonly entries = new Map<number, SessionEntry>()
+  private readonly messageUsers = new Map<number, number>()
+  private readonly operationLanes = new Map<number, Promise<void>>()
   private readonly prepare: SessionManagerOptions['prepare']
   private readonly now: () => number
   private accepting = true
@@ -141,7 +141,7 @@ export class SessionManager {
     return { status: 'accepted', lastStatus: 'preparing' }
   }
 
-  private acquireMessageUser(sessionId: string): () => void {
+  private acquireMessageUser(sessionId: number): () => void {
     this.messageUsers.set(sessionId, (this.messageUsers.get(sessionId) ?? 0) + 1)
     let released = false
     return () => {
@@ -153,7 +153,7 @@ export class SessionManager {
     }
   }
 
-  private runInOperationLane<T>(sessionId: string, operation: () => Promise<T>): Promise<T> {
+  private runInOperationLane<T>(sessionId: number, operation: () => Promise<T>): Promise<T> {
     const previous = this.operationLanes.get(sessionId)
     const result = previous ? previous.then(operation) : operation()
     const settled = result.then(
@@ -184,7 +184,7 @@ export class SessionManager {
     }
   }
 
-  async interrupt(sessionId: string): Promise<{ interrupted: true }> {
+  async interrupt(sessionId: number): Promise<{ interrupted: true }> {
     const operation = this.runInOperationLane(sessionId, async () => {
       const entry = this.entries.get(sessionId)
       if (entry?.state !== 'active' || !entry.runtime)
@@ -200,7 +200,7 @@ export class SessionManager {
   }
 
   closeLocal(
-    sessionId: string,
+    sessionId: number,
     reason: 'close' | 'abandon',
   ): Promise<{ status: 'stopped' | 'already_stopped' }> {
     const operation = this.runInOperationLane(sessionId, () =>
@@ -209,7 +209,7 @@ export class SessionManager {
     return this.withOutcomeDeadline(operation, `${reason} for Session ${sessionId}`)
   }
 
-  contextUsage(sessionId: string): Promise<RuntimeContextUsageResult> {
+  contextUsage(sessionId: number): Promise<RuntimeContextUsageResult> {
     const operation = this.runInOperationLane(sessionId, async () => {
       const entry = this.entries.get(sessionId)
       if (entry?.state !== 'active' || !entry.runtime)
@@ -225,7 +225,7 @@ export class SessionManager {
     return this.withOutcomeDeadline(operation, `Context usage for Session ${sessionId}`)
   }
 
-  workdir(sessionId: string): Promise<string> {
+  workdir(sessionId: number): Promise<string> {
     const preparing = this.entries.get(sessionId)
     const readiness = preparing?.state === 'preparing' ? preparing.background : Promise.resolve()
     const operation = readiness.then(() =>
@@ -248,7 +248,7 @@ export class SessionManager {
     return this.withOutcomeDeadline(operation, `Workdir resolution for Session ${sessionId}`)
   }
 
-  gitStatus(sessionId: string): Promise<unknown> {
+  gitStatus(sessionId: number): Promise<unknown> {
     const operation = this.runInOperationLane(sessionId, async () => {
       if (!this.resolveGitStatus)
         throw new RpcError('SessionNotFound', `Session ${sessionId} is not available`)
@@ -276,7 +276,7 @@ export class SessionManager {
   }
 
   async messages(params: {
-    sessionId: string
+    sessionId: number
     afterSeq: number
     beforeSeq?: number
     limit: number
@@ -342,7 +342,7 @@ export class SessionManager {
     }
   }
 
-  async openMessageStream(params: { sessionId: string; afterSeq: number }): Promise<{
+  async openMessageStream(params: { sessionId: number; afterSeq: number }): Promise<{
     events: AsyncIterable<SessionMessageEvent>
     close(): void
   }> {
@@ -489,7 +489,7 @@ export class SessionManager {
     }
   }
 
-  relationship(sessionId: string): EnsureSessionRequest {
+  relationship(sessionId: number): EnsureSessionRequest {
     const entry = this.entries.get(sessionId)
     if (!entry) throw new RpcError('SessionNotFound', `Session ${sessionId} is not available`)
     return {
@@ -499,7 +499,7 @@ export class SessionManager {
     }
   }
 
-  eventsAvailable(sessionId: string): { status: 'accepted' } {
+  eventsAvailable(sessionId: number): { status: 'accepted' } {
     const entry = this.entries.get(sessionId)
     if (!entry || (entry.state !== 'preparing' && entry.state !== 'active'))
       throw new RpcError('SessionNotFound', `Session ${sessionId} is not available`)
@@ -535,13 +535,13 @@ export class SessionManager {
     return stopping
   }
 
-  observeRuntimeStatus(sessionId: string, status: 'idle' | 'turn_running'): void {
+  observeRuntimeStatus(sessionId: number, status: 'idle' | 'turn_running'): void {
     const entry = this.entries.get(sessionId)
     if (entry?.state !== 'active' || !entry.runtime) return
     this.onStatusChanged(sessionId, status)
   }
 
-  observeRuntimeTerminal(sessionId: string, _reason: string, failed = false): void {
+  observeRuntimeTerminal(sessionId: number, _reason: string, failed = false): void {
     const entry = this.entries.get(sessionId)
     if (!entry || entry.state === 'terminal' || entry.state === 'stopping') return
     this.onSessionClosing(entry.sessionId)
@@ -555,7 +555,7 @@ export class SessionManager {
     this.onStatusChanged(sessionId, entry.terminal.lastStatus)
   }
 
-  async failRuntime(sessionId: string): Promise<void> {
+  async failRuntime(sessionId: number): Promise<void> {
     const entry = this.entries.get(sessionId)
     if (!entry || entry.state === 'terminal') return
     if (entry.state === 'stopping' && entry.stoppingTerminal !== 'failed') return
@@ -568,16 +568,16 @@ export class SessionManager {
     this.publishTerminal(entry, 'failed', 'runtime_failed')
   }
 
-  status(sessionIds: string[]): {
+  status(sessionIds: number[]): {
     sessions: Array<
       | {
-          sessionId: string
+          sessionId: number
           runtimePresent: true
           lastStatus: 'idle' | 'turn_running'
           workdir: string
         }
       | {
-          sessionId: string
+          sessionId: number
           runtimePresent: false
           lastStatus: 'not_running' | 'preparing' | 'ended' | 'failed'
           endedAt?: number
@@ -622,18 +622,18 @@ export class SessionManager {
     this.accepting = false
   }
 
-  listSessionIds(): string[] {
+  listSessionIds(): number[] {
     return [...this.entries.keys()].sort()
   }
 
-  listRuntimeSessionIds(): string[] {
+  listRuntimeSessionIds(): number[] {
     return [...this.entries.values()]
       .filter((entry) => entry.state !== 'terminal')
       .map((entry) => entry.sessionId)
       .sort()
   }
 
-  acknowledgeStatus(sessionId: string, observedStatus: PublicSessionStatus): void {
+  acknowledgeStatus(sessionId: number, observedStatus: PublicSessionStatus): void {
     const entry = this.entries.get(sessionId)
     if (!entry?.terminal) return
     if (entry.terminal.lastStatus !== observedStatus)
@@ -641,7 +641,7 @@ export class SessionManager {
     this.entries.delete(sessionId)
   }
 
-  waitForBackground(sessionId: string): Promise<void> {
+  waitForBackground(sessionId: number): Promise<void> {
     return this.entries.get(sessionId)?.background ?? Promise.resolve()
   }
 

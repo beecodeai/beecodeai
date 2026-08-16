@@ -7,7 +7,7 @@ export type SessionAuthority = {
   agent: Record<string, unknown>
   repo: Record<string, unknown>
 }
-export function sessionAuthority(db: Database.Database, id: string): SessionAuthority {
+export function sessionAuthority(db: Database.Database, id: number): SessionAuthority {
   const session = db.prepare('SELECT * FROM sessions WHERE id=?').get(id) as
     | Record<string, unknown>
     | undefined

@@ -5,9 +5,10 @@
 export type RepoType = 'git' | 'local_path'
 
 interface RepoBase {
-  id: string
+  id: number
+  name: string
   repoType: RepoType
-  computerId: string | null
+  computerId: number | null
   gitUrl: string | null
   branch: string
   description: string | null
@@ -15,7 +16,7 @@ interface RepoBase {
   localPath: string | null
   allowInitScript: boolean
   /** 关联的凭证 ID 列表（无需在任务中 @ 即默认可用） */
-  credentialIds: string[]
+  credentialIds: number[]
   createdAt: number
   updatedAt: number
 }
@@ -31,9 +32,9 @@ export interface RepoResponse extends RepoBase {
 }
 
 export interface CreateRepoParams {
-  id: string
+  name: string
   repoType: RepoType
-  computerId?: string | null
+  computerId?: number | null
   gitUrl?: string
   branch?: string
   description?: string
@@ -43,11 +44,12 @@ export interface CreateRepoParams {
   initSh?: string | null
   workdirCacheJson?: string | null
   /** 关联的凭证 ID 列表 */
-  credentialIds?: string[]
+  credentialIds?: number[]
 }
 
 export interface UpdateRepoParams {
-  id: string
+  id: number
+  name?: string
   gitUrl?: string
   branch?: string
   description?: string
@@ -57,5 +59,5 @@ export interface UpdateRepoParams {
   initSh?: string | null
   workdirCacheJson?: string | null
   /** 关联的凭证 ID 列表 */
-  credentialIds?: string[]
+  credentialIds?: number[]
 }

@@ -40,11 +40,11 @@ describe('QwenCodeRuntimeSession', () => {
   it('sessionId 正确', () => {
     const { query } = makeMockQuery()
     const session = new QwenCodeRuntimeSession({
-      sessionId: 'ses-001',
+      sessionId: 191205,
       runtimeSessionId: 'qwen-native-001',
       query: query as never,
     })
-    expect(session.sessionId).toBe('ses-001')
+    expect(session.sessionId).toBe(191205)
     expect(session.runtimeSessionId).toBe('qwen-native-001')
   })
 
@@ -52,7 +52,7 @@ describe('QwenCodeRuntimeSession', () => {
     const { query } = makeMockQuery()
     const push = vi.fn().mockResolvedValue(true)
     const session = new QwenCodeRuntimeSession({
-      sessionId: 'ses-001',
+      sessionId: 191205,
       runtimeSessionId: 'qwen-native-001',
       query: query as never,
       inbox: { push, close: vi.fn() } as never,
@@ -71,7 +71,7 @@ describe('QwenCodeRuntimeSession', () => {
   it('prompt 在 inbox 关闭竞态中不误报 accepted', async () => {
     const { query } = makeMockQuery()
     const session = new QwenCodeRuntimeSession({
-      sessionId: 'ses-001',
+      sessionId: 191205,
       query: query as never,
       inbox: { push: vi.fn().mockResolvedValue(false), close: vi.fn() } as never,
     })
@@ -85,7 +85,7 @@ describe('QwenCodeRuntimeSession', () => {
   describe('messages', () => {
     it('直通 Query 产出的消息', async () => {
       const messages = [
-        { type: 'system', subtype: 'init', sessionId: 's1', model: 'test' },
+        { type: 'system', subtype: 'init', sessionId: 335153, model: 'test' },
         {
           type: 'assistant',
           message: { role: 'assistant', content: [{ type: 'text', text: 'hi' }] },
@@ -94,7 +94,7 @@ describe('QwenCodeRuntimeSession', () => {
       ]
       const { query } = makeMockQuery(messages)
       const session = new QwenCodeRuntimeSession({
-        sessionId: 'ses-001',
+        sessionId: 191205,
         query: query as never,
       })
 
@@ -113,10 +113,10 @@ describe('QwenCodeRuntimeSession', () => {
     it.each(['thinking_tokens', 'task_started', 'task_notification'])(
       'keeps system/%s in raw audit data but excludes it from normalized messages',
       async (subtype) => {
-        const message = { type: 'system', subtype, sessionId: 's1' }
+        const message = { type: 'system', subtype, sessionId: 335153 }
         const { query } = makeMockQuery([message])
         const session = new QwenCodeRuntimeSession({
-          sessionId: 'ses-001',
+          sessionId: 191205,
           query: query as never,
         })
 
@@ -130,7 +130,7 @@ describe('QwenCodeRuntimeSession', () => {
     it('空消息流正常结束', async () => {
       const { query } = makeMockQuery([])
       const session = new QwenCodeRuntimeSession({
-        sessionId: 'ses-001',
+        sessionId: 191205,
         query: query as never,
       })
 
@@ -148,7 +148,7 @@ describe('QwenCodeRuntimeSession', () => {
     it('委托 query.interrupt()', async () => {
       const { query, interrupt } = makeMockQuery()
       const session = new QwenCodeRuntimeSession({
-        sessionId: 'ses-001',
+        sessionId: 191205,
         query: query as never,
       })
 
@@ -160,7 +160,7 @@ describe('QwenCodeRuntimeSession', () => {
       const { query, interrupt } = makeMockQuery()
       interrupt.mockRejectedValue(new Error('aborted'))
       const session = new QwenCodeRuntimeSession({
-        sessionId: 'ses-001',
+        sessionId: 191205,
         query: query as never,
       })
 
@@ -174,7 +174,7 @@ describe('QwenCodeRuntimeSession', () => {
     it('委托 query.close()', async () => {
       const { query, close } = makeMockQuery()
       const session = new QwenCodeRuntimeSession({
-        sessionId: 'ses-001',
+        sessionId: 191205,
         query: query as never,
       })
 
@@ -186,7 +186,7 @@ describe('QwenCodeRuntimeSession', () => {
       const { query, close } = makeMockQuery()
       close.mockRejectedValue(new Error('CLI did not close'))
       const session = new QwenCodeRuntimeSession({
-        sessionId: 'ses-001',
+        sessionId: 191205,
         query: query as never,
       })
 
@@ -197,7 +197,7 @@ describe('QwenCodeRuntimeSession', () => {
       const { query, close } = makeMockQuery()
       close.mockRejectedValue(new Error('CLI did not close'))
       const session = new QwenCodeRuntimeSession({
-        sessionId: 'ses-001',
+        sessionId: 191205,
         query: query as never,
       })
 
@@ -221,7 +221,7 @@ describe('QwenCodeRuntimeSession', () => {
         modelName: 'qwen-coder-plus',
       })
       const session = new QwenCodeRuntimeSession({
-        sessionId: 'ses-001',
+        sessionId: 191205,
         query: query as never,
       })
 
@@ -250,7 +250,7 @@ describe('QwenCodeRuntimeSession', () => {
         model: 'qwen',
       })
       const session = new QwenCodeRuntimeSession({
-        sessionId: 'ses-001',
+        sessionId: 191205,
         query: query as never,
       })
 
@@ -262,7 +262,7 @@ describe('QwenCodeRuntimeSession', () => {
     it('空数据返回 unavailable', async () => {
       const { query } = makeMockQuery()
       const session = new QwenCodeRuntimeSession({
-        sessionId: 'ses-001',
+        sessionId: 191205,
         query: query as never,
       })
 
@@ -280,7 +280,7 @@ describe('QwenCodeRuntimeSession', () => {
       const realError = new Error('CLI connection lost')
       getContextUsage.mockRejectedValue(realError)
       const session = new QwenCodeRuntimeSession({
-        sessionId: 'ses-001',
+        sessionId: 191205,
         query: query as never,
       })
 

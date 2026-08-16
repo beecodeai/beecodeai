@@ -3,11 +3,7 @@ import { parseInbound } from '../api-helpers'
 import type { RpcHandler } from '../rpc'
 import type { SessionManager } from './session-manager'
 
-const id = z
-  .string()
-  .min(1)
-  .max(256)
-  .refine((value) => value.trim().length > 0)
+const id = z.number().int().positive().safe()
 const taskId = z.number().int().positive()
 const ensureSchema = z.object({ sessionId: id, taskId, agentId: id }).strict()
 const messagesSchema = z.object({

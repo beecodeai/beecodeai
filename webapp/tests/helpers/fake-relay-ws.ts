@@ -1,15 +1,15 @@
 import type { AddressInfo } from 'node:net'
 import { WebSocket, WebSocketServer } from 'ws'
 
-type RelayEvent = { type: string; sessionId: string; seq: number; data: unknown }
-type ClientFrame = { type?: string; requestId?: string; sessionId?: string; lastSeq?: number }
+type RelayEvent = { type: string; sessionId: number; seq: number; data: unknown }
+type ClientFrame = { type?: string; requestId?: string; sessionId?: number; lastSeq?: number }
 
 export class FakeRelayServer {
   private readonly server: WebSocketServer
-  private readonly replay = new Map<string, RelayEvent[]>()
-  private readonly errors = new Map<string, string>()
-  readonly subscribeFrames: Array<{ sessionId: string; lastSeq: number }> = []
-  readonly unsubscribeFrames: string[] = []
+  private readonly replay = new Map<number, RelayEvent[]>()
+  private readonly errors = new Map<number, string>()
+  readonly subscribeFrames: Array<{ sessionId: number; lastSeq: number }> = []
+  readonly unsubscribeFrames: number[] = []
   connectionCount = 0
 
   private constructor(server: WebSocketServer) {
@@ -33,11 +33,11 @@ export class FakeRelayServer {
     return `ws://127.0.0.1:${(this.server.address() as AddressInfo).port}/api/ws/stream`
   }
 
-  setReplay(sessionId: string, events: RelayEvent[]): void {
+  setReplay(sessionId: number, events: RelayEvent[]): void {
     this.replay.set(sessionId, events)
   }
 
-  setError(sessionId: string, code: string): void {
+  setError(sessionId: number, code: string): void {
     this.errors.set(sessionId, code)
   }
 

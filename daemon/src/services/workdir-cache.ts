@@ -19,20 +19,20 @@ export type PreparedWorkdirCache = {
   entries: WorkdirCacheEntry[]
 }
 
-function repoCacheRoot(repoId: string): string {
-  return join(CACHE_DIR, 'repos', repoId)
+function repoCacheRoot(repoId: number): string {
+  return join(CACHE_DIR, 'repos', String(repoId))
 }
 
-export function getRepoSourceCachePath(repoId: string): string {
-  if (!isDevEnv()) return join(CACHE_DIR, repoId)
+export function getRepoSourceCachePath(repoId: number): string {
+  if (!isDevEnv()) return join(CACHE_DIR, String(repoId))
   return join(repoCacheRoot(repoId), 'source')
 }
 
-export function getRepoWorkdirCachePath(repoId: string): string {
+export function getRepoWorkdirCachePath(repoId: number): string {
   return join(repoCacheRoot(repoId), 'workdir-cache')
 }
 
-export async function removeRepoWorkdirCache(repoId: string): Promise<void> {
+export async function removeRepoWorkdirCache(repoId: number): Promise<void> {
   if (!isWorkdirCacheEnabled()) return
   await rm(getRepoWorkdirCachePath(repoId), { recursive: true, force: true })
 }
@@ -149,7 +149,7 @@ async function ensureEntry(
 }
 
 export async function prepareWorkdirCache(
-  repoId: string,
+  repoId: number,
   sourcePath: string,
   allowRepoSetup: boolean,
   workdirCacheJson?: string | null,
@@ -164,7 +164,7 @@ export async function prepareWorkdirCache(
 }
 
 async function ensureConfigEntries(
-  _repoId: string,
+  _repoId: number,
   sourcePath: string,
   workdirCachePath: string,
   config: WorkdirCacheConfig,

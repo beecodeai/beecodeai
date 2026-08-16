@@ -24,7 +24,7 @@ function createMockRuntimeSession(
   messagesImpl: () => AsyncGenerator<RuntimeOutput>,
 ): IRuntimeSession {
   return {
-    sessionId: 'mock-session',
+    sessionId: 740913,
     prompt: vi.fn(
       async (_input: RuntimeInput): Promise<PromptResult> => ({
         disposition: 'started-turn',
@@ -54,7 +54,7 @@ describe('LongLivedSession (sdk-adapter)', () => {
       order.push('runtime-close')
       release()
     })
-    const session = new LongLivedSession({ sessionId: 'close-order', runtimeSession })
+    const session = new LongLivedSession({ sessionId: 797475, runtimeSession })
     session.start()
 
     await expect(
@@ -79,7 +79,7 @@ describe('LongLivedSession (sdk-adapter)', () => {
       }
     })
     const session = new LongLivedSession({
-      sessionId: 's1',
+      sessionId: 335153,
       runtimeSession,
       events: { onOutput: (output) => outputCalls.push(output) },
     })
@@ -109,7 +109,7 @@ describe('LongLivedSession (sdk-adapter)', () => {
 
     const runtimeSession = createMockRuntimeSession(mockMessages)
     const session = new LongLivedSession({
-      sessionId: 'test-session',
+      sessionId: 129746,
       runtimeSession,
       events: {
         onTurnEnd: (info) => turnEndCalls.push(info),
@@ -158,7 +158,7 @@ describe('LongLivedSession (sdk-adapter)', () => {
 
     const runtimeSession = createMockRuntimeSession(mockMessages)
     const session = new LongLivedSession({
-      sessionId: 'test-close',
+      sessionId: 167302,
       runtimeSession,
       events: {
         onDead: (err) => onDeadCalls.push(err),
@@ -187,7 +187,7 @@ describe('LongLivedSession (sdk-adapter)', () => {
 
     const runtimeSession = createMockRuntimeSession(mockMessages)
     const session = new LongLivedSession({
-      sessionId: 'test-completed',
+      sessionId: 275746,
       runtimeSession,
       events: {
         onTurnEnd: (info) => turnEndCalls.push(info),
@@ -216,7 +216,7 @@ describe('LongLivedSession (sdk-adapter)', () => {
     }
 
     const session = new LongLivedSession({
-      sessionId: 'test-context-usage',
+      sessionId: 504097,
       runtimeSession,
     })
 
@@ -234,7 +234,7 @@ describe('LongLivedSession (sdk-adapter)', () => {
     const runtimeSession = createMockRuntimeSession(async function* () {})
 
     const session = new LongLivedSession({
-      sessionId: 'test-no-impl',
+      sessionId: 244487,
       runtimeSession,
     })
 
@@ -265,7 +265,7 @@ describe('LongLivedSession (sdk-adapter)', () => {
     }
 
     const session = new LongLivedSession({
-      sessionId: 'test-passthrough',
+      sessionId: 73284,
       runtimeSession,
     })
 

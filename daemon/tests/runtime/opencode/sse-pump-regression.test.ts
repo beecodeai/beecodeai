@@ -96,7 +96,7 @@ function makeMockClient(stream: MockSSEStream, abortClosesStream = true) {
 
 function makeMockRuntimeSession(outputs: RuntimeOutput[]): IRuntimeSession {
   return {
-    sessionId: 'mock-sid',
+    sessionId: 785379,
     async *messages() {
       for (const o of outputs) yield o
     },
@@ -116,7 +116,7 @@ describe('OpenCodeRuntimeSession SSE pump → LongLivedSession 完整链路', ()
     const mockClient = makeMockClient(stream)
 
     const session = new OpenCodeRuntimeSession({
-      sessionId: 'reg-test-sid',
+      sessionId: 513423,
       opencodeSessionId: 'ses_fake',
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       client: mockClient as any,
@@ -127,7 +127,7 @@ describe('OpenCodeRuntimeSession SSE pump → LongLivedSession 完整链路', ()
 
     const onTurnEnd = vi.fn()
     const lls = new LongLivedSession({
-      sessionId: 'reg-test-sid',
+      sessionId: 513423,
       runtimeSession: session,
       events: { onOutput: (o) => onOutput(o), onTurnEnd: (info) => onTurnEnd(info) },
     })
@@ -188,7 +188,7 @@ describe('OpenCodeRuntimeSession SSE pump → LongLivedSession 完整链路', ()
     }
     const mock = makeMockRuntimeSession([broken])
     const lls = new LongLivedSession({
-      sessionId: 'test-broken',
+      sessionId: 624537,
       runtimeSession: mock,
       events: { onTurnEnd: (info) => onTurnEnd(info) },
     })
@@ -206,7 +206,7 @@ describe('OpenCode V2 prompt admission failures', () => {
     const mockClient = makeMockClient(stream)
     mockClient.v2.session.prompt.mockRejectedValueOnce(new Error('401 unauthorized'))
     const session = new OpenCodeRuntimeSession({
-      sessionId: 'queue-rejected-sid',
+      sessionId: 235969,
       opencodeSessionId: 'ses-queue-rejected',
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       client: mockClient as any,
@@ -222,7 +222,7 @@ describe('OpenCode V2 prompt admission failures', () => {
     const stream = new MockSSEStream()
     const mockClient = makeMockClient(stream)
     const session = new OpenCodeRuntimeSession({
-      sessionId: 'steer-rejected-sid',
+      sessionId: 56068,
       opencodeSessionId: 'ses-steer-rejected',
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       client: mockClient as any,
@@ -247,7 +247,7 @@ describe('SSE parse 失败 → 存储为 error 包装', () => {
     const mockClient = makeMockClient(stream)
 
     const session = new OpenCodeRuntimeSession({
-      sessionId: 'parse-fail-sid',
+      sessionId: 710679,
       opencodeSessionId: 'ses_parse_fail',
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       client: mockClient as any,
@@ -255,7 +255,7 @@ describe('SSE parse 失败 → 存储为 error 包装', () => {
 
     const onOutput = vi.fn()
     const lls = new LongLivedSession({
-      sessionId: 'parse-fail-sid',
+      sessionId: 710679,
       runtimeSession: session,
       events: { onOutput: (o) => onOutput(o), onTurnEnd: vi.fn() },
     })
@@ -287,7 +287,7 @@ describe('SSE parse 失败 → 存储为 error 包装', () => {
     const mockClient = makeMockClient(stream)
 
     const session = new OpenCodeRuntimeSession({
-      sessionId: 'parse-fail-prim-sid',
+      sessionId: 393303,
       opencodeSessionId: 'ses_parse_prim',
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       client: mockClient as any,
@@ -295,7 +295,7 @@ describe('SSE parse 失败 → 存储为 error 包装', () => {
 
     const onOutput = vi.fn()
     const lls = new LongLivedSession({
-      sessionId: 'parse-fail-prim-sid',
+      sessionId: 393303,
       runtimeSession: session,
       events: { onOutput: (o) => onOutput(o), onTurnEnd: vi.fn() },
     })
@@ -328,7 +328,7 @@ describe('SSE pump abort → 在途事件不丢', () => {
     const mockClient = makeMockClient(stream)
 
     const session = new OpenCodeRuntimeSession({
-      sessionId: 'abort-inflight-sid',
+      sessionId: 180839,
       opencodeSessionId: 'ses_abort',
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       client: mockClient as any,
@@ -336,7 +336,7 @@ describe('SSE pump abort → 在途事件不丢', () => {
 
     const onOutput = vi.fn()
     const lls = new LongLivedSession({
-      sessionId: 'abort-inflight-sid',
+      sessionId: 180839,
       runtimeSession: session,
       events: { onOutput: (o) => onOutput(o), onTurnEnd: vi.fn() },
     })
@@ -393,7 +393,7 @@ describe('OpenCode V2 close barrier', () => {
       },
     }
     const session = new OpenCodeRuntimeSession({
-      sessionId: 'close-barrier-sid',
+      sessionId: 231232,
       opencodeSessionId: 'ses-close-barrier',
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       client: mockClient as any,
@@ -412,7 +412,7 @@ describe('OpenCode V2 close barrier', () => {
     const stream = new MockSSEStream()
     const mockClient = makeMockClient(stream)
     const session = new OpenCodeRuntimeSession({
-      sessionId: 'close-error-sid',
+      sessionId: 556942,
       opencodeSessionId: 'ses-close-error',
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       client: mockClient as any,
@@ -436,7 +436,7 @@ describe('OpenCode V2 close barrier', () => {
     mockClient.v2.session.events.mockRejectedValueOnce(new Error('SSE disconnected'))
     const serverInstance = { close: vi.fn() }
     const session = new OpenCodeRuntimeSession({
-      sessionId: 'sse-fatal-close-sid',
+      sessionId: 503159,
       opencodeSessionId: 'ses-sse-fatal-close',
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       client: mockClient as any,
@@ -467,7 +467,7 @@ describe('OpenCode V2 close barrier', () => {
       },
     }
     const session = new OpenCodeRuntimeSession({
-      sessionId: 'server-exit-sid',
+      sessionId: 208718,
       opencodeSessionId: 'ses-server-exit',
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       client: mockClient as any,
@@ -512,7 +512,7 @@ describe('OpenCode V2 close barrier', () => {
       },
     }
     const session = new OpenCodeRuntimeSession({
-      sessionId: 'normal-server-close-sid',
+      sessionId: 20765,
       opencodeSessionId: 'ses-normal-server-close',
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       client: mockClient as any,

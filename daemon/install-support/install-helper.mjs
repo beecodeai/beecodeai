@@ -39,7 +39,7 @@ function configCommandInput(args) {
   if (options.size !== 5) throw new Error('unexpected install helper option')
   const path = required(options, '--path')
   const expected = parseComputerConfig({
-    computerId: required(options, '--computer-id'),
+    computerId: Number(required(options, '--computer-id')),
     serverUrl: required(options, '--server-url'),
   })
   return {
@@ -105,7 +105,7 @@ export async function runInstallHelper(argv) {
     if (options.size !== 3) throw new Error('unexpected readiness option')
     await waitForDaemonReady({
       baseUrl: required(options, '--base-url'),
-      computerId: required(options, '--computer-id'),
+      computerId: Number(required(options, '--computer-id')),
       timeoutMs: integerOption(options, '--timeout-ms'),
     })
     return

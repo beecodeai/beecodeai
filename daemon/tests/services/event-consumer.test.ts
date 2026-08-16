@@ -21,7 +21,7 @@ import { consumeEvents, type EventBatch } from '../../src/services/event-consume
 import type { FirstPromptContext } from '../../src/services/event-first-prompt'
 import { type QueuedTaskEvent, TurnQueue } from '../../src/session/turn-queue'
 
-const SELF = 'self-agent'
+const SELF = 529838
 const NOW = 1_700_000_000_000
 
 function makeEvent(overrides: Partial<TaskEvent> & { type: TaskEvent['type'] }): TaskEvent {
@@ -37,7 +37,7 @@ function makeEvent(overrides: Partial<TaskEvent> & { type: TaskEvent['type'] }):
 }
 
 function makeCtx(overrides: Partial<FirstPromptContext> = {}): FirstPromptContext {
-  return { task: { id: 'repo1_1', title: 'T' }, isResume: false, ...overrides }
+  return { task: { id: 1005, title: 'T' }, isResume: false, ...overrides }
 }
 
 function H(event: TaskEvent): QueuedTaskEvent {
@@ -74,7 +74,7 @@ describe('consumeEvents', () => {
           type: 'comment',
           id: 1,
           content: 'hello',
-          authorId: 'u1',
+          authorId: 114423,
         }),
       ),
     )
@@ -82,7 +82,7 @@ describe('consumeEvents', () => {
 
     const batches = await takeN(
       consumeEvents({
-        sessionId: 's1',
+        sessionId: 335153,
         agentId: SELF,
         turnQueue: tq,
         firstPromptContext: makeCtx(),
@@ -97,7 +97,7 @@ describe('consumeEvents', () => {
 
     // 提交水位
     batches[0].commit()
-    expect(advanceConsumedEventId).toHaveBeenCalledWith(expect.anything(), 's1', 1)
+    expect(advanceConsumedEventId).toHaveBeenCalledWith(expect.anything(), 335153, 1)
   })
 
   it('isResume=true 跳过 buildFirstPrompt', async () => {
@@ -107,7 +107,7 @@ describe('consumeEvents', () => {
           type: 'comment',
           id: 1,
           content: 'hello',
-          authorId: 'boss',
+          authorId: null,
         }),
       ),
     )
@@ -115,7 +115,7 @@ describe('consumeEvents', () => {
 
     const batches = await takeN(
       consumeEvents({
-        sessionId: 's1',
+        sessionId: 335153,
         agentId: SELF,
         turnQueue: tq,
         firstPromptContext: makeCtx({ isResume: true }),
@@ -145,7 +145,7 @@ describe('consumeEvents', () => {
 
     const batches = await takeN(
       consumeEvents({
-        sessionId: 's1',
+        sessionId: 335153,
         agentId: SELF,
         turnQueue: tq,
         firstPromptContext: makeCtx(),
@@ -156,7 +156,7 @@ describe('consumeEvents', () => {
     expect(batches[0].text).toContain('self-history')
     expect(advanceConsumedEventId).not.toHaveBeenCalled()
     batches[0].commit()
-    expect(advanceConsumedEventId).toHaveBeenCalledWith(expect.anything(), 's1', 1)
+    expect(advanceConsumedEventId).toHaveBeenCalledWith(expect.anything(), 335153, 1)
   })
 
   it('不 commit 不推进水位', async () => {
@@ -166,7 +166,7 @@ describe('consumeEvents', () => {
           type: 'comment',
           id: 1,
           content: 'hello',
-          authorId: 'u1',
+          authorId: 114423,
         }),
       ),
     )
@@ -174,7 +174,7 @@ describe('consumeEvents', () => {
 
     const batches = await takeN(
       consumeEvents({
-        sessionId: 's1',
+        sessionId: 335153,
         agentId: SELF,
         turnQueue: tq,
         firstPromptContext: makeCtx(),
@@ -186,18 +186,18 @@ describe('consumeEvents', () => {
     expect(advanceConsumedEventId).not.toHaveBeenCalled()
 
     batches[0].commit()
-    expect(advanceConsumedEventId).toHaveBeenCalledWith(expect.anything(), 's1', 1)
+    expect(advanceConsumedEventId).toHaveBeenCalledWith(expect.anything(), 335153, 1)
   })
 
   it('批量 drainAll 合并为一条', async () => {
-    tq.push(H(makeEvent({ type: 'comment', id: 1, content: 'm1', authorId: 'u1' })))
-    tq.push(H(makeEvent({ type: 'comment', id: 2, content: 'm2', authorId: 'u1' })))
-    tq.push(H(makeEvent({ type: 'comment', id: 3, content: 'm3', authorId: 'u1' })))
+    tq.push(H(makeEvent({ type: 'comment', id: 1, content: 'm1', authorId: 114423 })))
+    tq.push(H(makeEvent({ type: 'comment', id: 2, content: 'm2', authorId: 114423 })))
+    tq.push(H(makeEvent({ type: 'comment', id: 3, content: 'm3', authorId: 114423 })))
     tq.close()
 
     const batches = await takeN(
       consumeEvents({
-        sessionId: 's1',
+        sessionId: 335153,
         agentId: SELF,
         turnQueue: tq,
         firstPromptContext: makeCtx(),
@@ -220,7 +220,7 @@ describe('consumeEvents', () => {
           type: 'comment',
           id: 1,
           content: 'hello',
-          authorId: 'u1',
+          authorId: 114423,
         }),
       ),
     )
@@ -228,7 +228,7 @@ describe('consumeEvents', () => {
 
     const batches = await takeN(
       consumeEvents({
-        sessionId: 's1',
+        sessionId: 335153,
         agentId: SELF,
         turnQueue: tq,
         firstPromptContext: makeCtx(),
@@ -244,7 +244,7 @@ describe('consumeEvents', () => {
     tq.close()
     const batches = await takeN(
       consumeEvents({
-        sessionId: 's1',
+        sessionId: 335153,
         agentId: SELF,
         turnQueue: tq,
         firstPromptContext: makeCtx(),
@@ -266,7 +266,7 @@ describe('consumeEvents', () => {
           type: 'comment',
           id: 1,
           content: 'hello',
-          authorId: 'u1',
+          authorId: 114423,
         }),
       ),
     )
@@ -274,7 +274,7 @@ describe('consumeEvents', () => {
 
     const batches = await takeN(
       consumeEvents({
-        sessionId: 's1',
+        sessionId: 335153,
         agentId: SELF,
         turnQueue: tq,
         firstPromptContext: makeCtx(),
@@ -292,7 +292,7 @@ describe('consumeEvents', () => {
           type: 'comment',
           id: 1,
           content: 'hello',
-          authorId: 'u1',
+          authorId: 114423,
         }),
       ),
     )
@@ -300,7 +300,7 @@ describe('consumeEvents', () => {
 
     const batches = await takeN(
       consumeEvents({
-        sessionId: 's1',
+        sessionId: 335153,
         agentId: SELF,
         turnQueue: tq,
         firstPromptContext: makeCtx(),
@@ -320,13 +320,13 @@ describe('consumeEvents', () => {
       lastConsumedEventId: 1,
     } as never)
 
-    tq.push(H(makeEvent({ type: 'comment', id: 1, content: 'dup', authorId: 'u1' }))) // <= lastConsumed
-    tq.push(H(makeEvent({ type: 'comment', id: 2, content: 'new', authorId: 'u1' })))
+    tq.push(H(makeEvent({ type: 'comment', id: 1, content: 'dup', authorId: 114423 }))) // <= lastConsumed
+    tq.push(H(makeEvent({ type: 'comment', id: 2, content: 'new', authorId: 114423 })))
     tq.close()
 
     const batches = await takeN(
       consumeEvents({
-        sessionId: 's1',
+        sessionId: 335153,
         agentId: SELF,
         turnQueue: tq,
         firstPromptContext: makeCtx(),
@@ -347,7 +347,7 @@ describe('consumeEvents', () => {
           type: 'comment',
           id: 100,
           content: '分析一下',
-          authorId: 'boss',
+          authorId: null,
         }),
       ),
     )
@@ -355,17 +355,17 @@ describe('consumeEvents', () => {
 
     const batches = await takeN(
       consumeEvents({
-        sessionId: 's-sole',
-        agentId: 'agent-a',
+        sessionId: 273227,
+        agentId: 529838,
         turnQueue: q,
         firstPromptContext: makeCtx({
-          task: { id: 'repo1_1', title: 'T', agentIds: ['agent-a'] },
+          task: { id: 1005, title: 'T', agentIds: [529838] },
         }),
       }),
       1,
     )
 
-    expect(batches[0].text).toContain('<mention-targets>agent-a(你)</mention-targets>')
+    expect(batches[0].text).toContain('<mention-targets>529838(你)</mention-targets>')
   })
 
   it('多 Agent 上下文：mention-targets 含“未 @ 任何人”', async () => {
@@ -376,7 +376,7 @@ describe('consumeEvents', () => {
           type: 'comment',
           id: 200,
           content: '分析一下',
-          authorId: 'boss',
+          authorId: null,
         }),
       ),
     )
@@ -384,14 +384,14 @@ describe('consumeEvents', () => {
 
     const batches = await takeN(
       consumeEvents({
-        sessionId: 's-multi',
-        agentId: 'agent-a',
+        sessionId: 39897,
+        agentId: 529838,
         turnQueue: q,
         firstPromptContext: makeCtx({
           task: {
             id: 'repo1_1',
             title: 'T',
-            agentIds: ['agent-a', 'agent-b'],
+            agentIds: [529838, 657382],
           },
         }),
       }),

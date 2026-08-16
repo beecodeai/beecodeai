@@ -10,8 +10,8 @@ import {
 
 function makeStore() {
   const path = join(mkdtempSync(join(tmpdir(), 'message-projector-test-')), 'messages.sqlite')
-  const writer = new SessionMessageWriter('session-1', path)
-  const reader = new SessionMessageReader('session-1', path)
+  const writer = new SessionMessageWriter(191146, path)
+  const reader = new SessionMessageReader(191146, path)
   return {
     store: {
       append: writer.append.bind(writer),

@@ -17,13 +17,13 @@ describe('computer config CLI primitive', () => {
       '../../src/cli/commands/config'
     )
     await setComputerConfig({
-      computerId: 'c1',
+      computerId: 859458,
       serverUrl: 'https://server.example.com',
     })
     expect(await getComputerConfigData()).toEqual({
       valid: true,
       config: {
-        computerId: 'c1',
+        computerId: 859458,
         serverUrl: 'https://server.example.com',
       },
     })
@@ -35,13 +35,13 @@ describe('computer config CLI primitive', () => {
       '../../src/cli/commands/config'
     )
     await setComputerConfig({
-      computerId: 'c1',
+      computerId: 859458,
       serverUrl: 'https://server.example.com',
     })
-    await expect(setComputerConfig({ computerId: 'c2', serverUrl: 'server' })).rejects.toThrow()
+    await expect(setComputerConfig({ computerId: 746492, serverUrl: 'server' })).rejects.toThrow()
     expect(await getComputerConfigData()).toMatchObject({
       valid: true,
-      config: { computerId: 'c1' },
+      config: { computerId: 859458 },
     })
   })
 })

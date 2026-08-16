@@ -13,9 +13,10 @@ import { getClient } from '@/services/agent-client.js'
 // ---------------------------------------------------------------------------
 
 export interface RepoConfig {
-  id: string
+  id: number
+  name: string
   repoType: RepoType
-  computerId: string | null
+  computerId: number | null
   gitUrl: string | null
   branch: string
   description: string | null
@@ -27,7 +28,7 @@ export interface RepoConfig {
   initSource: 'repo_file' | 'database'
   workdirCacheSource: 'repo_file' | 'database'
   /** 关联的凭证 ID 列表（无需在任务中 @ 即默认可用） */
-  credentialIds: string[]
+  credentialIds: number[]
   createdAt: number
   updatedAt: number
 }
@@ -41,36 +42,37 @@ interface RepoState {
 interface RepoActions {
   fetchRepos: (options?: { throwOnError?: boolean }) => Promise<void>
   addRepo: (data: {
-    id: string
+    name: string
     repoType: RepoType
-    computerId?: string | null
+    computerId?: number | null
     gitUrl?: string
     branch?: string
     description?: string
     subdirectory?: string | null
     localPath?: string | null
     allowInitScript?: boolean
-    credentialIds?: string[]
+    credentialIds?: number[]
     initSh?: string | null
     workdirCacheJson?: string | null
   }) => Promise<RepoConfig>
   updateRepo: (
-    id: string,
+    id: number,
     updates: {
+      name?: string
       gitUrl?: string
       branch?: string
       description?: string
       subdirectory?: string | null
       localPath?: string | null
       allowInitScript?: boolean
-      credentialIds?: string[]
+      credentialIds?: number[]
       initSh?: string | null
       workdirCacheJson?: string | null
     },
   ) => Promise<void>
-  fetchRepo: (id: string) => Promise<RepoConfig | undefined>
-  removeRepo: (id: string) => Promise<void>
-  getRepo: (id: string) => RepoConfig | undefined
+  fetchRepo: (id: number) => Promise<RepoConfig | undefined>
+  removeRepo: (id: number) => Promise<void>
+  getRepo: (id: number) => RepoConfig | undefined
   clearError: () => void
 }
 
@@ -84,6 +86,7 @@ function fromApi(r: RepoResponse | RepoListResponse): RepoConfig {
   const detail = 'initSh' in r
   return {
     id: r.id,
+    name: r.name,
     repoType: r.repoType as RepoType,
     computerId: r.computerId,
     gitUrl: r.gitUrl,
@@ -136,7 +139,7 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
     const client = getClient()
     if (!client) throw new Error('未连接 Server')
     const res = await client.repo.create({
-      id: data.id,
+      name: data.name,
       repoType: data.repoType,
       computerId: data.computerId,
       gitUrl: data.gitUrl,
@@ -159,6 +162,7 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
     if (!client) throw new Error('未连接 Server')
     const res = await client.repo.update({
       id,
+      name: updates.name,
       gitUrl: updates.gitUrl,
       branch: updates.branch,
       description: updates.description,

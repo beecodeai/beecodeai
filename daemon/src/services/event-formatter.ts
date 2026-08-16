@@ -60,10 +60,10 @@ export function escapeAttr(s: string): string {
  * - authorId 为 null 时：按 authorType 兜底为 "boss" 或 "system"
  * - authorId 非 null 时：保留真实 id；若等于 selfAgentId 则追加 "(你)" 后缀
  */
-function formatAuthor(event: TaskEvent, selfAgentId: string): string {
+function formatAuthor(event: TaskEvent, selfAgentId: number): string {
   if (event.authorId) {
     const suffix = event.authorId === selfAgentId ? '(你)' : ''
-    return escapeAttr(event.authorId + suffix)
+    return escapeAttr(`${event.authorId}${suffix}`)
   }
   return event.authorType === 'system' ? 'system' : 'boss'
 }
@@ -72,7 +72,7 @@ function formatAuthor(event: TaskEvent, selfAgentId: string): string {
  * 格式化 agent id 数组为 XML 属性值（逗号分隔）。
  * 保留真实 id；若等于 selfAgentId 则追加 "(你)" 后缀。
  */
-function formatAgentIds(ids: string[], selfAgentId: string): string {
+function formatAgentIds(ids: number[], selfAgentId: number): string {
   return escapeAttr(ids.map((id) => (id === selfAgentId ? `${id}(你)` : id)).join(', '))
 }
 
@@ -130,13 +130,13 @@ function buildAttachmentPathsNode(
  */
 function buildMentionTargetsNode(
   content: string,
-  selfAgentId: string,
+  selfAgentId: number,
   isSoleAgent = false,
 ): string {
   const ids = extractMentionedAgentIds(content)
   if (ids.length === 0) {
     if (isSoleAgent) {
-      return `\n<mention-targets>${escapeAttr(selfAgentId)}(你)</mention-targets>`
+      return `\n<mention-targets>${escapeAttr(String(selfAgentId))}(你)</mention-targets>`
     }
     return '\n<mention-targets>未 @ 任何人</mention-targets>'
   }
@@ -163,7 +163,7 @@ function formatAuthorTaskAttr(event: TaskEvent): string {
  */
 export function formatTaskEvent(
   event: TaskEvent,
-  selfAgentId: string,
+  selfAgentId: number,
   isSoleAgent = false,
   attachmentPaths?: Readonly<Record<string, string>>,
 ): string {
@@ -178,10 +178,10 @@ export function formatTaskEvent(
 
     case 'agents_updated': {
       const attrs: string[] = [`id="${id}"`, `author="${author}"`]
-      const added: string[] = []
-      const paused: string[] = []
-      const resumed: string[] = []
-      const removed: string[] = []
+      const added: number[] = []
+      const paused: number[] = []
+      const resumed: number[] = []
+      const removed: number[] = []
       for (const change of event.changes) {
         if (change.action === 'assign_agent') {
           added.push(change.agentId)
@@ -193,8 +193,8 @@ export function formatTaskEvent(
           removed.push(change.agentId)
         } else {
           attrs.push(
-            `${change.role}-from="${escapeAttr(change.fromAgentId ?? '')}"`,
-            `${change.role}-to="${escapeAttr(change.toAgentId ?? '')}"`,
+            `${change.role}-from="${escapeAttr(String(change.fromAgentId ?? ''))}"`,
+            `${change.role}-to="${escapeAttr(String(change.toAgentId ?? ''))}"`,
           )
         }
       }
@@ -268,7 +268,7 @@ export function formatTaskEvent(
 /** 合并一批事件为一个字符串（事件之间用空行分隔） */
 export function formatBatch(
   events: TaskEvent[],
-  selfAgentId: string,
+  selfAgentId: number,
   isSoleAgent = false,
   attachmentPaths?: Readonly<Record<string, string>>,
 ): string {

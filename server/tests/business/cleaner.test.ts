@@ -41,7 +41,7 @@ beforeEach(async () => {
   mkdirSync(join(attachments, '20260813'), { recursive: true })
   calls.length = 0
   failB = true
-  const a = await fake('a')
+  const a = await fake(1)
   const b = await fake('b')
   daemonA = a.server
   daemonB = b.server
@@ -49,11 +49,11 @@ beforeEach(async () => {
   endpointB = b.endpoint
   db = openDatabase(join(root, 'server.db'))
   db.sqlite.exec(`
-    INSERT INTO computers(id,displayName,daemonEndpoint,createdAt,updatedAt) VALUES('ca','A','${endpointA}',1,1),('cb','B','${endpointB}',1,1);
-    INSERT INTO agents(id,computerId,runtimeType,createdAt,updatedAt) VALUES('a','ca','claude',1,1),('b','cb','claude',1,1);
-    INSERT INTO repos(id,repoType,gitUrl,createdAt,updatedAt) VALUES('r','git','https://github.com/x/y.git',1,1);
-    INSERT INTO tasks(id,repoId,title,status,closedAt,relatedIds,createdAt,updatedAt) VALUES(1,'r','Old','closed',10,'[2]',1,1),(2,'r','Keep','open',NULL,'[1]',1,1);
-    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,desiredReason,desiredEndedAt,createdAt,updatedAt) VALUES('sa',1,'a','ca','ended','close',10,1,1),('sb',1,'b','cb','ended','close',10,1,1);
+    INSERT INTO computers(id,name,daemonEndpoint,createdAt,updatedAt) VALUES(1,'A','${endpointA}',1,1),(2,'B','${endpointB}',1,1);
+    INSERT INTO agents(id,name,computerId,runtimeType,createdAt,updatedAt) VALUES(1,'Agent 1',1,'claude',1,1),(2,'Agent 2',2,'claude',1,1);
+    INSERT INTO repos(id,name,repoType,gitUrl,createdAt,updatedAt) VALUES(1,'Repo 1','git','https://github.com/x/y.git',1,1);
+    INSERT INTO tasks(id,repoId,title,status,closedAt,relatedIds,createdAt,updatedAt) VALUES(1,1,'Old','closed',10,'[2]',1,1),(2,1,'Keep','open',NULL,'[1]',1,1);
+    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,desiredReason,desiredEndedAt,createdAt,updatedAt) VALUES(1,1,1,1,'ended','close',10,1,1),(2,1,2,2,'ended','close',10,1,1);
     INSERT INTO taskEvents(taskId,type,authorType,createdAt,content) VALUES(1,'comment','human',1,'x');
     INSERT INTO attachments(id,taskId,filename,extension,mediaType,sizeBytes,createdAt) VALUES('0198a123-4567-7890-abcd-ef0123456789',1,'x.txt','txt','text/plain',1,1);
   `)
@@ -92,12 +92,12 @@ function expectCentralDataPreserved() {
 it('asks every involved Computer to clean the Task and never mutates central data', async () => {
   const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
   await cleaner().tick()
-  expect(calls).toEqual([`a:/api/daemon/task/cleanup:1`, `b:/api/daemon/task/cleanup:1`])
+  expect(calls).toEqual([`1:/api/daemon/task/cleanup:1`, `b:/api/daemon/task/cleanup:1`])
   expect(errors).toHaveBeenCalledTimes(1)
   expect(JSON.parse(String(errors.mock.calls[0]?.[0]))).toMatchObject({
     component: 'cleaner',
     taskId: 1,
-    computerId: 'cb',
+    computerId: 2,
     phase: 'remote',
   })
   expectCentralDataPreserved()
@@ -109,9 +109,9 @@ it('retries idempotent Task cleanup on later ticks while preserving all central 
   await instance.tick()
   await instance.tick()
   expect(calls).toEqual([
-    `a:/api/daemon/task/cleanup:1`,
+    `1:/api/daemon/task/cleanup:1`,
     `b:/api/daemon/task/cleanup:1`,
-    `a:/api/daemon/task/cleanup:1`,
+    `1:/api/daemon/task/cleanup:1`,
     `b:/api/daemon/task/cleanup:1`,
   ])
   expectCentralDataPreserved()

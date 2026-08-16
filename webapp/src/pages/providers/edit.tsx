@@ -28,11 +28,14 @@ import type { ProviderSelfTestResult } from '@/lib/sdk/modules/provider'
 import { getClient } from '@/services/agent-client'
 import { PROVIDER_PRESET_GROUPS, PROVIDER_PRESET_KEYS } from '@/services/model-presets'
 import { useProviderStore } from '@/services/provider-store'
+import { parsePositiveIdParam } from '@/utils/task-id'
 
 export function ProviderEdit() {
-  const { id } = useParams<{ id: string }>()
+  const { id: idParam } = useParams<{ id: string }>()
+  const id = parsePositiveIdParam(idParam)
   const navigate = useNavigate()
   const { providers, updateProvider, removeProvider, fetchProviders } = useProviderStore()
+  const [name, setName] = useState('')
   const [env, setEnv] = useState<Record<string, string>>({})
   const [order, setOrder] = useState<string>('')
   const [saving, setSaving] = useState(false)
@@ -52,6 +55,7 @@ export function ProviderEdit() {
 
   useEffect(() => {
     if (provider) {
+      setName(provider.name)
       // 合并：已有 env ∪ 预设 key（确保预设 key 始终显示）
       const merged = { ...provider.env }
       for (const preset of PROVIDER_PRESET_KEYS) {
@@ -92,7 +96,7 @@ export function ProviderEdit() {
     setSaving(true)
     try {
       const orderValue = order.trim() ? Number(order) : null
-      await updateProvider(id, filterEmpty(env), orderValue)
+      await updateProvider(id, { name: name.trim(), env: filterEmpty(env), order: orderValue })
       toast.success('模型配置已更新')
       navigate(-1)
     } catch (e) {
@@ -141,7 +145,7 @@ export function ProviderEdit() {
   return (
     <PageLayout>
       <PageHeader
-        title={`编辑 ${id}`}
+        title={`编辑 ${provider?.name ?? `#${id}`}`}
         backButton
         rightAction={
           <Button variant="ghost" size="sm" onClick={() => navigate(`/models/create?from=${id}`)}>
@@ -154,6 +158,10 @@ export function ProviderEdit() {
       {/* Form */}
       <div className="flex-1 overflow-auto">
         <div className="mt-2 divide-y divide-border">
+          <FormField label="名称" required>
+            <Input value={name} onChange={(event) => setName(event.target.value)} />
+          </FormField>
+
           <FormField label="ID">
             <div className="py-2.5 text-[17px] text-foreground">{id}</div>
             <p className="text-xs text-muted-foreground">Provider ID 不可修改</p>

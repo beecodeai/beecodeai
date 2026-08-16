@@ -38,9 +38,9 @@ afterAll(() => {
 function config(overrides: Partial<WorkerStartConfig> = {}): WorkerStartConfig {
   return {
     runtimeType: 'codex',
-    sessionId: 'daemon-session',
+    sessionId: 585616,
     taskId: 1019,
-    agentId: 'agent-a',
+    agentId: 529838,
     wrappersDir: '/sessions/task-a/wrappers',
     codexCatalogDir,
     workdir: '/workspace/a',

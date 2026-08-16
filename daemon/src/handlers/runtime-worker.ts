@@ -6,14 +6,14 @@ import { WorkerStartupResultSchema } from '../runtime/worker/worker-protocol'
 
 const AttachParamsSchema = z
   .object({
-    sessionId: z.string().min(1),
+    sessionId: z.number().int().positive().safe(),
     pid: z.number().int().positive(),
   })
   .strict()
 
 const BootstrapParamsSchema = z
   .object({
-    sessionId: z.string().min(1),
+    sessionId: z.number().int().positive().safe(),
     pid: z.number().int().positive(),
     port: z.number().int().min(1).max(65_535),
   })
@@ -21,7 +21,7 @@ const BootstrapParamsSchema = z
 
 const MessageCommittedParamsSchema = z
   .object({
-    sessionId: z.string().min(1),
+    sessionId: z.number().int().positive().safe(),
     committedThrough: z.number().int().nonnegative(),
   })
   .strict()

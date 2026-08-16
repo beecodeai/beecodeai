@@ -77,33 +77,33 @@ describe('handleWriteTextFile / handleReadTextFile', () => {
     const content = 'hello goose\nline 2\nline 3\n'
     const absPath = resolve(workdir, 'test.txt')
 
-    await handleWriteTextFile({ sessionId: 's1', path: absPath, content }, workdir)
+    await handleWriteTextFile({ sessionId: 335153, path: absPath, content }, workdir)
 
-    const result = await handleReadTextFile({ sessionId: 's1', path: absPath }, workdir)
+    const result = await handleReadTextFile({ sessionId: 335153, path: absPath }, workdir)
     expect(result.content).toBe(content)
   })
 
   it('相对路径写入', async () => {
     const content = 'relative path works\n'
-    await handleWriteTextFile({ sessionId: 's1', path: 'sub/file.txt', content }, workdir)
+    await handleWriteTextFile({ sessionId: 335153, path: 'sub/file.txt', content }, workdir)
 
-    const result = await handleReadTextFile({ sessionId: 's1', path: 'sub/file.txt' }, workdir)
+    const result = await handleReadTextFile({ sessionId: 335153, path: 'sub/file.txt' }, workdir)
     expect(result.content).toBe(content)
   })
 
   it('写入空内容', async () => {
     const absPath = resolve(workdir, 'empty.txt')
-    await handleWriteTextFile({ sessionId: 's1', path: absPath, content: '' }, workdir)
+    await handleWriteTextFile({ sessionId: 335153, path: absPath, content: '' }, workdir)
 
-    const result = await handleReadTextFile({ sessionId: 's1', path: absPath }, workdir)
+    const result = await handleReadTextFile({ sessionId: 335153, path: absPath }, workdir)
     expect(result.content).toBe('')
   })
 
   it('自动创建父目录', async () => {
     const absPath = resolve(workdir, 'deep/nested/dir/file.txt')
-    await handleWriteTextFile({ sessionId: 's1', path: absPath, content: 'deep' }, workdir)
+    await handleWriteTextFile({ sessionId: 335153, path: absPath, content: 'deep' }, workdir)
 
-    const result = await handleReadTextFile({ sessionId: 's1', path: absPath }, workdir)
+    const result = await handleReadTextFile({ sessionId: 335153, path: absPath }, workdir)
     expect(result.content).toBe('deep')
   })
 
@@ -113,20 +113,22 @@ describe('handleWriteTextFile / handleReadTextFile', () => {
     const content = 'line1\nline2\nline3\nline4\nline5\n'
     const absPath = await createTestFile(workdir, 'readme.txt', content)
 
-    const result = await handleReadTextFile({ sessionId: 's1', path: absPath }, workdir)
+    const result = await handleReadTextFile({ sessionId: 335153, path: absPath }, workdir)
     expect(result.content).toBe(content)
   })
 
   it('读取空文件', async () => {
     const absPath = await createTestFile(workdir, 'empty.txt', '')
 
-    const result = await handleReadTextFile({ sessionId: 's1', path: absPath }, workdir)
+    const result = await handleReadTextFile({ sessionId: 335153, path: absPath }, workdir)
     expect(result.content).toBe('')
   })
 
   it('缺失文件报错', async () => {
     const absPath = resolve(workdir, 'does-not-exist.txt')
-    await expect(handleReadTextFile({ sessionId: 's1', path: absPath }, workdir)).rejects.toThrow()
+    await expect(
+      handleReadTextFile({ sessionId: 335153, path: absPath }, workdir),
+    ).rejects.toThrow()
   })
 
   // ── line / limit ──
@@ -136,7 +138,7 @@ describe('handleWriteTextFile / handleReadTextFile', () => {
     const absPath = await createTestFile(workdir, 'lines.txt', content)
 
     // line=3 → 从第 3 行开始
-    const result = await handleReadTextFile({ sessionId: 's1', path: absPath, line: 3 }, workdir)
+    const result = await handleReadTextFile({ sessionId: 335153, path: absPath, line: 3 }, workdir)
     expect(result.content).toBe('c\nd\ne\n')
   })
 
@@ -144,8 +146,8 @@ describe('handleWriteTextFile / handleReadTextFile', () => {
     const content = 'a\nb\nc\n'
     const absPath = await createTestFile(workdir, 'lines.txt', content)
 
-    const r1 = await handleReadTextFile({ sessionId: 's1', path: absPath, line: 1 }, workdir)
-    const r2 = await handleReadTextFile({ sessionId: 's1', path: absPath }, workdir)
+    const r1 = await handleReadTextFile({ sessionId: 335153, path: absPath, line: 1 }, workdir)
+    const r2 = await handleReadTextFile({ sessionId: 335153, path: absPath }, workdir)
     expect(r1.content).toBe(r2.content)
   })
 
@@ -153,8 +155,8 @@ describe('handleWriteTextFile / handleReadTextFile', () => {
     const content = 'a\nb\nc\n'
     const absPath = await createTestFile(workdir, 'lines.txt', content)
 
-    const r0 = await handleReadTextFile({ sessionId: 's1', path: absPath, line: 0 }, workdir)
-    const r1 = await handleReadTextFile({ sessionId: 's1', path: absPath, line: 1 }, workdir)
+    const r0 = await handleReadTextFile({ sessionId: 335153, path: absPath, line: 0 }, workdir)
+    const r1 = await handleReadTextFile({ sessionId: 335153, path: absPath, line: 1 }, workdir)
     expect(r0.content).toBe(r1.content)
   })
 
@@ -162,7 +164,10 @@ describe('handleWriteTextFile / handleReadTextFile', () => {
     const content = 'a\nb\n'
     const absPath = await createTestFile(workdir, 'short.txt', content)
 
-    const result = await handleReadTextFile({ sessionId: 's1', path: absPath, line: 100 }, workdir)
+    const result = await handleReadTextFile(
+      { sessionId: 335153, path: absPath, line: 100 },
+      workdir,
+    )
     expect(result.content).toBe('')
   })
 
@@ -170,7 +175,7 @@ describe('handleWriteTextFile / handleReadTextFile', () => {
     const content = '1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n'
     const absPath = await createTestFile(workdir, 'numbers.txt', content)
 
-    const result = await handleReadTextFile({ sessionId: 's1', path: absPath, limit: 3 }, workdir)
+    const result = await handleReadTextFile({ sessionId: 335153, path: absPath, limit: 3 }, workdir)
     const lines = result.content.split('\n')
     // 注意：最后一行可能是空（取决于文件结尾是否有换行）
     expect(lines.length).toBeLessThanOrEqual(4) // 3 lines + trailing newline split
@@ -182,7 +187,7 @@ describe('handleWriteTextFile / handleReadTextFile', () => {
     const absPath = await createTestFile(workdir, 'letters.txt', content)
 
     const result = await handleReadTextFile(
-      { sessionId: 's1', path: absPath, line: 2, limit: 2 },
+      { sessionId: 335153, path: absPath, line: 2, limit: 2 },
       workdir,
     )
     expect(result.content).toBe('b\nc\n')
@@ -192,14 +197,14 @@ describe('handleWriteTextFile / handleReadTextFile', () => {
     const content = 'a\nb\nc\n'
     const absPath = await createTestFile(workdir, 'abc.txt', content)
 
-    const result = await handleReadTextFile({ sessionId: 's1', path: absPath, limit: 0 }, workdir)
+    const result = await handleReadTextFile({ sessionId: 335153, path: absPath, limit: 0 }, workdir)
     expect(result.content).toBe('')
   })
 
   it('空文件 + limit 返回空字符串', async () => {
     const absPath = await createTestFile(workdir, 'empty-limit.txt', '')
 
-    const result = await handleReadTextFile({ sessionId: 's1', path: absPath, limit: 1 }, workdir)
+    const result = await handleReadTextFile({ sessionId: 335153, path: absPath, limit: 1 }, workdir)
     expect(result.content).toBe('')
   })
 
@@ -209,7 +214,7 @@ describe('handleWriteTextFile / handleReadTextFile', () => {
     const absPath = await createTestFile(workdir, 'no-trailing.txt', content)
 
     const r2 = await handleReadTextFile(
-      { sessionId: 's1', path: absPath, line: 2, limit: 1 },
+      { sessionId: 335153, path: absPath, line: 2, limit: 1 },
       workdir,
     )
     expect(r2.content).toBe('b')
@@ -220,7 +225,7 @@ describe('handleWriteTextFile / handleReadTextFile', () => {
   it('写后 cat 可读', async () => {
     const absPath = resolve(workdir, 'shell-test.txt')
     const content = 'written by goose fs handler\n'
-    await handleWriteTextFile({ sessionId: 's1', path: absPath, content }, workdir)
+    await handleWriteTextFile({ sessionId: 335153, path: absPath, content }, workdir)
 
     const actual = execSync(`cat ${absPath}`, { encoding: 'utf-8' })
     expect(actual).toBe(content)
@@ -229,7 +234,7 @@ describe('handleWriteTextFile / handleReadTextFile', () => {
   it('写后 node fs 可读', async () => {
     const absPath = resolve(workdir, 'fs-test.txt')
     const content = 'verified by node fs\n'
-    await handleWriteTextFile({ sessionId: 's1', path: absPath, content }, workdir)
+    await handleWriteTextFile({ sessionId: 335153, path: absPath, content }, workdir)
 
     const actual = await readFile(absPath, 'utf-8')
     expect(actual).toBe(content)

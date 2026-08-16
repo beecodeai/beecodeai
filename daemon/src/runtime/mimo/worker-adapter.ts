@@ -66,7 +66,7 @@ export async function createMimoWorkerSession(
       opencodeSessionId,
       client,
       agentName: providerEnv.OPENCODE_AGENT,
-      modelConfig: info ? { providerID, modelID: info.modelID } : undefined,
+      modelConfig: info ? { providerID: String(providerID), modelID: info.modelID } : undefined,
       systemPrompt: config.systemPrompt,
       serverInstance: server,
     })

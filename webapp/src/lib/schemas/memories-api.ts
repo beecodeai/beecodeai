@@ -3,7 +3,7 @@ export type AgentMemoryStatus = 'active' | 'overflow' | 'forgotten'
 
 export interface AgentMemoryResponse {
   id: number
-  agentId: string
+  agentId: number
   content: string
   maintainedBy: AgentMemoryMaintainer
   createdTaskId: string | null

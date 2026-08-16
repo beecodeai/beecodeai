@@ -8,15 +8,15 @@ const state: RecurringFormState = {
   isRecurring: true,
   triggerMode: 'manual',
   draft: { kind: 'manual' },
-  recurringAgentId: 'alpha',
+  recurringAgentId: 1,
 }
 
 const agents: AgentConfig[] = [
   {
-    id: 'alpha',
-    computerId: 'computer-a',
-    displayName: 'Alpha',
-    providerId: 'provider-a',
+    id: 1,
+    computerId: 11,
+    name: 'Alpha',
+    providerId: 21,
     builtinModel: '',
     description: '',
     runtimeType: 'claude',
@@ -25,10 +25,10 @@ const agents: AgentConfig[] = [
     updatedAt: 0,
   },
   {
-    id: 'beta',
-    computerId: 'computer-b',
-    displayName: 'Beta',
-    providerId: 'provider-b',
+    id: 2,
+    computerId: 12,
+    name: 'Beta',
+    providerId: 22,
     builtinModel: '',
     description: '',
     runtimeType: 'claude',
@@ -45,15 +45,15 @@ describe('RecurringSettings Agent picker', () => {
     useComputerStore.setState({
       computers: [
         {
-          id: 'computer-a',
-          displayName: 'Alpha Computer',
+          id: 11,
+          name: 'Alpha Computer',
           deletedAt: null,
           createdAt: 0,
           updatedAt: 0,
         },
         {
-          id: 'computer-b',
-          displayName: 'Retired Computer',
+          id: 12,
+          name: 'Retired Computer',
           deletedAt: 1,
           createdAt: 0,
           updatedAt: 1,
@@ -63,9 +63,9 @@ describe('RecurringSettings Agent picker', () => {
 
     render(<RecurringSettings state={state} onChange={vi.fn()} agents={agents} />)
 
-    expect(screen.getAllByText('Alpha Computer / alpha')).toHaveLength(2)
-    fireEvent.click(screen.getAllByRole('button', { name: /Alpha Computer \/ alpha/ })[0])
-    expect(screen.getByText('Retired Computer（已删除） / beta')).toBeInTheDocument()
-    expect(screen.getByText('provider-b')).toBeInTheDocument()
+    expect(screen.getAllByText('Alpha Computer / Alpha · #1')).toHaveLength(2)
+    fireEvent.click(screen.getAllByRole('button', { name: /Alpha Computer \/ Alpha · #1/ })[0])
+    expect(screen.getByText('Retired Computer（已删除） / Beta · #2')).toBeInTheDocument()
+    expect(screen.getByText('Provider #22')).toBeInTheDocument()
   })
 })

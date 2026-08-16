@@ -25,13 +25,13 @@ describe('ResourceGuard', () => {
       await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
 
       const guard = new ResourceGuard(tmpRoot)
-      const scope = await guard.createScope('test-session-123')
+      const scope = await guard.createScope(1001)
 
-      expect(scope.sessionId).toBe('test-session-123')
+      expect(scope.sessionId).toBe(1001)
       expect(scope).toBeDefined()
 
       const { stat } = await import('node:fs/promises')
-      const sessionDir = join(tmpRoot, 'sessions', 'test-session-123')
+      const sessionDir = join(tmpRoot, 'sessions', '1001')
       await expect(stat(sessionDir)).resolves.toBeDefined()
       await expect(stat(join(tmpRoot, 'sessions'))).resolves.toBeDefined()
 
@@ -46,7 +46,7 @@ describe('ResourceGuard', () => {
       await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
 
       const guard = new ResourceGuard(tmpRoot)
-      const scope = await guard.createScope('test-close')
+      const scope = await guard.createScope(1002)
 
       const ctrl = new AbortController()
       setTimeout(() => ctrl.abort(), 50)
@@ -58,7 +58,7 @@ describe('ResourceGuard', () => {
       await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
 
       const guard = new ResourceGuard(tmpRoot)
-      await guard.createScope('test-1')
+      await guard.createScope(1003)
 
       const { readFile } = await import('node:fs/promises')
       const sc = await readFile(join(tmpRoot, 'cgroup.subtree_control'), 'utf-8')
@@ -72,10 +72,10 @@ describe('ResourceGuard', () => {
       await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
 
       const guard = new ResourceGuard(tmpRoot)
-      await guard.createScope('test-limits')
+      await guard.createScope(1004)
 
       const { readFile } = await import('node:fs/promises')
-      const sessionDir = join(tmpRoot, 'sessions', 'test-limits')
+      const sessionDir = join(tmpRoot, 'sessions', '1004')
 
       const cpuMax = await readFile(join(sessionDir, 'cpu.max'), 'utf-8')
       expect(cpuMax.trim()).toBeTruthy()
@@ -102,23 +102,23 @@ describe('ResourceGuard', () => {
       await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
 
       const guard = new ResourceGuard(tmpRoot)
-      await guard.createScope('test-a')
-      await guard.createScope('test-b')
+      await guard.createScope(1005)
+      await guard.createScope(1006)
 
       const { stat } = await import('node:fs/promises')
-      await expect(stat(join(tmpRoot, 'sessions', 'test-a'))).resolves.toBeDefined()
-      await expect(stat(join(tmpRoot, 'sessions', 'test-b'))).resolves.toBeDefined()
+      await expect(stat(join(tmpRoot, 'sessions', '1005'))).resolves.toBeDefined()
+      await expect(stat(join(tmpRoot, 'sessions', '1006'))).resolves.toBeDefined()
     })
 
-    it('sanitizes sessionId for directory name', async () => {
+    it('uses the numeric sessionId for the directory name', async () => {
       await writeFile(join(tmpRoot, 'cgroup.controllers'), 'cpu io memory pids')
       await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
 
       const guard = new ResourceGuard(tmpRoot)
-      await guard.createScope('a/b:c d')
+      await guard.createScope(1007)
 
       const { stat } = await import('node:fs/promises')
-      await expect(stat(join(tmpRoot, 'sessions', 'a-b-c-d'))).resolves.toBeDefined()
+      await expect(stat(join(tmpRoot, 'sessions', '1007'))).resolves.toBeDefined()
     })
   })
 
@@ -166,7 +166,7 @@ describe('ResourceGuard', () => {
       await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
 
       const guard = new ResourceGuard(tmpRoot)
-      await guard.createScope('test')
+      await guard.createScope(1008)
       const caps = guard.getCapabilities()
 
       expect(caps.processIsolation).toBe('attach-pid')
@@ -190,7 +190,7 @@ describe('ResourceGuard', () => {
       await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
 
       const guard = new ResourceGuard(tmpRoot)
-      const scope = await guard.createScope('test-scope-ref')
+      const scope = await guard.createScope(1009)
       expect(guard.currentScope).toBe(scope)
     })
   })
@@ -201,11 +201,11 @@ describe('ResourceGuard', () => {
       await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
 
       const guard = new ResourceGuard(tmpRoot)
-      const scope1 = await guard.createScope('session-1')
-      const scope2 = await guard.createScope('session-2')
+      const scope1 = await guard.createScope(191146)
+      const scope2 = await guard.createScope(434159)
 
-      expect(guard.getScope('session-1')).toBe(scope1)
-      expect(guard.getScope('session-2')).toBe(scope2)
+      expect(guard.getScope(191146)).toBe(scope1)
+      expect(guard.getScope(434159)).toBe(scope2)
       expect(guard.activeScopeCount).toBe(2)
     })
 
@@ -214,11 +214,11 @@ describe('ResourceGuard', () => {
       await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
 
       const guard = new ResourceGuard(tmpRoot)
-      await guard.createScope('session-1')
-      await guard.createScope('session-2')
+      await guard.createScope(191146)
+      await guard.createScope(434159)
 
-      guard.unregisterScope('session-1')
-      expect(guard.getScope('session-1')).toBeUndefined()
+      guard.unregisterScope(191146)
+      expect(guard.getScope(191146)).toBeUndefined()
       expect(guard.activeScopeCount).toBe(1)
     })
 
@@ -227,13 +227,13 @@ describe('ResourceGuard', () => {
       await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
 
       const guard = new ResourceGuard(tmpRoot)
-      await guard.createScope('session-a')
-      await guard.createScope('session-b')
+      await guard.createScope(285711)
+      await guard.createScope(266989)
 
       const scopes = guard.listActiveScopes()
       expect(scopes).toHaveLength(2)
-      expect(scopes).toContainEqual(expect.objectContaining({ sessionId: 'session-a' }))
-      expect(scopes).toContainEqual(expect.objectContaining({ sessionId: 'session-b' }))
+      expect(scopes).toContainEqual(expect.objectContaining({ sessionId: 285711 }))
+      expect(scopes).toContainEqual(expect.objectContaining({ sessionId: 266989 }))
     })
 
     it('currentScope returns the most recently created scope', async () => {
@@ -241,8 +241,8 @@ describe('ResourceGuard', () => {
       await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
 
       const guard = new ResourceGuard(tmpRoot)
-      await guard.createScope('session-1')
-      const scope2 = await guard.createScope('session-2')
+      await guard.createScope(191146)
+      const scope2 = await guard.createScope(434159)
 
       expect(guard.currentScope).toBe(scope2)
     })
@@ -252,8 +252,8 @@ describe('ResourceGuard', () => {
       await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
 
       const guard = new ResourceGuard(tmpRoot)
-      const scope1 = await guard.createScope('session-dup')
-      const scope2 = await guard.createScope('session-dup')
+      const scope1 = await guard.createScope(415388)
+      const scope2 = await guard.createScope(415388)
 
       // 幂等：返回已存在的 scope，不抛错
       expect(scope2).toBe(scope1)
@@ -265,7 +265,7 @@ describe('ResourceGuard', () => {
       await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
 
       const guard = new ResourceGuard(tmpRoot)
-      expect(guard.getScope('nonexistent')).toBeUndefined()
+      expect(guard.getScope(999999)).toBeUndefined()
     })
 
     it('unregisterScope is idempotent for unknown sessionId', async () => {
@@ -274,7 +274,7 @@ describe('ResourceGuard', () => {
 
       const guard = new ResourceGuard(tmpRoot)
       // should not throw
-      guard.unregisterScope('nonexistent')
+      guard.unregisterScope(999999)
     })
   })
 
@@ -284,8 +284,8 @@ describe('ResourceGuard', () => {
       await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
 
       const guard = new ResourceGuard(tmpRoot)
-      const scope1 = await guard.createScope('session-alive')
-      const scope2 = await guard.createScope('session-alive')
+      const scope1 = await guard.createScope(589695)
+      const scope2 = await guard.createScope(589695)
 
       // 目录存在 → isAlive() 返回 true → 复用
       expect(scope2).toBe(scope1)
@@ -297,14 +297,14 @@ describe('ResourceGuard', () => {
       await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
 
       const guard = new ResourceGuard(tmpRoot)
-      const scope1 = await guard.createScope('session-stale')
+      const scope1 = await guard.createScope(847347)
 
       // 模拟 cgroup 目录被外部删除
       const { rm } = await import('node:fs/promises')
-      const cgroupPath = join(tmpRoot, 'sessions', 'session-stale')
+      const cgroupPath = join(tmpRoot, 'sessions', '847347')
       await rm(cgroupPath, { recursive: true, force: true })
 
-      const scope2 = await guard.createScope('session-stale')
+      const scope2 = await guard.createScope(847347)
 
       // 目录不存在 → isAlive() 返回 false → 不复用，重新创建
       expect(scope2).not.toBe(scope1)
@@ -317,8 +317,8 @@ describe('ResourceGuard', () => {
     it('Noop scope isAlive returns true (throws on create for missing cgroup root)', async () => {
       // 使用不存在的路径 → createScope 降级为 Noop
       const guard = new ResourceGuard('/nonexistent/root')
-      const noop1 = await guard.createScope('session-noop-alive')
-      const noop2 = await guard.createScope('session-noop-alive')
+      const noop1 = await guard.createScope(835667)
+      const noop2 = await guard.createScope(835667)
 
       // Noop scope 永远 alive → 幂等复用行为不变
       expect(noop2).toBe(noop1)
@@ -330,26 +330,26 @@ describe('ResourceGuard', () => {
       await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
 
       const guard = new ResourceGuard(tmpRoot)
-      const scope1 = await guard.createScope('session-recreate')
+      const scope1 = await guard.createScope(387949)
 
       // 模拟正常 cleanup: kill + close + unregister
       await scope1.kill()
       const ctrl = new AbortController()
       setTimeout(() => ctrl.abort(), 50)
       await scope1.close(ctrl.signal)
-      guard.unregisterScope('session-recreate')
+      guard.unregisterScope(387949)
 
       // 确认已从注册表移除
-      expect(guard.getScope('session-recreate')).toBeUndefined()
+      expect(guard.getScope(387949)).toBeUndefined()
 
       // 清理残留目录（测试非 cgroupfs 环境 rmdir 可能失败）
-      const cgroupPath = join(tmpRoot, 'sessions', 'session-recreate')
+      const cgroupPath = join(tmpRoot, 'sessions', '387949')
       await rm(cgroupPath, { recursive: true, force: true })
 
       // 再次创建应返回新 scope（不是复用旧对象）
-      const scope2 = await guard.createScope('session-recreate')
+      const scope2 = await guard.createScope(387949)
       expect(scope2).not.toBe(scope1)
-      expect(scope2.sessionId).toBe('session-recreate')
+      expect(scope2.sessionId).toBe(387949)
       expect(guard.activeScopeCount).toBe(1)
     })
   })
@@ -359,10 +359,10 @@ describe('ResourceGuard', () => {
       await writeFile(join(tmpRoot, 'cgroup.controllers'), 'cpu io memory pids')
       await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
       await mkdir(join(tmpRoot, 'sessions'), { recursive: true })
-      await mkdir(join(tmpRoot, 'sessions', 'ee-empty'))
+      await mkdir(join(tmpRoot, 'sessions', '1010'))
       const guard = new ResourceGuard(tmpRoot)
-      const scope = await guard.createScope('ee-empty')
-      expect(scope.sessionId).toBe('ee-empty')
+      const scope = await guard.createScope(1010)
+      expect(scope.sessionId).toBe(1010)
       const ctrl = new AbortController()
       setTimeout(() => ctrl.abort(), 50)
       await scope.close(ctrl.signal)
@@ -376,12 +376,12 @@ describe('ResourceGuard', () => {
       await writeFile(join(tmpRoot, 'cgroup.controllers'), 'cpu io memory pids')
       await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
       await mkdir(join(tmpRoot, 'sessions'), { recursive: true })
-      await mkdir(join(tmpRoot, 'sessions', 'ee-stuck'))
-      await writeFile(join(tmpRoot, 'sessions', 'ee-stuck', 'cgroup.procs'), '99999')
+      await mkdir(join(tmpRoot, 'sessions', '1011'))
+      await writeFile(join(tmpRoot, 'sessions', '1011', 'cgroup.procs'), '99999')
       const guard = new ResourceGuard(tmpRoot)
-      await expect(guard.createScope('ee-stuck')).rejects.toThrow(/Cannot create session cgroup/)
+      await expect(guard.createScope(1011)).rejects.toThrow(/Cannot create session cgroup/)
       const { rm } = await import('node:fs/promises')
-      await rm(join(tmpRoot, 'sessions', 'ee-stuck'), { recursive: true, force: true })
+      await rm(join(tmpRoot, 'sessions', '1011'), { recursive: true, force: true })
     })
   })
 
@@ -436,13 +436,13 @@ describe('ResourceGuard', () => {
     it('清理升级前遗留在 delegated root 的空 session-* cgroup', async () => {
       const { stat } = await import('node:fs/promises')
       await mkdir(join(tmpRoot, 'sessions'), { recursive: true })
-      await mkdir(join(tmpRoot, 'session-legacy-empty'))
+      await mkdir(join(tmpRoot, 'session-legacy'))
 
       const guard = new ResourceGuard(tmpRoot)
       const result = await guard.cleanupStaleSessionCgroups()
 
       expect(result.removed).toBe(1)
-      await expect(stat(join(tmpRoot, 'session-legacy-empty'))).rejects.toThrow()
+      await expect(stat(join(tmpRoot, 'session-legacy'))).rejects.toThrow()
     })
 
     it('delegatedRoot 不存在时安全返回零（不抛）', async () => {

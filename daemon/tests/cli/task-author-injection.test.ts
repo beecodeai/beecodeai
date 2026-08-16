@@ -29,7 +29,7 @@ describe('task CLI author 注入', () => {
   beforeEach(() => {
     vi.mocked(serverApiCall).mockReset()
     vi.mocked(serverApiCall).mockResolvedValue({})
-    setTestSessionContext({ agentId: 'claude-dev', taskId: 1029 })
+    setTestSessionContext({ agentId: 500954, taskId: 1029 })
   })
 
   afterEach(() => {
@@ -43,11 +43,11 @@ describe('task CLI author 注入', () => {
   }
 
   it('task create 注入 authorId 和 authorType=agent', async () => {
-    await runTaskCommand(['create', '--repo-id', 'r1', '--title', 'T'])
+    await runTaskCommand(['create', '--repo-id', '323794', '--title', 'T'])
     expect(serverApiCall).toHaveBeenCalledWith('task/create', {
-      repoId: 'r1',
+      repoId: 323794,
       title: 'T',
-      authorId: 'claude-dev',
+      authorId: 500954,
       authorType: 'agent',
       authorTaskId: 1029,
     })
@@ -59,13 +59,21 @@ describe('task CLI author 注入', () => {
     const path = resolve('./tmp/task-description.md')
     writeFileSync(path, description)
 
-    await runTaskCommand(['create', '--repo-id', 'r1', '--title', 'T', '--description-file', path])
+    await runTaskCommand([
+      'create',
+      '--repo-id',
+      '323794',
+      '--title',
+      'T',
+      '--description-file',
+      path,
+    ])
 
     expect(serverApiCall).toHaveBeenCalledWith('task/create', {
-      repoId: 'r1',
+      repoId: 323794,
       title: 'T',
       description,
-      authorId: 'claude-dev',
+      authorId: 500954,
       authorType: 'agent',
       authorTaskId: 1029,
     })
@@ -76,7 +84,7 @@ describe('task CLI author 注入', () => {
     expect(serverApiCall).toHaveBeenCalledWith('task/update', {
       id: 101,
       title: 'New',
-      authorId: 'claude-dev',
+      authorId: 500954,
       authorType: 'agent',
       authorTaskId: 1029,
     })
@@ -93,7 +101,7 @@ describe('task CLI author 注入', () => {
     expect(serverApiCall).toHaveBeenCalledWith('task/update', {
       id: 101,
       description,
-      authorId: 'claude-dev',
+      authorId: 500954,
       authorType: 'agent',
       authorTaskId: 1029,
     })
@@ -111,7 +119,7 @@ describe('task CLI author 注入', () => {
       runTaskCommand([
         'create',
         '--repo-id',
-        'r1',
+        '323794',
         '--title',
         'T',
         '--description',
@@ -128,7 +136,7 @@ describe('task CLI author 注入', () => {
     await runTaskCommand(['reopen', '--id', '101'])
     expect(serverApiCall).toHaveBeenCalledWith('task/reopen', {
       id: 101,
-      authorId: 'claude-dev',
+      authorId: 500954,
       authorType: 'agent',
       authorTaskId: 1029,
     })
@@ -139,7 +147,7 @@ describe('task CLI author 注入', () => {
     expect(serverApiCall).toHaveBeenCalledWith('task/setAutoFollowUp', {
       id: 101,
       enabled: false,
-      authorId: 'claude-dev',
+      authorId: 500954,
       authorType: 'agent',
       authorTaskId: 1029,
     })
@@ -151,28 +159,28 @@ describe('task CLI author 注入', () => {
       '--id',
       '101',
       '--resume',
-      'a1,a2',
+      '603396,28826',
       '--pause',
-      'a3',
+      '711696',
       '--executor',
-      'a1',
+      '603396',
       '--reviewer',
-      'a2',
+      '28826',
       '--remove',
-      'a4,a5',
+      '119853,773051',
     ])
     expect(serverApiCall).toHaveBeenCalledWith('task/updateAgents', {
       id: 101,
       changes: [
-        { action: 'resume_agent', agentId: 'a1' },
-        { action: 'resume_agent', agentId: 'a2' },
-        { action: 'assign_role', role: 'executor', toAgentId: 'a1' },
-        { action: 'assign_role', role: 'reviewer', toAgentId: 'a2' },
-        { action: 'pause_agent', agentId: 'a3' },
-        { action: 'remove_agent', agentId: 'a4' },
-        { action: 'remove_agent', agentId: 'a5' },
+        { action: 'resume_agent', agentId: 603396 },
+        { action: 'resume_agent', agentId: 28826 },
+        { action: 'assign_role', role: 'executor', toAgentId: 603396 },
+        { action: 'assign_role', role: 'reviewer', toAgentId: 28826 },
+        { action: 'pause_agent', agentId: 711696 },
+        { action: 'remove_agent', agentId: 119853 },
+        { action: 'remove_agent', agentId: 773051 },
       ],
-      authorId: 'claude-dev',
+      authorId: 500954,
       authorType: 'agent',
       authorTaskId: 1029,
     })
@@ -196,7 +204,7 @@ describe('task CLI author 注入', () => {
     }) as never)
 
     await expect(
-      runTaskCommand(['update-agents', '--id', '101', '--pause', 'a1', '--resume', 'a1']),
+      runTaskCommand(['update-agents', '--id', '101', '--pause', '603396', '--resume', '603396']),
     ).rejects.toThrow('exit')
     expect(serverApiCall).not.toHaveBeenCalled()
     exit.mockRestore()
@@ -204,8 +212,8 @@ describe('task CLI author 注入', () => {
 
   it.each([
     ['没有变更选项', ['update-agents', '--id', '101']],
-    ['CSV 包含空 AgentID', ['update-agents', '--id', '101', '--pause', 'a1,,a2']],
-    ['同一选项包含重复 AgentID', ['update-agents', '--id', '101', '--remove', 'a1,a1']],
+    ['CSV 包含空 AgentID', ['update-agents', '--id', '101', '--pause', '603396,,28826']],
+    ['同一选项包含重复 AgentID', ['update-agents', '--id', '101', '--remove', '603396,603396']],
   ])('task update-agents 在调用 API 前拒绝%s', async (_name, args) => {
     const exit = vi.spyOn(process, 'exit').mockImplementation((() => {
       throw new Error('exit')
@@ -239,7 +247,7 @@ describe('task CLI author 注入', () => {
     expect(serverApiCall).toHaveBeenCalledWith('task/link', {
       id: 101,
       relatedId: 102,
-      authorId: 'claude-dev',
+      authorId: 500954,
       authorType: 'agent',
       authorTaskId: 1029,
     })
@@ -257,11 +265,11 @@ describe('task CLI author 注入', () => {
   })
 
   it('session context agentId 改变时 authorId 跟着变', async () => {
-    setTestSessionContext({ agentId: 'another-agent', taskId: 1029 })
+    setTestSessionContext({ agentId: 162299, taskId: 1029 })
     await runTaskCommand(['reopen', '--id', '101'])
     expect(serverApiCall).toHaveBeenCalledWith('task/reopen', {
       id: 101,
-      authorId: 'another-agent',
+      authorId: 162299,
       authorType: 'agent',
       authorTaskId: 1029,
     })
@@ -272,7 +280,7 @@ describe('comment CLI author 注入', () => {
   beforeEach(() => {
     vi.mocked(serverApiCall).mockReset()
     vi.mocked(serverApiCall).mockResolvedValue({})
-    setTestSessionContext({ agentId: 'claude-dev', taskId: 1029 })
+    setTestSessionContext({ agentId: 500954, taskId: 1029 })
   })
 
   afterEach(() => {
@@ -290,7 +298,7 @@ describe('comment CLI author 注入', () => {
     expect(serverApiCall).toHaveBeenCalledWith('comment/create', {
       taskId: 101,
       content: 'hello',
-      authorId: 'claude-dev',
+      authorId: 500954,
       authorType: 'agent',
       authorTaskId: 1029,
     })
@@ -307,7 +315,7 @@ describe('comment CLI author 注入', () => {
     expect(serverApiCall).toHaveBeenCalledWith('comment/create', {
       taskId: 101,
       content,
-      authorId: 'claude-dev',
+      authorId: 500954,
       authorType: 'agent',
       authorTaskId: 1029,
     })
@@ -329,7 +337,7 @@ describe('comment CLI author 注入', () => {
         taskId: 101,
         content: '成果',
         workflowAction: workflowAction,
-        authorId: 'claude-dev',
+        authorId: 500954,
         authorType: 'agent',
         authorTaskId: 1029,
       })

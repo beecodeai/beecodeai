@@ -8,8 +8,10 @@ import { useEffect, useMemo } from 'react'
 import { Button } from '@/components/ui/index.js'
 import { cn } from '@/lib/utils'
 
+export type PickerId = string | number
+
 export interface PickerItem {
-  id: string
+  id: PickerId
   label: string
   subtitle?: string
   /** 置灰不可选（单选/多选均跳过） */
@@ -20,10 +22,10 @@ interface PickerModalProps {
   visible: boolean
   title: string
   items: PickerItem[]
-  selectedId?: string | null // 单选模式
+  selectedId?: PickerId | null // 单选模式
   onSelect?: (item: PickerItem) => void // 单选模式
   mode?: 'single' | 'multi' // 多选模式，默认 'single'
-  selectedIds?: string[] // 多选模式
+  selectedIds?: PickerId[] // 多选模式
   onToggle?: (item: PickerItem) => void // 多选模式
   onClose: () => void
   emptyText?: string

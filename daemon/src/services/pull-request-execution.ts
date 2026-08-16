@@ -15,7 +15,7 @@ interface PullRequestExecutionRegistry {
 }
 
 export interface PullRequestExecutionDependencies {
-  resolveWorkdir(sessionId: string): Promise<string>
+  resolveWorkdir(sessionId: number): Promise<string>
   command?: PullRequestCommand
   createRegistry?(dependencies: PullRequestAdapterDependencies): PullRequestExecutionRegistry
 }
@@ -32,7 +32,7 @@ export function createPullRequestExecutionOperations(
   dependencies: PullRequestExecutionDependencies,
 ) {
   const command = dependencies.command ?? runPullRequestCommand
-  const resolve = async (sessionId: string, url: string) => {
+  const resolve = async (sessionId: number, url: string) => {
     const workdir = await dependencies.resolveWorkdir(sessionId)
     const adapterCommand: PullRequestCommand = (tool, args, options) =>
       command(tool, args, { ...options, cwd: workdir })
@@ -46,7 +46,7 @@ export function createPullRequestExecutionOperations(
   }
 
   return {
-    async view(sessionId: string, url: string): Promise<PullRequestSnapshot> {
+    async view(sessionId: number, url: string): Promise<PullRequestSnapshot> {
       const resolved = await resolve(sessionId, url)
       try {
         return await resolved.adapter.view(resolved.ref)
@@ -54,7 +54,7 @@ export function createPullRequestExecutionOperations(
         throw executionError('PullRequestViewFailed', error)
       }
     },
-    async merge(sessionId: string, url: string): Promise<PullRequestExecutionMergeResult> {
+    async merge(sessionId: number, url: string): Promise<PullRequestExecutionMergeResult> {
       const resolved = await resolve(sessionId, url)
       let execution: PullRequestCommandResult
       try {

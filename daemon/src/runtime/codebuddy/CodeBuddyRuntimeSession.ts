@@ -26,7 +26,7 @@ import { convertCodeBuddyMessage } from './converter'
 /** CodeBuddyRuntimeSession 初始化参数 */
 export interface CodeBuddySessionInit {
   /** daemon 预生成的 session ID（持久化用） */
-  sessionId: string
+  sessionId: number
   /** 每轮 query 共享的基础 Options（不含 sessionId/resume，由本类按轮填充） */
   baseOptions: Options
   /**
@@ -41,7 +41,7 @@ export interface CodeBuddySessionInit {
 type TurnMode = 'new' | 'resume'
 
 export class CodeBuddyRuntimeSession extends TurnOrientedSession {
-  readonly sessionId: string
+  readonly sessionId: number
   get runtimeSessionId(): string {
     return this.codebuddySessionId
   }
@@ -78,7 +78,7 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
     await query.connect()
 
     // Worker startup 已完成 resume preflight；每轮沿同一真实 ID resume。
-    const activeId = this.currentMode === 'new' ? this.sessionId : this.resumeId
+    const activeId = this.resumeId
     this.resumeId = activeId
     this.codebuddySessionId = activeId
     this.currentMode = 'resume'
@@ -114,7 +114,7 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
       options.resume = this.resumeId
     } else {
       delete (options as Record<string, unknown>).resume
-      options.sessionId = this.sessionId
+      options.sessionId = this.codebuddySessionId
     }
     return sdkQuery({ prompt: text, options })
   }

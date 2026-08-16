@@ -20,22 +20,22 @@ interface ComputerState {
   loading: boolean
   error: string | null
   creationResult: CreateComputerResult | null
-  healthByComputerId: Record<string, ComputerHealthEntry>
+  healthByComputerId: Record<number, ComputerHealthEntry>
   fetchComputers(): Promise<void>
-  createComputer(displayName: string): Promise<CreateComputerResult>
-  renameComputer(id: string, displayName: string): Promise<void>
-  deleteComputer(id: string): Promise<void>
-  refreshComputerHealth(computerId: string): Promise<void>
-  refreshComputerHealthList(computerIds: string[]): Promise<void>
+  createComputer(name: string): Promise<CreateComputerResult>
+  renameComputer(id: number, name: string): Promise<void>
+  deleteComputer(id: number): Promise<void>
+  refreshComputerHealth(computerId: number): Promise<void>
+  refreshComputerHealthList(computerIds: number[]): Promise<void>
   clearCreationResult(): void
   reset(): void
 }
 
-const healthInFlight = new Map<string, Promise<void>>()
-const healthVersions = new Map<string, number>()
+const healthInFlight = new Map<number, Promise<void>>()
+const healthVersions = new Map<number, number>()
 let healthGeneration = 0
 
-function invalidateComputerHealth(computerId: string): void {
+function invalidateComputerHealth(computerId: number): void {
   healthVersions.set(computerId, (healthVersions.get(computerId) ?? 0) + 1)
   healthInFlight.delete(computerId)
 }
@@ -57,7 +57,7 @@ const initialState = {
   loading: false,
   error: null as string | null,
   creationResult: null as CreateComputerResult | null,
-  healthByComputerId: {} as Record<string, ComputerHealthEntry>,
+  healthByComputerId: {} as Record<number, ComputerHealthEntry>,
 }
 
 export const useComputerStore = create<ComputerState>()((set) => ({
@@ -73,11 +73,11 @@ export const useComputerStore = create<ComputerState>()((set) => ({
       throw error
     }
   },
-  async createComputer(displayName) {
+  async createComputer(name) {
     const client = getClient()
     if (!client) throw new Error('未连接 Server')
     try {
-      const result = await client.computer.create({ displayName: displayName.trim() })
+      const result = await client.computer.create({ name: name.trim() })
       const created = await client.computer.get({ id: result.computerId })
       set((state) => ({ computers: [...state.computers, created], creationResult: result }))
       return result
@@ -88,11 +88,11 @@ export const useComputerStore = create<ComputerState>()((set) => ({
       throw error
     }
   },
-  async renameComputer(id, displayName) {
+  async renameComputer(id, name) {
     const client = getClient()
     if (!client) throw new Error('未连接 Server')
     try {
-      const updated = await client.computer.rename({ id, displayName: displayName.trim() })
+      const updated = await client.computer.rename({ id, name: name.trim() })
       set((state) => ({
         computers: state.computers.map((computer) => (computer.id === id ? updated : computer)),
       }))

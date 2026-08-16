@@ -23,7 +23,7 @@ function makeSession(): IRuntimeSession {
   const interrupted = new Promise<void>((resolve) => (interrupt = resolve))
   let activeTurn = false
   return {
-    sessionId: 's1',
+    sessionId: 335153,
     runtimeSessionId: 'pi-native-1',
     prompt: vi.fn(async () => {
       activeTurn = true
@@ -66,9 +66,9 @@ describe('managed Runtime Worker HTTP server', () => {
     }
     const startConfig = {
       runtimeType: 'mimocode' as const,
-      sessionId: 's1',
+      sessionId: 335153,
       taskId: 1013,
-      agentId: 'a1',
+      agentId: 603396,
       wrappersDir: '/task/session/wrappers',
       workdir: dir,
       messageStorePath: join(dir, 'messages.sqlite'),
@@ -80,7 +80,7 @@ describe('managed Runtime Worker HTTP server', () => {
         : new Response('null', { status: 200 }),
     ) as unknown as typeof fetch
     const worker = createWorkerServer({
-      sessionId: 's1',
+      sessionId: 335153,
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
       loadSession: vi.fn().mockResolvedValue({ runtime: session, warnings: [] }),
@@ -100,9 +100,9 @@ describe('managed Runtime Worker HTTP server', () => {
     const storePath = join(dir, 'messages.sqlite')
     const startConfig = {
       runtimeType: 'pi' as const,
-      sessionId: 's1',
+      sessionId: 335153,
       taskId: 1013,
-      agentId: 'a1',
+      agentId: 603396,
       wrappersDir: '/task/session/wrappers',
       workdir: dir,
       messageStorePath: storePath,
@@ -127,7 +127,7 @@ describe('managed Runtime Worker HTTP server', () => {
     }) as unknown as typeof fetch
     const loadSession = vi.fn().mockResolvedValue({ runtime: makeSession(), warnings: [] })
     const worker = createWorkerServer({
-      sessionId: 's1',
+      sessionId: 335153,
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
       loadSession,
@@ -140,7 +140,7 @@ describe('managed Runtime Worker HTTP server', () => {
     })
     expect(callbacks[0]).toEqual({
       path: '/api/daemon/runtimeWorker/bootstrap',
-      body: { sessionId: 's1', pid: process.pid, port },
+      body: { sessionId: 335153, pid: process.pid, port },
     })
 
     const baseUrl = `http://127.0.0.1:${port}`
@@ -184,7 +184,7 @@ describe('managed Runtime Worker HTTP server', () => {
     expect(closeResult.committedThrough).toBeGreaterThan(0)
     await worker.closed
 
-    const reader = new SessionMessageReader('s1', storePath)
+    const reader = new SessionMessageReader(335153, storePath)
     expect(reader.maxSeq()).toBe(closeResult.committedThrough)
     expect(reader.listNormalizedAfter(0).map((row) => row.contentType)).toEqual([
       'user_prompt',
@@ -224,9 +224,9 @@ describe('managed Runtime Worker HTTP server', () => {
     const error = new RuntimeWorkerResumeInvalidError('not_found', 'session was not found')
     const startConfig = {
       runtimeType: 'pi' as const,
-      sessionId: 's1',
+      sessionId: 335153,
       taskId: 1013,
-      agentId: 'a1',
+      agentId: 603396,
       wrappersDir: '/task/session/wrappers',
       workdir: dir,
       messageStorePath: join(dir, 'messages.sqlite'),
@@ -238,7 +238,7 @@ describe('managed Runtime Worker HTTP server', () => {
         : new Response('null', { status: 200 }),
     ) as unknown as typeof fetch
     const worker = createWorkerServer({
-      sessionId: 's1',
+      sessionId: 335153,
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
       loadSession: vi.fn().mockRejectedValue(error),
@@ -253,9 +253,9 @@ describe('managed Runtime Worker HTTP server', () => {
     const storePath = join(dir, 'messages.sqlite')
     const startConfig = {
       runtimeType: 'kimicode' as const,
-      sessionId: 's1',
+      sessionId: 335153,
       taskId: 1013,
-      agentId: 'a1',
+      agentId: 603396,
       wrappersDir: '/task/session/wrappers',
       workdir: dir,
       messageStorePath: storePath,
@@ -267,7 +267,7 @@ describe('managed Runtime Worker HTTP server', () => {
         : new Response('null', { status: 200 }),
     ) as unknown as typeof fetch
     const worker = createWorkerServer({
-      sessionId: 's1',
+      sessionId: 335153,
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
       loadSession: vi.fn().mockResolvedValue({ runtime: makeSession(), warnings: [] }),
@@ -282,7 +282,7 @@ describe('managed Runtime Worker HTTP server', () => {
     await fetch(`http://127.0.0.1:${port}/api/worker/close`, { method: 'POST' })
     await worker.closed
 
-    const reader = new SessionMessageReader('s1', storePath)
+    const reader = new SessionMessageReader(335153, storePath)
     expect(reader.listAfter(0, reader.maxSeq())[0]?.runtimeType).toBe('kimicode')
     reader.close()
   })
@@ -293,9 +293,9 @@ describe('managed Runtime Worker HTTP server', () => {
     const storePath = join(dir, 'messages.sqlite')
     const startConfig = {
       runtimeType: 'opencode' as const,
-      sessionId: 's1',
+      sessionId: 335153,
       taskId: 1013,
-      agentId: 'a1',
+      agentId: 603396,
       wrappersDir: '/task/session/wrappers',
       workdir: dir,
       messageStorePath: storePath,
@@ -307,7 +307,7 @@ describe('managed Runtime Worker HTTP server', () => {
         : new Response('null', { status: 200 }),
     ) as unknown as typeof fetch
     const worker = createWorkerServer({
-      sessionId: 's1',
+      sessionId: 335153,
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
       loadSession: vi.fn().mockResolvedValue({ runtime: makeSession(), warnings: [] }),
@@ -323,7 +323,7 @@ describe('managed Runtime Worker HTTP server', () => {
     await fetch(`http://127.0.0.1:${port}/api/worker/close`, { method: 'POST' })
     await worker.closed
 
-    const reader = new SessionMessageReader('s1', storePath)
+    const reader = new SessionMessageReader(335153, storePath)
     expect(reader.listAfter(0, reader.maxSeq())[0]?.runtimeType).toBe('opencode')
     reader.close()
   })
@@ -336,9 +336,9 @@ describe('managed Runtime Worker HTTP server', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionClosed })
     const startConfig = {
       runtimeType: 'pi' as const,
-      sessionId: 's1',
+      sessionId: 335153,
       taskId: 1013,
-      agentId: 'a1',
+      agentId: 603396,
       wrappersDir: '/task/session/wrappers',
       workdir: dir,
       messageStorePath: storePath,
@@ -358,7 +358,7 @@ describe('managed Runtime Worker HTTP server', () => {
       return new Response('null', { status: 200, headers: { 'content-type': 'application/json' } })
     }) as unknown as typeof fetch
     const worker = createWorkerServer({
-      sessionId: 's1',
+      sessionId: 335153,
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
       loadSession: vi.fn().mockResolvedValue({ runtime: makeSession(), warnings: [] }),
@@ -370,16 +370,16 @@ describe('managed Runtime Worker HTTP server', () => {
       const result = (await client.request('/api/worker/close', body)) as {
         committedThrough: number
       }
-      expect(registry.get('s1')).toBeDefined()
-      registry.projectWorkerMessages('s1', result.committedThrough)
+      expect(registry.get(335153)).toBeDefined()
+      registry.projectWorkerMessages(335153, result.committedThrough)
       return null
     })
-    registry.registerPlaceholder('s1')
-    registry.attachTurnQueue('s1')
+    registry.registerPlaceholder(335153)
+    registry.attachTurnQueue(335153)
     registry.openWorkerSession({
-      sessionId: 's1',
+      sessionId: 335153,
       taskId: 1013,
-      agentId: 'a1',
+      agentId: 603396,
       wrappersDir: '/task/session/wrappers',
       runtimeType: 'pi',
       runtimeSession: handle,
@@ -389,10 +389,10 @@ describe('managed Runtime Worker HTTP server', () => {
     await expect(handle.prompt({ text: 'hello' })).resolves.toEqual({
       disposition: 'started-turn',
     })
-    await registry.close('s1')
+    await registry.close(335153)
     await worker.closed
 
-    expect(registry.get('s1')).toBeUndefined()
+    expect(registry.get(335153)).toBeUndefined()
     expect(onSessionClosed).toHaveBeenCalledOnce()
   })
 
@@ -406,9 +406,9 @@ describe('managed Runtime Worker HTTP server', () => {
     let deliverCommitNotification = true
     const startConfig = {
       runtimeType: 'mimocode' as const,
-      sessionId: 's1',
+      sessionId: 335153,
       taskId: 1013,
-      agentId: 'a1',
+      agentId: 603396,
       wrappersDir: '/task/session/wrappers',
       workdir: dir,
       messageStorePath: storePath,
@@ -433,7 +433,7 @@ describe('managed Runtime Worker HTTP server', () => {
     }) as unknown as typeof fetch
     const closeError = new Error('mimo close exploded')
     const runtime: IRuntimeSession = {
-      sessionId: 's1',
+      sessionId: 335153,
       runtimeSessionId: 'mimo-native-1',
       prompt: vi.fn().mockResolvedValue({ disposition: 'started-turn' }),
       close: vi.fn().mockRejectedValue(closeError),
@@ -443,7 +443,7 @@ describe('managed Runtime Worker HTTP server', () => {
     }
     const onClosed = vi.fn()
     const worker = createWorkerServer({
-      sessionId: 's1',
+      sessionId: 335153,
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
       loadSession: vi.fn().mockResolvedValue({ runtime, warnings: [] }),
@@ -454,25 +454,25 @@ describe('managed Runtime Worker HTTP server', () => {
     const handle = new WorkerRuntimeSessionHandle(runtime.runtimeSessionId, (path, body) =>
       client.request(path, body),
     )
-    registry.registerPlaceholder('s1')
-    registry.attachTurnQueue('s1')
+    registry.registerPlaceholder(335153)
+    registry.attachTurnQueue(335153)
     registry.openWorkerSession({
-      sessionId: 's1',
+      sessionId: 335153,
       taskId: 1013,
-      agentId: 'a1',
+      agentId: 603396,
       wrappersDir: '/task/session/wrappers',
       runtimeType: 'mimocode',
       runtimeSession: handle,
       messageStorePath: storePath,
     })
     const projected: unknown[] = []
-    registry.get('s1')!.buffer.addListener((event) => projected.push(event.event))
+    registry.get(335153)!.buffer.addListener((event) => projected.push(event.event))
     deliverCommitNotification = false
 
-    await expect(registry.close('s1')).rejects.toThrow('mimo close exploded')
+    await expect(registry.close(335153)).rejects.toThrow('mimo close exploded')
     await worker.closed
 
-    const reader = new SessionMessageReader('s1', storePath)
+    const reader = new SessionMessageReader(335153, storePath)
     const maxSeq = reader.maxSeq()
     const messages = reader.listAfter(0, maxSeq)
     reader.close()
@@ -508,7 +508,7 @@ describe('managed Runtime Worker HTTP server', () => {
         }),
       }),
     )
-    expect(registry.get('s1')).toBeUndefined()
+    expect(registry.get(335153)).toBeUndefined()
     expect(existsSync(`${storePath}.writer-lease`)).toBe(false)
     expect(onClosed).toHaveBeenCalledWith('mimocode')
     await expect(

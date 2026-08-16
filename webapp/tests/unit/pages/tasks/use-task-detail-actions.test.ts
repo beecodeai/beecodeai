@@ -51,57 +51,53 @@ describe('useTaskDetailActions comment payloads', () => {
   })
 
   it('sends mention markdown unchanged without the retired mentioned_agentIds field', async () => {
-    const { result } = renderHook(() => useTaskDetailActions('task-1'))
+    const { result } = renderHook(() => useTaskDetailActions(1))
 
     await act(() => result.current.handleSend(mentionContent))
 
     expect(addComment).toHaveBeenCalledWith({
-      taskId: 'task-1',
+      taskId: 1,
       content: mentionContent,
-      authorType: 'human',
     })
   })
 
   it('sends a normal comment unchanged', async () => {
-    const { result } = renderHook(() => useTaskDetailActions('task-1'))
+    const { result } = renderHook(() => useTaskDetailActions(1))
 
     await act(() => result.current.handleSend('普通评论'))
 
     expect(addComment).toHaveBeenCalledWith({
-      taskId: 'task-1',
+      taskId: 1,
       content: '普通评论',
-      authorType: 'human',
     })
   })
 
   it('sends an empty Boss confirmation Workflow action', async () => {
-    const { result } = renderHook(() => useTaskDetailActions('task-1'))
+    const { result } = renderHook(() => useTaskDetailActions(1))
 
     await act(() => result.current.handleSend('', 'approve-proposal'))
 
     expect(addComment).toHaveBeenCalledWith({
-      taskId: 'task-1',
+      taskId: 1,
       content: '',
-      authorType: 'human',
       workflowAction: 'approve-proposal',
     })
   })
 
   it('sends a Workflow action with the comment', async () => {
-    const { result } = renderHook(() => useTaskDetailActions('task-1'))
+    const { result } = renderHook(() => useTaskDetailActions(1))
 
     await act(() => result.current.handleSend(mentionContent, 'request-review'))
 
     expect(addComment).toHaveBeenCalledWith({
-      taskId: 'task-1',
+      taskId: 1,
       content: mentionContent,
-      authorType: 'human',
       workflowAction: 'request-review',
     })
   })
 
   it('retries mention markdown without the retired mentioned_agentIds field', async () => {
-    const { result } = renderHook(() => useTaskDetailActions('task-1'))
+    const { result } = renderHook(() => useTaskDetailActions(1))
 
     await act(() =>
       result.current.handleRetry({ content: mentionContent, optimisticKey: 'optimistic-1' }),
@@ -109,34 +105,33 @@ describe('useTaskDetailActions comment payloads', () => {
 
     expect(removeOptimisticComment).toHaveBeenCalledWith('optimistic-1')
     expect(addComment).toHaveBeenCalledWith({
-      taskId: 'task-1',
+      taskId: 1,
       content: mentionContent,
-      authorType: 'human',
     })
   })
 
   it('updates auto follow-up through the Boss task action', async () => {
-    const { result } = renderHook(() => useTaskDetailActions('task-1'))
+    const { result } = renderHook(() => useTaskDetailActions(1))
 
     await act(() => result.current.handleAutoFollowUpChange(true))
 
-    expect(updateAutoFollowUp).toHaveBeenCalledWith('task-1', true)
+    expect(updateAutoFollowUp).toHaveBeenCalledWith(1, true)
   })
 
   it.each([
-    ['handleAssignTaskRole', assignTaskRole, ['agent-a', 'executor']],
-    ['handlePauseTaskAgent', pauseTaskAgent, ['agent-a']],
-    ['handleResumeTaskAgent', resumeTaskAgent, ['agent-a']],
+    ['handleAssignTaskRole', assignTaskRole, [2, 'executor']],
+    ['handlePauseTaskAgent', pauseTaskAgent, [2]],
+    ['handleResumeTaskAgent', resumeTaskAgent, [2]],
   ] as const)('%s 失败时刷新最新 Task', async (handlerName, mutation, args) => {
     mutation.mockRejectedValueOnce(new Error('mutation failed'))
-    const { result } = renderHook(() => useTaskDetailActions('task-1'))
+    const { result } = renderHook(() => useTaskDetailActions(1))
 
     await act(async () => {
       const handler = result.current[handlerName] as (...handlerArgs: string[]) => Promise<void>
       await handler(...args)
     })
 
-    expect(loadTask).toHaveBeenCalledWith('task-1')
+    expect(loadTask).toHaveBeenCalledWith(1)
   })
 
   it.each([
@@ -150,7 +145,7 @@ describe('useTaskDetailActions comment payloads', () => {
         resolveSessions = resolve
       }),
     )
-    const { result } = renderHook(() => useTaskDetailActions('task-1'))
+    const { result } = renderHook(() => useTaskDetailActions(1))
 
     let settled = false
     const pending = (result.current[handlerName] as (agentId: string) => Promise<void>)('agent-a')
@@ -163,7 +158,7 @@ describe('useTaskDetailActions comment payloads', () => {
       await Promise.resolve()
     })
 
-    expect(fetchSessions).toHaveBeenCalledWith('task-1')
+    expect(fetchSessions).toHaveBeenCalledWith(1)
     expect(settled).toBe(true)
 
     resolveSessions()

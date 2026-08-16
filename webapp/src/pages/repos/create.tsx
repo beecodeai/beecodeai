@@ -16,7 +16,6 @@ import { type PickerItem, PickerModal } from '@/components/picker-modal'
 import { Button, FormField, Input, Textarea } from '@/components/ui'
 import { useComputerStore } from '@/services/computer-store'
 import { useRepoStore } from '@/services/repo-store'
-import { validateSlug } from '@/utils/validation'
 import { RepoCredentialField } from './repo-credential-field'
 import { RepoSetupField } from './repo-setup-fields'
 import { useRepoCredentials } from './use-repo-credentials'
@@ -36,11 +35,11 @@ export function RepoCreate() {
   const computers = useComputerStore((state) => state.computers)
   const fetchComputers = useComputerStore((state) => state.fetchComputers)
   const availableComputers = computers.filter((computer) => computer.deletedAt === null)
-  const [computerId, setComputerId] = useState('')
+  const [computerId, setComputerId] = useState<number | null>(null)
   const [showComputerPicker, setShowComputerPicker] = useState(false)
 
   const [repoType, setRepoType] = useState<'git' | 'local_path'>('git')
-  const [slug, setSlug] = useState('')
+  const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [gitUrl, setGitUrl] = useState('')
   const [branch, setBranch] = useState('main')
@@ -63,8 +62,10 @@ export function RepoCreate() {
   // 关联凭证（加载列表 / 多选 / 移除逻辑在 hook 内复用）
   const dsPicker = useRepoCredentials()
 
-  const slugError = slug ? validateSlug(slug, 'Slug') : null
-  const slugDuplicate = repos.some((r) => r.id === slug)
+  const normalizedName = name.trim()
+  const nameDuplicate = repos.some(
+    (repo) => repo.name.toLocaleLowerCase() === normalizedName.toLocaleLowerCase(),
+  )
 
   function handleTypeChange(type: 'git' | 'local_path') {
     setError('')
@@ -79,13 +80,12 @@ export function RepoCreate() {
 
   function handleSave() {
     // 前置校验
-    const slugErr = validateSlug(slug, 'Slug')
-    if (slugErr) {
-      setError(slugErr)
+    if (!normalizedName) {
+      setError('请输入名称')
       return
     }
-    if (slugDuplicate) {
-      setError('该 Slug 已存在')
+    if (nameDuplicate) {
+      setError('该名称已存在')
       return
     }
     if (repoType === 'local_path') {
@@ -103,7 +103,7 @@ export function RepoCreate() {
     setSaving(true)
 
     const base = {
-      id: slug,
+      name: normalizedName,
       repoType,
       description: description || undefined,
       credentialIds: dsPicker.credentialIds,
@@ -139,11 +139,10 @@ export function RepoCreate() {
   }
 
   const canSave =
-    slug &&
-    !validateSlug(slug, 'Slug') &&
-    !slugDuplicate &&
+    normalizedName &&
+    !nameDuplicate &&
     !saving &&
-    (repoType === 'git' || (computerId && !validateLocalPathFormat(localPath)))
+    (repoType === 'git' || (computerId !== null && !validateLocalPathFormat(localPath)))
 
   return (
     <PageLayout>
@@ -182,14 +181,14 @@ export function RepoCreate() {
             </div>
           </FormField>
 
-          <FormField label="Slug" required>
+          <FormField label="名称" required>
             <Input
               type="text"
-              value={slug}
-              onChange={(e) => setSlug(e.target.value)}
-              placeholder="my-repo"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="例如：官方网站"
               autoComplete="off"
-              error={slugError || (slugDuplicate && !slugError ? '该 Slug 已存在' : undefined)}
+              error={nameDuplicate ? '该名称已存在' : undefined}
             />
           </FormField>
 
@@ -293,7 +292,7 @@ export function RepoCreate() {
                   className="w-full rounded-md border border-input px-3 py-2 text-left text-sm"
                   onClick={() => setShowComputerPicker(true)}
                 >
-                  {availableComputers.find((computer) => computer.id === computerId)?.displayName ||
+                  {availableComputers.find((computer) => computer.id === computerId)?.name ||
                     '选择 Computer'}
                 </button>
               </FormField>
@@ -342,12 +341,14 @@ export function RepoCreate() {
           (computer) =>
             ({
               id: computer.id,
-              label: computer.displayName,
-              subtitle: computer.id,
+              label: computer.name,
+              subtitle: `#${computer.id}`,
             }) satisfies PickerItem,
         )}
         selectedId={computerId}
-        onSelect={(item) => setComputerId(item.id)}
+        onSelect={(item) => {
+          if (typeof item.id === 'number') setComputerId(item.id)
+        }}
         onClose={() => setShowComputerPicker(false)}
       />
 

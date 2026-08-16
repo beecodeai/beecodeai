@@ -3,14 +3,14 @@ import { TaskRowSchema } from '../../src/schemas/wire-outbound/tasks'
 
 const task = {
   id: 1001,
-  repoId: 'repo',
+  repoId: 681312,
   title: 'roles',
   description: '',
   status: 'open' as const,
-  agentIds: ['alpha'],
+  agentIds: [655691],
   pausedAgentIds: [],
-  executorAgentId: 'alpha',
-  reviewerAgentId: 'alpha',
+  executorAgentId: 655691,
+  reviewerAgentId: 655691,
   lastEventId: null,
   createdAt: 1,
   updatedAt: 1,
@@ -30,8 +30,8 @@ const task = {
 describe('TaskRowSchema roles', () => {
   it('returns both nullable current role snapshots', () => {
     expect(TaskRowSchema.parse(task)).toMatchObject({
-      executorAgentId: 'alpha',
-      reviewerAgentId: 'alpha',
+      executorAgentId: 655691,
+      reviewerAgentId: 655691,
     })
   })
 

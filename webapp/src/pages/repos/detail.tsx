@@ -16,18 +16,21 @@ import { Button, FormField, Input, Textarea } from '@/components/ui'
 import { getComputerLabel } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
 import { useRepoStore } from '@/services/repo-store'
+import { parsePositiveIdParam } from '@/utils/task-id'
 import { RepoCredentialField } from './repo-credential-field'
 import { RepoSetupField } from './repo-setup-fields'
 import { sameArray, useRepoCredentials } from './use-repo-credentials'
 
 export function RepoDetail() {
-  const { id } = useParams<{ id: string }>()
+  const { id: idParam } = useParams<{ id: string }>()
+  const id = parsePositiveIdParam(idParam)
   const navigate = useNavigate()
   const { repos, updateRepo, removeRepo, fetchRepo } = useRepoStore()
   const computers = useComputerStore((state) => state.computers)
   const fetchComputers = useComputerStore((state) => state.fetchComputers)
   const repo = repos.find((r) => r.id === id)
 
+  const [name, setName] = useState(() => repo?.name ?? '')
   const [description, setDescription] = useState(() => repo?.description ?? '')
   const [gitUrl, setGitUrl] = useState(() => repo?.gitUrl ?? '')
   const [branch, setBranch] = useState(() => repo?.branch ?? '')
@@ -56,6 +59,7 @@ export function RepoDetail() {
 
   useEffect(() => {
     if (repo) {
+      setName(repo.name)
       setDescription(repo.description ?? '')
       setGitUrl(repo.gitUrl ?? '')
       setBranch(repo.branch)
@@ -87,6 +91,7 @@ export function RepoDetail() {
   const isLocalPath = repo.repoType === 'local_path'
 
   function handleSave() {
+    if (!repo) return
     // localPath 类型必须校验路径非空
     if (isLocalPath && !localPath.trim()) {
       setError('请输入固定路径')
@@ -96,10 +101,10 @@ export function RepoDetail() {
     setSaving(true)
     setError('')
 
-    const base = { description: description || undefined }
+    const base = { name: name.trim(), description: description || undefined }
 
     updateRepo(
-      id!,
+      repo.id,
       isLocalPath
         ? { ...base, localPath: localPath || null, credentialIds: dsPicker.credentialIds }
         : {
@@ -126,11 +131,12 @@ export function RepoDetail() {
   }
 
   function handleDelete() {
-    const confirmed = window.confirm(`确定删除代码库 "${repo?.id}" 吗？此操作不可撤销。`)
+    if (!repo) return
+    const confirmed = window.confirm(`确定删除代码库“${repo.name}”吗？此操作不可撤销。`)
     if (!confirmed) return
     setDeleting(true)
     setError('')
-    removeRepo(id!)
+    removeRepo(repo.id)
       .then(() => {
         toast.success('代码库已删除')
         navigate('/repos', { replace: true })
@@ -144,10 +150,12 @@ export function RepoDetail() {
   }
 
   const hasChanges = isLocalPath
-    ? localPath !== (repo.localPath ?? '') ||
+    ? name.trim() !== repo.name ||
+      localPath !== (repo.localPath ?? '') ||
       description !== (repo.description ?? '') ||
       !sameArray(dsPicker.credentialIds, repo.credentialIds ?? [])
-    : description !== (repo.description ?? '') ||
+    : name.trim() !== repo.name ||
+      description !== (repo.description ?? '') ||
       gitUrl !== (repo.gitUrl ?? '') ||
       branch !== repo.branch ||
       subdirectory !== (repo.subdirectory ?? '') ||
@@ -160,13 +168,17 @@ export function RepoDetail() {
 
   return (
     <PageLayout>
-      <PageHeader title={repo.id} backButton />
+      <PageHeader title={`${repo.name} · #${repo.id}`} backButton />
 
       {/* Form */}
       <div className="flex-1 overflow-auto">
         <div className="mt-2 divide-y divide-border">
+          <FormField label="名称" required>
+            <Input value={name} onChange={(event) => setName(event.target.value)} />
+          </FormField>
+
           <FormField label="ID">
-            <Input type="text" value={repo.id} readOnly className="bg-muted/30" />
+            <Input type="text" value={String(repo.id)} readOnly className="bg-muted/30" />
           </FormField>
 
           {isLocalPath && repo.computerId && (

@@ -10,7 +10,7 @@ import * as schema from './schema'
 export type DrizzleDb = ReturnType<typeof drizzle<typeof schema>>
 
 const CHECKPOINT_DDL = `CREATE TABLE sessionCheckpoints (
-  sessionId TEXT PRIMARY KEY NOT NULL,
+  sessionId INTEGER PRIMARY KEY NOT NULL,
   runtimeSessionId TEXT,
   lastConsumedEventId INTEGER DEFAULT 0 NOT NULL,
   CONSTRAINT sessionCheckpointsCursorNonNegative CHECK (lastConsumedEventId >= 0)
@@ -162,7 +162,7 @@ function assertCheckpointDefinition(
   if (!table) return
   const columns = tableColumns(sqlite, 'sessionCheckpoints')
   const expected = [
-    { name: 'sessionId', type: 'TEXT', notnull: 1, dflt_value: null, pk: 1 },
+    { name: 'sessionId', type: 'INTEGER', notnull: 1, dflt_value: null, pk: 1 },
     { name: 'runtimeSessionId', type: 'TEXT', notnull: 0, dflt_value: null, pk: 0 },
     { name: 'lastConsumedEventId', type: 'INTEGER', notnull: 1, dflt_value: '0', pk: 0 },
   ]

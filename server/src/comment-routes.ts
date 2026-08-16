@@ -5,6 +5,7 @@ import {
   assertComputer,
   getRow as get,
   objectNotFound as nf,
+  numberArray,
   parse,
   type Register,
   sql,
@@ -39,9 +40,9 @@ function commentRow(db: Database.Database, eventId: number) {
   const [row] = enrichPullRequestLinks(db, [
     {
       id: Number(event.id),
-      repoId: String(task.repoId),
+      repoId: Number(task.repoId),
       taskId: Number(event.taskId),
-      authorId: event.authorId === null ? null : String(event.authorId),
+      authorId: event.authorId === null ? null : Number(event.authorId),
       authorType:
         event.authorType === 'agent' || event.authorType === 'system'
           ? String(event.authorType)
@@ -96,14 +97,14 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
     let membershipChanged = false
 
     if (current.status === 'open') {
-      const active = JSON.parse(String(current.agentIds)) as string[]
-      const paused = JSON.parse(String(current.pausedAgentIds)) as string[]
-      const repo = get(db, 'repos', String(current.repoId)) as Record<string, unknown>
+      const active = numberArray(current.agentIds)
+      const paused = numberArray(current.pausedAgentIds)
+      const repo = get(db, 'repos', Number(current.repoId)) as Record<string, unknown>
       const requested: RequestedTaskAgentChange[] = []
       for (const agentId of mentions.agentIds) {
         const agent = get(db, 'agents', agentId)
         if (!agent || active.includes(agentId)) continue
-        assertComputer(db, String(agent.computerId))
+        assertComputer(db, Number(agent.computerId))
         if (repo.repoType === 'local_path' && agent.computerId !== repo.computerId)
           throw new RpcError('RepoComputerMismatch', 'Agent belongs to another Computer', {
             repoId: repo.id,
@@ -121,9 +122,9 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
             agentIds: active,
             pausedAgentIds: paused,
             executorAgentId:
-              current.executorAgentId === null ? null : String(current.executorAgentId),
+              current.executorAgentId === null ? null : Number(current.executorAgentId),
             reviewerAgentId:
-              current.reviewerAgentId === null ? null : String(current.reviewerAgentId),
+              current.reviewerAgentId === null ? null : Number(current.reviewerAgentId),
           },
           requested,
         )

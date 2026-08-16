@@ -3,22 +3,22 @@ import type { RuntimeInfo } from '@/lib/schemas/computer-capabilities.js'
 import { getClient } from '@/services/agent-client.js'
 
 interface RuntimeInfoState {
-  itemsByComputerId: Record<string, RuntimeInfo[]>
-  loadingByComputerId: Record<string, boolean>
-  errorByComputerId: Record<string, string | null>
-  fetchRuntimeInfos(computerId: string, options?: { force?: boolean }): Promise<void>
+  itemsByComputerId: Record<number, RuntimeInfo[]>
+  loadingByComputerId: Record<number, boolean>
+  errorByComputerId: Record<number, string | null>
+  fetchRuntimeInfos(computerId: number, options?: { force?: boolean }): Promise<void>
   reset(): void
 }
 
-const inFlight = new Map<string, Promise<void>>()
-const requestTokens = new Map<string, symbol>()
+const inFlight = new Map<number, Promise<void>>()
+const requestTokens = new Map<number, symbol>()
 let connectionGeneration = 0
 let activeClient: ReturnType<typeof getClient> = null
 
 const initialState = {
-  itemsByComputerId: {} as Record<string, RuntimeInfo[]>,
-  loadingByComputerId: {} as Record<string, boolean>,
-  errorByComputerId: {} as Record<string, string | null>,
+  itemsByComputerId: {} as Record<number, RuntimeInfo[]>,
+  loadingByComputerId: {} as Record<number, boolean>,
+  errorByComputerId: {} as Record<number, string | null>,
 }
 
 export const useRuntimeInfoStore = create<RuntimeInfoState>()((set, get) => ({

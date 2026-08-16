@@ -65,7 +65,7 @@ export async function readHeavyWorkloadStats(heavyRoot: string): Promise<HeavyWo
 
   const scopes = dirEntries
     .sort()
-    .map((name) => ({ name, scope: new CgroupResourceScope(join(heavyRoot, name), name) }))
+    .map((name) => ({ name, scope: new CgroupResourceScope(join(heavyRoot, name), Number(name)) }))
 
   // 批量读 T1（所有 workload 并行）
   const t1Data = await readT1Snapshots(scopes)

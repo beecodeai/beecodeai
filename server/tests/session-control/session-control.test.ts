@@ -39,15 +39,15 @@ describe('typed daemon client', () => {
     const result = await new DaemonClient({ timeoutMs: 100 }).ensure(
       endpoint,
       {
-        sessionId: 's1',
+        sessionId: 1,
         taskId: 1,
-        agentId: 'a1',
+        agentId: 1,
       },
       'rid',
     )
     expect(seen).toEqual({
       url: '/api/daemon/session/ensure',
-      body: { sessionId: 's1', taskId: 1, agentId: 'a1' },
+      body: { sessionId: 1, taskId: 1, agentId: 1 },
     })
     expect(result.status).toBe('accepted')
   })
@@ -74,12 +74,12 @@ describe('typed daemon client', () => {
 
   it('maps timeout and malformed success without guessing', async () => {
     const slow = await fake((_req, _res) => {})
-    await expect(
-      new DaemonClient({ timeoutMs: 10 }).health(slow, 'c1', 'rid'),
-    ).rejects.toMatchObject({ code: 'DaemonTimeout' })
+    await expect(new DaemonClient({ timeoutMs: 10 }).health(slow, 1, 'rid')).rejects.toMatchObject({
+      code: 'DaemonTimeout',
+    })
     const malformed = await fake((_req, res) => res.end('{}'))
     await expect(
-      new DaemonClient({ timeoutMs: 100 }).health(malformed, 'c1', 'rid'),
+      new DaemonClient({ timeoutMs: 100 }).health(malformed, 1, 'rid'),
     ).rejects.toBeInstanceOf(DaemonClientError)
   })
 })
@@ -90,10 +90,10 @@ describe('session target planner', () => {
     roots.push(root)
     const db = openDatabase(join(root, 'db.sqlite')).sqlite
     db.exec(`
-      INSERT INTO computers VALUES('c1','C',NULL,NULL,1,1);
-      INSERT INTO repos(id,repoType,gitUrl,createdAt,updatedAt) VALUES('r1','git','x',1,1);
-      INSERT INTO agents(id,computerId,runtimeType,createdAt,updatedAt) VALUES('a1','c1','claude',1,1);
-      INSERT INTO tasks(id,repoId,title,description,status,agentIds,createdAt,updatedAt) VALUES(1,'r1','T','','open','["a1"]',1,1);
+      INSERT INTO computers VALUES(1,'C',NULL,NULL,1,1);
+      INSERT INTO repos(id,name,repoType,gitUrl,createdAt,updatedAt) VALUES(1,'Repo 1','git','x',1,1);
+      INSERT INTO agents(id,name,computerId,runtimeType,createdAt,updatedAt) VALUES(1,'Agent 1',1,'claude',1,1);
+      INSERT INTO tasks(id,repoId,title,description,status,agentIds,createdAt,updatedAt) VALUES(1,1,'T','','open','[1]',1,1);
     `)
     const first = planSessionTarget(db, 1, 10)
     expect(first.ensure).toHaveLength(1)
@@ -118,13 +118,13 @@ function coordinatorFixture(): CoordinatorFixture {
   roots.push(root)
   const db = openDatabase(join(root, 'db.sqlite')).sqlite
   db.exec(`
-    INSERT INTO computers VALUES('c1','C','http://daemon.test',NULL,1,1);
-    INSERT INTO repos(id,repoType,gitUrl,createdAt,updatedAt) VALUES('r1','git','x',1,1);
-    INSERT INTO agents(id,computerId,runtimeType,createdAt,updatedAt) VALUES('a1','c1','claude',1,1);
-    INSERT INTO tasks(id,repoId,title,description,status,agentIds,createdAt,updatedAt) VALUES(1,'r1','T','','open','["a1"]',1,1);
-    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s1',1,'a1','c1','active',1,1);
+    INSERT INTO computers VALUES(1,'C','http://daemon.test',NULL,1,1);
+    INSERT INTO repos(id,name,repoType,gitUrl,createdAt,updatedAt) VALUES(1,'Repo 1','git','x',1,1);
+    INSERT INTO agents(id,name,computerId,runtimeType,createdAt,updatedAt) VALUES(1,'Agent 1',1,'claude',1,1);
+    INSERT INTO tasks(id,repoId,title,description,status,agentIds,createdAt,updatedAt) VALUES(1,1,'T','','open','[1]',1,1);
+    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(1,1,1,1,'active',1,1);
   `)
-  return { db, sessionId: 's1', computerId: 'c1' }
+  return { db, sessionId: 1, computerId: 1 }
 }
 async function until(check: () => boolean, timeoutMs = 500) {
   const deadline = Date.now() + timeoutMs

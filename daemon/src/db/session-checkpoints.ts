@@ -3,13 +3,13 @@ import type { DrizzleDb } from './database'
 import { sessionCheckpoints } from './schema'
 
 export interface SessionCheckpoint {
-  sessionId: string
+  sessionId: number
   runtimeSessionId: string | null
   lastConsumedEventId: number
 }
 
 function toCheckpoint(row: {
-  sessionId: string
+  sessionId: number
   runtimeSessionId: string | null
   lastConsumedEventId: number
 }): SessionCheckpoint {
@@ -22,7 +22,7 @@ function toCheckpoint(row: {
 
 export function getSessionCheckpoint(
   db: DrizzleDb,
-  sessionId: string,
+  sessionId: number,
 ): SessionCheckpoint | undefined {
   const row = db
     .select()
@@ -32,14 +32,14 @@ export function getSessionCheckpoint(
   return row ? toCheckpoint(row) : undefined
 }
 
-export function getOrCreateSessionCheckpoint(db: DrizzleDb, sessionId: string): SessionCheckpoint {
+export function getOrCreateSessionCheckpoint(db: DrizzleDb, sessionId: number): SessionCheckpoint {
   db.insert(sessionCheckpoints).values({ sessionId }).onConflictDoNothing().run()
   return getSessionCheckpoint(db, sessionId)!
 }
 
 export function setRuntimeSessionId(
   db: DrizzleDb,
-  sessionId: string,
+  sessionId: number,
   runtimeSessionId: string,
 ): void {
   getOrCreateSessionCheckpoint(db, sessionId)
@@ -49,7 +49,7 @@ export function setRuntimeSessionId(
     .run()
 }
 
-export function advanceConsumedEventId(db: DrizzleDb, sessionId: string, eventId: number): void {
+export function advanceConsumedEventId(db: DrizzleDb, sessionId: number, eventId: number): void {
   if (!Number.isSafeInteger(eventId) || eventId < 0)
     throw new RangeError('eventId must be a non-negative safe integer')
   getOrCreateSessionCheckpoint(db, sessionId)
@@ -61,7 +61,7 @@ export function advanceConsumedEventId(db: DrizzleDb, sessionId: string, eventId
 
 export function resetSessionCheckpointForFreshExecution(
   db: DrizzleDb,
-  sessionId: string,
+  sessionId: number,
 ): SessionCheckpoint {
   return db.transaction((tx) => {
     tx.insert(sessionCheckpoints).values({ sessionId }).onConflictDoNothing().run()

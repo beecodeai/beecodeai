@@ -15,7 +15,7 @@ vi.mock('../../src/db/session-checkpoints.js', () => ({
   getOrCreateSessionCheckpoint: vi.fn(() => ({ lastConsumedEventId: 0 })),
 }))
 vi.mock('../../src/db/tasks.js', () => ({
-  getTask: vi.fn(() => ({ agentIds: ['self-agent'] })),
+  getTask: vi.fn(() => ({ agentIds: [515536] })),
 }))
 
 import { advanceConsumedEventId } from '../../src/db/session-checkpoints'
@@ -28,7 +28,7 @@ function makeEvent(id: number, content: string): TaskEvent {
   return {
     id,
     taskId: 1005,
-    authorId: 'u1',
+    authorId: 114423,
     authorType: 'human',
     authorTaskId: null,
     createdAt: NOW,
@@ -51,7 +51,7 @@ describe('prompt driver commit semantics', () => {
     tq.close()
 
     const gen = consumeEvents({
-      sessionId: 's1',
+      sessionId: 335153,
       agentId: SELF,
       turnQueue: tq,
       firstPromptContext: { task: { id: 'repo1_1', title: 'T' } },
@@ -66,7 +66,7 @@ describe('prompt driver commit semantics', () => {
 
     // After commit: watermark advanced
     batch.commit()
-    expect(advanceConsumedEventId).toHaveBeenCalledWith(expect.anything(), 's1', 1)
+    expect(advanceConsumedEventId).toHaveBeenCalledWith(expect.anything(), 335153, 1)
   })
 
   it('notifies admission ledger only after durable checkpoint succeeds', async () => {
@@ -75,7 +75,7 @@ describe('prompt driver commit semantics', () => {
     tq.close()
     const onCommitted = vi.fn()
     const gen = consumeEvents({
-      sessionId: 's1',
+      sessionId: 335153,
       agentId: SELF,
       turnQueue: tq,
       firstPromptContext: { task: { id: 'repo1_1', title: 'T' } },
@@ -100,7 +100,7 @@ describe('prompt driver commit semantics', () => {
     tq.close()
 
     const gen = consumeEvents({
-      sessionId: 's2',
+      sessionId: 449419,
       agentId: SELF,
       turnQueue: tq,
       firstPromptContext: { task: { id: 'repo1_1', title: 'T' } },
@@ -121,7 +121,7 @@ describe('prompt driver commit semantics', () => {
     tq.close()
 
     const gen = consumeEvents({
-      sessionId: 's3',
+      sessionId: 296477,
       agentId: SELF,
       turnQueue: tq,
       firstPromptContext: { task: { id: 'repo1_1', title: 'T' } },

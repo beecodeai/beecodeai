@@ -9,7 +9,7 @@
       "columns": {
         "sessionId": {
           "name": "sessionId",
-          "type": "text",
+          "type": "integer",
           "primaryKey": true,
           "notNull": true,
           "autoincrement": false

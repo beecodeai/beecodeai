@@ -70,7 +70,7 @@ interface DimensionGraceState {
 
 /** session 监控状态（per-dimension 隔离） */
 interface SessionMonitorState {
-  sessionId: string
+  sessionId: number
   /** 创建该 state 时对应的 scope（用于检测 scope 替换，如 reopen 场景） */
   scopeRef: RuntimeResourceScope
   lastSample: SamplePoint | null
@@ -88,7 +88,7 @@ interface SessionMonitorState {
 
 /** sessions 聚合压力 grace 状态（独立于 per-session） */
 export interface CircuitBreakerEvent {
-  sessionId: string
+  sessionId: number
   dimension: CircuitBreakerDimension
   action: 'interrupt' | 'kill'
   metrics: Record<string, number | string>
@@ -105,7 +105,7 @@ export interface BreakerSnapshot {
 
 /** Per-session 资源快照 (只读，供 daemon/resource API 使用) */
 export interface SessionResourceSnapshot {
-  sessionId: string
+  sessionId: number
   cpuCores: number
   cpuQuotaCores: number
   cpuThrottleRatio: number
@@ -127,9 +127,9 @@ export interface ResourceSnapshot {
 }
 
 export interface AuditInfo {
-  sessionId: string
+  sessionId: number
   taskId: number
-  agentId: string
+  agentId: number
   runtimeType: string
   dimension: CircuitBreakerDimension
   metrics: Record<string, number | string>
@@ -170,7 +170,7 @@ export interface ResourceMonitorConfig {
 export interface ResourceMonitorCallbacks {
   onAudit?: (info: AuditInfo) => Promise<void>
   onLog?: (message: string) => void
-  getRuntimeType?: (sessionId: string) => string
+  getRuntimeType?: (sessionId: number) => string
 }
 
 // ─── 纯函数 ────────────────────────────────────────────────────────
@@ -280,8 +280,8 @@ export class ResourceMonitor {
   private readonly config: Required<ResourceMonitorConfig>
   private readonly callbacks: ResourceMonitorCallbacks
   /** Direct-mode shutdowns own their 300ms grace instead of waiting for a later sample tick. */
-  private readonly directShutdownSessionIds = new Set<string>()
-  private readonly sessionStates = new Map<string, SessionMonitorState>()
+  private readonly directShutdownSessionIds = new Set<number>()
+  private readonly sessionStates = new Map<number, SessionMonitorState>()
   private running = false
   private readonly emitter = new EventEmitter()
   private readonly pressureCgroupPath: string
@@ -334,7 +334,7 @@ export class ResourceMonitor {
     this.emitter.on(event, listener)
   }
 
-  getSessionState(sessionId: string): SessionMonitorState | undefined {
+  getSessionState(sessionId: number): SessionMonitorState | undefined {
     return this.sessionStates.get(sessionId)
   }
 
@@ -478,8 +478,8 @@ export class ResourceMonitor {
   }
 
   /** Breaker 快照（只读，供前端熔断徽章） */
-  getBreakerSnapshots(): Map<string, BreakerSnapshot> {
-    const result = new Map<string, BreakerSnapshot>()
+  getBreakerSnapshots(): Map<number, BreakerSnapshot> {
+    const result = new Map<number, BreakerSnapshot>()
     for (const [sessionId, state] of this.sessionStates) {
       let breaker: BreakerSnapshot = { state: 'normal' }
       for (const dim of ['cpu', 'memory', 'io', 'pids'] as CircuitBreakerDimension[]) {
@@ -736,7 +736,7 @@ export class ResourceMonitor {
   }
 
   private scheduleDirectShutdown(
-    sessionId: string,
+    sessionId: number,
     dimension: 'memory' | 'io',
     metrics: Record<string, number | string>,
     sustainedMs: number,
@@ -1067,7 +1067,7 @@ export class ResourceMonitor {
 
   /** 执行 kill 动作（audit + registry.close；scope 内部负责 drain 后的 hard kill） */
   private async doKill(
-    sessionId: string,
+    sessionId: number,
     dimension: CircuitBreakerDimension,
     metrics: Record<string, number | string>,
     sustainedMs: number,

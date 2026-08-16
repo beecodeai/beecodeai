@@ -33,11 +33,11 @@ interface TaskFormProps {
   initialData?: {
     title: string
     description?: string
-    repoId: string
+    repoId: number
     isRecurring?: boolean
     recurrenceRule?: string | null
     dtstart?: number | null
-    recurringAgentIds?: string[]
+    recurringAgentIds?: number[]
   }
   /** 可选项目列表（由父组件根据清单过滤） */
   availableRepos: RepoConfig[]
@@ -47,11 +47,11 @@ interface TaskFormProps {
   onSubmit: (data: {
     title: string
     description?: string
-    repoId: string
+    repoId: number
     isRecurring?: boolean
     recurrenceRule?: string | null
     dtstart?: number | null
-    recurringAgentIds?: string[]
+    recurringAgentIds?: number[]
   }) => Promise<void>
   /** 永久关闭回调（仅编辑模式且是重复任务时显示） */
   onPermanentClose?: () => Promise<void>
@@ -90,7 +90,7 @@ export function TaskForm({
   const [title, setTitle] = useState(initialData?.title ?? '')
   const [description, setDescription] = useState(initialData?.description ?? '')
   const [attachments, setAttachments] = useState<TaskDraftAttachment[]>([])
-  const [repoId, setRepoId] = useState(initialData?.repoId ?? '')
+  const [repoId, setRepoId] = useState<number | null>(initialData?.repoId ?? null)
   const [recurringState, setRecurringState] = useState<RecurringFormState>(
     initialData ? initStateFromData(initialData) : DEFAULT_RECURRING_STATE,
   )
@@ -112,7 +112,7 @@ export function TaskForm({
   }, [availableRepos, repoId, isEdit])
 
   const recurringError = validateRecurringState(recurringState)
-  const canSubmit = title.trim() && repoId && !recurringError
+  const canSubmit = title.trim() && repoId !== null && !recurringError
 
   const handlePermanentClose = async () => {
     if (!onPermanentClose || closingPermanent) return
@@ -146,7 +146,7 @@ export function TaskForm({
       const base = {
         title: title.trim(),
         description: fullDescription,
-        repoId,
+        repoId: repoId!,
       }
 
       if (!recurringState.isRecurring) {

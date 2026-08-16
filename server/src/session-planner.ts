@@ -1,11 +1,11 @@
 import type Database from 'better-sqlite3'
-import { stringArray, uuid } from './business-shared.js'
+import { numberArray } from './business-shared.js'
 export type EndReason = 'task_lifecycle' | 'agent_paused' | 'close' | 'abandon' | 'computer_deleted'
 export interface SessionEffect {
-  sessionId: string
+  sessionId: number
   taskId: number
-  agentId: string
-  computerId: string
+  agentId: number
+  computerId: number
 }
 export interface SessionPlan {
   ensure: SessionEffect[]
@@ -23,12 +23,12 @@ export function planSessionTarget(
   if (!task) throw new Error('TaskNotFound')
   const ensure: SessionEffect[] = [],
     stop: Array<SessionEffect & { reason: EndReason }> = [],
-    activeIds = task.status === 'open' ? stringArray(task.agentIds) : []
+    activeIds = task.status === 'open' ? numberArray(task.agentIds) : []
   const rows = db
     .prepare("SELECT * FROM sessions WHERE taskId=? AND desiredState='active'")
     .all(taskId) as Record<string, unknown>[]
   for (const row of rows)
-    if (!activeIds.includes(String(row.agentId))) {
+    if (!activeIds.includes(Number(row.agentId))) {
       const reason =
         options.endReason ?? (task.status === 'closed' ? 'task_lifecycle' : 'agent_paused')
       db.prepare(
@@ -45,16 +45,17 @@ export function planSessionTarget(
       continue
     }
     const agent = db.prepare('SELECT computerId FROM agents WHERE id=?').get(agentId) as {
-      computerId: string
+      computerId: number
     }
-    const sessionId = uuid('session')
-    db.prepare(
-      "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(?,?,?,?,'active',?,?)",
-    ).run(sessionId, taskId, agentId, agent.computerId, at, at)
+    const result = db
+      .prepare(
+        "INSERT INTO sessions(taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(?,?,?,'active',?,?)",
+      )
+      .run(taskId, agentId, agent.computerId, at, at)
     ensure.push({
-      sessionId: sessionId,
-      taskId: taskId,
-      agentId: agentId,
+      sessionId: Number(result.lastInsertRowid),
+      taskId,
+      agentId,
       computerId: agent.computerId,
     })
   }
@@ -62,9 +63,9 @@ export function planSessionTarget(
 }
 function normalize(v: Record<string, unknown>): SessionEffect {
   return {
-    sessionId: String(v.id),
+    sessionId: Number(v.id),
     taskId: Number(v.taskId),
-    agentId: String(v.agentId),
-    computerId: String(v.computerId),
+    agentId: Number(v.agentId),
+    computerId: Number(v.computerId),
   }
 }

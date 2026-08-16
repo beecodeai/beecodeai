@@ -40,32 +40,32 @@ describe('openManagedRuntime', () => {
       unregisterScope: vi.fn(),
       setRuntimeSessionId: setHint,
       startEventDriver: vi.fn(),
-      request: { sessionId: 's1', taskId: 1013, agentId: 'a1' },
+      request: { sessionId: 335153, taskId: 1013, agentId: 603396 },
       materialization: {
         context: {
-          agent: { runtimeType: 'claude', providerId: 'p1' },
+          agent: { runtimeType: 'claude', providerId: 462068 },
           repo: { repoType: 'git', subdirectory: null },
           memories: [],
           task: {},
           session: {},
         },
         credentials: [],
-        provider: { providerId: 'p1', env: {} },
+        provider: { providerId: 462068, env: {} },
       } as never,
       workdir: '/tmp/workdir',
       runtimeSessionId: 'runtime-1',
       signal: new AbortController().signal,
     })
-    expect(reg.registerPlaceholder).toHaveBeenCalledWith('s1')
-    expect(reg.attachTurnQueue).toHaveBeenCalledWith('s1')
-    expect(setHint).toHaveBeenCalledWith('s1', 'runtime-2')
+    expect(reg.registerPlaceholder).toHaveBeenCalledWith(335153)
+    expect(reg.attachTurnQueue).toHaveBeenCalledWith(335153)
+    expect(setHint).toHaveBeenCalledWith(335153, 'runtime-2')
     expect(worker.activate).toHaveBeenCalledOnce()
     expect(worker.activate.mock.invocationCallOrder[0]).toBeLessThan(
       reg.openWorkerSession.mock.invocationCallOrder[0]!,
     )
     expect(runtime.workdir).toBe('/tmp/workdir')
     await runtime.close('stop')
-    expect(reg.close).toHaveBeenCalledWith('s1', { closeCause: 'stop' })
+    expect(reg.close).toHaveBeenCalledWith(335153, { closeCause: 'stop' })
   })
 
   it('does not persist a runtime hint when activation fails', async () => {
@@ -88,15 +88,15 @@ describe('openManagedRuntime', () => {
         unregisterScope: vi.fn(),
         setRuntimeSessionId: setHint,
         startEventDriver: vi.fn(),
-        request: { sessionId: 's1', taskId: 1013, agentId: 'a1' },
+        request: { sessionId: 335153, taskId: 1013, agentId: 603396 },
         materialization: {
           context: {
             agent: {
-              id: 'a1',
+              id: 603396,
               displayName: 'Agent',
               description: '',
               runtimeType: 'claude',
-              providerId: 'p1',
+              providerId: 462068,
             },
             repo: {
               id: 'r1',
@@ -110,7 +110,7 @@ describe('openManagedRuntime', () => {
             task: { id: 1013 },
             memories: [],
           },
-          provider: { providerId: 'p1', env: {} },
+          provider: { providerId: 462068, env: {} },
           credentials: [],
         } as never,
         workdir: '/tmp/workdir',
@@ -121,7 +121,7 @@ describe('openManagedRuntime', () => {
     expect(setHint).not.toHaveBeenCalled()
     expect(reg.openWorkerSession).not.toHaveBeenCalled()
     expect(worker.abort).toHaveBeenCalledOnce()
-    expect(reg.discardOpeningSession).toHaveBeenCalledWith('s1')
+    expect(reg.discardOpeningSession).toHaveBeenCalledWith(335153)
   })
 
   it('removes a real Registry placeholder when activation rejects before publication', async () => {
@@ -143,15 +143,15 @@ describe('openManagedRuntime', () => {
         unregisterScope: vi.fn(),
         setRuntimeSessionId: vi.fn(),
         startEventDriver: vi.fn(),
-        request: { sessionId: 's1', taskId: 1013, agentId: 'a1' },
+        request: { sessionId: 335153, taskId: 1013, agentId: 603396 },
         materialization: {
           context: {
             agent: {
-              id: 'a1',
+              id: 603396,
               displayName: 'Agent',
               description: '',
               runtimeType: 'claude',
-              providerId: 'p1',
+              providerId: 462068,
             },
             repo: {
               id: 'r1',
@@ -165,7 +165,7 @@ describe('openManagedRuntime', () => {
             task: { id: 1013 },
             memories: [],
           },
-          provider: { providerId: 'p1', env: {} },
+          provider: { providerId: 462068, env: {} },
           credentials: [],
         } as never,
         workdir: '/tmp/workdir',
@@ -173,7 +173,7 @@ describe('openManagedRuntime', () => {
         signal: new AbortController().signal,
       }),
     ).rejects.toThrow('activate failed')
-    expect(reg.get('s1')).toBeUndefined()
+    expect(reg.get(335153)).toBeUndefined()
     expect(worker.abort).toHaveBeenCalledOnce()
   })
 
@@ -182,7 +182,7 @@ describe('openManagedRuntime', () => {
     const dir = mkdtempSync(join(tmpdir(), 'managed-adapter-'))
     dirs.push(dir)
     const storePath = join(dir, 'messages.sqlite')
-    new SessionMessageWriter('s1', storePath).close()
+    new SessionMessageWriter(335153, storePath).close()
     const unregisterScope = vi.fn()
     const worker = {
       handle: { runtimeSessionId: 'runtime-2' },
@@ -202,15 +202,15 @@ describe('openManagedRuntime', () => {
           throw checkpointError
         }),
         startEventDriver: vi.fn(),
-        request: { sessionId: 's1', taskId: 1013, agentId: 'a1' },
+        request: { sessionId: 335153, taskId: 1013, agentId: 603396 },
         materialization: {
           context: {
             agent: {
-              id: 'a1',
+              id: 603396,
               displayName: 'Agent',
               description: '',
               runtimeType: 'claude',
-              providerId: 'p1',
+              providerId: 462068,
             },
             repo: {
               id: 'r1',
@@ -224,7 +224,7 @@ describe('openManagedRuntime', () => {
             task: { id: 1013 },
             memories: [],
           },
-          provider: { providerId: 'p1', env: {} },
+          provider: { providerId: 462068, env: {} },
           credentials: [],
         } as never,
         workdir: '/tmp/workdir',
@@ -232,9 +232,9 @@ describe('openManagedRuntime', () => {
         signal: new AbortController().signal,
       }),
     ).rejects.toBe(checkpointError)
-    expect(reg.get('s1')).toBeUndefined()
+    expect(reg.get(335153)).toBeUndefined()
     expect(worker.abort).toHaveBeenCalledOnce()
-    expect(unregisterScope).toHaveBeenCalledWith('s1')
+    expect(unregisterScope).toHaveBeenCalledWith(335153)
   })
 
   it('aborts and discards the placeholder when worker setup fails', async () => {
@@ -250,15 +250,15 @@ describe('openManagedRuntime', () => {
         unregisterScope,
         setRuntimeSessionId: vi.fn(),
         startEventDriver: vi.fn(),
-        request: { sessionId: 's1', taskId: 1013, agentId: 'a1' },
+        request: { sessionId: 335153, taskId: 1013, agentId: 603396 },
         materialization: {
           context: {
             agent: {
-              id: 'a1',
+              id: 603396,
               displayName: 'Agent',
               description: '',
               runtimeType: 'claude',
-              providerId: 'p1',
+              providerId: 462068,
             },
             repo: {
               id: 'r1',
@@ -272,7 +272,7 @@ describe('openManagedRuntime', () => {
             task: { id: 1013 },
             memories: [],
           },
-          provider: { providerId: 'p1', env: {} },
+          provider: { providerId: 462068, env: {} },
           credentials: [],
         } as never,
         workdir: '/tmp/workdir',
@@ -280,8 +280,8 @@ describe('openManagedRuntime', () => {
         signal: new AbortController().signal,
       }),
     ).rejects.toThrow('spawn failed')
-    expect(reg.discardOpeningSession).toHaveBeenCalledWith('s1')
-    expect(unregisterScope).toHaveBeenCalledWith('s1')
+    expect(reg.discardOpeningSession).toHaveBeenCalledWith(335153)
+    expect(unregisterScope).toHaveBeenCalledWith(335153)
   })
 })
 
@@ -290,14 +290,14 @@ it('converges a managed Worker close failure to failed after the Worker is alrea
   const dir = mkdtempSync(join(tmpdir(), 'managed-close-failure-'))
   dirs.push(dir)
   const storePath = join(dir, 'messages.sqlite')
-  new SessionMessageWriter('s1', storePath).close()
+  new SessionMessageWriter(335153, storePath).close()
   const unregisterScope = vi.fn()
   const closeError = new Error('worker close request failed after cleanup')
   const worker = {
     handle: {
       runtimeSessionId: 'runtime-2',
       close: vi.fn(async () => {
-        unregisterScope('s1')
+        unregisterScope(335153)
         throw closeError
       }),
     },
@@ -321,11 +321,11 @@ it('converges a managed Worker close failure to failed after the Worker is alrea
         materialization: {
           context: {
             agent: {
-              id: 'a1',
+              id: 603396,
               displayName: 'Agent',
               description: '',
               runtimeType: 'claude',
-              providerId: 'p1',
+              providerId: 462068,
             },
             repo: {
               id: 'r1',
@@ -339,7 +339,7 @@ it('converges a managed Worker close failure to failed after the Worker is alrea
             task: { id: 1013 },
             memories: [],
           },
-          provider: { providerId: 'p1', env: {} },
+          provider: { providerId: 462068, env: {} },
           credentials: [],
         } as never,
         workdir: dir,
@@ -351,24 +351,24 @@ it('converges a managed Worker close failure to failed after the Worker is alrea
     onStatusChanged: (sessionId, status) => changes.push([sessionId, status]),
   })
 
-  await manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
-  await manager.waitForBackground('s1')
-  await expect(manager.failRuntime('s1')).resolves.toBeUndefined()
+  await manager.ensure({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+  await manager.waitForBackground(335153)
+  await expect(manager.failRuntime(335153)).resolves.toBeUndefined()
 
   expect(worker.handle.close).toHaveBeenCalledOnce()
-  expect(unregisterScope).toHaveBeenCalledWith('s1')
-  expect(reg.get('s1')).toBeUndefined()
-  expect(manager.status(['s1']).sessions[0]).toMatchObject({
+  expect(unregisterScope).toHaveBeenCalledWith(335153)
+  expect(reg.get(335153)).toBeUndefined()
+  expect(manager.status([335153]).sessions[0]).toMatchObject({
     runtimePresent: false,
     lastStatus: 'failed',
     endedReason: 'runtime_failed',
   })
-  expect(changes.at(-1)).toEqual(['s1', 'failed'])
+  expect(changes.at(-1)).toEqual([335153, 'failed'])
   await expect(
-    manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' }),
+    manager.ensure({ sessionId: 335153, taskId: 1013, agentId: 603396 }),
   ).rejects.toMatchObject({ code: 'SessionUnavailable' })
-  manager.acknowledgeStatus('s1', 'failed')
-  expect(manager.status(['s1']).sessions[0].lastStatus).toBe('not_running')
+  manager.acknowledgeStatus(335153, 'failed')
+  expect(manager.status([335153]).sessions[0].lastStatus).toBe('not_running')
 })
 
 it('exposes managed Worker shutdown failure to explicit stop callers', async () => {
@@ -376,7 +376,7 @@ it('exposes managed Worker shutdown failure to explicit stop callers', async () 
   const dir = mkdtempSync(join(tmpdir(), 'managed-explicit-close-failure-'))
   dirs.push(dir)
   const storePath = join(dir, 'messages.sqlite')
-  new SessionMessageWriter('s1', storePath).close()
+  new SessionMessageWriter(335153, storePath).close()
   const closeError = new Error('explicit worker close failed after cleanup')
   const worker = {
     handle: {
@@ -395,15 +395,15 @@ it('exposes managed Worker shutdown failure to explicit stop callers', async () 
     unregisterScope: vi.fn(),
     setRuntimeSessionId: vi.fn(),
     startEventDriver: vi.fn(),
-    request: { sessionId: 's1', taskId: 1013, agentId: 'a1' },
+    request: { sessionId: 335153, taskId: 1013, agentId: 603396 },
     materialization: {
       context: {
         agent: {
-          id: 'a1',
+          id: 603396,
           displayName: 'Agent',
           description: '',
           runtimeType: 'claude',
-          providerId: 'p1',
+          providerId: 462068,
         },
         repo: {
           id: 'r1',
@@ -417,7 +417,7 @@ it('exposes managed Worker shutdown failure to explicit stop callers', async () 
         task: { id: 1013 },
         memories: [],
       },
-      provider: { providerId: 'p1', env: {} },
+      provider: { providerId: 462068, env: {} },
       credentials: [],
     } as never,
     workdir: dir,
@@ -427,7 +427,7 @@ it('exposes managed Worker shutdown failure to explicit stop callers', async () 
   })
 
   await expect(runtime.close('stopped')).rejects.toMatchObject({ cause: closeError })
-  expect(reg.get('s1')).toBeUndefined()
+  expect(reg.get(335153)).toBeUndefined()
 })
 
 it('composes supervisor shutdown failure through Registry and Manager terminal semantics', async () => {
@@ -440,7 +440,7 @@ it('composes supervisor shutdown failure through Registry and Manager terminal s
   )
   const { SessionManager } = await import('../../src/session-manager/session-manager')
 
-  async function makeManagedGraph(sessionId: string) {
+  async function makeManagedGraph(sessionId: number) {
     class Child extends EventEmitter {
       pid = 4312
       kill = vi.fn(() => {
@@ -463,7 +463,7 @@ it('composes supervisor shutdown failure through Registry and Manager terminal s
         runtimeType: 'claude',
         sessionId,
         taskId: 1013,
-        agentId: 'a1',
+        agentId: 603396,
         workdir: '/workdir',
         messageStorePath: `/sessions/${sessionId}.sqlite`,
       },
@@ -500,12 +500,12 @@ it('composes supervisor shutdown failure through Registry and Manager terminal s
   const dir = mkdtempSync(join(tmpdir(), 'managed-supervisor-close-'))
   dirs.push(dir)
   const reg = new SessionRegistry({ idleTimeoutMs: 60_000 })
-  const failed = await makeManagedGraph('failed')
-  const stopped = await makeManagedGraph('stopped')
+  const failed = await makeManagedGraph(451480)
+  const stopped = await makeManagedGraph(515501)
 
   const manager = new SessionManager({
     prepare: async (request, signal) => {
-      const graph = request.sessionId === 'failed' ? failed : stopped
+      const graph = request.sessionId === 451480 ? failed : stopped
       const storePath = join(dir, `${request.sessionId}.sqlite`)
       new SessionMessageWriter(request.sessionId, storePath).close()
       return openManagedRuntime({
@@ -525,11 +525,11 @@ it('composes supervisor shutdown failure through Registry and Manager terminal s
         materialization: {
           context: {
             agent: {
-              id: 'a1',
+              id: 603396,
               displayName: 'Agent',
               description: '',
               runtimeType: 'claude',
-              providerId: 'p1',
+              providerId: 462068,
             },
             repo: {
               id: 'r1',
@@ -543,7 +543,7 @@ it('composes supervisor shutdown failure through Registry and Manager terminal s
             task: { id: 1013 },
             memories: [],
           },
-          provider: { providerId: 'p1', env: {} },
+          provider: { providerId: 462068, env: {} },
           credentials: [],
         } as never,
         workdir: dir,
@@ -555,38 +555,38 @@ it('composes supervisor shutdown failure through Registry and Manager terminal s
     now: () => 456,
   })
 
-  await manager.ensure({ sessionId: 'failed', taskId: 1013, agentId: 'a1' })
-  await manager.waitForBackground('failed')
-  await expect(manager.failRuntime('failed')).resolves.toBeUndefined()
+  await manager.ensure({ sessionId: 451480, taskId: 1013, agentId: 603396 })
+  await manager.waitForBackground(451480)
+  await expect(manager.failRuntime(451480)).resolves.toBeUndefined()
   expect(failed.child.kill).toHaveBeenCalled()
   expect(failed.scope.kill).toHaveBeenCalledOnce()
   expect(failed.scope.close).toHaveBeenCalledOnce()
-  expect(failed.unregisterScope).toHaveBeenCalledWith('failed')
-  expect(reg.get('failed')).toBeUndefined()
-  expect(manager.status(['failed']).sessions[0]).toMatchObject({
+  expect(failed.unregisterScope).toHaveBeenCalledWith(451480)
+  expect(reg.get(451480)).toBeUndefined()
+  expect(manager.status([451480]).sessions[0]).toMatchObject({
     lastStatus: 'failed',
     endedReason: 'runtime_failed',
     runtimePresent: false,
   })
-  manager.acknowledgeStatus('failed', 'failed')
-  expect(manager.status(['failed']).sessions[0].lastStatus).toBe('not_running')
+  manager.acknowledgeStatus(451480, 'failed')
+  expect(manager.status([451480]).sessions[0].lastStatus).toBe('not_running')
 
-  await manager.ensure({ sessionId: 'stopped', taskId: 1013, agentId: 'a1' })
-  await manager.waitForBackground('stopped')
-  await expect(manager.stop({ sessionId: 'stopped', reason: 'manual' })).rejects.toBe(
+  await manager.ensure({ sessionId: 515501, taskId: 1013, agentId: 603396 })
+  await manager.waitForBackground(515501)
+  await expect(manager.stop({ sessionId: 515501, reason: 'manual' })).rejects.toBe(
     stopped.closeError,
   )
   expect(stopped.scope.kill).toHaveBeenCalledOnce()
   expect(stopped.scope.close).toHaveBeenCalledOnce()
-  expect(reg.get('stopped')).toBeUndefined()
-  expect(manager.status(['stopped']).sessions[0]).toMatchObject({
+  expect(reg.get(515501)).toBeUndefined()
+  expect(manager.status([515501]).sessions[0]).toMatchObject({
     runtimePresent: false,
     lastStatus: 'failed',
     endedReason: 'runtime_failed',
   })
-  await expect(manager.stop({ sessionId: 'stopped', reason: 'retry' })).resolves.toEqual({
+  await expect(manager.stop({ sessionId: 515501, reason: 'retry' })).resolves.toEqual({
     status: 'already_stopped',
   })
-  manager.acknowledgeStatus('stopped', 'failed')
-  expect(manager.status(['stopped']).sessions[0].lastStatus).toBe('not_running')
+  manager.acknowledgeStatus(515501, 'failed')
+  expect(manager.status([515501]).sessions[0].lastStatus).toBe('not_running')
 })

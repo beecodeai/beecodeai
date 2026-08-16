@@ -73,11 +73,11 @@ export function TaskEdit() {
   const handleSubmit = async (data: {
     title: string
     description?: string
-    repoId: string
+    repoId: number
     isRecurring?: boolean
     recurrenceRule?: string | null
     dtstart?: number | null
-    recurringAgentIds?: string[]
+    recurringAgentIds?: number[]
   }) => {
     if (!id) return
     setSubmitting(true)

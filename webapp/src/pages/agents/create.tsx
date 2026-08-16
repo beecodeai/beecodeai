@@ -15,7 +15,6 @@ import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { useComputerStore } from '@/services/computer-store'
 import { useProviderStore } from '@/services/provider-store'
-import { validateSlug } from '@/utils/validation'
 
 function getRuntimeErrorMessage(cause: unknown): string {
   if (isSdkError(cause) && cause.code === 'ComputerOffline') return '电脑离线'
@@ -33,10 +32,10 @@ export function AgentCreate() {
   const computers = useComputerStore((state) => state.computers)
   const fetchComputers = useComputerStore((state) => state.fetchComputers)
   const availableComputers = computers.filter((computer) => computer.deletedAt === null)
-  const [computerId, setComputerId] = useState('')
+  const [computerId, setComputerId] = useState<number | null>(null)
   const [showComputerPicker, setShowComputerPicker] = useState(false)
 
-  const [slug, setSlug] = useState('')
+  const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [runtimeType, setRuntimeType] = useState('')
   const [saving, setSaving] = useState(false)
@@ -51,7 +50,7 @@ export function AgentCreate() {
   // 模型选择值（type 决定当前选中的是内置还是自配）
   const [modelValue, setModelValue] = useState<ModelSelectValue>({
     type: 'provider',
-    providerId: '',
+    providerId: null,
     builtinModel: '',
   })
 
@@ -66,7 +65,7 @@ export function AgentCreate() {
     }
   }, [computers.length, fetchComputers, providers.length, fetchProviders])
 
-  const fetchRuntimeInfo = useCallback(async (targetComputerId: string) => {
+  const fetchRuntimeInfo = useCallback(async (targetComputerId: number) => {
     const generation = ++runtimeRequestGeneration.current
     ++modelRequestGeneration.current
     setRuntimeInfos([])
@@ -75,7 +74,9 @@ export function AgentCreate() {
     setBuiltinModelsInfo(null)
     setLoadingBuiltinModels(false)
     setModelValue((current) =>
-      current.type === 'builtin' ? { type: 'provider', providerId: '', builtinModel: '' } : current,
+      current.type === 'builtin'
+        ? { type: 'provider', providerId: null, builtinModel: '' }
+        : current,
     )
     setLoadingRuntimes(true)
     try {
@@ -92,7 +93,7 @@ export function AgentCreate() {
     }
   }, [])
 
-  const fetchBuiltinModels = useCallback(async (targetComputerId: string, rt: string) => {
+  const fetchBuiltinModels = useCallback(async (targetComputerId: number, rt: string) => {
     const generation = ++modelRequestGeneration.current
     setBuiltinModelsInfo(null)
     setRuntimeError('')
@@ -114,7 +115,7 @@ export function AgentCreate() {
     }
   }, [])
 
-  function handleComputerChange(targetComputerId: string) {
+  function handleComputerChange(targetComputerId: number) {
     setComputerId(targetComputerId)
     void fetchRuntimeInfo(targetComputerId)
   }
@@ -122,17 +123,21 @@ export function AgentCreate() {
   function handleRuntimeChange(rt: string) {
     setRuntimeType(rt)
     setModelValue((current) =>
-      current.type === 'builtin' ? { type: 'provider', providerId: '', builtinModel: '' } : current,
+      current.type === 'builtin'
+        ? { type: 'provider', providerId: null, builtinModel: '' }
+        : current,
     )
-    void fetchBuiltinModels(computerId, rt)
+    if (computerId !== null) void fetchBuiltinModels(computerId, rt)
   }
 
   function handleModelChange(v: ModelSelectValue) {
     setModelValue(v)
   }
 
-  const slugError = slug ? validateSlug(slug, 'ID') : null
-  const slugDuplicate = agents.some((a) => a.id === slug)
+  const normalizedName = name.trim()
+  const nameDuplicate = agents.some(
+    (agent) => agent.name.toLocaleLowerCase() === normalizedName.toLocaleLowerCase(),
+  )
 
   const runtimeItems: PickerItem[] = runtimeInfos.map((runtime) => ({
     id: runtime.type,
@@ -141,28 +146,21 @@ export function AgentCreate() {
   }))
 
   async function handleSave() {
-    const slugErr = validateSlug(slug, 'ID')
-    if (slugErr) {
-      return
-    }
-    if (slugDuplicate) {
-      return
-    }
-    if (modelValue.type === 'provider' && !modelValue.providerId) {
-      return
-    }
+    if (!normalizedName || nameDuplicate || computerId === null) return
+    if (modelValue.type === 'provider' && modelValue.providerId === null) return
     setSaving(true)
     try {
-      await addAgent({
-        id: slug,
+      const agent = await addAgent({
+        name: normalizedName,
         computerId,
         description: description || undefined,
-        providerId: modelValue.type === 'provider' ? modelValue.providerId : '',
+        providerId:
+          modelValue.type === 'provider' ? (modelValue.providerId ?? undefined) : undefined,
         builtinModel: modelValue.type === 'builtin' ? modelValue.builtinModel : '',
         runtimeType,
       })
       toast.success('Agent 已创建')
-      navigate(`/agents/${slug}`, { replace: true })
+      navigate(`/agents/${agent.id}`, { replace: true })
     } catch {
       throw new Error('创建失败')
     } finally {
@@ -171,12 +169,11 @@ export function AgentCreate() {
   }
 
   const canSave =
-    computerId &&
-    slug &&
-    !validateSlug(slug, 'ID') &&
-    !slugDuplicate &&
+    computerId !== null &&
+    normalizedName.length > 0 &&
+    !nameDuplicate &&
     !!runtimeType &&
-    (modelValue.type === 'provider' ? !!modelValue.providerId : true) &&
+    (modelValue.type === 'provider' ? modelValue.providerId !== null : true) &&
     !saving
 
   return (
@@ -192,19 +189,19 @@ export function AgentCreate() {
               className="w-full rounded-md border border-input px-3 py-2 text-left text-sm"
               onClick={() => setShowComputerPicker(true)}
             >
-              {availableComputers.find((computer) => computer.id === computerId)?.displayName ||
+              {availableComputers.find((computer) => computer.id === computerId)?.name ||
                 '选择 Computer'}
             </button>
           </FormField>
 
-          <FormField label="ID" required>
+          <FormField label="名称" required>
             <Input
               type="text"
-              value={slug}
-              onChange={(e) => setSlug(e.target.value)}
-              placeholder="my-agent"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="例如：代码助手"
               autoComplete="off"
-              error={slugError || (slugDuplicate && !slugError ? '该 ID 已存在' : undefined)}
+              error={nameDuplicate ? '该名称已存在' : undefined}
             />
           </FormField>
 
@@ -261,11 +258,13 @@ export function AgentCreate() {
         title="选择 Computer"
         items={availableComputers.map((computer) => ({
           id: computer.id,
-          label: computer.displayName,
-          subtitle: computer.id,
+          label: `${computer.name} · #${computer.id}`,
+          subtitle: undefined,
         }))}
         selectedId={computerId}
-        onSelect={(item) => handleComputerChange(item.id)}
+        onSelect={(item) => {
+          if (typeof item.id === 'number') handleComputerChange(item.id)
+        }}
         onClose={() => setShowComputerPicker(false)}
       />
 
@@ -274,7 +273,9 @@ export function AgentCreate() {
         title="选择 Runtime"
         items={runtimeItems}
         selectedId={runtimeType}
-        onSelect={(item) => handleRuntimeChange(item.id)}
+        onSelect={(item) => {
+          if (typeof item.id === 'string') handleRuntimeChange(item.id)
+        }}
         onClose={() => setShowRuntimePicker(false)}
       />
     </PageLayout>

@@ -25,7 +25,7 @@ export interface CredentialFileDetail extends CredentialFileMeta {
 }
 
 export interface CredentialSummary {
-  id: string
+  id: number
   name: string
   description: string
   instructions: string
@@ -36,7 +36,7 @@ export interface CredentialSummary {
 }
 
 export interface CredentialDetail {
-  id: string
+  id: number
   name: string
   description: string
   instructions: string
@@ -53,7 +53,6 @@ export interface CredentialFileWrite {
 }
 
 export interface CreateCredentialParams {
-  id: string
   name?: string
   description?: string
   instructions?: string
@@ -63,7 +62,7 @@ export interface CreateCredentialParams {
 }
 
 export interface UpdateCredentialParams {
-  id: string
+  id: number
   name?: string
   description?: string
   instructions?: string
@@ -73,7 +72,7 @@ export interface UpdateCredentialParams {
 }
 
 export interface DeleteCredentialParams {
-  id: string
+  id: number
 }
 
 export class CredentialModule {
@@ -89,7 +88,7 @@ export class CredentialModule {
       .then((response) => (response as { items: CredentialSummary[] }).items)
   }
 
-  get(params: { id: string }): Promise<CredentialDetail> {
+  get(params: { id: number }): Promise<CredentialDetail> {
     return this.#http.post('credential/get', { ...params })
   }
 

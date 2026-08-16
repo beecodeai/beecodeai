@@ -64,11 +64,11 @@ beforeEach(async () => {
   daemonBase = `http://127.0.0.1:${da.port}`
   db = openDatabase(join(root, 'server.db'))
   db.sqlite.exec(`
-    INSERT INTO computers(id,displayName,daemonEndpoint,createdAt,updatedAt) VALUES('c','C','${daemonBase}',1,1);
-    INSERT INTO agents(id,computerId,runtimeType,createdAt,updatedAt) VALUES('a','c','claude',1,1);
-    INSERT INTO repos(id,repoType,gitUrl,createdAt,updatedAt) VALUES('r','git','https://github.com/acme/repo.git',1,1),('other','git','https://github.com/acme/other.git',1,1);
-    INSERT INTO tasks(id,repoId,title,status,agentIds,executorAgentId,createdAt,updatedAt) VALUES(1,'r','T','open','["a"]','a',1,1);
-    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s',1,'a','c','active',1,1);
+    INSERT INTO computers(id,name,daemonEndpoint,createdAt,updatedAt) VALUES(1,'C','${daemonBase}',1,1);
+    INSERT INTO agents(id,name,computerId,runtimeType,createdAt,updatedAt) VALUES(1,'Agent 1',1,'claude',1,1);
+    INSERT INTO repos(id,name,repoType,gitUrl,createdAt,updatedAt) VALUES(1,'Repo 1','git','https://github.com/acme/repo.git',1,1),(2,'Other','git','https://github.com/acme/other.git',1,1);
+    INSERT INTO tasks(id,repoId,title,status,agentIds,executorAgentId,createdAt,updatedAt) VALUES(1,1,'T','open','[1]',1,1,1);
+    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(1,1,1,1,'active',1,1);
   `)
   deps = createServerDependencies(db, { publicUrl: 'https://center.test', daemonTimeoutMs: 50 })
   const app = buildApp({
@@ -93,8 +93,8 @@ function context() {
     JSON.stringify({
       serverUrl: base,
       daemonUrl: daemonBase,
-      sessionId: 's',
-      agentId: 'a',
+      sessionId: 1,
+      agentId: 1,
       taskId: 1,
     }),
   ).toString('base64url')
@@ -118,7 +118,7 @@ it('validates Task/Repo/session relationships, calls exact execution endpoint an
   expect(calls).toEqual([
     {
       path: '/api/daemon/pullRequest/view',
-      body: { sessionId: 's', url: 'https://github.com/acme/repo/pull/42' },
+      body: { sessionId: 1, url: 'https://github.com/acme/repo/pull/42' },
     },
   ])
   expect(
@@ -145,7 +145,7 @@ it('rejects unsupported URLs, allows unrelated repositories and requires a uniqu
   ).toBe(200)
   db.sqlite
     .prepare(
-      "UPDATE sessions SET desiredState='ended',desiredReason='close',desiredEndedAt=2 WHERE id='s'",
+      "UPDATE sessions SET desiredState='ended',desiredReason='close',desiredEndedAt=2 WHERE id=1",
     )
     .run()
   expect((await rpc('pullRequest/view', { taskId: 1, url })).body.code).toBe('SessionNotFound')
@@ -155,7 +155,7 @@ it('rejects unsupported URLs, allows unrelated repositories and requires a uniqu
 it('rejects an ended agent context before any PR daemon request', async () => {
   db.sqlite
     .prepare(
-      "UPDATE sessions SET desiredState='ended',desiredReason='agent_paused',desiredEndedAt=2 WHERE id='s'",
+      "UPDATE sessions SET desiredState='ended',desiredReason='agent_paused',desiredEndedAt=2 WHERE id=1",
     )
     .run()
   const result = await rpc('pullRequest/merge', { taskId: 1, url }, true)
@@ -166,16 +166,16 @@ it('rejects an ended agent context before any PR daemon request', async () => {
 
 it('enforces agent role and main-branch privilege before merge execution', async () => {
   db.sqlite.exec(`
-    INSERT INTO agents(id,computerId,runtimeType,createdAt,updatedAt) VALUES('b','c','claude',1,1);
-    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('sb',1,'b','c','active',1,1);
-    UPDATE tasks SET executorAgentId='b' WHERE id=1;
+    INSERT INTO agents(id,name,computerId,runtimeType,createdAt,updatedAt) VALUES(2,'Agent 2',1,'claude',1,1);
+    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(2,1,2,1,'active',1,1);
+    UPDATE tasks SET executorAgentId=2 WHERE id=1;
   `)
   expect((await rpc('pullRequest/merge', { taskId: 1, url }, true)).body.code).toBe(
     'PermissionDenied',
   )
   expect(calls.map((c) => c.path)).toEqual(['/api/daemon/pullRequest/view'])
   calls.length = 0
-  db.sqlite.prepare("UPDATE tasks SET executorAgentId='a' WHERE id=1").run()
+  db.sqlite.prepare('UPDATE tasks SET executorAgentId=1 WHERE id=1').run()
   baseLabel = 'main'
   expect((await rpc('pullRequest/merge', { taskId: 1, url }, true)).body.code).toBe(
     'PermissionDenied',

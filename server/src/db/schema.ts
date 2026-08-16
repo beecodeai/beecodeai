@@ -3,39 +3,58 @@ import { check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-o
 import { AGENT_RUNTIME_TYPES } from '../schemas/runtime-types.js'
 
 const runtimeTypesSql = sql.raw(AGENT_RUNTIME_TYPES.map((value) => `'${value}'`).join(','))
-export const computers = sqliteTable('computers', {
-  id: text('id').primaryKey(),
-  displayName: text('displayName').notNull(),
-  daemonEndpoint: text('daemonEndpoint'),
-  deletedAt: integer('deletedAt'),
-  createdAt: integer('createdAt').notNull(),
-  updatedAt: integer('updatedAt').notNull(),
-})
+export const computers = sqliteTable(
+  'computers',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    name: text('name').notNull(),
+    daemonEndpoint: text('daemonEndpoint'),
+    deletedAt: integer('deletedAt'),
+    createdAt: integer('createdAt').notNull(),
+    updatedAt: integer('updatedAt').notNull(),
+  },
+  (table) => [
+    check('computers_name_nonempty', sql`length(trim(${table.name})) > 0`),
+    uniqueIndex('idx_computers_name').on(sql`${table.name} COLLATE NOCASE`),
+  ],
+)
 export const modelProviders = sqliteTable(
   'modelProviders',
   {
-    id: text('id').primaryKey(),
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    name: text('name').notNull(),
     env: text('env').notNull().default('{}'),
     order: integer('order'),
     createdAt: integer('createdAt').notNull(),
     updatedAt: integer('updatedAt').notNull(),
   },
-  (table) => [check('modelProviders_env_json', sql`json_valid(${table.env})`)],
+  (table) => [
+    check('modelProviders_name_nonempty', sql`length(trim(${table.name})) > 0`),
+    check('modelProviders_env_json', sql`json_valid(${table.env})`),
+    uniqueIndex('idx_modelProviders_name').on(sql`${table.name} COLLATE NOCASE`),
+  ],
 )
-export const credentials = sqliteTable('credentials', {
-  id: text('id').primaryKey(),
-  name: text('name').notNull().default(''),
-  description: text('description').notNull().default(''),
-  instructions: text('instructions').notNull().default(''),
-  envText: text('envText').notNull().default(''),
-  createdAt: integer('createdAt').notNull(),
-  updatedAt: integer('updatedAt').notNull(),
-})
+export const credentials = sqliteTable(
+  'credentials',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    instructions: text('instructions').notNull().default(''),
+    envText: text('envText').notNull().default(''),
+    createdAt: integer('createdAt').notNull(),
+    updatedAt: integer('updatedAt').notNull(),
+  },
+  (table) => [
+    check('credentials_name_nonempty', sql`length(trim(${table.name})) > 0`),
+    uniqueIndex('idx_credentials_name').on(sql`${table.name} COLLATE NOCASE`),
+  ],
+)
 export const credentialFiles = sqliteTable(
   'credentialFiles',
   {
     id: integer('id').primaryKey({ autoIncrement: true }),
-    credentialId: text('credentialId')
+    credentialId: integer('credentialId')
       .notNull()
       .references(() => credentials.id),
     name: text('name').notNull(),
@@ -53,13 +72,13 @@ export const credentialFiles = sqliteTable(
 export const agents = sqliteTable(
   'agents',
   {
-    id: text('id').primaryKey(),
-    computerId: text('computerId')
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    computerId: integer('computerId')
       .notNull()
       .references(() => computers.id),
-    displayName: text('displayName').notNull().default(''),
+    name: text('name').notNull(),
     description: text('description').notNull().default(''),
-    providerId: text('providerId').references(() => modelProviders.id),
+    providerId: integer('providerId').references(() => modelProviders.id),
     runtimeType: text('runtimeType').notNull(),
     builtinModel: text('builtinModel').notNull().default(''),
     order: integer('order'),
@@ -67,7 +86,9 @@ export const agents = sqliteTable(
     updatedAt: integer('updatedAt').notNull(),
   },
   (table) => [
+    check('agents_name_nonempty', sql`length(trim(${table.name})) > 0`),
     check('agents_runtimeType', sql`${table.runtimeType} IN (${runtimeTypesSql})`),
+    uniqueIndex('idx_agents_name').on(sql`${table.name} COLLATE NOCASE`),
     index('idx_agents_computerId').on(table.computerId),
   ],
 )
@@ -75,7 +96,7 @@ export const agentMemories = sqliteTable(
   'agentMemories',
   {
     id: integer('id').primaryKey({ autoIncrement: true }),
-    agentId: text('agentId')
+    agentId: integer('agentId')
       .notNull()
       .references(() => agents.id),
     content: text('content').notNull(),
@@ -89,25 +110,36 @@ export const agentMemories = sqliteTable(
   },
   (table) => [index('idx_agentMemories_agentId').on(table.agentId)],
 )
-export const repos = sqliteTable('repos', {
-  id: text('id').primaryKey(),
-  repoType: text('repoType').notNull(),
-  computerId: text('computerId').references(() => computers.id),
-  gitUrl: text('gitUrl'),
-  branch: text('branch'),
-  localPath: text('local_path'),
-  description: text('description'),
-  subdirectory: text('subdirectory'),
-  allowInitScript: integer('allowInitScript', { mode: 'boolean' }).notNull().default(false),
-  initSh: text('initSh'),
-  workdirCacheJson: text('workdirCacheJson'),
-  credentialIds: text('credentialIds').notNull().default('[]'),
-  createdAt: integer('createdAt').notNull(),
-  updatedAt: integer('updatedAt').notNull(),
-})
+export const repos = sqliteTable(
+  'repos',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    name: text('name').notNull(),
+    repoType: text('repoType').notNull(),
+    computerId: integer('computerId').references(() => computers.id),
+    gitUrl: text('gitUrl'),
+    branch: text('branch'),
+    localPath: text('local_path'),
+    description: text('description'),
+    subdirectory: text('subdirectory'),
+    allowInitScript: integer('allowInitScript', { mode: 'boolean' }).notNull().default(false),
+    initSh: text('initSh'),
+    workdirCacheJson: text('workdirCacheJson'),
+    credentialIds: text('credentialIds').notNull().default('[]'),
+    createdAt: integer('createdAt').notNull(),
+    updatedAt: integer('updatedAt').notNull(),
+  },
+  (table) => [
+    check('repos_name_nonempty', sql`length(trim(${table.name})) > 0`),
+    uniqueIndex('idx_repos_name').on(sql`${table.name} COLLATE NOCASE`),
+    uniqueIndex('idx_repos_systemTest')
+      .on(table.repoType)
+      .where(sql`${table.repoType} = 'systemTest'`),
+  ],
+)
 export const tasks = sqliteTable('tasks', {
   id: integer('id').primaryKey({ autoIncrement: true }),
-  repoId: text('repoId')
+  repoId: integer('repoId')
     .notNull()
     .references(() => repos.id),
   title: text('title').notNull(),
@@ -115,8 +147,8 @@ export const tasks = sqliteTable('tasks', {
   status: text('status').notNull(),
   agentIds: text('agentIds').notNull().default('[]'),
   pausedAgentIds: text('pausedAgentIds').notNull().default('[]'),
-  executorAgentId: text('executorAgentId'),
-  reviewerAgentId: text('reviewerAgentId'),
+  executorAgentId: integer('executorAgentId'),
+  reviewerAgentId: integer('reviewerAgentId'),
   lastEventId: integer('lastEventId'),
   relatedIds: text('relatedIds').notNull().default('[]'),
   createdAt: integer('createdAt').notNull(),
@@ -143,7 +175,7 @@ export const taskEvents = sqliteTable(
       .notNull()
       .references(() => tasks.id),
     type: text('type').notNull(),
-    authorId: text('authorId'),
+    authorId: integer('authorId'),
     authorType: text('authorType').notNull(),
     authorTaskId: integer('authorTaskId'),
     createdAt: integer('createdAt').notNull(),
@@ -159,14 +191,14 @@ export const taskEvents = sqliteTable(
 export const sessions = sqliteTable(
   'sessions',
   {
-    id: text('id').primaryKey(),
+    id: integer('id').primaryKey({ autoIncrement: true }),
     taskId: integer('taskId')
       .notNull()
       .references(() => tasks.id),
-    agentId: text('agentId')
+    agentId: integer('agentId')
       .notNull()
       .references(() => agents.id),
-    computerId: text('computerId')
+    computerId: integer('computerId')
       .notNull()
       .references(() => computers.id),
     desiredState: text('desiredState').notNull(),
@@ -193,14 +225,21 @@ export const attachments = sqliteTable('attachments', {
   sizeBytes: integer('sizeBytes').notNull(),
   createdAt: integer('createdAt').notNull(),
 })
-export const collections = sqliteTable('collections', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  name: text('name').notNull(),
-  repoIds: text('repoIds').notNull().default('[]'),
-  order: integer('order').notNull().default(0),
-  createdAt: integer('createdAt').notNull(),
-  updatedAt: integer('updatedAt').notNull(),
-})
+export const collections = sqliteTable(
+  'collections',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    name: text('name').notNull(),
+    repoIds: text('repoIds').notNull().default('[]'),
+    order: integer('order').notNull().default(0),
+    createdAt: integer('createdAt').notNull(),
+    updatedAt: integer('updatedAt').notNull(),
+  },
+  (table) => [
+    check('collections_name_nonempty', sql`length(trim(${table.name})) > 0`),
+    uniqueIndex('idx_collections_name').on(sql`${table.name} COLLATE NOCASE`),
+  ],
+)
 export const pullRequests = sqliteTable('pullRequests', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   canonicalUrl: text('canonicalUrl').notNull().unique(),

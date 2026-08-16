@@ -16,7 +16,7 @@ describe('TerminalManager executable resolution', () => {
     const command = `definitely-not-an-executable-${randomUUID()}`
 
     await expect(
-      manager.createTerminal({ sessionId: 's1', command, args: ['--flag'] }),
+      manager.createTerminal({ sessionId: 335153, command, args: ['--flag'] }),
     ).rejects.toMatchObject({
       code: 'ENOENT',
     })
@@ -32,7 +32,7 @@ describe('TerminalManager executable resolution', () => {
     try {
       const manager = new TerminalManager()
       await expect(
-        manager.createTerminal({ sessionId: 's1', command, args: ['--flag'] }),
+        manager.createTerminal({ sessionId: 335153, command, args: ['--flag'] }),
       ).rejects.toMatchObject({
         code: 'EACCES',
       })
@@ -52,7 +52,7 @@ describe('TerminalManager executable resolution', () => {
       const manager = new TerminalManager()
       await expect(
         manager.createTerminal({
-          sessionId: 's1',
+          sessionId: 335153,
           command,
           args: ['--flag'],
           env: [{ name: 'PATH', value: directory }],
@@ -67,7 +67,7 @@ describe('TerminalManager executable resolution', () => {
     const manager = new TerminalManager()
 
     await expect(
-      manager.createTerminal({ sessionId: 's1', command: '/', args: ['--flag'] }),
+      manager.createTerminal({ sessionId: 335153, command: '/', args: ['--flag'] }),
     ).rejects.toMatchObject({
       code: 'EACCES',
     })
@@ -83,7 +83,7 @@ describe('TerminalManager executable resolution', () => {
     try {
       const manager = new TerminalManager()
       await expect(
-        manager.createTerminal({ sessionId: 's1', command, args: ['--flag'] }),
+        manager.createTerminal({ sessionId: 335153, command, args: ['--flag'] }),
       ).rejects.toMatchObject({ code: 'ENOENT' })
     } finally {
       await rm(directory, { recursive: true, force: true })

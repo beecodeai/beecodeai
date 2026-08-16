@@ -4,9 +4,9 @@ import { MANAGED_RUNTIME_TYPES } from '../managed-runtime-manifest'
 export const WorkerStartConfigSchema = z
   .object({
     runtimeType: z.enum(MANAGED_RUNTIME_TYPES),
-    sessionId: z.string().min(1),
+    sessionId: z.number().int().positive().safe(),
     taskId: z.number().int().positive(),
-    agentId: z.string().min(1),
+    agentId: z.number().int().positive().safe(),
     wrappersDir: z.string().min(1),
     runtimePath: z.string().min(1).optional(),
     opencodeConfigDir: z.string().min(1).optional(),
@@ -17,7 +17,7 @@ export const WorkerStartConfigSchema = z
     provider: z.string().min(1).optional(),
     modelId: z.string().min(1).optional(),
     providerEnv: z.record(z.string(), z.string()).optional(),
-    modelProviderId: z.string().min(1).optional(),
+    modelProviderId: z.number().int().positive().safe().optional(),
     systemPrompt: z.string().optional(),
     runtimeSessionId: z.string().min(1).optional(),
     initialization: z
@@ -63,7 +63,7 @@ export const WorkerStartupResultSchema = z.discriminatedUnion('status', [
   z
     .object({
       status: z.literal('started'),
-      sessionId: z.string().min(1),
+      sessionId: z.number().int().positive().safe(),
       runtimeSessionId: z.string().min(1),
       warnings: z.array(z.string()),
     })
@@ -71,7 +71,7 @@ export const WorkerStartupResultSchema = z.discriminatedUnion('status', [
   z
     .object({
       status: z.literal('resume-invalid'),
-      sessionId: z.string().min(1),
+      sessionId: z.number().int().positive().safe(),
       reason: z.enum(['not_found', 'corrupt', 'incompatible']),
       message: z.string(),
     })
@@ -79,7 +79,7 @@ export const WorkerStartupResultSchema = z.discriminatedUnion('status', [
   z
     .object({
       status: z.literal('failed'),
-      sessionId: z.string().min(1),
+      sessionId: z.number().int().positive().safe(),
       message: z.string(),
     })
     .strict(),

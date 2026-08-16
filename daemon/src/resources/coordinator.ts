@@ -16,7 +16,7 @@ export type ActionProposalSource = 'resource-monitor' | 'stall-detector'
 export type ActionProposalDimension = 'cpu' | 'memory' | 'io' | 'pids' | 'progress'
 
 export interface ActionProposal {
-  sessionId: string
+  sessionId: number
   source: ActionProposalSource
   dimension: ActionProposalDimension
   action: 'interrupt' | 'kill'
@@ -142,7 +142,7 @@ export class CircuitBreakerCoordinator {
 
   /** 合并去重：同一 session 只保留最高 priority 的 proposal */
   private mergeByPriority(proposals: ActionProposal[]): ActionProposal[] {
-    const bestBySession = new Map<string, ActionProposal>()
+    const bestBySession = new Map<number, ActionProposal>()
 
     for (const p of proposals) {
       const existing = bestBySession.get(p.sessionId)

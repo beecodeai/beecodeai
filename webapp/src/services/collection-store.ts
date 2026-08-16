@@ -6,7 +6,7 @@
  * activeCollectionId 持久化到 localStorage。
  */
 import { create } from 'zustand'
-import { KEY_SUFFIX } from '@/constants/config.js'
+import { ENTITY_ID_STORAGE_VERSION, KEY_SUFFIX } from '@/constants/config.js'
 import type { CollectionResponse } from '@/lib/schemas/collections-api.js'
 import { getClient } from '@/services/agent-client.js'
 
@@ -17,7 +17,7 @@ import { getClient } from '@/services/agent-client.js'
 export interface CollectionConfig {
   id: number
   name: string
-  repoIds: string[]
+  repoIds: number[]
   order: number
   createdAt: number
   updatedAt: number
@@ -32,10 +32,10 @@ interface CollectionState {
 
 interface CollectionActions {
   fetchCollections: (options?: { throwOnError?: boolean }) => Promise<void>
-  addCollection: (data: { name: string; repoIds?: string[] }) => Promise<CollectionConfig>
+  addCollection: (data: { name: string; repoIds?: number[] }) => Promise<CollectionConfig>
   updateCollection: (
     id: number,
-    updates: { name?: string; repoIds?: string[]; order?: number },
+    updates: { name?: string; repoIds?: number[]; order?: number },
   ) => Promise<void>
   removeCollection: (id: number) => Promise<void>
   setActiveCollection: (id: number) => void
@@ -43,7 +43,7 @@ interface CollectionActions {
   isDefaultCollection: (id: number) => boolean
   getCollectionTaskCount: (
     collectionId: number,
-    tasks: Record<string, { repoId: string; status: string }>,
+    tasks: Record<string, { repoId: number; status: string }>,
   ) => number
   clearError: () => void
 }
@@ -91,7 +91,7 @@ function fromApi(r: CollectionResponse): CollectionConfig {
 // localStorage 持久化
 // ---------------------------------------------------------------------------
 
-const ACTIVE_COLLECTION_KEY = `beecodeai${KEY_SUFFIX}:activeCollectionId`
+const ACTIVE_COLLECTION_KEY = `beecodeai${KEY_SUFFIX}:activeCollectionId:${ENTITY_ID_STORAGE_VERSION}`
 
 function loadActiveCollectionId(): number {
   try {

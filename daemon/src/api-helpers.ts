@@ -1,14 +1,10 @@
 /**
- * Helpers — slug / zod / 工位目录
+ * Helpers — zod / 工位目录
  */
 import { join } from 'node:path'
-import { z } from 'zod'
+import type { z } from 'zod'
 import { getBeecodeaiDir } from './env-config'
 import { RpcError } from './rpc'
-
-const SLUG_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/
-
-export const SlugSchema = z.string().min(1).max(64).regex(SLUG_RE, '标识符格式不正确')
 
 export function formatZodError(err: z.ZodError): string {
   return err.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')
