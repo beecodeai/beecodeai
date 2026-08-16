@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { taskSessionsDir, tasksRoot, taskWorkdirsDir } from '../../src/services/task-paths'
+import { taskRoot, tasksRoot } from '../../src/services/task-paths'
 import { SessionManager } from '../../src/session-manager/session-manager'
 
 let root: string
@@ -33,41 +33,36 @@ function manager() {
 }
 
 describe('Task materialization cleanup', () => {
-  it('deletes Task workdirs and Session assets while preserving the checkpoint database', async () => {
-    const workdirs = taskWorkdirsDir('task-1')
-    const sessions = taskSessionsDir('task-1')
+  it('deletes the complete Task root while preserving data outside it', async () => {
+    const task = taskRoot('task-1')
     const checkpoint = join(root, 'session-checkpoints.sqlite')
-    await mkdir(join(workdirs, 'agent-a'), { recursive: true })
-    await mkdir(sessions, { recursive: true })
-    await writeFile(join(workdirs, 'agent-a', 'file.txt'), 'worktree')
-    await writeFile(join(sessions, 'session-1.sqlite'), 'messages')
+    await mkdir(join(task, 'workdirs', 'agent-a'), { recursive: true })
+    await mkdir(join(task, 'sessions'), { recursive: true })
+    await mkdir(join(task, 'credentials'), { recursive: true })
+    await mkdir(join(task, 'referenced-repos', 'repo-a'), { recursive: true })
+    await writeFile(join(task, 'workdirs', 'agent-a', 'file.txt'), 'worktree')
+    await writeFile(join(task, 'sessions', 'session-1.sqlite'), 'messages')
+    await writeFile(join(task, 'credentials', 'credential.env'), 'secret')
+    await writeFile(join(task, 'referenced-repos', 'repo-a', 'repo.txt'), 'repository')
+    await writeFile(join(task, 'other-private-data.txt'), 'other')
     await writeFile(checkpoint, 'checkpoint')
 
     const subject = manager()
     await expect(subject.cleanupTask('task-1')).resolves.toEqual({ status: 'cleaned' })
-    expect(await exists(workdirs)).toBe(false)
-    expect(await exists(sessions)).toBe(false)
+    expect(await exists(task)).toBe(false)
     expect(await exists(checkpoint)).toBe(true)
     await expect(subject.cleanupTask('task-1')).resolves.toEqual({ status: 'already-cleaned' })
   })
 
-  it('rejects cleanup when an intermediate Task directory is a symbolic link', async () => {
+  it('removes a symlink Task root without following it', async () => {
     externalRoot = await mkdtemp(join(tmpdir(), 'task-cleanup-external-'))
-    const externalWorkdirs = join(externalRoot, 'workdirs')
-    const externalSessions = join(externalRoot, 'sessions')
-    await mkdir(externalWorkdirs, { recursive: true })
-    await mkdir(externalSessions, { recursive: true })
-    await writeFile(join(externalWorkdirs, 'keep.txt'), 'worktree')
-    await writeFile(join(externalSessions, 'keep.sqlite'), 'messages')
+    await writeFile(join(externalRoot, 'keep.txt'), 'external')
     await mkdir(tasksRoot(), { recursive: true })
-    await symlink(externalRoot, join(tasksRoot(), 'task-1'), 'dir')
+    await symlink(externalRoot, taskRoot('task-1'), 'dir')
 
-    await expect(manager().cleanupTask('task-1')).rejects.toMatchObject({
-      code: 'InternalError',
-      message: expect.stringContaining('symbolic link'),
-    })
-    expect(await exists(join(externalWorkdirs, 'keep.txt'))).toBe(true)
-    expect(await exists(join(externalSessions, 'keep.sqlite'))).toBe(true)
+    await expect(manager().cleanupTask('task-1')).resolves.toEqual({ status: 'cleaned' })
+    expect(await exists(taskRoot('task-1'))).toBe(false)
+    expect(await exists(join(externalRoot, 'keep.txt'))).toBe(true)
   })
 
   it('rejects cleanup while the Task has a non-terminal Session', async () => {
