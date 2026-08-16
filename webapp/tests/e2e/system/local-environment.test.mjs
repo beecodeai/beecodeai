@@ -81,19 +81,13 @@ test('parseArguments accepts deferred Computer handoff without changing other de
 })
 
 test('readDeferredComputerId accepts one ID and rejects deadline, EOF, duplicate and oversized input', async () => {
-  assert.equal(
-    await readDeferredComputerId(Readable.from(['computer-from-ui\n'])),
-    'computer-from-ui',
-  )
+  assert.equal(await readDeferredComputerId(Readable.from(['17\n'])), 17)
   const pending = new PassThrough()
   await assert.rejects(readDeferredComputerId(pending, { timeoutMs: 5 }), /deadline exceeded/)
   pending.destroy()
   await assert.rejects(readDeferredComputerId(Readable.from([])), /ended before a Computer ID/)
-  await assert.rejects(
-    readDeferredComputerId(Readable.from(['computer-a\ncomputer-b\n'])),
-    /exactly one/,
-  )
-  await assert.rejects(readDeferredComputerId(Readable.from([`${'a'.repeat(257)}\n`])), /invalid/)
+  await assert.rejects(readDeferredComputerId(Readable.from(['17\n18\n'])), /exactly one/)
+  await assert.rejects(readDeferredComputerId(Readable.from(['invalid\n'])), /invalid/)
 })
 
 test('prepareComputerIdentity preserves default create and validates deferred Server identity', async () => {
@@ -101,26 +95,26 @@ test('prepareComputerIdentity preserves default create and validates deferred Se
     await prepareComputerIdentity({
       deferComputer: false,
       input: Readable.from([]),
-      createComputer: async () => ({ computerId: 'default-computer' }),
+      createComputer: async () => ({ computerId: 11 }),
       getComputer: async () => assert.fail('default path must not read deferred identity'),
     }),
-    'default-computer',
+    11,
   )
   assert.equal(
     await prepareComputerIdentity({
       deferComputer: true,
-      input: Readable.from(['ui-computer\n']),
+      input: Readable.from(['12\n']),
       createComputer: async () => assert.fail('deferred path must not create a Computer'),
       getComputer: async (id) => ({ id }),
     }),
-    'ui-computer',
+    12,
   )
   await assert.rejects(
     prepareComputerIdentity({
       deferComputer: true,
-      input: Readable.from(['missing-computer\n']),
+      input: Readable.from(['13\n']),
       createComputer: async () => assert.fail('deferred path must not create a Computer'),
-      getComputer: async () => ({ id: 'different-computer' }),
+      getComputer: async () => ({ id: 14 }),
     }),
     /does not match Server state/,
   )
