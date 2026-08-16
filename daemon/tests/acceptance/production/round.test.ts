@@ -1,7 +1,17 @@
 import { describe, expect, it, vi } from 'vitest'
-import { runProductionRound, serverRpc } from '../../../src/acceptance/production/round'
+import {
+  resolveProductionDaemonExecutable,
+  runProductionRound,
+  serverRpc,
+} from '../../../src/acceptance/production/round'
 
 describe('production round process/readiness orchestration', () => {
+  it('runs the x64 single-file Daemon artifact directly', () => {
+    expect(resolveProductionDaemonExecutable('/repo')).toBe(
+      '/repo/daemon/dist/production/beecodeai-linux-x64',
+    )
+  })
+
   it('starts compiled Server and Daemon through canonical readiness and always cleans in reverse order', async () => {
     const order: string[] = []
     const result = await runProductionRound(

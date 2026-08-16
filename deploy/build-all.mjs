@@ -5,6 +5,7 @@ import {
 	mkdirSync,
 	openSync,
 	readdirSync,
+	readFileSync,
 	readSync,
 	rmSync,
 	statSync,
@@ -190,8 +191,30 @@ run(
 	],
 	{ env: { ...process.env, BEECODEAI_BUILD_ID: buildId } },
 );
-if (readdirSync(daemonOutput).length === 0)
-	throw new Error("daemon output is empty");
+const daemonArtifacts = [
+	"beecodeai-linux-x64",
+	"beecodeai-linux-x64.metafile.json",
+	"beecodeai-linux-x64.audit.json",
+	"beecodeai-linux-arm64",
+	"beecodeai-linux-arm64.metafile.json",
+	"beecodeai-linux-arm64.audit.json",
+];
+const actualDaemonArtifacts = readdirSync(daemonOutput).sort();
+if (JSON.stringify(actualDaemonArtifacts) !== JSON.stringify([...daemonArtifacts].sort())) {
+	throw new Error(
+		`Unexpected daemon output: ${actualDaemonArtifacts.join(", ")}`,
+	);
+}
+for (const architecture of ["x64", "arm64"]) {
+	const audit = JSON.parse(
+		readFileSync(
+			join(daemonOutput, `beecodeai-linux-${architecture}.audit.json`),
+			"utf8",
+		),
+	);
+	if (audit.buildId !== buildId)
+		throw new Error(`Daemon ${architecture} Build ID mismatch`);
+}
 
 const androidOutput = join(distDir, "app");
 run(

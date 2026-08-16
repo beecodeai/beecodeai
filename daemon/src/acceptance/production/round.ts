@@ -10,6 +10,10 @@ import { waitForServerReady } from './readiness'
 const repositoryRoot = fileURLToPath(new URL('../../../../', import.meta.url))
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
+export function resolveProductionDaemonExecutable(root: string): string {
+  return join(root, 'daemon/dist/production/beecodeai-linux-x64')
+}
+
 export interface Isolation {
   root: string
   serverDb: string
@@ -137,8 +141,8 @@ function startDaemon(
   isolation: Isolation,
   onRequestFact: (fact: RequestFact) => void,
 ): ChildProcess {
-  return startManagedProcess(process.execPath, [join(repositoryRoot, 'daemon/dist/index.js')], {
-    cwd: join(repositoryRoot, 'daemon'),
+  return startManagedProcess(resolveProductionDaemonExecutable(repositoryRoot), [], {
+    cwd: isolation.root,
     env: childEnvironment({
       BEECODEAI_ENV: 'v6',
       BEECODEAI_DIR: isolation.daemonRoot,
