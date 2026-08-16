@@ -18,6 +18,11 @@ export default defineConfig({
     react(),
     tailwindcss(),
   ],
+  define: {
+    __BEECODEAI_BUILD_ID__: process.env.BEECODEAI_BUILD_ID
+      ? JSON.stringify(process.env.BEECODEAI_BUILD_ID)
+      : 'undefined',
+  },
   // Capacitor: 用相对路径，WebView 用 capacitor:// 协议加载
   base: resolveWebBase(),
   resolve: {

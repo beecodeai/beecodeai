@@ -29,7 +29,7 @@ describe('production round process/readiness orchestration', () => {
         },
         waitServer: async () => {
           order.push('serverHealth')
-          return { service: 'beecodeai-server', version: '0.1.0', ready: true }
+          return { service: 'beecodeai-server', ready: true }
         },
         createComputer: async () => {
           order.push('computerCreate')

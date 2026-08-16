@@ -1,17 +1,22 @@
+import { isCanonicalBuildId } from '../../build-id-format'
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 interface ServerHealth {
   service: 'beecodeai-server'
-  version: string
+  buildId?: string
   ready: true
 }
 
 function parseServerHealth(value: unknown): ServerHealth | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-  if (Object.keys(value).sort().join(',') !== 'ready,service,version') return null
+  const keys = Object.keys(value).sort().join(',')
+  if (keys !== 'ready,service' && keys !== 'buildId,ready,service') return null
   const health = value as Record<string, unknown>
   if (health.service !== 'beecodeai-server' || health.ready !== true) return null
-  if (typeof health.version !== 'string' || health.version.length === 0) return null
+  if (health.buildId !== undefined) {
+    if (typeof health.buildId !== 'string' || !isCanonicalBuildId(health.buildId)) return null
+  }
   return health as unknown as ServerHealth
 }
 

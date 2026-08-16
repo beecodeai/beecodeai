@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { runAgentSelfTest } from './agent-self-test.js'
+import { BuildIdSchema } from './build-id-format.js'
 import {
   assertComputer,
   getRow,
@@ -94,7 +95,13 @@ const computerStatus: RpcHandler = async (ctx, raw) => {
     target,
     'computer/health',
     { computerId: p.computerId },
-    z.object({ ok: z.literal(true), computerId: z.literal(p.computerId) }).strict(),
+    z
+      .object({
+        ok: z.literal(true),
+        computerId: z.literal(p.computerId),
+        buildId: BuildIdSchema.optional(),
+      })
+      .strict(),
   )
 }
 const computerResource: RpcHandler = async (ctx, raw) => {

@@ -20,7 +20,6 @@ test('@phase1 Setup persists the Server URL and creates the Computer install ide
   expect(healthResponse.status()).toBe(200)
   await expect(healthResponse.json()).resolves.toEqual({
     service: 'beecodeai-server',
-    version: '0.1.0',
     ready: true,
   })
   await expect(page.getByRole('heading', { name: '全部任务' })).toBeVisible()

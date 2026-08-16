@@ -12,6 +12,7 @@
  */
 
 import { Command, Option } from 'commander'
+import { buildId } from '../build-id'
 import { initializeSessionContext } from '../session-context'
 import { registerAgentCommands } from './commands/agent'
 import { registerCollectionCommands } from './commands/collection'
@@ -34,7 +35,10 @@ import { setGlobalOpts } from './shared'
 
 const program = new Command()
 
-program.name('beecodeai').description('Beecodeai - AI 编程助手 CLI 工具').version('0.1.0')
+program
+  .name('beecodeai')
+  .description('Beecodeai - AI 编程助手 CLI 工具')
+  .version(buildId ?? '开发构建')
 
 // 全局选项
 program.option('--json', '输出 JSON 格式（便于脚本解析）')

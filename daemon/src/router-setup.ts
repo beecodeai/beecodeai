@@ -23,6 +23,7 @@ import { createDaemonSessionHandlers } from './session-manager/session-handlers'
 import type { SessionManager } from './session-manager/session-manager'
 
 export interface RouterSetupOptions {
+  buildId?: string
   getComputerConfig?: () => ComputerConfigRead
   sessionManager?: SessionManager
   heavyOperations?: HeavyOperations
@@ -42,6 +43,7 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
     createComputerHealthHandler(
       options.getComputerConfig ??
         (() => ({ valid: false, issues: ['computer control is not configured'] })),
+      options.buildId,
     ),
   )
 

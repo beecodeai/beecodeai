@@ -22,7 +22,14 @@ beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'transient-proxy-'))
   calls.length = 0
   daemonHandler = (path) => {
-    if (path === '/api/daemon/computer/health') return { body: { ok: true, computerId: 'c1' } }
+    if (path === '/api/daemon/computer/health')
+      return {
+        body: {
+          ok: true,
+          computerId: 'c1',
+          buildId: '20260816051456-6a335a4155d9',
+        },
+      }
     if (path === '/api/daemon/runtime/models')
       return {
         body: {
@@ -106,7 +113,7 @@ beforeEach(async () => {
     publicUrl: 'https://center.test',
     daemonTimeoutMs: 500,
   })
-  const app = buildApp({ deps, router: createRouter(), version: 'test' })
+  const app = buildApp({ deps, router: createRouter() })
   api = createServer(toNodeHandler(app, deps))
   await new Promise<void>((resolve) => api.listen(0, '127.0.0.1', resolve))
   const address = api.address()
@@ -165,6 +172,23 @@ it('validates canonical relations then routes transient calls with exact bodies 
     expect(calls.at(-1), method).toMatchObject({ path, body, requestId: 'request-1' })
   }
   expect(db.sqlite.serialize()).toStrictEqual(before)
+})
+
+it('forwards the target Daemon buildId and rejects a malformed one', async () => {
+  const status = await rpc('computer/status', { computerId: 'c1' })
+  expect(status.response.status).toBe(200)
+  expect(status.body).toEqual({
+    ok: true,
+    computerId: 'c1',
+    buildId: '20260816051456-6a335a4155d9',
+  })
+
+  daemonHandler = () => ({
+    body: { ok: true, computerId: 'c1', buildId: '20260230051456-6a335a4155d9' },
+  })
+  const malformed = await rpc('computer/status', { computerId: 'c1' })
+  expect(malformed.response.status).toBe(502)
+  expect(malformed.body.code).toBe('InvalidDaemonResponse')
 })
 
 it('strips unknown session input while rejecting missing relations and offline computers before calls', async () => {

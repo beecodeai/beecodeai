@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { BuildIdSchema } from './build-id'
 import { DaemonResourceSchema, RuntimeInfoSchema } from './computer-capabilities'
 
 export const ComputerSchema = z.object({
@@ -19,10 +20,13 @@ export type CreateComputerResult = z.infer<typeof CreateComputerResultSchema>
 export const DeleteComputerResultSchema = z.object({ deleted: z.literal(true) })
 export type DeleteComputerResult = z.infer<typeof DeleteComputerResultSchema>
 
-export const ComputerStatusSchema = z.object({
-  ok: z.literal(true),
-  computerId: z.string().min(1),
-})
+export const ComputerStatusSchema = z
+  .object({
+    ok: z.literal(true),
+    computerId: z.string().min(1),
+    buildId: BuildIdSchema.optional(),
+  })
+  .strict()
 export type ComputerStatus = z.infer<typeof ComputerStatusSchema>
 
 export const ComputerResourceSchema = DaemonResourceSchema

@@ -24,9 +24,7 @@ beforeEach(async () => {
     attachmentDir: join(root, 'attachments'),
     daemonTimeoutMs: 100,
   })
-  server = createServer(
-    toNodeHandler(buildApp({ deps, router: createRouter(), version: 'test' }), deps),
-  )
+  server = createServer(toNodeHandler(buildApp({ deps, router: createRouter() }), deps))
   const relay = attachStreamWebSocket(server, deps, {
     send: (ws, value) =>
       sendHook

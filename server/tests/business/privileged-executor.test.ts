@@ -88,9 +88,7 @@ beforeEach(async () => {
       ('target-session',2,'target-executor','c','active',1,1);
   `)
   deps = createServerDependencies(db, { publicUrl: 'https://center.test' })
-  api = createServer(
-    toNodeHandler(buildApp({ deps, router: createRouter(), version: 'test' }), deps),
-  )
+  api = createServer(toNodeHandler(buildApp({ deps, router: createRouter() }), deps))
   await new Promise<void>((resolve) => api.listen(0, '127.0.0.1', resolve))
   const apiAddress = api.address()
   if (!apiAddress || typeof apiAddress === 'string') throw new Error('missing api address')

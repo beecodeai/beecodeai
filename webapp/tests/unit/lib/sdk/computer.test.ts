@@ -21,23 +21,47 @@ describe('Computer SDK HTTP contract', () => {
   afterEach(() => vi.restoreAllMocks())
 
   it('uses POST server/health with an empty body and validates identity', async () => {
-    const fetchMock = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(
-        jsonResponse({ service: 'beecodeai-server', version: '1.0.0', ready: true }),
-      )
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      jsonResponse({
+        service: 'beecodeai-server',
+        ready: true,
+        buildId: '20260816051456-6a335a4155d9',
+      }),
+    )
     const client = createClient({ url: 'http://server.test:9630' })
 
     await expect(client.server.health()).resolves.toEqual({
       service: 'beecodeai-server',
-      version: '1.0.0',
       ready: true,
+      buildId: '20260816051456-6a335a4155d9',
     })
     expect(fetchMock).toHaveBeenCalledWith(
       'http://server.test:9630/api/server/health',
       expect.objectContaining({ method: 'POST', body: '{}' }),
     )
   })
+
+  it('accepts a development Server health response without buildId', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      jsonResponse({ service: 'beecodeai-server', ready: true }),
+    )
+    const client = createClient({ url: 'http://server.test:9630' })
+    await expect(client.server.health()).resolves.toEqual({
+      service: 'beecodeai-server',
+      ready: true,
+    })
+  })
+
+  it.each(['20260816051456-ABC35a4155d9', '20260230051456-6a335a4155d9', '1.0.0'])(
+    'rejects non-canonical Server buildId %s',
+    async (buildId) => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        jsonResponse({ service: 'beecodeai-server', ready: true, buildId }),
+      )
+      const client = createClient({ url: 'http://server.test:9630' })
+      await expect(client.server.health()).rejects.toThrow()
+    },
+  )
 
   it.each([
     [
@@ -53,7 +77,15 @@ describe('Computer SDK HTTP contract', () => {
       { ...computer, displayName: 'Renamed' },
     ],
     ['delete', { id: 'computer-1' }, { deleted: true }],
-    ['status', { computerId: 'computer-1' }, { ok: true, computerId: 'computer-1' }],
+    [
+      'status',
+      { computerId: 'computer-1' },
+      {
+        ok: true,
+        computerId: 'computer-1',
+        buildId: '20260816051456-6a335a4155d9',
+      },
+    ],
     [
       'resource',
       { computerId: 'computer-1' },
@@ -157,14 +189,20 @@ describe('Computer SDK HTTP contract', () => {
     expect(resource.sessions[0]?.activity).toEqual(response.sessions[0]?.activity)
   })
 
-  it.each([{ online: true }, { ok: true }, { ok: true, computerId: 'different-computer' }])(
-    'rejects a non-canonical computer/status success body: %j',
-    async (response) => {
-      vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(response))
-      const client = createClient({ url: 'http://server.test:9630' })
-      await expect(client.computer.status({ computerId: 'computer-1' })).rejects.toThrow()
+  it.each([
+    { online: true },
+    { ok: true },
+    { ok: true, computerId: 'different-computer' },
+    {
+      ok: true,
+      computerId: 'computer-1',
+      buildId: '20260230051456-6a335a4155d9',
     },
-  )
+  ])('rejects a non-canonical computer/status success body: %j', async (response) => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(response))
+    const client = createClient({ url: 'http://server.test:9630' })
+    await expect(client.computer.status({ computerId: 'computer-1' })).rejects.toThrow()
+  })
 
   it('strips daemonEndpoint from the Computer product object', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(computer))

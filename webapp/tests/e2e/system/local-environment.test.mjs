@@ -246,22 +246,36 @@ test('runtime configuration and ready marker use one network value set', () => {
 
 test('assertServerHealth accepts only the canonical readiness response', () => {
   assert.deepEqual(
-    assertServerHealth({ service: 'beecodeai-server', version: '0.1.0', ready: true }),
-    { service: 'beecodeai-server', version: '0.1.0', ready: true },
+    assertServerHealth({
+      service: 'beecodeai-server',
+      buildId: '20260816051456-6a335a4155d9',
+      ready: true,
+    }),
+    {
+      service: 'beecodeai-server',
+      buildId: '20260816051456-6a335a4155d9',
+      ready: true,
+    },
   )
   assert.throws(
-    () =>
-      assertServerHealth({ service: 'beecodeai-server', version: '0.1.0', ready: true, extra: 1 }),
+    () => assertServerHealth({ service: 'beecodeai-server', ready: true, extra: 1 }),
     /Server health response is not canonical/,
   )
 })
 
 test('assertDaemonStatus accepts only the acceptance direct-entry status', () => {
-  assert.deepEqual(assertDaemonStatus({ status: 'ok', env: 'acceptance', version: '0.1.0' }), {
-    status: 'ok',
-    env: 'acceptance',
-    version: '0.1.0',
-  })
+  assert.deepEqual(
+    assertDaemonStatus({
+      status: 'ok',
+      env: 'acceptance',
+      buildId: '20260816051456-6a335a4155d9',
+    }),
+    {
+      status: 'ok',
+      env: 'acceptance',
+      buildId: '20260816051456-6a335a4155d9',
+    },
+  )
   assert.throws(
     () => assertDaemonStatus({ status: 'ok', env: 'v6' }),
     /Daemon status is not acceptance-ready/,

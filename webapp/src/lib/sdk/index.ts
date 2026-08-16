@@ -118,7 +118,6 @@ export type {
   SdkPluginConfig,
   SessionMessage,
   SlashCommand,
-  StatusResponse,
   TaskResponse,
   ThinkingConfig,
   UpdateAgentParams,

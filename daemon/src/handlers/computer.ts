@@ -12,7 +12,10 @@ const HealthSchema = z
       .refine((value) => value.trim().length > 0, 'computerId must not be blank'),
   })
   .strict()
-export function createComputerHealthHandler(getConfig: () => ComputerConfigRead): RpcHandler {
+export function createComputerHealthHandler(
+  getConfig: () => ComputerConfigRead,
+  buildId?: string,
+): RpcHandler {
   return async (_ctx, raw) => {
     const params = parseInbound('daemon/computer/health', HealthSchema, raw)
     const read = getConfig()
@@ -22,6 +25,10 @@ export function createComputerHealthHandler(getConfig: () => ComputerConfigRead)
       })
     if (params.computerId !== read.config.computerId)
       throw new RpcError('InvalidParams', 'computerId does not match this Daemon')
-    return { ok: true, computerId: read.config.computerId }
+    return {
+      ok: true,
+      computerId: read.config.computerId,
+      ...(buildId ? { buildId } : {}),
+    }
   }
 }

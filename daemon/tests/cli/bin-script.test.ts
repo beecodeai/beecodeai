@@ -57,12 +57,11 @@ describe('bin/beecodeai 包装脚本', () => {
     expect(output).toContain('Commands:')
   })
 
-  it('--version 返回版本号', () => {
+  it('--version 返回开发构建身份而不是语义版本', () => {
     const tempDir = mkdtempSync(path.join(tmpdir(), 'beecodeai-bin-test-'))
     try {
       const output = runBinScript(['--version'], tempDir)
-      // package.json version 是 0.1.0
-      expect(output.trim()).toMatch(/^\d+\.\d+\.\d+/)
+      expect(output.trim()).toBe('开发构建')
     } finally {
       rmSync(tempDir, { recursive: true, force: true })
     }

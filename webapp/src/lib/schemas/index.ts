@@ -264,7 +264,6 @@ export type {
   RuntimeListModelsResponse,
   RuntimeModelInfo,
 } from './runtime-api'
-export type { StatusResponse } from './status'
 export type {
   CreateTaskParams,
   TaskResponse,

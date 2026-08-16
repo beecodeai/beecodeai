@@ -33,7 +33,7 @@ async function start(
   const app = buildApp({
     registry,
     router: createRouter({ sessionManager: manager }),
-    pkg: { version: 'test', dependencies: {} },
+    pkg: { dependencies: {} },
   })
   const transport = new DaemonTransport({ host: '127.0.0.1', port: 0, app, registry })
   transports.push(transport)
@@ -136,7 +136,7 @@ async function startProductionComposition(serverResponse: () => Response) {
   const app = buildApp({
     registry,
     router: createRouter({ sessionManager: manager }),
-    pkg: { version: 'test', dependencies: {} },
+    pkg: { dependencies: {} },
   })
   const transport = new DaemonTransport({ host: '127.0.0.1', port: 0, app, registry })
   transports.push(transport)

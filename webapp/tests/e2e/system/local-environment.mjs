@@ -164,8 +164,35 @@ export function buildReadyMarker(network, dataRoot) {
   })}`
 }
 
+function isCanonicalBuildId(value) {
+  if (typeof value !== 'string' || !/^\d{14}-[0-9a-f]{12}$/.test(value)) return false
+  const year = Number(value.slice(0, 4))
+  const month = Number(value.slice(4, 6))
+  const day = Number(value.slice(6, 8))
+  const hour = Number(value.slice(8, 10))
+  const minute = Number(value.slice(10, 12))
+  const second = Number(value.slice(12, 14))
+  const date = new Date(Date.UTC(year, month - 1, day, hour, minute, second))
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day &&
+    date.getUTCHours() === hour &&
+    date.getUTCMinutes() === minute &&
+    date.getUTCSeconds() === second
+  )
+}
+
 export function assertDaemonStatus(value) {
-  if (!value || typeof value !== 'object' || value.status !== 'ok' || value.env !== 'acceptance') {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    value.status !== 'ok' ||
+    value.env !== 'acceptance' ||
+    'version' in value ||
+    (value.buildId !== undefined && !isCanonicalBuildId(value.buildId))
+  ) {
     throw new Error('Daemon status is not acceptance-ready')
   }
   return value
@@ -176,11 +203,10 @@ export function assertServerHealth(value) {
     !value ||
     typeof value !== 'object' ||
     Array.isArray(value) ||
-    Object.keys(value).sort().join(',') !== 'ready,service,version' ||
+    !['ready,service', 'buildId,ready,service'].includes(Object.keys(value).sort().join(',')) ||
     value.service !== 'beecodeai-server' ||
-    typeof value.version !== 'string' ||
-    value.version.length === 0 ||
-    value.ready !== true
+    value.ready !== true ||
+    (value.buildId !== undefined && !isCanonicalBuildId(value.buildId))
   ) {
     throw new Error('Server health response is not canonical')
   }

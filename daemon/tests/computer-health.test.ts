@@ -5,13 +5,17 @@ import { SessionRegistry } from '../src/session/registry'
 const ctx = { registry: new SessionRegistry({ idleTimeoutMs: 0 }), requestId: 'r1' }
 describe('computer health', () => {
   it('returns only matching current identity', async () => {
-    const handler = createComputerHealthHandler(() => ({
-      valid: true,
-      config: { computerId: 'c1', serverUrl: 'http://127.0.0.1:1' },
-    }))
+    const handler = createComputerHealthHandler(
+      () => ({
+        valid: true,
+        config: { computerId: 'c1', serverUrl: 'http://127.0.0.1:1' },
+      }),
+      '20260816051456-6a335a4155d9',
+    )
     await expect(handler(ctx, { computerId: 'c1' })).resolves.toEqual({
       ok: true,
       computerId: 'c1',
+      buildId: '20260816051456-6a335a4155d9',
     })
     await expect(handler(ctx, { computerId: 'other' })).rejects.toMatchObject({
       code: 'InvalidParams',
