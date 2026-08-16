@@ -66,14 +66,17 @@ Markdown	react-markdown + remark-gfm	latest
 node deploy/build-all.mjs
 ```
 
-该命令为所有模块生成同一个 Build ID，并输出两个 Android debug APK：
+该命令为全部产品生成同一个 Build ID，正式输出包括内含 Web 的压缩 Server 镜像、当前阶段性 Daemon 产物和两个 Android debug APK：
 
 ```text
+dist/beecodeai-server-<Build ID>.docker
+dist/daemon/
 dist/app/beecodeai-app-<Build ID>-prod-debug.apk
 dist/app/beecodeai-app-<Build ID>-dev-debug.apk
+dist/build-info.json
 ```
 
-两个 APK 内的版本页显示同一个 Build ID。Gradle `versionCode` / `versionName` 仅是 Android 技术字段，不是 BeeCodeAI 产品版本。Web 与 APP 共用 Vite `base: '/'`；Capacitor 从 `http://localhost/` 加载 APK 内资源。
+Server/Web 不再作为独立 `dist/server`、`dist/webapp` 产品目录输出。两个 APK 内的版本页显示同一个 Build ID。Gradle `versionCode` / `versionName` 仅是 Android 技术字段，不是 BeeCodeAI 产品版本。Web 与 APP 共用 Vite `base: '/'`；Capacitor 从 `http://localhost/` 加载 APK 内资源。
 
 `webapp/scripts/build-apk.sh` 是供 `deploy/build-all.mjs` 调用的模块内部构建脚本，需要显式传入 `BEECODEAI_BUILD_ID` 和 `--output`，不是另一套正式构建入口。
 

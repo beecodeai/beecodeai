@@ -1,7 +1,19 @@
-import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import {
+	closeSync,
+	createWriteStream,
+	mkdirSync,
+	openSync,
+	readdirSync,
+	readSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
+import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
+import { createGzip } from "node:zlib";
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const distDir = join(repoRoot, "dist");
@@ -52,6 +64,93 @@ function generatedBuildId() {
 	return `${now}-${commit.slice(0, 12)}`;
 }
 
+function run(command, args, options = {}) {
+	const result = spawnSync(command, args, {
+		cwd: repoRoot,
+		stdio: "inherit",
+		...options,
+	});
+	if (result.error) throw result.error;
+	if (result.status !== 0) process.exit(result.status ?? 1);
+}
+
+function inspectServerImage(image, buildId) {
+	const result = spawnSync(
+		"docker",
+		["image", "inspect", image, "--format", "{{json .Config}}"],
+		{
+			cwd: repoRoot,
+			encoding: "utf8",
+			stdio: ["ignore", "pipe", "inherit"],
+		},
+	);
+	if (result.error) throw result.error;
+	if (result.status !== 0) process.exit(result.status ?? 1);
+	const config = JSON.parse(result.stdout.trim());
+	const buildIdValues = (config.Env ?? [])
+		.filter((value) => value.startsWith("BEECODEAI_BUILD_ID="))
+		.map((value) => value.slice("BEECODEAI_BUILD_ID=".length));
+	if (buildIdValues.length !== 1 || buildIdValues[0] !== buildId) {
+		throw new Error(`Server image Build ID environment mismatch: ${image}`);
+	}
+	if (config.Labels?.["org.opencontainers.image.revision"] !== buildId) {
+		throw new Error(`Server image Build ID label mismatch: ${image}`);
+	}
+}
+
+function processCompletion(child, description) {
+	return new Promise((resolve, reject) => {
+		child.once("error", reject);
+		child.once("close", (code, signal) => {
+			if (code === 0) resolve();
+			else
+				reject(
+					new Error(
+						`${description} failed${code === null ? ` with signal ${signal}` : ` with exit code ${code}`}`,
+					),
+				);
+		});
+	});
+}
+
+async function saveCompressedImage(image, output) {
+	rmSync(output, { force: true });
+	const docker = spawn("docker", ["image", "save", image], {
+		cwd: repoRoot,
+		stdio: ["ignore", "pipe", "inherit"],
+	});
+	const completion = processCompletion(docker, `docker image save ${image}`);
+	const compression = pipeline(
+		docker.stdout,
+		createGzip(),
+		createWriteStream(output, { flags: "wx" }),
+	);
+	try {
+		await Promise.all([completion, compression]);
+	} catch (error) {
+		if (docker.exitCode === null && docker.signalCode === null) docker.kill();
+		await Promise.allSettled([completion, compression]);
+		rmSync(output, { force: true });
+		throw error;
+	}
+	const stats = statSync(output);
+	if (!stats.isFile() || stats.size <= 2) {
+		rmSync(output, { force: true });
+		throw new Error(`Server image file is empty: ${output}`);
+	}
+	const header = Buffer.alloc(2);
+	const descriptor = openSync(output, "r");
+	try {
+		readSync(descriptor, header, 0, header.length, 0);
+	} finally {
+		closeSync(descriptor);
+	}
+	if (header[0] !== 0x1f || header[1] !== 0x8b) {
+		rmSync(output, { force: true });
+		throw new Error(`Server image file is not gzip compressed: ${output}`);
+	}
+}
+
 rmSync(distDir, { recursive: true, force: true });
 mkdirSync(distDir, { recursive: true });
 const buildId = Object.hasOwn(process.env, "BEECODEAI_BUILD_ID")
@@ -59,32 +158,43 @@ const buildId = Object.hasOwn(process.env, "BEECODEAI_BUILD_ID")
 	: generatedBuildId();
 if (!isBuildId(buildId))
 	throw new Error(`Invalid BEECODEAI_BUILD_ID: ${buildId}`);
-for (const moduleName of ["server", "daemon", "webapp"]) {
-	const output = join(distDir, moduleName);
-	const result = spawnSync(
-		npm,
-		[
-			"--prefix",
-			moduleName,
-			"run",
-			"build:production",
-			"--",
-			"--output",
-			output,
-		],
-		{
-			cwd: repoRoot,
-			env: { ...process.env, BEECODEAI_BUILD_ID: buildId },
-			stdio: "inherit",
-		},
-	);
-	if (result.status !== 0) process.exit(result.status ?? 1);
-	if (readdirSync(output).length === 0)
-		throw new Error(`${moduleName} output is empty`);
-}
+
+const serverImage = `beecodeai-server:${buildId}`;
+console.log(`Building Server image: ${serverImage}`);
+run("docker", [
+	"build",
+	"--build-arg",
+	`BEECODEAI_BUILD_ID=${buildId}`,
+	"-f",
+	"server/Dockerfile",
+	"-t",
+	serverImage,
+	".",
+]);
+inspectServerImage(serverImage, buildId);
+const serverImageOutput = join(distDir, `beecodeai-server-${buildId}.docker`);
+console.log(`Writing Server image: dist/beecodeai-server-${buildId}.docker`);
+await saveCompressedImage(serverImage, serverImageOutput);
+
+const daemonOutput = join(distDir, "daemon");
+run(
+	npm,
+	[
+		"--prefix",
+		"daemon",
+		"run",
+		"build:production",
+		"--",
+		"--output",
+		daemonOutput,
+	],
+	{ env: { ...process.env, BEECODEAI_BUILD_ID: buildId } },
+);
+if (readdirSync(daemonOutput).length === 0)
+	throw new Error("daemon output is empty");
 
 const androidOutput = join(distDir, "app");
-const androidResult = spawnSync(
+run(
 	npm,
 	[
 		"--prefix",
@@ -95,13 +205,8 @@ const androidResult = spawnSync(
 		"--output",
 		androidOutput,
 	],
-	{
-		cwd: repoRoot,
-		env: { ...process.env, BEECODEAI_BUILD_ID: buildId },
-		stdio: "inherit",
-	},
+	{ env: { ...process.env, BEECODEAI_BUILD_ID: buildId } },
 );
-if (androidResult.status !== 0) process.exit(androidResult.status ?? 1);
 if (readdirSync(androidOutput).length !== 2)
 	throw new Error("Android output must contain prodDebug and devDebug APKs");
 

@@ -1,8 +1,10 @@
+# syntax=docker/dockerfile:1
+
 FROM node:24-bookworm-slim AS web-build
 ARG BEECODEAI_BUILD_ID
 WORKDIR /build/webapp
 COPY webapp/package.json webapp/package-lock.json ./
-RUN npm ci
+RUN --mount=type=cache,id=beecodeai-webapp-npm,target=/root/.npm,sharing=locked npm ci
 COPY webapp/tsconfig.json webapp/tsconfig.app.json webapp/tsconfig.node.json webapp/vite.config.ts webapp/index.html ./
 COPY webapp/public ./public
 COPY webapp/src ./src
@@ -13,7 +15,7 @@ FROM node:24-bookworm-slim AS server-build
 ARG BEECODEAI_BUILD_ID
 WORKDIR /build/server
 COPY server/package.json server/package-lock.json ./
-RUN npm ci
+RUN --mount=type=cache,id=beecodeai-server-npm,target=/root/.npm,sharing=locked npm ci
 COPY server/tsconfig.json ./
 COPY server/src ./src
 COPY server/scripts/build-production.mjs ./scripts/build-production.mjs
