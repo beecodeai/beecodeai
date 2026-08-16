@@ -1,7 +1,7 @@
+import { Database } from 'bun:sqlite'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import Database from 'better-sqlite3'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildApp } from '../../src/app-builder'
 import { createRouter } from '../../src/router-setup'

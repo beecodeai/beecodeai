@@ -1,8 +1,8 @@
+import { Database } from 'bun:sqlite'
 import { execFileSync } from 'node:child_process'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const originalDbPath = process.env.BEECODEAI_DB_PATH
@@ -27,7 +27,7 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true })
 })
 
-function createFixture(setup: (sqlite: Database.Database) => void): void {
+function createFixture(setup: (sqlite: Database) => void): void {
   const sqlite = new Database(process.env.BEECODEAI_DB_PATH as string)
   setup(sqlite)
   sqlite.close()
@@ -41,8 +41,7 @@ function inspectFixture(): {
   const sqlite = new Database(process.env.BEECODEAI_DB_PATH as string)
   try {
     const hasTable = (name: string): boolean =>
-      sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name) !==
-      undefined
+      sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name) != null
     return {
       objects: sqlite
         .prepare(
@@ -70,7 +69,7 @@ function frozenFile(path: string): string {
   })
 }
 
-function applyFrozenBpr6Migrations(sqlite: Database.Database): void {
+function applyFrozenBpr6Migrations(sqlite: Database): void {
   const journal = JSON.parse(frozenFile('daemon/drizzle/meta/_journal.json')) as {
     entries: Array<{ tag: string }>
   }

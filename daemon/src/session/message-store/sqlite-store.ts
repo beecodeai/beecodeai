@@ -2,13 +2,13 @@
  * message-store/sqlite-store — per-session SQLite 消息存储实现
  *
  * 每个 session 一个独立 SQLite 文件，落在 tasks/{taskId}/sessions/{sessionId}.sqlite。
- * 使用 better-sqlite3（同步 API），WAL + synchronous=NORMAL。
+ * 使用 bun:sqlite（同步 API），WAL + synchronous=NORMAL。
  * 不进 drizzle/migration，用 CREATE TABLE IF NOT EXISTS 自举。
  */
 
+import { Database, type SQLQueryBindings, type Statement } from 'bun:sqlite'
 import { closeSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import Database from 'better-sqlite3'
 import type {
   AppendEntry,
   AppendResult,
@@ -58,14 +58,14 @@ function rowToSessionMessage(row: MessageRow, sessionId: number): SessionMessage
 // ─── Writer-private SQLite implementation ──────────────────────────────
 
 class SessionSqliteStore {
-  private db: Database.Database
+  private db: Database
   private readonly sessionId: number
 
-  private readonly insertStmt: Database.Statement
-  private readonly listNormalizedAfterStmt: Database.Statement
-  private readonly listNormalizedPageStmt: Database.Statement
-  private readonly listAfterStmt: Database.Statement
-  private readonly maxSeqStmt: Database.Statement
+  private readonly insertStmt: Statement<unknown, SQLQueryBindings[]>
+  private readonly listNormalizedAfterStmt: Statement<unknown, SQLQueryBindings[]>
+  private readonly listNormalizedPageStmt: Statement<unknown, SQLQueryBindings[]>
+  private readonly listAfterStmt: Statement<unknown, SQLQueryBindings[]>
+  private readonly maxSeqStmt: Statement<unknown, SQLQueryBindings[]>
 
   constructor(sessionId: number, dbPath: string) {
     this.sessionId = sessionId
@@ -74,9 +74,8 @@ class SessionSqliteStore {
     const dir = dirname(dbPath)
     mkdirSync(dir, { recursive: true })
 
-    this.db = new Database(dbPath)
-    this.db.pragma('journal_mode = WAL')
-    this.db.pragma('synchronous = NORMAL')
+    this.db = new Database(dbPath, { strict: true })
+    this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;')
 
     // 自举建表
     this.db.exec(MESSAGES_TABLE_DDL)
@@ -379,13 +378,13 @@ function readLinuxProcessIdentity(pid: number): { state: string; starttime: numb
 
 /** Strict read-only facade. It never creates schema, directories, or WAL state. */
 export class SessionMessageReader {
-  private readonly db: Database.Database
+  private readonly db: Database
   private readonly sessionId: number
 
   constructor(sessionId: number, dbPath: string, busyTimeoutMs = 250) {
     this.sessionId = sessionId
-    this.db = new Database(dbPath, { readonly: true, fileMustExist: true, timeout: busyTimeoutMs })
-    this.db.pragma(`busy_timeout = ${busyTimeoutMs}`)
+    this.db = new Database(dbPath, { readonly: true, strict: true })
+    this.db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs}`)
   }
 
   listNormalizedAfter(afterSeq: number): NormalizedSessionMessage[] {

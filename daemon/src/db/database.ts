@@ -1,8 +1,8 @@
+import { Database } from 'bun:sqlite'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import Database from 'better-sqlite3'
-import { drizzle } from 'drizzle-orm/better-sqlite3'
+import { drizzle } from 'drizzle-orm/bun-sqlite'
 import { getBeecodeaiDir, getEnv, getEnvSuffix, isDevEnv, isProductionPath } from '../env-config'
 import { LEGACY_SCHEMA_SHA256 } from './legacy-schema-manifest'
 import * as schema from './schema'
@@ -54,19 +54,21 @@ export function resolveDbPath(): { dataDir: string; dbPath: string } {
   return { dataDir, dbPath: join(dataDir, `beecodeai${suffix}.db`) }
 }
 
-function createConnection(): Database.Database {
+function createConnection(): Database {
   const { dataDir, dbPath } = resolveDbPath()
   if (!existsSync(dataDir)) mkdirSync(dataDir, { recursive: true })
-  const sqlite = new Database(dbPath)
-  sqlite.pragma('journal_mode = WAL')
-  sqlite.pragma('busy_timeout = 5000')
-  sqlite.pragma('synchronous = NORMAL')
-  sqlite.pragma('wal_autocheckpoint = 1000')
+  const sqlite = new Database(dbPath, { strict: true })
+  sqlite.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA busy_timeout = 5000;
+    PRAGMA synchronous = NORMAL;
+    PRAGMA wal_autocheckpoint = 1000;
+  `)
   return sqlite
 }
 
 function userObjects(
-  sqlite: Database.Database,
+  sqlite: Database,
 ): Array<{ type: string; name: string; tbl_name: string; sql: string | null }> {
   return sqlite
     .prepare(
@@ -84,7 +86,7 @@ interface TableColumn {
   pk: number
 }
 
-function tableColumns(sqlite: Database.Database, table: string): TableColumn[] {
+function tableColumns(sqlite: Database, table: string): TableColumn[] {
   return sqlite.prepare(`PRAGMA table_info("${table}")`).all() as TableColumn[]
 }
 
@@ -124,10 +126,7 @@ function assertLegacySchema(objects: ReturnType<typeof userObjects>): void {
     )
 }
 
-function assertMigrationMetadata(
-  sqlite: Database.Database,
-  objects: ReturnType<typeof userObjects>,
-): void {
+function assertMigrationMetadata(sqlite: Database, objects: ReturnType<typeof userObjects>): void {
   if (!objects.some((object) => object.type === 'table' && object.name === '__drizzle_migrations'))
     return
   const columns = tableColumns(sqlite, '__drizzle_migrations')
@@ -153,7 +152,7 @@ function assertMigrationMetadata(
 }
 
 function assertCheckpointDefinition(
-  sqlite: Database.Database,
+  sqlite: Database,
   objects: ReturnType<typeof userObjects>,
 ): void {
   const table = objects.find(
@@ -168,9 +167,10 @@ function assertCheckpointDefinition(
   ]
   const sql = normalizedSql(
     sqlite
-      .prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='sessionCheckpoints'")
-      .pluck()
-      .get() as string | null,
+      .prepare<{ sql: string | null }, []>(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='sessionCheckpoints'",
+      )
+      .get()?.sql ?? null,
   )
   const hasCursorCheck =
     /check\s*\(\s*(?:sessioncheckpoints\.)?lastconsumedeventid\s*>=\s*0\s*\)/.test(sql)
@@ -195,7 +195,7 @@ function assertCheckpointDefinition(
 }
 
 /** One fail-closed ownership cutover; no center product fact is migrated or inferred. */
-function initializeDatabase(sqlite: Database.Database): DrizzleDb {
+function initializeDatabase(sqlite: Database): DrizzleDb {
   sqlite.transaction(() => {
     const objects = userObjects(sqlite)
     const unknown = objects.filter((object) => {
@@ -217,7 +217,13 @@ function initializeDatabase(sqlite: Database.Database): DrizzleDb {
 
     const nonEmpty = LEGACY_SCHEMA_TABLES.filter((table) => {
       if (!objects.some((object) => object.type === 'table' && object.name === table)) return false
-      return sqlite.prepare(`SELECT EXISTS(SELECT 1 FROM "${table}" LIMIT 1)`).pluck().get() === 1
+      return (
+        sqlite
+          .prepare<{ present: number }, []>(
+            `SELECT EXISTS(SELECT 1 FROM "${table}" LIMIT 1) AS present`,
+          )
+          .get()?.present === 1
+      )
     })
     if (nonEmpty.length > 0)
       throw new Error(
@@ -241,7 +247,7 @@ function initializeDatabase(sqlite: Database.Database): DrizzleDb {
   return drizzle({ client: sqlite, schema })
 }
 
-function isConnectionHealthy(sqlite: Database.Database): boolean {
+function isConnectionHealthy(sqlite: Database): boolean {
   try {
     sqlite.prepare('SELECT 1').get()
     return true

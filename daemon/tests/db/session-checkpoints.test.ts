@@ -1,7 +1,7 @@
+import type { Database } from 'bun:sqlite'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const originalDbPath = process.env.BEECODEAI_DB_PATH
@@ -33,7 +33,7 @@ afterEach(async () => {
 describe('session checkpoint repository', () => {
   it('creates only the canonical three-column checkpoint table', () => {
     const db = database.getDatabase()
-    const sqlite = db.$client as unknown as Database.Database
+    const sqlite = db.$client as unknown as Database
     const columns = sqlite.prepare('PRAGMA table_info(sessionCheckpoints)').all()
     expect(columns).toEqual([
       expect.objectContaining({ name: 'sessionId', type: 'INTEGER', notnull: 1, pk: 1 }),

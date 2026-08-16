@@ -247,8 +247,8 @@ async function querySessions(
   dbPath: string,
   filters?: { sessionId?: string; taskId?: number; runtimeType?: string },
 ): Promise<SessionRow[]> {
-  // 动态导入 better-sqlite3
-  const Database = (await import('better-sqlite3')).default
+  // 动态导入 bun:sqlite
+  const { Database } = await import('bun:sqlite')
   const db = new Database(dbPath, { readonly: true })
 
   try {

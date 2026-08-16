@@ -1,9 +1,9 @@
+import { Database } from 'bun:sqlite'
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import Database from 'better-sqlite3'
 
 const root = await mkdtemp(join(tmpdir(), 'beecodeai-daemon-fresh-install-'))
 const installDir = join(root, 'install')

@@ -2,10 +2,10 @@
  * message-store/sqlite-store 单元测试
  */
 
+import { Database } from 'bun:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { serializeRawForStore } from '../../src/session/message-store/schema'
 import {
