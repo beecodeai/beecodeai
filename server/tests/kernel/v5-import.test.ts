@@ -686,6 +686,22 @@ describe('runV5Import', () => {
     expect(removed.length).toBe(1)
   })
 
+  it('fails the import when an event type is neither importable nor approved-dropped', () => {
+    source = createV5()
+    seedV5(source)
+    source
+      .prepare(
+        `INSERT INTO task_events(id,task_id,type,author_id,author_type,created_at,content) VALUES (13,'a-repo_1','title_changed','','system',45,NULL)`,
+      )
+      .run()
+    target = createV6()
+
+    expect(() => runImport(target, source)).toThrow(/Unknown v5 event type 'title_changed'.*13/)
+    // 事务回滚：目标库未留下任何导入数据
+    expect(target.prepare('SELECT COUNT(*) AS n FROM tasks').get()).toEqual({ n: 0 })
+    expect(target.prepare('SELECT COUNT(*) AS n FROM taskEvents').get()).toEqual({ n: 0 })
+  })
+
   it('is idempotent: importing the same source twice yields identical data', () => {
     source = createV5()
     seedV5(source)

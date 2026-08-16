@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildAgentChanges,
   isImportableEventType,
+  isUnknownEventType,
   mapEndedReason,
   mapRepoType,
   normalizeEventAuthor,
@@ -23,10 +24,15 @@ describe('isImportableEventType', () => {
       expect(isImportableEventType(type)).toBe(true)
   })
 
-  it('drops stage_changed and unknown types', () => {
+  it('drops only the explicitly approved stage_changed type', () => {
     expect(isImportableEventType('stage_changed')).toBe(false)
-    expect(isImportableEventType('title_changed')).toBe(false)
-    expect(isImportableEventType('')).toBe(false)
+  })
+
+  it('reports every other non-canonical type as unknown (never silently dropped)', () => {
+    expect(isUnknownEventType('title_changed')).toBe(true)
+    expect(isUnknownEventType('')).toBe(true)
+    expect(isUnknownEventType('comment')).toBe(false)
+    expect(isUnknownEventType('stage_changed')).toBe(false)
   })
 })
 

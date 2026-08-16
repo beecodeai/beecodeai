@@ -16,9 +16,11 @@
  * 快照用 sqlite 原生在线备份生成：
  *   sqlite3 -readonly ~/.beecodeai-v5/beecodeai-v5.db ".backup '<snapshot>'"
  *
- * 执行前请停止 beecodeai-server（避免内存态与调度竞态）。脚本会清空目标库
- * 业务表（保留 computers / __server_migrations）后全量导入，可重复执行；
- * 数字 ID 由确定性规则分配（v5-import-ids.ts），重导结果一致。
+ * 执行前请停止 beecodeai-server（避免内存态与调度竞态）。重复导入按全新部署处理
+ * （Boss 拍板）：导入前先备份并清理目标数据——server.db 由运维按 #509 流程备份，
+ * 业务表由本脚本清空（保留 computers / __server_migrations），附件目录需先备份
+ * 并清空后再用（脚本假设附件目录为全新状态）。数字 ID 由确定性规则分配
+ * （v5-import-ids.ts），重导结果一致。
  */
 
 import { parseArgs } from 'node:util'

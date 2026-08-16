@@ -20,6 +20,7 @@ import { extractAttachmentRefs } from '../markdown-attachments.js'
 import { buildV5IdMaps, type V5IdMaps } from './v5-import-ids.js'
 import {
   buildAgentChanges,
+  isDroppedEventType,
   isImportableEventType,
   mapEndedReason,
   mapRepoType,
@@ -606,7 +607,9 @@ function importTaskEvents(ctx: ImportContext): void {
     .prepare('SELECT * FROM task_events ORDER BY id')
     .iterate() as Iterable<Row>) {
     const type = str(row.type)
-    if (!isImportableEventType(type)) continue
+    if (isDroppedEventType(type)) continue
+    if (!isImportableEventType(type))
+      throw new Error(`Unknown v5 event type '${type}' at task_events.${row.id}`)
     const v5TaskId = str(row.task_id)
     const newTaskId = maps.tasks.get(v5TaskId)
     if (newTaskId === undefined)
