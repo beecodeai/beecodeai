@@ -1,32 +1,28 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-project_dir=$(cd "$(dirname "$0")/.." && pwd)
+webapp_dir=$(cd "$(dirname "$0")/.." && pwd)
+repo_dir=$(cd "$webapp_dir/.." && pwd)
+build_info="$repo_dir/dist/build-info.json"
 
-resolve_path() {
-  local path="$1"
-  if [[ "$path" = /* ]]; then
-    printf '%s\n' "$path"
-  else
-    printf '%s\n' "$project_dir/$path"
-  fi
-}
+: "${APK_UPLOAD_DIR:?上传需要设置 APK_UPLOAD_DIR}"
+test -d "$APK_UPLOAD_DIR"
+test -f "$build_info"
 
-prod_apk=$(resolve_path "${QA_APK_PROD_DEBUG:-android/app/build/outputs/apk/prod/debug/app-prod-debug.apk}")
-dev_apk=$(resolve_path "${QA_APK_DEV_DEBUG:-android/app/build/outputs/apk/dev/debug/app-dev-debug.apk}")
+build_id=$(node -e '
+  const { readFileSync } = require("node:fs")
+  const value = JSON.parse(readFileSync(process.argv[1], "utf8")).buildId
+  if (typeof value !== "string") process.exit(1)
+  process.stdout.write(value)
+' "$build_info")
 
-"$project_dir/scripts/build-apk.sh"
+prod_name="beecodeai-app-${build_id}-prod-debug.apk"
+dev_name="beecodeai-app-${build_id}-dev-debug.apk"
+prod_apk="$repo_dir/dist/app/$prod_name"
+dev_apk="$repo_dir/dist/app/$dev_name"
 
 test -f "$prod_apk"
 test -f "$dev_apk"
-: "${APK_UPLOAD_DIR:?上传需要设置 APK_UPLOAD_DIR}"
-test -d "$APK_UPLOAD_DIR"
-
-timestamp=$(date +%m%d-%H%M%S)
-prod_name="beecodeai-${timestamp}-prod.apk"
-dev_name="beecodeai-${timestamp}-dev.apk"
-
-echo "上传 APK..."
 cp "$prod_apk" "$APK_UPLOAD_DIR/$prod_name"
 cp "$dev_apk" "$APK_UPLOAD_DIR/$dev_name"
 

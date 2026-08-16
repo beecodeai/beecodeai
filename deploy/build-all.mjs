@@ -82,6 +82,29 @@ for (const moduleName of ["server", "daemon", "webapp"]) {
 	if (readdirSync(output).length === 0)
 		throw new Error(`${moduleName} output is empty`);
 }
+
+const androidOutput = join(distDir, "app");
+const androidResult = spawnSync(
+	npm,
+	[
+		"--prefix",
+		"webapp",
+		"run",
+		"build:android",
+		"--",
+		"--output",
+		androidOutput,
+	],
+	{
+		cwd: repoRoot,
+		env: { ...process.env, BEECODEAI_BUILD_ID: buildId },
+		stdio: "inherit",
+	},
+);
+if (androidResult.status !== 0) process.exit(androidResult.status ?? 1);
+if (readdirSync(androidOutput).length !== 2)
+	throw new Error("Android output must contain prodDebug and devDebug APKs");
+
 writeFileSync(
 	join(distDir, "build-info.json"),
 	`${JSON.stringify({ buildId }, null, 2)}\n`,
