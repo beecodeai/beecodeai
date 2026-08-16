@@ -10,12 +10,12 @@ test('Task converges from the central HTTP cursor snapshot after a lost notifica
 }) => {
   const serverUrl = process.env.PLAYWRIGHT_SERVER_URL!
   await page.goto('/')
-  await page.evaluate(() => history.pushState({}, '', '/home/tasks/task-git'))
+  await page.evaluate(() => history.pushState({}, '', '/home/tasks/31'))
   await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')))
   await expect(page.getByTestId('virtuoso-item-list').getByText('central event one')).toBeVisible()
   await page.request.post(`${serverUrl}/__test/advance-task`)
   await page.goto('/')
-  await page.evaluate(() => history.pushState({}, '', '/home/tasks/task-git'))
+  await page.evaluate(() => history.pushState({}, '', '/home/tasks/31'))
   await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')))
   await expect(page.getByTestId('virtuoso-item-list').getByText('central event two')).toBeVisible()
   await expect(page.getByText('untrusted notification body')).toHaveCount(0)
@@ -30,7 +30,7 @@ test('Task converges from the central HTTP cursor snapshot after a lost notifica
     requests
       .filter((request) => request.path === '/api/task/getEvents')
       .map((request) => request.body),
-  ).toContainEqual({ taskId: 'task-git', afterEventId: 0 })
+  ).toContainEqual({ taskId: 31, afterEventId: 0 })
 })
 
 test('Task agent sheet mentions non-members without exposing membership mutation', async ({
@@ -38,13 +38,13 @@ test('Task agent sheet mentions non-members without exposing membership mutation
 }) => {
   const serverUrl = process.env.PLAYWRIGHT_SERVER_URL!
   await page.goto('/')
-  await page.evaluate(() => history.pushState({}, '', '/home/tasks/task-git'))
+  await page.evaluate(() => history.pushState({}, '', '/home/tasks/31'))
   await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')))
   await page.getByRole('button', { name: '智能体' }).click()
 
-  await expect(page.getByRole('button', { name: '添加 agent-b' })).toHaveCount(0)
-  await page.getByRole('button', { name: '引用 agent-b' }).click()
-  await expect(page.locator('.mention-chip').filter({ hasText: 'agent-b' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '添加 12' })).toHaveCount(0)
+  await page.getByRole('button', { name: '引用 12' }).click()
+  await expect(page.getByText('@#12', { exact: true })).toBeVisible()
 
   const requests = (await (
     await page.request.get(`${serverUrl}/__test/requests`)

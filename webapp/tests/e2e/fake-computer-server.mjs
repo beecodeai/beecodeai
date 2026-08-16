@@ -10,8 +10,8 @@ let computer = null
 let computers = acceptance
   ? [
       {
-        id: 'computer-qa',
-        displayName: 'BPR 5 验收电脑',
+        id: 901,
+        name: 'BPR 5 验收电脑',
         deletedAt: null,
         createdAt: 1,
         updatedAt: 1,
@@ -21,9 +21,9 @@ let computers = acceptance
 let agents = acceptance
   ? [
       {
-        id: 'agent-qa',
-        computerId: 'computer-qa',
-        displayName: 'BPR 5 Agent',
+        id: 801,
+        computerId: 901,
+        name: 'BPR 5 Agent',
         description: '中心 Agent 验收数据',
         runtimeType: 'claude',
         providerId: null,
@@ -37,7 +37,8 @@ let agents = acceptance
 let repos = acceptance
   ? [
       {
-        id: 'repo-qa',
+        id: 701,
+        name: 'BPR 5 Repo',
         repoType: 'git',
         computerId: null,
         gitUrl: 'https://example.invalid/bpr5.git',
@@ -165,17 +166,17 @@ const server = http
     if (req.url === '/__test/ownership') {
       ownership = true
       computers = [
-        { id: 'computer-a', displayName: 'Alpha', deletedAt: null, createdAt: 1, updatedAt: 1 },
+        { id: 1, name: 'Alpha', deletedAt: null, createdAt: 1, updatedAt: 1 },
         {
-          id: 'computer-b',
-          displayName: 'Beta Offline',
+          id: 2,
+          name: 'Beta Offline',
           deletedAt: null,
           createdAt: 1,
           updatedAt: 1,
         },
         {
-          id: 'computer-deleted',
-          displayName: 'Retired',
+          id: 3,
+          name: 'Retired',
           deletedAt: 2,
           createdAt: 1,
           updatedAt: 2,
@@ -188,22 +189,22 @@ const server = http
     if (req.url === '/__test/task-session') {
       taskSession = true
       computers = [
-        { id: 'computer-a', displayName: 'Alpha', deletedAt: null, createdAt: 1, updatedAt: 1 },
-        { id: 'computer-b', displayName: 'Beta', deletedAt: null, createdAt: 1, updatedAt: 1 },
+        { id: 1, name: 'Alpha', deletedAt: null, createdAt: 1, updatedAt: 1 },
+        { id: 2, name: 'Beta', deletedAt: null, createdAt: 1, updatedAt: 1 },
       ]
       agents = [
         {
-          id: 'agent-a',
-          computerId: 'computer-a',
-          displayName: 'Agent A',
+          id: 11,
+          computerId: 1,
+          name: 'Agent A',
           runtimeType: 'claude',
           createdAt: 1,
           updatedAt: 1,
         },
         {
-          id: 'agent-b',
-          computerId: 'computer-b',
-          displayName: 'Agent B',
+          id: 12,
+          computerId: 2,
+          name: 'Agent B',
           runtimeType: 'claude',
           createdAt: 1,
           updatedAt: 1,
@@ -211,7 +212,8 @@ const server = http
       ]
       repos = [
         {
-          id: 'repo-git',
+          id: 21,
+          name: 'Git Repo',
           repoType: 'git',
           computerId: null,
           gitUrl: 'git@example/repo.git',
@@ -221,9 +223,10 @@ const server = http
           updatedAt: 1,
         },
         {
-          id: 'repo-local',
+          id: 22,
+          name: 'Local Repo',
           repoType: 'local_path',
-          computerId: 'computer-a',
+          computerId: 1,
           localPath: '/srv/repo',
           credentialIds: [],
           createdAt: 1,
@@ -265,7 +268,7 @@ const server = http
           {
             id: 101,
             name: 'BPR 5 验收清单',
-            repoIds: ['repo-qa'],
+            repoIds: [701],
             order: 1,
             createdAt: 1,
             updatedAt: 1,
@@ -279,11 +282,11 @@ const server = http
         items: [
           {
             id: 1,
-            agentId: 'agent-qa',
+            agentId: 801,
             content: '中心 Memory 验收数据',
             maintainedBy: 'human',
-            createdTaskId: 'task-qa',
-            lastUsedTaskId: 'task-qa',
+            createdTaskId: 601,
+            lastUsedTaskId: 601,
             lastActivatedAt: 1,
             createdAt: 1,
             updatedAt: 1,
@@ -295,8 +298,8 @@ const server = http
         ],
       })
     if (acceptance && req.url === '/api/usage/generate') {
-      if (params.computerId !== 'computer-qa') {
-        return send(res, 400, { code: 'InvalidComputer', message: 'Expected computer-qa' })
+      if (params.computerId !== 901) {
+        return send(res, 400, { code: 'InvalidComputer', message: 'Expected Computer 901' })
       }
       return send(res, 200, {
         generatedAt: Date.now(),
@@ -308,9 +311,9 @@ const server = http
         sources: [],
         taskUsage: [
           {
-            taskId: 'task-qa',
+            taskId: 601,
             taskTitle: 'BPR 5 APK 验收',
-            agentId: 'agent-qa',
+            agentId: 801,
             agentDisplayName: 'BPR 5 Agent',
             runtimeType: 'claude',
             sessionCount: 1,
@@ -335,16 +338,16 @@ const server = http
       return send(res, 200, { items: computers.length ? computers : computer ? [computer] : [] })
     if (req.url === '/api/computer/create') {
       computer = {
-        id: 'computer-1',
-        displayName: params.displayName,
+        id: 1,
+        name: params.name,
         deletedAt: null,
         createdAt: 1,
         updatedAt: 1,
       }
       return send(res, 200, {
-        computerId: 'computer-1',
+        computerId: 1,
         installCommand:
-          "sudo bash daemon/install.sh --server-url 'http://127.0.0.1:9628' --computer-id 'computer-1'",
+          "sudo bash daemon/install.sh --server-url 'http://127.0.0.1:9628' --computer-id '1'",
       })
     }
     if (req.url === '/api/computer/get') {
@@ -353,7 +356,7 @@ const server = http
         : send(res, 404, { code: 'ComputerNotFound', message: 'not found' })
     }
     if (req.url === '/api/computer/rename') {
-      computer = { ...computer, displayName: params.displayName, updatedAt: 2 }
+      computer = { ...computer, name: params.name, updatedAt: 2 }
       return send(res, 200, computer)
     }
     if (req.url === '/api/computer/delete') {
@@ -365,16 +368,15 @@ const server = http
       return send(res, 200, {
         items: [
           {
-            id: 'task-qa',
-            num: 462,
-            repoId: 'repo-qa',
+            id: 601,
+            repoId: 701,
             title: 'BPR 5 APK 验收',
             description:
               '[acceptance.txt](attachment://20260815/0198a123-4567-7890-abcd-ef0123456789.txt)',
             status: 'open',
-            agentIds: ['agent-qa'],
+            agentIds: [801],
             pausedAgentIds: [],
-            executorAgentId: 'agent-qa',
+            executorAgentId: 801,
             reviewerAgentId: null,
             workflowStage: 'developing',
             privilegedMode: false,
@@ -388,15 +390,14 @@ const server = http
     }
     if (taskSession && req.url === '/api/task/list') {
       return send(res, 200, {
-        items: ['task-git', 'task-local'].map((id, index) => ({
+        items: [31, 32].map((id) => ({
           id,
-          num: index + 1,
-          repoId: id === 'task-git' ? 'repo-git' : 'repo-local',
-          title: id === 'task-git' ? 'Git Task' : 'Local Task',
+          repoId: id === 31 ? 21 : 22,
+          title: id === 31 ? 'Git Task' : 'Local Task',
           status: 'open',
-          agentIds: ['agent-a'],
+          agentIds: [11],
           pausedAgentIds: [],
-          executorAgentId: 'agent-a',
+          executorAgentId: 11,
           reviewerAgentId: null,
           workflowStage: 'developing',
           privilegedMode: false,
@@ -408,18 +409,17 @@ const server = http
       })
     }
     if (req.url === '/api/task/list') return send(res, 200, { items: [] })
-    if (acceptance && req.url === '/api/task/get' && params.id === 'task-qa') {
+    if (acceptance && req.url === '/api/task/get' && params.id === 601) {
       return send(res, 200, {
-        id: 'task-qa',
-        num: 462,
-        repoId: 'repo-qa',
+        id: 601,
+        repoId: 701,
         title: 'BPR 5 APK 验收',
         description:
           '[acceptance.txt](attachment://20260815/0198a123-4567-7890-abcd-ef0123456789.txt)',
         status: 'open',
-        agentIds: ['agent-qa'],
+        agentIds: [801],
         pausedAgentIds: [],
-        executorAgentId: 'agent-qa',
+        executorAgentId: 801,
         reviewerAgentId: null,
         workflowStage: 'developing',
         privilegedMode: false,
@@ -430,16 +430,15 @@ const server = http
       })
     }
     if (taskSession && req.url === '/api/task/get') {
-      const local = params.id === 'task-local'
+      const local = params.id === 32
       return send(res, 200, {
         id: params.id,
-        num: local ? 2 : 1,
-        repoId: local ? 'repo-local' : 'repo-git',
+        repoId: local ? 22 : 21,
         title: local ? 'Local Task' : 'Git Task',
         status: 'open',
-        agentIds: ['agent-a'],
+        agentIds: [11],
         pausedAgentIds: [],
-        executorAgentId: 'agent-a',
+        executorAgentId: 11,
         reviewerAgentId: null,
         workflowStage: 'developing',
         privilegedMode: false,
@@ -481,13 +480,12 @@ const server = http
     if (taskSession && req.url === '/api/task/updateAgents')
       return send(res, 200, {
         id: params.id,
-        num: 1,
-        repoId: 'repo-git',
+        repoId: 21,
         title: 'Git Task',
         status: 'open',
-        agentIds: ['agent-a', 'agent-b'],
+        agentIds: [11, 12],
         pausedAgentIds: [],
-        executorAgentId: 'agent-a',
+        executorAgentId: 11,
         reviewerAgentId: null,
         workflowStage: 'developing',
         privilegedMode: false,
@@ -501,10 +499,10 @@ const server = http
       return send(res, 200, {
         items: [
           {
-            id: 'session-1',
-            taskId: 'task-git',
-            agentId: 'agent-a',
-            computerId: 'computer-b',
+            id: 41,
+            taskId: 31,
+            agentId: 11,
+            computerId: 2,
             desiredState: 'active',
             desiredReason: 'task_lifecycle',
             lastStatus: 'failed',
@@ -518,10 +516,10 @@ const server = http
     if (req.url === '/api/session/list') return send(res, 200, { items: [] })
     if (taskSession && req.url === '/api/session/get')
       return send(res, 200, {
-        id: 'session-1',
-        taskId: 'task-git',
-        agentId: 'agent-a',
-        computerId: 'computer-b',
+        id: 41,
+        taskId: 31,
+        agentId: 11,
+        computerId: 2,
         desiredState: 'active',
         desiredReason: 'task_lifecycle',
         lastStatus: 'failed',
@@ -548,9 +546,9 @@ const server = http
     if (req.url === '/api/agent/list') return send(res, 200, { items: agents })
     if (req.url === '/api/agent/create') {
       const created = {
-        id: params.id,
+        id: 101,
         computerId: params.computerId,
-        displayName: params.id,
+        name: params.name,
         providerId: params.providerId ?? null,
         builtinModel: params.builtinModel ?? null,
         description: params.description ?? '',
@@ -567,7 +565,7 @@ const server = http
       const created = {
         ...source,
         id: params.id,
-        displayName: params.id,
+        name: params.name,
         computerId: params.computerId,
         createdAt: 4,
         updatedAt: 4,
@@ -578,7 +576,8 @@ const server = http
     if (req.url === '/api/repo/list') return send(res, 200, { items: repos })
     if (req.url === '/api/repo/create') {
       const created = {
-        id: params.id,
+        id: 201,
+        name: params.name,
         repoType: params.repoType,
         computerId: params.computerId ?? null,
         gitUrl: params.gitUrl ?? null,
@@ -597,7 +596,7 @@ const server = http
       return send(res, 200, created)
     }
     if (req.url === '/api/computer/status') {
-      if (taskSession && params.computerId === 'computer-b')
+      if (taskSession && params.computerId === 2)
         return send(res, 503, { code: 'ComputerOffline', message: 'offline' })
       return offline
         ? send(res, 503, { code: 'ComputerOffline', message: 'offline' })
@@ -613,16 +612,16 @@ const server = http
         : send(res, 200, resource)
     }
     if (req.url === '/api/computer/runtimeInfo') {
-      if (offline || (ownership && params.computerId === 'computer-b')) {
+      if (offline || (ownership && params.computerId === 2)) {
         return send(res, 503, { code: 'ComputerOffline', message: 'offline' })
       }
-      if (ownership && params.computerId === 'computer-a') {
+      if (ownership && params.computerId === 1) {
         await new Promise((resolve) => setTimeout(resolve, 150))
       }
       return send(res, 200, runtimeInfo)
     }
     if (req.url === '/api/runtime/listModels') {
-      if (offline || (ownership && params.computerId === 'computer-b')) {
+      if (offline || (ownership && params.computerId === 2)) {
         return send(res, 503, { code: 'ComputerOffline', message: 'offline' })
       }
       return send(res, 200, {
