@@ -9,6 +9,7 @@ esac
 
 : "${TAILSCALE_IP:?TAILSCALE_IP is required}"
 : "${SERVER_PUBLIC_URL:?SERVER_PUBLIC_URL is required}"
+: "${SERVER_INTERNAL_URL:?SERVER_INTERNAL_URL is required}"
 : "${SERVER_ENV_FILE:?SERVER_ENV_FILE is required}"
 [ -f "$SERVER_ENV_FILE" ] || { echo "SERVER_ENV_FILE does not exist: $SERVER_ENV_FILE" >&2; exit 2; }
 
@@ -41,6 +42,7 @@ docker run -d \
   --volume "$DATA_VOLUME:/var/lib/beecodeai-server" \
   --env-file "$SERVER_ENV_FILE" \
   --env "BEECODEAI_SERVER_PUBLIC_URL=$SERVER_PUBLIC_URL" \
+  --env "BEECODEAI_SERVER_INTERNAL_URL=$SERVER_INTERNAL_URL" \
   --env BEECODEAI_SERVER_DB_PATH=/var/lib/beecodeai-server/server.db \
   --env BEECODEAI_SERVER_ATTACHMENT_DIR=/var/lib/beecodeai-server/attachments \
   "$IMAGE" >/dev/null

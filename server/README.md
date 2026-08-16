@@ -49,6 +49,7 @@ docker build --build-arg BEECODEAI_BUILD_ID="$BUILD_ID" \
 
 BUILD_ID=<A1_BUILD_ID> TAILSCALE_IP=100.x.y.z \
 SERVER_PUBLIC_URL=http://100.x.y.z:9630 \
+SERVER_INTERNAL_URL=http://100.x.y.z:9630 \
 SERVER_ENV_FILE=/secure/beecodeai-server.env \
 ./deploy/server-container.sh
 ```

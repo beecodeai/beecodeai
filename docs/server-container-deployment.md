@@ -19,12 +19,13 @@ Docker 会分别在干净 stage 中对 `server/package-lock.json` 和 `webapp/pa
 
 ## 部署
 
-准备只含 Server 运行配置的 env 文件。SQLite 和附件路径由部署脚本固定到持久卷内，`BEECODEAI_SERVER_PUBLIC_URL` 由命令显式传入：
+准备只含 Server 运行配置的 env 文件。SQLite 和附件路径由部署脚本固定到持久卷内；命令显式传入面向浏览器/APP 的 `BEECODEAI_SERVER_PUBLIC_URL`，以及写入 Daemon 安装命令的 `BEECODEAI_SERVER_INTERNAL_URL`：
 
 ```bash
 BUILD_ID=20260816123045-6d71ed2d1234 \
 TAILSCALE_IP=100.x.y.z \
 SERVER_PUBLIC_URL=http://100.x.y.z:9630 \
+SERVER_INTERNAL_URL=http://100.x.y.z:9630 \
 SERVER_ENV_FILE=/secure/beecodeai-server.env \
 CPU_LIMIT=1 \
 MEMORY_LIMIT=1g \
@@ -47,6 +48,7 @@ LOG_MAX_FILE=3 \
 BUILD_ID=<旧Build ID> \
 TAILSCALE_IP=100.x.y.z \
 SERVER_PUBLIC_URL=http://100.x.y.z:9630 \
+SERVER_INTERNAL_URL=http://100.x.y.z:9630 \
 SERVER_ENV_FILE=/secure/beecodeai-server.env \
 ./deploy/server-container.sh
 ```

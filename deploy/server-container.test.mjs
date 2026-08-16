@@ -28,6 +28,7 @@ test('recreates one constrained bridge container from a local Build ID image', (
       BUILD_ID: buildId,
       TAILSCALE_IP: '100.64.1.2',
       SERVER_PUBLIC_URL: 'http://100.64.1.2:9630',
+      SERVER_INTERNAL_URL: 'http://beecodeai-server.internal:9630',
       SERVER_ENV_FILE: envFile,
       CPU_LIMIT: '1.5',
       MEMORY_LIMIT: '2g',
@@ -49,6 +50,11 @@ test('recreates one constrained bridge container from a local Build ID image', (
   assert.match(calls, /--log-opt max-file=4/)
   assert.match(calls, /--publish 100.64.1.2:9630:9630/)
   assert.match(calls, /--volume beecodeai-server-data:\/var\/lib\/beecodeai-server/)
+  assert.match(calls, /--env BEECODEAI_SERVER_PUBLIC_URL=http:\/\/100\.64\.1\.2:9630/)
+  assert.match(
+    calls,
+    /--env BEECODEAI_SERVER_INTERNAL_URL=http:\/\/beecodeai-server\.internal:9630/,
+  )
   assert.match(calls, new RegExp(`beecodeai-server:${buildId}`))
   assert.doesNotMatch(calls, /--network host/)
 })
