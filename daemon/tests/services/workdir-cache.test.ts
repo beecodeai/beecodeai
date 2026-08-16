@@ -5,6 +5,11 @@ import { join } from 'node:path'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cloneRepoOptimized } from '../../src/services/clone-strategy'
 import { CACHE_DIR } from '../../src/services/exec-utils'
+import {
+  assertWorkdirCacheCopyCapacity,
+  copyTree,
+  hydrateWorkdirCache,
+} from '../../src/services/workdir-cache'
 import { parseWorkdirCacheConfig } from '../../src/services/workdir-cache-config'
 
 vi.hoisted(() => {
@@ -23,6 +28,74 @@ function git(cmd: string, cwd: string): void {
 function writeJson(path: string, value: unknown): void {
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`)
 }
+
+describe('Workdir Cache copy policy', () => {
+  it('uses one reflink-auto command and propagates copy errors', async () => {
+    const execute = vi.fn().mockRejectedValue(new Error('permission denied'))
+    const base = join(process.cwd(), 'tmp', `workdir-copy-${Date.now()}`)
+
+    await expect(copyTree('/source/tree', join(base, 'output'), execute)).rejects.toThrow(
+      'permission denied',
+    )
+    expect(execute).toHaveBeenCalledWith('cp', [
+      '--reflink=auto',
+      '-a',
+      '--',
+      '/source/tree',
+      join(base, 'output'),
+    ])
+    await rm(base, { recursive: true, force: true })
+  })
+
+  it('rejects a non-CoW copy that would cross the disk block threshold', () => {
+    const capacity = {
+      status: 'ok' as const,
+      path: '/data',
+      totalBytes: 10_000,
+      availableBytes: 1_000,
+      usedBytes: 9_000,
+      warningPercent: 80,
+      blockPercent: 95,
+      usedPercent: 90,
+    }
+
+    expect(() => assertWorkdirCacheCopyCapacity(capacity, 600)).toThrow(
+      'Workdir Cache requires 600 bytes',
+    )
+    expect(() => assertWorkdirCacheCopyCapacity(capacity, 500)).not.toThrow()
+  })
+
+  it('checks all hydrate outputs before creating a destination', async () => {
+    const base = join(process.cwd(), 'tmp', `workdir-capacity-${Date.now()}`)
+    const source = join(base, 'workdir-cache', 'entry', 'outputs', 'cache-output')
+    await mkdir(source, { recursive: true })
+    writeFileSync(join(source, 'file.txt'), 'cached')
+    const assertCapacity = vi.fn().mockRejectedValue(new Error('capacity blocked'))
+
+    await expect(
+      hydrateWorkdirCache(
+        join(base, 'workdir'),
+        {
+          repoCacheRoot: base,
+          entries: [
+            {
+              id: 'entry',
+              cwd: 'pkg',
+              command: 'true',
+              inputs: [],
+              inputCommands: [],
+              outputs: ['cache-output'],
+            },
+          ],
+        },
+        { assertCapacity },
+      ),
+    ).rejects.toThrow('capacity blocked')
+    expect(assertCapacity).toHaveBeenCalledWith([source])
+    expect(existsSync(join(base, 'workdir', 'pkg', 'cache-output'))).toBe(false)
+    await rm(base, { recursive: true, force: true })
+  })
+})
 
 describe('Workdir Cache integration', () => {
   let tempBase: string

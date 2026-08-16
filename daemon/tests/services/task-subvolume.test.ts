@@ -1,5 +1,36 @@
 import { describe, expect, it, vi } from 'vitest'
 
+describe('task storage backend resolver', () => {
+  it('selects Btrfs from the nearest existing ancestor', async () => {
+    const { resolveTaskStorageBackend } = await import('../../src/services/task-subvolume.js')
+    const exists = vi.fn((path: string) => path === '/data')
+    const statfs = vi.fn().mockResolvedValue({ type: 0x9123683en })
+
+    await expect(
+      resolveTaskStorageBackend({
+        targetPath: '/data/beecodeai/tasks',
+        platform: 'linux',
+        exists,
+        statfs,
+      }),
+    ).resolves.toBe('btrfs')
+    expect(statfs).toHaveBeenCalledWith('/data')
+  })
+
+  it('uses directory storage for ext4 without invoking Btrfs', async () => {
+    const { resolveTaskStorageBackend } = await import('../../src/services/task-subvolume.js')
+
+    await expect(
+      resolveTaskStorageBackend({
+        targetPath: '/data/tasks',
+        platform: 'linux',
+        exists: () => true,
+        statfs: vi.fn().mockResolvedValue({ type: 0xef53n }),
+      }),
+    ).resolves.toBe('directory')
+  })
+})
+
 describe('task subvolume storage', () => {
   it('creates a missing task root with fixed sudo btrfs argv', async () => {
     const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
@@ -14,7 +45,7 @@ describe('task subvolume storage', () => {
       .mockRejectedValueOnce(Object.assign(new Error('missing'), { code: 'ENOENT' }))
       .mockResolvedValueOnce({ isDirectory: () => true, isSymbolicLink: () => false })
     const service = createTaskSubvolumeService({
-      enabled: true,
+      backend: 'btrfs',
       tasksRoot: '/data/tasks',
       run,
       lstat,
@@ -57,7 +88,7 @@ describe('task subvolume storage', () => {
       .mockResolvedValueOnce({ stdout: 'Delete subvolume done\n', stderr: '' })
       .mockResolvedValueOnce({ stdout: '', stderr: '' })
     const service = createTaskSubvolumeService({
-      enabled: true,
+      backend: 'btrfs',
       tasksRoot: '/data/tasks',
       run,
       lstat: vi.fn().mockResolvedValue({ isDirectory: () => true, isSymbolicLink: () => false }),
@@ -93,7 +124,7 @@ describe('task subvolume storage', () => {
     const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
     const run = vi.fn().mockResolvedValue({ stdout: '', stderr: '' })
     const service = createTaskSubvolumeService({
-      enabled: true,
+      backend: 'btrfs',
       tasksRoot: '/data/tasks',
       run,
       lstat: vi.fn().mockRejectedValue(Object.assign(new Error('missing'), { code: 'ENOENT' })),
@@ -114,7 +145,7 @@ describe('task subvolume storage', () => {
       .mockResolvedValueOnce({ stdout: 'Delete subvolume done\n', stderr: '' })
       .mockResolvedValueOnce({ stdout: '', stderr: '' })
     const service = createTaskSubvolumeService({
-      enabled: true,
+      backend: 'btrfs',
       tasksRoot: '/data/tasks',
       run,
       lstat: vi.fn().mockResolvedValue({ isDirectory: () => true, isSymbolicLink: () => false }),
@@ -148,7 +179,7 @@ describe('task subvolume storage', () => {
       .mockRejectedValueOnce(new Error('chown denied'))
       .mockResolvedValueOnce({ stdout: '\tSubvolume ID: \t4321\n', stderr: '' })
     const service = createTaskSubvolumeService({
-      enabled: true,
+      backend: 'btrfs',
       tasksRoot: '/data/tasks',
       run,
       mkdir: vi.fn().mockResolvedValue(undefined),
@@ -169,7 +200,7 @@ describe('task subvolume storage', () => {
       .mockResolvedValueOnce({ stdout: '\tSubvolume ID: \t4321\n', stderr: '' })
       .mockResolvedValueOnce({ stdout: '', stderr: '' })
     const service = createTaskSubvolumeService({
-      enabled: true,
+      backend: 'btrfs',
       tasksRoot: '/data/tasks',
       run,
       lstat: vi.fn().mockResolvedValue({ isDirectory: () => true, isSymbolicLink: () => false }),
@@ -199,7 +230,7 @@ describe('task subvolume storage', () => {
     const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
     const run = vi.fn().mockResolvedValue({ stdout: '\tSubvolume ID: \t4321\n', stderr: '' })
     const service = createTaskSubvolumeService({
-      enabled: true,
+      backend: 'btrfs',
       tasksRoot: '/data/tasks',
       run,
       lstat: vi.fn().mockResolvedValue({ isDirectory: () => true, isSymbolicLink: () => false }),
@@ -219,27 +250,30 @@ describe('task subvolume storage', () => {
     expect(run).toHaveBeenCalledTimes(1)
   })
 
-  it('returns disabled without executing sudo or inspecting the filesystem', async () => {
+  it('uses an existing directory task root without invoking Btrfs', async () => {
     const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
     const run = vi.fn()
-    const lstat = vi.fn()
+    const lstat = vi.fn().mockResolvedValue({
+      isDirectory: () => true,
+      isSymbolicLink: () => false,
+    })
     const service = createTaskSubvolumeService({
-      enabled: false,
+      backend: 'directory',
       tasksRoot: '/data/tasks',
       run,
       lstat,
     })
 
-    await expect(service.ensure(1001)).resolves.toEqual({ kind: 'disabled' })
+    await expect(service.ensure(1001)).resolves.toEqual({ kind: 'directory' })
     expect(run).not.toHaveBeenCalled()
-    expect(lstat).not.toHaveBeenCalled()
+    expect(lstat).toHaveBeenCalledWith('/data/tasks/1001')
   })
 
   it('accepts a positive integer Task ID', async () => {
     const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
     const run = vi.fn().mockResolvedValue({ stdout: '\tSubvolume ID: \t4321\n', stderr: '' })
     const service = createTaskSubvolumeService({
-      enabled: true,
+      backend: 'btrfs',
       tasksRoot: '/data/tasks',
       run,
       lstat: vi.fn().mockResolvedValue({ isDirectory: () => true, isSymbolicLink: () => false }),
@@ -263,7 +297,7 @@ describe('task subvolume storage', () => {
     const run = vi.fn()
     const lstat = vi.fn()
     const service = createTaskSubvolumeService({
-      enabled: true,
+      backend: 'btrfs',
       tasksRoot: '/data/tasks',
       run,
       lstat,
@@ -282,19 +316,19 @@ describe('task subvolume storage', () => {
       .fn()
       .mockRejectedValue({ stderr: 'ERROR: Not a Btrfs subvolume: Invalid argument' })
     const service = createTaskSubvolumeService({
-      enabled: true,
+      backend: 'btrfs',
       tasksRoot: '/data/tasks',
       run,
       lstat: vi.fn().mockResolvedValue({ isDirectory: () => true, isSymbolicLink: () => false }),
     })
 
-    await expect(service.inspect(1001)).resolves.toEqual({ kind: 'legacy' })
+    await expect(service.inspect(1001)).resolves.toEqual({ kind: 'directory' })
   })
 
   it('surfaces sudo and btrfs errors instead of treating them as legacy', async () => {
     const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
     const service = createTaskSubvolumeService({
-      enabled: true,
+      backend: 'btrfs',
       tasksRoot: '/data/tasks',
       run: vi.fn().mockRejectedValue(new Error('sudo denied')),
       lstat: vi.fn().mockResolvedValue({ isDirectory: () => true, isSymbolicLink: () => false }),
@@ -307,7 +341,7 @@ describe('task subvolume storage', () => {
     const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
     const run = vi.fn()
     const service = createTaskSubvolumeService({
-      enabled: true,
+      backend: 'btrfs',
       tasksRoot: '/data/tasks',
       run,
       lstat: vi.fn().mockResolvedValue({ isDirectory: () => false, isSymbolicLink: () => true }),

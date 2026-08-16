@@ -1,19 +1,50 @@
 /** Btrfs Task 子卷生命周期操作。 */
 
-import { lstat as defaultLstat, mkdir as defaultMkdir } from 'node:fs/promises'
-import { join } from 'node:path'
-import { isTaskBtrfsSubvolumesEnabled } from '../env-config'
+import { existsSync } from 'node:fs'
+import {
+  lstat as defaultLstat,
+  mkdir as defaultMkdir,
+  statfs as defaultStatfs,
+} from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { runSudo } from './btrfs-command'
 import { tasksRoot } from './task-paths'
 
 type LstatResult = { isDirectory(): boolean; isSymbolicLink(): boolean }
 type OwnerLstatResult = LstatResult & { uid: number; gid: number }
 
+export type TaskStorageBackend = 'btrfs' | 'directory'
+
+export interface TaskStorageBackendResolverOptions {
+  targetPath: string
+  platform?: NodeJS.Platform
+  exists?: (path: string) => boolean
+  dirname?: (path: string) => string
+  statfs?: (path: string) => Promise<{ type: bigint | number }>
+}
+
+const BTRFS_SUPER_MAGIC = 0x9123683en
+
+export async function resolveTaskStorageBackend(
+  options: TaskStorageBackendResolverOptions,
+): Promise<TaskStorageBackend> {
+  if ((options.platform ?? process.platform) !== 'linux') return 'directory'
+  const exists = options.exists ?? existsSync
+  const parent = options.dirname ?? dirname
+  let target = options.targetPath
+  while (!exists(target)) {
+    const next = parent(target)
+    if (next === target) break
+    target = next
+  }
+  const stat = await (options.statfs ?? ((path) => defaultStatfs(path, { bigint: true })))(target)
+  return BigInt(stat.type) === BTRFS_SUPER_MAGIC ? 'btrfs' : 'directory'
+}
+
 export type TaskStorage =
-  | { kind: 'disabled' }
   | { kind: 'missing' }
   | { kind: 'subvolume'; subvolumeId: number }
-  | { kind: 'legacy' }
+  | { kind: 'directory' }
 
 export type TaskStorageDeleteResult = TaskStorage & {
   committed?: boolean
@@ -29,7 +60,7 @@ export interface TaskSubvolumeService {
 }
 
 export interface TaskSubvolumeServiceOptions {
-  enabled: boolean
+  backend: TaskStorageBackend | (() => Promise<TaskStorageBackend>)
   tasksRoot: string
   run?: (args: string[]) => Promise<{ stdout: string; stderr: string }>
   lstat?: (path: string) => Promise<LstatResult>
@@ -46,7 +77,7 @@ function isNotFound(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT'
 }
 
-function isLegacySubvolumeError(error: unknown): boolean {
+function isDirectorySubvolumeError(error: unknown): boolean {
   return (
     typeof error === 'object' &&
     error !== null &&
@@ -82,7 +113,19 @@ export function createTaskSubvolumeService(
   const lstat = options.lstat ?? defaultLstat
   const ownerLstat = options.ownerLstat ?? defaultLstat
   const mkdir = options.mkdir ?? defaultMkdir
-  const owner = options.owner ?? currentProcessOwner()
+  const configuredOwner = options.owner
+  let backendPromise: Promise<TaskStorageBackend> | undefined
+
+  function backend(): Promise<TaskStorageBackend> {
+    backendPromise ??= Promise.resolve(
+      typeof options.backend === 'function' ? options.backend() : options.backend,
+    )
+    return backendPromise
+  }
+
+  function owner(): { uid: number; gid: number } {
+    return configuredOwner ?? currentProcessOwner()
+  }
 
   function target(taskId: number): string {
     assertTaskId(taskId)
@@ -95,14 +138,13 @@ export function createTaskSubvolumeService(
       throw new Error(`[task-subvolume] task root is a symbolic link: ${path}`)
     if (!stat.isDirectory())
       throw new Error(`[task-subvolume] task root is not a directory: ${path}`)
-    if (stat.uid === owner.uid && stat.gid === owner.gid) return
+    const expectedOwner = owner()
+    if (stat.uid === expectedOwner.uid && stat.gid === expectedOwner.gid) return
 
-    await run(['-n', '/usr/bin/chown', '--', `${owner.uid}:${owner.gid}`, path])
+    await run(['-n', '/usr/bin/chown', '--', `${expectedOwner.uid}:${expectedOwner.gid}`, path])
   }
 
   async function inspect(taskId: number): Promise<TaskStorage> {
-    if (!options.enabled) return { kind: 'disabled' }
-
     const path = target(taskId)
     let stat: LstatResult
     try {
@@ -110,6 +152,10 @@ export function createTaskSubvolumeService(
     } catch (error) {
       if (isNotFound(error)) return { kind: 'missing' }
       throw error
+    }
+    const storageBackend = await backend()
+    if (storageBackend === 'directory' && (stat.isDirectory() || stat.isSymbolicLink())) {
+      return { kind: 'directory' }
     }
     if (stat.isSymbolicLink())
       throw new Error(`[task-subvolume] task root is a symbolic link: ${path}`)
@@ -120,7 +166,7 @@ export function createTaskSubvolumeService(
       const { stdout } = await run(['-n', '/usr/bin/btrfs', 'subvolume', 'show', path])
       return { kind: 'subvolume', subvolumeId: parseSubvolumeId(stdout) }
     } catch (error) {
-      if (isLegacySubvolumeError(error)) return { kind: 'legacy' }
+      if (isDirectorySubvolumeError(error)) return { kind: 'directory' }
       throw error
     }
   }
@@ -132,6 +178,7 @@ export function createTaskSubvolumeService(
       return current
     }
     if (current.kind !== 'missing') return current
+    if ((await backend()) === 'directory') return current
 
     // btrfs subvolume create 不会递归创建父目录；首次写入前先保证 tasks 集合根存在。
     await mkdir(options.tasksRoot, { recursive: true })
@@ -149,7 +196,8 @@ export function createTaskSubvolumeService(
     }
 
     // sudo 创建的子卷默认归 root；交回 daemon 用户，否则后续普通 workdir 无法写入。
-    await run(['-n', '/usr/bin/chown', '--', `${owner.uid}:${owner.gid}`, path])
+    const expectedOwner = owner()
+    await run(['-n', '/usr/bin/chown', '--', `${expectedOwner.uid}:${expectedOwner.gid}`, path])
 
     const created = await inspect(taskId)
     if (created.kind !== 'subvolume') {
@@ -159,6 +207,7 @@ export function createTaskSubvolumeService(
   }
 
   async function sync(subvolumeIds?: number[]): Promise<void> {
+    if ((await backend()) === 'directory') return
     await run([
       '-n',
       '/usr/bin/btrfs',
@@ -177,6 +226,9 @@ export function createTaskSubvolumeService(
     const shouldSync = deleteOptions?.sync !== false
     const current = await inspect(taskId)
     if (current.kind === 'missing') {
+      if ((await backend()) === 'directory') {
+        return { kind: 'missing', elapsedMs: Date.now() - startedAt }
+      }
       // delete 已移除目录但进程在 targeted sync 前重启时，ID 已不可再取得。
       // 无 ID sync 会等待当前文件系统全部挂起的子卷删除，完成恢复验证。
       if (shouldSync) await sync()
@@ -199,14 +251,20 @@ export function createTaskSubvolumeService(
   return { ensure, inspect, delete: deleteTask, sync }
 }
 
-let defaultService: TaskSubvolumeService | undefined
+let defaultService: { tasksRoot: string; service: TaskSubvolumeService } | undefined
 
 function getDefaultService(): TaskSubvolumeService {
-  defaultService ??= createTaskSubvolumeService({
-    enabled: isTaskBtrfsSubvolumesEnabled(),
-    tasksRoot: tasksRoot(),
-  })
-  return defaultService
+  const currentTasksRoot = tasksRoot()
+  if (defaultService?.tasksRoot !== currentTasksRoot) {
+    defaultService = {
+      tasksRoot: currentTasksRoot,
+      service: createTaskSubvolumeService({
+        backend: () => resolveTaskStorageBackend({ targetPath: currentTasksRoot }),
+        tasksRoot: currentTasksRoot,
+      }),
+    }
+  }
+  return defaultService.service
 }
 
 export function ensureTaskSubvolume(taskId: number): Promise<TaskStorage> {

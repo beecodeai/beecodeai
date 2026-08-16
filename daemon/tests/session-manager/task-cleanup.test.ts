@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -5,10 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { taskRoot, tasksRoot } from '../../src/services/task-paths'
 import { SessionManager } from '../../src/session-manager/session-manager'
 
+// Exercise the ordinary-directory backend even when the host's default temp directory is Btrfs.
+const directoryStorageTmp = existsSync('/dev/shm') ? '/dev/shm' : tmpdir()
+
 let root: string
 let externalRoot: string | undefined
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'task-cleanup-'))
+  root = await mkdtemp(join(directoryStorageTmp, 'task-cleanup-'))
   externalRoot = undefined
   vi.stubEnv('BEECODEAI_DIR', root)
 })
