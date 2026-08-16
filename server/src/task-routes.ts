@@ -4,7 +4,6 @@ import {
   assertComputer,
   sql as db,
   getRow,
-  uuid as id,
   stamp as now,
   objectNotFound,
   parse,
@@ -38,7 +37,6 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
   const requestAuthor = resolveRequestAuthor(ctx)
   const repo = getRow(sqlite, 'repos', p.repoId)
   if (!repo || repo.repoType === 'systemTest') objectNotFound('repo', p.repoId)
-  const taskId = id('task')
   const time = now()
   const description = p.description ?? ''
   const mentions = extractMentions(description)
@@ -51,31 +49,26 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
     dtstart: p.dtstart ?? null,
   })
   const tx = sqlite.transaction(() => {
-    const num = (
+    const taskId = Number(
       sqlite
-        .prepare('SELECT COALESCE(MAX(num),0)+1 AS n FROM tasks WHERE repoId=?')
-        .get(p.repoId) as { n: number }
-    ).n
-    sqlite
-      .prepare(
-        `INSERT INTO tasks(id,num,repoId,title,description,status,createdAt,updatedAt,isRecurring,recurrenceRule,dtstart,recurringAgentIds,nextRunAt,credentialIds,referencedRepoIds) VALUES(?,?,?,?,?,'open',?,?,?,?,?,?,?,?,?)`,
-      )
-      .run(
-        taskId,
-        num,
-        p.repoId,
-        p.title,
-        description,
-        time,
-        time,
-        p.isRecurring ? 1 : 0,
-        p.recurrenceRule ?? null,
-        p.dtstart ?? null,
-        JSON.stringify(p.recurringAgentIds ?? []),
-        nextRunAt,
-        JSON.stringify(mentions.credentialIds),
-        JSON.stringify(mentions.repoIds),
-      )
+        .prepare(
+          `INSERT INTO tasks(repoId,title,description,status,createdAt,updatedAt,isRecurring,recurrenceRule,dtstart,recurringAgentIds,nextRunAt,credentialIds,referencedRepoIds) VALUES(?,?,?,'open',?,?,?,?,?,?,?,?,?)`,
+        )
+        .run(
+          p.repoId,
+          p.title,
+          description,
+          time,
+          time,
+          p.isRecurring ? 1 : 0,
+          p.recurrenceRule ?? null,
+          p.dtstart ?? null,
+          JSON.stringify(p.recurringAgentIds ?? []),
+          nextRunAt,
+          JSON.stringify(mentions.credentialIds),
+          JSON.stringify(mentions.repoIds),
+        ).lastInsertRowid,
+    )
     for (const attachmentId of attachmentIds) {
       if (!getRow(sqlite, 'attachments', attachmentId)) objectNotFound('attachment', attachmentId)
       sqlite
@@ -83,13 +76,14 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
         .run(taskId, attachmentId)
     }
     recordTaskEvent(sqlite, { taskId, type: 'task_created', author: requestAuthor, at: time })
+    return taskId
   })
-  tx()
+  const taskId = tx()
   ctx.deps.coordinator.wakeTask(taskId)
   return taskRow(getRow(sqlite, 'tasks', taskId) as Record<string, unknown>)
 }
 export const taskGet: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: z.string() }), raw)
+  const p = parse(z.object({ id: z.number().int().positive() }), raw)
   const r = getRow(db(ctx), 'tasks', p.id)
   if (!r) objectNotFound('task', p.id)
   return taskRow(r)
@@ -132,7 +126,7 @@ const taskList: RpcHandler = async (ctx, raw) => {
 const taskEvents: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({
-      taskId: z.string(),
+      taskId: z.number().int().positive(),
       afterEventId: z.number().int().min(0).optional(),
     }),
     raw,
@@ -156,8 +150,11 @@ const changeSchema = z.discriminatedUnion('action', [
   }),
 ])
 const updateAgents: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: z.string(), changes: z.array(changeSchema).min(1) }), raw) as {
-    id: string
+  const p = parse(
+    z.object({ id: z.number().int().positive(), changes: z.array(changeSchema).min(1) }),
+    raw,
+  ) as {
+    id: number
     changes: RequestedTaskAgentChange[]
   }
   const sqlite = db(ctx)

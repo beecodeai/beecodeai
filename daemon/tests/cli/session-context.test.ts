@@ -18,7 +18,7 @@ const context: SessionContext = {
   daemonUrl: 'http://127.0.0.1:9689/control/',
   sessionId: 'session-a',
   agentId: 'agent-a',
-  taskId: 'task-a',
+  taskId: 1019,
 }
 
 describe('session context codec', () => {

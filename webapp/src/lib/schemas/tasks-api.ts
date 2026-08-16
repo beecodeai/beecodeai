@@ -3,8 +3,7 @@
  */
 
 export interface TaskResponse {
-  id: string
-  num: number
+  id: number
   repoId: string
   title: string
   description?: string
@@ -17,8 +16,8 @@ export interface TaskResponse {
   workflowStage: import('../task-workflow.js').WorkflowStage
   privilegedMode?: boolean
   lastEventId: number | null
-  parentId?: string | null
-  relatedIds?: string[]
+  parentId?: number | null
+  relatedIds?: number[]
   createdAt: number
   updatedAt: number
   closedAt: number | null
@@ -49,7 +48,7 @@ export interface CreateTaskParams {
 }
 
 export interface UpdateTaskParams {
-  id: string
+  id: number
   title?: string
   description?: string
   /** 以下 recurring 字段由 Server task/update 接口持久化 */

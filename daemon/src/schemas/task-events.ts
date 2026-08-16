@@ -5,10 +5,10 @@ import type { PullRequestLink } from './pull-request'
 
 interface BaseEvent {
   id: number
-  taskId: string
+  taskId: number
   authorId: string | null
   authorType: 'human' | 'agent' | 'system'
-  authorTaskId: string | null
+  authorTaskId: number | null
   createdAt: number
 }
 export type TaskEvent =
@@ -23,7 +23,7 @@ export type TaskEvent =
       content: string
       pullRequestLinks?: PullRequestLink[]
     })
-  | (BaseEvent & { type: 'tasks_linked'; relatedTaskId: string })
+  | (BaseEvent & { type: 'tasks_linked'; relatedTaskId: number })
   | (BaseEvent & {
       type: 'workflow_action'
       workflowAction: WorkflowAction
@@ -35,14 +35,13 @@ export type TaskEvent =
   | (BaseEvent & { type: 'task_triggered' })
 
 export interface TaskConfig {
-  id: string
-  num: number
+  id: number
   repoId: string
   title: string
   status: 'open' | 'closed'
   agentIds: string[]
   lastEventId: number | null
-  relatedIds: string[]
+  relatedIds: number[]
   createdAt: number
   updatedAt: number
   closedAt: number | null

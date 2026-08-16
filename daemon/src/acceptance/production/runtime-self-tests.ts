@@ -66,7 +66,7 @@ function assertSelfTestResult(
   ok: true
   agentComment: string
   durationMs: number
-  taskId: string
+  taskId: number
   sessionId: string
   commentObserved: true
   turnCompleted: true
@@ -82,8 +82,9 @@ function assertSelfTestResult(
     !body.agentComment ||
     typeof body.durationMs !== 'number' ||
     body.durationMs <= 0 ||
-    typeof body.taskId !== 'string' ||
-    !body.taskId ||
+    typeof body.taskId !== 'number' ||
+    !Number.isSafeInteger(body.taskId) ||
+    body.taskId <= 0 ||
     typeof body.sessionId !== 'string' ||
     !body.sessionId ||
     body.commentObserved !== true ||
@@ -116,7 +117,7 @@ export async function runManagedRuntimeSelfTests({
     runtimeType: ManagedRuntimeType
     ok: true
     durationMs: number
-    taskId: string
+    taskId: number
     sessionId: string
     commentObserved: true
     turnCompleted: true

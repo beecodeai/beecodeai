@@ -36,7 +36,7 @@ import { createMimoWorkerSession } from '../../../src/runtime/mimo/worker-adapte
 const config: WorkerStartConfig = {
   runtimeType: 'mimocode',
   sessionId: 'daemon-session',
-  taskId: 'task-a',
+  taskId: 1019,
   agentId: 'agent-a',
   workdir: '/workspace/a',
   messageStorePath: '/messages/a.sqlite',

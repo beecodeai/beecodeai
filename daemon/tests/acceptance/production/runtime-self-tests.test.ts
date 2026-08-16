@@ -56,7 +56,7 @@ describe('production managed Runtime self-tests', () => {
             ok: true,
             agentComment: `nonce-${runtime}`,
             durationMs: 10,
-            taskId: `task-${runtime}`,
+            taskId: runtime === 'claude' ? 1 : runtime === 'codex' ? 2 : 3,
             sessionId: `session-${runtime}`,
             ...CLOSED_SELF_TEST_EVIDENCE,
           }
@@ -110,7 +110,7 @@ describe('production managed Runtime self-tests', () => {
         ok: true,
         agentComment: 'nonce',
         durationMs: 1,
-        taskId: 'task',
+        taskId: 1015,
         sessionId: 'session',
         ...CLOSED_SELF_TEST_EVIDENCE,
       }
@@ -144,7 +144,7 @@ it('rejects a success-shaped response when any closure evidence is missing or fa
           ok: true,
           agentComment: 'nonce',
           durationMs: 1,
-          taskId: 'task',
+          taskId: 1015,
           sessionId: 'session',
           ...CLOSED_SELF_TEST_EVIDENCE,
           relayDrained: false,

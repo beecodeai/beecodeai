@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
 import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
 import { Scheduler } from '../../src/scheduler.js'
 
-let root: string, db: ServerDatabase, now: number, wakes: string[]
+let root: string, db: ServerDatabase, now: number, wakes: number[]
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'scheduler-'))
   db = openDatabase(join(root, 'server.db'))
@@ -31,16 +31,16 @@ function scheduler() {
 }
 function task(values: string) {
   db.sqlite.exec(
-    `INSERT INTO tasks(id,num,repoId,title,status,agentIds,executorAgentId,createdAt,updatedAt,${values.split('=')[0]}) VALUES('t',1,'r','T','open','["a"]','a',1,1,${values.split('=').slice(1).join('=')})`,
+    `INSERT INTO tasks(id,repoId,title,status,agentIds,executorAgentId,createdAt,updatedAt,${values.split('=')[0]}) VALUES(1,'r','T','open','["a"]','a',1,1,${values.split('=').slice(1).join('=')})`,
   )
   db.sqlite.exec(
-    "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,lastStatus,lastStatusAt,createdAt,updatedAt) VALUES('s','t','a','c','active','idle',1,1,1)",
+    "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,lastStatus,lastStatusAt,createdAt,updatedAt) VALUES('s',1,'a','c','active','idle',1,1,1)",
   )
 }
 
 it('triggers a due recurring Task once with canonical applied membership and role Events', async () => {
   db.sqlite.exec(
-    `INSERT INTO tasks(id,num,repoId,title,status,isRecurring,recurrenceRule,dtstart,nextRunAt,recurringAgentIds,createdAt,updatedAt) VALUES('t',1,'r','T','open',1,'FREQ=SECONDLY;INTERVAL=10',900000,999999,'["a"]',1,1)`,
+    `INSERT INTO tasks(id,repoId,title,status,isRecurring,recurrenceRule,dtstart,nextRunAt,recurringAgentIds,createdAt,updatedAt) VALUES(1,'r','T','open',1,'FREQ=SECONDLY;INTERVAL=10',900000,999999,'["a"]',1,1)`,
   )
   const s = scheduler()
   await s.tick()
@@ -59,7 +59,7 @@ it('triggers a due recurring Task once with canonical applied membership and rol
   expect(
     db.sqlite
       .prepare(
-        "SELECT agentIds,executorAgentId,reviewerAgentId,lastTriggeredAt,nextRunAt FROM tasks WHERE id='t'",
+        'SELECT agentIds,executorAgentId,reviewerAgentId,lastTriggeredAt,nextRunAt FROM tasks WHERE id=1',
       )
       .get(),
   ).toEqual({
@@ -69,26 +69,26 @@ it('triggers a due recurring Task once with canonical applied membership and rol
     lastTriggeredAt: now,
     nextRunAt: 1010000,
   })
-  expect(db.sqlite.prepare("SELECT desiredState FROM sessions WHERE taskId='t'").get()).toEqual({
+  expect(db.sqlite.prepare('SELECT desiredState FROM sessions WHERE taskId=1').get()).toEqual({
     desiredState: 'active',
   })
-  expect(wakes).toEqual(['t'])
+  expect(wakes).toEqual([1])
 })
 
 it('skips a busy recurring occurrence and advances without emitting an Event', async () => {
   db.sqlite.exec(
-    `INSERT INTO tasks(id,num,repoId,title,status,isRecurring,recurrenceRule,dtstart,nextRunAt,recurringAgentIds,agentIds,createdAt,updatedAt) VALUES('t',1,'r','T','open',1,'FREQ=SECONDLY;INTERVAL=10',900000,999999,'["a"]','["a"]',1,1); INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,lastStatus,lastStatusAt,createdAt,updatedAt) VALUES('s','t','a','c','active','turn_running',1,1,1)`,
+    `INSERT INTO tasks(id,repoId,title,status,isRecurring,recurrenceRule,dtstart,nextRunAt,recurringAgentIds,agentIds,createdAt,updatedAt) VALUES(1,'r','T','open',1,'FREQ=SECONDLY;INTERVAL=10',900000,999999,'["a"]','["a"]',1,1); INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,lastStatus,lastStatusAt,createdAt,updatedAt) VALUES('s',1,'a','c','active','turn_running',1,1,1)`,
   )
   await scheduler().tick()
   expect(db.sqlite.prepare('SELECT COUNT(*) AS n FROM taskEvents').get()).toEqual({ n: 0 })
-  expect(db.sqlite.prepare("SELECT nextRunAt FROM tasks WHERE id='t'").get()).toEqual({
+  expect(db.sqlite.prepare('SELECT nextRunAt FROM tasks WHERE id=1').get()).toEqual({
     nextRunAt: 1010000,
   })
 })
 
 it('emits durable auto-follow-ups and uses their activity projection for the interval', async () => {
   task('autoFollowUpEnabled=1')
-  db.sqlite.prepare("UPDATE tasks SET autoFollowUpLastActivityAt=? WHERE id='t'").run(now - 101)
+  db.sqlite.prepare('UPDATE tasks SET autoFollowUpLastActivityAt=? WHERE id=1').run(now - 101)
   await scheduler().tick()
   await scheduler().tick()
   let rows = db.sqlite
@@ -98,28 +98,28 @@ it('emits durable auto-follow-ups and uses their activity projection for the int
     { type: 'auto_follow_up', content: 'Automatic follow-up: please continue this Task.' },
   ])
   expect(
-    db.sqlite.prepare("SELECT autoFollowUpLastActivityAt FROM tasks WHERE id='t'").get(),
+    db.sqlite.prepare('SELECT autoFollowUpLastActivityAt FROM tasks WHERE id=1').get(),
   ).toEqual({ autoFollowUpLastActivityAt: now })
 
   now += 101
   await scheduler().tick()
   rows = db.sqlite.prepare("SELECT type,content FROM taskEvents WHERE type='auto_follow_up'").all()
   expect(rows).toHaveLength(2)
-  expect(wakes).toEqual(['t', 't'])
+  expect(wakes).toEqual([1, 1])
 })
 
 it('closing a recurring instance atomically creates and links an empty next instance', async () => {
   db.sqlite.exec(
-    `INSERT INTO tasks(id,num,repoId,title,description,status,isRecurring,recurrenceRule,dtstart,nextRunAt,recurringAgentIds,agentIds,pausedAgentIds,executorAgentId,credentialIds,referencedRepoIds,createdAt,updatedAt) VALUES('t',1,'r','T','D','open',1,'FREQ=DAILY',900000,1000000,'["a"]','["a"]','["b"]','a','["cred"]','["r"]',1,1); INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s','t','a','c','active',1,1)`,
+    `INSERT INTO tasks(id,repoId,title,description,status,isRecurring,recurrenceRule,dtstart,nextRunAt,recurringAgentIds,agentIds,pausedAgentIds,executorAgentId,credentialIds,referencedRepoIds,createdAt,updatedAt) VALUES(1,'r','T','D','open',1,'FREQ=DAILY',900000,1000000,'["a"]','["a"]','["b"]','a','["cred"]','["r"]',1,1); INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s',1,'a','c','active',1,1)`,
   )
   const { closeTaskAndChainRecurring } = await import('../../src/recurring-task.js')
-  const nextId = closeTaskAndChainRecurring(db.sqlite, 't', now, {
+  const nextId = closeTaskAndChainRecurring(db.sqlite, 1, now, {
     type: 'human',
     id: null,
     taskId: null,
   })
-  expect(nextId).toMatch(/^task_/)
-  expect(db.sqlite.prepare("SELECT status,relatedIds FROM tasks WHERE id='t'").get()).toEqual({
+  expect(nextId).toBeGreaterThan(1)
+  expect(db.sqlite.prepare('SELECT status,relatedIds FROM tasks WHERE id=1').get()).toEqual({
     status: 'closed',
     relatedIds: JSON.stringify([nextId]),
   })
@@ -142,45 +142,45 @@ it('closing a recurring instance atomically creates and links an empty next inst
     executorAgentId: null,
     credentialIds: '[]',
     referencedRepoIds: '[]',
-    relatedIds: '["t"]',
+    relatedIds: '[1]',
   })
   expect(
     db.sqlite.prepare('SELECT COUNT(*) AS n FROM sessions WHERE taskId=?').get(nextId),
   ).toEqual({ n: 0 })
   expect(
     db.sqlite
-      .prepare("SELECT type,taskId FROM taskEvents WHERE taskId IN ('t',?) ORDER BY id")
+      .prepare('SELECT type,taskId FROM taskEvents WHERE taskId IN (1,?) ORDER BY id')
       .all(nextId),
   ).toEqual([
-    { type: 'task_closed', taskId: 't' },
+    { type: 'task_closed', taskId: 1 },
     { type: 'task_created', taskId: nextId },
-    { type: 'tasks_linked', taskId: 't' },
+    { type: 'tasks_linked', taskId: 1 },
     { type: 'tasks_linked', taskId: nextId },
   ])
 })
 
 it('resets auto-follow-up activity from canonical activity Events and clears it on close', async () => {
   task('autoFollowUpEnabled=1')
-  db.sqlite.prepare("UPDATE tasks SET autoFollowUpLastActivityAt=? WHERE id='t'").run(7)
+  db.sqlite.prepare('UPDATE tasks SET autoFollowUpLastActivityAt=? WHERE id=1').run(7)
   const { recordTaskEvent } = await import('../../src/task-events.js')
   recordTaskEvent(db.sqlite, {
-    taskId: 't',
+    taskId: 1,
     type: 'comment',
     content: 'human activity',
     author: { type: 'human', id: null, taskId: null },
     at: now,
   })
   expect(
-    db.sqlite.prepare("SELECT autoFollowUpLastActivityAt FROM tasks WHERE id='t'").get(),
+    db.sqlite.prepare('SELECT autoFollowUpLastActivityAt FROM tasks WHERE id=1').get(),
   ).toEqual({ autoFollowUpLastActivityAt: now })
   const { closeTaskAndChainRecurring } = await import('../../src/recurring-task.js')
-  closeTaskAndChainRecurring(db.sqlite, 't', now + 1, {
+  closeTaskAndChainRecurring(db.sqlite, 1, now + 1, {
     type: 'human',
     id: null,
     taskId: null,
   })
   expect(
-    db.sqlite.prepare("SELECT autoFollowUpLastActivityAt FROM tasks WHERE id='t'").get(),
+    db.sqlite.prepare('SELECT autoFollowUpLastActivityAt FROM tasks WHERE id=1').get(),
   ).toEqual({ autoFollowUpLastActivityAt: null })
 })
 
@@ -196,12 +196,12 @@ it('loads the compiled production Scheduler under native Node ESM', async () => 
 
 it('permanently closes a recurring Task without chaining another instance', async () => {
   db.sqlite.exec(
-    `INSERT INTO tasks(id,num,repoId,title,description,status,isRecurring,recurrenceRule,dtstart,nextRunAt,recurringAgentIds,agentIds,pausedAgentIds,credentialIds,referencedRepoIds,createdAt,updatedAt) VALUES('permanent',2,'r','Permanent','D','open',1,'FREQ=DAILY',900000,1000000,'[]','[]','[]','[]','[]',1,1)`,
+    `INSERT INTO tasks(id,repoId,title,description,status,isRecurring,recurrenceRule,dtstart,nextRunAt,recurringAgentIds,agentIds,pausedAgentIds,credentialIds,referencedRepoIds,createdAt,updatedAt) VALUES(2,'r','Permanent','D','open',1,'FREQ=DAILY',900000,1000000,'[]','[]','[]','[]','[]',1,1)`,
   )
   const { closeTaskAndChainRecurring } = await import('../../src/recurring-task.js')
   const nextId = closeTaskAndChainRecurring(
     db.sqlite,
-    'permanent',
+    2,
     now,
     { type: 'human', id: null, taskId: null },
     true,
@@ -209,6 +209,6 @@ it('permanently closes a recurring Task without chaining another instance', asyn
 
   expect(nextId).toBeNull()
   expect(
-    db.sqlite.prepare('SELECT status,isRecurring,nextRunAt FROM tasks WHERE id=?').get('permanent'),
+    db.sqlite.prepare('SELECT status,isRecurring,nextRunAt FROM tasks WHERE id=?').get(2),
   ).toEqual({ status: 'closed', isRecurring: 0, nextRunAt: null })
 })

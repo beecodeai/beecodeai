@@ -30,7 +30,7 @@ import type { AgentConfig } from '@/services/agent-store.js'
 import { type TaskDraftAttachment, useTaskDraftStore } from '@/services/task-draft-store.js'
 
 interface TaskInputBarProps {
-  taskId: string
+  taskId: number
   onSend: (content: string, workflowAction?: WorkflowAction) => Promise<boolean>
   onCloseTask: () => void
   onReopenTask: () => void

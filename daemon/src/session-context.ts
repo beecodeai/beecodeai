@@ -3,7 +3,7 @@ export interface SessionContext {
   daemonUrl: string
   sessionId: string
   agentId: string
-  taskId: string
+  taskId: number
 }
 
 let currentSessionContext: SessionContext | null = null
@@ -31,9 +31,16 @@ function parseHttpBaseUrl(field: 'serverUrl' | 'daemonUrl', raw: unknown): strin
   return raw.replace(/\/+$/, '')
 }
 
-function requireNonEmpty(field: 'sessionId' | 'agentId' | 'taskId', raw: unknown): string {
+function requireNonEmpty(field: 'sessionId' | 'agentId', raw: unknown): string {
   if (typeof raw !== 'string' || !raw.trim()) {
     throw new Error(`--session-context.${field} 必须是非空字符串`)
+  }
+  return raw
+}
+
+function requirePositiveTaskId(raw: unknown): number {
+  if (typeof raw !== 'number' || !Number.isSafeInteger(raw) || raw <= 0) {
+    throw new Error('--session-context.taskId 必须是正整数')
   }
   return raw
 }
@@ -65,7 +72,7 @@ export function parseSessionContext(encoded: string): SessionContext {
     daemonUrl: parseHttpBaseUrl('daemonUrl', record.daemonUrl),
     sessionId: requireNonEmpty('sessionId', record.sessionId),
     agentId: requireNonEmpty('agentId', record.agentId),
-    taskId: requireNonEmpty('taskId', record.taskId),
+    taskId: requirePositiveTaskId(record.taskId),
   }
 }
 

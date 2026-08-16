@@ -248,8 +248,8 @@ describe('server session control', () => {
     db.sqlite.exec(`
       INSERT INTO repos(id,repoType,gitUrl,createdAt,updatedAt) VALUES('r1','git','x',1,1);
       INSERT INTO agents(id,computerId,runtimeType,createdAt,updatedAt) VALUES('a1','${c}','claude',1,1);
-      INSERT INTO tasks(id,num,repoId,title,description,status,agentIds,createdAt,updatedAt) VALUES('t1',1,'r1','T','','open','["a1"]',1,1);
-      INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s1','t1','a1','${c}','active',1,1);
+      INSERT INTO tasks(id,repoId,title,description,status,agentIds,createdAt,updatedAt) VALUES(1,'r1','T','','open','["a1"]',1,1);
+      INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s1',1,'a1','${c}','active',1,1);
     `)
     let releaseEnsure!: () => void
     const ensureBlocked = new Promise<void>((resolve) => (releaseEnsure = resolve))

@@ -15,7 +15,7 @@ async function installContext(
     daemonUrl: string
     sessionId: string
     agentId: string
-    taskId: string
+    taskId: number
   }> = {},
 ) {
   const sessionContext = await import('../../src/session-context.js')
@@ -25,7 +25,7 @@ async function installContext(
       daemonUrl: 'http://127.0.0.1:9876/control/',
       sessionId: 'session-context',
       agentId: 'agent-context',
-      taskId: 'task-context',
+      taskId: 1021,
       ...overrides,
     }),
   )
@@ -52,13 +52,13 @@ describe('daemon routing', () => {
   })
 
   it('carries the canonical Session context on Server requests', async () => {
-    await installContext({ sessionId: 'session-a', agentId: 'agent-a', taskId: 'task-a' })
+    await installContext({ sessionId: 'session-a', agentId: 'agent-a', taskId: 1019 })
     const fetchMock = vi
       .spyOn(globalThis, 'fetch')
       .mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }))
     const { serverApiCall } = await import('../../src/cli/shared.js')
 
-    await expect(serverApiCall('comment/create', { taskId: 'task-a' })).resolves.toEqual({
+    await expect(serverApiCall('comment/create', { taskId: 1019 })).resolves.toEqual({
       ok: true,
     })
     const headers = new Headers(fetchMock.mock.calls[0]?.[1]?.headers)
@@ -69,7 +69,7 @@ describe('daemon routing', () => {
       daemonUrl: 'http://127.0.0.1:9876/control',
       sessionId: 'session-a',
       agentId: 'agent-a',
-      taskId: 'task-a',
+      taskId: 1019,
     })
   })
 
@@ -169,10 +169,10 @@ describe('session identity', () => {
   })
 
   it('reads agent and task identity from session context', async () => {
-    await installContext({ agentId: 'agent-a', taskId: 'task-a' })
+    await installContext({ agentId: 'agent-a', taskId: 1019 })
     const { getAgentId, getAuthorTaskId } = await import('../../src/cli/shared.js')
     expect(getAgentId()).toBe('agent-a')
-    expect(getAuthorTaskId()).toBe('task-a')
+    expect(getAuthorTaskId()).toBe(1019)
   })
 
   it('does not read identity environment variables without session context', async () => {

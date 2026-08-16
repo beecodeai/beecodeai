@@ -25,7 +25,7 @@ const inbound = z.discriminatedUnion('type', [
     .object({
       type: z.literal('subscribe-task'),
       requestId: z.string().min(1),
-      taskId: z.string().min(1),
+      taskId: z.number().int().positive(),
       lastEventId: z.number().int().safe().min(0).default(0),
     })
     .strict(),
@@ -33,7 +33,7 @@ const inbound = z.discriminatedUnion('type', [
     .object({
       type: z.literal('unsubscribe-task'),
       requestId: z.string().min(1),
-      taskId: z.string().min(1),
+      taskId: z.number().int().positive(),
     })
     .strict(),
   z.object({ type: z.literal('ping') }).strict(),
@@ -82,7 +82,7 @@ export function attachStreamWebSocket(
   })
   wss.on('connection', (ws: WebSocket, _req: IncomingMessage) => {
     const subscriptions = new Map<string, Subscription>(),
-      tasks = new Map<string, TaskSubscription>(),
+      tasks = new Map<number, TaskSubscription>(),
       lane = new SendLane(ws, options.send)
     const cancelGlobal = deps.globalEvents.subscribe((event) => {
       void lane.send({ type: 'global-event', event }).catch(() => ws.terminate())

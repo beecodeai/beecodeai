@@ -97,12 +97,11 @@ vi.mock('@/services/agent-store', () => ({
 
 import { TaskDetail } from '@/pages/tasks/detail'
 
-function createTask(id: string, description = ''): TaskConfig {
+function createTask(id: number, description = ''): TaskConfig {
   return {
     id,
-    num: 1,
     repoId: 'repo-1',
-    title: id,
+    title: String(id),
     description,
     status: 'open',
     agentIds: [],
@@ -126,7 +125,7 @@ function createTask(id: string, description = ''): TaskConfig {
   }
 }
 
-function createComment(taskId: string, id: number): TaskEvent {
+function createComment(taskId: number, id: number): TaskEvent {
   return {
     id,
     taskId: taskId,
@@ -138,7 +137,7 @@ function createComment(taskId: string, id: number): TaskEvent {
   }
 }
 
-function createWorkflowActionWithImage(taskId: string, id: number): TaskEvent {
+function createWorkflowActionWithImage(taskId: number, id: number): TaskEvent {
   return {
     id,
     taskId: taskId,
@@ -157,10 +156,10 @@ function TaskNavigation() {
   const navigate = useNavigate()
   return (
     <>
-      <button type="button" onClick={() => navigate('/home/tasks/a')}>
+      <button type="button" onClick={() => navigate('/home/tasks/101')}>
         A
       </button>
-      <button type="button" onClick={() => navigate('/home/tasks/b')}>
+      <button type="button" onClick={() => navigate('/home/tasks/102')}>
         B
       </button>
     </>
@@ -169,7 +168,7 @@ function TaskNavigation() {
 
 function TaskDetailRoute() {
   return (
-    <MemoryRouter initialEntries={['/home/tasks/a']}>
+    <MemoryRouter initialEntries={['/home/tasks/101']}>
       <TaskNavigation />
       <Routes>
         <Route path="/home/tasks/:id" element={<TaskDetail />} />
@@ -193,10 +192,10 @@ describe('TaskDetail initial scroll', () => {
   })
 
   it('positions the reused detail view at the end on every A → B → A visit', async () => {
-    taskStore.tasks = { a: createTask('a'), b: createTask('b') }
+    taskStore.tasks = { 101: createTask(101), 102: createTask(102) }
     taskStore.eventLogs = {
-      a: [createComment('a', 1)],
-      b: [createComment('b', 2)],
+      101: [createComment(101, 1)],
+      102: [createComment(102, 2)],
     }
 
     render(<TaskDetailRoute />)
@@ -213,10 +212,10 @@ describe('TaskDetail initial scroll', () => {
   })
 
   it('positions A again after visiting a task with no display items', async () => {
-    taskStore.tasks = { a: createTask('a'), b: createTask('b') }
+    taskStore.tasks = { 101: createTask(101), 102: createTask(102) }
     taskStore.eventLogs = {
-      a: [createComment('a', 1)],
-      b: [],
+      101: [createComment(101, 1)],
+      102: [],
     }
 
     render(<TaskDetailRoute />)
@@ -230,20 +229,20 @@ describe('TaskDetail initial scroll', () => {
   })
 
   it('waits for the current task event cache instead of a cached description', async () => {
-    taskStore.tasks = { a: createTask('a', 'already cached description') }
+    taskStore.tasks = { 101: createTask(101, 'already cached description') }
 
     const { rerender } = render(<TaskDetailRoute />)
     expect(virtuoso.scrollToIndex).not.toHaveBeenCalled()
 
-    taskStore.eventLogs = { a: [] }
+    taskStore.eventLogs = { 101: [] }
     rerender(<TaskDetailRoute />)
 
     await waitFor(() => expect(virtuoso.scrollToIndex).toHaveBeenCalledTimes(1))
   })
 
   it('shows a preview over the task header, agents, and comments while keeping the input mounted', async () => {
-    taskStore.tasks = { a: createTask('a', '![预览图](http://example.com/preview.png)') }
-    taskStore.eventLogs = { a: [] }
+    taskStore.tasks = { 101: createTask(101, '![预览图](http://example.com/preview.png)') }
+    taskStore.eventLogs = { 101: [] }
 
     render(<TaskDetailRoute />)
     fireEvent.click(await screen.findByRole('button', { name: '打开预览' }))
@@ -265,8 +264,8 @@ describe('TaskDetail initial scroll', () => {
   })
 
   it('keeps workflow action image previews inline and the task input interactive', async () => {
-    taskStore.tasks = { a: createTask('a') }
-    taskStore.eventLogs = { a: [createWorkflowActionWithImage('a', 1)] }
+    taskStore.tasks = { 101: createTask(101) }
+    taskStore.eventLogs = { 101: [createWorkflowActionWithImage(101, 1)] }
 
     render(<TaskDetailRoute />)
     fireEvent.click(await screen.findByRole('button', { name: '打开预览' }))
@@ -282,10 +281,10 @@ describe('TaskDetail initial scroll', () => {
 
   it('discards a preview when navigating to another task and does not restore it on return', async () => {
     taskStore.tasks = {
-      a: createTask('a', '![预览图](http://example.com/preview.png)'),
-      b: createTask('b'),
+      101: createTask(101, '![预览图](http://example.com/preview.png)'),
+      102: createTask(102),
     }
-    taskStore.eventLogs = { a: [], b: [] }
+    taskStore.eventLogs = { 101: [], 102: [] }
 
     render(<TaskDetailRoute />)
     fireEvent.click(await screen.findByRole('button', { name: '打开预览' }))
@@ -301,13 +300,13 @@ describe('TaskDetail initial scroll', () => {
   })
 
   it('does not reposition the reader when a later event arrives in the same task', async () => {
-    taskStore.tasks = { a: createTask('a') }
-    taskStore.eventLogs = { a: [createComment('a', 1)] }
+    taskStore.tasks = { 101: createTask(101) }
+    taskStore.eventLogs = { 101: [createComment(101, 1)] }
 
     const { rerender } = render(<TaskDetailRoute />)
     await waitFor(() => expect(virtuoso.scrollToIndex).toHaveBeenCalledTimes(1))
 
-    taskStore.eventLogs = { a: [createComment('a', 1), createComment('a', 2)] }
+    taskStore.eventLogs = { 101: [createComment(101, 1), createComment(101, 2)] }
     rerender(<TaskDetailRoute />)
 
     await waitFor(() => expect(virtuoso.scrollToIndex).toHaveBeenCalledTimes(1))

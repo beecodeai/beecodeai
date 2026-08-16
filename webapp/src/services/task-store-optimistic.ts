@@ -28,7 +28,7 @@ type SetFn = (
 ) => void
 type GetFn = () => TaskState & {
   applyEvent: (event: TaskEvent) => void
-  loadTask: (taskId: string) => Promise<void>
+  loadTask: (taskId: number) => Promise<void>
 }
 
 /**
@@ -161,7 +161,7 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
       })
     },
 
-    getLastCommentPreview: (taskId: string): string | null => {
+    getLastCommentPreview: (taskId: number): string | null => {
       const logs = get().eventLogs[taskId] ?? []
       // 从末尾往前找第一条 comment，取 content 前 80 字符
       for (let i = logs.length - 1; i >= 0; i--) {

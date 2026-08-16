@@ -53,7 +53,7 @@ export async function handleAttachmentStreamUpload(
 
   mkdirSync(deps.attachmentDir, { recursive: true })
   const tempPath = join(deps.attachmentDir, `${crypto.randomUUID()}.uploading`)
-  let taskId: string | undefined
+  let taskId: number | undefined
   let fileFilename = ''
   let fileMediaType = 'application/octet-stream'
   let fileSeen = false
@@ -107,8 +107,11 @@ export async function handleAttachmentStreamUpload(
     }
 
     parser.on('field', (name, value) => {
-      if (name === 'taskId') taskId = value || undefined
-      else invalid = true
+      if (name === 'taskId') {
+        const parsed = Number(value)
+        if (!Number.isSafeInteger(parsed) || parsed <= 0) invalid = true
+        else taskId = parsed
+      } else invalid = true
     })
     parser.on('file', (name, file, info) => {
       if (name !== 'file' || fileSeen) {

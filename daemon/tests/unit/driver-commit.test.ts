@@ -27,7 +27,7 @@ const NOW = Date.now()
 function makeEvent(id: number, content: string): TaskEvent {
   return {
     id,
-    taskId: 'repo1_1',
+    taskId: 1005,
     authorId: 'u1',
     authorType: 'human',
     authorTaskId: null,

@@ -27,7 +27,7 @@ const NOW = 1_700_000_000_000
 function makeEvent(overrides: Partial<TaskEvent> & { type: TaskEvent['type'] }): TaskEvent {
   return {
     id: 1,
-    taskId: 'repo1_1',
+    taskId: 1005,
     authorId: null,
     authorType: 'human',
     authorTaskId: null,
@@ -137,7 +137,7 @@ describe('consumeEvents', () => {
           content: 'self-history',
           authorId: SELF,
           authorType: 'agent',
-          authorTaskId: 'repo1_1',
+          authorTaskId: 1005,
         }),
       ),
     )

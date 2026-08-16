@@ -7,7 +7,7 @@ import {
 
 const baseConfig = {
   sessionId: 'session-1',
-  taskId: 'task-1',
+  taskId: 1017,
   agentId: 'agent-1',
   wrappersDir: '/task/session/wrappers',
   workdir: '/work',

@@ -19,7 +19,7 @@ export const SESSION_LAST_STATUS_VALUES = [
 
 export const SessionRowSchema = z.object({
   id: z.string(),
-  taskId: z.string(),
+  taskId: z.number().int().positive(),
   agentId: z.string(),
   computerId: z.string(),
   desiredState: z.enum(SESSION_DESIRED_STATE_VALUES),

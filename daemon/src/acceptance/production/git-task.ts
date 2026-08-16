@@ -179,7 +179,7 @@ function openSessionStream(serverUrl: string, sessionId: string) {
 
 export interface GitTaskEvidence {
   repoId: string
-  taskId: string
+  taskId: number
   sessionId: string
   agentId: string
   remoteSeedConfirmed: true
@@ -235,8 +235,9 @@ export async function runMinimalGitTask({
     title: `Production Git acceptance ${round}`,
     description: 'Production acceptance task initialization',
   })
-  const taskId = String(task.id ?? '')
-  if (!taskId) throw new Error('task/create returned invalid id')
+  const taskId = Number(task.id)
+  if (!Number.isSafeInteger(taskId) || taskId <= 0)
+    throw new Error('task/create returned invalid id')
   await rpc(serverUrl, 'task/update', {
     id: taskId,
     description: `Read seed.txt. Create runtime-${nonce}.txt containing exactly ${nonce}. Run beecodeai comment create --task-id ${taskId} --content ${nonce}. Then finish normally.`,
@@ -255,8 +256,8 @@ export async function runMinimalGitTask({
   }, 'Git Task Session')
   const sessionId = String(session.id)
   const daemonRoot = join(isolationRoot, 'daemon')
-  const workdir = join(daemonRoot, 'tasks', taskId, 'workdirs', agentId)
-  const storePath = join(daemonRoot, 'tasks', taskId, 'sessions', `${sessionId}.sqlite`)
+  const workdir = join(daemonRoot, 'tasks', String(taskId), 'workdirs', agentId)
+  const storePath = join(daemonRoot, 'tasks', String(taskId), 'sessions', `${sessionId}.sqlite`)
   await waitFor(
     async () => (isMessageStoreReady(storePath, sessionId) ? true : undefined),
     'Git Task message store',

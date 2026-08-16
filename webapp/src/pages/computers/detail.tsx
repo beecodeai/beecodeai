@@ -346,7 +346,7 @@ function ResourceSnapshot({
   lastKnown: boolean
   closingSessionId: string | null
   runtimeInfos?: RuntimeInfo[]
-  onOpenSession(taskId: string, sessionId: string): void
+  onOpenSession(taskId: number, sessionId: string): void
   onCloseSession(sessionId: string): void
 }) {
   const sessions = sortSessions(resource.sessions)

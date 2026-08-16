@@ -24,10 +24,10 @@ export type AppliedTaskAgentChange =
     }
 interface BaseEvent {
   id: number
-  taskId: string
+  taskId: number
   authorId: string | null
   authorType: 'human' | 'agent' | 'system'
-  authorTaskId?: string | null
+  authorTaskId?: number | null
   createdAt: number
 }
 interface ContentEvent {
@@ -46,7 +46,7 @@ export type TaskReopenedEvent = BaseEvent & { type: 'task_reopened' }
 export type CommentEvent = BaseEvent & ContentEvent & { type: 'comment' }
 export type AutoFollowUpEvent = BaseEvent & ContentEvent & { type: 'auto_follow_up' }
 export type PullRequestMergedEvent = BaseEvent & ContentEvent & { type: 'pull_request_merged' }
-export type TasksLinkedEvent = BaseEvent & { type: 'tasks_linked'; relatedTaskId: string }
+export type TasksLinkedEvent = BaseEvent & { type: 'tasks_linked'; relatedTaskId: number }
 export type WorkflowActionEvent = BaseEvent &
   ContentEvent & {
     type: 'workflow_action'
@@ -68,8 +68,7 @@ export type TaskEvent =
   | TaskTriggeredEvent
 
 export interface TaskConfig {
-  id: string
-  num: number
+  id: number
   repoId: string
   title: string
   description: string
@@ -81,8 +80,8 @@ export interface TaskConfig {
   workflowStage: WorkflowStage
   privilegedMode: boolean
   lastEventId: number | null
-  parentId: string | null
-  relatedIds: string[]
+  parentId: number | null
+  relatedIds: number[]
   createdAt: number
   updatedAt: number
   closedAt: number | null

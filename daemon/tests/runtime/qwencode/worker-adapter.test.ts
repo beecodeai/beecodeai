@@ -10,7 +10,7 @@ import { createQwenWorkerSession } from '../../../src/runtime/qwencode/worker-ad
 const config = {
   runtimeType: 'qwencode',
   sessionId: '22222222-2222-4222-8222-222222222222',
-  taskId: 'task-a',
+  taskId: 1019,
   agentId: 'agent-a',
   workdir: '/workspace/a',
   messageStorePath: '/messages/a.sqlite',

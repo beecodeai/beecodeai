@@ -39,7 +39,7 @@ const context: RpcHandler = async (ctx, raw) => {
   const p = parse(
       z.object({
         sessionId: z.string(),
-        taskId: z.string().optional(),
+        taskId: z.number().int().positive().optional(),
         agentId: z.string().optional(),
       }),
       raw,
@@ -56,7 +56,7 @@ const context: RpcHandler = async (ctx, raw) => {
   return {
     session: {
       id: String(a.session.id),
-      taskId: String(a.session.taskId),
+      taskId: Number(a.session.taskId),
       agentId: String(a.session.agentId),
       computerId: String(a.session.computerId),
     },

@@ -38,11 +38,12 @@ interface SessionState {
 }
 
 interface SessionActions {
-  fetchSessions: (taskId: string) => Promise<void>
+  fetchSessions: (taskId: number) => Promise<void>
   fetchAllSessions: (options?: { throwOnError?: boolean }) => Promise<void>
-  addSessionOptimistic: (taskId: string, session: SessionConfig) => void
+  addSessionOptimistic: (taskId: number, session: SessionConfig) => void
   addSessionFromApi: (session: SessionRowResponse) => void
   updateSessionFromApi: (session: SessionRowResponse) => void
+  removeTaskSessions: (taskId: number) => void
   setMessages: (sessionId: string, messages: unknown[]) => void
   setLastSeq: (sessionId: string, seq: number) => void
   /** 原子应用一条已归一的实时事件（event 必须带 _seq）。 */
@@ -51,7 +52,7 @@ interface SessionActions {
   buildBlocks: (sessionId: string) => void
   getBlocks: (sessionId: string) => ContentBlock[]
   getAllActiveSessions: () => SessionConfig[]
-  getActiveSessions: (taskId: string) => SessionConfig[]
+  getActiveSessions: (taskId: number) => SessionConfig[]
 }
 
 export type SessionStore = SessionState & SessionActions
@@ -144,6 +145,23 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
           ...state.sessions,
           [taskId]: existing.map((s) => (s.id === session.id ? session : s)),
         },
+      }
+    })
+  },
+
+  removeTaskSessions: (taskId) => {
+    set((state) => {
+      const sessionIds = new Set((state.sessions[taskId] ?? []).map((session) => session.id))
+      const withoutTaskSessions = <T>(record: Record<string, T>): Record<string, T> =>
+        Object.fromEntries(
+          Object.entries(record).filter(([sessionId]) => !sessionIds.has(sessionId)),
+        )
+      return {
+        sessions: { ...state.sessions, [taskId]: [] },
+        messages: withoutTaskSessions(state.messages),
+        lastSeq: withoutTaskSessions(state.lastSeq),
+        blocks: withoutTaskSessions(state.blocks),
+        smContexts: withoutTaskSessions(state.smContexts),
       }
     })
   },

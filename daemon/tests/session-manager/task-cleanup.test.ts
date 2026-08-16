@@ -34,7 +34,7 @@ function manager() {
 
 describe('Task materialization cleanup', () => {
   it('deletes the complete Task root while preserving data outside it', async () => {
-    const task = taskRoot('task-1')
+    const task = taskRoot(1017)
     const checkpoint = join(root, 'session-checkpoints.sqlite')
     await mkdir(join(task, 'workdirs', 'agent-a'), { recursive: true })
     await mkdir(join(task, 'sessions'), { recursive: true })
@@ -48,34 +48,34 @@ describe('Task materialization cleanup', () => {
     await writeFile(checkpoint, 'checkpoint')
 
     const subject = manager()
-    await expect(subject.cleanupTask('task-1')).resolves.toEqual({ status: 'cleaned' })
+    await expect(subject.cleanupTask(1017)).resolves.toEqual({ status: 'cleaned' })
     expect(await exists(task)).toBe(false)
     expect(await exists(checkpoint)).toBe(true)
-    await expect(subject.cleanupTask('task-1')).resolves.toEqual({ status: 'already-cleaned' })
+    await expect(subject.cleanupTask(1017)).resolves.toEqual({ status: 'already-cleaned' })
   })
 
   it('removes a symlink Task root without following it', async () => {
     externalRoot = await mkdtemp(join(tmpdir(), 'task-cleanup-external-'))
     await writeFile(join(externalRoot, 'keep.txt'), 'external')
     await mkdir(tasksRoot(), { recursive: true })
-    await symlink(externalRoot, taskRoot('task-1'), 'dir')
+    await symlink(externalRoot, taskRoot(1017), 'dir')
 
-    await expect(manager().cleanupTask('task-1')).resolves.toEqual({ status: 'cleaned' })
-    expect(await exists(taskRoot('task-1'))).toBe(false)
+    await expect(manager().cleanupTask(1017)).resolves.toEqual({ status: 'cleaned' })
+    expect(await exists(taskRoot(1017))).toBe(false)
     expect(await exists(join(externalRoot, 'keep.txt'))).toBe(true)
   })
 
   it('rejects cleanup while the Task has a non-terminal Session', async () => {
     const subject = manager()
-    await subject.ensure({ sessionId: 'session-1', taskId: 'task-1', agentId: 'agent-a' })
-    await expect(subject.cleanupTask('task-1')).rejects.toMatchObject({
+    await subject.ensure({ sessionId: 'session-1', taskId: 1017, agentId: 'agent-a' })
+    await expect(subject.cleanupTask(1017)).rejects.toMatchObject({
       code: 'SessionUnavailable',
     })
     await subject.closeLocal('session-1', 'close')
-    await expect(subject.cleanupTask('task-1')).resolves.toEqual({ status: 'already-cleaned' })
+    await expect(subject.cleanupTask(1017)).resolves.toEqual({ status: 'already-cleaned' })
   })
 
-  it('rejects Task IDs that could escape the managed Task root', async () => {
-    await expect(manager().cleanupTask('../outside')).rejects.toThrow(/路径分隔符/)
+  it('rejects invalid numeric Task IDs', async () => {
+    await expect(manager().cleanupTask(0)).rejects.toThrow(/正整数/)
   })
 })

@@ -40,7 +40,7 @@ function isClosedTerminal(event: unknown, sessionId: string): boolean {
     (fact as Record<string, unknown>).reason === 'closed'
   )
 }
-function hasNonceComment(db: Database.Database, taskId: string, agentId: string, nonce: string) {
+function hasNonceComment(db: Database.Database, taskId: number, agentId: string, nonce: string) {
   const rows = db
     .prepare(
       "SELECT content,authorId,authorType,authorTaskId FROM taskEvents WHERE taskId=? AND type='comment' AND authorType='agent' AND authorId=?",
@@ -73,24 +73,22 @@ export async function runAgentSelfTest(
     .get(agent.computerId) as { daemonEndpoint: string | null } | undefined
   if (!computer?.daemonEndpoint) throw new RpcError('ComputerOffline', 'Computer is offline')
   const nonce = randomUUID(),
-    taskId = `selftest-task-${randomUUID()}`,
     sessionId = randomUUID(),
     at = Date.now()
-  db.transaction(() => {
+  const taskId = db.transaction(() => {
     db.prepare(
       `INSERT OR IGNORE INTO repos(id,repoType,computerId,gitUrl,branch,localPath,description,subdirectory,allowInitScript,initSh,workdirCacheJson,credentialIds,createdAt,updatedAt) VALUES(?, 'systemTest',NULL,NULL,NULL,NULL,'System self-test',NULL,0,NULL,NULL,'[]',?,?)`,
     ).run(SYSTEM_TEST_REPO_ID, at, at)
-    db.prepare(
-      `INSERT INTO tasks(id,num,repoId,title,description,status,agentIds,executorAgentId,createdAt,updatedAt,workflowStage) VALUES(?,(SELECT COALESCE(MAX(num),0)+1 FROM tasks WHERE repoId=?),?,'Managed Agent self-test',?,'open',?,?,?,?,'developing')`,
-    ).run(
-      taskId,
-      SYSTEM_TEST_REPO_ID,
-      SYSTEM_TEST_REPO_ID,
+    const taskId = Number(
+      db
+        .prepare(
+          `INSERT INTO tasks(repoId,title,description,status,agentIds,executorAgentId,createdAt,updatedAt,workflowStage) VALUES(?,'Managed Agent self-test','','open',?,?,?,?,'developing')`,
+        )
+        .run(SYSTEM_TEST_REPO_ID, JSON.stringify([agentId]), agentId, at, at).lastInsertRowid,
+    )
+    db.prepare('UPDATE tasks SET description=? WHERE id=?').run(
       `Self-test: execute this command now as the only action, then end the turn: beecodeai comment create --task-id ${taskId} --content ${nonce}. The comment content must equal the nonce exactly; plain-text output is not a substitute.`,
-      JSON.stringify([agentId]),
-      agentId,
-      at,
-      at,
+      taskId,
     )
     db.prepare(
       "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(?,?,?,?,'active',?,?)",
@@ -101,6 +99,7 @@ export async function runAgentSelfTest(
       author: { type: 'system', id: null, taskId: null },
       at,
     })
+    return taskId
   })()
   const started = Date.now(),
     deadline = started + timeoutMs

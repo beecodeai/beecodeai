@@ -8,7 +8,7 @@ function makeEntry(): SessionEntry {
   return {
     sessionId: 'session-1',
     agentId: 'agent-1',
-    taskId: 'task-1',
+    taskId: 1017,
     runtimeType: 'codex',
     session: null as never,
     turnQueue: new TurnQueue<QueuedTaskEvent>(),

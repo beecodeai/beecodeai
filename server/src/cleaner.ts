@@ -40,14 +40,14 @@ export class Cleaner {
         .prepare(
           "SELECT id FROM tasks WHERE status='closed' AND closedAt IS NOT NULL AND closedAt<=? ORDER BY closedAt,id",
         )
-        .all(cutoff) as Array<{ id: string }>
+        .all(cutoff) as Array<{ id: number }>
       for (const task of tasks) await this.cleanTask(task.id, this.inFlight.signal)
     } finally {
       this.inFlight = undefined
       this.running = false
     }
   }
-  private async cleanTask(taskId: string, signal: AbortSignal) {
+  private async cleanTask(taskId: number, signal: AbortSignal) {
     const computers = this.db
       .prepare(
         `SELECT DISTINCT c.id,c.daemonEndpoint FROM sessions s JOIN computers c ON c.id=s.computerId WHERE s.taskId=? ORDER BY c.id`,

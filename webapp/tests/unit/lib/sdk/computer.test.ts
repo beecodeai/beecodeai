@@ -128,7 +128,7 @@ describe('Computer SDK HTTP contract', () => {
       sessions: [
         {
           sessionId: 'session-1',
-          taskId: 'task-1',
+          taskId: 101,
           agentId: 'agent-1',
           runtimeType: 'claude',
           taskTitle: 'Task',

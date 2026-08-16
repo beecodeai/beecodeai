@@ -28,7 +28,7 @@ interface SystemEventCardProps {
   /** 从 stage ID 获取显示名称（由父组件注入，避免组件内 getState） */
   getStageName?: (id: string) => string
   /** 当前查看的任务 ID，传递给 CommentCard 用于跨任务标签 */
-  currentTaskId?: string
+  currentTaskId?: number
   onMentionClick?: (mention: MentionInfo) => void
   onPullRequestClick?: (link: PullRequestLink) => void
   pullRequestStates?: PullRequestProjectionState
@@ -120,7 +120,7 @@ export const SystemEventCard = memo(function SystemEventCard({
         type: 'comment',
         authorId: event.authorId,
         authorType: event.authorType,
-        authorTaskId: (event as { authorTaskId?: string | null }).authorTaskId,
+        authorTaskId: (event as { authorTaskId?: number | null }).authorTaskId,
         createdAt: event.createdAt,
         content,
         pullRequestLinks: 'pullRequestLinks' in event ? event.pullRequestLinks : undefined,

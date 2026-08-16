@@ -13,7 +13,7 @@ import { createCodeBuddyWorkerSession } from '../../../src/runtime/codebuddy/wor
 const config: WorkerStartConfig = {
   runtimeType: 'codebuddy',
   sessionId: 'codebuddy-daemon-id',
-  taskId: 'task-a',
+  taskId: 1019,
   agentId: 'agent-a',
   workdir: '/workspace/a',
   messageStorePath: '/messages/a.sqlite',
@@ -131,7 +131,7 @@ describe('createCodeBuddyWorkerSession', () => {
     const sessionB = await createCodeBuddyWorkerSession({
       ...config,
       sessionId: 'codebuddy-daemon-id-b',
-      taskId: 'task-b',
+      taskId: 1020,
       agentId: 'agent-b',
       runtimeEnv: {
         PATH: '/managed/bin-b',

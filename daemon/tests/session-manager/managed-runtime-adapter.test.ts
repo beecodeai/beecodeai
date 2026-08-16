@@ -40,7 +40,7 @@ describe('openManagedRuntime', () => {
       unregisterScope: vi.fn(),
       setRuntimeSessionId: setHint,
       startEventDriver: vi.fn(),
-      request: { sessionId: 's1', taskId: 't1', agentId: 'a1' },
+      request: { sessionId: 's1', taskId: 1013, agentId: 'a1' },
       materialization: {
         context: {
           agent: { runtimeType: 'claude', providerId: 'p1' },
@@ -88,7 +88,7 @@ describe('openManagedRuntime', () => {
         unregisterScope: vi.fn(),
         setRuntimeSessionId: setHint,
         startEventDriver: vi.fn(),
-        request: { sessionId: 's1', taskId: 't1', agentId: 'a1' },
+        request: { sessionId: 's1', taskId: 1013, agentId: 'a1' },
         materialization: {
           context: {
             agent: {
@@ -107,7 +107,7 @@ describe('openManagedRuntime', () => {
               subdirectory: null,
               localPath: null,
             },
-            task: { id: 't1' },
+            task: { id: 1013 },
             memories: [],
           },
           provider: { providerId: 'p1', env: {} },
@@ -143,7 +143,7 @@ describe('openManagedRuntime', () => {
         unregisterScope: vi.fn(),
         setRuntimeSessionId: vi.fn(),
         startEventDriver: vi.fn(),
-        request: { sessionId: 's1', taskId: 't1', agentId: 'a1' },
+        request: { sessionId: 's1', taskId: 1013, agentId: 'a1' },
         materialization: {
           context: {
             agent: {
@@ -162,7 +162,7 @@ describe('openManagedRuntime', () => {
               subdirectory: null,
               localPath: null,
             },
-            task: { id: 't1' },
+            task: { id: 1013 },
             memories: [],
           },
           provider: { providerId: 'p1', env: {} },
@@ -202,7 +202,7 @@ describe('openManagedRuntime', () => {
           throw checkpointError
         }),
         startEventDriver: vi.fn(),
-        request: { sessionId: 's1', taskId: 't1', agentId: 'a1' },
+        request: { sessionId: 's1', taskId: 1013, agentId: 'a1' },
         materialization: {
           context: {
             agent: {
@@ -221,7 +221,7 @@ describe('openManagedRuntime', () => {
               subdirectory: null,
               localPath: null,
             },
-            task: { id: 't1' },
+            task: { id: 1013 },
             memories: [],
           },
           provider: { providerId: 'p1', env: {} },
@@ -250,7 +250,7 @@ describe('openManagedRuntime', () => {
         unregisterScope,
         setRuntimeSessionId: vi.fn(),
         startEventDriver: vi.fn(),
-        request: { sessionId: 's1', taskId: 't1', agentId: 'a1' },
+        request: { sessionId: 's1', taskId: 1013, agentId: 'a1' },
         materialization: {
           context: {
             agent: {
@@ -269,7 +269,7 @@ describe('openManagedRuntime', () => {
               subdirectory: null,
               localPath: null,
             },
-            task: { id: 't1' },
+            task: { id: 1013 },
             memories: [],
           },
           provider: { providerId: 'p1', env: {} },
@@ -336,7 +336,7 @@ it('converges a managed Worker close failure to failed after the Worker is alrea
               subdirectory: null,
               localPath: null,
             },
-            task: { id: 't1' },
+            task: { id: 1013 },
             memories: [],
           },
           provider: { providerId: 'p1', env: {} },
@@ -351,7 +351,7 @@ it('converges a managed Worker close failure to failed after the Worker is alrea
     onStatusChanged: (sessionId, status) => changes.push([sessionId, status]),
   })
 
-  await manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+  await manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
   await manager.waitForBackground('s1')
   await expect(manager.failRuntime('s1')).resolves.toBeUndefined()
 
@@ -365,7 +365,7 @@ it('converges a managed Worker close failure to failed after the Worker is alrea
   })
   expect(changes.at(-1)).toEqual(['s1', 'failed'])
   await expect(
-    manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' }),
+    manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' }),
   ).rejects.toMatchObject({ code: 'SessionUnavailable' })
   manager.acknowledgeStatus('s1', 'failed')
   expect(manager.status(['s1']).sessions[0].lastStatus).toBe('not_running')
@@ -395,7 +395,7 @@ it('exposes managed Worker shutdown failure to explicit stop callers', async () 
     unregisterScope: vi.fn(),
     setRuntimeSessionId: vi.fn(),
     startEventDriver: vi.fn(),
-    request: { sessionId: 's1', taskId: 't1', agentId: 'a1' },
+    request: { sessionId: 's1', taskId: 1013, agentId: 'a1' },
     materialization: {
       context: {
         agent: {
@@ -414,7 +414,7 @@ it('exposes managed Worker shutdown failure to explicit stop callers', async () 
           subdirectory: null,
           localPath: null,
         },
-        task: { id: 't1' },
+        task: { id: 1013 },
         memories: [],
       },
       provider: { providerId: 'p1', env: {} },
@@ -462,7 +462,7 @@ it('composes supervisor shutdown failure through Registry and Manager terminal s
       startConfig: {
         runtimeType: 'claude',
         sessionId,
-        taskId: 't1',
+        taskId: 1013,
         agentId: 'a1',
         workdir: '/workdir',
         messageStorePath: `/sessions/${sessionId}.sqlite`,
@@ -540,7 +540,7 @@ it('composes supervisor shutdown failure through Registry and Manager terminal s
               subdirectory: null,
               localPath: null,
             },
-            task: { id: 't1' },
+            task: { id: 1013 },
             memories: [],
           },
           provider: { providerId: 'p1', env: {} },
@@ -555,7 +555,7 @@ it('composes supervisor shutdown failure through Registry and Manager terminal s
     now: () => 456,
   })
 
-  await manager.ensure({ sessionId: 'failed', taskId: 't1', agentId: 'a1' })
+  await manager.ensure({ sessionId: 'failed', taskId: 1013, agentId: 'a1' })
   await manager.waitForBackground('failed')
   await expect(manager.failRuntime('failed')).resolves.toBeUndefined()
   expect(failed.child.kill).toHaveBeenCalled()
@@ -571,7 +571,7 @@ it('composes supervisor shutdown failure through Registry and Manager terminal s
   manager.acknowledgeStatus('failed', 'failed')
   expect(manager.status(['failed']).sessions[0].lastStatus).toBe('not_running')
 
-  await manager.ensure({ sessionId: 'stopped', taskId: 't1', agentId: 'a1' })
+  await manager.ensure({ sessionId: 'stopped', taskId: 1013, agentId: 'a1' })
   await manager.waitForBackground('stopped')
   await expect(manager.stop({ sessionId: 'stopped', reason: 'manual' })).rejects.toBe(
     stopped.closeError,

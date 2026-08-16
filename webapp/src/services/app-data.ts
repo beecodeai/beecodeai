@@ -23,7 +23,9 @@ async function loadOpenTaskEvents(): Promise<void> {
   for (let index = 0; index < openTaskIds.length; index += TASK_EVENT_BATCH_SIZE) {
     const batch = openTaskIds.slice(index, index + TASK_EVENT_BATCH_SIZE)
     await settleAll(
-      batch.map((taskId) => useTaskStore.getState().loadTask(taskId, { throwOnError: true })),
+      batch.map((taskId) =>
+        useTaskStore.getState().loadTask(Number(taskId), { throwOnError: true }),
+      ),
     )
   }
 }

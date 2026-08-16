@@ -2,8 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { TaskRowSchema } from '../../src/schemas/wire-outbound/tasks'
 
 const task = {
-  id: 'repo_1',
-  num: 1,
+  id: 1001,
   repoId: 'repo',
   title: 'roles',
   description: '',

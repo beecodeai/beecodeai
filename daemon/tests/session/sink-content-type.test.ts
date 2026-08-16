@@ -27,7 +27,7 @@ function makeEntry(writer: SessionMessageWriter, reader: SessionMessageReader): 
   return {
     sessionId: 'test-sink-ct',
     agentId: 'a1',
-    taskId: 't1',
+    taskId: 1013,
     runtimeType: 'test',
     session: null as never,
     turnQueue: null as never,

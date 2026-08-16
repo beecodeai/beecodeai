@@ -10,7 +10,7 @@ describe('comment create CLI output', () => {
 
     formatCommentCreateResult({
       id: 12,
-      taskId: 'task-1',
+      taskId: 1017,
       authorId: 'agent-1',
       createdAt: 0,
       content,
@@ -32,7 +32,7 @@ describe('comment create CLI output', () => {
 
     formatCommentCreateResult({
       id: 12,
-      taskId: 'task-1',
+      taskId: 1017,
       authorId: 'agent-1',
       createdAt: 0,
       content: 'hello',

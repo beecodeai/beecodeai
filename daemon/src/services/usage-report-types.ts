@@ -1,13 +1,13 @@
 export interface LocalUsageSession {
   id: string
   runtimeSessionId?: string | null
-  taskId: string
+  taskId: number
   agentId: string
   runtimeType: string
 }
 
 export interface UsageTask {
-  id: string
+  id: number
   title: string
 }
 
@@ -53,7 +53,7 @@ export type UsageSourceReport =
   | { source: UsageSource; status: 'error'; error: string }
 
 export interface UsageTaskRow extends TokenUsage {
-  taskId: string
+  taskId: number
   taskTitle: string
   agentId: string
   agentDisplayName: string

@@ -4,7 +4,7 @@
  * 设计要点：
  *   - Grid 布局：3 行 × 2 列
  *     row 1: 状态点 + 标题（flex-1，截断省略） + 触发规则胶囊
- *     row 2: repo#num · Agent 徽章（执行中）
+ *     row 2: #TaskID · Agent 徽章（执行中）
  *     row 3: Comment 预览
  *     row 2-3 右列: 执行按钮（垂直居中，仅待执行）
  *   - 触发规则胶囊：浅色填充 + 主色文字 + 类型图标（按 daily/weekly/monthly/manual 配色）
@@ -31,7 +31,7 @@ interface RecurringTaskCardProps {
   task: TaskConfig
   isUnread: boolean
   commentPreview: string | null
-  onTrigger: (taskId: string) => void
+  onTrigger: (taskId: number) => void
   onClickTask: (task: TaskConfig) => void
   /** 触发中（API 调用中） */
   triggering?: boolean
@@ -179,7 +179,7 @@ export function RecurringTaskCard({
         </span>
       </div>
 
-      {/* 行 2：repo#num + Agent 徽章（只占左列） */}
+      {/* 行 2：#TaskID + Agent 徽章（只占左列） */}
       <div
         role="button"
         tabIndex={0}
@@ -193,7 +193,7 @@ export function RecurringTaskCard({
         className="col-start-1 row-start-2 flex items-center gap-1.5 pl-4 pr-2 pt-1 text-left active:bg-slate-50 transition-colors duration-100 min-w-0 cursor-pointer"
       >
         <span className="text-[12px] text-slate-400 shrink-0 font-medium tabular-nums">
-          {task.repoId}#{task.num}
+          #{task.id}
         </span>
         {agentStates.length > 0 && (
           <>

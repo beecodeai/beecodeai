@@ -12,7 +12,7 @@ import { recordTaskEvent } from './task-events.js'
 
 const PR_MERGE_DAEMON_TIMEOUT_MS = 25_000
 
-function target(ctx: Parameters<RpcHandler>[0], taskId: string) {
+function target(ctx: Parameters<RpcHandler>[0], taskId: number) {
   const db = sql(ctx),
     task = getRow(db, 'tasks', taskId)
   if (!task) objectNotFound('task', taskId)
@@ -114,7 +114,7 @@ function isMain(label: string) {
   return ['main', 'master', 'develop', 'development', 'dev'].includes(s) || s.startsWith('release/')
 }
 const view: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ taskId: z.string().min(1), url: z.url() }).strict(), raw),
+  const p = parse(z.object({ taskId: z.number().int().positive(), url: z.url() }).strict(), raw),
     ref = resolveUrl(p.url),
     t = target(ctx, p.taskId)
   const result = await daemonCall(
@@ -127,7 +127,7 @@ const view: RpcHandler = async (ctx, raw) => {
   return upsert(ctx, ref, result)
 }
 const merge: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ taskId: z.string().min(1), url: z.url() }).strict(), raw),
+  const p = parse(z.object({ taskId: z.number().int().positive(), url: z.url() }).strict(), raw),
     ref = resolveUrl(p.url)
   const author = resolveRequestAuthor(ctx),
     firstTarget = target(ctx, p.taskId)

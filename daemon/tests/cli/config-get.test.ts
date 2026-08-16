@@ -44,7 +44,7 @@ describe('config get', () => {
         daemonUrl: 'http://127.0.0.1:9689',
         sessionId: 'session-config-get',
         agentId: 'claude-dev',
-        taskId: 'task-a',
+        taskId: 1019,
       }),
     )
     const { getConfigData } = await import('../../src/cli/commands/config.js')

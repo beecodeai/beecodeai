@@ -32,7 +32,7 @@ export const UsageReportSchema = z.object({
   sources: z.array(UsageSourceReportSchema),
   taskUsage: z.array(
     TokenUsageSchema.extend({
-      taskId: z.string(),
+      taskId: z.number().int().positive(),
       taskTitle: z.string(),
       agentId: z.string(),
       agentDisplayName: z.string(),

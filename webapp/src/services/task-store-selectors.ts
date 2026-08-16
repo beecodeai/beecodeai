@@ -19,7 +19,7 @@ type GetFn = () => TaskState
  */
 export function createSelectorActions(set: SetFn, get: GetFn) {
   return {
-    markAsRead: (taskId: string) => {
+    markAsRead: (taskId: number) => {
       const task = get().tasks[taskId]
       if (!task) return
       const lastEventId = task.lastEventId ?? 0
@@ -28,7 +28,7 @@ export function createSelectorActions(set: SetFn, get: GetFn) {
       set({ lastReadEventId: lastRead })
     },
 
-    isUnread: (taskId: string) => {
+    isUnread: (taskId: number) => {
       const task = get().tasks[taskId]
       if (!task?.lastEventId) return false
       const lastRead = get().lastReadEventId[taskId] ?? 0
@@ -81,7 +81,7 @@ export function createSelectorActions(set: SetFn, get: GetFn) {
       return { recurring, inProgress, backlog, closed }
     },
 
-    getTask: (id: string) => get().tasks[id],
+    getTask: (id: number) => get().tasks[id],
 
     clearError: () => set({ error: null, errorDetail: null }),
   }

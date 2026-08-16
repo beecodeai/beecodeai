@@ -9,7 +9,7 @@ const DEFAULT_CONTEXT: SessionContext = {
   daemonUrl: 'http://127.0.0.1:9689',
   sessionId: 'test-session',
   agentId: 'example',
-  taskId: 'test-task',
+  taskId: 1028,
 }
 
 export function setTestSessionContext(overrides: Partial<SessionContext> = {}): void {

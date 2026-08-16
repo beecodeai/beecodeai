@@ -49,7 +49,7 @@ export class CommittedChangePublisher {
       .prepare('SELECT * FROM taskEvents WHERE id>? ORDER BY id')
       .all(Math.max(before.maxEventId, this.publishedThrough)) as Record<string, unknown>[]
     for (const event of events) {
-      this.taskEvents.publish({ ...event, id: Number(event.id), taskId: String(event.taskId) })
+      this.taskEvents.publish({ ...event, id: Number(event.id), taskId: Number(event.taskId) })
       this.publishedThrough = Number(event.id)
     }
   }

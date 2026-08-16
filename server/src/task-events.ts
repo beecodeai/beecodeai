@@ -1,13 +1,13 @@
 import type Database from 'better-sqlite3'
-import { stamp, stringArray } from './business-shared.js'
+import { numberArray, stamp, stringArray } from './business-shared.js'
 import { extractMentions } from './markdown-mentions.js'
 import type { AppliedTaskAgentChange, TaskAgentSnapshot } from './task-agent-changes.js'
 
 export type Author =
   | { type: 'human' | 'system'; id: null; taskId: null }
-  | { type: 'agent'; id: string; taskId: string }
+  | { type: 'agent'; id: string; taskId: number }
 
-type Base = { taskId: string; at?: number }
+type Base = { taskId: number; at?: number }
 export type TaskEventInput =
   | (Base & { type: 'task_created'; author: Author })
   | (Base & {
@@ -19,7 +19,7 @@ export type TaskEventInput =
   | (Base & { type: 'task_closed' | 'task_reopened' | 'task_triggered'; author: Author })
   | (Base & { type: 'comment'; author: Author; content: string })
   | (Base & { type: 'auto_follow_up' | 'pull_request_merged'; content: string })
-  | (Base & { type: 'tasks_linked'; author: Author; relatedTaskId: string })
+  | (Base & { type: 'tasks_linked'; author: Author; relatedTaskId: number })
   | (Base & {
       type: 'workflow_action'
       author: Author
@@ -37,11 +37,11 @@ export function taskEventAuthor(row: Record<string, unknown>): Author {
     if (
       typeof row.authorId !== 'string' ||
       row.authorId.length === 0 ||
-      typeof row.authorTaskId !== 'string' ||
-      row.authorTaskId.length === 0
+      !Number.isInteger(row.authorTaskId) ||
+      Number(row.authorTaskId) <= 0
     )
       throw new Error('Invalid agent event author')
-    return { type: 'agent', id: row.authorId, taskId: row.authorTaskId }
+    return { type: 'agent', id: row.authorId, taskId: Number(row.authorTaskId) }
   }
   if (authorType === 'human' || authorType === 'system') {
     if (row.authorId !== null || row.authorTaskId !== null)
@@ -106,7 +106,7 @@ export function recordTaskEvent(db: Database.Database, input: TaskEventInput): n
       | { relatedIds: string }
       | undefined
     if (!row) throw new Error(`Task not found: ${input.taskId}`)
-    const relatedIds = stringArray(row.relatedIds)
+    const relatedIds = numberArray(row.relatedIds)
     if (!relatedIds.includes(input.relatedTaskId)) relatedIds.push(input.relatedTaskId)
     updates.push('relatedIds=?')
     values.push(JSON.stringify(relatedIds))
@@ -174,7 +174,7 @@ export function taskEventRow(row: Record<string, unknown>): Record<string, unkno
   const author = taskEventAuthor(row)
   return {
     id: Number(row.id),
-    taskId: String(row.taskId),
+    taskId: Number(row.taskId),
     type,
     authorId: author.id,
     authorType: author.type,

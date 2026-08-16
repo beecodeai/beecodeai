@@ -26,7 +26,7 @@ describe('daemon pull request execution handlers', () => {
         { sessionId: '', url: 'https://github.com/acme/repo/pull/7' },
         { sessionId: 'task/session', url: 'https://github.com/acme/repo/pull/7' },
         { sessionId: 'session-1', url: 'not-a-url' },
-        { sessionId: 'session-1', url: 'https://github.com/acme/repo/pull/7', taskId: 'task-1' },
+        { sessionId: 'session-1', url: 'https://github.com/acme/repo/pull/7', taskId: 1017 },
       ]) {
         await expect(handler(ctx, invalid)).rejects.toMatchObject({ code: 'InvalidParams' })
       }

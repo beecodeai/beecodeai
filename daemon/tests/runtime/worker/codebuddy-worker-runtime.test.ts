@@ -107,7 +107,7 @@ describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
           close: vi.fn(),
         },
         sessionId: 'daemon-session',
-        taskId: 'task-a',
+        taskId: 1019,
         agentId: 'agent-a',
         workdir: '/workspace/a',
         context: undefined,

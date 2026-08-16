@@ -9,8 +9,7 @@ import { z } from 'zod'
 import { WORKFLOW_STAGES } from '../../services/task-workflow'
 
 export const TaskRowSchema = z.object({
-  id: z.string(),
-  num: z.number(),
+  id: z.number().int().positive(),
   repoId: z.string(),
   title: z.string(),
   description: z.string(),

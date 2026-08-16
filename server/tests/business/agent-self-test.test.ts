@@ -38,7 +38,7 @@ async function completeSelfTestRelay(
     .prepare(
       'SELECT taskId,description FROM sessions JOIN tasks ON tasks.id=sessions.taskId WHERE sessions.id=?',
     )
-    .get(sessionId) as { taskId: string; description: string }
+    .get(sessionId) as { taskId: number; description: string }
   db.prepare(
     "INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,content) VALUES(?,'comment',?,'agent',?,2,?)",
   ).run(task.taskId, agentId, task.taskId, selfTestNonce(task.description))
@@ -79,7 +79,7 @@ it('orchestrates nonce, completed turn, single stop, terminal, ACK, cleanup and 
   )
   let advertisedEventId: number | null = null
   const daemonClient = {
-    ensure: vi.fn(async (_endpoint: string, { taskId }: { taskId: string }) => {
+    ensure: vi.fn(async (_endpoint: string, { taskId }: { taskId: number }) => {
       advertisedEventId = (
         db.prepare('SELECT lastEventId FROM tasks WHERE id=?').get(taskId) as {
           lastEventId: number | null
@@ -121,7 +121,7 @@ it('orchestrates nonce, completed turn, single stop, terminal, ACK, cleanup and 
         .prepare(
           'SELECT taskId,description FROM sessions JOIN tasks ON tasks.id=sessions.taskId WHERE sessions.id=?',
         )
-        .get(sessionId) as { taskId: string; description: string }
+        .get(sessionId) as { taskId: number; description: string }
       db.prepare(
         "INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,content) VALUES(?,'comment','a','agent',?,2,?)",
       ).run(task.taskId, task.taskId, selfTestNonce(task.description))
@@ -247,7 +247,7 @@ it('runs two self-tests for the same Agent concurrently with isolated sessions',
   expect(stop.mock.calls.map((call) => call[1].sessionId).sort()).toEqual(
     fulfilled.map((result) => result.sessionId).sort(),
   )
-  expect(cleanup.mock.calls.map((call) => (call[2] as { taskId: string }).taskId).sort()).toEqual(
+  expect(cleanup.mock.calls.map((call) => (call[2] as { taskId: number }).taskId).sort()).toEqual(
     fulfilled.map((result) => result.taskId).sort(),
   )
   expect(
@@ -305,7 +305,7 @@ it('preserves unknown hidden records without blocking a later independent self-t
         .prepare(
           'SELECT taskId,description FROM sessions JOIN tasks ON tasks.id=sessions.taskId WHERE sessions.id=?',
         )
-        .get(sessionId) as { taskId: string; description: string }
+        .get(sessionId) as { taskId: number; description: string }
       db.prepare(
         "INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,content) VALUES(?,'comment','a','agent',?,2,?)",
       ).run(task.taskId, task.taskId, selfTestNonce(task.description))
@@ -351,7 +351,7 @@ it('preserves unknown hidden records without blocking a later independent self-t
     .prepare(
       'SELECT tasks.id AS taskId,sessions.id AS sessionId FROM tasks JOIN sessions ON sessions.taskId=tasks.id WHERE tasks.repoId=?',
     )
-    .get(SYSTEM_TEST_REPO_ID) as { taskId: string; sessionId: string }
+    .get(SYSTEM_TEST_REPO_ID) as { taskId: number; sessionId: string }
   const successfulCleanup = vi.fn(async () => ({ status: 'cleaned' }))
   const successfulCtx = {
     requestId: 'r-success',

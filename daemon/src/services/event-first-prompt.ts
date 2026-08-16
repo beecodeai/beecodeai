@@ -14,7 +14,7 @@ import { getEffectiveWorkflowStage } from './task-workflow'
 
 export interface FirstPromptContext {
   task: {
-    id: string
+    id: number
     title: string
     description?: string
     workflowStage?: string | null

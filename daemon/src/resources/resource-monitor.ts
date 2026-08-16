@@ -128,7 +128,7 @@ export interface ResourceSnapshot {
 
 export interface AuditInfo {
   sessionId: string
-  taskId: string
+  taskId: number
   agentId: string
   runtimeType: string
   dimension: CircuitBreakerDimension

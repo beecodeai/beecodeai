@@ -109,7 +109,7 @@ export async function prepareExecutionWorkdir(
   return referencePath
 }
 
-function resumableRuntimeId(options: SessionCompositionOptions, sessionId: string, taskId: string) {
+function resumableRuntimeId(options: SessionCompositionOptions, sessionId: string, taskId: number) {
   const checkpoint = getSessionCheckpoint(options.db, sessionId)
   if (!checkpoint?.runtimeSessionId) return null
   const messageStorePath = join(taskSessionsDir(taskId), `${sessionId}.sqlite`)

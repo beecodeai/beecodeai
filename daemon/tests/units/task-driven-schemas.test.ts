@@ -95,8 +95,7 @@ describe('RepoRowSchema', () => {
 describe('TaskRowSchema', () => {
   it('parses valid open task', () => {
     const result = TaskRowSchema.safeParse({
-      id: 'repo1_1',
-      num: 1,
+      id: 1001,
       repoId: 'repo1',
       title: 'Bug report',
       description: '',
@@ -120,8 +119,7 @@ describe('TaskRowSchema', () => {
 
   it('parses closed task with closedAt', () => {
     const result = TaskRowSchema.safeParse({
-      id: 'repo1_2',
-      num: 2,
+      id: 1002,
       repoId: 'repo1',
       title: 'Fixed bug',
       description: '',
@@ -145,8 +143,7 @@ describe('TaskRowSchema', () => {
 
   it('rejects invalid status', () => {
     const result = TaskRowSchema.safeParse({
-      id: 'repo1_1',
-      num: 1,
+      id: 1001,
       repoId: 'repo1',
       title: 'Bug',
       status: 'invalid',
@@ -170,7 +167,7 @@ describe('CommentRowSchema', () => {
     const result = CommentRowSchema.safeParse({
       id: 100001,
       repoId: 'repo1',
-      taskId: 'repo1_1',
+      taskId: 1005,
       authorId: null,
       authorType: 'human',
       content: 'Hello world',
@@ -184,7 +181,7 @@ describe('CommentRowSchema', () => {
     const result = CommentRowSchema.safeParse({
       id: 100002,
       repoId: 'repo1',
-      taskId: 'repo1_1',
+      taskId: 1005,
       authorId: 'agent1',
       authorType: 'agent',
       content: 'Working on it',
@@ -198,7 +195,7 @@ describe('CommentRowSchema', () => {
     const result = CommentRowSchema.safeParse({
       id: 100003,
       repoId: 'repo1',
-      taskId: 'repo1_1',
+      taskId: 1005,
       authorId: null,
       authorType: 'system',
       content: 'PR merge audit',
@@ -212,7 +209,7 @@ describe('CommentRowSchema', () => {
     const result = CommentRowSchema.safeParse({
       id: 100003,
       repoId: 'repo1',
-      taskId: 'repo1_1',
+      taskId: 1005,
       authorId: 'agent1',
       authorType: 'agent',
       content: '[PR](https://github.com/acme/app/pull/12)',
@@ -245,7 +242,7 @@ describe('CommentRowSchema', () => {
     const result = CommentRowSchema.safeParse({
       id: 100004,
       repoId: 'repo1',
-      taskId: 'repo1_1',
+      taskId: 1005,
       authorId: 'agent1',
       authorType: 'agent',
       content: '[PR](https://github.com/acme/app/pull/12)',
@@ -275,7 +272,7 @@ describe('CommentRowSchema', () => {
     const base = {
       id: 100005,
       repoId: 'repo1',
-      taskId: 'repo1_1',
+      taskId: 1005,
       authorId: 'agent1',
       authorType: 'agent',
       content: '[PR](https://github.com/acme/app/pull/12)',
@@ -308,7 +305,7 @@ describe('CommentRowSchema', () => {
     const result = CommentRowSchema.safeParse({
       id: 100001,
       repoId: 'repo1',
-      taskId: 'repo1_1',
+      taskId: 1005,
       authorId: null,
       authorType: 'bot',
       content: 'Hello',
@@ -321,7 +318,7 @@ describe('CommentRowSchema', () => {
     const result = CommentRowSchema.safeParse({
       id: 100001,
       repoId: 'repo1',
-      taskId: 'repo1_1',
+      taskId: 1005,
       authorId: null,
       authorType: 'human',
       createdAt: 1700000000000,

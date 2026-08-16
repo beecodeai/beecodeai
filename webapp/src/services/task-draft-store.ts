@@ -31,11 +31,11 @@ interface TaskDraftState {
   /** 多 Task 草稿缓存 */
   drafts: Record<string, TaskDraftData>
   /** 设置指定 Task 的草稿 */
-  setDraft: (taskId: string, text: string, attachments: TaskDraftAttachment[]) => void
+  setDraft: (taskId: number, text: string, attachments: TaskDraftAttachment[]) => void
   /** 清空指定 Task 的草稿 */
-  clearDraft: (taskId: string) => void
+  clearDraft: (taskId: number) => void
   /** 获取指定 Task 的草稿 */
-  getDraft: (taskId: string) => TaskDraftData
+  getDraft: (taskId: number) => TaskDraftData
 }
 
 export const useTaskDraftStore = create<TaskDraftState>()((set, get) => ({

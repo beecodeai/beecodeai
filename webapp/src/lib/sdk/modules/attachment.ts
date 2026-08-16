@@ -30,13 +30,13 @@ export class AttachmentModule {
   }
 
   async upload(params: {
-    taskId?: string
+    taskId?: number
     file: File
     onProgress?: (loaded: number, total: number) => void
     signal?: AbortSignal
   }): Promise<Attachment> {
     const form = new FormData()
-    if (params.taskId) form.append('taskId', params.taskId)
+    if (params.taskId) form.append('taskId', String(params.taskId))
     form.append('file', params.file)
     const result = params.onProgress
       ? await this.#http.postFormWithProgress<Attachment>(

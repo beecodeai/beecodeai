@@ -135,7 +135,7 @@ describe('upload CLI errors', () => {
     setTestSessionContext({
       serverUrl: `http://127.0.0.1:${address.port}/control`,
       sessionId: 'session-upload',
-      taskId: 'task-upload',
+      taskId: 1027,
     })
     const dir = mkdtempSync(join(tmpdir(), 'beecodeai-upload-context-'))
     dirs.push(dir)
@@ -152,7 +152,7 @@ describe('upload CLI errors', () => {
     expect(contentType).toMatch(/^multipart\/form-data; boundary=/)
     const body = requestBody.toString('utf8')
     expect(body).not.toContain('name="sessionId"')
-    expect(body).toContain('name="taskId"\r\n\r\ntask-upload')
+    expect(body).toContain('name="taskId"\r\n\r\n1027')
     expect(body).toContain('name="file"; filename="note.txt"')
     expect(body).toContain('\r\n\r\nhello\r\n')
     expect(stdout).toHaveBeenCalledWith('上传成功: attachment://20260813/note.txt')
@@ -163,13 +163,13 @@ describe('upload CLI errors', () => {
       'get',
       ['--id', 'attachment-a'],
       '/api/attachment/get',
-      { sessionId: 'session-a', taskId: 'task-a', id: 'attachment-a' },
+      { sessionId: 'session-a', taskId: 1019, id: 'attachment-a' },
     ],
     [
       'delete',
       ['--id', 'attachment-a'],
       '/api/attachment/delete',
-      { sessionId: 'session-a', taskId: 'task-a', id: 'attachment-a' },
+      { sessionId: 'session-a', taskId: 1019, id: 'attachment-a' },
     ],
   ] as const)(
     'sends attachment %s with exact Session context',
@@ -194,7 +194,7 @@ describe('upload CLI errors', () => {
       setTestSessionContext({
         serverUrl: `http://127.0.0.1:${address.port}`,
         sessionId: 'session-a',
-        taskId: 'task-a',
+        taskId: 1019,
       })
       vi.spyOn(console, 'log').mockImplementation(() => undefined)
       setGlobalOpts({ json: true })
@@ -231,7 +231,7 @@ describe('upload CLI errors', () => {
     setTestSessionContext({
       serverUrl: `http://127.0.0.1:${address.port}`,
       sessionId: 'session-download',
-      taskId: 'task-download',
+      taskId: 1023,
     })
     const dir = mkdtempSync(join(tmpdir(), 'beecodeai-download-'))
     dirs.push(dir)

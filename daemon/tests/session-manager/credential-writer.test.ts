@@ -15,7 +15,7 @@ afterEach(async () =>
   Promise.all(roots.splice(0).map((path) => rm(path, { recursive: true, force: true }))),
 )
 
-const request = { sessionId: 's1', taskId: 't1', agentId: 'a1' }
+const request = { sessionId: 's1', taskId: 1013, agentId: 'a1' }
 const credential = {
   credentialId: 'c1',
   envText: 'TOKEN=canary',

@@ -25,7 +25,7 @@ function config(overrides: Partial<WorkerStartConfig> = {}): WorkerStartConfig {
   return {
     runtimeType: 'claude',
     sessionId: 'daemon-session',
-    taskId: 'task-a',
+    taskId: 1019,
     agentId: 'agent-a',
     workdir: '/workspace/a',
     messageStorePath: '/messages/a.sqlite',

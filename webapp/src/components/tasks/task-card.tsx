@@ -87,9 +87,7 @@ export function TaskCard({ task, isUnread, commentPreview, onClick }: TaskCardPr
         </div>
 
         <div className="flex items-center gap-1.5 text-[12px] text-slate-400 pl-4 truncate">
-          <span className="shrink-0">
-            {task.repoId}#{task.num}
-          </span>
+          <span className="shrink-0">#{task.id}</span>
           {agentStates.length > 0 && (
             <>
               <span className="text-slate-300">·</span>

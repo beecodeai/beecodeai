@@ -40,14 +40,14 @@ describe('typed daemon client', () => {
       endpoint,
       {
         sessionId: 's1',
-        taskId: 't1',
+        taskId: 1,
         agentId: 'a1',
       },
       'rid',
     )
     expect(seen).toEqual({
       url: '/api/daemon/session/ensure',
-      body: { sessionId: 's1', taskId: 't1', agentId: 'a1' },
+      body: { sessionId: 's1', taskId: 1, agentId: 'a1' },
     })
     expect(result.status).toBe('accepted')
   })
@@ -93,19 +93,17 @@ describe('session target planner', () => {
       INSERT INTO computers VALUES('c1','C',NULL,NULL,1,1);
       INSERT INTO repos(id,repoType,gitUrl,createdAt,updatedAt) VALUES('r1','git','x',1,1);
       INSERT INTO agents(id,computerId,runtimeType,createdAt,updatedAt) VALUES('a1','c1','claude',1,1);
-      INSERT INTO tasks(id,num,repoId,title,description,status,agentIds,createdAt,updatedAt) VALUES('t1',1,'r1','T','','open','["a1"]',1,1);
+      INSERT INTO tasks(id,repoId,title,description,status,agentIds,createdAt,updatedAt) VALUES(1,'r1','T','','open','["a1"]',1,1);
     `)
-    const first = planSessionTarget(db, 't1', 10)
+    const first = planSessionTarget(db, 1, 10)
     expect(first.ensure).toHaveLength(1)
-    db.prepare("UPDATE tasks SET status='closed',closedAt=20 WHERE id='t1'").run()
-    planSessionTarget(db, 't1', 20, { endReason: 'task_lifecycle' })
-    db.prepare("UPDATE tasks SET status='open',closedAt=NULL WHERE id='t1'").run()
-    const second = planSessionTarget(db, 't1', 30)
+    db.prepare("UPDATE tasks SET status='closed',closedAt=20 WHERE id=1").run()
+    planSessionTarget(db, 1, 20, { endReason: 'task_lifecycle' })
+    db.prepare("UPDATE tasks SET status='open',closedAt=NULL WHERE id=1").run()
+    const second = planSessionTarget(db, 1, 30)
     expect(second.ensure[0]?.sessionId).not.toBe(first.ensure[0]?.sessionId)
     expect(
-      db
-        .prepare("SELECT count(*) n FROM sessions WHERE taskId='t1' AND desiredState='active'")
-        .get(),
+      db.prepare("SELECT count(*) n FROM sessions WHERE taskId=1 AND desiredState='active'").get(),
     ).toEqual({ n: 1 })
   })
 })
@@ -123,8 +121,8 @@ function coordinatorFixture(): CoordinatorFixture {
     INSERT INTO computers VALUES('c1','C','http://daemon.test',NULL,1,1);
     INSERT INTO repos(id,repoType,gitUrl,createdAt,updatedAt) VALUES('r1','git','x',1,1);
     INSERT INTO agents(id,computerId,runtimeType,createdAt,updatedAt) VALUES('a1','c1','claude',1,1);
-    INSERT INTO tasks(id,num,repoId,title,description,status,agentIds,createdAt,updatedAt) VALUES('t1',1,'r1','T','','open','["a1"]',1,1);
-    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s1','t1','a1','c1','active',1,1);
+    INSERT INTO tasks(id,repoId,title,description,status,agentIds,createdAt,updatedAt) VALUES(1,'r1','T','','open','["a1"]',1,1);
+    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s1',1,'a1','c1','active',1,1);
   `)
   return { db, sessionId: 's1', computerId: 'c1' }
 }

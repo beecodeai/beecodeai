@@ -56,7 +56,7 @@ function makeFakeRegistry() {
     string,
     {
       sessionId: string
-      taskId: string
+      taskId: number
       agentId: string
       status: string
       lastActiveAt: number

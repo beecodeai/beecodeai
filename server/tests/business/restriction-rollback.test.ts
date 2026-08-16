@@ -215,7 +215,7 @@ describe('legacy workflow and event query behavior', () => {
     const tail = (await rpc('task/getEvents', { taskId: task.id, afterEventId: 100 })).body
       .items as Array<{ id: number }>
     expect(tail.every((event) => event.id > 100)).toBe(true)
-    expect((await rpc('task/getEvents', { taskId: 'missing' })).body).toEqual({ items: [] })
+    expect((await rpc('task/getEvents', { taskId: 999999 })).body).toEqual({ items: [] })
   })
 })
 
@@ -272,9 +272,9 @@ describe('legacy attachment upload limit', () => {
 
 describe('legacy ordering', () => {
   it('orders tasks and repos by createdAt descending', async () => {
-    for (const [id, createdAt] of [
-      ['older', 100],
-      ['newer', 200],
+    for (const [id, createdAt, taskId] of [
+      ['older', 100, 1],
+      ['newer', 200, 2],
     ] as const) {
       db.sqlite
         .prepare(
@@ -283,15 +283,15 @@ describe('legacy ordering', () => {
         .run(id, `https://example.test/${id}.git`, createdAt, createdAt)
       db.sqlite
         .prepare(
-          "INSERT INTO tasks(id,num,repoId,title,description,status,agentIds,pausedAgentIds,relatedIds,recurringAgentIds,credentialIds,referencedRepoIds,createdAt,updatedAt) VALUES(?,?,?,?,?,'open','[]','[]','[]','[]','[]','[]',?,?)",
+          "INSERT INTO tasks(id,repoId,title,description,status,agentIds,pausedAgentIds,relatedIds,recurringAgentIds,credentialIds,referencedRepoIds,createdAt,updatedAt) VALUES(?,?,?,?,'open','[]','[]','[]','[]','[]','[]',?,?)",
         )
-        .run(`task-${id}`, createdAt, id, id, '', createdAt, createdAt)
+        .run(taskId, id, id, '', createdAt, createdAt)
     }
     expect(((await rpc('repo/list')).body.items as Array<{ id: string }>).map((x) => x.id)).toEqual(
       ['newer', 'older'],
     )
-    expect(((await rpc('task/list')).body.items as Array<{ id: string }>).map((x) => x.id)).toEqual(
-      ['task-newer', 'task-older'],
+    expect(((await rpc('task/list')).body.items as Array<{ id: number }>).map((x) => x.id)).toEqual(
+      [2, 1],
     )
   })
 

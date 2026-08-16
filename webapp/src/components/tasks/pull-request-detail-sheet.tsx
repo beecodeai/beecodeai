@@ -43,7 +43,7 @@ export {
 } from './pull-request-detail-actions'
 
 interface PullRequestDetailSheetProps {
-  taskId: string
+  taskId: number
   executorSessionId: string | null
   executorAgentId: string | null
   onAgentAction: (content: string) => Promise<boolean>

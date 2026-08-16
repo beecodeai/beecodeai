@@ -27,7 +27,7 @@ describe('buildAgentSdkOptions basic options', () => {
         subdirectory: null,
         localPath: '/tmp/workdir',
       },
-      taskId: 't1',
+      taskId: 1013,
       agentMemory:
         '<agent_memory><memory id="8" maintainedBy="agent">verified lesson</memory></agent_memory>',
     })

@@ -50,7 +50,7 @@ function makeEventStream(text: string) {
   tq.push({
     event: {
       id: 1,
-      taskId: 't1',
+      taskId: 1013,
       authorId: 'u1',
       authorType: 'human',
       authorTaskId: null,
@@ -65,7 +65,7 @@ function makeEventStream(text: string) {
     sessionId: 's1',
     agentId: 'a1',
     turnQueue: tq,
-    firstPromptContext: { task: { id: 't1', title: 'T' } },
+    firstPromptContext: { task: { id: 1013, title: 'T' } },
   })
 }
 
@@ -131,7 +131,7 @@ describe('startPromptDriver (production)', () => {
       tq.push({
         event: {
           id,
-          taskId: 't1',
+          taskId: 1013,
           authorId: 'u1',
           authorType: 'human',
           authorTaskId: null,
@@ -147,7 +147,7 @@ describe('startPromptDriver (production)', () => {
       sessionId: 's1',
       agentId: 'a1',
       turnQueue: tq,
-      firstPromptContext: { task: { id: 't1', title: 'T' } },
+      firstPromptContext: { task: { id: 1013, title: 'T' } },
     })
     const handle = startPromptDriver(stream, session, 's1', registry as any, true, onFailed)
     await handle.done

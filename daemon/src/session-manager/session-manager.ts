@@ -30,7 +30,7 @@ export interface PreparedRuntime {
 
 export interface EnsureSessionRequest {
   sessionId: string
-  taskId: string
+  taskId: number
   agentId: string
 }
 
@@ -265,7 +265,7 @@ export class SessionManager {
     return this.withOutcomeDeadline(operation, `Git status for Session ${sessionId}`)
   }
 
-  async cleanupTask(taskId: string): Promise<{ status: 'cleaned' | 'already-cleaned' }> {
+  async cleanupTask(taskId: number): Promise<{ status: 'cleaned' | 'already-cleaned' }> {
     if (
       [...this.entries.values()].some(
         (entry) => entry.taskId === taskId && entry.state !== 'terminal',

@@ -13,7 +13,14 @@ import { readFileSync } from 'node:fs'
 import type { Command } from 'commander'
 import { isWorkflowAction } from '../../services/task-workflow'
 import { formatCommentCreateResult, formatTable, formatTimestamp, truncate } from '../formatter'
-import { output, requireAgentId, requireTaskId, serverApiCall, withErrorHandling } from '../shared'
+import {
+  output,
+  parseTaskId,
+  requireAgentId,
+  requireTaskId,
+  serverApiCall,
+  withErrorHandling,
+} from '../shared'
 
 const COMMENT_LIST_COLUMNS = [
   { header: 'ID', key: 'id' },
@@ -37,10 +44,10 @@ export function registerCommentCommands(program: Command): void {
   comment
     .command('list')
     .description('列出评论')
-    .requiredOption('--task-id <id>', 'Task ID')
+    .requiredOption('--task-id <id>', 'Task ID', parseTaskId)
     .option('--after-id <id>', '只显示此 ID 之后的评论')
     .action(
-      withErrorHandling(async (opts: { taskId: string; afterId?: string }) => {
+      withErrorHandling(async (opts: { taskId: number; afterId?: string }) => {
         const params: Record<string, unknown> = { taskId: opts.taskId }
         if (opts.afterId) {
           params.afterEventId = parseInt(opts.afterId, 10)
@@ -57,7 +64,7 @@ export function registerCommentCommands(program: Command): void {
   comment
     .command('create')
     .description('创建评论')
-    .requiredOption('--task-id <id>', 'Task ID')
+    .requiredOption('--task-id <id>', 'Task ID', parseTaskId)
     .option('--content <content>', '评论内容（短内容）')
     .option('--content-file <path>', '从文件读取评论内容（长内容或含代码块时使用）')
     .option(
@@ -67,7 +74,7 @@ export function registerCommentCommands(program: Command): void {
     .action(
       withErrorHandling(
         async (opts: {
-          taskId: string
+          taskId: number
           content?: string
           contentFile?: string
           workflowAction?: string

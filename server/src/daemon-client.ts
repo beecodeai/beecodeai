@@ -39,7 +39,7 @@ export class DaemonClient {
   }
   ensure(
     e: string,
-    b: { sessionId: string; taskId: string; agentId: string },
+    b: { sessionId: string; taskId: number; agentId: string },
     r: string,
     signal?: AbortSignal,
   ) {

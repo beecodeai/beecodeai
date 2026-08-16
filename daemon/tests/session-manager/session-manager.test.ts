@@ -23,7 +23,7 @@ describe('SessionManager', () => {
 
     const results = await Promise.all(
       Array.from({ length: 100 }, () =>
-        manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' }),
+        manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' }),
       ),
     )
     expect(results).toEqual(
@@ -46,7 +46,7 @@ describe('SessionManager', () => {
         },
       ],
     })
-    await expect(manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })).resolves.toEqual(
+    await expect(manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' })).resolves.toEqual(
       { status: 'already_exists', lastStatus: 'idle' },
     )
   })
@@ -55,7 +55,7 @@ describe('SessionManager', () => {
     const gate = deferred<{ close(): Promise<void>; status(): 'idle' | 'turn_running' }>()
     const resolveWorkdir = vi.fn(async () => '/tmp/prepared-workdir')
     const manager = new SessionManager({ prepare: () => gate.promise, resolveWorkdir })
-    await manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+    await manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
 
     const resolving = manager.workdir('s1')
     await Promise.resolve()
@@ -65,7 +65,7 @@ describe('SessionManager', () => {
     await expect(resolving).resolves.toBe('/tmp/prepared-workdir')
     expect(resolveWorkdir).toHaveBeenCalledWith('s1', {
       sessionId: 's1',
-      taskId: 't1',
+      taskId: 1013,
       agentId: 'a1',
     })
   })
@@ -86,7 +86,7 @@ describe('SessionManager', () => {
       },
       resolveWorkdir,
     })
-    await manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+    await manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
 
     const resolving = manager.workdir('s1')
     const stopping = manager.stop({ sessionId: 's1', reason: 'task_lifecycle' })
@@ -101,7 +101,7 @@ describe('SessionManager', () => {
     const gate = deferred<{ close(): Promise<void>; status(): 'idle' | 'turn_running' }>()
     const resolveWorkdir = vi.fn(async () => '/tmp/missing-workdir')
     const manager = new SessionManager({ prepare: () => gate.promise, resolveWorkdir })
-    await manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+    await manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
 
     const resolving = manager.workdir('s1')
     gate.reject(new Error('clone failed'))
@@ -113,9 +113,9 @@ describe('SessionManager', () => {
   it('rejects a relationship mismatch without replacing the in-flight entry', async () => {
     const gate = deferred<{ close(): Promise<void>; status(): 'idle' | 'turn_running' }>()
     const manager = new SessionManager({ prepare: () => gate.promise })
-    await manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+    await manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
     await expect(
-      manager.ensure({ sessionId: 's1', taskId: 'other', agentId: 'a1' }),
+      manager.ensure({ sessionId: 's1', taskId: 1002, agentId: 'a1' }),
     ).rejects.toMatchObject({ code: 'SessionUnavailable' })
     expect(manager.status(['s1']).sessions[0]?.lastStatus).toBe('preparing')
   })
@@ -129,7 +129,7 @@ describe('SessionManager', () => {
         return gate.promise
       },
     })
-    await manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+    await manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
     const stopping = manager.stop({ sessionId: 's1', reason: 'close' })
     expect(signal?.aborted).toBe(true)
     gate.resolve({ close: vi.fn(), status: () => 'idle' })
@@ -148,7 +148,7 @@ describe('SessionManager', () => {
         }),
       now: () => 123,
     })
-    await manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+    await manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
 
     await expect(manager.stop({ sessionId: 's1', reason: 'close' })).resolves.toEqual({
       status: 'stopped',
@@ -171,7 +171,7 @@ describe('SessionManager', () => {
     const gate = deferred<{ close(): Promise<void>; status(): 'idle' | 'turn_running' }>()
     const close = vi.fn(async () => undefined)
     const manager = new SessionManager({ prepare: () => gate.promise })
-    await manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+    await manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
 
     const stopping = manager.stop({ sessionId: 's1', reason: 'task_lifecycle' })
     gate.resolve({ close, status: () => 'idle' })
@@ -183,7 +183,7 @@ describe('SessionManager', () => {
       endedReason: 'stopped',
     })
     await expect(
-      manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' }),
+      manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' }),
     ).rejects.toMatchObject({ code: 'SessionUnavailable' })
   })
 
@@ -196,13 +196,13 @@ describe('SessionManager', () => {
       prepare: async () => ({ status: () => 'idle' as const, close }),
       now: () => 123,
     })
-    await manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+    await manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
     await manager.waitForBackground('s1')
 
     await expect(manager.stop({ sessionId: 's1', reason: 'close' })).rejects.toThrow('close failed')
     expect(close).toHaveBeenCalledTimes(1)
     await expect(
-      manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' }),
+      manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' }),
     ).rejects.toMatchObject({ code: 'SessionUnavailable' })
     expect(manager.status(['s1'])).toEqual({
       sessions: [{ sessionId: 's1', runtimePresent: true, lastStatus: 'idle' }],
@@ -231,7 +231,7 @@ describe('SessionManager', () => {
         throw new Error('failed')
       },
     })
-    await manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+    await manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
     await manager.waitForBackground('s1')
     expect(manager.status(['s1']).sessions[0]?.lastStatus).toBe('failed')
     expect(() => manager.acknowledgeStatus('s1', 'ended')).toThrow('mismatch')
@@ -259,7 +259,7 @@ describe('SessionManager runtime observations', () => {
       onStatusChanged: (sessionId, status) => changes.push([sessionId, status]),
       onSessionClosing,
     })
-    await manager.ensure({ sessionId: 'observed', taskId: 't1', agentId: 'a1' })
+    await manager.ensure({ sessionId: 'observed', taskId: 1013, agentId: 'a1' })
     await manager.waitForBackground('observed')
     manager.observeRuntimeTerminal('observed', 'RUNTIME_WORKER_EXITED', true)
     expect(manager.status(['observed']).sessions[0]).toEqual({
@@ -287,7 +287,7 @@ describe('SessionManager runtime observations', () => {
       onSessionClosing,
       now: () => 456,
     })
-    await manager.ensure({ sessionId: 'failed', taskId: 't1', agentId: 'a1' })
+    await manager.ensure({ sessionId: 'failed', taskId: 1013, agentId: 'a1' })
     await manager.waitForBackground('failed')
 
     await manager.failRuntime('failed')
@@ -310,7 +310,7 @@ describe('SessionManager runtime observations', () => {
       prepare: async () => ({ status: () => 'idle' as const, close }),
       now: () => 456,
     })
-    await manager.ensure({ sessionId: 'failed', taskId: 't1', agentId: 'a1' })
+    await manager.ensure({ sessionId: 'failed', taskId: 1013, agentId: 'a1' })
     await manager.waitForBackground('failed')
 
     await expect(manager.failRuntime('failed')).rejects.toThrow('close transport failed')
@@ -320,7 +320,7 @@ describe('SessionManager runtime observations', () => {
       lastStatus: 'idle',
     })
     await expect(
-      manager.ensure({ sessionId: 'failed', taskId: 't1', agentId: 'a1' }),
+      manager.ensure({ sessionId: 'failed', taskId: 1013, agentId: 'a1' }),
     ).rejects.toMatchObject({ code: 'SessionUnavailable' })
 
     await expect(manager.stop({ sessionId: 'failed', reason: 'manual' })).resolves.toEqual({
@@ -343,7 +343,7 @@ describe('SessionManager runtime observations', () => {
         prepare: async () => ({ status: () => 'idle', close: async () => undefined }),
         now: () => 789,
       })
-      await manager.ensure({ sessionId: reason, taskId: 't1', agentId: 'a1' })
+      await manager.ensure({ sessionId: reason, taskId: 1013, agentId: 'a1' })
       await manager.waitForBackground(reason)
       await manager.stop({ sessionId: reason, reason })
       expect(manager.status([reason]).sessions[0]).toMatchObject({
@@ -367,7 +367,7 @@ describe('SessionManager event wake ownership', () => {
       prepare: async () => preparing,
       onEventsAvailable: wakeEvents,
     })
-    await manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+    await manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
 
     expect(manager.eventsAvailable('s1')).toEqual({ status: 'accepted' })
     expect(manager.eventsAvailable('s1')).toEqual({ status: 'accepted' })
@@ -376,7 +376,7 @@ describe('SessionManager event wake ownership', () => {
     finishPrepare({ status: () => 'idle', close: async () => undefined })
     await manager.waitForBackground('s1')
     expect(wakeEvents).toHaveBeenCalledTimes(1)
-    expect(wakeEvents).toHaveBeenCalledWith({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+    expect(wakeEvents).toHaveBeenCalledWith({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
   })
 
   it('wakes catch-up after prepare and coalesces explicit eventsAvailable through its callback', async () => {
@@ -385,9 +385,9 @@ describe('SessionManager event wake ownership', () => {
       prepare: async () => ({ status: () => 'idle', close: async () => undefined }),
       onEventsAvailable: wakeEvents,
     })
-    await manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+    await manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
     await manager.waitForBackground('s1')
-    expect(wakeEvents).toHaveBeenCalledWith({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+    expect(wakeEvents).toHaveBeenCalledWith({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
     expect(manager.eventsAvailable('s1')).toEqual({ status: 'accepted' })
     expect(wakeEvents).toHaveBeenCalledTimes(2)
   })

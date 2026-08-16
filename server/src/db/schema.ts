@@ -80,8 +80,8 @@ export const agentMemories = sqliteTable(
       .references(() => agents.id),
     content: text('content').notNull(),
     maintainedBy: text('maintainedBy').notNull(),
-    createdTaskId: text('createdTaskId'),
-    lastUsedTaskId: text('lastUsedTaskId'),
+    createdTaskId: integer('createdTaskId'),
+    lastUsedTaskId: integer('lastUsedTaskId'),
     lastActivatedAt: integer('lastActivatedAt').notNull(),
     createdAt: integer('createdAt').notNull(),
     updatedAt: integer('updatedAt').notNull(),
@@ -105,58 +105,51 @@ export const repos = sqliteTable('repos', {
   createdAt: integer('createdAt').notNull(),
   updatedAt: integer('updatedAt').notNull(),
 })
-export const tasks = sqliteTable(
-  'tasks',
-  {
-    id: text('id').primaryKey(),
-    num: integer('num').notNull(),
-    repoId: text('repoId')
-      .notNull()
-      .references(() => repos.id),
-    title: text('title').notNull(),
-    description: text('description').notNull().default(''),
-    status: text('status').notNull(),
-    agentIds: text('agentIds').notNull().default('[]'),
-    pausedAgentIds: text('pausedAgentIds').notNull().default('[]'),
-    executorAgentId: text('executorAgentId'),
-    reviewerAgentId: text('reviewerAgentId'),
-    lastEventId: integer('lastEventId'),
-    relatedIds: text('relatedIds').notNull().default('[]'),
-    createdAt: integer('createdAt').notNull(),
-    updatedAt: integer('updatedAt').notNull(),
-    closedAt: integer('closedAt'),
-    isRecurring: integer('isRecurring', { mode: 'boolean' }).notNull().default(false),
-    recurrenceRule: text('recurrenceRule'),
-    dtstart: integer('dtstart'),
-    lastTriggeredAt: integer('lastTriggeredAt'),
-    recurringAgentIds: text('recurringAgentIds').notNull().default('[]'),
-    nextRunAt: integer('nextRunAt'),
-    workflowStage: text('workflowStage').notNull().default('discussing'),
-    privilegedMode: integer('privilegedMode', { mode: 'boolean' }).notNull().default(false),
-    credentialIds: text('credentialIds').notNull().default('[]'),
-    referencedRepoIds: text('referencedRepoIds').notNull().default('[]'),
-    autoFollowUpEnabled: integer('autoFollowUpEnabled', { mode: 'boolean' })
-      .notNull()
-      .default(false),
-    autoFollowUpLastActivityAt: integer('autoFollowUpLastActivityAt'),
-  },
-  (table) => [uniqueIndex('idx_tasks_repo_num').on(table.repoId, table.num)],
-)
+export const tasks = sqliteTable('tasks', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  repoId: text('repoId')
+    .notNull()
+    .references(() => repos.id),
+  title: text('title').notNull(),
+  description: text('description').notNull().default(''),
+  status: text('status').notNull(),
+  agentIds: text('agentIds').notNull().default('[]'),
+  pausedAgentIds: text('pausedAgentIds').notNull().default('[]'),
+  executorAgentId: text('executorAgentId'),
+  reviewerAgentId: text('reviewerAgentId'),
+  lastEventId: integer('lastEventId'),
+  relatedIds: text('relatedIds').notNull().default('[]'),
+  createdAt: integer('createdAt').notNull(),
+  updatedAt: integer('updatedAt').notNull(),
+  closedAt: integer('closedAt'),
+  isRecurring: integer('isRecurring', { mode: 'boolean' }).notNull().default(false),
+  recurrenceRule: text('recurrenceRule'),
+  dtstart: integer('dtstart'),
+  lastTriggeredAt: integer('lastTriggeredAt'),
+  recurringAgentIds: text('recurringAgentIds').notNull().default('[]'),
+  nextRunAt: integer('nextRunAt'),
+  workflowStage: text('workflowStage').notNull().default('discussing'),
+  privilegedMode: integer('privilegedMode', { mode: 'boolean' }).notNull().default(false),
+  credentialIds: text('credentialIds').notNull().default('[]'),
+  referencedRepoIds: text('referencedRepoIds').notNull().default('[]'),
+  autoFollowUpEnabled: integer('autoFollowUpEnabled', { mode: 'boolean' }).notNull().default(false),
+  autoFollowUpLastActivityAt: integer('autoFollowUpLastActivityAt'),
+})
 export const taskEvents = sqliteTable(
   'taskEvents',
   {
     id: integer('id').primaryKey({ autoIncrement: true }),
-    taskId: text('taskId')
+    taskId: integer('taskId')
       .notNull()
       .references(() => tasks.id),
     type: text('type').notNull(),
     authorId: text('authorId'),
     authorType: text('authorType').notNull(),
-    authorTaskId: text('authorTaskId'),
+    authorTaskId: integer('authorTaskId'),
     createdAt: integer('createdAt').notNull(),
     content: text('content'),
     agentChanges: text('agentChanges'),
-    relatedTaskId: text('relatedTaskId'),
+    relatedTaskId: integer('relatedTaskId'),
     workflowAction: text('workflowAction'),
     oldStage: text('oldStage'),
     newStage: text('newStage'),
@@ -167,7 +160,7 @@ export const sessions = sqliteTable(
   'sessions',
   {
     id: text('id').primaryKey(),
-    taskId: text('taskId')
+    taskId: integer('taskId')
       .notNull()
       .references(() => tasks.id),
     agentId: text('agentId')
@@ -193,7 +186,7 @@ export const sessions = sqliteTable(
 )
 export const attachments = sqliteTable('attachments', {
   id: text('id').primaryKey(),
-  taskId: text('taskId'),
+  taskId: integer('taskId'),
   filename: text('filename').notNull(),
   extension: text('extension').notNull(),
   mediaType: text('mediaType').notNull(),

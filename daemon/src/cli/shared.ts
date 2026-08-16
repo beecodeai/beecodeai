@@ -94,7 +94,7 @@ export function requireAgentId(): string {
 }
 
 /** Read the current author task context, when available. */
-export function getAuthorTaskId(): string | null {
+export function getAuthorTaskId(): number | null {
   return getSessionContext()?.taskId ?? null
 }
 
@@ -104,7 +104,15 @@ export function getAuthorTaskId(): string | null {
  * 适用场景：task create/close/update...、comment create 等写命令。
  * 异常由 withErrorHandling 捕获 → 打印错误信息 → exit(1)。
  */
-export function requireTaskId(): string {
+export function parseTaskId(value: string): number {
+  const id = Number(value)
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    throw new Error('Task ID 必须是正整数')
+  }
+  return id
+}
+
+export function requireTaskId(): number {
   const id = getAuthorTaskId()
   if (!id) {
     throw new Error('无法确定 Task 上下文：缺少 session context')

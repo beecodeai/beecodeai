@@ -38,7 +38,7 @@ export function expandTilde(rawPath: string): string {
  * 只负责创建目录，不执行 clone 或 init.sh。
  * 返回工作目录的绝对路径 `tasks/{taskId}/workdirs/{agentId}`（路径由 task-paths 统一构造）。
  */
-export async function prepareWorkdir(agentId: string, taskId: string): Promise<string> {
+export async function prepareWorkdir(agentId: string, taskId: number): Promise<string> {
   await getDiskCapacityService().assertCanCreate()
   await ensureTaskSubvolume(taskId)
   const abs = taskWorkdir(taskId, agentId)

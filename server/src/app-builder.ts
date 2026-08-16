@@ -87,7 +87,7 @@ export function buildApp({ deps, router, version }: AppDeps): Hono {
                 bytes: new Uint8Array(await file.arrayBuffer()),
               }
             : {
-                ...(form.get('taskId') ? { taskId: String(form.get('taskId')) } : {}),
+                ...(form.get('taskId') ? { taskId: Number(form.get('taskId')) } : {}),
                 filename: file.name,
                 mediaType: file.type || 'application/octet-stream',
                 bytes: new Uint8Array(await file.arrayBuffer()),

@@ -8,7 +8,7 @@ vi.mock('../../src/cli/shared.js', async (importOriginal) => {
     serverApiCall: vi.fn(),
     output: vi.fn((result: unknown, humanize: (data: unknown) => void) => humanize(result)),
     requireAgentId: vi.fn(() => 'agent-a'),
-    requireTaskId: vi.fn(() => 'task-a'),
+    requireTaskId: vi.fn(() => 1019),
   }
 })
 
@@ -28,7 +28,7 @@ const state = {
       agentId: 'agent-a',
       content: 'A < B & C',
       maintainedBy: 'agent',
-      createdTaskId: 'task-a',
+      createdTaskId: 1019,
       lastUsedTaskId: null,
       lastActivatedAt: 200,
       createdAt: 100,
@@ -83,7 +83,7 @@ describe('memory CLI', () => {
       contents: ['第一条', '第二条'],
       authorType: 'agent',
       authorId: 'agent-a',
-      authorTaskId: 'task-a',
+      authorTaskId: 1019,
     })
   })
 

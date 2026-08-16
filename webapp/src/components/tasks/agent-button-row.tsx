@@ -6,7 +6,7 @@ import { deriveSessionPresentation } from '@/services/session-presentation'
 import { useSessionStore } from '@/services/session-store'
 
 interface AgentButtonRowProps {
-  taskId: string
+  taskId: number
   onAgentClick?: (sessionId: string) => void
 }
 

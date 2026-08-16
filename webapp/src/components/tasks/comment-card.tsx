@@ -38,7 +38,7 @@ interface CommentCardProps {
   /** 切换展开/折叠 */
   onToggleExpand?: () => void
   /** 当前查看的任务 ID，用于判断是否显示跨任务标签 */
-  currentTaskId?: string
+  currentTaskId?: number
   onPullRequestClick?: (link: PullRequestLink) => void
   pullRequestStates?: PullRequestProjectionState
   onPreviewRequest?: AttachmentPreviewRequestHandler

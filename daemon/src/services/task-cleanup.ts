@@ -5,13 +5,13 @@ import { taskRoot as defaultTaskRoot } from './task-paths'
 import { deleteTaskStorage, inspectTaskStorage, type TaskStorage } from './task-subvolume'
 
 type CleanupResult = { status: 'cleaned' | 'already-cleaned' }
-type InspectTaskStorage = (taskId: string) => Promise<TaskStorage>
-type DeleteTaskStorage = (taskId: string) => Promise<unknown>
+type InspectTaskStorage = (taskId: number) => Promise<TaskStorage>
+type DeleteTaskStorage = (taskId: number) => Promise<unknown>
 type Lstat = (path: string) => Promise<unknown>
 type Remove = (path: string, options: { recursive: true; force: false }) => Promise<void>
 
 export interface TaskCleanupServiceOptions {
-  taskRoot?: (taskId: string) => string
+  taskRoot?: (taskId: number) => string
   inspect?: InspectTaskStorage
   deleteTaskStorage?: DeleteTaskStorage
   lstat?: Lstat
@@ -23,7 +23,7 @@ function isNotFound(error: unknown): boolean {
 }
 
 export interface TaskCleanupService {
-  cleanup(taskId: string): Promise<CleanupResult>
+  cleanup(taskId: number): Promise<CleanupResult>
 }
 
 export function createTaskCleanupService(
@@ -46,7 +46,7 @@ export function createTaskCleanupService(
     return { status: 'cleaned' }
   }
 
-  async function cleanup(taskId: string): Promise<CleanupResult> {
+  async function cleanup(taskId: number): Promise<CleanupResult> {
     const path = taskRoot(taskId)
     const storage = await inspect(taskId)
     if (storage.kind === 'missing') return { status: 'already-cleaned' }
@@ -62,6 +62,6 @@ export function createTaskCleanupService(
 
 const defaultService = createTaskCleanupService()
 
-export function cleanupTaskStorage(taskId: string): Promise<CleanupResult> {
+export function cleanupTaskStorage(taskId: number): Promise<CleanupResult> {
   return defaultService.cleanup(taskId)
 }

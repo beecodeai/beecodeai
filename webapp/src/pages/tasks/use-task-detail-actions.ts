@@ -12,7 +12,7 @@ import { useSessionStore } from '@/services/session-store'
 import { useTaskStore } from '@/services/task-store'
 import { getTriggerErrorMessage } from '@/utils/trigger-error.js'
 
-export function useTaskDetailActions(taskId: string | undefined) {
+export function useTaskDetailActions(taskId: number | undefined) {
   const navigate = useNavigate()
   const {
     addComment,
@@ -162,7 +162,7 @@ export function useTaskDetailActions(taskId: string | undefined) {
       if (mention.type === 'agent') {
         navigate(`/agents/${mention.id}`)
       } else if (mention.type === 'task') {
-        if (mention.id === taskId) {
+        if (Number(mention.id) === taskId) {
           toast.info('你已在当前任务页面')
           return
         }

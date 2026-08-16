@@ -18,7 +18,7 @@ describe('pr CLI', () => {
   beforeEach(() => {
     serverApiCall.mockReset()
     output.mockReset()
-    setTestSessionContext({ agentId: 'example', taskId: 'repo_390' })
+    setTestSessionContext({ agentId: 'example', taskId: 1009 })
     process.exitCode = undefined
   })
 
@@ -39,7 +39,7 @@ describe('pr CLI', () => {
     await run(['view', '--url', 'https://github.com/acme/app/pull/12'])
 
     expect(serverApiCall).toHaveBeenCalledWith('pullRequest/view', {
-      taskId: 'repo_390',
+      taskId: 1009,
       url: 'https://github.com/acme/app/pull/12',
     })
     expect(output).toHaveBeenCalledWith({ title: 'PR' }, expect.any(Function))
@@ -51,7 +51,7 @@ describe('pr CLI', () => {
     await run(['merge', '--url', 'https://github.com/acme/app/pull/12'])
 
     expect(serverApiCall).toHaveBeenCalledWith('pullRequest/merge', {
-      taskId: 'repo_390',
+      taskId: 1009,
       url: 'https://github.com/acme/app/pull/12',
     })
     expect(process.exitCode).toBeUndefined()

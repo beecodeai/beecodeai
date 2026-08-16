@@ -6,7 +6,7 @@ describe('Runtime self-test Worker boundary', () => {
     const base = {
       runtimeType: 'claude',
       sessionId: 's1',
-      taskId: 't1',
+      taskId: 1013,
       agentId: 'a1',
       wrappersDir: '/tmp/wrappers',
       workdir: '/tmp/workdir',

@@ -13,7 +13,7 @@ let root: string
 let db: ServerDatabase
 let server: Server
 let base: string
-let taskId: string
+let taskId: number
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'agent-memory-'))
@@ -33,7 +33,7 @@ beforeEach(async () => {
     .computerId as string
   await rpc('agent/create', { id: 'agent-a', computerId, runtimeType: 'claude' })
   await rpc('repo/create', { id: 'repo-a', repoType: 'git', gitUrl: 'git@example/repo.git' })
-  taskId = (await rpc('task/create', { repoId: 'repo-a', title: 'Memory task' })).body.id as string
+  taskId = (await rpc('task/create', { repoId: 'repo-a', title: 'Memory task' })).body.id as number
   db.sqlite.prepare('UPDATE tasks SET agentIds=? WHERE id=?').run('["agent-a"]', taskId)
 })
 
@@ -220,11 +220,11 @@ describe('Server-owned Agent Memory contract', () => {
     expectRpcError(
       await rpc('memory/add', {
         ...agentActor(),
-        authorTaskId: 'missing-task',
+        authorTaskId: 999999,
         contents: ['fact'],
       }),
       'ObjectNotFound',
-      '任务 missing-task 不存在',
+      '任务 999999 不存在',
     )
 
     const otherTaskId = (await rpc('task/create', { repoId: 'repo-a', title: 'Other task' })).body

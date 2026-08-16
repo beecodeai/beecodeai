@@ -95,7 +95,7 @@ describe('production Daemon Session composition', () => {
       const ensure = await fetch(`http://127.0.0.1:${daemonPort}/api/daemon/session/ensure`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ sessionId: 's1', taskId: 't1', agentId: 'a1' }),
+        body: JSON.stringify({ sessionId: 's1', taskId: 1013, agentId: 'a1' }),
       })
       expect(ensure.status).toBe(200)
       expect(await ensure.json()).toEqual({ status: 'accepted', lastStatus: 'preparing' })

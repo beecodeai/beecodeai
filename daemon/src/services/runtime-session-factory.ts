@@ -120,7 +120,7 @@ export async function computeSdkResume(
   runtimeSessionId: string | null,
   workdir: string,
   runtimeType: string,
-  taskId?: string,
+  taskId?: number,
 ): Promise<boolean> {
   if (!runtimeSessionId) return false
   if (isManagedRuntimeType(runtimeType)) return true

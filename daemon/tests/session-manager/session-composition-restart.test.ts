@@ -18,7 +18,7 @@ function configuredComputer() {
 
 function validContext(dir: string) {
   return {
-    session: { id: 's1', taskId: 't1', agentId: 'a1', computerId: 'c1' },
+    session: { id: 's1', taskId: 1013, agentId: 'a1', computerId: 'c1' },
     agent: {
       id: 'a1',
       computerId: 'c1',
@@ -32,8 +32,7 @@ function validContext(dir: string) {
       updatedAt: 2,
     },
     task: {
-      id: 't1',
-      num: 1,
+      id: 1013,
       repoId: 'r1',
       title: 'Task',
       description: '',
@@ -167,7 +166,7 @@ describe('Session composition restart boundary', () => {
     checkpoints.advanceConsumedEventId(db, 's1', 12)
     const requests: string[] = []
     const context = {
-      session: { id: 's1', taskId: 't1', agentId: 'a1', computerId: 'c1' },
+      session: { id: 's1', taskId: 1013, agentId: 'a1', computerId: 'c1' },
       agent: {
         id: 'a1',
         computerId: 'c1',
@@ -181,8 +180,7 @@ describe('Session composition restart boundary', () => {
         updatedAt: 2,
       },
       task: {
-        id: 't1',
-        num: 1,
+        id: 1013,
         repoId: 'r1',
         title: 'Task',
         description: '',
@@ -274,7 +272,7 @@ describe('Session composition restart boundary', () => {
       prepareWorkdir: vi.fn(async () => dir),
     })
 
-    await built.manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+    await built.manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
     await built.manager.waitForBackground('s1')
     expect(createWorker).toHaveBeenCalledOnce()
     expect(requests).toEqual(
@@ -311,7 +309,7 @@ describe('Session composition restart boundary', () => {
     checkpoints.getOrCreateSessionCheckpoint(db, 's1')
     checkpoints.setRuntimeSessionId(db, 's1', 'runtime-1')
     checkpoints.advanceConsumedEventId(db, 's1', 12)
-    const sessionsDir = taskSessionsDir('t1')
+    const sessionsDir = taskSessionsDir(1013)
     await mkdir(sessionsDir, { recursive: true })
     await writeFile(join(sessionsDir, 's1.sqlite'), '')
     vi.stubGlobal('fetch', strictCompositionFetch(validContext(dir)))
@@ -338,7 +336,7 @@ describe('Session composition restart boundary', () => {
       createWorker: createWorker as never,
       prepareWorkdir: vi.fn(async () => dir),
     })
-    await built.manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+    await built.manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
     await built.manager.waitForBackground('s1')
     expect(createWorker).toHaveBeenCalledOnce()
     expect(checkpoints.getSessionCheckpoint(db, 's1')).toEqual({
@@ -382,7 +380,7 @@ describe('Session composition restart boundary', () => {
       createWorker,
       prepareWorkdir: vi.fn(async () => dir),
     })
-    await built.manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+    await built.manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
     await built.manager.waitForBackground('s1')
     expect(
       fetch.mock.calls.filter(([input]) =>
@@ -429,7 +427,7 @@ describe('Session composition accepted checkpoint boundary', () => {
         requestedAfter.push(request.afterEventId)
         const event = (id: number) => ({
           id,
-          taskId: 't1',
+          taskId: 1013,
           type: 'comment',
           authorId: null,
           authorType: 'human',
@@ -513,7 +511,7 @@ describe('Session composition accepted checkpoint boundary', () => {
       prepareWorkdir: vi.fn(async () => dir),
     })
 
-    await built.manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+    await built.manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
     await built.manager.waitForBackground('s1')
     await waitFor(() => checkpoints.getSessionCheckpoint(db, 's1')?.lastConsumedEventId === 2)
 
@@ -582,7 +580,7 @@ describe('Session composition accepted checkpoint boundary', () => {
       prepareWorkdir: vi.fn(async () => dir),
     })
 
-    await built.manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+    await built.manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
     await built.manager.waitForBackground('s1')
     await waitFor(() => built.manager.status(['s1']).sessions[0]?.lastStatus === 'failed')
 
@@ -621,7 +619,7 @@ describe('Session composition accepted checkpoint boundary', () => {
       createWorker: createWorker as never,
       prepareWorkdir: vi.fn(async () => dir),
     })
-    await restarted.manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+    await restarted.manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
     await restarted.manager.waitForBackground('s1')
     await waitFor(() => checkpoints.getSessionCheckpoint(db, 's1')?.lastConsumedEventId === 2)
 
@@ -683,7 +681,7 @@ describe('Session composition accepted checkpoint boundary', () => {
       prepareWorkdir: vi.fn(async () => dir),
     })
 
-    await first.manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+    await first.manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
     await first.manager.waitForBackground('s1')
     await waitFor(() => first.manager.status(['s1']).sessions[0]?.lastStatus === 'failed')
 
@@ -706,7 +704,7 @@ describe('Session composition accepted checkpoint boundary', () => {
       createWorker: createWorker as never,
       prepareWorkdir: vi.fn(async () => dir),
     })
-    await restarted.manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+    await restarted.manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
     await restarted.manager.waitForBackground('s1')
     await waitFor(() => checkpoints.getSessionCheckpoint(db, 's1')?.lastConsumedEventId === 2)
 

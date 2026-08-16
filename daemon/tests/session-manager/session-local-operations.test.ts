@@ -19,7 +19,7 @@ async function start(
     gitStatus?: () => Promise<unknown>
     workdir?: (
       sessionId: string,
-      relationship?: { sessionId: string; taskId: string; agentId: string },
+      relationship?: { sessionId: string; taskId: number; agentId: string },
     ) => Promise<string>
   } = {},
 ) {
@@ -32,7 +32,7 @@ async function start(
       ? async (sessionId, relationship) => options.workdir!(sessionId, relationship)
       : undefined,
   })
-  await manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+  await manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
   await manager.waitForBackground('s1')
   const app = buildApp({
     registry,
@@ -65,7 +65,7 @@ describe('daemon Session local operations HTTP', () => {
     await expect(manager.workdir('s1')).resolves.toBe('/tmp/session-workdir')
     expect(workdir).toHaveBeenCalledWith('s1', {
       sessionId: 's1',
-      taskId: 't1',
+      taskId: 1013,
       agentId: 'a1',
     })
   })

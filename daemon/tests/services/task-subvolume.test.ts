@@ -22,7 +22,7 @@ describe('task subvolume storage', () => {
       owner: { uid: 1000, gid: 1000 },
     })
 
-    const result = await service.ensure('task_1')
+    const result = await service.ensure(1001)
 
     expect(result).toEqual({ kind: 'subvolume', subvolumeId: 4321 })
     expect(mkdir).toHaveBeenCalledWith('/data/tasks', { recursive: true })
@@ -31,21 +31,21 @@ describe('task subvolume storage', () => {
       '/usr/bin/btrfs',
       'subvolume',
       'create',
-      '/data/tasks/task_1',
+      '/data/tasks/1001',
     ])
     expect(run).toHaveBeenNthCalledWith(2, [
       '-n',
       '/usr/bin/chown',
       '--',
       '1000:1000',
-      '/data/tasks/task_1',
+      '/data/tasks/1001',
     ])
     expect(run).toHaveBeenLastCalledWith([
       '-n',
       '/usr/bin/btrfs',
       'subvolume',
       'show',
-      '/data/tasks/task_1',
+      '/data/tasks/1001',
     ])
   })
 
@@ -63,7 +63,7 @@ describe('task subvolume storage', () => {
       lstat: vi.fn().mockResolvedValue({ isDirectory: () => true, isSymbolicLink: () => false }),
     })
 
-    const result = await service.delete('task_1')
+    const result = await service.delete(1001)
 
     expect(result).toMatchObject({
       kind: 'subvolume',
@@ -77,7 +77,7 @@ describe('task subvolume storage', () => {
       'subvolume',
       'delete',
       '--commit-after',
-      '/data/tasks/task_1',
+      '/data/tasks/1001',
     ])
     expect(run).toHaveBeenNthCalledWith(3, [
       '-n',
@@ -99,7 +99,7 @@ describe('task subvolume storage', () => {
       lstat: vi.fn().mockRejectedValue(Object.assign(new Error('missing'), { code: 'ENOENT' })),
     })
 
-    await expect(service.delete('task_1')).resolves.toMatchObject({
+    await expect(service.delete(1001)).resolves.toMatchObject({
       kind: 'missing',
       synced: true,
     })
@@ -120,7 +120,7 @@ describe('task subvolume storage', () => {
       lstat: vi.fn().mockResolvedValue({ isDirectory: () => true, isSymbolicLink: () => false }),
     })
 
-    await expect(service.delete('task_1', { sync: false })).resolves.toMatchObject({
+    await expect(service.delete(1001, { sync: false })).resolves.toMatchObject({
       kind: 'subvolume',
       subvolumeId: 4321,
       committed: true,
@@ -159,7 +159,7 @@ describe('task subvolume storage', () => {
       owner: { uid: 1000, gid: 1000 },
     })
 
-    await expect(service.ensure('task_1')).rejects.toThrow('chown denied')
+    await expect(service.ensure(1001)).rejects.toThrow('chown denied')
   })
 
   it('repairs the owner of an existing subvolume before returning it', async () => {
@@ -182,7 +182,7 @@ describe('task subvolume storage', () => {
       owner: { uid: 1000, gid: 1000 },
     } as Parameters<typeof createTaskSubvolumeService>[0])
 
-    await expect(service.ensure('task_1')).resolves.toEqual({
+    await expect(service.ensure(1001)).resolves.toEqual({
       kind: 'subvolume',
       subvolumeId: 4321,
     })
@@ -191,7 +191,7 @@ describe('task subvolume storage', () => {
       '/usr/bin/chown',
       '--',
       '1000:1000',
-      '/data/tasks/task_1',
+      '/data/tasks/1001',
     ])
   })
 
@@ -212,7 +212,7 @@ describe('task subvolume storage', () => {
       owner: { uid: 1000, gid: 1000 },
     })
 
-    await expect(service.ensure('task_1')).resolves.toEqual({
+    await expect(service.ensure(1001)).resolves.toEqual({
       kind: 'subvolume',
       subvolumeId: 4321,
     })
@@ -230,12 +230,12 @@ describe('task subvolume storage', () => {
       lstat,
     })
 
-    await expect(service.ensure('task_1')).resolves.toEqual({ kind: 'disabled' })
+    await expect(service.ensure(1001)).resolves.toEqual({ kind: 'disabled' })
     expect(run).not.toHaveBeenCalled()
     expect(lstat).not.toHaveBeenCalled()
   })
 
-  it('accepts task ids allowed by task-paths, including a repository id with dots', async () => {
+  it('accepts a positive integer Task ID', async () => {
     const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
     const run = vi.fn().mockResolvedValue({ stdout: '\tSubvolume ID: \t4321\n', stderr: '' })
     const service = createTaskSubvolumeService({
@@ -245,7 +245,7 @@ describe('task subvolume storage', () => {
       lstat: vi.fn().mockResolvedValue({ isDirectory: () => true, isSymbolicLink: () => false }),
     })
 
-    await expect(service.inspect('repository.with.dots_1')).resolves.toEqual({
+    await expect(service.inspect(1001)).resolves.toEqual({
       kind: 'subvolume',
       subvolumeId: 4321,
     })
@@ -254,11 +254,11 @@ describe('task subvolume storage', () => {
       '/usr/bin/btrfs',
       'subvolume',
       'show',
-      '/data/tasks/repository.with.dots_1',
+      '/data/tasks/1001',
     ])
   })
 
-  it('rejects path traversal task ids before filesystem or sudo access', async () => {
+  it('rejects invalid numeric Task IDs before filesystem or sudo access', async () => {
     const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
     const run = vi.fn()
     const lstat = vi.fn()
@@ -269,8 +269,8 @@ describe('task subvolume storage', () => {
       lstat,
     })
 
-    for (const taskId of ['', '.', '..', 'nested/task', 'nested\\task']) {
-      await expect(service.inspect(taskId)).rejects.toThrow('invalid task id')
+    for (const taskId of [0, -1, 1.5, Number.NaN]) {
+      await expect(service.inspect(taskId)).rejects.toThrow('Invalid Task id')
     }
     expect(run).not.toHaveBeenCalled()
     expect(lstat).not.toHaveBeenCalled()
@@ -288,7 +288,7 @@ describe('task subvolume storage', () => {
       lstat: vi.fn().mockResolvedValue({ isDirectory: () => true, isSymbolicLink: () => false }),
     })
 
-    await expect(service.inspect('task_1')).resolves.toEqual({ kind: 'legacy' })
+    await expect(service.inspect(1001)).resolves.toEqual({ kind: 'legacy' })
   })
 
   it('surfaces sudo and btrfs errors instead of treating them as legacy', async () => {
@@ -300,7 +300,7 @@ describe('task subvolume storage', () => {
       lstat: vi.fn().mockResolvedValue({ isDirectory: () => true, isSymbolicLink: () => false }),
     })
 
-    await expect(service.inspect('task_1')).rejects.toThrow('sudo denied')
+    await expect(service.inspect(1001)).rejects.toThrow('sudo denied')
   })
 
   it('rejects a symlink task root before invoking sudo', async () => {
@@ -313,7 +313,7 @@ describe('task subvolume storage', () => {
       lstat: vi.fn().mockResolvedValue({ isDirectory: () => false, isSymbolicLink: () => true }),
     })
 
-    await expect(service.inspect('task_1')).rejects.toThrow('symbolic link')
+    await expect(service.inspect(1001)).rejects.toThrow('symbolic link')
     expect(run).not.toHaveBeenCalled()
   })
 })

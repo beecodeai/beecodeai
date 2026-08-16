@@ -14,7 +14,7 @@ afterEach(async () =>
 function comment(id: number, content: string): TaskEvent {
   return {
     id,
-    taskId: 't1',
+    taskId: 1013,
     type: 'comment',
     authorId: null,
     authorType: 'human',
@@ -51,7 +51,7 @@ describe('EventAdmissionCoordinator', () => {
       onAdmitted: () => order.push('admitted'),
     })
 
-    coordinator.wake({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+    coordinator.wake({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
     await coordinator.waitForIdle('s1')
     expect(order).toEqual(['materialize', 'admitted'])
     queue.close()
@@ -78,7 +78,7 @@ describe('EventAdmissionCoordinator', () => {
       queueForSession: () => queue,
       sleep: async () => new Promise(() => undefined),
     })
-    coordinator.wake({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+    coordinator.wake({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
     await vi.waitFor(() => expect(coordinator.error('s1')).toBeInstanceOf(Error))
     expect(cursors).toEqual([0])
     coordinator.close('s1')
@@ -111,7 +111,7 @@ describe('EventAdmissionCoordinator', () => {
       queueForSession: () => queue,
       onAdmitted,
     })
-    coordinator.wake({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+    coordinator.wake({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
     await vi.waitFor(() => expect(coordinator.laneCount).toBe(1))
     const closing = coordinator.close('s1')
     release()
@@ -153,7 +153,7 @@ describe('EventAdmissionCoordinator', () => {
         queueForSession: () => queue,
         sleep: async () => new Promise(() => undefined),
       })
-      coordinator.wake({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+      coordinator.wake({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
       await vi.waitFor(() => expect(coordinator.error('s1')).toBeInstanceOf(Error))
       void coordinator.close('s1')
       queue.close()
@@ -196,7 +196,7 @@ describe('EventAdmissionCoordinator', () => {
       queueForSession: () => activeQueue,
       onAdmitted,
     })
-    const request = { sessionId: 's1', taskId: 't1', agentId: 'a1' }
+    const request = { sessionId: 's1', taskId: 1013, agentId: 'a1' }
     coordinator.wake(request)
     await vi.waitFor(() => expect(materializations).toBe(1))
     const closing = coordinator.close('s1')
@@ -254,8 +254,8 @@ describe('EventAdmissionCoordinator', () => {
       queueForSession: (sessionId) => queues.get(sessionId),
     })
 
-    coordinator.wake({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
-    coordinator.wake({ sessionId: 's2', taskId: 't2', agentId: 'a2' })
+    coordinator.wake({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
+    coordinator.wake({ sessionId: 's2', taskId: 1014, agentId: 'a2' })
     await Promise.all([coordinator.waitForIdle('s1'), coordinator.waitForIdle('s2')])
 
     expect(coordinator.laneCount).toBe(2)
@@ -291,7 +291,7 @@ describe('EventAdmissionCoordinator', () => {
       uploadsRoot: (sessionId) => `/cache/${sessionId}/uploads`,
       queueForSession: () => queue,
     })
-    const request = { sessionId: 's1', taskId: 't1', agentId: 'a1' }
+    const request = { sessionId: 's1', taskId: 1013, agentId: 'a1' }
     coordinator.wake(request)
     coordinator.wake(request)
     expect(coordinator.laneCount).toBe(1)

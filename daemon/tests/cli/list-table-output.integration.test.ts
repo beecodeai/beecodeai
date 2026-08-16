@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { encodeSessionContext } from '../../src/session-context'
 
 const BIN = resolve(import.meta.dirname, '../../bin/beecodeai')
-const TASK_ID = 'task-list-output-context'
+const TASK_ID = 1025
 
 type ListCase = {
   name: string
@@ -42,9 +42,9 @@ const LIST_CASES: ListCase[] = [
   },
   {
     name: 'comment list',
-    args: ['comment', 'list', '--task-id', 'task-target'],
+    args: ['comment', 'list', '--task-id', String(TASK_ID)],
     path: '/api/comment/list',
-    body: { taskId: 'task-target' },
+    body: { taskId: 1025 },
     headers: ['ID', 'AUTHOR', 'CONTENT', 'CREATED'],
   },
   {

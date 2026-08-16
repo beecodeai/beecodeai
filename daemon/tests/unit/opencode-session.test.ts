@@ -64,7 +64,7 @@ const dummyContext: AgentContext = {
     subdirectory: null,
     localPath: '/tmp/test',
   },
-  taskId: 'task-test',
+  taskId: 1026,
   agentMemory: '<agent_memory><memory id="7" maintainedBy="human">stable</memory></agent_memory>',
 }
 

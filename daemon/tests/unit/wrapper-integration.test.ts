@@ -148,7 +148,7 @@ describe('session beecodeai wrapper', () => {
           daemonUrl: 'http://127.0.0.1:9689',
           sessionId: 'session-context-a',
           agentId: "agent'quoted",
-          taskId: 'task with spaces',
+          taskId: 1016,
         },
       })
       const env = { ...process.env }
@@ -180,7 +180,7 @@ describe('session beecodeai wrapper', () => {
         daemonUrl: 'http://127.0.0.1:9689',
         sessionId: 'session-context-a',
         agentId: "agent'quoted",
-        taskId: 'task with spaces',
+        taskId: 1016,
       })
       const rendered = readFileSync(join(renderedDir, 'beecodeai'), 'utf8')
       for (const plaintext of [
@@ -226,7 +226,7 @@ exec "$@"
           daemonUrl: 'http://127.0.0.1:9689',
           sessionId: 'session-heavy',
           agentId: 'agent-heavy',
-          taskId: 'task-heavy',
+          taskId: 1024,
         },
       })
       const env = { ...process.env }
@@ -283,7 +283,7 @@ printf '%s\n' ${JSON.stringify(realGit)}
           daemonUrl: 'http://127.0.0.1:9689',
           sessionId: 'session-a',
           agentId: 'agent-a',
-          taskId: 'task-a',
+          taskId: 1019,
         },
       })
       const env = { ...process.env, PATH: [renderedDir, process.env.PATH ?? ''].join(delimiter) }
@@ -317,7 +317,7 @@ printf '%s\n' ${JSON.stringify(realGit)}
         daemonUrl: 'http://127.0.0.1:9689',
         sessionId: 'session-a',
         agentId: 'agent-a',
-        taskId: 'task-a',
+        taskId: 1019,
       })
       expect(result.stdout.trim()).toBe('|||||push origin main')
     } finally {

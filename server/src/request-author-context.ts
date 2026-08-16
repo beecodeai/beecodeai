@@ -7,7 +7,7 @@ import type { Author } from './task-events.js'
 type Context = {
   sessionId: string
   agentId: string
-  taskId: string
+  taskId: number
 }
 function parseContext(encoded: string): Context {
   if (!/^[A-Za-z0-9_-]+$/.test(encoded))
@@ -22,7 +22,7 @@ function parseContext(encoded: string): Context {
     .object({
       sessionId: z.string().min(1),
       agentId: z.string().min(1),
-      taskId: z.string().min(1),
+      taskId: z.number().int().positive(),
     })
     .safeParse(value)
   if (!result.success) throw new RpcError('InvalidParams', 'Invalid Session context')
@@ -35,7 +35,7 @@ export function resolveRequestAuthor(ctx: Parameters<RpcHandler>[0]): Author {
   const session = getRow(db, 'sessions', context.sessionId)
   if (!session)
     throw new RpcError('SessionNotFound', 'Session not found', { sessionId: context.sessionId })
-  const taskId = String(session.taskId)
+  const taskId = Number(session.taskId)
   const agentId = String(session.agentId)
   const task = getRow(db, 'tasks', taskId)
   if (!task) objectNotFound('task', taskId)
@@ -58,7 +58,7 @@ export function isPrivilegedExecutor(db: Database.Database, author: Author): boo
 export function isActiveTaskRole(
   db: Database.Database,
   author: Author,
-  taskId: string,
+  taskId: number,
   role: 'executor' | 'reviewer',
 ): boolean {
   if (author.type !== 'agent' || author.taskId !== taskId) return false

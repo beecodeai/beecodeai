@@ -39,6 +39,13 @@ export function stringArray(value: unknown): string[] {
     throw new Error('InvalidCanonicalJson')
   return parsed
 }
+export function numberArray(value: unknown): number[] {
+  if (typeof value !== 'string') throw new Error('InvalidCanonicalJson')
+  const parsed: unknown = JSON.parse(value)
+  if (!Array.isArray(parsed) || !parsed.every((item) => Number.isInteger(item) && item > 0))
+    throw new Error('InvalidCanonicalJson')
+  return parsed
+}
 export function repoRow(row: Record<string, unknown>) {
   return {
     id: String(row.id),
@@ -59,8 +66,7 @@ export function repoRow(row: Record<string, unknown>) {
 }
 export function taskRow(row: Record<string, unknown>) {
   return {
-    id: String(row.id),
-    num: Number(row.num),
+    id: Number(row.id),
     repoId: String(row.repoId),
     title: String(row.title),
     description: String(row.description),
@@ -70,7 +76,7 @@ export function taskRow(row: Record<string, unknown>) {
     executorAgentId: row.executorAgentId === null ? null : String(row.executorAgentId),
     reviewerAgentId: row.reviewerAgentId === null ? null : String(row.reviewerAgentId),
     lastEventId: row.lastEventId === null ? null : Number(row.lastEventId),
-    relatedIds: stringArray(row.relatedIds),
+    relatedIds: numberArray(row.relatedIds),
     createdAt: Number(row.createdAt),
     updatedAt: Number(row.updatedAt),
     closedAt: row.closedAt === null ? null : Number(row.closedAt),

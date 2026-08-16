@@ -56,7 +56,7 @@ const mocks = vi.hoisted(() => ({
 const sessions = [
   {
     id: 'session-a',
-    taskId: 'task-1',
+    taskId: 101,
     computerId: 'computer-a',
     agentId: 'agent-a',
     desiredState: 'active',
@@ -66,7 +66,7 @@ const sessions = [
   },
   {
     id: 'session-b',
-    taskId: 'task-1',
+    taskId: 101,
     computerId: 'computer-b',
     agentId: 'agent-b',
     desiredState: 'ended',
@@ -121,14 +121,14 @@ vi.mock('@/services/agent-client', () => ({ getClient: () => null }))
 vi.mock('@/services/task-store', () => ({
   useTaskStore: (selector: (state: unknown) => unknown) =>
     selector({
-      tasks: { 'task-1': { id: 'task-1', title: 'Task', status: 'open' } },
+      tasks: { 101: { id: 101, title: 'Task', status: 'open' } },
       fetchTasks: vi.fn(),
     }),
 }))
 vi.mock('@/services/session-store', () => ({
   useSessionStore: (selector: (state: unknown) => unknown) =>
     selector({
-      sessions: { 'task-1': sessions },
+      sessions: { 101: sessions },
       blocks: {},
       loading: false,
       fetchSessions: vi.fn(),
@@ -169,7 +169,7 @@ import { SessionDetail } from '@/pages/tasks/session-detail'
 function Navigation() {
   const navigate = useNavigate()
   return (
-    <button type="button" onClick={() => navigate('/home/tasks/task-1/sessions/session-b')}>
+    <button type="button" onClick={() => navigate('/home/tasks/101/sessions/session-b')}>
       Session B
     </button>
   )
@@ -177,7 +177,7 @@ function Navigation() {
 
 function Subject() {
   return (
-    <MemoryRouter initialEntries={['/home/tasks/task-1/sessions/session-a']}>
+    <MemoryRouter initialEntries={['/home/tasks/101/sessions/session-a']}>
       <Navigation />
       <Routes>
         <Route path="/home/tasks/:id/sessions/:sessionId" element={<SessionDetail />} />

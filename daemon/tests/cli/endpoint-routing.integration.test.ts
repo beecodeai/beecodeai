@@ -197,7 +197,7 @@ async function runCli(
     daemonUrl,
     sessionId: 'session-route-test',
     agentId: 'agent-route-test',
-    taskId: 'task-route-test',
+    taskId: 513,
   })
   return new Promise((resolveRun, reject) => {
     const cwd = mkdtempSync(join(tmpdir(), 'cli-routing-'))
@@ -263,7 +263,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
       request: {
         method: 'POST',
         path: '/api/pullRequest/view',
-        body: { taskId: 'task-route-test', url: 'https://github.com/acme/repo/pull/1' },
+        body: { taskId: 513, url: 'https://github.com/acme/repo/pull/1' },
       },
     },
     {
@@ -337,11 +337,11 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     },
     {
       name: 'Comment list',
-      args: ['comment', 'list', '--task-id', 'task-a', '--after-id', '7'],
+      args: ['comment', 'list', '--task-id', '101', '--after-id', '7'],
       request: {
         method: 'POST',
         path: '/api/comment/list',
-        body: { taskId: 'task-a', afterEventId: 7 },
+        body: { taskId: 101, afterEventId: 7 },
       },
     },
     {
@@ -350,7 +350,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
         'comment',
         'create',
         '--task-id',
-        'task-a',
+        '101',
         '--content',
         'done',
         '--workflow-action',
@@ -360,11 +360,11 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
         method: 'POST',
         path: '/api/comment/create',
         body: {
-          taskId: 'task-a',
+          taskId: 101,
           content: 'done',
           authorId: 'agent-route-test',
           authorType: 'agent',
-          authorTaskId: 'task-route-test',
+          authorTaskId: 513,
           workflowAction: 'request-review',
         },
       },
@@ -420,7 +420,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
           agentId: 'agent-route-test',
           authorType: 'agent',
           authorId: 'agent-route-test',
-          authorTaskId: 'task-route-test',
+          authorTaskId: 513,
           contents: ['fact'],
         },
       },
@@ -435,7 +435,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
           agentId: 'agent-route-test',
           authorType: 'agent',
           authorId: 'agent-route-test',
-          authorTaskId: 'task-route-test',
+          authorTaskId: 513,
           ids: [1],
         },
       },
@@ -450,7 +450,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
           agentId: 'agent-route-test',
           authorType: 'agent',
           authorId: 'agent-route-test',
-          authorTaskId: 'task-route-test',
+          authorTaskId: 513,
           id: 1,
           content: 'updated',
         },
@@ -466,7 +466,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
           agentId: 'agent-route-test',
           authorType: 'agent',
           authorId: 'agent-route-test',
-          authorTaskId: 'task-route-test',
+          authorTaskId: 513,
           ids: [1],
         },
       },
@@ -510,7 +510,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
         method: 'POST',
         path: '/api/pullRequest/merge',
         body: {
-          taskId: 'task-route-test',
+          taskId: 513,
           url: 'https://github.com/acme/repo/pull/1',
         },
       },
@@ -553,7 +553,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
       request: {
         method: 'POST',
         path: '/api/session/list',
-        body: { taskId: 'task-route-test', lastStatus: 'turn_running' },
+        body: { taskId: 513, lastStatus: 'turn_running' },
       },
     },
     {
@@ -572,11 +572,11 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     },
     {
       name: 'Task get',
-      args: ['task', 'get', '--id', 'task-a'],
+      args: ['task', 'get', '--id', '101'],
       request: {
         method: 'POST',
         path: '/api/task/get',
-        body: { id: 'task-a' },
+        body: { id: 101 },
       },
     },
     {
@@ -590,133 +590,143 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
           title: 'title',
           authorId: 'agent-route-test',
           authorType: 'agent',
-          authorTaskId: 'task-route-test',
+          authorTaskId: 513,
         },
       },
     },
     {
       name: 'Task update',
-      args: ['task', 'update', '--id', 'task-a', '--title', 'next'],
+      args: ['task', 'update', '--id', '101', '--title', 'next'],
       request: {
         method: 'POST',
         path: '/api/task/update',
         body: {
-          id: 'task-a',
+          id: 101,
           authorId: 'agent-route-test',
           authorType: 'agent',
-          authorTaskId: 'task-route-test',
+          authorTaskId: 513,
           title: 'next',
         },
       },
     },
     {
       name: 'Task close',
-      args: ['task', 'close', '--id', 'task-a'],
+      args: ['task', 'close', '--id', '101'],
       request: {
         method: 'POST',
         path: '/api/task/close',
         body: {
-          id: 'task-a',
+          id: 101,
           authorId: 'agent-route-test',
           authorType: 'agent',
-          authorTaskId: 'task-route-test',
+          authorTaskId: 513,
         },
       },
     },
     {
       name: 'Task reopen',
-      args: ['task', 'reopen', '--id', 'task-a'],
+      args: ['task', 'reopen', '--id', '101'],
       request: {
         method: 'POST',
         path: '/api/task/reopen',
         body: {
-          id: 'task-a',
+          id: 101,
           authorId: 'agent-route-test',
           authorType: 'agent',
-          authorTaskId: 'task-route-test',
+          authorTaskId: 513,
         },
       },
     },
     {
       name: 'Task auto follow-up',
-      args: ['task', 'auto-follow-up', '--id', 'task-a', '--disable'],
+      args: ['task', 'auto-follow-up', '--id', '101', '--disable'],
       request: {
         method: 'POST',
         path: '/api/task/setAutoFollowUp',
         body: {
-          id: 'task-a',
+          id: 101,
           enabled: false,
           authorId: 'agent-route-test',
           authorType: 'agent',
-          authorTaskId: 'task-route-test',
+          authorTaskId: 513,
         },
       },
     },
     {
       name: 'Task update agents',
-      args: ['task', 'update-agents', '--id', 'task-a', '--pause', 'agent-a'],
+      args: ['task', 'update-agents', '--id', '101', '--pause', 'agent-a'],
       request: {
         method: 'POST',
         path: '/api/task/updateAgents',
         body: {
-          id: 'task-a',
+          id: 101,
           changes: [{ action: 'pause_agent', agentId: 'agent-a' }],
           authorId: 'agent-route-test',
           authorType: 'agent',
-          authorTaskId: 'task-route-test',
+          authorTaskId: 513,
         },
       },
     },
     {
       name: 'Task link',
-      args: ['task', 'link', '--id', 'task-a', '--related-id', 'task-b'],
+      args: ['task', 'link', '--id', '101', '--related-id', '102'],
       request: {
         method: 'POST',
         path: '/api/task/link',
         body: {
-          id: 'task-a',
-          relatedId: 'task-b',
+          id: 101,
+          relatedId: 102,
           authorId: 'agent-route-test',
           authorType: 'agent',
-          authorTaskId: 'task-route-test',
+          authorTaskId: 513,
         },
       },
     },
     {
-      name: 'Task copy',
-      args: ['task', 'copy', '--id', 'task-a', '--target-repo-id', 'repo-b'],
+      name: 'Task change repo without reset confirmation',
+      args: ['task', 'change-repo', '--id', '101', '--target-repo-id', 'repo-b'],
       request: {
         method: 'POST',
-        path: '/api/task/copy',
+        path: '/api/task/changeRepo',
         body: {
-          id: 'task-a',
-          targetRepoId: 'repo-b',
-          authorId: 'agent-route-test',
-          authorType: 'agent',
-          authorTaskId: 'task-route-test',
+          id: 101,
+          repoId: 'repo-b',
+        },
+      },
+    },
+    {
+      name: 'Task change repo with reset confirmation',
+      args: ['task', 'change-repo', '--id', '101', '--target-repo-id', 'repo-b', '--confirm-reset'],
+      request: {
+        method: 'POST',
+        path: '/api/task/changeRepo',
+        body: {
+          id: 101,
+          repoId: 'repo-b',
+          confirmReset: true,
         },
       },
     },
     {
       name: 'Task events',
-      args: ['task', 'events', '--id', 'task-a', '--after-id', '7'],
+      args: ['task', 'events', '--id', '101', '--after-id', '7'],
       request: {
         method: 'POST',
         path: '/api/task/getEvents',
-        body: { taskId: 'task-a', afterEventId: 7 },
+        body: { taskId: 101, afterEventId: 7 },
       },
     },
     {
       name: 'Task trigger',
-      args: ['task', 'trigger', '--id', 'task-a'],
+      args: ['task', 'trigger', '--id', '101'],
       request: {
         method: 'POST',
         path: '/api/task/trigger',
         body: {
-          id: 'task-a',
+          id: 101,
           authorId: 'agent-route-test',
           authorType: 'agent',
-          authorTaskId: 'task-route-test',
+          authorTaskId: 513,
         },
       },
     },
@@ -893,7 +903,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     const request = {
       method: 'POST',
       path: '/api/pullRequest/view',
-      body: { taskId: 'task-route-test', url: 'https://github.com/acme/repo/pull/1' },
+      body: { taskId: 513, url: 'https://github.com/acme/repo/pull/1' },
     }
     const server = await startStrictEndpoint([request], 500)
     const daemon = await startStrictEndpoint([])
@@ -1033,7 +1043,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
         expect(contentType).toMatch(/^multipart\/form-data; boundary=/)
         const text = body.toString('utf8')
         expect(text).not.toContain('name="sessionId"')
-        expect(text).toContain('name="taskId"\r\n\r\ntask-route-test')
+        expect(text).toContain('name="taskId"\r\n\r\n513')
         expect(text).toContain('name="file"; filename="note.txt"')
         expect(text).toContain('\r\n\r\nhello strict upload\r\n')
       },
@@ -1157,7 +1167,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     const request = {
       method: 'POST',
       path: '/api/task/get',
-      body: { id: 'task-route-test' },
+      body: { id: 513 },
     }
     const server = await startStrictEndpoint([request])
     const daemon = await startStrictEndpoint([])
@@ -1209,7 +1219,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
       '/control/api/attachment/get',
       {
         sessionId: 'session-route-test',
-        taskId: 'task-route-test',
+        taskId: 513,
         id: 'attachment-a',
       },
     ],
@@ -1219,7 +1229,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
       '/control/api/attachment/delete',
       {
         sessionId: 'session-route-test',
-        taskId: 'task-route-test',
+        taskId: 513,
         id: 'attachment-a',
       },
     ],

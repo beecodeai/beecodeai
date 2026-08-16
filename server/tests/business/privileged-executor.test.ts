@@ -80,12 +80,12 @@ beforeEach(async () => {
       ('target-executor','c','claude',1,1),
       ('target-reviewer','c','claude',1,1);
     INSERT INTO repos(id,repoType,gitUrl,createdAt,updatedAt) VALUES('r','git','https://github.com/acme/repo.git',1,1);
-    INSERT INTO tasks(id,num,repoId,title,status,agentIds,executorAgentId,reviewerAgentId,workflowStage,privilegedMode,createdAt,updatedAt) VALUES
-      ('source',1,'r','Source','open','["coordinator"]','coordinator','coordinator','developing',0,1,1),
-      ('target',2,'r','Target','open','["target-executor","target-reviewer"]','target-executor','target-executor','proposed',0,1,1);
+    INSERT INTO tasks(id,repoId,title,status,agentIds,executorAgentId,reviewerAgentId,workflowStage,privilegedMode,createdAt,updatedAt) VALUES
+      (1,'r','Source','open','["coordinator"]','coordinator','coordinator','developing',0,1,1),
+      (2,'r','Target','open','["target-executor","target-reviewer"]','target-executor','target-executor','proposed',0,1,1);
     INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES
-      ('source-session','source','coordinator','c','active',1,1),
-      ('target-session','target','target-executor','c','active',1,1);
+      ('source-session',1,'coordinator','c','active',1,1),
+      ('target-session',2,'target-executor','c','active',1,1);
   `)
   deps = createServerDependencies(db, { publicUrl: 'https://center.test' })
   api = createServer(
@@ -110,7 +110,7 @@ function sourceContext() {
     JSON.stringify({
       sessionId: 'source-session',
       agentId: 'coordinator',
-      taskId: 'source',
+      taskId: 1,
     }),
   ).toString('base64url')
 }
@@ -130,29 +130,27 @@ async function agentRpc(method: string, params: unknown) {
 describe('privileged executor Boss-equivalent permissions', () => {
   it('allows cross-task member management only after the source executor gains privilege', async () => {
     const params = {
-      id: 'target',
+      id: 2,
       changes: [{ action: 'assign_role', role: 'reviewer', toAgentId: 'target-reviewer' }],
     }
     const denied = await agentRpc('task/updateAgents', params)
     expect(denied.response.status).toBe(403)
     expect(denied.body.code).toBe('PermissionDenied')
 
-    db.sqlite.prepare("UPDATE tasks SET privilegedMode=1 WHERE id='source'").run()
+    db.sqlite.prepare('UPDATE tasks SET privilegedMode=1 WHERE id=1').run()
     const allowed = await agentRpc('task/updateAgents', params)
     expect(allowed.response.status).toBe(200)
     expect(allowed.body.reviewerAgentId).toBe('target-reviewer')
     expect(
       db.sqlite
-        .prepare(
-          "SELECT authorId,authorTaskId FROM taskEvents WHERE taskId='target' ORDER BY id DESC",
-        )
+        .prepare('SELECT authorId,authorTaskId FROM taskEvents WHERE taskId=2 ORDER BY id DESC')
         .get(),
-    ).toEqual({ authorId: 'coordinator', authorTaskId: 'source' })
+    ).toEqual({ authorId: 'coordinator', authorTaskId: 1 })
   })
 
   it('allows cross-task Boss workflow actions only for the privileged source executor', async () => {
     const params = {
-      taskId: 'target',
+      taskId: 2,
       content: 'approve child proposal',
       attachmentRefs: [],
       workflowAction: 'approve-proposal',
@@ -161,23 +159,23 @@ describe('privileged executor Boss-equivalent permissions', () => {
     expect(denied.response.status).toBe(403)
     expect(denied.body.code).toBe('PermissionDenied')
 
-    db.sqlite.prepare("UPDATE tasks SET privilegedMode=1 WHERE id='source'").run()
+    db.sqlite.prepare('UPDATE tasks SET privilegedMode=1 WHERE id=1').run()
     const allowed = await agentRpc('comment/create', params)
     expect(allowed.response.status).toBe(200)
-    expect(db.sqlite.prepare("SELECT workflowStage FROM tasks WHERE id='target'").get()).toEqual({
+    expect(db.sqlite.prepare('SELECT workflowStage FROM tasks WHERE id=2').get()).toEqual({
       workflowStage: 'developing',
     })
   })
 
   it('allows the privileged source executor to merge a cross-task BPR', async () => {
-    const params = { taskId: 'target', url: 'https://github.com/acme/repo/pull/42' }
+    const params = { taskId: 2, url: 'https://github.com/acme/repo/pull/42' }
     const denied = await agentRpc('pullRequest/merge', params)
     expect(denied.response.status).toBe(403)
     expect(denied.body.code).toBe('PermissionDenied')
     expect(daemonCalls).toEqual(['/api/daemon/pullRequest/view'])
 
     daemonCalls.length = 0
-    db.sqlite.prepare("UPDATE tasks SET privilegedMode=1 WHERE id='source'").run()
+    db.sqlite.prepare('UPDATE tasks SET privilegedMode=1 WHERE id=1').run()
     const allowed = await agentRpc('pullRequest/merge', params)
     expect(allowed.response.status).toBe(200)
     expect(allowed.body.outcome).toBe('merged')
@@ -189,27 +187,25 @@ describe('privileged executor Boss-equivalent permissions', () => {
   })
 
   it('keeps the privileged Agent own-task executor workflow actions', async () => {
-    db.sqlite.prepare("UPDATE tasks SET privilegedMode=1 WHERE id='source'").run()
+    db.sqlite.prepare('UPDATE tasks SET privilegedMode=1 WHERE id=1').run()
     const result = await agentRpc('comment/create', {
-      taskId: 'source',
+      taskId: 1,
       content: 'ready for review',
       attachmentRefs: [],
       workflowAction: 'request-review',
     })
     expect(result.response.status).toBe(200)
-    expect(db.sqlite.prepare("SELECT workflowStage FROM tasks WHERE id='source'").get()).toEqual({
+    expect(db.sqlite.prepare('SELECT workflowStage FROM tasks WHERE id=1').get()).toEqual({
       workflowStage: 'reviewing',
     })
   })
 
   it('rejects cross-task management when the privileged source Agent is no longer executor', async () => {
     db.sqlite
-      .prepare(
-        "UPDATE tasks SET privilegedMode=1,executorAgentId='target-executor' WHERE id='source'",
-      )
+      .prepare("UPDATE tasks SET privilegedMode=1,executorAgentId='target-executor' WHERE id=1")
       .run()
     const denied = await agentRpc('task/updateAgents', {
-      id: 'target',
+      id: 2,
       changes: [{ action: 'assign_role', role: 'reviewer', toAgentId: 'target-reviewer' }],
     })
     expect(denied.response.status).toBe(403)

@@ -22,9 +22,9 @@ export type TaskStorageDeleteResult = TaskStorage & {
 }
 
 export interface TaskSubvolumeService {
-  ensure(taskId: string): Promise<TaskStorage>
-  inspect(taskId: string): Promise<TaskStorage>
-  delete(taskId: string, options?: { sync?: boolean }): Promise<TaskStorageDeleteResult>
+  ensure(taskId: number): Promise<TaskStorage>
+  inspect(taskId: number): Promise<TaskStorage>
+  delete(taskId: number, options?: { sync?: boolean }): Promise<TaskStorageDeleteResult>
   sync(subvolumeIds?: number[]): Promise<void>
 }
 
@@ -38,17 +38,8 @@ export interface TaskSubvolumeServiceOptions {
   owner?: { uid: number; gid: number }
 }
 
-function assertTaskId(taskId: string): void {
-  if (
-    !taskId ||
-    taskId.trim() === '' ||
-    taskId.includes('/') ||
-    taskId.includes('\\') ||
-    taskId === '.' ||
-    taskId === '..'
-  ) {
-    throw new Error(`[task-subvolume] invalid task id: ${taskId}`)
-  }
+function assertTaskId(taskId: number): void {
+  if (!Number.isSafeInteger(taskId) || taskId <= 0) throw new Error('Invalid Task id')
 }
 
 function isNotFound(error: unknown): boolean {
@@ -93,9 +84,9 @@ export function createTaskSubvolumeService(
   const mkdir = options.mkdir ?? defaultMkdir
   const owner = options.owner ?? currentProcessOwner()
 
-  function target(taskId: string): string {
+  function target(taskId: number): string {
     assertTaskId(taskId)
-    return join(options.tasksRoot, taskId)
+    return join(options.tasksRoot, String(taskId))
   }
 
   async function repairSubvolumeOwner(path: string): Promise<void> {
@@ -109,7 +100,7 @@ export function createTaskSubvolumeService(
     await run(['-n', '/usr/bin/chown', '--', `${owner.uid}:${owner.gid}`, path])
   }
 
-  async function inspect(taskId: string): Promise<TaskStorage> {
+  async function inspect(taskId: number): Promise<TaskStorage> {
     if (!options.enabled) return { kind: 'disabled' }
 
     const path = target(taskId)
@@ -134,7 +125,7 @@ export function createTaskSubvolumeService(
     }
   }
 
-  async function ensure(taskId: string): Promise<TaskStorage> {
+  async function ensure(taskId: number): Promise<TaskStorage> {
     const current = await inspect(taskId)
     if (current.kind === 'subvolume') {
       await repairSubvolumeOwner(target(taskId))
@@ -179,7 +170,7 @@ export function createTaskSubvolumeService(
   }
 
   async function deleteTask(
-    taskId: string,
+    taskId: number,
     deleteOptions?: { sync?: boolean },
   ): Promise<TaskStorageDeleteResult> {
     const startedAt = Date.now()
@@ -218,16 +209,16 @@ function getDefaultService(): TaskSubvolumeService {
   return defaultService
 }
 
-export function ensureTaskSubvolume(taskId: string): Promise<TaskStorage> {
+export function ensureTaskSubvolume(taskId: number): Promise<TaskStorage> {
   return getDefaultService().ensure(taskId)
 }
 
-export function inspectTaskStorage(taskId: string): Promise<TaskStorage> {
+export function inspectTaskStorage(taskId: number): Promise<TaskStorage> {
   return getDefaultService().inspect(taskId)
 }
 
 export function deleteTaskStorage(
-  taskId: string,
+  taskId: number,
   options?: { sync?: boolean },
 ): Promise<TaskStorageDeleteResult> {
   return getDefaultService().delete(taskId, options)

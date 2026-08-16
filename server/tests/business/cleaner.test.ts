@@ -52,10 +52,10 @@ beforeEach(async () => {
     INSERT INTO computers(id,displayName,daemonEndpoint,createdAt,updatedAt) VALUES('ca','A','${endpointA}',1,1),('cb','B','${endpointB}',1,1);
     INSERT INTO agents(id,computerId,runtimeType,createdAt,updatedAt) VALUES('a','ca','claude',1,1),('b','cb','claude',1,1);
     INSERT INTO repos(id,repoType,gitUrl,createdAt,updatedAt) VALUES('r','git','https://github.com/x/y.git',1,1);
-    INSERT INTO tasks(id,num,repoId,title,status,closedAt,relatedIds,createdAt,updatedAt) VALUES('old',1,'r','Old','closed',10,'["keep"]',1,1),('keep',2,'r','Keep','open',NULL,'["old"]',1,1);
-    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,desiredReason,desiredEndedAt,createdAt,updatedAt) VALUES('sa','old','a','ca','ended','close',10,1,1),('sb','old','b','cb','ended','close',10,1,1);
-    INSERT INTO taskEvents(taskId,type,authorType,createdAt,content) VALUES('old','comment','human',1,'x');
-    INSERT INTO attachments(id,taskId,filename,extension,mediaType,sizeBytes,createdAt) VALUES('0198a123-4567-7890-abcd-ef0123456789','old','x.txt','txt','text/plain',1,1);
+    INSERT INTO tasks(id,repoId,title,status,closedAt,relatedIds,createdAt,updatedAt) VALUES(1,'r','Old','closed',10,'[2]',1,1),(2,'r','Keep','open',NULL,'[1]',1,1);
+    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,desiredReason,desiredEndedAt,createdAt,updatedAt) VALUES('sa',1,'a','ca','ended','close',10,1,1),('sb',1,'b','cb','ended','close',10,1,1);
+    INSERT INTO taskEvents(taskId,type,authorType,createdAt,content) VALUES(1,'comment','human',1,'x');
+    INSERT INTO attachments(id,taskId,filename,extension,mediaType,sizeBytes,createdAt) VALUES('0198a123-4567-7890-abcd-ef0123456789',1,'x.txt','txt','text/plain',1,1);
   `)
   writeFileSync(join(attachments, '20260813/x.txt'), 'x')
 })
@@ -73,18 +73,16 @@ function cleaner() {
   })
 }
 function expectCentralDataPreserved() {
-  expect(db.sqlite.prepare("SELECT COUNT(*) AS n FROM tasks WHERE id='old'").get()).toEqual({
+  expect(db.sqlite.prepare('SELECT COUNT(*) AS n FROM tasks WHERE id=1').get()).toEqual({
     n: 1,
   })
-  expect(db.sqlite.prepare("SELECT COUNT(*) AS n FROM sessions WHERE taskId='old'").get()).toEqual({
+  expect(db.sqlite.prepare('SELECT COUNT(*) AS n FROM sessions WHERE taskId=1').get()).toEqual({
     n: 2,
   })
-  expect(db.sqlite.prepare("SELECT relatedIds FROM tasks WHERE id='keep'").get()).toEqual({
-    relatedIds: '["old"]',
+  expect(db.sqlite.prepare('SELECT relatedIds FROM tasks WHERE id=2').get()).toEqual({
+    relatedIds: '[1]',
   })
-  expect(
-    db.sqlite.prepare("SELECT COUNT(*) AS n FROM taskEvents WHERE taskId='old'").get(),
-  ).toEqual({
+  expect(db.sqlite.prepare('SELECT COUNT(*) AS n FROM taskEvents WHERE taskId=1').get()).toEqual({
     n: 1,
   })
   expect(db.sqlite.prepare('SELECT COUNT(*) AS n FROM attachments').get()).toEqual({ n: 1 })
@@ -94,11 +92,11 @@ function expectCentralDataPreserved() {
 it('asks every involved Computer to clean the Task and never mutates central data', async () => {
   const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
   await cleaner().tick()
-  expect(calls).toEqual([`a:/api/daemon/task/cleanup:old`, `b:/api/daemon/task/cleanup:old`])
+  expect(calls).toEqual([`a:/api/daemon/task/cleanup:1`, `b:/api/daemon/task/cleanup:1`])
   expect(errors).toHaveBeenCalledTimes(1)
   expect(JSON.parse(String(errors.mock.calls[0]?.[0]))).toMatchObject({
     component: 'cleaner',
-    taskId: 'old',
+    taskId: 1,
     computerId: 'cb',
     phase: 'remote',
   })
@@ -111,10 +109,10 @@ it('retries idempotent Task cleanup on later ticks while preserving all central 
   await instance.tick()
   await instance.tick()
   expect(calls).toEqual([
-    `a:/api/daemon/task/cleanup:old`,
-    `b:/api/daemon/task/cleanup:old`,
-    `a:/api/daemon/task/cleanup:old`,
-    `b:/api/daemon/task/cleanup:old`,
+    `a:/api/daemon/task/cleanup:1`,
+    `b:/api/daemon/task/cleanup:1`,
+    `a:/api/daemon/task/cleanup:1`,
+    `b:/api/daemon/task/cleanup:1`,
   ])
   expectCentralDataPreserved()
 })
