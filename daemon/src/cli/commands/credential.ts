@@ -3,7 +3,7 @@
  *
  * beecodeai credential list
  * beecodeai credential get --id <id>
- * beecodeai credential create --id <id> [--name <name>] [--description <desc>]
+ * beecodeai credential create --name <name> [--description <desc>]
  *   [--instructions <text>] [--env-file <path>] [--file <path>...]
  * beecodeai credential update --id <id> [--name <name>] [--description <desc>]
  *   [--instructions <text>] [--env-file <path>] [--file <path>...] [--delete-file <name>...]
@@ -123,7 +123,6 @@ export function registerCredentialCommands(program: Command): void {
           file?: string[]
         }) => {
           const params: Record<string, unknown> = { name: opts.name }
-          if (opts.name !== undefined) params.name = opts.name
           if (opts.description !== undefined) params.description = opts.description
           if (opts.instructions !== undefined) params.instructions = opts.instructions
           if (opts.envFile !== undefined) params.envText = readFileSync(opts.envFile, 'utf8')

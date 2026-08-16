@@ -3,7 +3,7 @@
  *
  * beecodeai agent list
  * beecodeai agent get --id <id>
- * beecodeai agent create --id <id> --computer-id <id> --runtime-type <type> [--name <name>] [--provider-id <id>] [--builtin-model <model>] [--description <desc>] [--order <n>]
+ * beecodeai agent create --name <name> --computer-id <id> --runtime-type <type> [--provider-id <id>] [--builtin-model <model>] [--description <desc>] [--order <n>]
  * beecodeai agent update --id <id> [--name <name>] [--provider-id <id>] [--builtin-model <model>] [--description <desc>] [--message-delivery-script <script>] [--order <n>]
  *
  * Agent 真实返回字段（来自 AgentWithPathsSchema + DB description 列）：
@@ -90,7 +90,6 @@ export function registerAgentCommands(program: Command): void {
             computerId: opts.computerId,
             runtimeType: opts.runtimeType,
           }
-          if (opts.name !== undefined) params.name = opts.name
           if (opts.providerId !== undefined) params.providerId = opts.providerId
           if (opts.builtinModel !== undefined) params.builtinModel = opts.builtinModel
           if (opts.description !== undefined) params.description = opts.description

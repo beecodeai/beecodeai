@@ -1,7 +1,7 @@
 /**
  * repo 子命令组 — 项目管理
  *
- * beecodeai repo create --id <id> [--repo-type <type>] [--git-url <url>] [--local-path <path>] [--credential-ids <ids>]
+ * beecodeai repo create --name <name> [--repo-type <type>] [--git-url <url>] [--local-path <path>] [--credential-ids <ids>]
  * beecodeai repo list
  * beecodeai repo get --id <id>
  * beecodeai repo update --id <id> [--repo-type <type>] [--git-url <url>] [--local-path <path>] [--credential-ids <ids>]
