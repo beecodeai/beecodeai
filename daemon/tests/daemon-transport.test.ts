@@ -2,7 +2,10 @@ import { request } from 'node:http'
 import { Hono } from 'hono'
 import { afterEach, describe, expect, it } from 'vitest'
 import { MAX_BODY_BYTES } from '../src/http-body'
-import { DaemonTransport } from '../src/transport/daemon-transport'
+import {
+  DAEMON_HTTP_IDLE_TIMEOUT_SECONDS,
+  DaemonTransport,
+} from '../src/transport/daemon-transport'
 
 const transports: DaemonTransport[] = []
 
@@ -23,6 +26,10 @@ async function start(app: Hono): Promise<string> {
 }
 
 describe('DaemonTransport wire protocol', () => {
+  it('keeps long lifecycle RPC connections open beyond Bun default idle timeout', () => {
+    expect(DAEMON_HTTP_IDLE_TIMEOUT_SECONDS).toBe(255)
+  })
+
   it('returns the canonical 413 JSON body and echoes a client request id', async () => {
     const app = new Hono()
     app.post('/upload', (c) => c.json({ ok: true }))

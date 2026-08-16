@@ -4,6 +4,8 @@ import { MAX_BODY_BYTES } from '../http-body'
 import { emitRequestFact } from '../request-fact'
 import type { SessionRegistry } from '../session/registry'
 
+export const DAEMON_HTTP_IDLE_TIMEOUT_SECONDS = 255
+
 export interface DaemonTransportConfig {
   host: string
   port: number
@@ -27,6 +29,7 @@ export class DaemonTransport {
         this.httpServer = Bun.serve({
           hostname: this.config.host,
           port: this.config.port,
+          idleTimeout: DAEMON_HTTP_IDLE_TIMEOUT_SECONDS,
           fetch: (request) => this.handleRequest(request),
         })
         const port = this.httpServer.port
