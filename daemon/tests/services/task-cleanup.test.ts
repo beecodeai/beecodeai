@@ -71,6 +71,24 @@ describe('Task cleanup storage', () => {
     expect(deleteTaskStorage).not.toHaveBeenCalled()
   })
 
+  it('does not delete when Btrfs inspection rejects a symlink Task root', async () => {
+    const { createTaskCleanupService } = await import('../../src/services/task-cleanup.js')
+    const symlinkError = new Error('task root is a symbolic link')
+    const rm = vi.fn()
+    const deleteTaskStorage = vi.fn()
+    const service = createTaskCleanupService({
+      taskRoot: () => '/data/tasks/task_1',
+      inspect: vi.fn().mockRejectedValue(symlinkError),
+      deleteTaskStorage,
+      lstat: vi.fn(),
+      rm,
+    })
+
+    await expect(service.cleanup('task_1')).rejects.toThrow(symlinkError)
+    expect(rm).not.toHaveBeenCalled()
+    expect(deleteTaskStorage).not.toHaveBeenCalled()
+  })
+
   it('propagates directory and Btrfs deletion failures', async () => {
     const { createTaskCleanupService } = await import('../../src/services/task-cleanup.js')
     const directoryFailure = new Error('directory delete failed')

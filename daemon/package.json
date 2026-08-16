@@ -14,6 +14,7 @@
     "test": "BEECODEAI_ENV=dev vitest run",
     "test:watch": "BEECODEAI_ENV=dev vitest --project=unit",
     "verify:message-store-multiprocess": "tsx scripts/verify-message-store-multiprocess.ts",
+    "verify:task-cleanup-btrfs": "BEECODEAI_TASK_BTRFS_SUBVOLUMES_ENABLED=1 tsx scripts/verify-task-cleanup-btrfs.ts",
     "verify:pi-worker-bootstrap": "tsx scripts/verify-runtime-worker-bootstrap.ts",
     "verify:worker-gate-concurrency": "tsx scripts/verify-worker-gate-concurrency.ts",
     "verify:pi-worker-runtime": "tsx scripts/verify-runtime-worker.ts",
