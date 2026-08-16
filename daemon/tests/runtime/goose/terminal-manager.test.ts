@@ -96,7 +96,7 @@ describe('TerminalManager', () => {
       expect(r.terminalId.length).toBeGreaterThan(0)
     })
 
-    it('gate runner 保留结构化 argv，不被 shell 解析', async () => {
+    it('结构化 argv 直接 spawn，不经 shell 解析', async () => {
       const m = new TerminalManager()
       await m.createTerminal({
         sessionId: 335153,
@@ -105,24 +105,12 @@ describe('TerminalManager', () => {
       })
       expect(spawnCalls.length).toBe(1)
       const c = spawnCalls[0]
-      expect(c.command).toBe(process.execPath)
-      expect(c.args).toEqual([
-        '--input-type=module',
-        '--eval',
-        expect.stringContaining("process.stdin.once('end'"),
-        '--',
-        '/bin/echo',
-        'comment',
-        'create',
-        '--task-id',
-        'X',
-        '--content',
-        'hello world',
-      ])
-      expect(c.options.detached).toBe(true)
+      expect(c.command).toBe('/bin/echo')
+      expect(c.args).toEqual(['comment', 'create', '--task-id', 'X', '--content', 'hello world'])
+      expect(c.options.detached).toBeUndefined()
     })
 
-    it('args 为空时 gate runner 转交给 /bin/sh -c（shell 模式）', async () => {
+    it('args 为空时直接使用 /bin/sh -c（shell 模式）', async () => {
       const m = new TerminalManager()
       // 模拟 Goose 行为：完整 shell 命令塞在 command，args 为空
       await m.createTerminal({
@@ -131,17 +119,9 @@ describe('TerminalManager', () => {
       })
       expect(spawnCalls.length).toBe(1)
       const c = spawnCalls[0]
-      expect(c.command).toBe(process.execPath)
-      expect(c.args).toEqual([
-        '--input-type=module',
-        '--eval',
-        expect.stringContaining("process.stdin.once('end'"),
-        '--',
-        '/bin/sh',
-        '-c',
-        'beecodeai comment create --task-id X --content "hello world"',
-      ])
-      expect(c.options.detached).toBe(true)
+      expect(c.command).toBe('/bin/sh')
+      expect(c.args).toEqual(['-c', 'beecodeai comment create --task-id X --content "hello world"'])
+      expect(c.options.detached).toBeUndefined()
     })
 
     it('指定 cwd', async () => {
@@ -162,7 +142,7 @@ describe('TerminalManager', () => {
       })
       const callEnv = spawnCalls[0].options.env as Record<string, string>
       expect(callEnv.MY_VAR).toBe('hello')
-      expect(callEnv.BEECODEAI_TASK_ID).toBeUndefined()
+      expect(callEnv.BEECODEAI_TASK_ID).toBe('task-1')
       expect(callEnv.PATH).toBeDefined()
     })
   })
@@ -236,6 +216,10 @@ describe('TerminalManager', () => {
         sessionId: 335153,
         command: 'sleep',
         args: ['10'],
+      })
+      lastChild().kill.mockImplementation((signal) => {
+        exitLast(null, signal)
+        return true
       })
       await m.killTerminal({ terminalId, sessionId: 335153 })
       expect(lastChild().kill).toHaveBeenCalledWith('SIGTERM')
