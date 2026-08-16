@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createCcusageRunner } from '../../src/services/ccusage-runner'
+import { CcusageUnavailableError, createCcusageRunner } from '../../src/services/ccusage-runner'
 
 function createChildProcess() {
   const events = new EventEmitter()
@@ -27,10 +27,9 @@ afterEach(() => {
 })
 
 describe('createCcusageRunner', () => {
-  it('runs the packaged CLI through Node with fixed offline JSON arguments', async () => {
+  it('runs the login-PATH ccusage product with fixed offline JSON arguments', async () => {
     const execute = vi.fn(async () => '{"daily":[],"totals":null}')
     const runner = createCcusageRunner({
-      cliPath: '/app/node_modules/ccusage/src/cli.js',
       execute,
       timeoutMs: 15_000,
     })
@@ -44,9 +43,8 @@ describe('createCcusageRunner', () => {
     ).resolves.toEqual({ daily: [], totals: null })
 
     expect(execute).toHaveBeenCalledWith(
-      process.execPath,
+      'ccusage',
       [
-        '/app/node_modules/ccusage/src/cli.js',
         'claude',
         'daily',
         '--since',
@@ -63,9 +61,24 @@ describe('createCcusageRunner', () => {
     )
   })
 
+  it('classifies a missing login-PATH product as unavailable', async () => {
+    const runner = createCcusageRunner({
+      execute: async () => {
+        throw new CcusageUnavailableError('ccusage is not installed')
+      },
+    })
+
+    await expect(
+      runner('claude', 'daily', {
+        since: '2026-07-27',
+        until: '2026-08-02',
+        timezone: 'Asia/Shanghai',
+      }),
+    ).rejects.toBeInstanceOf(CcusageUnavailableError)
+  })
+
   it('reports invalid JSON from ccusage instead of hiding it', async () => {
     const runner = createCcusageRunner({
-      cliPath: '/ccusage/cli.js',
       execute: async () => 'not json',
     })
 
@@ -80,7 +93,7 @@ describe('createCcusageRunner', () => {
 
   it('includes the selected end date in Claude session reports', async () => {
     const execute = vi.fn(async () => '{"sessions":[],"totals":null}')
-    const runner = createCcusageRunner({ cliPath: '/ccusage/cli.js', execute })
+    const runner = createCcusageRunner({ execute })
 
     await runner('claude', 'session', {
       since: '2026-07-27',
@@ -89,7 +102,7 @@ describe('createCcusageRunner', () => {
     })
 
     expect(execute).toHaveBeenCalledWith(
-      process.execPath,
+      'ccusage',
       expect.arrayContaining(['--until', '2026-08-03']),
       15_000,
     )
@@ -99,7 +112,6 @@ describe('createCcusageRunner', () => {
     vi.useFakeTimers()
     const process = createChildProcess()
     const runner = createCcusageRunner({
-      cliPath: '/ccusage/cli.js',
       spawnCommand: vi.fn(() => process.child),
       timeoutMs: 25,
     })
@@ -120,7 +132,6 @@ describe('createCcusageRunner', () => {
   it('terminates ccusage when stdout exceeds the configured limit', async () => {
     const process = createChildProcess()
     const runner = createCcusageRunner({
-      cliPath: '/ccusage/cli.js',
       spawnCommand: vi.fn(() => process.child),
     })
     const result = runner('codex', 'session', {
@@ -138,7 +149,6 @@ describe('createCcusageRunner', () => {
   it('includes stderr when ccusage exits with a non-zero code', async () => {
     const process = createChildProcess()
     const runner = createCcusageRunner({
-      cliPath: '/ccusage/cli.js',
       spawnCommand: vi.fn(() => process.child),
     })
     const result = runner('claude', 'session', {
@@ -156,7 +166,6 @@ describe('createCcusageRunner', () => {
   it('reports an error emitted while spawning ccusage', async () => {
     const process = createChildProcess()
     const runner = createCcusageRunner({
-      cliPath: '/ccusage/cli.js',
       spawnCommand: vi.fn(() => process.child),
     })
     const result = runner('codex', 'daily', {

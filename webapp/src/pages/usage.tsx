@@ -237,6 +237,14 @@ export function UsagePage() {
 
 function SourceCard({ source }: { source: UsageSourceReport }) {
   const label = source.source === 'claude' ? 'Claude' : 'Codex'
+  if (source.status === 'unavailable') {
+    return (
+      <div className="rounded-xl border border-border bg-background p-3">
+        <p className="text-sm font-semibold text-foreground">{label}</p>
+        <p className="mt-2 text-xs leading-5 text-muted-foreground">未安装 ccusage</p>
+      </div>
+    )
+  }
   if (source.status === 'error') {
     return (
       <div className="rounded-xl border border-destructive/20 bg-background p-3">

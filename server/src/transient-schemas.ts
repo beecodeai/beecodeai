@@ -110,6 +110,10 @@ export const usageResponse = strict({
       }),
       strict({
         source: z.enum(['claude', 'codex']),
+        status: z.literal('unavailable'),
+      }),
+      strict({
+        source: z.enum(['claude', 'codex']),
         status: z.literal('error'),
         error: z.string(),
       }),

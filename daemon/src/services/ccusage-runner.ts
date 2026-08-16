@@ -1,18 +1,15 @@
 import { spawn } from 'node:child_process'
-import { createRequire } from 'node:module'
-import { dirname, join } from 'node:path'
+import { buildLoginSeed, buildLoginShellInvocation } from './login-shell'
 import type { UsageCommandRunner } from './usage-report'
 
 const DEFAULT_TIMEOUT_MS = 15_000
 const MAX_OUTPUT_BYTES = 32 * 1024 * 1024
 
-export const CCUSAGE_VERSION = '20.0.19'
-const require = createRequire(import.meta.url)
+export const CCUSAGE_VERSION = 'external'
 
 type ExecuteCommand = (command: string, args: string[], timeoutMs: number) => Promise<string>
 
 interface CcusageRunnerOptions {
-  cliPath?: string
   execute?: ExecuteCommand
   timeoutMs?: number
   spawnCommand?: SpawnCommand
@@ -32,11 +29,22 @@ interface SpawnedCommand {
 type SpawnCommand = (
   command: string,
   args: string[],
-  options: { shell: false; stdio: ['ignore', 'pipe', 'pipe'] },
+  options: {
+    cwd: string
+    env: NodeJS.ProcessEnv
+    shell: false
+    stdio: ['ignore', 'pipe', 'pipe']
+  },
 ) => SpawnedCommand
 
+export class CcusageUnavailableError extends Error {
+  constructor(message = 'ccusage is unavailable') {
+    super(message)
+    this.name = 'CcusageUnavailableError'
+  }
+}
+
 export function createCcusageRunner(options: CcusageRunnerOptions = {}): UsageCommandRunner {
-  const cliPath = options.cliPath ?? resolveCcusageCliPath()
   const execute =
     options.execute ??
     ((command, args, commandTimeoutMs) =>
@@ -52,7 +60,6 @@ export function createCcusageRunner(options: CcusageRunnerOptions = {}): UsageCo
     const until =
       source === 'claude' && report === 'session' ? nextCalendarDay(range.until) : range.until
     const args = [
-      cliPath,
       source,
       report,
       '--since',
@@ -65,7 +72,7 @@ export function createCcusageRunner(options: CcusageRunnerOptions = {}): UsageCo
       '--no-cost',
       '--json',
     ]
-    const output = await execute(process.execPath, args, timeoutMs)
+    const output = await execute('ccusage', args, timeoutMs)
     try {
       return JSON.parse(output) as unknown
     } catch (error) {
@@ -80,18 +87,24 @@ function nextCalendarDay(date: string): string {
   return value.toISOString().slice(0, 10)
 }
 
-export function resolveCcusageCliPath(): string {
-  return join(dirname(require.resolve('ccusage/package.json')), 'src', 'cli.js')
-}
-
 function executeCommand(
   command: string,
   args: string[],
   timeoutMs: number,
   spawnCommand: SpawnCommand,
 ): Promise<string> {
+  const cwd = process.env.HOME || process.cwd()
+  const invocation = buildLoginShellInvocation({
+    cwd,
+    executable: command,
+    args,
+    env: buildLoginSeed(),
+  })
+
   return new Promise((resolve, reject) => {
-    const child = spawnCommand(command, args, {
+    const child = spawnCommand(invocation.executable, invocation.args, {
+      cwd: invocation.cwd,
+      env: invocation.env,
       shell: false,
       stdio: ['ignore', 'pipe', 'pipe'],
     })
@@ -130,6 +143,10 @@ function executeCommand(
           return
         }
         const detail = Buffer.concat(stderr).toString('utf8').trim()
+        if (code === 127) {
+          reject(new CcusageUnavailableError(detail || 'ccusage is not installed'))
+          return
+        }
         reject(
           new Error(
             `ccusage exited with ${signal ? `signal ${signal}` : `code ${code}`}${detail ? `: ${detail}` : ''}`,

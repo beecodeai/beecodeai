@@ -73,7 +73,7 @@ beforeEach(async () => {
           until: '2026-01-02',
           timezone: 'UTC',
           ccusageVersion: '1',
-          sources: [],
+          sources: [{ source: 'claude', status: 'unavailable' }],
           taskUsage: [],
           attribution: {
             matchedSessions: 0,
