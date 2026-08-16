@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  buildAcceptanceLoginProfile,
   isCanonicalDaemonHealth,
   resolveProductionDaemonExecutable,
   resolveProductionServerLaunch,
@@ -8,6 +9,12 @@ import {
 } from '../../../src/acceptance/production/round'
 
 describe('production round process/readiness orchestration', () => {
+  it('seeds the isolated login shell with the acceptance host PATH', () => {
+    expect(buildAcceptanceLoginProfile("/opt/runtime's/bin:/usr/bin")).toBe(
+      "export PATH='/opt/runtime'\"'\"'s/bin:/usr/bin'\n",
+    )
+  })
+
   it('runs the compiled Server with Node even when the acceptance runner uses Bun', () => {
     expect(resolveProductionServerLaunch('/repo')).toEqual({
       command: 'node',

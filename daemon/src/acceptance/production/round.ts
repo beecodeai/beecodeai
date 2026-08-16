@@ -19,6 +19,10 @@ export function resolveProductionServerLaunch(root: string): { command: string; 
   return { command: 'node', args: [join(root, 'server/dist/index.js')] }
 }
 
+export function buildAcceptanceLoginProfile(path: string): string {
+  return `export PATH='${path.replaceAll("'", `'"'"'`)}'\n`
+}
+
 export interface Isolation {
   root: string
   serverDb: string
@@ -58,7 +62,13 @@ async function createIsolation(round: number): Promise<Isolation> {
   await chmod(root, 0o700)
   const daemonRoot = join(root, 'daemon')
   await mkdir(daemonRoot, { mode: 0o700 })
-  await mkdir(join(root, 'home'), { mode: 0o700 })
+  const home = join(root, 'home')
+  await mkdir(home, { mode: 0o700 })
+  if (!process.env.PATH) throw new Error('Acceptance host PATH is missing')
+  await writeFile(join(home, '.profile'), buildAcceptanceLoginProfile(process.env.PATH), {
+    mode: 0o600,
+    flag: 'wx',
+  })
   return { root, serverDb: join(root, 'server.db'), daemonRoot }
 }
 
