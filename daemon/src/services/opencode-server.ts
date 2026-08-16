@@ -68,15 +68,13 @@ function subscribeToServerExit(
 // ─── command → spawn/env 映射 ─────────────────────────────────────────
 
 interface CommandConfig {
-  /** spawn 命令名 */
-  spawnCmd: string
   /** 配置注入环境变量名 */
   configEnvVar: string
 }
 
 const COMMAND_CONFIGS: Record<string, CommandConfig> = {
-  opencode: { spawnCmd: 'opencode', configEnvVar: 'OPENCODE_CONFIG_CONTENT' },
-  mimo: { spawnCmd: 'mimo', configEnvVar: 'MIMOCODE_CONFIG_CONTENT' },
+  opencode: { configEnvVar: 'OPENCODE_CONFIG_CONTENT' },
+  mimo: { configEnvVar: 'MIMOCODE_CONFIG_CONTENT' },
 }
 
 function getCommandConfig(serveCommand: string): CommandConfig {
@@ -126,6 +124,8 @@ export function buildOpencodeSpawnEnv(
  * @returns { url, close } — server URL 和清理函数
  */
 export interface CreatePerSessionServerOptions {
+  /** Capability 探测得到的外部产品绝对路径。 */
+  executable: string
   /** 回调：进程 spawn 成功后立即调用，用于将 PID 提前挂入 cgroup。
    *  不传→不 attach（探测/临时路径）；传→spawn 后立即执行，失败则 kill+抛错。 */
   onSpawn?: (pid: number) => Promise<void>
@@ -141,7 +141,7 @@ export interface CreatePerSessionServerOptions {
 export async function createPerSessionServer(
   serveCommand: string,
   providers: OpencodeProviderConfig[],
-  options: CreatePerSessionServerOptions = {},
+  options: CreatePerSessionServerOptions,
 ): Promise<ServerInstance> {
   if (providers.length === 0) {
     throw new Error(`Cannot start "${serveCommand}" server with 0 providers`)
@@ -162,11 +162,15 @@ export async function createPerSessionServer(
       envVars.OPENCODE_CONFIG_DIR = options.v2ConfigDir
     }
 
-    const proc: ChildProcess = spawn('opencode', ['serve', '--hostname=127.0.0.1', '--port=0'], {
-      cwd: options.cwd,
-      env: envVars,
-      stdio: 'pipe',
-    })
+    const proc: ChildProcess = spawn(
+      options.executable,
+      ['serve', '--hostname=127.0.0.1', '--port=0'],
+      {
+        cwd: options.cwd,
+        env: envVars,
+        stdio: 'pipe',
+      },
+    )
 
     // 提前 attach：spawn 后立即将 PID 挂入 cgroup（消除逃逸窗口）
     const spawnPid = proc.pid
@@ -328,7 +332,7 @@ export async function createPerSessionServer(
 
   console.log(`[opencode-server] Starting "${serveCommand}" per-session via custom spawn...`)
 
-  const proc: ChildProcess = spawn(cfg.spawnCmd, args, {
+  const proc: ChildProcess = spawn(options.executable, args, {
     ...(options.cwd ? { cwd: options.cwd } : {}),
     detached: true,
     env,

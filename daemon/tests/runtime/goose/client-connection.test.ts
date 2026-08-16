@@ -91,7 +91,7 @@ afterEach(() => vi.clearAllMocks())
 
 describe('createGooseConnection', () => {
   it('正常创建连接（无 resourceScope）', async () => {
-    const conn = await createGooseConnection(config, '/tmp/test')
+    const conn = await createGooseConnection(config, '/tmp/test', '/opt/goose/bin/goose')
     expect(conn.proc).toBeDefined()
     expect(conn.terminalManager).toBeDefined()
     expect(conn.conn).toBeDefined()
@@ -99,7 +99,7 @@ describe('createGooseConnection', () => {
   })
 
   it('initialize 调用正确参数', async () => {
-    await createGooseConnection(config, '/tmp/test')
+    await createGooseConnection(config, '/tmp/test', '/opt/goose/bin/goose')
     expect(mockInitialize).toHaveBeenCalledWith({
       protocolVersion: 1,
       clientCapabilities: {
@@ -111,6 +111,8 @@ describe('createGooseConnection', () => {
 
   it('initialize 失败时终止进程并抛错', async () => {
     mockInitialize.mockRejectedValueOnce(new Error('init failed'))
-    await expect(createGooseConnection(config, '/tmp/test')).rejects.toThrow()
+    await expect(
+      createGooseConnection(config, '/tmp/test', '/opt/goose/bin/goose'),
+    ).rejects.toThrow()
   })
 })

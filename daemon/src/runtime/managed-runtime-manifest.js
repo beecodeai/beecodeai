@@ -8,19 +8,25 @@
  */
 export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
   claude: {
+    included: true,
+    execution: 'externalProduct',
+    command: 'claude',
     name: 'Claude Code',
     supportsBuiltinModels: false,
     acceptance: {
       probe: {
-        kind: 'package',
-        packageName: '@anthropic-ai/claude-agent-sdk',
-        remediation: 'npm ci',
+        kind: 'executable',
+        command: 'claude',
+        remediation: 'Install Claude Code and sign in',
       },
       providerProfile: 'anthropic',
       compiledAdapter: 'runtime/claude/worker-adapter.js',
     },
   },
   codex: {
+    included: true,
+    execution: 'externalProduct',
+    command: 'codex',
     name: 'Codex',
     supportsBuiltinModels: false,
     acceptance: {
@@ -34,6 +40,9 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
     },
   },
   opencode: {
+    included: true,
+    execution: 'externalProduct',
+    command: 'opencode',
     name: 'OpenCode',
     supportsBuiltinModels: false,
     acceptance: {
@@ -47,6 +56,8 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
     },
   },
   codebuddy: {
+    included: true,
+    execution: 'embedded',
     name: 'CodeBuddy',
     supportsBuiltinModels: true,
     acceptance: {
@@ -60,6 +71,9 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
     },
   },
   goose: {
+    included: true,
+    execution: 'externalProduct',
+    command: 'goose',
     name: 'Goose',
     supportsBuiltinModels: false,
     acceptance: {
@@ -74,6 +88,9 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
     },
   },
   mimocode: {
+    included: true,
+    execution: 'externalProduct',
+    command: 'mimo',
     name: 'MiMo Code',
     supportsBuiltinModels: false,
     acceptance: {
@@ -87,6 +104,8 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
     },
   },
   qwencode: {
+    included: true,
+    execution: 'embedded',
     name: 'Qwen Code',
     supportsBuiltinModels: false,
     acceptance: {
@@ -100,6 +119,8 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
     },
   },
   kimicode: {
+    included: true,
+    execution: 'embedded',
     name: 'Kimi Code',
     supportsBuiltinModels: false,
     acceptance: {
@@ -113,13 +134,14 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
     },
   },
   pi: {
+    included: true,
+    execution: 'embedded',
     name: 'Pi',
     supportsBuiltinModels: false,
     acceptance: {
       probe: {
-        kind: 'packageExecutable',
+        kind: 'package',
         packageName: '@earendil-works/pi-coding-agent',
-        relativeExecutable: 'dist/cli.js',
         remediation: 'npm ci',
       },
       providerProfile: 'openai',
@@ -134,6 +156,14 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
 export const MANAGED_RUNTIME_TYPES = /** @type {ManagedRuntimeType[]} */ (
   Object.keys(MANAGED_RUNTIME_MANIFEST)
 )
+
+/** Runtime products that must pass the production acceptance matrix. */
+export const REQUIRED_MANAGED_RUNTIME_TYPES = /** @type {const} */ ([
+  'claude',
+  'codex',
+  'goose',
+  'pi',
+])
 
 /** @param {string} runtimeType @returns {runtimeType is ManagedRuntimeType} */
 export function isManagedRuntimeType(runtimeType) {

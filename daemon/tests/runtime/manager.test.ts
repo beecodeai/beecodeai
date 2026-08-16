@@ -106,7 +106,47 @@ describe('RuntimeManager', () => {
     expect(mgr.getRuntime('pi')).toBeUndefined()
     await expect(mgr.listRuntimeInfos()).resolves.toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ type: 'pi', registered: true, version: '0.80.6' }),
+        expect.objectContaining({
+          type: 'pi',
+          registered: true,
+          included: true,
+          execution: 'embedded',
+          availability: 'available',
+          version: '0.80.6',
+        }),
+      ]),
+    )
+  })
+  it('reports a missing external product as unavailable without unregistering its adapter', async () => {
+    const mgr = new RuntimeManager()
+    mgr.registerManaged('claude', async () => undefined)
+
+    await expect(mgr.listRuntimeInfos()).resolves.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'claude',
+          registered: true,
+          included: true,
+          execution: 'externalProduct',
+          availability: 'unavailable',
+          unavailableReason: 'claude is not installed or could not be started',
+        }),
+      ]),
+    )
+  })
+
+  it('distinguishes registration failure from an adapter excluded at build time', async () => {
+    const mgr = new RuntimeManager()
+
+    await expect(mgr.listRuntimeInfos()).resolves.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'claude',
+          included: true,
+          registered: false,
+          availability: 'unavailable',
+          unavailableReason: 'Runtime adapter failed to register',
+        }),
       ]),
     )
   })

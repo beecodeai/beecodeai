@@ -150,6 +150,9 @@ describe('buildOpencodeProviderFromEnv', () => {
 
 // ─── createPerSessionServer spawn 层 — onSpawn 提前 attach ─────────────
 
+const OPENCODE_EXECUTABLE = '/home/user/.local/bin/opencode'
+const MIMO_EXECUTABLE = '/home/user/.local/bin/mimo'
+
 describe('createPerSessionServer — onSpawn (early attach)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -174,10 +177,13 @@ describe('createPerSessionServer — onSpawn (early attach)', () => {
       const { proc } = makeFakeProc(12345)
       mockSpawn.mockReturnValue(proc)
 
-      void createPerSessionServer('opencode', makeProviders(), { cwd: '/workspace/session-a' })
+      void createPerSessionServer('opencode', makeProviders(), {
+        executable: OPENCODE_EXECUTABLE,
+        cwd: '/workspace/session-a',
+      })
 
       expect(mockSpawn).toHaveBeenCalledWith(
-        'opencode',
+        OPENCODE_EXECUTABLE,
         expect.any(Array),
         expect.objectContaining({ cwd: '/workspace/session-a' }),
       )
@@ -189,7 +195,10 @@ describe('createPerSessionServer — onSpawn (early attach)', () => {
       mockSpawn.mockReturnValue(proc)
       const onSpawn = vi.fn().mockResolvedValue(undefined)
 
-      const promise = createPerSessionServer('opencode', makeProviders(), { onSpawn })
+      const promise = createPerSessionServer('opencode', makeProviders(), {
+        executable: OPENCODE_EXECUTABLE,
+        onSpawn,
+      })
 
       // onSpawn 在 createPerSessionServer 同步执行体内被调用（spawn 后立即）
       expect(onSpawn).toHaveBeenCalledTimes(1)
@@ -209,7 +218,10 @@ describe('createPerSessionServer — onSpawn (early attach)', () => {
       mockSpawn.mockReturnValue(proc)
       const onSpawn = vi.fn().mockRejectedValue(new Error('EACCES cgroup.procs'))
 
-      const promise = createPerSessionServer('opencode', makeProviders(), { onSpawn })
+      const promise = createPerSessionServer('opencode', makeProviders(), {
+        executable: OPENCODE_EXECUTABLE,
+        onSpawn,
+      })
 
       await expect(promise).rejects.toThrow(
         'Failed to attach PID 12345 to resource scope: EACCES cgroup.procs',
@@ -223,7 +235,10 @@ describe('createPerSessionServer — onSpawn (early attach)', () => {
       mockSpawn.mockReturnValue(proc)
       const onSpawn = vi.fn()
 
-      const promise = createPerSessionServer('opencode', makeProviders(), { onSpawn })
+      const promise = createPerSessionServer('opencode', makeProviders(), {
+        executable: OPENCODE_EXECUTABLE,
+        onSpawn,
+      })
 
       await expect(promise).rejects.toThrow('PID missing')
       expect(onSpawn).not.toHaveBeenCalled()
@@ -235,7 +250,9 @@ describe('createPerSessionServer — onSpawn (early attach)', () => {
       const { proc, stdout } = makeFakeProc(12345)
       mockSpawn.mockReturnValue(proc)
 
-      const promise = createPerSessionServer('opencode', makeProviders())
+      const promise = createPerSessionServer('opencode', makeProviders(), {
+        executable: OPENCODE_EXECUTABLE,
+      })
 
       stdout.emit('data', Buffer.from('opencode server listening on http://127.0.0.1:1234\n'))
 
@@ -249,7 +266,9 @@ describe('createPerSessionServer — onSpawn (early attach)', () => {
       const { proc, stdout } = makeFakeProc(12345)
       mockSpawn.mockReturnValue(proc)
 
-      const promise = createPerSessionServer('opencode', makeProviders())
+      const promise = createPerSessionServer('opencode', makeProviders(), {
+        executable: OPENCODE_EXECUTABLE,
+      })
       stdout.emit('data', Buffer.from('opencode server listening on http://127.0.0.1:1234\n'))
       const result = await promise
       proc.exitCode = 1
@@ -270,7 +289,9 @@ describe('createPerSessionServer — onSpawn (early attach)', () => {
       const { proc } = makeFakeProc(12345)
       mockSpawn.mockReturnValue(proc)
 
-      const promise = createPerSessionServer('opencode', makeProviders())
+      const promise = createPerSessionServer('opencode', makeProviders(), {
+        executable: OPENCODE_EXECUTABLE,
+      })
 
       proc.emit('exit', 1)
 
@@ -284,10 +305,13 @@ describe('createPerSessionServer — onSpawn (early attach)', () => {
       const { proc } = makeFakeProc(12345)
       mockSpawn.mockReturnValue(proc)
 
-      void createPerSessionServer('mimo', makeProviders(), { cwd: '/workspace/session-a' })
+      void createPerSessionServer('mimo', makeProviders(), {
+        executable: MIMO_EXECUTABLE,
+        cwd: '/workspace/session-a',
+      })
 
       expect(mockSpawn).toHaveBeenCalledWith(
-        'mimo',
+        MIMO_EXECUTABLE,
         expect.any(Array),
         expect.objectContaining({ cwd: '/workspace/session-a', detached: true }),
       )
@@ -301,7 +325,9 @@ describe('createPerSessionServer — onSpawn (early attach)', () => {
       const { proc, stdout } = makeFakeProc(12345)
       mockSpawn.mockReturnValue(proc)
 
-      const promise = createPerSessionServer('mimo', makeProviders())
+      const promise = createPerSessionServer('mimo', makeProviders(), {
+        executable: MIMO_EXECUTABLE,
+      })
       stdout.emit('data', Buffer.from('mimocode server listening on http://127.0.0.1:1234\n'))
       await vi.advanceTimersByTimeAsync(500)
       const server = await promise
@@ -318,7 +344,7 @@ describe('createPerSessionServer — onSpawn (early attach)', () => {
       mockSpawn.mockReturnValue(proc)
       const onSpawn = vi.fn().mockResolvedValue(undefined)
 
-      createPerSessionServer('mimo', makeProviders(), { onSpawn })
+      createPerSessionServer('mimo', makeProviders(), { executable: MIMO_EXECUTABLE, onSpawn })
 
       // onSpawn 在 createPerSessionServer 同步执行体内被调用
       expect(onSpawn).toHaveBeenCalledTimes(1)
@@ -332,7 +358,10 @@ describe('createPerSessionServer — onSpawn (early attach)', () => {
       mockSpawn.mockReturnValue(proc)
       const onSpawn = vi.fn().mockRejectedValue(new Error('EACCES'))
 
-      const promise = createPerSessionServer('mimo', makeProviders(), { onSpawn })
+      const promise = createPerSessionServer('mimo', makeProviders(), {
+        executable: MIMO_EXECUTABLE,
+        onSpawn,
+      })
 
       await expect(promise).rejects.toThrow('Failed to attach PID 12345')
       expect(killGroup).toHaveBeenCalledWith(-12345, 'SIGKILL')
@@ -345,7 +374,10 @@ describe('createPerSessionServer — onSpawn (early attach)', () => {
       mockSpawn.mockReturnValue(proc)
       const onSpawn = vi.fn()
 
-      const promise = createPerSessionServer('mimo', makeProviders(), { onSpawn })
+      const promise = createPerSessionServer('mimo', makeProviders(), {
+        executable: MIMO_EXECUTABLE,
+        onSpawn,
+      })
 
       await expect(promise).rejects.toThrow('PID missing')
       expect(onSpawn).not.toHaveBeenCalled()
@@ -357,7 +389,9 @@ describe('createPerSessionServer — onSpawn (early attach)', () => {
       const { proc } = makeFakeProc(12345)
       mockSpawn.mockReturnValue(proc)
 
-      const promise = createPerSessionServer('mimo', makeProviders())
+      const promise = createPerSessionServer('mimo', makeProviders(), {
+        executable: MIMO_EXECUTABLE,
+      })
 
       proc.emit('exit', 1)
 
@@ -372,7 +406,7 @@ describe('createPerSessionServer — onSpawn (early attach)', () => {
       stdout.on = vi.fn() // suppress data listeners
       mockSpawn.mockReturnValue(proc)
 
-      createPerSessionServer('mimo', makeProviders())
+      createPerSessionServer('mimo', makeProviders(), { executable: MIMO_EXECUTABLE })
 
       const spawnEnv = mockSpawn.mock.calls.at(-1)[2].env as Record<string, string>
       const configContent = JSON.parse(spawnEnv.MIMOCODE_CONFIG_CONTENT)

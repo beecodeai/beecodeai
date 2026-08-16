@@ -4,6 +4,7 @@
  * beecodeai upload --file <path>
  */
 
+import { once } from 'node:events'
 import { createReadStream } from 'node:fs'
 import { link, open, stat, unlink } from 'node:fs/promises'
 import { request } from 'node:http'
@@ -117,7 +118,6 @@ async function doUpload(filePath: string): Promise<void> {
       },
     )
     req.on('error', reject)
-    req.write(preamble)
     let sent = 0
     const stream = createReadStream(filePath)
     const timeoutMs = getUploadTimeoutMs()
@@ -127,19 +127,24 @@ async function doUpload(filePath: string): Promise<void> {
         new UploadCommandError(`上传超时（${timeoutMs}ms），请检查网络后重试`, 'Timeout', 408),
       )
     })
-    stream.on('data', (chunk: string | Buffer) => {
-      sent += Buffer.byteLength(chunk)
-      if (process.stderr.isTTY)
-        process.stderr.write(
-          `\r上传中: ${Math.floor((sent / fileSize) * 100)}% (${sent}/${fileSize} 字节)`,
-        )
-    })
-    stream.on('error', reject)
-    stream.on('end', () => {
-      req.end(trailer)
-      if (process.stderr.isTTY) process.stderr.write('\n')
-    })
-    stream.pipe(req, { end: false })
+    void (async () => {
+      try {
+        req.write(preamble)
+        for await (const chunk of stream) {
+          sent += Buffer.byteLength(chunk)
+          if (!req.write(chunk)) await once(req, 'drain')
+          if (process.stderr.isTTY)
+            process.stderr.write(
+              `\r上传中: ${Math.floor((sent / fileSize) * 100)}% (${sent}/${fileSize} 字节)`,
+            )
+        }
+        req.end(trailer)
+        if (process.stderr.isTTY) process.stderr.write('\n')
+      } catch (error) {
+        req.destroy()
+        reject(error)
+      }
+    })()
   })
   const result = JSON.parse(responseBody)
   output(result, (data) => {

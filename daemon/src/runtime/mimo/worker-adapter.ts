@@ -4,6 +4,7 @@ import {
   createPerSessionServer,
   type ServerInstance,
 } from '../../services/opencode-server'
+import { resolveExternalProduct } from '../external-product'
 import { OpenCodeRuntimeSession } from '../opencode/OpenCodeRuntimeSession.bridge'
 import {
   type ResolvedWorkerConfig,
@@ -22,10 +23,15 @@ export async function createMimoWorkerSession(
   const providerConfig = buildOpencodeProviderFromEnv(providerID, providerEnv)
   if (!providerConfig) throw new Error(`Failed to build provider config for "${providerID}"`)
 
+  const product = await resolveExternalProduct('mimo')
+  if (!product)
+    throw new Error('MiMo Code is unavailable: mimo is not installed or could not be started')
+
   let server: ServerInstance | undefined
   try {
     server = await createPerSessionServer('mimo', [providerConfig], {
       cwd: config.workdir,
+      executable: product.executable,
     })
     const { createOpencodeClient } = await import('@opencode-ai/sdk')
     const client = createOpencodeClient({ baseUrl: server.url, directory: config.workdir })

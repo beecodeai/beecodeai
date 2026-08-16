@@ -1,3 +1,4 @@
+import { resolveExternalProduct } from '../external-product'
 import {
   type ResolvedWorkerConfig,
   RuntimeWorkerResumeInvalidError,
@@ -14,9 +15,13 @@ export async function createGooseWorkerSession(
 ): Promise<GooseRuntimeSession> {
   if (!config.providerEnv) throw new Error('Goose Worker start config is missing providerEnv')
   const provider = mapGooseProviderEnv(config.providerEnv)
+  const product = await resolveExternalProduct('goose')
+  if (!product)
+    throw new Error('Goose is unavailable: goose is not installed or could not be started')
   const connection = await createGooseConnection(
     { ...provider, env: { ...config.runtimeEnv, ...provider.env } },
     config.workdir,
+    product.executable,
   )
   try {
     const extSessionId = await createOrLoadSession(connection, config)

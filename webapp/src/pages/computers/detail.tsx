@@ -523,7 +523,11 @@ function RuntimeSnapshot({ runtimeInfos }: { runtimeInfos: RuntimeInfo[] }) {
             <p className="text-xs text-muted-foreground">{info.type}</p>
           </div>
           <span className="text-sm text-muted-foreground">
-            {info.version ? `v${info.version}` : info.registered ? '已注册' : '未注册'}
+            {info.availability === 'unavailable'
+              ? (info.unavailableReason ?? '不可用')
+              : info.version
+                ? `v${info.version}`
+                : '可用'}
           </span>
         </div>
       ))}

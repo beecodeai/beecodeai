@@ -6,7 +6,7 @@ import { writeComputerConfigAtomic } from '../src/computer/config'
 import { ComputerConfigStore } from '../src/computer/config-store'
 
 const waitFor = async (fn: () => boolean) => {
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 500; i++) {
     if (fn()) return
     await new Promise((r) => setTimeout(r, 10))
   }

@@ -8,6 +8,7 @@ const {
   mockCreateSession,
   mockGetSession,
   mockBridge,
+  mockResolveExternalProduct,
 } = vi.hoisted(() => ({
   mockBuildProvider: vi.fn(),
   mockCreateServer: vi.fn(),
@@ -15,12 +16,18 @@ const {
   mockCreateSession: vi.fn(),
   mockGetSession: vi.fn(),
   mockBridge: vi.fn(),
+  mockResolveExternalProduct: vi.fn(),
 }))
 
 vi.mock('../../../src/services/opencode-server.js', () => ({
   buildOpencodeProviderFromEnv: (...args: unknown[]) => mockBuildProvider(...args),
   createPerSessionServer: (...args: unknown[]) => mockCreateServer(...args),
 }))
+
+vi.mock('../../../src/runtime/external-product.js', () => ({
+  resolveExternalProduct: (...args: unknown[]) => mockResolveExternalProduct(...args),
+}))
+
 vi.mock('@opencode-ai/sdk', () => ({
   createOpencodeClient: (...args: unknown[]) => mockCreateClient(...args),
 }))
@@ -57,6 +64,10 @@ describe('createMimoWorkerSession', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockBuildProvider.mockReturnValue({ providerId: 480203, modelID: 'model-a' })
+    mockResolveExternalProduct.mockResolvedValue({
+      executable: '/home/user/.local/bin/mimo',
+      version: 'mimo 0.1.5',
+    })
     mockCreateServer.mockResolvedValue({
       url: 'http://127.0.0.1:9999',
       close: closeServer,
@@ -90,7 +101,7 @@ describe('createMimoWorkerSession', () => {
     expect(mockCreateServer).toHaveBeenCalledWith(
       'mimo',
       [expect.objectContaining({ providerId: 480203 })],
-      expect.objectContaining({ cwd: '/workspace/a' }),
+      expect.objectContaining({ cwd: '/workspace/a', executable: '/home/user/.local/bin/mimo' }),
     )
     expect(mockCreateServer.mock.calls[0][2]).not.toHaveProperty('onSpawn')
     expect(mockCreateClient).toHaveBeenCalledWith({

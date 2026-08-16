@@ -3,7 +3,7 @@ import {
   assertFormalRoundResults,
   createExecutionPlan,
 } from '../../../src/acceptance/production/state'
-import { MANAGED_RUNTIME_TYPES } from '../../../src/runtime/managed-runtime-manifest'
+import { REQUIRED_MANAGED_RUNTIME_TYPES } from '../../../src/runtime/managed-runtime-manifest'
 
 describe('production acceptance execution state', () => {
   it('plans build gates before exactly two independent formal rounds', () => {
@@ -11,7 +11,7 @@ describe('production acceptance execution state', () => {
       diagnosticOnly: false,
       phases: ['sourcePreflight', 'cleanBuild', 'artifactPreflight'],
       rounds: [1, 2],
-      runtimes: MANAGED_RUNTIME_TYPES,
+      runtimes: REQUIRED_MANAGED_RUNTIME_TYPES,
     })
   })
 
@@ -24,14 +24,14 @@ describe('production acceptance execution state', () => {
     })
   })
 
-  it('requires two successful rounds with distinct clean identities and all nine runtimes', () => {
+  it('requires two successful rounds with distinct clean identities and all four required runtimes', () => {
     const complete = (round: number) => ({
       round,
       ok: true,
       serverDb: `/tmp/server-${round}.db`,
       daemonRoot: `/tmp/daemon-${round}`,
       gitRemote: `/tmp/remote-${round}.git`,
-      runtimeTypes: [...MANAGED_RUNTIME_TYPES],
+      runtimeTypes: [...REQUIRED_MANAGED_RUNTIME_TYPES],
       cleanupConfirmed: true,
     })
     expect(() => assertFormalRoundResults([complete(1), complete(2)])).not.toThrow()
@@ -40,8 +40,8 @@ describe('production acceptance execution state', () => {
     expect(() =>
       assertFormalRoundResults([
         complete(1),
-        { ...complete(2), runtimeTypes: MANAGED_RUNTIME_TYPES.slice(0, -1) },
+        { ...complete(2), runtimeTypes: REQUIRED_MANAGED_RUNTIME_TYPES.slice(0, -1) },
       ]),
-    ).toThrow(/all managed runtimes/)
+    ).toThrow(/all required runtimes/)
   })
 })

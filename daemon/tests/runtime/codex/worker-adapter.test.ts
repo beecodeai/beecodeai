@@ -17,10 +17,15 @@ const mocks = vi.hoisted(() => ({
   notificationListeners: [] as Array<(notification: { method?: string; params?: unknown }) => void>,
   requestListeners: [] as Array<(request: unknown) => void>,
   unsubscribe: vi.fn(),
+  resolveExternalProduct: vi.fn(),
 }))
 
 vi.mock('codex-app-server-client', () => ({
   createClient: (...args: unknown[]) => mocks.createClient(...args),
+}))
+
+vi.mock('../../../src/runtime/external-product.js', () => ({
+  resolveExternalProduct: (...args: unknown[]) => mocks.resolveExternalProduct(...args),
 }))
 
 vi.mock('../../../src/runtime/codex/model-catalog.js', () => ({
@@ -73,6 +78,10 @@ describe('createCodexWorkerSession', () => {
     mocks.threadResume.mockResolvedValue(undefined)
     mocks.close.mockResolvedValue(undefined)
     mocks.getBundledModel.mockResolvedValue(undefined)
+    mocks.resolveExternalProduct.mockResolvedValue({
+      executable: '/home/user/.local/bin/codex',
+      version: 'codex-cli 1.2.3',
+    })
     mocks.onNotification.mockImplementation((listener) => {
       mocks.notificationListeners.push(listener)
       return () => {
@@ -136,6 +145,7 @@ describe('createCodexWorkerSession', () => {
     expect(mocks.createClient).toHaveBeenCalledWith(
       expect.objectContaining({
         clientInfo: { name: 'beecodeai-worker', version: '0.1.0' },
+        command: '/home/user/.local/bin/codex',
         cwd: '/workspace/a',
         env: expect.objectContaining({
           HOME: '/home/session-a',
@@ -143,6 +153,10 @@ describe('createCodexWorkerSession', () => {
           CODEX_API_KEY: 'provider-key',
         }),
       }),
+    )
+    expect(mocks.getBundledModel).toHaveBeenCalledWith(
+      'external-model',
+      '/home/user/.local/bin/codex',
     )
     const clientEnv = mocks.createClient.mock.calls[0][0].env as Record<string, string>
     expect(clientEnv).not.toHaveProperty('OPENAI_API_KEY')

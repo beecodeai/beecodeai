@@ -16,6 +16,10 @@ vi.mock('@anthropic-ai/claude-agent-sdk', async (importOriginal) => {
   }
 })
 
+vi.mock('../../../src/runtime/claude/path.js', () => ({
+  findClaudeCodePath: vi.fn().mockResolvedValue('/usr/bin/claude'),
+}))
+
 import { buildAgentSdkOptions, resolveStaleEnvOverrides } from '../../../src/runtime/claude/options'
 
 // ─── resolveStaleEnvOverrides 单元测试 ────────────────────────────

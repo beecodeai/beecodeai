@@ -45,9 +45,9 @@ describe('managed runtime manifest', () => {
     ).toEqual({
       claude: {
         probe: {
-          kind: 'package',
-          packageName: '@anthropic-ai/claude-agent-sdk',
-          remediation: 'npm ci',
+          kind: 'executable',
+          command: 'claude',
+          remediation: 'Install Claude Code and sign in',
         },
         compiledAdapter: 'runtime/claude/worker-adapter.js',
         providerProfile: 'anthropic',
@@ -114,14 +114,41 @@ describe('managed runtime manifest', () => {
       },
       pi: {
         probe: {
-          kind: 'packageExecutable',
+          kind: 'package',
           packageName: '@earendil-works/pi-coding-agent',
-          relativeExecutable: 'dist/cli.js',
           remediation: 'npm ci',
         },
         providerProfile: 'openai',
         compiledAdapter: 'runtime/pi/worker-adapter.js',
       },
+    })
+  })
+
+  it('declares the compiled execution boundary for every runtime', () => {
+    expect(
+      Object.fromEntries(
+        MANAGED_RUNTIME_TYPES.map((runtimeType) => {
+          const runtime = MANAGED_RUNTIME_MANIFEST[runtimeType]
+          return [
+            runtimeType,
+            {
+              included: runtime.included,
+              execution: runtime.execution,
+              command: 'command' in runtime ? runtime.command : undefined,
+            },
+          ]
+        }),
+      ),
+    ).toEqual({
+      claude: { included: true, execution: 'externalProduct', command: 'claude' },
+      codex: { included: true, execution: 'externalProduct', command: 'codex' },
+      opencode: { included: true, execution: 'externalProduct', command: 'opencode' },
+      codebuddy: { included: true, execution: 'embedded', command: undefined },
+      goose: { included: true, execution: 'externalProduct', command: 'goose' },
+      mimocode: { included: true, execution: 'externalProduct', command: 'mimo' },
+      qwencode: { included: true, execution: 'embedded', command: undefined },
+      kimicode: { included: true, execution: 'embedded', command: undefined },
+      pi: { included: true, execution: 'embedded', command: undefined },
     })
   })
 

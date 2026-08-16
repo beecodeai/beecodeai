@@ -1,11 +1,6 @@
-/** Read the OpenCode CLI version without loading its V2 SDK into the Daemon. */
+import { resolveExternalProduct } from '../external-product'
+
+/** Read the external OpenCode V2 product version through the user login shell. */
 export async function getOpenCodeVersion(): Promise<string | undefined> {
-  try {
-    const { exec } = await import('node:child_process')
-    const { promisify } = await import('node:util')
-    const { stdout } = await promisify(exec)('opencode --version')
-    return stdout.trim() || undefined
-  } catch {
-    return undefined
-  }
+  return (await resolveExternalProduct('opencode'))?.version
 }

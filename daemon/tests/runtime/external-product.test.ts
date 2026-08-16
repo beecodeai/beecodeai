@@ -1,0 +1,26 @@
+import { describe, expect, it, vi } from 'vitest'
+import { resolveExternalProduct } from '../../src/runtime/external-product'
+
+describe('external Runtime product discovery', () => {
+  it('resolves an absolute executable and version through the user login shell', async () => {
+    const run = vi
+      .fn()
+      .mockResolvedValueOnce(Buffer.from('/home/user/.local/bin/codex\n'))
+      .mockResolvedValueOnce(Buffer.from('codex-cli 1.2.3\n'))
+
+    await expect(resolveExternalProduct('codex', run)).resolves.toEqual({
+      executable: '/home/user/.local/bin/codex',
+      version: 'codex-cli 1.2.3',
+    })
+    expect(run.mock.calls.map(([options]) => [options.executable, options.args])).toEqual([
+      ['which', ['codex']],
+      ['/home/user/.local/bin/codex', ['--version']],
+    ])
+  })
+
+  it('returns unavailable when discovery or version startup fails', async () => {
+    await expect(
+      resolveExternalProduct('goose', vi.fn().mockRejectedValue(new Error('not found'))),
+    ).resolves.toBeUndefined()
+  })
+})

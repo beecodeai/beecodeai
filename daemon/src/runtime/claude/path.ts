@@ -1,12 +1,6 @@
-import { execFileAsync } from '../../services/exec-utils'
+import { resolveExternalProduct } from '../external-product'
 
-/** Resolve the external Claude Code product from the finalized Worker PATH. */
+/** Resolve the external Claude Code product from the user login shell PATH. */
 export async function findClaudeCodePath(): Promise<string | undefined> {
-  try {
-    const { stdout } = await execFileAsync('which', ['claude'])
-    const path = stdout.trim()
-    return path || undefined
-  } catch {
-    return undefined
-  }
+  return (await resolveExternalProduct('claude'))?.executable
 }

@@ -101,9 +101,9 @@ export class CodexBundledCatalogCache {
   }
 }
 
-async function executeCodexBundledCatalogCommand(): Promise<{ stdout: string }> {
+async function executeCodexBundledCatalogCommand(executable: string): Promise<{ stdout: string }> {
   const execute = promisify(execFile)
-  return await execute('codex', ['debug', 'models', '--bundled'], {
+  return await execute(executable, ['debug', 'models', '--bundled'], {
     timeout: CATALOG_COMMAND_TIMEOUT_MS,
     maxBuffer: CATALOG_COMMAND_MAX_BUFFER,
     encoding: 'utf8',
@@ -111,7 +111,7 @@ async function executeCodexBundledCatalogCommand(): Promise<{ stdout: string }> 
 }
 
 export async function loadCodexBundledCatalog(
-  execute: CodexBundledCatalogCommand = executeCodexBundledCatalogCommand,
+  execute: CodexBundledCatalogCommand,
 ): Promise<CodexBundledCatalog> {
   let stdout: string
   try {
@@ -149,10 +149,18 @@ function formatCommandFailure(cause: unknown): string {
   return facts.join(', ') || `error=${String(cause)}`
 }
 
-const codexBundledCatalogCache = new CodexBundledCatalogCache(loadCodexBundledCatalog)
+const codexBundledCatalogCaches = new Map<string, CodexBundledCatalogCache>()
 
 export async function getCodexBundledModel(
   slug: string,
+  executable: string,
 ): Promise<CodexModelCatalogEntry | undefined> {
-  return await codexBundledCatalogCache.find(slug)
+  let cache = codexBundledCatalogCaches.get(executable)
+  if (!cache) {
+    cache = new CodexBundledCatalogCache(() =>
+      loadCodexBundledCatalog(() => executeCodexBundledCatalogCommand(executable)),
+    )
+    codexBundledCatalogCaches.set(executable, cache)
+  }
+  return await cache.find(slug)
 }

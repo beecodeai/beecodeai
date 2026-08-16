@@ -175,9 +175,17 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
 export function getAgentStatus(
   agent: AgentConfig,
   providers: ProviderConfig[] | null,
-  runtimeInfos?: Array<{ type: string; supportsBuiltinModels: boolean; registered?: boolean }>,
+  runtimeInfos?: Array<{
+    type: string
+    supportsBuiltinModels: boolean
+    registered?: boolean
+    availability?: 'available' | 'unavailable'
+    unavailableReason?: string
+  }>,
 ): string {
   const runtimeInfo = runtimeInfos?.find((runtime) => runtime.type === agent.runtimeType)
+  if (runtimeInfo?.availability === 'unavailable')
+    return runtimeInfo.unavailableReason ?? 'Runtime 不可用'
   if (runtimeInfo?.registered === false) return 'Runtime 未注册'
   const isBuiltinRuntime = runtimeInfo?.supportsBuiltinModels ?? false
   // 内置模型路径：providerId 为空 + runtime 支持内置模型

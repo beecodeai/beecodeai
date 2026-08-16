@@ -6,6 +6,7 @@ import {
   createV2ConfigDir,
   getV2AgentName,
 } from '../../services/opencode-server'
+import { resolveExternalProduct } from '../external-product'
 import {
   type ResolvedWorkerConfig,
   RuntimeWorkerResumeInvalidError,
@@ -24,6 +25,10 @@ export async function createOpenCodeWorkerSession(
   const providerConfig = buildOpencodeProviderFromEnv(providerID, providerEnv)
   if (!providerConfig) throw new Error(`Failed to build provider config for "${providerID}"`)
 
+  const product = await resolveExternalProduct('opencode')
+  if (!product)
+    throw new Error('OpenCode is unavailable: opencode is not installed or could not be started')
+
   const v2ConfigDir = config.opencodeConfigDir
   if (!v2ConfigDir) throw new Error('OpenCode Worker start config is missing opencodeConfigDir')
   let server: { url: string; close(): void } | undefined
@@ -32,6 +37,7 @@ export async function createOpenCodeWorkerSession(
     server = await createPerSessionServer('opencode', [providerConfig], {
       v2ConfigDir,
       cwd: config.workdir,
+      executable: product.executable,
     })
     const { createOpencodeClient } = await import('@opencode-ai/sdk/v2/client')
     const client = createOpencodeClient({ baseUrl: server.url, directory: config.workdir })
