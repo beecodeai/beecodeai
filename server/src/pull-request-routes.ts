@@ -2,7 +2,11 @@ import { z } from 'zod'
 import { getRow, objectNotFound, parse, type Register, sql, stamp } from './business-shared.js'
 import { DaemonClientError } from './daemon-client.js'
 import { mergeResult, pullRequestSnapshot, type Ref, resolveUrl } from './pull-request-contract.js'
-import { resolveRequestAuthor } from './request-author-context.js'
+import {
+  isActiveTaskRole,
+  isPrivilegedExecutor,
+  resolveRequestAuthor,
+} from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { recordTaskEvent } from './task-events.js'
 
@@ -135,14 +139,15 @@ const merge: RpcHandler = async (ctx, raw) => {
     pullRequestSnapshot,
   )
   upsert(ctx, ref, before)
-  if (author.type === 'agent') {
-    const task = getRow(sql(ctx), 'tasks', p.taskId) as Record<string, unknown>
-    if (task.executorAgentId !== author.id || (isMain(before.base.label) && !task.privilegedMode))
-      throw new RpcError(
-        'PermissionDenied',
-        `Target branch ${before.base.label} requires privileged executor`,
-      )
-  }
+  if (
+    author.type === 'agent' &&
+    !isPrivilegedExecutor(sql(ctx), author) &&
+    (!isActiveTaskRole(sql(ctx), author, p.taskId, 'executor') || isMain(before.base.label))
+  )
+    throw new RpcError(
+      'PermissionDenied',
+      `Target branch ${before.base.label} requires privileged executor`,
+    )
   if (before.state === 'merged')
     return {
       outcome: 'merged',

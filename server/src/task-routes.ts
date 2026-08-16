@@ -15,7 +15,7 @@ import { extractAttachmentRefs } from './markdown-attachments.js'
 import { extractMentions } from './markdown-mentions.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
 import { recurringCursor } from './recurrence.js'
-import { resolveRequestAuthor } from './request-author-context.js'
+import { isPrivilegedExecutor, resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { planSessionTarget } from './session-planner.js'
 import { planAgentChanges, type RequestedTaskAgentChange } from './task-agent-changes.js'
@@ -162,6 +162,8 @@ const updateAgents: RpcHandler = async (ctx, raw) => {
   }
   const sqlite = db(ctx)
   const author = resolveRequestAuthor(ctx)
+  if (author.type === 'agent' && !isPrivilegedExecutor(sqlite, author))
+    throw new RpcError('PermissionDenied', 'Task member management requires privileged executor')
   let changed = false
   sqlite.transaction(() => {
     const taskRaw = getRow(sqlite, 'tasks', p.id)

@@ -227,6 +227,7 @@ describe('task CLI author 注入', () => {
 
     expect(help).toContain('新增或分配 Agent 请在目标任务评论中 mention')
     expect(help).toContain('同一个原子 changes 事务')
+    expect(help).toContain('特权任务的当前在岗 executor 可跨任务管理')
     for (const option of ['--pause', '--resume', '--executor', '--reviewer', '--remove']) {
       expect(help).toContain(option)
     }

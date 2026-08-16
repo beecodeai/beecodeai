@@ -83,7 +83,7 @@ describe('buildSystemPrompt', () => {
       expect(result).toContain('\n所有 Workflow 动作都必须填写非空 Markdown 评论。示例：')
       expect(result).toContain('Workflow 是唯一业务流程')
       expect(result).toContain('特权由 Boss 在 UI 开关')
-      expect(result).toContain('Task 内与 Boss 同等的权限')
+      expect(result).toContain('与 Boss 同等的业务权限，可跨任务协调')
       expect(result).toContain(
         'reviewer：`propose`、`request-changes`、`approve-for-acceptance`、`reject`、`rediscuss`（仅未完成阶段）',
       )
@@ -188,7 +188,8 @@ describe('buildSystemPrompt', () => {
     it('Agent 仅通过受控命令合并非主干 PR，主干默认由 Boss 在界面合并', () => {
       const result = buildSystemPrompt(baseContext)
       expect(result).toContain('beecodeai pr merge --url <PR/MR URL>')
-      expect(result).toContain('只有当前任务的 executor')
+      expect(result).toContain('目标任务 executor 可合并非主干 PR/MR')
+      expect(result).toContain('特权任务的当前在岗 executor 可按 Boss 权限跨任务操作')
       expect(result).toContain('合并非主干 PR/MR')
       expect(result).toContain('主干 PR/MR 默认由 Boss 在任务界面合并')
       expect(result).toContain('禁止')
