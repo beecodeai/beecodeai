@@ -69,9 +69,12 @@ export function ComputerDetail() {
   currentComputerId.current = computerId
   const realtimeGeneration = useRef(0)
   const [daemonBuild, setDaemonBuild] = useState<{
+    computerId: string
     state: 'loading' | 'ready' | 'unavailable'
     buildId?: string
-  }>({ state: 'loading' })
+  }>({ computerId, state: 'loading' })
+  const currentDaemonBuild =
+    daemonBuild.computerId === computerId ? daemonBuild : { state: 'loading' as const }
 
   const loadCentral = useCallback(async (): Promise<Computer | null> => {
     const requestedComputerId = computerId
@@ -107,7 +110,7 @@ export function ComputerDetail() {
         currentComputerId.current === requestedComputerId &&
         realtimeGeneration.current === generation
       const client = getClient()
-      setDaemonBuild({ state: 'loading' })
+      setDaemonBuild({ computerId: requestedComputerId, state: 'loading' })
       await Promise.all([
         refreshComputerHealth(requestedComputerId),
         fetchRuntimeInfos(requestedComputerId, { force: forceRuntime }),
@@ -117,14 +120,18 @@ export function ComputerDetail() {
               .then((status) => {
                 if (!isCurrent()) return
                 setDaemonBuild(
-                  status.buildId ? { state: 'ready', buildId: status.buildId } : { state: 'ready' },
+                  status.buildId
+                    ? { computerId: requestedComputerId, state: 'ready', buildId: status.buildId }
+                    : { computerId: requestedComputerId, state: 'ready' },
                 )
               })
               .catch(() => {
-                if (isCurrent()) setDaemonBuild({ state: 'unavailable' })
+                if (isCurrent())
+                  setDaemonBuild({ computerId: requestedComputerId, state: 'unavailable' })
               })
           : Promise.resolve().then(() => {
-              if (isCurrent()) setDaemonBuild({ state: 'unavailable' })
+              if (isCurrent())
+                setDaemonBuild({ computerId: requestedComputerId, state: 'unavailable' })
             }),
       ])
     },
@@ -137,7 +144,7 @@ export function ComputerDetail() {
         setConnectionStatus(status)
         if (status === 'disconnected') {
           realtimeGeneration.current++
-          setDaemonBuild({ state: 'unavailable' })
+          setDaemonBuild({ computerId: currentComputerId.current, state: 'unavailable' })
         }
       }),
     [],
@@ -147,12 +154,15 @@ export function ComputerDetail() {
     let active = true
     void (async () => {
       const central = await loadCentral()
-      if (active && central?.deletedAt === null) await loadRealtime()
+      if (!active) return
+      if (central?.deletedAt === null) await loadRealtime()
+      else if (central === null && currentComputerId.current === computerId)
+        setDaemonBuild({ computerId, state: 'unavailable' })
     })()
     return () => {
       active = false
     }
-  }, [loadCentral, loadRealtime])
+  }, [computerId, loadCentral, loadRealtime])
 
   useEffect(() => {
     const timer = window.setInterval(() => setClock((value) => value + 1), 30_000)
@@ -289,11 +299,11 @@ export function ComputerDetail() {
             <section className="rounded-xl border p-4">
               <h2 className="font-medium">Daemon 构建</h2>
               <p className="mt-2 break-all font-mono text-sm text-muted-foreground">
-                {daemonBuild.state === 'loading'
+                {currentDaemonBuild.state === 'loading'
                   ? '正在读取…'
-                  : daemonBuild.state === 'unavailable'
+                  : currentDaemonBuild.state === 'unavailable'
                     ? '不可获取'
-                    : (daemonBuild.buildId ?? '开发构建')}
+                    : (currentDaemonBuild.buildId ?? '开发构建')}
               </p>
             </section>
 

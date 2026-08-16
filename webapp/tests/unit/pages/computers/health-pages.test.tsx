@@ -205,6 +205,28 @@ describe('Computer health pages', () => {
     expect(screen.queryByText('20260816051456-6a335a4155d9')).not.toBeInTheDocument()
   })
 
+  it('immediately hides the previous Daemon build when navigating to a Computer whose center lookup fails', async () => {
+    api.get.mockImplementation(async ({ id }: { id: string }) => {
+      if (id === 'computer-2') throw new Error('center unavailable')
+      return computer
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/computers/computer-1']}>
+        <NavigateToSecondComputer />
+        <Routes>
+          <Route path="/computers/:computerId" element={<ComputerDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('20260816051456-6a335a4155d9')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Second computer'))
+    expect(screen.queryByText('20260816051456-6a335a4155d9')).not.toBeInTheDocument()
+    expect(await screen.findByText('不可获取')).toBeInTheDocument()
+    expect(api.status).toHaveBeenCalledTimes(1)
+  })
+
   it('ignores a stale Daemon build response after navigating to another Computer', async () => {
     const resolvers = new Map<
       string,
