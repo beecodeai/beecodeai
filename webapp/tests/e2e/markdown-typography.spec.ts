@@ -30,3 +30,33 @@ test('Markdown headings keep a visible hierarchy after the global reset', async 
   expect(Number.parseFloat(styles.h6.marginTop)).toBeGreaterThan(0)
   expect(Number.parseFloat(styles.h6.marginBottom)).toBeGreaterThan(0)
 })
+
+test('wide display formulas scroll locally without widening a mobile page', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 })
+  await page.goto('/', { waitUntil: 'domcontentloaded' })
+
+  const layout = await page.evaluate(() => {
+    document.body.innerHTML = `
+      <article class="markdown-body prose max-w-none min-w-0 overflow-hidden" style="width: 294px">
+        <span class="katex-display">
+          <span class="katex"><span class="katex-html" style="display: inline-block; width: 600px">formula</span></span>
+        </span>
+      </article>`
+
+    const display = document.querySelector<HTMLElement>('.katex-display')!
+    const katex = document.querySelector<HTMLElement>('.katex')!
+    return {
+      displayClientWidth: display.clientWidth,
+      displayScrollWidth: display.scrollWidth,
+      displayOverflowX: getComputedStyle(display).overflowX,
+      pageClientWidth: document.documentElement.clientWidth,
+      pageScrollWidth: document.documentElement.scrollWidth,
+      katexFontFamily: getComputedStyle(katex).fontFamily,
+    }
+  })
+
+  expect(layout.displayScrollWidth).toBeGreaterThan(layout.displayClientWidth)
+  expect(layout.displayOverflowX).toBe('auto')
+  expect(layout.pageScrollWidth).toBe(layout.pageClientWidth)
+  expect(layout.katexFontFamily).toContain('KaTeX_Main')
+})

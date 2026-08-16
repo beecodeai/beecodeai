@@ -1,6 +1,7 @@
 import { enableMapSet } from 'immer'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import 'katex/dist/katex.min.css'
 import './index.css'
 import { APP_ENV } from '@/constants/env'
 import { installAppDiagnostics, reportError } from '@/utils/app-diagnostics.js'
