@@ -58,19 +58,19 @@ describe('production acceptance fake Server', () => {
     expect(await post('collection/list')).toEqual({
       items: [expect.objectContaining({ id: 101, name: 'BPR 5 验收清单' })],
     })
-    expect(await post('memory/list', { agentId: 'agent-qa' })).toEqual(
+    expect(await post('memory/list', { agentId: 801 })).toEqual(
       expect.objectContaining({
-        items: [expect.objectContaining({ agentId: 'agent-qa', content: '中心 Memory 验收数据' })],
+        items: [expect.objectContaining({ agentId: 801, content: '中心 Memory 验收数据' })],
       }),
     )
     const wrongUsage = await fetch(`${base}/api/usage/generate`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ computerId: 'wrong-computer', days: 7 }),
+      body: JSON.stringify({ computerId: 999, days: 7 }),
     })
     expect(wrongUsage.status).toBe(400)
-    expect(await post('usage/generate', { computerId: 'computer-qa', days: 7 })).toEqual(
-      expect.objectContaining({ taskUsage: [expect.objectContaining({ taskId: 'task-qa' })] }),
+    expect(await post('usage/generate', { computerId: 901, days: 7 })).toEqual(
+      expect.objectContaining({ taskUsage: [expect.objectContaining({ taskId: 601 })] }),
     )
     const resetRequests = await fetch(`${base}/__test/reset-requests`, { method: 'POST' })
     expect(resetRequests.status).toBe(200)
@@ -79,7 +79,7 @@ describe('production acceptance fake Server', () => {
     expect(await requestEvidence.json()).toEqual([
       expect.objectContaining({ method: 'GET', path: '/__test/requests' }),
     ])
-    expect(await post('task/get', { id: 'task-qa' })).toEqual(
+    expect(await post('task/get', { id: 601 })).toEqual(
       expect.objectContaining({
         description: expect.stringContaining(
           'attachment://20260815/0198a123-4567-7890-abcd-ef0123456789.txt',

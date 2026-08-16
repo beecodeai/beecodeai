@@ -26,9 +26,21 @@ const IMPORTABLE_EVENT_TYPES = new Set([
   'task_reopened',
 ])
 
-/** v5 task_events.type 中 v6 保留的类型（stage_changed 按拍板丢弃）。 */
+/** v5 task_events.type 中 v6 保留的类型。 */
 export function isImportableEventType(type: string): boolean {
   return IMPORTABLE_EVENT_TYPES.has(type)
+}
+
+const DROPPED_EVENT_TYPES = new Set(['stage_changed'])
+
+/** 仅显式拍板可丢弃的事件类型（stage_changed，#509 Boss 决策）。 */
+export function isDroppedEventType(type: string): boolean {
+  return DROPPED_EVENT_TYPES.has(type)
+}
+
+/** 未知事件类型：既不可导入也未拍板丢弃，导入必须抛错暴露，禁止静默 skip。 */
+export function isUnknownEventType(type: string): boolean {
+  return !IMPORTABLE_EVENT_TYPES.has(type) && !DROPPED_EVENT_TYPES.has(type)
 }
 
 /**
