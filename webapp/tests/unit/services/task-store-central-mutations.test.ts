@@ -18,6 +18,7 @@ vi.mock('@/services/agent-client.js', () => ({
   }),
 }))
 
+import { useSessionStore } from '@/services/session-store.js'
 import { useTaskStore } from '@/services/task-store.js'
 
 const unknown = () => Object.assign(new Error('timeout'), { code: 'OutcomeUnknown' })
@@ -46,6 +47,7 @@ afterEach(() => {
   getEvents.mockReset().mockResolvedValue([])
   listTasks.mockReset()
   useTaskStore.setState({ tasks: {}, eventLogs: {}, loading: false })
+  useSessionStore.setState({ sessions: {}, messages: {}, lastSeq: {}, blocks: {}, smContexts: {} })
 })
 
 describe('Task central mutation wiring', () => {
@@ -77,9 +79,16 @@ describe('Task central mutation wiring', () => {
     expect(useTaskStore.getState().tasks[101]?.repoId).toBe('repo-git')
   })
 
-  it('sends confirmReset and stores the changed Repo after confirmation', async () => {
+  it('sends confirmReset, stores the changed Repo, and removes deleted Session caches', async () => {
     const changed = taskResponse(101, 'target')
     changeRepo.mockResolvedValue({ task: changed, resetRequired: false })
+    useSessionStore.setState({
+      sessions: { 101: [{ id: 'session-old', taskId: 101 }] as never },
+      messages: { 'session-old': [{ type: 'message' }] },
+      lastSeq: { 'session-old': 3 },
+      blocks: { 'session-old': [] },
+      smContexts: { 'session-old': {} as never },
+    })
 
     await expect(useTaskStore.getState().changeRepo(101, 'target', true)).resolves.toMatchObject({
       resetRequired: false,
@@ -90,6 +99,11 @@ describe('Task central mutation wiring', () => {
       confirmReset: true,
     })
     expect(useTaskStore.getState().tasks[101]?.repoId).toBe('target')
+    expect(useSessionStore.getState().sessions[101]).toEqual([])
+    expect(useSessionStore.getState().messages['session-old']).toBeUndefined()
+    expect(useSessionStore.getState().lastSeq['session-old']).toBeUndefined()
+    expect(useSessionStore.getState().blocks['session-old']).toBeUndefined()
+    expect(useSessionStore.getState().smContexts['session-old']).toBeUndefined()
   })
 
   it('reloads the original Task after an unknown change outcome without replaying', async () => {
