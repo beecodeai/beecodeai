@@ -74,7 +74,7 @@ async function doUpload(filePath: string): Promise<void> {
   const field = (name: string, value: string) =>
     `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`
   const preamble = Buffer.from(
-    `${field('taskId', requireTaskId())}--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${fileName.replace(/["\\\r\n]/g, '_')}"\r\nContent-Type: ${mimeType}\r\n\r\n`,
+    `${field('taskId', String(requireTaskId()))}--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${fileName.replace(/["\\\r\n]/g, '_')}"\r\nContent-Type: ${mimeType}\r\n\r\n`,
   )
   const trailer = Buffer.from(`\r\n--${boundary}--\r\n`)
   const responseBody = await new Promise<string>((resolve, reject) => {
@@ -148,7 +148,7 @@ async function doUpload(filePath: string): Promise<void> {
   })
 }
 
-function attachmentContext(): { sessionId: string; taskId: string } {
+function attachmentContext(): { sessionId: string; taskId: number } {
   return { sessionId: requireSessionId(), taskId: requireTaskId() }
 }
 

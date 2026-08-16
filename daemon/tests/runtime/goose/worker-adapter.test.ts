@@ -16,7 +16,7 @@ vi.mock('../../../src/runtime/goose/client-connection', () => ({
 const config = {
   runtimeType: 'goose',
   sessionId: 'daemon-session',
-  taskId: 'task-a',
+  taskId: 1019,
   agentId: 'agent-a',
   workdir: '/workspace/a',
   messageStorePath: '/messages/a.sqlite',

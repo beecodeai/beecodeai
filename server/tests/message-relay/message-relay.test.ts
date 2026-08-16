@@ -81,7 +81,7 @@ async function waitFor(f: () => boolean) {
 }
 function fixture(endpoint: string) {
   db.sqlite.exec(
-    `INSERT INTO computers(id,displayName,daemonEndpoint,createdAt,updatedAt) VALUES('c','C','${endpoint}',1,1); INSERT INTO agents(id,computerId,runtimeType,createdAt,updatedAt) VALUES('a','c','claude',1,1); INSERT INTO repos(id,repoType,gitUrl,createdAt,updatedAt) VALUES('r','git','x',1,1); INSERT INTO tasks(id,num,repoId,title,description,status,createdAt,updatedAt) VALUES('t',1,'r','T','','open',1,1); INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,lastStatus,lastStatusAt,createdAt,updatedAt) VALUES('s','t','a','c','active','idle',1,1,1);`,
+    `INSERT INTO computers(id,displayName,daemonEndpoint,createdAt,updatedAt) VALUES('c','C','${endpoint}',1,1); INSERT INTO agents(id,computerId,runtimeType,createdAt,updatedAt) VALUES('a','c','claude',1,1); INSERT INTO repos(id,repoType,gitUrl,createdAt,updatedAt) VALUES('r','git','x',1,1); INSERT INTO tasks(id,repoId,title,description,status,createdAt,updatedAt) VALUES(1,'r','T','','open',1,1); INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,lastStatus,lastStatusAt,createdAt,updatedAt) VALUES('s',1,'a','c','active','idle',1,1,1);`,
   )
 }
 async function fake(h: Parameters<typeof createServer>[0]) {
@@ -210,14 +210,12 @@ describe('message relay', () => {
   })
   it('replays task events then sends live and four global types', async () => {
     fixture('http://127.0.0.1:1')
-    await rpc('comment/create', { taskId: 't', content: 'old' })
+    await rpc('comment/create', { taskId: 1, content: 'old' })
     const ws = await connect(),
       got = frames(ws)
-    ws.send(
-      JSON.stringify({ type: 'subscribe-task', requestId: 't1', taskId: 't', lastEventId: 0 }),
-    )
+    ws.send(JSON.stringify({ type: 'subscribe-task', requestId: 't1', taskId: 1, lastEventId: 0 }))
     await waitFor(() => got.some((x) => x.type === 'task-event'))
-    await rpc('comment/create', { taskId: 't', content: 'live' })
+    await rpc('comment/create', { taskId: 1, content: 'live' })
     await rpc('agent/create', { id: 'a2', computerId: 'c', runtimeType: 'claude' })
     const created = await rpc('task/create', { repoId: 'r', title: 'Created over WS' })
     await rpc('task/updateAgents', {
@@ -410,13 +408,13 @@ it('publishes scheduler-created Events and projections to already connected subs
   const ws = await connect(),
     got = frames(ws)
   ws.send(
-    JSON.stringify({ type: 'subscribe-task', requestId: 'scheduled', taskId: 't', lastEventId: 0 }),
+    JSON.stringify({ type: 'subscribe-task', requestId: 'scheduled', taskId: 1, lastEventId: 0 }),
   )
   await waitFor(() => got.some((x) => x.type === 'subscribe-task-response'))
   const d = deps
   d.db.sqlite
     .prepare(
-      `UPDATE tasks SET agentIds='["a"]',executorAgentId='a',autoFollowUpEnabled=1,autoFollowUpLastActivityAt=1 WHERE id='t'`,
+      `UPDATE tasks SET agentIds='["a"]',executorAgentId='a',autoFollowUpEnabled=1,autoFollowUpLastActivityAt=1 WHERE id=1`,
     )
     .run()
   await new (await import('../../src/scheduler.js')).Scheduler(d.db.sqlite, {
@@ -440,12 +438,12 @@ it('publishes scheduler-created Events and projections to already connected subs
 it('deduplicates Task Event publication from overlapping committed snapshots', () => {
   fixture('http://127.0.0.1:1')
   const published: number[] = []
-  deps.taskEvents.subscribe('t', (event) => published.push(event.id))
+  deps.taskEvents.subscribe(1, (event) => published.push(event.id))
   const first = deps.committedChanges.capture()
   const second = deps.committedChanges.capture()
   deps.db.sqlite
     .prepare(
-      "INSERT INTO taskEvents(taskId,type,authorType,createdAt,content) VALUES('t','comment','system',2,'once')",
+      "INSERT INTO taskEvents(taskId,type,authorType,createdAt,content) VALUES(1,'comment','system',2,'once')",
     )
     .run()
   deps.committedChanges.publish(first)

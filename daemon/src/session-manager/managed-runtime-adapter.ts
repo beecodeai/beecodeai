@@ -22,7 +22,7 @@ interface ManagedRuntimeRegistry {
   openWorkerSession(args: {
     sessionId: string
     agentId: string
-    taskId: string
+    taskId: number
     runtimeType: ManagedRuntimeType
     runtimeSession: ManagedWorker['handle']
     messageStorePath: string
@@ -51,7 +51,7 @@ export interface OpenManagedRuntimeOptions {
     serverUrl: string
     scope: RuntimeResourceScope
     sessionId: string
-    taskId: string
+    taskId: number
     agentId: string
     workdir: string
     context: AgentContext

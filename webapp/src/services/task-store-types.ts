@@ -47,7 +47,7 @@ export interface TaskActions {
     params?: { repoId?: string; status?: 'open' | 'closed' },
     options?: { throwOnError?: boolean },
   ) => Promise<void>
-  loadTask: (taskId: string, options?: { throwOnError?: boolean }) => Promise<void>
+  loadTask: (taskId: number, options?: { throwOnError?: boolean }) => Promise<void>
   applyEvent: (event: TaskEvent) => void
   addTask: (data: {
     repoId: string
@@ -61,7 +61,7 @@ export interface TaskActions {
   /** 处理 task.created 全局通知：用 Server TaskResponse 转换后追加到 tasks */
   addTaskFromApi: (task: TaskResponse) => void
   /** 设置某个 task 的完整事件日志（启动 / 历史重放） */
-  setEventLogs: (taskId: string, events: TaskEvent[]) => void
+  setEventLogs: (taskId: number, events: TaskEvent[]) => void
   /** Record one successful live PR view without modifying eventLogs. */
   recordPullRequestState: (
     identity: PullRequestLink,
@@ -81,9 +81,9 @@ export interface TaskActions {
   /** 移除乐观事件（用于重试前清理） */
   removeOptimisticComment: (optimisticKey: string) => void
   /** 取某个 task 的最后一条 comment 内容（用于首页卡片 preview） */
-  getLastCommentPreview: (taskId: string) => string | null
+  getLastCommentPreview: (taskId: number) => string | null
   updateTask: (
-    id: string,
+    id: number,
     updates: {
       title?: string
       description?: string
@@ -93,23 +93,27 @@ export interface TaskActions {
       recurringAgentIds?: string[]
     },
   ) => Promise<void>
-  updateAutoFollowUp: (id: string, enabled: boolean) => Promise<void>
-  triggerTask: (taskId: string) => Promise<TaskConfig>
-  copyTask: (id: string, targetRepoId: string) => Promise<TaskConfig>
-  closeTask: (id: string, permanent?: boolean) => Promise<void>
-  reopenTask: (id: string) => Promise<void>
-  updateAgents: (id: string, add?: string[], pause?: string[], remove?: string[]) => Promise<void>
-  assignTaskRole: (id: string, role: TaskRole, agentId: string) => Promise<void>
-  pauseTaskAgent: (id: string, agentId: string) => Promise<void>
-  resumeTaskAgent: (id: string, agentId: string) => Promise<void>
-  markAsRead: (taskId: string) => void
-  isUnread: (taskId: string) => boolean
+  updateAutoFollowUp: (id: number, enabled: boolean) => Promise<void>
+  triggerTask: (taskId: number) => Promise<TaskConfig>
+  changeRepo: (
+    id: number,
+    targetRepoId: string,
+    confirmReset?: boolean,
+  ) => Promise<{ task: TaskConfig; resetRequired: boolean }>
+  closeTask: (id: number, permanent?: boolean) => Promise<void>
+  reopenTask: (id: number) => Promise<void>
+  updateAgents: (id: number, add?: string[], pause?: string[], remove?: string[]) => Promise<void>
+  assignTaskRole: (id: number, role: TaskRole, agentId: string) => Promise<void>
+  pauseTaskAgent: (id: number, agentId: string) => Promise<void>
+  resumeTaskAgent: (id: number, agentId: string) => Promise<void>
+  markAsRead: (taskId: number) => void
+  isUnread: (taskId: number) => boolean
   getGroupedTasks: (
     collectionId?: number,
     tasksOverride?: Record<string, TaskConfig>,
     collections?: import('./collection-store.js').CollectionConfig[],
   ) => GroupedTasks
-  getTask: (id: string) => TaskConfig | undefined
+  getTask: (id: number) => TaskConfig | undefined
   clearError: () => void
 }
 
@@ -124,7 +128,6 @@ export function fromApi(r: TaskResponse): TaskConfig {
   const pausedAgentIds = r.pausedAgentIds ?? []
   return {
     id: r.id,
-    num: r.num,
     repoId: r.repoId,
     title: r.title,
     description: r.description ?? '',

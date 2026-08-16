@@ -138,7 +138,7 @@ describe('OpenCode daemon-owned artifact path', () => {
         },
         serverUrl: 'https://server.example.test',
         sessionId: 's-opencode',
-        taskId: 'task-a',
+        taskId: 1019,
         agentId: 'agent-a',
         workdir: dataDir,
         context: undefined,
@@ -163,7 +163,7 @@ describe('OpenCode daemon-owned artifact path', () => {
           daemonUrl: 'http://127.0.0.1:3000',
           sessionId: 's-opencode',
           agentId: 'agent-a',
-          taskId: 'task-a',
+          taskId: 1019,
         },
       })
 

@@ -23,7 +23,7 @@ function database() {
   databases.push(result)
   result.sqlite.exec(`
     INSERT INTO repos(id,repoType,gitUrl,createdAt,updatedAt) VALUES('r','git','https://example.test/r.git',1,1);
-    INSERT INTO tasks(id,num,repoId,title,status,createdAt,updatedAt) VALUES('t',1,'r','Task','open',1,1);
+    INSERT INTO tasks(id,repoId,title,status,createdAt,updatedAt) VALUES(1,'r','Task','open',1,1);
   `)
   return result.sqlite
 }
@@ -102,7 +102,7 @@ describe('transactional event projection', () => {
     expect(() =>
       db.transaction(() =>
         recordTaskEvent(db, {
-          taskId: 't',
+          taskId: 1,
           type: 'comment',
           author: { type: 'human', id: null, taskId: null },
           content: 'hello',
@@ -111,7 +111,7 @@ describe('transactional event projection', () => {
       )(),
     ).toThrow(/projection failed/)
     expect(db.prepare('SELECT COUNT(*) AS n FROM taskEvents').get()).toEqual({ n: 0 })
-    expect(db.prepare("SELECT lastEventId,updatedAt FROM tasks WHERE id='t'").get()).toEqual({
+    expect(db.prepare('SELECT lastEventId,updatedAt FROM tasks WHERE id=1').get()).toEqual({
       lastEventId: null,
       updatedAt: 1,
     })
@@ -125,17 +125,17 @@ describe('transactional event projection', () => {
     expect(() =>
       db.transaction(() => {
         db.prepare(
-          "INSERT INTO tasks(id,num,repoId,title,status,createdAt,updatedAt) VALUES('new',2,'r','New','open',2,2)",
+          "INSERT INTO tasks(id,repoId,title,status,createdAt,updatedAt) VALUES(2,'r','New','open',2,2)",
         ).run()
         recordTaskEvent(db, {
-          taskId: 'new',
+          taskId: 2,
           type: 'task_created',
           author: { type: 'human', id: null, taskId: null },
           at: 2,
         })
       })(),
     ).toThrow(/event failed/)
-    expect(db.prepare("SELECT 1 FROM tasks WHERE id='new'").get()).toBeUndefined()
+    expect(db.prepare('SELECT 1 FROM tasks WHERE id=2').get()).toBeUndefined()
   })
 
   it('rejects unknown event and author values instead of falling back', () => {

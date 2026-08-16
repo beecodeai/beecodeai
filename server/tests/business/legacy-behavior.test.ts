@@ -265,7 +265,7 @@ describe('legacy center API behavior', () => {
   it('projects canonical comment event types into exact CommentRow fields and create returns the row', async () => {
     await createGitRepo()
     const task = (await rpc('task/create', { repoId: 'repo', title: 'Task' })).body
-    const taskId = String(task.id)
+    const taskId = Number(task.id)
     sqlite()
       .prepare(
         `INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,content,workflowAction,oldStage,newStage)
@@ -467,7 +467,7 @@ describe('legacy center API behavior', () => {
     })
     sqlite()
       .prepare(
-        "INSERT INTO tasks(id,num,repoId,title,description,status,createdAt,updatedAt,isRecurring,recurringAgentIds,credentialIds,referencedRepoIds) VALUES('hidden',1,'system','Hidden','','open',1,1,0,'[]','[]','[]')",
+        "INSERT INTO tasks(id,repoId,title,description,status,createdAt,updatedAt,isRecurring,recurringAgentIds,credentialIds,referencedRepoIds) VALUES(999,'system','Hidden','','open',1,1,0,'[]','[]','[]')",
       )
       .run()
 
@@ -508,7 +508,7 @@ describe('legacy center API behavior', () => {
 
   it('returns canonical task events while enriching Markdown PR links', async () => {
     await createGitRepo()
-    const taskId = String((await rpc('task/create', { repoId: 'repo', title: 'Task' })).body.id)
+    const taskId = Number((await rpc('task/create', { repoId: 'repo', title: 'Task' })).body.id)
     const insert = sqlite().prepare(
       'INSERT INTO taskEvents(taskId,type,authorType,createdAt,content,workflowAction,oldStage,newStage) VALUES(?,?,?,?,?,?,?,?)',
     )

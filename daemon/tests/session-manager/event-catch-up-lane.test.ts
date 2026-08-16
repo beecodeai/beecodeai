@@ -3,7 +3,7 @@ import { EventCatchUpLane } from '../../src/session-manager/event-catch-up-lane'
 
 interface Event {
   id: number
-  taskId: string
+  taskId: number
   value: string
 }
 
@@ -19,7 +19,7 @@ describe('EventCatchUpLane', () => {
       [
         0,
         {
-          items: [{ id: 2, taskId: 't1', value: 'a' }],
+          items: [{ id: 2, taskId: 1013, value: 'a' }],
           readThroughEventId: 3,
           hasMore: true,
         },
@@ -27,7 +27,7 @@ describe('EventCatchUpLane', () => {
       [
         3,
         {
-          items: [{ id: 5, taskId: 't1', value: 'b' }],
+          items: [{ id: 5, taskId: 1013, value: 'b' }],
           readThroughEventId: 5,
           hasMore: false,
         },
@@ -36,7 +36,7 @@ describe('EventCatchUpLane', () => {
     ])
     const lane = new EventCatchUpLane<Event>({
       sessionId: 's1',
-      taskId: 't1',
+      taskId: 1013,
       persistedCursor: () => 0,
       fetchPage: async (after) => {
         requests.push(after)
@@ -58,14 +58,14 @@ describe('EventCatchUpLane', () => {
     const fetchPage = vi
       .fn()
       .mockResolvedValueOnce({
-        items: [{ id: 4, taskId: 't1', value: 'first' }],
+        items: [{ id: 4, taskId: 1013, value: 'first' }],
         readThroughEventId: 4,
         hasMore: false,
       })
       .mockResolvedValueOnce({
         items: [
-          { id: 4, taskId: 't1', value: 'overlap' },
-          { id: 6, taskId: 't1', value: 'new' },
+          { id: 4, taskId: 1013, value: 'overlap' },
+          { id: 6, taskId: 1013, value: 'new' },
         ],
         readThroughEventId: 6,
         hasMore: false,
@@ -73,7 +73,7 @@ describe('EventCatchUpLane', () => {
       .mockResolvedValue({ items: [], readThroughEventId: 6, hasMore: false })
     const lane = new EventCatchUpLane<Event>({
       sessionId: 's1',
-      taskId: 't1',
+      taskId: 1013,
       persistedCursor: () => 0,
       fetchPage,
       admitBatch: async (events) => admitted.push(events.map((event) => event.id)),
@@ -91,12 +91,12 @@ describe('EventCatchUpLane', () => {
   it('keeps the page blocked when validation or atomic admission fails', async () => {
     const invalid = new EventCatchUpLane<Event>({
       sessionId: 's1',
-      taskId: 't1',
+      taskId: 1013,
       persistedCursor: () => 0,
       fetchPage: async () => ({
         items: [
-          { id: 3, taskId: 't1', value: 'later' },
-          { id: 2, taskId: 't1', value: 'out-of-order' },
+          { id: 3, taskId: 1013, value: 'later' },
+          { id: 2, taskId: 1013, value: 'out-of-order' },
         ],
         readThroughEventId: 3,
         hasMore: false,
@@ -113,10 +113,10 @@ describe('EventCatchUpLane', () => {
     const admit = vi.fn().mockRejectedValue(new Error('atomic admission failed'))
     const blocked = new EventCatchUpLane<Event>({
       sessionId: 's1',
-      taskId: 't1',
+      taskId: 1013,
       persistedCursor: () => 0,
       fetchPage: async () => ({
-        items: [{ id: 2, taskId: 't1', value: 'event' }],
+        items: [{ id: 2, taskId: 1013, value: 'event' }],
         readThroughEventId: 2,
         hasMore: false,
       }),
@@ -144,7 +144,7 @@ describe('EventCatchUpLane', () => {
       .mockResolvedValue({ items: [], readThroughEventId: 0, hasMore: false })
     const lane = new EventCatchUpLane<Event>({
       sessionId: 's1',
-      taskId: 't1',
+      taskId: 1013,
       persistedCursor: () => 0,
       fetchPage,
       admitBatch: vi.fn(),
@@ -166,11 +166,11 @@ describe('EventCatchUpLane fail-closed recovery', () => {
     const onError = vi.fn()
     const lane = new EventCatchUpLane<Event>({
       sessionId: 's1',
-      taskId: 't1',
+      taskId: 1013,
       persistedCursor: () => 0,
       initialAdmittedEventIds: [5],
       fetchPage: async () => ({
-        items: [{ id: 3, taskId: 't1', value: 'unseen-old' }],
+        items: [{ id: 3, taskId: 1013, value: 'unseen-old' }],
         readThroughEventId: 5,
         hasMore: false,
       }),
@@ -200,13 +200,13 @@ describe('EventCatchUpLane fail-closed recovery', () => {
       })
     const lane = new EventCatchUpLane<Event>({
       sessionId: 's1',
-      taskId: 't1',
+      taskId: 1013,
       persistedCursor: () => 0,
       fetchPage: async (after) => {
         cursors.push(after)
         return after === 0
           ? {
-              items: [{ id: 2, taskId: 't1', value: 'retry-me' }],
+              items: [{ id: 2, taskId: 1013, value: 'retry-me' }],
               readThroughEventId: 2,
               hasMore: false,
             }
@@ -233,7 +233,7 @@ describe('EventCatchUpLane durable commit release', () => {
     const fetchPage = vi.fn(async (after: number) =>
       after === 0
         ? {
-            items: [{ id: 2, taskId: 't1', value: 'event' }],
+            items: [{ id: 2, taskId: 1013, value: 'event' }],
             readThroughEventId: 2,
             hasMore: false,
           }
@@ -241,7 +241,7 @@ describe('EventCatchUpLane durable commit release', () => {
     )
     const lane = new EventCatchUpLane<Event>({
       sessionId: 's1',
-      taskId: 't1',
+      taskId: 1013,
       persistedCursor: () => persisted,
       fetchPage,
       admitBatch: async () => undefined,
@@ -268,7 +268,7 @@ describe('EventCatchUpLane durable commit release', () => {
     const fetchPage = vi.fn(async (after: number) =>
       after === 0
         ? {
-            items: [{ id: 2, taskId: 't1', value: 'event' }],
+            items: [{ id: 2, taskId: 1013, value: 'event' }],
             readThroughEventId: 2,
             hasMore: false,
           }
@@ -276,7 +276,7 @@ describe('EventCatchUpLane durable commit release', () => {
     )
     const lane = new EventCatchUpLane<Event>({
       sessionId: 's1',
-      taskId: 't1',
+      taskId: 1013,
       persistedCursor: () => persisted,
       fetchPage,
       admitBatch: async () => undefined,

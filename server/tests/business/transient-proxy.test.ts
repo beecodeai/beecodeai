@@ -99,8 +99,8 @@ beforeEach(async () => {
     INSERT INTO modelProviders(id,createdAt,updatedAt) VALUES('p1',1,1);
     INSERT INTO agents(id,computerId,providerId,runtimeType,createdAt,updatedAt) VALUES('a1','c1','p1','claude',1,1);
     INSERT INTO repos(id,repoType,gitUrl,createdAt,updatedAt) VALUES('r1','git','https://github.com/acme/repo.git',1,1);
-    INSERT INTO tasks(id,num,repoId,title,status,agentIds,executorAgentId,createdAt,updatedAt) VALUES('t1',1,'r1','T','open','["a1"]','a1',1,1);
-    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s1','t1','a1','c1','active',1,1);
+    INSERT INTO tasks(id,repoId,title,status,agentIds,executorAgentId,createdAt,updatedAt) VALUES(1,'r1','T','open','["a1"]','a1',1,1);
+    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s1',1,'a1','c1','active',1,1);
   `)
   const deps = createServerDependencies(db, {
     publicUrl: 'https://center.test',

@@ -39,7 +39,7 @@ export function publicAttachment(row: Record<string, unknown>): Record<string, u
 }
 
 export const AttachmentUploadMetadataSchema = z.object({
-  taskId: z.string().optional(),
+  taskId: z.number().int().positive().optional(),
   filename: z.string().min(1),
   mediaType: z.string().min(1),
 })

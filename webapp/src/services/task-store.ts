@@ -41,7 +41,7 @@ export type { GroupedTasks, TaskStore } from '@/services/task-store-types.js'
 
 function applyTaskResponseIfFresh(
   set: StoreApi<TaskState & TaskActions>['setState'],
-  id: string,
+  id: number,
   response: TaskResponse,
 ) {
   const config = fromApi(response)
@@ -74,9 +74,9 @@ function mergeTaskEvents(current: TaskEvent[], incoming: TaskEvent[]): TaskEvent
   return merged.sort((a, b) => a.createdAt - b.createdAt || a.id - b.id)
 }
 
-const taskMutationQueues = new Map<string, Promise<void>>()
+const taskMutationQueues = new Map<number, Promise<void>>()
 
-function enqueueTaskMutation<T>(taskId: string, operation: () => Promise<T>): Promise<T> {
+function enqueueTaskMutation<T>(taskId: number, operation: () => Promise<T>): Promise<T> {
   const previous = taskMutationQueues.get(taskId) ?? Promise.resolve()
   const current = previous.catch(() => undefined).then(operation)
   const settled = current.then(
@@ -91,7 +91,7 @@ function enqueueTaskMutation<T>(taskId: string, operation: () => Promise<T>): Pr
 }
 
 function assertTaskAgentChangesAllowed(
-  taskId: string,
+  taskId: number,
   changes: import('@/lib/sdk/modules/task.js').TaskAgentChange[],
 ) {
   const task = useTaskStore.getState().tasks[taskId]
@@ -354,22 +354,23 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     return config
   },
 
-  copyTask: async (id, targetRepoId) => {
+  changeRepo: async (id, targetRepoId, confirmReset) => {
     const client = getClient()
     if (!client) throw new Error('未连接 Server')
     const res = await executeCentralMutation({
       mutate: () =>
-        client.task.copy({
+        client.task.changeRepo({
           id,
-          targetRepoId: targetRepoId,
-          authorId: 'boss',
-          authorType: 'human',
+          repoId: targetRepoId,
+          ...(confirmReset ? { confirmReset: true } : {}),
         }),
-      reconcile: () => get().fetchTasks(),
+      reconcile: () => get().loadTask(id),
     })
-    const config = fromApi(res)
-    set((state) => ({ tasks: { ...state.tasks, [config.id]: config } }))
-    return config
+    const task = fromApi(res.task)
+    if (!res.resetRequired) {
+      set((state) => ({ tasks: { ...state.tasks, [id]: task } }))
+    }
+    return { task, resetRequired: res.resetRequired }
   },
 
   closeTask: async (id, permanent) => {

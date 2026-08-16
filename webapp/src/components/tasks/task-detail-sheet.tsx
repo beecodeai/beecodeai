@@ -7,7 +7,7 @@
 import { Check, Copy, Pencil, UserMinus } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { CopyTaskDialog } from '@/components/tasks/copy-task-dialog'
+import { ChangeRepoDialog } from '@/components/tasks/change-repo-dialog'
 import {
   Drawer,
   DrawerContent,
@@ -43,7 +43,7 @@ export function TaskDetailSheet({
 }: TaskDetailSheetProps) {
   const navigate = useNavigate()
   const isClosed = task.status === 'closed'
-  const [copyDialogOpen, setCopyDialogOpen] = useState(false)
+  const [changeRepoDialogOpen, setChangeRepoDialogOpen] = useState(false)
   const [pendingMoving, setPendingMoving] = useState(false)
   const [pendingAutoFollowUp, setPendingAutoFollowUp] = useState(false)
   const { copy, copied } = useClipboard()
@@ -209,11 +209,11 @@ export function TaskDetailSheet({
 
           <button
             type="button"
-            onClick={() => setCopyDialogOpen(true)}
+            onClick={() => setChangeRepoDialogOpen(true)}
             className="flex items-center gap-2 w-full px-3 py-2.5 rounded-lg text-[14px] text-slate-600 hover:bg-slate-50 active:scale-[0.98] transition-all"
           >
             <Copy size={16} className="text-slate-400" />
-            复制到其他项目...
+            更换代码库...
           </button>
 
           {/* 重复任务配置 */}
@@ -249,10 +249,10 @@ export function TaskDetailSheet({
         </div>
       </DrawerContent>
 
-      {/* 复制任务对话框 */}
-      <CopyTaskDialog
-        open={copyDialogOpen}
-        onClose={() => setCopyDialogOpen(false)}
+      {/* 更换代码库对话框 */}
+      <ChangeRepoDialog
+        open={changeRepoDialogOpen}
+        onClose={() => setChangeRepoDialogOpen(false)}
         taskId={task.id}
         currentRepoId={task.repoId}
       />

@@ -30,7 +30,7 @@ function attachmentPaths(...refs: string[]): Record<string, string> {
 function makeEvent(overrides: Partial<TaskEvent> & { type: TaskEvent['type'] }): TaskEvent {
   return {
     id: 1,
-    taskId: 'repo1_1',
+    taskId: 1005,
     authorId: null,
     authorType: 'human',
     createdAt: BASE_TIME,
@@ -103,7 +103,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         tag: 'system-notification',
       },
       {
-        event: makeEvent({ type: 'tasks_linked', relatedTaskId: 'repo_2' }),
+        event: makeEvent({ type: 'tasks_linked', relatedTaskId: 1008 }),
         tag: 'tasks-linked',
       },
       {
@@ -234,11 +234,11 @@ describe('formatTaskEvent — XML 格式化', () => {
         type: 'tasks_linked',
         authorId: null,
         authorType: 'system',
-        relatedTaskId: 'repo1_2',
+        relatedTaskId: 1006,
       })
       const out = formatTaskEvent(event, 'agent-a')
       expect(out).toBe(
-        `<tasks-linked id="1" author="system" related="repo1_2" time="${BASE_TIME_STR}" />`,
+        `<tasks-linked id="1" author="system" related="1006" time="${BASE_TIME_STR}" />`,
       )
     })
   })
@@ -735,13 +735,13 @@ describe('formatTaskEvent — XML 格式化', () => {
         workflowAction: 'request-review',
         authorId: 'agent-a',
         authorType: 'agent',
-        authorTaskId: 'source_1',
+        authorTaskId: 1012,
         oldStage: 'developing',
         newStage: 'reviewing',
         content: '成果与证据',
       })
       expect(formatTaskEvent(event, 'agent-b')).toBe(
-        `<workflow-action id="1" author="agent-a" action="request-review" old="developing" new="reviewing" time="${BASE_TIME_STR}" from-task="source_1"><![CDATA[成果与证据]]></workflow-action>\n<mention-targets>未 @ 任何人</mention-targets>`,
+        `<workflow-action id="1" author="agent-a" action="request-review" old="developing" new="reviewing" time="${BASE_TIME_STR}" from-task="1012"><![CDATA[成果与证据]]></workflow-action>\n<mention-targets>未 @ 任何人</mention-targets>`,
       )
     })
 

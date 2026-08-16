@@ -48,7 +48,7 @@ import {
 function config(overrides: Partial<ResolvedWorkerConfig> = {}): ResolvedWorkerConfig {
   return {
     sessionId: 's1',
-    taskId: 't1',
+    taskId: 1013,
     agentId: 'a1',
     workdir: '/work',
     messageStorePath: '/messages/s1.sqlite',

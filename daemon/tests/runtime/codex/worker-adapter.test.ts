@@ -39,7 +39,7 @@ function config(overrides: Partial<WorkerStartConfig> = {}): WorkerStartConfig {
   return {
     runtimeType: 'codex',
     sessionId: 'daemon-session',
-    taskId: 'task-a',
+    taskId: 1019,
     agentId: 'agent-a',
     wrappersDir: '/sessions/task-a/wrappers',
     codexCatalogDir,

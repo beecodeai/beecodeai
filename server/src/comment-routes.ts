@@ -34,13 +34,13 @@ export function isHumanWorkflowContentOptional(action: string): boolean {
 function commentRow(db: Database.Database, eventId: number) {
   const event = get(db, 'taskEvents', eventId)
   if (!event) nf('taskEvent', eventId)
-  const task = get(db, 'tasks', String(event.taskId))
-  if (!task) nf('task', String(event.taskId))
+  const task = get(db, 'tasks', Number(event.taskId))
+  if (!task) nf('task', Number(event.taskId))
   const [row] = enrichPullRequestLinks(db, [
     {
       id: Number(event.id),
       repoId: String(task.repoId),
-      taskId: String(event.taskId),
+      taskId: Number(event.taskId),
       authorId: event.authorId === null ? null : String(event.authorId),
       authorType:
         event.authorType === 'agent' || event.authorType === 'system'
@@ -56,7 +56,7 @@ function commentRow(db: Database.Database, eventId: number) {
 const commentCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(
       z.object({
-        taskId: z.string(),
+        taskId: z.number().int().positive(),
         content: z.string(),
         attachmentRefs: z.array(z.string()).optional(),
         workflowAction: z.string().optional(),
@@ -84,13 +84,13 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
     const at = db.prepare('SELECT * FROM attachments WHERE id=?').get(attachmentId) as
       | Record<string, unknown>
       | undefined
-    if (!at || at.taskId !== p.taskId)
+    if (!at)
       throw new RpcError('AttachmentNotReady', 'Attachment is not ready', {
         attachmentRef: ref,
       })
   }
   const mentions = extractMentions(p.content)
-  const wakeTaskIds = new Set<string>()
+  const wakeTaskIds = new Set<number>()
   const result = db.transaction(() => {
     const current = get(db, 'tasks', p.taskId) as Record<string, unknown>
     let membershipChanged = false
@@ -150,9 +150,9 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       for (const [taskId, otherTaskId] of [
         [p.taskId, relatedTaskId],
         [relatedTaskId, p.taskId],
-      ] as Array<[string, string]>) {
+      ] as Array<[number, number]>) {
         const task = get(db, 'tasks', taskId) as Record<string, unknown>
-        const relatedIds = JSON.parse(String(task.relatedIds)) as string[]
+        const relatedIds = JSON.parse(String(task.relatedIds)) as number[]
         if (!relatedIds.includes(otherTaskId))
           recordTaskEvent(db, {
             taskId,
@@ -174,7 +174,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
 const commentList: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({
-      taskId: z.string(),
+      taskId: z.number().int().positive(),
       afterEventId: z.number().int().min(0).optional(),
     }),
     raw,

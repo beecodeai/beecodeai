@@ -42,7 +42,7 @@ async function rpc(method: string, body: unknown) {
 }
 function fixture() {
   db.sqlite.exec(
-    `INSERT INTO computers VALUES('c','C','http://127.0.0.1:1',NULL,1,1);INSERT INTO modelProviders VALUES('p','{"API_KEY":"provider-canary"}',NULL,1,1);INSERT INTO modelProviders VALUES('other-provider','{"API_KEY":"other-provider-canary"}',NULL,1,1);INSERT INTO credentials VALUES('cred','Cred','','','TOKEN=credential-canary',1,1);INSERT INTO credentials VALUES('referenced-only','Referenced','','','TOKEN=referenced-canary',1,1);INSERT INTO credentials VALUES('unreferenced','Unreferenced','','','TOKEN=unreferenced-canary',1,1);INSERT INTO credentialFiles(credentialId,name,content,contentEncoding,sizeBytes,createdAt,updatedAt) VALUES('cred','key','file-canary','utf8',11,1,1);INSERT INTO agents VALUES('a','c','Agent','Desc','p','claude','',NULL,1,1);INSERT INTO repos VALUES('r','local_path','c',NULL,NULL,'/canonical/path','Repo',NULL,0,NULL,NULL,'["cred"]',1,1);INSERT INTO repos VALUES('rr','git',NULL,'git:x',NULL,NULL,NULL,NULL,0,NULL,NULL,'["referenced-only"]',1,1);INSERT INTO tasks VALUES('t',1,'r','Task','Description','open','["a"]','[]',NULL,NULL,NULL,'[]',1,1,NULL,0,NULL,NULL,NULL,'[]',NULL,'discussing',0,'[]','["rr"]',0,NULL);INSERT INTO tasks VALUES('other',2,'r','Other','','open','[]','[]',NULL,NULL,NULL,'[]',1,1,NULL,0,NULL,NULL,NULL,'[]',NULL,'discussing',0,'[]','[]',0,NULL);INSERT INTO sessions VALUES('s','t','a','c','active',NULL,NULL,NULL,1,1,NULL);INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,content) VALUES('t','comment',NULL,'human',NULL,1,'one');UPDATE tasks SET lastEventId=last_insert_rowid() WHERE id='t';INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,content) VALUES('other','comment',NULL,'human',NULL,2,'SECRET OTHER');UPDATE tasks SET lastEventId=last_insert_rowid() WHERE id='other';INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,content) VALUES('t','comment',NULL,'human',NULL,3,'two');UPDATE tasks SET lastEventId=last_insert_rowid() WHERE id='t';`,
+    `INSERT INTO computers VALUES('c','C','http://127.0.0.1:1',NULL,1,1);INSERT INTO modelProviders VALUES('p','{"API_KEY":"provider-canary"}',NULL,1,1);INSERT INTO modelProviders VALUES('other-provider','{"API_KEY":"other-provider-canary"}',NULL,1,1);INSERT INTO credentials VALUES('cred','Cred','','','TOKEN=credential-canary',1,1);INSERT INTO credentials VALUES('referenced-only','Referenced','','','TOKEN=referenced-canary',1,1);INSERT INTO credentials VALUES('unreferenced','Unreferenced','','','TOKEN=unreferenced-canary',1,1);INSERT INTO credentialFiles(credentialId,name,content,contentEncoding,sizeBytes,createdAt,updatedAt) VALUES('cred','key','file-canary','utf8',11,1,1);INSERT INTO agents VALUES('a','c','Agent','Desc','p','claude','',NULL,1,1);INSERT INTO repos VALUES('r','local_path','c',NULL,NULL,'/canonical/path','Repo',NULL,0,NULL,NULL,'["cred"]',1,1);INSERT INTO repos VALUES('rr','git',NULL,'git:x',NULL,NULL,NULL,NULL,0,NULL,NULL,'["referenced-only"]',1,1);INSERT INTO tasks(id,repoId,title,description,status,agentIds,pausedAgentIds,executorAgentId,reviewerAgentId,lastEventId,relatedIds,createdAt,updatedAt,closedAt,isRecurring,recurrenceRule,dtstart,lastTriggeredAt,recurringAgentIds,nextRunAt,workflowStage,privilegedMode,credentialIds,referencedRepoIds,autoFollowUpEnabled,autoFollowUpLastActivityAt) VALUES(1,'r','Task','Description','open','["a"]','[]',NULL,NULL,NULL,'[]',1,1,NULL,0,NULL,NULL,NULL,'[]',NULL,'discussing',0,'[]','["rr"]',0,NULL);INSERT INTO tasks(id,repoId,title,description,status,agentIds,pausedAgentIds,executorAgentId,reviewerAgentId,lastEventId,relatedIds,createdAt,updatedAt,closedAt,isRecurring,recurrenceRule,dtstart,lastTriggeredAt,recurringAgentIds,nextRunAt,workflowStage,privilegedMode,credentialIds,referencedRepoIds,autoFollowUpEnabled,autoFollowUpLastActivityAt) VALUES(2,'r','Other','','open','[]','[]',NULL,NULL,NULL,'[]',1,1,NULL,0,NULL,NULL,NULL,'[]',NULL,'discussing',0,'[]','[]',0,NULL);INSERT INTO sessions VALUES('s',1,'a','c','active',NULL,NULL,NULL,1,1,NULL);INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,content) VALUES(1,'comment',NULL,'human',NULL,1,'one');UPDATE tasks SET lastEventId=last_insert_rowid() WHERE id=1;INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,content) VALUES(2,'comment',NULL,'human',NULL,2,'SECRET OTHER');UPDATE tasks SET lastEventId=last_insert_rowid() WHERE id=2;INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,content) VALUES(1,'comment',NULL,'human',NULL,3,'two');UPDATE tasks SET lastEventId=last_insert_rowid() WHERE id=1;`,
   )
 }
 describe('daemon ingress', () => {
@@ -56,9 +56,9 @@ describe('daemon ingress', () => {
     expect(first.response.status).toBe(200)
     expect(first.body).toMatchObject({ hasMore: true, readThroughEventId: 3 })
     expect(JSON.stringify(first.body)).not.toContain('SECRET OTHER')
-    const events = first.body.items as Array<{ id: number; taskId: string }>
+    const events = first.body.items as Array<{ id: number; taskId: number }>
     expect(events).toHaveLength(1)
-    expect(events[0]?.taskId).toBe('t')
+    expect(events[0]?.taskId).toBe(1)
     const second = await rpc('daemon/session/taskEventsCatchUp', {
       sessionId: 's',
       afterEventId: events[0]?.id ?? 0,
@@ -71,7 +71,7 @@ describe('daemon ingress', () => {
     fixture()
     const context = await rpc('daemon/executionContext/get', {
       sessionId: 's',
-      taskId: 't',
+      taskId: 1,
       agentId: 'a',
       futureExtension: true,
     })
@@ -115,13 +115,13 @@ describe('daemon ingress', () => {
     ).toMatchObject({ envText: 'TOKEN=referenced-canary' })
     const mismatchedClaims = await rpc('daemon/executionContext/get', {
       sessionId: 's',
-      taskId: 'other',
+      taskId: 2,
       agentId: 'other-agent',
     })
     expect(mismatchedClaims.response.status).toBe(200)
     expect(mismatchedClaims.body).toMatchObject({
-      session: { taskId: 't', agentId: 'a' },
-      task: { id: 't' },
+      session: { taskId: 1, agentId: 'a' },
+      task: { id: 1 },
       agent: { id: 'a' },
     })
     expect(
@@ -157,7 +157,7 @@ describe('daemon ingress', () => {
 
     const context = await rpc('daemon/executionContext/get', {
       sessionId: 's',
-      taskId: 't',
+      taskId: 1,
       agentId: 'a',
     })
 

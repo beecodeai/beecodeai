@@ -5,8 +5,7 @@ import { TaskDetailHeader } from '@/components/tasks/task-detail-header.js'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
 
 const TASK: TaskConfig = {
-  id: 'repo_1',
-  num: 1,
+  id: 101,
   repoId: 'repo',
   title: '六阶段流程',
   description: '',
@@ -39,7 +38,7 @@ describe('TaskDetailHeader workflow badge', () => {
       </MemoryRouter>,
     )
 
-    expect(screen.getByText('repo#1')).toBeInTheDocument()
+    expect(screen.getByText('#101')).toBeInTheDocument()
     expect(screen.getByText('验收')).toBeInTheDocument()
     expect(screen.getByText('特权')).toBeInTheDocument()
   })

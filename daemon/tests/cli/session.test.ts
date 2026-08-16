@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { mockGetAuthorTaskId } = vi.hoisted(() => ({
-  mockGetAuthorTaskId: vi.fn<() => string | null>(() => null),
+  mockGetAuthorTaskId: vi.fn<() => number | null>(() => null),
 }))
 
 vi.mock('../../src/cli/shared.js', async (importOriginal) => {
@@ -66,14 +66,14 @@ describe('session CLI 参数映射', () => {
     vi.mocked(serverApiCall).mockResolvedValue({ items: [] })
     vi.mocked(daemonApiCall).mockReset()
     vi.mocked(daemonApiCall).mockResolvedValue([])
-    mockGetAuthorTaskId.mockReturnValue('task-ctx')
+    mockGetAuthorTaskId.mockReturnValue(1022)
   })
 
   // ─── list ───────────────────────────────────────────────────────
 
   it('session list 不传参时使用 session context taskId', async () => {
     await runSessionCommand(['list'])
-    expect(serverApiCall).toHaveBeenCalledWith('session/list', { taskId: 'task-ctx' })
+    expect(serverApiCall).toHaveBeenCalledWith('session/list', { taskId: 1022 })
   })
 
   it('session list 缺少显式和 session context task id 时 fail-fast', async () => {
@@ -88,14 +88,14 @@ describe('session CLI 参数映射', () => {
   })
 
   it('session list 传 --task-id 手动指定', async () => {
-    await runSessionCommand(['list', '--task-id', 'manual-task'])
-    expect(serverApiCall).toHaveBeenCalledWith('session/list', { taskId: 'manual-task' })
+    await runSessionCommand(['list', '--task-id', '1001'])
+    expect(serverApiCall).toHaveBeenCalledWith('session/list', { taskId: 1001 })
   })
 
   it('session list 传 --agent-id 筛选', async () => {
     await runSessionCommand(['list', '--agent-id', 'agent-x'])
     expect(serverApiCall).toHaveBeenCalledWith('session/list', {
-      taskId: 'task-ctx',
+      taskId: 1022,
       agentId: 'agent-x',
     })
   })
@@ -103,15 +103,15 @@ describe('session CLI 参数映射', () => {
   it('session list 传 --status 筛选', async () => {
     await runSessionCommand(['list', '--status', 'turn-running'])
     expect(serverApiCall).toHaveBeenCalledWith('session/list', {
-      taskId: 'task-ctx',
+      taskId: 1022,
       lastStatus: 'turn_running',
     })
   })
 
   it('session list 所有参数组合', async () => {
-    await runSessionCommand(['list', '--task-id', 't1', '--agent-id', 'a1', '--status', 'idle'])
+    await runSessionCommand(['list', '--task-id', '1013', '--agent-id', 'a1', '--status', 'idle'])
     expect(serverApiCall).toHaveBeenCalledWith('session/list', {
-      taskId: 't1',
+      taskId: 1013,
       agentId: 'a1',
       lastStatus: 'idle',
     })

@@ -30,6 +30,7 @@ import { useAgentStore } from '@/services/agent-store'
 import { useSessionStore } from '@/services/session-store'
 import { useTaskStore } from '@/services/task-store'
 import { estimateEventHeights } from '@/utils/comment-height-estimate'
+import { parseTaskIdParam } from '@/utils/task-id'
 import { formatDateTime } from '@/utils/time-format'
 import { useTaskDetailActions } from './use-task-detail-actions'
 
@@ -44,7 +45,8 @@ interface TaskDescriptionItem {
 type DisplayItem = TaskEvent | TaskDescriptionItem
 
 export function TaskDetail() {
-  const { id } = useParams<{ id: string }>()
+  const { id: idParam } = useParams<{ id: string }>()
+  const id = parseTaskIdParam(idParam)
   const navigate = useNavigate()
 
   const {
@@ -63,7 +65,7 @@ export function TaskDetail() {
   const [pullRequestLink, setPullRequestLink] = useState<PullRequestLink | null>(null)
   const [expandedComments, setExpandedComments] = useState<Set<number>>(new Set())
   const [preview, setPreview] = useState<{
-    taskId: string
+    taskId: number
     target: AttachmentPreviewTarget
   } | null>(null)
   const virtuosoRef = useRef<VirtuosoHandle>(null)
@@ -252,7 +254,7 @@ export function TaskDetail() {
             inert={activePreview ? true : undefined}
           >
             <TaskDetailHeader task={task} onClick={() => setDetailSheetOpen(true)} />
-            <AgentButtonRow taskId={id ?? ''} onAgentClick={handleAgentClick} />
+            <AgentButtonRow taskId={id ?? 0} onAgentClick={handleAgentClick} />
 
             <Virtuoso
               ref={virtuosoRef}

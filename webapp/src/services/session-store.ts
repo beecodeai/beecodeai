@@ -38,9 +38,9 @@ interface SessionState {
 }
 
 interface SessionActions {
-  fetchSessions: (taskId: string) => Promise<void>
+  fetchSessions: (taskId: number) => Promise<void>
   fetchAllSessions: (options?: { throwOnError?: boolean }) => Promise<void>
-  addSessionOptimistic: (taskId: string, session: SessionConfig) => void
+  addSessionOptimistic: (taskId: number, session: SessionConfig) => void
   addSessionFromApi: (session: SessionRowResponse) => void
   updateSessionFromApi: (session: SessionRowResponse) => void
   setMessages: (sessionId: string, messages: unknown[]) => void
@@ -51,7 +51,7 @@ interface SessionActions {
   buildBlocks: (sessionId: string) => void
   getBlocks: (sessionId: string) => ContentBlock[]
   getAllActiveSessions: () => SessionConfig[]
-  getActiveSessions: (taskId: string) => SessionConfig[]
+  getActiveSessions: (taskId: number) => SessionConfig[]
 }
 
 export type SessionStore = SessionState & SessionActions

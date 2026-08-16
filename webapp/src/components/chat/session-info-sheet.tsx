@@ -51,7 +51,7 @@ interface SessionInfoSheetProps {
   onClose: () => void
   sessionId?: string
   taskTitle?: string
-  taskId?: string
+  taskId?: number
   agentId?: string
   taskStatus?: 'open' | 'closed'
   desiredState?: SessionDesiredState
@@ -129,7 +129,7 @@ export function SessionInfoSheet({
           {/* Basic Info */}
           <div className="divide-y divide-border">
             {taskTitle && <InfoRow label="任务标题" value={taskTitle} multiline />}
-            {taskId && <InfoRow label="任务 ID" value={taskId} />}
+            {taskId && <InfoRow label="任务 ID" value={String(taskId)} />}
             {agentId && <InfoRow label="Agent ID" value={agentId} />}
             {taskStatus && <InfoRow label="任务状态" value={taskStatus} />}
             {desiredState && <InfoRow label="期望状态" value={desiredState} />}

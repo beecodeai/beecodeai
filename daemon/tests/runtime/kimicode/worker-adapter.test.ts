@@ -33,7 +33,7 @@ vi.mock('@botiverse/kimi-code-sdk', () => ({
 const config = {
   runtimeType: 'kimicode',
   sessionId: 'daemon-session',
-  taskId: 'task-a',
+  taskId: 1019,
   agentId: 'agent-a',
   workdir: '/workspace/a',
   messageStorePath: '/messages/a.sqlite',

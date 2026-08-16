@@ -80,7 +80,7 @@ export function humanizeDaemonResource(data: DaemonResourceOut): void {
     const rows = data.sessions.map((s) => ({
       sessionId: truncate(s.sessionId, 16),
       agent: s.agentDisplayName ?? s.agentId,
-      task: truncate(s.taskTitle ?? s.taskId, 16),
+      task: truncate(s.taskTitle ?? String(s.taskId), 16),
       isolation: s.isolation,
       cpu: `${s.cpu.cores.toFixed(1)}/${s.cpu.quotaCores.toFixed(1)}核`,
       memory: `${formatMemBytes(s.memory.currentBytes)}/${formatMemBytes(s.memory.maxBytes)}${s.memory.oomKilled ? ' OOM' : ''}`,

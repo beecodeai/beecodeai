@@ -16,7 +16,14 @@
 
 import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp } from '../formatter'
-import { daemonApiCall, getAuthorTaskId, output, serverApiCall, withErrorHandling } from '../shared'
+import {
+  daemonApiCall,
+  getAuthorTaskId,
+  output,
+  parseTaskId,
+  serverApiCall,
+  withErrorHandling,
+} from '../shared'
 
 // ============================================================================
 // 列/字段定义
@@ -61,14 +68,14 @@ export function registerSessionCommands(program: Command): void {
   session
     .command('list')
     .description('列出 Session')
-    .option('--task-id <id>', '按任务 ID 筛选（session 内默认使用当前 task）')
+    .option('--task-id <id>', '按任务 ID 筛选（session 内默认使用当前 task）', parseTaskId)
     .option('--agent-id <id>', '按 Agent ID 筛选')
     .option(
       '--status <status>',
       '按状态筛选: preparing|opening|idle|turn-running|turn-error|closing|ended|failed',
     )
     .action(
-      withErrorHandling(async (opts: { taskId?: string; agentId?: string; status?: string }) => {
+      withErrorHandling(async (opts: { taskId?: number; agentId?: string; status?: string }) => {
         const taskId = opts.taskId ?? getAuthorTaskId()
         if (!taskId) throw new Error('session list 必须提供 --task-id 或 session context')
         const params: Record<string, unknown> = { taskId: taskId }

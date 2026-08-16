@@ -3,7 +3,7 @@ import { SESSION_LAST_STATUS_VALUES, SessionRowSchema } from '@/lib/schemas/sess
 
 const VALID_ROW = {
   id: 'sess-1',
-  taskId: 'task-1',
+  taskId: 101,
   agentId: 'agent-1',
   computerId: 'computer-1',
   desiredState: 'active',

@@ -39,8 +39,10 @@ describe('compiled production runner', () => {
     expect(source).toContain("['init', '--initial-branch=main']")
     expect(source).toContain("['push', '-u', 'origin', 'main']")
     expect(source).toContain("branch: 'main'")
-    expect(source).toContain("join(daemonRoot, 'tasks', taskId, 'workdirs', agentId)")
-    expect(source).toMatch(/join\(daemonRoot, 'tasks', taskId, 'sessions', .*sessionId.*sqlite/)
+    expect(source).toContain("join(daemonRoot, 'tasks', String(taskId), 'workdirs', agentId)")
+    expect(source).toMatch(
+      /join\(daemonRoot, 'tasks', String\(taskId\), 'sessions', .*sessionId.*sqlite/,
+    )
     expect(source).not.toContain('typeof item.workdir')
     expect(source).not.toContain('typeof item.storePath')
     expect(source).toContain("'Git Task message store'")

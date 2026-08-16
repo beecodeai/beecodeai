@@ -6,7 +6,6 @@ import type { TaskRow } from '../../src/db/tasks'
 import { generateUsageReport, type UsageCommandRunner } from '../../src/services/usage-report'
 
 const ZERO_TASK_FIELDS = {
-  num: 1,
   description: '',
   status: 'open' as const,
   agentIds: [],
@@ -29,8 +28,8 @@ const ZERO_TASK_FIELDS = {
   referencedRepoIds: [],
 }
 
-function task(id: string, title: string): TaskRow {
-  return { id, repoId: id.split('_')[0]!, title, ...ZERO_TASK_FIELDS }
+function task(id: number, title: string): TaskRow {
+  return { id, repoId: `repo-${id}`, title, ...ZERO_TASK_FIELDS }
 }
 
 function agent(id: string, runtimeType: string): AgentRow {
@@ -49,7 +48,7 @@ function agent(id: string, runtimeType: string): AgentRow {
 
 function session(overrides: Partial<SessionRow> & Pick<SessionRow, 'id'>): SessionRow {
   return {
-    taskId: 'repo_1',
+    taskId: 1007,
     agentId: 'claude-agent',
     workdir: '/tmp/workdir',
     runtimeType: 'claude',
@@ -192,22 +191,19 @@ describe('generateUsageReport', () => {
         sessions: [
           session({
             id: 'b31021d0-8a81-42d1-9455-5245ca02bf08',
-            taskId: 'example-example-develop_106',
+            taskId: 1003,
             agentId: 'cckimi3',
             runtimeSessionId: 'b31021d0-8a81-42d1-9455-5245ca02bf08',
           }),
           session({
             id: '4b70f084-98a7-435d-8d1d-bd4a0bc2417c',
-            taskId: 'example-example-develop_76',
+            taskId: 1004,
             agentId: 'gpterra',
             runtimeType: 'codex',
             runtimeSessionId: '019f5fa5-229c-7352-80d7-3a99aadd7bed',
           }),
         ],
-        tasks: [
-          task('example-example-develop_106', 'Claude real task'),
-          task('example-example-develop_76', 'Codex real task'),
-        ],
+        tasks: [task(1003, 'Claude real task'), task(1004, 'Codex real task')],
         agents: [agent('cckimi3', 'claude'), agent('gpterra', 'codex')],
       },
     )
@@ -216,10 +212,7 @@ describe('generateUsageReport', () => {
       expect.objectContaining({ source: 'claude', status: 'ok' }),
       expect.objectContaining({ source: 'codex', status: 'ok' }),
     ])
-    expect(result.taskUsage.map((row) => row.taskId).sort()).toEqual([
-      'example-example-develop_106',
-      'example-example-develop_76',
-    ])
+    expect(result.taskUsage.map((row) => row.taskId).sort()).toEqual([1003, 1004])
     expect(result.attribution.matchedSessions).toBe(2)
   })
 
@@ -257,20 +250,20 @@ describe('generateUsageReport', () => {
           session({ id: '11111111-1111-4111-8111-111111111111' }),
           session({
             id: 'daemon-codex-session',
-            taskId: 'repo_2',
+            taskId: 1008,
             agentId: 'codex-agent',
             runtimeType: 'codex',
             runtimeSessionId: '22222222-2222-4222-8222-222222222222',
           }),
         ],
-        tasks: [task('repo_1', 'Claude task'), task('repo_2', 'Codex task')],
+        tasks: [task(1007, 'Claude task'), task(1008, 'Codex task')],
         agents: [agent('claude-agent', 'claude'), agent('codex-agent', 'codex')],
       },
     )
 
     expect(report.taskUsage).toEqual([
       expect.objectContaining({
-        taskId: 'repo_2',
+        taskId: 1008,
         taskTitle: 'Codex task',
         agentId: 'codex-agent',
         runtimeType: 'codex',
@@ -278,7 +271,7 @@ describe('generateUsageReport', () => {
         totalTokens: 1050,
       }),
       expect.objectContaining({
-        taskId: 'repo_1',
+        taskId: 1007,
         taskTitle: 'Claude task',
         agentId: 'claude-agent',
         runtimeType: 'claude',

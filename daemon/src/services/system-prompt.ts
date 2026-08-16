@@ -24,7 +24,7 @@ export interface AgentContext {
     subdirectory: string | null
     localPath: string | null
   }
-  taskId: string
+  taskId: number
   agentMemory?: string
 }
 
@@ -202,7 +202,7 @@ ${subdirLine}`
 - \`beecodeai task close --id <task-id>\` — 关闭任务
 - \`beecodeai task reopen --id <task-id>\` — 重新打开任务
 - \`beecodeai task link --id <task-id> --related-id <related>\` — 关联任务
-- \`beecodeai task copy --id <task-id> --target-repo-id <repo>\` — 复制任务到其他项目
+- \`beecodeai task change-repo --id <task-id> --target-repo-id <repo> [--confirm-reset]\` — 更换代码库；提示需清理时由用户确认后添加 \`--confirm-reset\`
 - \`beecodeai task trigger --id <task-id>\` — 手动触发重复任务（创建下一个实例）
 - \`beecodeai task events --id <task-id> [--after-id <id>]\` — 查看事件历史
 

@@ -48,7 +48,7 @@ export class SessionModule {
   // ─── Session CRUD ──────────────────────────────────────────────────
 
   list(params?: {
-    taskId?: string
+    taskId?: number
     agentId?: string
     computerId?: string
     desiredState?: 'active' | 'ended'

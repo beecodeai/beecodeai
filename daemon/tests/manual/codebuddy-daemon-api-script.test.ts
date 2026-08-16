@@ -43,8 +43,8 @@ describe('CodeBuddy daemon API e2e script helpers', () => {
   it('builds a human-authored trigger comment so self-echo filtering cannot drop it', async () => {
     const { buildTriggerCommentParams } = await import(libPath)
 
-    expect(buildTriggerCommentParams({ taskId: 't1', agentId: 'a1', content: 'ping' })).toEqual({
-      taskId: 't1',
+    expect(buildTriggerCommentParams({ taskId: 1013, agentId: 'a1', content: 'ping' })).toEqual({
+      taskId: 1013,
       authorId: 'boss',
       authorType: 'human',
       content: '[@a1](mention://agent/a1) ping',

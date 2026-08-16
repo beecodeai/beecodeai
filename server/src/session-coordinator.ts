@@ -38,13 +38,13 @@ export class SessionCoordinator {
     this.jobs.set(sessionId, job)
     this.launch(sessionId, job)
   }
-  enqueueTask(taskId: string) {
+  enqueueTask(taskId: number) {
     for (const r of this.db.prepare('SELECT id FROM sessions WHERE taskId=?').all(taskId) as {
       id: string
     }[])
       this.enqueueSession(r.id)
   }
-  wakeTask(taskId: string) {
+  wakeTask(taskId: number) {
     for (const r of this.db
       .prepare("SELECT id FROM sessions WHERE taskId=? AND desiredState='active'")
       .all(taskId) as { id: string }[])
@@ -153,7 +153,7 @@ export class SessionCoordinator {
       if (row.desiredState === 'active' && row.deletedAt === null) {
         await this.client.ensure(
           endpoint,
-          { sessionId: id, taskId: String(row.taskId), agentId: String(row.agentId) },
+          { sessionId: id, taskId: Number(row.taskId), agentId: String(row.agentId) },
           rid,
           controller.signal,
         )

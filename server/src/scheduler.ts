@@ -5,8 +5,8 @@ import { recordTaskEvent } from './task-events.js'
 
 export interface SchedulerOptions {
   now?: () => number
-  wakeTask: (taskId: string) => void
-  enqueueTask: (taskId: string) => void
+  wakeTask: (taskId: number) => void
+  enqueueTask: (taskId: number) => void
   autoFollowUpMs: number
   intervalMs?: number
   committedChanges?: CommittedChangePublisher
@@ -49,7 +49,7 @@ export class Scheduler {
       .prepare(
         "SELECT id FROM tasks WHERE status='open' AND isRecurring=1 AND nextRunAt IS NOT NULL AND nextRunAt<=?",
       )
-      .all(now) as Array<{ id: string }>
+      .all(now) as Array<{ id: number }>
     for (const { id } of ids) {
       let emitted = false
       try {
@@ -88,7 +88,7 @@ export class Scheduler {
       .prepare(
         `SELECT id FROM tasks WHERE status='open' AND workflowStage!='done' AND autoFollowUpEnabled=1 AND executorAgentId IS NOT NULL AND autoFollowUpLastActivityAt IS NOT NULL AND autoFollowUpLastActivityAt<=? AND EXISTS(SELECT 1 FROM sessions WHERE taskId=tasks.id AND agentId=tasks.executorAgentId AND desiredState='active')`,
       )
-      .all(cutoff) as Array<{ id: string }>
+      .all(cutoff) as Array<{ id: number }>
     for (const { id } of ids) {
       let emitted = false
       this.db.transaction(() => {

@@ -15,7 +15,7 @@ function entry(agentId = 'agent-a'): SessionEntry {
 function event(overrides: Partial<TaskEvent> & Pick<TaskEvent, 'type'>): TaskEvent {
   return {
     id: 1,
-    taskId: 'task-1',
+    taskId: 1017,
     authorId: null,
     authorType: 'human',
     authorTaskId: null,
@@ -67,7 +67,7 @@ describe('Session reply reminder tracker', () => {
         type: 'comment',
         authorType: 'agent',
         authorId: 'agent-a',
-        authorTaskId: 'task-1',
+        authorTaskId: 1017,
         content: 'handled',
       }),
     ])

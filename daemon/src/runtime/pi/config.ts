@@ -67,7 +67,7 @@ export function resolvePiModel(env: Record<string, string>): ResolvedPiModel {
   throw new Error('No supported provider API key found. Set ANTHROPIC_AUTH_TOKEN or OPENAI_API_KEY')
 }
 
-export function piSessionDir(taskId: string): string {
+export function piSessionDir(taskId: number): string {
   return `${taskSessionsDir(taskId)}/pi`
 }
 

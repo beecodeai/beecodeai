@@ -1,6 +1,5 @@
 import type Database from 'better-sqlite3'
 import rrule from 'rrule'
-import { uuid } from './business-shared.js'
 import { RpcError } from './rpc.js'
 import { planSessionTarget } from './session-planner.js'
 import { planAgentChanges } from './task-agent-changes.js'
@@ -11,12 +10,12 @@ const { RRule } = rrule
 
 export function closeTaskAndChainRecurring(
   db: Database.Database,
-  taskId: string,
+  taskId: number,
   at: number,
   author: Author,
   permanent = false,
-): string | null {
-  let nextId: string | null = null
+): number | null {
+  let nextId: number | null = null
   db.transaction(() => {
     const task = db.prepare('SELECT * FROM tasks WHERE id=?').get(taskId) as
       | Record<string, unknown>
@@ -33,27 +32,23 @@ export function closeTaskAndChainRecurring(
       )
       return
     }
-    nextId = uuid('task')
-    const num = (
+    nextId = Number(
       db
-        .prepare('SELECT COALESCE(MAX(num),0)+1 AS n FROM tasks WHERE repoId=?')
-        .get(task.repoId) as { n: number }
-    ).n
-    db.prepare(`INSERT INTO tasks(id,num,repoId,title,description,status,agentIds,pausedAgentIds,relatedIds,createdAt,updatedAt,isRecurring,recurrenceRule,dtstart,recurringAgentIds,nextRunAt,credentialIds,referencedRepoIds)
-      VALUES(?,?,?,?,?,'open','[]','[]',?,?,?,?,?,?,?,?,'[]','[]')`).run(
-      nextId,
-      num,
-      task.repoId,
-      task.title,
-      task.description,
-      JSON.stringify([taskId]),
-      at,
-      at,
-      1,
-      task.recurrenceRule,
-      task.dtstart,
-      task.recurringAgentIds,
-      task.nextRunAt,
+        .prepare(`INSERT INTO tasks(repoId,title,description,status,agentIds,pausedAgentIds,relatedIds,createdAt,updatedAt,isRecurring,recurrenceRule,dtstart,recurringAgentIds,nextRunAt,credentialIds,referencedRepoIds)
+        VALUES(?,?,?,'open','[]','[]',?,?,?,?,?,?,?,?,'[]','[]')`)
+        .run(
+          task.repoId,
+          task.title,
+          task.description,
+          JSON.stringify([taskId]),
+          at,
+          at,
+          1,
+          task.recurrenceRule,
+          task.dtstart,
+          task.recurringAgentIds,
+          task.nextRunAt,
+        ).lastInsertRowid,
     )
     recordTaskEvent(db, {
       taskId: nextId,
@@ -81,7 +76,7 @@ export function closeTaskAndChainRecurring(
 
 export function triggerRecurringTask(
   db: Database.Database,
-  taskId: string,
+  taskId: number,
   at: number,
   author: Author,
 ): boolean {

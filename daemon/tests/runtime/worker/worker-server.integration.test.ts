@@ -67,7 +67,7 @@ describe('managed Runtime Worker HTTP server', () => {
     const startConfig = {
       runtimeType: 'mimocode' as const,
       sessionId: 's1',
-      taskId: 't1',
+      taskId: 1013,
       agentId: 'a1',
       wrappersDir: '/task/session/wrappers',
       workdir: dir,
@@ -101,7 +101,7 @@ describe('managed Runtime Worker HTTP server', () => {
     const startConfig = {
       runtimeType: 'pi' as const,
       sessionId: 's1',
-      taskId: 't1',
+      taskId: 1013,
       agentId: 'a1',
       wrappersDir: '/task/session/wrappers',
       workdir: dir,
@@ -225,7 +225,7 @@ describe('managed Runtime Worker HTTP server', () => {
     const startConfig = {
       runtimeType: 'pi' as const,
       sessionId: 's1',
-      taskId: 't1',
+      taskId: 1013,
       agentId: 'a1',
       wrappersDir: '/task/session/wrappers',
       workdir: dir,
@@ -254,7 +254,7 @@ describe('managed Runtime Worker HTTP server', () => {
     const startConfig = {
       runtimeType: 'kimicode' as const,
       sessionId: 's1',
-      taskId: 't1',
+      taskId: 1013,
       agentId: 'a1',
       wrappersDir: '/task/session/wrappers',
       workdir: dir,
@@ -294,7 +294,7 @@ describe('managed Runtime Worker HTTP server', () => {
     const startConfig = {
       runtimeType: 'opencode' as const,
       sessionId: 's1',
-      taskId: 't1',
+      taskId: 1013,
       agentId: 'a1',
       wrappersDir: '/task/session/wrappers',
       workdir: dir,
@@ -337,7 +337,7 @@ describe('managed Runtime Worker HTTP server', () => {
     const startConfig = {
       runtimeType: 'pi' as const,
       sessionId: 's1',
-      taskId: 't1',
+      taskId: 1013,
       agentId: 'a1',
       wrappersDir: '/task/session/wrappers',
       workdir: dir,
@@ -378,7 +378,7 @@ describe('managed Runtime Worker HTTP server', () => {
     registry.attachTurnQueue('s1')
     registry.openWorkerSession({
       sessionId: 's1',
-      taskId: 't1',
+      taskId: 1013,
       agentId: 'a1',
       wrappersDir: '/task/session/wrappers',
       runtimeType: 'pi',
@@ -407,7 +407,7 @@ describe('managed Runtime Worker HTTP server', () => {
     const startConfig = {
       runtimeType: 'mimocode' as const,
       sessionId: 's1',
-      taskId: 't1',
+      taskId: 1013,
       agentId: 'a1',
       wrappersDir: '/task/session/wrappers',
       workdir: dir,
@@ -458,7 +458,7 @@ describe('managed Runtime Worker HTTP server', () => {
     registry.attachTurnQueue('s1')
     registry.openWorkerSession({
       sessionId: 's1',
-      taskId: 't1',
+      taskId: 1013,
       agentId: 'a1',
       wrappersDir: '/task/session/wrappers',
       runtimeType: 'mimocode',

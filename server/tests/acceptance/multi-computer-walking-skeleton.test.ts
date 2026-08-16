@@ -95,10 +95,10 @@ it('routes two Computers independently, survives restart, and cleans Daemon Task
     INSERT INTO computers(id,displayName,daemonEndpoint,createdAt,updatedAt) VALUES('ca','A','${endpointA}',1,1),('cb','B','${endpointB}',1,1);
     INSERT INTO agents(id,computerId,runtimeType,createdAt,updatedAt) VALUES('a','ca','claude',1,1),('b','cb','claude',1,1);
     INSERT INTO repos(id,repoType,gitUrl,createdAt,updatedAt) VALUES('r','git','https://github.com/acme/repo.git',1,1);
-    INSERT INTO tasks(id,num,repoId,title,status,agentIds,executorAgentId,createdAt,updatedAt) VALUES('live',1,'r','Live','open','["a","b"]','a',1,1);
-    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,lastStatus,lastStatusAt,createdAt,updatedAt) VALUES('sa','live','a','ca','active','idle',1,1,1),('sb','live','b','cb','active','idle',1,1,1);
-    INSERT INTO tasks(id,num,repoId,title,status,closedAt,agentIds,createdAt,updatedAt) VALUES('old',2,'r','Old','closed',1,'["a","b"]',1,1);
-    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,desiredReason,desiredEndedAt,createdAt,updatedAt) VALUES('old-a','old','a','ca','ended','close',1,1,1),('old-b','old','b','cb','ended','close',1,1,1);
+    INSERT INTO tasks(id,repoId,title,status,agentIds,executorAgentId,createdAt,updatedAt) VALUES(1,'r','Live','open','["a","b"]','a',1,1);
+    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,lastStatus,lastStatusAt,createdAt,updatedAt) VALUES('sa',1,'a','ca','active','idle',1,1,1),('sb',1,'b','cb','active','idle',1,1,1);
+    INSERT INTO tasks(id,repoId,title,status,closedAt,agentIds,createdAt,updatedAt) VALUES(2,'r','Old','closed',1,'["a","b"]',1,1);
+    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,desiredReason,desiredEndedAt,createdAt,updatedAt) VALUES('old-a',2,'a','ca','ended','close',1,1,1),('old-b',2,'b','cb','ended','close',1,1,1);
   `)
   seeded.close()
   const center = new BeeCodeAIServer({
@@ -118,7 +118,7 @@ it('routes two Computers independently, survives restart, and cleans Daemon Task
   ).toMatchObject([{ value: 'b' }])
   expect((await rpc(base, 'session/interrupt', { sessionId: 'sa' })).status).toBe(200)
   await rpc(base, 'pullRequest/view', {
-    taskId: 'live',
+    taskId: 1,
     url: 'https://github.com/acme/repo/pull/1',
   })
   const productCalls = calls.filter((call) =>
@@ -135,16 +135,16 @@ it('routes two Computers independently, survives restart, and cleans Daemon Task
   ])
   await deps(center).cleaner.tick()
   expect(
-    deps(center).db.sqlite.prepare("SELECT COUNT(*) AS n FROM tasks WHERE id='old'").get(),
+    deps(center).db.sqlite.prepare('SELECT COUNT(*) AS n FROM tasks WHERE id=2').get(),
   ).toEqual({ n: 1 })
   failB = false
   await deps(center).cleaner.tick()
   expect(
-    deps(center).db.sqlite.prepare("SELECT COUNT(*) AS n FROM tasks WHERE id='old'").get(),
+    deps(center).db.sqlite.prepare('SELECT COUNT(*) AS n FROM tasks WHERE id=2').get(),
   ).toEqual({ n: 1 })
   expect(
     calls.filter((call) => call.path === '/api/daemon/task/cleanup').map((call) => call.body),
-  ).toContainEqual({ taskId: 'old' })
+  ).toContainEqual({ taskId: 2 })
   await center.stop()
   centers.splice(centers.indexOf(center), 1)
   const restarted = new BeeCodeAIServer({ databasePath: path, host: '127.0.0.1', port: 0 })

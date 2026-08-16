@@ -16,7 +16,7 @@ function makeFakeRegistry() {
     string,
     {
       sessionId: string
-      taskId: string
+      taskId: number
       agentId: string
       status: string
       lastActiveAt: number
@@ -61,7 +61,7 @@ function makeFakeRegistry() {
         runtimeOutputCount?: number
         lastAppendAt?: number
         appendCount?: number
-        taskId?: string
+        taskId?: number
         agentId?: string
       } = {},
     ) {

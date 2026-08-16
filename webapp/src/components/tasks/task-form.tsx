@@ -28,7 +28,7 @@ import type { RepoConfig } from '@/services/repo-store.js'
 import type { TaskDraftAttachment } from '@/services/task-draft-store.js'
 
 interface TaskFormProps {
-  taskId?: string
+  taskId?: number
   /** 初始数据（编辑模式） */
   initialData?: {
     title: string

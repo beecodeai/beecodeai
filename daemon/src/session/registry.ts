@@ -161,7 +161,7 @@ export class SessionRegistry {
     const entry: SessionEntry = {
       sessionId,
       agentId: '',
-      taskId: '',
+      taskId: 0,
       runtimeType: '',
       session: null as never,
       turnQueue: null as never,
@@ -242,7 +242,7 @@ export class SessionRegistry {
         existing.status === 'turn-running')
     ) {
       existing.agentId = args.agentId ?? ''
-      existing.taskId = args.taskId ?? ''
+      existing.taskId = args.taskId ?? 0
       existing.runtimeType = args.runtimeType ?? ''
       return this.startSession(existing, args)
     } else if (existing) {
@@ -258,7 +258,7 @@ export class SessionRegistry {
     const entry: SessionEntry = {
       sessionId: args.sessionId,
       agentId: args.agentId ?? '',
-      taskId: args.taskId ?? '',
+      taskId: args.taskId ?? 0,
       runtimeType: args.runtimeType ?? '',
       session: null as never,
       turnQueue: null as never,
@@ -296,7 +296,7 @@ export class SessionRegistry {
     }
 
     entry.agentId = args.agentId ?? ''
-    entry.taskId = args.taskId ?? ''
+    entry.taskId = args.taskId ?? 0
     entry.runtimeType = args.runtimeType
     entry.managedWorker = true
     entry.session = args.runtimeSession

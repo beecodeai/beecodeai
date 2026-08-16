@@ -29,7 +29,7 @@ describe('task CLI author 注入', () => {
   beforeEach(() => {
     vi.mocked(serverApiCall).mockReset()
     vi.mocked(serverApiCall).mockResolvedValue({})
-    setTestSessionContext({ agentId: 'claude-dev', taskId: 'test-task-ctx' })
+    setTestSessionContext({ agentId: 'claude-dev', taskId: 1029 })
   })
 
   afterEach(() => {
@@ -49,7 +49,7 @@ describe('task CLI author 注入', () => {
       title: 'T',
       authorId: 'claude-dev',
       authorType: 'agent',
-      authorTaskId: 'test-task-ctx',
+      authorTaskId: 1029,
     })
   })
 
@@ -67,18 +67,18 @@ describe('task CLI author 注入', () => {
       description,
       authorId: 'claude-dev',
       authorType: 'agent',
-      authorTaskId: 'test-task-ctx',
+      authorTaskId: 1029,
     })
   })
 
   it('task update 注入 author', async () => {
-    await runTaskCommand(['update', '--id', 'i1', '--title', 'New'])
+    await runTaskCommand(['update', '--id', '101', '--title', 'New'])
     expect(serverApiCall).toHaveBeenCalledWith('task/update', {
-      id: 'i1',
+      id: 101,
       title: 'New',
       authorId: 'claude-dev',
       authorType: 'agent',
-      authorTaskId: 'test-task-ctx',
+      authorTaskId: 1029,
     })
   })
 
@@ -88,14 +88,14 @@ describe('task CLI author 注入', () => {
     const path = resolve('./tmp/task-update-description.md')
     writeFileSync(path, description)
 
-    await runTaskCommand(['update', '--id', 'i1', '--description-file', path])
+    await runTaskCommand(['update', '--id', '101', '--description-file', path])
 
     expect(serverApiCall).toHaveBeenCalledWith('task/update', {
-      id: 'i1',
+      id: 101,
       description,
       authorId: 'claude-dev',
       authorType: 'agent',
-      authorTaskId: 'test-task-ctx',
+      authorTaskId: 1029,
     })
   })
 
@@ -125,23 +125,23 @@ describe('task CLI author 注入', () => {
   })
 
   it('task reopen 注入 author', async () => {
-    await runTaskCommand(['reopen', '--id', 'i1'])
+    await runTaskCommand(['reopen', '--id', '101'])
     expect(serverApiCall).toHaveBeenCalledWith('task/reopen', {
-      id: 'i1',
+      id: 101,
       authorId: 'claude-dev',
       authorType: 'agent',
-      authorTaskId: 'test-task-ctx',
+      authorTaskId: 1029,
     })
   })
 
   it('task auto-follow-up --disable 以当前 Agent 身份关闭自动跟进', async () => {
-    await runTaskCommand(['auto-follow-up', '--id', 'i1', '--disable'])
+    await runTaskCommand(['auto-follow-up', '--id', '101', '--disable'])
     expect(serverApiCall).toHaveBeenCalledWith('task/setAutoFollowUp', {
-      id: 'i1',
+      id: 101,
       enabled: false,
       authorId: 'claude-dev',
       authorType: 'agent',
-      authorTaskId: 'test-task-ctx',
+      authorTaskId: 1029,
     })
   })
 
@@ -149,7 +149,7 @@ describe('task CLI author 注入', () => {
     await runTaskCommand([
       'update-agents',
       '--id',
-      'i1',
+      '101',
       '--resume',
       'a1,a2',
       '--pause',
@@ -162,7 +162,7 @@ describe('task CLI author 注入', () => {
       'a4,a5',
     ])
     expect(serverApiCall).toHaveBeenCalledWith('task/updateAgents', {
-      id: 'i1',
+      id: 101,
       changes: [
         { action: 'resume_agent', agentId: 'a1' },
         { action: 'resume_agent', agentId: 'a2' },
@@ -174,7 +174,7 @@ describe('task CLI author 注入', () => {
       ],
       authorId: 'claude-dev',
       authorType: 'agent',
-      authorTaskId: 'test-task-ctx',
+      authorTaskId: 1029,
     })
   })
 
@@ -196,16 +196,16 @@ describe('task CLI author 注入', () => {
     }) as never)
 
     await expect(
-      runTaskCommand(['update-agents', '--id', 'i1', '--pause', 'a1', '--resume', 'a1']),
+      runTaskCommand(['update-agents', '--id', '101', '--pause', 'a1', '--resume', 'a1']),
     ).rejects.toThrow('exit')
     expect(serverApiCall).not.toHaveBeenCalled()
     exit.mockRestore()
   })
 
   it.each([
-    ['没有变更选项', ['update-agents', '--id', 'i1']],
-    ['CSV 包含空 AgentID', ['update-agents', '--id', 'i1', '--pause', 'a1,,a2']],
-    ['同一选项包含重复 AgentID', ['update-agents', '--id', 'i1', '--remove', 'a1,a1']],
+    ['没有变更选项', ['update-agents', '--id', '101']],
+    ['CSV 包含空 AgentID', ['update-agents', '--id', '101', '--pause', 'a1,,a2']],
+    ['同一选项包含重复 AgentID', ['update-agents', '--id', '101', '--remove', 'a1,a1']],
   ])('task update-agents 在调用 API 前拒绝%s', async (_name, args) => {
     const exit = vi.spyOn(process, 'exit').mockImplementation((() => {
       throw new Error('exit')
@@ -235,13 +235,13 @@ describe('task CLI author 注入', () => {
   })
 
   it('task link 注入 author', async () => {
-    await runTaskCommand(['link', '--id', 'i1', '--related-id', 'i2'])
+    await runTaskCommand(['link', '--id', '101', '--related-id', '102'])
     expect(serverApiCall).toHaveBeenCalledWith('task/link', {
-      id: 'i1',
-      relatedId: 'i2',
+      id: 101,
+      relatedId: 102,
       authorId: 'claude-dev',
       authorType: 'agent',
-      authorTaskId: 'test-task-ctx',
+      authorTaskId: 1029,
     })
   })
 
@@ -252,18 +252,18 @@ describe('task CLI author 注入', () => {
   })
 
   it('task get（读操作）不注入 author', async () => {
-    await runTaskCommand(['get', '--id', 'i1'])
-    expect(serverApiCall).toHaveBeenCalledWith('task/get', { id: 'i1' })
+    await runTaskCommand(['get', '--id', '101'])
+    expect(serverApiCall).toHaveBeenCalledWith('task/get', { id: 101 })
   })
 
   it('session context agentId 改变时 authorId 跟着变', async () => {
-    setTestSessionContext({ agentId: 'another-agent', taskId: 'test-task-ctx' })
-    await runTaskCommand(['reopen', '--id', 'i1'])
+    setTestSessionContext({ agentId: 'another-agent', taskId: 1029 })
+    await runTaskCommand(['reopen', '--id', '101'])
     expect(serverApiCall).toHaveBeenCalledWith('task/reopen', {
-      id: 'i1',
+      id: 101,
       authorId: 'another-agent',
       authorType: 'agent',
-      authorTaskId: 'test-task-ctx',
+      authorTaskId: 1029,
     })
   })
 })
@@ -272,7 +272,7 @@ describe('comment CLI author 注入', () => {
   beforeEach(() => {
     vi.mocked(serverApiCall).mockReset()
     vi.mocked(serverApiCall).mockResolvedValue({})
-    setTestSessionContext({ agentId: 'claude-dev', taskId: 'test-task-ctx' })
+    setTestSessionContext({ agentId: 'claude-dev', taskId: 1029 })
   })
 
   afterEach(() => {
@@ -286,13 +286,13 @@ describe('comment CLI author 注入', () => {
   }
 
   it('comment create 自动注入 authorId 和 authorType=agent', async () => {
-    await runCommentCommand(['create', '--task-id', 'i1', '--content', 'hello'])
+    await runCommentCommand(['create', '--task-id', '101', '--content', 'hello'])
     expect(serverApiCall).toHaveBeenCalledWith('comment/create', {
-      taskId: 'i1',
+      taskId: 101,
       content: 'hello',
       authorId: 'claude-dev',
       authorType: 'agent',
-      authorTaskId: 'test-task-ctx',
+      authorTaskId: 1029,
     })
   })
 
@@ -302,14 +302,14 @@ describe('comment CLI author 注入', () => {
     const path = resolve('./tmp/comment-content.md')
     writeFileSync(path, content)
 
-    await runCommentCommand(['create', '--task-id', 'i1', '--content-file', path])
+    await runCommentCommand(['create', '--task-id', '101', '--content-file', path])
 
     expect(serverApiCall).toHaveBeenCalledWith('comment/create', {
-      taskId: 'i1',
+      taskId: 101,
       content,
       authorId: 'claude-dev',
       authorType: 'agent',
-      authorTaskId: 'test-task-ctx',
+      authorTaskId: 1029,
     })
   })
 
@@ -319,19 +319,19 @@ describe('comment CLI author 注入', () => {
       await runCommentCommand([
         'create',
         '--task-id',
-        'i1',
+        '101',
         '--workflow-action',
         workflowAction,
         '--content',
         '成果',
       ])
       expect(serverApiCall).toHaveBeenCalledWith('comment/create', {
-        taskId: 'i1',
+        taskId: 101,
         content: '成果',
         workflowAction: workflowAction,
         authorId: 'claude-dev',
         authorType: 'agent',
-        authorTaskId: 'test-task-ctx',
+        authorTaskId: 1029,
       })
     },
   )
@@ -345,7 +345,7 @@ describe('comment CLI author 注入', () => {
       runCommentCommand([
         'create',
         '--task-id',
-        'i1',
+        '101',
         '--workflow-action',
         'skip-review',
         '--content',
@@ -368,7 +368,7 @@ describe('comment CLI author 注入', () => {
       runCommentCommand([
         'create',
         '--task-id',
-        'i1',
+        '101',
         '--content',
         'inline content',
         '--content-file',
@@ -387,8 +387,8 @@ describe('comment CLI author 注入', () => {
 
   it('comment list（读操作）不注入 author', async () => {
     vi.mocked(serverApiCall).mockResolvedValue({ items: [] })
-    await runCommentCommand(['list', '--task-id', 'i1'])
-    expect(serverApiCall).toHaveBeenCalledWith('comment/list', { taskId: 'i1' })
+    await runCommentCommand(['list', '--task-id', '101'])
+    expect(serverApiCall).toHaveBeenCalledWith('comment/list', { taskId: 101 })
   })
 })
 

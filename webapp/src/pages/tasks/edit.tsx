@@ -16,9 +16,11 @@ import { Button } from '@/components/ui/index.js'
 import { useAgentStore } from '@/services/agent-store.js'
 import { useRepoStore } from '@/services/repo-store.js'
 import { useTaskStore } from '@/services/task-store.js'
+import { parseTaskIdParam } from '@/utils/task-id'
 
 export function TaskEdit() {
-  const { id } = useParams<{ id: string }>()
+  const { id: idParam } = useParams<{ id: string }>()
+  const id = parseTaskIdParam(idParam)
   const navigate = useNavigate()
   const { tasks, fetchTasks, updateTask, closeTask } = useTaskStore()
   const { repos, fetchRepos } = useRepoStore()

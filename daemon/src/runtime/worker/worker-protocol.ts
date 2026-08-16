@@ -5,7 +5,7 @@ export const WorkerStartConfigSchema = z
   .object({
     runtimeType: z.enum(MANAGED_RUNTIME_TYPES),
     sessionId: z.string().min(1),
-    taskId: z.string().min(1),
+    taskId: z.number().int().positive(),
     agentId: z.string().min(1),
     wrappersDir: z.string().min(1),
     runtimePath: z.string().min(1).optional(),

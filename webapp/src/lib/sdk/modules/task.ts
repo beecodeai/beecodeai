@@ -16,10 +16,10 @@ export type TaskAgentChange =
   | { action: 'assign_role'; role: 'executor' | 'reviewer'; toAgentId: string }
 
 type TaskUpdateAgentsAuthor = {
-  id: string
+  id: number
   authorId: string
   authorType: 'human' | 'agent'
-  authorTaskId?: string
+  authorTaskId?: number
 }
 
 export type TaskUpdateAgentsParams = TaskUpdateAgentsAuthor &
@@ -55,7 +55,7 @@ export class TaskModule {
       .then((response) => (response as { items: TaskResponse[] }).items)
   }
 
-  get(params: { id: string }): Promise<TaskResponse> {
+  get(params: { id: number }): Promise<TaskResponse> {
     return this.#http.post('task/get', { ...params })
   }
 
@@ -68,7 +68,7 @@ export class TaskModule {
   }
 
   updateAutoFollowUp(params: {
-    id: string
+    id: number
     enabled: boolean
     authorId: string
     authorType: 'human' | 'agent'
@@ -76,11 +76,11 @@ export class TaskModule {
     return this.#http.post('task/setAutoFollowUp', { ...params })
   }
 
-  close(params: { id: string; permanent?: boolean }): Promise<TaskResponse> {
+  close(params: { id: number; permanent?: boolean }): Promise<TaskResponse> {
     return this.#http.post('task/close', { ...params })
   }
 
-  reopen(params: { id: string }): Promise<TaskResponse> {
+  reopen(params: { id: number }): Promise<TaskResponse> {
     return this.#http.post('task/reopen', { ...params })
   }
 
@@ -89,7 +89,7 @@ export class TaskModule {
   }
 
   getEvents(params: {
-    taskId: string
+    taskId: number
     afterEventId?: number
     limit?: number
   }): Promise<TaskEvent[]> {
@@ -99,19 +99,18 @@ export class TaskModule {
   }
 
   trigger(params: {
-    id: string
+    id: number
     authorId: string
     authorType: 'human' | 'agent'
   }): Promise<TaskResponse> {
     return this.#http.post('task/trigger', { ...params })
   }
 
-  copy(params: {
-    id: string
-    targetRepoId: string
-    authorId: string
-    authorType: 'human' | 'agent'
-  }): Promise<TaskResponse> {
-    return this.#http.post('task/copy', { ...params })
+  changeRepo(params: {
+    id: number
+    repoId: string
+    confirmReset?: boolean
+  }): Promise<{ task: TaskResponse; resetRequired: boolean }> {
+    return this.#http.post('task/changeRepo', { ...params })
   }
 }

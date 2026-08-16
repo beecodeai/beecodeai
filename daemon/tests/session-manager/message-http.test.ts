@@ -42,7 +42,7 @@ async function start(
 
 function validContext(repoPath: string) {
   return {
-    session: { id: 's1', taskId: 't1', agentId: 'a1', computerId: 'c1' },
+    session: { id: 's1', taskId: 1013, agentId: 'a1', computerId: 'c1' },
     agent: {
       id: 'a1',
       computerId: 'c1',
@@ -56,8 +56,7 @@ function validContext(repoPath: string) {
       updatedAt: 2,
     },
     task: {
-      id: 't1',
-      num: 1,
+      id: 1013,
       repoId: 'r1',
       title: 'Task',
       description: '',
@@ -237,7 +236,7 @@ describe('daemon session messages HTTP', () => {
     const dir = await mkdtemp(join(tmpdir(), 'message-http-composition-'))
     dirs.push(dir)
     vi.stubEnv('BEECODEAI_DIR', dir)
-    const storeDir = join(dir, 'tasks', 't1', 'sessions')
+    const storeDir = join(dir, 'tasks', '1013', 'sessions')
     await mkdir(storeDir, { recursive: true })
     const writer = new SessionMessageWriter('s1', join(storeDir, 's1.sqlite'))
     writer.append(

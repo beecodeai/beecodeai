@@ -5,7 +5,7 @@
 export interface CommentResponse {
   id: number
   repoId: string
-  taskId: string
+  taskId: number
   authorId: string | null
   authorType: 'agent' | 'human' | 'system'
   content: string
@@ -16,7 +16,7 @@ export interface CommentResponse {
 }
 
 export interface CreateCommentParams {
-  taskId: string
+  taskId: number
   authorId?: string
   authorType: 'agent' | 'human'
   content: string

@@ -118,7 +118,7 @@ export const usageResponse = strict({
   taskUsage: z.array(
     strict({
       ...tokenUsage,
-      taskId: z.string(),
+      taskId: z.number().int().positive(),
       taskTitle: z.string(),
       agentId: z.string(),
       agentDisplayName: z.string(),
@@ -242,7 +242,7 @@ export const resourceResponse = strict({
   sessions: z.array(
     strict({
       sessionId: z.string(),
-      taskId: z.string(),
+      taskId: z.number().int().positive(),
       agentId: z.string(),
       runtimeType: z.string(),
       taskTitle: z.string().nullable(),
@@ -284,7 +284,7 @@ export const agentSelfTestResponse = strict({
   ok: z.literal(true),
   agentComment: z.string().min(1),
   durationMs: z.number().positive(),
-  taskId: z.string().min(1),
+  taskId: z.number().int().positive(),
   sessionId: z.string().min(1),
   commentObserved: z.literal(true),
   turnCompleted: z.literal(true),

@@ -68,7 +68,7 @@ export interface ThermalSensor {
 
 export interface DaemonResourceSession {
   sessionId: string
-  taskId: string
+  taskId: number
   agentId: string
   runtimeType: string
   taskTitle: string | null
@@ -300,7 +300,7 @@ export const DaemonResourceSchema: z.ZodType<DaemonResource> = z.object({
   sessions: z.array(
     z.object({
       sessionId: z.string(),
-      taskId: z.string(),
+      taskId: z.number().int().positive(),
       agentId: z.string(),
       runtimeType: z.string(),
       taskTitle: z.string().nullable(),

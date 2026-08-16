@@ -19,7 +19,7 @@ function config(workdir: string): WorkerStartConfig {
   return {
     runtimeType: 'pi',
     sessionId: 's1',
-    taskId: 't1',
+    taskId: 1013,
     agentId: 'a1',
     wrappersDir: '/task/session/wrappers',
     workdir,

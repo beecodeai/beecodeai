@@ -1,7 +1,7 @@
 /**
  * TaskDetailHeader — 任务详情页标题区域
  *
- * 两行标题：状态图标+标题 / repo#num+阶段pill
+ * 两行标题：状态图标+标题 / #TaskID+阶段pill
  * 水平居中，与返回箭头垂直居中
  * 点击主副标题区域弹出 TaskDetailSheet
  */
@@ -89,11 +89,9 @@ export function TaskDetailHeader({ task, onClick }: TaskDetailHeaderProps) {
               {task.isRecurring && <RotateCw size={14} className="text-slate-400 shrink-0" />}
             </div>
 
-            {/* 第二行：repo#num + Workflow Badge + 特权标识 */}
+            {/* 第二行：#TaskID + Workflow Badge + 特权标识 */}
             <div className="flex items-center justify-center gap-1.5 mt-0.5">
-              <span className="text-[12px] text-slate-500 shrink-0">
-                {task.repoId}#{task.num}
-              </span>
+              <span className="text-[12px] text-slate-500 shrink-0">#{task.id}</span>
               <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary">
                 <WorkflowStageIcon stage={task.workflowStage} size={11} strokeWidth={2.4} />
                 {workflowLabel}

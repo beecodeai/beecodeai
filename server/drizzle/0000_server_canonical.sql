@@ -28,8 +28,8 @@ CREATE TABLE agents (
 CREATE INDEX idx_agents_computerId ON agents(computerId);
 CREATE TABLE agentMemories (
  id INTEGER PRIMARY KEY AUTOINCREMENT, agentId TEXT NOT NULL REFERENCES agents(id), content TEXT NOT NULL,
- maintainedBy TEXT NOT NULL CHECK(maintainedBy IN ('human','agent')), createdTaskId TEXT,
- lastUsedTaskId TEXT, lastActivatedAt INTEGER NOT NULL, createdAt INTEGER NOT NULL,
+ maintainedBy TEXT NOT NULL CHECK(maintainedBy IN ('human','agent')), createdTaskId INTEGER,
+ lastUsedTaskId INTEGER, lastActivatedAt INTEGER NOT NULL, createdAt INTEGER NOT NULL,
  updatedAt INTEGER NOT NULL, deletedAt INTEGER
 );
 CREATE INDEX idx_agentMemories_agentId ON agentMemories(agentId);
@@ -45,7 +45,7 @@ CREATE TABLE repos (
     OR (repoType='systemTest' AND computerId IS NULL AND localPath IS NULL AND gitUrl IS NULL))
 );
 CREATE TABLE tasks (
- id TEXT PRIMARY KEY, num INTEGER NOT NULL, repoId TEXT NOT NULL REFERENCES repos(id), title TEXT NOT NULL,
+ id INTEGER PRIMARY KEY AUTOINCREMENT, repoId TEXT NOT NULL REFERENCES repos(id), title TEXT NOT NULL,
  description TEXT NOT NULL DEFAULT '', status TEXT NOT NULL CHECK(status IN ('open','closed')),
  agentIds TEXT NOT NULL DEFAULT '[]', pausedAgentIds TEXT NOT NULL DEFAULT '[]', executorAgentId TEXT,
  reviewerAgentId TEXT, lastEventId INTEGER, relatedIds TEXT NOT NULL DEFAULT '[]',
@@ -56,7 +56,6 @@ CREATE TABLE tasks (
  privilegedMode INTEGER NOT NULL DEFAULT 0 CHECK(privilegedMode IN (0,1)), credentialIds TEXT NOT NULL DEFAULT '[]',
  referencedRepoIds TEXT NOT NULL DEFAULT '[]', autoFollowUpEnabled INTEGER NOT NULL DEFAULT 0 CHECK(autoFollowUpEnabled IN (0,1)),
  autoFollowUpLastActivityAt INTEGER,
- UNIQUE(repoId,num),
  CHECK(json_valid(agentIds) AND json_type(agentIds)='array'),
  CHECK(json_valid(pausedAgentIds) AND json_type(pausedAgentIds)='array'),
  CHECK(json_valid(relatedIds) AND json_type(relatedIds)='array'),
@@ -66,15 +65,15 @@ CREATE TABLE tasks (
  CHECK((status='open' AND closedAt IS NULL) OR (status='closed' AND closedAt IS NOT NULL))
 );
 CREATE TABLE taskEvents (
- id INTEGER PRIMARY KEY AUTOINCREMENT, taskId TEXT NOT NULL REFERENCES tasks(id),
+ id INTEGER PRIMARY KEY AUTOINCREMENT, taskId INTEGER NOT NULL REFERENCES tasks(id),
  type TEXT NOT NULL CHECK(type IN ('task_created','agents_updated','task_closed','task_reopened','comment','auto_follow_up','pull_request_merged','tasks_linked','workflow_action','task_triggered')),
  authorId TEXT, authorType TEXT NOT NULL CHECK(authorType IN ('human','agent','system')),
- authorTaskId TEXT, createdAt INTEGER NOT NULL, content TEXT, agentChanges TEXT, relatedTaskId TEXT,
+ authorTaskId INTEGER, createdAt INTEGER NOT NULL, content TEXT, agentChanges TEXT, relatedTaskId INTEGER,
  workflowAction TEXT, oldStage TEXT, newStage TEXT
 );
 CREATE INDEX idx_taskEvents_taskId_id ON taskEvents(taskId,id);
 CREATE TABLE sessions (
- id TEXT PRIMARY KEY, taskId TEXT NOT NULL REFERENCES tasks(id), agentId TEXT NOT NULL REFERENCES agents(id),
+ id TEXT PRIMARY KEY, taskId INTEGER NOT NULL REFERENCES tasks(id), agentId TEXT NOT NULL REFERENCES agents(id),
  computerId TEXT NOT NULL REFERENCES computers(id), desiredState TEXT NOT NULL CHECK(desiredState IN ('active','ended')),
  desiredReason TEXT CHECK(desiredReason IN ('task_lifecycle','agent_paused','close','abandon','computer_deleted')),
  lastStatus TEXT CHECK(lastStatus IN ('not_running','preparing','idle','turn_running','ended','failed')),
@@ -86,7 +85,7 @@ CREATE TABLE sessions (
 CREATE UNIQUE INDEX idx_sessions_active_task_agent ON sessions(taskId,agentId) WHERE desiredState='active';
 CREATE INDEX idx_sessions_computerId ON sessions(computerId);
 CREATE TABLE attachments (
- id TEXT PRIMARY KEY, taskId TEXT, filename TEXT NOT NULL, extension TEXT NOT NULL,
+ id TEXT PRIMARY KEY, taskId INTEGER, filename TEXT NOT NULL, extension TEXT NOT NULL,
  mediaType TEXT NOT NULL, sizeBytes INTEGER NOT NULL CHECK(sizeBytes >= 0), createdAt INTEGER NOT NULL
 );
 CREATE TABLE collections (

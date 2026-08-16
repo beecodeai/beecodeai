@@ -51,7 +51,7 @@ describe('buildSystemPrompt', () => {
       branch: 'main',
       description: 'My test repository',
     },
-    taskId: 'test-task-1',
+    taskId: 101,
   }
 
   describe('核心约束', () => {
@@ -313,7 +313,10 @@ describe('buildSystemPrompt', () => {
       expect(result).not.toContain('beecodeai task update-stage')
       expect(result).toContain('beecodeai task update-agents --help')
       expect(result).toContain('beecodeai task auto-follow-up --id <task-id> --disable')
-      expect(result).toContain('beecodeai task copy --id <task-id> --target-repo-id <repo>')
+      expect(result).toContain(
+        'beecodeai task change-repo --id <task-id> --target-repo-id <repo> [--confirm-reset]',
+      )
+      expect(result).not.toContain('beecodeai task copy')
       expect(result).not.toContain('beecodeai task update-agents --id <task-id> --add')
       expect(result).toContain('Agent 之间的 @ 不会唤醒待命成员')
     })
@@ -660,7 +663,7 @@ describe('buildSystemPrompt', () => {
           subdirectory: null,
           localPath: null,
         },
-        taskId: 'sys-test',
+        taskId: 102,
       })
       expect(result).toContain('系统自检')
       expect(result).toContain('跳过 clone/init')

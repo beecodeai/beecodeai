@@ -32,7 +32,7 @@ export interface CreateRuntimeWorkerSessionOptions {
   scope: RuntimeResourceScope
   serverUrl: string
   sessionId: string
-  taskId: string
+  taskId: number
   agentId: string
   workdir: string
   context: AgentContext | undefined

@@ -1,7 +1,7 @@
-export type PublishedTaskEvent = Record<string, unknown> & { id: number; taskId: string }
+export type PublishedTaskEvent = Record<string, unknown> & { id: number; taskId: number }
 export class TaskEventPublisher {
-  private readonly listeners = new Map<string, Set<(event: PublishedTaskEvent) => void>>()
-  subscribe(taskId: string, listener: (event: PublishedTaskEvent) => void) {
+  private readonly listeners = new Map<number, Set<(event: PublishedTaskEvent) => void>>()
+  subscribe(taskId: number, listener: (event: PublishedTaskEvent) => void) {
     let set = this.listeners.get(taskId)
     if (!set) {
       set = new Set()

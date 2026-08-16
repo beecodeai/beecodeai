@@ -71,7 +71,7 @@ function agentMutationParams(): {
   agentId: string
   authorType: 'agent'
   authorId: string
-  authorTaskId: string
+  authorTaskId: number
 } {
   const agentId = requireAgentId()
   return {

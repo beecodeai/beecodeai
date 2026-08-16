@@ -6,7 +6,7 @@ import type { EndReason } from './session-planner.js'
 const list: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({
-      taskId: z.string().optional(),
+      taskId: z.number().int().positive().optional(),
       agentId: z.string().optional(),
       computerId: z.string().optional(),
       desiredState: z.enum(['active', 'ended']).optional(),

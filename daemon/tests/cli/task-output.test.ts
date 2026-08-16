@@ -14,7 +14,7 @@ import { Command } from 'commander'
 import { registerTaskCommands } from '../../src/cli/commands/task.js'
 
 const task = {
-  id: 'repo_123',
+  id: 123,
   repoId: 'repo',
   title: '任务',
   status: 'open',
@@ -50,7 +50,7 @@ describe('task CLI human output', () => {
   }
 
   it('task get 每行展示一个 Agent 的状态和职责', async () => {
-    const lines = await runTaskCommand(['get', '--id', task.id])
+    const lines = await runTaskCommand(['get', '--id', String(task.id)])
 
     expect(lines).toContain('AgentID  状态  角色')
     expect(lines).toContain('code1    在岗  执行者+审查者')
@@ -60,8 +60,14 @@ describe('task CLI human output', () => {
   })
 
   it('task update-agents 复用同一份 Agent 列表输出', async () => {
-    setTestSessionContext({ agentId: 'example', taskId: 'repo_current' })
-    const lines = await runTaskCommand(['update-agents', '--id', task.id, '--pause', 'example'])
+    setTestSessionContext({ agentId: 'example', taskId: 1010 })
+    const lines = await runTaskCommand([
+      'update-agents',
+      '--id',
+      String(task.id),
+      '--pause',
+      'example',
+    ])
 
     expect(lines).toContain('AgentID  状态  角色')
     expect(lines).toContain('code1    在岗  执行者+审查者')
@@ -72,9 +78,9 @@ describe('task CLI human output', () => {
 
     const lines = await runTaskCommand(['list'])
 
-    expect(lines).toContain('ID        TITLE  STATUS  WORKFLOW    ACTIVE  PAUSED  UPDATED')
-    expect(lines.find((line) => line.startsWith('repo_123'))).toMatch(
-      /^repo_123\s+任务\s+open\s+developing\s+2\s+1\s+/,
+    expect(lines[0]).toMatch(/^ID\s+TITLE\s+STATUS\s+WORKFLOW\s+ACTIVE\s+PAUSED\s+UPDATED$/)
+    expect(lines.find((line) => line.startsWith('#123'))).toMatch(
+      /^#123\s+任务\s+open\s+developing\s+2\s+1\s+/,
     )
     expect(lines.some((line) => line.includes('code1'))).toBe(false)
   })
@@ -88,7 +94,7 @@ describe('task CLI human output', () => {
       reviewerAgentId: null,
     })
 
-    const lines = await runTaskCommand(['get', '--id', task.id])
+    const lines = await runTaskCommand(['get', '--id', String(task.id)])
 
     expect(lines).toContain('AgentID  状态  角色')
     expect(lines).toContain('(无成员)')
@@ -101,7 +107,7 @@ describe('task CLI human output', () => {
       reviewerAgentId: 'ghost',
     })
 
-    const lines = await runTaskCommand(['get', '--id', task.id])
+    const lines = await runTaskCommand(['get', '--id', String(task.id)])
 
     expect(lines).toContain('ghost    异常（非成员）  执行者+审查者')
   })

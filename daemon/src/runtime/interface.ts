@@ -57,7 +57,7 @@ export interface IRuntime {
    * 检查是否可以恢复已有 session（可选，仅对已有 DB session 调用）。
    * 未实现时默认走"新建"路径。
    */
-  canResume?(runtimeSessionId: string, workdir: string, taskId?: string): Promise<boolean>
+  canResume?(runtimeSessionId: string, workdir: string, taskId?: number): Promise<boolean>
 }
 
 // ─── Context Usage 统一类型 ─────────────────────────────────────
@@ -207,7 +207,7 @@ export interface RuntimeSessionOptions {
   /** Agent ID */
   agentId: string
   /** 当前 session 所属 Task ID（通过 Worker bootstrap config 传递） */
-  taskId: string
+  taskId: number
   /** Agent 上下文（身份 + Repo 信息），用于构建系统提示词 */
   agentContext?: AgentContext
   /** Provider 环境变量（API key、base URL、model 等，opaque 配置袋） */
@@ -235,5 +235,5 @@ export interface AgentContext {
     localPath: string | null
   }
   /** 当前任务 ID，用于锚定 Agent 分身所在的任务 */
-  taskId: string
+  taskId: number
 }

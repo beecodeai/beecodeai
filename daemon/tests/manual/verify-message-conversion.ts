@@ -158,7 +158,7 @@ type VerificationReport = {
   generatedAt: string
   sessionId: string
   runtimeType: string
-  taskId: string
+  taskId: number
   agentId: string
   workdir: string
   runtimeSessionId: string | null
@@ -234,7 +234,7 @@ const OPENCODE_SERVER_URL = 'http://127.0.0.1:4096'
 
 interface SessionRow {
   id: string
-  taskId: string
+  taskId: number
   agentId: string
   workdir: string
   runtimeType: string
@@ -245,7 +245,7 @@ interface SessionRow {
 
 async function querySessions(
   dbPath: string,
-  filters?: { sessionId?: string; taskId?: string; runtimeType?: string },
+  filters?: { sessionId?: string; taskId?: number; runtimeType?: string },
 ): Promise<SessionRow[]> {
   // 动态导入 better-sqlite3
   const Database = (await import('better-sqlite3')).default

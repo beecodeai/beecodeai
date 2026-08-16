@@ -67,8 +67,8 @@ beforeEach(async () => {
     INSERT INTO computers(id,displayName,daemonEndpoint,createdAt,updatedAt) VALUES('c','C','${daemonBase}',1,1);
     INSERT INTO agents(id,computerId,runtimeType,createdAt,updatedAt) VALUES('a','c','claude',1,1);
     INSERT INTO repos(id,repoType,gitUrl,createdAt,updatedAt) VALUES('r','git','https://github.com/acme/repo.git',1,1),('other','git','https://github.com/acme/other.git',1,1);
-    INSERT INTO tasks(id,num,repoId,title,status,agentIds,executorAgentId,createdAt,updatedAt) VALUES('t',1,'r','T','open','["a"]','a',1,1);
-    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s','t','a','c','active',1,1);
+    INSERT INTO tasks(id,repoId,title,status,agentIds,executorAgentId,createdAt,updatedAt) VALUES(1,'r','T','open','["a"]','a',1,1);
+    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s',1,'a','c','active',1,1);
   `)
   deps = createServerDependencies(db, { publicUrl: 'https://center.test', daemonTimeoutMs: 50 })
   const app = buildApp({
@@ -96,7 +96,7 @@ function context() {
       daemonUrl: daemonBase,
       sessionId: 's',
       agentId: 'a',
-      taskId: 't',
+      taskId: 1,
     }),
   ).toString('base64url')
 }
@@ -114,7 +114,7 @@ async function rpc(method: string, params: unknown, asAgent = false) {
 const url = 'https://github.com/acme/repo/pull/42?x=1#fragment'
 
 it('validates Task/Repo/session relationships, calls exact execution endpoint and stores only snapshot', async () => {
-  const result = await rpc('pullRequest/view', { taskId: 't', url })
+  const result = await rpc('pullRequest/view', { taskId: 1, url })
   expect(result.response.status).toBe(200)
   expect(calls).toEqual([
     {
@@ -134,12 +134,12 @@ it('validates Task/Repo/session relationships, calls exact execution endpoint an
 
 it('rejects unsupported URLs, allows unrelated repositories and requires a unique executor session', async () => {
   expect(
-    (await rpc('pullRequest/view', { taskId: 't', url: 'https://example.com/x/1' })).body.code,
+    (await rpc('pullRequest/view', { taskId: 1, url: 'https://example.com/x/1' })).body.code,
   ).toBe('InvalidParams')
   expect(
     (
       await rpc('pullRequest/view', {
-        taskId: 't',
+        taskId: 1,
         url: 'https://github.com/acme/other/pull/1',
       })
     ).response.status,
@@ -149,7 +149,7 @@ it('rejects unsupported URLs, allows unrelated repositories and requires a uniqu
       "UPDATE sessions SET desiredState='ended',desiredReason='close',desiredEndedAt=2 WHERE id='s'",
     )
     .run()
-  expect((await rpc('pullRequest/view', { taskId: 't', url })).body.code).toBe('SessionNotFound')
+  expect((await rpc('pullRequest/view', { taskId: 1, url })).body.code).toBe('SessionNotFound')
   expect(calls).toHaveLength(1)
 })
 
@@ -159,7 +159,7 @@ it('rejects an ended agent context before any PR daemon request', async () => {
       "UPDATE sessions SET desiredState='ended',desiredReason='agent_paused',desiredEndedAt=2 WHERE id='s'",
     )
     .run()
-  const result = await rpc('pullRequest/merge', { taskId: 't', url }, true)
+  const result = await rpc('pullRequest/merge', { taskId: 1, url }, true)
   expect(result.response.status).toBe(404)
   expect(result.body.code).toBe('SessionNotFound')
   expect(calls).toEqual([])
@@ -168,22 +168,22 @@ it('rejects an ended agent context before any PR daemon request', async () => {
 it('enforces agent role and main-branch privilege before merge execution', async () => {
   db.sqlite.exec(`
     INSERT INTO agents(id,computerId,runtimeType,createdAt,updatedAt) VALUES('b','c','claude',1,1);
-    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('sb','t','b','c','active',1,1);
-    UPDATE tasks SET executorAgentId='b' WHERE id='t';
+    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('sb',1,'b','c','active',1,1);
+    UPDATE tasks SET executorAgentId='b' WHERE id=1;
   `)
-  expect((await rpc('pullRequest/merge', { taskId: 't', url }, true)).body.code).toBe(
+  expect((await rpc('pullRequest/merge', { taskId: 1, url }, true)).body.code).toBe(
     'PermissionDenied',
   )
   expect(calls.map((c) => c.path)).toEqual(['/api/daemon/pullRequest/view'])
   calls.length = 0
-  db.sqlite.prepare("UPDATE tasks SET executorAgentId='a' WHERE id='t'").run()
+  db.sqlite.prepare("UPDATE tasks SET executorAgentId='a' WHERE id=1").run()
   baseLabel = 'main'
-  expect((await rpc('pullRequest/merge', { taskId: 't', url }, true)).body.code).toBe(
+  expect((await rpc('pullRequest/merge', { taskId: 1, url }, true)).body.code).toBe(
     'PermissionDenied',
   )
   expect(calls.map((c) => c.path)).toEqual(['/api/daemon/pullRequest/view'])
-  db.sqlite.prepare("UPDATE tasks SET privilegedMode=1 WHERE id='t'").run()
-  const mergedResult = await rpc('pullRequest/merge', { taskId: 't', url }, true)
+  db.sqlite.prepare('UPDATE tasks SET privilegedMode=1 WHERE id=1').run()
+  const mergedResult = await rpc('pullRequest/merge', { taskId: 1, url }, true)
   expect(mergedResult.response.status).toBe(200)
   expect(
     calls
@@ -199,13 +199,13 @@ it('enforces agent role and main-branch privilege before merge execution', async
 
 it('allows a real merge to exceed the short read deadline', async () => {
   mergeDelayMs = 100
-  const result = await rpc('pullRequest/merge', { taskId: 't', url })
+  const result = await rpc('pullRequest/merge', { taskId: 1, url })
   expect(result.response.status).toBe(200)
   expect(result.body.outcome).toBe('merged')
 })
 
 it('writes exactly one system success comment only after post-view confirms merged', async () => {
-  const first = await rpc('pullRequest/merge', { taskId: 't', url })
+  const first = await rpc('pullRequest/merge', { taskId: 1, url })
   expect(first.response.status).toBe(200)
   const events = db.sqlite
     .prepare("SELECT authorType,type,content FROM taskEvents WHERE type='pull_request_merged'")
@@ -213,7 +213,7 @@ it('writes exactly one system success comment only after post-view confirms merg
   expect(events).toHaveLength(1)
   expect(events[0]?.authorType).toBe('system')
   expect(String(events[0]?.content)).toContain('https://github.com/acme/repo/pull/42')
-  await rpc('pullRequest/merge', { taskId: 't', url })
+  await rpc('pullRequest/merge', { taskId: 1, url })
   expect(
     db.sqlite
       .prepare("SELECT COUNT(*) AS n FROM taskEvents WHERE type='pull_request_merged'")
@@ -222,13 +222,13 @@ it('writes exactly one system success comment only after post-view confirms merg
 })
 
 it('enriches explicit Markdown PR links in comment and Task Event reads from the latest snapshot', async () => {
-  await rpc('pullRequest/view', { taskId: 't', url })
+  await rpc('pullRequest/view', { taskId: 1, url })
   await rpc('comment/create', {
-    taskId: 't',
+    taskId: 1,
     content:
       '[the PR](https://github.com/acme/repo/pull/42?tab=checks) and https://github.com/acme/repo/pull/42',
   })
-  const comments = await rpc('comment/list', { taskId: 't' })
+  const comments = await rpc('comment/list', { taskId: 1 })
   expect(comments.body.items).toMatchObject([
     {
       pullRequestLinks: [
@@ -240,7 +240,7 @@ it('enriches explicit Markdown PR links in comment and Task Event reads from the
       ],
     },
   ])
-  const events = await rpc('task/getEvents', { taskId: 't' })
+  const events = await rpc('task/getEvents', { taskId: 1 })
   expect(events.body.items).toMatchObject([
     {
       pullRequestLinks: [

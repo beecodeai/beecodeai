@@ -57,8 +57,8 @@ describe('useAppState Server bootstrap', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.tasks = {
-      'task-open': { status: 'open' },
-      'task-closed': { status: 'closed' },
+      '101': { status: 'open' },
+      '102': { status: 'closed' },
     }
     mocks.getServerUrl.mockReturnValue('http://server.test')
     mocks.getClient.mockReturnValue({ server: { health: mocks.health } })
@@ -92,7 +92,7 @@ describe('useAppState Server bootstrap', () => {
     expect(mocks.fetchTasks).toHaveBeenCalledOnce()
     expect(mocks.fetchAllSessions).toHaveBeenCalledOnce()
     expect(mocks.loadTask).toHaveBeenCalledOnce()
-    expect(mocks.loadTask).toHaveBeenCalledWith('task-open', { throwOnError: true })
+    expect(mocks.loadTask).toHaveBeenCalledWith(101, { throwOnError: true })
     expect(mocks.ensureConnected).toHaveBeenCalledOnce()
   })
 
@@ -102,9 +102,7 @@ describe('useAppState Server bootstrap', () => {
 
     const { result } = renderHook(() => useAppState())
 
-    await waitFor(() =>
-      expect(mocks.loadTask).toHaveBeenCalledWith('task-open', { throwOnError: true }),
-    )
+    await waitFor(() => expect(mocks.loadTask).toHaveBeenCalledWith(101, { throwOnError: true }))
     expect(result.current.status).toBe('loading')
 
     await act(async () => finishEvents())

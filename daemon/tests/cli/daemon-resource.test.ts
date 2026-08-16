@@ -83,7 +83,7 @@ function makeResourceFixture(overrides?: Partial<Record<string, unknown>>) {
     sessions: [
       {
         sessionId: 'sess-abc123-xxxx',
-        taskId: 'task-1',
+        taskId: 1017,
         agentId: 'dsv4pro',
         runtimeType: 'claude',
         taskTitle: '测试任务',
@@ -108,7 +108,7 @@ function makeResourceFixture(overrides?: Partial<Record<string, unknown>>) {
       },
       {
         sessionId: 'sess-def456-yyyy',
-        taskId: 'task-2',
+        taskId: 1018,
         agentId: 'gpterra',
         runtimeType: 'codex',
         taskTitle: null,

@@ -17,7 +17,7 @@ class FakeChild extends EventEmitter {
 const startConfig: WorkerStartConfig = {
   runtimeType: 'pi',
   sessionId: 's1',
-  taskId: 't1',
+  taskId: 1013,
   agentId: 'a1',
   workdir: '/workdir',
   messageStorePath: '/sessions/s1.sqlite',

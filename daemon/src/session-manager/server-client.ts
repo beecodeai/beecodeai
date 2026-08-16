@@ -15,12 +15,17 @@ const id = z
 const nullableId = id.nullable()
 const timestamp = z.number().int().nonnegative()
 const nullableTimestamp = timestamp.nullable()
+const taskId = z.number().int().positive()
 const uniqueIds = z.array(id).superRefine((values, ctx) => {
   if (new Set(values).size !== values.length)
     ctx.addIssue({ code: 'custom', message: 'duplicate ID' })
 })
+const uniqueTaskIds = z.array(taskId).superRefine((values, ctx) => {
+  if (new Set(values).size !== values.length)
+    ctx.addIssue({ code: 'custom', message: 'duplicate Task ID' })
+})
 
-const sessionSchema = z.object({ id, taskId: id, agentId: id, computerId: id })
+const sessionSchema = z.object({ id, taskId, agentId: id, computerId: id })
 const agentSchema = z.object({
   id,
   computerId: id,
@@ -34,8 +39,7 @@ const agentSchema = z.object({
   updatedAt: timestamp,
 })
 const taskSchema = z.object({
-  id,
-  num: z.number().int().nonnegative(),
+  id: taskId,
   repoId: id,
   title: z.string().max(100_000),
   description: z.string().max(1_000_000),
@@ -45,7 +49,7 @@ const taskSchema = z.object({
   executorAgentId: nullableId,
   reviewerAgentId: nullableId,
   lastEventId: z.number().int().nonnegative().nullable(),
-  relatedIds: uniqueIds,
+  relatedIds: uniqueTaskIds,
   createdAt: timestamp,
   updatedAt: timestamp,
   closedAt: nullableTimestamp,
@@ -164,10 +168,10 @@ const acknowledgementSchema = z.object({
 })
 const taskEventBaseSchema = z.object({
   id: z.number().int().positive().safe(),
-  taskId: id,
+  taskId,
   authorId: nullableId,
   authorType: z.enum(['human', 'agent', 'system']),
-  authorTaskId: nullableId,
+  authorTaskId: taskId.nullable(),
   createdAt: timestamp,
 })
 const pullRequestLinkSchema = z
@@ -239,7 +243,7 @@ const taskEventSchema = z
       content: z.string(),
       pullRequestLinks: z.array(pullRequestLinkSchema).optional(),
     }),
-    taskEventBaseSchema.extend({ type: z.literal('tasks_linked'), relatedTaskId: id }),
+    taskEventBaseSchema.extend({ type: z.literal('tasks_linked'), relatedTaskId: taskId }),
     taskEventBaseSchema.extend({
       type: z.literal('workflow_action'),
       workflowAction: z.enum(WORKFLOW_ACTIONS),

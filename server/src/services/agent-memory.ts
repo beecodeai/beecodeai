@@ -11,8 +11,8 @@ export interface AgentMemory {
   agent_id: string
   content: string
   maintained_by: AgentMemoryMaintainer
-  created_task_id: string | null
-  last_used_task_id: string | null
+  created_task_id: number | null
+  last_used_task_id: number | null
   last_activated_at: number
   created_at: number
   updated_at: number
@@ -37,7 +37,7 @@ export interface AgentMemoryMutationState extends AgentMemoryState {
 export interface AgentMemoryActor {
   author_type: 'human' | 'agent'
   author_id: string | null
-  author_task_id: string | null
+  author_task_id: number | null
 }
 
 interface MutationInput {
@@ -61,8 +61,8 @@ interface AgentMemoryDbRow {
   agentId: string
   content: string
   maintainedBy: string
-  createdTaskId: string | null
-  lastUsedTaskId: string | null
+  createdTaskId: number | null
+  lastUsedTaskId: number | null
   lastActivatedAt: number
   createdAt: number
   updatedAt: number
@@ -96,7 +96,7 @@ function assertAgentExists(db: Database.Database, agentId: string): void {
   }
 }
 
-function assertAgentActor(db: Database.Database, agentId: string, actor: AgentMemoryActor): string {
+function assertAgentActor(db: Database.Database, agentId: string, actor: AgentMemoryActor): number {
   if (actor.author_type !== 'agent') {
     throw new RpcError('InvalidParams', '此操作只能由 Agent 执行')
   }

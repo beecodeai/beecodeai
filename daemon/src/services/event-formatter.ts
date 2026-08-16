@@ -149,7 +149,7 @@ function buildMentionTargetsNode(
  */
 function formatAuthorTaskAttr(event: TaskEvent): string {
   if (event.authorTaskId && event.authorTaskId !== event.taskId) {
-    return `from-task="${escapeAttr(event.authorTaskId)}"`
+    return `from-task="${escapeAttr(String(event.authorTaskId))}"`
   }
   return ''
 }
@@ -232,7 +232,7 @@ export function formatTaskEvent(
     }
 
     case 'tasks_linked':
-      return `<tasks-linked id="${id}" author="${author}" related="${escapeAttr(event.relatedTaskId)}" time="${escapeAttr(time)}" />`
+      return `<tasks-linked id="${id}" author="${author}" related="${escapeAttr(String(event.relatedTaskId))}" time="${escapeAttr(time)}" />`
 
     case 'workflow_action': {
       const authorTaskAttr = formatAuthorTaskAttr(event)

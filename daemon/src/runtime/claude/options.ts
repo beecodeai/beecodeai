@@ -126,7 +126,7 @@ export async function buildAgentSdkOptions(
   overrides?: Record<string, unknown>,
   sessionId?: string,
   _agentId?: string,
-  _taskId?: string,
+  _taskId?: number,
   hooks?: Partial<Record<string, HookCallbackMatcher[]>>,
   baseEnv?: Record<string, string>,
   systemPromptText?: string,

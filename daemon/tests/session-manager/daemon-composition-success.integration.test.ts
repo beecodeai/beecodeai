@@ -61,7 +61,7 @@ describe('successful production Daemon Session composition', () => {
     const acceptedPrompts: string[] = []
     const attachmentBytes = Buffer.from('ATTACHMENT_CANARY')
     const context = {
-      session: { id: 's1', taskId: 't1', agentId: 'a1', computerId: 'c1' },
+      session: { id: 's1', taskId: 1013, agentId: 'a1', computerId: 'c1' },
       agent: {
         id: 'a1',
         computerId: 'c1',
@@ -75,8 +75,7 @@ describe('successful production Daemon Session composition', () => {
         updatedAt: 2,
       },
       task: {
-        id: 't1',
-        num: 1,
+        id: 1013,
         repoId: 'r1',
         title: 'Task',
         description: '',
@@ -158,7 +157,7 @@ describe('successful production Daemon Session composition', () => {
                     items: [
                       {
                         id: 1,
-                        taskId: 't1',
+                        taskId: 1013,
                         authorId: null,
                         authorType: 'human',
                         authorTaskId: null,
@@ -216,8 +215,8 @@ describe('successful production Daemon Session composition', () => {
         expect(options.runtimeSessionId).toBeUndefined()
         failWorker = (error) => options.registry.failWorkerSession(options.sessionId, error)
         const { taskSessionsDir } = await import('../../src/services/task-paths')
-        const storePath = join(taskSessionsDir('t1'), `${options.sessionId}.sqlite`)
-        await mkdir(taskSessionsDir('t1'), { recursive: true })
+        const storePath = join(taskSessionsDir(1013), `${options.sessionId}.sqlite`)
+        await mkdir(taskSessionsDir(1013), { recursive: true })
         const { SessionMessageWriter } = await import(
           '../../src/session/message-store/sqlite-store'
         )
@@ -283,7 +282,7 @@ describe('successful production Daemon Session composition', () => {
         (
           await post(daemonPort, 'daemon.session.ensure', {
             sessionId: 's1',
-            taskId: 't1',
+            taskId: 1013,
             agentId: 'a1',
           })
         ).body,
@@ -402,7 +401,7 @@ describe('successful production Daemon Session composition', () => {
             }
           ).sessions[0].lastStatus === 'not_running',
       )
-      const cleanup = await post(daemonPort, 'daemon.task.cleanup', { taskId: 't1' })
+      const cleanup = await post(daemonPort, 'daemon.task.cleanup', { taskId: 1013 })
       expect(cleanup).toEqual({ status: 200, body: { status: 'cleaned' } })
       expect(existsSync(join(dir, 'data', 'session-event-cache', 's1'))).toBe(true)
       expect(existsSync(join(dir, 'data', 'session-materializations', 's1'))).toBe(true)

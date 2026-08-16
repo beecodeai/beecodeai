@@ -13,7 +13,7 @@ export interface LoadTiming {
 interface Options {
   sessionId: string | undefined
   session: SessionConfig | undefined
-  taskId: string | undefined
+  taskId: number | undefined
 }
 
 export function useSessionSubscription({ sessionId, session }: Options): {

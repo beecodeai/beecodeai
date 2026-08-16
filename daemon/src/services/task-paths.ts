@@ -51,70 +51,66 @@ export function tasksRoot(): string {
 }
 
 /** 单个 task 的数据根：{beecodeaiDir}/tasks/{taskId} */
-export function taskRoot(taskId: string): string {
-  assertSafeId(taskId, 'taskId')
-  return join(tasksRoot(), taskId)
+function taskSegment(taskId: number): string {
+  if (!Number.isSafeInteger(taskId) || taskId <= 0) throw new Error('taskId 必须是正整数')
+  return String(taskId)
+}
+
+export function taskRoot(taskId: number): string {
+  return join(tasksRoot(), taskSegment(taskId))
 }
 
 /** task 的全部 clone workdir 目录。 */
-export function taskWorkdirsDir(taskId: string): string {
-  assertSafeId(taskId, 'taskId')
-  return join(tasksRoot(), taskId, WORKDIRS_DIR)
+export function taskWorkdirsDir(taskId: number): string {
+  return join(tasksRoot(), taskSegment(taskId), WORKDIRS_DIR)
 }
 
 /** agent 的 clone workdir：{beecodeaiDir}/tasks/{taskId}/workdirs/{agentId} */
-export function taskWorkdir(taskId: string, agentId: string): string {
-  assertSafeId(taskId, 'taskId')
+export function taskWorkdir(taskId: number, agentId: string): string {
   assertSafeId(agentId, 'agentId')
   return join(taskWorkdirsDir(taskId), agentId)
 }
 
 /** task 的 session store 目录：{beecodeaiDir}/tasks/{taskId}/sessions */
-export function taskSessionsDir(taskId: string): string {
-  assertSafeId(taskId, 'taskId')
-  return join(tasksRoot(), taskId, SESSIONS_DIR)
+export function taskSessionsDir(taskId: number): string {
+  return join(tasksRoot(), taskSegment(taskId), SESSIONS_DIR)
 }
 
 /** Session 私有 guard wrapper 目录。随 task 数据统一清理。 */
-export function taskSessionWrappersDir(taskId: string, sessionId: string): string {
+export function taskSessionWrappersDir(taskId: number, sessionId: string): string {
   assertSafeId(sessionId, 'sessionId')
   return join(taskSessionsDir(taskId), sessionId, 'wrappers')
 }
 
 /** task 的凭证目录：{beecodeaiDir}/tasks/{taskId}/credentials */
-export function taskCredentialsDir(taskId: string): string {
-  assertSafeId(taskId, 'taskId')
-  return join(tasksRoot(), taskId, CREDENTIALS_DIR)
+export function taskCredentialsDir(taskId: number): string {
+  return join(tasksRoot(), taskSegment(taskId), CREDENTIALS_DIR)
 }
 
 /** 单个凭证 env 文件：{beecodeaiDir}/tasks/{taskId}/credentials/{id}.env */
-export function taskCredentialEnv(taskId: string, credentialId: string): string {
-  assertSafeId(taskId, 'taskId')
+export function taskCredentialEnv(taskId: number, credentialId: string): string {
   assertSafeId(credentialId, 'credentialId')
   return join(taskCredentialsDir(taskId), `${credentialId}.env`)
 }
 
 /** 单个凭证文件集合目录：{beecodeaiDir}/tasks/{taskId}/credentials/{id} */
-export function taskCredentialDir(taskId: string, credentialId: string): string {
-  assertSafeId(taskId, 'taskId')
+export function taskCredentialDir(taskId: number, credentialId: string): string {
   assertSafeId(credentialId, 'credentialId')
   return join(taskCredentialsDir(taskId), credentialId)
 }
 
 /** 单个凭证文件：{beecodeaiDir}/tasks/{taskId}/credentials/{id}/{filename} */
-export function taskCredentialFile(taskId: string, credentialId: string, filename: string): string {
+export function taskCredentialFile(taskId: number, credentialId: string, filename: string): string {
   return join(taskCredentialDir(taskId, credentialId), filename)
 }
 
 /** 引用代码库目录：{beecodeaiDir}/tasks/{taskId}/referenced-repos */
-export function taskReferencedReposDir(taskId: string): string {
-  assertSafeId(taskId, 'taskId')
-  return join(tasksRoot(), taskId, REFERENCED_REPOS_DIR)
+export function taskReferencedReposDir(taskId: number): string {
+  return join(tasksRoot(), taskSegment(taskId), REFERENCED_REPOS_DIR)
 }
 
 /** 单个引用代码库目录：{beecodeaiDir}/tasks/{taskId}/referenced-repos/{repoId} */
-export function taskReferencedRepoDir(taskId: string, repoId: string): string {
-  assertSafeId(taskId, 'taskId')
+export function taskReferencedRepoDir(taskId: number, repoId: string): string {
   assertSafeId(repoId, 'repoId')
   return join(taskReferencedReposDir(taskId), repoId)
 }

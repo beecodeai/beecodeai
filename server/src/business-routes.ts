@@ -13,7 +13,7 @@ import { registerPullRequestRoutes } from './pull-request-routes.js'
 import { registerRepoRoutes } from './repo-routes.js'
 import type { RpcHandler } from './rpc.js'
 import { registerSessionRoutes } from './session-routes.js'
-import { registerTaskCopyRoutes } from './task-copy-routes.js'
+import { registerTaskChangeRepoRoutes } from './task-change-repo-routes.js'
 import { registerTaskRoutes } from './task-routes.js'
 import { registerTransientRoutes } from './transient-routes.js'
 import { registerWorkflowRoutes } from './workflow-routes.js'
@@ -26,6 +26,7 @@ export function registerBusinessRoutes(register: (method: string, handler: RpcHa
     registerAgentRoutes,
     registerRepoRoutes,
     registerTaskRoutes,
+    registerTaskChangeRepoRoutes,
     registerSessionRoutes,
     registerCredentialRoutes,
     registerProviderRoutes,
@@ -34,7 +35,6 @@ export function registerBusinessRoutes(register: (method: string, handler: RpcHa
     registerWorkflowRoutes,
     registerCommentRoutes,
     registerAttachmentRoutes,
-    registerTaskCopyRoutes,
     registerTransientRoutes,
     registerPullRequestRoutes,
   ])

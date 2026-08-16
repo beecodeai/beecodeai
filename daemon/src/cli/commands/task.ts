@@ -22,10 +22,17 @@ import { readFileSync } from 'node:fs'
 
 import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp } from '../formatter'
-import { output, requireAgentId, requireTaskId, serverApiCall, withErrorHandling } from '../shared'
+import {
+  output,
+  parseTaskId,
+  requireAgentId,
+  requireTaskId,
+  serverApiCall,
+  withErrorHandling,
+} from '../shared'
 
 /** 自动注入调用者身份（agent slug + agent 类型 + 当前 Task 上下文） */
-function author(): { authorId: string; authorType: 'agent'; authorTaskId: string } {
+function author(): { authorId: string; authorType: 'agent'; authorTaskId: number } {
   return {
     authorId: requireAgentId(),
     authorType: 'agent',
@@ -34,7 +41,7 @@ function author(): { authorId: string; authorType: 'agent'; authorTaskId: string
 }
 
 const TASK_LIST_COLUMNS = [
-  { header: 'ID', key: 'id' },
+  { header: 'ID', key: 'id', format: (value: unknown) => `#${String(value)}` },
   { header: 'TITLE', key: 'title' },
   { header: 'STATUS', key: 'status' },
   { header: 'WORKFLOW', key: 'workflowStage' },
@@ -72,7 +79,7 @@ const TASK_AGENT_COLUMNS = [
 ]
 
 export function formatTaskDetail(task: Record<string, unknown>): void {
-  formatDetail(task, TASK_DETAIL_FIELDS)
+  formatDetail({ ...task, id: `#${String(task.id)}` }, TASK_DETAIL_FIELDS)
   console.log('')
   formatTaskAgents(task)
 }
@@ -204,9 +211,9 @@ export function registerTaskCommands(program: Command): void {
   task
     .command('get')
     .description('获取任务详情')
-    .requiredOption('--id <id>', '任务 ID')
+    .requiredOption('--id <id>', '任务 ID', parseTaskId)
     .action(
-      withErrorHandling(async (opts: { id: string }) => {
+      withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('task/get', { id: opts.id })
         output(result, (data) => {
           formatTaskDetail(data as Record<string, unknown>)
@@ -218,10 +225,10 @@ export function registerTaskCommands(program: Command): void {
   task
     .command('close')
     .description('关闭任务')
-    .requiredOption('--id <id>', '任务 ID')
+    .requiredOption('--id <id>', '任务 ID', parseTaskId)
     .option('--permanent', '永久关闭重复任务（不再自动创建下一个实例）')
     .action(
-      withErrorHandling(async (opts: { id: string; permanent?: boolean }) => {
+      withErrorHandling(async (opts: { id: number; permanent?: boolean }) => {
         const params: Record<string, unknown> = { id: opts.id, ...author() }
         if (opts.permanent) {
           params.permanent = true
@@ -237,14 +244,14 @@ export function registerTaskCommands(program: Command): void {
   task
     .command('update')
     .description('更新任务')
-    .requiredOption('--id <id>', '任务 ID')
+    .requiredOption('--id <id>', '任务 ID', parseTaskId)
     .option('--title <title>', '新标题')
     .option('--description <desc>', '任务描述')
     .option('--description-file <path>', '从文件读取任务描述（长内容或含代码块时使用）')
     .action(
       withErrorHandling(
         async (opts: {
-          id: string
+          id: number
           title?: string
           description?: string
           descriptionFile?: string
@@ -270,9 +277,9 @@ export function registerTaskCommands(program: Command): void {
   task
     .command('reopen')
     .description('重新打开任务')
-    .requiredOption('--id <id>', '任务 ID')
+    .requiredOption('--id <id>', '任务 ID', parseTaskId)
     .action(
-      withErrorHandling(async (opts: { id: string }) => {
+      withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('task/reopen', { id: opts.id, ...author() })
         output(result, (data) => {
           formatTaskDetail(data as Record<string, unknown>)
@@ -284,10 +291,10 @@ export function registerTaskCommands(program: Command): void {
   task
     .command('auto-follow-up')
     .description('以 reviewer 身份关闭任务自动跟进')
-    .requiredOption('--id <id>', '任务 ID')
+    .requiredOption('--id <id>', '任务 ID', parseTaskId)
     .requiredOption('--disable', '关闭自动跟进')
     .action(
-      withErrorHandling(async (opts: { id: string; disable: boolean }) => {
+      withErrorHandling(async (opts: { id: number; disable: boolean }) => {
         const result = await serverApiCall('task/setAutoFollowUp', {
           id: opts.id,
           enabled: false,
@@ -303,7 +310,7 @@ export function registerTaskCommands(program: Command): void {
   const updateAgents = task
     .command('update-agents')
     .description('管理已有 Agent 的状态、职责和成员关系')
-    .requiredOption('--id <id>', '任务 ID')
+    .requiredOption('--id <id>', '任务 ID', parseTaskId)
     .option('--pause <agents>', '暂停在岗 Agent（逗号分隔）')
     .option('--resume <agents>', '恢复待命 Agent（逗号分隔）')
     .option('--executor <agent>', '设置执行者')
@@ -312,7 +319,7 @@ export function registerTaskCommands(program: Command): void {
     .action(
       withErrorHandling(
         async (opts: {
-          id: string
+          id: number
           pause?: string
           resume?: string
           executor?: string
@@ -397,10 +404,10 @@ export function registerTaskCommands(program: Command): void {
   task
     .command('link')
     .description('关联任务')
-    .requiredOption('--id <id>', '任务 ID')
-    .requiredOption('--related-id <related>', '关联的任务 ID')
+    .requiredOption('--id <id>', '任务 ID', parseTaskId)
+    .requiredOption('--related-id <related>', '关联的任务 ID', parseTaskId)
     .action(
-      withErrorHandling(async (opts: { id: string; relatedId: string }) => {
+      withErrorHandling(async (opts: { id: number; relatedId: number }) => {
         const result = await serverApiCall('task/link', {
           id: opts.id,
           relatedId: opts.relatedId,
@@ -412,33 +419,48 @@ export function registerTaskCommands(program: Command): void {
       }),
     )
 
-  // task copy
+  // task change-repo
   task
-    .command('copy')
-    .description('复制任务到另一个代码库（复制标题和评论，关闭旧任务，双向链接）')
-    .requiredOption('--id <id>', '任务 ID')
+    .command('change-repo')
+    .description('更换任务代码库；存在执行数据时需使用 --confirm-reset 确认清理')
+    .requiredOption('--id <id>', '任务 ID', parseTaskId)
     .requiredOption('--target-repo-id <repo>', '目标项目 ID')
+    .option('--confirm-reset', '确认清理执行数据后更换代码库')
     .action(
-      withErrorHandling(async (opts: { id: string; targetRepoId: string }) => {
-        const result = await serverApiCall('task/copy', {
-          id: opts.id,
-          targetRepoId: opts.targetRepoId,
-          ...author(),
-        })
-        output(result, (data) => {
-          formatTaskDetail(data as Record<string, unknown>)
-        })
-      }),
+      withErrorHandling(
+        async (opts: { id: number; targetRepoId: string; confirmReset?: boolean }) => {
+          const params: Record<string, unknown> = {
+            id: opts.id,
+            repoId: opts.targetRepoId,
+          }
+          if (opts.confirmReset) params.confirmReset = true
+          const result = await serverApiCall('task/changeRepo', params)
+          output(result, (data) => {
+            const response = data as {
+              task: Record<string, unknown>
+              resetRequired: boolean
+            }
+            if (response.resetRequired) {
+              console.log(
+                '更换代码库需要清理执行数据。确认后将停止并移除 Agent、关闭自动跟进和重复调度，并删除 Session、消息及 managed workdir。',
+              )
+              console.log('确认继续请重新执行并添加 --confirm-reset。')
+              return
+            }
+            formatTaskDetail(response.task)
+          })
+        },
+      ),
     )
 
   // task events
   task
     .command('events')
     .description('查看任务事件')
-    .requiredOption('--id <id>', '任务 ID')
+    .requiredOption('--id <id>', '任务 ID', parseTaskId)
     .option('--after-id <id>', '只显示此 ID 之后的事件')
     .action(
-      withErrorHandling(async (opts: { id: string; afterId?: string }) => {
+      withErrorHandling(async (opts: { id: number; afterId?: string }) => {
         const params: Record<string, unknown> = { taskId: opts.id }
         if (opts.afterId) {
           params.afterEventId = parseInt(opts.afterId, 10)
@@ -462,9 +484,9 @@ export function registerTaskCommands(program: Command): void {
   task
     .command('trigger')
     .description('手动触发重复任务（创建下一个实例）')
-    .requiredOption('--id <id>', '任务 ID')
+    .requiredOption('--id <id>', '任务 ID', parseTaskId)
     .action(
-      withErrorHandling(async (opts: { id: string }) => {
+      withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('task/trigger', { id: opts.id, ...author() })
         output(result, (data) => {
           formatTaskDetail(data as Record<string, unknown>)

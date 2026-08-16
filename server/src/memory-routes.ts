@@ -23,13 +23,13 @@ const projectionShape = { agentId: z.string().min(1), includeForgotten: z.boolea
 const actorShape = {
   authorType: z.enum(['human', 'agent']),
   authorId: z.string().nullable().optional(),
-  authorTaskId: z.string().nullable().optional(),
+  authorTaskId: z.number().int().positive().nullable().optional(),
 }
 
 function actor(value: {
   authorType: 'human' | 'agent'
   authorId?: string | null | undefined
-  authorTaskId?: string | null | undefined
+  authorTaskId?: number | null | undefined
 }): AgentMemoryActor {
   return {
     author_type: value.authorType,

@@ -10,7 +10,7 @@ import { z } from 'zod'
 
 const SessionResourceSchema = z.object({
   sessionId: z.string(),
-  taskId: z.string(),
+  taskId: z.number().int().positive(),
   agentId: z.string(),
   runtimeType: z.string(),
   taskTitle: z.string().nullable(),

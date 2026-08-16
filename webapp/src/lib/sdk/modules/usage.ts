@@ -28,7 +28,7 @@ export type UsageSourceReport =
   | { source: 'claude' | 'codex'; status: 'error'; error: string }
 
 export interface UsageTaskRow extends TokenUsage {
-  taskId: string
+  taskId: number
   taskTitle: string
   agentId: string
   agentDisplayName: string

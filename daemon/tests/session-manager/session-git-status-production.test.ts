@@ -25,7 +25,7 @@ afterEach(async () => {
 
 function context(root: string, repoType: 'git' | 'local_path' = 'git') {
   return {
-    session: { id: 's1', taskId: 't1', agentId: 'a1', computerId: 'c1' },
+    session: { id: 's1', taskId: 1013, agentId: 'a1', computerId: 'c1' },
     agent: {
       id: 'a1',
       computerId: 'c1',
@@ -39,8 +39,7 @@ function context(root: string, repoType: 'git' | 'local_path' = 'git') {
       updatedAt: 2,
     },
     task: {
-      id: 't1',
-      num: 1,
+      id: 1013,
       repoId: 'r1',
       title: 'Task',
       description: '',
@@ -144,12 +143,12 @@ describe('production daemon Session gitStatus', () => {
   it('reads a real managed Git subdirectory and sends the full active relationship', async () => {
     const root = await mkdtemp(join(tmpdir(), 'session-git-production-'))
     dirs.push(root)
-    const repo = join(root, 'tasks/t1/workdirs/a1')
+    const repo = join(root, 'tasks/1013/workdirs/a1')
     await mkdir(join(repo, 'src'), { recursive: true })
     await exec('git', ['init', '-b', 'main'], { cwd: repo })
     await writeFile(join(repo, 'src', 'changed.txt'), 'changed')
     const { manager, port, requests } = await start(root, context(root))
-    await manager.ensure({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+    await manager.ensure({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
     await manager.waitForBackground('s1')
     requests.splice(0)
 
@@ -157,7 +156,7 @@ describe('production daemon Session gitStatus', () => {
       status: 200,
       body: { status: 'git', isClean: false, changes: [{ path: 'src/' }] },
     })
-    expect(requests).toEqual([{ sessionId: 's1', taskId: 't1', agentId: 'a1' }])
+    expect(requests).toEqual([{ sessionId: 's1', taskId: 1013, agentId: 'a1' }])
   })
 
   it('rejects localPath without executing Git in the external directory', async () => {
@@ -187,7 +186,7 @@ describe('production daemon Session gitStatus', () => {
   it('maps a real git status timeout to OutcomeUnknown', async () => {
     const root = await mkdtemp(join(tmpdir(), 'session-git-command-timeout-'))
     dirs.push(root)
-    const repo = join(root, 'tasks/t1/workdirs/a1')
+    const repo = join(root, 'tasks/1013/workdirs/a1')
     await mkdir(join(repo, 'src'), { recursive: true })
     await exec('git', ['init'], { cwd: repo })
     const hook = join(root, 'slow-fsmonitor.sh')

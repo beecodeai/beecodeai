@@ -135,6 +135,24 @@ describe('canonical database', () => {
       'updatedAt',
       'desiredEndedAt',
     ])
+    expect(schema.columns.tasks).not.toContain('num')
+    expect(schema.ddl.join('\n')).toMatch(
+      /CREATE TABLE tasks \(\s*id INTEGER PRIMARY KEY AUTOINCREMENT/,
+    )
+    expect(schema.ddl.join('\n')).not.toContain('idx_tasks_repo_num')
+    for (const [table, column] of [
+      ['taskEvents', 'taskId'],
+      ['sessions', 'taskId'],
+      ['attachments', 'taskId'],
+      ['agentMemories', 'createdTaskId'],
+      ['agentMemories', 'lastUsedTaskId'],
+    ] as const) {
+      const info = db.sqlite.prepare(`PRAGMA table_info(${table})`).all() as Array<{
+        name: string
+        type: string
+      }>
+      expect(info.find((item) => item.name === column)?.type).toBe('INTEGER')
+    }
     const allColumns = Object.values(schema.columns).flat()
     for (const field of [
       'runtimeSessionId',
@@ -169,8 +187,8 @@ describe('canonical database', () => {
       INSERT INTO modelProviders VALUES('p1','{}',NULL,1,1);
       INSERT INTO agents VALUES('a1','c1','Agent','','p1','claude','',NULL,1,1);
       INSERT INTO repos VALUES('r1','git',NULL,'git@example/repo.git','main',NULL,NULL,NULL,0,NULL,NULL,'[]',1,1);
-      INSERT INTO tasks(id,num,repoId,title,status,createdAt,updatedAt) VALUES('t1',1,'r1','Task','open',1,1);
-      INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s1','t1','a1','c1','active',1,1);
+      INSERT INTO tasks(id,repoId,title,status,createdAt,updatedAt) VALUES(1,'r1','Task','open',1,1);
+      INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s1',1,'a1','c1','active',1,1);
     `)
     expect(() =>
       db
@@ -189,14 +207,14 @@ describe('canonical database', () => {
     expect(() =>
       db
         .prepare(
-          "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,desiredReason,createdAt,updatedAt) VALUES('bad','t1','a1','c1','active','close',1,1)",
+          "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,desiredReason,createdAt,updatedAt) VALUES('bad',1,'a1','c1','active','close',1,1)",
         )
         .run(),
     ).toThrow()
     expect(() =>
       db
         .prepare(
-          "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s2','t1','a1','c1','active',1,1)",
+          "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES('s2',1,'a1','c1','active',1,1)",
         )
         .run(),
     ).toThrow()

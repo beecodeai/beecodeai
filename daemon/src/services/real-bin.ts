@@ -210,7 +210,7 @@ export interface SessionCliContext {
   daemonUrl: string
   sessionId: string
   agentId: string
-  taskId: string
+  taskId: number
 }
 
 export function renderGuardWrappers(opts: {

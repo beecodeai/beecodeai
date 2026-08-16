@@ -627,13 +627,13 @@ describe('SessionRegistry (Route S)', () => {
     const entry = registry.openSession({
       sessionId: 's1',
       agentId: 'a1',
-      taskId: 'i1',
+      taskId: 1000,
       runtimeSession: makeMockRuntimeSession(),
     })
     expect(entry).toBe(placeholder)
     expect(entry.status).toBe('idle')
     expect(entry.agentId).toBe('a1')
-    expect(entry.taskId).toBe('i1')
+    expect(entry.taskId).toBe(1000)
     expect(entry.session).toBeDefined()
     expect(entry.turnQueue).toBeDefined()
   })

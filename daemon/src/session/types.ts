@@ -48,7 +48,7 @@ export type ProjectedSessionLifecycleEvent =
   | {
       type: 'result'
       sessionId: string
-      taskId: string
+      taskId: number
       agentId: string
       seq: number
       data: unknown
@@ -56,7 +56,7 @@ export type ProjectedSessionLifecycleEvent =
   | {
       type: 'turn-ended'
       sessionId: string
-      taskId: string
+      taskId: number
       agentId: string
       seq: number
       fact: TurnEndedFact
@@ -64,7 +64,7 @@ export type ProjectedSessionLifecycleEvent =
   | {
       type: 'session-terminal'
       sessionId: string
-      taskId: string
+      taskId: number
       agentId: string
       seq: number
       fact: SessionTerminalFact
@@ -73,7 +73,7 @@ export type ProjectedSessionLifecycleEvent =
 export interface SessionEntry {
   sessionId: string
   agentId: string
-  taskId: string
+  taskId: number
   /** Runtime 类型（用于 store 写入等场景，冗余 agents.runtimeType） */
   runtimeType: string
   /** True when execution and the sole message writer live in a managed Worker process. */
@@ -143,7 +143,7 @@ export interface OpenSessionArgs {
   runtimeSession?: import('../runtime/interface').IRuntimeSession
   runtimeType?: string
   agentId?: string
-  taskId?: string
+  taskId?: number
   firstPromptContext?: FirstPromptContext
 }
 
@@ -153,5 +153,5 @@ export interface OpenWorkerSessionArgs {
   runtimeType: string
   messageStorePath: string
   agentId?: string
-  taskId?: string
+  taskId?: number
 }

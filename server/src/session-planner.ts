@@ -3,7 +3,7 @@ import { stringArray, uuid } from './business-shared.js'
 export type EndReason = 'task_lifecycle' | 'agent_paused' | 'close' | 'abandon' | 'computer_deleted'
 export interface SessionEffect {
   sessionId: string
-  taskId: string
+  taskId: number
   agentId: string
   computerId: string
 }
@@ -13,7 +13,7 @@ export interface SessionPlan {
 }
 export function planSessionTarget(
   db: Database.Database,
-  taskId: string,
+  taskId: number,
   at: number,
   options: { endReason?: EndReason } = {},
 ): SessionPlan {
@@ -63,7 +63,7 @@ export function planSessionTarget(
 function normalize(v: Record<string, unknown>): SessionEffect {
   return {
     sessionId: String(v.id),
-    taskId: String(v.taskId),
+    taskId: Number(v.taskId),
     agentId: String(v.agentId),
     computerId: String(v.computerId),
   }

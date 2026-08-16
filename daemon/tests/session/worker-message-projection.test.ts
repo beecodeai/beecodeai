@@ -31,7 +31,7 @@ function setup(handle = makeHandle(), registry = new SessionRegistry({ idleTimeo
   const entry = registry.openWorkerSession({
     sessionId: 's1',
     agentId: 'a1',
-    taskId: 't1',
+    taskId: 1013,
     runtimeType: 'pi',
     runtimeSession: handle,
     messageStorePath: storePath,
@@ -94,7 +94,7 @@ describe('Pi Worker committed message projection', () => {
       expect.objectContaining({
         type: 'result',
         sessionId: 's1',
-        taskId: 't1',
+        taskId: 1013,
         agentId: 'a1',
         seq: result.committedThrough,
         data: expect.objectContaining({ type: 'result', subtype: 'success' }),
@@ -102,7 +102,7 @@ describe('Pi Worker committed message projection', () => {
       {
         type: 'turn-ended',
         sessionId: 's1',
-        taskId: 't1',
+        taskId: 1013,
         agentId: 'a1',
         seq: terminal.committedThrough,
         fact: { type: 'turn-ended', outcome: 'completed' },

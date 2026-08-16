@@ -37,9 +37,11 @@ import { useSessionSubscription } from './use-session-subscription'
 // SessionDetail Page
 // ---------------------------------------------------------------------------
 
+import { parseTaskIdParam } from '@/utils/task-id'
 export function SessionDetail() {
   const navigate = useNavigate()
-  const { id: taskId, sessionId } = useParams<{ id: string; sessionId: string }>()
+  const { id: taskIdParam, sessionId } = useParams<{ id: string; sessionId: string }>()
+  const taskId = parseTaskIdParam(taskIdParam)
 
   // 展开/折叠状态
   const [expandedBlocks, setExpandedBlocks] = useState<Set<string>>(new Set())

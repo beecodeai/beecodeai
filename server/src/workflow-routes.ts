@@ -48,7 +48,7 @@ const workflow: Record<
 }
 export function applyWorkflow(
   db: Database.Database,
-  taskId: string,
+  taskId: number,
   action: string,
   content: string,
   a: Author,
@@ -105,7 +105,7 @@ export function applyWorkflow(
 const taskUpdate: RpcHandler = async (ctx, raw) => {
   const p = parse(
       z.object({
-        id: z.string(),
+        id: z.number().int().positive(),
         title: z.string().min(1).optional(),
         description: z.string().optional(),
         isRecurring: z.boolean().optional(),
@@ -146,7 +146,7 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
   return task(get(db, 'tasks', p.id) as Record<string, unknown>)
 }
 const taskAuto: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: z.string(), enabled: z.boolean() }), raw),
+  const p = parse(z.object({ id: z.number().int().positive(), enabled: z.boolean() }), raw),
     db = sql(ctx)
   if (!get(db, 'tasks', p.id)) nf('task', p.id)
   db.prepare(
@@ -159,7 +159,7 @@ const taskLifecycle =
   async (ctx, raw) => {
     const p = parse(
         z.object({
-          id: z.string(),
+          id: z.number().int().positive(),
           ...(kind === 'close' ? { permanent: z.boolean().optional() } : {}),
         }),
         raw,
@@ -178,7 +178,10 @@ const taskLifecycle =
     return task(get(db, 'tasks', p.id) as Record<string, unknown>)
   }
 const taskLink: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: z.string(), relatedId: z.string() }), raw),
+  const p = parse(
+      z.object({ id: z.number().int().positive(), relatedId: z.number().int().positive() }),
+      raw,
+    ),
     db = sql(ctx)
   for (const id of [p.id, p.relatedId]) if (!get(db, 'tasks', id)) nf('task', id)
   const author = resolveRequestAuthor(ctx)
@@ -186,9 +189,9 @@ const taskLink: RpcHandler = async (ctx, raw) => {
     for (const [a, b] of [
       [p.id, p.relatedId],
       [p.relatedId, p.id],
-    ] as Array<[string, string]>) {
+    ] as Array<[number, number]>) {
       const t = get(db, 'tasks', a) as Record<string, unknown>
-      const links = JSON.parse(String(t.relatedIds)) as string[]
+      const links = JSON.parse(String(t.relatedIds)) as number[]
       if (!links.includes(b))
         recordTaskEvent(db, {
           taskId: a,
@@ -203,7 +206,7 @@ const taskLink: RpcHandler = async (ctx, raw) => {
   return { linked: true }
 }
 const taskTrigger: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: z.string() }), raw),
+  const p = parse(z.object({ id: z.number().int().positive() }), raw),
     db = sql(ctx),
     t = get(db, 'tasks', p.id)
   if (!t) nf('task', p.id)

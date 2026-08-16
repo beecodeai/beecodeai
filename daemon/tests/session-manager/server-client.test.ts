@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SessionServerClient } from '../../src/session-manager/server-client'
 
 const validContext = {
-  session: { id: 's1', taskId: 't1', agentId: 'a1', computerId: 'c1' },
+  session: { id: 's1', taskId: 1013, agentId: 'a1', computerId: 'c1' },
   agent: {
     id: 'a1',
     computerId: 'c1',
@@ -16,8 +16,7 @@ const validContext = {
     updatedAt: 2,
   },
   task: {
-    id: 't1',
-    num: 1,
+    id: 1013,
     repoId: 'r1',
     title: 'Task',
     description: '',
@@ -93,7 +92,7 @@ describe('SessionServerClient', () => {
       computerId: 'c1',
     })
     await expect(
-      client.getExecutionContext({ sessionId: 's1', taskId: 't1', agentId: 'a1' }),
+      client.getExecutionContext({ sessionId: 's1', taskId: 1013, agentId: 'a1' }),
     ).resolves.toEqual(validContext)
   })
 
@@ -123,14 +122,14 @@ describe('SessionServerClient', () => {
     })
 
     await expect(
-      client.getExecutionContext({ sessionId: 's1', taskId: 't1', agentId: 'a1' }),
+      client.getExecutionContext({ sessionId: 's1', taskId: 1013, agentId: 'a1' }),
     ).resolves.toEqual(systemTestContext)
   })
 
   it.each([
     [
       'relationship mismatch',
-      { ...validContext, session: { ...validContext.session, taskId: 'other' } },
+      { ...validContext, session: { ...validContext.session, taskId: 1002 } },
     ],
     [
       'computer mismatch',
@@ -186,15 +185,15 @@ describe('SessionServerClient', () => {
       computerId: 'c1',
     })
     const error = await client
-      .getExecutionContext({ sessionId: 's1', taskId: 't1', agentId: 'a1' })
+      .getExecutionContext({ sessionId: 's1', taskId: 1013, agentId: 'a1' })
       .catch((value) => value)
     expect(String(error)).toContain('Invalid execution context')
     expect(String(error)).not.toContain('MEMORY_CANARY_SECRET')
   })
 
   it.each([
-    ['task', { sessionId: 's1', taskId: 'other', agentId: 'a1' }],
-    ['agent', { sessionId: 's1', taskId: 't1', agentId: 'other' }],
+    ['task', { sessionId: 's1', taskId: 1002, agentId: 'a1' }],
+    ['agent', { sessionId: 's1', taskId: 1013, agentId: 'other' }],
   ])('rejects an active %s relationship mismatch', async (_field, request) => {
     vi.stubGlobal(
       'fetch',
@@ -343,7 +342,7 @@ describe('SessionServerClient', () => {
       computerId: 'c1',
     })
     await expect(
-      client.getExecutionContext({ sessionId: 's1', taskId: 't1', agentId: 'a1' }),
+      client.getExecutionContext({ sessionId: 's1', taskId: 1013, agentId: 'a1' }),
     ).rejects.toThrow('Server request failed')
     await expect(client.materializeProvider('s1', 'p1')).rejects.toThrow('Malformed Server error')
   })
@@ -352,7 +351,7 @@ describe('SessionServerClient', () => {
 describe('SessionServerClient task event catch-up', () => {
   const event = {
     id: 7,
-    taskId: 't1',
+    taskId: 1013,
     type: 'comment',
     authorId: null,
     authorType: 'human',

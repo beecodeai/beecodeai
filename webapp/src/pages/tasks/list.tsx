@@ -105,9 +105,9 @@ interface RecurringSectionProps {
   tasks: TaskConfig[]
   isUnread: (task: TaskConfig) => boolean
   commentPreviews: (task: TaskConfig) => string | null
-  onTrigger: (taskId: string) => void
+  onTrigger: (taskId: number) => void
   onClickTask: (task: TaskConfig) => void
-  triggeringTaskId?: string | null
+  triggeringTaskId?: number | null
 }
 
 function RecurringSection({
@@ -166,7 +166,7 @@ export function TaskList() {
   const agents = useAgentStore((s) => s.agents)
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
   const [drawerOpen, setDrawerOpen] = useState(false)
-  const [triggeringTaskId, setTriggeringTaskId] = useState<string | null>(null)
+  const [triggeringTaskId, setTriggeringTaskId] = useState<number | null>(null)
   const [showErrorDetail, setShowErrorDetail] = useState(false)
   const computers = useComputerStore((state) => state.computers)
   const healthByComputerId = useComputerStore((state) => state.healthByComputerId)
@@ -226,7 +226,7 @@ export function TaskList() {
   )
 
   const handleTrigger = useCallback(
-    async (taskId: string) => {
+    async (taskId: number) => {
       try {
         setTriggeringTaskId(taskId)
         await triggerTask(taskId)

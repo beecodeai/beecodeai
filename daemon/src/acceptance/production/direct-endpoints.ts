@@ -23,7 +23,7 @@ export interface DirectEndpointContext {
   daemonUrl: string
   sessionId: string
   agentId: string
-  taskId: string
+  taskId: number
 }
 
 export interface DirectEndpointEvidence {
@@ -196,7 +196,7 @@ export async function verifyCompiledCliDirectEndpoints({
     category: 'comment',
     target: 'server',
     path: '/api/comment/create',
-    args: ['comment', 'create', '--task-id', context.taskId, '--content', commentContent],
+    args: ['comment', 'create', '--task-id', String(context.taskId), '--content', commentContent],
     context,
     schema: CommentCreateResultSchema,
     requestFacts,

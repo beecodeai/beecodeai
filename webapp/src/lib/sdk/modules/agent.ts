@@ -17,7 +17,7 @@ export interface SelfTestResult {
   error?: string
   durationMs: number
   /** taskId 在 comment 创建异常时可能缺失（前端按 Server 响应容错） */
-  taskId?: string
+  taskId?: number
   /** sessionId 在找不到活跃 session 时可能为 undefined */
   sessionId?: string
   commentObserved?: boolean

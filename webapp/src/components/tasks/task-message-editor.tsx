@@ -68,7 +68,7 @@ export interface TaskMessageEditorProps {
   /** Editor placeholder */
   placeholder?: string
   /** Task that owns uploaded attachments */
-  taskId?: string
+  taskId?: number
   /** Current attachments */
   attachments: TaskDraftAttachment[]
   /** Called when attachments change (functional-safe: always use ref internally) */
