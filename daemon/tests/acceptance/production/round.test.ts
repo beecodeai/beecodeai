@@ -1,11 +1,19 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   resolveProductionDaemonExecutable,
+  resolveProductionServerLaunch,
   runProductionRound,
   serverRpc,
 } from '../../../src/acceptance/production/round'
 
 describe('production round process/readiness orchestration', () => {
+  it('runs the compiled Server with Node even when the acceptance runner uses Bun', () => {
+    expect(resolveProductionServerLaunch('/repo')).toEqual({
+      command: 'node',
+      args: ['/repo/server/dist/index.js'],
+    })
+  })
+
   it('runs the x64 single-file Daemon artifact directly', () => {
     expect(resolveProductionDaemonExecutable('/repo')).toBe(
       '/repo/daemon/dist/production/beecodeai-linux-x64',
