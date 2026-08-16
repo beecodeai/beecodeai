@@ -1,8 +1,9 @@
 import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 
 export const SYSTEM_LOGIN_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 export const BASH_LOGIN_EXEC_SCRIPT =
-  'case "$1" in --stdout-stderr-fd3-fd4) shift; exec "$@" >&3 2>&4 ;; --stdout-fd3) shift; exec "$@" >&3 ;; --) shift; exec "$@" ;; *) exit 64 ;; esac'
+  'case "$1" in --stdout-stderr-fd3-fd4) shift; exec "$@" >&3 2>&4 ;; --stdout-fd3) shift; exec "$@" >&3 ;; --stdout-marker) marker=$2; shift 2; printf "%s" "$marker"; exec "$@" ;; --) shift; exec "$@" ;; *) exit 64 ;; esac'
 
 interface BuildLoginSeedOptions {
   sourceEnv?: NodeJS.ProcessEnv
@@ -42,6 +43,7 @@ export function buildLoginShellInvocation(options: {
   env: NodeJS.ProcessEnv
   stdoutFd3?: boolean
   stderrFd4?: boolean
+  stdoutMarker?: string
 }): LoginShellInvocation {
   return {
     executable: '/bin/bash',
@@ -49,7 +51,14 @@ export function buildLoginShellInvocation(options: {
       '-lic',
       BASH_LOGIN_EXEC_SCRIPT,
       'beecodeai-login',
-      options.stderrFd4 ? '--stdout-stderr-fd3-fd4' : options.stdoutFd3 ? '--stdout-fd3' : '--',
+      options.stderrFd4
+        ? '--stdout-stderr-fd3-fd4'
+        : options.stdoutFd3
+          ? '--stdout-fd3'
+          : options.stdoutMarker
+            ? '--stdout-marker'
+            : '--',
+      ...(options.stdoutMarker ? [options.stdoutMarker] : []),
       options.executable,
       ...(options.args ?? []),
     ],
@@ -146,13 +155,15 @@ export function runLoginShellProcess(
 ): Promise<Buffer | LoginShellCommandOutput> {
   const captureStdout = options.captureStdout ?? false
   const captureStderr = options.captureStderr ?? false
+  const stdoutMarker = captureStdout && !captureStderr ? `beecodeai-${randomUUID()}\n` : undefined
   const invocation = buildLoginShellInvocation({
     cwd: options.cwd,
     executable: options.executable,
     args: options.args,
     env: options.env ?? buildLoginSeed(),
-    stdoutFd3: captureStdout,
+    stdoutFd3: captureStdout && captureStderr,
     stderrFd4: captureStderr,
+    stdoutMarker,
   })
 
   return new Promise<Buffer | LoginShellCommandOutput>((resolve, reject) => {
@@ -162,7 +173,7 @@ export function runLoginShellProcess(
       stdio: captureStderr
         ? ['ignore', 'ignore', 'inherit', 'pipe', 'pipe']
         : captureStdout
-          ? ['ignore', 'inherit', 'inherit', 'pipe']
+          ? ['ignore', 'pipe', 'inherit']
           : ['ignore', 'ignore', 'inherit'],
     })
     const stdoutChunks: Buffer[] = []
@@ -171,11 +182,27 @@ export function runLoginShellProcess(
     let stderrBytes = 0
     let settled = false
     let outputError: LoginShellCommandError | undefined
-    const stdout = captureStdout ? child.stdio[3] : undefined
+    const stdout = captureStdout ? (captureStderr ? child.stdio[3] : child.stdout) : undefined
+    const stdoutMarkerBuffer = stdoutMarker ? Buffer.from(stdoutMarker) : undefined
+    let stdoutMarkerFound = stdoutMarkerBuffer === undefined
+    let stdoutMarkerPending = Buffer.alloc(0)
     const stderr = captureStderr ? child.stdio[4] : undefined
 
     stdout?.on('data', (chunk: Buffer | string) => {
-      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+      let buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+      if (!stdoutMarkerFound && stdoutMarkerBuffer) {
+        const candidate = Buffer.concat([stdoutMarkerPending, buffer])
+        const markerIndex = candidate.indexOf(stdoutMarkerBuffer)
+        if (markerIndex < 0) {
+          stdoutMarkerPending = candidate.subarray(
+            Math.max(0, candidate.length - stdoutMarkerBuffer.length + 1),
+          )
+          return
+        }
+        stdoutMarkerFound = true
+        buffer = candidate.subarray(markerIndex + stdoutMarkerBuffer.length)
+        stdoutMarkerPending = Buffer.alloc(0)
+      }
       stdoutBytes += buffer.length
       if (stdoutBytes > (options.maxOutputBytes ?? Number.POSITIVE_INFINITY)) {
         outputError = new LoginShellCommandError(
@@ -232,6 +259,12 @@ export function runLoginShellProcess(
             `${options.label} failed with ${signal ? `signal ${signal}` : `exit code ${code}`}`,
             { exitCode: code, signal, stderr: Buffer.concat(stderrChunks) },
           ),
+        )
+        return
+      }
+      if (!stdoutMarkerFound) {
+        finish(
+          new LoginShellCommandError('nonzero_exit', `${options.label} output marker was missing`),
         )
         return
       }

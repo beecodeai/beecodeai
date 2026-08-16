@@ -452,26 +452,20 @@ describe('SessionMessageWriter and SessionMessageReader', () => {
   })
 
   it('reads 100k committed rows in continuous seq order', () => {
-    for (let i = 0; i < 50_000; i++) {
-      store.append(
-        {
-          runtimeType: 'claude',
-          kind: 'raw',
-          contentType: 'sdk_message',
-          refSeq: null,
-          content: JSON.stringify({ i }),
-        },
-        [
-          {
-            runtimeType: 'claude',
-            kind: 'normalized',
-            contentType: 'sdk_message',
-            refSeq: null,
-            content: JSON.stringify({ i }),
-          },
-        ],
-      )
-    }
+    store.close()
+    const sqlite = new Database(dbPath)
+    const insert = sqlite.prepare(
+      'INSERT INTO messages(createdAt, runtimeType, kind, contentType, refSeq, content) VALUES (?, ?, ?, ?, ?, ?)',
+    )
+    sqlite.transaction(() => {
+      for (let i = 0; i < 50_000; i++) {
+        insert.run(i, 'claude', 'raw', 'sdk_message', null, JSON.stringify({ i }))
+        insert.run(i, 'claude', 'normalized', 'sdk_message', i * 2 + 1, JSON.stringify({ i }))
+      }
+    })()
+    insert.finalize()
+    sqlite.close()
+    store = openStore(129746, dbPath)
 
     const rows = store.listAfter(0, store.maxSeq())
     expect(rows).toHaveLength(100_000)

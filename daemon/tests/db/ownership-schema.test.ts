@@ -61,24 +61,31 @@ function inspectFixture(): {
 }
 
 const BPR6_SHA = '4179d3f6eec6f27f40becfee7fdb7c48d0e43c59'
+const frozenFiles = new Map<string, string>()
 
 function frozenFile(path: string): string {
-  return execFileSync('git', ['show', `${BPR6_SHA}:${path}`], {
+  const cached = frozenFiles.get(path)
+  if (cached !== undefined) return cached
+  const content = execFileSync('git', ['show', `${BPR6_SHA}:${path}`], {
     cwd: join(import.meta.dirname, '../../..'),
     encoding: 'utf8',
   })
+  frozenFiles.set(path, content)
+  return content
 }
 
 function applyFrozenBpr6Migrations(sqlite: Database): void {
   const journal = JSON.parse(frozenFile('daemon/drizzle/meta/_journal.json')) as {
     entries: Array<{ tag: string }>
   }
-  for (const entry of journal.entries) {
-    const sql = frozenFile(`daemon/drizzle/${entry.tag}.sql`)
-    for (const statement of sql.split('--> statement-breakpoint')) {
-      if (statement.trim()) sqlite.exec(statement)
+  sqlite.transaction(() => {
+    for (const entry of journal.entries) {
+      const sql = frozenFile(`daemon/drizzle/${entry.tag}.sql`)
+      for (const statement of sql.split('--> statement-breakpoint')) {
+        if (statement.trim()) sqlite.exec(statement)
+      }
     }
-  }
+  })()
 }
 
 describe('daemon ownership database allowlist', () => {
