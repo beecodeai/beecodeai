@@ -13,7 +13,7 @@
 
 import { execSync } from 'node:child_process'
 import { cpus } from 'node:os'
-import { isAbsolute, join } from 'node:path'
+import { isAbsolute } from 'node:path'
 import type { Command } from 'commander'
 import {
   DEPLOY_ENV,
@@ -47,16 +47,13 @@ export function computeDaemonCpuQuotaPercent(cpuQuotaPercent: number, cpuCores: 
 /**
  * 生成 systemd service 文件内容
  *
- * ExecStart 统一走编译后的 CLI 入口（dist/cli/index.js daemon run），让前台/后台运行用同一份生产代码路径。
- * 端口通过 --port 命令行参数下传，不再用 Environment=PORT（冗余，且会让人误以为 systemd 控制端口）。
- *
- * daemon 自举只依赖绝对宿主 Node 与编译后的绝对 CLI 入口。unit 不保存安装调用者的
- * PATH；Agent 命令环境由每个 Worker 的 login shell 独立建立。
+ * ExecStart 直接执行正式单文件。unit 不保存安装调用者的 PATH；Agent 命令环境由
+ * 每个 Worker 的 login shell 独立建立。
  */
 export interface ServiceFileRuntime {
   cwd: string
   home: string
-  nodeExecPath: string
+  executablePath: string
   user: string
   group: string
 }
@@ -82,13 +79,13 @@ function escapeSystemdPath(value: string): string {
 export function generateServiceFile(runtime?: Partial<ServiceFileRuntime>): string {
   const cwd = runtime?.cwd ?? process.cwd()
   const home = runtime?.home ?? process.env.HOME ?? '/root'
-  const nodeExecPath = runtime?.nodeExecPath ?? process.execPath
+  const executablePath = runtime?.executablePath ?? process.execPath
   const user = runtime?.user ?? process.env.USER ?? 'root'
   const group = runtime?.group ?? user
-  if (!isAbsolute(cwd) || !isAbsolute(nodeExecPath)) {
-    throw new Error('daemon service bootstrap requires absolute cwd and Node executable paths')
+  if (!isAbsolute(cwd) || !isAbsolute(executablePath)) {
+    throw new Error('daemon service bootstrap requires absolute cwd and executable paths')
   }
-  const execArgs = [nodeExecPath, join(cwd, 'dist', 'index.js')]
+  const execArgs = [executablePath]
 
   // 服务级资源限额（百分比配置化，运行时自动适配机器）
   // CPU：配置值是「占全系统总核数的百分比」，但 systemd CPUQuota 相对单核，
@@ -154,9 +151,9 @@ export function registerDaemonCommands(program: Command): void {
     .command('run')
     .description('前台运行 daemon（开发用）')
     .option('-p, --port <port>', '监听端口', String(DEV_PORT))
-    .action((opts: { port: string }) => {
+    .action(async (opts: { port: string }) => {
       process.env.PORT = opts.port
-      import('../../index')
+      await import('../../index')
     })
 
   daemon
@@ -164,20 +161,22 @@ export function registerDaemonCommands(program: Command): void {
     .description('生成 clone 安装脚本使用的 production systemd unit')
     .requiredOption('--cwd <path>')
     .requiredOption('--home <path>')
-    .requiredOption('--node <path>')
+    .requiredOption('--executable <path>')
     .requiredOption('--user <name>')
     .requiredOption('--group <name>')
-    .action((opts: { cwd: string; home: string; node: string; user: string; group: string }) => {
-      process.stdout.write(
-        generateServiceFile({
-          cwd: opts.cwd,
-          home: opts.home,
-          nodeExecPath: opts.node,
-          user: opts.user,
-          group: opts.group,
-        }),
-      )
-    })
+    .action(
+      (opts: { cwd: string; home: string; executable: string; user: string; group: string }) => {
+        process.stdout.write(
+          generateServiceFile({
+            cwd: opts.cwd,
+            home: opts.home,
+            executablePath: opts.executable,
+            user: opts.user,
+            group: opts.group,
+          }),
+        )
+      },
+    )
 
   // daemon uninstall
   daemon

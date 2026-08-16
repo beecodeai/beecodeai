@@ -64,8 +64,8 @@ registerUsageCommand(program)
 registerInternalCommands(program)
 
 // 默认行为：无参数时启动 daemon
-program.action(() => {
-  import('../index.js')
+program.action(async () => {
+  await import('../index.js')
 })
 
 // 解析前设置全局选项
@@ -75,4 +75,7 @@ program.hook('preAction', (thisCommand) => {
   setGlobalOpts(opts)
 })
 
-program.parse()
+program.parseAsync().catch((error: unknown) => {
+  console.error(error)
+  process.exitCode = 1
+})

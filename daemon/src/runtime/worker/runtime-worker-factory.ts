@@ -1,12 +1,11 @@
 import { spawn } from 'node:child_process'
 import { rmSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { getBeecodeaiDir } from '../../env-config'
 import type { RuntimeResourceScope } from '../../resources/interface'
-import { BIN_DIR } from '../../services/exec-utils'
 import { buildLoginSeed, buildLoginShellInvocation } from '../../services/login-shell'
 import { renderGuardWrappers } from '../../services/real-bin'
+import { resolveSelfInvocation } from '../../services/self-invocation'
 import { type AgentContext, buildSystemPrompt } from '../../services/system-prompt'
 import { taskSessionsDir, taskSessionWrappersDir } from '../../services/task-paths'
 import { WORKER_INITIALIZATION_TIMEOUT_MS } from '../../services/worker-initialization'
@@ -127,7 +126,6 @@ export async function createRuntimeWorkerSession(
   const daemonDataDir = getBeecodeaiDir()
   const controlContext = {
     wrappersDir: taskSessionWrappersDir(options.taskId, options.sessionId),
-    ...(process.env.PATH ? { runtimePath: process.env.PATH } : {}),
     ...(runtimeType === 'opencode'
       ? { opencodeConfigDir: join(daemonDataDir, 'opencode-v2-configs', String(options.sessionId)) }
       : {}),
@@ -136,10 +134,12 @@ export async function createRuntimeWorkerSession(
   const startConfig: WorkerStartConfig = options.initialization
     ? { ...baseStartConfig, ...controlContext, initialization: options.initialization }
     : { ...baseStartConfig, ...controlContext }
+  const self = resolveSelfInvocation()
   renderGuardWrappers({
     wrappersDir: startConfig.wrappersDir,
     cliContext: {
-      executable: `${BIN_DIR}/beecodeai`,
+      executable: self.executable,
+      argsPrefix: self.argsPrefix,
       serverUrl: options.serverUrl,
       daemonUrl: daemonCallbackBaseUrl,
       sessionId: options.sessionId,
@@ -168,14 +168,13 @@ export async function createRuntimeWorkerSession(
     onMessageCommitted: (committedThrough) =>
       options.registry.projectWorkerMessages(options.sessionId, committedThrough),
     spawn: () => {
-      const gateEntry = workerGateEntryPath()
-      const entry = workerEntryPath()
       const login = buildLoginShellInvocation({
         cwd: options.workdir,
-        executable: process.execPath,
+        executable: self.executable,
         args: [
-          ...process.execArgv,
-          entry,
+          ...self.argsPrefix,
+          '__internal',
+          'worker',
           '--session-id',
           String(options.sessionId),
           '--daemon-url',
@@ -184,10 +183,11 @@ export async function createRuntimeWorkerSession(
         env: buildLoginSeed(),
       })
       return spawn(
-        process.execPath,
+        self.executable,
         [
-          ...process.execArgv,
-          gateEntry,
+          ...self.argsPrefix,
+          '__internal',
+          'worker-gate',
           '--session-id',
           String(options.sessionId),
           '--daemon-url',
@@ -435,21 +435,4 @@ function cleanOpenCodeArtifacts(config: WorkerStartConfig): void {
     recursive: true,
     force: true,
   })
-}
-
-function workerEntryPath(): string {
-  const current = fileURLToPath(import.meta.url)
-  return fileURLToPath(
-    new URL(current.endsWith('.ts') ? './worker-entry.ts' : './worker-entry.js', import.meta.url),
-  )
-}
-
-function workerGateEntryPath(): string {
-  const current = fileURLToPath(import.meta.url)
-  return fileURLToPath(
-    new URL(
-      current.endsWith('.ts') ? './worker-gate-entry.ts' : './worker-gate-entry.js',
-      import.meta.url,
-    ),
-  )
 }

@@ -1,7 +1,7 @@
 /**
- * internal 子命令组 — 内部命令，供 daemon/bin wrapper 调用，不对外暴露
+ * __internal 子命令组 — 内部命令，供 daemon/bin wrapper 调用，不对外暴露
  *
- * beecodeai internal guard <git|gh|glab|mcporter> -- <argv...>
+ * beecodeai __internal guard <git|gh|glab|mcporter> -- <argv...>
  *
  * 约定：
  * - allow → stdout 输出真实二进制路径，exit 0
@@ -117,7 +117,34 @@ async function fetchPrivilegeAuthorization() {
 }
 
 export function registerInternalCommands(program: Command): void {
-  const internal = new Command('internal').description('内部命令（供 wrapper 调用，不对外）')
+  const internal = new Command('__internal').description('内部命令（供 wrapper 调用，不对外）')
+
+  internal
+    .command('worker')
+    .requiredOption('--session-id <id>')
+    .requiredOption('--daemon-url <url>')
+    .action(async (options: { sessionId: string; daemonUrl: string }) => {
+      const { runWorkerEntry } = await import('../../runtime/worker/worker-entry')
+      await runWorkerEntry(['--session-id', options.sessionId, '--daemon-url', options.daemonUrl])
+    })
+
+  internal
+    .command('worker-gate')
+    .requiredOption('--session-id <id>')
+    .requiredOption('--daemon-url <url>')
+    .argument('<command...>')
+    .allowUnknownOption(true)
+    .action(async (command: string[], options: { sessionId: string; daemonUrl: string }) => {
+      const { runWorkerGateEntry } = await import('../../runtime/worker/worker-gate-entry')
+      await runWorkerGateEntry([
+        '--session-id',
+        options.sessionId,
+        '--daemon-url',
+        options.daemonUrl,
+        '--',
+        ...command,
+      ])
+    })
 
   internal
     .command('guard <tool> [argv...]')

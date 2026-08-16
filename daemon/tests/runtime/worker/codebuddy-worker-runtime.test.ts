@@ -75,6 +75,7 @@ const toolEnv = {
 describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    process.env.BEECODEAI_SELF_EXECUTABLE = process.execPath
     setRuntimeWorkerDaemonBaseUrl('http://127.0.0.1:3000')
     mocks.request.mockResolvedValue(null)
   })
@@ -140,7 +141,7 @@ describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
       ]
       const separator = argv.indexOf('--')
       expect(executable).toBe(process.execPath)
-      expect(argv[process.execArgv.length]).toMatch(/worker-gate-entry\.ts$/)
+      expect(argv.slice(0, 2)).toEqual(['__internal', 'worker-gate'])
       expect(argv.slice(separator + 1)).toEqual([
         '/bin/bash',
         '-lic',
@@ -148,8 +149,8 @@ describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
         'beecodeai-login',
         '--',
         process.execPath,
-        ...process.execArgv,
-        expect.stringMatching(/worker-entry\.ts$/),
+        '__internal',
+        'worker',
         '--session-id',
         '585616',
         '--daemon-url',
@@ -170,6 +171,7 @@ describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
       expect(spawnOptions.env).not.toHaveProperty('CODEBUDDY_API_KEY')
       expect(spawnOptions.env).not.toHaveProperty('MCP_SERVER_API_KEY')
     } finally {
+      delete process.env.BEECODEAI_SELF_EXECUTABLE
       for (const [key, value] of original) {
         if (value === undefined) delete process.env[key]
         else process.env[key] = value

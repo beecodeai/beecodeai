@@ -2,8 +2,7 @@
  * generateServiceFile 单元测试
  *
  * 验证 daemon install 生成的 systemd unit 文件满足统一部署约定：
- * - ExecStart 必须走编译后的 CLI 入口（dist/cli/index.js daemon run）
- * - 必须用绝对宿主 Node + 项目内 tsx CLI 加载 TypeScript
+ * - ExecStart 只执行正式单文件，不依赖 Node、源码或 dist JS
  * - 禁止把安装命令调用者的 PATH 快照写进 unit
  * - 端口通过 --port 命令行参数传递，不再用 Environment=PORT（冗余且易误解）
  */
@@ -31,26 +30,13 @@ describe('generateServiceFile', () => {
     const content = generateServiceFile()
 
     expect(content).toMatch(/^Environment=BEECODEAI_ENV=v6$/m)
-    expect(content).toContain('dist/index.js')
+    expect(content).not.toContain('dist/index.js')
   })
 
-  it('ExecStart 通过 cli daemon run 入口启动', () => {
-    const content = generateServiceFile()
-    expect(content).toMatch(/ExecStart=.*dist\/index\.js/)
-  })
-
-  it('使用绝对宿主 Node 和项目内 tsx CLI 启动（不依赖 service PATH）', () => {
-    const content = generateServiceFile()
-    expect(content).toContain(`ExecStart="${process.execPath}"`)
-    expect(content).toContain('dist/index.js')
-    expect(content).not.toContain('tsx')
-    expect(content).not.toMatch(/\bnpx\b/)
-  })
-
-  it('ExecStart 指向编译后的生产 CLI，不读取 TypeScript 源码', () => {
-    const content = generateServiceFile()
-    expect(content).toContain('dist/index.js')
-    expect(content).not.toContain('/src/')
+  it('ExecStart 只执行正式单文件', () => {
+    const content = generateServiceFile({ executablePath: '/opt/beecodeai/beecodeai' })
+    expect(content).toContain('ExecStart="/opt/beecodeai/beecodeai"')
+    expect(content).not.toMatch(/(?:node|tsx|npx|dist\/|\.m?[jt]s(?:"|\s|$))/)
   })
 
   it('不设置 Environment=PORT（端口由 --port 参数控制）', () => {
@@ -68,15 +54,13 @@ describe('generateServiceFile', () => {
     const content = generateServiceFile({
       cwd: '/opt/Bee Code%/daemon',
       home: '/home/test user%/with"quote\\tail',
-      nodeExecPath: '/opt/Node 24%/bin/node',
+      executablePath: '/opt/Bee Code%/beecodeai',
       user: 'test-user',
     })
 
     expect(content).toContain('WorkingDirectory=/opt/Bee Code%%/daemon')
     expect(content).toContain('Environment="HOME=/home/test user%%/with\\"quote\\\\tail"')
-    expect(content).toContain(
-      'ExecStart="/opt/Node 24%%/bin/node" "/opt/Bee Code%%/daemon/dist/index.js"',
-    )
+    expect(content).toContain('ExecStart="/opt/Bee Code%%/beecodeai"')
   })
 
   it('does not encode a configurable listener port in the production unit', () => {

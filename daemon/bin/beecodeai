@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# BeeCodeAI production CLI/Daemon launcher. The build emits Node-loadable ESM;
-# no TypeScript runtime loader or source-tree fallback is permitted.
+# Development launcher. Formal production runs the compiled single executable directly.
 set -euo pipefail
 _SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
 PROJECT_DIR="$(dirname "$(dirname "$_SCRIPT_PATH")")"
-exec "${NODE:-$(command -v node)}" "$PROJECT_DIR/dist/cli/index.js" "$@"
+exec "${BUN:-$(command -v bun)}" "$PROJECT_DIR/dist/cli/index.js" "$@"

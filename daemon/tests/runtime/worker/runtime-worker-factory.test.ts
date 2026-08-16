@@ -158,7 +158,8 @@ describe('OpenCode daemon-owned artifact path', () => {
       expect(workerMocks.renderGuardWrappers).toHaveBeenCalledWith({
         wrappersDir: expect.any(String),
         cliContext: {
-          executable: expect.stringMatching(/beecodeai$/),
+          executable: process.execPath,
+          argsPrefix: expect.arrayContaining([expect.stringMatching(/cli\/index\.ts$/)]),
           serverUrl: 'https://server.example.test',
           daemonUrl: 'http://127.0.0.1:3000',
           sessionId: 586789,
