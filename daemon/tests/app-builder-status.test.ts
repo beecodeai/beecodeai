@@ -17,7 +17,8 @@ describe('GET /api/daemon/status', () => {
     const app = buildApp({
       registry: { activeCount: 0 },
       router: { dispatch: async () => null },
-      pkg: { version: '0.1.0', dependencies: {} },
+      pkg: { dependencies: {} },
+      buildId: '20260816051456-6a335a4155d9',
     } as never)
 
     const res = await app.request('/api/daemon/status')
@@ -28,6 +29,8 @@ describe('GET /api/daemon/status', () => {
     expect(body).toMatchObject({
       status: 'ok',
       env: 'dev',
+      buildId: '20260816051456-6a335a4155d9',
     })
+    expect(body).not.toHaveProperty('version')
   })
 })

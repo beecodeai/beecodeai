@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const computer = {
@@ -92,6 +92,15 @@ import { ComputersList } from '@/pages/computers/list'
 import { useComputerStore } from '@/services/computer-store'
 import { useRuntimeInfoStore } from '@/services/runtime-info-store'
 
+function NavigateToSecondComputer() {
+  const navigate = useNavigate()
+  return (
+    <button type="button" onClick={() => navigate('/computers/computer-2')}>
+      Second computer
+    </button>
+  )
+}
+
 describe('Computer health pages', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -101,7 +110,11 @@ describe('Computer health pages', () => {
     useComputerStore.setState({ computers: [computer] })
     api.get.mockResolvedValue(computer)
     api.resource.mockResolvedValue(resource)
-    api.status.mockResolvedValue({ ok: true, computerId: 'computer-1' })
+    api.status.mockResolvedValue({
+      ok: true,
+      computerId: 'computer-1',
+      buildId: '20260816051456-6a335a4155d9',
+    })
     api.runtimeInfo.mockResolvedValue({
       items: [
         {
@@ -161,6 +174,99 @@ describe('Computer health pages', () => {
     expect(screen.getByText(/IO 读 100 B\/s/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '打开会话 Resource task' }))
     expect(await screen.findByText('Session destination')).toBeInTheDocument()
+  })
+
+  it('shows the target Daemon buildId from computer/status', async () => {
+    render(
+      <MemoryRouter initialEntries={['/computers/computer-1']}>
+        <Routes>
+          <Route path="/computers/:computerId" element={<ComputerDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('Daemon 构建')).toBeInTheDocument()
+    expect(screen.getByText('20260816051456-6a335a4155d9')).toBeInTheDocument()
+    expect(api.status).toHaveBeenCalledWith({ computerId: 'computer-1' })
+  })
+
+  it('does not keep showing a stale Daemon build after the Server disconnects', async () => {
+    render(
+      <MemoryRouter initialEntries={['/computers/computer-1']}>
+        <Routes>
+          <Route path="/computers/:computerId" element={<ComputerDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('20260816051456-6a335a4155d9')).toBeInTheDocument()
+    act(() => statusCallback?.('disconnected'))
+    expect(screen.getByText('不可获取')).toBeInTheDocument()
+    expect(screen.queryByText('20260816051456-6a335a4155d9')).not.toBeInTheDocument()
+  })
+
+  it('ignores a stale Daemon build response after navigating to another Computer', async () => {
+    const resolvers = new Map<
+      string,
+      (value: { ok: true; computerId: string; buildId: string }) => void
+    >()
+    api.get.mockImplementation(async ({ id }: { id: string }) => ({
+      ...computer,
+      id,
+      displayName: id === 'computer-1' ? 'Workstation' : 'Second workstation',
+    }))
+    api.status.mockImplementation(
+      ({ computerId }: { computerId: string }) =>
+        new Promise((resolve) => {
+          resolvers.set(computerId, resolve)
+        }),
+    )
+
+    render(
+      <MemoryRouter initialEntries={['/computers/computer-1']}>
+        <NavigateToSecondComputer />
+        <Routes>
+          <Route path="/computers/:computerId" element={<ComputerDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    await waitFor(() => expect(resolvers.has('computer-1')).toBe(true))
+    fireEvent.click(screen.getByText('Second computer'))
+    await waitFor(() => expect(resolvers.has('computer-2')).toBe(true))
+
+    await act(async () => {
+      resolvers.get('computer-2')?.({
+        ok: true,
+        computerId: 'computer-2',
+        buildId: '20260816051457-bbbbbbbbbbbb',
+      })
+    })
+    expect(await screen.findByText('20260816051457-bbbbbbbbbbbb')).toBeInTheDocument()
+
+    await act(async () => {
+      resolvers.get('computer-1')?.({
+        ok: true,
+        computerId: 'computer-1',
+        buildId: '20260816051456-aaaaaaaaaaaa',
+      })
+    })
+    expect(screen.getByText('20260816051457-bbbbbbbbbbbb')).toBeInTheDocument()
+    expect(screen.queryByText('20260816051456-aaaaaaaaaaaa')).not.toBeInTheDocument()
+  })
+
+  it('marks the Daemon build unavailable instead of borrowing another module identity', async () => {
+    api.status.mockRejectedValueOnce(new Error('offline'))
+    render(
+      <MemoryRouter initialEntries={['/computers/computer-1']}>
+        <Routes>
+          <Route path="/computers/:computerId" element={<ComputerDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('Daemon 构建')).toBeInTheDocument()
+    expect(await screen.findByText('不可获取')).toBeInTheDocument()
   })
 
   it('closes a Session by sessionId and refreshes the current Computer', async () => {

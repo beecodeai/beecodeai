@@ -15,10 +15,12 @@ afterEach(() => {
   for (const fn of cleanup.splice(0).reverse()) fn()
 })
 const dbPath = () => join(mkdtempSync(join(tmpdir(), 'server-kernel-')), 'server.db')
-async function startHttp(): Promise<string> {
+async function startHttp(
+  buildId: string | undefined = '20260816051456-6a335a4155d9',
+): Promise<string> {
   const db = openDatabase(dbPath())
   const deps = createServerDependencies(db, { publicUrl: 'http://127.0.0.1' })
-  const app = buildApp({ deps, router: createRouter(), version: 'test' })
+  const app = buildApp({ deps, router: createRouter(), buildId })
   const server = createServer(toNodeHandler(app, deps))
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   cleanup.push(() => {
@@ -42,8 +44,8 @@ describe('minimal HTTP kernel', () => {
     expect(health.headers.get('x-request-id')).toBe('rid')
     expect(await health.json()).toEqual({
       service: 'beecodeai-server',
-      version: 'test',
       ready: true,
+      buildId: '20260816051456-6a335a4155d9',
     })
     for (const method of ['daemon/ping', 'daemon/info', 'runtimeWorker/attach']) {
       const response = await fetch(`${base}/api/${method}`, { method: 'POST', body: '{}' })
@@ -60,6 +62,14 @@ describe('minimal HTTP kernel', () => {
       code: 'MethodNotAllowed',
       message: 'Method not allowed',
     })
+  })
+
+  it('omits buildId for a development build', async () => {
+    const response = await fetch(`${await startHttp('')}/api/server/health`, {
+      method: 'POST',
+      body: '{}',
+    })
+    expect(await response.json()).toEqual({ service: 'beecodeai-server', ready: true })
   })
 
   it('allows Webapp cross-origin POST requests and their preflight', async () => {

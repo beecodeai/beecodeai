@@ -1,14 +1,12 @@
 import { createServer, type Server } from 'node:http'
-import { createRequire } from 'node:module'
 import { buildApp } from './app-builder.js'
+import { buildId } from './build-id.js'
 import { openDatabase, type ServerDatabase } from './db/database.js'
 import { createServerDependencies, type ServerDependencies } from './dependencies.js'
 import { toNodeHandler } from './http-bridge.js'
 import { createRouter } from './router-setup.js'
 import { attachStreamWebSocket } from './ws-stream.js'
 
-const require = createRequire(import.meta.url)
-const pkg = require('../package.json') as { version: string }
 export interface ServerConfig {
   host?: string
   port?: number
@@ -54,7 +52,7 @@ export class BeeCodeAIServer {
     const app = buildApp({
       deps: dependencies,
       router: createRouter(dependencies.committedChanges),
-      version: pkg.version,
+      ...(buildId ? { buildId } : {}),
     })
     const httpServer = createServer(toNodeHandler(app, dependencies))
     this.httpServer = httpServer

@@ -34,6 +34,7 @@ import { TaskDetail } from './pages/tasks/detail'
 import { TaskEdit } from './pages/tasks/edit'
 import { SessionDetail } from './pages/tasks/session-detail'
 import { UsagePage } from './pages/usage'
+import { VersionPage } from './pages/version'
 import { clearServerUrl } from './services/server-url'
 
 export function ProductRoutes() {
@@ -78,6 +79,17 @@ export function ProductRoutes() {
 }
 
 export default function App() {
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/version" element={<VersionPage />} />
+        <Route path="*" element={<InitializedProduct />} />
+      </Routes>
+    </BrowserRouter>
+  )
+}
+
+function InitializedProduct() {
   const { status, error, retry, handleSetupComplete } = useAppState()
   useProvisioningLifecycle()
   if (status === 'setup') return <SetupScreen onComplete={handleSetupComplete} />
@@ -93,11 +105,7 @@ export default function App() {
         }}
       />
     )
-  return (
-    <BrowserRouter>
-      <ProductRoutes />
-    </BrowserRouter>
-  )
+  return <ProductRoutes />
 }
 function DeviceDiscoverRoute() {
   const transport = useMemo(() => new CapacitorBleTransport(), [])

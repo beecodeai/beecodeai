@@ -1,11 +1,14 @@
 import { z } from 'zod'
+import { BuildIdSchema } from '../../schemas/build-id'
 import type { HttpClient } from '../http-transport'
 
-const ServerHealthSchema = z.object({
-  service: z.literal('beecodeai-server'),
-  version: z.string(),
-  ready: z.literal(true),
-})
+const ServerHealthSchema = z
+  .object({
+    service: z.literal('beecodeai-server'),
+    ready: z.literal(true),
+    buildId: BuildIdSchema.optional(),
+  })
+  .strict()
 export type ServerHealth = z.infer<typeof ServerHealthSchema>
 
 export class ServerModule {

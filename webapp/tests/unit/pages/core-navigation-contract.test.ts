@@ -23,6 +23,15 @@ describe('APK core route parent contracts', () => {
     for (const [path, contract] of contracts) expect(source(path), path).toContain(contract)
   })
 
+  it('exposes the version page from My and outside the Server initialization gate', () => {
+    expect(source('src/pages/profile.tsx')).toContain('label="版本信息"')
+    expect(source('src/pages/profile.tsx')).toContain("navigate('/version')")
+    expect(source('src/App.tsx')).toContain('path="/version"')
+    expect(source('src/App.tsx').indexOf('<BrowserRouter>')).toBeLessThan(
+      source('src/App.tsx').indexOf("status === 'setup'"),
+    )
+  })
+
   it('Collection mutations return to the Collection list without history back', () => {
     expect(source('src/pages/collections/create.tsx')).not.toContain('navigate(-1)')
     expect(source('src/pages/collections/detail.tsx')).not.toContain('navigate(-1)')

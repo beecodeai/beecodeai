@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { STORAGE_KEYS } from '@/constants/config'
 
 test('connects to the configured Server health endpoint', async ({ page }) => {
   const serverUrl = process.env.PLAYWRIGHT_SERVER_URL!
@@ -30,4 +31,18 @@ test('connects to the configured Server health endpoint', async ({ page }) => {
       (await page.request.get(`${serverUrl}/__test/ws`)).json().then((body) => body.connections),
     )
     .toBeGreaterThan(0)
+})
+
+test('shows local and connected Server build information on a direct visit', async ({ page }) => {
+  const serverUrl = process.env.PLAYWRIGHT_SERVER_URL!
+  await page.addInitScript(({ key, url }) => localStorage.setItem(key, url), {
+    key: STORAGE_KEYS.SERVER_URL,
+    url: serverUrl,
+  })
+  await page.goto('/version')
+
+  await expect(page.getByRole('heading', { name: '版本信息' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Web/APP' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Server' })).toBeVisible()
+  await expect(page.getByText('开发构建')).toHaveCount(2)
 })

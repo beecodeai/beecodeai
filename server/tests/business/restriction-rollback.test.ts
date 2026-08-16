@@ -24,7 +24,7 @@ beforeEach(async () => {
     publicUrl: 'https://center.example.test',
     attachmentDir: join(root, 'attachments'),
   })
-  const app = buildApp({ deps, router: createRouter(), version: 'test' })
+  const app = buildApp({ deps, router: createRouter() })
   server = createServer(toNodeHandler(app, deps))
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const address = server.address()

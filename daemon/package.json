@@ -9,6 +9,7 @@
   "main": "dist/index.js",
   "scripts": {
     "build": "tsc && tsc-alias -f -fe .js",
+    "build:production": "node scripts/build-production.mjs",
     "start": "tsx src/index.ts",
     "dev": "tsx watch src/index.ts",
     "test": "BEECODEAI_ENV=dev vitest run",

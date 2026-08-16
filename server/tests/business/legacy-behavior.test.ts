@@ -23,7 +23,6 @@ beforeEach(async () => {
       attachmentDir: join(root, 'attachments'),
     }),
     router: createRouter(),
-    version: 'test',
   })
   server = createServer(toNodeHandler(app))
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))

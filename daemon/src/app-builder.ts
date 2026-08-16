@@ -76,7 +76,8 @@ export function rfc5987Encode(name: string): string {
 export interface AppDeps {
   registry: SessionRegistry
   router: Router
-  pkg: { version: string; dependencies: Record<string, string> }
+  pkg: { dependencies: Record<string, string> }
+  buildId?: string
   sessionManager?: SessionManager
   /** 可选：获取 ResourceMonitor PSI 健康状态（monitor 未启动时不传） */
   getResourceMonitorHealth?: () => PsiHealth | null
@@ -117,7 +118,7 @@ export function buildApp(deps: AppDeps): Hono {
     const requestId = c.req.raw.headers.get('X-Request-Id') ?? randomUUID()
     const body: Record<string, unknown> = {
       status: 'ok',
-      version: pkg.version,
+      ...(deps.buildId ? { buildId: deps.buildId } : {}),
       sdkVersion: sdkVersion,
       activeQueries: registry.activeCount,
       env: getEnv(),

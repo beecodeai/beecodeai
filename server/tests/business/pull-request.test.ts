@@ -74,7 +74,6 @@ beforeEach(async () => {
   const app = buildApp({
     deps,
     router: createRouter(),
-    version: 'test',
   })
   api = createServer(toNodeHandler(app, deps))
   await new Promise<void>((r) => api.listen(0, '127.0.0.1', r))

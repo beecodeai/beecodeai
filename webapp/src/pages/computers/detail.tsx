@@ -1,5 +1,5 @@
 import { Cpu, Gauge, Layers, RefreshCw, Server } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/page-header'
@@ -65,18 +65,28 @@ export function ComputerDetail() {
   const [closingSessionId, setClosingSessionId] = useState<string | null>(null)
   const [, setClock] = useState(0)
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
+  const currentComputerId = useRef(computerId)
+  currentComputerId.current = computerId
+  const realtimeGeneration = useRef(0)
+  const [daemonBuild, setDaemonBuild] = useState<{
+    state: 'loading' | 'ready' | 'unavailable'
+    buildId?: string
+  }>({ state: 'loading' })
 
   const loadCentral = useCallback(async (): Promise<Computer | null> => {
+    const requestedComputerId = computerId
     const client = getClient()
     if (!client) return null
     setCentralLoading(true)
     setCentralError(null)
     try {
-      const value = await client.computer.get({ id: computerId })
+      const value = await client.computer.get({ id: requestedComputerId })
+      if (currentComputerId.current !== requestedComputerId) return null
       setComputer(value)
       setName(value.displayName)
       return value
     } catch (error) {
+      if (currentComputerId.current !== requestedComputerId) return null
       if (isSdkError(error) && error.code === 'ComputerNotFound') {
         setComputer(null)
         setCentralError('Computer 不存在')
@@ -85,21 +95,53 @@ export function ComputerDetail() {
       }
       return null
     } finally {
-      setCentralLoading(false)
+      if (currentComputerId.current === requestedComputerId) setCentralLoading(false)
     }
   }, [computerId])
 
   const loadRealtime = useCallback(
     async (forceRuntime = false) => {
+      const requestedComputerId = computerId
+      const generation = ++realtimeGeneration.current
+      const isCurrent = () =>
+        currentComputerId.current === requestedComputerId &&
+        realtimeGeneration.current === generation
+      const client = getClient()
+      setDaemonBuild({ state: 'loading' })
       await Promise.all([
-        refreshComputerHealth(computerId),
-        fetchRuntimeInfos(computerId, { force: forceRuntime }),
+        refreshComputerHealth(requestedComputerId),
+        fetchRuntimeInfos(requestedComputerId, { force: forceRuntime }),
+        client
+          ? client.computer
+              .status({ computerId: requestedComputerId })
+              .then((status) => {
+                if (!isCurrent()) return
+                setDaemonBuild(
+                  status.buildId ? { state: 'ready', buildId: status.buildId } : { state: 'ready' },
+                )
+              })
+              .catch(() => {
+                if (isCurrent()) setDaemonBuild({ state: 'unavailable' })
+              })
+          : Promise.resolve().then(() => {
+              if (isCurrent()) setDaemonBuild({ state: 'unavailable' })
+            }),
       ])
     },
     [computerId, fetchRuntimeInfos, refreshComputerHealth],
   )
 
-  useEffect(() => onStatus(setConnectionStatus), [])
+  useEffect(
+    () =>
+      onStatus((status) => {
+        setConnectionStatus(status)
+        if (status === 'disconnected') {
+          realtimeGeneration.current++
+          setDaemonBuild({ state: 'unavailable' })
+        }
+      }),
+    [],
+  )
 
   useEffect(() => {
     let active = true
@@ -244,6 +286,17 @@ export function ComputerDetail() {
 
         {!deleted && (
           <>
+            <section className="rounded-xl border p-4">
+              <h2 className="font-medium">Daemon 构建</h2>
+              <p className="mt-2 break-all font-mono text-sm text-muted-foreground">
+                {daemonBuild.state === 'loading'
+                  ? '正在读取…'
+                  : daemonBuild.state === 'unavailable'
+                    ? '不可获取'
+                    : (daemonBuild.buildId ?? '开发构建')}
+              </p>
+            </section>
+
             <section className="overflow-hidden rounded-xl border">
               <div className="flex items-center justify-between border-b px-4 py-3">
                 <div>

@@ -4,7 +4,7 @@
 
 export interface StatusResponse {
   status: string
-  version: string
+  buildId?: string
   sdkVersion: string
   activeQueries: number
   env: string

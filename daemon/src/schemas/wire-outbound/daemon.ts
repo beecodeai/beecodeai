@@ -1,7 +1,7 @@
 /**
  * Wire outbound — daemon 管理返回值 schema
  *
- * POST /api/daemon/info → DaemonInfoSchema
+ * Runtime capability information
  */
 
 import { z } from 'zod'
@@ -14,19 +14,3 @@ export const RuntimeInfoSchema = z.object({
   version: z.string().optional(),
 })
 export type RuntimeInfoOut = z.infer<typeof RuntimeInfoSchema>
-
-export const DaemonInfoSchema = z.object({
-  version: z.string(),
-  uptime: z.number().int().nonnegative(),
-  pid: z.number().int().positive(),
-  nodeVersion: z.string(),
-  system: z.object({
-    cpuCores: z.number().int().positive(),
-    memoryTotalBytes: z.number().positive(),
-    diskTotalBytes: z.number().positive().nullable(),
-  }),
-  runtimeInfos: z.array(RuntimeInfoSchema),
-  totalAgents: z.number().int().nonnegative(),
-  totalProviders: z.number().int().nonnegative(),
-})
-export type DaemonInfoOut = z.infer<typeof DaemonInfoSchema>

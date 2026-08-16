@@ -11,9 +11,9 @@ import { mapSqliteError } from './sqlite-errors.js'
 export interface AppDeps {
   deps: ServerDependencies
   router: Router
-  version: string
+  buildId?: string
 }
-export function buildApp({ deps, router, version }: AppDeps): Hono {
+export function buildApp({ deps, router, buildId }: AppDeps): Hono {
   const app = new Hono()
   app.use(
     '/api/*',
@@ -110,7 +110,8 @@ export function buildApp({ deps, router, version }: AppDeps): Hono {
         method,
         params,
       )
-      if (method === 'server/health') result = { service: 'beecodeai-server', version, ready: true }
+      if (method === 'server/health')
+        result = { service: 'beecodeai-server', ready: true, ...(buildId ? { buildId } : {}) }
       if (isBinaryResult(result)) {
         logHttp(
           requestId,

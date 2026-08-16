@@ -118,6 +118,7 @@ export class DaemonLifecycle {
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { buildApp } from './app-builder'
+import { buildId } from './build-id'
 import { ComputerControlPlane as ComputerControl } from './computer/control-plane'
 import { RuntimeStopCoordinator } from './computer/runtime-stop-coordinator'
 import { closeDatabase, getDatabase } from './db/database'
@@ -131,7 +132,7 @@ import type { SessionManager } from './session-manager/session-manager'
 import { DaemonTransport as Transport } from './transport/daemon-transport'
 
 const require = createRequire(import.meta.url)
-const pkg = require('../package.json') as { version: string; dependencies: Record<string, string> }
+const pkg = require('../package.json') as { dependencies: Record<string, string> }
 
 export interface DaemonConfig {
   port: number
@@ -209,6 +210,7 @@ export class Daemon {
       registry: runtimeHost.registry,
       sessionManager,
       router: createRouter({
+        buildId,
         getComputerConfig: () => computerControl.store.snapshot(),
         sessionManager,
         pullRequestOperations: createPullRequestExecutionOperations({
@@ -216,6 +218,7 @@ export class Daemon {
         }),
       }),
       pkg,
+      buildId,
       getResourceMonitorHealth: () => runtimeHost.getResourceMonitorHealth(),
       getComputerControlStatus: () => computerControl.snapshot(),
     })

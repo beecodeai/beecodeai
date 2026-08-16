@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { BuildIdSchema } from './build-id-format.js'
 import { sessionStatusResponse } from './transient-schemas.js'
 export type DaemonClientErrorCode =
   | 'DaemonTimeout'
@@ -14,7 +15,9 @@ export class DaemonClientError extends Error {
     super(message)
   }
 }
-const healthResponse = z.object({ ok: z.literal(true), computerId: z.string() }).strict()
+const healthResponse = z
+  .object({ ok: z.literal(true), computerId: z.string(), buildId: BuildIdSchema.optional() })
+  .strict()
 const ensureResponse = z.discriminatedUnion('status', [
   z.object({ status: z.literal('accepted'), lastStatus: z.literal('preparing') }).strict(),
   z

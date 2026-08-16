@@ -17,7 +17,7 @@ describe('computer HTTP surface', () => {
     const app = buildApp({
       registry,
       router: createRouter({ getComputerConfig: config }),
-      pkg: { version: 'v', dependencies: {} },
+      pkg: { dependencies: {} },
       getComputerControlStatus: () => status as never,
     })
     const health = await app.request('/api/daemon/computer/health', {
@@ -37,7 +37,7 @@ describe('computer HTTP surface', () => {
     const app = buildApp({
       registry,
       router: createRouter({ getComputerConfig: config }),
-      pkg: { version: 'v', dependencies: {} },
+      pkg: { dependencies: {} },
     })
     const response = await app.request('/api/daemon/computer/health')
     expect(response.status).toBe(405)

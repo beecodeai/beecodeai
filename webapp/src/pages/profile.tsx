@@ -12,6 +12,7 @@ import {
   Cpu,
   FolderOpen,
   GitBranch,
+  Info,
   Key,
   RefreshCw,
   Server,
@@ -115,6 +116,7 @@ export function Profile() {
         <ListItem icon={Cpu} label="模型" count={modelCount} onClick={() => navigate('/models')} />
         <ListItem icon={Server} label="电脑" onClick={() => navigate('/computers')} />
         <ListItem icon={BarChart3} label="用量分析" onClick={() => navigate('/usage')} />
+        <ListItem icon={Info} label="版本信息" onClick={() => navigate('/version')} />
       </div>
 
       {/* 分隔间隙 */}

@@ -278,7 +278,7 @@ export function registerDaemonCommands(program: Command): void {
             })
             if (response.ok) {
               const data = (await response.json()) as Record<string, unknown>
-              statusData.version = data.version
+              statusData.buildId = data.buildId
               statusData.sdkVersion = data.sdkVersion
               statusData.activeQueries = data.activeQueries
               if (data.resourceMonitor) {
@@ -299,7 +299,7 @@ export function registerDaemonCommands(program: Command): void {
         console.log(`状态: ${d.active ? '运行中' : '未运行'}`)
         if (d.port) {
           console.log(`端口: ${d.port}`)
-          console.log(`版本: ${d.version}`)
+          console.log(`构建: ${d.buildId ?? '开发构建'}`)
           console.log(`SDK 版本: ${d.sdkVersion}`)
           console.log(`活跃查询: ${d.activeQueries}`)
         }

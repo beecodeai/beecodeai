@@ -257,7 +257,7 @@ const server = http
       return send(res, 405, { code: 'MethodNotAllowed', message: 'POST only' })
     }
     if (req.url === '/api/server/health') {
-      return send(res, 200, { service: 'beecodeai-server', version: 'test', ready: true })
+      return send(res, 200, { service: 'beecodeai-server', ready: true })
     }
     if (acceptance && req.url === '/api/collection/list')
       return send(res, 200, {
@@ -601,7 +601,11 @@ const server = http
         return send(res, 503, { code: 'ComputerOffline', message: 'offline' })
       return offline
         ? send(res, 503, { code: 'ComputerOffline', message: 'offline' })
-        : send(res, 200, { ok: true, computerId: params.computerId })
+        : send(res, 200, {
+            ok: true,
+            computerId: params.computerId,
+            buildId: '20260816051456-6a335a4155d9',
+          })
     }
     if (req.url === '/api/computer/resource') {
       return offline
