@@ -45,8 +45,15 @@ export async function createInternalProgram(): Promise<Command> {
   return program
 }
 
+export function shouldShowRootHelpByDefault(argv: readonly string[]): boolean {
+  return (
+    argv.every((value) => value === '--json') ||
+    argv.some((value) => ['--help', '-h', '--version', '-V'].includes(value))
+  )
+}
+
 export async function runRootCli(argv: readonly string[]): Promise<void> {
-  const showHelpByDefault = argv.every((value) => value === '--json')
+  const showHelpByDefault = shouldShowRootHelpByDefault(argv)
   await createRootProgram(showHelpByDefault).parseAsync(['node', 'beecodeai', ...argv])
 }
 

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { createPublicCommandProgram, createRootProgram } from '../../src/cli/entry-programs'
+import {
+  createPublicCommandProgram,
+  createRootProgram,
+  shouldShowRootHelpByDefault,
+} from '../../src/cli/entry-programs'
 import { PUBLIC_COMMAND_NAMES, publicCommandCatalog } from '../../src/cli/public-command-catalog'
 
 describe('CLI entry programs', () => {
@@ -9,6 +13,14 @@ describe('CLI entry programs', () => {
     expect(program.commands.map((command) => command.description())).toEqual(
       publicCommandCatalog.map((entry) => entry.description),
     )
+  })
+
+  it('uses the same root program shape for no arguments and terminal root options', () => {
+    expect(shouldShowRootHelpByDefault([])).toBe(true)
+    expect(shouldShowRootHelpByDefault(['--json'])).toBe(true)
+    expect(shouldShowRootHelpByDefault(['--help'])).toBe(true)
+    expect(shouldShowRootHelpByDefault(['--help', 'task'])).toBe(true)
+    expect(shouldShowRootHelpByDefault(['unknown-command'])).toBe(false)
   })
 
   it('renders byte-identical root help for no arguments and --help', async () => {
