@@ -12,9 +12,10 @@ esac
 : "${SERVER_INTERNAL_URL:?SERVER_INTERNAL_URL is required}"
 : "${SERVER_ENV_FILE:?SERVER_ENV_FILE is required}"
 [ -f "$SERVER_ENV_FILE" ] || { echo "SERVER_ENV_FILE does not exist: $SERVER_ENV_FILE" >&2; exit 2; }
+grep -q '^BEECODEAI_SERVER_DATABASE_URL=.' "$SERVER_ENV_FILE" || { echo "SERVER_ENV_FILE must define BEECODEAI_SERVER_DATABASE_URL" >&2; exit 2; }
 
 CONTAINER_NAME=${CONTAINER_NAME:-beecodeai-server}
-DATA_VOLUME=${DATA_VOLUME:-beecodeai-server-data}
+ATTACHMENT_VOLUME=${ATTACHMENT_VOLUME:-beecodeai-server-attachments}
 HOST_PORT=${HOST_PORT:-9630}
 CPU_LIMIT=${CPU_LIMIT:-1}
 MEMORY_LIMIT=${MEMORY_LIMIT:-1g}
@@ -39,11 +40,10 @@ docker run -d \
   --log-opt "max-size=$LOG_MAX_SIZE" \
   --log-opt "max-file=$LOG_MAX_FILE" \
   --publish "$TAILSCALE_IP:$HOST_PORT:9630" \
-  --volume "$DATA_VOLUME:/var/lib/beecodeai-server" \
+  --volume "$ATTACHMENT_VOLUME:/var/lib/beecodeai-server/attachments" \
   --env-file "$SERVER_ENV_FILE" \
   --env "BEECODEAI_SERVER_PUBLIC_URL=$SERVER_PUBLIC_URL" \
   --env "BEECODEAI_SERVER_INTERNAL_URL=$SERVER_INTERNAL_URL" \
-  --env BEECODEAI_SERVER_DB_PATH=/var/lib/beecodeai-server/server.db \
   --env BEECODEAI_SERVER_ATTACHMENT_DIR=/var/lib/beecodeai-server/attachments \
   "$IMAGE" >/dev/null
 

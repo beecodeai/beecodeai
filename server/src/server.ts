@@ -13,7 +13,7 @@ import { attachStreamWebSocket } from './ws-stream.js'
 export interface ServerConfig {
   host?: string
   port?: number
-  databasePath?: string
+  databaseUrl?: string
   attachmentDir?: string
   internalUrl?: string
   daemonTimeoutMs?: number
@@ -35,8 +35,8 @@ export class BeeCodeAIServer {
     const webRoot =
       this.config.webRoot ?? (process.env.BEECODEAI_SERVER_ENV === 'prod' ? '/app/web' : undefined)
     if (webRoot) validateWebRoot(webRoot)
-    this.database = openDatabase(this.config.databasePath)
-    ensureSystemTestRepo(this.database.sqlite)
+    this.database = await openDatabase(this.config.databaseUrl)
+    await ensureSystemTestRepo(this.database.orm)
     const dependencies = createServerDependencies(this.database, {
       publicUrl:
         process.env.BEECODEAI_SERVER_PUBLIC_URL ??
@@ -64,7 +64,7 @@ export class BeeCodeAIServer {
     this.dependencies = dependencies
     const app = buildApp({
       deps: dependencies,
-      router: createRouter(dependencies.committedChanges),
+      router: createRouter(),
       ...(buildId ? { buildId } : {}),
       ...(webRoot ? { webRoot } : {}),
     })
@@ -86,13 +86,13 @@ export class BeeCodeAIServer {
       this.closeWebSocket = null
       this.httpServer = null
       this.dependencies = null
-      this.database?.close()
+      await this.database?.close()
       this.database = null
       throw error
     }
     const address = httpServer.address()
     if (!address || typeof address === 'string') throw new Error('ServerAddressUnavailable')
-    dependencies.coordinator.startup()
+    await dependencies.coordinator.startup()
     dependencies.scheduler.start()
     dependencies.cleaner.start()
     console.log(`BeeCodeAI Server listening on http://${host}:${address.port}`)
@@ -120,7 +120,7 @@ export class BeeCodeAIServer {
       )
     await this.dependencies?.coordinator.stop()
     this.dependencies = null
-    this.database?.close()
+    await this.database?.close()
     this.database = null
   }
 }

@@ -1,9 +1,11 @@
 import { mkdirSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
+import { eq } from 'drizzle-orm'
 import { Cleaner } from './cleaner.js'
 import { CommittedChangePublisher } from './committed-changes.js'
 import { DaemonClient, DaemonClientError } from './daemon-client.js'
 import type { ServerDatabase } from './db/database.js'
+import { computers, sessions } from './db/schema.js'
 import { GlobalEventPublisher } from './global-events.js'
 import { RpcError } from './rpc.js'
 import { Scheduler } from './scheduler.js'
@@ -53,22 +55,23 @@ export function createServerDependencies(
   ).replace(/\/+$/, '')
   if (!internalUrl || !/^https?:\/\//.test(internalUrl))
     throw new Error('BEECODEAI_SERVER_INTERNAL_URL must be an HTTP(S) URL')
-  const attachmentDir = options.attachmentDir ?? join(dirname(db.sqlite.name), 'attachments')
+  const attachmentDir = options.attachmentDir ?? join(process.cwd(), 'data', 'attachments')
   mkdirSync(attachmentDir, { recursive: true })
   const daemonClient = new DaemonClient(
     options.daemonTimeoutMs === undefined ? {} : { timeoutMs: options.daemonTimeoutMs },
   )
   const globalEvents = new GlobalEventPublisher()
   const taskEvents = new TaskEventPublisher()
-  const committedChanges = new CommittedChangePublisher(db.sqlite, globalEvents, taskEvents)
+  const committedChanges = new CommittedChangePublisher(globalEvents, taskEvents)
   const statusProjector = new StatusProjector(
-    db.sqlite,
+    db.orm,
     async (sessionId) => {
-      const row = db.sqlite
-        .prepare(
-          `SELECT c.daemonEndpoint FROM sessions s JOIN computers c ON c.id=s.computerId WHERE s.id=?`,
-        )
-        .get(sessionId) as { daemonEndpoint: string | null } | undefined
+      const [row] = await db.orm
+        .select({ daemonEndpoint: computers.daemonEndpoint })
+        .from(sessions)
+        .innerJoin(computers, eq(computers.id, sessions.computerId))
+        .where(eq(sessions.id, sessionId))
+        .limit(1)
       if (!row?.daemonEndpoint) throw new RpcError('ComputerOffline', 'Computer is offline')
       try {
         const result = await daemonClient.status(
@@ -92,14 +95,14 @@ export function createServerDependencies(
     (event) => globalEvents.publish(event),
   )
   const coordinator = new SessionCoordinator(
-    db.sqlite,
+    db.orm,
     daemonClient,
     options.retryBaseMs,
     options.retryMaxMs,
     Math.random,
     statusProjector,
   )
-  const scheduler = new Scheduler(db.sqlite, {
+  const scheduler = new Scheduler(db.orm, {
     wakeTask: (taskId) => coordinator.wakeTask(taskId),
     enqueueTask: (taskId) => coordinator.enqueueTask(taskId),
     autoFollowUpMs: options.autoFollowUpMs ?? 15 * 60_000,
@@ -108,7 +111,7 @@ export function createServerDependencies(
       ? {}
       : { intervalMs: options.schedulerIntervalMs }),
   })
-  const cleaner = new Cleaner(db.sqlite, daemonClient, {
+  const cleaner = new Cleaner(db.orm, daemonClient, {
     ttlMs: options.taskTtlMs ?? 0,
     ...(options.cleanerIntervalMs === undefined ? {} : { intervalMs: options.cleanerIntervalMs }),
   })

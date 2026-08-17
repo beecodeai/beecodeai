@@ -1,31 +1,30 @@
-import { mkdtempSync, readdirSync, readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
 import { openDatabase } from '../../src/db/database.js'
-import { inspectCanonicalSchema } from '../../src/db/schema-introspection.js'
 import { createServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
+import { createTestDatabase } from '../fixtures/postgres.js'
 
-const cleanup: Array<() => void> = []
-afterEach(() => {
-  for (const fn of cleanup.splice(0).reverse()) fn()
+const cleanup: Array<() => Promise<void>> = []
+afterEach(async () => {
+  for (const fn of cleanup.splice(0).reverse()) await fn()
 })
-const dbPath = () => join(mkdtempSync(join(tmpdir(), 'server-kernel-')), 'server.db')
 async function startHttp(
   buildId: string | undefined = '20260816051456-6a335a4155d9',
 ): Promise<string> {
-  const db = openDatabase(dbPath())
+  const target = await createTestDatabase('server_kernel_http')
+  const db = await openDatabase(target.appUrl)
   const deps = createServerDependencies(db, { publicUrl: 'http://127.0.0.1' })
   const app = buildApp({ deps, router: createRouter(), buildId })
   const server = createServer(toNodeHandler(app, deps))
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  cleanup.push(() => {
-    server.close()
-    db.close()
+  cleanup.push(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+    await db.close()
+    await target.drop()
   })
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('missing address')
@@ -108,173 +107,6 @@ describe('minimal HTTP kernel', () => {
     expect(body).toEqual({ code: 'ParseError', message: 'JSON parse failed' })
     for (const field of ['error', 'server_time', 'retryable', 'receipt'])
       expect(body).not.toHaveProperty(field)
-  })
-})
-
-describe('canonical database', () => {
-  it('has only center tables and no execution fields', () => {
-    const db = openDatabase(dbPath())
-    cleanup.push(() => db.close())
-    const schema = inspectCanonicalSchema(db.sqlite)
-    expect(schema.tables).toEqual([
-      '__server_migrations',
-      'agents',
-      'attachments',
-      'collections',
-      'computers',
-      'credentialFiles',
-      'credentials',
-      'memories',
-      'memoryReinforces',
-      'modelProviders',
-      'pullRequests',
-      'repos',
-      'sessions',
-      'taskEvents',
-      'tasks',
-    ])
-    expect(schema.columns.sessions).toEqual([
-      'id',
-      'taskId',
-      'agentId',
-      'computerId',
-      'desiredState',
-      'desiredReason',
-      'lastStatus',
-      'lastStatusAt',
-      'createdAt',
-      'updatedAt',
-      'desiredEndedAt',
-    ])
-    expect(schema.columns.tasks).not.toContain('num')
-    expect(schema.columns.computers).toContain('name')
-    expect(schema.columns.agents).toContain('name')
-    expect(schema.columns.modelProviders).toContain('name')
-    expect(schema.columns.repos).toContain('name')
-    expect(schema.ddl.join('\n')).not.toContain('idx_tasks_repo_num')
-    for (const table of [
-      'computers',
-      'memories',
-      'modelProviders',
-      'credentials',
-      'agents',
-      'repos',
-      'sessions',
-    ])
-      expect(schema.ddl.join('\n')).toContain(
-        `CREATE TABLE ${table} (\n id INTEGER PRIMARY KEY AUTOINCREMENT`,
-      )
-    for (const [table, column] of [
-      ['credentialFiles', 'credentialId'],
-      ['agents', 'computerId'],
-      ['agents', 'providerId'],
-      ['memories', 'agentId'],
-      ['memories', 'repoId'],
-      ['memories', 'createdAgentId'],
-      ['repos', 'computerId'],
-      ['tasks', 'repoId'],
-      ['taskEvents', 'taskId'],
-      ['taskEvents', 'authorId'],
-      ['sessions', 'id'],
-      ['sessions', 'taskId'],
-      ['sessions', 'agentId'],
-      ['sessions', 'computerId'],
-      ['attachments', 'taskId'],
-      ['memories', 'createdTaskId'],
-      ['memories', 'lastUsedTaskId'],
-      ['memoryReinforces', 'memoryId'],
-      ['memoryReinforces', 'taskId'],
-    ] as const) {
-      const info = db.sqlite.prepare(`PRAGMA table_info(${table})`).all() as Array<{
-        name: string
-        type: string
-      }>
-      expect(info.find((item) => item.name === column)?.type).toBe('INTEGER')
-    }
-    const allColumns = Object.values(schema.columns).flat()
-    for (const field of [
-      'runtimeSessionId',
-      'lastConsumedEventId',
-      'workdir',
-      'last_seen',
-      'heartbeat',
-      'command_id',
-      'connection_id',
-      'lease_id',
-      'attempt_id',
-      'message_body',
-      'normalized_message',
-    ])
-      expect(allColumns).not.toContain(field)
-    const ddl = schema.ddl.join('\n').toLowerCase()
-    for (const phrase of [
-      'create table stages',
-      'create table commands',
-      'create table command_receipts',
-      'create table messages',
-    ])
-      expect(ddl).not.toContain(phrase)
-  })
-
-  it('enforces canonical constraints and immutable identities', () => {
-    const database = openDatabase(dbPath())
-    cleanup.push(() => database.close())
-    const db = database.sqlite
-    db.exec(`
-      INSERT INTO computers(name,createdAt,updatedAt) VALUES('Computer',1,1);
-      INSERT INTO modelProviders(name,env,createdAt,updatedAt) VALUES('Provider','{}',1,1);
-      INSERT INTO credentials(name,createdAt,updatedAt) VALUES('Credential',1,1);
-      INSERT INTO agents(computerId,name,providerId,runtimeType,createdAt,updatedAt) VALUES(1,'Agent',1,'claude',1,1);
-      INSERT INTO repos(name,repoType,gitUrl,branch,credentialIds,createdAt,updatedAt) VALUES('Repo','git','git@example/repo.git','main','[1]',1,1);
-      INSERT INTO tasks(id,repoId,title,status,agentIds,credentialIds,createdAt,updatedAt) VALUES(1,1,'Task','open','[1]','[1]',1,1);
-      INSERT INTO sessions(taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(1,1,1,'active',1,1);
-    `)
-    db.prepare("INSERT INTO collections(name,createdAt,updatedAt) VALUES('Collection',1,1)").run()
-    for (const statement of [
-      "INSERT INTO computers(name,createdAt,updatedAt) VALUES('computer',1,1)",
-      "INSERT INTO modelProviders(name,createdAt,updatedAt) VALUES('provider',1,1)",
-      "INSERT INTO credentials(name,createdAt,updatedAt) VALUES('credential',1,1)",
-      "INSERT INTO agents(computerId,name,runtimeType,createdAt,updatedAt) VALUES(1,'agent','claude',1,1)",
-      "INSERT INTO repos(name,repoType,gitUrl,createdAt,updatedAt) VALUES('repo','git','git:y',1,1)",
-      "INSERT INTO collections(name,createdAt,updatedAt) VALUES('collection',1,1)",
-    ])
-      expect(() => db.prepare(statement).run()).toThrow()
-    expect(() =>
-      db
-        .prepare(
-          "INSERT INTO agents(computerId,name,runtimeType,createdAt,updatedAt) VALUES(999,'Bad','claude',1,1)",
-        )
-        .run(),
-    ).toThrow()
-    expect(() =>
-      db
-        .prepare(
-          "INSERT INTO agents(computerId,name,runtimeType,createdAt,updatedAt) VALUES(1,'Bad','unknown',1,1)",
-        )
-        .run(),
-    ).toThrow()
-    expect(() =>
-      db
-        .prepare(
-          "INSERT INTO sessions(taskId,agentId,computerId,desiredState,desiredReason,createdAt,updatedAt) VALUES(1,1,1,'active','close',1,1)",
-        )
-        .run(),
-    ).toThrow()
-    expect(() =>
-      db
-        .prepare(
-          "INSERT INTO sessions(taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(1,1,1,'active',1,1)",
-        )
-        .run(),
-    ).toThrow()
-    expect(() => db.prepare('UPDATE agents SET computerId=1 WHERE id=1').run()).toThrow()
-    db.prepare('UPDATE computers SET deletedAt=2 WHERE id=1').run()
-    expect(() => db.prepare('UPDATE computers SET deletedAt=NULL WHERE id=1').run()).toThrow()
-    db.prepare('DELETE FROM credentials WHERE id=1').run()
-    const recreatedCredential = db
-      .prepare('INSERT INTO credentials(name,createdAt,updatedAt) VALUES(820014,2,2)')
-      .run()
-    expect(Number(recreatedCredential.lastInsertRowid)).toBeGreaterThan(1)
   })
 })
 

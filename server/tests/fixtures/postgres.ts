@@ -1,0 +1,133 @@
+import { randomUUID } from 'node:crypto'
+import { Client, type QueryResultRow } from 'pg'
+import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
+
+function required(name: string): string {
+  const value = process.env[name]
+  if (!value) throw new Error(`${name} is required for PostgreSQL tests`)
+  return value
+}
+
+function databaseUrl(baseUrl: string, databaseName: string): string {
+  const url = new URL(baseUrl)
+  url.pathname = `/${databaseName}`
+  return url.toString()
+}
+
+export interface TestDatabase {
+  readonly databaseName: string
+  readonly appUrl: string
+  drop(): Promise<void>
+}
+
+export async function createTestDatabase(prefix: string): Promise<TestDatabase> {
+  const databaseName = `${prefix}_${randomUUID().replaceAll('-', '').slice(0, 12)}`
+  if (!/^[a-z][a-z0-9_]+$/.test(databaseName)) throw new Error('Invalid test database name')
+  const adminUrl = required('PG17_DATABASE_URL')
+  const appBaseUrl = required('PG17_APP_DATABASE_URL')
+  const appRole = new URL(appBaseUrl).username
+  const admin = new Client({ connectionString: adminUrl })
+  await admin.connect()
+  await admin.query(`CREATE DATABASE "${databaseName}" OWNER "${appRole}"`)
+  await admin.end()
+  return {
+    databaseName,
+    appUrl: databaseUrl(appBaseUrl, databaseName),
+    async drop() {
+      const cleanup = new Client({ connectionString: adminUrl })
+      await cleanup.connect()
+      try {
+        await cleanup.query(
+          'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()',
+          [databaseName],
+        )
+        await cleanup.query(`DROP DATABASE IF EXISTS "${databaseName}"`)
+      } finally {
+        await cleanup.end()
+      }
+    },
+  }
+}
+
+export interface OpenTestDatabase extends TestDatabase {
+  readonly database: ServerDatabase
+  readonly client: Client
+  query<T extends QueryResultRow = QueryResultRow>(
+    text: string,
+    values?: readonly unknown[],
+  ): Promise<T[]>
+  one<T extends QueryResultRow = QueryResultRow>(
+    text: string,
+    values?: readonly unknown[],
+  ): Promise<T | undefined>
+  syncIdentities(): Promise<void>
+  cleanup(): Promise<void>
+}
+
+export async function openTestDatabase(prefix: string): Promise<OpenTestDatabase> {
+  const target = await createTestDatabase(prefix)
+  let database: ServerDatabase | undefined
+  let client: Client | undefined
+  try {
+    database = await openDatabase(target.appUrl)
+    client = new Client({ connectionString: target.appUrl })
+    await client.connect()
+    return {
+      ...target,
+      database,
+      client,
+      async query<T extends QueryResultRow = QueryResultRow>(
+        text: string,
+        values: readonly unknown[] = [],
+      ) {
+        return (await client.query<T>(text, [...values])).rows
+      },
+      async one<T extends QueryResultRow = QueryResultRow>(
+        text: string,
+        values: readonly unknown[] = [],
+      ) {
+        return (await client.query<T>(text, [...values])).rows[0]
+      },
+      async syncIdentities() {
+        await client.query(`
+          DO $$
+          DECLARE
+            identity_column record;
+            maximum_id bigint;
+            sequence_name text;
+          BEGIN
+            FOR identity_column IN
+              SELECT table_name, column_name
+              FROM information_schema.columns
+              WHERE table_schema = current_schema()
+                AND identity_generation IS NOT NULL
+            LOOP
+              EXECUTE format(
+                'SELECT max(%I) FROM %I',
+                identity_column.column_name,
+                identity_column.table_name
+              ) INTO maximum_id;
+              sequence_name := pg_get_serial_sequence(
+                format('%I.%I', current_schema(), identity_column.table_name),
+                identity_column.column_name
+              );
+              IF sequence_name IS NOT NULL THEN
+                PERFORM setval(sequence_name, COALESCE(maximum_id, 1), maximum_id IS NOT NULL);
+              END IF;
+            END LOOP;
+          END $$;
+        `)
+      },
+      async cleanup() {
+        await client.end()
+        await database.close()
+        await target.drop()
+      },
+    }
+  } catch (error) {
+    if (client) await client.end().catch(() => undefined)
+    if (database) await database.close().catch(() => undefined)
+    await target.drop()
+    throw error
+  }
+}

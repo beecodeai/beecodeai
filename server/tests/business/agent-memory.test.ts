@@ -4,20 +4,23 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
-import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
+import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
+import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 let root: string
 let db: ServerDatabase
+let target: OpenTestDatabase
 let server: Server
 let base: string
 let taskId: number
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'agent-memory-'))
-  db = openDatabase(join(root, 'server.db'))
+  target = await openTestDatabase('agent_memory')
+  db = target.database
   const deps = createServerDependencies(db, {
     publicUrl: 'https://center.example.test',
     attachmentDir: join(root, 'attachments'),
@@ -38,12 +41,15 @@ beforeEach(async () => {
     gitUrl: 'git@example/repo.git',
   })
   taskId = (await rpc('task/create', { repoId: 1, title: 'Memory task' })).body.id as number
-  db.sqlite.prepare('UPDATE tasks SET agentIds=? WHERE id=?').run('[1]', taskId)
+  await target.client.query('UPDATE "tasks" SET "agentIds"=$1::jsonb WHERE "id"=$2', [
+    JSON.stringify([1]),
+    taskId,
+  ])
 })
 
 afterEach(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()))
-  db.close()
+  await target.cleanup()
   rmSync(root, { recursive: true, force: true })
 })
 
@@ -62,28 +68,21 @@ function expectRpcError(result: Awaited<ReturnType<typeof rpc>>, code: string, m
   expect(result.body.message).toContain(message)
 }
 
-function insertMemory(input: {
+async function insertMemory(input: {
   content: string
   lastActivatedAt: number
   maintainedBy?: 'human' | 'agent'
   deletedAt?: number | null
 }) {
-  const result = db.sqlite
-    .prepare(
-      `INSERT INTO memories(
-        scope,agentId,repoId,content,maintainedBy,createdTaskId,createdAgentId,lastUsedTaskId,
-        usedTaskCount,lastActivatedAt,createdAt,updatedAt,deletedAt
-      ) VALUES('agent',1,NULL,?,?,NULL,NULL,NULL,0,?,?,?,?)`,
-    )
-    .run(
-      input.content,
-      input.maintainedBy ?? 'human',
-      input.lastActivatedAt,
-      input.lastActivatedAt,
-      input.lastActivatedAt,
-      input.deletedAt ?? null,
-    )
-  return Number(result.lastInsertRowid)
+  const row = await target.one<{ id: number }>(
+    `INSERT INTO "memories" (
+      "scope","agentId","repoId","content","maintainedBy","createdTaskId","createdAgentId",
+      "lastUsedTaskId","usedTaskCount","lastActivatedAt","createdAt","updatedAt","deletedAt"
+    ) VALUES ('agent',1,NULL,$1,$2,NULL,NULL,NULL,0,$3,$3,$3,$4) RETURNING "id"`,
+    [input.content, input.maintainedBy ?? 'human', input.lastActivatedAt, input.deletedAt ?? null],
+  )
+  if (!row) throw new Error('Memory insert returned no row')
+  return row.id
 }
 
 const humanActor = () => ({ authorType: 'human' as const })
@@ -101,9 +100,9 @@ const agentActor = () => ({
 
 describe('Server-owned Agent Memory contract', () => {
   it('packs exactly 8000 Unicode code points and continues after an overflowing record', async () => {
-    const exactId = insertMemory({ content: '😀'.repeat(8_000), lastActivatedAt: 300 })
-    const overflowId = insertMemory({ content: 'too large', lastActivatedAt: 200 })
-    const laterId = insertMemory({ content: '', lastActivatedAt: 100 })
+    const exactId = await insertMemory({ content: '😀'.repeat(8_000), lastActivatedAt: 300 })
+    const overflowId = await insertMemory({ content: 'too large', lastActivatedAt: 200 })
+    const laterId = await insertMemory({ content: '', lastActivatedAt: 100 })
 
     const result = await rpc('memory/list', humanProjection())
 
@@ -187,10 +186,12 @@ describe('Server-owned Agent Memory contract', () => {
     })
     expect(invalid.response.status).toBe(400)
     expect(
-      db.sqlite
-        .prepare('SELECT count(*) FROM memories WHERE id IN (?,?) AND deletedAt IS NOT NULL')
-        .pluck()
-        .get(ids[0], ids[1]),
+      (
+        await target.one<{ count: number }>(
+          'SELECT count(*)::int AS count FROM "memories" WHERE "id" IN ($1,$2) AND "deletedAt" IS NOT NULL',
+          [ids[0], ids[1]],
+        )
+      )?.count,
     ).toBe(0)
 
     const first = await rpc('memory/reinforce', { ...agentActor(), ids })
@@ -227,12 +228,14 @@ describe('Server-owned Agent Memory contract', () => {
       contents: ['fact'],
     })
     expectRpcError(notMember, 'InvalidParams', '不是 Task 当前成员')
-    expect(db.sqlite.prepare('SELECT count(*) FROM memories').pluck().get()).toBe(0)
+    expect(
+      (await target.one<{ count: number }>('SELECT count(*)::int AS count FROM "memories"'))?.count,
+    ).toBe(0)
   })
 
   it('prevents Agent edits and forgets of Human Memory and reserves restore purge for Human', async () => {
-    const activeHumanId = insertMemory({ content: 'human active', lastActivatedAt: 100 })
-    const forgottenAgentId = insertMemory({
+    const activeHumanId = await insertMemory({ content: 'human active', lastActivatedAt: 100 })
+    const forgottenAgentId = await insertMemory({
       content: 'agent forgotten',
       lastActivatedAt: 90,
       maintainedBy: 'agent',
@@ -275,16 +278,32 @@ describe('Server-owned Agent Memory contract', () => {
     )
 
     expect(
-      db.sqlite.prepare('SELECT content FROM memories WHERE id=?').pluck().get(activeHumanId),
+      (
+        await target.one<{ content: string }>('SELECT "content" FROM "memories" WHERE "id"=$1', [
+          activeHumanId,
+        ])
+      )?.content,
     ).toBe('human active')
     expect(
-      db.sqlite.prepare('SELECT count(*) FROM memories WHERE id=?').pluck().get(forgottenAgentId),
+      (
+        await target.one<{ count: number }>(
+          'SELECT count(*)::int AS count FROM "memories" WHERE "id"=$1',
+          [forgottenAgentId],
+        )
+      )?.count,
     ).toBe(1)
   })
 
   it('edit clears last-used provenance and repeated same-task reinforce preserves timestamps', async () => {
-    const id = insertMemory({ content: 'agent memory', lastActivatedAt: 10, maintainedBy: 'agent' })
-    db.sqlite.prepare('UPDATE memories SET lastUsedTaskId=?,updatedAt=? WHERE id=?').run(99, 10, id)
+    const id = await insertMemory({
+      content: 'agent memory',
+      lastActivatedAt: 10,
+      maintainedBy: 'agent',
+    })
+    await target.client.query(
+      'UPDATE "memories" SET "lastUsedTaskId"=$1,"updatedAt"=$2 WHERE "id"=$3',
+      [99, 10, id],
+    )
 
     const edited = await rpc('memory/edit', {
       ...agentActor(),
@@ -292,44 +311,52 @@ describe('Server-owned Agent Memory contract', () => {
       content: 'edited memory',
     })
     expect(edited.response.status).toBe(200)
-    const afterEdit = db.sqlite
-      .prepare('SELECT lastUsedTaskId,lastActivatedAt FROM memories WHERE id=?')
-      .get(id) as { lastUsedTaskId: number | null; lastActivatedAt: number }
+    const afterEdit = (await target.one(
+      'SELECT "lastUsedTaskId","lastActivatedAt"::float8 AS "lastActivatedAt" FROM "memories" WHERE "id"=$1',
+      [id],
+    )) as { lastUsedTaskId: number | null; lastActivatedAt: number }
     expect(afterEdit.lastUsedTaskId).toBeNull()
     expect(afterEdit.lastActivatedAt).toBeGreaterThan(10)
 
     const first = await rpc('memory/reinforce', { ...agentActor(), ids: [id] })
     expect(first.response.status).toBe(200)
-    const afterFirst = db.sqlite
-      .prepare('SELECT lastUsedTaskId,lastActivatedAt,updatedAt FROM memories WHERE id=?')
-      .get(id)
+    const afterFirst = await target.one(
+      'SELECT "lastUsedTaskId","lastActivatedAt","updatedAt" FROM "memories" WHERE "id"=$1',
+      [id],
+    )
     const second = await rpc('memory/reinforce', { ...agentActor(), ids: [id] })
     expect(second.body).toMatchObject({ affectedMemoryIds: [] })
     expect(
-      db.sqlite
-        .prepare('SELECT lastUsedTaskId,lastActivatedAt,updatedAt FROM memories WHERE id=?')
-        .get(id),
+      await target.one(
+        'SELECT "lastUsedTaskId","lastActivatedAt","updatedAt" FROM "memories" WHERE "id"=$1',
+        [id],
+      ),
     ).toEqual(afterFirst)
   })
 
   it('rejects blank batch content, duplicate IDs, and cross-Agent IDs with zero partial writes', async () => {
-    const firstId = insertMemory({ content: 'first', lastActivatedAt: 100, maintainedBy: 'agent' })
-    const computerId = db.sqlite.prepare('SELECT computerId FROM agents WHERE id=1').pluck().get()
-    db.sqlite
-      .prepare(
-        `INSERT INTO agents(id,name,computerId,name,description,providerId,runtimeType,builtinModel,"order",createdAt,updatedAt)
-         VALUES(2,'Agent 2',?,'','',NULL,'claude','',NULL,1,1)`,
-      )
-      .run(computerId)
-    const otherId = Number(
-      db.sqlite
-        .prepare(
-          `INSERT INTO memories(scope,agentId,repoId,content,maintainedBy,createdTaskId,createdAgentId,lastUsedTaskId,usedTaskCount,lastActivatedAt,createdAt,updatedAt,deletedAt)
-           VALUES('agent',2,NULL,'other','agent',NULL,NULL,NULL,0,90,90,90,NULL)`,
-        )
-        .run().lastInsertRowid,
+    const firstId = await insertMemory({
+      content: 'first',
+      lastActivatedAt: 100,
+      maintainedBy: 'agent',
+    })
+    const computerId = (
+      await target.one<{ computerId: number }>('SELECT "computerId" FROM "agents" WHERE "id"=1')
+    )?.computerId
+    await target.client.query(
+      `INSERT INTO "agents" ("id","name","computerId","description","providerId","runtimeType","builtinModel","order","createdAt","updatedAt")
+       VALUES (2,'Agent 2',$1,'',NULL,'claude','',NULL,1,1)`,
+      [computerId],
     )
-    const countBefore = db.sqlite.prepare('SELECT count(*) FROM memories').pluck().get()
+    const otherId = (
+      await target.one<{ id: number }>(
+        `INSERT INTO "memories" ("scope","agentId","repoId","content","maintainedBy","createdTaskId","createdAgentId","lastUsedTaskId","usedTaskCount","lastActivatedAt","createdAt","updatedAt","deletedAt")
+         VALUES ('agent',2,NULL,'other','agent',NULL,NULL,NULL,0,90,90,90,NULL) RETURNING "id"`,
+      )
+    )?.id
+    const countBefore = (
+      await target.one<{ count: number }>('SELECT count(*)::int AS count FROM "memories"')
+    )?.count
 
     expectRpcError(
       await rpc('memory/add', { ...agentActor(), contents: ['valid', '   '] }),
@@ -347,9 +374,15 @@ describe('Server-owned Agent Memory contract', () => {
       '部分 Memory 不属于当前 Agent 或当前仓库',
     )
 
-    expect(db.sqlite.prepare('SELECT count(*) FROM memories').pluck().get()).toBe(countBefore)
     expect(
-      db.sqlite.prepare('SELECT count(*) FROM memories WHERE deletedAt IS NOT NULL').pluck().get(),
+      (await target.one<{ count: number }>('SELECT count(*)::int AS count FROM "memories"'))?.count,
+    ).toBe(countBefore)
+    expect(
+      (
+        await target.one<{ count: number }>(
+          'SELECT count(*)::int AS count FROM "memories" WHERE "deletedAt" IS NOT NULL',
+        )
+      )?.count,
     ).toBe(0)
   })
 

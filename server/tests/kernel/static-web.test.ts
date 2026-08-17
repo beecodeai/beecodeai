@@ -4,14 +4,17 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { WebSocket } from 'ws'
 import { BeeCodeAIServer } from '../../src/server.js'
+import { createTestDatabase, type TestDatabase } from '../fixtures/postgres.js'
 
 const root = mkdtempSync(join(tmpdir(), 'beecodeai-static-web-'))
 const webRoot = join(root, 'web')
 const assetBytes = Buffer.from('console.log("static-exact-bytes")\n')
 let server: BeeCodeAIServer
 let base = ''
+let target: TestDatabase
 
 beforeAll(async () => {
+  target = await createTestDatabase('static_web')
   mkdirSync(join(webRoot, 'assets'), { recursive: true })
   writeFileSync(
     join(webRoot, 'index.html'),
@@ -20,7 +23,7 @@ beforeAll(async () => {
   writeFileSync(join(webRoot, 'assets', 'index-a1B2c3D4.js'), assetBytes)
   writeFileSync(join(webRoot, 'favicon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>')
   server = new BeeCodeAIServer({
-    databasePath: join(root, 'server.db'),
+    databaseUrl: target.appUrl,
     attachmentDir: join(root, 'attachments'),
     host: '127.0.0.1',
     port: 0,

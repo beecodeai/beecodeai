@@ -1,3 +1,4 @@
+import { arrayContains, asc, eq, isNull, or } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   assertComputer,
@@ -10,11 +11,13 @@ import {
   parse,
   type Register,
 } from './business-shared.js'
+import { agents, memories, sessions, tasks } from './db/schema.js'
+import { mapPostgresError } from './postgres-errors.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { AGENT_RUNTIME_TYPES } from './schemas/runtime-types.js'
-import { mapSqliteError } from './sqlite-errors.js'
 
 const NullableIdSchema = IdSchema.nullable()
+
 const agentCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({
@@ -28,42 +31,48 @@ const agentCreate: RpcHandler = async (ctx, raw) => {
     }),
     raw,
   )
-  const sqlite = db(ctx)
-  assertComputer(sqlite, p.computerId)
-  if (p.providerId && !getRow(sqlite, 'modelProviders', p.providerId))
+  const orm = db(ctx)
+  await assertComputer(orm, p.computerId)
+  if (p.providerId && !(await getRow(orm, 'modelProviders', p.providerId)))
     objectNotFound('modelProvider', p.providerId)
   const time = now()
   try {
-    const result = sqlite
-      .prepare(
-        'INSERT INTO agents(computerId,name,description,providerId,runtimeType,builtinModel,"order",createdAt,updatedAt) VALUES(?,?,?,?,?,?,?,?,?)',
-      )
-      .run(
-        p.computerId,
-        p.name,
-        p.description ?? '',
-        p.providerId ?? null,
-        p.runtimeType,
-        p.builtinModel ?? '',
-        p.order ?? null,
-        time,
-        time,
-      )
-    return getRow(sqlite, 'agents', Number(result.lastInsertRowid))
+    const [created] = await orm
+      .insert(agents)
+      .values({
+        computerId: p.computerId,
+        name: p.name,
+        description: p.description ?? '',
+        providerId: p.providerId ?? null,
+        runtimeType: p.runtimeType,
+        builtinModel: p.builtinModel ?? '',
+        order: p.order ?? null,
+        createdAt: time,
+        updatedAt: time,
+      })
+      .returning()
+    if (!created) throw new Error('Agent insert returned no row')
+    return created
   } catch (error) {
-    throw mapSqliteError(error)
+    throw mapPostgresError(error)
   }
 }
+
 const agentList: RpcHandler = async (ctx, raw) => {
   parse(z.object({}).strict(), raw)
   return {
-    items: db(ctx).prepare('SELECT * FROM agents ORDER BY "order" IS NULL,"order",name,id').all(),
+    items: await db(ctx)
+      .select()
+      .from(agents)
+      .orderBy(isNull(agents.order), asc(agents.order), asc(agents.name), asc(agents.id)),
   }
 }
+
 const agentGet: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
-  return getRow(db(ctx), 'agents', p.id) ?? objectNotFound('agent', p.id)
+  return (await getRow(db(ctx), 'agents', p.id)) ?? objectNotFound('agent', p.id)
 }
+
 const agentUpdate: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({
@@ -82,51 +91,74 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
     throw new RpcError('ImmutableField', 'Agent identity is immutable', {
       fields: ['computerId', 'runtimeType'],
     })
-  const sqlite = db(ctx)
-  if (!getRow(sqlite, 'agents', p.id)) objectNotFound('agent', p.id)
-  if (p.providerId && !getRow(sqlite, 'modelProviders', p.providerId))
+  const orm = db(ctx)
+  if (!(await getRow(orm, 'agents', p.id))) objectNotFound('agent', p.id)
+  if (p.providerId && !(await getRow(orm, 'modelProviders', p.providerId)))
     objectNotFound('modelProvider', p.providerId)
-  const allowed = [
-    ['name', 'name'],
-    ['description', 'description'],
-    ['providerId', 'providerId'],
-    ['builtinModel', 'builtinModel'],
-    ['order', '"order"'],
-  ] as const
-  const sets: string[] = []
-  const values: unknown[] = []
-  for (const [wireKey, column] of allowed)
-    if (p[wireKey] !== undefined) {
-      sets.push(`${column}=?`)
-      values.push(p[wireKey])
-    }
-  if (!sets.length) throw new RpcError('InvalidParams', 'Empty request body')
-  sets.push('updatedAt=?')
-  values.push(now(), p.id)
+  if (
+    p.name === undefined &&
+    p.description === undefined &&
+    p.providerId === undefined &&
+    p.builtinModel === undefined &&
+    p.order === undefined
+  )
+    throw new RpcError('InvalidParams', 'Empty request body')
   try {
-    sqlite.prepare(`UPDATE agents SET ${sets.join(',')} WHERE id=?`).run(...values)
+    const [updated] = await orm
+      .update(agents)
+      .set({
+        ...(p.name !== undefined ? { name: p.name } : {}),
+        ...(p.description !== undefined ? { description: p.description } : {}),
+        ...(p.providerId !== undefined ? { providerId: p.providerId } : {}),
+        ...(p.builtinModel !== undefined ? { builtinModel: p.builtinModel } : {}),
+        ...(p.order !== undefined ? { order: p.order } : {}),
+        updatedAt: now(),
+      })
+      .where(eq(agents.id, p.id))
+      .returning()
+    return updated ?? objectNotFound('agent', p.id)
   } catch (error) {
-    throw mapSqliteError(error)
+    throw mapPostgresError(error)
   }
-  return getRow(sqlite, 'agents', p.id)
 }
+
 const agentDelete: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
-  const sqlite = db(ctx)
-  if (!getRow(sqlite, 'agents', p.id)) objectNotFound('agent', p.id)
-  const used = sqlite
-    .prepare(
-      `SELECT 1 FROM tasks WHERE EXISTS(SELECT 1 FROM json_each(agentIds) WHERE value=?) OR EXISTS(SELECT 1 FROM json_each(pausedAgentIds) WHERE value=?) OR executorAgentId=? OR reviewerAgentId=? OR EXISTS(SELECT 1 FROM json_each(recurringAgentIds) WHERE value=?) UNION ALL SELECT 1 FROM sessions WHERE agentId=? UNION ALL SELECT 1 FROM memories WHERE agentId=? OR createdAgentId=? LIMIT 1`,
-    )
-    .get(p.id, p.id, p.id, p.id, p.id, p.id, p.id, p.id)
-  if (used)
-    throw new RpcError('ObjectInUse', 'Agent is in use', { objectType: 'agent', objectId: p.id })
-  sqlite.prepare('DELETE FROM agents WHERE id=?').run(p.id)
+  const orm = db(ctx)
+  if (!(await getRow(orm, 'agents', p.id))) objectNotFound('agent', p.id)
+  const [taskUse, sessionUse, memoryUse] = await Promise.all([
+    orm
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(
+        or(
+          arrayContains(tasks.agentIds, [p.id]),
+          arrayContains(tasks.pausedAgentIds, [p.id]),
+          eq(tasks.executorAgentId, p.id),
+          eq(tasks.reviewerAgentId, p.id),
+          arrayContains(tasks.recurringAgentIds, [p.id]),
+        ),
+      )
+      .limit(1),
+    orm.select({ id: sessions.id }).from(sessions).where(eq(sessions.agentId, p.id)).limit(1),
+    orm
+      .select({ id: memories.id })
+      .from(memories)
+      .where(or(eq(memories.agentId, p.id), eq(memories.createdAgentId, p.id)))
+      .limit(1),
+  ])
+  if (taskUse.length || sessionUse.length || memoryUse.length)
+    throw new RpcError('ObjectInUse', 'Agent is in use', {
+      objectType: 'agent',
+      objectId: p.id,
+    })
+  await orm.delete(agents).where(eq(agents.id, p.id))
   return { deleted: true }
 }
+
 const agentCopy: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema, name: NameSchema, computerId: IdSchema }), raw)
-  const source = getRow(db(ctx), 'agents', p.id)
+  const source = await getRow(db(ctx), 'agents', p.id)
   if (!source) objectNotFound('agent', p.id)
   return agentCreate(ctx, {
     name: p.name,

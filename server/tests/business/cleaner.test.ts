@@ -5,7 +5,8 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { Cleaner } from '../../src/cleaner.js'
 import { DaemonClient } from '../../src/daemon-client.js'
-import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
+import type { ServerDatabase } from '../../src/db/database.js'
+import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 let root: string,
   attachments: string,
@@ -14,8 +15,17 @@ let root: string,
   daemonB: Server,
   endpointA: string,
   endpointB: string
+let target: OpenTestDatabase
 let failB = true
 const calls: string[] = []
+async function waitFor(predicate: () => boolean, timeoutMs = 1_000) {
+  const deadline = Date.now() + timeoutMs
+  while (!predicate()) {
+    if (Date.now() >= deadline) throw new Error('condition not met before timeout')
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  }
+}
+
 async function fake(name: string): Promise<{ server: Server; endpoint: string }> {
   const server = createServer(async (req, res) => {
     const chunks: Buffer[] = []
@@ -47,45 +57,61 @@ beforeEach(async () => {
   daemonB = b.server
   endpointA = a.endpoint
   endpointB = b.endpoint
-  db = openDatabase(join(root, 'server.db'))
-  db.sqlite.exec(`
-    INSERT INTO computers(id,name,daemonEndpoint,createdAt,updatedAt) VALUES(1,'A','${endpointA}',1,1),(2,'B','${endpointB}',1,1);
-    INSERT INTO agents(id,name,computerId,runtimeType,createdAt,updatedAt) VALUES(1,'Agent 1',1,'claude',1,1),(2,'Agent 2',2,'claude',1,1);
-    INSERT INTO repos(id,name,repoType,gitUrl,createdAt,updatedAt) VALUES(1,'Repo 1','git','https://github.com/x/y.git',1,1);
-    INSERT INTO tasks(id,repoId,title,status,closedAt,relatedIds,createdAt,updatedAt) VALUES(1,1,'Old','closed',10,'[2]',1,1),(2,1,'Keep','open',NULL,'[1]',1,1);
-    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,desiredReason,desiredEndedAt,createdAt,updatedAt) VALUES(1,1,1,1,'ended','close',10,1,1),(2,1,2,2,'ended','close',10,1,1);
-    INSERT INTO taskEvents(taskId,type,authorType,createdAt,content) VALUES(1,'comment','human',1,'x');
-    INSERT INTO attachments(id,taskId,filename,extension,mediaType,sizeBytes,createdAt) VALUES('0198a123-4567-7890-abcd-ef0123456789',1,'x.txt','txt','text/plain',1,1);
-  `)
+  target = await openTestDatabase('cleaner')
+  db = target.database
+  await target.client.query(
+    `INSERT INTO "computers" ("id","name","daemonEndpoint","createdAt","updatedAt") VALUES (1,'A',$1,1,1),(2,'B',$2,1,1)`,
+    [endpointA, endpointB],
+  )
+  await target.client.query(
+    `INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (1,'Agent 1',1,'claude',1,1),(2,'Agent 2',2,'claude',1,1)`,
+  )
+  await target.client.query(
+    `INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (1,'Repo 1','git','https://github.com/x/y.git',1,1)`,
+  )
+  await target.client.query(
+    `INSERT INTO "tasks" ("id","repoId","title","status","closedAt","relatedIds","createdAt","updatedAt") VALUES (1,1,'Old','closed',10,'[2]'::jsonb,1,1),(2,1,'Keep','open',NULL,'[1]'::jsonb,1,1)`,
+  )
+  await target.client.query(
+    `INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","desiredReason","desiredEndedAt","createdAt","updatedAt") VALUES (1,1,1,1,'ended','close',10,1,1),(2,1,2,2,'ended','close',10,1,1)`,
+  )
+  await target.client.query(
+    `INSERT INTO "taskEvents" ("taskId","type","authorType","createdAt","content") VALUES (1,'comment','human',1,'x')`,
+  )
+  await target.client.query(
+    `INSERT INTO "attachments" ("id","taskId","filename","extension","mediaType","sizeBytes","createdAt") VALUES ('0198a123-4567-7890-abcd-ef0123456789',1,'x.txt','txt','text/plain',1,1)`,
+  )
   writeFileSync(join(attachments, '20260813/x.txt'), 'x')
 })
 afterEach(async () => {
   vi.restoreAllMocks()
   await new Promise<void>((resolve) => daemonA.close(() => resolve()))
   await new Promise<void>((resolve) => daemonB.close(() => resolve()))
-  db.close()
+  await target.cleanup()
   rmSync(root, { recursive: true, force: true })
 })
 function cleaner() {
-  return new Cleaner(db.sqlite, new DaemonClient({ timeoutMs: 100 }), {
+  return new Cleaner(db.orm, new DaemonClient({ timeoutMs: 100 }), {
     ttlMs: 100,
     now: () => 1000,
   })
 }
-function expectCentralDataPreserved() {
-  expect(db.sqlite.prepare('SELECT COUNT(*) AS n FROM tasks WHERE id=1').get()).toEqual({
+async function expectCentralDataPreserved() {
+  expect(
+    await target.one<{ n: number }>('SELECT count(*)::int AS n FROM "tasks" WHERE "id"=1'),
+  ).toEqual({ n: 1 })
+  expect(
+    await target.one<{ n: number }>('SELECT count(*)::int AS n FROM "sessions" WHERE "taskId"=1'),
+  ).toEqual({ n: 2 })
+  expect(await target.one('SELECT "relatedIds" FROM "tasks" WHERE "id"=2')).toEqual({
+    relatedIds: [1],
+  })
+  expect(
+    await target.one<{ n: number }>('SELECT count(*)::int AS n FROM "taskEvents" WHERE "taskId"=1'),
+  ).toEqual({ n: 1 })
+  expect(await target.one<{ n: number }>('SELECT count(*)::int AS n FROM "attachments"')).toEqual({
     n: 1,
   })
-  expect(db.sqlite.prepare('SELECT COUNT(*) AS n FROM sessions WHERE taskId=1').get()).toEqual({
-    n: 2,
-  })
-  expect(db.sqlite.prepare('SELECT relatedIds FROM tasks WHERE id=2').get()).toEqual({
-    relatedIds: '[1]',
-  })
-  expect(db.sqlite.prepare('SELECT COUNT(*) AS n FROM taskEvents WHERE taskId=1').get()).toEqual({
-    n: 1,
-  })
-  expect(db.sqlite.prepare('SELECT COUNT(*) AS n FROM attachments').get()).toEqual({ n: 1 })
   expect(existsSync(join(attachments, '20260813/x.txt'))).toBe(true)
 }
 
@@ -100,7 +126,7 @@ it('asks every involved Computer to clean the Task and never mutates central dat
     computerId: 2,
     phase: 'remote',
   })
-  expectCentralDataPreserved()
+  await expectCentralDataPreserved()
 })
 
 it('retries idempotent Task cleanup on later ticks while preserving all central data', async () => {
@@ -114,7 +140,7 @@ it('retries idempotent Task cleanup on later ticks while preserving all central 
     `1:/api/daemon/task/cleanup:1`,
     `b:/api/daemon/task/cleanup:1`,
   ])
-  expectCentralDataPreserved()
+  await expectCentralDataPreserved()
 })
 
 it('aborts and drains an in-flight remote cleanup when stopped without central side effects', async () => {
@@ -128,14 +154,17 @@ it('aborts and drains an in-flight remote cleanup when stopped without central s
       requestClosed = true
     })
   })
-  await new Promise<void>((resolve) =>
-    daemonA.listen(new URL(endpointA).port, '127.0.0.1', resolve),
-  )
+  await new Promise<void>((resolve) => daemonA.listen(0, '127.0.0.1', resolve))
+  const address = daemonA.address()
+  if (!address || typeof address === 'string') throw new Error('missing daemon address')
+  endpointA = `http://127.0.0.1:${address.port}`
+  await target.client.query('UPDATE "computers" SET "daemonEndpoint"=$1 WHERE "id"=1', [endpointA])
   const instance = cleaner()
   const tick = instance.tick()
-  while (!requestStarted) await new Promise((resolve) => setTimeout(resolve, 1))
+  await waitFor(() => requestStarted)
   await instance.stop()
   await tick
+  await waitFor(() => requestClosed)
   expect(requestClosed).toBe(true)
-  expectCentralDataPreserved()
+  await expectCentralDataPreserved()
 })

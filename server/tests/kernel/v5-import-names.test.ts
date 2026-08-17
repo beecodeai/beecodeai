@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { proposedAgentName, resolveUniqueNames } from '../../src/services/v5-import-names.js'
+import { proposedAgentName, resolveUniqueNames } from '../../scripts/v5/import-names.js'
 
 describe('proposedAgentName', () => {
   it('uses trimmed display name when non-empty', () => {

@@ -1,5 +1,9 @@
-import type Database from 'better-sqlite3'
-import { numberArray, stamp } from './business-shared.js'
+import { asc, eq, inArray, sql } from 'drizzle-orm'
+import type { PgUpdateSetSource } from 'drizzle-orm/pg-core'
+import type { CommittedChangeSet } from './committed-changes.js'
+import { recordTaskChange, recordTaskEventChange } from './committed-changes.js'
+import type { ServerOrm } from './db/database.js'
+import { taskEvents, tasks } from './db/schema.js'
 import { extractMentions } from './markdown-mentions.js'
 import type { AppliedTaskAgentChange, TaskAgentSnapshot } from './task-agent-changes.js'
 
@@ -29,7 +33,21 @@ export type TaskEventInput =
       newStage: string
     })
 
+export type TaskTransaction = Parameters<Parameters<ServerOrm['transaction']>[0]>[0]
+export type LockedTask = typeof tasks.$inferSelect
+
 const systemAuthor: Author = { type: 'system', id: null, taskId: null }
+
+export async function lockTaskRows(tx: TaskTransaction, taskIds: number[]): Promise<LockedTask[]> {
+  const orderedIds = [...new Set(taskIds)].sort((left, right) => left - right)
+  if (orderedIds.length === 0) return []
+  return tx
+    .select()
+    .from(tasks)
+    .where(inArray(tasks.id, orderedIds))
+    .orderBy(asc(tasks.id))
+    .for('update')
+}
 
 export function taskEventAuthor(row: Record<string, unknown>): Author {
   const authorType = String(row.authorType)
@@ -51,87 +69,74 @@ export function taskEventAuthor(row: Record<string, unknown>): Author {
   throw new Error(`Unknown task event author type: ${authorType}`)
 }
 
-export function recordTaskEvent(db: Database.Database, input: TaskEventInput): number {
+export async function recordTaskEvent(
+  tx: TaskTransaction,
+  input: TaskEventInput,
+  changes?: CommittedChangeSet,
+): Promise<number> {
+  const [task] = await lockTaskRows(tx, [input.taskId])
+  if (!task) throw new Error(`Task not found: ${input.taskId}`)
+
   const author: Author =
     input.type === 'auto_follow_up' || input.type === 'pull_request_merged'
       ? systemAuthor
       : 'author' in input
         ? input.author
         : systemAuthor
-  const at = input.at ?? stamp()
-  const content = 'content' in input ? input.content : null
-  const agentChanges = input.type === 'agents_updated' ? JSON.stringify(input.changes) : null
-  const relatedTaskId = input.type === 'tasks_linked' ? input.relatedTaskId : null
-  const workflowAction = input.type === 'workflow_action' ? input.workflowAction : null
-  const oldStage = input.type === 'workflow_action' ? input.oldStage : null
-  const newStage = input.type === 'workflow_action' ? input.newStage : null
-  const result = db
-    .prepare(
-      `INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,content,agentChanges,relatedTaskId,workflowAction,oldStage,newStage)
-       VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
-    )
-    .run(
-      input.taskId,
-      input.type,
-      author.id,
-      author.type,
-      author.taskId,
-      at,
-      content,
-      agentChanges,
-      relatedTaskId,
-      workflowAction,
-      oldStage,
-      newStage,
-    )
-  const eventId = Number(result.lastInsertRowid)
-  const updates: string[] = ['lastEventId=?', 'updatedAt=?']
-  const values: unknown[] = [eventId, at]
+  const at = input.at ?? Date.now()
+  const [event] = await tx
+    .insert(taskEvents)
+    .values({
+      taskId: input.taskId,
+      type: input.type,
+      authorId: author.id,
+      authorType: author.type,
+      authorTaskId: author.taskId,
+      createdAt: at,
+      content: 'content' in input ? input.content : null,
+      agentChanges: input.type === 'agents_updated' ? input.changes : null,
+      relatedTaskId: input.type === 'tasks_linked' ? input.relatedTaskId : null,
+      workflowAction: input.type === 'workflow_action' ? input.workflowAction : null,
+      oldStage: input.type === 'workflow_action' ? input.oldStage : null,
+      newStage: input.type === 'workflow_action' ? input.newStage : null,
+    })
+    .returning()
+  if (!event) throw new Error('Task event insert returned no row')
 
+  const updates: PgUpdateSetSource<typeof tasks> = {
+    lastEventId: event.id,
+    updatedAt: at,
+  }
   if (input.type === 'agents_updated') {
-    updates.push('agentIds=?', 'pausedAgentIds=?', 'executorAgentId=?', 'reviewerAgentId=?')
-    values.push(
-      JSON.stringify(input.task.agentIds),
-      JSON.stringify(input.task.pausedAgentIds),
-      input.task.executorAgentId,
-      input.task.reviewerAgentId,
-    )
+    updates.agentIds = input.task.agentIds
+    updates.pausedAgentIds = input.task.pausedAgentIds
+    updates.executorAgentId = input.task.executorAgentId
+    updates.reviewerAgentId = input.task.reviewerAgentId
   } else if (input.type === 'task_closed') {
-    updates.push("status='closed'", 'closedAt=?', 'privilegedMode=0')
-    values.push(at)
+    updates.status = 'closed'
+    updates.closedAt = at
+    updates.privilegedMode = false
   } else if (input.type === 'task_reopened') {
-    updates.push("status='open'", 'closedAt=NULL', 'privilegedMode=0')
+    updates.status = 'open'
+    updates.closedAt = null
+    updates.privilegedMode = false
   } else if (input.type === 'tasks_linked') {
-    const row = db.prepare('SELECT relatedIds FROM tasks WHERE id=?').get(input.taskId) as
-      | { relatedIds: string }
-      | undefined
-    if (!row) throw new Error(`Task not found: ${input.taskId}`)
-    const relatedIds = numberArray(row.relatedIds)
-    if (!relatedIds.includes(input.relatedTaskId)) relatedIds.push(input.relatedTaskId)
-    updates.push('relatedIds=?')
-    values.push(JSON.stringify(relatedIds))
+    updates.relatedIds = task.relatedIds.includes(input.relatedTaskId)
+      ? task.relatedIds
+      : [...task.relatedIds, input.relatedTaskId]
   } else if (input.type === 'workflow_action') {
-    updates.push('workflowStage=?')
-    values.push(input.newStage)
-    if (input.workflowAction === 'enter-privileged') updates.push('privilegedMode=1')
+    updates.workflowStage = input.newStage
+    if (input.workflowAction === 'enter-privileged') updates.privilegedMode = true
     else if (input.workflowAction === 'exit-privileged' || input.newStage === 'done')
-      updates.push('privilegedMode=0')
+      updates.privilegedMode = false
   } else if (input.type === 'task_triggered') {
-    updates.push('lastTriggeredAt=?')
-    values.push(at)
+    updates.lastTriggeredAt = at
   }
 
   if ((input.type === 'comment' || input.type === 'workflow_action') && input.content) {
     const mentions = extractMentions(input.content)
-    const row = db
-      .prepare('SELECT credentialIds,referencedRepoIds FROM tasks WHERE id=?')
-      .get(input.taskId) as { credentialIds: string; referencedRepoIds: string } | undefined
-    if (!row) throw new Error(`Task not found: ${input.taskId}`)
-    updates.push('credentialIds=?', 'referencedRepoIds=?')
-    values.push(
-      JSON.stringify([...new Set([...numberArray(row.credentialIds), ...mentions.credentialIds])]),
-      JSON.stringify([...new Set([...numberArray(row.referencedRepoIds), ...mentions.repoIds])]),
-    )
+    updates.credentialIds = [...new Set([...task.credentialIds, ...mentions.credentialIds])]
+    updates.referencedRepoIds = [...new Set([...task.referencedRepoIds, ...mentions.repoIds])]
   }
 
   const closesActivity =
@@ -142,18 +147,21 @@ export function recordTaskEvent(db: Database.Database, input: TaskEventInput): n
       ['comment', 'workflow_action', 'agents_updated', 'task_closed', 'task_reopened'].includes(
         input.type,
       ))
-  if (closesActivity) updates.push('autoFollowUpLastActivityAt=NULL')
-  else if (recordsActivity) {
-    updates.push(
-      'autoFollowUpLastActivityAt=CASE WHEN autoFollowUpEnabled=1 THEN ? ELSE autoFollowUpLastActivityAt END',
-    )
-    values.push(at)
-  }
+  if (closesActivity) updates.autoFollowUpLastActivityAt = null
+  else if (recordsActivity)
+    updates.autoFollowUpLastActivityAt = sql`CASE WHEN ${tasks.autoFollowUpEnabled} THEN ${at} ELSE ${tasks.autoFollowUpLastActivityAt} END`
 
-  values.push(input.taskId)
-  const changed = db.prepare(`UPDATE tasks SET ${updates.join(',')} WHERE id=?`).run(...values)
-  if (changed.changes !== 1) throw new Error(`Task not found: ${input.taskId}`)
-  return eventId
+  const [updated] = await tx
+    .update(tasks)
+    .set(updates)
+    .where(eq(tasks.id, input.taskId))
+    .returning()
+  if (!updated) throw new Error(`Task not found: ${input.taskId}`)
+  if (changes) {
+    recordTaskChange(changes, input.type === 'task_created' ? 'created' : 'updated', updated)
+    recordTaskEventChange(changes, event)
+  }
+  return event.id
 }
 
 const eventTypes = new Set([
@@ -183,8 +191,13 @@ export function taskEventRow(row: Record<string, unknown>): Record<string, unkno
     ...(row.content === null ? {} : { content: String(row.content) }),
     ...(row.agentChanges === null
       ? {}
-      : { changes: JSON.parse(String(row.agentChanges)) as unknown[] }),
-    ...(row.relatedTaskId === null ? {} : { relatedTaskId: String(row.relatedTaskId) }),
+      : {
+          changes:
+            typeof row.agentChanges === 'string'
+              ? (JSON.parse(row.agentChanges) as unknown[])
+              : row.agentChanges,
+        }),
+    ...(row.relatedTaskId === null ? {} : { relatedTaskId: Number(row.relatedTaskId) }),
     ...(row.workflowAction === null ? {} : { workflowAction: String(row.workflowAction) }),
     ...(row.oldStage === null ? {} : { oldStage: String(row.oldStage) }),
     ...(row.newStage === null ? {} : { newStage: String(row.newStage) }),

@@ -1,5 +1,9 @@
-import type Database from 'better-sqlite3'
-import { numberArray } from './business-shared.js'
+import { and, eq } from 'drizzle-orm'
+import { type CommittedChangeSet, recordSessionChange } from './committed-changes.js'
+import type { ServerOrm } from './db/database.js'
+import { agents, sessions, tasks } from './db/schema.js'
+import type { TaskTransaction } from './task-events.js'
+
 export type EndReason = 'task_lifecycle' | 'agent_paused' | 'close' | 'abandon' | 'computer_deleted'
 export interface SessionEffect {
   sessionId: number
@@ -11,61 +15,79 @@ export interface SessionPlan {
   ensure: SessionEffect[]
   stop: Array<SessionEffect & { reason: EndReason }>
 }
-export function planSessionTarget(
-  db: Database.Database,
+
+export async function planSessionTarget(
+  db: ServerOrm | TaskTransaction,
   taskId: number,
   at: number,
   options: { endReason?: EndReason } = {},
-): SessionPlan {
-  const task = db.prepare('SELECT * FROM tasks WHERE id=?').get(taskId) as
-    | Record<string, unknown>
-    | undefined
-  if (!task) throw new Error('TaskNotFound')
-  const ensure: SessionEffect[] = [],
-    stop: Array<SessionEffect & { reason: EndReason }> = [],
-    activeIds = task.status === 'open' ? numberArray(task.agentIds) : []
-  const rows = db
-    .prepare("SELECT * FROM sessions WHERE taskId=? AND desiredState='active'")
-    .all(taskId) as Record<string, unknown>[]
-  for (const row of rows)
-    if (!activeIds.includes(Number(row.agentId))) {
+  changes?: CommittedChangeSet,
+): Promise<SessionPlan> {
+  const action = async (tx: TaskTransaction): Promise<SessionPlan> => {
+    const [task] = await tx.select().from(tasks).where(eq(tasks.id, taskId)).for('update')
+    if (!task) throw new Error('TaskNotFound')
+
+    const ensure: SessionEffect[] = []
+    const stop: Array<SessionEffect & { reason: EndReason }> = []
+    const activeIds = task.status === 'open' ? task.agentIds : []
+    const active = await tx
+      .select()
+      .from(sessions)
+      .where(and(eq(sessions.taskId, taskId), eq(sessions.desiredState, 'active')))
+
+    for (const row of active) {
+      if (activeIds.includes(row.agentId)) continue
       const reason =
         options.endReason ?? (task.status === 'closed' ? 'task_lifecycle' : 'agent_paused')
-      db.prepare(
-        "UPDATE sessions SET desiredState='ended',desiredReason=?,desiredEndedAt=?,updatedAt=? WHERE id=? AND desiredState='active'",
-      ).run(reason, at, at, row.id)
-      stop.push({ ...normalize(row), reason })
+      const [ended] = await tx
+        .update(sessions)
+        .set({ desiredState: 'ended', desiredReason: reason, desiredEndedAt: at, updatedAt: at })
+        .where(and(eq(sessions.id, row.id), eq(sessions.desiredState, 'active')))
+        .returning()
+      if (ended) {
+        if (changes) recordSessionChange(changes, 'updated', ended)
+        stop.push({ ...normalize(ended), reason })
+      }
     }
-  for (const agentId of activeIds) {
-    const existing = db
-      .prepare("SELECT * FROM sessions WHERE taskId=? AND agentId=? AND desiredState='active'")
-      .get(taskId, agentId) as Record<string, unknown> | undefined
-    if (existing) {
-      ensure.push(normalize(existing))
-      continue
+
+    for (const agentId of activeIds) {
+      const existing = active.find((row) => row.agentId === agentId)
+      if (existing) {
+        ensure.push(normalize(existing))
+        continue
+      }
+      const [agent] = await tx
+        .select({ computerId: agents.computerId })
+        .from(agents)
+        .where(eq(agents.id, agentId))
+      if (!agent) throw new Error('AgentNotFound')
+      const [created] = await tx
+        .insert(sessions)
+        .values({
+          taskId,
+          agentId,
+          computerId: agent.computerId,
+          desiredState: 'active',
+          createdAt: at,
+          updatedAt: at,
+        })
+        .returning()
+      if (!created) throw new Error('SessionInsertFailed')
+      if (changes) recordSessionChange(changes, 'created', created)
+      ensure.push(normalize(created))
     }
-    const agent = db.prepare('SELECT computerId FROM agents WHERE id=?').get(agentId) as {
-      computerId: number
-    }
-    const result = db
-      .prepare(
-        "INSERT INTO sessions(taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(?,?,?,'active',?,?)",
-      )
-      .run(taskId, agentId, agent.computerId, at, at)
-    ensure.push({
-      sessionId: Number(result.lastInsertRowid),
-      taskId,
-      agentId,
-      computerId: agent.computerId,
-    })
+    return { ensure, stop }
   }
-  return { ensure, stop }
+
+  if (changes) return action(db as TaskTransaction)
+  return (db as ServerOrm).transaction(action)
 }
-function normalize(v: Record<string, unknown>): SessionEffect {
+
+function normalize(v: typeof sessions.$inferSelect): SessionEffect {
   return {
-    sessionId: Number(v.id),
-    taskId: Number(v.taskId),
-    agentId: Number(v.agentId),
-    computerId: Number(v.computerId),
+    sessionId: v.id,
+    taskId: v.taskId,
+    agentId: v.agentId,
+    computerId: v.computerId,
   }
 }

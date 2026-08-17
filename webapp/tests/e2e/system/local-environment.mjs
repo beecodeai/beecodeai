@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -116,14 +117,15 @@ export async function resolveAcceptanceNetwork(options, reservePort = reserveLoo
   }
 }
 
-export function buildServerRuntimeConfiguration(network, isolationRoot) {
+export function buildServerRuntimeConfiguration(network, isolationRoot, databaseUrl) {
   return {
     env: {
       BEECODEAI_SERVER_ENV: 'acceptance',
       BEECODEAI_SERVER_HOST: network.serverBindHost,
       BEECODEAI_SERVER_PORT: String(network.serverPort),
       BEECODEAI_SERVER_PUBLIC_URL: network.serverUrl,
-      BEECODEAI_SERVER_DB_PATH: join(isolationRoot, 'server.db'),
+      BEECODEAI_SERVER_DATABASE_URL: databaseUrl,
+      BEECODEAI_SERVER_DATABASE_POOL_MAX: '2',
       BEECODEAI_SERVER_ATTACHMENT_DIR: join(isolationRoot, 'attachments'),
     },
     viteEnv: {
@@ -258,6 +260,7 @@ export async function cleanupEnvironment({
   keepData,
   stopTimeoutMs = 5_000,
   ports = [],
+  cleanupDatabase,
 }) {
   const errors = []
   for (const child of [...children].reverse()) {
@@ -271,6 +274,13 @@ export async function cleanupEnvironment({
   for (const port of ports) {
     try {
       await assertPortAvailable(port)
+    } catch (error) {
+      errors.push(error)
+    }
+  }
+  if (!keepData && cleanupDatabase) {
+    try {
+      await cleanupDatabase()
     } catch (error) {
       errors.push(error)
     }
@@ -534,6 +544,25 @@ export async function prepareComputerIdentity({
   return computerId
 }
 
+function acceptanceDatabaseUrl(databaseName) {
+  const base = process.env.PG17_APP_DATABASE_URL
+  if (!base) throw new Error('PG17_APP_DATABASE_URL is required for local acceptance')
+  const url = new URL(base)
+  url.pathname = `/${databaseName}`
+  return url.toString()
+}
+
+async function provisionAcceptanceDatabase(action, databaseName) {
+  await runCommand(
+    'npm',
+    ['run', 'db:provision', '--', action, 'run', databaseName.slice('beecodeai_test_r'.length)],
+    {
+      cwd: serverRoot,
+      env: process.env,
+    },
+  )
+}
+
 export async function startLocalAcceptanceEnvironment(
   options,
   { build = true, onWebSetupReady } = {},
@@ -543,6 +572,7 @@ export async function startLocalAcceptanceEnvironment(
   let stopping = false
   let cleanupPromise = null
   let network
+  let databaseName = null
 
   const cleanup = () => {
     if (!cleanupPromise) {
@@ -552,6 +582,10 @@ export async function startLocalAcceptanceEnvironment(
         root: isolationRoot,
         keepData: options.keepData,
         ports: network ? [network.serverPort, network.daemonPort, network.webappPort] : [],
+        cleanupDatabase:
+          databaseName && !options.keepData
+            ? () => provisionAcceptanceDatabase('drop', databaseName)
+            : undefined,
       })
     }
     return cleanupPromise
@@ -564,8 +598,14 @@ export async function startLocalAcceptanceEnvironment(
       [network.serverPort, network.daemonPort, network.webappPort].map(assertPortAvailable),
     )
     isolationRoot = await createIsolation()
+    databaseName = `beecodeai_test_r${randomUUID().replaceAll('-', '').slice(0, 12)}`
+    await provisionAcceptanceDatabase('create', databaseName)
 
-    const serverRuntime = buildServerRuntimeConfiguration(network, isolationRoot)
+    const serverRuntime = buildServerRuntimeConfiguration(
+      network,
+      isolationRoot,
+      acceptanceDatabaseUrl(databaseName),
+    )
     const server = startProduct(['run', 'start:production'], {
       cwd: serverRoot,
       env: serverRuntime.env,

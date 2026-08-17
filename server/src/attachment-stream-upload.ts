@@ -8,7 +8,6 @@ import { parse } from './business-shared.js'
 import type { ServerDependencies } from './dependencies.js'
 import { errorCodeToHttpStatus, RpcError } from './errors.js'
 import { logHttp } from './request-logger.js'
-import { mapSqliteError } from './sqlite-errors.js'
 
 const DEFAULT_UPLOAD_MAX_BYTES = 200 * 1024 * 1024
 const MAX_MULTIPART_OVERHEAD_BYTES = 64 * 1024
@@ -77,9 +76,8 @@ export async function handleAttachmentStreamUpload(
     }
     const fail = (error: unknown) => {
       void writeFinished?.catch(() => undefined)
-      const mapped = mapSqliteError(error)
       const rpcError =
-        mapped instanceof RpcError ? mapped : new RpcError('InternalError', 'Internal error')
+        error instanceof RpcError ? error : new RpcError('InternalError', 'Internal error')
       finish(errorCodeToHttpStatus(rpcError.code), {
         code: rpcError.code,
         message: rpcError.message,
@@ -172,7 +170,7 @@ export async function handleAttachmentStreamUpload(
           filename: fileFilename,
           mediaType: fileMediaType,
         })
-        const attachment = commitAttachment(deps, {
+        const attachment = await commitAttachment(deps, {
           ...metadata,
           tempPath,
           sizeBytes,

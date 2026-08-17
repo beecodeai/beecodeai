@@ -1,61 +1,86 @@
-import type Database from 'better-sqlite3'
-import { taskRow } from './business-shared.js'
+import type { ServerOrm } from './db/database.js'
 import type { GlobalEventPublisher } from './global-events.js'
-import type { TaskEventPublisher } from './task-event-publisher.js'
+import type { PublishedTaskEvent, TaskEventPublisher } from './task-event-publisher.js'
+import type { TaskTransaction } from './task-events.js'
 
-type Rows = Map<string, Record<string, unknown>>
-export type ChangeSnapshot = { tasks: Rows; sessions: Rows; maxEventId: number }
+export type ProjectionChange = {
+  kind: 'created' | 'updated'
+  row: Record<string, unknown>
+}
 
-function rows(db: Database.Database, table: 'tasks' | 'sessions'): Rows {
-  return new Map(
-    (db.prepare(`SELECT * FROM ${table}`).all() as Record<string, unknown>[]).map((row) => [
-      String(row.id),
-      row,
-    ]),
-  )
+export interface CommittedChangeSet {
+  readonly tasks: Map<number, ProjectionChange>
+  readonly sessions: Map<number, ProjectionChange>
+  readonly taskEvents: PublishedTaskEvent[]
 }
-function changed(before: Record<string, unknown> | undefined, after: Record<string, unknown>) {
-  return !before || JSON.stringify(before) !== JSON.stringify(after)
+
+export function createCommittedChangeSet(): CommittedChangeSet {
+  return { tasks: new Map(), sessions: new Map(), taskEvents: [] }
 }
+
+function recordProjection(
+  projections: Map<number, ProjectionChange>,
+  id: number,
+  kind: ProjectionChange['kind'],
+  row: Record<string, unknown>,
+): void {
+  const previous = projections.get(id)
+  projections.set(id, {
+    kind: previous?.kind === 'created' ? 'created' : kind,
+    row,
+  })
+}
+
+export function recordTaskChange(
+  changes: CommittedChangeSet,
+  kind: ProjectionChange['kind'],
+  row: Record<string, unknown>,
+): void {
+  recordProjection(changes.tasks, Number(row.id), kind, row)
+}
+
+export function recordSessionChange(
+  changes: CommittedChangeSet,
+  kind: ProjectionChange['kind'],
+  row: Record<string, unknown>,
+): void {
+  recordProjection(changes.sessions, Number(row.id), kind, row)
+}
+
+export function recordTaskEventChange(
+  changes: CommittedChangeSet,
+  event: PublishedTaskEvent,
+): void {
+  changes.taskEvents.push(event)
+}
+
 export class CommittedChangePublisher {
-  private publishedThrough: number
   constructor(
-    private readonly db: Database.Database,
     private readonly globalEvents: GlobalEventPublisher,
-    private readonly taskEvents: TaskEventPublisher,
-  ) {
-    this.publishedThrough = this.maxEventId()
+    private readonly taskEventPublisher: TaskEventPublisher,
+  ) {}
+
+  async transaction<T>(
+    orm: ServerOrm,
+    action: (tx: TaskTransaction, changes: CommittedChangeSet) => Promise<T>,
+    publishProjections = true,
+  ): Promise<T> {
+    const committed = await orm.transaction(async (tx) => {
+      const changes = createCommittedChangeSet()
+      const value = await action(tx, changes)
+      return { changes, value }
+    })
+    this.publish(committed.changes, publishProjections)
+    return committed.value
   }
-  capture(): ChangeSnapshot {
-    const maxEventId = this.maxEventId()
-    return { tasks: rows(this.db, 'tasks'), sessions: rows(this.db, 'sessions'), maxEventId }
-  }
-  publish(before: ChangeSnapshot, publishProjections = true): void {
+
+  publish(changes: CommittedChangeSet, publishProjections = true): void {
     if (publishProjections) {
-      for (const [id, task] of rows(this.db, 'tasks'))
-        if (changed(before.tasks.get(id), task))
-          this.globalEvents.publish({
-            type: before.tasks.has(id) ? 'task.updated' : 'task.created',
-            task: taskRow(task),
-          })
-      for (const [id, session] of rows(this.db, 'sessions'))
-        if (changed(before.sessions.get(id), session))
-          this.globalEvents.publish({
-            type: before.sessions.has(id) ? 'session.updated' : 'session.created',
-            session,
-          })
+      for (const change of changes.tasks.values())
+        this.globalEvents.publish({ type: `task.${change.kind}`, task: change.row })
+      for (const change of changes.sessions.values())
+        this.globalEvents.publish({ type: `session.${change.kind}`, session: change.row })
     }
-    const events = this.db
-      .prepare('SELECT * FROM taskEvents WHERE id>? ORDER BY id')
-      .all(Math.max(before.maxEventId, this.publishedThrough)) as Record<string, unknown>[]
-    for (const event of events) {
-      this.taskEvents.publish({ ...event, id: Number(event.id), taskId: Number(event.taskId) })
-      this.publishedThrough = Number(event.id)
-    }
-  }
-  private maxEventId(): number {
-    return (
-      this.db.prepare('SELECT COALESCE(MAX(id),0) AS id FROM taskEvents').get() as { id: number }
-    ).id
+    for (const event of changes.taskEvents) this.taskEventPublisher.publish(event)
   }
 }

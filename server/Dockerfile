@@ -20,7 +20,8 @@ COPY server/tsconfig.json ./
 COPY server/src ./src
 COPY server/scripts/build-production.mjs ./scripts/build-production.mjs
 RUN npm run build:production -- --output /build/server-dist \
-  && npm prune --omit=dev
+  && npm prune --omit=dev --omit=optional \
+  && npm pkg delete devDependencies
 
 FROM node:24-bookworm-slim
 ARG BEECODEAI_BUILD_ID
@@ -37,11 +38,11 @@ COPY --from=server-build /build/server-dist ./dist
 COPY server/drizzle ./drizzle
 COPY --from=web-build /build/web ./web
 RUN test -f /app/web/index.html \
-  && mkdir -p /var/lib/beecodeai-server \
-  && chown node:node /var/lib/beecodeai-server
+  && mkdir -p /var/lib/beecodeai-server/attachments \
+  && chown -R node:node /var/lib/beecodeai-server
 USER node
 EXPOSE 9630
-VOLUME ["/var/lib/beecodeai-server"]
+VOLUME ["/var/lib/beecodeai-server/attachments"]
 HEALTHCHECK --interval=10s --timeout=4s --start-period=10s --retries=3 \
   CMD ["node", "dist/container-healthcheck.js"]
 CMD ["node", "dist/index.js"]

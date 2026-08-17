@@ -1,6 +1,8 @@
-import type Database from 'better-sqlite3'
+import { eq } from 'drizzle-orm'
 import { z } from 'zod'
-import { getRow, IdSchema, numberArray, objectNotFound } from './business-shared.js'
+import { IdSchema, numberArray } from './business-shared.js'
+import type { ServerOrm } from './db/database.js'
+import { sessions, tasks } from './db/schema.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import type { Author } from './task-events.js'
 
@@ -9,6 +11,7 @@ type Context = {
   agentId: number
   taskId: number
 }
+
 function parseContext(encoded: string): Context {
   if (!/^[A-Za-z0-9_-]+$/.test(encoded))
     throw new RpcError('InvalidParams', 'Invalid Session context')
@@ -28,43 +31,51 @@ function parseContext(encoded: string): Context {
   if (!result.success) throw new RpcError('InvalidParams', 'Invalid Session context')
   return result.data
 }
-export function resolveRequestAuthor(ctx: Parameters<RpcHandler>[0]): Author {
+
+export async function resolveRequestAuthor(ctx: Parameters<RpcHandler>[0]): Promise<Author> {
   if (!ctx.sessionContext) return { type: 'human', id: null, taskId: null }
   const context = parseContext(ctx.sessionContext)
-  const db = ctx.deps.db.sqlite
-  const session = getRow(db, 'sessions', context.sessionId)
+  const [session] = await ctx.deps.db.orm
+    .select({ taskId: sessions.taskId, agentId: sessions.agentId })
+    .from(sessions)
+    .where(eq(sessions.id, context.sessionId))
+    .limit(1)
   if (!session)
     throw new RpcError('SessionNotFound', 'Session not found', { sessionId: context.sessionId })
-  const taskId = Number(session.taskId)
-  const agentId = Number(session.agentId)
-  const task = getRow(db, 'tasks', taskId)
-  if (!task) objectNotFound('task', taskId)
-  return { type: 'agent', id: agentId, taskId }
+  const [task] = await ctx.deps.db.orm
+    .select({ id: tasks.id })
+    .from(tasks)
+    .where(eq(tasks.id, session.taskId))
+    .limit(1)
+  if (!task)
+    throw new RpcError('ObjectNotFound', 'task not found', {
+      objectType: 'task',
+      objectId: String(session.taskId),
+    })
+  return { type: 'agent', id: session.agentId, taskId: session.taskId }
 }
 
-export function isPrivilegedExecutor(db: Database.Database, author: Author): boolean {
+export async function isPrivilegedExecutor(db: ServerOrm, author: Author): Promise<boolean> {
   if (author.type !== 'agent' || author.taskId === null) return false
-  const task = getRow(db, 'tasks', author.taskId)
+  const [task] = await db.select().from(tasks).where(eq(tasks.id, author.taskId)).limit(1)
   if (!task) return false
-  const activeAgentIds = numberArray(task.agentIds)
   return (
     task.status === 'open' &&
-    Boolean(task.privilegedMode) &&
+    task.privilegedMode &&
     task.executorAgentId === author.id &&
-    activeAgentIds.includes(author.id)
+    numberArray(task.agentIds).includes(author.id)
   )
 }
 
-export function isActiveTaskRole(
-  db: Database.Database,
+export async function isActiveTaskRole(
+  db: ServerOrm,
   author: Author,
   taskId: number,
   role: 'executor' | 'reviewer',
-): boolean {
+): Promise<boolean> {
   if (author.type !== 'agent' || author.taskId !== taskId) return false
-  const task = getRow(db, 'tasks', taskId)
+  const [task] = await db.select().from(tasks).where(eq(tasks.id, taskId)).limit(1)
   if (task?.status !== 'open') return false
-  const activeAgentIds = numberArray(task.agentIds)
   const roleAgentId = role === 'executor' ? task.executorAgentId : task.reviewerAgentId
-  return roleAgentId === author.id && activeAgentIds.includes(author.id)
+  return roleAgentId === author.id && numberArray(task.agentIds).includes(author.id)
 }

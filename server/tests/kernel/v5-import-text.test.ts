@@ -3,7 +3,7 @@ import {
   rewriteAgentChanges,
   rewriteIdArray,
   rewriteMentions,
-} from '../../src/services/v5-import-text.js'
+} from '../../scripts/v5/import-text.js'
 
 const maps = {
   agents: new Map([

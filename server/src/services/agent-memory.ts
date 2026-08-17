@@ -1,4 +1,6 @@
-import type Database from 'better-sqlite3'
+import { and, eq, inArray, sql } from 'drizzle-orm'
+import type { ServerOrm } from '../db/database.js'
+import { agents, memories, memoryReinforces, repos, tasks } from '../db/schema.js'
 import { RpcError } from '../errors.js'
 
 export const AGENT_MEMORY_CAPACITY_CHARS = 8_000
@@ -56,22 +58,9 @@ interface MutationInput {
   repoId?: number
   now?: number
 }
-interface MemoryDbRow {
-  id: number
-  scope: string
-  agentId: number | null
-  repoId: number | null
-  content: string
-  maintainedBy: string
-  createdTaskId: number | null
-  createdAgentId: number | null
-  lastUsedTaskId: number | null
-  usedTaskCount: number
-  lastActivatedAt: number
-  createdAt: number
-  updatedAt: number
-  deletedAt: number | null
-}
+type MemoryDbRow = typeof memories.$inferSelect
+type Transaction = Parameters<Parameters<ServerOrm['transaction']>[0]>[0]
+type Db = ServerOrm | Transaction
 interface AgentTaskContext {
   taskId: number
   repoId: number
@@ -81,55 +70,57 @@ interface AgentTaskContext {
 function unicodeLength(value: string): number {
   return Array.from(value).length
 }
-function assertExists(db: Database.Database, table: 'agents' | 'repos', id: number): void {
-  if (db.prepare(`SELECT id FROM ${table} WHERE id=?`).get(id)) return
+
+async function assertExists(db: Db, table: 'agents' | 'repos', id: number): Promise<void> {
+  const rows =
+    table === 'agents'
+      ? await db.select({ id: agents.id }).from(agents).where(eq(agents.id, id)).limit(1)
+      : await db.select({ id: repos.id }).from(repos).where(eq(repos.id, id)).limit(1)
+  if (rows.length > 0) return
   const objectType = table === 'agents' ? 'agent' : 'repo'
   throw new RpcError(
     'ObjectNotFound',
     `${objectType === 'agent' ? 'Agent' : 'Repo'} ${id} 不存在`,
-    {
-      objectType,
-      objectId: id,
-    },
+    { objectType, objectId: id },
   )
 }
+
 function parseTaskAgentIds(taskId: number, value: unknown): number[] {
-  if (typeof value !== 'string') throw new Error(`任务 ${taskId} 的 agent_ids 数据无效`)
-  const parsed = JSON.parse(value) as unknown
-  if (!Array.isArray(parsed) || !parsed.every((id) => Number.isSafeInteger(id) && id > 0)) {
+  if (!Array.isArray(value) || !value.every((id) => Number.isSafeInteger(id) && id > 0))
     throw new Error(`任务 ${taskId} 的 agent_ids 数据无效`)
-  }
-  return parsed
+  return value
 }
-function agentTaskContext(
-  db: Database.Database,
+
+async function agentTaskContext(
+  db: Db,
   actor: AgentMemoryActor,
   required: boolean,
-): AgentTaskContext | null {
+): Promise<AgentTaskContext | null> {
   if (actor.author_type !== 'agent') {
     if (required) throw new RpcError('InvalidParams', '此操作只能由 Agent 执行')
     return null
   }
   if (!actor.author_id) throw new RpcError('InvalidParams', 'Agent 操作缺少 authorId')
-  assertExists(db, 'agents', actor.author_id)
+  await assertExists(db, 'agents', actor.author_id)
   if (!actor.author_task_id) {
     if (required) throw new RpcError('InvalidParams', 'Agent Memory 操作缺少 Task 上下文')
     return null
   }
-  const task = db
-    .prepare('SELECT repoId,agentIds FROM tasks WHERE id=?')
-    .get(actor.author_task_id) as { repoId: number; agentIds: unknown } | undefined
-  if (!task) {
+  const [task] = await db
+    .select({ repoId: tasks.repoId, agentIds: tasks.agentIds })
+    .from(tasks)
+    .where(eq(tasks.id, actor.author_task_id))
+    .limit(1)
+  if (!task)
     throw new RpcError('ObjectNotFound', `任务 ${actor.author_task_id} 不存在`, {
       objectType: 'task',
       objectId: actor.author_task_id,
     })
-  }
-  if (!parseTaskAgentIds(actor.author_task_id, task.agentIds).includes(actor.author_id)) {
+  if (!parseTaskAgentIds(actor.author_task_id, task.agentIds).includes(actor.author_id))
     throw new RpcError('InvalidParams', `Agent ${actor.author_id} 不是 Task 当前成员`)
-  }
   return { taskId: actor.author_task_id, repoId: task.repoId, agentId: actor.author_id }
 }
+
 function validateContent(content: string): void {
   if (content.trim().length === 0) throw new RpcError('InvalidParams', 'Memory 内容不能为空')
 }
@@ -140,9 +131,8 @@ function validateIds(ids: readonly number[]): void {
 function toMemory(row: MemoryDbRow): AgentMemory {
   if (row.scope !== 'agent' && row.scope !== 'repo')
     throw new Error(`未知 Memory scope: ${row.scope}`)
-  if (row.maintainedBy !== 'human' && row.maintainedBy !== 'agent') {
+  if (row.maintainedBy !== 'human' && row.maintainedBy !== 'agent')
     throw new Error(`未知 Memory maintained_by: ${row.maintainedBy}`)
-  }
   const validOwner =
     row.scope === 'agent'
       ? row.agentId !== null && row.repoId === null
@@ -165,15 +155,18 @@ function toMemory(row: MemoryDbRow): AgentMemory {
     deleted_at: row.deletedAt,
   }
 }
-function loadByIds(db: Database.Database, ids: readonly number[]): MemoryDbRow[] {
+
+async function loadByIds(db: Db, ids: readonly number[]): Promise<MemoryDbRow[]> {
   validateIds(ids)
-  const rows = db
-    .prepare(`SELECT * FROM memories WHERE id IN (${ids.map(() => '?').join(',')})`)
-    .all(...ids) as MemoryDbRow[]
+  const rows = await db
+    .select()
+    .from(memories)
+    .where(inArray(memories.id, [...ids]))
   if (rows.length !== ids.length) throw new RpcError('InvalidParams', '部分 Memory 不存在')
   const byId = new Map(rows.map((row) => [row.id, row]))
   return ids.map((id) => byId.get(id) as MemoryDbRow)
 }
+
 function selectedScopes(input: MemoryProjectionInput): MemoryScope[] {
   const scopes = input.scopes ?? (input.actor.author_type === 'agent' ? ['agent', 'repo'] : [])
   if (scopes.length === 0) throw new RpcError('InvalidParams', '至少选择一个 Memory scope')
@@ -181,22 +174,22 @@ function selectedScopes(input: MemoryProjectionInput): MemoryScope[] {
     throw new RpcError('InvalidParams', 'Memory scope 不能重复')
   return scopes
 }
-function projectionOwners(db: Database.Database, input: MemoryProjectionInput) {
+
+async function projectionOwners(db: Db, input: MemoryProjectionInput) {
   const scopes = selectedScopes(input)
   if (input.actor.author_type === 'human') {
     const usesAgent = scopes.includes('agent')
     const usesRepo = scopes.includes('repo')
-    if (usesAgent !== (input.agentId !== undefined) || usesRepo !== (input.repoId !== undefined)) {
+    if (usesAgent !== (input.agentId !== undefined) || usesRepo !== (input.repoId !== undefined))
       throw new RpcError('InvalidParams', 'Human Memory 投影的 scope 与 owner 参数不匹配')
-    }
-    if (input.agentId !== undefined) assertExists(db, 'agents', input.agentId)
-    if (input.repoId !== undefined) assertExists(db, 'repos', input.repoId)
+    if (input.agentId !== undefined) await assertExists(db, 'agents', input.agentId)
+    if (input.repoId !== undefined) await assertExists(db, 'repos', input.repoId)
     return { scopes, agentId: input.agentId, repoId: input.repoId }
   }
   if (!input.actor.author_id) throw new RpcError('InvalidParams', 'Agent Memory 读取缺少 authorId')
   if (input.agentId !== undefined)
     throw new RpcError('InvalidParams', 'Agent 不能自报 Agent Memory owner')
-  const task = agentTaskContext(db, input.actor, false)
+  const task = await agentTaskContext(db, input.actor, false)
   let repoId = input.repoId
   if (scopes.includes('repo') && repoId === undefined) {
     if (!task) {
@@ -208,22 +201,27 @@ function projectionOwners(db: Database.Database, input: MemoryProjectionInput) {
   }
   if (!scopes.includes('repo') && repoId !== undefined)
     throw new RpcError('InvalidParams', '未选择 Repo scope 时不能传 repoId')
-  if (repoId !== undefined) assertExists(db, 'repos', repoId)
+  if (repoId !== undefined) await assertExists(db, 'repos', repoId)
   return { scopes, agentId: input.actor.author_id, repoId }
 }
-function readPool(db: Database.Database, scope: MemoryScope, ownerId: number) {
-  const ownerColumn = scope === 'agent' ? 'agentId' : 'repoId'
-  return (
-    db
-      .prepare(`SELECT * FROM memories WHERE scope=? AND ${ownerColumn}=?`)
-      .all(scope, ownerId) as MemoryDbRow[]
-  ).map(toMemory)
+
+async function readPool(db: Db, scope: MemoryScope, ownerId: number) {
+  const rows = await db
+    .select()
+    .from(memories)
+    .where(
+      scope === 'agent'
+        ? and(eq(memories.scope, scope), eq(memories.agentId, ownerId))
+        : and(eq(memories.scope, scope), eq(memories.repoId, ownerId)),
+    )
+  return rows.map(toMemory)
 }
+
 export function buildMemoryPoolState(
-  memories: readonly AgentMemory[],
+  memoryRows: readonly AgentMemory[],
   includeForgotten = false,
 ): { context: MemoryEffectiveContext; memories: AgentMemoryView[] } {
-  const current = memories
+  const current = memoryRows
     .filter((memory) => memory.deleted_at === null)
     .sort((a, b) => b.last_activated_at - a.last_activated_at || b.id - a.id)
   let remaining = AGENT_MEMORY_CAPACITY_CHARS
@@ -242,9 +240,9 @@ export function buildMemoryPoolState(
       content_chars: contentChars,
     }
   })
-  if (includeForgotten) {
+  if (includeForgotten)
     views.push(
-      ...memories
+      ...memoryRows
         .filter((memory) => memory.deleted_at !== null)
         .sort((a, b) => (b.deleted_at ?? 0) - (a.deleted_at ?? 0) || b.id - a.id)
         .map((memory) => ({
@@ -254,33 +252,36 @@ export function buildMemoryPoolState(
           content_chars: unicodeLength(memory.content),
         })),
     )
-  }
   return {
     context: { capacity_chars: AGENT_MEMORY_CAPACITY_CHARS, used_chars: usedChars },
     memories: views,
   }
 }
-export function listAgentMemoryState(
-  db: Database.Database,
+
+export async function listAgentMemoryState(
+  db: ServerOrm,
   input: MemoryProjectionInput,
-): AgentMemoryState {
-  const owners = projectionOwners(db, input)
+): Promise<AgentMemoryState> {
+  const owners = await projectionOwners(db, input)
   const state: AgentMemoryState = { effective_contexts: {}, memories: [] }
   for (const scope of owners.scopes) {
     const ownerId = scope === 'agent' ? owners.agentId : owners.repoId
     if (!ownerId) throw new Error(`Memory ${scope} owner 缺失`)
-    const pool = buildMemoryPoolState(readPool(db, scope, ownerId), input.includeForgotten ?? false)
+    const pool = buildMemoryPoolState(
+      await readPool(db, scope, ownerId),
+      input.includeForgotten ?? false,
+    )
     state.effective_contexts[scope] = pool.context
     state.memories.push(...pool.memories)
   }
   return state
 }
-function mutationOwner(db: Database.Database, input: MutationInput, scope: MemoryScope) {
+
+async function mutationOwner(db: Db, input: MutationInput, scope: MemoryScope) {
   if (input.actor.author_type === 'agent') {
-    const task = agentTaskContext(db, input.actor, true) as AgentTaskContext
-    if (input.agentId !== undefined || input.repoId !== undefined) {
+    const task = (await agentTaskContext(db, input.actor, true)) as AgentTaskContext
+    if (input.agentId !== undefined || input.repoId !== undefined)
       throw new RpcError('InvalidParams', 'Agent 写操作不能自报 Memory owner')
-    }
     return scope === 'agent'
       ? { agentId: task.agentId, repoId: null, createdAgentId: null, task }
       : { agentId: null, repoId: task.repoId, createdAgentId: task.agentId, task }
@@ -288,108 +289,118 @@ function mutationOwner(db: Database.Database, input: MutationInput, scope: Memor
   if (scope === 'agent') {
     if (!input.agentId || input.repoId !== undefined)
       throw new RpcError('InvalidParams', 'Agent Memory 写入需要唯一 agentId owner')
-    assertExists(db, 'agents', input.agentId)
+    await assertExists(db, 'agents', input.agentId)
     return { agentId: input.agentId, repoId: null, createdAgentId: null, task: null }
   }
   if (!input.repoId || input.agentId !== undefined)
     throw new RpcError('InvalidParams', 'Repo Memory 写入需要唯一 repoId owner')
-  assertExists(db, 'repos', input.repoId)
+  await assertExists(db, 'repos', input.repoId)
   return { agentId: null, repoId: input.repoId, createdAgentId: null, task: null }
 }
-function authorizeRows(
-  db: Database.Database,
+
+async function authorizeRows(
+  db: Db,
   actor: AgentMemoryActor,
   rows: readonly MemoryDbRow[],
   action: 'maintain' | 'reinforce',
-): AgentTaskContext | null {
+): Promise<AgentTaskContext | null> {
   if (actor.author_type === 'human') return null
-  const task = agentTaskContext(db, actor, true) as AgentTaskContext
+  const task = (await agentTaskContext(db, actor, true)) as AgentTaskContext
   for (const row of rows) {
     const owned = row.scope === 'agent' ? row.agentId === task.agentId : row.repoId === task.repoId
     if (!owned) throw new RpcError('InvalidParams', '部分 Memory 不属于当前 Agent 或当前仓库')
-    if (action === 'maintain' && row.maintainedBy === 'human') {
+    if (action === 'maintain' && row.maintainedBy === 'human')
       throw new RpcError('InvalidParams', 'Human 管理的 Memory 不能由 Agent 修改或忘记')
-    }
   }
   return task
 }
-export function addAgentMemories(
-  db: Database.Database,
+
+export async function addAgentMemories(
+  db: ServerOrm,
   input: MutationInput & { scope?: MemoryScope; contents: string[] },
-): AgentMemoryMutationResult {
+): Promise<AgentMemoryMutationResult> {
   if (input.contents.length === 0) throw new RpcError('InvalidParams', '至少需要一条 Memory 内容')
   for (const content of input.contents) validateContent(content)
-  return db.transaction(() => {
+  return db.transaction(async (tx) => {
     const scope = input.scope ?? 'agent'
-    const owner = mutationOwner(db, input, scope)
+    const owner = await mutationOwner(tx, input, scope)
     const now = input.now ?? Date.now()
-    const statement = db.prepare(
-      `INSERT INTO memories(scope,agentId,repoId,content,maintainedBy,createdTaskId,createdAgentId,lastUsedTaskId,usedTaskCount,lastActivatedAt,createdAt,updatedAt,deletedAt) VALUES(?,?,?,?,?,?,?,?,0,?,?,?,NULL)`,
-    )
-    const ids = input.contents.map((content) =>
-      Number(
-        statement.run(
+    const inserted = await tx
+      .insert(memories)
+      .values(
+        input.contents.map((content) => ({
           scope,
-          owner.agentId,
-          owner.repoId,
+          agentId: owner.agentId,
+          repoId: owner.repoId,
           content,
-          input.actor.author_type,
-          owner.task?.taskId ?? null,
-          owner.createdAgentId,
-          null,
-          now,
-          now,
-          now,
-        ).lastInsertRowid,
-      ),
-    )
-    return { affected_memory_ids: ids }
-  })()
+          maintainedBy: input.actor.author_type,
+          createdTaskId: owner.task?.taskId ?? null,
+          createdAgentId: owner.createdAgentId,
+          lastUsedTaskId: null,
+          usedTaskCount: 0,
+          lastActivatedAt: now,
+          createdAt: now,
+          updatedAt: now,
+          deletedAt: null,
+        })),
+      )
+      .returning({ id: memories.id })
+    return { affected_memory_ids: inserted.map((row) => row.id) }
+  })
 }
-export function reinforceAgentMemories(
-  db: Database.Database,
+
+export async function reinforceAgentMemories(
+  db: ServerOrm,
   input: MutationInput & { ids: number[] },
-): AgentMemoryMutationResult {
-  return db.transaction(() => {
-    const rows = loadByIds(db, input.ids)
+): Promise<AgentMemoryMutationResult> {
+  return db.transaction(async (tx) => {
+    const rows = await loadByIds(tx, input.ids)
     if (rows.some((row) => row.deletedAt !== null))
       throw new RpcError('InvalidParams', '已忘记的 Memory 不能 reinforce')
-    const task = authorizeRows(db, input.actor, rows, 'reinforce')
+    const task = await authorizeRows(tx, input.actor, rows, 'reinforce')
     if (!task) throw new RpcError('InvalidParams', '此操作只能由 Agent 执行')
     const now = input.now ?? Date.now()
-    const insert = db.prepare(
-      'INSERT OR IGNORE INTO memoryReinforces(memoryId,taskId,createdAt) VALUES(?,?,?)',
-    )
     const affected: number[] = []
     for (const row of rows) {
-      if (insert.run(row.id, task.taskId, now).changes === 0) continue
-      db.prepare(
-        'UPDATE memories SET lastUsedTaskId=?,usedTaskCount=usedTaskCount+1,lastActivatedAt=?,updatedAt=? WHERE id=?',
-      ).run(task.taskId, now, now, row.id)
+      const inserted = await tx
+        .insert(memoryReinforces)
+        .values({ memoryId: row.id, taskId: task.taskId, createdAt: now })
+        .onConflictDoNothing()
+        .returning({ memoryId: memoryReinforces.memoryId })
+      if (inserted.length === 0) continue
+      await tx
+        .update(memories)
+        .set({
+          lastUsedTaskId: task.taskId,
+          usedTaskCount: sql`${memories.usedTaskCount} + 1`,
+          lastActivatedAt: now,
+          updatedAt: now,
+        })
+        .where(eq(memories.id, row.id))
       affected.push(row.id)
     }
     return { affected_memory_ids: affected }
-  })()
+  })
 }
-export function editAgentMemory(
-  db: Database.Database,
+
+export async function editAgentMemory(
+  db: ServerOrm,
   input: MutationInput & { id: number; content?: string; scope?: MemoryScope },
-): AgentMemoryMutationResult {
+): Promise<AgentMemoryMutationResult> {
   if (input.content === undefined && input.scope === undefined)
     throw new RpcError('InvalidParams', 'content 与 scope 至少提供一个')
   if (input.content !== undefined) validateContent(input.content)
-  return db.transaction(() => {
-    const row = loadByIds(db, [input.id])[0]
+  return db.transaction(async (tx) => {
+    const [row] = await loadByIds(tx, [input.id])
     if (!row) throw new Error(`Memory ${input.id} 查询结果缺失`)
     if (row.deletedAt !== null) throw new RpcError('InvalidParams', '已忘记的 Memory 不能编辑')
-    const task = authorizeRows(db, input.actor, [row], 'maintain')
+    const task = await authorizeRows(tx, input.actor, [row], 'maintain')
     if (
       input.scope !== undefined &&
       input.scope !== row.scope &&
       input.actor.author_type !== 'agent'
-    ) {
+    )
       throw new RpcError('InvalidParams', 'Human 不能跨层移动 Memory')
-    }
     const now = input.now ?? Date.now()
     let scope = row.scope as MemoryScope
     let agentId = row.agentId
@@ -408,82 +419,83 @@ export function editAgentMemory(
         createdAgentId = task.agentId
       }
     }
-    if (input.content === undefined) {
-      db.prepare('UPDATE memories SET scope=?,agentId=?,repoId=?,createdAgentId=? WHERE id=?').run(
+    await tx
+      .update(memories)
+      .set({
         scope,
         agentId,
         repoId,
         createdAgentId,
-        input.id,
-      )
-    } else {
-      db.prepare(
-        `UPDATE memories SET scope=?,agentId=?,repoId=?,createdAgentId=?,content=?,maintainedBy=?,lastUsedTaskId=NULL,lastActivatedAt=?,updatedAt=? WHERE id=?`,
-      ).run(
-        scope,
-        agentId,
-        repoId,
-        createdAgentId,
-        input.content,
-        input.actor.author_type,
-        now,
-        now,
-        input.id,
-      )
-    }
+        ...(input.content === undefined
+          ? {}
+          : {
+              content: input.content,
+              maintainedBy: input.actor.author_type,
+              lastUsedTaskId: null,
+              lastActivatedAt: now,
+              updatedAt: now,
+            }),
+      })
+      .where(eq(memories.id, input.id))
     return { affected_memory_ids: [input.id] }
-  })()
+  })
 }
-export function forgetAgentMemories(
-  db: Database.Database,
+
+export async function forgetAgentMemories(
+  db: ServerOrm,
   input: MutationInput & { ids: number[] },
-): AgentMemoryMutationResult {
-  return db.transaction(() => {
-    const rows = loadByIds(db, input.ids)
-    authorizeRows(db, input.actor, rows, 'maintain')
+): Promise<AgentMemoryMutationResult> {
+  return db.transaction(async (tx) => {
+    const rows = await loadByIds(tx, input.ids)
+    await authorizeRows(tx, input.actor, rows, 'maintain')
     if (rows.some((row) => row.deletedAt !== null))
       throw new RpcError('InvalidParams', '部分 Memory 已被忘记')
     const now = input.now ?? Date.now()
-    db.prepare(
-      `UPDATE memories SET deletedAt=?,updatedAt=? WHERE id IN (${input.ids.map(() => '?').join(',')})`,
-    ).run(now, now, ...input.ids)
+    await tx
+      .update(memories)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(inArray(memories.id, input.ids))
     return { affected_memory_ids: input.ids }
-  })()
+  })
 }
+
 function assertHuman(actor: AgentMemoryActor): void {
   if (actor.author_type !== 'human') throw new RpcError('InvalidParams', '此操作只能由 Human 执行')
 }
-export function restoreAgentMemories(
-  db: Database.Database,
+
+export async function restoreAgentMemories(
+  db: ServerOrm,
   input: MutationInput & { ids: number[] },
-): AgentMemoryMutationResult {
-  return db.transaction(() => {
+): Promise<AgentMemoryMutationResult> {
+  return db.transaction(async (tx) => {
     assertHuman(input.actor)
-    const rows = loadByIds(db, input.ids)
+    const rows = await loadByIds(tx, input.ids)
     if (rows.some((row) => row.deletedAt === null))
       throw new RpcError('InvalidParams', '部分 Memory 尚未被忘记')
     const now = input.now ?? Date.now()
-    db.prepare(
-      `UPDATE memories SET deletedAt=NULL,lastActivatedAt=?,updatedAt=? WHERE id IN (${input.ids.map(() => '?').join(',')})`,
-    ).run(now, now, ...input.ids)
+    await tx
+      .update(memories)
+      .set({ deletedAt: null, lastActivatedAt: now, updatedAt: now })
+      .where(inArray(memories.id, input.ids))
     return { affected_memory_ids: input.ids }
-  })()
+  })
 }
-export function purgeAgentMemories(
-  db: Database.Database,
+
+export async function purgeAgentMemories(
+  db: ServerOrm,
   input: MutationInput & { ids: number[] },
-): AgentMemoryMutationResult {
-  return db.transaction(() => {
+): Promise<AgentMemoryMutationResult> {
+  return db.transaction(async (tx) => {
     assertHuman(input.actor)
-    const rows = loadByIds(db, input.ids)
+    const rows = await loadByIds(tx, input.ids)
     if (rows.some((row) => row.deletedAt === null))
       throw new RpcError('InvalidParams', '只能永久删除已忘记的 Memory')
-    const placeholders = input.ids.map(() => '?').join(',')
-    db.prepare(`DELETE FROM memoryReinforces WHERE memoryId IN (${placeholders})`).run(...input.ids)
-    db.prepare(`DELETE FROM memories WHERE id IN (${placeholders})`).run(...input.ids)
+    await tx.delete(memoryReinforces).where(inArray(memoryReinforces.memoryId, input.ids))
+    await tx.delete(memories).where(inArray(memories.id, input.ids))
     return { affected_memory_ids: input.ids }
-  })()
+  })
 }
+
 function escapeXml(value: string): string {
   return value.replace(
     /[&<>"']/g,
@@ -493,6 +505,7 @@ function escapeXml(value: string): string {
       ] as string,
   )
 }
+
 export function renderEffectiveAgentMemory(memories: readonly AgentMemoryView[]): string {
   const blocks: string[] = []
   for (const scope of ['agent', 'repo'] as const) {

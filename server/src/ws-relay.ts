@@ -1,5 +1,7 @@
+import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { IdSchema } from './business-shared.js'
+import { computers, sessions } from './db/schema.js'
 import type { ServerDependencies } from './dependencies.js'
 
 const streamIdentity = z
@@ -114,11 +116,11 @@ export async function openRelay(
   controller: AbortController,
   sendFrame: (value: unknown) => Promise<void>,
 ) {
-  const row = deps.db.sqlite
-    .prepare(
-      `SELECT s.lastStatus,c.daemonEndpoint FROM sessions s JOIN computers c ON c.id=s.computerId WHERE s.id=?`,
-    )
-    .get(sessionId) as { lastStatus: string; daemonEndpoint: string | null } | undefined
+  const [row] = await deps.db.orm
+    .select({ lastStatus: sessions.lastStatus, daemonEndpoint: computers.daemonEndpoint })
+    .from(sessions)
+    .innerJoin(computers, eq(computers.id, sessions.computerId))
+    .where(eq(sessions.id, sessionId))
   if (!row) {
     await sendFrame(
       errorFrame('subscribe-response', requestId, 'SessionNotFound', 'Session not found'),
@@ -196,7 +198,7 @@ export async function openRelay(
         failed: 'failed',
         not_running: 'idle',
       } as Record<string, string>
-    )[row.lastStatus] ?? 'idle'
+    )[row.lastStatus ?? 'not_running'] ?? 'idle'
   await sendFrame({ type: 'subscribe-response', requestId, ok: true, result: { status } })
   const parser = new SseParser(),
     reader = response.body.getReader()

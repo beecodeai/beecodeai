@@ -2,155 +2,185 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
+import { CommittedChangePublisher } from '../../src/committed-changes.js'
+import type { ServerDatabase } from '../../src/db/database.js'
+import { GlobalEventPublisher } from '../../src/global-events.js'
 import { Scheduler } from '../../src/scheduler.js'
+import { TaskEventPublisher } from '../../src/task-event-publisher.js'
+import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
-let root: string, db: ServerDatabase, now: number, wakes: number[]
-beforeEach(() => {
+let root: string
+let db: ServerDatabase
+let target: OpenTestDatabase
+let now: number
+let wakes: number[]
+let committedChanges: CommittedChangePublisher
+beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'scheduler-'))
-  db = openDatabase(join(root, 'server.db'))
+  target = await openTestDatabase('scheduler')
+  db = target.database
   now = 1_000_000
   wakes = []
-  db.sqlite.exec(`
-    INSERT INTO computers(id,name,createdAt,updatedAt) VALUES(1,'C',1,1);
-    INSERT INTO agents(id,name,computerId,runtimeType,createdAt,updatedAt) VALUES(1,'Agent 1',1,'claude',1,1),(2,'Agent 2',1,'claude',1,1);
-    INSERT INTO repos(id,name,repoType,gitUrl,createdAt,updatedAt) VALUES(1,'Repo 1','git','https://github.com/x/y.git',1,1);
+  committedChanges = new CommittedChangePublisher(
+    new GlobalEventPublisher(),
+    new TaskEventPublisher(),
+  )
+  await target.client.query(`
+    INSERT INTO "computers" ("id","name","createdAt","updatedAt") VALUES (1,'C',1,1);
+    INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (1,'Agent 1',1,'claude',1,1),(2,'Agent 2',1,'claude',1,1);
+    INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (1,'Repo 1','git','https://github.com/x/y.git',1,1);
   `)
+  await target.syncIdentities()
 })
-afterEach(() => {
-  db.close()
+afterEach(async () => {
+  await target.cleanup()
   rmSync(root, { recursive: true, force: true })
 })
 function scheduler() {
-  return new Scheduler(db.sqlite, {
+  return new Scheduler(db.orm, {
     now: () => now,
     wakeTask: (id) => wakes.push(id),
     enqueueTask: (id) => wakes.push(id),
     autoFollowUpMs: 100,
+    committedChanges,
   })
 }
-function task(values: string) {
-  db.sqlite.exec(
-    `INSERT INTO tasks(id,repoId,title,status,agentIds,executorAgentId,createdAt,updatedAt,${values.split('=')[0]}) VALUES(1,1,'T','open','[1]',1,1,1,${values.split('=').slice(1).join('=')})`,
+async function task(autoFollowUpEnabled: boolean) {
+  await target.client.query(
+    `INSERT INTO "tasks" ("id","repoId","title","status","agentIds","executorAgentId","autoFollowUpEnabled","createdAt","updatedAt") VALUES (1,1,'T','open','[1]'::jsonb,1,$1,1,1)`,
+    [autoFollowUpEnabled],
   )
-  db.sqlite.exec(
-    "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,lastStatus,lastStatusAt,createdAt,updatedAt) VALUES(1,1,1,1,'active','idle',1,1,1)",
+  await target.client.query(
+    `INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","lastStatus","lastStatusAt","createdAt","updatedAt") VALUES (1,1,1,1,'active','idle',1,1,1)`,
   )
+  await target.syncIdentities()
 }
 
 it('triggers a due recurring Task once with canonical applied membership and role Events', async () => {
-  db.sqlite.exec(
-    `INSERT INTO tasks(id,repoId,title,status,isRecurring,recurrenceRule,dtstart,nextRunAt,recurringAgentIds,createdAt,updatedAt) VALUES(1,1,'T','open',1,'FREQ=SECONDLY;INTERVAL=10',900000,999999,'[1]',1,1)`,
+  await target.client.query(
+    `INSERT INTO "tasks" ("id","repoId","title","status","isRecurring","recurrenceRule","dtstart","nextRunAt","recurringAgentIds","createdAt","updatedAt") VALUES (1,1,'T','open',true,'FREQ=SECONDLY;INTERVAL=10',900000,999999,'[1]'::jsonb,1,1)`,
   )
+  await target.syncIdentities()
   const s = scheduler()
   await s.tick()
   await s.tick()
-  expect(db.sqlite.prepare('SELECT type,agentChanges FROM taskEvents ORDER BY id').all()).toEqual([
+  expect(
+    await target.query('SELECT "type","agentChanges" FROM "taskEvents" ORDER BY "id"'),
+  ).toEqual([
     { type: 'task_triggered', agentChanges: null },
     {
       type: 'agents_updated',
-      agentChanges: JSON.stringify([
+      agentChanges: [
         { action: 'assign_agent', agentId: 1 },
         { action: 'assign_role', role: 'executor', fromAgentId: null, toAgentId: 1 },
         { action: 'assign_role', role: 'reviewer', fromAgentId: null, toAgentId: 1 },
-      ]),
+      ],
     },
   ])
   expect(
-    db.sqlite
-      .prepare(
-        'SELECT agentIds,executorAgentId,reviewerAgentId,lastTriggeredAt,nextRunAt FROM tasks WHERE id=1',
-      )
-      .get(),
+    await target.one(
+      'SELECT "agentIds","executorAgentId","reviewerAgentId","lastTriggeredAt"::float8 AS "lastTriggeredAt","nextRunAt"::float8 AS "nextRunAt" FROM "tasks" WHERE "id"=1',
+    ),
   ).toEqual({
-    agentIds: '[1]',
+    agentIds: [1],
     executorAgentId: 1,
     reviewerAgentId: 1,
     lastTriggeredAt: now,
     nextRunAt: 1010000,
   })
-  expect(db.sqlite.prepare('SELECT desiredState FROM sessions WHERE taskId=1').get()).toEqual({
+  expect(await target.one('SELECT "desiredState" FROM "sessions" WHERE "taskId"=1')).toEqual({
     desiredState: 'active',
   })
   expect(wakes).toEqual([1])
 })
 
 it('skips a busy recurring occurrence and advances without emitting an Event', async () => {
-  db.sqlite.exec(
-    `INSERT INTO tasks(id,repoId,title,status,isRecurring,recurrenceRule,dtstart,nextRunAt,recurringAgentIds,agentIds,createdAt,updatedAt) VALUES(1,1,'T','open',1,'FREQ=SECONDLY;INTERVAL=10',900000,999999,'[1]','[1]',1,1); INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,lastStatus,lastStatusAt,createdAt,updatedAt) VALUES(1,1,1,1,'active','turn_running',1,1,1)`,
-  )
+  await target.client.query(`
+    INSERT INTO "tasks" ("id","repoId","title","status","isRecurring","recurrenceRule","dtstart","nextRunAt","recurringAgentIds","agentIds","createdAt","updatedAt") VALUES (1,1,'T','open',true,'FREQ=SECONDLY;INTERVAL=10',900000,999999,'[1]'::jsonb,'[1]'::jsonb,1,1);
+    INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","lastStatus","lastStatusAt","createdAt","updatedAt") VALUES (1,1,1,1,'active','turn_running',1,1,1);
+  `)
   await scheduler().tick()
-  expect(db.sqlite.prepare('SELECT COUNT(*) AS n FROM taskEvents').get()).toEqual({ n: 0 })
-  expect(db.sqlite.prepare('SELECT nextRunAt FROM tasks WHERE id=1').get()).toEqual({
-    nextRunAt: 1010000,
-  })
+  expect(await target.one('SELECT count(*)::int AS n FROM "taskEvents"')).toEqual({ n: 0 })
+  expect(
+    await target.one('SELECT "nextRunAt"::float8 AS "nextRunAt" FROM "tasks" WHERE "id"=1'),
+  ).toEqual({ nextRunAt: 1010000 })
 })
 
 it('emits durable auto-follow-ups and uses their activity projection for the interval', async () => {
-  task('autoFollowUpEnabled=1')
-  db.sqlite.prepare('UPDATE tasks SET autoFollowUpLastActivityAt=? WHERE id=1').run(now - 101)
+  await task(true)
+  await target.client.query('UPDATE "tasks" SET "autoFollowUpLastActivityAt"=$1 WHERE "id"=1', [
+    now - 101,
+  ])
   await scheduler().tick()
   await scheduler().tick()
-  let rows = db.sqlite
-    .prepare("SELECT type,content FROM taskEvents WHERE type='auto_follow_up'")
-    .all()
+  let rows = await target.query(
+    `SELECT "type","content" FROM "taskEvents" WHERE "type"='auto_follow_up'`,
+  )
   expect(rows).toEqual([
     { type: 'auto_follow_up', content: 'Automatic follow-up: please continue this Task.' },
   ])
   expect(
-    db.sqlite.prepare('SELECT autoFollowUpLastActivityAt FROM tasks WHERE id=1').get(),
+    await target.one(
+      'SELECT "autoFollowUpLastActivityAt"::float8 AS "autoFollowUpLastActivityAt" FROM "tasks" WHERE "id"=1',
+    ),
   ).toEqual({ autoFollowUpLastActivityAt: now })
 
   now += 101
   await scheduler().tick()
-  rows = db.sqlite.prepare("SELECT type,content FROM taskEvents WHERE type='auto_follow_up'").all()
+  rows = await target.query(
+    `SELECT "type","content" FROM "taskEvents" WHERE "type"='auto_follow_up'`,
+  )
   expect(rows).toHaveLength(2)
   expect(wakes).toEqual([1, 1])
 })
 
 it('closing a recurring instance atomically creates and links an empty next instance', async () => {
-  db.sqlite.exec(
-    `INSERT INTO tasks(id,repoId,title,description,status,isRecurring,recurrenceRule,dtstart,nextRunAt,recurringAgentIds,agentIds,pausedAgentIds,executorAgentId,credentialIds,referencedRepoIds,createdAt,updatedAt) VALUES(1,1,'T','D','open',1,'FREQ=DAILY',900000,1000000,'[1]','[1]','["b"]',1,'["cred"]','[1]',1,1); INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(1,1,1,1,'active',1,1)`,
-  )
+  await target.client.query(`
+    INSERT INTO "tasks" ("id","repoId","title","description","status","isRecurring","recurrenceRule","dtstart","nextRunAt","recurringAgentIds","agentIds","pausedAgentIds","executorAgentId","credentialIds","referencedRepoIds","createdAt","updatedAt") VALUES (1,1,'T','D','open',true,'FREQ=DAILY',900000,1000000,'[1]'::jsonb,'[1]'::jsonb,'[2]'::jsonb,1,'[3]'::jsonb,'[1]'::jsonb,1,1);
+    INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (1,1,1,1,'active',1,1);
+  `)
+  await target.syncIdentities()
   const { closeTaskAndChainRecurring } = await import('../../src/recurring-task.js')
-  const nextId = closeTaskAndChainRecurring(db.sqlite, 1, now, {
-    type: 'human',
-    id: null,
-    taskId: null,
-  })
+  const nextId = await committedChanges.transaction(db.orm, (tx, changes) =>
+    closeTaskAndChainRecurring(tx, changes, 1, now, {
+      type: 'human',
+      id: null,
+      taskId: null,
+    }),
+  )
   expect(nextId).toBeGreaterThan(1)
-  expect(db.sqlite.prepare('SELECT status,relatedIds FROM tasks WHERE id=1').get()).toEqual({
+  expect(await target.one('SELECT "status","relatedIds" FROM "tasks" WHERE "id"=1')).toEqual({
     status: 'closed',
-    relatedIds: JSON.stringify([nextId]),
+    relatedIds: [nextId],
   })
   expect(
-    db.sqlite
-      .prepare(
-        'SELECT title,description,isRecurring,recurrenceRule,dtstart,nextRunAt,recurringAgentIds,agentIds,pausedAgentIds,executorAgentId,credentialIds,referencedRepoIds,relatedIds FROM tasks WHERE id=?',
-      )
-      .get(nextId),
+    await target.one(
+      'SELECT "title","description","isRecurring","recurrenceRule","dtstart"::float8 AS "dtstart","nextRunAt"::float8 AS "nextRunAt","recurringAgentIds","agentIds","pausedAgentIds","executorAgentId","credentialIds","referencedRepoIds","relatedIds" FROM "tasks" WHERE "id"=$1',
+      [nextId],
+    ),
   ).toEqual({
     title: 'T',
     description: 'D',
-    isRecurring: 1,
+    isRecurring: true,
     recurrenceRule: 'FREQ=DAILY',
     dtstart: 900000,
     nextRunAt: 1000000,
-    recurringAgentIds: '[1]',
-    agentIds: '[]',
-    pausedAgentIds: '[]',
+    recurringAgentIds: [1],
+    agentIds: [],
+    pausedAgentIds: [],
     executorAgentId: null,
-    credentialIds: '[]',
-    referencedRepoIds: '[]',
-    relatedIds: '[1]',
+    credentialIds: [],
+    referencedRepoIds: [],
+    relatedIds: [1],
   })
   expect(
-    db.sqlite.prepare('SELECT COUNT(*) AS n FROM sessions WHERE taskId=?').get(nextId),
+    await target.one('SELECT count(*)::int AS n FROM "sessions" WHERE "taskId"=$1', [nextId]),
   ).toEqual({ n: 0 })
   expect(
-    db.sqlite
-      .prepare('SELECT type,taskId FROM taskEvents WHERE taskId IN (1,?) ORDER BY id')
-      .all(nextId),
+    await target.query(
+      'SELECT "type","taskId" FROM "taskEvents" WHERE "taskId" = ANY($1::int[]) ORDER BY "id"',
+      [[1, nextId]],
+    ),
   ).toEqual([
     { type: 'task_closed', taskId: 1 },
     { type: 'task_created', taskId: nextId },
@@ -160,27 +190,35 @@ it('closing a recurring instance atomically creates and links an empty next inst
 })
 
 it('resets auto-follow-up activity from canonical activity Events and clears it on close', async () => {
-  task('autoFollowUpEnabled=1')
-  db.sqlite.prepare('UPDATE tasks SET autoFollowUpLastActivityAt=? WHERE id=1').run(7)
+  await task(true)
+  await target.client.query('UPDATE "tasks" SET "autoFollowUpLastActivityAt"=7 WHERE "id"=1')
   const { recordTaskEvent } = await import('../../src/task-events.js')
-  recordTaskEvent(db.sqlite, {
-    taskId: 1,
-    type: 'comment',
-    content: 'human activity',
-    author: { type: 'human', id: null, taskId: null },
-    at: now,
-  })
+  await committedChanges.transaction(db.orm, (tx, changes) =>
+    recordTaskEvent(
+      tx,
+      {
+        taskId: 1,
+        type: 'comment',
+        content: 'human activity',
+        author: { type: 'human', id: null, taskId: null },
+        at: now,
+      },
+      changes,
+    ),
+  )
   expect(
-    db.sqlite.prepare('SELECT autoFollowUpLastActivityAt FROM tasks WHERE id=1').get(),
+    await target.one(
+      'SELECT "autoFollowUpLastActivityAt"::float8 AS "autoFollowUpLastActivityAt" FROM "tasks" WHERE "id"=1',
+    ),
   ).toEqual({ autoFollowUpLastActivityAt: now })
   const { closeTaskAndChainRecurring } = await import('../../src/recurring-task.js')
-  closeTaskAndChainRecurring(db.sqlite, 1, now + 1, {
-    type: 'human',
-    id: null,
-    taskId: null,
-  })
+  await committedChanges.transaction(db.orm, (tx, changes) =>
+    closeTaskAndChainRecurring(tx, changes, 1, now + 1, { type: 'human', id: null, taskId: null }),
+  )
   expect(
-    db.sqlite.prepare('SELECT autoFollowUpLastActivityAt FROM tasks WHERE id=1').get(),
+    await target.one(
+      'SELECT "autoFollowUpLastActivityAt"::float8 AS "autoFollowUpLastActivityAt" FROM "tasks" WHERE "id"=1',
+    ),
   ).toEqual({ autoFollowUpLastActivityAt: null })
 })
 
@@ -195,20 +233,25 @@ it('loads the compiled production Scheduler under native Node ESM', async () => 
 })
 
 it('permanently closes a recurring Task without chaining another instance', async () => {
-  db.sqlite.exec(
-    `INSERT INTO tasks(id,repoId,title,description,status,isRecurring,recurrenceRule,dtstart,nextRunAt,recurringAgentIds,agentIds,pausedAgentIds,credentialIds,referencedRepoIds,createdAt,updatedAt) VALUES(2,1,'Permanent','D','open',1,'FREQ=DAILY',900000,1000000,'[]','[]','[]','[]','[]',1,1)`,
+  await target.client.query(
+    `INSERT INTO "tasks" ("id","repoId","title","description","status","isRecurring","recurrenceRule","dtstart","nextRunAt","recurringAgentIds","agentIds","pausedAgentIds","credentialIds","referencedRepoIds","createdAt","updatedAt") VALUES (2,1,'Permanent','D','open',true,'FREQ=DAILY',900000,1000000,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,1,1)`,
   )
   const { closeTaskAndChainRecurring } = await import('../../src/recurring-task.js')
-  const nextId = closeTaskAndChainRecurring(
-    db.sqlite,
-    2,
-    now,
-    { type: 'human', id: null, taskId: null },
-    true,
+  const nextId = await committedChanges.transaction(db.orm, (tx, changes) =>
+    closeTaskAndChainRecurring(
+      tx,
+      changes,
+      2,
+      now,
+      { type: 'human', id: null, taskId: null },
+      true,
+    ),
   )
 
   expect(nextId).toBeNull()
   expect(
-    db.sqlite.prepare('SELECT status,isRecurring,nextRunAt FROM tasks WHERE id=?').get(2),
-  ).toEqual({ status: 'closed', isRecurring: 0, nextRunAt: null })
+    await target.one(
+      'SELECT "status","isRecurring","nextRunAt"::float8 AS "nextRunAt" FROM "tasks" WHERE "id"=2',
+    ),
+  ).toEqual({ status: 'closed', isRecurring: false, nextRunAt: null })
 })

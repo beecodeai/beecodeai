@@ -1,7 +1,6 @@
-import type Database from 'better-sqlite3'
+import { desc, eq, inArray } from 'drizzle-orm'
 import { z } from 'zod'
 import {
-  numberArray as arr,
   getRow as get,
   IdSchema,
   NameSchema,
@@ -11,89 +10,86 @@ import {
   sql,
   stamp,
 } from './business-shared.js'
+import { collections, repos } from './db/schema.js'
 import type { RpcHandler } from './rpc.js'
+
+async function assertRepos(db: ReturnType<typeof sql>, ids: number[]) {
+  const unique = [...new Set(ids)]
+  if (unique.length === 0) return unique
+  const existing = await db.select({ id: repos.id }).from(repos).where(inArray(repos.id, unique))
+  const found = new Set(existing.map((row) => row.id))
+  for (const id of unique) if (!found.has(id)) nf('repo', id)
+  return unique
+}
+
+async function collection(db: ReturnType<typeof sql>, id: number) {
+  return (await get(db, 'collections', id)) ?? nf('collection', id)
+}
 
 const collectionCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(
-      z.object({
-        name: NameSchema,
-        repoIds: z.array(IdSchema).optional(),
-        order: z.number().int().optional(),
-      }),
-      raw,
-    ),
-    db = sql(ctx)
-  for (const id of new Set(p.repoIds ?? [])) if (!get(db, 'repos', id)) nf('repo', id)
-  const t = stamp(),
-    r = db
-      .prepare(
-        'INSERT INTO collections(name,repoIds,"order",createdAt,updatedAt) VALUES(?,?,?,?,?)',
-      )
-      .run(p.name, JSON.stringify([...new Set(p.repoIds ?? [])]), p.order ?? 0, t, t)
-  return collection(db, Number(r.lastInsertRowid))
+    z.object({
+      name: NameSchema,
+      repoIds: z.array(IdSchema).optional(),
+      order: z.number().int().optional(),
+    }),
+    raw,
+  )
+  const db = sql(ctx)
+  const repoIds = await assertRepos(db, p.repoIds ?? [])
+  const time = stamp()
+  const [created] = await db
+    .insert(collections)
+    .values({ name: p.name, repoIds, order: p.order ?? 0, createdAt: time, updatedAt: time })
+    .returning()
+  if (!created) throw new Error('Collection insert returned no row')
+  return created
 }
-function collection(db: Database.Database, id: number) {
-  const r = db.prepare('SELECT * FROM collections WHERE id=?').get(id) as
-    | Record<string, unknown>
-    | undefined
-  if (!r) nf('collection', String(id))
-  return {
-    id: Number(r.id),
-    name: String(r.name),
-    repoIds: arr(r.repoIds),
-    order: Number(r.order),
-    createdAt: Number(r.createdAt),
-    updatedAt: Number(r.updatedAt),
-  }
-}
+
 const collectionList: RpcHandler = async (ctx, raw) => {
   parse(z.object({}).strict(), raw)
   return {
-    items: (
-      sql(ctx)
-        .prepare('SELECT * FROM collections ORDER BY "order" DESC,createdAt DESC')
-        .all() as Record<string, unknown>[]
-    ).map((r) => ({
-      id: Number(r.id),
-      name: String(r.name),
-      repoIds: arr(r.repoIds),
-      order: Number(r.order),
-      createdAt: Number(r.createdAt),
-      updatedAt: Number(r.updatedAt),
-    })),
+    items: await sql(ctx)
+      .select()
+      .from(collections)
+      .orderBy(desc(collections.order), desc(collections.createdAt)),
   }
 }
+
 const collectionGet: RpcHandler = async (ctx, raw) =>
   collection(sql(ctx), parse(z.object({ id: IdSchema }), raw).id)
+
 const collectionUpdate: RpcHandler = async (ctx, raw) => {
   const p = parse(
-      z.object({
-        id: IdSchema,
-        name: NameSchema.optional(),
-        repoIds: z.array(IdSchema).optional(),
-        order: z.number().int().optional(),
-      }),
-      raw,
-    ),
-    db = sql(ctx)
-  collection(db, p.id)
-  for (const id of new Set(p.repoIds ?? [])) if (!get(db, 'repos', id)) nf('repo', id)
-  db.prepare(
-    'UPDATE collections SET name=COALESCE(?,name),repoIds=COALESCE(?,repoIds),"order"=COALESCE(?,"order"),updatedAt=? WHERE id=?',
-  ).run(
-    p.name ?? null,
-    p.repoIds ? JSON.stringify([...new Set(p.repoIds)]) : null,
-    p.order ?? null,
-    stamp(),
-    p.id,
+    z.object({
+      id: IdSchema,
+      name: NameSchema.optional(),
+      repoIds: z.array(IdSchema).optional(),
+      order: z.number().int().optional(),
+    }),
+    raw,
   )
-  return collection(db, p.id)
+  const db = sql(ctx)
+  await collection(db, p.id)
+  const repoIds = p.repoIds === undefined ? undefined : await assertRepos(db, p.repoIds)
+  const [updated] = await db
+    .update(collections)
+    .set({
+      ...(p.name !== undefined ? { name: p.name } : {}),
+      ...(repoIds !== undefined ? { repoIds } : {}),
+      ...(p.order !== undefined ? { order: p.order } : {}),
+      updatedAt: stamp(),
+    })
+    .where(eq(collections.id, p.id))
+    .returning()
+  return updated ?? nf('collection', p.id)
 }
+
 const collectionDelete: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: IdSchema }), raw),
-    db = sql(ctx)
-  collection(db, p.id)
-  db.prepare('DELETE FROM collections WHERE id=?').run(p.id)
+  const p = parse(z.object({ id: IdSchema }), raw)
+  const db = sql(ctx)
+  await collection(db, p.id)
+  await db.delete(collections).where(eq(collections.id, p.id))
   return { deleted: true }
 }
 

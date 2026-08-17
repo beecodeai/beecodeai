@@ -7,7 +7,7 @@ import {
   mapRepoType,
   normalizeEventAuthor,
   resolveWorkflowStage,
-} from '../../src/services/v5-import-mapping.js'
+} from '../../scripts/v5/import-mapping.js'
 
 describe('isImportableEventType', () => {
   it('accepts the eight canonical event types', () => {

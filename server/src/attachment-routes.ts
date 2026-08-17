@@ -1,5 +1,7 @@
-import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
+import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { createAttachmentId } from './attachment-id.js'
 import {
@@ -9,26 +11,16 @@ import {
   attachmentFilePath,
   attachmentRef,
 } from './attachment-ref.js'
-import {
-  getRow as get,
-  objectNotFound as nf,
-  parse,
-  type Register,
-  sql,
-  stamp,
-} from './business-shared.js'
+import { parse, type Register, stamp } from './business-shared.js'
+import { attachments, tasks } from './db/schema.js'
 import type { ServerDependencies } from './dependencies.js'
-import type { RpcHandler } from './rpc.js'
+import { RpcError, type RpcHandler } from './rpc.js'
 
-function location(row: Record<string, unknown>): AttachmentLocation {
-  return {
-    date: attachmentDate(Number(row.createdAt)),
-    id: String(row.id),
-    extension: String(row.extension),
-  }
+function location(row: typeof attachments.$inferSelect): AttachmentLocation {
+  return { date: attachmentDate(row.createdAt), id: row.id, extension: row.extension }
 }
 
-export function publicAttachment(row: Record<string, unknown>): Record<string, unknown> {
+export function publicAttachment(row: typeof attachments.$inferSelect): Record<string, unknown> {
   return {
     id: row.id,
     attachmentRef: attachmentRef(location(row)),
@@ -44,12 +36,24 @@ export const AttachmentUploadMetadataSchema = z.object({
   mediaType: z.string().min(1),
 })
 
-export function commitAttachment(
+function notFound(type: string, id: string | number): never {
+  throw new RpcError('ObjectNotFound', `${type} not found`, {
+    objectType: type,
+    objectId: String(id),
+  })
+}
+
+export async function commitAttachment(
   deps: ServerDependencies,
   input: z.infer<typeof AttachmentUploadMetadataSchema> & { tempPath: string; sizeBytes: number },
-): Record<string, unknown> {
-  const db = deps.db.sqlite
-  if (input.taskId && !get(db, 'tasks', input.taskId)) nf('task', input.taskId)
+): Promise<Record<string, unknown>> {
+  if (input.taskId) {
+    const [task] = await deps.db.orm
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(eq(tasks.id, input.taskId))
+    if (!task) notFound('task', input.taskId)
+  }
   const id = createAttachmentId()
   const createdAt = stamp()
   const extension = attachmentExtension(input.filename)
@@ -58,26 +62,28 @@ export function commitAttachment(
     id,
     extension,
   })
-  mkdirSync(dirname(final), { recursive: true })
+  await mkdir(dirname(final), { recursive: true })
   try {
-    renameSync(input.tempPath, final)
-    db.prepare(
-      'INSERT INTO attachments(id,taskId,filename,extension,mediaType,sizeBytes,createdAt) VALUES(?,?,?,?,?,?,?)',
-    ).run(
-      id,
-      input.taskId ?? null,
-      input.filename,
-      extension,
-      input.mediaType,
-      input.sizeBytes,
-      createdAt,
-    )
+    await rename(input.tempPath, final)
+    const [row] = await deps.db.orm
+      .insert(attachments)
+      .values({
+        id,
+        taskId: input.taskId ?? null,
+        filename: input.filename,
+        extension,
+        mediaType: input.mediaType,
+        sizeBytes: input.sizeBytes,
+        createdAt,
+      })
+      .returning()
+    if (!row) throw new Error('AttachmentInsertFailed')
+    return publicAttachment(row)
   } catch (error) {
-    rmSync(input.tempPath, { force: true })
-    rmSync(final, { force: true })
+    await rm(input.tempPath, { force: true })
+    await rm(final, { force: true })
     throw error
   }
-  return publicAttachment(get(db, 'attachments', id) as Record<string, unknown>)
 }
 
 const attachmentUpload: RpcHandler = async (ctx, raw) => {
@@ -87,30 +93,53 @@ const attachmentUpload: RpcHandler = async (ctx, raw) => {
     id: createAttachmentId(),
     extension: 'uploading',
   })
-  mkdirSync(dirname(tempPath), { recursive: true })
+  await mkdir(dirname(tempPath), { recursive: true })
   try {
-    writeFileSync(tempPath, p.bytes)
-    return commitAttachment(ctx.deps, { ...p, tempPath, sizeBytes: p.bytes.byteLength })
+    await writeFile(tempPath, p.bytes)
+    return await commitAttachment(ctx.deps, { ...p, tempPath, sizeBytes: p.bytes.byteLength })
   } catch (error) {
-    rmSync(tempPath, { force: true })
+    await rm(tempPath, { force: true })
     throw error
   }
 }
 
 const attachmentGet: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: z.string() }), raw)
-  const row = get(sql(ctx), 'attachments', p.id)
-  if (!row) nf('attachment', p.id)
+  const [row] = await ctx.deps.db.orm.select().from(attachments).where(eq(attachments.id, p.id))
+  if (!row) notFound('attachment', p.id)
   return publicAttachment(row)
 }
 
 const attachmentDelete: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: z.string() }), raw)
-  const db = sql(ctx)
-  const row = get(db, 'attachments', p.id)
-  if (!row) nf('attachment', p.id)
-  rmSync(attachmentFilePath(ctx.deps.attachmentDir, location(row)), { force: true })
-  db.prepare('DELETE FROM attachments WHERE id=?').run(p.id)
+  let original = ''
+  let quarantine = ''
+  let renamed = false
+  try {
+    await ctx.deps.db.orm.transaction(async (tx) => {
+      const [row] = await tx
+        .select()
+        .from(attachments)
+        .where(eq(attachments.id, p.id))
+        .for('update')
+      if (!row) notFound('attachment', p.id)
+      original = attachmentFilePath(ctx.deps.attachmentDir, location(row))
+      quarantine = `${original}.quarantine-${randomUUID()}`
+      await rename(original, quarantine)
+      renamed = true
+      await tx.delete(attachments).where(eq(attachments.id, p.id))
+    })
+  } catch (error) {
+    if (renamed) {
+      try {
+        await rename(quarantine, original)
+      } catch (restoreError) {
+        throw new AggregateError([error, restoreError], 'Attachment rollback restore failed')
+      }
+    }
+    throw error
+  }
+  await rm(quarantine)
   return { deleted: true }
 }
 

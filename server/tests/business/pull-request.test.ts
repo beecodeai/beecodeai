@@ -4,13 +4,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
-import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
+import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
+import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 let root: string, base: string, daemonBase: string
 let db: ServerDatabase, api: Server, daemon: Server, deps: ServerDependencies
+let target: OpenTestDatabase
 const calls: Array<{ path: string; body: unknown }> = []
 let baseLabel = 'feature/base'
 let mergeDelayMs = 0
@@ -62,14 +64,19 @@ beforeEach(async () => {
   const da = daemon.address()
   if (!da || typeof da === 'string') throw new Error()
   daemonBase = `http://127.0.0.1:${da.port}`
-  db = openDatabase(join(root, 'server.db'))
-  db.sqlite.exec(`
-    INSERT INTO computers(id,name,daemonEndpoint,createdAt,updatedAt) VALUES(1,'C','${daemonBase}',1,1);
-    INSERT INTO agents(id,name,computerId,runtimeType,createdAt,updatedAt) VALUES(1,'Agent 1',1,'claude',1,1);
-    INSERT INTO repos(id,name,repoType,gitUrl,createdAt,updatedAt) VALUES(1,'Repo 1','git','https://github.com/acme/repo.git',1,1),(2,'Other','git','https://github.com/acme/other.git',1,1);
-    INSERT INTO tasks(id,repoId,title,status,agentIds,executorAgentId,createdAt,updatedAt) VALUES(1,1,'T','open','[1]',1,1,1);
-    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(1,1,1,1,'active',1,1);
+  target = await openTestDatabase('pull_request')
+  db = target.database
+  await target.client.query(
+    `INSERT INTO "computers" ("id","name","daemonEndpoint","createdAt","updatedAt") VALUES (1,'C',$1,1,1)`,
+    [daemonBase],
+  )
+  await target.client.query(`
+    INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (1,'Agent 1',1,'claude',1,1);
+    INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (1,'Repo 1','git','https://github.com/acme/repo.git',1,1),(2,'Other','git','https://github.com/acme/other.git',1,1);
+    INSERT INTO "tasks" ("id","repoId","title","status","agentIds","executorAgentId","createdAt","updatedAt") VALUES (1,1,'T','open','[1]'::jsonb,1,1,1);
+    INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (1,1,1,1,'active',1,1);
   `)
+  await target.syncIdentities()
   deps = createServerDependencies(db, { publicUrl: 'https://center.test', daemonTimeoutMs: 50 })
   const app = buildApp({
     deps,
@@ -85,7 +92,7 @@ afterEach(async () => {
   await new Promise<void>((r) => api.close(() => r()))
   await new Promise<void>((r) => daemon.close(() => r()))
   await deps.coordinator.stop()
-  db.close()
+  await target.cleanup()
   rmSync(root, { recursive: true, force: true })
 })
 function context() {
@@ -122,13 +129,13 @@ it('validates Task/Repo/session relationships, calls exact execution endpoint an
     },
   ])
   expect(
-    db.sqlite.prepare('SELECT canonicalUrl,repositoryPath,state FROM pullRequests').get(),
+    await target.one('SELECT "canonicalUrl","repositoryPath","state" FROM "pullRequests"'),
   ).toEqual({
     canonicalUrl: 'https://github.com/acme/repo/pull/42',
     repositoryPath: 'acme/repo',
     state: 'open',
   })
-  expect(db.sqlite.prepare('SELECT COUNT(*) AS n FROM taskEvents').get()).toEqual({ n: 0 })
+  expect(await target.one('SELECT count(*)::int AS n FROM "taskEvents"')).toEqual({ n: 0 })
 })
 
 it('rejects unsupported URLs, allows unrelated repositories and requires a unique executor session', async () => {
@@ -143,21 +150,17 @@ it('rejects unsupported URLs, allows unrelated repositories and requires a uniqu
       })
     ).response.status,
   ).toBe(200)
-  db.sqlite
-    .prepare(
-      "UPDATE sessions SET desiredState='ended',desiredReason='close',desiredEndedAt=2 WHERE id=1",
-    )
-    .run()
+  await target.client.query(
+    `UPDATE "sessions" SET "desiredState"='ended',"desiredReason"='close',"desiredEndedAt"=2 WHERE "id"=1`,
+  )
   expect((await rpc('pullRequest/view', { taskId: 1, url })).body.code).toBe('SessionNotFound')
   expect(calls).toHaveLength(1)
 })
 
 it('rejects an ended agent context before any PR daemon request', async () => {
-  db.sqlite
-    .prepare(
-      "UPDATE sessions SET desiredState='ended',desiredReason='agent_paused',desiredEndedAt=2 WHERE id=1",
-    )
-    .run()
+  await target.client.query(
+    `UPDATE "sessions" SET "desiredState"='ended',"desiredReason"='agent_paused',"desiredEndedAt"=2 WHERE "id"=1`,
+  )
   const result = await rpc('pullRequest/merge', { taskId: 1, url }, true)
   expect(result.response.status).toBe(404)
   expect(result.body.code).toBe('SessionNotFound')
@@ -165,23 +168,23 @@ it('rejects an ended agent context before any PR daemon request', async () => {
 })
 
 it('enforces agent role and main-branch privilege before merge execution', async () => {
-  db.sqlite.exec(`
-    INSERT INTO agents(id,name,computerId,runtimeType,createdAt,updatedAt) VALUES(2,'Agent 2',1,'claude',1,1);
-    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(2,1,2,1,'active',1,1);
-    UPDATE tasks SET executorAgentId=2 WHERE id=1;
+  await target.client.query(`
+    INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (2,'Agent 2',1,'claude',1,1);
+    INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (2,1,2,1,'active',1,1);
+    UPDATE "tasks" SET "executorAgentId"=2 WHERE "id"=1;
   `)
   expect((await rpc('pullRequest/merge', { taskId: 1, url }, true)).body.code).toBe(
     'PermissionDenied',
   )
   expect(calls.map((c) => c.path)).toEqual(['/api/daemon/pullRequest/view'])
   calls.length = 0
-  db.sqlite.prepare('UPDATE tasks SET executorAgentId=1 WHERE id=1').run()
+  await target.client.query('UPDATE "tasks" SET "executorAgentId"=1 WHERE "id"=1')
   baseLabel = 'main'
   expect((await rpc('pullRequest/merge', { taskId: 1, url }, true)).body.code).toBe(
     'PermissionDenied',
   )
   expect(calls.map((c) => c.path)).toEqual(['/api/daemon/pullRequest/view'])
-  db.sqlite.prepare('UPDATE tasks SET privilegedMode=1 WHERE id=1').run()
+  await target.client.query('UPDATE "tasks" SET "privilegedMode"=true WHERE "id"=1')
   const mergedResult = await rpc('pullRequest/merge', { taskId: 1, url }, true)
   expect(mergedResult.response.status).toBe(200)
   expect(
@@ -203,21 +206,27 @@ it('allows a real merge to exceed the short read deadline', async () => {
   expect(result.body.outcome).toBe('merged')
 })
 
-it('writes exactly one system success comment only after post-view confirms merged', async () => {
-  const first = await rpc('pullRequest/merge', { taskId: 1, url })
-  expect(first.response.status).toBe(200)
-  const events = db.sqlite
-    .prepare("SELECT authorType,type,content FROM taskEvents WHERE type='pull_request_merged'")
-    .all() as Array<Record<string, unknown>>
+it('writes exactly one system success comment for concurrent confirmed merges', async () => {
+  mergeDelayMs = 20
+  const published: Record<string, unknown>[] = []
+  const projections: Record<string, unknown>[] = []
+  deps.globalEvents.subscribe((event) => projections.push(event))
+  deps.taskEvents.subscribe(1, (event) => published.push(event))
+  const results = await Promise.all([
+    rpc('pullRequest/merge', { taskId: 1, url }),
+    rpc('pullRequest/merge', { taskId: 1, url }),
+  ])
+  expect(results.map((result) => result.response.status)).toEqual([200, 200])
+  const events = await target.query(
+    `SELECT "authorType","type","content" FROM "taskEvents" WHERE "type"='pull_request_merged'`,
+  )
   expect(events).toHaveLength(1)
   expect(events[0]?.authorType).toBe('system')
   expect(String(events[0]?.content)).toContain('https://github.com/acme/repo/pull/42')
-  await rpc('pullRequest/merge', { taskId: 1, url })
-  expect(
-    db.sqlite
-      .prepare("SELECT COUNT(*) AS n FROM taskEvents WHERE type='pull_request_merged'")
-      .get(),
-  ).toEqual({ n: 1 })
+  expect(published).toHaveLength(1)
+  expect(published[0]).toMatchObject({ type: 'pull_request_merged', taskId: 1 })
+  expect(projections).toHaveLength(1)
+  expect(projections[0]).toMatchObject({ type: 'task.updated', task: { id: 1 } })
 })
 
 it('enriches explicit Markdown PR links in comment and Task Event reads from the latest snapshot', async () => {

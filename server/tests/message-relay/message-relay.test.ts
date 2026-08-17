@@ -5,20 +5,27 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { WebSocket } from 'ws'
 import { buildApp } from '../../src/app-builder.js'
-import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
+import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
 import { attachStreamWebSocket } from '../../src/ws-stream.js'
+import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
-let root: string, db: ServerDatabase, deps: ServerDependencies, server: Server, base: string
+let root: string
+let db: ServerDatabase
+let target: OpenTestDatabase
+let deps: ServerDependencies
+let server: Server
+let base: string
 let closeRelay: () => Promise<void>
 let sendHook: ((ws: WebSocket, value: unknown) => Promise<void>) | undefined
 const peers: Server[] = [],
   sockets: WebSocket[] = []
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'relay-'))
-  db = openDatabase(join(root, 'server.db'))
+  target = await openTestDatabase('message_relay')
+  db = target.database
   deps = createServerDependencies(db, {
     publicUrl: 'http://center.test',
     attachmentDir: join(root, 'attachments'),
@@ -47,7 +54,7 @@ afterEach(async () => {
   await new Promise<void>((r) => server.close(() => r()))
   await Promise.all(peers.splice(0).map((s) => new Promise<void>((r) => s.close(() => r()))))
   await deps.coordinator.stop()
-  db.close()
+  await target.cleanup()
   rmSync(root, { recursive: true, force: true })
 })
 async function rpc(method: string, body: unknown) {
@@ -77,10 +84,18 @@ async function waitFor(f: () => boolean) {
   for (let i = 0; i < 100 && !f(); i++) await new Promise((r) => setTimeout(r, 5))
   expect(f()).toBe(true)
 }
-function fixture(endpoint: string) {
-  db.sqlite.exec(
-    `INSERT INTO computers(id,name,daemonEndpoint,createdAt,updatedAt) VALUES(1,'C','${endpoint}',1,1); INSERT INTO agents(id,name,computerId,runtimeType,createdAt,updatedAt) VALUES(2,'Agent 2',1,'claude',1,1); INSERT INTO repos(id,name,repoType,gitUrl,createdAt,updatedAt) VALUES(1,'Repo 1','git','x',1,1); INSERT INTO tasks(id,repoId,title,description,status,createdAt,updatedAt) VALUES(1,1,'T','','open',1,1); INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,lastStatus,lastStatusAt,createdAt,updatedAt) VALUES(1,1,2,1,'active','idle',1,1,1);`,
+async function fixture(endpoint: string) {
+  await target.client.query(
+    `INSERT INTO "computers" ("id","name","daemonEndpoint","createdAt","updatedAt") VALUES (1,'C',$1,1,1)`,
+    [endpoint],
   )
+  await target.client.query(`
+    INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (2,'Agent 2',1,'claude',1,1);
+    INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (1,'Repo 1','git','x',1,1);
+    INSERT INTO "tasks" ("id","repoId","title","description","status","createdAt","updatedAt") VALUES (1,1,'T','','open',1,1);
+    INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","lastStatus","lastStatusAt","createdAt","updatedAt") VALUES (1,1,2,1,'active','idle',1,1,1);
+  `)
+  await target.syncIdentities()
 }
 async function fake(h: Parameters<typeof createServer>[0]) {
   const s = createServer(h)
@@ -100,7 +115,7 @@ const sse = (seq: number, text: string) =>
   `id: ${seq}\nevent: session-message\ndata: ${JSON.stringify(event(seq, text))}\n\n`
 describe('message relay', () => {
   it('upgrades, pongs, and maps missing Session', async () => {
-    fixture('http://127.0.0.1:1')
+    await fixture('http://127.0.0.1:1')
     const ws = await connect(),
       got = frames(ws)
     ws.send(JSON.stringify({ type: 'ping' }))
@@ -127,7 +142,7 @@ describe('message relay', () => {
       for (const b of Buffer.from(payload)) res.write(Buffer.from([b]))
       res.end()
     })
-    fixture(endpoint)
+    await fixture(endpoint)
     const ws = await connect(),
       got = frames(ws)
     ws.send(JSON.stringify({ type: 'subscribe', requestId: 'one', sessionId: 1, lastSeq: 1 }))
@@ -161,7 +176,7 @@ describe('message relay', () => {
         `id: 2\nevent: session-message\ndata: ${JSON.stringify(known)}\n\nid: 3\nevent: session-message\ndata: ${JSON.stringify(future)}\n\n`,
       )
     })
-    fixture(endpoint)
+    await fixture(endpoint)
     const ws = await connect(),
       got = frames(ws)
     ws.send(JSON.stringify({ type: 'subscribe', requestId: 'future', sessionId: 1, lastSeq: 0 }))
@@ -189,7 +204,7 @@ describe('message relay', () => {
       res.writeHead(200, { 'content-type': 'text/event-stream' })
       res.write(sse(opened, `v${opened}`))
     })
-    fixture(endpoint)
+    await fixture(endpoint)
     const a = await connect(),
       b = await connect(),
       af = frames(a),
@@ -207,7 +222,7 @@ describe('message relay', () => {
     expect(b.readyState).toBe(WebSocket.OPEN)
   })
   it('replays task events then sends live and four global types', async () => {
-    fixture('http://127.0.0.1:1')
+    await fixture('http://127.0.0.1:1')
     await rpc('comment/create', { taskId: 1, content: 'old' })
     const ws = await connect(),
       got = frames(ws)
@@ -252,7 +267,7 @@ describe('message relay', () => {
       res.writeHead(200, { 'content-type': 'text/event-stream' })
       res.end(sse(3, 'ok') + sse(2, 'bad'))
     })
-    fixture(endpoint)
+    await fixture(endpoint)
     const ws = await connect(),
       got = frames(ws)
     ws.send(JSON.stringify({ type: 'subscribe', requestId: 'e', sessionId: 1, lastSeq: 0 }))
@@ -279,7 +294,7 @@ describe('message relay', () => {
       res.writeHead(200, { 'content-type': 'text/event-stream' })
       res.write(sse(2, 'live'))
     })
-    fixture(endpoint)
+    await fixture(endpoint)
     const ws = await connect(),
       got = frames(ws)
     ws.send(JSON.stringify({ type: 'subscribe', requestId: 'x', sessionId: 1, lastSeq: 0 }))
@@ -296,7 +311,7 @@ describe('message relay', () => {
       await new Promise((resolve) => setTimeout(resolve, 200))
       res.end(sse(3, 'late'))
     })
-    fixture(endpoint)
+    await fixture(endpoint)
     const ws = await connect(),
       got = frames(ws)
     ws.send(JSON.stringify({ type: 'subscribe', requestId: 'long', sessionId: 1, lastSeq: 0 }))
@@ -322,7 +337,7 @@ describe('message relay', () => {
       res.writeHead(200, { 'content-type': 'text/event-stream' })
       res.end(sse(2, 'one') + sse(3, 'two'))
     })
-    fixture(endpoint)
+    await fixture(endpoint)
     const ws = await connect(),
       got = frames(ws)
     ws.send(JSON.stringify({ type: 'subscribe', requestId: 'slow', sessionId: 1, lastSeq: 0 }))
@@ -341,7 +356,7 @@ describe('message relay', () => {
       res.writeHead(200, { 'content-type': 'text/event-stream' })
       res.write(sse(2, 'live'))
     })
-    fixture(endpoint)
+    await fixture(endpoint)
     const ws = await connect(),
       got = frames(ws)
     ws.send(JSON.stringify({ type: 'subscribe', requestId: 'stop', sessionId: 1, lastSeq: 0 }))
@@ -367,7 +382,7 @@ describe('message relay', () => {
         )
         res.end(Buffer.from([0xff, 0x0a, 0x7d, 0x7d, 0x0a, 0x0a]))
       })
-      fixture(endpoint)
+      await fixture(endpoint)
       const ws = await connect(),
         got = frames(ws)
       ws.send(JSON.stringify({ type: 'subscribe', requestId: 'utf8', sessionId: 1, lastSeq: 0 }))
@@ -389,7 +404,7 @@ describe('message relay', () => {
       res.writeHead(200, { 'content-type': 'text/event-stream' })
       res.end(sse(2, canary))
     })
-    fixture(endpoint)
+    await fixture(endpoint)
     const ws = await connect(),
       got = frames(ws)
     ws.send(JSON.stringify({ type: 'subscribe', requestId: 'x', sessionId: 1, lastSeq: 0 }))
@@ -402,7 +417,7 @@ describe('message relay', () => {
 })
 
 it('publishes scheduler-created Events and projections to already connected subscribers', async () => {
-  fixture('http://127.0.0.1:1')
+  await fixture('http://127.0.0.1:1')
   const ws = await connect(),
     got = frames(ws)
   ws.send(
@@ -410,12 +425,10 @@ it('publishes scheduler-created Events and projections to already connected subs
   )
   await waitFor(() => got.some((x) => x.type === 'subscribe-task-response'))
   const d = deps
-  d.db.sqlite
-    .prepare(
-      `UPDATE tasks SET agentIds='[2]',executorAgentId=2,autoFollowUpEnabled=1,autoFollowUpLastActivityAt=1 WHERE id=1`,
-    )
-    .run()
-  await new (await import('../../src/scheduler.js')).Scheduler(d.db.sqlite, {
+  await target.client.query(
+    `UPDATE "tasks" SET "agentIds"='[2]'::jsonb,"executorAgentId"=2,"autoFollowUpEnabled"=true,"autoFollowUpLastActivityAt"=1 WHERE "id"=1`,
+  )
+  await new (await import('../../src/scheduler.js')).Scheduler(d.db.orm, {
     wakeTask: () => {},
     enqueueTask: () => {},
     autoFollowUpMs: 1,
@@ -431,20 +444,4 @@ it('publishes scheduler-created Events and projections to already connected subs
         (x) => x.type === 'global-event' && (x.event as { type?: string }).type === 'task.updated',
       ),
   )
-})
-
-it('deduplicates Task Event publication from overlapping committed snapshots', () => {
-  fixture('http://127.0.0.1:1')
-  const published: number[] = []
-  deps.taskEvents.subscribe(1, (event) => published.push(event.id))
-  const first = deps.committedChanges.capture()
-  const second = deps.committedChanges.capture()
-  deps.db.sqlite
-    .prepare(
-      "INSERT INTO taskEvents(taskId,type,authorType,createdAt,content) VALUES(1,'comment','system',2,'once')",
-    )
-    .run()
-  deps.committedChanges.publish(first)
-  deps.committedChanges.publish(second)
-  expect(published).toHaveLength(1)
 })

@@ -12,7 +12,7 @@ test('recreates one constrained bridge container from a local Build ID image', (
   const log = join(root, 'docker.log')
   const docker = join(root, 'docker')
   const envFile = join(root, 'server.env')
-  writeFileSync(envFile, 'BEECODEAI_SERVER_DB_PATH=/var/lib/beecodeai-server/server.db\n')
+  writeFileSync(envFile, 'BEECODEAI_SERVER_DATABASE_URL=postgresql://app:TEST_ONLY_FAKE_pw@pg17:5432/beecodeai\n')
   writeFileSync(
     docker,
     `#!/bin/sh\nprintf '%s\\n' "$*" >> "$DOCKER_TEST_LOG"\ncase "$1 $2" in\n  "image inspect"|"container inspect") exit 0 ;;\n  "inspect --format") printf 'healthy\\n'; exit 0 ;;\n  "run -d") printf 'container-id\\n'; exit 0 ;;\n  *) exit 0 ;;\nesac\n`,
@@ -49,13 +49,14 @@ test('recreates one constrained bridge container from a local Build ID image', (
   assert.match(calls, /--log-opt max-size=20m/)
   assert.match(calls, /--log-opt max-file=4/)
   assert.match(calls, /--publish 100.64.1.2:9630:9630/)
-  assert.match(calls, /--volume beecodeai-server-data:\/var\/lib\/beecodeai-server/)
+  assert.match(calls, /--volume beecodeai-server-attachments:\/var\/lib\/beecodeai-server\/attachments/)
   assert.match(calls, /--env BEECODEAI_SERVER_PUBLIC_URL=http:\/\/100\.64\.1\.2:9630/)
   assert.match(
     calls,
     /--env BEECODEAI_SERVER_INTERNAL_URL=http:\/\/beecodeai-server\.internal:9630/,
   )
   assert.match(calls, new RegExp(`beecodeai-server:${buildId}`))
+  assert.doesNotMatch(calls, /BEECODEAI_SERVER_DB_PATH/)
   assert.doesNotMatch(calls, /--network host/)
 })
 

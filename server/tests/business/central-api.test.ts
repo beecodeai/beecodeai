@@ -1,18 +1,20 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
-import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
+import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
+import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 let root: string
 let db: ServerDatabase
 let server: Server
 let base: string
+let target: OpenTestDatabase
 
 function rawAttachmentRef(value: unknown): string {
   const ref = String(value)
@@ -21,29 +23,30 @@ function rawAttachmentRef(value: unknown): string {
 }
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'central-api-'))
-  db = openDatabase(join(root, 'server.db'))
+  target = await openTestDatabase('central_api')
+  db = target.database
   const router = createRouter()
-  router.register('test/constraint', async (ctx, params) => {
+  router.register('test/constraint', async (_ctx, params) => {
     const kind = (params as { kind?: string }).kind
     if (kind === 'unique') {
-      ctx.deps.db.sqlite.exec(
+      await target.client.query(
         "CREATE TABLE IF NOT EXISTS constraint_unique(value TEXT UNIQUE); INSERT INTO constraint_unique VALUES('x'); INSERT INTO constraint_unique VALUES('x')",
       )
     } else if (kind === 'foreign-key') {
-      ctx.deps.db.sqlite.exec(
-        "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(1,1,1,1,'active',1,1)",
+      await target.client.query(
+        'CREATE TABLE IF NOT EXISTS constraint_parent(id INTEGER PRIMARY KEY); CREATE TABLE IF NOT EXISTS constraint_child(parent_id INTEGER REFERENCES constraint_parent(id)); INSERT INTO constraint_child VALUES(1)',
       )
     } else if (kind === 'check') {
-      ctx.deps.db.sqlite.exec(
+      await target.client.query(
         'CREATE TABLE IF NOT EXISTS constraint_check(value INTEGER CHECK(value > 0)); INSERT INTO constraint_check VALUES(-1)',
       )
     } else if (kind === 'not-null') {
-      ctx.deps.db.sqlite.exec(
+      await target.client.query(
         'CREATE TABLE IF NOT EXISTS constraint_not_null(value TEXT NOT NULL); INSERT INTO constraint_not_null VALUES(NULL)',
       )
     } else {
-      const error = new Error('database is locked') as Error & { code: string }
-      error.code = 'SQLITE_BUSY'
+      const error = new Error('could not obtain lock') as Error & { code: string }
+      error.code = '55P03'
       throw error
     }
     return {}
@@ -62,7 +65,7 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()))
-  db.close()
+  await target.cleanup()
   rmSync(root, { recursive: true, force: true })
 })
 async function rpc(method: string, params: unknown = {}) {
@@ -75,7 +78,7 @@ async function rpc(method: string, params: unknown = {}) {
 }
 
 describe('central business HTTP API', () => {
-  it('maps real SQLite constraint and busy failures to stable non-500 RPC errors', async () => {
+  it('maps real PostgreSQL constraint and lock failures to stable non-500 RPC errors', async () => {
     const expected = {
       unique: ['ObjectAlreadyExists', 409],
       'foreign-key': ['ObjectNotFound', 404],
@@ -136,10 +139,11 @@ describe('central business HTTP API', () => {
     expect(JSON.stringify(created.body)).not.toContain('message_delivery_script')
     expect(JSON.stringify((await rpc('agent/list')).body)).not.toContain('message_delivery_script')
     expect(
-      db.sqlite
-        .prepare('PRAGMA table_info(agents)')
-        .all()
-        .map((row) => (row as { name: string }).name),
+      (
+        await target.query<{ name: string }>(
+          `SELECT column_name AS name FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='agents'`,
+        )
+      ).map((row) => row.name),
     ).not.toContain('message_delivery_script')
   })
 
@@ -402,9 +406,9 @@ describe('central business HTTP API', () => {
       ]),
     })
     expect(
-      db.sqlite
-        .prepare('SELECT desiredState FROM sessions WHERE taskId=? AND agentId=1')
-        .get(task.id),
+      await target.one('SELECT "desiredState" FROM "sessions" WHERE "taskId"=$1 AND "agentId"=1', [
+        task.id,
+      ]),
     ).toEqual({ desiredState: 'active' })
   })
 
@@ -527,9 +531,10 @@ describe('center secrets, workflow, context, and attachments', () => {
       executorAgentId: 1,
       reviewerAgentId: 1,
     })
-    const plannedSession = db.sqlite
-      .prepare("SELECT id FROM sessions WHERE taskId=? AND agentId=? AND desiredState='active'")
-      .get(task.id, 1) as { id: string }
+    const plannedSession = (await target.one<{ id: number }>(
+      `SELECT "id" FROM "sessions" WHERE "taskId"=$1 AND "agentId"=$2 AND "desiredState"='active'`,
+      [task.id, 1],
+    )) as { id: number }
     const encoded = Buffer.from(
       JSON.stringify({
         serverUrl: base,
@@ -650,7 +655,7 @@ describe('center secrets, workflow, context, and attachments', () => {
     ])
     for (const attachment of attachments) {
       expect(
-        db.sqlite.prepare('SELECT taskId FROM attachments WHERE id=?').get(attachment.id),
+        await target.one('SELECT "taskId" FROM "attachments" WHERE "id"=$1', [attachment.id]),
       ).toEqual({ taskId: null })
     }
 
@@ -663,7 +668,7 @@ describe('center secrets, workflow, context, and attachments', () => {
       const attachment = attachments[index]
       const source = sources[index]
       expect(
-        db.sqlite.prepare('SELECT taskId FROM attachments WHERE id=?').get(attachment?.id),
+        await target.one('SELECT "taskId" FROM "attachments" WHERE "id"=$1', [attachment?.id]),
       ).toEqual({ taskId: task.id })
       const path = String(attachment?.attachmentRef).slice('attachment://'.length)
       const downloaded = await fetch(`${base}/api/attachment/${path}`)
@@ -688,9 +693,49 @@ describe('center secrets, workflow, context, and attachments', () => {
       description: `[missing](${missing})`,
     })
     expect(created.response.status).toBe(404)
-    expect(db.sqlite.prepare('SELECT COUNT(*) n FROM tasks').get()).toEqual({
+    expect(await target.one('SELECT count(*)::int AS n FROM "tasks"')).toEqual({
       n: 0,
     })
+  })
+
+  it('quarantines Attachment bytes until delete commit and restores them on rollback', async () => {
+    const upload = async (filename: string) => {
+      const form = new FormData()
+      form.set('file', new File([new Uint8Array([1, 2, 3])], filename))
+      return (await (
+        await fetch(`${base}/api/attachment/upload`, { method: 'POST', body: form })
+      ).json()) as { id: string; attachmentRef: string }
+    }
+
+    const deleted = await upload('deleted.bin')
+    const deletedPath = join(root, 'attachments', rawAttachmentRef(deleted.attachmentRef))
+    expect(existsSync(deletedPath)).toBe(true)
+    expect((await rpc('attachment/delete', { id: deleted.id })).body).toEqual({ deleted: true })
+    expect(existsSync(deletedPath)).toBe(false)
+    expect(
+      await target.one('SELECT "id" FROM "attachments" WHERE "id"=$1', [deleted.id]),
+    ).toBeUndefined()
+
+    const retained = await upload('retained.bin')
+    const retainedPath = join(root, 'attachments', rawAttachmentRef(retained.attachmentRef))
+    await target.client.query(`
+      CREATE TABLE "attachmentDeleteBlocker" (
+        "attachmentId" text REFERENCES "attachments"("id")
+      )
+    `)
+    await target.client.query(`INSERT INTO "attachmentDeleteBlocker" VALUES ($1)`, [retained.id])
+    const failed = await rpc('attachment/delete', { id: retained.id })
+    expect(failed.response.status).toBe(404)
+    expect(failed.body.code).toBe('ObjectNotFound')
+    expect(existsSync(retainedPath)).toBe(true)
+    expect(await target.one('SELECT "id" FROM "attachments" WHERE "id"=$1', [retained.id])).toEqual(
+      {
+        id: retained.id,
+      },
+    )
+    expect(readdirSync(dirname(retainedPath)).some((name) => name.includes('.quarantine-'))).toBe(
+      false,
+    )
   })
 
   it('downloads an empty attachment from the direct path', async () => {
@@ -738,21 +783,21 @@ describe('center secrets, workflow, context, and attachments', () => {
       content,
       attachmentRefs: [rawAttachmentRef(attachment.attachmentRef)],
     })
-    const before = db.sqlite.prepare('SELECT COUNT(*) n FROM attachments').get()
-    const target = (await rpc('task/create', { repoId: 2, title: 'Target' })).body
+    const before = await target.one('SELECT count(*)::int AS n FROM "attachments"')
+    const targetTask = (await rpc('task/create', { repoId: 2, title: 'Target' })).body
     const reused = await rpc('comment/create', {
-      taskId: target.id,
+      taskId: targetTask.id,
       content,
       attachmentRefs: [rawAttachmentRef(attachment.attachmentRef)],
     })
     expect(reused.response.status).toBe(200)
-    const comments = (await rpc('comment/list', { taskId: target.id })).body.items as Array<{
+    const comments = (await rpc('comment/list', { taskId: targetTask.id })).body.items as Array<{
       content: string
     }>
     expect(comments[0]?.content).toBe(content)
-    expect(db.sqlite.prepare('SELECT COUNT(*) n FROM attachments').get()).toEqual(before)
+    expect(await target.one('SELECT count(*)::int AS n FROM "attachments"')).toEqual(before)
     expect(
-      db.sqlite.prepare('SELECT taskId FROM attachments WHERE id=?').get(attachment.id),
+      await target.one('SELECT "taskId" FROM "attachments" WHERE "id"=$1', [attachment.id]),
     ).toEqual({
       taskId: task.id,
     })
@@ -780,9 +825,10 @@ describe('center secrets, workflow, context, and attachments', () => {
         { action: 'assign_role', role: 'reviewer', toAgentId: 1 },
       ],
     })
-    const plannedReviewerSession = db.sqlite
-      .prepare("SELECT id FROM sessions WHERE taskId=? AND agentId=? AND desiredState='active'")
-      .get(task.id, 1) as { id: string }
+    const plannedReviewerSession = (await target.one<{ id: number }>(
+      `SELECT "id" FROM "sessions" WHERE "taskId"=$1 AND "agentId"=$2 AND "desiredState"='active'`,
+      [task.id, 1],
+    )) as { id: number }
     const context = Buffer.from(
       JSON.stringify({
         serverUrl: base,
@@ -792,9 +838,9 @@ describe('center secrets, workflow, context, and attachments', () => {
         taskId: task.id,
       }),
     ).toString('base64url')
-    const before = db.sqlite
-      .prepare('SELECT desiredState FROM sessions WHERE id=?')
-      .get(plannedReviewerSession.id)
+    const before = await target.one('SELECT "desiredState" FROM "sessions" WHERE "id"=$1', [
+      plannedReviewerSession.id,
+    ])
     const response = await fetch(`${base}/api/comment/create`, {
       method: 'POST',
       headers: {
@@ -810,7 +856,9 @@ describe('center secrets, workflow, context, and attachments', () => {
     })
     expect(response.status).toBe(200)
     expect((await rpc('task/get', { id: task.id })).body.workflowStage).toBe('proposed')
-    db.sqlite.prepare("UPDATE tasks SET workflowStage='acceptance' WHERE id=?").run(task.id)
+    await target.client.query(`UPDATE "tasks" SET "workflowStage"='acceptance' WHERE "id"=$1`, [
+      task.id,
+    ])
     const invalidRequestChanges = await fetch(`${base}/api/comment/create`, {
       method: 'POST',
       headers: {
@@ -846,7 +894,9 @@ describe('center secrets, workflow, context, and attachments', () => {
     })
     expect(reviewerReject.status).toBe(200)
     expect((await rpc('task/get', { id: task.id })).body.workflowStage).toBe('developing')
-    db.sqlite.prepare("UPDATE tasks SET workflowStage='proposed' WHERE id=?").run(task.id)
+    await target.client.query(`UPDATE "tasks" SET "workflowStage"='proposed' WHERE "id"=$1`, [
+      task.id,
+    ])
     expect(
       (
         await rpc('comment/create', {
@@ -871,9 +921,10 @@ describe('center secrets, workflow, context, and attachments', () => {
       ).response.status,
     ).toBe(200)
     expect((await rpc('task/get', { id: task.id })).body.privilegedMode).toBe(false)
-    db.sqlite
-      .prepare("UPDATE tasks SET workflowStage='acceptance',privilegedMode=1 WHERE id=?")
-      .run(task.id)
+    await target.client.query(
+      `UPDATE "tasks" SET "workflowStage"='acceptance',"privilegedMode"=true WHERE "id"=$1`,
+      [task.id],
+    )
     expect(
       (
         await rpc('comment/create', {
@@ -888,9 +939,9 @@ describe('center secrets, workflow, context, and attachments', () => {
       body: { workflowStage: 'done', privilegedMode: false },
     })
     expect(
-      db.sqlite
-        .prepare('SELECT desiredState FROM sessions WHERE id=?')
-        .get(plannedReviewerSession.id),
+      await target.one('SELECT "desiredState" FROM "sessions" WHERE "id"=$1', [
+        plannedReviewerSession.id,
+      ]),
     ).toEqual(before)
   })
 })
@@ -926,9 +977,10 @@ describe('error mapping and boundary guards', () => {
 
   it('rejects writes tied to a deleted Computer fixture', async () => {
     const computer = (await rpc('computer/create', { name: 'Deleted' })).body.computerId as number
-    db.sqlite
-      .prepare('UPDATE computers SET deletedAt=?,updatedAt=? WHERE id=?')
-      .run(Date.now(), Date.now(), computer)
+    await target.client.query(
+      'UPDATE "computers" SET "deletedAt"=$1,"updatedAt"=$1 WHERE "id"=$2',
+      [Date.now(), computer],
+    )
     expect(
       (
         await rpc('agent/create', {
@@ -1038,11 +1090,10 @@ describe('CRUD completeness and Task copy protection', () => {
       gitUrl: 'git@example/r2.git',
     })
     const task = (await rpc('task/create', { repoId: 1, title: 'T' })).body
-    db.sqlite
-      .prepare(
-        "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(2,?,?,?,'active',1,1)",
-      )
-      .run(task.id, 1, computer)
+    await target.client.query(
+      `INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (2,$1,1,$2,'active',1,1)`,
+      [task.id, computer],
+    )
     const result = await rpc('task/changeRepo', { id: task.id, repoId: 2 })
     expect(result.response.status).toBe(200)
     expect(result.body).toMatchObject({
@@ -1050,7 +1101,9 @@ describe('CRUD completeness and Task copy protection', () => {
       task: { id: task.id, repoId: 1 },
     })
     expect(
-      db.sqlite.prepare('SELECT COUNT(*) AS count FROM sessions WHERE taskId=?').get(task.id),
+      await target.one('SELECT count(*)::int AS count FROM "sessions" WHERE "taskId"=$1', [
+        task.id,
+      ]),
     ).toEqual({ count: 1 })
   })
 
@@ -1076,7 +1129,10 @@ describe('CRUD completeness and Task copy protection', () => {
       if (!address || typeof address === 'string') throw new Error('missing daemon address')
       const endpoint = `http://127.0.0.1:${address.port}`
       const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
-      db.sqlite.prepare('UPDATE computers SET daemonEndpoint=? WHERE id=?').run(endpoint, computer)
+      await target.client.query('UPDATE "computers" SET "daemonEndpoint"=$1 WHERE "id"=$2', [
+        endpoint,
+        computer,
+      ])
       await rpc('agent/create', {
         name: 'Fixture agent a',
 
@@ -1096,16 +1152,14 @@ describe('CRUD completeness and Task copy protection', () => {
         gitUrl: 'git@example/r2.git',
       })
       const task = (await rpc('task/create', { repoId: 1, title: 'T' })).body
-      db.sqlite
-        .prepare(
-          "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(2,?,?,?,'active',1,1)",
-        )
-        .run(task.id, 1, computer)
-      db.sqlite
-        .prepare(
-          "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,desiredReason,desiredEndedAt,createdAt,updatedAt) VALUES(3,?,?,?,'ended','task_lifecycle',1,1,1)",
-        )
-        .run(task.id, 1, computer)
+      await target.client.query(
+        `INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (2,$1,1,$2,'active',1,1)`,
+        [task.id, computer],
+      )
+      await target.client.query(
+        `INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","desiredReason","desiredEndedAt","createdAt","updatedAt") VALUES (3,$1,1,$2,'ended','task_lifecycle',1,1,1)`,
+        [task.id, computer],
+      )
 
       const result = await rpc('task/changeRepo', {
         id: task.id,
@@ -1125,7 +1179,9 @@ describe('CRUD completeness and Task copy protection', () => {
         { path: '/api/daemon/task/cleanup', body: { taskId: task.id } },
       ])
       expect(
-        db.sqlite.prepare('SELECT COUNT(*) AS count FROM sessions WHERE taskId=?').get(task.id),
+        await target.one('SELECT count(*)::int AS count FROM "sessions" WHERE "taskId"=$1', [
+          task.id,
+        ]),
       ).toEqual({ count: 0 })
     } finally {
       await new Promise<void>((resolve) => daemon.close(() => resolve()))
@@ -1153,9 +1209,10 @@ describe('CRUD completeness and Task copy protection', () => {
       const address = daemon.address()
       if (!address || typeof address === 'string') throw new Error('missing daemon address')
       const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
-      db.sqlite
-        .prepare('UPDATE computers SET daemonEndpoint=? WHERE id=?')
-        .run(`http://127.0.0.1:${address.port}`, computer)
+      await target.client.query('UPDATE "computers" SET "daemonEndpoint"=$1 WHERE "id"=$2', [
+        `http://127.0.0.1:${address.port}`,
+        computer,
+      ])
       await rpc('agent/create', {
         name: 'Fixture agent a',
 
@@ -1175,12 +1232,14 @@ describe('CRUD completeness and Task copy protection', () => {
         gitUrl: 'git@example/r2.git',
       })
       const task = (await rpc('task/create', { repoId: 1, title: 'T' })).body
-      db.sqlite
-        .prepare(
-          "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(2,?,?,?,'active',1,1)",
-        )
-        .run(task.id, 1, computer)
-      db.sqlite.prepare(`UPDATE tasks SET agentIds='[1]',executorAgentId=1 WHERE id=?`).run(task.id)
+      await target.client.query(
+        `INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (2,$1,1,$2,'active',1,1)`,
+        [task.id, computer],
+      )
+      await target.client.query(
+        `UPDATE "tasks" SET "agentIds"='[1]'::jsonb,"executorAgentId"=1 WHERE "id"=$1`,
+        [task.id],
+      )
 
       const result = await rpc('task/changeRepo', {
         id: task.id,
@@ -1194,7 +1253,7 @@ describe('CRUD completeness and Task copy protection', () => {
         agentIds: [],
         executorAgentId: null,
       })
-      expect(db.sqlite.prepare('SELECT desiredState FROM sessions WHERE id=?').get(2)).toEqual({
+      expect(await target.one('SELECT "desiredState" FROM "sessions" WHERE "id"=2')).toEqual({
         desiredState: 'ended',
       })
     } finally {
@@ -1247,11 +1306,10 @@ describe('CRUD completeness and Task copy protection', () => {
       gitUrl: 'git@example/r2.git',
     })
     const task = (await rpc('task/create', { repoId: 1, title: 'T' })).body
-    db.sqlite
-      .prepare(
-        `UPDATE tasks SET status='closed',closedAt=1,workflowStage='acceptance',agentIds='[]',pausedAgentIds='[]',executorAgentId=NULL,reviewerAgentId=NULL,privilegedMode=1,isRecurring=1,recurrenceRule='FREQ=DAILY',dtstart=1,lastTriggeredAt=2,recurringAgentIds='[]',nextRunAt=3,autoFollowUpEnabled=1,autoFollowUpLastActivityAt=4 WHERE id=?`,
-      )
-      .run(task.id)
+    await target.client.query(
+      `UPDATE "tasks" SET "status"='closed',"closedAt"=1,"workflowStage"='acceptance',"agentIds"='[]'::jsonb,"pausedAgentIds"='[]'::jsonb,"executorAgentId"=NULL,"reviewerAgentId"=NULL,"privilegedMode"=true,"isRecurring"=true,"recurrenceRule"='FREQ=DAILY',"dtstart"=1,"lastTriggeredAt"=2,"recurringAgentIds"='[]'::jsonb,"nextRunAt"=3,"autoFollowUpEnabled"=true,"autoFollowUpLastActivityAt"=4 WHERE "id"=$1`,
+      [task.id],
+    )
     const result = await rpc('task/changeRepo', {
       id: task.id,
       repoId: 2,

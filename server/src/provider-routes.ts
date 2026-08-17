@@ -1,4 +1,4 @@
-import type Database from 'better-sqlite3'
+import { asc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   getRow as get,
@@ -10,27 +10,24 @@ import {
   sql,
   stamp,
 } from './business-shared.js'
+import { agents, modelProviders } from './db/schema.js'
+import { mapPostgresError } from './postgres-errors.js'
 import { RpcError, type RpcHandler } from './rpc.js'
-import { mapSqliteError } from './sqlite-errors.js'
 
-function sanitizeEnv(env: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(Object.entries(env).map(([key, value]) => [key, value.trim()]))
+function sanitizeEnv(env: Record<string, string>) {
+  return Object.fromEntries(
+    Object.entries(env)
+      .filter(([key]) => key.trim().length > 0)
+      .map(([key, value]) => [key, value.trim()]),
+  )
 }
-function providerDto(provider: Record<string, unknown>) {
-  return {
-    id: Number(provider.id),
-    name: String(provider.name),
-    env: JSON.parse(String(provider.env)),
-    order: provider.order === null ? null : Number(provider.order),
-    createdAt: Number(provider.createdAt),
-    updatedAt: Number(provider.updatedAt),
-  }
-}
-function providerDetail(db: Database.Database, id: number) {
-  const provider = get(db, 'modelProviders', id)
+
+async function providerDetail(db: ReturnType<typeof sql>, id: number) {
+  const provider = await get(db, 'modelProviders', id)
   if (!provider) nf('modelProvider', id)
-  return providerDto(provider)
+  return provider
 }
+
 const providerCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({
@@ -40,27 +37,43 @@ const providerCreate: RpcHandler = async (ctx, raw) => {
     }),
     raw,
   )
-  const db = sql(ctx)
   const time = stamp()
   try {
-    const result = db
-      .prepare('INSERT INTO modelProviders(name,env,"order",createdAt,updatedAt) VALUES(?,?,?,?,?)')
-      .run(p.name, JSON.stringify(p.env ? sanitizeEnv(p.env) : {}), p.order ?? null, time, time)
-    return providerDetail(db, Number(result.lastInsertRowid))
+    const [created] = await sql(ctx)
+      .insert(modelProviders)
+      .values({
+        name: p.name,
+        env: sanitizeEnv(p.env ?? {}),
+        order: p.order ?? null,
+        createdAt: time,
+        updatedAt: time,
+      })
+      .returning()
+    if (!created) throw new Error('Provider insert returned no row')
+    return created
   } catch (error) {
-    throw mapSqliteError(error)
+    throw mapPostgresError(error)
   }
 }
+
 const providerList: RpcHandler = async (ctx, raw) => {
   parse(z.object({}).strict(), raw)
-  const db = sql(ctx)
-  const rows = db
-    .prepare('SELECT id FROM modelProviders ORDER BY "order" IS NULL,"order",name,id')
-    .all() as Array<{ id: number }>
-  return { items: rows.map((row) => providerDetail(db, row.id)) }
+  return {
+    items: await sql(ctx)
+      .select()
+      .from(modelProviders)
+      .orderBy(
+        isNull(modelProviders.order),
+        asc(modelProviders.order),
+        asc(modelProviders.name),
+        asc(modelProviders.id),
+      ),
+  }
 }
+
 const providerGet: RpcHandler = async (ctx, raw) =>
   providerDetail(sql(ctx), parse(z.object({ id: IdSchema }), raw).id)
+
 const providerUpdate: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({
@@ -72,38 +85,37 @@ const providerUpdate: RpcHandler = async (ctx, raw) => {
     raw,
   )
   const db = sql(ctx)
-  if (!get(db, 'modelProviders', p.id)) nf('modelProvider', p.id)
-  const sets: string[] = []
-  const values: unknown[] = []
-  if (p.name !== undefined) {
-    sets.push('name=?')
-    values.push(p.name)
-  }
-  if (p.env !== undefined) {
-    sets.push('env=?')
-    values.push(JSON.stringify(sanitizeEnv(p.env)))
-  }
-  if (p.order !== undefined) {
-    sets.push('"order"=?')
-    values.push(p.order)
-  }
-  if (!sets.length) throw new RpcError('InvalidParams', 'Empty request body')
-  sets.push('updatedAt=?')
-  values.push(stamp(), p.id)
+  if (!(await get(db, 'modelProviders', p.id))) nf('modelProvider', p.id)
+  if (p.name === undefined && p.env === undefined && p.order === undefined)
+    throw new RpcError('InvalidParams', 'Empty request body')
   try {
-    db.prepare(`UPDATE modelProviders SET ${sets.join(',')} WHERE id=?`).run(...values)
+    const [updated] = await db
+      .update(modelProviders)
+      .set({
+        ...(p.name !== undefined ? { name: p.name } : {}),
+        ...(p.env !== undefined ? { env: sanitizeEnv(p.env) } : {}),
+        ...(p.order !== undefined ? { order: p.order } : {}),
+        updatedAt: stamp(),
+      })
+      .where(eq(modelProviders.id, p.id))
+      .returning()
+    return updated ?? nf('modelProvider', p.id)
   } catch (error) {
-    throw mapSqliteError(error)
+    throw mapPostgresError(error)
   }
-  return providerDetail(db, p.id)
 }
+
 const providerDelete: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
   const db = sql(ctx)
-  if (!get(db, 'modelProviders', p.id)) nf('modelProvider', p.id)
-  if (db.prepare('SELECT 1 FROM agents WHERE providerId=? LIMIT 1').get(p.id))
-    throw new RpcError('ObjectInUse', 'Provider is in use')
-  db.prepare('DELETE FROM modelProviders WHERE id=?').run(p.id)
+  if (!(await get(db, 'modelProviders', p.id))) nf('modelProvider', p.id)
+  const [used] = await db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(eq(agents.providerId, p.id))
+    .limit(1)
+  if (used) throw new RpcError('ObjectInUse', 'Provider is in use')
+  await db.delete(modelProviders).where(eq(modelProviders.id, p.id))
   return { deleted: true }
 }
 

@@ -1,25 +1,20 @@
-import type Database from 'better-sqlite3'
+import { eq } from 'drizzle-orm'
 import { z } from 'zod'
-import {
-  getRow as get,
-  IdSchema,
-  objectNotFound as nf,
-  parse,
-  type Register,
-  sql,
-  stamp,
-  taskRow as task,
-} from './business-shared.js'
+import { IdSchema, objectNotFound, parse, type Register } from './business-shared.js'
+import { type CommittedChangeSet, recordTaskChange } from './committed-changes.js'
+import { tasks } from './db/schema.js'
 import { recurringCursor } from './recurrence.js'
 import { closeTaskAndChainRecurring, triggerRecurringTask } from './recurring-task.js'
-import {
-  isActiveTaskRole,
-  isPrivilegedExecutor,
-  resolveRequestAuthor,
-} from './request-author-context.js'
+import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { planSessionTarget } from './session-planner.js'
-import { type Author, recordTaskEvent } from './task-events.js'
+import {
+  type Author,
+  type LockedTask,
+  lockTaskRows,
+  recordTaskEvent,
+  type TaskTransaction,
+} from './task-events.js'
 
 const workflow: Record<
   string,
@@ -47,175 +42,258 @@ const workflow: Record<
     actor: 'human',
   },
 }
-export function applyWorkflow(
-  db: Database.Database,
+
+function isPrivilegedExecutor(task: LockedTask, author: Author): boolean {
+  return (
+    author.type === 'agent' &&
+    task.status === 'open' &&
+    task.privilegedMode &&
+    task.executorAgentId === author.id &&
+    task.agentIds.includes(author.id)
+  )
+}
+
+function isActiveRole(task: LockedTask, author: Author, role: 'executor' | 'reviewer'): boolean {
+  if (author.type !== 'agent' || author.taskId !== task.id || task.status !== 'open') return false
+  const roleAgentId = role === 'executor' ? task.executorAgentId : task.reviewerAgentId
+  return roleAgentId === author.id && task.agentIds.includes(author.id)
+}
+
+export async function applyWorkflow(
+  tx: TaskTransaction,
+  changes: CommittedChangeSet,
   taskId: number,
   action: string,
   content: string,
-  a: Author,
-  taskSnapshot?: Record<string, unknown>,
-) {
-  const t = taskSnapshot ?? (get(db, 'tasks', taskId) as Record<string, unknown>)
-  const bossEquivalent = a.type === 'human' || isPrivilegedExecutor(db, a)
+  author: Author,
+  taskSnapshot?: LockedTask,
+  authorTaskSnapshot?: LockedTask,
+): Promise<number> {
+  const task = taskSnapshot ?? (await lockTaskRows(tx, [taskId]))[0]
+  if (!task) objectNotFound('task', taskId)
+  const bossEquivalent =
+    author.type === 'human' || isPrivilegedExecutor(authorTaskSnapshot ?? task, author)
   if (action === 'enter-privileged' || action === 'exit-privileged') {
     if (!bossEquivalent) throw new RpcError('PermissionDenied', 'Workflow permission denied')
     const entering = action === 'enter-privileged'
     if (
-      t.status !== 'open' ||
-      (entering && t.workflowStage === 'done') ||
-      Boolean(t.privilegedMode) === entering
+      task.status !== 'open' ||
+      (entering && task.workflowStage === 'done') ||
+      task.privilegedMode === entering
     )
       throw new RpcError('InvalidWorkflowTransition', 'Invalid workflow transition')
-    return recordTaskEvent(db, {
-      taskId,
-      type: 'workflow_action',
-      workflowAction: action,
-      oldStage: String(t.workflowStage),
-      newStage: String(t.workflowStage),
-      content,
-      author: a,
-    })
+    return recordTaskEvent(
+      tx,
+      {
+        taskId,
+        type: 'workflow_action',
+        workflowAction: action,
+        oldStage: task.workflowStage,
+        newStage: task.workflowStage,
+        content,
+        author,
+      },
+      changes,
+    )
   }
   const rule = workflow[action]
-  if (!rule?.from.includes(t.workflowStage as string)) {
+  if (!rule?.from.includes(task.workflowStage)) {
     const message =
-      action === 'request-changes' && t.workflowStage === 'acceptance'
+      action === 'request-changes' && task.workflowStage === 'acceptance'
         ? '当前 Workflow 阶段不能执行 request-changes: acceptance；Reviewer 发现 blocking 时应执行 reject'
         : 'Invalid workflow transition'
     throw new RpcError('InvalidWorkflowTransition', message)
   }
-  const ok =
+  const allowed =
     (bossEquivalent && ['human', 'human-or-reviewer'].includes(rule.actor)) ||
     (rule.actor === 'executor'
-      ? isActiveTaskRole(db, a, taskId, 'executor')
+      ? isActiveRole(task, author, 'executor')
       : rule.actor === 'reviewer' || rule.actor === 'human-or-reviewer'
-        ? isActiveTaskRole(db, a, taskId, 'reviewer')
+        ? isActiveRole(task, author, 'reviewer')
         : false)
-  if (!ok) throw new RpcError('PermissionDenied', 'Workflow permission denied')
-  return recordTaskEvent(db, {
-    taskId,
-    type: 'workflow_action',
-    workflowAction: action,
-    oldStage: String(t.workflowStage),
-    newStage: rule.to,
-    content,
-    author: a,
-  })
+  if (!allowed) throw new RpcError('PermissionDenied', 'Workflow permission denied')
+  return recordTaskEvent(
+    tx,
+    {
+      taskId,
+      type: 'workflow_action',
+      workflowAction: action,
+      oldStage: task.workflowStage,
+      newStage: rule.to,
+      content,
+      author,
+    },
+    changes,
+  )
+}
+
+async function requiredTask(tx: TaskTransaction, taskId: number): Promise<LockedTask> {
+  const task = (await lockTaskRows(tx, [taskId]))[0]
+  if (!task) objectNotFound('task', taskId)
+  return task
 }
 
 const taskUpdate: RpcHandler = async (ctx, raw) => {
-  const p = parse(
-      z.object({
-        id: z.number().int().positive(),
-        title: z.string().min(1).optional(),
-        description: z.string().optional(),
-        isRecurring: z.boolean().optional(),
-        recurrenceRule: z.string().nullable().optional(),
-        dtstart: z.number().int().nullable().optional(),
-        recurringAgentIds: z.array(IdSchema).optional(),
-      }),
-      raw,
-    ),
-    db = sql(ctx)
-  const current = get(db, 'tasks', p.id)
-  if (!current) nf('task', p.id)
-  const recurring = p.isRecurring ?? Boolean(current.isRecurring)
-  const recurrenceRule =
-    p.recurrenceRule === undefined ? (current.recurrenceRule as string | null) : p.recurrenceRule
-  const dtstart = p.dtstart === undefined ? (current.dtstart as number | null) : p.dtstart
-  const nextRunAt = recurringCursor({ enabled: recurring, recurrenceRule, dtstart })
-  const keys = ['title', 'description', 'recurrenceRule', 'dtstart'] as const,
-    sets: string[] = [],
-    vals: unknown[] = []
-  for (const k of keys)
-    if (p[k] !== undefined) {
-      sets.push(`${k}=?`)
-      vals.push(p[k])
-    }
-  if (p.isRecurring !== undefined) {
-    sets.push('isRecurring=?')
-    vals.push(p.isRecurring ? 1 : 0)
-  }
-  if (p.recurringAgentIds) {
-    sets.push('recurringAgentIds=?')
-    vals.push(JSON.stringify([...new Set(p.recurringAgentIds)]))
-  }
-  sets.push('nextRunAt=?', 'updatedAt=?')
-  vals.push(nextRunAt, stamp(), p.id)
-  db.prepare(`UPDATE tasks SET ${sets.join(',')} WHERE id=?`).run(...vals)
-  ctx.deps.coordinator.wakeTask(p.id)
-  return task(get(db, 'tasks', p.id) as Record<string, unknown>)
+  const input = parse(
+    z.object({
+      id: z.number().int().positive(),
+      title: z.string().min(1).optional(),
+      description: z.string().optional(),
+      isRecurring: z.boolean().optional(),
+      recurrenceRule: z.string().nullable().optional(),
+      dtstart: z.number().int().nullable().optional(),
+      recurringAgentIds: z.array(IdSchema).optional(),
+    }),
+    raw,
+  )
+  const updated = await ctx.deps.committedChanges.transaction(
+    ctx.deps.db.orm,
+    async (tx, changes) => {
+      const current = await requiredTask(tx, input.id)
+      const isRecurring = input.isRecurring ?? current.isRecurring
+      const recurrenceRule =
+        input.recurrenceRule === undefined ? current.recurrenceRule : input.recurrenceRule
+      const dtstart = input.dtstart === undefined ? current.dtstart : input.dtstart
+      const nextRunAt = recurringCursor({ enabled: isRecurring, recurrenceRule, dtstart })
+      const [task] = await tx
+        .update(tasks)
+        .set({
+          ...(input.title === undefined ? {} : { title: input.title }),
+          ...(input.description === undefined ? {} : { description: input.description }),
+          ...(input.isRecurring === undefined ? {} : { isRecurring: input.isRecurring }),
+          ...(input.recurrenceRule === undefined ? {} : { recurrenceRule: input.recurrenceRule }),
+          ...(input.dtstart === undefined ? {} : { dtstart: input.dtstart }),
+          ...(input.recurringAgentIds === undefined
+            ? {}
+            : { recurringAgentIds: [...new Set(input.recurringAgentIds)] }),
+          nextRunAt,
+          updatedAt: Date.now(),
+        })
+        .where(eq(tasks.id, input.id))
+        .returning()
+      if (!task) objectNotFound('task', input.id)
+      recordTaskChange(changes, 'updated', task)
+      return task
+    },
+  )
+  ctx.deps.coordinator.wakeTask(input.id)
+  return updated
 }
+
 const taskAuto: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: z.number().int().positive(), enabled: z.boolean() }), raw),
-    db = sql(ctx)
-  if (!get(db, 'tasks', p.id)) nf('task', p.id)
-  db.prepare(
-    'UPDATE tasks SET autoFollowUpEnabled=?,autoFollowUpLastActivityAt=?,updatedAt=? WHERE id=?',
-  ).run(p.enabled ? 1 : 0, stamp(), stamp(), p.id)
-  return task(get(db, 'tasks', p.id) as Record<string, unknown>)
+  const input = parse(z.object({ id: z.number().int().positive(), enabled: z.boolean() }), raw)
+  return ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx, changes) => {
+    await requiredTask(tx, input.id)
+    const at = Date.now()
+    const [task] = await tx
+      .update(tasks)
+      .set({ autoFollowUpEnabled: input.enabled, autoFollowUpLastActivityAt: at, updatedAt: at })
+      .where(eq(tasks.id, input.id))
+      .returning()
+    if (!task) objectNotFound('task', input.id)
+    recordTaskChange(changes, 'updated', task)
+    return task
+  })
 }
+
 const taskLifecycle =
   (kind: 'close' | 'reopen'): RpcHandler =>
   async (ctx, raw) => {
-    const p = parse(
-        z.object({
-          id: z.number().int().positive(),
-          ...(kind === 'close' ? { permanent: z.boolean().optional() } : {}),
-        }),
-        raw,
-      ),
-      db = sql(ctx)
-    if (!get(db, 'tasks', p.id)) nf('task', p.id)
-    const a = resolveRequestAuthor(ctx)
-    if (kind === 'close') closeTaskAndChainRecurring(db, p.id, stamp(), a, p.permanent === true)
-    else
-      db.transaction(() => {
-        const at = stamp()
-        recordTaskEvent(db, { taskId: p.id, type: 'task_reopened', author: a, at })
-        planSessionTarget(db, p.id, at)
-      })()
-    ctx.deps.coordinator.enqueueTask(p.id)
-    return task(get(db, 'tasks', p.id) as Record<string, unknown>)
-  }
-const taskLink: RpcHandler = async (ctx, raw) => {
-  const p = parse(
-      z.object({ id: z.number().int().positive(), relatedId: z.number().int().positive() }),
+    const input = parse(
+      z.object({
+        id: z.number().int().positive(),
+        ...(kind === 'close' ? { permanent: z.boolean().optional() } : {}),
+      }),
       raw,
-    ),
-    db = sql(ctx)
-  for (const id of [p.id, p.relatedId]) if (!get(db, 'tasks', id)) nf('task', id)
-  const author = resolveRequestAuthor(ctx)
-  db.transaction(() => {
-    for (const [a, b] of [
-      [p.id, p.relatedId],
-      [p.relatedId, p.id],
-    ] as Array<[number, number]>) {
-      const t = get(db, 'tasks', a) as Record<string, unknown>
-      const links = JSON.parse(String(t.relatedIds)) as number[]
-      if (!links.includes(b))
-        recordTaskEvent(db, {
-          taskId: a,
-          type: 'tasks_linked',
-          relatedTaskId: b,
-          author,
-        })
-    }
-  })()
-  ctx.deps.coordinator.wakeTask(p.id)
-  ctx.deps.coordinator.wakeTask(p.relatedId)
+    )
+    const author = await Promise.resolve(resolveRequestAuthor(ctx))
+    const task = await ctx.deps.committedChanges.transaction(
+      ctx.deps.db.orm,
+      async (tx, changes) => {
+        await requiredTask(tx, input.id)
+        const at = Date.now()
+        if (kind === 'close')
+          await closeTaskAndChainRecurring(
+            tx,
+            changes,
+            input.id,
+            at,
+            author,
+            input.permanent === true,
+          )
+        else {
+          await recordTaskEvent(
+            tx,
+            { taskId: input.id, type: 'task_reopened', author, at },
+            changes,
+          )
+          await (
+            planSessionTarget as unknown as (
+              tx: TaskTransaction,
+              taskId: number,
+              at: number,
+              options: undefined,
+              changes: CommittedChangeSet,
+            ) => Promise<void>
+          )(tx, input.id, at, undefined, changes)
+        }
+        return requiredTask(tx, input.id)
+      },
+    )
+    ctx.deps.coordinator.enqueueTask(input.id)
+    return task
+  }
+
+export async function linkTasks(
+  tx: TaskTransaction,
+  changes: CommittedChangeSet,
+  taskId: number,
+  relatedTaskId: number,
+  author: Author,
+): Promise<void> {
+  const locked = await lockTaskRows(tx, [taskId, relatedTaskId])
+  const byId = new Map(locked.map((task) => [task.id, task]))
+  for (const id of [...new Set([taskId, relatedTaskId])])
+    if (!byId.has(id)) objectNotFound('task', id)
+  for (const id of [...byId.keys()].sort((left, right) => left - right)) {
+    const task = byId.get(id)
+    if (!task) throw new Error(`Task not found after lock: ${id}`)
+    const targetId = id === taskId ? relatedTaskId : taskId
+    if (!task.relatedIds.includes(targetId))
+      await recordTaskEvent(
+        tx,
+        { taskId: id, type: 'tasks_linked', relatedTaskId: targetId, author },
+        changes,
+      )
+  }
+}
+
+const taskLink: RpcHandler = async (ctx, raw) => {
+  const input = parse(
+    z.object({ id: z.number().int().positive(), relatedId: z.number().int().positive() }),
+    raw,
+  )
+  const author = await Promise.resolve(resolveRequestAuthor(ctx))
+  await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, (tx, changes) =>
+    linkTasks(tx, changes, input.id, input.relatedId, author),
+  )
+  ctx.deps.coordinator.wakeTask(input.id)
+  ctx.deps.coordinator.wakeTask(input.relatedId)
   return { linked: true }
 }
+
 const taskTrigger: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: z.number().int().positive() }), raw),
-    db = sql(ctx),
-    t = get(db, 'tasks', p.id)
-  if (!t) nf('task', p.id)
-  if (!t.isRecurring) throw new RpcError('InvalidParams', 'Task is not recurring')
-  const a = resolveRequestAuthor(ctx)
-  const emitted = db.transaction(() => triggerRecurringTask(db, p.id, stamp(), a))()
-  if (emitted) ctx.deps.coordinator.enqueueTask(p.id)
-  return task(get(db, 'tasks', p.id) as Record<string, unknown>)
+  const input = parse(z.object({ id: z.number().int().positive() }), raw)
+  const author = await Promise.resolve(resolveRequestAuthor(ctx))
+  const result = await ctx.deps.committedChanges.transaction(
+    ctx.deps.db.orm,
+    async (tx, changes) => {
+      const emitted = await triggerRecurringTask(tx, changes, input.id, Date.now(), author)
+      return { emitted, task: await requiredTask(tx, input.id) }
+    },
+  )
+  if (result.emitted) ctx.deps.coordinator.enqueueTask(input.id)
+  return result.task
 }
 
 export interface BinaryResult {

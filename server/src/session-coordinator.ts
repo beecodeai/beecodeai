@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import type Database from 'better-sqlite3'
+import { and, eq, isNotNull, isNull } from 'drizzle-orm'
 import type { DaemonClient } from './daemon-client.js'
+import type { ServerOrm } from './db/database.js'
+import { computers, sessions } from './db/schema.js'
 import type { StatusProjector } from './status-projector.js'
 
 type Job = {
@@ -11,21 +13,25 @@ type Job = {
   controller?: AbortController
   running?: Promise<void>
 }
+
 export class SessionCoordinator {
   private readonly jobs = new Map<number, Job>()
   private readonly inventoryJobs = new Map<
     number,
     { controller: AbortController; running: Promise<void> }
   >()
+  private readonly queryJobs = new Set<Promise<void>>()
   private stopped = false
+
   constructor(
-    private readonly db: Database.Database,
+    private readonly db: ServerOrm,
     private readonly client: DaemonClient,
     private readonly retryBaseMs = 250,
     private readonly retryMaxMs = 30_000,
     private readonly random: () => number = Math.random,
     private readonly statusProjector?: StatusProjector,
   ) {}
+
   enqueueSession(sessionId: number, endpointOverride?: string) {
     if (this.stopped) return
     const current = this.jobs.get(sessionId)
@@ -38,24 +44,33 @@ export class SessionCoordinator {
     this.jobs.set(sessionId, job)
     this.launch(sessionId, job)
   }
-  enqueueTask(taskId: number) {
-    for (const r of this.db.prepare('SELECT id FROM sessions WHERE taskId=?').all(taskId) as {
-      id: number
-    }[])
-      this.enqueueSession(r.id)
+
+  enqueueTask(taskId: number): Promise<void> {
+    return this.trackQuery(async () => {
+      const rows = await this.db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(eq(sessions.taskId, taskId))
+      for (const row of rows) this.enqueueSession(row.id)
+    })
   }
-  wakeTask(taskId: number) {
-    for (const r of this.db
-      .prepare("SELECT id FROM sessions WHERE taskId=? AND desiredState='active'")
-      .all(taskId) as { id: number }[])
-      this.enqueueSession(r.id)
+
+  wakeTask(taskId: number): Promise<void> {
+    return this.trackQuery(async () => {
+      const rows = await this.db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(and(eq(sessions.taskId, taskId), eq(sessions.desiredState, 'active')))
+      for (const row of rows) this.enqueueSession(row.id)
+    })
   }
+
   async endSession(sessionId: number, action: 'close' | 'abandon', requestId: string) {
-    const row = this.db
-      .prepare(
-        `SELECT c.daemonEndpoint FROM sessions s JOIN computers c ON c.id=s.computerId WHERE s.id=?`,
-      )
-      .get(sessionId) as { daemonEndpoint: string | null } | undefined
+    const [row] = await this.db
+      .select({ daemonEndpoint: computers.daemonEndpoint })
+      .from(sessions)
+      .innerJoin(computers, eq(computers.id, sessions.computerId))
+      .where(eq(sessions.id, sessionId))
     if (!row?.daemonEndpoint) {
       this.enqueueSession(sessionId)
       return
@@ -67,45 +82,52 @@ export class SessionCoordinator {
       this.enqueueSession(sessionId)
     }
   }
+
   enqueueComputer(computerId: number) {
     if (this.stopped || this.inventoryJobs.has(computerId)) return
     const controller = new AbortController()
-    const running = this.refreshInventory(computerId, controller.signal).finally(() => {
-      this.inventoryJobs.delete(computerId)
-      if (this.stopped) return
-      for (const row of this.db
-        .prepare('SELECT id FROM sessions WHERE computerId=?')
-        .all(computerId) as { id: number }[])
-        this.enqueueSession(row.id)
-    })
+    const running = this.refreshInventory(computerId, controller.signal)
+      .finally(async () => {
+        this.inventoryJobs.delete(computerId)
+        if (this.stopped) return
+        const rows = await this.db
+          .select({ id: sessions.id })
+          .from(sessions)
+          .where(eq(sessions.computerId, computerId))
+        for (const row of rows) this.enqueueSession(row.id)
+      })
+      .catch(() => undefined)
     this.inventoryJobs.set(computerId, { controller, running })
   }
-  startup() {
-    for (const r of this.db
-      .prepare('SELECT id FROM computers WHERE deletedAt IS NULL AND daemonEndpoint IS NOT NULL')
-      .all() as { id: number }[])
-      this.enqueueComputer(r.id)
+
+  startup(): Promise<void> {
+    return this.trackQuery(async () => {
+      const rows = await this.db
+        .select({ id: computers.id })
+        .from(computers)
+        .where(and(isNull(computers.deletedAt), isNotNull(computers.daemonEndpoint)))
+      for (const row of rows) this.enqueueComputer(row.id)
+    })
   }
 
   private async refreshInventory(computerId: number, signal: AbortSignal) {
     if (!this.statusProjector || this.stopped) return
-    const row = this.db
-      .prepare('SELECT daemonEndpoint FROM computers WHERE id=? AND deletedAt IS NULL')
-      .get(computerId) as { daemonEndpoint: string | null } | undefined
+    const [row] = await this.db
+      .select({ daemonEndpoint: computers.daemonEndpoint })
+      .from(computers)
+      .where(and(eq(computers.id, computerId), isNull(computers.deletedAt)))
     if (!row?.daemonEndpoint) return
     try {
       const result = await this.client.status(row.daemonEndpoint, undefined, randomUUID(), signal)
       await this.statusProjector.applyInventory(
         computerId,
-        result.sessions.map((item) => ({
-          sessionId: item.sessionId,
-          lastStatus: item.lastStatus,
-        })),
+        result.sessions.map((item) => ({ sessionId: item.sessionId, lastStatus: item.lastStatus })),
       )
     } catch {
-      /* offline or malformed inventory preserves the old projection */
+      // Offline or malformed inventory preserves the previous projection.
     }
   }
+
   async stop() {
     this.stopped = true
     const jobs = [...this.jobs.values()]
@@ -118,58 +140,76 @@ export class SessionCoordinator {
     await Promise.allSettled([
       ...jobs.flatMap((job) => (job.running ? [job.running] : [])),
       ...inventoryJobs.map((job) => job.running),
+      ...this.queryJobs,
     ])
     this.jobs.clear()
     this.inventoryJobs.clear()
+    this.queryJobs.clear()
     await this.statusProjector?.stop()
   }
+
+  private trackQuery(work: () => Promise<void>): Promise<void> {
+    if (this.stopped) return Promise.resolve()
+    const running = work().finally(() => this.queryJobs.delete(running))
+    this.queryJobs.add(running)
+    return running
+  }
+
   private launch(id: number, job: Job) {
     const running = this.run(id, job).finally(() => {
       if (job.running === running) delete job.running
     })
     job.running = running
   }
+
   private async run(id: number, job: Job) {
     if (this.stopped || this.jobs.get(id) !== job) return
     job.dirty = false
-    const row = this.db
-      .prepare(
-        `SELECT s.*,c.daemonEndpoint,c.deletedAt FROM sessions s JOIN computers c ON c.id=s.computerId WHERE s.id=?`,
-      )
-      .get(id) as Record<string, unknown> | undefined
+    const [row] = await this.db
+      .select({
+        taskId: sessions.taskId,
+        agentId: sessions.agentId,
+        desiredState: sessions.desiredState,
+        desiredReason: sessions.desiredReason,
+        daemonEndpoint: computers.daemonEndpoint,
+        deletedAt: computers.deletedAt,
+      })
+      .from(sessions)
+      .innerJoin(computers, eq(computers.id, sessions.computerId))
+      .where(eq(sessions.id, id))
     if (!row) {
       this.jobs.delete(id)
       return
     }
-    const endpoint = job.endpointOverride ?? (row.daemonEndpoint as string | null)
+    const endpoint = job.endpointOverride ?? row.daemonEndpoint
     if (!endpoint) {
       this.jobs.delete(id)
       return
     }
     try {
-      const rid = randomUUID(),
-        controller = new AbortController()
+      const requestId = randomUUID()
+      const controller = new AbortController()
       job.controller = controller
       if (row.desiredState === 'active' && row.deletedAt === null) {
         await this.client.ensure(
           endpoint,
-          { sessionId: id, taskId: Number(row.taskId), agentId: Number(row.agentId) },
-          rid,
+          { sessionId: id, taskId: row.taskId, agentId: row.agentId },
+          requestId,
           controller.signal,
         )
-        await this.client.eventsAvailable(endpoint, id, rid, controller.signal)
-      } else
+        await this.client.eventsAvailable(endpoint, id, requestId, controller.signal)
+      } else {
         await this.client.stop(
           endpoint,
-          { sessionId: id, reason: String(row.desiredReason ?? 'computer_deleted') },
-          rid,
+          { sessionId: id, reason: row.desiredReason ?? 'computer_deleted' },
+          requestId,
           controller.signal,
         )
+      }
       delete job.controller
       job.attempt = 0
-      if (job.dirty) {
-        this.launch(id, job)
-      } else this.jobs.delete(id)
+      if (job.dirty) this.launch(id, job)
+      else this.jobs.delete(id)
     } catch {
       delete job.controller
       if (this.stopped || this.jobs.get(id) !== job) return

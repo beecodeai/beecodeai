@@ -1,5 +1,16 @@
-import type Database from 'better-sqlite3'
+import { eq } from 'drizzle-orm'
 import { z } from 'zod'
+import type { ServerOrm } from './db/database.js'
+import {
+  agents,
+  collections,
+  computers,
+  credentials,
+  modelProviders,
+  repos,
+  sessions,
+  tasks,
+} from './db/schema.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 
 export const IdSchema = z.number().int().positive().safe()
@@ -11,18 +22,34 @@ export function parse<T>(schema: z.ZodType<T>, raw: unknown): T {
     throw new RpcError('InvalidParams', result.error.issues[0]?.message ?? 'Invalid params')
   return result.data
 }
-export function sql(ctx: Parameters<RpcHandler>[0]): Database.Database {
-  return ctx.deps.db.sqlite
+
+export function sql(ctx: Parameters<RpcHandler>[0]): ServerOrm {
+  return ctx.deps.db.orm
 }
-export function getRow(
-  db: Database.Database,
-  table: string,
-  id: string | number,
-): Record<string, unknown> | undefined {
-  return db.prepare(`SELECT * FROM ${table} WHERE id=?`).get(id) as
-    | Record<string, unknown>
-    | undefined
+
+const rowTables = {
+  agents,
+  collections,
+  computers,
+  credentials,
+  modelProviders,
+  repos,
+  sessions,
+  tasks,
+} as const
+
+export type RowTableName = keyof typeof rowTables
+
+export async function getRow(
+  db: ServerOrm,
+  tableName: RowTableName,
+  id: number,
+): Promise<Record<string, unknown> | undefined> {
+  const table = rowTables[tableName]
+  const rows = await db.select().from(table).where(eq(table.id, id)).limit(1)
+  return rows[0] as Record<string, unknown> | undefined
 }
+
 export function objectNotFound(type: string, id: string | number): never {
   throw new RpcError('ObjectNotFound', `${type} not found`, {
     objectType: type,
@@ -30,20 +57,19 @@ export function objectNotFound(type: string, id: string | number): never {
   })
 }
 export const stamp = () => Date.now()
+
 export function stringArray(value: unknown): string[] {
-  if (typeof value !== 'string') throw new Error('InvalidCanonicalJson')
-  const parsed: unknown = JSON.parse(value)
-  if (!Array.isArray(parsed) || !parsed.every((item) => typeof item === 'string'))
+  if (!Array.isArray(value) || !value.every((item) => typeof item === 'string'))
     throw new Error('InvalidCanonicalJson')
-  return parsed
+  return value
 }
+
 export function numberArray(value: unknown): number[] {
-  if (typeof value !== 'string') throw new Error('InvalidCanonicalJson')
-  const parsed: unknown = JSON.parse(value)
-  if (!Array.isArray(parsed) || !parsed.every((item) => Number.isInteger(item) && item > 0))
+  if (!Array.isArray(value) || !value.every((item) => Number.isInteger(item) && item > 0))
     throw new Error('InvalidCanonicalJson')
-  return parsed
+  return value
 }
+
 export function repoRow(row: Record<string, unknown>) {
   return {
     id: Number(row.id),
@@ -55,14 +81,15 @@ export function repoRow(row: Record<string, unknown>) {
     localPath: row.localPath === null ? null : String(row.localPath),
     description: row.description === null ? null : String(row.description),
     subdirectory: row.subdirectory === null ? null : String(row.subdirectory),
-    allowInitScript: Number(row.allowInitScript) === 1,
+    allowInitScript: row.allowInitScript === true,
     initSh: row.initSh === null ? null : String(row.initSh),
-    workdirCacheJson: row.workdirCacheJson === null ? null : String(row.workdirCacheJson),
+    workdirCacheJson: row.workdirCacheJson ?? null,
     credentialIds: numberArray(row.credentialIds),
     createdAt: Number(row.createdAt),
     updatedAt: Number(row.updatedAt),
   }
 }
+
 export function taskRow(row: Record<string, unknown>) {
   return {
     id: Number(row.id),
@@ -79,31 +106,33 @@ export function taskRow(row: Record<string, unknown>) {
     createdAt: Number(row.createdAt),
     updatedAt: Number(row.updatedAt),
     closedAt: row.closedAt === null ? null : Number(row.closedAt),
-    isRecurring: Number(row.isRecurring) === 1,
+    isRecurring: row.isRecurring === true,
     recurrenceRule: row.recurrenceRule === null ? null : String(row.recurrenceRule),
     dtstart: row.dtstart === null ? null : Number(row.dtstart),
     lastTriggeredAt: row.lastTriggeredAt === null ? null : Number(row.lastTriggeredAt),
     recurringAgentIds: numberArray(row.recurringAgentIds),
     nextRunAt: row.nextRunAt === null ? null : Number(row.nextRunAt),
     workflowStage: String(row.workflowStage),
-    privilegedMode: Number(row.privilegedMode) === 1,
+    privilegedMode: row.privilegedMode === true,
     credentialIds: numberArray(row.credentialIds),
     referencedRepoIds: numberArray(row.referencedRepoIds),
-    autoFollowUpEnabled: Number(row.autoFollowUpEnabled) === 1,
+    autoFollowUpEnabled: row.autoFollowUpEnabled === true,
     autoFollowUpLastActivityAt:
       row.autoFollowUpLastActivityAt === null ? null : Number(row.autoFollowUpLastActivityAt),
   }
 }
-export function assertComputer(db: Database.Database, computerId: number) {
-  const computer = getRow(db, 'computers', computerId)
+
+export async function assertComputer(db: ServerOrm, computerId: number) {
+  const computer = await getRow(db, 'computers', computerId)
   if (!computer)
     throw new RpcError('ComputerNotFound', 'Computer not found', {
-      computerId: computerId,
+      computerId,
     })
   if (computer.deletedAt !== null)
     throw new RpcError('ComputerDeleted', 'Computer is deleted', {
-      computerId: computerId,
+      computerId,
     })
   return computer
 }
+
 export type Register = (method: string, handler: RpcHandler) => void

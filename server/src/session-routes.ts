@@ -1,5 +1,7 @@
+import { and, asc, eq, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
-import { getRow, IdSchema, parse, type Register, sql, stamp } from './business-shared.js'
+import { IdSchema, parse, type Register, stamp } from './business-shared.js'
+import { sessions } from './db/schema.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import type { EndReason } from './session-planner.js'
 
@@ -14,44 +16,51 @@ const list: RpcHandler = async (ctx, raw) => {
     }),
     raw,
   )
-  let q = 'SELECT * FROM sessions WHERE 1=1'
-  const v: unknown[] = []
-  for (const k of ['taskId', 'agentId', 'computerId', 'desiredState', 'lastStatus'] as const)
-    if (p[k]) {
-      q += ` AND ${k}=?`
-      v.push(p[k])
-    }
+  const filters: SQL[] = []
+  if (p.taskId !== undefined) filters.push(eq(sessions.taskId, p.taskId))
+  if (p.agentId !== undefined) filters.push(eq(sessions.agentId, p.agentId))
+  if (p.computerId !== undefined) filters.push(eq(sessions.computerId, p.computerId))
+  if (p.desiredState !== undefined) filters.push(eq(sessions.desiredState, p.desiredState))
+  if (p.lastStatus !== undefined) filters.push(eq(sessions.lastStatus, p.lastStatus))
   return {
-    items: sql(ctx)
-      .prepare(`${q} ORDER BY createdAt,id`)
-      .all(...v),
+    items: await ctx.deps.db.orm
+      .select()
+      .from(sessions)
+      .where(filters.length ? and(...filters) : undefined)
+      .orderBy(asc(sessions.createdAt), asc(sessions.id)),
   }
 }
+
 const get: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ sessionId: IdSchema }), raw),
-    r = getRow(sql(ctx), 'sessions', p.sessionId)
-  if (!r) throw new RpcError('SessionNotFound', 'Session not found', { sessionId: p.sessionId })
-  return r
+  const p = parse(z.object({ sessionId: IdSchema }), raw)
+  const [row] = await ctx.deps.db.orm.select().from(sessions).where(eq(sessions.id, p.sessionId))
+  if (!row) throw new RpcError('SessionNotFound', 'Session not found', { sessionId: p.sessionId })
+  return row
 }
+
 const end =
   (reason: EndReason): RpcHandler =>
   async (ctx, raw) => {
-    const p = parse(z.object({ sessionId: IdSchema }), raw),
-      db = sql(ctx)
-    const r = getRow(db, 'sessions', p.sessionId)
-    if (!r) throw new RpcError('SessionNotFound', 'Session not found', { sessionId: p.sessionId })
-    if (r.desiredState === 'active') {
+    const p = parse(z.object({ sessionId: IdSchema }), raw)
+    const [row] = await ctx.deps.db.orm
+      .select({ id: sessions.id, desiredState: sessions.desiredState })
+      .from(sessions)
+      .where(eq(sessions.id, p.sessionId))
+    if (!row) throw new RpcError('SessionNotFound', 'Session not found', { sessionId: p.sessionId })
+    if (row.desiredState === 'active') {
       const at = stamp()
-      db.prepare(
-        "UPDATE sessions SET desiredState='ended',desiredReason=?,desiredEndedAt=?,updatedAt=? WHERE id=?",
-      ).run(reason, at, at, p.sessionId)
+      await ctx.deps.db.orm
+        .update(sessions)
+        .set({ desiredState: 'ended', desiredReason: reason, desiredEndedAt: at, updatedAt: at })
+        .where(and(eq(sessions.id, p.sessionId), eq(sessions.desiredState, 'active')))
     }
     void ctx.deps.coordinator.endSession(p.sessionId, reason as 'close' | 'abandon', ctx.requestId)
     return { accepted: true, sessionId: p.sessionId }
   }
-export function registerSessionRoutes(r: Register) {
-  r('session/list', list)
-  r('session/get', get)
-  r('session/close', end('close'))
-  r('session/abandon', end('abandon'))
+
+export function registerSessionRoutes(register: Register) {
+  register('session/list', list)
+  register('session/get', get)
+  register('session/close', end('close'))
+  register('session/abandon', end('abandon'))
 }

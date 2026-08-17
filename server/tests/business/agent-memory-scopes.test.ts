@@ -4,13 +4,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
-import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
+import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
+import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 let root: string
 let db: ServerDatabase
+let target: OpenTestDatabase
 let server: Server
 let base: string
 let taskId: number
@@ -18,7 +20,8 @@ let otherTaskId: number
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'memory-scopes-'))
-  db = openDatabase(join(root, 'server.db'))
+  target = await openTestDatabase('memory_scopes')
+  db = target.database
   const deps = createServerDependencies(db, {
     publicUrl: 'https://center.example.test',
     attachmentDir: join(root, 'attachments'),
@@ -38,13 +41,19 @@ beforeEach(async () => {
   await rpc('repo/create', { name: 'Repo two', repoType: 'git', gitUrl: 'git@example/two.git' })
   taskId = (await rpc('task/create', { repoId: 1, title: 'Task one' })).body.id as number
   otherTaskId = (await rpc('task/create', { repoId: 2, title: 'Task two' })).body.id as number
-  db.sqlite.prepare('UPDATE tasks SET agentIds=? WHERE id=?').run('[1,2]', taskId)
-  db.sqlite.prepare('UPDATE tasks SET agentIds=? WHERE id=?').run('[1]', otherTaskId)
+  await target.client.query('UPDATE "tasks" SET "agentIds"=$1::jsonb WHERE "id"=$2', [
+    JSON.stringify([1, 2]),
+    taskId,
+  ])
+  await target.client.query('UPDATE "tasks" SET "agentIds"=$1::jsonb WHERE "id"=$2', [
+    JSON.stringify([1]),
+    otherTaskId,
+  ])
 })
 
 afterEach(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()))
-  db.close()
+  await target.cleanup()
   rmSync(root, { recursive: true, force: true })
 })
 
@@ -113,12 +122,11 @@ describe('two-scope Memory contract', () => {
   })
 
   it('allows any Agent to read an explicitly selected Repo but keeps writes on the current Task Repo', async () => {
-    db.sqlite
-      .prepare(
-        `INSERT INTO memories(scope,agentId,repoId,content,maintainedBy,createdTaskId,createdAgentId,lastUsedTaskId,usedTaskCount,lastActivatedAt,createdAt,updatedAt,deletedAt)
-       VALUES('repo',NULL,2,'other repo fact','agent',?,1,NULL,0,1,1,1,NULL)`,
-      )
-      .run(otherTaskId)
+    await target.client.query(
+      `INSERT INTO "memories" ("scope","agentId","repoId","content","maintainedBy","createdTaskId","createdAgentId","lastUsedTaskId","usedTaskCount","lastActivatedAt","createdAt","updatedAt","deletedAt")
+       VALUES ('repo',NULL,2,'other repo fact','agent',$1,1,NULL,0,1,1,1,NULL)`,
+      [otherTaskId],
+    )
 
     const readOther = await rpc('memory/list', { ...agentActor(), scopes: ['repo'], repoId: 2 })
     expect(readOther.response.status).toBe(200)
@@ -158,9 +166,10 @@ describe('two-scope Memory contract', () => {
       id,
     ])
     expect(
-      db.sqlite
-        .prepare('SELECT content,createdAgentId,usedTaskCount FROM memories WHERE id=?')
-        .get(id),
+      await target.one(
+        'SELECT "content","createdAgentId","usedTaskCount" FROM "memories" WHERE "id"=$1',
+        [id],
+      ),
     ).toEqual({
       content: 'shared fact updated by agent two',
       createdAgentId: 1,
@@ -179,13 +188,20 @@ describe('two-scope Memory contract', () => {
     expectReceipt((await rpc('memory/reinforce', { ...agentActor(), ids: [id] })).body, [])
 
     expect(
-      db.sqlite.prepare('SELECT usedTaskCount,lastUsedTaskId FROM memories WHERE id=?').get(id),
+      await target.one('SELECT "usedTaskCount","lastUsedTaskId" FROM "memories" WHERE "id"=$1', [
+        id,
+      ]),
     ).toEqual({
       usedTaskCount: 2,
       lastUsedTaskId: otherTaskId,
     })
     expect(
-      db.sqlite.prepare('SELECT count(*) FROM memoryReinforces WHERE memoryId=?').pluck().get(id),
+      (
+        await target.one<{ count: number }>(
+          'SELECT count(*)::int AS count FROM "memoryReinforces" WHERE "memoryId"=$1',
+          [id],
+        )
+      )?.count,
     ).toBe(2)
   })
 
@@ -193,17 +209,17 @@ describe('two-scope Memory contract', () => {
     const added = await rpc('memory/add', { ...agentActor(), contents: ['move me'] })
     const id = (added.body.affectedMemoryIds as number[])[0]
     await rpc('memory/reinforce', { ...agentActor(), ids: [id] })
-    const beforeMove = db.sqlite
-      .prepare('SELECT lastUsedTaskId,lastActivatedAt,createdAt,updatedAt FROM memories WHERE id=?')
-      .get(id)
+    const beforeMove = await target.one(
+      'SELECT "lastUsedTaskId","lastActivatedAt","createdAt","updatedAt" FROM "memories" WHERE "id"=$1',
+      [id],
+    )
 
     expectReceipt((await rpc('memory/edit', { ...agentActor(), id, scope: 'repo' })).body, [id])
     expect(
-      db.sqlite
-        .prepare(
-          'SELECT scope,agentId,repoId,usedTaskCount,lastUsedTaskId,lastActivatedAt,createdAt,updatedAt FROM memories WHERE id=?',
-        )
-        .get(id),
+      await target.one(
+        'SELECT "scope","agentId","repoId","usedTaskCount","lastUsedTaskId","lastActivatedAt","createdAt","updatedAt" FROM "memories" WHERE "id"=$1',
+        [id],
+      ),
     ).toEqual({
       scope: 'repo',
       agentId: null,
@@ -218,9 +234,10 @@ describe('two-scope Memory contract', () => {
       [id],
     )
     expect(
-      db.sqlite
-        .prepare('SELECT scope,agentId,repoId,content,usedTaskCount FROM memories WHERE id=?')
-        .get(id),
+      await target.one(
+        'SELECT "scope","agentId","repoId","content","usedTaskCount" FROM "memories" WHERE "id"=$1',
+        [id],
+      ),
     ).toEqual({
       scope: 'agent',
       agentId: 1,

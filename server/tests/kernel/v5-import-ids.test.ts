@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3'
 import { afterEach, describe, expect, it } from 'vitest'
-import { buildV5IdMaps } from '../../src/services/v5-import-ids.js'
+import { buildV5IdMaps } from '../../scripts/v5/import-ids.js'
 import { V5_SCHEMA } from '../fixtures/v5-schema.js'
 
 let db: Database.Database | undefined

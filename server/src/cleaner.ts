@@ -1,6 +1,8 @@
-import type Database from 'better-sqlite3'
+import { and, asc, eq, isNotNull, lte } from 'drizzle-orm'
 import { z } from 'zod'
 import type { DaemonClient } from './daemon-client.js'
+import type { ServerOrm } from './db/database.js'
+import { computers, sessions, tasks } from './db/schema.js'
 
 export interface CleanerOptions {
   ttlMs: number
@@ -8,52 +10,65 @@ export interface CleanerOptions {
   intervalMs?: number
 }
 const cleanupResponse = z.object({ status: z.enum(['cleaned', 'already-cleaned']) }).strict()
+
 export class Cleaner {
-  private running = false
   private timer?: ReturnType<typeof setInterval>
   private stopped = false
   private inFlight: AbortController | undefined
+  private running?: Promise<void>
+
   constructor(
-    private readonly db: Database.Database,
+    private readonly db: ServerOrm,
     private readonly client: DaemonClient,
     private readonly options: CleanerOptions,
   ) {}
+
   start() {
     if (this.timer || this.stopped || this.options.ttlMs === 0) return
     void this.tick()
     this.timer = setInterval(() => void this.tick(), this.options.intervalMs ?? 60_000)
   }
+
   async stop() {
     this.stopped = true
     if (this.timer) clearInterval(this.timer)
     delete this.timer
     this.inFlight?.abort()
-    while (this.running) await new Promise((resolve) => setTimeout(resolve, 1))
+    await this.running?.catch(() => undefined)
   }
-  async tick() {
-    if (this.running || this.stopped || this.options.ttlMs === 0) return
-    this.running = true
-    this.inFlight = new AbortController()
-    try {
-      const cutoff = this.now() - this.options.ttlMs
-      const tasks = this.db
-        .prepare(
-          "SELECT id FROM tasks WHERE status='closed' AND closedAt IS NOT NULL AND closedAt<=? ORDER BY closedAt,id",
-        )
-        .all(cutoff) as Array<{ id: number }>
-      for (const task of tasks) await this.cleanTask(task.id, this.inFlight.signal)
-    } finally {
-      this.inFlight = undefined
-      this.running = false
-    }
+
+  tick(): Promise<void> {
+    if (this.running || this.stopped || this.options.ttlMs === 0) return Promise.resolve()
+    const controller = new AbortController()
+    this.inFlight = controller
+    const running = this.runTick(controller.signal).finally(() => {
+      if (this.running === running) delete this.running
+      if (this.inFlight === controller) this.inFlight = undefined
+    })
+    this.running = running
+    return running
   }
-  private async cleanTask(taskId: number, signal: AbortSignal) {
-    const computers = this.db
-      .prepare(
-        `SELECT DISTINCT c.id,c.daemonEndpoint FROM sessions s JOIN computers c ON c.id=s.computerId WHERE s.taskId=? ORDER BY c.id`,
+
+  private async runTick(signal: AbortSignal) {
+    const cutoff = this.now() - this.options.ttlMs
+    const rows = await this.db
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(
+        and(eq(tasks.status, 'closed'), isNotNull(tasks.closedAt), lte(tasks.closedAt, cutoff)),
       )
-      .all(taskId) as Array<{ id: number; daemonEndpoint: string | null }>
-    for (const computer of computers) {
+      .orderBy(asc(tasks.closedAt), asc(tasks.id))
+    for (const task of rows) await this.cleanTask(task.id, signal)
+  }
+
+  private async cleanTask(taskId: number, signal: AbortSignal) {
+    const rows = await this.db
+      .selectDistinct({ id: computers.id, daemonEndpoint: computers.daemonEndpoint })
+      .from(sessions)
+      .innerJoin(computers, eq(computers.id, sessions.computerId))
+      .where(eq(sessions.taskId, taskId))
+      .orderBy(asc(computers.id))
+    for (const computer of rows) {
       try {
         if (!computer.daemonEndpoint) throw new Error('ComputerOffline')
         await this.client.transient(
@@ -78,6 +93,7 @@ export class Cleaner {
       }
     }
   }
+
   private now() {
     return this.options.now?.() ?? Date.now()
   }

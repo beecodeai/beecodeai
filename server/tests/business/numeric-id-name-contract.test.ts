@@ -4,19 +4,22 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
-import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
+import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
+import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 let root: string
 let database: ServerDatabase
+let target: OpenTestDatabase
 let server: Server
 let baseUrl: string
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'numeric-id-contract-'))
-  database = openDatabase(join(root, 'server.db'))
+  target = await openTestDatabase('numeric_id_contract')
+  database = target.database
   const deps = createServerDependencies(database, {
     publicUrl: 'https://center.example.test',
     attachmentDir: join(root, 'attachments'),
@@ -32,7 +35,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()))
-  database.close()
+  await target.cleanup()
   rmSync(root, { recursive: true, force: true })
 })
 

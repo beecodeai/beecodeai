@@ -1,7 +1,9 @@
 import type { IncomingMessage, Server } from 'node:http'
+import { and, asc, eq, gt, min } from 'drizzle-orm'
 import { WebSocket, WebSocketServer } from 'ws'
 import { z } from 'zod'
 import { IdSchema } from './business-shared.js'
+import { computers, sessions, taskEvents, tasks as taskTable } from './db/schema.js'
 import type { ServerDependencies } from './dependencies.js'
 import { taskEventRow } from './task-events.js'
 import { logRelayError, openRelay } from './ws-relay.js'
@@ -89,116 +91,120 @@ export function attachStreamWebSocket(
       void lane.send({ type: 'global-event', event }).catch(() => ws.terminate())
     })
     ws.on('message', (raw) => {
-      let value: unknown
-      try {
-        value = JSON.parse(raw.toString())
-      } catch {
-        return
-      }
-      const parsed = inbound.safeParse(value)
-      if (!parsed.success) return
-      const msg = parsed.data
-      if (msg.type === 'ping') {
-        void lane.send({ type: 'pong' })
-        return
-      }
-      if (msg.type === 'unsubscribe') {
-        const old = subscriptions.get(msg.sessionId)
-        old?.controller.abort()
-        subscriptions.delete(msg.sessionId)
-        void old?.done.finally(() =>
-          lane.send({ type: 'unsubscribe-response', requestId: msg.requestId, ok: true }),
-        )
-        if (!old)
-          void lane.send({ type: 'unsubscribe-response', requestId: msg.requestId, ok: true })
-        return
-      }
-      if (msg.type === 'subscribe') {
-        const previous = subscriptions.get(msg.sessionId)
-        previous?.controller.abort()
-        const controller = new AbortController()
-        const start = async () => {
-          await previous?.done.catch(() => {})
-          await openRelay(deps, msg.sessionId, msg.lastSeq, msg.requestId, controller, (value) =>
-            lane.send(value),
-          )
-        }
-        const done = start()
-          .catch((error) => {
-            if (!controller.signal.aborted) {
-              const row = deps.db.sqlite
-                .prepare(
-                  `SELECT c.daemonEndpoint FROM sessions s JOIN computers c ON c.id=s.computerId WHERE s.id=?`,
-                )
-                .get(msg.sessionId) as { daemonEndpoint: string | null } | undefined
-              if (row?.daemonEndpoint)
-                logRelayError({
-                  requestId: msg.requestId,
-                  sessionId: msg.sessionId,
-                  endpoint: row.daemonEndpoint,
-                  phase: 'stream',
-                  error,
-                })
-            }
-          })
-          .finally(() => {
-            if (subscriptions.get(msg.sessionId)?.controller === controller)
-              subscriptions.delete(msg.sessionId)
-          })
-        subscriptions.set(msg.sessionId, { controller, done })
-        return
-      }
-      if (msg.type === 'unsubscribe-task') {
-        tasks.get(msg.taskId)?.cancel()
-        tasks.delete(msg.taskId)
-        void lane.send({ type: 'unsubscribe-task-response', requestId: msg.requestId, ok: true })
-        return
-      }
-      const task = deps.db.sqlite.prepare('SELECT * FROM tasks WHERE id=?').get(msg.taskId) as
-        | Record<string, unknown>
-        | undefined
-      if (!task) {
-        void lane.send(
-          errorFrame('subscribe-task-response', msg.requestId, 'TaskNotFound', 'Task not found'),
-        )
-        return
-      }
-      const old = tasks.get(msg.taskId)
-      old?.cancel()
-      const generation = {}
-      const buffered: Record<string, unknown>[] = []
-      let replaying = true
-      const cancel = deps.taskEvents.subscribe(msg.taskId, (event) => {
-        if (replaying) buffered.push(event)
-        else
-          void lane
-            .send({ type: 'task-event', event: wireTaskEvent(event) })
-            .catch(() => ws.terminate())
-      })
-      tasks.set(msg.taskId, { cancel, generation })
-      const rows = deps.db.sqlite
-        .prepare('SELECT * FROM taskEvents WHERE taskId=? AND id>? ORDER BY id')
-        .all(msg.taskId, msg.lastEventId) as Record<string, unknown>[]
-      const first =
-        (
-          deps.db.sqlite
-            .prepare('SELECT MIN(id) AS id FROM taskEvents WHERE taskId=?')
-            .get(msg.taskId) as { id: number | null }
-        ).id ?? 0
       void (async () => {
-        await lane.send({
-          type: 'subscribe-task-response',
-          requestId: msg.requestId,
-          ok: true,
-          result: { firstAvailableEventId: first },
+        let value: unknown
+        try {
+          value = JSON.parse(raw.toString())
+        } catch {
+          return
+        }
+        const parsed = inbound.safeParse(value)
+        if (!parsed.success) return
+        const msg = parsed.data
+        if (msg.type === 'ping') {
+          void lane.send({ type: 'pong' })
+          return
+        }
+        if (msg.type === 'unsubscribe') {
+          const old = subscriptions.get(msg.sessionId)
+          old?.controller.abort()
+          subscriptions.delete(msg.sessionId)
+          void old?.done.finally(() =>
+            lane.send({ type: 'unsubscribe-response', requestId: msg.requestId, ok: true }),
+          )
+          if (!old)
+            void lane.send({ type: 'unsubscribe-response', requestId: msg.requestId, ok: true })
+          return
+        }
+        if (msg.type === 'subscribe') {
+          const previous = subscriptions.get(msg.sessionId)
+          previous?.controller.abort()
+          const controller = new AbortController()
+          const start = async () => {
+            await previous?.done.catch(() => {})
+            await openRelay(deps, msg.sessionId, msg.lastSeq, msg.requestId, controller, (value) =>
+              lane.send(value),
+            )
+          }
+          const done = start()
+            .catch(async (error) => {
+              if (!controller.signal.aborted) {
+                const [row] = await deps.db.orm
+                  .select({ daemonEndpoint: computers.daemonEndpoint })
+                  .from(sessions)
+                  .innerJoin(computers, eq(computers.id, sessions.computerId))
+                  .where(eq(sessions.id, msg.sessionId))
+                if (row?.daemonEndpoint)
+                  logRelayError({
+                    requestId: msg.requestId,
+                    sessionId: msg.sessionId,
+                    endpoint: row.daemonEndpoint,
+                    phase: 'stream',
+                    error,
+                  })
+              }
+            })
+            .finally(() => {
+              if (subscriptions.get(msg.sessionId)?.controller === controller)
+                subscriptions.delete(msg.sessionId)
+            })
+          subscriptions.set(msg.sessionId, { controller, done })
+          return
+        }
+        if (msg.type === 'unsubscribe-task') {
+          tasks.get(msg.taskId)?.cancel()
+          tasks.delete(msg.taskId)
+          void lane.send({ type: 'unsubscribe-task-response', requestId: msg.requestId, ok: true })
+          return
+        }
+        const [task] = await deps.db.orm
+          .select({ id: taskTable.id })
+          .from(taskTable)
+          .where(eq(taskTable.id, msg.taskId))
+        if (!task) {
+          void lane.send(
+            errorFrame('subscribe-task-response', msg.requestId, 'TaskNotFound', 'Task not found'),
+          )
+          return
+        }
+        const old = tasks.get(msg.taskId)
+        old?.cancel()
+        const generation = {}
+        const buffered: Record<string, unknown>[] = []
+        let replaying = true
+        const cancel = deps.taskEvents.subscribe(msg.taskId, (event) => {
+          if (replaying) buffered.push(event)
+          else
+            void lane
+              .send({ type: 'task-event', event: wireTaskEvent(event) })
+              .catch(() => ws.terminate())
         })
-        if (tasks.get(msg.taskId)?.generation !== generation) return
-        const ids = new Set(rows.map((x) => Number(x.id)))
-        for (const row of rows) await lane.send({ type: 'task-event', event: wireTaskEvent(row) })
-        for (const row of buffered)
-          if (!ids.has(Number(row.id)))
-            await lane.send({ type: 'task-event', event: wireTaskEvent(row) })
-        replaying = false
+        tasks.set(msg.taskId, { cancel, generation })
+        const rows = await deps.db.orm
+          .select()
+          .from(taskEvents)
+          .where(and(eq(taskEvents.taskId, msg.taskId), gt(taskEvents.id, msg.lastEventId)))
+          .orderBy(asc(taskEvents.id))
+        const [minimum] = await deps.db.orm
+          .select({ id: min(taskEvents.id) })
+          .from(taskEvents)
+          .where(eq(taskEvents.taskId, msg.taskId))
+        const first = minimum?.id ?? 0
+        void (async () => {
+          await lane.send({
+            type: 'subscribe-task-response',
+            requestId: msg.requestId,
+            ok: true,
+            result: { firstAvailableEventId: first },
+          })
+          if (tasks.get(msg.taskId)?.generation !== generation) return
+          const ids = new Set(rows.map((x) => Number(x.id)))
+          for (const row of rows) await lane.send({ type: 'task-event', event: wireTaskEvent(row) })
+          for (const row of buffered)
+            if (!ids.has(Number(row.id)))
+              await lane.send({ type: 'task-event', event: wireTaskEvent(row) })
+          replaying = false
+        })().catch(() => ws.terminate())
       })().catch(() => ws.terminate())
     })
     ws.on('close', () => {

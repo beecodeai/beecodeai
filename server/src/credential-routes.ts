@@ -1,4 +1,4 @@
-import type Database from 'better-sqlite3'
+import { arrayContains, asc, desc, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   getRow as get,
@@ -10,8 +10,10 @@ import {
   sql,
   stamp,
 } from './business-shared.js'
+import type { ServerOrm } from './db/database.js'
+import { credentialFiles, credentials, repos, tasks } from './db/schema.js'
+import { mapPostgresError } from './postgres-errors.js'
 import { RpcError, type RpcHandler } from './rpc.js'
-import { mapSqliteError } from './sqlite-errors.js'
 
 const MAX_FILES = 32
 const MAX_FILE_BYTES = 100 * 1024
@@ -24,6 +26,7 @@ type FileWrite = {
   contentEncoding: 'utf8' | 'base64'
   sizeBytes: number
 }
+type Transaction = Parameters<Parameters<ServerOrm['transaction']>[0]>[0]
 
 const credentialSchema = {
   name: NameSchema.optional(),
@@ -70,96 +73,93 @@ function fileWrites(
   })
 }
 
-function fileMeta(db: Database.Database, credentialId: number) {
-  return (
-    db
-      .prepare(
-        'SELECT id,name,contentEncoding,sizeBytes,createdAt,updatedAt FROM credentialFiles WHERE credentialId=? ORDER BY name',
-      )
-      .all(credentialId) as Record<string, unknown>[]
-  ).map((file) => ({
-    id: Number(file.id),
-    name: String(file.name),
-    contentEncoding: String(file.contentEncoding),
-    sizeBytes: Number(file.sizeBytes),
-    createdAt: Number(file.createdAt),
-    updatedAt: Number(file.updatedAt),
-  }))
+async function fileMeta(db: ServerOrm | Transaction, credentialId: number) {
+  return db
+    .select({
+      id: credentialFiles.id,
+      name: credentialFiles.name,
+      contentEncoding: credentialFiles.contentEncoding,
+      sizeBytes: credentialFiles.sizeBytes,
+      createdAt: credentialFiles.createdAt,
+      updatedAt: credentialFiles.updatedAt,
+    })
+    .from(credentialFiles)
+    .where(eq(credentialFiles.credentialId, credentialId))
+    .orderBy(asc(credentialFiles.name))
 }
 
-function credentialSummary(db: Database.Database, id: number) {
-  const c = get(db, 'credentials', id)
-  if (!c) nf('credential', id)
+async function credentialSummary(db: ServerOrm, id: number) {
+  const credential = await get(db, 'credentials', id)
+  if (!credential) nf('credential', id)
   return {
-    id: Number(c.id),
-    name: String(c.name),
-    description: String(c.description),
-    instructions: String(c.instructions),
-    envConfigured: String(c.envText).length > 0,
-    files: fileMeta(db, id),
-    createdAt: Number(c.createdAt),
-    updatedAt: Number(c.updatedAt),
+    id: Number(credential.id),
+    name: String(credential.name),
+    description: String(credential.description),
+    instructions: String(credential.instructions),
+    envConfigured: String(credential.envText).length > 0,
+    files: await fileMeta(db, id),
+    createdAt: Number(credential.createdAt),
+    updatedAt: Number(credential.updatedAt),
   }
 }
 
-function credentialDetail(db: Database.Database, id: number) {
-  const c = get(db, 'credentials', id)
-  if (!c) nf('credential', id)
-  return {
-    id: Number(c.id),
-    name: String(c.name),
-    description: String(c.description),
-    instructions: String(c.instructions),
-    envText: String(c.envText),
-    files: (
-      db
-        .prepare(
-          'SELECT id,name,content,contentEncoding,sizeBytes,createdAt,updatedAt FROM credentialFiles WHERE credentialId=? ORDER BY name',
-        )
-        .all(id) as Record<string, unknown>[]
-    ).map((file) => ({
-      id: Number(file.id),
-      name: String(file.name),
-      content: String(file.content),
-      contentEncoding: String(file.contentEncoding),
-      sizeBytes: Number(file.sizeBytes),
-      createdAt: Number(file.createdAt),
-      updatedAt: Number(file.updatedAt),
-    })),
-    createdAt: Number(c.createdAt),
-    updatedAt: Number(c.updatedAt),
-  }
+async function credentialDetail(db: ServerOrm, id: number) {
+  const credential = await get(db, 'credentials', id)
+  if (!credential) nf('credential', id)
+  const files = await db
+    .select({
+      id: credentialFiles.id,
+      name: credentialFiles.name,
+      content: credentialFiles.content,
+      contentEncoding: credentialFiles.contentEncoding,
+      sizeBytes: credentialFiles.sizeBytes,
+      createdAt: credentialFiles.createdAt,
+      updatedAt: credentialFiles.updatedAt,
+    })
+    .from(credentialFiles)
+    .where(eq(credentialFiles.credentialId, id))
+    .orderBy(asc(credentialFiles.name))
+  return { ...credential, files }
 }
 
-function replaceFiles(
-  db: Database.Database,
+async function replaceFiles(
+  db: Transaction,
   credentialId: number,
   files: FileWrite[],
   time: number,
 ) {
-  const existing = db
-    .prepare('SELECT * FROM credentialFiles WHERE credentialId=?')
-    .all(credentialId) as Record<string, unknown>[]
-  const byName = new Map(existing.map((file) => [String(file.name), file]))
+  const existing = await db
+    .select()
+    .from(credentialFiles)
+    .where(eq(credentialFiles.credentialId, credentialId))
+  const byName = new Map(existing.map((file) => [file.name, file]))
   const keep = new Set(files.map((file) => file.name))
   for (const file of files) {
     const current = byName.get(file.name)
     if (!current) {
-      db.prepare(
-        'INSERT INTO credentialFiles(credentialId,name,content,contentEncoding,sizeBytes,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?)',
-      ).run(credentialId, file.name, file.content, file.contentEncoding, file.sizeBytes, time, time)
+      await db.insert(credentialFiles).values({
+        credentialId,
+        ...file,
+        createdAt: time,
+        updatedAt: time,
+      })
     } else if (
       current.content !== file.content ||
       current.contentEncoding !== file.contentEncoding
     ) {
-      db.prepare(
-        'UPDATE credentialFiles SET content=?,contentEncoding=?,sizeBytes=?,updatedAt=? WHERE id=?',
-      ).run(file.content, file.contentEncoding, file.sizeBytes, time, current.id)
+      await db
+        .update(credentialFiles)
+        .set({
+          content: file.content,
+          contentEncoding: file.contentEncoding,
+          sizeBytes: file.sizeBytes,
+          updatedAt: time,
+        })
+        .where(eq(credentialFiles.id, current.id))
     }
   }
-  for (const current of existing)
-    if (!keep.has(String(current.name)))
-      db.prepare('DELETE FROM credentialFiles WHERE id=?').run(current.id)
+  const removeIds = existing.filter((file) => !keep.has(file.name)).map((file) => file.id)
+  for (const id of removeIds) await db.delete(credentialFiles).where(eq(credentialFiles.id, id))
 }
 
 const credentialCreate: RpcHandler = async (ctx, raw) => {
@@ -168,21 +168,26 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
   const files = fileWrites(p.files) ?? []
   const db = sql(ctx)
   const time = stamp()
-  let credentialId = 0
+  let credentialId: number
   try {
-    db.transaction(() => {
-      credentialId = Number(
-        db
-          .prepare(
-            'INSERT INTO credentials(name,description,instructions,envText,createdAt,updatedAt) VALUES(?,?,?,?,?,?)',
-          )
-          .run(p.name, p.description ?? '', p.instructions ?? '', p.envText ?? '', time, time)
-          .lastInsertRowid,
-      )
-      replaceFiles(db, credentialId, files, time)
-    })()
+    credentialId = await db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(credentials)
+        .values({
+          name: p.name,
+          description: p.description ?? '',
+          instructions: p.instructions ?? '',
+          envText: p.envText ?? '',
+          createdAt: time,
+          updatedAt: time,
+        })
+        .returning({ id: credentials.id })
+      if (!created) throw new Error('Credential insert returned no row')
+      await replaceFiles(tx, created.id, files, time)
+      return created.id
+    })
   } catch (error) {
-    throw mapSqliteError(error)
+    throw mapPostgresError(error)
   }
   return credentialSummary(db, credentialId)
 }
@@ -190,10 +195,11 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
 const credentialList: RpcHandler = async (ctx, raw) => {
   parse(z.object({}).strict(), raw)
   const db = sql(ctx)
-  const rows = db.prepare('SELECT id FROM credentials ORDER BY createdAt DESC').all() as Array<{
-    id: number
-  }>
-  return { items: rows.map((row) => credentialSummary(db, row.id)) }
+  const rows = await db
+    .select({ id: credentials.id })
+    .from(credentials)
+    .orderBy(desc(credentials.createdAt))
+  return { items: await Promise.all(rows.map((row) => credentialSummary(db, row.id))) }
 }
 
 const credentialGet: RpcHandler = async (ctx, raw) => {
@@ -214,39 +220,49 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
   validateEnvText(p.envText)
   const files = fileWrites(p.files)
   const db = sql(ctx)
-  if (!get(db, 'credentials', p.id)) nf('credential', p.id)
+  if (!(await get(db, 'credentials', p.id))) nf('credential', p.id)
   const time = stamp()
-  db.transaction(() => {
-    const keys = ['name', 'description', 'instructions', 'envText'] as const
-    const sets: string[] = []
-    const vals: unknown[] = []
-    for (const key of keys)
-      if (p[key] !== undefined) {
-        sets.push(`${key}=?`)
-        vals.push(p[key])
-      }
-    sets.push('updatedAt=?')
-    vals.push(time, p.id)
-    db.prepare(`UPDATE credentials SET ${sets.join(',')} WHERE id=?`).run(...vals)
-    if (files !== undefined) replaceFiles(db, p.id, files, time)
-  })()
+  try {
+    await db.transaction(async (tx) => {
+      await tx
+        .update(credentials)
+        .set({
+          ...(p.name !== undefined ? { name: p.name } : {}),
+          ...(p.description !== undefined ? { description: p.description } : {}),
+          ...(p.instructions !== undefined ? { instructions: p.instructions } : {}),
+          ...(p.envText !== undefined ? { envText: p.envText } : {}),
+          updatedAt: time,
+        })
+        .where(eq(credentials.id, p.id))
+      if (files !== undefined) await replaceFiles(tx, p.id, files, time)
+    })
+  } catch (error) {
+    throw mapPostgresError(error)
+  }
   return credentialSummary(db, p.id)
 }
 
 const credentialDelete: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
   const db = sql(ctx)
-  if (!get(db, 'credentials', p.id)) nf('credential', p.id)
-  const used = db
-    .prepare(
-      `SELECT 1 FROM repos WHERE EXISTS(SELECT 1 FROM json_each(credentialIds) WHERE value=?) UNION ALL SELECT 1 FROM tasks WHERE EXISTS(SELECT 1 FROM json_each(credentialIds) WHERE value=?) LIMIT 1`,
-    )
-    .get(p.id, p.id)
-  if (used) throw new RpcError('ObjectInUse', 'Credential is in use')
-  db.transaction(() => {
-    db.prepare('DELETE FROM credentialFiles WHERE credentialId=?').run(p.id)
-    db.prepare('DELETE FROM credentials WHERE id=?').run(p.id)
-  })()
+  if (!(await get(db, 'credentials', p.id))) nf('credential', p.id)
+  const [repoUse, taskUse] = await Promise.all([
+    db
+      .select({ id: repos.id })
+      .from(repos)
+      .where(arrayContains(repos.credentialIds, [p.id]))
+      .limit(1),
+    db
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(arrayContains(tasks.credentialIds, [p.id]))
+      .limit(1),
+  ])
+  if (repoUse.length || taskUse.length) throw new RpcError('ObjectInUse', 'Credential is in use')
+  await db.transaction(async (tx) => {
+    await tx.delete(credentialFiles).where(eq(credentialFiles.credentialId, p.id))
+    await tx.delete(credentials).where(eq(credentials.id, p.id))
+  })
   return { deleted: true }
 }
 

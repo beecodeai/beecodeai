@@ -1,21 +1,40 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type Database from 'better-sqlite3'
 import { afterEach, expect, it, vi } from 'vitest'
 import { runAgentSelfTest } from '../../src/agent-self-test.js'
-import { openDatabase } from '../../src/db/database.js'
 import type { HandlerCtx } from '../../src/rpc.js'
+import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
-const cleanups: Array<() => void> = []
-afterEach(() => {
-  while (cleanups.length) cleanups.pop()?.()
+const cleanups: Array<() => Promise<void>> = []
+afterEach(async () => {
+  while (cleanups.length) await cleanups.pop()?.()
 })
 
-function systemTestRepoId(db: Database.Database): number {
-  const row = db.prepare("SELECT id FROM repos WHERE repoType='systemTest'").get() as
-    | { id: number }
-    | undefined
+async function setupTestDatabase(prefix: string) {
+  const root = mkdtempSync(join(tmpdir(), `${prefix}-`))
+  const target = await openTestDatabase(prefix.replaceAll('-', '_'))
+  cleanups.push(async () => {
+    await target.cleanup()
+    rmSync(root, { recursive: true, force: true })
+  })
+  await target.client.query(`
+    INSERT INTO "computers"
+      ("id", "name", "daemonEndpoint", "createdAt", "updatedAt")
+    VALUES (1, 'C', 'http://daemon', 1, 1);
+    INSERT INTO "agents"
+      ("id", "computerId", "name", "description", "providerId", "runtimeType",
+       "builtinModel", "order", "createdAt", "updatedAt")
+    VALUES (1, 1, 'A', '', NULL, 'claude', '', NULL, 1, 1);
+  `)
+  await target.syncIdentities()
+  return { target, database: target.database }
+}
+
+async function systemTestRepoId(target: OpenTestDatabase): Promise<number> {
+  const row = await target.one<{ id: number }>(
+    `SELECT "id" FROM "repos" WHERE "repoType" = 'systemTest'`,
+  )
   if (!row) throw new Error('system test repo missing')
   return row.id
 }
@@ -27,7 +46,7 @@ function selfTestNonce(description: string): string {
 }
 
 async function completeSelfTestRelay(
-  db: Database.Database,
+  target: OpenTestDatabase,
   agentId: number,
   sessionId: number,
   requestId: string,
@@ -42,14 +61,20 @@ async function completeSelfTestRelay(
     result: { status: 'idle' },
   })
   await beforeCompletion()
-  const task = db
-    .prepare(
-      'SELECT taskId,description FROM sessions JOIN tasks ON tasks.id=sessions.taskId WHERE sessions.id=?',
-    )
-    .get(sessionId) as { taskId: number; description: string }
-  db.prepare(
-    "INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,content) VALUES(?,'comment',?,'agent',?,2,?)",
-  ).run(task.taskId, agentId, task.taskId, selfTestNonce(task.description))
+  const task = await target.one<{ taskId: number; description: string }>(
+    `SELECT "sessions"."taskId", "tasks"."description"
+     FROM "sessions"
+     JOIN "tasks" ON "tasks"."id" = "sessions"."taskId"
+     WHERE "sessions"."id" = $1`,
+    [sessionId],
+  )
+  if (!task) throw new Error('self-test task missing')
+  await target.client.query(
+    `INSERT INTO "taskEvents"
+       ("taskId", "type", "authorId", "authorType", "authorTaskId", "createdAt", "content")
+     VALUES ($1, 'comment', $2, 'agent', $1, 2, $3)`,
+    [task.taskId, agentId, selfTestNonce(task.description)],
+  )
   await sendFrame({
     type: 'session-event',
     event: {
@@ -70,33 +95,28 @@ async function completeSelfTestRelay(
     },
   })
   await new Promise<void>((resolve) =>
-    controller.signal.addEventListener('abort', () => resolve(), { once: true }),
+    controller.signal.addEventListener('abort', () => resolve(), {
+      once: true,
+    }),
   )
 }
 
 it('orchestrates nonce, completed turn, single stop, terminal, ACK, cleanup and hard-delete', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'agent-self-test-')),
-    database = openDatabase(join(root, 'db.sqlite')),
-    db = database.sqlite
-  cleanups.push(() => {
-    database.close()
-    rmSync(root, { recursive: true, force: true })
-  })
-  db.exec(
-    `INSERT INTO computers VALUES(1,'C','http://daemon',NULL,1,1); INSERT INTO agents VALUES(1,1,'A','',NULL,'claude','',NULL,1,1);`,
-  )
+  const { target, database } = await setupTestDatabase('agent_self_test')
   let advertisedEventId: number | null = null
   const daemonClient = {
     ensure: vi.fn(async (_endpoint: string, { taskId }: { taskId: number }) => {
-      advertisedEventId = (
-        db.prepare('SELECT lastEventId FROM tasks WHERE id=?').get(taskId) as {
-          lastEventId: number | null
-        }
-      ).lastEventId
+      advertisedEventId =
+        (
+          await target.one<{ lastEventId: number | null }>(
+            `SELECT "lastEventId" FROM "tasks" WHERE "id" = $1`,
+            [taskId],
+          )
+        )?.lastEventId ?? null
       return { status: 'accepted', lastStatus: 'preparing' }
     }),
     eventsAvailable: vi.fn(async () => ({ status: 'accepted' })),
-    status: vi.fn(async (_endpoint: string, sessionIds: string[]) => ({
+    status: vi.fn(async (_endpoint: string, sessionIds: number[]) => ({
       sessions: [{ sessionId: sessionIds[0], lastStatus: 'idle' }],
     })),
     stop: vi.fn(async () => ({ status: 'stopped' })),
@@ -125,14 +145,20 @@ it('orchestrates nonce, completed turn, single stop, terminal, ACK, cleanup and 
         ok: true,
         result: { status: 'idle' },
       })
-      const task = db
-        .prepare(
-          'SELECT taskId,description FROM sessions JOIN tasks ON tasks.id=sessions.taskId WHERE sessions.id=?',
-        )
-        .get(sessionId) as { taskId: number; description: string }
-      db.prepare(
-        "INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,content) VALUES(?,'comment',1,'agent',?,2,?)",
-      ).run(task.taskId, task.taskId, selfTestNonce(task.description))
+      const task = await target.one<{ taskId: number; description: string }>(
+        `SELECT "sessions"."taskId", "tasks"."description"
+         FROM "sessions"
+         JOIN "tasks" ON "tasks"."id" = "sessions"."taskId"
+         WHERE "sessions"."id" = $1`,
+        [sessionId],
+      )
+      if (!task) throw new Error('self-test task missing')
+      await target.client.query(
+        `INSERT INTO "taskEvents"
+           ("taskId", "type", "authorId", "authorType", "authorTaskId", "createdAt", "content")
+         VALUES ($1, 'comment', 1, 'agent', $1, 2, $2)`,
+        [task.taskId, selfTestNonce(task.description)],
+      )
       await sendFrame({
         type: 'session-event',
         event: {
@@ -153,7 +179,9 @@ it('orchestrates nonce, completed turn, single stop, terminal, ACK, cleanup and 
         },
       })
       await new Promise<void>((resolve) =>
-        controller.signal.addEventListener('abort', () => resolve(), { once: true }),
+        controller.signal.addEventListener('abort', () => resolve(), {
+          once: true,
+        }),
       )
     },
   )
@@ -172,30 +200,26 @@ it('orchestrates nonce, completed turn, single stop, terminal, ACK, cleanup and 
   })
   expect(daemonClient.stop).toHaveBeenCalledTimes(1)
   expect(daemonClient.transient).toHaveBeenCalledTimes(1)
-  expect(db.prepare('SELECT 1 FROM tasks WHERE id=?').get(result.taskId)).toBeUndefined()
-  expect(db.prepare('SELECT repoType FROM repos WHERE id=?').get(systemTestRepoId(db))).toEqual({
-    repoType: 'systemTest',
-  })
+  expect(await target.one(`SELECT 1 FROM "tasks" WHERE "id" = $1`, [result.taskId])).toBeUndefined()
+  expect(
+    await target.one(`SELECT "repoType" FROM "repos" WHERE "id" = $1`, [
+      await systemTestRepoId(target),
+    ]),
+  ).toEqual({ repoType: 'systemTest' })
 })
 
 it('runs two self-tests for the same Agent concurrently with isolated sessions', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'agent-self-test-concurrent-')),
-    database = openDatabase(join(root, 'db.sqlite')),
-    db = database.sqlite
-  cleanups.push(() => {
-    database.close()
-    rmSync(root, { recursive: true, force: true })
-  })
-  db.exec(
-    `INSERT INTO computers VALUES(1,'C','http://daemon',NULL,1,1); INSERT INTO agents VALUES(1,1,'A','',NULL,'claude','',NULL,1,1);`,
-  )
-  const ensure = vi.fn(async () => ({ status: 'accepted', lastStatus: 'preparing' })),
+  const { target, database } = await setupTestDatabase('agent_self_test_concurrent')
+  const ensure = vi.fn(async () => ({
+      status: 'accepted',
+      lastStatus: 'preparing',
+    })),
     stop = vi.fn(async () => ({ status: 'stopped' })),
     cleanup = vi.fn(async () => ({ status: 'cleaned' })),
     daemonClient = {
       ensure,
       eventsAvailable: vi.fn(async () => ({ status: 'accepted' })),
-      status: vi.fn(async (_endpoint: string, sessionIds: string[]) => ({
+      status: vi.fn(async (_endpoint: string, sessionIds: number[]) => ({
         sessions: [{ sessionId: sessionIds[0], lastStatus: 'idle' }],
       })),
       stop,
@@ -216,11 +240,19 @@ it('runs two self-tests for the same Agent concurrently with isolated sessions',
       controller: AbortController,
       sendFrame: (value: unknown) => Promise<void>,
     ) => {
-      await completeSelfTestRelay(db, 1, sessionId, requestId, controller, sendFrame, async () => {
-        relayedSessions.add(sessionId)
-        if (relayedSessions.size === 2) releaseRelays()
-        await relayGate
-      })
+      await completeSelfTestRelay(
+        target,
+        1,
+        sessionId,
+        requestId,
+        controller,
+        sendFrame,
+        async () => {
+          relayedSessions.add(sessionId)
+          if (relayedSessions.size === 2) releaseRelays()
+          await relayGate
+        },
+      )
     },
   )
   const deps = {
@@ -249,21 +281,15 @@ it('runs two self-tests for the same Agent concurrently with isolated sessions',
     fulfilled.map((result) => result.taskId).sort(),
   )
   expect(
-    db.prepare('SELECT count(*) count FROM tasks WHERE repoId=?').get(systemTestRepoId(db)),
+    await target.one<{ count: number }>(
+      `SELECT count(*)::int AS count FROM "tasks" WHERE "repoId" = $1`,
+      [await systemTestRepoId(target)],
+    ),
   ).toEqual({ count: 0 })
 })
 
 it('preserves unknown hidden records without blocking a later independent self-test', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'agent-self-test-unknown-')),
-    database = openDatabase(join(root, 'db.sqlite')),
-    db = database.sqlite
-  cleanups.push(() => {
-    database.close()
-    rmSync(root, { recursive: true, force: true })
-  })
-  db.exec(
-    `INSERT INTO computers VALUES(1,'C','http://daemon',NULL,1,1); INSERT INTO agents VALUES(1,1,'A','',NULL,'claude','',NULL,1,1);`,
-  )
+  const { target, database } = await setupTestDatabase('agent_self_test_unknown')
   const cleanup = vi.fn(async () => {
     throw new Error('response dropped')
   })
@@ -272,9 +298,12 @@ it('preserves unknown hidden records without blocking a later independent self-t
     deps: {
       db: database,
       daemonClient: {
-        ensure: vi.fn(async () => ({ status: 'accepted', lastStatus: 'preparing' })),
+        ensure: vi.fn(async () => ({
+          status: 'accepted',
+          lastStatus: 'preparing',
+        })),
         eventsAvailable: vi.fn(async () => ({ status: 'accepted' })),
-        status: vi.fn(async (_endpoint: string, sessionIds: string[]) => ({
+        status: vi.fn(async (_endpoint: string, sessionIds: number[]) => ({
           sessions: [{ sessionId: sessionIds[0], lastStatus: 'idle' }],
         })),
         stop: vi.fn(async () => ({ status: 'stopped' })),
@@ -299,14 +328,20 @@ it('preserves unknown hidden records without blocking a later independent self-t
         ok: true,
         result: { status: 'idle' },
       })
-      const task = db
-        .prepare(
-          'SELECT taskId,description FROM sessions JOIN tasks ON tasks.id=sessions.taskId WHERE sessions.id=?',
-        )
-        .get(sessionId) as { taskId: number; description: string }
-      db.prepare(
-        "INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,content) VALUES(?,'comment',1,'agent',?,2,?)",
-      ).run(task.taskId, task.taskId, selfTestNonce(task.description))
+      const task = await target.one<{ taskId: number; description: string }>(
+        `SELECT "sessions"."taskId", "tasks"."description"
+         FROM "sessions"
+         JOIN "tasks" ON "tasks"."id" = "sessions"."taskId"
+         WHERE "sessions"."id" = $1`,
+        [sessionId],
+      )
+      if (!task) throw new Error('self-test task missing')
+      await target.client.query(
+        `INSERT INTO "taskEvents"
+           ("taskId", "type", "authorId", "authorType", "authorTaskId", "createdAt", "content")
+         VALUES ($1, 'comment', 1, 'agent', $1, 2, $2)`,
+        [task.taskId, selfTestNonce(task.description)],
+      )
       await sendFrame({
         type: 'session-event',
         event: {
@@ -343,22 +378,31 @@ it('preserves unknown hidden records without blocking a later independent self-t
   expect(cleanup).toHaveBeenCalledTimes(1)
   expect(relayAborted).toBe(true)
   expect(
-    db.prepare('SELECT count(*) count FROM tasks WHERE repoId=?').get(systemTestRepoId(db)),
+    await target.one<{ count: number }>(
+      `SELECT count(*)::int AS count FROM "tasks" WHERE "repoId" = $1`,
+      [await systemTestRepoId(target)],
+    ),
   ).toEqual({ count: 1 })
-  const retained = db
-    .prepare(
-      'SELECT tasks.id AS taskId,sessions.id AS sessionId FROM tasks JOIN sessions ON sessions.taskId=tasks.id WHERE tasks.repoId=?',
-    )
-    .get(systemTestRepoId(db)) as { taskId: number; sessionId: number }
+  const retained = await target.one<{ taskId: number; sessionId: number }>(
+    `SELECT "tasks"."id" AS "taskId", "sessions"."id" AS "sessionId"
+     FROM "tasks"
+     JOIN "sessions" ON "sessions"."taskId" = "tasks"."id"
+     WHERE "tasks"."repoId" = $1`,
+    [await systemTestRepoId(target)],
+  )
+  if (!retained) throw new Error('retained self-test records missing')
   const successfulCleanup = vi.fn(async () => ({ status: 'cleaned' }))
   const successfulCtx = {
     requestId: 'r-success',
     deps: {
       db: database,
       daemonClient: {
-        ensure: vi.fn(async () => ({ status: 'accepted', lastStatus: 'preparing' })),
+        ensure: vi.fn(async () => ({
+          status: 'accepted',
+          lastStatus: 'preparing',
+        })),
         eventsAvailable: vi.fn(async () => ({ status: 'accepted' })),
-        status: vi.fn(async (_endpoint: string, sessionIds: string[]) => ({
+        status: vi.fn(async (_endpoint: string, sessionIds: number[]) => ({
           sessions: [{ sessionId: sessionIds[0], lastStatus: 'idle' }],
         })),
         stop: vi.fn(async () => ({ status: 'stopped' })),
@@ -376,7 +420,7 @@ it('preserves unknown hidden records without blocking a later independent self-t
       controller: AbortController,
       sendFrame: (value: unknown) => Promise<void>,
     ) => {
-      await completeSelfTestRelay(db, 1, sessionId, requestId, controller, sendFrame)
+      await completeSelfTestRelay(target, 1, sessionId, requestId, controller, sendFrame)
     },
   )
 
@@ -393,28 +437,21 @@ it('preserves unknown hidden records without blocking a later independent self-t
     undefined,
     2_000,
   )
-  expect(db.prepare('SELECT id FROM tasks WHERE id=?').get(retained.taskId)).toEqual({
+  expect(await target.one(`SELECT "id" FROM "tasks" WHERE "id" = $1`, [retained.taskId])).toEqual({
     id: retained.taskId,
   })
-  expect(db.prepare('SELECT id FROM sessions WHERE id=?').get(retained.sessionId)).toEqual({
-    id: retained.sessionId,
-  })
-  expect(db.prepare('SELECT id FROM tasks WHERE id=?').get(result.taskId)).toBeUndefined()
+  expect(
+    await target.one(`SELECT "id" FROM "sessions" WHERE "id" = $1`, [retained.sessionId]),
+  ).toEqual({ id: retained.sessionId })
+  expect(
+    await target.one(`SELECT "id" FROM "tasks" WHERE "id" = $1`, [result.taskId]),
+  ).toBeUndefined()
 })
 
 it.each(['subscription-error', 'early-eof', 'reader-error'] as const)(
   'fails closed and drains relay %s without cleanup replay',
   async (failure) => {
-    const root = mkdtempSync(join(tmpdir(), `agent-self-test-relay-${failure}-`)),
-      database = openDatabase(join(root, 'db.sqlite')),
-      db = database.sqlite
-    cleanups.push(() => {
-      database.close()
-      rmSync(root, { recursive: true, force: true })
-    })
-    db.exec(
-      `INSERT INTO computers VALUES(1,'C','http://daemon',NULL,1,1); INSERT INTO agents VALUES(1,1,'A','',NULL,'claude','',NULL,1,1);`,
-    )
+    const { target, database } = await setupTestDatabase(`agent_self_test_relay_${failure}`)
     const cleanup = vi.fn(async () => ({ status: 'cleaned' })),
       eventsAvailable = vi.fn(async () => ({ status: 'accepted' }))
     const ctx = {
@@ -422,9 +459,12 @@ it.each(['subscription-error', 'early-eof', 'reader-error'] as const)(
       deps: {
         db: database,
         daemonClient: {
-          ensure: vi.fn(async () => ({ status: 'accepted', lastStatus: 'preparing' })),
+          ensure: vi.fn(async () => ({
+            status: 'accepted',
+            lastStatus: 'preparing',
+          })),
           eventsAvailable,
-          status: vi.fn(async (_endpoint: string, sessionIds: string[]) => ({
+          status: vi.fn(async (_endpoint: string, sessionIds: number[]) => ({
             sessions: [{ sessionId: sessionIds[0], lastStatus: 'idle' }],
           })),
           transient: cleanup,
@@ -447,7 +487,12 @@ it.each(['subscription-error', 'early-eof', 'reader-error'] as const)(
           requestId,
           ok: failure !== 'subscription-error',
           ...(failure === 'subscription-error'
-            ? { error: { code: 'MessageStoreNotFound', message: 'Message store not found' } }
+            ? {
+                error: {
+                  code: 'MessageStoreNotFound',
+                  message: 'Message store not found',
+                },
+              }
             : { result: { status: 'idle' } }),
         })
       },
@@ -458,22 +503,16 @@ it.each(['subscription-error', 'early-eof', 'reader-error'] as const)(
     expect(cleanup).toHaveBeenCalledTimes(1)
     if (failure === 'subscription-error') expect(eventsAvailable).not.toHaveBeenCalled()
     expect(
-      db.prepare('SELECT count(*) count FROM tasks WHERE repoId=?').get(systemTestRepoId(db)),
+      await target.one<{ count: number }>(
+        `SELECT count(*)::int AS count FROM "tasks" WHERE "repoId" = $1`,
+        [await systemTestRepoId(target)],
+      ),
     ).toEqual({ count: 0 })
   },
 )
 
 it('does not retry a timed out cleanup mutation and preserves unknown state', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'agent-self-test-cleanup-timeout-')),
-    database = openDatabase(join(root, 'db.sqlite')),
-    db = database.sqlite
-  cleanups.push(() => {
-    database.close()
-    rmSync(root, { recursive: true, force: true })
-  })
-  db.exec(
-    `INSERT INTO computers VALUES(1,'C','http://daemon',NULL,1,1); INSERT INTO agents VALUES(1,1,'A','',NULL,'claude','',NULL,1,1);`,
-  )
+  const { target, database } = await setupTestDatabase('agent_self_test_cleanup_timeout')
   const cleanup = vi.fn(async () => {
     throw new DOMException('timed out', 'TimeoutError')
   })
@@ -496,6 +535,9 @@ it('does not retry a timed out cleanup mutation and preserves unknown state', as
   })
   expect(cleanup).toHaveBeenCalledTimes(1)
   expect(
-    db.prepare('SELECT count(*) count FROM tasks WHERE repoId=?').get(systemTestRepoId(db)),
+    await target.one<{ count: number }>(
+      `SELECT count(*)::int AS count FROM "tasks" WHERE "repoId" = $1`,
+      [await systemTestRepoId(target)],
+    ),
   ).toEqual({ count: 1 })
 })

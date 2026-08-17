@@ -4,16 +4,23 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
-import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
+import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
+import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
-let root: string, db: ServerDatabase, server: Server, base: string, deps: ServerDependencies
+let root: string
+let db: ServerDatabase
+let target: OpenTestDatabase
+let server: Server
+let base: string
+let deps: ServerDependencies
 const daemons: Server[] = []
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'control-'))
-  db = openDatabase(join(root, 'db'))
+  target = await openTestDatabase('server_control')
+  db = target.database
   deps = createServerDependencies(db, {
     publicUrl: 'http://center.test',
     attachmentDir: join(root, 'a'),
@@ -32,7 +39,7 @@ afterEach(async () => {
   await new Promise<void>((r) => server.close(() => r()))
   await Promise.all(daemons.splice(0).map((s) => new Promise<void>((r) => s.close(() => r()))))
   await deps.coordinator.stop()
-  db.close()
+  await target.cleanup()
   rmSync(root, { recursive: true, force: true })
 })
 async function rpc(method: string, params: unknown = {}, headers: Record<string, string> = {}) {
@@ -272,14 +279,15 @@ describe('server session control', () => {
     const t = (await rpc('task/create', { repoId: 1, title: 'T' })).body as { id: string }
     await new Promise((resolve) => setTimeout(resolve, 10))
     const before = seen.length
-    db.sqlite.exec(
-      "CREATE TRIGGER reject_session BEFORE INSERT ON sessions BEGIN SELECT RAISE(ABORT,'reject'); END",
+    await target.client.query(
+      'ALTER TABLE "sessions" ADD CONSTRAINT test_reject_session CHECK (false) NOT VALID',
     )
     const failed = await rpc('task/updateAgents', {
       id: t.id,
       changes: [{ action: 'assign_agent', agentId: 1 }],
     })
-    expect(failed.response.status).toBe(500)
+    expect(failed.response.status).toBe(400)
+    expect(failed.body.code).toBe('InvalidParams')
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(seen).toHaveLength(before)
     expect((await rpc('session/list', { taskId: t.id })).body.items).toEqual([])
@@ -287,12 +295,20 @@ describe('server session control', () => {
 
   it('returns register before asynchronous reconcile completes', async () => {
     const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
-    db.sqlite.exec(`
-      INSERT INTO repos(id,name,repoType,gitUrl,createdAt,updatedAt) VALUES(1,'Repo 1','git','x',1,1);
-      INSERT INTO agents(id,name,computerId,runtimeType,createdAt,updatedAt) VALUES(1,'Agent 1','${c}','claude',1,1);
-      INSERT INTO tasks(id,repoId,title,description,status,agentIds,createdAt,updatedAt) VALUES(1,1,'T','','open','[1]',1,1);
-      INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(1,1,1,'${c}','active',1,1);
-    `)
+    await target.client.query(
+      `INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (1,'Repo 1','git','x',1,1)`,
+    )
+    await target.client.query(
+      `INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (1,'Agent 1',$1,'claude',1,1)`,
+      [c],
+    )
+    await target.client.query(
+      `INSERT INTO "tasks" ("id","repoId","title","description","status","agentIds","createdAt","updatedAt") VALUES (1,1,'T','','open','[1]'::jsonb,1,1)`,
+    )
+    await target.client.query(
+      `INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (1,1,1,$1,'active',1,1)`,
+      [c],
+    )
     let releaseEnsure!: () => void
     const ensureBlocked = new Promise<void>((resolve) => (releaseEnsure = resolve))
     const fake = createServer(async (req, res) => {
