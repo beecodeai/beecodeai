@@ -119,6 +119,33 @@ async function fetchPrivilegeAuthorization() {
   }
 }
 
+export async function runGuardAliasTool(
+  tool: GuardTool,
+  argv: string[],
+  wrappersDir: string,
+): Promise<void> {
+  const outcome = await runGuard(tool, argv, {
+    resolvePushTargets: (input) => resolvePushTargets(input, wrappersDir),
+    getPrivilegeAuthorization: fetchPrivilegeAuthorization,
+    resolveBin: (candidate) => resolveRealBin(candidate, { wrappersDir }),
+  })
+  if (outcome.code !== 0 || !outcome.stdout) {
+    if (outcome.stderr) process.stderr.write(`${outcome.stderr}\n`)
+    process.exit(outcome.code)
+  }
+
+  const child = spawnSync(outcome.stdout, argv, { stdio: 'inherit' })
+  if (child.error) {
+    process.stderr.write(`guard: 无法执行 ${tool}: ${child.error.message}\n`)
+    process.exit(127)
+  }
+  if (child.signal) {
+    process.kill(process.pid, child.signal)
+    return
+  }
+  process.exit(child.status ?? 1)
+}
+
 export function registerInternalCommands(program: Command): void {
   const internal = new Command('__internal').description('内部命令（供 wrapper 调用，不对外）')
 
@@ -147,39 +174,6 @@ export function registerInternalCommands(program: Command): void {
         '--',
         ...command,
       ])
-    })
-
-  internal
-    .command('guard-exec <tool> [argv...]')
-    .description('macOS 单 EXE alias 守卫并执行真实工具')
-    .requiredOption('--wrappers-dir <path>')
-    .allowUnknownOption(true)
-    .action(async (tool: string, argv: string[], options: { wrappersDir: string }) => {
-      if (!GUARD_TOOLS.has(tool)) {
-        process.stderr.write(`guard: 不支持的工具 "${tool}"\n`)
-        process.exit(127)
-      }
-
-      const outcome = await runGuard(tool as GuardTool, argv, {
-        resolvePushTargets: (input) => resolvePushTargets(input, options.wrappersDir),
-        getPrivilegeAuthorization: fetchPrivilegeAuthorization,
-        resolveBin: (t) => resolveRealBin(t, { wrappersDir: options.wrappersDir }),
-      })
-      if (outcome.code !== 0 || !outcome.stdout) {
-        if (outcome.stderr) process.stderr.write(`${outcome.stderr}\n`)
-        process.exit(outcome.code)
-      }
-
-      const child = spawnSync(outcome.stdout, argv, { stdio: 'inherit' })
-      if (child.error) {
-        process.stderr.write(`guard: 无法执行 ${tool}: ${child.error.message}\n`)
-        process.exit(127)
-      }
-      if (child.signal) {
-        process.kill(process.pid, child.signal)
-        return
-      }
-      process.exit(child.status ?? 1)
     })
 
   internal
