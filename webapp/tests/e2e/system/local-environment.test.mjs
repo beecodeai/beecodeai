@@ -10,6 +10,7 @@ import { WebSocketServer } from 'ws'
 import {
   assertDaemonStatus,
   assertServerHealth,
+  buildAcceptanceLoginProfile,
   buildDaemonRuntimeConfiguration,
   buildNetworkMarker,
   buildReadyMarker,
@@ -188,6 +189,13 @@ test('resolveAcceptanceNetwork retries a random port that collides with another 
   assert.deepEqual(
     [network.serverPort, network.daemonPort, network.webappPort],
     [20001, 21001, 21002],
+  )
+})
+
+test('acceptance login profile preserves the host PATH for external runtimes', () => {
+  assert.equal(
+    buildAcceptanceLoginProfile("/home/ubuntu/.local/bin:/path/with'quote"),
+    "export PATH=\"$PATH\":'/home/ubuntu/.local/bin:/path/with'\"'\"'quote'\n",
   )
 })
 

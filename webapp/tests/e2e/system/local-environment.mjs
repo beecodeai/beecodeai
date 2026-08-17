@@ -422,6 +422,10 @@ function startProduct(args, { command = 'npm', cwd, env }) {
   return child
 }
 
+export function buildAcceptanceLoginProfile(path) {
+  return `export PATH="$PATH":'${path.replaceAll("'", `'"'"'`)}'\n`
+}
+
 export function buildProductEnvironment(_directory) {
   return { ...process.env }
 }
@@ -444,7 +448,13 @@ async function createIsolation() {
   await chmod(root, 0o700)
   await mkdir(join(root, 'attachments'), { mode: 0o700 })
   await mkdir(join(root, 'daemon'), { mode: 0o700 })
-  await mkdir(join(root, 'home'), { mode: 0o700 })
+  const home = join(root, 'home')
+  await mkdir(home, { mode: 0o700 })
+  if (!process.env.PATH) throw new Error('Acceptance host PATH is missing')
+  await writeFile(join(home, '.profile'), buildAcceptanceLoginProfile(process.env.PATH), {
+    mode: 0o600,
+    flag: 'wx',
+  })
   return root
 }
 
