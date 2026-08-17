@@ -7,8 +7,10 @@
 
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { getBtrfsSubvolumeInventoryService } from '../src/resources/btrfs-subvolumes'
 import { cleanupTaskStorage } from '../src/services/task-cleanup'
 import { taskRoot, tasksRoot } from '../src/services/task-paths'
 import { ensureTaskSubvolume, inspectTaskStorage } from '../src/services/task-subvolume'
@@ -39,12 +41,57 @@ async function writeTaskData(root: string): Promise<void> {
   }
 }
 
+function verifyRestartRecognition(taskId: number, expectedRootId: number): void {
+  execFileSync(
+    process.execPath,
+    [
+      ...process.execArgv,
+      fileURLToPath(import.meta.url),
+      'inspect-after-restart',
+      String(taskId),
+      String(expectedRootId),
+    ],
+    { env: process.env, stdio: 'pipe' },
+  )
+}
+
+async function inspectAfterRestart(taskId: number, expectedRootId: number): Promise<void> {
+  const storage = await inspectTaskStorage(taskId)
+  assert(storage.kind === 'subvolume', `restart inspect returned ${storage.kind}`)
+  assert(storage.subvolumeId === expectedRootId, 'restart inspect rootid mismatch')
+}
+
+async function verifyUnavailableInventory(): Promise<void> {
+  const inventory = await getBtrfsSubvolumeInventoryService().read(new Set())
+  assert(
+    inventory.status === 'unavailable',
+    'unprivileged inventory unexpectedly reported complete',
+  )
+}
+
 async function verifySubvolume(): Promise<void> {
   const taskId = testTaskId()
-  const storage = await ensureTaskSubvolume(taskId)
+  const [storage, concurrentStorage] = await Promise.all([
+    ensureTaskSubvolume(taskId),
+    ensureTaskSubvolume(taskId),
+  ])
   assert(storage.kind === 'subvolume', `expected Btrfs subvolume, got ${storage.kind}`)
+  assert(
+    concurrentStorage.kind === 'subvolume' && concurrentStorage.subvolumeId === storage.subvolumeId,
+    'concurrent ensure did not converge on one Task subvolume',
+  )
 
   const root = taskRoot(taskId)
+  const owner = await lstat(root)
+  assert(owner.uid === process.getuid?.(), `Task subvolume owner uid is ${owner.uid}`)
+  assert(owner.gid === process.getgid?.(), `Task subvolume owner gid is ${owner.gid}`)
+  const rootId = Number(
+    execFileSync('/usr/bin/btrfs', ['inspect-internal', 'rootid', root], {
+      encoding: 'utf8',
+    }).trim(),
+  )
+  assert(rootId === storage.subvolumeId, 'Task subvolume rootid mismatch')
+  verifyRestartRecognition(taskId, rootId)
   await writeTaskData(root)
   assert(
     (await cleanupTaskStorage(taskId)).status === 'cleaned',
@@ -122,10 +169,15 @@ async function verifyWorkdirCacheReflink(): Promise<void> {
 
 async function main(): Promise<void> {
   assert(process.env.BEECODEAI_DIR, 'BEECODEAI_DIR must name an isolated Btrfs-backed directory')
+  if (process.argv[2] === 'inspect-after-restart') {
+    await inspectAfterRestart(Number(process.argv[3]), Number(process.argv[4]))
+    return
+  }
   await verifySubvolume()
   await verifyWorkdirCacheReflink()
   await verifyDirectoryOnBtrfs()
   await verifySymlink()
+  await verifyUnavailableInventory()
   console.log('Task cleanup Btrfs verification passed')
 }
 

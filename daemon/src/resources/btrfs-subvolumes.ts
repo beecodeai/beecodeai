@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { posix, relative } from 'node:path'
 import { promisify } from 'node:util'
-import { runSudoBtrfs } from '../services/btrfs-command'
+import { runBtrfs } from '../services/btrfs-command'
 import { tasksRoot as defaultTasksRoot } from '../services/task-paths'
 
 const execFileAsync = promisify(execFile)
@@ -95,7 +95,7 @@ async function defaultResolveLayout(path: string): Promise<{ mountTarget: string
 }
 
 async function defaultListSubvolumes(mountTarget: string): Promise<string[]> {
-  const { stdout } = await runSudoBtrfs(['subvolume', 'list', mountTarget], {
+  const { stdout } = await runBtrfs(['subvolume', 'list', mountTarget], {
     timeoutMs: COMMAND_TIMEOUT_MS,
   })
   return parseBtrfsSubvolumePaths(stdout)

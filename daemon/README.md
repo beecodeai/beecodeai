@@ -103,7 +103,9 @@ Runtime/Worker、cgroup、resume 和 Message Store 的专项 verifier 见 `packa
 
 ## Task 存储与 Workdir Cache
 
-Daemon 不需要配置存储后端。它会检查 `BEECODEAI_DIR/tasks` 所在文件系统：Linux Btrfs 自动为每个 Task 创建子卷，其他文件系统（包括 ext4）使用普通目录。ext4 安装不需要 `btrfs-progs` 或 Btrfs sudo 权限；Btrfs 安装仍需 `/usr/bin/btrfs` 及现有的免交互 sudo 授权。
+Daemon 不需要配置存储后端。它从 `BEECODEAI_DIR/tasks` 向上检查最近存在祖先；仅当 Linux 文件系统是 Btrfs、`/usr/bin/btrfs` 可执行、挂载含 `user_subvol_rm_allowed` 且 Task 根可写时，才以 Daemon 用户为每个 Task 创建子卷。其他环境（包括 ext4）使用普通目录，不需要 `btrfs-progs`。Daemon 日常运行不调用 sudo，也不需要任何 Btrfs sudoers 规则。
+
+Btrfs Task 生命周期只使用当前用户可执行的 `subvolume create`、`inspect-internal rootid` 和 `subvolume delete --commit-after`。删除命令成功表示删除事务已经提交；数据块由文件系统后台回收，容量页展示实时可用空间，不承诺路径删除后物理空间立即全部回升。普通用户无法执行 `subvolume list` 时，资源页会把子卷 inventory 明确显示为 `unavailable`，不会影响 Daemon、Session 或其他资源数据。
 
 Workdir Cache 始终保存为目录，Linux 统一使用 `cp --reflink=auto -a` hydrate。Btrfs 等支持 reflink 的文件系统共享数据 extent；ext4 会执行普通复制，因此每个 workdir 的 cache outputs 会线性占用磁盘空间。无 CoW 时 Daemon 会在复制前按 outputs 的实际分配量检查磁盘阈值，容量不足则保留 source-only workdir，不发布半成品。
 

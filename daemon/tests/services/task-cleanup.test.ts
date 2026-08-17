@@ -33,13 +33,12 @@ describe('Task cleanup storage', () => {
     expect(rm).not.toHaveBeenCalled()
   })
 
-  it('deletes a Btrfs Task subvolume with its existing commit and sync lifecycle', async () => {
+  it('deletes a Btrfs Task subvolume after its delete transaction commits', async () => {
     const { createTaskCleanupService } = await import('../../src/services/task-cleanup.js')
     const removeSubvolume = vi.fn().mockResolvedValue({
       kind: 'subvolume',
       subvolumeId: 42,
       committed: true,
-      synced: true,
       elapsedMs: 1,
     })
     const service = createTaskCleanupService({

@@ -1,298 +1,233 @@
+import { constants } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 
-describe('task storage backend resolver', () => {
-  it('selects Btrfs from the nearest existing ancestor', async () => {
-    const { resolveTaskStorageBackend } = await import('../../src/services/task-subvolume.js')
-    const exists = vi.fn((path: string) => path === '/data')
-    const statfs = vi.fn().mockResolvedValue({ type: 0x9123683en })
+const BTRFS_MAGIC = 0x9123683en
+const directoryStat = { isDirectory: () => true, isSymbolicLink: () => false }
+const missingError = () => Object.assign(new Error('missing'), { code: 'ENOENT' })
 
-    await expect(
-      resolveTaskStorageBackend({
-        targetPath: '/data/beecodeai/tasks',
-        platform: 'linux',
-        exists,
-        statfs,
-      }),
-    ).resolves.toBe('btrfs')
-    expect(statfs).toHaveBeenCalledWith('/data')
+function resolverOptions(overrides: Record<string, unknown> = {}) {
+  return {
+    targetPath: '/data/beecodeai/tasks',
+    platform: 'linux' as const,
+    exists: (path: string) => path === '/data',
+    statfs: vi.fn().mockResolvedValue({ type: BTRFS_MAGIC }),
+    access: vi.fn().mockResolvedValue(undefined),
+    mkdir: vi.fn().mockResolvedValue(undefined),
+    readMountOptions: vi.fn().mockResolvedValue(new Set(['rw', 'user_subvol_rm_allowed'])),
+    ...overrides,
+  }
+}
+
+describe('task storage backend resolver', () => {
+  it('selects Btrfs from the nearest existing ancestor when required conditions hold', async () => {
+    const { resolveTaskStorageBackend } = await import('../../src/services/task-subvolume.js')
+    const options = resolverOptions()
+
+    await expect(resolveTaskStorageBackend(options)).resolves.toBe('btrfs')
+
+    expect(options.statfs).toHaveBeenCalledWith('/data')
+    expect(options.readMountOptions).toHaveBeenCalledWith('/data')
+    expect(options.mkdir).toHaveBeenCalledWith('/data/beecodeai/tasks', { recursive: true })
+    expect(options.access).toHaveBeenNthCalledWith(1, '/usr/bin/btrfs', constants.X_OK)
+    expect(options.access).toHaveBeenNthCalledWith(2, '/data/beecodeai/tasks', constants.W_OK)
   })
 
-  it('uses directory storage for ext4 without invoking Btrfs', async () => {
+  it.each([
+    ['non-Linux', { platform: 'darwin' }],
+    ['ext4', { statfs: vi.fn().mockResolvedValue({ type: 0xef53n }) }],
+    ['unreadable filesystem', { statfs: vi.fn().mockRejectedValue(new Error('statfs denied')) }],
+    ['missing btrfs tool', { access: vi.fn().mockRejectedValue(new Error('missing tool')) }],
+    ['missing mount option', { readMountOptions: vi.fn().mockResolvedValue(new Set(['rw'])) }],
+    [
+      'unreadable mount options',
+      { readMountOptions: vi.fn().mockRejectedValue(new Error('findmnt denied')) },
+    ],
+    [
+      'unwritable tasks root',
+      {
+        access: vi
+          .fn()
+          .mockResolvedValueOnce(undefined)
+          .mockRejectedValueOnce(new Error('read only')),
+      },
+    ],
+  ])('uses directory storage for %s', async (_name, overrides) => {
     const { resolveTaskStorageBackend } = await import('../../src/services/task-subvolume.js')
 
+    await expect(resolveTaskStorageBackend(resolverOptions(overrides))).resolves.toBe('directory')
+  })
+
+  it('does not inspect Btrfs capabilities on ext4', async () => {
+    const { resolveTaskStorageBackend } = await import('../../src/services/task-subvolume.js')
+    const access = vi.fn()
+    const mkdir = vi.fn()
+    const readMountOptions = vi.fn()
+
     await expect(
-      resolveTaskStorageBackend({
-        targetPath: '/data/tasks',
-        platform: 'linux',
-        exists: () => true,
-        statfs: vi.fn().mockResolvedValue({ type: 0xef53n }),
-      }),
+      resolveTaskStorageBackend(
+        resolverOptions({
+          statfs: vi.fn().mockResolvedValue({ type: 0xef53n }),
+          access,
+          mkdir,
+          readMountOptions,
+        }),
+      ),
     ).resolves.toBe('directory')
+
+    expect(access).not.toHaveBeenCalled()
+    expect(mkdir).not.toHaveBeenCalled()
+    expect(readMountOptions).not.toHaveBeenCalled()
   })
 })
 
 describe('task subvolume storage', () => {
-  it('creates a missing task root with fixed sudo btrfs argv', async () => {
+  it('creates a missing Task subvolume as the daemon user and reads its rootid', async () => {
     const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
-    const mkdir = vi.fn().mockResolvedValue(undefined)
     const run = vi
       .fn()
       .mockResolvedValueOnce({ stdout: 'Create subvolume done\n', stderr: '' })
-      .mockResolvedValueOnce({ stdout: '', stderr: '' })
-      .mockResolvedValueOnce({ stdout: '\tSubvolume ID: \t4321\n', stderr: '' })
-    const lstat = vi
-      .fn()
-      .mockRejectedValueOnce(Object.assign(new Error('missing'), { code: 'ENOENT' }))
-      .mockResolvedValueOnce({ isDirectory: () => true, isSymbolicLink: () => false })
+      .mockResolvedValueOnce({ stdout: '256\n', stderr: '' })
+      .mockResolvedValueOnce({ stdout: '4321\n', stderr: '' })
+    const lstat = vi.fn().mockRejectedValueOnce(missingError()).mockResolvedValueOnce(directoryStat)
     const service = createTaskSubvolumeService({
       backend: 'btrfs',
       tasksRoot: '/data/tasks',
       run,
       lstat,
-      mkdir,
-      owner: { uid: 1000, gid: 1000 },
     })
 
-    const result = await service.ensure(1001)
-
-    expect(result).toEqual({ kind: 'subvolume', subvolumeId: 4321 })
-    expect(mkdir).toHaveBeenCalledWith('/data/tasks', { recursive: true })
-    expect(run).toHaveBeenCalledWith([
-      '-n',
-      '/usr/bin/btrfs',
-      'subvolume',
-      'create',
-      '/data/tasks/1001',
-    ])
-    expect(run).toHaveBeenNthCalledWith(2, [
-      '-n',
-      '/usr/bin/chown',
-      '--',
-      '1000:1000',
-      '/data/tasks/1001',
-    ])
-    expect(run).toHaveBeenLastCalledWith([
-      '-n',
-      '/usr/bin/btrfs',
-      'subvolume',
-      'show',
-      '/data/tasks/1001',
+    await expect(service.ensure(1001)).resolves.toEqual({
+      kind: 'subvolume',
+      subvolumeId: 4321,
+    })
+    expect(run.mock.calls).toEqual([
+      [['subvolume', 'create', '/data/tasks/1001']],
+      [['inspect-internal', 'rootid', '/data/tasks']],
+      [['inspect-internal', 'rootid', '/data/tasks/1001']],
     ])
   })
 
-  it('deletes a subvolume with commit-after and targeted sync', async () => {
+  it('identifies an ordinary directory when it has the parent rootid', async () => {
     const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
     const run = vi
       .fn()
-      .mockResolvedValueOnce({ stdout: 'Subvolume ID:\t4321\n', stderr: '' })
-      .mockResolvedValueOnce({ stdout: 'Delete subvolume done\n', stderr: '' })
-      .mockResolvedValueOnce({ stdout: '', stderr: '' })
+      .mockResolvedValueOnce({ stdout: '256\n', stderr: '' })
+      .mockResolvedValueOnce({ stdout: '256\n', stderr: '' })
     const service = createTaskSubvolumeService({
       backend: 'btrfs',
       tasksRoot: '/data/tasks',
       run,
-      lstat: vi.fn().mockResolvedValue({ isDirectory: () => true, isSymbolicLink: () => false }),
+      lstat: vi.fn().mockResolvedValue(directoryStat),
     })
 
-    const result = await service.delete(1001)
+    await expect(service.inspect(1001)).resolves.toEqual({ kind: 'directory' })
+  })
 
-    expect(result).toMatchObject({
+  it('deletes a subvolume with commit-after and does not sync', async () => {
+    const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
+    const run = vi
+      .fn()
+      .mockResolvedValueOnce({ stdout: '256\n', stderr: '' })
+      .mockResolvedValueOnce({ stdout: '4321\n', stderr: '' })
+      .mockResolvedValueOnce({ stdout: 'Delete subvolume done\n', stderr: '' })
+    const service = createTaskSubvolumeService({
+      backend: 'btrfs',
+      tasksRoot: '/data/tasks',
+      run,
+      lstat: vi.fn().mockResolvedValue(directoryStat),
+    })
+
+    await expect(service.delete(1001)).resolves.toMatchObject({
       kind: 'subvolume',
       subvolumeId: 4321,
       committed: true,
-      synced: true,
     })
-    expect(run).toHaveBeenNthCalledWith(2, [
-      '-n',
-      '/usr/bin/btrfs',
+    expect(run).toHaveBeenLastCalledWith([
       'subvolume',
       'delete',
       '--commit-after',
       '/data/tasks/1001',
     ])
-    expect(run).toHaveBeenNthCalledWith(3, [
-      '-n',
-      '/usr/bin/btrfs',
-      'subvolume',
-      'sync',
-      '/data/tasks',
-      '4321',
-    ])
+    expect(run.mock.calls.flat(2)).not.toContain('sync')
   })
 
-  it('synchronizes outstanding deletion work when a task root is already missing', async () => {
-    const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
-    const run = vi.fn().mockResolvedValue({ stdout: '', stderr: '' })
-    const service = createTaskSubvolumeService({
-      backend: 'btrfs',
-      tasksRoot: '/data/tasks',
-      run,
-      lstat: vi.fn().mockRejectedValue(Object.assign(new Error('missing'), { code: 'ENOENT' })),
-    })
-
-    await expect(service.delete(1001)).resolves.toMatchObject({
-      kind: 'missing',
-      synced: true,
-    })
-    expect(run).toHaveBeenCalledWith(['-n', '/usr/bin/btrfs', 'subvolume', 'sync', '/data/tasks'])
-  })
-
-  it('can defer sync and batch targeted deletion ids once', async () => {
-    const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
-    const run = vi
-      .fn()
-      .mockResolvedValueOnce({ stdout: 'Subvolume ID:\t4321\n', stderr: '' })
-      .mockResolvedValueOnce({ stdout: 'Delete subvolume done\n', stderr: '' })
-      .mockResolvedValueOnce({ stdout: '', stderr: '' })
-    const service = createTaskSubvolumeService({
-      backend: 'btrfs',
-      tasksRoot: '/data/tasks',
-      run,
-      lstat: vi.fn().mockResolvedValue({ isDirectory: () => true, isSymbolicLink: () => false }),
-    })
-
-    await expect(service.delete(1001, { sync: false })).resolves.toMatchObject({
-      kind: 'subvolume',
-      subvolumeId: 4321,
-      committed: true,
-      synced: false,
-    })
-    expect(run).toHaveBeenCalledTimes(2)
-
-    await service.sync([4321, 8765])
-    expect(run).toHaveBeenLastCalledWith([
-      '-n',
-      '/usr/bin/btrfs',
-      'subvolume',
-      'sync',
-      '/data/tasks',
-      '4321',
-      '8765',
-    ])
-  })
-
-  it('surfaces ownership handoff failure after creating a subvolume', async () => {
-    const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
-    const run = vi
-      .fn()
-      .mockResolvedValueOnce({ stdout: 'Create subvolume done\n', stderr: '' })
-      .mockRejectedValueOnce(new Error('chown denied'))
-      .mockResolvedValueOnce({ stdout: '\tSubvolume ID: \t4321\n', stderr: '' })
-    const service = createTaskSubvolumeService({
-      backend: 'btrfs',
-      tasksRoot: '/data/tasks',
-      run,
-      mkdir: vi.fn().mockResolvedValue(undefined),
-      lstat: vi
-        .fn()
-        .mockRejectedValueOnce(Object.assign(new Error('missing'), { code: 'ENOENT' }))
-        .mockResolvedValueOnce({ isDirectory: () => true, isSymbolicLink: () => false }),
-      owner: { uid: 1000, gid: 1000 },
-    })
-
-    await expect(service.ensure(1001)).rejects.toThrow('chown denied')
-  })
-
-  it('repairs the owner of an existing subvolume before returning it', async () => {
-    const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
-    const run = vi
-      .fn()
-      .mockResolvedValueOnce({ stdout: '\tSubvolume ID: \t4321\n', stderr: '' })
-      .mockResolvedValueOnce({ stdout: '', stderr: '' })
-    const service = createTaskSubvolumeService({
-      backend: 'btrfs',
-      tasksRoot: '/data/tasks',
-      run,
-      lstat: vi.fn().mockResolvedValue({ isDirectory: () => true, isSymbolicLink: () => false }),
-      ownerLstat: vi.fn().mockResolvedValue({
-        uid: 0,
-        gid: 0,
-        isDirectory: () => true,
-        isSymbolicLink: () => false,
-      }),
-      owner: { uid: 1000, gid: 1000 },
-    } as Parameters<typeof createTaskSubvolumeService>[0])
-
-    await expect(service.ensure(1001)).resolves.toEqual({
-      kind: 'subvolume',
-      subvolumeId: 4321,
-    })
-    expect(run).toHaveBeenNthCalledWith(2, [
-      '-n',
-      '/usr/bin/chown',
-      '--',
-      '1000:1000',
-      '/data/tasks/1001',
-    ])
-  })
-
-  it('does not invoke chown when an existing subvolume already has the daemon owner', async () => {
-    const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
-    const run = vi.fn().mockResolvedValue({ stdout: '\tSubvolume ID: \t4321\n', stderr: '' })
-    const service = createTaskSubvolumeService({
-      backend: 'btrfs',
-      tasksRoot: '/data/tasks',
-      run,
-      lstat: vi.fn().mockResolvedValue({ isDirectory: () => true, isSymbolicLink: () => false }),
-      ownerLstat: vi.fn().mockResolvedValue({
-        uid: 1000,
-        gid: 1000,
-        isDirectory: () => true,
-        isSymbolicLink: () => false,
-      }),
-      owner: { uid: 1000, gid: 1000 },
-    })
-
-    await expect(service.ensure(1001)).resolves.toEqual({
-      kind: 'subvolume',
-      subvolumeId: 4321,
-    })
-    expect(run).toHaveBeenCalledTimes(1)
-  })
-
-  it('uses an existing directory task root without invoking Btrfs', async () => {
+  it('returns missing without invoking Btrfs when the Task root is absent', async () => {
     const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
     const run = vi.fn()
-    const lstat = vi.fn().mockResolvedValue({
-      isDirectory: () => true,
-      isSymbolicLink: () => false,
-    })
     const service = createTaskSubvolumeService({
-      backend: 'directory',
+      backend: 'btrfs',
+      tasksRoot: '/data/tasks',
+      run,
+      lstat: vi.fn().mockRejectedValue(missingError()),
+    })
+
+    await expect(service.delete(1001)).resolves.toMatchObject({ kind: 'missing' })
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it('accepts a concurrent creator only after re-inspecting a valid subvolume', async () => {
+    const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
+    const createFailure = new Error('already exists')
+    const run = vi
+      .fn()
+      .mockRejectedValueOnce(createFailure)
+      .mockResolvedValueOnce({ stdout: '256\n', stderr: '' })
+      .mockResolvedValueOnce({ stdout: '4321\n', stderr: '' })
+    const lstat = vi.fn().mockRejectedValueOnce(missingError()).mockResolvedValueOnce(directoryStat)
+    const service = createTaskSubvolumeService({
+      backend: 'btrfs',
       tasksRoot: '/data/tasks',
       run,
       lstat,
     })
 
-    await expect(service.ensure(1001)).resolves.toEqual({ kind: 'directory' })
-    expect(run).not.toHaveBeenCalled()
-    expect(lstat).toHaveBeenCalledWith('/data/tasks/1001')
-  })
-
-  it('accepts a positive integer Task ID', async () => {
-    const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
-    const run = vi.fn().mockResolvedValue({ stdout: '\tSubvolume ID: \t4321\n', stderr: '' })
-    const service = createTaskSubvolumeService({
-      backend: 'btrfs',
-      tasksRoot: '/data/tasks',
-      run,
-      lstat: vi.fn().mockResolvedValue({ isDirectory: () => true, isSymbolicLink: () => false }),
-    })
-
-    await expect(service.inspect(1001)).resolves.toEqual({
+    await expect(service.ensure(1001)).resolves.toEqual({
       kind: 'subvolume',
       subvolumeId: 4321,
     })
-    expect(run).toHaveBeenCalledWith([
-      '-n',
-      '/usr/bin/btrfs',
-      'subvolume',
-      'show',
-      '/data/tasks/1001',
-    ])
   })
 
-  it('rejects invalid numeric Task IDs before filesystem or sudo access', async () => {
+  it('surfaces a create failure when the target is still missing', async () => {
+    const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
+    const createFailure = new Error('create denied')
+    const service = createTaskSubvolumeService({
+      backend: 'btrfs',
+      tasksRoot: '/data/tasks',
+      run: vi.fn().mockRejectedValue(createFailure),
+      lstat: vi.fn().mockRejectedValue(missingError()),
+    })
+
+    await expect(service.ensure(1001)).rejects.toThrow('create denied')
+  })
+
+  it('uses directory storage without invoking Btrfs', async () => {
+    const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
+    const run = vi.fn()
+    const service = createTaskSubvolumeService({
+      backend: 'directory',
+      tasksRoot: '/data/tasks',
+      run,
+      lstat: vi.fn().mockResolvedValue(directoryStat),
+    })
+
+    await expect(service.ensure(1001)).resolves.toEqual({ kind: 'directory' })
+    await expect(service.delete(1001)).resolves.toMatchObject({ kind: 'directory' })
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it('rejects invalid rootids', async () => {
+    const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
+    const service = createTaskSubvolumeService({
+      backend: 'btrfs',
+      tasksRoot: '/data/tasks',
+      run: vi.fn().mockResolvedValue({ stdout: 'not-an-id\n', stderr: '' }),
+      lstat: vi.fn().mockResolvedValue(directoryStat),
+    })
+
+    await expect(service.inspect(1001)).rejects.toThrow('invalid rootid')
+  })
+
+  it('rejects invalid Task IDs before filesystem or Btrfs access', async () => {
     const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
     const run = vi.fn()
     const lstat = vi.fn()
@@ -310,41 +245,17 @@ describe('task subvolume storage', () => {
     expect(lstat).not.toHaveBeenCalled()
   })
 
-  it('only classifies the stable non-subvolume error as legacy', async () => {
-    const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
-    const run = vi
-      .fn()
-      .mockRejectedValue({ stderr: 'ERROR: Not a Btrfs subvolume: Invalid argument' })
-    const service = createTaskSubvolumeService({
-      backend: 'btrfs',
-      tasksRoot: '/data/tasks',
-      run,
-      lstat: vi.fn().mockResolvedValue({ isDirectory: () => true, isSymbolicLink: () => false }),
-    })
-
-    await expect(service.inspect(1001)).resolves.toEqual({ kind: 'directory' })
-  })
-
-  it('surfaces sudo and btrfs errors instead of treating them as legacy', async () => {
-    const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
-    const service = createTaskSubvolumeService({
-      backend: 'btrfs',
-      tasksRoot: '/data/tasks',
-      run: vi.fn().mockRejectedValue(new Error('sudo denied')),
-      lstat: vi.fn().mockResolvedValue({ isDirectory: () => true, isSymbolicLink: () => false }),
-    })
-
-    await expect(service.inspect(1001)).rejects.toThrow('sudo denied')
-  })
-
-  it('rejects a symlink task root before invoking sudo', async () => {
+  it('rejects a symlink Task root before invoking Btrfs', async () => {
     const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
     const run = vi.fn()
     const service = createTaskSubvolumeService({
       backend: 'btrfs',
       tasksRoot: '/data/tasks',
       run,
-      lstat: vi.fn().mockResolvedValue({ isDirectory: () => false, isSymbolicLink: () => true }),
+      lstat: vi.fn().mockResolvedValue({
+        isDirectory: () => false,
+        isSymbolicLink: () => true,
+      }),
     })
 
     await expect(service.inspect(1001)).rejects.toThrow('symbolic link')
