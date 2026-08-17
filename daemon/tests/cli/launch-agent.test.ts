@@ -89,6 +89,12 @@ describe('bootstrapLaunchAgent', () => {
 import { buildLaunchAgentEnvironment } from '../../src/cli/launch-agent'
 
 describe('buildLaunchAgentEnvironment', () => {
+  it('enables Bun orphan cleanup for LaunchAgent process trees', () => {
+    expect(buildLaunchAgentEnvironment({}, '/Users/test', 'v6')).toMatchObject({
+      BUN_FEATURE_FLAG_NO_ORPHANS: '1',
+    })
+  })
+
   it('preserves an explicit managed data root for the service process', () => {
     expect(
       buildLaunchAgentEnvironment(

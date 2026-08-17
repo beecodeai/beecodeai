@@ -89,6 +89,7 @@ export function buildLaunchAgentEnvironment(
 ): Record<string, string> {
   return {
     BEECODEAI_ENV: deployEnv,
+    BUN_FEATURE_FLAG_NO_ORPHANS: '1',
     ...(source.BEECODEAI_DIR ? { BEECODEAI_DIR: source.BEECODEAI_DIR } : {}),
     HOME: home,
     PATH: '/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin',
