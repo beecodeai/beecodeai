@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -13,10 +21,9 @@ afterEach(() => {
 function makeAlias(name: string): { argv0: string; context: string } {
   const root = mkdtempSync(join(tmpdir(), 'guard-alias-'))
   roots.push(root)
-  const target = join(root, 'beecodeai-real')
+  const target = process.execPath
   const wrappers = join(root, 'wrappers')
   mkdirSync(wrappers)
-  writeFileSync(target, '')
   const argv0 = join(wrappers, name)
   symlinkSync(target, argv0)
   const context = 'encoded-session-context'
@@ -31,6 +38,22 @@ describe('resolveGuardAliasInvocation', () => {
       kind: 'cli',
       argv: ['bun', '/$bunfs/root/app', '--session-context', context, 'task', 'get'],
     })
+  })
+
+  it('resolves a command-name alias from PATH before injecting session context', () => {
+    const { argv0, context } = makeAlias('beecodeai')
+    const originalPath = process.env.PATH
+    process.env.PATH = `${dirname(argv0)}:${originalPath ?? ''}`
+    try {
+      expect(
+        resolveGuardAliasInvocation(['bun', '/$bunfs/root/app', 'comment', 'create'], 'beecodeai'),
+      ).toEqual({
+        kind: 'cli',
+        argv: ['bun', '/$bunfs/root/app', '--session-context', context, 'comment', 'create'],
+      })
+    } finally {
+      process.env.PATH = originalPath
+    }
   })
 
   it('returns tool aliases before Commander while preserving exact option argv', () => {
@@ -56,6 +79,26 @@ describe('resolveGuardAliasInvocation', () => {
     expect(() =>
       resolveGuardAliasInvocation(['bun', '/$bunfs/root/app', 'status'], argv0),
     ).toThrow()
+  })
+
+  it('ignores a command-name symlink that does not target this executable', () => {
+    const root = mkdtempSync(join(tmpdir(), 'guard-alias-foreign-'))
+    roots.push(root)
+    const foreign = join(root, 'foreign')
+    const wrappers = join(root, 'wrappers')
+    mkdirSync(wrappers)
+    writeFileSync(foreign, '')
+    chmodSync(foreign, 0o755)
+    symlinkSync(foreign, join(wrappers, 'beecodeai'))
+    writeFileSync(join(wrappers, '.session-context'), 'untrusted-context', { mode: 0o600 })
+    const originalPath = process.env.PATH
+    process.env.PATH = `${wrappers}:${originalPath ?? ''}`
+    const argv = ['bun', '/$bunfs/root/app', 'comment', 'create']
+    try {
+      expect(resolveGuardAliasInvocation(argv, 'beecodeai')).toEqual({ kind: 'cli', argv })
+    } finally {
+      process.env.PATH = originalPath
+    }
   })
 
   it('leaves a normal executable invocation unchanged', () => {
