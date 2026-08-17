@@ -126,8 +126,13 @@ export function buildServerRuntimeConfiguration(network, isolationRoot) {
       BEECODEAI_SERVER_DB_PATH: join(isolationRoot, 'server.db'),
       BEECODEAI_SERVER_ATTACHMENT_DIR: join(isolationRoot, 'attachments'),
     },
+    viteEnv: {
+      BEECODEAI_ACCEPTANCE_SERVER_URL: network.daemonServerUrl,
+    },
     viteArgs: [
       'preview',
+      '--config',
+      'tests/e2e/system/vite-preview.config.mjs',
       '--host',
       network.publicHost,
       '--port',
@@ -139,8 +144,9 @@ export function buildServerRuntimeConfiguration(network, isolationRoot) {
 
 export function buildDaemonRuntimeConfiguration(network, isolationRoot, computerId) {
   return {
+    command: 'bun',
     config: { computerId, serverUrl: network.daemonServerUrl },
-    entryArgs: [],
+    entryArgs: ['dist/index.js'],
     env: {
       BEECODEAI_ENV: 'acceptance',
       BEECODEAI_DIR: join(isolationRoot, 'daemon'),
@@ -405,8 +411,8 @@ async function waitForWebapp(network) {
   })
 }
 
-function startProduct(args, { cwd, env }) {
-  const child = startOwnedProcess('npm', args, {
+function startProduct(args, { command = 'npm', cwd, env }) {
+  const child = startOwnedProcess(command, args, {
     cwd,
     env: { ...process.env, ...env },
     stdio: 'inherit',
@@ -559,7 +565,7 @@ export async function startLocalAcceptanceEnvironment(
 
     const webapp = startProduct(['run', 'preview', '--', ...serverRuntime.viteArgs.slice(1)], {
       cwd: webappRoot,
-      env: {},
+      env: serverRuntime.viteEnv,
     })
     children.push(webapp)
     await waitForWebapp(network)
@@ -582,7 +588,8 @@ export async function startLocalAcceptanceEnvironment(
       `${JSON.stringify(daemonRuntime.config)}\n`,
       { mode: 0o600, flag: 'wx' },
     )
-    const daemon = startProduct(['run', 'start:production'], {
+    const daemon = startProduct(daemonRuntime.entryArgs, {
+      command: daemonRuntime.command,
       cwd: daemonRoot,
       env: daemonRuntime.env,
     })

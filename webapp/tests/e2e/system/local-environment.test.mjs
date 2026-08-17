@@ -214,11 +214,24 @@ test('runtime configuration and ready marker use one network value set', () => {
       BEECODEAI_SERVER_DB_PATH: '/tmp/acceptance/server.db',
       BEECODEAI_SERVER_ATTACHMENT_DIR: '/tmp/acceptance/attachments',
     },
-    viteArgs: ['preview', '--host', '127.0.0.1', '--port', '20003', '--strictPort'],
+    viteEnv: {
+      BEECODEAI_ACCEPTANCE_SERVER_URL: 'http://127.0.0.1:20001',
+    },
+    viteArgs: [
+      'preview',
+      '--config',
+      'tests/e2e/system/vite-preview.config.mjs',
+      '--host',
+      '127.0.0.1',
+      '--port',
+      '20003',
+      '--strictPort',
+    ],
   })
   assert.deepEqual(buildDaemonRuntimeConfiguration(network, '/tmp/acceptance', 'computer-1'), {
+    command: 'bun',
     config: { computerId: 'computer-1', serverUrl: 'http://127.0.0.1:20001' },
-    entryArgs: [],
+    entryArgs: ['dist/index.js'],
     env: {
       BEECODEAI_ENV: 'acceptance',
       BEECODEAI_DIR: '/tmp/acceptance/daemon',

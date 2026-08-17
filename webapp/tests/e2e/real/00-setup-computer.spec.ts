@@ -2,13 +2,39 @@ import { expect, test } from '@playwright/test'
 import { STORAGE_KEYS } from '@/constants/config'
 
 const serverUrl = process.env.PLAYWRIGHT_SERVER_URL
+const webappUrl = process.env.PLAYWRIGHT_BASE_URL
 const runPrefix = process.env.ST5_RUN_PREFIX
-if (!serverUrl || !runPrefix) throw new Error('real E2E environment variables are required')
+if (!serverUrl || !webappUrl || !runPrefix) {
+  throw new Error('real E2E environment variables are required')
+}
+const sameOriginWebSocketUrl = new URL('/api/ws/stream', webappUrl)
+sameOriginWebSocketUrl.protocol = sameOriginWebSocketUrl.protocol === 'https:' ? 'wss:' : 'ws:'
 
-test('@phase1 Setup persists the Server URL and creates the Computer install identity', async ({
+test('@phase1 Same-origin fallback and Setup create the Computer install identity', async ({
   page,
 }) => {
+  const sameOriginHealthPromise = page.waitForResponse(
+    (response) => response.url() === `${webappUrl}/api/server/health`,
+  )
+  const sameOriginWebSocketPromise = page.waitForEvent(
+    'websocket',
+    (socket) => socket.url() === sameOriginWebSocketUrl.href,
+  )
   await page.goto('/')
+  const sameOriginHealth = await sameOriginHealthPromise
+  expect(sameOriginHealth.status()).toBe(200)
+  await expect(sameOriginHealth.json()).resolves.toEqual({
+    service: 'beecodeai-server',
+    ready: true,
+  })
+  await sameOriginWebSocketPromise
+  await expect(page.getByRole('heading', { name: '全部任务' })).toBeVisible()
+  expect(
+    await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEYS.SERVER_URL),
+  ).toBeNull()
+
+  await page.evaluate((key) => localStorage.setItem(key, 'invalid'), STORAGE_KEYS.SERVER_URL)
+  await page.reload()
   await expect(page.getByRole('heading', { name: '连接 BeeCodeAI Server' })).toBeVisible()
 
   const healthResponsePromise = page.waitForResponse(
