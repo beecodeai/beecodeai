@@ -416,7 +416,7 @@ async function runScenario(target: SigkillTarget): Promise<void> {
         await runtimeWorkerRegistry.attach(body.sessionId, body.pid!)
       } else if (req.url === '/api/daemon/runtimeWorker/bootstrap') {
         workerControlPort = body.port
-        const config = await runtimeWorkerRegistry.bootstrap(body.sessionId, body.pid!, body.port!)
+        const config = await runtimeWorkerRegistry.bootstrap(body.sessionId, body.port!)
         res.writeHead(200, { 'content-type': 'application/json' })
         res.end(JSON.stringify(config))
         return

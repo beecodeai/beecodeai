@@ -22,7 +22,17 @@ export function registerHeavyCommands(program: Command): void {
         const argv = separator < 0 ? [] : process.argv.slice(separator + 1)
         if (argv.length === 0)
           throw new Error('缺少命令：beecodeai heavy <name> -- <cmd> [args...]')
-        const result = await daemonApiCall('daemon/heavy/start', { name, argv })
+        const env = Object.fromEntries(
+          Object.entries(process.env).filter(
+            (entry): entry is [string, string] => entry[1] !== undefined,
+          ),
+        )
+        const result = await daemonApiCall('daemon/heavy/start', {
+          name,
+          argv,
+          cwd: process.cwd(),
+          env,
+        })
         output(result, (data) => {
           const started = data as { name: string; pid: number }
           console.log(`heavy workload "${started.name}" 已启动 (PID ${started.pid})`)

@@ -55,10 +55,10 @@ describe('runtimeWorker daemon callbacks', () => {
     await expect(
       handleRuntimeWorkerBootstrap(
         { registry: {} as never, requestId: 'r1' },
-        { sessionId: 335153, pid: 4312, port: 43123 },
+        { sessionId: 335153, port: 43123 },
       ),
     ).resolves.toEqual(startConfig)
-    expect(supervisor.bootstrap).toHaveBeenCalledWith(4312, 43123)
+    expect(supervisor.bootstrap).toHaveBeenCalledWith(43123)
   })
 
   it('routes a structured startup result', async () => {
@@ -85,7 +85,7 @@ describe('runtimeWorker daemon callbacks', () => {
     await expect(
       handleRuntimeWorkerBootstrap(
         { registry: {} as never, requestId: 'r1' },
-        { sessionId: 335153, pid: 4312, port: 0 },
+        { sessionId: 335153, port: 0 },
       ),
     ).rejects.toThrow(/runtimeWorker\/bootstrap/)
   })

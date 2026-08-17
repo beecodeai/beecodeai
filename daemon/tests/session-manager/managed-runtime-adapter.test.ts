@@ -475,7 +475,7 @@ it('composes supervisor shutdown failure through Registry and Manager terminal s
     })
     const started = supervisor.start()
     await supervisor.attach(4312)
-    await supervisor.bootstrap(4312, 43123)
+    await supervisor.bootstrap(43123)
     supervisor.reportStartupResult({
       status: 'started',
       sessionId,

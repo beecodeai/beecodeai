@@ -14,7 +14,6 @@ const AttachParamsSchema = z
 const BootstrapParamsSchema = z
   .object({
     sessionId: z.number().int().positive().safe(),
-    pid: z.number().int().positive(),
     port: z.number().int().min(1).max(65_535),
   })
   .strict()
@@ -42,7 +41,7 @@ export const handleRuntimeWorkerAttach: RpcHandler<Record<string, unknown>, null
 export const handleRuntimeWorkerBootstrap: RpcHandler = async (_ctx, rawParams) => {
   const params = parseInbound('daemon/runtimeWorker/bootstrap', BootstrapParamsSchema, rawParams)
   try {
-    return await runtimeWorkerRegistry.bootstrap(params.sessionId, params.pid, params.port)
+    return await runtimeWorkerRegistry.bootstrap(params.sessionId, params.port)
   } catch (error) {
     throw new RpcError('SessionNotFound', error instanceof Error ? error.message : String(error))
   }

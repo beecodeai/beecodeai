@@ -43,8 +43,10 @@ Daemon 主 listener 只接受固定 `POST /api/daemon/...` execution routes。�
 - `/api/daemon/runtime/*`：models、resource、runtimeInfo、usage
 - `/api/daemon/heavy/*`：start、list、stop
 - `/api/daemon/pullRequest/{view,merge}`：仅供 Server 调用的瞬时本机 workdir 执行，不保存 PR 产品事实
-- `/api/daemon/runtimeWorker/*`：Runtime Worker 回调
+- `/api/daemon/runtimeWorker/*`：Runtime Worker 回调；gate 的 `attach` 上报 direct-child PID，Worker 的 `bootstrap` 只上报 Session ID 与 control port
 - Runtime Worker 独立 loopback listener 使用 `/api/worker/{action}` 私有控制面
+
+`daemon/heavy/start` 的严格请求为 `{ name, argv, cwd, env }`。CLI 发送调用点的原始 argv、绝对 cwd 和字符串环境；Daemon 删除 canonical Session context 及对应 wrapper PATH 后，用同一份 cwd/PATH/env 做 executable 解析、readiness 与 spawn。它不会读取 Daemon service PATH，也不会重新运行 login shell。Provider 与普通环境变量按调用方值保留。
 
 Message 正文只通过 HTTP page 与 SSE replay→live 暴露：
 

@@ -134,8 +134,7 @@ export class RuntimeWorkerSupervisor {
     return this.attachPromise
   }
 
-  async bootstrap(pid: number, port: number): Promise<WorkerStartConfig> {
-    this.assertChildPid(pid)
+  async bootstrap(port: number): Promise<WorkerStartConfig> {
     if (!this.attached) {
       throw new Error(`runtime Worker is not attached for session ${this.options.scope.sessionId}`)
     }

@@ -27,10 +27,10 @@ export class RuntimeWorkerRegistry {
     return supervisor.attach(pid)
   }
 
-  bootstrap(sessionId: number, pid: number, port: number): Promise<WorkerStartConfig> {
+  bootstrap(sessionId: number, port: number): Promise<WorkerStartConfig> {
     const supervisor = this.workers.get(sessionId)
     if (!supervisor) throw new Error(`runtime worker not found for session ${sessionId}`)
-    return supervisor.bootstrap(pid, port)
+    return supervisor.bootstrap(port)
   }
 
   reportStartupResult(sessionId: number, result: WorkerStartupResult): void {

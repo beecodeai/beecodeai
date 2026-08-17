@@ -64,7 +64,7 @@ async function completeStartup(
 ) {
   const startup = supervisor.start()
   await supervisor.attach(4312)
-  await supervisor.bootstrap(4312, 43123)
+  await supervisor.bootstrap(43123)
   supervisor.reportStartupResult(result)
   return startup
 }
@@ -76,7 +76,7 @@ describe('RuntimeWorkerSupervisor', () => {
     expect(scope.attachPid).not.toHaveBeenCalled()
     await supervisor.attach(4312)
     expect(scope.attachPid).toHaveBeenCalledWith(4312)
-    await expect(supervisor.bootstrap(4312, 43123)).resolves.toEqual(startConfig)
+    await expect(supervisor.bootstrap(43123)).resolves.toEqual(startConfig)
     supervisor.reportStartupResult({
       status: 'started',
       sessionId: 335153,
@@ -92,11 +92,10 @@ describe('RuntimeWorkerSupervisor', () => {
     })
   })
 
-  it('rejects attach and bootstrap callbacks for a PID other than the spawned child', async () => {
+  it('rejects an attach callback for a PID other than the spawned child', async () => {
     const { supervisor } = makeSupervisor()
     void supervisor.start().catch(() => undefined)
     await expect(supervisor.attach(9999)).rejects.toThrow(/PID mismatch/)
-    await expect(supervisor.bootstrap(9999, 43123)).rejects.toThrow(/PID mismatch/)
   })
 
   it('does not bootstrap before attach has completed', async () => {
@@ -112,10 +111,10 @@ describe('RuntimeWorkerSupervisor', () => {
     const { supervisor } = makeSupervisor(new FakeChild(), scope)
     void supervisor.start().catch(() => undefined)
     const attaching = supervisor.attach(4312)
-    await expect(supervisor.bootstrap(4312, 43123)).rejects.toThrow(/not attached/)
+    await expect(supervisor.bootstrap(43123)).rejects.toThrow(/not attached/)
     finishAttach()
     await attaching
-    await expect(supervisor.bootstrap(4312, 43123)).resolves.toEqual(startConfig)
+    await expect(supervisor.bootstrap(43123)).resolves.toEqual(startConfig)
   })
 
   it('rejects startupResult before bootstrap', async () => {
@@ -155,29 +154,29 @@ describe('RuntimeWorkerSupervisor', () => {
     expect(scope.close).toHaveBeenCalledOnce()
   })
 
-  it('accepts duplicate attach/bootstrap for the same PID and port but rejects conflicts', async () => {
+  it('accepts duplicate attach/bootstrap for the same identity and port but rejects conflicts', async () => {
     const { scope, supervisor } = makeSupervisor()
     void supervisor.start().catch(() => undefined)
     await supervisor.attach(4312)
     await supervisor.attach(4312)
     expect(scope.attachPid).toHaveBeenCalledOnce()
-    await supervisor.bootstrap(4312, 43123)
-    await expect(supervisor.bootstrap(4312, 43123)).resolves.toEqual(startConfig)
-    await expect(supervisor.bootstrap(4312, 43124)).rejects.toThrow(/conflicting.*port/)
+    await supervisor.bootstrap(43123)
+    await expect(supervisor.bootstrap(43123)).resolves.toEqual(startConfig)
+    await expect(supervisor.bootstrap(43124)).rejects.toThrow(/conflicting.*port/)
   })
 
   it.each([0, 65536, 1.5, Number.NaN])('rejects invalid bootstrap port %s', async (port) => {
     const { supervisor } = makeSupervisor()
     void supervisor.start().catch(() => undefined)
     await supervisor.attach(4312)
-    await expect(supervisor.bootstrap(4312, port)).rejects.toThrow(/invalid worker port/)
+    await expect(supervisor.bootstrap(port)).rejects.toThrow(/invalid worker port/)
   })
 
   it('preserves resume-invalid when the Worker exits immediately after reporting it', async () => {
     const { child, supervisor } = makeSupervisor()
     const startup = supervisor.start()
     await supervisor.attach(4312)
-    await supervisor.bootstrap(4312, 43123)
+    await supervisor.bootstrap(43123)
     supervisor.reportStartupResult({
       status: 'resume-invalid',
       sessionId: 335153,
@@ -375,7 +374,7 @@ describe('RuntimeWorkerSupervisor', () => {
     })
     const startup = supervisor.start()
     await supervisor.attach(4312)
-    await supervisor.bootstrap(4312, 43123)
+    await supervisor.bootstrap(43123)
 
     await expect(startup).rejects.toThrow('worker startup timed out for session 335153')
     await supervisor.shutdown(async () => undefined).catch(() => undefined)

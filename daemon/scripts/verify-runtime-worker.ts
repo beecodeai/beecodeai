@@ -147,7 +147,7 @@ const callbackServer = createServer(async (request, response) => {
     } else if (request.url === '/api/daemon/runtimeWorker/bootstrap') {
       workerPort = body.port
       if (pauseBootstrapConfig) await bootstrapGate
-      const config = await runtimeWorkerRegistry.bootstrap(body.sessionId, body.pid!, body.port!)
+      const config = await runtimeWorkerRegistry.bootstrap(body.sessionId, body.port!)
       response.writeHead(200, { 'content-type': 'application/json' })
       response.end(JSON.stringify(config))
       return

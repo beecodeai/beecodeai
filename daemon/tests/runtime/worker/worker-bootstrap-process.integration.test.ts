@@ -18,7 +18,7 @@ describe('managed Runtime Worker bootstrap process', () => {
   it('attaches the gate PID before spawning the supervised Worker and releases bootstrap config', async () => {
     const callbacks: Array<{
       path: string
-      body: { sessionId: string; pid: number; port?: number }
+      body: { sessionId: string; pid?: number; port?: number }
     }> = []
     let bootstrapResponse: ServerResponse | undefined
     let resolveBootstrap!: (port: number) => void
@@ -93,7 +93,7 @@ describe('managed Runtime Worker bootstrap process', () => {
       },
       {
         path: '/api/daemon/runtimeWorker/bootstrap',
-        body: { sessionId: 30556, pid, port },
+        body: { sessionId: 30556, port },
       },
     ])
     const gateCommandLine = (await readFile(`/proc/${pid}/cmdline`, 'utf8')).split('\0')

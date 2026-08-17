@@ -11,15 +11,31 @@ describe('Daemon heavy handlers', () => {
     const handlers = createHeavyHandlers({ start, list: vi.fn(), stop: vi.fn() })
 
     await expect(
-      handlers.start(ctx, { name: 'build', argv: ['node', '-e', 'console.log(1)'] }),
+      handlers.start(ctx, {
+        name: 'build',
+        argv: ['node', '', '-e', 'console.log(1)'],
+        cwd: '/workspace',
+        env: { PATH: '/custom/bin:/usr/bin', EMPTY: '' },
+      }),
     ).resolves.toEqual({ name: 'build', pid: 1234, status: 'started' })
-    expect(start).toHaveBeenCalledWith('build', ['node', '-e', 'console.log(1)'])
+    expect(start).toHaveBeenCalledWith(
+      'build',
+      ['node', '', '-e', 'console.log(1)'],
+      '/workspace',
+      { PATH: '/custom/bin:/usr/bin', EMPTY: '' },
+    )
   })
 
   it.each([
-    [{ name: '../escape', argv: ['true'] }],
-    [{ name: 'build', argv: [] }],
-    [{ name: 'build', argv: ['true'], unexpected: true }],
+    [{ name: '../escape', argv: ['true'], cwd: '/workspace', env: {} }],
+    [{ name: 'build', argv: [], cwd: '/workspace', env: {} }],
+    [{ name: 'build', argv: [''], cwd: '/workspace', env: {} }],
+    [{ name: 'build', argv: ['true'], env: {} }],
+    [{ name: 'build', argv: ['true'], cwd: 'relative', env: {} }],
+    [{ name: 'build', argv: ['true'], cwd: '/workspace\0bad', env: {} }],
+    [{ name: 'build', argv: ['true'], cwd: '/workspace', env: { 'BAD=KEY': 'value' } }],
+    [{ name: 'build', argv: ['true'], cwd: '/workspace', env: { BAD: 'value\0bad' } }],
+    [{ name: 'build', argv: ['true'], cwd: '/workspace', env: {}, unexpected: true }],
   ])('rejects invalid start body %# before touching cgroup state', async (body) => {
     const start = vi.fn()
     const handlers = createHeavyHandlers({ start, list: vi.fn(), stop: vi.fn() })
