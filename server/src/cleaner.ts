@@ -38,7 +38,8 @@ export class Cleaner {
   }
 
   tick(): Promise<void> {
-    if (this.running || this.stopped || this.options.ttlMs === 0) return Promise.resolve()
+    if (this.running) return this.running
+    if (this.stopped || this.options.ttlMs === 0) return Promise.resolve()
     const controller = new AbortController()
     this.inFlight = controller
     const running = this.runTick(controller.signal).finally(() => {

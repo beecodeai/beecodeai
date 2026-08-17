@@ -37,10 +37,22 @@ export async function createTestDatabase(prefix: string): Promise<TestDatabase> 
       const cleanup = new Client({ connectionString: adminUrl })
       await cleanup.connect()
       try {
-        await cleanup.query(
-          'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()',
-          [databaseName],
-        )
+        const deadline = Date.now() + 1_000
+        let connectionCount = 0
+        do {
+          const result = await cleanup.query<{ count: number }>(
+            'SELECT count(*)::int AS count FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()',
+            [databaseName],
+          )
+          connectionCount = result.rows[0]?.count ?? 0
+          if (connectionCount === 0) break
+          await new Promise((resolve) => setTimeout(resolve, 5))
+        } while (Date.now() < deadline)
+        if (connectionCount > 0)
+          await cleanup.query(
+            'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()',
+            [databaseName],
+          )
         await cleanup.query(`DROP DATABASE IF EXISTS "${databaseName}"`)
       } finally {
         await cleanup.end()

@@ -63,24 +63,21 @@ export class CommittedChangePublisher {
   async transaction<T>(
     orm: ServerOrm,
     action: (tx: TaskTransaction, changes: CommittedChangeSet) => Promise<T>,
-    publishProjections = true,
   ): Promise<T> {
     const committed = await orm.transaction(async (tx) => {
       const changes = createCommittedChangeSet()
       const value = await action(tx, changes)
       return { changes, value }
     })
-    this.publish(committed.changes, publishProjections)
+    this.publish(committed.changes)
     return committed.value
   }
 
-  publish(changes: CommittedChangeSet, publishProjections = true): void {
-    if (publishProjections) {
-      for (const change of changes.tasks.values())
-        this.globalEvents.publish({ type: `task.${change.kind}`, task: change.row })
-      for (const change of changes.sessions.values())
-        this.globalEvents.publish({ type: `session.${change.kind}`, session: change.row })
-    }
+  publish(changes: CommittedChangeSet): void {
+    for (const change of changes.tasks.values())
+      this.globalEvents.publish({ type: `task.${change.kind}`, task: change.row })
+    for (const change of changes.sessions.values())
+      this.globalEvents.publish({ type: `session.${change.kind}`, session: change.row })
     for (const event of changes.taskEvents) this.taskEventPublisher.publish(event)
   }
 }

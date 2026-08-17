@@ -1,6 +1,10 @@
 import { sql } from 'drizzle-orm'
 import { afterEach, describe, expect, it } from 'vitest'
-import { openDatabase, resolveServerDatabaseUrl } from '../../src/db/database.js'
+import {
+  databasePoolConfig,
+  openDatabase,
+  resolveServerDatabaseUrl,
+} from '../../src/db/database.js'
 import { inspectCanonicalSchema } from '../../src/db/schema-introspection.js'
 import { createTestDatabase, type TestDatabase } from '../fixtures/postgres.js'
 
@@ -16,6 +20,24 @@ async function isolatedDatabase() {
 }
 
 describe('PostgreSQL database kernel', () => {
+  it('bounds PostgreSQL pool connection, query, lock, and idle waits', () => {
+    const previous = process.env.BEECODEAI_SERVER_DATABASE_POOL_MAX
+    delete process.env.BEECODEAI_SERVER_DATABASE_POOL_MAX
+    try {
+      expect(databasePoolConfig('postgresql://app@example.test/beecodeai')).toMatchObject({
+        max: 5,
+        connectionTimeoutMillis: 10_000,
+        statement_timeout: 30_000,
+        lock_timeout: 10_000,
+        idleTimeoutMillis: 30_000,
+        idle_in_transaction_session_timeout: 30_000,
+      })
+    } finally {
+      if (previous === undefined) delete process.env.BEECODEAI_SERVER_DATABASE_POOL_MAX
+      else process.env.BEECODEAI_SERVER_DATABASE_POOL_MAX = previous
+    }
+  })
+
   it('requires the production database URL', () => {
     const previous = process.env.BEECODEAI_SERVER_DATABASE_URL
     delete process.env.BEECODEAI_SERVER_DATABASE_URL

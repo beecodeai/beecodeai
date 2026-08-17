@@ -1,5 +1,5 @@
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres'
-import { Pool } from 'pg'
+import { Pool, type PoolConfig } from 'pg'
 import { migrateServerDatabase } from './migrations.js'
 import * as schema from './schema.js'
 
@@ -25,10 +25,22 @@ function resolvePoolMax(): number {
   return value
 }
 
+export function databasePoolConfig(connectionString: string): PoolConfig {
+  return {
+    connectionString,
+    max: resolvePoolMax(),
+    connectionTimeoutMillis: 10_000,
+    statement_timeout: 30_000,
+    lock_timeout: 10_000,
+    idleTimeoutMillis: 30_000,
+    idle_in_transaction_session_timeout: 30_000,
+  }
+}
+
 export async function openDatabase(
   connectionString = resolveServerDatabaseUrl(),
 ): Promise<ServerDatabase> {
-  const pool = new Pool({ connectionString, max: resolvePoolMax() })
+  const pool = new Pool(databasePoolConfig(connectionString))
   try {
     const client = await pool.connect()
     try {

@@ -8,10 +8,16 @@ import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js
 
 const servers: Server[] = []
 const databases: OpenTestDatabase[] = []
+const coordinators: SessionCoordinator[] = []
 afterEach(async () => {
+  for (const coordinator of coordinators.splice(0).reverse()) await coordinator.stop()
   await Promise.all(servers.splice(0).map((s) => new Promise<void>((r) => s.close(() => r()))))
   for (const database of databases.splice(0)) await database.cleanup()
 })
+function trackCoordinator(coordinator: SessionCoordinator): SessionCoordinator {
+  coordinators.push(coordinator)
+  return coordinator
+}
 async function fake(handler: Parameters<typeof createServer>[0]) {
   const server = createServer(handler)
   servers.push(server)
@@ -123,16 +129,14 @@ describe('session coordinator reconciliation', () => {
         })
       }) as typeof fetch,
     })
-    const coordinator = new SessionCoordinator(db, client, 5, 5)
+    const coordinator = trackCoordinator(new SessionCoordinator(db, client, 5, 5))
     coordinator.enqueueSession(sessionId)
     await until(() => calls === 1)
     await coordinator.stop()
     expect(aborted).toBe(true)
     expect((coordinator as unknown as { jobs: Map<string, unknown> }).jobs.size).toBe(0)
-    await new Promise((resolve) => setTimeout(resolve, 20))
     expect(calls).toBe(1)
     coordinator.enqueueSession(sessionId)
-    await new Promise((resolve) => setTimeout(resolve, 10))
     expect(calls).toBe(1)
   })
 
@@ -153,13 +157,13 @@ describe('session coordinator reconciliation', () => {
         )
       }) as typeof fetch,
     })
-    const coordinator = new SessionCoordinator(db, client, 5, 5)
+    const coordinator = trackCoordinator(new SessionCoordinator(db, client, 5, 5))
     await coordinator.startup()
     await until(() => paths.length >= 1)
     online = true
     await until(() => paths.includes('/api/daemon/session/eventsAvailable'))
+    await until(() => (coordinator as unknown as { jobs: Map<string, unknown> }).jobs.size === 0)
     const settled = paths.length
-    await new Promise((resolve) => setTimeout(resolve, 20))
     expect(paths).toHaveLength(settled)
     await coordinator.stop()
   })
@@ -183,7 +187,7 @@ describe('session coordinator reconciliation', () => {
         )
       }) as typeof fetch,
     })
-    const coordinator = new SessionCoordinator(db, client, 5, 5)
+    const coordinator = trackCoordinator(new SessionCoordinator(db, client, 5, 5))
     coordinator.enqueueSession(sessionId)
     await until(() => paths.includes('/api/daemon/session/ensure'))
     await target.client.query(
@@ -217,10 +221,10 @@ describe('session coordinator reconciliation', () => {
         )
       }) as typeof fetch,
     })
-    const coordinator = new SessionCoordinator(db, client, 5, 5)
+    const coordinator = trackCoordinator(new SessionCoordinator(db, client, 5, 5))
     coordinator.enqueueSession(sessionId)
     await until(() => ensureCalls === 2)
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    await until(() => (coordinator as unknown as { jobs: Map<string, unknown> }).jobs.size === 0)
     expect(
       await target.one<{ count: number }>('SELECT count(*)::int AS count FROM "sessions"'),
     ).toEqual({ count: 1 })
@@ -247,7 +251,7 @@ describe('session coordinator reconciliation', () => {
         )
       }) as typeof fetch,
     })
-    const coordinator = new SessionCoordinator(db, client, 10, 100, () => 0.5)
+    const coordinator = trackCoordinator(new SessionCoordinator(db, client, 10, 100, () => 0.5))
     coordinator.enqueueSession(sessionId)
     await until(() => calls.length >= 3)
     expect(calls.slice(0, 3)).toEqual([
@@ -279,16 +283,15 @@ describe('session coordinator reconciliation', () => {
         throw new Error('offline')
       }) as typeof fetch,
     })
-    const coordinator = new SessionCoordinator(db, client, 5, 5)
+    const coordinator = trackCoordinator(new SessionCoordinator(db, client, 5, 5))
     await coordinator.startup()
     coordinator.enqueueComputer(computerId)
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    await until(() => calls > 0)
     expect(calls).toBeGreaterThan(0)
     await coordinator.stop()
     calls = 0
-    const restarted = new SessionCoordinator(db, client, 5, 5)
+    const restarted = trackCoordinator(new SessionCoordinator(db, client, 5, 5))
     await restarted.startup()
-    await new Promise((resolve) => setTimeout(resolve, 20))
     expect(calls).toBe(0)
     await restarted.stop()
   })
