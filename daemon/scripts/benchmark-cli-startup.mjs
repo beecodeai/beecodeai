@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { resolve } from 'node:path'
+import { delimiter, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
 
 const PUBLIC_COMMANDS = [
@@ -28,6 +29,10 @@ function option(name, fallback) {
 }
 
 const binary = resolve(option('--binary', 'dist/production/beecodeai-linux-x64'))
+
+function shellQuote(value) {
+  return `'${value.replaceAll("'", `'"'"'`)}'`
+}
 const samples = Number(option('--samples', '100'))
 const warmup = Number(option('--warmup', '10'))
 const thresholdMs = Number(option('--threshold-ms', '50'))
@@ -40,10 +45,10 @@ function percentile(values, fraction) {
   return sorted[Math.ceil(sorted.length * fraction) - 1]
 }
 
-function run(args, env) {
+function run(args, env, command = binary) {
   return new Promise((resolveRun, reject) => {
     const started = performance.now()
-    const child = spawn(binary, args, {
+    const child = spawn(command, args, {
       env: { ...process.env, ...env },
       stdio: 'ignore',
     })
@@ -59,10 +64,11 @@ function run(args, env) {
 }
 
 async function benchmark(testCase) {
-  for (let index = 0; index < warmup; index += 1) await run(testCase.args, testCase.env)
+  for (let index = 0; index < warmup; index += 1)
+    await run(testCase.args, testCase.env, testCase.command)
   const durations = []
   for (let index = 0; index < samples; index += 1) {
-    durations.push(await run(testCase.args, testCase.env))
+    durations.push(await run(testCase.args, testCase.env, testCase.command))
   }
   return {
     name: testCase.name,
@@ -101,6 +107,35 @@ const context = Buffer.from(
 ).toString('base64url')
 const env = { BEECODEAI_SESSION_CONTEXT: context }
 
+mkdirSync(resolve('tmp'), { recursive: true })
+const wrapperRoot = mkdtempSync(resolve('tmp/cli-startup-benchmark-'))
+const wrappersDir = resolve(wrapperRoot, 'wrappers')
+const realBinDir = resolve(wrapperRoot, 'real-bin')
+mkdirSync(wrappersDir)
+mkdirSync(realBinDir)
+const fakeGh = resolve(realBinDir, 'gh')
+const wrapperGh = resolve(wrappersDir, 'gh')
+writeFileSync(fakeGh, '#!/usr/bin/env bash\nexit 0\n', { mode: 0o755 })
+writeFileSync(
+  resolve(wrappersDir, 'beecodeai'),
+  `#!/usr/bin/env bash\nset -euo pipefail\nexec ${shellQuote(binary)} "$@"\n`,
+  { mode: 0o755 },
+)
+writeFileSync(
+  wrapperGh,
+  `#!/usr/bin/env bash
+# gh guard wrapper — rendered by daemon
+set -euo pipefail
+REAL="$(beecodeai __internal guard gh -- "$@")" || exit $?
+exec "$REAL" "$@"
+`,
+  { mode: 0o755 },
+)
+const wrapperEnv = {
+  ...env,
+  PATH: [wrappersDir, realBinDir, process.env.PATH ?? ''].join(delimiter),
+}
+
 const cases = [
   { name: 'root-version', args: ['--version'] },
   { name: 'root-help', args: ['--help'] },
@@ -115,6 +150,12 @@ const cases = [
     name: 'guard-danger-localhost-rpc',
     args: ['__internal', 'guard', 'gh', '--', 'pr', 'merge', '1'],
     env,
+  },
+  {
+    name: 'guard-wrapper-danger-localhost-rpc',
+    command: wrapperGh,
+    args: ['pr', 'merge', '1'],
+    env: wrapperEnv,
   },
 ]
 
@@ -133,6 +174,7 @@ try {
     throw new Error(`p95 threshold failed: ${failures.map((result) => result.name).join(', ')}`)
   }
 } finally {
+  rmSync(wrapperRoot, { recursive: true, force: true })
   server.closeAllConnections()
   await new Promise((resolveClose, reject) =>
     server.close((error) => (error ? reject(error) : resolveClose())),
