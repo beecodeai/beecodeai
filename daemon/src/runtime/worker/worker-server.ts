@@ -15,6 +15,7 @@ import {
 
 export interface WorkerServerOptions {
   sessionId: number
+  processId?: number
   daemonBaseUrl: string
   loadSession(
     config: WorkerStartConfig,
@@ -146,7 +147,7 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
           '/api/daemon/runtimeWorker/bootstrap',
           {
             sessionId: options.sessionId,
-            pid: process.pid,
+            pid: options.processId ?? process.pid,
             port,
           },
           WorkerStartConfigSchema,

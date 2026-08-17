@@ -39,6 +39,7 @@ describe('buildLoginSeed', () => {
         LANGUAGE: 'en_US:en',
         LC_ALL: 'C.UTF-8',
         BEECODEAI_ENV: 'v5',
+        BUN_FEATURE_FLAG_NO_ORPHANS: '1',
         BEECODEAI_DIR: '/data/beecodeai',
         BEECODEAI_DB_PATH: '/data/beecodeai.db',
         BEECODEAI_PORT: '9689',
@@ -61,7 +62,17 @@ describe('buildLoginSeed', () => {
       LANG: 'en_US.UTF-8',
       LANGUAGE: 'en_US:en',
       LC_ALL: 'C.UTF-8',
+      BUN_FEATURE_FLAG_NO_ORPHANS: '1',
     })
+  })
+
+  it('uses zsh as the macOS login shell when SHELL is absent', () => {
+    expect(
+      buildLoginSeed({
+        platform: 'darwin',
+        sourceEnv: { HOME: '/Users/tester', USER: 'tester', LOGNAME: 'tester' },
+      }),
+    ).toMatchObject({ SHELL: '/bin/zsh' })
   })
 })
 
@@ -110,6 +121,25 @@ describe('buildLoginShellInvocation', () => {
       '-c',
       'printf result',
     ])
+  })
+
+  it('uses the account zsh login protocol on macOS without changing argv boundaries', () => {
+    const invocation = buildLoginShellInvocation({
+      platform: 'darwin',
+      cwd: '/Users/tester/project',
+      executable: '/usr/local/bin/goose',
+      args: ['acp', '--value', '$HOME'],
+      env: { HOME: '/Users/tester' },
+    })
+
+    expect(invocation.executable).toBe('/bin/zsh')
+    expect(invocation.args.slice(0, 4)).toEqual([
+      '-lic',
+      BASH_LOGIN_EXEC_SCRIPT,
+      'beecodeai-login',
+      '--',
+    ])
+    expect(invocation.args.slice(4)).toEqual(['/usr/local/bin/goose', 'acp', '--value', '$HOME'])
   })
 })
 

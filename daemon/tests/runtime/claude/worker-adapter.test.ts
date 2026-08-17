@@ -1,5 +1,5 @@
 import type { Options, Query } from '@anthropic-ai/claude-agent-sdk'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorkerStartConfig } from '../../../src/runtime/worker/worker-protocol'
 
 const mocks = vi.hoisted(() => ({
@@ -61,6 +61,10 @@ function mockQuery(): Query {
 }
 
 describe('createClaudeWorkerSession', () => {
+  afterEach(() => {
+    mocks.query.mockReset()
+  })
+
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.capturedOptions = undefined
@@ -118,6 +122,56 @@ describe('createClaudeWorkerSession', () => {
       },
     })
     expect(mocks.capturedOptions?.pathToClaudeCodeExecutable).toBe('/usr/bin/claude')
+  })
+
+  it('lazily recreates an interrupted Query with a fresh inbox and resume options', async () => {
+    let rejectFirst!: (error: unknown) => void
+    const firstExit = new Promise<void>((_resolve, reject) => {
+      rejectFirst = reject
+    })
+    const firstQuery = Object.assign(
+      (async function* () {
+        yield { type: 'assistant', message: { role: 'assistant', content: [] } }
+        await firstExit
+      })(),
+      {
+        initializationResult: vi.fn().mockResolvedValue({}),
+        interrupt: vi.fn(async () => {
+          rejectFirst(new Error('Claude Code returned an error result: interrupted by user'))
+        }),
+        getContextUsage: vi.fn(),
+        return: vi.fn().mockResolvedValue({ done: true, value: undefined }),
+      },
+    ) as unknown as Query
+    const resumedQuery = {
+      initializationResult: vi.fn().mockResolvedValue({}),
+      return: vi.fn().mockResolvedValue({ done: true, value: undefined }),
+      interrupt: vi.fn(),
+      getContextUsage: vi.fn(),
+      async *[Symbol.asyncIterator]() {},
+    } as unknown as Query
+    mocks.query.mockReset().mockReturnValueOnce(firstQuery).mockReturnValueOnce(resumedQuery)
+
+    const session = await createClaudeWorkerSession(config())
+    await session.prompt({ text: 'run sleep 120' })
+    const outputs = session.messages()
+    await outputs.next()
+    await session.interrupt()
+    await expect(outputs.next()).resolves.toMatchObject({
+      value: { raw: { type: 'interrupted' } },
+    })
+
+    expect(mocks.query).toHaveBeenCalledOnce()
+
+    await session.prompt({ text: 'second turn' })
+
+    expect(mocks.query).toHaveBeenCalledTimes(2)
+    const firstCall = mocks.query.mock.calls[0]?.[0] as { prompt: unknown; options: Options }
+    const resumedCall = mocks.query.mock.calls[1]?.[0] as { prompt: unknown; options: Options }
+    expect(resumedCall.prompt).not.toBe(firstCall.prompt)
+    expect(resumedCall.options.resume).toBe(session.runtimeSessionId)
+    expect(resumedCall.options.sessionId).toBeUndefined()
+    expect(resumedQuery.initializationResult).toHaveBeenCalledOnce()
   })
 
   it('wires the image-read guard into the Worker Query hooks', async () => {

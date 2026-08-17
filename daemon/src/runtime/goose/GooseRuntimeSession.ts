@@ -263,6 +263,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
     this._interrupted = true
     try {
       await withGooseTimeout(this.conn.cancel({ sessionId: this.extSessionId }), 'session/cancel')
+      await this.terminalManager.shutdown()
     } catch (error) {
       if (!(error instanceof GooseRequestTimeoutError)) throw error
       // Cancel timeout is fail-closed: terminate the session so pending requests

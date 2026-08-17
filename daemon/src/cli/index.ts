@@ -21,7 +21,7 @@ import { registerConfigCommands } from './commands/config'
 import { registerCredentialCommands } from './commands/credential'
 import { registerDaemonCommands } from './commands/daemon'
 import { registerHeavyCommands } from './commands/heavy'
-import { registerInternalCommands } from './commands/internal'
+import { registerInternalCommands, runGuardAliasTool } from './commands/internal'
 import { registerMemoryCommands } from './commands/memory'
 import { registerModelProviderCommands } from './commands/model-provider'
 import { registerPullRequestCommands } from './commands/pr'
@@ -31,6 +31,7 @@ import { registerSessionCommands } from './commands/session'
 import { registerTaskCommands } from './commands/task'
 import { registerAttachmentCommands } from './commands/upload'
 import { registerUsageCommand } from './commands/usage'
+import { resolveGuardAliasInvocation } from './guard-alias'
 import { setGlobalOpts } from './shared'
 
 const program = new Command()
@@ -75,7 +76,16 @@ program.hook('preAction', (thisCommand) => {
   setGlobalOpts(opts)
 })
 
-program.parseAsync().catch((error: unknown) => {
+const invocation = resolveGuardAliasInvocation(process.argv, process.argv0)
+const execution =
+  invocation.kind === 'tool'
+    ? (() => {
+        initializeSessionContext(invocation.context)
+        return runGuardAliasTool(invocation.tool, invocation.argv, invocation.wrappersDir)
+      })()
+    : program.parseAsync(invocation.argv)
+
+execution.catch((error: unknown) => {
   console.error(error)
   process.exitCode = 1
 })

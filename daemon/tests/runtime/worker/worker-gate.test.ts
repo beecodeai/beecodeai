@@ -1,17 +1,25 @@
+import { EventEmitter } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
 import { parseWorkerGateArgs, runWorkerGate } from '../../../src/runtime/worker/worker-gate'
 
+class FakeChild extends EventEmitter {
+  pid = 5312
+  kill = vi.fn(() => true)
+}
+
 describe('managed Runtime Worker gate', () => {
-  it('attaches its PID before replacing itself with the configured command', async () => {
+  it('attaches its PID before spawning and supervising the configured command', async () => {
     const events: string[] = []
     const fetchImpl = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
       events.push('attach')
       expect(JSON.parse(String(init?.body))).toEqual({ sessionId: 335153, pid: 4312 })
       return new Response('null', { status: 200 })
     }) as unknown as typeof fetch
-    const execve = vi.fn(() => {
-      events.push('exec')
-      throw new Error('execve test boundary')
+    const child = new FakeChild()
+    const spawnWorker = vi.fn(() => {
+      events.push('spawn')
+      queueMicrotask(() => child.emit('exit', 7, null))
+      return child
     })
 
     await expect(
@@ -22,24 +30,27 @@ describe('managed Runtime Worker gate', () => {
         pid: 4312,
         env: { PATH: '/usr/bin' },
         fetchImpl,
-        execve,
+        spawnWorker,
       }),
-    ).rejects.toThrow('execve test boundary')
+    ).resolves.toEqual({ exitCode: 7, signal: null })
 
-    expect(events).toEqual(['attach', 'exec'])
+    expect(events).toEqual(['attach', 'spawn'])
     expect(fetchImpl).toHaveBeenCalledWith(
       'http://127.0.0.1:9628/api/daemon/runtimeWorker/attach',
       expect.objectContaining({ method: 'POST' }),
     )
-    expect(execve).toHaveBeenCalledWith(
+    expect(spawnWorker).toHaveBeenCalledWith(
       process.execPath,
-      [process.execPath, '--import', 'tsx', '/worker-entry.ts'],
-      { PATH: '/usr/bin' },
+      ['--import', 'tsx', '/worker-entry.ts'],
+      expect.objectContaining({
+        env: { PATH: '/usr/bin', BEECODEAI_WORKER_GATE_PID: '4312' },
+        stdio: 'inherit',
+      }),
     )
   })
 
-  it('does not execute the Worker command when attach fails', async () => {
-    const execve = vi.fn()
+  it('does not spawn the Worker command when attach fails', async () => {
+    const spawnWorker = vi.fn()
     await expect(
       runWorkerGate({
         sessionId: 335153,
@@ -50,14 +61,14 @@ describe('managed Runtime Worker gate', () => {
         fetchImpl: vi
           .fn()
           .mockResolvedValue(new Response('{"error":"attach denied"}', { status: 500 })),
-        execve,
+        spawnWorker,
       }),
     ).rejects.toThrow(/attach failed with HTTP 500.*attach denied/)
-    expect(execve).not.toHaveBeenCalled()
+    expect(spawnWorker).not.toHaveBeenCalled()
   })
 
-  it('reports an invalid executable before calling process.execve', async () => {
-    const execve = vi.fn()
+  it('reports an invalid executable before spawning the Worker', async () => {
+    const spawnWorker = vi.fn()
     await expect(
       runWorkerGate({
         sessionId: 335153,
@@ -66,10 +77,33 @@ describe('managed Runtime Worker gate', () => {
         pid: 4312,
         env: {},
         fetchImpl: vi.fn().mockResolvedValue(new Response('null', { status: 200 })),
-        execve,
+        spawnWorker,
       }),
     ).rejects.toThrow(/worker executable.*not executable/i)
-    expect(execve).not.toHaveBeenCalled()
+    expect(spawnWorker).not.toHaveBeenCalled()
+  })
+
+  it('forwards catchable termination signals while the Worker is running', async () => {
+    const child = new FakeChild()
+    const listeners = new Map<NodeJS.Signals, () => void>()
+    const running = runWorkerGate({
+      sessionId: 335153,
+      daemonBaseUrl: 'http://127.0.0.1:9628',
+      command: [process.execPath],
+      pid: 4312,
+      env: {},
+      fetchImpl: vi.fn().mockResolvedValue(new Response('null', { status: 200 })),
+      spawnWorker: () => child,
+      addSignalListener: (signal, listener) => listeners.set(signal, listener),
+      removeSignalListener: (signal) => listeners.delete(signal),
+    })
+    await vi.waitFor(() => expect(listeners.has('SIGTERM')).toBe(true))
+
+    listeners.get('SIGTERM')?.()
+    expect(child.kill).toHaveBeenCalledWith('SIGTERM')
+    child.emit('exit', null, 'SIGTERM')
+    await expect(running).resolves.toEqual({ exitCode: null, signal: 'SIGTERM' })
+    expect(listeners.size).toBe(0)
   })
 
   it('parses gate options separately from the exact post-attach argv', () => {

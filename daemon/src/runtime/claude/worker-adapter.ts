@@ -51,6 +51,34 @@ export async function createClaudeWorkerSession(
       runtimeSessionId,
       query,
       inbox,
+      recreateQuery: async () => {
+        const replacementInbox = new InputInbox<SDKUserMessage>()
+        let replacementQuery: Query | undefined
+        try {
+          replacementQuery = sdk.query({
+            prompt: replacementInbox,
+            options: {
+              ...options,
+              resume: runtimeSessionId,
+              sessionId: undefined,
+            },
+          })
+          await replacementQuery.initializationResult()
+          return { query: replacementQuery, inbox: replacementInbox }
+        } catch (replacementError) {
+          replacementInbox.close()
+          if (!replacementQuery) throw replacementError
+          try {
+            await replacementQuery.return(undefined)
+          } catch (cleanupError) {
+            throw new AggregateError(
+              [replacementError, cleanupError],
+              'Claude Query recreation cleanup failed',
+            )
+          }
+          throw replacementError
+        }
+      },
     })
   } catch (error) {
     inbox.close()

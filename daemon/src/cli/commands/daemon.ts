@@ -11,23 +11,60 @@
  * beecodeai daemon logs [-n N] [-f]
  */
 
-import { execSync } from 'node:child_process'
-import { cpus } from 'node:os'
-import { isAbsolute } from 'node:path'
+import { execFileSync, execSync } from 'node:child_process'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpus, homedir } from 'node:os'
+import { isAbsolute, join } from 'node:path'
 import type { Command } from 'commander'
 import {
   DEPLOY_ENV,
+  DEPLOY_PORT,
   DEV_PORT,
   getDaemonCpuQuotaPercent,
   getDaemonMemoryHighPercent,
   getDaemonMemoryMaxPercent,
   getEnvSuffixFor,
 } from '../../env-config'
+import { resolveSelfInvocation } from '../../services/self-invocation'
+import {
+  bootstrapLaunchAgent,
+  buildLaunchAgentEnvironment,
+  ensureMacOSCodeSignature,
+  generateLaunchAgentPlist,
+  startLaunchAgent,
+  stopLaunchAgent,
+} from '../launch-agent'
 import { output, resolveServicePort } from '../shared'
 import { registerDaemonResourceCommand } from './daemon-resource'
 
 const SERVICE_NAME = `beecodeai-daemon${getEnvSuffixFor(DEPLOY_ENV)}`
 const SERVICE_FILE = `/etc/systemd/system/${SERVICE_NAME}.service`
+const LAUNCH_AGENT_LABEL = `com.beecodeai.daemon.${DEPLOY_ENV}`
+
+function launchAgentPath(home = homedir()): string {
+  return join(home, 'Library', 'LaunchAgents', `${LAUNCH_AGENT_LABEL}.plist`)
+}
+
+function launchAgentDomain(): string {
+  return `gui/${process.getuid?.() ?? 0}`
+}
+
+function launchAgentPlist(executablePath = process.execPath): string {
+  const home = homedir()
+  return generateLaunchAgentPlist({
+    label: LAUNCH_AGENT_LABEL,
+    cwd: process.cwd(),
+    home,
+    executablePath,
+    stdoutPath: join(home, 'Library', 'Logs', `${SERVICE_NAME}.out.log`),
+    stderrPath: join(home, 'Library', 'Logs', `${SERVICE_NAME}.err.log`),
+    environment: buildLaunchAgentEnvironment(process.env, home, DEPLOY_ENV),
+  })
+}
+
+function runLaunchctl(args: string[]): string {
+  return execFileSync('launchctl', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })
+}
 
 /**
  * 换算 daemon 级 CPUQuota 的 systemd 百分比值。
@@ -178,11 +215,54 @@ export function registerDaemonCommands(program: Command): void {
       },
     )
 
+  daemon
+    .command('_launch-agent-file')
+    .description('生成 macOS LaunchAgent plist')
+    .action(() => {
+      if (process.platform !== 'darwin') throw new Error('LaunchAgent 仅支持 macOS')
+      process.stdout.write(launchAgentPlist())
+    })
+
+  daemon
+    .command('install')
+    .description('安装当前用户的 daemon 服务')
+    .action(() => {
+      if (process.platform !== 'darwin') {
+        console.error('当前平台请使用仓库提供的 systemd install.sh')
+        process.exitCode = 1
+        return
+      }
+      const path = launchAgentPath()
+      const self = resolveSelfInvocation()
+      if (self.argsPrefix.length > 0) {
+        throw new Error('LaunchAgent install requires the compiled single-file executable')
+      }
+      ensureMacOSCodeSignature(self.executable, (args) =>
+        execFileSync('codesign', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }),
+      )
+      mkdirSync(join(homedir(), 'Library', 'LaunchAgents'), { recursive: true, mode: 0o700 })
+      mkdirSync(join(homedir(), 'Library', 'Logs'), { recursive: true, mode: 0o700 })
+      writeFileSync(path, launchAgentPlist(self.executable), { mode: 0o600 })
+      bootstrapLaunchAgent(runLaunchctl, launchAgentDomain(), path)
+      console.log(`服务已安装: ${LAUNCH_AGENT_LABEL}`)
+    })
+
   // daemon uninstall
   daemon
     .command('uninstall')
     .description('卸载 systemd 服务')
     .action(() => {
+      if (process.platform === 'darwin') {
+        const path = launchAgentPath()
+        try {
+          runLaunchctl(['bootout', launchAgentDomain(), path])
+        } catch {
+          // 已停止或未加载时仍继续移除本任务自己的 plist。
+        }
+        rmSync(path, { force: true })
+        console.log('服务已卸载')
+        return
+      }
       try {
         execSync(`sudo systemctl stop ${SERVICE_NAME}`, { stdio: 'inherit' })
         execSync(`sudo systemctl disable ${SERVICE_NAME}`, {
@@ -203,6 +283,11 @@ export function registerDaemonCommands(program: Command): void {
     .command('start')
     .description('启动 daemon 服务')
     .action(() => {
+      if (process.platform === 'darwin') {
+        startLaunchAgent(runLaunchctl, launchAgentDomain(), LAUNCH_AGENT_LABEL, launchAgentPath())
+        console.log('服务已启动')
+        return
+      }
       try {
         execSync(`sudo systemctl start ${SERVICE_NAME}`, { stdio: 'inherit' })
         console.log('服务已启动')
@@ -217,6 +302,11 @@ export function registerDaemonCommands(program: Command): void {
     .command('stop')
     .description('停止 daemon 服务')
     .action(() => {
+      if (process.platform === 'darwin') {
+        stopLaunchAgent(runLaunchctl, launchAgentDomain(), launchAgentPath())
+        console.log('服务已停止')
+        return
+      }
       try {
         execSync(`sudo systemctl stop ${SERVICE_NAME}`, { stdio: 'inherit' })
         console.log('服务已停止')
@@ -231,6 +321,11 @@ export function registerDaemonCommands(program: Command): void {
     .command('restart')
     .description('重启 daemon 服务')
     .action(() => {
+      if (process.platform === 'darwin') {
+        runLaunchctl(['kickstart', '-k', `${launchAgentDomain()}/${LAUNCH_AGENT_LABEL}`])
+        console.log('服务已重启')
+        return
+      }
       try {
         execSync(`sudo systemctl restart ${SERVICE_NAME}`, {
           stdio: 'inherit',
@@ -247,6 +342,38 @@ export function registerDaemonCommands(program: Command): void {
     .command('status')
     .description('查看 daemon 状态')
     .action(async () => {
+      if (process.platform === 'darwin') {
+        let isActive = false
+        try {
+          runLaunchctl(['print', `${launchAgentDomain()}/${LAUNCH_AGENT_LABEL}`])
+          isActive = true
+        } catch {
+          isActive = false
+        }
+        const statusData: Record<string, unknown> = {
+          service: LAUNCH_AGENT_LABEL,
+          active: isActive,
+          port: DEPLOY_PORT,
+        }
+        if (isActive) {
+          try {
+            const response = await fetch(`http://localhost:${DEPLOY_PORT}/api/daemon/status`, {
+              signal: AbortSignal.timeout(3000),
+            })
+            if (response.ok) Object.assign(statusData, await response.json())
+            else statusData.httpStatus = response.status
+          } catch {
+            statusData.http_error = `无法连接 daemon (端口 ${DEPLOY_PORT})`
+          }
+        }
+        output(statusData, (data) => {
+          const d = data as Record<string, unknown>
+          console.log(`服务: ${d.service}`)
+          console.log(`状态: ${d.active ? '运行中' : '未运行'}`)
+          console.log(`端口: ${d.port}`)
+        })
+        return
+      }
       let isActive = false
       try {
         const result = execSync(`systemctl is-active ${SERVICE_NAME}`, {
@@ -328,6 +455,13 @@ export function registerDaemonCommands(program: Command): void {
     .option('-n, --lines <n>', '显示行数', '50')
     .option('-f, --follow', '实时跟踪日志')
     .action((opts: { lines: string; follow?: boolean }) => {
+      if (process.platform === 'darwin') {
+        const logPath = join(homedir(), 'Library', 'Logs', `${SERVICE_NAME}.out.log`)
+        execFileSync('tail', ['-n', opts.lines, ...(opts.follow ? ['-f'] : []), logPath], {
+          stdio: 'inherit',
+        })
+        return
+      }
       const args = [`-u ${SERVICE_NAME}`, `-n ${opts.lines}`]
       if (opts.follow) args.push('-f')
 

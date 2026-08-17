@@ -11,12 +11,15 @@
 
 import { randomUUID } from 'node:crypto'
 import {
+  chmodSync,
   closeSync,
+  existsSync,
   mkdirSync,
   openSync,
   readSync,
   realpathSync,
   renameSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { delimiter, dirname, join } from 'node:path'
@@ -29,7 +32,7 @@ const SENTINEL = Buffer.from('beecodeai __internal guard')
 // 每个工具一个独立模板常量，方便修改危险命令 pattern。
 // {{REAL_X}} 占位符在渲染时替换为真实二进制路径。
 
-const GIT_WRAPPER = `#!/bin/bash
+const GIT_WRAPPER = `#!/usr/bin/env bash
 # git guard wrapper — rendered by daemon
 set -euo pipefail
 
@@ -46,7 +49,7 @@ done
 exec "{{REAL_GIT}}" "$@"
 `
 
-const GH_WRAPPER = `#!/bin/bash
+const GH_WRAPPER = `#!/usr/bin/env bash
 # gh guard wrapper — rendered by daemon
 set -euo pipefail
 
@@ -63,7 +66,7 @@ done
 exec "{{REAL_GH}}" "$@"
 `
 
-const GLAB_WRAPPER = `#!/bin/bash
+const GLAB_WRAPPER = `#!/usr/bin/env bash
 # glab guard wrapper — rendered by daemon
 set -euo pipefail
 
@@ -80,7 +83,7 @@ done
 exec "{{REAL_GLAB}}" "$@"
 `
 
-const MCPORTER_WRAPPER = `#!/bin/bash
+const MCPORTER_WRAPPER = `#!/usr/bin/env bash
 # mcporter guard wrapper — rendered by daemon
 set -euo pipefail
 
@@ -217,9 +220,17 @@ export function renderGuardWrappers(opts: {
   pathEnv?: string
   wrappersDir: string
   cliContext?: SessionCliContext
+  platform?: NodeJS.Platform
 }): void {
   const dir = opts.wrappersDir
+  const platform = opts.platform ?? process.platform
   mkdirSync(dir, { recursive: true })
+
+  if (platform === 'darwin' && opts.cliContext && (opts.cliContext.argsPrefix?.length ?? 0) === 0) {
+    renderMacOSAliases(dir, opts.cliContext)
+    return
+  }
+  if (platform === 'darwin' && existsSync(join(dir, '.session-context'))) return
 
   if (opts.cliContext) renderBeecodeaiWrapper(dir, opts.cliContext)
 
@@ -239,6 +250,26 @@ export function renderGuardWrappers(opts: {
   }
 }
 
+function renderMacOSAliases(dir: string, context: SessionCliContext): void {
+  chmodSync(dir, 0o700)
+  const encoded = encodeSessionContext({
+    serverUrl: context.serverUrl,
+    daemonUrl: context.daemonUrl,
+    sessionId: context.sessionId,
+    agentId: context.agentId,
+    taskId: context.taskId,
+  })
+  const contextTmp = join(dir, `.session-context.${randomUUID()}.tmp`)
+  writeFileSync(contextTmp, encoded, { mode: 0o600 })
+  renameSync(contextTmp, join(dir, '.session-context'))
+
+  for (const alias of ['beecodeai', 'git', 'gh', 'glab', 'mcporter']) {
+    const tmp = join(dir, `.${alias}.${randomUUID()}.tmp`)
+    symlinkSync(context.executable, tmp)
+    renameSync(tmp, join(dir, alias))
+  }
+}
+
 function renderBeecodeaiWrapper(dir: string, context: SessionCliContext): void {
   const encoded = encodeSessionContext({
     serverUrl: context.serverUrl,
@@ -247,7 +278,7 @@ function renderBeecodeaiWrapper(dir: string, context: SessionCliContext): void {
     agentId: context.agentId,
     taskId: context.taskId,
   })
-  const rendered = `#!/bin/bash
+  const rendered = `#!/usr/bin/env bash
 set -euo pipefail
 exec ${[context.executable, ...(context.argsPrefix ?? [])].map(shellQuote).join(' ')} --session-context '${encoded}' "$@"
 `
@@ -266,7 +297,7 @@ function renderUnavailableWrapper(dir: string, tool: string): void {
   const tmp = join(dir, `.${tool}.${randomUUID()}.tmp`)
   writeFileSync(
     tmp,
-    `#!/bin/bash
+    `#!/usr/bin/env bash
 echo ${shellQuote(`guard: ${tool} is not available`)} >&2
 exit 127
 `,

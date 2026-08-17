@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process'
 import { rmSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { getBeecodeaiDir } from '../../env-config'
@@ -12,6 +11,7 @@ import { WORKER_INITIALIZATION_TIMEOUT_MS } from '../../services/worker-initiali
 import type { SessionRegistry } from '../../session/registry'
 import { assertManagedRuntimeType, type ManagedRuntimeType } from '../managed-runtime-manifest'
 import { piSessionDir, resolvePiModel } from '../pi/config'
+import { spawnWorkerProcessTree } from './process-tree'
 import { runtimeWorkerRegistry } from './runtime-worker-registry'
 import { RuntimeWorkerSupervisor } from './runtime-worker-supervisor'
 import { type WorkerControlPath, WorkerHttpClient } from './worker-http-client'
@@ -182,7 +182,7 @@ export async function createRuntimeWorkerSession(
         ],
         env: buildLoginSeed(),
       })
-      return spawn(
+      return spawnWorkerProcessTree(
         self.executable,
         [
           ...self.argsPrefix,
@@ -198,7 +198,6 @@ export async function createRuntimeWorkerSession(
         ],
         {
           stdio: ['ignore', 'inherit', 'inherit'],
-          detached: false,
           cwd: login.cwd,
           env: login.env,
         },

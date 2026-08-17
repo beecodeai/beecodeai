@@ -15,7 +15,7 @@ afterEach(async () => {
 })
 
 describe('managed Runtime Worker bootstrap process', () => {
-  it('attaches and execs the formal Worker with the same PID before bootstrap config is released', async () => {
+  it('attaches the gate PID before spawning the supervised Worker and releases bootstrap config', async () => {
     const callbacks: Array<{
       path: string
       body: { sessionId: string; pid: number; port?: number }
@@ -96,21 +96,32 @@ describe('managed Runtime Worker bootstrap process', () => {
         body: { sessionId: 30556, pid, port },
       },
     ])
-    const commandLine = (await readFile(`/proc/${pid}/cmdline`, 'utf8')).split('\0')
-    expect(commandLine).toContain(cliEntry)
-    expect(commandLine).toContain('__internal')
-    expect(commandLine).toContain('worker')
-    expect(commandLine).not.toContain('worker-gate')
+    const gateCommandLine = (await readFile(`/proc/${pid}/cmdline`, 'utf8')).split('\0')
+    expect(gateCommandLine).toContain(cliEntry)
+    expect(gateCommandLine).toContain('__internal')
+    expect(gateCommandLine).toContain('worker-gate')
+    const workerPid = Number(
+      (await readFile(`/proc/${pid}/task/${pid}/children`, 'utf8')).trim().split(/\s+/)[0],
+    )
+    expect(workerPid).toBeGreaterThan(0)
+    const workerCommandLine = (await readFile(`/proc/${workerPid}/cmdline`, 'utf8')).split('\0')
+    expect(workerCommandLine).toContain(cliEntry)
+    expect(workerCommandLine).toContain('__internal')
+    expect(workerCommandLine).toContain('worker')
+    expect(workerCommandLine).not.toContain('worker-gate')
 
     const beforeConfig = await fetch(`http://127.0.0.1:${port}/api/worker/input`, {
       method: 'POST',
     })
     expect(beforeConfig.status).toBe(409)
 
-    child.kill('SIGKILL')
+    child.kill('SIGTERM')
     await once(child, 'exit')
     bootstrapResponse?.destroy()
     await expect(readFile(`/proc/${pid}/stat`, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(readFile(`/proc/${workerPid}/stat`, 'utf8')).rejects.toMatchObject({
+      code: 'ENOENT',
+    })
     await expect(
       fetch(`http://127.0.0.1:${port}/api/worker/input`, { method: 'POST' }),
     ).rejects.toThrow()

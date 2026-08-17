@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { Writable } from 'node:stream'
 import { resolveExternalProduct } from '../external-product'
 import type { IRuntimeSession } from '../interface'
+import { interruptDescendantProcessGroups } from '../worker/process-tree'
 import {
   type ResolvedWorkerConfig,
   RuntimeWorkerResumeInvalidError,
@@ -231,6 +232,7 @@ export async function createCodexWorkerSession(
     installStderrHandler: (handler) => {
       stderrHandler = handler
     },
+    interruptDescendants: interruptDescendantProcessGroups,
   })
 }
 

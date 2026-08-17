@@ -107,10 +107,10 @@ describe('TerminalManager', () => {
       const c = spawnCalls[0]
       expect(c.command).toBe('/bin/echo')
       expect(c.args).toEqual(['comment', 'create', '--task-id', 'X', '--content', 'hello world'])
-      expect(c.options.detached).toBeUndefined()
+      expect(c.options.detached).toBe(true)
     })
 
-    it('args 为空时直接使用 /bin/sh -c（shell 模式）', async () => {
+    it('args 为空时使用账户 shell -c 并创建 POSIX process group', async () => {
       const m = new TerminalManager()
       // 模拟 Goose 行为：完整 shell 命令塞在 command，args 为空
       await m.createTerminal({
@@ -119,9 +119,9 @@ describe('TerminalManager', () => {
       })
       expect(spawnCalls.length).toBe(1)
       const c = spawnCalls[0]
-      expect(c.command).toBe('/bin/sh')
+      expect(c.command).toBe('/bin/bash')
       expect(c.args).toEqual(['-c', 'beecodeai comment create --task-id X --content "hello world"'])
-      expect(c.options.detached).toBeUndefined()
+      expect(c.options.detached).toBe(true)
     })
 
     it('指定 cwd', async () => {

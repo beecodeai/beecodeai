@@ -145,13 +145,19 @@ export class RuntimeManager {
     return Object.entries(MANAGED_RUNTIME_MANIFEST).map(([type, info]) => {
       const isRegistered = registered.has(type)
       const version = versions.get(type)
+      const staticUnavailableReason =
+        'staticUnavailableReason' in info ? info.staticUnavailableReason : undefined
       const available =
-        info.included && isRegistered && (info.execution === 'embedded' || version !== undefined)
+        info.included &&
+        isRegistered &&
+        staticUnavailableReason === undefined &&
+        (info.execution === 'embedded' || version !== undefined)
       return {
         type,
         name: info.name,
         supportsBuiltinModels: info.supportsBuiltinModels,
         included: info.included,
+        deliveryLevel: info.deliveryLevel,
         execution: info.execution,
         registered: isRegistered,
         availability: available ? ('available' as const) : ('unavailable' as const),
@@ -161,9 +167,10 @@ export class RuntimeManager {
             ? 'Runtime adapter is not included in this build'
             : !isRegistered
               ? 'Runtime adapter failed to register'
-              : info.execution === 'externalProduct'
-                ? `${info.command} is not installed or could not be started`
-                : 'Runtime is unavailable',
+              : (staticUnavailableReason ??
+                (info.execution === 'externalProduct'
+                  ? `${info.command} is not installed or could not be started`
+                  : 'Runtime is unavailable')),
         version,
       }
     })

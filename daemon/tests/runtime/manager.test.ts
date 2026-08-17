@@ -110,6 +110,7 @@ describe('RuntimeManager', () => {
           type: 'pi',
           registered: true,
           included: true,
+          deliveryLevel: 'bestEffort',
           execution: 'embedded',
           availability: 'available',
           version: '0.80.6',
@@ -117,6 +118,44 @@ describe('RuntimeManager', () => {
       ]),
     )
   })
+  it('reports CodeBuddy unavailable when its SDK requires external CLI assets', async () => {
+    const mgr = new RuntimeManager()
+    mgr.registerManaged('codebuddy')
+
+    await expect(mgr.listRuntimeInfos()).resolves.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'codebuddy',
+          registered: true,
+          included: true,
+          deliveryLevel: 'bestEffort',
+          availability: 'unavailable',
+          unavailableReason:
+            'CodeBuddy SDK requires external CLI assets that are not available in the single-file build',
+        }),
+      ]),
+    )
+  })
+
+  it('reports Qwen unavailable when its SDK requires external CLI assets', async () => {
+    const mgr = new RuntimeManager()
+    mgr.registerManaged('qwencode')
+
+    await expect(mgr.listRuntimeInfos()).resolves.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'qwencode',
+          registered: true,
+          included: true,
+          deliveryLevel: 'bestEffort',
+          availability: 'unavailable',
+          unavailableReason:
+            'Qwen Code SDK requires external CLI assets that are not available in the single-file build',
+        }),
+      ]),
+    )
+  })
+
   it('reports a missing external product as unavailable without unregistering its adapter', async () => {
     const mgr = new RuntimeManager()
     mgr.registerManaged('claude', async () => undefined)
@@ -127,6 +166,7 @@ describe('RuntimeManager', () => {
           type: 'claude',
           registered: true,
           included: true,
+          deliveryLevel: 'required',
           execution: 'externalProduct',
           availability: 'unavailable',
           unavailableReason: 'claude is not installed or could not be started',

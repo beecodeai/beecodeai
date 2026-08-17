@@ -12,6 +12,7 @@ import {
 } from 'node:fs/promises'
 import { delimiter, join, resolve } from 'node:path'
 import { type HeavyWorkloadStats, readHeavyWorkloadStats } from '../resources/heavy-stats'
+import { resolveLoginShellExecutable } from './login-shell'
 
 const POPULATED_TIMEOUT_MS = 30_000
 const EXEC_CONFIRM_TIMEOUT_MS = 5_000
@@ -85,7 +86,7 @@ export function createHeavyOperations(options: {
         const [command] = argv
         const executable = await assertExecutable(command)
         child = spawn(
-          '/bin/bash',
+          resolveLoginShellExecutable(process.platform, process.env),
           [
             '-c',
             HEAVY_LAUNCH_SCRIPT,
@@ -308,7 +309,9 @@ async function waitForLauncherExec(
 ): Promise<void> {
   if (child.pid === undefined) throw new Error('heavy launcher PID 不可用')
   const deadline = Date.now() + EXEC_CONFIRM_TIMEOUT_MS
-  const launcherExecutable = await realpath('/bin/bash')
+  const launcherExecutable = await realpath(
+    resolveLoginShellExecutable(process.platform, process.env),
+  )
   while (Date.now() < deadline) {
     let commandLine: Buffer
     let runningExecutable: string

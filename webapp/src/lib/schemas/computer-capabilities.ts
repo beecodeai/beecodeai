@@ -6,6 +6,7 @@ export const RuntimeInfoSchema = z.object({
   supportsBuiltinModels: z.boolean(),
   included: z.boolean(),
   execution: z.enum(['embedded', 'externalProduct']),
+  deliveryLevel: z.enum(['required', 'bestEffort']),
   registered: z.boolean(),
   availability: z.enum(['available', 'unavailable']),
   unavailableReason: z.string().optional(),
@@ -33,7 +34,7 @@ export interface DaemonInfo {
 // 派生速率（CPU 核数、IO 速率）由后端 ResourceMonitor 滚动采样算好，前端只展示。
 
 /** daemon 级压力分档（后端把 PSI full avg10 映射为三档） */
-export type PsiLevel = 'ok' | 'warning' | 'critical'
+export type PsiLevel = 'ok' | 'warning' | 'critical' | 'unavailable'
 
 /** 隔离状态：cgroup=精确隔离生效，noop=降级（无法按会话统计/限制/精准释放） */
 export type IsolationStatus = 'cgroup' | 'noop'
@@ -219,8 +220,8 @@ export const DaemonResourceSchema: z.ZodType<DaemonResource> = z.object({
   fallbackReason: z.string().nullable(),
   guard: z.object({
     psi: z.object({
-      memory: z.enum(['ok', 'warning', 'critical']),
-      io: z.enum(['ok', 'warning', 'critical']),
+      memory: z.enum(['ok', 'warning', 'critical', 'unavailable']),
+      io: z.enum(['ok', 'warning', 'critical', 'unavailable']),
     }),
     limits: z.object({
       cpuCores: z.number(),

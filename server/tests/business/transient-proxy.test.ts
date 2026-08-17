@@ -298,6 +298,7 @@ it('proxies camelCase resource and runtimeInfo responses without schema rejectio
               name: 'Claude Code',
               supportsBuiltinModels: true,
               included: true,
+              deliveryLevel: 'required',
               execution: 'externalProduct',
               registered: true,
               availability: 'available',
@@ -311,7 +312,7 @@ it('proxies camelCase resource and runtimeInfo responses without schema rejectio
           isolation: 'noop',
           fallbackReason: 'not-delegated',
           guard: {
-            psi: { memory: 'warning', io: 'ok' },
+            psi: { memory: 'unavailable', io: 'unavailable' },
             limits: { cpuCores: 1, memoryHighBytes: 2, memoryMaxBytes: 3 },
           },
           disk: { status: 'unavailable', path: '', error: 'unavailable' },

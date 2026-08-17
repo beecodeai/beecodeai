@@ -1,6 +1,6 @@
 import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
-import { isIP } from 'node:net'
+import { connect, isIP } from 'node:net'
 import { z } from 'zod'
 import type { ComputerConfig } from './config'
 import type { RegisterResult } from './register-controller'
@@ -28,7 +28,23 @@ interface RegisterResponse {
   text: string
 }
 
-function sendRegisterRequest(
+function sourceAddressForServer(url: URL, signal: AbortSignal): Promise<string> {
+  const hostname = url.hostname.replace(/^\[|\]$/g, '')
+  const family = isIP(hostname) || 4
+  const port = url.port ? Number(url.port) : url.protocol === 'https:' ? 443 : 80
+  return new Promise((resolve, reject) => {
+    const socket = connect({ host: hostname, port, family, signal })
+    socket.once('connect', () => {
+      const localAddress = socket.localAddress
+      socket.destroy()
+      if (localAddress) resolve(localAddress)
+      else reject(new Error('Server connection has no local address'))
+    })
+    socket.once('error', reject)
+  })
+}
+
+async function sendRegisterRequest(
   config: ComputerConfig,
   listenPort: number,
   signal: AbortSignal,
@@ -36,6 +52,7 @@ function sendRegisterRequest(
   const url = new URL('/api/daemon/computer/register', config.serverUrl)
   const hostname = url.hostname.replace(/^\[|\]$/g, '')
   const family = isIP(hostname) || 4
+  const localAddress = await sourceAddressForServer(url, signal)
   const request = url.protocol === 'https:' ? httpsRequest : httpRequest
   return new Promise((resolve, reject) => {
     const req = request(
@@ -43,6 +60,7 @@ function sendRegisterRequest(
       {
         method: 'POST',
         family,
+        localAddress,
         signal,
         headers: {
           'content-type': 'application/json',
@@ -65,23 +83,12 @@ function sendRegisterRequest(
       },
     )
     req.on('error', reject)
-    req.on('socket', (socket) => {
-      const send = () => {
-        const localAddress = socket.localAddress
-        if (!localAddress) {
-          req.destroy(new Error('Register connection has no local address'))
-          return
-        }
-        req.end(
-          JSON.stringify({
-            computerId: config.computerId,
-            daemonUrl: daemonUrlForSource(localAddress, listenPort),
-          }),
-        )
-      }
-      if (socket.connecting) socket.once('connect', send)
-      else send()
-    })
+    req.end(
+      JSON.stringify({
+        computerId: config.computerId,
+        daemonUrl: daemonUrlForSource(localAddress, listenPort),
+      }),
+    )
   })
 }
 

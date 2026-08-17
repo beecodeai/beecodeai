@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import { networkInterfaces } from 'node:os'
 import { afterEach, describe, expect, it } from 'vitest'
 import { registerComputer } from '../src/computer/register-client'
 
@@ -16,7 +17,42 @@ async function server(handler: Parameters<typeof createServer>[0]) {
 }
 const config = { computerId: 356799, serverUrl: '' } as const
 
+function nonLoopbackIpv4(): string {
+  for (const addresses of Object.values(networkInterfaces())) {
+    for (const address of addresses ?? []) {
+      if (address.family === 'IPv4' && !address.internal) return address.address
+    }
+  }
+  throw new Error('A non-loopback IPv4 address is required for this test')
+}
+
 describe('registerComputer', () => {
+  it('reports the kernel-selected source address instead of Bun node:http socket metadata', async () => {
+    const host = nonLoopbackIpv4()
+    let seen: unknown
+    const s = createServer((req, res) => {
+      let body = ''
+      req.on('data', (chunk) => (body += chunk))
+      req.on('end', () => {
+        seen = JSON.parse(body)
+        res.setHeader('content-type', 'application/json')
+        res.end('{"ok":true,"computerId":356799}')
+      })
+    })
+    servers.push(s)
+    await new Promise<void>((resolve) => s.listen(0, host, resolve))
+    const address = s.address()
+    if (!address || typeof address === 'string') throw new Error('Server has no TCP address')
+
+    await expect(
+      registerComputer(
+        { ...config, serverUrl: `http://${host}:${address.port}` },
+        9690,
+        AbortSignal.timeout(1000),
+      ),
+    ).resolves.toEqual({ kind: 'success', computerId: 356799 })
+    expect(seen).toEqual({ computerId: 356799, daemonUrl: `http://${host}:9690` })
+  })
   it('sends only the approved body and accepts strict success', async () => {
     let seen: unknown
     const url = await server((req, res) => {

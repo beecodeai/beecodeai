@@ -37,6 +37,7 @@ export interface CodexSessionInit {
   ) => void
   installServerRequestEventHandler?: (handler: (event: CodexServerRequestEvent) => void) => void
   installStderrHandler?: (handler: (line: string) => void) => void
+  interruptDescendants?: () => void | Promise<void>
 }
 
 /** Codex UserInput 类型（从 codex-app-server-client 内联，避免直接依赖内部路径） */
@@ -86,6 +87,7 @@ export class CodexRuntimeSession extends TurnOrientedSession {
   readonly #threadId: string
   readonly #model: string
   readonly #effort: string | undefined
+  readonly #interruptDescendants: () => void | Promise<void>
 
   /** 当前活跃 turn 的 ID（steer 的 expectedTurnId 使用） */
   #currentTurnId: string | null = null
@@ -116,6 +118,7 @@ export class CodexRuntimeSession extends TurnOrientedSession {
     this.#threadId = init.threadId
     this.#model = init.model ?? 'codex'
     this.#effort = init.effort
+    this.#interruptDescendants = init.interruptDescendants ?? (() => undefined)
     const handleNotification = (notification: { method?: string; params?: unknown }) => {
       this.#handleNotification(notification as { method?: string; params?: unknown })
     }
@@ -268,6 +271,7 @@ export class CodexRuntimeSession extends TurnOrientedSession {
     } catch {
       // best-effort — turn 可能已经结束了
     }
+    await this.#interruptDescendants()
   }
 
   protected async doClose(): Promise<void> {

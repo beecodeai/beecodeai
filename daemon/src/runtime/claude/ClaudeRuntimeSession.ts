@@ -15,30 +15,43 @@ import type {
   RuntimeInput,
 } from '../interface'
 import type { InputInbox } from '../shared/input-inbox'
+import { toSDKMessage } from '../types'
+import { normalizeClaudeMessage } from './message-normalizer'
 
 /** ClaudeRuntimeSession 初始化参数 */
+export interface ClaudeQueryBinding {
+  query: Query
+  inbox: InputInbox<SDKUserMessage>
+}
+
 export interface ClaudeSessionInit {
   sessionId: number
   runtimeSessionId: string
   query: Query
   inbox: InputInbox<SDKUserMessage>
+  recreateQuery?: () => Promise<ClaudeQueryBinding>
 }
 
 export class ClaudeRuntimeSession implements IRuntimeSession {
   readonly sessionId: number
   readonly runtimeSessionId: string
-  private readonly query: Query
-  private readonly inbox: InputInbox<SDKUserMessage>
+  private query: Query | undefined
+  private inbox: InputInbox<SDKUserMessage> | undefined
+  private queryCreation: Promise<ClaudeQueryBinding> | undefined
+  private readonly queryReadyWaiters = new Set<() => void>()
+  private readonly recreateQuery: (() => Promise<ClaudeQueryBinding>) | undefined
   private _status: SessionStatus = 'idle'
   private _lastTurnAt: number | undefined
   private _closing = false
-  private queryClosePromise: Promise<void> | undefined
+  private _interrupting = false
+  private readonly queryClosePromises = new WeakMap<Query, Promise<void>>()
 
   constructor(init: ClaudeSessionInit) {
     this.sessionId = init.sessionId
     this.runtimeSessionId = init.runtimeSessionId
     this.query = init.query
     this.inbox = init.inbox
+    this.recreateQuery = init.recreateQuery
   }
 
   get status(): SessionStatus {
@@ -59,9 +72,11 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
     }
 
     const wasIdle = this._status === 'idle'
+    const binding = await this.ensureQuery()
+    if (!binding) return { disposition: 'dropped', reason: 'session-closing' }
 
     // push 到 inbox → SDK streamInput 立即 drain → write stdin
-    await this.inbox.push({
+    await binding.inbox.push({
       type: 'user',
       message: { role: 'user', content: input.text },
       parent_tool_use_id: null,
@@ -79,93 +94,64 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
   // ─── IRuntimeSession: messages() ─────────────────────────────────
 
   async *messages(): AsyncGenerator<import('../../runtime/interface').RuntimeOutput> {
-    let streamError: unknown
-    let receivedCloseResult = false
-    try {
-      for await (const msg of this.query) {
-        const m = msg as { type: string; subtype?: string }
-        if (m.type === 'result') {
-          if (this._status === 'turn-running') {
-            this._status = 'idle'
+    while (true) {
+      const binding = await this.waitForQuery()
+      if (!binding) return
+      const { query: activeQuery, inbox: activeInbox } = binding
+      let streamError: unknown
+      let receivedCloseResult = false
+      let interrupted = false
+      let interruptionRaw: unknown = { type: 'interrupted' }
+      try {
+        for await (const msg of activeQuery) {
+          const m = msg as { type: string; subtype?: string }
+          if (this._interrupting && m.type === 'result') {
+            interrupted = true
+            interruptionRaw = msg
+            break
           }
-          this._lastTurnAt = undefined
-        }
-
-        // Internal telemetry / lifecycle events: keep raw for auditing,
-        // skip normalized — they are never user-visible content.
-        // Filters live here so sink-factory stays runtime-agnostic.
-        // Note: system/init is kept — it marks turn boundaries and carries
-        // model/tools/permission context that is valuable to the user.
-        if (m.type === 'system') {
-          if (m.subtype === 'thinking_tokens') {
-            yield { raw: msg, normalized: [], rawContentType: 'sdk_message' }
-            continue
-          }
-          // task_started / task_notification: redundant with ToolUseBlock + user.tool_result
-          if (m.subtype === 'task_started' || m.subtype === 'task_notification') {
-            yield { raw: msg, normalized: [], rawContentType: 'sdk_message' }
-            continue
-          }
-        }
-
-        // 空 thinking block 过滤：raw 完整保留，normalized 移除空 thinking
-        // deepseek-v4-pro 等模型可能在 thinking 模式下产出 thinking: "" 的 block，
-        // 这类 block 没有用户可见价值，但保留在 raw 中作为审计事实
-        if (m.type === 'assistant') {
-          const msg2 = msg as {
-            message?: {
-              content?: Array<{ type: string; thinking?: string; [key: string]: unknown }>
+          if (m.type === 'result') {
+            if (this._status === 'turn-running') {
+              this._status = 'idle'
             }
+            this._lastTurnAt = undefined
           }
-          if (Array.isArray(msg2.message?.content)) {
-            const blocks = msg2.message.content
-            const hasEmptyThinking = blocks.some(
-              (b) => b.type === 'thinking' && (b.thinking ?? '').trim() === '',
-            )
-            if (hasEmptyThinking) {
-              const filtered = blocks.filter(
-                (b) => !(b.type === 'thinking' && (b.thinking ?? '').trim() === ''),
-              )
-              // 过滤后无 content → 不产出 normalized，避免空 assistant 消息广播
-              if (filtered.length === 0) {
-                yield {
-                  raw: msg,
-                  normalized: [],
-                  rawContentType: 'sdk_message',
-                }
-                continue
-              }
-              // 有剩余 content（如 text/tool_use）→ 产出清理后的 normalized
-              const cleaned = {
-                ...msg,
-                message: { ...msg2.message, content: filtered },
-              }
-              yield {
-                raw: msg,
-                normalized: [cleaned],
-                rawContentType: 'sdk_message',
-              }
-              continue
-            }
-          }
-        }
 
-        yield { raw: msg, normalized: [msg], rawContentType: 'sdk_message' }
-        if (this._closing && m.type === 'result') {
-          receivedCloseResult = true
-          // Returning from a for-await loop invokes the Query iterator's own
-          // return(). Mark that cleanup as owned here so finally does not call
-          // Query.return() a second time.
-          this.queryClosePromise ??= Promise.resolve()
-          return
+          yield normalizeClaudeMessage(msg)
+          if (this._closing && m.type === 'result') {
+            receivedCloseResult = true
+            this.queryClosePromises.set(activeQuery, Promise.resolve())
+            return
+          }
         }
+        interrupted = this._interrupting
+      } catch (error) {
+        if (receivedCloseResult && isDuplicateResultExitError(error)) return
+        if (this._interrupting && isDuplicateResultExitError(error)) {
+          interrupted = true
+          streamError = error
+        } else {
+          streamError = error
+          throw error
+        }
+      } finally {
+        if (interrupted || streamError !== undefined) activeInbox.close()
+        await this.closeQuery(activeQuery, streamError)
       }
-    } catch (error) {
-      if (receivedCloseResult && isDuplicateResultExitError(error)) return
-      streamError = error
-      throw error
-    } finally {
-      await this.closeQuery(streamError)
+
+      if (!interrupted || this._closing) return
+      if (this.query === activeQuery) {
+        this.query = undefined
+        this.inbox = undefined
+      }
+      this._interrupting = false
+      this._status = 'idle'
+      this._lastTurnAt = undefined
+      yield {
+        raw: interruptionRaw,
+        normalized: [toSDKMessage({ type: 'interrupted' })],
+        rawContentType: 'sdk_message',
+      }
     }
   }
 
@@ -177,9 +163,10 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
   // ─── IRuntimeSession: interrupt / close ────────────────────────
 
   async interrupt(): Promise<void> {
-    if (this._status !== 'turn-running') return
+    if (this._status !== 'turn-running' || this._interrupting) return
+    this._interrupting = true
     try {
-      await this.query.interrupt()
+      await this.query?.interrupt()
     } catch {
       // SDK 端 interrupt 抛错时忽略
     }
@@ -190,15 +177,16 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
     const wasIdle = this._status === 'idle'
     this._closing = true
     this._status = 'closing'
-    this.inbox.close() // ← 关闭 inbox → iterator return → streamInput 收尾 → endInput() → stdin EOF
+    this.inbox?.close()
+    this.wakeQueryWaiters()
     // An idle Query has already emitted its terminal result, so there is no
     // remaining turn output to drain. Release it now instead of relying on the
     // CLI to notice stdin EOF and exit before the Worker control timeout.
     if (wasIdle) {
-      await this.closeQuery(undefined)
+      if (this.query) await this.closeQuery(this.query, undefined)
     } else {
       try {
-        await this.query.interrupt()
+        await this.query?.interrupt()
       } catch {
         // The output consumer owns the authoritative stream/transport error.
       }
@@ -207,6 +195,7 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
 
   async getContextUsage(): Promise<RuntimeContextUsageResult> {
     try {
+      if (!this.query) throw new Error('Claude Query is not active')
       const usage = await this.query.getContextUsage()
       return {
         status: 'available',
@@ -230,11 +219,51 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
     }
   }
 
-  private closeQuery(streamError: unknown): Promise<void> {
-    if (!this.queryClosePromise) {
-      this.queryClosePromise = closeClaudeQuery(this.query, streamError)
+  private async ensureQuery(): Promise<ClaudeQueryBinding | undefined> {
+    if (this.query && this.inbox) return { query: this.query, inbox: this.inbox }
+    if (this._closing) return undefined
+    if (!this.recreateQuery) {
+      throw new Error('Claude Query recreation is unavailable after interrupt')
     }
-    return this.queryClosePromise
+
+    const creation = this.queryCreation ?? this.recreateQuery()
+    this.queryCreation = creation
+    try {
+      const binding = await creation
+      if (this._closing) {
+        binding.inbox.close()
+        await this.closeQuery(binding.query, undefined)
+        return undefined
+      }
+      this.query = binding.query
+      this.inbox = binding.inbox
+      this.wakeQueryWaiters()
+      return binding
+    } finally {
+      if (this.queryCreation === creation) this.queryCreation = undefined
+    }
+  }
+
+  private async waitForQuery(): Promise<ClaudeQueryBinding | undefined> {
+    while (true) {
+      if (this.query && this.inbox) return { query: this.query, inbox: this.inbox }
+      if (this._closing) return undefined
+      await new Promise<void>((resolve) => this.queryReadyWaiters.add(resolve))
+    }
+  }
+
+  private wakeQueryWaiters(): void {
+    for (const resolve of this.queryReadyWaiters) resolve()
+    this.queryReadyWaiters.clear()
+  }
+
+  private closeQuery(query: Query, streamError: unknown): Promise<void> {
+    let closePromise = this.queryClosePromises.get(query)
+    if (!closePromise) {
+      closePromise = closeClaudeQuery(query, streamError)
+      this.queryClosePromises.set(query, closePromise)
+    }
+    return closePromise
   }
 }
 

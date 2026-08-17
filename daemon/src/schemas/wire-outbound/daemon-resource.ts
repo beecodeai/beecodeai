@@ -150,8 +150,8 @@ export const DaemonResourceSchema = z.object({
   fallbackReason: z.string().nullable(),
   guard: z.object({
     psi: z.object({
-      memory: z.enum(['ok', 'warning', 'critical']),
-      io: z.enum(['ok', 'warning', 'critical']),
+      memory: z.enum(['ok', 'warning', 'critical', 'unavailable']),
+      io: z.enum(['ok', 'warning', 'critical', 'unavailable']),
     }),
     limits: z.object({
       cpuCores: z.number(),

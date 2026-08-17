@@ -6,10 +6,13 @@
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readlinkSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -133,6 +136,42 @@ describe('resolveRealBin', () => {
   })
 })
 
+describe('renderGuardWrappers macOS aliases', () => {
+  const cliContext = {
+    executable: '/Applications/BeeCodeAI/beecodeai',
+    serverUrl: 'https://server.example',
+    daemonUrl: 'http://127.0.0.1:9690',
+    sessionId: 12,
+    agentId: 34,
+    taskId: 56,
+  }
+
+  it('creates owner-only context and aliases to the same executable', () => {
+    const wrappersDir = join(root, 'wrappers')
+
+    renderGuardWrappers({ wrappersDir, cliContext, platform: 'darwin' })
+
+    expect(statSync(wrappersDir).mode & 0o777).toBe(0o700)
+    expect(statSync(join(wrappersDir, '.session-context')).mode & 0o777).toBe(0o600)
+    expect(readFileSync(join(wrappersDir, '.session-context'), 'utf8')).not.toBe('')
+    for (const alias of ['beecodeai', 'git', 'gh', 'glab', 'mcporter']) {
+      const aliasPath = join(wrappersDir, alias)
+      expect(lstatSync(aliasPath).isSymbolicLink()).toBe(true)
+      expect(readlinkSync(aliasPath)).toBe(cliContext.executable)
+    }
+  })
+
+  it('keeps existing aliases when Worker re-renders without CLI context', () => {
+    const wrappersDir = join(root, 'wrappers')
+    renderGuardWrappers({ wrappersDir, cliContext, platform: 'darwin' })
+
+    renderGuardWrappers({ wrappersDir, pathEnv: '', platform: 'darwin' })
+
+    expect(lstatSync(join(wrappersDir, 'git')).isSymbolicLink()).toBe(true)
+    expect(readlinkSync(join(wrappersDir, 'git'))).toBe(cliContext.executable)
+  })
+})
+
 describe('renderGuardWrappers', () => {
   it('渲染 guard wrapper 到指定目录，内容包含真实路径且可执行', () => {
     const wrappersDir = join(root, 'wrappers')
@@ -147,7 +186,7 @@ describe('renderGuardWrappers', () => {
     // git wrapper 内容包含真实路径
     expect(existsSync(join(wrappersDir, 'git'))).toBe(true)
     const gitContent = readFileSync(join(wrappersDir, 'git'), 'utf8')
-    expect(gitContent).toMatch(/^#!\/bin\/bash\n/)
+    expect(gitContent).toMatch(/^#!\/usr\/bin\/env bash\n/)
     expect(gitContent).toContain(realGit)
     expect(gitContent).toContain('beecodeai __internal guard git')
 

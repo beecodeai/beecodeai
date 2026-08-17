@@ -18,6 +18,7 @@ import type {
   ListNormalizedRangeResult,
   NormalizedAppendEntry,
 } from './interface'
+import { readProcessIdentity, readSystemBootIdentity } from './process-identity'
 import { MESSAGES_INDEXES_DDL, MESSAGES_TABLE_DDL } from './schema'
 import type { NormalizedSessionMessage, SessionMessage } from './types'
 
@@ -295,9 +296,9 @@ export class SessionMessageWriter {
   private leasePayload(): WriterLease {
     return {
       version: 1,
-      bootId: readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim(),
+      bootId: readSystemBootIdentity(),
       pid: process.pid,
-      starttime: readLinuxProcessIdentity(process.pid).starttime,
+      starttime: readProcessIdentity(process.pid).starttime,
       ownerToken: this.ownerToken,
     }
   }
@@ -316,10 +317,10 @@ export class SessionMessageWriter {
   }
 
   private isStaleLease(lease: WriterLease): boolean {
-    const bootId = readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim()
+    const bootId = readSystemBootIdentity()
     if (lease.bootId !== bootId) return true
     try {
-      const processIdentity = readLinuxProcessIdentity(lease.pid)
+      const processIdentity = readProcessIdentity(lease.pid)
       return processIdentity.state === 'Z' || processIdentity.starttime !== lease.starttime
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true
@@ -365,20 +366,6 @@ function isWriterLease(value: unknown): value is WriterLease {
     typeof lease.ownerToken === 'string' &&
     lease.ownerToken.length > 0
   )
-}
-
-function readLinuxProcessIdentity(pid: number): { state: string; starttime: number } {
-  const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
-  const afterComm = stat
-    .slice(stat.lastIndexOf(')') + 2)
-    .trim()
-    .split(/\s+/)
-  const state = afterComm[0]
-  const starttime = Number(afterComm[19])
-  if (!state || !Number.isSafeInteger(starttime) || starttime < 0) {
-    throw new Error(`invalid /proc/${pid}/stat process identity`)
-  }
-  return { state, starttime }
 }
 
 /** Strict read-only facade. It never creates schema, directories, or WAL state. */

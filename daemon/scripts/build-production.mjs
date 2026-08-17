@@ -117,10 +117,23 @@ const outputPath = resolve(output)
 rmSync(outputPath, { recursive: true, force: true })
 mkdirSync(outputPath, { recursive: true })
 
-for (const architecture of ['x64', 'arm64']) {
-  const target = `bun-linux-${architecture}`
-  const binary = join(outputPath, `beecodeai-linux-${architecture}`)
-  const metafile = join(outputPath, `beecodeai-linux-${architecture}.metafile.json`)
+const buildTargets = [
+  { platform: 'linux', architecture: 'x64', bunTarget: 'bun-linux-x64', extension: '' },
+  { platform: 'linux', architecture: 'arm64', bunTarget: 'bun-linux-arm64', extension: '' },
+  { platform: 'darwin', architecture: 'arm64', bunTarget: 'bun-darwin-arm64', extension: '' },
+  { platform: 'darwin', architecture: 'x64', bunTarget: 'bun-darwin-x64', extension: '' },
+  {
+    platform: 'windows',
+    architecture: 'x64',
+    bunTarget: 'bun-windows-x64',
+    extension: '.exe',
+  },
+]
+
+for (const { platform, architecture, bunTarget, extension } of buildTargets) {
+  const target = bunTarget
+  const binary = join(outputPath, `beecodeai-${platform}-${architecture}${extension}`)
+  const metafile = join(outputPath, `beecodeai-${platform}-${architecture}.metafile.json`)
   const result = spawnSync(
     'bun',
     [
@@ -145,7 +158,33 @@ for (const architecture of ['x64', 'arm64']) {
   )
   if (result.error) throw result.error
   if (result.status !== 0) process.exit(result.status ?? 1)
-  chmodSync(binary, 0o755)
+  if (platform !== 'windows') chmodSync(binary, 0o755)
+
+  let signature = { status: 'not-applicable' }
+  if (platform === 'darwin') {
+    if (process.platform === 'darwin') {
+      execFileSync('codesign', ['--force', '--sign', '-', binary], { stdio: 'inherit' })
+      execFileSync('codesign', ['--verify', '--verbose=2', binary], { stdio: 'inherit' })
+      signature = { status: 'ad-hoc-signed-on-build-host' }
+    } else {
+      signature = { status: 'requires-target-signing' }
+    }
+  }
+
+  const hostPlatform = process.platform === 'win32' ? 'windows' : process.platform
+  const hostExecutionVerified =
+    platform === hostPlatform && architecture === process.arch
+      ? (() => {
+          const smoke = spawnSync(binary, ['--version'], { encoding: 'utf8' })
+          if (smoke.error) throw smoke.error
+          if (smoke.status !== 0) {
+            throw new Error(
+              `Host execution verification failed for ${binary}: ${smoke.stderr || smoke.stdout}`,
+            )
+          }
+          return true
+        })()
+      : false
 
   const bundle = inspectMetafile(metafile)
   const binaryContents = readFileSync(binary)
@@ -160,6 +199,8 @@ for (const architecture of ['x64', 'arm64']) {
     gitSha,
     bunVersion,
     target,
+    platform,
+    architecture,
     file: basename(binary),
     fileSize: statSync(binary).size,
     sha256: sha256(binary),
@@ -173,13 +214,16 @@ for (const architecture of ['x64', 'arm64']) {
       forbiddenPiExecutionPatterns,
       matchedForbiddenStrings,
     },
+    bestEffort: platform === 'windows',
+    signature,
+    hostExecutionVerified,
   }
   writeFileSync(
-    join(outputPath, `beecodeai-linux-${architecture}.audit.json`),
+    join(outputPath, `beecodeai-${platform}-${architecture}.audit.json`),
     `${JSON.stringify(audit, null, 2)}\n`,
   )
 
-  if (architecture === 'x64') {
+  if (platform === 'linux' && architecture === 'x64') {
     const runtimeEnv = { ...process.env }
     delete runtimeEnv.BEECODEAI_BUILD_ID
     delete runtimeEnv.BEECODEAI_BUILD_CLAUDE_AGENT_SDK_VERSION

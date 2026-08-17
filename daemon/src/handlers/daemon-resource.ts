@@ -26,7 +26,8 @@ import type { DaemonResourceOut, HeavyWorkloadOut } from '../schemas/wire-outbou
 import { DaemonResourceSchema } from '../schemas/wire-outbound/daemon-resource'
 
 /** PSI 健康态映射：ResourceMonitor 内部状态 → wire 三档 */
-function mapPsiLevel(level: string): 'ok' | 'warning' | 'critical' {
+function mapPsiLevel(level: string): 'ok' | 'warning' | 'critical' | 'unavailable' {
+  if (level === 'unavailable') return 'unavailable'
   if (level === 'error') return 'critical'
   if (level === 'unknown') return 'warning'
   return 'ok'

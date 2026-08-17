@@ -156,6 +156,29 @@ describe('GooseRuntimeSession close', () => {
     }
   })
 
+  it('releases active terminals before acknowledging a successful interrupt', async () => {
+    let releaseTerminals!: () => void
+    const terminalShutdown = new Promise<void>((resolve) => {
+      releaseTerminals = resolve
+    })
+    const { session, conn, terminalManager } = makeSession({
+      shutdown: vi.fn(() => terminalShutdown),
+    })
+    ;(session as unknown as { _status: string })._status = 'turn-running'
+
+    let acknowledged = false
+    const interrupt = session.interrupt().then(() => {
+      acknowledged = true
+    })
+    await vi.waitFor(() => expect(terminalManager.shutdown).toHaveBeenCalledOnce())
+
+    expect(conn.cancel).toHaveBeenCalledWith({ sessionId: 'goose-session' })
+    expect(acknowledged).toBe(false)
+    releaseTerminals()
+    await interrupt
+    expect(acknowledged).toBe(true)
+  })
+
   it('bounds an unresponsive ACP cancel rather than hanging interrupt', async () => {
     vi.useFakeTimers()
     try {
