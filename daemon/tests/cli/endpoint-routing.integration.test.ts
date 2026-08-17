@@ -3,6 +3,7 @@ import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { afterEach, describe, expect, it } from 'vitest'
 import { encodeSessionContext } from '../../src/session-context'
 
@@ -43,7 +44,7 @@ async function startStrictEndpoint(
     }
     requests.push(record)
     const wanted = expected[requests.length - 1]
-    if (!wanted || JSON.stringify(record) !== JSON.stringify(wanted)) {
+    if (!wanted || !isDeepStrictEqual(record, wanted)) {
       response.writeHead(418, { 'Content-Type': 'application/json' })
       response.end(
         JSON.stringify({
@@ -190,7 +191,7 @@ async function runCli(
   daemonUrl: string,
   args: string[],
   json = true,
-  options: { env?: NodeJS.ProcessEnv; terminateAfterMs?: number } = {},
+  options: { env?: NodeJS.ProcessEnv; terminateAfterMs?: number; cwd?: string } = {},
 ): Promise<{ status: number | null; stdout: string; stderr: string }> {
   const context = encodeSessionContext({
     serverUrl,
@@ -200,7 +201,8 @@ async function runCli(
     taskId: 513,
   })
   return new Promise((resolveRun, reject) => {
-    const cwd = mkdtempSync(join(tmpdir(), 'cli-routing-'))
+    const ownsCwd = options.cwd === undefined
+    const cwd = options.cwd ?? mkdtempSync(join(tmpdir(), 'cli-routing-'))
     const child = spawn(BIN, [...(json ? ['--json'] : []), ...args], {
       cwd,
       env: {
@@ -222,7 +224,7 @@ async function runCli(
     child.on('close', (status, signal) => {
       clearTimeout(timeout)
       if (terminate) clearTimeout(terminate)
-      rmSync(cwd, { recursive: true, force: true })
+      if (ownsCwd) rmSync(cwd, { recursive: true, force: true })
       resolveRun({ status: status ?? (signal === 'SIGTERM' ? 0 : null), stdout, stderr })
     })
   })
@@ -841,15 +843,6 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
       },
     },
     {
-      name: 'local heavy start',
-      args: ['heavy', 'build', '--', 'node', '-e', 'work()'],
-      request: {
-        method: 'POST',
-        path: '/api/daemon/heavy/start',
-        body: { name: 'build', argv: ['node', '-e', 'work()'] },
-      },
-    },
-    {
       name: 'local heavy list',
       args: ['heavy', 'ls'],
       request: { method: 'POST', path: '/api/daemon/heavy/list', body: {} },
@@ -899,6 +892,52 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
       for (const line of stdout) expect(result.stdout).toContain(line)
       expect(result.stdout).not.toContain('❌ 自检失败: 未知错误')
     }
+    expect(server.requests).toEqual([])
+    expect(daemon.requests).toEqual([request])
+  })
+
+  it('sends Heavy cwd, environment, and argv without reinterpreting values', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'cli-routing-heavy-'))
+    tempDirs.push(cwd)
+    const server = await startStrictEndpoint([])
+    const expected: RequestRecord[] = []
+    const daemon = await startStrictEndpoint(expected)
+    const path = process.env.PATH ?? ''
+    const context = encodeSessionContext({
+      serverUrl: server.url,
+      daemonUrl: daemon.url,
+      sessionId: 330000,
+      agentId: 508284,
+      taskId: 513,
+    })
+    const request = {
+      method: 'POST',
+      path: '/api/daemon/heavy/start',
+      body: {
+        name: 'build',
+        argv: ['probe', '', 'Unicode-中文', 'quote"single', 'back\\slash'],
+        cwd,
+        env: {
+          PATH: path,
+          PWD: cwd,
+          SHLVL: '0',
+          BEECODEAI_SESSION_CONTEXT: context,
+          CUSTOM_VALUE: 'literal value',
+          EMPTY_VALUE: '',
+        },
+      },
+    }
+    expected.push(request)
+
+    const result = await runCli(
+      server.url,
+      daemon.url,
+      ['heavy', 'build', '--', 'probe', '', 'Unicode-中文', 'quote"single', 'back\\slash'],
+      true,
+      { cwd, env: { CUSTOM_VALUE: 'literal value', EMPTY_VALUE: '' } },
+    )
+
+    expect(result.status, result.stderr).toBe(0)
     expect(server.requests).toEqual([])
     expect(daemon.requests).toEqual([request])
   })

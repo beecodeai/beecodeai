@@ -1,12 +1,14 @@
 import { spawn as nodeSpawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { mkdirSync } from 'node:fs'
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { describe, expect, it, vi } from 'vitest'
-import { createHeavyOperations } from '../../src/services/heavy-operations'
+import { createHeavyOperations, type HeavyOperations } from '../../src/services/heavy-operations'
+import { taskSessionWrappersDir } from '../../src/services/task-paths'
+import { encodeSessionContext } from '../../src/session-context'
 
 function createTestHeavyOperations(options: Parameters<typeof createHeavyOperations>[0]) {
   return createHeavyOperations({
@@ -29,7 +31,222 @@ async function prepareHeavyRoot(path: string): Promise<void> {
   ])
 }
 
+const sessionId = 330000
+const taskId = 513
+const sessionContext = encodeSessionContext({
+  serverUrl: 'http://127.0.0.1:9627',
+  daemonUrl: 'http://127.0.0.1:9628',
+  sessionId,
+  agentId: 508284,
+  taskId,
+})
+
+function requestEnv(path = process.env.PATH ?? ''): Record<string, string> {
+  return {
+    PATH: path,
+    HOME: '/home/caller',
+    LANG: 'zh_CN.UTF-8',
+    BEECODEAI_SESSION_CONTEXT: sessionContext,
+  }
+}
+
+function startHeavy(
+  operations: HeavyOperations,
+  name: string,
+  argv: string[],
+  cwd = process.cwd(),
+  env = requestEnv(),
+) {
+  return operations.start(name, argv, cwd, env)
+}
+
 describe('Daemon heavy owner operations', () => {
+  it('uses the request cwd and cleaned caller environment for resolution and spawn', async () => {
+    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-caller-env-'))
+    await prepareHeavyRoot(heavyRoot)
+    const cwd = await mkdtemp(join(tmpdir(), 'heavy-operations-cwd-'))
+    const bin = await mkdtemp(join(tmpdir(), 'heavy-operations-bin-'))
+    const command = join(bin, 'caller-only-command')
+    await writeFile(command, '#!/bin/bash\nexit 0\n')
+    await chmod(command, 0o755)
+    const wrappersDir = taskSessionWrappersDir(taskId, sessionId)
+    const env = requestEnv([wrappersDir, bin, '/usr/bin'].join(delimiter))
+    env.CUSTOM_VALUE = 'literal value'
+    const child = Object.assign(new EventEmitter(), {
+      pid: 4321,
+      unref: vi.fn(),
+    })
+    const spawn = vi.fn(() => {
+      queueMicrotask(() => child.emit('spawn'))
+      return child as never
+    })
+    const operations = createTestHeavyOperations({ heavyRoot: () => heavyRoot, spawn })
+
+    await expect(
+      operations.start('build', ['caller-only-command', '', 'Unicode-中文'], cwd, env),
+    ).resolves.toMatchObject({ name: 'build', pid: 4321, status: 'started' })
+    expect(spawn).toHaveBeenCalledWith(
+      '/bin/bash',
+      expect.arrayContaining(['caller-only-command', '', 'Unicode-中文']),
+      {
+        cwd,
+        detached: true,
+        env: {
+          PATH: [bin, '/usr/bin'].join(delimiter),
+          HOME: '/home/caller',
+          LANG: 'zh_CN.UTF-8',
+          CUSTOM_VALUE: 'literal value',
+        },
+        stdio: ['ignore', 'ignore', 'ignore', 'pipe'],
+      },
+    )
+  })
+
+  it('resolves a relative executable from the request cwd', async () => {
+    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-relative-root-'))
+    await prepareHeavyRoot(heavyRoot)
+    const cwd = await mkdtemp(join(tmpdir(), 'heavy-operations-relative-cwd-'))
+    const command = join(cwd, 'relative-tool')
+    await writeFile(command, '#!/bin/bash\nexit 0\n')
+    await chmod(command, 0o755)
+    const child = Object.assign(new EventEmitter(), { pid: 4321, unref: vi.fn() })
+    const waitLauncherReady = vi.fn(async () => undefined)
+    const operations = createHeavyOperations({
+      heavyRoot: () => heavyRoot,
+      spawn: vi.fn(() => {
+        queueMicrotask(() => child.emit('spawn'))
+        return child as never
+      }),
+      waitLauncherReady,
+    })
+
+    await expect(
+      startHeavy(operations, 'relative', ['./relative-tool'], cwd),
+    ).resolves.toMatchObject({
+      pid: 4321,
+    })
+    expect(waitLauncherReady).toHaveBeenCalledWith(child, join(heavyRoot, 'relative'), {
+      path: await realpath(command),
+      interpreter: await realpath('/bin/bash'),
+    })
+  })
+
+  it('resolves a relative PATH entry from the request cwd', async () => {
+    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-relative-path-root-'))
+    await prepareHeavyRoot(heavyRoot)
+    const cwd = await mkdtemp(join(tmpdir(), 'heavy-operations-relative-path-cwd-'))
+    const bin = join(cwd, 'bin')
+    await mkdir(bin)
+    const command = join(bin, 'relative-path-command')
+    await writeFile(command, '#!/bin/bash\nexit 0\n')
+    await chmod(command, 0o755)
+    const child = Object.assign(new EventEmitter(), { pid: 4321, unref: vi.fn() })
+    const waitLauncherReady = vi.fn(async () => undefined)
+    const operations = createHeavyOperations({
+      heavyRoot: () => heavyRoot,
+      spawn: vi.fn(() => {
+        queueMicrotask(() => child.emit('spawn'))
+        return child as never
+      }),
+      waitLauncherReady,
+    })
+
+    await expect(
+      startHeavy(operations, 'relative-path', ['relative-path-command'], cwd, requestEnv('bin')),
+    ).resolves.toMatchObject({ pid: 4321 })
+    expect(waitLauncherReady).toHaveBeenCalledWith(child, join(heavyRoot, 'relative-path'), {
+      path: await realpath(command),
+      interpreter: await realpath('/bin/bash'),
+    })
+  })
+
+  it('treats an empty PATH entry as the request cwd', async () => {
+    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-empty-path-root-'))
+    await prepareHeavyRoot(heavyRoot)
+    const cwd = await mkdtemp(join(tmpdir(), 'heavy-operations-empty-path-cwd-'))
+    const command = join(cwd, 'cwd-path-command')
+    await writeFile(command, '#!/bin/bash\nexit 0\n')
+    await chmod(command, 0o755)
+    const child = Object.assign(new EventEmitter(), { pid: 4321, unref: vi.fn() })
+    const waitLauncherReady = vi.fn(async () => undefined)
+    const operations = createHeavyOperations({
+      heavyRoot: () => heavyRoot,
+      spawn: vi.fn(() => {
+        queueMicrotask(() => child.emit('spawn'))
+        return child as never
+      }),
+      waitLauncherReady,
+    })
+
+    await expect(
+      startHeavy(
+        operations,
+        'empty-path',
+        ['cwd-path-command'],
+        cwd,
+        requestEnv(`${delimiter}/usr/bin`),
+      ),
+    ).resolves.toMatchObject({ pid: 4321 })
+    expect(waitLauncherReady).toHaveBeenCalledWith(child, join(heavyRoot, 'empty-path'), {
+      path: await realpath(command),
+      interpreter: await realpath('/bin/bash'),
+    })
+  })
+
+  it('does not resolve a bare command from the Daemon PATH', async () => {
+    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-daemon-path-root-'))
+    await prepareHeavyRoot(heavyRoot)
+    const daemonBin = await mkdtemp(join(tmpdir(), 'heavy-operations-daemon-path-bin-'))
+    const command = join(daemonBin, 'daemon-only-command')
+    await writeFile(command, '#!/bin/bash\nexit 0\n')
+    await chmod(command, 0o755)
+    const spawn = vi.fn()
+    const operations = createHeavyOperations({ heavyRoot: () => heavyRoot, spawn })
+    const previousPath = process.env.PATH
+    process.env.PATH = daemonBin
+    try {
+      await expect(
+        startHeavy(
+          operations,
+          'daemon-path',
+          ['daemon-only-command'],
+          process.cwd(),
+          requestEnv(''),
+        ),
+      ).rejects.toThrow('exec 目标不可执行')
+    } finally {
+      if (previousPath === undefined) delete process.env.PATH
+      else process.env.PATH = previousPath
+    }
+    expect(spawn).not.toHaveBeenCalled()
+  })
+
+  it('rejects a missing or non-directory cwd before creating a claim', async () => {
+    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-invalid-cwd-root-'))
+    await prepareHeavyRoot(heavyRoot)
+    const missingCwd = join(heavyRoot, 'missing-cwd')
+    const fileCwd = join(heavyRoot, 'file-cwd')
+    await writeFile(fileCwd, 'not a directory')
+    const spawn = vi.fn()
+    const removeWorkloadDir = vi.fn()
+    const operations = createHeavyOperations({
+      heavyRoot: () => heavyRoot,
+      spawn,
+      removeWorkloadDir,
+    })
+
+    await expect(
+      startHeavy(operations, 'missing', ['/bin/true'], missingCwd),
+    ).rejects.toMatchObject({
+      code: 'ENOENT',
+    })
+    await expect(startHeavy(operations, 'file', ['/bin/true'], fileCwd)).rejects.toThrow(
+      'cwd 不是目录',
+    )
+    expect(spawn).not.toHaveBeenCalled()
+    expect(removeWorkloadDir).not.toHaveBeenCalled()
+  })
+
   it('places the launcher in the cgroup before it execs the user command', async () => {
     const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-'))
     await prepareHeavyRoot(heavyRoot)
@@ -47,8 +264,12 @@ describe('Daemon heavy owner operations', () => {
       return child as never
     })
     const operations = createHeavyOperations({ heavyRoot: () => heavyRoot, spawn })
+    const cwd = process.cwd()
+    const env = requestEnv()
 
-    await expect(operations.start('build', ['node', '-e', 'work()'])).resolves.toEqual({
+    await expect(
+      startHeavy(operations, 'build', ['node', '-e', 'work()'], cwd, env),
+    ).resolves.toEqual({
       name: 'build',
       pid: process.pid,
       status: 'started',
@@ -65,8 +286,13 @@ describe('Daemon heavy owner operations', () => {
         'work()',
       ],
       {
+        cwd,
         detached: true,
-        env: process.env,
+        env: {
+          PATH: env.PATH,
+          HOME: '/home/caller',
+          LANG: 'zh_CN.UTF-8',
+        },
         stdio: ['ignore', 'ignore', 'ignore', 'pipe'],
       },
     )
@@ -106,7 +332,7 @@ describe('Daemon heavy owner operations', () => {
         removeWorkloadDir,
       })
 
-      await expect(operations.start('build', ['node'])).rejects.toThrow(
+      await expect(startHeavy(operations, 'build', ['node'])).rejects.toThrow(
         'heavy launcher readiness 无效',
       )
       expect(child.kill).toHaveBeenCalledTimes(1)
@@ -133,13 +359,15 @@ describe('Daemon heavy owner operations', () => {
       removeWorkloadDir,
     })
 
-    await expect(operations.start('build', ['/bin/sleep', '10'])).rejects.toThrow()
+    await expect(startHeavy(operations, 'build', ['/bin/sleep', '10'])).rejects.toThrow()
     expect(removeWorkloadDir).toHaveBeenCalledWith(join(heavyRoot, 'build'))
-    await expect(operations.start('build', ['/bin/sleep', '10'])).rejects.not.toThrow('目录已存在')
+    await expect(startHeavy(operations, 'build', ['/bin/sleep', '10'])).rejects.not.toThrow(
+      '目录已存在',
+    )
     expect(spawn).toHaveBeenCalledTimes(2)
   })
 
-  it('rejects and removes the claim for an X_OK script with a missing interpreter', async () => {
+  it('rejects an X_OK script with a missing interpreter before creating a claim', async () => {
     const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-exec-failure-'))
     await prepareHeavyRoot(heavyRoot)
     const command = join(heavyRoot, 'bad-shebang')
@@ -152,8 +380,8 @@ describe('Daemon heavy owner operations', () => {
       removeWorkloadDir,
     })
 
-    await expect(operations.start('build', [command])).rejects.toThrow('exec')
-    expect(removeWorkloadDir).toHaveBeenCalledWith(join(heavyRoot, 'build'))
+    await expect(startHeavy(operations, 'build', [command])).rejects.toThrow('exec')
+    expect(removeWorkloadDir).not.toHaveBeenCalled()
   })
 
   it('rejects and removes the claim when the real launcher cannot exec an X_OK binary', async () => {
@@ -169,11 +397,11 @@ describe('Daemon heavy owner operations', () => {
       removeWorkloadDir,
     })
 
-    await expect(operations.start('build', [command])).rejects.toThrow('exec')
+    await expect(startHeavy(operations, 'build', [command])).rejects.toThrow('exec')
     expect(removeWorkloadDir).toHaveBeenCalledWith(join(heavyRoot, 'build'))
   })
 
-  it('rejects a non-executable command before spawning and removes the claim', async () => {
+  it('rejects a non-executable command before spawning or creating a claim', async () => {
     const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-executable-'))
     await prepareHeavyRoot(heavyRoot)
     const spawn = vi.fn()
@@ -185,11 +413,11 @@ describe('Daemon heavy owner operations', () => {
       removeWorkloadDir,
     })
 
-    await expect(operations.start('build', ['/definitely/missing/st6-command'])).rejects.toThrow(
-      'exec 目标不可执行',
-    )
+    await expect(
+      startHeavy(operations, 'build', ['/definitely/missing/st6-command']),
+    ).rejects.toThrow('exec 目标不可执行')
     expect(spawn).not.toHaveBeenCalled()
-    expect(removeWorkloadDir).toHaveBeenCalledWith(join(heavyRoot, 'build'))
+    expect(removeWorkloadDir).not.toHaveBeenCalled()
   })
 
   it('kills, waits for empty, removes the claim, and permits the same name after assignment fails', async () => {
@@ -233,9 +461,11 @@ describe('Daemon heavy owner operations', () => {
       }),
     })
 
-    await expect(operations.start('build', ['node'])).rejects.toThrow('launcher readiness failed')
+    await expect(startHeavy(operations, 'build', ['node'])).rejects.toThrow(
+      'launcher readiness failed',
+    )
     expect(order).toEqual(['kill', 'exit', 'wait-empty', 'remove'])
-    await expect(operations.start('build', ['node'])).resolves.toMatchObject({ pid: 5678 })
+    await expect(startHeavy(operations, 'build', ['node'])).resolves.toMatchObject({ pid: 5678 })
   })
 
   it('preserves the start failure and exposes a cleanup failure', async () => {
@@ -265,7 +495,7 @@ describe('Daemon heavy owner operations', () => {
       }),
     })
 
-    const failure = await operations.start('build', ['node']).catch((error: unknown) => error)
+    const failure = await startHeavy(operations, 'build', ['node']).catch((error: unknown) => error)
     expect(failure).toBeInstanceOf(AggregateError)
     expect((failure as AggregateError).cause).toBe(startError)
     expect((failure as AggregateError).errors).toEqual([startError, cleanupError])
@@ -284,9 +514,9 @@ describe('Daemon heavy owner operations', () => {
       removeWorkloadDir,
     })
 
-    await expect(operations.start('build', ['node'])).rejects.toThrow('spawn threw')
+    await expect(startHeavy(operations, 'build', ['node'])).rejects.toThrow('spawn threw')
     expect(removeWorkloadDir).toHaveBeenCalledWith(join(heavyRoot, 'build'))
-    await expect(operations.start('build', ['node'])).rejects.toThrow('spawn threw')
+    await expect(startHeavy(operations, 'build', ['node'])).rejects.toThrow('spawn threw')
   })
 
   it('preserves the start failure when claim removal also fails', async () => {
@@ -317,7 +547,7 @@ describe('Daemon heavy owner operations', () => {
       }),
     })
 
-    const failure = await operations.start('build', ['node']).catch((error: unknown) => error)
+    const failure = await startHeavy(operations, 'build', ['node']).catch((error: unknown) => error)
     expect(failure).toBeInstanceOf(AggregateError)
     expect((failure as AggregateError).cause).toBe(startError)
     expect((failure as AggregateError).errors).toEqual([startError, removeError])
@@ -337,7 +567,7 @@ describe('Daemon heavy owner operations', () => {
       removeWorkloadDir,
     })
 
-    await expect(operations.start('build', ['node'])).rejects.toThrow('spawn failed')
+    await expect(startHeavy(operations, 'build', ['node'])).rejects.toThrow('spawn failed')
     expect(removeWorkloadDir).toHaveBeenCalledWith(join(heavyRoot, 'build'))
     expect(child.kill).toHaveBeenCalledTimes(1)
   })
@@ -350,7 +580,7 @@ describe('Daemon heavy owner operations', () => {
     const spawn = vi.fn()
     const operations = createTestHeavyOperations({ heavyRoot: () => heavyRoot, spawn })
 
-    await expect(operations.start('build', ['node'])).rejects.toThrow('已在运行中')
+    await expect(startHeavy(operations, 'build', ['node'])).rejects.toThrow('已在运行中')
     expect(spawn).not.toHaveBeenCalled()
   })
 
@@ -374,7 +604,7 @@ describe('Daemon heavy owner operations', () => {
       removeWorkloadDir,
     })
 
-    const starting = operations.start('build', ['node'])
+    const starting = startHeavy(operations, 'build', ['node'])
     await vi.waitFor(() => expect(child.listenerCount('exit')).toBe(1))
     child.emit('exit', 0, null)
     releaseReadiness()
@@ -397,7 +627,7 @@ describe('Daemon heavy owner operations', () => {
       removeWorkloadDir,
     })
 
-    await operations.start('build', ['node'])
+    await startHeavy(operations, 'build', ['node'])
     child.emit('exit', 0, null)
     await vi.waitFor(() => expect(removeWorkloadDir).toHaveBeenCalledWith(join(heavyRoot, 'build')))
     expect(await readFile(join(heavyRoot, 'build', 'cgroup.procs'), 'utf8')).toBe('4321')
@@ -428,7 +658,7 @@ describe('Daemon heavy owner operations', () => {
       reportBackgroundError,
     })
 
-    await operations.start('build', ['node'])
+    await startHeavy(operations, 'build', ['node'])
     child.emit('exit', 0, null)
     await vi.waitFor(() =>
       expect(reportBackgroundError).toHaveBeenCalledWith(cleanupError, {
@@ -440,7 +670,7 @@ describe('Daemon heavy owner operations', () => {
     await expect(operations.stop('build')).rejects.toBe(cleanupError)
     expect(waitPopulatedZero).toHaveBeenCalledTimes(1)
     expect(removeWorkloadDir).toHaveBeenCalledTimes(1)
-    await expect(operations.start('build', ['node'])).rejects.toThrow('目录已存在但无活进程')
+    await expect(startHeavy(operations, 'build', ['node'])).rejects.toThrow('目录已存在但无活进程')
   })
 
   it('reports an exit wait failure once without an unhandled rejection', async () => {
@@ -465,7 +695,7 @@ describe('Daemon heavy owner operations', () => {
       reportBackgroundError,
     })
 
-    await operations.start('build', ['node'])
+    await startHeavy(operations, 'build', ['node'])
     child.emit('exit', 0, null)
     await vi.waitFor(() => expect(reportBackgroundError).toHaveBeenCalledTimes(1))
     expect(removeWorkloadDir).not.toHaveBeenCalled()

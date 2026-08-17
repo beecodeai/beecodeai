@@ -73,7 +73,7 @@ describe('managed Runtime Worker startup handshake', () => {
     })
     expect(callbacks[0]).toEqual({
       path: '/api/daemon/runtimeWorker/bootstrap',
-      body: expect.objectContaining({ sessionId: 335153, pid: process.pid }),
+      body: { sessionId: 335153, port: expect.any(Number) },
     })
     expect(callbacks.at(-1)).toEqual({
       path: '/api/daemon/runtimeWorker/startupResult',

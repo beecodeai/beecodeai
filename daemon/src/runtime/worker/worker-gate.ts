@@ -1,7 +1,6 @@
 import type { ChildProcess, SpawnOptions } from 'node:child_process'
 import { accessSync, constants } from 'node:fs'
 
-export const WORKER_GATE_PID_ENV = 'BEECODEAI_WORKER_GATE_PID'
 const FORWARDED_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 
 export interface WorkerGateArguments {
@@ -72,7 +71,7 @@ export async function runWorkerGate(options: RunWorkerGateOptions): Promise<Work
   }
 
   const child = options.spawnWorker(executable!, args, {
-    env: { ...options.env, [WORKER_GATE_PID_ENV]: String(options.pid) },
+    env: options.env,
     stdio: 'inherit',
   })
   const addSignalListener = options.addSignalListener ?? process.on.bind(process)

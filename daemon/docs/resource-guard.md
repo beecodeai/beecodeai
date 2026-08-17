@@ -39,6 +39,19 @@ beecodeai heavy stop <name>           # 停止
   - 例如 daemon CPU=80% physical, MemoryMax=80% physical → heavy CPU=64% physical, MemoryMax=64% physical
 - **生命周期**：跨 session 存活；**daemon restart 会清理 heavy 进程**（`KillMode=control-group`）
 - **所有权**：CLI 只调用 `/api/daemon/heavy/start|list|stop`，不直接读取或写入 cgroup；Daemon 只把启动出的 child PID 写入 workload，绝不迁移自身 PID
+
+### Heavy 的执行目录与环境
+
+`beecodeai heavy <name> -- <cmd> [args...]` 以调用 CLI 时的实际执行条件启动 workload：
+
+- start 请求携带 `process.cwd()`、字符串环境副本和原始 argv 数组；argv 不拼接成 shell 字符串，空参数、Unicode、引号和反斜杠保持原样；
+- Daemon 在创建 cgroup claim 前验证 cwd 存在且为目录；相对 executable 和相对 PATH 条目都按该 cwd 解析；
+- bare command 只按请求 PATH 查找，不读取 Daemon service PATH，也没有默认 PATH 或 cwd fallback；
+- Daemon 严格解析 `BEECODEAI_SESSION_CONTEXT`，从 PATH 的任意位置删除该 Session 的 wrapper 目录，然后删除 context；HOME、locale、代理、Provider 与普通用户变量保持调用方值；
+- cgroup launcher 固定使用 Linux `/bin/bash`，只负责 self-attach、readiness 和 `exec "$@"`，不运行 login profile，也不读取调用方或 Daemon 的 `SHELL`；
+- cwd、Session context 或 executable 无效时 start 明确失败，不启动 workload。
+
+这使 Heavy 与 Agent 在调用点直接执行命令的 PATH、cwd 和普通环境一致，但不会把 Session 身份或 Guard wrapper 带到独立 workload 中。Heavy CLI 必须从有效 Agent Session 环境调用；缺少 canonical Session context 会被拒绝。
 - **去重**：同名 workload 拒绝重复创建
 
 ### 运行环境要求
@@ -167,3 +180,15 @@ POST /api/session/close { id: "<session-id>" }
 - **熔断太激进**：增大 `BEECODEAI_CPU_SUSTAINED_WINDOW_MS` 或 `BEECODEAI_CIRCUIT_BREAKER_GRACE_MS`
 - **内存 OOM 频繁**：增大 `BEECODEAI_SESSION_MEMORY_MAX_PERCENT`
 - **开发调试**：`BEECODEAI_DISABLE_RESOURCE_GUARD=1` 完全关闭资源管控
+
+## Heavy 正式产物验收
+
+安装并启动与待验收 SHA 对应的正式单文件 Daemon 后，在一个有效 Agent Session 中运行：
+
+```bash
+cd daemon
+BEECODEAI_HEAVY_VERIFY_BINARY="$PWD/dist/production/beecodeai-linux-x64" \
+  npm run verify:heavy-environment
+```
+
+arm64 使用 `beecodeai-linux-arm64`。脚本要求 CLI 与已安装 Daemon 的 Build ID 完全一致，并输出 ELF SHA-256；它验证两个 cwd、调用方 PATH 命令、相对 executable、复杂 argv、Session context/wrapper 清理、普通与 Provider 环境保留、Daemon PATH 隔离，以及 `heavy stop` 后 leader/孙进程退出。任何前置条件或断言失败均非零退出，不提供开发构建或旧协议 fallback。

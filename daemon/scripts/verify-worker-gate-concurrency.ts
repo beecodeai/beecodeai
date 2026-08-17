@@ -45,7 +45,7 @@ const callbackServer = createServer(async (request, response) => {
       return
     }
     if (request.url === '/api/daemon/runtimeWorker/bootstrap') {
-      sendJson(response, await supervisor.bootstrap(body.pid, body.port!))
+      sendJson(response, await supervisor.bootstrap(body.port!))
       return
     }
     if (request.url === '/api/daemon/runtimeWorker/startupResult') {

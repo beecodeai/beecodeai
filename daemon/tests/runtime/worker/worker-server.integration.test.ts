@@ -149,7 +149,7 @@ describe('managed Runtime Worker HTTP server', () => {
     })
     expect(callbacks[0]).toEqual({
       path: '/api/daemon/runtimeWorker/bootstrap',
-      body: { sessionId: 335153, pid: process.pid, port },
+      body: { sessionId: 335153, port },
     })
 
     const baseUrl = `http://127.0.0.1:${port}`

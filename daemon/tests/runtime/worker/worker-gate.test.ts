@@ -43,7 +43,7 @@ describe('managed Runtime Worker gate', () => {
       process.execPath,
       ['--import', 'tsx', '/worker-entry.ts'],
       expect.objectContaining({
-        env: { PATH: '/usr/bin', BEECODEAI_WORKER_GATE_PID: '4312' },
+        env: { PATH: '/usr/bin' },
         stdio: 'inherit',
       }),
     )

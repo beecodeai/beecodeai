@@ -12,11 +12,12 @@ import {
 } from 'node:fs/promises'
 import { delimiter, join, resolve } from 'node:path'
 import { type HeavyWorkloadStats, readHeavyWorkloadStats } from '../resources/heavy-stats'
-import { resolveLoginShellExecutable } from './login-shell'
+import { buildHeavyEnvironment } from './heavy-environment'
 
 const POPULATED_TIMEOUT_MS = 30_000
 const EXEC_CONFIRM_TIMEOUT_MS = 5_000
 const HEAVY_LAUNCH_READY = 'BEECODEAI_HEAVY_READY\n'
+const HEAVY_LAUNCHER = '/bin/bash'
 const HEAVY_LAUNCH_SCRIPT =
   'if ! printf "%s" "$$" > "$1"; then exit 70; fi; if ! printf "BEECODEAI_HEAVY_READY\\n" >&3; then exit 71; fi; exec 3>&-; shift; exec "$@"'
 
@@ -28,7 +29,12 @@ interface ExecutableTarget {
 }
 
 export interface HeavyOperations {
-  start(name: string, argv: string[]): Promise<{ name: string; pid: number; status: 'started' }>
+  start(
+    name: string,
+    argv: string[],
+    cwd: string,
+    env: Record<string, string>,
+  ): Promise<{ name: string; pid: number; status: 'started' }>
   list(): Promise<HeavyWorkloadStats[]>
   stop(name: string): Promise<void>
 }
@@ -53,7 +59,13 @@ export function createHeavyOperations(options: {
   const waitLauncherReady = options.waitLauncherReady ?? waitForLauncherReady
 
   return {
-    async start(name, argv) {
+    async start(name, argv, cwd, sourceEnv) {
+      const cwdStat = await stat(cwd)
+      if (!cwdStat.isDirectory()) throw new Error(`heavy workload cwd 不是目录: ${cwd}`)
+      const env = buildHeavyEnvironment(sourceEnv)
+      const [command] = argv
+      const executable = await assertExecutable(command, cwd, env)
+
       const heavyRoot = options.heavyRoot()
       await ensureHeavyRootReady(heavyRoot)
       const cgroupPath = join(heavyRoot, name)
@@ -83,10 +95,8 @@ export function createHeavyOperations(options: {
       workloadCleanups.set(cgroupPath, cleanupOnce)
 
       try {
-        const [command] = argv
-        const executable = await assertExecutable(command)
         child = spawn(
-          resolveLoginShellExecutable(process.platform, process.env),
+          HEAVY_LAUNCHER,
           [
             '-c',
             HEAVY_LAUNCH_SCRIPT,
@@ -95,8 +105,9 @@ export function createHeavyOperations(options: {
             ...argv,
           ],
           {
+            cwd,
             detached: true,
-            env: process.env,
+            env,
             stdio: ['ignore', 'ignore', 'ignore', 'pipe'],
           },
         )
@@ -236,14 +247,17 @@ async function cleanupWorkloadClaim(
   }
 }
 
-async function assertExecutable(command: string | undefined): Promise<ExecutableTarget> {
+async function assertExecutable(
+  command: string | undefined,
+  cwd: string,
+  env: Readonly<Record<string, string>>,
+): Promise<ExecutableTarget> {
   if (!command) throw new Error('heavy workload 命令不能为空')
   const candidates = command.includes('/')
-    ? [resolve(command)]
-    : (process.env.PATH ?? '')
-        .split(delimiter)
-        .filter(Boolean)
-        .map((path) => join(path, command))
+    ? [resolve(cwd, command)]
+    : env.PATH === undefined
+      ? []
+      : env.PATH.split(delimiter).map((path) => resolve(cwd, path, command))
   for (const candidate of candidates) {
     try {
       await access(candidate, 1)
@@ -309,9 +323,7 @@ async function waitForLauncherExec(
 ): Promise<void> {
   if (child.pid === undefined) throw new Error('heavy launcher PID 不可用')
   const deadline = Date.now() + EXEC_CONFIRM_TIMEOUT_MS
-  const launcherExecutable = await realpath(
-    resolveLoginShellExecutable(process.platform, process.env),
-  )
+  const launcherExecutable = await realpath(HEAVY_LAUNCHER)
   while (Date.now() < deadline) {
     let commandLine: Buffer
     let runningExecutable: string

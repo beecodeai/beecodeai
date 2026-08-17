@@ -18,13 +18,21 @@ describe('Daemon heavy HTTP API', () => {
     const response = await app.request('/api/daemon/heavy/start', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-request-id': 'heavy-r1' },
-      body: JSON.stringify({ name: 'build', argv: ['node', '-e', 'work()'] }),
+      body: JSON.stringify({
+        name: 'build',
+        argv: ['node', '', '-e', 'work()'],
+        cwd: '/workspace',
+        env: { PATH: '/usr/bin', EMPTY: '' },
+      }),
     })
 
     expect(response.status).toBe(200)
     expect(response.headers.get('x-request-id')).toBe('heavy-r1')
     expect(await response.json()).toEqual({ name: 'build', pid: 4321, status: 'started' })
-    expect(start).toHaveBeenCalledWith('build', ['node', '-e', 'work()'])
+    expect(start).toHaveBeenCalledWith('build', ['node', '', '-e', 'work()'], '/workspace', {
+      PATH: '/usr/bin',
+      EMPTY: '',
+    })
   })
 
   it('rejects unknown body fields before touching the cgroup owner', async () => {
@@ -33,7 +41,13 @@ describe('Daemon heavy HTTP API', () => {
     const response = await app.request('/api/daemon/heavy/start', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name: 'build', argv: ['node'], unexpected: true }),
+      body: JSON.stringify({
+        name: 'build',
+        argv: ['node'],
+        cwd: '/workspace',
+        env: {},
+        unexpected: true,
+      }),
     })
 
     expect(response.status).toBe(400)
