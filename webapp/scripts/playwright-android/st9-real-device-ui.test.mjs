@@ -279,7 +279,7 @@ test('createFixture builds isolated business data and preserves attachment bytes
         'memory/add': { affectedMemoryIds: [1, 2, 3] },
         'memory/forget': { affectedMemoryIds: [3] },
         'memory/list': {
-          effectiveContext: { capacityChars: 8_000, usedChars: 7_800 },
+          effectiveContexts: { agent: { capacityChars: 8_000, usedChars: 7_800 } },
           items: [
             { id: 1, status: 'active' },
             { id: 2, status: 'overflow' },
@@ -323,7 +323,19 @@ test('createFixture builds isolated business data and preserves attachment bytes
     memoryAdds.map((call) => call.params.contents[0].length),
     [7_800, 8_200, 'ST-9 forgotten memory'.length],
   )
-  assert.ok(calls.some((call) => call.method === 'memory/list'))
+  assert.ok(
+    memoryAdds.every(
+      (call) => call.params.scope === 'agent' && !('includeForgotten' in call.params),
+    ),
+  )
+  assert.ok(
+    calls.some(
+      (call) =>
+        call.method === 'memory/list' &&
+        call.params.includeForgotten === true &&
+        call.params.scopes?.[0] === 'agent',
+    ),
+  )
 })
 
 test('AdbClient passes arguments without a shell and captures exact bytes', async () => {

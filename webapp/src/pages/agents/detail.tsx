@@ -247,7 +247,7 @@ export function AgentDetail() {
           >
             <div>
               <p id="agent-memory-heading" className="text-sm font-medium">
-                Memory
+                Agent Memory
               </p>
               <p className="mt-1 text-xs text-muted-foreground">查看 Agent 现在记住了什么</p>
             </div>

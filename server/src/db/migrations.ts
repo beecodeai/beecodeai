@@ -5,6 +5,7 @@ export const SERVER_MIGRATION_ID = '0000_server_canonical'
 const REMOVE_AGENT_SELF_TEST_LOCKS_MIGRATION_ID = '0001_remove_agent_self_test_locks'
 const ATTACHMENT_MIGRATION_ID = '0002_attachment_identity'
 const RELAX_GIT_REPO_URL_MIGRATION_ID = '0003_relax_git_repo_url'
+const MEMORY_SCOPES_MIGRATION_ID = '0004_memory_scopes'
 const migrationSql = readFileSync(
   join(import.meta.dirname, '../../drizzle/0000_server_canonical.sql'),
   'utf8',
@@ -19,6 +20,10 @@ const attachmentSql = readFileSync(
 )
 const relaxGitRepoUrlSql = readFileSync(
   join(import.meta.dirname, '../../drizzle/0003_relax_git_repo_url.sql'),
+  'utf8',
+)
+const memoryScopesSql = readFileSync(
+  join(import.meta.dirname, '../../drizzle/0004_memory_scopes.sql'),
   'utf8',
 )
 function userTables(sqlite: Database.Database): string[] {
@@ -92,5 +97,21 @@ export function migrateServerDatabase(sqlite: Database.Database): void {
       })()
       sqlite.pragma('foreign_keys = ON')
     } else recordMigration(sqlite, RELAX_GIT_REPO_URL_MIGRATION_ID)
+  }
+  if (!migrationApplied(sqlite, MEMORY_SCOPES_MIGRATION_ID)) {
+    const hasLegacyMemories = userTables(sqlite).includes('agentMemories')
+    if (hasLegacyMemories) {
+      sqlite.pragma('foreign_keys = OFF')
+      try {
+        sqlite.transaction(() => {
+          sqlite.exec(memoryScopesSql)
+          recordMigration(sqlite, MEMORY_SCOPES_MIGRATION_ID)
+        })()
+      } finally {
+        sqlite.pragma('foreign_keys = ON')
+      }
+      const violations = sqlite.pragma('foreign_key_check') as unknown[]
+      if (violations.length > 0) throw new Error('MemoryScopesMigrationForeignKeyViolation')
+    } else recordMigration(sqlite, MEMORY_SCOPES_MIGRATION_ID)
   }
 }

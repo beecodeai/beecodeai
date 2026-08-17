@@ -558,10 +558,24 @@ describe('runV5Import', () => {
       },
     ])
 
-    // agentMemories / collections：引用数字化
+    // memories / collections：引用数字化
     expect(
-      target.prepare('SELECT id,agentId,createdTaskId,lastUsedTaskId FROM agentMemories').all(),
-    ).toEqual([{ id: 7, agentId: 2, createdTaskId: 2001, lastUsedTaskId: 2002 }])
+      target
+        .prepare(
+          'SELECT id,scope,agentId,repoId,createdTaskId,lastUsedTaskId,usedTaskCount FROM memories',
+        )
+        .all(),
+    ).toEqual([
+      {
+        id: 7,
+        scope: 'agent',
+        agentId: 2,
+        repoId: null,
+        createdTaskId: 2001,
+        lastUsedTaskId: 2002,
+        usedTaskCount: 0,
+      },
+    ])
     expect(target.prepare('SELECT id,name,repoIds FROM collections').all()).toEqual([
       { id: 3, name: '清单A', repoIds: '[2,1]' },
     ])

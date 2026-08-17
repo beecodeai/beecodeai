@@ -61,10 +61,17 @@ const validContext = {
     updatedAt: 2,
   },
   referencedRepos: [],
+  agentMemory: `<agent_memory scope="agent">
+  <memory id="1" maintained_by="agent">
+    memory
+  </memory>
+</agent_memory>`,
   memories: [
     {
       id: 1,
+      scope: 'agent',
       agentId: 603396,
+      repoId: null,
       content: 'memory',
       maintainedBy: 'agent',
       createdAt: 1,
@@ -95,6 +102,35 @@ describe('SessionServerClient', () => {
     await expect(
       client.getExecutionContext({ sessionId: 335153, taskId: 1013, agentId: 603396 }),
     ).resolves.toEqual(validContext)
+  })
+
+  it('accepts Repo Memory owned by the current repository', async () => {
+    const context = {
+      ...validContext,
+      agentMemory: '',
+      memories: [
+        ...validContext.memories,
+        {
+          ...validContext.memories[0],
+          id: 2,
+          scope: 'repo' as const,
+          agentId: null,
+          repoId: validContext.repo.id,
+          content: 'shared repo memory',
+        },
+      ],
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => json(context)),
+    )
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 859458,
+    })
+    await expect(
+      client.getExecutionContext({ sessionId: 335153, taskId: 1013, agentId: 603396 }),
+    ).resolves.toEqual(context)
   })
 
   it('accepts canonical systemTest placement without user-owned assets', async () => {
@@ -168,11 +204,27 @@ describe('SessionServerClient', () => {
       },
     ],
     [
-      'memory agent mismatch',
+      'Agent Memory owner mismatch',
+      {
+        ...validContext,
+        agentMemory: '',
+        memories: [
+          { ...validContext.memories[0], agentId: 536641, content: 'MEMORY_CANARY_SECRET' },
+        ],
+      },
+    ],
+    [
+      'Repo Memory owner mismatch',
       {
         ...validContext,
         memories: [
-          { ...validContext.memories[0], agentId: 536641, content: 'MEMORY_CANARY_SECRET' },
+          {
+            ...validContext.memories[0],
+            scope: 'repo',
+            agentId: null,
+            repoId: 999,
+            content: 'MEMORY_CANARY_SECRET',
+          },
         ],
       },
     ],

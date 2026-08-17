@@ -33,9 +33,10 @@ describe('openManagedRuntime', () => {
       warnings: [],
     }
     const setHint = vi.fn()
+    const createWorker = vi.fn(async () => worker as never)
     const runtime = await openManagedRuntime({
       registry: reg as never,
-      createWorker: vi.fn(async () => worker as never),
+      createWorker,
       createScope: vi.fn(async () => ({}) as never),
       unregisterScope: vi.fn(),
       setRuntimeSessionId: setHint,
@@ -43,10 +44,37 @@ describe('openManagedRuntime', () => {
       request: { sessionId: 335153, taskId: 1013, agentId: 603396 },
       materialization: {
         context: {
-          agent: { runtimeType: 'claude', providerId: 462068 },
-          repo: { repoType: 'git', subdirectory: null },
-          memories: [],
-          task: {},
+          agent: {
+            id: 603396,
+            name: 'Agent',
+            description: '',
+            runtimeType: 'claude',
+            providerId: 462068,
+          },
+          repo: {
+            id: 44,
+            repoType: 'git',
+            gitUrl: 'git@example/repo.git',
+            branch: 'main',
+            description: null,
+            subdirectory: null,
+            localPath: null,
+          },
+          agentMemory: `<agent_memory scope="agent">
+  <memory id="3" maintained_by="human">
+    personal &lt;rule&gt;
+  </memory>
+</agent_memory>
+<agent_memory scope="repo">
+  <memory id="9" maintained_by="agent">
+    repo &amp; shared
+  </memory>
+</agent_memory>`,
+          memories: [
+            { id: 3, scope: 'agent', content: 'personal <rule>', maintainedBy: 'human' },
+            { id: 9, scope: 'repo', content: 'repo & shared', maintainedBy: 'agent' },
+          ],
+          task: { id: 1013 },
           session: {},
         },
         credentials: [],
@@ -59,6 +87,22 @@ describe('openManagedRuntime', () => {
     expect(reg.registerPlaceholder).toHaveBeenCalledWith(335153)
     expect(reg.attachTurnQueue).toHaveBeenCalledWith(335153)
     expect(setHint).toHaveBeenCalledWith(335153, 'runtime-2')
+    expect(createWorker).toHaveBeenCalledWith(
+      expect.objectContaining({
+        context: expect.objectContaining({
+          agentMemory: `<agent_memory scope="agent">
+  <memory id="3" maintained_by="human">
+    personal &lt;rule&gt;
+  </memory>
+</agent_memory>
+<agent_memory scope="repo">
+  <memory id="9" maintained_by="agent">
+    repo &amp; shared
+  </memory>
+</agent_memory>`,
+        }),
+      }),
+    )
     expect(worker.activate).toHaveBeenCalledOnce()
     expect(worker.activate.mock.invocationCallOrder[0]).toBeLessThan(
       reg.openWorkerSession.mock.invocationCallOrder[0]!,
@@ -108,6 +152,7 @@ describe('openManagedRuntime', () => {
               localPath: null,
             },
             task: { id: 1013 },
+            agentMemory: '',
             memories: [],
           },
           provider: { providerId: 462068, env: {} },
@@ -163,6 +208,7 @@ describe('openManagedRuntime', () => {
               localPath: null,
             },
             task: { id: 1013 },
+            agentMemory: '',
             memories: [],
           },
           provider: { providerId: 462068, env: {} },
@@ -222,6 +268,7 @@ describe('openManagedRuntime', () => {
               localPath: null,
             },
             task: { id: 1013 },
+            agentMemory: '',
             memories: [],
           },
           provider: { providerId: 462068, env: {} },
@@ -270,6 +317,7 @@ describe('openManagedRuntime', () => {
               localPath: null,
             },
             task: { id: 1013 },
+            agentMemory: '',
             memories: [],
           },
           provider: { providerId: 462068, env: {} },
@@ -337,6 +385,7 @@ it('converges a managed Worker close failure to failed after the Worker is alrea
               localPath: null,
             },
             task: { id: 1013 },
+            agentMemory: '',
             memories: [],
           },
           provider: { providerId: 462068, env: {} },
@@ -415,6 +464,7 @@ it('exposes managed Worker shutdown failure to explicit stop callers', async () 
           localPath: null,
         },
         task: { id: 1013 },
+        agentMemory: '',
         memories: [],
       },
       provider: { providerId: 462068, env: {} },
@@ -541,6 +591,7 @@ it('composes supervisor shutdown failure through Registry and Manager terminal s
               localPath: null,
             },
             task: { id: 1013 },
+            agentMemory: '',
             memories: [],
           },
           provider: { providerId: 462068, env: {} },

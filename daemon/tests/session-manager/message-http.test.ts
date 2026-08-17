@@ -100,6 +100,7 @@ function validContext(repoPath: string) {
       updatedAt: 2,
     },
     referencedRepos: [],
+    agentMemory: '',
     memories: [],
   }
 }

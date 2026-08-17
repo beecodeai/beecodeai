@@ -220,7 +220,8 @@ function clearBusinessTables(db: Database.Database): void {
   const order = [
     'taskEvents',
     'sessions',
-    'agentMemories',
+    'memoryReinforces',
+    'memories',
     'tasks',
     'agents',
     'attachments',
@@ -475,12 +476,12 @@ function importAgents(ctx: ImportContext): void {
 
 function importAgentMemories(ctx: ImportContext): void {
   const { source, target, maps, report } = ctx
-  const table = 'agentMemories'
+  const table = 'memories'
   const sourceCount = (
     source.prepare(`SELECT COUNT(*) AS n FROM agent_memories`).get() as { n: number }
   ).n
   const insert = target.prepare(
-    'INSERT INTO agentMemories(id,agentId,content,maintainedBy,createdTaskId,lastUsedTaskId,lastActivatedAt,createdAt,updatedAt,deletedAt) VALUES(?,?,?,?,?,?,?,?,?,?)',
+    "INSERT INTO memories(id,scope,agentId,repoId,content,maintainedBy,createdTaskId,createdAgentId,lastUsedTaskId,usedTaskCount,lastActivatedAt,createdAt,updatedAt,deletedAt) VALUES(?,'agent',?,NULL,?,?,?,NULL,?,0,?,?,?,?)",
   )
   const mapTask = (value: string | null, label: string): number | null => {
     if (value === null) return null

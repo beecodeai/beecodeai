@@ -77,6 +77,7 @@ function validContext(dir: string) {
       updatedAt: 2,
     },
     referencedRepos: [],
+    agentMemory: '',
     memories: [],
   }
 }
@@ -226,6 +227,7 @@ describe('Session composition restart boundary', () => {
         updatedAt: 2,
       },
       referencedRepos: [],
+      agentMemory: '',
       memories: [],
     }
     vi.stubGlobal(

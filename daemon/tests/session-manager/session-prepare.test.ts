@@ -10,6 +10,7 @@ const context = {
     { id: 'rr1', credentialIds: [730758, 488764] },
     { id: 'rr2', credentialIds: [822812, 125972] },
   ],
+  agentMemory: '',
   memories: [],
 } as never
 

@@ -202,9 +202,9 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
   if (!getRow(sqlite, 'repos', p.id)) objectNotFound('repo', p.id)
   const used = sqlite
     .prepare(
-      `SELECT 1 FROM tasks WHERE repoId=? OR EXISTS(SELECT 1 FROM json_each(referencedRepoIds) WHERE value=?) UNION ALL SELECT 1 FROM collections WHERE EXISTS(SELECT 1 FROM json_each(repoIds) WHERE value=?) LIMIT 1`,
+      `SELECT 1 FROM tasks WHERE repoId=? OR EXISTS(SELECT 1 FROM json_each(referencedRepoIds) WHERE value=?) UNION ALL SELECT 1 FROM collections WHERE EXISTS(SELECT 1 FROM json_each(repoIds) WHERE value=?) UNION ALL SELECT 1 FROM memories WHERE repoId=? LIMIT 1`,
     )
-    .get(p.id, p.id, p.id)
+    .get(p.id, p.id, p.id, p.id)
   if (used)
     throw new RpcError('ObjectInUse', 'Repo is in use', {
       objectType: 'repo',

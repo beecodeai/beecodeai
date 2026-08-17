@@ -118,13 +118,14 @@ describe('canonical database', () => {
     const schema = inspectCanonicalSchema(db.sqlite)
     expect(schema.tables).toEqual([
       '__server_migrations',
-      'agentMemories',
       'agents',
       'attachments',
       'collections',
       'computers',
       'credentialFiles',
       'credentials',
+      'memories',
+      'memoryReinforces',
       'modelProviders',
       'pullRequests',
       'repos',
@@ -153,6 +154,7 @@ describe('canonical database', () => {
     expect(schema.ddl.join('\n')).not.toContain('idx_tasks_repo_num')
     for (const table of [
       'computers',
+      'memories',
       'modelProviders',
       'credentials',
       'agents',
@@ -166,7 +168,9 @@ describe('canonical database', () => {
       ['credentialFiles', 'credentialId'],
       ['agents', 'computerId'],
       ['agents', 'providerId'],
-      ['agentMemories', 'agentId'],
+      ['memories', 'agentId'],
+      ['memories', 'repoId'],
+      ['memories', 'createdAgentId'],
       ['repos', 'computerId'],
       ['tasks', 'repoId'],
       ['taskEvents', 'taskId'],
@@ -176,8 +180,10 @@ describe('canonical database', () => {
       ['sessions', 'agentId'],
       ['sessions', 'computerId'],
       ['attachments', 'taskId'],
-      ['agentMemories', 'createdTaskId'],
-      ['agentMemories', 'lastUsedTaskId'],
+      ['memories', 'createdTaskId'],
+      ['memories', 'lastUsedTaskId'],
+      ['memoryReinforces', 'memoryId'],
+      ['memoryReinforces', 'taskId'],
     ] as const) {
       const info = db.sqlite.prepare(`PRAGMA table_info(${table})`).all() as Array<{
         name: string

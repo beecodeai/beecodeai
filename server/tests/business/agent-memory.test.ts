@@ -70,10 +70,10 @@ function insertMemory(input: {
 }) {
   const result = db.sqlite
     .prepare(
-      `INSERT INTO agentMemories(
-        agentId,content,maintainedBy,createdTaskId,lastUsedTaskId,
-        lastActivatedAt,createdAt,updatedAt,deletedAt
-      ) VALUES(1,?,?,NULL,NULL,?,?,?,?)`,
+      `INSERT INTO memories(
+        scope,agentId,repoId,content,maintainedBy,createdTaskId,createdAgentId,lastUsedTaskId,
+        usedTaskCount,lastActivatedAt,createdAt,updatedAt,deletedAt
+      ) VALUES('agent',1,NULL,?,?,NULL,NULL,NULL,0,?,?,?,?)`,
     )
     .run(
       input.content,
@@ -86,13 +86,14 @@ function insertMemory(input: {
   return Number(result.lastInsertRowid)
 }
 
-const humanActor = () => ({
+const humanActor = () => ({ authorType: 'human' as const })
+const humanProjection = (includeForgotten = false) => ({
+  ...humanActor(),
+  scopes: ['agent'] as const,
   agentId: 1,
-  authorType: 'human' as const,
-  includeForgotten: true,
+  includeForgotten,
 })
 const agentActor = () => ({
-  agentId: 1,
   authorType: 'agent' as const,
   authorId: 1,
   authorTaskId: taskId,
@@ -104,11 +105,11 @@ describe('Server-owned Agent Memory contract', () => {
     const overflowId = insertMemory({ content: 'too large', lastActivatedAt: 200 })
     const laterId = insertMemory({ content: '', lastActivatedAt: 100 })
 
-    const result = await rpc('memory/list', { agentId: 1, includeForgotten: false })
+    const result = await rpc('memory/list', humanProjection())
 
     expect(result.response.status).toBe(200)
     expect(result.body).toEqual({
-      effectiveContext: { capacityChars: 8_000, usedChars: 8_000 },
+      effectiveContexts: { agent: { capacityChars: 8_000, usedChars: 8_000 } },
       items: [
         expect.objectContaining({
           id: exactId,
@@ -122,45 +123,36 @@ describe('Server-owned Agent Memory contract', () => {
     })
   })
 
-  it('returns camelCase state and completes the Human forget restore purge lifecycle', async () => {
-    const added = await rpc('memory/add', { ...humanActor(), contents: ['first', 'second'] })
-    expect(added.response.status).toBe(200)
-    expect(added.body).toMatchObject({
-      effectiveContext: { capacityChars: 8_000, usedChars: 11 },
-      affectedMemoryIds: [expect.any(Number), expect.any(Number)],
-      items: [
-        expect.objectContaining({ maintainedBy: 'human', status: 'active', contentChars: 6 }),
-        expect.objectContaining({ maintainedBy: 'human', status: 'active', contentChars: 5 }),
-      ],
+  it('returns simple mutation receipts and completes the Human lifecycle', async () => {
+    const added = await rpc('memory/add', {
+      ...humanActor(),
+      agentId: 1,
+      contents: ['first', 'second'],
     })
-    expect(JSON.stringify(added.body)).not.toMatch(
-      /effective_context|affected_memory_ids|maintained_by/,
-    )
+    expect(added.response.status).toBe(200)
+    expect(added.body).toEqual({ affectedMemoryIds: [expect.any(Number), expect.any(Number)] })
     const ids = added.body.affectedMemoryIds as number[]
 
-    const forgotten = await rpc('memory/forget', { ...humanActor(), ids })
-    expect(forgotten.body).toMatchObject({
-      affectedMemoryIds: ids,
-      effectiveContext: { usedChars: 0 },
-      items: [
-        expect.objectContaining({ id: ids[1], status: 'forgotten', rank: null }),
-        expect.objectContaining({ id: ids[0], status: 'forgotten', rank: null }),
-      ],
+    expect((await rpc('memory/list', humanProjection(true))).body).toMatchObject({
+      effectiveContexts: { agent: { capacityChars: 8_000, usedChars: 11 } },
+      items: expect.arrayContaining(
+        ids.map((id) => expect.objectContaining({ id, status: 'active' })),
+      ),
     })
-
-    const restored = await rpc('memory/restore', { ...humanActor(), ids })
-    expect(restored.body).toMatchObject({ affectedMemoryIds: ids })
-    expect(
-      (restored.body.items as Array<{ status: string }>).every((item) => item.status === 'active'),
-    ).toBe(true)
-
+    expect((await rpc('memory/forget', { ...humanActor(), ids })).body).toEqual({
+      affectedMemoryIds: ids,
+    })
+    expect((await rpc('memory/list', humanProjection(true))).body.items).toEqual(
+      expect.arrayContaining(ids.map((id) => expect.objectContaining({ id, status: 'forgotten' }))),
+    )
+    expect((await rpc('memory/restore', { ...humanActor(), ids })).body).toEqual({
+      affectedMemoryIds: ids,
+    })
     await rpc('memory/forget', { ...humanActor(), ids })
-    const purged = await rpc('memory/purge', { ...humanActor(), ids })
-    expect(purged.body).toEqual({
+    expect((await rpc('memory/purge', { ...humanActor(), ids })).body).toEqual({
       affectedMemoryIds: ids,
-      effectiveContext: { capacityChars: 8_000, usedChars: 0 },
-      items: [],
     })
+    expect((await rpc('memory/list', humanProjection(true))).body.items).toEqual([])
   })
 
   it('requires the full Agent actor triple but allows Human mutations without author IDs', async () => {
@@ -182,11 +174,7 @@ describe('Server-owned Agent Memory contract', () => {
 
     const agent = await rpc('memory/add', { ...agentActor(), contents: ['agent fact'] })
     expect(agent.response.status).toBe(200)
-    expect(agent.body.items).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ content: 'agent fact', maintainedBy: 'agent' }),
-      ]),
-    )
+    expect(agent.body).toEqual({ affectedMemoryIds: [expect.any(Number)] })
   })
 
   it('rejects an invalid batch without partial writes and makes same-task reinforce a no-op', async () => {
@@ -200,7 +188,7 @@ describe('Server-owned Agent Memory contract', () => {
     expect(invalid.response.status).toBe(400)
     expect(
       db.sqlite
-        .prepare('SELECT count(*) FROM agentMemories WHERE id IN (?,?) AND deletedAt IS NOT NULL')
+        .prepare('SELECT count(*) FROM memories WHERE id IN (?,?) AND deletedAt IS NOT NULL')
         .pluck()
         .get(ids[0], ids[1]),
     ).toBe(0)
@@ -218,8 +206,8 @@ describe('Server-owned Agent Memory contract', () => {
         authorId: 999,
         contents: ['fact'],
       }),
-      'InvalidParams',
-      'Agent 身份不匹配',
+      'ObjectNotFound',
+      'Agent 999 不存在',
     )
     expectRpcError(
       await rpc('memory/add', {
@@ -239,7 +227,7 @@ describe('Server-owned Agent Memory contract', () => {
       contents: ['fact'],
     })
     expectRpcError(notMember, 'InvalidParams', '不是 Task 当前成员')
-    expect(db.sqlite.prepare('SELECT count(*) FROM agentMemories').pluck().get()).toBe(0)
+    expect(db.sqlite.prepare('SELECT count(*) FROM memories').pluck().get()).toBe(0)
   })
 
   it('prevents Agent edits and forgets of Human Memory and reserves restore purge for Human', async () => {
@@ -258,12 +246,12 @@ describe('Server-owned Agent Memory contract', () => {
         content: 'agent rewrite',
       }),
       'InvalidParams',
-      'Human 管理的 Memory 不能由 Agent 编辑',
+      'Human 管理的 Memory 不能由 Agent 修改或忘记',
     )
     expectRpcError(
       await rpc('memory/forget', { ...agentActor(), ids: [activeHumanId] }),
       'InvalidParams',
-      'Human 管理的 Memory 不能由 Agent 忘记',
+      'Human 管理的 Memory 不能由 Agent 修改或忘记',
     )
     expectRpcError(
       await rpc('memory/restore', { ...agentActor(), ids: [forgottenAgentId] }),
@@ -287,21 +275,16 @@ describe('Server-owned Agent Memory contract', () => {
     )
 
     expect(
-      db.sqlite.prepare('SELECT content FROM agentMemories WHERE id=?').pluck().get(activeHumanId),
+      db.sqlite.prepare('SELECT content FROM memories WHERE id=?').pluck().get(activeHumanId),
     ).toBe('human active')
     expect(
-      db.sqlite
-        .prepare('SELECT count(*) FROM agentMemories WHERE id=?')
-        .pluck()
-        .get(forgottenAgentId),
+      db.sqlite.prepare('SELECT count(*) FROM memories WHERE id=?').pluck().get(forgottenAgentId),
     ).toBe(1)
   })
 
   it('edit clears last-used provenance and repeated same-task reinforce preserves timestamps', async () => {
     const id = insertMemory({ content: 'agent memory', lastActivatedAt: 10, maintainedBy: 'agent' })
-    db.sqlite
-      .prepare('UPDATE agentMemories SET lastUsedTaskId=?,updatedAt=? WHERE id=?')
-      .run('older-task', 10, id)
+    db.sqlite.prepare('UPDATE memories SET lastUsedTaskId=?,updatedAt=? WHERE id=?').run(99, 10, id)
 
     const edited = await rpc('memory/edit', {
       ...agentActor(),
@@ -310,21 +293,21 @@ describe('Server-owned Agent Memory contract', () => {
     })
     expect(edited.response.status).toBe(200)
     const afterEdit = db.sqlite
-      .prepare('SELECT lastUsedTaskId,lastActivatedAt FROM agentMemories WHERE id=?')
-      .get(id) as { lastUsedTaskId: string | null; lastActivatedAt: number }
+      .prepare('SELECT lastUsedTaskId,lastActivatedAt FROM memories WHERE id=?')
+      .get(id) as { lastUsedTaskId: number | null; lastActivatedAt: number }
     expect(afterEdit.lastUsedTaskId).toBeNull()
     expect(afterEdit.lastActivatedAt).toBeGreaterThan(10)
 
     const first = await rpc('memory/reinforce', { ...agentActor(), ids: [id] })
     expect(first.response.status).toBe(200)
     const afterFirst = db.sqlite
-      .prepare('SELECT lastUsedTaskId,lastActivatedAt,updatedAt FROM agentMemories WHERE id=?')
+      .prepare('SELECT lastUsedTaskId,lastActivatedAt,updatedAt FROM memories WHERE id=?')
       .get(id)
     const second = await rpc('memory/reinforce', { ...agentActor(), ids: [id] })
     expect(second.body).toMatchObject({ affectedMemoryIds: [] })
     expect(
       db.sqlite
-        .prepare('SELECT lastUsedTaskId,lastActivatedAt,updatedAt FROM agentMemories WHERE id=?')
+        .prepare('SELECT lastUsedTaskId,lastActivatedAt,updatedAt FROM memories WHERE id=?')
         .get(id),
     ).toEqual(afterFirst)
   })
@@ -341,12 +324,12 @@ describe('Server-owned Agent Memory contract', () => {
     const otherId = Number(
       db.sqlite
         .prepare(
-          `INSERT INTO agentMemories(agentId,content,maintainedBy,createdTaskId,lastUsedTaskId,lastActivatedAt,createdAt,updatedAt,deletedAt)
-           VALUES(2,'other','agent',NULL,NULL,90,90,90,NULL)`,
+          `INSERT INTO memories(scope,agentId,repoId,content,maintainedBy,createdTaskId,createdAgentId,lastUsedTaskId,usedTaskCount,lastActivatedAt,createdAt,updatedAt,deletedAt)
+           VALUES('agent',2,NULL,'other','agent',NULL,NULL,NULL,0,90,90,90,NULL)`,
         )
         .run().lastInsertRowid,
     )
-    const countBefore = db.sqlite.prepare('SELECT count(*) FROM agentMemories').pluck().get()
+    const countBefore = db.sqlite.prepare('SELECT count(*) FROM memories').pluck().get()
 
     expectRpcError(
       await rpc('memory/add', { ...agentActor(), contents: ['valid', '   '] }),
@@ -361,15 +344,12 @@ describe('Server-owned Agent Memory contract', () => {
     expectRpcError(
       await rpc('memory/forget', { ...agentActor(), ids: [firstId, otherId] }),
       'InvalidParams',
-      '部分 Memory 不存在或不属于该 Agent',
+      '部分 Memory 不属于当前 Agent 或当前仓库',
     )
 
-    expect(db.sqlite.prepare('SELECT count(*) FROM agentMemories').pluck().get()).toBe(countBefore)
+    expect(db.sqlite.prepare('SELECT count(*) FROM memories').pluck().get()).toBe(countBefore)
     expect(
-      db.sqlite
-        .prepare('SELECT count(*) FROM agentMemories WHERE deletedAt IS NOT NULL')
-        .pluck()
-        .get(),
+      db.sqlite.prepare('SELECT count(*) FROM memories WHERE deletedAt IS NOT NULL').pluck().get(),
     ).toBe(0)
   })
 

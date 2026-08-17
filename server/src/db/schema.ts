@@ -1,5 +1,13 @@
 import { sql } from 'drizzle-orm'
-import { check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import {
+  check,
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from 'drizzle-orm/sqlite-core'
 import { AGENT_RUNTIME_TYPES } from '../schemas/runtime-types.js'
 
 const runtimeTypesSql = sql.raw(AGENT_RUNTIME_TYPES.map((value) => `'${value}'`).join(','))
@@ -92,24 +100,6 @@ export const agents = sqliteTable(
     index('idx_agents_computerId').on(table.computerId),
   ],
 )
-export const agentMemories = sqliteTable(
-  'agentMemories',
-  {
-    id: integer('id').primaryKey({ autoIncrement: true }),
-    agentId: integer('agentId')
-      .notNull()
-      .references(() => agents.id),
-    content: text('content').notNull(),
-    maintainedBy: text('maintainedBy').notNull(),
-    createdTaskId: integer('createdTaskId'),
-    lastUsedTaskId: integer('lastUsedTaskId'),
-    lastActivatedAt: integer('lastActivatedAt').notNull(),
-    createdAt: integer('createdAt').notNull(),
-    updatedAt: integer('updatedAt').notNull(),
-    deletedAt: integer('deletedAt'),
-  },
-  (table) => [index('idx_agentMemories_agentId').on(table.agentId)],
-)
 export const repos = sqliteTable(
   'repos',
   {
@@ -136,6 +126,41 @@ export const repos = sqliteTable(
       .on(table.repoType)
       .where(sql`${table.repoType} = 'systemTest'`),
   ],
+)
+export const memories = sqliteTable(
+  'memories',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    scope: text('scope').notNull(),
+    agentId: integer('agentId'),
+    repoId: integer('repoId'),
+    content: text('content').notNull(),
+    maintainedBy: text('maintainedBy').notNull(),
+    createdTaskId: integer('createdTaskId'),
+    createdAgentId: integer('createdAgentId'),
+    lastUsedTaskId: integer('lastUsedTaskId'),
+    usedTaskCount: integer('usedTaskCount').notNull().default(0),
+    lastActivatedAt: integer('lastActivatedAt').notNull(),
+    createdAt: integer('createdAt').notNull(),
+    updatedAt: integer('updatedAt').notNull(),
+    deletedAt: integer('deletedAt'),
+  },
+  (table) => [
+    check('memories_scope', sql`${table.scope} IN ('agent','repo')`),
+    check('memories_owner', sql`(${table.agentId} IS NULL) <> (${table.repoId} IS NULL)`),
+    check('memories_usedTaskCount', sql`${table.usedTaskCount} >= 0`),
+    index('idx_memories_agentId').on(table.agentId),
+    index('idx_memories_repoId').on(table.repoId),
+  ],
+)
+export const memoryReinforces = sqliteTable(
+  'memoryReinforces',
+  {
+    memoryId: integer('memoryId').notNull(),
+    taskId: integer('taskId').notNull(),
+    createdAt: integer('createdAt').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.memoryId, table.taskId] })],
 )
 export const tasks = sqliteTable('tasks', {
   id: integer('id').primaryKey({ autoIncrement: true }),

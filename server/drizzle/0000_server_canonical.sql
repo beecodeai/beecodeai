@@ -30,13 +30,6 @@ CREATE TABLE agents (
 );
 CREATE UNIQUE INDEX idx_agents_name ON agents(name);
 CREATE INDEX idx_agents_computerId ON agents(computerId);
-CREATE TABLE agentMemories (
- id INTEGER PRIMARY KEY AUTOINCREMENT, agentId INTEGER NOT NULL REFERENCES agents(id), content TEXT NOT NULL,
- maintainedBy TEXT NOT NULL CHECK(maintainedBy IN ('human','agent')), createdTaskId INTEGER,
- lastUsedTaskId INTEGER, lastActivatedAt INTEGER NOT NULL, createdAt INTEGER NOT NULL,
- updatedAt INTEGER NOT NULL, deletedAt INTEGER
-);
-CREATE INDEX idx_agentMemories_agentId ON agentMemories(agentId);
 CREATE TABLE repos (
  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE CHECK(length(trim(name)) > 0), repoType TEXT NOT NULL CHECK(repoType IN ('git','local_path','systemTest')),
  computerId INTEGER REFERENCES computers(id), gitUrl TEXT, branch TEXT, localPath TEXT, description TEXT,
@@ -50,6 +43,20 @@ CREATE TABLE repos (
 );
 CREATE UNIQUE INDEX idx_repos_name ON repos(name);
 CREATE UNIQUE INDEX idx_repos_systemTest ON repos(repoType) WHERE repoType='systemTest';
+CREATE TABLE memories (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL CHECK(scope IN ('agent','repo')),
+ agentId INTEGER, repoId INTEGER, content TEXT NOT NULL,
+ maintainedBy TEXT NOT NULL CHECK(maintainedBy IN ('human','agent')), createdTaskId INTEGER,
+ createdAgentId INTEGER, lastUsedTaskId INTEGER, usedTaskCount INTEGER NOT NULL DEFAULT 0 CHECK(usedTaskCount >= 0),
+ lastActivatedAt INTEGER NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, deletedAt INTEGER,
+ CHECK((agentId IS NULL) <> (repoId IS NULL))
+);
+CREATE INDEX idx_memories_agentId ON memories(agentId);
+CREATE INDEX idx_memories_repoId ON memories(repoId);
+CREATE TABLE memoryReinforces (
+ memoryId INTEGER NOT NULL, taskId INTEGER NOT NULL, createdAt INTEGER NOT NULL,
+ PRIMARY KEY(memoryId,taskId)
+);
 CREATE TABLE tasks (
  id INTEGER PRIMARY KEY AUTOINCREMENT, repoId INTEGER NOT NULL REFERENCES repos(id), title TEXT NOT NULL,
  description TEXT NOT NULL DEFAULT '', status TEXT NOT NULL CHECK(status IN ('open','closed')),

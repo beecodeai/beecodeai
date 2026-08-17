@@ -10,7 +10,7 @@ import {
 } from './business-shared.js'
 import { sessionAuthority } from './daemon-authority.js'
 import { RpcError, type RpcHandler } from './rpc.js'
-import { listAgentMemoryState } from './services/agent-memory.js'
+import { listAgentMemoryState, renderEffectiveAgentMemory } from './services/agent-memory.js'
 import { taskEventRow } from './task-events.js'
 
 const catchUp: RpcHandler = async (ctx, raw) => {
@@ -61,6 +61,16 @@ const context: RpcHandler = async (ctx, raw) => {
     if (!repo) throw new RpcError('InternalError', 'Referenced repo is missing')
     return repoRow(repo)
   })
+  const memories = listAgentMemoryState(db, {
+    actor: {
+      author_type: 'agent',
+      author_id: Number(a.agent.id),
+      author_task_id: Number(a.task.id),
+    },
+    scopes: ['agent', 'repo'],
+  })
+    .memories.filter((memory) => memory.status === 'active')
+    .sort((left, right) => left.id - right.id)
   return {
     session: {
       id: Number(a.session.id),
@@ -83,17 +93,17 @@ const context: RpcHandler = async (ctx, raw) => {
     task: taskRow(a.task),
     repo: repoRow(a.repo),
     referencedRepos,
-    memories: listAgentMemoryState(db, Number(a.agent.id))
-      .memories.filter((memory) => memory.status === 'active')
-      .sort((left, right) => left.id - right.id)
-      .map((memory) => ({
-        id: memory.id,
-        agentId: memory.agent_id,
-        content: memory.content,
-        maintainedBy: memory.maintained_by,
-        createdAt: memory.created_at,
-        updatedAt: memory.updated_at,
-      })),
+    agentMemory: renderEffectiveAgentMemory(memories),
+    memories: memories.map((memory) => ({
+      id: memory.id,
+      agentId: memory.agent_id,
+      repoId: memory.repo_id,
+      scope: memory.scope,
+      content: memory.content,
+      maintainedBy: memory.maintained_by,
+      createdAt: memory.created_at,
+      updatedAt: memory.updated_at,
+    })),
   }
 }
 const credential: RpcHandler = async (ctx, raw) => {

@@ -317,35 +317,38 @@ export async function createFixture(rpc, { providerBaseUrl, attachmentBytes }) {
   })
   await rpc.call('memory/add', {
     agentId,
+    scope: 'agent',
     authorType: 'human',
     contents: ['A'.repeat(7_800)],
-    includeForgotten: true,
   })
   await rpc.call('memory/add', {
     agentId,
+    scope: 'agent',
     authorType: 'human',
     contents: ['O'.repeat(8_200)],
-    includeForgotten: true,
   })
   const forgotten = await rpc.call('memory/add', {
     agentId,
+    scope: 'agent',
     authorType: 'human',
     contents: ['ST-9 forgotten memory'],
-    includeForgotten: true,
   })
   const forgottenId = forgotten.affectedMemoryIds[0]
   await rpc.call('memory/forget', {
-    agentId,
     authorType: 'human',
     ids: [forgottenId],
+  })
+  const memory = await rpc.call('memory/list', {
+    agentId,
+    authorType: 'human',
+    scopes: ['agent'],
     includeForgotten: true,
   })
-  const memory = await rpc.call('memory/list', { agentId, includeForgotten: true })
   const statuses = new Set(memory.items.map((item) => item.status))
   if (
-    memory.effectiveContext.capacityChars !== 8_000 ||
-    memory.effectiveContext.usedChars < 7_700 ||
-    memory.effectiveContext.usedChars > 7_900 ||
+    memory.effectiveContexts.agent.capacityChars !== 8_000 ||
+    memory.effectiveContexts.agent.usedChars < 7_700 ||
+    memory.effectiveContexts.agent.usedChars > 7_900 ||
     !['active', 'overflow', 'forgotten'].every((status) => statuses.has(status))
   ) {
     throw new Error('Memory fixture did not produce active/overflow/forgotten near capacity')

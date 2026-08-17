@@ -153,6 +153,13 @@ function responseBody(path: string): unknown {
   if (path === '/api/daemon/runtime/models') return { supported: true, loggedIn: true, items: [] }
   if (path === '/api/pullRequest/merge') return { outcome: 'merged' }
   if (path === '/api/task/getEvents') return { items: [] }
+  if (path === '/api/memory/list') {
+    return {
+      effectiveContexts: { agent: { capacityChars: 8000, usedChars: 0 } },
+      items: [],
+    }
+  }
+  if (path.startsWith('/api/memory/')) return { affectedMemoryIds: [] }
   if (path === '/api/task/get') {
     return {
       status: 'open',
@@ -413,7 +420,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
       request: {
         method: 'POST',
         path: '/api/memory/list',
-        body: { agentId: 508284, includeForgotten: false },
+        body: { authorType: 'agent', authorId: 508284, authorTaskId: 513 },
       },
     },
     {
@@ -423,7 +430,6 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
         method: 'POST',
         path: '/api/memory/add',
         body: {
-          agentId: 508284,
           authorType: 'agent',
           authorId: 508284,
           authorTaskId: 513,
@@ -438,7 +444,6 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
         method: 'POST',
         path: '/api/memory/reinforce',
         body: {
-          agentId: 508284,
           authorType: 'agent',
           authorId: 508284,
           authorTaskId: 513,
@@ -453,7 +458,6 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
         method: 'POST',
         path: '/api/memory/edit',
         body: {
-          agentId: 508284,
           authorType: 'agent',
           authorId: 508284,
           authorTaskId: 513,
@@ -469,7 +473,6 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
         method: 'POST',
         path: '/api/memory/forget',
         body: {
-          agentId: 508284,
           authorType: 'agent',
           authorId: 508284,
           authorTaskId: 513,

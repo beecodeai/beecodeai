@@ -1,42 +1,39 @@
 import type { AgentMemoryMutationState, AgentMemoryState } from '../../schemas/memories-api.js'
 import type { HttpClient } from '../http-transport.js'
 
-interface AgentMemoryTarget {
-  agentId: number
-}
-
-const humanProjection = { includeForgotten: true, authorType: 'human' as const }
+export type AgentMemoryTarget = { scope: 'agent'; agentId: number }
+export type RepoMemoryTarget = { scope: 'repo'; repoId: number }
+export type MemoryTarget = AgentMemoryTarget | RepoMemoryTarget
+const humanActor = { authorType: 'human' as const }
 
 export class MemoryModule {
   readonly #http: HttpClient
-
   constructor(http: HttpClient) {
     this.#http = http
   }
 
-  list(params: AgentMemoryTarget): Promise<AgentMemoryState> {
-    return this.#http.post('memory/list', { ...params, includeForgotten: true })
+  list(params: MemoryTarget): Promise<AgentMemoryState> {
+    const { scope, ...owner } = params
+    return this.#http.post('memory/list', {
+      ...owner,
+      ...humanActor,
+      scopes: [scope],
+      includeForgotten: true,
+    })
   }
-
-  add(params: AgentMemoryTarget & { contents: string[] }): Promise<AgentMemoryMutationState> {
-    return this.#http.post('memory/add', { ...params, ...humanProjection })
+  add(params: MemoryTarget & { contents: string[] }): Promise<AgentMemoryMutationState> {
+    return this.#http.post('memory/add', { ...params, ...humanActor })
   }
-
-  edit(
-    params: AgentMemoryTarget & { id: number; content: string },
-  ): Promise<AgentMemoryMutationState> {
-    return this.#http.post('memory/edit', { ...params, ...humanProjection })
+  edit(params: { id: number; content: string }): Promise<AgentMemoryMutationState> {
+    return this.#http.post('memory/edit', { ...params, ...humanActor })
   }
-
-  forget(params: AgentMemoryTarget & { ids: number[] }): Promise<AgentMemoryMutationState> {
-    return this.#http.post('memory/forget', { ...params, ...humanProjection })
+  forget(params: { ids: number[] }): Promise<AgentMemoryMutationState> {
+    return this.#http.post('memory/forget', { ...params, ...humanActor })
   }
-
-  restore(params: AgentMemoryTarget & { ids: number[] }): Promise<AgentMemoryMutationState> {
-    return this.#http.post('memory/restore', { ...params, ...humanProjection })
+  restore(params: { ids: number[] }): Promise<AgentMemoryMutationState> {
+    return this.#http.post('memory/restore', { ...params, ...humanActor })
   }
-
-  purge(params: AgentMemoryTarget & { ids: number[] }): Promise<AgentMemoryMutationState> {
-    return this.#http.post('memory/purge', { ...params, ...humanProjection })
+  purge(params: { ids: number[] }): Promise<AgentMemoryMutationState> {
+    return this.#http.post('memory/purge', { ...params, ...humanActor })
   }
 }

@@ -116,9 +116,9 @@ const agentDelete: RpcHandler = async (ctx, raw) => {
   if (!getRow(sqlite, 'agents', p.id)) objectNotFound('agent', p.id)
   const used = sqlite
     .prepare(
-      `SELECT 1 FROM tasks WHERE EXISTS(SELECT 1 FROM json_each(agentIds) WHERE value=?) OR EXISTS(SELECT 1 FROM json_each(pausedAgentIds) WHERE value=?) OR executorAgentId=? OR reviewerAgentId=? OR EXISTS(SELECT 1 FROM json_each(recurringAgentIds) WHERE value=?) UNION ALL SELECT 1 FROM sessions WHERE agentId=? UNION ALL SELECT 1 FROM agentMemories WHERE agentId=? LIMIT 1`,
+      `SELECT 1 FROM tasks WHERE EXISTS(SELECT 1 FROM json_each(agentIds) WHERE value=?) OR EXISTS(SELECT 1 FROM json_each(pausedAgentIds) WHERE value=?) OR executorAgentId=? OR reviewerAgentId=? OR EXISTS(SELECT 1 FROM json_each(recurringAgentIds) WHERE value=?) UNION ALL SELECT 1 FROM sessions WHERE agentId=? UNION ALL SELECT 1 FROM memories WHERE agentId=? OR createdAgentId=? LIMIT 1`,
     )
-    .get(p.id, p.id, p.id, p.id, p.id, p.id, p.id)
+    .get(p.id, p.id, p.id, p.id, p.id, p.id, p.id, p.id)
   if (used)
     throw new RpcError('ObjectInUse', 'Agent is in use', { objectType: 'agent', objectId: p.id })
   sqlite.prepare('DELETE FROM agents WHERE id=?').run(p.id)

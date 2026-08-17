@@ -84,6 +84,7 @@ function context(root: string, repoType: 'git' | 'local_path' = 'git') {
       updatedAt: 2,
     },
     referencedRepos: [],
+    agentMemory: '',
     memories: [],
   }
 }
