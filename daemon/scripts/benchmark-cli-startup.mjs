@@ -63,21 +63,23 @@ function run(args, env, command = binary) {
   })
 }
 
-async function benchmark(testCase) {
-  for (let index = 0; index < warmup; index += 1)
-    await run(testCase.args, testCase.env, testCase.command)
-  const durations = []
-  for (let index = 0; index < samples; index += 1) {
-    durations.push(await run(testCase.args, testCase.env, testCase.command))
+function shuffled(items, round) {
+  const result = [...items]
+  let state = (0x9e3779b9 ^ round) >>> 0
+  for (let index = result.length - 1; index > 0; index -= 1) {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+    const selected = state % (index + 1)
+    ;[result[index], result[selected]] = [result[selected], result[index]]
   }
-  return {
-    name: testCase.name,
-    args: testCase.args,
-    samples,
-    p50Ms: percentile(durations, 0.5),
-    p95Ms: percentile(durations, 0.95),
-    p99Ms: percentile(durations, 0.99),
-    maxMs: Math.max(...durations),
+  return result
+}
+
+async function runBalancedRounds(cases, rounds, onSample) {
+  for (let round = 0; round < rounds; round += 1) {
+    for (const testCase of shuffled(cases, round)) {
+      const duration = await run(testCase.args, testCase.env, testCase.command)
+      onSample?.(testCase, duration)
+    }
   }
 }
 
@@ -160,12 +162,36 @@ const cases = [
 ]
 
 try {
-  const results = []
-  for (const testCase of cases) results.push(await benchmark(testCase))
+  await runBalancedRounds(cases, warmup)
+  const durationsByName = new Map(cases.map((testCase) => [testCase.name, []]))
+  await runBalancedRounds(cases, samples, (testCase, duration) => {
+    durationsByName.get(testCase.name).push(duration)
+  })
+  const results = cases.map((testCase) => {
+    const durations = durationsByName.get(testCase.name)
+    return {
+      name: testCase.name,
+      args: testCase.args,
+      samples,
+      p50Ms: percentile(durations, 0.5),
+      p95Ms: percentile(durations, 0.95),
+      p99Ms: percentile(durations, 0.99),
+      maxMs: Math.max(...durations),
+    }
+  })
   const failures = results.filter((result) => result.p95Ms >= thresholdMs)
   console.log(
     JSON.stringify(
-      { binary, thresholdMs, platform: process.platform, architecture: process.arch, results },
+      {
+        binary,
+        thresholdMs,
+        samples,
+        warmup,
+        samplingStrategy: 'deterministic-balanced-rounds',
+        platform: process.platform,
+        architecture: process.arch,
+        results,
+      },
       null,
       2,
     ),
