@@ -1,0 +1,74 @@
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { verifyReleaseArtifact } from '../../../src/acceptance/release/artifact'
+
+const root = resolve('../tmp/release-artifact-test')
+const buildId = '20260818000000-123456789abc'
+const sha256 = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex')
+
+function fixture(extraEntry = false) {
+  rmSync(root, { recursive: true, force: true })
+  const packageDir = `${root}/package`
+  mkdirSync(packageDir, { recursive: true })
+  const binary = `${packageDir}/beecodeai`
+  writeFileSync(binary, `#!/bin/sh\necho '${buildId}'\n`)
+  chmodSync(binary, 0o755)
+  writeFileSync(`${packageDir}/install.sh`, '#!/bin/sh\n')
+  if (extraEntry) writeFileSync(`${packageDir}/README`, 'unexpected\n')
+  const bundle = `${root}/linux-x64.tar.gz`
+  execFileSync('tar', [
+    '-czf',
+    bundle,
+    '-C',
+    packageDir,
+    ...Object.keys({
+      beecodeai: true,
+      'install.sh': true,
+      ...(extraEntry ? { README: true } : {}),
+    }),
+  ])
+  const manifest = `${root}/manifest.json`
+  writeFileSync(
+    manifest,
+    `${JSON.stringify({
+      schemaVersion: 1,
+      buildId,
+      runtimeManifest: { claude: { deliveryLevel: 'required' } },
+      targets: [
+        {
+          target: 'linux-x64',
+          binary: { file: 'beecodeai', sha256: sha256(binary), size: statSync(binary).size },
+          bundle: { file: 'linux-x64.tar.gz', sha256: sha256(bundle), size: statSync(bundle).size },
+        },
+      ],
+    })}\n`,
+  )
+  return { manifest, bundle, binary }
+}
+
+describe('release artifact verification', () => {
+  it('binds the two-file bundle to the installed executable and build ID', () => {
+    const paths = fixture()
+    expect(
+      verifyReleaseArtifact({
+        manifestPath: paths.manifest,
+        target: 'linux-x64',
+        installedExecutable: paths.binary,
+      }),
+    ).toMatchObject({ ok: true, buildId, target: 'linux-x64' })
+  })
+
+  it('rejects an archive with any third file', () => {
+    const paths = fixture(true)
+    expect(() =>
+      verifyReleaseArtifact({
+        manifestPath: paths.manifest,
+        target: 'linux-x64',
+        installedExecutable: paths.binary,
+      }),
+    ).toThrow('exactly: beecodeai, install.sh')
+  })
+})

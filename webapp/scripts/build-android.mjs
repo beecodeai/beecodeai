@@ -37,11 +37,10 @@ run(npx, ['cap', 'sync', 'android'])
 run(gradle, ['clean', 'assembleProdDebug', 'assembleDevDebug'], join(webappRoot, 'android'))
 
 mkdirSync(outputPath, { recursive: true })
-for (const [variant, source] of [
-  ['prod-debug', join(androidBuild, 'outputs', 'apk', 'prod', 'debug', 'app-prod-debug.apk')],
-  ['dev-debug', join(androidBuild, 'outputs', 'apk', 'dev', 'debug', 'app-dev-debug.apk')],
+for (const [name, source] of [
+  ['prod.apk', join(androidBuild, 'outputs', 'apk', 'prod', 'debug', 'app-prod-debug.apk')],
+  ['dev.apk', join(androidBuild, 'outputs', 'apk', 'dev', 'debug', 'app-dev-debug.apk')],
 ]) {
-  const name = `beecodeai-app-${buildId}-${variant}.apk`
   copyFileSync(source, join(outputPath, name))
   console.log(`Android APK: ${join(outputPath, name)}`)
 }

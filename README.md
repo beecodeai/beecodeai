@@ -35,7 +35,7 @@ APP 不直连电脑；Server 不缓存执行结果，执行事实始终在目标
 三步把整套系统跑起来：
 
 1. **部署 Server**：Docker 或 npm，见 [`server/README.md`](./server/README.md)
-2. **在电脑上安装 daemon**：一条 `install.sh` 命令装成 systemd 服务，见 [`daemon/README.md`](./daemon/README.md)
+2. **在电脑上安装 daemon**：下载对应平台正式包并运行其中的 installer，见 [`docs/release-build.md`](./docs/release-build.md)
 3. **手机安装 APP**：APK 打包见 [`webapp/README.md`](./webapp/README.md)；打开后填入 Server 地址即可使用
 
 ## 仓库结构
@@ -49,6 +49,14 @@ monorepo，包含三个独立可构建的组件：
 | [`webapp`](./webapp) | 手机客户端（Android APK） | React 19 + Capacitor |
 
 各组件的安装、开发、构建、部署说明见各自目录下的 README。
+
+## 正式构建
+
+```bash
+node deploy/build-all.mjs
+```
+
+全量与分别构建、最终文件名及三平台安装方式见 [`docs/release-build.md`](./docs/release-build.md)。
 
 ## 开发
 

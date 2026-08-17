@@ -14,12 +14,15 @@ const repositoryRoot = fileURLToPath(new URL('../../../../', import.meta.url))
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const execFileAsync = promisify(execFile)
 
-export function resolveProductionDaemonExecutable(root: string): string {
-  return join(root, 'daemon/dist/production/beecodeai-linux-x64')
+export function resolveProductionDaemonExecutable(root: string, installed?: string): string {
+  return installed ?? join(root, 'daemon/dist/production/beecodeai-linux-x64')
 }
 
-export function resolveProductionDaemonLaunch(root: string): { command: string; args: string[] } {
-  return { command: resolveProductionDaemonExecutable(root), args: ['daemon', 'run'] }
+export function resolveProductionDaemonLaunch(
+  root: string,
+  installed?: string,
+): { command: string; args: string[] } {
+  return { command: resolveProductionDaemonExecutable(root, installed), args: ['daemon', 'run'] }
 }
 
 export function resolveProductionServerLaunch(root: string): { command: string; args: string[] } {
@@ -202,7 +205,10 @@ function startDaemon(
   isolation: Isolation,
   onRequestFact: (fact: RequestFact) => void,
 ): ChildProcess {
-  const launch = resolveProductionDaemonLaunch(repositoryRoot)
+  const launch = resolveProductionDaemonLaunch(
+    repositoryRoot,
+    process.env.BEECODEAI_ACCEPTANCE_DAEMON_EXECUTABLE,
+  )
   return startManagedProcess(launch.command, launch.args, {
     cwd: isolation.root,
     env: childEnvironment({

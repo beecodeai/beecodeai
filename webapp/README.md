@@ -60,7 +60,7 @@ Markdown	react-markdown + remark-gfm	latest
 
 ### 统一构建
 
-正式产品构建只使用仓库级入口，在仓库根目录执行：
+正式全量构建在仓库根目录执行；只构建 APP 可使用 `node deploy/build-app.mjs`：
 
 ```bash
 node deploy/build-all.mjs
@@ -69,10 +69,10 @@ node deploy/build-all.mjs
 该命令为全部产品生成同一个 Build ID，正式输出包括内含 Web 的压缩 Server 镜像、当前阶段性 Daemon 产物和两个 Android debug APK：
 
 ```text
-dist/beecodeai-server-<Build ID>.docker
+dist/server.docker
 dist/daemon/
-dist/app/beecodeai-app-<Build ID>-prod-debug.apk
-dist/app/beecodeai-app-<Build ID>-dev-debug.apk
+dist/app/prod.apk
+dist/app/dev.apk
 dist/build-info.json
 ```
 
@@ -117,12 +117,12 @@ BEECODEAI_BUILD_ID=20260816125546-2596f075393f \
 adb devices                                    # 查看已连接设备
 
 # 正式包
-adb install -r ../dist/app/beecodeai-app-<Build ID>-prod-debug.apk
+adb install -r ../dist/app/prod.apk
 adb shell am start -n com.beecodeai.app.v6/com.beecodeai.app.MainActivity
 adb uninstall com.beecodeai.app.v6
 
 # 测试包
-adb install -r ../dist/app/beecodeai-app-<Build ID>-dev-debug.apk
+adb install -r ../dist/app/dev.apk
 adb shell am start -n com.beecodeai.app.dev/com.beecodeai.app.MainActivity
 adb uninstall com.beecodeai.app.dev
 ```
@@ -136,7 +136,7 @@ adb uninstall com.beecodeai.app.dev
 adb devices
 
 # 2. 安装 APK（以 dev 为例；正式包路径见上面 APK 安装节）
-adb install -r ../dist/app/beecodeai-app-<Build ID>-dev-debug.apk
+adb install -r ../dist/app/dev.apk
 
 # 3. 启动 APP（包名和 flavor 对应：dev→com.beecodeai.app.dev，prod→com.beecodeai.app.v6）
 adb shell am start -n com.beecodeai.app.dev/com.beecodeai.app.MainActivity

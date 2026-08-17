@@ -74,6 +74,12 @@ describe('production round process/readiness orchestration', () => {
     })
   })
 
+  it('runs an installed release Daemon when an explicit executable is provided', () => {
+    expect(resolveProductionDaemonExecutable('/repo', '/usr/local/bin/beecodeai')).toBe(
+      '/usr/local/bin/beecodeai',
+    )
+  })
+
   it('starts compiled Server and Daemon through canonical readiness and always cleans in reverse order', async () => {
     const order: string[] = []
     const result = await runProductionRound(

@@ -11,16 +11,21 @@ async function defaultIsFile(path: string): Promise<boolean> {
 
 export async function runArtifactPreflight(
   repositoryRoot: string,
-  { isFile = defaultIsFile }: { isFile?: (path: string) => Promise<boolean> } = {},
+  {
+    daemonExecutable,
+    isFile = defaultIsFile,
+  }: { daemonExecutable?: string; isFile?: (path: string) => Promise<boolean> } = {},
 ) {
   const issues: Array<{ category: string; required: string }> = []
   const daemonProductionRoot = join(repositoryRoot, 'daemon/dist/production')
-  const entries = [
-    join(repositoryRoot, 'server/dist/index.js'),
-    join(daemonProductionRoot, 'beecodeai-linux-x64'),
-    join(daemonProductionRoot, 'beecodeai-linux-x64.metafile.json'),
-    join(daemonProductionRoot, 'beecodeai-linux-x64.audit.json'),
-  ]
+  const entries = daemonExecutable
+    ? [join(repositoryRoot, 'server/dist/index.js'), daemonExecutable]
+    : [
+        join(repositoryRoot, 'server/dist/index.js'),
+        join(daemonProductionRoot, 'beecodeai-linux-x64'),
+        join(daemonProductionRoot, 'beecodeai-linux-x64.metafile.json'),
+        join(daemonProductionRoot, 'beecodeai-linux-x64.audit.json'),
+      ]
   for (const path of entries) {
     if (!(await isFile(path))) issues.push({ category: 'productionEntry', required: path })
   }

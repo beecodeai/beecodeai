@@ -17,8 +17,9 @@ import { RpcError, type RpcHandler } from './rpc.js'
 function shellQuote(value: string) {
   return `'${value.replaceAll("'", `'"'"'`)}'`
 }
-function installCommand(internalUrl: string, computerId: number) {
-  return `sudo bash daemon/install.sh --server-url ${shellQuote(internalUrl)} --computer-id ${shellQuote(String(computerId))}`
+function installCommand(internalUrl: string, computerId: number): string {
+  return `./install.sh install --server-url ${shellQuote(internalUrl)} --computer-id ${shellQuote(String(computerId))}`
+}
 }
 
 const computerCreate: RpcHandler = async (ctx, raw) => {

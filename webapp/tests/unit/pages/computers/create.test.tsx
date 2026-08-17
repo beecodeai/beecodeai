@@ -8,7 +8,7 @@ const { copy, createComputer } = vi.hoisted(() => ({
 }))
 
 const installCommand =
-  "sudo bash daemon/install.sh --server-url 'https://center.example.test' --computer-id 'computer-1'"
+  "./install.sh install --server-url 'https://center.example.test' --computer-id 'computer-1'"
 const state = {
   creationResult: { computerId: 'computer-1', installCommand },
   createComputer,
@@ -28,19 +28,21 @@ describe('ComputerCreate installation instructions', () => {
     vi.clearAllMocks()
   })
 
-  it('shows the clone, repo-root install, and online steps with a copyable command', () => {
+  it('shows release download, install, and online steps with a copyable command', () => {
     render(
       <MemoryRouter>
         <ComputerCreate />
       </MemoryRouter>,
     )
 
-    expect(screen.getByRole('heading', { name: '1. Clone 仓库' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '1. 下载并解压安装包' })).toBeInTheDocument()
     expect(
-      screen.getByText('将 BeeCodeAI 仓库 clone 到目标电脑，并进入仓库根目录。'),
+      screen.getByText('下载目标平台安装包并解压，目录内只有程序和安装脚本。'),
     ).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '2. 执行安装命令' })).toBeInTheDocument()
-    expect(screen.getByText('在仓库根目录执行以下命令。')).toBeInTheDocument()
+    expect(
+      screen.getByText('Linux 或 macOS 在解压目录执行以下命令；Windows 使用同目录的 install.ps1。'),
+    ).toBeInTheDocument()
     expect(screen.getByText(installCommand)).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '3. 等待电脑上线' })).toBeInTheDocument()
 
