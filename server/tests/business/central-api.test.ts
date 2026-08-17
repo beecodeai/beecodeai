@@ -993,25 +993,24 @@ describe('CRUD completeness and Task copy protection', () => {
       credentialIds: [1],
     })
     expect((await rpc('credential/delete', { id: 1 })).body.code).toBe('ObjectInUse')
-    const human = {
-      agentId: 1,
-      authorType: 'human' as const,
-      includeForgotten: true,
-    }
+    const human = { agentId: 1, authorType: 'human' as const }
     const added = (await rpc('memory/add', { ...human, contents: ['remember'] })).body
     const memoryId = (added.affectedMemoryIds as number[])[0]
     const edited = await rpc('memory/edit', {
-      ...human,
+      authorType: 'human',
       id: memoryId,
       content: 'updated',
     })
-    expect(edited.body.items).toEqual([
+    expect(edited.body).toEqual({ affectedMemoryIds: [memoryId] })
+    expect((await rpc('memory/list', { ...human, scopes: ['agent'] })).body.items).toEqual([
       expect.objectContaining({ id: memoryId, content: 'updated' }),
     ])
-    await rpc('memory/forget', { ...human, ids: [memoryId] })
-    expect((await rpc('memory/list', { agentId: 1 })).body.items).toEqual([])
-    await rpc('memory/restore', { ...human, ids: [memoryId] })
-    expect(((await rpc('memory/list', { agentId: 1 })).body.items as unknown[]).length).toBe(1)
+    await rpc('memory/forget', { authorType: 'human', ids: [memoryId] })
+    expect((await rpc('memory/list', { ...human, scopes: ['agent'] })).body.items).toEqual([])
+    await rpc('memory/restore', { authorType: 'human', ids: [memoryId] })
+    expect(
+      ((await rpc('memory/list', { ...human, scopes: ['agent'] })).body.items as unknown[]).length,
+    ).toBe(1)
     const collection = (await rpc('collection/create', { name: 'View', repoIds: [1] })).body
     expect((await rpc('collection/get', { id: collection.id })).body.repoIds).toEqual([1])
     await rpc('collection/update', { id: collection.id, name: 'Renamed' })

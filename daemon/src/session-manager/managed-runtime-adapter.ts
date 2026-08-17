@@ -105,7 +105,7 @@ function toAgentContext(
     },
     taskId: context.task.id,
     agentMemory: [
-      context.memories.map((memory) => memory.content).join('\n'),
+      context.agentMemory,
       ...materialization.credentials.map(
         (credential) =>
           `Credential ${credential.credentialId}: env file ${join(credentialRoot, String(request.sessionId), String(credential.credentialId), 'env')}; files directory ${join(credentialRoot, String(request.sessionId), String(credential.credentialId))}`,

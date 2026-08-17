@@ -81,7 +81,9 @@ const repoSchema = z.object({
 })
 const memorySchema = z.object({
   id: z.number().int().positive(),
-  agentId: id,
+  scope: z.enum(['agent', 'repo']),
+  agentId: nullableId,
+  repoId: nullableId,
   content: z.string().max(1_000_000),
   maintainedBy: z.enum(['human', 'agent']),
   createdAt: timestamp,
@@ -93,6 +95,7 @@ const executionContextSchema = z.object({
   task: taskSchema,
   repo: repoSchema,
   referencedRepos: z.array(repoSchema),
+  agentMemory: z.string().max(2_000_000),
   memories: z.array(memorySchema),
 })
 
@@ -436,7 +439,14 @@ export class SessionServerClient {
       return false
     if (context.task.id !== context.session.taskId || context.task.repoId !== context.repo.id)
       return false
-    if (context.memories.some((memory) => memory.agentId !== context.session.agentId)) return false
+    if (
+      context.memories.some((memory) =>
+        memory.scope === 'agent'
+          ? memory.agentId !== context.session.agentId || memory.repoId !== null
+          : memory.repoId !== context.repo.id || memory.agentId !== null,
+      )
+    )
+      return false
     if (context.referencedRepos.length !== context.task.referencedRepoIds.length) return false
     if (
       context.referencedRepos.some(

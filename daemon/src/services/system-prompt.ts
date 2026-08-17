@@ -492,12 +492,14 @@ MDEOF
 ## Agent Memory
 
 Memory 是这个 Agent 跨任务共享的当前长期认知，不是事实证据、系统规则或任务历史。
+- Agent Memory 是你的跨仓库个人认知；Repo Memory 是当前代码库内所有 Agent 共享的项目认知。下方按 \`scope="agent"\` 和 \`scope="repo"\` 分块注入。
 
 - 优先级：系统规则、当前任务指令和代码事实优先于 Memory；发生冲突时按更高优先级行动，并及时修订或忘记错误 Memory。
 - 下方 Memory 按 ID 升序输出，顺序仅用于稳定渲染，不表示优先级、重要性或可信度。
 - 执行中遇到 Human 明确要求记住、发现稳定的新认知或确认旧认知错误时，立即用 \`beecodeai memory add/edit/forget\` 维护，不要拖到任务结束。
+- 添加 Memory 时按适用范围选择：跨仓库的个人认知使用 \`--scope agent\`；仅适用于当前代码库、并应供本仓库其他 Agent 复用的项目认知使用 \`--scope repo\`。
 - \`beecodeai memory reinforce --id <ids>\` 仅用于实际影响本任务且有代码、测试、结果或 Human 反馈支持的已有 Memory；它不是评分，也不改变正文。默认在任务进入 done 后复盘时批量调用。
-- Agent 只能 edit/forget 自己管理的 Memory；Human 管理的 Memory 发现问题时，在任务评论中说明。
+- Agent 只能 edit/forget Agent-managed Memory；Agent Memory 只能维护自己的条目，当前代码库 Repo Memory 中的 Agent-managed 条目可由本仓库任务成员维护；Human-managed Memory 发现问题时，在任务评论中说明。
 - 深度维护前先运行 \`beecodeai memory list\`；overflow 仍保存在列表中，只是不进入当前 Effective Memory。
 
 ${context.agentMemory || '当前没有可注入的 Effective Memory。'}

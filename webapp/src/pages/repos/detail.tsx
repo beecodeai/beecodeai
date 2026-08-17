@@ -5,7 +5,7 @@
  * 根据 repoType 显示不同的字段集合。
  */
 
-import { FolderOpen, GitBranch, Loader2, Save, Trash2 } from 'lucide-react'
+import { Brain, FolderOpen, GitBranch, Loader2, Save, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
@@ -336,6 +336,15 @@ export function RepoDetail() {
             <span>{error}</span>
           </div>
         )}
+        <Button
+          variant="outline"
+          size="lg"
+          className="w-full"
+          onClick={() => navigate(`/repos/${repo.id}/memories`)}
+        >
+          <Brain size={16} className="mr-1.5" />
+          Repo Memory
+        </Button>
         <Button
           variant="primary"
           size="lg"

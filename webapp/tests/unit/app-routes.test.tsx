@@ -4,7 +4,10 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/pages/layout', () => ({ Layout: () => <Outlet /> }))
 vi.mock('@/pages/tabs-layout', () => ({ TabsLayout: () => <h1>Home route</h1> }))
-vi.mock('@/pages/agents/memories', () => ({ AgentMemories: () => <h1>Memory route</h1> }))
+vi.mock('@/pages/agents/memories', () => ({
+  AgentMemories: () => <h1>Agent Memory route</h1>,
+  RepoMemories: () => <h1>Repo Memory route</h1>,
+}))
 vi.mock('@/pages/collections/list', () => ({
   CollectionsList: () => <h1>Collection list route</h1>,
 }))
@@ -21,7 +24,8 @@ import { ProductRoutes } from '@/App'
 
 describe('central product route reachability', () => {
   for (const [path, title] of [
-    ['/agents/a-1/memories', 'Memory route'],
+    ['/agents/1/memories', 'Agent Memory route'],
+    ['/repos/7/memories', 'Repo Memory route'],
     ['/collections', 'Collection list route'],
     ['/collections/create', 'Collection create route'],
     ['/collections/2', 'Collection detail route'],

@@ -170,7 +170,7 @@ describe('AgentDetail Memory entry', () => {
       </MemoryRouter>,
     )
 
-    const memoryRegion = screen.getByRole('region', { name: 'Memory' })
+    const memoryRegion = screen.getByRole('region', { name: 'Agent Memory' })
     const actions = within(memoryRegion).getAllByRole('button', { name: '管理' })
     expect(actions).toHaveLength(1)
     expect(actions[0]).toBeEnabled()
@@ -205,7 +205,7 @@ describe('AgentDetail Memory entry', () => {
     )
 
     expect(screen.getByText('Agent 不存在')).toBeInTheDocument()
-    const memoryRegion = await screen.findByRole('region', { name: 'Memory' })
+    const memoryRegion = await screen.findByRole('region', { name: 'Agent Memory' })
     const actions = within(memoryRegion).getAllByRole('button', { name: '管理' })
     expect(actions).toHaveLength(1)
     expect(actions[0]).toBeEnabled()

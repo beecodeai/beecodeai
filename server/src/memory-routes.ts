@@ -3,29 +3,30 @@ import { IdSchema, parse, type Register, sql } from './business-shared.js'
 import type { RpcHandler } from './rpc.js'
 import {
   type AgentMemoryActor,
-  type AgentMemoryMutationState,
+  type AgentMemoryMutationResult,
   type AgentMemoryState,
   type AgentMemoryView,
   addAgentMemories,
   editAgentMemory,
   forgetAgentMemories,
   listAgentMemoryState,
+  type MemoryScope,
   purgeAgentMemories,
   reinforceAgentMemories,
   restoreAgentMemories,
 } from './services/agent-memory.js'
 
 const memoryId = z.number().int().positive()
-const memoryContent = z.string().refine((value) => value.trim().length > 0, {
-  message: 'Memory 内容不能为空',
-})
-const projectionShape = { agentId: IdSchema, includeForgotten: z.boolean().optional() }
+const memoryContent = z
+  .string()
+  .refine((value) => value.trim().length > 0, { message: 'Memory 内容不能为空' })
+const scopeSchema = z.enum(['agent', 'repo'])
 const actorShape = {
   authorType: z.enum(['human', 'agent']),
   authorId: IdSchema.nullable().optional(),
-  authorTaskId: z.number().int().positive().nullable().optional(),
+  authorTaskId: IdSchema.nullable().optional(),
 }
-
+const ownerShape = { agentId: IdSchema.optional(), repoId: IdSchema.optional() }
 function actor(value: {
   authorType: 'human' | 'agent'
   authorId?: number | null | undefined
@@ -37,15 +38,18 @@ function actor(value: {
     author_task_id: value.authorTaskId ?? null,
   }
 }
-
 function item(memory: AgentMemoryView) {
   return {
     id: memory.id,
+    scope: memory.scope,
     agentId: memory.agent_id,
+    repoId: memory.repo_id,
     content: memory.content,
     maintainedBy: memory.maintained_by,
     createdTaskId: memory.created_task_id,
+    createdAgentId: memory.created_agent_id,
     lastUsedTaskId: memory.last_used_task_id,
+    usedTaskCount: memory.used_task_count,
     lastActivatedAt: memory.last_activated_at,
     createdAt: memory.created_at,
     updatedAt: memory.updated_at,
@@ -55,105 +59,103 @@ function item(memory: AgentMemoryView) {
     contentChars: memory.content_chars,
   }
 }
-
 function state(value: AgentMemoryState) {
   return {
-    effectiveContext: {
-      capacityChars: value.effective_context.capacity_chars,
-      usedChars: value.effective_context.used_chars,
-    },
+    effectiveContexts: Object.fromEntries(
+      Object.entries(value.effective_contexts).map(([scope, context]) => [
+        scope,
+        { capacityChars: context?.capacity_chars, usedChars: context?.used_chars },
+      ]),
+    ),
     items: value.memories.map(item),
   }
 }
-
-function mutation(value: AgentMemoryMutationState) {
-  return { affectedMemoryIds: value.affected_memory_ids, ...state(value) }
+function receipt(value: AgentMemoryMutationResult) {
+  return { affectedMemoryIds: value.affected_memory_ids }
 }
-
-function includeForgotten(value: boolean | undefined) {
-  return value === undefined ? {} : { includeForgotten: value }
-}
-
 const memoryList: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object(projectionShape).strict(), raw)
-  return state(listAgentMemoryState(sql(ctx), p.agentId, includeForgotten(p.includeForgotten)))
-}
-
-const memoryAdd: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z
-      .object({ ...projectionShape, ...actorShape, contents: z.array(memoryContent).min(1) })
+      .object({
+        ...actorShape,
+        ...ownerShape,
+        scopes: z.array(scopeSchema).min(1).optional(),
+        includeForgotten: z.boolean().optional(),
+      })
       .strict(),
     raw,
   )
-  return mutation(
-    addAgentMemories(sql(ctx), {
-      agentId: p.agentId,
+  return state(
+    listAgentMemoryState(sql(ctx), {
       actor: actor(p),
-      contents: p.contents,
-      ...includeForgotten(p.includeForgotten),
+      ...(p.scopes === undefined ? {} : { scopes: p.scopes as MemoryScope[] }),
+      ...(p.agentId === undefined ? {} : { agentId: p.agentId }),
+      ...(p.repoId === undefined ? {} : { repoId: p.repoId }),
+      ...(p.includeForgotten === undefined ? {} : { includeForgotten: p.includeForgotten }),
     }),
   )
 }
-
-const memoryReinforce: RpcHandler = async (ctx, raw) => {
+const memoryAdd: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    z.object({ ...projectionShape, ...actorShape, ids: z.array(memoryId).min(1) }).strict(),
+    z
+      .object({
+        ...actorShape,
+        ...ownerShape,
+        scope: scopeSchema.optional(),
+        contents: z.array(memoryContent).min(1),
+      })
+      .strict(),
     raw,
   )
-  return mutation(
-    reinforceAgentMemories(sql(ctx), {
-      agentId: p.agentId,
+  return receipt(
+    addAgentMemories(sql(ctx), {
       actor: actor(p),
-      ids: p.ids,
-      ...includeForgotten(p.includeForgotten),
+      ...(p.agentId === undefined ? {} : { agentId: p.agentId }),
+      ...(p.repoId === undefined ? {} : { repoId: p.repoId }),
+      ...(p.scope === undefined ? {} : { scope: p.scope as MemoryScope }),
+      contents: p.contents,
     }),
   )
 }
-
+const memoryReinforce: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ ...actorShape, ids: z.array(memoryId).min(1) }).strict(), raw)
+  return receipt(reinforceAgentMemories(sql(ctx), { actor: actor(p), ids: p.ids }))
+}
 const memoryEdit: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    z.object({ ...projectionShape, ...actorShape, id: memoryId, content: memoryContent }).strict(),
+    z
+      .object({
+        ...actorShape,
+        id: memoryId,
+        content: memoryContent.optional(),
+        scope: scopeSchema.optional(),
+      })
+      .strict()
+      .refine((value) => value.content !== undefined || value.scope !== undefined, {
+        message: 'content 与 scope 至少提供一个',
+      }),
     raw,
   )
-  return mutation(
+  return receipt(
     editAgentMemory(sql(ctx), {
-      agentId: p.agentId,
       actor: actor(p),
       id: p.id,
-      content: p.content,
-      ...includeForgotten(p.includeForgotten),
+      ...(p.content === undefined ? {} : { content: p.content }),
+      ...(p.scope === undefined ? {} : { scope: p.scope as MemoryScope }),
     }),
   )
 }
-
 function batchHandler(
   operation: (
     db: ReturnType<typeof sql>,
-    input: {
-      agentId: number
-      actor: AgentMemoryActor
-      ids: number[]
-      includeForgotten?: boolean
-    },
-  ) => AgentMemoryMutationState,
+    input: { actor: AgentMemoryActor; ids: number[] },
+  ) => AgentMemoryMutationResult,
 ): RpcHandler {
   return async (ctx, raw) => {
-    const p = parse(
-      z.object({ ...projectionShape, ...actorShape, ids: z.array(memoryId).min(1) }).strict(),
-      raw,
-    )
-    return mutation(
-      operation(sql(ctx), {
-        agentId: p.agentId,
-        actor: actor(p),
-        ids: p.ids,
-        ...includeForgotten(p.includeForgotten),
-      }),
-    )
+    const p = parse(z.object({ ...actorShape, ids: z.array(memoryId).min(1) }).strict(), raw)
+    return receipt(operation(sql(ctx), { actor: actor(p), ids: p.ids }))
   }
 }
-
 export function registerMemoryRoutes(register: Register) {
   for (const [method, handler] of Object.entries({
     'memory/list': memoryList,

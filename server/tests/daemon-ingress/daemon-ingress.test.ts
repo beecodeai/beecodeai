@@ -143,15 +143,24 @@ describe('daemon ingress', () => {
   it('projects only capacity-active memories into execution context in stable ID order', async () => {
     fixture()
     const insert = db.sqlite.prepare(
-      `INSERT INTO agentMemories(
-        agentId,content,maintainedBy,createdTaskId,lastUsedTaskId,
-        lastActivatedAt,createdAt,updatedAt,deletedAt
-      ) VALUES(1,?,'human',NULL,NULL,?,?,?,?)`,
+      `INSERT INTO memories(
+        scope,agentId,repoId,content,maintainedBy,createdTaskId,createdAgentId,lastUsedTaskId,
+        usedTaskCount,lastActivatedAt,createdAt,updatedAt,deletedAt
+      ) VALUES(?, ?, ?, ?,'human',NULL,NULL,NULL,0,?,?,?,?)`,
     )
-    const oldActiveId = Number(insert.run('old active', 100, 100, 100, null).lastInsertRowid)
-    const overflowId = Number(insert.run('x'.repeat(8_001), 300, 300, 300, null).lastInsertRowid)
-    const newActiveId = Number(insert.run('new active', 200, 200, 200, null).lastInsertRowid)
-    insert.run('forgotten', 400, 400, 400, 500)
+    const oldActiveId = Number(
+      insert.run('agent', 1, null, 'old active', 100, 100, 100, null).lastInsertRowid,
+    )
+    const overflowId = Number(
+      insert.run('agent', 1, null, 'x'.repeat(8_001), 300, 300, 300, null).lastInsertRowid,
+    )
+    const newActiveId = Number(
+      insert.run('agent', 1, null, 'new active', 200, 200, 200, null).lastInsertRowid,
+    )
+    const repoActiveId = Number(
+      insert.run('repo', null, 1, 'repo active', 150, 150, 150, null).lastInsertRowid,
+    )
+    insert.run('agent', 1, null, 'forgotten', 400, 400, 400, 500)
 
     const context = await rpc('daemon/executionContext/get', {
       sessionId: 1,
@@ -161,13 +170,27 @@ describe('daemon ingress', () => {
 
     expect(context.response.status).toBe(200)
     expect(context.body.memories).toEqual([
-      expect.objectContaining({ id: oldActiveId, content: 'old active' }),
-      expect.objectContaining({ id: newActiveId, content: 'new active' }),
+      expect.objectContaining({ id: oldActiveId, scope: 'agent', content: 'old active' }),
+      expect.objectContaining({ id: newActiveId, scope: 'agent', content: 'new active' }),
+      expect.objectContaining({ id: repoActiveId, scope: 'repo', content: 'repo active' }),
     ])
     expect(
       (context.body.memories as Array<{ id: number }>).map((memory) => memory.id),
     ).not.toContain(overflowId)
     expect(JSON.stringify(context.body.memories)).not.toContain('forgotten')
+    expect(context.body.agentMemory).toBe(`<agent_memory scope="agent">
+  <memory id="${oldActiveId}" maintained_by="human">
+    old active
+  </memory>
+  <memory id="${newActiveId}" maintained_by="human">
+    new active
+  </memory>
+</agent_memory>
+<agent_memory scope="repo">
+  <memory id="${repoActiveId}" maintained_by="human">
+    repo active
+  </memory>
+</agent_memory>`)
   })
   it('uploads and downloads exact session-task bytes', async () => {
     fixture()

@@ -1,76 +1,96 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { AgentMemoryState, AgentMemoryView } from '@/lib/schemas/memories-api'
 
-const list = vi.fn()
-const add = vi.fn()
-const edit = vi.fn()
-const forget = vi.fn()
-const restore = vi.fn()
-const purge = vi.fn()
+const { list, add, edit, forget, restore, purge, toastSuccess, toastError } = vi.hoisted(() => ({
+  list: vi.fn(),
+  add: vi.fn(),
+  edit: vi.fn(),
+  forget: vi.fn(),
+  restore: vi.fn(),
+  purge: vi.fn(),
+  toastSuccess: vi.fn(),
+  toastError: vi.fn(),
+}))
 
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({ memory: { list, add, edit, forget, restore, purge } }),
 }))
+vi.mock('sonner', () => ({ toast: { success: toastSuccess, error: toastError } }))
 
-import { AgentMemories } from '@/pages/agents/memories'
+import { AgentMemories, RepoMemories } from '@/pages/agents/memories'
 
-const state = {
-  effectiveContext: { capacityChars: 8000, usedChars: 26 },
+function memory(overrides: Partial<AgentMemoryView>): AgentMemoryView {
+  return {
+    id: 1,
+    scope: 'agent',
+    agentId: 1,
+    repoId: null,
+    content: 'Prefer concise explanations',
+    maintainedBy: 'human',
+    createdTaskId: null,
+    createdAgentId: null,
+    lastUsedTaskId: null,
+    usedTaskCount: 2,
+    lastActivatedAt: 100,
+    createdAt: 100,
+    updatedAt: 100,
+    deletedAt: null,
+    status: 'active',
+    rank: 1,
+    contentChars: 26,
+    ...overrides,
+  }
+}
+
+const state: AgentMemoryState = {
+  effectiveContexts: { agent: { capacityChars: 8000, usedChars: 26 } },
   items: [
-    {
-      id: 1,
-      agentId: 1,
-      content: 'Prefer concise explanations',
-      maintainedBy: 'human' as const,
-      createdTaskId: null,
-      lastUsedTaskId: null,
-      lastActivatedAt: 100,
-      createdAt: 100,
-      updatedAt: 100,
-      deletedAt: null,
-      status: 'active' as const,
-      rank: 1,
-      contentChars: 26,
-    },
-    {
+    memory({}),
+    memory({
       id: 2,
-      agentId: 1,
       content: 'Old experimental lesson',
-      maintainedBy: 'agent' as const,
+      maintainedBy: 'agent',
       createdTaskId: 1,
-      lastUsedTaskId: null,
       lastActivatedAt: 90,
       createdAt: 90,
       updatedAt: 90,
-      deletedAt: null,
-      status: 'overflow' as const,
+      status: 'overflow',
       rank: 2,
       contentChars: 23,
-    },
-    {
+    }),
+    memory({
       id: 3,
-      agentId: 1,
       content: 'Obsolete preference',
-      maintainedBy: 'agent' as const,
+      maintainedBy: 'agent',
       createdTaskId: 1,
-      lastUsedTaskId: null,
       lastActivatedAt: 80,
       createdAt: 80,
       updatedAt: 80,
       deletedAt: 110,
-      status: 'forgotten' as const,
+      status: 'forgotten',
       rank: null,
       contentChars: 19,
-    },
+    }),
   ],
 }
 
-function renderPage() {
+function renderAgentPage() {
   return render(
     <MemoryRouter initialEntries={['/agents/1/memories']}>
       <Routes>
         <Route path="/agents/:id/memories" element={<AgentMemories />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
+function renderRepoPage() {
+  return render(
+    <MemoryRouter initialEntries={['/repos/7/memories']}>
+      <Routes>
+        <Route path="/repos/:id/memories" element={<RepoMemories />} />
       </Routes>
     </MemoryRouter>,
   )
@@ -82,15 +102,15 @@ afterEach(() => {
 })
 
 describe('AgentMemories', () => {
-  it('shows capacity, current statuses, maintainers, and collapsed recoverable memories', async () => {
+  it('shows capacity, reinforce usage, statuses, maintainers, and recoverable memories', async () => {
     list.mockResolvedValue(state)
-
-    renderPage()
+    renderAgentPage()
 
     expect(await screen.findByText('Prefer concise explanations')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Agent Memory' })).toBeInTheDocument()
+    expect(list).toHaveBeenCalledWith({ scope: 'agent', agentId: 1 })
     expect(screen.getByText('26 / 8000 字符')).toBeInTheDocument()
-    expect(screen.getByText('已注入')).toBeInTheDocument()
-    expect(screen.getByText('未注入')).toBeInTheDocument()
+    expect(screen.getAllByText('用于 2 个任务')).toHaveLength(2)
     expect(screen.getByText('Human 管理')).toBeInTheDocument()
     expect(screen.getByText('Agent 学习')).toBeInTheDocument()
     expect(screen.queryByText('Obsolete preference')).not.toBeInTheDocument()
@@ -104,8 +124,7 @@ describe('AgentMemories', () => {
   it('shows recent activity and source task on cards and in the edit drawer', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(7_200_090)
     list.mockResolvedValue(state)
-
-    renderPage()
+    renderAgentPage()
 
     const content = await screen.findByText('Old experimental lesson')
     const card = content.closest('[class*="rounded-lg"]')
@@ -119,43 +138,35 @@ describe('AgentMemories', () => {
     expect(within(drawer).getByText('来源 Task #1')).toBeInTheDocument()
   })
 
-  it('replaces the complete view with the mutation response', async () => {
-    list.mockResolvedValue(state)
-    restore.mockResolvedValue({
+  it('refetches the complete list after restore', async () => {
+    const restored: AgentMemoryState = {
       ...state,
-      items: state.items.map((memory) =>
-        memory.id === 3
-          ? { ...memory, status: 'active' as const, deletedAt: null, rank: 1 }
-          : memory,
+      items: state.items.map((item) =>
+        item.id === 3 ? { ...item, status: 'active', deletedAt: null, rank: 1 } : item,
       ),
-      affectedMemoryIds: [3],
-    })
+    }
+    list.mockResolvedValueOnce(state).mockResolvedValueOnce(restored)
+    restore.mockResolvedValue({ affectedMemoryIds: [3] })
 
-    renderPage()
+    renderAgentPage()
     await screen.findByText('Prefer concise explanations')
     fireEvent.click(screen.getByRole('button', { name: /已忘记（可恢复）1/ }))
     fireEvent.click(screen.getByRole('button', { name: '恢复 Memory 3' }))
 
-    await waitFor(() => expect(restore).toHaveBeenCalledWith({ agentId: 1, ids: [3] }))
+    await waitFor(() => expect(restore).toHaveBeenCalledWith({ ids: [3] }))
     expect(await screen.findByText('Obsolete preference')).toBeInTheDocument()
+    expect(list).toHaveBeenCalledTimes(2)
     expect(screen.queryByRole('button', { name: /已忘记（可恢复）1/ })).not.toBeInTheDocument()
   })
 
-  it('adds a Human-managed memory and adopts the returned collection snapshot', async () => {
-    list.mockResolvedValue(state)
-    const added = {
-      ...state.items[0],
-      id: 4,
-      content: 'Always verify migrations',
-      rank: 1,
-    }
-    add.mockResolvedValue({
-      ...state,
-      items: [added, ...state.items],
-      affectedMemoryIds: [4],
-    })
+  it('adds a Human-managed memory and refetches the list', async () => {
+    const added = memory({ id: 4, content: 'Always verify migrations' })
+    list
+      .mockResolvedValueOnce(state)
+      .mockResolvedValueOnce({ ...state, items: [added, ...state.items] })
+    add.mockResolvedValue({ affectedMemoryIds: [4] })
 
-    renderPage()
+    renderAgentPage()
     await screen.findByText('Prefer concise explanations')
     fireEvent.click(screen.getByRole('button', { name: /新增/ }))
     fireEvent.change(screen.getByPlaceholderText('写下值得影响 Agent 未来行为的长期认知'), {
@@ -165,48 +176,102 @@ describe('AgentMemories', () => {
 
     await waitFor(() =>
       expect(add).toHaveBeenCalledWith({
+        scope: 'agent',
         agentId: 1,
         contents: ['Always verify migrations'],
       }),
     )
-    await waitFor(() =>
-      expect(screen.getAllByText('Always verify migrations').length).toBeGreaterThan(0),
-    )
+    expect((await screen.findAllByText('Always verify migrations')).length).toBeGreaterThan(0)
+    expect(list).toHaveBeenCalledTimes(2)
   })
 
-  it('forgets from the card and exposes the record in the recoverable section', async () => {
-    list.mockResolvedValue(state)
-    forget.mockResolvedValue({
+  it('forgets from the card and refetches the recoverable section', async () => {
+    const forgottenState: AgentMemoryState = {
       ...state,
-      items: state.items.map((memory) =>
-        memory.id === 1
-          ? { ...memory, status: 'forgotten' as const, deletedAt: 120, rank: null }
-          : memory,
+      items: state.items.map((item) =>
+        item.id === 1 ? { ...item, status: 'forgotten', deletedAt: 120, rank: null } : item,
       ),
-      affectedMemoryIds: [1],
-    })
+    }
+    list.mockResolvedValueOnce(state).mockResolvedValueOnce(forgottenState)
+    forget.mockResolvedValue({ affectedMemoryIds: [1] })
 
-    renderPage()
+    renderAgentPage()
     const content = await screen.findByText('Prefer concise explanations')
     const card = content.closest('[class*="rounded-lg"]')
     expect(card).not.toBeNull()
     fireEvent.click(within(card as HTMLElement).getByRole('button', { name: '忘记' }))
 
-    await waitFor(() => expect(forget).toHaveBeenCalledWith({ agentId: 1, ids: [1] }))
-    expect(screen.queryByText('Prefer concise explanations')).not.toBeInTheDocument()
+    await waitFor(() => expect(forget).toHaveBeenCalledWith({ ids: [1] }))
+    await waitFor(() =>
+      expect(screen.queryByText('Prefer concise explanations')).not.toBeInTheDocument(),
+    )
     expect(screen.getByRole('button', { name: /已忘记（可恢复）2/ })).toBeInTheDocument()
+  })
+
+  it('surfaces a refetch failure after a committed mutation instead of retaining stale data', async () => {
+    list.mockResolvedValueOnce(state).mockRejectedValueOnce(new Error('refetch unavailable'))
+    restore.mockResolvedValue({ affectedMemoryIds: [3] })
+
+    renderAgentPage()
+    await screen.findByText('Prefer concise explanations')
+    fireEvent.click(screen.getByRole('button', { name: /已忘记（可恢复）1/ }))
+    fireEvent.click(screen.getByRole('button', { name: '恢复 Memory 3' }))
+
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith('操作已提交，列表刷新失败'))
+    expect(screen.getByText('操作已提交，列表刷新失败')).toBeInTheDocument()
+    expect(screen.queryByText('Prefer concise explanations')).not.toBeInTheDocument()
   })
 
   it('collapses unusually long records while keeping the complete text accessible', async () => {
     list.mockResolvedValue({
       ...state,
-      items: [{ ...state.items[0], content: 'long memory '.repeat(100) }],
+      items: [memory({ content: 'long memory '.repeat(100), contentChars: 1200 })],
     })
-
-    renderPage()
+    renderAgentPage()
 
     const expand = await screen.findByRole('button', { name: '展开 Memory 1' })
     fireEvent.click(expand)
     expect(screen.getByRole('button', { name: '收起 Memory 1' })).toBeInTheDocument()
+  })
+})
+
+describe('RepoMemories', () => {
+  it('reads and writes the shared Repo Memory pool', async () => {
+    const repoState: AgentMemoryState = {
+      effectiveContexts: { repo: { capacityChars: 8000, usedChars: 21 } },
+      items: [
+        memory({
+          scope: 'repo',
+          agentId: null,
+          repoId: 7,
+          createdAgentId: 5,
+          content: 'Use the canonical build',
+          usedTaskCount: 4,
+          contentChars: 21,
+        }),
+      ],
+    }
+    list.mockResolvedValue(repoState)
+    add.mockResolvedValue({ affectedMemoryIds: [5] })
+    renderRepoPage()
+
+    expect(await screen.findByRole('heading', { name: 'Repo Memory' })).toBeInTheDocument()
+    expect(list).toHaveBeenCalledWith({ scope: 'repo', repoId: 7 })
+    expect(screen.getByText('贡献 Agent #5')).toBeInTheDocument()
+    expect(screen.getByText('用于 4 个任务')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /新增/ }))
+    fireEvent.change(screen.getByPlaceholderText('写下值得影响 Agent 未来行为的长期认知'), {
+      target: { value: 'Share repo knowledge' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() =>
+      expect(add).toHaveBeenCalledWith({
+        scope: 'repo',
+        repoId: 7,
+        contents: ['Share repo knowledge'],
+      }),
+    )
   })
 })

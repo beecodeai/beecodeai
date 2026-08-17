@@ -94,6 +94,7 @@ const runtimeInfo = {
       supportsBuiltinModels: true,
       included: true,
       execution: 'externalProduct',
+      deliveryLevel: 'required',
       registered: true,
       availability: 'available',
       version: 'test',
@@ -281,15 +282,19 @@ const server = http
     if (req.url === '/api/collection/list') return send(res, 200, { items: [] })
     if (acceptance && req.url === '/api/memory/list')
       return send(res, 200, {
-        effectiveContext: { capacityChars: 20000, usedChars: 18 },
+        effectiveContexts: { agent: { capacityChars: 8000, usedChars: 18 } },
         items: [
           {
             id: 1,
+            scope: 'agent',
             agentId: 801,
+            repoId: null,
             content: '中心 Memory 验收数据',
             maintainedBy: 'human',
             createdTaskId: 601,
+            createdAgentId: null,
             lastUsedTaskId: 601,
+            usedTaskCount: 1,
             lastActivatedAt: 1,
             createdAt: 1,
             updatedAt: 1,

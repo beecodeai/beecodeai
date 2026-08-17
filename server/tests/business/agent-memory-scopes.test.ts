@@ -1,0 +1,232 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { buildApp } from '../../src/app-builder.js'
+import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
+import { createServerDependencies } from '../../src/dependencies.js'
+import { toNodeHandler } from '../../src/http-bridge.js'
+import { createRouter } from '../../src/router-setup.js'
+
+let root: string
+let db: ServerDatabase
+let server: Server
+let base: string
+let taskId: number
+let otherTaskId: number
+
+beforeEach(async () => {
+  root = mkdtempSync(join(tmpdir(), 'memory-scopes-'))
+  db = openDatabase(join(root, 'server.db'))
+  const deps = createServerDependencies(db, {
+    publicUrl: 'https://center.example.test',
+    attachmentDir: join(root, 'attachments'),
+  })
+  const app = buildApp({ deps, router: createRouter() })
+  server = createServer(toNodeHandler(app, deps))
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('missing address')
+  base = `http://127.0.0.1:${address.port}`
+
+  const computerId = (await rpc('computer/create', { name: 'Memory computer' })).body
+    .computerId as number
+  await rpc('agent/create', { name: 'Agent one', computerId, runtimeType: 'claude' })
+  await rpc('agent/create', { name: 'Agent two', computerId, runtimeType: 'claude' })
+  await rpc('repo/create', { name: 'Repo one', repoType: 'git', gitUrl: 'git@example/one.git' })
+  await rpc('repo/create', { name: 'Repo two', repoType: 'git', gitUrl: 'git@example/two.git' })
+  taskId = (await rpc('task/create', { repoId: 1, title: 'Task one' })).body.id as number
+  otherTaskId = (await rpc('task/create', { repoId: 2, title: 'Task two' })).body.id as number
+  db.sqlite.prepare('UPDATE tasks SET agentIds=? WHERE id=?').run('[1,2]', taskId)
+  db.sqlite.prepare('UPDATE tasks SET agentIds=? WHERE id=?').run('[1]', otherTaskId)
+})
+
+afterEach(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()))
+  db.close()
+  rmSync(root, { recursive: true, force: true })
+})
+
+async function rpc(method: string, params: unknown = {}) {
+  const response = await fetch(`${base}/api/${method}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(params),
+  })
+  return { response, body: (await response.json()) as Record<string, unknown> }
+}
+
+const agentActor = (authorTaskId = taskId, authorId = 1) => ({
+  authorType: 'agent' as const,
+  authorId,
+  authorTaskId,
+})
+
+function expectReceipt(body: Record<string, unknown>, ids?: number[]) {
+  expect(body).toEqual({ affectedMemoryIds: ids ?? [expect.any(Number)] })
+}
+
+describe('two-scope Memory contract', () => {
+  it('defaults add to Agent Memory and lists Agent plus current Repo as independent pools', async () => {
+    const agentAdd = await rpc('memory/add', { ...agentActor(), contents: ['agent fact'] })
+    expect(agentAdd.response.status).toBe(200)
+    expectReceipt(agentAdd.body)
+
+    const repoAdd = await rpc('memory/add', {
+      ...agentActor(),
+      scope: 'repo',
+      contents: ['repo fact'],
+    })
+    expect(repoAdd.response.status).toBe(200)
+    expectReceipt(repoAdd.body)
+
+    const listed = await rpc('memory/list', agentActor())
+    expect(listed.response.status).toBe(200)
+    expect(listed.body).toMatchObject({
+      effectiveContexts: {
+        agent: { capacityChars: 8_000, usedChars: 10 },
+        repo: { capacityChars: 8_000, usedChars: 9 },
+      },
+      items: expect.arrayContaining([
+        expect.objectContaining({
+          scope: 'agent',
+          agentId: 1,
+          repoId: null,
+          content: 'agent fact',
+          status: 'active',
+          rank: 1,
+          usedTaskCount: 0,
+        }),
+        expect.objectContaining({
+          scope: 'repo',
+          agentId: null,
+          repoId: 1,
+          createdAgentId: 1,
+          content: 'repo fact',
+          status: 'active',
+          rank: 1,
+          usedTaskCount: 0,
+        }),
+      ]),
+    })
+  })
+
+  it('allows any Agent to read an explicitly selected Repo but keeps writes on the current Task Repo', async () => {
+    db.sqlite
+      .prepare(
+        `INSERT INTO memories(scope,agentId,repoId,content,maintainedBy,createdTaskId,createdAgentId,lastUsedTaskId,usedTaskCount,lastActivatedAt,createdAt,updatedAt,deletedAt)
+       VALUES('repo',NULL,2,'other repo fact','agent',?,1,NULL,0,1,1,1,NULL)`,
+      )
+      .run(otherTaskId)
+
+    const readOther = await rpc('memory/list', { ...agentActor(), scopes: ['repo'], repoId: 2 })
+    expect(readOther.response.status).toBe(200)
+    expect(readOther.body).toMatchObject({
+      effectiveContexts: { repo: { usedChars: 15 } },
+      items: [expect.objectContaining({ repoId: 2, content: 'other repo fact' })],
+    })
+
+    const invalidWrite = await rpc('memory/add', {
+      ...agentActor(),
+      scope: 'repo',
+      repoId: 2,
+      contents: ['must not trust client owner'],
+    })
+    expect(invalidWrite.response.status).toBe(400)
+  })
+
+  it('shares Repo Memory maintenance with every Agent in the current Task', async () => {
+    const added = await rpc('memory/add', {
+      ...agentActor(),
+      scope: 'repo',
+      contents: ['shared fact'],
+    })
+    const id = (added.body.affectedMemoryIds as number[])[0]
+
+    expectReceipt(
+      (
+        await rpc('memory/edit', {
+          ...agentActor(taskId, 2),
+          id,
+          content: 'shared fact updated by agent two',
+        })
+      ).body,
+      [id],
+    )
+    expectReceipt((await rpc('memory/reinforce', { ...agentActor(taskId, 2), ids: [id] })).body, [
+      id,
+    ])
+    expect(
+      db.sqlite
+        .prepare('SELECT content,createdAgentId,usedTaskCount FROM memories WHERE id=?')
+        .get(id),
+    ).toEqual({
+      content: 'shared fact updated by agent two',
+      createdAgentId: 1,
+      usedTaskCount: 1,
+    })
+  })
+
+  it('counts reinforce once per Task even across A-B-A and does not use count for ranking', async () => {
+    const added = await rpc('memory/add', { ...agentActor(), contents: ['used fact'] })
+    const id = (added.body.affectedMemoryIds as number[])[0]
+
+    expectReceipt((await rpc('memory/reinforce', { ...agentActor(), ids: [id] })).body, [id])
+    expectReceipt((await rpc('memory/reinforce', { ...agentActor(otherTaskId), ids: [id] })).body, [
+      id,
+    ])
+    expectReceipt((await rpc('memory/reinforce', { ...agentActor(), ids: [id] })).body, [])
+
+    expect(
+      db.sqlite.prepare('SELECT usedTaskCount,lastUsedTaskId FROM memories WHERE id=?').get(id),
+    ).toEqual({
+      usedTaskCount: 2,
+      lastUsedTaskId: otherTaskId,
+    })
+    expect(
+      db.sqlite.prepare('SELECT count(*) FROM memoryReinforces WHERE memoryId=?').pluck().get(id),
+    ).toBe(2)
+  })
+
+  it('moves Agent-managed Memory between scopes without changing ID or reinforce history', async () => {
+    const added = await rpc('memory/add', { ...agentActor(), contents: ['move me'] })
+    const id = (added.body.affectedMemoryIds as number[])[0]
+    await rpc('memory/reinforce', { ...agentActor(), ids: [id] })
+    const beforeMove = db.sqlite
+      .prepare('SELECT lastUsedTaskId,lastActivatedAt,createdAt,updatedAt FROM memories WHERE id=?')
+      .get(id)
+
+    expectReceipt((await rpc('memory/edit', { ...agentActor(), id, scope: 'repo' })).body, [id])
+    expect(
+      db.sqlite
+        .prepare(
+          'SELECT scope,agentId,repoId,usedTaskCount,lastUsedTaskId,lastActivatedAt,createdAt,updatedAt FROM memories WHERE id=?',
+        )
+        .get(id),
+    ).toEqual({
+      scope: 'repo',
+      agentId: null,
+      repoId: 1,
+      usedTaskCount: 1,
+      ...(beforeMove as Record<string, unknown>),
+    })
+
+    expectReceipt(
+      (await rpc('memory/edit', { ...agentActor(), id, scope: 'agent', content: 'moved back' }))
+        .body,
+      [id],
+    )
+    expect(
+      db.sqlite
+        .prepare('SELECT scope,agentId,repoId,content,usedTaskCount FROM memories WHERE id=?')
+        .get(id),
+    ).toEqual({
+      scope: 'agent',
+      agentId: 1,
+      repoId: null,
+      content: 'moved back',
+      usedTaskCount: 1,
+    })
+  })
+})
