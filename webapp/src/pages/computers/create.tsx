@@ -41,7 +41,8 @@ export function ComputerCreate() {
             <li>
               <h2 className="mb-2 text-sm font-medium">2. 执行安装命令</h2>
               <p className="mb-2 text-sm text-muted-foreground">
-                Linux 或 macOS 在解压目录执行以下命令；Windows 使用同目录的 install.ps1。
+                Linux 或 macOS 在解压目录执行以下命令；Windows 按发布文档用 PowerShell 执行同目录的
+                install.ps1。
               </p>
               <pre className="overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs">
                 {result.installCommand}

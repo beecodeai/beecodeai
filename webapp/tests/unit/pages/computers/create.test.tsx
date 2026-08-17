@@ -41,7 +41,9 @@ describe('ComputerCreate installation instructions', () => {
     ).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '2. 执行安装命令' })).toBeInTheDocument()
     expect(
-      screen.getByText('Linux 或 macOS 在解压目录执行以下命令；Windows 使用同目录的 install.ps1。'),
+      screen.getByText(
+        'Linux 或 macOS 在解压目录执行以下命令；Windows 按发布文档用 PowerShell 执行同目录的 install.ps1。',
+      ),
     ).toBeInTheDocument()
     expect(screen.getByText(installCommand)).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '3. 等待电脑上线' })).toBeInTheDocument()

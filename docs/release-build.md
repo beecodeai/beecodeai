@@ -58,7 +58,8 @@ Linux 会通过 sudo 安装到 `/usr/local/bin/beecodeai` 并管理 systemd；ma
 Windows PowerShell：
 
 ```powershell
-.\install.ps1 -Action Install `
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 `
+  -Action Install `
   -ServerUrl 'http://server.tailnet-name.ts.net:9630' `
   -ComputerId <computer_id>
 $env:BEECODEAI_ENV = "v6"
@@ -74,7 +75,7 @@ Windows 安装到 `%LOCALAPPDATA%\BeeCodeAI\bin\beecodeai.exe`，只提供前台
 ```
 
 ```powershell
-.\install.ps1 -Action Uninstall
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Action Uninstall
 ```
 
 ## 安装后验收
