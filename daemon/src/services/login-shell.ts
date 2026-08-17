@@ -23,6 +23,7 @@ export function buildLoginSeed(options: BuildLoginSeedOptions = {}): Record<stri
 
   copyIfPresent(source, seed, 'LANG')
   copyIfPresent(source, seed, 'LANGUAGE')
+  copyIfPresent(source, seed, 'BUN_FEATURE_FLAG_NO_ORPHANS')
   for (const key of Object.keys(source)
     .filter((key) => key.startsWith('LC_'))
     .sort()) {

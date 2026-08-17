@@ -39,6 +39,7 @@ describe('buildLoginSeed', () => {
         LANGUAGE: 'en_US:en',
         LC_ALL: 'C.UTF-8',
         BEECODEAI_ENV: 'v5',
+        BUN_FEATURE_FLAG_NO_ORPHANS: '1',
         BEECODEAI_DIR: '/data/beecodeai',
         BEECODEAI_DB_PATH: '/data/beecodeai.db',
         BEECODEAI_PORT: '9689',
@@ -61,6 +62,7 @@ describe('buildLoginSeed', () => {
       LANG: 'en_US.UTF-8',
       LANGUAGE: 'en_US:en',
       LC_ALL: 'C.UTF-8',
+      BUN_FEATURE_FLAG_NO_ORPHANS: '1',
     })
   })
 
