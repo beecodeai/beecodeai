@@ -1,4 +1,8 @@
+import type { ChildProcess, SpawnOptions } from 'node:child_process'
 import { accessSync, constants } from 'node:fs'
+
+export const WORKER_GATE_PID_ENV = 'BEECODEAI_WORKER_GATE_PID'
+const FORWARDED_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 
 export interface WorkerGateArguments {
   sessionId: number
@@ -6,11 +10,24 @@ export interface WorkerGateArguments {
   command: string[]
 }
 
+export interface WorkerGateExit {
+  exitCode: number | null
+  signal: NodeJS.Signals | null
+}
+
+interface WorkerGateChild {
+  kill(signal?: NodeJS.Signals | number): boolean
+  once(event: 'exit', listener: (code: number | null, signal: NodeJS.Signals | null) => void): this
+  once(event: 'error', listener: (error: Error) => void): this
+}
+
 interface RunWorkerGateOptions extends WorkerGateArguments {
   pid: number
   env: NodeJS.ProcessEnv
   fetchImpl: typeof fetch
-  execve(file: string, args: string[], env: NodeJS.ProcessEnv): never
+  spawnWorker(file: string, args: string[], options: SpawnOptions): WorkerGateChild
+  addSignalListener?(signal: NodeJS.Signals, listener: () => void): void
+  removeSignalListener?(signal: NodeJS.Signals, listener: () => void): void
 }
 
 function parsePositiveId(value: string): number {
@@ -32,7 +49,7 @@ export function parseWorkerGateArgs(argv: string[]): WorkerGateArguments {
   }
 }
 
-export async function runWorkerGate(options: RunWorkerGateOptions): Promise<never> {
+export async function runWorkerGate(options: RunWorkerGateOptions): Promise<WorkerGateExit> {
   const response = await options.fetchImpl(
     `${options.daemonBaseUrl.replace(/\/$/, '')}/api/daemon/runtimeWorker/attach`,
     {
@@ -47,13 +64,34 @@ export async function runWorkerGate(options: RunWorkerGateOptions): Promise<neve
       `runtime Worker attach failed with HTTP ${response.status}: ${await response.text()}`,
     )
   }
-  const [executable] = options.command
+  const [executable, ...args] = options.command
   try {
     accessSync(executable!, constants.X_OK)
   } catch (error) {
     throw new Error(`worker executable is not executable: ${executable}`, { cause: error })
   }
-  return options.execve(executable!, options.command, options.env)
+
+  const child = options.spawnWorker(executable!, args, {
+    env: { ...options.env, [WORKER_GATE_PID_ENV]: String(options.pid) },
+    stdio: 'inherit',
+  })
+  const addSignalListener = options.addSignalListener ?? process.on.bind(process)
+  const removeSignalListener = options.removeSignalListener ?? process.off.bind(process)
+  const forwarders = new Map<NodeJS.Signals, () => void>()
+  for (const signal of FORWARDED_SIGNALS) {
+    const forward = () => child.kill(signal)
+    forwarders.set(signal, forward)
+    addSignalListener(signal, forward)
+  }
+
+  try {
+    return await new Promise<WorkerGateExit>((resolve, reject) => {
+      child.once('error', reject)
+      child.once('exit', (exitCode, signal) => resolve({ exitCode, signal }))
+    })
+  } finally {
+    for (const [signal, forward] of forwarders) removeSignalListener(signal, forward)
+  }
 }
 
 function requiredOption(argv: string[], name: string): string {
@@ -62,3 +100,5 @@ function requiredOption(argv: string[], name: string): string {
   if (!value) throw new Error(`missing ${name}`)
   return value
 }
+
+export type { ChildProcess }

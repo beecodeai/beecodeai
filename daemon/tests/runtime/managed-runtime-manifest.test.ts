@@ -5,6 +5,7 @@ import {
   MANAGED_RUNTIME_MANIFEST,
   MANAGED_RUNTIME_TYPES,
   type ManagedRuntimeType,
+  REQUIRED_MANAGED_RUNTIME_TYPES,
 } from '../../src/runtime/managed-runtime-manifest'
 
 const EXPECTED_RUNTIME_TYPES = [
@@ -27,6 +28,15 @@ describe('managed runtime manifest', () => {
 
   it('keeps the runtime tuple and ManagedRuntimeType union aligned', () => {
     expectTypeOf<(typeof MANAGED_RUNTIME_TYPES)[number]>().toEqualTypeOf<ManagedRuntimeType>()
+  })
+
+  it('derives the three required runtimes from the manifest delivery level', () => {
+    expect(REQUIRED_MANAGED_RUNTIME_TYPES).toEqual(['claude', 'codex', 'goose'])
+    expect(
+      MANAGED_RUNTIME_TYPES.filter(
+        (runtimeType) => MANAGED_RUNTIME_MANIFEST[runtimeType].deliveryLevel === 'required',
+      ),
+    ).toEqual(REQUIRED_MANAGED_RUNTIME_TYPES)
   })
 
   it.each(EXPECTED_RUNTIME_TYPES)('recognizes managed runtime %s', (runtimeType) => {
@@ -133,6 +143,7 @@ describe('managed runtime manifest', () => {
             runtimeType,
             {
               included: runtime.included,
+              deliveryLevel: runtime.deliveryLevel,
               execution: runtime.execution,
               command: 'command' in runtime ? runtime.command : undefined,
             },
@@ -140,15 +151,60 @@ describe('managed runtime manifest', () => {
         }),
       ),
     ).toEqual({
-      claude: { included: true, execution: 'externalProduct', command: 'claude' },
-      codex: { included: true, execution: 'externalProduct', command: 'codex' },
-      opencode: { included: true, execution: 'externalProduct', command: 'opencode' },
-      codebuddy: { included: true, execution: 'embedded', command: undefined },
-      goose: { included: true, execution: 'externalProduct', command: 'goose' },
-      mimocode: { included: true, execution: 'externalProduct', command: 'mimo' },
-      qwencode: { included: true, execution: 'embedded', command: undefined },
-      kimicode: { included: true, execution: 'embedded', command: undefined },
-      pi: { included: true, execution: 'embedded', command: undefined },
+      claude: {
+        included: true,
+        deliveryLevel: 'required',
+        execution: 'externalProduct',
+        command: 'claude',
+      },
+      codex: {
+        included: true,
+        deliveryLevel: 'required',
+        execution: 'externalProduct',
+        command: 'codex',
+      },
+      opencode: {
+        included: true,
+        deliveryLevel: 'bestEffort',
+        execution: 'externalProduct',
+        command: 'opencode',
+      },
+      codebuddy: {
+        included: true,
+        deliveryLevel: 'bestEffort',
+        execution: 'embedded',
+        command: undefined,
+      },
+      goose: {
+        included: true,
+        deliveryLevel: 'required',
+        execution: 'externalProduct',
+        command: 'goose',
+      },
+      mimocode: {
+        included: true,
+        deliveryLevel: 'bestEffort',
+        execution: 'externalProduct',
+        command: 'mimo',
+      },
+      qwencode: {
+        included: true,
+        deliveryLevel: 'bestEffort',
+        execution: 'embedded',
+        command: undefined,
+      },
+      kimicode: {
+        included: true,
+        deliveryLevel: 'bestEffort',
+        execution: 'embedded',
+        command: undefined,
+      },
+      pi: {
+        included: true,
+        deliveryLevel: 'bestEffort',
+        execution: 'embedded',
+        command: undefined,
+      },
     })
   })
 

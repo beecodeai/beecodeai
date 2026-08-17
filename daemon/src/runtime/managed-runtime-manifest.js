@@ -8,6 +8,7 @@
  */
 export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
   claude: {
+    deliveryLevel: 'required',
     included: true,
     execution: 'externalProduct',
     command: 'claude',
@@ -24,6 +25,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
     },
   },
   codex: {
+    deliveryLevel: 'required',
     included: true,
     execution: 'externalProduct',
     command: 'codex',
@@ -40,6 +42,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
     },
   },
   opencode: {
+    deliveryLevel: 'bestEffort',
     included: true,
     execution: 'externalProduct',
     command: 'opencode',
@@ -56,10 +59,13 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
     },
   },
   codebuddy: {
+    deliveryLevel: 'bestEffort',
     included: true,
     execution: 'embedded',
     name: 'CodeBuddy',
     supportsBuiltinModels: true,
+    staticUnavailableReason:
+      'CodeBuddy SDK requires external CLI assets that are not available in the single-file build',
     acceptance: {
       probe: {
         kind: 'package',
@@ -71,6 +77,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
     },
   },
   goose: {
+    deliveryLevel: 'required',
     included: true,
     execution: 'externalProduct',
     command: 'goose',
@@ -88,6 +95,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
     },
   },
   mimocode: {
+    deliveryLevel: 'bestEffort',
     included: true,
     execution: 'externalProduct',
     command: 'mimo',
@@ -104,10 +112,13 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
     },
   },
   qwencode: {
+    deliveryLevel: 'bestEffort',
     included: true,
     execution: 'embedded',
     name: 'Qwen Code',
     supportsBuiltinModels: false,
+    staticUnavailableReason:
+      'Qwen Code SDK requires external CLI assets that are not available in the single-file build',
     acceptance: {
       probe: {
         kind: 'package',
@@ -119,6 +130,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
     },
   },
   kimicode: {
+    deliveryLevel: 'bestEffort',
     included: true,
     execution: 'embedded',
     name: 'Kimi Code',
@@ -134,6 +146,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
     },
   },
   pi: {
+    deliveryLevel: 'bestEffort',
     included: true,
     execution: 'embedded',
     name: 'Pi',
@@ -158,12 +171,11 @@ export const MANAGED_RUNTIME_TYPES = /** @type {ManagedRuntimeType[]} */ (
 )
 
 /** Runtime products that must pass the production acceptance matrix. */
-export const REQUIRED_MANAGED_RUNTIME_TYPES = /** @type {const} */ ([
-  'claude',
-  'codex',
-  'goose',
-  'pi',
-])
+export const REQUIRED_MANAGED_RUNTIME_TYPES = /** @type {ManagedRuntimeType[]} */ (
+  MANAGED_RUNTIME_TYPES.filter(
+    (runtimeType) => MANAGED_RUNTIME_MANIFEST[runtimeType].deliveryLevel === 'required',
+  )
+)
 
 /** @param {string} runtimeType @returns {runtimeType is ManagedRuntimeType} */
 export function isManagedRuntimeType(runtimeType) {

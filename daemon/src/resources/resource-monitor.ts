@@ -49,8 +49,8 @@ export type PsiReadResult = PsiReadOk | PsiReadError
 
 /** PSI 健康状态（暴露给 /api/daemon/status 和 CLI status） */
 export interface PsiHealth {
-  memory: 'unknown' | 'ok' | 'error'
-  io: 'unknown' | 'ok' | 'error'
+  memory: 'unknown' | 'ok' | 'error' | 'unavailable'
+  io: 'unknown' | 'ok' | 'error' | 'unavailable'
   path: string
 }
 
@@ -290,9 +290,12 @@ export class ResourceMonitor {
   /** PSI 错误追踪：key = "path:filename:errorCode" → 首次发生时间 */
   private readonly psiErrorKeys = new Map<string, number>()
   /** PSI 健康维度状态 */
-  private psiHealth: { memory: 'unknown' | 'ok' | 'error'; io: 'unknown' | 'ok' | 'error' } = {
-    memory: 'unknown',
-    io: 'unknown',
+  private psiHealth: {
+    memory: 'unknown' | 'ok' | 'error' | 'unavailable'
+    io: 'unknown' | 'ok' | 'error' | 'unavailable'
+  } = {
+    memory: process.platform === 'linux' ? 'unknown' : 'unavailable',
+    io: process.platform === 'linux' ? 'unknown' : 'unavailable',
   }
   /** 最近一次成功采样的 sessions pressure 值（供熔断审计复用，避免失败转 0） */
   private lastSessionsPressure: { memory: number; io: number } | null = null
@@ -403,6 +406,7 @@ export class ResourceMonitor {
   // ─── sessions 聚合内存/IO 监控 ─────────────────────────────────
 
   private async checkDaemonPressure(now: number): Promise<void> {
+    if (process.platform !== 'linux') return
     const { memory, io } = await this.readSessionsPressure()
 
     // 内存压力

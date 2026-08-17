@@ -7,15 +7,17 @@ export const BASH_LOGIN_EXEC_SCRIPT =
 
 interface BuildLoginSeedOptions {
   sourceEnv?: NodeJS.ProcessEnv
+  platform?: NodeJS.Platform
 }
 
 export function buildLoginSeed(options: BuildLoginSeedOptions = {}): Record<string, string> {
   const source = options.sourceEnv ?? process.env
+  const platform = options.platform ?? process.platform
   const seed: Record<string, string> = {
     HOME: required(source, 'HOME'),
     USER: required(source, 'USER'),
     LOGNAME: required(source, 'LOGNAME'),
-    SHELL: source.SHELL || '/bin/bash',
+    SHELL: source.SHELL || resolveLoginShellExecutable(platform, source),
     PATH: SYSTEM_LOGIN_PATH,
   }
 
@@ -30,13 +32,14 @@ export function buildLoginSeed(options: BuildLoginSeedOptions = {}): Record<stri
 }
 
 export interface LoginShellInvocation {
-  executable: '/bin/bash'
+  executable: string
   args: string[]
   cwd: string
   env: NodeJS.ProcessEnv
 }
 
 export function buildLoginShellInvocation(options: {
+  platform?: NodeJS.Platform
   cwd: string
   executable: string
   args?: string[]
@@ -45,8 +48,9 @@ export function buildLoginShellInvocation(options: {
   stderrFd4?: boolean
   stdoutMarker?: string
 }): LoginShellInvocation {
+  const platform = options.platform ?? process.platform
   return {
-    executable: '/bin/bash',
+    executable: resolveLoginShellExecutable(platform, options.env),
     args: [
       '-lic',
       BASH_LOGIN_EXEC_SCRIPT,
@@ -79,7 +83,7 @@ export async function runLoginShellCommand(options: {
   const commandArgs = ['-euo', 'pipefail', '-c', options.command, options.label]
   return runLoginShellProcess({
     cwd: options.cwd,
-    executable: '/bin/bash',
+    executable: resolveLoginShellExecutable(process.platform, options.env ?? process.env),
     args: commandArgs,
     timeoutMs: options.timeoutMs,
     maxOutputBytes: options.maxOutputBytes,
@@ -87,6 +91,15 @@ export async function runLoginShellCommand(options: {
     env: options.env,
     label: options.label,
   })
+}
+
+export function resolveLoginShellExecutable(
+  platform: NodeJS.Platform,
+  source: NodeJS.ProcessEnv,
+): string {
+  if (platform === 'darwin') return '/bin/zsh'
+  if (platform === 'win32') return source.ComSpec || process.env.ComSpec || 'cmd.exe'
+  return source.SHELL || '/bin/bash'
 }
 
 export interface LoginShellCommandOutput {

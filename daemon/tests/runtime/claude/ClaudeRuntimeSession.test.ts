@@ -60,6 +60,20 @@ function makeResultMsg(subtype: 'success' | 'error' = 'success'): SDKMessage {
   } as SDKMessage
 }
 
+function deferred<T = void>(): {
+  promise: Promise<T>
+  resolve: (value: T) => void
+  reject: (error: unknown) => void
+} {
+  let resolve!: (value: T) => void
+  let reject!: (error: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
 function makeSession(): ClaudeRuntimeSession {
   const msgs = [...mockMessages]
   const query = Object.assign(
@@ -184,6 +198,158 @@ describe('ClaudeRuntimeSession', () => {
 
     await session.interrupt()
     expect(mockInterrupt).toHaveBeenCalledOnce()
+  })
+
+  it('lazily recreates the Claude Query on the first prompt after an explicit interrupt', async () => {
+    const firstExit = deferred<void>()
+    const firstInterrupt = vi.fn(async () => {
+      firstExit.reject(new Error('Claude Code returned an error result: interrupted by user'))
+    })
+    const firstQuery = Object.assign(
+      (async function* () {
+        yield makeAssistantMsg('running command')
+        await firstExit.promise
+      })(),
+      {
+        interrupt: firstInterrupt,
+        getContextUsage: mockGetContextUsage,
+        return: vi.fn().mockResolvedValue({ done: true, value: undefined }),
+      },
+    ) as unknown as Query
+
+    const resumedInbox = new InputInbox<SDKUserMessage>()
+    const resumedMessages = deferred<void>()
+    const resumedQuery = Object.assign(
+      (async function* () {
+        await resumedMessages.promise
+        yield makeAssistantMsg('second turn')
+        yield makeResultMsg('success')
+      })(),
+      {
+        interrupt: vi.fn(),
+        getContextUsage: mockGetContextUsage,
+        return: vi.fn().mockResolvedValue({ done: true, value: undefined }),
+      },
+    ) as unknown as Query
+    const recreateQuery = vi.fn().mockResolvedValue({
+      query: resumedQuery,
+      inbox: resumedInbox,
+    })
+    const session = new ClaudeRuntimeSession({
+      sessionId: 129746,
+      runtimeSessionId: 'test-session',
+      query: firstQuery,
+      inbox: new InputInbox<SDKUserMessage>(),
+      recreateQuery,
+    })
+
+    await session.prompt({ text: 'run sleep 120' })
+    const outputs = session.messages()
+    await expect(outputs.next()).resolves.toMatchObject({
+      value: { raw: { type: 'assistant' } },
+    })
+
+    await session.interrupt()
+    await expect(outputs.next()).resolves.toMatchObject({
+      value: {
+        raw: { type: 'interrupted' },
+        normalized: [{ type: 'result', subtype: 'success' }],
+      },
+    })
+    expect(recreateQuery).not.toHaveBeenCalled()
+    expect(session.status).toBe('idle')
+
+    await expect(session.prompt({ text: 'answer SECOND_TURN_OK' })).resolves.toEqual({
+      disposition: 'started-turn',
+    })
+    expect(recreateQuery).toHaveBeenCalledOnce()
+    const resumedInput = await resumedInbox[Symbol.asyncIterator]().next()
+    expect(resumedInput.value).toMatchObject({
+      type: 'user',
+      message: { content: 'answer SECOND_TURN_OK' },
+    })
+    resumedMessages.resolve()
+    await expect(outputs.next()).resolves.toMatchObject({
+      value: { raw: { type: 'assistant' } },
+    })
+    await expect(outputs.next()).resolves.toMatchObject({
+      value: { raw: { type: 'result', subtype: 'success' } },
+    })
+    expect(session.status).toBe('idle')
+  })
+
+  it('keeps the Query absent after an interrupt error result while the old stream stays open', async () => {
+    const keepOpen = deferred<void>()
+    const firstQuery = Object.assign(
+      (async function* () {
+        yield makeAssistantMsg('running command')
+        yield makeResultMsg('error')
+        await keepOpen.promise
+      })(),
+      {
+        interrupt: vi.fn().mockResolvedValue(undefined),
+        getContextUsage: mockGetContextUsage,
+        return: vi.fn().mockResolvedValue({ done: true, value: undefined }),
+      },
+    ) as unknown as Query
+    const replacement = makeSession()
+    const recreateQuery = vi.fn().mockResolvedValue({
+      query: (replacement as unknown as { query: Query }).query,
+      inbox: new InputInbox<SDKUserMessage>(),
+    })
+    const session = new ClaudeRuntimeSession({
+      sessionId: 129746,
+      runtimeSessionId: 'test-session',
+      query: firstQuery,
+      inbox: new InputInbox<SDKUserMessage>(),
+      recreateQuery,
+    })
+
+    await session.prompt({ text: 'run sleep 120' })
+    const outputs = session.messages()
+    await outputs.next()
+    await session.interrupt()
+
+    await expect(outputs.next()).resolves.toMatchObject({
+      value: {
+        raw: { type: 'result', subtype: 'error' },
+        normalized: [{ type: 'result', subtype: 'success' }],
+      },
+    })
+    expect(recreateQuery).not.toHaveBeenCalled()
+    expect(session.status).toBe('idle')
+  }, 1_000)
+
+  it('does not hide an unrelated Claude stream failure after interrupt was requested', async () => {
+    const firstExit = deferred<void>()
+    const streamError = new Error('transport connection reset')
+    const firstQuery = Object.assign(
+      (async function* () {
+        yield makeAssistantMsg('running command')
+        await firstExit.promise
+      })(),
+      {
+        interrupt: vi.fn(async () => firstExit.reject(streamError)),
+        getContextUsage: mockGetContextUsage,
+        return: vi.fn().mockResolvedValue({ done: true, value: undefined }),
+      },
+    ) as unknown as Query
+    const recreateQuery = vi.fn()
+    const session = new ClaudeRuntimeSession({
+      sessionId: 129746,
+      runtimeSessionId: 'test-session',
+      query: firstQuery,
+      inbox: new InputInbox<SDKUserMessage>(),
+      recreateQuery,
+    })
+
+    await session.prompt({ text: 'run sleep 120' })
+    const outputs = session.messages()
+    await outputs.next()
+    await session.interrupt()
+
+    await expect(outputs.next()).rejects.toBe(streamError)
+    expect(recreateQuery).not.toHaveBeenCalled()
   })
 
   // ── getContextUsage ────────────────────────────────────────────────

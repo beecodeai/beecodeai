@@ -1,0 +1,71 @@
+import { EventEmitter } from 'node:events'
+import { describe, expect, it, vi } from 'vitest'
+import {
+  interruptDescendantProcessGroups,
+  spawnWorkerProcessTree,
+} from '../../../src/runtime/worker/process-tree'
+
+class FakeChild extends EventEmitter {
+  pid = 5312
+  kill = vi.fn(() => true)
+}
+
+describe('Runtime Worker process tree', () => {
+  it('creates a POSIX process group and signals the whole group', () => {
+    const child = new FakeChild()
+    const directKill = child.kill
+    const spawnImpl = vi.fn(() => child)
+    const killImpl = vi.fn()
+    const managed = spawnWorkerProcessTree('/beecodeai', ['__internal', 'worker-gate'], {
+      platform: 'darwin',
+      cwd: '/Users/test',
+      env: {},
+      spawnImpl,
+      killImpl,
+    })
+
+    expect(spawnImpl).toHaveBeenCalledWith(
+      '/beecodeai',
+      ['__internal', 'worker-gate'],
+      expect.objectContaining({ detached: true }),
+    )
+    expect(managed.kill('SIGTERM')).toBe(true)
+    expect(killImpl).toHaveBeenCalledWith(-5312, 'SIGTERM')
+    expect(directKill).not.toHaveBeenCalled()
+  })
+
+  it('interrupts only descendant POSIX process groups outside the worker group', () => {
+    const signalGroupImpl = vi.fn()
+    interruptDescendantProcessGroups({
+      platform: 'darwin',
+      rootPid: 100,
+      rootProcessGroupId: 100,
+      processTable: [
+        { pid: 100, parentPid: 1, processGroupId: 100 },
+        { pid: 101, parentPid: 100, processGroupId: 100 },
+        { pid: 102, parentPid: 101, processGroupId: 102 },
+        { pid: 103, parentPid: 102, processGroupId: 102 },
+        { pid: 200, parentPid: 1, processGroupId: 200 },
+      ],
+      signalGroupImpl,
+    })
+
+    expect(signalGroupImpl).toHaveBeenCalledTimes(1)
+    expect(signalGroupImpl).toHaveBeenCalledWith(102)
+  })
+
+  it('uses the child process kill contract on Windows', () => {
+    const child = new FakeChild()
+    const directKill = child.kill
+    const managed = spawnWorkerProcessTree('C:\\beecodeai.exe', ['__internal', 'worker-gate'], {
+      platform: 'win32',
+      cwd: 'C:\\Users\\test',
+      env: {},
+      spawnImpl: vi.fn(() => child),
+      killImpl: vi.fn(),
+    })
+
+    expect(managed.kill('SIGKILL')).toBe(true)
+    expect(directKill).toHaveBeenCalledWith('SIGKILL')
+  })
+})

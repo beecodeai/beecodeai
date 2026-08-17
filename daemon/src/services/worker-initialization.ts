@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { resolveLoginShellExecutable } from './login-shell'
 
 const execFileAsync = promisify(execFile)
 export const WORKER_INITIALIZATION_TIMEOUT_MS = 120_000
@@ -24,7 +25,7 @@ export async function runWorkerInitialization(
 
   try {
     await execFileAsync(
-      '/bin/bash',
+      resolveLoginShellExecutable(process.platform, process.env),
       command === undefined
         ? [initFile]
         : ['-euo', 'pipefail', '-c', command, 'beecodeai-repository-init'],

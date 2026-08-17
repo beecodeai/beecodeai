@@ -145,6 +145,7 @@ export const runtimeInfoResponse = strict({
       name: z.string(),
       supportsBuiltinModels: z.boolean(),
       included: z.boolean(),
+      deliveryLevel: z.enum(['required', 'bestEffort']),
       execution: z.enum(['embedded', 'externalProduct']),
       registered: z.boolean(),
       availability: z.enum(['available', 'unavailable']),
@@ -195,8 +196,8 @@ export const resourceResponse = strict({
   fallbackReason: z.string().nullable(),
   guard: strict({
     psi: strict({
-      memory: z.enum(['ok', 'warning', 'critical']),
-      io: z.enum(['ok', 'warning', 'critical']),
+      memory: z.enum(['ok', 'warning', 'critical', 'unavailable']),
+      io: z.enum(['ok', 'warning', 'critical', 'unavailable']),
     }),
     limits: strict({
       cpuCores: z.number(),

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   request: vi.fn(),
-  spawn: vi.fn(() => ({})),
+  spawn: vi.fn(() => ({ pid: 12345, kill: vi.fn(() => true) })),
   supervisorOptions: undefined as unknown,
 }))
 

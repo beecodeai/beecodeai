@@ -2,11 +2,11 @@
  * TerminalManager — ACP terminal 生命周期管理
  *
  * Worker 已处于 Session cgroup，ACP terminal 直接作为 Worker 子进程启动：
- * - args 为空 → /bin/sh -c
+ * - args 为空 → 当前账户 shell -c
  * - args 非空 → 结构化 argv 直接 spawn
  *
  * 输出缓冲: Buffer + UTF-8 安全截断 + 64KB 上限
- * 进程终止: direct child SIGTERM → 1.5s grace → SIGKILL
+ * 进程终止: POSIX process group SIGTERM → 1.5s grace → SIGKILL
  * env 合并: { ...process.env, ...paramEnv }
  */
 
@@ -25,6 +25,7 @@ import type {
   WaitForTerminalExitRequest,
   WaitForTerminalExitResponse,
 } from '@agentclientprotocol/sdk'
+import { resolveLoginShellExecutable } from '../../services/login-shell'
 import {
   DEFAULT_OUTPUT_BYTE_LIMIT,
   KILL_GRACE_MS,
@@ -93,14 +94,20 @@ export class TerminalManager {
     const args = params.args ?? []
     const child =
       args.length === 0
-        ? spawn('/bin/sh', ['-c', params.command], {
-            cwd: params.cwd ?? process.cwd(),
-            env: toEnvObject(params.env),
-            stdio: ['ignore', 'pipe', 'pipe'],
-          })
+        ? spawn(
+            resolveLoginShellExecutable(process.platform, process.env),
+            ['-c', params.command],
+            {
+              cwd: params.cwd ?? process.cwd(),
+              env: toEnvObject(params.env),
+              detached: process.platform !== 'win32',
+              stdio: ['ignore', 'pipe', 'pipe'],
+            },
+          )
         : spawn(params.command, args, {
             cwd: params.cwd ?? process.cwd(),
             env: toEnvObject(params.env),
+            detached: process.platform !== 'win32',
             stdio: ['ignore', 'pipe', 'pipe'],
           })
 
@@ -171,13 +178,26 @@ export class TerminalManager {
 
   private async killProcess(terminal: ManagedTerminal): Promise<void> {
     if (terminal.settled) return
-    terminal.process.kill('SIGTERM')
+    terminateProcessGroup(terminal.process, 'SIGTERM')
     if (await settlesWithin(terminal.exitPromise, KILL_GRACE_MS)) return
-    terminal.process.kill('SIGKILL')
+    terminateProcessGroup(terminal.process, 'SIGKILL')
     if (!(await settlesWithin(terminal.exitPromise, KILL_GRACE_MS))) {
       throw new Error('terminal did not exit after SIGKILL')
     }
   }
+}
+
+function terminateProcessGroup(child: ChildProcess, signal: NodeJS.Signals): void {
+  if (process.platform !== 'win32' && child.pid !== undefined) {
+    try {
+      process.kill(-child.pid, signal)
+      return
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (code !== 'ESRCH') throw error
+    }
+  }
+  child.kill(signal)
 }
 
 async function settlesWithin(promise: Promise<unknown>, timeoutMs: number): Promise<boolean> {

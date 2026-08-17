@@ -11,6 +11,7 @@ export const RuntimeInfoSchema = z.object({
   name: z.string(),
   supportsBuiltinModels: z.boolean(),
   included: z.boolean(),
+  deliveryLevel: z.enum(['required', 'bestEffort']),
   execution: z.enum(['embedded', 'externalProduct']),
   registered: z.boolean(),
   availability: z.enum(['available', 'unavailable']),

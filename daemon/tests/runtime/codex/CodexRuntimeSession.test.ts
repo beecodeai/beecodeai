@@ -813,6 +813,38 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
   })
 
   // ── 场景 5: interrupt ────────────────────────────────────────
+  it('interrupt: reaps terminal descendant process groups before acknowledging', async () => {
+    const { turnStart, turnInterrupt, mock } = makeMockClient()
+    turnStart.mockResolvedValueOnce({
+      turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },
+    })
+    turnInterrupt.mockResolvedValueOnce(undefined)
+    let release!: () => void
+    const interruptDescendants = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve
+        }),
+    )
+    const session = new CodexRuntimeSession({
+      sessionId: 213347,
+      client: mock as never,
+      threadId: 'thread-1',
+      interruptDescendants,
+    })
+    await session.prompt({ text: 'run sleep 120' })
+
+    let acknowledged = false
+    const interrupt = session.interrupt().then(() => {
+      acknowledged = true
+    })
+    await vi.waitFor(() => expect(interruptDescendants).toHaveBeenCalledOnce())
+    expect(acknowledged).toBe(false)
+    release()
+    await interrupt
+    expect(acknowledged).toBe(true)
+  })
+
   it('interrupt: after interrupted, status returns to idle and accepts new turn', async () => {
     const { listeners, turnStart, turnInterrupt, mock } = makeMockClient()
 

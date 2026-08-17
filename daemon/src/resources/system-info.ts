@@ -6,7 +6,7 @@
  */
 
 import { readFile } from 'node:fs/promises'
-import { cpus } from 'node:os'
+import { cpus, totalmem } from 'node:os'
 
 /** 系统资源信息缓存（启动时读取一次即可） */
 let cachedSystemInfo: SystemInfo | null = null
@@ -53,8 +53,7 @@ async function readMemTotal(): Promise<number> {
   } catch {
     // /proc/meminfo 不可用（非 Linux）
   }
-  // fallback: 8GB
-  return 8 * 1024 * 1024 * 1024
+  return totalmem()
 }
 
 /**

@@ -53,7 +53,9 @@ describe('createQwenWorkerSession', () => {
         cwd: '/workspace/a',
         model: 'model-a',
         authType: 'anthropic',
-        sessionId: expect.any(String),
+        sessionId: expect.stringMatching(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+        ),
         resume: undefined,
         permissionMode: 'yolo',
         includePartialMessages: false,

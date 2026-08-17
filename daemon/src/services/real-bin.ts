@@ -29,7 +29,7 @@ const SENTINEL = Buffer.from('beecodeai __internal guard')
 // 每个工具一个独立模板常量，方便修改危险命令 pattern。
 // {{REAL_X}} 占位符在渲染时替换为真实二进制路径。
 
-const GIT_WRAPPER = `#!/bin/bash
+const GIT_WRAPPER = `#!/usr/bin/env bash
 # git guard wrapper — rendered by daemon
 set -euo pipefail
 
@@ -46,7 +46,7 @@ done
 exec "{{REAL_GIT}}" "$@"
 `
 
-const GH_WRAPPER = `#!/bin/bash
+const GH_WRAPPER = `#!/usr/bin/env bash
 # gh guard wrapper — rendered by daemon
 set -euo pipefail
 
@@ -63,7 +63,7 @@ done
 exec "{{REAL_GH}}" "$@"
 `
 
-const GLAB_WRAPPER = `#!/bin/bash
+const GLAB_WRAPPER = `#!/usr/bin/env bash
 # glab guard wrapper — rendered by daemon
 set -euo pipefail
 
@@ -80,7 +80,7 @@ done
 exec "{{REAL_GLAB}}" "$@"
 `
 
-const MCPORTER_WRAPPER = `#!/bin/bash
+const MCPORTER_WRAPPER = `#!/usr/bin/env bash
 # mcporter guard wrapper — rendered by daemon
 set -euo pipefail
 
@@ -247,7 +247,7 @@ function renderBeecodeaiWrapper(dir: string, context: SessionCliContext): void {
     agentId: context.agentId,
     taskId: context.taskId,
   })
-  const rendered = `#!/bin/bash
+  const rendered = `#!/usr/bin/env bash
 set -euo pipefail
 exec ${[context.executable, ...(context.argsPrefix ?? [])].map(shellQuote).join(' ')} --session-context '${encoded}' "$@"
 `
@@ -266,7 +266,7 @@ function renderUnavailableWrapper(dir: string, tool: string): void {
   const tmp = join(dir, `.${tool}.${randomUUID()}.tmp`)
   writeFileSync(
     tmp,
-    `#!/bin/bash
+    `#!/usr/bin/env bash
 echo ${shellQuote(`guard: ${tool} is not available`)} >&2
 exit 127
 `,

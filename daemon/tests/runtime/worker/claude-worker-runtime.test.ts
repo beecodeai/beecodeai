@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({
   request: vi.fn(),
   register: vi.fn(),
   unregister: vi.fn(),
-  spawn: vi.fn(() => ({})),
+  spawn: vi.fn(() => ({ pid: 12345, kill: vi.fn(() => true) })),
   supervisorOptions: undefined as unknown,
 }))
 

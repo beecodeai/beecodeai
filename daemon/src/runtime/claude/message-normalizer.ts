@@ -1,0 +1,42 @@
+import type { RuntimeOutput } from '../interface'
+
+type ClaudeMessage = {
+  type: string
+  subtype?: string
+  message?: {
+    content?: Array<{ type: string; thinking?: string; [key: string]: unknown }>
+    [key: string]: unknown
+  }
+  [key: string]: unknown
+}
+
+/** Preserve the SDK message as raw while removing non-user-visible normalized content. */
+export function normalizeClaudeMessage(message: unknown): RuntimeOutput {
+  const sdkMessage = message as ClaudeMessage
+  if (
+    sdkMessage.type === 'system' &&
+    (sdkMessage.subtype === 'thinking_tokens' ||
+      sdkMessage.subtype === 'task_started' ||
+      sdkMessage.subtype === 'task_notification')
+  ) {
+    return { raw: message, normalized: [], rawContentType: 'sdk_message' }
+  }
+
+  if (sdkMessage.type === 'assistant' && Array.isArray(sdkMessage.message?.content)) {
+    const filtered = sdkMessage.message.content.filter(
+      (block) => !(block.type === 'thinking' && (block.thinking ?? '').trim() === ''),
+    )
+    if (filtered.length !== sdkMessage.message.content.length) {
+      return {
+        raw: message,
+        normalized:
+          filtered.length === 0
+            ? []
+            : [{ ...sdkMessage, message: { ...sdkMessage.message, content: filtered } }],
+        rawContentType: 'sdk_message',
+      }
+    }
+  }
+
+  return { raw: message, normalized: [message], rawContentType: 'sdk_message' }
+}
