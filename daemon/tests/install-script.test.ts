@@ -26,7 +26,7 @@ describe('release install.sh contract', () => {
     const powershellScript = await readFile(powershellScriptPath, 'utf8')
     expect(script).not.toContain('BEECODEAI_ENV=prod')
     expect(script.match(/BEECODEAI_ENV=v6/g)).toHaveLength(4)
-    expect(powershellScript).toContain('$env:BEECODEAI_ENV = \"v6\"')
+    expect(powershellScript).toContain('$env:BEECODEAI_ENV = "v6"')
   })
 
   it('uses the fixed service and program paths without versions or links', async () => {
@@ -36,7 +36,7 @@ describe('release install.sh contract', () => {
     expect(script).toContain('$HOME/.local/bin/beecodeai')
     expect(script).toContain('com.beecodeai.daemon.v6.plist')
     expect(script).not.toMatch(/versions|current|ln -s/)
-    expect(script).toContain('codesign --force --sign - \"$DESTINATION\"')
-    expect(script).toContain('codesign --verify --verbose=2 \"$DESTINATION\"')
+    expect(script).toContain('codesign --force --sign - "$DESTINATION"')
+    expect(script).toContain('codesign --verify --verbose=2 "$DESTINATION"')
   })
 })
