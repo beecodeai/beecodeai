@@ -8,22 +8,24 @@ import {
 } from './public-command-catalog'
 import { setGlobalOpts } from './shared'
 
-function createProgram(): Command {
+function createProgram(initializeActions = true): Command {
   const program = new Command()
   program
     .name('beecodeai')
     .description('Beecodeai - AI 编程助手 CLI 工具')
     .version(buildId ?? '开发构建')
     .option('--json', '输出 JSON 格式（便于脚本解析）')
-  program.hook('preAction', (command) => {
-    initializeSessionContext()
-    setGlobalOpts(command.optsWithGlobals())
-  })
+  if (initializeActions) {
+    program.hook('preAction', (command) => {
+      initializeSessionContext()
+      setGlobalOpts(command.optsWithGlobals())
+    })
+  }
   return program
 }
 
 export function createRootProgram(showHelpByDefault = true): Command {
-  const program = createProgram()
+  const program = createProgram(false)
   for (const entry of publicCommandCatalog) {
     program.command(entry.name).description(entry.description)
   }

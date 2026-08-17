@@ -40,6 +40,20 @@ describe('CLI entry programs', () => {
     expect(await render([])).toBe(await render(['--help']))
   })
 
+  it('keeps no arguments equivalent to --help when session context is malformed', async () => {
+    const previous = process.env.BEECODEAI_SESSION_CONTEXT
+    process.env.BEECODEAI_SESSION_CONTEXT = 'invalid!'
+    try {
+      const program = createRootProgram()
+        .exitOverride()
+        .configureOutput({ writeOut: () => undefined })
+      await expect(program.parseAsync(['node', 'beecodeai'])).resolves.toBe(program)
+    } finally {
+      if (previous === undefined) delete process.env.BEECODEAI_SESSION_CONTEXT
+      else process.env.BEECODEAI_SESSION_CONTEXT = previous
+    }
+  })
+
   it('reports an unknown public command through Commander unknown-command semantics', async () => {
     const program = createRootProgram(false)
       .exitOverride()
