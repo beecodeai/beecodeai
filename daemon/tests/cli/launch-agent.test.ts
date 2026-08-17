@@ -20,7 +20,9 @@ describe('generateLaunchAgentPlist', () => {
 
     expect(plist).toContain('<key>Label</key>\n\t<string>com.beecodeai.daemon.v6</string>')
     expect(plist).toContain('<key>ProgramArguments</key>')
-    expect(plist).toContain('<string>/Users/test user/bin/beecodeai</string>')
+    expect(plist).toContain(
+      '<string>/Users/test user/bin/beecodeai</string>\n\t\t<string>daemon</string>\n\t\t<string>run</string>',
+    )
     expect(plist).toContain(
       '<key>WorkingDirectory</key>\n\t<string>/Users/test user/daemon</string>',
     )

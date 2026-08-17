@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Command } from 'commander'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { registerAttachmentCommands } from '../../src/cli/commands/upload.js'
+import { registerAttachmentCommands } from '../../src/cli/commands/attachment.js'
 import { setGlobalOpts } from '../../src/cli/shared.js'
 import { clearTestSessionContext, setTestSessionContext } from '../helpers/session-context'
 

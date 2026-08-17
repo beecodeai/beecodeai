@@ -1,4 +1,5 @@
 import type { Command } from 'commander'
+import { addPublicCommand } from '../public-command-metadata'
 import { output, requireTaskId, serverApiCall, withErrorHandling } from '../shared'
 
 function printSnapshot(data: unknown): void {
@@ -27,7 +28,7 @@ function printMergeResult(data: unknown): void {
 }
 
 export function registerPullRequestCommands(program: Command): void {
-  const pr = program.command('pr').description('Pull Request 管理')
+  const pr = addPublicCommand(program, 'pr')
 
   pr.command('view')
     .description('查看 PR/MR 实时状态')

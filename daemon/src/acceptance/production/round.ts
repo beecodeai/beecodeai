@@ -15,6 +15,10 @@ export function resolveProductionDaemonExecutable(root: string): string {
   return join(root, 'daemon/dist/production/beecodeai-linux-x64')
 }
 
+export function resolveProductionDaemonLaunch(root: string): { command: string; args: string[] } {
+  return { command: resolveProductionDaemonExecutable(root), args: ['daemon', 'run'] }
+}
+
 export function resolveProductionServerLaunch(root: string): { command: string; args: string[] } {
   return { command: 'node', args: [join(root, 'server/dist/index.js')] }
 }
@@ -157,7 +161,8 @@ function startDaemon(
   isolation: Isolation,
   onRequestFact: (fact: RequestFact) => void,
 ): ChildProcess {
-  return startManagedProcess(resolveProductionDaemonExecutable(repositoryRoot), [], {
+  const launch = resolveProductionDaemonLaunch(repositoryRoot)
+  return startManagedProcess(launch.command, launch.args, {
     cwd: isolation.root,
     env: childEnvironment({
       BEECODEAI_ENV: 'v6',

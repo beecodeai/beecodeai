@@ -10,6 +10,7 @@
 import { readFileSync } from 'node:fs'
 import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp } from '../formatter'
+import { addPublicCommand } from '../public-command-metadata'
 import { output, parsePositiveId, serverApiCall, withErrorHandling } from '../shared'
 
 export const REPO_SETUP_HELP = `
@@ -59,7 +60,7 @@ const REPO_DETAIL_FIELDS: [string, string][] = [
 ]
 
 export function registerRepoCommands(program: Command): void {
-  const repo = program.command('repo').description('项目管理')
+  const repo = addPublicCommand(program, 'repo')
 
   // repo create
   repo

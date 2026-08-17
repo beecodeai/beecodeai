@@ -12,6 +12,7 @@
 
 import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp } from '../formatter'
+import { addPublicCommand } from '../public-command-metadata'
 import { output, parsePositiveId, serverApiCall, withErrorHandling } from '../shared'
 
 export const AGENT_LIST_COLUMNS = [
@@ -33,7 +34,7 @@ export const AGENT_DETAIL_FIELDS: [string, string][] = [
 ]
 
 export function registerAgentCommands(program: Command): void {
-  const agent = program.command('agent').description('Agent 管理')
+  const agent = addPublicCommand(program, 'agent')
 
   // agent list
   agent

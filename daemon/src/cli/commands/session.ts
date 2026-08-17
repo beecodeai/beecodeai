@@ -16,6 +16,7 @@
 
 import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp } from '../formatter'
+import { addPublicCommand } from '../public-command-metadata'
 import {
   daemonApiCall,
   getAuthorTaskId,
@@ -63,7 +64,7 @@ const SESSION_DETAIL_FIELDS: [string, string][] = [
 // ============================================================================
 
 export function registerSessionCommands(program: Command): void {
-  const session = program.command('session').description('Session 管理')
+  const session = addPublicCommand(program, 'session')
 
   // session list
   session

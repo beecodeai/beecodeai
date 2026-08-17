@@ -6,6 +6,7 @@
 
 import type { Command } from 'commander'
 import { formatTable } from '../formatter'
+import { addPublicCommand } from '../public-command-metadata'
 import { daemonApiCall, output, withErrorHandling } from '../shared'
 
 const MODEL_LIST_COLUMNS = [
@@ -15,7 +16,7 @@ const MODEL_LIST_COLUMNS = [
 ]
 
 export function registerRuntimeCommands(program: Command): void {
-  const rt = program.command('runtime').description('Runtime 管理')
+  const rt = addPublicCommand(program, 'runtime')
 
   rt.command('info')
     .description('列出本机 Runtime 安装、版本与可用性')

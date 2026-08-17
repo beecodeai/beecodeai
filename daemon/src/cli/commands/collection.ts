@@ -9,6 +9,7 @@
 
 import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp } from '../formatter'
+import { addPublicCommand } from '../public-command-metadata'
 import { output, parsePositiveId, serverApiCall, withErrorHandling } from '../shared'
 
 const COLLECTION_LIST_COLUMNS = [
@@ -32,7 +33,7 @@ const COLLECTION_DETAIL_FIELDS: [string, string][] = [
 ]
 
 export function registerCollectionCommands(program: Command): void {
-  const col = program.command('collection').description('项目分组管理')
+  const col = addPublicCommand(program, 'collection')
 
   // collection list
   col

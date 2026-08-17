@@ -139,6 +139,8 @@ for (const { platform, architecture, bunTarget, extension } of buildTargets) {
     [
       'build',
       '--compile',
+      '--splitting',
+      '--minify',
       `--target=${target}`,
       '--no-compile-autoload-dotenv',
       '--no-compile-autoload-bunfig',

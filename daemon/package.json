@@ -10,6 +10,7 @@
   "scripts": {
     "build": "tsc && tsc-alias -f -fe .js",
     "build:production": "node scripts/build-production.mjs",
+    "benchmark:cli-startup": "node scripts/benchmark-cli-startup.mjs",
     "start": "tsx src/index.ts",
     "dev": "tsx watch src/index.ts",
     "test": "npm run test:bun && npm run test:node-compat",

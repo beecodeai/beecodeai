@@ -2,7 +2,7 @@ export const nodeCompatTestFiles = [
   'tests/computer-register-client-timeout.test.ts',
   'tests/cli/pr-registration.test.ts',
   'tests/cli/list-table-output.integration.test.ts',
-  'tests/cli/upload.test.ts',
+  'tests/cli/attachment.test.ts',
   'tests/cli/endpoint-routing.integration.test.ts',
   'tests/services/clone-integration.test.ts',
   'tests/services/git-cache.test.ts',

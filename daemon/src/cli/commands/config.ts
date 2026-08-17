@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import type { Command } from 'commander'
 import { readComputerConfig, writeComputerConfigAtomic } from '../../computer/config'
 import { getBeecodeaiDir, getEnv, getEnvSuffix } from '../../env-config'
+import { addPublicCommand } from '../public-command-metadata'
 import { getAgentId, output, resolveDaemonPort } from '../shared'
 
 function parsePositiveId(value: string): number {
@@ -81,7 +82,7 @@ function formatConfigTable(data: unknown): void {
 }
 
 export function registerConfigCommands(program: Command): void {
-  const config = program.command('config').description('配置管理')
+  const config = addPublicCommand(program, 'config')
 
   config
     .command('set-computer')

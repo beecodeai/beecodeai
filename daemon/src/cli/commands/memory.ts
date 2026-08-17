@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import type { Command } from 'commander'
+import { addPublicCommand } from '../public-command-metadata'
 import {
   getAuthorTaskId,
   output,
@@ -109,7 +110,7 @@ function printMemoryMutation(result: unknown): void {
 }
 
 export function registerMemoryCommands(program: Command): void {
-  const memory = program.command('memory').description('维护当前 Agent 的长期记忆')
+  const memory = addPublicCommand(program, 'memory')
 
   memory
     .command('list')
