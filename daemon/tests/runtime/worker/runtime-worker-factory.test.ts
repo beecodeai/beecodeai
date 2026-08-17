@@ -1,6 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const workerMocks = vi.hoisted(() => ({
@@ -149,22 +149,26 @@ describe('OpenCode daemon-owned artifact path', () => {
       })
 
       const options = workerMocks.supervisorOptions as {
-        startConfig: { opencodeConfigDir?: string; modelProviderId?: number }
+        startConfig: {
+          opencodeConfigDir?: string
+          modelProviderId?: number
+          serverUrl: string
+          daemonUrl: string
+          cliBinDir: string
+        }
         onScopeCleanup(sessionId: number): void
       }
       const expectedConfigDir = join(dataDir, 'opencode-v2-configs', '586789')
       expect(options.startConfig.opencodeConfigDir).toBe(expectedConfigDir)
       expect(options.startConfig.modelProviderId).toBe(462068)
+      expect(options.startConfig.serverUrl).toBe('https://server.example.test')
+      expect(options.startConfig.daemonUrl).toBe('http://127.0.0.1:3000')
+      expect(options.startConfig.cliBinDir).toBe(dirname(process.execPath))
       expect(workerMocks.renderGuardWrappers).toHaveBeenCalledWith({
         wrappersDir: expect.any(String),
         cliContext: {
           executable: process.execPath,
           argsPrefix: expect.arrayContaining([expect.stringMatching(/cli\/index\.ts$/)]),
-          serverUrl: 'https://server.example.test',
-          daemonUrl: 'http://127.0.0.1:3000',
-          sessionId: 586789,
-          agentId: 529838,
-          taskId: 1019,
         },
       })
 

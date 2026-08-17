@@ -11,7 +11,7 @@
  * 读命令不要求 agent 身份。
  */
 
-import { Command, Option } from 'commander'
+import { Command } from 'commander'
 import { buildId } from '../build-id'
 import { initializeSessionContext } from '../session-context'
 import { registerAgentCommands } from './commands/agent'
@@ -21,7 +21,7 @@ import { registerConfigCommands } from './commands/config'
 import { registerCredentialCommands } from './commands/credential'
 import { registerDaemonCommands } from './commands/daemon'
 import { registerHeavyCommands } from './commands/heavy'
-import { registerInternalCommands, runGuardAliasTool } from './commands/internal'
+import { registerInternalCommands } from './commands/internal'
 import { registerMemoryCommands } from './commands/memory'
 import { registerModelProviderCommands } from './commands/model-provider'
 import { registerPullRequestCommands } from './commands/pr'
@@ -31,7 +31,6 @@ import { registerSessionCommands } from './commands/session'
 import { registerTaskCommands } from './commands/task'
 import { registerAttachmentCommands } from './commands/upload'
 import { registerUsageCommand } from './commands/usage'
-import { resolveGuardAliasInvocation } from './guard-alias'
 import { setGlobalOpts } from './shared'
 
 const program = new Command()
@@ -43,7 +42,6 @@ program
 
 // 全局选项
 program.option('--json', '输出 JSON 格式（便于脚本解析）')
-program.addOption(new Option('--session-context <value>').hideHelp())
 
 // 注册子命令组
 registerDaemonCommands(program)
@@ -72,20 +70,11 @@ program.action(async () => {
 // 解析前设置全局选项
 program.hook('preAction', (thisCommand) => {
   const opts = thisCommand.optsWithGlobals()
-  initializeSessionContext(opts.sessionContext as string | undefined)
+  initializeSessionContext()
   setGlobalOpts(opts)
 })
 
-const invocation = resolveGuardAliasInvocation(process.argv, process.argv0)
-const execution =
-  invocation.kind === 'tool'
-    ? (() => {
-        initializeSessionContext(invocation.context)
-        return runGuardAliasTool(invocation.tool, invocation.argv, invocation.wrappersDir)
-      })()
-    : program.parseAsync(invocation.argv)
-
-execution.catch((error: unknown) => {
+program.parseAsync(process.argv).catch((error: unknown) => {
   console.error(error)
   process.exitCode = 1
 })

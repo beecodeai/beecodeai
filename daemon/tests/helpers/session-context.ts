@@ -13,7 +13,9 @@ const DEFAULT_CONTEXT: SessionContext = {
 }
 
 export function setTestSessionContext(overrides: Partial<SessionContext> = {}): void {
-  initializeSessionContext(encodeSessionContext({ ...DEFAULT_CONTEXT, ...overrides }))
+  initializeSessionContext({
+    BEECODEAI_SESSION_CONTEXT: encodeSessionContext({ ...DEFAULT_CONTEXT, ...overrides }),
+  })
 }
 
 export function clearTestSessionContext(): void {

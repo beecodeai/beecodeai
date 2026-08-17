@@ -82,16 +82,16 @@ async function startTripwire(): Promise<Tripwire> {
 async function runCli(args: string[], context: DirectEndpointContext): Promise<unknown> {
   const encoded = encodeSessionContext(context)
   return new Promise((resolve, reject) => {
-    const child = spawn(
-      process.execPath,
-      [cliEntry, '--json', '--session-context', encoded, ...args],
-      {
-        cwd: repositoryRoot,
-        env: { PATH: process.env.PATH, HOME: process.env.HOME },
-        shell: false,
-        stdio: ['ignore', 'pipe', 'pipe'],
+    const child = spawn(process.execPath, [cliEntry, '--json', ...args], {
+      cwd: repositoryRoot,
+      env: {
+        PATH: process.env.PATH,
+        HOME: process.env.HOME,
+        BEECODEAI_SESSION_CONTEXT: encoded,
       },
-    )
+      shell: false,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
     let stdout = ''
     let bytes = 0
     let settled = false

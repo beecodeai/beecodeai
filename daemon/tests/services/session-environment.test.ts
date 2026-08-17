@@ -6,13 +6,16 @@ import {
 } from '../../src/services/session-environment'
 import { taskSessionWrappersDir } from '../../src/services/task-paths'
 
+const sessionContext = 'encoded-session-context'
+
 describe('buildSessionEnvironment', () => {
-  it('preserves the trusted login environment while only reordering PATH', () => {
+  it('preserves the trusted login environment, installs context, and prepends POSIX wrappers', () => {
     const wrappersDir = taskSessionWrappersDir(1001, 191146)
     const loginEnv = {
       HOME: '/home/user',
       PATH: ['/custom/bin', wrappersDir, '/usr/bin', '/custom/bin'].join(delimiter),
       CUSTOM_VALUE: 'literal value',
+      BEECODEAI_SESSION_CONTEXT: 'stale-context',
       BEECODEAI_AGENT_ID: 'old-agent',
       BEECODEAI_TASK_ID: 'old-task',
       BEECODEAI_TASK_DIR: '/old/task',
@@ -27,12 +30,32 @@ describe('buildSessionEnvironment', () => {
 
     const result = buildSessionEnvironment(loginEnv, {
       wrappersDir,
+      cliBinDir: '/version',
+      platform: 'linux',
+      sessionContext,
     })
 
     expect(result).toEqual({
       ...loginEnv,
+      BEECODEAI_SESSION_CONTEXT: sessionContext,
       PATH: [wrappersDir, '/custom/bin', '/usr/bin'].join(delimiter),
     })
+  })
+
+  it('prepends the Windows CLI directory without adding the unsupported wrapper directory', () => {
+    const result = buildSessionEnvironment(
+      { HOME: 'C:\\Users\\tester', PATH: 'C:\\Tools;C:\\Windows\\System32;C:\\Tools' },
+      {
+        wrappersDir: 'C:\\sessions\\wrappers',
+        cliBinDir: 'C:\\BeeCodeAI\\versions\\v1',
+        platform: 'win32',
+        sessionContext,
+      },
+    )
+
+    expect(result.PATH).toBe('C:\\BeeCodeAI\\versions\\v1;C:\\Tools;C:\\Windows\\System32')
+    expect(result.PATH).not.toContain('sessions\\wrappers')
+    expect(result.BEECODEAI_SESSION_CONTEXT).toBe(sessionContext)
   })
 })
 

@@ -19,8 +19,8 @@ async function installContext(
   }> = {},
 ) {
   const sessionContext = await import('../../src/session-context.js')
-  sessionContext.initializeSessionContext(
-    sessionContext.encodeSessionContext({
+  sessionContext.initializeSessionContext({
+    BEECODEAI_SESSION_CONTEXT: sessionContext.encodeSessionContext({
       serverUrl: 'https://server.example.test/control/',
       daemonUrl: 'http://127.0.0.1:9876/control/',
       sessionId: 682442,
@@ -28,7 +28,7 @@ async function installContext(
       taskId: 1021,
       ...overrides,
     }),
-  )
+  })
 }
 
 describe('daemon routing', () => {
@@ -145,6 +145,12 @@ describe('daemon routing', () => {
     vi.mocked(execSync).mockReturnValue('argv[]=/usr/bin/node daemon run')
     const { resolveDaemonPort } = await import('../../src/cli/shared.js')
     expect(resolveDaemonPort()).toBe(9628)
+  })
+
+  it('非 Linux 平台不启动 systemctl 查询', async () => {
+    const { resolveServicePort } = await import('../../src/cli/shared.js')
+    expect(resolveServicePort('win32')).toBeNull()
+    expect(execSync).not.toHaveBeenCalled()
   })
 
   it('systemctl 查询失败（非 Linux/无 systemd）fallback 到默认 9628', async () => {

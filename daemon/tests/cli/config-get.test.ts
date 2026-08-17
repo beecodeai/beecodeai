@@ -38,15 +38,15 @@ describe('config get', () => {
 
   it('显示当前 agent id', async () => {
     const sessionContext = await import('../../src/session-context.js')
-    sessionContext.initializeSessionContext(
-      sessionContext.encodeSessionContext({
+    sessionContext.initializeSessionContext({
+      BEECODEAI_SESSION_CONTEXT: sessionContext.encodeSessionContext({
         serverUrl: 'https://server.example.test',
         daemonUrl: 'http://127.0.0.1:9689',
         sessionId: 549090,
         agentId: 500954,
         taskId: 1019,
       }),
-    )
+    })
     const { getConfigData } = await import('../../src/cli/commands/config.js')
     const data = getConfigData()
     expect(data.agentId).toBe(500954)

@@ -1,5 +1,5 @@
 import { rmSync, unlinkSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { getBeecodeaiDir } from '../../env-config'
 import type { RuntimeResourceScope } from '../../resources/interface'
 import { buildLoginSeed, buildLoginShellInvocation } from '../../services/login-shell'
@@ -43,7 +43,10 @@ export interface CreateRuntimeWorkerSessionOptions {
   initialization?: WorkerStartConfig['initialization']
 }
 
-type WorkerAdapterStartConfig = Omit<WorkerStartConfig, 'wrappersDir'>
+type WorkerAdapterStartConfig = Omit<
+  WorkerStartConfig,
+  'wrappersDir' | 'serverUrl' | 'daemonUrl' | 'cliBinDir'
+>
 
 interface RuntimeWorkerDefinition {
   buildStartConfig(
@@ -124,7 +127,11 @@ export async function createRuntimeWorkerSession(
   const messageStorePath = `${taskSessionsDir(options.taskId)}/${options.sessionId}.sqlite`
   const baseStartConfig = definition.buildStartConfig(options, messageStorePath)
   const daemonDataDir = getBeecodeaiDir()
+  const self = resolveSelfInvocation()
   const controlContext = {
+    serverUrl: options.serverUrl,
+    daemonUrl: daemonCallbackBaseUrl,
+    cliBinDir: dirname(self.executable),
     wrappersDir: taskSessionWrappersDir(options.taskId, options.sessionId),
     ...(runtimeType === 'opencode'
       ? { opencodeConfigDir: join(daemonDataDir, 'opencode-v2-configs', String(options.sessionId)) }
@@ -134,17 +141,11 @@ export async function createRuntimeWorkerSession(
   const startConfig: WorkerStartConfig = options.initialization
     ? { ...baseStartConfig, ...controlContext, initialization: options.initialization }
     : { ...baseStartConfig, ...controlContext }
-  const self = resolveSelfInvocation()
   renderGuardWrappers({
     wrappersDir: startConfig.wrappersDir,
     cliContext: {
       executable: self.executable,
       argsPrefix: self.argsPrefix,
-      serverUrl: options.serverUrl,
-      daemonUrl: daemonCallbackBaseUrl,
-      sessionId: options.sessionId,
-      agentId: options.agentId,
-      taskId: options.taskId,
     },
   })
   const supervisor = new RuntimeWorkerSupervisor({

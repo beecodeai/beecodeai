@@ -1,12 +1,22 @@
 import { z } from 'zod'
 import { MANAGED_RUNTIME_TYPES } from '../managed-runtime-manifest'
 
+const httpUrl = z.url().refine((value) => {
+  const parsed = new URL(value)
+  return (
+    (parsed.protocol === 'http:' || parsed.protocol === 'https:') && !parsed.search && !parsed.hash
+  )
+}, 'must be an HTTP(S) URL without query or fragment')
+
 export const WorkerStartConfigSchema = z
   .object({
     runtimeType: z.enum(MANAGED_RUNTIME_TYPES),
     sessionId: z.number().int().positive().safe(),
     taskId: z.number().int().positive(),
     agentId: z.number().int().positive().safe(),
+    serverUrl: httpUrl,
+    daemonUrl: httpUrl,
+    cliBinDir: z.string().min(1),
     wrappersDir: z.string().min(1),
     opencodeConfigDir: z.string().min(1).optional(),
     codexCatalogDir: z.string().min(1).optional(),

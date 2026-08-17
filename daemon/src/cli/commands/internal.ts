@@ -12,7 +12,7 @@
  * 当前分支解析用真实 git 绝对路径（resolveRealBin），避免命中 wrapper 递归。
  */
 
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { Command } from 'commander'
 import type { GuardTool } from '../../services/command-guard'
 import { runGuard } from '../../services/command-guard-runner'
@@ -117,33 +117,6 @@ async function fetchPrivilegeAuthorization() {
   } catch {
     return null
   }
-}
-
-export async function runGuardAliasTool(
-  tool: GuardTool,
-  argv: string[],
-  wrappersDir: string,
-): Promise<void> {
-  const outcome = await runGuard(tool, argv, {
-    resolvePushTargets: (input) => resolvePushTargets(input, wrappersDir),
-    getPrivilegeAuthorization: fetchPrivilegeAuthorization,
-    resolveBin: (candidate) => resolveRealBin(candidate, { wrappersDir }),
-  })
-  if (outcome.code !== 0 || !outcome.stdout) {
-    if (outcome.stderr) process.stderr.write(`${outcome.stderr}\n`)
-    process.exit(outcome.code)
-  }
-
-  const child = spawnSync(outcome.stdout, argv, { stdio: 'inherit' })
-  if (child.error) {
-    process.stderr.write(`guard: 无法执行 ${tool}: ${child.error.message}\n`)
-    process.exit(127)
-  }
-  if (child.signal) {
-    process.kill(process.pid, child.signal)
-    return
-  }
-  process.exit(child.status ?? 1)
 }
 
 export function registerInternalCommands(program: Command): void {
