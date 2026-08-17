@@ -202,7 +202,10 @@ describe('handleRuntimeInfo — strict wire contract', () => {
           type: expect.any(String),
           name: expect.any(String),
           supportsBuiltinModels: expect.any(Boolean),
+          included: expect.any(Boolean),
+          execution: expect.stringMatching(/^(embedded|externalProduct)$/),
           registered: expect.any(Boolean),
+          availability: expect.stringMatching(/^(available|unavailable)$/),
         }),
       ]),
     })

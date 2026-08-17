@@ -39,7 +39,9 @@ export function AgentDetail() {
   const runtimeInfos = agent ? itemsByComputerId[agent.computerId] : undefined
   const runtimeInfo = runtimeInfos?.find((item) => item.type === agent?.runtimeType)
   const isBuiltinRuntime =
-    runtimeInfo?.registered === true && runtimeInfo.supportsBuiltinModels === true
+    runtimeInfo?.registered === true &&
+    runtimeInfo.availability === 'available' &&
+    runtimeInfo.supportsBuiltinModels === true
   const runtimeLoading = agent ? loadingByComputerId[agent.computerId] === true : false
   const runtimeError = agent ? errorByComputerId[agent.computerId] : null
 
@@ -230,7 +232,8 @@ export function AgentDetail() {
   const runtimeMetadataReady = runtimeInfos !== undefined && !runtimeLoading && !runtimeError
   const canTest =
     runtimeMetadataReady &&
-    runtimeInfo?.registered !== false &&
+    runtimeInfo?.registered === true &&
+    runtimeInfo.availability === 'available' &&
     (!!agent.providerId || (!agent.providerId && isBuiltinRuntime))
 
   return (
@@ -295,8 +298,13 @@ export function AgentDetail() {
               className="bg-muted/30"
             />
             {runtimeLoading && <p className="text-xs text-muted-foreground">Runtime 信息加载中</p>}
-            {runtimeInfo?.registered === false && (
+            {runtimeInfo?.registered === false && runtimeInfo.availability !== 'unavailable' && (
               <p className="text-xs text-destructive">Runtime 未注册</p>
+            )}
+            {runtimeInfo?.availability === 'unavailable' && (
+              <p className="text-xs text-destructive">
+                {runtimeInfo.unavailableReason ?? 'Runtime 不可用'}
+              </p>
             )}
             {runtimeError && (
               <div className="flex items-center justify-between gap-3 text-xs text-destructive">

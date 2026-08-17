@@ -1,12 +1,14 @@
-import { type ChildProcess, spawn, spawnSync } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { Database } from 'bun:sqlite'
+import { type ChildProcess, spawn } from 'node:child_process'
+import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import Database from 'better-sqlite3'
 
+const sourceBinary = join(process.cwd(), 'dist', 'production', 'beecodeai-linux-x64')
 const root = await mkdtemp(join(tmpdir(), 'beecodeai-daemon-fresh-install-'))
 const installDir = join(root, 'install')
+const binary = join(installDir, 'beecodeai')
 const dataDir = join(root, 'data')
 const dbPath = join(dataDir, 'daemon.db')
 let child: ChildProcess | undefined
@@ -27,20 +29,13 @@ async function waitFor(check: () => boolean | Promise<boolean>, label: string): 
 try {
   await mkdir(dataDir, { recursive: true })
   await mkdir(installDir, { recursive: true })
-  const packed = spawnSync('npm', ['pack', '--silent', '--pack-destination', installDir], {
-    cwd: process.cwd(),
-    encoding: 'utf8',
-  })
-  assert(packed.status === 0, `npm pack failed: ${packed.stderr}`)
-  const tarball = join(installDir, packed.stdout.trim().split('\n').at(-1)!)
-  const npmCli = process.env.npm_execpath
-  assert(npmCli, 'npm_execpath is unavailable')
-  const installed = spawnSync(process.execPath, [npmCli, 'install', tarball], {
-    cwd: installDir,
-    encoding: 'utf8',
-  })
-  assert(installed.status === 0, `clean npm install failed: ${installed.stderr}`)
-  const installedPackage = join(installDir, 'node_modules', 'beecodeai-daemon')
+  await copyFile(sourceBinary, binary)
+  await chmod(binary, 0o755)
+  assert(
+    JSON.stringify(await readdir(installDir)) === JSON.stringify(['beecodeai']),
+    'clean install directory must contain only the Daemon binary',
+  )
+
   let registerBody: unknown
   server.on('request', (request, response) => {
     let raw = ''
@@ -52,7 +47,7 @@ try {
       }
       registerBody = JSON.parse(raw)
       response.setHeader('content-type', 'application/json')
-      response.end('{"ok":true,"computerId":"fresh-computer"}')
+      response.end('{"ok":true,"computerId":483267}')
     })
   })
   await new Promise<void>((resolvePromise) => server.listen(0, '127.0.0.1', resolvePromise))
@@ -61,16 +56,15 @@ try {
 
   const daemonPort = serverAddress.port + 1
   await writeFile(
-    join(dataDir, 'computer.json'),
+    join(dataDir, 'daemon-config.json'),
     `${JSON.stringify({
-      computerId: 'fresh-computer',
+      computerId: 483267,
       serverUrl: `http://127.0.0.1:${serverAddress.port}`,
-      listenPort: daemonPort,
     })}\n`,
     { mode: 0o600 },
   )
-  child = spawn(process.execPath, [join(installedPackage, 'dist', 'index.js')], {
-    cwd: installedPackage,
+  child = spawn(binary, [], {
+    cwd: installDir,
     env: {
       ...process.env,
       BEECODEAI_ENV: 'test',
@@ -96,7 +90,7 @@ try {
   await waitFor(() => registerBody !== undefined, 'fresh Computer registration')
   assert(
     JSON.stringify(registerBody) ===
-      JSON.stringify({ computerId: 'fresh-computer', daemonUrl: `http://127.0.0.1:${daemonPort}` }),
+      JSON.stringify({ computerId: 483267, daemonUrl: `http://127.0.0.1:${daemonPort}` }),
     `unexpected register body: ${JSON.stringify(registerBody)}`,
   )
 
@@ -123,7 +117,7 @@ try {
       JSON.stringify(['sessionId', 'runtimeSessionId', 'lastConsumedEventId']),
     `unexpected checkpoint columns: ${JSON.stringify(columns)}`,
   )
-  assert(!(await readFile(join(dataDir, 'computer.json'), 'utf8')).includes('sessionId'))
+  assert(!(await readFile(join(dataDir, 'daemon-config.json'), 'utf8')).includes('sessionId'))
 
   child.kill('SIGTERM')
   await new Promise<void>((resolvePromise, reject) => {
@@ -132,7 +126,7 @@ try {
       else reject(new Error(`fresh Daemon exited with ${code}/${signal}: ${output}`))
     })
   })
-  console.log('fresh install verification passed')
+  console.log('fresh single-file install verification passed')
 } finally {
   if (child && child.exitCode === null) child.kill('SIGKILL')
   await new Promise<void>((resolvePromise) => server.close(() => resolvePromise()))

@@ -11,8 +11,6 @@ function harness(overrides: Partial<DaemonLifecycleDependencies> = {}) {
         calls.push('transport:start')
         return { port: 19628 }
       }),
-      startKeepalive: vi.fn(() => calls.push('keepalive:start')),
-      stopKeepalive: vi.fn(() => calls.push('keepalive:stop')),
       stop: vi.fn(async () => calls.push('transport:stop')),
     },
     computerControl: {
@@ -45,11 +43,9 @@ describe('Daemon lifecycle', () => {
       'transport:start',
       'runtime:url:19628',
       'computer:ready:19628',
-      'keepalive:start',
       'runtime:prepare',
       'runtime:monitor:start',
       'computer:stop',
-      'keepalive:stop',
       'runtime:monitor:stop',
       'db:stop',
       'transport:stop',
@@ -70,11 +66,9 @@ describe('Daemon lifecycle', () => {
       'transport:start',
       'runtime:url:19628',
       'computer:ready:19628',
-      'keepalive:start',
       'runtime:prepare',
       'runtime:monitor:start',
       'computer:stop',
-      'keepalive:stop',
       'runtime:monitor:stop',
       'db:stop',
       'transport:stop',
@@ -130,10 +124,8 @@ describe('Daemon lifecycle', () => {
       'transport:start',
       'runtime:url:19628',
       'computer:ready:19628',
-      'keepalive:start',
       'runtime:prepare',
       'computer:stop',
-      'keepalive:stop',
       'db:stop',
       'transport:stop',
     ])

@@ -1,10 +1,7 @@
 import { delimiter } from 'node:path'
-import { BIN_DIR } from './exec-utils'
 
 export interface SessionEnvironmentContext {
   wrappersDir: string
-  nodeExecutable: string
-  daemonPath?: string
 }
 
 export function buildSessionEnvironment(
@@ -16,13 +13,10 @@ export function buildSessionEnvironment(
   )
 
   const wrappersDir = context.wrappersDir
-  const loginPath = [
-    ...new Set(
-      [loginEnv.PATH, context.daemonPath].filter(Boolean).join(delimiter).split(delimiter),
-    ),
-  ].filter((entry) => entry && entry !== wrappersDir && entry !== BIN_DIR)
-  env.PATH = [wrappersDir, BIN_DIR, ...loginPath].join(delimiter)
-  env.NODE = context.nodeExecutable
+  const loginPath = [...new Set((loginEnv.PATH ?? '').split(delimiter))].filter(
+    (entry) => entry && entry !== wrappersDir,
+  )
+  env.PATH = [wrappersDir, ...loginPath].join(delimiter)
   return env
 }
 

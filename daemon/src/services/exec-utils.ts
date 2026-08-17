@@ -5,8 +5,7 @@
  */
 
 import { execFile } from 'node:child_process'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { getBeecodeaiDir } from '../env-config'
 
@@ -19,12 +18,6 @@ export const CACHE_CLONE_TIMEOUT_MS = 180_000
 
 // 工作目录克隆超时（CoW/引用克隆/完整克隆，本地为主）
 export const WORKDIR_CLONE_TIMEOUT_MS = 120_000
-
-// 项目根目录及 bin 目录（用于 PATH 注入）
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = dirname(__filename)
-const PROJECT_DIR = join(__dirname, '..', '..')
-export const BIN_DIR = join(PROJECT_DIR, 'bin')
 
 /**
  * 校验 gitUrl 是否安全。

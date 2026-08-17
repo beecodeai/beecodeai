@@ -25,6 +25,7 @@ export type UsageSourceReport =
       daily: UsageDailyRow[]
       models: UsageModelRow[]
     }
+  | { source: 'claude' | 'codex'; status: 'unavailable' }
   | { source: 'claude' | 'codex'; status: 'error'; error: string }
 
 export interface UsageTaskRow extends TokenUsage {

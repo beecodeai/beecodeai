@@ -11,6 +11,22 @@ import { describe, expect, it } from 'vitest'
 import { TerminalManager } from '../../../src/runtime/goose/terminal-manager'
 
 describe('TerminalManager executable resolution', () => {
+  it('passes the requested environment directly to the terminal command', async () => {
+    const manager = new TerminalManager()
+    const { terminalId } = await manager.createTerminal({
+      sessionId: 335153,
+      command: process.execPath,
+      args: ['-e', 'console.log(process.env.BEECODEAI_TEST_VALUE)'],
+      env: [{ name: 'BEECODEAI_TEST_VALUE', value: 'visible-to-command' }],
+    })
+
+    await manager.waitForTerminalExit({ terminalId, sessionId: 335153 })
+    await expect(manager.terminalOutput({ terminalId, sessionId: 335153 })).resolves.toMatchObject({
+      output: 'visible-to-command\n',
+    })
+    await manager.releaseTerminal({ terminalId, sessionId: 335153 })
+  })
+
   it('结构化 argv 的不存在命令在创建 terminal 时 reject', async () => {
     const manager = new TerminalManager()
     const command = `definitely-not-an-executable-${randomUUID()}`

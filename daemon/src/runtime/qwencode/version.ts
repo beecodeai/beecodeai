@@ -1,16 +1,4 @@
-import { readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
-
-/** Reads Qwen SDK package metadata without loading the SDK or spawning its bundled CLI. */
-export async function getQwenVersion(): Promise<string | undefined> {
-  try {
-    const sdkRequire = createRequire(import.meta.url)
-    const pkgPath = sdkRequire.resolve('@qwen-code/sdk/package.json')
-    const metadata = JSON.parse(readFileSync(pkgPath, 'utf8')) as { version?: unknown }
-    return typeof metadata.version === 'string' && metadata.version.length > 0
-      ? metadata.version
-      : undefined
-  } catch {
-    return undefined
-  }
+/** Qwen Code is embedded; its package version is intentionally not read at runtime. */
+export async function getQwenVersion(): Promise<undefined> {
+  return undefined
 }

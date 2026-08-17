@@ -1,6 +1,5 @@
 import { delimiter } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { BIN_DIR } from '../../src/services/exec-utils'
 import {
   buildSessionEnvironment,
   installSessionEnvironment,
@@ -12,7 +11,7 @@ describe('buildSessionEnvironment', () => {
     const wrappersDir = taskSessionWrappersDir(1001, 191146)
     const loginEnv = {
       HOME: '/home/user',
-      PATH: ['/custom/bin', wrappersDir, '/usr/bin', BIN_DIR, '/custom/bin'].join(delimiter),
+      PATH: ['/custom/bin', wrappersDir, '/usr/bin', '/custom/bin'].join(delimiter),
       CUSTOM_VALUE: 'literal value',
       BEECODEAI_AGENT_ID: 'old-agent',
       BEECODEAI_TASK_ID: 'old-task',
@@ -28,14 +27,11 @@ describe('buildSessionEnvironment', () => {
 
     const result = buildSessionEnvironment(loginEnv, {
       wrappersDir,
-      nodeExecutable: '/managed/node',
-      daemonPath: '/daemon/bin:/custom/bin',
     })
 
     expect(result).toEqual({
       ...loginEnv,
-      PATH: [wrappersDir, BIN_DIR, '/custom/bin', '/usr/bin', '/daemon/bin'].join(delimiter),
-      NODE: '/managed/node',
+      PATH: [wrappersDir, '/custom/bin', '/usr/bin'].join(delimiter),
     })
   })
 })

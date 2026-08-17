@@ -14,10 +14,9 @@ vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
 }))
 
 vi.mock('../../../src/runtime/claude/path.js', () => ({
-  findClaudeCodePath: vi.fn().mockResolvedValue(undefined),
+  findClaudeCodePath: vi.fn().mockResolvedValue('/usr/bin/claude'),
 }))
 
-import { CLAUDE_API_KEY_HELPER_ENV } from '../../../src/runtime/claude/options'
 import { createClaudeWorkerSession } from '../../../src/runtime/claude/worker-adapter'
 import { RuntimeWorkerResumeInvalidError } from '../../../src/runtime/worker/worker-protocol'
 
@@ -110,17 +109,15 @@ describe('createClaudeWorkerSession', () => {
     })
     expect(mocks.capturedOptions?.env?.PATH).toContain('/session/bin:/usr/bin')
     expect(mocks.capturedOptions?.env).not.toHaveProperty('ANTHROPIC_AUTH_TOKEN')
-    expect(mocks.capturedOptions?.env?.[CLAUDE_API_KEY_HELPER_ENV]).toBe('session-token-a')
     expect(mocks.capturedOptions?.env).not.toHaveProperty('CLAUDE_CODE_OAUTH_TOKEN')
     expect(mocks.capturedOptions?.settings).toMatchObject({
       env: {
         ANTHROPIC_BASE_URL: 'https://provider-a.test',
-        ANTHROPIC_AUTH_TOKEN: '',
+        ANTHROPIC_AUTH_TOKEN: 'session-token-a',
         ANTHROPIC_MODEL: 'claude-a',
       },
-      apiKeyHelper: expect.stringMatching(/claude-api-key-helper\.mjs'$/),
     })
-    expect(mocks.capturedOptions?.spawnClaudeCodeProcess).toBeTypeOf('function')
+    expect(mocks.capturedOptions?.pathToClaudeCodeExecutable).toBe('/usr/bin/claude')
   })
 
   it('wires the image-read guard into the Worker Query hooks', async () => {

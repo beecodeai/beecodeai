@@ -46,18 +46,15 @@ describe('managed Runtime Worker bootstrap process', () => {
     })
     await new Promise<void>((resolve) => daemon.listen(0, '127.0.0.1', resolve))
     const daemonPort = (daemon.address() as AddressInfo).port
-    const gateEntry = fileURLToPath(
-      new URL('../../../src/runtime/worker/worker-gate-entry.ts', import.meta.url),
-    )
-    const workerEntry = fileURLToPath(
-      new URL('../../../src/runtime/worker/worker-entry.ts', import.meta.url),
-    )
+    const cliEntry = fileURLToPath(new URL('../../../src/cli/index.ts', import.meta.url))
     child = spawn(
       process.execPath,
       [
         '--import',
         'tsx',
-        gateEntry,
+        cliEntry,
+        '__internal',
+        'worker-gate',
         '--session-id',
         '30556',
         '--daemon-url',
@@ -66,7 +63,9 @@ describe('managed Runtime Worker bootstrap process', () => {
         process.execPath,
         '--import',
         'tsx',
-        workerEntry,
+        cliEntry,
+        '__internal',
+        'worker',
         '--session-id',
         '30556',
         '--daemon-url',
@@ -98,8 +97,10 @@ describe('managed Runtime Worker bootstrap process', () => {
       },
     ])
     const commandLine = (await readFile(`/proc/${pid}/cmdline`, 'utf8')).split('\0')
-    expect(commandLine).toContain(workerEntry)
-    expect(commandLine).not.toContain(gateEntry)
+    expect(commandLine).toContain(cliEntry)
+    expect(commandLine).toContain('__internal')
+    expect(commandLine).toContain('worker')
+    expect(commandLine).not.toContain('worker-gate')
 
     const beforeConfig = await fetch(`http://127.0.0.1:${port}/api/worker/input`, {
       method: 'POST',

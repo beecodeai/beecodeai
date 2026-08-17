@@ -25,6 +25,24 @@ describe('Agent Runtime status', () => {
     ).toBe('Runtime 未注册')
   })
 
+  it('shows the concrete unavailable reason when adapter registration fails', () => {
+    expect(
+      getAgentStatus(
+        agent,
+        [],
+        [
+          {
+            type: 'claude',
+            registered: false,
+            availability: 'unavailable',
+            unavailableReason: 'Runtime adapter failed to register',
+            supportsBuiltinModels: false,
+          },
+        ],
+      ),
+    ).toBe('Runtime adapter failed to register')
+  })
+
   it('shows builtin default only for a registered Runtime with builtin model support', () => {
     expect(
       getAgentStatus(

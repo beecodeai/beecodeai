@@ -1,7 +1,52 @@
 import { describe, expect, it, vi } from 'vitest'
-import { runProductionRound, serverRpc } from '../../../src/acceptance/production/round'
+import {
+  buildAcceptanceLoginProfile,
+  isCanonicalDaemonHealth,
+  resolveProductionDaemonExecutable,
+  resolveProductionServerLaunch,
+  runProductionRound,
+  serverRpc,
+} from '../../../src/acceptance/production/round'
 
 describe('production round process/readiness orchestration', () => {
+  it('appends the acceptance host PATH without replacing the session wrapper prefix', () => {
+    expect(buildAcceptanceLoginProfile("/opt/runtime's/bin:/usr/bin")).toBe(
+      "export PATH=\"$PATH\":'/opt/runtime'\"'\"'s/bin:/usr/bin'\n",
+    )
+  })
+
+  it('runs the compiled Server with Node even when the acceptance runner uses Bun', () => {
+    expect(resolveProductionServerLaunch('/repo')).toEqual({
+      command: 'node',
+      args: ['/repo/server/dist/index.js'],
+    })
+  })
+
+  it('accepts the compiled Daemon health response with its canonical build ID', () => {
+    expect(
+      isCanonicalDaemonHealth(
+        {
+          ok: true,
+          computerId: 483267,
+          buildId: '20260816223137-ffa8f34d6b21',
+        },
+        483267,
+      ),
+    ).toBe(true)
+    expect(
+      isCanonicalDaemonHealth(
+        { ok: true, computerId: 483267, buildId: 'development-build' },
+        483267,
+      ),
+    ).toBe(false)
+  })
+
+  it('runs the x64 single-file Daemon artifact directly', () => {
+    expect(resolveProductionDaemonExecutable('/repo')).toBe(
+      '/repo/daemon/dist/production/beecodeai-linux-x64',
+    )
+  })
+
   it('starts compiled Server and Daemon through canonical readiness and always cleans in reverse order', async () => {
     const order: string[] = []
     const result = await runProductionRound(

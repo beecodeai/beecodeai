@@ -1,23 +1,193 @@
-import { spawnSync } from 'node:child_process'
-import { rmSync, writeFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
+const daemonRoot = dirname(dirname(fileURLToPath(import.meta.url)))
+const repositoryRoot = dirname(daemonRoot)
 const buildId = process.env.BEECODEAI_BUILD_ID
-const npx = process.platform === 'win32' ? 'npx.cmd' : 'npx'
 const outputIndex = process.argv.indexOf('--output')
 const output = outputIndex >= 0 ? process.argv[outputIndex + 1] : undefined
 if (!buildId) throw new Error('BEECODEAI_BUILD_ID is required')
+if (!/^\d{14}-[0-9a-f]{12}$/.test(buildId)) throw new Error(`Invalid Build ID: ${buildId}`)
 if (!output) throw new Error('--output is required')
-const outputPath = resolve(output)
-for (const [command, args] of [
-  [npx, ['tsc', '--outDir', outputPath]],
-  [npx, ['tsc-alias', '-f', '-fe', '.js', '--outDir', outputPath]],
-]) {
-  const result = spawnSync(command, args, { stdio: 'inherit' })
-  if (result.status !== 0) process.exit(result.status ?? 1)
+
+const bunVersion = execFileSync('bun', ['--version'], { encoding: 'utf8' }).trim()
+if (bunVersion !== '1.3.14') throw new Error(`Bun 1.3.14 is required, received ${bunVersion}`)
+const gitSha = execFileSync('git', ['rev-parse', 'HEAD'], {
+  cwd: repositoryRoot,
+  encoding: 'utf8',
+}).trim()
+if (!gitSha.startsWith(buildId.slice(-12))) {
+  throw new Error(`Build ID Git suffix does not match HEAD: ${buildId} / ${gitSha}`)
 }
-writeFileSync(
-  resolve(outputPath, 'build-id.js'),
-  `export const buildId = ${JSON.stringify(buildId)}\n`,
-)
-rmSync(resolve(outputPath, 'build-id.js.map'), { force: true })
+
+function installedVersion(packageName) {
+  const path = join(daemonRoot, 'node_modules', ...packageName.split('/'), 'package.json')
+  return JSON.parse(readFileSync(path, 'utf8')).version
+}
+
+const buildEnvironment = {
+  ...process.env,
+  BEECODEAI_BUILD_ID: buildId,
+  BEECODEAI_BUILD_CLAUDE_AGENT_SDK_VERSION: installedVersion('@anthropic-ai/claude-agent-sdk'),
+  BEECODEAI_BUILD_PI_CODING_AGENT_VERSION: installedVersion('@earendil-works/pi-coding-agent'),
+}
+
+const piRuntimeSources = [
+  'src/runtime/pi/worker-adapter.ts',
+  'src/runtime/pi/PiRuntimeSession.ts',
+  'src/runtime/pi/config.ts',
+  'src/runtime/pi/hooks.ts',
+]
+const forbiddenPiExecutionPatterns = [
+  'RpcClient',
+  'rpc-entry',
+  'dist/cli',
+  'getPiCliPath',
+  'node:child_process',
+  'process.execPath',
+]
+for (const source of piRuntimeSources) {
+  const contents = readFileSync(join(daemonRoot, source), 'utf8')
+  const forbidden = forbiddenPiExecutionPatterns.filter((pattern) => contents.includes(pattern))
+  if (forbidden.length > 0) {
+    throw new Error(
+      `Pi must use the in-process SDK; forbidden in ${source}: ${forbidden.join(', ')}`,
+    )
+  }
+}
+
+const forbiddenBinaryStrings = [
+  'claude-api-key-helper.mjs',
+  'runtime/worker/worker-entry.js',
+  'runtime/worker/worker-gate-entry.js',
+  'node --eval',
+]
+
+const requiredInputs = [
+  'src/cli/index.ts',
+  'src/runtime/worker/worker-entry.ts',
+  'src/runtime/worker/worker-gate-entry.ts',
+  'src/runtime/claude/worker-adapter.ts',
+  'src/runtime/codex/worker-adapter.ts',
+  'src/runtime/goose/worker-adapter.ts',
+  'src/runtime/pi/worker-adapter.ts',
+  'node_modules/@anthropic-ai/claude-agent-sdk/',
+  'node_modules/codex-app-server-client/',
+  'node_modules/@agentclientprotocol/sdk/',
+  'node_modules/@earendil-works/pi-coding-agent/',
+]
+
+function inspectMetafile(path) {
+  const metafile = JSON.parse(readFileSync(path, 'utf8'))
+  const inputs = Object.keys(metafile.inputs).map((input) => input.replaceAll('\\', '/'))
+  const missingInputs = requiredInputs.filter(
+    (required) => !inputs.some((input) => input.includes(required)),
+  )
+  const forbiddenInputs = inputs.filter((input) => {
+    if (/\.(?:node|wasm)$/.test(input)) return true
+    if (input.includes('node_modules/better-sqlite3/')) return true
+    if (input.includes('node_modules/ccusage/')) return true
+    if (input.includes('claude-api-key-helper.mjs')) return true
+    if (input.includes('@earendil-works/pi-coding-agent/dist/rpc-entry')) return true
+    if (
+      /node_modules\/.*\/(?:cli|bin)(?:\/|\.(?:js|mjs|cjs)$)/.test(input) &&
+      !input.includes('@earendil-works/pi-coding-agent/')
+    ) {
+      return true
+    }
+    return false
+  })
+  if (missingInputs.length > 0) {
+    throw new Error(`Required Bun inputs are missing: ${missingInputs.join(', ')}`)
+  }
+  if (forbiddenInputs.length > 0) {
+    throw new Error(`Forbidden Bun inputs: ${forbiddenInputs.join(', ')}`)
+  }
+  return { inputCount: inputs.length, requiredInputs, forbiddenInputs }
+}
+
+function sha256(path) {
+  return createHash('sha256').update(readFileSync(path)).digest('hex')
+}
+
+const outputPath = resolve(output)
+rmSync(outputPath, { recursive: true, force: true })
+mkdirSync(outputPath, { recursive: true })
+
+for (const architecture of ['x64', 'arm64']) {
+  const target = `bun-linux-${architecture}`
+  const binary = join(outputPath, `beecodeai-linux-${architecture}`)
+  const metafile = join(outputPath, `beecodeai-linux-${architecture}.metafile.json`)
+  const result = spawnSync(
+    'bun',
+    [
+      'build',
+      '--compile',
+      `--target=${target}`,
+      '--no-compile-autoload-dotenv',
+      '--no-compile-autoload-bunfig',
+      '--no-compile-autoload-package-json',
+      `--define=process.env.BEECODEAI_BUILD_ID=${JSON.stringify(buildId)}`,
+      `--define=process.env.BEECODEAI_BUILD_CLAUDE_AGENT_SDK_VERSION=${JSON.stringify(
+        buildEnvironment.BEECODEAI_BUILD_CLAUDE_AGENT_SDK_VERSION,
+      )}`,
+      `--define=process.env.BEECODEAI_BUILD_PI_CODING_AGENT_VERSION=${JSON.stringify(
+        buildEnvironment.BEECODEAI_BUILD_PI_CODING_AGENT_VERSION,
+      )}`,
+      `--metafile=${metafile}`,
+      `--outfile=${binary}`,
+      'src/cli/index.ts',
+    ],
+    { cwd: daemonRoot, env: buildEnvironment, stdio: 'inherit' },
+  )
+  if (result.error) throw result.error
+  if (result.status !== 0) process.exit(result.status ?? 1)
+  chmodSync(binary, 0o755)
+
+  const bundle = inspectMetafile(metafile)
+  const binaryContents = readFileSync(binary)
+  const matchedForbiddenStrings = forbiddenBinaryStrings.filter((value) =>
+    binaryContents.includes(Buffer.from(value)),
+  )
+  if (matchedForbiddenStrings.length > 0) {
+    throw new Error(`Forbidden legacy assets in ${binary}: ${matchedForbiddenStrings.join(', ')}`)
+  }
+  const audit = {
+    buildId,
+    gitSha,
+    bunVersion,
+    target,
+    file: basename(binary),
+    fileSize: statSync(binary).size,
+    sha256: sha256(binary),
+    bundle,
+    assetScan: {
+      nativeAddonInputs: 0,
+      wasmInputs: 0,
+      piExecution: 'in-process-sdk',
+      piCliFallback: false,
+      piRuntimeSources,
+      forbiddenPiExecutionPatterns,
+      matchedForbiddenStrings,
+    },
+  }
+  writeFileSync(
+    join(outputPath, `beecodeai-linux-${architecture}.audit.json`),
+    `${JSON.stringify(audit, null, 2)}\n`,
+  )
+
+  if (architecture === 'x64') {
+    const runtimeEnv = { ...process.env }
+    delete runtimeEnv.BEECODEAI_BUILD_ID
+    delete runtimeEnv.BEECODEAI_BUILD_CLAUDE_AGENT_SDK_VERSION
+    delete runtimeEnv.BEECODEAI_BUILD_PI_CODING_AGENT_VERSION
+    const version = execFileSync(binary, ['--version'], {
+      encoding: 'utf8',
+      env: runtimeEnv,
+    }).trim()
+    if (version !== buildId) throw new Error(`Compiled Daemon Build ID mismatch: ${version}`)
+  }
+}

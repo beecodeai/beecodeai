@@ -1,10 +1,10 @@
+import { Database } from 'bun:sqlite'
 import { execFile } from 'node:child_process'
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import Database from 'better-sqlite3'
-import { drizzle } from 'drizzle-orm/better-sqlite3'
+import { drizzle } from 'drizzle-orm/bun-sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildApp } from '../../src/app-builder'
 import * as schema from '../../src/db/schema'
@@ -124,7 +124,6 @@ async function start(root: string, response: object | Promise<never>, deadlineMs
     registry,
     router: createRouter({ sessionManager: manager }),
     sessionManager: manager,
-    pkg: { dependencies: {} },
   })
   const transport = new DaemonTransport({ host: '127.0.0.1', port: 0, app, registry })
   transports.push(transport)

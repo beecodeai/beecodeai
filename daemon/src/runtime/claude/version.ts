@@ -1,19 +1,14 @@
-import { readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
-import { dirname, join } from 'node:path'
+import { execFileAsync } from '../../services/exec-utils'
+import { findClaudeCodePath } from './path'
 
-/** Reads the bundled Claude CLI metadata without loading the SDK or spawning the CLI. */
+/** Return the installed external Claude Code product version. */
 export async function getClaudeVersion(): Promise<string | undefined> {
+  const executable = await findClaudeCodePath()
+  if (!executable) return undefined
   try {
-    const sdkRequire = createRequire(import.meta.url)
-    const manifestPath = join(
-      dirname(sdkRequire.resolve('@anthropic-ai/claude-agent-sdk')),
-      'manifest.json',
-    )
-    const metadata = JSON.parse(readFileSync(manifestPath, 'utf8')) as { version?: unknown }
-    return typeof metadata.version === 'string' && metadata.version.length > 0
-      ? metadata.version
-      : undefined
+    const { stdout } = await execFileAsync(executable, ['--version'])
+    const version = stdout.trim()
+    return version || undefined
   } catch {
     return undefined
   }

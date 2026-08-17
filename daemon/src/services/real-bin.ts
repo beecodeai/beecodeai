@@ -2,10 +2,10 @@
  * resolveRealBin — 用 which 查真实二进制路径，排除所有 beecodeai guard wrapper
  *
  * guard wrapper 由每个 Worker 渲染到 session 私有目录。
- * resolveRealBin 自动排除 BIN_DIR（stub / beecodeai CLI 所在目录）和调用方指定的
- * session wrapper 目录，确保不会把 wrapper 当真实二进制返回。
+ * resolveRealBin 排除调用方指定的 session wrapper 目录，并通过 sentinel 跳过其他
+ * BeeCodeAI wrapper，确保不会把 wrapper 当真实二进制返回。
  *
- * isGuardWrapper 通过读候选文件前 8KB，查找 sentinel "beecodeai internal guard"，
+ * isGuardWrapper 通过读候选文件前 8KB，查找 sentinel "beecodeai __internal guard"，
  * 作为第三道保险识别其他 daemon 实例的 wrapper / 意外漏排的 wrapper。
  */
 
@@ -22,9 +22,8 @@ import {
 import { delimiter, dirname, join } from 'node:path'
 import which from 'which'
 import { encodeSessionContext } from '../session-context'
-import { BIN_DIR } from './exec-utils'
 
-const SENTINEL = Buffer.from('beecodeai internal guard')
+const SENTINEL = Buffer.from('beecodeai __internal guard')
 
 // ── guard wrapper 模板 ──
 // 每个工具一个独立模板常量，方便修改危险命令 pattern。
@@ -42,7 +41,7 @@ for a; do
   esac
 done
 
-[ "$NEED_GUARD" = 1 ] && { REAL="$(beecodeai internal guard git -- "$@")" || exit $?; exec "$REAL" "$@"; }
+[ "$NEED_GUARD" = 1 ] && { REAL="$(beecodeai __internal guard git -- "$@")" || exit $?; exec "$REAL" "$@"; }
 
 exec "{{REAL_GIT}}" "$@"
 `
@@ -59,7 +58,7 @@ for a; do
   esac
 done
 
-[ "$NEED_GUARD" = 1 ] && { REAL="$(beecodeai internal guard gh -- "$@")" || exit $?; exec "$REAL" "$@"; }
+[ "$NEED_GUARD" = 1 ] && { REAL="$(beecodeai __internal guard gh -- "$@")" || exit $?; exec "$REAL" "$@"; }
 
 exec "{{REAL_GH}}" "$@"
 `
@@ -76,7 +75,7 @@ for a; do
   esac
 done
 
-[ "$NEED_GUARD" = 1 ] && { REAL="$(beecodeai internal guard glab -- "$@")" || exit $?; exec "$REAL" "$@"; }
+[ "$NEED_GUARD" = 1 ] && { REAL="$(beecodeai __internal guard glab -- "$@")" || exit $?; exec "$REAL" "$@"; }
 
 exec "{{REAL_GLAB}}" "$@"
 `
@@ -93,7 +92,7 @@ for a; do
   esac
 done
 
-[ "$NEED_GUARD" = 1 ] && { REAL="$(beecodeai internal guard mcporter -- "$@")" || exit $?; exec "$REAL" "$@"; }
+[ "$NEED_GUARD" = 1 ] && { REAL="$(beecodeai __internal guard mcporter -- "$@")" || exit $?; exec "$REAL" "$@"; }
 
 exec "{{REAL_MCPORTER}}" "$@"
 `
@@ -147,12 +146,12 @@ function dedupePath(dirs: string[]): string[] {
 /**
  * 查找工具的真实可执行路径（排除所有 beecodeai guard wrapper）。
  *
- * 自动排除 BIN_DIR（stub / beecodeai CLI）和指定的 session wrapper 目录，
- * 避免把 wrapper 当真实二进制返回。sentinel 内容匹配作为第三道保险识别
+ * 排除指定的 session wrapper 目录，避免把 wrapper 当真实二进制返回。
+ * sentinel 内容匹配继续识别其他 Daemon 实例的 wrapper。
  * 其他 daemon 实例的 wrapper。
  *
  * @param tool - 工具名（git/gh/glab/mcporter…）
- * @param opts.binDir - 额外要排除的 wrapper 目录，默认 BIN_DIR
+ * @param opts.binDir - 兼容开发测试时额外排除的 wrapper 目录
  * @param opts.pathEnv - 搜索用 PATH，默认 process.env.PATH
  * @param opts.wrappersDir - 要排除的 session wrapper 目录
  * @returns 真实二进制绝对路径；找不到返回 null
@@ -161,7 +160,7 @@ export function resolveRealBin(
   tool: string,
   opts: { binDir?: string; pathEnv?: string; wrappersDir?: string } = {},
 ): string | null {
-  const binReal = safeRealpath(opts.binDir ?? BIN_DIR)
+  const binReal = opts.binDir ? safeRealpath(opts.binDir) : undefined
   const wrappersReal = opts.wrappersDir ? safeRealpath(opts.wrappersDir) : undefined
   const pathEnv = opts.pathEnv ?? process.env.PATH ?? ''
   const allDirs = pathEnv.split(delimiter).filter((d) => d.length > 0)
@@ -206,6 +205,7 @@ export function resolveRealBin(
  */
 export interface SessionCliContext {
   executable: string
+  argsPrefix?: string[]
   serverUrl: string
   daemonUrl: string
   sessionId: number
@@ -226,11 +226,7 @@ export function renderGuardWrappers(opts: {
   for (const { tool, template, placeholder } of WRAPPERS) {
     const real = resolveRealBin(tool, { pathEnv: opts.pathEnv, wrappersDir: dir })
     if (!real) {
-      if (tool === 'git') {
-        console.error(`[guard] git not found in PATH — git guard wrapper will not be rendered`)
-      } else {
-        console.warn(`[guard] ${tool} not found in PATH — guard wrapper will not be rendered`)
-      }
+      renderUnavailableWrapper(dir, tool)
       continue
     }
     const rendered = template.replace(placeholder, real)
@@ -253,7 +249,7 @@ function renderBeecodeaiWrapper(dir: string, context: SessionCliContext): void {
   })
   const rendered = `#!/bin/bash
 set -euo pipefail
-exec ${shellQuote(context.executable)} --session-context '${encoded}' "$@"
+exec ${[context.executable, ...(context.argsPrefix ?? [])].map(shellQuote).join(' ')} --session-context '${encoded}' "$@"
 `
   const outPath = join(dir, 'beecodeai')
   const tmp = join(dir, `.beecodeai.${randomUUID()}.tmp`)
@@ -263,4 +259,18 @@ exec ${shellQuote(context.executable)} --session-context '${encoded}' "$@"
 
 function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'"'"'`)}'`
+}
+
+function renderUnavailableWrapper(dir: string, tool: string): void {
+  const outPath = join(dir, tool)
+  const tmp = join(dir, `.${tool}.${randomUUID()}.tmp`)
+  writeFileSync(
+    tmp,
+    `#!/bin/bash
+echo ${shellQuote(`guard: ${tool} is not available`)} >&2
+exit 127
+`,
+    { mode: 0o755 },
+  )
+  renameSync(tmp, outPath)
 }

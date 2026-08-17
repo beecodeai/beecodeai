@@ -41,7 +41,9 @@ describe('CodeBuddy managed Worker production boundary', () => {
       'utf8',
     )
 
-    expect(version).toContain("sdkRequire.resolve('@tencent-ai/agent-sdk/package.json')")
+    expect(version).toContain('export async function getCodeBuddyVersion')
+    expect(version).toContain('return undefined')
+    expect(version).not.toContain('@tencent-ai/agent-sdk/package.json')
     expect(version).not.toContain("from 'node:child_process'")
     expect(version).not.toContain('execFile')
     expect(version).not.toContain('codebuddy --version')

@@ -3,6 +3,7 @@ import { createServer, type Socket } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import type { RequestFact } from '../../request-fact'
+import { CommentRowSchema } from '../../schemas/wire-outbound/comments'
 import { RuntimeInfoSchema } from '../../schemas/wire-outbound/daemon'
 import { GitStatusResponseSchema } from '../../schemas/wire-outbound/sessions'
 import { encodeSessionContext } from '../../session-context'
@@ -36,7 +37,7 @@ export interface DirectEndpointEvidence {
   requestCount: 1
 }
 
-const CommentCreateResultSchema = z.object({ eventId: z.number().int().positive() }).strict()
+export const CommentCreateResultSchema = CommentRowSchema.strict()
 const RuntimeInfoResultSchema = z.object({ items: z.array(RuntimeInfoSchema) }).strict()
 
 async function startTripwire(): Promise<Tripwire> {

@@ -13,12 +13,13 @@ import type { Context as HonoContext } from 'hono'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
+import { CLAUDE_AGENT_SDK_VERSION } from './build-metadata'
 import type { PublicComputerConfiguration } from './computer/control-plane'
 import type { RegisterSnapshot } from './computer/register-controller'
 import { getEnv } from './env-config'
 import { errorMessage } from './error-utils'
 import type { ErrorCodeValue } from './errors'
-import { parseHonoJsonBody } from './http-bridge'
+import { parseHonoJsonBody } from './http-body'
 import { logHttpIn, logHttpOut } from './request-logger'
 import type { PsiHealth } from './resources/resource-monitor'
 import type { Router } from './router'
@@ -76,7 +77,6 @@ export function rfc5987Encode(name: string): string {
 export interface AppDeps {
   registry: SessionRegistry
   router: Router
-  pkg: { dependencies: Record<string, string> }
   buildId?: string
   sessionManager?: SessionManager
   /** 可选：获取 ResourceMonitor PSI 健康状态（monitor 未启动时不传） */
@@ -98,7 +98,7 @@ function getClientIp(req: Request): string | undefined {
 }
 
 export function buildApp(deps: AppDeps): Hono {
-  const { registry, router, pkg } = deps
+  const { registry, router } = deps
   const app = new Hono()
 
   app.use(
@@ -113,13 +113,11 @@ export function buildApp(deps: AppDeps): Hono {
 
   // GET /api/daemon/status — 健康检查（特例，唯一 GET 端点）
   app.get('/api/daemon/status', (c) => {
-    const sdkVersion =
-      pkg.dependencies['@anthropic-ai/claude-agent-sdk']?.replace(/^\^/, '') ?? 'unknown'
     const requestId = c.req.raw.headers.get('X-Request-Id') ?? randomUUID()
     const body: Record<string, unknown> = {
       status: 'ok',
       ...(deps.buildId ? { buildId: deps.buildId } : {}),
-      sdkVersion: sdkVersion,
+      sdkVersion: CLAUDE_AGENT_SDK_VERSION,
       activeQueries: registry.activeCount,
       env: getEnv(),
     }

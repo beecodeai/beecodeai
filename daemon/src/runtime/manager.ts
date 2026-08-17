@@ -27,8 +27,13 @@ export interface RuntimeInfo {
   type: string
   name: string
   supportsBuiltinModels: boolean
+  /** 当前正式构建是否包含 Worker adapter */
+  included: boolean
+  execution: 'embedded' | 'externalProduct'
   /** 当前 daemon 实例是否已成功注册该 runtime */
   registered: boolean
+  availability: 'available' | 'unavailable'
+  unavailableReason?: string
   /** Runtime SDK/CLI 版本号，未获取到时为 undefined */
   version?: string
 }
@@ -137,12 +142,31 @@ export class RuntimeManager {
         }),
       ),
     )
-    return Object.entries(MANAGED_RUNTIME_MANIFEST).map(([type, info]) => ({
-      type,
-      ...info,
-      registered: registered.has(type),
-      version: versions.get(type),
-    }))
+    return Object.entries(MANAGED_RUNTIME_MANIFEST).map(([type, info]) => {
+      const isRegistered = registered.has(type)
+      const version = versions.get(type)
+      const available =
+        info.included && isRegistered && (info.execution === 'embedded' || version !== undefined)
+      return {
+        type,
+        name: info.name,
+        supportsBuiltinModels: info.supportsBuiltinModels,
+        included: info.included,
+        execution: info.execution,
+        registered: isRegistered,
+        availability: available ? ('available' as const) : ('unavailable' as const),
+        unavailableReason: available
+          ? undefined
+          : !info.included
+            ? 'Runtime adapter is not included in this build'
+            : !isRegistered
+              ? 'Runtime adapter failed to register'
+              : info.execution === 'externalProduct'
+                ? `${info.command} is not installed or could not be started`
+                : 'Runtime is unavailable',
+        version,
+      }
+    })
   }
 }
 

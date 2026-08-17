@@ -39,12 +39,6 @@ export function mapGooseProviderEnv(providerEnv: Record<string, string>): GooseC
 }
 
 export async function getGooseVersion(): Promise<string | undefined> {
-  try {
-    const { exec } = await import('node:child_process')
-    const { promisify } = await import('node:util')
-    const { stdout } = await promisify(exec)('goose --version')
-    return stdout.trim()
-  } catch {
-    return undefined
-  }
+  const { resolveExternalProduct } = await import('../external-product')
+  return (await resolveExternalProduct('goose'))?.version
 }

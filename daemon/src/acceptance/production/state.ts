@@ -1,6 +1,6 @@
 import {
-  MANAGED_RUNTIME_TYPES,
   type ManagedRuntimeType,
+  REQUIRED_MANAGED_RUNTIME_TYPES,
 } from '../../runtime/managed-runtime-manifest'
 import type { ProductionAcceptanceOptions } from './options'
 
@@ -9,7 +9,7 @@ export function createExecutionPlan({ diagnosticOnly, runtime }: ProductionAccep
     diagnosticOnly,
     phases: ['sourcePreflight', 'cleanBuild', 'artifactPreflight'],
     rounds: diagnosticOnly ? ['diagnostic'] : [1, 2],
-    runtimes: diagnosticOnly ? [runtime] : MANAGED_RUNTIME_TYPES,
+    runtimes: diagnosticOnly ? [runtime] : REQUIRED_MANAGED_RUNTIME_TYPES,
   }
 }
 
@@ -29,10 +29,12 @@ export function assertFormalRoundResults(rounds: FormalRoundResult[]): void {
     if (!round.ok || !round.cleanupConfirmed)
       throw new Error('Every formal round must succeed and clean up')
     if (
-      round.runtimeTypes.length !== MANAGED_RUNTIME_TYPES.length ||
-      !MANAGED_RUNTIME_TYPES.every((runtimeType) => round.runtimeTypes.includes(runtimeType))
+      round.runtimeTypes.length !== REQUIRED_MANAGED_RUNTIME_TYPES.length ||
+      !REQUIRED_MANAGED_RUNTIME_TYPES.every((runtimeType) =>
+        round.runtimeTypes.includes(runtimeType),
+      )
     ) {
-      throw new Error('Every formal round must include all managed runtimes')
+      throw new Error('Every formal round must include all required runtimes')
     }
     for (const value of [round.serverDb, round.daemonRoot, round.gitRemote]) {
       if (identities.has(value)) throw new Error('Formal rounds require distinct clean identities')

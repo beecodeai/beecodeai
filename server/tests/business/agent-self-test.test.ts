@@ -390,6 +390,8 @@ it('preserves unknown hidden records without blocking a later independent self-t
     { taskId: result.taskId },
     expect.anything(),
     'r-success',
+    undefined,
+    2_000,
   )
   expect(db.prepare('SELECT id FROM tasks WHERE id=?').get(retained.taskId)).toEqual({
     id: retained.taskId,

@@ -43,7 +43,7 @@ function putGuardWrapper(dir: string, name: string): void {
   const p = join(dir, name)
   writeFileSync(
     p,
-    `#!/usr/bin/env bash\n# guard wrapper for ${name}\nREAL="$(beecodeai internal guard ${name} -- "$@")" || exit $?\nexec "$REAL" "$@"\n`,
+    `#!/usr/bin/env bash\n# guard wrapper for ${name}\nREAL="$(beecodeai __internal guard ${name} -- "$@")" || exit $?\nexec "$REAL" "$@"\n`,
   )
   chmodSync(p, 0o755)
 }
@@ -309,7 +309,7 @@ printf '%s\n' ${JSON.stringify(realGit)}
         taskId: '',
       })
       const match = argv.match(
-        /^--session-context ([A-Za-z0-9_-]+) internal guard git -- push origin main$/,
+        /^--session-context ([A-Za-z0-9_-]+) __internal guard git -- push origin main$/,
       )
       expect(match).not.toBeNull()
       expect(JSON.parse(Buffer.from(match![1], 'base64url').toString('utf8'))).toEqual({

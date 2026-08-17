@@ -1,7 +1,7 @@
 // @ts-check
 import {
   MANAGED_RUNTIME_MANIFEST,
-  MANAGED_RUNTIME_TYPES,
+  REQUIRED_MANAGED_RUNTIME_TYPES,
 } from '../../runtime/managed-runtime-manifest.js'
 
 export const ACCEPTANCE_SECRET_NAMES = /** @type {const} */ ([
@@ -21,7 +21,7 @@ const PROFILE_SECRET = {
 }
 
 export function runtimePreflightPlan() {
-  return MANAGED_RUNTIME_TYPES.map((runtimeType) => {
+  return REQUIRED_MANAGED_RUNTIME_TYPES.map((runtimeType) => {
     const acceptance = MANAGED_RUNTIME_MANIFEST[runtimeType].acceptance
     return {
       runtimeType,
@@ -77,10 +77,7 @@ export async function runRuntimeRequirementPreflight({ resolveExecutable, resolv
     const resolved =
       probe.kind === 'executable'
         ? await resolveExecutable(probe.command)
-        : await resolvePackage(
-            probe.packageName,
-            probe.kind === 'packageExecutable' ? probe.relativeExecutable : undefined,
-          )
+        : await resolvePackage(probe.packageName)
     if (!resolved) {
       /** @type {RequirementIssue} */
       const issue = {

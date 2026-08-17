@@ -1,25 +1,26 @@
-import { readFileSync } from 'node:fs'
-import { afterEach, describe, expect, it } from 'vitest'
-import {
-  buildImageReadGuardExtension,
-  cleanupImageGuardExtension,
-  type ImageGuardExtension,
-} from '../../../src/runtime/pi/hooks'
+import { describe, expect, it, vi } from 'vitest'
+import { buildImageReadGuardExtension } from '../../../src/runtime/pi/hooks'
 
-describe('Pi image-read guard extension', () => {
-  let guard: ImageGuardExtension | undefined
-
-  afterEach(() => {
-    if (guard) cleanupImageGuardExtension(guard)
-    guard = undefined
+describe('Pi image-read guard inline extension', () => {
+  it('does not install a guard for a vision-capable model', () => {
+    expect(buildImageReadGuardExtension('claude-opus-4-8')).toBeUndefined()
   })
 
-  it('enables the generated no-vision guard without injecting Worker environment keys', () => {
-    guard = buildImageReadGuardExtension('deepseek-v4-pro')
+  it('blocks image reads for no-vision models without creating an external file', () => {
+    const guard = buildImageReadGuardExtension('deepseek-v4-pro')
+    expect(guard).toMatchObject({ name: 'beecodeai-image-read-guard' })
 
-    expect(guard).not.toHaveProperty('env')
-    const extensionPath = guard.args[1]
-    expect(extensionPath).toBeDefined()
-    expect(readFileSync(extensionPath!, 'utf8')).not.toContain('BEECODEAI_')
+    const on = vi.fn()
+    guard!.factory({ on } as never)
+    expect(on).toHaveBeenCalledWith('tool_call', expect.any(Function))
+    const handler = on.mock.calls[0]![1] as (event: unknown) => unknown
+
+    expect(handler({ toolName: 'read', input: { path: '/work/screenshot.PNG' } })).toEqual({
+      block: true,
+      reason:
+        'This model does not support visual understanding and cannot read image files. Blocked: /work/screenshot.PNG',
+    })
+    expect(handler({ toolName: 'read', input: { path: '/work/readme.md' } })).toBeUndefined()
+    expect(handler({ toolName: 'bash', input: { path: '/work/screenshot.png' } })).toBeUndefined()
   })
 })

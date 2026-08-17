@@ -55,12 +55,6 @@ export function toEnvObject(env: CreateTerminalRequest['env']): Record<string, s
   return merged
 }
 
-/**
- * 在启动闸门释放前解析结构化 argv 的可执行文件。
- *
- * bootstrap shell 无法将 exec 的 ENOENT 回传为 createTerminal 错误；先解析可保留
- * Node spawn 的“不可执行命令在创建 terminal 时失败”契约，且不会执行用户命令。
- */
 /** 等待 spawn 成功或 reject spawn error。参考 acpx。 */
 export function waitForSpawn(proc: ChildProcess): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -75,8 +69,4 @@ export function waitForSpawn(proc: ChildProcess): Promise<void> {
     proc.once('spawn', onSpawn)
     proc.once('error', onError)
   })
-}
-
-export function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
 }

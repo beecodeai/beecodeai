@@ -1,19 +1,14 @@
-/**
- * PiRuntimeSession 单元测试 — 包装 Pi 官方 RpcClient
- */
-
-import { EventEmitter } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
 import * as piConverter from '../../../src/runtime/pi/converter'
 import { PiRuntimeSession } from '../../../src/runtime/pi/PiRuntimeSession'
 
-function makeMockRpcClient() {
+function makeMockAgentSession() {
   const listeners: Array<(event: unknown) => void> = []
-  const stop = vi.fn().mockResolvedValue(undefined)
+  const dispose = vi.fn()
   const prompt = vi.fn().mockResolvedValue(undefined)
   const steer = vi.fn().mockResolvedValue(undefined)
   const abort = vi.fn().mockResolvedValue(undefined)
-  const onEvent = vi.fn((listener: (event: unknown) => void) => {
+  const subscribe = vi.fn((listener: (event: unknown) => void) => {
     listeners.push(listener)
     return () => {
       const idx = listeners.indexOf(listener)
@@ -22,12 +17,12 @@ function makeMockRpcClient() {
   })
 
   return {
-    client: { process: { pid: 12345 }, stop, prompt, steer, abort, onEvent },
+    session: { sessionId: 'runtime-id', dispose, prompt, steer, abort, subscribe },
     listeners,
     emit(event: unknown) {
       for (const l of listeners) l(event)
     },
-    mocks: { stop, prompt, steer, abort, onEvent },
+    mocks: { dispose, prompt, steer, abort, subscribe },
   }
 }
 
@@ -45,25 +40,25 @@ async function collect(session: PiRuntimeSession, timeout = 500): Promise<unknow
 }
 
 describe('PiRuntimeSession', () => {
-  it('sessionId + pid', () => {
-    const { client } = makeMockRpcClient()
-    const s = new PiRuntimeSession('s1', client as never, 12345)
-    expect(s.sessionId).toBe('s1')
-    expect(s.pid).toBe(12345)
+  it('exposes the business and runtime session IDs', () => {
+    const { session } = makeMockAgentSession()
+    const s = new PiRuntimeSession(1, session as never, 'runtime-id')
+    expect(s.sessionId).toBe(1)
+    expect(s.runtimeSessionId).toBe('runtime-id')
   })
 
   describe('prompt', () => {
-    it('idle → rpcClient.prompt() → started-turn', async () => {
-      const { client, mocks } = makeMockRpcClient()
-      const s = new PiRuntimeSession('s1', client as never, 12345)
+    it('idle → agentSession.prompt() → started-turn', async () => {
+      const { session, mocks } = makeMockAgentSession()
+      const s = new PiRuntimeSession(1, session as never, 'runtime-id')
       const r = await s.prompt({ text: 'hi' })
       expect(r.disposition).toBe('started-turn')
       expect(mocks.prompt).toHaveBeenCalledWith('hi')
     })
 
-    it('turn-running → rpcClient.steer() → steered-turn', async () => {
-      const { client, mocks } = makeMockRpcClient()
-      const s = new PiRuntimeSession('s1', client as never, 12345)
+    it('turn-running → agentSession.steer() → steered-turn', async () => {
+      const { session, mocks } = makeMockAgentSession()
+      const s = new PiRuntimeSession(1, session as never, 'runtime-id')
       await s.prompt({ text: 'first' })
       const r = await s.prompt({ text: 'second' })
       expect(r.disposition).toBe('steered-turn')
@@ -72,25 +67,9 @@ describe('PiRuntimeSession', () => {
   })
 
   describe('messages', () => {
-    it('fails the output stream when the Pi CLI exits unexpectedly while idle', async () => {
-      const { client } = makeMockRpcClient()
-      const cliProcess = Object.assign(new EventEmitter(), { pid: 12345 })
-      ;(client as { process: unknown }).process = cliProcess
-      const session = new PiRuntimeSession('s1', client as never, 12345)
-      const next = session.messages().next()
-
-      cliProcess.emit('exit', 70, null)
-
-      await expect(next).rejects.toThrow('Pi CLI exited unexpectedly')
-      await expect(session.prompt({ text: 'after crash' })).resolves.toEqual({
-        disposition: 'dropped',
-        reason: 'session-dead',
-      })
-    })
-
     it('persists an event when conversion throws', async () => {
-      const { client, emit } = makeMockRpcClient()
-      const s = new PiRuntimeSession('s1', client as never, 12345)
+      const { session, emit } = makeMockAgentSession()
+      const s = new PiRuntimeSession(1, session as never, 'runtime-id')
       const converterSpy = vi
         .spyOn(piConverter, 'piEventToRuntimeMessages')
         .mockImplementationOnce(() => {
@@ -116,8 +95,8 @@ describe('PiRuntimeSession', () => {
     })
 
     it('agent_start → system init', async () => {
-      const { client, emit } = makeMockRpcClient()
-      const s = new PiRuntimeSession('s1', client as never, 12345)
+      const { session, emit } = makeMockAgentSession()
+      const s = new PiRuntimeSession(1, session as never, 'runtime-id')
       const p = collect(s)
       await new Promise((r) => setTimeout(r, 10))
       emit({ type: 'agent_start' })
@@ -126,8 +105,8 @@ describe('PiRuntimeSession', () => {
     })
 
     it('agent_settled → terminated', async () => {
-      const { client, emit } = makeMockRpcClient()
-      const s = new PiRuntimeSession('s1', client as never, 12345)
+      const { session, emit } = makeMockAgentSession()
+      const s = new PiRuntimeSession(1, session as never, 'runtime-id')
       const p = collect(s)
       await new Promise((r) => setTimeout(r, 10))
       emit({ type: 'agent_settled' })
@@ -139,8 +118,8 @@ describe('PiRuntimeSession', () => {
     })
 
     it('agent_end 无 normalized 但有 raw', async () => {
-      const { client, emit } = makeMockRpcClient()
-      const s = new PiRuntimeSession('s1', client as never, 12345)
+      const { session, emit } = makeMockAgentSession()
+      const s = new PiRuntimeSession(1, session as never, 'runtime-id')
       const p = collect(s)
       await new Promise((r) => setTimeout(r, 10))
       emit({ type: 'agent_end' })
@@ -153,8 +132,8 @@ describe('PiRuntimeSession', () => {
     })
 
     it('message_update delta → 无 normalized，raw content 文本载荷压缩（方案B：保留结构）', async () => {
-      const { client, emit } = makeMockRpcClient()
-      const s = new PiRuntimeSession('s1', client as never, 12345)
+      const { session, emit } = makeMockAgentSession()
+      const s = new PiRuntimeSession(1, session as never, 'runtime-id')
       const p = collect(s)
       await new Promise((r) => setTimeout(r, 10))
       emit({
@@ -215,8 +194,8 @@ describe('PiRuntimeSession', () => {
     })
 
     it('message_end → 完整 normalized（text/thinking block）', async () => {
-      const { client, emit } = makeMockRpcClient()
-      const s = new PiRuntimeSession('s1', client as never, 12345)
+      const { session, emit } = makeMockAgentSession()
+      const s = new PiRuntimeSession(1, session as never, 'runtime-id')
       const p = collect(s)
       await new Promise((r) => setTimeout(r, 10))
       emit({
@@ -239,8 +218,8 @@ describe('PiRuntimeSession', () => {
     })
 
     it('message_end raw 完整保留（仅 message_update 压缩累计快照）', async () => {
-      const { client, emit } = makeMockRpcClient()
-      const s = new PiRuntimeSession('s1', client as never, 12345)
+      const { session, emit } = makeMockAgentSession()
+      const s = new PiRuntimeSession(1, session as never, 'runtime-id')
       const p = collect(s)
       await new Promise((r) => setTimeout(r, 10))
       const fullMessage = { content: [{ type: 'text', text: '完整' }] }
@@ -252,8 +231,8 @@ describe('PiRuntimeSession', () => {
     })
 
     it('tool events', async () => {
-      const { client, emit } = makeMockRpcClient()
-      const s = new PiRuntimeSession('s1', client as never, 12345)
+      const { session, emit } = makeMockAgentSession()
+      const s = new PiRuntimeSession(1, session as never, 'runtime-id')
       const p = collect(s)
       await new Promise((r) => setTimeout(r, 10))
       emit({
@@ -279,28 +258,41 @@ describe('PiRuntimeSession', () => {
   })
 
   describe('interrupt', () => {
-    it('rpcClient.abort() with 3s timeout', async () => {
-      const { client, mocks } = makeMockRpcClient()
-      const s = new PiRuntimeSession('s1', client as never, 12345)
+    it('calls AgentSession.abort()', async () => {
+      const { session, mocks } = makeMockAgentSession()
+      const s = new PiRuntimeSession(1, session as never, 'runtime-id')
       await s.interrupt()
       expect(mocks.abort).toHaveBeenCalled()
     })
   })
 
   describe('close', () => {
-    it('rpcClient.stop()', async () => {
-      const { client, mocks } = makeMockRpcClient()
-      const s = new PiRuntimeSession('s1', client as never, 12345)
+    it('unsubscribes and disposes AgentSession', async () => {
+      const { session, mocks } = makeMockAgentSession()
+      const s = new PiRuntimeSession(1, session as never, 'runtime-id')
       await s.close()
-      expect(mocks.stop).toHaveBeenCalled()
+      expect(mocks.subscribe).toHaveBeenCalledOnce()
+      expect(mocks.dispose).toHaveBeenCalledOnce()
     })
 
     it('重复 close 一次', async () => {
-      const { client, mocks } = makeMockRpcClient()
-      const s = new PiRuntimeSession('s1', client as never, 12345)
+      const { session, mocks } = makeMockAgentSession()
+      const s = new PiRuntimeSession(1, session as never, 'runtime-id')
       await s.close()
       await s.close()
-      expect(mocks.stop).toHaveBeenCalledTimes(1)
+      expect(mocks.dispose).toHaveBeenCalledTimes(1)
+    })
+
+    it('disposes once when the message iterator exits during close', async () => {
+      const { session, mocks } = makeMockAgentSession()
+      const s = new PiRuntimeSession(1, session as never, 'runtime-id')
+      const collecting = collect(s)
+      await new Promise((resolve) => setTimeout(resolve, 10))
+
+      await s.close()
+      await collecting
+
+      expect(mocks.dispose).toHaveBeenCalledTimes(1)
     })
   })
 })

@@ -44,6 +44,7 @@ export function registerManagedRuntimeMetadata(
   logger: RegistrationLogger = consoleRegistrationLogger,
 ): void {
   for (const runtimeType of MANAGED_RUNTIME_TYPES) {
+    if (!MANAGED_RUNTIME_MANIFEST[runtimeType].included) continue
     try {
       runtimeManager.registerManaged(runtimeType, MANAGED_RUNTIME_VERSION_LOADERS[runtimeType])
       logger.info(

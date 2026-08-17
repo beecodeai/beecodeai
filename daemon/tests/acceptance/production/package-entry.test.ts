@@ -15,9 +15,9 @@ function trackedSourceFiles(root: string): string[] {
 describe('production acceptance package entry', () => {
   it('runs only the compiled formal and diagnostic entries', () => {
     const pkg = JSON.parse(readFileSync(join(daemonRoot, 'package.json'), 'utf8'))
-    expect(pkg.scripts['acceptance:production']).toBe('node bin/acceptance-production.mjs')
+    expect(pkg.scripts['acceptance:production']).toBe('bun bin/acceptance-production.mjs')
     expect(pkg.scripts['acceptance:production:diagnose']).toBe(
-      'node bin/acceptance-production.mjs --diagnostic',
+      'bun bin/acceptance-production.mjs --diagnostic',
     )
     expect(Object.keys(pkg.scripts)).not.toContain('acceptance:test')
     expect(Object.keys(pkg.scripts)).not.toContain('acceptance:server')

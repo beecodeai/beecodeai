@@ -19,6 +19,7 @@ export const UsageSourceReportSchema = z.discriminatedUnion('status', [
     daily: z.array(TokenUsageSchema.extend({ date: z.string() })),
     models: z.array(TokenUsageSchema.extend({ model: z.string() })),
   }),
+  z.object({ source: UsageSourceSchema, status: z.literal('unavailable') }),
   z.object({ source: UsageSourceSchema, status: z.literal('error'), error: z.string() }),
 ])
 

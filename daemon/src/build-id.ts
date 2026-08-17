@@ -1,1 +1,1 @@
-export const buildId: string | undefined = undefined
+export { buildId } from './build-metadata'

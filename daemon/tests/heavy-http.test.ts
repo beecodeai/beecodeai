@@ -8,7 +8,6 @@ function createApp(operations: Parameters<typeof createRouter>[0]['heavyOperatio
   return buildApp({
     registry,
     router: createRouter({ heavyOperations: operations }),
-    pkg: { dependencies: {} },
   })
 }
 

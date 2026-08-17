@@ -35,7 +35,7 @@ function putGuardWrapper(dir: string, name: string): string {
   const p = join(dir, name)
   writeFileSync(
     p,
-    `#!/usr/bin/env bash\n# beecodeai command guard wrapper\nREAL="$(beecodeai internal guard ${name} -- "$@")" || exit $?\nexec "$REAL" "$@"\n`,
+    `#!/usr/bin/env bash\n# beecodeai command guard wrapper\nREAL="$(beecodeai __internal guard ${name} -- "$@")" || exit $?\nexec "$REAL" "$@"\n`,
   )
   chmodSync(p, 0o755)
   return p
@@ -149,7 +149,7 @@ describe('renderGuardWrappers', () => {
     const gitContent = readFileSync(join(wrappersDir, 'git'), 'utf8')
     expect(gitContent).toMatch(/^#!\/bin\/bash\n/)
     expect(gitContent).toContain(realGit)
-    expect(gitContent).toContain('beecodeai internal guard git')
+    expect(gitContent).toContain('beecodeai __internal guard git')
 
     // gh wrapper 内容包含真实路径
     expect(existsSync(join(wrappersDir, 'gh'))).toBe(true)
@@ -157,17 +157,17 @@ describe('renderGuardWrappers', () => {
     expect(ghContent).toContain(realGh)
   })
 
-  it('工具不存在时不渲染对应 wrapper', () => {
+  it('工具不存在时渲染 fail-closed wrapper', () => {
     const wrappersDir = join(root, 'wrappers')
     const pathEnv = [binDir, realDir].join(delimiter)
 
     renderGuardWrappers({ wrappersDir, pathEnv })
 
-    // 四个工具的 wrapper 都不应存在
-    expect(existsSync(join(wrappersDir, 'git'))).toBe(false)
-    expect(existsSync(join(wrappersDir, 'gh'))).toBe(false)
-    expect(existsSync(join(wrappersDir, 'glab'))).toBe(false)
-    expect(existsSync(join(wrappersDir, 'mcporter'))).toBe(false)
+    for (const tool of ['git', 'gh', 'glab', 'mcporter']) {
+      const wrapper = readFileSync(join(wrappersDir, tool), 'utf8')
+      expect(wrapper).toContain(`guard: ${tool} is not available`)
+      expect(wrapper).toContain('exit 127')
+    }
   })
 
   it('不把 guard wrapper 路径 bake 进渲染产物', () => {
@@ -178,8 +178,8 @@ describe('renderGuardWrappers', () => {
 
     renderGuardWrappers({ wrappersDir, pathEnv })
 
-    // resolveRealBin 返回 null（全是 wrapper），不应渲染
-    expect(existsSync(join(wrappersDir, 'git'))).toBe(false)
+    const wrapper = readFileSync(join(wrappersDir, 'git'), 'utf8')
+    expect(wrapper).toContain('guard: git is not available')
   })
 
   it('多 wrapper 共存时渲染真实路径而非任何 wrapper', () => {

@@ -1167,7 +1167,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     const result = await runCli(
       server.url,
       daemon.url,
-      ['internal', 'guard', 'gh', '--', 'pr', 'merge', '1'],
+      ['__internal', 'guard', 'gh', '--', 'pr', 'merge', '1'],
       false,
       { env: { PATH: `${dir}:${process.env.PATH ?? ''}` } },
     )

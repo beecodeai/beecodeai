@@ -1,7 +1,5 @@
 export interface DaemonTransport {
   start(): Promise<{ port: number }>
-  startKeepalive(): void
-  stopKeepalive(): void
   stop(): Promise<void>
 }
 
@@ -31,7 +29,6 @@ export class DaemonLifecycle {
   private databaseInitialized = false
   private transportStarted = false
   private computerControlStarted = false
-  private keepaliveStarted = false
   private monitoringStarted = false
   private stopPromise: Promise<void> | null = null
 
@@ -49,8 +46,6 @@ export class DaemonLifecycle {
       const address = await this.dependencies.transport.start()
       this.dependencies.runtimeHost.setDaemonBaseUrl(address.port)
       this.dependencies.computerControl.listenerReady(address.port)
-      this.dependencies.transport.startKeepalive()
-      this.keepaliveStarted = true
       await this.dependencies.runtimeHost.prepareResources()
       this.dependencies.runtimeHost.startMonitoring()
       this.monitoringStarted = true
@@ -75,7 +70,6 @@ export class DaemonLifecycle {
       this.databaseInitialized ||
       this.transportStarted ||
       this.computerControlStarted ||
-      this.keepaliveStarted ||
       this.monitoringStarted
     )
   }
@@ -94,10 +88,6 @@ export class DaemonLifecycle {
       await run(() => this.dependencies.computerControl.stop())
       this.computerControlStarted = false
     }
-    if (this.keepaliveStarted) {
-      await run(() => this.dependencies.transport.stopKeepalive())
-      this.keepaliveStarted = false
-    }
     if (this.monitoringStarted) {
       await run(() => this.dependencies.runtimeHost.stopMonitoring())
       this.monitoringStarted = false
@@ -115,7 +105,6 @@ export class DaemonLifecycle {
   }
 }
 
-import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { buildApp } from './app-builder'
 import { buildId } from './build-id'
@@ -130,9 +119,6 @@ import { SessionCredentialWriter } from './session-manager/credential-writer'
 import { createSessionComposition } from './session-manager/session-composition'
 import type { SessionManager } from './session-manager/session-manager'
 import { DaemonTransport as Transport } from './transport/daemon-transport'
-
-const require = createRequire(import.meta.url)
-const pkg = require('../package.json') as { dependencies: Record<string, string> }
 
 export interface DaemonConfig {
   port: number
@@ -217,7 +203,6 @@ export class Daemon {
           resolveWorkdir: (sessionId) => sessionManager.workdir(sessionId),
         }),
       }),
-      pkg,
       buildId,
       getResourceMonitorHealth: () => runtimeHost.getResourceMonitorHealth(),
       getComputerControlStatus: () => computerControl.snapshot(),

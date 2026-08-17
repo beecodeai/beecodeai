@@ -149,10 +149,11 @@ function _logAcpHandler(name: string, params: unknown): void {
 export async function createGooseConnection(
   config: GooseConfig,
   workdir: string,
+  executable: string,
 ): Promise<GooseConnection> {
   // 1. spawn goose acp 子进程
   // --with-builtin developer 确保 Goose 有文件读写、shell 执行等基础工具
-  const proc = spawn('goose', ['acp', '--with-builtin', 'developer'], {
+  const proc = spawn(executable, ['acp', '--with-builtin', 'developer'], {
     stdio: ['pipe', 'pipe', 'inherit'],
     env: {
       ...process.env,

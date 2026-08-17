@@ -5,18 +5,16 @@ import {
   runtimePreflightPlan,
   validateEnvFileMode,
 } from '../../../src/acceptance/production/preflight'
-import { MANAGED_RUNTIME_TYPES } from '../../../src/runtime/managed-runtime-manifest'
 
 describe('production acceptance preflight', () => {
   it('derives every runtime probe and credential from the canonical manifest', () => {
     const plan = runtimePreflightPlan()
 
-    expect(plan.map(({ runtimeType }) => runtimeType)).toEqual(MANAGED_RUNTIME_TYPES)
+    expect(plan.map(({ runtimeType }) => runtimeType)).toEqual(['claude', 'codex', 'goose', 'pi'])
     expect(plan.find(({ runtimeType }) => runtimeType === 'pi')).toMatchObject({
       probe: {
-        kind: 'packageExecutable',
+        kind: 'package',
         packageName: '@earendil-works/pi-coding-agent',
-        relativeExecutable: 'dist/cli.js',
       },
       secretName: 'ACCEPTANCE_OPENAI_API_KEY',
     })
@@ -56,7 +54,7 @@ describe('production acceptance preflight', () => {
 })
 
 describe('runtime requirement probes', () => {
-  it('collects all issues instead of shrinking the runtime set', async () => {
+  it('collects issues for the four required runtimes without blocking on best-effort runtimes', async () => {
     const { runRuntimeRequirementPreflight } = await import(
       '../../../src/acceptance/production/preflight'
     )
@@ -75,17 +73,16 @@ describe('runtime requirement probes', () => {
             },
     })
 
-    expect(result.results).toHaveLength(MANAGED_RUNTIME_TYPES.length)
+    expect(result.results).toHaveLength(4)
     expect(result.issues.map((issue: { runtimeType: string }) => issue.runtimeType)).toEqual([
       'goose',
-      'qwencode',
     ])
     expect(result.ok).toBe(false)
     expect(JSON.stringify(result)).not.toContain('API_KEY')
   })
 })
 
-it('validates the credential file and all nine host requirements before side effects', async () => {
+it('validates the credential file and four required host runtimes before side effects', async () => {
   const { runHostPreflight } = await import('../../../bin/acceptance-source-preflight.mjs')
   const result = await runHostPreflight('/secure/acceptance.env', {
     readCredentialFile: async () => ({
@@ -111,7 +108,7 @@ it('validates the credential file and all nine host requirements before side eff
   })
 
   expect(result.ok).toBe(true)
-  expect(result.requirements).toHaveLength(MANAGED_RUNTIME_TYPES.length)
+  expect(result.requirements).toHaveLength(4)
   expect(result.credentials).toEqual(
     ACCEPTANCE_SECRET_NAMES.map((name) => ({ name, present: true })),
   )
@@ -135,6 +132,6 @@ it('reports every missing host capability without reading or exposing secret val
   )
   expect(
     result.issues.filter(({ category }: { category: string }) => category === 'runtime'),
-  ).toHaveLength(MANAGED_RUNTIME_TYPES.length)
+  ).toHaveLength(4)
   expect(JSON.stringify(result)).not.toMatch(/authorization|token|api[_-]?key.*=/i)
 })

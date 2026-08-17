@@ -110,6 +110,10 @@ export const usageResponse = strict({
       }),
       strict({
         source: z.enum(['claude', 'codex']),
+        status: z.literal('unavailable'),
+      }),
+      strict({
+        source: z.enum(['claude', 'codex']),
         status: z.literal('error'),
         error: z.string(),
       }),
@@ -140,7 +144,11 @@ export const runtimeInfoResponse = strict({
       type: z.string(),
       name: z.string(),
       supportsBuiltinModels: z.boolean(),
+      included: z.boolean(),
+      execution: z.enum(['embedded', 'externalProduct']),
       registered: z.boolean(),
+      availability: z.enum(['available', 'unavailable']),
+      unavailableReason: z.string().optional(),
       version: z.string().optional(),
     }),
   ),

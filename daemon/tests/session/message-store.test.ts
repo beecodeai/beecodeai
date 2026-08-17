@@ -2,10 +2,10 @@
  * message-store/sqlite-store 单元测试
  */
 
+import { Database } from 'bun:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { serializeRawForStore } from '../../src/session/message-store/schema'
 import {
@@ -452,26 +452,20 @@ describe('SessionMessageWriter and SessionMessageReader', () => {
   })
 
   it('reads 100k committed rows in continuous seq order', () => {
-    for (let i = 0; i < 50_000; i++) {
-      store.append(
-        {
-          runtimeType: 'claude',
-          kind: 'raw',
-          contentType: 'sdk_message',
-          refSeq: null,
-          content: JSON.stringify({ i }),
-        },
-        [
-          {
-            runtimeType: 'claude',
-            kind: 'normalized',
-            contentType: 'sdk_message',
-            refSeq: null,
-            content: JSON.stringify({ i }),
-          },
-        ],
-      )
-    }
+    store.close()
+    const sqlite = new Database(dbPath)
+    const insert = sqlite.prepare(
+      'INSERT INTO messages(createdAt, runtimeType, kind, contentType, refSeq, content) VALUES (?, ?, ?, ?, ?, ?)',
+    )
+    sqlite.transaction(() => {
+      for (let i = 0; i < 50_000; i++) {
+        insert.run(i, 'claude', 'raw', 'sdk_message', null, JSON.stringify({ i }))
+        insert.run(i, 'claude', 'normalized', 'sdk_message', i * 2 + 1, JSON.stringify({ i }))
+      }
+    })()
+    insert.finalize()
+    sqlite.close()
+    store = openStore(129746, dbPath)
 
     const rows = store.listAfter(0, store.maxSeq())
     expect(rows).toHaveLength(100_000)
@@ -521,6 +515,24 @@ describe('SessionMessageWriter and SessionMessageReader', () => {
     const msgs = store.listNormalizedAfter(0)
     expect(msgs[0].refSeq).toBe(result.rawSeq)
     expect(msgs[0].contentType).toBe('sdk_message')
+  })
+
+  it('close releases SQLite statements so the file can take an exclusive lock', () => {
+    store.maxSeq()
+    store.close()
+
+    const locker = new Database(dbPath)
+    try {
+      expect(() => locker.exec('PRAGMA journal_mode=DELETE')).not.toThrow()
+      expect(() =>
+        locker.exec(
+          'PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; UPDATE messages SET content = content',
+        ),
+      ).not.toThrow()
+      locker.exec('ROLLBACK')
+    } finally {
+      locker.close()
+    }
   })
 
   it('close + reopen preserves data through a fresh writer and reader', () => {

@@ -226,6 +226,8 @@ export async function runAgentSelfTest(
       { taskId },
       z.object({ status: z.enum(['cleaned', 'already-cleaned']) }),
       ctx.requestId,
+      undefined,
+      timeoutMs,
     )
     db.transaction(() => {
       db.prepare('DELETE FROM taskEvents WHERE taskId=?').run(taskId)
@@ -271,6 +273,8 @@ export async function runAgentSelfTest(
           { taskId },
           z.object({ status: z.enum(['cleaned', 'already-cleaned']) }),
           ctx.requestId,
+          undefined,
+          timeoutMs,
         )
         cleanupConfirmed = true
       }

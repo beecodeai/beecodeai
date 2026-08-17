@@ -11,6 +11,7 @@ const {
   mockGetAgentName,
   mockCreateClient,
   mockSession,
+  mockResolveExternalProduct,
 } = vi.hoisted(() => ({
   mockBuildProvider: vi.fn(),
   mockCleanupConfig: vi.fn(),
@@ -21,6 +22,7 @@ const {
   mockGetAgentName: vi.fn(() => 'beecodeai-provider-a'),
   mockCreateClient: vi.fn(),
   mockSession: vi.fn(),
+  mockResolveExternalProduct: vi.fn(),
 }))
 
 vi.mock('../../../src/services/opencode-server.js', () => ({
@@ -29,6 +31,10 @@ vi.mock('../../../src/services/opencode-server.js', () => ({
   createPerSessionServer: (...args: unknown[]) => mockCreateServer(...args),
   createV2ConfigDir: (...args: unknown[]) => mockCreateConfig(...args),
   getV2AgentName: (...args: unknown[]) => mockGetAgentName(...args),
+}))
+
+vi.mock('../../../src/runtime/external-product.js', () => ({
+  resolveExternalProduct: (...args: unknown[]) => mockResolveExternalProduct(...args),
 }))
 
 vi.mock('../../../src/services/model-utils.js', () => ({
@@ -71,6 +77,10 @@ describe('createOpenCodeWorkerSession', () => {
     vi.clearAllMocks()
     mockBuildProvider.mockReturnValue({ providerId: 480203, modelID: 'model-a' })
     mockCreateConfig.mockReturnValue('/configs/daemon-session')
+    mockResolveExternalProduct.mockResolvedValue({
+      executable: '/home/user/.local/bin/opencode',
+      version: 'opencode 1.0.0',
+    })
     mockCreateServer.mockResolvedValue({ url: 'http://127.0.0.1:9999', close: closeServer })
     mockCreateClient.mockReturnValue({
       v2: { session: { create: mockCreateSession, get: mockGetSession } },
@@ -105,7 +115,10 @@ describe('createOpenCodeWorkerSession', () => {
     expect(mockCreateServer).toHaveBeenCalledWith(
       'opencode',
       [expect.objectContaining({ providerId: 480203 })],
-      expect.objectContaining({ v2ConfigDir: '/configs/daemon-session' }),
+      expect.objectContaining({
+        v2ConfigDir: '/configs/daemon-session',
+        executable: '/home/user/.local/bin/opencode',
+      }),
     )
     expect(mockCreateClient).toHaveBeenCalledWith({
       baseUrl: 'http://127.0.0.1:9999',

@@ -3,12 +3,25 @@ import { access, chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { isCanonicalBuildId } from '../../build-id-format'
 import type { RequestFact } from '../../request-fact'
 import { reserveLoopbackPort, startManagedProcess, stopManagedProcess } from './process'
 import { waitForServerReady } from './readiness'
 
 const repositoryRoot = fileURLToPath(new URL('../../../../', import.meta.url))
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+export function resolveProductionDaemonExecutable(root: string): string {
+  return join(root, 'daemon/dist/production/beecodeai-linux-x64')
+}
+
+export function resolveProductionServerLaunch(root: string): { command: string; args: string[] } {
+  return { command: 'node', args: [join(root, 'server/dist/index.js')] }
+}
+
+export function buildAcceptanceLoginProfile(path: string): string {
+  return `export PATH="$PATH":'${path.replaceAll("'", `'"'"'`)}'\n`
+}
 
 export interface Isolation {
   root: string
@@ -49,7 +62,13 @@ async function createIsolation(round: number): Promise<Isolation> {
   await chmod(root, 0o700)
   const daemonRoot = join(root, 'daemon')
   await mkdir(daemonRoot, { mode: 0o700 })
-  await mkdir(join(root, 'home'), { mode: 0o700 })
+  const home = join(root, 'home')
+  await mkdir(home, { mode: 0o700 })
+  if (!process.env.PATH) throw new Error('Acceptance host PATH is missing')
+  await writeFile(join(home, '.profile'), buildAcceptanceLoginProfile(process.env.PATH), {
+    mode: 0o600,
+    flag: 'wx',
+  })
   return { root, serverDb: join(root, 'server.db'), daemonRoot }
 }
 
@@ -59,7 +78,8 @@ function startServer(
   onRequestFact: (fact: RequestFact) => void,
 ): ChildProcess {
   const serverUrl = `http://127.0.0.1:${serverPort}`
-  return startManagedProcess(process.execPath, [join(repositoryRoot, 'server/dist/index.js')], {
+  const launch = resolveProductionServerLaunch(repositoryRoot)
+  return startManagedProcess(launch.command, launch.args, {
     cwd: join(repositoryRoot, 'server'),
     env: childEnvironment({
       BEECODEAI_SERVER_ENV: 'acceptance',
@@ -137,8 +157,8 @@ function startDaemon(
   isolation: Isolation,
   onRequestFact: (fact: RequestFact) => void,
 ): ChildProcess {
-  return startManagedProcess(process.execPath, [join(repositoryRoot, 'daemon/dist/index.js')], {
-    cwd: join(repositoryRoot, 'daemon'),
+  return startManagedProcess(resolveProductionDaemonExecutable(repositoryRoot), [], {
+    cwd: isolation.root,
     env: childEnvironment({
       BEECODEAI_ENV: 'v6',
       BEECODEAI_DIR: isolation.daemonRoot,
@@ -167,6 +187,18 @@ async function waitForRpc(
   throw new Error(`${description} deadline exceeded: ${lastError.message}`)
 }
 
+export function isCanonicalDaemonHealth(value: unknown, computerId: number): boolean {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const health = value as Record<string, unknown>
+  const keys = Object.keys(health).sort().join(',')
+  if (keys !== 'computerId,ok' && keys !== 'buildId,computerId,ok') return false
+  if (health.ok !== true || health.computerId !== computerId) return false
+  return (
+    health.buildId === undefined ||
+    (typeof health.buildId === 'string' && isCanonicalBuildId(health.buildId))
+  )
+}
+
 async function waitDaemon(computerId: number): Promise<void> {
   await waitForRpc(async () => {
     const response = await fetch('http://127.0.0.1:9690/api/daemon/computer/health', {
@@ -175,12 +207,7 @@ async function waitDaemon(computerId: number): Promise<void> {
       body: JSON.stringify({ computerId }),
     })
     if (!response.ok) return false
-    const body = (await response.json()) as Record<string, unknown>
-    return (
-      Object.keys(body).sort().join(',') === 'computerId,ok' &&
-      body.ok === true &&
-      body.computerId === computerId
-    )
+    return isCanonicalDaemonHealth(await response.json(), computerId)
   }, 'Daemon health')
 }
 

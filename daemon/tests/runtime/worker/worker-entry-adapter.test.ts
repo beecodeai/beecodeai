@@ -4,7 +4,6 @@ import type {
   ResolvedWorkerConfig,
   WorkerStartConfig,
 } from '../../../src/runtime/worker/worker-protocol'
-import { BIN_DIR } from '../../../src/services/exec-utils'
 import { taskSessionWrappersDir } from '../../../src/services/task-paths'
 
 const {
@@ -91,8 +90,7 @@ function expectedResolved(input: WorkerStartConfig): ResolvedWorkerConfig {
     ...input,
     runtimeEnv: {
       HOME: '/home/tester',
-      PATH: [input.wrappersDir, BIN_DIR, '/user/bin', '/usr/bin'].join(delimiter),
-      NODE: process.execPath,
+      PATH: [input.wrappersDir, '/user/bin', '/usr/bin'].join(delimiter),
       BEECODEAI_PORT: '9689',
       BEECODEAI_ENV: 'v5',
       BEECODEAI_AGENT_ID: 'outer-agent',
@@ -146,7 +144,10 @@ describe('loadWorkerSession', () => {
       loadWorkerSession(config, { daemonBaseUrl: 'http://127.0.0.1:9689' }),
     ).resolves.toEqual({ runtime: session, warnings: [] })
     expect(mockOpenCode).toHaveBeenCalledWith(expectedResolved(config))
-    expect(mockRenderGuardWrappers).not.toHaveBeenCalled()
+    expect(mockRenderGuardWrappers).toHaveBeenCalledWith({
+      wrappersDir,
+      pathEnv: '/user/bin:/usr/bin',
+    })
     expect(mockPi).not.toHaveBeenCalled()
     expect(mockKimi).not.toHaveBeenCalled()
     expect(mockMimo).not.toHaveBeenCalled()

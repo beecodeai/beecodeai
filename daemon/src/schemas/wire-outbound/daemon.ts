@@ -10,7 +10,11 @@ export const RuntimeInfoSchema = z.object({
   type: z.string(),
   name: z.string(),
   supportsBuiltinModels: z.boolean(),
+  included: z.boolean(),
+  execution: z.enum(['embedded', 'externalProduct']),
   registered: z.boolean(),
+  availability: z.enum(['available', 'unavailable']),
+  unavailableReason: z.string().optional(),
   version: z.string().optional(),
 })
 export type RuntimeInfoOut = z.infer<typeof RuntimeInfoSchema>

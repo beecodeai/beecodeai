@@ -1,7 +1,19 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { resolvePiModel } from '../../../src/runtime/pi/config'
+import { getPiVersion, resolvePiModel } from '../../../src/runtime/pi/config'
 
 describe('Pi daemon-safe configuration', () => {
+  it('uses embedded version metadata without package or CLI path lookup', async () => {
+    expect(await getPiVersion()).toBe('0.80.6')
+    const source = readFileSync(
+      new URL('../../../src/runtime/pi/config.ts', import.meta.url),
+      'utf8',
+    )
+    expect(source).not.toContain('package.json')
+    expect(source).not.toContain('getPiCliPath')
+    expect(source).not.toContain('node_modules')
+  })
+
   it('maps OpenAI-compatible DeepSeek credentials without loading the Pi SDK', () => {
     expect(
       resolvePiModel({

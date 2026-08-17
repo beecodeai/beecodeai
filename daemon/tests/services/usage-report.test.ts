@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { AgentRow } from '../../src/db/agents'
 import type { SessionRow } from '../../src/db/sessions'
 import type { TaskRow } from '../../src/db/tasks'
+import { CcusageUnavailableError } from '../../src/services/ccusage-runner'
 import { generateUsageReport, type UsageCommandRunner } from '../../src/services/usage-report'
 
 const ZERO_TASK_FIELDS = {
@@ -179,6 +180,25 @@ function successfulRunner(): UsageCommandRunner {
 }
 
 describe('generateUsageReport', () => {
+  it('reports a missing ccusage product as unavailable without hiding execution errors', async () => {
+    const report = await generateUsageReport(
+      { days: 7, timezone: 'Asia/Shanghai', now: new Date('2026-08-02T04:00:00Z') },
+      {
+        runCommand: async (source) => {
+          if (source === 'claude') throw new CcusageUnavailableError('ccusage is not installed')
+          throw new Error('codex data is corrupt')
+        },
+        sessions: [],
+        tasks: [],
+        agents: [],
+      },
+    )
+
+    expect(report.sources).toEqual([
+      { source: 'claude', status: 'unavailable' },
+      { source: 'codex', status: 'error', error: 'codex data is corrupt' },
+    ])
+  })
   it('parses real ccusage 20.0.19 output and joins real Claude/Codex session identifiers', async () => {
     const claude = readFixture('claude-20.0.19.json')
     const codex = readFixture('codex-20.0.19.json')

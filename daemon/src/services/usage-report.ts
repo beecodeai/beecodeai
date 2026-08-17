@@ -1,3 +1,4 @@
+import { CcusageUnavailableError } from './ccusage-runner'
 import {
   ClaudeDailySchema,
   CodexDailySchema,
@@ -54,11 +55,15 @@ export async function generateUsageReport(
       sources.push(normalized.source)
       normalizedSessions.push(...normalized.sessions)
     } catch (error) {
-      sources.push({
-        source,
-        status: 'error',
-        error: error instanceof Error ? error.message : String(error),
-      })
+      if (error instanceof CcusageUnavailableError) {
+        sources.push({ source, status: 'unavailable' })
+      } else {
+        sources.push({
+          source,
+          status: 'error',
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
     }
   }
 

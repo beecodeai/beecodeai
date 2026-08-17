@@ -7,10 +7,17 @@ import {
 } from '../../../src/runtime/goose/worker-adapter'
 import type { WorkerStartConfig } from '../../../src/runtime/worker/worker-protocol'
 
-const mockCreateGooseConnection = vi.hoisted(() => vi.fn())
+const { mockCreateGooseConnection, mockResolveExternalProduct } = vi.hoisted(() => ({
+  mockCreateGooseConnection: vi.fn(),
+  mockResolveExternalProduct: vi.fn(),
+}))
 
 vi.mock('../../../src/runtime/goose/client-connection', () => ({
   createGooseConnection: mockCreateGooseConnection,
+}))
+
+vi.mock('../../../src/runtime/external-product', () => ({
+  resolveExternalProduct: mockResolveExternalProduct,
 }))
 
 const config = {
@@ -60,6 +67,10 @@ describe('createGooseWorkerSession', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockCreateGooseConnection.mockResolvedValue(connection())
+    mockResolveExternalProduct.mockResolvedValue({
+      executable: '/home/user/.local/bin/goose',
+      version: 'goose 1.41.0',
+    })
   })
 
   it("creates the ACP session inside the Worker and returns Goose's real session id", async () => {
@@ -77,6 +88,7 @@ describe('createGooseWorkerSession', () => {
         }),
       }),
       '/workspace/a',
+      '/home/user/.local/bin/goose',
     )
     expect(conn.conn.newSession).toHaveBeenCalledWith({ cwd: '/workspace/a', mcpServers: [] })
     expect(conn.conn.extMethod).toHaveBeenCalledWith('_goose/unstable/session/system-prompt/set', {

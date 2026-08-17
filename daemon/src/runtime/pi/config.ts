@@ -1,6 +1,4 @@
-import { readFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { PI_CODING_AGENT_VERSION } from '../../build-metadata'
 import { parseModelWithContextWindow } from '../../services/model-utils'
 import { taskSessionsDir } from '../../services/task-paths'
 
@@ -71,23 +69,6 @@ export function piSessionDir(taskId: number): string {
   return `${taskSessionsDir(taskId)}/pi`
 }
 
-export function getPiCliPath(): string {
-  return join(piPackageDir(), 'dist', 'cli.js')
-}
-
-/** Daemon-safe metadata lookup; it reads package JSON without loading the Pi SDK. */
-export async function getPiVersion(): Promise<string | undefined> {
-  try {
-    const value = JSON.parse(await readFile(join(piPackageDir(), 'package.json'), 'utf8')) as {
-      version?: unknown
-    }
-    return typeof value.version === 'string' && value.version.length > 0 ? value.version : undefined
-  } catch {
-    return undefined
-  }
-}
-
-function piPackageDir(): string {
-  const daemonRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
-  return join(daemonRoot, 'node_modules', '@earendil-works', 'pi-coding-agent')
+export async function getPiVersion(): Promise<string> {
+  return PI_CODING_AGENT_VERSION
 }

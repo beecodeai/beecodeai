@@ -8,28 +8,10 @@
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-
 import type { HookCallbackMatcher, Options } from '@anthropic-ai/claude-agent-sdk'
 import { mergeEnv } from '../../env-utils'
 import { type AgentContext, buildSystemPrompt } from '../../services/system-prompt'
-import { createClaudeCodeSpawner } from './claude-spawn'
-import { CLAUDE_API_KEY_HELPER_ENV } from './options-constants'
 import { findClaudeCodePath } from './path'
-
-export { CLAUDE_API_KEY_HELPER_ENV } from './options-constants'
-
-const claudeApiKeyHelperPath = fileURLToPath(
-  new URL('../../../bin/claude-api-key-helper.mjs', import.meta.url),
-)
-
-function shellWord(value: string): string {
-  if (value.includes('\0') || value.includes('\n') || value.includes('\r'))
-    throw new Error('Claude API key helper path is invalid')
-  return `'${value.replaceAll("'", "'\\''")}'`
-}
-
-const claudeApiKeyHelperCommand = `${shellWord(process.execPath)} ${shellWord(claudeApiKeyHelperPath)}`
 
 /**
  * 默认禁用的工具列表 — Plan / Worktree / AskUserQuestion 等交互式工具。
@@ -152,46 +134,30 @@ export async function buildAgentSdkOptions(
         }
       : undefined
 
-  // provider 的非 secret env 通过最高优先级 settings.env 传递；认证值仅由受控 helper 从子进程 env 读取。
-  // 原因：~/.claude/settings.json 的 env 优先级高于命令行环境变量（options.env），
-  // 如果直接放 options.env 会被 settings.json 覆盖，导致切换 provider 时第三方 API 返回 400。
-  // settings.env 属于 "flag settings" 层，优先级最高（见 SDK sdk.d.ts:1618-1634）。
-  //
-  // resolveStaleEnvOverrides 确保 provider 未定义的 ANTHROPIC_*/CLAUDE_* key 被设为空字符串，
-  // 防止 settings.json 中上一个 provider 的旧值（如 ANTHROPIC_MODEL）泄漏到当前 session。
-  // 仅在有 provider env 时才调用（无 provider env 时不需处理 stale key）。
+  // Provider env 通过最高优先级 flag settings 传递，覆盖用户 settings.json。
+  // Provider 未定义的旧 ANTHROPIC_*/CLAUDE_* 值显式清空，避免切换 Provider 后泄漏。
   const rawUserEnv = (user.env as Record<string, string> | undefined) ?? {}
   const hasProviderEnv = Object.keys(rawUserEnv).length > 0
   const userEnv = hasProviderEnv ? resolveStaleEnvOverrides(rawUserEnv) : rawUserEnv
   let settings = user.settings as Record<string, unknown> | undefined
+  if (settings?.apiKeyHelper !== undefined) {
+    throw new Error('Claude Runtime does not support apiKeyHelper overrides')
+  }
   if (Object.keys(rawUserEnv).some((name) => name.startsWith('OPENAI_'))) {
     throw new Error('Claude Runtime does not support OpenAI-compatible provider config')
   }
-  const secretEntries = ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY']
-    .map((name) => [name, rawUserEnv[name]?.trim()] as const)
-    .filter((entry): entry is readonly [string, string] => Boolean(entry[1]))
-  const distinctSecrets = new Set(secretEntries.map(([, value]) => value))
-  if (distinctSecrets.size > 1) {
+  const secrets = ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY']
+    .map((name) => rawUserEnv[name]?.trim())
+    .filter((value): value is string => Boolean(value))
+  if (new Set(secrets).size > 1) {
     throw new Error('Claude provider config contains multiple authentication secrets')
-  }
-  const providerSecret = secretEntries[0]?.[1]
-  if (providerSecret && settings?.apiKeyHelper !== undefined) {
-    throw new Error('Claude provider apiKeyHelper is daemon-owned')
-  }
-  if (providerSecret) {
-    userEnv.ANTHROPIC_AUTH_TOKEN = ''
-    userEnv.ANTHROPIC_API_KEY = ''
-    userEnv.OPENAI_API_KEY = ''
-    settings = { ...(settings ?? {}), apiKeyHelper: claudeApiKeyHelperCommand }
   }
   if (Object.keys(userEnv).length > 0) {
     settings = { ...(settings ?? {}), env: userEnv }
   }
 
   // Worker 路径直接使用已经 finalization 的 sessionEnv；非 Worker 调用保持 process.env。
-  // 这里不再拼 PATH 或身份，避免 adapter 成为第二个环境真源。
   const env = baseEnv ? { ...baseEnv } : mergeEnv()
-  if (providerSecret) env[CLAUDE_API_KEY_HELPER_ENV] = providerSecret
 
   // stderr hook：把 Claude Code 子进程 stderr 流到 daemon 日志
   // 没有这个 hook，SDK 默认 stdio[2]="ignore"，子进程 stderr 在内核就被丢弃，
@@ -208,11 +174,9 @@ export async function buildAgentSdkOptions(
   // sessionId/resume 决策：isResume 由上层 computeSdkResume() 计算后传入，必填
   const useResume: boolean = isResume
 
-  // 查找系统安装的 Claude Code，优先使用系统版本
   const claudePath = await findClaudeCodePath()
-  if (claudePath) {
-    console.log(`[agent-options] Using system Claude Code: ${claudePath}`)
-  }
+  if (!claudePath) throw new Error('Claude Code executable is unavailable in the Worker PATH')
+  console.log(`[agent-options] Using system Claude Code: ${claudePath}`)
 
   const result: Record<string, unknown> = {
     ...user,
@@ -224,8 +188,7 @@ export async function buildAgentSdkOptions(
     settings,
     env,
     stderr,
-    spawnClaudeCodeProcess: createClaudeCodeSpawner(stderr, claudeApiKeyHelperCommand),
-    ...(claudePath ? { pathToClaudeCodeExecutable: claudePath } : {}),
+    pathToClaudeCodeExecutable: claudePath,
 
     // 显式设置配置源：加载所有三级配置（user/project/local）
     // 必须包含 'project' 才能加载 CLAUDE.md 文件

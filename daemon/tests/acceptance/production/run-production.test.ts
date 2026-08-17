@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import { CommentCreateResultSchema } from '../../../src/acceptance/production/direct-endpoints'
 import { ProductionRoundFailure } from '../../../src/acceptance/production/round'
 import { runProduction } from '../../../src/acceptance/production/run-production'
 
@@ -28,6 +29,22 @@ describe('compiled production runner', () => {
     expect(reports).toContainEqual(
       expect.objectContaining({ phase: 'artifactPreflight', ok: false }),
     )
+  })
+
+  it('accepts the canonical comment row returned by the compiled CLI', () => {
+    expect(
+      CommentCreateResultSchema.parse({
+        id: 2,
+        repoId: 1,
+        taskId: 1,
+        authorId: 1,
+        authorType: 'agent',
+        content: 'nonce',
+        createdAt: 1,
+        pullRequestLinks: [],
+      }),
+    ).toMatchObject({ id: 2, taskId: 1, content: 'nonce' })
+    expect(() => CommentCreateResultSchema.parse({ eventId: 2 })).toThrow()
   })
 
   it('binds the Git fixture and repository contract to the explicit main branch', () => {

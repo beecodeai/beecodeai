@@ -50,6 +50,7 @@ export type UsageSourceReport =
       daily: UsageDailyRow[]
       models: UsageModelRow[]
     }
+  | { source: UsageSource; status: 'unavailable' }
   | { source: UsageSource; status: 'error'; error: string }
 
 export interface UsageTaskRow extends TokenUsage {

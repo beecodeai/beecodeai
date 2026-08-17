@@ -4,11 +4,11 @@
  * Run: `npx tsx scripts/verify-message-store-multiprocess.ts`
  */
 
+import { Database } from 'bun:sqlite'
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import Database from 'better-sqlite3'
 import {
   SessionMessageReader,
   SessionMessageWriter,
