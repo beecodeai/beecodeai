@@ -27,7 +27,10 @@ describe('Runtime Worker process tree', () => {
     expect(spawnImpl).toHaveBeenCalledWith(
       '/beecodeai',
       ['__internal', 'worker-gate'],
-      expect.objectContaining({ detached: true }),
+      expect.objectContaining({
+        detached: true,
+        env: expect.objectContaining({ BUN_FEATURE_FLAG_NO_ORPHANS: '1' }),
+      }),
     )
     expect(managed.kill('SIGTERM')).toBe(true)
     expect(killImpl).toHaveBeenCalledWith(-5312, 'SIGTERM')

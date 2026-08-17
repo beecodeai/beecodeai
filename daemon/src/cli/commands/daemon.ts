@@ -25,10 +25,14 @@ import {
   getDaemonMemoryMaxPercent,
   getEnvSuffixFor,
 } from '../../env-config'
+import { resolveSelfInvocation } from '../../services/self-invocation'
 import {
   bootstrapLaunchAgent,
   buildLaunchAgentEnvironment,
+  ensureMacOSCodeSignature,
   generateLaunchAgentPlist,
+  startLaunchAgent,
+  stopLaunchAgent,
 } from '../launch-agent'
 import { output, resolveServicePort } from '../shared'
 import { registerDaemonResourceCommand } from './daemon-resource'
@@ -45,13 +49,13 @@ function launchAgentDomain(): string {
   return `gui/${process.getuid?.() ?? 0}`
 }
 
-function launchAgentPlist(): string {
+function launchAgentPlist(executablePath = process.execPath): string {
   const home = homedir()
   return generateLaunchAgentPlist({
     label: LAUNCH_AGENT_LABEL,
     cwd: process.cwd(),
     home,
-    executablePath: process.execPath,
+    executablePath,
     stdoutPath: join(home, 'Library', 'Logs', `${SERVICE_NAME}.out.log`),
     stderrPath: join(home, 'Library', 'Logs', `${SERVICE_NAME}.err.log`),
     environment: buildLaunchAgentEnvironment(process.env, home, DEPLOY_ENV),
@@ -229,9 +233,16 @@ export function registerDaemonCommands(program: Command): void {
         return
       }
       const path = launchAgentPath()
+      const self = resolveSelfInvocation()
+      if (self.argsPrefix.length > 0) {
+        throw new Error('LaunchAgent install requires the compiled single-file executable')
+      }
+      ensureMacOSCodeSignature(self.executable, (args) =>
+        execFileSync('codesign', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }),
+      )
       mkdirSync(join(homedir(), 'Library', 'LaunchAgents'), { recursive: true, mode: 0o700 })
       mkdirSync(join(homedir(), 'Library', 'Logs'), { recursive: true, mode: 0o700 })
-      writeFileSync(path, launchAgentPlist(), { mode: 0o600 })
+      writeFileSync(path, launchAgentPlist(self.executable), { mode: 0o600 })
       bootstrapLaunchAgent(runLaunchctl, launchAgentDomain(), path)
       console.log(`服务已安装: ${LAUNCH_AGENT_LABEL}`)
     })
@@ -273,7 +284,7 @@ export function registerDaemonCommands(program: Command): void {
     .description('启动 daemon 服务')
     .action(() => {
       if (process.platform === 'darwin') {
-        runLaunchctl(['kickstart', '-k', `${launchAgentDomain()}/${LAUNCH_AGENT_LABEL}`])
+        startLaunchAgent(runLaunchctl, launchAgentDomain(), LAUNCH_AGENT_LABEL, launchAgentPath())
         console.log('服务已启动')
         return
       }
@@ -292,7 +303,7 @@ export function registerDaemonCommands(program: Command): void {
     .description('停止 daemon 服务')
     .action(() => {
       if (process.platform === 'darwin') {
-        runLaunchctl(['kill', 'SIGTERM', `${launchAgentDomain()}/${LAUNCH_AGENT_LABEL}`])
+        stopLaunchAgent(runLaunchctl, launchAgentDomain(), launchAgentPath())
         console.log('服务已停止')
         return
       }

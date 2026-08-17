@@ -82,6 +82,41 @@ export function bootstrapLaunchAgent(
   runLaunchctl(['bootstrap', domain, plistPath])
 }
 
+export function ensureMacOSCodeSignature(
+  executablePath: string,
+  runCodesign: (args: string[]) => string,
+): void {
+  const verifyArgs = ['--verify', '--verbose=2', executablePath]
+  try {
+    runCodesign(verifyArgs)
+    return
+  } catch {
+    runCodesign(['--force', '--sign', '-', executablePath])
+  }
+  runCodesign(verifyArgs)
+}
+
+export function stopLaunchAgent(
+  runLaunchctl: LaunchctlRunner,
+  domain: string,
+  plistPath: string,
+): void {
+  runLaunchctl(['bootout', domain, plistPath])
+}
+
+export function startLaunchAgent(
+  runLaunchctl: LaunchctlRunner,
+  domain: string,
+  label: string,
+  plistPath: string,
+): void {
+  try {
+    runLaunchctl(['kickstart', '-k', `${domain}/${label}`])
+  } catch {
+    runLaunchctl(['bootstrap', domain, plistPath])
+  }
+}
+
 export function buildLaunchAgentEnvironment(
   source: NodeJS.ProcessEnv,
   home: string,

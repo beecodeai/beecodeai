@@ -31,6 +31,7 @@ import { registerSessionCommands } from './commands/session'
 import { registerTaskCommands } from './commands/task'
 import { registerAttachmentCommands } from './commands/upload'
 import { registerUsageCommand } from './commands/usage'
+import { rewriteGuardAliasArgv } from './guard-alias'
 import { setGlobalOpts } from './shared'
 
 const program = new Command()
@@ -75,7 +76,7 @@ program.hook('preAction', (thisCommand) => {
   setGlobalOpts(opts)
 })
 
-program.parseAsync().catch((error: unknown) => {
+program.parseAsync(rewriteGuardAliasArgv(process.argv, process.argv0)).catch((error: unknown) => {
   console.error(error)
   process.exitCode = 1
 })

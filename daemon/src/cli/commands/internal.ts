@@ -12,7 +12,7 @@
  * 当前分支解析用真实 git 绝对路径（resolveRealBin），避免命中 wrapper 递归。
  */
 
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { Command } from 'commander'
 import type { GuardTool } from '../../services/command-guard'
 import { runGuard } from '../../services/command-guard-runner'
@@ -41,12 +41,15 @@ function shortBranch(ref: string): string {
  *   3. 兜底当前分支名（无 upstream 时 simple/current 推同名）。
  * 拿不到 → null（fail-closed）。
  */
-export function resolvePushTargets(opts: {
-  globalArgs: string[]
-  remote?: string
-  mode: 'remote-default' | 'current-branch-refspec'
-}): string[] | null {
-  const git = resolveRealBin('git')
+export function resolvePushTargets(
+  opts: {
+    globalArgs: string[]
+    remote?: string
+    mode: 'remote-default' | 'current-branch-refspec'
+  },
+  wrappersDir?: string,
+): string[] | null {
+  const git = resolveRealBin('git', { wrappersDir })
   if (!git) return null
   const run = (args: string[]): string | null => {
     try {
@@ -144,6 +147,39 @@ export function registerInternalCommands(program: Command): void {
         '--',
         ...command,
       ])
+    })
+
+  internal
+    .command('guard-exec <tool> [argv...]')
+    .description('macOS 单 EXE alias 守卫并执行真实工具')
+    .requiredOption('--wrappers-dir <path>')
+    .allowUnknownOption(true)
+    .action(async (tool: string, argv: string[], options: { wrappersDir: string }) => {
+      if (!GUARD_TOOLS.has(tool)) {
+        process.stderr.write(`guard: 不支持的工具 "${tool}"\n`)
+        process.exit(127)
+      }
+
+      const outcome = await runGuard(tool as GuardTool, argv, {
+        resolvePushTargets: (input) => resolvePushTargets(input, options.wrappersDir),
+        getPrivilegeAuthorization: fetchPrivilegeAuthorization,
+        resolveBin: (t) => resolveRealBin(t, { wrappersDir: options.wrappersDir }),
+      })
+      if (outcome.code !== 0 || !outcome.stdout) {
+        if (outcome.stderr) process.stderr.write(`${outcome.stderr}\n`)
+        process.exit(outcome.code)
+      }
+
+      const child = spawnSync(outcome.stdout, argv, { stdio: 'inherit' })
+      if (child.error) {
+        process.stderr.write(`guard: 无法执行 ${tool}: ${child.error.message}\n`)
+        process.exit(127)
+      }
+      if (child.signal) {
+        process.kill(process.pid, child.signal)
+        return
+      }
+      process.exit(child.status ?? 1)
     })
 
   internal

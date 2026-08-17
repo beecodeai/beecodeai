@@ -160,6 +160,32 @@ for (const { platform, architecture, bunTarget, extension } of buildTargets) {
   if (result.status !== 0) process.exit(result.status ?? 1)
   if (platform !== 'windows') chmodSync(binary, 0o755)
 
+  let signature = { status: 'not-applicable' }
+  if (platform === 'darwin') {
+    if (process.platform === 'darwin') {
+      execFileSync('codesign', ['--force', '--sign', '-', binary], { stdio: 'inherit' })
+      execFileSync('codesign', ['--verify', '--verbose=2', binary], { stdio: 'inherit' })
+      signature = { status: 'ad-hoc-signed-on-build-host' }
+    } else {
+      signature = { status: 'requires-target-signing' }
+    }
+  }
+
+  const hostPlatform = process.platform === 'win32' ? 'windows' : process.platform
+  const hostExecutionVerified =
+    platform === hostPlatform && architecture === process.arch
+      ? (() => {
+          const smoke = spawnSync(binary, ['--version'], { encoding: 'utf8' })
+          if (smoke.error) throw smoke.error
+          if (smoke.status !== 0) {
+            throw new Error(
+              `Host execution verification failed for ${binary}: ${smoke.stderr || smoke.stdout}`,
+            )
+          }
+          return true
+        })()
+      : false
+
   const bundle = inspectMetafile(metafile)
   const binaryContents = readFileSync(binary)
   const matchedForbiddenStrings = forbiddenBinaryStrings.filter((value) =>
@@ -189,7 +215,8 @@ for (const { platform, architecture, bunTarget, extension } of buildTargets) {
       matchedForbiddenStrings,
     },
     bestEffort: platform === 'windows',
-    verified: false,
+    signature,
+    hostExecutionVerified,
   }
   writeFileSync(
     join(outputPath, `beecodeai-${platform}-${architecture}.audit.json`),

@@ -11,12 +11,15 @@
 
 import { randomUUID } from 'node:crypto'
 import {
+  chmodSync,
   closeSync,
+  existsSync,
   mkdirSync,
   openSync,
   readSync,
   realpathSync,
   renameSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { delimiter, dirname, join } from 'node:path'
@@ -217,9 +220,17 @@ export function renderGuardWrappers(opts: {
   pathEnv?: string
   wrappersDir: string
   cliContext?: SessionCliContext
+  platform?: NodeJS.Platform
 }): void {
   const dir = opts.wrappersDir
+  const platform = opts.platform ?? process.platform
   mkdirSync(dir, { recursive: true })
+
+  if (platform === 'darwin' && opts.cliContext && (opts.cliContext.argsPrefix?.length ?? 0) === 0) {
+    renderMacOSAliases(dir, opts.cliContext)
+    return
+  }
+  if (platform === 'darwin' && existsSync(join(dir, '.session-context'))) return
 
   if (opts.cliContext) renderBeecodeaiWrapper(dir, opts.cliContext)
 
@@ -236,6 +247,26 @@ export function renderGuardWrappers(opts: {
     const tmp = join(dir, `.${tool}.${randomUUID()}.tmp`)
     writeFileSync(tmp, rendered, { mode: 0o755 })
     renameSync(tmp, outPath)
+  }
+}
+
+function renderMacOSAliases(dir: string, context: SessionCliContext): void {
+  chmodSync(dir, 0o700)
+  const encoded = encodeSessionContext({
+    serverUrl: context.serverUrl,
+    daemonUrl: context.daemonUrl,
+    sessionId: context.sessionId,
+    agentId: context.agentId,
+    taskId: context.taskId,
+  })
+  const contextTmp = join(dir, `.session-context.${randomUUID()}.tmp`)
+  writeFileSync(contextTmp, encoded, { mode: 0o600 })
+  renameSync(contextTmp, join(dir, '.session-context'))
+
+  for (const alias of ['beecodeai', 'git', 'gh', 'glab', 'mcporter']) {
+    const tmp = join(dir, `.${alias}.${randomUUID()}.tmp`)
+    symlinkSync(context.executable, tmp)
+    renameSync(tmp, join(dir, alias))
   }
 }
 

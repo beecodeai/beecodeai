@@ -22,6 +22,10 @@ export function spawnWorkerProcessTree(
   } = options
   const child = spawnImpl(command, args, {
     ...spawnOptions,
+    env: {
+      ...(spawnOptions.env ?? process.env),
+      BUN_FEATURE_FLAG_NO_ORPHANS: '1',
+    },
     detached: platform !== 'win32',
   })
   const killChild = child.kill.bind(child)

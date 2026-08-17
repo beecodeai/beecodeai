@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { generateLaunchAgentPlist } from '../../src/cli/launch-agent'
+import {
+  ensureMacOSCodeSignature,
+  generateLaunchAgentPlist,
+  startLaunchAgent,
+  stopLaunchAgent,
+} from '../../src/cli/launch-agent'
 
 describe('generateLaunchAgentPlist', () => {
   it('generates a per-user LaunchAgent with the compiled executable and isolated environment', () => {
@@ -111,5 +116,82 @@ describe('buildLaunchAgentEnvironment', () => {
 
   it('does not invent a managed data root for the default installation', () => {
     expect(buildLaunchAgentEnvironment({}, '/Users/test', 'v6')).not.toHaveProperty('BEECODEAI_DIR')
+  })
+})
+
+describe('LaunchAgent start and stop lifecycle', () => {
+  it('boots out the plist so KeepAlive does not restart a stopped daemon', () => {
+    const calls: string[][] = []
+    stopLaunchAgent(
+      (args) => {
+        calls.push(args)
+        return ''
+      },
+      'gui/501',
+      '/Users/test/service.plist',
+    )
+
+    expect(calls).toEqual([['bootout', 'gui/501', '/Users/test/service.plist']])
+  })
+
+  it('kickstarts an already loaded daemon', () => {
+    const calls: string[][] = []
+    startLaunchAgent(
+      (args) => {
+        calls.push(args)
+        return ''
+      },
+      'gui/501',
+      'com.beecodeai.daemon.v6',
+      '/Users/test/service.plist',
+    )
+
+    expect(calls).toEqual([['kickstart', '-k', 'gui/501/com.beecodeai.daemon.v6']])
+  })
+
+  it('bootstraps the plist when the daemon was stopped and is no longer loaded', () => {
+    const calls: string[][] = []
+    startLaunchAgent(
+      (args) => {
+        calls.push(args)
+        if (args[0] === 'kickstart') throw new Error('not loaded')
+        return ''
+      },
+      'gui/501',
+      'com.beecodeai.daemon.v6',
+      '/Users/test/service.plist',
+    )
+
+    expect(calls).toEqual([
+      ['kickstart', '-k', 'gui/501/com.beecodeai.daemon.v6'],
+      ['bootstrap', 'gui/501', '/Users/test/service.plist'],
+    ])
+  })
+})
+
+describe('macOS code signature installation boundary', () => {
+  it('keeps an already valid signature without rewriting the executable', () => {
+    const calls: string[][] = []
+    ensureMacOSCodeSignature('/Applications/beecodeai', (args) => {
+      calls.push(args)
+      return ''
+    })
+
+    expect(calls).toEqual([['--verify', '--verbose=2', '/Applications/beecodeai']])
+  })
+
+  it('ad-hoc signs an unsigned cross-built executable and verifies the final artifact', () => {
+    const calls: string[][] = []
+    ensureMacOSCodeSignature('/Applications/beecodeai', (args) => {
+      calls.push(args)
+      if (calls.length === 1) throw new Error('invalid signature')
+      return ''
+    })
+
+    expect(calls).toEqual([
+      ['--verify', '--verbose=2', '/Applications/beecodeai'],
+      ['--force', '--sign', '-', '/Applications/beecodeai'],
+      ['--verify', '--verbose=2', '/Applications/beecodeai'],
+    ])
   })
 })
