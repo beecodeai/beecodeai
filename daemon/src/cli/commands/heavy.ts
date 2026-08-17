@@ -3,10 +3,11 @@
 import type { Command } from 'commander'
 import { HEAVY_NAME_RE } from '../../services/heavy-name'
 import { formatMemBytes } from '../formatter'
+import { addPublicCommand } from '../public-command-metadata'
 import { daemonApiCall, output, withErrorHandling } from '../shared'
 
 export function registerHeavyCommands(program: Command): void {
-  const heavy = program.command('heavy').description('管理 heavy workload（由本机 Daemon 执行）')
+  const heavy = addPublicCommand(program, 'heavy')
 
   heavy
     .command('start', { isDefault: true })

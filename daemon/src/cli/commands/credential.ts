@@ -19,6 +19,7 @@ import type { Command } from 'commander'
 import type { CliFileInput } from '../credential-files'
 import { loadCredentialFile, mergeFileSnapshot } from '../credential-files'
 import { formatDetail, formatTable, formatTimestamp, truncate } from '../formatter'
+import { addPublicCommand } from '../public-command-metadata'
 import { output, parsePositiveId, serverApiCall, withErrorHandling } from '../shared'
 
 /** commander 收集重复选项为数组 */
@@ -75,7 +76,7 @@ function loadFiles(paths: string[]): CliFileInput[] {
 }
 
 export function registerCredentialCommands(program: Command): void {
-  const ds = program.command('credential').description('Credential 管理')
+  const ds = addPublicCommand(program, 'credential')
 
   // credential list
   ds.command('list')

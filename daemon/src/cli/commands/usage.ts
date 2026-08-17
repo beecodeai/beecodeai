@@ -1,10 +1,9 @@
 import type { Command } from 'commander'
+import { addPublicCommand } from '../public-command-metadata'
 import { daemonApiCall, output, withErrorHandling } from '../shared'
 
 export function registerUsageCommand(program: Command): void {
-  program
-    .command('usage')
-    .description('生成本机 Runtime 用量报告')
+  addPublicCommand(program, 'usage')
     .option('--days <days>', '统计天数（7 | 14 | 30）', '7')
     .action(
       withErrorHandling(async (opts: { days: string }) => {

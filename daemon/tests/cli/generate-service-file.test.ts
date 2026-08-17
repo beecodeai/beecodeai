@@ -35,7 +35,7 @@ describe('generateServiceFile', () => {
 
   it('ExecStart 只执行正式单文件', () => {
     const content = generateServiceFile({ executablePath: '/opt/beecodeai/beecodeai' })
-    expect(content).toContain('ExecStart="/opt/beecodeai/beecodeai"')
+    expect(content).toContain('ExecStart="/opt/beecodeai/beecodeai" "daemon" "run"')
     expect(content).not.toMatch(/(?:node|tsx|npx|dist\/|\.m?[jt]s(?:"|\s|$))/)
   })
 
@@ -60,7 +60,7 @@ describe('generateServiceFile', () => {
 
     expect(content).toContain('WorkingDirectory=/opt/Bee Code%%/daemon')
     expect(content).toContain('Environment="HOME=/home/test user%%/with\\"quote\\\\tail"')
-    expect(content).toContain('ExecStart="/opt/Bee Code%%/beecodeai"')
+    expect(content).toContain('ExecStart="/opt/Bee Code%%/beecodeai" "daemon" "run"')
   })
 
   it('does not encode a configurable listener port in the production unit', () => {

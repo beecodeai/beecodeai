@@ -22,6 +22,7 @@ import { readFileSync } from 'node:fs'
 
 import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp } from '../formatter'
+import { addPublicCommand } from '../public-command-metadata'
 import {
   output,
   parsePositiveId,
@@ -149,7 +150,7 @@ const EVENT_DETAIL_FIELDS: [string, string][] = [
 ]
 
 export function registerTaskCommands(program: Command): void {
-  const task = program.command('task').description('任务管理')
+  const task = addPublicCommand(program, 'task')
 
   // task create
   task

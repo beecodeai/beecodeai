@@ -13,6 +13,7 @@ import { basename, dirname, extname, join } from 'node:path'
 import type { Command } from 'commander'
 import { getUploadTimeoutMs } from '../../env-config'
 import { attachmentDownloadPath, attachmentRelativePath } from '../../utils/attachment-ref.js'
+import { addPublicCommand } from '../public-command-metadata'
 import {
   output,
   requireSessionId,
@@ -204,7 +205,7 @@ async function downloadAttachment(attachmentRef: string, outputPath: string): Pr
 }
 
 export function registerAttachmentCommands(program: Command): void {
-  const attachment = program.command('attachment').description('附件管理')
+  const attachment = addPublicCommand(program, 'attachment')
   attachment
     .command('upload')
     .description('上传附件')

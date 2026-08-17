@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs'
 import type { Command } from 'commander'
 import { isWorkflowAction } from '../../services/task-workflow'
 import { formatCommentCreateResult, formatTable, formatTimestamp, truncate } from '../formatter'
+import { addPublicCommand } from '../public-command-metadata'
 import {
   output,
   parseTaskId,
@@ -38,7 +39,7 @@ const COMMENT_LIST_COLUMNS = [
 ]
 
 export function registerCommentCommands(program: Command): void {
-  const comment = program.command('comment').description('评论管理')
+  const comment = addPublicCommand(program, 'comment')
 
   // comment list
   comment

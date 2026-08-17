@@ -34,6 +34,7 @@ import {
   startLaunchAgent,
   stopLaunchAgent,
 } from '../launch-agent'
+import { addPublicCommand } from '../public-command-metadata'
 import { output, resolveServicePort } from '../shared'
 import { registerDaemonResourceCommand } from './daemon-resource'
 
@@ -122,7 +123,7 @@ export function generateServiceFile(runtime?: Partial<ServiceFileRuntime>): stri
   if (!isAbsolute(cwd) || !isAbsolute(executablePath)) {
     throw new Error('daemon service bootstrap requires absolute cwd and executable paths')
   }
-  const execArgs = [executablePath]
+  const execArgs = [executablePath, 'daemon', 'run']
 
   // 服务级资源限额（百分比配置化，运行时自动适配机器）
   // CPU：配置值是「占全系统总核数的百分比」，但 systemd CPUQuota 相对单核，
@@ -181,7 +182,7 @@ WantedBy=multi-user.target
 }
 
 export function registerDaemonCommands(program: Command): void {
-  const daemon = program.command('daemon').description('管理 daemon 服务')
+  const daemon = addPublicCommand(program, 'daemon')
 
   // daemon run [--port PORT]
   daemon

@@ -3,6 +3,7 @@ import {
   buildAcceptanceLoginProfile,
   isCanonicalDaemonHealth,
   resolveProductionDaemonExecutable,
+  resolveProductionDaemonLaunch,
   resolveProductionServerLaunch,
   runProductionRound,
   serverRpc,
@@ -41,10 +42,14 @@ describe('production round process/readiness orchestration', () => {
     ).toBe(false)
   })
 
-  it('runs the x64 single-file Daemon artifact directly', () => {
+  it('runs the x64 single-file Daemon artifact through the explicit daemon command', () => {
     expect(resolveProductionDaemonExecutable('/repo')).toBe(
       '/repo/daemon/dist/production/beecodeai-linux-x64',
     )
+    expect(resolveProductionDaemonLaunch('/repo')).toEqual({
+      command: '/repo/daemon/dist/production/beecodeai-linux-x64',
+      args: ['daemon', 'run'],
+    })
   })
 
   it('starts compiled Server and Daemon through canonical readiness and always cleans in reverse order', async () => {

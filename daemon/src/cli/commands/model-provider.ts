@@ -1,5 +1,6 @@
 import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp } from '../formatter'
+import { addPublicCommand } from '../public-command-metadata'
 import { output, parsePositiveId, serverApiCall, withErrorHandling } from '../shared'
 
 const PROVIDER_LIST_COLUMNS = [
@@ -18,7 +19,7 @@ const PROVIDER_DETAIL_FIELDS: [string, string][] = [
 ]
 
 export function registerModelProviderCommands(program: Command): void {
-  const mp = program.command('model-provider').description('模型供应商管理')
+  const mp = addPublicCommand(program, 'model-provider')
 
   // model-provider list
   mp.command('list')

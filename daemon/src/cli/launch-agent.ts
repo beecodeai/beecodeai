@@ -45,6 +45,8 @@ export function generateLaunchAgentPlist(runtime: LaunchAgentRuntime): string {
 \t<key>ProgramArguments</key>
 \t<array>
 \t\t<string>${xml(runtime.executablePath)}</string>
+\t\t<string>daemon</string>
+\t\t<string>run</string>
 \t</array>
 \t<key>WorkingDirectory</key>
 \t<string>${xml(runtime.cwd)}</string>

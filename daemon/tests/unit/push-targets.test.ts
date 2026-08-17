@@ -1,7 +1,7 @@
 /**
  * resolvePushTargets 真实 git 集成测试
  *
- * 被测：src/cli/commands/internal.ts 的 resolvePushTargets
+ * 被测：src/cli/guard-entry.ts 的 resolvePushTargets
  * 用真实 git 建临时仓库，验证 @{push} / remote.<remote>.push / 兜底 / fail-closed。
  * 通过 globalArgs=['-C', repo] 定位临时仓库，无需 chdir。
  */
@@ -10,7 +10,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { resolvePushTargets } from '../../src/cli/commands/internal'
+import { resolvePushTargets } from '../../src/cli/guard-entry'
 
 let root: string
 let remote: string
