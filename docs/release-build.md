@@ -53,7 +53,7 @@ Linux/macOS：
   --computer-id '<Server 分配的 computer_id>'
 ```
 
-Linux 会通过 sudo 安装到 `/usr/local/bin/beecodeai` 并管理 systemd；macOS 以当前 GUI 用户安装到 `~/.local/bin/beecodeai` 并管理 LaunchAgent。两者升级和同版重装都直接覆盖固定文件。
+Linux 会通过 sudo 安装到 `/usr/local/bin/beecodeai` 并管理 systemd；macOS 以当前 GUI 用户安装到 `~/.local/bin/beecodeai`，在目标机执行本地 ad-hoc 签名后管理 LaunchAgent。压缩包不做 Developer ID 签名或公证；ad-hoc 签名只用于让交叉构建的 Mach-O 通过本机 launchd 校验。两者升级和同版重装都直接覆盖固定文件。
 
 Windows PowerShell：
 

@@ -83,7 +83,7 @@ case "$OS" in
   Darwin)
     [[ ${EUID} -ne 0 ]] || fail 'run macOS installation as the desktop user, without sudo'
     DESTINATION="$HOME/.local/bin/beecodeai"
-    PLIST="$HOME/Library/LaunchAgents/com.beecodeai.daemon.prod.plist"
+    PLIST="$HOME/Library/LaunchAgents/com.beecodeai.daemon.v6.plist"
     DOMAIN="gui/$(id -u)"
     if [[ $ACTION == uninstall ]]; then
       launchctl bootout "$DOMAIN" "$PLIST" 2>/dev/null || true
@@ -94,8 +94,11 @@ case "$OS" in
     [[ -n $SERVER_URL && $COMPUTER_ID =~ ^[1-9][0-9]*$ ]] || usage
     [[ -f $SOURCE_BINARY ]] || fail 'beecodeai must be next to install.sh'
     launchctl bootout "$DOMAIN" "$PLIST" 2>/dev/null || true
+    command -v codesign >/dev/null || fail 'codesign is required'
     mkdir -p "$HOME/.local/bin" "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
     install -m 0755 "$SOURCE_BINARY" "$DESTINATION"
+    codesign --force --sign - "$DESTINATION"
+    codesign --verify --verbose=2 "$DESTINATION"
     env BEECODEAI_ENV=v6 "$DESTINATION" config set-computer \
       --computer-id "$COMPUTER_ID" --server-url "$SERVER_URL"
     PLIST_TEMP=$(mktemp)
