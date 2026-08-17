@@ -7,6 +7,7 @@ import {
   getSessionContext,
   initializeSessionContext,
   parseSessionContext,
+  SESSION_CONTEXT_ENV,
   type SessionContext,
 } from '../../src/session-context'
 
@@ -47,8 +48,10 @@ describe('session context codec', () => {
   })
 
   it('clears a previous context before rejecting an invalid replacement', () => {
-    initializeSessionContext(encodeSessionContext(context))
-    expect(() => initializeSessionContext('invalid+context')).toThrow(/base64url/)
+    initializeSessionContext({ [SESSION_CONTEXT_ENV]: encodeSessionContext(context) })
+    expect(() => initializeSessionContext({ [SESSION_CONTEXT_ENV]: 'invalid+context' })).toThrow(
+      /base64url/,
+    )
     expect(getSessionContext()).toBeNull()
   })
 
@@ -94,21 +97,18 @@ describe('session context codec', () => {
   })
 })
 
-describe('CLI session context option', () => {
-  it('initializes identity from the hidden global option and ignores legacy identity env', () => {
-    const result = execFileSync(
-      cli,
-      ['--session-context', encodeSessionContext(context), 'config', 'get', '--json'],
-      {
-        encoding: 'utf8',
-        env: {
-          ...process.env,
-          BEECODEAI_ENV: 'dev',
-          BEECODEAI_AGENT_ID: 'legacy-env-agent',
-          BEECODEAI_TASK_ID: 'legacy-env-task',
-        },
+describe('CLI session context environment', () => {
+  it('initializes identity from the canonical environment variable and ignores legacy identity env', () => {
+    const result = execFileSync(cli, ['config', 'get', '--json'], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        BEECODEAI_ENV: 'dev',
+        BEECODEAI_SESSION_CONTEXT: encodeSessionContext(context),
+        BEECODEAI_AGENT_ID: 'legacy-env-agent',
+        BEECODEAI_TASK_ID: 'legacy-env-task',
       },
-    )
+    })
     expect(JSON.parse(result)).toMatchObject({ agentId: 529838 })
   })
 
@@ -128,7 +128,7 @@ describe('CLI session context option', () => {
     expect(result.stderr).not.toContain('fetch failed')
   })
 
-  it('rejects session list without explicit or session task id before calling the daemon', () => {
+  it('rejects session list without environment or explicit task id before calling the daemon', () => {
     const result = spawnSync(cli, ['session', 'list'], {
       encoding: 'utf8',
       env: {
@@ -144,21 +144,32 @@ describe('CLI session context option', () => {
     expect(result.stderr).not.toContain('fetch failed')
   })
 
-  it('rejects malformed global context without falling back to legacy env', () => {
-    const result = spawnSync(cli, ['--session-context', 'invalid+context', 'config', 'get'], {
+  it('rejects malformed canonical context without falling back to legacy env', () => {
+    const result = spawnSync(cli, ['config', 'get'], {
       encoding: 'utf8',
       env: {
         ...process.env,
         BEECODEAI_ENV: 'dev',
+        BEECODEAI_SESSION_CONTEXT: 'invalid+context',
         BEECODEAI_AGENT_ID: 'legacy-env-agent',
         BEECODEAI_TASK_ID: 'legacy-env-task',
       },
     })
     expect(result.status).not.toBe(0)
-    expect(result.stderr).toContain('--session-context 必须是有效的 base64url')
+    expect(result.stderr).toContain('BEECODEAI_SESSION_CONTEXT 必须是有效的 base64url')
   })
 
-  it('does not expose the internal option in help', () => {
+  it('rejects the removed hidden CLI option', () => {
+    const result = spawnSync(
+      cli,
+      ['--session-context', encodeSessionContext(context), 'config', 'get'],
+      { encoding: 'utf8', env: { ...process.env, BEECODEAI_ENV: 'dev' } },
+    )
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain("unknown option '--session-context'")
+  })
+
+  it('does not expose the removed option in help', () => {
     const help = execFileSync(cli, ['--help'], { encoding: 'utf8', env: process.env })
     expect(help).not.toContain('--session-context')
   })

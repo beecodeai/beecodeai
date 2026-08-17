@@ -129,131 +129,43 @@ describe('wrapper 集成', () => {
 })
 
 describe('session beecodeai wrapper', () => {
-  it('passes base64url session context in argv without injecting control environment', () => {
+  it('executes the absolute CLI with exact argv and inherits the canonical context env', () => {
     const dir = mkdtempSync(join(tmpdir(), 'beecodeai-session-wrapper-'))
     const realCli = join(dir, 'real beecodeai')
     const renderedDir = join(dir, 'wrappers')
     writeFileSync(
       realCli,
-      '#!/bin/bash\nprintf "%s\\n" "$BEECODEAI_SERVER_URL|$BEECODEAI_DAEMON_URL|$BEECODEAI_SESSION_ID|$BEECODEAI_AGENT_ID|$BEECODEAI_TASK_ID|$*"\n',
+      '#!/bin/bash\nprintf "%s\\n" "$BEECODEAI_SESSION_CONTEXT"\nprintf "<%s>\\n" "$@"\n',
       { mode: 0o755 },
     )
     try {
       renderGuardWrappers({
         wrappersDir: renderedDir,
         pathEnv: process.env.PATH,
-        cliContext: {
-          executable: realCli,
-          serverUrl: 'https://server.example.test',
-          daemonUrl: 'http://127.0.0.1:9689',
-          sessionId: 573468,
-          agentId: "agent'quoted",
-          taskId: 1016,
-        },
+        cliContext: { executable: realCli },
       })
-      const env = { ...process.env }
-      delete env.BEECODEAI_SERVER_URL
-      delete env.BEECODEAI_DAEMON_URL
-      delete env.BEECODEAI_SESSION_ID
-      delete env.BEECODEAI_AGENT_ID
-      delete env.BEECODEAI_TASK_ID
-      const result = spawnSync(join(renderedDir, 'beecodeai'), ['comment', 'list', '--json'], {
-        encoding: 'utf8',
-        env,
-      })
-
-      expect(result.status).toBe(0)
-      const [serverUrl, daemonUrl, sessionId, agentId, taskId, argv] = result.stdout
-        .trim()
-        .split('|')
-      expect({ serverUrl, daemonUrl, sessionId, agentId, taskId }).toEqual({
-        serverUrl: '',
-        daemonUrl: '',
-        sessionId: '',
-        agentId: '',
-        taskId: '',
-      })
-      const match = argv.match(/^--session-context ([A-Za-z0-9_-]+) comment list --json$/)
-      expect(match).not.toBeNull()
-      expect(JSON.parse(Buffer.from(match![1], 'base64url').toString('utf8'))).toEqual({
-        serverUrl: 'https://server.example.test',
-        daemonUrl: 'http://127.0.0.1:9689',
-        sessionId: 573468,
-        agentId: "agent'quoted",
-        taskId: 1016,
-      })
-      const rendered = readFileSync(join(renderedDir, 'beecodeai'), 'utf8')
-      for (const plaintext of [
-        'https://server.example.test',
-        'http://127.0.0.1:9689',
-        'session-context-a',
-        "agent'quoted",
-        'task with spaces',
-      ]) {
-        expect(rendered).not.toContain(plaintext)
-      }
-      expect(env).not.toHaveProperty('BEECODEAI_SERVER_URL')
-      expect(env).not.toHaveProperty('BEECODEAI_DAEMON_URL')
-      expect(env).not.toHaveProperty('BEECODEAI_SESSION_ID')
-      expect(env).not.toHaveProperty('BEECODEAI_AGENT_ID')
-      expect(env).not.toHaveProperty('BEECODEAI_TASK_ID')
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
-  })
-
-  it('does not leak session context when the CLI spawns a heavy-like child process', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'beecodeai-heavy-context-'))
-    const realCli = join(dir, 'real-beecodeai')
-    const renderedDir = join(dir, 'wrappers')
-    writeFileSync(
-      realCli,
-      `#!/bin/bash
-shift 2
-[ "$1" = "heavy-child" ] || exit 64
-shift
-exec "$@"
-`,
-      { mode: 0o755 },
-    )
-    try {
-      renderGuardWrappers({
-        wrappersDir: renderedDir,
-        pathEnv: process.env.PATH,
-        cliContext: {
-          executable: realCli,
-          serverUrl: 'https://server-heavy.example.test',
-          daemonUrl: 'http://127.0.0.1:9689',
-          sessionId: 244100,
-          agentId: 719054,
-          taskId: 1024,
-        },
-      })
-      const env = { ...process.env }
-      delete env.BEECODEAI_SERVER_URL
-      delete env.BEECODEAI_DAEMON_URL
-      delete env.BEECODEAI_SESSION_ID
-      delete env.BEECODEAI_AGENT_ID
-      delete env.BEECODEAI_TASK_ID
       const result = spawnSync(
         join(renderedDir, 'beecodeai'),
-        [
-          'heavy-child',
-          '/bin/bash',
-          '-c',
-          `printf "%s|%s|%s|%s|%s" "\${BEECODEAI_SERVER_URL-}" "\${BEECODEAI_DAEMON_URL-}" "\${BEECODEAI_SESSION_ID-}" "\${BEECODEAI_AGENT_ID-}" "\${BEECODEAI_TASK_ID-}"`,
-        ],
-        { encoding: 'utf8', env },
+        ['', 'Unicode-艺爪', 'quote"value', 'C:\\path with space\\'],
+        {
+          encoding: 'utf8',
+          env: { ...process.env, BEECODEAI_SESSION_CONTEXT: 'encoded-session-context' },
+        },
       )
 
       expect(result.status).toBe(0)
-      expect(result.stdout).toBe('||||')
+      expect(result.stdout).toBe(
+        'encoded-session-context\n<>\n<Unicode-艺爪>\n<quote"value>\n<C:\\path with space\\>\n',
+      )
+      const rendered = readFileSync(join(renderedDir, 'beecodeai'), 'utf8')
+      expect(rendered).not.toContain('encoded-session-context')
+      expect(rendered).not.toContain('--session-context')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
   })
 
-  it('lets guard resolve through the session CLI wrapper without leaking identity to the real tool', () => {
+  it('passes canonical context through Guard while preserving the original tool argv', () => {
     const dir = mkdtempSync(join(tmpdir(), 'beecodeai-guard-wrapper-'))
     const realCli = join(dir, 'real-beecodeai')
     const realGit = join(dir, 'git')
@@ -262,64 +174,39 @@ exec "$@"
     writeFileSync(
       realCli,
       `#!/bin/bash
-printf '%s|%s|%s|%s|%s|%s\n' "$BEECODEAI_SERVER_URL" "$BEECODEAI_DAEMON_URL" "$BEECODEAI_SESSION_ID" "$BEECODEAI_AGENT_ID" "$BEECODEAI_TASK_ID" "$*" > ${JSON.stringify(trace)}
+printf '%s|%s\n' "$BEECODEAI_SESSION_CONTEXT" "$*" > ${JSON.stringify(trace)}
 printf '%s\n' ${JSON.stringify(realGit)}
 `,
       { mode: 0o755 },
     )
-    writeFileSync(
-      realGit,
-      '#!/bin/bash\nprintf "%s|%s|%s|%s|%s|%s\n" "$BEECODEAI_SERVER_URL" "$BEECODEAI_DAEMON_URL" "$BEECODEAI_SESSION_ID" "$BEECODEAI_AGENT_ID" "$BEECODEAI_TASK_ID" "$*"\n',
-      { mode: 0o755 },
-    )
+    writeFileSync(realGit, '#!/bin/bash\nprintf "<%s>\\n" "$@"\n', { mode: 0o755 })
 
     try {
       renderGuardWrappers({
         wrappersDir: renderedDir,
         pathEnv: [dir, process.env.PATH ?? ''].join(delimiter),
-        cliContext: {
-          executable: realCli,
-          serverUrl: 'https://server-guard.example.test',
-          daemonUrl: 'http://127.0.0.1:9689',
-          sessionId: 627611,
-          agentId: 529838,
-          taskId: 1019,
+        cliContext: { executable: realCli },
+      })
+      const result = spawnSync(
+        join(renderedDir, 'git'),
+        ['push', '--force-with-lease', '', 'Unicode-艺爪', 'C:\\path with space\\'],
+        {
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            PATH: [renderedDir, process.env.PATH ?? ''].join(delimiter),
+            BEECODEAI_SESSION_CONTEXT: 'encoded-session-context',
+          },
         },
-      })
-      const env = { ...process.env, PATH: [renderedDir, process.env.PATH ?? ''].join(delimiter) }
-      delete env.BEECODEAI_SERVER_URL
-      delete env.BEECODEAI_DAEMON_URL
-      delete env.BEECODEAI_SESSION_ID
-      delete env.BEECODEAI_AGENT_ID
-      delete env.BEECODEAI_TASK_ID
-      const result = spawnSync(join(renderedDir, 'git'), ['push', 'origin', 'main'], {
-        encoding: 'utf8',
-        env,
-      })
+      )
 
       expect(result.status).toBe(0)
-      const [serverUrl, daemonUrl, sessionId, agentId, taskId, argv] = readFileSync(trace, 'utf8')
-        .trim()
-        .split('|')
-      expect({ serverUrl, daemonUrl, sessionId, agentId, taskId }).toEqual({
-        serverUrl: '',
-        daemonUrl: '',
-        sessionId: '',
-        agentId: '',
-        taskId: '',
-      })
-      const match = argv.match(
-        /^--session-context ([A-Za-z0-9_-]+) __internal guard git -- push origin main$/,
+      expect(readFileSync(trace, 'utf8').trim()).toBe(
+        'encoded-session-context|__internal guard git -- push --force-with-lease  Unicode-艺爪 C:\\path with space\\',
       )
-      expect(match).not.toBeNull()
-      expect(JSON.parse(Buffer.from(match![1], 'base64url').toString('utf8'))).toEqual({
-        serverUrl: 'https://server-guard.example.test',
-        daemonUrl: 'http://127.0.0.1:9689',
-        sessionId: 627611,
-        agentId: 529838,
-        taskId: 1019,
-      })
-      expect(result.stdout.trim()).toBe('|||||push origin main')
+      expect(result.stdout).toBe(
+        '<push>\n<--force-with-lease>\n<>\n<Unicode-艺爪>\n<C:\\path with space\\>\n',
+      )
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

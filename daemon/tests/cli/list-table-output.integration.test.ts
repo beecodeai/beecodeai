@@ -130,15 +130,11 @@ async function runCli(
   const cwd = mkdtempSync(join(tmpdir(), 'cli-list-output-'))
   try {
     return await new Promise((resolveRun, reject) => {
-      const child = spawn(
-        BIN,
-        [...(json ? ['--json'] : []), '--session-context', context, ...args],
-        {
-          cwd,
-          env: { PATH: process.env.PATH ?? '' },
-          stdio: ['ignore', 'pipe', 'pipe'],
-        },
-      )
+      const child = spawn(BIN, [...(json ? ['--json'] : []), ...args], {
+        cwd,
+        env: { PATH: process.env.PATH ?? '', BEECODEAI_SESSION_CONTEXT: context },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
       const timeout = setTimeout(() => child.kill('SIGKILL'), 15_000)
       let stdout = ''
       let stderr = ''

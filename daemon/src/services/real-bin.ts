@@ -13,18 +13,15 @@ import { randomUUID } from 'node:crypto'
 import {
   chmodSync,
   closeSync,
-  existsSync,
   mkdirSync,
   openSync,
   readSync,
   realpathSync,
   renameSync,
-  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { delimiter, dirname, join } from 'node:path'
 import which from 'which'
-import { encodeSessionContext } from '../session-context'
 
 const SENTINEL = Buffer.from('beecodeai __internal guard')
 
@@ -209,11 +206,6 @@ export function resolveRealBin(
 export interface SessionCliContext {
   executable: string
   argsPrefix?: string[]
-  serverUrl: string
-  daemonUrl: string
-  sessionId: number
-  agentId: number
-  taskId: number
 }
 
 export function renderGuardWrappers(opts: {
@@ -222,16 +214,12 @@ export function renderGuardWrappers(opts: {
   cliContext?: SessionCliContext
   platform?: NodeJS.Platform
 }): void {
-  const dir = opts.wrappersDir
   const platform = opts.platform ?? process.platform
+  if (platform === 'win32') return
+
+  const dir = opts.wrappersDir
   mkdirSync(dir, { recursive: true })
-
-  if (platform === 'darwin' && opts.cliContext && (opts.cliContext.argsPrefix?.length ?? 0) === 0) {
-    renderMacOSAliases(dir, opts.cliContext)
-    return
-  }
-  if (platform === 'darwin' && existsSync(join(dir, '.session-context'))) return
-
+  chmodSync(dir, 0o700)
   if (opts.cliContext) renderBeecodeaiWrapper(dir, opts.cliContext)
 
   for (const { tool, template, placeholder } of WRAPPERS) {
@@ -242,45 +230,16 @@ export function renderGuardWrappers(opts: {
     }
     const rendered = template.replace(placeholder, real)
     const outPath = join(dir, tool)
-
-    // 原子替换：写临时文件 → rename，避免并发读者看到空文件/半文件
     const tmp = join(dir, `.${tool}.${randomUUID()}.tmp`)
     writeFileSync(tmp, rendered, { mode: 0o755 })
     renameSync(tmp, outPath)
   }
 }
 
-function renderMacOSAliases(dir: string, context: SessionCliContext): void {
-  chmodSync(dir, 0o700)
-  const encoded = encodeSessionContext({
-    serverUrl: context.serverUrl,
-    daemonUrl: context.daemonUrl,
-    sessionId: context.sessionId,
-    agentId: context.agentId,
-    taskId: context.taskId,
-  })
-  const contextTmp = join(dir, `.session-context.${randomUUID()}.tmp`)
-  writeFileSync(contextTmp, encoded, { mode: 0o600 })
-  renameSync(contextTmp, join(dir, '.session-context'))
-
-  for (const alias of ['beecodeai', 'git', 'gh', 'glab', 'mcporter']) {
-    const tmp = join(dir, `.${alias}.${randomUUID()}.tmp`)
-    symlinkSync(context.executable, tmp)
-    renameSync(tmp, join(dir, alias))
-  }
-}
-
 function renderBeecodeaiWrapper(dir: string, context: SessionCliContext): void {
-  const encoded = encodeSessionContext({
-    serverUrl: context.serverUrl,
-    daemonUrl: context.daemonUrl,
-    sessionId: context.sessionId,
-    agentId: context.agentId,
-    taskId: context.taskId,
-  })
   const rendered = `#!/usr/bin/env bash
 set -euo pipefail
-exec ${[context.executable, ...(context.argsPrefix ?? [])].map(shellQuote).join(' ')} --session-context '${encoded}' "$@"
+exec ${[context.executable, ...(context.argsPrefix ?? [])].map(shellQuote).join(' ')} "$@"
 `
   const outPath = join(dir, 'beecodeai')
   const tmp = join(dir, `.beecodeai.${randomUUID()}.tmp`)

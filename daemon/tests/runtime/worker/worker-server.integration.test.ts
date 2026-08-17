@@ -13,6 +13,12 @@ import { SessionRegistry } from '../../../src/session/registry'
 
 const dirs: string[] = []
 
+const workerControlFields = {
+  serverUrl: 'https://server.example.test',
+  daemonUrl: 'http://127.0.0.1:9689',
+  cliBinDir: '/version',
+}
+
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
@@ -66,6 +72,7 @@ describe('managed Runtime Worker HTTP server', () => {
       throw new Error('runtime event stream failed')
     }
     const startConfig = {
+      ...workerControlFields,
       runtimeType: 'mimocode' as const,
       sessionId: 335153,
       taskId: 1013,
@@ -100,6 +107,7 @@ describe('managed Runtime Worker HTTP server', () => {
     dirs.push(dir)
     const storePath = join(dir, 'messages.sqlite')
     const startConfig = {
+      ...workerControlFields,
       runtimeType: 'pi' as const,
       sessionId: 335153,
       taskId: 1013,
@@ -224,6 +232,7 @@ describe('managed Runtime Worker HTTP server', () => {
     dirs.push(dir)
     const error = new RuntimeWorkerResumeInvalidError('not_found', 'session was not found')
     const startConfig = {
+      ...workerControlFields,
       runtimeType: 'pi' as const,
       sessionId: 335153,
       taskId: 1013,
@@ -253,6 +262,7 @@ describe('managed Runtime Worker HTTP server', () => {
     dirs.push(dir)
     const storePath = join(dir, 'messages.sqlite')
     const startConfig = {
+      ...workerControlFields,
       runtimeType: 'kimicode' as const,
       sessionId: 335153,
       taskId: 1013,
@@ -293,6 +303,7 @@ describe('managed Runtime Worker HTTP server', () => {
     dirs.push(dir)
     const storePath = join(dir, 'messages.sqlite')
     const startConfig = {
+      ...workerControlFields,
       runtimeType: 'opencode' as const,
       sessionId: 335153,
       taskId: 1013,
@@ -336,6 +347,7 @@ describe('managed Runtime Worker HTTP server', () => {
     const onSessionClosed = vi.fn()
     const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionClosed })
     const startConfig = {
+      ...workerControlFields,
       runtimeType: 'pi' as const,
       sessionId: 335153,
       taskId: 1013,
@@ -406,6 +418,7 @@ describe('managed Runtime Worker HTTP server', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionDead })
     let deliverCommitNotification = true
     const startConfig = {
+      ...workerControlFields,
       runtimeType: 'mimocode' as const,
       sessionId: 335153,
       taskId: 1013,

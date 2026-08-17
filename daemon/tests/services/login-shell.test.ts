@@ -49,6 +49,7 @@ describe('buildLoginSeed', () => {
         NODE_OPTIONS: '--require malicious.js',
         BASH_ENV: '/tmp/bash-env',
         BEECODEAI_AGENT_ID: 'old-agent',
+        BEECODEAI_SESSION_CONTEXT: 'must-not-cross-daemon-seed',
         HTTPS_PROXY: 'http://daemon-proxy',
       },
     })

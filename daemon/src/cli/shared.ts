@@ -32,7 +32,8 @@ export function parsePortFromExecStart(execStart: string): number | null {
  * client routing override. Returns null when the service is unavailable or its
  * ExecStart does not declare a port.
  */
-export function resolveServicePort(): number | null {
+export function resolveServicePort(platform: NodeJS.Platform = process.platform): number | null {
+  if (platform !== 'linux') return null
   try {
     const execStart = execSync(`systemctl show -p ExecStart --value ${SERVICE_NAME}`, {
       encoding: 'utf-8',

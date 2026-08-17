@@ -1,7 +1,10 @@
-import { delimiter } from 'node:path'
+import { posix, win32 } from 'node:path'
 
 export interface SessionEnvironmentContext {
   wrappersDir: string
+  cliBinDir: string
+  platform?: NodeJS.Platform
+  sessionContext: string
 }
 
 export function buildSessionEnvironment(
@@ -11,12 +14,22 @@ export function buildSessionEnvironment(
   const env = Object.fromEntries(
     Object.entries(loginEnv).filter((entry): entry is [string, string] => entry[1] !== undefined),
   )
-
-  const wrappersDir = context.wrappersDir
-  const loginPath = [...new Set((loginEnv.PATH ?? '').split(delimiter))].filter(
-    (entry) => entry && entry !== wrappersDir,
+  const platform = context.platform ?? process.platform
+  const pathDelimiter = platform === 'win32' ? win32.delimiter : posix.delimiter
+  const prependDir = platform === 'win32' ? context.cliBinDir : context.wrappersDir
+  const seen = new Set<string>()
+  const pathEntries = [prependDir, ...(loginEnv.PATH ?? '').split(pathDelimiter)].filter(
+    (entry) => {
+      if (!entry) return false
+      const key = platform === 'win32' ? entry.toLowerCase() : entry
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    },
   )
-  env.PATH = [wrappersDir, ...loginPath].join(delimiter)
+
+  env.PATH = pathEntries.join(pathDelimiter)
+  env.BEECODEAI_SESSION_CONTEXT = context.sessionContext
   return env
 }
 

@@ -4,6 +4,7 @@ import {
   installSessionEnvironment,
 } from '../../services/session-environment'
 import { runWorkerInitialization } from '../../services/worker-initialization'
+import { encodeSessionContext } from '../../session-context'
 import type { IRuntimeSession } from '../interface'
 import { isManagedRuntimeType, type ManagedRuntimeType } from '../managed-runtime-manifest'
 import type { ResolvedWorkerConfig, WorkerStartConfig } from './worker-protocol'
@@ -110,7 +111,17 @@ export async function loadWorkerSession(
     }
   }
   renderGuardWrappers({ wrappersDir: config.wrappersDir, pathEnv: process.env.PATH })
-  const runtimeEnv = buildSessionEnvironment(process.env, { wrappersDir: config.wrappersDir })
+  const runtimeEnv = buildSessionEnvironment(process.env, {
+    wrappersDir: config.wrappersDir,
+    cliBinDir: config.cliBinDir,
+    sessionContext: encodeSessionContext({
+      serverUrl: config.serverUrl,
+      daemonUrl: config.daemonUrl,
+      sessionId: config.sessionId,
+      agentId: config.agentId,
+      taskId: config.taskId,
+    }),
+  })
   installSessionEnvironment(process.env, runtimeEnv)
   const warnings: string[] = []
   if (config.initialization) {

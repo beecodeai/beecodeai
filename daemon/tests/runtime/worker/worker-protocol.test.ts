@@ -9,6 +9,9 @@ const baseConfig = {
   sessionId: 434159,
   taskId: 1017,
   agentId: 282554,
+  serverUrl: 'https://server.example.test',
+  daemonUrl: 'http://127.0.0.1:9689',
+  cliBinDir: '/version',
   wrappersDir: '/task/session/wrappers',
   workdir: '/work',
   messageStorePath: '/work/messages.sqlite',
@@ -20,6 +23,31 @@ describe('WorkerStartConfigSchema runtimeType', () => {
       runtimeType,
     )
   })
+
+  it.each(['serverUrl', 'daemonUrl', 'cliBinDir'])('requires session context field %s', (field) => {
+    const invalid = { ...baseConfig, runtimeType: 'claude' } as Record<string, unknown>
+    delete invalid[field]
+    expect(WorkerStartConfigSchema.safeParse(invalid).success).toBe(false)
+  })
+
+  it('rejects non-HTTP control-plane URLs', () => {
+    expect(
+      WorkerStartConfigSchema.safeParse({
+        ...baseConfig,
+        runtimeType: 'claude',
+        daemonUrl: 'file:///tmp/daemon.sock',
+      }).success,
+    ).toBe(false)
+  })
+  it.each(['https://server.example.test/path?token=1', 'http://127.0.0.1:9689/#fragment'])(
+    'rejects control-plane URLs with query or fragment: %s',
+    (serverUrl) => {
+      expect(
+        WorkerStartConfigSchema.safeParse({ ...baseConfig, runtimeType: 'claude', serverUrl })
+          .success,
+      ).toBe(false)
+    },
+  )
 
   it('rejects a missing runtime instead of defaulting to Pi', () => {
     expect(() => WorkerStartConfigSchema.parse(baseConfig)).toThrow(/runtimeType/)

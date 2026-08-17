@@ -5,6 +5,7 @@ import type {
   WorkerStartConfig,
 } from '../../../src/runtime/worker/worker-protocol'
 import { taskSessionWrappersDir } from '../../../src/services/task-paths'
+import { encodeSessionContext } from '../../../src/session-context'
 
 const {
   mockPi,
@@ -77,6 +78,9 @@ const config: WorkerStartConfig = {
   sessionId: 335153,
   taskId: 1013,
   agentId: 603396,
+  serverUrl: 'https://server.example.test',
+  daemonUrl: 'http://127.0.0.1:9689',
+  cliBinDir: '/version',
   workdir: '/work',
   messageStorePath: '/messages.sqlite',
   providerEnv: { OPENCODE_PROVIDER_ID: 'provider-a' },
@@ -94,6 +98,13 @@ function expectedResolved(input: WorkerStartConfig): ResolvedWorkerConfig {
       BEECODEAI_PORT: '9689',
       BEECODEAI_ENV: 'v5',
       BEECODEAI_AGENT_ID: 'outer-agent',
+      BEECODEAI_SESSION_CONTEXT: encodeSessionContext({
+        serverUrl: input.serverUrl,
+        daemonUrl: input.daemonUrl,
+        sessionId: input.sessionId,
+        agentId: input.agentId,
+        taskId: input.taskId,
+      }),
       HOST: '0.0.0.0',
       PORT: '9689',
       CUSTOM_LOGIN: 'yes',
