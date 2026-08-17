@@ -9,7 +9,7 @@ const root = resolve('../tmp/release-artifact-test')
 const buildId = '20260818000000-123456789abc'
 const sha256 = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex')
 
-function fixture(extraEntry = false) {
+function fixture(extraEntry = false, platform = 'linux') {
   rmSync(root, { recursive: true, force: true })
   const packageDir = `${root}/package`
   mkdirSync(packageDir, { recursive: true })
@@ -39,7 +39,8 @@ function fixture(extraEntry = false) {
       runtimeManifest: { claude: { deliveryLevel: 'required' } },
       targets: [
         {
-          target: 'linux-x64',
+          target: platform === 'macos' ? 'macos-arm64' : 'linux-x64',
+          platform,
           binary: { file: 'beecodeai', sha256: sha256(binary), size: statSync(binary).size },
           bundle: { file: 'linux-x64.tar.gz', sha256: sha256(bundle), size: statSync(bundle).size },
         },
@@ -59,6 +60,30 @@ describe('release artifact verification', () => {
         installedExecutable: paths.binary,
       }),
     ).toMatchObject({ ok: true, buildId, target: 'linux-x64' })
+  })
+
+  it('accepts a locally ad-hoc-signed macOS executable and reports its installed hash', () => {
+    const paths = fixture(false, 'macos')
+    const installed = `${root}/installed-beecodeai`
+    writeFileSync(
+      installed,
+      `${readFileSync(paths.binary, 'utf8')}# local signature changes bytes\n`,
+    )
+    chmodSync(installed, 0o755)
+    let verifiedPath = ''
+
+    const result = verifyReleaseArtifact({
+      manifestPath: paths.manifest,
+      target: 'macos-arm64',
+      installedExecutable: installed,
+      verifyMacOSCodeSignature: (path) => {
+        verifiedPath = path
+      },
+    })
+
+    expect(verifiedPath).toBe(installed)
+    expect(result.binary.sha256).not.toBe(sha256(installed))
+    expect(result.installedBinary.sha256).toBe(sha256(installed))
   })
 
   it('rejects an archive with any third file', () => {

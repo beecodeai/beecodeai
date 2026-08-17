@@ -10,6 +10,7 @@ interface FileRecord {
 }
 interface TargetRecord {
   target: string
+  platform: string
   binary: FileRecord
   bundle: FileRecord
 }
@@ -22,6 +23,12 @@ interface ReleaseManifest {
 
 function sha256(path: string): string {
   return createHash('sha256').update(readFileSync(path)).digest('hex')
+}
+
+function fileRecord(path: string): Omit<FileRecord, 'file'> {
+  const stats = statSync(path)
+  if (!stats.isFile()) throw new Error(`Not a regular file: ${path}`)
+  return { sha256: sha256(path), size: stats.size }
 }
 
 function assertFile(path: string, expected: FileRecord, description: string): void {
@@ -58,11 +65,15 @@ export function verifyReleaseArtifact({
   target,
   installedExecutable,
   expectedRuntimeManifest,
+  verifyMacOSCodeSignature = (path: string) => {
+    execFileSync('codesign', ['--verify', '--verbose=2', path], { stdio: 'inherit' })
+  },
 }: {
   manifestPath: string
   target: string
   installedExecutable: string
   expectedRuntimeManifest?: unknown
+  verifyMacOSCodeSignature?: (path: string) => void
 }) {
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as ReleaseManifest
   if (manifest.schemaVersion !== 1 || !/^\d{14}-[0-9a-f]{12}$/.test(manifest.buildId)) {
@@ -84,7 +95,15 @@ export function verifyReleaseArtifact({
   if (JSON.stringify(entries) !== JSON.stringify(expectedEntries.sort())) {
     throw new Error(`Bundle must contain exactly: ${expectedEntries.join(', ')}`)
   }
-  assertFile(installedExecutable, record.binary, 'Installed executable')
+  const installedBinary = fileRecord(installedExecutable)
+  if (record.platform === 'macos') {
+    verifyMacOSCodeSignature(installedExecutable)
+  } else if (
+    installedBinary.size !== record.binary.size ||
+    installedBinary.sha256 !== record.binary.sha256
+  ) {
+    throw new Error('Installed executable does not match release manifest')
+  }
   const version = execFileSync(installedExecutable, ['--version'], { encoding: 'utf8' }).trim()
   if (version !== manifest.buildId) throw new Error('Installed executable Build ID mismatch')
   return {
@@ -93,6 +112,7 @@ export function verifyReleaseArtifact({
     target,
     bundle: record.bundle,
     binary: record.binary,
+    installedBinary,
     installedExecutable,
   }
 }
