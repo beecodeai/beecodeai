@@ -78,6 +78,10 @@ describe('production round process/readiness orchestration', () => {
     expect(resolveProductionDaemonExecutable('/repo', '/usr/local/bin/beecodeai')).toBe(
       '/usr/local/bin/beecodeai',
     )
+    expect(resolveProductionDaemonLaunch('/repo', '/usr/local/bin/beecodeai')).toEqual({
+      command: '/usr/local/bin/beecodeai',
+      args: ['daemon', 'run'],
+    })
   })
 
   it('starts compiled Server and Daemon through canonical readiness and always cleans in reverse order', async () => {
