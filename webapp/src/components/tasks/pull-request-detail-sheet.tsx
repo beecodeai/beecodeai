@@ -16,7 +16,7 @@ import { openLink } from '@/utils/open-link'
 import {
   ActionPanel,
   buildPullRequestAgentPrompt,
-  getPullRequestActions,
+  getPullRequestAction,
   type PullRequestAction,
 } from './pull-request-detail-actions'
 import { SnapshotView } from './pull-request-detail-content'
@@ -38,7 +38,7 @@ import {
 
 export {
   buildPullRequestAgentPrompt,
-  getPullRequestActions,
+  getPullRequestAction,
   type PullRequestAction,
 } from './pull-request-detail-actions'
 
@@ -196,7 +196,7 @@ export function PullRequestDetailSheet({
     [agentSubmitting, executorAgentId, executorAgentName, link, onAgentAction, snapshot],
   )
 
-  const actions = snapshot && !pendingConfirmation ? getPullRequestActions(snapshot) : []
+  const action = snapshot && !pendingConfirmation ? getPullRequestAction(snapshot) : null
   const kind = link?.platform === 'gitlab' ? 'MR' : 'PR'
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
@@ -261,7 +261,7 @@ export function PullRequestDetailSheet({
         </div>
 
         <ActionPanel
-          actions={actions}
+          action={action}
           kind={kind}
           warningMerge={Boolean(
             snapshot?.mergeConditions.some(
