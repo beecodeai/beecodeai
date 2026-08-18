@@ -33,7 +33,10 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${address.port}`
 })
 
-afterAll(async () => server?.stop())
+afterAll(async () => {
+  await server?.stop()
+  await target?.drop()
+})
 
 describe('Server Web static listener', () => {
   it('keeps API and method errors ahead of SPA fallback', async () => {
@@ -111,7 +114,7 @@ it('rejects a configured Web root without index.html before listening', async ()
   const invalidRoot = join(root, 'invalid-web')
   mkdirSync(invalidRoot)
   const invalid = new BeeCodeAIServer({
-    databasePath: join(root, 'invalid.db'),
+    databaseUrl: target.appUrl,
     host: '127.0.0.1',
     port: 0,
     webRoot: invalidRoot,

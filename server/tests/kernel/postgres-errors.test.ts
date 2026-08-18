@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { DrizzleQueryError } from 'drizzle-orm/errors'
 import { describe, expect, it } from 'vitest'
 import { mapPostgresError } from '../../src/postgres-errors.js'
@@ -8,6 +10,10 @@ function postgresError(code: string): Error & { code: string } {
 }
 
 describe('PostgreSQL error mapping', () => {
+  it('does not retain a Server SQLite error adapter after the PostgreSQL migration', () => {
+    expect(existsSync(join(process.cwd(), 'src/sqlite-errors.ts'))).toBe(false)
+  })
+
   it.each([
     ['23505', 'ObjectAlreadyExists'],
     ['23502', 'InvalidParams'],
