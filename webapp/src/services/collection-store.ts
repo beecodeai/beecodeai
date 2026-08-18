@@ -1,7 +1,7 @@
 /**
  * Collection Store — API-backed 内存缓存
  *
- * Collection 数据存储在 Server SQLite，本 store 作为前端缓存。
+ * Collection 数据由 Server 持久化并作为中心事实，本 store 作为前端缓存。
  * 通过 SDK client.collection.* 读写，启动时调用 fetchCollections() 同步。
  * activeCollectionId 持久化到 localStorage。
  */
