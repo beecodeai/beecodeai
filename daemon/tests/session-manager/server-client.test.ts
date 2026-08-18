@@ -55,7 +55,7 @@ const validContext = {
     subdirectory: null,
     allowInitScript: false,
     initSh: null,
-    workdirCacheJson: null,
+    workdirCacheJson: '{"version":1,"entries":[]}',
     credentialIds: [],
     createdAt: 1,
     updatedAt: 2,

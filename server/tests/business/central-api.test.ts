@@ -292,6 +292,31 @@ describe('central business HTTP API', () => {
     expect(immutableComputer.body.code).toBe('ImmutableField')
   })
 
+  it('rejects structured workdir cache values at the Repo API boundary', async () => {
+    const create = await rpc('repo/create', {
+      name: 'Structured cache repo',
+      repoType: 'git',
+      gitUrl: 'git@example.com:repo.git',
+      workdirCacheJson: { version: 1, entries: [] },
+    })
+    expect(create.response.status).toBe(400)
+    expect(create.body.code).toBe('InvalidParams')
+
+    const valid = await rpc('repo/create', {
+      name: 'Text cache repo',
+      repoType: 'git',
+      gitUrl: 'git@example.com:text.git',
+      workdirCacheJson: '{"version":1,"entries":[]}',
+    })
+    expect(valid.response.status).toBe(200)
+    const update = await rpc('repo/update', {
+      id: valid.body.id,
+      workdirCacheJson: { version: 1, entries: [] },
+    })
+    expect(update.response.status).toBe(400)
+    expect(update.body.code).toBe('InvalidParams')
+  })
+
   it('commits Task events and projection atomically and rejects localPath cross-computer members', async () => {
     const c1 = (await rpc('computer/create', { name: 'C1' })).body.computerId as number
     const c2 = (await rpc('computer/create', { name: 'C2' })).body.computerId as number

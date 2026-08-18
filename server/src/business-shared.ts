@@ -71,6 +71,9 @@ export function numberArray(value: unknown): number[] {
 }
 
 export function repoRow(row: Record<string, unknown>) {
+  const workdirCacheJson = row.workdirCacheJson
+  if (workdirCacheJson !== null && typeof workdirCacheJson !== 'string')
+    throw new Error('InvalidCanonicalWorkdirCacheJson')
   return {
     id: Number(row.id),
     name: String(row.name),
@@ -83,7 +86,7 @@ export function repoRow(row: Record<string, unknown>) {
     subdirectory: row.subdirectory === null ? null : String(row.subdirectory),
     allowInitScript: row.allowInitScript === true,
     initSh: row.initSh === null ? null : String(row.initSh),
-    workdirCacheJson: row.workdirCacheJson ?? null,
+    workdirCacheJson,
     credentialIds: numberArray(row.credentialIds),
     createdAt: Number(row.createdAt),
     updatedAt: Number(row.updatedAt),

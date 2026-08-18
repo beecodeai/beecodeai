@@ -50,7 +50,7 @@ afterAll(async () => {
 })
 
 describe('resource routes on PostgreSQL', () => {
-  it('stores provider env, repo cache, ids and booleans as native PostgreSQL values', async () => {
+  it('stores structured fields natively while keeping Repo cache as JSON text', async () => {
     const computer = await rpc('computer/create', { name: 'Resource computer' })
     const computerId = computer.computerId as number
     const provider = await rpc('modelProvider/create', {
@@ -69,12 +69,12 @@ describe('resource routes on PostgreSQL', () => {
       computerId,
       localPath: '/workspace/repo',
       allowInitScript: true,
-      workdirCacheJson: { version: 1, paths: ['src'] },
+      workdirCacheJson: '{"version":1,"entries":[]}',
       credentialIds: [credential.id, credential.id],
     })
     expect(repo).toMatchObject({
       allowInitScript: true,
-      workdirCacheJson: { version: 1, paths: ['src'] },
+      workdirCacheJson: '{"version":1,"entries":[]}',
       credentialIds: [credential.id],
     })
 
