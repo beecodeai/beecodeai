@@ -7,7 +7,12 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { isCanonicalBuildId } from '../../build-id-format'
 import type { RequestFact } from '../../request-fact'
-import { reserveLoopbackPort, startManagedProcess, stopManagedProcess } from './process'
+import {
+  killManagedProcess,
+  reserveLoopbackPort,
+  startManagedProcess,
+  stopManagedProcess,
+} from './process'
 import { waitForServerReady } from './readiness'
 
 const repositoryRoot = fileURLToPath(new URL('../../../../', import.meta.url))
@@ -56,6 +61,7 @@ interface RoundDependencies {
   waitDaemon: (computerId: number) => Promise<void>
   waitRegistered: (serverUrl: string, computerId: number) => Promise<void>
   stopProcess: (process: ProcessHandle) => Promise<void>
+  killProcess: (process: ProcessHandle) => Promise<void>
   removeIsolation: (isolation: Isolation) => Promise<void>
   reserveServerPort: () => Promise<number>
 }
@@ -295,6 +301,7 @@ const defaults: RoundDependencies = {
   waitDaemon,
   waitRegistered,
   stopProcess: (child) => stopManagedProcess(child as ChildProcess, 10_000),
+  killProcess: (child) => killManagedProcess(child as ChildProcess, 10_000),
   removeIsolation,
   reserveServerPort: reserveLoopbackPort,
 }
@@ -325,6 +332,7 @@ export async function runProductionRound<T>(
     computerId: number
     isolation: Isolation
     requestFacts: RequestFact[]
+    restartDaemon: () => Promise<{ previousPid: number; currentPid: number }>
   }) => Promise<T>,
   overrides: Partial<RoundDependencies> = {},
 ): Promise<ProductionRoundEvidence & { cleanupConfirmed: true; operation: T }> {
@@ -347,7 +355,25 @@ export async function runProductionRound<T>(
     daemon = dependencies.startDaemon(isolation, collectRequestFact)
     await dependencies.waitDaemon(computerId)
     await dependencies.waitRegistered(serverUrl, computerId)
-    operationResult = await operation({ serverUrl, computerId, isolation, requestFacts })
+    const restartDaemon = async () => {
+      if (!daemon?.pid) throw new Error('Running Daemon PID is unavailable')
+      const previousPid = daemon.pid
+      await dependencies.killProcess(daemon)
+      daemon = null
+      const replacement = dependencies.startDaemon(isolation, collectRequestFact)
+      daemon = replacement
+      if (!replacement.pid) throw new Error('Restarted Daemon PID is unavailable')
+      await dependencies.waitDaemon(computerId)
+      await dependencies.waitRegistered(serverUrl, computerId)
+      return { previousPid, currentPid: replacement.pid }
+    }
+    operationResult = await operation({
+      serverUrl,
+      computerId,
+      isolation,
+      requestFacts,
+      restartDaemon,
+    })
   } catch (error) {
     primaryError = error
   }

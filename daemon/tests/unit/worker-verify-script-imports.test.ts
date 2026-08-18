@@ -152,7 +152,7 @@ describe('Runtime Worker verification scripts', () => {
     expect(pkg.scripts['verify:qwencode-worker-sigkill']).toContain(
       'RUNTIME_WORKER_VERIFY_RUNTIME=qwencode',
     )
-    expect(runtime).toContain("runtimeType === 'qwencode' || runtimeType === 'claude'")
+    expect(runtime).toContain('const sessionId = 800_000')
     expect(source).toContain("runtimeType === 'qwencode' || runtimeType === 'claude'")
     expect(source).toContain('? randomUUID()')
     expect(source).toContain('if (hasManagedServe) assert(terminal')

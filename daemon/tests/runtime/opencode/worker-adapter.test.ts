@@ -6,6 +6,7 @@ const {
   mockCleanupConfig,
   mockCreateConfig,
   mockCreateServer,
+  mockCurrentProject,
   mockCreateSession,
   mockGetSession,
   mockGetAgentName,
@@ -17,6 +18,7 @@ const {
   mockCleanupConfig: vi.fn(),
   mockCreateConfig: vi.fn(),
   mockCreateServer: vi.fn(),
+  mockCurrentProject: vi.fn(),
   mockCreateSession: vi.fn(),
   mockGetSession: vi.fn(),
   mockGetAgentName: vi.fn(() => 'beecodeai-provider-a'),
@@ -51,12 +53,13 @@ vi.mock('../../../src/runtime/opencode/OpenCodeRuntimeSession.js', () => ({
 
 import { createOpenCodeWorkerSession } from '../../../src/runtime/opencode/worker-adapter'
 
+const workdir = process.cwd()
 const config: WorkerStartConfig = {
   runtimeType: 'opencode',
   sessionId: 585616,
   taskId: 1019,
   agentId: 529838,
-  workdir: '/workspace/a',
+  workdir,
   messageStorePath: '/messages/a.sqlite',
   wrappersDir: '/session/wrappers',
   opencodeConfigDir: '/configs/daemon-session',
@@ -83,7 +86,11 @@ describe('createOpenCodeWorkerSession', () => {
     })
     mockCreateServer.mockResolvedValue({ url: 'http://127.0.0.1:9999', close: closeServer })
     mockCreateClient.mockReturnValue({
+      project: { current: mockCurrentProject },
       v2: { session: { create: mockCreateSession, get: mockGetSession } },
+    })
+    mockCurrentProject.mockResolvedValue({
+      data: { id: 'remote-project', worktree: workdir, vcs: 'git' },
     })
     mockCreateSession.mockResolvedValue({ data: { data: { id: 'ses-new' } } })
     mockGetSession.mockResolvedValue({ data: { data: { id: 'ses-old' } } })
@@ -122,13 +129,13 @@ describe('createOpenCodeWorkerSession', () => {
     )
     expect(mockCreateClient).toHaveBeenCalledWith({
       baseUrl: 'http://127.0.0.1:9999',
-      directory: '/workspace/a',
+      directory: workdir,
     })
     expect(mockCreateSession).toHaveBeenCalledWith(
       {
         agent: 'beecodeai-provider-a',
         model: { id: 'model-a', providerID: 'provider-a' },
-        location: { directory: '/workspace/a' },
+        location: { directory: workdir },
       },
       { throwOnError: true },
     )
@@ -141,6 +148,36 @@ describe('createOpenCodeWorkerSession', () => {
     expect(mockGetSession).toHaveBeenCalledWith({ sessionID: 'ses-old' }, { throwOnError: true })
     expect(mockCreateSession).not.toHaveBeenCalled()
     expect(session.runtimeSessionId).toBe('ses-old')
+  })
+
+  it.each([
+    ['global project', { id: 'global', worktree: '/', vcs: undefined }],
+    ['non-Git project', { id: 'project-a', worktree: workdir, vcs: undefined }],
+    ['unrelated worktree', { id: 'project-a', worktree: '/outside', vcs: 'git' }],
+  ])(
+    'rejects %s before opening an OpenCode session and cleans startup state',
+    async (_label, project) => {
+      mockCurrentProject.mockResolvedValueOnce({ data: project })
+
+      await expect(createOpenCodeWorkerSession(config)).rejects.toThrow(
+        'OpenCode project isolation is unavailable',
+      )
+      expect(mockCreateSession).not.toHaveBeenCalled()
+      expect(mockGetSession).not.toHaveBeenCalled()
+      expect(closeServer).toHaveBeenCalledOnce()
+      expect(mockCleanupConfig).toHaveBeenCalledWith('/configs/daemon-session')
+    },
+  )
+
+  it('preserves a project/current failure and cleans startup state', async () => {
+    const failure = new Error('project/current unavailable')
+    mockCurrentProject.mockRejectedValueOnce(failure)
+
+    await expect(createOpenCodeWorkerSession(config)).rejects.toBe(failure)
+    expect(mockCreateSession).not.toHaveBeenCalled()
+    expect(mockGetSession).not.toHaveBeenCalled()
+    expect(closeServer).toHaveBeenCalledOnce()
+    expect(mockCleanupConfig).toHaveBeenCalledWith('/configs/daemon-session')
   })
 
   it('maps only an explicit V2 SessionNotFoundError to resume-invalid and releases Worker resources', async () => {

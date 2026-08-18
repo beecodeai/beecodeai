@@ -10,9 +10,23 @@ describe('production acceptance preflight', () => {
   it('derives every runtime probe and credential from the canonical manifest', () => {
     const plan = runtimePreflightPlan()
 
-    expect(plan.map(({ runtimeType }) => runtimeType)).toEqual(['claude', 'codex', 'goose'])
+    expect(plan.map(({ runtimeType }) => runtimeType)).toEqual([
+      'claude',
+      'codex',
+      'opencode',
+      'codebuddy',
+      'goose',
+      'mimocode',
+      'qwencode',
+      'kimicode',
+      'pi',
+    ])
     expect(new Set(plan.map(({ secretName }) => secretName))).toEqual(
-      new Set(['ACCEPTANCE_ANTHROPIC_API_KEY', 'ACCEPTANCE_OPENAI_RESPONSE_API_KEY']),
+      new Set([
+        'ACCEPTANCE_ANTHROPIC_API_KEY',
+        'ACCEPTANCE_OPENAI_API_KEY',
+        'ACCEPTANCE_OPENAI_RESPONSE_API_KEY',
+      ]),
     )
   })
 
@@ -47,7 +61,7 @@ describe('production acceptance preflight', () => {
 })
 
 describe('runtime requirement probes', () => {
-  it('collects issues for the three required runtimes without blocking on best-effort runtimes', async () => {
+  it('collects issues for every required runtime', async () => {
     const { runRuntimeRequirementPreflight } = await import(
       '../../../src/acceptance/production/preflight'
     )
@@ -55,8 +69,9 @@ describe('runtime requirement probes', () => {
       resolveExecutable: async (command: string) =>
         command === 'goose' ? null : { path: `/bin/${command}`, version: '1.0.0' },
       resolvePackage: async (packageName: string, relativeExecutable?: string) =>
-        packageName === '@qwen-code/sdk'
-          ? null
+        packageName === '@botiverse/kimi-code-sdk' ||
+        packageName === '@earendil-works/pi-coding-agent'
+          ? { path: `/node_modules/${packageName}`, version: '1.0.0' }
           : {
               path: `/node_modules/${packageName}`,
               version: '1.0.0',
@@ -66,7 +81,7 @@ describe('runtime requirement probes', () => {
             },
     })
 
-    expect(result.results).toHaveLength(3)
+    expect(result.results).toHaveLength(9)
     expect(result.issues.map((issue: { runtimeType: string }) => issue.runtimeType)).toEqual([
       'goose',
     ])
@@ -101,7 +116,7 @@ it('validates the credential file and three required host runtimes before side e
   })
 
   expect(result.ok).toBe(true)
-  expect(result.requirements).toHaveLength(3)
+  expect(result.requirements).toHaveLength(9)
   expect(result.credentials).toEqual(
     ACCEPTANCE_SECRET_NAMES.map((name) => ({ name, present: true })),
   )
@@ -125,6 +140,6 @@ it('reports every missing host capability without reading or exposing secret val
   )
   expect(
     result.issues.filter(({ category }: { category: string }) => category === 'runtime'),
-  ).toHaveLength(3)
+  ).toHaveLength(9)
   expect(JSON.stringify(result)).not.toMatch(/authorization|token|api[_-]?key.*=/i)
 })

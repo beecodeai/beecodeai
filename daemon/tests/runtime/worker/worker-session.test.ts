@@ -272,6 +272,48 @@ describe('WorkerSession', () => {
     },
   )
 
+  it('interrupt waits until the active turn terminal is durable', async () => {
+    let releaseInterruptedTurn!: () => void
+    const interrupted = new Promise<void>((resolve) => {
+      releaseInterruptedTurn = resolve
+    })
+    async function* messages() {
+      await interrupted
+      yield {
+        raw: { type: 'turn/interrupted' },
+        rawContentType: 'control_fact' as const,
+        normalized: [{ type: 'result', subtype: 'success', is_error: false }],
+      }
+    }
+    let seq = 0
+    const writer = {
+      append: vi.fn(() => ({ committedThrough: ++seq })),
+      close: vi.fn(),
+    }
+    const session = {
+      runtimeSessionId: 'opencode-1',
+      messages,
+      prompt: vi.fn().mockResolvedValue({ disposition: 'started-turn' }),
+      interrupt: vi.fn(async () => releaseInterruptedTurn()),
+    }
+    const worker = new WorkerSession({
+      session: session as never,
+      runtimeType: 'opencode',
+      writer: writer as never,
+      notifyCommitted: vi.fn().mockResolvedValue(undefined),
+    })
+    worker.startOutputConsumer()
+    await worker.input({ text: 'long turn' })
+
+    await (worker as unknown as { interrupt(): Promise<void> }).interrupt()
+
+    expect(writer.append.mock.calls.map(([raw]) => raw.contentType)).toEqual([
+      'user_prompt',
+      'control_fact',
+      'control_fact',
+    ])
+  })
+
   it('writes a durable turn-ended control fact after a Runtime result message', async () => {
     async function* messages() {
       yield {

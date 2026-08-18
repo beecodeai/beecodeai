@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { runArtifactPreflight } from './artifact-preflight'
 import { runMinimalGitTask } from './git-task'
+import { assertCompleteRuntimeLifecycleResults } from './lifecycle-matrix.js'
 import type { ProductionAcceptanceOptions } from './options.js'
 import { ProductionRoundFailure, runProductionRound, serverRpc } from './round'
 import { loadAcceptanceProviderProfiles, runManagedRuntimeSelfTests } from './runtime-self-tests'
@@ -35,11 +36,12 @@ export async function runProduction(
   if (runRounds) return runRounds(options)
   const rounds = options.diagnosticOnly ? [1] : [1, 2]
   const runtimeTypes = plan.runtimes.filter((runtimeType) => runtimeType !== null)
+  const lifecycleResultsByRound: unknown[] = []
   for (const round of rounds) {
     try {
       const evidence = await runRound(
         round,
-        async ({ serverUrl, computerId, isolation, requestFacts }) => {
+        async ({ serverUrl, computerId, isolation, requestFacts, restartDaemon }) => {
           const profiles = await loadAcceptanceProviderProfiles(options.envFile)
           const runtimeSelfTests = await runManagedRuntimeSelfTests({
             serverUrl,
@@ -48,19 +50,43 @@ export async function runProduction(
             profiles,
             rpc: serverRpc,
           })
-          const gitTask = options.diagnosticOnly
-            ? null
-            : await runMinimalGitTask({
-                round,
-                serverUrl,
-                isolationRoot: isolation.root,
-                agentId: runtimeSelfTests.results[0]!.agentId,
-                requestFacts,
-                rpc: serverRpc,
-              })
-          return { runtimeSelfTests, gitTask }
+          const gitTasks = []
+          if (!options.diagnosticOnly) {
+            for (const result of runtimeSelfTests.results) {
+              let gitTask: Awaited<ReturnType<typeof runMinimalGitTask>>
+              try {
+                gitTask = await runMinimalGitTask({
+                  round,
+                  serverUrl,
+                  isolationRoot: isolation.root,
+                  agentId: result.agentId,
+                  requestFacts,
+                  rpc: serverRpc,
+                  restartDaemon,
+                })
+              } catch (error) {
+                const detail = error instanceof Error ? error.message : String(error)
+                throw new Error(`${result.runtimeType} Git Task failed: ${detail}`, {
+                  cause: error,
+                })
+              }
+              result.lifecycle.startup = gitTask.turnCompleted
+              result.lifecycle.firstTurn = gitTask.turnCompleted
+              result.lifecycle.multiTurn = gitTask.multiTurnConfirmed
+              result.lifecycle.toolCall = gitTask.toolCallConfirmed
+              result.lifecycle.interrupt = gitTask.interruptConfirmed
+              result.lifecycle.lazyResume = gitTask.lazyResumeConfirmed
+              result.lifecycle.workerCrash = gitTask.workerCrashConfirmed
+              result.lifecycle.daemonCrash = gitTask.daemonCrashConfirmed
+              result.lifecycle.close = gitTask.terminalClosed
+              result.lifecycle.zeroResidual = gitTask.cleanupConfirmed
+              gitTasks.push({ runtimeType: result.runtimeType, ...gitTask })
+            }
+          }
+          return { runtimeSelfTests, gitTasks }
         },
       )
+      lifecycleResultsByRound.push(evidence.operation.runtimeSelfTests.results)
       writeReport({ phase: 'productionRound', ok: true, ...evidence })
     } catch (error) {
       if (error instanceof ProductionRoundFailure) {
@@ -74,6 +100,18 @@ export async function runProduction(
       }
       throw error
     }
+  }
+  try {
+    for (const lifecycleResults of lifecycleResultsByRound)
+      assertCompleteRuntimeLifecycleResults(lifecycleResults)
+  } catch (error) {
+    writeReport({
+      phase: 'lifecycleMatrix',
+      ok: false,
+      error: error instanceof Error ? error.message : String(error),
+      rounds: lifecycleResultsByRound,
+    })
+    return 1
   }
   writeReport({
     status: options.diagnosticOnly ? 'diagnostic-complete' : 'acceptance-complete',

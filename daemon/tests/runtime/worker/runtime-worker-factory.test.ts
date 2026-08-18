@@ -115,6 +115,51 @@ describe('resolveWorkerStartupTimeoutMs', () => {
   })
 })
 
+describe('Goose daemon-owned session path', () => {
+  it('passes a task-persistent path root to the Worker', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'goose-worker-data-'))
+    dirs.push(dataDir)
+    const previousDir = process.env.BEECODEAI_DIR
+    process.env.BEECODEAI_DIR = dataDir
+    setRuntimeWorkerDaemonBaseUrl('http://127.0.0.1:3000')
+
+    try {
+      await createRuntimeWorkerSession({
+        registry: {
+          failWorkerSession: vi.fn(),
+          projectWorkerMessages: vi.fn(),
+        } as never,
+        scope: {
+          sessionId: 586789,
+          attachPid: vi.fn(),
+          waitUntilEmpty: vi.fn(),
+          kill: vi.fn(),
+          close: vi.fn(),
+        },
+        serverUrl: 'https://server.example.test',
+        sessionId: 586789,
+        taskId: 1019,
+        agentId: 529838,
+        workdir: dataDir,
+        context: undefined,
+        providerEnv: { OPENAI_API_KEY: 'key-a' },
+        runtimeSessionId: undefined,
+        runtimeType: 'goose',
+      })
+
+      const options = workerMocks.supervisorOptions as {
+        startConfig: { sessionDir?: string }
+      }
+      expect(options.startConfig.sessionDir).toBe(
+        join(dataDir, 'tasks', '1019', 'sessions', 'goose'),
+      )
+    } finally {
+      if (previousDir === undefined) delete process.env.BEECODEAI_DIR
+      else process.env.BEECODEAI_DIR = previousDir
+    }
+  })
+})
+
 describe('OpenCode daemon-owned artifact path', () => {
   it('passes one daemon-computed absolute config path to the Worker and cleans that same path', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'opencode-worker-data-'))

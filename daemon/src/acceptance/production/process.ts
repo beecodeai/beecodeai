@@ -79,6 +79,21 @@ export async function stopManagedProcess(child: ChildProcess, timeoutMs: number)
   ])
 }
 
+export async function killManagedProcess(child: ChildProcess, timeoutMs: number): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return
+  await new Promise<void>((resolve, reject) => {
+    const timeout = setTimeout(
+      () => reject(new Error('SIGKILL process exit deadline exceeded')),
+      timeoutMs,
+    )
+    child.once('exit', () => {
+      clearTimeout(timeout)
+      resolve()
+    })
+    child.kill('SIGKILL')
+  })
+}
+
 export function reserveLoopbackPort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const server = createServer()

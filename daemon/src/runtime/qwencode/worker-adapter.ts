@@ -1,6 +1,7 @@
 import type { Query, SDKUserMessage as QwenSDKUserMessage } from '@qwen-code/sdk'
 import { v4 } from 'uuid'
 import { resolveProviderModelInfo } from '../../services/model-utils'
+import { resolveExternalProduct } from '../external-product'
 import { InputInbox } from '../shared/input-inbox'
 import {
   type ResolvedWorkerConfig,
@@ -32,6 +33,10 @@ export async function createQwenWorkerSession(
   assertCompleteProtocolConfig(providerEnv)
 
   const info = resolveProviderModelInfo(providerEnv)
+  const product = await resolveExternalProduct('qwen')
+  if (!product) {
+    throw new Error('Qwen Code is unavailable: qwen is not installed or could not be started')
+  }
   const authType = info?.format === 'anthropic' ? 'anthropic' : 'openai'
   const env = {
     ...config.runtimeEnv,
@@ -66,6 +71,7 @@ export async function createQwenWorkerSession(
       prompt: inbox,
       options: {
         cwd: config.workdir,
+        pathToQwenExecutable: product.executable,
         model: info?.modelID,
         authType,
         env,

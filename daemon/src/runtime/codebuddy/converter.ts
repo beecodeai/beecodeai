@@ -41,7 +41,7 @@ export function convertCodeBuddyMessage(msg: Message): SDKMessage | null {
 /** 如果 requestId 存在则附加到 SDKMessage */
 function withRequestId(msg: SDKMessage | null, requestId: unknown): SDKMessage | null {
   if (msg && requestId != null) {
-    return { ...msg, _requestId: requestId } as SDKMessage
+    return { ...msg, _requestId: requestId } as unknown as SDKMessage
   }
   return msg
 }
@@ -58,13 +58,13 @@ function convertSystemMessage(msg: Raw): SDKMessage | null {
       mcp_servers: msg.mcp_servers,
       permissionMode: msg.permissionMode,
       slash_commands: msg.slash_commands,
-    } as SDKMessage
+    } as unknown as SDKMessage
   }
   if (msg.subtype === 'compact_boundary') {
     return {
       type: 'system',
       subtype: 'compact_boundary',
-    } as SDKMessage
+    } as unknown as SDKMessage
   }
   // task_notification → 归一化为标准 user.tool_result，前端 handleUserMessage → backfillToolResult 统一处理
   if (msg.subtype === 'task_notification') {
@@ -82,7 +82,7 @@ function convertSystemMessage(msg: Raw): SDKMessage | null {
         ],
       },
       parent_tool_use_id: null,
-    } as SDKMessage
+    } as unknown as SDKMessage
   }
   // task_started / task_progress → tool 生命周期信息，ToolUseBlock 已展示，跳过
   if (msg.subtype === 'task_started' || msg.subtype === 'task_progress') {
@@ -104,7 +104,7 @@ function convertAssistantMessage(msg: Raw): SDKMessage {
       content: (msg.message as Raw)?.content ?? [],
     },
     parent_tool_use_id: msg.parent_tool_use_id,
-  } as SDKMessage
+  } as unknown as SDKMessage
 }
 
 /** user → user SDKMessage */
@@ -116,7 +116,7 @@ function convertUserMessage(msg: Raw): SDKMessage {
       content: (msg.message as Raw)?.content ?? [],
     },
     parent_tool_use_id: msg.parent_tool_use_id,
-  } as SDKMessage
+  } as unknown as SDKMessage
 }
 
 /** result → result SDKMessage */
@@ -130,7 +130,7 @@ function convertResultMessage(msg: Raw): SDKMessage {
     total_cost_usd: msg.total_cost_usd,
     usage: msg.usage,
     ...(msg.is_error ? { errors: 'errors' in msg ? msg.errors : [] } : {}),
-  } as SDKMessage
+  } as unknown as SDKMessage
 }
 
 /**
@@ -146,5 +146,5 @@ function convertErrorMessage(msg: Raw): SDKMessage | null {
     is_error: true,
     errors: [errorStr],
     ...(msg.sessionId != null ? { sessionId: msg.sessionId } : {}),
-  } as SDKMessage
+  } as unknown as SDKMessage
 }

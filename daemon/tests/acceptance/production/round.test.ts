@@ -157,6 +157,47 @@ describe('production round process/readiness orchestration', () => {
       'removeIsolation',
     ])
   })
+
+  it('SIGKILLs and replaces the installed Daemon while preserving the production round', async () => {
+    const order: string[] = []
+    let daemonPid = 20
+    await runProductionRound(
+      3,
+      async ({ restartDaemon }) => {
+        const restarted = await restartDaemon()
+        expect(restarted).toEqual({ previousPid: 20, currentPid: 21 })
+      },
+      {
+        createIsolation: async () => ({
+          root: '/tmp/round-3',
+          serverDatabaseName: 'beecodeai_test_rround3',
+          serverDatabaseUrl: 'postgresql://app:TEST_ONLY_FAKE_pw@pg17/round3',
+          daemonRoot: '/tmp/round-3/daemon',
+        }),
+        startServer: () => ({ pid: 10 }),
+        waitServer: async () => undefined,
+        createComputer: async () => 772654,
+        writeDaemonConfig: async () => undefined,
+        startDaemon: () => ({ pid: daemonPid++ }),
+        waitDaemon: async () => order.push('daemon-ready'),
+        waitRegistered: async () => order.push('registered'),
+        killProcess: async (process: { pid: number }) => order.push(`kill:${process.pid}`),
+        stopProcess: async (process: { pid: number }) => order.push(`stop:${process.pid}`),
+        removeIsolation: async () => order.push('removeIsolation'),
+      },
+    )
+
+    expect(order).toEqual([
+      'daemon-ready',
+      'registered',
+      'kill:20',
+      'daemon-ready',
+      'registered',
+      'stop:21',
+      'stop:10',
+      'removeIsolation',
+    ])
+  })
 })
 
 it('reports failed operations only after attempting every cleanup step', async () => {

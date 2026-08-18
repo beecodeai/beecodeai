@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert'
-import { randomUUID } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -73,6 +73,16 @@ const providerEnv = Object.fromEntries(
       (key.startsWith('OPENAI_') || key.startsWith('ANTHROPIC_') || key.startsWith('DEEPSEEK_')),
   ),
 ) as Record<string, string>
+const openAiRuntimes = new Set(['codex', 'opencode', 'codebuddy', 'mimocode', 'pi'])
+if (openAiRuntimes.has(runtimeType)) {
+  for (const key of Object.keys(providerEnv)) {
+    if (key.startsWith('ANTHROPIC_')) delete providerEnv[key]
+  }
+} else {
+  for (const key of Object.keys(providerEnv)) {
+    if (key.startsWith('OPENAI_')) delete providerEnv[key]
+  }
+}
 if (runtimeType === 'opencode' || runtimeType === 'mimocode') {
   providerEnv.OPENCODE_PROVIDER_ID = process.env.OPENCODE_PROVIDER_ID ?? 'acceptance-provider'
 }
@@ -86,11 +96,13 @@ assert(
 
 const tempRoot = mkdtempSync(join(tmpdir(), 'runtime-worker-'))
 process.env.BEECODEAI_DIR = tempRoot
-const sessionId =
-  runtimeType === 'qwencode' || runtimeType === 'claude' ? randomUUID() : `verify-${randomUUID()}`
-const taskId = `verify-task-${process.pid}`
+const sessionId = 800_000 + (process.pid % 100_000)
+const taskId = 900_000 + (process.pid % 100_000)
 const workdir = join(tempRoot, 'workdir')
 mkdirSync(workdir, { recursive: true })
+if (runtimeType === 'opencode') {
+  execFileSync('git', ['init', '--quiet'], { cwd: workdir })
+}
 if (runtimeType === 'claude') {
   writeFileSync(
     join(workdir, '.mcp.json'),
@@ -137,7 +149,7 @@ const callbackServer = createServer(async (request, response) => {
     const chunks: Buffer[] = []
     for await (const chunk of request) chunks.push(Buffer.from(chunk))
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
-      sessionId: string
+      sessionId: number
       pid?: number
       port?: number
       committedThrough?: number
@@ -194,11 +206,17 @@ try {
     scope,
     sessionId,
     taskId,
-    agentId: `${runtimeType}-worker-verifier`,
+    agentId: 700_000 + (process.pid % 100_000),
+    serverUrl: `http://127.0.0.1:${callbackPort}`,
     workdir,
     context: undefined,
     providerEnv,
-    modelProviderId: runtimeType === 'codex' ? 'acceptance-provider' : undefined,
+    modelProviderId:
+      runtimeType === 'codex'
+        ? 700_001
+        : runtimeType === 'opencode' || runtimeType === 'mimocode'
+          ? 700_002
+          : undefined,
     runtimeSessionId: undefined,
     onScopeCleanup: (id) => guard.unregisterScope(id),
     runtimeType,
@@ -391,24 +409,34 @@ try {
         'MiMo projector idle status',
       )
     } else if (runtimeType === 'claude') {
-      const midTurnResult = await worker.handle.prompt({
-        text: 'Claude mid-turn input: after the active tool is interrupted, reply with the single token CLAUDE_MIDTURN_OK.',
-      })
-      assert.equal(
-        midTurnResult.disposition,
-        'steered-turn',
-        `Claude did not accept the active-turn steer: ${JSON.stringify(midTurnResult)}`,
-      )
       await worker.handle.interrupt()
       await waitFor(
-        () => storedMessagesContain(sessionId, messageStorePath, 'CLAUDE_MIDTURN_OK'),
+        () => countTurnEndedFacts(sessionId, messageStorePath) >= 1,
+        30_000,
+        'Claude interrupted turn fact',
+      )
+      await waitFor(
+        () => registry.get(sessionId)?.status === 'idle',
+        10_000,
+        'Claude projector idle after interrupt',
+      )
+      const recoveryResult = await worker.handle.prompt({
+        text: 'Reply with the single token CLAUDE_MIDTURN_OK.',
+      })
+      assert.equal(
+        recoveryResult.disposition,
+        'started-turn',
+        `Claude did not start a new Query after interrupt: ${JSON.stringify(recoveryResult)}`,
+      )
+      await waitFor(
+        () => storedClaudeAssistantContains(sessionId, messageStorePath, 'CLAUDE_MIDTURN_OK'),
         60_000,
-        'Claude interrupted turn and mid-turn steer completion',
+        'Claude post-interrupt turn completion',
       )
       await waitFor(
         () => countTurnEndedFacts(sessionId, messageStorePath) >= 2,
         10_000,
-        'Claude interrupted and steered turn facts',
+        'Claude post-interrupt turn fact',
       )
 
       const contextUsage = await worker.handle.getContextUsage()
@@ -427,7 +455,7 @@ try {
         `Claude did not start the subsequent turn: ${JSON.stringify(subsequentResult)}`,
       )
       await waitFor(
-        () => storedMessagesContain(sessionId, messageStorePath, 'CLAUDE_MULTITURN_OK'),
+        () => storedClaudeAssistantContains(sessionId, messageStorePath, 'CLAUDE_MULTITURN_OK'),
         60_000,
         'Claude subsequent turn completion',
       )
@@ -543,7 +571,7 @@ try {
     )
     if (runtimeType === 'opencode') {
       assert(
-        !existsSync(join(tempRoot, 'opencode-v2-configs', sessionId)),
+        !existsSync(join(tempRoot, 'opencode-v2-configs', String(sessionId))),
         'OpenCode V2 config dir remains after close',
       )
     }
@@ -765,17 +793,17 @@ async function waitForToolProcess(
   timeoutMs: number,
 ): Promise<ProcessSnapshot[]> {
   let latest: ProcessSnapshot[] = []
-  await waitFor(
-    () => {
-      latest = snapshotProcesses(path)
-      return (
-        latest.length >= minimum && latest.some(({ command }) => command.includes(commandNeedle))
-      )
-    },
-    timeoutMs,
-    `${commandNeedle} tool process in ${path}; latest process tree: ${JSON.stringify(latest)}`,
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    latest = snapshotProcesses(path)
+    if (latest.length >= minimum && latest.some(({ command }) => command.includes(commandNeedle))) {
+      return latest
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  throw new Error(
+    `timed out waiting for ${commandNeedle} tool process in ${path}; latest process tree: ${JSON.stringify(latest)} after ${timeoutMs}ms`,
   )
-  return latest
 }
 
 function snapshotProcesses(path: string): ProcessSnapshot[] {
@@ -854,11 +882,19 @@ function countCodexCheckpointCompletions(sessionId: string, storePath: string): 
   }
 }
 
-function storedMessagesContain(sessionId: string, storePath: string, text: string): boolean {
+function storedClaudeAssistantContains(
+  sessionId: string,
+  storePath: string,
+  text: string,
+): boolean {
   if (!existsSync(storePath)) return false
   const reader = new SessionMessageReader(sessionId, storePath)
   try {
-    return JSON.stringify(reader.listAfter(0, reader.maxSeq())).includes(text)
+    return reader.listAfter(0, reader.maxSeq()).some((message) => {
+      if (message.kind !== 'raw' || message.contentType !== 'sdk_message') return false
+      const content = message.content as { type?: unknown }
+      return content?.type === 'assistant' && JSON.stringify(content).includes(text)
+    })
   } finally {
     reader.close()
   }
@@ -893,7 +929,19 @@ function readCgroup(pid: number): string {
 }
 
 function readCommand(pid: number): string {
-  return readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ').trim()
+  return sanitizeProcessCommand(
+    readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ').trim(),
+  )
+}
+
+/** Process snapshots are acceptance evidence; never persist credential-shaped argv values. */
+function sanitizeProcessCommand(command: string): string {
+  return command
+    .replace(
+      /("?[A-Z0-9_]*(?:API[_-]?KEY|TOKEN|PASSWORD|SECRET)[A-Z0-9_]*"?\s*[:=]\s*")([^" ]+)(")/gi,
+      '$1[REDACTED]$3',
+    )
+    .replace(/((?:API[_-]?KEY|TOKEN|PASSWORD|SECRET)[A-Z0-9_]*=)([^ ]+)/gi, '$1[REDACTED]')
 }
 
 function asyncPortClosed(port: number): () => Promise<boolean> {

@@ -110,7 +110,7 @@ describe('RuntimeManager', () => {
           type: 'pi',
           registered: true,
           included: true,
-          deliveryLevel: 'bestEffort',
+          deliveryLevel: 'required',
           execution: 'embedded',
           availability: 'available',
           version: '0.80.6',
@@ -118,7 +118,7 @@ describe('RuntimeManager', () => {
       ]),
     )
   })
-  it('reports CodeBuddy unavailable when its SDK requires external CLI assets', async () => {
+  it('reports CodeBuddy unavailable when its user executable is missing', async () => {
     const mgr = new RuntimeManager()
     mgr.registerManaged('codebuddy')
 
@@ -128,16 +128,16 @@ describe('RuntimeManager', () => {
           type: 'codebuddy',
           registered: true,
           included: true,
-          deliveryLevel: 'bestEffort',
+          deliveryLevel: 'required',
+          execution: 'externalProduct',
           availability: 'unavailable',
-          unavailableReason:
-            'CodeBuddy SDK requires external CLI assets that are not available in the single-file build',
+          unavailableReason: 'codebuddy is not installed or could not be started',
         }),
       ]),
     )
   })
 
-  it('reports Qwen unavailable when its SDK requires external CLI assets', async () => {
+  it('reports Qwen unavailable when its user executable is missing', async () => {
     const mgr = new RuntimeManager()
     mgr.registerManaged('qwencode')
 
@@ -147,10 +147,10 @@ describe('RuntimeManager', () => {
           type: 'qwencode',
           registered: true,
           included: true,
-          deliveryLevel: 'bestEffort',
+          deliveryLevel: 'required',
+          execution: 'externalProduct',
           availability: 'unavailable',
-          unavailableReason:
-            'Qwen Code SDK requires external CLI assets that are not available in the single-file build',
+          unavailableReason: 'qwen is not installed or could not be started',
         }),
       ]),
     )

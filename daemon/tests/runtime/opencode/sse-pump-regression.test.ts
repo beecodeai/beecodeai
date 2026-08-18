@@ -239,6 +239,70 @@ describe('OpenCode V2 prompt admission failures', () => {
   })
 })
 
+describe('OpenCode V2 interrupt lifecycle', () => {
+  it('emits a turn terminal after the server accepts an interrupt', async () => {
+    const stream = new MockSSEStream()
+    const mockClient = makeMockClient(stream)
+    const session = new OpenCodeRuntimeSession({
+      sessionId: 661789,
+      opencodeSessionId: 'ses-interrupted',
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      client: mockClient as any,
+    })
+    const messages = session.messages()
+
+    await expect(session.prompt({ text: 'run a long tool' })).resolves.toEqual({
+      disposition: 'started-turn',
+    })
+    const terminal = messages.next()
+    await session.interrupt()
+
+    await expect(terminal).resolves.toMatchObject({
+      done: false,
+      value: {
+        rawContentType: 'durable_event',
+        normalized: [
+          expect.objectContaining({
+            type: 'result',
+            subtype: 'success',
+            is_error: false,
+            terminal_reason: 'aborted_streaming',
+          }),
+        ],
+      },
+    })
+    await expect(session.prompt({ text: 'next turn' })).resolves.toEqual({
+      disposition: 'started-turn',
+    })
+    expect(mockClient.v2.session.interrupt).toHaveBeenCalledWith(
+      { sessionID: 'ses-interrupted' },
+      { throwOnError: true },
+    )
+
+    await session.close()
+  })
+
+  it('exposes a rejected server interrupt without emitting a false terminal', async () => {
+    const stream = new MockSSEStream()
+    const mockClient = makeMockClient(stream)
+    mockClient.v2.session.interrupt.mockRejectedValueOnce(new Error('interrupt rejected'))
+    const session = new OpenCodeRuntimeSession({
+      sessionId: 752479,
+      opencodeSessionId: 'ses-interrupt-rejected',
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      client: mockClient as any,
+    })
+
+    await session.prompt({ text: 'run a long tool' })
+    await expect(session.interrupt()).rejects.toThrow('interrupt rejected')
+    await expect(session.prompt({ text: 'steer after rejection' })).resolves.toEqual({
+      disposition: 'steered-turn',
+    })
+
+    await session.close()
+  })
+})
+
 // ─── SSE parse 失败存储回归测试 ─────────────────────────────────
 
 describe('SSE parse 失败 → 存储为 error 包装', () => {
@@ -426,7 +490,9 @@ describe('OpenCode V2 close barrier', () => {
     await vi.waitFor(() => expect(mockClient.v2.session.events).toHaveBeenCalled(), {
       timeout: 1000,
     })
+    const waitingOutput = session.messages().next()
     await expect(session.close()).rejects.toThrow('server close failed')
+    await expect(waitingOutput).resolves.toEqual({ value: undefined, done: true })
   })
 
   it('settles an SSE fatal close without waiting for its own pump and cleans server/config', async () => {

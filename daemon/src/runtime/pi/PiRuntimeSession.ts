@@ -142,7 +142,7 @@ export class PiRuntimeSession implements IRuntimeSession {
     try {
       if (wasIdle) {
         this._status = 'turn-running'
-        await this.agentSession.prompt(input.text)
+        void this.agentSession.prompt(input.text).catch((error: unknown) => this.markDead(error))
         return { disposition: 'started-turn' }
       }
       await this.agentSession.steer(input.text)
@@ -214,9 +214,6 @@ export class PiRuntimeSession implements IRuntimeSession {
       const messages = piEventToRuntimeMessages(event, this.modelInfo)
 
       switch (event.type) {
-        case 'turn_end':
-          if (this._status === 'turn-running') this._status = 'idle'
-          break
         case 'agent_settled':
           if (this._status === 'turn-running') this._status = 'idle'
           break

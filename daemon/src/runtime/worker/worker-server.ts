@@ -79,7 +79,7 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
     }
     if (path === '/api/worker/interrupt') {
       EmptyWorkerControlSchema.parse(await readJson(request))
-      await active.runtime.interrupt()
+      await active.session.interrupt()
       sendJson(response, 200, null)
       return
     }

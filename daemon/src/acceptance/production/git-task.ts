@@ -1,14 +1,169 @@
+import { Database } from 'bun:sqlite'
 import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { access, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { RequestFact } from '../../request-fact'
 import { SessionMessageReader } from '../../session/message-store/sqlite-store'
+import type { SessionMessage } from '../../session/message-store/types'
 import { type DirectEndpointEvidence, verifyCompiledCliDirectEndpoints } from './direct-endpoints'
 import { runCommand } from './process'
 
 type Rpc = (serverUrl: string, method: string, params: unknown) => Promise<Record<string, unknown>>
 const daemonUrl = 'http://127.0.0.1:9690'
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+interface CheckpointFact {
+  runtimeSessionId: string | null
+  lastConsumedEventId: number
+}
+
+export function assertResumeEvidence(
+  before: CheckpointFact,
+  after: CheckpointFact,
+  sessionId: number,
+  serverSession: Record<string, unknown>,
+  restart: { previousPid: number; currentPid: number },
+) {
+  if (!before.runtimeSessionId) throw new Error('Pre-restart runtime checkpoint is missing')
+  if (after.runtimeSessionId !== before.runtimeSessionId)
+    throw new Error('Daemon restart runtime checkpoint was not preserved')
+  if (serverSession.id !== sessionId)
+    throw new Error('Daemon restart Server Session was not preserved')
+  if (restart.previousPid === restart.currentPid)
+    throw new Error('Daemon restart did not replace the process')
+  return {
+    preRestartCheckpointPresent: true as const,
+    checkpointPreserved: true as const,
+    serverSessionPreserved: true as const,
+    daemonProcessReplaced: true as const,
+  }
+}
+
+export function countCompletedTurnFacts(
+  messages: ReadonlyArray<Pick<SessionMessage, 'contentType' | 'content'>>,
+): number {
+  return messages.filter(
+    (message) =>
+      message.contentType === 'control_fact' &&
+      typeof message.content === 'object' &&
+      message.content !== null &&
+      (message.content as Record<string, unknown>).type === 'turn-ended' &&
+      (message.content as Record<string, unknown>).outcome === 'completed',
+  ).length
+}
+
+export function hasSessionTerminalFact(
+  messages: ReadonlyArray<Pick<SessionMessage, 'contentType' | 'content'>>,
+  reason: 'dead' | 'closed',
+): boolean {
+  return messages.some(
+    (message) =>
+      message.contentType === 'control_fact' &&
+      typeof message.content === 'object' &&
+      message.content !== null &&
+      (message.content as Record<string, unknown>).type === 'session-terminal' &&
+      (message.content as Record<string, unknown>).reason === reason,
+  )
+}
+
+function readCompletedTurnCount(reader: SessionMessageReader): number {
+  return countCompletedTurnFacts(reader.listAfter(0, reader.maxSeq()))
+}
+
+function readSessionTerminal(reader: SessionMessageReader, reason: 'dead' | 'closed'): boolean {
+  return hasSessionTerminalFact(reader.listAfter(0, reader.maxSeq()), reason)
+}
+
+export function isRuntimeWorkerCommand(commandLine: string, sessionId: number): boolean {
+  const args = commandLine.split('\0')
+  const workerIndex = args.findIndex(
+    (arg, index) => arg === 'worker' && args[index - 1] === '__internal',
+  )
+  const sessionIndex = args.indexOf('--session-id', workerIndex + 1)
+  return (
+    workerIndex > 0 && sessionIndex > workerIndex && args[sessionIndex + 1] === String(sessionId)
+  )
+}
+
+async function findRuntimeWorkerPid(sessionId: number): Promise<number | undefined> {
+  for (const entry of await readdir('/proc')) {
+    if (!/^\d+$/.test(entry)) continue
+    try {
+      if (isRuntimeWorkerCommand(await readFile(`/proc/${entry}/cmdline`, 'utf8'), sessionId))
+        return Number(entry)
+    } catch {
+      // The process may exit while /proc is being scanned.
+    }
+  }
+  return undefined
+}
+
+async function findRuntimeWorkerGatePid(sessionId: number): Promise<number | undefined> {
+  for (const entry of await readdir('/proc')) {
+    if (!/^\d+$/.test(entry)) continue
+    try {
+      const commandLine = await readFile(`/proc/${entry}/cmdline`, 'utf8')
+      if (
+        commandLine.includes('__internal\0worker-gate\0') &&
+        commandLine.includes(`--session-id\0${sessionId}\0`)
+      )
+        return Number(entry)
+    } catch {
+      // The process may exit while /proc is being scanned.
+    }
+  }
+  return undefined
+}
+
+async function hasRuntimeToolProcess(sessionId: number, commandPattern: RegExp): Promise<boolean> {
+  const workerPid = await findRuntimeWorkerPid(sessionId)
+  if (!workerPid) return false
+  for (const entry of await readdir('/proc')) {
+    if (!/^\d+$/.test(entry)) continue
+    const pid = Number(entry)
+    try {
+      const commandLine = await readFile(`/proc/${entry}/cmdline`, 'utf8')
+      if (!commandPattern.test(commandLine)) continue
+      let currentPid = pid
+      for (let depth = 0; depth < 8 && currentPid > 1; depth += 1) {
+        if (currentPid === workerPid) return true
+        const status = await readFile(`/proc/${currentPid}/status`, 'utf8')
+        const parent = status.match(/^PPid:\s+(\d+)$/m)?.[1]
+        if (!parent) break
+        currentPid = Number(parent)
+      }
+    } catch {
+      // The process may exit while /proc is being scanned.
+    }
+  }
+  return false
+}
+
+function readCheckpoint(dbPath: string, sessionId: number): CheckpointFact {
+  const database = new Database(dbPath, { readonly: true, strict: true })
+  try {
+    const row = database
+      .query(
+        'SELECT runtimeSessionId, lastConsumedEventId FROM sessionCheckpoints WHERE sessionId = ?',
+      )
+      .get(sessionId) as CheckpointFact | null
+    if (!row) throw new Error('Session checkpoint is missing')
+    return row
+  } finally {
+    database.close()
+  }
+}
+
+async function daemonRpc(method: string, params: unknown): Promise<Record<string, unknown>> {
+  const response = await fetch(`${daemonUrl}/api/${method}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(params),
+  })
+  const body = (await response.json()) as Record<string, unknown>
+  if (!response.ok) throw new Error(`${method} failed with ${response.status}`)
+  return body
+}
 
 async function waitFor<T>(
   read: () => Promise<T | undefined>,
@@ -41,6 +196,54 @@ export function assertCleanupResult(result: Record<string, unknown>): void {
   if (result.status !== 'cleaned' || Object.keys(result).length !== 1) {
     throw new Error('Git Task cleanup returned an invalid response')
   }
+}
+
+function collectToolCallState(values: unknown[]): {
+  uses: Set<string>
+  successfulResults: Set<string>
+  terminalResults: Set<string>
+} {
+  const toolUses = new Set<string>()
+  const successfulResults = new Set<string>()
+  const terminalResults = new Set<string>()
+  const visit = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item)
+      return
+    }
+    if (!value || typeof value !== 'object') return
+    const record = value as Record<string, unknown>
+    if (record.type === 'tool_use' && typeof record.id === 'string') toolUses.add(record.id)
+    if (record.type === 'tool_result' && typeof record.tool_use_id === 'string') {
+      terminalResults.add(record.tool_use_id)
+      if (record.is_error !== true) successfulResults.add(record.tool_use_id)
+    }
+    for (const child of Object.values(record)) visit(child)
+  }
+  for (const value of values) visit(value)
+  return { uses: toolUses, successfulResults, terminalResults }
+}
+
+export function hasCompletedToolCall(values: unknown[]): boolean {
+  const state = collectToolCallState(values)
+  return [...state.uses].some((id) => state.successfulResults.has(id))
+}
+
+export function hasPendingToolCall(values: unknown[]): boolean {
+  const state = collectToolCallState(values)
+  return [...state.uses].some((id) => !state.terminalResults.has(id))
+}
+
+export function hasInterruptedResult(values: unknown[]): boolean {
+  return values.some((value) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+    const message = value as Record<string, unknown>
+    return message.type === 'result' && message.terminal_reason === 'aborted_streaming'
+  })
+}
+
+export function isRetryableInterruptError(error: unknown): boolean {
+  return error instanceof Error && error.message === 'daemon/session/interrupt failed with 409'
 }
 
 export function assertSubscribeResponse(
@@ -186,9 +389,22 @@ export interface GitTaskEvidence {
   worktreeChangeConfirmed: true
   commentConfirmed: true
   turnCompleted: true
+  multiTurnConfirmed: true
+  toolCallConfirmed: true
+  interruptConfirmed: true
+  lazyResumeConfirmed: true
+  workerCrashConfirmed: true
+  daemonCrashConfirmed: true
   terminalClosed: true
   statusAcked: true
   cleanupConfirmed: true
+  resume: {
+    preRestartCheckpointPresent: true
+    checkpointPreserved: true
+    serverSessionPreserved: true
+    daemonProcessReplaced: true
+    resumedTurnCompleted: true
+  }
   directEndpoints: DirectEndpointEvidence[]
 }
 
@@ -199,6 +415,7 @@ export async function runMinimalGitTask({
   agentId,
   requestFacts,
   rpc,
+  restartDaemon,
 }: {
   round: number
   serverUrl: string
@@ -206,10 +423,15 @@ export async function runMinimalGitTask({
   agentId: number
   requestFacts: RequestFact[]
   rpc: Rpc
+  restartDaemon: () => Promise<{ previousPid: number; currentPid: number }>
 }): Promise<GitTaskEvidence> {
   const nonce = randomUUID()
-  const remote = join(isolationRoot, 'remote.git')
-  const seed = join(isolationRoot, 'seed')
+  const secondNonce = randomUUID()
+  const recoveryNonce = randomUUID()
+  const restartNonce = randomUUID()
+  const workerRecoveryNonce = randomUUID()
+  const remote = join(isolationRoot, `remote-${agentId}.git`)
+  const seed = join(isolationRoot, `seed-${agentId}`)
   await runCommand('git', ['init', '--bare', '--initial-branch=main', remote], {
     cwd: isolationRoot,
   })
@@ -302,6 +524,247 @@ export async function runMinimalGitTask({
       throw new Error('Git Task seed mismatch')
     if ((await readFile(join(workdir, `runtime-${nonce}.txt`), 'utf8')).trim() !== nonce)
       throw new Error('Git Task runtime change mismatch')
+    await rpc(serverUrl, 'comment/create', {
+      taskId,
+      content: `Second turn: create runtime-${secondNonce}.txt containing exactly ${secondNonce}. Run beecodeai comment create --task-id ${taskId} --content ${secondNonce}. Then finish normally.`,
+    })
+    await waitFor(async () => {
+      const events = await rpc(serverUrl, 'task/getEvents', { taskId, afterEventId: 0 })
+      const items = Array.isArray(events.items) ? (events.items as Record<string, unknown>[]) : []
+      return items.some(
+        (event) =>
+          event.type === 'comment' && event.content === secondNonce && event.authorId === agentId,
+      )
+        ? true
+        : undefined
+    }, 'Git Task second-turn comment')
+    await waitFor(
+      async () =>
+        stream.frames.filter((frame) => {
+          const event = frame.event as Record<string, unknown> | undefined
+          const data = event?.data as Record<string, unknown> | undefined
+          return (
+            frame.type === 'session-event' &&
+            event?.type === 'turn-ended' &&
+            data?.outcome === 'completed'
+          )
+        }).length >= 2
+          ? true
+          : undefined,
+      'Git Task second completed turn',
+    )
+    if (
+      (await readFile(join(workdir, `runtime-${secondNonce}.txt`), 'utf8')).trim() !== secondNonce
+    )
+      throw new Error('Git Task second-turn runtime change mismatch')
+    const reader = new SessionMessageReader(sessionId, storePath)
+    try {
+      if (!hasCompletedToolCall(reader.listNormalizedAfter(0).map((message) => message.content)))
+        throw new Error('Git Task normalized tool completion is missing')
+    } finally {
+      reader.close()
+    }
+    const interruptBaselineReader = new SessionMessageReader(sessionId, storePath)
+    const interruptBaseline = interruptBaselineReader.maxSeq()
+    interruptBaselineReader.close()
+    await rpc(serverUrl, 'comment/create', {
+      taskId,
+      content:
+        "Interrupt test: Your only action must be to invoke the Bash tool immediately with exactly `/bin/bash -lc 'sleep 30'`. Do not send text or finish the turn before invoking that tool.",
+    })
+    await waitFor(async () => {
+      const pendingReader = new SessionMessageReader(sessionId, storePath)
+      try {
+        const hasPendingFact = hasPendingToolCall(
+          pendingReader
+            .listAfter(interruptBaseline, pendingReader.maxSeq())
+            .map((message) => message.content),
+        )
+        if (
+          !hasPendingFact &&
+          !(await hasRuntimeToolProcess(sessionId, /sleep(?:\0|\s+)30(?:\0|$)/))
+        )
+          return undefined
+        try {
+          const interrupted = await daemonRpc('daemon/session/interrupt', { sessionId })
+          if (interrupted.interrupted !== true)
+            throw new Error('Git Task interrupt returned an invalid response')
+          return true
+        } catch (error) {
+          if (isRetryableInterruptError(error)) return undefined
+          throw error
+        }
+      } finally {
+        pendingReader.close()
+      }
+    }, 'Git Task pending tool before interrupt')
+    await waitFor(async () => {
+      const interruptedReader = new SessionMessageReader(sessionId, storePath)
+      try {
+        return hasInterruptedResult(
+          interruptedReader
+            .listAfter(interruptBaseline, interruptedReader.maxSeq())
+            .map((message) => message.content),
+        )
+          ? true
+          : undefined
+      } finally {
+        interruptedReader.close()
+      }
+    }, 'Git Task interrupted turn')
+    await rpc(serverUrl, 'comment/create', {
+      taskId,
+      content: `Recovery turn: create runtime-${recoveryNonce}.txt containing exactly ${recoveryNonce}. Run beecodeai comment create --task-id ${taskId} --content ${recoveryNonce}. Then finish normally.`,
+    })
+    await waitFor(async () => {
+      const events = await rpc(serverUrl, 'task/getEvents', { taskId, afterEventId: 0 })
+      const items = Array.isArray(events.items) ? (events.items as Record<string, unknown>[]) : []
+      return items.some(
+        (event) =>
+          event.type === 'comment' && event.content === recoveryNonce && event.authorId === agentId,
+      )
+        ? true
+        : undefined
+    }, 'Git Task recovery comment')
+    await waitFor(
+      async () =>
+        stream.frames.filter((frame) => {
+          const event = frame.event as Record<string, unknown> | undefined
+          const data = event?.data as Record<string, unknown> | undefined
+          return (
+            frame.type === 'session-event' &&
+            event?.type === 'turn-ended' &&
+            data?.outcome === 'completed'
+          )
+        }).length >= 3
+          ? true
+          : undefined,
+      'Git Task recovery completed turn',
+    )
+    if (
+      (await readFile(join(workdir, `runtime-${recoveryNonce}.txt`), 'utf8')).trim() !==
+      recoveryNonce
+    )
+      throw new Error('Git Task recovery runtime change mismatch')
+    const checkpointPath = join(daemonRoot, 'beecodeai-v6.db')
+    const checkpointBeforeRestart = readCheckpoint(checkpointPath, sessionId)
+    const completedBeforeRestartReader = new SessionMessageReader(sessionId, storePath)
+    const completedBeforeRestart = readCompletedTurnCount(completedBeforeRestartReader)
+    completedBeforeRestartReader.close()
+    const restart = await restartDaemon()
+    const serverSession = await rpc(serverUrl, 'session/get', { sessionId })
+    await rpc(serverUrl, 'comment/create', {
+      taskId,
+      content: `Daemon restart turn: create runtime-${restartNonce}.txt containing exactly ${restartNonce}. Run beecodeai comment create --task-id ${taskId} --content ${restartNonce}. Then finish normally.`,
+    })
+    await waitFor(async () => {
+      const events = await rpc(serverUrl, 'task/getEvents', { taskId, afterEventId: 0 })
+      const items = Array.isArray(events.items) ? (events.items as Record<string, unknown>[]) : []
+      return items.some(
+        (event) =>
+          event.type === 'comment' && event.content === restartNonce && event.authorId === agentId,
+      )
+        ? true
+        : undefined
+    }, 'Git Task Daemon restart comment')
+    await waitFor(async () => {
+      const reader = new SessionMessageReader(sessionId, storePath)
+      try {
+        return readCompletedTurnCount(reader) > completedBeforeRestart ? true : undefined
+      } finally {
+        reader.close()
+      }
+    }, 'Git Task Daemon restart completed turn')
+    const checkpointAfterRestart = readCheckpoint(checkpointPath, sessionId)
+    const resume = {
+      ...assertResumeEvidence(
+        checkpointBeforeRestart,
+        checkpointAfterRestart,
+        sessionId,
+        serverSession,
+        restart,
+      ),
+      resumedTurnCompleted: true as const,
+    }
+    const workerCrashBaselineReader = new SessionMessageReader(sessionId, storePath)
+    const workerCrashBaseline = workerCrashBaselineReader.maxSeq()
+    workerCrashBaselineReader.close()
+    await rpc(serverUrl, 'comment/create', {
+      taskId,
+      content:
+        "Worker crash test: Your only action must be to invoke the Bash tool immediately with exactly `/bin/bash -lc 'sleep 30'`. Do not send text or finish the turn before invoking that tool.",
+    })
+    await waitFor(async () => {
+      const pendingReader = new SessionMessageReader(sessionId, storePath)
+      try {
+        const hasPendingFact = hasPendingToolCall(
+          pendingReader
+            .listAfter(workerCrashBaseline, pendingReader.maxSeq())
+            .map((message) => message.content),
+        )
+        return hasPendingFact ||
+          (await hasRuntimeToolProcess(sessionId, /sleep(?:\0|\s+)30(?:\0|$)/))
+          ? true
+          : undefined
+      } finally {
+        pendingReader.close()
+      }
+    }, 'Git Task pending tool before Worker crash')
+    const workerGatePid = await waitFor(
+      () => findRuntimeWorkerGatePid(sessionId),
+      'Git Task Runtime Worker gate process',
+      30_000,
+    )
+    process.kill(workerGatePid, 'SIGKILL')
+    await waitFor(async () => {
+      const reader = new SessionMessageReader(sessionId, storePath)
+      try {
+        return readSessionTerminal(reader, 'dead') ? true : undefined
+      } finally {
+        reader.close()
+      }
+    }, 'Git Task Worker crash terminal')
+    await waitFor(
+      async () =>
+        (await findRuntimeWorkerPid(sessionId)) === undefined &&
+        (await findRuntimeWorkerGatePid(sessionId)) === undefined
+          ? true
+          : undefined,
+      'Git Task crashed Worker cleanup',
+      30_000,
+    )
+    const completedBeforeWorkerRecovery = stream.frames.filter((frame) => {
+      const event = frame.event as Record<string, unknown> | undefined
+      const data = event?.data as Record<string, unknown> | undefined
+      return event?.type === 'turn-ended' && data?.outcome === 'completed'
+    }).length
+    await rpc(serverUrl, 'comment/create', {
+      taskId,
+      content: `Worker recovery turn: create runtime-${workerRecoveryNonce}.txt containing exactly ${workerRecoveryNonce}. Run beecodeai comment create --task-id ${taskId} --content ${workerRecoveryNonce}. Then finish normally.`,
+    })
+    await waitFor(async () => {
+      const events = await rpc(serverUrl, 'task/getEvents', { taskId, afterEventId: 0 })
+      const items = Array.isArray(events.items) ? (events.items as Record<string, unknown>[]) : []
+      return items.some(
+        (event) =>
+          event.type === 'comment' &&
+          event.content === workerRecoveryNonce &&
+          event.authorId === agentId,
+      )
+        ? true
+        : undefined
+    }, 'Git Task Worker recovery comment')
+    await waitFor(
+      async () =>
+        stream.frames.filter((frame) => {
+          const event = frame.event as Record<string, unknown> | undefined
+          const data = event?.data as Record<string, unknown> | undefined
+          return event?.type === 'turn-ended' && data?.outcome === 'completed'
+        }).length > completedBeforeWorkerRecovery
+          ? true
+          : undefined,
+      'Git Task Worker recovery completed turn',
+    )
     const directEndpoints = await verifyCompiledCliDirectEndpoints({
       context: { serverUrl, daemonUrl, sessionId, agentId, taskId },
       commentContent: `routing-${nonce}`,
@@ -335,6 +798,21 @@ export async function runMinimalGitTask({
     ])
     stream.close()
     await stream.closed
+    assertCleanupResult(await daemonRpc('daemon/task/cleanup', { taskId }))
+    await waitFor(
+      async () => {
+        try {
+          await access(join(daemonRoot, 'tasks', String(taskId)))
+          return undefined
+        } catch {
+          return true
+        }
+      },
+      'Git Task storage cleanup',
+      30_000,
+    )
+    if (await findRuntimeWorkerPid(sessionId))
+      throw new Error('Git Task Runtime Worker remained after cleanup')
     return {
       repoId,
       taskId,
@@ -344,9 +822,16 @@ export async function runMinimalGitTask({
       worktreeChangeConfirmed: true,
       commentConfirmed: true,
       turnCompleted: true,
+      multiTurnConfirmed: true,
+      toolCallConfirmed: true,
+      interruptConfirmed: true,
+      lazyResumeConfirmed: true,
+      workerCrashConfirmed: true,
+      daemonCrashConfirmed: true,
       terminalClosed: true,
       statusAcked: true,
       cleanupConfirmed: true,
+      resume,
       directEndpoints,
     }
   } finally {

@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { rmSync } from 'node:fs'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   RuntimeWorkerResumeInvalidError,
   type WorkerStartConfig,
@@ -7,6 +8,12 @@ import {
 const { mockQuery } = vi.hoisted(() => ({ mockQuery: vi.fn() }))
 
 vi.mock('@tencent-ai/agent-sdk', () => ({ query: mockQuery }))
+vi.mock('../../../src/runtime/external-product', () => ({
+  resolveExternalProduct: vi.fn().mockResolvedValue({
+    executable: '/home/user/.local/bin/codebuddy',
+    version: '2.137.1',
+  }),
+}))
 
 import { createCodeBuddyWorkerSession } from '../../../src/runtime/codebuddy/worker-adapter'
 
@@ -17,6 +24,7 @@ const config: WorkerStartConfig = {
   agentId: 529838,
   workdir: '/workspace/a',
   messageStorePath: '/messages/a.sqlite',
+  sessionDir: `${process.cwd()}/tmp/codebuddy-test/138811`,
   runtimeEnv: {
     PATH: '/managed/bin',
   },
@@ -42,6 +50,7 @@ function queryStub() {
 
 describe('createCodeBuddyWorkerSession', () => {
   beforeEach(() => vi.clearAllMocks())
+  afterEach(() => rmSync(config.sessionDir!, { recursive: true, force: true }))
 
   it('keeps self-configured provider credentials inside the Worker Query options', async () => {
     mockQuery.mockReturnValue(queryStub())
@@ -53,6 +62,7 @@ describe('createCodeBuddyWorkerSession', () => {
       prompt: 'hello',
       options: expect.objectContaining({
         cwd: '/workspace/a',
+        pathToCodebuddyCode: `${process.cwd()}/tmp/codebuddy-test/138811/codebuddy.exe`,
         model: 'model-a',
         sessionId: expect.any(String),
         permissionMode: 'bypassPermissions',

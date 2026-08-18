@@ -4,9 +4,17 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   assertCleanupResult,
+  assertResumeEvidence,
   assertSubscribeResponse,
   assertUnsubscribeResponse,
+  countCompletedTurnFacts,
+  hasCompletedToolCall,
+  hasInterruptedResult,
+  hasPendingToolCall,
+  hasSessionTerminalFact,
   isMessageStoreReady,
+  isRetryableInterruptError,
+  isRuntimeWorkerCommand,
 } from '../../../src/acceptance/production/git-task'
 import { SessionMessageWriter } from '../../../src/session/message-store/sqlite-store'
 
@@ -101,5 +109,150 @@ describe('production Git Task WS subscription', () => {
     expect(() => assertCleanupResult({ status: 'cleaned', extra: true })).toThrow(
       'Git Task cleanup returned an invalid response',
     )
+  })
+
+  it('requires a matched normalized tool_use and tool_result fact', () => {
+    expect(
+      hasCompletedToolCall([
+        { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'call-1' }] } },
+        { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'call-1' }] } },
+      ]),
+    ).toBe(true)
+    expect(
+      hasCompletedToolCall([
+        { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'call-1' }] } },
+        { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'other' }] } },
+      ]),
+    ).toBe(false)
+    expect(
+      hasCompletedToolCall([
+        { type: 'tool_use', id: 'call-1' },
+        { type: 'tool_result', tool_use_id: 'call-1', is_error: true },
+      ]),
+    ).toBe(false)
+  })
+
+  it('detects an in-flight tool call without a result', () => {
+    expect(hasPendingToolCall([{ type: 'tool_use', id: 'call-1' }])).toBe(true)
+    expect(
+      hasPendingToolCall([
+        { type: 'tool_use', id: 'call-1' },
+        { type: 'tool_result', tool_use_id: 'call-1' },
+      ]),
+    ).toBe(false)
+    expect(
+      hasPendingToolCall([
+        { type: 'tool_use', id: 'call-1' },
+        { type: 'tool_result', tool_use_id: 'call-1', is_error: true },
+      ]),
+    ).toBe(false)
+  })
+
+  it('detects only the explicit normalized interruption terminal', () => {
+    expect(
+      hasInterruptedResult([
+        {
+          type: 'result',
+          subtype: 'success',
+          is_error: false,
+          terminal_reason: 'aborted_streaming',
+        },
+      ]),
+    ).toBe(true)
+    expect(hasInterruptedResult([{ type: 'result', subtype: 'success', is_error: false }])).toBe(
+      false,
+    )
+  })
+
+  it('retries only a transient interrupt conflict', () => {
+    expect(isRetryableInterruptError(new Error('daemon/session/interrupt failed with 409'))).toBe(
+      true,
+    )
+    expect(isRetryableInterruptError(new Error('daemon/session/interrupt failed with 500'))).toBe(
+      false,
+    )
+  })
+
+  it('requires a preserved runtime checkpoint and Server Session after Daemon restart', () => {
+    expect(
+      assertResumeEvidence(
+        { runtimeSessionId: 'runtime-1', lastConsumedEventId: 8 },
+        { runtimeSessionId: 'runtime-1', lastConsumedEventId: 12 },
+        42,
+        { id: 42 },
+        { previousPid: 100, currentPid: 101 },
+      ),
+    ).toEqual({
+      preRestartCheckpointPresent: true,
+      checkpointPreserved: true,
+      serverSessionPreserved: true,
+      daemonProcessReplaced: true,
+    })
+    expect(() =>
+      assertResumeEvidence(
+        { runtimeSessionId: 'runtime-1', lastConsumedEventId: 8 },
+        { runtimeSessionId: 'runtime-2', lastConsumedEventId: 12 },
+        42,
+        { id: 42 },
+        { previousPid: 100, currentPid: 101 },
+      ),
+    ).toThrow('runtime checkpoint was not preserved')
+  })
+
+  it('counts completed turns from durable control facts', () => {
+    expect(
+      countCompletedTurnFacts([
+        { contentType: 'control_fact', content: { type: 'turn-ended', outcome: 'completed' } },
+        { contentType: 'control_fact', content: { type: 'turn-ended', outcome: 'turn-error' } },
+        { contentType: 'sdk_message', content: { type: 'turn-ended', outcome: 'completed' } },
+        { contentType: 'control_fact', content: { type: 'session-terminal', reason: 'closed' } },
+      ]),
+    ).toBe(1)
+  })
+
+  it('detects a durable session terminal fact', () => {
+    expect(
+      hasSessionTerminalFact(
+        [{ contentType: 'control_fact', content: { type: 'session-terminal', reason: 'dead' } }],
+        'dead',
+      ),
+    ).toBe(true)
+    expect(
+      hasSessionTerminalFact(
+        [{ contentType: 'control_fact', content: { type: 'session-terminal', reason: 'closed' } }],
+        'dead',
+      ),
+    ).toBe(false)
+  })
+
+  it('identifies only the internal Worker for the requested Session', () => {
+    expect(
+      isRuntimeWorkerCommand(
+        [
+          '/opt/beecodeai',
+          '__internal',
+          'worker',
+          '--session-id',
+          '42',
+          '--daemon-url',
+          'http://127.0.0.1',
+        ].join('\0'),
+        42,
+      ),
+    ).toBe(true)
+    expect(
+      isRuntimeWorkerCommand(
+        [
+          '/opt/beecodeai',
+          '__internal',
+          'worker-gate',
+          '--session-id',
+          '42',
+          '--daemon-url',
+          'http://127.0.0.1',
+        ].join('\0'),
+        42,
+      ),
+    ).toBe(false)
   })
 })

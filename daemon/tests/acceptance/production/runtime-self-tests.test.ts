@@ -96,7 +96,6 @@ describe('production managed Runtime self-tests', () => {
       'agent/create',
       'agent/selfTest',
       'agent/create',
-      'agent/selfTest',
     ])
     expect(calls[3]).toEqual({
       method: 'agent/create',
@@ -108,6 +107,22 @@ describe('production managed Runtime self-tests', () => {
       },
     })
     expect(result.runtimeTypes).toEqual(['claude', 'codex', 'opencode'])
+    expect(result.results[2]).toMatchObject({
+      runtimeType: 'opencode',
+      selfTest: 'skipped-git-worktree-required',
+    })
+    expect(result.results[0]?.lifecycle).toEqual({
+      startup: true,
+      firstTurn: true,
+      multiTurn: false,
+      toolCall: false,
+      interrupt: false,
+      lazyResume: false,
+      close: true,
+      workerCrash: false,
+      daemonCrash: false,
+      zeroResidual: false,
+    })
     expect(JSON.stringify(result)).not.toContain('secret-')
   })
 
