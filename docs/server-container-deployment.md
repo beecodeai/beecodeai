@@ -8,12 +8,14 @@ Server 镜像只在部署主机本地构建和使用，不依赖镜像仓库。�
 
 ```bash
 node deploy/build-all.mjs
+# 或只构建 Server
+node deploy/build-server.mjs
 ```
 
 该命令生成统一 Build ID，构建并校验本地镜像 `beecodeai-server:<Build ID>`，同时输出 gzip 压缩的镜像文件：
 
 ```text
-dist/beecodeai-server-<Build ID>.docker
+dist/server.docker
 ```
 
 Docker 会分别在干净 stage 中对 `server/package-lock.json` 和 `webapp/package-lock.json` 执行带 BuildKit npm cache mount 的 `npm ci`。最终镜像包含 Server production dependencies、Server dist、migration 和 Web dist；Server 与 Web 都注入同一个 Build ID。
@@ -21,7 +23,7 @@ Docker 会分别在干净 stage 中对 `server/package-lock.json` 和 `webapp/pa
 把镜像文件复制到另一台部署主机后，使用 Docker 原生命令恢复同名 tag：
 
 ```bash
-docker image load --input dist/beecodeai-server-<Build ID>.docker
+docker image load --input dist/server.docker
 ```
 
 需要单独排查 Docker 构建时，可以显式复现模块命令；它不是第二套正式产品构建入口：

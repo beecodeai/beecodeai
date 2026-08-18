@@ -69,24 +69,17 @@ Message Store 使用每 Session 既有独立 schema。Daemon 不保存 Task memb
 
 fresh install 运行 checkpoint-only migration。升级时只有与冻结旧 Daemon schema 完全一致、且所有旧中心表为空的数据库可在单事务内 reset；同名异构、未知对象、非空旧表或错误 checkpoint DDL 均 fail closed。
 
-## Production 安装（systemd）
+## Production 安装
 
-用户先 clone 仓库并进入仓库根目录，再运行：
+正式安装只消费 `dist/daemon/` 下对应平台压缩包，目标机不需要 Node.js、Bun、源码或 `node_modules`。解压后运行：
 
 ```bash
-sudo bash daemon/install.sh \
+./install.sh install \
   --server-url 'http://server.tailnet-name.ts.net:9630' \
   --computer-id '<Server 分配的 computer_id>'
 ```
 
-脚本以真实 sudo 发起用户执行 clean install 与 production build，将只含 `computerId`、`serverUrl` 的配置写入该用户 `~/.beecodeai-v6/daemon-config.json`，安装并启用 `beecodeai-daemon-v6.service`。unit 绑定当前 clone、绝对 Node.js 24、真实用户 HOME 与固定 production 端口 `9690`；脚本只在 listener health、Server 回连注册和最终 `registered` 均成功后退出 0。同一 identity 可重复运行，不同 identity 会在 build 与 restart 前拒绝。
-
-查看服务：
-
-```bash
-systemctl status beecodeai-daemon-v6
-journalctl -u beecodeai-daemon-v6 -f
-```
+Linux 安装固定 systemd 服务，macOS 安装当前用户 LaunchAgent；Windows 使用压缩包内 `install.ps1` 并以前台 `beecodeai daemon run` 运行。升级直接覆盖固定二进制，卸载保留 `~/.beecodeai-v6`。完整构建、路径、Windows 命令和安装后验收见 [`../docs/release-build.md`](../docs/release-build.md)。
 
 ## 开发与验证
 

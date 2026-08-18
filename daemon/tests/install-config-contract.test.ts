@@ -6,12 +6,19 @@ import {
   assertInstallPreflight,
   parseComputerConfig,
   prepareComputerConfigWrite,
+  shouldSyncConfigDirectory,
   writeComputerConfigAtomic,
 } from '../install-support/config-contract.mjs'
 
 const identity = { computerId: 248727, serverUrl: 'https://server.example.com' }
 
 describe('dependency-free install config contract', () => {
+  it('skips unsupported directory fsync on Windows', () => {
+    expect(shouldSyncConfigDirectory('win32')).toBe(false)
+    expect(shouldSyncConfigDirectory('linux')).toBe(true)
+    expect(shouldSyncConfigDirectory('darwin')).toBe(true)
+  })
+
   it('strictly canonicalizes only computerId and serverUrl', () => {
     expect(parseComputerConfig({ ...identity, serverUrl: 'https://server.example.com/' })).toEqual(
       identity,

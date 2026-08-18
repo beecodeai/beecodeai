@@ -14,6 +14,15 @@ describe('production artifact preflight', () => {
     ])
   })
 
+  it('checks the installed binary instead of source build metadata for release acceptance', async () => {
+    const result = await runArtifactPreflight('/repo', {
+      daemonExecutable: '/usr/local/bin/beecodeai',
+      isFile: async () => true,
+    })
+
+    expect(result.entries).toEqual(['/repo/server/dist/index.js', '/usr/local/bin/beecodeai'])
+  })
+
   it('fails closed when the single-file Daemon is missing', async () => {
     const result = await runArtifactPreflight('/repo', {
       isFile: async (path: string) => !path.endsWith('/beecodeai-linux-x64'),

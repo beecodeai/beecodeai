@@ -12,7 +12,10 @@ export async function runProduction(
   options: ProductionAcceptanceOptions,
   sourceEvidence: { ok: boolean },
   {
-    artifactPreflight = () => runArtifactPreflight(repositoryRoot),
+    artifactPreflight = () =>
+      runArtifactPreflight(repositoryRoot, {
+        daemonExecutable: process.env.BEECODEAI_ACCEPTANCE_DAEMON_EXECUTABLE,
+      }),
     runRounds,
     runRound = runProductionRound,
     writeReport = (report: unknown) => process.stderr.write(`${JSON.stringify(report)}\n`),

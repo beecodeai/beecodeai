@@ -1,0 +1,79 @@
+#!/usr/bin/env bun
+import { spawn } from 'node:child_process'
+import { dirname, isAbsolute, join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { verifyReleaseArtifact } from '../src/acceptance/release/artifact.ts'
+import { MANAGED_RUNTIME_MANIFEST } from '../src/runtime/managed-runtime-manifest.js'
+import { runHostPreflight } from './acceptance-source-preflight.mjs'
+
+const daemonRoot = dirname(dirname(fileURLToPath(import.meta.url)))
+const repositoryRoot = dirname(daemonRoot)
+
+export function parseReleaseAcceptanceArgs(args) {
+  const values = new Map()
+  for (const arg of args) {
+    const separator = arg.indexOf('=')
+    if (separator < 3 || !arg.startsWith('--')) throw new Error(`Unknown option: ${arg}`)
+    const name = arg.slice(2, separator)
+    if (!['manifest', 'target', 'installed-executable', 'acceptance-env-file'].includes(name)) {
+      throw new Error(`Unknown option: --${name}`)
+    }
+    if (values.has(name)) throw new Error(`Duplicate option: --${name}`)
+    values.set(name, arg.slice(separator + 1))
+  }
+  for (const name of ['manifest', 'target', 'installed-executable', 'acceptance-env-file']) {
+    if (!values.get(name)) throw new Error(`--${name} is required`)
+  }
+  for (const name of ['manifest', 'installed-executable', 'acceptance-env-file']) {
+    if (!isAbsolute(values.get(name))) throw new Error(`--${name} must be an absolute path`)
+  }
+  return {
+    manifestPath: values.get('manifest'),
+    target: values.get('target'),
+    installedExecutable: values.get('installed-executable'),
+    envFile: values.get('acceptance-env-file'),
+  }
+}
+
+function runCommand(command, args, cwd) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { cwd, stdio: 'inherit', shell: false })
+    child.once('error', reject)
+    child.once('exit', (code, signal) => {
+      if (code === 0) resolve()
+      else reject(new Error(`${command} failed (${code === null ? signal : code})`))
+    })
+  })
+}
+
+async function compileAcceptanceRunner() {
+  await runCommand('npm', ['run', 'build'], join(repositoryRoot, 'server'))
+  await runCommand('npm', ['run', 'build'], daemonRoot)
+}
+
+export async function runReleaseAcceptance(args) {
+  const options = parseReleaseAcceptanceArgs(args)
+  const artifact = verifyReleaseArtifact({
+    ...options,
+    expectedRuntimeManifest: MANAGED_RUNTIME_MANIFEST,
+  })
+  process.stderr.write(`${JSON.stringify({ phase: 'releaseArtifact', ...artifact })}\n`)
+  const sourceEvidence = await runHostPreflight(options.envFile)
+  process.stderr.write(`${JSON.stringify({ phase: 'sourcePreflight', ...sourceEvidence })}\n`)
+  if (!sourceEvidence.ok) return 2
+  await compileAcceptanceRunner()
+  process.env.BEECODEAI_ACCEPTANCE_DAEMON_EXECUTABLE = options.installedExecutable
+  const entry = pathToFileURL(join(daemonRoot, 'dist/acceptance/production/run-production.js')).href
+  const { runProduction } = await import(`${entry}?release=${Date.now()}`)
+  return runProduction(
+    { diagnosticOnly: false, envFile: options.envFile, runtime: null },
+    sourceEvidence,
+  )
+}
+
+if (
+  process.argv[1] &&
+  fileURLToPath(import.meta.url) === fileURLToPath(pathToFileURL(process.argv[1]))
+) {
+  process.exitCode = await runReleaseAcceptance(process.argv.slice(2))
+}

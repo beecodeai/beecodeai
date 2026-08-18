@@ -16,15 +16,11 @@ test('Computer create, realtime capabilities, rename, offline and delete stay on
   await page.getByLabel('显示名称').fill('Workstation')
   await page.getByRole('button', { name: '创建并生成安装命令' }).click()
   await expect(page.getByText('1', { exact: true })).toBeVisible()
-  await expect(page.getByRole('heading', { name: '1. Clone 仓库' })).toBeVisible()
-  await expect(
-    page.getByText('将 BeeCodeAI 仓库 clone 到目标电脑，并进入仓库根目录。'),
-  ).toBeVisible()
+  await expect(page.getByRole('heading', { name: '1. 下载并解压安装包' })).toBeVisible()
+  await expect(page.getByText('下载目标平台安装包并解压，目录内只有程序和安装脚本。')).toBeVisible()
   await expect(page.getByRole('heading', { name: '2. 执行安装命令' })).toBeVisible()
   await expect(
-    page.getByText(
-      "sudo bash daemon/install.sh --server-url 'http://127.0.0.1:9628' --computer-id '1'",
-    ),
+    page.getByText("./install.sh install --server-url 'http://127.0.0.1:9628' --computer-id '1'"),
   ).toBeVisible()
   await expect(page.getByRole('button', { name: '复制安装命令' })).toBeVisible()
   await expect(page.getByRole('heading', { name: '3. 等待电脑上线' })).toBeVisible()

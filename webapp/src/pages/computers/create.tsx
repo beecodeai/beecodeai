@@ -33,14 +33,17 @@ export function ComputerCreate() {
           </section>
           <ol className="space-y-5">
             <li>
-              <h2 className="mb-2 text-sm font-medium">1. Clone 仓库</h2>
+              <h2 className="mb-2 text-sm font-medium">1. 下载并解压安装包</h2>
               <p className="text-sm text-muted-foreground">
-                将 BeeCodeAI 仓库 clone 到目标电脑，并进入仓库根目录。
+                下载目标平台安装包并解压，目录内只有程序和安装脚本。
               </p>
             </li>
             <li>
               <h2 className="mb-2 text-sm font-medium">2. 执行安装命令</h2>
-              <p className="mb-2 text-sm text-muted-foreground">在仓库根目录执行以下命令。</p>
+              <p className="mb-2 text-sm text-muted-foreground">
+                Linux 或 macOS 在解压目录执行以下命令；Windows 按发布文档用 PowerShell 执行同目录的
+                install.ps1。
+              </p>
               <pre className="overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs">
                 {result.installCommand}
               </pre>

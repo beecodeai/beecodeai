@@ -9,6 +9,18 @@ const repositoryRoot = dirname(daemonRoot)
 const buildId = process.env.BEECODEAI_BUILD_ID
 const outputIndex = process.argv.indexOf('--output')
 const output = outputIndex >= 0 ? process.argv[outputIndex + 1] : undefined
+const requestedTargets = []
+for (let index = 2; index < process.argv.length; index += 1) {
+  if (process.argv[index] === '--output') {
+    index += 1
+    continue
+  }
+  if (process.argv[index] !== '--target' || !process.argv[index + 1]) {
+    throw new Error(`Unknown argument: ${process.argv[index]}`)
+  }
+  requestedTargets.push(process.argv[index + 1])
+  index += 1
+}
 if (!buildId) throw new Error('BEECODEAI_BUILD_ID is required')
 if (!/^\d{14}-[0-9a-f]{12}$/.test(buildId)) throw new Error(`Invalid Build ID: ${buildId}`)
 if (!output) throw new Error('--output is required')
@@ -117,18 +129,48 @@ const outputPath = resolve(output)
 rmSync(outputPath, { recursive: true, force: true })
 mkdirSync(outputPath, { recursive: true })
 
-const buildTargets = [
-  { platform: 'linux', architecture: 'x64', bunTarget: 'bun-linux-x64', extension: '' },
-  { platform: 'linux', architecture: 'arm64', bunTarget: 'bun-linux-arm64', extension: '' },
-  { platform: 'darwin', architecture: 'arm64', bunTarget: 'bun-darwin-arm64', extension: '' },
-  { platform: 'darwin', architecture: 'x64', bunTarget: 'bun-darwin-x64', extension: '' },
-  {
+const allBuildTargets = {
+  'linux-x64': {
+    platform: 'linux',
+    architecture: 'x64',
+    bunTarget: 'bun-linux-x64',
+    extension: '',
+  },
+  'linux-arm64': {
+    platform: 'linux',
+    architecture: 'arm64',
+    bunTarget: 'bun-linux-arm64',
+    extension: '',
+  },
+  'macos-arm64': {
+    platform: 'darwin',
+    architecture: 'arm64',
+    bunTarget: 'bun-darwin-arm64',
+    extension: '',
+  },
+  'macos-x64': {
+    platform: 'darwin',
+    architecture: 'x64',
+    bunTarget: 'bun-darwin-x64',
+    extension: '',
+  },
+  'windows-x64': {
     platform: 'windows',
     architecture: 'x64',
     bunTarget: 'bun-windows-x64',
     extension: '.exe',
   },
-]
+}
+const selectedTargetNames =
+  requestedTargets.length > 0 ? requestedTargets : Object.keys(allBuildTargets)
+if (new Set(selectedTargetNames).size !== selectedTargetNames.length) {
+  throw new Error('Duplicate --target value')
+}
+const buildTargets = selectedTargetNames.map((name) => {
+  const target = allBuildTargets[name]
+  if (!target) throw new Error(`Unsupported target: ${name}`)
+  return target
+})
 
 for (const { platform, architecture, bunTarget, extension } of buildTargets) {
   const target = bunTarget
@@ -162,15 +204,8 @@ for (const { platform, architecture, bunTarget, extension } of buildTargets) {
   if (result.status !== 0) process.exit(result.status ?? 1)
   if (platform !== 'windows') chmodSync(binary, 0o755)
 
-  let signature = { status: 'not-applicable' }
-  if (platform === 'darwin') {
-    if (process.platform === 'darwin') {
-      execFileSync('codesign', ['--force', '--sign', '-', binary], { stdio: 'inherit' })
-      execFileSync('codesign', ['--verify', '--verbose=2', binary], { stdio: 'inherit' })
-      signature = { status: 'ad-hoc-signed-on-build-host' }
-    } else {
-      signature = { status: 'requires-target-signing' }
-    }
+  const signature = {
+    status: platform === 'darwin' ? 'not-signed' : 'not-applicable',
   }
 
   const hostPlatform = process.platform === 'win32' ? 'windows' : process.platform

@@ -120,6 +120,10 @@ async function assertExpectedSnapshot(path, expectedSnapshot, uid, gid) {
   }
 }
 
+export function shouldSyncConfigDirectory(platform = process.platform) {
+  return platform !== 'win32'
+}
+
 export async function prepareComputerConfigWrite(path, value, options = {}) {
   const { uid, gid, dataRoot, expectedSnapshot } = options
   const config = parseComputerConfig(value)
@@ -150,11 +154,13 @@ export async function prepareComputerConfigWrite(path, value, options = {}) {
       try {
         await assertExpectedSnapshot(path, expectedSnapshot, uid, gid)
         await rename(tempPath, path)
-        const directory = await open(directoryPath, 'r')
-        try {
-          await directory.sync()
-        } finally {
-          await directory.close()
+        if (shouldSyncConfigDirectory()) {
+          const directory = await open(directoryPath, 'r')
+          try {
+            await directory.sync()
+          } finally {
+            await directory.close()
+          }
         }
       } catch (error) {
         await unlink(tempPath).catch(() => undefined)

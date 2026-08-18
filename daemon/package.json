@@ -65,6 +65,7 @@
     "verify:fresh-install": "BEECODEAI_BUILD_ID=$(date -u +%Y%m%d%H%M%S)-$(git rev-parse --short=12 HEAD) npm run build:production -- --output dist/production && bun scripts/verify-fresh-install.ts",
     "acceptance:production": "bun bin/acceptance-production.mjs",
     "acceptance:production:diagnose": "bun bin/acceptance-production.mjs --diagnostic",
+    "acceptance:release": "bun bin/acceptance-release.mjs",
     "start:production": "node dist/index.js",
     "format:check": "biome format .",
     "check": "npm run format:check && npm run lint && npm run typecheck && npm run db:check && npm test",

@@ -355,7 +355,7 @@ const server = http
       return send(res, 200, {
         computerId: 1,
         installCommand:
-          "sudo bash daemon/install.sh --server-url 'http://127.0.0.1:9628' --computer-id '1'",
+          "./install.sh install --server-url 'http://127.0.0.1:9628' --computer-id '1'",
       })
     }
     if (req.url === '/api/computer/get') {
