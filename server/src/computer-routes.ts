@@ -20,7 +20,6 @@ function shellQuote(value: string) {
 function installCommand(internalUrl: string, computerId: number): string {
   return `./install.sh install --server-url ${shellQuote(internalUrl)} --computer-id ${shellQuote(String(computerId))}`
 }
-}
 
 const computerCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ name: NameSchema }), raw)
