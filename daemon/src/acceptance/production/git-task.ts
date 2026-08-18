@@ -43,6 +43,29 @@ export function assertCleanupResult(result: Record<string, unknown>): void {
   }
 }
 
+export function hasCompletedToolCall(values: unknown[]): boolean {
+  const toolUses = new Set<string>()
+  const toolResults = new Set<string>()
+  const visit = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item)
+      return
+    }
+    if (!value || typeof value !== 'object') return
+    const record = value as Record<string, unknown>
+    if (record.type === 'tool_use' && typeof record.id === 'string') toolUses.add(record.id)
+    if (
+      record.type === 'tool_result' &&
+      typeof record.tool_use_id === 'string' &&
+      record.is_error !== true
+    )
+      toolResults.add(record.tool_use_id)
+    for (const child of Object.values(record)) visit(child)
+  }
+  for (const value of values) visit(value)
+  return [...toolUses].some((id) => toolResults.has(id))
+}
+
 export function assertSubscribeResponse(
   frame: Record<string, unknown>,
   requestId: string,
@@ -186,6 +209,8 @@ export interface GitTaskEvidence {
   worktreeChangeConfirmed: true
   commentConfirmed: true
   turnCompleted: true
+  multiTurnConfirmed: true
+  toolCallConfirmed: true
   terminalClosed: true
   statusAcked: true
   cleanupConfirmed: true
@@ -208,8 +233,9 @@ export async function runMinimalGitTask({
   rpc: Rpc
 }): Promise<GitTaskEvidence> {
   const nonce = randomUUID()
-  const remote = join(isolationRoot, 'remote.git')
-  const seed = join(isolationRoot, 'seed')
+  const secondNonce = randomUUID()
+  const remote = join(isolationRoot, `remote-${agentId}.git`)
+  const seed = join(isolationRoot, `seed-${agentId}`)
   await runCommand('git', ['init', '--bare', '--initial-branch=main', remote], {
     cwd: isolationRoot,
   })
@@ -302,6 +328,46 @@ export async function runMinimalGitTask({
       throw new Error('Git Task seed mismatch')
     if ((await readFile(join(workdir, `runtime-${nonce}.txt`), 'utf8')).trim() !== nonce)
       throw new Error('Git Task runtime change mismatch')
+    await rpc(serverUrl, 'comment/create', {
+      taskId,
+      content: `Second turn: create runtime-${secondNonce}.txt containing exactly ${secondNonce}. Run beecodeai comment create --task-id ${taskId} --content ${secondNonce}. Then finish normally.`,
+    })
+    await waitFor(async () => {
+      const events = await rpc(serverUrl, 'task/getEvents', { taskId, afterEventId: 0 })
+      const items = Array.isArray(events.items) ? (events.items as Record<string, unknown>[]) : []
+      return items.some(
+        (event) =>
+          event.type === 'comment' && event.content === secondNonce && event.authorId === agentId,
+      )
+        ? true
+        : undefined
+    }, 'Git Task second-turn comment')
+    await waitFor(
+      async () =>
+        stream.frames.filter((frame) => {
+          const event = frame.event as Record<string, unknown> | undefined
+          const data = event?.data as Record<string, unknown> | undefined
+          return (
+            frame.type === 'session-event' &&
+            event?.type === 'turn-ended' &&
+            data?.outcome === 'completed'
+          )
+        }).length >= 2
+          ? true
+          : undefined,
+      'Git Task second completed turn',
+    )
+    if (
+      (await readFile(join(workdir, `runtime-${secondNonce}.txt`), 'utf8')).trim() !== secondNonce
+    )
+      throw new Error('Git Task second-turn runtime change mismatch')
+    const reader = new SessionMessageReader(sessionId, storePath)
+    try {
+      if (!hasCompletedToolCall(reader.listNormalizedAfter(0).map((message) => message.content)))
+        throw new Error('Git Task normalized tool completion is missing')
+    } finally {
+      reader.close()
+    }
     const directEndpoints = await verifyCompiledCliDirectEndpoints({
       context: { serverUrl, daemonUrl, sessionId, agentId, taskId },
       commentContent: `routing-${nonce}`,
@@ -344,6 +410,8 @@ export async function runMinimalGitTask({
       worktreeChangeConfirmed: true,
       commentConfirmed: true,
       turnCompleted: true,
+      multiTurnConfirmed: true,
+      toolCallConfirmed: true,
       terminalClosed: true,
       statusAcked: true,
       cleanupConfirmed: true,

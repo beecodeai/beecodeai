@@ -50,17 +50,23 @@ export async function runProduction(
             profiles,
             rpc: serverRpc,
           })
-          const gitTask = options.diagnosticOnly
-            ? null
-            : await runMinimalGitTask({
+          const gitTasks = []
+          if (!options.diagnosticOnly) {
+            for (const result of runtimeSelfTests.results) {
+              const gitTask = await runMinimalGitTask({
                 round,
                 serverUrl,
                 isolationRoot: isolation.root,
-                agentId: runtimeSelfTests.results[0]!.agentId,
+                agentId: result.agentId,
                 requestFacts,
                 rpc: serverRpc,
               })
-          return { runtimeSelfTests, gitTask }
+              result.lifecycle.multiTurn = gitTask.multiTurnConfirmed
+              result.lifecycle.toolCall = gitTask.toolCallConfirmed
+              gitTasks.push({ runtimeType: result.runtimeType, ...gitTask })
+            }
+          }
+          return { runtimeSelfTests, gitTasks }
         },
       )
       lifecycleResultsByRound.push(evidence.operation.runtimeSelfTests.results)

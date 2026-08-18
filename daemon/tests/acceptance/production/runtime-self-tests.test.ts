@@ -108,6 +108,18 @@ describe('production managed Runtime self-tests', () => {
       },
     })
     expect(result.runtimeTypes).toEqual(['claude', 'codex', 'opencode'])
+    expect(result.results[0]?.lifecycle).toEqual({
+      startup: true,
+      firstTurn: true,
+      multiTurn: false,
+      toolCall: false,
+      interrupt: false,
+      lazyResume: false,
+      close: true,
+      workerCrash: false,
+      daemonCrash: false,
+      zeroResidual: false,
+    })
     expect(JSON.stringify(result)).not.toContain('secret-')
   })
 

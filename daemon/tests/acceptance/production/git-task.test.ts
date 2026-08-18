@@ -6,6 +6,7 @@ import {
   assertCleanupResult,
   assertSubscribeResponse,
   assertUnsubscribeResponse,
+  hasCompletedToolCall,
   isMessageStoreReady,
 } from '../../../src/acceptance/production/git-task'
 import { SessionMessageWriter } from '../../../src/session/message-store/sqlite-store'
@@ -101,5 +102,26 @@ describe('production Git Task WS subscription', () => {
     expect(() => assertCleanupResult({ status: 'cleaned', extra: true })).toThrow(
       'Git Task cleanup returned an invalid response',
     )
+  })
+
+  it('requires a matched normalized tool_use and tool_result fact', () => {
+    expect(
+      hasCompletedToolCall([
+        { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'call-1' }] } },
+        { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'call-1' }] } },
+      ]),
+    ).toBe(true)
+    expect(
+      hasCompletedToolCall([
+        { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'call-1' }] } },
+        { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'other' }] } },
+      ]),
+    ).toBe(false)
+    expect(
+      hasCompletedToolCall([
+        { type: 'tool_use', id: 'call-1' },
+        { type: 'tool_result', tool_use_id: 'call-1', is_error: true },
+      ]),
+    ).toBe(false)
   })
 })

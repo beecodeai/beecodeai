@@ -27,11 +27,7 @@ function buildInitialLifecycleEvidence(): LifecycleEvidence {
   return Object.fromEntries(
     LIFECYCLE_SCENARIOS.map((scenario) => [
       scenario,
-      scenario === 'startup' ||
-        scenario === 'firstTurn' ||
-        scenario === 'toolCall' ||
-        scenario === 'close' ||
-        scenario === 'zeroResidual',
+      scenario === 'startup' || scenario === 'firstTurn' || scenario === 'close',
     ]),
   ) as LifecycleEvidence
 }
