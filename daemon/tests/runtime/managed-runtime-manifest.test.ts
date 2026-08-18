@@ -30,8 +30,8 @@ describe('managed runtime manifest', () => {
     expectTypeOf<(typeof MANAGED_RUNTIME_TYPES)[number]>().toEqualTypeOf<ManagedRuntimeType>()
   })
 
-  it('derives the three required runtimes from the manifest delivery level', () => {
-    expect(REQUIRED_MANAGED_RUNTIME_TYPES).toEqual(['claude', 'codex', 'goose'])
+  it('derives all nine required runtimes from the manifest delivery level', () => {
+    expect(REQUIRED_MANAGED_RUNTIME_TYPES).toEqual(EXPECTED_RUNTIME_TYPES)
     expect(
       MANAGED_RUNTIME_TYPES.filter(
         (runtimeType) => MANAGED_RUNTIME_MANIFEST[runtimeType].deliveryLevel === 'required',
@@ -66,7 +66,7 @@ describe('managed runtime manifest', () => {
         probe: {
           kind: 'executable',
           command: 'codex',
-          remediation: 'npm install --global @openai/codex',
+          remediation: 'Install Codex CLI and sign in',
         },
         compiledAdapter: 'runtime/codex/worker-adapter.js',
         providerProfile: 'openaiResponses',
@@ -82,9 +82,9 @@ describe('managed runtime manifest', () => {
       },
       codebuddy: {
         probe: {
-          kind: 'package',
-          packageName: '@tencent-ai/agent-sdk',
-          remediation: 'npm ci',
+          kind: 'executable',
+          command: 'codebuddy',
+          remediation: 'Install CodeBuddy Code and sign in',
         },
         compiledAdapter: 'runtime/codebuddy/worker-adapter.js',
         providerProfile: 'openai',
@@ -103,13 +103,17 @@ describe('managed runtime manifest', () => {
         probe: {
           kind: 'executable',
           command: 'mimo',
-          remediation: 'npm install --global @mimo-ai/cli',
+          remediation: 'curl -fsSL https://mimo.xiaomi.com/install | bash',
         },
         providerProfile: 'openai',
         compiledAdapter: 'runtime/mimo/worker-adapter.js',
       },
       qwencode: {
-        probe: { kind: 'package', packageName: '@qwen-code/sdk', remediation: 'npm ci' },
+        probe: {
+          kind: 'executable',
+          command: 'qwen',
+          remediation: 'Install Qwen Code and sign in',
+        },
         compiledAdapter: 'runtime/qwencode/worker-adapter.js',
         providerProfile: 'anthropic',
       },
@@ -117,7 +121,7 @@ describe('managed runtime manifest', () => {
         probe: {
           kind: 'package',
           packageName: '@botiverse/kimi-code-sdk',
-          remediation: 'npm ci',
+          remediation: 'Install the BeeCodeAI daemon package',
         },
         compiledAdapter: 'runtime/kimicode/worker-adapter.js',
         providerProfile: 'anthropic',
@@ -126,7 +130,7 @@ describe('managed runtime manifest', () => {
         probe: {
           kind: 'package',
           packageName: '@earendil-works/pi-coding-agent',
-          remediation: 'npm ci',
+          remediation: 'Install the BeeCodeAI daemon package',
         },
         providerProfile: 'openai',
         compiledAdapter: 'runtime/pi/worker-adapter.js',
@@ -165,15 +169,15 @@ describe('managed runtime manifest', () => {
       },
       opencode: {
         included: true,
-        deliveryLevel: 'bestEffort',
+        deliveryLevel: 'required',
         execution: 'externalProduct',
         command: 'opencode',
       },
       codebuddy: {
         included: true,
-        deliveryLevel: 'bestEffort',
-        execution: 'embedded',
-        command: undefined,
+        deliveryLevel: 'required',
+        execution: 'externalProduct',
+        command: 'codebuddy',
       },
       goose: {
         included: true,
@@ -183,25 +187,25 @@ describe('managed runtime manifest', () => {
       },
       mimocode: {
         included: true,
-        deliveryLevel: 'bestEffort',
+        deliveryLevel: 'required',
         execution: 'externalProduct',
         command: 'mimo',
       },
       qwencode: {
         included: true,
-        deliveryLevel: 'bestEffort',
-        execution: 'embedded',
-        command: undefined,
+        deliveryLevel: 'required',
+        execution: 'externalProduct',
+        command: 'qwen',
       },
       kimicode: {
         included: true,
-        deliveryLevel: 'bestEffort',
+        deliveryLevel: 'required',
         execution: 'embedded',
         command: undefined,
       },
       pi: {
         included: true,
-        deliveryLevel: 'bestEffort',
+        deliveryLevel: 'required',
         execution: 'embedded',
         command: undefined,
       },

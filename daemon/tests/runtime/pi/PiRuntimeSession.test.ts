@@ -48,6 +48,27 @@ describe('PiRuntimeSession', () => {
   })
 
   describe('prompt', () => {
+    it('accepts an idle prompt without waiting for the SDK turn to finish', async () => {
+      const { session, mocks } = makeMockAgentSession()
+      let finishTurn!: () => void
+      mocks.prompt.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            finishTurn = resolve
+          }),
+      )
+      const s = new PiRuntimeSession(1, session as never, 'runtime-id')
+
+      const result = await Promise.race([
+        s.prompt({ text: 'slow turn' }),
+        new Promise<'timed-out'>((resolve) => setTimeout(() => resolve('timed-out'), 20)),
+      ])
+
+      expect(result).toEqual({ disposition: 'started-turn' })
+      finishTurn()
+      await s.close()
+    })
+
     it('idle → agentSession.prompt() → started-turn', async () => {
       const { session, mocks } = makeMockAgentSession()
       const s = new PiRuntimeSession(1, session as never, 'runtime-id')

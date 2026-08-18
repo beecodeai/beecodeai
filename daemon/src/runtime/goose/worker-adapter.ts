@@ -14,12 +14,16 @@ export async function createGooseWorkerSession(
   config: ResolvedWorkerConfig,
 ): Promise<GooseRuntimeSession> {
   if (!config.providerEnv) throw new Error('Goose Worker start config is missing providerEnv')
+  if (!config.sessionDir) throw new Error('Goose Worker start config is missing sessionDir')
   const provider = mapGooseProviderEnv(config.providerEnv)
   const product = await resolveExternalProduct('goose')
   if (!product)
     throw new Error('Goose is unavailable: goose is not installed or could not be started')
   const connection = await createGooseConnection(
-    { ...provider, env: { ...config.runtimeEnv, ...provider.env } },
+    {
+      ...provider,
+      env: { ...config.runtimeEnv, ...provider.env, GOOSE_PATH_ROOT: config.sessionDir },
+    },
     config.workdir,
     product.executable,
   )

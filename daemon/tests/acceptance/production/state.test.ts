@@ -24,7 +24,7 @@ describe('production acceptance execution state', () => {
     })
   })
 
-  it('requires two successful rounds with distinct clean identities and all four required runtimes', () => {
+  it('requires two successful rounds with distinct clean identities and all nine required runtimes', () => {
     const complete = (round: number) => ({
       round,
       ok: true,

@@ -41,7 +41,7 @@ describe('Qwen managed Worker production boundary', () => {
     )
 
     expect(version).toContain('export async function getQwenVersion')
-    expect(version).toContain('return undefined')
+    expect(version).toContain("resolveExternalProduct('qwen')")
     expect(version).not.toContain('@qwen-code/sdk/package.json')
     expect(version).not.toContain("from 'node:child_process'")
     expect(version).not.toContain('execFile')

@@ -84,6 +84,13 @@ export class WorkerSession {
     return this.consumerDone
   }
 
+  async interrupt(): Promise<void> {
+    if (this.closing || !this.activeTurn) return
+    const turnTerminal = this.waitForTurnTerminal()
+    await this.session.interrupt()
+    await turnTerminal
+  }
+
   async close(options: RuntimeSessionCloseContext = {}): Promise<{ committedThrough: number }> {
     if (this.failurePromise) return this.failurePromise
     if (!this.closePromise) this.closePromise = this.performClose(options)

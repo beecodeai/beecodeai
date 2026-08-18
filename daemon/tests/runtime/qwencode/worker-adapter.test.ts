@@ -4,6 +4,12 @@ import type { WorkerStartConfig } from '../../../src/runtime/worker/worker-proto
 const { mockQuery } = vi.hoisted(() => ({ mockQuery: vi.fn() }))
 
 vi.mock('@qwen-code/sdk', () => ({ query: mockQuery }))
+vi.mock('../../../src/runtime/external-product', () => ({
+  resolveExternalProduct: vi.fn().mockResolvedValue({
+    executable: '/home/user/.local/bin/qwen',
+    version: '0.21.13',
+  }),
+}))
 
 import { createQwenWorkerSession } from '../../../src/runtime/qwencode/worker-adapter'
 
@@ -51,6 +57,7 @@ describe('createQwenWorkerSession', () => {
       prompt: expect.anything(),
       options: expect.objectContaining({
         cwd: '/workspace/a',
+        pathToQwenExecutable: '/home/user/.local/bin/qwen',
         model: 'model-a',
         authType: 'anthropic',
         sessionId: expect.stringMatching(
@@ -89,6 +96,7 @@ describe('createQwenWorkerSession', () => {
       prompt: expect.anything(),
       options: expect.objectContaining({
         authType: 'openai',
+        pathToQwenExecutable: '/home/user/.local/bin/qwen',
         model: 'gpt-5.1',
         systemPrompt: undefined,
         env: expect.objectContaining({

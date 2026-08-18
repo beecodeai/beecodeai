@@ -172,9 +172,12 @@ export abstract class TurnOrientedSession implements IRuntimeSession {
     }
     this._closing = true
     if (this.status !== 'dead') this.status = 'closing'
-    await this.closeNativeOnce()
-    this.status = 'dead'
-    this.closeQueue()
+    try {
+      await this.closeNativeOnce()
+    } finally {
+      this.status = 'dead'
+      this.closeQueue()
+    }
   }
 
   // ─── 内部 ────────────────────────────────────────────────────

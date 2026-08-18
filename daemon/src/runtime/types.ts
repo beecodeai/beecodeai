@@ -42,7 +42,7 @@ export function toSDKMessage(msg: RuntimeMessage): SDKMessage {
           content: [{ type: 'thinking', thinking: msg.content, signature: msg.signature ?? '' }],
         },
         parent_tool_use_id: null,
-      } as SDKMessage
+      } as unknown as SDKMessage
 
     case 'text':
       return {
@@ -52,7 +52,7 @@ export function toSDKMessage(msg: RuntimeMessage): SDKMessage {
           content: [{ type: 'text', text: msg.content }],
         },
         parent_tool_use_id: null,
-      } as SDKMessage
+      } as unknown as SDKMessage
 
     case 'user_text':
       return {
@@ -62,7 +62,7 @@ export function toSDKMessage(msg: RuntimeMessage): SDKMessage {
           content: [{ type: 'text', text: msg.content }],
         },
         parent_tool_use_id: null,
-      } as SDKMessage
+      } as unknown as SDKMessage
 
     case 'tool_use':
       return {
@@ -72,7 +72,7 @@ export function toSDKMessage(msg: RuntimeMessage): SDKMessage {
           content: [{ type: 'tool_use', id: msg.id, name: msg.name, input: msg.input }],
         },
         parent_tool_use_id: null,
-      } as SDKMessage
+      } as unknown as SDKMessage
 
     case 'tool_result':
       return {
@@ -89,7 +89,7 @@ export function toSDKMessage(msg: RuntimeMessage): SDKMessage {
           ],
         },
         parent_tool_use_id: null,
-      } as SDKMessage
+      } as unknown as SDKMessage
 
     case 'result':
       return {
@@ -100,7 +100,7 @@ export function toSDKMessage(msg: RuntimeMessage): SDKMessage {
         // errors 数组让前端区分"用户中断"（无 errors）和"API 错误"（有 errors）
         ...(msg.status === 'error' ? { errors: [msg.text] } : {}),
         usage: msg.usage,
-      } as SDKMessage
+      } as unknown as SDKMessage
 
     case 'interrupted':
       // 用户主动中断。映射为 success + terminal_reason=aborted_streaming，
@@ -111,7 +111,7 @@ export function toSDKMessage(msg: RuntimeMessage): SDKMessage {
         result: 'Turn interrupted',
         is_error: false,
         terminal_reason: 'aborted_streaming',
-      } as SDKMessage
+      } as unknown as SDKMessage
 
     case 'init':
       return {
@@ -119,13 +119,13 @@ export function toSDKMessage(msg: RuntimeMessage): SDKMessage {
         subtype: 'init',
         sessionId: msg.sessionId,
         model: msg.model,
-      } as SDKMessage
+      } as unknown as SDKMessage
     case 'system':
       return {
         type: 'system',
         subtype: msg.subtype,
         ...msg.data,
-      } as SDKMessage
+      } as unknown as SDKMessage
 
     case 'terminated':
       return {

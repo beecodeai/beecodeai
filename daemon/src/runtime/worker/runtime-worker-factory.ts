@@ -74,7 +74,7 @@ const RUNTIME_WORKER_DEFINITIONS = {
   },
   codebuddy: {
     buildStartConfig: createCodeBuddyStartConfig,
-    cleanArtifacts: noArtifactCleanup,
+    cleanArtifacts: cleanCodeBuddyArtifacts,
   },
   goose: {
     buildStartConfig: createGooseStartConfig,
@@ -318,6 +318,7 @@ function createGooseStartConfig(
     agentId: options.agentId,
     workdir: options.workdir,
     messageStorePath,
+    sessionDir: join(taskSessionsDir(options.taskId), 'goose'),
     providerEnv: options.providerEnv,
     ...(options.context ? { systemPrompt: buildSystemPrompt(options.context) } : {}),
     ...(options.runtimeSessionId ? { runtimeSessionId: options.runtimeSessionId } : {}),
@@ -352,10 +353,16 @@ function createCodeBuddyStartConfig(
     agentId: options.agentId,
     workdir: options.workdir,
     messageStorePath,
+    sessionDir: join(getBeecodeaiDir(), 'codebuddy-executables', String(options.sessionId)),
     providerEnv: options.providerEnv,
     ...(options.context ? { systemPrompt: buildSystemPrompt(options.context) } : {}),
     ...(options.runtimeSessionId ? { runtimeSessionId: options.runtimeSessionId } : {}),
   }
+}
+
+function cleanCodeBuddyArtifacts(config: WorkerStartConfig): void {
+  if (!config.sessionDir) return
+  rmSync(config.sessionDir, { recursive: true, force: true })
 }
 
 function createClaudeStartConfig(

@@ -1,4 +1,6 @@
-/** Qwen Code is embedded; its package version is intentionally not read at runtime. */
-export async function getQwenVersion(): Promise<undefined> {
-  return undefined
+import { resolveExternalProduct } from '../external-product'
+
+/** Read the user-installed Qwen executable version through login PATH discovery. */
+export async function getQwenVersion(): Promise<string | undefined> {
+  return (await resolveExternalProduct('qwen'))?.version
 }

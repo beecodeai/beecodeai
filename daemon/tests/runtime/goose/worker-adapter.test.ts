@@ -27,6 +27,7 @@ const config = {
   agentId: 529838,
   workdir: '/workspace/a',
   messageStorePath: '/messages/a.sqlite',
+  sessionDir: '/tasks/1019/sessions/goose',
   runtimeEnv: { PATH: '/session/bin:/usr/bin' },
   providerEnv: {
     OPENAI_API_KEY: 'key-a',
@@ -83,6 +84,7 @@ describe('createGooseWorkerSession', () => {
         provider: 'openai',
         model: 'model-a',
         env: expect.objectContaining({
+          GOOSE_PATH_ROOT: '/tasks/1019/sessions/goose',
           OPENAI_API_KEY: 'key-a',
           OPENAI_HOST: 'https://provider-a.example/v1',
         }),

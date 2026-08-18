@@ -131,7 +131,7 @@ async function openWorker(runtimeSessionId?: string): Promise<{
       workdir,
       context: undefined,
       providerEnv,
-      modelProviderId: 'codex-resume-verifier',
+      modelProviderId: 700_001,
       runtimeSessionId,
       runtimeType: 'codex',
       onScopeCleanup: (id) => guard.unregisterScope(id),

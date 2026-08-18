@@ -111,16 +111,18 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
   }
 
   protected async doInterrupt(): Promise<void> {
-    try {
-      await this.client.v2.session.interrupt(
-        {
-          sessionID: this.opencodeSessionId,
-        },
-        { throwOnError: true },
-      )
-    } catch {
-      // best-effort
-    }
+    await this.client.v2.session.interrupt(
+      {
+        sessionID: this.opencodeSessionId,
+      },
+      { throwOnError: true },
+    )
+    this.pushOutput({
+      raw: { type: 'session.interrupted', sessionID: this.opencodeSessionId },
+      normalized: [toSDKMessage({ type: 'interrupted' })],
+      rawContentType: 'durable_event',
+    })
+    this.markTurnEnded()
   }
 
   protected override propagateCloseErrors(): boolean {

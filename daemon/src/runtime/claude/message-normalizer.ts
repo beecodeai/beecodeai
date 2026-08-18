@@ -1,3 +1,4 @@
+import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { RuntimeOutput } from '../interface'
 
 type ClaudeMessage = {
@@ -32,11 +33,16 @@ export function normalizeClaudeMessage(message: unknown): RuntimeOutput {
         normalized:
           filtered.length === 0
             ? []
-            : [{ ...sdkMessage, message: { ...sdkMessage.message, content: filtered } }],
+            : [
+                {
+                  ...sdkMessage,
+                  message: { ...sdkMessage.message, content: filtered },
+                } as unknown as SDKMessage,
+              ],
         rawContentType: 'sdk_message',
       }
     }
   }
 
-  return { raw: message, normalized: [message], rawContentType: 'sdk_message' }
+  return { raw: message, normalized: [message as SDKMessage], rawContentType: 'sdk_message' }
 }

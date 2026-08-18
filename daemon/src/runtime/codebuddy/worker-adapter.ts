@@ -1,3 +1,5 @@
+import { mkdirSync, symlinkSync, unlinkSync } from 'node:fs'
+import { join } from 'node:path'
 import {
   type HookCallbackMatcher,
   type Options,
@@ -6,6 +8,7 @@ import {
 } from '@tencent-ai/agent-sdk'
 import { v7 } from 'uuid'
 import { buildImageReadGuardHooks } from '../../services/image-read-guard'
+import { resolveExternalProduct } from '../external-product'
 import {
   type ResolvedWorkerConfig,
   RuntimeWorkerResumeInvalidError,
@@ -41,6 +44,12 @@ export async function createCodeBuddyWorkerSession(
   const runtimeEnv = {
     ...stripCodeBuddyProviderEnv(config.runtimeEnv),
   }
+  const product = await resolveExternalProduct('codebuddy')
+  if (!product) {
+    throw new Error('CodeBuddy is unavailable: codebuddy is not installed or could not be started')
+  }
+  if (!config.sessionDir) throw new Error('CodeBuddy Worker start config is missing sessionDir')
+  const executable = createCodeBuddyExecutableAlias(product.executable, config.sessionDir)
   const extraArgs: Options['extraArgs'] = isBuiltin
     ? undefined
     : {
@@ -54,6 +63,7 @@ export async function createCodeBuddyWorkerSession(
       }
   const baseOptions: Options = {
     model: cleanModel || undefined,
+    pathToCodebuddyCode: executable,
     cwd: config.workdir,
     permissionMode: 'bypassPermissions',
     disallowedTools: CODEBUDDY_DISABLED_TOOLS,
@@ -83,6 +93,25 @@ export async function createCodeBuddyWorkerSession(
     codebuddySessionId: runtimeSessionId,
     initialMode: config.runtimeSessionId ? 'resume' : 'new',
   })
+}
+
+/**
+ * CodeBuddy SDK 0.3.x treats a Linux ELF path as a JavaScript entrypoint unless
+ * its path ends in `.exe`. The alias keeps the user's discovered executable as
+ * the target while forcing the SDK's direct-execute branch; the parent daemon
+ * removes the session directory during every Worker cleanup path.
+ */
+function createCodeBuddyExecutableAlias(executable: string, sessionDir: string): string {
+  if (!executable.startsWith('/')) throw new Error('CodeBuddy executable must be absolute')
+  mkdirSync(sessionDir, { recursive: true, mode: 0o700 })
+  const alias = join(sessionDir, 'codebuddy.exe')
+  try {
+    unlinkSync(alias)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
+  symlinkSync(executable, alias)
+  return alias
 }
 
 /** Validates a persisted session before startupResult reports an ID to the Daemon. */
