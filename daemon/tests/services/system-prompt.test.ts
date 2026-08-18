@@ -99,12 +99,13 @@ describe('buildSystemPrompt', () => {
   })
 
   describe('提案阶段', () => {
-    it('允许纯文档提案 PR，但继续禁止讨论阶段实施', () => {
+    it('要求提案附件且继续禁止讨论阶段实施', () => {
       const result = buildSystemPrompt(baseContext)
       expect(result).toContain('**禁止**实现性改动，包括业务代码、实现测试、配置和迁移')
-      expect(result).toContain('提交这些纯文档改动并创建 Draft PR')
-      expect(result).toContain('讨论阶段的 PR 不得包含实现性改动')
+      expect(result).toContain('整理 Markdown 提案并作为附件提交，不创建提案 Draft PR')
+      expect(result).toContain('讨论阶段提案附件不得包含实现性改动')
       expect(result).not.toContain('禁止修改文件、提交代码、创建 PR')
+      expect(result).not.toContain('提交这些纯文档改动并创建 Draft PR')
     })
 
     it('要求 Executor 提供自包含附件并由 Reviewer 审查提交', () => {
@@ -137,11 +138,13 @@ describe('buildSystemPrompt', () => {
       expect(result).toContain('approve-proposal**/"开始实施" = 获得代码实现授权')
     })
 
-    it('.md 附件与 Draft PR 是 Executor 的明确待办，口头方案不算提案就绪', () => {
+    it('.md 附件是 Executor 的明确待办，口头方案不算提案就绪', () => {
       const result = buildSystemPrompt(baseContext)
       expect(result).toContain('Executor 的明确待办，不是可选项')
       expect(result).toContain('只在评论里口头描述方案')
       expect(result).toContain('不算提案就绪')
+      expect(result).toContain('不创建提案 Draft PR')
+      expect(result).not.toContain('有代码库时，同一份提案文档还必须提交到 Draft PR')
     })
 
     it('discussing 且方向已明确时优先检查是否已有提案', () => {
