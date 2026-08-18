@@ -52,8 +52,26 @@ export function countCompletedTurnFacts(
   ).length
 }
 
+export function hasSessionTerminalFact(
+  messages: ReadonlyArray<Pick<SessionMessage, 'contentType' | 'content'>>,
+  reason: 'dead' | 'closed',
+): boolean {
+  return messages.some(
+    (message) =>
+      message.contentType === 'control_fact' &&
+      typeof message.content === 'object' &&
+      message.content !== null &&
+      (message.content as Record<string, unknown>).type === 'session-terminal' &&
+      (message.content as Record<string, unknown>).reason === reason,
+  )
+}
+
 function readCompletedTurnCount(reader: SessionMessageReader): number {
   return countCompletedTurnFacts(reader.listAfter(0, reader.maxSeq()))
+}
+
+function readSessionTerminal(reader: SessionMessageReader, reason: 'dead' | 'closed'): boolean {
+  return hasSessionTerminalFact(reader.listAfter(0, reader.maxSeq()), reason)
 }
 
 export function isRuntimeWorkerCommand(commandLine: string, sessionId: number): boolean {
@@ -649,17 +667,14 @@ export async function runMinimalGitTask({
       30_000,
     )
     process.kill(workerPid, 'SIGKILL')
-    await waitFor(
-      async () =>
-        stream.frames.some((frame) => {
-          const event = frame.event as Record<string, unknown> | undefined
-          const data = event?.data as Record<string, unknown> | undefined
-          return event?.type === 'session-terminal' && data?.reason === 'dead'
-        })
-          ? true
-          : undefined,
-      'Git Task Worker crash terminal',
-    )
+    await waitFor(async () => {
+      const reader = new SessionMessageReader(sessionId, storePath)
+      try {
+        return readSessionTerminal(reader, 'dead') ? true : undefined
+      } finally {
+        reader.close()
+      }
+    }, 'Git Task Worker crash terminal')
     await waitFor(
       async () => ((await findRuntimeWorkerPid(sessionId)) === undefined ? true : undefined),
       'Git Task crashed Worker cleanup',

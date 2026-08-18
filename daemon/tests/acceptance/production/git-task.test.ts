@@ -11,6 +11,7 @@ import {
   hasCompletedToolCall,
   hasInterruptedResult,
   hasPendingToolCall,
+  hasSessionTerminalFact,
   isMessageStoreReady,
   isRetryableInterruptError,
   isRuntimeWorkerCommand,
@@ -207,6 +208,21 @@ describe('production Git Task WS subscription', () => {
         { contentType: 'control_fact', content: { type: 'session-terminal', reason: 'closed' } },
       ]),
     ).toBe(1)
+  })
+
+  it('detects a durable session terminal fact', () => {
+    expect(
+      hasSessionTerminalFact(
+        [{ contentType: 'control_fact', content: { type: 'session-terminal', reason: 'dead' } }],
+        'dead',
+      ),
+    ).toBe(true)
+    expect(
+      hasSessionTerminalFact(
+        [{ contentType: 'control_fact', content: { type: 'session-terminal', reason: 'closed' } }],
+        'dead',
+      ),
+    ).toBe(false)
   })
 
   it('identifies only the internal Worker for the requested Session', () => {
