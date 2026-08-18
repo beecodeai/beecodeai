@@ -1,8 +1,11 @@
 import { useMemo } from 'react'
 import { AgentStateBadge } from '@/components/agent-state-badge'
+import { formatTaskReference } from '@/lib/display-labels'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
+import { useAgentStore } from '@/services/agent-store'
 import { getKnownComputerReachability } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
+import { useRepoStore } from '@/services/repo-store'
 import {
   deriveSessionPresentation,
   getLatestSessionProjection,
@@ -33,6 +36,8 @@ export function TaskCard({ task, isUnread, commentPreview, onClick }: TaskCardPr
   const timeDisplay = formatTime(task.lastEventId ? task.updatedAt : task.createdAt)
   const taskSessions = useSessionStore((state) => state.sessions[task.id])
   const computers = useComputerStore((state) => state.computers)
+  const agents = useAgentStore((state) => state.agents)
+  const repos = useRepoStore((state) => state.repos)
   const agentStates = useMemo(
     () =>
       task.agentIds.map((agentId) => {
@@ -49,9 +54,13 @@ export function TaskCard({ task, isUnread, commentPreview, onClick }: TaskCardPr
               ),
             })
           : null
-        return { id: agentId, presentation }
+        return {
+          id: agentId,
+          name: agents.find((agent) => agent.id === agentId)?.name ?? '已删除 Agent',
+          presentation,
+        }
       }),
-    [computers, task.agentIds, taskSessions],
+    [agents, computers, task.agentIds, taskSessions],
   )
   const hasRunningAgent = agentStates.some((agent) => agent.presentation?.isObservedActive)
   const dotColor = getTaskDotColor(task.status, isUnread, hasRunningAgent)
@@ -87,16 +96,18 @@ export function TaskCard({ task, isUnread, commentPreview, onClick }: TaskCardPr
         </div>
 
         <div className="flex items-center gap-1.5 text-[12px] text-slate-400 pl-4 truncate">
-          <span className="shrink-0">#{task.id}</span>
+          <span className="shrink-0">
+            {formatTaskReference(task.id, repos.find((repo) => repo.id === task.repoId)?.name)}
+          </span>
           {agentStates.length > 0 && (
             <>
               <span className="text-slate-300">·</span>
               <span className="flex items-center gap-1.5 min-w-0 truncate">
-                {agentStates.map(({ id, presentation }) => (
+                {agentStates.map(({ id, name, presentation }) => (
                   <AgentStateBadge
                     key={id}
                     state={presentation?.badgeState ?? 'not-running'}
-                    name={`#${id}`}
+                    name={name}
                     label={presentation?.badgeLabel ?? '无 Session'}
                     reachability={presentation?.reachability}
                   />

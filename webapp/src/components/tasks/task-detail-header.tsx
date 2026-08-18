@@ -1,7 +1,7 @@
 /**
  * TaskDetailHeader — 任务详情页标题区域
  *
- * 两行标题：状态图标+标题 / #TaskID+阶段pill
+ * 两行标题：状态图标+标题 / RepoName#TaskID+阶段 pill
  * 水平居中，与返回箭头垂直居中
  * 点击主副标题区域弹出 TaskDetailSheet
  */
@@ -9,16 +9,18 @@ import { ArrowLeft, RotateCw } from 'lucide-react'
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router'
 import { WorkflowStageIcon } from '@/components/tasks/workflow-stage-icon.js'
+import { formatTaskReference } from '@/lib/display-labels'
 import type { TaskConfig } from '@/lib/schemas/task-events'
 import { WORKFLOW_STAGE_LABELS } from '@/lib/task-workflow.js'
 import { cn } from '@/lib/utils'
 
 interface TaskDetailHeaderProps {
   task: TaskConfig
+  repoName?: string | null
   onClick?: () => void
 }
 
-export function TaskDetailHeader({ task, onClick }: TaskDetailHeaderProps) {
+export function TaskDetailHeader({ task, repoName, onClick }: TaskDetailHeaderProps) {
   const navigate = useNavigate()
   const isClosed = task.status === 'closed'
   const workflowLabel = useMemo(
@@ -89,9 +91,11 @@ export function TaskDetailHeader({ task, onClick }: TaskDetailHeaderProps) {
               {task.isRecurring && <RotateCw size={14} className="text-slate-400 shrink-0" />}
             </div>
 
-            {/* 第二行：#TaskID + Workflow Badge + 特权标识 */}
+            {/* 第二行：RepoName#TaskID + Workflow Badge + 特权标识 */}
             <div className="flex items-center justify-center gap-1.5 mt-0.5">
-              <span className="text-[12px] text-slate-500 shrink-0">#{task.id}</span>
+              <span className="text-[12px] text-slate-500 shrink-0">
+                {formatTaskReference(task.id, repoName)}
+              </span>
               <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary">
                 <WorkflowStageIcon stage={task.workflowStage} size={11} strokeWidth={2.4} />
                 {workflowLabel}

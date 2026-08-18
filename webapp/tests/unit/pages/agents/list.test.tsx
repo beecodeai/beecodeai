@@ -125,7 +125,7 @@ describe('AgentsList', () => {
       </MemoryRouter>,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: '打开 Agent 1' }))
+    fireEvent.click(screen.getByRole('button', { name: '打开 Agent QA Agent' }))
     expect(await screen.findByText('Agent 详情')).toBeInTheDocument()
   })
 })

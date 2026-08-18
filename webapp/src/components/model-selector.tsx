@@ -117,7 +117,7 @@ export function ModelSelectField({
       : undefined
   const displayText =
     value.type === 'provider' && value.providerId
-      ? `${providers.find((provider) => provider.id === value.providerId)?.name ?? `#${value.providerId}`}${providerModelName ? ` · ${providerModelName}` : ''}`
+      ? `${providers.find((provider) => provider.id === value.providerId)?.name ?? '模型配置不存在'}${providerModelName ? ` · ${providerModelName}` : ''}`
       : value.type === 'builtin'
         ? builtinDisplayName
         : ''
@@ -241,7 +241,7 @@ export function ModelSelectField({
                     <OptionRow
                       key={p.id}
                       selected={value.type === 'provider' && value.providerId === p.id}
-                      title={`${p.name} · #${p.id}`}
+                      title={p.name}
                       subtitle={modelName}
                       onClick={() => selectProvider(p.id)}
                     />

@@ -285,7 +285,8 @@ export function ComputerDetail() {
 
         <section className="rounded-xl border p-4">
           <h2 className="font-medium">中心信息</h2>
-          <p className="mt-2 text-xs text-muted-foreground">{computer.id}</p>
+          <p className="mt-2 text-xs text-muted-foreground">ID</p>
+          <p className="break-all font-mono text-sm">{computer.id}</p>
           {!deleted && (
             <div className="mt-3 flex gap-2">
               <Input

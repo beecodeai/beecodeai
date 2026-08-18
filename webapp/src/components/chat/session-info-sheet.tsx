@@ -1,7 +1,7 @@
 /**
  * Session Info Sheet — 会话详情 Bottom Sheet
  *
- * - 基本信息：任务标题、任务ID、Agent ID、任务状态、Session 状态、模型、工作目录
+ * - 基本信息：任务标题、任务引用、Agent 名称、任务状态、Session 状态、模型、工作目录
  * - GitStatusSection: 分支、状态、未提交文件
  * - ContextUsageSection: Token 用量进度条
  */
@@ -16,6 +16,7 @@ import {
   DrawerTitle,
 } from '@/components/ui'
 import { useClipboard } from '@/hooks/use-clipboard'
+import { formatTaskReference } from '@/lib/display-labels'
 import { type GitStatusResult, getGitBranchLabel } from '@/lib/schemas/agents-api'
 import type {
   SessionDesiredReason,
@@ -52,7 +53,9 @@ interface SessionInfoSheetProps {
   sessionId?: number
   taskTitle?: string
   taskId?: number
+  repoName?: string | null
   agentId?: number
+  agentName?: string
   taskStatus?: 'open' | 'closed'
   desiredState?: SessionDesiredState
   desiredReason?: SessionDesiredReason
@@ -78,7 +81,9 @@ export function SessionInfoSheet({
   onClose,
   taskTitle,
   taskId,
+  repoName,
   agentId,
+  agentName,
   taskStatus,
   desiredState,
   desiredReason,
@@ -129,8 +134,8 @@ export function SessionInfoSheet({
           {/* Basic Info */}
           <div className="divide-y divide-border">
             {taskTitle && <InfoRow label="任务标题" value={taskTitle} multiline />}
-            {taskId && <InfoRow label="任务 ID" value={String(taskId)} />}
-            {agentId && <InfoRow label="Agent ID" value={String(agentId)} />}
+            {taskId && <InfoRow label="任务" value={formatTaskReference(taskId, repoName)} />}
+            {agentId && <InfoRow label="Agent" value={agentName ?? '已删除 Agent'} />}
             {taskStatus && <InfoRow label="任务状态" value={taskStatus} />}
             {desiredState && <InfoRow label="期望状态" value={desiredState} />}
             {desiredReason && <InfoRow label="期望原因" value={desiredReason} />}
@@ -141,12 +146,7 @@ export function SessionInfoSheet({
               />
             )}
             {presentationState && <InfoRow label="展示状态" value={presentationState} />}
-            {computerId && (
-              <InfoRow
-                label="Computer"
-                value={`${computerName ?? '未知 Computer'}（${computerId}）`}
-              />
-            )}
+            {computerId && <InfoRow label="Computer" value={computerName ?? '未知 Computer'} />}
             {reachability && <InfoRow label="可达性" value={reachability} />}
             {model && <InfoRow label="模型" value={model} />}
           </div>

@@ -120,7 +120,7 @@ export function CredentialCreate() {
     const client = getClient()
     if (!client) return
 
-    const confirmed = window.confirm(`确定要删除凭证 "${name || id}" 吗？`)
+    const confirmed = window.confirm(`确定要删除凭证 "${name || 'Credential'}" 吗？`)
     if (!confirmed) return
 
     setDeleting(true)
@@ -138,7 +138,7 @@ export function CredentialCreate() {
 
   return (
     <PageLayout>
-      <PageHeader title={isEdit ? `编辑 ${name || id}` : '创建凭证'} backButton />
+      <PageHeader title={isEdit ? `编辑 ${name || 'Credential'}` : '创建凭证'} backButton />
 
       {/* Form */}
       <div className="flex-1 overflow-auto">
@@ -146,6 +146,11 @@ export function CredentialCreate() {
           凭证用于 AI 在任务中访问外部系统。
         </p>
         <div className="mt-2 divide-y divide-border">
+          {isEdit && id !== undefined && (
+            <FormField label="ID">
+              <Input value={String(id)} readOnly className="bg-muted/30 font-mono" />
+            </FormField>
+          )}
           <FormField label="名称" required>
             <Input
               type="text"

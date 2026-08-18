@@ -20,9 +20,12 @@ import { useNavigate } from 'react-router'
 import type { AttachmentPreviewRequestHandler } from '@/components/attachment-preview/types'
 import { MarkdownRenderer, type MentionInfo } from '@/components/markdown/markdown-renderer.js'
 import { useClipboard } from '@/hooks/use-clipboard'
+import { formatTaskReference } from '@/lib/display-labels'
 import type { CommentEvent, PullRequestLink } from '@/lib/schemas/task-events.js'
 import { cn } from '@/lib/utils'
 import type { PullRequestProjectionState } from '@/services/pull-request-projection.js'
+import { useRepoStore } from '@/services/repo-store'
+import { useTaskStore } from '@/services/task-store'
 import { formatDateTime } from '@/utils/time-format.js'
 
 /** Agent 长评论折叠态最大高度（160vh） */
@@ -57,6 +60,8 @@ export const CommentCard = memo(function CommentCard({
   onPreviewRequest,
 }: CommentCardProps) {
   const navigate = useNavigate()
+  const tasks = useTaskStore((state) => state.tasks)
+  const repos = useRepoStore((state) => state.repos)
   const isHuman = comment.authorType === 'human'
   const isAgent = comment.authorType === 'agent'
   const isSystem = comment.authorType === 'system'
@@ -124,7 +129,14 @@ export const CommentCard = memo(function CommentCard({
             }}
             className="text-[12px] text-blue-500 hover:text-blue-600 active:text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded-full font-medium cursor-pointer transition-colors"
           >
-            via #{comment.authorTaskId}
+            via{' '}
+            {formatTaskReference(
+              comment.authorTaskId!,
+              (() => {
+                const sourceTask = tasks[comment.authorTaskId!]
+                return sourceTask ? repos.find((repo) => repo.id === sourceTask.repoId)?.name : null
+              })(),
+            )}
           </button>
         )}
         <span className="text-[12px] text-slate-400">{formatDateTime(comment.createdAt)}</span>

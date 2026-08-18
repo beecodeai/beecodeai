@@ -154,10 +154,13 @@ export function TaskInputBar({
   const closeAgentSheet = useCallback(() => setMentionPickerOpen(false), [])
   const handleMentionPick = useCallback(
     (agentId: number) => {
-      editorRef.current?.insertMention(agentId)
+      editorRef.current?.insertMention(
+        agentId,
+        agents.find((agent) => agent.id === agentId)?.name ?? '已删除 Agent',
+      )
       requestAnimationFrame(restoreEditorFocus)
     },
-    [restoreEditorFocus],
+    [agents, restoreEditorFocus],
   )
   const handleTriggeredMention = useCallback(() => {
     if (isClosed) return

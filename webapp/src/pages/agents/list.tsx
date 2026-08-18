@@ -7,7 +7,7 @@ import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
 import { getRuntimeLabel } from '@/lib/runtime-labels'
 import { getAgentStatus, useAgentStore } from '@/services/agent-store'
-import { getComputerOwnedAgentLabel, groupAgentsByComputer } from '@/services/computer-ownership'
+import { getComputerLabel, groupAgentsByComputer } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
 import { useProviderStore } from '@/services/provider-store'
 import { useRuntimeInfoStore } from '@/services/runtime-info-store'
@@ -106,7 +106,7 @@ export function AgentsList() {
                     return (
                       <div
                         role="button"
-                        aria-label={`打开 Agent ${agent.id}`}
+                        aria-label={`打开 Agent ${agent.name}`}
                         tabIndex={0}
                         key={agent.id}
                         onClick={() => navigate(`/agents/${agent.id}`)}
@@ -118,19 +118,19 @@ export function AgentsList() {
                         }}
                         className="w-full flex items-center gap-3 px-4 py-3 text-left active:bg-muted/50 transition-colors cursor-pointer"
                       >
-                        <AgentAvatar agentId={agent.id} className="rounded-lg" />
+                        <AgentAvatar name={agent.name} className="rounded-lg" />
                         <div className="flex-1 min-w-0">
                           <div className="text-[17px] font-medium text-foreground truncate">
-                            {getComputerOwnedAgentLabel(agent, computers)}
+                            {agent.name}
                             {agent.order != null && (
                               <span className="ml-1.5 text-[11px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded align-middle">
-                                #{agent.order}
+                                顺序 {agent.order}
                               </span>
                             )}
                           </div>
                           <div className="text-xs text-muted-foreground mt-0.5 truncate">
-                            {getRuntimeLabel(agent.runtimeType, runtimeInfos)} ·{' '}
-                            {agent.providerId ? `${status} · ${agent.providerId}` : status} ·{' '}
+                            {getComputerLabel(agent.computerId, computers)} ·{' '}
+                            {getRuntimeLabel(agent.runtimeType, runtimeInfos)} · {status} ·{' '}
                             {loadingByComputerId[group.computerId]
                               ? 'Runtime 加载中'
                               : formatDate(agent.updatedAt)}

@@ -128,11 +128,11 @@ export interface MentionEditorProps {
 
 export interface MentionEditorRef {
   /** Insert an agent mention chip at the current cursor position */
-  insertMention: (agentId: number) => void
+  insertMention: (agentId: number, label?: string) => void
   /** Insert a credential mention chip at the current cursor position */
   insertCredentialMention: (credentialId: number, label?: string) => void
   /** Insert a repo mention chip at the current cursor position */
-  insertRepoMention: (repoId: number) => void
+  insertRepoMention: (repoId: number, label?: string) => void
   /** Set content programmatically */
   setContent: (content: string) => void
   /** Focus the editor */
@@ -394,14 +394,14 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
 
     // Expose editor methods
     useImperativeHandle(ref, () => ({
-      insertMention: (agentId: number) => {
-        insertMentionNode(editor, String(agentId), 'agent', `#${agentId}`)
+      insertMention: (agentId: number, label?: string) => {
+        insertMentionNode(editor, String(agentId), 'agent', label || `已删除 Agent`)
       },
       insertCredentialMention: (credentialId: number, label?: string) => {
-        insertMentionNode(editor, String(credentialId), 'credential', label || `#${credentialId}`)
+        insertMentionNode(editor, String(credentialId), 'credential', label || '未知 Credential')
       },
-      insertRepoMention: (repoId: number) => {
-        insertMentionNode(editor, String(repoId), 'repo', `#${repoId}`)
+      insertRepoMention: (repoId: number, label?: string) => {
+        insertMentionNode(editor, String(repoId), 'repo', label || '未知代码库')
       },
       setContent: (newContent: string) => {
         if (editor) {

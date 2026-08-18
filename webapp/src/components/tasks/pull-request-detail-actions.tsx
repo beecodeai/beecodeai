@@ -20,8 +20,9 @@ export function buildPullRequestAgentPrompt(
   link: PullRequestLink,
   snapshot: PullRequestSnapshot,
   executorAgentId: number,
+  executorAgentName: string,
 ): string {
-  const mention = `[@${executorAgentId}](mention://agent/${executorAgentId})`
+  const mention = `[@${executorAgentName}](mention://agent/${executorAgentId})`
   const details = snapshot.mergeConditions
     .filter((condition) => condition.action === action)
     .map((condition) => condition.text)

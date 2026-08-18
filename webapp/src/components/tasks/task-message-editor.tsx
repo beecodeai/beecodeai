@@ -25,7 +25,7 @@ import type { TaskDraftAttachment } from '@/services/task-draft-store.js'
 
 export interface TaskMessageEditorRef {
   /** Insert an agent mention chip at the current cursor position */
-  insertMention: (agentId: number) => void
+  insertMention: (agentId: number, label?: string) => void
   consumeMentionTrigger: () => void
   focus: () => void
 }
@@ -435,19 +435,19 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
 
     const repoPickerItems: PickerItem[] = repos.map((r) => ({
       id: r.id,
-      label: `${r.name} · #${r.id}`,
+      label: r.name,
       subtitle: r.description || undefined,
       disabled: repoId ? r.id === repoId : false,
     }))
 
     const handleRepoPick = useCallback((item: PickerItem) => {
-      typeof item.id === 'number' && editorRef.current?.insertRepoMention(item.id)
+      typeof item.id === 'number' && editorRef.current?.insertRepoMention(item.id, item.label)
     }, [])
 
     // Expose insertMention for parent (task-input-bar Agent picker)
     useImperativeHandle(ref, () => ({
-      insertMention: (agentId: number) => {
-        editorRef.current?.insertMention(agentId)
+      insertMention: (agentId: number, label?: string) => {
+        editorRef.current?.insertMention(agentId, label)
       },
       consumeMentionTrigger: () => {
         editorRef.current?.consumeMentionTrigger?.()

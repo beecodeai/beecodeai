@@ -1,7 +1,11 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentMemoryState, AgentMemoryView } from '@/lib/schemas/memories-api'
+import { useAgentStore } from '@/services/agent-store'
+import { useRepoStore } from '@/services/repo-store'
+import { createInitialTaskConfig } from '@/services/task-state-machine'
+import { useTaskStore } from '@/services/task-store'
 
 const { list, add, edit, forget, restore, purge, toastSuccess, toastError } = vi.hoisted(() => ({
   list: vi.fn(),
@@ -96,6 +100,58 @@ function renderRepoPage() {
   )
 }
 
+beforeEach(() => {
+  useAgentStore.setState({
+    agents: [
+      {
+        id: 5,
+        computerId: 1,
+        name: 'Builder Agent',
+        providerId: null,
+        builtinModel: '',
+        description: '',
+        runtimeType: 'claude',
+        order: null,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ],
+  })
+  useRepoStore.setState({
+    repos: [
+      {
+        id: 7,
+        name: 'BeeCodeAI',
+        repoType: 'git',
+        computerId: null,
+        gitUrl: null,
+        branch: 'main',
+        description: '',
+        subdirectory: null,
+        localPath: null,
+        allowInitScript: false,
+        initSh: null,
+        workdirCacheJson: null,
+        initSource: 'database',
+        workdirCacheSource: 'database',
+        credentialIds: [],
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ],
+  })
+  useTaskStore.setState({
+    tasks: {
+      1: {
+        ...createInitialTaskConfig(),
+        id: 1,
+        repoId: 7,
+        title: 'Source task',
+      },
+    },
+  })
+})
+
 afterEach(() => {
   vi.clearAllMocks()
   vi.restoreAllMocks()
@@ -117,8 +173,8 @@ describe('AgentMemories', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /已忘记（可恢复）1/ }))
     expect(screen.getByText('Obsolete preference')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '恢复 Memory 3' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '永久删除 Memory 3' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '恢复 Memory' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '永久删除 Memory' })).toBeInTheDocument()
   })
 
   it('shows recent activity and source task on cards and in the edit drawer', async () => {
@@ -130,12 +186,12 @@ describe('AgentMemories', () => {
     const card = content.closest('[class*="rounded-lg"]')
     expect(card).not.toBeNull()
     expect(within(card as HTMLElement).getByText('最近活跃 2 小时前')).toBeInTheDocument()
-    expect(within(card as HTMLElement).getByText('来源 Task #1')).toBeInTheDocument()
+    expect(within(card as HTMLElement).getByText('来源 Task BeeCodeAI#1')).toBeInTheDocument()
 
     fireEvent.click(within(card as HTMLElement).getByRole('button', { name: '编辑' }))
     const drawer = screen.getByRole('dialog')
     expect(within(drawer).getByText('最近活跃 2 小时前')).toBeInTheDocument()
-    expect(within(drawer).getByText('来源 Task #1')).toBeInTheDocument()
+    expect(within(drawer).getByText('来源 Task BeeCodeAI#1')).toBeInTheDocument()
   })
 
   it('refetches the complete list after restore', async () => {
@@ -151,7 +207,7 @@ describe('AgentMemories', () => {
     renderAgentPage()
     await screen.findByText('Prefer concise explanations')
     fireEvent.click(screen.getByRole('button', { name: /已忘记（可恢复）1/ }))
-    fireEvent.click(screen.getByRole('button', { name: '恢复 Memory 3' }))
+    fireEvent.click(screen.getByRole('button', { name: '恢复 Memory' }))
 
     await waitFor(() => expect(restore).toHaveBeenCalledWith({ ids: [3] }))
     expect(await screen.findByText('Obsolete preference')).toBeInTheDocument()
@@ -215,7 +271,7 @@ describe('AgentMemories', () => {
     renderAgentPage()
     await screen.findByText('Prefer concise explanations')
     fireEvent.click(screen.getByRole('button', { name: /已忘记（可恢复）1/ }))
-    fireEvent.click(screen.getByRole('button', { name: '恢复 Memory 3' }))
+    fireEvent.click(screen.getByRole('button', { name: '恢复 Memory' }))
 
     await waitFor(() => expect(toastError).toHaveBeenCalledWith('操作已提交，列表刷新失败'))
     expect(screen.getByText('操作已提交，列表刷新失败')).toBeInTheDocument()
@@ -229,9 +285,9 @@ describe('AgentMemories', () => {
     })
     renderAgentPage()
 
-    const expand = await screen.findByRole('button', { name: '展开 Memory 1' })
+    const expand = await screen.findByRole('button', { name: '展开 Memory' })
     fireEvent.click(expand)
-    expect(screen.getByRole('button', { name: '收起 Memory 1' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '收起 Memory' })).toBeInTheDocument()
   })
 })
 
@@ -257,7 +313,7 @@ describe('RepoMemories', () => {
 
     expect(await screen.findByRole('heading', { name: 'Repo Memory' })).toBeInTheDocument()
     expect(list).toHaveBeenCalledWith({ scope: 'repo', repoId: 7 })
-    expect(screen.getByText('贡献 Agent #5')).toBeInTheDocument()
+    expect(screen.getByText('贡献 Agent Builder Agent')).toBeInTheDocument()
     expect(screen.getByText('用于 4 个任务')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /新增/ }))

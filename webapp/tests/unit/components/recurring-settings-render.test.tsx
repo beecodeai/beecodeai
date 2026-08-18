@@ -63,9 +63,9 @@ describe('RecurringSettings Agent picker', () => {
 
     render(<RecurringSettings state={state} onChange={vi.fn()} agents={agents} />)
 
-    expect(screen.getAllByText('Alpha Computer / Alpha · #1')).toHaveLength(2)
-    fireEvent.click(screen.getAllByRole('button', { name: /Alpha Computer \/ Alpha · #1/ })[0])
-    expect(screen.getByText('Retired Computer（已删除） / Beta · #2')).toBeInTheDocument()
-    expect(screen.getByText('Provider #22')).toBeInTheDocument()
+    expect(screen.getAllByText('Alpha Computer / Alpha')).toHaveLength(2)
+    fireEvent.click(screen.getAllByRole('button', { name: /Alpha Computer \/ Alpha/ })[0])
+    expect(screen.getByText('Retired Computer（已删除） / Beta')).toBeInTheDocument()
+    expect(screen.queryByText(/Provider #/)).not.toBeInTheDocument()
   })
 })

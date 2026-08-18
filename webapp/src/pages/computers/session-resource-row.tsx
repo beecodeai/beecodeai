@@ -7,6 +7,7 @@
 
 import { Loader2, X } from 'lucide-react'
 import { Badge } from '@/components/ui'
+import { formatTaskReference } from '@/lib/display-labels'
 import { getRuntimeLabel } from '@/lib/runtime-labels'
 import type { DaemonResourceSession, RuntimeInfo } from '@/lib/schemas/computer-capabilities'
 import { cn } from '@/lib/utils'
@@ -72,8 +73,8 @@ export function SessionResourceRow({
 }) {
   const interrupted = session.breaker.state === 'interrupted'
   const noop = session.isolation === 'noop'
-  const title = session.taskTitle || session.taskId
-  const agentLabel = session.agentName || session.agentId
+  const title = session.taskTitle || formatTaskReference(session.taskId, null)
+  const agentLabel = session.agentName || '已删除 Agent'
   const cpuPct =
     session.cpu.quotaCores > 0 ? Math.min(1, session.cpu.cores / session.cpu.quotaCores) : 0
   const memPct =

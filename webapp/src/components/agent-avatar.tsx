@@ -1,7 +1,7 @@
 /**
  * AgentAvatar — Agent 彩色方块头像
  *
- * 根据 agentId 自动截取最多 4 个字符，自适应布局：
+ * 根据 Agent 名称自动截取最多 4 个字符，自适应布局：
  * - 1-2 字符：单行居中
  * - 3 字符：上1下2
  * - 4 字符：上2下2
@@ -26,14 +26,13 @@ function getInitialsLines(name: string): string[] {
 }
 
 interface AgentAvatarProps {
-  agentId: number
+  name: string
   className?: string
 }
 
-export function AgentAvatar({ agentId, className }: AgentAvatarProps) {
-  const idText = String(agentId)
-  const bgColor = getAgentColor(idText)
-  const lines = getInitialsLines(idText)
+export function AgentAvatar({ name, className }: AgentAvatarProps) {
+  const bgColor = getAgentColor(name)
+  const lines = getInitialsLines(name)
   const isMultiline = lines.length > 1
 
   return (

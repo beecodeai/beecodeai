@@ -238,7 +238,7 @@ export function AgentDetail() {
 
   return (
     <PageLayout>
-      <PageHeader title={`${agent.name} · #${agent.id}`} backButton="/agents" />
+      <PageHeader title={agent.name} backButton="/agents" />
       <div className="flex-1 overflow-auto">
         <div className="mt-2 divide-y divide-border">
           <section
@@ -335,7 +335,7 @@ export function AgentDetail() {
               step="1"
               value={order}
               onChange={(e) => setOrder(e.target.value)}
-              placeholder="留空则按 ID 排序"
+              placeholder="留空则使用默认排序"
               disabled={saving || deleting}
             />
             <p className="text-xs text-muted-foreground">数字越小越靠前，留空排在最后</p>
@@ -395,7 +395,7 @@ export function AgentDetail() {
             (computer) =>
               ({
                 id: computer.id,
-                label: `${computer.name} · #${computer.id}`,
+                label: computer.name,
                 subtitle: undefined,
               }) satisfies PickerItem,
           )}

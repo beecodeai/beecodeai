@@ -145,9 +145,10 @@ describe('PullRequestDetailSheet', () => {
           ],
         }),
         'example',
+        'GPT Sol',
       ),
     ).toContain(
-      '[@example](mention://agent/example) 请处理 https://github.com/acme/app/pull/42：源分支落后 main 3 个提交',
+      '[@GPT Sol](mention://agent/example) 请处理 https://github.com/acme/app/pull/42：源分支落后 main 3 个提交',
     )
   })
 
@@ -173,6 +174,7 @@ describe('PullRequestDetailSheet', () => {
           ],
         }),
         'example',
+        'GPT Sol',
       ),
     ).toContain('CI 有 2 项失败：unit、lint')
   })

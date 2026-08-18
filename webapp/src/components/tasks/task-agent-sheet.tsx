@@ -4,7 +4,7 @@ import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/u
 import type { TaskConfig, TaskRole } from '@/lib/schemas/task-events.js'
 import { cn } from '@/lib/utils.js'
 import type { AgentConfig } from '@/services/agent-store.js'
-import { getComputerOwnedAgentLabel } from '@/services/computer-ownership'
+import { getComputerLabel } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
 
 type ActionKind = 'executor' | 'reviewer' | 'status'
@@ -106,7 +106,6 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
           {orderedAgents.map((agent) => {
             const isMember = members.has(agent.id)
-            const metadata = [agent.providerId, agent.builtinModel].filter(Boolean).join(' · ')
             const paused = task.pausedAgentIds.includes(agent.id)
             const executor = task.executorAgentId === agent.id
             const reviewer = task.reviewerAgentId === agent.id
@@ -122,7 +121,7 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
               >
                 <button
                   type="button"
-                  aria-label={`引用 ${agent.id}`}
+                  aria-label={`引用 ${agent.name}`}
                   onClick={() => {
                     onMention(agent.id)
                     onClose()
@@ -130,19 +129,17 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
                   className="min-w-0 flex-1 min-h-11 text-left"
                 >
                   <p className="truncate text-[17px] font-medium leading-6 text-slate-900">
-                    {getComputerOwnedAgentLabel(agent, computers)}
+                    {agent.name}
                   </p>
-                  {metadata && (
-                    <p className="mt-0.5 truncate text-[13px] leading-5 text-slate-400">
-                      {metadata}
-                    </p>
-                  )}
+                  <p className="mt-0.5 truncate text-[13px] leading-5 text-slate-400">
+                    {getComputerLabel(agent.computerId, computers)}
+                  </p>
                 </button>
                 {isMember && (
                   <>
                     <button
                       type="button"
-                      aria-label={`设 ${agent.id} 为执行者`}
+                      aria-label={`设 ${agent.name} 为执行者`}
                       aria-pressed={executor}
                       aria-disabled={pendingActions.executor !== null}
                       onClick={() => {
@@ -165,7 +162,7 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
                     </button>
                     <button
                       type="button"
-                      aria-label={`设 ${agent.id} 为审查者`}
+                      aria-label={`设 ${agent.name} 为审查者`}
                       aria-pressed={reviewer}
                       aria-disabled={pendingActions.reviewer !== null}
                       onClick={() => {
@@ -188,7 +185,7 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
                     </button>
                     <button
                       type="button"
-                      aria-label={displayedPaused ? `恢复 ${agent.id}` : `待命 ${agent.id}`}
+                      aria-label={displayedPaused ? `恢复 ${agent.name}` : `待命 ${agent.name}`}
                       aria-disabled={pendingActions.status !== null}
                       onClick={() =>
                         run('status', `${paused ? 'resume' : 'pause'}:${agent.id}`, () =>

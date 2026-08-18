@@ -51,7 +51,7 @@ it('loads repository choices when opened directly after a page reload', async ()
   )
 
   expect(screen.getByPlaceholderText('清单名称')).toHaveValue('Release repos')
-  expect(screen.getByText('Repo 1 · #1')).toBeInTheDocument()
+  expect(screen.getByText('Repo 1')).toBeInTheDocument()
   await waitFor(() => expect(fetchCollections).toHaveBeenCalledOnce())
   expect(fetchRepos).toHaveBeenCalledOnce()
 })

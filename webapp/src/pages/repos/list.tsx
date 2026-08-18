@@ -114,7 +114,7 @@ export function ReposList() {
 
                   <div className="flex-1 min-w-0">
                     <div className="text-[17px] font-medium text-foreground truncate">
-                      {repo.name} · #{repo.id}
+                      {repo.name}
                     </div>
                     <div className="flex items-center gap-1 text-xs text-muted-foreground mt-0.5 truncate">
                       {repo.repoType === 'local_path' ? (

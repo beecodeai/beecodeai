@@ -20,17 +20,6 @@ export function ComputerCreate() {
           <p className="text-sm text-muted-foreground">
             按照以下步骤安装电脑。安装命令只在本次创建结果中展示。
           </p>
-          <section>
-            <h2 className="mb-2 text-sm font-medium">Computer ID</h2>
-            <pre className="overflow-auto rounded-lg bg-muted p-3 text-xs">{result.computerId}</pre>
-            <Button
-              className="mt-2"
-              variant="outline"
-              onClick={() => void copy(String(result.computerId))}
-            >
-              复制 ID
-            </Button>
-          </section>
           <ol className="space-y-5">
             <li>
               <h2 className="mb-2 text-sm font-medium">1. 下载并解压安装包</h2>

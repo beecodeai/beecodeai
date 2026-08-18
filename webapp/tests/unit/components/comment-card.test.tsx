@@ -120,7 +120,7 @@ describe('CommentCard', () => {
 
   // ---- 跨任务标签回归测试 ----
 
-  it('agent 跨任务评论显示 via #taskId 标签，点击后导航到来源任务', () => {
+  it('agent 跨任务评论显示 repoName#taskId 标签，点击后导航到来源任务', () => {
     const crossTaskComment: CommentEvent = {
       ...agentComment,
       authorTaskId: 'task-cross-42',
@@ -136,14 +136,14 @@ describe('CommentCard', () => {
       </MemoryRouter>,
     )
     // 标签可见
-    const tag = screen.getByText('via #task-cross-42')
+    const tag = screen.getByText('via 未知代码库#task-cross-42')
     expect(tag).toBeInTheDocument()
     // 点击后路由变为 /tasks/task-cross-42
     fireEvent.click(tag)
     expect(screen.getByTestId('location').textContent).toBe('/tasks/task-cross-42')
   })
 
-  it('同任务 agent 评论不显示 via #taskId 标签', () => {
+  it('同任务 agent 评论不显示跨任务标签', () => {
     const sameTaskComment: CommentEvent = {
       ...agentComment,
       authorTaskId: 'same-task',

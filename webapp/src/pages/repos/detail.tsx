@@ -173,7 +173,7 @@ export function RepoDetail() {
 
   return (
     <PageLayout>
-      <PageHeader title={`${repo.name} · #${repo.id}`} backButton />
+      <PageHeader title={repo.name} backButton />
 
       {/* Form */}
       <div className="flex-1 overflow-auto">

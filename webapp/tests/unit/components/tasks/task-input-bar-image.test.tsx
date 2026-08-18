@@ -118,7 +118,7 @@ function uploaded(file: File, id = 'att-1') {
 
 // ── Constants ──
 const PROPS = {
-  taskId: 't1',
+  taskId: 1,
   onSend: vi.fn().mockResolvedValue(true),
   onCloseTask: vi.fn(),
   onReopenTask: vi.fn(),
@@ -126,16 +126,15 @@ const PROPS = {
   isClosed: false,
 }
 const TASK = {
-  id: 't1',
-  num: 1,
-  repoId: 'repo-1',
+  id: 1,
+  repoId: 1,
   title: 'Task',
   description: '',
   status: 'open' as const,
-  agentIds: ['alpha'],
+  agentIds: [1],
   pausedAgentIds: [],
-  executorAgentId: 'alpha',
-  reviewerAgentId: 'alpha',
+  executorAgentId: 1,
+  reviewerAgentId: 1,
   workflowStage: 'discussing' as const,
   privilegedMode: false,
   lastEventId: 1,
@@ -153,8 +152,10 @@ const TASK = {
 }
 const AGENTS = [
   {
-    id: 'alpha',
-    providerId: 'provider-a',
+    id: 1,
+    computerId: 1,
+    name: 'Alpha',
+    providerId: null,
     builtinModel: '',
     description: '',
     runtimeType: '',
@@ -163,8 +164,10 @@ const AGENTS = [
     updatedAt: 1,
   },
   {
-    id: 'gamma',
-    providerId: 'provider-g',
+    id: 2,
+    computerId: 1,
+    name: 'Gamma',
+    providerId: null,
     builtinModel: '',
     description: '',
     runtimeType: '',
@@ -269,7 +272,7 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
 
     expect(mockUpload).toHaveBeenCalledTimes(1)
     await waitFor(() => {
-      const d = useTaskDraftStore.getState().drafts.t1
+      const d = useTaskDraftStore.getState().drafts[1]
       expect(d?.attachments).toHaveLength(1)
       expect(d?.attachments[0]?.contentRef).toBe('attachment://att-1')
     })
@@ -354,7 +357,7 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
 
     expect(mockUpload).toHaveBeenCalledTimes(1)
     await waitFor(() => {
-      expect(useTaskDraftStore.getState().drafts.t1?.attachments).toHaveLength(1)
+      expect(useTaskDraftStore.getState().drafts[1]?.attachments).toHaveLength(1)
     })
     expect(card.querySelector('.text-primary')).toBeNull()
   })
@@ -436,7 +439,7 @@ describe('TaskInputBar — 多文件上传', () => {
     })
 
     await waitFor(() => {
-      expect(useTaskDraftStore.getState().drafts.t1?.attachments).toEqual([
+      expect(useTaskDraftStore.getState().drafts[1]?.attachments).toEqual([
         expect.objectContaining({ name: 'a.pdf', contentRef: 'attachment://att-a' }),
       ])
     })
@@ -463,7 +466,7 @@ describe('TaskInputBar — 多文件上传', () => {
     })
 
     await waitFor(() => {
-      expect(useTaskDraftStore.getState().drafts.t1?.attachments).toEqual([
+      expect(useTaskDraftStore.getState().drafts[1]?.attachments).toEqual([
         expect.objectContaining({ name: 'a.pdf', contentRef: 'attachment://att-a' }),
       ])
       expect(toast.error).toHaveBeenCalledWith('b.pdf 上传失败')
@@ -525,9 +528,9 @@ describe('TaskInputBar — 回归测试', () => {
     render(<TaskInputBar {...PROPS} {...AGENT_PROPS} />)
     fireEvent.click(screen.getByRole('button', { name: '智能体' }))
 
-    fireEvent.click(screen.getByRole('button', { name: '引用 gamma' }))
+    fireEvent.click(screen.getByRole('button', { name: '引用 Gamma' }))
 
-    expect(editorMethods.insertMention).toHaveBeenCalledWith('gamma')
+    expect(editorMethods.insertMention).toHaveBeenCalledWith(2, 'Gamma')
     await waitFor(() => expect(editorMethods.focus).toHaveBeenCalledTimes(1))
   })
 
@@ -543,7 +546,7 @@ describe('TaskInputBar — 回归测试', () => {
       status: 'ready' as const,
     }
     useTaskDraftStore.setState({
-      drafts: { t1: { text: '保留草稿', attachments: [attachment] } },
+      drafts: { 1: { text: '保留草稿', attachments: [attachment] } },
     })
     render(<TaskInputBar {...PROPS} onSend={onSend} />)
     fireEvent.click(screen.getByTitle(SEND_TITLE))
@@ -551,7 +554,7 @@ describe('TaskInputBar — 回归测试', () => {
     await waitFor(() =>
       expect(onSend).toHaveBeenCalledWith('保留草稿\n\n[report.pdf](attachment://att-report)'),
     )
-    expect(useTaskDraftStore.getState().drafts.t1).toEqual({
+    expect(useTaskDraftStore.getState().drafts[1]).toEqual({
       text: '保留草稿',
       attachments: [attachment],
     })
@@ -579,7 +582,7 @@ describe('TaskInputBar — 回归测试', () => {
 
   it('Workflow 操作复用评论框提交', async () => {
     const onSend = vi.fn().mockResolvedValue(true)
-    useTaskDraftStore.setState({ drafts: { t1: { text: '同意按方案实施', attachments: [] } } })
+    useTaskDraftStore.setState({ drafts: { 1: { text: '同意按方案实施', attachments: [] } } })
     render(<TaskInputBar {...PROPS} onSend={onSend} currentWorkflowStage="proposed" />)
 
     fireEvent.click(screen.getByRole('button', { name: '流程' }))
@@ -641,7 +644,7 @@ describe('TaskInputBar — 回归测试', () => {
 
     // Set up draft with text so handleSend would normally proceed
     useTaskDraftStore.setState({
-      drafts: { t1: { text: 'hello', attachments: [] } },
+      drafts: { 1: { text: 'hello', attachments: [] } },
     })
 
     // Start an upload

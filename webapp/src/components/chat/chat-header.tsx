@@ -4,8 +4,8 @@
  * 统一布局（移动端 + 桌面端）：
  *   - 返回按钮（左）
  *   - 信息区域（中左，可点击 → SessionInfoSheet）
- *     - 主标题：Agent 显示名称 + agentId + 上下文环形指示器
- *     - 副标题：branch · providerId
+ *     - 主标题：Agent 显示名称 + 上下文环形指示器
+ *     - 副标题：branch
  *   - 历史入口按钮（右 → SessionHistorySheet）
  */
 import { ArrowLeft, Clock, Loader2 } from 'lucide-react'
@@ -29,7 +29,6 @@ interface ChatHeaderProps {
 
 export function ChatHeader({
   agent,
-  agentId,
   contextUsage,
   gitInfo,
   onBack,
@@ -37,11 +36,10 @@ export function ChatHeader({
   onOpenHistory,
   historyLoading,
 }: ChatHeaderProps) {
-  const displayName = agent?.name ?? `已删除 Agent #${agentId}`
+  const displayName = agent?.name ?? '已删除 Agent'
 
   const subtitleParts: string[] = []
   if (gitInfo) subtitleParts.push(getGitBranchLabel(gitInfo.branch))
-  if (agent?.providerId) subtitleParts.push(`#${agent.providerId}`)
   const subtitle = subtitleParts.join(' · ')
 
   return (
@@ -62,7 +60,6 @@ export function ChatHeader({
             <span className="font-semibold text-[17px] text-foreground truncate">
               {displayName}
             </span>
-            <span className="text-xs text-muted-foreground truncate">(#${agentId})</span>
             <ContextRingIndicator contextUsage={contextUsage} />
           </div>
           {subtitle && (

@@ -34,7 +34,7 @@ export function useRepoCredentials(initialIds: number[] = []) {
 
   const selectedCredentials: SelectedCredential[] = credentialIds.map((id) => {
     const ds = credentials.find((d) => d.id === id)
-    return { id, name: ds?.name ?? `#${id}`, description: ds?.description ?? '' }
+    return { id, name: ds?.name ?? '已删除 Credential', description: ds?.description ?? '' }
   })
 
   const pickerItems: PickerItem[] = credentials.map((ds) => ({
