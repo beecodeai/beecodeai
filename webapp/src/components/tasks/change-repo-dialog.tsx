@@ -92,7 +92,7 @@ export function ChangeRepoDialog({ open, onClose, taskId, currentRepoId }: Chang
                           : 'border border-border text-foreground active:bg-muted/50',
                       )}
                     >
-                      {repo.name} · #{repo.id}
+                      {repo.name}
                     </button>
                   ))}
                 </div>

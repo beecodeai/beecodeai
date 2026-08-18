@@ -1,7 +1,7 @@
 /**
  * TaskDetailSheet — 任务详情 Bottom Sheet
  *
- * 信息分组：标题 / 任务 ID（可复制）/ 状态 / 阶段（纯展示）/ 统计 / 时间 / 重复配置
+ * 信息分组：标题 / 任务引用（可复制）/ 状态 / 阶段（纯展示）/ 统计 / 时间 / 重复配置
  * 点击 DrawerHeader 右上角铅笔图标跳转 Task 编辑页。
  */
 import { Check, Copy, Pencil, UserMinus } from 'lucide-react'
@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/drawer'
 import { Switch } from '@/components/ui/switch'
 import { useClipboard } from '@/hooks/use-clipboard'
+import { formatTaskReference } from '@/lib/display-labels'
 import { describeRrule } from '@/lib/rrule-utils'
 import type { TaskConfig, TaskEvent } from '@/lib/schemas/task-events'
 import { cn } from '@/lib/utils'
@@ -24,6 +25,7 @@ import { formatDateTime } from '@/utils/time-format'
 
 interface TaskDetailSheetProps {
   task: TaskConfig
+  repoName?: string | null
   /** 事件日志，用于统计评论数 / 事件数 */
   eventLogs: TaskEvent[]
   open: boolean
@@ -35,6 +37,7 @@ interface TaskDetailSheetProps {
 
 export function TaskDetailSheet({
   task,
+  repoName,
   eventLogs,
   open,
   onClose,
@@ -65,7 +68,7 @@ export function TaskDetailSheet({
   }
 
   const handleCopyTaskId = () => {
-    const markdown = `[#${task.id}](mention://task/${task.id})`
+    const markdown = `[${formatTaskReference(task.id, repoName)}](mention://task/${task.id})`
     copy(markdown)
   }
 
@@ -114,7 +117,7 @@ export function TaskDetailSheet({
           {/* 任务 ID + 复制 */}
           <div className="flex items-center gap-2">
             <span className="text-[13px] text-slate-500 font-mono truncate flex-1 min-w-0">
-              {task.id}
+              {formatTaskReference(task.id, repoName)}
             </span>
             <button
               type="button"

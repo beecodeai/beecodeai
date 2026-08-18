@@ -125,7 +125,7 @@ export function Models() {
                 <button
                   type="button"
                   key={provider.id}
-                  aria-label={`打开模型 ${provider.id}`}
+                  aria-label={`打开模型 ${provider.name}`}
                   onClick={() => navigate(`/models/${provider.id}/edit`)}
                   className="w-full flex items-center gap-3 px-4 py-3 text-left active:bg-muted/50 transition-colors"
                 >
@@ -134,10 +134,10 @@ export function Models() {
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="text-[17px] font-medium text-foreground truncate">
-                      {provider.id}
+                      {provider.name}
                       {provider.order != null && (
                         <span className="ml-1.5 text-[11px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded align-middle">
-                          #{provider.order}
+                          顺序 {provider.order}
                         </span>
                       )}
                     </div>

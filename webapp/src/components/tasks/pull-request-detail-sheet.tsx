@@ -46,6 +46,7 @@ interface PullRequestDetailSheetProps {
   taskId: number
   executorSessionId: number | null
   executorAgentId: number | null
+  executorAgentName?: string
   onAgentAction: (content: string) => Promise<boolean>
   onSnapshotLoaded?: (link: PullRequestLink, snapshot: PullRequestSnapshot) => void
   link: PullRequestLink | null
@@ -57,6 +58,7 @@ export function PullRequestDetailSheet({
   taskId,
   executorSessionId,
   executorAgentId,
+  executorAgentName,
   onAgentAction,
   onSnapshotLoaded,
   link,
@@ -176,16 +178,22 @@ export function PullRequestDetailSheet({
       setAgentMessage(null)
       try {
         const ok = await onAgentAction(
-          buildPullRequestAgentPrompt(action, link, snapshot, executorAgentId),
+          buildPullRequestAgentPrompt(
+            action,
+            link,
+            snapshot,
+            executorAgentId,
+            executorAgentName ?? '已删除 Agent',
+          ),
         )
-        setAgentMessage(ok ? `已发送给 ${executorAgentId}` : '评论发送失败')
+        setAgentMessage(ok ? `已发送给 ${executorAgentName ?? '已删除 Agent'}` : '评论发送失败')
       } catch {
         setAgentMessage('评论发送失败')
       } finally {
         setAgentSubmitting(false)
       }
     },
-    [agentSubmitting, executorAgentId, link, onAgentAction, snapshot],
+    [agentSubmitting, executorAgentId, executorAgentName, link, onAgentAction, snapshot],
   )
 
   const actions = snapshot && !pendingConfirmation ? getPullRequestActions(snapshot) : []

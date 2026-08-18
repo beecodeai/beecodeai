@@ -1,5 +1,6 @@
 import { memo, useMemo } from 'react'
 import { AgentStateBadge } from '@/components/agent-state-badge'
+import { useAgentStore } from '@/services/agent-store'
 import { getKnownComputerReachability } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
 import { deriveSessionPresentation } from '@/services/session-presentation'
@@ -16,6 +17,7 @@ export const AgentButtonRow = memo(function AgentButtonRow({
 }: AgentButtonRowProps) {
   const sessionsMap = useSessionStore((state) => state.sessions)
   const computers = useComputerStore((state) => state.computers)
+  const agents = useAgentStore((state) => state.agents)
   const sessions = useMemo(
     () => (sessionsMap[taskId] ?? []).toSorted((left, right) => right.createdAt - left.createdAt),
     [sessionsMap, taskId],
@@ -46,7 +48,7 @@ export const AgentButtonRow = memo(function AgentButtonRow({
             >
               <AgentStateBadge
                 state={presentation.badgeState}
-                name={`#${session.agentId}`}
+                name={agents.find((agent) => agent.id === session.agentId)?.name ?? '已删除 Agent'}
                 size="md"
                 label={presentation.badgeLabel}
                 reachability={presentation.reachability}

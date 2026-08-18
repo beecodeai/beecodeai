@@ -94,9 +94,7 @@ export function CollectionCreate() {
                     className="pointer-events-none"
                   />
                   <div className="flex-1 min-w-0">
-                    <div className="text-[17px] text-foreground truncate">
-                      {repo.name} · #{repo.id}
-                    </div>
+                    <div className="text-[17px] text-foreground truncate">{repo.name}</div>
                     {repo.description && (
                       <div className="text-xs text-muted-foreground mt-0.5 truncate">
                         {repo.description}

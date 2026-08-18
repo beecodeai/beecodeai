@@ -342,7 +342,7 @@ export function RepoCreate() {
             ({
               id: computer.id,
               label: computer.name,
-              subtitle: `#${computer.id}`,
+              subtitle: undefined,
             }) satisfies PickerItem,
         )}
         selectedId={computerId}

@@ -98,7 +98,7 @@ export function MemoryList({
                       <Button
                         variant="outline"
                         size="sm"
-                        aria-label={`恢复 Memory ${memory.id}`}
+                        aria-label="恢复 Memory"
                         disabled={busyId === memory.id}
                         onClick={() => onRestore(memory)}
                       >
@@ -108,7 +108,7 @@ export function MemoryList({
                         variant="ghost"
                         size="sm"
                         className="text-destructive"
-                        aria-label={`永久删除 Memory ${memory.id}`}
+                        aria-label="永久删除 Memory"
                         onClick={() => onPurge(memory)}
                       >
                         <Trash2 size={15} className="mr-1" /> 永久删除

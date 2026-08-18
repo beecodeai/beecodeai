@@ -6,7 +6,7 @@ import type { TaskConfig } from '@/lib/schemas/task-events.js'
 
 const TASK: TaskConfig = {
   id: 101,
-  repoId: 'repo',
+  repoId: 1,
   title: '六阶段流程',
   description: '',
   status: 'open',
@@ -34,11 +34,11 @@ describe('TaskDetailHeader workflow badge', () => {
   it('在任务编号右侧显示 Workflow 阶段和小型特权标识，不显示 legacy Stage', () => {
     render(
       <MemoryRouter>
-        <TaskDetailHeader task={TASK} />
+        <TaskDetailHeader task={TASK} repoName="BeeCodeAI" />
       </MemoryRouter>,
     )
 
-    expect(screen.getByText('#101')).toBeInTheDocument()
+    expect(screen.getByText('BeeCodeAI#101')).toBeInTheDocument()
     expect(screen.getByText('验收')).toBeInTheDocument()
     expect(screen.getByText('特权')).toBeInTheDocument()
   })

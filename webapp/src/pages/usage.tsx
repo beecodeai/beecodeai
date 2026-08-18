@@ -28,7 +28,7 @@ export function UsagePage() {
   const computerItems: PickerItem[] = computers.map((computer) => ({
     id: computer.id,
     label: computer.name,
-    subtitle: `#${computer.id}`,
+    subtitle: undefined,
   }))
   const isGenerating = loading || (!!computerId && !report && !error)
   const daily = useMemo(() => combineDailyUsage(report?.sources ?? []), [report])

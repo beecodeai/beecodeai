@@ -175,11 +175,6 @@ export function RecurringSettings({
                   ? getComputerOwnedAgentLabel(selectedAgent, computers)
                   : '选择 Agent'}
               </span>
-              {selectedAgent && (
-                <span className="text-[12px] text-muted-foreground shrink-0">
-                  {selectedAgent.providerId}
-                </span>
-              )}
             </button>
           </div>
         </div>
@@ -193,7 +188,7 @@ export function RecurringSettings({
           (a): PickerItem => ({
             id: a.id,
             label: getComputerOwnedAgentLabel(a, computers),
-            subtitle: a.providerId === null ? undefined : `Provider #${a.providerId}`,
+            subtitle: undefined,
           }),
         )}
         selectedId={state.recurringAgentId}

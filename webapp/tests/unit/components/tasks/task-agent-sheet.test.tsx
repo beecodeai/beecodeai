@@ -66,7 +66,8 @@ describe('TaskAgentSheet', () => {
     const sheet = screen.getByRole('dialog')
     expect(sheet).toHaveClass('min-h-[30vh]', 'max-h-[70vh]')
 
-    const agentList = screen.getByRole('button', { name: '引用 1' }).parentElement?.parentElement
+    const agentList = screen.getByRole('button', { name: '引用 Alpha' }).parentElement
+      ?.parentElement
     expect(agentList).toHaveClass('min-h-0', 'flex-1', 'overflow-y-auto')
   })
 
@@ -84,14 +85,14 @@ describe('TaskAgentSheet', () => {
       />,
     )
 
-    const name = screen.getByText('11（未知 Computer） / Alpha · #1')
-    expect(name).toHaveClass('text-[17px]', 'leading-6')
-    expect(screen.getByText('21')).toHaveClass(
-      'mt-0.5',
+    const name = screen.getByText('Alpha')
+    expect(name).toHaveClass('text-[17px]', 'leading-5')
+    expect(screen.getAllByText('未知 Computer')[0]).toHaveClass(
       'text-[13px]',
-      'leading-5',
+      'leading-4',
       'text-slate-400',
     )
+    expect(screen.getAllByText('未知 Computer')[0]).not.toHaveClass('mt-0.5')
   })
 
   it('父组件无关更新时不重新渲染 Sheet 列表', () => {
@@ -140,18 +141,18 @@ describe('TaskAgentSheet', () => {
       screen
         .getAllByRole('button', { name: /引用/ })
         .map((node) => node.getAttribute('aria-label')),
-    ).toEqual(['引用 2', '引用 1', '引用 3'])
-    expect(screen.getByRole('button', { name: '设 2 为执行者' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '设 1 为执行者' })).toHaveAttribute(
+    ).toEqual(['引用 Beta', '引用 Alpha', '引用 Gamma'])
+    expect(screen.getByRole('button', { name: '设 Beta 为执行者' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '设 Alpha 为执行者' })).toHaveAttribute(
       'aria-pressed',
       'true',
     )
-    expect(screen.getByRole('button', { name: '设 2 为审查者' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: '设 Beta 为审查者' })).toHaveAttribute(
       'aria-pressed',
       'true',
     )
-    expect(screen.getByRole('button', { name: '恢复 2' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '设 3 为执行者' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '恢复 Beta' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '设 Gamma 为执行者' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '添加 3' })).not.toBeInTheDocument()
   })
 
@@ -172,11 +173,11 @@ describe('TaskAgentSheet', () => {
       />,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: '引用 3' }))
+    fireEvent.click(screen.getByRole('button', { name: '引用 Gamma' }))
     expect(onMention).toHaveBeenCalledWith(3)
     expect(onClose).toHaveBeenCalledTimes(1)
 
-    fireEvent.click(screen.getByRole('button', { name: '设 2 为执行者' }))
+    fireEvent.click(screen.getByRole('button', { name: '设 Beta 为执行者' }))
     expect(onAssignRole).toHaveBeenCalledWith(2, 'executor')
     expect(onClose).toHaveBeenCalledTimes(1)
   })
@@ -196,8 +197,8 @@ describe('TaskAgentSheet', () => {
       />,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: '设 1 为执行者' }))
-    fireEvent.click(screen.getByRole('button', { name: '设 2 为审查者' }))
+    fireEvent.click(screen.getByRole('button', { name: '设 Alpha 为执行者' }))
+    fireEvent.click(screen.getByRole('button', { name: '设 Beta 为审查者' }))
 
     expect(onAssignRole).not.toHaveBeenCalled()
   })
@@ -245,7 +246,7 @@ describe('TaskAgentSheet', () => {
       />,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: '设 2 为执行者' }))
+    fireEvent.click(screen.getByRole('button', { name: '设 Beta 为执行者' }))
 
     const executorButtons = screen.getAllByRole('button', { name: /为执行者/ })
     expect(executorButtons.every((button) => !(button as HTMLButtonElement).disabled)).toBe(true)
@@ -260,7 +261,7 @@ describe('TaskAgentSheet', () => {
         .getAllByRole('button', { name: /为审查者/ })
         .every((button) => !(button as HTMLButtonElement).disabled),
     ).toBe(true)
-    fireEvent.click(screen.getByRole('button', { name: '待命 1' }))
+    fireEvent.click(screen.getByRole('button', { name: '待命 Alpha' }))
     expect(onPause).toHaveBeenCalledWith(1)
 
     await act(async () => resolveExecutor())
@@ -285,25 +286,32 @@ describe('TaskAgentSheet', () => {
     }
     const { rerender } = render(<TaskAgentSheet {...props} task={task as any} />)
 
-    fireEvent.click(screen.getByRole('button', { name: '待命 1' }))
+    fireEvent.click(screen.getByRole('button', { name: '待命 Alpha' }))
 
     expect(
-      screen.getByRole('button', { name: '待命 1' }).querySelector('.animate-spin'),
+      screen.getByRole('button', { name: '待命 Alpha' }).querySelector('.animate-spin'),
     ).toBeTruthy()
-    expect(screen.getByRole('button', { name: '恢复 2' }).querySelector('.animate-spin')).toBeNull()
-    expect(screen.getByRole('button', { name: '恢复 2' })).toHaveAttribute('aria-disabled', 'true')
-    expect(screen.getByRole('button', { name: '恢复 2' })).not.toBeDisabled()
+    expect(
+      screen.getByRole('button', { name: '恢复 Beta' }).querySelector('.animate-spin'),
+    ).toBeNull()
+    expect(screen.getByRole('button', { name: '恢复 Beta' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    expect(screen.getByRole('button', { name: '恢复 Beta' })).not.toBeDisabled()
 
     rerender(
       <TaskAgentSheet {...props} task={{ ...task, agentIds: [], pausedAgentIds: [1, 2] } as any} />,
     )
 
-    expect(screen.getByRole('button', { name: '待命 1' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '恢复 1' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '待命 Alpha' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '恢复 Alpha' })).not.toBeInTheDocument()
 
     await act(async () => resolvePause())
 
-    expect(screen.getByRole('button', { name: '恢复 1' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '恢复 1' }).querySelector('.animate-spin')).toBeNull()
+    expect(screen.getByRole('button', { name: '恢复 Alpha' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: '恢复 Alpha' }).querySelector('.animate-spin'),
+    ).toBeNull()
   })
 })

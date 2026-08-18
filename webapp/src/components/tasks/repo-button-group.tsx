@@ -55,7 +55,7 @@ export function RepoButtonGroup({
                   disabled ? 'opacity-60 cursor-not-allowed' : !isSelected && 'active:bg-muted/50',
                 )}
               >
-                {repo.name} · #{repo.id}
+                {repo.name}
               </button>
             )
           })}

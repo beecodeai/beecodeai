@@ -116,6 +116,9 @@ export function CollectionDetail() {
       {/* Form */}
       <div className="flex-1 overflow-auto">
         <div className="mt-2 divide-y divide-border">
+          <FormField label="ID">
+            <Input value={String(collection.id)} readOnly className="bg-muted/30 font-mono" />
+          </FormField>
           <FormField label="清单名称">
             <Input
               type="text"
@@ -151,9 +154,7 @@ export function CollectionDetail() {
                     className="pointer-events-none"
                   />
                   <div className="flex-1 min-w-0">
-                    <div className="text-[17px] text-foreground truncate">
-                      {repo.name} · #{repo.id}
-                    </div>
+                    <div className="text-[17px] text-foreground truncate">{repo.name}</div>
                     {repo.description && (
                       <div className="text-xs text-muted-foreground mt-0.5 truncate">
                         {repo.description}

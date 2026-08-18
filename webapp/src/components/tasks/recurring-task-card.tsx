@@ -4,7 +4,7 @@
  * 设计要点：
  *   - Grid 布局：3 行 × 2 列
  *     row 1: 状态点 + 标题（flex-1，截断省略） + 触发规则胶囊
- *     row 2: #TaskID · Agent 徽章（执行中）
+ *     row 2: RepoName#TaskID · Agent 徽章（执行中）
  *     row 3: Comment 预览
  *     row 2-3 右列: 执行按钮（垂直居中，仅待执行）
  *   - 触发规则胶囊：浅色填充 + 主色文字 + 类型图标（按 daily/weekly/monthly/manual 配色）
@@ -15,11 +15,14 @@
 import { Calendar, CalendarDays, Clock, Hand, Loader2, Settings2, Timer, Zap } from 'lucide-react'
 import { useMemo } from 'react'
 import { AgentStateBadge } from '@/components/agent-state-badge'
+import { formatTaskReference } from '@/lib/display-labels'
 import { classifyRrule, describeRrule, type RecurrenceKind } from '@/lib/rrule-utils'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import { cn } from '@/lib/utils'
+import { useAgentStore } from '@/services/agent-store'
 import { getKnownComputerReachability } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
+import { useRepoStore } from '@/services/repo-store'
 import {
   deriveSessionPresentation,
   getLatestSessionProjection,
@@ -109,6 +112,8 @@ export function RecurringTaskCard({
   // 只订阅当前 task 的 sessions，避免全局 sessions 变化导致所有卡片重渲染
   const taskSessions = useSessionStore((s) => s.sessions[task.id])
   const computers = useComputerStore((state) => state.computers)
+  const agents = useAgentStore((state) => state.agents)
+  const repos = useRepoStore((state) => state.repos)
   const agentStates = useMemo(
     () =>
       task.agentIds.map((agentId) => {
@@ -125,9 +130,13 @@ export function RecurringTaskCard({
               ),
             })
           : null
-        return { id: agentId, presentation }
+        return {
+          id: agentId,
+          name: agents.find((agent) => agent.id === agentId)?.name ?? '已删除 Agent',
+          presentation,
+        }
       }),
-    [computers, taskSessions, task.agentIds],
+    [agents, computers, taskSessions, task.agentIds],
   )
   const hasRunningAgent = agentStates.some((agent) => agent.presentation?.isObservedActive)
   const dotColor = getTaskDotColor(task.status, isUnread, hasRunningAgent)
@@ -179,7 +188,7 @@ export function RecurringTaskCard({
         </span>
       </div>
 
-      {/* 行 2：#TaskID + Agent 徽章（只占左列） */}
+      {/* 行 2：RepoName#TaskID + Agent 徽章（只占左列） */}
       <div
         role="button"
         tabIndex={0}
@@ -193,17 +202,17 @@ export function RecurringTaskCard({
         className="col-start-1 row-start-2 flex items-center gap-1.5 pl-4 pr-2 pt-1 text-left active:bg-slate-50 transition-colors duration-100 min-w-0 cursor-pointer"
       >
         <span className="text-[12px] text-slate-400 shrink-0 font-medium tabular-nums">
-          #{task.id}
+          {formatTaskReference(task.id, repos.find((repo) => repo.id === task.repoId)?.name)}
         </span>
         {agentStates.length > 0 && (
           <>
             <span className="text-slate-300 shrink-0">·</span>
             <span className="flex items-center gap-1.5 min-w-0 truncate">
-              {agentStates.map(({ id, presentation }) => (
+              {agentStates.map(({ id, name, presentation }) => (
                 <AgentStateBadge
                   key={id}
                   state={presentation?.badgeState ?? 'not-running'}
-                  name={`#${id}`}
+                  name={name}
                   label={presentation?.badgeLabel ?? '无 Session'}
                   reachability={presentation?.reachability}
                 />

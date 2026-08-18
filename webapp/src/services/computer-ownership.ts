@@ -11,7 +11,7 @@ export interface ComputerOwnedAgent {
 
 export function getComputerLabel(computerId: number, computers: Computer[]): string {
   const computer = computers.find((item) => item.id === computerId)
-  if (!computer) return `${computerId}（未知 Computer）`
+  if (!computer) return '未知 Computer'
   return computer.deletedAt === null ? computer.name : `${computer.name}（已删除）`
 }
 
@@ -19,7 +19,7 @@ export function getComputerOwnedAgentLabel(
   agent: Pick<ComputerOwnedAgent, 'id' | 'name' | 'computerId'>,
   computers: Computer[],
 ): string {
-  return `${getComputerLabel(agent.computerId, computers)} / ${agent.name} · #${agent.id}`
+  return `${getComputerLabel(agent.computerId, computers)} / ${agent.name}`
 }
 
 export function groupAgentsByComputer<T extends ComputerOwnedAgent>(

@@ -20,8 +20,8 @@ describe('Computer ownership labels', () => {
   it('preserves normal, deleted, and unknown Computer identities', () => {
     expect(getComputerLabel(1, computers)).toBe('Alpha')
     expect(getComputerLabel(2, computers)).toBe('Beta（已删除）')
-    expect(getComputerLabel(99, computers)).toBe('99（未知 Computer）')
-    expect(getComputerOwnedAgentLabel(agents[0], computers)).toBe('Alpha / Zeta · #11')
+    expect(getComputerLabel(99, computers)).toBe('未知 Computer')
+    expect(getComputerOwnedAgentLabel(agents[0], computers)).toBe('Alpha / Zeta')
   })
 
   it('groups deterministically by Computer and Agent order', () => {
@@ -31,8 +31,8 @@ describe('Computer ownership labels', () => {
         group.agents.map((a) => a.id),
       ]),
     ).toEqual([
-      ['99（未知 Computer）', [13]],
       ['Alpha', [12, 11]],
+      ['未知 Computer', [13]],
     ])
   })
 })

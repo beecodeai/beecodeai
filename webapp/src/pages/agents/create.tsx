@@ -260,7 +260,7 @@ export function AgentCreate() {
         title="选择 Computer"
         items={availableComputers.map((computer) => ({
           id: computer.id,
-          label: `${computer.name} · #${computer.id}`,
+          label: computer.name,
           subtitle: undefined,
         }))}
         selectedId={computerId}

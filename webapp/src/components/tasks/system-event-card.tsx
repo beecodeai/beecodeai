@@ -12,6 +12,7 @@ import { memo } from 'react'
 import type { AttachmentPreviewRequestHandler } from '@/components/attachment-preview/types'
 import type { MentionInfo } from '@/components/markdown/markdown-renderer.js'
 import { CommentCard } from '@/components/tasks/comment-card.js'
+import { formatTaskReference } from '@/lib/display-labels'
 import type { CommentEvent, PullRequestLink, TaskEvent } from '@/lib/schemas/task-events.js'
 import {
   WORKFLOW_ACTION_LABELS,
@@ -19,6 +20,8 @@ import {
   type WorkflowAction,
 } from '@/lib/task-workflow.js'
 import type { PullRequestProjectionState } from '@/services/pull-request-projection.js'
+import { useRepoStore } from '@/services/repo-store'
+import { useTaskStore } from '@/services/task-store'
 import { hasTaskEventContent } from '@/utils/task-event-content.js'
 import { formatDateTime } from '@/utils/time-format.js'
 
@@ -43,6 +46,7 @@ function formatEventText(
   event: TaskEvent,
   getAgentName: (id: number) => string,
   _getStageName: (id: string) => string,
+  getTaskReference: (id: number) => string,
 ): string | null {
   switch (event.type) {
     case 'workflow_action':
@@ -74,7 +78,7 @@ function formatEventText(
     case 'task_reopened':
       return '重新打开了任务'
     case 'tasks_linked':
-      return `关联了 Task #${event.relatedTaskId}`
+      return `关联了 Task ${getTaskReference(event.relatedTaskId)}`
     case 'task_triggered':
       return '触发了任务'
     case 'auto_follow_up':
@@ -106,8 +110,17 @@ export const SystemEventCard = memo(function SystemEventCard({
 }: SystemEventCardProps) {
   const defaultGetStageName = (id: string) => id
   const getStageName = getStageNameProp ?? defaultGetStageName
+  const tasks = useTaskStore((state) => state.tasks)
+  const repos = useRepoStore((state) => state.repos)
+  const getTaskReference = (taskId: number) => {
+    const task = tasks[taskId]
+    return formatTaskReference(
+      taskId,
+      task ? repos.find((repo) => repo.id === task.repoId)?.name : null,
+    )
+  }
 
-  const text = formatEventText(event, getAgentName, getStageName)
+  const text = formatEventText(event, getAgentName, getStageName, getTaskReference)
   if (!text) return null
 
   const content = hasTaskEventContent(event) ? event.content : null

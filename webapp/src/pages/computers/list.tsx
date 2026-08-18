@@ -109,7 +109,6 @@ export function ComputersList() {
                         {reachabilityText(entry)}
                       </span>
                     </div>
-                    <p className="mt-1 text-xs text-muted-foreground">{computer.id}</p>
                     {health && (
                       <p className="mt-2 text-sm">
                         {lastKnown ? '上次状态：' : ''}

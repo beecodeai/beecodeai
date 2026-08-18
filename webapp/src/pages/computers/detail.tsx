@@ -5,13 +5,17 @@ import { toast } from 'sonner'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button, Input } from '@/components/ui'
+import { formatTaskReference } from '@/lib/display-labels'
 import type { RuntimeInfo } from '@/lib/schemas/computer-capabilities'
 import type { Computer, ComputerResource } from '@/lib/schemas/computers-api'
 import type { ConnectionStatus } from '@/lib/sdk'
 import { isSdkError } from '@/lib/sdk'
 import { getClient, onStatus } from '@/services/agent-client'
+import { useAgentStore } from '@/services/agent-store'
 import { useComputerStore } from '@/services/computer-store'
+import { useRepoStore } from '@/services/repo-store'
 import { useRuntimeInfoStore } from '@/services/runtime-info-store'
+import { useTaskStore } from '@/services/task-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
 import { HeavyResourceRow } from './heavy-resource-row'
 import { HealthBanner, InfoRow, PsiPill } from './overview'
@@ -285,7 +289,8 @@ export function ComputerDetail() {
 
         <section className="rounded-xl border p-4">
           <h2 className="font-medium">中心信息</h2>
-          <p className="mt-2 text-xs text-muted-foreground">{computer.id}</p>
+          <p className="mt-2 text-xs text-muted-foreground">ID</p>
+          <p className="break-all font-mono text-sm">{computer.id}</p>
           {!deleted && (
             <div className="mt-3 flex gap-2">
               <Input
@@ -422,6 +427,9 @@ function ResourceSnapshot({
 }) {
   const sessions = sortSessions(resource.sessions)
   const health = deriveHealth(resource)
+  const tasks = useTaskStore((state) => state.tasks)
+  const repos = useRepoStore((state) => state.repos)
+  const agents = useAgentStore((state) => state.agents)
   return (
     <div>
       <HealthBanner
@@ -475,16 +483,24 @@ function ResourceSnapshot({
         <p className="px-4 pb-4 text-sm text-muted-foreground">当前没有活跃会话</p>
       ) : (
         <div className="divide-y border-t">
-          {sessions.map((session) => (
-            <SessionResourceRow
-              key={session.sessionId}
-              session={session}
-              closing={closingSessionId === session.sessionId}
-              runtimeInfos={runtimeInfos}
-              onClick={() => onOpenSession(session.taskId, session.sessionId)}
-              onClose={() => onCloseSession(session.sessionId)}
-            />
-          ))}
+          {sessions.map((session) => {
+            const task = tasks[session.taskId]
+            const repoName = task ? repos.find((repo) => repo.id === task.repoId)?.name : undefined
+            const agentName = agents.find((agent) => agent.id === session.agentId)?.name
+            return (
+              <SessionResourceRow
+                key={session.sessionId}
+                session={session}
+                taskTitle={task?.title}
+                taskReference={formatTaskReference(session.taskId, repoName)}
+                agentName={agentName}
+                closing={closingSessionId === session.sessionId}
+                runtimeInfos={runtimeInfos}
+                onClick={() => onOpenSession(session.taskId, session.sessionId)}
+                onClose={() => onCloseSession(session.sessionId)}
+              />
+            )
+          })}
         </div>
       )}
       {resource.isolation === 'cgroup' && (

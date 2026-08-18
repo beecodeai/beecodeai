@@ -27,6 +27,7 @@ import { PerformanceProfiler } from '@/lib/performance-profiler'
 import type { PullRequestLink, TaskEvent } from '@/lib/schemas/task-events'
 import type { WorkflowAction } from '@/lib/task-workflow.js'
 import { useAgentStore } from '@/services/agent-store'
+import { useRepoStore } from '@/services/repo-store'
 import { useSessionStore } from '@/services/session-store'
 import { useTaskStore } from '@/services/task-store'
 import { estimateEventHeights } from '@/utils/comment-height-estimate'
@@ -60,6 +61,7 @@ export function TaskDetail() {
   } = useTaskStore()
   const { fetchSessions, sessions: sessionsMap } = useSessionStore()
   const { agents, fetchAgents } = useAgentStore()
+  const repos = useRepoStore((state) => state.repos)
 
   const [detailSheetOpen, setDetailSheetOpen] = useState(false)
   const [pullRequestLink, setPullRequestLink] = useState<PullRequestLink | null>(null)
@@ -78,6 +80,7 @@ export function TaskDetail() {
   const currentScrollVisitTaskIdRef = useRef(id)
 
   const task = tasks[id ?? '']
+  const repoName = task ? repos.find((repo) => repo.id === task.repoId)?.name : null
   const activePreview = preview && preview.taskId === id ? preview.target : null
   const closePreview = useCallback(() => setPreview(null), [])
   const handlePreviewRequest = useCallback(
@@ -214,8 +217,7 @@ export function TaskDetail() {
     return matches.length === 1 ? matches[0].id : null
   }, [id, sessionsMap, task?.executorAgentId])
   const getAgentName = useCallback(
-    (agentId: number) =>
-      agents.find((agent) => agent.id === agentId)?.name ?? `已删除 Agent #${agentId}`,
+    (agentId: number) => agents.find((agent) => agent.id === agentId)?.name ?? '已删除 Agent',
     [agents],
   )
 
@@ -257,7 +259,11 @@ export function TaskDetail() {
             aria-hidden={activePreview ? true : undefined}
             inert={activePreview ? true : undefined}
           >
-            <TaskDetailHeader task={task} onClick={() => setDetailSheetOpen(true)} />
+            <TaskDetailHeader
+              task={task}
+              repoName={repoName}
+              onClick={() => setDetailSheetOpen(true)}
+            />
             <AgentButtonRow taskId={id ?? 0} onAgentClick={handleAgentClick} />
 
             <Virtuoso
@@ -361,6 +367,7 @@ export function TaskDetail() {
 
         <TaskDetailSheet
           task={task}
+          repoName={repoName}
           eventLogs={allEvents}
           open={detailSheetOpen}
           onClose={() => setDetailSheetOpen(false)}
@@ -371,6 +378,7 @@ export function TaskDetail() {
           taskId={id!}
           executorSessionId={executorSessionId}
           executorAgentId={task.executorAgentId}
+          executorAgentName={task.executorAgentId ? getAgentName(task.executorAgentId) : undefined}
           link={pullRequestLink}
           open={pullRequestLink !== null}
           onAgentAction={handleSendAndScroll}

@@ -20,6 +20,7 @@ import { useAgentStore } from '@/services/agent-store'
 import { useComputerStore } from '@/services/computer-store'
 import { getProviderModel } from '@/services/provider-manager'
 import { useProviderStore } from '@/services/provider-store'
+import { useRepoStore } from '@/services/repo-store'
 import { deriveResourceFact, deriveWorkdirFact } from '@/services/session-info-facts'
 import type { ComputerReachability, SessionOperationResult } from '@/services/session-lifecycle'
 import {
@@ -61,6 +62,7 @@ export function SessionDetail() {
   const agents = useAgentStore((s) => s.agents)
   const fetchAgents = useAgentStore((s) => s.fetchAgents)
   const providers = useProviderStore((s) => s.providers)
+  const repos = useRepoStore((state) => state.repos)
   const computers = useComputerStore((state) => state.computers)
   const fetchComputers = useComputerStore((state) => state.fetchComputers)
   const refreshComputerHealth = useComputerStore((state) => state.refreshComputerHealth)
@@ -318,6 +320,7 @@ export function SessionDetail() {
     <PageLayout className="bg-muted/30">
       <SessionDetailHeader
         agentId={session?.agentId}
+        agentName={agentConfig?.name}
         desiredState={session?.desiredState ?? 'active'}
         desiredReason={session?.desiredReason ?? null}
         lastStatus={session?.lastStatus ?? null}
@@ -417,7 +420,9 @@ export function SessionDetail() {
         sessionId={sessionId}
         taskTitle={task?.title}
         taskId={taskId}
+        repoName={task ? repos.find((repo) => repo.id === task.repoId)?.name : null}
         agentId={session?.agentId}
+        agentName={agentConfig?.name}
         taskStatus={task?.status}
         desiredState={session?.desiredState}
         desiredReason={session?.desiredReason}

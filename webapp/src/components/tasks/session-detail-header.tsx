@@ -14,6 +14,7 @@ import { deriveSessionPresentation } from '@/services/session-presentation'
 
 interface SessionDetailHeaderProps {
   agentId?: number
+  agentName?: string
   desiredState: SessionDesiredState
   desiredReason: SessionDesiredReason
   lastStatus: SessionLastStatus
@@ -27,7 +28,7 @@ interface SessionDetailHeaderProps {
 }
 
 export function SessionDetailHeader({
-  agentId,
+  agentName,
   desiredState,
   lastStatus,
   lastStatusAt,
@@ -60,7 +61,7 @@ export function SessionDetailHeader({
           <div className="flex items-center justify-center gap-2 min-w-0">
             <AgentStateBadge
               state={presentation.badgeState}
-              name={String(agentId)}
+              name={agentName ?? '已删除 Agent'}
               size="md"
               label={presentation.badgeLabel}
               reachability={presentation.reachability}

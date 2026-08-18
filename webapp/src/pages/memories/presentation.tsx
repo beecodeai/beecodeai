@@ -13,8 +13,12 @@ import {
   DrawerTitle,
   Textarea,
 } from '@/components/ui'
+import { formatTaskReference } from '@/lib/display-labels'
 import type { AgentMemoryView } from '@/lib/schemas/memories-api'
 import { cn } from '@/lib/utils'
+import { useAgentStore } from '@/services/agent-store'
+import { useRepoStore } from '@/services/repo-store'
+import { useTaskStore } from '@/services/task-store'
 
 export type MemoryEditorState =
   | { mode: 'add'; memory: null }
@@ -66,7 +70,7 @@ export function MemoryContent({ memory }: { memory: AgentMemoryView }) {
         <button
           type="button"
           className="mt-1 min-h-8 text-xs font-medium text-primary"
-          aria-label={`${expanded ? '收起' : '展开'} Memory ${memory.id}`}
+          aria-label={`${expanded ? '收起' : '展开'} Memory`}
           onClick={() => setExpanded((value) => !value)}
         >
           {expanded ? '收起全文' : `展开全文（${memory.contentChars} 字符）`}
@@ -77,16 +81,21 @@ export function MemoryContent({ memory }: { memory: AgentMemoryView }) {
 }
 
 export function MemoryMeta({ memory }: { memory: AgentMemoryView }) {
+  const agents = useAgentStore((state) => state.agents)
   const statusLabel =
     memory.status === 'active' ? '已注入' : memory.status === 'overflow' ? '未注入' : '已忘记'
   return (
     <div className="space-y-2 text-xs text-muted-foreground">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-mono">#{memory.id}</span>
         <Badge variant={memory.status === 'active' ? 'secondary' : 'outline'}>{statusLabel}</Badge>
         <span>{memory.maintainedBy === 'human' ? 'Human 管理' : 'Agent 学习'}</span>
         <span>用于 {memory.usedTaskCount} 个任务</span>
-        {memory.createdAgentId !== null && <span>贡献 Agent #{memory.createdAgentId}</span>}
+        {memory.createdAgentId !== null && (
+          <span>
+            贡献 Agent{' '}
+            {agents.find((agent) => agent.id === memory.createdAgentId)?.name ?? '已删除 Agent'}
+          </span>
+        )}
         {memory.rank !== null && <span>排序 {memory.rank}</span>}
       </div>
       <MemoryActivityMeta memory={memory} />
@@ -95,10 +104,18 @@ export function MemoryMeta({ memory }: { memory: AgentMemoryView }) {
 }
 
 function MemoryActivityMeta({ memory }: { memory: AgentMemoryView }) {
+  const tasks = useTaskStore((state) => state.tasks)
+  const repos = useRepoStore((state) => state.repos)
+  const sourceTask = memory.createdTaskId ? tasks[memory.createdTaskId] : undefined
+  const sourceRepoName = sourceTask
+    ? repos.find((repo) => repo.id === sourceTask.repoId)?.name
+    : null
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <span>最近活跃 {formatMemoryActivity(memory.lastActivatedAt)}</span>
-      {memory.createdTaskId && <span>来源 Task #{memory.createdTaskId}</span>}
+      {memory.createdTaskId && (
+        <span>来源 Task {formatTaskReference(memory.createdTaskId, sourceRepoName)}</span>
+      )}
     </div>
   )
 }
@@ -146,6 +163,7 @@ export function MemoryEditor({
         <div className="overflow-auto px-4 py-3">
           {editor?.mode === 'edit' && (
             <div className="mb-3 text-xs text-muted-foreground">
+              <p className="mb-2 font-mono">ID {editor.memory.id}</p>
               <MemoryActivityMeta memory={editor.memory} />
             </div>
           )}

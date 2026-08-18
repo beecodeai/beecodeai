@@ -89,8 +89,12 @@ vi.mock('@/services/agent-client', () => ({
 
 import { ComputerDetail } from '@/pages/computers/detail'
 import { ComputersList } from '@/pages/computers/list'
+import { useAgentStore } from '@/services/agent-store'
 import { useComputerStore } from '@/services/computer-store'
+import { useRepoStore } from '@/services/repo-store'
 import { useRuntimeInfoStore } from '@/services/runtime-info-store'
+import { createInitialTaskConfig } from '@/services/task-state-machine'
+import { useTaskStore } from '@/services/task-store'
 
 function NavigateToSecondComputer() {
   const navigate = useNavigate()
@@ -107,6 +111,55 @@ describe('Computer health pages', () => {
     statusCallback = null
     useComputerStore.getState().reset()
     useRuntimeInfoStore.getState().reset()
+    useAgentStore.setState({
+      agents: [
+        {
+          id: 301,
+          computerId: 1,
+          name: 'Builder Agent',
+          providerId: null,
+          builtinModel: '',
+          description: '',
+          runtimeType: 'claude',
+          order: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    })
+    useRepoStore.setState({
+      repos: [
+        {
+          id: 401,
+          name: 'BeeCodeAI',
+          repoType: 'git',
+          computerId: null,
+          gitUrl: null,
+          branch: 'main',
+          description: '',
+          subdirectory: null,
+          localPath: null,
+          allowInitScript: false,
+          initSh: null,
+          workdirCacheJson: null,
+          initSource: 'database',
+          workdirCacheSource: 'database',
+          credentialIds: [],
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    })
+    useTaskStore.setState({
+      tasks: {
+        201: {
+          ...createInitialTaskConfig(),
+          id: 201,
+          repoId: 401,
+          title: 'Resource task',
+        },
+      },
+    })
     useComputerStore.setState({ computers: [computer] })
     api.get.mockResolvedValue(computer)
     api.resource.mockResolvedValue(resource)
@@ -173,6 +226,8 @@ describe('Computer health pages', () => {
     )
 
     expect(await screen.findByText('运行中 · 3 秒')).toBeInTheDocument()
+    expect(screen.getByText('BeeCodeAI#201')).toBeInTheDocument()
+    expect(screen.getByText('Builder Agent')).toBeInTheDocument()
     expect(screen.getByText('1.0/2.0 核')).toBeInTheDocument()
     expect(screen.getByText(/IO 读 100 B\/s/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '打开会话 Resource task' }))

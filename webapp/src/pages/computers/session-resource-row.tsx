@@ -7,6 +7,7 @@
 
 import { Loader2, X } from 'lucide-react'
 import { Badge } from '@/components/ui'
+import { formatTaskReference } from '@/lib/display-labels'
 import { getRuntimeLabel } from '@/lib/runtime-labels'
 import type { DaemonResourceSession, RuntimeInfo } from '@/lib/schemas/computer-capabilities'
 import { cn } from '@/lib/utils'
@@ -59,12 +60,18 @@ function MetricBar({ label, pct, valueText }: { label: string; pct: number; valu
 
 export function SessionResourceRow({
   session,
+  taskTitle,
+  taskReference,
+  agentName,
   closing,
   onClose,
   onClick,
   runtimeInfos,
 }: {
   session: DaemonResourceSession
+  taskTitle?: string
+  taskReference?: string
+  agentName?: string
   closing: boolean
   onClose: () => void
   onClick: () => void
@@ -72,8 +79,9 @@ export function SessionResourceRow({
 }) {
   const interrupted = session.breaker.state === 'interrupted'
   const noop = session.isolation === 'noop'
-  const title = session.taskTitle || session.taskId
-  const agentLabel = session.agentName || session.agentId
+  const resolvedTaskReference = taskReference || formatTaskReference(session.taskId, null)
+  const title = taskTitle?.trim() || session.taskTitle?.trim() || resolvedTaskReference
+  const agentLabel = agentName?.trim() || session.agentName?.trim() || '已删除 Agent'
   const cpuPct =
     session.cpu.quotaCores > 0 ? Math.min(1, session.cpu.cores / session.cpu.quotaCores) : 0
   const memPct =
@@ -98,6 +106,9 @@ export function SessionResourceRow({
         >
           <p className="truncate text-[15px] font-medium text-foreground">{title}</p>
           <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+            {title !== resolvedTaskReference && (
+              <span className="text-xs text-muted-foreground">{resolvedTaskReference}</span>
+            )}
             <span className="text-xs text-muted-foreground">{agentLabel}</span>
             {activity && <span className="text-xs text-muted-foreground">{activity}</span>}
             <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">

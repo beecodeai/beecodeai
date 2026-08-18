@@ -145,7 +145,7 @@ export function ProviderEdit() {
   return (
     <PageLayout>
       <PageHeader
-        title={`编辑 ${provider?.name ?? `#${id}`}`}
+        title={`编辑 ${provider?.name ?? '模型配置'}`}
         backButton
         rightAction={
           <Button variant="ghost" size="sm" onClick={() => navigate(`/models/create?from=${id}`)}>
@@ -173,7 +173,7 @@ export function ProviderEdit() {
               step="1"
               value={order}
               onChange={(e) => setOrder(e.target.value)}
-              placeholder="留空则按 ID 排序"
+              placeholder="留空则使用默认排序"
               disabled={saving || deleting || testing}
             />
             <p className="text-xs text-muted-foreground">数字越小越靠前，留空排在最后</p>
