@@ -125,9 +125,9 @@ function realpathOrValue(path: string): string {
 
 function statFingerprint(path: string): string {
   try {
-    const stat = statSync(path)
+    const stat = statSync(path, { bigint: true })
     if (!stat.isFile() && !stat.isDirectory()) return `type:${stat.mode}`
-    return `present:${stat.size}:${stat.mtimeMs}`
+    return `present:${stat.size}:${stat.mtimeNs}`
   } catch {
     return 'missing'
   }
