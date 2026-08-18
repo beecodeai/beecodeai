@@ -152,9 +152,14 @@ const loginEnvironmentManager = new LoginEnvironmentManager({
   collect: ({ cwd }) => collectLoginEnvironment(cwd, buildLoginSeed()),
   fingerprint: ({ cwd }) => createLoginEnvironmentFingerprint(cwd),
 })
+const loginEnvironmentDiagnostics = new Map<string, Buffer>()
 
 export function getLoginEnvironment(cwd: string): Promise<Readonly<Record<string, string>>> {
   return loginEnvironmentManager.getGlobal(cwd)
+}
+
+export function getLoginEnvironmentDiagnostics(cwd: string): Buffer {
+  return loginEnvironmentDiagnostics.get(cwd) ?? Buffer.alloc(0)
 }
 
 async function collectLoginEnvironment(
@@ -223,13 +228,15 @@ async function collectLoginEnvironment(
     child.once('close', (code, signal) => {
       clearTimeout(timer)
       if (overflowed) return
+      const diagnostics = filterLoginShellWarnings(Buffer.concat(stderr))
+      if (diagnostics.length > 0) loginEnvironmentDiagnostics.set(cwd, diagnostics)
       if (code !== 0) {
-        const diagnostic = filterLoginShellWarnings(Buffer.concat(stderr)).toString('utf8').trim()
+        const diagnostic = diagnostics.toString('utf8').trim()
         reject(
           new LoginShellCommandError(
             'nonzero_exit',
             `login environment failed with ${signal ? `signal ${signal}` : `exit code ${code}`}${diagnostic ? `: ${diagnostic}` : ''}`,
-            { exitCode: code, signal, stderr: Buffer.concat(stderr) },
+            { exitCode: code, signal, stderr: diagnostics },
           ),
         )
         return
