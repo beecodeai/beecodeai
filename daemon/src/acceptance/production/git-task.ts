@@ -98,6 +98,30 @@ async function findRuntimeWorkerPid(sessionId: number): Promise<number | undefin
   return undefined
 }
 
+async function hasRuntimeToolProcess(sessionId: number, commandPattern: RegExp): Promise<boolean> {
+  const workerPid = await findRuntimeWorkerPid(sessionId)
+  if (!workerPid) return false
+  for (const entry of await readdir('/proc')) {
+    if (!/^\d+$/.test(entry)) continue
+    const pid = Number(entry)
+    try {
+      const commandLine = await readFile(`/proc/${entry}/cmdline`, 'utf8')
+      if (!commandPattern.test(commandLine)) continue
+      let currentPid = pid
+      for (let depth = 0; depth < 8 && currentPid > 1; depth += 1) {
+        if (currentPid === workerPid) return true
+        const status = await readFile(`/proc/${currentPid}/status`, 'utf8')
+        const parent = status.match(/^PPid:\s+(\d+)$/m)?.[1]
+        if (!parent) break
+        currentPid = Number(parent)
+      }
+    } catch {
+      // The process may exit while /proc is being scanned.
+    }
+  }
+  return false
+}
+
 function readCheckpoint(dbPath: string, sessionId: number): CheckpointFact {
   const database = new Database(dbPath, { readonly: true, strict: true })
   try {
@@ -534,12 +558,14 @@ export async function runMinimalGitTask({
     await waitFor(async () => {
       const pendingReader = new SessionMessageReader(sessionId, storePath)
       try {
+        const hasPendingFact = hasPendingToolCall(
+          pendingReader
+            .listAfter(interruptBaseline, pendingReader.maxSeq())
+            .map((message) => message.content),
+        )
         if (
-          !hasPendingToolCall(
-            pendingReader
-              .listAfter(interruptBaseline, pendingReader.maxSeq())
-              .map((message) => message.content),
-          )
+          !hasPendingFact &&
+          !(await hasRuntimeToolProcess(sessionId, /(?:^|\0)sleep\0?30(?:\0|$)/))
         )
           return undefined
         try {
@@ -654,11 +680,13 @@ export async function runMinimalGitTask({
     await waitFor(async () => {
       const pendingReader = new SessionMessageReader(sessionId, storePath)
       try {
-        return hasPendingToolCall(
+        const hasPendingFact = hasPendingToolCall(
           pendingReader
             .listAfter(workerCrashBaseline, pendingReader.maxSeq())
             .map((message) => message.content),
         )
+        return hasPendingFact ||
+          (await hasRuntimeToolProcess(sessionId, /(?:^|\0)sleep\0?30(?:\0|$)/))
           ? true
           : undefined
       } finally {
