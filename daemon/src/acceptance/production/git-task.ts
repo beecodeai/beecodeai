@@ -475,6 +475,9 @@ export async function runMinimalGitTask({
     } finally {
       reader.close()
     }
+    const interruptBaselineReader = new SessionMessageReader(sessionId, storePath)
+    const interruptBaseline = interruptBaselineReader.maxSeq()
+    interruptBaselineReader.close()
     await rpc(serverUrl, 'comment/create', {
       taskId,
       content:
@@ -484,7 +487,7 @@ export async function runMinimalGitTask({
       const pendingReader = new SessionMessageReader(sessionId, storePath)
       try {
         return hasPendingToolCall(
-          pendingReader.listNormalizedAfter(0).map((message) => message.content),
+          pendingReader.listNormalizedAfter(interruptBaseline).map((message) => message.content),
         )
           ? true
           : undefined
@@ -587,6 +590,9 @@ export async function runMinimalGitTask({
       ),
       resumedTurnCompleted: true as const,
     }
+    const workerCrashBaselineReader = new SessionMessageReader(sessionId, storePath)
+    const workerCrashBaseline = workerCrashBaselineReader.maxSeq()
+    workerCrashBaselineReader.close()
     await rpc(serverUrl, 'comment/create', {
       taskId,
       content:
@@ -596,7 +602,7 @@ export async function runMinimalGitTask({
       const pendingReader = new SessionMessageReader(sessionId, storePath)
       try {
         return hasPendingToolCall(
-          pendingReader.listNormalizedAfter(0).map((message) => message.content),
+          pendingReader.listNormalizedAfter(workerCrashBaseline).map((message) => message.content),
         )
           ? true
           : undefined
