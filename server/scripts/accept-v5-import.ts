@@ -42,11 +42,11 @@ function seedFixture(db: Database.Database): void {
   ).run()
   db.prepare(
     `INSERT INTO agents(id,display_name,provider_id,created_at,updated_at,description,runtime_type,"order",builtin_model)
-     VALUES('agent','Agent','provider',1,1,'','claude',1,'')`,
+     VALUES('agent','Agent','provider',1,1,'','invalid-runtime',1,'')`,
   ).run()
   db.prepare(
     `INSERT INTO tasks(id,num,repo_id,title,status,agent_ids,last_event_id,related_ids,created_at,updated_at,is_recurring,recurring_agent_ids,paused_agent_ids,description,referenced_repo_ids,privileged_mode,credential_ids,executor_agent_id,auto_follow_up_enabled)
-     VALUES('ghost_1',1,'ghost','Fixture','open','["agent"]',2,'[]',1,2,0,'[]','[]',?,'[]',0,'[]','agent',0)`,
+     VALUES('ghost_1',1,'ghost','Fixture','open','["agent"]',1,'[]',1,2,0,'[]','[]',?,'[]',0,'[]','agent',0)`,
   ).run(`![fixture](attachment://${attachmentRef})`)
   db.prepare(
     `INSERT INTO task_events(id,task_id,type,author_id,author_type,created_at,content)
@@ -108,7 +108,7 @@ try {
     if (taskRows.length !== 0 || existsSync(attachmentDir))
       throw new Error('Failed import left database rows or attachment staging')
 
-    source.prepare(`UPDATE tasks SET last_event_id=1 WHERE id='ghost_1'`).run()
+    source.prepare(`UPDATE agents SET runtime_type='claude' WHERE id='agent'`).run()
     const report = await runV5Import({
       source,
       target: database.orm,

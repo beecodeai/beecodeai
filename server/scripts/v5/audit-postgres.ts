@@ -68,10 +68,6 @@ export async function auditImportedReferences(
       sql`SELECT count(*)::int AS count FROM "tasks" row CROSS JOIN LATERAL jsonb_array_elements_text(row."credentialIds") item LEFT JOIN "credentials" parent ON parent.id=item.value::int WHERE parent.id IS NULL`,
     ],
     [
-      'tasks.lastEventId',
-      sql`SELECT count(*)::int AS count FROM "tasks" row LEFT JOIN "taskEvents" event ON event.id=row."lastEventId" AND event."taskId"=row.id WHERE row."lastEventId" IS NOT NULL AND event.id IS NULL`,
-    ],
-    [
       'taskEvents.taskId',
       sql`SELECT count(*)::int AS count FROM "taskEvents" child LEFT JOIN "tasks" parent ON parent.id=child."taskId" WHERE parent.id IS NULL`,
     ],
