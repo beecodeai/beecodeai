@@ -529,7 +529,7 @@ export async function runMinimalGitTask({
     await rpc(serverUrl, 'comment/create', {
       taskId,
       content:
-        'Interrupt turn: use the bash tool now to run exactly `sleep 30`. Do not answer before the command finishes.',
+        "Interrupt test: Your only action must be to invoke the Bash tool immediately with exactly `/bin/bash -lc 'sleep 30'`. Do not send text or finish the turn before invoking that tool.",
     })
     await waitFor(async () => {
       const pendingReader = new SessionMessageReader(sessionId, storePath)
@@ -649,7 +649,7 @@ export async function runMinimalGitTask({
     await rpc(serverUrl, 'comment/create', {
       taskId,
       content:
-        'Worker crash turn: use the bash tool now to run exactly `sleep 30`. Do not answer before the command finishes.',
+        "Worker crash test: Your only action must be to invoke the Bash tool immediately with exactly `/bin/bash -lc 'sleep 30'`. Do not send text or finish the turn before invoking that tool.",
     })
     await waitFor(async () => {
       const pendingReader = new SessionMessageReader(sessionId, storePath)
