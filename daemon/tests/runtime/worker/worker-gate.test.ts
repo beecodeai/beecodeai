@@ -61,7 +61,7 @@ describe('managed Runtime Worker gate', () => {
         sessionId: 335153,
         workerInstanceId: 'test-worker-instance',
         daemonBaseUrl: 'http://127.0.0.1:9628',
-        command: ['/absolute/node', '/worker-entry.js'],
+        command: [process.execPath, '/worker-entry.js'],
         pid: 4312,
         env: {},
         fetchImpl: vi
@@ -70,6 +70,27 @@ describe('managed Runtime Worker gate', () => {
         spawnWorker,
       }),
     ).rejects.toThrow(/attach failed with HTTP 500.*attach denied/)
+    expect(spawnWorker).not.toHaveBeenCalled()
+  })
+
+  it('executes the Worker in the attached gate on POSIX', async () => {
+    const spawnWorker = vi.fn()
+    const execWorker = vi.fn(async () => ({ exitCode: 0, signal: null }))
+    await expect(
+      runWorkerGate({
+        sessionId: 335153,
+        daemonBaseUrl: 'http://127.0.0.1:9628',
+        command: [process.execPath, '/worker-entry.js'],
+        pid: 4312,
+        env: { PATH: '/usr/bin' },
+        fetchImpl: vi.fn().mockResolvedValue(new Response('null', { status: 200 })),
+        spawnWorker,
+        execWorker,
+      }),
+    ).resolves.toEqual({ exitCode: 0, signal: null })
+    expect(execWorker).toHaveBeenCalledWith(process.execPath, ['/worker-entry.js'], {
+      PATH: '/usr/bin',
+    })
     expect(spawnWorker).not.toHaveBeenCalled()
   })
 

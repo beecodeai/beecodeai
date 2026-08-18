@@ -26,6 +26,7 @@ interface RunWorkerGateOptions extends WorkerGateArguments {
   env: NodeJS.ProcessEnv
   fetchImpl: typeof fetch
   spawnWorker(file: string, args: string[], options: SpawnOptions): WorkerGateChild
+  execWorker?(file: string, args: string[], env: NodeJS.ProcessEnv): Promise<WorkerGateExit>
   addSignalListener?(signal: NodeJS.Signals, listener: () => void): void
   removeSignalListener?(signal: NodeJS.Signals, listener: () => void): void
 }
@@ -76,6 +77,9 @@ export async function runWorkerGate(options: RunWorkerGateOptions): Promise<Work
     throw new Error(`worker executable is not executable: ${executable}`, { cause: error })
   }
 
+  if (process.platform !== 'win32' && options.execWorker) {
+    return options.execWorker(executable!, args, options.env)
+  }
   const child = options.spawnWorker(executable!, args, {
     env: options.env,
     stdio: 'inherit',

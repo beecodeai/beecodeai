@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { createLoginEnvironmentFingerprint, LoginEnvironmentManager } from './login-environment'
 
 export const SYSTEM_LOGIN_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 export const BASH_LOGIN_EXEC_SCRIPT =
@@ -147,6 +148,139 @@ export class LoginShellCommandError extends Error {
   }
 }
 
+const loginEnvironmentManager = new LoginEnvironmentManager({
+  collect: ({ cwd }) => collectLoginEnvironment(cwd, buildLoginSeed()),
+  fingerprint: ({ cwd }) => createLoginEnvironmentFingerprint(cwd),
+})
+
+export function getLoginEnvironment(cwd: string): Promise<Readonly<Record<string, string>>> {
+  return loginEnvironmentManager.getGlobal(cwd)
+}
+
+async function collectLoginEnvironment(
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+): Promise<Record<string, string>> {
+  if (process.platform === 'win32') {
+    return Object.fromEntries(
+      Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined),
+    )
+  }
+  const marker = `beecodeai-env-${randomUUID()}\n`
+  const invocation = buildLoginShellInvocation({
+    cwd,
+    executable: '/usr/bin/env',
+    args: ['-0'],
+    env,
+    stdoutMarker: marker,
+  })
+  return new Promise((resolve, reject) => {
+    const child = spawn(invocation.executable, invocation.args, {
+      cwd: invocation.cwd,
+      env: invocation.env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: process.platform !== 'win32',
+    })
+    const stdout: Buffer[] = []
+    const stderr: Buffer[] = []
+    let outputBytes = 0
+    let stderrBytes = 0
+    let overflowed = false
+    const failOverflow = (stream: 'stdout' | 'stderr') => {
+      if (overflowed) return
+      overflowed = true
+      killProcessTree(child)
+      reject(
+        new LoginShellCommandError(
+          'output_overflow',
+          `login environment ${stream} exceeded 4 MiB`,
+          { stream, maxBytes: 4 * 1024 * 1024 },
+        ),
+      )
+    }
+    child.stdout?.on('data', (chunk) => {
+      const buffer = Buffer.from(chunk)
+      outputBytes += buffer.length
+      if (outputBytes > 4 * 1024 * 1024) failOverflow('stdout')
+      else stdout.push(buffer)
+    })
+    child.stderr?.on('data', (chunk) => {
+      const buffer = Buffer.from(chunk)
+      stderrBytes += buffer.length
+      if (stderrBytes > 4 * 1024 * 1024) failOverflow('stderr')
+      else stderr.push(buffer)
+    })
+    const timer = setTimeout(() => {
+      killProcessTree(child)
+      reject(new LoginShellCommandError('timeout', `login environment timed out after 15000ms`))
+    }, 15_000)
+    child.once('error', (error) => {
+      clearTimeout(timer)
+      reject(
+        new LoginShellCommandError('spawn', `login environment failed to start: ${error.message}`),
+      )
+    })
+    child.once('close', (code, signal) => {
+      clearTimeout(timer)
+      if (overflowed) return
+      if (code !== 0) {
+        const diagnostic = filterLoginShellWarnings(Buffer.concat(stderr)).toString('utf8').trim()
+        reject(
+          new LoginShellCommandError(
+            'nonzero_exit',
+            `login environment failed with ${signal ? `signal ${signal}` : `exit code ${code}`}${diagnostic ? `: ${diagnostic}` : ''}`,
+            { exitCode: code, signal, stderr: Buffer.concat(stderr) },
+          ),
+        )
+        return
+      }
+      const output = Buffer.concat(stdout)
+      const markerBytes = Buffer.from(marker)
+      const markerIndex = output.indexOf(markerBytes)
+      if (markerIndex < 0) {
+        reject(new LoginShellCommandError('nonzero_exit', 'login environment marker was missing'))
+        return
+      }
+      const values = output.subarray(markerIndex + markerBytes.length).toString('utf8')
+      const result: Record<string, string> = {}
+      for (const entry of values.split('\0')) {
+        const separator = entry.indexOf('=')
+        if (separator > 0) result[entry.slice(0, separator)] = entry.slice(separator + 1)
+      }
+      resolve(result)
+    })
+  })
+}
+
+function filterLoginShellWarnings(stderr: Buffer): Buffer {
+  return Buffer.from(
+    stderr
+      .toString('utf8')
+      .split(/(?<=\n)/)
+      .filter(
+        (line) =>
+          !line.includes('cannot set terminal process group') &&
+          !line.includes('no job control in this shell'),
+      )
+      .join(''),
+  )
+}
+
+function killProcessTree(child: {
+  pid?: number
+  kill: (signal?: NodeJS.Signals) => boolean
+}): void {
+  if (process.platform !== 'win32' && child.pid) {
+    try {
+      process.kill(-child.pid, 'SIGKILL')
+      return
+    } catch {
+      // Fall through when the process exited before the group signal.
+    }
+  }
+  child.kill('SIGKILL')
+}
+
 interface LoginShellProcessOptions {
   cwd: string
   executable: string
@@ -167,139 +301,112 @@ export function runLoginShellProcess(options: LoginShellProcessOptions): Promise
 export function runLoginShellProcess(
   options: LoginShellProcessOptions,
 ): Promise<Buffer | LoginShellCommandOutput> {
+  const environment = options.env
+    ? collectLoginEnvironment(options.cwd, options.env)
+    : getLoginEnvironment(options.cwd)
   const captureStdout = options.captureStdout ?? false
   const captureStderr = options.captureStderr ?? false
-  const stdoutMarker = captureStdout && !captureStderr ? `beecodeai-${randomUUID()}\n` : undefined
-  const invocation = buildLoginShellInvocation({
-    cwd: options.cwd,
-    executable: options.executable,
-    args: options.args,
-    env: options.env ?? buildLoginSeed(),
-    stdoutFd3: captureStdout && captureStderr,
-    stderrFd4: captureStderr,
-    stdoutMarker,
-  })
+  return environment.then(
+    (runtimeEnv) =>
+      new Promise<Buffer | LoginShellCommandOutput>((resolve, reject) => {
+        const child = spawn(options.executable, options.args ?? [], {
+          cwd: options.cwd,
+          env: runtimeEnv,
+          stdio: ['ignore', captureStdout ? 'pipe' : 'ignore', captureStderr ? 'pipe' : 'inherit'],
+          detached: process.platform !== 'win32',
+        })
+        const stdoutChunks: Buffer[] = []
+        const stderrChunks: Buffer[] = []
+        let stdoutBytes = 0
+        let stderrBytes = 0
+        let settled = false
+        let outputError: LoginShellCommandError | undefined
+        const stdout = captureStdout ? child.stdout : undefined
+        const stderr = captureStderr ? child.stderr : undefined
 
-  return new Promise<Buffer | LoginShellCommandOutput>((resolve, reject) => {
-    const child = spawn(invocation.executable, invocation.args, {
-      cwd: invocation.cwd,
-      env: invocation.env,
-      stdio: captureStderr
-        ? ['ignore', 'ignore', 'inherit', 'pipe', 'pipe']
-        : captureStdout
-          ? ['ignore', 'pipe', 'inherit']
-          : ['ignore', 'ignore', 'inherit'],
-    })
-    const stdoutChunks: Buffer[] = []
-    const stderrChunks: Buffer[] = []
-    let stdoutBytes = 0
-    let stderrBytes = 0
-    let settled = false
-    let outputError: LoginShellCommandError | undefined
-    const stdout = captureStdout ? (captureStderr ? child.stdio[3] : child.stdout) : undefined
-    const stdoutMarkerBuffer = stdoutMarker ? Buffer.from(stdoutMarker) : undefined
-    let stdoutMarkerFound = stdoutMarkerBuffer === undefined
-    let stdoutMarkerPending = Buffer.alloc(0)
-    const stderr = captureStderr ? child.stdio[4] : undefined
-
-    stdout?.on('data', (chunk: Buffer | string) => {
-      let buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
-      if (!stdoutMarkerFound && stdoutMarkerBuffer) {
-        const candidate = Buffer.concat([stdoutMarkerPending, buffer])
-        const markerIndex = candidate.indexOf(stdoutMarkerBuffer)
-        if (markerIndex < 0) {
-          stdoutMarkerPending = candidate.subarray(
-            Math.max(0, candidate.length - stdoutMarkerBuffer.length + 1),
+        stdout?.on('data', (chunk: Buffer | string) => {
+          const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+          stdoutBytes += buffer.length
+          if (stdoutBytes > (options.maxOutputBytes ?? Number.POSITIVE_INFINITY)) {
+            outputError = new LoginShellCommandError(
+              'output_overflow',
+              `${options.label} stdout exceeded ${options.maxOutputBytes} bytes`,
+              { stream: 'stdout', maxBytes: options.maxOutputBytes },
+            )
+            killProcessTree(child)
+            return
+          }
+          stdoutChunks.push(buffer)
+        })
+        stderr?.on('data', (chunk: Buffer | string) => {
+          const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+          stderrBytes += buffer.length
+          if (stderrBytes > (options.maxStderrBytes ?? Number.POSITIVE_INFINITY)) {
+            outputError = new LoginShellCommandError(
+              'output_overflow',
+              `${options.label} stderr exceeded ${options.maxStderrBytes} bytes`,
+              { stream: 'stderr', maxBytes: options.maxStderrBytes },
+            )
+            killProcessTree(child)
+            return
+          }
+          stderrChunks.push(buffer)
+        })
+        const timer = setTimeout(() => {
+          outputError = new LoginShellCommandError(
+            'timeout',
+            `${options.label} timed out after ${options.timeoutMs}ms`,
           )
-          return
+          killProcessTree(child)
+        }, options.timeoutMs)
+
+        child.once('error', (error) => {
+          finish(
+            new LoginShellCommandError(
+              'spawn',
+              `${options.label} failed to start: ${error.message}`,
+            ),
+          )
+        })
+        child.once('close', (code, signal) => {
+          if (outputError) {
+            finish(
+              new LoginShellCommandError(outputError.kind, outputError.message, {
+                ...outputError.details,
+                stderr: Buffer.concat(stderrChunks),
+              }),
+            )
+            return
+          }
+          if (code !== 0) {
+            finish(
+              new LoginShellCommandError(
+                'nonzero_exit',
+                `${options.label} failed with ${signal ? `signal ${signal}` : `exit code ${code}`}`,
+                { exitCode: code, signal, stderr: Buffer.concat(stderrChunks) },
+              ),
+            )
+            return
+          }
+          const result = Buffer.concat(stdoutChunks)
+          finish(
+            undefined,
+            captureStderr ? { stdout: result, stderr: Buffer.concat(stderrChunks) } : result,
+          )
+        })
+
+        function finish(
+          error?: Error,
+          result: Buffer | LoginShellCommandOutput = Buffer.alloc(0),
+        ): void {
+          if (settled) return
+          settled = true
+          clearTimeout(timer)
+          if (error) reject(error)
+          else resolve(result)
         }
-        stdoutMarkerFound = true
-        buffer = candidate.subarray(markerIndex + stdoutMarkerBuffer.length)
-        stdoutMarkerPending = Buffer.alloc(0)
-      }
-      stdoutBytes += buffer.length
-      if (stdoutBytes > (options.maxOutputBytes ?? Number.POSITIVE_INFINITY)) {
-        outputError = new LoginShellCommandError(
-          'output_overflow',
-          `${options.label} stdout exceeded ${options.maxOutputBytes} bytes`,
-          { stream: 'stdout', maxBytes: options.maxOutputBytes },
-        )
-        child.kill('SIGKILL')
-        return
-      }
-      stdoutChunks.push(buffer)
-    })
-    stderr?.on('data', (chunk: Buffer | string) => {
-      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
-      stderrBytes += buffer.length
-      if (stderrBytes > (options.maxStderrBytes ?? Number.POSITIVE_INFINITY)) {
-        outputError = new LoginShellCommandError(
-          'output_overflow',
-          `${options.label} stderr exceeded ${options.maxStderrBytes} bytes`,
-          { stream: 'stderr', maxBytes: options.maxStderrBytes },
-        )
-        child.kill('SIGKILL')
-        return
-      }
-      stderrChunks.push(buffer)
-    })
-    const timer = setTimeout(() => {
-      outputError = new LoginShellCommandError(
-        'timeout',
-        `${options.label} timed out after ${options.timeoutMs}ms`,
-      )
-      child.kill('SIGKILL')
-    }, options.timeoutMs)
-
-    child.once('error', (error) => {
-      finish(
-        new LoginShellCommandError('spawn', `${options.label} failed to start: ${error.message}`),
-      )
-    })
-    child.once('close', (code, signal) => {
-      if (outputError) {
-        finish(
-          new LoginShellCommandError(outputError.kind, outputError.message, {
-            ...outputError.details,
-            stderr: Buffer.concat(stderrChunks),
-          }),
-        )
-        return
-      }
-      if (code !== 0) {
-        finish(
-          new LoginShellCommandError(
-            'nonzero_exit',
-            `${options.label} failed with ${signal ? `signal ${signal}` : `exit code ${code}`}`,
-            { exitCode: code, signal, stderr: Buffer.concat(stderrChunks) },
-          ),
-        )
-        return
-      }
-      if (!stdoutMarkerFound) {
-        finish(
-          new LoginShellCommandError('nonzero_exit', `${options.label} output marker was missing`),
-        )
-        return
-      }
-      const result = Buffer.concat(stdoutChunks)
-      finish(
-        undefined,
-        captureStderr ? { stdout: result, stderr: Buffer.concat(stderrChunks) } : result,
-      )
-    })
-
-    function finish(
-      error?: Error,
-      result: Buffer | LoginShellCommandOutput = Buffer.alloc(0),
-    ): void {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      if (error) reject(error)
-      else resolve(result)
-    }
-  })
+      }),
+  )
 }
 
 function required(source: NodeJS.ProcessEnv, key: string): string {
