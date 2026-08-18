@@ -95,6 +95,54 @@ describe('EventCatchUpLane', () => {
     expect(openingMarks).toEqual([2, 2])
   })
 
+  it('freezes a new opening watermark for a lane reopened after close', async () => {
+    const admissions: Array<{ eventId: number; openingHighWaterMark: number }> = []
+    const createLane = (pages: Array<{ eventId: number; readThroughEventId: number }>) => {
+      const fetchPage = vi.fn()
+      for (const page of pages) {
+        fetchPage.mockResolvedValueOnce({
+          items: [{ id: page.eventId, taskId: 1013, value: `event-${page.eventId}` }],
+          readThroughEventId: page.readThroughEventId,
+          hasMore: false,
+        })
+      }
+      const finalReadThroughEventId = pages.at(-1)!.readThroughEventId
+      fetchPage.mockResolvedValue({
+        items: [],
+        readThroughEventId: finalReadThroughEventId,
+        hasMore: false,
+      })
+      return new EventCatchUpLane<Event>({
+        sessionId: 335153,
+        taskId: 1013,
+        persistedCursor: () => 0,
+        fetchPage,
+        admitBatch: async (events, _isCurrent, openingHighWaterMark) => {
+          for (const event of events) admissions.push({ eventId: event.id, openingHighWaterMark })
+        },
+      })
+    }
+
+    const firstGeneration = createLane([{ eventId: 2, readThroughEventId: 2 }])
+    firstGeneration.wake()
+    await settle(firstGeneration)
+    firstGeneration.close()
+
+    const reopenedGeneration = createLane([
+      { eventId: 5, readThroughEventId: 5 },
+      { eventId: 7, readThroughEventId: 7 },
+    ])
+    reopenedGeneration.wake()
+    await settle(reopenedGeneration)
+    reopenedGeneration.close()
+
+    expect(admissions).toEqual([
+      { eventId: 2, openingHighWaterMark: 2 },
+      { eventId: 5, openingHighWaterMark: 5 },
+      { eventId: 7, openingHighWaterMark: 5 },
+    ])
+  })
+
   it('reads through paginated history and atomically admits each validated page', async () => {
     const requests: number[] = []
     const admitted: number[][] = []
