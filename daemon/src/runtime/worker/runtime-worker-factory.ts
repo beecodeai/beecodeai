@@ -2,7 +2,7 @@ import { rmSync, unlinkSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { getBeecodeaiDir } from '../../env-config'
 import type { RuntimeResourceScope } from '../../resources/interface'
-import { getLoginEnvironment } from '../../services/login-shell'
+import { getAgentWorkdirLoginEnvironment } from '../../services/login-shell'
 import { renderGuardWrappers } from '../../services/real-bin'
 import { resolveSelfInvocation } from '../../services/self-invocation'
 import { type AgentContext, buildSystemPrompt } from '../../services/system-prompt'
@@ -148,7 +148,11 @@ export async function createRuntimeWorkerSession(
       argsPrefix: self.argsPrefix,
     },
   })
-  const loginEnvironment = await getLoginEnvironment(options.workdir)
+  const loginEnvironment = await getAgentWorkdirLoginEnvironment(
+    options.taskId,
+    options.agentId,
+    options.workdir,
+  )
   const supervisor = new RuntimeWorkerSupervisor({
     scope: options.scope,
     startConfig,

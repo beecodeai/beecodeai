@@ -158,6 +158,21 @@ export function getLoginEnvironment(cwd: string): Promise<Readonly<Record<string
   return loginEnvironmentManager.getGlobal(cwd)
 }
 
+export function getRepoLoginEnvironment(
+  repoId: number | string,
+  cwd: string,
+): Promise<Readonly<Record<string, string>>> {
+  return loginEnvironmentManager.getRepo(repoId, cwd)
+}
+
+export function getAgentWorkdirLoginEnvironment(
+  taskId: number | string,
+  agentId: number | string,
+  cwd: string,
+): Promise<Readonly<Record<string, string>>> {
+  return loginEnvironmentManager.getAgentWorkdir(taskId, agentId, cwd)
+}
+
 export function getLoginEnvironmentDiagnostics(cwd: string): Buffer {
   return loginEnvironmentDiagnostics.get(cwd) ?? Buffer.alloc(0)
 }

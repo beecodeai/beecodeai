@@ -49,4 +49,19 @@ describe('LoginEnvironmentManager', () => {
     await expect(manager.getRepo(3, '/repo')).rejects.toThrow('collector failed')
     expect(collect).toHaveBeenCalledTimes(2)
   })
+
+  test('does not share snapshots between repo and agent-workdir scopes', async () => {
+    const collect = vi
+      .fn<() => Promise<Record<string, string>>>()
+      .mockResolvedValueOnce({ PATH: '/repo' })
+      .mockResolvedValueOnce({ PATH: '/agent' })
+    const manager = new LoginEnvironmentManager({
+      collect,
+      fingerprint: () => fingerprint('stable'),
+    })
+
+    await expect(manager.getRepo(3, '/same')).resolves.toEqual({ PATH: '/repo' })
+    await expect(manager.getAgentWorkdir(7, 8, '/same')).resolves.toEqual({ PATH: '/agent' })
+    expect(collect).toHaveBeenCalledTimes(2)
+  })
 })
