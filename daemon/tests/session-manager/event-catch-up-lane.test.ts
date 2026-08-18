@@ -12,6 +12,89 @@ async function settle(lane: EventCatchUpLane<Event>) {
 }
 
 describe('EventCatchUpLane', () => {
+  it('freezes the opening watermark and exposes it to every admitted page', async () => {
+    const openingMarks: number[] = []
+    const pages = new Map([
+      [
+        0,
+        {
+          items: [{ id: 2, taskId: 1013, value: 'history' }],
+          readThroughEventId: 2,
+          hasMore: true,
+        },
+      ],
+      [
+        2,
+        {
+          items: [{ id: 4, taskId: 1013, value: 'live' }],
+          readThroughEventId: 4,
+          hasMore: false,
+        },
+      ],
+      [4, { items: [], readThroughEventId: 4, hasMore: false }],
+    ])
+    const lane = new EventCatchUpLane<Event>({
+      sessionId: 335153,
+      taskId: 1013,
+      persistedCursor: () => 0,
+      fetchPage: async (after) => pages.get(after)!,
+      admitBatch: async (_events, _isCurrent, openingHighWaterMark) => {
+        openingMarks.push(openingHighWaterMark)
+      },
+    })
+
+    lane.wake()
+    await settle(lane)
+
+    expect(openingMarks).toEqual([2, 2])
+  })
+
+  it('keeps the opening watermark stable when admission retries after the task advances', async () => {
+    const openingMarks: number[] = []
+    const fetchPage = vi
+      .fn()
+      .mockResolvedValueOnce({
+        items: [{ id: 2, taskId: 1013, value: 'history' }],
+        readThroughEventId: 2,
+        hasMore: false,
+      })
+      .mockResolvedValueOnce({
+        items: [
+          { id: 2, taskId: 1013, value: 'history' },
+          { id: 4, taskId: 1013, value: 'live-after-failure' },
+        ],
+        readThroughEventId: 4,
+        hasMore: false,
+      })
+      .mockResolvedValue({ items: [], readThroughEventId: 4, hasMore: false })
+    const admitBatch = vi
+      .fn()
+      .mockImplementationOnce(
+        async (_events: Event[], _isCurrent: () => boolean, openingHighWaterMark: number) => {
+          openingMarks.push(openingHighWaterMark)
+          throw new Error('attachment unavailable')
+        },
+      )
+      .mockImplementationOnce(
+        async (_events: Event[], _isCurrent: () => boolean, openingHighWaterMark: number) => {
+          openingMarks.push(openingHighWaterMark)
+        },
+      )
+    const lane = new EventCatchUpLane<Event>({
+      sessionId: 335153,
+      taskId: 1013,
+      persistedCursor: () => 0,
+      fetchPage,
+      admitBatch,
+      sleep: async () => undefined,
+    })
+
+    lane.wake()
+    await settle(lane)
+
+    expect(openingMarks).toEqual([2, 2])
+  })
+
   it('reads through paginated history and atomically admits each validated page', async () => {
     const requests: number[] = []
     const admitted: number[][] = []

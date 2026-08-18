@@ -8,13 +8,15 @@
  *   while (true):
  *     1. drainAll() 批量取走队列所有事件（阻塞等至少一条）
  *     2. 按 durable checkpoint 去重
- *     3. 合并成一条提示词（首批用 buildFirstPrompt，后续用 formatBatch）
- *     4. yield EventBatch { text, commit() } — commit 只在 prompt() accepted 后调用
+ *     3. 过滤 live self-echo；若整批均被过滤则直接提交水位并继续
+ *     4. 合并成一条提示词（首批用 buildFirstPrompt，后续用 formatBatch）
+ *     5. yield EventBatch { text, commit() } — prompt batch 只在 accepted 后提交
  *
  * 为什么水位延迟 commit：
  *  - 旧模型：yield 前 commit → SDK 可靠消费
  *  - 新模型：prompt() 可能返回 dropped/failed → 未 accept 就 commit 会丢消息
- *  - commit() 只在 prompt() 返回 accepted disposition 后调用
+ *  - 有 prompt 的 batch 只在 prompt() 返回 accepted disposition 后调用
+ *  - 无 prompt 的 self-echo batch 已作最终消费决定，立即提交 durable checkpoint
  */
 
 import { getDatabase } from '../db/database'
@@ -43,6 +45,20 @@ export interface ConsumeEventsOptions {
   turnQueue: TurnQueue<QueuedTaskEvent>
   firstPromptContext: FirstPromptContext
   onCommitted?(maxEventId: number): void
+}
+
+function shouldFilterSelfEcho(
+  item: Extract<QueuedTaskEvent, { kind: 'task-event' }>,
+  agentId: number,
+): boolean {
+  if (item.source !== 'live') return false
+  const { event } = item
+  return (
+    event.authorType === 'agent' &&
+    event.authorId === agentId &&
+    event.authorTaskId !== null &&
+    event.authorTaskId === event.taskId
+  )
 }
 
 /**
@@ -84,6 +100,7 @@ export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator
       if (item.event.id <= lastConsumed) continue
       lastConsumed = item.event.id
       Object.assign(attachmentPaths, item.attachmentPaths)
+      if (shouldFilterSelfEcho(item, agentId)) continue
       filtered.push(item.event)
     }
 
@@ -97,7 +114,13 @@ export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator
     // 合成 prompt 文本拼到 prompt 末尾
     const syntheticSuffix = syntheticTexts.length > 0 ? `\n\n${syntheticTexts.join('\n\n')}` : ''
 
-    if (filtered.length === 0 && syntheticTexts.length === 0) continue
+    if (filtered.length === 0 && syntheticTexts.length === 0) {
+      if (maxEventId > previousLastConsumed) {
+        advanceConsumedEventId(getDatabase(), sessionId, maxEventId)
+        onCommitted?.(maxEventId)
+      }
+      continue
+    }
 
     // 生成提示词
     let prompt: string
@@ -124,8 +147,8 @@ export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator
       prompt = prompt ? prompt + syntheticSuffix : syntheticSuffix.slice(2) // 去掉开头的 \n\n
     }
 
-    // 延迟 commit：只在 batch 含真实事件且水位推进时才写 DB
-    // synthetic-only batch 的 maxEventId === previousLastConsumed → 跳过
+    // 有 prompt 的 batch 延迟 commit：只在 Runtime accepted 后推进 durable checkpoint。
+    // synthetic-only batch 的 maxEventId === previousLastConsumed → 跳过。
     let committed = false
     const commit = (): void => {
       if (committed) return

@@ -5,13 +5,14 @@ import type { TaskEvent } from '../schemas/task-events'
  *
  * - task-event：DB 真实事件
  *   - 'history'：中心 Event Log catch-up 经附件整批物化后 admission
+ *   - 'live'：Session opening watermark 之后产生的 Event Log catch-up admission
  * - synthetic-prompt：系统合成提醒（如 reply-reminder），不参与 DB 水位推进
  */
 export type QueuedTaskEvent =
   | {
       kind: 'task-event'
       event: TaskEvent
-      source: 'history'
+      source: 'history' | 'live'
       attachmentPaths?: Readonly<Record<string, string>>
     }
   | {

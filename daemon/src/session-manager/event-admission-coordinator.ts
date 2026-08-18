@@ -52,7 +52,7 @@ export class EventAdmissionCoordinator {
         taskId: request.taskId,
         persistedCursor: () => this.options.persistedCursor(request.sessionId),
         fetchPage: (afterEventId) => this.options.fetchPage({ ...request, afterEventId }),
-        admitBatch: async (events, isCurrent) => {
+        admitBatch: async (events, isCurrent, openingHighWaterMark) => {
           const refs = attachmentRefs(events)
           const materialized = await this.options.materialize(request.sessionId, refs)
           if (!isCurrent()) return
@@ -81,7 +81,12 @@ export class EventAdmissionCoordinator {
           queue.pushBatch(
             events.map(
               (event) =>
-                ({ kind: 'task-event', event, source: 'history', attachmentPaths }) as const,
+                ({
+                  kind: 'task-event',
+                  event,
+                  source: event.id <= openingHighWaterMark ? 'history' : 'live',
+                  attachmentPaths,
+                }) as const,
             ),
           )
           this.options.onAdmitted?.(request.sessionId, events)
