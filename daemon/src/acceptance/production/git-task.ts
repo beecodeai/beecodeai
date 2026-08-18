@@ -98,6 +98,23 @@ async function findRuntimeWorkerPid(sessionId: number): Promise<number | undefin
   return undefined
 }
 
+async function findRuntimeWorkerGatePid(sessionId: number): Promise<number | undefined> {
+  for (const entry of await readdir('/proc')) {
+    if (!/^\d+$/.test(entry)) continue
+    try {
+      const commandLine = await readFile(`/proc/${entry}/cmdline`, 'utf8')
+      if (
+        commandLine.includes('__internal\0worker-gate\0') &&
+        commandLine.includes(`--session-id\0${sessionId}\0`)
+      )
+        return Number(entry)
+    } catch {
+      // The process may exit while /proc is being scanned.
+    }
+  }
+  return undefined
+}
+
 async function hasRuntimeToolProcess(sessionId: number, commandPattern: RegExp): Promise<boolean> {
   const workerPid = await findRuntimeWorkerPid(sessionId)
   if (!workerPid) return false
@@ -693,12 +710,12 @@ export async function runMinimalGitTask({
         pendingReader.close()
       }
     }, 'Git Task pending tool before Worker crash')
-    const workerPid = await waitFor(
-      () => findRuntimeWorkerPid(sessionId),
-      'Git Task Runtime Worker process',
+    const workerGatePid = await waitFor(
+      () => findRuntimeWorkerGatePid(sessionId),
+      'Git Task Runtime Worker gate process',
       30_000,
     )
-    process.kill(workerPid, 'SIGKILL')
+    process.kill(workerGatePid, 'SIGKILL')
     await waitFor(async () => {
       const reader = new SessionMessageReader(sessionId, storePath)
       try {
@@ -708,7 +725,11 @@ export async function runMinimalGitTask({
       }
     }, 'Git Task Worker crash terminal')
     await waitFor(
-      async () => ((await findRuntimeWorkerPid(sessionId)) === undefined ? true : undefined),
+      async () =>
+        (await findRuntimeWorkerPid(sessionId)) === undefined &&
+        (await findRuntimeWorkerGatePid(sessionId)) === undefined
+          ? true
+          : undefined,
       'Git Task crashed Worker cleanup',
       30_000,
     )
