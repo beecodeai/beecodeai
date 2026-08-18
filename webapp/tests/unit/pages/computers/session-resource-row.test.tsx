@@ -28,9 +28,19 @@ describe('SessionResourceRow', () => {
     const onClick = vi.fn()
     const onClose = vi.fn()
     render(
-      <SessionResourceRow session={session} closing={false} onClick={onClick} onClose={onClose} />,
+      <SessionResourceRow
+        session={session}
+        taskTitle="Resource task"
+        taskReference="BeeCodeAI#201"
+        agentName="Builder Agent"
+        closing={false}
+        onClick={onClick}
+        onClose={onClose}
+      />,
     )
 
+    expect(screen.getByText('BeeCodeAI#201')).toBeInTheDocument()
+    expect(screen.getByText('Builder Agent')).toBeInTheDocument()
     expect(screen.getByText('运行中 · 3 秒')).toBeInTheDocument()
     expect(screen.getByText('被压制(CPU)')).toBeInTheDocument()
     expect(screen.getByText('⚡限流25%')).toBeInTheDocument()
@@ -59,6 +69,8 @@ describe('SessionResourceRow', () => {
             idleDeadlineMs: Date.now() + 30_000,
           },
         }}
+        taskReference="BeeCodeAI#201"
+        agentName="Builder Agent"
         closing={false}
         onClick={vi.fn()}
         onClose={vi.fn()}
