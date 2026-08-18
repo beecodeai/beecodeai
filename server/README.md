@@ -56,3 +56,9 @@ SERVER_ENV_FILE=/secure/beecodeai-server.env \
 ```
 
 See [`docs/server-container-deployment.md`](../docs/server-container-deployment.md) for resource limits, logging, upgrade, rollback and Tailscale verification.
+
+## V5 SQLite 离线迁移
+
+V5 数据转换不是 Server 运行时能力。迁移工具只在本地开发依赖环境读取 SQLite，生成已校验的 PostgreSQL 17 dump、附件压缩包和校验清单；生产镜像不包含这些脚本或 `better-sqlite3`。
+
+操作说明见 [`../docs/v5-postgresql-import.md`](../docs/v5-postgresql-import.md)。目标 PostgreSQL 业务表和附件目录必须为空，禁止覆盖未知已有数据。正式快照、正式数据库和正式附件目录只能在 Boss 单独授权后操作。
