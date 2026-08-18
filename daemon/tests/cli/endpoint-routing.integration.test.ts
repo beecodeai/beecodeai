@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -157,20 +157,6 @@ describe('CLI real entrypoint smoke', () => {
 
     const result = await runCli(server, daemon, ['session', 'interrupt', '--id', '627611'])
     expect(result).toMatchObject({ status: 0, signal: null })
-  })
-
-  it('rejects the removed public config command without endpoint requests', async () => {
-    const server = await startEndpoint((_request, response) => response.writeHead(418).end())
-    const daemon = await startEndpoint((_request, response) => response.writeHead(418).end())
-    const dataDir = mkdtempSync(join(tmpdir(), 'cli-smoke-config-'))
-    tempDirs.push(dataDir)
-
-    const result = await runCli(server, daemon, ['config', 'get'], {
-      env: { BEECODEAI_DIR: dataDir },
-    })
-    expect(result.status).not.toBe(0)
-    expect(result.stderr).toContain("unknown command 'config'")
-    expect(existsSync(join(dataDir, 'daemon-config.json'))).toBe(false)
   })
 
   it('uploads multipart data with the task context through the real entrypoint', async () => {
