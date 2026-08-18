@@ -150,6 +150,36 @@ describe('createOpenCodeWorkerSession', () => {
     expect(session.runtimeSessionId).toBe('ses-old')
   })
 
+  it.each([
+    ['global project', { id: 'global', worktree: '/', vcs: undefined }],
+    ['non-Git project', { id: 'project-a', worktree: workdir, vcs: undefined }],
+    ['unrelated worktree', { id: 'project-a', worktree: '/outside', vcs: 'git' }],
+  ])(
+    'rejects %s before opening an OpenCode session and cleans startup state',
+    async (_label, project) => {
+      mockCurrentProject.mockResolvedValueOnce({ data: project })
+
+      await expect(createOpenCodeWorkerSession(config)).rejects.toThrow(
+        'OpenCode project isolation is unavailable',
+      )
+      expect(mockCreateSession).not.toHaveBeenCalled()
+      expect(mockGetSession).not.toHaveBeenCalled()
+      expect(closeServer).toHaveBeenCalledOnce()
+      expect(mockCleanupConfig).toHaveBeenCalledWith('/configs/daemon-session')
+    },
+  )
+
+  it('preserves a project/current failure and cleans startup state', async () => {
+    const failure = new Error('project/current unavailable')
+    mockCurrentProject.mockRejectedValueOnce(failure)
+
+    await expect(createOpenCodeWorkerSession(config)).rejects.toBe(failure)
+    expect(mockCreateSession).not.toHaveBeenCalled()
+    expect(mockGetSession).not.toHaveBeenCalled()
+    expect(closeServer).toHaveBeenCalledOnce()
+    expect(mockCleanupConfig).toHaveBeenCalledWith('/configs/daemon-session')
+  })
+
   it('maps only an explicit V2 SessionNotFoundError to resume-invalid and releases Worker resources', async () => {
     mockGetSession.mockRejectedValueOnce(
       new Error('session missing', {
