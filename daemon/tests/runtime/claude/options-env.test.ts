@@ -1,6 +1,10 @@
 /** buildAgentSdkOptions environment and provider routing tests. */
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+
+vi.mock('../../../src/runtime/claude/path.js', () => ({
+  findClaudeCodePath: vi.fn().mockResolvedValue('/usr/bin/claude'),
+}))
 
 import { buildAgentSdkOptions } from '../../../src/runtime/claude/options'
 
