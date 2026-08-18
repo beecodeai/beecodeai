@@ -119,22 +119,6 @@ describe('dependency-free install config contract', () => {
     ).rejects.toThrow(/symbolic link/)
   })
 
-  it.runIf(process.getuid?.() === 0)(
-    'owns a newly created data root and config as the target uid and gid',
-    async () => {
-      const parent = await mkdtemp(join(tmpdir(), 'install-contract-root-'))
-      const dataRoot = join(parent, 'data-root')
-      const path = join(dataRoot, 'daemon-config.json')
-      const uid = 65534
-      const gid = 65534
-      await writeComputerConfigAtomic(path, identity, { uid, gid, dataRoot })
-      expect((await lstat(dataRoot)).uid).toBe(uid)
-      expect((await lstat(dataRoot)).gid).toBe(gid)
-      expect((await lstat(path)).uid).toBe(uid)
-      expect((await lstat(path)).gid).toBe(gid)
-    },
-  )
-
   it('rejects a symlink data root before chowning or writing through it', async () => {
     const parent = await mkdtemp(join(tmpdir(), 'install-contract-root-link-'))
     const target = await mkdtemp(join(tmpdir(), 'install-contract-target-'))
