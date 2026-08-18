@@ -69,21 +69,6 @@ ${environment}
 `
 }
 
-type LaunchctlRunner = (args: string[]) => string
-
-export function bootstrapLaunchAgent(
-  runLaunchctl: LaunchctlRunner,
-  domain: string,
-  plistPath: string,
-): void {
-  try {
-    runLaunchctl(['bootout', domain, plistPath])
-  } catch {
-    // First install has no loaded label; bootstrap remains the authoritative operation.
-  }
-  runLaunchctl(['bootstrap', domain, plistPath])
-}
-
 export function ensureMacOSCodeSignature(
   executablePath: string,
   runCodesign: (args: string[]) => string,
@@ -96,27 +81,6 @@ export function ensureMacOSCodeSignature(
     runCodesign(['--force', '--sign', '-', executablePath])
   }
   runCodesign(verifyArgs)
-}
-
-export function stopLaunchAgent(
-  runLaunchctl: LaunchctlRunner,
-  domain: string,
-  plistPath: string,
-): void {
-  runLaunchctl(['bootout', domain, plistPath])
-}
-
-export function startLaunchAgent(
-  runLaunchctl: LaunchctlRunner,
-  domain: string,
-  label: string,
-  plistPath: string,
-): void {
-  try {
-    runLaunchctl(['kickstart', '-k', `${domain}/${label}`])
-  } catch {
-    runLaunchctl(['bootstrap', domain, plistPath])
-  }
 }
 
 export function buildLaunchAgentEnvironment(

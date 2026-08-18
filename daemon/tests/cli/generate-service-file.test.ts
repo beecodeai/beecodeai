@@ -11,7 +11,10 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { cpus, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { computeDaemonCpuQuotaPercent, generateServiceFile } from '../../src/cli/commands/daemon'
+import {
+  computeDaemonCpuQuotaPercent,
+  generateServiceFile,
+} from '../../src/cli/daemon-service-linux'
 
 describe('generateServiceFile', () => {
   it('生成 systemd 能实际解析的 unit', () => {

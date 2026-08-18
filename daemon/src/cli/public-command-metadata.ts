@@ -9,7 +9,6 @@ export const PUBLIC_COMMAND_DEFINITIONS = [
   { name: 'agent', description: 'Agent 管理' },
   { name: 'session', description: 'Session 管理' },
   { name: 'attachment', description: '附件管理' },
-  { name: 'config', description: '配置管理' },
   { name: 'credential', description: 'Credential 管理' },
   { name: 'heavy', description: '管理 heavy workload（由本机 Daemon 执行）' },
   { name: 'model-provider', description: '模型供应商管理' },

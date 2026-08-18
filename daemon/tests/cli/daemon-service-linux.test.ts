@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest'
+import { LinuxDaemonService, resolveLinuxInstallTarget } from '../../src/cli/daemon-service-linux'
+
+describe('Linux daemon service', () => {
+  it('resolves the original sudo user and rejects ambiguous root installs', () => {
+    expect(() =>
+      resolveLinuxInstallTarget(
+        { SUDO_USER: '' },
+        () => '',
+        () => '',
+      ),
+    ).toThrow(/SUDO_USER/)
+
+    expect(
+      resolveLinuxInstallTarget(
+        { SUDO_USER: 'alice' },
+        () => 'alice:x:1001:1002::/home/alice:/bin/bash',
+        () => 'developers:x:1002:',
+      ),
+    ).toEqual({
+      user: 'alice',
+      group: 'developers',
+      uid: 1001,
+      gid: 1002,
+      home: '/home/alice',
+    })
+  })
+
+  it('installs the unit and restarts before checking active state', async () => {
+    const calls: string[] = []
+    const service = new LinuxDaemonService(
+      {
+        user: 'alice',
+        group: 'developers',
+        uid: 1001,
+        gid: 1002,
+        home: '/home/alice',
+      },
+      {
+        executablePath: '/usr/local/bin/beecodeai',
+        writeUnit: async (content) => {
+          expect(content).toContain('User=alice')
+          expect(content).toContain('ExecStart="/usr/local/bin/beecodeai" "daemon" "run"')
+          calls.push('write')
+        },
+        runSystemctl: async (args) => {
+          calls.push(args.join(' '))
+        },
+        runSudo: async () => undefined,
+        removeUnit: async () => undefined,
+        readActive: async () => true,
+        runJournalctl: async () => undefined,
+      },
+    )
+
+    await expect(service.install()).resolves.toMatchObject({ active: true })
+    expect(calls).toEqual([
+      'write',
+      'daemon-reload',
+      'enable beecodeai-daemon-v6',
+      'restart beecodeai-daemon-v6',
+    ])
+  })
+
+  it('adds install guidance when lifecycle commands cannot reach the service', async () => {
+    const service = new LinuxDaemonService(undefined, {
+      executablePath: '/usr/local/bin/beecodeai',
+      writeUnit: async () => undefined,
+      runSystemctl: async () => undefined,
+      runSudo: async () => {
+        throw new Error('Unit beecodeai-daemon-v6.service not found')
+      },
+      removeUnit: async () => undefined,
+      readActive: async () => false,
+      runJournalctl: async () => undefined,
+    })
+
+    await expect(service.start()).rejects.toThrow(/请先执行 beecodeai daemon install/)
+  })
+})

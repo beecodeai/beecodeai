@@ -11,7 +11,7 @@ describe('computer HTTP surface', () => {
       config: { computerId: 859458, serverUrl: 'http://127.0.0.1:1' },
     })
     const status = {
-      configuration: { generation: 1, ...config() },
+      configuration: config(),
       register: { state: 'registered', attempt: 0 },
     }
     const app = buildApp({

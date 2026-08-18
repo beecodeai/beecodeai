@@ -13,30 +13,33 @@ describe('release install.sh contract', () => {
     expect(script).not.toMatch(/npm|node_modules|git clone|install-helper/)
   })
 
-  it('only accepts server-url and computer-id and does not clone or download', async () => {
+  it('does not parse business arguments and forwards all arguments to daemon install', async () => {
     const script = await readFile(scriptPath, 'utf8')
-    expect(script).toContain('--server-url')
-    expect(script).toContain('--computer-id')
-    expect(script).not.toMatch(/--listen-port|--data-dir|--advertise-endpoint|BEECODEAI_DIR/)
+    const powershellScript = await readFile(powershellScriptPath, 'utf8')
+    expect(script).toContain(`daemon install "\${ORIGINAL_ARGS[@]}"`)
+    expect(powershellScript).toContain('& $Destination daemon install @ForwardedArgs')
+    expect(script).not.toMatch(
+      /--server-url|--computer-id|ACTION=|uninstall|systemctl|launchctl|config set-computer/,
+    )
+    expect(powershellScript).not.toMatch(
+      /ValidateSet|Uninstall|Update-UserPath|config set-computer/,
+    )
     expect(script).not.toMatch(/\bgit\s+clone\b|\bcurl\b|\bwget\b|download release/i)
   })
 
-  it('configures the same v6 data environment used by the installed service', async () => {
+  it('selects the v6 deployment environment for daemon install', async () => {
     const script = await readFile(scriptPath, 'utf8')
     const powershellScript = await readFile(powershellScriptPath, 'utf8')
     expect(script).not.toContain('BEECODEAI_ENV=prod')
-    expect(script.match(/BEECODEAI_ENV=v6/g)).toHaveLength(4)
+    expect(script).toContain('BEECODEAI_ENV=v6')
     expect(powershellScript).toContain('$env:BEECODEAI_ENV = "v6"')
   })
 
-  it('uses the fixed service and program paths without versions or links', async () => {
+  it('uses fixed program paths without managing service files or signatures', async () => {
     const script = await readFile(scriptPath, 'utf8')
-    expect(script).toContain('/etc/systemd/system/beecodeai-daemon-v6.service')
     expect(script).toContain('/usr/local/bin/beecodeai')
     expect(script).toContain('$HOME/.local/bin/beecodeai')
-    expect(script).toContain('com.beecodeai.daemon.v6.plist')
     expect(script).not.toMatch(/versions|current|ln -s/)
-    expect(script).toContain('codesign --force --sign - "$DESTINATION"')
-    expect(script).toContain('codesign --verify --verbose=2 "$DESTINATION"')
+    expect(script).not.toMatch(/service|plist|codesign|stop|restart/i)
   })
 })

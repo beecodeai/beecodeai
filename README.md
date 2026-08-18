@@ -60,14 +60,16 @@ node deploy/build-all.mjs
 
 ## 开发
 
-本地开发三件套：先启动 `server`，再把 `daemon` 注册到 Server（`beecodeai config set-computer`），最后 `webapp` 填入 Server 地址连接：
+本地开发三件套：先启动 `server`，再把 `daemon` 注册到 Server，最后 `webapp` 填入 Server 地址连接：
 
 ```bash
 # 终端 1：Server
 cd server && npm ci && npm run dev
 
 # 终端 2：daemon
-cd daemon && npm ci && npm run dev
+cd daemon && npm ci && BEECODEAI_ENV=dev npm run dev:configure -- \\
+  --computer-id '<Server 分配的 computer_id>' \\
+  --server-url 'http://server.tailnet-name.ts.net:9630' && npm run dev
 
 # 终端 3：webapp
 cd webapp && npm install --include=dev && npm run dev

@@ -98,20 +98,6 @@ describe('session context codec', () => {
 })
 
 describe('CLI session context environment', () => {
-  it('initializes identity from the canonical environment variable and ignores legacy identity env', () => {
-    const result = execFileSync(cli, ['config', 'get', '--json'], {
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        BEECODEAI_ENV: 'dev',
-        BEECODEAI_SESSION_CONTEXT: encodeSessionContext(context),
-        BEECODEAI_AGENT_ID: 'legacy-env-agent',
-        BEECODEAI_TASK_ID: 'legacy-env-task',
-      },
-    })
-    expect(JSON.parse(result)).toMatchObject({ agentId: 529838 })
-  })
-
   it('rejects write commands without context even when legacy identity env is set', () => {
     const result = spawnSync(cli, ['task', 'create', '--repo-id', '323794', '--title', 'title'], {
       encoding: 'utf8',
@@ -145,7 +131,7 @@ describe('CLI session context environment', () => {
   })
 
   it('rejects malformed canonical context without falling back to legacy env', () => {
-    const result = spawnSync(cli, ['config', 'get'], {
+    const result = spawnSync(cli, ['daemon', 'status'], {
       encoding: 'utf8',
       env: {
         ...process.env,
@@ -162,7 +148,7 @@ describe('CLI session context environment', () => {
   it('rejects the removed hidden CLI option', () => {
     const result = spawnSync(
       cli,
-      ['--session-context', encodeSessionContext(context), 'config', 'get'],
+      ['--session-context', encodeSessionContext(context), 'daemon', 'status'],
       { encoding: 'utf8', env: { ...process.env, BEECODEAI_ENV: 'dev' } },
     )
     expect(result.status).not.toBe(0)

@@ -13,7 +13,6 @@ const PUBLIC_COMMANDS = [
   'agent',
   'session',
   'attachment',
-  'config',
   'credential',
   'heavy',
   'model-provider',

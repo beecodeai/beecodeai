@@ -4,7 +4,6 @@ import { projectComputerControlStatus } from '../src/computer/control-plane'
 
 const configuration = z
   .object({
-    generation: z.number(),
     valid: z.boolean(),
     computerId: z.number().int().positive().nullable(),
     serverUrl: z.string().nullable(),
@@ -37,7 +36,6 @@ describe('computer control public status', () => {
   it('projects valid config into a flat closed schema', () => {
     const value = projectComputerControlStatus(
       {
-        generation: 2,
         valid: true,
         config: { computerId: 144511, serverUrl: 'https://s.test' },
       },
@@ -54,7 +52,6 @@ describe('computer control public status', () => {
     )
     expect(schema.parse(value)).toEqual(value)
     expect(value.configuration).toEqual({
-      generation: 2,
       valid: true,
       computerId: 144511,
       serverUrl: 'https://s.test',
@@ -63,7 +60,7 @@ describe('computer control public status', () => {
   })
   it('does not expose old config while invalid and keeps deleting fields', () => {
     const value = projectComputerControlStatus(
-      { generation: 3, valid: false, issues: ['watch died'] },
+      { valid: false, issues: ['missing config'] },
       {
         state: 'deleting',
         attempt: 1,
@@ -77,11 +74,10 @@ describe('computer control public status', () => {
     )
     expect(schema.parse(value)).toEqual(value)
     expect(value.configuration).toEqual({
-      generation: 3,
       valid: false,
       computerId: null,
       serverUrl: null,
-      issues: ['watch died'],
+      issues: ['missing config'],
     })
     expect(JSON.stringify(value)).not.toMatch(/version|capability|heartbeat|inventory/)
   })

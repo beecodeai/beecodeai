@@ -48,7 +48,7 @@ dist/
 Linux/macOS：
 
 ```bash
-./install.sh install \
+./install.sh \
   --server-url 'http://server.tailnet-name.ts.net:9630' \
   --computer-id '<Server 分配的 computer_id>'
 ```
@@ -59,23 +59,22 @@ Windows PowerShell：
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 `
-  -Action Install `
-  -ServerUrl 'http://server.tailnet-name.ts.net:9630' `
-  -ComputerId <computer_id>
+  --server-url 'http://server.tailnet-name.ts.net:9630' `
+  --computer-id <computer_id>
 $env:BEECODEAI_ENV = "v6"
 beecodeai daemon run
 ```
 
-Windows 安装到 `%LOCALAPPDATA%\BeeCodeAI\bin\beecodeai.exe`，只提供前台运行；若程序正在运行导致覆盖失败，停止后重新执行安装。
+Windows 安装到 `%LOCALAPPDATA%\BeeCodeAI\bin\beecodeai.exe`，不安装系统服务；使用 `beecodeai daemon run` 前台运行。安装器只复制 EXE 并将所有参数透传给 `daemon install`。
 
-卸载保留 `~/.beecodeai-v6` 或 `%USERPROFILE%\.beecodeai-v6`：
+卸载由已安装 CLI 的 `daemon uninstall` 负责，保留 `~/.beecodeai-v6` 或 `%USERPROFILE%\.beecodeai-v6`：
 
 ```bash
-./install.sh uninstall
+beecodeai daemon uninstall
 ```
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Action Uninstall
+beecodeai daemon uninstall
 ```
 
 ## 安装后验收
