@@ -7,6 +7,7 @@ import {
   assertResumeEvidence,
   assertSubscribeResponse,
   assertUnsubscribeResponse,
+  countCompletedTurnFacts,
   hasCompletedToolCall,
   hasInterruptedResult,
   hasPendingToolCall,
@@ -195,6 +196,17 @@ describe('production Git Task WS subscription', () => {
         { previousPid: 100, currentPid: 101 },
       ),
     ).toThrow('runtime checkpoint was not preserved')
+  })
+
+  it('counts completed turns from durable control facts', () => {
+    expect(
+      countCompletedTurnFacts([
+        { contentType: 'control_fact', content: { type: 'turn-ended', outcome: 'completed' } },
+        { contentType: 'control_fact', content: { type: 'turn-ended', outcome: 'turn-error' } },
+        { contentType: 'sdk_message', content: { type: 'turn-ended', outcome: 'completed' } },
+        { contentType: 'control_fact', content: { type: 'session-terminal', reason: 'closed' } },
+      ]),
+    ).toBe(1)
   })
 
   it('identifies only the internal Worker for the requested Session', () => {

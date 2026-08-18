@@ -4,6 +4,7 @@ import { access, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { RequestFact } from '../../request-fact'
 import { SessionMessageReader } from '../../session/message-store/sqlite-store'
+import type { SessionMessage } from '../../session/message-store/types'
 import { type DirectEndpointEvidence, verifyCompiledCliDirectEndpoints } from './direct-endpoints'
 import { runCommand } from './process'
 
@@ -36,6 +37,23 @@ export function assertResumeEvidence(
     serverSessionPreserved: true as const,
     daemonProcessReplaced: true as const,
   }
+}
+
+export function countCompletedTurnFacts(
+  messages: ReadonlyArray<Pick<SessionMessage, 'contentType' | 'content'>>,
+): number {
+  return messages.filter(
+    (message) =>
+      message.contentType === 'control_fact' &&
+      typeof message.content === 'object' &&
+      message.content !== null &&
+      (message.content as Record<string, unknown>).type === 'turn-ended' &&
+      (message.content as Record<string, unknown>).outcome === 'completed',
+  ).length
+}
+
+function readCompletedTurnCount(reader: SessionMessageReader): number {
+  return countCompletedTurnFacts(reader.listAfter(0, reader.maxSeq()))
 }
 
 export function isRuntimeWorkerCommand(commandLine: string, sessionId: number): boolean {
@@ -567,11 +585,9 @@ export async function runMinimalGitTask({
       throw new Error('Git Task recovery runtime change mismatch')
     const checkpointPath = join(daemonRoot, 'beecodeai-v6.db')
     const checkpointBeforeRestart = readCheckpoint(checkpointPath, sessionId)
-    const completedBeforeRestart = stream.frames.filter((frame) => {
-      const event = frame.event as Record<string, unknown> | undefined
-      const data = event?.data as Record<string, unknown> | undefined
-      return event?.type === 'turn-ended' && data?.outcome === 'completed'
-    }).length
+    const completedBeforeRestartReader = new SessionMessageReader(sessionId, storePath)
+    const completedBeforeRestart = readCompletedTurnCount(completedBeforeRestartReader)
+    completedBeforeRestartReader.close()
     const restart = await restartDaemon()
     const serverSession = await rpc(serverUrl, 'session/get', { sessionId })
     await rpc(serverUrl, 'comment/create', {
@@ -588,17 +604,14 @@ export async function runMinimalGitTask({
         ? true
         : undefined
     }, 'Git Task Daemon restart comment')
-    await waitFor(
-      async () =>
-        stream.frames.filter((frame) => {
-          const event = frame.event as Record<string, unknown> | undefined
-          const data = event?.data as Record<string, unknown> | undefined
-          return event?.type === 'turn-ended' && data?.outcome === 'completed'
-        }).length > completedBeforeRestart
-          ? true
-          : undefined,
-      'Git Task Daemon restart completed turn',
-    )
+    await waitFor(async () => {
+      const reader = new SessionMessageReader(sessionId, storePath)
+      try {
+        return readCompletedTurnCount(reader) > completedBeforeRestart ? true : undefined
+      } finally {
+        reader.close()
+      }
+    }, 'Git Task Daemon restart completed turn')
     const checkpointAfterRestart = readCheckpoint(checkpointPath, sessionId)
     const resume = {
       ...assertResumeEvidence(
