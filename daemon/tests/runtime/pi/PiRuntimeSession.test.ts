@@ -85,6 +85,32 @@ describe('PiRuntimeSession', () => {
       expect(r.disposition).toBe('steered-turn')
       expect(mocks.steer).toHaveBeenCalledWith('second')
     })
+
+    it('keeps steering after turn_end until the agent is fully settled', async () => {
+      const { session, mocks, emit } = makeMockAgentSession()
+      const s = new PiRuntimeSession(1, session as never, 'runtime-id')
+      await s.prompt({ text: 'first' })
+
+      emit({ type: 'turn_end', message: { stopReason: 'stop' } })
+      const result = await s.prompt({ text: 'comment created by the active agent' })
+
+      expect(result).toEqual({ disposition: 'steered-turn' })
+      expect(mocks.steer).toHaveBeenCalledWith('comment created by the active agent')
+      expect(mocks.prompt).toHaveBeenCalledTimes(1)
+    })
+
+    it('starts a new turn after agent_settled', async () => {
+      const { session, mocks, emit } = makeMockAgentSession()
+      const s = new PiRuntimeSession(1, session as never, 'runtime-id')
+      await s.prompt({ text: 'first' })
+
+      emit({ type: 'agent_settled' })
+      const result = await s.prompt({ text: 'next turn' })
+
+      expect(result).toEqual({ disposition: 'started-turn' })
+      expect(mocks.prompt).toHaveBeenNthCalledWith(2, 'next turn')
+      expect(mocks.steer).not.toHaveBeenCalled()
+    })
   })
 
   describe('messages', () => {

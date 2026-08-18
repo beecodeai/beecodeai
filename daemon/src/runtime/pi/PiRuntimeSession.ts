@@ -214,9 +214,6 @@ export class PiRuntimeSession implements IRuntimeSession {
       const messages = piEventToRuntimeMessages(event, this.modelInfo)
 
       switch (event.type) {
-        case 'turn_end':
-          if (this._status === 'turn-running') this._status = 'idle'
-          break
         case 'agent_settled':
           if (this._status === 'turn-running') this._status = 'idle'
           break
