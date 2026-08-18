@@ -53,15 +53,23 @@ export async function runProduction(
           const gitTasks = []
           if (!options.diagnosticOnly) {
             for (const result of runtimeSelfTests.results) {
-              const gitTask = await runMinimalGitTask({
-                round,
-                serverUrl,
-                isolationRoot: isolation.root,
-                agentId: result.agentId,
-                requestFacts,
-                rpc: serverRpc,
-                restartDaemon,
-              })
+              let gitTask: Awaited<ReturnType<typeof runMinimalGitTask>>
+              try {
+                gitTask = await runMinimalGitTask({
+                  round,
+                  serverUrl,
+                  isolationRoot: isolation.root,
+                  agentId: result.agentId,
+                  requestFacts,
+                  rpc: serverRpc,
+                  restartDaemon,
+                })
+              } catch (error) {
+                const detail = error instanceof Error ? error.message : String(error)
+                throw new Error(`${result.runtimeType} Git Task failed: ${detail}`, {
+                  cause: error,
+                })
+              }
               result.lifecycle.startup = gitTask.turnCompleted
               result.lifecycle.firstTurn = gitTask.turnCompleted
               result.lifecycle.multiTurn = gitTask.multiTurnConfirmed
