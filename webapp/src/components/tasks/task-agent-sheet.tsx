@@ -128,10 +128,10 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
                   }}
                   className="min-w-0 flex-1 min-h-11 text-left"
                 >
-                  <p className="truncate text-[17px] font-medium leading-6 text-slate-900">
+                  <p className="truncate text-[17px] font-medium leading-5 text-slate-900">
                     {agent.name}
                   </p>
-                  <p className="mt-0.5 truncate text-[13px] leading-5 text-slate-400">
+                  <p className="truncate text-[13px] leading-4 text-slate-400">
                     {getComputerLabel(agent.computerId, computers)}
                   </p>
                 </button>

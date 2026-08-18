@@ -86,13 +86,13 @@ describe('TaskAgentSheet', () => {
     )
 
     const name = screen.getByText('Alpha')
-    expect(name).toHaveClass('text-[17px]', 'leading-6')
+    expect(name).toHaveClass('text-[17px]', 'leading-5')
     expect(screen.getAllByText('未知 Computer')[0]).toHaveClass(
-      'mt-0.5',
       'text-[13px]',
-      'leading-5',
+      'leading-4',
       'text-slate-400',
     )
+    expect(screen.getAllByText('未知 Computer')[0]).not.toHaveClass('mt-0.5')
   })
 
   it('父组件无关更新时不重新渲染 Sheet 列表', () => {
