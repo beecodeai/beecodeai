@@ -15,6 +15,12 @@ function count(ctx: ImportContext, table: string): number {
   return (ctx.source.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n
 }
 
+function validatedJsonText(value: unknown): string {
+  const text = stringValue(value)
+  parseJson<unknown>(text)
+  return text
+}
+
 export function buildEntityRows(
   ctx: ImportContext,
   rows: ImportRows,
@@ -134,7 +140,7 @@ function buildRepos(ctx: ImportContext, rows: ImportRows, stubRepos: string[]): 
       workdirCacheJson:
         row.workdir_cache_json === null || row.workdir_cache_json === undefined
           ? null
-          : parseJson<unknown>(stringValue(row.workdir_cache_json)),
+          : validatedJsonText(row.workdir_cache_json),
       credentialIds: parseJson<number[]>(credentialIds.json),
       createdAt: numberValue(row.created_at),
       updatedAt: numberValue(row.updated_at),

@@ -122,7 +122,7 @@ export const repos = pgTable(
     subdirectory: text('subdirectory'),
     allowInitScript: boolean('allowInitScript').notNull().default(false),
     initSh: text('initSh'),
-    workdirCacheJson: jsonb('workdirCacheJson').$type<unknown>(),
+    workdirCacheJson: text('workdirCacheJson'),
     credentialIds: jsonb('credentialIds').$type<number[]>().notNull().default([]),
     createdAt: timestamp('createdAt').notNull(),
     updatedAt: timestamp('updatedAt').notNull(),
