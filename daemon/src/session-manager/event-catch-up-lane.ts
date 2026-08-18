@@ -14,7 +14,7 @@ export interface EventCatchUpLaneOptions<Event extends CatchUpEvent> {
   taskId: number
   persistedCursor(): number
   fetchPage(afterEventId: number): Promise<CatchUpPage<Event>>
-  admitBatch(events: Event[], isCurrent: () => boolean): Promise<void>
+  admitBatch(events: Event[], isCurrent: () => boolean, openingHighWaterMark: number): Promise<void>
   initialAdmittedEventIds?: Iterable<number>
   sleep?(delayMs: number): Promise<void>
   onError?(error: unknown): void
@@ -33,12 +33,17 @@ export class EventCatchUpLane<Event extends CatchUpEvent> {
   private readonly taskId: number
   private readonly persistedCursor: () => number
   private readonly fetchPage: (afterEventId: number) => Promise<CatchUpPage<Event>>
-  private readonly admitBatch: (events: Event[], isCurrent: () => boolean) => Promise<void>
+  private readonly admitBatch: (
+    events: Event[],
+    isCurrent: () => boolean,
+    openingHighWaterMark: number,
+  ) => Promise<void>
   private readonly sleep: (delayMs: number) => Promise<void>
   private readonly onError: (error: unknown) => void
   private readonly onPage: (page: CatchUpPage<Event>) => void
   private readonly retryDelayMs: number
   private readonly admittedIds: Set<number>
+  private openingHighWaterMark: number | null = null
   private running: Promise<void> | null = null
   private dirty = false
   private closed = false
@@ -126,13 +131,16 @@ export class EventCatchUpLane<Event extends CatchUpEvent> {
       const page = await this.fetchPage(fetchCursor)
       if (this.closed) return
       this.validatePage(page, fetchCursor)
+      if (this.openingHighWaterMark === null) {
+        this.openingHighWaterMark = page.readThroughEventId
+      }
       this.onPage(page)
       const currentPersisted = this.persistedCursor()
       const candidates = page.items.filter(
         (event) => event.id > currentPersisted && !this.admittedIds.has(event.id),
       )
       if (candidates.length > 0) {
-        await this.admitBatch(candidates, () => !this.closed)
+        await this.admitBatch(candidates, () => !this.closed, this.openingHighWaterMark)
         if (this.closed) return
         for (const event of candidates) this.admittedIds.add(event.id)
       }

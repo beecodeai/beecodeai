@@ -2,7 +2,7 @@
  * services/event-consumer.ts 单元测试
  *
  * consumeEvents 产出 EventBatch { text, maxEventId, commit() }。
- * commit() 只在 prompt() accepted 后调用；中心 catch-up history 不做 self-echo 过滤。
+ * commit() 只在 prompt() accepted 后调用；self-only live echo 直接提交 durable watermark。
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -42,6 +42,10 @@ function makeCtx(overrides: Partial<FirstPromptContext> = {}): FirstPromptContex
 
 function H(event: TaskEvent): QueuedTaskEvent {
   return { event, source: 'history' }
+}
+
+function L(event: TaskEvent): QueuedTaskEvent {
+  return { event, source: 'live' }
 }
 
 async function takeN(
@@ -154,6 +158,198 @@ describe('consumeEvents', () => {
     )
 
     expect(batches[0].text).toContain('self-history')
+    expect(advanceConsumedEventId).not.toHaveBeenCalled()
+    batches[0].commit()
+    expect(advanceConsumedEventId).toHaveBeenCalledWith(expect.anything(), 335153, 1)
+  })
+
+  it('live self-authored Event 不触发 prompt 但推进 durable watermark', async () => {
+    let durableCursor = 0
+    vi.mocked(advanceConsumedEventId).mockImplementationOnce((_db, _sessionId, eventId) => {
+      durableCursor = eventId
+    })
+    const onCommitted = vi.fn((eventId: number) => {
+      expect(durableCursor).toBe(eventId)
+    })
+    tq.push(
+      L(
+        makeEvent({
+          type: 'comment',
+          id: 1,
+          content: 'self-live',
+          authorId: SELF,
+          authorType: 'agent',
+          authorTaskId: 1005,
+        }),
+      ),
+    )
+    tq.close()
+
+    const batches = await takeN(
+      consumeEvents({
+        sessionId: 335153,
+        agentId: SELF,
+        turnQueue: tq,
+        firstPromptContext: makeCtx(),
+        onCommitted,
+      }),
+      1,
+    )
+
+    expect(batches).toEqual([])
+    expect(advanceConsumedEventId).toHaveBeenCalledWith(expect.anything(), 335153, 1)
+    expect(onCommitted).toHaveBeenCalledWith(1)
+  })
+
+  it('live self-only durable write failure rejects the consumer without acknowledging the lane', async () => {
+    vi.mocked(advanceConsumedEventId).mockImplementationOnce(() => {
+      throw new Error('DB write failed')
+    })
+    const onCommitted = vi.fn()
+    tq.push(
+      L(
+        makeEvent({
+          type: 'comment',
+          id: 1,
+          content: 'self-live',
+          authorId: SELF,
+          authorType: 'agent',
+          authorTaskId: 1005,
+        }),
+      ),
+    )
+    tq.close()
+
+    const iterator = consumeEvents({
+      sessionId: 335153,
+      agentId: SELF,
+      turnQueue: tq,
+      firstPromptContext: makeCtx(),
+      onCommitted,
+    })
+
+    await expect(iterator.next()).rejects.toThrow('DB write failed')
+    expect(onCommitted).not.toHaveBeenCalled()
+  })
+
+  it('mixed live batch filters self echo and commits the whole batch after acceptance', async () => {
+    tq.pushBatch([
+      L(
+        makeEvent({
+          type: 'comment',
+          id: 1,
+          content: 'self-live',
+          authorId: SELF,
+          authorType: 'agent',
+          authorTaskId: 1005,
+        }),
+      ),
+      L(makeEvent({ type: 'comment', id: 2, content: 'incoming', authorId: 114423 })),
+    ])
+    tq.close()
+
+    const batches = await takeN(
+      consumeEvents({
+        sessionId: 335153,
+        agentId: SELF,
+        turnQueue: tq,
+        firstPromptContext: makeCtx(),
+      }),
+      1,
+    )
+
+    expect(batches[0].text).not.toContain('self-live')
+    expect(batches[0].text).toContain('incoming')
+    expect(advanceConsumedEventId).not.toHaveBeenCalled()
+    batches[0].commit()
+    expect(advanceConsumedEventId).toHaveBeenCalledWith(expect.anything(), 335153, 2)
+  })
+
+  it('mixed live batch dropped before acceptance keeps the durable watermark unchanged', async () => {
+    tq.pushBatch([
+      L(
+        makeEvent({
+          type: 'comment',
+          id: 1,
+          content: 'self-live',
+          authorId: SELF,
+          authorType: 'agent',
+          authorTaskId: 1005,
+        }),
+      ),
+      L(makeEvent({ type: 'comment', id: 2, content: 'incoming', authorId: 114423 })),
+    ])
+    tq.close()
+
+    const batches = await takeN(
+      consumeEvents({
+        sessionId: 335153,
+        agentId: SELF,
+        turnQueue: tq,
+        firstPromptContext: makeCtx(),
+      }),
+      1,
+    )
+
+    expect(batches[0].text).toContain('incoming')
+    expect(advanceConsumedEventId).not.toHaveBeenCalled()
+  })
+
+  it('live self-authored Event from another Task is not filtered', async () => {
+    tq.push(
+      L(
+        makeEvent({
+          type: 'comment',
+          id: 1,
+          content: 'cross-task-live',
+          authorId: SELF,
+          authorType: 'agent',
+          authorTaskId: 2006,
+        }),
+      ),
+    )
+    tq.close()
+
+    const batches = await takeN(
+      consumeEvents({
+        sessionId: 335153,
+        agentId: SELF,
+        turnQueue: tq,
+        firstPromptContext: makeCtx(),
+      }),
+      1,
+    )
+
+    expect(batches[0].text).toContain('cross-task-live')
+  })
+
+  it('synthetic prompt keeps filtered live watermark on the accepted prompt path', async () => {
+    tq.pushBatch([
+      L(
+        makeEvent({
+          type: 'comment',
+          id: 1,
+          content: 'self-live',
+          authorId: SELF,
+          authorType: 'agent',
+          authorTaskId: 1005,
+        }),
+      ),
+      { kind: 'synthetic-prompt', source: 'reply-reminder', text: 'reminder' },
+    ])
+    tq.close()
+
+    const batches = await takeN(
+      consumeEvents({
+        sessionId: 335153,
+        agentId: SELF,
+        turnQueue: tq,
+        firstPromptContext: makeCtx(),
+      }),
+      1,
+    )
+
+    expect(batches[0].text).toContain('reminder')
     expect(advanceConsumedEventId).not.toHaveBeenCalled()
     batches[0].commit()
     expect(advanceConsumedEventId).toHaveBeenCalledWith(expect.anything(), 335153, 1)

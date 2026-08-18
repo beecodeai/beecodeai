@@ -25,6 +25,41 @@ function comment(id: number, content: string): TaskEvent {
 }
 
 describe('EventAdmissionCoordinator', () => {
+  it('marks events after the opening watermark as live without changing the catch-up path', async () => {
+    const queue = new TurnQueue<QueuedTaskEvent>()
+    const coordinator = new EventAdmissionCoordinator({
+      persistedCursor: () => 0,
+      fetchPage: async (request) => {
+        if (request.afterEventId === 0)
+          return {
+            items: [comment(1, 'history')],
+            readThroughEventId: 1,
+            hasMore: false,
+          }
+        if (request.afterEventId === 1)
+          return {
+            items: [comment(2, 'live')],
+            readThroughEventId: 2,
+            hasMore: false,
+          }
+        return { items: [], readThroughEventId: request.afterEventId, hasMore: false }
+      },
+      materialize: async () => [],
+      uploadsRoot: (sessionId) => `/cache/${sessionId}/uploads`,
+      queueForSession: () => queue,
+    })
+
+    coordinator.wake({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+    await coordinator.waitForIdle(335153)
+    queue.close()
+    const items = await queue.drainAll()
+
+    expect(items).toMatchObject([
+      { kind: 'task-event', source: 'history', event: { id: 1 } },
+      { kind: 'task-event', source: 'live', event: { id: 2 } },
+    ])
+  })
+
   it('extracts AST attachment refs, materializes the whole page, then atomically admits it', async () => {
     const root = await mkdtemp(join(tmpdir(), 'event-admission-'))
     dirs.push(root)
