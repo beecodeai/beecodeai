@@ -9,7 +9,6 @@ import { buildReplyReminder } from '../services/reply-reminder'
 import {
   MessageProjector,
   type ProjectionEffects,
-  SessionMessageReconciler,
   type SessionTerminalFact,
   type TurnEndedFact,
 } from './message-projector'
@@ -187,10 +186,6 @@ export function attachMessageProjection(
     observedThrough: reader.maxSeq(),
   })
   entry.projector = projector
-  entry.messageReconciler = new SessionMessageReconciler(projector, 1_000, (error) => {
-    cleanup.onMessageStoreError?.(entry, error)
-  })
-  entry.messageReconciler.start()
   return projector
 }
 

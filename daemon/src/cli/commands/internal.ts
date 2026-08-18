@@ -9,28 +9,44 @@ export function registerInternalCommands(program: Command): void {
     .command('worker')
     .requiredOption('--session-id <id>')
     .requiredOption('--daemon-url <url>')
-    .action(async (options: { sessionId: string; daemonUrl: string }) => {
+    .requiredOption('--worker-instance-id <id>')
+    .action(async (options: { sessionId: string; daemonUrl: string; workerInstanceId: string }) => {
       const { runWorkerEntry } = await import('../../runtime/worker/worker-entry')
-      await runWorkerEntry(['--session-id', options.sessionId, '--daemon-url', options.daemonUrl])
+      await runWorkerEntry([
+        '--session-id',
+        options.sessionId,
+        '--daemon-url',
+        options.daemonUrl,
+        '--worker-instance-id',
+        options.workerInstanceId,
+      ])
     })
 
   internal
     .command('worker-gate')
     .requiredOption('--session-id <id>')
     .requiredOption('--daemon-url <url>')
+    .requiredOption('--worker-instance-id <id>')
     .argument('<command...>')
     .allowUnknownOption(true)
-    .action(async (command: string[], options: { sessionId: string; daemonUrl: string }) => {
-      const { runWorkerGateEntry } = await import('../../runtime/worker/worker-gate-entry')
-      await runWorkerGateEntry([
-        '--session-id',
-        options.sessionId,
-        '--daemon-url',
-        options.daemonUrl,
-        '--',
-        ...command,
-      ])
-    })
+    .action(
+      async (
+        command: string[],
+        options: { sessionId: string; daemonUrl: string; workerInstanceId: string },
+      ) => {
+        const { runWorkerGateEntry } = await import('../../runtime/worker/worker-gate-entry')
+        await runWorkerGateEntry([
+          '--session-id',
+          options.sessionId,
+          '--daemon-url',
+          options.daemonUrl,
+          '--worker-instance-id',
+          options.workerInstanceId,
+          '--',
+          ...command,
+        ])
+      },
+    )
 
   program.addCommand(internal, { hidden: true })
 }

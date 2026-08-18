@@ -19,18 +19,25 @@ describe('CommittedWatermarkNotifier', () => {
     expect(send.mock.calls.map(([watermark]) => watermark)).toEqual([2, 7])
   })
 
-  it('retries a failed notification and exposes persistent daemon failure', async () => {
-    const send = vi.fn().mockRejectedValue(new Error('daemon unavailable'))
-    const onFatal = vi.fn()
+  it('logs a failed notification without rejecting and retries later watermarks', async () => {
+    const send = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('daemon unavailable'))
+      .mockRejectedValueOnce(new Error('daemon unavailable'))
+      .mockRejectedValueOnce(new Error('daemon unavailable'))
+      .mockResolvedValue(undefined)
+    const onError = vi.fn()
     const notifier = new CommittedWatermarkNotifier({
       send,
       retryDelaysMs: [0, 0],
-      onFatal,
+      onError,
     })
 
-    await expect(notifier.notify(3)).rejects.toThrow('daemon unavailable')
-    expect(send).toHaveBeenCalledTimes(3)
-    expect(onFatal).toHaveBeenCalledOnce()
+    await expect(notifier.notify(3)).resolves.toBeUndefined()
+    await expect(notifier.notify(4)).resolves.toBeUndefined()
+    expect(send.mock.calls.map(([watermark]) => watermark)).toEqual([3, 3, 3, 4])
+    expect(onError).toHaveBeenCalledOnce()
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: 'daemon unavailable' }))
   })
 
   it('rejects invalid watermarks before contacting the daemon', async () => {
@@ -39,5 +46,23 @@ describe('CommittedWatermarkNotifier', () => {
 
     await expect(notifier.notify(-1)).rejects.toThrow(/invalid committed watermark/)
     expect(send).not.toHaveBeenCalled()
+  })
+
+  it('does not retry deterministic callback errors', async () => {
+    const error = Object.assign(new Error('unknown worker instance'), {
+      code: 'SessionNotFound',
+      retryable: false,
+    })
+    const send = vi.fn().mockRejectedValue(error)
+    const onError = vi.fn()
+    const notifier = new CommittedWatermarkNotifier({
+      send,
+      retryDelaysMs: [0, 0, 0],
+      onError,
+    })
+
+    await expect(notifier.notify(3)).resolves.toBeUndefined()
+    expect(send).toHaveBeenCalledOnce()
+    expect(onError).toHaveBeenCalledWith(error)
   })
 })

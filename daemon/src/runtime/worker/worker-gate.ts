@@ -5,6 +5,7 @@ const FORWARDED_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 
 export interface WorkerGateArguments {
   sessionId: number
+  workerInstanceId: string
   daemonBaseUrl: string
   command: string[]
 }
@@ -43,6 +44,7 @@ export function parseWorkerGateArgs(argv: string[]): WorkerGateArguments {
   const options = argv.slice(0, separator)
   return {
     sessionId: parsePositiveId(requiredOption(options, '--session-id')),
+    workerInstanceId: requiredOption(options, '--worker-instance-id'),
     daemonBaseUrl: requiredOption(options, '--daemon-url'),
     command: argv.slice(separator + 1),
   }
@@ -54,7 +56,11 @@ export async function runWorkerGate(options: RunWorkerGateOptions): Promise<Work
     {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ sessionId: options.sessionId, pid: options.pid }),
+      body: JSON.stringify({
+        sessionId: options.sessionId,
+        workerInstanceId: options.workerInstanceId,
+        pid: options.pid,
+      }),
       signal: AbortSignal.timeout(10_000),
     },
   )

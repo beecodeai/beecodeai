@@ -12,6 +12,7 @@ export const WorkerStartConfigSchema = z
   .object({
     runtimeType: z.enum(MANAGED_RUNTIME_TYPES),
     sessionId: z.number().int().positive().safe(),
+    workerInstanceId: z.string().min(1),
     taskId: z.number().int().positive(),
     agentId: z.number().int().positive().safe(),
     serverUrl: httpUrl,
@@ -73,6 +74,7 @@ export const WorkerStartupResultSchema = z.discriminatedUnion('status', [
     .object({
       status: z.literal('started'),
       sessionId: z.number().int().positive().safe(),
+      workerInstanceId: z.string().min(1),
       runtimeSessionId: z.string().min(1),
       warnings: z.array(z.string()),
     })
@@ -81,6 +83,7 @@ export const WorkerStartupResultSchema = z.discriminatedUnion('status', [
     .object({
       status: z.literal('resume-invalid'),
       sessionId: z.number().int().positive().safe(),
+      workerInstanceId: z.string().min(1),
       reason: z.enum(['not_found', 'corrupt', 'incompatible']),
       message: z.string(),
     })
@@ -89,6 +92,7 @@ export const WorkerStartupResultSchema = z.discriminatedUnion('status', [
     .object({
       status: z.literal('failed'),
       sessionId: z.number().int().positive().safe(),
+      workerInstanceId: z.string().min(1),
       message: z.string(),
     })
     .strict(),

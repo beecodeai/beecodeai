@@ -387,7 +387,10 @@ export class SessionManager {
     const buffer = this.resolveLiveBuffer?.(params.sessionId)
     const liveQueue: SequencedEvent[] = []
     const output: SessionMessageEvent[] = []
-    const waiters: Array<(value: IteratorResult<SessionMessageEvent>) => void> = []
+    const waiters: Array<{
+      resolve: (value: IteratorResult<SessionMessageEvent>) => void
+      reject: (error: unknown) => void
+    }> = []
     let replaying = true
     let closed = false
     let lastSentSeq = params.afterSeq
@@ -395,7 +398,7 @@ export class SessionManager {
       if (closed || event.seq <= lastSentSeq) return
       lastSentSeq = event.seq
       const waiter = waiters.shift()
-      if (waiter) waiter({ done: false, value: event })
+      if (waiter) waiter.resolve({ done: false, value: event })
       else output.push(event)
     }
     const listener = (event: SequencedEvent) => {
@@ -416,16 +419,29 @@ export class SessionManager {
         close()
       }
     }
+    const onBufferError = (error: unknown) => {
+      if (closed) return
+      closed = true
+      buffer?.removeListener(listener)
+      buffer?.removeErrorListener(onBufferError)
+      reader.close()
+      releaseMessageUser()
+      for (const waiter of waiters.splice(0)) waiter.reject(error)
+    }
     const close = () => {
       if (closed) return
       closed = true
       buffer?.removeListener(listener)
+      buffer?.removeErrorListener(onBufferError)
       reader.close()
       releaseMessageUser()
-      for (const waiter of waiters.splice(0)) waiter({ done: true, value: undefined })
+      for (const waiter of waiters.splice(0)) waiter.resolve({ done: true, value: undefined })
     }
 
-    if (buffer && !buffer.completed) buffer.addListener(listener)
+    if (buffer && !buffer.completed) {
+      buffer.addListener(listener)
+      buffer.addErrorListener(onBufferError)
+    }
     try {
       const replay = reader.listAfter(params.afterSeq, reader.maxSeq())
       for (const message of replay) {
@@ -474,8 +490,8 @@ export class SessionManager {
                   done: true as const,
                   value: undefined,
                 })
-              return new Promise<IteratorResult<SessionMessageEvent>>((resolve) =>
-                waiters.push(resolve),
+              return new Promise<IteratorResult<SessionMessageEvent>>((resolve, reject) =>
+                waiters.push({ resolve, reject }),
               )
             },
             return: async () => {

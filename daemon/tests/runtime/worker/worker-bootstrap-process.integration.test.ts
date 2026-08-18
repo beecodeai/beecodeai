@@ -18,7 +18,7 @@ describe('managed Runtime Worker bootstrap process', () => {
   it('attaches the gate PID before spawning the supervised Worker and releases bootstrap config', async () => {
     const callbacks: Array<{
       path: string
-      body: { sessionId: string; pid?: number; port?: number }
+      body: { sessionId: string; workerInstanceId: string; pid?: number; port?: number }
     }> = []
     let bootstrapResponse: ServerResponse | undefined
     let resolveBootstrap!: (port: number) => void
@@ -30,6 +30,7 @@ describe('managed Runtime Worker bootstrap process', () => {
       for await (const chunk of request) chunks.push(Buffer.from(chunk))
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
         sessionId: string
+        workerInstanceId: string
         pid: number
         port?: number
       }
@@ -57,6 +58,8 @@ describe('managed Runtime Worker bootstrap process', () => {
         'worker-gate',
         '--session-id',
         '30556',
+        '--worker-instance-id',
+        'worker-instance-1',
         '--daemon-url',
         `http://127.0.0.1:${daemonPort}`,
         '--',
@@ -68,6 +71,8 @@ describe('managed Runtime Worker bootstrap process', () => {
         'worker',
         '--session-id',
         '30556',
+        '--worker-instance-id',
+        'worker-instance-1',
         '--daemon-url',
         `http://127.0.0.1:${daemonPort}`,
       ],
@@ -89,11 +94,11 @@ describe('managed Runtime Worker bootstrap process', () => {
     expect(callbacks).toEqual([
       {
         path: '/api/daemon/runtimeWorker/attach',
-        body: { sessionId: 30556, pid },
+        body: { sessionId: 30556, workerInstanceId: 'worker-instance-1', pid },
       },
       {
         path: '/api/daemon/runtimeWorker/bootstrap',
-        body: { sessionId: 30556, port },
+        body: { sessionId: 30556, workerInstanceId: 'worker-instance-1', port },
       },
     ])
     const gateCommandLine = (await readFile(`/proc/${pid}/cmdline`, 'utf8')).split('\0')

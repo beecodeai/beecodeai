@@ -19,6 +19,7 @@ function config(workdir: string): WorkerStartConfig {
   return {
     runtimeType: 'pi',
     sessionId: 335153,
+    workerInstanceId: 'test-worker-instance',
     taskId: 1013,
     agentId: 603396,
     serverUrl: 'https://server.example.test',
@@ -62,6 +63,7 @@ describe('managed Runtime Worker startup handshake', () => {
     const loadSession = vi.fn().mockResolvedValue({ runtime: session(), warnings: [] })
     const worker = createWorkerServer({
       sessionId: 335153,
+      workerInstanceId: 'test-worker-instance',
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
       loadSession,
@@ -73,13 +75,18 @@ describe('managed Runtime Worker startup handshake', () => {
     })
     expect(callbacks[0]).toEqual({
       path: '/api/daemon/runtimeWorker/bootstrap',
-      body: { sessionId: 335153, port: expect.any(Number) },
+      body: {
+        sessionId: 335153,
+        workerInstanceId: 'test-worker-instance',
+        port: expect.any(Number),
+      },
     })
     expect(callbacks.at(-1)).toEqual({
       path: '/api/daemon/runtimeWorker/startupResult',
       body: {
         status: 'started',
         sessionId: 335153,
+        workerInstanceId: 'test-worker-instance',
         runtimeSessionId: 'pi-native-1',
         warnings: [],
       },
@@ -109,6 +116,7 @@ describe('managed Runtime Worker startup handshake', () => {
       )
     const worker = createWorkerServer({
       sessionId: 335153,
+      workerInstanceId: 'test-worker-instance',
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
       loadSession,
@@ -121,6 +129,7 @@ describe('managed Runtime Worker startup handshake', () => {
       body: {
         status: 'resume-invalid',
         sessionId: 335153,
+        workerInstanceId: 'test-worker-instance',
         reason: 'not_found',
         message: 'missing runtime session',
       },
@@ -136,6 +145,7 @@ describe('managed Runtime Worker startup handshake', () => {
     const loadSession = vi.fn().mockResolvedValue({ runtime: session(), warnings: [] })
     const worker = createWorkerServer({
       sessionId: 335153,
+      workerInstanceId: 'test-worker-instance',
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
       loadSession,
@@ -162,6 +172,7 @@ describe('managed Runtime Worker startup handshake', () => {
     const loadSession = vi.fn().mockRejectedValue(new Error('boom'))
     const worker = createWorkerServer({
       sessionId: 335153,
+      workerInstanceId: 'test-worker-instance',
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
       loadSession,
@@ -170,7 +181,12 @@ describe('managed Runtime Worker startup handshake', () => {
     await expect(worker.start()).rejects.toThrow('boom')
     expect(callbacks.at(-1)).toEqual({
       path: '/api/daemon/runtimeWorker/startupResult',
-      body: { status: 'failed', sessionId: 335153, message: 'boom' },
+      body: {
+        status: 'failed',
+        sessionId: 335153,
+        workerInstanceId: 'test-worker-instance',
+        message: 'boom',
+      },
     })
     await worker.closed
   })
@@ -192,6 +208,7 @@ describe('managed Runtime Worker startup handshake', () => {
     }) as unknown as typeof fetch
     const worker = createWorkerServer({
       sessionId: 335153,
+      workerInstanceId: 'test-worker-instance',
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
       loadSession: vi.fn().mockResolvedValue({ runtime, warnings: [] }),

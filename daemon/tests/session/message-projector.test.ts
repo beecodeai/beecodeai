@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { MessageProjector, SessionMessageReconciler } from '../../src/session/message-projector'
+import { MessageProjector } from '../../src/session/message-projector'
 import {
   SessionMessageReader,
   SessionMessageWriter,
@@ -111,7 +111,7 @@ describe('MessageProjector', () => {
     expect(projector.observedThrough).toBe(0)
   })
 
-  it('rejects a watermark beyond the durable store maximum', () => {
+  it('does not validate a watermark against a separately read maximum', () => {
     const fixture = makeStore()
     stores.push(fixture)
     const projector = new MessageProjector({
@@ -124,7 +124,7 @@ describe('MessageProjector', () => {
       },
     })
 
-    expect(() => projector.projectThrough(1)).toThrow('exceeds store maxSeq')
+    expect(() => projector.projectThrough(1)).not.toThrow()
     expect(projector.observedThrough).toBe(0)
   })
 
@@ -175,47 +175,5 @@ describe('MessageProjector', () => {
     expect(broadcast).toHaveBeenCalledOnce()
     expect(broadcast.mock.calls[0]?.[0].content).not.toHaveProperty('cause')
     expect(onTerminal).toHaveBeenCalledWith(expect.objectContaining({ cause }))
-  })
-
-  it('reconciles a committed interval when its notification is lost', () => {
-    vi.useFakeTimers()
-    const fixture = makeStore()
-    stores.push(fixture)
-    const broadcast = vi.fn()
-    const projector = new MessageProjector({
-      store: fixture.store,
-      effects: {
-        broadcast,
-        onRawActivity: vi.fn(),
-        onTurnEnded: vi.fn(),
-        onTerminal: vi.fn(),
-      },
-    })
-    fixture.store.append(
-      {
-        runtimeType: 'claude',
-        kind: 'raw',
-        contentType: 'sdk_message',
-        refSeq: null,
-        content: '{}',
-      },
-      [
-        {
-          runtimeType: 'claude',
-          kind: 'normalized',
-          contentType: 'sdk_message',
-          refSeq: null,
-          content: JSON.stringify({ type: 'assistant', text: 'reconciled' }),
-        },
-      ],
-    )
-
-    const reconciler = new SessionMessageReconciler(projector, 100)
-    reconciler.start()
-    vi.advanceTimersByTime(100)
-
-    expect(broadcast).toHaveBeenCalledOnce()
-    reconciler.stop()
-    vi.useRealTimers()
   })
 })

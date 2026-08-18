@@ -12,7 +12,11 @@ describe('managed Runtime Worker gate', () => {
     const events: string[] = []
     const fetchImpl = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
       events.push('attach')
-      expect(JSON.parse(String(init?.body))).toEqual({ sessionId: 335153, pid: 4312 })
+      expect(JSON.parse(String(init?.body))).toEqual({
+        sessionId: 335153,
+        workerInstanceId: 'test-worker-instance',
+        pid: 4312,
+      })
       return new Response('null', { status: 200 })
     }) as unknown as typeof fetch
     const child = new FakeChild()
@@ -25,6 +29,7 @@ describe('managed Runtime Worker gate', () => {
     await expect(
       runWorkerGate({
         sessionId: 335153,
+        workerInstanceId: 'test-worker-instance',
         daemonBaseUrl: 'http://127.0.0.1:9628/',
         command: [process.execPath, '--import', 'tsx', '/worker-entry.ts'],
         pid: 4312,
@@ -54,6 +59,7 @@ describe('managed Runtime Worker gate', () => {
     await expect(
       runWorkerGate({
         sessionId: 335153,
+        workerInstanceId: 'test-worker-instance',
         daemonBaseUrl: 'http://127.0.0.1:9628',
         command: ['/absolute/node', '/worker-entry.js'],
         pid: 4312,
@@ -72,6 +78,7 @@ describe('managed Runtime Worker gate', () => {
     await expect(
       runWorkerGate({
         sessionId: 335153,
+        workerInstanceId: 'test-worker-instance',
         daemonBaseUrl: 'http://127.0.0.1:9628',
         command: ['/definitely/missing/worker', '/worker-entry.js'],
         pid: 4312,
@@ -88,6 +95,7 @@ describe('managed Runtime Worker gate', () => {
     const listeners = new Map<NodeJS.Signals, () => void>()
     const running = runWorkerGate({
       sessionId: 335153,
+      workerInstanceId: 'test-worker-instance',
       daemonBaseUrl: 'http://127.0.0.1:9628',
       command: [process.execPath],
       pid: 4312,
@@ -111,6 +119,8 @@ describe('managed Runtime Worker gate', () => {
       parseWorkerGateArgs([
         '--session-id',
         335153,
+        '--worker-instance-id',
+        'test-worker-instance',
         '--daemon-url',
         'http://127.0.0.1:9628',
         '--',
@@ -123,6 +133,7 @@ describe('managed Runtime Worker gate', () => {
       ]),
     ).toEqual({
       sessionId: 335153,
+      workerInstanceId: 'test-worker-instance',
       daemonBaseUrl: 'http://127.0.0.1:9628',
       command: ['/absolute/node', '--import', 'tsx', '/worker-entry.ts', '--session-id', 335153],
     })

@@ -208,14 +208,17 @@ describe('successful production Daemon Session composition', () => {
     let failWorker!: (error: Error) => void
     workerCalls.mockImplementation(
       async (options: {
-        registry: { failWorkerSession(sessionId: number, error: Error): void }
+        registry: {
+          failWorkerSession(sessionId: number, error: Error, workerInstanceId: string): void
+        }
         sessionId: string
         providerEnv: object
         runtimeSessionId?: string
       }) => {
         expect(options.providerEnv).toEqual({ MODEL_TOKEN: 'PROVIDER_CANARY' })
         expect(options.runtimeSessionId).toBeUndefined()
-        failWorker = (error) => options.registry.failWorkerSession(options.sessionId, error)
+        failWorker = (error) =>
+          options.registry.failWorkerSession(options.sessionId, error, 'test-worker-instance')
         const { taskSessionsDir } = await import('../../src/services/task-paths')
         const storePath = join(taskSessionsDir(1013), `${options.sessionId}.sqlite`)
         await mkdir(taskSessionsDir(1013), { recursive: true })

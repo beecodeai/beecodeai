@@ -14,6 +14,7 @@ import { SessionRegistry } from '../../../src/session/registry'
 const dirs: string[] = []
 
 const workerControlFields = {
+  workerInstanceId: 'test-worker-instance',
   serverUrl: 'https://server.example.test',
   daemonUrl: 'http://127.0.0.1:9689',
   cliBinDir: '/version',
@@ -89,6 +90,7 @@ describe('managed Runtime Worker HTTP server', () => {
     ) as unknown as typeof fetch
     const worker = createWorkerServer({
       sessionId: 335153,
+      workerInstanceId: 'test-worker-instance',
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
       loadSession: vi.fn().mockResolvedValue({ runtime: session, warnings: [] }),
@@ -137,6 +139,7 @@ describe('managed Runtime Worker HTTP server', () => {
     const loadSession = vi.fn().mockResolvedValue({ runtime: makeSession(), warnings: [] })
     const worker = createWorkerServer({
       sessionId: 335153,
+      workerInstanceId: 'test-worker-instance',
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
       loadSession,
@@ -149,7 +152,7 @@ describe('managed Runtime Worker HTTP server', () => {
     })
     expect(callbacks[0]).toEqual({
       path: '/api/daemon/runtimeWorker/bootstrap',
-      body: { sessionId: 335153, port },
+      body: { sessionId: 335153, workerInstanceId: 'test-worker-instance', port },
     })
 
     const baseUrl = `http://127.0.0.1:${port}`
@@ -249,6 +252,7 @@ describe('managed Runtime Worker HTTP server', () => {
     ) as unknown as typeof fetch
     const worker = createWorkerServer({
       sessionId: 335153,
+      workerInstanceId: 'test-worker-instance',
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
       loadSession: vi.fn().mockRejectedValue(error),
@@ -279,6 +283,7 @@ describe('managed Runtime Worker HTTP server', () => {
     ) as unknown as typeof fetch
     const worker = createWorkerServer({
       sessionId: 335153,
+      workerInstanceId: 'test-worker-instance',
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
       loadSession: vi.fn().mockResolvedValue({ runtime: makeSession(), warnings: [] }),
@@ -320,6 +325,7 @@ describe('managed Runtime Worker HTTP server', () => {
     ) as unknown as typeof fetch
     const worker = createWorkerServer({
       sessionId: 335153,
+      workerInstanceId: 'test-worker-instance',
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
       loadSession: vi.fn().mockResolvedValue({ runtime: makeSession(), warnings: [] }),
@@ -372,6 +378,7 @@ describe('managed Runtime Worker HTTP server', () => {
     }) as unknown as typeof fetch
     const worker = createWorkerServer({
       sessionId: 335153,
+      workerInstanceId: 'test-worker-instance',
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
       loadSession: vi.fn().mockResolvedValue({ runtime: makeSession(), warnings: [] }),
@@ -458,6 +465,7 @@ describe('managed Runtime Worker HTTP server', () => {
     const onClosed = vi.fn()
     const worker = createWorkerServer({
       sessionId: 335153,
+      workerInstanceId: 'test-worker-instance',
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
       loadSession: vi.fn().mockResolvedValue({ runtime, warnings: [] }),
