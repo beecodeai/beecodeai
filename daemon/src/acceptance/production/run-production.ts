@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { runArtifactPreflight } from './artifact-preflight'
 import { runMinimalGitTask } from './git-task'
+import { assertCompleteRuntimeLifecycleResults } from './lifecycle-matrix.js'
 import type { ProductionAcceptanceOptions } from './options.js'
 import { ProductionRoundFailure, runProductionRound, serverRpc } from './round'
 import { loadAcceptanceProviderProfiles, runManagedRuntimeSelfTests } from './runtime-self-tests'
@@ -35,6 +36,7 @@ export async function runProduction(
   if (runRounds) return runRounds(options)
   const rounds = options.diagnosticOnly ? [1] : [1, 2]
   const runtimeTypes = plan.runtimes.filter((runtimeType) => runtimeType !== null)
+  const lifecycleResultsByRound: unknown[] = []
   for (const round of rounds) {
     try {
       const evidence = await runRound(
@@ -61,6 +63,7 @@ export async function runProduction(
           return { runtimeSelfTests, gitTask }
         },
       )
+      lifecycleResultsByRound.push(evidence.operation.runtimeSelfTests.results)
       writeReport({ phase: 'productionRound', ok: true, ...evidence })
     } catch (error) {
       if (error instanceof ProductionRoundFailure) {
@@ -74,6 +77,18 @@ export async function runProduction(
       }
       throw error
     }
+  }
+  try {
+    for (const lifecycleResults of lifecycleResultsByRound)
+      assertCompleteRuntimeLifecycleResults(lifecycleResults)
+  } catch (error) {
+    writeReport({
+      phase: 'lifecycleMatrix',
+      ok: false,
+      error: error instanceof Error ? error.message : String(error),
+      rounds: lifecycleResultsByRound,
+    })
+    return 1
   }
   writeReport({
     status: options.diagnosticOnly ? 'diagnostic-complete' : 'acceptance-complete',

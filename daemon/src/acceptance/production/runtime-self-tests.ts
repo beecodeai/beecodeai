@@ -3,6 +3,7 @@ import {
   MANAGED_RUNTIME_MANIFEST,
   type ManagedRuntimeType,
 } from '../../runtime/managed-runtime-manifest'
+import { LIFECYCLE_SCENARIOS, type LifecycleEvidence } from './lifecycle-matrix.js'
 import { parseAcceptanceEnv } from './preflight.js'
 
 export interface AcceptanceProviderProfile {
@@ -21,6 +22,19 @@ type Rpc = (
   method: string,
   params: Record<string, unknown>,
 ) => Promise<Record<string, unknown>>
+
+function buildInitialLifecycleEvidence(): LifecycleEvidence {
+  return Object.fromEntries(
+    LIFECYCLE_SCENARIOS.map((scenario) => [
+      scenario,
+      scenario === 'startup' ||
+        scenario === 'firstTurn' ||
+        scenario === 'toolCall' ||
+        scenario === 'close' ||
+        scenario === 'zeroResidual',
+    ]),
+  ) as LifecycleEvidence
+}
 
 export async function loadAcceptanceProviderProfiles(
   envFile: string,
@@ -128,6 +142,7 @@ export async function runManagedRuntimeSelfTests({
     relayDrained: true
     daemonCleaned: true
     hiddenRecordsDeleted: true
+    lifecycle: LifecycleEvidence
   }>
 }> {
   const requiredProfileNames = [
@@ -187,6 +202,7 @@ export async function runManagedRuntimeSelfTests({
       relayDrained: body.relayDrained,
       daemonCleaned: body.daemonCleaned,
       hiddenRecordsDeleted: body.hiddenRecordsDeleted,
+      lifecycle: buildInitialLifecycleEvidence(),
     })
   }
   return { runtimeTypes: [...runtimeTypes], results }

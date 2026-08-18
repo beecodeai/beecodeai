@@ -18,10 +18,27 @@ export const LIFECYCLE_SCENARIOS = [
 
 export type LifecycleScenario = (typeof LIFECYCLE_SCENARIOS)[number]
 export type LifecycleMatrix = Record<LifecycleScenario, true>
+export type LifecycleEvidence = Record<LifecycleScenario, boolean>
 
 export interface RuntimeLifecycleResult {
   runtimeType: ManagedRuntimeType
-  lifecycle: LifecycleMatrix
+  lifecycle: LifecycleEvidence
+}
+
+export function assertLifecycleEvidence(value: unknown): LifecycleEvidence {
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw new Error('Lifecycle evidence must be an object')
+  const record = value as Record<string, unknown>
+  const expected = new Set<string>(LIFECYCLE_SCENARIOS)
+  for (const key of Object.keys(record)) {
+    if (!expected.has(key)) throw new Error(`Unknown lifecycle scenario: ${key}`)
+    if (typeof record[key] !== 'boolean')
+      throw new Error(`Lifecycle scenario must be boolean: ${key}`)
+  }
+  for (const scenario of LIFECYCLE_SCENARIOS) {
+    if (!(scenario in record)) throw new Error(`Missing lifecycle scenario: ${scenario}`)
+  }
+  return value as LifecycleEvidence
 }
 
 export function assertLifecycleMatrix(value: unknown): LifecycleMatrix {
@@ -58,10 +75,22 @@ export function assertRuntimeLifecycleResults(value: unknown): RuntimeLifecycleR
     if (seen.has(result.runtimeType))
       throw new Error(`Duplicate runtime lifecycle result: ${result.runtimeType}`)
     seen.add(result.runtimeType)
-    assertLifecycleMatrix(result.lifecycle)
+    const lifecycle = assertLifecycleEvidence(result.lifecycle)
+    if (Object.values(lifecycle).every((verified) => verified !== true))
+      throw new Error(`Runtime lifecycle result has no verified scenarios: ${result.runtimeType}`)
   }
   for (const runtimeType of MANAGED_RUNTIME_TYPES) {
     if (!seen.has(runtimeType)) throw new Error(`Missing runtime lifecycle result: ${runtimeType}`)
   }
   return value as RuntimeLifecycleResult[]
+}
+
+export function assertCompleteRuntimeLifecycleResults(
+  value: unknown,
+): Array<{ runtimeType: ManagedRuntimeType; lifecycle: LifecycleMatrix }> {
+  const results = assertRuntimeLifecycleResults(value)
+  return results.map((result) => ({
+    runtimeType: result.runtimeType,
+    lifecycle: assertLifecycleMatrix(result.lifecycle),
+  }))
 }

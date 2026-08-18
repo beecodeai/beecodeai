@@ -2,8 +2,10 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { CommentCreateResultSchema } from '../../../src/acceptance/production/direct-endpoints'
+import { LIFECYCLE_SCENARIOS } from '../../../src/acceptance/production/lifecycle-matrix'
 import { ProductionRoundFailure } from '../../../src/acceptance/production/round'
 import { runProduction } from '../../../src/acceptance/production/run-production'
+import { MANAGED_RUNTIME_TYPES } from '../../../src/runtime/managed-runtime-manifest'
 
 const options = {
   diagnosticOnly: false,
@@ -106,4 +108,43 @@ it('writes cleanup evidence and stops after a failed round', async () => {
     cleanupConfirmed: true,
     cleanupIssues: [],
   })
+})
+
+it('fails closed after both rounds when any Runtime lifecycle scenario is unverified', async () => {
+  const reports: unknown[] = []
+  const lifecycle = Object.fromEntries(
+    LIFECYCLE_SCENARIOS.map((scenario) => [scenario, scenario !== 'workerCrash']),
+  )
+  const code = await runProduction(
+    options,
+    { ok: true },
+    {
+      artifactPreflight: async () => ({ ok: true, issues: [] }),
+      runRound: async (round) => ({
+        round,
+        computerId: 248727,
+        serverDatabaseName: `beecodeai_test_round${round}`,
+        daemonRoot: `/isolated/round-${round}/daemon`,
+        cleanupConfirmed: true as const,
+        cleanupIssues: [],
+        operation: {
+          runtimeSelfTests: {
+            results: MANAGED_RUNTIME_TYPES.map((runtimeType) => ({ runtimeType, lifecycle })),
+          },
+          gitTask: null,
+        },
+      }),
+      writeReport: (report: unknown) => reports.push(report),
+    },
+  )
+
+  expect(code).toBe(1)
+  expect(reports.at(-1)).toMatchObject({
+    phase: 'lifecycleMatrix',
+    ok: false,
+    error: 'Lifecycle scenario was not verified: workerCrash',
+  })
+  expect(
+    reports.filter((report) => (report as { phase?: string }).phase === 'productionRound'),
+  ).toHaveLength(2)
 })
