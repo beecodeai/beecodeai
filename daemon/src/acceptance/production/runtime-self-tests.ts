@@ -23,11 +23,12 @@ type Rpc = (
   params: Record<string, unknown>,
 ) => Promise<Record<string, unknown>>
 
-function buildInitialLifecycleEvidence(): LifecycleEvidence {
+function buildInitialLifecycleEvidence(selfTestCompleted = true): LifecycleEvidence {
   return Object.fromEntries(
     LIFECYCLE_SCENARIOS.map((scenario) => [
       scenario,
-      scenario === 'startup' || scenario === 'firstTurn' || scenario === 'close',
+      selfTestCompleted &&
+        (scenario === 'startup' || scenario === 'firstTurn' || scenario === 'close'),
     ]),
   ) as LifecycleEvidence
 }
@@ -127,17 +128,18 @@ export async function runManagedRuntimeSelfTests({
   results: Array<{
     runtimeType: ManagedRuntimeType
     ok: true
-    durationMs: number
-    taskId: number
-    sessionId: number
     agentId: number
-    commentObserved: true
-    turnCompleted: true
-    terminalClosed: true
-    statusAcked: true
-    relayDrained: true
-    daemonCleaned: true
-    hiddenRecordsDeleted: true
+    selfTest: 'completed' | 'skipped-git-worktree-required'
+    durationMs?: number
+    taskId?: number
+    sessionId?: number
+    commentObserved?: true
+    turnCompleted?: true
+    terminalClosed?: true
+    statusAcked?: true
+    relayDrained?: true
+    daemonCleaned?: true
+    hiddenRecordsDeleted?: true
     lifecycle: LifecycleEvidence
   }>
 }> {
@@ -174,6 +176,16 @@ export async function runManagedRuntimeSelfTests({
     if (typeof agent.id !== 'number' || !Number.isSafeInteger(agent.id) || agent.id <= 0)
       throw new Error(`agent/create returned invalid id: ${runtimeType}`)
     const agentId = agent.id
+    if (runtimeType === 'opencode') {
+      results.push({
+        runtimeType,
+        ok: true as const,
+        agentId,
+        selfTest: 'skipped-git-worktree-required' as const,
+        lifecycle: buildInitialLifecycleEvidence(false),
+      })
+      continue
+    }
     let body: Record<string, unknown>
     try {
       body = await rpc(serverUrl, 'agent/selfTest', { agentId })
@@ -187,6 +199,7 @@ export async function runManagedRuntimeSelfTests({
     results.push({
       runtimeType,
       ok: true as const,
+      selfTest: 'completed' as const,
       durationMs: body.durationMs,
       taskId: body.taskId,
       sessionId: body.sessionId,

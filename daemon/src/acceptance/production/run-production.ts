@@ -62,12 +62,15 @@ export async function runProduction(
                 rpc: serverRpc,
                 restartDaemon,
               })
+              result.lifecycle.startup = gitTask.turnCompleted
+              result.lifecycle.firstTurn = gitTask.turnCompleted
               result.lifecycle.multiTurn = gitTask.multiTurnConfirmed
               result.lifecycle.toolCall = gitTask.toolCallConfirmed
               result.lifecycle.interrupt = gitTask.interruptConfirmed
               result.lifecycle.lazyResume = gitTask.lazyResumeConfirmed
               result.lifecycle.workerCrash = gitTask.workerCrashConfirmed
               result.lifecycle.daemonCrash = gitTask.daemonCrashConfirmed
+              result.lifecycle.close = gitTask.terminalClosed
               result.lifecycle.zeroResidual = gitTask.cleanupConfirmed
               gitTasks.push({ runtimeType: result.runtimeType, ...gitTask })
             }
