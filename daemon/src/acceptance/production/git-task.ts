@@ -43,9 +43,14 @@ export function assertCleanupResult(result: Record<string, unknown>): void {
   }
 }
 
-export function hasCompletedToolCall(values: unknown[]): boolean {
+function collectToolCallState(values: unknown[]): {
+  uses: Set<string>
+  successfulResults: Set<string>
+  terminalResults: Set<string>
+} {
   const toolUses = new Set<string>()
-  const toolResults = new Set<string>()
+  const successfulResults = new Set<string>()
+  const terminalResults = new Set<string>()
   const visit = (value: unknown): void => {
     if (Array.isArray(value)) {
       for (const item of value) visit(item)
@@ -54,16 +59,24 @@ export function hasCompletedToolCall(values: unknown[]): boolean {
     if (!value || typeof value !== 'object') return
     const record = value as Record<string, unknown>
     if (record.type === 'tool_use' && typeof record.id === 'string') toolUses.add(record.id)
-    if (
-      record.type === 'tool_result' &&
-      typeof record.tool_use_id === 'string' &&
-      record.is_error !== true
-    )
-      toolResults.add(record.tool_use_id)
+    if (record.type === 'tool_result' && typeof record.tool_use_id === 'string') {
+      terminalResults.add(record.tool_use_id)
+      if (record.is_error !== true) successfulResults.add(record.tool_use_id)
+    }
     for (const child of Object.values(record)) visit(child)
   }
   for (const value of values) visit(value)
-  return [...toolUses].some((id) => toolResults.has(id))
+  return { uses: toolUses, successfulResults, terminalResults }
+}
+
+export function hasCompletedToolCall(values: unknown[]): boolean {
+  const state = collectToolCallState(values)
+  return [...state.uses].some((id) => state.successfulResults.has(id))
+}
+
+export function hasPendingToolCall(values: unknown[]): boolean {
+  const state = collectToolCallState(values)
+  return [...state.uses].some((id) => !state.terminalResults.has(id))
 }
 
 export function assertSubscribeResponse(
@@ -211,6 +224,7 @@ export interface GitTaskEvidence {
   turnCompleted: true
   multiTurnConfirmed: true
   toolCallConfirmed: true
+  interruptConfirmed: true
   terminalClosed: true
   statusAcked: true
   cleanupConfirmed: true
@@ -234,6 +248,7 @@ export async function runMinimalGitTask({
 }): Promise<GitTaskEvidence> {
   const nonce = randomUUID()
   const secondNonce = randomUUID()
+  const recoveryNonce = randomUUID()
   const remote = join(isolationRoot, `remote-${agentId}.git`)
   const seed = join(isolationRoot, `seed-${agentId}`)
   await runCommand('git', ['init', '--bare', '--initial-branch=main', remote], {
@@ -368,6 +383,73 @@ export async function runMinimalGitTask({
     } finally {
       reader.close()
     }
+    await rpc(serverUrl, 'comment/create', {
+      taskId,
+      content:
+        'Interrupt turn: use the bash tool now to run exactly `sleep 30`. Do not answer before the command finishes.',
+    })
+    await waitFor(async () => {
+      const pendingReader = new SessionMessageReader(sessionId, storePath)
+      try {
+        return hasPendingToolCall(
+          pendingReader.listNormalizedAfter(0).map((message) => message.content),
+        )
+          ? true
+          : undefined
+      } finally {
+        pendingReader.close()
+      }
+    }, 'Git Task pending tool before interrupt')
+    await rpc(serverUrl, 'session/interrupt', { sessionId })
+    await waitFor(
+      async () =>
+        stream.frames.some((frame) => {
+          const event = frame.event as Record<string, unknown> | undefined
+          const data = event?.data as Record<string, unknown> | undefined
+          return (
+            frame.type === 'session-event' &&
+            event?.type === 'turn-ended' &&
+            data?.outcome === 'interrupted'
+          )
+        })
+          ? true
+          : undefined,
+      'Git Task interrupted turn',
+    )
+    await rpc(serverUrl, 'comment/create', {
+      taskId,
+      content: `Recovery turn: create runtime-${recoveryNonce}.txt containing exactly ${recoveryNonce}. Run beecodeai comment create --task-id ${taskId} --content ${recoveryNonce}. Then finish normally.`,
+    })
+    await waitFor(async () => {
+      const events = await rpc(serverUrl, 'task/getEvents', { taskId, afterEventId: 0 })
+      const items = Array.isArray(events.items) ? (events.items as Record<string, unknown>[]) : []
+      return items.some(
+        (event) =>
+          event.type === 'comment' && event.content === recoveryNonce && event.authorId === agentId,
+      )
+        ? true
+        : undefined
+    }, 'Git Task recovery comment')
+    await waitFor(
+      async () =>
+        stream.frames.filter((frame) => {
+          const event = frame.event as Record<string, unknown> | undefined
+          const data = event?.data as Record<string, unknown> | undefined
+          return (
+            frame.type === 'session-event' &&
+            event?.type === 'turn-ended' &&
+            data?.outcome === 'completed'
+          )
+        }).length >= 3
+          ? true
+          : undefined,
+      'Git Task recovery completed turn',
+    )
+    if (
+      (await readFile(join(workdir, `runtime-${recoveryNonce}.txt`), 'utf8')).trim() !==
+      recoveryNonce
+    )
+      throw new Error('Git Task recovery runtime change mismatch')
     const directEndpoints = await verifyCompiledCliDirectEndpoints({
       context: { serverUrl, daemonUrl, sessionId, agentId, taskId },
       commentContent: `routing-${nonce}`,
@@ -412,6 +494,7 @@ export async function runMinimalGitTask({
       turnCompleted: true,
       multiTurnConfirmed: true,
       toolCallConfirmed: true,
+      interruptConfirmed: true,
       terminalClosed: true,
       statusAcked: true,
       cleanupConfirmed: true,

@@ -63,6 +63,7 @@ export async function runProduction(
               })
               result.lifecycle.multiTurn = gitTask.multiTurnConfirmed
               result.lifecycle.toolCall = gitTask.toolCallConfirmed
+              result.lifecycle.interrupt = gitTask.interruptConfirmed
               gitTasks.push({ runtimeType: result.runtimeType, ...gitTask })
             }
           }

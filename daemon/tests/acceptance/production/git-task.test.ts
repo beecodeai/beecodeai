@@ -7,6 +7,7 @@ import {
   assertSubscribeResponse,
   assertUnsubscribeResponse,
   hasCompletedToolCall,
+  hasPendingToolCall,
   isMessageStoreReady,
 } from '../../../src/acceptance/production/git-task'
 import { SessionMessageWriter } from '../../../src/session/message-store/sqlite-store'
@@ -119,6 +120,22 @@ describe('production Git Task WS subscription', () => {
     ).toBe(false)
     expect(
       hasCompletedToolCall([
+        { type: 'tool_use', id: 'call-1' },
+        { type: 'tool_result', tool_use_id: 'call-1', is_error: true },
+      ]),
+    ).toBe(false)
+  })
+
+  it('detects an in-flight tool call without a result', () => {
+    expect(hasPendingToolCall([{ type: 'tool_use', id: 'call-1' }])).toBe(true)
+    expect(
+      hasPendingToolCall([
+        { type: 'tool_use', id: 'call-1' },
+        { type: 'tool_result', tool_use_id: 'call-1' },
+      ]),
+    ).toBe(false)
+    expect(
+      hasPendingToolCall([
         { type: 'tool_use', id: 'call-1' },
         { type: 'tool_result', tool_use_id: 'call-1', is_error: true },
       ]),
