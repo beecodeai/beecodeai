@@ -25,7 +25,7 @@ import {
   getEnvSuffixFor,
 } from '../../env-config'
 import { resolveSelfInvocation } from '../../services/self-invocation'
-import { installDaemon } from '../daemon-install'
+import { assertServiceInstallInvocation, installDaemon } from '../daemon-install'
 import { LinuxDaemonService, resolveLinuxInstallTarget } from '../daemon-service-linux'
 import { MACOS_SERVICE_LABEL, MacOSDaemonService } from '../daemon-service-macos'
 import { WindowsDaemonService } from '../daemon-service-windows'
@@ -183,12 +183,10 @@ export function registerDaemonCommands(program: Command): void {
     .requiredOption('--server-url <url>', 'Server URL')
     .action(async (options: { computerId: number; serverUrl: string }) => {
       const self = resolveSelfInvocation()
-      if (self.argsPrefix.length > 0) {
-        throw new Error('daemon install requires the compiled single-file executable')
-      }
       let service: { install(): Promise<unknown> }
       let writeConfig: (config: { computerId: number; serverUrl: string }) => Promise<void>
       if (process.platform === 'linux') {
+        assertServiceInstallInvocation(process.platform, self.argsPrefix)
         const target = resolveLinuxInstallTarget(
           process.env,
           (user) => execFileSync('getent', ['passwd', user], { encoding: 'utf8' }),
@@ -202,6 +200,7 @@ export function registerDaemonCommands(program: Command): void {
             dataRoot: join(target.home, `.beecodeai${getEnvSuffixFor(DEPLOY_ENV)}`),
           })
       } else if (process.platform === 'darwin') {
+        assertServiceInstallInvocation(process.platform, self.argsPrefix)
         if ((process.getuid?.() ?? 0) === 0) {
           throw new Error('macOS daemon install must run as the desktop user, without sudo')
         }
