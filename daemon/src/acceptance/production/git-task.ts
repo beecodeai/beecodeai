@@ -495,7 +495,23 @@ export async function runMinimalGitTask({
         pendingReader.close()
       }
     }, 'Git Task pending tool before interrupt')
-    await rpc(serverUrl, 'session/interrupt', { sessionId })
+    await waitFor(
+      async () => {
+        const status = await daemonRpc('daemon/session/status', { sessionIds: [sessionId] })
+        const sessions = Array.isArray(status.sessions)
+          ? (status.sessions as Record<string, unknown>[])
+          : []
+        const current = sessions.find((item) => item.sessionId === sessionId)
+        if (current?.runtimePresent !== true || current.lastStatus !== 'turn_running')
+          return undefined
+        const interrupted = await daemonRpc('daemon/session/interrupt', { sessionId })
+        if (interrupted.interrupted !== true)
+          throw new Error('Git Task interrupt returned an invalid response')
+        return true
+      },
+      'Git Task running turn interrupt',
+      30_000,
+    )
     await waitFor(
       async () =>
         stream.frames.some((frame) => {
