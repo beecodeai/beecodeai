@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import type Database from 'better-sqlite3'
+import { and, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { DaemonClientError } from './daemon-client.js'
+import type { ServerOrm } from './db/database.js'
+import { agents, computers, sessions, taskEvents, tasks } from './db/schema.js'
 import type { HandlerCtx } from './rpc.js'
 import { RpcError } from './rpc.js'
 import { ensureSystemTestRepo } from './system-test-repo.js'
@@ -40,21 +42,47 @@ function isClosedTerminal(event: unknown, sessionId: number): boolean {
     (fact as Record<string, unknown>).reason === 'closed'
   )
 }
-function hasNonceComment(db: Database.Database, taskId: number, agentId: number, nonce: string) {
-  const rows = db
-    .prepare(
-      "SELECT content,authorId,authorType,authorTaskId FROM taskEvents WHERE taskId=? AND type='comment' AND authorType='agent' AND authorId=?",
+async function hasNonceComment(db: ServerOrm, taskId: number, agentId: number, nonce: string) {
+  const rows = await db
+    .select({
+      content: taskEvents.content,
+      authorId: taskEvents.authorId,
+      authorType: taskEvents.authorType,
+      authorTaskId: taskEvents.authorTaskId,
+    })
+    .from(taskEvents)
+    .where(
+      and(
+        eq(taskEvents.taskId, taskId),
+        eq(taskEvents.type, 'comment'),
+        eq(taskEvents.authorType, 'agent'),
+        eq(taskEvents.authorId, agentId),
+      ),
     )
-    .all(taskId, agentId) as Record<string, unknown>[]
-  return rows.some((row) => {
-    if (row.authorId !== agentId || row.authorType !== 'agent' || row.authorTaskId !== taskId)
-      return false
-    try {
-      return row.content === nonce
-    } catch {
-      return false
-    }
+  return rows.some(
+    (row) =>
+      row.authorId === agentId &&
+      row.authorType === 'agent' &&
+      row.authorTaskId === taskId &&
+      row.content === nonce,
+  )
+}
+
+async function deleteHiddenRecords(db: ServerOrm, taskId: number, sessionId: number) {
+  await db.transaction(async (tx) => {
+    await tx.delete(taskEvents).where(eq(taskEvents.taskId, taskId))
+    await tx.delete(sessions).where(eq(sessions.id, sessionId))
+    await tx.delete(tasks).where(eq(tasks.id, taskId))
   })
+}
+
+async function hiddenRecordsDeleted(db: ServerOrm, taskId: number, sessionId: number) {
+  const [events, session, task] = await Promise.all([
+    db.select({ id: taskEvents.id }).from(taskEvents).where(eq(taskEvents.taskId, taskId)).limit(1),
+    db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, sessionId)).limit(1),
+    db.select({ id: tasks.id }).from(tasks).where(eq(tasks.id, taskId)).limit(1),
+  ])
+  return events.length === 0 && session.length === 0 && task.length === 0
 }
 
 export async function runAgentSelfTest(
@@ -63,49 +91,60 @@ export async function runAgentSelfTest(
   timeoutMs = DEADLINE_MS,
   relay = openRelay,
 ) {
-  const db = ctx.deps.db.sqlite
-  const agent = db.prepare('SELECT * FROM agents WHERE id=?').get(agentId) as
-    | Record<string, unknown>
-    | undefined
+  const db = ctx.deps.db.orm
+  const [agent] = await db.select().from(agents).where(eq(agents.id, agentId)).limit(1)
   if (!agent) throw new RpcError('ObjectNotFound', 'Agent not found')
-  const computer = db
-    .prepare('SELECT daemonEndpoint FROM computers WHERE id=? AND deletedAt IS NULL')
-    .get(agent.computerId) as { daemonEndpoint: string | null } | undefined
+  const [computer] = await db
+    .select({ daemonEndpoint: computers.daemonEndpoint })
+    .from(computers)
+    .where(and(eq(computers.id, agent.computerId), isNull(computers.deletedAt)))
+    .limit(1)
   if (!computer?.daemonEndpoint) throw new RpcError('ComputerOffline', 'Computer is offline')
-  ensureSystemTestRepo(db)
+  const systemRepoId = await ensureSystemTestRepo(db)
   const nonce = randomUUID(),
     at = Date.now()
-  const ids = db.transaction(() => {
-    const systemRepo = db.prepare("SELECT id FROM repos WHERE repoType='systemTest'").get() as
-      | { id: number }
-      | undefined
-    if (!systemRepo) throw new Error('System test Repo is missing')
-    const taskId = Number(
-      db
-        .prepare(
-          `INSERT INTO tasks(repoId,title,description,status,agentIds,executorAgentId,createdAt,updatedAt,workflowStage) VALUES(?,'Managed Agent self-test','','open',?,?,?,?,'developing')`,
-        )
-        .run(systemRepo.id, JSON.stringify([agentId]), agentId, at, at).lastInsertRowid,
-    )
-    db.prepare('UPDATE tasks SET description=? WHERE id=?').run(
-      `Self-test: execute this command now as the only action, then end the turn: beecodeai comment create --task-id ${taskId} --content ${nonce}. The comment content must equal the nonce exactly; plain-text output is not a substitute.`,
-      taskId,
-    )
-    const sessionId = Number(
-      db
-        .prepare(
-          "INSERT INTO sessions(taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(?,?,?,'active',?,?)",
-        )
-        .run(taskId, agentId, agent.computerId, at, at).lastInsertRowid,
-    )
-    recordTaskEvent(db, {
-      taskId,
+  const ids = await db.transaction(async (tx) => {
+    const [task] = await tx
+      .insert(tasks)
+      .values({
+        repoId: systemRepoId,
+        title: 'Managed Agent self-test',
+        description: '',
+        status: 'open',
+        agentIds: [agentId],
+        executorAgentId: agentId,
+        createdAt: at,
+        updatedAt: at,
+        workflowStage: 'developing',
+      })
+      .returning({ id: tasks.id })
+    if (!task) throw new Error('Self-test Task insert returned no row')
+    await tx
+      .update(tasks)
+      .set({
+        description: `Self-test: execute this command now as the only action, then end the turn: beecodeai comment create --task-id ${task.id} --content ${nonce}. The comment content must equal the nonce exactly; plain-text output is not a substitute.`,
+      })
+      .where(eq(tasks.id, task.id))
+    const [session] = await tx
+      .insert(sessions)
+      .values({
+        taskId: task.id,
+        agentId,
+        computerId: agent.computerId,
+        desiredState: 'active',
+        createdAt: at,
+        updatedAt: at,
+      })
+      .returning({ id: sessions.id })
+    if (!session) throw new Error('Self-test Session insert returned no row')
+    await recordTaskEvent(tx, {
+      taskId: task.id,
       type: 'task_created',
       author: { type: 'system', id: null, taskId: null },
       at,
     })
-    return { taskId, sessionId }
-  })()
+    return { taskId: task.id, sessionId: session.id }
+  })
   const { taskId, sessionId } = ids
   const started = Date.now(),
     deadline = started + timeoutMs
@@ -176,7 +215,7 @@ export async function runAgentSelfTest(
     while (Date.now() < deadline && !(comment && turnCompleted)) {
       if (relayError || relayEnded)
         throw relayError ?? new RpcError('OutcomeUnknown', 'Agent self-test relay ended early')
-      comment = hasNonceComment(db, taskId, agentId, nonce)
+      comment = await hasNonceComment(db, taskId, agentId, nonce)
       if (!(comment && turnCompleted)) await sleep(100)
     }
     if (!(comment && turnCompleted))
@@ -188,9 +227,16 @@ export async function runAgentSelfTest(
             ? 'Agent self-test nonce comment is missing'
             : 'Agent self-test comment and turn completion are missing',
       )
-    db.prepare(
-      "UPDATE sessions SET desiredState='ended',desiredReason='close',desiredEndedAt=?,updatedAt=? WHERE id=?",
-    ).run(Date.now(), Date.now(), sessionId)
+    const endedAt = Date.now()
+    await db
+      .update(sessions)
+      .set({
+        desiredState: 'ended',
+        desiredReason: 'close',
+        desiredEndedAt: endedAt,
+        updatedAt: endedAt,
+      })
+      .where(eq(sessions.id, sessionId))
     stopCount++
     await ctx.deps.daemonClient.stop(
       computer.daemonEndpoint,
@@ -229,22 +275,10 @@ export async function runAgentSelfTest(
       undefined,
       timeoutMs,
     )
-    db.transaction(() => {
-      db.prepare('DELETE FROM taskEvents WHERE taskId=?').run(taskId)
-      db.prepare('DELETE FROM sessions WHERE id=?').run(sessionId)
-      db.prepare('DELETE FROM tasks WHERE id=?').run(taskId)
-    })()
+    await deleteHiddenRecords(db, taskId, sessionId)
     const daemonCleaned = true
-    const hiddenRecords = db
-      .prepare(
-        `SELECT
-          (SELECT count(*) FROM taskEvents WHERE taskId=?) +
-          (SELECT count(*) FROM sessions WHERE id=?) +
-          (SELECT count(*) FROM tasks WHERE id=?) AS count`,
-      )
-      .get(taskId, sessionId, taskId) as { count: number }
-    const hiddenRecordsDeleted = hiddenRecords.count === 0
-    if (!hiddenRecordsDeleted)
+    const hiddenRecordsDeletedResult = await hiddenRecordsDeleted(db, taskId, sessionId)
+    if (!hiddenRecordsDeletedResult)
       throw new RpcError('OutcomeUnknown', 'Agent self-test hidden record cleanup is unknown')
     return {
       ok: true,
@@ -258,7 +292,7 @@ export async function runAgentSelfTest(
       statusAcked,
       relayDrained,
       daemonCleaned,
-      hiddenRecordsDeleted,
+      hiddenRecordsDeleted: hiddenRecordsDeletedResult,
     }
   } catch (error) {
     relayController.abort()
@@ -281,12 +315,7 @@ export async function runAgentSelfTest(
     } catch {
       // Preserve the hidden records: a dropped cleanup response is OutcomeUnknown.
     }
-    if (cleanupConfirmed)
-      db.transaction(() => {
-        db.prepare('DELETE FROM taskEvents WHERE taskId=?').run(taskId)
-        db.prepare('DELETE FROM sessions WHERE id=?').run(sessionId)
-        db.prepare('DELETE FROM tasks WHERE id=?').run(taskId)
-      })()
+    if (cleanupConfirmed) await deleteHiddenRecords(db, taskId, sessionId)
     if (error instanceof RpcError) throw error
     if (error instanceof DaemonClientError)
       throw new RpcError('OutcomeUnknown', 'Agent self-test outcome is unknown')

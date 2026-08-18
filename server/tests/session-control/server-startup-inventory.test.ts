@@ -3,13 +3,14 @@ import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { openDatabase } from '../../src/db/database.js'
 import type { ServerDependencies } from '../../src/dependencies.js'
 import { BeeCodeAIServer } from '../../src/server.js'
+import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 const daemons: Server[] = []
 const roots: string[] = []
 const centers: BeeCodeAIServer[] = []
+const databases: OpenTestDatabase[] = []
 
 afterEach(async () => {
   await Promise.all(centers.splice(0).map((server) => server.stop()))
@@ -18,6 +19,7 @@ afterEach(async () => {
       .splice(0)
       .map((server) => new Promise<void>((resolve) => server.close(() => resolve()))),
   )
+  await Promise.all(databases.splice(0).map((database) => database.cleanup()))
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 })
 
@@ -30,21 +32,26 @@ async function fakeDaemon(handler: Parameters<typeof createServer>[0]) {
   return `http://127.0.0.1:${address.port}`
 }
 
-function seed(path: string, endpoint: string) {
-  const database = openDatabase(path)
-  database.sqlite.exec(`
-    INSERT INTO computers VALUES(1,'C','${endpoint}',NULL,1,1);
-    INSERT INTO repos(id,name,repoType,gitUrl,createdAt,updatedAt) VALUES(1,'Repo 1','git','x',1,1);
-    INSERT INTO agents(id,name,computerId,runtimeType,createdAt,updatedAt) VALUES(1,'Agent 1',1,'claude',1,1);
-    INSERT INTO tasks(id,repoId,title,description,status,agentIds,createdAt,updatedAt) VALUES(1,1,'T','','open','[1]',1,1);
-    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,lastStatus,lastStatusAt,createdAt,updatedAt) VALUES(1,1,1,1,'active','preparing',1,1,1);
+async function seed(endpoint: string) {
+  const target = await openTestDatabase('startup_inventory')
+  databases.push(target)
+  await target.client.query(
+    `INSERT INTO "computers" ("id","name","daemonEndpoint","createdAt","updatedAt") VALUES (1,'C',$1,1,1)`,
+    [endpoint],
+  )
+  await target.client.query(`
+    INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (1,'Repo 1','git','x',1,1);
+    INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (1,'Agent 1',1,'claude',1,1);
+    INSERT INTO "tasks" ("id","repoId","title","description","status","agentIds","createdAt","updatedAt") VALUES (1,1,'T','','open','[1]'::jsonb,1,1);
+    INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","lastStatus","lastStatusAt","createdAt","updatedAt") VALUES (1,1,1,1,'active','preparing',1,1,1);
   `)
-  database.close()
+  await target.syncIdentities()
+  return target
 }
 
-async function until(check: () => boolean, timeoutMs = 1000) {
+async function until(check: () => boolean | Promise<boolean>, timeoutMs = 1000) {
   const deadline = Date.now() + timeoutMs
-  while (!check()) {
+  while (!(await check())) {
     if (Date.now() >= deadline) throw new Error('condition timeout')
     await new Promise((resolve) => setTimeout(resolve, 2))
   }
@@ -63,8 +70,10 @@ describe('server startup inventory', () => {
     await new Promise<void>((resolve) => blocker.listen(0, '127.0.0.1', resolve))
     const address = blocker.address()
     if (!address || typeof address === 'string') throw new Error('BlockerAddressUnavailable')
+    const target = await openTestDatabase('startup_listen_failure')
+    databases.push(target)
     const server = new BeeCodeAIServer({
-      databasePath: join(root, 'server.db'),
+      databaseUrl: target.appUrl,
       host: '127.0.0.1',
       port: address.port,
     })
@@ -77,7 +86,6 @@ describe('server startup inventory', () => {
   it('rebuilds inventory after restart and preserves it when a later startup pull fails', async () => {
     const root = mkdtempSync(join(tmpdir(), 'server-restart-inventory-'))
     roots.push(root)
-    const path = join(root, 'server.db')
     let statusMode: 'success' | 'failure' = 'failure'
     let statusCalls = 0
     const endpoint = await fakeDaemon((req, res) => {
@@ -108,22 +116,25 @@ describe('server startup inventory', () => {
       }
       res.end(JSON.stringify({ status: 'accepted' }))
     })
-    seed(path, endpoint)
+    const target = await seed(endpoint)
 
-    const first = new BeeCodeAIServer({ databasePath: path, host: '127.0.0.1', port: 0 })
+    const first = new BeeCodeAIServer({ databaseUrl: target.appUrl, host: '127.0.0.1', port: 0 })
     centers.push(first)
     await first.start()
-    const firstDb = dependencies(first)?.db.sqlite
-    if (!firstDb) throw new Error('MissingServerDependencies')
+    if (!dependencies(first)) throw new Error('MissingServerDependencies')
     await until(() => statusCalls === 1)
-    expect(firstDb.prepare('SELECT lastStatus FROM sessions WHERE id=1').get()).toMatchObject({
+    expect(await target.one('SELECT "lastStatus" FROM "sessions" WHERE "id"=1')).toMatchObject({
       lastStatus: 'preparing',
     })
     await first.stop()
     centers.splice(centers.indexOf(first), 1)
 
     statusMode = 'success'
-    const restarted = new BeeCodeAIServer({ databasePath: path, host: '127.0.0.1', port: 0 })
+    const restarted = new BeeCodeAIServer({
+      databaseUrl: target.appUrl,
+      host: '127.0.0.1',
+      port: 0,
+    })
     centers.push(restarted)
     await restarted.start()
     const restartedDeps = dependencies(restarted)
@@ -131,12 +142,12 @@ describe('server startup inventory', () => {
     const published: unknown[] = []
     restartedDeps.globalEvents.subscribe((event) => published.push(event))
     await until(
-      () =>
+      async () =>
         (
-          restartedDeps.db.sqlite.prepare('SELECT lastStatus FROM sessions WHERE id=1').get() as {
-            lastStatus: string
-          }
-        ).lastStatus === 'idle',
+          await target.one<{ lastStatus: string }>(
+            'SELECT "lastStatus" FROM "sessions" WHERE "id"=1',
+          )
+        )?.lastStatus === 'idle',
     )
     expect(published).toHaveLength(1)
     await restarted.stop()
@@ -144,7 +155,11 @@ describe('server startup inventory', () => {
 
     statusMode = 'failure'
     const callsBeforeFailure = statusCalls
-    const failedRestart = new BeeCodeAIServer({ databasePath: path, host: '127.0.0.1', port: 0 })
+    const failedRestart = new BeeCodeAIServer({
+      databaseUrl: target.appUrl,
+      host: '127.0.0.1',
+      port: 0,
+    })
     centers.push(failedRestart)
     await failedRestart.start()
     const failedDeps = dependencies(failedRestart)
@@ -152,16 +167,15 @@ describe('server startup inventory', () => {
     const failedPublished: unknown[] = []
     failedDeps.globalEvents.subscribe((event) => failedPublished.push(event))
     await until(() => statusCalls > callsBeforeFailure)
-    expect(
-      failedDeps.db.sqlite.prepare('SELECT lastStatus FROM sessions WHERE id=1').get(),
-    ).toMatchObject({ lastStatus: 'idle' })
+    expect(await target.one('SELECT "lastStatus" FROM "sessions" WHERE "id"=1')).toMatchObject({
+      lastStatus: 'idle',
+    })
     expect(failedPublished).toEqual([])
   })
 
   it('aborts a startup inventory pull on shutdown without writing or publishing', async () => {
     const root = mkdtempSync(join(tmpdir(), 'server-shutdown-inventory-'))
     roots.push(root)
-    const path = join(root, 'server.db')
     let statusStarted = false
     const endpoint = await fakeDaemon((req, res) => {
       if (req.url?.endsWith('/session/status')) {
@@ -173,9 +187,9 @@ describe('server startup inventory', () => {
         res.end(JSON.stringify({ status: 'already_exists', lastStatus: 'idle' }))
       else res.end(JSON.stringify({ status: 'accepted' }))
     })
-    seed(path, endpoint)
+    const target = await seed(endpoint)
 
-    const server = new BeeCodeAIServer({ databasePath: path, host: '127.0.0.1', port: 0 })
+    const server = new BeeCodeAIServer({ databaseUrl: target.appUrl, host: '127.0.0.1', port: 0 })
     centers.push(server)
     await server.start()
     const deps = dependencies(server)
@@ -183,7 +197,7 @@ describe('server startup inventory', () => {
     const published: unknown[] = []
     deps.globalEvents.subscribe((event) => published.push(event))
     await until(() => statusStarted)
-    const before = deps.db.sqlite.prepare('SELECT * FROM sessions WHERE id=1').get()
+    const before = await target.one('SELECT * FROM "sessions" WHERE "id"=1')
 
     await server.stop()
     centers.splice(centers.indexOf(server), 1)
@@ -192,9 +206,7 @@ describe('server startup inventory', () => {
     ).toBe(0)
     expect((deps.statusProjector as unknown as { tails: Map<string, unknown> }).tails.size).toBe(0)
 
-    const reopened = openDatabase(path)
-    expect(reopened.sqlite.prepare('SELECT * FROM sessions WHERE id=1').get()).toEqual(before)
-    reopened.close()
+    expect(await target.one('SELECT * FROM "sessions" WHERE "id"=1')).toEqual(before)
     expect(published).toEqual([])
   })
 })

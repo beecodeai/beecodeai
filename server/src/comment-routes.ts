@@ -1,23 +1,17 @@
-import type Database from 'better-sqlite3'
+import { and, eq, gt, inArray } from 'drizzle-orm'
 import { z } from 'zod'
 import { parseAttachmentRef } from './attachment-ref.js'
-import {
-  assertComputer,
-  getRow as get,
-  objectNotFound as nf,
-  numberArray,
-  parse,
-  type Register,
-  sql,
-} from './business-shared.js'
-import { extractAttachmentRefs as extractRefs } from './markdown-attachments.js'
+import { objectNotFound, parse, type Register } from './business-shared.js'
+import type { CommittedChangeSet } from './committed-changes.js'
+import { agents, attachments, computers, repos, taskEvents, tasks } from './db/schema.js'
+import { extractAttachmentRefs } from './markdown-attachments.js'
 import { extractMentions } from './markdown-mentions.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { planSessionTarget } from './session-planner.js'
 import { planAgentChanges, type RequestedTaskAgentChange } from './task-agent-changes.js'
-import { recordTaskEvent } from './task-events.js'
+import { lockTaskRows, recordTaskEvent, type TaskTransaction } from './task-events.js'
 import { applyWorkflow } from './workflow-routes.js'
 
 const HUMAN_OPTIONAL_CONTENT_ACTIONS = new Set([
@@ -32,165 +26,235 @@ export function isHumanWorkflowContentOptional(action: string): boolean {
   return HUMAN_OPTIONAL_CONTENT_ACTIONS.has(action)
 }
 
-function commentRow(db: Database.Database, eventId: number) {
-  const event = get(db, 'taskEvents', eventId)
-  if (!event) nf('taskEvent', eventId)
-  const task = get(db, 'tasks', Number(event.taskId))
-  if (!task) nf('task', Number(event.taskId))
-  const [row] = enrichPullRequestLinks(db, [
+async function commentRow(db: Parameters<RpcHandler>[0]['deps']['db']['orm'], eventId: number) {
+  const [event] = await db.select().from(taskEvents).where(eq(taskEvents.id, eventId)).limit(1)
+  if (!event) objectNotFound('taskEvent', eventId)
+  const [task] = await db.select().from(tasks).where(eq(tasks.id, event.taskId)).limit(1)
+  if (!task) objectNotFound('task', event.taskId)
+  const [row] = await enrichPullRequestLinks(db, [
     {
-      id: Number(event.id),
-      repoId: Number(task.repoId),
-      taskId: Number(event.taskId),
-      authorId: event.authorId === null ? null : Number(event.authorId),
+      id: event.id,
+      repoId: task.repoId,
+      taskId: event.taskId,
+      authorId: event.authorId,
       authorType:
-        event.authorType === 'agent' || event.authorType === 'system'
-          ? String(event.authorType)
-          : 'human',
-      content: event.content === null || event.content === undefined ? '' : String(event.content),
-      createdAt: Number(event.createdAt),
+        event.authorType === 'agent' || event.authorType === 'system' ? event.authorType : 'human',
+      content: event.content ?? '',
+      createdAt: event.createdAt,
     },
   ])
   return { ...row, pullRequestLinks: row?.pullRequestLinks ?? [] }
 }
 
+async function projectSessionTarget(
+  tx: TaskTransaction,
+  changes: CommittedChangeSet,
+  taskId: number,
+): Promise<void> {
+  await (
+    planSessionTarget as unknown as (
+      tx: TaskTransaction,
+      taskId: number,
+      at: number,
+      options: { endReason: 'agent_paused' },
+      changes: CommittedChangeSet,
+    ) => Promise<void>
+  )(tx, taskId, Date.now(), { endReason: 'agent_paused' }, changes)
+}
+
 const commentCreate: RpcHandler = async (ctx, raw) => {
-  const p = parse(
-      z.object({
-        taskId: z.number().int().positive(),
-        content: z.string(),
-        attachmentRefs: z.array(z.string()).optional(),
-        workflowAction: z.string().optional(),
-      }),
-      raw,
-    ),
-    db = sql(ctx)
-  if (!get(db, 'tasks', p.taskId)) nf('task', p.taskId)
-  const a = resolveRequestAuthor(ctx)
+  const input = parse(
+    z.object({
+      taskId: z.number().int().positive(),
+      content: z.string(),
+      attachmentRefs: z.array(z.string()).optional(),
+      workflowAction: z.string().optional(),
+    }),
+    raw,
+  )
+  const author = await resolveRequestAuthor(ctx)
   const humanMayOmitContent =
-    a.type === 'human' &&
-    p.content.length === 0 &&
-    p.workflowAction !== undefined &&
-    isHumanWorkflowContentOptional(p.workflowAction)
+    author.type === 'human' &&
+    input.content.length === 0 &&
+    input.workflowAction !== undefined &&
+    isHumanWorkflowContentOptional(input.workflowAction)
   if (
-    (!p.workflowAction && p.content.length === 0) ||
-    (p.workflowAction && !p.content.trim() && !humanMayOmitContent)
+    (!input.workflowAction && input.content.length === 0) ||
+    (input.workflowAction && !input.content.trim() && !humanMayOmitContent)
   )
     throw new RpcError('InvalidParams', 'Workflow action requires content')
-  const refs = extractRefs(p.content)
-  if (JSON.stringify([...refs].sort()) !== JSON.stringify([...(p.attachmentRefs ?? [])].sort()))
-    throw new RpcError('AttachmentReferenceMismatch', 'Attachment references differ')
-  for (const ref of refs) {
-    const attachmentId = parseAttachmentRef(ref).id
-    const at = db.prepare('SELECT * FROM attachments WHERE id=?').get(attachmentId) as
-      | Record<string, unknown>
-      | undefined
-    if (!at)
-      throw new RpcError('AttachmentNotReady', 'Attachment is not ready', {
-        attachmentRef: ref,
-      })
-  }
-  const mentions = extractMentions(p.content)
-  const wakeTaskIds = new Set<number>()
-  const result = db.transaction(() => {
-    const current = get(db, 'tasks', p.taskId) as Record<string, unknown>
-    let membershipChanged = false
 
-    if (current.status === 'open') {
-      const active = numberArray(current.agentIds)
-      const paused = numberArray(current.pausedAgentIds)
-      const repo = get(db, 'repos', Number(current.repoId)) as Record<string, unknown>
-      const requested: RequestedTaskAgentChange[] = []
-      for (const agentId of mentions.agentIds) {
-        const agent = get(db, 'agents', agentId)
-        if (!agent || active.includes(agentId)) continue
-        assertComputer(db, Number(agent.computerId))
-        if (repo.repoType === 'local_path' && agent.computerId !== repo.computerId)
-          throw new RpcError('RepoComputerMismatch', 'Agent belongs to another Computer', {
-            repoId: repo.id,
-            repoComputerId: repo.computerId,
-            agentId,
-            agentComputerId: agent.computerId,
-          })
-        if (paused.includes(agentId)) {
-          if (a.type === 'human') requested.push({ action: 'resume_agent', agentId })
-        } else requested.push({ action: 'assign_agent', agentId })
-      }
-      if (requested.length > 0) {
-        const planned = planAgentChanges(
-          {
-            agentIds: active,
-            pausedAgentIds: paused,
-            executorAgentId:
-              current.executorAgentId === null ? null : Number(current.executorAgentId),
-            reviewerAgentId:
-              current.reviewerAgentId === null ? null : Number(current.reviewerAgentId),
-          },
-          requested,
-        )
-        if (planned.changes.length > 0) {
-          recordTaskEvent(db, {
-            taskId: p.taskId,
-            type: 'agents_updated',
-            author: a,
-            changes: planned.changes,
-            task: planned.task,
-          })
-          planSessionTarget(db, p.taskId, Date.now(), { endReason: 'agent_paused' })
-          membershipChanged = true
+  const refs = extractAttachmentRefs(input.content)
+  if (JSON.stringify([...refs].sort()) !== JSON.stringify([...(input.attachmentRefs ?? [])].sort()))
+    throw new RpcError('AttachmentReferenceMismatch', 'Attachment references differ')
+  const attachmentIds = [...refs].map((ref) => parseAttachmentRef(ref).id)
+  const mentions = extractMentions(input.content)
+  const requestedTaskIds = [
+    ...new Set([
+      input.taskId,
+      ...mentions.taskIds,
+      ...(author.type === 'agent' && author.taskId !== null ? [author.taskId] : []),
+    ]),
+  ].sort((left, right) => left - right)
+  const result = await ctx.deps.committedChanges.transaction(
+    ctx.deps.db.orm,
+    async (tx, changes) => {
+      const lockedTasks = await lockTaskRows(tx, requestedTaskIds)
+      const taskById = new Map(lockedTasks.map((task) => [task.id, task]))
+      const current = taskById.get(input.taskId)
+      if (!current) objectNotFound('task', input.taskId)
+
+      if (attachmentIds.length > 0) {
+        const ready = await tx
+          .select({ id: attachments.id })
+          .from(attachments)
+          .where(inArray(attachments.id, attachmentIds))
+        const readyIds = new Set(ready.map((attachment) => attachment.id))
+        for (const ref of refs) {
+          const attachmentId = parseAttachmentRef(ref).id
+          if (!readyIds.has(attachmentId))
+            throw new RpcError('AttachmentNotReady', 'Attachment is not ready', {
+              attachmentRef: ref,
+            })
         }
       }
-    }
 
-    const eventId = p.workflowAction
-      ? applyWorkflow(db, p.taskId, p.workflowAction, p.content, a, current)
-      : recordTaskEvent(db, { taskId: p.taskId, type: 'comment', content: p.content, author: a })
-
-    for (const relatedTaskId of mentions.taskIds) {
-      if (relatedTaskId === p.taskId || !get(db, 'tasks', relatedTaskId)) continue
-      for (const [taskId, otherTaskId] of [
-        [p.taskId, relatedTaskId],
-        [relatedTaskId, p.taskId],
-      ] as Array<[number, number]>) {
-        const task = get(db, 'tasks', taskId) as Record<string, unknown>
-        const relatedIds = JSON.parse(String(task.relatedIds)) as number[]
-        if (!relatedIds.includes(otherTaskId))
-          recordTaskEvent(db, {
-            taskId,
-            type: 'tasks_linked',
-            relatedTaskId: otherTaskId,
-            author: a,
+      let membershipChanged = false
+      if (current.status === 'open' && mentions.agentIds.length > 0) {
+        const [repo] = await tx.select().from(repos).where(eq(repos.id, current.repoId)).limit(1)
+        if (!repo) objectNotFound('repo', current.repoId)
+        const mentionedAgents = await tx
+          .select({
+            id: agents.id,
+            computerId: agents.computerId,
+            deletedAt: computers.deletedAt,
           })
-        wakeTaskIds.add(taskId)
+          .from(agents)
+          .innerJoin(computers, eq(computers.id, agents.computerId))
+          .where(inArray(agents.id, mentions.agentIds))
+        const agentById = new Map(mentionedAgents.map((agent) => [agent.id, agent]))
+        const requested: RequestedTaskAgentChange[] = []
+        for (const agentId of mentions.agentIds) {
+          const agent = agentById.get(agentId)
+          if (!agent || current.agentIds.includes(agentId)) continue
+          if (agent.deletedAt !== null)
+            throw new RpcError('ComputerDeleted', 'Computer is deleted', {
+              computerId: agent.computerId,
+            })
+          if (repo.repoType === 'local_path' && agent.computerId !== repo.computerId)
+            throw new RpcError('RepoComputerMismatch', 'Agent belongs to another Computer', {
+              repoId: repo.id,
+              repoComputerId: repo.computerId,
+              agentId,
+              agentComputerId: agent.computerId,
+            })
+          if (current.pausedAgentIds.includes(agentId)) {
+            if (author.type === 'human') requested.push({ action: 'resume_agent', agentId })
+          } else requested.push({ action: 'assign_agent', agentId })
+        }
+        if (requested.length > 0) {
+          const planned = planAgentChanges(
+            {
+              agentIds: current.agentIds,
+              pausedAgentIds: current.pausedAgentIds,
+              executorAgentId: current.executorAgentId,
+              reviewerAgentId: current.reviewerAgentId,
+            },
+            requested,
+          )
+          if (planned.changes.length > 0) {
+            await recordTaskEvent(
+              tx,
+              {
+                taskId: input.taskId,
+                type: 'agents_updated',
+                author,
+                changes: planned.changes,
+                task: planned.task,
+              },
+              changes,
+            )
+            await projectSessionTarget(tx, changes, input.taskId)
+            membershipChanged = true
+          }
+        }
       }
-    }
-    return { eventId, membershipChanged }
-  })()
-  if (result.membershipChanged) ctx.deps.coordinator.enqueueTask(p.taskId)
-  else ctx.deps.coordinator.wakeTask(p.taskId)
-  for (const taskId of wakeTaskIds) if (taskId !== p.taskId) ctx.deps.coordinator.wakeTask(taskId)
-  return commentRow(db, result.eventId)
+
+      const refreshedRoot = (await lockTaskRows(tx, [input.taskId]))[0] ?? current
+      const eventId = input.workflowAction
+        ? await applyWorkflow(
+            tx,
+            changes,
+            input.taskId,
+            input.workflowAction,
+            input.content,
+            author,
+            refreshedRoot,
+            author.type === 'agent' && author.taskId !== null
+              ? taskById.get(author.taskId)
+              : undefined,
+          )
+        : await recordTaskEvent(
+            tx,
+            { taskId: input.taskId, type: 'comment', content: input.content, author },
+            changes,
+          )
+
+      const wakeTaskIds = new Set<number>()
+      for (const relatedTaskId of mentions.taskIds) {
+        if (relatedTaskId === input.taskId || !taskById.has(relatedTaskId)) continue
+        for (const [taskId, otherTaskId] of [
+          [input.taskId, relatedTaskId],
+          [relatedTaskId, input.taskId],
+        ] as Array<[number, number]>) {
+          const task = (await lockTaskRows(tx, [taskId]))[0]
+          if (!task) objectNotFound('task', taskId)
+          if (!task.relatedIds.includes(otherTaskId))
+            await recordTaskEvent(
+              tx,
+              { taskId, type: 'tasks_linked', relatedTaskId: otherTaskId, author },
+              changes,
+            )
+          wakeTaskIds.add(taskId)
+        }
+      }
+      return { eventId, membershipChanged, wakeTaskIds: [...wakeTaskIds] }
+    },
+  )
+  if (result.membershipChanged) ctx.deps.coordinator.enqueueTask(input.taskId)
+  else ctx.deps.coordinator.wakeTask(input.taskId)
+  for (const taskId of result.wakeTaskIds)
+    if (taskId !== input.taskId) ctx.deps.coordinator.wakeTask(taskId)
+  return commentRow(ctx.deps.db.orm, result.eventId)
 }
 
 const commentList: RpcHandler = async (ctx, raw) => {
-  const p = parse(
+  const input = parse(
     z.object({
       taskId: z.number().int().positive(),
       afterEventId: z.number().int().min(0).optional(),
     }),
     raw,
   )
-  const db = sql(ctx)
-  const rows = db
-    .prepare(
-      `SELECT id FROM taskEvents
-       WHERE taskId=? AND id>? AND
-         type IN ('comment','auto_follow_up','pull_request_merged','workflow_action')
-       ORDER BY id`,
+  const rows = await ctx.deps.db.orm
+    .select({ id: taskEvents.id })
+    .from(taskEvents)
+    .where(
+      and(
+        eq(taskEvents.taskId, input.taskId),
+        gt(taskEvents.id, input.afterEventId ?? 0),
+        inArray(taskEvents.type, [
+          'comment',
+          'auto_follow_up',
+          'pull_request_merged',
+          'workflow_action',
+        ]),
+      ),
     )
-    .all(p.taskId, p.afterEventId ?? 0) as Array<{ id: number }>
-  return { items: rows.map((row) => commentRow(db, row.id)) }
+    .orderBy(taskEvents.id)
+  return { items: await Promise.all(rows.map((row) => commentRow(ctx.deps.db.orm, row.id))) }
 }
+
 export function registerCommentRoutes(register: Register) {
   register('comment/create', commentCreate)
   register('comment/list', commentList)

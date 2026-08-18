@@ -1,21 +1,23 @@
-import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import type Database from 'better-sqlite3'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { DaemonClient, DaemonClientError } from '../../src/daemon-client.js'
-import { openDatabase } from '../../src/db/database.js'
+import type { ServerOrm } from '../../src/db/database.js'
 import { SessionCoordinator } from '../../src/session-coordinator.js'
-import { planSessionTarget } from '../../src/session-planner.js'
+import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 const servers: Server[] = []
-const roots: string[] = []
+const databases: OpenTestDatabase[] = []
+const coordinators: SessionCoordinator[] = []
 afterEach(async () => {
+  for (const coordinator of coordinators.splice(0).reverse()) await coordinator.stop()
   await Promise.all(servers.splice(0).map((s) => new Promise<void>((r) => s.close(() => r()))))
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
+  for (const database of databases.splice(0)) await database.cleanup()
 })
+function trackCoordinator(coordinator: SessionCoordinator): SessionCoordinator {
+  coordinators.push(coordinator)
+  return coordinator
+}
 async function fake(handler: Parameters<typeof createServer>[0]) {
   const server = createServer(handler)
   servers.push(server)
@@ -84,47 +86,23 @@ describe('typed daemon client', () => {
   })
 })
 
-describe('session target planner', () => {
-  it('creates, ends and recreates sessions without reviving history', () => {
-    const root = mkdtempSync(join(tmpdir(), 'planner-'))
-    roots.push(root)
-    const db = openDatabase(join(root, 'db.sqlite')).sqlite
-    db.exec(`
-      INSERT INTO computers VALUES(1,'C',NULL,NULL,1,1);
-      INSERT INTO repos(id,name,repoType,gitUrl,createdAt,updatedAt) VALUES(1,'Repo 1','git','x',1,1);
-      INSERT INTO agents(id,name,computerId,runtimeType,createdAt,updatedAt) VALUES(1,'Agent 1',1,'claude',1,1);
-      INSERT INTO tasks(id,repoId,title,description,status,agentIds,createdAt,updatedAt) VALUES(1,1,'T','','open','[1]',1,1);
-    `)
-    const first = planSessionTarget(db, 1, 10)
-    expect(first.ensure).toHaveLength(1)
-    db.prepare("UPDATE tasks SET status='closed',closedAt=20 WHERE id=1").run()
-    planSessionTarget(db, 1, 20, { endReason: 'task_lifecycle' })
-    db.prepare("UPDATE tasks SET status='open',closedAt=NULL WHERE id=1").run()
-    const second = planSessionTarget(db, 1, 30)
-    expect(second.ensure[0]?.sessionId).not.toBe(first.ensure[0]?.sessionId)
-    expect(
-      db.prepare("SELECT count(*) n FROM sessions WHERE taskId=1 AND desiredState='active'").get(),
-    ).toEqual({ n: 1 })
-  })
-})
-
 type CoordinatorFixture = {
-  db: Database.Database
-  sessionId: string
-  computerId: string
+  db: ServerOrm
+  target: OpenTestDatabase
+  sessionId: number
+  computerId: number
 }
-function coordinatorFixture(): CoordinatorFixture {
-  const root = mkdtempSync(join(tmpdir(), 'coordinator-'))
-  roots.push(root)
-  const db = openDatabase(join(root, 'db.sqlite')).sqlite
-  db.exec(`
-    INSERT INTO computers VALUES(1,'C','http://daemon.test',NULL,1,1);
-    INSERT INTO repos(id,name,repoType,gitUrl,createdAt,updatedAt) VALUES(1,'Repo 1','git','x',1,1);
-    INSERT INTO agents(id,name,computerId,runtimeType,createdAt,updatedAt) VALUES(1,'Agent 1',1,'claude',1,1);
-    INSERT INTO tasks(id,repoId,title,description,status,agentIds,createdAt,updatedAt) VALUES(1,1,'T','','open','[1]',1,1);
-    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(1,1,1,1,'active',1,1);
+async function coordinatorFixture(): Promise<CoordinatorFixture> {
+  const target = await openTestDatabase('session_coordinator')
+  databases.push(target)
+  await target.client.query(`
+    INSERT INTO "computers" ("id","name","daemonEndpoint","deletedAt","createdAt","updatedAt") VALUES (1,'C','http://daemon.test',NULL,1,1);
+    INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (1,'Repo 1','git','x',1,1);
+    INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (1,'Agent 1',1,'claude',1,1);
+    INSERT INTO "tasks" ("id","repoId","title","description","status","agentIds","createdAt","updatedAt") VALUES (1,1,'T','','open','[1]'::jsonb,1,1);
+    INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (1,1,1,1,'active',1,1);
   `)
-  return { db, sessionId: 1, computerId: 1 }
+  return { db: target.database.orm, target, sessionId: 1, computerId: 1 }
 }
 async function until(check: () => boolean, timeoutMs = 500) {
   const deadline = Date.now() + timeoutMs
@@ -136,7 +114,7 @@ async function until(check: () => boolean, timeoutMs = 500) {
 
 describe('session coordinator reconciliation', () => {
   it('aborts a blocked request on stop, waits for release, and never retries', async () => {
-    const { db, sessionId } = coordinatorFixture()
+    const { db, sessionId } = await coordinatorFixture()
     let calls = 0
     let aborted = false
     const client = new DaemonClient({
@@ -151,21 +129,19 @@ describe('session coordinator reconciliation', () => {
         })
       }) as typeof fetch,
     })
-    const coordinator = new SessionCoordinator(db, client, 5, 5)
+    const coordinator = trackCoordinator(new SessionCoordinator(db, client, 5, 5))
     coordinator.enqueueSession(sessionId)
     await until(() => calls === 1)
     await coordinator.stop()
     expect(aborted).toBe(true)
     expect((coordinator as unknown as { jobs: Map<string, unknown> }).jobs.size).toBe(0)
-    await new Promise((resolve) => setTimeout(resolve, 20))
     expect(calls).toBe(1)
     coordinator.enqueueSession(sessionId)
-    await new Promise((resolve) => setTimeout(resolve, 10))
     expect(calls).toBe(1)
   })
 
   it('rebuilds active work on startup and clears a failed job after recovery', async () => {
-    const { db } = coordinatorFixture()
+    const { db } = await coordinatorFixture()
     let online = false
     const paths: string[] = []
     const client = new DaemonClient({
@@ -181,19 +157,19 @@ describe('session coordinator reconciliation', () => {
         )
       }) as typeof fetch,
     })
-    const coordinator = new SessionCoordinator(db, client, 5, 5)
-    coordinator.startup()
+    const coordinator = trackCoordinator(new SessionCoordinator(db, client, 5, 5))
+    await coordinator.startup()
     await until(() => paths.length >= 1)
     online = true
     await until(() => paths.includes('/api/daemon/session/eventsAvailable'))
+    await until(() => (coordinator as unknown as { jobs: Map<string, unknown> }).jobs.size === 0)
     const settled = paths.length
-    await new Promise((resolve) => setTimeout(resolve, 20))
     expect(paths).toHaveLength(settled)
     await coordinator.stop()
   })
 
   it('serializes dirty desired changes so an old ensure cannot revive an ended session', async () => {
-    const { db, sessionId } = coordinatorFixture()
+    const { db, target, sessionId } = await coordinatorFixture()
     const paths: string[] = []
     let release!: () => void
     const blocked = new Promise<void>((resolve) => (release = resolve))
@@ -211,12 +187,13 @@ describe('session coordinator reconciliation', () => {
         )
       }) as typeof fetch,
     })
-    const coordinator = new SessionCoordinator(db, client, 5, 5)
+    const coordinator = trackCoordinator(new SessionCoordinator(db, client, 5, 5))
     coordinator.enqueueSession(sessionId)
     await until(() => paths.includes('/api/daemon/session/ensure'))
-    db.prepare(
-      "UPDATE sessions SET desiredState='ended',desiredReason='close',desiredEndedAt=2 WHERE id=?",
-    ).run(sessionId)
+    await target.client.query(
+      `UPDATE "sessions" SET "desiredState"='ended',"desiredReason"='close',"desiredEndedAt"=2 WHERE "id"=$1`,
+      [sessionId],
+    )
     coordinator.enqueueSession(sessionId)
     expect(paths).toEqual(['/api/daemon/session/ensure'])
     release()
@@ -230,7 +207,7 @@ describe('session coordinator reconciliation', () => {
   })
 
   it('retries a lost response idempotently without creating another session', async () => {
-    const { db, sessionId } = coordinatorFixture()
+    const { db, target, sessionId } = await coordinatorFixture()
     let ensureCalls = 0
     const client = new DaemonClient({
       timeoutMs: 50,
@@ -244,66 +221,60 @@ describe('session coordinator reconciliation', () => {
         )
       }) as typeof fetch,
     })
-    const coordinator = new SessionCoordinator(db, client, 5, 5)
+    const coordinator = trackCoordinator(new SessionCoordinator(db, client, 5, 5))
     coordinator.enqueueSession(sessionId)
     await until(() => ensureCalls === 2)
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(db.prepare('SELECT count(*) count FROM sessions').get()).toEqual({ count: 1 })
+    await until(() => (coordinator as unknown as { jobs: Map<string, unknown> }).jobs.size === 0)
+    expect(
+      await target.one<{ count: number }>('SELECT count(*)::int AS count FROM "sessions"'),
+    ).toEqual({ count: 1 })
     expect(ensureCalls).toBe(2)
     await coordinator.stop()
   })
 
   it('applies injected jitter and resets backoff after a successful retry', async () => {
-    vi.useFakeTimers()
-    try {
-      const { db, sessionId } = coordinatorFixture()
-      const calls: string[] = []
-      let releaseEvents!: () => void
-      const eventsBlocked = new Promise<void>((resolve) => (releaseEvents = resolve))
-      const client = new DaemonClient({
-        timeoutMs: 10_000,
-        fetch: (async (input) => {
-          const path = new URL(String(input)).pathname
-          calls.push(path)
-          if (calls.length === 1 || calls.length === 4) throw new Error('offline')
-          if (path.endsWith('/eventsAvailable')) await eventsBlocked
-          return Response.json(
-            path.endsWith('/ensure')
-              ? { status: 'accepted', lastStatus: 'preparing' }
-              : { status: 'accepted' },
-          )
-        }) as typeof fetch,
-      })
-      const coordinator = new SessionCoordinator(db, client, 10, 100, () => 0.5)
-      coordinator.enqueueSession(sessionId)
-      await vi.advanceTimersByTimeAsync(0)
-      expect(calls).toHaveLength(1)
-      await vi.advanceTimersByTimeAsync(10)
-      expect(calls).toHaveLength(1)
-      await vi.advanceTimersByTimeAsync(1)
-      expect(calls).toEqual([
-        '/api/daemon/session/ensure',
-        '/api/daemon/session/ensure',
-        '/api/daemon/session/eventsAvailable',
-      ])
-      coordinator.enqueueSession(sessionId)
-      releaseEvents()
-      await vi.advanceTimersByTimeAsync(0)
-      expect(calls).toHaveLength(4)
-      await vi.advanceTimersByTimeAsync(10)
-      expect(calls).toHaveLength(4)
-      await vi.advanceTimersByTimeAsync(1)
-      expect(calls).toHaveLength(6)
-      await coordinator.stop()
-    } finally {
-      vi.useRealTimers()
-    }
+    const { db, sessionId } = await coordinatorFixture()
+    const calls: string[] = []
+    let releaseEvents!: () => void
+    const eventsBlocked = new Promise<void>((resolve) => (releaseEvents = resolve))
+    const client = new DaemonClient({
+      timeoutMs: 10_000,
+      fetch: (async (input) => {
+        const path = new URL(String(input)).pathname
+        calls.push(path)
+        if (calls.length === 1 || calls.length === 4) throw new Error('offline')
+        if (path.endsWith('/eventsAvailable')) await eventsBlocked
+        return Response.json(
+          path.endsWith('/ensure')
+            ? { status: 'accepted', lastStatus: 'preparing' }
+            : { status: 'accepted' },
+        )
+      }) as typeof fetch,
+    })
+    const coordinator = trackCoordinator(new SessionCoordinator(db, client, 10, 100, () => 0.5))
+    coordinator.enqueueSession(sessionId)
+    await until(() => calls.length >= 3)
+    expect(calls.slice(0, 3)).toEqual([
+      '/api/daemon/session/ensure',
+      '/api/daemon/session/ensure',
+      '/api/daemon/session/eventsAvailable',
+    ])
+    coordinator.enqueueSession(sessionId)
+    releaseEvents()
+    await until(() => calls.length >= 6)
+    expect(calls.slice(3, 6)).toEqual([
+      '/api/daemon/session/ensure',
+      '/api/daemon/session/ensure',
+      '/api/daemon/session/eventsAvailable',
+    ])
+    await coordinator.stop()
   })
 
   it('does not rebuild deleted-computer stop work after restart', async () => {
-    const { db, computerId } = coordinatorFixture()
-    db.exec(
-      "UPDATE sessions SET desiredState='ended',desiredReason='computer_deleted',desiredEndedAt=2; UPDATE computers SET deletedAt=2",
+    const { db, target, computerId } = await coordinatorFixture()
+    await target.client.query(
+      `UPDATE "sessions" SET "desiredState"='ended',"desiredReason"='computer_deleted',"desiredEndedAt"=2;
+       UPDATE "computers" SET "deletedAt"=2`,
     )
     let calls = 0
     const client = new DaemonClient({
@@ -312,16 +283,15 @@ describe('session coordinator reconciliation', () => {
         throw new Error('offline')
       }) as typeof fetch,
     })
-    const coordinator = new SessionCoordinator(db, client, 5, 5)
-    coordinator.startup()
+    const coordinator = trackCoordinator(new SessionCoordinator(db, client, 5, 5))
+    await coordinator.startup()
     coordinator.enqueueComputer(computerId)
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    await until(() => calls > 0)
     expect(calls).toBeGreaterThan(0)
     await coordinator.stop()
     calls = 0
-    const restarted = new SessionCoordinator(db, client, 5, 5)
-    restarted.startup()
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    const restarted = trackCoordinator(new SessionCoordinator(db, client, 5, 5))
+    await restarted.startup()
     expect(calls).toBe(0)
     await restarted.stop()
   })

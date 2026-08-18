@@ -17,7 +17,7 @@ interface FormalRoundResult {
   ok: boolean
   cleanupConfirmed: boolean
   runtimeTypes: ManagedRuntimeType[]
-  serverDb: string
+  serverDatabaseName: string
   daemonRoot: string
   gitRemote: string
 }
@@ -36,7 +36,7 @@ export function assertFormalRoundResults(rounds: FormalRoundResult[]): void {
     ) {
       throw new Error('Every formal round must include all required runtimes')
     }
-    for (const value of [round.serverDb, round.daemonRoot, round.gitRemote]) {
+    for (const value of [round.serverDatabaseName, round.daemonRoot, round.gitRemote]) {
       if (identities.has(value)) throw new Error('Formal rounds require distinct clean identities')
       identities.add(value)
     }

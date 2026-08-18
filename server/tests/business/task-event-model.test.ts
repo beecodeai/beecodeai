@@ -1,31 +1,27 @@
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { sql } from 'drizzle-orm'
 import { afterEach, describe, expect, it } from 'vitest'
-import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
 import {
   applyAgentChanges,
   planAgentChanges,
   type TaskAgentSnapshot,
 } from '../../src/task-agent-changes.js'
 import { recordTaskEvent, taskEventRow } from '../../src/task-events.js'
+import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
-const roots: string[] = []
-const databases: ServerDatabase[] = []
-afterEach(() => {
-  for (const database of databases.splice(0)) database.close()
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
+const databases: OpenTestDatabase[] = []
+afterEach(async () => {
+  for (const database of databases.splice(0)) await database.cleanup()
 })
-function database() {
-  const root = mkdtempSync(join(tmpdir(), 'task-event-model-'))
-  roots.push(root)
-  const result = openDatabase(join(root, 'server.db'))
+async function database() {
+  const result = await openTestDatabase('task_event_model')
   databases.push(result)
-  result.sqlite.exec(`
-    INSERT INTO repos(id,name,repoType,gitUrl,createdAt,updatedAt) VALUES(1,'Repo 1','git','https://example.test/r.git',1,1);
-    INSERT INTO tasks(id,repoId,title,status,createdAt,updatedAt) VALUES(1,1,'Task','open',1,1);
-  `)
-  return result.sqlite
+  await result.client.query(
+    `INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (1,'Repo 1','git','https://example.test/r.git',1,1)`,
+  )
+  await result.client.query(
+    `INSERT INTO "tasks" ("id","repoId","title","status","createdAt","updatedAt") VALUES (1,1,'Task','open',1,1)`,
+  )
+  return result
 }
 
 const empty: TaskAgentSnapshot = {
@@ -94,48 +90,51 @@ describe('canonical applied agent changes', () => {
 })
 
 describe('transactional event projection', () => {
-  it('rolls back the inserted Event when the Task projection fails', () => {
-    const db = database()
-    db.exec(
-      `CREATE TRIGGER fail_task_projection BEFORE UPDATE ON tasks BEGIN SELECT RAISE(ABORT,'projection failed'); END;`,
+  it('rolls back the inserted Event when the Task projection fails', async () => {
+    const target = await database()
+    await target.client.query(
+      'ALTER TABLE "tasks" ADD CONSTRAINT test_reject_projection CHECK ("lastEventId" IS NULL) NOT VALID',
     )
-    expect(() =>
-      db.transaction(() =>
-        recordTaskEvent(db, {
+    await expect(
+      target.database.orm.transaction((tx) =>
+        recordTaskEvent(tx, {
           taskId: 1,
           type: 'comment',
           author: { type: 'human', id: null, taskId: null },
           content: 'hello',
           at: 10,
         }),
-      )(),
-    ).toThrow(/projection failed/)
-    expect(db.prepare('SELECT COUNT(*) AS n FROM taskEvents').get()).toEqual({ n: 0 })
-    expect(db.prepare('SELECT lastEventId,updatedAt FROM tasks WHERE id=1').get()).toEqual({
-      lastEventId: null,
-      updatedAt: 1,
+      ),
+    ).rejects.toThrow()
+    expect(await target.one<{ n: number }>('SELECT count(*)::int AS n FROM "taskEvents"')).toEqual({
+      n: 0,
     })
+    expect(
+      await target.one(
+        'SELECT "lastEventId","updatedAt"::float8 AS "updatedAt" FROM "tasks" WHERE "id"=1',
+      ),
+    ).toEqual({ lastEventId: null, updatedAt: 1 })
   })
 
-  it('rolls back the initial Task row when task_created insertion fails', () => {
-    const db = database()
-    db.exec(
-      `CREATE TRIGGER fail_task_event BEFORE INSERT ON taskEvents BEGIN SELECT RAISE(ABORT,'event failed'); END;`,
+  it('rolls back the initial Task row when task_created insertion fails', async () => {
+    const target = await database()
+    await target.client.query(
+      `ALTER TABLE "taskEvents" ADD CONSTRAINT test_reject_created CHECK ("type" <> 'task_created') NOT VALID`,
     )
-    expect(() =>
-      db.transaction(() => {
-        db.prepare(
-          "INSERT INTO tasks(id,repoId,title,status,createdAt,updatedAt) VALUES(2,1,'New','open',2,2)",
-        ).run()
-        recordTaskEvent(db, {
+    await expect(
+      target.database.orm.transaction(async (tx) => {
+        await tx.execute(
+          sql`INSERT INTO "tasks" ("id","repoId","title","status","createdAt","updatedAt") VALUES (2,1,'New','open',2,2)`,
+        )
+        await recordTaskEvent(tx, {
           taskId: 2,
           type: 'task_created',
           author: { type: 'human', id: null, taskId: null },
           at: 2,
         })
-      })(),
-    ).toThrow(/event failed/)
-    expect(db.prepare('SELECT 1 FROM tasks WHERE id=2').get()).toBeUndefined()
+      }),
+    ).rejects.toThrow()
+    expect(await target.one('SELECT 1 FROM "tasks" WHERE "id"=2')).toBeUndefined()
   })
 
   it('rejects unknown event and author values instead of falling back', () => {

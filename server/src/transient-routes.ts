@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { runAgentSelfTest } from './agent-self-test.js'
 import { BuildIdSchema } from './build-id-format.js'
@@ -11,6 +12,7 @@ import {
   sql,
 } from './business-shared.js'
 import { DaemonClientError } from './daemon-client.js'
+import { computers, sessions } from './db/schema.js'
 import { selfTestModelProvider } from './model-provider-self-test.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import {
@@ -27,27 +29,30 @@ import {
 } from './transient-schemas.js'
 
 type Target = { endpoint: string; computerId: number }
-function computerTarget(ctx: Parameters<RpcHandler>[0], computerId: number): Target {
-  const row = assertComputer(sql(ctx), computerId)
+async function computerTarget(ctx: Parameters<RpcHandler>[0], computerId: number): Promise<Target> {
+  const row = await assertComputer(sql(ctx), computerId)
   if (!row.daemonEndpoint)
     throw new RpcError('ComputerOffline', 'Computer is offline', { computerId: computerId })
   return { endpoint: String(row.daemonEndpoint), computerId }
 }
-function sessionTarget(ctx: Parameters<RpcHandler>[0], sessionId: number): Target {
-  const row = sql(ctx)
-    .prepare(
-      `SELECT s.computerId,c.daemonEndpoint,c.deletedAt FROM sessions s JOIN computers c ON c.id=s.computerId WHERE s.id=?`,
-    )
-    .get(sessionId) as
-    | { computerId: number; daemonEndpoint: string | null; deletedAt: number | null }
-    | undefined
-  if (!row) throw new RpcError('SessionNotFound', 'Session not found', { sessionId: sessionId })
+async function sessionTarget(ctx: Parameters<RpcHandler>[0], sessionId: number): Promise<Target> {
+  const [row] = await sql(ctx)
+    .select({
+      computerId: sessions.computerId,
+      daemonEndpoint: computers.daemonEndpoint,
+      deletedAt: computers.deletedAt,
+    })
+    .from(sessions)
+    .innerJoin(computers, eq(computers.id, sessions.computerId))
+    .where(eq(sessions.id, sessionId))
+  if (!row) throw new RpcError('SessionNotFound', 'Session not found', { sessionId })
   if (row.deletedAt !== null)
     throw new RpcError('ComputerDeleted', 'Computer is deleted', { computerId: row.computerId })
   if (!row.daemonEndpoint)
     throw new RpcError('ComputerOffline', 'Computer is offline', { computerId: row.computerId })
   return { endpoint: row.daemonEndpoint, computerId: row.computerId }
 }
+
 async function call<T>(
   ctx: Parameters<RpcHandler>[0],
   target: Target,
@@ -90,7 +95,7 @@ async function call<T>(
 }
 const computerStatus: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ computerId: IdSchema }).strict(), raw)
-  const target = computerTarget(ctx, p.computerId)
+  const target = await computerTarget(ctx, p.computerId)
   return call(
     ctx,
     target,
@@ -107,13 +112,19 @@ const computerStatus: RpcHandler = async (ctx, raw) => {
 }
 const computerResource: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ computerId: IdSchema }).strict(), raw)
-  return call(ctx, computerTarget(ctx, p.computerId), 'runtime/resource', {}, resourceResponse)
+  return call(
+    ctx,
+    await computerTarget(ctx, p.computerId),
+    'runtime/resource',
+    {},
+    resourceResponse,
+  )
 }
 const computerRuntimeInfo: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ computerId: IdSchema }).strict(), raw)
   return call(
     ctx,
-    computerTarget(ctx, p.computerId),
+    await computerTarget(ctx, p.computerId),
     'runtime/runtimeInfo',
     {},
     runtimeInfoResponse,
@@ -123,7 +134,7 @@ const sessionStatus: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ sessionId: IdSchema }).strict(), raw)
   const result = await call(
     ctx,
-    sessionTarget(ctx, p.sessionId),
+    await sessionTarget(ctx, p.sessionId),
     'session/status',
     { sessionIds: [p.sessionId] },
     sessionStatusResponse,
@@ -136,14 +147,20 @@ const sessionStatus: RpcHandler = async (ctx, raw) => {
 function sessionRoute(action: string, schema: z.ZodType): RpcHandler {
   return async (ctx, raw) => {
     const p = parse(z.object({ sessionId: IdSchema }), raw)
-    return call(ctx, sessionTarget(ctx, p.sessionId), action, { sessionId: p.sessionId }, schema)
+    return call(
+      ctx,
+      await sessionTarget(ctx, p.sessionId),
+      action,
+      { sessionId: p.sessionId },
+      schema,
+    )
   }
 }
 const runtimeListModels: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ computerId: IdSchema, runtimeType: z.string().min(1) }).strict(), raw)
   return call(
     ctx,
-    computerTarget(ctx, p.computerId),
+    await computerTarget(ctx, p.computerId),
     'runtime/models',
     { runtimeType: p.runtimeType },
     runtimeListModelsResponse,
@@ -159,7 +176,7 @@ const usage: RpcHandler = async (ctx, raw) => {
   )
   return call(
     ctx,
-    computerTarget(ctx, p.computerId),
+    await computerTarget(ctx, p.computerId),
     'runtime/usage',
     { days: p.days },
     usageResponse,

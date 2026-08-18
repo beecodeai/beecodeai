@@ -4,21 +4,24 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
-import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
+import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
+import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 let root: string
 let db: ServerDatabase
 let server: Server
 let base: string
 let deps: ServerDependencies
+let target: OpenTestDatabase
 let previousUploadMax: string | undefined
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'restriction-rollback-'))
-  db = openDatabase(join(root, 'server.db'))
+  target = await openTestDatabase('restriction_rollback')
+  db = target.database
   previousUploadMax = process.env.BEECODEAI_UPLOAD_MAX_BYTES
   deps = createServerDependencies(db, {
     publicUrl: 'https://center.example.test',
@@ -34,7 +37,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()))
-  db.close()
+  await target.cleanup()
   if (previousUploadMax === undefined) delete process.env.BEECODEAI_UPLOAD_MAX_BYTES
   else process.env.BEECODEAI_UPLOAD_MAX_BYTES = previousUploadMax
   rmSync(root, { recursive: true, force: true })
@@ -70,11 +73,10 @@ describe('session/get RPC contract', () => {
       runtimeType: 'claude',
     })
     const task = await createRepoAndTask('contract-repo', 'Contract task')
-    db.sqlite
-      .prepare(
-        "INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(1,?,?,?,'active',1,1)",
-      )
-      .run(task.id, 1, computerId)
+    await target.client.query(
+      `INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (1,$1,1,$2,'active',1,1)`,
+      [task.id, computerId],
+    )
 
     const found = await rpc('session/get', { sessionId: 1 })
     expect(found.response.status).toBe(200)
@@ -219,10 +221,11 @@ describe('legacy workflow and event query behavior', () => {
 
   it('returns every remaining event and an empty list for a missing task', async () => {
     const task = await createRepoAndTask()
-    const insert = db.sqlite.prepare(
-      "INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,content) VALUES(?,'comment',NULL,'human',NULL,?,?)",
-    )
-    for (let index = 0; index < 125; index += 1) insert.run(task.id, index + 10, `event-${index}`)
+    for (let index = 0; index < 125; index += 1)
+      await target.client.query(
+        `INSERT INTO "taskEvents" ("taskId","type","authorId","authorType","authorTaskId","createdAt","content") VALUES ($1,'comment',NULL,'human',NULL,$2,$3)`,
+        [task.id, index + 10, `event-${index}`],
+      )
 
     const all = (await rpc('task/getEvents', { taskId: task.id, afterEventId: 0 })).body
       .items as unknown[]
@@ -267,7 +270,7 @@ describe('legacy attachment upload limit', () => {
         field,
       ).toBe(400)
     }
-    expect(db.sqlite.prepare('SELECT count(*) AS count FROM attachments').get()).toEqual({
+    expect(await target.one('SELECT count(*)::int AS count FROM "attachments"')).toEqual({
       count: 1,
     })
     const files = existsSync(deps.attachmentDir)
@@ -291,16 +294,14 @@ describe('legacy ordering', () => {
       [10, 'Older', 100, 1],
       [11, 'Newer', 200, 2],
     ] as const) {
-      db.sqlite
-        .prepare(
-          "INSERT INTO repos(id,name,repoType,gitUrl,credentialIds,createdAt,updatedAt) VALUES(?,?,'git',?,'[]',?,?)",
-        )
-        .run(id, name, `https://example.test/${id}.git`, createdAt, createdAt)
-      db.sqlite
-        .prepare(
-          "INSERT INTO tasks(id,repoId,title,description,status,agentIds,pausedAgentIds,relatedIds,recurringAgentIds,credentialIds,referencedRepoIds,createdAt,updatedAt) VALUES(?,?,?,?,'open','[]','[]','[]','[]','[]','[]',?,?)",
-        )
-        .run(taskId, id, name, '', createdAt, createdAt)
+      await target.client.query(
+        `INSERT INTO "repos" ("id","name","repoType","gitUrl","credentialIds","createdAt","updatedAt") VALUES ($1,$2,'git',$3,'[]'::jsonb,$4,$4)`,
+        [id, name, `https://example.test/${id}.git`, createdAt],
+      )
+      await target.client.query(
+        `INSERT INTO "tasks" ("id","repoId","title","description","status","agentIds","pausedAgentIds","relatedIds","recurringAgentIds","credentialIds","referencedRepoIds","createdAt","updatedAt") VALUES ($1,$2,$3,'','open','[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,$4,$4)`,
+        [taskId, id, name, createdAt],
+      )
     }
     expect(((await rpc('repo/list')).body.items as Array<{ id: number }>).map((x) => x.id)).toEqual(
       [11, 10],
@@ -311,11 +312,11 @@ describe('legacy ordering', () => {
   })
 
   it('orders collections by order then createdAt descending', async () => {
-    db.sqlite.exec(`
-      INSERT INTO collections(id,name,repoIds,"order",createdAt,updatedAt) VALUES
-        (1,'low','[]',1,300,300),
-        (2,'high-old','[]',2,100,100),
-        (3,'high-new','[]',2,200,200)
+    await target.client.query(`
+      INSERT INTO "collections" ("id","name","repoIds","order","createdAt","updatedAt") VALUES
+        (1,'low','[]'::jsonb,1,300,300),
+        (2,'high-old','[]'::jsonb,2,100,100),
+        (3,'high-new','[]'::jsonb,2,200,200)
     `)
     expect(
       ((await rpc('collection/list')).body.items as Array<{ name: string }>).map((x) => x.name),
@@ -347,11 +348,10 @@ describe('legacy repo mutation and slug behavior', () => {
 
   it('updates repoType and localPath atomically while keeping computerId immutable', async () => {
     const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
-    db.sqlite
-      .prepare(
-        "INSERT INTO repos(id,name,repoType,computerId,gitUrl,localPath,credentialIds,createdAt,updatedAt) VALUES(2,'Repo 2','git',?,'https://example.test/x.git',NULL,'[]',1,1)",
-      )
-      .run(computer)
+    await target.client.query(
+      `INSERT INTO "repos" ("id","name","repoType","computerId","gitUrl","localPath","credentialIds","createdAt","updatedAt") VALUES (2,'Repo 2','git',$1,'https://example.test/x.git',NULL,'[]'::jsonb,1,1)`,
+      [computer],
+    )
 
     const local = await rpc('repo/update', {
       id: 2,

@@ -5,10 +5,10 @@ import { readAttachmentBinary } from './attachment-binary.js'
 import { type BinaryResult, isBinaryResult } from './binary-result.js'
 import type { ServerDependencies } from './dependencies.js'
 import { errorCodeToHttpStatus, RpcError } from './errors.js'
+import { mapPostgresError } from './postgres-errors.js'
 import { logHttp } from './request-logger.js'
 import type { Router } from './router.js'
 import { makeHandlerCtx } from './rpc.js'
-import { mapSqliteError } from './sqlite-errors.js'
 export interface AppDeps {
   deps: ServerDependencies
   router: Router
@@ -35,12 +35,12 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
         'content-length': String(result.bytes.length),
       },
     })
-  app.get('/api/attachment/:date/:file', (ctx) => {
+  app.get('/api/attachment/:date/:file', async (ctx) => {
     const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
     const value = `${ctx.req.param('date')}/${ctx.req.param('file')}`
     logHttp(requestId, 'in', ctx.req.path, {})
     try {
-      const result = readAttachmentBinary(makeHandlerCtx(deps, requestId), value)
+      const result = await readAttachmentBinary(makeHandlerCtx(deps, requestId), value)
       logHttp(
         requestId,
         'out',
@@ -50,7 +50,7 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
       )
       return binaryResponse(result, requestId)
     } catch (error) {
-      const mapped = mapSqliteError(error)
+      const mapped = mapPostgresError(error)
       const rpcError =
         mapped instanceof RpcError ? mapped : new RpcError('InternalError', 'Internal error')
       const body =
@@ -122,7 +122,7 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
       logHttp(requestId, 'out', ctx.req.path, result, 200)
       return ctx.json(result as never, 200, { 'x-request-id': requestId })
     } catch (error) {
-      const mapped = mapSqliteError(error)
+      const mapped = mapPostgresError(error)
       const rpcError =
         mapped instanceof RpcError ? mapped : new RpcError('InternalError', 'Internal error')
       const body =

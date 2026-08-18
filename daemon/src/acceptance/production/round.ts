@@ -1,8 +1,10 @@
-import type { ChildProcess } from 'node:child_process'
+import { type ChildProcess, execFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { access, chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import { isCanonicalBuildId } from '../../build-id-format'
 import type { RequestFact } from '../../request-fact'
 import { reserveLoopbackPort, startManagedProcess, stopManagedProcess } from './process'
@@ -10,6 +12,7 @@ import { waitForServerReady } from './readiness'
 
 const repositoryRoot = fileURLToPath(new URL('../../../../', import.meta.url))
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+const execFileAsync = promisify(execFile)
 
 export function resolveProductionDaemonExecutable(root: string): string {
   return join(root, 'daemon/dist/production/beecodeai-linux-x64')
@@ -29,7 +32,8 @@ export function buildAcceptanceLoginProfile(path: string): string {
 
 export interface Isolation {
   root: string
-  serverDb: string
+  serverDatabaseName: string
+  serverDatabaseUrl: string
   daemonRoot: string
 }
 interface ProcessHandle {
@@ -63,17 +67,53 @@ function childEnvironment(extra: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 
 async function createIsolation(round: number): Promise<Isolation> {
   const root = await mkdtemp(join(tmpdir(), `beecodeai-production-round-${round}-`))
-  await chmod(root, 0o700)
-  const daemonRoot = join(root, 'daemon')
-  await mkdir(daemonRoot, { mode: 0o700 })
-  const home = join(root, 'home')
-  await mkdir(home, { mode: 0o700 })
-  if (!process.env.PATH) throw new Error('Acceptance host PATH is missing')
-  await writeFile(join(home, '.profile'), buildAcceptanceLoginProfile(process.env.PATH), {
-    mode: 0o600,
-    flag: 'wx',
-  })
-  return { root, serverDb: join(root, 'server.db'), daemonRoot }
+  const databaseId = randomUUID().replaceAll('-', '').slice(0, 12)
+  const serverDatabaseName = `beecodeai_test_r${databaseId}`
+  let provisioningAttempted = false
+  try {
+    await chmod(root, 0o700)
+    const daemonRoot = join(root, 'daemon')
+    await mkdir(daemonRoot, { mode: 0o700 })
+    const home = join(root, 'home')
+    await mkdir(home, { mode: 0o700 })
+    if (!process.env.PATH) throw new Error('Acceptance host PATH is missing')
+    await writeFile(join(home, '.profile'), buildAcceptanceLoginProfile(process.env.PATH), {
+      mode: 0o600,
+      flag: 'wx',
+    })
+    const appUrl = process.env.PG17_APP_DATABASE_URL
+    if (!appUrl) throw new Error('PG17_APP_DATABASE_URL is required for production acceptance')
+    const serverDatabaseUrl = new URL(appUrl)
+    serverDatabaseUrl.pathname = `/${serverDatabaseName}`
+    provisioningAttempted = true
+    await execFileAsync('npm', ['run', 'db:provision', '--', 'create', 'run', databaseId], {
+      cwd: join(repositoryRoot, 'server'),
+      env: process.env,
+    })
+    return { root, serverDatabaseName, serverDatabaseUrl: serverDatabaseUrl.toString(), daemonRoot }
+  } catch (error) {
+    const cleanupErrors: unknown[] = []
+    if (provisioningAttempted)
+      try {
+        await execFileAsync('npm', ['run', 'db:provision', '--', 'drop', 'run', databaseId], {
+          cwd: join(repositoryRoot, 'server'),
+          env: process.env,
+        })
+      } catch (cleanupError) {
+        cleanupErrors.push(cleanupError)
+      }
+    try {
+      await rm(root, { recursive: true, force: true })
+    } catch (cleanupError) {
+      cleanupErrors.push(cleanupError)
+    }
+    if (cleanupErrors.length > 0)
+      throw new AggregateError(
+        [error, ...cleanupErrors],
+        'Production isolation setup cleanup failed',
+      )
+    throw error
+  }
 }
 
 function startServer(
@@ -90,7 +130,8 @@ function startServer(
       BEECODEAI_SERVER_HOST: '127.0.0.1',
       BEECODEAI_SERVER_PORT: String(serverPort),
       BEECODEAI_SERVER_PUBLIC_URL: serverUrl,
-      BEECODEAI_SERVER_DB_PATH: isolation.serverDb,
+      BEECODEAI_SERVER_DATABASE_URL: isolation.serverDatabaseUrl,
+      BEECODEAI_SERVER_DATABASE_POOL_MAX: '2',
       BEECODEAI_SERVER_ATTACHMENT_DIR: join(isolation.root, 'attachments'),
     }),
     onRequestFact,
@@ -224,6 +265,11 @@ async function waitRegistered(serverUrl: string, computerId: number): Promise<vo
 }
 
 async function removeIsolation(isolation: Isolation): Promise<void> {
+  const databaseId = isolation.serverDatabaseName.slice('beecodeai_test_r'.length)
+  await execFileAsync('npm', ['run', 'db:provision', '--', 'drop', 'run', databaseId], {
+    cwd: join(repositoryRoot, 'server'),
+    env: process.env,
+  })
   await rm(isolation.root, { recursive: true, force: true })
   try {
     await access(isolation.root)
@@ -250,7 +296,7 @@ const defaults: RoundDependencies = {
 export interface ProductionRoundEvidence {
   round: number
   computerId: number
-  serverDb: string
+  serverDatabaseName: string
   daemonRoot: string
   cleanupConfirmed: boolean
   cleanupIssues: string[]
@@ -323,7 +369,7 @@ export async function runProductionRound<T>(
   const evidence: ProductionRoundEvidence = {
     round,
     computerId,
-    serverDb: isolation.serverDb,
+    serverDatabaseName: isolation.serverDatabaseName,
     daemonRoot: isolation.daemonRoot,
     cleanupConfirmed: cleanupIssues.length === 0,
     cleanupIssues,

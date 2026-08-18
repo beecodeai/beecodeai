@@ -4,19 +4,22 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
-import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
+import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
+import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 let root: string
 let database: ServerDatabase
 let server: Server
 let base: string
+let target: OpenTestDatabase
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'legacy-behavior-'))
-  database = openDatabase(join(root, 'server.db'))
+  target = await openTestDatabase('legacy_behavior')
+  database = target.database
   const app = buildApp({
     deps: createServerDependencies(database, {
       publicUrl: 'https://center.example.test',
@@ -33,7 +36,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()))
-  database.close()
+  await target.cleanup()
   rmSync(root, { recursive: true, force: true })
 })
 
@@ -45,8 +48,6 @@ async function rpc(method: string, params: unknown = {}) {
   })
   return { response, body: (await response.json()) as Record<string, unknown> }
 }
-
-const sqlite = () => database.sqlite
 
 async function createGitRepo(name = 'Repo', extra: Record<string, unknown> = {}) {
   const result = await rpc('repo/create', {
@@ -92,13 +93,14 @@ describe('legacy center API behavior', () => {
   })
 
   it('uses legacy Credential Summary/Detail shapes and createdAt-desc ordering', async () => {
-    sqlite().prepare("INSERT INTO credentials VALUES(4,'Older','','','',10,10)").run()
-    sqlite().prepare("INSERT INTO credentials VALUES(5,'Newer','','','TOKEN=x',20,20)").run()
-    sqlite()
-      .prepare(
-        "INSERT INTO credentialFiles(credentialId,name,content,contentEncoding,sizeBytes,createdAt,updatedAt) VALUES(5,'b.txt','hello','utf8',5,21,22)",
-      )
-      .run()
+    await target.client.query(`
+      INSERT INTO "credentials" ("id","name","description","instructions","envText","createdAt","updatedAt") VALUES
+        (4,'Older','','','',10,10),
+        (5,'Newer','','','TOKEN=x',20,20);
+      INSERT INTO "credentialFiles" ("credentialId","name","content","contentEncoding","sizeBytes","createdAt","updatedAt") VALUES
+        (5,'b.txt','hello','utf8',5,21,22);
+    `)
+    await target.syncIdentities()
 
     const list = (await rpc('credential/list')).body.items as Record<string, unknown>[]
     expect(list.map((item) => item.id)).toEqual([5, 4])
@@ -160,13 +162,13 @@ describe('legacy center API behavior', () => {
         { name: 'remove.txt', content: 'x', contentEncoding: 'utf8' },
       ],
     })
-    const before = sqlite()
-      .prepare("SELECT * FROM credentialFiles WHERE credentialId=1 AND name='same.bin'")
-      .get() as Record<string, unknown>
+    const before = (await target.one(
+      `SELECT "id","credentialId","name","content","contentEncoding","sizeBytes"::float8 AS "sizeBytes","createdAt"::float8 AS "createdAt","updatedAt"::float8 AS "updatedAt" FROM "credentialFiles" WHERE "credentialId"=1 AND "name"='same.bin'`,
+    )) as Record<string, unknown>
     expect(before.sizeBytes).toBe(3)
-    sqlite()
-      .prepare('UPDATE credentialFiles SET createdAt=10,updatedAt=11 WHERE credentialId=1')
-      .run()
+    await target.client.query(
+      'UPDATE "credentialFiles" SET "createdAt"=10,"updatedAt"=11 WHERE "credentialId"=1',
+    )
 
     await rpc('credential/update', {
       id: 1,
@@ -175,28 +177,28 @@ describe('legacy center API behavior', () => {
         { name: 'new.txt', content: '你好', contentEncoding: 'utf8' },
       ],
     })
-    const unchanged = sqlite()
-      .prepare("SELECT * FROM credentialFiles WHERE credentialId=1 AND name='same.bin'")
-      .get() as Record<string, unknown>
+    const unchanged = (await target.one(
+      `SELECT "id","credentialId","name","content","contentEncoding","sizeBytes"::float8 AS "sizeBytes","createdAt"::float8 AS "createdAt","updatedAt"::float8 AS "updatedAt" FROM "credentialFiles" WHERE "credentialId"=1 AND "name"='same.bin'`,
+    )) as Record<string, unknown>
     expect(unchanged).toMatchObject({ id: before.id, createdAt: 10, updatedAt: 11, sizeBytes: 3 })
     expect(
-      sqlite()
-        .prepare("SELECT sizeBytes FROM credentialFiles WHERE credentialId=1 AND name='new.txt'")
-        .get(),
+      await target.one(
+        `SELECT "sizeBytes"::float8 AS "sizeBytes" FROM "credentialFiles" WHERE "credentialId"=1 AND "name"='new.txt'`,
+      ),
     ).toEqual({ sizeBytes: 6 })
     expect(
-      sqlite()
-        .prepare("SELECT 1 FROM credentialFiles WHERE credentialId=1 AND name='remove.txt'")
-        .get(),
+      await target.one(
+        `SELECT 1 FROM "credentialFiles" WHERE "credentialId"=1 AND "name"='remove.txt'`,
+      ),
     ).toBeUndefined()
 
     await rpc('credential/update', {
       id: 1,
       files: [{ name: 'same.bin', content: 'BAUG', contentEncoding: 'base64' }],
     })
-    const changed = sqlite()
-      .prepare("SELECT * FROM credentialFiles WHERE credentialId=1 AND name='same.bin'")
-      .get() as Record<string, unknown>
+    const changed = (await target.one(
+      `SELECT "id","credentialId","name","content","contentEncoding","sizeBytes"::float8 AS "sizeBytes","createdAt"::float8 AS "createdAt","updatedAt"::float8 AS "updatedAt" FROM "credentialFiles" WHERE "credentialId"=1 AND "name"='same.bin'`,
+    )) as Record<string, unknown>
     expect(changed.id).toBe(before.id)
     expect(changed.createdAt).toBe(10)
     expect(Number(changed.updatedAt)).toBeGreaterThan(11)
@@ -204,13 +206,15 @@ describe('legacy center API behavior', () => {
 
     await rpc('credential/update', { id: 1, name: 'renamed' })
     expect(
-      sqlite()
-        .prepare("SELECT id FROM credentialFiles WHERE credentialId=1 AND name='same.bin'")
-        .get(),
+      await target.one(
+        `SELECT "id" FROM "credentialFiles" WHERE "credentialId"=1 AND "name"='same.bin'`,
+      ),
     ).toEqual({ id: before.id })
     await rpc('credential/update', { id: 1, files: [] })
     expect(
-      sqlite().prepare('SELECT COUNT(*) AS count FROM credentialFiles WHERE credentialId=1').get(),
+      await target.one(
+        'SELECT count(*)::int AS count FROM "credentialFiles" WHERE "credentialId"=1',
+      ),
     ).toEqual({ count: 0 })
   })
 
@@ -261,35 +265,13 @@ describe('legacy center API behavior', () => {
     const repo = await createGitRepo()
     const task = (await rpc('task/create', { repoId: repo.id, title: 'Task' })).body
     const taskId = Number(task.id)
-    sqlite()
-      .prepare(
-        `INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,content,workflowAction,oldStage,newStage)
-         VALUES(?,?,?,?,?,?,?,?,?,?)`,
-      )
-      .run(taskId, 'comment', null, 'human', null, 10, 'plain', null, null, null)
-    sqlite()
-      .prepare(
-        `INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,content,workflowAction,oldStage,newStage)
-         VALUES(?,?,?,?,?,?,?,?,?,?)`,
-      )
-      .run(taskId, 'auto_follow_up', null, 'system', null, 11, '', null, null, null)
-    sqlite()
-      .prepare(
-        `INSERT INTO taskEvents(taskId,type,authorId,authorType,authorTaskId,createdAt,content,workflowAction,oldStage,newStage)
-         VALUES(?,?,?,?,?,?,?,?,?,?)`,
-      )
-      .run(
-        taskId,
-        'workflow_action',
-        null,
-        'human',
-        taskId,
-        14,
-        'approved',
-        'propose',
-        'discussing',
-        'proposed',
-      )
+    await target.client.query(
+      `INSERT INTO "taskEvents" ("taskId","type","authorId","authorType","authorTaskId","createdAt","content","workflowAction","oldStage","newStage") VALUES
+        ($1,'comment',NULL,'human',NULL,10,'plain',NULL,NULL,NULL),
+        ($1,'auto_follow_up',NULL,'system',NULL,11,'',NULL,NULL,NULL),
+        ($1,'workflow_action',NULL,'human',$1,14,'approved','propose','discussing','proposed')`,
+      [taskId],
+    )
 
     const items = (await rpc('comment/list', { taskId })).body.items as Record<string, unknown>[]
     expect(items.map((item) => item.content)).toEqual(['plain', '', 'approved'])
@@ -335,7 +317,9 @@ describe('legacy center API behavior', () => {
       pullRequestLinks: [],
     })
 
-    sqlite().prepare("UPDATE tasks SET workflowStage='proposed' WHERE id=?").run(taskId)
+    await target.client.query(`UPDATE "tasks" SET "workflowStage"='proposed' WHERE "id"=$1`, [
+      taskId,
+    ])
     const workflow = await rpc('comment/create', {
       taskId,
       content: 'approved by boss',
@@ -369,7 +353,7 @@ describe('legacy center API behavior', () => {
       workdirCacheJson: '{}',
     })
     expect(created.branch).toBe('main')
-    sqlite().prepare('UPDATE repos SET branch=NULL WHERE id=?').run(created.id)
+    await target.client.query('UPDATE "repos" SET "branch"=NULL WHERE "id"=$1', [created.id])
     expect((await rpc('repo/get', { id: created.id })).body.branch).toBe('main')
 
     const list = (await rpc('repo/list')).body.items as Record<string, unknown>[]
@@ -437,11 +421,9 @@ describe('legacy center API behavior', () => {
 
   it('filters task lists and projects only Markdown AST credential/repo mentions on create', async () => {
     const repo = await createGitRepo('repo')
-    sqlite()
-      .prepare(
-        "INSERT INTO repos(id,name,repoType,gitUrl,branch,allowInitScript,credentialIds,createdAt,updatedAt) VALUES(2,'Repo 2','systemTest',NULL,NULL,0,'[]',1,1)",
-      )
-      .run()
+    await target.client.query(
+      `INSERT INTO "repos" ("id","name","repoType","gitUrl","branch","allowInitScript","credentialIds","createdAt","updatedAt") VALUES (2,'Repo 2','systemTest',NULL,NULL,false,'[]'::jsonb,1,1)`,
+    )
     const normal = await rpc('task/create', {
       repoId: repo.id,
       title: 'Normal',
@@ -463,11 +445,9 @@ describe('legacy center API behavior', () => {
       recurrenceRule: 'FREQ=DAILY',
       dtstart: Date.now() + 60_000,
     })
-    sqlite()
-      .prepare(
-        "INSERT INTO tasks(id,repoId,title,description,status,createdAt,updatedAt,isRecurring,recurringAgentIds,credentialIds,referencedRepoIds) VALUES(999,2,'Hidden','','open',1,1,0,'[]','[]','[]')",
-      )
-      .run()
+    await target.client.query(
+      `INSERT INTO "tasks" ("id","repoId","title","description","status","createdAt","updatedAt","isRecurring","recurringAgentIds","credentialIds","referencedRepoIds") VALUES (999,2,'Hidden','','open',1,1,false,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb)`,
+    )
 
     expect(normal.body).toMatchObject({
       credentialIds: [2],
@@ -507,30 +487,13 @@ describe('legacy center API behavior', () => {
   it('returns canonical task events while enriching Markdown PR links', async () => {
     const repo = await createGitRepo()
     const taskId = Number((await rpc('task/create', { repoId: repo.id, title: 'Task' })).body.id)
-    const insert = sqlite().prepare(
-      'INSERT INTO taskEvents(taskId,type,authorType,createdAt,content,workflowAction,oldStage,newStage) VALUES(?,?,?,?,?,?,?,?)',
-    )
-    insert.run(taskId, 'comment', 'human', 10, 'plain', null, null, null)
-    insert.run(taskId, 'auto_follow_up', 'system', 11, 'follow up', null, null, null)
-    insert.run(
-      taskId,
-      'pull_request_merged',
-      'system',
-      12,
-      '[PR](https://github.com/acme/repo/pull/42)',
-      null,
-      null,
-      null,
-    )
-    insert.run(
-      taskId,
-      'workflow_action',
-      'human',
-      13,
-      'visible',
-      'propose',
-      'discussing',
-      'proposed',
+    await target.client.query(
+      `INSERT INTO "taskEvents" ("taskId","type","authorType","createdAt","content","workflowAction","oldStage","newStage") VALUES
+        ($1,'comment','human',10,'plain',NULL,NULL,NULL),
+        ($1,'auto_follow_up','system',11,'follow up',NULL,NULL,NULL),
+        ($1,'pull_request_merged','system',12,'[PR](https://github.com/acme/repo/pull/42)',NULL,NULL,NULL),
+        ($1,'workflow_action','human',13,'visible','propose','discussing','proposed')`,
+      [taskId],
     )
 
     const items = (await rpc('task/getEvents', { taskId, afterEventId: 0 })).body.items as Record<

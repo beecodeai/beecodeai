@@ -3,17 +3,20 @@ import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { openDatabase } from '../../src/db/database.js'
 import type { ServerDependencies } from '../../src/dependencies.js'
 import { BeeCodeAIServer } from '../../src/server.js'
+import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 type Call = { daemon: string; path: string; body: Record<string, unknown> }
 const servers: Server[] = []
 const centers: BeeCodeAIServer[] = []
 let root = ''
+let target: OpenTestDatabase | undefined
 afterEach(async () => {
   for (const center of centers.splice(0)) await center.stop()
   for (const server of servers.splice(0)) await new Promise<void>((r) => server.close(() => r()))
+  await target?.cleanup()
+  target = undefined
   if (root) rmSync(root, { recursive: true, force: true })
 })
 async function fakeDaemon(name: string, calls: Call[], shouldFail: () => boolean) {
@@ -85,24 +88,26 @@ async function rpc(base: string, method: string, body: Record<string, unknown>) 
 }
 it('routes two Computers independently, survives restart, and cleans Daemon Task data without deleting central records', async () => {
   root = mkdtempSync(join(tmpdir(), 'server-two-computers-'))
-  const path = join(root, 'server.db')
   const calls: Call[] = []
   let failB = true
   const endpointA = await fakeDaemon('a', calls, () => false)
   const endpointB = await fakeDaemon('b', calls, () => failB)
-  const seeded = openDatabase(path)
-  seeded.sqlite.exec(`
-    INSERT INTO computers(id,name,daemonEndpoint,createdAt,updatedAt) VALUES(1,'A','${endpointA}',1,1),(2,'B','${endpointB}',1,1);
-    INSERT INTO agents(id,name,computerId,runtimeType,createdAt,updatedAt) VALUES(1,'Agent 1',1,'claude',1,1),(2,'Agent 2',2,'claude',1,1);
-    INSERT INTO repos(id,name,repoType,gitUrl,createdAt,updatedAt) VALUES(1,'Repo 1','git','https://github.com/acme/repo.git',1,1);
-    INSERT INTO tasks(id,repoId,title,status,agentIds,executorAgentId,createdAt,updatedAt) VALUES(1,1,'Live','open','[1,2]',1,1,1);
-    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,lastStatus,lastStatusAt,createdAt,updatedAt) VALUES(1,1,1,1,'active','idle',1,1,1),(2,1,2,2,'active','idle',1,1,1);
-    INSERT INTO tasks(id,repoId,title,status,closedAt,agentIds,createdAt,updatedAt) VALUES(2,1,'Old','closed',1,'[1,2]',1,1);
-    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,desiredReason,desiredEndedAt,createdAt,updatedAt) VALUES(3,2,1,1,'ended','close',1,1,1),(4,2,2,2,'ended','close',1,1,1);
+  target = await openTestDatabase('multi_computer')
+  await target.client.query(
+    `INSERT INTO "computers" ("id","name","daemonEndpoint","createdAt","updatedAt") VALUES (1,'A',$1,1,1),(2,'B',$2,1,1)`,
+    [endpointA, endpointB],
+  )
+  await target.client.query(`
+    INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (1,'Agent 1',1,'claude',1,1),(2,'Agent 2',2,'claude',1,1);
+    INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (1,'Repo 1','git','https://github.com/acme/repo.git',1,1);
+    INSERT INTO "tasks" ("id","repoId","title","status","agentIds","executorAgentId","createdAt","updatedAt") VALUES (1,1,'Live','open','[1,2]'::jsonb,1,1,1);
+    INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","lastStatus","lastStatusAt","createdAt","updatedAt") VALUES (1,1,1,1,'active','idle',1,1,1),(2,1,2,2,'active','idle',1,1,1);
+    INSERT INTO "tasks" ("id","repoId","title","status","closedAt","agentIds","createdAt","updatedAt") VALUES (2,1,'Old','closed',1,'[1,2]'::jsonb,1,1);
+    INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","desiredReason","desiredEndedAt","createdAt","updatedAt") VALUES (3,2,1,1,'ended','close',1,1,1),(4,2,2,2,'ended','close',1,1,1);
   `)
-  seeded.close()
+  await target.syncIdentities()
   const center = new BeeCodeAIServer({
-    databasePath: path,
+    databaseUrl: target.appUrl,
     host: '127.0.0.1',
     port: 0,
     schedulerIntervalMs: 60_000,
@@ -134,20 +139,16 @@ it('routes two Computers independently, survives restart, and cleans Daemon Task
     ['a', '/api/daemon/pullRequest/view'],
   ])
   await deps(center).cleaner.tick()
-  expect(
-    deps(center).db.sqlite.prepare('SELECT COUNT(*) AS n FROM tasks WHERE id=2').get(),
-  ).toEqual({ n: 1 })
+  expect(await target.one('SELECT count(*)::int AS n FROM "tasks" WHERE "id"=2')).toEqual({ n: 1 })
   failB = false
   await deps(center).cleaner.tick()
-  expect(
-    deps(center).db.sqlite.prepare('SELECT COUNT(*) AS n FROM tasks WHERE id=2').get(),
-  ).toEqual({ n: 1 })
+  expect(await target.one('SELECT count(*)::int AS n FROM "tasks" WHERE "id"=2')).toEqual({ n: 1 })
   expect(
     calls.filter((call) => call.path === '/api/daemon/task/cleanup').map((call) => call.body),
   ).toContainEqual({ taskId: 2 })
   await center.stop()
   centers.splice(centers.indexOf(center), 1)
-  const restarted = new BeeCodeAIServer({ databasePath: path, host: '127.0.0.1', port: 0 })
+  const restarted = new BeeCodeAIServer({ databaseUrl: target.appUrl, host: '127.0.0.1', port: 0 })
   centers.push(restarted)
   const next = await restarted.start()
   calls.length = 0
@@ -162,7 +163,5 @@ it('routes two Computers independently, survives restart, and cleans Daemon Task
   expect(calls.some((call) => call.daemon === 'a' && call.path.endsWith('/runtime/models'))).toBe(
     true,
   )
-  expect(deps(restarted).db.sqlite.prepare('SELECT COUNT(*) AS n FROM pullRequests').get()).toEqual(
-    { n: 1 },
-  )
+  expect(await target.one('SELECT count(*)::int AS n FROM "pullRequests"')).toEqual({ n: 1 })
 })

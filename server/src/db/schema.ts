@@ -1,136 +1,145 @@
 import { sql } from 'drizzle-orm'
 import {
+  bigint,
+  boolean,
   check,
   index,
   integer,
+  jsonb,
+  pgTable,
   primaryKey,
-  sqliteTable,
   text,
   uniqueIndex,
-} from 'drizzle-orm/sqlite-core'
+} from 'drizzle-orm/pg-core'
 import { AGENT_RUNTIME_TYPES } from '../schemas/runtime-types.js'
 
+const id = (name = 'id') => integer(name).primaryKey().generatedByDefaultAsIdentity()
+const timestamp = (name: string) => bigint(name, { mode: 'number' })
 const runtimeTypesSql = sql.raw(AGENT_RUNTIME_TYPES.map((value) => `'${value}'`).join(','))
-export const computers = sqliteTable(
+const caseInsensitiveName = (name: string, column: { getSQL(): unknown }) =>
+  uniqueIndex(name).on(sql`lower(${column})`)
+
+export const computers = pgTable(
   'computers',
   {
-    id: integer('id').primaryKey({ autoIncrement: true }),
+    id: id(),
     name: text('name').notNull(),
     daemonEndpoint: text('daemonEndpoint'),
-    deletedAt: integer('deletedAt'),
-    createdAt: integer('createdAt').notNull(),
-    updatedAt: integer('updatedAt').notNull(),
+    deletedAt: timestamp('deletedAt'),
+    createdAt: timestamp('createdAt').notNull(),
+    updatedAt: timestamp('updatedAt').notNull(),
   },
   (table) => [
     check('computers_name_nonempty', sql`length(trim(${table.name})) > 0`),
-    uniqueIndex('idx_computers_name').on(sql`${table.name} COLLATE NOCASE`),
+    caseInsensitiveName('idx_computers_name', table.name),
   ],
 )
-export const modelProviders = sqliteTable(
+
+export const modelProviders = pgTable(
   'modelProviders',
   {
-    id: integer('id').primaryKey({ autoIncrement: true }),
+    id: id(),
     name: text('name').notNull(),
-    env: text('env').notNull().default('{}'),
+    env: jsonb('env').$type<Record<string, string>>().notNull().default({}),
     order: integer('order'),
-    createdAt: integer('createdAt').notNull(),
-    updatedAt: integer('updatedAt').notNull(),
+    createdAt: timestamp('createdAt').notNull(),
+    updatedAt: timestamp('updatedAt').notNull(),
   },
   (table) => [
     check('modelProviders_name_nonempty', sql`length(trim(${table.name})) > 0`),
-    check('modelProviders_env_json', sql`json_valid(${table.env})`),
-    uniqueIndex('idx_modelProviders_name').on(sql`${table.name} COLLATE NOCASE`),
+    caseInsensitiveName('idx_modelProviders_name', table.name),
   ],
 )
-export const credentials = sqliteTable(
+
+export const credentials = pgTable(
   'credentials',
   {
-    id: integer('id').primaryKey({ autoIncrement: true }),
+    id: id(),
     name: text('name').notNull(),
     description: text('description').notNull().default(''),
     instructions: text('instructions').notNull().default(''),
     envText: text('envText').notNull().default(''),
-    createdAt: integer('createdAt').notNull(),
-    updatedAt: integer('updatedAt').notNull(),
+    createdAt: timestamp('createdAt').notNull(),
+    updatedAt: timestamp('updatedAt').notNull(),
   },
   (table) => [
     check('credentials_name_nonempty', sql`length(trim(${table.name})) > 0`),
-    uniqueIndex('idx_credentials_name').on(sql`${table.name} COLLATE NOCASE`),
+    caseInsensitiveName('idx_credentials_name', table.name),
   ],
 )
-export const credentialFiles = sqliteTable(
+
+export const credentialFiles = pgTable(
   'credentialFiles',
   {
-    id: integer('id').primaryKey({ autoIncrement: true }),
-    credentialId: integer('credentialId')
-      .notNull()
-      .references(() => credentials.id),
+    id: id(),
+    credentialId: integer('credentialId').notNull(),
     name: text('name').notNull(),
     content: text('content').notNull(),
     contentEncoding: text('contentEncoding').notNull(),
-    sizeBytes: integer('sizeBytes').notNull(),
-    createdAt: integer('createdAt').notNull(),
-    updatedAt: integer('updatedAt').notNull(),
+    sizeBytes: bigint('sizeBytes', { mode: 'number' }).notNull(),
+    createdAt: timestamp('createdAt').notNull(),
+    updatedAt: timestamp('updatedAt').notNull(),
   },
   (table) => [
     uniqueIndex('idx_credentialFiles_identity').on(table.credentialId, table.name),
     index('idx_credentialFiles_credentialId').on(table.credentialId),
   ],
 )
-export const agents = sqliteTable(
+
+export const agents = pgTable(
   'agents',
   {
-    id: integer('id').primaryKey({ autoIncrement: true }),
-    computerId: integer('computerId')
-      .notNull()
-      .references(() => computers.id),
+    id: id(),
+    computerId: integer('computerId').notNull(),
     name: text('name').notNull(),
     description: text('description').notNull().default(''),
-    providerId: integer('providerId').references(() => modelProviders.id),
+    providerId: integer('providerId'),
     runtimeType: text('runtimeType').notNull(),
     builtinModel: text('builtinModel').notNull().default(''),
     order: integer('order'),
-    createdAt: integer('createdAt').notNull(),
-    updatedAt: integer('updatedAt').notNull(),
+    createdAt: timestamp('createdAt').notNull(),
+    updatedAt: timestamp('updatedAt').notNull(),
   },
   (table) => [
     check('agents_name_nonempty', sql`length(trim(${table.name})) > 0`),
     check('agents_runtimeType', sql`${table.runtimeType} IN (${runtimeTypesSql})`),
-    uniqueIndex('idx_agents_name').on(sql`${table.name} COLLATE NOCASE`),
+    caseInsensitiveName('idx_agents_name', table.name),
     index('idx_agents_computerId').on(table.computerId),
   ],
 )
-export const repos = sqliteTable(
+
+export const repos = pgTable(
   'repos',
   {
-    id: integer('id').primaryKey({ autoIncrement: true }),
+    id: id(),
     name: text('name').notNull(),
     repoType: text('repoType').notNull(),
-    computerId: integer('computerId').references(() => computers.id),
+    computerId: integer('computerId'),
     gitUrl: text('gitUrl'),
     branch: text('branch'),
-    localPath: text('local_path'),
+    localPath: text('localPath'),
     description: text('description'),
     subdirectory: text('subdirectory'),
-    allowInitScript: integer('allowInitScript', { mode: 'boolean' }).notNull().default(false),
+    allowInitScript: boolean('allowInitScript').notNull().default(false),
     initSh: text('initSh'),
-    workdirCacheJson: text('workdirCacheJson'),
-    credentialIds: text('credentialIds').notNull().default('[]'),
-    createdAt: integer('createdAt').notNull(),
-    updatedAt: integer('updatedAt').notNull(),
+    workdirCacheJson: jsonb('workdirCacheJson').$type<unknown>(),
+    credentialIds: jsonb('credentialIds').$type<number[]>().notNull().default([]),
+    createdAt: timestamp('createdAt').notNull(),
+    updatedAt: timestamp('updatedAt').notNull(),
   },
   (table) => [
     check('repos_name_nonempty', sql`length(trim(${table.name})) > 0`),
-    uniqueIndex('idx_repos_name').on(sql`${table.name} COLLATE NOCASE`),
+    caseInsensitiveName('idx_repos_name', table.name),
     uniqueIndex('idx_repos_systemTest')
       .on(table.repoType)
       .where(sql`${table.repoType} = 'systemTest'`),
   ],
 )
-export const memories = sqliteTable(
+
+export const memories = pgTable(
   'memories',
   {
-    id: integer('id').primaryKey({ autoIncrement: true }),
+    id: id(),
     scope: text('scope').notNull(),
     agentId: integer('agentId'),
     repoId: integer('repoId'),
@@ -140,10 +149,10 @@ export const memories = sqliteTable(
     createdAgentId: integer('createdAgentId'),
     lastUsedTaskId: integer('lastUsedTaskId'),
     usedTaskCount: integer('usedTaskCount').notNull().default(0),
-    lastActivatedAt: integer('lastActivatedAt').notNull(),
-    createdAt: integer('createdAt').notNull(),
-    updatedAt: integer('updatedAt').notNull(),
-    deletedAt: integer('deletedAt'),
+    lastActivatedAt: timestamp('lastActivatedAt').notNull(),
+    createdAt: timestamp('createdAt').notNull(),
+    updatedAt: timestamp('updatedAt').notNull(),
+    deletedAt: timestamp('deletedAt'),
   },
   (table) => [
     check('memories_scope', sql`${table.scope} IN ('agent','repo')`),
@@ -153,59 +162,58 @@ export const memories = sqliteTable(
     index('idx_memories_repoId').on(table.repoId),
   ],
 )
-export const memoryReinforces = sqliteTable(
+
+export const memoryReinforces = pgTable(
   'memoryReinforces',
   {
     memoryId: integer('memoryId').notNull(),
     taskId: integer('taskId').notNull(),
-    createdAt: integer('createdAt').notNull(),
+    createdAt: timestamp('createdAt').notNull(),
   },
   (table) => [primaryKey({ columns: [table.memoryId, table.taskId] })],
 )
-export const tasks = sqliteTable('tasks', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  repoId: integer('repoId')
-    .notNull()
-    .references(() => repos.id),
+
+export const tasks = pgTable('tasks', {
+  id: id(),
+  repoId: integer('repoId').notNull(),
   title: text('title').notNull(),
   description: text('description').notNull().default(''),
   status: text('status').notNull(),
-  agentIds: text('agentIds').notNull().default('[]'),
-  pausedAgentIds: text('pausedAgentIds').notNull().default('[]'),
+  agentIds: jsonb('agentIds').$type<number[]>().notNull().default([]),
+  pausedAgentIds: jsonb('pausedAgentIds').$type<number[]>().notNull().default([]),
   executorAgentId: integer('executorAgentId'),
   reviewerAgentId: integer('reviewerAgentId'),
   lastEventId: integer('lastEventId'),
-  relatedIds: text('relatedIds').notNull().default('[]'),
-  createdAt: integer('createdAt').notNull(),
-  updatedAt: integer('updatedAt').notNull(),
-  closedAt: integer('closedAt'),
-  isRecurring: integer('isRecurring', { mode: 'boolean' }).notNull().default(false),
+  relatedIds: jsonb('relatedIds').$type<number[]>().notNull().default([]),
+  createdAt: timestamp('createdAt').notNull(),
+  updatedAt: timestamp('updatedAt').notNull(),
+  closedAt: timestamp('closedAt'),
+  isRecurring: boolean('isRecurring').notNull().default(false),
   recurrenceRule: text('recurrenceRule'),
-  dtstart: integer('dtstart'),
-  lastTriggeredAt: integer('lastTriggeredAt'),
-  recurringAgentIds: text('recurringAgentIds').notNull().default('[]'),
-  nextRunAt: integer('nextRunAt'),
+  dtstart: timestamp('dtstart'),
+  lastTriggeredAt: timestamp('lastTriggeredAt'),
+  recurringAgentIds: jsonb('recurringAgentIds').$type<number[]>().notNull().default([]),
+  nextRunAt: timestamp('nextRunAt'),
   workflowStage: text('workflowStage').notNull().default('discussing'),
-  privilegedMode: integer('privilegedMode', { mode: 'boolean' }).notNull().default(false),
-  credentialIds: text('credentialIds').notNull().default('[]'),
-  referencedRepoIds: text('referencedRepoIds').notNull().default('[]'),
-  autoFollowUpEnabled: integer('autoFollowUpEnabled', { mode: 'boolean' }).notNull().default(false),
-  autoFollowUpLastActivityAt: integer('autoFollowUpLastActivityAt'),
+  privilegedMode: boolean('privilegedMode').notNull().default(false),
+  credentialIds: jsonb('credentialIds').$type<number[]>().notNull().default([]),
+  referencedRepoIds: jsonb('referencedRepoIds').$type<number[]>().notNull().default([]),
+  autoFollowUpEnabled: boolean('autoFollowUpEnabled').notNull().default(false),
+  autoFollowUpLastActivityAt: timestamp('autoFollowUpLastActivityAt'),
 })
-export const taskEvents = sqliteTable(
+
+export const taskEvents = pgTable(
   'taskEvents',
   {
-    id: integer('id').primaryKey({ autoIncrement: true }),
-    taskId: integer('taskId')
-      .notNull()
-      .references(() => tasks.id),
+    id: id(),
+    taskId: integer('taskId').notNull(),
     type: text('type').notNull(),
     authorId: integer('authorId'),
     authorType: text('authorType').notNull(),
     authorTaskId: integer('authorTaskId'),
-    createdAt: integer('createdAt').notNull(),
+    createdAt: timestamp('createdAt').notNull(),
     content: text('content'),
-    agentChanges: text('agentChanges'),
+    agentChanges: jsonb('agentChanges').$type<unknown>(),
     relatedTaskId: integer('relatedTaskId'),
     workflowAction: text('workflowAction'),
     oldStage: text('oldStage'),
@@ -213,26 +221,21 @@ export const taskEvents = sqliteTable(
   },
   (table) => [index('idx_taskEvents_taskId_id').on(table.taskId, table.id)],
 )
-export const sessions = sqliteTable(
+
+export const sessions = pgTable(
   'sessions',
   {
-    id: integer('id').primaryKey({ autoIncrement: true }),
-    taskId: integer('taskId')
-      .notNull()
-      .references(() => tasks.id),
-    agentId: integer('agentId')
-      .notNull()
-      .references(() => agents.id),
-    computerId: integer('computerId')
-      .notNull()
-      .references(() => computers.id),
+    id: id(),
+    taskId: integer('taskId').notNull(),
+    agentId: integer('agentId').notNull(),
+    computerId: integer('computerId').notNull(),
     desiredState: text('desiredState').notNull(),
     desiredReason: text('desiredReason'),
     lastStatus: text('lastStatus'),
-    lastStatusAt: integer('lastStatusAt'),
-    createdAt: integer('createdAt').notNull(),
-    updatedAt: integer('updatedAt').notNull(),
-    desiredEndedAt: integer('desiredEndedAt'),
+    lastStatusAt: timestamp('lastStatusAt'),
+    createdAt: timestamp('createdAt').notNull(),
+    updatedAt: timestamp('updatedAt').notNull(),
+    desiredEndedAt: timestamp('desiredEndedAt'),
   },
   (table) => [
     uniqueIndex('idx_sessions_active_task_agent')
@@ -241,32 +244,35 @@ export const sessions = sqliteTable(
     index('idx_sessions_computerId').on(table.computerId),
   ],
 )
-export const attachments = sqliteTable('attachments', {
+
+export const attachments = pgTable('attachments', {
   id: text('id').primaryKey(),
   taskId: integer('taskId'),
   filename: text('filename').notNull(),
   extension: text('extension').notNull(),
   mediaType: text('mediaType').notNull(),
-  sizeBytes: integer('sizeBytes').notNull(),
-  createdAt: integer('createdAt').notNull(),
+  sizeBytes: bigint('sizeBytes', { mode: 'number' }).notNull(),
+  createdAt: timestamp('createdAt').notNull(),
 })
-export const collections = sqliteTable(
+
+export const collections = pgTable(
   'collections',
   {
-    id: integer('id').primaryKey({ autoIncrement: true }),
+    id: id(),
     name: text('name').notNull(),
-    repoIds: text('repoIds').notNull().default('[]'),
+    repoIds: jsonb('repoIds').$type<number[]>().notNull().default([]),
     order: integer('order').notNull().default(0),
-    createdAt: integer('createdAt').notNull(),
-    updatedAt: integer('updatedAt').notNull(),
+    createdAt: timestamp('createdAt').notNull(),
+    updatedAt: timestamp('updatedAt').notNull(),
   },
   (table) => [
     check('collections_name_nonempty', sql`length(trim(${table.name})) > 0`),
-    uniqueIndex('idx_collections_name').on(sql`${table.name} COLLATE NOCASE`),
+    caseInsensitiveName('idx_collections_name', table.name),
   ],
 )
-export const pullRequests = sqliteTable('pullRequests', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
+
+export const pullRequests = pgTable('pullRequests', {
+  id: id(),
   canonicalUrl: text('canonicalUrl').notNull().unique(),
   platform: text('platform').notNull(),
   host: text('host').notNull(),
@@ -275,11 +281,11 @@ export const pullRequests = sqliteTable('pullRequests', {
   title: text('title').notNull(),
   state: text('state').notNull(),
   author: text('author'),
-  isDraft: integer('isDraft', { mode: 'boolean' }).notNull(),
+  isDraft: boolean('isDraft').notNull(),
   headLabel: text('headLabel').notNull(),
   baseLabel: text('baseLabel').notNull(),
   mergeState: text('mergeState').notNull(),
-  platformUpdatedAt: integer('platformUpdatedAt').notNull(),
-  createdAt: integer('createdAt').notNull(),
-  lastRefreshedAt: integer('lastRefreshedAt').notNull(),
+  platformUpdatedAt: timestamp('platformUpdatedAt').notNull(),
+  createdAt: timestamp('createdAt').notNull(),
+  lastRefreshedAt: timestamp('lastRefreshedAt').notNull(),
 })

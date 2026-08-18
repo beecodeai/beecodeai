@@ -6,7 +6,7 @@
  */
 
 import { Brain, FolderOpen, GitBranch, Loader2, Save, Trash2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { PageFooter } from '@/components/page-footer'
@@ -48,17 +48,22 @@ export function RepoDetail() {
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
+  const hydratedRepoId = useRef<number | null>(null)
 
   // 关联凭证（加载列表 / 多选 / 移除逻辑在 hook 内复用）
   const dsPicker = useRepoCredentials(repo?.credentialIds ?? [])
 
   useEffect(() => {
     if (id) fetchRepo(id).catch(() => undefined)
-    if (computers.length === 0) void fetchComputers()
-  }, [computers.length, fetchComputers, fetchRepo, id])
+  }, [fetchRepo, id])
 
   useEffect(() => {
-    if (repo) {
+    if (computers.length === 0) void fetchComputers()
+  }, [computers.length, fetchComputers])
+
+  useEffect(() => {
+    if (repo && hydratedRepoId.current !== repo.id) {
+      hydratedRepoId.current = repo.id
       setName(repo.name)
       setDescription(repo.description ?? '')
       setGitUrl(repo.gitUrl ?? '')

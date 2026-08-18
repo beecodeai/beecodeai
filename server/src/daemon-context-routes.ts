@@ -1,3 +1,4 @@
+import { and, asc, eq, gt, inArray, lte } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   IdSchema,
@@ -9,89 +10,111 @@ import {
   taskRow,
 } from './business-shared.js'
 import { sessionAuthority } from './daemon-authority.js'
+import {
+  credentialFiles,
+  credentials,
+  modelProviders,
+  repos,
+  taskEvents,
+  tasks,
+} from './db/schema.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { listAgentMemoryState, renderEffectiveAgentMemory } from './services/agent-memory.js'
 import { taskEventRow } from './task-events.js'
 
 const catchUp: RpcHandler = async (ctx, raw) => {
   const p = parse(
-      z.object({
-        sessionId: IdSchema,
-        afterEventId: z.number().int().min(0),
-        limit: z.number().int().min(1).max(500),
-      }),
-      raw,
-    ),
-    db = sql(ctx),
-    a = sessionAuthority(db, p.sessionId)
-  return db.transaction(() => {
-    const watermark = Number(
-        (
-          db.prepare('SELECT lastEventId FROM tasks WHERE id=?').get(a.task.id) as {
-            lastEventId: number | null
-          }
-        ).lastEventId ?? 0,
-      ),
-      rows = db
-        .prepare('SELECT * FROM taskEvents WHERE taskId=? AND id>? AND id<=? ORDER BY id LIMIT ?')
-        .all(a.task.id, p.afterEventId, watermark, p.limit + 1) as Record<string, unknown>[]
+    z.object({
+      sessionId: IdSchema,
+      afterEventId: z.number().int().min(0),
+      limit: z.number().int().min(1).max(500),
+    }),
+    raw,
+  )
+  const db = sql(ctx)
+  const authority = await sessionAuthority(db, p.sessionId)
+  const taskId = Number(authority.task.id)
+  return db.transaction(async (tx) => {
+    const [task] = await tx
+      .select({ lastEventId: tasks.lastEventId, agentIds: tasks.agentIds })
+      .from(tasks)
+      .where(eq(tasks.id, taskId))
+    if (!task) throw new RpcError('InternalError', 'Canonical session relationship is broken')
+    const watermark = task.lastEventId ?? 0
+    const rows = await tx
+      .select()
+      .from(taskEvents)
+      .where(
+        and(
+          eq(taskEvents.taskId, taskId),
+          gt(taskEvents.id, p.afterEventId),
+          lte(taskEvents.id, watermark),
+        ),
+      )
+      .orderBy(asc(taskEvents.id))
+      .limit(p.limit + 1)
     return {
       items: rows.slice(0, p.limit).map(taskEventRow),
-      agentIds: numberArray(a.task.agentIds),
+      agentIds: task.agentIds,
       readThroughEventId: watermark,
       hasMore: rows.length > p.limit,
     }
-  })()
+  })
 }
+
 const context: RpcHandler = async (ctx, raw) => {
   const p = parse(
-      z.object({
-        sessionId: IdSchema,
-        taskId: z.number().int().positive().optional(),
-        agentId: IdSchema.optional(),
-      }),
-      raw,
-    ),
-    db = sql(ctx),
-    a = sessionAuthority(db, p.sessionId)
-  const referencedRepos = numberArray(a.task.referencedRepoIds).map((repoId) => {
-    const repo = db.prepare('SELECT * FROM repos WHERE id=?').get(repoId) as
-      | Record<string, unknown>
-      | undefined
+    z.object({
+      sessionId: IdSchema,
+      taskId: z.number().int().positive().optional(),
+      agentId: IdSchema.optional(),
+    }),
+    raw,
+  )
+  const db = sql(ctx)
+  const authority = await sessionAuthority(db, p.sessionId)
+  const referencedRepoIds = numberArray(authority.task.referencedRepoIds)
+  const referencedRows = referencedRepoIds.length
+    ? await db.select().from(repos).where(inArray(repos.id, referencedRepoIds))
+    : []
+  const referencedById = new Map(referencedRows.map((repo) => [repo.id, repo]))
+  const referencedRepos = referencedRepoIds.map((repoId) => {
+    const repo = referencedById.get(repoId)
     if (!repo) throw new RpcError('InternalError', 'Referenced repo is missing')
     return repoRow(repo)
   })
-  const memories = listAgentMemoryState(db, {
+  const state = await listAgentMemoryState(db, {
     actor: {
       author_type: 'agent',
-      author_id: Number(a.agent.id),
-      author_task_id: Number(a.task.id),
+      author_id: Number(authority.agent.id),
+      author_task_id: Number(authority.task.id),
     },
     scopes: ['agent', 'repo'],
   })
-    .memories.filter((memory) => memory.status === 'active')
+  const memories = state.memories
+    .filter((memory) => memory.status === 'active')
     .sort((left, right) => left.id - right.id)
   return {
     session: {
-      id: Number(a.session.id),
-      taskId: Number(a.session.taskId),
-      agentId: Number(a.session.agentId),
-      computerId: Number(a.session.computerId),
+      id: Number(authority.session.id),
+      taskId: Number(authority.session.taskId),
+      agentId: Number(authority.session.agentId),
+      computerId: Number(authority.session.computerId),
     },
     agent: {
-      id: Number(a.agent.id),
-      computerId: Number(a.agent.computerId),
-      name: String(a.agent.name),
-      description: String(a.agent.description),
-      providerId: a.agent.providerId === null ? null : Number(a.agent.providerId),
-      runtimeType: String(a.agent.runtimeType),
-      builtinModel: String(a.agent.builtinModel),
-      order: a.agent.order === null ? null : Number(a.agent.order),
-      createdAt: Number(a.agent.createdAt),
-      updatedAt: Number(a.agent.updatedAt),
+      id: Number(authority.agent.id),
+      computerId: Number(authority.agent.computerId),
+      name: String(authority.agent.name),
+      description: String(authority.agent.description),
+      providerId: authority.agent.providerId === null ? null : Number(authority.agent.providerId),
+      runtimeType: String(authority.agent.runtimeType),
+      builtinModel: String(authority.agent.builtinModel),
+      order: authority.agent.order === null ? null : Number(authority.agent.order),
+      createdAt: Number(authority.agent.createdAt),
+      updatedAt: Number(authority.agent.updatedAt),
     },
-    task: taskRow(a.task),
-    repo: repoRow(a.repo),
+    task: taskRow(authority.task),
+    repo: repoRow(authority.repo),
     referencedRepos,
     agentMemory: renderEffectiveAgentMemory(memories),
     memories: memories.map((memory) => ({
@@ -106,44 +129,41 @@ const context: RpcHandler = async (ctx, raw) => {
     })),
   }
 }
+
 const credential: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ sessionId: IdSchema, credentialId: IdSchema }), raw),
-    db = sql(ctx)
-  sessionAuthority(db, p.sessionId)
-  const c = db.prepare('SELECT * FROM credentials WHERE id=?').get(p.credentialId) as
-    | Record<string, unknown>
-    | undefined
-  if (!c) throw new RpcError('ObjectNotFound', 'Credential not found')
-  return {
-    credentialId: Number(c.id),
-    envText: String(c.envText),
-    files: (
-      db
-        .prepare(
-          'SELECT name,content,contentEncoding,sizeBytes FROM credentialFiles WHERE credentialId=? ORDER BY name',
-        )
-        .all(p.credentialId) as Record<string, unknown>[]
-    ).map((file) => ({
-      name: String(file.name),
-      content: String(file.content),
-      contentEncoding: String(file.contentEncoding),
-      sizeBytes: Number(file.sizeBytes),
-    })),
-  }
+  const p = parse(z.object({ sessionId: IdSchema, credentialId: IdSchema }), raw)
+  const db = sql(ctx)
+  await sessionAuthority(db, p.sessionId)
+  const [credential] = await db.select().from(credentials).where(eq(credentials.id, p.credentialId))
+  if (!credential) throw new RpcError('ObjectNotFound', 'Credential not found')
+  const files = await db
+    .select({
+      name: credentialFiles.name,
+      content: credentialFiles.content,
+      contentEncoding: credentialFiles.contentEncoding,
+      sizeBytes: credentialFiles.sizeBytes,
+    })
+    .from(credentialFiles)
+    .where(eq(credentialFiles.credentialId, p.credentialId))
+    .orderBy(asc(credentialFiles.name))
+  return { credentialId: credential.id, envText: credential.envText, files }
 }
+
 const provider: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ sessionId: IdSchema, providerId: IdSchema }), raw),
-    db = sql(ctx)
-  sessionAuthority(db, p.sessionId)
-  const r = db.prepare('SELECT * FROM modelProviders WHERE id=?').get(p.providerId) as
-    | Record<string, unknown>
-    | undefined
-  if (!r) throw new RpcError('ObjectNotFound', 'Provider not found')
-  return { providerId: Number(r.id), env: JSON.parse(String(r.env)) }
+  const p = parse(z.object({ sessionId: IdSchema, providerId: IdSchema }), raw)
+  const db = sql(ctx)
+  await sessionAuthority(db, p.sessionId)
+  const [provider] = await db
+    .select({ id: modelProviders.id, env: modelProviders.env })
+    .from(modelProviders)
+    .where(eq(modelProviders.id, p.providerId))
+  if (!provider) throw new RpcError('ObjectNotFound', 'Provider not found')
+  return { providerId: provider.id, env: provider.env }
 }
-export function registerDaemonContextRoutes(r: Register) {
-  r('daemon/session/taskEventsCatchUp', catchUp)
-  r('daemon/executionContext/get', context)
-  r('daemon/credential/materialize', credential)
-  r('daemon/provider/materialize', provider)
+
+export function registerDaemonContextRoutes(register: Register) {
+  register('daemon/session/taskEventsCatchUp', catchUp)
+  register('daemon/executionContext/get', context)
+  register('daemon/credential/materialize', credential)
+  register('daemon/provider/materialize', provider)
 }

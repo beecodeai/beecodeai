@@ -86,7 +86,7 @@ const memoryList: RpcHandler = async (ctx, raw) => {
     raw,
   )
   return state(
-    listAgentMemoryState(sql(ctx), {
+    await listAgentMemoryState(sql(ctx), {
       actor: actor(p),
       ...(p.scopes === undefined ? {} : { scopes: p.scopes as MemoryScope[] }),
       ...(p.agentId === undefined ? {} : { agentId: p.agentId }),
@@ -108,7 +108,7 @@ const memoryAdd: RpcHandler = async (ctx, raw) => {
     raw,
   )
   return receipt(
-    addAgentMemories(sql(ctx), {
+    await addAgentMemories(sql(ctx), {
       actor: actor(p),
       ...(p.agentId === undefined ? {} : { agentId: p.agentId }),
       ...(p.repoId === undefined ? {} : { repoId: p.repoId }),
@@ -119,7 +119,7 @@ const memoryAdd: RpcHandler = async (ctx, raw) => {
 }
 const memoryReinforce: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ ...actorShape, ids: z.array(memoryId).min(1) }).strict(), raw)
-  return receipt(reinforceAgentMemories(sql(ctx), { actor: actor(p), ids: p.ids }))
+  return receipt(await reinforceAgentMemories(sql(ctx), { actor: actor(p), ids: p.ids }))
 }
 const memoryEdit: RpcHandler = async (ctx, raw) => {
   const p = parse(
@@ -137,7 +137,7 @@ const memoryEdit: RpcHandler = async (ctx, raw) => {
     raw,
   )
   return receipt(
-    editAgentMemory(sql(ctx), {
+    await editAgentMemory(sql(ctx), {
       actor: actor(p),
       id: p.id,
       ...(p.content === undefined ? {} : { content: p.content }),
@@ -149,11 +149,11 @@ function batchHandler(
   operation: (
     db: ReturnType<typeof sql>,
     input: { actor: AgentMemoryActor; ids: number[] },
-  ) => AgentMemoryMutationResult,
+  ) => Promise<AgentMemoryMutationResult>,
 ): RpcHandler {
   return async (ctx, raw) => {
     const p = parse(z.object({ ...actorShape, ids: z.array(memoryId).min(1) }).strict(), raw)
-    return receipt(operation(sql(ctx), { actor: actor(p), ids: p.ids }))
+    return receipt(await operation(sql(ctx), { actor: actor(p), ids: p.ids }))
   }
 }
 export function registerMemoryRoutes(register: Register) {

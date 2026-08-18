@@ -4,10 +4,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
-import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
+import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
+import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 let root: string
 let base: string
@@ -16,6 +17,7 @@ let db: ServerDatabase
 let api: Server
 let daemon: Server
 let deps: ServerDependencies
+let target: OpenTestDatabase
 let merged: boolean
 const daemonCalls: string[] = []
 
@@ -72,21 +74,26 @@ beforeEach(async () => {
   if (!daemonAddress || typeof daemonAddress === 'string') throw new Error('missing daemon address')
   daemonBase = `http://127.0.0.1:${daemonAddress.port}`
 
-  db = openDatabase(join(root, 'server.db'))
-  db.sqlite.exec(`
-    INSERT INTO computers(id,name,daemonEndpoint,createdAt,updatedAt) VALUES(1,'C','${daemonBase}',1,1);
-    INSERT INTO agents(id,name,computerId,runtimeType,createdAt,updatedAt) VALUES
+  target = await openTestDatabase('privileged_executor')
+  db = target.database
+  await target.client.query(
+    `INSERT INTO "computers" ("id","name","daemonEndpoint","createdAt","updatedAt") VALUES (1,'C',$1,1,1)`,
+    [daemonBase],
+  )
+  await target.client.query(`
+    INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES
       (1,'Agent 1',1,'claude',1,1),
       (2,'Target executor',1,'claude',1,1),
       (3,'Target reviewer',1,'claude',1,1);
-    INSERT INTO repos(id,name,repoType,gitUrl,createdAt,updatedAt) VALUES(1,'Repo 1','git','https://github.com/acme/repo.git',1,1);
-    INSERT INTO tasks(id,repoId,title,status,agentIds,executorAgentId,reviewerAgentId,workflowStage,privilegedMode,createdAt,updatedAt) VALUES
-      (1,1,'Source','open','[1]',1,1,'developing',0,1,1),
-      (2,1,'Target','open','[2,3]',2,2,'proposed',0,1,1);
-    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES
+    INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (1,'Repo 1','git','https://github.com/acme/repo.git',1,1);
+    INSERT INTO "tasks" ("id","repoId","title","status","agentIds","executorAgentId","reviewerAgentId","workflowStage","privilegedMode","createdAt","updatedAt") VALUES
+      (1,1,'Source','open','[1]'::jsonb,1,1,'developing',false,1,1),
+      (2,1,'Target','open','[2,3]'::jsonb,2,2,'proposed',false,1,1);
+    INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES
       (1,1,1,1,'active',1,1),
       (2,2,2,1,'active',1,1);
   `)
+  await target.syncIdentities()
   deps = createServerDependencies(db, { publicUrl: 'https://center.test' })
   api = createServer(toNodeHandler(buildApp({ deps, router: createRouter() }), deps))
   await new Promise<void>((resolve) => api.listen(0, '127.0.0.1', resolve))
@@ -99,7 +106,7 @@ afterEach(async () => {
   await new Promise<void>((resolve) => api.close(() => resolve()))
   await new Promise<void>((resolve) => daemon.close(() => resolve()))
   await deps.coordinator.stop()
-  db.close()
+  await target.cleanup()
   rmSync(root, { recursive: true, force: true })
 })
 
@@ -135,14 +142,14 @@ describe('privileged executor Boss-equivalent permissions', () => {
     expect(denied.response.status).toBe(403)
     expect(denied.body.code).toBe('PermissionDenied')
 
-    db.sqlite.prepare('UPDATE tasks SET privilegedMode=1 WHERE id=1').run()
+    await target.client.query('UPDATE "tasks" SET "privilegedMode"=true WHERE "id"=1')
     const allowed = await agentRpc('task/updateAgents', params)
     expect(allowed.response.status).toBe(200)
     expect(allowed.body.reviewerAgentId).toBe(3)
     expect(
-      db.sqlite
-        .prepare('SELECT authorId,authorTaskId FROM taskEvents WHERE taskId=2 ORDER BY id DESC')
-        .get(),
+      await target.one(
+        'SELECT "authorId","authorTaskId" FROM "taskEvents" WHERE "taskId"=2 ORDER BY "id" DESC LIMIT 1',
+      ),
     ).toEqual({ authorId: 1, authorTaskId: 1 })
   })
 
@@ -157,10 +164,10 @@ describe('privileged executor Boss-equivalent permissions', () => {
     expect(denied.response.status).toBe(403)
     expect(denied.body.code).toBe('PermissionDenied')
 
-    db.sqlite.prepare('UPDATE tasks SET privilegedMode=1 WHERE id=1').run()
+    await target.client.query('UPDATE "tasks" SET "privilegedMode"=true WHERE "id"=1')
     const allowed = await agentRpc('comment/create', params)
     expect(allowed.response.status).toBe(200)
-    expect(db.sqlite.prepare('SELECT workflowStage FROM tasks WHERE id=2').get()).toEqual({
+    expect(await target.one('SELECT "workflowStage" FROM "tasks" WHERE "id"=2')).toEqual({
       workflowStage: 'developing',
     })
   })
@@ -173,7 +180,7 @@ describe('privileged executor Boss-equivalent permissions', () => {
     expect(daemonCalls).toEqual(['/api/daemon/pullRequest/view'])
 
     daemonCalls.length = 0
-    db.sqlite.prepare('UPDATE tasks SET privilegedMode=1 WHERE id=1').run()
+    await target.client.query('UPDATE "tasks" SET "privilegedMode"=true WHERE "id"=1')
     const allowed = await agentRpc('pullRequest/merge', params)
     expect(allowed.response.status).toBe(200)
     expect(allowed.body.outcome).toBe('merged')
@@ -185,7 +192,7 @@ describe('privileged executor Boss-equivalent permissions', () => {
   })
 
   it('keeps the privileged Agent own-task executor workflow actions', async () => {
-    db.sqlite.prepare('UPDATE tasks SET privilegedMode=1 WHERE id=1').run()
+    await target.client.query('UPDATE "tasks" SET "privilegedMode"=true WHERE "id"=1')
     const result = await agentRpc('comment/create', {
       taskId: 1,
       content: 'ready for review',
@@ -193,15 +200,15 @@ describe('privileged executor Boss-equivalent permissions', () => {
       workflowAction: 'request-review',
     })
     expect(result.response.status).toBe(200)
-    expect(db.sqlite.prepare('SELECT workflowStage FROM tasks WHERE id=1').get()).toEqual({
+    expect(await target.one('SELECT "workflowStage" FROM "tasks" WHERE "id"=1')).toEqual({
       workflowStage: 'reviewing',
     })
   })
 
   it('rejects cross-task management when the privileged source Agent is no longer executor', async () => {
-    db.sqlite
-      .prepare("UPDATE tasks SET privilegedMode=1,executorAgentId='target-executor' WHERE id=1")
-      .run()
+    await target.client.query(
+      'UPDATE "tasks" SET "privilegedMode"=true,"executorAgentId"=2 WHERE "id"=1',
+    )
     const denied = await agentRpc('task/updateAgents', {
       id: 2,
       changes: [{ action: 'assign_role', role: 'reviewer', toAgentId: 3 }],

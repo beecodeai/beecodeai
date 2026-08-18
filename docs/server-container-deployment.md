@@ -37,7 +37,7 @@ docker build \
 
 ## 部署
 
-准备只含 Server 运行配置的 env 文件。SQLite 和附件路径由部署脚本固定到持久卷内；命令显式传入面向浏览器/APP 的 `BEECODEAI_SERVER_PUBLIC_URL`，以及写入 Daemon 安装命令的 `BEECODEAI_SERVER_INTERNAL_URL`：
+准备只含 Server 运行配置的 env 文件，其中必须提供外部 PostgreSQL 17 的 `BEECODEAI_SERVER_DATABASE_URL`，可选设置 `BEECODEAI_SERVER_DATABASE_POOL_MAX=5`。数据库实例由仓库外部运维；附件目录由部署脚本固定到独立持久卷。命令显式传入面向浏览器/APP 的 `BEECODEAI_SERVER_PUBLIC_URL`，以及写入 Daemon 安装命令的 `BEECODEAI_SERVER_INTERNAL_URL`：
 
 ```bash
 BUILD_ID=20260816123045-6d71ed2d1234 \
@@ -54,7 +54,7 @@ LOG_MAX_FILE=3 \
 
 脚本使用默认 bridge 网络，将 `TAILSCALE_IP:9630` 发布到容器 9630；固定 `unless-stopped`、CPU/memory 限制、named volume 和 `json-file` 日志轮转。它不会使用 host network、Compose、push/pull，也不管理 Daemon、APK 或数据库服务。
 
-可选参数：`CONTAINER_NAME`、`DATA_VOLUME`、`HOST_PORT`、`HEALTH_TIMEOUT_SECONDS`、`STOP_TIMEOUT_SECONDS`。默认容器名和 volume 分别是 `beecodeai-server`、`beecodeai-server-data`。
+可选参数：`CONTAINER_NAME`、`ATTACHMENT_VOLUME`、`HOST_PORT`、`HEALTH_TIMEOUT_SECONDS`、`STOP_TIMEOUT_SECONDS`。默认容器名和附件 volume 分别是 `beecodeai-server`、`beecodeai-server-attachments`。部署脚本不创建、启动或升级 PostgreSQL。
 
 ## 升级与回滚
 
@@ -71,7 +71,7 @@ SERVER_ENV_FILE=/secure/beecodeai-server.env \
 ./deploy/server-container.sh
 ```
 
-回滚只替换容器，不覆盖 SQLite 或附件。当前单实例 SQLite 合同接受这段短暂停机；脚本不做双容器切流或数据库降级。
+回滚只替换 Server 容器，不覆盖 PostgreSQL 或附件。数据库 migration 不自动降级；回滚前必须确认旧 Server 可读取当前 schema。脚本不做双容器切流或数据库运维。
 
 ## 网络与核验
 

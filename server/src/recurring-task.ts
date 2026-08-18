@@ -1,141 +1,194 @@
-import type Database from 'better-sqlite3'
+import { and, eq, inArray } from 'drizzle-orm'
 import rrule from 'rrule'
-import { numberArray } from './business-shared.js'
+import { type CommittedChangeSet, recordTaskChange } from './committed-changes.js'
+import { sessions, tasks } from './db/schema.js'
 import { RpcError } from './rpc.js'
 import { planSessionTarget } from './session-planner.js'
 import { planAgentChanges } from './task-agent-changes.js'
-import type { Author } from './task-events.js'
-import { recordTaskEvent } from './task-events.js'
+import { type Author, lockTaskRows, recordTaskEvent, type TaskTransaction } from './task-events.js'
 
 const { RRule } = rrule
 
-export function closeTaskAndChainRecurring(
-  db: Database.Database,
+async function projectSessionTarget(
+  tx: TaskTransaction,
+  changes: CommittedChangeSet,
+  taskId: number,
+  at: number,
+  options?: { endReason?: string },
+): Promise<void> {
+  await (
+    planSessionTarget as unknown as (
+      tx: TaskTransaction,
+      taskId: number,
+      at: number,
+      options: { endReason?: string } | undefined,
+      changes: CommittedChangeSet,
+    ) => Promise<void>
+  )(tx, taskId, at, options, changes)
+}
+
+export async function closeTaskAndChainRecurring(
+  tx: TaskTransaction,
+  changes: CommittedChangeSet,
   taskId: number,
   at: number,
   author: Author,
   permanent = false,
-): number | null {
-  let nextId: number | null = null
-  db.transaction(() => {
-    const task = db.prepare('SELECT * FROM tasks WHERE id=?').get(taskId) as
-      | Record<string, unknown>
-      | undefined
-    if (!task) throw new Error('TaskNotFound')
-    if (task.status !== 'open') return
-    recordTaskEvent(db, { taskId, type: 'task_closed', author, at })
-    planSessionTarget(db, taskId, at, { endReason: 'task_lifecycle' })
-    if (!task.isRecurring) return
-    if (permanent) {
-      db.prepare('UPDATE tasks SET isRecurring=0,nextRunAt=NULL,updatedAt=? WHERE id=?').run(
-        at,
-        taskId,
-      )
-      return
-    }
-    nextId = Number(
-      db
-        .prepare(`INSERT INTO tasks(repoId,title,description,status,agentIds,pausedAgentIds,relatedIds,createdAt,updatedAt,isRecurring,recurrenceRule,dtstart,recurringAgentIds,nextRunAt,credentialIds,referencedRepoIds)
-        VALUES(?,?,?,'open','[]','[]',?,?,?,?,?,?,?,?,'[]','[]')`)
-        .run(
-          task.repoId,
-          task.title,
-          task.description,
-          JSON.stringify([taskId]),
-          at,
-          at,
-          1,
-          task.recurrenceRule,
-          task.dtstart,
-          task.recurringAgentIds,
-          task.nextRunAt,
-        ).lastInsertRowid,
-    )
-    recordTaskEvent(db, {
-      taskId: nextId,
+): Promise<number | null> {
+  const [task] = await lockTaskRows(tx, [taskId])
+  if (!task) throw new Error('TaskNotFound')
+  if (task.status !== 'open') return null
+  await recordTaskEvent(tx, { taskId, type: 'task_closed', author, at }, changes)
+  await projectSessionTarget(tx, changes, taskId, at, { endReason: 'task_lifecycle' })
+  if (!task.isRecurring) return null
+  if (permanent) {
+    const [updated] = await tx
+      .update(tasks)
+      .set({ isRecurring: false, nextRunAt: null, updatedAt: at })
+      .where(eq(tasks.id, taskId))
+      .returning()
+    if (!updated) throw new Error('TaskNotFound')
+    recordTaskChange(changes, 'updated', updated)
+    return null
+  }
+
+  const [next] = await tx
+    .insert(tasks)
+    .values({
+      repoId: task.repoId,
+      title: task.title,
+      description: task.description,
+      status: 'open',
+      agentIds: [],
+      pausedAgentIds: [],
+      relatedIds: [taskId],
+      createdAt: at,
+      updatedAt: at,
+      isRecurring: true,
+      recurrenceRule: task.recurrenceRule,
+      dtstart: task.dtstart,
+      recurringAgentIds: task.recurringAgentIds,
+      nextRunAt: task.nextRunAt,
+      credentialIds: [],
+      referencedRepoIds: [],
+    })
+    .returning()
+  if (!next) throw new Error('Recurring task insert returned no row')
+  recordTaskChange(changes, 'created', next)
+  await recordTaskEvent(
+    tx,
+    {
+      taskId: next.id,
       type: 'task_created',
       author: { type: 'system', id: null, taskId: null },
       at: at + 1,
-    })
-    recordTaskEvent(db, {
+    },
+    changes,
+  )
+  await recordTaskEvent(
+    tx,
+    {
       taskId,
       type: 'tasks_linked',
-      relatedTaskId: nextId,
+      relatedTaskId: next.id,
       author: { type: 'system', id: null, taskId: null },
       at: at + 2,
-    })
-    recordTaskEvent(db, {
-      taskId: nextId,
+    },
+    changes,
+  )
+  await recordTaskEvent(
+    tx,
+    {
+      taskId: next.id,
       type: 'tasks_linked',
       relatedTaskId: taskId,
       author: { type: 'system', id: null, taskId: null },
       at: at + 3,
-    })
-  })()
-  return nextId
+    },
+    changes,
+  )
+  return next.id
 }
 
-export function triggerRecurringTask(
-  db: Database.Database,
+export async function triggerRecurringTask(
+  tx: TaskTransaction,
+  changes: CommittedChangeSet,
   taskId: number,
   at: number,
   author: Author,
-): boolean {
-  const task = db.prepare('SELECT * FROM tasks WHERE id=?').get(taskId) as
-    | Record<string, unknown>
-    | undefined
+): Promise<boolean> {
+  const [task] = await lockTaskRows(tx, [taskId])
   if (!task) throw new RpcError('ObjectNotFound', 'Task not found')
   if (!task.isRecurring) throw new RpcError('InvalidParams', 'Task is not recurring')
   if (task.status !== 'open') throw new RpcError('InvalidParams', 'Task is closed')
-
-  const recurringAgentIds = numberArray(task.recurringAgentIds)
-  if (recurringAgentIds.length === 0) throw new Error('RecurringAgentsRequired')
+  if (task.recurringAgentIds.length === 0) throw new Error('RecurringAgentsRequired')
   if (!task.recurrenceRule || task.dtstart === null)
     throw new Error('InvalidRecurringConfiguration')
 
   const rule = new RRule({
-    ...RRule.parseString(String(task.recurrenceRule)),
-    dtstart: new Date(Number(task.dtstart)),
+    ...RRule.parseString(task.recurrenceRule),
+    dtstart: new Date(task.dtstart),
   })
   const nextRunAt = rule.after(new Date(at), false)?.getTime() ?? null
-  const busy = Boolean(
-    db
-      .prepare(
-        "SELECT 1 FROM sessions WHERE taskId=? AND desiredState='active' AND lastStatus IN ('preparing','turn_running') LIMIT 1",
-      )
-      .get(taskId),
-  )
+  const busy =
+    (
+      await tx
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(
+          and(
+            eq(sessions.taskId, taskId),
+            eq(sessions.desiredState, 'active'),
+            inArray(sessions.lastStatus, ['preparing', 'turn_running']),
+          ),
+        )
+        .limit(1)
+    ).length > 0
   if (busy) {
-    db.prepare('UPDATE tasks SET nextRunAt=?,updatedAt=? WHERE id=?').run(nextRunAt, at, taskId)
+    const [updated] = await tx
+      .update(tasks)
+      .set({ nextRunAt, updatedAt: at })
+      .where(eq(tasks.id, taskId))
+      .returning()
+    if (!updated) throw new Error('TaskNotFound')
+    recordTaskChange(changes, 'updated', updated)
     return false
   }
 
-  const activeAgentIds = numberArray(task.agentIds)
-  const pausedAgentIds = numberArray(task.pausedAgentIds)
   const planned = planAgentChanges(
     {
-      agentIds: activeAgentIds,
-      pausedAgentIds,
-      executorAgentId: task.executorAgentId === null ? null : Number(task.executorAgentId),
-      reviewerAgentId: task.reviewerAgentId === null ? null : Number(task.reviewerAgentId),
+      agentIds: task.agentIds,
+      pausedAgentIds: task.pausedAgentIds,
+      executorAgentId: task.executorAgentId,
+      reviewerAgentId: task.reviewerAgentId,
     },
-    recurringAgentIds.map((agentId) =>
-      pausedAgentIds.includes(agentId)
+    task.recurringAgentIds.map((agentId) =>
+      task.pausedAgentIds.includes(agentId)
         ? ({ action: 'resume_agent', agentId } as const)
         : ({ action: 'assign_agent', agentId } as const),
     ),
   )
-  db.prepare('UPDATE tasks SET nextRunAt=? WHERE id=?').run(nextRunAt, taskId)
-  recordTaskEvent(db, { taskId, type: 'task_triggered', author, at })
+  const [updated] = await tx
+    .update(tasks)
+    .set({ nextRunAt })
+    .where(eq(tasks.id, taskId))
+    .returning()
+  if (!updated) throw new Error('TaskNotFound')
+  recordTaskChange(changes, 'updated', updated)
+  await recordTaskEvent(tx, { taskId, type: 'task_triggered', author, at }, changes)
   if (planned.changes.length > 0)
-    recordTaskEvent(db, {
-      taskId,
-      type: 'agents_updated',
-      author,
-      changes: planned.changes,
-      task: planned.task,
-      at: at + 1,
-    })
-  planSessionTarget(db, taskId, at)
+    await recordTaskEvent(
+      tx,
+      {
+        taskId,
+        type: 'agents_updated',
+        author,
+        changes: planned.changes,
+        task: planned.task,
+        at: at + 1,
+      },
+      changes,
+    )
+  await projectSessionTarget(tx, changes, taskId, at)
   return true
 }

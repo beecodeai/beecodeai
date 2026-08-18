@@ -4,16 +4,23 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
-import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
+import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
+import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
-let root: string, db: ServerDatabase, server: Server, base: string, deps: ServerDependencies
+let root: string
+let db: ServerDatabase
+let target: OpenTestDatabase
+let server: Server
+let base: string
+let deps: ServerDependencies
 const daemons: Server[] = []
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'control-'))
-  db = openDatabase(join(root, 'db'))
+  target = await openTestDatabase('server_control')
+  db = target.database
   deps = createServerDependencies(db, {
     publicUrl: 'http://center.test',
     attachmentDir: join(root, 'a'),
@@ -32,9 +39,17 @@ afterEach(async () => {
   await new Promise<void>((r) => server.close(() => r()))
   await Promise.all(daemons.splice(0).map((s) => new Promise<void>((r) => s.close(() => r()))))
   await deps.coordinator.stop()
-  db.close()
+  await target.cleanup()
   rmSync(root, { recursive: true, force: true })
 })
+async function until(check: () => boolean, timeoutMs = 500): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  while (!check()) {
+    if (Date.now() >= deadline) throw new Error('condition timeout')
+    await new Promise((resolve) => setTimeout(resolve, 2))
+  }
+}
+
 async function rpc(method: string, params: unknown = {}, headers: Record<string, string> = {}) {
   const response = await fetch(`${base}/api/${method}`, {
     method: 'POST',
@@ -101,7 +116,7 @@ describe('server session control', () => {
       id: t.id,
       changes: [{ action: 'assign_agent', agentId: 1 }],
     })
-    await new Promise((r) => setTimeout(r, 20))
+    await until(() => seen.includes('/api/daemon/session/ensure'))
     expect((await rpc('session/list', {})).body.items).toHaveLength(1)
     expect(seen).toContain('/api/daemon/session/ensure')
   })
@@ -185,7 +200,7 @@ describe('server session control', () => {
       (await rpc('session/list', { taskId: t.id })).body.items as Array<{ id: string }>
     )[0]?.id
     await rpc('task/close', { id: t.id })
-    await new Promise((r) => setTimeout(r, 10))
+    await until(() => seen.includes('/api/daemon/session/stop'))
     expect(seen).toContain('/api/daemon/session/stop')
     await rpc('task/reopen', { id: t.id })
     const active = (
@@ -212,7 +227,7 @@ describe('server session control', () => {
       changes: [{ action: 'assign_agent', agentId: 1 }],
     })
     await rpc('computer/delete', { id: c })
-    await new Promise((r) => setTimeout(r, 20))
+    await until(() => seen.includes('/api/daemon/session/stop'))
     expect((await rpc('task/get', { id: t.id })).body.agentIds).toEqual([1])
     expect(seen).toContain('/api/daemon/session/stop')
   })
@@ -270,30 +285,38 @@ describe('server session control', () => {
       gitUrl: 'git@example.com:r1.git',
     })
     const t = (await rpc('task/create', { repoId: 1, title: 'T' })).body as { id: string }
-    await new Promise((resolve) => setTimeout(resolve, 10))
     const before = seen.length
-    db.sqlite.exec(
-      "CREATE TRIGGER reject_session BEFORE INSERT ON sessions BEGIN SELECT RAISE(ABORT,'reject'); END",
+    await target.client.query(
+      'ALTER TABLE "sessions" ADD CONSTRAINT test_reject_session CHECK (false) NOT VALID',
     )
     const failed = await rpc('task/updateAgents', {
       id: t.id,
       changes: [{ action: 'assign_agent', agentId: 1 }],
     })
-    expect(failed.response.status).toBe(500)
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(failed.response.status).toBe(400)
+    expect(failed.body.code).toBe('InvalidParams')
     expect(seen).toHaveLength(before)
     expect((await rpc('session/list', { taskId: t.id })).body.items).toEqual([])
   })
 
   it('returns register before asynchronous reconcile completes', async () => {
     const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
-    db.sqlite.exec(`
-      INSERT INTO repos(id,name,repoType,gitUrl,createdAt,updatedAt) VALUES(1,'Repo 1','git','x',1,1);
-      INSERT INTO agents(id,name,computerId,runtimeType,createdAt,updatedAt) VALUES(1,'Agent 1','${c}','claude',1,1);
-      INSERT INTO tasks(id,repoId,title,description,status,agentIds,createdAt,updatedAt) VALUES(1,1,'T','','open','[1]',1,1);
-      INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(1,1,1,'${c}','active',1,1);
-    `)
+    await target.client.query(
+      `INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (1,'Repo 1','git','x',1,1)`,
+    )
+    await target.client.query(
+      `INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (1,'Agent 1',$1,'claude',1,1)`,
+      [c],
+    )
+    await target.client.query(
+      `INSERT INTO "tasks" ("id","repoId","title","description","status","agentIds","createdAt","updatedAt") VALUES (1,1,'T','','open','[1]'::jsonb,1,1)`,
+    )
+    await target.client.query(
+      `INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (1,1,1,$1,'active',1,1)`,
+      [c],
+    )
     let releaseEnsure!: () => void
+    let ensureStarted = false
     const ensureBlocked = new Promise<void>((resolve) => (releaseEnsure = resolve))
     const fake = createServer(async (req, res) => {
       for await (const _chunk of req) {
@@ -303,6 +326,7 @@ describe('server session control', () => {
       if (req.url?.endsWith('/computer/health'))
         res.end(JSON.stringify({ ok: true, computerId: c }))
       else if (req.url?.endsWith('/session/ensure')) {
+        ensureStarted = true
         await ensureBlocked
         res.end(JSON.stringify({ status: 'accepted', lastStatus: 'preparing' }))
       } else res.end(JSON.stringify({ status: 'accepted' }))
@@ -311,16 +335,19 @@ describe('server session control', () => {
     await new Promise<void>((resolve) => fake.listen(0, '127.0.0.1', resolve))
     const address = fake.address()
     if (!address || typeof address === 'string') throw new Error('address')
-    const result = await Promise.race([
-      rpc('daemon/computer/register', {
-        computerId: c,
-        daemonUrl: `http://127.0.0.1:${address.port}`,
-      }),
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('register blocked')), 50),
-      ),
-    ])
-    expect(result.response.status).toBe(200)
-    releaseEnsure()
+    let registerSettled = false
+    const register = rpc('daemon/computer/register', {
+      computerId: c,
+      daemonUrl: `http://127.0.0.1:${address.port}`,
+    }).finally(() => {
+      registerSettled = true
+    })
+    try {
+      await until(() => ensureStarted)
+      await until(() => registerSettled)
+      expect((await register).response.status).toBe(200)
+    } finally {
+      releaseEnsure()
+    }
   })
 })

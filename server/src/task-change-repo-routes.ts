@@ -1,21 +1,18 @@
 import { randomUUID } from 'node:crypto'
+import { and, eq, inArray } from 'drizzle-orm'
 import { z } from 'zod'
+import { IdSchema, objectNotFound, parse, type Register, taskRow } from './business-shared.js'
 import {
-  getRow,
-  IdSchema,
-  numberArray,
-  objectNotFound,
-  parse,
-  type Register,
-  sql,
-  stamp,
-  taskRow,
-} from './business-shared.js'
+  type CommittedChangeSet,
+  recordSessionChange,
+  recordTaskChange,
+} from './committed-changes.js'
 import { DaemonClientError } from './daemon-client.js'
+import { agents, computers, repos, sessions, tasks } from './db/schema.js'
 import { isPrivilegedExecutor, resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { planAgentChanges } from './task-agent-changes.js'
-import { recordTaskEvent } from './task-events.js'
+import { type Author, lockTaskRows, recordTaskEvent, type TaskTransaction } from './task-events.js'
 
 const cleanupResponse = z.object({ status: z.enum(['cleaned', 'already-cleaned']) }).strict()
 
@@ -24,39 +21,40 @@ type ComputerTarget = {
   daemonEndpoint: string | null
   computerDeletedAt: number | null
 }
+type SessionTarget = ComputerTarget & { id: number; shouldStop: boolean }
+type ResetTargets = { sessions: SessionTarget[]; computers: ComputerTarget[] }
 
-type SessionTarget = ComputerTarget & {
-  id: number
-  shouldStop: boolean
-}
-
-type ResetTargets = {
-  sessions: SessionTarget[]
-  computers: ComputerTarget[]
-}
-
-function hasNonSessionExecutionState(task: Record<string, unknown>): boolean {
+function hasNonSessionExecutionState(task: typeof tasks.$inferSelect): boolean {
   return (
-    numberArray(task.agentIds).length > 0 ||
-    numberArray(task.pausedAgentIds).length > 0 ||
+    task.agentIds.length > 0 ||
+    task.pausedAgentIds.length > 0 ||
     task.executorAgentId !== null ||
     task.reviewerAgentId !== null ||
-    Boolean(task.privilegedMode) ||
-    Boolean(task.autoFollowUpEnabled) ||
+    task.privilegedMode ||
+    task.autoFollowUpEnabled ||
     task.autoFollowUpLastActivityAt !== null ||
-    Boolean(task.isRecurring) ||
+    task.isRecurring ||
     task.recurrenceRule !== null ||
     task.dtstart !== null ||
     task.lastTriggeredAt !== null ||
-    numberArray(task.recurringAgentIds).length > 0 ||
+    task.recurringAgentIds.length > 0 ||
     task.nextRunAt !== null
   )
 }
 
-function requiresReset(db: ReturnType<typeof sql>, task: Record<string, unknown>): boolean {
+async function requiresReset(
+  db: Parameters<RpcHandler>[0]['deps']['db']['orm'],
+  task: typeof tasks.$inferSelect,
+) {
+  if (hasNonSessionExecutionState(task)) return true
   return (
-    hasNonSessionExecutionState(task) ||
-    Boolean(db.prepare('SELECT 1 FROM sessions WHERE taskId=? LIMIT 1').get(task.id))
+    (
+      await db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(eq(sessions.taskId, task.id))
+        .limit(1)
+    ).length > 0
   )
 }
 
@@ -73,72 +71,106 @@ function daemonError(error: unknown, computerId: number): never {
   throw new RpcError('InvalidDaemonResponse', 'Daemon returned an unknown error', error.data)
 }
 
-function resetTaskExecution(
-  db: ReturnType<typeof sql>,
+async function resetTaskExecution(
+  tx: TaskTransaction,
+  changes: CommittedChangeSet,
   taskId: number,
-  author: ReturnType<typeof resolveRequestAuthor>,
-): ResetTargets {
-  return db.transaction(() => {
-    const task = getRow(db, 'tasks', taskId)
-    if (!task) objectNotFound('task', taskId)
-    const active = numberArray(task.agentIds)
-    const paused = numberArray(task.pausedAgentIds)
-    if (active.length > 0 || paused.length > 0) {
-      const planned = planAgentChanges(
+  author: Author,
+): Promise<ResetTargets> {
+  const [task] = await lockTaskRows(tx, [taskId])
+  if (!task) objectNotFound('task', taskId)
+  const memberIds = [...new Set([...task.agentIds, ...task.pausedAgentIds])]
+  if (memberIds.length > 0) {
+    const planned = planAgentChanges(
+      {
+        agentIds: task.agentIds,
+        pausedAgentIds: task.pausedAgentIds,
+        executorAgentId: task.executorAgentId,
+        reviewerAgentId: task.reviewerAgentId,
+      },
+      memberIds.map((agentId) => ({ action: 'remove_agent' as const, agentId })),
+    )
+    if (planned.changes.length > 0)
+      await recordTaskEvent(
+        tx,
         {
-          agentIds: active,
-          pausedAgentIds: paused,
-          executorAgentId: task.executorAgentId === null ? null : Number(task.executorAgentId),
-          reviewerAgentId: task.reviewerAgentId === null ? null : Number(task.reviewerAgentId),
-        },
-        [...new Set([...active, ...paused])].map((agentId) => ({
-          action: 'remove_agent' as const,
-          agentId,
-        })),
-      )
-      if (planned.changes.length > 0)
-        recordTaskEvent(db, {
           taskId,
           type: 'agents_updated',
           author,
           changes: planned.changes,
           task: planned.task,
-        })
-    }
-    const sessions = db
-      .prepare(
-        `SELECT s.id,s.computerId,c.daemonEndpoint,c.deletedAt AS computerDeletedAt,
-                s.desiredState='active' AS shouldStop
-         FROM sessions s JOIN computers c ON c.id=s.computerId
-         WHERE s.taskId=? ORDER BY s.id`,
+        },
+        changes,
       )
-      .all(taskId) as SessionTarget[]
-    const computers = new Map<number, ComputerTarget>()
-    for (const session of sessions) computers.set(session.computerId, session)
-    for (const agentId of new Set([...active, ...paused])) {
-      const agent = getRow(db, 'agents', agentId)
-      if (!agent) continue
-      const computer = getRow(db, 'computers', Number(agent.computerId))
-      if (!computer) continue
-      computers.set(Number(computer.id), {
-        computerId: Number(computer.id),
-        daemonEndpoint: computer.daemonEndpoint === null ? null : String(computer.daemonEndpoint),
-        computerDeletedAt: computer.deletedAt === null ? null : Number(computer.deletedAt),
+  }
+  const sessionRows = await tx
+    .select({
+      id: sessions.id,
+      computerId: sessions.computerId,
+      daemonEndpoint: computers.daemonEndpoint,
+      computerDeletedAt: computers.deletedAt,
+      desiredState: sessions.desiredState,
+    })
+    .from(sessions)
+    .innerJoin(computers, eq(computers.id, sessions.computerId))
+    .where(eq(sessions.taskId, taskId))
+    .orderBy(sessions.id)
+  const resetSessions: SessionTarget[] = sessionRows.map((session) => ({
+    id: session.id,
+    computerId: session.computerId,
+    daemonEndpoint: session.daemonEndpoint,
+    computerDeletedAt: session.computerDeletedAt,
+    shouldStop: session.desiredState === 'active',
+  }))
+  const computerTargets = new Map<number, ComputerTarget>()
+  for (const session of resetSessions) computerTargets.set(session.computerId, session)
+  if (memberIds.length > 0) {
+    const agentComputers = await tx
+      .select({
+        computerId: computers.id,
+        daemonEndpoint: computers.daemonEndpoint,
+        computerDeletedAt: computers.deletedAt,
       })
-    }
-    const at = stamp()
-    db.prepare(
-      `UPDATE tasks SET agentIds='[]',pausedAgentIds='[]',executorAgentId=NULL,reviewerAgentId=NULL,
-       privilegedMode=0,autoFollowUpEnabled=0,autoFollowUpLastActivityAt=NULL,isRecurring=0,
-       recurrenceRule=NULL,dtstart=NULL,lastTriggeredAt=NULL,recurringAgentIds='[]',nextRunAt=NULL,updatedAt=?
-       WHERE id=?`,
-    ).run(at, taskId)
-    db.prepare(
-      `UPDATE sessions SET desiredState='ended',desiredReason='task_lifecycle',desiredEndedAt=?,updatedAt=?
-       WHERE taskId=? AND desiredState='active'`,
-    ).run(at, at, taskId)
-    return { sessions, computers: [...computers.values()] }
-  })()
+      .from(agents)
+      .innerJoin(computers, eq(computers.id, agents.computerId))
+      .where(inArray(agents.id, memberIds))
+    for (const computer of agentComputers) computerTargets.set(computer.computerId, computer)
+  }
+  const at = Date.now()
+  const [updatedTask] = await tx
+    .update(tasks)
+    .set({
+      agentIds: [],
+      pausedAgentIds: [],
+      executorAgentId: null,
+      reviewerAgentId: null,
+      privilegedMode: false,
+      autoFollowUpEnabled: false,
+      autoFollowUpLastActivityAt: null,
+      isRecurring: false,
+      recurrenceRule: null,
+      dtstart: null,
+      lastTriggeredAt: null,
+      recurringAgentIds: [],
+      nextRunAt: null,
+      updatedAt: at,
+    })
+    .where(eq(tasks.id, taskId))
+    .returning()
+  if (!updatedTask) objectNotFound('task', taskId)
+  recordTaskChange(changes, 'updated', updatedTask)
+  const endedSessions = await tx
+    .update(sessions)
+    .set({
+      desiredState: 'ended',
+      desiredReason: 'task_lifecycle',
+      desiredEndedAt: at,
+      updatedAt: at,
+    })
+    .where(and(eq(sessions.taskId, taskId), eq(sessions.desiredState, 'active')))
+    .returning()
+  for (const session of endedSessions) recordSessionChange(changes, 'updated', session)
+  return { sessions: resetSessions, computers: [...computerTargets.values()] }
 }
 
 const changeRepo: RpcHandler = async (ctx, raw) => {
@@ -152,24 +184,31 @@ const changeRepo: RpcHandler = async (ctx, raw) => {
       .strict(),
     raw,
   )
-  const db = sql(ctx)
-  const current = getRow(db, 'tasks', input.id)
+  const [current] = await ctx.deps.db.orm
+    .select()
+    .from(tasks)
+    .where(eq(tasks.id, input.id))
+    .limit(1)
   if (!current) objectNotFound('task', input.id)
-  const target = getRow(db, 'repos', input.repoId)
+  const [target] = await ctx.deps.db.orm
+    .select()
+    .from(repos)
+    .where(eq(repos.id, input.repoId))
+    .limit(1)
   if (!target || target.repoType === 'systemTest') objectNotFound('repo', input.repoId)
-  const author = resolveRequestAuthor(ctx)
-  if (author.type === 'agent' && !isPrivilegedExecutor(db, author))
+  const author = await resolveRequestAuthor(ctx)
+  if (author.type === 'agent' && !(await isPrivilegedExecutor(ctx.deps.db.orm, author)))
     throw new RpcError('PermissionDenied', 'Changing Task Repo requires privileged executor')
-
   if (current.repoId === input.repoId) return { task: taskRow(current), resetRequired: false }
-
-  if (requiresReset(db, current) && input.confirmReset !== true)
+  if ((await requiresReset(ctx.deps.db.orm, current)) && input.confirmReset !== true)
     return { task: taskRow(current), resetRequired: true }
 
-  const originalRepoId = Number(current.repoId)
+  const originalRepoId = current.repoId
   const resetTargets =
     input.confirmReset === true
-      ? resetTaskExecution(db, input.id, author)
+      ? await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, (tx, changes) =>
+          resetTaskExecution(tx, changes, input.id, author),
+        )
       : { sessions: [], computers: [] }
   for (const session of resetTargets.sessions) {
     if (!session.shouldStop) continue
@@ -188,9 +227,13 @@ const changeRepo: RpcHandler = async (ctx, raw) => {
     }
   }
   for (const computer of resetTargets.computers) {
+    if (computer.computerDeletedAt !== null || !computer.daemonEndpoint)
+      throw new RpcError('ComputerOffline', 'Computer is offline', {
+        computerId: computer.computerId,
+      })
     try {
       await ctx.deps.daemonClient.transient(
-        computer.daemonEndpoint as string,
+        computer.daemonEndpoint,
         'task/cleanup',
         { taskId: input.id },
         cleanupResponse,
@@ -201,28 +244,37 @@ const changeRepo: RpcHandler = async (ctx, raw) => {
     }
   }
 
-  const updated = db.transaction(() => {
-    const task = getRow(db, 'tasks', input.id)
-    if (!task) objectNotFound('task', input.id)
-    const currentSessionIds = (
-      db.prepare('SELECT id FROM sessions WHERE taskId=? ORDER BY id').all(input.id) as Array<{
-        id: number
-      }>
-    ).map((row) => row.id)
-    const capturedSessionIds = resetTargets.sessions.map((session) => session.id)
-    if (
-      task.repoId !== originalRepoId ||
-      hasNonSessionExecutionState(task) ||
-      currentSessionIds.length !== capturedSessionIds.length ||
-      currentSessionIds.some((id, index) => id !== capturedSessionIds[index])
-    )
-      throw new RpcError('ObjectInUse', 'Task execution state changed during Repo reset')
-    db.prepare('DELETE FROM sessions WHERE taskId=?').run(input.id)
-    const at = stamp()
-    db.prepare('UPDATE tasks SET repoId=?,updatedAt=? WHERE id=?').run(input.repoId, at, input.id)
-    return taskRow(getRow(db, 'tasks', input.id) as Record<string, unknown>)
-  })()
-  return { task: updated, resetRequired: false }
+  const updated = await ctx.deps.committedChanges.transaction(
+    ctx.deps.db.orm,
+    async (tx, changes) => {
+      const [task] = await lockTaskRows(tx, [input.id])
+      if (!task) objectNotFound('task', input.id)
+      const currentSessions = await tx
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(eq(sessions.taskId, input.id))
+        .orderBy(sessions.id)
+      const currentSessionIds = currentSessions.map((session) => session.id)
+      const capturedSessionIds = resetTargets.sessions.map((session) => session.id)
+      if (
+        task.repoId !== originalRepoId ||
+        hasNonSessionExecutionState(task) ||
+        currentSessionIds.length !== capturedSessionIds.length ||
+        currentSessionIds.some((id, index) => id !== capturedSessionIds[index])
+      )
+        throw new RpcError('ObjectInUse', 'Task execution state changed during Repo reset')
+      await tx.delete(sessions).where(eq(sessions.taskId, input.id))
+      const [changed] = await tx
+        .update(tasks)
+        .set({ repoId: input.repoId, updatedAt: Date.now() })
+        .where(eq(tasks.id, input.id))
+        .returning()
+      if (!changed) objectNotFound('task', input.id)
+      recordTaskChange(changes, 'updated', changed)
+      return changed
+    },
+  )
+  return { task: taskRow(updated), resetRequired: false }
 }
 
 export function registerTaskChangeRepoRoutes(register: Register): void {

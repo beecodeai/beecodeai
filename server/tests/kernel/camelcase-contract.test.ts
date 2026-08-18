@@ -20,13 +20,13 @@ it('keeps canonical retained method spellings', () => {
 
 it('defines fresh Server SQL with camelCase owned identifiers', () => {
   const sql = readFileSync(
-    new URL('../../drizzle/0000_server_canonical.sql', import.meta.url),
+    new URL('../../drizzle/0000_canonical-postgresql.sql', import.meta.url),
     'utf8',
   )
-  expect(sql).toContain('CREATE TABLE modelProviders')
-  expect(sql).toContain('name TEXT NOT NULL')
-  expect(sql).toContain('CREATE TABLE taskEvents')
-  expect(sql).toContain('CREATE TABLE pullRequests')
+  expect(sql).toContain('CREATE TABLE "modelProviders"')
+  expect(sql).toContain('"name" text NOT NULL')
+  expect(sql).toContain('CREATE TABLE "taskEvents"')
+  expect(sql).toContain('CREATE TABLE "pullRequests"')
   expect(sql).not.toMatch(
     /\b(?:model_providers|task_events|pull_requests|display_name|created_at)\b/,
   )

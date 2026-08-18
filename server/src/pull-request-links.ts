@@ -1,6 +1,8 @@
-import type Database from 'better-sqlite3'
+import { inArray } from 'drizzle-orm'
 import type { Nodes } from 'mdast'
 import { fromMarkdown } from 'mdast-util-from-markdown'
+import type { ServerOrm } from './db/database.js'
+import { pullRequests } from './db/schema.js'
 
 export interface PullRequestLink {
   href: string
@@ -82,10 +84,10 @@ export function extractPullRequestLinks(content: string): PullRequestLink[] {
   })
   return links
 }
-export function enrichPullRequestLinks(
-  db: Database.Database,
+export async function enrichPullRequestLinks(
+  db: ServerOrm,
   rows: Array<Record<string, unknown>>,
-): Array<Record<string, unknown>> {
+): Promise<Array<Record<string, unknown>>> {
   const extracted = rows.map((row) => ({
     row,
     links: typeof row.content === 'string' ? extractPullRequestLinks(row.content) : [],
@@ -95,13 +97,15 @@ export function enrichPullRequestLinks(
   ]
   const snapshots = new Map<string, { state: string; lastRefreshedAt: number }>()
   if (urls.length) {
-    const placeholders = urls.map(() => '?').join(',')
-    for (const record of db
-      .prepare(
-        `SELECT canonicalUrl,state,lastRefreshedAt FROM pullRequests WHERE canonicalUrl IN (${placeholders})`,
-      )
-      .all(...urls) as Array<{ canonicalUrl: string; state: string; lastRefreshedAt: number }>)
-      snapshots.set(record.canonicalUrl, record)
+    const records = await db
+      .select({
+        canonicalUrl: pullRequests.canonicalUrl,
+        state: pullRequests.state,
+        lastRefreshedAt: pullRequests.lastRefreshedAt,
+      })
+      .from(pullRequests)
+      .where(inArray(pullRequests.canonicalUrl, urls))
+    for (const record of records) snapshots.set(record.canonicalUrl, record)
   }
   return extracted.map(({ row, links }) => ({
     ...row,

@@ -1,4 +1,5 @@
 import { isAbsolute } from 'node:path'
+import { arrayContains, desc, eq, inArray, ne, or } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   assertComputer,
@@ -12,8 +13,9 @@ import {
   type Register,
   repoRow,
 } from './business-shared.js'
+import { collections, credentials, memories, repos, tasks } from './db/schema.js'
+import { mapPostgresError } from './postgres-errors.js'
 import { RpcError, type RpcHandler } from './rpc.js'
-import { mapSqliteError } from './sqlite-errors.js'
 
 function validateGitUrl(url: string): string | null {
   if (url.startsWith('-')) return `gitUrl cannot start with "-": ${url}`
@@ -22,6 +24,18 @@ function validateGitUrl(url: string): string | null {
   if (!allowedSchemes.some((scheme) => url.startsWith(scheme)))
     return `Unsupported gitUrl format. Allowed: ${allowedSchemes.join(', ')}, or an absolute path`
   return null
+}
+
+async function credentialIds(orm: ReturnType<typeof db>, input: number[]) {
+  const ids = [...new Set(input)]
+  if (ids.length === 0) return ids
+  const existing = await orm
+    .select({ id: credentials.id })
+    .from(credentials)
+    .where(inArray(credentials.id, ids))
+  const found = new Set(existing.map((row) => row.id))
+  for (const id of ids) if (!found.has(id)) objectNotFound('credential', id)
+  return ids
 }
 
 const repoCreate: RpcHandler = async (ctx, raw) => {
@@ -37,12 +51,12 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
       subdirectory: z.string().nullable().optional(),
       allowInitScript: z.boolean().optional(),
       initSh: z.string().nullable().optional(),
-      workdirCacheJson: z.string().nullable().optional(),
+      workdirCacheJson: z.unknown().nullable().optional(),
       credentialIds: z.array(IdSchema).optional(),
     }),
     raw,
   )
-  const sqlite = db(ctx)
+  const orm = db(ctx)
   if (p.repoType === 'git') {
     if (!p.gitUrl || p.computerId || p.localPath)
       throw new RpcError(
@@ -62,61 +76,60 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
         'InvalidParams',
         'localPath repo requires computerId and absolute/~ path, and forbids gitUrl',
       )
-    assertComputer(sqlite, p.computerId)
+    await assertComputer(orm, p.computerId)
   }
-  for (const cid of new Set(p.credentialIds ?? []))
-    if (!getRow(sqlite, 'credentials', cid)) objectNotFound('credential', cid)
-  const t = now()
+  const validatedCredentialIds = await credentialIds(orm, p.credentialIds ?? [])
+  const time = now()
   try {
-    const result = sqlite
-      .prepare(
-        'INSERT INTO repos(name,repoType,computerId,gitUrl,branch,localPath,description,subdirectory,allowInitScript,initSh,workdirCacheJson,credentialIds,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-      )
-      .run(
-        p.name,
-        p.repoType,
-        p.computerId ?? null,
-        p.gitUrl ?? null,
-        p.branch ?? 'main',
-        p.localPath ?? null,
-        p.description ?? null,
-        p.subdirectory ?? null,
-        p.allowInitScript ? 1 : 0,
-        p.initSh ?? null,
-        p.workdirCacheJson ?? null,
-        JSON.stringify([...new Set(p.credentialIds ?? [])]),
-        t,
-        t,
-      )
-    return repoRow(
-      getRow(sqlite, 'repos', Number(result.lastInsertRowid)) as Record<string, unknown>,
-    )
-  } catch (e) {
-    throw mapSqliteError(e)
+    const [created] = await orm
+      .insert(repos)
+      .values({
+        name: p.name,
+        repoType: p.repoType,
+        computerId: p.computerId ?? null,
+        gitUrl: p.gitUrl ?? null,
+        branch: p.branch ?? 'main',
+        localPath: p.localPath ?? null,
+        description: p.description ?? null,
+        subdirectory: p.subdirectory ?? null,
+        allowInitScript: p.allowInitScript ?? false,
+        initSh: p.initSh ?? null,
+        workdirCacheJson: p.workdirCacheJson ?? null,
+        credentialIds: validatedCredentialIds,
+        createdAt: time,
+        updatedAt: time,
+      })
+      .returning()
+    if (!created) throw new Error('Repo insert returned no row')
+    return repoRow(created)
+  } catch (error) {
+    throw mapPostgresError(error)
   }
 }
+
 const repoList: RpcHandler = async (ctx, raw) => {
   parse(z.object({}).strict(), raw)
+  const rows = await db(ctx)
+    .select()
+    .from(repos)
+    .where(ne(repos.repoType, 'systemTest'))
+    .orderBy(desc(repos.createdAt))
   return {
-    items: db(ctx)
-      .prepare("SELECT * FROM repos WHERE repoType<>'systemTest' ORDER BY createdAt DESC")
-      .all()
-      .map((value) => {
-        const r = value as Record<string, unknown>
-        return {
-          ...repoRow(r),
-          initSource: r.initSh === null ? 'repo_file' : 'database',
-          workdirCacheSource: r.workdirCacheJson === null ? 'repo_file' : 'database',
-        }
-      }),
+    items: rows.map((row) => ({
+      ...repoRow(row),
+      initSource: row.initSh === null ? 'repo_file' : 'database',
+      workdirCacheSource: row.workdirCacheJson === null ? 'repo_file' : 'database',
+    })),
   }
 }
+
 const repoGet: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
-  const r = getRow(db(ctx), 'repos', p.id)
-  if (!r || r.repoType === 'systemTest') objectNotFound('repo', p.id)
-  return repoRow(r)
+  const row = await getRow(db(ctx), 'repos', p.id)
+  if (!row || row.repoType === 'systemTest') objectNotFound('repo', p.id)
+  return repoRow(row)
 }
+
 const repoUpdate: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({
@@ -131,15 +144,15 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
       subdirectory: z.string().nullable().optional(),
       allowInitScript: z.boolean().optional(),
       initSh: z.string().nullable().optional(),
-      workdirCacheJson: z.string().nullable().optional(),
+      workdirCacheJson: z.unknown().nullable().optional(),
       credentialIds: z.array(IdSchema).optional(),
     }),
     raw,
   )
   if (p.computerId !== undefined)
     throw new RpcError('ImmutableField', 'Repo computerId is immutable')
-  const sqlite = db(ctx)
-  const current = getRow(sqlite, 'repos', p.id)
+  const orm = db(ctx)
+  const current = await getRow(orm, 'repos', p.id)
   if (!current) objectNotFound('repo', p.id)
   const targetType = p.repoType ?? String(current.repoType)
   const targetLocalPath =
@@ -163,54 +176,52 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
       if (urlError) throw new RpcError('InvalidParams', urlError)
     }
   }
-  const keys = [
-    'name',
-    'repoType',
-    'localPath',
-    'gitUrl',
-    'branch',
-    'description',
-    'subdirectory',
-    'initSh',
-    'workdirCacheJson',
-  ] as const
-  const sets: string[] = []
-  const vals: unknown[] = []
-  for (const k of keys)
-    if (p[k] !== undefined) {
-      sets.push(`${k}=?`)
-      vals.push(k === 'branch' && p[k] === null ? 'main' : p[k])
-    }
-  if (p.allowInitScript !== undefined) {
-    sets.push('allowInitScript=?')
-    vals.push(p.allowInitScript ? 1 : 0)
-  }
-  if (p.credentialIds !== undefined) {
-    for (const cid of new Set(p.credentialIds))
-      if (!getRow(sqlite, 'credentials', cid)) objectNotFound('credential', cid)
-    sets.push('credentialIds=?')
-    vals.push(JSON.stringify([...new Set(p.credentialIds)]))
-  }
-  sets.push('updatedAt=?')
-  vals.push(now(), p.id)
-  sqlite.prepare(`UPDATE repos SET ${sets.join(',')} WHERE id=?`).run(...vals)
-  return repoGet(ctx, { id: p.id })
+  const validatedCredentialIds =
+    p.credentialIds === undefined ? undefined : await credentialIds(orm, p.credentialIds)
+  const [updated] = await orm
+    .update(repos)
+    .set({
+      ...(p.name !== undefined ? { name: p.name } : {}),
+      ...(p.repoType !== undefined ? { repoType: p.repoType } : {}),
+      ...(p.localPath !== undefined ? { localPath: p.localPath } : {}),
+      ...(p.gitUrl !== undefined ? { gitUrl: p.gitUrl } : {}),
+      ...(p.branch !== undefined ? { branch: p.branch ?? 'main' } : {}),
+      ...(p.description !== undefined ? { description: p.description } : {}),
+      ...(p.subdirectory !== undefined ? { subdirectory: p.subdirectory } : {}),
+      ...(p.allowInitScript !== undefined ? { allowInitScript: p.allowInitScript } : {}),
+      ...(p.initSh !== undefined ? { initSh: p.initSh } : {}),
+      ...(p.workdirCacheJson !== undefined ? { workdirCacheJson: p.workdirCacheJson } : {}),
+      ...(validatedCredentialIds !== undefined ? { credentialIds: validatedCredentialIds } : {}),
+      updatedAt: now(),
+    })
+    .where(eq(repos.id, p.id))
+    .returning()
+  return repoRow(updated ?? objectNotFound('repo', p.id))
 }
+
 const repoDelete: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
-  const sqlite = db(ctx)
-  if (!getRow(sqlite, 'repos', p.id)) objectNotFound('repo', p.id)
-  const used = sqlite
-    .prepare(
-      `SELECT 1 FROM tasks WHERE repoId=? OR EXISTS(SELECT 1 FROM json_each(referencedRepoIds) WHERE value=?) UNION ALL SELECT 1 FROM collections WHERE EXISTS(SELECT 1 FROM json_each(repoIds) WHERE value=?) UNION ALL SELECT 1 FROM memories WHERE repoId=? LIMIT 1`,
-    )
-    .get(p.id, p.id, p.id, p.id)
-  if (used)
+  const orm = db(ctx)
+  if (!(await getRow(orm, 'repos', p.id))) objectNotFound('repo', p.id)
+  const [taskUse, collectionUse, memoryUse] = await Promise.all([
+    orm
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(or(eq(tasks.repoId, p.id), arrayContains(tasks.referencedRepoIds, [p.id])))
+      .limit(1),
+    orm
+      .select({ id: collections.id })
+      .from(collections)
+      .where(arrayContains(collections.repoIds, [p.id]))
+      .limit(1),
+    orm.select({ id: memories.id }).from(memories).where(eq(memories.repoId, p.id)).limit(1),
+  ])
+  if (taskUse.length || collectionUse.length || memoryUse.length)
     throw new RpcError('ObjectInUse', 'Repo is in use', {
       objectType: 'repo',
       objectId: p.id,
     })
-  sqlite.prepare('DELETE FROM repos WHERE id=?').run(p.id)
+  await orm.delete(repos).where(eq(repos.id, p.id))
   return { deleted: true }
 }
 

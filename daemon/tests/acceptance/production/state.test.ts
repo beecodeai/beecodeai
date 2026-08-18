@@ -28,7 +28,7 @@ describe('production acceptance execution state', () => {
     const complete = (round: number) => ({
       round,
       ok: true,
-      serverDb: `/tmp/server-${round}.db`,
+      serverDatabaseName: `beecodeai_test_r${round}`,
       daemonRoot: `/tmp/daemon-${round}`,
       gitRemote: `/tmp/remote-${round}.git`,
       runtimeTypes: [...REQUIRED_MANAGED_RUNTIME_TYPES],

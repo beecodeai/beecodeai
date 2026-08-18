@@ -1,3 +1,5 @@
+import { readdir } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { describe, expect, it, vi } from 'vitest'
 import {
   buildAcceptanceLoginProfile,
@@ -10,6 +12,26 @@ import {
 } from '../../../src/acceptance/production/round'
 
 describe('production round process/readiness orchestration', () => {
+  it('removes the filesystem isolation when PostgreSQL provisioning cannot start', async () => {
+    const before = new Set(
+      (await readdir(tmpdir())).filter((name) => name.startsWith('beecodeai-production-round-91-')),
+    )
+    const appUrl = process.env.PG17_APP_DATABASE_URL
+    delete process.env.PG17_APP_DATABASE_URL
+    try {
+      await expect(runProductionRound(91, async () => undefined)).rejects.toThrow(
+        'PG17_APP_DATABASE_URL is required for production acceptance',
+      )
+    } finally {
+      if (appUrl === undefined) delete process.env.PG17_APP_DATABASE_URL
+      else process.env.PG17_APP_DATABASE_URL = appUrl
+    }
+    const after = (await readdir(tmpdir())).filter((name) =>
+      name.startsWith('beecodeai-production-round-91-'),
+    )
+    expect(after.filter((name) => !before.has(name))).toEqual([])
+  })
+
   it('appends the acceptance host PATH without replacing the session wrapper prefix', () => {
     expect(buildAcceptanceLoginProfile("/opt/runtime's/bin:/usr/bin")).toBe(
       "export PATH=\"$PATH\":'/opt/runtime'\"'\"'s/bin:/usr/bin'\n",
@@ -62,7 +84,8 @@ describe('production round process/readiness orchestration', () => {
       {
         createIsolation: async () => ({
           root: '/tmp/round-1',
-          serverDb: '/tmp/round-1/server.db',
+          serverDatabaseName: 'beecodeai_test_rround1',
+          serverDatabaseUrl: 'postgresql://app:TEST_ONLY_FAKE_pw@pg17/round1',
           daemonRoot: '/tmp/round-1/daemon',
         }),
         startServer: (_isolation, _port, onRequestFact) => {
@@ -137,7 +160,8 @@ it('reports failed operations only after attempting every cleanup step', async (
     {
       createIsolation: async () => ({
         root: '/tmp/round-2',
-        serverDb: '/tmp/round-2/server.db',
+        serverDatabaseName: 'beecodeai_test_rround2',
+        serverDatabaseUrl: 'postgresql://app:TEST_ONLY_FAKE_pw@pg17/round2',
         daemonRoot: '/tmp/round-2/daemon',
       }),
       startServer: () => ({ pid: 1 }),

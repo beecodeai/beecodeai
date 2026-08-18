@@ -213,29 +213,37 @@ test('runtime configuration and ready marker use one network value set', () => {
     webappUrl: 'http://127.0.0.1:20003',
     webSocketUrl: 'ws://127.0.0.1:20001/api/ws/stream',
   }
-  assert.deepEqual(buildServerRuntimeConfiguration(network, '/tmp/acceptance'), {
-    env: {
-      BEECODEAI_SERVER_ENV: 'acceptance',
-      BEECODEAI_SERVER_HOST: '127.0.0.1',
-      BEECODEAI_SERVER_PORT: '20001',
-      BEECODEAI_SERVER_PUBLIC_URL: 'http://127.0.0.1:20001',
-      BEECODEAI_SERVER_DB_PATH: '/tmp/acceptance/server.db',
-      BEECODEAI_SERVER_ATTACHMENT_DIR: '/tmp/acceptance/attachments',
+  assert.deepEqual(
+    buildServerRuntimeConfiguration(
+      network,
+      '/tmp/acceptance',
+      'postgresql://app:TEST_ONLY_FAKE_pw@127.0.0.1:5417/beecodeai_test_rabc',
+    ),
+    {
+      env: {
+        BEECODEAI_SERVER_ENV: 'acceptance',
+        BEECODEAI_SERVER_HOST: '127.0.0.1',
+        BEECODEAI_SERVER_PORT: '20001',
+        BEECODEAI_SERVER_PUBLIC_URL: 'http://127.0.0.1:20001',
+        BEECODEAI_SERVER_DATABASE_URL: 'postgresql://app:TEST_ONLY_FAKE_pw@127.0.0.1:5417/beecodeai_test_rabc',
+        BEECODEAI_SERVER_DATABASE_POOL_MAX: '2',
+        BEECODEAI_SERVER_ATTACHMENT_DIR: '/tmp/acceptance/attachments',
+      },
+      viteEnv: {
+        BEECODEAI_ACCEPTANCE_SERVER_URL: 'http://127.0.0.1:20001',
+      },
+      viteArgs: [
+        'preview',
+        '--config',
+        'tests/e2e/system/vite-preview.config.mjs',
+        '--host',
+        '127.0.0.1',
+        '--port',
+        '20003',
+        '--strictPort',
+      ],
     },
-    viteEnv: {
-      BEECODEAI_ACCEPTANCE_SERVER_URL: 'http://127.0.0.1:20001',
-    },
-    viteArgs: [
-      'preview',
-      '--config',
-      'tests/e2e/system/vite-preview.config.mjs',
-      '--host',
-      '127.0.0.1',
-      '--port',
-      '20003',
-      '--strictPort',
-    ],
-  })
+  )
   assert.deepEqual(buildDaemonRuntimeConfiguration(network, '/tmp/acceptance', 'computer-1'), {
     command: 'bun',
     config: { computerId: 'computer-1', serverUrl: 'http://127.0.0.1:20001' },

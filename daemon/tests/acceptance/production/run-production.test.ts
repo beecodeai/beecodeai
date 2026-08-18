@@ -84,7 +84,7 @@ it('writes cleanup evidence and stops after a failed round', async () => {
         throw new ProductionRoundFailure('codex failed', {
           round: 1,
           computerId: 248727,
-          serverDb: '/tmp/server.db',
+          serverDatabaseName: 'beecodeai_test_rserver',
           daemonRoot: '/tmp/daemon',
           cleanupConfirmed: true,
           cleanupIssues: [],
@@ -101,7 +101,7 @@ it('writes cleanup evidence and stops after a failed round', async () => {
     error: 'codex failed',
     round: 1,
     computerId: 248727,
-    serverDb: '/tmp/server.db',
+    serverDatabaseName: 'beecodeai_test_rserver',
     daemonRoot: '/tmp/daemon',
     cleanupConfirmed: true,
     cleanupIssues: [],

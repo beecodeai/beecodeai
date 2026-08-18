@@ -4,13 +4,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
-import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
+import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
+import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 let root: string
 let db: ServerDatabase
+let target: OpenTestDatabase
 let api: Server
 let daemon: Server
 let base: string
@@ -100,15 +102,27 @@ beforeEach(async () => {
   if (!da || typeof da === 'string') throw new Error('daemon address')
   daemonBase = `http://127.0.0.1:${da.port}`
 
-  db = openDatabase(join(root, 'server.db'))
-  db.sqlite.exec(`
-    INSERT INTO computers(id,name,daemonEndpoint,createdAt,updatedAt) VALUES(1,'C1','${daemonBase}',1,1),(2,'C2',NULL,1,1);
-    INSERT INTO modelProviders(id,name,createdAt,updatedAt) VALUES(1,'Provider 1',1,1);
-    INSERT INTO agents(id,name,computerId,providerId,runtimeType,createdAt,updatedAt) VALUES(1,'Agent 1',1,1,'claude',1,1);
-    INSERT INTO repos(id,name,repoType,gitUrl,createdAt,updatedAt) VALUES(1,'Repo 1','git','https://github.com/acme/repo.git',1,1);
-    INSERT INTO tasks(id,repoId,title,status,agentIds,executorAgentId,createdAt,updatedAt) VALUES(1,1,'T','open','[1]',1,1,1);
-    INSERT INTO sessions(id,taskId,agentId,computerId,desiredState,createdAt,updatedAt) VALUES(1,1,1,1,'active',1,1);
-  `)
+  target = await openTestDatabase('transient_proxy')
+  db = target.database
+  await target.client.query(
+    `INSERT INTO "computers" ("id","name","daemonEndpoint","createdAt","updatedAt") VALUES (1,'C1',$1,1,1),(2,'C2',NULL,1,1)`,
+    [daemonBase],
+  )
+  await target.client.query(
+    `INSERT INTO "modelProviders" ("id","name","createdAt","updatedAt") VALUES (1,'Provider 1',1,1)`,
+  )
+  await target.client.query(
+    `INSERT INTO "agents" ("id","name","computerId","providerId","runtimeType","createdAt","updatedAt") VALUES (1,'Agent 1',1,1,'claude',1,1)`,
+  )
+  await target.client.query(
+    `INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (1,'Repo 1','git','https://github.com/acme/repo.git',1,1)`,
+  )
+  await target.client.query(
+    `INSERT INTO "tasks" ("id","repoId","title","status","agentIds","executorAgentId","createdAt","updatedAt") VALUES (1,1,'T','open','[1]'::jsonb,1,1,1)`,
+  )
+  await target.client.query(
+    `INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (1,1,1,1,'active',1,1)`,
+  )
   const deps = createServerDependencies(db, {
     publicUrl: 'https://center.test',
     daemonTimeoutMs: 500,
@@ -123,9 +137,17 @@ beforeEach(async () => {
 afterEach(async () => {
   await new Promise<void>((resolve) => api.close(() => resolve()))
   await new Promise<void>((resolve) => daemon.close(() => resolve()))
-  db.close()
+  await target.cleanup()
   rmSync(root, { recursive: true, force: true })
 })
+async function snapshotDatabase() {
+  const tables = ['computers', 'modelProviders', 'agents', 'repos', 'tasks', 'sessions']
+  const snapshot: Record<string, unknown[]> = {}
+  for (const table of tables)
+    snapshot[table] = await target.query(`SELECT * FROM "${table}" ORDER BY "id"`)
+  return snapshot
+}
+
 async function rpc(method: string, params: unknown, requestId = 'request-1') {
   const response = await fetch(`${base}/api/${method}`, {
     method: 'POST',
@@ -136,7 +158,7 @@ async function rpc(method: string, params: unknown, requestId = 'request-1') {
 }
 
 it('validates canonical relations then routes transient calls with exact bodies and no persistence', async () => {
-  const before = db.sqlite.serialize()
+  const before = await snapshotDatabase()
   const cases = [
     ['computer/status', { computerId: 1 }, '/api/daemon/computer/health', { computerId: 1 }],
     [
@@ -161,7 +183,7 @@ it('validates canonical relations then routes transient calls with exact bodies 
     expect(result.response.status, method).toBe(200)
     expect(calls.at(-1), method).toMatchObject({ path, body, requestId: 'request-1' })
   }
-  expect(db.sqlite.serialize()).toStrictEqual(before)
+  expect(await snapshotDatabase()).toStrictEqual(before)
 })
 
 it('forwards the target Daemon buildId and rejects a malformed one', async () => {
@@ -231,9 +253,9 @@ it('returns inactive status without workdir and exposes central routing failures
 
   calls.length = 0
   expect((await rpc('session/status', { sessionId: 999 })).body.code).toBe('SessionNotFound')
-  db.sqlite.prepare('UPDATE computers SET daemonEndpoint=NULL WHERE id=1').run()
+  await target.client.query('UPDATE "computers" SET "daemonEndpoint"=NULL WHERE "id"=1')
   expect((await rpc('session/status', { sessionId: 1 })).body.code).toBe('ComputerOffline')
-  db.sqlite.prepare('UPDATE computers SET deletedAt=10 WHERE id=1').run()
+  await target.client.query('UPDATE "computers" SET "deletedAt"=10 WHERE "id"=1')
   expect((await rpc('session/status', { sessionId: 1 })).body.code).toBe('ComputerDeleted')
   expect(calls).toEqual([])
 })
