@@ -165,6 +165,10 @@ export function hasInterruptedResult(values: unknown[]): boolean {
   })
 }
 
+export function isRetryableInterruptError(error: unknown): boolean {
+  return error instanceof Error && error.message === 'daemon/session/interrupt failed with 409'
+}
+
 export function assertSubscribeResponse(
   frame: Record<string, unknown>,
   requestId: string,
@@ -500,10 +504,15 @@ export async function runMinimalGitTask({
           )
         )
           return undefined
-        const interrupted = await daemonRpc('daemon/session/interrupt', { sessionId })
-        if (interrupted.interrupted !== true)
-          throw new Error('Git Task interrupt returned an invalid response')
-        return true
+        try {
+          const interrupted = await daemonRpc('daemon/session/interrupt', { sessionId })
+          if (interrupted.interrupted !== true)
+            throw new Error('Git Task interrupt returned an invalid response')
+          return true
+        } catch (error) {
+          if (isRetryableInterruptError(error)) return undefined
+          throw error
+        }
       } finally {
         pendingReader.close()
       }

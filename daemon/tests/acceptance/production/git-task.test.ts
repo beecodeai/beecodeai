@@ -11,6 +11,7 @@ import {
   hasInterruptedResult,
   hasPendingToolCall,
   isMessageStoreReady,
+  isRetryableInterruptError,
   isRuntimeWorkerCommand,
 } from '../../../src/acceptance/production/git-task'
 import { SessionMessageWriter } from '../../../src/session/message-store/sqlite-store'
@@ -157,6 +158,15 @@ describe('production Git Task WS subscription', () => {
       ]),
     ).toBe(true)
     expect(hasInterruptedResult([{ type: 'result', subtype: 'success', is_error: false }])).toBe(
+      false,
+    )
+  })
+
+  it('retries only a transient interrupt conflict', () => {
+    expect(isRetryableInterruptError(new Error('daemon/session/interrupt failed with 409'))).toBe(
+      true,
+    )
+    expect(isRetryableInterruptError(new Error('daemon/session/interrupt failed with 500'))).toBe(
       false,
     )
   })
