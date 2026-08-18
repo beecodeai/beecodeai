@@ -582,7 +582,7 @@ export async function runMinimalGitTask({
         )
         if (
           !hasPendingFact &&
-          !(await hasRuntimeToolProcess(sessionId, /(?:^|\0)sleep(?:\0|\s+)30(?:\0|$)/))
+          !(await hasRuntimeToolProcess(sessionId, /sleep(?:\0|\s+)30(?:\0|$)/))
         )
           return undefined
         try {
@@ -703,7 +703,7 @@ export async function runMinimalGitTask({
             .map((message) => message.content),
         )
         return hasPendingFact ||
-          (await hasRuntimeToolProcess(sessionId, /(?:^|\0)sleep(?:\0|\s+)30(?:\0|$)/))
+          (await hasRuntimeToolProcess(sessionId, /sleep(?:\0|\s+)30(?:\0|$)/))
           ? true
           : undefined
       } finally {
