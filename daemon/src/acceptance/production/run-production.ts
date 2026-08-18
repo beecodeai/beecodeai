@@ -41,7 +41,7 @@ export async function runProduction(
     try {
       const evidence = await runRound(
         round,
-        async ({ serverUrl, computerId, isolation, requestFacts }) => {
+        async ({ serverUrl, computerId, isolation, requestFacts, restartDaemon }) => {
           const profiles = await loadAcceptanceProviderProfiles(options.envFile)
           const runtimeSelfTests = await runManagedRuntimeSelfTests({
             serverUrl,
@@ -60,10 +60,15 @@ export async function runProduction(
                 agentId: result.agentId,
                 requestFacts,
                 rpc: serverRpc,
+                restartDaemon,
               })
               result.lifecycle.multiTurn = gitTask.multiTurnConfirmed
               result.lifecycle.toolCall = gitTask.toolCallConfirmed
               result.lifecycle.interrupt = gitTask.interruptConfirmed
+              result.lifecycle.lazyResume = gitTask.lazyResumeConfirmed
+              result.lifecycle.workerCrash = gitTask.workerCrashConfirmed
+              result.lifecycle.daemonCrash = gitTask.daemonCrashConfirmed
+              result.lifecycle.zeroResidual = gitTask.cleanupConfirmed
               gitTasks.push({ runtimeType: result.runtimeType, ...gitTask })
             }
           }

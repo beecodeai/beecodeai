@@ -4,11 +4,13 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   assertCleanupResult,
+  assertResumeEvidence,
   assertSubscribeResponse,
   assertUnsubscribeResponse,
   hasCompletedToolCall,
   hasPendingToolCall,
   isMessageStoreReady,
+  isRuntimeWorkerCommand,
 } from '../../../src/acceptance/production/git-task'
 import { SessionMessageWriter } from '../../../src/session/message-store/sqlite-store'
 
@@ -139,6 +141,63 @@ describe('production Git Task WS subscription', () => {
         { type: 'tool_use', id: 'call-1' },
         { type: 'tool_result', tool_use_id: 'call-1', is_error: true },
       ]),
+    ).toBe(false)
+  })
+
+  it('requires a preserved runtime checkpoint and Server Session after Daemon restart', () => {
+    expect(
+      assertResumeEvidence(
+        { runtimeSessionId: 'runtime-1', lastConsumedEventId: 8 },
+        { runtimeSessionId: 'runtime-1', lastConsumedEventId: 12 },
+        42,
+        { id: 42 },
+        { previousPid: 100, currentPid: 101 },
+      ),
+    ).toEqual({
+      preRestartCheckpointPresent: true,
+      checkpointPreserved: true,
+      serverSessionPreserved: true,
+      daemonProcessReplaced: true,
+    })
+    expect(() =>
+      assertResumeEvidence(
+        { runtimeSessionId: 'runtime-1', lastConsumedEventId: 8 },
+        { runtimeSessionId: 'runtime-2', lastConsumedEventId: 12 },
+        42,
+        { id: 42 },
+        { previousPid: 100, currentPid: 101 },
+      ),
+    ).toThrow('runtime checkpoint was not preserved')
+  })
+
+  it('identifies only the internal Worker for the requested Session', () => {
+    expect(
+      isRuntimeWorkerCommand(
+        [
+          '/opt/beecodeai',
+          '__internal',
+          'worker',
+          '--session-id',
+          '42',
+          '--daemon-url',
+          'http://127.0.0.1',
+        ].join('\0'),
+        42,
+      ),
+    ).toBe(true)
+    expect(
+      isRuntimeWorkerCommand(
+        [
+          '/opt/beecodeai',
+          '__internal',
+          'worker-gate',
+          '--session-id',
+          '42',
+          '--daemon-url',
+          'http://127.0.0.1',
+        ].join('\0'),
+        42,
+      ),
     ).toBe(false)
   })
 })
