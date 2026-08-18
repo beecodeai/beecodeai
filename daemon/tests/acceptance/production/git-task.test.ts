@@ -8,6 +8,7 @@ import {
   assertSubscribeResponse,
   assertUnsubscribeResponse,
   hasCompletedToolCall,
+  hasInterruptedResult,
   hasPendingToolCall,
   isMessageStoreReady,
   isRuntimeWorkerCommand,
@@ -142,6 +143,22 @@ describe('production Git Task WS subscription', () => {
         { type: 'tool_result', tool_use_id: 'call-1', is_error: true },
       ]),
     ).toBe(false)
+  })
+
+  it('detects only the explicit normalized interruption terminal', () => {
+    expect(
+      hasInterruptedResult([
+        {
+          type: 'result',
+          subtype: 'success',
+          is_error: false,
+          terminal_reason: 'aborted_streaming',
+        },
+      ]),
+    ).toBe(true)
+    expect(hasInterruptedResult([{ type: 'result', subtype: 'success', is_error: false }])).toBe(
+      false,
+    )
   })
 
   it('requires a preserved runtime checkpoint and Server Session after Daemon restart', () => {

@@ -157,6 +157,14 @@ export function hasPendingToolCall(values: unknown[]): boolean {
   return [...state.uses].some((id) => !state.terminalResults.has(id))
 }
 
+export function hasInterruptedResult(values: unknown[]): boolean {
+  return values.some((value) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+    const message = value as Record<string, unknown>
+    return message.type === 'result' && message.terminal_reason === 'aborted_streaming'
+  })
+}
+
 export function assertSubscribeResponse(
   frame: Record<string, unknown>,
   requestId: string,
@@ -500,21 +508,20 @@ export async function runMinimalGitTask({
         pendingReader.close()
       }
     }, 'Git Task pending tool before interrupt')
-    await waitFor(
-      async () =>
-        stream.frames.some((frame) => {
-          const event = frame.event as Record<string, unknown> | undefined
-          const data = event?.data as Record<string, unknown> | undefined
-          return (
-            frame.type === 'session-event' &&
-            event?.type === 'turn-ended' &&
-            data?.outcome === 'interrupted'
-          )
-        })
+    await waitFor(async () => {
+      const interruptedReader = new SessionMessageReader(sessionId, storePath)
+      try {
+        return hasInterruptedResult(
+          interruptedReader
+            .listNormalizedAfter(interruptBaseline)
+            .map((message) => message.content),
+        )
           ? true
-          : undefined,
-      'Git Task interrupted turn',
-    )
+          : undefined
+      } finally {
+        interruptedReader.close()
+      }
+    }, 'Git Task interrupted turn')
     await rpc(serverUrl, 'comment/create', {
       taskId,
       content: `Recovery turn: create runtime-${recoveryNonce}.txt containing exactly ${recoveryNonce}. Run beecodeai comment create --task-id ${taskId} --content ${recoveryNonce}. Then finish normally.`,
