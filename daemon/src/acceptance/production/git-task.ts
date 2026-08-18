@@ -536,7 +536,9 @@ export async function runMinimalGitTask({
       try {
         if (
           !hasPendingToolCall(
-            pendingReader.listNormalizedAfter(interruptBaseline).map((message) => message.content),
+            pendingReader
+              .listAfter(interruptBaseline, pendingReader.maxSeq())
+              .map((message) => message.content),
           )
         )
           return undefined
@@ -558,7 +560,7 @@ export async function runMinimalGitTask({
       try {
         return hasInterruptedResult(
           interruptedReader
-            .listNormalizedAfter(interruptBaseline)
+            .listAfter(interruptBaseline, interruptedReader.maxSeq())
             .map((message) => message.content),
         )
           ? true
@@ -653,7 +655,9 @@ export async function runMinimalGitTask({
       const pendingReader = new SessionMessageReader(sessionId, storePath)
       try {
         return hasPendingToolCall(
-          pendingReader.listNormalizedAfter(workerCrashBaseline).map((message) => message.content),
+          pendingReader
+            .listAfter(workerCrashBaseline, pendingReader.maxSeq())
+            .map((message) => message.content),
         )
           ? true
           : undefined
