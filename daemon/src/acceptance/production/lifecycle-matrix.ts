@@ -1,0 +1,67 @@
+import {
+  MANAGED_RUNTIME_TYPES,
+  type ManagedRuntimeType,
+} from '../../runtime/managed-runtime-manifest'
+
+export const LIFECYCLE_SCENARIOS = [
+  'startup',
+  'firstTurn',
+  'multiTurn',
+  'toolCall',
+  'interrupt',
+  'lazyResume',
+  'close',
+  'workerCrash',
+  'daemonCrash',
+  'zeroResidual',
+] as const
+
+export type LifecycleScenario = (typeof LIFECYCLE_SCENARIOS)[number]
+export type LifecycleMatrix = Record<LifecycleScenario, true>
+
+export interface RuntimeLifecycleResult {
+  runtimeType: ManagedRuntimeType
+  lifecycle: LifecycleMatrix
+}
+
+export function assertLifecycleMatrix(value: unknown): LifecycleMatrix {
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw new Error('Lifecycle matrix must be an object')
+
+  const record = value as Record<string, unknown>
+  const expected = new Set<string>(LIFECYCLE_SCENARIOS)
+  for (const key of Object.keys(record)) {
+    if (!expected.has(key)) throw new Error(`Unknown lifecycle scenario: ${key}`)
+  }
+  for (const scenario of LIFECYCLE_SCENARIOS) {
+    if (record[scenario] !== true)
+      throw new Error(`Lifecycle scenario was not verified: ${scenario}`)
+  }
+  return value as LifecycleMatrix
+}
+
+export function assertRuntimeLifecycleResults(value: unknown): RuntimeLifecycleResult[] {
+  if (!Array.isArray(value)) throw new Error('Runtime lifecycle results must be an array')
+  if (value.length !== MANAGED_RUNTIME_TYPES.length)
+    throw new Error(
+      `Runtime lifecycle results must contain exactly ${MANAGED_RUNTIME_TYPES.length} runtimes`,
+    )
+
+  const expected = new Set<string>(MANAGED_RUNTIME_TYPES)
+  const seen = new Set<string>()
+  for (const item of value) {
+    if (!item || typeof item !== 'object' || Array.isArray(item))
+      throw new Error('Runtime lifecycle result must be an object')
+    const result = item as Record<string, unknown>
+    if (typeof result.runtimeType !== 'string' || !expected.has(result.runtimeType))
+      throw new Error(`Unknown runtime lifecycle result: ${String(result.runtimeType)}`)
+    if (seen.has(result.runtimeType))
+      throw new Error(`Duplicate runtime lifecycle result: ${result.runtimeType}`)
+    seen.add(result.runtimeType)
+    assertLifecycleMatrix(result.lifecycle)
+  }
+  for (const runtimeType of MANAGED_RUNTIME_TYPES) {
+    if (!seen.has(runtimeType)) throw new Error(`Missing runtime lifecycle result: ${runtimeType}`)
+  }
+  return value as RuntimeLifecycleResult[]
+}
