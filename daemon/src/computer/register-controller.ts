@@ -41,7 +41,6 @@ export interface RegisterControllerDeps {
 export class RegisterController {
   private readonly deps: RegisterControllerDeps
   private port: number | null = null
-  private generation = 0
   private running = false
   private terminal = false
   private stopped = false
@@ -70,13 +69,6 @@ export class RegisterController {
     this.port = port
     this.wake()
   }
-  configurationChanged(): void {
-    if (this.terminal) return
-    this.generation++
-    this.abort?.abort()
-    this.wakeWaiter?.()
-    this.wake()
-  }
   async stop(): Promise<void> {
     this.stopped = true
     this.abort?.abort()
@@ -102,7 +94,6 @@ export class RegisterController {
     this.running = true
     try {
       while (!this.terminal && !this.stopped) {
-        const generation = this.generation
         const read = this.deps.getConfig()
         if (!read.valid || this.port === null) {
           this.publish({
@@ -131,7 +122,6 @@ export class RegisterController {
         }
         this.abort = null
         if (this.stopped || this.terminal) return
-        if (generation !== this.generation) continue
         if (result.kind === 'success') {
           this.transientAttempt = 0
           this.publish({
@@ -156,7 +146,6 @@ export class RegisterController {
             next_retry_at: this.deps.now() + delay,
           })
           await this.wait(delay)
-          if (generation !== this.generation) continue
           continue
         }
         this.transientAttempt++
@@ -169,7 +158,6 @@ export class RegisterController {
           next_retry_at: this.deps.now() + delay,
         })
         await this.wait(delay)
-        if (generation !== this.generation) continue
       }
     } finally {
       this.running = false

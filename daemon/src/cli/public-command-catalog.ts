@@ -59,11 +59,6 @@ export const publicCommandCatalog: readonly PublicCommandCatalogEntry[] = [
     load: () => import('./commands/attachment').then((module) => module.registerAttachmentCommands),
   },
   {
-    name: 'config',
-    description: getPublicCommandDefinition('config').description,
-    load: () => import('./commands/config').then((module) => module.registerConfigCommands),
-  },
-  {
     name: 'credential',
     description: getPublicCommandDefinition('credential').description,
     load: () => import('./commands/credential').then((module) => module.registerCredentialCommands),

@@ -1,5 +1,13 @@
 import { spawn } from 'node:child_process'
-import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -1134,7 +1142,11 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
   })
 
   it.each([
-    ['daemon uninstall', ['daemon', 'uninstall'], 'sudo:systemctl stop beecodeai-daemon'],
+    [
+      'daemon uninstall',
+      ['daemon', 'uninstall'],
+      'sudo:systemctl disable --now beecodeai-daemon-v6',
+    ],
     ['daemon start', ['daemon', 'start'], 'sudo:systemctl start beecodeai-daemon'],
     ['daemon stop', ['daemon', 'stop'], 'sudo:systemctl stop beecodeai-daemon'],
     ['daemon restart', ['daemon', 'restart'], 'sudo:systemctl restart beecodeai-daemon'],
@@ -1158,7 +1170,7 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
     },
   )
 
-  it('config get is a successful local command with zero endpoint requests', async () => {
+  it('does not expose the removed public config command', async () => {
     const server = await startStrictEndpoint([])
     const daemon = await startStrictEndpoint([])
     const dataDir = mkdtempSync(join(tmpdir(), 'cli-routing-config-'))
@@ -1168,31 +1180,9 @@ describe('CLI fixed endpoint routing from the real entrypoint', () => {
       env: { BEECODEAI_DIR: dataDir },
     })
 
-    expect(result.status).toBe(0)
-    expect(JSON.parse(result.stdout)).toMatchObject({ dataDir })
-    expect(server.requests).toEqual([])
-    expect(daemon.requests).toEqual([])
-  })
-
-  it('config set-computer writes only the isolated local config with zero endpoint requests', async () => {
-    const server = await startStrictEndpoint([])
-    const daemon = await startStrictEndpoint([])
-    const dataDir = mkdtempSync(join(tmpdir(), 'cli-routing-computer-config-'))
-    tempDirs.push(dataDir)
-
-    const result = await runCli(
-      server.url,
-      daemon.url,
-      ['config', 'set-computer', '--computer-id', '52633', '--server-url', 'https://center.test'],
-      true,
-      { env: { BEECODEAI_DIR: dataDir } },
-    )
-
-    expect(result.status).toBe(0)
-    expect(JSON.parse(readFileSync(join(dataDir, 'daemon-config.json'), 'utf8'))).toMatchObject({
-      computerId: 52633,
-      serverUrl: 'https://center.test',
-    })
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain("unknown command 'config'")
+    expect(existsSync(join(dataDir, 'daemon-config.json'))).toBe(false)
     expect(server.requests).toEqual([])
     expect(daemon.requests).toEqual([])
   })

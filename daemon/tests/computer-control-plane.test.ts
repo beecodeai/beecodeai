@@ -1,7 +1,7 @@
-import { mkdtemp } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { writeComputerConfigAtomic } from '../src/computer/config'
 import { ComputerControlPlane } from '../src/computer/control-plane'
 
@@ -12,9 +12,16 @@ const waitFor = async (fn: () => boolean) => {
   }
   throw new Error('timeout')
 }
+
+const tempDirs: string[] = []
+afterEach(async () => {
+  await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
+})
+
 describe('ComputerControlPlane', () => {
   it('does not register before listenerReady and exposes config/register snapshots', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'control-plane-'))
+    tempDirs.push(dir)
     const path = join(dir, 'computer.json')
     await writeComputerConfigAtomic(path, {
       computerId: 859458,
@@ -34,53 +41,73 @@ describe('ComputerControlPlane', () => {
     await waitFor(() => plane.snapshot().register.state === 'registered')
     expect(onRegistered).toHaveBeenCalledOnce()
     expect(plane.snapshot()).toMatchObject({
-      configuration: { valid: true, generation: 1, computerId: 859458 },
+      configuration: { valid: true, computerId: 859458 },
       register: { state: 'registered' },
     })
     await plane.stop()
   })
-})
 
-describe('ComputerControlPlane watcher recovery', () => {
-  it('registers once after a failed watcher is replaced and reloads the final config', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'control-plane-watch-'))
+  it('reads configuration once and applies a changed file only after a new process start', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'control-plane-static-'))
+    tempDirs.push(dir)
     const path = join(dir, 'computer.json')
-    const failures: Array<(error: Error) => void> = []
-    const closes = [vi.fn(), vi.fn()]
-    let releaseRecovery!: () => void
-    const recovery = new Promise<void>((resolve) => {
-      releaseRecovery = resolve
+    await writeComputerConfigAtomic(path, {
+      computerId: 859458,
+      serverUrl: 'https://first.example.com',
     })
-    let created = 0
-    const client = vi.fn(async () => ({ kind: 'success' as const, computerId: 859458 }))
+    const firstClient = vi.fn(async () => ({ kind: 'success' as const, computerId: 859458 }))
     const plane = new ComputerControlPlane({
       configPath: path,
-      client,
+      client: firstClient,
       stopRuntimes: async () => [],
-      createConfigWatcher: (_dir, _onChange) => {
-        const index = created++
-        return {
-          close: closes[index] ?? vi.fn(),
-          onError: (listener) => {
-            failures[index] = listener
-          },
-        }
-      },
-      configWatcherRecoverySleep: () => recovery,
     })
     await plane.start()
     plane.listenerReady(9690)
-    failures[0]?.(new Error('watch died'))
+    await waitFor(() => plane.snapshot().register.state === 'registered')
     await writeComputerConfigAtomic(path, {
-      computerId: 859458,
-      serverUrl: 'http://127.0.0.1:1',
+      computerId: 872965,
+      serverUrl: 'https://second.example.com',
+    })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(firstClient).toHaveBeenCalledOnce()
+    expect(plane.configurationSnapshot()).toMatchObject({
+      valid: true,
+      config: { computerId: 859458, serverUrl: 'https://first.example.com' },
+    })
+    await plane.stop()
+
+    const secondClient = vi.fn(async () => ({ kind: 'success' as const, computerId: 872965 }))
+    const restarted = new ComputerControlPlane({
+      configPath: path,
+      client: secondClient,
+      stopRuntimes: async () => [],
+    })
+    await restarted.start()
+    restarted.listenerReady(9690)
+    await waitFor(() => restarted.snapshot().register.state === 'registered')
+    expect(secondClient.mock.calls[0]?.[0]).toEqual({
+      computerId: 872965,
+      serverUrl: 'https://second.example.com',
+    })
+    await restarted.stop()
+  })
+
+  it('keeps a missing configuration diagnosable without starting a watcher', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'control-plane-missing-'))
+    tempDirs.push(dir)
+    const client = vi.fn()
+    const plane = new ComputerControlPlane({
+      configPath: join(dir, 'missing.json'),
+      client,
+      stopRuntimes: async () => [],
+    })
+    await plane.start()
+    plane.listenerReady(9690)
+    expect(plane.snapshot()).toMatchObject({
+      configuration: { valid: false, computerId: null, serverUrl: null },
+      register: { state: 'configuration_error' },
     })
     expect(client).not.toHaveBeenCalled()
-    releaseRecovery()
-    await waitFor(() => plane.snapshot().register.state === 'registered')
-    expect(created).toBe(2)
-    expect(closes[0]).toHaveBeenCalledOnce()
-    expect(client).toHaveBeenCalledOnce()
     await plane.stop()
   })
 })

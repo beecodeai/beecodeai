@@ -13,6 +13,7 @@
     "benchmark:cli-startup": "node scripts/benchmark-cli-startup.mjs",
     "start": "tsx src/index.ts",
     "dev": "tsx watch src/index.ts",
+    "dev:configure": "tsx scripts/dev-configure.ts",
     "test": "npm run test:bun && npm run test:node-compat",
     "test:bun": "BEECODEAI_ENV=dev bunx --bun vitest run --maxWorkers=1",
     "test:node-compat": "BEECODEAI_ENV=dev vitest run --config vitest.node.config.ts --maxWorkers=1",

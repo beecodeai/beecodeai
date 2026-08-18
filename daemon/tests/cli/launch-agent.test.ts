@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  ensureMacOSCodeSignature,
-  generateLaunchAgentPlist,
-  startLaunchAgent,
-  stopLaunchAgent,
-} from '../../src/cli/launch-agent'
+import { ensureMacOSCodeSignature, generateLaunchAgentPlist } from '../../src/cli/launch-agent'
 
 describe('generateLaunchAgentPlist', () => {
   it('generates a per-user LaunchAgent with the compiled executable and isolated environment', () => {
@@ -57,42 +52,6 @@ describe('generateLaunchAgentPlist', () => {
   })
 })
 
-import { bootstrapLaunchAgent } from '../../src/cli/launch-agent'
-
-describe('bootstrapLaunchAgent', () => {
-  it('replaces an already loaded label before bootstrapping the current plist', () => {
-    const calls: string[][] = []
-    bootstrapLaunchAgent(
-      (args) => {
-        calls.push(args)
-        return ''
-      },
-      'gui/501',
-      '/Users/test/Library/LaunchAgents/com.beecodeai.daemon.v6.plist',
-    )
-
-    expect(calls).toEqual([
-      ['bootout', 'gui/501', '/Users/test/Library/LaunchAgents/com.beecodeai.daemon.v6.plist'],
-      ['bootstrap', 'gui/501', '/Users/test/Library/LaunchAgents/com.beecodeai.daemon.v6.plist'],
-    ])
-  })
-
-  it('continues bootstrap when no prior service is loaded', () => {
-    const calls: string[][] = []
-    bootstrapLaunchAgent(
-      (args) => {
-        calls.push(args)
-        if (args[0] === 'bootout') throw new Error('not loaded')
-        return ''
-      },
-      'gui/501',
-      '/Users/test/service.plist',
-    )
-
-    expect(calls.at(-1)).toEqual(['bootstrap', 'gui/501', '/Users/test/service.plist'])
-  })
-})
-
 import { buildLaunchAgentEnvironment } from '../../src/cli/launch-agent'
 
 describe('buildLaunchAgentEnvironment', () => {
@@ -118,56 +77,6 @@ describe('buildLaunchAgentEnvironment', () => {
 
   it('does not invent a managed data root for the default installation', () => {
     expect(buildLaunchAgentEnvironment({}, '/Users/test', 'v6')).not.toHaveProperty('BEECODEAI_DIR')
-  })
-})
-
-describe('LaunchAgent start and stop lifecycle', () => {
-  it('boots out the plist so KeepAlive does not restart a stopped daemon', () => {
-    const calls: string[][] = []
-    stopLaunchAgent(
-      (args) => {
-        calls.push(args)
-        return ''
-      },
-      'gui/501',
-      '/Users/test/service.plist',
-    )
-
-    expect(calls).toEqual([['bootout', 'gui/501', '/Users/test/service.plist']])
-  })
-
-  it('kickstarts an already loaded daemon', () => {
-    const calls: string[][] = []
-    startLaunchAgent(
-      (args) => {
-        calls.push(args)
-        return ''
-      },
-      'gui/501',
-      'com.beecodeai.daemon.v6',
-      '/Users/test/service.plist',
-    )
-
-    expect(calls).toEqual([['kickstart', '-k', 'gui/501/com.beecodeai.daemon.v6']])
-  })
-
-  it('bootstraps the plist when the daemon was stopped and is no longer loaded', () => {
-    const calls: string[][] = []
-    startLaunchAgent(
-      (args) => {
-        calls.push(args)
-        if (args[0] === 'kickstart') throw new Error('not loaded')
-        return ''
-      },
-      'gui/501',
-      'com.beecodeai.daemon.v6',
-      '/Users/test/service.plist',
-    )
-
-    expect(calls).toEqual([
-      ['kickstart', '-k', 'gui/501/com.beecodeai.daemon.v6'],
-      ['bootstrap', 'gui/501', '/Users/test/service.plist'],
-    ])
   })
 })
 

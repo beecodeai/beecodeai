@@ -13,27 +13,23 @@
 
 import { execFileSync, execSync } from 'node:child_process'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
-import { cpus, homedir } from 'node:os'
-import { isAbsolute, join } from 'node:path'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import type { Command } from 'commander'
+import { writeComputerConfigAtomic as writeCanonicalComputerConfig } from '../../../install-support/config-contract.mjs'
 import {
   DEPLOY_ENV,
   DEPLOY_PORT,
   DEV_PORT,
-  getDaemonCpuQuotaPercent,
-  getDaemonMemoryHighPercent,
-  getDaemonMemoryMaxPercent,
+  getBeecodeaiDir,
   getEnvSuffixFor,
 } from '../../env-config'
 import { resolveSelfInvocation } from '../../services/self-invocation'
-import {
-  bootstrapLaunchAgent,
-  buildLaunchAgentEnvironment,
-  ensureMacOSCodeSignature,
-  generateLaunchAgentPlist,
-  startLaunchAgent,
-  stopLaunchAgent,
-} from '../launch-agent'
+import { installDaemon } from '../daemon-install'
+import { LinuxDaemonService, resolveLinuxInstallTarget } from '../daemon-service-linux'
+import { MACOS_SERVICE_LABEL, MacOSDaemonService } from '../daemon-service-macos'
+import { WindowsDaemonService } from '../daemon-service-windows'
+import { ensureMacOSCodeSignature } from '../launch-agent'
 import { addPublicCommand } from '../public-command-metadata'
 import { output, resolveServicePort } from '../shared'
 import { registerDaemonResourceCommand } from './daemon-resource'
@@ -50,135 +46,121 @@ function launchAgentDomain(): string {
   return `gui/${process.getuid?.() ?? 0}`
 }
 
-function launchAgentPlist(executablePath = process.execPath): string {
-  const home = homedir()
-  return generateLaunchAgentPlist({
-    label: LAUNCH_AGENT_LABEL,
-    cwd: process.cwd(),
-    home,
-    executablePath,
-    stdoutPath: join(home, 'Library', 'Logs', `${SERVICE_NAME}.out.log`),
-    stderrPath: join(home, 'Library', 'Logs', `${SERVICE_NAME}.err.log`),
-    environment: buildLaunchAgentEnvironment(process.env, home, DEPLOY_ENV),
-  })
-}
-
 function runLaunchctl(args: string[]): string {
   return execFileSync('launchctl', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })
 }
 
-/**
- * 换算 daemon 级 CPUQuota 的 systemd 百分比值。
- *
- * systemd 的 `CPUQuota=N%` 是**相对单核**的：`CPUQuota=100%` = 1 核，
- * `CPUQuota=200%` = 2 核。因此「全系统 CPU 的 X%」必须写成 `X × 核数 %`，
- * 直接写 `X%` 会把整个服务限死在不足 1 核（X<100 时）。
- *
- * @param cpuQuotaPercent — 期望占「全系统总核数」的百分比（如 80）
- * @param cpuCores — 本机 CPU 核数
- * @returns systemd CPUQuota 的百分比数值（如 80×16 → 1280）
- */
-export function computeDaemonCpuQuotaPercent(cpuQuotaPercent: number, cpuCores: number): number {
-  return cpuQuotaPercent * cpuCores
-}
-
-/**
- * 生成 systemd service 文件内容
- *
- * ExecStart 直接执行正式单文件。unit 不保存安装调用者的 PATH；Agent 命令环境由
- * 每个 Worker 的 login shell 独立建立。
- */
-export interface ServiceFileRuntime {
-  cwd: string
-  home: string
-  executablePath: string
-  user: string
-  group: string
-}
-
-function assertValidSystemdValue(value: string): void {
-  if (value.includes('\n') || value.includes('\r') || value.includes('\0')) {
-    throw new Error('systemd unit values cannot contain NUL or newlines')
+function parseComputerId(value: string): number {
+  const computerId = Number(value)
+  if (!Number.isSafeInteger(computerId) || computerId <= 0) {
+    throw new Error('Computer ID 必须是正安全整数')
   }
+  return computerId
 }
 
-/** Quote one word for directives such as ExecStart= and Environment=. */
-function quoteSystemdWord(value: string): string {
-  assertValidSystemdValue(value)
-  return `"${value.replaceAll('%', '%%').replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
+function installConfigPath(home: string): string {
+  if (process.env.BEECODEAI_DIR) return join(getBeecodeaiDir(), 'daemon-config.json')
+  return join(home, `.beecodeai${getEnvSuffixFor(DEPLOY_ENV)}`, 'daemon-config.json')
 }
 
-/** Escape a scalar filesystem path directive without adding literal quote characters. */
-function escapeSystemdPath(value: string): string {
-  assertValidSystemdValue(value)
-  return value.replaceAll('%', '%%').replaceAll('\\', '\\\\')
+function linuxDaemonService(
+  executablePath: string,
+  target?: ReturnType<typeof resolveLinuxInstallTarget>,
+) {
+  const service = new LinuxDaemonService(target, {
+    executablePath,
+    writeUnit: async (content) => {
+      mkdirSync('/etc/systemd/system', { recursive: true })
+      writeFileSync(SERVICE_FILE, content, { mode: 0o644 })
+    },
+    runSystemctl: async (args) => {
+      execFileSync('systemctl', args, { stdio: 'inherit' })
+    },
+    runSudo: async (args) => {
+      execFileSync('sudo', args, { stdio: 'inherit' })
+    },
+    removeUnit: async () => {
+      execFileSync('sudo', ['rm', '-f', SERVICE_FILE], { stdio: 'inherit' })
+    },
+    readActive: async () => {
+      try {
+        return (
+          execFileSync('systemctl', ['is-active', SERVICE_NAME], { encoding: 'utf8' }).trim() ===
+          'active'
+        )
+      } catch {
+        return false
+      }
+    },
+    runJournalctl: async (lines, follow) => {
+      execFileSync('journalctl', ['-u', SERVICE_NAME, '-n', lines, ...(follow ? ['-f'] : [])], {
+        stdio: 'inherit',
+      })
+    },
+  })
+  return service
 }
 
-export function generateServiceFile(runtime?: Partial<ServiceFileRuntime>): string {
-  const cwd = runtime?.cwd ?? process.cwd()
-  const home = runtime?.home ?? process.env.HOME ?? '/root'
-  const executablePath = runtime?.executablePath ?? process.execPath
-  const user = runtime?.user ?? process.env.USER ?? 'root'
-  const group = runtime?.group ?? user
-  if (!isAbsolute(cwd) || !isAbsolute(executablePath)) {
-    throw new Error('daemon service bootstrap requires absolute cwd and executable paths')
-  }
-  const execArgs = [executablePath, 'daemon', 'run']
+function windowsDaemonService() {
+  return new WindowsDaemonService(async () => {
+    try {
+      const response = await fetch(`http://localhost:${DEPLOY_PORT}/api/daemon/status`, {
+        signal: AbortSignal.timeout(1000),
+      })
+      return response.ok
+    } catch {
+      return false
+    }
+  })
+}
 
-  // 服务级资源限额（百分比配置化，运行时自动适配机器）
-  // CPU：配置值是「占全系统总核数的百分比」，但 systemd CPUQuota 相对单核，
-  // 故必须 × 本机核数（见 computeDaemonCpuQuotaPercent）。内存百分比 systemd
-  // 本就相对物理内存总量，无需换算。
-  const cpuQuotaPercent = computeDaemonCpuQuotaPercent(getDaemonCpuQuotaPercent(), cpus().length)
-  const memHighPercent = getDaemonMemoryHighPercent()
-  const memMaxPercent = getDaemonMemoryMaxPercent()
-  const ioWeight = process.env.BEECODEAI_DAEMON_IO_WEIGHT ?? '80'
-
-  const resourceLines = [
-    `CPUQuota=${cpuQuotaPercent}%`,
-    `MemoryHigh=${memHighPercent}%`,
-    `MemoryMax=${memMaxPercent}%`,
-    `IOWeight=${ioWeight}`,
-  ].join('\n\t')
-
-  return `[Unit]
-Description=BeeCodeAI Daemon — single-machine execution service
-After=network-online.target
-Wants=network-online.target
-StartLimitIntervalSec=60
-StartLimitBurst=5
-
-[Service]
-Type=simple
-User=${user}
-Group=${group}
-WorkingDirectory=${escapeSystemdPath(cwd)}
-Environment=${quoteSystemdWord(`HOME=${home}`)}
-Environment=HOST=0.0.0.0
-Environment=BEECODEAI_ENV=${DEPLOY_ENV}
-Environment=BEECODEAI_IDLE_TIMEOUT_MS=3600000
-Environment=BEECODEAI_RESOURCE_MONITOR_INTERVAL_MS=5000
-ExecStart=${execArgs.map(quoteSystemdWord).join(' ')}
-KillMode=control-group
-KillSignal=SIGTERM
-	Delegate=cpu io memory pids
-	DelegateSubgroup=daemon
-	CPUAccounting=yes
-	IOAccounting=yes
-	${resourceLines}
-TimeoutStopSec=30
-Restart=always
-RestartSec=5
-LimitNOFILE=65536
-TasksMax=100000
-OOMPolicy=continue
-StandardOutput=journal
-StandardError=journal
-SyslogIdentifier=${SERVICE_NAME}
-
-[Install]
-WantedBy=multi-user.target
-`
+function macOSInstallService(home: string, executablePath: string) {
+  const service = new MacOSDaemonService(
+    { home, executablePath, uid: process.getuid?.() ?? 0 },
+    {
+      ensureSignature: async () =>
+        ensureMacOSCodeSignature(executablePath, (args) =>
+          execFileSync('codesign', args, {
+            encoding: 'utf8',
+            stdio: ['ignore', 'pipe', 'inherit'],
+          }),
+        ),
+      writePlist: async (content) => {
+        mkdirSync(join(home, 'Library', 'LaunchAgents'), { recursive: true, mode: 0o700 })
+        mkdirSync(join(home, 'Library', 'Logs'), { recursive: true, mode: 0o700 })
+        writeFileSync(launchAgentPath(home), content, { mode: 0o600 })
+      },
+      runLaunchctl: async (args) => {
+        runLaunchctl(args)
+      },
+      removePlist: async () => {
+        rmSync(launchAgentPath(home), { force: true })
+      },
+      readActive: async () => {
+        try {
+          runLaunchctl(['print', `${launchAgentDomain()}/${MACOS_SERVICE_LABEL}`])
+          return true
+        } catch {
+          return false
+        }
+      },
+      tailLogs: async (lines, follow) => {
+        execFileSync(
+          'tail',
+          [
+            '-n',
+            lines,
+            ...(follow ? ['-f'] : []),
+            join(home, 'Library', 'Logs', `${SERVICE_NAME}.out.log`),
+          ],
+          {
+            stdio: 'inherit',
+          },
+        )
+      },
+    },
+  )
+  return service
 }
 
 export function registerDaemonCommands(program: Command): void {
@@ -195,147 +177,126 @@ export function registerDaemonCommands(program: Command): void {
     })
 
   daemon
-    .command('_service-file')
-    .description('生成 clone 安装脚本使用的 production systemd unit')
-    .requiredOption('--cwd <path>')
-    .requiredOption('--home <path>')
-    .requiredOption('--executable <path>')
-    .requiredOption('--user <name>')
-    .requiredOption('--group <name>')
-    .action(
-      (opts: { cwd: string; home: string; executable: string; user: string; group: string }) => {
-        process.stdout.write(
-          generateServiceFile({
-            cwd: opts.cwd,
-            home: opts.home,
-            executablePath: opts.executable,
-            user: opts.user,
-            group: opts.group,
-          }),
-        )
-      },
-    )
-
-  daemon
-    .command('_launch-agent-file')
-    .description('生成 macOS LaunchAgent plist')
-    .action(() => {
-      if (process.platform !== 'darwin') throw new Error('LaunchAgent 仅支持 macOS')
-      process.stdout.write(launchAgentPlist())
-    })
-
-  daemon
     .command('install')
-    .description('安装当前用户的 daemon 服务')
-    .action(() => {
-      if (process.platform !== 'darwin') {
-        console.error('当前平台请使用仓库提供的 systemd install.sh')
-        process.exitCode = 1
-        return
-      }
-      const path = launchAgentPath()
+    .description('安装并重启 daemon')
+    .requiredOption('--computer-id <id>', 'Computer ID', parseComputerId)
+    .requiredOption('--server-url <url>', 'Server URL')
+    .action(async (options: { computerId: number; serverUrl: string }) => {
       const self = resolveSelfInvocation()
       if (self.argsPrefix.length > 0) {
-        throw new Error('LaunchAgent install requires the compiled single-file executable')
+        throw new Error('daemon install requires the compiled single-file executable')
       }
-      ensureMacOSCodeSignature(self.executable, (args) =>
-        execFileSync('codesign', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }),
-      )
-      mkdirSync(join(homedir(), 'Library', 'LaunchAgents'), { recursive: true, mode: 0o700 })
-      mkdirSync(join(homedir(), 'Library', 'Logs'), { recursive: true, mode: 0o700 })
-      writeFileSync(path, launchAgentPlist(self.executable), { mode: 0o600 })
-      bootstrapLaunchAgent(runLaunchctl, launchAgentDomain(), path)
-      console.log(`服务已安装: ${LAUNCH_AGENT_LABEL}`)
+      let service: { install(): Promise<unknown> }
+      let writeConfig: (config: { computerId: number; serverUrl: string }) => Promise<void>
+      if (process.platform === 'linux') {
+        const target = resolveLinuxInstallTarget(
+          process.env,
+          (user) => execFileSync('getent', ['passwd', user], { encoding: 'utf8' }),
+          (gid) => execFileSync('getent', ['group', String(gid)], { encoding: 'utf8' }),
+        )
+        service = linuxDaemonService(self.executable, target)
+        writeConfig = (config) =>
+          writeCanonicalComputerConfig(installConfigPath(target.home), config, {
+            uid: target.uid,
+            gid: target.gid,
+            dataRoot: join(target.home, `.beecodeai${getEnvSuffixFor(DEPLOY_ENV)}`),
+          })
+      } else if (process.platform === 'darwin') {
+        if ((process.getuid?.() ?? 0) === 0) {
+          throw new Error('macOS daemon install must run as the desktop user, without sudo')
+        }
+        const home = homedir()
+        service = macOSInstallService(home, self.executable)
+        writeConfig = (config) => writeCanonicalComputerConfig(installConfigPath(home), config)
+      } else {
+        const home = homedir()
+        service = windowsDaemonService()
+        writeConfig = (config) => writeCanonicalComputerConfig(installConfigPath(home), config)
+      }
+      let result: unknown
+      await installDaemon(options, {
+        writeConfig,
+        installService: async () => {
+          result = await service.install()
+        },
+      })
+      output(result ?? { ok: true }, (value) => console.log(JSON.stringify(value)))
     })
 
   // daemon uninstall
   daemon
     .command('uninstall')
-    .description('卸载 systemd 服务')
-    .action(() => {
+    .description('卸载 daemon 系统服务')
+    .action(async () => {
+      if (process.platform === 'win32') {
+        const result = await windowsDaemonService().uninstall()
+        console.log(result.message)
+        return
+      }
       if (process.platform === 'darwin') {
-        const path = launchAgentPath()
-        try {
-          runLaunchctl(['bootout', launchAgentDomain(), path])
-        } catch {
-          // 已停止或未加载时仍继续移除本任务自己的 plist。
-        }
-        rmSync(path, { force: true })
+        await macOSInstallService(homedir(), resolveSelfInvocation().executable).uninstall()
         console.log('服务已卸载')
         return
       }
-      try {
-        execSync(`sudo systemctl stop ${SERVICE_NAME}`, { stdio: 'inherit' })
-        execSync(`sudo systemctl disable ${SERVICE_NAME}`, {
-          stdio: 'inherit',
-        })
-        execSync(`sudo rm -f ${SERVICE_FILE}`, { stdio: 'inherit' })
-        execSync('sudo systemctl daemon-reload', { stdio: 'inherit' })
-
-        console.log('服务已卸载')
-      } catch (err) {
-        console.error('卸载服务失败:', err instanceof Error ? err.message : err)
-        process.exit(1)
-      }
+      await linuxDaemonService(resolveSelfInvocation().executable).uninstall()
+      console.log('服务已卸载')
     })
 
   // daemon start
   daemon
     .command('start')
     .description('启动 daemon 服务')
-    .action(() => {
+    .action(async () => {
+      if (process.platform === 'win32') {
+        const result = await windowsDaemonService().start()
+        console.log(result.message)
+        return
+      }
       if (process.platform === 'darwin') {
-        startLaunchAgent(runLaunchctl, launchAgentDomain(), LAUNCH_AGENT_LABEL, launchAgentPath())
+        await macOSInstallService(homedir(), resolveSelfInvocation().executable).start()
         console.log('服务已启动')
         return
       }
-      try {
-        execSync(`sudo systemctl start ${SERVICE_NAME}`, { stdio: 'inherit' })
-        console.log('服务已启动')
-      } catch (err) {
-        console.error('启动服务失败:', err instanceof Error ? err.message : err)
-        process.exit(1)
-      }
+      await linuxDaemonService(resolveSelfInvocation().executable).start()
+      console.log('服务已启动')
     })
 
   // daemon stop
   daemon
     .command('stop')
     .description('停止 daemon 服务')
-    .action(() => {
+    .action(async () => {
+      if (process.platform === 'win32') {
+        const result = await windowsDaemonService().stop()
+        console.log(result.message)
+        return
+      }
       if (process.platform === 'darwin') {
-        stopLaunchAgent(runLaunchctl, launchAgentDomain(), launchAgentPath())
+        await macOSInstallService(homedir(), resolveSelfInvocation().executable).stop()
         console.log('服务已停止')
         return
       }
-      try {
-        execSync(`sudo systemctl stop ${SERVICE_NAME}`, { stdio: 'inherit' })
-        console.log('服务已停止')
-      } catch (err) {
-        console.error('停止服务失败:', err instanceof Error ? err.message : err)
-        process.exit(1)
-      }
+      await linuxDaemonService(resolveSelfInvocation().executable).stop()
+      console.log('服务已停止')
     })
 
   // daemon restart
   daemon
     .command('restart')
     .description('重启 daemon 服务')
-    .action(() => {
+    .action(async () => {
+      if (process.platform === 'win32') {
+        const result = await windowsDaemonService().restart()
+        console.log(result.message)
+        return
+      }
       if (process.platform === 'darwin') {
-        runLaunchctl(['kickstart', '-k', `${launchAgentDomain()}/${LAUNCH_AGENT_LABEL}`])
+        await macOSInstallService(homedir(), resolveSelfInvocation().executable).restart()
         console.log('服务已重启')
         return
       }
-      try {
-        execSync(`sudo systemctl restart ${SERVICE_NAME}`, {
-          stdio: 'inherit',
-        })
-        console.log('服务已重启')
-      } catch (err) {
-        console.error('重启服务失败:', err instanceof Error ? err.message : err)
-        process.exit(1)
-      }
+      await linuxDaemonService(resolveSelfInvocation().executable).restart()
+      console.log('服务已重启')
     })
 
   // daemon status
@@ -343,6 +304,24 @@ export function registerDaemonCommands(program: Command): void {
     .command('status')
     .description('查看 daemon 状态')
     .action(async () => {
+      if (process.platform === 'win32') {
+        let active = false
+        try {
+          const response = await fetch(`http://localhost:${DEPLOY_PORT}/api/daemon/status`, {
+            signal: AbortSignal.timeout(3000),
+          })
+          active = response.ok
+        } catch {
+          active = false
+        }
+        const statusData = { service: 'unavailable', active, mode: 'foreground' }
+        output(statusData, (data) => {
+          const d = data as typeof statusData
+          console.log('服务: unavailable (Windows 不支持系统服务)')
+          console.log(`前台 Daemon: ${d.active ? '运行中' : '未运行'}`)
+        })
+        return
+      }
       if (process.platform === 'darwin') {
         let isActive = false
         try {
@@ -455,22 +434,23 @@ export function registerDaemonCommands(program: Command): void {
     .description('查看 daemon 日志')
     .option('-n, --lines <n>', '显示行数', '50')
     .option('-f, --follow', '实时跟踪日志')
-    .action((opts: { lines: string; follow?: boolean }) => {
-      if (process.platform === 'darwin') {
-        const logPath = join(homedir(), 'Library', 'Logs', `${SERVICE_NAME}.out.log`)
-        execFileSync('tail', ['-n', opts.lines, ...(opts.follow ? ['-f'] : []), logPath], {
-          stdio: 'inherit',
-        })
+    .action(async (opts: { lines: string; follow?: boolean }) => {
+      if (process.platform === 'win32') {
+        const result = await windowsDaemonService().logs()
+        console.log(result.message)
         return
       }
-      const args = [`-u ${SERVICE_NAME}`, `-n ${opts.lines}`]
-      if (opts.follow) args.push('-f')
-
-      try {
-        execSync(`journalctl ${args.join(' ')}`, { stdio: 'inherit' })
-      } catch {
-        // Ctrl+C 时 journalctl 会退出非零，忽略
+      if (process.platform === 'darwin') {
+        await macOSInstallService(homedir(), resolveSelfInvocation().executable).logs(
+          opts.lines,
+          opts.follow ?? false,
+        )
+        return
       }
+      await linuxDaemonService(resolveSelfInvocation().executable).logs(
+        opts.lines,
+        opts.follow ?? false,
+      )
     })
 
   registerDaemonResourceCommand(daemon)

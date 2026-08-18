@@ -108,6 +108,7 @@ export class DaemonLifecycle {
 import { join } from 'node:path'
 import { buildApp } from './app-builder'
 import { buildId } from './build-id'
+import type { ComputerConfigRead } from './computer/config'
 import { ComputerControlPlane as ComputerControl } from './computer/control-plane'
 import { RuntimeStopCoordinator } from './computer/runtime-stop-coordinator'
 import { closeDatabase, getDatabase } from './db/database'
@@ -157,14 +158,17 @@ export class Daemon {
         }
       },
     })
+    let startupComputerConfig: ComputerConfigRead = {
+      valid: false,
+      issues: ['not started'],
+    }
     const credentialRoot = join(getBeecodeaiDir(), 'session-materializations')
     const credentials = new SessionCredentialWriter(credentialRoot)
     sessionManager = createSessionComposition({
       db: getDatabase(),
       registry: runtimeHost.registry,
       getComputerConfig: () => {
-        const snapshot = computerControl.store.snapshot()
-        return snapshot.valid ? snapshot.config : null
+        return startupComputerConfig.valid ? structuredClone(startupComputerConfig.config) : null
       },
       materialize: (request, credential, signal) =>
         credentials.materialize(request, credential, signal),
@@ -197,7 +201,7 @@ export class Daemon {
       sessionManager,
       router: createRouter({
         buildId,
-        getComputerConfig: () => computerControl.store.snapshot(),
+        getComputerConfig: () => structuredClone(startupComputerConfig),
         sessionManager,
         pullRequestOperations: createPullRequestExecutionOperations({
           resolveWorkdir: (sessionId) => sessionManager.workdir(sessionId),
@@ -218,7 +222,10 @@ export class Daemon {
       closeDatabase,
       transport,
       computerControl: {
-        start: () => computerControl.start(),
+        start: async () => {
+          await computerControl.start()
+          startupComputerConfig = computerControl.configurationSnapshot()
+        },
         listenerReady: (port) => {
           resolved.onListenerReady?.(port)
           computerControl.listenerReady(port)

@@ -22,10 +22,11 @@ npm run dev
 
 开发模式固定监听 `0.0.0.0:9628`；production 安装固定监听 `0.0.0.0:9690`。端口不从配置、环境变量或命令行参数读取。`HOST` 可覆盖绑定地址；`BEECODEAI_ENV` 选择隔离的数据目录，`BEECODEAI_DIR` 仅用于开发与测试中的明确数据目录覆盖。
 
-Computer 身份和 Server 地址只从数据目录的 `daemon-config.json` 读取：
+Computer 身份和 Server 地址只在 Daemon 启动时从数据目录的 `daemon-config.json` 读取；修改后需要重新执行安装或重启 Daemon，不支持运行期热加载。
 
 ```bash
-beecodeai config set-computer \
+# 本地开发（仅 BEECODEAI_ENV=dev）
+BEECODEAI_ENV=dev npm run dev:configure -- \
   --computer-id '<Server 分配的 computer_id>' \
   --server-url 'http://server.tailnet-name.ts.net:9630'
 ```
@@ -74,10 +75,12 @@ fresh install 运行 checkpoint-only migration。升级时只有与冻结旧 Dae
 正式安装只消费 `dist/daemon/` 下对应平台压缩包，目标机不需要 Node.js、Bun、源码或 `node_modules`。解压后运行：
 
 ```bash
-./install.sh install \
+./install.sh \
   --server-url 'http://server.tailnet-name.ts.net:9630' \
   --computer-id '<Server 分配的 computer_id>'
 ```
+
+安装器只复制单文件并把参数透传给 `beecodeai daemon install`。安装完成后 Linux/macOS 服务自动重启；Windows 不安装系统服务，使用 `beecodeai daemon run` 前台运行。卸载使用已安装 CLI 的 `beecodeai daemon uninstall`。
 
 Linux 安装固定 systemd 服务，macOS 安装当前用户 LaunchAgent；Windows 使用压缩包内 `install.ps1` 并以前台 `beecodeai daemon run` 运行。升级直接覆盖固定二进制，卸载保留 `~/.beecodeai-v6`。完整构建、路径、Windows 命令和安装后验收见 [`../docs/release-build.md`](../docs/release-build.md)。
 
