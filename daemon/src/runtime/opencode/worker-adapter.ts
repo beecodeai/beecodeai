@@ -12,6 +12,7 @@ import {
   RuntimeWorkerResumeInvalidError,
 } from '../worker/worker-protocol'
 import { OpenCodeRuntimeSession } from './OpenCodeRuntimeSession'
+import { verifyOpenCodeProjectCurrent } from './project-contract'
 
 /** Loaded only after the managed Worker receives its bootstrap config. */
 export async function createOpenCodeWorkerSession(
@@ -41,6 +42,11 @@ export async function createOpenCodeWorkerSession(
     })
     const { createOpencodeClient } = await import('@opencode-ai/sdk/v2/client')
     const client = createOpencodeClient({ baseUrl: server.url, directory: config.workdir })
+    const currentProject = await client.project.current(
+      { directory: config.workdir },
+      { throwOnError: true },
+    )
+    await verifyOpenCodeProjectCurrent(currentProject.data, config.workdir)
 
     let opencodeSessionId: string | undefined
     if (config.runtimeSessionId) {
