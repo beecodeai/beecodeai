@@ -64,6 +64,34 @@ function parseComputerId(value: string): number {
   return computerId
 }
 
+async function waitWindowsInstallReady(): Promise<void> {
+  let lastState = 'Daemon health or Server registration is not ready'
+  for (let attempt = 0; attempt < 120; attempt += 1) {
+    try {
+      const response = await fetch('http://127.0.0.1:9690/api/daemon/status', {
+        signal: AbortSignal.timeout(1500),
+      })
+      if (response.ok) {
+        const body = (await response.json()) as {
+          status?: string
+          computerControl?: { register?: { state?: string } }
+        }
+        if (
+          body.status === 'ok' &&
+          body.computerControl?.register?.state === 'registered'
+        ) return
+        lastState = `Daemon status=${body.status ?? 'unknown'}, register=${body.computerControl?.register?.state ?? 'unknown'}`
+      } else {
+        lastState = `Daemon status HTTP ${response.status}`
+      }
+    } catch (error) {
+      lastState = error instanceof Error ? error.message : String(error)
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250))
+  }
+  throw new Error(`Daemon health or Server registration did not become ready within 30 seconds: ${lastState}`)
+}
+
 function installConfigPath(home: string): string {
   if (process.env.BEECODEAI_DIR) return join(getBeecodeaiDir(), 'daemon-config.json')
   return join(home, `.beecodeai${getEnvSuffixFor(DEPLOY_ENV)}`, 'daemon-config.json')
@@ -229,6 +257,7 @@ export function registerDaemonCommands(program: Command): void {
               result = await windowsService.install()
             },
           })
+          await waitWindowsInstallReady()
         } catch (error) {
           const rollbackErrors: unknown[] = []
           try {
@@ -240,9 +269,12 @@ export function registerDaemonCommands(program: Command): void {
           if (previousStatus.taskState !== 'Unknown') {
             try {
               if (previousStatus.taskState === 'Running') await windowsService.restart()
-              else {
+              else if (!previousStatus.enabled) {
                 await windowsService.stop()
                 await windowsService.disable()
+              } else {
+                await windowsService.start()
+                await windowsService.stop()
               }
             } catch (rollbackError) {
               rollbackErrors.push(rollbackError)

@@ -68,6 +68,7 @@ describe('Windows daemon scheduled task service', () => {
       service: WINDOWS_TASK_NAME,
       active: false,
       mode: 'scheduled-task',
+      enabled: true,
       taskState: 'Ready',
       health: false,
     })

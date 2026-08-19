@@ -13,6 +13,7 @@ export interface WindowsDaemonServiceResult {
 
 export interface WindowsDaemonServiceStatus extends WindowsDaemonServiceResult {
   mode: 'scheduled-task'
+  enabled: boolean
   taskState: WindowsTaskState
   health: boolean
 }
@@ -25,6 +26,7 @@ export interface WindowsDaemonServiceDependencies {
   runPowerShell: (script: string) => Promise<string>
   runPowerShellFollow?: (script: string) => Promise<void>
   readTaskState: () => Promise<WindowsTaskState>
+  readTaskEnabled?: () => Promise<boolean>
   readHealth: () => Promise<boolean>
 }
 
@@ -119,6 +121,13 @@ export function createWindowsDaemonService(
         return 'Unknown'
       }
     },
+    readTaskEnabled: async () => {
+      const output = await defaultPowerShell()(
+        `$task = Get-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -ErrorAction Stop\n` +
+          `$task.Settings.Enabled`,
+      )
+      return output.trim() === 'True'
+    },
     readHealth: async () => {
       try {
         const response = await fetch('http://127.0.0.1:9690/api/daemon/status', {
@@ -200,6 +209,9 @@ export class WindowsDaemonService {
       service: WINDOWS_TASK_NAME,
       active: taskState === 'Running' && health,
       mode: 'scheduled-task',
+      enabled: this.dependencies.readTaskEnabled && process.platform === 'win32'
+        ? await this.dependencies.readTaskEnabled()
+        : taskState !== 'Disabled' && taskState !== 'Unknown',
       taskState,
       health,
     }
