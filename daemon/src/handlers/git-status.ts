@@ -1,8 +1,11 @@
 /** Git status read through the user login environment. */
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { LoginShellCommandError, runLoginShellProcess } from '../services/login-shell'
-import { getRepoLoginEnvironment } from '../services/login-shell'
+import {
+  getRepoLoginEnvironment,
+  LoginShellCommandError,
+  runLoginShellProcess,
+} from '../services/login-shell'
 
 const GIT_STATUS_TIMEOUT_MS = 5_000
 const GIT_STATUS_OUTPUT_LIMIT = 1_000_000
