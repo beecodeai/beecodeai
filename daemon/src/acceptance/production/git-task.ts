@@ -35,7 +35,17 @@ export function buildTurnFailureEvidence(input: TurnFailureEvidenceInput) {
   const rowCounts = new Map<string, number>()
   const turnOutcomes: string[] = []
   const sessionTerminals: Array<{ reason: string; code?: string }> = []
+  let latestSessionTerminal:
+    | { reason: string; code?: string; closeCause?: string; seq: number }
+    | undefined
   for (const message of input.messages) {
+    if (message.contentType === 'control_fact' && isRecord(message.content)) {
+      const terminal = safeSessionTerminal(message.content, message.seq)
+      if (terminal && (!latestSessionTerminal || terminal.seq > latestSessionTerminal.seq)) {
+        latestSessionTerminal = terminal
+      }
+    }
+    if (message.seq <= input.baselineSeq) continue
     const key = `${message.kind}:${message.contentType}`
     rowCounts.set(key, (rowCounts.get(key) ?? 0) + 1)
     if (message.contentType !== 'control_fact' || !isRecord(message.content)) continue
@@ -104,6 +114,9 @@ export function buildTurnFailureEvidence(input: TurnFailureEvidenceInput) {
       ),
       turnOutcomes,
       sessionTerminals,
+      latestSessionTerminal: latestSessionTerminal
+        ? omitSequence(latestSessionTerminal)
+        : undefined,
     },
     serverSession: {
       lastStatus: input.serverSession.lastStatus,
@@ -114,6 +127,53 @@ export function buildTurnFailureEvidence(input: TurnFailureEvidenceInput) {
     },
     requests: [...requestCounts.values()],
   }
+}
+
+const SAFE_CLOSE_CAUSES = new Set([
+  'idle_timeout',
+  'manual',
+  'task_lifecycle',
+  'agent_paused',
+  'resource_killed',
+  'stalled',
+  'daemon_shutdown',
+  'computer_deleted',
+])
+
+function safeSessionTerminal(
+  content: Record<string, unknown>,
+  seq: number,
+): { reason: string; code?: string; closeCause?: string; seq: number } | undefined {
+  if (
+    content.type !== 'session-terminal' ||
+    (content.reason !== 'dead' && content.reason !== 'closed')
+  ) {
+    return undefined
+  }
+  const terminal: { reason: string; code?: string; closeCause?: string; seq: number } = {
+    reason: content.reason,
+    seq,
+  }
+  if (typeof content.code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(content.code)) {
+    terminal.code = content.code
+  }
+  if (isRecord(content.closeInfo)) {
+    const closeCause = content.closeInfo.closeCause
+    if (typeof closeCause === 'string' && SAFE_CLOSE_CAUSES.has(closeCause)) {
+      terminal.closeCause = closeCause
+    }
+  }
+  return terminal
+}
+
+function omitSequence(terminal: {
+  reason: string
+  code?: string
+  closeCause?: string
+  seq: number
+}): { reason: string; code?: string; closeCause?: string } {
+  const { seq: _seq, ...safe } = terminal
+  return safe
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -602,7 +662,7 @@ export async function runMinimalGitTask({
       : []
     const failureReader = new SessionMessageReader(sessionId, storePath)
     const messageStoreMaxSeq = failureReader.maxSeq()
-    const messages = failureReader.listAfter(baselineSeq, messageStoreMaxSeq)
+    const messages = failureReader.listAfter(0, messageStoreMaxSeq)
     failureReader.close()
     return buildTurnFailureEvidence({
       stage,

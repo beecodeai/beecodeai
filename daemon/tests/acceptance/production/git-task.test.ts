@@ -224,6 +224,16 @@ describe('production Git Task WS subscription', () => {
       messageStoreMaxSeq: 32,
       messages: [
         {
+          seq: 28,
+          kind: 'raw',
+          contentType: 'control_fact',
+          content: {
+            type: 'session-terminal',
+            reason: 'closed',
+            closeInfo: { closeCause: 'resource_killed', lastActiveAt: 123 },
+          },
+        },
+        {
           seq: 30,
           kind: 'raw',
           contentType: 'user_prompt',
@@ -279,6 +289,7 @@ describe('production Git Task WS subscription', () => {
         },
         turnOutcomes: ['turn-error'],
         sessionTerminals: [{ reason: 'dead', code: 'RUNTIME_WORKER_EVENT_STREAM_FAILED' }],
+        latestSessionTerminal: { reason: 'dead', code: 'RUNTIME_WORKER_EVENT_STREAM_FAILED' },
       },
       serverSession: { lastStatus: 'failed' },
       processes: { workerAlive: false, workerGateAlive: true },
@@ -298,6 +309,42 @@ describe('production Git Task WS subscription', () => {
     expect(serialized).not.toContain('sk-sensitive')
     expect(serialized).not.toContain('provider.invalid')
     expect(serialized).not.toContain('request-secret')
+  })
+
+  it('retains a pre-baseline close cause without counting old message rows', () => {
+    const evidence = buildTurnFailureEvidence({
+      stage: 'second-turn',
+      checkpoint: { runtimeSessionId: 'runtime-1', lastConsumedEventId: 14 },
+      eventContent: 'second prompt',
+      taskEvents: [{ id: 14, type: 'comment', content: 'second prompt' }],
+      baselineSeq: 29,
+      messageStoreMaxSeq: 29,
+      messages: [
+        {
+          seq: 29,
+          kind: 'raw',
+          contentType: 'control_fact',
+          content: {
+            type: 'session-terminal',
+            reason: 'closed',
+            closeInfo: { closeCause: 'idle_timeout', lastActiveAt: 123 },
+          },
+        },
+      ],
+      serverSession: { lastStatus: 'ended' },
+      workerPid: undefined,
+      workerGatePid: undefined,
+      requestFacts: [],
+    })
+
+    expect(evidence.messageStore).toEqual({
+      baselineSeq: 29,
+      maxSeq: 29,
+      rowCounts: {},
+      turnOutcomes: [],
+      sessionTerminals: [],
+      latestSessionTerminal: { reason: 'closed', closeCause: 'idle_timeout' },
+    })
   })
 
   it('detects a durable session terminal fact', () => {
