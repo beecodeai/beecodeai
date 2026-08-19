@@ -7,6 +7,7 @@ import {
   assertResumeEvidence,
   assertSubscribeResponse,
   assertUnsubscribeResponse,
+  buildCloseFailureEvidence,
   buildGitTurnPrompt,
   buildRecoveryToolPrompt,
   buildTurnFailureEvidence,
@@ -367,6 +368,72 @@ describe('production Git Task WS subscription', () => {
     expect(serialized).not.toContain('sk-sensitive')
     expect(serialized).not.toContain('provider.invalid')
     expect(serialized).not.toContain('request-secret')
+  })
+
+  it('summarizes close failure facts without retaining payload content', () => {
+    const evidence = buildCloseFailureEvidence({
+      messages: [
+        {
+          seq: 40,
+          contentType: 'control_fact',
+          content: {
+            type: 'session-terminal',
+            reason: 'dead',
+            code: 'RUNTIME_WORKER_EXITED',
+            message: 'provider secret',
+          },
+        },
+        {
+          seq: 44,
+          contentType: 'control_fact',
+          content: {
+            type: 'session-terminal',
+            reason: 'closed',
+            closeInfo: { closeCause: 'manual', detail: 'secret' },
+          },
+        },
+      ],
+      serverSession: { lastStatus: 'ended', description: 'secret' },
+      frames: [
+        { type: 'subscribe-response', ok: true, result: { secret: true } },
+        {
+          type: 'session-event',
+          event: { seq: 40, type: 'session-terminal', data: { reason: 'dead', secret: true } },
+        },
+        {
+          type: 'session-event',
+          event: { seq: 43, type: 'SDKMessage', data: { content: 'secret' } },
+        },
+        {
+          type: 'relay-error',
+          error: { code: 'InvalidSseSequence', message: 'secret endpoint' },
+        },
+      ],
+    })
+
+    expect(evidence).toEqual({
+      messageStore: {
+        maxSeq: 44,
+        sessionTerminals: [
+          { seq: 40, reason: 'dead', code: 'RUNTIME_WORKER_EXITED' },
+          { seq: 44, reason: 'closed', closeCause: 'manual' },
+        ],
+      },
+      serverSession: { lastStatus: 'ended' },
+      relay: {
+        frameCounts: {
+          'relay-error': 1,
+          'session-event': 2,
+          'subscribe-response': 1,
+        },
+        sessionEvents: [
+          { seq: 40, type: 'session-terminal', reason: 'dead' },
+          { seq: 43, type: 'SDKMessage' },
+        ],
+        errors: [{ type: 'relay-error', code: 'InvalidSseSequence' }],
+      },
+    })
+    expect(JSON.stringify(evidence)).not.toContain('secret')
   })
 
   it('retains a pre-baseline close cause without counting old message rows', () => {

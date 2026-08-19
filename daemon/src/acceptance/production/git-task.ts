@@ -200,6 +200,65 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+function safeFactLabel(value: unknown): string {
+  return typeof value === 'string' && /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(value)
+    ? value
+    : 'unknown'
+}
+
+export function buildCloseFailureEvidence(input: {
+  messages: ReadonlyArray<Pick<SessionMessage, 'seq' | 'contentType' | 'content'>>
+  serverSession: Record<string, unknown>
+  frames: Record<string, unknown>[]
+}) {
+  const sessionTerminals = input.messages.flatMap((message) => {
+    if (message.contentType !== 'control_fact' || !isRecord(message.content)) return []
+    const terminal = safeSessionTerminal(message.content, message.seq)
+    return terminal ? [terminal] : []
+  })
+  const frameCounts = new Map<string, number>()
+  const sessionEvents: Array<{ seq: number; type: string; reason?: string }> = []
+  const errors: Array<{ type: string; code: string }> = []
+  for (const frame of input.frames) {
+    const frameType = safeFactLabel(frame.type)
+    frameCounts.set(frameType, (frameCounts.get(frameType) ?? 0) + 1)
+    if (frameType === 'session-event' && isRecord(frame.event)) {
+      const seq = frame.event.seq
+      if (typeof seq === 'number' && Number.isSafeInteger(seq) && seq > 0) {
+        const event = { seq, type: safeFactLabel(frame.event.type) } as {
+          seq: number
+          type: string
+          reason?: string
+        }
+        if (
+          isRecord(frame.event.data) &&
+          (frame.event.data.reason === 'dead' || frame.event.data.reason === 'closed')
+        ) {
+          event.reason = frame.event.data.reason
+        }
+        sessionEvents.push(event)
+      }
+    }
+    if (isRecord(frame.error)) {
+      errors.push({ type: frameType, code: safeFactLabel(frame.error.code) })
+    }
+  }
+  return {
+    messageStore: {
+      maxSeq: input.messages.reduce((maximum, message) => Math.max(maximum, message.seq), 0),
+      sessionTerminals,
+    },
+    serverSession: { lastStatus: input.serverSession.lastStatus },
+    relay: {
+      frameCounts: Object.fromEntries(
+        [...frameCounts.entries()].sort(([a], [b]) => a.localeCompare(b)),
+      ),
+      sessionEvents: sessionEvents.slice(-20),
+      errors: errors.slice(-10),
+    },
+  }
+}
+
 export function hasAgentCommentAfterPrompt(
   events: Record<string, unknown>[],
   promptContent: string,
@@ -1101,21 +1160,36 @@ export async function runMinimalGitTask({
       commentContent: `routing-${nonce}`,
     })
     await rpc(serverUrl, 'session/close', { sessionId })
-    await waitFor(
-      async () =>
-        stream.frames.some((frame) => {
-          const event = frame.event as Record<string, unknown> | undefined
-          const data = event?.data as Record<string, unknown> | undefined
-          return (
-            frame.type === 'session-event' &&
-            event?.type === 'session-terminal' &&
-            data?.reason === 'closed'
-          )
-        })
-          ? true
-          : undefined,
-      'Git Task terminal',
-    )
+    try {
+      await waitFor(
+        async () =>
+          stream.frames.some((frame) => {
+            const event = frame.event as Record<string, unknown> | undefined
+            const data = event?.data as Record<string, unknown> | undefined
+            return (
+              frame.type === 'session-event' &&
+              event?.type === 'session-terminal' &&
+              data?.reason === 'closed'
+            )
+          })
+            ? true
+            : undefined,
+        'Git Task terminal',
+      )
+    } catch (error) {
+      await rethrowWithFailureEvidence(error, async () => {
+        const reader = new SessionMessageReader(sessionId, storePath)
+        try {
+          return buildCloseFailureEvidence({
+            messages: reader.listAfter(0, reader.maxSeq()),
+            serverSession: await rpc(serverUrl, 'session/get', { sessionId }),
+            frames: stream.frames,
+          })
+        } finally {
+          reader.close()
+        }
+      })
+    }
     await waitFor(async () => {
       const row = await rpc(serverUrl, 'session/get', { sessionId })
       return row.lastStatus === 'ended' ? true : undefined
