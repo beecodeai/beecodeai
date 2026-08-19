@@ -7,6 +7,7 @@ import {
 
 const baseConfig = {
   sessionId: 434159,
+  workerInstanceId: 'test-worker-instance',
   taskId: 1017,
   agentId: 282554,
   serverUrl: 'https://server.example.test',
@@ -24,11 +25,14 @@ describe('WorkerStartConfigSchema runtimeType', () => {
     )
   })
 
-  it.each(['serverUrl', 'daemonUrl', 'cliBinDir'])('requires session context field %s', (field) => {
-    const invalid = { ...baseConfig, runtimeType: 'claude' } as Record<string, unknown>
-    delete invalid[field]
-    expect(WorkerStartConfigSchema.safeParse(invalid).success).toBe(false)
-  })
+  it.each(['workerInstanceId', 'serverUrl', 'daemonUrl', 'cliBinDir'])(
+    'requires session context field %s',
+    (field) => {
+      const invalid = { ...baseConfig, runtimeType: 'claude' } as Record<string, unknown>
+      delete invalid[field]
+      expect(WorkerStartConfigSchema.safeParse(invalid).success).toBe(false)
+    },
+  )
 
   it('rejects non-HTTP control-plane URLs', () => {
     expect(
@@ -83,6 +87,7 @@ describe('WorkerStartupResultSchema', () => {
       WorkerStartupResultSchema.parse({
         status: 'started',
         sessionId: 434159,
+        workerInstanceId: 'test-worker-instance',
         runtimeSessionId: 'runtime-1',
         warnings: ['init failed but runtime started'],
       }),
@@ -92,6 +97,7 @@ describe('WorkerStartupResultSchema', () => {
       WorkerStartupResultSchema.parse({
         status: 'started',
         sessionId: 434159,
+        workerInstanceId: 'test-worker-instance',
         runtimeSessionId: 'runtime-1',
       }),
     ).toThrow(/warnings/)

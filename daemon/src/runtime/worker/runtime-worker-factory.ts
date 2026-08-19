@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { rmSync, unlinkSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { getBeecodeaiDir } from '../../env-config'
@@ -45,7 +46,7 @@ export interface CreateRuntimeWorkerSessionOptions {
 
 type WorkerAdapterStartConfig = Omit<
   WorkerStartConfig,
-  'wrappersDir' | 'serverUrl' | 'daemonUrl' | 'cliBinDir'
+  'wrappersDir' | 'serverUrl' | 'daemonUrl' | 'cliBinDir' | 'workerInstanceId'
 >
 
 interface RuntimeWorkerDefinition {
@@ -114,7 +115,7 @@ export async function createRuntimeWorkerSession(
   handle: WorkerRuntimeSessionHandle
   messageStorePath: string
   activate(): Promise<void>
-  abort(): Promise<void>
+  abort(projectFinalWatermark?: boolean): Promise<void>
   warnings: string[]
 }> {
   const requestedRuntimeType: string | undefined = options.runtimeType
@@ -123,6 +124,7 @@ export async function createRuntimeWorkerSession(
   if (!daemonCallbackBaseUrl)
     throw new Error('runtime Worker daemon callback URL is not initialized')
   const runtimeType = requestedRuntimeType
+  const workerInstanceId = randomUUID()
   const definition = RUNTIME_WORKER_DEFINITIONS[runtimeType]
   const messageStorePath = `${taskSessionsDir(options.taskId)}/${options.sessionId}.sqlite`
   const baseStartConfig = definition.buildStartConfig(options, messageStorePath)
@@ -139,8 +141,13 @@ export async function createRuntimeWorkerSession(
     ...(runtimeType === 'codex' ? { codexCatalogDir: join(daemonDataDir, 'codex-catalogs') } : {}),
   }
   const startConfig: WorkerStartConfig = options.initialization
-    ? { ...baseStartConfig, ...controlContext, initialization: options.initialization }
-    : { ...baseStartConfig, ...controlContext }
+    ? {
+        ...baseStartConfig,
+        ...controlContext,
+        workerInstanceId,
+        initialization: options.initialization,
+      }
+    : { ...baseStartConfig, ...controlContext, workerInstanceId }
   renderGuardWrappers({
     wrappersDir: startConfig.wrappersDir,
     cliContext: {
@@ -153,7 +160,6 @@ export async function createRuntimeWorkerSession(
     startConfig,
     startupTimeoutMs: resolveWorkerStartupTimeoutMs(options.initialization !== undefined),
     onScopeCleanup: (sessionId) => {
-      runtimeWorkerRegistry.unregister(sessionId)
       options.onScopeCleanup?.(sessionId)
       // 统一在 scope cleanup 清理 Worker writer-lease（覆盖正常 /api/worker/close、SIGKILL、abort）。
       // 非 ENOENT 失败 throw → cleanupScope 聚合 → shutdown/registry.close 向上暴露。
@@ -163,7 +169,11 @@ export async function createRuntimeWorkerSession(
       definition.cleanArtifacts(startConfig)
     },
     onUnexpectedExit: (error) => {
-      options.registry.failWorkerSession(options.sessionId, error)
+      try {
+        options.registry.failWorkerSession(options.sessionId, error, workerInstanceId)
+      } finally {
+        runtimeWorkerRegistry.unregister(options.sessionId, workerInstanceId)
+      }
       // lease 清理统一在 onScopeCleanup（cleanupScope）做，覆盖此路径。
     },
     onMessageCommitted: (committedThrough) =>
@@ -178,6 +188,8 @@ export async function createRuntimeWorkerSession(
           'worker',
           '--session-id',
           String(options.sessionId),
+          '--worker-instance-id',
+          workerInstanceId,
           '--daemon-url',
           daemonCallbackBaseUrl!,
         ],
@@ -191,6 +203,8 @@ export async function createRuntimeWorkerSession(
           'worker-gate',
           '--session-id',
           String(options.sessionId),
+          '--worker-instance-id',
+          workerInstanceId,
           '--daemon-url',
           daemonCallbackBaseUrl!,
           '--',
@@ -205,7 +219,7 @@ export async function createRuntimeWorkerSession(
       )
     },
   })
-  runtimeWorkerRegistry.register(options.sessionId, supervisor)
+  runtimeWorkerRegistry.register(options.sessionId, supervisor, workerInstanceId)
 
   let client: WorkerHttpClient | undefined
   try {
@@ -236,7 +250,7 @@ export async function createRuntimeWorkerSession(
         })
         return null
       } finally {
-        runtimeWorkerRegistry.unregister(options.sessionId)
+        runtimeWorkerRegistry.unregister(options.sessionId, workerInstanceId)
         // lease 清理统一在 onScopeCleanup（supervisor.shutdown → cleanupScope）做。
       }
     }
@@ -246,13 +260,18 @@ export async function createRuntimeWorkerSession(
       ),
       messageStorePath,
       activate: () => supervisor.activate(),
-      abort: async () => {
+      abort: async (projectFinalWatermark = false) => {
         try {
           await supervisor.shutdown(async () => {
-            await activeClient.request('/api/worker/close')
+            const result = (await activeClient.request('/api/worker/close')) as {
+              committedThrough: number
+            }
+            if (projectFinalWatermark) {
+              options.registry.projectWorkerMessages(options.sessionId, result.committedThrough)
+            }
           })
         } finally {
-          runtimeWorkerRegistry.unregister(options.sessionId)
+          runtimeWorkerRegistry.unregister(options.sessionId, workerInstanceId)
         }
       },
       warnings: startResult.warnings,
@@ -263,7 +282,7 @@ export async function createRuntimeWorkerSession(
         throw error
       })
     } finally {
-      runtimeWorkerRegistry.unregister(options.sessionId)
+      runtimeWorkerRegistry.unregister(options.sessionId, workerInstanceId)
     }
     throw error
   }

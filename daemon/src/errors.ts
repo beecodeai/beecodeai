@@ -19,6 +19,7 @@ export const ErrorCode = {
   MethodNotAllowed: 'MethodNotAllowed',
   PayloadTooLarge: 'PayloadTooLarge',
   InternalError: 'InternalError',
+  MessageProjectionFailed: 'MessageProjectionFailed',
   CallbackTimeout: 'CallbackTimeout',
 
   // 资源类
@@ -162,6 +163,7 @@ const ERROR_CODE_TO_HTTP_STATUS: Record<ErrorCodeValue, number> = {
   SessionUpdateFailed: 500,
   UsageGenerationInProgress: 409,
   InternalError: 500,
+  MessageProjectionFailed: 500,
 }
 
 export function errorCodeToHttpStatus(code: ErrorCodeValue): number {

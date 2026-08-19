@@ -6,6 +6,7 @@ describe('Runtime self-test Worker boundary', () => {
     const base = {
       runtimeType: 'claude',
       sessionId: 335153,
+      workerInstanceId: 'test-worker-instance',
       taskId: 1013,
       agentId: 603396,
       serverUrl: 'https://server.example',

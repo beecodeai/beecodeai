@@ -9,7 +9,7 @@ import type { NormalizedSessionMessage, SessionMessage } from './message-store/t
 
 export interface SessionMessageReaderSource {
   listAfter(afterSeq: number, throughSeq: number): SessionMessage[]
-  maxSeq(): number
+  listAfterUnbounded?(afterSeq: number): SessionMessage[]
 }
 
 const TurnEndedFactSchema = z
@@ -79,9 +79,14 @@ export class MessageProjector {
     return this._observedThrough
   }
 
-  /** Re-reads the durable watermark after a notification may have been lost. */
-  reconcile(): void {
-    this.projectThrough(this.store.maxSeq())
+  projectRemaining(): void {
+    if (!this.store.listAfterUnbounded) {
+      throw new Error('message reader does not support unbounded tail queries')
+    }
+    for (const row of this.store.listAfterUnbounded(this._observedThrough)) {
+      this.projectRow(row)
+      this._observedThrough = row.seq
+    }
   }
 
   /** Projects `(observedThrough, committedThrough]`; duplicate/reverted watermarks are no-ops. */
@@ -91,25 +96,10 @@ export class MessageProjector {
     }
     if (committedThrough <= this._observedThrough) return
 
-    const maxSeq = this.store.maxSeq()
-    if (committedThrough > maxSeq) {
-      throw new Error(`committedThrough ${committedThrough} exceeds store maxSeq ${maxSeq}`)
-    }
-
     const rows = this.store.listAfter(this._observedThrough, committedThrough)
-    let expected = this._observedThrough + 1
     for (const row of rows) {
-      if (row.seq !== expected) {
-        throw new Error(`message sequence gap: expected ${expected}, received ${row.seq}`)
-      }
       this.projectRow(row)
       this._observedThrough = row.seq
-      expected++
-    }
-    if (expected !== committedThrough + 1) {
-      throw new Error(
-        `message sequence gap: expected through ${committedThrough}, received ${expected - 1}`,
-      )
     }
   }
 
@@ -141,37 +131,5 @@ export class MessageProjector {
     if (row.contentType !== 'terminal') {
       this.effects.onRawActivity(row)
     }
-  }
-}
-
-/**
- * Repairs a lost commit notification from the durable reader watermark.
- * It deliberately has no write capability and is owned by one active entry.
- */
-export class SessionMessageReconciler {
-  private timer: ReturnType<typeof setInterval> | undefined
-
-  constructor(
-    private readonly projector: MessageProjector,
-    private readonly intervalMs: number,
-    private readonly onError: (error: unknown) => void = console.error,
-  ) {}
-
-  start(): void {
-    if (this.timer) return
-    this.timer = setInterval(() => {
-      try {
-        this.projector.reconcile()
-      } catch (error) {
-        this.onError(error)
-      }
-    }, this.intervalMs)
-    this.timer.unref()
-  }
-
-  stop(): void {
-    if (!this.timer) return
-    clearInterval(this.timer)
-    this.timer = undefined
   }
 }

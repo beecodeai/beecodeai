@@ -48,6 +48,7 @@ export interface SequencedEvent {
 // ─── SessionStreamBuffer ───────────────────────────────────────────────
 
 export type BufferEventCallback = (event: SequencedEvent) => void
+export type BufferErrorCallback = (error: unknown) => void
 
 export class SessionStreamBuffer {
   readonly sessionId: number
@@ -58,6 +59,7 @@ export class SessionStreamBuffer {
   appendCount = 0
 
   private listeners = new Set<BufferEventCallback>()
+  private errorListeners = new Set<BufferErrorCallback>()
 
   constructor(sessionId: number) {
     this.sessionId = sessionId
@@ -73,6 +75,18 @@ export class SessionStreamBuffer {
 
   removeListener(callback: BufferEventCallback): void {
     this.listeners.delete(callback)
+  }
+
+  addErrorListener(callback: BufferErrorCallback): void {
+    this.errorListeners.add(callback)
+  }
+
+  removeErrorListener(callback: BufferErrorCallback): void {
+    this.errorListeners.delete(callback)
+  }
+
+  fail(error: unknown): void {
+    for (const listener of this.errorListeners) listener(error)
   }
 
   /**

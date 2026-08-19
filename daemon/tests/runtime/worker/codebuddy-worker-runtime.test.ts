@@ -153,6 +153,8 @@ describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
         'worker',
         '--session-id',
         '585616',
+        '--worker-instance-id',
+        expect.any(String),
         '--daemon-url',
         'http://127.0.0.1:3000',
       ])

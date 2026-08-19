@@ -9,12 +9,7 @@ import type { RuntimeSessionHandle } from '../runtime/interface'
 import type { FirstPromptContext } from '../services/event-first-prompt'
 import type { ReplyReminderState } from '../services/reply-reminder'
 import type { SessionStreamBuffer } from './buffer'
-import type {
-  MessageProjector,
-  SessionMessageReconciler,
-  SessionTerminalFact,
-  TurnEndedFact,
-} from './message-projector'
+import type { MessageProjector, SessionTerminalFact, TurnEndedFact } from './message-projector'
 import type { SessionMessageReader, SessionMessageWriter } from './message-store/sqlite-store'
 import type { QueuedTaskEvent, TurnQueue } from './turn-queue'
 
@@ -88,7 +83,6 @@ export interface SessionEntry {
   /** The active local run's sole writable connection and its independent reader. */
   messageWriter?: SessionMessageWriter
   messageReader?: SessionMessageReader
-  messageReconciler?: SessionMessageReconciler
   messageStorePath?: string
   status: SessionEntryStatus
   /** 'opening' 状态期间的 async 操作（供并发调用 await） */

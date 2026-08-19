@@ -328,24 +328,38 @@ export class SessionRegistry {
     try {
       entry.projector.projectThrough(committedThrough)
     } catch (error) {
-      this.failProjection(entry, error)
-      throw error
+      this.failMessageStream(entry, error)
+      console.error(`[session-registry] message projection failed for ${sessionId}:`, error)
+      throw new RpcError(
+        'MessageProjectionFailed',
+        `Message projection failed for session ${sessionId}: ${error instanceof Error ? error.message : String(error)}`,
+        { sessionId, committedThrough },
+      )
     }
   }
 
   /** Reconcile every durable row before exposing an unexpected managed Worker death. */
-  failWorkerSession(sessionId: number, error: unknown): void {
-    this.failWorkerSessionWithCode(sessionId, error, 'RUNTIME_WORKER_EXITED')
+  failWorkerSession(sessionId: number, error: unknown, workerInstanceId: string): void {
+    this.failWorkerSessionWithCode(sessionId, error, 'RUNTIME_WORKER_EXITED', workerInstanceId)
   }
 
-  private failWorkerSessionWithCode(sessionId: number, error: unknown, code: string): void {
-    const message = this.releaseFailedWorkerSession(sessionId, error)
+  private failWorkerSessionWithCode(
+    sessionId: number,
+    error: unknown,
+    code: string,
+    workerInstanceId?: string,
+  ): void {
+    const message = this.releaseFailedWorkerSession(sessionId, error, workerInstanceId)
     if (message !== undefined) {
       this.publishDead(sessionId, { code, message })
     }
   }
 
-  private releaseFailedWorkerSession(sessionId: number, error: unknown): string | undefined {
+  private releaseFailedWorkerSession(
+    sessionId: number,
+    error: unknown,
+    workerInstanceId?: string,
+  ): string | undefined {
     const entry = this.entries.get(sessionId)
     if (!entry) return undefined
     if (!this.isManagedWorker(entry) || !entry.projector || entry.messageWriter) {
@@ -354,8 +368,19 @@ export class SessionRegistry {
 
     let message = error instanceof Error ? error.message : String(error)
     try {
-      entry.projector.reconcile()
+      entry.projector.projectRemaining()
     } catch (projectionError) {
+      if (workerInstanceId) {
+        console.error('[session-registry] final Worker message projection failed', {
+          sessionId,
+          workerInstanceId,
+          operation: 'projectRemaining',
+          observedThrough: entry.projector.observedThrough,
+          committedThrough: null,
+          messageStorePath: entry.messageStorePath,
+          error: errorDetails(projectionError),
+        })
+      }
       message = `${message}; final message reconciliation failed: ${
         projectionError instanceof Error ? projectionError.message : String(projectionError)
       }`
@@ -496,6 +521,21 @@ export class SessionRegistry {
 
     if (this.isManagedWorker(entry) && !entry.messageWriter) {
       if (runtimeCloseError !== undefined) {
+        if (
+          runtimeCloseError instanceof RpcError &&
+          runtimeCloseError.code === 'MessageProjectionFailed'
+        ) {
+          console.error(
+            `[session-registry] final Worker message projection failed for ${sessionId}:`,
+            runtimeCloseError,
+          )
+          entry.buffer.markCompleted()
+          this.releaseMessageResources(entry)
+          this.entries.delete(sessionId)
+          this.buffers.remove(sessionId)
+          this.publishClosed(sessionId, closeInfo)
+          return cleanupOutcome
+        }
         // Worker shutdown owns kill/reap/scope cleanup even when its close RPC
         // fails. The process is no longer retryable, so release the Registry
         // entry and expose a failed terminal instead of retaining a dead handle.
@@ -506,8 +546,13 @@ export class SessionRegistry {
         const error = new Error(
           `managed Worker close completed without projecting a terminal fact for session ${sessionId}`,
         )
-        this.failProjection(entry, error)
-        throw error
+        console.error(`[session-registry] ${error.message}`)
+        entry.buffer.markCompleted()
+        this.releaseMessageResources(entry)
+        this.entries.delete(sessionId)
+        this.buffers.remove(sessionId)
+        this.publishClosed(sessionId, closeInfo)
+        return cleanupOutcome
       }
       console.log(
         `[session-registry] closed session=${sessionId} cause=${closeInfo.closeCause} status=${closeInfo.status} lastActiveAt=${closeInfo.lastActiveAt} lastTurnAt=${closeInfo.lastTurnAt ?? 'none'} lastRuntimeOutputAt=${closeInfo.lastRuntimeOutputAt}`,
@@ -521,6 +566,7 @@ export class SessionRegistry {
     // terminal 是已提交 control fact；projector 负责内部清理与 terminal wire。
     const timestamp = Date.now()
     if (entry.messageWriter) {
+      let result: ReturnType<SessionMessageWriter['append']>
       try {
         const terminalFact = {
           type: 'session-terminal' as const,
@@ -529,7 +575,7 @@ export class SessionRegistry {
           details: terminalDetails,
         }
         const terminalContent = JSON.stringify({ reason: 'closed' })
-        const result = entry.messageWriter.append(
+        result = entry.messageWriter.append(
           {
             runtimeType: entry.runtimeType,
             kind: 'raw',
@@ -549,13 +595,27 @@ export class SessionRegistry {
             },
           ],
         )
-        this.projectCommitted(entry, result.committedThrough, result.normalizedMessages)
       } catch (err) {
         console.error(
           `[session-registry] store write failed on close ${sessionId}, not broadcasting:`,
           err,
         )
         this.failProjection(entry, err)
+        return cleanupOutcome
+      }
+      try {
+        this.projectCommitted(entry, result.committedThrough, result.normalizedMessages)
+      } catch (projectionError) {
+        this.failMessageStream(entry, projectionError)
+        console.error(
+          `[session-registry] final message projection failed on close ${sessionId}:`,
+          projectionError,
+        )
+        entry.buffer.markCompleted()
+        this.releaseMessageResources(entry)
+        this.entries.delete(sessionId)
+        this.buffers.remove(sessionId)
+        this.publishClosed(sessionId, closeInfo)
         return cleanupOutcome
       }
     } else {
@@ -605,10 +665,11 @@ export class SessionRegistry {
   writeUserPrompt(sessionId: number, text: string): void {
     const entry = this.entries.get(sessionId)
     if (!entry?.messageWriter) return
+    let result: ReturnType<SessionMessageWriter['append']>
     try {
       const rawContent = JSON.stringify({ role: 'user', content: text })
       const normContent = JSON.stringify({ text })
-      const result = entry.messageWriter.append(
+      result = entry.messageWriter.append(
         {
           runtimeType: entry.runtimeType,
           kind: 'raw',
@@ -626,10 +687,19 @@ export class SessionRegistry {
           },
         ],
       )
-      this.projectCommitted(entry, result.committedThrough, result.normalizedMessages)
     } catch (err) {
       console.error(`[session-registry] writeUserPrompt failed for ${sessionId}:`, err)
       this.failProjection(entry, err)
+      return
+    }
+    try {
+      this.projectCommitted(entry, result.committedThrough, result.normalizedMessages)
+    } catch (projectionError) {
+      this.failMessageStream(entry, projectionError)
+      console.error(
+        `[session-registry] user prompt projection failed for ${sessionId}:`,
+        projectionError,
+      )
     }
   }
 
@@ -786,7 +856,7 @@ export class SessionRegistry {
     }
   }
 
-  /** Projector/store faults are terminal: expose them through the existing dead callback. */
+  /** Reader/projector faults are local to the message stream; Runtime remains active. */
   private failProjection(entry: SessionEntry, error: unknown): void {
     if (!this.entries.has(entry.sessionId)) return
     let message = error instanceof Error ? error.message : String(error)
@@ -809,10 +879,19 @@ export class SessionRegistry {
     })
   }
 
+  /** Reader/projector faults terminate only the current message stream. */
+  private failMessageStream(entry: SessionEntry, error: unknown): void {
+    if (!this.entries.has(entry.sessionId)) return
+    entry.buffer.fail(error)
+  }
+
   /** Fails an active session when any readonly projection consumer detects a store fault. */
   failMessageStore(sessionId: number, error: unknown): void {
     const entry = this.entries.get(sessionId)
-    if (entry) this.failProjection(entry, error)
+    if (entry) {
+      entry.buffer.fail(error)
+      console.error(`[session-registry] message store read failed for ${sessionId}:`, error)
+    }
   }
 
   /** 构建 createBufferSink 所需的 cleanup 对象 */
@@ -823,7 +902,7 @@ export class SessionRegistry {
       clearIdleTimer: (sessionId: number) => this.idleTimers.cancel(sessionId),
       releaseMessageResources: (entry: SessionEntry) => this.releaseMessageResources(entry),
       onMessageStoreError: (entry: SessionEntry, error: unknown) =>
-        this.failProjection(entry, error),
+        this.failMessageStore(entry.sessionId, error),
       onSessionDead: (sessionId: number, error: { code: string; message: string }) =>
         this.publishDead(sessionId, error),
       onTurnError: (sessionId: number, error: { code: string; message: string }) =>
@@ -846,12 +925,6 @@ export class SessionRegistry {
   /** Stops all reader-side activity before closing the only writer and releasing its lease. */
   private releaseMessageResources(entry: SessionEntry): void {
     const errors: unknown[] = []
-    try {
-      entry.messageReconciler?.stop()
-    } catch (error) {
-      errors.push(error)
-    }
-    entry.messageReconciler = undefined
     entry.projector = undefined
     try {
       entry.messageReader?.close()
@@ -903,4 +976,13 @@ export class SessionRegistry {
     if (!entry) throw new RpcError('SessionNotFound', `Session not found: ${sessionId}`)
     return entry
   }
+}
+
+function errorDetails(error: unknown): Record<string, unknown> {
+  if (!(error instanceof Error)) return { value: error }
+  const details: Record<string, unknown> = { name: error.name, message: error.message }
+  for (const property of Object.getOwnPropertyNames(error)) {
+    details[property] = Reflect.get(error, property)
+  }
+  return details
 }

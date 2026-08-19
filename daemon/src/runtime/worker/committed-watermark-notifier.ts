@@ -1,7 +1,12 @@
 export interface CommittedWatermarkNotifierOptions {
   send(committedThrough: number): Promise<void>
   retryDelaysMs?: readonly number[]
-  onFatal?(error: unknown): void | Promise<void>
+  onError?(error: unknown): void | Promise<void>
+}
+
+export interface CommittedWatermarkCallbackError extends Error {
+  readonly code?: string
+  readonly retryable?: boolean
 }
 
 /** Serial, monotonic Worker → Daemon commit notification with finite retry. */
@@ -9,7 +14,6 @@ export class CommittedWatermarkNotifier {
   private highestRequested = 0
   private notifiedThrough = 0
   private draining: Promise<void> | undefined
-  private fatalError: unknown
   private readonly retryDelaysMs: readonly number[]
 
   constructor(private readonly options: CommittedWatermarkNotifierOptions) {
@@ -20,7 +24,6 @@ export class CommittedWatermarkNotifier {
     if (!Number.isSafeInteger(committedThrough) || committedThrough < 0) {
       throw new Error(`invalid committed watermark: ${committedThrough}`)
     }
-    if (this.fatalError !== undefined) throw this.fatalError
     this.highestRequested = Math.max(this.highestRequested, committedThrough)
     if (this.notifiedThrough >= committedThrough) return
     if (!this.draining) {
@@ -37,9 +40,13 @@ export class CommittedWatermarkNotifier {
       try {
         await this.sendWithRetry(target)
       } catch (error) {
-        this.fatalError = error
-        await this.options.onFatal?.(error)
-        throw error
+        try {
+          await this.options.onError?.(error)
+        } catch (loggingError) {
+          console.error('committed watermark notification error logger failed', loggingError)
+        }
+        if (this.highestRequested > target) continue
+        return
       }
       this.notifiedThrough = target
     }
@@ -54,6 +61,7 @@ export class CommittedWatermarkNotifier {
         return
       } catch (error) {
         lastError = error
+        if (isNonRetryable(error)) break
       }
     }
     throw lastError
@@ -63,4 +71,12 @@ export class CommittedWatermarkNotifier {
     if (ms <= 0) return Promise.resolve()
     return new Promise((resolve) => setTimeout(resolve, ms))
   }
+}
+
+function isNonRetryable(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { retryable?: unknown }).retryable === false
+  )
 }

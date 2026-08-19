@@ -9,7 +9,6 @@ import { buildReplyReminder } from '../services/reply-reminder'
 import {
   MessageProjector,
   type ProjectionEffects,
-  SessionMessageReconciler,
   type SessionTerminalFact,
   type TurnEndedFact,
 } from './message-projector'
@@ -187,10 +186,6 @@ export function attachMessageProjection(
     observedThrough: reader.maxSeq(),
   })
   entry.projector = projector
-  entry.messageReconciler = new SessionMessageReconciler(projector, 1_000, (error) => {
-    cleanup.onMessageStoreError?.(entry, error)
-  })
-  entry.messageReconciler.start()
   return projector
 }
 
@@ -262,7 +257,12 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
       )
 
       if (output.continuationPrompt) pendingContinuationPrompt = output.continuationPrompt
-      projector.projectThrough(result.committedThrough)
+      try {
+        projector.projectThrough(result.committedThrough)
+      } catch (error) {
+        cleanup.onMessageStoreError?.(entry, error)
+        console.error(`[buffer-sink] message projection failed for ${entry.sessionId}:`, error)
+      }
     },
     onTerminal: (info) => {
       if (entry.status === 'closing') return
@@ -296,7 +296,15 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
               },
             ],
           )
-          projector.projectThrough(result.committedThrough)
+          try {
+            projector.projectThrough(result.committedThrough)
+          } catch (projectionError) {
+            cleanup.onMessageStoreError?.(entry, projectionError)
+            console.error(
+              `[buffer-sink] terminal message projection failed for ${entry.sessionId}:`,
+              projectionError,
+            )
+          }
         } catch (error) {
           applyTerminal(entry, cleanup, fact)
           cleanup.onSessionDead?.(entry.sessionId, {
@@ -331,7 +339,15 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
           },
           [],
         )
-        projector.projectThrough(result.committedThrough)
+        try {
+          projector.projectThrough(result.committedThrough)
+        } catch (projectionError) {
+          cleanup.onMessageStoreError?.(entry, projectionError)
+          console.error(
+            `[buffer-sink] turn terminal message projection failed for ${entry.sessionId}:`,
+            projectionError,
+          )
+        }
       }
     },
   }

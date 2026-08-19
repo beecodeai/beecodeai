@@ -7,6 +7,7 @@ import { WorkerStartupResultSchema } from '../runtime/worker/worker-protocol'
 const AttachParamsSchema = z
   .object({
     sessionId: z.number().int().positive().safe(),
+    workerInstanceId: z.string().min(1),
     pid: z.number().int().positive(),
   })
   .strict()
@@ -14,6 +15,7 @@ const AttachParamsSchema = z
 const BootstrapParamsSchema = z
   .object({
     sessionId: z.number().int().positive().safe(),
+    workerInstanceId: z.string().min(1),
     port: z.number().int().min(1).max(65_535),
   })
   .strict()
@@ -21,6 +23,7 @@ const BootstrapParamsSchema = z
 const MessageCommittedParamsSchema = z
   .object({
     sessionId: z.number().int().positive().safe(),
+    workerInstanceId: z.string().min(1),
     committedThrough: z.number().int().nonnegative(),
   })
   .strict()
@@ -31,7 +34,7 @@ export const handleRuntimeWorkerAttach: RpcHandler<Record<string, unknown>, null
 ) => {
   const params = parseInbound('daemon/runtimeWorker/attach', AttachParamsSchema, rawParams)
   try {
-    await runtimeWorkerRegistry.attach(params.sessionId, params.pid)
+    await runtimeWorkerRegistry.attach(params.sessionId, params.pid, params.workerInstanceId)
   } catch (error) {
     throw new RpcError('SessionNotFound', error instanceof Error ? error.message : String(error))
   }
@@ -41,7 +44,11 @@ export const handleRuntimeWorkerAttach: RpcHandler<Record<string, unknown>, null
 export const handleRuntimeWorkerBootstrap: RpcHandler = async (_ctx, rawParams) => {
   const params = parseInbound('daemon/runtimeWorker/bootstrap', BootstrapParamsSchema, rawParams)
   try {
-    return await runtimeWorkerRegistry.bootstrap(params.sessionId, params.port)
+    return await runtimeWorkerRegistry.bootstrap(
+      params.sessionId,
+      params.port,
+      params.workerInstanceId,
+    )
   } catch (error) {
     throw new RpcError('SessionNotFound', error instanceof Error ? error.message : String(error))
   }
@@ -57,7 +64,7 @@ export const handleRuntimeWorkerStartupResult: RpcHandler<Record<string, unknown
     rawParams,
   )
   try {
-    runtimeWorkerRegistry.reportStartupResult(params.sessionId, params)
+    runtimeWorkerRegistry.reportStartupResult(params.sessionId, params, params.workerInstanceId)
   } catch (error) {
     throw new RpcError('SessionNotFound', error instanceof Error ? error.message : String(error))
   }
@@ -73,6 +80,15 @@ export const handleRuntimeWorkerMessageCommitted: RpcHandler<
     MessageCommittedParamsSchema,
     rawParams,
   )
-  runtimeWorkerRegistry.reportCommitted(params.sessionId, params.committedThrough)
+  try {
+    runtimeWorkerRegistry.reportCommitted(
+      params.sessionId,
+      params.committedThrough,
+      params.workerInstanceId,
+    )
+  } catch (error) {
+    if (error instanceof RpcError) throw error
+    throw new RpcError('SessionNotFound', error instanceof Error ? error.message : String(error))
+  }
   return null
 }

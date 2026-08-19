@@ -374,6 +374,7 @@ export class SessionMessageReader {
   private readonly sessionId: number
   private readonly listNormalizedAfterStmt: Statement<unknown, SQLQueryBindings[]>
   private readonly listAfterStmt: Statement<unknown, SQLQueryBindings[]>
+  private readonly listAfterUnboundedStmt: Statement<unknown, SQLQueryBindings[]>
   private readonly listNormalizedPageStmt: Statement<unknown, SQLQueryBindings[]>
   private readonly listNormalizedRangeStmt: Statement<unknown, SQLQueryBindings[]>
   private readonly maxSeqStmt: Statement<unknown, SQLQueryBindings[]>
@@ -389,6 +390,10 @@ export class SessionMessageReader {
     this.listAfterStmt = this.db.prepare(/* sql */ `
       SELECT seq, createdAt, runtimeType, kind, contentType, refSeq, content
       FROM messages WHERE seq > ? AND seq <= ? ORDER BY seq ASC
+    `)
+    this.listAfterUnboundedStmt = this.db.prepare(/* sql */ `
+      SELECT seq, createdAt, runtimeType, kind, contentType, refSeq, content
+      FROM messages WHERE seq > ? ORDER BY seq ASC
     `)
     this.listNormalizedPageStmt = this.db.prepare(/* sql */ `
       SELECT seq, createdAt, runtimeType, kind, contentType, refSeq, content
@@ -410,6 +415,11 @@ export class SessionMessageReader {
 
   listAfter(afterSeq: number, throughSeq: number): SessionMessage[] {
     const rows = this.listAfterStmt.all(afterSeq, throughSeq) as MessageRow[]
+    return rows.map((row) => rowToSessionMessage(row, this.sessionId))
+  }
+
+  listAfterUnbounded(afterSeq: number): SessionMessage[] {
+    const rows = this.listAfterUnboundedStmt.all(afterSeq) as MessageRow[]
     return rows.map((row) => rowToSessionMessage(row, this.sessionId))
   }
 
@@ -450,6 +460,7 @@ export class SessionMessageReader {
   close(): void {
     this.listNormalizedAfterStmt.finalize()
     this.listAfterStmt.finalize()
+    this.listAfterUnboundedStmt.finalize()
     this.listNormalizedPageStmt.finalize()
     this.listNormalizedRangeStmt.finalize()
     this.maxSeqStmt.finalize()

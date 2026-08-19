@@ -125,6 +125,30 @@ describe('createBufferSink onRuntimeOutput → store contentType', () => {
     expect(entry.runtimeOutputCount).toBe(1)
   })
 
+  it('reports projector read failures without throwing into the Runtime consumer', () => {
+    const error = new Error('SQLiteError: disk I/O error')
+    reader.listAfter = vi.fn(() => {
+      throw error
+    })
+    const onMessageStoreError = vi.fn()
+    const sink = createBufferSink(entry, {
+      entries: new Map([[entry.sessionId, entry]]),
+      buffers: { remove: () => {} },
+      clearIdleTimer: () => {},
+      onMessageStoreError,
+    })
+
+    expect(() =>
+      sink.onRuntimeOutput({
+        raw: { source: 'test' },
+        normalized: [{ type: 'assistant' }] as never[],
+        rawContentType: 'sdk_message',
+      }),
+    ).not.toThrow()
+    expect(onMessageStoreError).toHaveBeenCalledWith(entry, error)
+    expect(entry.buffer.completed).toBe(false)
+  })
+
   it('does not let runtime death finalize a session already closing intentionally', () => {
     entry.status = 'closing'
     const entries = new Map([[entry.sessionId, entry]])

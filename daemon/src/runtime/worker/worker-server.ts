@@ -15,6 +15,7 @@ import {
 
 export interface WorkerServerOptions {
   sessionId: number
+  workerInstanceId: string
   daemonBaseUrl: string
   loadSession(
     config: WorkerStartConfig,
@@ -36,6 +37,20 @@ interface ActiveWorkerSession {
 }
 
 const MAX_BODY_BYTES = 8 * 1024 * 1024
+
+class DaemonCallbackError extends Error {
+  readonly retryable: boolean
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly data: unknown,
+    retryable: boolean,
+  ) {
+    super(message)
+    this.name = 'DaemonCallbackError'
+    this.retryable = retryable
+  }
+}
 
 export function createWorkerServer(options: WorkerServerOptions): WorkerServerHandle {
   const fetchImpl = options.fetchImpl ?? fetch
@@ -122,6 +137,23 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
     })
     const text = await response.text()
     if (!response.ok) {
+      let body: unknown
+      try {
+        body = text === '' ? undefined : JSON.parse(text)
+      } catch {
+        throw new Error(`daemon callback ${path} failed with HTTP ${response.status}: ${text}`)
+      }
+      if (body && typeof body === 'object' && 'code' in body && 'message' in body) {
+        const errorBody = body as { code: unknown; message: unknown; data?: unknown }
+        if (typeof errorBody.code === 'string' && typeof errorBody.message === 'string') {
+          throw new DaemonCallbackError(
+            errorBody.code,
+            `daemon callback ${path} failed: ${errorBody.message}`,
+            errorBody.data,
+            errorBody.code !== 'MessageProjectionFailed' && errorBody.code !== 'SessionNotFound',
+          )
+        }
+      }
       throw new Error(`daemon callback ${path} failed with HTTP ${response.status}: ${text}`)
     }
     let parsed: unknown
@@ -146,11 +178,15 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
           '/api/daemon/runtimeWorker/bootstrap',
           {
             sessionId: options.sessionId,
+            workerInstanceId: options.workerInstanceId,
             port,
           },
           WorkerStartConfigSchema,
         )
-        if (config.sessionId !== options.sessionId) {
+        if (
+          config.sessionId !== options.sessionId ||
+          config.workerInstanceId !== options.workerInstanceId
+        ) {
           throw new Error(`worker session mismatch: ${config.sessionId}`)
         }
         startedRuntimeType = config.runtimeType
@@ -171,6 +207,7 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
               {
                 status: 'resume-invalid',
                 sessionId: options.sessionId,
+                workerInstanceId: options.workerInstanceId,
                 reason: error.reason,
                 message: error.message,
               },
@@ -182,25 +219,19 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
           }
           throw error
         }
-        let workerSession: import('./worker-session').WorkerSession | undefined
         const notifier = new CommittedWatermarkNotifier({
           send: (committedThrough) =>
             postDaemon(
               '/api/daemon/runtimeWorker/messageCommitted',
-              { sessionId: options.sessionId, committedThrough },
+              {
+                sessionId: options.sessionId,
+                workerInstanceId: options.workerInstanceId,
+                committedThrough,
+              },
               z.null(),
             ).then(() => undefined),
-          onFatal: async (error) => {
-            fatalError = error
-            try {
-              if (workerSession) await workerSession.fail(error)
-              else await runtime.close()
-            } catch (cleanupError) {
-              console.error('[runtime-worker] fatal notification cleanup failed:', cleanupError)
-            } finally {
-              server.close()
-            }
-          },
+          onError: (error) =>
+            console.error('[runtime-worker] committed watermark notification failed:', error),
         })
         const session = new WorkerSession({
           session: runtime,
@@ -208,7 +239,6 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
           writer,
           notifyCommitted: (committedThrough) => notifier.notify(committedThrough),
         })
-        workerSession = session
         active = { runtime, session }
         void session.startOutputConsumer().catch(async (error) => {
           fatalError = error
@@ -225,6 +255,7 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
           {
             status: 'started',
             sessionId: options.sessionId,
+            workerInstanceId: options.workerInstanceId,
             runtimeSessionId: runtime.runtimeSessionId,
             warnings,
           },
@@ -249,6 +280,7 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
               {
                 status: 'failed',
                 sessionId: options.sessionId,
+                workerInstanceId: options.workerInstanceId,
                 message: error instanceof Error ? error.message : String(error),
               },
               z.null(),

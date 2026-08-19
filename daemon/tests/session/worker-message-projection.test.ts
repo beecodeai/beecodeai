@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { RpcError } from '../../src/errors'
 import type { RuntimeSessionHandle } from '../../src/runtime/interface'
 import { SessionMessageWriter } from '../../src/session/message-store/sqlite-store'
 import { SessionRegistry } from '../../src/session/registry'
@@ -155,7 +156,7 @@ describe('Pi Worker committed message projection', () => {
     writer.close()
   })
 
-  it('fails the active session when a watermark exceeds durable maxSeq', () => {
+  it('keeps Runtime active when a projection watermark has no matching rows', () => {
     const onSessionDead = vi.fn()
     const dir = mkdtempSync(join(tmpdir(), 'worker-projection-invalid-'))
     dirs.push(dir)
@@ -171,12 +172,9 @@ describe('Pi Worker committed message projection', () => {
       messageStorePath: storePath,
     })
 
-    expect(() => registry.projectWorkerMessages(335153, 1)).toThrow(/exceeds store maxSeq/)
-    expect(registry.get(335153)).toBeUndefined()
-    expect(onSessionDead).toHaveBeenCalledWith(
-      335153,
-      expect.objectContaining({ code: 'MESSAGE_PROJECTION_FAILED' }),
-    )
+    expect(() => registry.projectWorkerMessages(335153, 1)).not.toThrow()
+    expect(registry.get(335153)).toBeDefined()
+    expect(onSessionDead).not.toHaveBeenCalled()
     writer.close()
   })
 
@@ -270,6 +268,41 @@ describe('Pi Worker committed message projection', () => {
     writer.close()
   })
 
+  it('finishes a normal close when only the daemon final projection fails', async () => {
+    const onSessionClosed = vi.fn()
+    const onSessionDead = vi.fn()
+    const handle = makeHandle()
+    handle.close = vi
+      .fn()
+      .mockRejectedValue(new RpcError('MessageProjectionFailed', 'disk I/O error'))
+    const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionClosed, onSessionDead })
+    const { writer } = setup(handle, registry)
+
+    await expect(registry.close(335153)).resolves.toBeUndefined()
+
+    expect(registry.get(335153)).toBeUndefined()
+    expect(onSessionClosed).toHaveBeenCalledOnce()
+    expect(onSessionDead).not.toHaveBeenCalled()
+    writer.close()
+  })
+
+  it('keeps a closed session terminal when local final projection fails', async () => {
+    const onSessionClosed = vi.fn()
+    const onSessionDead = vi.fn()
+    const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionClosed, onSessionDead })
+    const { entry, writer } = setup(makeHandle(), registry)
+    entry.messageReader!.listAfter = vi.fn(() => {
+      throw new Error('SQLiteError: disk I/O error')
+    })
+
+    await expect(registry.close(335153)).resolves.toBeUndefined()
+
+    expect(registry.get(335153)).toBeUndefined()
+    expect(onSessionClosed).toHaveBeenCalledOnce()
+    expect(onSessionDead).not.toHaveBeenCalled()
+    writer.close()
+  })
+
   it('reconciles durable rows and marks the session dead after an unexpected Worker exit', () => {
     const onSessionDead = vi.fn()
     const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionDead })
@@ -295,7 +328,7 @@ describe('Pi Worker committed message projection', () => {
       ],
     )
 
-    registry.failWorkerSession(335153, new Error('worker exited code=9'))
+    registry.failWorkerSession(335153, new Error('worker exited code=9'), 'worker-instance-1')
 
     expect(events).toHaveLength(1)
     expect(registry.get(335153)).toBeUndefined()
@@ -303,6 +336,46 @@ describe('Pi Worker committed message projection', () => {
       code: 'RUNTIME_WORKER_EXITED',
       message: 'worker exited code=9',
     })
+    writer.close()
+  })
+
+  it('logs structured SQLite details when unexpected-exit tail projection fails', () => {
+    const onSessionDead = vi.fn()
+    const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionDead })
+    const { entry, writer } = setup(makeHandle(), registry)
+    const sqliteError = Object.assign(new Error('disk I/O error'), {
+      code: 'SQLITE_IOERR',
+      errno: 10,
+    })
+    entry.projector!.projectRemaining = () => {
+      throw sqliteError
+    }
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+    registry.failWorkerSession(335153, new Error('worker exited code=9'), 'worker-instance-1')
+
+    expect(consoleError).toHaveBeenCalledWith(
+      '[session-registry] final Worker message projection failed',
+      expect.objectContaining({
+        sessionId: 335153,
+        workerInstanceId: 'worker-instance-1',
+        operation: 'projectRemaining',
+        observedThrough: 0,
+        committedThrough: null,
+        messageStorePath: expect.stringContaining('session.sqlite'),
+        error: expect.objectContaining({
+          name: 'Error',
+          message: 'disk I/O error',
+          code: 'SQLITE_IOERR',
+          errno: 10,
+        }),
+      }),
+    )
+    expect(onSessionDead).toHaveBeenCalledWith(335153, {
+      code: 'RUNTIME_WORKER_EXITED',
+      message: 'worker exited code=9; final message reconciliation failed: disk I/O error',
+    })
+    consoleError.mockRestore()
     writer.close()
   })
 
