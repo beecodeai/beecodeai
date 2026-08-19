@@ -153,7 +153,8 @@ export async function runAgentSelfTest(
     terminalClosed = false,
     comment = false
   const relayController = new AbortController()
-  let relayDone: Promise<void> | undefined, relayError: unknown
+  let relayDone = Promise.resolve(),
+    relayError: unknown
   let relaySubscribed = false,
     relayEnded = false
   let cleanupAttempted = false
@@ -198,6 +199,7 @@ export async function runAgentSelfTest(
       if (isTurnCompleted(value.event, sessionId)) turnCompleted = true
       if (isClosedTerminal(value.event, sessionId)) terminalClosed = true
     })
+      .then(() => undefined)
       .catch((error) => {
         relayError = error
       })

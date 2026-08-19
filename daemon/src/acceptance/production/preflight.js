@@ -10,7 +10,17 @@ export const ACCEPTANCE_SECRET_NAMES = /** @type {const} */ ([
   'ACCEPTANCE_OPENAI_RESPONSE_API_KEY',
 ])
 
+export const ACCEPTANCE_CONFIG_NAMES = /** @type {const} */ ([
+  'ACCEPTANCE_ANTHROPIC_BASE_URL',
+  'ACCEPTANCE_ANTHROPIC_MODEL',
+  'ACCEPTANCE_OPENAI_BASE_URL',
+  'ACCEPTANCE_OPENAI_MODEL',
+  'ACCEPTANCE_OPENAI_RESPONSE_BASE_URL',
+  'ACCEPTANCE_OPENAI_RESPONSE_MODEL',
+])
+
 /** @typedef {(typeof ACCEPTANCE_SECRET_NAMES)[number]} AcceptanceSecretName */
+/** @typedef {(typeof ACCEPTANCE_CONFIG_NAMES)[number]} AcceptanceConfigName */
 /** @typedef {(typeof MANAGED_RUNTIME_MANIFEST)[import('../../runtime/managed-runtime-manifest.js').ManagedRuntimeType]['acceptance']['providerProfile']} ProviderProfile */
 
 /** @type {Record<ProviderProfile, AcceptanceSecretName>} */
@@ -32,9 +42,9 @@ export function runtimePreflightPlan() {
   })
 }
 
-/** @param {string} content @returns {Record<AcceptanceSecretName, string>} */
+/** @param {string} content @returns {Record<AcceptanceSecretName | AcceptanceConfigName, string>} */
 export function parseAcceptanceEnv(content) {
-  /** @type {Partial<Record<AcceptanceSecretName, string>>} */
+  /** @type {Partial<Record<AcceptanceSecretName | AcceptanceConfigName, string>>} */
   const values = Object.create(null)
   for (const line of content.split(/\r?\n/u)) {
     const trimmed = line.trim()
@@ -43,18 +53,21 @@ export function parseAcceptanceEnv(content) {
     if (separator < 1) throw new Error('Invalid acceptance env line')
     const name = trimmed.slice(0, separator).trim()
     const value = trimmed.slice(separator + 1).trim()
-    if (!ACCEPTANCE_SECRET_NAMES.includes(/** @type {AcceptanceSecretName} */ (name)))
+    if (
+      !ACCEPTANCE_SECRET_NAMES.includes(/** @type {AcceptanceSecretName} */ (name)) &&
+      !ACCEPTANCE_CONFIG_NAMES.includes(/** @type {AcceptanceConfigName} */ (name))
+    )
       throw new Error(`Unknown acceptance env key: ${name}`)
-    const secretName = /** @type {AcceptanceSecretName} */ (name)
-    if (Object.hasOwn(values, secretName))
-      throw new Error(`Duplicate acceptance env key: ${secretName}`)
-    if (!value) throw new Error(`Acceptance env key is empty: ${secretName}`)
-    values[secretName] = value
+    const configName = /** @type {AcceptanceSecretName | AcceptanceConfigName} */ (name)
+    if (Object.hasOwn(values, configName))
+      throw new Error(`Duplicate acceptance env key: ${configName}`)
+    if (!value) throw new Error(`Acceptance env key is empty: ${configName}`)
+    values[configName] = value
   }
   for (const name of ACCEPTANCE_SECRET_NAMES) {
     if (!Object.hasOwn(values, name)) throw new Error(`Missing acceptance env key: ${name}`)
   }
-  return /** @type {Record<AcceptanceSecretName, string>} */ (values)
+  return /** @type {Record<AcceptanceSecretName | AcceptanceConfigName, string>} */ (values)
 }
 
 /** @param {number} mode */

@@ -75,5 +75,7 @@ if (
   process.argv[1] &&
   fileURLToPath(import.meta.url) === fileURLToPath(pathToFileURL(process.argv[1]))
 ) {
-  process.exitCode = await runReleaseAcceptance(process.argv.slice(2))
+  const exitCode = await runReleaseAcceptance(process.argv.slice(2))
+  await new Promise((resolve) => process.stderr.write('', resolve))
+  process.exit(exitCode)
 }

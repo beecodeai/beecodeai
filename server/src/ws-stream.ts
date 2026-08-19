@@ -6,7 +6,7 @@ import { IdSchema } from './business-shared.js'
 import { computers, sessions, taskEvents, tasks as taskTable } from './db/schema.js'
 import type { ServerDependencies } from './dependencies.js'
 import { taskEventRow } from './task-events.js'
-import { logRelayError, openRelay } from './ws-relay.js'
+import { logRelayError, openRelay, RelayTransportError } from './ws-relay.js'
 
 const inbound = z.discriminatedUnion('type', [
   z
@@ -53,6 +53,18 @@ function send(ws: WebSocket, value: unknown) {
   return new Promise<void>((resolve, reject) => {
     if (ws.readyState !== WebSocket.OPEN) return reject(new Error('WebSocketClosed'))
     ws.send(JSON.stringify(value), (error) => (error ? reject(error) : resolve()))
+  })
+}
+function waitForRelayRetry(signal: AbortSignal, delayMs: number): Promise<void> {
+  if (signal.aborted) return Promise.resolve()
+  return new Promise((resolve) => {
+    const timer = setTimeout(done, delayMs)
+    signal.addEventListener('abort', done, { once: true })
+    function done() {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', done)
+      resolve()
+    }
   })
 }
 class SendLane {
@@ -122,9 +134,35 @@ export function attachStreamWebSocket(
           const controller = new AbortController()
           const start = async () => {
             await previous?.done.catch(() => {})
-            await openRelay(deps, msg.sessionId, msg.lastSeq, msg.requestId, controller, (value) =>
-              lane.send(value),
-            )
+            let lastSeq = msg.lastSeq
+            let announce = true
+            let retry = 0
+            while (!controller.signal.aborted) {
+              try {
+                const outcome = await openRelay(
+                  deps,
+                  msg.sessionId,
+                  lastSeq,
+                  msg.requestId,
+                  controller,
+                  (value) => lane.send(value),
+                  announce,
+                )
+                if (!outcome.subscribed || outcome.terminal) return
+                lastSeq = outcome.lastSeq
+                announce = false
+                retry = 0
+              } catch (error) {
+                if (!(error instanceof RelayTransportError)) throw error
+                lastSeq = error.lastSeq
+                announce = false
+                retry += 1
+              }
+              await waitForRelayRetry(
+                controller.signal,
+                Math.min(100 * 2 ** Math.max(retry - 1, 0), 1_000),
+              )
+            }
           }
           const done = start()
             .catch(async (error) => {

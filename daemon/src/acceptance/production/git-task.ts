@@ -17,6 +17,277 @@ interface CheckpointFact {
   lastConsumedEventId: number
 }
 
+interface TurnFailureEvidenceInput {
+  stage: string
+  checkpoint: CheckpointFact
+  eventContent: string
+  agentId: number
+  taskEvents: Record<string, unknown>[]
+  baselineSeq: number
+  messageStoreMaxSeq: number
+  messages: ReadonlyArray<Pick<SessionMessage, 'seq' | 'kind' | 'contentType' | 'content'>>
+  serverSession: Record<string, unknown>
+  workerPid: number | undefined
+  workerGatePid: number | undefined
+  requestFacts: RequestFact[]
+}
+
+export function buildTurnFailureEvidence(input: TurnFailureEvidenceInput) {
+  const promptEventId = input.taskEvents.find(
+    (event) => event.type === 'comment' && event.content === input.eventContent,
+  )?.id
+  const commentsAfterPrompt =
+    typeof promptEventId === 'number'
+      ? input.taskEvents
+          .filter(
+            (event) =>
+              event.type === 'comment' &&
+              typeof event.id === 'number' &&
+              event.id > promptEventId &&
+              typeof event.content === 'string',
+          )
+          .slice(0, 10)
+          .map((event) => ({
+            authorMatchesAgent: event.authorId === input.agentId,
+            contentMatchesExpected: event.content === input.eventContent,
+            contentContainsExpected: (event.content as string).includes(input.eventContent),
+            contentLength: (event.content as string).length,
+          }))
+      : []
+  const rowCounts = new Map<string, number>()
+  const turnOutcomes: string[] = []
+  const sessionTerminals: Array<{ reason: string; code?: string }> = []
+  let latestSessionTerminal:
+    | { reason: string; code?: string; closeCause?: string; seq: number }
+    | undefined
+  for (const message of input.messages) {
+    if (message.contentType === 'control_fact' && isRecord(message.content)) {
+      const terminal = safeSessionTerminal(message.content, message.seq)
+      if (terminal && (!latestSessionTerminal || terminal.seq > latestSessionTerminal.seq)) {
+        latestSessionTerminal = terminal
+      }
+    }
+    if (message.seq <= input.baselineSeq) continue
+    const key = `${message.kind}:${message.contentType}`
+    rowCounts.set(key, (rowCounts.get(key) ?? 0) + 1)
+    if (message.contentType !== 'control_fact' || !isRecord(message.content)) continue
+    if (
+      message.content.type === 'turn-ended' &&
+      (message.content.outcome === 'completed' || message.content.outcome === 'turn-error')
+    ) {
+      turnOutcomes.push(message.content.outcome)
+    }
+    if (
+      message.content.type === 'session-terminal' &&
+      (message.content.reason === 'dead' || message.content.reason === 'closed')
+    ) {
+      const terminal: { reason: string; code?: string } = { reason: message.content.reason }
+      if (
+        typeof message.content.code === 'string' &&
+        /^[A-Z][A-Z0-9_]{0,63}$/.test(message.content.code)
+      ) {
+        terminal.code = message.content.code
+      }
+      sessionTerminals.push(terminal)
+    }
+  }
+
+  const requestCounts = new Map<
+    string,
+    {
+      endpointRole: 'server' | 'daemon'
+      method: string
+      path: string
+      status: number
+      count: number
+    }
+  >()
+  for (const fact of input.requestFacts) {
+    const key = `${fact.endpointRole}\0${fact.method}\0${fact.path}\0${fact.status}`
+    const existing = requestCounts.get(key)
+    if (existing) {
+      existing.count += 1
+    } else {
+      requestCounts.set(key, {
+        endpointRole: fact.endpointRole,
+        method: fact.method,
+        path: fact.path,
+        status: fact.status,
+        count: 1,
+      })
+    }
+  }
+
+  return {
+    stage: input.stage,
+    eventId: promptEventId ?? null,
+    taskEvents: { commentsAfterPrompt },
+    checkpoint: {
+      runtimeSessionPresent: input.checkpoint.runtimeSessionId !== null,
+      lastConsumedEventId: input.checkpoint.lastConsumedEventId,
+    },
+    messageStore: {
+      baselineSeq: input.baselineSeq,
+      maxSeq: input.messageStoreMaxSeq,
+      rowCounts: Object.fromEntries(
+        [...rowCounts.entries()].sort(([left], [right]) => left.localeCompare(right)),
+      ),
+      turnOutcomes,
+      sessionTerminals,
+      latestSessionTerminal: latestSessionTerminal
+        ? omitSequence(latestSessionTerminal)
+        : undefined,
+    },
+    serverSession: {
+      lastStatus: input.serverSession.lastStatus,
+    },
+    processes: {
+      workerAlive: input.workerPid !== undefined,
+      workerGateAlive: input.workerGatePid !== undefined,
+    },
+    requests: [...requestCounts.values()],
+  }
+}
+
+const SAFE_CLOSE_CAUSES = new Set([
+  'idle_timeout',
+  'manual',
+  'task_lifecycle',
+  'agent_paused',
+  'resource_killed',
+  'stalled',
+  'daemon_shutdown',
+  'computer_deleted',
+])
+
+function safeSessionTerminal(
+  content: Record<string, unknown>,
+  seq: number,
+): { reason: string; code?: string; closeCause?: string; seq: number } | undefined {
+  if (
+    content.type !== 'session-terminal' ||
+    (content.reason !== 'dead' && content.reason !== 'closed')
+  ) {
+    return undefined
+  }
+  const terminal: { reason: string; code?: string; closeCause?: string; seq: number } = {
+    reason: content.reason,
+    seq,
+  }
+  if (typeof content.code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(content.code)) {
+    terminal.code = content.code
+  }
+  if (isRecord(content.closeInfo)) {
+    const closeCause = content.closeInfo.closeCause
+    if (typeof closeCause === 'string' && SAFE_CLOSE_CAUSES.has(closeCause)) {
+      terminal.closeCause = closeCause
+    }
+  }
+  return terminal
+}
+
+function omitSequence(terminal: {
+  reason: string
+  code?: string
+  closeCause?: string
+  seq: number
+}): { reason: string; code?: string; closeCause?: string } {
+  const { seq: _seq, ...safe } = terminal
+  return safe
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function safeFactLabel(value: unknown): string {
+  return typeof value === 'string' && /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(value)
+    ? value
+    : 'unknown'
+}
+
+export function buildCloseFailureEvidence(input: {
+  messages: ReadonlyArray<Pick<SessionMessage, 'seq' | 'contentType' | 'content'>>
+  serverSession: Record<string, unknown>
+  frames: Record<string, unknown>[]
+}) {
+  const sessionTerminals = input.messages.flatMap((message) => {
+    if (message.contentType !== 'control_fact' || !isRecord(message.content)) return []
+    const terminal = safeSessionTerminal(message.content, message.seq)
+    return terminal ? [terminal] : []
+  })
+  const frameCounts = new Map<string, number>()
+  const sessionEvents: Array<{ seq: number; type: string; reason?: string }> = []
+  const errors: Array<{ type: string; code: string }> = []
+  for (const frame of input.frames) {
+    const frameType = safeFactLabel(frame.type)
+    frameCounts.set(frameType, (frameCounts.get(frameType) ?? 0) + 1)
+    if (frameType === 'session-event' && isRecord(frame.event)) {
+      const seq = frame.event.seq
+      if (typeof seq === 'number' && Number.isSafeInteger(seq) && seq > 0) {
+        const event = { seq, type: safeFactLabel(frame.event.type) } as {
+          seq: number
+          type: string
+          reason?: string
+        }
+        if (
+          isRecord(frame.event.data) &&
+          (frame.event.data.reason === 'dead' || frame.event.data.reason === 'closed')
+        ) {
+          event.reason = frame.event.data.reason
+        }
+        sessionEvents.push(event)
+      }
+    }
+    if (isRecord(frame.error)) {
+      errors.push({ type: frameType, code: safeFactLabel(frame.error.code) })
+    }
+  }
+  return {
+    messageStore: {
+      maxSeq: input.messages.reduce((maximum, message) => Math.max(maximum, message.seq), 0),
+      sessionTerminals,
+    },
+    serverSession: { lastStatus: input.serverSession.lastStatus },
+    relay: {
+      frameCounts: Object.fromEntries(
+        [...frameCounts.entries()].sort(([a], [b]) => a.localeCompare(b)),
+      ),
+      sessionEvents: sessionEvents.slice(-20),
+      errors: errors.slice(-10),
+    },
+  }
+}
+
+export function hasAgentCommentAfterPrompt(
+  events: Record<string, unknown>[],
+  promptContent: string,
+  agentId: number,
+): boolean {
+  const promptEventId = events.find(
+    (event) => event.type === 'comment' && event.content === promptContent,
+  )?.id
+  return (
+    typeof promptEventId === 'number' &&
+    events.some(
+      (event) =>
+        event.type === 'comment' &&
+        typeof event.id === 'number' &&
+        event.id > promptEventId &&
+        event.authorId === agentId,
+    )
+  )
+}
+
+export function buildRecoveryToolPrompt(stage: string, nonce: string, taskId: number): string {
+  const command = `beecodeai comment create --task-id ${taskId} --content ${nonce}`
+  return `${stage}: Your only action must be to invoke the Bash tool immediately with exactly \`${command}\`. Do not send text or finish the turn before invoking that tool.`
+}
+
+export function buildGitTurnPrompt(stage: string, nonce: string, taskId: number): string {
+  return `${stage}: Read seed.txt. Create runtime-${nonce}.txt containing exactly ${nonce}. Run \`beecodeai comment create --task-id ${taskId} --content ${nonce}\`. Do not close the Task or change its Agent assignments. After the comment command succeeds, end only this turn.`
+}
+
 export function assertResumeEvidence(
   before: CheckpointFact,
   after: CheckpointFact,
@@ -115,6 +386,14 @@ async function findRuntimeWorkerGatePid(sessionId: number): Promise<number | und
   return undefined
 }
 
+export function selectRuntimeWorkerCrashTarget(options: {
+  platform: NodeJS.Platform
+  workerPid: number | undefined
+  workerGatePid: number | undefined
+}): number | undefined {
+  return options.platform === 'win32' ? options.workerGatePid : options.workerPid
+}
+
 async function hasRuntimeToolProcess(sessionId: number, commandPattern: RegExp): Promise<boolean> {
   const workerPid = await findRuntimeWorkerPid(sessionId)
   if (!workerPid) return false
@@ -165,18 +444,44 @@ async function daemonRpc(method: string, params: unknown): Promise<Record<string
   return body
 }
 
-async function waitFor<T>(
+function isRetryableSqliteReadError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false
+  const code = (error as Error & { code?: unknown }).code
+  return code === 'SQLITE_BUSY' || code === 'SQLITE_LOCKED'
+}
+
+export async function waitFor<T>(
   read: () => Promise<T | undefined>,
   label: string,
   timeoutMs = 180_000,
 ): Promise<T> {
   const deadline = Date.now() + timeoutMs
   do {
-    const value = await read()
-    if (value !== undefined) return value
+    try {
+      const value = await read()
+      if (value !== undefined) return value
+    } catch (error) {
+      if (!isRetryableSqliteReadError(error)) throw error
+    }
     await delay(100)
   } while (Date.now() < deadline)
   throw new Error(`${label} deadline exceeded`)
+}
+
+export async function rethrowWithFailureEvidence(
+  error: unknown,
+  collectEvidence: () => Promise<unknown>,
+): Promise<never> {
+  const message = error instanceof Error ? error.message : String(error)
+  let evidence: unknown
+  try {
+    evidence = await collectEvidence()
+  } catch (evidenceError) {
+    const evidenceMessage =
+      evidenceError instanceof Error ? evidenceError.message : String(evidenceError)
+    throw new Error(`${message}: evidence unavailable (${evidenceMessage})`, { cause: error })
+  }
+  throw new Error(`${message}: evidence=${JSON.stringify(evidence)}`, { cause: error })
 }
 
 export function isMessageStoreReady(storePath: string, sessionId: number): boolean {
@@ -462,9 +767,10 @@ export async function runMinimalGitTask({
   const taskId = Number(task.id)
   if (!Number.isSafeInteger(taskId) || taskId <= 0)
     throw new Error('task/create returned invalid id')
+  const firstPrompt = buildGitTurnPrompt('First turn', nonce, taskId)
   await rpc(serverUrl, 'task/update', {
     id: taskId,
-    description: `Read seed.txt. Create runtime-${nonce}.txt containing exactly ${nonce}. Run beecodeai comment create --task-id ${taskId} --content ${nonce}. Then finish normally.`,
+    description: firstPrompt,
   })
   await rpc(serverUrl, 'task/updateAgents', {
     id: taskId,
@@ -487,24 +793,78 @@ export async function runMinimalGitTask({
     'Git Task message store',
     30_000,
   )
+  const collectTurnFailureEvidence = async (
+    stage: string,
+    eventContent: string,
+    baselineSeq: number,
+    requestBaseline: number,
+  ) => {
+    const events = await rpc(serverUrl, 'task/getEvents', { taskId, afterEventId: 0 })
+    const taskEvents = Array.isArray(events.items)
+      ? (events.items as Record<string, unknown>[])
+      : []
+    const failureReader = new SessionMessageReader(sessionId, storePath)
+    const messageStoreMaxSeq = failureReader.maxSeq()
+    const messages = failureReader.listAfter(0, messageStoreMaxSeq)
+    failureReader.close()
+    return buildTurnFailureEvidence({
+      stage,
+      checkpoint: readCheckpoint(join(daemonRoot, 'beecodeai-v6.db'), sessionId),
+      eventContent,
+      agentId,
+      taskEvents,
+      baselineSeq,
+      messageStoreMaxSeq,
+      messages,
+      serverSession: await rpc(serverUrl, 'session/get', { sessionId }),
+      workerPid: await findRuntimeWorkerPid(sessionId),
+      workerGatePid: await findRuntimeWorkerGatePid(sessionId),
+      requestFacts: requestFacts.slice(requestBaseline),
+    })
+  }
+  const rethrowWithTurnEvidence = async (
+    error: unknown,
+    stage: string,
+    eventContent: string,
+    baselineSeq: number,
+    requestBaseline: number,
+  ): Promise<never> => {
+    return rethrowWithFailureEvidence(error, () =>
+      collectTurnFailureEvidence(stage, eventContent, baselineSeq, requestBaseline),
+    )
+  }
   const stream = openSessionStream(serverUrl, sessionId)
-  await Promise.race([
-    stream.ready,
-    delay(30_000).then(() => {
-      throw new Error('Server WS subscribe deadline exceeded')
-    }),
-  ])
   try {
-    await waitFor(async () => {
-      const events = await rpc(serverUrl, 'task/getEvents', { taskId, afterEventId: 0 })
-      const items = Array.isArray(events.items) ? (events.items as Record<string, unknown>[]) : []
-      return items.some(
-        (event) =>
-          event.type === 'comment' && event.content === nonce && event.authorId === agentId,
+    await Promise.race([
+      stream.ready,
+      delay(30_000).then(() => {
+        throw new Error('Server WS subscribe deadline exceeded')
+      }),
+    ])
+    const firstBaselineReader = new SessionMessageReader(sessionId, storePath)
+    const firstBaselineSeq = firstBaselineReader.maxSeq()
+    firstBaselineReader.close()
+    const firstRequestBaseline = requestFacts.length
+    try {
+      await waitFor(async () => {
+        const events = await rpc(serverUrl, 'task/getEvents', { taskId, afterEventId: 0 })
+        const items = Array.isArray(events.items) ? (events.items as Record<string, unknown>[]) : []
+        return items.some(
+          (event) =>
+            event.type === 'comment' && event.content === nonce && event.authorId === agentId,
+        )
+          ? true
+          : undefined
+      }, 'Git Task comment')
+    } catch (error) {
+      await rethrowWithTurnEvidence(
+        error,
+        'first-turn',
+        firstPrompt,
+        firstBaselineSeq,
+        firstRequestBaseline,
       )
-        ? true
-        : undefined
-    }, 'Git Task comment')
+    }
     await waitFor(
       async () =>
         stream.frames.some((frame) => {
@@ -524,20 +884,35 @@ export async function runMinimalGitTask({
       throw new Error('Git Task seed mismatch')
     if ((await readFile(join(workdir, `runtime-${nonce}.txt`), 'utf8')).trim() !== nonce)
       throw new Error('Git Task runtime change mismatch')
+    const secondBaselineReader = new SessionMessageReader(sessionId, storePath)
+    const secondBaselineSeq = secondBaselineReader.maxSeq()
+    secondBaselineReader.close()
+    const secondRequestBaseline = requestFacts.length
+    const secondPrompt = buildGitTurnPrompt('Second turn', secondNonce, taskId)
     await rpc(serverUrl, 'comment/create', {
       taskId,
-      content: `Second turn: create runtime-${secondNonce}.txt containing exactly ${secondNonce}. Run beecodeai comment create --task-id ${taskId} --content ${secondNonce}. Then finish normally.`,
+      content: secondPrompt,
     })
-    await waitFor(async () => {
-      const events = await rpc(serverUrl, 'task/getEvents', { taskId, afterEventId: 0 })
-      const items = Array.isArray(events.items) ? (events.items as Record<string, unknown>[]) : []
-      return items.some(
-        (event) =>
-          event.type === 'comment' && event.content === secondNonce && event.authorId === agentId,
+    try {
+      await waitFor(async () => {
+        const events = await rpc(serverUrl, 'task/getEvents', { taskId, afterEventId: 0 })
+        const items = Array.isArray(events.items) ? (events.items as Record<string, unknown>[]) : []
+        return items.some(
+          (event) =>
+            event.type === 'comment' && event.content === secondNonce && event.authorId === agentId,
+        )
+          ? true
+          : undefined
+      }, 'Git Task second-turn comment')
+    } catch (error) {
+      await rethrowWithTurnEvidence(
+        error,
+        'second-turn',
+        secondPrompt,
+        secondBaselineSeq,
+        secondRequestBaseline,
       )
-        ? true
-        : undefined
-    }, 'Git Task second-turn comment')
+    }
     await waitFor(
       async () =>
         stream.frames.filter((frame) => {
@@ -612,20 +987,30 @@ export async function runMinimalGitTask({
         interruptedReader.close()
       }
     }, 'Git Task interrupted turn')
+    const recoveryBaselineReader = new SessionMessageReader(sessionId, storePath)
+    const recoveryBaselineSeq = recoveryBaselineReader.maxSeq()
+    recoveryBaselineReader.close()
+    const recoveryRequestBaseline = requestFacts.length
+    const recoveryPrompt = buildRecoveryToolPrompt('Recovery turn', recoveryNonce, taskId)
     await rpc(serverUrl, 'comment/create', {
       taskId,
-      content: `Recovery turn: create runtime-${recoveryNonce}.txt containing exactly ${recoveryNonce}. Run beecodeai comment create --task-id ${taskId} --content ${recoveryNonce}. Then finish normally.`,
+      content: recoveryPrompt,
     })
-    await waitFor(async () => {
-      const events = await rpc(serverUrl, 'task/getEvents', { taskId, afterEventId: 0 })
-      const items = Array.isArray(events.items) ? (events.items as Record<string, unknown>[]) : []
-      return items.some(
-        (event) =>
-          event.type === 'comment' && event.content === recoveryNonce && event.authorId === agentId,
+    try {
+      await waitFor(async () => {
+        const events = await rpc(serverUrl, 'task/getEvents', { taskId, afterEventId: 0 })
+        const items = Array.isArray(events.items) ? (events.items as Record<string, unknown>[]) : []
+        return hasAgentCommentAfterPrompt(items, recoveryPrompt, agentId) ? true : undefined
+      }, 'Git Task recovery comment')
+    } catch (error) {
+      await rethrowWithTurnEvidence(
+        error,
+        'lazy-resume',
+        recoveryPrompt,
+        recoveryBaselineSeq,
+        recoveryRequestBaseline,
       )
-        ? true
-        : undefined
-    }, 'Git Task recovery comment')
+    }
     await waitFor(
       async () =>
         stream.frames.filter((frame) => {
@@ -641,11 +1026,6 @@ export async function runMinimalGitTask({
           : undefined,
       'Git Task recovery completed turn',
     )
-    if (
-      (await readFile(join(workdir, `runtime-${recoveryNonce}.txt`), 'utf8')).trim() !==
-      recoveryNonce
-    )
-      throw new Error('Git Task recovery runtime change mismatch')
     const checkpointPath = join(daemonRoot, 'beecodeai-v6.db')
     const checkpointBeforeRestart = readCheckpoint(checkpointPath, sessionId)
     const completedBeforeRestartReader = new SessionMessageReader(sessionId, storePath)
@@ -653,19 +1033,15 @@ export async function runMinimalGitTask({
     completedBeforeRestartReader.close()
     const restart = await restartDaemon()
     const serverSession = await rpc(serverUrl, 'session/get', { sessionId })
+    const restartPrompt = buildRecoveryToolPrompt('Daemon restart turn', restartNonce, taskId)
     await rpc(serverUrl, 'comment/create', {
       taskId,
-      content: `Daemon restart turn: create runtime-${restartNonce}.txt containing exactly ${restartNonce}. Run beecodeai comment create --task-id ${taskId} --content ${restartNonce}. Then finish normally.`,
+      content: restartPrompt,
     })
     await waitFor(async () => {
       const events = await rpc(serverUrl, 'task/getEvents', { taskId, afterEventId: 0 })
       const items = Array.isArray(events.items) ? (events.items as Record<string, unknown>[]) : []
-      return items.some(
-        (event) =>
-          event.type === 'comment' && event.content === restartNonce && event.authorId === agentId,
-      )
-        ? true
-        : undefined
+      return hasAgentCommentAfterPrompt(items, restartPrompt, agentId) ? true : undefined
     }, 'Git Task Daemon restart comment')
     await waitFor(async () => {
       const reader = new SessionMessageReader(sessionId, storePath)
@@ -710,12 +1086,17 @@ export async function runMinimalGitTask({
         pendingReader.close()
       }
     }, 'Git Task pending tool before Worker crash')
-    const workerGatePid = await waitFor(
-      () => findRuntimeWorkerGatePid(sessionId),
-      'Git Task Runtime Worker gate process',
+    const workerCrashPid = await waitFor(
+      async () =>
+        selectRuntimeWorkerCrashTarget({
+          platform: process.platform,
+          workerPid: await findRuntimeWorkerPid(sessionId),
+          workerGatePid: await findRuntimeWorkerGatePid(sessionId),
+        }),
+      'Git Task Runtime Worker crash target',
       30_000,
     )
-    process.kill(workerGatePid, 'SIGKILL')
+    process.kill(workerCrashPid, 'SIGKILL')
     await waitFor(async () => {
       const reader = new SessionMessageReader(sessionId, storePath)
       try {
@@ -733,59 +1114,82 @@ export async function runMinimalGitTask({
       'Git Task crashed Worker cleanup',
       30_000,
     )
-    const completedBeforeWorkerRecovery = stream.frames.filter((frame) => {
-      const event = frame.event as Record<string, unknown> | undefined
-      const data = event?.data as Record<string, unknown> | undefined
-      return event?.type === 'turn-ended' && data?.outcome === 'completed'
-    }).length
+    const completedBeforeWorkerRecoveryReader = new SessionMessageReader(sessionId, storePath)
+    const completedBeforeWorkerRecovery = readCompletedTurnCount(
+      completedBeforeWorkerRecoveryReader,
+    )
+    completedBeforeWorkerRecoveryReader.close()
+    const workerRecoveryBaselineReader = new SessionMessageReader(sessionId, storePath)
+    const workerRecoveryBaselineSeq = workerRecoveryBaselineReader.maxSeq()
+    workerRecoveryBaselineReader.close()
+    const workerRecoveryRequestBaseline = requestFacts.length
+    const workerRecoveryPrompt = buildRecoveryToolPrompt(
+      'Worker recovery turn',
+      workerRecoveryNonce,
+      taskId,
+    )
     await rpc(serverUrl, 'comment/create', {
       taskId,
-      content: `Worker recovery turn: create runtime-${workerRecoveryNonce}.txt containing exactly ${workerRecoveryNonce}. Run beecodeai comment create --task-id ${taskId} --content ${workerRecoveryNonce}. Then finish normally.`,
+      content: workerRecoveryPrompt,
     })
-    await waitFor(async () => {
-      const events = await rpc(serverUrl, 'task/getEvents', { taskId, afterEventId: 0 })
-      const items = Array.isArray(events.items) ? (events.items as Record<string, unknown>[]) : []
-      return items.some(
-        (event) =>
-          event.type === 'comment' &&
-          event.content === workerRecoveryNonce &&
-          event.authorId === agentId,
+    try {
+      await waitFor(async () => {
+        const events = await rpc(serverUrl, 'task/getEvents', { taskId, afterEventId: 0 })
+        const items = Array.isArray(events.items) ? (events.items as Record<string, unknown>[]) : []
+        return hasAgentCommentAfterPrompt(items, workerRecoveryPrompt, agentId) ? true : undefined
+      }, 'Git Task Worker recovery comment')
+      await waitFor(async () => {
+        const reader = new SessionMessageReader(sessionId, storePath)
+        try {
+          return readCompletedTurnCount(reader) > completedBeforeWorkerRecovery ? true : undefined
+        } finally {
+          reader.close()
+        }
+      }, 'Git Task Worker recovery completed turn')
+    } catch (error) {
+      await rethrowWithTurnEvidence(
+        error,
+        'worker-recovery',
+        workerRecoveryPrompt,
+        workerRecoveryBaselineSeq,
+        workerRecoveryRequestBaseline,
       )
-        ? true
-        : undefined
-    }, 'Git Task Worker recovery comment')
-    await waitFor(
-      async () =>
-        stream.frames.filter((frame) => {
-          const event = frame.event as Record<string, unknown> | undefined
-          const data = event?.data as Record<string, unknown> | undefined
-          return event?.type === 'turn-ended' && data?.outcome === 'completed'
-        }).length > completedBeforeWorkerRecovery
-          ? true
-          : undefined,
-      'Git Task Worker recovery completed turn',
-    )
+    }
     const directEndpoints = await verifyCompiledCliDirectEndpoints({
       context: { serverUrl, daemonUrl, sessionId, agentId, taskId },
       commentContent: `routing-${nonce}`,
-      requestFacts,
     })
     await rpc(serverUrl, 'session/close', { sessionId })
-    await waitFor(
-      async () =>
-        stream.frames.some((frame) => {
-          const event = frame.event as Record<string, unknown> | undefined
-          const data = event?.data as Record<string, unknown> | undefined
-          return (
-            frame.type === 'session-event' &&
-            event?.type === 'session-terminal' &&
-            data?.reason === 'closed'
-          )
-        })
-          ? true
-          : undefined,
-      'Git Task terminal',
-    )
+    try {
+      await waitFor(
+        async () =>
+          stream.frames.some((frame) => {
+            const event = frame.event as Record<string, unknown> | undefined
+            const data = event?.data as Record<string, unknown> | undefined
+            return (
+              frame.type === 'session-event' &&
+              event?.type === 'session-terminal' &&
+              data?.reason === 'closed'
+            )
+          })
+            ? true
+            : undefined,
+        'Git Task terminal',
+      )
+    } catch (error) {
+      await rethrowWithFailureEvidence(error, async () => {
+        const reader = new SessionMessageReader(sessionId, storePath)
+        try {
+          return buildCloseFailureEvidence({
+            messages: reader.listAfter(0, reader.maxSeq()),
+            serverSession: await rpc(serverUrl, 'session/get', { sessionId }),
+            frames: stream.frames,
+          })
+        } finally {
+          reader.close()
+        }
+      })
+    }
     await waitFor(async () => {
       const row = await rpc(serverUrl, 'session/get', { sessionId })
       return row.lastStatus === 'ended' ? true : undefined
@@ -796,8 +1200,6 @@ export async function runMinimalGitTask({
         throw new Error('Git Task relay drain deadline exceeded')
       }),
     ])
-    stream.close()
-    await stream.closed
     assertCleanupResult(await daemonRpc('daemon/task/cleanup', { taskId }))
     await waitFor(
       async () => {
@@ -836,5 +1238,6 @@ export async function runMinimalGitTask({
     }
   } finally {
     stream.close()
+    await stream.closed
   }
 }

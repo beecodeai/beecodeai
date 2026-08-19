@@ -349,30 +349,39 @@ export class SessionRegistry {
     code: string,
     workerInstanceId?: string,
   ): void {
-    const message = this.releaseFailedWorkerSession(sessionId, error, workerInstanceId)
+    const entry = this.entries.get(sessionId)
+    if (!entry) return
+    let message = error instanceof Error ? error.message : String(error)
+    if (this.isManagedWorker(entry) && !entry.messageWriter) {
+      message = this.reconcileWorkerTail(entry, message, workerInstanceId)
+    }
+    if (this.entries.has(sessionId) && this.isManagedWorker(entry) && !entry.messageWriter) {
+      message = this.persistWorkerDeadTerminal(entry, code, message)
+    }
+    const releasedMessage = this.releaseFailedWorkerSession(
+      sessionId,
+      message,
+      workerInstanceId,
+      true,
+    )
+    if (releasedMessage !== undefined) message = releasedMessage
     if (message !== undefined) {
       this.publishDead(sessionId, { code, message })
     }
   }
 
-  private releaseFailedWorkerSession(
-    sessionId: number,
-    error: unknown,
+  private reconcileWorkerTail(
+    entry: SessionEntry,
+    message: string,
     workerInstanceId?: string,
-  ): string | undefined {
-    const entry = this.entries.get(sessionId)
-    if (!entry) return undefined
-    if (!this.isManagedWorker(entry) || !entry.projector || entry.messageWriter) {
-      throw new RpcError('InvalidParams', `Session ${sessionId} is not a managed Worker session`)
-    }
-
-    let message = error instanceof Error ? error.message : String(error)
+  ): string {
+    if (!entry.projector) return message
     try {
       entry.projector.projectRemaining()
     } catch (projectionError) {
       if (workerInstanceId) {
         console.error('[session-registry] final Worker message projection failed', {
-          sessionId,
+          sessionId: entry.sessionId,
           workerInstanceId,
           operation: 'projectRemaining',
           observedThrough: entry.projector.observedThrough,
@@ -381,10 +390,70 @@ export class SessionRegistry {
           error: errorDetails(projectionError),
         })
       }
-      message = `${message}; final message reconciliation failed: ${
+      return `${message}; final message reconciliation failed: ${
         projectionError instanceof Error ? projectionError.message : String(projectionError)
       }`
     }
+    return message
+  }
+
+  private persistWorkerDeadTerminal(entry: SessionEntry, code: string, message: string): string {
+    const storePath = entry.messageStorePath
+    if (!storePath || !entry.projector) return message
+    const timestamp = Date.now()
+    let writer: SessionMessageWriter | undefined
+    try {
+      writer = new SessionMessageWriter(entry.sessionId, storePath)
+      const result = writer.append(
+        {
+          runtimeType: entry.runtimeType,
+          kind: 'raw',
+          contentType: 'control_fact',
+          refSeq: null,
+          content: JSON.stringify({ type: 'session-terminal', reason: 'dead', code, message }),
+          createdAt: timestamp,
+        },
+        [
+          {
+            runtimeType: entry.runtimeType,
+            kind: 'normalized',
+            contentType: 'session_terminated',
+            refSeq: null,
+            content: JSON.stringify({ reason: 'dead', code, message }),
+            createdAt: timestamp,
+          },
+        ],
+      )
+      entry.projector.projectThrough(result.committedThrough)
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith('message writer lease is held:')) {
+        return message
+      }
+      return `${message}; dead terminal persistence failed: ${error instanceof Error ? error.message : String(error)}`
+    } finally {
+      try {
+        writer?.close()
+      } catch (error) {
+        message = `${message}; dead terminal writer close failed: ${error instanceof Error ? error.message : String(error)}`
+      }
+    }
+    return message
+  }
+
+  private releaseFailedWorkerSession(
+    sessionId: number,
+    error: unknown,
+    workerInstanceId?: string,
+    tailReconciled = false,
+  ): string | undefined {
+    const entry = this.entries.get(sessionId)
+    if (!entry) return undefined
+    if (!this.isManagedWorker(entry) || !entry.projector || entry.messageWriter) {
+      throw new RpcError('InvalidParams', `Session ${sessionId} is not a managed Worker session`)
+    }
+
+    let message = error instanceof Error ? error.message : String(error)
+    if (!tailReconciled) message = this.reconcileWorkerTail(entry, message, workerInstanceId)
     if (!this.entries.has(sessionId)) return message
 
     entry.buffer.markCompleted()
