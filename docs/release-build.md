@@ -45,7 +45,7 @@ Linux/macOS 继续输出只含 `beecodeai`、`install.sh` 的压缩包；Windows
 
 Windows Setup 必须在具备 Rust、`cargo-xwin`、LLVM/LLD、Windows SDK 兼容组件和 NSIS `makensis` 的构建机上生成；正式入口使用 `cargo-xwin` runner 交叉构建 MSVC target。验收机不安装这些开发工具，只运行生成的 Setup。
 
-解压对应平台压缩包后执行。
+Linux/macOS 解压对应平台压缩包后执行；Windows 直接运行唯一的 `BeeCodeAI-Setup.exe`。
 
 Linux/macOS：
 
