@@ -210,4 +210,20 @@ describe('createCcusageRunner', () => {
 
     await expect(result).rejects.toThrow('spawn failed')
   })
+
+  it('classifies a missing directly spawned ccusage executable as unavailable', async () => {
+    const process = createChildProcess()
+    const spawnCommand = vi.fn(() => process.child)
+    const runner = createCcusageRunner({ spawnCommand })
+    const result = runner('codex', 'daily', {
+      since: '2026-07-27',
+      until: '2026-08-02',
+      timezone: 'Asia/Shanghai',
+    })
+    await vi.waitFor(() => expect(spawnCommand).toHaveBeenCalledOnce())
+    const error = Object.assign(new Error('spawn ccusage ENOENT'), { code: 'ENOENT' })
+    process.error(error)
+
+    await expect(result).rejects.toBeInstanceOf(CcusageUnavailableError)
+  })
 })

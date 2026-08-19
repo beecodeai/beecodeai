@@ -133,7 +133,15 @@ function executeCommand(
           stdout.push(chunk)
         })
         child.stderr.on('data', (chunk: Buffer) => stderr.push(chunk))
-        child.on('error', (error) => finish(() => reject(error)))
+        child.on('error', (error) =>
+          finish(() => {
+            if (isMissingExecutableError(error)) {
+              reject(new CcusageUnavailableError(error.message))
+              return
+            }
+            reject(error)
+          }),
+        )
         child.on('close', (code, signal) => {
           finish(() => {
             if (code === 0) {
@@ -154,4 +162,8 @@ function executeCommand(
         })
       }),
   )
+}
+
+function isMissingExecutableError(error: Error): boolean {
+  return (error as NodeJS.ErrnoException).code === 'ENOENT'
 }

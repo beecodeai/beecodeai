@@ -66,4 +66,16 @@ describe('runPullRequestCommand', () => {
       diagnostic: 'bash: gh: command not found',
     })
   })
+
+  it('reports a directly spawned missing platform tool as not installed', async () => {
+    runLoginShellProcess.mockRejectedValue(
+      new LoginShellCommandError('spawn', 'gh failed to start: spawn gh ENOENT'),
+    )
+
+    await expect(runPullRequestCommand('gh', ['pr', 'view'])).resolves.toMatchObject({
+      succeeded: false,
+      failure_reason: 'not_installed',
+      diagnostic: 'gh failed to start: spawn gh ENOENT',
+    })
+  })
 })

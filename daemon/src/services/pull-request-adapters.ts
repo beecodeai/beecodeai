@@ -69,12 +69,14 @@ export async function runPullRequestCommand(
         ? 'timeout'
         : failure?.kind === 'output_overflow'
           ? 'output_overflow'
-          : failure?.kind === 'nonzero_exit' && failure.exitCode === 127
+          : failure?.kind === 'spawn' && isMissingExecutableError(failure)
             ? 'not_installed'
-            : classifyFailure(
-                stderr || (error instanceof Error ? error.message : String(error)),
-                false,
-              )
+            : failure?.kind === 'nonzero_exit' && failure.exitCode === 127
+              ? 'not_installed'
+              : classifyFailure(
+                  stderr || (error instanceof Error ? error.message : String(error)),
+                  false,
+                )
     const diagnostic = stderr || (error instanceof Error ? error.message : String(error))
     return {
       succeeded: false,
@@ -85,6 +87,10 @@ export async function runPullRequestCommand(
       failure_reason,
     }
   }
+}
+
+function isMissingExecutableError(error: Error): boolean {
+  return error.message.includes('ENOENT')
 }
 
 function overlayEnvironment(
