@@ -316,6 +316,16 @@ function killProcessTree(child: {
   child.kill('SIGKILL')
 }
 
+function cleanupExitedProcessGroup(child: { pid?: number }): void {
+  if (process.platform === 'win32' || !child.pid) return
+  try {
+    process.kill(-child.pid, 0)
+    process.kill(-child.pid, 'SIGKILL')
+  } catch {
+    // ESRCH means the detached group has no remaining descendants.
+  }
+}
+
 interface LoginShellProcessOptions {
   cwd: string
   executable: string
@@ -407,6 +417,7 @@ export function runLoginShellProcess(
           )
         })
         child.once('close', (code, signal) => {
+          cleanupExitedProcessGroup(child)
           if (outputError) {
             finish(
               new LoginShellCommandError(outputError.kind, outputError.message, {
