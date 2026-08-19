@@ -20,18 +20,21 @@ const toolchain = {
     'ghcr.io/rust-cross/cargo-xwin@sha256:9856b895265d4966f212228ba64802cf89337e2a2a537aa2533c1b8784cbc81b',
 }
 
-function commandVersion(command, args) {
-  return execFileSync(command, args, { encoding: 'utf8' }).trim()
+const nsisImage = 'beecodeai-nsis:3.10'
+const nsisDockerfile = join(root, 'toolchain', 'nsis', 'Dockerfile')
+
+function ensureDockerImage(image) {
+  try {
+    execFileSync('docker', ['image', 'inspect', image], { stdio: 'ignore' })
+  } catch {
+    execFileSync('docker', ['pull', image], { stdio: 'inherit' })
+  }
 }
 
-if (!commandVersion('rustc', ['--version']).includes(` ${toolchain.rustc} `))
-  throw new Error(`rustc ${toolchain.rustc} is required`)
-if (!commandVersion('cargo-xwin', ['--version']).includes(toolchain.cargoXwin))
-  throw new Error(`cargo-xwin ${toolchain.cargoXwin} is required`)
-if (!commandVersion('clang', ['--version']).includes(toolchain.clang))
-  throw new Error(`clang ${toolchain.clang} is required`)
-if (!commandVersion('makensis', ['/VERSION']).includes(toolchain.nsis))
-  throw new Error(`NSIS ${toolchain.nsis} is required`)
+ensureDockerImage(toolchain.cargoXwinImage)
+execFileSync('docker', ['build', '--pull=false', '-t', nsisImage, '-f', nsisDockerfile, root], {
+  stdio: 'inherit',
+})
 const binaries = join(root, 'src-tauri', 'binaries')
 await rm(binaries, { recursive: true, force: true })
 await mkdir(binaries, { recursive: true })
@@ -46,33 +49,50 @@ function run(command, args, env = process.env) {
 }
 await run('npm', ['ci'])
 await run('npm', ['run', 'build'])
+const buildEnv = {
+  ...process.env,
+  BEECODEAI_BUILD_ID: buildId,
+  PATH: `${join(root, 'scripts')}:${process.env.PATH ?? ''}`,
+}
 await run('npx', [
   'tauri',
   'build',
   '--no-bundle',
   '--runner',
-  'cargo-xwin',
+  join(root, 'scripts', 'cargo-xwin-docker'),
   '--target',
   'x86_64-pc-windows-msvc',
   '--',
   '--locked',
-], {
-  ...process.env,
-  BEECODEAI_BUILD_ID: buildId,
-})
+], buildEnv)
 const desktopExe = join(root, 'src-tauri', 'target', 'x86_64-pc-windows-msvc', 'release', 'beecodeai-desktop.exe')
 const desktopDigest = createHash('sha256').update(await readFile(desktopExe)).digest('hex')
 const desktopAudit = join(output, 'beecodeai-desktop-windows-x64.audit.json')
 const setup = join(output, 'BeeCodeAI-Setup.exe')
+const repoRoot = resolve(root, '..')
+const winePath = (path) => `Z:\\workspace${path.slice(repoRoot.length).replaceAll('/', '\\')}`
 await mkdir(output, { recursive: true })
+await run('docker', [
+  'run', '--rm',
+  '-v', `${resolve(root, '..')}:/workspace`,
+  '-w', '/workspace',
+  nsisImage,
+  'makensis',
+  `/DBUILD_ID=${buildId}`,
+  `/DDAEMON_EXE=${winePath(daemon)}`,
+  `/DDESKTOP_EXE=${winePath(desktopExe)}`,
+  `/DOUTFILE=${winePath(setup)}`,
+  'desktop/src-tauri/windows/installer.nsi',
+], process.env)
+const setupStats = await stat(setup)
+const setupDigest = createHash('sha256').update(await readFile(setup)).digest('hex')
 await writeFile(
   desktopAudit,
-  `${JSON.stringify({ buildId, sha256: desktopDigest, fileSize: (await stat(desktopExe)).size, toolchain }, null, 2)}\n`,
+  `${JSON.stringify({
+    buildId,
+    daemon: { file: daemon, sha256: createHash('sha256').update(await readFile(daemon)).digest('hex'), fileSize: (await stat(daemon)).size },
+    desktop: { file: desktopExe, sha256: desktopDigest, fileSize: (await stat(desktopExe)).size },
+    setup: { file: setup, sha256: setupDigest, fileSize: setupStats.size },
+    toolchain,
+  }, null, 2)}\n`,
 )
-await run('makensis', [
-	`/DBUILD_ID=${buildId}`,
-	`/DDAEMON_EXE=${daemon}`,
-  `/DDESKTOP_EXE=${desktopExe}`,
-  `/DOUTFILE=${setup}`,
-  join(root, 'src-tauri', 'windows', 'installer.nsi'),
-])

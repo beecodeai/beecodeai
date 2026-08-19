@@ -3,7 +3,7 @@
 use std::env;
 use std::ffi::OsStr;
 use std::process::Command;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use serde::Serialize;
 use tauri::Manager;
 

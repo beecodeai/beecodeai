@@ -27,8 +27,11 @@ export function parseReleaseAcceptanceArgs(args) {
   if (!values.get('installed-executable') && !values.get('target').startsWith('windows-')) {
     throw new Error('--installed-executable is required for non-Windows targets')
   }
-  for (const name of ['manifest', 'installed-executable', 'acceptance-env-file']) {
+  for (const name of ['manifest', 'acceptance-env-file']) {
     if (!isAbsolute(values.get(name))) throw new Error(`--${name} must be an absolute path`)
+  }
+  if (values.get('installed-executable') && !isAbsolute(values.get('installed-executable'))) {
+    throw new Error('--installed-executable must be an absolute path')
   }
   return {
     manifestPath: values.get('manifest'),
@@ -53,12 +56,12 @@ async function verifyWindowsScheduledTask() {
   const script = [
     "$ErrorActionPreference = 'Stop'",
     "$name = 'BeeCodeAI Daemon v6'",
-    "$task = Get-ScheduledTask -TaskName $name -ErrorAction Stop",
+    '$task = Get-ScheduledTask -TaskName $name -ErrorAction Stop',
     "if ([string]::IsNullOrWhiteSpace([string]$task.Principal.UserId)) { throw 'BeeCodeAI task principal is missing' }",
     'Start-ScheduledTask -TaskName $name',
     'for ($i = 0; $i -lt 60; $i++) {',
     "  try { if ((Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:9690/api/daemon/status' -TimeoutSec 1).StatusCode -eq 200) { break } } catch {}",
-    '  if ($i -eq 59) { throw \'BeeCodeAI task did not become healthy\' }',
+    "  if ($i -eq 59) { throw 'BeeCodeAI task did not become healthy' }",
     '  Start-Sleep -Milliseconds 250',
     '}',
     'Stop-ScheduledTask -TaskName $name -ErrorAction Stop',
@@ -67,6 +70,25 @@ async function verifyWindowsScheduledTask() {
     '  Start-Sleep -Milliseconds 250',
     '}',
     "throw 'BeeCodeAI task did not stop'",
+  ].join('\n')
+  await runCommand(
+    'powershell.exe',
+    ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
+    process.cwd(),
+  )
+}
+
+async function verifyWindowsUninstall() {
+  const script = [
+    "$ErrorActionPreference = 'Stop'",
+    "$name = 'BeeCodeAI Daemon v6'",
+    "if ($null -ne (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue)) { throw 'BeeCodeAI task still exists after uninstall' }",
+    "$root = Join-Path $env:LOCALAPPDATA 'BeeCodeAI'",
+    "foreach ($path in @('beecodeai.exe', 'beecodeai-desktop.exe', 'uninstall.exe')) { if (Test-Path -LiteralPath (Join-Path $root $path)) { throw \"Installed file remains after uninstall: $path\" } }",
+    "if (Get-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -Name BeeCodeAI -ErrorAction SilentlyContinue) { throw 'BeeCodeAI Run entry remains after uninstall' }",
+    "if (Test-Path -LiteralPath 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\BeeCodeAI') { throw 'BeeCodeAI ARP entry remains after uninstall' }",
+    "if (Test-Path -LiteralPath (Join-Path ([Environment]::GetFolderPath('Programs')) 'BeeCodeAI.lnk')) { throw 'BeeCodeAI shortcut remains after uninstall' }",
+    "if (-not (Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.beecodeai-v6'))) { throw 'BeeCodeAI data directory was removed' }",
   ].join('\n')
   await runCommand(
     'powershell.exe',
@@ -87,7 +109,10 @@ export async function runReleaseAcceptance(args) {
   let setupPath
   if (options.target.startsWith('windows-')) {
     const manifest = JSON.parse(await Bun.file(options.manifestPath).text())
-    setupPath = join(dirname(options.manifestPath), manifest.targets.find((item) => item.target === options.target).setup.file)
+    setupPath = join(
+      dirname(options.manifestPath),
+      manifest.targets.find((item) => item.target === options.target).setup.file,
+    )
     await runCommand(setupPath, ['/S'], dirname(setupPath))
     await verifyWindowsScheduledTask()
     const localAppData = process.env.LOCALAPPDATA
@@ -117,7 +142,8 @@ export async function runReleaseAcceptance(args) {
   } finally {
     if (setupPath) {
       const uninstaller = join(dirname(installedExecutable), 'uninstall.exe')
-      await runCommand(uninstaller, ['/S'], dirname(uninstaller)).catch(() => undefined)
+      await runCommand(uninstaller, ['/S'], dirname(uninstaller))
+      await verifyWindowsUninstall()
     }
   }
 }

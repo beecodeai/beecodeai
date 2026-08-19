@@ -11,6 +11,21 @@ export interface DaemonInstallDependencies {
   installService(): Promise<unknown>
 }
 
+export function mergeInstallRollbackError(
+  original: unknown,
+  rollbackErrors: readonly unknown[],
+): Error {
+  const originalError = original instanceof Error ? original : new Error(String(original))
+  if (rollbackErrors.length === 0) return originalError
+  const details = rollbackErrors
+    .map((error) => (error instanceof Error ? error.message : String(error)))
+    .join('; ')
+  return new AggregateError(
+    [originalError, ...rollbackErrors],
+    `${originalError.message}; rollback failed: ${details}`,
+  )
+}
+
 export function assertServiceInstallInvocation(
   platform: NodeJS.Platform,
   argsPrefix: string[],

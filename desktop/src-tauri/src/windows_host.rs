@@ -3,13 +3,16 @@
     use std::fs::{File, OpenOptions};
     use std::os::windows::io::AsRawHandle;
     use std::path::Path;
-    use std::ptr::{null, null_mut};
+    use std::ptr::null;
     use windows_sys::Win32::Foundation::{CloseHandle, SetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT};
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+        SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
     use windows_sys::Win32::System::Threading::{
-        AssignProcessToJobObject, CreateJobObjectW, CreateProcessW, GetExitCodeProcess,
-        JobObjectExtendedLimitInformation, ResumeThread, SetInformationJobObject, WaitForSingleObject,
-        CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, INFINITE, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, PROCESS_INFORMATION, STARTF_USESTDHANDLES,
+        CreateProcessW, GetExitCodeProcess, ResumeThread, WaitForSingleObject, CREATE_SUSPENDED,
+        CREATE_UNICODE_ENVIRONMENT, INFINITE, PROCESS_INFORMATION, STARTF_USESTDHANDLES,
         STARTUPINFOW,
     };
 
@@ -25,7 +28,7 @@
 
     struct Process {
         process: HANDLE,
-        job: Job,
+        _job: Job,
     }
 
     impl Drop for Process {
@@ -105,7 +108,7 @@
     fn create_job() -> Result<Job, String> {
         unsafe {
             let handle = CreateJobObjectW(null(), null());
-            if handle == 0 {
+            if handle.is_null() {
                 let error = windows_sys::Win32::Foundation::GetLastError();
                 return Err(format!("CreateJobObjectW failed: Win32 error {error}"));
             }
@@ -191,7 +194,7 @@
             return Err(format!("ResumeThread failed: Win32 error {error}"));
         }
         unsafe { CloseHandle(process_info.hThread) };
-        Ok(Process { process: process_info.hProcess, job })
+        Ok(Process { process: process_info.hProcess, _job: job })
     }
 
     fn wait(process: &Process) -> u32 {
@@ -229,6 +232,5 @@
         )?;
         let code = wait(&process);
         drop(process);
-        child_exit_result(code)
+        super::child_exit_result(code)
     }
-

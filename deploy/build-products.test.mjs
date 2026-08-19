@@ -110,8 +110,10 @@ test("publishes Windows as one Setup executable with daemon and desktop audit re
 		`${JSON.stringify({
 			buildId: "20260818000000-123456789abc",
 			gitSha: "123456789abcdef0123456789abcdef012345678",
-			sha256: sha256(desktop),
-			fileSize: statSync(desktop).size,
+			desktop: {
+				sha256: sha256(desktop),
+				fileSize: statSync(desktop).size,
+			},
 		})}\n`,
 	);
 	writeFileSync(join(releaseDir, "BeeCodeAI-Setup.exe"), "setup\n");

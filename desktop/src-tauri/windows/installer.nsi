@@ -19,8 +19,13 @@ OutFile "${OUTFILE}"
 InstallDir "$LOCALAPPDATA\BeeCodeAI"
 RequestExecutionLevel user
 Unicode True
+Var installFailure
+VIProductVersion "0.1.0.0"
+VIFileVersion "0.1.0.0"
 VIAddVersionKey "ProductName" "BeeCodeAI"
 VIAddVersionKey "FileDescription" "BeeCodeAI Desktop"
+VIAddVersionKey "FileVersion" "0.1.0.0"
+VIAddVersionKey "ProductVersion" "0.1.0.0"
 VIAddVersionKey "LegalCopyright" "BeeCodeAI"
 
 !insertmacro MUI_PAGE_WELCOME
@@ -33,7 +38,18 @@ Function RunTransaction
   nsExec::ExecToLog '"powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\installer-transaction.ps1" -Phase "$0" -Root "$INSTDIR" -BuildId "${BUILD_ID}"'
   Pop $1
   ${If} $1 != 0
+    StrCpy $installFailure "original install failure: phase $0 exited with code $1"
+    DetailPrint "$installFailure"
     Abort
+  ${EndIf}
+FunctionEnd
+
+Function RunRollback
+  nsExec::ExecToLog '"powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\installer-transaction.ps1" -Phase rollback -Root "$INSTDIR" -BuildId "${BUILD_ID}"'
+  Pop $0
+  ${If} $0 != 0
+    DetailPrint "rollback failure: phase rollback exited with code $0"
+    MessageBox MB_ICONSTOP "$installFailure rollback failure: phase rollback exited with code $0"
   ${EndIf}
 FunctionEnd
 
@@ -47,6 +63,7 @@ Section "BeeCodeAI"
   Call RunTransaction
 
   SetOutPath "$INSTDIR"
+  File "installer-transaction.ps1"
   File "/oname=beecodeai.exe" "${DAEMON_EXE}"
   File "/oname=beecodeai-desktop.exe" "${DESKTOP_EXE}"
   WriteUninstaller "$INSTDIR\uninstall.exe"
@@ -60,14 +77,15 @@ Section "BeeCodeAI"
   Push "validate"
   Call RunTransaction
   CreateShortCut "$SMPROGRAMS\BeeCodeAI.lnk" "$INSTDIR\beecodeai-desktop.exe"
-  ExecShell "open" "$INSTDIR\beecodeai-desktop.exe"
+  Push "launch"
+  Call RunTransaction
   Push "cleanup"
   Call RunTransaction
 SectionEnd
 
 Section "Uninstall"
   SectionIn RO
-  nsExec::ExecToLog '"powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$root = [IO.Path]::GetFullPath(''$INSTDIR\beecodeai-desktop.exe''); $task = ''BeeCodeAI Daemon v6''; Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and [IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq $root } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop }; Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue; for ($i = 0; $i -lt 60; $i++) { $current = Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue; if ($null -eq $current -or [string]$current.State -ne ''Running'') { break }; Start-Sleep -Milliseconds 250 }; $remaining = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and [IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq $root }); if ($remaining.Count -gt 0) { exit 1 }; Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue; if ($null -ne (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue)) { exit 1 }"'
+  nsExec::ExecToLog '"powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\installer-transaction.ps1" -Phase uninstall -Root "$INSTDIR"'
   Pop $0
   ${If} $0 != 0
     MessageBox MB_ICONSTOP "BeeCodeAI 仍在运行，卸载已取消。请先关闭 BeeCodeAI 后重试。"
@@ -77,6 +95,7 @@ Section "Uninstall"
   Delete "$INSTDIR\beecodeai.exe"
   Delete "$INSTDIR\beecodeai-desktop.exe"
   Delete "$INSTDIR\uninstall.exe"
+  Delete "$INSTDIR\installer-transaction.ps1"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "BeeCodeAI"
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI"
   RMDir /r "$INSTDIR\logs"
@@ -87,6 +106,5 @@ Section "Uninstall"
 SectionEnd
 
 Function .onInstFailed
-  Push "rollback"
-  Call RunTransaction
+  Call RunRollback
 FunctionEnd

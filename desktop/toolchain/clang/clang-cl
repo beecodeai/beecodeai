@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+translated=()
+while (($# > 0)); do
+  if [[ "$1" == /imsvc ]]; then
+    if (($# < 2)); then
+      echo "clang-cl shim: /imsvc requires a path" >&2
+      exit 2
+    fi
+    translated+=("-isystem" "$2")
+    shift 2
+  else
+    translated+=("$1")
+    shift
+  fi
+done
+exec /usr/bin/clang "${translated[@]}"

@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
-import { assertServiceInstallInvocation, installDaemon } from '../../src/cli/daemon-install'
+import {
+  assertServiceInstallInvocation,
+  installDaemon,
+  mergeInstallRollbackError,
+} from '../../src/cli/daemon-install'
 
 describe('daemon install orchestration', () => {
   it('rejects source invocations only when installing a Unix service', () => {
@@ -77,5 +81,14 @@ describe('daemon install orchestration', () => {
         },
       ),
     ).rejects.toThrow('systemd failed')
+  })
+
+  it('keeps the original failure and exposes rollback failures', () => {
+    const result = mergeInstallRollbackError(new Error('service failed'), [
+      new Error('restore failed'),
+    ])
+    expect(result.message).toContain('service failed')
+    expect(result.message).toContain('restore failed')
+    expect(result).toBeInstanceOf(AggregateError)
   })
 })

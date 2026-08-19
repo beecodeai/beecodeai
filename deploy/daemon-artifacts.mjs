@@ -126,7 +126,10 @@ function packageTarget({
 			throw new Error("Windows Desktop artifact and audit are required");
 		}
 		desktopAudit = JSON.parse(readFileSync(windowsDesktopAuditPath, "utf8"));
-		if (desktopAudit.buildId !== buildId || desktopAudit.sha256 !== sha256(windowsDesktopPath)) {
+		if (
+			desktopAudit.buildId !== buildId ||
+			desktopAudit.desktop?.sha256 !== sha256(windowsDesktopPath)
+		) {
 			throw new Error(`Desktop audit mismatch: ${target}`);
 		}
 		copyFileSync(setupPath, join(outputDir, installerName));
@@ -153,8 +156,8 @@ function packageTarget({
 	const desktop = definition.platform === "windows"
 		? {
 			file: "beecodeai-desktop.exe",
-			sha256: sha256(windowsDesktopPath),
-			size: statSync(windowsDesktopPath).size,
+			sha256: desktopAudit.desktop.sha256,
+			size: desktopAudit.desktop.fileSize,
 			...(desktopAudit.toolchain ? { toolchain: desktopAudit.toolchain } : {}),
 		}
 		: undefined;

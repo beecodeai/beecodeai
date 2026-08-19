@@ -51,6 +51,52 @@ function fixture(extraEntry = false, platform = 'linux') {
 }
 
 describe('release artifact verification', () => {
+  it('binds a Windows Setup and installed Desktop to one manifest', () => {
+    rmSync(root, { recursive: true, force: true })
+    mkdirSync(root, { recursive: true })
+    const binary = `${root}/beecodeai.exe`
+    const desktop = `${root}/installed-desktop.exe`
+    const setup = `${root}/BeeCodeAI-Setup.exe`
+    writeFileSync(binary, `#!/bin/sh\necho '${buildId}'\n`)
+    writeFileSync(desktop, 'desktop\n')
+    writeFileSync(setup, 'setup\n')
+    chmodSync(binary, 0o755)
+    const manifest = `${root}/manifest.json`
+    writeFileSync(
+      manifest,
+      `${JSON.stringify({
+        schemaVersion: 2,
+        buildId,
+        runtimeManifest: {},
+        targets: [
+          {
+            target: 'windows-x64',
+            platform: 'windows',
+            binary: { file: 'beecodeai.exe', sha256: sha256(binary), size: statSync(binary).size },
+            desktop: {
+              file: 'beecodeai-desktop.exe',
+              sha256: sha256(desktop),
+              size: statSync(desktop).size,
+            },
+            setup: {
+              file: 'BeeCodeAI-Setup.exe',
+              sha256: sha256(setup),
+              size: statSync(setup).size,
+            },
+          },
+        ],
+      })}\n`,
+    )
+    expect(
+      verifyReleaseArtifact({
+        manifestPath: manifest,
+        target: 'windows-x64',
+        installedExecutable: binary,
+        installedDesktopExecutable: desktop,
+      }),
+    ).toMatchObject({ ok: true, buildId, target: 'windows-x64' })
+  })
+
   it('binds the two-file bundle to the installed executable and build ID', () => {
     const paths = fixture()
     expect(

@@ -27,7 +27,11 @@ import {
   getEnvSuffixFor,
 } from '../../env-config'
 import { resolveSelfInvocation } from '../../services/self-invocation'
-import { assertServiceInstallInvocation, installDaemon } from '../daemon-install'
+import {
+  assertServiceInstallInvocation,
+  installDaemon,
+  mergeInstallRollbackError,
+} from '../daemon-install'
 import { LinuxDaemonService, resolveLinuxInstallTarget } from '../daemon-service-linux'
 import { MACOS_SERVICE_LABEL, MacOSDaemonService } from '../daemon-service-macos'
 import { createWindowsDaemonService } from '../daemon-service-windows'
@@ -226,13 +230,22 @@ export function registerDaemonCommands(program: Command): void {
             },
           })
         } catch (error) {
-          if (previousConfig) await writeFile(configPath, previousConfig)
-          else await rm(configPath, { force: true })
-          if (previousStatus.taskState !== 'Unknown') {
-            if (previousStatus.active) await windowsService.restart()
-            else await windowsService.stop()
+          const rollbackErrors: unknown[] = []
+          try {
+            if (previousConfig) await writeFile(configPath, previousConfig)
+            else await rm(configPath, { force: true })
+          } catch (rollbackError) {
+            rollbackErrors.push(rollbackError)
           }
-          throw error
+          if (previousStatus.taskState !== 'Unknown') {
+            try {
+              if (previousStatus.taskState === 'Running') await windowsService.restart()
+              else await windowsService.stop()
+            } catch (rollbackError) {
+              rollbackErrors.push(rollbackError)
+            }
+          }
+          throw mergeInstallRollbackError(error, rollbackErrors)
         }
         output(result ?? { ok: true }, (value) => console.log(JSON.stringify(value)))
         return

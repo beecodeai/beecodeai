@@ -1,0 +1,58 @@
+import { readFile } from 'node:fs/promises'
+import { describe, expect, it } from 'vitest'
+import { parseReleaseAcceptanceArgs } from '../bin/acceptance-release.mjs'
+
+const sourcePath = new URL('../bin/acceptance-release.mjs', import.meta.url)
+const transactionPath = new URL(
+  '../../desktop/src-tauri/windows/installer-transaction.ps1',
+  import.meta.url,
+)
+const installerPath = new URL('../../desktop/src-tauri/windows/installer.nsi', import.meta.url)
+
+describe('Windows release lifecycle contracts', () => {
+  it('does not swallow a failed uninstall in release acceptance', async () => {
+    const source = await readFile(sourcePath, 'utf8')
+    expect(source).not.toMatch(
+      /runCommand\(uninstaller, \['\/S'\], dirname\(uninstaller\)\)\.catch\(\(\) => undefined\)/u,
+    )
+    expect(source).toContain("await runCommand(uninstaller, ['/S'], dirname(uninstaller))")
+  })
+
+  it('snapshots and restores the complete per-user installation state', async () => {
+    const source = await readFile(transactionPath, 'utf8')
+    for (const name of [
+      'uninstall.exe',
+      'shortcut.lnk',
+      'registry-state.json',
+      'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run',
+    ]) {
+      expect(source).toContain(name)
+    }
+    expect(source).toContain('complete.marker')
+    expect(source).toContain('Restore-InstallationState')
+    expect(source).toContain('Wait-DesktopStopped')
+    expect(source).toContain("'uninstall'")
+    expect(source).toContain('Get-Content -Raw -LiteralPath $desktopState')
+  })
+
+  it('allows the launch phase used by the successful setup transaction', async () => {
+    const source = await readFile(transactionPath, 'utf8')
+    expect(source).toMatch(/ValidateSet\([^)]*'launch'/u)
+  })
+
+  it('keeps the original install failure visible when rollback also fails', async () => {
+    const source = await readFile(installerPath, 'utf8')
+    expect(source).toContain('original install failure')
+    expect(source).toContain('rollback failure')
+  })
+
+  it('lets Windows acceptance derive installed paths after Setup installation', () => {
+    expect(() =>
+      parseReleaseAcceptanceArgs([
+        '--manifest=/workspace/manifest.json',
+        '--target=windows-x64',
+        '--acceptance-env-file=/workspace/acceptance.env',
+      ]),
+    ).not.toThrow()
+  })
+})
