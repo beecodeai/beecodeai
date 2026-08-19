@@ -20,6 +20,7 @@ InstallDir "$LOCALAPPDATA\BeeCodeAI"
 RequestExecutionLevel user
 Unicode True
 Var installFailure
+Var snapshotReady
 VIProductVersion "0.1.0.0"
 VIFileVersion "0.1.0.0"
 VIAddVersionKey "ProductName" "BeeCodeAI"
@@ -77,6 +78,7 @@ Section "BeeCodeAI"
   File "installer-transaction.ps1"
   Push "snapshot"
   Call RunTransaction
+  StrCpy $snapshotReady 1
   Push "stop"
   Call RunTransaction
 
@@ -131,5 +133,9 @@ uninstall_complete:
 SectionEnd
 
 Function .onInstFailed
-  Call RunRollback
+  ${If} $snapshotReady == 1
+    Call RunRollback
+  ${Else}
+    DetailPrint "snapshot was not committed; rollback skipped"
+  ${EndIf}
 FunctionEnd

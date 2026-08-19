@@ -128,7 +128,8 @@ export async function runReleaseAcceptance(args) {
   let installedDesktopExecutable
   let setupPath
   let windowsDataMarker
-  if (options.target.startsWith('windows-')) {
+  try {
+    if (options.target.startsWith('windows-')) {
     const manifest = JSON.parse(await Bun.file(options.manifestPath).text())
     setupPath = join(
       dirname(options.manifestPath),
@@ -140,9 +141,8 @@ export async function runReleaseAcceptance(args) {
     const localAppData = process.env.LOCALAPPDATA
     if (!localAppData) throw new Error('LOCALAPPDATA is required for Windows acceptance')
     installedExecutable = join(localAppData, 'BeeCodeAI', 'beecodeai.exe')
-    installedDesktopExecutable = join(localAppData, 'BeeCodeAI', 'beecodeai-desktop.exe')
-  }
-  try {
+      installedDesktopExecutable = join(localAppData, 'BeeCodeAI', 'beecodeai-desktop.exe')
+    }
     const artifact = verifyReleaseArtifact({
       ...options,
       installedExecutable,

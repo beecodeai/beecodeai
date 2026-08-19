@@ -97,6 +97,13 @@ describe('Windows release lifecycle contracts', () => {
     expect(source).toContain('rollback failure')
   })
 
+  it('does not roll back before the current snapshot is committed', async () => {
+    const source = await readFile(installerPath, 'utf8')
+    expect(source).toContain('Var snapshotReady')
+    expect(source).toContain('StrCpy $snapshotReady 1')
+    expect(source).toContain('$snapshotReady == 1')
+  })
+
   it('lets Windows acceptance derive installed paths after Setup installation', () => {
     expect(() =>
       parseReleaseAcceptanceArgs([
