@@ -85,8 +85,6 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
     throw new RpcError('InvalidParams', 'Workflow action requires content')
 
   const refs = extractAttachmentRefs(input.content)
-  if (JSON.stringify([...refs].sort()) !== JSON.stringify([...(input.attachmentRefs ?? [])].sort()))
-    throw new RpcError('AttachmentReferenceMismatch', 'Attachment references differ')
   const attachmentIds = [...refs].map((ref) => parseAttachmentRef(ref).id)
   const mentions = extractMentions(input.content)
   const requestedTaskIds = [
