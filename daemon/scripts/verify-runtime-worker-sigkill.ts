@@ -70,21 +70,30 @@ if (
   process.env.ACCEPTANCE_OPENAI_RESPONSE_API_KEY &&
   !process.env.OPENAI_API_KEY
 ) {
+  assert(
+    process.env.ACCEPTANCE_OPENAI_RESPONSE_BASE_URL,
+    'ACCEPTANCE_OPENAI_RESPONSE_BASE_URL is required',
+  )
+  assert(
+    process.env.ACCEPTANCE_OPENAI_RESPONSE_MODEL,
+    'ACCEPTANCE_OPENAI_RESPONSE_MODEL is required',
+  )
   process.env.OPENAI_API_KEY = process.env.ACCEPTANCE_OPENAI_RESPONSE_API_KEY
-  process.env.OPENAI_BASE_URL =
-    process.env.ACCEPTANCE_OPENAI_RESPONSE_BASE_URL || 'https://token-plan-cn.xiaomimimo.com/v1'
-  process.env.OPENAI_MODEL = process.env.ACCEPTANCE_OPENAI_RESPONSE_MODEL || 'mimo-v2.5-pro[1m]'
+  process.env.OPENAI_BASE_URL = process.env.ACCEPTANCE_OPENAI_RESPONSE_BASE_URL
+  process.env.OPENAI_MODEL = process.env.ACCEPTANCE_OPENAI_RESPONSE_MODEL
 } else if (process.env.ACCEPTANCE_OPENAI_API_KEY && !process.env.OPENAI_API_KEY) {
+  assert(process.env.ACCEPTANCE_OPENAI_BASE_URL, 'ACCEPTANCE_OPENAI_BASE_URL is required')
+  assert(process.env.ACCEPTANCE_OPENAI_MODEL, 'ACCEPTANCE_OPENAI_MODEL is required')
   process.env.OPENAI_API_KEY = process.env.ACCEPTANCE_OPENAI_API_KEY
-  process.env.OPENAI_BASE_URL =
-    process.env.ACCEPTANCE_OPENAI_BASE_URL || 'https://api.deepseek.com/v1'
-  process.env.OPENAI_MODEL = process.env.ACCEPTANCE_OPENAI_MODEL || 'deepseek-v4-pro[1m]'
+  process.env.OPENAI_BASE_URL = process.env.ACCEPTANCE_OPENAI_BASE_URL
+  process.env.OPENAI_MODEL = process.env.ACCEPTANCE_OPENAI_MODEL
 }
 if (process.env.ACCEPTANCE_ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) {
+  assert(process.env.ACCEPTANCE_ANTHROPIC_BASE_URL, 'ACCEPTANCE_ANTHROPIC_BASE_URL is required')
+  assert(process.env.ACCEPTANCE_ANTHROPIC_MODEL, 'ACCEPTANCE_ANTHROPIC_MODEL is required')
   process.env.ANTHROPIC_AUTH_TOKEN = process.env.ACCEPTANCE_ANTHROPIC_API_KEY
-  process.env.ANTHROPIC_BASE_URL =
-    process.env.ACCEPTANCE_ANTHROPIC_BASE_URL || 'https://api.deepseek.com/anthropic'
-  process.env.ANTHROPIC_MODEL = process.env.ACCEPTANCE_ANTHROPIC_MODEL || 'deepseek-v4-pro[1m]'
+  process.env.ANTHROPIC_BASE_URL = process.env.ACCEPTANCE_ANTHROPIC_BASE_URL
+  process.env.ANTHROPIC_MODEL = process.env.ACCEPTANCE_ANTHROPIC_MODEL
 }
 
 let qwenLoopbackServer: ReturnType<typeof createServer> | undefined

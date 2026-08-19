@@ -13,8 +13,8 @@
  *
  * 环境变量：
  *   ACCEPTANCE_OPENAI_RESPONSE_API_KEY   — 必填
- *   ACCEPTANCE_OPENAI_RESPONSE_BASE_URL  — 可选，默认 token-plan-cn.xiaomimimo.com/v1
- *   ACCEPTANCE_OPENAI_RESPONSE_MODEL     — 可选，默认 mimo-v2.5-pro[1m]
+ *   ACCEPTANCE_OPENAI_RESPONSE_BASE_URL  — 必填
+ *   ACCEPTANCE_OPENAI_RESPONSE_MODEL     — 必填
  *
  * 预期（对齐 Claude SDK）：
  *   normal   → result-success
