@@ -36,7 +36,12 @@ async function executeGitCommand(
     })
     return stdout.toString('utf8')
   } catch (error) {
-    if (error instanceof Error && error.message.endsWith('exit code 127')) {
+    if (
+      error instanceof Error &&
+      (error.message.endsWith('exit code 127') ||
+        error.message.includes('Executable not found in $PATH') ||
+        error.message.includes('spawn git ENOENT'))
+    ) {
       throw new Error('git was not found in the user login PATH', { cause: error })
     }
     throw error

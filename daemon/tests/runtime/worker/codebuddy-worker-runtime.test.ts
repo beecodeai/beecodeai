@@ -13,6 +13,11 @@ vi.mock('node:child_process', async (importOriginal) => ({
   spawn: mocks.spawn,
 }))
 vi.mock('../../../src/services/real-bin.js', () => ({ renderGuardWrappers: vi.fn() }))
+vi.mock('../../../src/services/login-shell', () => ({
+  getAgentWorkdirLoginEnvironment: vi.fn(async () => ({
+    PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+  })),
+}))
 vi.mock('../../../src/services/task-paths.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/services/task-paths.js')>()),
   taskSessionsDir: () => '/sessions/task-a',
@@ -80,7 +85,7 @@ describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
     mocks.request.mockResolvedValue(null)
   })
 
-  it('starts every Worker through the workdir login shell without daemon runtimeEnv', async () => {
+  it('starts every Worker directly under worker-gate without daemon runtimeEnv', async () => {
     const original = new Map(
       [...providerKeys, ...Object.keys(toolEnv)].map((key) => [key, process.env[key]]),
     )
@@ -143,11 +148,6 @@ describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
       expect(executable).toBe(process.execPath)
       expect(argv.slice(0, 2)).toEqual(['__internal', 'worker-gate'])
       expect(argv.slice(separator + 1)).toEqual([
-        '/bin/bash',
-        '-lic',
-        expect.stringContaining('exec "$@"'),
-        'beecodeai-login',
-        '--',
         process.execPath,
         '__internal',
         'worker',

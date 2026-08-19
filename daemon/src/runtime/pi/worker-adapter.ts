@@ -1,9 +1,10 @@
 import path from 'node:path'
 import {
+  AuthStorage,
   createAgentSession,
   DefaultResourceLoader,
   getAgentDir,
-  ModelRuntime,
+  ModelRegistry,
   SessionManager,
   SettingsManager,
 } from '@earendil-works/pi-coding-agent'
@@ -38,13 +39,10 @@ export async function createPiWorkerSession(
       ? await openPersistedSession(config, runtimeSessionId)
       : SessionManager.create(config.workdir, config.sessionDir, { id: runtimeSessionId })
     const material = resolveProviderMaterial(config.provider, config.providerEnv ?? {})
-    const modelRuntime = await ModelRuntime.create({
-      authPath: path.join(config.sessionDir, 'auth.json'),
-      modelsPath: null,
-      refreshOnCreate: false,
-    })
-    await modelRuntime.setRuntimeApiKey(config.provider, material.apiKey)
-    modelRuntime.registerProvider(config.provider, {
+    const authStorage = AuthStorage.create(path.join(config.sessionDir, 'auth.json'))
+    authStorage.setRuntimeApiKey(config.provider, material.apiKey)
+    const modelRegistry = ModelRegistry.inMemory(authStorage)
+    modelRegistry.registerProvider(config.provider, {
       baseUrl: material.baseUrl,
       models: [
         {
@@ -60,7 +58,7 @@ export async function createPiWorkerSession(
         },
       ],
     })
-    const model = modelRuntime.getModel(config.provider, config.modelId)
+    const model = modelRegistry.find(config.provider, config.modelId)
     if (!model) throw new Error(`Pi model not found: ${config.provider}/${config.modelId}`)
 
     const agentDir = getAgentDir()
@@ -80,7 +78,7 @@ export async function createPiWorkerSession(
 
     const { session } = await createAgentSession({
       cwd: config.workdir,
-      modelRuntime,
+      modelRegistry,
       model,
       sessionManager,
       settingsManager,

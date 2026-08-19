@@ -14,6 +14,11 @@ vi.mock('node:child_process', async (importOriginal) => ({
   spawn: mocks.spawn,
 }))
 vi.mock('../../../src/services/real-bin.js', () => ({ renderGuardWrappers: vi.fn() }))
+vi.mock('../../../src/services/login-shell', () => ({
+  getAgentWorkdirLoginEnvironment: vi.fn(async () => ({
+    PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+  })),
+}))
 vi.mock('../../../src/services/task-paths.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/services/task-paths.js')>()),
   taskSessionsDir: () => '/sessions/task-a',

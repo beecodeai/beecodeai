@@ -15,7 +15,7 @@ afterEach(async () => {
 })
 
 describe('managed Runtime Worker bootstrap process', () => {
-  it('attaches the gate PID before spawning the supervised Worker and releases bootstrap config', async () => {
+  it('attaches the gate PID before execing the supervised Worker and releases bootstrap config', async () => {
     const callbacks: Array<{
       path: string
       body: { sessionId: string; workerInstanceId: string; pid?: number; port?: number }
@@ -104,16 +104,10 @@ describe('managed Runtime Worker bootstrap process', () => {
     const gateCommandLine = (await readFile(`/proc/${pid}/cmdline`, 'utf8')).split('\0')
     expect(gateCommandLine).toContain(cliEntry)
     expect(gateCommandLine).toContain('__internal')
-    expect(gateCommandLine).toContain('worker-gate')
-    const workerPid = Number(
-      (await readFile(`/proc/${pid}/task/${pid}/children`, 'utf8')).trim().split(/\s+/)[0],
-    )
-    expect(workerPid).toBeGreaterThan(0)
-    const workerCommandLine = (await readFile(`/proc/${workerPid}/cmdline`, 'utf8')).split('\0')
-    expect(workerCommandLine).toContain(cliEntry)
-    expect(workerCommandLine).toContain('__internal')
-    expect(workerCommandLine).toContain('worker')
-    expect(workerCommandLine).not.toContain('worker-gate')
+    expect(gateCommandLine).toContain('worker')
+    expect(gateCommandLine).not.toContain('worker-gate')
+    const children = (await readFile(`/proc/${pid}/task/${pid}/children`, 'utf8')).trim()
+    expect(children).toBe('')
 
     const beforeConfig = await fetch(`http://127.0.0.1:${port}/api/worker/input`, {
       method: 'POST',
@@ -124,9 +118,6 @@ describe('managed Runtime Worker bootstrap process', () => {
     await once(child, 'exit')
     bootstrapResponse?.destroy()
     await expect(readFile(`/proc/${pid}/stat`, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
-    await expect(readFile(`/proc/${workerPid}/stat`, 'utf8')).rejects.toMatchObject({
-      code: 'ENOENT',
-    })
     await expect(
       fetch(`http://127.0.0.1:${port}/api/worker/input`, { method: 'POST' }),
     ).rejects.toThrow()

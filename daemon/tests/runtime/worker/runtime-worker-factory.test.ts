@@ -14,6 +14,12 @@ vi.mock('../../../src/services/real-bin.js', () => ({
   renderGuardWrappers: (...args: unknown[]) => workerMocks.renderGuardWrappers(...args),
 }))
 
+vi.mock('../../../src/services/login-shell', () => ({
+  getAgentWorkdirLoginEnvironment: vi.fn(async () => ({
+    PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+  })),
+}))
+
 vi.mock('../../../src/runtime/worker/runtime-worker-registry.js', () => ({
   runtimeWorkerRegistry: {
     register: workerMocks.register,

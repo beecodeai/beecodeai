@@ -8,6 +8,11 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('../../../src/services/real-bin.js', () => ({ renderGuardWrappers: vi.fn() }))
+vi.mock('../../../src/services/login-shell', () => ({
+  getAgentWorkdirLoginEnvironment: vi.fn(async () => ({
+    PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+  })),
+}))
 vi.mock('../../../src/services/task-paths.js', () => ({
   taskSessionsDir: () => '/sessions/task-a',
   taskSessionWrappersDir: () => '/sessions/task-a/wrappers',

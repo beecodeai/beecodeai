@@ -12,11 +12,11 @@ export async function runWorkerGateEntry(argv: string[]): Promise<void> {
     execWorker: async (file, args, env) => {
       const execve = (
         process as typeof process & {
-          execve?: (file: string, args: string[], options: { env: NodeJS.ProcessEnv }) => never
+          execve?: (file: string, args: string[], env: NodeJS.ProcessEnv) => never
         }
       ).execve
       if (!execve) throw new Error('POSIX worker gate requires process.execve')
-      execve(file, args, { env })
+      execve(file, [file, ...args], env)
       throw new Error('process.execve returned unexpectedly')
     },
   })
