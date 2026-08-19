@@ -134,7 +134,7 @@ CREATE TABLE "repos" (
 	"subdirectory" text,
 	"allowInitScript" boolean DEFAULT false NOT NULL,
 	"initSh" text,
-	"workdirCacheJson" jsonb,
+	"workdirCacheJson" text,
 	"credentialIds" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"createdAt" bigint NOT NULL,
 	"updatedAt" bigint NOT NULL,

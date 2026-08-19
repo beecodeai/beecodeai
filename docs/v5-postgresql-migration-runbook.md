@@ -133,9 +133,11 @@ pg_restore \
 tar -xzf /secure/v5-delivery/beecodeai-v5-attachments.tar.gz -C /secure/v5-attachments-staging
 ```
 
-## 7. #552 schema 迁移与恢复后门禁
+## 7. 干净 schema 与恢复后门禁
 
-如果数据库由旧版 #545 dump 恢复，而当前 Server 已包含 #552，则先备份，再部署匹配版本 Server，让其启动时自动执行 `server/drizzle/0001_workdir-cache-text.sql`。该迁移把 `repos.workdirCacheJson` 从 `jsonb` 转为 `text`，保留 NULL；JSON string 解包为原始字符串，其他 JSON 值保留 JSON 文本。不要手工执行 SQL 后忘记写入 Drizzle journal。
+V6 未正式上线，当前 Server 只支持从 `server/drizzle/0000_canonical-postgresql.sql` 创建的最终 schema。`repos.workdirCacheJson` 在 baseline 中直接是 `text`，不再保留旧版 JSONB→text 顺序迁移。
+
+因此必须用当前代码重新执行本手册第 3～5 节生成交付制品；不要复用 #545 的旧 dump，也不要在旧 V6 PostgreSQL 数据库上尝试原地升级。实际 V5 快照、制品生成和生产恢复由任务 #573 执行，本任务只维护代码库中的 schema、工具与文档。
 
 启动匹配版本前执行目标侧验证：
 
