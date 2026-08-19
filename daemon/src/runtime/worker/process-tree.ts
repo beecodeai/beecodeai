@@ -20,11 +20,13 @@ export function spawnWorkerProcessTree(
     killImpl = process.kill,
     ...spawnOptions
   } = options
-  const child = spawnImpl(command, args, {
+  const windowsHost = platform === 'win32' ? resolveWindowsHost(command) : command
+  const windowsArgs = platform === 'win32' ? ['--worker-host', '--', command, ...args] : args
+  const child = spawnImpl(windowsHost, windowsArgs, {
     ...spawnOptions,
     env: {
       ...(spawnOptions.env ?? process.env),
-      BUN_FEATURE_FLAG_NO_ORPHANS: '1',
+      ...(platform === 'win32' ? {} : { BUN_FEATURE_FLAG_NO_ORPHANS: '1' }),
     },
     detached: platform !== 'win32',
   })
@@ -40,6 +42,11 @@ export function spawnWorkerProcessTree(
     }
   }
   return child
+}
+
+function resolveWindowsHost(command: string): string {
+  const separator = Math.max(command.lastIndexOf('\\'), command.lastIndexOf('/'))
+  return `${command.slice(0, separator + 1)}beecodeai-desktop.exe`
 }
 
 export interface ProcessTableEntry {

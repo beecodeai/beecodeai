@@ -103,9 +103,11 @@ function linuxDaemonService(
 
 function windowsDaemonService() {
   const home = homedir()
+  const root = join(process.env.LOCALAPPDATA ?? join(home, 'AppData', 'Local'), 'BeeCodeAI')
   return createWindowsDaemonService(
-    join(home, 'AppData', 'Local', 'BeeCodeAI', 'bin', 'beecodeai.exe'),
+    join(root, 'beecodeai.exe'),
     home,
+    join(root, 'beecodeai-desktop.exe'),
   )
 }
 

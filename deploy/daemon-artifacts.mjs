@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import {
 	chmodSync,
 	copyFileSync,
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
@@ -66,8 +67,7 @@ function packageArchive({
 	archive,
 	packageDir,
 	output,
-	binaryName,
-	installerName,
+	files,
 }) {
 	if (archive === "tar") {
 		runArchive("tar", [
@@ -80,14 +80,13 @@ function packageArchive({
 			output,
 			"-C",
 			packageDir,
-			binaryName,
-			installerName,
+			...files,
 		]);
 		return;
 	}
 	runArchive(
 		"zip",
-		["-X", "-q", output, binaryName, installerName],
+	["-X", "-q", output, ...files],
 		packageDir,
 	);
 }
@@ -98,6 +97,7 @@ function packageTarget({
 	rawDir,
 	outputDir,
 	releaseDir,
+	windowsSetupPath,
 	packageRoot,
 }) {
 	const definition = targetDefinition(target);
@@ -116,7 +116,13 @@ function packageTarget({
 	const installerName =
 		definition.platform === "windows" ? "BeeCodeAI-Setup.exe" : "install.sh";
 	copyFileSync(rawBinary, join(packageDir, binaryName));
-	copyFileSync(join(releaseDir, installerName), join(packageDir, installerName));
+	const setupPath = windowsSetupPath ?? join(releaseDir, installerName);
+	if (definition.platform === "windows") {
+		if (!existsSync(setupPath)) throw new Error(`Windows Setup artifact is required: ${setupPath}`);
+		copyFileSync(setupPath, join(packageDir, installerName));
+	} else {
+		copyFileSync(join(releaseDir, installerName), join(packageDir, installerName));
+	}
 	if (definition.platform !== "windows") {
 		chmodSync(join(packageDir, binaryName), 0o755);
 		chmodSync(join(packageDir, installerName), 0o755);
@@ -128,8 +134,7 @@ function packageTarget({
 		archive: definition.archive,
 		packageDir,
 		output: bundlePath,
-		binaryName,
-		installerName,
+		files: definition.platform === "windows" ? [installerName] : [binaryName, installerName],
 	});
 	return {
 		audit: { ...audit, target },
@@ -147,6 +152,15 @@ function packageTarget({
 				sha256: sha256(bundlePath),
 				size: statSync(bundlePath).size,
 			},
+			...(definition.platform === "windows"
+				? {
+					artifacts: [{
+						file: installerName,
+						sha256: sha256(join(packageDir, installerName)),
+						size: statSync(join(packageDir, installerName)).size,
+					}],
+				}
+				: {}),
 			metafile: `metafile/${target}.json`,
 			audit: "audit.json",
 		},
@@ -161,6 +175,7 @@ export function packageDaemonArtifacts({
 	releaseDir,
 	targets,
 	runtimeManifest,
+	windowsSetupPath,
 }) {
 	rmSync(outputDir, { recursive: true, force: true });
 	mkdirSync(join(outputDir, "metafile"), { recursive: true });
@@ -173,7 +188,8 @@ export function packageDaemonArtifacts({
 				buildId,
 				rawDir,
 				outputDir,
-				releaseDir,
+					releaseDir,
+					windowsSetupPath,
 				packageRoot,
 			}),
 		);
@@ -185,7 +201,7 @@ export function packageDaemonArtifacts({
 	if (bunVersions.length !== 1)
 		throw new Error("Daemon targets were built with different Bun versions");
 	const manifest = {
-		schemaVersion: 1,
+		schemaVersion: 2,
 		buildId,
 		gitSha,
 		bunVersion: bunVersions[0],

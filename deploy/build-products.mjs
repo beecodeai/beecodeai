@@ -107,7 +107,8 @@ export async function buildDaemon(
 			...context,
 			rawDir,
 			outputDir: join(context.distDir, "daemon"),
-			releaseDir: join(repoRoot, "daemon", "release"),
+				releaseDir: join(repoRoot, "daemon", "release"),
+				windowsSetupPath: process.env.BEECODEAI_WINDOWS_SETUP,
 			targets,
 			runtimeManifest: MANAGED_RUNTIME_MANIFEST,
 		});

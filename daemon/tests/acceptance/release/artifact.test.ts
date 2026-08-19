@@ -34,7 +34,7 @@ function fixture(extraEntry = false, platform = 'linux') {
   writeFileSync(
     manifest,
     `${JSON.stringify({
-      schemaVersion: 1,
+      schemaVersion: 2,
       buildId,
       runtimeManifest: { claude: { deliveryLevel: 'required' } },
       targets: [

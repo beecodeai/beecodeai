@@ -9,6 +9,7 @@ describe('Windows daemon scheduled task service', () => {
   it('generates a current-user logon task that preserves the daemon executable environment', () => {
     const script = generateWindowsTaskScript({
       executablePath: 'C:\\Users\\alice\\AppData\\Local\\BeeCodeAI\\bin\\beecodeai.exe',
+      hostExecutablePath: 'C:\\Users\\alice\\AppData\\Local\\BeeCodeAI\\beecodeai-desktop.exe',
       workingDirectory: 'C:\\Users\\alice\\AppData\\Local\\BeeCodeAI',
       logPath: 'C:\\Users\\alice\\AppData\\Local\\BeeCodeAI\\logs\\daemon.log',
       taskName: WINDOWS_TASK_NAME,
@@ -17,7 +18,10 @@ describe('Windows daemon scheduled task service', () => {
     expect(script).toContain('New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME')
     expect(script).toContain('New-ScheduledTaskSettingsSet -StartWhenAvailable')
     expect(script).toContain('Register-ScheduledTask')
-    expect(script).toContain("-Argument 'daemon run --port 9690'")
+    expect(script).toContain(
+      "-Execute 'C:\\Users\\alice\\AppData\\Local\\BeeCodeAI\\beecodeai-desktop.exe'",
+    )
+    expect(script).toContain("-Argument '--daemon-host'")
     expect(script).not.toContain('BUN_FEATURE_FLAG_NO_ORPHANS')
   })
 
@@ -25,11 +29,12 @@ describe('Windows daemon scheduled task service', () => {
     const runPowerShell = vi.fn(async () => '')
     const service = new WindowsDaemonService({
       executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
+      hostExecutablePath: 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
       workingDirectory: 'C:\\BeeCodeAI',
       logPath: 'C:\\BeeCodeAI\\logs\\daemon.log',
       runPowerShell,
       readTaskState: vi.fn(async () => 'Ready'),
-      readHealth: vi.fn(async () => true),
+      readHealth: vi.fn(async () => false),
     })
 
     await expect(service.install()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: true })
@@ -49,6 +54,7 @@ describe('Windows daemon scheduled task service', () => {
   it('reports task and health state separately', async () => {
     const service = new WindowsDaemonService({
       executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
+      hostExecutablePath: 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
       workingDirectory: 'C:\\BeeCodeAI',
       logPath: 'C:\\BeeCodeAI\\logs\\daemon.log',
       runPowerShell: vi.fn(async () => ''),

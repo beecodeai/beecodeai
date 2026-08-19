@@ -19,6 +19,7 @@ export interface WindowsDaemonServiceStatus extends WindowsDaemonServiceResult {
 
 export interface WindowsDaemonServiceDependencies {
   executablePath: string
+  hostExecutablePath: string
   workingDirectory: string
   logPath: string
   runPowerShell: (script: string) => Promise<string>
@@ -29,6 +30,7 @@ export interface WindowsDaemonServiceDependencies {
 
 export interface WindowsTaskScriptOptions {
   executablePath: string
+  hostExecutablePath: string
   workingDirectory: string
   logPath: string
   taskName: string
@@ -39,12 +41,12 @@ function quotePowerShell(value: string): string {
 }
 
 export function generateWindowsTaskScript(options: WindowsTaskScriptOptions): string {
-  const executable = quotePowerShell(options.executablePath)
+  const executable = quotePowerShell(options.hostExecutablePath)
   const workingDirectory = quotePowerShell(options.workingDirectory)
   const logPath = quotePowerShell(options.logPath)
   const taskName = quotePowerShell(options.taskName)
   return `$ErrorActionPreference = 'Stop'
-$action = New-ScheduledTaskAction -Execute ${executable} -Argument 'daemon run --port 9690' -WorkingDirectory ${workingDirectory}
+$action = New-ScheduledTaskAction -Execute ${executable} -Argument '--daemon-host' -WorkingDirectory ${workingDirectory}
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
 $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
@@ -92,11 +94,13 @@ function defaultPowerShellFollow(): (script: string) => Promise<void> {
 export function createWindowsDaemonService(
   executablePath: string,
   home: string,
+  hostExecutablePath = `${process.env.LOCALAPPDATA ?? `${home}\\AppData\\Local`}\\BeeCodeAI\\beecodeai-desktop.exe`,
 ): WindowsDaemonService {
   const root = `${process.env.LOCALAPPDATA ?? `${home}\\AppData\\Local`}\\BeeCodeAI`
   const logPath = `${root}\\logs\\daemon.log`
   return new WindowsDaemonService({
     executablePath,
+    hostExecutablePath,
     workingDirectory: root,
     logPath,
     runPowerShell: defaultPowerShell(),
@@ -136,6 +140,7 @@ export class WindowsDaemonService {
     await this.dependencies.runPowerShell(
       generateWindowsTaskScript({
         executablePath: this.dependencies.executablePath,
+        hostExecutablePath: this.dependencies.hostExecutablePath,
         workingDirectory: this.dependencies.workingDirectory,
         logPath: this.dependencies.logPath,
         taskName: WINDOWS_TASK_NAME,
@@ -146,7 +151,8 @@ export class WindowsDaemonService {
 
   async start(): Promise<WindowsDaemonServiceResult> {
     await this.dependencies.runPowerShell(
-      `Start-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)}`,
+      `Enable-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -ErrorAction SilentlyContinue\n` +
+        `Start-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)}`,
     )
     return { service: WINDOWS_TASK_NAME, active: true }
   }
@@ -157,7 +163,9 @@ export class WindowsDaemonService {
         `if ($null -ne $task) { Stop-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -ErrorAction SilentlyContinue }`,
     )
     for (let attempt = 0; attempt < 20; attempt += 1) {
-      if ((await this.dependencies.readTaskState()) !== 'Running') {
+      const taskState = await this.dependencies.readTaskState()
+      const health = await this.dependencies.readHealth()
+      if (taskState !== 'Running' && !health) {
         return { service: WINDOWS_TASK_NAME, active: false }
       }
       await new Promise((resolve) => setTimeout(resolve, 100))

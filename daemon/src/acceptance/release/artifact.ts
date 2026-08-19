@@ -77,7 +77,7 @@ export function verifyReleaseArtifact({
   verifyMacOSCodeSignature?: (path: string) => void
 }) {
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as ReleaseManifest
-  if (manifest.schemaVersion !== 1 || !/^\d{14}-[0-9a-f]{12}$/.test(manifest.buildId)) {
+  if (manifest.schemaVersion !== 2 || !/^\d{14}-[0-9a-f]{12}$/.test(manifest.buildId)) {
     throw new Error('Invalid release manifest')
   }
   if (
@@ -91,7 +91,12 @@ export function verifyReleaseArtifact({
   const bundlePath = join(dirname(manifestPath), record.bundle.file)
   assertFile(bundlePath, record.bundle, 'Bundle')
   const windows = target.startsWith('windows-')
-  const expectedEntries = windows ? ['BeeCodeAI-Setup.exe'] : ['beecodeai', 'install.sh']
+  const expectedEntries = windows
+    ? (record.artifacts ?? []).map((artifact) => artifact.file)
+    : ['beecodeai', 'install.sh']
+  if (windows && JSON.stringify(expectedEntries) !== JSON.stringify(['BeeCodeAI-Setup.exe'])) {
+    throw new Error('Windows release must expose exactly one Setup artifact')
+  }
   const entries = archiveEntries(bundlePath)
   if (JSON.stringify(entries) !== JSON.stringify(expectedEntries.sort())) {
     throw new Error(`Bundle must contain exactly: ${expectedEntries.join(', ')}`)

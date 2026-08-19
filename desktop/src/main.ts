@@ -1,0 +1,56 @@
+import { invoke } from '@tauri-apps/api/core'
+import './style.css'
+
+type UiStatus = { configured: boolean; output: string }
+const app = document.querySelector<HTMLDivElement>('#app')!
+app.innerHTML = `
+  <section class="shell">
+    <div class="eyebrow">BEE CODE AI / DESKTOP</div>
+    <h1>电脑 Daemon</h1>
+    <p id="status">正在读取状态…</p>
+    <label>Server URL<input id="server" autocomplete="url" /></label>
+    <label>Computer ID<input id="computer" inputmode="numeric" /></label>
+    <pre id="error" hidden></pre>
+    <div class="actions">
+      <button id="save">保存并重启</button>
+      <button id="restart">重启 Daemon</button>
+      <button id="logs">打开日志</button>
+      <button class="danger" id="quit">彻底退出</button>
+    </div>
+  </section>`
+
+const byId = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!
+const errorBox = byId<HTMLPreElement>('error')
+function showError(error: unknown) {
+  errorBox.textContent = String(error)
+  errorBox.hidden = false
+}
+async function refresh() {
+  try {
+    const value = await invoke<UiStatus>('status')
+    byId('status').textContent = value.configured ? value.output || '已配置' : '需要配置'
+    errorBox.hidden = true
+  } catch (error) {
+    showError(error)
+  }
+}
+byId<HTMLButtonElement>('save').onclick = async () => {
+  try {
+    await invoke('save_config', {
+      serverUrl: byId<HTMLInputElement>('server').value,
+      computerId: byId<HTMLInputElement>('computer').value,
+    })
+    await refresh()
+  } catch (error) {
+    showError(error)
+  }
+}
+byId<HTMLButtonElement>('restart').onclick = async () => {
+  try { await invoke('restart_daemon'); await refresh() } catch (error) { showError(error) }
+}
+byId<HTMLButtonElement>('logs').onclick = () => { void invoke('open_logs').catch(showError) }
+byId<HTMLButtonElement>('quit').onclick = async () => {
+  if (!window.confirm('彻底退出后，登录时不会自动启动 Daemon。确定退出吗？')) return
+  try { await invoke('quit_daemon'); window.close() } catch (error) { showError(error) }
+}
+void refresh()

@@ -1,0 +1,12 @@
+:root { font-family: "Segoe UI", sans-serif; color: #1b1f24; background: #f4f5f7; }
+body { margin: 0; }
+.shell { width: 620px; margin: 0 auto; padding: 42px 50px; box-sizing: border-box; }
+.eyebrow { color: #66707a; font-size: 11px; letter-spacing: .16em; }
+h1 { margin: 8px 0; font-size: 30px; }
+p { color: #66707a; min-height: 20px; }
+label { display: block; margin-top: 24px; font-size: 13px; color: #4b5560; }
+input { display: block; width: 100%; margin-top: 8px; padding: 11px; box-sizing: border-box; border: 1px solid #c9ced4; border-radius: 5px; font: inherit; }
+.actions { display: flex; gap: 8px; margin-top: 38px; }
+button { border: 0; border-radius: 5px; padding: 10px 14px; background: #2563eb; color: white; cursor: pointer; }
+button.danger { background: #b42318; margin-left: auto; }
+pre { white-space: pre-wrap; color: #b42318; background: #fff1f0; padding: 10px; border-radius: 5px; }
