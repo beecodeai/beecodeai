@@ -44,6 +44,14 @@ export class RelayProtocolError extends Error {
     super(code)
   }
 }
+export class RelayTransportError extends Error {
+  constructor(
+    public readonly lastSeq: number,
+    cause: unknown,
+  ) {
+    super('DaemonRelayInterrupted', { cause })
+  }
+}
 export function logRelayError(input: {
   requestId: string
   sessionId: number
@@ -115,7 +123,8 @@ export async function openRelay(
   requestId: string,
   controller: AbortController,
   sendFrame: (value: unknown) => Promise<void>,
-) {
+  announce = true,
+): Promise<{ lastSeq: number; subscribed: boolean; terminal: boolean }> {
   const [row] = await deps.db.orm
     .select({ lastStatus: sessions.lastStatus, daemonEndpoint: computers.daemonEndpoint })
     .from(sessions)
@@ -125,13 +134,13 @@ export async function openRelay(
     await sendFrame(
       errorFrame('subscribe-response', requestId, 'SessionNotFound', 'Session not found'),
     )
-    return
+    return { lastSeq, subscribed: false, terminal: false }
   }
   if (!row.daemonEndpoint) {
     await sendFrame(
       errorFrame('subscribe-response', requestId, 'ComputerOffline', 'Computer is offline'),
     )
-    return
+    return { lastSeq, subscribed: false, terminal: false }
   }
   let response: Response
   try {
@@ -149,12 +158,13 @@ export async function openRelay(
       },
     )
   } catch (error) {
-    if (controller.signal.aborted) return
+    if (controller.signal.aborted) return { lastSeq, subscribed: false, terminal: false }
+    if (!announce) throw new RelayTransportError(lastSeq, error)
     const [code, message] = daemonError(error)
     await sendFrame(errorFrame('subscribe-response', requestId, code, message))
-    return
+    return { lastSeq, subscribed: false, terminal: false }
   }
-  if (controller.signal.aborted) return
+  if (controller.signal.aborted) return { lastSeq, subscribed: false, terminal: false }
   if (!response.ok) {
     let body: unknown
     try {
@@ -163,6 +173,7 @@ export async function openRelay(
       body = null
     }
     const parsed = z.object({ code: z.string(), message: z.string() }).safeParse(body)
+    if (!announce) throw new RelayTransportError(lastSeq, new Error('DaemonRelayUnavailable'))
     await sendFrame(
       errorFrame(
         'subscribe-response',
@@ -171,9 +182,9 @@ export async function openRelay(
         parsed.success ? parsed.data.message : 'Daemon returned an invalid error',
       ),
     )
-    return
+    return { lastSeq, subscribed: false, terminal: false }
   }
-  if (controller.signal.aborted) return
+  if (controller.signal.aborted) return { lastSeq, subscribed: false, terminal: false }
   if (
     !response.headers.get('content-type')?.toLowerCase().startsWith('text/event-stream') ||
     !response.body
@@ -186,7 +197,7 @@ export async function openRelay(
         'Daemon returned an invalid SSE response',
       ),
     )
-    return
+    return { lastSeq, subscribed: false, terminal: false }
   }
   const status =
     (
@@ -199,10 +210,12 @@ export async function openRelay(
         not_running: 'idle',
       } as Record<string, string>
     )[row.lastStatus ?? 'not_running'] ?? 'idle'
-  await sendFrame({ type: 'subscribe-response', requestId, ok: true, result: { status } })
+  if (announce)
+    await sendFrame({ type: 'subscribe-response', requestId, ok: true, result: { status } })
   const parser = new SseParser(),
     reader = response.body.getReader()
   let last = lastSeq
+  let terminal = false
   try {
     while (true) {
       const { done, value } = await reader.read()
@@ -229,10 +242,16 @@ export async function openRelay(
           })
         await sendFrame({ type: 'session-event', event })
         last = event.seq
+        if (event.type === 'session-terminal' || event.type === 'SessionTerminated') terminal = true
       }
       if (done) break
     }
+  } catch (error) {
+    if (controller.signal.aborted) return { lastSeq: last, subscribed: true, terminal: false }
+    if (error instanceof RelayProtocolError) throw error
+    throw new RelayTransportError(last, error)
   } finally {
     reader.releaseLock()
   }
+  return { lastSeq: last, subscribed: true, terminal }
 }

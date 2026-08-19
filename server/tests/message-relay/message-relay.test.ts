@@ -113,6 +113,15 @@ const event = (seq: number, text: string) => ({
 })
 const sse = (seq: number, text: string) =>
   `id: ${seq}\nevent: session-message\ndata: ${JSON.stringify(event(seq, text))}\n\n`
+const terminalSse = (seq: number) => {
+  const terminal = {
+    sessionId: 1,
+    seq,
+    type: 'session-terminal',
+    data: { type: 'session-terminal', reason: 'closed' },
+  }
+  return `id: ${seq}\nevent: session-message\ndata: ${JSON.stringify(terminal)}\n\n`
+}
 describe('message relay', () => {
   it('upgrades, pongs, and maps missing Session', async () => {
     await fixture('http://127.0.0.1:1')
@@ -152,6 +161,35 @@ describe('message relay', () => {
       got.filter((x) => x.type === 'session-event').map((x) => (x.event as { seq: number }).seq),
     ).toEqual([2, 5])
     expect(JSON.stringify(got)).toContain('中🙂')
+  })
+  it('resumes a non-terminal Daemon stream from the last relayed sequence', async () => {
+    const requests: unknown[] = []
+    const endpoint = await fake(async (req, res) => {
+      const chunks = []
+      for await (const chunk of req) chunks.push(chunk)
+      requests.push(JSON.parse(Buffer.concat(chunks).toString()))
+      if (requests.length === 1) {
+        res.writeHead(200, { 'content-type': 'text/event-stream' })
+        res.write(sse(2, 'before restart'), () => res.destroy())
+      } else if (requests.length === 2) {
+        res.writeHead(503, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ code: 'ComputerOffline', message: 'Daemon is restarting' }))
+      } else {
+        res.writeHead(200, { 'content-type': 'text/event-stream' })
+        res.end(terminalSse(3))
+      }
+    })
+    await fixture(endpoint)
+    const ws = await connect(),
+      got = frames(ws)
+    ws.send(JSON.stringify({ type: 'subscribe', requestId: 'resume', sessionId: 1, lastSeq: 0 }))
+    await waitFor(() => got.some((frame) => (frame.event as { seq?: number })?.seq === 3))
+    expect(requests).toEqual([
+      { sessionId: 1, afterSeq: 0 },
+      { sessionId: 1, afterSeq: 2 },
+      { sessionId: 1, afterSeq: 2 },
+    ])
+    expect(got.filter((frame) => frame.type === 'subscribe-response')).toHaveLength(1)
   })
   it('preserves known and unknown event extensions while enforcing relay identity', async () => {
     const endpoint = await fake(async (req, res) => {
