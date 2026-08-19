@@ -107,7 +107,6 @@ export function buildTurnFailureEvidence(input: TurnFailureEvidenceInput) {
     },
     serverSession: {
       lastStatus: input.serverSession.lastStatus,
-      desiredState: input.serverSession.desiredState,
     },
     processes: {
       workerAlive: input.workerPid !== undefined,

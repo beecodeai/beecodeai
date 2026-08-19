@@ -251,7 +251,7 @@ describe('production Git Task WS subscription', () => {
           },
         },
       ],
-      serverSession: { lastStatus: 'failed', desiredState: 'active', description: 'secret' },
+      serverSession: { lastStatus: 'failed', description: 'secret' },
       workerPid: undefined,
       workerGatePid: 4321,
       requestFacts: [
@@ -280,7 +280,7 @@ describe('production Git Task WS subscription', () => {
         turnOutcomes: ['turn-error'],
         sessionTerminals: [{ reason: 'dead', code: 'RUNTIME_WORKER_EVENT_STREAM_FAILED' }],
       },
-      serverSession: { lastStatus: 'failed', desiredState: 'active' },
+      serverSession: { lastStatus: 'failed' },
       processes: { workerAlive: false, workerGateAlive: true },
       requests: [
         {
