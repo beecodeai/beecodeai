@@ -11,17 +11,20 @@ const mocks = vi.hoisted(() => {
     dispose: vi.fn(),
   }
   const model = { provider: 'deepseek', id: 'deepseek-v4-pro' }
-  const modelRuntime = {
+  const authStorage = {
     setRuntimeApiKey: vi.fn(),
+  }
+  const modelRegistry = {
     registerProvider: vi.fn(),
-    getModel: vi.fn(() => model),
+    find: vi.fn(() => model),
   }
   const settingsManager = { kind: 'settings' }
   const resourceLoader = { reload: vi.fn() }
   return {
     session,
     model,
-    modelRuntime,
+    authStorage,
+    modelRegistry,
     settingsManager,
     resourceLoader,
     resourceLoaderOptions: undefined as Record<string, unknown> | undefined,
@@ -33,7 +36,8 @@ const mocks = vi.hoisted(() => {
 })
 
 vi.mock('@earendil-works/pi-coding-agent', () => ({
-  ModelRuntime: { create: vi.fn(async () => mocks.modelRuntime) },
+  AuthStorage: { create: vi.fn(() => mocks.authStorage) },
+  ModelRegistry: { inMemory: vi.fn(() => mocks.modelRegistry) },
   SettingsManager: { create: vi.fn(() => mocks.settingsManager) },
   SessionManager: {
     create: mocks.sessionCreate,
@@ -85,7 +89,7 @@ describe('Pi Worker adapter', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.resourceLoaderOptions = undefined
-    mocks.modelRuntime.getModel.mockReturnValue(mocks.model)
+    mocks.modelRegistry.find.mockReturnValue(mocks.model)
     mocks.sessionCreate.mockReturnValue({ kind: 'fresh-session-manager' })
     mocks.sessionList.mockResolvedValue([])
     mocks.sessionOpen.mockReturnValue({ kind: 'resumed-session-manager' })
@@ -101,8 +105,8 @@ describe('Pi Worker adapter', () => {
     })
     const { SettingsManager } = await import('@earendil-works/pi-coding-agent')
     expect(SettingsManager.create).toHaveBeenCalledWith('/work', '/home/user/.pi/agent')
-    expect(mocks.modelRuntime.setRuntimeApiKey).toHaveBeenCalledWith('deepseek', 'secret')
-    expect(mocks.modelRuntime.registerProvider).toHaveBeenCalledWith(
+    expect(mocks.authStorage.setRuntimeApiKey).toHaveBeenCalledWith('deepseek', 'secret')
+    expect(mocks.modelRegistry.registerProvider).toHaveBeenCalledWith(
       'deepseek',
       expect.objectContaining({
         baseUrl: 'https://provider.example/v1',
@@ -115,7 +119,7 @@ describe('Pi Worker adapter', () => {
         ],
       }),
     )
-    expect(mocks.modelRuntime.getModel).toHaveBeenCalledWith('deepseek', 'deepseek-v4-pro')
+    expect(mocks.modelRegistry.find).toHaveBeenCalledWith('deepseek', 'deepseek-v4-pro')
     expect(mocks.resourceLoaderOptions).toMatchObject({
       cwd: '/work',
       agentDir: '/home/user/.pi/agent',
@@ -131,7 +135,7 @@ describe('Pi Worker adapter', () => {
     expect(mocks.resourceLoader.reload).toHaveBeenCalledOnce()
     expect(mocks.createAgentSession).toHaveBeenCalledWith({
       cwd: '/work',
-      modelRuntime: mocks.modelRuntime,
+      modelRegistry: mocks.modelRegistry,
       model: mocks.model,
       sessionManager: { kind: 'fresh-session-manager' },
       settingsManager: mocks.settingsManager,
@@ -192,7 +196,7 @@ describe('Pi Worker adapter', () => {
   })
 
   it('rejects models that are absent from the SDK registry', async () => {
-    mocks.modelRuntime.getModel.mockReturnValueOnce(undefined)
+    mocks.modelRegistry.find.mockReturnValueOnce(undefined)
 
     await expect(createPiWorkerSession(config())).rejects.toThrow(
       'Pi model not found: deepseek/deepseek-v4-pro',

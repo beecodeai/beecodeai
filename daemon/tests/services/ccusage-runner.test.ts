@@ -27,6 +27,30 @@ afterEach(() => {
 })
 
 describe('createCcusageRunner', () => {
+  it('spawns ccusage directly with the cached login environment', async () => {
+    const process = createChildProcess()
+    const spawnCommand = vi.fn(() => process.child)
+    const runner = createCcusageRunner({
+      spawnCommand,
+      getEnvironment: vi.fn(async () => ({ PATH: '/login/bin' })),
+    })
+
+    const result = runner('claude', 'daily', {
+      since: '2026-07-27',
+      until: '2026-08-02',
+      timezone: 'Asia/Shanghai',
+    })
+    await vi.waitFor(() => expect(spawnCommand).toHaveBeenCalledOnce())
+    expect(spawnCommand).toHaveBeenCalledWith(
+      'ccusage',
+      expect.arrayContaining(['claude', 'daily', '--offline', '--json']),
+      expect.objectContaining({ env: { PATH: '/login/bin' }, shell: false }),
+    )
+    process.stdout.end('{"daily":[]}')
+    process.close(0)
+    await expect(result).resolves.toEqual({ daily: [] })
+  })
+
   it('runs the login-PATH ccusage product with fixed offline JSON arguments', async () => {
     const execute = vi.fn(async () => '{"daily":[],"totals":null}')
     const runner = createCcusageRunner({
@@ -111,8 +135,9 @@ describe('createCcusageRunner', () => {
   it('terminates ccusage and reports a timeout', async () => {
     vi.useFakeTimers()
     const process = createChildProcess()
+    const spawnCommand = vi.fn(() => process.child)
     const runner = createCcusageRunner({
-      spawnCommand: vi.fn(() => process.child),
+      spawnCommand,
       timeoutMs: 25,
     })
 
@@ -123,6 +148,7 @@ describe('createCcusageRunner', () => {
         timezone: 'Asia/Shanghai',
       }),
     ).rejects.toThrow('ccusage timed out after 25ms')
+    await vi.waitFor(() => expect(spawnCommand).toHaveBeenCalledOnce())
     await vi.advanceTimersByTimeAsync(25)
 
     await result
@@ -131,8 +157,9 @@ describe('createCcusageRunner', () => {
 
   it('terminates ccusage when stdout exceeds the configured limit', async () => {
     const process = createChildProcess()
+    const spawnCommand = vi.fn(() => process.child)
     const runner = createCcusageRunner({
-      spawnCommand: vi.fn(() => process.child),
+      spawnCommand,
     })
     const result = runner('codex', 'session', {
       since: '2026-07-27',
@@ -140,6 +167,7 @@ describe('createCcusageRunner', () => {
       timezone: 'Asia/Shanghai',
     })
 
+    await vi.waitFor(() => expect(spawnCommand).toHaveBeenCalledOnce())
     process.stdout.write(Buffer.alloc(32 * 1024 * 1024 + 1))
 
     await expect(result).rejects.toThrow('ccusage output exceeded 32 MiB')
@@ -148,8 +176,9 @@ describe('createCcusageRunner', () => {
 
   it('includes stderr when ccusage exits with a non-zero code', async () => {
     const process = createChildProcess()
+    const spawnCommand = vi.fn(() => process.child)
     const runner = createCcusageRunner({
-      spawnCommand: vi.fn(() => process.child),
+      spawnCommand,
     })
     const result = runner('claude', 'session', {
       since: '2026-07-27',
@@ -157,6 +186,7 @@ describe('createCcusageRunner', () => {
       timezone: 'Asia/Shanghai',
     })
 
+    await vi.waitFor(() => expect(spawnCommand).toHaveBeenCalledOnce())
     process.stderr.write('bad input')
     process.close(2)
 
@@ -165,8 +195,9 @@ describe('createCcusageRunner', () => {
 
   it('reports an error emitted while spawning ccusage', async () => {
     const process = createChildProcess()
+    const spawnCommand = vi.fn(() => process.child)
     const runner = createCcusageRunner({
-      spawnCommand: vi.fn(() => process.child),
+      spawnCommand,
     })
     const result = runner('codex', 'daily', {
       since: '2026-07-27',
@@ -174,8 +205,25 @@ describe('createCcusageRunner', () => {
       timezone: 'Asia/Shanghai',
     })
 
+    await vi.waitFor(() => expect(spawnCommand).toHaveBeenCalledOnce())
     process.error(new Error('spawn failed'))
 
     await expect(result).rejects.toThrow('spawn failed')
+  })
+
+  it('classifies a missing directly spawned ccusage executable as unavailable', async () => {
+    const process = createChildProcess()
+    const spawnCommand = vi.fn(() => process.child)
+    const runner = createCcusageRunner({ spawnCommand })
+    const result = runner('codex', 'daily', {
+      since: '2026-07-27',
+      until: '2026-08-02',
+      timezone: 'Asia/Shanghai',
+    })
+    await vi.waitFor(() => expect(spawnCommand).toHaveBeenCalledOnce())
+    const error = Object.assign(new Error('spawn ccusage ENOENT'), { code: 'ENOENT' })
+    process.error(error)
+
+    await expect(result).rejects.toBeInstanceOf(CcusageUnavailableError)
   })
 })

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const existsSync = vi.hoisted(() => vi.fn(() => true))
 const runLoginShellProcess = vi.hoisted(() => vi.fn())
+const getRepoLoginEnvironment = vi.hoisted(() => vi.fn())
 
 vi.mock('node:fs', () => ({ existsSync }))
 vi.mock('../../src/services/login-shell.js', () => {
@@ -23,7 +24,7 @@ vi.mock('../../src/services/login-shell.js', () => {
     }
   }
 
-  return { LoginShellCommandError, runLoginShellProcess }
+  return { LoginShellCommandError, runLoginShellProcess, getRepoLoginEnvironment }
 })
 
 import { getGitStatus } from '../../src/handlers/git-status.js'
@@ -84,6 +85,22 @@ describe('getGitStatus diagnostics', () => {
 
     await expect(getGitStatus('/not-a-repository')).resolves.toEqual({ status: 'not_git' })
     expect(runLoginShellProcess).not.toHaveBeenCalled()
+  })
+
+  it('uses the repository login snapshot when repo identity is provided', async () => {
+    getRepoLoginEnvironment.mockResolvedValueOnce({ PATH: '/repo/bin' })
+    runLoginShellProcess.mockResolvedValueOnce({
+      stdout: Buffer.from('# branch.oid abcdef\0# branch.head main\0'),
+      stderr: Buffer.alloc(0),
+    })
+
+    await expect(getGitStatus('/workdir', '/workdir', { repoId: 42 })).resolves.toMatchObject({
+      status: 'git',
+    })
+    expect(getRepoLoginEnvironment).toHaveBeenCalledWith(42, '/workdir')
+    expect(runLoginShellProcess).toHaveBeenCalledWith(
+      expect.objectContaining({ resolvedEnv: { PATH: '/repo/bin' } }),
+    )
   })
 
   it('allows another event-loop task to complete while git status is pending', async () => {

@@ -35,8 +35,8 @@ async function cleanupDir(dir: string): Promise<void> {
   await rm(dir, { recursive: true, force: true })
 }
 
-async function gitCloneToDir(args: string[], cwd: string): Promise<void> {
-  await runGitCommand(args, { cwd, timeoutMs: WORKDIR_CLONE_TIMEOUT_MS })
+async function gitCloneToDir(repoId: number, args: string[], cwd: string): Promise<void> {
+  await runGitCommand(args, { cwd, repoId, timeoutMs: WORKDIR_CLONE_TIMEOUT_MS })
 }
 
 async function cloneWithCoW(cachePath: string, tmpWorkdir: string): Promise<boolean> {
@@ -51,6 +51,7 @@ async function cloneWithCoW(cachePath: string, tmpWorkdir: string): Promise<bool
 }
 
 async function cloneWithReference(
+  repoId: number,
   cachePath: string,
   gitUrl: string,
   branch: string,
@@ -61,6 +62,7 @@ async function cloneWithReference(
     await mkdir(tmpWorkdir, { recursive: true })
     // 使用 -- 分隔选项和参数，防止 URL 被解析为命令行选项
     await gitCloneToDir(
+      repoId,
       [
         'clone',
         '--reference',
@@ -85,17 +87,24 @@ async function cloneWithReference(
   }
 }
 
-async function cloneFull(gitUrl: string, branch: string, tmpWorkdir: string): Promise<void> {
+async function cloneFull(
+  repoId: number,
+  gitUrl: string,
+  branch: string,
+  tmpWorkdir: string,
+): Promise<void> {
   await cleanupDir(tmpWorkdir)
   await mkdir(tmpWorkdir, { recursive: true })
   // 使用 -- 分隔选项和参数，防止 URL 被解析为命令行选项
   await gitCloneToDir(
+    repoId,
     ['clone', '--single-branch', '--branch', branch, '--', gitUrl, '.'],
     tmpWorkdir,
   )
 }
 
 async function cloneSourceToTemp(
+  repoId: number,
   cachePath: string,
   gitUrl: string,
   branch: string,
@@ -106,10 +115,10 @@ async function cloneSourceToTemp(
     console.error('[clone-strategy] Falling back to reference clone')
   }
 
-  if (await cloneWithReference(cachePath, gitUrl, branch, tmpWorkdir)) return
+  if (await cloneWithReference(repoId, cachePath, gitUrl, branch, tmpWorkdir)) return
   console.error('[clone-strategy] Falling back to full clone')
 
-  await cloneFull(gitUrl, branch, tmpWorkdir)
+  await cloneFull(repoId, gitUrl, branch, tmpWorkdir)
 }
 
 function formatWorkdirCacheWarning(error: unknown): string {
@@ -123,13 +132,14 @@ function formatWorkdirCacheWarning(error: unknown): string {
  */
 export async function cloneToWorkdir(
   workdir: string,
+  repoId: number,
   cachePath: string,
   gitUrl: string,
   branch: string,
   preparedCache: Awaited<ReturnType<typeof prepareWorkdirCache>> = null,
 ): Promise<string | undefined> {
   const tmpWorkdir = `${workdir}.tmp`
-  await cloneSourceToTemp(cachePath, gitUrl, branch, tmpWorkdir)
+  await cloneSourceToTemp(repoId, cachePath, gitUrl, branch, tmpWorkdir)
 
   if (preparedCache) {
     try {
@@ -137,8 +147,7 @@ export async function cloneToWorkdir(
     } catch (error) {
       const warning = formatWorkdirCacheWarning(error)
       console.error(`[clone-strategy] ${warning}`)
-      await cleanupDir(tmpWorkdir)
-      await cloneSourceToTemp(cachePath, gitUrl, branch, tmpWorkdir)
+      await cloneSourceToTemp(repoId, cachePath, gitUrl, branch, tmpWorkdir)
       await replaceWorkdir(tmpWorkdir, workdir)
       return warning
     }
@@ -178,7 +187,14 @@ export async function cloneRepoOptimized(
       warnings.push(formatWorkdirCacheWarning(error))
     }
 
-    const hydrateWarning = await cloneToWorkdir(workdir, cachePath, gitUrl, branch, preparedCache)
+    const hydrateWarning = await cloneToWorkdir(
+      workdir,
+      repoId,
+      cachePath,
+      gitUrl,
+      branch,
+      preparedCache,
+    )
     if (hydrateWarning) warnings.push(hydrateWarning)
     return warnings.length > 0 ? warnings.join('\n') : undefined
   })

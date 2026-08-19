@@ -3,7 +3,7 @@ import { rmSync, unlinkSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { getBeecodeaiDir } from '../../env-config'
 import type { RuntimeResourceScope } from '../../resources/interface'
-import { buildLoginSeed, buildLoginShellInvocation } from '../../services/login-shell'
+import { getAgentWorkdirLoginEnvironment } from '../../services/login-shell'
 import { renderGuardWrappers } from '../../services/real-bin'
 import { resolveSelfInvocation } from '../../services/self-invocation'
 import { type AgentContext, buildSystemPrompt } from '../../services/system-prompt'
@@ -155,6 +155,11 @@ export async function createRuntimeWorkerSession(
       argsPrefix: self.argsPrefix,
     },
   })
+  const loginEnvironment = await getAgentWorkdirLoginEnvironment(
+    options.taskId,
+    options.agentId,
+    options.workdir,
+  )
   const supervisor = new RuntimeWorkerSupervisor({
     scope: options.scope,
     startConfig,
@@ -179,22 +184,6 @@ export async function createRuntimeWorkerSession(
     onMessageCommitted: (committedThrough) =>
       options.registry.projectWorkerMessages(options.sessionId, committedThrough),
     spawn: () => {
-      const login = buildLoginShellInvocation({
-        cwd: options.workdir,
-        executable: self.executable,
-        args: [
-          ...self.argsPrefix,
-          '__internal',
-          'worker',
-          '--session-id',
-          String(options.sessionId),
-          '--worker-instance-id',
-          workerInstanceId,
-          '--daemon-url',
-          daemonCallbackBaseUrl!,
-        ],
-        env: buildLoginSeed(),
-      })
       return spawnWorkerProcessTree(
         self.executable,
         [
@@ -208,13 +197,21 @@ export async function createRuntimeWorkerSession(
           '--daemon-url',
           daemonCallbackBaseUrl!,
           '--',
-          login.executable,
-          ...login.args,
+          self.executable,
+          ...self.argsPrefix,
+          '__internal',
+          'worker',
+          '--session-id',
+          String(options.sessionId),
+          '--worker-instance-id',
+          workerInstanceId,
+          '--daemon-url',
+          daemonCallbackBaseUrl!,
         ],
         {
           stdio: ['ignore', 'inherit', 'inherit'],
-          cwd: login.cwd,
-          env: login.env,
+          cwd: options.workdir,
+          env: loginEnvironment,
         },
       )
     },

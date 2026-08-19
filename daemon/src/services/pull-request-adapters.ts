@@ -1,4 +1,4 @@
-import { buildLoginSeed, LoginShellCommandError, runLoginShellProcess } from './login-shell'
+import { getLoginEnvironment, LoginShellCommandError, runLoginShellProcess } from './login-shell'
 import { GiteePullRequestAdapter } from './pull-request-adapter-gitee'
 import { GithubPullRequestAdapter } from './pull-request-adapter-github'
 import { GitlabPullRequestAdapter } from './pull-request-adapter-gitlab'
@@ -38,9 +38,11 @@ export async function runPullRequestCommand(
   args: string[],
   options?: { env?: NodeJS.ProcessEnv; cwd?: string },
 ): Promise<PullRequestCommandResult> {
+  const cwd = options?.cwd ?? process.cwd()
   try {
+    const loginEnvironment = await getLoginEnvironment(cwd)
     const result = await runLoginShellProcess({
-      cwd: options?.cwd ?? process.cwd(),
+      cwd,
       executable: tool,
       args,
       timeoutMs: CLI_TIMEOUT_MS,
@@ -48,7 +50,7 @@ export async function runPullRequestCommand(
       maxStderrBytes: CLI_MAX_OUTPUT_BYTES,
       captureStdout: true,
       captureStderr: true,
-      env: { ...buildLoginSeed(), ...options?.env },
+      resolvedEnv: overlayEnvironment(loginEnvironment, options?.env),
       label: tool,
     })
     return {
@@ -67,12 +69,14 @@ export async function runPullRequestCommand(
         ? 'timeout'
         : failure?.kind === 'output_overflow'
           ? 'output_overflow'
-          : failure?.kind === 'nonzero_exit' && failure.exitCode === 127
+          : failure?.kind === 'spawn' && isMissingExecutableError(failure)
             ? 'not_installed'
-            : classifyFailure(
-                stderr || (error instanceof Error ? error.message : String(error)),
-                false,
-              )
+            : failure?.kind === 'nonzero_exit' && failure.exitCode === 127
+              ? 'not_installed'
+              : classifyFailure(
+                  stderr || (error instanceof Error ? error.message : String(error)),
+                  false,
+                )
     const diagnostic = stderr || (error instanceof Error ? error.message : String(error))
     return {
       succeeded: false,
@@ -83,6 +87,22 @@ export async function runPullRequestCommand(
       failure_reason,
     }
   }
+}
+
+function isMissingExecutableError(error: Error): boolean {
+  return error.message.includes('ENOENT')
+}
+
+function overlayEnvironment(
+  base: Readonly<Record<string, string>>,
+  overrides?: NodeJS.ProcessEnv,
+): Record<string, string> {
+  const result = { ...base }
+  for (const [key, value] of Object.entries(overrides ?? {})) {
+    if (value === undefined) delete result[key]
+    else result[key] = value
+  }
+  return result
 }
 
 export class PullRequestAdapterRegistry {

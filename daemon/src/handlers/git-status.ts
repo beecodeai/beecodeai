@@ -1,7 +1,11 @@
 /** Git status read through the user login environment. */
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { LoginShellCommandError, runLoginShellProcess } from '../services/login-shell'
+import {
+  getRepoLoginEnvironment,
+  LoginShellCommandError,
+  runLoginShellProcess,
+} from '../services/login-shell'
 
 const GIT_STATUS_TIMEOUT_MS = 5_000
 const GIT_STATUS_OUTPUT_LIMIT = 1_000_000
@@ -101,9 +105,14 @@ function pathAfterFields(record: string, fieldCount: number): string | undefined
 export async function getGitStatus(
   workDir: string,
   markerDir: string = workDir,
+  options: { repoId?: number | string } = {},
 ): Promise<GitStatus> {
   if (!existsSync(join(markerDir, '.git'))) return { status: 'not_git' }
   try {
+    const resolvedEnv =
+      options.repoId === undefined
+        ? undefined
+        : await getRepoLoginEnvironment(options.repoId, workDir)
     const result = await runLoginShellProcess({
       cwd: workDir,
       executable: 'git',
@@ -113,6 +122,7 @@ export async function getGitStatus(
       maxStderrBytes: GIT_STATUS_OUTPUT_LIMIT,
       captureStdout: true,
       captureStderr: true,
+      resolvedEnv,
       label: 'git status',
     })
     return parseGitStatus(result.stdout)

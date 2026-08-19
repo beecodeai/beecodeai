@@ -254,7 +254,9 @@ export function createSessionComposition(options: SessionCompositionOptions): {
       const rel = relative(resolve(binding.managedRoot), resolve(binding.referencePath))
       if (rel.startsWith('..') || isAbsolute(rel))
         throw new Error('Git status workdir escapes managed root')
-      const result = await getGitStatus(binding.referencePath, binding.managedRoot)
+      const result = await getGitStatus(binding.referencePath, binding.managedRoot, {
+        repoId: context.repo.id,
+      })
       if (result.status === 'error' && result.reason === 'timeout')
         throw new RpcError('OutcomeUnknown', `Git status timed out: ${result.message}`)
       return result
