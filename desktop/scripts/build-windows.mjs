@@ -66,7 +66,11 @@ await run('npx', [
   '--locked',
 ], buildEnv)
 const desktopExe = join(root, 'src-tauri', 'target', 'x86_64-pc-windows-msvc', 'release', 'beecodeai-desktop.exe')
-const desktopDigest = createHash('sha256').update(await readFile(desktopExe)).digest('hex')
+const desktopBytes = await readFile(desktopExe)
+if (!desktopBytes.includes(Buffer.from(buildId))) {
+  throw new Error(`Desktop Build ID is not embedded: ${buildId}`)
+}
+const desktopDigest = createHash('sha256').update(desktopBytes).digest('hex')
 const desktopAudit = join(output, 'beecodeai-desktop-windows-x64.audit.json')
 const setup = join(output, 'BeeCodeAI-Setup.exe')
 const repoRoot = resolve(root, '..')
@@ -90,9 +94,9 @@ await writeFile(
   desktopAudit,
   `${JSON.stringify({
     buildId,
-    daemon: { file: daemon, sha256: createHash('sha256').update(await readFile(daemon)).digest('hex'), fileSize: (await stat(daemon)).size },
-    desktop: { file: desktopExe, sha256: desktopDigest, fileSize: (await stat(desktopExe)).size },
-    setup: { file: setup, sha256: setupDigest, fileSize: setupStats.size },
+    daemon: { file: 'beecodeai.exe', sha256: createHash('sha256').update(await readFile(daemon)).digest('hex'), fileSize: (await stat(daemon)).size },
+    desktop: { file: 'beecodeai-desktop.exe', sha256: desktopDigest, fileSize: (await stat(desktopExe)).size },
+    setup: { file: 'BeeCodeAI-Setup.exe', sha256: setupDigest, fileSize: setupStats.size },
     toolchain,
   }, null, 2)}\n`,
 )

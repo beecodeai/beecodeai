@@ -8,6 +8,7 @@ const transactionPath = new URL(
   import.meta.url,
 )
 const installerPath = new URL('../../desktop/src-tauri/windows/installer.nsi', import.meta.url)
+const nativeHostPath = new URL('../../desktop/src-tauri/src/windows_host.rs', import.meta.url)
 
 describe('Windows release lifecycle contracts', () => {
   it('does not swallow a failed uninstall in release acceptance', async () => {
@@ -24,6 +25,7 @@ describe('Windows release lifecycle contracts', () => {
       'uninstall.exe',
       'shortcut.lnk',
       'registry-state.json',
+      'installer-transaction.ps1',
       'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run',
     ]) {
       expect(source).toContain(name)
@@ -31,6 +33,7 @@ describe('Windows release lifecycle contracts', () => {
     expect(source).toContain('complete.marker')
     expect(source).toContain('Restore-InstallationState')
     expect(source).toContain('Wait-DesktopStopped')
+    expect(source).toContain('Get-InstallationProcesses')
     expect(source).toContain("'uninstall'")
     expect(source).toContain('Get-Content -Raw -LiteralPath $desktopState')
   })
@@ -38,6 +41,36 @@ describe('Windows release lifecycle contracts', () => {
   it('allows the launch phase used by the successful setup transaction', async () => {
     const source = await readFile(transactionPath, 'utf8')
     expect(source).toMatch(/ValidateSet\([^)]*'launch'/u)
+    expect(source).toContain('installation-state.txt')
+    expect(source).toContain('$launch = -not $hasPreviousInstallation')
+  })
+
+  it('suppresses console windows for daemon and worker host children', async () => {
+    const source = await readFile(nativeHostPath, 'utf8')
+    expect(source).toContain('CREATE_NO_WINDOW')
+    expect(source).toMatch(/CREATE_NO_WINDOW\s*\|\s*CREATE_SUSPENDED/u)
+  })
+
+  it('keeps cleanup outside the rollback-triggering install phases', async () => {
+    const source = await readFile(installerPath, 'utf8')
+    expect(source).not.toContain('Push "cleanup"')
+  })
+
+  it('balances RunTransaction registers and its argument stack', async () => {
+    const source = await readFile(installerPath, 'utf8')
+    expect(source).toContain('Push $1')
+    expect(source).toContain('Push $2')
+    expect(source).toContain('Push $3')
+    expect(source).toMatch(/Pop \$3[\s\S]*Pop \$2[\s\S]*Pop \$1[\s\S]*Pop \$0/u)
+  })
+
+  it('checks process-tree shutdown before deleting the uninstall entrypoint', async () => {
+    const source = await readFile(transactionPath, 'utf8')
+    const installer = await readFile(installerPath, 'utf8')
+    expect(source).toContain('Get-InstallationProcesses')
+    expect(installer.indexOf('IfErrors 0 files_deleted')).toBeGreaterThan(-1)
+    expect(installer.indexOf('files_deleted:')).toBeGreaterThan(-1)
+    expect(installer.indexOf('files_deleted:')).toBeLessThan(installer.indexOf('DeleteRegKey HKCU'))
   })
 
   it('keeps the original install failure visible when rollback also fails', async () => {

@@ -91,6 +91,7 @@ test("publishes Windows as one Setup executable with daemon and desktop audit re
 	const desktopAudit = join(rawDir, "beecodeai-desktop-windows-x64.audit.json");
 	writeFileSync(binary, "windows daemon\n");
 	writeFileSync(desktop, "windows desktop\n");
+	writeFileSync(join(releaseDir, "BeeCodeAI-Setup.exe"), "setup\n");
 	writeFileSync(metafile, '{"inputs":{}}\n');
 	writeFileSync(
 		audit,
@@ -110,14 +111,23 @@ test("publishes Windows as one Setup executable with daemon and desktop audit re
 		`${JSON.stringify({
 			buildId: "20260818000000-123456789abc",
 			gitSha: "123456789abcdef0123456789abcdef012345678",
+			daemon: {
+				file: "beecodeai.exe",
+				sha256: sha256(binary),
+				fileSize: statSync(binary).size,
+			},
 			desktop: {
+				file: "beecodeai-desktop.exe",
 				sha256: sha256(desktop),
 				fileSize: statSync(desktop).size,
 			},
+			setup: {
+				file: "BeeCodeAI-Setup.exe",
+				sha256: sha256(join(releaseDir, "BeeCodeAI-Setup.exe")),
+				fileSize: statSync(join(releaseDir, "BeeCodeAI-Setup.exe")).size,
+			},
 		})}\n`,
 	);
-	writeFileSync(join(releaseDir, "BeeCodeAI-Setup.exe"), "setup\n");
-
 	const manifest = packageDaemonArtifacts({
 		buildId: "20260818000000-123456789abc",
 		gitSha: "123456789abcdef0123456789abcdef012345678",

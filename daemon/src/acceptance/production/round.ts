@@ -46,6 +46,7 @@ export interface Isolation {
 }
 interface ProcessHandle {
   pid?: number
+  scheduledTask?: string
 }
 interface RoundDependencies {
   createIsolation: (round: number) => Promise<Isolation>
@@ -200,6 +201,16 @@ async function writeDaemonConfig(
   serverUrl: string,
   computerId: number,
 ): Promise<void> {
+  if (process.platform === 'win32' && process.env.BEECODEAI_ACCEPTANCE_WINDOWS_TASK === '1') {
+    const executable = process.env.BEECODEAI_ACCEPTANCE_DAEMON_EXECUTABLE
+    if (!executable) throw new Error('Windows acceptance daemon executable is missing')
+    await execFileAsync(
+      executable,
+      ['daemon', 'install', '--server-url', serverUrl, '--computer-id', String(computerId)],
+      { cwd: isolation.root, env: childEnvironment({ BEECODEAI_ENV: 'v6' }) },
+    )
+    return
+  }
   await writeFile(
     join(isolation.daemonRoot, 'daemon-config.json'),
     `${JSON.stringify({ computerId, serverUrl })}\n`,
@@ -211,6 +222,27 @@ function startDaemon(
   isolation: Isolation,
   onRequestFact: (fact: RequestFact) => void,
 ): ChildProcess {
+  if (process.platform === 'win32' && process.env.BEECODEAI_ACCEPTANCE_WINDOWS_TASK === '1') {
+    const taskName = 'BeeCodeAI Daemon v6'
+    const child = startManagedProcess(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-Command',
+        `Start-ScheduledTask -TaskName '${taskName}' -ErrorAction Stop`,
+      ],
+      {
+        cwd: isolation.root,
+        env: childEnvironment({ BEECODEAI_ENV: 'v6' }),
+        onRequestFact,
+      },
+    )
+    ;(child as ChildProcess & { scheduledTask?: string }).scheduledTask = taskName
+    return child
+  }
   const launch = resolveProductionDaemonLaunch(
     repositoryRoot,
     process.env.BEECODEAI_ACCEPTANCE_DAEMON_EXECUTABLE,
@@ -300,8 +332,36 @@ const defaults: RoundDependencies = {
   startDaemon,
   waitDaemon,
   waitRegistered,
-  stopProcess: (child) => stopManagedProcess(child as ChildProcess, 10_000),
-  killProcess: (child) => killManagedProcess(child as ChildProcess, 10_000),
+  stopProcess: async (child) => {
+    const task = (child as ChildProcess & { scheduledTask?: string }).scheduledTask
+    if (task && process.platform === 'win32') {
+      await execFileAsync('powershell.exe', [
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-Command',
+        `Stop-ScheduledTask -TaskName '${task}' -ErrorAction SilentlyContinue`,
+      ])
+      return
+    }
+    await stopManagedProcess(child as ChildProcess, 10_000)
+  },
+  killProcess: async (child) => {
+    const task = (child as ChildProcess & { scheduledTask?: string }).scheduledTask
+    if (task && process.platform === 'win32') {
+      await execFileAsync('powershell.exe', [
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-Command',
+        `Stop-ScheduledTask -TaskName '${task}' -ErrorAction SilentlyContinue`,
+      ])
+      return
+    }
+    await killManagedProcess(child as ChildProcess, 10_000)
+  },
   removeIsolation,
   reserveServerPort: reserveLoopbackPort,
 }

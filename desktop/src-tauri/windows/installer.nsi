@@ -35,11 +35,21 @@ VIAddVersionKey "LegalCopyright" "BeeCodeAI"
 
 Function RunTransaction
   Exch $0
+  Push $1
+  Push $2
+  Push $3
+  StrCpy $2 $0
   nsExec::ExecToLog '"powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\installer-transaction.ps1" -Phase "$0" -Root "$INSTDIR" -BuildId "${BUILD_ID}"'
-  Pop $1
-  ${If} $1 != 0
-    StrCpy $installFailure "original install failure: phase $0 exited with code $1"
+  Pop $3
+  ${If} $3 != 0
+    StrCpy $installFailure "original install failure: phase $2 exited with code $3"
     DetailPrint "$installFailure"
+  ${EndIf}
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+  ${If} $installFailure != ""
     Abort
   ${EndIf}
 FunctionEnd
@@ -79,8 +89,6 @@ Section "BeeCodeAI"
   CreateShortCut "$SMPROGRAMS\BeeCodeAI.lnk" "$INSTDIR\beecodeai-desktop.exe"
   Push "launch"
   Call RunTransaction
-  Push "cleanup"
-  Call RunTransaction
 SectionEnd
 
 Section "Uninstall"
@@ -94,14 +102,16 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\BeeCodeAI.lnk"
   Delete "$INSTDIR\beecodeai.exe"
   Delete "$INSTDIR\beecodeai-desktop.exe"
-  Delete "$INSTDIR\uninstall.exe"
   Delete "$INSTDIR\installer-transaction.ps1"
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "BeeCodeAI"
-  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI"
   RMDir /r "$INSTDIR\logs"
   RMDir /r "$INSTDIR\.previous"
-  IfErrors 0 +2
+  IfErrors 0 files_deleted
+    MessageBox MB_ICONSTOP "BeeCodeAI 文件仍被占用，卸载失败。请关闭相关进程后重试。"
     Abort
+files_deleted:
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "BeeCodeAI"
+  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI"
+  Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
 SectionEnd
 

@@ -11,12 +11,14 @@
         JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     };
     use windows_sys::Win32::System::Threading::{
-        CreateProcessW, GetExitCodeProcess, ResumeThread, WaitForSingleObject, CREATE_SUSPENDED,
-        CREATE_UNICODE_ENVIRONMENT, INFINITE, PROCESS_INFORMATION, STARTF_USESTDHANDLES,
+        CreateProcessW, GetExitCodeProcess, ResumeThread, WaitForSingleObject, CREATE_NO_WINDOW,
+        CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, INFINITE, PROCESS_INFORMATION,
+        STARTF_USESTDHANDLES,
         STARTUPINFOW,
     };
 
     const STILL_ACTIVE: u32 = 259;
+    const MAX_LOG_BYTES: u64 = 10 * 1024 * 1024;
 
     struct Job(HANDLE);
 
@@ -96,6 +98,17 @@
     fn log_handles(path: &Path) -> Result<(File, File), String> {
         let parent = path.parent().ok_or_else(|| "log path has no parent".to_owned())?;
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        if let Ok(metadata) = std::fs::metadata(path) {
+            if metadata.len() >= MAX_LOG_BYTES {
+                let first_backup = path.with_extension("log.1");
+                let second_backup = path.with_extension("log.2");
+                let _ = std::fs::remove_file(&second_backup);
+                if first_backup.exists() {
+                    std::fs::rename(&first_backup, &second_backup).map_err(|error| error.to_string())?;
+                }
+                std::fs::rename(path, &first_backup).map_err(|error| error.to_string())?;
+            }
+        }
         let stdout = OpenOptions::new()
             .create(true)
             .append(true)
@@ -161,7 +174,7 @@
                 null(),
                 null(),
                 1,
-                CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT,
+                CREATE_NO_WINDOW | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT,
                 environment.as_mut_ptr() as *mut c_void,
                 current_directory.as_ptr(),
                 &startup,

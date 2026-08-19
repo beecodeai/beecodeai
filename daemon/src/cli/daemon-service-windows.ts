@@ -173,6 +173,13 @@ export class WindowsDaemonService {
     throw new Error('Windows daemon task did not stop within 2 seconds')
   }
 
+  async disable(): Promise<WindowsDaemonServiceResult> {
+    await this.dependencies.runPowerShell(
+      `Disable-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -ErrorAction Stop`,
+    )
+    return { service: WINDOWS_TASK_NAME, active: false }
+  }
+
   async restart(): Promise<WindowsDaemonServiceResult> {
     await this.stopIfInstalled()
     return this.start()

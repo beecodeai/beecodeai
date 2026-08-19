@@ -240,7 +240,16 @@ export function registerDaemonCommands(program: Command): void {
           if (previousStatus.taskState !== 'Unknown') {
             try {
               if (previousStatus.taskState === 'Running') await windowsService.restart()
-              else await windowsService.stop()
+              else {
+                await windowsService.stop()
+                await windowsService.disable()
+              }
+            } catch (rollbackError) {
+              rollbackErrors.push(rollbackError)
+            }
+          } else {
+            try {
+              await windowsService.uninstall()
             } catch (rollbackError) {
               rollbackErrors.push(rollbackError)
             }

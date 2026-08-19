@@ -76,6 +76,7 @@ struct UiStatus {
     server_url: Option<String>,
     computer_id: Option<u64>,
     output: String,
+    register_state: Option<String>,
 }
 
 fn run_daemon_cli(arguments: &[&str]) -> Result<String, String> {
@@ -104,6 +105,12 @@ fn status() -> Result<UiStatus, String> {
         server_url: status.get("serverUrl").and_then(serde_json::Value::as_str).map(str::to_owned),
         computer_id: status.get("computerId").and_then(serde_json::Value::as_u64),
         output: output.trim().to_owned(),
+        register_state: status
+            .get("computerControl")
+            .and_then(|value| value.get("register"))
+            .and_then(|value| value.get("state"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned),
     })
 }
 
@@ -112,19 +119,58 @@ fn save_config(server_url: String, computer_id: String) -> Result<String, String
     if server_url.trim().is_empty() || computer_id.trim().is_empty() {
         return Err("Server URL 和 Computer ID 不能为空".to_owned());
     }
-    run_daemon_cli(&[
+    let result = run_daemon_cli(&[
         "daemon",
         "install",
         "--server-url",
         server_url.trim(),
         "--computer-id",
         computer_id.trim(),
-    ])
+    ])?;
+    wait_for_registered()?;
+    Ok(result)
 }
 
 #[tauri::command]
 fn restart_daemon() -> Result<String, String> {
-    run_daemon_cli(&["daemon", "restart"])
+    let result = run_daemon_cli(&["daemon", "restart"])?;
+    wait_for_registered()?;
+    Ok(result)
+}
+
+fn wait_for_registered() -> Result<(), String> {
+    for _ in 0..120 {
+        let output = run_daemon_cli(&["daemon", "status", "--json"])?;
+        let status: serde_json::Value = serde_json::from_str(&output)
+            .map_err(|error| format!("invalid daemon status response: {error}"))?;
+        let health = status
+            .get("health")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        let registered = status
+            .get("computerControl")
+            .and_then(|value| value.get("register"))
+            .and_then(|value| value.get("state"))
+            .and_then(serde_json::Value::as_str)
+            == Some("registered");
+        if health && registered {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    Err("Daemon health or Server registration did not become ready within 30 seconds".to_owned())
+}
+
+fn start_configured_daemon() {
+    if let Ok(output) = run_daemon_cli(&["daemon", "status", "--json"]) {
+        if serde_json::from_str::<serde_json::Value>(&output)
+            .ok()
+            .and_then(|status| status.get("configured").and_then(serde_json::Value::as_bool))
+            == Some(true)
+        {
+            let _ = run_daemon_cli(&["daemon", "start"]);
+        }
+    }
 }
 
 #[tauri::command]
@@ -173,10 +219,11 @@ fn quit_daemon(app: tauri::AppHandle) -> Result<(), String> {
     }
 }
 
-fn run_gui() {
+fn run_gui(start_hidden: bool) {
+    start_configured_daemon();
     #[cfg(windows)]
     if let Ok(executable) = env::current_exe() {
-        let value = format!("\"{}\"", executable.display());
+        let value = format!("\"{}\" --autostart", executable.display());
         let _ = hidden_command(OsStr::new("reg.exe"))
             .args([
                 "add",
@@ -198,7 +245,7 @@ fn run_gui() {
                 let _ = window.set_focus();
             }
         }))
-        .setup(|app| {
+        .setup(move |app| {
             let open = tauri::menu::MenuItem::with_id(app, "open", "打开", true, None::<&str>)?;
             let menu = tauri::menu::Menu::with_items(app, &[&open])?;
             let mut tray = tauri::tray::TrayIconBuilder::new().menu(&menu);
@@ -214,6 +261,11 @@ fn run_gui() {
                 }
             })
             .build(app)?;
+            if start_hidden {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.hide();
+                }
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -235,7 +287,7 @@ fn main() {
     }
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
     match parse_host_mode(&refs) {
-        HostMode::Gui => run_gui(),
+        HostMode::Gui => run_gui(args.iter().any(|arg| arg == "--autostart")),
         HostMode::Daemon | HostMode::Worker(_) => {
             if let Err(error) = windows_host::run(&args) {
                 eprintln!("BeeCodeAI native host failed: {error}");
@@ -244,41 +296,5 @@ fn main() {
         }
     }
 }
-
 #[cfg(test)]
-mod tests {
-    use super::{parse_host_mode, HostMode};
-
-    #[test]
-    fn daemon_host_mode_keeps_the_daemon_entrypoint_private() {
-        assert_eq!(parse_host_mode(&["beecodeai-desktop.exe", "--daemon-host"]), HostMode::Daemon);
-    }
-
-    #[test]
-    fn worker_host_forwards_only_arguments_after_separator() {
-        assert_eq!(
-            parse_host_mode(&[
-                "beecodeai-desktop.exe",
-                "--worker-host",
-                "--",
-                "beecodeai.exe",
-                "__internal",
-                "worker-gate",
-            ]),
-            HostMode::Worker(vec!["beecodeai.exe".to_owned(), "__internal".to_owned(), "worker-gate".to_owned()]),
-        );
-    }
-
-    #[test]
-    fn owned_child_exit_code_must_be_zero() {
-        assert!(super::child_exit_result(0).is_ok());
-        assert_eq!(super::child_exit_result(1), Err("owned child exited with code 1".to_owned()));
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn windows_command_line_quotes_backslashes_and_quotes_for_round_trip() {
-        assert_eq!(super::windows_host::quote_arg("C:\\Program Files\\Bee\\"), "\"C:\\\\Program Files\\\\Bee\\\\\"");
-        assert_eq!(super::windows_host::quote_arg("a\\\\b\"c"), "\"a\\\\\\\\b\\\"c\"");
-    }
-}
+mod tests;

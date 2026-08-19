@@ -72,6 +72,22 @@ describe('Windows daemon scheduled task service', () => {
     })
   })
 
+  it('can restore a previously disabled task after a failed install', async () => {
+    const runPowerShell = vi.fn(async () => '')
+    const service = new WindowsDaemonService({
+      executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
+      hostExecutablePath: 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
+      workingDirectory: 'C:\\BeeCodeAI',
+      logPath: 'C:\\BeeCodeAI\\logs\\daemon.log',
+      runPowerShell,
+      readTaskState: vi.fn(async () => 'Disabled'),
+      readHealth: vi.fn(async () => false),
+    })
+
+    await expect(service.disable()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: false })
+    expect(runPowerShell).toHaveBeenCalledWith(expect.stringContaining('Disable-ScheduledTask'))
+  })
+
   it('probes the canonical daemon status endpoint for health', async () => {
     const fetchMock = vi.fn(
       async () => new Response(JSON.stringify({ status: 'ok' }), { status: 200 }),

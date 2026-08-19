@@ -126,9 +126,19 @@ function packageTarget({
 			throw new Error("Windows Desktop artifact and audit are required");
 		}
 		desktopAudit = JSON.parse(readFileSync(windowsDesktopAuditPath, "utf8"));
+		const daemonStats = statSync(rawBinary);
+		const setupStats = statSync(setupPath);
 		if (
 			desktopAudit.buildId !== buildId ||
-			desktopAudit.desktop?.sha256 !== sha256(windowsDesktopPath)
+			desktopAudit.daemon?.file !== "beecodeai.exe" ||
+			desktopAudit.daemon?.sha256 !== sha256(rawBinary) ||
+			desktopAudit.daemon?.fileSize !== daemonStats.size ||
+			desktopAudit.desktop?.file !== "beecodeai-desktop.exe" ||
+			desktopAudit.desktop?.sha256 !== sha256(windowsDesktopPath) ||
+			desktopAudit.desktop?.fileSize !== statSync(windowsDesktopPath).size ||
+			desktopAudit.setup?.file !== "BeeCodeAI-Setup.exe" ||
+			desktopAudit.setup?.sha256 !== sha256(setupPath) ||
+			desktopAudit.setup?.fileSize !== setupStats.size
 		) {
 			throw new Error(`Desktop audit mismatch: ${target}`);
 		}

@@ -14,9 +14,11 @@ $taskXml = Join-Path $previous 'daemon-task.xml'
 $taskState = Join-Path $previous 'daemon-state.txt'
 $taskEnabled = Join-Path $previous 'daemon-enabled.txt'
 $desktopState = Join-Path $previous 'desktop-state.txt'
+$installationState = Join-Path $previous 'installation-state.txt'
 $registryState = Join-Path $previous 'registry-state.json'
 $shortcutState = Join-Path $previous 'shortcut.lnk'
 $uninstallerState = Join-Path $previous 'uninstall.exe'
+$transactionState = Join-Path $previous 'installer-transaction.ps1'
 $daemon = Join-Path $Root 'beecodeai.exe'
 $desktop = Join-Path $Root 'beecodeai-desktop.exe'
 $uninstaller = Join-Path $Root 'uninstall.exe'
@@ -40,21 +42,40 @@ function Stop-Task {
   throw 'BeeCodeAI task did not stop within 15 seconds'
 }
 
-function Stop-Desktop {
+function Get-InstallationProcesses {
   $resolved = [IO.Path]::GetFullPath($desktop)
-  $processes = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
-    $_.ExecutablePath -and [IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq $resolved
-  })
-  foreach ($process in $processes) {
+  $daemonPath = [IO.Path]::GetFullPath($daemon)
+  $all = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
+  $byId = @{}
+  foreach ($process in $all) { $byId[[int]$process.ProcessId] = $process }
+  $roots = @($all | Where-Object {
+    $_.ExecutablePath -and (
+      [IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq $resolved -or
+      [IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq $daemonPath
+    )
+  } | ForEach-Object { [int]$_.ProcessId })
+  $found = @{}
+  $queue = [Collections.Generic.Queue[int]]::new()
+  foreach ($rootPid in $roots) { $queue.Enqueue($rootPid) }
+  while ($queue.Count -gt 0) {
+    $pid = $queue.Dequeue()
+    if ($found.ContainsKey($pid)) { continue }
+    $found[$pid] = $true
+    foreach ($child in $all | Where-Object { [int]$_.ParentProcessId -eq $pid }) {
+      $queue.Enqueue([int]$child.ProcessId)
+    }
+  }
+  return @($all | Where-Object { $found.ContainsKey([int]$_.ProcessId) })
+}
+
+function Stop-Desktop {
+  foreach ($process in @(Get-InstallationProcesses | Sort-Object @{Expression = { [int]$_.ParentProcessId }; Descending = $true})) {
     Stop-Process -Id ([int]$process.ProcessId) -Force -ErrorAction SilentlyContinue
   }
 }
 
 function Get-DesktopRunning {
-  $resolved = [IO.Path]::GetFullPath($desktop)
-  return @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
-    $_.ExecutablePath -and [IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq $resolved
-  }).Count -gt 0
+  return @(Get-InstallationProcesses).Count -gt 0
 }
 
 function Wait-DesktopStopped {
@@ -111,6 +132,8 @@ function Restore-InstallationState {
   else { Remove-Item -LiteralPath $desktop -Force -ErrorAction SilentlyContinue }
   if (Test-Path -LiteralPath $uninstallerState -PathType Leaf) { Copy-Item -LiteralPath $uninstallerState -Destination $uninstaller -Force }
   else { Remove-Item -LiteralPath $uninstaller -Force -ErrorAction SilentlyContinue }
+  if (Test-Path -LiteralPath $transactionState -PathType Leaf) { Copy-Item -LiteralPath $transactionState -Destination (Join-Path $Root 'installer-transaction.ps1') -Force }
+  else { Remove-Item -LiteralPath (Join-Path $Root 'installer-transaction.ps1') -Force -ErrorAction SilentlyContinue }
   if (Test-Path -LiteralPath $shortcutState -PathType Leaf) { Copy-Item -LiteralPath $shortcutState -Destination $shortcut -Force }
   else { Remove-Item -LiteralPath $shortcut -Force -ErrorAction SilentlyContinue }
   Restore-RegistryState
@@ -151,6 +174,12 @@ switch ($Phase) {
     if (Test-Path -LiteralPath $desktop -PathType Leaf) { Copy-Item -LiteralPath $desktop -Destination (Join-Path $staging 'beecodeai-desktop.exe') -Force }
     if (Test-Path -LiteralPath $uninstaller -PathType Leaf) { Copy-Item -LiteralPath $uninstaller -Destination (Join-Path $staging 'uninstall.exe') -Force }
     if (Test-Path -LiteralPath $shortcut -PathType Leaf) { Copy-Item -LiteralPath $shortcut -Destination (Join-Path $staging 'shortcut.lnk') -Force }
+    if (Test-Path -LiteralPath (Join-Path $Root 'installer-transaction.ps1') -PathType Leaf) { Copy-Item -LiteralPath (Join-Path $Root 'installer-transaction.ps1') -Destination (Join-Path $staging 'installer-transaction.ps1') -Force }
+    $hadInstallation = (Test-Path -LiteralPath $daemon -PathType Leaf) -or
+      (Test-Path -LiteralPath $desktop -PathType Leaf) -or
+      ($null -ne $task) -or
+      (Test-Path -LiteralPath $uninstaller -PathType Leaf)
+    [string]$hadInstallation | Set-Content -LiteralPath (Join-Path $staging 'installation-state.txt') -Encoding UTF8
     [string](Get-DesktopRunning) | Set-Content -LiteralPath (Join-Path $staging 'desktop-state.txt') -Encoding UTF8
     Save-RegistryState (Join-Path $staging 'registry-state.json')
     New-Item -ItemType File -Path (Join-Path $staging 'complete.marker') -Force | Out-Null
@@ -165,8 +194,9 @@ switch ($Phase) {
     if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Recurse -Force }
   }
   'stop' {
-    Stop-Desktop
     Stop-Task
+    Stop-Desktop
+    Wait-DesktopStopped
   }
   'register' {
     Register-TaskIfMissing
@@ -198,7 +228,8 @@ switch ($Phase) {
     }
   }
   'launch' {
-    $launch = -not (Test-Path -LiteralPath $desktopState) -or (Get-Content -Raw -LiteralPath $desktopState).Trim() -eq 'True'
+    $hasPreviousInstallation = Test-Path -LiteralPath $installationState
+    $launch = -not $hasPreviousInstallation -or (Get-Content -Raw -LiteralPath $desktopState).Trim() -eq 'True'
     if ($launch) { Start-Process -FilePath $desktop -WorkingDirectory $Root | Out-Null }
   }
   'cleanup' {
@@ -210,15 +241,15 @@ switch ($Phase) {
     Restore-InstallationState
   }
   'uninstall' {
+    Stop-Task
     Stop-Desktop
     Wait-DesktopStopped
-    Stop-Task
+    for ($i = 0; $i -lt 60; $i++) {
+      if (@(Get-InstallationProcesses).Count -eq 0) { break }
+      Start-Sleep -Milliseconds 250
+      if ($i -eq 59) { throw 'BeeCodeAI installation process tree did not stop within 15 seconds' }
+    }
     Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
     if ($null -ne (Get-Task)) { throw 'BeeCodeAI task could not be unregistered' }
-    $resolved = [IO.Path]::GetFullPath($desktop)
-    $remaining = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
-      $_.ExecutablePath -and [IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq $resolved
-    })
-    if ($remaining.Count -gt 0) { throw 'BeeCodeAI Desktop process did not stop' }
   }
 }
