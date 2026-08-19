@@ -422,6 +422,7 @@ export function runLoginShellProcess(
             cleanupExitedProcessGroup(child)
           } catch (error) {
             cleanupFailure = error instanceof Error ? error : new Error(String(error))
+            finish(cleanupFailure)
           }
         })
         child.once('close', (code, signal) => {

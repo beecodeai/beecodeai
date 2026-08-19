@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -145,6 +145,36 @@ describe('buildLoginShellInvocation', () => {
 })
 
 describe('runLoginShellCommand', () => {
+  it('preserves success when a detached background child outlives the leader', async () => {
+    const marker = join(mkdtempSync(join(tmpdir(), 'login-shell-pgid-')), 'pid')
+    await expect(
+      runLoginShellCommand({
+        cwd: process.cwd(),
+        command: `sleep 30 & echo $! > ${JSON.stringify(marker)}; exit 0`,
+        timeoutMs: 2_000,
+        captureStdout: true,
+        label: 'background-success-test',
+      }),
+    ).resolves.toEqual(Buffer.alloc(0))
+    expect(() => process.kill(Number(readFileSync(marker, 'utf8')), 0)).toThrow()
+    rmSync(marker, { force: true })
+  })
+
+  it('preserves nonzero exit when a detached background child outlives the leader', async () => {
+    const marker = join(mkdtempSync(join(tmpdir(), 'login-shell-pgid-')), 'pid')
+    await expect(
+      runLoginShellCommand({
+        cwd: process.cwd(),
+        command: `sleep 30 & echo $! > ${JSON.stringify(marker)}; exit 7`,
+        timeoutMs: 2_000,
+        captureStdout: true,
+        label: 'background-failure-test',
+      }),
+    ).rejects.toMatchObject({ kind: 'nonzero_exit', exitCode: 7 })
+    expect(() => process.kill(Number(readFileSync(marker, 'utf8')), 0)).toThrow()
+    rmSync(marker, { force: true })
+  })
+
   it('uses an already resolved environment without collecting the profile again', async () => {
     const home = mkdtempSync(join(tmpdir(), 'login-shell-home-'))
     writeFileSync(join(home, '.bash_profile'), 'export SHOULD_NOT_BE_SET=profile\n')
