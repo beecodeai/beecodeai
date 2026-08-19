@@ -17,8 +17,8 @@ describe('Windows daemon scheduled task service', () => {
     expect(script).toContain('New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME')
     expect(script).toContain('New-ScheduledTaskSettingsSet -StartWhenAvailable')
     expect(script).toContain('Register-ScheduledTask')
-    expect(script).toContain("-Argument '__internal daemon-host'")
-    expect(script).toContain("$env:BUN_FEATURE_FLAG_NO_ORPHANS = '1'")
+    expect(script).toContain("-Argument 'daemon run --port 9690'")
+    expect(script).not.toContain('BUN_FEATURE_FLAG_NO_ORPHANS')
   })
 
   it('runs lifecycle operations through the scheduled-task backend', async () => {

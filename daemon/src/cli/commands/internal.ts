@@ -5,16 +5,6 @@ import { Command } from 'commander'
 export function registerInternalCommands(program: Command): void {
   const internal = new Command('__internal').description('内部命令（供 wrapper 调用，不对外）')
 
-  internal.command('daemon-host').action(async () => {
-    const { resolveSelfInvocation } = await import('../../services/self-invocation')
-    const { runDaemonHostEntry } = await import('../../runtime/daemon-host-entry')
-    const root = process.env.LOCALAPPDATA ?? `${process.env.USERPROFILE}\\AppData\\Local`
-    await runDaemonHostEntry(
-      resolveSelfInvocation().executable,
-      `${root}\\BeeCodeAI\\logs\\daemon.log`,
-    )
-  })
-
   internal
     .command('worker')
     .requiredOption('--session-id <id>')

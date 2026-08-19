@@ -13,6 +13,7 @@ interface TargetRecord {
   platform: string
   binary: FileRecord
   bundle: FileRecord
+  artifacts?: FileRecord[]
 }
 interface ReleaseManifest {
   schemaVersion: number
@@ -90,7 +91,7 @@ export function verifyReleaseArtifact({
   const bundlePath = join(dirname(manifestPath), record.bundle.file)
   assertFile(bundlePath, record.bundle, 'Bundle')
   const windows = target.startsWith('windows-')
-  const expectedEntries = windows ? ['beecodeai.exe', 'install.ps1'] : ['beecodeai', 'install.sh']
+  const expectedEntries = windows ? ['BeeCodeAI-Setup.exe'] : ['beecodeai', 'install.sh']
   const entries = archiveEntries(bundlePath)
   if (JSON.stringify(entries) !== JSON.stringify(expectedEntries.sort())) {
     throw new Error(`Bundle must contain exactly: ${expectedEntries.join(', ')}`)

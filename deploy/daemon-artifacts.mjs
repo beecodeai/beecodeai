@@ -114,12 +114,9 @@ function packageTarget({
 	const binaryName =
 		definition.platform === "windows" ? "beecodeai.exe" : "beecodeai";
 	const installerName =
-		definition.platform === "windows" ? "install.ps1" : "install.sh";
+		definition.platform === "windows" ? "BeeCodeAI-Setup.exe" : "install.sh";
 	copyFileSync(rawBinary, join(packageDir, binaryName));
-	copyFileSync(
-		join(releaseDir, installerName),
-		join(packageDir, installerName),
-	);
+	copyFileSync(join(releaseDir, installerName), join(packageDir, installerName));
 	if (definition.platform !== "windows") {
 		chmodSync(join(packageDir, binaryName), 0o755);
 		chmodSync(join(packageDir, installerName), 0o755);

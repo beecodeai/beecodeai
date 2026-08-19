@@ -1,8 +1,6 @@
-import { execFile, spawn } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { mkdir } from 'node:fs/promises'
 import { promisify } from 'node:util'
-
-const execFileAsync = promisify(execFile)
 
 export const WINDOWS_TASK_NAME = 'BeeCodeAI Daemon v6'
 
@@ -46,12 +44,10 @@ export function generateWindowsTaskScript(options: WindowsTaskScriptOptions): st
   const logPath = quotePowerShell(options.logPath)
   const taskName = quotePowerShell(options.taskName)
   return `$ErrorActionPreference = 'Stop'
-$action = New-ScheduledTaskAction -Execute ${executable} -Argument '__internal daemon-host' -WorkingDirectory ${workingDirectory}
+$action = New-ScheduledTaskAction -Execute ${executable} -Argument 'daemon run --port 9690' -WorkingDirectory ${workingDirectory}
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
 $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
-$env:BEECODEAI_ENV = 'v6'
-$env:BUN_FEATURE_FLAG_NO_ORPHANS = '1'
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent ${logPath}) | Out-Null
 $task = New-ScheduledTask -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Description 'BeeCodeAI user daemon'
 Register-ScheduledTask -TaskName ${taskName} -InputObject $task -Force | Out-Null
@@ -60,6 +56,8 @@ Register-ScheduledTask -TaskName ${taskName} -InputObject $task -Force | Out-Nul
 
 function defaultPowerShell(): (script: string) => Promise<string> {
   return async (script) => {
+    const { execFile } = await import('node:child_process')
+    const execFileAsync = promisify(execFile)
     const encoded = Buffer.from(script, 'utf16le').toString('base64')
     const result = await execFileAsync('powershell.exe', [
       '-NoProfile',
