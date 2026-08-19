@@ -65,7 +65,12 @@ SectionEnd
 
 Section "Uninstall"
   SectionIn RO
-  nsExec::ExecToLog '"powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$root = [IO.Path]::GetFullPath(''$INSTDIR\beecodeai-desktop.exe''); Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and [IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq $root } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Stop-ScheduledTask -TaskName ''BeeCodeAI Daemon v6'' -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName ''BeeCodeAI Daemon v6'' -Confirm:$false -ErrorAction SilentlyContinue"'
+  nsExec::ExecToLog '"powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$root = [IO.Path]::GetFullPath(''$INSTDIR\beecodeai-desktop.exe''); $task = ''BeeCodeAI Daemon v6''; Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and [IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq $root } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop }; Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue; for ($i = 0; $i -lt 60; $i++) { $current = Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue; if ($null -eq $current -or [string]$current.State -ne ''Running'') { break }; Start-Sleep -Milliseconds 250 }; $remaining = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and [IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq $root }); if ($remaining.Count -gt 0) { exit 1 }; Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue; if ($null -ne (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue)) { exit 1 }"'
+  Pop $0
+  ${If} $0 != 0
+    MessageBox MB_ICONSTOP "BeeCodeAI 仍在运行，卸载已取消。请先关闭 BeeCodeAI 后重试。"
+    Abort
+  ${EndIf}
   Delete "$SMPROGRAMS\BeeCodeAI.lnk"
   Delete "$INSTDIR\beecodeai.exe"
   Delete "$INSTDIR\beecodeai-desktop.exe"
@@ -74,6 +79,8 @@ Section "Uninstall"
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI"
   RMDir /r "$INSTDIR\logs"
   RMDir /r "$INSTDIR\.previous"
+  IfErrors 0 +2
+    Abort
   RMDir "$INSTDIR"
 SectionEnd
 
