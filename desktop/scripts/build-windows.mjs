@@ -36,8 +36,10 @@ execFileSync('docker', ['build', '--pull=false', '-t', nsisImage, '-f', nsisDock
   stdio: 'inherit',
 })
 const binaries = join(root, 'src-tauri', 'binaries')
+const cargoCache = join(root, '.cargo-cache-user')
 await rm(binaries, { recursive: true, force: true })
 await mkdir(binaries, { recursive: true })
+await mkdir(cargoCache, { recursive: true })
 await cp(daemon, join(binaries, 'beecodeai-x86_64-pc-windows-msvc.exe'))
 
 function run(command, args, env = process.env) {
