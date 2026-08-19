@@ -155,6 +155,7 @@ function packageTarget({
 			file: "beecodeai-desktop.exe",
 			sha256: sha256(windowsDesktopPath),
 			size: statSync(windowsDesktopPath).size,
+			...(desktopAudit.toolchain ? { toolchain: desktopAudit.toolchain } : {}),
 		}
 		: undefined;
 	return {
