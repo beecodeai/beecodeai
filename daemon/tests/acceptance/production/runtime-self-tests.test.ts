@@ -19,8 +19,14 @@ describe('production managed Runtime self-tests', () => {
     const profiles = await loadAcceptanceProviderProfiles('/secure/acceptance.env', async () =>
       [
         'ACCEPTANCE_ANTHROPIC_API_KEY=anthropic-secret',
+        'ACCEPTANCE_ANTHROPIC_BASE_URL=https://anthropic.example/v1',
+        'ACCEPTANCE_ANTHROPIC_MODEL=anthropic-model',
         'ACCEPTANCE_OPENAI_API_KEY=openai-secret',
+        'ACCEPTANCE_OPENAI_BASE_URL=https://openai.example/v1',
+        'ACCEPTANCE_OPENAI_MODEL=openai-model',
         'ACCEPTANCE_OPENAI_RESPONSE_API_KEY=response-secret',
+        'ACCEPTANCE_OPENAI_RESPONSE_BASE_URL=https://response.example/v1',
+        'ACCEPTANCE_OPENAI_RESPONSE_MODEL=response-model',
       ].join('\n'),
     )
 
@@ -28,19 +34,24 @@ describe('production managed Runtime self-tests', () => {
       id: 'acc-anthropic',
       env: {
         ANTHROPIC_AUTH_TOKEN: 'anthropic-secret',
-        ANTHROPIC_BASE_URL: 'https://api.deepseek.com/anthropic',
-        ANTHROPIC_MODEL: 'deepseek-v4-pro[1m]',
+        ANTHROPIC_BASE_URL: 'https://anthropic.example/v1',
+        ANTHROPIC_MODEL: 'anthropic-model',
       },
     })
     expect(profiles.openai).toMatchObject({
       id: 'acc-openai',
-      env: { OPENAI_API_KEY: 'openai-secret', OPENAI_BASE_URL: 'https://api.deepseek.com/v1' },
+      env: {
+        OPENAI_API_KEY: 'openai-secret',
+        OPENAI_BASE_URL: 'https://openai.example/v1',
+        OPENAI_MODEL: 'openai-model',
+      },
     })
     expect(profiles.openaiResponses).toMatchObject({
       id: 'acc-response',
       env: {
         OPENAI_API_KEY: 'response-secret',
-        OPENAI_BASE_URL: 'https://token-plan-cn.xiaomimimo.com/v1',
+        OPENAI_BASE_URL: 'https://response.example/v1',
+        OPENAI_MODEL: 'response-model',
       },
     })
   })
