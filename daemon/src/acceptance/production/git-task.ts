@@ -17,11 +17,12 @@ interface CheckpointFact {
   lastConsumedEventId: number
 }
 
-interface RecoveryFailureEvidenceInput {
+interface TurnFailureEvidenceInput {
+  stage: string
   checkpoint: CheckpointFact
-  recoveryEventContent: string
+  eventContent: string
   taskEvents: Record<string, unknown>[]
-  recoveryBaselineSeq: number
+  baselineSeq: number
   messageStoreMaxSeq: number
   messages: ReadonlyArray<Pick<SessionMessage, 'seq' | 'kind' | 'contentType' | 'content'>>
   serverSession: Record<string, unknown>
@@ -30,7 +31,7 @@ interface RecoveryFailureEvidenceInput {
   requestFacts: RequestFact[]
 }
 
-export function buildRecoveryFailureEvidence(input: RecoveryFailureEvidenceInput) {
+export function buildTurnFailureEvidence(input: TurnFailureEvidenceInput) {
   const rowCounts = new Map<string, number>()
   const turnOutcomes: string[] = []
   const sessionTerminals: Array<{ reason: string; code?: string }> = []
@@ -86,16 +87,17 @@ export function buildRecoveryFailureEvidence(input: RecoveryFailureEvidenceInput
   }
 
   return {
-    recoveryEventId:
+    stage: input.stage,
+    eventId:
       input.taskEvents.find(
-        (event) => event.type === 'comment' && event.content === input.recoveryEventContent,
+        (event) => event.type === 'comment' && event.content === input.eventContent,
       )?.id ?? null,
     checkpoint: {
       runtimeSessionPresent: input.checkpoint.runtimeSessionId !== null,
       lastConsumedEventId: input.checkpoint.lastConsumedEventId,
     },
     messageStore: {
-      recoveryBaselineSeq: input.recoveryBaselineSeq,
+      baselineSeq: input.baselineSeq,
       maxSeq: input.messageStoreMaxSeq,
       rowCounts: Object.fromEntries(
         [...rowCounts.entries()].sort(([left], [right]) => left.localeCompare(right)),
@@ -589,6 +591,52 @@ export async function runMinimalGitTask({
     'Git Task message store',
     30_000,
   )
+  const collectTurnFailureEvidence = async (
+    stage: string,
+    eventContent: string,
+    baselineSeq: number,
+    requestBaseline: number,
+  ) => {
+    const events = await rpc(serverUrl, 'task/getEvents', { taskId, afterEventId: 0 })
+    const taskEvents = Array.isArray(events.items)
+      ? (events.items as Record<string, unknown>[])
+      : []
+    const failureReader = new SessionMessageReader(sessionId, storePath)
+    const messageStoreMaxSeq = failureReader.maxSeq()
+    const messages = failureReader.listAfter(baselineSeq, messageStoreMaxSeq)
+    failureReader.close()
+    return buildTurnFailureEvidence({
+      stage,
+      checkpoint: readCheckpoint(join(daemonRoot, 'beecodeai-v6.db'), sessionId),
+      eventContent,
+      taskEvents,
+      baselineSeq,
+      messageStoreMaxSeq,
+      messages,
+      serverSession: await rpc(serverUrl, 'session/get', { sessionId }),
+      workerPid: await findRuntimeWorkerPid(sessionId),
+      workerGatePid: await findRuntimeWorkerGatePid(sessionId),
+      requestFacts: requestFacts.slice(requestBaseline),
+    })
+  }
+  const rethrowWithTurnEvidence = async (
+    error: unknown,
+    stage: string,
+    eventContent: string,
+    baselineSeq: number,
+    requestBaseline: number,
+  ): Promise<never> => {
+    const evidence = await collectTurnFailureEvidence(
+      stage,
+      eventContent,
+      baselineSeq,
+      requestBaseline,
+    )
+    throw new Error(
+      `${error instanceof Error ? error.message : String(error)}: evidence=${JSON.stringify(evidence)}`,
+      { cause: error },
+    )
+  }
   const stream = openSessionStream(serverUrl, sessionId)
   await Promise.race([
     stream.ready,
@@ -626,20 +674,35 @@ export async function runMinimalGitTask({
       throw new Error('Git Task seed mismatch')
     if ((await readFile(join(workdir, `runtime-${nonce}.txt`), 'utf8')).trim() !== nonce)
       throw new Error('Git Task runtime change mismatch')
+    const secondBaselineReader = new SessionMessageReader(sessionId, storePath)
+    const secondBaselineSeq = secondBaselineReader.maxSeq()
+    secondBaselineReader.close()
+    const secondRequestBaseline = requestFacts.length
+    const secondPrompt = `Second turn: create runtime-${secondNonce}.txt containing exactly ${secondNonce}. Run beecodeai comment create --task-id ${taskId} --content ${secondNonce}. Then finish normally.`
     await rpc(serverUrl, 'comment/create', {
       taskId,
-      content: `Second turn: create runtime-${secondNonce}.txt containing exactly ${secondNonce}. Run beecodeai comment create --task-id ${taskId} --content ${secondNonce}. Then finish normally.`,
+      content: secondPrompt,
     })
-    await waitFor(async () => {
-      const events = await rpc(serverUrl, 'task/getEvents', { taskId, afterEventId: 0 })
-      const items = Array.isArray(events.items) ? (events.items as Record<string, unknown>[]) : []
-      return items.some(
-        (event) =>
-          event.type === 'comment' && event.content === secondNonce && event.authorId === agentId,
+    try {
+      await waitFor(async () => {
+        const events = await rpc(serverUrl, 'task/getEvents', { taskId, afterEventId: 0 })
+        const items = Array.isArray(events.items) ? (events.items as Record<string, unknown>[]) : []
+        return items.some(
+          (event) =>
+            event.type === 'comment' && event.content === secondNonce && event.authorId === agentId,
+        )
+          ? true
+          : undefined
+      }, 'Git Task second-turn comment')
+    } catch (error) {
+      await rethrowWithTurnEvidence(
+        error,
+        'second-turn',
+        secondPrompt,
+        secondBaselineSeq,
+        secondRequestBaseline,
       )
-        ? true
-        : undefined
-    }, 'Git Task second-turn comment')
+    }
     await waitFor(
       async () =>
         stream.frames.filter((frame) => {
@@ -737,29 +800,12 @@ export async function runMinimalGitTask({
           : undefined
       }, 'Git Task recovery comment')
     } catch (error) {
-      const events = await rpc(serverUrl, 'task/getEvents', { taskId, afterEventId: 0 })
-      const taskEvents = Array.isArray(events.items)
-        ? (events.items as Record<string, unknown>[])
-        : []
-      const failureReader = new SessionMessageReader(sessionId, storePath)
-      const messageStoreMaxSeq = failureReader.maxSeq()
-      const messages = failureReader.listAfter(recoveryBaselineSeq, messageStoreMaxSeq)
-      failureReader.close()
-      const evidence = buildRecoveryFailureEvidence({
-        checkpoint: readCheckpoint(join(daemonRoot, 'beecodeai-v6.db'), sessionId),
-        recoveryEventContent: recoveryPrompt,
-        taskEvents,
+      await rethrowWithTurnEvidence(
+        error,
+        'lazy-resume',
+        recoveryPrompt,
         recoveryBaselineSeq,
-        messageStoreMaxSeq,
-        messages,
-        serverSession: await rpc(serverUrl, 'session/get', { sessionId }),
-        workerPid: await findRuntimeWorkerPid(sessionId),
-        workerGatePid: await findRuntimeWorkerGatePid(sessionId),
-        requestFacts: requestFacts.slice(recoveryRequestBaseline),
-      })
-      throw new Error(
-        `${error instanceof Error ? error.message : String(error)}: evidence=${JSON.stringify(evidence)}`,
-        { cause: error },
+        recoveryRequestBaseline,
       )
     }
     await waitFor(

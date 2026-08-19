@@ -7,7 +7,7 @@ import {
   assertResumeEvidence,
   assertSubscribeResponse,
   assertUnsubscribeResponse,
-  buildRecoveryFailureEvidence,
+  buildTurnFailureEvidence,
   countCompletedTurnFacts,
   hasCompletedToolCall,
   hasInterruptedResult,
@@ -212,14 +212,15 @@ describe('production Git Task WS subscription', () => {
   })
 
   it('summarizes recovery failure facts without retaining message or provider content', () => {
-    const evidence = buildRecoveryFailureEvidence({
+    const evidence = buildTurnFailureEvidence({
+      stage: 'second-turn',
       checkpoint: { runtimeSessionId: 'runtime-secret-id', lastConsumedEventId: 14 },
-      recoveryEventContent: 'recovery-secret-content',
+      eventContent: 'recovery-secret-content',
       taskEvents: [
         { id: 13, type: 'comment', content: 'earlier' },
         { id: 14, type: 'comment', content: 'recovery-secret-content' },
       ],
-      recoveryBaselineSeq: 29,
+      baselineSeq: 29,
       messageStoreMaxSeq: 32,
       messages: [
         {
@@ -266,10 +267,11 @@ describe('production Git Task WS subscription', () => {
     })
 
     expect(evidence).toEqual({
-      recoveryEventId: 14,
+      stage: 'second-turn',
+      eventId: 14,
       checkpoint: { runtimeSessionPresent: true, lastConsumedEventId: 14 },
       messageStore: {
-        recoveryBaselineSeq: 29,
+        baselineSeq: 29,
         maxSeq: 32,
         rowCounts: {
           'raw:control_fact': 2,
