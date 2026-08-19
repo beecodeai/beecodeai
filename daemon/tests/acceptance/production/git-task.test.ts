@@ -16,6 +16,7 @@ import {
   isMessageStoreReady,
   isRetryableInterruptError,
   isRuntimeWorkerCommand,
+  selectRuntimeWorkerCrashTarget,
 } from '../../../src/acceptance/production/git-task'
 import { SessionMessageWriter } from '../../../src/session/message-store/sqlite-store'
 
@@ -391,5 +392,15 @@ describe('production Git Task WS subscription', () => {
         42,
       ),
     ).toBe(false)
+  })
+
+  it('selects the exec-replaced Worker as the Linux crash target', () => {
+    expect(
+      selectRuntimeWorkerCrashTarget({
+        platform: 'linux',
+        workerPid: 123,
+        workerGatePid: undefined,
+      }),
+    ).toBe(123)
   })
 })

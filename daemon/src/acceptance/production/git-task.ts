@@ -278,6 +278,14 @@ async function findRuntimeWorkerGatePid(sessionId: number): Promise<number | und
   return undefined
 }
 
+export function selectRuntimeWorkerCrashTarget(options: {
+  platform: NodeJS.Platform
+  workerPid: number | undefined
+  workerGatePid: number | undefined
+}): number | undefined {
+  return options.platform === 'win32' ? options.workerGatePid : options.workerPid
+}
+
 async function hasRuntimeToolProcess(sessionId: number, commandPattern: RegExp): Promise<boolean> {
   const workerPid = await findRuntimeWorkerPid(sessionId)
   if (!workerPid) return false
@@ -951,12 +959,17 @@ export async function runMinimalGitTask({
         pendingReader.close()
       }
     }, 'Git Task pending tool before Worker crash')
-    const workerGatePid = await waitFor(
-      () => findRuntimeWorkerGatePid(sessionId),
-      'Git Task Runtime Worker gate process',
+    const workerCrashPid = await waitFor(
+      async () =>
+        selectRuntimeWorkerCrashTarget({
+          platform: process.platform,
+          workerPid: await findRuntimeWorkerPid(sessionId),
+          workerGatePid: await findRuntimeWorkerGatePid(sessionId),
+        }),
+      'Git Task Runtime Worker crash target',
       30_000,
     )
-    process.kill(workerGatePid, 'SIGKILL')
+    process.kill(workerCrashPid, 'SIGKILL')
     await waitFor(async () => {
       const reader = new SessionMessageReader(sessionId, storePath)
       try {
