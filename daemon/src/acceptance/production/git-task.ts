@@ -220,6 +220,11 @@ export function hasAgentCommentAfterPrompt(
   )
 }
 
+export function buildRecoveryToolPrompt(stage: string, nonce: string, taskId: number): string {
+  const command = `/bin/bash -lc '/usr/bin/printf ${nonce} > runtime-${nonce}.txt && beecodeai comment create --task-id ${taskId} --content ${nonce}'`
+  return `${stage}: Your only action must be to invoke the Bash tool immediately with exactly \`${command}\`. Do not send text or finish the turn before invoking that tool.`
+}
+
 export function assertResumeEvidence(
   before: CheckpointFact,
   after: CheckpointFact,
@@ -889,7 +894,7 @@ export async function runMinimalGitTask({
     const recoveryBaselineSeq = recoveryBaselineReader.maxSeq()
     recoveryBaselineReader.close()
     const recoveryRequestBaseline = requestFacts.length
-    const recoveryPrompt = `Recovery turn: create runtime-${recoveryNonce}.txt containing exactly ${recoveryNonce}. Run beecodeai comment create --task-id ${taskId} --content ${recoveryNonce}. Then finish normally.`
+    const recoveryPrompt = buildRecoveryToolPrompt('Recovery turn', recoveryNonce, taskId)
     await rpc(serverUrl, 'comment/create', {
       taskId,
       content: recoveryPrompt,
@@ -936,7 +941,7 @@ export async function runMinimalGitTask({
     completedBeforeRestartReader.close()
     const restart = await restartDaemon()
     const serverSession = await rpc(serverUrl, 'session/get', { sessionId })
-    const restartPrompt = `Daemon restart turn: create runtime-${restartNonce}.txt containing exactly ${restartNonce}. Run beecodeai comment create --task-id ${taskId} --content ${restartNonce}. Then finish normally.`
+    const restartPrompt = buildRecoveryToolPrompt('Daemon restart turn', restartNonce, taskId)
     await rpc(serverUrl, 'comment/create', {
       taskId,
       content: restartPrompt,
@@ -1026,7 +1031,11 @@ export async function runMinimalGitTask({
       const data = event?.data as Record<string, unknown> | undefined
       return event?.type === 'turn-ended' && data?.outcome === 'completed'
     }).length
-    const workerRecoveryPrompt = `Worker recovery turn: create runtime-${workerRecoveryNonce}.txt containing exactly ${workerRecoveryNonce}. Run beecodeai comment create --task-id ${taskId} --content ${workerRecoveryNonce}. Then finish normally.`
+    const workerRecoveryPrompt = buildRecoveryToolPrompt(
+      'Worker recovery turn',
+      workerRecoveryNonce,
+      taskId,
+    )
     await rpc(serverUrl, 'comment/create', {
       taskId,
       content: workerRecoveryPrompt,

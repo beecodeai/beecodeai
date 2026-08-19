@@ -7,6 +7,7 @@ import {
   assertResumeEvidence,
   assertSubscribeResponse,
   assertUnsubscribeResponse,
+  buildRecoveryToolPrompt,
   buildTurnFailureEvidence,
   countCompletedTurnFacts,
   hasAgentCommentAfterPrompt,
@@ -393,6 +394,12 @@ describe('production Git Task WS subscription', () => {
 
     expect(hasAgentCommentAfterPrompt(events, 'recovery prompt', 7)).toBe(true)
     expect(hasAgentCommentAfterPrompt(events, 'recovery prompt', 8)).toBe(false)
+  })
+
+  it('builds a single deterministic recovery tool command', () => {
+    expect(buildRecoveryToolPrompt('Recovery turn', 'nonce-123', 42)).toBe(
+      "Recovery turn: Your only action must be to invoke the Bash tool immediately with exactly `/bin/bash -lc '/usr/bin/printf nonce-123 > runtime-nonce-123.txt && beecodeai comment create --task-id 42 --content nonce-123'`. Do not send text or finish the turn before invoking that tool.",
+    )
   })
 
   it('identifies only the internal Worker for the requested Session', () => {
