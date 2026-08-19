@@ -1055,11 +1055,11 @@ export async function runMinimalGitTask({
       'Git Task crashed Worker cleanup',
       30_000,
     )
-    const completedBeforeWorkerRecovery = stream.frames.filter((frame) => {
-      const event = frame.event as Record<string, unknown> | undefined
-      const data = event?.data as Record<string, unknown> | undefined
-      return event?.type === 'turn-ended' && data?.outcome === 'completed'
-    }).length
+    const completedBeforeWorkerRecoveryReader = new SessionMessageReader(sessionId, storePath)
+    const completedBeforeWorkerRecovery = readCompletedTurnCount(
+      completedBeforeWorkerRecoveryReader,
+    )
+    completedBeforeWorkerRecoveryReader.close()
     const workerRecoveryBaselineReader = new SessionMessageReader(sessionId, storePath)
     const workerRecoveryBaselineSeq = workerRecoveryBaselineReader.maxSeq()
     workerRecoveryBaselineReader.close()
@@ -1079,17 +1079,14 @@ export async function runMinimalGitTask({
         const items = Array.isArray(events.items) ? (events.items as Record<string, unknown>[]) : []
         return hasAgentCommentAfterPrompt(items, workerRecoveryPrompt, agentId) ? true : undefined
       }, 'Git Task Worker recovery comment')
-      await waitFor(
-        async () =>
-          stream.frames.filter((frame) => {
-            const event = frame.event as Record<string, unknown> | undefined
-            const data = event?.data as Record<string, unknown> | undefined
-            return event?.type === 'turn-ended' && data?.outcome === 'completed'
-          }).length > completedBeforeWorkerRecovery
-            ? true
-            : undefined,
-        'Git Task Worker recovery completed turn',
-      )
+      await waitFor(async () => {
+        const reader = new SessionMessageReader(sessionId, storePath)
+        try {
+          return readCompletedTurnCount(reader) > completedBeforeWorkerRecovery ? true : undefined
+        } finally {
+          reader.close()
+        }
+      }, 'Git Task Worker recovery completed turn')
     } catch (error) {
       await rethrowWithTurnEvidence(
         error,
