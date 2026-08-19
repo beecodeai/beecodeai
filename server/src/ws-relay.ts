@@ -30,6 +30,14 @@ function parseStreamEvent(value: unknown) {
     throw new RelayProtocolError('InvalidSseEvent', {})
   return identity.data
 }
+function isFinalSessionTerminal(event: ReturnType<typeof parseStreamEvent>): boolean {
+  if (event.type !== 'session-terminal' && event.type !== 'SessionTerminated') return false
+  return (
+    typeof event.data === 'object' &&
+    event.data !== null &&
+    (event.data as Record<string, unknown>).reason === 'closed'
+  )
+}
 const errorFrame = (type: string, requestId: string, code: string, message: string) => ({
   type,
   requestId,
@@ -242,7 +250,7 @@ export async function openRelay(
           })
         await sendFrame({ type: 'session-event', event })
         last = event.seq
-        if (event.type === 'session-terminal' || event.type === 'SessionTerminated') terminal = true
+        if (isFinalSessionTerminal(event)) terminal = true
       }
       if (done) break
     }

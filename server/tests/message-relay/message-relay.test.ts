@@ -122,6 +122,15 @@ const terminalSse = (seq: number) => {
   }
   return `id: ${seq}\nevent: session-message\ndata: ${JSON.stringify(terminal)}\n\n`
 }
+const deadTerminalSse = (seq: number) => {
+  const terminal = {
+    sessionId: 1,
+    seq,
+    type: 'session-terminal',
+    data: { type: 'session-terminal', reason: 'dead', code: 'RUNTIME_WORKER_EXITED' },
+  }
+  return `id: ${seq}\nevent: session-message\ndata: ${JSON.stringify(terminal)}\n\n`
+}
 describe('message relay', () => {
   it('upgrades, pongs, and maps missing Session', async () => {
     await fixture('http://127.0.0.1:1')
@@ -187,6 +196,28 @@ describe('message relay', () => {
     expect(requests).toEqual([
       { sessionId: 1, afterSeq: 0 },
       { sessionId: 1, afterSeq: 2 },
+      { sessionId: 1, afterSeq: 2 },
+    ])
+    expect(got.filter((frame) => frame.type === 'subscribe-response')).toHaveLength(1)
+  })
+  it('resumes after a recoverable dead terminal until the Session is closed', async () => {
+    const requests: unknown[] = []
+    const endpoint = await fake(async (req, res) => {
+      const chunks = []
+      for await (const chunk of req) chunks.push(chunk)
+      requests.push(JSON.parse(Buffer.concat(chunks).toString()))
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.end(requests.length === 1 ? deadTerminalSse(2) : terminalSse(3))
+    })
+    await fixture(endpoint)
+    const ws = await connect(),
+      got = frames(ws)
+    ws.send(
+      JSON.stringify({ type: 'subscribe', requestId: 'resume-dead', sessionId: 1, lastSeq: 0 }),
+    )
+    await waitFor(() => got.some((frame) => (frame.event as { seq?: number })?.seq === 3))
+    expect(requests).toEqual([
+      { sessionId: 1, afterSeq: 0 },
       { sessionId: 1, afterSeq: 2 },
     ])
     expect(got.filter((frame) => frame.type === 'subscribe-response')).toHaveLength(1)
