@@ -49,6 +49,32 @@ function runCommand(command, args, cwd) {
   })
 }
 
+async function verifyWindowsScheduledTask() {
+  const script = [
+    "$ErrorActionPreference = 'Stop'",
+    "$name = 'BeeCodeAI Daemon v6'",
+    "$task = Get-ScheduledTask -TaskName $name -ErrorAction Stop",
+    "if ([string]::IsNullOrWhiteSpace([string]$task.Principal.UserId)) { throw 'BeeCodeAI task principal is missing' }",
+    'Start-ScheduledTask -TaskName $name',
+    'for ($i = 0; $i -lt 60; $i++) {',
+    "  try { if ((Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:9690/api/daemon/status' -TimeoutSec 1).StatusCode -eq 200) { break } } catch {}",
+    '  if ($i -eq 59) { throw \'BeeCodeAI task did not become healthy\' }',
+    '  Start-Sleep -Milliseconds 250',
+    '}',
+    'Stop-ScheduledTask -TaskName $name -ErrorAction Stop',
+    'for ($i = 0; $i -lt 60; $i++) {',
+    "  $current = Get-ScheduledTask -TaskName $name -ErrorAction Stop; if ([string]$current.State -ne 'Running') { exit 0 }",
+    '  Start-Sleep -Milliseconds 250',
+    '}',
+    "throw 'BeeCodeAI task did not stop'",
+  ].join('\n')
+  await runCommand(
+    'powershell.exe',
+    ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
+    process.cwd(),
+  )
+}
+
 async function compileAcceptanceRunner() {
   await runCommand('npm', ['run', 'build'], join(repositoryRoot, 'server'))
   await runCommand('npm', ['run', 'build'], daemonRoot)
@@ -63,6 +89,7 @@ export async function runReleaseAcceptance(args) {
     const manifest = JSON.parse(await Bun.file(options.manifestPath).text())
     setupPath = join(dirname(options.manifestPath), manifest.targets.find((item) => item.target === options.target).setup.file)
     await runCommand(setupPath, ['/S'], dirname(setupPath))
+    await verifyWindowsScheduledTask()
     const localAppData = process.env.LOCALAPPDATA
     if (!localAppData) throw new Error('LOCALAPPDATA is required for Windows acceptance')
     installedExecutable = join(localAppData, 'BeeCodeAI', 'beecodeai.exe')
