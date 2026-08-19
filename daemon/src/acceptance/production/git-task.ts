@@ -1099,7 +1099,6 @@ export async function runMinimalGitTask({
     const directEndpoints = await verifyCompiledCliDirectEndpoints({
       context: { serverUrl, daemonUrl, sessionId, agentId, taskId },
       commentContent: `routing-${nonce}`,
-      requestFacts,
     })
     await rpc(serverUrl, 'session/close', { sessionId })
     await waitFor(

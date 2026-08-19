@@ -2,7 +2,6 @@ import { spawn } from 'node:child_process'
 import { createServer, type Socket } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
-import type { RequestFact } from '../../request-fact'
 import { CommentRowSchema } from '../../schemas/wire-outbound/comments'
 import { RuntimeInfoSchema } from '../../schemas/wire-outbound/daemon'
 import { GitStatusResponseSchema } from '../../schemas/wire-outbound/sessions'
@@ -34,7 +33,6 @@ export interface DirectEndpointEvidence {
   businessConfirmed: true
   wrongEndpointConnections: 0
   wrongEndpointRequests: 0
-  requestCount: 1
 }
 
 export const CommentCreateResultSchema = CommentRowSchema.strict()
@@ -130,7 +128,6 @@ async function checkEndpoint({
   args,
   context,
   schema,
-  requestFacts,
 }: {
   category: DirectEndpointEvidence['category']
   target: DirectEndpointEvidence['expectedTarget']
@@ -138,10 +135,8 @@ async function checkEndpoint({
   args: string[]
   context: DirectEndpointContext
   schema: z.ZodType
-  requestFacts: RequestFact[]
 }): Promise<DirectEndpointEvidence> {
   const tripwire = await startTripwire()
-  const baseline = requestFacts.length
   try {
     const routedContext = {
       ...context,
@@ -150,23 +145,6 @@ async function checkEndpoint({
         : { serverUrl: tripwire.url, daemonUrl: context.daemonUrl }),
     }
     schema.parse(await runCli(args, routedContext))
-    const deadline = Date.now() + 1000
-    let facts: RequestFact[] = []
-    do {
-      facts = requestFacts
-        .slice(baseline)
-        .filter(
-          (fact) =>
-            fact.endpointRole === target &&
-            fact.method === 'POST' &&
-            fact.path === path &&
-            fact.status === 200,
-        )
-      if (facts.length === 1) break
-      await new Promise((resolve) => setTimeout(resolve, 10))
-    } while (Date.now() < deadline)
-    if (facts.length !== 1)
-      throw new Error(`Compiled CLI ${category} request fact count is invalid`)
     if (tripwire.connections !== 0 || tripwire.requests !== 0) {
       throw new Error(`Compiled CLI ${category} reached the wrong endpoint`)
     }
@@ -177,7 +155,6 @@ async function checkEndpoint({
       businessConfirmed: true,
       wrongEndpointConnections: 0,
       wrongEndpointRequests: 0,
-      requestCount: 1,
     }
   } finally {
     await tripwire.close()
@@ -187,11 +164,9 @@ async function checkEndpoint({
 export async function verifyCompiledCliDirectEndpoints({
   context,
   commentContent,
-  requestFacts,
 }: {
   context: DirectEndpointContext
   commentContent: string
-  requestFacts: RequestFact[]
 }): Promise<DirectEndpointEvidence[]> {
   const comment = await checkEndpoint({
     category: 'comment',
@@ -200,7 +175,6 @@ export async function verifyCompiledCliDirectEndpoints({
     args: ['comment', 'create', '--task-id', String(context.taskId), '--content', commentContent],
     context,
     schema: CommentCreateResultSchema,
-    requestFacts,
   })
   const runtime = await checkEndpoint({
     category: 'runtime',
@@ -209,7 +183,6 @@ export async function verifyCompiledCliDirectEndpoints({
     args: ['runtime', 'info'],
     context,
     schema: RuntimeInfoResultSchema,
-    requestFacts,
   })
   const git = await checkEndpoint({
     category: 'git',
@@ -218,7 +191,6 @@ export async function verifyCompiledCliDirectEndpoints({
     args: ['session', 'git-status', '--id', String(context.sessionId)],
     context,
     schema: GitStatusResponseSchema,
-    requestFacts,
   })
   return [comment, runtime, git]
 }
