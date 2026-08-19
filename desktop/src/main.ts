@@ -65,6 +65,6 @@ byId<HTMLButtonElement>('restart').onclick = async () => {
 byId<HTMLButtonElement>('logs').onclick = () => { void invoke('open_logs').catch(showError) }
 byId<HTMLButtonElement>('quit').onclick = async () => {
   if (!window.confirm('彻底退出后，登录时不会自动启动 Daemon。确定退出吗？')) return
-  try { await invoke('quit_daemon'); window.close() } catch (error) { showError(error) }
+  try { await invoke('quit_daemon') } catch (error) { showError(error) }
 }
 void refresh()

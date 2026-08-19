@@ -121,7 +121,7 @@ export function createWindowsDaemonService(
     },
     readHealth: async () => {
       try {
-        const response = await fetch('http://127.0.0.1:9690/api/daemon/computer/health', {
+        const response = await fetch('http://127.0.0.1:9690/api/daemon/status', {
           signal: AbortSignal.timeout(1500),
         })
         return response.ok

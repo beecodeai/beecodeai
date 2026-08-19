@@ -1,9 +1,16 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::env;
+use std::ffi::OsStr;
 use std::process::Command;
 use std::path::{Path, PathBuf};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
+use tauri::Manager;
+
+const BUILD_ID: &str = match option_env!("BEECodeAI_BUILD_ID") {
+    Some(value) => value,
+    None => "开发构建",
+};
 
 #[derive(Debug, PartialEq, Eq)]
 enum HostMode {
@@ -44,10 +51,14 @@ fn adjacent_daemon() -> PathBuf {
         .with_file_name("beecodeai.exe")
 }
 
-fn config_path() -> PathBuf {
-    PathBuf::from(env::var("USERPROFILE").expect("USERPROFILE is required"))
-        .join(".beecodeai-v6")
-        .join("daemon-config.json")
+fn hidden_command(program: &OsStr) -> Command {
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+    }
+    command
 }
 
 #[cfg(windows)]
@@ -98,12 +109,30 @@ mod windows_host {
         wide(&values.join(" "))
     }
 
-    fn quote_arg(value: &str) -> String {
-        if value.is_empty() || value.chars().any(char::is_whitespace) {
-            format!("\"{}\"", value.replace('"', "\\\""))
-        } else {
-            value.to_owned()
+    pub(super) fn quote_arg(value: &str) -> String {
+        if !value.is_empty() && !value.chars().any(char::is_whitespace) && !value.contains('"') {
+            return value.to_owned();
         }
+        let mut quoted = String::from("\"");
+        let mut backslashes = 0;
+        for character in value.chars() {
+            match character {
+                '\\' => backslashes += 1,
+                '"' => {
+                    quoted.push_str(&"\\".repeat(backslashes * 2 + 1));
+                    quoted.push('"');
+                    backslashes = 0;
+                }
+                _ => {
+                    quoted.push_str(&"\\".repeat(backslashes));
+                    quoted.push(character);
+                    backslashes = 0;
+                }
+            }
+        }
+        quoted.push_str(&"\\".repeat(backslashes * 2));
+        quoted.push('"');
+        quoted
     }
 
     fn environment_block(owner_pid: Option<u32>) -> Vec<u16> {
@@ -284,25 +313,8 @@ struct UiStatus {
     output: String,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct DaemonConfig {
-    server_url: String,
-    computer_id: u64,
-}
-
-fn read_daemon_config() -> Result<Option<DaemonConfig>, String> {
-    if !config_path().is_file() {
-        return Ok(None);
-    }
-    let text = std::fs::read_to_string(config_path()).map_err(|error| error.to_string())?;
-    serde_json::from_str(&text)
-        .map(Some)
-        .map_err(|error| format!("invalid daemon config: {error}"))
-}
-
 fn run_daemon_cli(arguments: &[&str]) -> Result<String, String> {
-    let output = Command::new(adjacent_daemon())
+    let output = hidden_command(adjacent_daemon().as_os_str())
         .args(arguments)
         .current_dir(app_root())
         .env("BEECODEAI_ENV", "v6")
@@ -319,14 +331,14 @@ fn run_daemon_cli(arguments: &[&str]) -> Result<String, String> {
 
 #[tauri::command]
 fn status() -> Result<UiStatus, String> {
-    let config = read_daemon_config()?;
+    let output = run_daemon_cli(&["daemon", "status", "--json"])?;
+    let status: serde_json::Value = serde_json::from_str(&output)
+        .map_err(|error| format!("invalid daemon status response: {error}"))?;
     Ok(UiStatus {
-        configured: config.is_some(),
-        server_url: config.as_ref().map(|value| value.server_url.clone()),
-        computer_id: config.as_ref().map(|value| value.computer_id),
-        output: run_daemon_cli(&["daemon", "status", "--json"])?
-            .trim()
-            .to_owned(),
+        configured: status.get("configured").and_then(serde_json::Value::as_bool).unwrap_or(false),
+        server_url: status.get("serverUrl").and_then(serde_json::Value::as_str).map(str::to_owned),
+        computer_id: status.get("computerId").and_then(serde_json::Value::as_u64),
+        output: output.trim().to_owned(),
     })
 }
 
@@ -360,9 +372,9 @@ fn open_logs() -> Result<(), String> {
 }
 
 #[tauri::command]
-fn quit_daemon() -> Result<(), String> {
+fn quit_daemon(app: tauri::AppHandle) -> Result<(), String> {
     run_daemon_cli(&["daemon", "stop"])?;
-    let status = Command::new("powershell.exe")
+    let status = hidden_command(OsStr::new("powershell.exe"))
         .args([
             "-NoProfile",
             "-NonInteractive",
@@ -374,7 +386,7 @@ fn quit_daemon() -> Result<(), String> {
         .status()
         .map_err(|error| error.to_string())?;
     if status.success() {
-        let autostart = Command::new("powershell.exe")
+        let autostart = hidden_command(OsStr::new("powershell.exe"))
             .args([
                 "-NoProfile",
                 "-NonInteractive",
@@ -385,7 +397,12 @@ fn quit_daemon() -> Result<(), String> {
             ])
             .status()
             .map_err(|error| error.to_string())?;
-        if autostart.success() { Ok(()) } else { Err(format!("disable desktop autostart failed: {autostart}")) }
+        if autostart.success() {
+            app.exit(0);
+            Ok(())
+        } else {
+            Err(format!("disable desktop autostart failed: {autostart}"))
+        }
     } else {
         Err(format!("disable scheduled task failed: {status}"))
     }
@@ -395,7 +412,7 @@ fn run_gui() {
     #[cfg(windows)]
     if let Ok(executable) = env::current_exe() {
         let value = format!("\"{}\"", executable.display());
-        let _ = Command::new("reg.exe")
+        let _ = hidden_command(OsStr::new("reg.exe"))
             .args([
                 "add",
                 r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
@@ -410,6 +427,12 @@ fn run_gui() {
             .status();
     }
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
         .setup(|app| {
             let open = tauri::menu::MenuItem::with_id(app, "open", "打开", true, None::<&str>)?;
             let menu = tauri::menu::Menu::with_items(app, &[&open])?;
@@ -441,6 +464,10 @@ fn run_gui() {
 
 fn main() {
     let args: Vec<String> = env::args().collect();
+    if args.iter().any(|arg| arg == "--version" || arg == "--build-id") {
+        println!("{BUILD_ID}");
+        return;
+    }
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
     match parse_host_mode(&refs) {
         HostMode::Gui => run_gui(),
@@ -481,5 +508,12 @@ mod tests {
     fn owned_child_exit_code_must_be_zero() {
         assert!(super::child_exit_result(0).is_ok());
         assert_eq!(super::child_exit_result(1), Err("owned child exited with code 1".to_owned()));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_command_line_quotes_backslashes_and_quotes_for_round_trip() {
+        assert_eq!(super::windows_host::quote_arg("C:\\Program Files\\Bee\\"), "\"C:\\\\Program Files\\\\Bee\\\\\"");
+        assert_eq!(super::windows_host::quote_arg("a\\\\b\"c"), "\"a\\\\\\\\b\\\"c\"");
     }
 }

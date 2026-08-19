@@ -13,10 +13,12 @@
 
 import { execFileSync, execSync } from 'node:child_process'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Command } from 'commander'
 import { writeComputerConfigAtomic as writeCanonicalComputerConfig } from '../../../install-support/config-contract.mjs'
+import { readComputerConfig } from '../../computer/config'
 import {
   DEPLOY_ENV,
   DEPLOY_PORT,
@@ -182,6 +184,7 @@ export function registerDaemonCommands(program: Command): void {
       const self = resolveSelfInvocation()
       let service: { install(): Promise<unknown> }
       let writeConfig: (config: { computerId: number; serverUrl: string }) => Promise<void>
+      let result: unknown
       if (process.platform === 'linux') {
         assertServiceInstallInvocation(process.platform, self.argsPrefix)
         const target = resolveLinuxInstallTarget(
@@ -206,10 +209,34 @@ export function registerDaemonCommands(program: Command): void {
         writeConfig = (config) => writeCanonicalComputerConfig(installConfigPath(home), config)
       } else {
         const home = homedir()
-        service = windowsDaemonService()
-        writeConfig = (config) => writeCanonicalComputerConfig(installConfigPath(home), config)
+        const windowsService = windowsDaemonService()
+        const configPath = installConfigPath(home)
+        const previousStatus = await windowsService.status()
+        let previousConfig: Buffer | undefined
+        try {
+          previousConfig = await readFile(configPath)
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+        }
+        try {
+          await installDaemon(options, {
+            writeConfig: (config) => writeCanonicalComputerConfig(configPath, config),
+            installService: async () => {
+              result = await windowsService.install()
+            },
+          })
+        } catch (error) {
+          if (previousConfig) await writeFile(configPath, previousConfig)
+          else await rm(configPath, { force: true })
+          if (previousStatus.taskState !== 'Unknown') {
+            if (previousStatus.active) await windowsService.restart()
+            else await windowsService.stop()
+          }
+          throw error
+        }
+        output(result ?? { ok: true }, (value) => console.log(JSON.stringify(value)))
+        return
       }
-      let result: unknown
       await installDaemon(options, {
         writeConfig,
         installService: async () => {
@@ -302,7 +329,14 @@ export function registerDaemonCommands(program: Command): void {
     .action(async () => {
       if (process.platform === 'win32') {
         const statusData = await windowsDaemonService().status()
-        output(statusData, (data) => {
+        const config = await readComputerConfig(installConfigPath(homedir()))
+        const enrichedStatus = {
+          ...statusData,
+          configured: config.valid,
+          serverUrl: config.valid ? config.config.serverUrl : null,
+          computerId: config.valid ? config.config.computerId : null,
+        }
+        output(enrichedStatus, (data) => {
           const d = data as typeof statusData
           console.log(`任务: ${d.service}`)
           console.log(`状态: ${d.active ? '运行中' : '未运行'}`)

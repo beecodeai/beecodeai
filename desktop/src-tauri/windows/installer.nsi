@@ -10,12 +10,18 @@
 !ifndef OUTFILE
   !define OUTFILE "BeeCodeAI-Setup.exe"
 !endif
+!ifndef BUILD_ID
+  !error "BUILD_ID is required"
+!endif
 
 Name "BeeCodeAI"
 OutFile "${OUTFILE}"
 InstallDir "$LOCALAPPDATA\BeeCodeAI"
 RequestExecutionLevel user
 Unicode True
+VIAddVersionKey "ProductName" "BeeCodeAI"
+VIAddVersionKey "FileDescription" "BeeCodeAI Desktop"
+VIAddVersionKey "LegalCopyright" "BeeCodeAI"
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
@@ -24,7 +30,7 @@ Unicode True
 
 Function RunTransaction
   Exch $0
-  nsExec::ExecToLog '"powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\installer-transaction.ps1" -Phase "$0" -Root "$INSTDIR"'
+  nsExec::ExecToLog '"powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\installer-transaction.ps1" -Phase "$0" -Root "$INSTDIR" -BuildId "${BUILD_ID}"'
   Pop $1
   ${If} $1 != 0
     Abort
@@ -45,6 +51,10 @@ Section "BeeCodeAI"
   File "/oname=beecodeai-desktop.exe" "${DESKTOP_EXE}"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "BeeCodeAI" '"$INSTDIR\beecodeai-desktop.exe"'
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI" "DisplayName" "BeeCodeAI"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI" "UninstallString" '"$INSTDIR\uninstall.exe"'
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI" "BuildId" "${BUILD_ID}"
   Push "validate"
   Call RunTransaction
   CreateShortCut "$SMPROGRAMS\BeeCodeAI.lnk" "$INSTDIR\beecodeai-desktop.exe"
@@ -55,12 +65,13 @@ SectionEnd
 
 Section "Uninstall"
   SectionIn RO
-  nsExec::ExecToLog '"powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "Stop-ScheduledTask -TaskName ''BeeCodeAI Daemon v6'' -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName ''BeeCodeAI Daemon v6'' -Confirm:$false -ErrorAction SilentlyContinue"'
+  nsExec::ExecToLog '"powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$root = [IO.Path]::GetFullPath(''$INSTDIR\beecodeai-desktop.exe''); Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and [IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq $root } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Stop-ScheduledTask -TaskName ''BeeCodeAI Daemon v6'' -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName ''BeeCodeAI Daemon v6'' -Confirm:$false -ErrorAction SilentlyContinue"'
   Delete "$SMPROGRAMS\BeeCodeAI.lnk"
   Delete "$INSTDIR\beecodeai.exe"
   Delete "$INSTDIR\beecodeai-desktop.exe"
   Delete "$INSTDIR\uninstall.exe"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "BeeCodeAI"
+  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI"
   RMDir /r "$INSTDIR\logs"
   RMDir /r "$INSTDIR\.previous"
   RMDir "$INSTDIR"

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  createWindowsDaemonService,
   generateWindowsTaskScript,
   WINDOWS_TASK_NAME,
   WindowsDaemonService,
@@ -69,5 +70,28 @@ describe('Windows daemon scheduled task service', () => {
       taskState: 'Ready',
       health: false,
     })
+  })
+
+  it('probes the canonical daemon status endpoint for health', async () => {
+    const fetchMock = vi.fn(
+      async () => new Response(JSON.stringify({ status: 'ok' }), { status: 200 }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      const service = createWindowsDaemonService(
+        'C:\\BeeCodeAI\\beecodeai.exe',
+        'C:\\Users\\alice',
+        'C:\\BeeCodeAI\\beecodeai-desktop.exe',
+      )
+
+      await service.status()
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        'http://127.0.0.1:9690/api/daemon/status',
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      )
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

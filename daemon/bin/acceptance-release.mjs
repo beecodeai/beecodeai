@@ -21,8 +21,11 @@ export function parseReleaseAcceptanceArgs(args) {
     if (values.has(name)) throw new Error(`Duplicate option: --${name}`)
     values.set(name, arg.slice(separator + 1))
   }
-  for (const name of ['manifest', 'target', 'installed-executable', 'acceptance-env-file']) {
+  for (const name of ['manifest', 'target', 'acceptance-env-file']) {
     if (!values.get(name)) throw new Error(`--${name} is required`)
+  }
+  if (!values.get('installed-executable') && !values.get('target').startsWith('windows-')) {
+    throw new Error('--installed-executable is required for non-Windows targets')
   }
   for (const name of ['manifest', 'installed-executable', 'acceptance-env-file']) {
     if (!isAbsolute(values.get(name))) throw new Error(`--${name} must be an absolute path`)
@@ -53,8 +56,22 @@ async function compileAcceptanceRunner() {
 
 export async function runReleaseAcceptance(args) {
   const options = parseReleaseAcceptanceArgs(args)
+  let installedExecutable = options.installedExecutable
+  let installedDesktopExecutable
+  let setupPath
+  if (options.target.startsWith('windows-')) {
+    const manifest = JSON.parse(await Bun.file(options.manifestPath).text())
+    setupPath = join(dirname(options.manifestPath), manifest.targets.find((item) => item.target === options.target).setup.file)
+    await runCommand(setupPath, ['/S'], dirname(setupPath))
+    const localAppData = process.env.LOCALAPPDATA
+    if (!localAppData) throw new Error('LOCALAPPDATA is required for Windows acceptance')
+    installedExecutable = join(localAppData, 'BeeCodeAI', 'beecodeai.exe')
+    installedDesktopExecutable = join(localAppData, 'BeeCodeAI', 'beecodeai-desktop.exe')
+  }
   const artifact = verifyReleaseArtifact({
     ...options,
+    installedExecutable,
+    installedDesktopExecutable,
     expectedRuntimeManifest: MANAGED_RUNTIME_MANIFEST,
   })
   process.stderr.write(`${JSON.stringify({ phase: 'releaseArtifact', ...artifact })}\n`)
@@ -62,13 +79,20 @@ export async function runReleaseAcceptance(args) {
   process.stderr.write(`${JSON.stringify({ phase: 'sourcePreflight', ...sourceEvidence })}\n`)
   if (!sourceEvidence.ok) return 2
   await compileAcceptanceRunner()
-  process.env.BEECODEAI_ACCEPTANCE_DAEMON_EXECUTABLE = options.installedExecutable
+  process.env.BEECODEAI_ACCEPTANCE_DAEMON_EXECUTABLE = installedExecutable
   const entry = pathToFileURL(join(daemonRoot, 'dist/acceptance/production/run-production.js')).href
   const { runProduction } = await import(`${entry}?release=${Date.now()}`)
-  return runProduction(
-    { diagnosticOnly: false, envFile: options.envFile, runtime: null },
-    sourceEvidence,
-  )
+  try {
+    return await runProduction(
+      { diagnosticOnly: false, envFile: options.envFile, runtime: null },
+      sourceEvidence,
+    )
+  } finally {
+    if (setupPath) {
+      const uninstaller = join(dirname(installedExecutable), 'uninstall.exe')
+      await runCommand(uninstaller, ['/S'], dirname(uninstaller)).catch(() => undefined)
+    }
+  }
 }
 
 if (

@@ -80,7 +80,7 @@ fresh install 运行 checkpoint-only migration。升级时只有与冻结旧 Dae
   --computer-id '<Server 分配的 computer_id>'
 ```
 
-安装器只复制单文件并把参数透传给 `beecodeai daemon install`。安装完成后 Linux/macOS 服务自动重启；Windows 不安装系统服务，使用 `beecodeai daemon run` 前台运行。卸载使用已安装 CLI 的 `beecodeai daemon uninstall`。
+Linux/macOS 安装包安装并重启各自的用户服务；Windows 使用唯一的 `BeeCodeAI-Setup.exe` 图形安装包，安装完成直接打开主界面。Windows 登录后由当前用户 Scheduled Task 启动 Desktop native host，Daemon、Worker 和 Runtime 子进程由 Job Object 统一回收。
 
 Linux 安装固定 systemd 服务，macOS 安装当前用户 LaunchAgent；Windows 使用唯一的 `BeeCodeAI-Setup.exe` 图形安装包，登录后由当前用户 Scheduled Task 常驻运行。升级和卸载保留 `~/.beecodeai-v6`。完整构建、路径、Windows 命令和安装后验收见 [`../docs/release-build.md`](../docs/release-build.md)。
 

@@ -43,6 +43,8 @@ Linux/macOS 继续输出只含 `beecodeai`、`install.sh` 的压缩包；Windows
 
 ## Daemon 安装
 
+Windows Setup 必须在具备 Rust、`cargo-xwin`、LLVM/LLD、Windows SDK 兼容组件和 NSIS `makensis` 的构建机上生成；正式入口使用 `cargo-xwin` runner 交叉构建 MSVC target。验收机不安装这些开发工具，只运行生成的 Setup。
+
 解压对应平台压缩包后执行。
 
 Linux/macOS：
@@ -57,17 +59,7 @@ Linux 会通过 sudo 安装到 `/usr/local/bin/beecodeai` 并管理 systemd；ma
 
 Windows：双击 `BeeCodeAI-Setup.exe`，安装完成后直接进入 BeeCodeAI 主界面；Server URL、Computer ID 和 Daemon 重启均在主界面操作。普通窗口关闭只隐藏到托盘，“彻底退出”会停止后台 Daemon 并关闭登录自启。
 
-Windows 安装到 `%LOCALAPPDATA%\BeeCodeAI\bin\beecodeai.exe`，不安装系统服务；使用 `beecodeai daemon run` 前台运行。安装器只复制 EXE 并将所有参数透传给 `daemon install`。
-
-卸载由已安装 CLI 的 `daemon uninstall` 负责，保留 `~/.beecodeai-v6` 或 `%USERPROFILE%\.beecodeai-v6`：
-
-```bash
-beecodeai daemon uninstall
-```
-
-```powershell
-beecodeai daemon uninstall
-```
+Windows 安装到 `%LOCALAPPDATA%\BeeCodeAI`，由当前用户 Scheduled Task 在登录后启动 native host；Daemon、Worker 和 Runtime 子进程由 Job Object 回收。卸载使用 Windows“应用和功能”中的 BeeCodeAI 入口，停止并删除任务、Desktop 和日志，但保留 `%USERPROFILE%\.beecodeai-v6`。
 
 ## 安装后验收
 
@@ -81,4 +73,4 @@ npm --prefix daemon run acceptance:release -- \
   --acceptance-env-file=/secure/acceptance.env
 ```
 
-该入口不重新构建 Daemon。它先校验压缩包只有两个文件、bundle/binary SHA、安装文件 SHA、Build ID 与 Runtime manifest，再用已安装二进制执行现有完整 production acceptance。每个声明支持的平台必须分别保留成功报告；没有真机或 required Runtime 真 API 结果的平台保持未验证。
+该入口不重新构建 Daemon。它先校验 bundle/binary SHA、安装文件 SHA、Build ID 与 Runtime manifest，再用已安装二进制执行现有完整 production acceptance。Windows 验收由正式 `BeeCodeAI-Setup.exe` 驱动 clean install、升级/回滚和卸载；每个声明支持的平台必须分别保留成功报告；没有真机或 required Runtime 真 API 结果的平台保持未验证。
