@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   buildPullRequestAgentPrompt,
-  getPullRequestActions,
+  getPullRequestAction,
   PullRequestDetailSheet,
 } from '@/components/tasks/pull-request-detail-sheet'
 import type { PullRequestSnapshot } from '@/lib/schemas/pull-request'
@@ -86,20 +86,20 @@ describe('PullRequestDetailSheet', () => {
   })
 
   it.each([
-    ['clean mergeable', snapshot(), ['merge']],
+    ['clean mergeable', snapshot(), 'merge'],
     [
       'warning mergeable',
       snapshot({
         mergeConditions: [{ level: 'warning', text: '源分支落后 main 3 个提交', action: 'update' }],
       }),
-      ['merge', 'update'],
+      'merge',
     ],
     [
       'failed CI mergeable',
       snapshot({
         mergeConditions: [{ level: 'warning', text: 'CI 有 1 项失败：unit', action: 'fix_ci' }],
       }),
-      ['merge', 'fix_ci'],
+      'merge',
     ],
     [
       'conflict',
@@ -108,7 +108,7 @@ describe('PullRequestDetailSheet', () => {
         mergeState: 'conflict',
         mergeConditions: [{ level: 'blocking', text: '存在冲突', action: 'resolve_conflict' }],
       }),
-      ['resolve_conflict'],
+      'resolve_conflict',
     ],
     [
       'blocked',
@@ -117,14 +117,30 @@ describe('PullRequestDetailSheet', () => {
         mergeState: 'blocked',
         mergeConditions: [{ level: 'blocking', text: '需要审批', action: 'handle' }],
       }),
-      ['handle'],
+      'handle',
     ],
-    ['checking', snapshot({ mergeable: false, mergeState: 'checking' }), []],
-    ['unknown', snapshot({ mergeable: false, mergeState: 'unknown' }), []],
-    ['merged', snapshot({ state: 'merged', mergeable: false, mergeState: 'terminal' }), []],
-    ['closed', snapshot({ state: 'closed', mergeable: false, mergeState: 'terminal' }), []],
-  ])('derives %s actions only from the refreshed snapshot', (_name, current, expected) => {
-    expect(getPullRequestActions(current)).toEqual(expected)
+    ['checking', snapshot({ mergeable: false, mergeState: 'checking' }), null],
+    ['unknown', snapshot({ mergeable: false, mergeState: 'unknown' }), 'investigate'],
+    ['merged', snapshot({ state: 'merged', mergeable: false, mergeState: 'terminal' }), null],
+    ['closed', snapshot({ state: 'closed', mergeable: false, mergeState: 'terminal' }), null],
+  ])('derives the %s action only from the refreshed snapshot', (_name, current, expected) => {
+    expect(getPullRequestAction(current)).toEqual(expected)
+  })
+
+  it('chooses one highest-priority action when several problems need handling', () => {
+    expect(
+      getPullRequestAction(
+        snapshot({
+          mergeable: false,
+          mergeState: 'conflict',
+          mergeConditions: [
+            { level: 'blocking', text: '存在冲突', action: 'resolve_conflict' },
+            { level: 'blocking', text: 'CI 有 1 项失败：unit', action: 'fix_ci' },
+            { level: 'blocking', text: '源分支落后 main 2 个提交', action: 'update' },
+          ],
+        }),
+      ),
+    ).toBe('resolve_conflict')
   })
 
   it('builds an actionable executor mention with URL and current behind context', () => {
@@ -177,6 +193,38 @@ describe('PullRequestDetailSheet', () => {
         'GPT Sol',
       ),
     ).toContain('CI 有 2 项失败：unit、lint')
+  })
+
+  it('includes every actionable problem in one agent prompt', () => {
+    const prompt = buildPullRequestAgentPrompt(
+      'resolve_conflict',
+      pullRequestLink(),
+      snapshot({
+        mergeable: false,
+        mergeState: 'conflict',
+        mergeConditions: [
+          { level: 'blocking', text: '存在冲突', action: 'resolve_conflict' },
+          { level: 'blocking', text: 'CI 有 1 项失败：unit', action: 'fix_ci' },
+          { level: 'blocking', text: '源分支落后 main 2 个提交', action: 'update' },
+        ],
+      }),
+      'example',
+      'GPT Sol',
+    )
+
+    expect(prompt).toContain('存在冲突；CI 有 1 项失败：unit；源分支落后 main 2 个提交')
+  })
+
+  it('asks the agent to investigate an unknown state without platform details', () => {
+    const prompt = buildPullRequestAgentPrompt(
+      'investigate',
+      pullRequestLink(),
+      snapshot({ mergeable: false, mergeState: 'unknown', mergeConditions: [] }),
+      'example',
+      'GPT Sol',
+    )
+
+    expect(prompt).toContain('平台未返回可识别的合并状态，请排查平台状态与阻塞原因')
   })
 
   it('keeps the full title and target-first branch summary readable', async () => {
@@ -329,7 +377,7 @@ describe('PullRequestDetailSheet', () => {
     )
   })
 
-  it('shows checking as temporary and offers refresh instead of merge or agent actions', async () => {
+  it('shows checking as static guidance and offers refresh instead of merge or agent actions', async () => {
     client.current = {
       pullRequest: {
         view: vi.fn().mockResolvedValue(
@@ -344,10 +392,30 @@ describe('PullRequestDetailSheet', () => {
     }
     renderSheet()
 
-    expect(await screen.findByText('正在检查是否可合并')).toBeInTheDocument()
+    const status = await screen.findByText('平台正在检查合并状态，请稍后手动刷新')
+    expect(status.previousElementSibling).not.toHaveClass('animate-spin')
     expect(screen.getByRole('button', { name: '刷新平台状态' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /合并 PR/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /让 Agent/ })).not.toBeInTheDocument()
+  })
+
+  it('shows an investigation action for an unknown platform state', async () => {
+    client.current = {
+      pullRequest: {
+        view: vi
+          .fn()
+          .mockResolvedValue(
+            snapshot({ mergeable: false, mergeState: 'unknown', mergeConditions: [] }),
+          ),
+        merge: vi.fn(),
+      },
+    }
+    renderSheet()
+
+    expect(
+      await screen.findByText('平台未返回可识别的合并状态，可让 Agent 排查或手动刷新'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '让 Agent 排查问题' })).toBeInTheDocument()
   })
 
   it('submits one merge directly, prevents duplicates, and renders the returned outcome', async () => {
@@ -505,6 +573,8 @@ describe('PullRequestDetailSheet', () => {
       pullRequest: {
         view: vi.fn().mockResolvedValue(
           snapshot({
+            mergeable: false,
+            mergeState: 'blocked',
             mergeConditions: [
               { level: 'warning', text: '源分支落后 main 2 个提交', action: 'update' },
             ],
@@ -621,6 +691,17 @@ function renderSheet(
       onOpenChange={vi.fn()}
     />,
   )
+}
+
+function pullRequestLink() {
+  return {
+    href: 'https://github.com/acme/app/pull/42',
+    canonicalUrl: 'https://github.com/acme/app/pull/42',
+    platform: 'github' as const,
+    host: 'github.com',
+    repositoryPath: 'acme/app',
+    number: 42,
+  }
 }
 
 function snapshot(overrides: Partial<PullRequestSnapshot> = {}): PullRequestSnapshot {

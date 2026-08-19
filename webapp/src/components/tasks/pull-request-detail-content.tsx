@@ -1,4 +1,4 @@
-import { CheckCircle2, CircleAlert, CircleX, Clock3, Loader2 } from 'lucide-react'
+import { CheckCircle2, CircleAlert, CircleX, Clock3 } from 'lucide-react'
 import type { PullRequestMergeCondition, PullRequestSnapshot } from '@/lib/schemas/pull-request'
 import { openLink } from '@/utils/open-link'
 
@@ -25,7 +25,7 @@ export function SnapshotView({ snapshot }: { snapshot: PullRequestSnapshot }) {
 
       {!terminal && (
         <section className="space-y-3 pt-2">
-          <div className="flex items-center gap-2 font-medium">
+          <div className="flex items-start gap-2 font-medium">
             <MergeStateIcon state={snapshot.mergeState} />
             <span>{mergeStateText(snapshot.mergeState)}</span>
           </div>
@@ -98,19 +98,21 @@ function ConditionRow({ condition }: { condition: PullRequestMergeCondition }) {
 
 function mergeStateText(state: PullRequestSnapshot['mergeState']): string {
   if (state === 'mergeable') return '可以合并'
-  if (state === 'checking') return '正在检查是否可合并'
+  if (state === 'checking') return '平台正在检查合并状态，请稍后手动刷新'
   if (state === 'blocked') return '暂不可合并'
   if (state === 'conflict') return '存在合并冲突'
   if (state === 'terminal') return '已结束'
-  return '状态未知'
+  return '平台未返回可识别的合并状态，可让 Agent 排查或手动刷新'
 }
 
 function MergeStateIcon({ state }: { state: PullRequestSnapshot['mergeState'] }) {
-  if (state === 'mergeable') return <CheckCircle2 className="size-4 text-emerald-600" />
-  if (state === 'checking') return <Loader2 className="size-4 animate-spin text-muted-foreground" />
+  if (state === 'mergeable')
+    return <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
+  if (state === 'checking')
+    return <Clock3 className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
   if (state === 'blocked' || state === 'conflict')
-    return <CircleAlert className="size-4 text-amber-600" />
-  return <CircleX className="size-4 text-muted-foreground" />
+    return <CircleAlert className="mt-0.5 size-4 shrink-0 text-amber-600" />
+  return <CircleX className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
 }
 
 function ConditionIcon({ condition }: { condition: PullRequestMergeCondition }) {
