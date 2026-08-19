@@ -200,6 +200,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+export function hasAgentCommentAfterPrompt(
+  events: Record<string, unknown>[],
+  promptContent: string,
+  agentId: number,
+): boolean {
+  const promptEventId = events.find(
+    (event) => event.type === 'comment' && event.content === promptContent,
+  )?.id
+  return (
+    typeof promptEventId === 'number' &&
+    events.some(
+      (event) =>
+        event.type === 'comment' &&
+        typeof event.id === 'number' &&
+        event.id > promptEventId &&
+        event.authorId === agentId,
+    )
+  )
+}
+
 export function assertResumeEvidence(
   before: CheckpointFact,
   after: CheckpointFact,
@@ -878,14 +898,7 @@ export async function runMinimalGitTask({
       await waitFor(async () => {
         const events = await rpc(serverUrl, 'task/getEvents', { taskId, afterEventId: 0 })
         const items = Array.isArray(events.items) ? (events.items as Record<string, unknown>[]) : []
-        return items.some(
-          (event) =>
-            event.type === 'comment' &&
-            event.content === recoveryNonce &&
-            event.authorId === agentId,
-        )
-          ? true
-          : undefined
+        return hasAgentCommentAfterPrompt(items, recoveryPrompt, agentId) ? true : undefined
       }, 'Git Task recovery comment')
     } catch (error) {
       await rethrowWithTurnEvidence(
@@ -923,19 +936,15 @@ export async function runMinimalGitTask({
     completedBeforeRestartReader.close()
     const restart = await restartDaemon()
     const serverSession = await rpc(serverUrl, 'session/get', { sessionId })
+    const restartPrompt = `Daemon restart turn: create runtime-${restartNonce}.txt containing exactly ${restartNonce}. Run beecodeai comment create --task-id ${taskId} --content ${restartNonce}. Then finish normally.`
     await rpc(serverUrl, 'comment/create', {
       taskId,
-      content: `Daemon restart turn: create runtime-${restartNonce}.txt containing exactly ${restartNonce}. Run beecodeai comment create --task-id ${taskId} --content ${restartNonce}. Then finish normally.`,
+      content: restartPrompt,
     })
     await waitFor(async () => {
       const events = await rpc(serverUrl, 'task/getEvents', { taskId, afterEventId: 0 })
       const items = Array.isArray(events.items) ? (events.items as Record<string, unknown>[]) : []
-      return items.some(
-        (event) =>
-          event.type === 'comment' && event.content === restartNonce && event.authorId === agentId,
-      )
-        ? true
-        : undefined
+      return hasAgentCommentAfterPrompt(items, restartPrompt, agentId) ? true : undefined
     }, 'Git Task Daemon restart comment')
     await waitFor(async () => {
       const reader = new SessionMessageReader(sessionId, storePath)
@@ -945,6 +954,10 @@ export async function runMinimalGitTask({
         reader.close()
       }
     }, 'Git Task Daemon restart completed turn')
+    if (
+      (await readFile(join(workdir, `runtime-${restartNonce}.txt`), 'utf8')).trim() !== restartNonce
+    )
+      throw new Error('Git Task Daemon restart runtime change mismatch')
     const checkpointAfterRestart = readCheckpoint(checkpointPath, sessionId)
     const resume = {
       ...assertResumeEvidence(
@@ -1013,21 +1026,15 @@ export async function runMinimalGitTask({
       const data = event?.data as Record<string, unknown> | undefined
       return event?.type === 'turn-ended' && data?.outcome === 'completed'
     }).length
+    const workerRecoveryPrompt = `Worker recovery turn: create runtime-${workerRecoveryNonce}.txt containing exactly ${workerRecoveryNonce}. Run beecodeai comment create --task-id ${taskId} --content ${workerRecoveryNonce}. Then finish normally.`
     await rpc(serverUrl, 'comment/create', {
       taskId,
-      content: `Worker recovery turn: create runtime-${workerRecoveryNonce}.txt containing exactly ${workerRecoveryNonce}. Run beecodeai comment create --task-id ${taskId} --content ${workerRecoveryNonce}. Then finish normally.`,
+      content: workerRecoveryPrompt,
     })
     await waitFor(async () => {
       const events = await rpc(serverUrl, 'task/getEvents', { taskId, afterEventId: 0 })
       const items = Array.isArray(events.items) ? (events.items as Record<string, unknown>[]) : []
-      return items.some(
-        (event) =>
-          event.type === 'comment' &&
-          event.content === workerRecoveryNonce &&
-          event.authorId === agentId,
-      )
-        ? true
-        : undefined
+      return hasAgentCommentAfterPrompt(items, workerRecoveryPrompt, agentId) ? true : undefined
     }, 'Git Task Worker recovery comment')
     await waitFor(
       async () =>
@@ -1040,6 +1047,11 @@ export async function runMinimalGitTask({
           : undefined,
       'Git Task Worker recovery completed turn',
     )
+    if (
+      (await readFile(join(workdir, `runtime-${workerRecoveryNonce}.txt`), 'utf8')).trim() !==
+      workerRecoveryNonce
+    )
+      throw new Error('Git Task Worker recovery runtime change mismatch')
     const directEndpoints = await verifyCompiledCliDirectEndpoints({
       context: { serverUrl, daemonUrl, sessionId, agentId, taskId },
       commentContent: `routing-${nonce}`,

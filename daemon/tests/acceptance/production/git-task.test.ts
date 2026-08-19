@@ -9,6 +9,7 @@ import {
   assertUnsubscribeResponse,
   buildTurnFailureEvidence,
   countCompletedTurnFacts,
+  hasAgentCommentAfterPrompt,
   hasCompletedToolCall,
   hasInterruptedResult,
   hasPendingToolCall,
@@ -381,6 +382,17 @@ describe('production Git Task WS subscription', () => {
         'dead',
       ),
     ).toBe(false)
+  })
+
+  it('correlates a same-Agent comment by event order instead of model-authored wording', () => {
+    const events = [
+      { id: 10, type: 'comment', content: 'old response', authorId: 7 },
+      { id: 11, type: 'comment', content: 'recovery prompt', authorId: 1 },
+      { id: 12, type: 'comment', content: 'model chose different wording', authorId: 7 },
+    ]
+
+    expect(hasAgentCommentAfterPrompt(events, 'recovery prompt', 7)).toBe(true)
+    expect(hasAgentCommentAfterPrompt(events, 'recovery prompt', 8)).toBe(false)
   })
 
   it('identifies only the internal Worker for the requested Session', () => {
