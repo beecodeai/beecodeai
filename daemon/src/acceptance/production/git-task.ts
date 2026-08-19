@@ -17,6 +17,108 @@ interface CheckpointFact {
   lastConsumedEventId: number
 }
 
+interface RecoveryFailureEvidenceInput {
+  checkpoint: CheckpointFact
+  recoveryEventContent: string
+  taskEvents: Record<string, unknown>[]
+  recoveryBaselineSeq: number
+  messageStoreMaxSeq: number
+  messages: ReadonlyArray<Pick<SessionMessage, 'seq' | 'kind' | 'contentType' | 'content'>>
+  serverSession: Record<string, unknown>
+  workerPid: number | undefined
+  workerGatePid: number | undefined
+  requestFacts: RequestFact[]
+}
+
+export function buildRecoveryFailureEvidence(input: RecoveryFailureEvidenceInput) {
+  const rowCounts = new Map<string, number>()
+  const turnOutcomes: string[] = []
+  const sessionTerminals: Array<{ reason: string; code?: string }> = []
+  for (const message of input.messages) {
+    const key = `${message.kind}:${message.contentType}`
+    rowCounts.set(key, (rowCounts.get(key) ?? 0) + 1)
+    if (message.contentType !== 'control_fact' || !isRecord(message.content)) continue
+    if (
+      message.content.type === 'turn-ended' &&
+      (message.content.outcome === 'completed' || message.content.outcome === 'turn-error')
+    ) {
+      turnOutcomes.push(message.content.outcome)
+    }
+    if (
+      message.content.type === 'session-terminal' &&
+      (message.content.reason === 'dead' || message.content.reason === 'closed')
+    ) {
+      const terminal: { reason: string; code?: string } = { reason: message.content.reason }
+      if (
+        typeof message.content.code === 'string' &&
+        /^[A-Z][A-Z0-9_]{0,63}$/.test(message.content.code)
+      ) {
+        terminal.code = message.content.code
+      }
+      sessionTerminals.push(terminal)
+    }
+  }
+
+  const requestCounts = new Map<
+    string,
+    {
+      endpointRole: 'server' | 'daemon'
+      method: string
+      path: string
+      status: number
+      count: number
+    }
+  >()
+  for (const fact of input.requestFacts) {
+    const key = `${fact.endpointRole}\0${fact.method}\0${fact.path}\0${fact.status}`
+    const existing = requestCounts.get(key)
+    if (existing) {
+      existing.count += 1
+    } else {
+      requestCounts.set(key, {
+        endpointRole: fact.endpointRole,
+        method: fact.method,
+        path: fact.path,
+        status: fact.status,
+        count: 1,
+      })
+    }
+  }
+
+  return {
+    recoveryEventId:
+      input.taskEvents.find(
+        (event) => event.type === 'comment' && event.content === input.recoveryEventContent,
+      )?.id ?? null,
+    checkpoint: {
+      runtimeSessionPresent: input.checkpoint.runtimeSessionId !== null,
+      lastConsumedEventId: input.checkpoint.lastConsumedEventId,
+    },
+    messageStore: {
+      recoveryBaselineSeq: input.recoveryBaselineSeq,
+      maxSeq: input.messageStoreMaxSeq,
+      rowCounts: Object.fromEntries(
+        [...rowCounts.entries()].sort(([left], [right]) => left.localeCompare(right)),
+      ),
+      turnOutcomes,
+      sessionTerminals,
+    },
+    serverSession: {
+      lastStatus: input.serverSession.lastStatus,
+      desiredState: input.serverSession.desiredState,
+    },
+    processes: {
+      workerAlive: input.workerPid !== undefined,
+      workerGateAlive: input.workerGatePid !== undefined,
+    },
+    requests: [...requestCounts.values()],
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
 export function assertResumeEvidence(
   before: CheckpointFact,
   after: CheckpointFact,
@@ -612,20 +714,54 @@ export async function runMinimalGitTask({
         interruptedReader.close()
       }
     }, 'Git Task interrupted turn')
+    const recoveryBaselineReader = new SessionMessageReader(sessionId, storePath)
+    const recoveryBaselineSeq = recoveryBaselineReader.maxSeq()
+    recoveryBaselineReader.close()
+    const recoveryRequestBaseline = requestFacts.length
+    const recoveryPrompt = `Recovery turn: create runtime-${recoveryNonce}.txt containing exactly ${recoveryNonce}. Run beecodeai comment create --task-id ${taskId} --content ${recoveryNonce}. Then finish normally.`
     await rpc(serverUrl, 'comment/create', {
       taskId,
-      content: `Recovery turn: create runtime-${recoveryNonce}.txt containing exactly ${recoveryNonce}. Run beecodeai comment create --task-id ${taskId} --content ${recoveryNonce}. Then finish normally.`,
+      content: recoveryPrompt,
     })
-    await waitFor(async () => {
+    try {
+      await waitFor(async () => {
+        const events = await rpc(serverUrl, 'task/getEvents', { taskId, afterEventId: 0 })
+        const items = Array.isArray(events.items) ? (events.items as Record<string, unknown>[]) : []
+        return items.some(
+          (event) =>
+            event.type === 'comment' &&
+            event.content === recoveryNonce &&
+            event.authorId === agentId,
+        )
+          ? true
+          : undefined
+      }, 'Git Task recovery comment')
+    } catch (error) {
       const events = await rpc(serverUrl, 'task/getEvents', { taskId, afterEventId: 0 })
-      const items = Array.isArray(events.items) ? (events.items as Record<string, unknown>[]) : []
-      return items.some(
-        (event) =>
-          event.type === 'comment' && event.content === recoveryNonce && event.authorId === agentId,
+      const taskEvents = Array.isArray(events.items)
+        ? (events.items as Record<string, unknown>[])
+        : []
+      const failureReader = new SessionMessageReader(sessionId, storePath)
+      const messageStoreMaxSeq = failureReader.maxSeq()
+      const messages = failureReader.listAfter(recoveryBaselineSeq, messageStoreMaxSeq)
+      failureReader.close()
+      const evidence = buildRecoveryFailureEvidence({
+        checkpoint: readCheckpoint(join(daemonRoot, 'beecodeai-v6.db'), sessionId),
+        recoveryEventContent: recoveryPrompt,
+        taskEvents,
+        recoveryBaselineSeq,
+        messageStoreMaxSeq,
+        messages,
+        serverSession: await rpc(serverUrl, 'session/get', { sessionId }),
+        workerPid: await findRuntimeWorkerPid(sessionId),
+        workerGatePid: await findRuntimeWorkerGatePid(sessionId),
+        requestFacts: requestFacts.slice(recoveryRequestBaseline),
+      })
+      throw new Error(
+        `${error instanceof Error ? error.message : String(error)}: evidence=${JSON.stringify(evidence)}`,
+        { cause: error },
       )
-        ? true
-        : undefined
-    }, 'Git Task recovery comment')
+    }
     await waitFor(
       async () =>
         stream.frames.filter((frame) => {

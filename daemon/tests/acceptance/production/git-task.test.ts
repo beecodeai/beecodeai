@@ -7,6 +7,7 @@ import {
   assertResumeEvidence,
   assertSubscribeResponse,
   assertUnsubscribeResponse,
+  buildRecoveryFailureEvidence,
   countCompletedTurnFacts,
   hasCompletedToolCall,
   hasInterruptedResult,
@@ -208,6 +209,93 @@ describe('production Git Task WS subscription', () => {
         { contentType: 'control_fact', content: { type: 'session-terminal', reason: 'closed' } },
       ]),
     ).toBe(1)
+  })
+
+  it('summarizes recovery failure facts without retaining message or provider content', () => {
+    const evidence = buildRecoveryFailureEvidence({
+      checkpoint: { runtimeSessionId: 'runtime-secret-id', lastConsumedEventId: 14 },
+      recoveryEventContent: 'recovery-secret-content',
+      taskEvents: [
+        { id: 13, type: 'comment', content: 'earlier' },
+        { id: 14, type: 'comment', content: 'recovery-secret-content' },
+      ],
+      recoveryBaselineSeq: 29,
+      messageStoreMaxSeq: 32,
+      messages: [
+        {
+          seq: 30,
+          kind: 'raw',
+          contentType: 'user_prompt',
+          content: { text: 'recovery-secret-content' },
+        },
+        {
+          seq: 31,
+          kind: 'raw',
+          contentType: 'control_fact',
+          content: {
+            type: 'turn-ended',
+            outcome: 'turn-error',
+            errorMessage: 'provider key sk-sensitive at https://provider.invalid',
+          },
+        },
+        {
+          seq: 32,
+          kind: 'raw',
+          contentType: 'control_fact',
+          content: {
+            type: 'session-terminal',
+            reason: 'dead',
+            code: 'RUNTIME_WORKER_EVENT_STREAM_FAILED',
+            cause: { token: 'sk-sensitive' },
+          },
+        },
+      ],
+      serverSession: { lastStatus: 'failed', desiredState: 'active', description: 'secret' },
+      workerPid: undefined,
+      workerGatePid: 4321,
+      requestFacts: [
+        {
+          endpointRole: 'daemon',
+          requestId: 'request-secret',
+          method: 'POST',
+          path: '/api/worker/input',
+          status: 500,
+          at: 100,
+        },
+      ],
+    })
+
+    expect(evidence).toEqual({
+      recoveryEventId: 14,
+      checkpoint: { runtimeSessionPresent: true, lastConsumedEventId: 14 },
+      messageStore: {
+        recoveryBaselineSeq: 29,
+        maxSeq: 32,
+        rowCounts: {
+          'raw:control_fact': 2,
+          'raw:user_prompt': 1,
+        },
+        turnOutcomes: ['turn-error'],
+        sessionTerminals: [{ reason: 'dead', code: 'RUNTIME_WORKER_EVENT_STREAM_FAILED' }],
+      },
+      serverSession: { lastStatus: 'failed', desiredState: 'active' },
+      processes: { workerAlive: false, workerGateAlive: true },
+      requests: [
+        {
+          endpointRole: 'daemon',
+          method: 'POST',
+          path: '/api/worker/input',
+          status: 500,
+          count: 1,
+        },
+      ],
+    })
+    const serialized = JSON.stringify(evidence)
+    expect(serialized).not.toContain('recovery-secret-content')
+    expect(serialized).not.toContain('runtime-secret-id')
+    expect(serialized).not.toContain('sk-sensitive')
+    expect(serialized).not.toContain('provider.invalid')
+    expect(serialized).not.toContain('request-secret')
   })
 
   it('detects a durable session terminal fact', () => {
