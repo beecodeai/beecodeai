@@ -225,6 +225,10 @@ export function buildRecoveryToolPrompt(stage: string, nonce: string, taskId: nu
   return `${stage}: Your only action must be to invoke the Bash tool immediately with exactly \`${command}\`. Do not send text or finish the turn before invoking that tool.`
 }
 
+export function buildGitTurnPrompt(stage: string, nonce: string, taskId: number): string {
+  return `${stage}: Read seed.txt. Create runtime-${nonce}.txt containing exactly ${nonce}. Run \`beecodeai comment create --task-id ${taskId} --content ${nonce}\`. Do not close the Task or change its Agent assignments. After the comment command succeeds, end only this turn.`
+}
+
 export function assertResumeEvidence(
   before: CheckpointFact,
   after: CheckpointFact,
@@ -680,7 +684,7 @@ export async function runMinimalGitTask({
     throw new Error('task/create returned invalid id')
   await rpc(serverUrl, 'task/update', {
     id: taskId,
-    description: `Read seed.txt. Create runtime-${nonce}.txt containing exactly ${nonce}. Run beecodeai comment create --task-id ${taskId} --content ${nonce}. Then finish normally.`,
+    description: buildGitTurnPrompt('First turn', nonce, taskId),
   })
   await rpc(serverUrl, 'task/updateAgents', {
     id: taskId,
@@ -791,7 +795,7 @@ export async function runMinimalGitTask({
     const secondBaselineSeq = secondBaselineReader.maxSeq()
     secondBaselineReader.close()
     const secondRequestBaseline = requestFacts.length
-    const secondPrompt = `Second turn: create runtime-${secondNonce}.txt containing exactly ${secondNonce}. Run beecodeai comment create --task-id ${taskId} --content ${secondNonce}. Then finish normally.`
+    const secondPrompt = buildGitTurnPrompt('Second turn', secondNonce, taskId)
     await rpc(serverUrl, 'comment/create', {
       taskId,
       content: secondPrompt,

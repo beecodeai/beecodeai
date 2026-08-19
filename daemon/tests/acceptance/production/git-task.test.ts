@@ -7,6 +7,7 @@ import {
   assertResumeEvidence,
   assertSubscribeResponse,
   assertUnsubscribeResponse,
+  buildGitTurnPrompt,
   buildRecoveryToolPrompt,
   buildTurnFailureEvidence,
   countCompletedTurnFacts,
@@ -399,6 +400,12 @@ describe('production Git Task WS subscription', () => {
   it('builds a single deterministic recovery API command', () => {
     expect(buildRecoveryToolPrompt('Recovery turn', 'nonce-123', 42)).toBe(
       'Recovery turn: Your only action must be to invoke the Bash tool immediately with exactly `beecodeai comment create --task-id 42 --content nonce-123`. Do not send text or finish the turn before invoking that tool.',
+    )
+  })
+
+  it('keeps the Server Task open between lifecycle turns', () => {
+    expect(buildGitTurnPrompt('First turn', 'nonce-123', 42)).toBe(
+      'First turn: Read seed.txt. Create runtime-nonce-123.txt containing exactly nonce-123. Run `beecodeai comment create --task-id 42 --content nonce-123`. Do not close the Task or change its Agent assignments. After the comment command succeeds, end only this turn.',
     )
   })
 
