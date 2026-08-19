@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { mkdir } from 'node:fs/promises'
 import { promisify } from 'node:util'
 
@@ -24,6 +24,7 @@ export interface WindowsDaemonServiceDependencies {
   workingDirectory: string
   logPath: string
   runPowerShell: (script: string) => Promise<string>
+  runPowerShellFollow?: (script: string) => Promise<void>
   readTaskState: () => Promise<WindowsTaskState>
   readHealth: () => Promise<boolean>
 }
@@ -45,7 +46,7 @@ export function generateWindowsTaskScript(options: WindowsTaskScriptOptions): st
   const logPath = quotePowerShell(options.logPath)
   const taskName = quotePowerShell(options.taskName)
   return `$ErrorActionPreference = 'Stop'
-$action = New-ScheduledTaskAction -Execute ${executable} -Argument 'daemon run' -WorkingDirectory ${workingDirectory}
+$action = New-ScheduledTaskAction -Execute ${executable} -Argument '__internal daemon-host' -WorkingDirectory ${workingDirectory}
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
 $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
@@ -72,17 +73,36 @@ function defaultPowerShell(): (script: string) => Promise<string> {
   }
 }
 
+function defaultPowerShellFollow(): (script: string) => Promise<void> {
+  return async (script) => {
+    const encoded = Buffer.from(script, 'utf16le').toString('base64')
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
+        { stdio: 'inherit' },
+      )
+      child.once('error', reject)
+      child.once('exit', (code) => {
+        if (code === 0) resolve()
+        else reject(new Error(`PowerShell logs exited with code ${code ?? 'unknown'}`))
+      })
+    })
+  }
+}
+
 export function createWindowsDaemonService(
   executablePath: string,
   home: string,
 ): WindowsDaemonService {
-  const root = `${home}\\AppData\\Local\\BeeCodeAI`
+  const root = `${process.env.LOCALAPPDATA ?? `${home}\\AppData\\Local`}\\BeeCodeAI`
   const logPath = `${root}\\logs\\daemon.log`
   return new WindowsDaemonService({
     executablePath,
     workingDirectory: root,
     logPath,
     runPowerShell: defaultPowerShell(),
+    runPowerShellFollow: defaultPowerShellFollow(),
     readTaskState: async () => {
       try {
         const output = await defaultPowerShell()(
@@ -138,7 +158,13 @@ export class WindowsDaemonService {
       `$task = Get-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -ErrorAction SilentlyContinue\n` +
         `if ($null -ne $task) { Stop-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -ErrorAction SilentlyContinue }`,
     )
-    return { service: WINDOWS_TASK_NAME, active: false }
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      if ((await this.dependencies.readTaskState()) !== 'Running') {
+        return { service: WINDOWS_TASK_NAME, active: false }
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    throw new Error('Windows daemon task did not stop within 2 seconds')
   }
 
   async restart(): Promise<WindowsDaemonServiceResult> {
@@ -166,11 +192,17 @@ export class WindowsDaemonService {
     }
   }
 
-  async logs(lines = '50', follow = false): Promise<void> {
+  async logs(lines = '50', follow = false): Promise<string> {
     const followOption = follow ? ' -Wait' : ''
-    await this.dependencies.runPowerShell(
-      `Get-Content -LiteralPath ${quotePowerShell(this.dependencies.logPath)} -Tail ${Number(lines)}${followOption}`,
-    )
+    const script = `Get-Content -LiteralPath ${quotePowerShell(this.dependencies.logPath)} -Tail ${Number(lines)}${followOption}`
+    if (follow) {
+      if (!this.dependencies.runPowerShellFollow) {
+        throw new Error('Windows log follow is unavailable in this service backend')
+      }
+      await this.dependencies.runPowerShellFollow(script)
+      return ''
+    }
+    return this.dependencies.runPowerShell(script)
   }
 
   private async stopIfInstalled(): Promise<void> {

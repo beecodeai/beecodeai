@@ -423,7 +423,7 @@ export function registerDaemonCommands(program: Command): void {
     .option('-f, --follow', '实时跟踪日志')
     .action(async (opts: { lines: string; follow?: boolean }) => {
       if (process.platform === 'win32') {
-        await windowsDaemonService().logs(opts.lines, opts.follow ?? false)
+        console.log(await windowsDaemonService().logs(opts.lines, opts.follow ?? false))
         return
       }
       if (process.platform === 'darwin') {

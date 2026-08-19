@@ -16,9 +16,8 @@ describe('Windows daemon scheduled task service', () => {
 
     expect(script).toContain('New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME')
     expect(script).toContain('New-ScheduledTaskSettingsSet -StartWhenAvailable')
-    expect(script).toContain('daemon run')
     expect(script).toContain('Register-ScheduledTask')
-    expect(script).toContain("-Argument 'daemon run'")
+    expect(script).toContain("-Argument '__internal daemon-host'")
     expect(script).toContain("$env:BUN_FEATURE_FLAG_NO_ORPHANS = '1'")
   })
 
@@ -29,7 +28,7 @@ describe('Windows daemon scheduled task service', () => {
       workingDirectory: 'C:\\BeeCodeAI',
       logPath: 'C:\\BeeCodeAI\\logs\\daemon.log',
       runPowerShell,
-      readTaskState: vi.fn(async () => 'Running'),
+      readTaskState: vi.fn(async () => 'Ready'),
       readHealth: vi.fn(async () => true),
     })
 
