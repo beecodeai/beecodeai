@@ -385,18 +385,44 @@ async function daemonRpc(method: string, params: unknown): Promise<Record<string
   return body
 }
 
-async function waitFor<T>(
+function isRetryableSqliteReadError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false
+  const code = (error as Error & { code?: unknown }).code
+  return code === 'SQLITE_BUSY' || code === 'SQLITE_LOCKED'
+}
+
+export async function waitFor<T>(
   read: () => Promise<T | undefined>,
   label: string,
   timeoutMs = 180_000,
 ): Promise<T> {
   const deadline = Date.now() + timeoutMs
   do {
-    const value = await read()
-    if (value !== undefined) return value
+    try {
+      const value = await read()
+      if (value !== undefined) return value
+    } catch (error) {
+      if (!isRetryableSqliteReadError(error)) throw error
+    }
     await delay(100)
   } while (Date.now() < deadline)
   throw new Error(`${label} deadline exceeded`)
+}
+
+export async function rethrowWithFailureEvidence(
+  error: unknown,
+  collectEvidence: () => Promise<unknown>,
+): Promise<never> {
+  const message = error instanceof Error ? error.message : String(error)
+  let evidence: unknown
+  try {
+    evidence = await collectEvidence()
+  } catch (evidenceError) {
+    const evidenceMessage =
+      evidenceError instanceof Error ? evidenceError.message : String(evidenceError)
+    throw new Error(`${message}: evidence unavailable (${evidenceMessage})`, { cause: error })
+  }
+  throw new Error(`${message}: evidence=${JSON.stringify(evidence)}`, { cause: error })
 }
 
 export function isMessageStoreReady(storePath: string, sessionId: number): boolean {
@@ -743,15 +769,8 @@ export async function runMinimalGitTask({
     baselineSeq: number,
     requestBaseline: number,
   ): Promise<never> => {
-    const evidence = await collectTurnFailureEvidence(
-      stage,
-      eventContent,
-      baselineSeq,
-      requestBaseline,
-    )
-    throw new Error(
-      `${error instanceof Error ? error.message : String(error)}: evidence=${JSON.stringify(evidence)}`,
-      { cause: error },
+    return rethrowWithFailureEvidence(error, () =>
+      collectTurnFailureEvidence(stage, eventContent, baselineSeq, requestBaseline),
     )
   }
   const stream = openSessionStream(serverUrl, sessionId)

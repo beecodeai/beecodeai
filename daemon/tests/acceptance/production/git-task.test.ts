@@ -19,7 +19,9 @@ import {
   isMessageStoreReady,
   isRetryableInterruptError,
   isRuntimeWorkerCommand,
+  rethrowWithFailureEvidence,
   selectRuntimeWorkerCrashTarget,
+  waitFor,
 } from '../../../src/acceptance/production/git-task'
 import { SessionMessageWriter } from '../../../src/session/message-store/sqlite-store'
 
@@ -176,6 +178,39 @@ describe('production Git Task WS subscription', () => {
     expect(isRetryableInterruptError(new Error('daemon/session/interrupt failed with 500'))).toBe(
       false,
     )
+  })
+
+  it('retries transient SQLite read conflicts without hiding other failures', async () => {
+    let attempts = 0
+    await expect(
+      waitFor(
+        async () => {
+          attempts += 1
+          if (attempts === 1)
+            throw Object.assign(new Error('database is locked'), { code: 'SQLITE_BUSY' })
+          return true
+        },
+        'SQLite observation',
+        1_000,
+      ),
+    ).resolves.toBe(true)
+    expect(attempts).toBe(2)
+
+    await expect(
+      waitFor(async () => {
+        throw new Error('provider failed')
+      }, 'business observation'),
+    ).rejects.toThrow('provider failed')
+  })
+
+  it('preserves the original failure when evidence collection also fails', async () => {
+    const original = new Error('turn deadline exceeded')
+
+    await expect(
+      rethrowWithFailureEvidence(original, async () => {
+        throw Object.assign(new Error('database is locked'), { code: 'SQLITE_LOCKED' })
+      }),
+    ).rejects.toThrow('turn deadline exceeded: evidence unavailable (database is locked)')
   })
 
   it('requires a preserved runtime checkpoint and Server Session after Daemon restart', () => {

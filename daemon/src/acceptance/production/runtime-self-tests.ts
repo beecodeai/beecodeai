@@ -122,19 +122,21 @@ export async function runManagedRuntimeSelfTests({
   runtimeTypes,
   profiles,
   rpc,
+  performSelfTest = true,
 }: {
   serverUrl: string
   computerId: number
   runtimeTypes: ManagedRuntimeType[]
   profiles: AcceptanceProviderProfiles
   rpc: Rpc
+  performSelfTest?: boolean
 }): Promise<{
   runtimeTypes: ManagedRuntimeType[]
   results: Array<{
     runtimeType: ManagedRuntimeType
     ok: true
     agentId: number
-    selfTest: 'completed' | 'skipped-git-worktree-required'
+    selfTest: 'completed' | 'skipped-git-worktree-required' | 'not-run-formal'
     durationMs?: number
     taskId?: number
     sessionId?: number
@@ -181,6 +183,16 @@ export async function runManagedRuntimeSelfTests({
     if (typeof agent.id !== 'number' || !Number.isSafeInteger(agent.id) || agent.id <= 0)
       throw new Error(`agent/create returned invalid id: ${runtimeType}`)
     const agentId = agent.id
+    if (!performSelfTest) {
+      results.push({
+        runtimeType,
+        ok: true as const,
+        agentId,
+        selfTest: 'not-run-formal' as const,
+        lifecycle: buildInitialLifecycleEvidence(false),
+      })
+      continue
+    }
     if (runtimeType === 'opencode') {
       results.push({
         runtimeType,

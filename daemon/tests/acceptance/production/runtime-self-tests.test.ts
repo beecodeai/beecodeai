@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { LIFECYCLE_SCENARIOS } from '../../../src/acceptance/production/lifecycle-matrix'
 import {
   loadAcceptanceProviderProfiles,
   runManagedRuntimeSelfTests,
@@ -135,6 +136,42 @@ describe('production managed Runtime self-tests', () => {
       zeroResidual: false,
     })
     expect(JSON.stringify(result)).not.toContain('secret-')
+  })
+
+  it('creates formal acceptance agents without running duplicate self-tests', async () => {
+    let generatedId = 700000
+    const rpc = vi.fn(async (_url: string, method: string) => {
+      if (method === 'modelProvider/create' || method === 'agent/create')
+        return { id: ++generatedId }
+      throw new Error(`Unexpected RPC: ${method}`)
+    })
+
+    const result = await runManagedRuntimeSelfTests({
+      serverUrl: 'http://server',
+      computerId: 248727,
+      runtimeTypes: ['claude', 'opencode'],
+      profiles: {
+        anthropic: { id: 'a', env: {} },
+        openai: { id: 'o', env: {} },
+        openaiResponses: { id: 'r', env: {} },
+      },
+      rpc,
+      performSelfTest: false,
+    })
+
+    expect(rpc).not.toHaveBeenCalledWith('http://server', 'agent/selfTest', expect.anything())
+    expect(result.results).toEqual([
+      expect.objectContaining({
+        runtimeType: 'claude',
+        selfTest: 'not-run-formal',
+        lifecycle: Object.fromEntries(LIFECYCLE_SCENARIOS.map((scenario) => [scenario, false])),
+      }),
+      expect.objectContaining({
+        runtimeType: 'opencode',
+        selfTest: 'not-run-formal',
+        lifecycle: Object.fromEntries(LIFECYCLE_SCENARIOS.map((scenario) => [scenario, false])),
+      }),
+    ])
   })
 
   it('fails closed on the first invalid or failed Runtime outcome', async () => {

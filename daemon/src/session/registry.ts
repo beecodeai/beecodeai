@@ -352,14 +352,49 @@ export class SessionRegistry {
     const entry = this.entries.get(sessionId)
     if (!entry) return
     let message = error instanceof Error ? error.message : String(error)
-    if (entry && this.isManagedWorker(entry) && !entry.messageWriter) {
+    if (this.isManagedWorker(entry) && !entry.messageWriter) {
+      message = this.reconcileWorkerTail(entry, message, workerInstanceId)
+    }
+    if (this.entries.has(sessionId) && this.isManagedWorker(entry) && !entry.messageWriter) {
       message = this.persistWorkerDeadTerminal(entry, code, message)
     }
-    const releasedMessage = this.releaseFailedWorkerSession(sessionId, message, workerInstanceId)
+    const releasedMessage = this.releaseFailedWorkerSession(
+      sessionId,
+      message,
+      workerInstanceId,
+      true,
+    )
     if (releasedMessage !== undefined) message = releasedMessage
     if (message !== undefined) {
       this.publishDead(sessionId, { code, message })
     }
+  }
+
+  private reconcileWorkerTail(
+    entry: SessionEntry,
+    message: string,
+    workerInstanceId?: string,
+  ): string {
+    if (!entry.projector) return message
+    try {
+      entry.projector.projectRemaining()
+    } catch (projectionError) {
+      if (workerInstanceId) {
+        console.error('[session-registry] final Worker message projection failed', {
+          sessionId: entry.sessionId,
+          workerInstanceId,
+          operation: 'projectRemaining',
+          observedThrough: entry.projector.observedThrough,
+          committedThrough: null,
+          messageStorePath: entry.messageStorePath,
+          error: errorDetails(projectionError),
+        })
+      }
+      return `${message}; final message reconciliation failed: ${
+        projectionError instanceof Error ? projectionError.message : String(projectionError)
+      }`
+    }
+    return message
   }
 
   private persistWorkerDeadTerminal(entry: SessionEntry, code: string, message: string): string {
@@ -409,6 +444,7 @@ export class SessionRegistry {
     sessionId: number,
     error: unknown,
     workerInstanceId?: string,
+    tailReconciled = false,
   ): string | undefined {
     const entry = this.entries.get(sessionId)
     if (!entry) return undefined
@@ -417,24 +453,7 @@ export class SessionRegistry {
     }
 
     let message = error instanceof Error ? error.message : String(error)
-    try {
-      entry.projector.projectRemaining()
-    } catch (projectionError) {
-      if (workerInstanceId) {
-        console.error('[session-registry] final Worker message projection failed', {
-          sessionId,
-          workerInstanceId,
-          operation: 'projectRemaining',
-          observedThrough: entry.projector.observedThrough,
-          committedThrough: null,
-          messageStorePath: entry.messageStorePath,
-          error: errorDetails(projectionError),
-        })
-      }
-      message = `${message}; final message reconciliation failed: ${
-        projectionError instanceof Error ? projectionError.message : String(projectionError)
-      }`
-    }
+    if (!tailReconciled) message = this.reconcileWorkerTail(entry, message, workerInstanceId)
     if (!this.entries.has(sessionId)) return message
 
     entry.buffer.markCompleted()
