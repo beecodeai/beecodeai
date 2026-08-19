@@ -49,6 +49,7 @@ export async function runProduction(
             runtimeTypes,
             profiles,
             rpc: serverRpc,
+            performSelfTest: options.diagnosticOnly,
           })
           const gitTasks = []
           if (!options.diagnosticOnly) {

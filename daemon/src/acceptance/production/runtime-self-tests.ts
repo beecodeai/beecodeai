@@ -38,13 +38,18 @@ export async function loadAcceptanceProviderProfiles(
   read = (path: string) => readFile(path, 'utf8'),
 ): Promise<AcceptanceProviderProfiles> {
   const secrets = parseAcceptanceEnv(await read(envFile))
-  const anthropicModel = 'deepseek-v4-pro[1m]'
+  const required = (name: string): string => {
+    const value = secrets[name as keyof typeof secrets]
+    if (!value) throw new Error(`Acceptance env key is missing: ${name}`)
+    return value
+  }
+  const anthropicModel = required('ACCEPTANCE_ANTHROPIC_MODEL')
   return {
     anthropic: {
       id: 'acc-anthropic',
       env: {
         ANTHROPIC_AUTH_TOKEN: secrets.ACCEPTANCE_ANTHROPIC_API_KEY,
-        ANTHROPIC_BASE_URL: 'https://api.deepseek.com/anthropic',
+        ANTHROPIC_BASE_URL: required('ACCEPTANCE_ANTHROPIC_BASE_URL'),
         ANTHROPIC_MODEL: anthropicModel,
         ANTHROPIC_DEFAULT_SONNET_MODEL: anthropicModel,
         ANTHROPIC_DEFAULT_HAIKU_MODEL: anthropicModel.replace('pro', 'flash'),
@@ -55,16 +60,16 @@ export async function loadAcceptanceProviderProfiles(
       id: 'acc-openai',
       env: {
         OPENAI_API_KEY: secrets.ACCEPTANCE_OPENAI_API_KEY,
-        OPENAI_BASE_URL: 'https://api.deepseek.com/v1',
-        OPENAI_MODEL: 'deepseek-v4-pro[1m]',
+        OPENAI_BASE_URL: required('ACCEPTANCE_OPENAI_BASE_URL'),
+        OPENAI_MODEL: required('ACCEPTANCE_OPENAI_MODEL'),
       },
     },
     openaiResponses: {
       id: 'acc-response',
       env: {
         OPENAI_API_KEY: secrets.ACCEPTANCE_OPENAI_RESPONSE_API_KEY,
-        OPENAI_BASE_URL: 'https://token-plan-cn.xiaomimimo.com/v1',
-        OPENAI_MODEL: 'mimo-v2.5-pro[1m]',
+        OPENAI_BASE_URL: required('ACCEPTANCE_OPENAI_RESPONSE_BASE_URL'),
+        OPENAI_MODEL: required('ACCEPTANCE_OPENAI_RESPONSE_MODEL'),
       },
     },
   }
@@ -117,19 +122,21 @@ export async function runManagedRuntimeSelfTests({
   runtimeTypes,
   profiles,
   rpc,
+  performSelfTest = true,
 }: {
   serverUrl: string
   computerId: number
   runtimeTypes: ManagedRuntimeType[]
   profiles: AcceptanceProviderProfiles
   rpc: Rpc
+  performSelfTest?: boolean
 }): Promise<{
   runtimeTypes: ManagedRuntimeType[]
   results: Array<{
     runtimeType: ManagedRuntimeType
     ok: true
     agentId: number
-    selfTest: 'completed' | 'skipped-git-worktree-required'
+    selfTest: 'completed' | 'skipped-git-worktree-required' | 'not-run-formal'
     durationMs?: number
     taskId?: number
     sessionId?: number
@@ -176,6 +183,16 @@ export async function runManagedRuntimeSelfTests({
     if (typeof agent.id !== 'number' || !Number.isSafeInteger(agent.id) || agent.id <= 0)
       throw new Error(`agent/create returned invalid id: ${runtimeType}`)
     const agentId = agent.id
+    if (!performSelfTest) {
+      results.push({
+        runtimeType,
+        ok: true as const,
+        agentId,
+        selfTest: 'not-run-formal' as const,
+        lifecycle: buildInitialLifecycleEvidence(false),
+      })
+      continue
+    }
     if (runtimeType === 'opencode') {
       results.push({
         runtimeType,

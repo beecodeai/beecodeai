@@ -10,8 +10,7 @@
  *   ACCEPTANCE_OPENAI_*             — OpenAI Compatible API (CodeBuddy/OpenCode/MiMoCode)
  *   ACCEPTANCE_OPENAI_RESPONSE_*    — OpenAI Response API (Codex)
  *
- * API Key 必填，Base URL 和 Model 有默认值。
- * 与 production acceptance provider profiles 的 getProviders() 保持默认值一致。
+ * 9 个配置项全部必填，不在代码中保留 Provider 默认值。
  */
 
 export interface ProviderEnv {
@@ -19,22 +18,21 @@ export interface ProviderEnv {
   env: Record<string, string>
 }
 
-function read(key: string, fallback: string): string {
-  return process.env[key] || fallback
+function required(key: string): string {
+  const value = process.env[key]
+  if (!value) throw new Error(`Acceptance environment variable is missing: ${key}`)
+  return value
 }
 
 export function loadAcceptanceEnv() {
   // ─── Anthropic Messages API ─────────────────────────────
-  const anthropicKey = read('ACCEPTANCE_ANTHROPIC_API_KEY', '')
-  const anthropicModel = read('ACCEPTANCE_ANTHROPIC_MODEL', 'deepseek-v4-pro[1m]')
+  const anthropicKey = required('ACCEPTANCE_ANTHROPIC_API_KEY')
+  const anthropicModel = required('ACCEPTANCE_ANTHROPIC_MODEL')
   const anthropic: ProviderEnv = {
     id: 'acc-anthropic',
     env: {
       ANTHROPIC_AUTH_TOKEN: anthropicKey,
-      ANTHROPIC_BASE_URL: read(
-        'ACCEPTANCE_ANTHROPIC_BASE_URL',
-        'https://api.deepseek.com/anthropic',
-      ),
+      ANTHROPIC_BASE_URL: required('ACCEPTANCE_ANTHROPIC_BASE_URL'),
       ANTHROPIC_MODEL: anthropicModel,
       ANTHROPIC_DEFAULT_SONNET_MODEL: anthropicModel,
       ANTHROPIC_DEFAULT_HAIKU_MODEL: anthropicModel.replace('pro', 'flash'),
@@ -46,9 +44,9 @@ export function loadAcceptanceEnv() {
   const openai: ProviderEnv = {
     id: 'acc-openai',
     env: {
-      OPENAI_API_KEY: read('ACCEPTANCE_OPENAI_API_KEY', ''),
-      OPENAI_BASE_URL: read('ACCEPTANCE_OPENAI_BASE_URL', 'https://api.deepseek.com/v1'),
-      OPENAI_MODEL: read('ACCEPTANCE_OPENAI_MODEL', 'deepseek-v4-pro[1m]'),
+      OPENAI_API_KEY: required('ACCEPTANCE_OPENAI_API_KEY'),
+      OPENAI_BASE_URL: required('ACCEPTANCE_OPENAI_BASE_URL'),
+      OPENAI_MODEL: required('ACCEPTANCE_OPENAI_MODEL'),
     },
   }
 
@@ -56,12 +54,9 @@ export function loadAcceptanceEnv() {
   const response: ProviderEnv = {
     id: 'acc-response',
     env: {
-      OPENAI_API_KEY: read('ACCEPTANCE_OPENAI_RESPONSE_API_KEY', ''),
-      OPENAI_BASE_URL: read(
-        'ACCEPTANCE_OPENAI_RESPONSE_BASE_URL',
-        'https://token-plan-cn.xiaomimimo.com/v1',
-      ),
-      OPENAI_MODEL: read('ACCEPTANCE_OPENAI_RESPONSE_MODEL', 'mimo-v2.5-pro[1m]'),
+      OPENAI_API_KEY: required('ACCEPTANCE_OPENAI_RESPONSE_API_KEY'),
+      OPENAI_BASE_URL: required('ACCEPTANCE_OPENAI_RESPONSE_BASE_URL'),
+      OPENAI_MODEL: required('ACCEPTANCE_OPENAI_RESPONSE_MODEL'),
     },
   }
 

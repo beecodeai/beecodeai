@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { LIFECYCLE_SCENARIOS } from '../../../src/acceptance/production/lifecycle-matrix'
 import {
   loadAcceptanceProviderProfiles,
   runManagedRuntimeSelfTests,
@@ -19,8 +20,14 @@ describe('production managed Runtime self-tests', () => {
     const profiles = await loadAcceptanceProviderProfiles('/secure/acceptance.env', async () =>
       [
         'ACCEPTANCE_ANTHROPIC_API_KEY=anthropic-secret',
+        'ACCEPTANCE_ANTHROPIC_BASE_URL=https://anthropic.example/v1',
+        'ACCEPTANCE_ANTHROPIC_MODEL=anthropic-model',
         'ACCEPTANCE_OPENAI_API_KEY=openai-secret',
+        'ACCEPTANCE_OPENAI_BASE_URL=https://openai.example/v1',
+        'ACCEPTANCE_OPENAI_MODEL=openai-model',
         'ACCEPTANCE_OPENAI_RESPONSE_API_KEY=response-secret',
+        'ACCEPTANCE_OPENAI_RESPONSE_BASE_URL=https://response.example/v1',
+        'ACCEPTANCE_OPENAI_RESPONSE_MODEL=response-model',
       ].join('\n'),
     )
 
@@ -28,19 +35,24 @@ describe('production managed Runtime self-tests', () => {
       id: 'acc-anthropic',
       env: {
         ANTHROPIC_AUTH_TOKEN: 'anthropic-secret',
-        ANTHROPIC_BASE_URL: 'https://api.deepseek.com/anthropic',
-        ANTHROPIC_MODEL: 'deepseek-v4-pro[1m]',
+        ANTHROPIC_BASE_URL: 'https://anthropic.example/v1',
+        ANTHROPIC_MODEL: 'anthropic-model',
       },
     })
     expect(profiles.openai).toMatchObject({
       id: 'acc-openai',
-      env: { OPENAI_API_KEY: 'openai-secret', OPENAI_BASE_URL: 'https://api.deepseek.com/v1' },
+      env: {
+        OPENAI_API_KEY: 'openai-secret',
+        OPENAI_BASE_URL: 'https://openai.example/v1',
+        OPENAI_MODEL: 'openai-model',
+      },
     })
     expect(profiles.openaiResponses).toMatchObject({
       id: 'acc-response',
       env: {
         OPENAI_API_KEY: 'response-secret',
-        OPENAI_BASE_URL: 'https://token-plan-cn.xiaomimimo.com/v1',
+        OPENAI_BASE_URL: 'https://response.example/v1',
+        OPENAI_MODEL: 'response-model',
       },
     })
   })
@@ -124,6 +136,42 @@ describe('production managed Runtime self-tests', () => {
       zeroResidual: false,
     })
     expect(JSON.stringify(result)).not.toContain('secret-')
+  })
+
+  it('creates formal acceptance agents without running duplicate self-tests', async () => {
+    let generatedId = 700000
+    const rpc = vi.fn(async (_url: string, method: string) => {
+      if (method === 'modelProvider/create' || method === 'agent/create')
+        return { id: ++generatedId }
+      throw new Error(`Unexpected RPC: ${method}`)
+    })
+
+    const result = await runManagedRuntimeSelfTests({
+      serverUrl: 'http://server',
+      computerId: 248727,
+      runtimeTypes: ['claude', 'opencode'],
+      profiles: {
+        anthropic: { id: 'a', env: {} },
+        openai: { id: 'o', env: {} },
+        openaiResponses: { id: 'r', env: {} },
+      },
+      rpc,
+      performSelfTest: false,
+    })
+
+    expect(rpc).not.toHaveBeenCalledWith('http://server', 'agent/selfTest', expect.anything())
+    expect(result.results).toEqual([
+      expect.objectContaining({
+        runtimeType: 'claude',
+        selfTest: 'not-run-formal',
+        lifecycle: Object.fromEntries(LIFECYCLE_SCENARIOS.map((scenario) => [scenario, false])),
+      }),
+      expect.objectContaining({
+        runtimeType: 'opencode',
+        selfTest: 'not-run-formal',
+        lifecycle: Object.fromEntries(LIFECYCLE_SCENARIOS.map((scenario) => [scenario, false])),
+      }),
+    ])
   })
 
   it('fails closed on the first invalid or failed Runtime outcome', async () => {

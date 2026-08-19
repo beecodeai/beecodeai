@@ -7,7 +7,12 @@ import {
   assertResumeEvidence,
   assertSubscribeResponse,
   assertUnsubscribeResponse,
+  buildCloseFailureEvidence,
+  buildGitTurnPrompt,
+  buildRecoveryToolPrompt,
+  buildTurnFailureEvidence,
   countCompletedTurnFacts,
+  hasAgentCommentAfterPrompt,
   hasCompletedToolCall,
   hasInterruptedResult,
   hasPendingToolCall,
@@ -15,6 +20,9 @@ import {
   isMessageStoreReady,
   isRetryableInterruptError,
   isRuntimeWorkerCommand,
+  rethrowWithFailureEvidence,
+  selectRuntimeWorkerCrashTarget,
+  waitFor,
 } from '../../../src/acceptance/production/git-task'
 import { SessionMessageWriter } from '../../../src/session/message-store/sqlite-store'
 
@@ -173,6 +181,39 @@ describe('production Git Task WS subscription', () => {
     )
   })
 
+  it('retries transient SQLite read conflicts without hiding other failures', async () => {
+    let attempts = 0
+    await expect(
+      waitFor(
+        async () => {
+          attempts += 1
+          if (attempts === 1)
+            throw Object.assign(new Error('database is locked'), { code: 'SQLITE_BUSY' })
+          return true
+        },
+        'SQLite observation',
+        1_000,
+      ),
+    ).resolves.toBe(true)
+    expect(attempts).toBe(2)
+
+    await expect(
+      waitFor(async () => {
+        throw new Error('provider failed')
+      }, 'business observation'),
+    ).rejects.toThrow('provider failed')
+  })
+
+  it('preserves the original failure when evidence collection also fails', async () => {
+    const original = new Error('turn deadline exceeded')
+
+    await expect(
+      rethrowWithFailureEvidence(original, async () => {
+        throw Object.assign(new Error('database is locked'), { code: 'SQLITE_LOCKED' })
+      }),
+    ).rejects.toThrow('turn deadline exceeded: evidence unavailable (database is locked)')
+  })
+
   it('requires a preserved runtime checkpoint and Server Session after Daemon restart', () => {
     expect(
       assertResumeEvidence(
@@ -210,6 +251,228 @@ describe('production Git Task WS subscription', () => {
     ).toBe(1)
   })
 
+  it('summarizes recovery failure facts without retaining message or provider content', () => {
+    const evidence = buildTurnFailureEvidence({
+      stage: 'second-turn',
+      checkpoint: { runtimeSessionId: 'runtime-secret-id', lastConsumedEventId: 14 },
+      eventContent: 'recovery-secret-content',
+      agentId: 7,
+      taskEvents: [
+        { id: 13, type: 'comment', content: 'earlier' },
+        { id: 14, type: 'comment', content: 'recovery-secret-content' },
+        { id: 15, type: 'comment', content: 'wrong-content', authorId: 7 },
+        { id: 16, type: 'comment', content: 'recovery-secret-content', authorId: 8 },
+      ],
+      baselineSeq: 29,
+      messageStoreMaxSeq: 32,
+      messages: [
+        {
+          seq: 28,
+          kind: 'raw',
+          contentType: 'control_fact',
+          content: {
+            type: 'session-terminal',
+            reason: 'closed',
+            closeInfo: { closeCause: 'resource_killed', lastActiveAt: 123 },
+          },
+        },
+        {
+          seq: 30,
+          kind: 'raw',
+          contentType: 'user_prompt',
+          content: { text: 'recovery-secret-content' },
+        },
+        {
+          seq: 31,
+          kind: 'raw',
+          contentType: 'control_fact',
+          content: {
+            type: 'turn-ended',
+            outcome: 'turn-error',
+            errorMessage: 'provider key sk-sensitive at https://provider.invalid',
+          },
+        },
+        {
+          seq: 32,
+          kind: 'raw',
+          contentType: 'control_fact',
+          content: {
+            type: 'session-terminal',
+            reason: 'dead',
+            code: 'RUNTIME_WORKER_EVENT_STREAM_FAILED',
+            cause: { token: 'sk-sensitive' },
+          },
+        },
+      ],
+      serverSession: { lastStatus: 'failed', description: 'secret' },
+      workerPid: undefined,
+      workerGatePid: 4321,
+      requestFacts: [
+        {
+          endpointRole: 'daemon',
+          requestId: 'request-secret',
+          method: 'POST',
+          path: '/api/worker/input',
+          status: 500,
+          at: 100,
+        },
+      ],
+    })
+
+    expect(evidence).toEqual({
+      stage: 'second-turn',
+      eventId: 14,
+      taskEvents: {
+        commentsAfterPrompt: [
+          {
+            authorMatchesAgent: true,
+            contentMatchesExpected: false,
+            contentContainsExpected: false,
+            contentLength: 13,
+          },
+          {
+            authorMatchesAgent: false,
+            contentMatchesExpected: true,
+            contentContainsExpected: true,
+            contentLength: 23,
+          },
+        ],
+      },
+      checkpoint: { runtimeSessionPresent: true, lastConsumedEventId: 14 },
+      messageStore: {
+        baselineSeq: 29,
+        maxSeq: 32,
+        rowCounts: {
+          'raw:control_fact': 2,
+          'raw:user_prompt': 1,
+        },
+        turnOutcomes: ['turn-error'],
+        sessionTerminals: [{ reason: 'dead', code: 'RUNTIME_WORKER_EVENT_STREAM_FAILED' }],
+        latestSessionTerminal: { reason: 'dead', code: 'RUNTIME_WORKER_EVENT_STREAM_FAILED' },
+      },
+      serverSession: { lastStatus: 'failed' },
+      processes: { workerAlive: false, workerGateAlive: true },
+      requests: [
+        {
+          endpointRole: 'daemon',
+          method: 'POST',
+          path: '/api/worker/input',
+          status: 500,
+          count: 1,
+        },
+      ],
+    })
+    const serialized = JSON.stringify(evidence)
+    expect(serialized).not.toContain('recovery-secret-content')
+    expect(serialized).not.toContain('runtime-secret-id')
+    expect(serialized).not.toContain('sk-sensitive')
+    expect(serialized).not.toContain('provider.invalid')
+    expect(serialized).not.toContain('request-secret')
+  })
+
+  it('summarizes close failure facts without retaining payload content', () => {
+    const evidence = buildCloseFailureEvidence({
+      messages: [
+        {
+          seq: 40,
+          contentType: 'control_fact',
+          content: {
+            type: 'session-terminal',
+            reason: 'dead',
+            code: 'RUNTIME_WORKER_EXITED',
+            message: 'provider secret',
+          },
+        },
+        {
+          seq: 44,
+          contentType: 'control_fact',
+          content: {
+            type: 'session-terminal',
+            reason: 'closed',
+            closeInfo: { closeCause: 'manual', detail: 'secret' },
+          },
+        },
+      ],
+      serverSession: { lastStatus: 'ended', description: 'secret' },
+      frames: [
+        { type: 'subscribe-response', ok: true, result: { secret: true } },
+        {
+          type: 'session-event',
+          event: { seq: 40, type: 'session-terminal', data: { reason: 'dead', secret: true } },
+        },
+        {
+          type: 'session-event',
+          event: { seq: 43, type: 'SDKMessage', data: { content: 'secret' } },
+        },
+        {
+          type: 'relay-error',
+          error: { code: 'InvalidSseSequence', message: 'secret endpoint' },
+        },
+      ],
+    })
+
+    expect(evidence).toEqual({
+      messageStore: {
+        maxSeq: 44,
+        sessionTerminals: [
+          { seq: 40, reason: 'dead', code: 'RUNTIME_WORKER_EXITED' },
+          { seq: 44, reason: 'closed', closeCause: 'manual' },
+        ],
+      },
+      serverSession: { lastStatus: 'ended' },
+      relay: {
+        frameCounts: {
+          'relay-error': 1,
+          'session-event': 2,
+          'subscribe-response': 1,
+        },
+        sessionEvents: [
+          { seq: 40, type: 'session-terminal', reason: 'dead' },
+          { seq: 43, type: 'SDKMessage' },
+        ],
+        errors: [{ type: 'relay-error', code: 'InvalidSseSequence' }],
+      },
+    })
+    expect(JSON.stringify(evidence)).not.toContain('secret')
+  })
+
+  it('retains a pre-baseline close cause without counting old message rows', () => {
+    const evidence = buildTurnFailureEvidence({
+      stage: 'second-turn',
+      checkpoint: { runtimeSessionId: 'runtime-1', lastConsumedEventId: 14 },
+      eventContent: 'second prompt',
+      agentId: 7,
+      taskEvents: [{ id: 14, type: 'comment', content: 'second prompt' }],
+      baselineSeq: 29,
+      messageStoreMaxSeq: 29,
+      messages: [
+        {
+          seq: 29,
+          kind: 'raw',
+          contentType: 'control_fact',
+          content: {
+            type: 'session-terminal',
+            reason: 'closed',
+            closeInfo: { closeCause: 'idle_timeout', lastActiveAt: 123 },
+          },
+        },
+      ],
+      serverSession: { lastStatus: 'ended' },
+      workerPid: undefined,
+      workerGatePid: undefined,
+      requestFacts: [],
+    })
+
+    expect(evidence.messageStore).toEqual({
+      baselineSeq: 29,
+      maxSeq: 29,
+      rowCounts: {},
+      turnOutcomes: [],
+      sessionTerminals: [],
+      latestSessionTerminal: { reason: 'closed', closeCause: 'idle_timeout' },
+    })
+  })
+
   it('detects a durable session terminal fact', () => {
     expect(
       hasSessionTerminalFact(
@@ -223,6 +486,29 @@ describe('production Git Task WS subscription', () => {
         'dead',
       ),
     ).toBe(false)
+  })
+
+  it('correlates a same-Agent comment by event order instead of model-authored wording', () => {
+    const events = [
+      { id: 10, type: 'comment', content: 'old response', authorId: 7 },
+      { id: 11, type: 'comment', content: 'recovery prompt', authorId: 1 },
+      { id: 12, type: 'comment', content: 'model chose different wording', authorId: 7 },
+    ]
+
+    expect(hasAgentCommentAfterPrompt(events, 'recovery prompt', 7)).toBe(true)
+    expect(hasAgentCommentAfterPrompt(events, 'recovery prompt', 8)).toBe(false)
+  })
+
+  it('builds a single deterministic recovery API command', () => {
+    expect(buildRecoveryToolPrompt('Recovery turn', 'nonce-123', 42)).toBe(
+      'Recovery turn: Your only action must be to invoke the Bash tool immediately with exactly `beecodeai comment create --task-id 42 --content nonce-123`. Do not send text or finish the turn before invoking that tool.',
+    )
+  })
+
+  it('keeps the Server Task open between lifecycle turns', () => {
+    expect(buildGitTurnPrompt('First turn', 'nonce-123', 42)).toBe(
+      'First turn: Read seed.txt. Create runtime-nonce-123.txt containing exactly nonce-123. Run `beecodeai comment create --task-id 42 --content nonce-123`. Do not close the Task or change its Agent assignments. After the comment command succeeds, end only this turn.',
+    )
   })
 
   it('identifies only the internal Worker for the requested Session', () => {
@@ -254,5 +540,15 @@ describe('production Git Task WS subscription', () => {
         42,
       ),
     ).toBe(false)
+  })
+
+  it('selects the exec-replaced Worker as the Linux crash target', () => {
+    expect(
+      selectRuntimeWorkerCrashTarget({
+        platform: 'linux',
+        workerPid: 123,
+        workerGatePid: undefined,
+      }),
+    ).toBe(123)
   })
 })
