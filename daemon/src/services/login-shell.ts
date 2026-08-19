@@ -321,8 +321,8 @@ function cleanupExitedProcessGroup(child: { pid?: number }): void {
   try {
     process.kill(-child.pid, 0)
     process.kill(-child.pid, 'SIGKILL')
-  } catch {
-    // ESRCH means the detached group has no remaining descendants.
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
   }
 }
 
@@ -369,6 +369,7 @@ export function runLoginShellProcess(
         let stderrBytes = 0
         let settled = false
         let outputError: LoginShellCommandError | undefined
+        let cleanupFailure: Error | undefined
         const stdout = captureStdout ? child.stdout : undefined
         const stderr = captureStderr ? child.stderr : undefined
 
@@ -416,8 +417,18 @@ export function runLoginShellProcess(
             ),
           )
         })
+        child.once('exit', () => {
+          try {
+            cleanupExitedProcessGroup(child)
+          } catch (error) {
+            cleanupFailure = error instanceof Error ? error : new Error(String(error))
+          }
+        })
         child.once('close', (code, signal) => {
-          cleanupExitedProcessGroup(child)
+          if (cleanupFailure) {
+            finish(cleanupFailure)
+            return
+          }
           if (outputError) {
             finish(
               new LoginShellCommandError(outputError.kind, outputError.message, {
