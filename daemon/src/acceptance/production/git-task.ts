@@ -21,6 +21,7 @@ interface TurnFailureEvidenceInput {
   stage: string
   checkpoint: CheckpointFact
   eventContent: string
+  agentId: number
   taskEvents: Record<string, unknown>[]
   baselineSeq: number
   messageStoreMaxSeq: number
@@ -32,6 +33,26 @@ interface TurnFailureEvidenceInput {
 }
 
 export function buildTurnFailureEvidence(input: TurnFailureEvidenceInput) {
+  const promptEventId = input.taskEvents.find(
+    (event) => event.type === 'comment' && event.content === input.eventContent,
+  )?.id
+  const commentsAfterPrompt =
+    typeof promptEventId === 'number'
+      ? input.taskEvents
+          .filter(
+            (event) =>
+              event.type === 'comment' &&
+              typeof event.id === 'number' &&
+              event.id > promptEventId &&
+              typeof event.content === 'string',
+          )
+          .slice(0, 10)
+          .map((event) => ({
+            authorMatchesAgent: event.authorId === input.agentId,
+            contentMatchesExpected: event.content === input.eventContent,
+            contentLength: (event.content as string).length,
+          }))
+      : []
   const rowCounts = new Map<string, number>()
   const turnOutcomes: string[] = []
   const sessionTerminals: Array<{ reason: string; code?: string }> = []
@@ -98,10 +119,8 @@ export function buildTurnFailureEvidence(input: TurnFailureEvidenceInput) {
 
   return {
     stage: input.stage,
-    eventId:
-      input.taskEvents.find(
-        (event) => event.type === 'comment' && event.content === input.eventContent,
-      )?.id ?? null,
+    eventId: promptEventId ?? null,
+    taskEvents: { commentsAfterPrompt },
     checkpoint: {
       runtimeSessionPresent: input.checkpoint.runtimeSessionId !== null,
       lastConsumedEventId: input.checkpoint.lastConsumedEventId,
@@ -676,6 +695,7 @@ export async function runMinimalGitTask({
       stage,
       checkpoint: readCheckpoint(join(daemonRoot, 'beecodeai-v6.db'), sessionId),
       eventContent,
+      agentId,
       taskEvents,
       baselineSeq,
       messageStoreMaxSeq,

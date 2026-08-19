@@ -217,9 +217,12 @@ describe('production Git Task WS subscription', () => {
       stage: 'second-turn',
       checkpoint: { runtimeSessionId: 'runtime-secret-id', lastConsumedEventId: 14 },
       eventContent: 'recovery-secret-content',
+      agentId: 7,
       taskEvents: [
         { id: 13, type: 'comment', content: 'earlier' },
         { id: 14, type: 'comment', content: 'recovery-secret-content' },
+        { id: 15, type: 'comment', content: 'wrong-content', authorId: 7 },
+        { id: 16, type: 'comment', content: 'recovery-secret-content', authorId: 8 },
       ],
       baselineSeq: 29,
       messageStoreMaxSeq: 32,
@@ -280,6 +283,12 @@ describe('production Git Task WS subscription', () => {
     expect(evidence).toEqual({
       stage: 'second-turn',
       eventId: 14,
+      taskEvents: {
+        commentsAfterPrompt: [
+          { authorMatchesAgent: true, contentMatchesExpected: false, contentLength: 13 },
+          { authorMatchesAgent: false, contentMatchesExpected: true, contentLength: 23 },
+        ],
+      },
       checkpoint: { runtimeSessionPresent: true, lastConsumedEventId: 14 },
       messageStore: {
         baselineSeq: 29,
@@ -317,6 +326,7 @@ describe('production Git Task WS subscription', () => {
       stage: 'second-turn',
       checkpoint: { runtimeSessionId: 'runtime-1', lastConsumedEventId: 14 },
       eventContent: 'second prompt',
+      agentId: 7,
       taskEvents: [{ id: 14, type: 'comment', content: 'second prompt' }],
       baselineSeq: 29,
       messageStoreMaxSeq: 29,
