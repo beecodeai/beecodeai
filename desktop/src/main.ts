@@ -6,6 +6,8 @@ type UiStatus = {
   server_url: string | null
   computer_id: number | null
   output: string
+  register_state: string | null
+  startup_error: string | null
 }
 const app = document.querySelector<HTMLDivElement>('#app')!
 app.innerHTML = `
@@ -37,34 +39,51 @@ async function refresh() {
     byId('status').textContent = !value.configured
       ? '需要配置'
       : daemon.active && daemon.health
+      ? value.register_state === 'registered'
         ? '运行中'
-        : daemon.taskState === 'Running'
+        : '启动中（Server 尚未注册）'
+      : daemon.taskState === 'Running'
           ? '启动中'
           : '已停止'
     byId<HTMLInputElement>('server').value = value.server_url ?? ''
     byId<HTMLInputElement>('computer').value = value.computer_id ? String(value.computer_id) : ''
     errorBox.hidden = true
+    if (value.startup_error) showError(value.startup_error)
   } catch (error) {
     showError(error)
   }
 }
-byId<HTMLButtonElement>('save').onclick = async () => {
+let busy = false
+async function withBusy(action: () => Promise<void>) {
+  if (busy) return
+  busy = true
+  byId<HTMLButtonElement>('save').disabled = true
+  byId<HTMLButtonElement>('restart').disabled = true
+  try {
+    await action()
+  } finally {
+    busy = false
+    byId<HTMLButtonElement>('save').disabled = false
+    byId<HTMLButtonElement>('restart').disabled = false
+  }
+}
+byId<HTMLButtonElement>('save').onclick = () => withBusy(async () => {
   try {
     await invoke('save_config', {
       serverUrl: byId<HTMLInputElement>('server').value,
       computerId: byId<HTMLInputElement>('computer').value,
     })
     await refresh()
-  } catch (error) {
-    showError(error)
-  }
-}
+  } catch (error) { showError(error) }
+})
 byId<HTMLButtonElement>('restart').onclick = async () => {
-  try { await invoke('restart_daemon'); await refresh() } catch (error) { showError(error) }
+  await withBusy(async () => {
+    try { await invoke('restart_daemon'); await refresh() } catch (error) { showError(error) }
+  })
 }
 byId<HTMLButtonElement>('logs').onclick = () => { void invoke('open_logs').catch(showError) }
 byId<HTMLButtonElement>('quit').onclick = async () => {
-  if (!window.confirm('彻底退出后，登录时不会自动启动 Daemon。确定退出吗？')) return
+  if (!window.confirm('彻底退出会立即停止 Daemon、Agent 和 Runtime，并取消登录自启。确定退出吗？')) return
   try { await invoke('quit_daemon') } catch (error) { showError(error) }
 }
 void refresh()

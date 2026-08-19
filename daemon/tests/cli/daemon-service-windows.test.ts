@@ -18,6 +18,7 @@ describe('Windows daemon scheduled task service', () => {
 
     expect(script).toContain('New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME')
     expect(script).toContain('New-ScheduledTaskSettingsSet -StartWhenAvailable')
+    expect(script).toContain('-ExecutionTimeLimit ([TimeSpan]::Zero)')
     expect(script).toContain('Register-ScheduledTask')
     expect(script).toContain(
       "-Execute 'C:\\Users\\alice\\AppData\\Local\\BeeCodeAI\\beecodeai-desktop.exe'",

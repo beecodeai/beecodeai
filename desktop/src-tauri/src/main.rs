@@ -4,13 +4,15 @@ use std::env;
 use std::ffi::OsStr;
 use std::process::Command;
 use std::path::PathBuf;
+use std::sync::OnceLock;
 use serde::Serialize;
 use tauri::Manager;
 
-const BUILD_ID: &str = match option_env!("BEECodeAI_BUILD_ID") {
+const BUILD_ID: &str = match option_env!("BEECODEAI_BUILD_ID") {
     Some(value) => value,
     None => "开发构建",
 };
+static STARTUP_ERROR: OnceLock<String> = OnceLock::new();
 
 #[derive(Debug, PartialEq, Eq)]
 enum HostMode {
@@ -77,6 +79,7 @@ struct UiStatus {
     computer_id: Option<u64>,
     output: String,
     register_state: Option<String>,
+    startup_error: Option<String>,
 }
 
 fn run_daemon_cli(arguments: &[&str]) -> Result<String, String> {
@@ -111,6 +114,7 @@ fn status() -> Result<UiStatus, String> {
             .and_then(|value| value.get("state"))
             .and_then(serde_json::Value::as_str)
             .map(str::to_owned),
+        startup_error: STARTUP_ERROR.get().cloned(),
     })
 }
 
@@ -161,22 +165,20 @@ fn wait_for_registered() -> Result<(), String> {
     Err("Daemon health or Server registration did not become ready within 30 seconds".to_owned())
 }
 
-fn start_configured_daemon() {
-    if let Ok(output) = run_daemon_cli(&["daemon", "status", "--json"]) {
-        if serde_json::from_str::<serde_json::Value>(&output)
-            .ok()
-            .and_then(|status| status.get("configured").and_then(serde_json::Value::as_bool))
-            == Some(true)
-        {
-            let _ = run_daemon_cli(&["daemon", "start"]);
-        }
+fn start_configured_daemon() -> Result<(), String> {
+    let output = run_daemon_cli(&["daemon", "status", "--json"])?;
+    let status = serde_json::from_str::<serde_json::Value>(&output)
+        .map_err(|error| format!("invalid daemon status response: {error}"))?;
+    if status.get("configured").and_then(serde_json::Value::as_bool) == Some(true) {
+        run_daemon_cli(&["daemon", "start"])?;
     }
+    Ok(())
 }
 
 #[tauri::command]
 fn open_logs() -> Result<(), String> {
-    Command::new("notepad.exe")
-        .arg(app_root().join("logs").join("daemon.log"))
+    hidden_command(OsStr::new("explorer.exe"))
+        .arg(app_root().join("logs"))
         .spawn()
         .map(|_| ())
         .map_err(|error| error.to_string())
@@ -220,7 +222,9 @@ fn quit_daemon(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 fn run_gui(start_hidden: bool) {
-    start_configured_daemon();
+    if let Err(error) = start_configured_daemon() {
+        let _ = STARTUP_ERROR.set(error);
+    }
     #[cfg(windows)]
     if let Ok(executable) = env::current_exe() {
         let value = format!("\"{}\" --autostart", executable.display());
@@ -257,6 +261,18 @@ fn run_gui(start_hidden: bool) {
                     if let Some(window) = app.get_webview_window("main") {
                         let _ = window.show();
                         let _ = window.set_focus();
+                    }
+                }
+            })
+            .on_tray_icon_event(|tray, event| {
+                if let tauri::tray::TrayIconEvent::Click { button, button_state, .. } = event {
+                    if button == tauri::tray::MouseButton::Left
+                        && button_state == tauri::tray::MouseButtonState::Up
+                    {
+                        if let Some(window) = tray.app_handle().get_webview_window("main") {
+                            let _ = window.show();
+                            let _ = window.set_focus();
+                        }
                     }
                 }
             })

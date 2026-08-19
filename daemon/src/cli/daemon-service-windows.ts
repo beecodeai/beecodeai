@@ -48,7 +48,7 @@ export function generateWindowsTaskScript(options: WindowsTaskScriptOptions): st
   return `$ErrorActionPreference = 'Stop'
 $action = New-ScheduledTaskAction -Execute ${executable} -Argument '--daemon-host' -WorkingDirectory ${workingDirectory}
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
-$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
 $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent ${logPath}) | Out-Null
 $task = New-ScheduledTask -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Description 'BeeCodeAI user daemon'

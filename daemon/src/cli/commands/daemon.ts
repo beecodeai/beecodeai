@@ -358,6 +358,15 @@ export function registerDaemonCommands(program: Command): void {
           serverUrl: config.valid ? config.config.serverUrl : null,
           computerId: config.valid ? config.config.computerId : null,
         }
+        try {
+          const response = await fetch('http://127.0.0.1:9690/api/daemon/status', {
+            signal: AbortSignal.timeout(1500),
+          })
+          if (response.ok) Object.assign(enrichedStatus, await response.json())
+          else enrichedStatus.httpStatus = response.status
+        } catch (error) {
+          enrichedStatus.http_error = error instanceof Error ? error.message : String(error)
+        }
         output(enrichedStatus, (data) => {
           const d = data as typeof statusData
           console.log(`任务: ${d.service}`)

@@ -43,6 +43,13 @@ describe('Windows release lifecycle contracts', () => {
     expect(source).toMatch(/ValidateSet\([^)]*'launch'/u)
     expect(source).toContain('installation-state.txt')
     expect(source).toContain('$launch = -not $hasPreviousInstallation')
+    expect(source).toContain("$hasPreviousInstallation = (Get-Content -Raw -LiteralPath $installationState).Trim() -eq 'True'")
+  })
+
+  it('does not overwrite PowerShell automatic variables during process enumeration', async () => {
+    const source = await readFile(transactionPath, 'utf8')
+    expect(source).toContain('$currentPid = $queue.Dequeue()')
+    expect(source).not.toMatch(/\$pid\s*=\s*\$queue\.Dequeue\(\)/u)
   })
 
   it('suppresses console windows for daemon and worker host children', async () => {
@@ -71,6 +78,17 @@ describe('Windows release lifecycle contracts', () => {
     expect(installer.indexOf('IfErrors 0 files_deleted')).toBeGreaterThan(-1)
     expect(installer.indexOf('files_deleted:')).toBeGreaterThan(-1)
     expect(installer.indexOf('files_deleted:')).toBeLessThan(installer.indexOf('DeleteRegKey HKCU'))
+    expect(installer.indexOf('Delete "$INSTDIR\\installer-transaction.ps1"')).toBeGreaterThan(
+      installer.indexOf('files_deleted:'),
+    )
+  })
+
+  it('cleans committed snapshots only after the transaction can no longer roll back', async () => {
+    const source = await readFile(installerPath, 'utf8')
+    expect(source).toContain('Function RunCommittedCleanup')
+    expect(source).toContain('Phase cleanup')
+    expect(source).toContain('post-commit cleanup failed')
+    expect(source.indexOf('Call RunCommittedCleanup')).toBeGreaterThan(source.indexOf('Call RunTransaction'))
   })
 
   it('keeps the original install failure visible when rollback also fails', async () => {

@@ -87,7 +87,8 @@ async function verifyWindowsUninstall(marker) {
     "$root = Join-Path $env:LOCALAPPDATA 'BeeCodeAI'",
     "$processes = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.ExecutablePath -and ([IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq [IO.Path]::GetFullPath((Join-Path $root 'beecodeai.exe')) -or [IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq [IO.Path]::GetFullPath((Join-Path $root 'beecodeai-desktop.exe'))) })",
     'if ($processes.Count -gt 0) { throw "BeeCodeAI installation processes remain after uninstall: $($processes.ProcessId -join ",")" }',
-    "foreach ($path in @('beecodeai.exe', 'beecodeai-desktop.exe', 'uninstall.exe')) { if (Test-Path -LiteralPath (Join-Path $root $path)) { throw \"Installed file remains after uninstall: $path\" } }",
+    "foreach ($path in @('beecodeai.exe', 'beecodeai-desktop.exe', 'uninstall.exe', 'installer-transaction.ps1', '.previous', '.previous.staging', '.previous.old', 'logs')) { if (Test-Path -LiteralPath (Join-Path $root $path)) { throw \"Installed path remains after uninstall: $path\" } }",
+    "if (Test-Path -LiteralPath $root) { throw 'BeeCodeAI installation root remains after uninstall' }",
     "if (Get-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -Name BeeCodeAI -ErrorAction SilentlyContinue) { throw 'BeeCodeAI Run entry remains after uninstall' }",
     "if (Test-Path -LiteralPath 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\BeeCodeAI') { throw 'BeeCodeAI ARP entry remains after uninstall' }",
     "if (Test-Path -LiteralPath (Join-Path ([Environment]::GetFolderPath('Programs')) 'BeeCodeAI.lnk')) { throw 'BeeCodeAI shortcut remains after uninstall' }",
@@ -141,33 +142,48 @@ export async function runReleaseAcceptance(args) {
     installedExecutable = join(localAppData, 'BeeCodeAI', 'beecodeai.exe')
     installedDesktopExecutable = join(localAppData, 'BeeCodeAI', 'beecodeai-desktop.exe')
   }
-  const artifact = verifyReleaseArtifact({
-    ...options,
-    installedExecutable,
-    installedDesktopExecutable,
-    expectedRuntimeManifest: MANAGED_RUNTIME_MANIFEST,
-  })
-  process.stderr.write(`${JSON.stringify({ phase: 'releaseArtifact', ...artifact })}\n`)
-  const sourceEvidence = await runHostPreflight(options.envFile)
-  process.stderr.write(`${JSON.stringify({ phase: 'sourcePreflight', ...sourceEvidence })}\n`)
-  if (!sourceEvidence.ok) return 2
-  await compileAcceptanceRunner()
-  process.env.BEECODEAI_ACCEPTANCE_DAEMON_EXECUTABLE = installedExecutable
-  if (options.target.startsWith('windows-')) {
-    process.env.BEECODEAI_ACCEPTANCE_WINDOWS_TASK = '1'
-  }
-  const entry = pathToFileURL(join(daemonRoot, 'dist/acceptance/production/run-production.js')).href
-  const { runProduction } = await import(`${entry}?release=${Date.now()}`)
   try {
+    const artifact = verifyReleaseArtifact({
+      ...options,
+      installedExecutable,
+      installedDesktopExecutable,
+      expectedRuntimeManifest: MANAGED_RUNTIME_MANIFEST,
+    })
+    process.stderr.write(`${JSON.stringify({ phase: 'releaseArtifact', ...artifact })}\n`)
+    const sourceEvidence = await runHostPreflight(options.envFile)
+    process.stderr.write(`${JSON.stringify({ phase: 'sourcePreflight', ...sourceEvidence })}\n`)
+    if (!sourceEvidence.ok) return 2
+    if (!options.target.startsWith('windows-')) await compileAcceptanceRunner()
+    process.env.BEECODEAI_ACCEPTANCE_DAEMON_EXECUTABLE = installedExecutable
+    if (options.target.startsWith('windows-')) {
+      process.env.BEECODEAI_ACCEPTANCE_WINDOWS_TASK = '1'
+    }
+    const entry = pathToFileURL(join(daemonRoot, 'dist/acceptance/production/run-production.js')).href
+    const { runProduction } = await import(`${entry}?release=${Date.now()}`)
     return await runProduction(
       { diagnosticOnly: false, envFile: options.envFile, runtime: null },
       sourceEvidence,
     )
   } finally {
-    if (setupPath) {
-      const uninstaller = join(dirname(installedExecutable), 'uninstall.exe')
-      await runCommand(uninstaller, ['/S'], dirname(uninstaller))
-      await verifyWindowsUninstall(windowsDataMarker)
+    try {
+      if (setupPath) {
+        const uninstaller = join(dirname(installedExecutable), 'uninstall.exe')
+        await runCommand(uninstaller, ['/S'], dirname(uninstaller))
+        await verifyWindowsUninstall(windowsDataMarker)
+      }
+    } finally {
+      if (windowsDataMarker) {
+        const cleanup = [
+          "$ErrorActionPreference = 'Stop'",
+          "$data = Join-Path $env:USERPROFILE '.beecodeai-v6'",
+          `Remove-Item -LiteralPath (Join-Path $data '${windowsDataMarker.name}') -Force -ErrorAction Stop`,
+        ].join('\n')
+        await runCommand(
+          'powershell.exe',
+          ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', cleanup],
+          process.cwd(),
+        )
+      }
     }
   }
 }

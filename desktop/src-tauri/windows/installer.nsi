@@ -63,6 +63,14 @@ Function RunRollback
   ${EndIf}
 FunctionEnd
 
+Function RunCommittedCleanup
+  nsExec::ExecToLog '"powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\installer-transaction.ps1" -Phase cleanup -Root "$INSTDIR" -BuildId "${BUILD_ID}"'
+  Pop $0
+  ${If} $0 != 0
+    DetailPrint "post-commit cleanup failed: phase cleanup exited with code $0"
+  ${EndIf}
+FunctionEnd
+
 Section "BeeCodeAI"
   InitPluginsDir
   SetOutPath "$PLUGINSDIR"
@@ -89,6 +97,7 @@ Section "BeeCodeAI"
   CreateShortCut "$SMPROGRAMS\BeeCodeAI.lnk" "$INSTDIR\beecodeai-desktop.exe"
   Push "launch"
   Call RunTransaction
+  Call RunCommittedCleanup
 SectionEnd
 
 Section "Uninstall"
@@ -102,17 +111,23 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\BeeCodeAI.lnk"
   Delete "$INSTDIR\beecodeai.exe"
   Delete "$INSTDIR\beecodeai-desktop.exe"
-  Delete "$INSTDIR\installer-transaction.ps1"
   RMDir /r "$INSTDIR\logs"
   RMDir /r "$INSTDIR\.previous"
+  RMDir /r "$INSTDIR\.previous.staging"
+  RMDir /r "$INSTDIR\.previous.old"
   IfErrors 0 files_deleted
     MessageBox MB_ICONSTOP "BeeCodeAI 文件仍被占用，卸载失败。请关闭相关进程后重试。"
     Abort
 files_deleted:
+  Delete "$INSTDIR\installer-transaction.ps1"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "BeeCodeAI"
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
+  IfErrors 0 uninstall_complete
+    MessageBox MB_ICONSTOP "BeeCodeAI 安装目录仍有文件，卸载失败。请关闭相关进程后重试。"
+    Abort
+uninstall_complete:
 SectionEnd
 
 Function .onInstFailed

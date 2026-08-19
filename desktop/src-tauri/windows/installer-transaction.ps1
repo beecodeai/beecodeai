@@ -58,10 +58,10 @@ function Get-InstallationProcesses {
   $queue = [Collections.Generic.Queue[int]]::new()
   foreach ($rootPid in $roots) { $queue.Enqueue($rootPid) }
   while ($queue.Count -gt 0) {
-    $pid = $queue.Dequeue()
-    if ($found.ContainsKey($pid)) { continue }
-    $found[$pid] = $true
-    foreach ($child in $all | Where-Object { [int]$_.ParentProcessId -eq $pid }) {
+    $currentPid = $queue.Dequeue()
+    if ($found.ContainsKey($currentPid)) { continue }
+    $found[$currentPid] = $true
+    foreach ($child in $all | Where-Object { [int]$_.ParentProcessId -eq $currentPid }) {
       $queue.Enqueue([int]$child.ProcessId)
     }
   }
@@ -75,7 +75,15 @@ function Stop-Desktop {
 }
 
 function Get-DesktopRunning {
-  return @(Get-InstallationProcesses).Count -gt 0
+  $desktopPath = [IO.Path]::GetFullPath($desktop)
+  return @(
+    Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+      Where-Object {
+        $_.ExecutablePath -and
+        [IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq $desktopPath -and
+        [string]$_.CommandLine -notmatch '--daemon-host|--worker-host'
+      }
+  ).Count -gt 0
 }
 
 function Wait-DesktopStopped {
@@ -152,10 +160,9 @@ function Restore-InstallationState {
 }
 
 function Register-TaskIfMissing {
-  if ($null -ne (Get-Task)) { return }
   $action = New-ScheduledTaskAction -Execute $desktop -Argument '--daemon-host' -WorkingDirectory $Root
   $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
-  $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+  $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
   $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
   Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Description 'BeeCodeAI user daemon' -Force | Out-Null
 }
@@ -228,7 +235,7 @@ switch ($Phase) {
     }
   }
   'launch' {
-    $hasPreviousInstallation = Test-Path -LiteralPath $installationState
+    $hasPreviousInstallation = (Get-Content -Raw -LiteralPath $installationState).Trim() -eq 'True'
     $launch = -not $hasPreviousInstallation -or (Get-Content -Raw -LiteralPath $desktopState).Trim() -eq 'True'
     if ($launch) { Start-Process -FilePath $desktop -WorkingDirectory $Root | Out-Null }
   }
@@ -239,6 +246,8 @@ switch ($Phase) {
   'rollback' {
     if (-not (Test-Path -LiteralPath $complete -PathType Leaf)) { throw 'BeeCodeAI rollback snapshot is incomplete' }
     Restore-InstallationState
+    if (Test-Path -LiteralPath $previous) { Remove-Item -LiteralPath $previous -Recurse -Force }
+    if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
   }
   'uninstall' {
     Stop-Task
