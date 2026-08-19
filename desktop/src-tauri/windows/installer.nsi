@@ -50,6 +50,8 @@ Section "BeeCodeAI"
   File "/oname=beecodeai.exe" "${DAEMON_EXE}"
   File "/oname=beecodeai-desktop.exe" "${DESKTOP_EXE}"
   WriteUninstaller "$INSTDIR\uninstall.exe"
+  Push "register"
+  Call RunTransaction
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "BeeCodeAI" '"$INSTDIR\beecodeai-desktop.exe"'
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI" "DisplayName" "BeeCodeAI"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI" "UninstallString" '"$INSTDIR\uninstall.exe"'

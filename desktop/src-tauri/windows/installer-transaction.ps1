@@ -1,5 +1,5 @@
 param(
-[Parameter(Mandatory = $true)][ValidateSet('snapshot', 'stop', 'validate', 'cleanup', 'rollback')][string]$Phase,
+[Parameter(Mandatory = $true)][ValidateSet('snapshot', 'stop', 'register', 'validate', 'cleanup', 'rollback')][string]$Phase,
   [Parameter(Mandatory = $true)][string]$Root,
   [string]$TaskName = 'BeeCodeAI Daemon v6',
   [string]$BuildId = ''
@@ -42,6 +42,15 @@ function Stop-Desktop {
   }
 }
 
+function Register-TaskIfMissing {
+  if ($null -ne (Get-Task)) { return }
+  $action = New-ScheduledTaskAction -Execute $desktop -Argument '--daemon-host' -WorkingDirectory $Root
+  $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+  $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+  $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
+  Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Description 'BeeCodeAI user daemon' -Force | Out-Null
+}
+
 switch ($Phase) {
   'snapshot' {
     if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
@@ -68,6 +77,9 @@ switch ($Phase) {
   'stop' {
     Stop-Desktop
     Stop-Task
+  }
+  'register' {
+    Register-TaskIfMissing
   }
   'validate' {
     if (-not (Test-Path -LiteralPath $daemon -PathType Leaf)) { throw 'Installed daemon executable is missing' }

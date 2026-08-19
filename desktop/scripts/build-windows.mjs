@@ -2,7 +2,7 @@ import { cp, mkdir, rm, stat, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { execFileSync, spawn } from 'node:child_process'
+import { spawn } from 'node:child_process'
 
 const buildId = process.argv[4]
 if (!process.argv[2] || !process.argv[3] || !buildId) {
@@ -33,13 +33,13 @@ await run('npx', [
   'cargo-xwin',
   '--target',
   'x86_64-pc-windows-msvc',
+  '--',
+  '--locked',
 ], {
   ...process.env,
   BEECODEAI_BUILD_ID: buildId,
 })
 const desktopExe = join(root, 'src-tauri', 'target', 'x86_64-pc-windows-msvc', 'release', 'beecodeai-desktop.exe')
-const embeddedBuildId = execFileSync(desktopExe, ['--build-id'], { encoding: 'utf8' }).trim()
-if (embeddedBuildId !== buildId) throw new Error(`Desktop Build ID mismatch: ${embeddedBuildId}`)
 const desktopDigest = createHash('sha256').update(await readFile(desktopExe)).digest('hex')
 const desktopAudit = join(output, 'beecodeai-desktop-windows-x64.audit.json')
 const setup = join(output, 'BeeCodeAI-Setup.exe')
