@@ -12,6 +12,14 @@ enum HostMode {
     Worker(Vec<String>),
 }
 
+fn child_exit_result(code: u32) -> Result<(), String> {
+    if code == 0 {
+        Ok(())
+    } else {
+        Err(format!("owned child exited with code {code}"))
+    }
+}
+
 fn parse_host_mode(args: &[&str]) -> HostMode {
     match args.get(1).copied() {
         Some("--daemon-host") => HostMode::Daemon,
@@ -98,13 +106,16 @@ mod windows_host {
         }
     }
 
-    fn environment_block() -> Vec<u16> {
+    fn environment_block(owner_pid: Option<u32>) -> Vec<u16> {
         let mut values: Vec<String> = std::env::vars()
             .filter(|(key, _)| key != "BEECODEAI_ENV" && key != "PORT")
             .map(|(key, value)| format!("{key}={value}"))
             .collect();
         values.push("BEECODEAI_ENV=v6".to_owned());
         values.push("PORT=9690".to_owned());
+        if let Some(pid) = owner_pid {
+            values.push(format!("BEECODEAI_WORKER_OWNER_PID={pid}"));
+        }
         values.sort_unstable_by(|left, right| left.to_ascii_uppercase().cmp(&right.to_ascii_uppercase()));
         let mut result = values.join("\0").encode_utf16().collect::<Vec<_>>();
         result.extend([0, 0]);
@@ -127,7 +138,7 @@ mod windows_host {
         unsafe {
             let handle = CreateJobObjectW(null(), null());
             if handle == 0 {
-                return Err("CreateJobObjectW failed".to_owned());
+                return Err(format!("CreateJobObjectW failed: Win32 error {}", windows_sys::Win32::Foundation::GetLastError()));
             }
             let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
             limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
@@ -139,13 +150,18 @@ mod windows_host {
             ) == 0
             {
                 CloseHandle(handle);
-                return Err("SetInformationJobObject failed".to_owned());
+                return Err(format!("SetInformationJobObject failed: Win32 error {}", windows_sys::Win32::Foundation::GetLastError()));
             }
             Ok(Job(handle))
         }
     }
 
-    fn spawn_owned(executable: &Path, args: &[String], log_path: &Path) -> Result<Process, String> {
+    fn spawn_owned(
+        executable: &Path,
+        args: &[String],
+        log_path: &Path,
+        worker_owner: bool,
+    ) -> Result<Process, String> {
         let job = create_job()?;
         let (stdout, stderr) = log_handles(log_path)?;
         let stdout_handle = stdout.as_raw_handle() as HANDLE;
@@ -153,7 +169,7 @@ mod windows_host {
         if unsafe { SetHandleInformation(stdout_handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) } == 0
             || unsafe { SetHandleInformation(stderr_handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) } == 0
         {
-            return Err("SetHandleInformation failed".to_owned());
+            return Err(format!("SetHandleInformation failed: Win32 error {}", windows_sys::Win32::Foundation::GetLastError()));
         }
         let mut startup: STARTUPINFOW = unsafe { std::mem::zeroed() };
         startup.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
@@ -162,7 +178,7 @@ mod windows_host {
         startup.hStdError = stderr_handle;
         let mut process_info: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
         let mut command = command_line(executable, args);
-        let mut environment = environment_block();
+        let mut environment = environment_block(worker_owner.then_some(std::process::id()));
         let current_directory = wide(&app_root().to_string_lossy());
         let created = unsafe {
             CreateProcessW(
@@ -181,7 +197,7 @@ mod windows_host {
         drop(stdout);
         drop(stderr);
         if created == 0 {
-            return Err("CreateProcessW failed".to_owned());
+            return Err(format!("CreateProcessW failed: Win32 error {}", windows_sys::Win32::Foundation::GetLastError()));
         }
         let assigned = unsafe { AssignProcessToJobObject(job.0, process_info.hProcess) };
         if assigned == 0 {
@@ -190,7 +206,7 @@ mod windows_host {
                 CloseHandle(process_info.hThread);
                 CloseHandle(process_info.hProcess);
             }
-            return Err("AssignProcessToJobObject failed".to_owned());
+            return Err(format!("AssignProcessToJobObject failed: Win32 error {}", windows_sys::Win32::Foundation::GetLastError()));
         }
         if unsafe { ResumeThread(process_info.hThread) } == u32::MAX {
             unsafe {
@@ -198,7 +214,7 @@ mod windows_host {
                 CloseHandle(process_info.hThread);
                 CloseHandle(process_info.hProcess);
             }
-            return Err("ResumeThread failed".to_owned());
+            return Err(format!("ResumeThread failed: Win32 error {}", windows_sys::Win32::Foundation::GetLastError()));
         }
         unsafe { CloseHandle(process_info.hThread) };
         Ok(Process { process: process_info.hProcess, job })
@@ -231,14 +247,15 @@ mod windows_host {
         if mode.is_empty() {
             return Err("worker arguments are empty".to_owned());
         }
-        let process = spawn_owned(&adjacent_daemon(), &mode, &app_root().join("logs").join("daemon.log"))?;
+        let process = spawn_owned(
+            &adjacent_daemon(),
+            &mode,
+            &app_root().join("logs").join("daemon.log"),
+            args.get(1).map(String::as_str) == Some("--worker-host"),
+        )?;
         let code = wait(&process);
         drop(process);
-        if code == 0 || code == 1 {
-            Ok(())
-        } else {
-            Err(format!("owned child exited with code {code}"))
-        }
+        child_exit_result(code)
     }
 }
 
@@ -333,6 +350,30 @@ fn quit_daemon() -> Result<(), String> {
 
 fn run_gui() {
     tauri::Builder::default()
+        .setup(|app| {
+            let open = tauri::menu::MenuItem::with_id(app, "open", "打开", true, None::<&str>)?;
+            let menu = tauri::menu::Menu::with_items(app, &[&open])?;
+            let mut tray = tauri::tray::TrayIconBuilder::new().menu(&menu);
+            if let Some(icon) = app.default_window_icon() {
+                tray = tray.icon(icon.clone());
+            }
+            tray.on_menu_event(|app, event| {
+                if event.id.as_ref() == "open" {
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.show();
+                        let _ = window.set_focus();
+                    }
+                }
+            })
+            .build(app)?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
         .invoke_handler(tauri::generate_handler![status, save_config, restart_daemon, open_logs, quit_daemon])
         .run(tauri::generate_context!())
         .expect("error while running BeeCodeAI desktop");
@@ -344,7 +385,10 @@ fn main() {
     match parse_host_mode(&refs) {
         HostMode::Gui => run_gui(),
         HostMode::Daemon | HostMode::Worker(_) => {
-            let _ = windows_host::run(&args);
+            if let Err(error) = windows_host::run(&args) {
+                eprintln!("BeeCodeAI native host failed: {error}");
+                std::process::exit(1);
+            }
         }
     }
 }
@@ -371,5 +415,11 @@ mod tests {
             ]),
             HostMode::Worker(vec!["beecodeai.exe".to_owned(), "__internal".to_owned(), "worker-gate".to_owned()]),
         );
+    }
+
+    #[test]
+    fn owned_child_exit_code_must_be_zero() {
+        assert!(super::child_exit_result(0).is_ok());
+        assert_eq!(super::child_exit_result(1), Err("owned child exited with code 1".to_owned()));
     }
 }

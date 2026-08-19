@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
 import { parseWorkerGateArgs, runWorkerGate } from '../../../src/runtime/worker/worker-gate'
+import { resolveWorkerOwnerPid } from '../../../src/runtime/worker/worker-gate-entry'
 
 class FakeChild extends EventEmitter {
   pid = 5312
@@ -8,6 +9,11 @@ class FakeChild extends EventEmitter {
 }
 
 describe('managed Runtime Worker gate', () => {
+  it('uses the native worker host PID on Windows for the attach handshake', () => {
+    expect(resolveWorkerOwnerPid('win32', { BEECODEAI_WORKER_OWNER_PID: '4312' }, 5312)).toBe(4312)
+    expect(resolveWorkerOwnerPid('linux', {}, 5312)).toBe(5312)
+  })
+
   it('attaches its PID before spawning and supervising the configured command', async () => {
     const events: string[] = []
     const fetchImpl = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
