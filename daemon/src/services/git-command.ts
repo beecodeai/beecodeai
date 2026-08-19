@@ -1,10 +1,11 @@
-import { runLoginShellProcess } from './login-shell'
+import { getRepoLoginEnvironment, runLoginShellProcess } from './login-shell'
 
 const GIT_MAX_OUTPUT_BYTES = 50 * 1024 * 1024
 
 interface GitCommandOptions {
   cwd: string
   timeoutMs: number
+  repoId?: number
   env?: NodeJS.ProcessEnv
 }
 
@@ -24,6 +25,10 @@ async function executeGitCommand(
   captureStdout: boolean,
 ): Promise<string> {
   try {
+    const resolvedEnv =
+      options.repoId === undefined
+        ? undefined
+        : await getRepoLoginEnvironment(options.repoId, options.cwd)
     const stdout = await runLoginShellProcess({
       cwd: options.cwd,
       executable: 'git',
@@ -32,6 +37,7 @@ async function executeGitCommand(
       maxOutputBytes: GIT_MAX_OUTPUT_BYTES,
       captureStdout,
       env: options.env,
+      resolvedEnv,
       label: `git ${args[0] ?? 'command'}`,
     })
     return stdout.toString('utf8')

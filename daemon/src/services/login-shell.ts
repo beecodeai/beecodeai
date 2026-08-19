@@ -80,6 +80,7 @@ export async function runLoginShellCommand(options: {
   maxOutputBytes?: number
   captureStdout?: boolean
   env?: NodeJS.ProcessEnv
+  resolvedEnv?: Readonly<Record<string, string>>
   label: string
 }): Promise<Buffer> {
   const commandArgs = ['-euo', 'pipefail', '-c', options.command, options.label]
@@ -91,6 +92,7 @@ export async function runLoginShellCommand(options: {
     maxOutputBytes: options.maxOutputBytes,
     captureStdout: options.captureStdout,
     env: options.env,
+    resolvedEnv: options.resolvedEnv,
     label: options.label,
   })
 }
@@ -149,7 +151,7 @@ export class LoginShellCommandError extends Error {
 }
 
 const loginEnvironmentManager = new LoginEnvironmentManager({
-  collect: ({ cwd }) => collectLoginEnvironment(cwd, buildLoginSeed()),
+  collect: ({ cwd, key }) => collectLoginEnvironment(cwd, buildLoginSeed(), key),
   fingerprint: ({ cwd }) => createLoginEnvironmentFingerprint(cwd),
 })
 const loginEnvironmentDiagnostics = new Map<string, Buffer>()
@@ -180,6 +182,7 @@ export function getLoginEnvironmentDiagnostics(cwd: string): Buffer {
 async function collectLoginEnvironment(
   cwd: string,
   env: NodeJS.ProcessEnv,
+  owner = `explicit:${cwd}`,
 ): Promise<Record<string, string>> {
   if (process.platform === 'win32') {
     return Object.fromEntries(
@@ -244,7 +247,12 @@ async function collectLoginEnvironment(
       clearTimeout(timer)
       if (overflowed) return
       const diagnostics = filterLoginShellWarnings(Buffer.concat(stderr))
-      if (diagnostics.length > 0) loginEnvironmentDiagnostics.set(cwd, diagnostics)
+      if (diagnostics.length > 0) {
+        loginEnvironmentDiagnostics.set(cwd, diagnostics)
+        console.warn(`[login-environment] ${owner}: ${diagnostics.toString('utf8').trimEnd()}`)
+      } else {
+        loginEnvironmentDiagnostics.delete(cwd)
+      }
       if (code !== 0) {
         const diagnostic = diagnostics.toString('utf8').trim()
         reject(
@@ -279,12 +287,17 @@ function filterLoginShellWarnings(stderr: Buffer): Buffer {
     stderr
       .toString('utf8')
       .split(/(?<=\n)/)
-      .filter(
-        (line) =>
-          !line.includes('cannot set terminal process group') &&
-          !line.includes('no job control in this shell'),
-      )
+      .filter((line) => !isKnownBashJobControlWarning(line))
       .join(''),
+  )
+}
+
+function isKnownBashJobControlWarning(line: string): boolean {
+  const message = line.replace(/\r?\n$/, '')
+  return (
+    /^(?:[^:\r\n]+: )?cannot set terminal process group \(-?\d+\): Inappropriate ioctl for device$/.test(
+      message,
+    ) || /^(?:[^:\r\n]+: )?no job control in this shell$/.test(message)
   )
 }
 
@@ -313,6 +326,7 @@ interface LoginShellProcessOptions {
   captureStdout?: boolean
   captureStderr?: boolean
   env?: NodeJS.ProcessEnv
+  resolvedEnv?: Readonly<Record<string, string>>
   label: string
 }
 
@@ -323,9 +337,11 @@ export function runLoginShellProcess(options: LoginShellProcessOptions): Promise
 export function runLoginShellProcess(
   options: LoginShellProcessOptions,
 ): Promise<Buffer | LoginShellCommandOutput> {
-  const environment = options.env
-    ? collectLoginEnvironment(options.cwd, options.env)
-    : getLoginEnvironment(options.cwd)
+  const environment = options.resolvedEnv
+    ? Promise.resolve(options.resolvedEnv)
+    : options.env
+      ? collectLoginEnvironment(options.cwd, options.env)
+      : getLoginEnvironment(options.cwd)
   const captureStdout = options.captureStdout ?? false
   const captureStderr = options.captureStderr ?? false
   return environment.then(

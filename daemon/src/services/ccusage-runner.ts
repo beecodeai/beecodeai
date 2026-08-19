@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { buildLoginSeed, buildLoginShellInvocation } from './login-shell'
+import { getLoginEnvironment } from './login-shell'
 import type { UsageCommandRunner } from './usage-report'
 
 const DEFAULT_TIMEOUT_MS = 15_000
@@ -13,6 +13,7 @@ interface CcusageRunnerOptions {
   execute?: ExecuteCommand
   timeoutMs?: number
   spawnCommand?: SpawnCommand
+  getEnvironment?: (cwd: string) => Promise<Readonly<Record<string, string>>>
 }
 
 interface SpawnedCommand {
@@ -53,6 +54,7 @@ export function createCcusageRunner(options: CcusageRunnerOptions = {}): UsageCo
         args,
         commandTimeoutMs,
         options.spawnCommand ?? (spawn as SpawnCommand),
+        options.getEnvironment ?? getLoginEnvironment,
       ))
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
 
@@ -92,67 +94,64 @@ function executeCommand(
   args: string[],
   timeoutMs: number,
   spawnCommand: SpawnCommand,
+  getEnvironment: (cwd: string) => Promise<Readonly<Record<string, string>>>,
 ): Promise<string> {
   const cwd = process.env.HOME || process.cwd()
-  const invocation = buildLoginShellInvocation({
-    cwd,
-    executable: command,
-    args,
-    env: buildLoginSeed(),
-  })
+  return getEnvironment(cwd).then(
+    (env) =>
+      new Promise((resolve, reject) => {
+        const child = spawnCommand(command, args, {
+          cwd,
+          env,
+          shell: false,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        })
+        const stdout: Buffer[] = []
+        const stderr: Buffer[] = []
+        let stdoutBytes = 0
+        let settled = false
 
-  return new Promise((resolve, reject) => {
-    const child = spawnCommand(invocation.executable, invocation.args, {
-      cwd: invocation.cwd,
-      env: invocation.env,
-      shell: false,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
-    const stdout: Buffer[] = []
-    const stderr: Buffer[] = []
-    let stdoutBytes = 0
-    let settled = false
-
-    const finish = (callback: () => void) => {
-      if (settled) return
-      settled = true
-      clearTimeout(timeout)
-      callback()
-    }
-
-    const timeout = setTimeout(() => {
-      child.kill('SIGTERM')
-      finish(() => reject(new Error(`ccusage timed out after ${timeoutMs}ms`)))
-    }, timeoutMs)
-
-    child.stdout.on('data', (chunk: Buffer) => {
-      stdoutBytes += chunk.length
-      if (stdoutBytes > MAX_OUTPUT_BYTES) {
-        child.kill('SIGTERM')
-        finish(() => reject(new Error('ccusage output exceeded 32 MiB')))
-        return
-      }
-      stdout.push(chunk)
-    })
-    child.stderr.on('data', (chunk: Buffer) => stderr.push(chunk))
-    child.on('error', (error) => finish(() => reject(error)))
-    child.on('close', (code, signal) => {
-      finish(() => {
-        if (code === 0) {
-          resolve(Buffer.concat(stdout).toString('utf8'))
-          return
+        const finish = (callback: () => void) => {
+          if (settled) return
+          settled = true
+          clearTimeout(timeout)
+          callback()
         }
-        const detail = Buffer.concat(stderr).toString('utf8').trim()
-        if (code === 127) {
-          reject(new CcusageUnavailableError(detail || 'ccusage is not installed'))
-          return
-        }
-        reject(
-          new Error(
-            `ccusage exited with ${signal ? `signal ${signal}` : `code ${code}`}${detail ? `: ${detail}` : ''}`,
-          ),
-        )
-      })
-    })
-  })
+
+        const timeout = setTimeout(() => {
+          child.kill('SIGTERM')
+          finish(() => reject(new Error(`ccusage timed out after ${timeoutMs}ms`)))
+        }, timeoutMs)
+
+        child.stdout.on('data', (chunk: Buffer) => {
+          stdoutBytes += chunk.length
+          if (stdoutBytes > MAX_OUTPUT_BYTES) {
+            child.kill('SIGTERM')
+            finish(() => reject(new Error('ccusage output exceeded 32 MiB')))
+            return
+          }
+          stdout.push(chunk)
+        })
+        child.stderr.on('data', (chunk: Buffer) => stderr.push(chunk))
+        child.on('error', (error) => finish(() => reject(error)))
+        child.on('close', (code, signal) => {
+          finish(() => {
+            if (code === 0) {
+              resolve(Buffer.concat(stdout).toString('utf8'))
+              return
+            }
+            const detail = Buffer.concat(stderr).toString('utf8').trim()
+            if (code === 127) {
+              reject(new CcusageUnavailableError(detail || 'ccusage is not installed'))
+              return
+            }
+            reject(
+              new Error(
+                `ccusage exited with ${signal ? `signal ${signal}` : `code ${code}`}${detail ? `: ${detail}` : ''}`,
+              ),
+            )
+          })
+        })
+      }),
+  )
 }

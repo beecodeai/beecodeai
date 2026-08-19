@@ -5,7 +5,7 @@ import { isDevEnv, isWorkdirCacheEnabled } from '../env-config'
 import { type DiskCapacity, getDiskCapacityService } from '../resources/disk-capacity'
 import { detectCoWSupport } from './cow-support'
 import { CACHE_DIR, execFileAsync } from './exec-utils'
-import { runLoginShellCommand } from './login-shell'
+import { getRepoLoginEnvironment, runLoginShellCommand } from './login-shell'
 import {
   loadWorkdirCacheConfigFromSource,
   resolveEntryPath,
@@ -154,6 +154,7 @@ async function publishEntry(
 }
 
 async function buildEntry(
+  repoId: number,
   sourcePath: string,
   workdirCachePath: string,
   entry: WorkdirCacheEntry,
@@ -167,10 +168,13 @@ async function buildEntry(
 
   try {
     await copyTree(`${sourcePath}/.`, buildWorkdir)
+    const commandCwd = join(buildWorkdir, entry.cwd)
+    const environment = await getRepoLoginEnvironment(repoId, commandCwd)
     await runLoginShellCommand({
-      cwd: join(buildWorkdir, entry.cwd),
+      cwd: commandCwd,
       command: entry.command,
       timeoutMs: WORKDIR_CACHE_TIMEOUT_MS,
+      resolvedEnv: environment,
       label: 'beecodeai-workdir-cache',
     })
     const outputPaths = entry.outputs.map((output) => {
@@ -197,16 +201,19 @@ async function buildEntry(
 }
 
 async function ensureEntry(
+  repoId: number,
   sourcePath: string,
   workdirCachePath: string,
   entry: WorkdirCacheEntry,
 ): Promise<void> {
   await recoverEntry(workdirCachePath, entry.id)
   const current = join(workdirCachePath, entry.id)
-  const manifest = await computeWorkdirCacheManifest(sourcePath, entry)
+  const sourceCwd = join(sourcePath, entry.cwd)
+  const environment = await getRepoLoginEnvironment(repoId, sourceCwd)
+  const manifest = await computeWorkdirCacheManifest(sourcePath, entry, environment)
   const currentManifest = await readManifest(current)
   if (currentManifest?.digest === manifest.digest) return
-  await buildEntry(sourcePath, workdirCachePath, entry, manifest)
+  await buildEntry(repoId, sourcePath, workdirCachePath, entry, manifest)
 }
 
 export async function prepareWorkdirCache(
@@ -225,7 +232,7 @@ export async function prepareWorkdirCache(
 }
 
 async function ensureConfigEntries(
-  _repoId: number,
+  repoId: number,
   sourcePath: string,
   workdirCachePath: string,
   config: WorkdirCacheConfig,
@@ -236,7 +243,7 @@ async function ensureConfigEntries(
       throw new Error(`workdir-cache cwd must be an existing directory: ${entry.cwd}`)
     }
     try {
-      await ensureEntry(sourcePath, workdirCachePath, entry)
+      await ensureEntry(repoId, sourcePath, workdirCachePath, entry)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       throw new Error(`entry ${entry.id} failed: ${message}`)

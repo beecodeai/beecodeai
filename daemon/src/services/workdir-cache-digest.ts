@@ -33,6 +33,7 @@ async function runInputCommand(
   sourcePath: string,
   entry: WorkdirCacheEntry,
   command: string,
+  environment?: Readonly<Record<string, string>>,
 ): Promise<Buffer> {
   const stdout = await runLoginShellCommand({
     cwd: join(sourcePath, entry.cwd),
@@ -40,6 +41,7 @@ async function runInputCommand(
     timeoutMs: INPUT_COMMAND_TIMEOUT_MS,
     maxOutputBytes: INPUT_COMMAND_MAX_BUFFER,
     captureStdout: true,
+    resolvedEnv: environment,
     label: 'beecodeai-workdir-cache-input',
   })
   if (stdout.toString('utf8').trim().length === 0) {
@@ -50,6 +52,7 @@ async function runInputCommand(
 export async function computeWorkdirCacheManifest(
   sourcePath: string,
   entry: WorkdirCacheEntry,
+  environment?: Readonly<Record<string, string>>,
 ): Promise<WorkdirCacheManifest> {
   const inputPaths = [...entry.inputs].sort((a, b) =>
     Buffer.compare(Buffer.from(a), Buffer.from(b)),
@@ -66,7 +69,7 @@ export async function computeWorkdirCacheManifest(
 
   const inputCommands: WorkdirCacheManifest['inputCommands'] = []
   for (const command of entry.inputCommands) {
-    const stdout = await runInputCommand(sourcePath, entry, command)
+    const stdout = await runInputCommand(sourcePath, entry, command, environment)
     const stdoutHash = createHash('sha256').update(stdout).digest('hex')
     frame(hash, `inputCommand.${command}.stdout`, stdout)
     inputCommands.push({ command, stdoutSha256: stdoutHash })

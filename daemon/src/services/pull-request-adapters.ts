@@ -1,4 +1,4 @@
-import { buildLoginSeed, LoginShellCommandError, runLoginShellProcess } from './login-shell'
+import { getLoginEnvironment, LoginShellCommandError, runLoginShellProcess } from './login-shell'
 import { GiteePullRequestAdapter } from './pull-request-adapter-gitee'
 import { GithubPullRequestAdapter } from './pull-request-adapter-github'
 import { GitlabPullRequestAdapter } from './pull-request-adapter-gitlab'
@@ -38,9 +38,11 @@ export async function runPullRequestCommand(
   args: string[],
   options?: { env?: NodeJS.ProcessEnv; cwd?: string },
 ): Promise<PullRequestCommandResult> {
+  const cwd = options?.cwd ?? process.cwd()
   try {
+    const loginEnvironment = await getLoginEnvironment(cwd)
     const result = await runLoginShellProcess({
-      cwd: options?.cwd ?? process.cwd(),
+      cwd,
       executable: tool,
       args,
       timeoutMs: CLI_TIMEOUT_MS,
@@ -48,7 +50,7 @@ export async function runPullRequestCommand(
       maxStderrBytes: CLI_MAX_OUTPUT_BYTES,
       captureStdout: true,
       captureStderr: true,
-      env: { ...buildLoginSeed(), ...options?.env },
+      resolvedEnv: overlayEnvironment(loginEnvironment, options?.env),
       label: tool,
     })
     return {
@@ -83,6 +85,18 @@ export async function runPullRequestCommand(
       failure_reason,
     }
   }
+}
+
+function overlayEnvironment(
+  base: Readonly<Record<string, string>>,
+  overrides?: NodeJS.ProcessEnv,
+): Record<string, string> {
+  const result = { ...base }
+  for (const [key, value] of Object.entries(overrides ?? {})) {
+    if (value === undefined) delete result[key]
+    else result[key] = value
+  }
+  return result
 }
 
 export class PullRequestAdapterRegistry {

@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   BASH_LOGIN_EXEC_SCRIPT,
   buildLoginSeed,
@@ -145,6 +145,26 @@ describe('buildLoginShellInvocation', () => {
 })
 
 describe('runLoginShellCommand', () => {
+  it('uses an already resolved environment without collecting the profile again', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'login-shell-home-'))
+    writeFileSync(join(home, '.bash_profile'), 'export SHOULD_NOT_BE_SET=profile\n')
+    try {
+      const stdout = await runLoginShellCommand({
+        cwd: home,
+        command: `printf "%s" "\${SHOULD_NOT_BE_SET-unset}"`,
+        timeoutMs: 1_000,
+        captureStdout: true,
+        env: isolatedLoginEnv(home),
+        resolvedEnv: { PATH: SYSTEM_LOGIN_PATH },
+        label: 'resolved-env-test',
+      })
+
+      expect(stdout.toString('utf8')).toBe('unset')
+    } finally {
+      await rm(home, { recursive: true, force: true })
+    }
+  })
+
   it('captures only command stdout and excludes login profile stdout', async () => {
     const home = mkdtempSync(join(tmpdir(), 'login-shell-home-'))
     writeFileSync(join(home, '.bash_profile'), 'printf "PROFILE-NOISE\\n"\n')
@@ -260,6 +280,47 @@ describe('runLoginShellProcess', () => {
 })
 
 describe('runLoginShellProcess structured diagnostic capture', () => {
+  it('does not report the fixed Bash no-TTY job-control diagnostics', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'login-shell-home-'))
+    writeFileSync(join(home, '.bash_profile'), '')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      await runLoginShellProcess({
+        cwd: home,
+        executable: '/bin/true',
+        timeoutMs: 1_000,
+        env: isolatedLoginEnv(home),
+        label: 'job-control-filter-test',
+      })
+
+      expect(warn).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+      await rm(home, { recursive: true, force: true })
+    }
+  })
+
+  it('reports non-job-control profile diagnostics with their collection owner', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'login-shell-home-'))
+    writeFileSync(join(home, '.bash_profile'), 'printf "PROFILE-WARNING\\n" >&2\n')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      await runLoginShellProcess({
+        cwd: home,
+        executable: '/bin/true',
+        timeoutMs: 1_000,
+        env: isolatedLoginEnv(home),
+        label: 'profile-diagnostic-test',
+      })
+
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('PROFILE-WARNING'))
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(home))
+    } finally {
+      warn.mockRestore()
+      await rm(home, { recursive: true, force: true })
+    }
+  })
+
   it('separates command stderr from login-profile noise', async () => {
     const home = mkdtempSync(join(tmpdir(), 'login-shell-home-'))
     writeFileSync(
