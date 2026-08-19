@@ -708,9 +708,10 @@ export async function runMinimalGitTask({
   const taskId = Number(task.id)
   if (!Number.isSafeInteger(taskId) || taskId <= 0)
     throw new Error('task/create returned invalid id')
+  const firstPrompt = buildGitTurnPrompt('First turn', nonce, taskId)
   await rpc(serverUrl, 'task/update', {
     id: taskId,
-    description: buildGitTurnPrompt('First turn', nonce, taskId),
+    description: firstPrompt,
   })
   await rpc(serverUrl, 'task/updateAgents', {
     id: taskId,
@@ -781,16 +782,30 @@ export async function runMinimalGitTask({
         throw new Error('Server WS subscribe deadline exceeded')
       }),
     ])
-    await waitFor(async () => {
-      const events = await rpc(serverUrl, 'task/getEvents', { taskId, afterEventId: 0 })
-      const items = Array.isArray(events.items) ? (events.items as Record<string, unknown>[]) : []
-      return items.some(
-        (event) =>
-          event.type === 'comment' && event.content === nonce && event.authorId === agentId,
+    const firstBaselineReader = new SessionMessageReader(sessionId, storePath)
+    const firstBaselineSeq = firstBaselineReader.maxSeq()
+    firstBaselineReader.close()
+    const firstRequestBaseline = requestFacts.length
+    try {
+      await waitFor(async () => {
+        const events = await rpc(serverUrl, 'task/getEvents', { taskId, afterEventId: 0 })
+        const items = Array.isArray(events.items) ? (events.items as Record<string, unknown>[]) : []
+        return items.some(
+          (event) =>
+            event.type === 'comment' && event.content === nonce && event.authorId === agentId,
+        )
+          ? true
+          : undefined
+      }, 'Git Task comment')
+    } catch (error) {
+      await rethrowWithTurnEvidence(
+        error,
+        'first-turn',
+        firstPrompt,
+        firstBaselineSeq,
+        firstRequestBaseline,
       )
-        ? true
-        : undefined
-    }, 'Git Task comment')
+    }
     await waitFor(
       async () =>
         stream.frames.some((frame) => {
