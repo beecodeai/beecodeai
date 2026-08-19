@@ -4,7 +4,10 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { RpcError } from '../../src/errors'
 import type { RuntimeSessionHandle } from '../../src/runtime/interface'
-import { SessionMessageWriter } from '../../src/session/message-store/sqlite-store'
+import {
+  SessionMessageReader,
+  SessionMessageWriter,
+} from '../../src/session/message-store/sqlite-store'
 import { SessionRegistry } from '../../src/session/registry'
 
 const dirs: string[] = []
@@ -337,6 +340,35 @@ describe('Pi Worker committed message projection', () => {
       message: 'worker exited code=9',
     })
     writer.close()
+  })
+
+  it('persists a durable dead terminal after the Worker writer has exited', () => {
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    const { entry, writer } = setup(makeHandle(), registry)
+    const storePath = entry.messageStorePath!
+    writer.close()
+
+    registry.failWorkerSession(335153, new Error('worker exited code=9'), 'worker-instance-1')
+
+    const reader = new SessionMessageReader(335153, storePath)
+    const terminals = reader
+      .listAfter(0, reader.maxSeq())
+      .filter((message) => message.contentType === 'control_fact')
+      .map(
+        (message) =>
+          (typeof message.content === 'string'
+            ? JSON.parse(message.content)
+            : message.content) as Record<string, unknown>,
+      )
+      .filter((message) => message.type === 'session-terminal')
+    reader.close()
+    expect(terminals).toEqual([
+      expect.objectContaining({
+        type: 'session-terminal',
+        reason: 'dead',
+        code: 'RUNTIME_WORKER_EXITED',
+      }),
+    ])
   })
 
   it('logs structured SQLite details when unexpected-exit tail projection fails', () => {

@@ -751,13 +751,13 @@ export async function runMinimalGitTask({
     )
   }
   const stream = openSessionStream(serverUrl, sessionId)
-  await Promise.race([
-    stream.ready,
-    delay(30_000).then(() => {
-      throw new Error('Server WS subscribe deadline exceeded')
-    }),
-  ])
   try {
+    await Promise.race([
+      stream.ready,
+      delay(30_000).then(() => {
+        throw new Error('Server WS subscribe deadline exceeded')
+      }),
+    ])
     await waitFor(async () => {
       const events = await rpc(serverUrl, 'task/getEvents', { taskId, afterEventId: 0 })
       const items = Array.isArray(events.items) ? (events.items as Record<string, unknown>[]) : []
@@ -1078,8 +1078,6 @@ export async function runMinimalGitTask({
         throw new Error('Git Task relay drain deadline exceeded')
       }),
     ])
-    stream.close()
-    await stream.closed
     assertCleanupResult(await daemonRpc('daemon/task/cleanup', { taskId }))
     await waitFor(
       async () => {
@@ -1118,5 +1116,6 @@ export async function runMinimalGitTask({
     }
   } finally {
     stream.close()
+    await stream.closed
   }
 }
