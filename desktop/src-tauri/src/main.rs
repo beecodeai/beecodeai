@@ -108,7 +108,11 @@ mod windows_host {
 
     fn environment_block(owner_pid: Option<u32>) -> Vec<u16> {
         let mut values: Vec<String> = std::env::vars()
-            .filter(|(key, _)| key != "BEECODEAI_ENV" && key != "PORT")
+            .filter(|(key, _)| {
+                !key.eq_ignore_ascii_case("BEECODEAI_ENV")
+                    && !key.eq_ignore_ascii_case("PORT")
+                    && !key.eq_ignore_ascii_case("BEECODEAI_WORKER_OWNER_PID")
+            })
             .map(|(key, value)| format!("{key}={value}"))
             .collect();
         values.push("BEECODEAI_ENV=v6".to_owned());
@@ -138,7 +142,8 @@ mod windows_host {
         unsafe {
             let handle = CreateJobObjectW(null(), null());
             if handle == 0 {
-                return Err(format!("CreateJobObjectW failed: Win32 error {}", windows_sys::Win32::Foundation::GetLastError()));
+                let error = windows_sys::Win32::Foundation::GetLastError();
+                return Err(format!("CreateJobObjectW failed: Win32 error {error}"));
             }
             let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
             limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
@@ -149,8 +154,9 @@ mod windows_host {
                 std::mem::size_of_val(&limits) as u32,
             ) == 0
             {
+                let error = windows_sys::Win32::Foundation::GetLastError();
                 CloseHandle(handle);
-                return Err(format!("SetInformationJobObject failed: Win32 error {}", windows_sys::Win32::Foundation::GetLastError()));
+                return Err(format!("SetInformationJobObject failed: Win32 error {error}"));
             }
             Ok(Job(handle))
         }
@@ -169,7 +175,8 @@ mod windows_host {
         if unsafe { SetHandleInformation(stdout_handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) } == 0
             || unsafe { SetHandleInformation(stderr_handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) } == 0
         {
-            return Err(format!("SetHandleInformation failed: Win32 error {}", windows_sys::Win32::Foundation::GetLastError()));
+            let error = unsafe { windows_sys::Win32::Foundation::GetLastError() };
+            return Err(format!("SetHandleInformation failed: Win32 error {error}"));
         }
         let mut startup: STARTUPINFOW = unsafe { std::mem::zeroed() };
         startup.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
@@ -197,24 +204,27 @@ mod windows_host {
         drop(stdout);
         drop(stderr);
         if created == 0 {
-            return Err(format!("CreateProcessW failed: Win32 error {}", windows_sys::Win32::Foundation::GetLastError()));
+            let error = unsafe { windows_sys::Win32::Foundation::GetLastError() };
+            return Err(format!("CreateProcessW failed: Win32 error {error}"));
         }
         let assigned = unsafe { AssignProcessToJobObject(job.0, process_info.hProcess) };
         if assigned == 0 {
+            let error = unsafe { windows_sys::Win32::Foundation::GetLastError() };
             unsafe {
                 windows_sys::Win32::System::Threading::TerminateProcess(process_info.hProcess, 1);
                 CloseHandle(process_info.hThread);
                 CloseHandle(process_info.hProcess);
             }
-            return Err(format!("AssignProcessToJobObject failed: Win32 error {}", windows_sys::Win32::Foundation::GetLastError()));
+            return Err(format!("AssignProcessToJobObject failed: Win32 error {error}"));
         }
         if unsafe { ResumeThread(process_info.hThread) } == u32::MAX {
+            let error = unsafe { windows_sys::Win32::Foundation::GetLastError() };
             unsafe {
                 windows_sys::Win32::System::Threading::TerminateProcess(process_info.hProcess, 1);
                 CloseHandle(process_info.hThread);
                 CloseHandle(process_info.hProcess);
             }
-            return Err(format!("ResumeThread failed: Win32 error {}", windows_sys::Win32::Foundation::GetLastError()));
+            return Err(format!("ResumeThread failed: Win32 error {error}"));
         }
         unsafe { CloseHandle(process_info.hThread) };
         Ok(Process { process: process_info.hProcess, job })

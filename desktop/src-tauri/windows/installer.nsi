@@ -48,6 +48,8 @@ Section "BeeCodeAI"
   Call RunTransaction
   CreateShortCut "$SMPROGRAMS\BeeCodeAI.lnk" "$INSTDIR\beecodeai-desktop.exe"
   ExecShell "open" "$INSTDIR\beecodeai-desktop.exe"
+  Push "cleanup"
+  Call RunTransaction
 SectionEnd
 
 Section "Uninstall"

@@ -12,8 +12,9 @@ interface TargetRecord {
   target: string
   platform: string
   binary: FileRecord
-  bundle: FileRecord
-  artifacts?: FileRecord[]
+	bundle?: FileRecord
+	desktop?: FileRecord
+	setup?: FileRecord
 }
 interface ReleaseManifest {
   schemaVersion: number
@@ -88,18 +89,21 @@ export function verifyReleaseArtifact({
   }
   const record = manifest.targets.find((item) => item.target === target)
   if (!record) throw new Error(`Target is not present in release manifest: ${target}`)
-  const bundlePath = join(dirname(manifestPath), record.bundle.file)
-  assertFile(bundlePath, record.bundle, 'Bundle')
   const windows = target.startsWith('windows-')
-  const expectedEntries = windows
-    ? (record.artifacts ?? []).map((artifact) => artifact.file)
-    : ['beecodeai', 'install.sh']
-  if (windows && JSON.stringify(expectedEntries) !== JSON.stringify(['BeeCodeAI-Setup.exe'])) {
-    throw new Error('Windows release must expose exactly one Setup artifact')
-  }
-  const entries = archiveEntries(bundlePath)
-  if (JSON.stringify(entries) !== JSON.stringify(expectedEntries.sort())) {
-    throw new Error(`Bundle must contain exactly: ${expectedEntries.join(', ')}`)
+  if (windows) {
+    if (!record.setup || !record.desktop || record.bundle) {
+      throw new Error('Windows release must expose desktop and Setup records without an archive')
+    }
+    assertFile(join(dirname(manifestPath), record.setup.file), record.setup, 'Windows Setup')
+  } else {
+    if (!record.bundle) throw new Error('Non-Windows release must expose a bundle')
+    const bundlePath = join(dirname(manifestPath), record.bundle.file)
+    assertFile(bundlePath, record.bundle, 'Bundle')
+    const expectedEntries = ['beecodeai', 'install.sh']
+    const entries = archiveEntries(bundlePath)
+    if (JSON.stringify(entries) !== JSON.stringify(expectedEntries)) {
+      throw new Error(`Bundle must contain exactly: ${expectedEntries.join(', ')}`)
+    }
   }
   const installedBinary = fileRecord(installedExecutable)
   if (record.platform === 'macos') {

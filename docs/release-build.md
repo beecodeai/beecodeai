@@ -31,7 +31,7 @@ dist/
     metafile/<target>.json
     linux-x64.tar.gz
     linux-arm64.tar.gz
-    windows-x64.zip
+    BeeCodeAI-Setup.exe
     macos-x64.zip
     macos-arm64.zip
   app/
@@ -39,7 +39,7 @@ dist/
     dev.apk
 ```
 
-每个 Daemon 压缩包严格只有两个文件：Linux/macOS 为 `beecodeai`、`install.sh`，Windows 为 `beecodeai.exe`、`install.ps1`。SHA-256、Bun 版本、体积、metafile 和资产扫描统一在压缩包外的 manifest/audit 中。
+Linux/macOS 继续输出只含 `beecodeai`、`install.sh` 的压缩包；Windows 直接输出唯一的 `BeeCodeAI-Setup.exe`，不再输出 Windows ZIP 或 `install.ps1`。manifest/audit 同时记录 daemon binary、desktop host 和 Setup 的 SHA-256、体积与同一 Build ID。
 
 ## Daemon 安装
 
@@ -55,15 +55,7 @@ Linux/macOS：
 
 Linux 会通过 sudo 安装到 `/usr/local/bin/beecodeai` 并管理 systemd；macOS 以当前 GUI 用户安装到 `~/.local/bin/beecodeai`，在目标机执行本地 ad-hoc 签名后管理 LaunchAgent。压缩包不做 Developer ID 签名或公证；ad-hoc 签名只用于让交叉构建的 Mach-O 通过本机 launchd 校验。两者升级和同版重装都直接覆盖固定文件。
 
-Windows PowerShell：
-
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 `
-  --server-url 'http://server.tailnet-name.ts.net:9630' `
-  --computer-id <computer_id>
-$env:BEECODEAI_ENV = "v6"
-beecodeai daemon run
-```
+Windows：双击 `BeeCodeAI-Setup.exe`，安装完成后直接进入 BeeCodeAI 主界面；Server URL、Computer ID 和 Daemon 重启均在主界面操作。普通窗口关闭只隐藏到托盘，“彻底退出”会停止后台 Daemon 并关闭登录自启。
 
 Windows 安装到 `%LOCALAPPDATA%\BeeCodeAI\bin\beecodeai.exe`，不安装系统服务；使用 `beecodeai daemon run` 前台运行。安装器只复制 EXE 并将所有参数透传给 `daemon install`。
 

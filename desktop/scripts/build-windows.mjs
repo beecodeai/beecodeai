@@ -1,10 +1,13 @@
-import { cp, mkdir, readdir, rm } from 'node:fs/promises'
+import { cp, mkdir, rm, stat, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 
 const daemon = resolve(process.argv[2] ?? '')
 const output = resolve(process.argv[3] ?? '')
-if (!daemon || !output) throw new Error('usage: node scripts/build-windows.mjs <daemon.exe> <output-dir>')
+const buildId = process.argv[4]
+if (!daemon || !output || !buildId) throw new Error('usage: node scripts/build-windows.mjs <daemon.exe> <output-dir> <build-id>')
 const root = resolve(import.meta.dirname, '..')
 const binaries = join(root, 'src-tauri', 'binaries')
 await rm(binaries, { recursive: true, force: true })
@@ -20,10 +23,13 @@ function run(command, args) {
 }
 await run('npm', ['install'])
 await run('npm', ['run', 'build'])
-await run('npx', ['tauri', 'build', '--no-bundle'])
-const desktopExe = join(root, 'src-tauri', 'target', 'release', 'beecodeai-desktop.exe')
+await run('npx', ['tauri', 'build', '--no-bundle', '--target', 'x86_64-pc-windows-msvc'])
+const desktopExe = join(root, 'src-tauri', 'target', 'x86_64-pc-windows-msvc', 'release', 'beecodeai-desktop.exe')
+const desktopDigest = createHash('sha256').update(await readFile(desktopExe)).digest('hex')
+const desktopAudit = join(output, 'beecodeai-desktop-windows-x64.audit.json')
 const setup = join(output, 'BeeCodeAI-Setup.exe')
 await mkdir(output, { recursive: true })
+await writeFile(desktopAudit, `${JSON.stringify({ buildId, sha256: desktopDigest, fileSize: (await stat(desktopExe)).size }, null, 2)}\n`)
 await run('makensis', [
   `/DDAEMON_EXE=${daemon}`,
   `/DDESKTOP_EXE=${desktopExe}`,

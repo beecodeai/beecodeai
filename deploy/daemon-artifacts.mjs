@@ -30,7 +30,7 @@ export const DAEMON_TARGETS = Object.freeze({
 		raw: "windows-x64",
 		platform: "windows",
 		architecture: "x64",
-		archive: "zip",
+		archive: null,
 	},
 	"macos-x64": {
 		raw: "darwin-x64",
@@ -98,6 +98,8 @@ function packageTarget({
 	outputDir,
 	releaseDir,
 	windowsSetupPath,
+	windowsDesktopPath,
+	windowsDesktopAuditPath,
 	packageRoot,
 }) {
 	const definition = targetDefinition(target);
@@ -119,7 +121,14 @@ function packageTarget({
 	const setupPath = windowsSetupPath ?? join(releaseDir, installerName);
 	if (definition.platform === "windows") {
 		if (!existsSync(setupPath)) throw new Error(`Windows Setup artifact is required: ${setupPath}`);
-		copyFileSync(setupPath, join(packageDir, installerName));
+		if (!windowsDesktopPath || !windowsDesktopAuditPath) {
+			throw new Error("Windows Desktop artifact and audit are required");
+		}
+		const desktopAudit = JSON.parse(readFileSync(windowsDesktopAuditPath, "utf8"));
+		if (desktopAudit.buildId !== buildId || desktopAudit.sha256 !== sha256(windowsDesktopPath)) {
+			throw new Error(`Desktop audit mismatch: ${target}`);
+		}
+		copyFileSync(setupPath, join(outputDir, installerName));
 	} else {
 		copyFileSync(join(releaseDir, installerName), join(packageDir, installerName));
 	}
@@ -128,14 +137,25 @@ function packageTarget({
 		chmodSync(join(packageDir, installerName), 0o755);
 	}
 	copyFileSync(rawMetafile, join(outputDir, "metafile", `${target}.json`));
-	const bundleName = `${target}.${definition.archive === "tar" ? "tar.gz" : "zip"}`;
-	const bundlePath = join(outputDir, bundleName);
-	packageArchive({
-		archive: definition.archive,
-		packageDir,
-		output: bundlePath,
-		files: definition.platform === "windows" ? [installerName] : [binaryName, installerName],
-	});
+	const bundleName = definition.archive
+		? `${target}.${definition.archive === "tar" ? "tar.gz" : "zip"}`
+		: undefined;
+	const bundlePath = bundleName ? join(outputDir, bundleName) : undefined;
+	if (bundlePath) {
+		packageArchive({
+			archive: definition.archive,
+			packageDir,
+			output: bundlePath,
+			files: [binaryName, installerName],
+		});
+	}
+	const desktop = definition.platform === "windows"
+		? {
+			file: "beecodeai-desktop.exe",
+			sha256: sha256(windowsDesktopPath),
+			size: statSync(windowsDesktopPath).size,
+		}
+		: undefined;
 	return {
 		audit: { ...audit, target },
 		manifest: {
@@ -147,18 +167,17 @@ function packageTarget({
 				sha256: audit.sha256,
 				size: statSync(rawBinary).size,
 			},
-			bundle: {
-				file: bundleName,
-				sha256: sha256(bundlePath),
-				size: statSync(bundlePath).size,
-			},
+			...(bundlePath
+				? { bundle: { file: bundleName, sha256: sha256(bundlePath), size: statSync(bundlePath).size } }
+				: {}),
 			...(definition.platform === "windows"
 				? {
-					artifacts: [{
+					desktop,
+					setup: {
 						file: installerName,
-						sha256: sha256(join(packageDir, installerName)),
-						size: statSync(join(packageDir, installerName)).size,
-					}],
+						sha256: sha256(setupPath),
+						size: statSync(setupPath).size,
+					},
 				}
 				: {}),
 			metafile: `metafile/${target}.json`,
@@ -176,6 +195,8 @@ export function packageDaemonArtifacts({
 	targets,
 	runtimeManifest,
 	windowsSetupPath,
+	windowsDesktopPath,
+	windowsDesktopAuditPath,
 }) {
 	rmSync(outputDir, { recursive: true, force: true });
 	mkdirSync(join(outputDir, "metafile"), { recursive: true });
@@ -190,6 +211,8 @@ export function packageDaemonArtifacts({
 				outputDir,
 					releaseDir,
 					windowsSetupPath,
+					windowsDesktopPath,
+					windowsDesktopAuditPath,
 				packageRoot,
 			}),
 		);
