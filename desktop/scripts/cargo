@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Tauri invokes `cargo` for metadata and compilation. Keep both operations in
+# the pinned cargo-xwin image; a Tauri runner only wraps the final executable.
+exec "$(dirname "$0")/cargo-xwin-docker" "$@"

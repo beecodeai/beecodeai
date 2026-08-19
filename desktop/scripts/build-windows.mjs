@@ -58,8 +58,6 @@ await run('npx', [
   'tauri',
   'build',
   '--no-bundle',
-  '--runner',
-  join(root, 'scripts', 'cargo-xwin-docker'),
   '--target',
   'x86_64-pc-windows-msvc',
   '--',

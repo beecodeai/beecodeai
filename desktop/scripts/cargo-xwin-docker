@@ -8,10 +8,10 @@ exec docker run --rm \
   --user "$(id -u):$(id -g)" \
   -e HOME=/tmp \
   -e XWIN_CACHE_DIR=/tmp/cargo-xwin \
-  -e PATH=/workspace/desktop/toolchain/clang:/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+  -e PATH="$repo_root/desktop/toolchain/clang:/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
   -e CC_x86_64_pc_windows_msvc=/usr/bin/clang \
   -e CXX_x86_64_pc_windows_msvc=/usr/bin/clang++ \
-  -v "$repo_root:/workspace" \
+  -v "$repo_root:$repo_root" \
   -v "$repo_root/desktop/.cargo-cache-user:/usr/local/cargo/registry" \
-  -w /workspace/desktop/src-tauri \
+  -w "$repo_root/desktop/src-tauri" \
   "$image" cargo-xwin "$@"
