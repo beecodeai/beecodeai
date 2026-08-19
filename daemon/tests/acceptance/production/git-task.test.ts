@@ -285,8 +285,18 @@ describe('production Git Task WS subscription', () => {
       eventId: 14,
       taskEvents: {
         commentsAfterPrompt: [
-          { authorMatchesAgent: true, contentMatchesExpected: false, contentLength: 13 },
-          { authorMatchesAgent: false, contentMatchesExpected: true, contentLength: 23 },
+          {
+            authorMatchesAgent: true,
+            contentMatchesExpected: false,
+            contentContainsExpected: false,
+            contentLength: 13,
+          },
+          {
+            authorMatchesAgent: false,
+            contentMatchesExpected: true,
+            contentContainsExpected: true,
+            contentLength: 23,
+          },
         ],
       },
       checkpoint: { runtimeSessionPresent: true, lastConsumedEventId: 14 },

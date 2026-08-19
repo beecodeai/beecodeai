@@ -50,6 +50,7 @@ export function buildTurnFailureEvidence(input: TurnFailureEvidenceInput) {
           .map((event) => ({
             authorMatchesAgent: event.authorId === input.agentId,
             contentMatchesExpected: event.content === input.eventContent,
+            contentContainsExpected: (event.content as string).includes(input.eventContent),
             contentLength: (event.content as string).length,
           }))
       : []
