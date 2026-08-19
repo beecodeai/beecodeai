@@ -5,15 +5,8 @@
     {
       "idx": 0,
       "version": "7",
-      "when": 1786986669990,
+      "when": 1787156953680,
       "tag": "0000_canonical-postgresql",
-      "breakpoints": true
-    },
-    {
-      "idx": 1,
-      "version": "7",
-      "when": 1787032279359,
-      "tag": "0001_workdir-cache-text",
       "breakpoints": true
     }
   ]

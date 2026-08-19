@@ -1,5 +1,5 @@
 {
-  "id": "8c97816e-7205-428b-849b-0a56801f0429",
+  "id": "2a9607e5-5f34-49bd-b3e9-82587a7caa94",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -1034,7 +1034,7 @@
         },
         "workdirCacheJson": {
           "name": "workdirCacheJson",
-          "type": "jsonb",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
