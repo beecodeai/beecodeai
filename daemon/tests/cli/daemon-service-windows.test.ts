@@ -29,13 +29,21 @@ describe('Windows daemon scheduled task service', () => {
 
   it('runs lifecycle operations through the scheduled-task backend', async () => {
     const runPowerShell = vi.fn(async () => '')
+    const readTaskState = vi
+      .fn<() => Promise<'Ready' | 'Absent'>>()
+      .mockResolvedValueOnce('Ready')
+      .mockResolvedValueOnce('Ready')
+      .mockResolvedValueOnce('Ready')
+      .mockResolvedValueOnce('Ready')
+      .mockResolvedValueOnce('Ready')
+      .mockResolvedValue('Absent')
     const service = new WindowsDaemonService({
       executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
       hostExecutablePath: 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
       workingDirectory: 'C:\\BeeCodeAI',
       logPath: 'C:\\BeeCodeAI\\logs\\daemon.log',
       runPowerShell,
-      readTaskState: vi.fn(async () => 'Ready'),
+      readTaskState,
       readHealth: vi.fn(async () => false),
     })
 

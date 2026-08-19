@@ -4,7 +4,7 @@ use std::env;
 use std::ffi::OsStr;
 use std::process::Command;
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use serde::Serialize;
 use tauri::Manager;
 
@@ -12,7 +12,16 @@ const BUILD_ID: &str = match option_env!("BEECODEAI_BUILD_ID") {
     Some(value) => value,
     None => "开发构建",
 };
-static STARTUP_ERROR: OnceLock<String> = OnceLock::new();
+static STARTUP_ERROR: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+static LIFECYCLE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+
+fn startup_error() -> &'static Mutex<Option<String>> {
+    STARTUP_ERROR.get_or_init(|| Mutex::new(None))
+}
+
+fn lifecycle_lock() -> &'static Mutex<()> {
+    LIFECYCLE_LOCK.get_or_init(|| Mutex::new(()))
+}
 
 #[derive(Debug, PartialEq, Eq)]
 enum HostMode {
@@ -114,12 +123,13 @@ fn status() -> Result<UiStatus, String> {
             .and_then(|value| value.get("state"))
             .and_then(serde_json::Value::as_str)
             .map(str::to_owned),
-        startup_error: STARTUP_ERROR.get().cloned(),
+        startup_error: startup_error().lock().ok().and_then(|value| value.clone()),
     })
 }
 
 #[tauri::command]
 fn save_config(server_url: String, computer_id: String) -> Result<String, String> {
+    let _guard = lifecycle_lock().lock().map_err(|_| "lifecycle lock poisoned".to_owned())?;
     if server_url.trim().is_empty() || computer_id.trim().is_empty() {
         return Err("Server URL 和 Computer ID 不能为空".to_owned());
     }
@@ -132,13 +142,20 @@ fn save_config(server_url: String, computer_id: String) -> Result<String, String
         computer_id.trim(),
     ])?;
     wait_for_registered()?;
+    if let Ok(mut error) = startup_error().lock() {
+        *error = None;
+    }
     Ok(result)
 }
 
 #[tauri::command]
 fn restart_daemon() -> Result<String, String> {
+    let _guard = lifecycle_lock().lock().map_err(|_| "lifecycle lock poisoned".to_owned())?;
     let result = run_daemon_cli(&["daemon", "restart"])?;
     wait_for_registered()?;
+    if let Ok(mut error) = startup_error().lock() {
+        *error = None;
+    }
     Ok(result)
 }
 
@@ -186,6 +203,7 @@ fn open_logs() -> Result<(), String> {
 
 #[tauri::command]
 fn quit_daemon(app: tauri::AppHandle) -> Result<(), String> {
+    let _guard = lifecycle_lock().lock().map_err(|_| "lifecycle lock poisoned".to_owned())?;
     run_daemon_cli(&["daemon", "stop"])?;
     let status = hidden_command(OsStr::new("powershell.exe"))
         .args([
@@ -223,7 +241,9 @@ fn quit_daemon(app: tauri::AppHandle) -> Result<(), String> {
 
 fn run_gui(start_hidden: bool) {
     if let Err(error) = start_configured_daemon() {
-        let _ = STARTUP_ERROR.set(error);
+        if let Ok(mut startup) = startup_error().lock() {
+            *startup = Some(error);
+        }
     }
     #[cfg(windows)]
     if let Ok(executable) = env::current_exe() {

@@ -4,7 +4,7 @@ import { promisify } from 'node:util'
 
 export const WINDOWS_TASK_NAME = 'BeeCodeAI Daemon v6'
 
-export type WindowsTaskState = 'Unknown' | 'Disabled' | 'Queued' | 'Ready' | 'Running'
+export type WindowsTaskState = 'Unknown' | 'Absent' | 'Disabled' | 'Queued' | 'Ready' | 'Running'
 
 export interface WindowsDaemonServiceResult {
   service: typeof WINDOWS_TASK_NAME
@@ -108,20 +108,18 @@ export function createWindowsDaemonService(
     runPowerShell: defaultPowerShell(),
     runPowerShellFollow: defaultPowerShellFollow(),
     readTaskState: async () => {
-      try {
-        const output = await defaultPowerShell()(
-          `$task = Get-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -ErrorAction Stop\n` +
-            `$task.State`,
-        )
-        const state = output.trim()
-        return ['Unknown', 'Disabled', 'Queued', 'Ready', 'Running'].includes(state)
-          ? (state as WindowsTaskState)
-          : 'Unknown'
-      } catch {
-        return 'Unknown'
-      }
+      if (process.platform !== 'win32') return 'Unknown'
+      const output = await defaultPowerShell()(
+        `$task = Get-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -ErrorAction SilentlyContinue\n` +
+          `if ($null -eq $task) { 'Absent' } else { $task.State }`,
+      )
+      const state = output.trim()
+      return ['Absent', 'Disabled', 'Queued', 'Ready', 'Running'].includes(state)
+        ? (state as WindowsTaskState)
+        : 'Unknown'
     },
     readTaskEnabled: async () => {
+      if (process.platform !== 'win32') return false
       const output = await defaultPowerShell()(
         `$task = Get-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -ErrorAction Stop\n` +
           `$task.Settings.Enabled`,
@@ -197,9 +195,15 @@ export class WindowsDaemonService {
   async uninstall(): Promise<WindowsDaemonServiceResult> {
     await this.stopIfInstalled()
     await this.dependencies.runPowerShell(
-      `Unregister-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -Confirm:$false -ErrorAction SilentlyContinue`,
+      `Unregister-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -Confirm:$false -ErrorAction Stop`,
     )
-    return { service: WINDOWS_TASK_NAME, active: false }
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      if ((await this.dependencies.readTaskState()) === 'Absent') {
+        return { service: WINDOWS_TASK_NAME, active: false }
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    throw new Error('Windows daemon task did not unregister within 2 seconds')
   }
 
   async status(): Promise<WindowsDaemonServiceStatus> {
@@ -209,7 +213,11 @@ export class WindowsDaemonService {
       service: WINDOWS_TASK_NAME,
       active: taskState === 'Running' && health,
       mode: 'scheduled-task',
-      enabled: this.dependencies.readTaskEnabled && process.platform === 'win32'
+      enabled:
+        taskState !== 'Unknown' &&
+        taskState !== 'Absent' &&
+        this.dependencies.readTaskEnabled &&
+        process.platform === 'win32'
         ? await this.dependencies.readTaskEnabled()
         : taskState !== 'Disabled' && taskState !== 'Unknown',
       taskState,
@@ -232,6 +240,6 @@ export class WindowsDaemonService {
 
   private async stopIfInstalled(): Promise<void> {
     const state = await this.dependencies.readTaskState()
-    if (state !== 'Unknown') await this.stop()
+    if (state !== 'Unknown' && state !== 'Absent') await this.stop()
   }
 }

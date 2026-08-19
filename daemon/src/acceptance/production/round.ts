@@ -468,7 +468,9 @@ export async function runProductionRound<T>(
       if (previousPid === undefined) throw new Error('Running Daemon PID is unavailable')
       await dependencies.killProcess(daemon)
       daemon = null
-      const replacement = dependencies.startDaemon(isolation, collectRequestFact)
+      const replacement = scheduledTask
+        ? ({ scheduledTask } as ProcessHandle)
+        : dependencies.startDaemon(isolation, collectRequestFact)
       daemon = replacement
       const currentPid = scheduledTask
         ? await waitForValue(async () => {

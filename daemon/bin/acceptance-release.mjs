@@ -59,18 +59,7 @@ async function verifyWindowsScheduledTask() {
     "$name = 'BeeCodeAI Daemon v6'",
     '$task = Get-ScheduledTask -TaskName $name -ErrorAction Stop',
     "if ([string]::IsNullOrWhiteSpace([string]$task.Principal.UserId)) { throw 'BeeCodeAI task principal is missing' }",
-    'Start-ScheduledTask -TaskName $name',
-    'for ($i = 0; $i -lt 60; $i++) {',
-    "  try { if ((Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:9690/api/daemon/status' -TimeoutSec 1).StatusCode -eq 200) { break } } catch {}",
-    "  if ($i -eq 59) { throw 'BeeCodeAI task did not become healthy' }",
-    '  Start-Sleep -Milliseconds 250',
-    '}',
-    'Stop-ScheduledTask -TaskName $name -ErrorAction Stop',
-    'for ($i = 0; $i -lt 60; $i++) {',
-    "  $current = Get-ScheduledTask -TaskName $name -ErrorAction Stop; if ([string]$current.State -ne 'Running') { exit 0 }",
-    '  Start-Sleep -Milliseconds 250',
-    '}',
-    "throw 'BeeCodeAI task did not stop'",
+    "if ([string]$task.Actions[0].Execute -notlike '*beecodeai-desktop.exe') { throw 'BeeCodeAI task does not use the native desktop host' }",
   ].join('\n')
   await runCommand(
     'powershell.exe',
@@ -128,20 +117,26 @@ export async function runReleaseAcceptance(args) {
   let installedDesktopExecutable
   let setupPath
   let windowsDataMarker
+  let setupSucceeded = false
+  let markerCreated = false
+  let primaryError
+  let result
   try {
     if (options.target.startsWith('windows-')) {
-    const manifest = JSON.parse(await Bun.file(options.manifestPath).text())
-    setupPath = join(
-      dirname(options.manifestPath),
-      manifest.targets.find((item) => item.target === options.target).setup.file,
-    )
-    await runCommand(setupPath, ['/S'], dirname(setupPath))
-    windowsDataMarker = await prepareWindowsDataMarker()
-    await verifyWindowsScheduledTask()
-    const localAppData = process.env.LOCALAPPDATA
-    if (!localAppData) throw new Error('LOCALAPPDATA is required for Windows acceptance')
-    installedExecutable = join(localAppData, 'BeeCodeAI', 'beecodeai.exe')
+      const localAppData = process.env.LOCALAPPDATA
+      if (!localAppData) throw new Error('LOCALAPPDATA is required for Windows acceptance')
+      installedExecutable = join(localAppData, 'BeeCodeAI', 'beecodeai.exe')
       installedDesktopExecutable = join(localAppData, 'BeeCodeAI', 'beecodeai-desktop.exe')
+      const manifest = JSON.parse(await Bun.file(options.manifestPath).text())
+      setupPath = join(
+        dirname(options.manifestPath),
+        manifest.targets.find((item) => item.target === options.target).setup.file,
+      )
+      await runCommand(setupPath, ['/S'], dirname(setupPath))
+      setupSucceeded = true
+      windowsDataMarker = await prepareWindowsDataMarker()
+      markerCreated = true
+      await verifyWindowsScheduledTask()
     }
     const artifact = verifyReleaseArtifact({
       ...options,
@@ -160,32 +155,48 @@ export async function runReleaseAcceptance(args) {
     }
     const entry = pathToFileURL(join(daemonRoot, 'dist/acceptance/production/run-production.js')).href
     const { runProduction } = await import(`${entry}?release=${Date.now()}`)
-    return await runProduction(
+    result = await runProduction(
       { diagnosticOnly: false, envFile: options.envFile, runtime: null },
       sourceEvidence,
     )
+  } catch (error) {
+    primaryError = error
   } finally {
+    const cleanupErrors = []
     try {
-      if (setupPath) {
+      if (setupSucceeded && setupPath) {
         const uninstaller = join(dirname(installedExecutable), 'uninstall.exe')
         await runCommand(uninstaller, ['/S'], dirname(uninstaller))
-        await verifyWindowsUninstall(windowsDataMarker)
+        if (markerCreated) await verifyWindowsUninstall(windowsDataMarker)
       }
+    } catch (error) {
+      cleanupErrors.push(error)
     } finally {
-      if (windowsDataMarker) {
+      if (markerCreated && windowsDataMarker) {
         const cleanup = [
           "$ErrorActionPreference = 'Stop'",
           "$data = Join-Path $env:USERPROFILE '.beecodeai-v6'",
           `Remove-Item -LiteralPath (Join-Path $data '${windowsDataMarker.name}') -Force -ErrorAction Stop`,
         ].join('\n')
-        await runCommand(
-          'powershell.exe',
-          ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', cleanup],
-          process.cwd(),
-        )
+        try {
+          await runCommand(
+            'powershell.exe',
+            ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', cleanup],
+            process.cwd(),
+          )
+        } catch (error) {
+          cleanupErrors.push(error)
+        }
       }
     }
+    if (cleanupErrors.length > 0) {
+      throw primaryError === undefined
+        ? new AggregateError(cleanupErrors, 'Windows acceptance cleanup failed')
+        : new AggregateError([primaryError, ...cleanupErrors], 'Windows acceptance failed and cleanup failed')
+    }
   }
+  if (primaryError !== undefined) throw primaryError
+  return result
 }
 
 if (
