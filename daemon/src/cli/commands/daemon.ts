@@ -28,7 +28,7 @@ import { resolveSelfInvocation } from '../../services/self-invocation'
 import { assertServiceInstallInvocation, installDaemon } from '../daemon-install'
 import { LinuxDaemonService, resolveLinuxInstallTarget } from '../daemon-service-linux'
 import { MACOS_SERVICE_LABEL, MacOSDaemonService } from '../daemon-service-macos'
-import { WindowsDaemonService } from '../daemon-service-windows'
+import { createWindowsDaemonService } from '../daemon-service-windows'
 import { ensureMacOSCodeSignature } from '../launch-agent'
 import { addPublicCommand } from '../public-command-metadata'
 import { output, resolveServicePort } from '../shared'
@@ -102,16 +102,11 @@ function linuxDaemonService(
 }
 
 function windowsDaemonService() {
-  return new WindowsDaemonService(async () => {
-    try {
-      const response = await fetch(`http://localhost:${DEPLOY_PORT}/api/daemon/status`, {
-        signal: AbortSignal.timeout(1000),
-      })
-      return response.ok
-    } catch {
-      return false
-    }
-  })
+  const home = homedir()
+  return createWindowsDaemonService(
+    join(home, 'AppData', 'Local', 'BeeCodeAI', 'bin', 'beecodeai.exe'),
+    home,
+  )
 }
 
 function macOSInstallService(home: string, executablePath: string) {
@@ -229,7 +224,7 @@ export function registerDaemonCommands(program: Command): void {
     .action(async () => {
       if (process.platform === 'win32') {
         const result = await windowsDaemonService().uninstall()
-        console.log(result.message)
+        console.log(`任务: ${result.service}，状态: ${result.active ? '运行中' : '已停止'}`)
         return
       }
       if (process.platform === 'darwin') {
@@ -248,7 +243,7 @@ export function registerDaemonCommands(program: Command): void {
     .action(async () => {
       if (process.platform === 'win32') {
         const result = await windowsDaemonService().start()
-        console.log(result.message)
+        console.log(`任务: ${result.service}，状态: ${result.active ? '运行中' : '已停止'}`)
         return
       }
       if (process.platform === 'darwin') {
@@ -267,7 +262,7 @@ export function registerDaemonCommands(program: Command): void {
     .action(async () => {
       if (process.platform === 'win32') {
         const result = await windowsDaemonService().stop()
-        console.log(result.message)
+        console.log(`任务: ${result.service}，状态: ${result.active ? '运行中' : '已停止'}`)
         return
       }
       if (process.platform === 'darwin') {
@@ -286,7 +281,7 @@ export function registerDaemonCommands(program: Command): void {
     .action(async () => {
       if (process.platform === 'win32') {
         const result = await windowsDaemonService().restart()
-        console.log(result.message)
+        console.log(`任务: ${result.service}，状态: ${result.active ? '运行中' : '已停止'}`)
         return
       }
       if (process.platform === 'darwin') {
@@ -304,20 +299,13 @@ export function registerDaemonCommands(program: Command): void {
     .description('查看 daemon 状态')
     .action(async () => {
       if (process.platform === 'win32') {
-        let active = false
-        try {
-          const response = await fetch(`http://localhost:${DEPLOY_PORT}/api/daemon/status`, {
-            signal: AbortSignal.timeout(3000),
-          })
-          active = response.ok
-        } catch {
-          active = false
-        }
-        const statusData = { service: 'unavailable', active, mode: 'foreground' }
+        const statusData = await windowsDaemonService().status()
         output(statusData, (data) => {
           const d = data as typeof statusData
-          console.log('服务: unavailable (Windows 不支持系统服务)')
-          console.log(`前台 Daemon: ${d.active ? '运行中' : '未运行'}`)
+          console.log(`任务: ${d.service}`)
+          console.log(`状态: ${d.active ? '运行中' : '未运行'}`)
+          console.log(`任务状态: ${d.taskState}`)
+          console.log(`Daemon health: ${d.health ? '正常' : '不可用'}`)
         })
         return
       }
@@ -435,8 +423,7 @@ export function registerDaemonCommands(program: Command): void {
     .option('-f, --follow', '实时跟踪日志')
     .action(async (opts: { lines: string; follow?: boolean }) => {
       if (process.platform === 'win32') {
-        const result = await windowsDaemonService().logs()
-        console.log(result.message)
+        await windowsDaemonService().logs(opts.lines, opts.follow ?? false)
         return
       }
       if (process.platform === 'darwin') {

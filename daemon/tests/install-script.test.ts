@@ -42,4 +42,13 @@ describe('release install.sh contract', () => {
     expect(script).not.toMatch(/versions|current|ln -s/)
     expect(script).not.toMatch(/service|plist|codesign|stop|restart/i)
   })
+
+  it('snapshots the old Windows executable and task before replacement and restores both on failure', async () => {
+    const script = await readFile(powershellScriptPath, 'utf8')
+    expect(script).toContain('Export-ScheduledTask')
+    expect(script).toContain('Copy-Item -LiteralPath $Destination -Destination $Backup')
+    expect(script).toContain('Register-ScheduledTask -TaskName $TaskName -Xml')
+    expect(script).toContain('BeeCodeAI install failed and was rolled back')
+    expect(script).toContain('LastTaskResult')
+  })
 })

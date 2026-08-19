@@ -1,26 +1,68 @@
-import { describe, expect, it } from 'vitest'
-import { WindowsDaemonService } from '../../src/cli/daemon-service-windows'
+import { describe, expect, it, vi } from 'vitest'
+import {
+  generateWindowsTaskScript,
+  WINDOWS_TASK_NAME,
+  WindowsDaemonService,
+} from '../../src/cli/daemon-service-windows'
 
-describe('Windows daemon service boundary', () => {
-  it('reports unavailable service operations without claiming success', async () => {
-    const service = new WindowsDaemonService(async () => false)
-
-    await expect(service.install()).resolves.toMatchObject({
-      service: 'unavailable',
-      message: expect.stringContaining('daemon run'),
+describe('Windows daemon scheduled task service', () => {
+  it('generates a current-user logon task that preserves the daemon executable environment', () => {
+    const script = generateWindowsTaskScript({
+      executablePath: 'C:\\Users\\alice\\AppData\\Local\\BeeCodeAI\\bin\\beecodeai.exe',
+      workingDirectory: 'C:\\Users\\alice\\AppData\\Local\\BeeCodeAI',
+      logPath: 'C:\\Users\\alice\\AppData\\Local\\BeeCodeAI\\logs\\daemon.log',
+      taskName: WINDOWS_TASK_NAME,
     })
-    await expect(service.start()).resolves.toMatchObject({ service: 'unavailable' })
-    await expect(service.stop()).resolves.toMatchObject({ service: 'unavailable' })
-    await expect(service.restart()).resolves.toMatchObject({ service: 'unavailable' })
-    await expect(service.uninstall()).resolves.toMatchObject({ service: 'unavailable' })
+
+    expect(script).toContain('New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME')
+    expect(script).toContain('New-ScheduledTaskSettingsSet -StartWhenAvailable')
+    expect(script).toContain('daemon run')
+    expect(script).toContain('Register-ScheduledTask')
+    expect(script).toContain("-Argument 'daemon run'")
+    expect(script).toContain("$env:BUN_FEATURE_FLAG_NO_ORPHANS = '1'")
   })
 
-  it('distinguishes the unavailable service from a reachable foreground daemon', async () => {
-    const service = new WindowsDaemonService(async () => true)
+  it('runs lifecycle operations through the scheduled-task backend', async () => {
+    const runPowerShell = vi.fn(async () => '')
+    const service = new WindowsDaemonService({
+      executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
+      workingDirectory: 'C:\\BeeCodeAI',
+      logPath: 'C:\\BeeCodeAI\\logs\\daemon.log',
+      runPowerShell,
+      readTaskState: vi.fn(async () => 'Running'),
+      readHealth: vi.fn(async () => true),
+    })
+
+    await expect(service.install()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: true })
+    await expect(service.start()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: true })
+    await expect(service.stop()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: false })
+    await expect(service.restart()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: true })
+    await expect(service.uninstall()).resolves.toEqual({
+      service: WINDOWS_TASK_NAME,
+      active: false,
+    })
+    expect(runPowerShell).toHaveBeenCalled()
+    expect(runPowerShell.mock.calls.map(([script]) => script).join('\n')).not.toContain(
+      'Get-CimInstance Win32_Process',
+    )
+  })
+
+  it('reports task and health state separately', async () => {
+    const service = new WindowsDaemonService({
+      executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
+      workingDirectory: 'C:\\BeeCodeAI',
+      logPath: 'C:\\BeeCodeAI\\logs\\daemon.log',
+      runPowerShell: vi.fn(async () => ''),
+      readTaskState: vi.fn(async () => 'Ready'),
+      readHealth: vi.fn(async () => false),
+    })
+
     await expect(service.status()).resolves.toEqual({
-      service: 'unavailable',
-      active: true,
-      mode: 'foreground',
+      service: WINDOWS_TASK_NAME,
+      active: false,
+      mode: 'scheduled-task',
+      taskState: 'Ready',
+      health: false,
     })
   })
 })
