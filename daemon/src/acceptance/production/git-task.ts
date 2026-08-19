@@ -1060,6 +1060,10 @@ export async function runMinimalGitTask({
       const data = event?.data as Record<string, unknown> | undefined
       return event?.type === 'turn-ended' && data?.outcome === 'completed'
     }).length
+    const workerRecoveryBaselineReader = new SessionMessageReader(sessionId, storePath)
+    const workerRecoveryBaselineSeq = workerRecoveryBaselineReader.maxSeq()
+    workerRecoveryBaselineReader.close()
+    const workerRecoveryRequestBaseline = requestFacts.length
     const workerRecoveryPrompt = buildRecoveryToolPrompt(
       'Worker recovery turn',
       workerRecoveryNonce,
@@ -1069,22 +1073,32 @@ export async function runMinimalGitTask({
       taskId,
       content: workerRecoveryPrompt,
     })
-    await waitFor(async () => {
-      const events = await rpc(serverUrl, 'task/getEvents', { taskId, afterEventId: 0 })
-      const items = Array.isArray(events.items) ? (events.items as Record<string, unknown>[]) : []
-      return hasAgentCommentAfterPrompt(items, workerRecoveryPrompt, agentId) ? true : undefined
-    }, 'Git Task Worker recovery comment')
-    await waitFor(
-      async () =>
-        stream.frames.filter((frame) => {
-          const event = frame.event as Record<string, unknown> | undefined
-          const data = event?.data as Record<string, unknown> | undefined
-          return event?.type === 'turn-ended' && data?.outcome === 'completed'
-        }).length > completedBeforeWorkerRecovery
-          ? true
-          : undefined,
-      'Git Task Worker recovery completed turn',
-    )
+    try {
+      await waitFor(async () => {
+        const events = await rpc(serverUrl, 'task/getEvents', { taskId, afterEventId: 0 })
+        const items = Array.isArray(events.items) ? (events.items as Record<string, unknown>[]) : []
+        return hasAgentCommentAfterPrompt(items, workerRecoveryPrompt, agentId) ? true : undefined
+      }, 'Git Task Worker recovery comment')
+      await waitFor(
+        async () =>
+          stream.frames.filter((frame) => {
+            const event = frame.event as Record<string, unknown> | undefined
+            const data = event?.data as Record<string, unknown> | undefined
+            return event?.type === 'turn-ended' && data?.outcome === 'completed'
+          }).length > completedBeforeWorkerRecovery
+            ? true
+            : undefined,
+        'Git Task Worker recovery completed turn',
+      )
+    } catch (error) {
+      await rethrowWithTurnEvidence(
+        error,
+        'worker-recovery',
+        workerRecoveryPrompt,
+        workerRecoveryBaselineSeq,
+        workerRecoveryRequestBaseline,
+      )
+    }
     const directEndpoints = await verifyCompiledCliDirectEndpoints({
       context: { serverUrl, daemonUrl, sessionId, agentId, taskId },
       commentContent: `routing-${nonce}`,
