@@ -396,9 +396,9 @@ describe('production Git Task WS subscription', () => {
     expect(hasAgentCommentAfterPrompt(events, 'recovery prompt', 8)).toBe(false)
   })
 
-  it('builds a single deterministic recovery tool command', () => {
+  it('builds a single deterministic recovery API command', () => {
     expect(buildRecoveryToolPrompt('Recovery turn', 'nonce-123', 42)).toBe(
-      "Recovery turn: Your only action must be to invoke the Bash tool immediately with exactly `/bin/bash -lc '/usr/bin/printf nonce-123 > runtime-nonce-123.txt && beecodeai comment create --task-id 42 --content nonce-123'`. Do not send text or finish the turn before invoking that tool.",
+      'Recovery turn: Your only action must be to invoke the Bash tool immediately with exactly `beecodeai comment create --task-id 42 --content nonce-123`. Do not send text or finish the turn before invoking that tool.',
     )
   })
 

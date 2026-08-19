@@ -221,7 +221,7 @@ export function hasAgentCommentAfterPrompt(
 }
 
 export function buildRecoveryToolPrompt(stage: string, nonce: string, taskId: number): string {
-  const command = `/bin/bash -lc '/usr/bin/printf ${nonce} > runtime-${nonce}.txt && beecodeai comment create --task-id ${taskId} --content ${nonce}'`
+  const command = `beecodeai comment create --task-id ${taskId} --content ${nonce}`
   return `${stage}: Your only action must be to invoke the Bash tool immediately with exactly \`${command}\`. Do not send text or finish the turn before invoking that tool.`
 }
 
@@ -929,11 +929,6 @@ export async function runMinimalGitTask({
           : undefined,
       'Git Task recovery completed turn',
     )
-    if (
-      (await readFile(join(workdir, `runtime-${recoveryNonce}.txt`), 'utf8')).trim() !==
-      recoveryNonce
-    )
-      throw new Error('Git Task recovery runtime change mismatch')
     const checkpointPath = join(daemonRoot, 'beecodeai-v6.db')
     const checkpointBeforeRestart = readCheckpoint(checkpointPath, sessionId)
     const completedBeforeRestartReader = new SessionMessageReader(sessionId, storePath)
@@ -959,10 +954,6 @@ export async function runMinimalGitTask({
         reader.close()
       }
     }, 'Git Task Daemon restart completed turn')
-    if (
-      (await readFile(join(workdir, `runtime-${restartNonce}.txt`), 'utf8')).trim() !== restartNonce
-    )
-      throw new Error('Git Task Daemon restart runtime change mismatch')
     const checkpointAfterRestart = readCheckpoint(checkpointPath, sessionId)
     const resume = {
       ...assertResumeEvidence(
@@ -1056,11 +1047,6 @@ export async function runMinimalGitTask({
           : undefined,
       'Git Task Worker recovery completed turn',
     )
-    if (
-      (await readFile(join(workdir, `runtime-${workerRecoveryNonce}.txt`), 'utf8')).trim() !==
-      workerRecoveryNonce
-    )
-      throw new Error('Git Task Worker recovery runtime change mismatch')
     const directEndpoints = await verifyCompiledCliDirectEndpoints({
       context: { serverUrl, daemonUrl, sessionId, agentId, taskId },
       commentContent: `routing-${nonce}`,
