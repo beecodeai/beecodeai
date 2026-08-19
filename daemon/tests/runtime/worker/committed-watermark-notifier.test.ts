@@ -65,4 +65,22 @@ describe('CommittedWatermarkNotifier', () => {
     expect(send).toHaveBeenCalledOnce()
     expect(onError).toHaveBeenCalledWith(error)
   })
+
+  it('does not lose a higher watermark arriving while a lower one fails', async () => {
+    let rejectFirst!: (error: Error) => void
+    const send = vi
+      .fn()
+      .mockImplementationOnce(() => new Promise<void>((_resolve, reject) => (rejectFirst = reject)))
+      .mockResolvedValue(undefined)
+    const onError = vi.fn()
+    const notifier = new CommittedWatermarkNotifier({ send, retryDelaysMs: [], onError })
+
+    const first = notifier.notify(3)
+    const higher = notifier.notify(4)
+    rejectFirst(new Error('daemon unavailable'))
+    await Promise.all([first, higher])
+
+    expect(send.mock.calls.map(([watermark]) => watermark)).toEqual([3, 4])
+    expect(onError).toHaveBeenCalledOnce()
+  })
 })

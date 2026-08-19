@@ -286,6 +286,23 @@ describe('Pi Worker committed message projection', () => {
     writer.close()
   })
 
+  it('keeps a closed session terminal when local final projection fails', async () => {
+    const onSessionClosed = vi.fn()
+    const onSessionDead = vi.fn()
+    const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionClosed, onSessionDead })
+    const { entry, writer } = setup(makeHandle(), registry)
+    entry.messageReader!.listAfter = vi.fn(() => {
+      throw new Error('SQLiteError: disk I/O error')
+    })
+
+    await expect(registry.close(335153)).resolves.toBeUndefined()
+
+    expect(registry.get(335153)).toBeUndefined()
+    expect(onSessionClosed).toHaveBeenCalledOnce()
+    expect(onSessionDead).not.toHaveBeenCalled()
+    writer.close()
+  })
+
   it('reconciles durable rows and marks the session dead after an unexpected Worker exit', () => {
     const onSessionDead = vi.fn()
     const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionDead })

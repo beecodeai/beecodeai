@@ -12,7 +12,7 @@ interface ManagedWorker {
   handle: { runtimeSessionId: string }
   messageStorePath: string
   activate(): Promise<void>
-  abort(): Promise<void>
+  abort(projectFinalWatermark?: boolean): Promise<void>
   warnings: string[]
 }
 
@@ -165,7 +165,7 @@ export async function openManagedRuntime(
     const cleanupErrors: unknown[] = []
     if (worker) {
       try {
-        await worker.abort()
+        await worker.abort(published)
       } catch (caught) {
         cleanupErrors.push(caught)
       }

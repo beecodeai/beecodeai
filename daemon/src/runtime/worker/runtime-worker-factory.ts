@@ -115,7 +115,7 @@ export async function createRuntimeWorkerSession(
   handle: WorkerRuntimeSessionHandle
   messageStorePath: string
   activate(): Promise<void>
-  abort(): Promise<void>
+  abort(projectFinalWatermark?: boolean): Promise<void>
   warnings: string[]
 }> {
   const requestedRuntimeType: string | undefined = options.runtimeType
@@ -260,10 +260,15 @@ export async function createRuntimeWorkerSession(
       ),
       messageStorePath,
       activate: () => supervisor.activate(),
-      abort: async () => {
+      abort: async (projectFinalWatermark = false) => {
         try {
           await supervisor.shutdown(async () => {
-            await activeClient.request('/api/worker/close')
+            const result = (await activeClient.request('/api/worker/close')) as {
+              committedThrough: number
+            }
+            if (projectFinalWatermark) {
+              options.registry.projectWorkerMessages(options.sessionId, result.committedThrough)
+            }
           })
         } finally {
           runtimeWorkerRegistry.unregister(options.sessionId, workerInstanceId)

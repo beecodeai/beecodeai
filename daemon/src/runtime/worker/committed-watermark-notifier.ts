@@ -45,6 +45,7 @@ export class CommittedWatermarkNotifier {
         } catch (loggingError) {
           console.error('committed watermark notification error logger failed', loggingError)
         }
+        if (this.highestRequested > target) continue
         return
       }
       this.notifiedThrough = target

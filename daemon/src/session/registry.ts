@@ -328,7 +328,7 @@ export class SessionRegistry {
     try {
       entry.projector.projectThrough(committedThrough)
     } catch (error) {
-      entry.buffer.fail(error)
+      this.failMessageStream(entry, error)
       console.error(`[session-registry] message projection failed for ${sessionId}:`, error)
       throw new RpcError(
         'MessageProjectionFailed',
@@ -566,6 +566,7 @@ export class SessionRegistry {
     // terminal 是已提交 control fact；projector 负责内部清理与 terminal wire。
     const timestamp = Date.now()
     if (entry.messageWriter) {
+      let result: ReturnType<SessionMessageWriter['append']>
       try {
         const terminalFact = {
           type: 'session-terminal' as const,
@@ -574,7 +575,7 @@ export class SessionRegistry {
           details: terminalDetails,
         }
         const terminalContent = JSON.stringify({ reason: 'closed' })
-        const result = entry.messageWriter.append(
+        result = entry.messageWriter.append(
           {
             runtimeType: entry.runtimeType,
             kind: 'raw',
@@ -594,13 +595,27 @@ export class SessionRegistry {
             },
           ],
         )
-        this.projectCommitted(entry, result.committedThrough, result.normalizedMessages)
       } catch (err) {
         console.error(
           `[session-registry] store write failed on close ${sessionId}, not broadcasting:`,
           err,
         )
         this.failProjection(entry, err)
+        return cleanupOutcome
+      }
+      try {
+        this.projectCommitted(entry, result.committedThrough, result.normalizedMessages)
+      } catch (projectionError) {
+        this.failMessageStream(entry, projectionError)
+        console.error(
+          `[session-registry] final message projection failed on close ${sessionId}:`,
+          projectionError,
+        )
+        entry.buffer.markCompleted()
+        this.releaseMessageResources(entry)
+        this.entries.delete(sessionId)
+        this.buffers.remove(sessionId)
+        this.publishClosed(sessionId, closeInfo)
         return cleanupOutcome
       }
     } else {
@@ -650,10 +665,11 @@ export class SessionRegistry {
   writeUserPrompt(sessionId: number, text: string): void {
     const entry = this.entries.get(sessionId)
     if (!entry?.messageWriter) return
+    let result: ReturnType<SessionMessageWriter['append']>
     try {
       const rawContent = JSON.stringify({ role: 'user', content: text })
       const normContent = JSON.stringify({ text })
-      const result = entry.messageWriter.append(
+      result = entry.messageWriter.append(
         {
           runtimeType: entry.runtimeType,
           kind: 'raw',
@@ -671,10 +687,19 @@ export class SessionRegistry {
           },
         ],
       )
-      this.projectCommitted(entry, result.committedThrough, result.normalizedMessages)
     } catch (err) {
       console.error(`[session-registry] writeUserPrompt failed for ${sessionId}:`, err)
       this.failProjection(entry, err)
+      return
+    }
+    try {
+      this.projectCommitted(entry, result.committedThrough, result.normalizedMessages)
+    } catch (projectionError) {
+      this.failMessageStream(entry, projectionError)
+      console.error(
+        `[session-registry] user prompt projection failed for ${sessionId}:`,
+        projectionError,
+      )
     }
   }
 
@@ -852,6 +877,12 @@ export class SessionRegistry {
       code: 'MESSAGE_PROJECTION_FAILED',
       message,
     })
+  }
+
+  /** Reader/projector faults terminate only the current message stream. */
+  private failMessageStream(entry: SessionEntry, error: unknown): void {
+    if (!this.entries.has(entry.sessionId)) return
+    entry.buffer.fail(error)
   }
 
   /** Fails an active session when any readonly projection consumer detects a store fault. */
