@@ -1,7 +1,12 @@
 import { invoke } from '@tauri-apps/api/core'
 import './style.css'
 
-type UiStatus = { configured: boolean; output: string }
+type UiStatus = {
+  configured: boolean
+  server_url: string | null
+  computer_id: number | null
+  output: string
+}
 const app = document.querySelector<HTMLDivElement>('#app')!
 app.innerHTML = `
   <section class="shell">
@@ -28,7 +33,16 @@ function showError(error: unknown) {
 async function refresh() {
   try {
     const value = await invoke<UiStatus>('status')
-    byId('status').textContent = value.configured ? value.output || '已配置' : '需要配置'
+    const daemon = value.output ? JSON.parse(value.output) as { active?: boolean; health?: boolean; taskState?: string } : {}
+    byId('status').textContent = !value.configured
+      ? '需要配置'
+      : daemon.active && daemon.health
+        ? '运行中'
+        : daemon.taskState === 'Running'
+          ? '启动中'
+          : '已停止'
+    byId<HTMLInputElement>('server').value = value.server_url ?? ''
+    byId<HTMLInputElement>('computer').value = value.computer_id ? String(value.computer_id) : ''
     errorBox.hidden = true
   } catch (error) {
     showError(error)

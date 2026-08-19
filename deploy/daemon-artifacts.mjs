@@ -119,12 +119,13 @@ function packageTarget({
 		definition.platform === "windows" ? "BeeCodeAI-Setup.exe" : "install.sh";
 	copyFileSync(rawBinary, join(packageDir, binaryName));
 	const setupPath = windowsSetupPath ?? join(releaseDir, installerName);
+	let desktopAudit;
 	if (definition.platform === "windows") {
 		if (!existsSync(setupPath)) throw new Error(`Windows Setup artifact is required: ${setupPath}`);
 		if (!windowsDesktopPath || !windowsDesktopAuditPath) {
 			throw new Error("Windows Desktop artifact and audit are required");
 		}
-		const desktopAudit = JSON.parse(readFileSync(windowsDesktopAuditPath, "utf8"));
+		desktopAudit = JSON.parse(readFileSync(windowsDesktopAuditPath, "utf8"));
 		if (desktopAudit.buildId !== buildId || desktopAudit.sha256 !== sha256(windowsDesktopPath)) {
 			throw new Error(`Desktop audit mismatch: ${target}`);
 		}
@@ -157,7 +158,7 @@ function packageTarget({
 		}
 		: undefined;
 	return {
-		audit: { ...audit, target },
+			audit: { ...audit, target, ...(desktopAudit ? { desktop: desktopAudit } : {}) },
 		manifest: {
 			target,
 			platform: definition.platform,

@@ -3,7 +3,7 @@
 use std::env;
 use std::process::Command;
 use std::path::{Path, PathBuf};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, PartialEq, Eq)]
 enum HostMode {
@@ -279,7 +279,26 @@ mod windows_host {
 #[derive(Debug, Serialize)]
 struct UiStatus {
     configured: bool,
+    server_url: Option<String>,
+    computer_id: Option<u64>,
     output: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DaemonConfig {
+    server_url: String,
+    computer_id: u64,
+}
+
+fn read_daemon_config() -> Result<Option<DaemonConfig>, String> {
+    if !config_path().is_file() {
+        return Ok(None);
+    }
+    let text = std::fs::read_to_string(config_path()).map_err(|error| error.to_string())?;
+    serde_json::from_str(&text)
+        .map(Some)
+        .map_err(|error| format!("invalid daemon config: {error}"))
 }
 
 fn run_daemon_cli(arguments: &[&str]) -> Result<String, String> {
@@ -300,8 +319,11 @@ fn run_daemon_cli(arguments: &[&str]) -> Result<String, String> {
 
 #[tauri::command]
 fn status() -> Result<UiStatus, String> {
+    let config = read_daemon_config()?;
     Ok(UiStatus {
-        configured: config_path().is_file(),
+        configured: config.is_some(),
+        server_url: config.as_ref().map(|value| value.server_url.clone()),
+        computer_id: config.as_ref().map(|value| value.computer_id),
         output: run_daemon_cli(&["daemon", "status", "--json"])?
             .trim()
             .to_owned(),
@@ -352,13 +374,41 @@ fn quit_daemon() -> Result<(), String> {
         .status()
         .map_err(|error| error.to_string())?;
     if status.success() {
-        Ok(())
+        let autostart = Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                "Remove-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -Name 'BeeCodeAI' -ErrorAction SilentlyContinue",
+            ])
+            .status()
+            .map_err(|error| error.to_string())?;
+        if autostart.success() { Ok(()) } else { Err(format!("disable desktop autostart failed: {autostart}")) }
     } else {
         Err(format!("disable scheduled task failed: {status}"))
     }
 }
 
 fn run_gui() {
+    #[cfg(windows)]
+    if let Ok(executable) = env::current_exe() {
+        let value = format!("\"{}\"", executable.display());
+        let _ = Command::new("reg.exe")
+            .args([
+                "add",
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+                "/v",
+                "BeeCodeAI",
+                "/t",
+                "REG_SZ",
+                "/d",
+                &value,
+                "/f",
+            ])
+            .status();
+    }
     tauri::Builder::default()
         .setup(|app| {
             let open = tauri::menu::MenuItem::with_id(app, "open", "打开", true, None::<&str>)?;

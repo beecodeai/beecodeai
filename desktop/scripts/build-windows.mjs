@@ -21,7 +21,7 @@ function run(command, args) {
     child.once('exit', (code) => code === 0 ? resolvePromise() : reject(new Error(`${command} exited ${code}`)))
   })
 }
-await run('npm', ['install'])
+await run('npm', ['ci'])
 await run('npm', ['run', 'build'])
 await run('npx', ['tauri', 'build', '--no-bundle', '--target', 'x86_64-pc-windows-msvc'])
 const desktopExe = join(root, 'src-tauri', 'target', 'x86_64-pc-windows-msvc', 'release', 'beecodeai-desktop.exe')
