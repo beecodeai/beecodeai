@@ -216,16 +216,9 @@ describe('daemon ingress', () => {
     await fixture()
     const bytes = new Uint8Array([0, 255, 1, 2, 3])
     const form = new FormData()
-    form.set('sessionId', 1)
-    form.set(
-      'metadata',
-      JSON.stringify({
-        filename: 'fixture.bin',
-        mediaType: 'application/x-test',
-      }),
-    )
-    form.set('file', new File([bytes], 'ignored'))
-    const u = await fetch(`${base}/api/daemon/attachment/upload`, {
+    form.set('taskId', '1')
+    form.set('file', new File([bytes], 'fixture.bin', { type: 'application/x-test' }))
+    const u = await fetch(`${base}/api/attachment/upload`, {
       method: 'POST',
       body: form,
     })
@@ -246,17 +239,10 @@ describe('daemon ingress', () => {
   it('downloads an empty session attachment with canonical zero length', async () => {
     await fixture()
     const form = new FormData()
-    form.set('sessionId', 1)
-    form.set(
-      'metadata',
-      JSON.stringify({
-        filename: 'empty.bin',
-        mediaType: 'application/octet-stream',
-      }),
-    )
-    form.set('file', new File([], 'ignored'))
+    form.set('taskId', '1')
+    form.set('file', new File([], 'empty.bin', { type: 'application/octet-stream' }))
     const uploaded = (await (
-      await fetch(`${base}/api/daemon/attachment/upload`, {
+      await fetch(`${base}/api/attachment/upload`, {
         method: 'POST',
         body: form,
       })
