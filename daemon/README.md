@@ -82,6 +82,8 @@ fresh install 运行 checkpoint-only migration。升级时只有与冻结旧 Dae
 
 Linux/macOS 安装包安装并重启各自的用户服务；Windows 使用唯一的 `BeeCodeAI-Setup.exe` 图形安装包，安装完成直接打开主界面。Windows 登录后由当前用户 Scheduled Task 启动 Desktop native host，Daemon、Worker 和 Runtime 子进程由 Job Object 统一回收。
 
+Windows Desktop 控制面、native host 和 NSIS 安装器是此 Daemon 的独立子工程，源码位于 [`desktop/`](./desktop/)。它不构成仓库的第四个产品，也不与 Daemon 的 Node/Rust 工具链合并。
+
 Linux 安装固定 systemd 服务，macOS 安装当前用户 LaunchAgent；Windows 使用唯一的 `BeeCodeAI-Setup.exe` 图形安装包，登录后由当前用户 Scheduled Task 常驻运行。升级和卸载保留 `~/.beecodeai-v6`。完整构建、路径、Windows 命令和安装后验收见 [`../docs/release-build.md`](../docs/release-build.md)。
 
 ## 开发与验证

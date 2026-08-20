@@ -151,3 +151,13 @@ test("publishes Windows as one Setup executable with daemon and desktop audit re
 		size: statSync(desktop).size,
 	});
 });
+
+test("builds the Windows Desktop from the Daemon subproject", () => {
+	const source = readFileSync(resolve("deploy/build-products.mjs"), "utf8");
+	assert.match(source, /daemon\/desktop\/scripts\/build-windows\.mjs/);
+	assert.match(
+		source,
+		/"daemon", "desktop", "src-tauri", "target", "x86_64-pc-windows-msvc"/,
+	);
+	assert.doesNotMatch(source, /"desktop\/scripts\/build-windows\.mjs"/);
+});

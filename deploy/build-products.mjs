@@ -109,12 +109,12 @@ export async function buildDaemon(
 			const windowsOutput = join(context.distDir, "windows");
 			const windowsDaemon = join(rawDir, "beecodeai-windows-x64.exe");
 			run(process.execPath, [
-				"desktop/scripts/build-windows.mjs",
+				"daemon/desktop/scripts/build-windows.mjs",
 				windowsDaemon,
 				windowsOutput,
 				context.buildId,
 			]);
-			windowsDesktopPath = join(repoRoot, "desktop", "src-tauri", "target", "x86_64-pc-windows-msvc", "release", "beecodeai-desktop.exe");
+			windowsDesktopPath = join(repoRoot, "daemon", "desktop", "src-tauri", "target", "x86_64-pc-windows-msvc", "release", "beecodeai-desktop.exe");
 			windowsDesktopAuditPath = join(windowsOutput, "beecodeai-desktop-windows-x64.audit.json");
 		}
 		return packageDaemonArtifacts({

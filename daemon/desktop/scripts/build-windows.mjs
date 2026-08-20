@@ -82,12 +82,12 @@ if (!desktopBytes.includes(Buffer.from(buildId))) {
 const desktopDigest = createHash('sha256').update(desktopBytes).digest('hex')
 const desktopAudit = join(output, 'beecodeai-desktop-windows-x64.audit.json')
 const setup = join(output, 'BeeCodeAI-Setup.exe')
-const repoRoot = resolve(root, '..')
+const repoRoot = resolve(root, '../..')
 const winePath = (path) => `Z:\\workspace${path.slice(repoRoot.length).replaceAll('/', '\\')}`
 await mkdir(output, { recursive: true })
 await run('docker', [
   'run', '--rm',
-  '-v', `${resolve(root, '..')}:/workspace`,
+  '-v', `${repoRoot}:/workspace`,
   '-w', '/workspace',
   nsisImage,
   'makensis',
@@ -96,7 +96,7 @@ await run('docker', [
   `/DDESKTOP_EXE=${winePath(desktopExe)}`,
   `/DWEBVIEW2_LOADER_DLL=${winePath(webView2Loader)}`,
   `/DOUTFILE=${winePath(setup)}`,
-  'desktop/src-tauri/windows/installer.nsi',
+  'daemon/desktop/src-tauri/windows/installer.nsi',
 ], process.env)
 const setupStats = await stat(setup)
 const setupDigest = createHash('sha256').update(await readFile(setup)).digest('hex')

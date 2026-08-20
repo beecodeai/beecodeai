@@ -2,7 +2,7 @@
 set -euo pipefail
 
 image='ghcr.io/rust-cross/cargo-xwin@sha256:9856b895265d4966f212228ba64802cf89337e2a2a537aa2533c1b8784cbc81b'
-repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
+repo_root="$(cd "$(dirname "$0")/../../.." && pwd)"
 
 exec docker run --rm \
   --user "$(id -u):$(id -g)" \
@@ -11,10 +11,10 @@ exec docker run --rm \
   -e BEECODEAI_BUILD_ID="${BEECODEAI_BUILD_ID:-}" \
   -e RUSTFLAGS="${RUSTFLAGS:-}" \
   -e XWIN_CACHE_DIR=/tmp/cargo-xwin \
-  -e PATH="$repo_root/desktop/toolchain/clang:/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+  -e PATH="$repo_root/daemon/desktop/toolchain/clang:/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
   -e CC_x86_64_pc_windows_msvc=/usr/bin/clang \
   -e CXX_x86_64_pc_windows_msvc=/usr/bin/clang++ \
   -v "$repo_root:$repo_root" \
-  -v "$repo_root/desktop/.cargo-cache-user:/usr/local/cargo/registry" \
-  -w "$repo_root/desktop/src-tauri" \
+  -v "$repo_root/daemon/desktop/.cargo-cache-user:/usr/local/cargo/registry" \
+  -w "$repo_root/daemon/desktop/src-tauri" \
   "$image" cargo-xwin "$@"

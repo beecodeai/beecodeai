@@ -4,11 +4,11 @@ import { parseReleaseAcceptanceArgs } from '../bin/acceptance-release.mjs'
 
 const sourcePath = new URL('../bin/acceptance-release.mjs', import.meta.url)
 const transactionPath = new URL(
-  '../../desktop/src-tauri/windows/installer-transaction.ps1',
+  '../desktop/src-tauri/windows/installer-transaction.ps1',
   import.meta.url,
 )
-const installerPath = new URL('../../desktop/src-tauri/windows/installer.nsi', import.meta.url)
-const nativeHostPath = new URL('../../desktop/src-tauri/src/windows_host.rs', import.meta.url)
+const installerPath = new URL('../desktop/src-tauri/windows/installer.nsi', import.meta.url)
+const nativeHostPath = new URL('../desktop/src-tauri/src/windows_host.rs', import.meta.url)
 
 describe('Windows release lifecycle contracts', () => {
   it('does not swallow a failed uninstall in release acceptance', async () => {
