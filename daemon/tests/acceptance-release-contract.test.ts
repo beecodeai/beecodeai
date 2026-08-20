@@ -44,6 +44,7 @@ describe('Windows release lifecycle contracts', () => {
     expect(source).toMatch(/ValidateSet\([^)]*'launch'/u)
     expect(source).toContain('installation-state.txt')
     expect(source).toContain('Start-Process -FilePath $desktop -WorkingDirectory $Root')
+    expect(source).toContain("Start-Process -FilePath 'schtasks.exe'")
   })
 
   it('does not overwrite PowerShell automatic variables during process enumeration', async () => {
