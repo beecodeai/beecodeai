@@ -28,3 +28,4 @@ data/
 .codebuddy/
 
 /artifacts/p2-acceptance-*.json
+proposals/

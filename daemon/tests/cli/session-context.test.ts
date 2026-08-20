@@ -1,18 +1,10 @@
-import { execFileSync, spawnSync } from 'node:child_process'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { runCli } from '../../src/cli/run-cli'
 import {
   encodeSessionContext,
-  getSessionContext,
-  initializeSessionContext,
   parseSessionContext,
-  SESSION_CONTEXT_ENV,
   type SessionContext,
 } from '../../src/session-context'
-
-const daemonRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
-const cli = join(daemonRoot, 'bin', 'beecodeai')
 
 const context: SessionContext = {
   serverUrl: 'https://server.example.test/api/',
@@ -45,14 +37,6 @@ describe('session context codec', () => {
       serverUrl: 'https://user:pass@server.test/control',
       daemonUrl: 'http://daemon:secret@127.0.0.1:9689/control',
     })
-  })
-
-  it('clears a previous context before rejecting an invalid replacement', () => {
-    initializeSessionContext({ [SESSION_CONTEXT_ENV]: encodeSessionContext(context) })
-    expect(() => initializeSessionContext({ [SESSION_CONTEXT_ENV]: 'invalid+context' })).toThrow(
-      /base64url/,
-    )
-    expect(getSessionContext()).toBeNull()
   })
 
   it.each([
@@ -98,65 +82,79 @@ describe('session context codec', () => {
 })
 
 describe('CLI session context environment', () => {
-  it('rejects write commands without context even when legacy identity env is set', () => {
-    const result = spawnSync(cli, ['task', 'create', '--repo-id', '323794', '--title', 'title'], {
-      encoding: 'utf8',
+  it('rejects write commands without context even when legacy identity env is set', async () => {
+    const result = await runCli({
+      argv: ['task', 'create', '--repo-id', '323794', '--title', 'title'],
       env: {
-        ...process.env,
-        BEECODEAI_ENV: 'dev',
         BEECODEAI_AGENT_ID: 'legacy-env-agent',
         BEECODEAI_TASK_ID: 'legacy-env-task',
         BEECODEAI_PORT: '1',
       },
+      fetch: async () => {
+        throw new Error('must not fetch without context')
+      },
     })
-    expect(result.status).toBe(1)
+    expect(result.exitCode).toBe(1)
     expect(result.stderr).toContain('无法确定 Agent 身份：缺少 session context')
-    expect(result.stderr).not.toContain('fetch failed')
+    expect(result.requests).toEqual([])
   })
 
-  it('rejects session list without environment or explicit task id before calling the daemon', () => {
-    const result = spawnSync(cli, ['session', 'list'], {
-      encoding: 'utf8',
+  it('rejects session list without environment or explicit task id before calling the daemon', async () => {
+    const result = await runCli({
+      argv: ['session', 'list'],
       env: {
-        ...process.env,
-        BEECODEAI_ENV: 'dev',
         BEECODEAI_AGENT_ID: 'legacy-env-agent',
         BEECODEAI_TASK_ID: 'legacy-env-task',
         BEECODEAI_PORT: '1',
       },
+      fetch: async () => {
+        throw new Error('must not fetch without context')
+      },
     })
-    expect(result.status).toBe(1)
+    expect(result.exitCode).toBe(1)
     expect(result.stderr).toContain('session list 必须提供 --task-id 或 session context')
-    expect(result.stderr).not.toContain('fetch failed')
+    expect(result.requests).toEqual([])
   })
 
-  it('rejects malformed canonical context without falling back to legacy env', () => {
-    const result = spawnSync(cli, ['daemon', 'status'], {
-      encoding: 'utf8',
+  it('rejects malformed canonical context without falling back to legacy env', async () => {
+    const result = await runCli({
+      argv: ['task', 'create', '--repo-id', '323794', '--title', 'title'],
       env: {
-        ...process.env,
-        BEECODEAI_ENV: 'dev',
         BEECODEAI_SESSION_CONTEXT: 'invalid+context',
         BEECODEAI_AGENT_ID: 'legacy-env-agent',
         BEECODEAI_TASK_ID: 'legacy-env-task',
       },
+      fetch: async () => {
+        throw new Error('must not fetch with malformed context')
+      },
     })
-    expect(result.status).not.toBe(0)
+    expect(result.exitCode).not.toBe(0)
     expect(result.stderr).toContain('BEECODEAI_SESSION_CONTEXT 必须是有效的 base64url')
+    expect(result.requests).toEqual([])
   })
 
-  it('rejects the removed hidden CLI option', () => {
-    const result = spawnSync(
-      cli,
-      ['--session-context', encodeSessionContext(context), 'daemon', 'status'],
-      { encoding: 'utf8', env: { ...process.env, BEECODEAI_ENV: 'dev' } },
-    )
-    expect(result.status).not.toBe(0)
+  it('rejects the removed hidden CLI option', async () => {
+    const result = await runCli({
+      argv: ['--session-context', encodeSessionContext(context), 'daemon', 'status'],
+      env: {},
+      fetch: async () => {
+        throw new Error('must not fetch for unknown option')
+      },
+    })
+    expect(result.exitCode).not.toBe(0)
     expect(result.stderr).toContain("unknown option '--session-context'")
   })
 
-  it('does not expose the removed option in help', () => {
-    const help = execFileSync(cli, ['--help'], { encoding: 'utf8', env: process.env })
-    expect(help).not.toContain('--session-context')
+  it('does not expose the removed option in help', async () => {
+    const result = await runCli({
+      argv: ['--help'],
+      env: { BEECODEAI_SESSION_CONTEXT: 'invalid+context' },
+      fetch: async () => {
+        throw new Error('help must not fetch')
+      },
+    })
+    expect(result.exitCode).toBe(0)
+    expect(result.stdout).not.toContain('--session-context')
+    expect(result.requests).toEqual([])
   })
 })

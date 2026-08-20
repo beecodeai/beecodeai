@@ -30,7 +30,6 @@ export const SERVER_METHODS = [
   'credential/get',
   'credential/list',
   'credential/update',
-  'daemon/attachment/upload',
   'daemon/computer/register',
   'daemon/credential/materialize',
   'daemon/executionContext/get',

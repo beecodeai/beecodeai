@@ -10,7 +10,7 @@
 import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
-import { output, parsePositiveId, serverApiCall, withErrorHandling } from '../shared'
+import { type CliCommandServices, parsePositiveId } from '../runtime-services'
 
 const COLLECTION_LIST_COLUMNS = [
   { header: 'ID', key: 'id' },
@@ -32,7 +32,8 @@ const COLLECTION_DETAIL_FIELDS: [string, string][] = [
   ['updatedAt', '更新时间'],
 ]
 
-export function registerCollectionCommands(program: Command): void {
+export function registerCollectionCommands(program: Command, services: CliCommandServices): void {
+  const { output, serverApiCall, withErrorHandling, write } = services
   const col = addPublicCommand(program, 'collection')
 
   // collection list
@@ -44,7 +45,7 @@ export function registerCollectionCommands(program: Command): void {
         const result = await serverApiCall('collection/list')
         output(result, (data) => {
           const { items } = data as { items: Record<string, unknown>[] }
-          formatTable(items, COLLECTION_LIST_COLUMNS)
+          formatTable(items, COLLECTION_LIST_COLUMNS, write)
         })
       }),
     )
@@ -58,7 +59,7 @@ export function registerCollectionCommands(program: Command): void {
       withErrorHandling(async (opts: { id: string }) => {
         const result = await serverApiCall('collection/get', { id: opts.id })
         output(result, (data) => {
-          formatDetail(data as Record<string, unknown>, COLLECTION_DETAIL_FIELDS)
+          formatDetail(data as Record<string, unknown>, COLLECTION_DETAIL_FIELDS, write)
         })
       }),
     )
@@ -77,7 +78,7 @@ export function registerCollectionCommands(program: Command): void {
         }
         const result = await serverApiCall('collection/create', params)
         output(result, (data) => {
-          formatDetail(data as Record<string, unknown>, COLLECTION_DETAIL_FIELDS)
+          formatDetail(data as Record<string, unknown>, COLLECTION_DETAIL_FIELDS, write)
         })
       }),
     )
@@ -101,7 +102,7 @@ export function registerCollectionCommands(program: Command): void {
           if (opts.order !== undefined) params.order = parseInt(opts.order, 10)
           const result = await serverApiCall('collection/update', params)
           output(result, (data) => {
-            formatDetail(data as Record<string, unknown>, COLLECTION_DETAIL_FIELDS)
+            formatDetail(data as Record<string, unknown>, COLLECTION_DETAIL_FIELDS, write)
           })
         },
       ),

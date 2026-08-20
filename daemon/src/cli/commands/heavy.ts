@@ -4,9 +4,10 @@ import type { Command } from 'commander'
 import { HEAVY_NAME_RE } from '../../services/heavy-name'
 import { formatMemBytes } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
-import { daemonApiCall, output, withErrorHandling } from '../shared'
+import type { CliCommandServices } from '../runtime-services'
 
-export function registerHeavyCommands(program: Command): void {
+export function registerHeavyCommands(program: Command, services: CliCommandServices): void {
+  const { daemonApiCall, output, runtime, withErrorHandling, write } = services
   const heavy = addPublicCommand(program, 'heavy')
 
   heavy
@@ -19,24 +20,24 @@ export function registerHeavyCommands(program: Command): void {
       withErrorHandling(async (name: string) => {
         if (!HEAVY_NAME_RE.test(name))
           throw new Error('名称格式无效：需 1-63 字符，[a-z][a-z0-9_-]*')
-        const separator = process.argv.indexOf('--')
-        const argv = separator < 0 ? [] : process.argv.slice(separator + 1)
+        const separator = runtime.argv.indexOf('--')
+        const argv = separator < 0 ? [] : runtime.argv.slice(separator + 1)
         if (argv.length === 0)
           throw new Error('缺少命令：beecodeai heavy <name> -- <cmd> [args...]')
         const env = Object.fromEntries(
-          Object.entries(process.env).filter(
+          Object.entries(runtime.env).filter(
             (entry): entry is [string, string] => entry[1] !== undefined,
           ),
         )
         const result = await daemonApiCall('daemon/heavy/start', {
           name,
           argv,
-          cwd: process.cwd(),
+          cwd: runtime.cwd,
           env,
         })
         output(result, (data) => {
           const started = data as { name: string; pid: number }
-          console.log(`heavy workload "${started.name}" 已启动 (PID ${started.pid})`)
+          write(`heavy workload "${started.name}" 已启动 (PID ${started.pid})`)
         })
       }),
     )
@@ -49,9 +50,9 @@ export function registerHeavyCommands(program: Command): void {
         const result = await daemonApiCall('daemon/heavy/list')
         output(result, (data) => {
           const workloads = (data as { workloads: HeavyWorkload[] }).workloads
-          if (workloads.length === 0) console.log('(无 heavy workload)')
+          if (workloads.length === 0) write('(无 heavy workload)')
           for (const workload of workloads) {
-            console.log(
+            write(
               `* ${workload.name} — ${workload.alive ? `PID count ${workload.pidsCurrent}` : '已停止'}, 内存 ${formatMemBytes(workload.memory.currentBytes)}`,
             )
           }
@@ -65,7 +66,7 @@ export function registerHeavyCommands(program: Command): void {
     .action(
       withErrorHandling(async (name: string) => {
         const result = await daemonApiCall('daemon/heavy/stop', { name })
-        output(result, () => console.log(`heavy workload "${name}" 已停止`))
+        output(result, () => write(`heavy workload "${name}" 已停止`))
       }),
     )
 }

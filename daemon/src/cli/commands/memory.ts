@@ -1,15 +1,7 @@
 import { readFileSync } from 'node:fs'
 import type { Command } from 'commander'
 import { addPublicCommand } from '../public-command-metadata'
-import {
-  getAuthorTaskId,
-  output,
-  parsePositiveId,
-  requireAgentId,
-  requireTaskId,
-  serverApiCall,
-  withErrorHandling,
-} from '../shared'
+import { type CliCommandServices, parsePositiveId } from '../runtime-services'
 
 type MemoryScope = 'agent' | 'repo'
 interface MemoryListState {
@@ -91,25 +83,38 @@ export function formatMemoryMutationXml(rawReceipt: unknown): string {
   return `<memory_mutation affectedMemoryIds="${receipt.affectedMemoryIds.join(',')}" />`
 }
 
-function agentReadParams(): { authorType: 'agent'; authorId: number; authorTaskId?: number } {
-  const taskId = getAuthorTaskId()
+function agentReadParams(services: CliCommandServices): {
+  authorType: 'agent'
+  authorId: number
+  authorTaskId?: number
+} {
+  const taskId = services.getAuthorTaskId()
   return {
     authorType: 'agent',
-    authorId: requireAgentId(),
+    authorId: services.requireAgentId(),
     ...(taskId === null ? {} : { authorTaskId: taskId }),
   }
 }
-function agentMutationParams(): { authorType: 'agent'; authorId: number; authorTaskId: number } {
-  return { authorType: 'agent', authorId: requireAgentId(), authorTaskId: requireTaskId() }
+function agentMutationParams(services: CliCommandServices): {
+  authorType: 'agent'
+  authorId: number
+  authorTaskId: number
+} {
+  return {
+    authorType: 'agent',
+    authorId: services.requireAgentId(),
+    authorTaskId: services.requireTaskId(),
+  }
 }
-function printMemoryList(result: unknown): void {
-  output(result, (data) => console.log(formatMemoryListXml(data)))
+function printMemoryList(result: unknown, services: CliCommandServices): void {
+  services.output(result, (data) => services.write(formatMemoryListXml(data)))
 }
-function printMemoryMutation(result: unknown): void {
-  output(result, (data) => console.log(formatMemoryMutationXml(data)))
+function printMemoryMutation(result: unknown, services: CliCommandServices): void {
+  services.output(result, (data) => services.write(formatMemoryMutationXml(data)))
 }
 
-export function registerMemoryCommands(program: Command): void {
+export function registerMemoryCommands(program: Command, services: CliCommandServices): void {
+  const { serverApiCall, withErrorHandling } = services
   const memory = addPublicCommand(program, 'memory')
 
   memory
@@ -123,13 +128,13 @@ export function registerMemoryCommands(program: Command): void {
         if (opts.repo !== undefined && scope === 'agent')
           throw new Error('--repo 不能与 --scope agent 同时使用')
         const result = await serverApiCall('memory/list', {
-          ...agentReadParams(),
+          ...agentReadParams(services),
           ...(scope === undefined && opts.repo === undefined
             ? {}
             : { scopes: [opts.repo === undefined ? scope : 'repo'] }),
           ...(opts.repo === undefined ? {} : { repoId: parsePositiveId(opts.repo) }),
         })
-        printMemoryList(result)
+        printMemoryList(result, services)
       }),
     )
 
@@ -148,11 +153,11 @@ export function registerMemoryCommands(program: Command): void {
           ]
           if (contents.length === 0) throw new Error('至少提供一个 --content 或 --content-file')
           const result = await serverApiCall('memory/add', {
-            ...agentMutationParams(),
+            ...agentMutationParams(services),
             ...(opts.scope === undefined ? {} : { scope: opts.scope }),
             contents,
           })
-          printMemoryMutation(result)
+          printMemoryMutation(result, services)
         },
       ),
     )
@@ -164,10 +169,10 @@ export function registerMemoryCommands(program: Command): void {
     .action(
       withErrorHandling(async (opts: { id: string[] }) => {
         const result = await serverApiCall('memory/reinforce', {
-          ...agentMutationParams(),
+          ...agentMutationParams(services),
           ids: parseMemoryIds(opts.id),
         })
-        printMemoryMutation(result)
+        printMemoryMutation(result, services)
       }),
     )
 
@@ -184,12 +189,12 @@ export function registerMemoryCommands(program: Command): void {
         if (opts.content === undefined && opts.scope === undefined)
           throw new Error('至少提供 --content 或 --scope')
         const result = await serverApiCall('memory/edit', {
-          ...agentMutationParams(),
+          ...agentMutationParams(services),
           id: ids[0],
           ...(opts.content === undefined ? {} : { content: opts.content }),
           ...(opts.scope === undefined ? {} : { scope: opts.scope }),
         })
-        printMemoryMutation(result)
+        printMemoryMutation(result, services)
       }),
     )
 
@@ -200,10 +205,10 @@ export function registerMemoryCommands(program: Command): void {
     .action(
       withErrorHandling(async (opts: { id: string[] }) => {
         const result = await serverApiCall('memory/forget', {
-          ...agentMutationParams(),
+          ...agentMutationParams(services),
           ids: parseMemoryIds(opts.id),
         })
-        printMemoryMutation(result)
+        printMemoryMutation(result, services)
       }),
     )
 }

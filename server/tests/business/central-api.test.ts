@@ -828,6 +828,31 @@ describe('center secrets, workflow, context, and attachments', () => {
     })
   })
 
+  it('accepts attachment comments without client-supplied attachmentRefs', async () => {
+    await rpc('repo/create', {
+      name: 'Fixture repo repo',
+
+      repoType: 'git',
+      gitUrl: 'git@example/repo.git',
+    })
+    const task = (await rpc('task/create', { repoId: 1, title: 'Task' })).body
+    const form = new FormData()
+    form.set('file', new File([new Uint8Array([1, 2, 3])], 'a.bin'))
+    const attachment = (await (
+      await fetch(`${base}/api/attachment/upload`, { method: 'POST', body: form })
+    ).json()) as Record<string, unknown>
+    const content = `[file](${attachment.attachmentRef})`
+    const result = await rpc('comment/create', {
+      taskId: task.id,
+      content,
+    })
+    expect(result.response.status).toBe(200)
+    const comments = (await rpc('comment/list', { taskId: task.id })).body.items as Array<{
+      content: string
+    }>
+    expect(comments[0]?.content).toBe(content)
+  })
+
   it('enforces Workflow roles without changing active Session desired state', async () => {
     const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     await rpc('agent/create', {

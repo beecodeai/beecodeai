@@ -4,7 +4,6 @@ import { registerCollectionRoutes } from './collection-routes.js'
 import { registerCommentRoutes } from './comment-routes.js'
 import { registerComputerRoutes } from './computer-routes.js'
 import { registerCredentialRoutes } from './credential-routes.js'
-import { registerDaemonAttachmentRoutes } from './daemon-attachment-routes.js'
 import { registerDaemonContextRoutes } from './daemon-context-routes.js'
 import { registerDaemonStatusRoutes } from './daemon-status-routes.js'
 import { registerMemoryRoutes } from './memory-routes.js'
@@ -21,7 +20,6 @@ export function registerBusinessRoutes(register: (method: string, handler: RpcHa
   for (const add of [
     registerComputerRoutes,
     registerDaemonContextRoutes,
-    registerDaemonAttachmentRoutes,
     registerDaemonStatusRoutes,
     registerAgentRoutes,
     registerRepoRoutes,

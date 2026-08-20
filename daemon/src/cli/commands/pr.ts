@@ -1,8 +1,8 @@
 import type { Command } from 'commander'
 import { addPublicCommand } from '../public-command-metadata'
-import { output, requireTaskId, serverApiCall, withErrorHandling } from '../shared'
+import type { CliCommandServices } from '../runtime-services'
 
-function printSnapshot(data: unknown): void {
+function printSnapshot(data: unknown, write: (value: string) => void): void {
   const snapshot = data as {
     title?: string
     state?: string
@@ -10,24 +10,25 @@ function printSnapshot(data: unknown): void {
     base?: { label?: string }
     mergeState?: string
   }
-  console.log(`标题: ${snapshot.title ?? '-'}`)
-  console.log(`状态: ${snapshot.state ?? '-'}`)
-  console.log(`分支: ${snapshot.head?.label ?? '-'} → ${snapshot.base?.label ?? '-'}`)
-  console.log(`合并状态: ${snapshot.mergeState ?? '-'}`)
+  write(`标题: ${snapshot.title ?? '-'}`)
+  write(`状态: ${snapshot.state ?? '-'}`)
+  write(`分支: ${snapshot.head?.label ?? '-'} → ${snapshot.base?.label ?? '-'}`)
+  write(`合并状态: ${snapshot.mergeState ?? '-'}`)
 }
 
-function printMergeResult(data: unknown): void {
+function printMergeResult(data: unknown, write: (value: string) => void): void {
   const result = data as {
     outcome?: string
     diagnostic?: string | null
     snapshot?: unknown
   }
-  console.log(`结果: ${result.outcome === 'merged' ? '已合并' : '未合并'}`)
-  if (result.diagnostic) console.log(`诊断: ${result.diagnostic}`)
-  if (result.snapshot) printSnapshot(result.snapshot)
+  write(`结果: ${result.outcome === 'merged' ? '已合并' : '未合并'}`)
+  if (result.diagnostic) write(`诊断: ${result.diagnostic}`)
+  if (result.snapshot) printSnapshot(result.snapshot, write)
 }
 
-export function registerPullRequestCommands(program: Command): void {
+export function registerPullRequestCommands(program: Command, services: CliCommandServices): void {
+  const { output, requireTaskId, serverApiCall, withErrorHandling, write } = services
   const pr = addPublicCommand(program, 'pr')
 
   pr.command('view')
@@ -39,7 +40,7 @@ export function registerPullRequestCommands(program: Command): void {
           taskId: requireTaskId(),
           url: opts.url,
         })
-        output(result, printSnapshot)
+        output(result, (data) => printSnapshot(data, write))
       }),
     )
 
@@ -52,8 +53,8 @@ export function registerPullRequestCommands(program: Command): void {
           taskId: requireTaskId(),
           url: opts.url,
         })
-        output(result, printMergeResult)
-        if ((result as { outcome?: string }).outcome !== 'merged') process.exitCode = 1
+        output(result, (data) => printMergeResult(data, write))
+        if ((result as { outcome?: string }).outcome !== 'merged') services.runtime.fail()
       }),
     )
     .addHelpText(

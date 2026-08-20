@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   getComputerLabel,
   getComputerOwnedAgentLabel,
@@ -25,6 +25,8 @@ describe('Computer ownership labels', () => {
   })
 
   it('groups deterministically by Computer and Agent order', () => {
+    const localeCompare = vi.spyOn(String.prototype, 'localeCompare')
+
     expect(
       groupAgentsByComputer(agents, computers).map((group) => [
         group.label,
@@ -34,5 +36,6 @@ describe('Computer ownership labels', () => {
       ['Alpha', [12, 11]],
       ['未知 Computer', [13]],
     ])
+    expect(localeCompare).toHaveBeenCalledWith('Alpha', 'en-US')
   })
 })

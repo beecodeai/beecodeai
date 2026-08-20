@@ -1,33 +1,36 @@
 #!/usr/bin/env node
+
 /** Single-file CLI entry. Heavy business roles are loaded only after route selection. */
 
 import { resolveEntryRoute } from './entry-router'
-
-const argv = process.argv.slice(2)
-const route = resolveEntryRoute(argv)
+import { runCli } from './run-cli'
 
 async function main(): Promise<void> {
-  switch (route.kind) {
-    case 'guard': {
-      const { runGuardEntry } = await import('./guard-entry')
-      await runGuardEntry(argv)
-      return
-    }
-    case 'root-cli': {
-      const { runRootCli } = await import('./entry-programs')
-      await runRootCli(argv)
-      return
-    }
-    case 'public-command': {
-      const { runPublicCommand } = await import('./entry-programs')
-      await runPublicCommand(route.command, argv)
-      return
-    }
-    case 'internal': {
-      const { runInternal } = await import('./entry-programs')
-      await runInternal(argv)
-    }
+  const argv = process.argv.slice(2)
+  const route = resolveEntryRoute(argv)
+  if (route.kind === 'guard') {
+    const { runGuardEntry } = await import('./guard-entry')
+    await runGuardEntry(argv)
+    return
   }
+  if (route.kind === 'internal') {
+    const { runInternal } = await import('./entry-programs')
+    await runInternal(argv)
+    return
+  }
+  const result = await runCli({
+    argv,
+    env: { ...process.env },
+    cwd: process.cwd(),
+    runDaemon: async (port) => {
+      process.env.PORT = port
+      await import('../index')
+    },
+    fetch,
+    stdout: process.stdout,
+    stderr: process.stderr,
+  })
+  process.exitCode = result.exitCode
 }
 
 main().catch((error: unknown) => {

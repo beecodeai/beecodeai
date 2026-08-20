@@ -4,12 +4,13 @@ import {
   PUBLIC_COMMAND_DEFINITIONS,
   type PublicCommandName,
 } from './public-command-metadata'
+import type { CliCommandServices } from './runtime-services'
 
 export type { PublicCommandName } from './public-command-metadata'
 
 export const PUBLIC_COMMAND_NAMES = PUBLIC_COMMAND_DEFINITIONS.map((entry) => entry.name)
 
-type PublicCommandRegistrar = (program: Command) => void
+type PublicCommandRegistrar = (program: Command, services: CliCommandServices) => void
 
 export interface PublicCommandCatalogEntry {
   name: PublicCommandName

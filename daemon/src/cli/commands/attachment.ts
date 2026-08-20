@@ -4,24 +4,12 @@
  * beecodeai upload --file <path>
  */
 
-import { once } from 'node:events'
-import { createReadStream } from 'node:fs'
-import { link, open, stat, unlink } from 'node:fs/promises'
-import { request } from 'node:http'
-import { request as requestHttps } from 'node:https'
+import { link, open, readFile, unlink } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
 import type { Command } from 'commander'
-import { getUploadTimeoutMs } from '../../env-config'
 import { attachmentDownloadPath, attachmentRelativePath } from '../../utils/attachment-ref.js'
 import { addPublicCommand } from '../public-command-metadata'
-import {
-  output,
-  requireSessionId,
-  requireTaskId,
-  resolveServerBaseUrl,
-  serverApiCall,
-  withErrorHandling,
-} from '../shared'
+import type { CliCommandServices } from '../runtime-services'
 
 const MIME_MAP: Record<string, string> = {
   // 图片
@@ -66,96 +54,28 @@ class UploadCommandError extends Error {
 }
 
 /** 上传文件的通用实现 */
-async function doUpload(filePath: string): Promise<void> {
+async function doUpload(filePath: string, services: CliCommandServices): Promise<void> {
   const fileName = basename(filePath)
   const ext = extname(filePath).toLowerCase().slice(1)
   const mimeType = MIME_MAP[ext] ?? 'application/octet-stream'
-  const fileSize = (await stat(filePath)).size
-  const endpoint = new URL(`${resolveServerBaseUrl()}/api/attachment/upload`)
-  const boundary = `----beecodeai-${crypto.randomUUID()}`
-  const field = (name: string, value: string) =>
-    `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`
-  const preamble = Buffer.from(
-    `${field('taskId', String(requireTaskId()))}--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${fileName.replace(/["\\\r\n]/g, '_')}"\r\nContent-Type: ${mimeType}\r\n\r\n`,
-  )
-  const trailer = Buffer.from(`\r\n--${boundary}--\r\n`)
-  const responseBody = await new Promise<string>((resolve, reject) => {
-    const transport = endpoint.protocol === 'https:' ? requestHttps : request
-    const req = transport(
-      {
-        protocol: endpoint.protocol,
-        hostname: endpoint.hostname,
-        port: endpoint.port || undefined,
-        path: endpoint.pathname,
-        method: 'POST',
-        headers: {
-          'Content-Type': `multipart/form-data; boundary=${boundary}`,
-          'Content-Length': String(preamble.length + fileSize + trailer.length),
-        },
-      },
-      (response) => {
-        const chunks: Buffer[] = []
-        response.on('data', (chunk: Buffer) => chunks.push(chunk))
-        response.on('end', () => {
-          const text = Buffer.concat(chunks).toString('utf8')
-          if ((response.statusCode ?? 500) >= 400) {
-            try {
-              reject(
-                new UploadCommandError(
-                  (JSON.parse(text) as { message?: string }).message ??
-                    `HTTP ${response.statusCode}`,
-                  (JSON.parse(text) as { code?: string }).code ?? 'HttpError',
-                  response.statusCode ?? 500,
-                  (JSON.parse(text) as { maxBytes?: number }).maxBytes,
-                ),
-              )
-            } catch {
-              reject(new Error(text || `HTTP ${response.statusCode}`))
-            }
-            return
-          }
-          resolve(text)
-        })
-      },
-    )
-    req.on('error', reject)
-    let sent = 0
-    const stream = createReadStream(filePath)
-    const timeoutMs = getUploadTimeoutMs()
-    req.setTimeout(timeoutMs, () => {
-      stream.destroy()
-      req.destroy(
-        new UploadCommandError(`上传超时（${timeoutMs}ms），请检查网络后重试`, 'Timeout', 408),
-      )
-    })
-    void (async () => {
-      try {
-        req.write(preamble)
-        for await (const chunk of stream) {
-          sent += Buffer.byteLength(chunk)
-          if (!req.write(chunk)) await once(req, 'drain')
-          if (process.stderr.isTTY)
-            process.stderr.write(
-              `\r上传中: ${Math.floor((sent / fileSize) * 100)}% (${sent}/${fileSize} 字节)`,
-            )
-        }
-        req.end(trailer)
-        if (process.stderr.isTTY) process.stderr.write('\n')
-      } catch (error) {
-        req.destroy()
-        reject(error)
-      }
-    })()
+  const payload = await readFile(filePath)
+  const form = new FormData()
+  form.set('taskId', String(services.requireTaskId()))
+  form.set('file', new Blob([payload], { type: mimeType }), fileName)
+  const response = await services.serverFetch('/api/attachment/upload', {
+    method: 'POST',
+    body: form,
   })
-  const result = JSON.parse(responseBody)
-  output(result, (data) => {
+  if (!response.ok) throw await parseAttachmentError(response)
+  const result = await response.json()
+  services.output(result, (data) => {
     const d = data as Record<string, unknown>
-    console.log(`上传成功: ${d.attachmentRef}`)
+    services.write(`上传成功: ${d.attachmentRef}`)
   })
 }
 
-function attachmentContext(): { sessionId: number; taskId: number } {
-  return { sessionId: requireSessionId(), taskId: requireTaskId() }
+function attachmentContext(services: CliCommandServices): { sessionId: number; taskId: number } {
+  return { sessionId: services.requireSessionId(), taskId: services.requireTaskId() }
 }
 
 async function parseAttachmentError(response: Response): Promise<UploadCommandError> {
@@ -174,9 +94,13 @@ async function parseAttachmentError(response: Response): Promise<UploadCommandEr
   )
 }
 
-async function downloadAttachment(attachmentRef: string, outputPath: string): Promise<void> {
+async function downloadAttachment(
+  attachmentRef: string,
+  outputPath: string,
+  services: CliCommandServices,
+): Promise<void> {
   const relative = attachmentRelativePath(attachmentRef)
-  const response = await fetch(`${resolveServerBaseUrl()}${attachmentDownloadPath(attachmentRef)}`)
+  const response = await services.serverFetch(attachmentDownloadPath(attachmentRef))
   if (!response.ok) throw await parseAttachmentError(response)
 
   const bytes = Buffer.from(await response.arrayBuffer())
@@ -199,12 +123,13 @@ async function downloadAttachment(attachmentRef: string, outputPath: string): Pr
     throw error
   }
 
-  output({ path: outputPath, filename, mediaType, size: bytes.length }, () =>
-    console.log(`下载成功: ${outputPath}`),
+  services.output({ path: outputPath, filename, mediaType, size: bytes.length }, () =>
+    services.write(`下载成功: ${outputPath}`),
   )
 }
 
-export function registerAttachmentCommands(program: Command): void {
+export function registerAttachmentCommands(program: Command, services: CliCommandServices): void {
+  const { output, serverApiCall, withErrorHandling, write } = services
   const attachment = addPublicCommand(program, 'attachment')
   attachment
     .command('upload')
@@ -212,7 +137,7 @@ export function registerAttachmentCommands(program: Command): void {
     .requiredOption('--file <path>', '文件路径')
     .action(
       withErrorHandling(async (opts: { file: string }) => {
-        await doUpload(opts.file)
+        await doUpload(opts.file, services)
       }),
     )
 
@@ -223,10 +148,10 @@ export function registerAttachmentCommands(program: Command): void {
     .action(
       withErrorHandling(async (opts: { id: string }) => {
         const result = await serverApiCall('attachment/get', {
-          ...attachmentContext(),
+          ...attachmentContext(services),
           id: opts.id,
         })
-        output(result, (data) => console.log(JSON.stringify(data, null, 2)))
+        output(result, (data) => write(JSON.stringify(data, null, 2)))
       }),
     )
 
@@ -237,7 +162,7 @@ export function registerAttachmentCommands(program: Command): void {
     .requiredOption('--output <path>', '输出文件路径（不得已存在）')
     .action(
       withErrorHandling(async (opts: { ref: string; output: string }) => {
-        await downloadAttachment(opts.ref, opts.output)
+        await downloadAttachment(opts.ref, opts.output, services)
       }),
     )
 
@@ -248,10 +173,10 @@ export function registerAttachmentCommands(program: Command): void {
     .action(
       withErrorHandling(async (opts: { id: string }) => {
         const result = await serverApiCall('attachment/delete', {
-          ...attachmentContext(),
+          ...attachmentContext(services),
           id: opts.id,
         })
-        output(result, () => console.log(`已删除附件: ${opts.id}`))
+        output(result, () => write(`已删除附件: ${opts.id}`))
       }),
     )
 }

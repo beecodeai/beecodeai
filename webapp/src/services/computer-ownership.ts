@@ -42,7 +42,7 @@ export function groupAgentsByComputer<T extends ComputerOwnedAgent>(
           a.id - b.id,
       ),
     }))
-    .sort((a, b) => a.label.localeCompare(b.label) || a.computerId - b.computerId)
+    .sort((a, b) => a.label.localeCompare(b.label, 'en-US') || a.computerId - b.computerId)
 }
 
 export function getKnownComputerReachability(

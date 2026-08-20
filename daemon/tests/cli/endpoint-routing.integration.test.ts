@@ -1,12 +1,11 @@
-import { spawn } from 'node:child_process'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { runCli } from '../../src/cli/run-cli'
 import { encodeSessionContext } from '../../src/session-context'
 
-const BIN = resolve(import.meta.dirname, '../../bin/beecodeai')
 const tempDirs: string[] = []
 const servers: Server[] = []
 
@@ -57,49 +56,30 @@ async function startEndpoint(
 
 type Response = import('node:http').ServerResponse
 
-async function runCli(
+async function runEndpointCli(
   serverUrl: string,
   daemonUrl: string,
   args: string[],
   options: {
-    env?: NodeJS.ProcessEnv
-    terminateAfterMs?: number
+    env?: Readonly<Record<string, string | undefined>>
     cwd?: string
     json?: boolean
+    runDaemon?: (port: string) => Promise<void>
   } = {},
 ): Promise<{
-  status: number | null
-  signal: NodeJS.Signals | null
+  exitCode: number
   stdout: string
   stderr: string
 }> {
-  const ownsCwd = options.cwd === undefined
-  const cwd = options.cwd ?? mkdtempSync(join(tmpdir(), 'cli-smoke-'))
-  const child = spawn(BIN, [...(options.json === false ? [] : ['--json']), ...args], {
-    cwd,
+  return runCli({
+    argv: [...(options.json === false ? [] : ['--json']), ...args],
     env: {
-      PATH: process.env.PATH ?? '',
       BEECODEAI_SESSION_CONTEXT: context(serverUrl, daemonUrl),
       ...options.env,
     },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-  return new Promise((resolveRun, reject) => {
-    const timeout = setTimeout(() => child.kill('SIGKILL'), 15_000)
-    const terminate = options.terminateAfterMs
-      ? setTimeout(() => child.kill('SIGTERM'), options.terminateAfterMs)
-      : undefined
-    let stdout = ''
-    let stderr = ''
-    child.stdout.setEncoding('utf8').on('data', (chunk) => (stdout += chunk))
-    child.stderr.setEncoding('utf8').on('data', (chunk) => (stderr += chunk))
-    child.on('error', reject)
-    child.on('close', (status, signal) => {
-      clearTimeout(timeout)
-      if (terminate) clearTimeout(terminate)
-      if (ownsCwd) rmSync(cwd, { recursive: true, force: true })
-      resolveRun({ status, signal, stdout, stderr })
-    })
+    cwd: options.cwd,
+    runDaemon: options.runDaemon,
+    fetch,
   })
 }
 
@@ -116,8 +96,8 @@ afterEach(async () => {
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
 
-describe('CLI real entrypoint smoke', () => {
-  it('sends one Server command through the installed entrypoint', async () => {
+describe('CLI endpoint routing', () => {
+  it('sends one Server command through runCli', async () => {
     const expected = {
       method: 'POST',
       path: '/api/pullRequest/view',
@@ -139,8 +119,8 @@ describe('CLI real entrypoint smoke', () => {
       response.end('unexpected daemon request')
     })
 
-    const result = await runCli(server, daemon, ['pr', 'view', '--url', expected.body.url])
-    expect(result).toMatchObject({ status: 0, signal: null })
+    const result = await runEndpointCli(server, daemon, ['pr', 'view', '--url', expected.body.url])
+    expect(result.exitCode).toBe(0)
   })
 
   it('sends one Daemon command through the installed entrypoint', async () => {
@@ -155,8 +135,8 @@ describe('CLI real entrypoint smoke', () => {
       response.end('{}')
     })
 
-    const result = await runCli(server, daemon, ['session', 'interrupt', '--id', '627611'])
-    expect(result).toMatchObject({ status: 0, signal: null })
+    const result = await runEndpointCli(server, daemon, ['session', 'interrupt', '--id', '627611'])
+    expect(result.exitCode).toBe(0)
   })
 
   it('uploads multipart data with the task context through the real entrypoint', async () => {
@@ -174,8 +154,8 @@ describe('CLI real entrypoint smoke', () => {
     })
     daemon = await startEndpoint((_request, response) => response.writeHead(418).end())
 
-    const result = await runCli(server, daemon, ['attachment', 'upload', '--file', file])
-    expect(result).toMatchObject({ status: 0, signal: null })
+    const result = await runEndpointCli(server, daemon, ['attachment', 'upload', '--file', file])
+    expect(result.exitCode).toBe(0)
     expect(JSON.parse(result.stdout)).toEqual({ id: 'attachment-smoke' })
   })
 
@@ -198,7 +178,7 @@ describe('CLI real entrypoint smoke', () => {
     })
     const daemon = await startEndpoint((_request, response) => response.writeHead(418).end())
 
-    const download = await runCli(server, daemon, [
+    const download = await runEndpointCli(server, daemon, [
       'attachment',
       'download',
       '--ref',
@@ -206,38 +186,47 @@ describe('CLI real entrypoint smoke', () => {
       '--output',
       output,
     ])
-    expect(download).toMatchObject({ status: 0, signal: null })
+    expect(download.exitCode).toBe(0)
     expect(readFileSync(output)).toEqual(bytes)
     expect(readdirSync(dir)).toEqual(['download.bin'])
 
-    const failure = await runCli(server, daemon, [
+    const failure = await runEndpointCli(server, daemon, [
       'pr',
       'view',
       '--url',
       'https://invalid.test/pr/1',
     ])
-    expect(failure.status).not.toBe(0)
-    expect(failure.signal).toBeNull()
+    expect(failure.exitCode).not.toBe(0)
   })
 
-  it('keeps daemon run alive until termination and root help exits normally', async () => {
-    const server = await startEndpoint((_request, response) => response.writeHead(418).end())
-    const daemon = await startEndpoint((_request, response) => response.writeHead(418).end())
+  it('delegates daemon run and keeps root help independent of context', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'cli-smoke-daemon-'))
     tempDirs.push(dataDir)
 
-    const running = await runCli(server, daemon, ['daemon', 'run', '--port', '0'], {
-      env: { BEECODEAI_DIR: dataDir, BEECODEAI_RECURRING_SCHEDULER_ENABLED: '0' },
-      terminateAfterMs: 1_000,
-    })
-    expect(running).toMatchObject({ status: 0, signal: null })
-    expect(running.stdout).toContain('Daemon listening on')
+    let port = ''
+    const running = await runEndpointCli(
+      'http://127.0.0.1:1',
+      'http://127.0.0.1:2',
+      ['daemon', 'run', '--port', '0'],
+      {
+        env: { BEECODEAI_DIR: dataDir, BEECODEAI_RECURRING_SCHEDULER_ENABLED: '0' },
+        runDaemon: async (value) => {
+          port = value
+        },
+      },
+    )
+    expect(running.exitCode).toBe(0)
+    expect(port).toBe('0')
 
-    const help = await runCli(server, daemon, [], {
-      env: { BEECODEAI_DIR: dataDir },
-      json: false,
+    const help = await runCli({
+      argv: [],
+      env: { BEECODEAI_SESSION_CONTEXT: 'invalid+context', BEECODEAI_DIR: dataDir },
+      fetch: async () => {
+        throw new Error('root help must not fetch')
+      },
     })
-    expect(help).toMatchObject({ status: 0, signal: null })
+    expect(help.exitCode).toBe(0)
     expect(help.stdout).toContain('Usage: beecodeai')
+    expect(help.requests).toEqual([])
   })
 })
