@@ -13,16 +13,14 @@ type UiStatus = {
 const app = document.querySelector<HTMLDivElement>('#app')!
 app.innerHTML = `
   <main class="shell">
-    <header class="header"><div class="brand"><span class="brand-mark">✦</span><span>BEE CODE AI</span></div><span class="edition">DESKTOP</span></header>
+    <header class="header"><div class="brand"><span class="brand-mark">✦</span><span>BEE CODE AI</span></div></header>
     <section class="status-card" aria-live="polite">
-      <div class="status-heading"><span class="status-dot" id="status-dot"></span><span>Daemon</span></div>
+      <div class="status-heading"><span class="status-dot" id="status-dot"></span><span>Daemon 状态</span></div>
       <strong id="status">正在读取状态…</strong>
       <p id="server-status">正在检查 Server 连接…</p>
     </section>
     <section class="panel">
-      <span class="section-kicker">连接配置</span>
-      <h1>连接你的工作区</h1>
-      <p class="intro">配置保存后会立即重启 Daemon。Server 暂时不可用时，Daemon 会在后台自动重试。</p>
+      <div class="section-title"><span class="section-kicker">配置</span><span class="section-note">保存后自动重启</span></div>
       <label>Server URL<input id="server" autocomplete="url" placeholder="例如：http://127.0.0.1:9630" /></label>
       <label>Computer ID<input id="computer" inputmode="numeric" placeholder="请输入 Computer ID" /></label>
     </section>
@@ -33,7 +31,7 @@ app.innerHTML = `
       <button class="secondary" id="restart" type="button">重启 Daemon</button>
       <button class="secondary" id="logs" type="button">打开日志</button>
     </div>
-    <footer class="danger-zone"><div><strong>停止 BeeCodeAI</strong><span>停止后台 Daemon，并关闭登录后自动启动。</span></div><button class="danger" id="quit" type="button">彻底退出</button></footer>
+    <footer class="danger-zone"><span>停止后台 Daemon 并关闭登录自启</span><button class="danger" id="quit" type="button">彻底退出</button></footer>
   </main>`
 
 const byId = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!
