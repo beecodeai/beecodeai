@@ -23,6 +23,7 @@ import { assertServiceInstallInvocation, installDaemon } from '../daemon-install
 import { LinuxDaemonService, resolveLinuxInstallTarget } from '../daemon-service-linux'
 import { MACOS_SERVICE_LABEL, MacOSDaemonService } from '../daemon-service-macos'
 import { createWindowsDaemonService } from '../daemon-service-windows'
+import { readComputerConfig, type ComputerConfigRead } from '../../computer/config'
 import { ensureMacOSCodeSignature } from '../launch-agent'
 import { addPublicCommand } from '../public-command-metadata'
 import type { CliCommandServices } from '../runtime-services'
@@ -105,6 +106,20 @@ function windowsDaemonService() {
     join(home, 'AppData', 'Local', 'BeeCodeAI', 'bin', 'beecodeai.exe'),
     home,
   )
+}
+
+export function enrichWindowsDaemonStatus(
+  statusData: object,
+  config: ComputerConfigRead,
+  daemonStatus: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    ...statusData,
+    configured: config.valid,
+    serverUrl: config.valid ? config.config.serverUrl : null,
+    computerId: config.valid ? config.config.computerId : null,
+    ...daemonStatus,
+  }
 }
 
 function macOSInstallService(home: string, executablePath: string, uid: number) {
@@ -313,7 +328,21 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
     .action(async () => {
       if (runtime.platform === 'win32') {
         const statusData = await windowsDaemonService().status()
-        output(statusData, (data) => write(JSON.stringify(data)))
+        const config = await readComputerConfig(installConfigPath(homedir(), runtime.env))
+        const enrichedStatus = enrichWindowsDaemonStatus(statusData, config)
+        try {
+          const response = await fetchImpl('http://127.0.0.1:9690/api/daemon/status', {
+            signal: AbortSignal.timeout(1500),
+          })
+          if (response.ok) {
+            Object.assign(enrichedStatus, await response.json())
+          } else {
+            enrichedStatus.httpStatus = response.status
+          }
+        } catch (error) {
+          enrichedStatus.http_error = error instanceof Error ? error.message : String(error)
+        }
+        output(enrichedStatus, (data) => write(JSON.stringify(data)))
         return
       }
       if (runtime.platform === 'darwin') {
