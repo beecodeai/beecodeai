@@ -4,9 +4,19 @@ import {
   generateWindowsTaskScript,
   WINDOWS_TASK_NAME,
   WindowsDaemonService,
+  windowsDaemonReadyForInstall,
 } from '../../src/cli/daemon-service-windows'
 
 describe('Windows daemon scheduled task service', () => {
+  it('accepts local health while Server registration is retrying', () => {
+    expect(
+      windowsDaemonReadyForInstall({
+        status: 'ok',
+        computerControl: { register: { state: 'retrying' } },
+      }),
+    ).toBe(true)
+  })
+
   it('generates a current-user logon task that preserves the daemon executable environment', () => {
     const script = generateWindowsTaskScript({
       executablePath: 'C:\\Users\\alice\\AppData\\Local\\BeeCodeAI\\bin\\beecodeai.exe',

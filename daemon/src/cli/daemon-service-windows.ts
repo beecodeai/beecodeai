@@ -4,6 +4,10 @@ import { promisify } from 'node:util'
 
 export const WINDOWS_TASK_NAME = 'BeeCodeAI Daemon v6'
 
+export function windowsDaemonReadyForInstall(body: { status?: string }): boolean {
+  return body.status === 'ok'
+}
+
 export type WindowsTaskState = 'Unknown' | 'Absent' | 'Disabled' | 'Queued' | 'Ready' | 'Running'
 
 export interface WindowsDaemonServiceResult {

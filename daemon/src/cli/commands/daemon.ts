@@ -34,7 +34,10 @@ import {
 } from '../daemon-install'
 import { LinuxDaemonService, resolveLinuxInstallTarget } from '../daemon-service-linux'
 import { MACOS_SERVICE_LABEL, MacOSDaemonService } from '../daemon-service-macos'
-import { createWindowsDaemonService } from '../daemon-service-windows'
+import {
+  createWindowsDaemonService,
+  windowsDaemonReadyForInstall,
+} from '../daemon-service-windows'
 import { ensureMacOSCodeSignature } from '../launch-agent'
 import { addPublicCommand } from '../public-command-metadata'
 import { output, resolveServicePort } from '../shared'
@@ -65,7 +68,7 @@ function parseComputerId(value: string): number {
 }
 
 async function waitWindowsInstallReady(): Promise<void> {
-  let lastState = 'Daemon health or Server registration is not ready'
+  let lastState = 'Daemon health is not ready'
   for (let attempt = 0; attempt < 120; attempt += 1) {
     try {
       const response = await fetch('http://127.0.0.1:9690/api/daemon/status', {
@@ -74,10 +77,9 @@ async function waitWindowsInstallReady(): Promise<void> {
       if (response.ok) {
         const body = (await response.json()) as {
           status?: string
-          computerControl?: { register?: { state?: string } }
         }
-        if (body.status === 'ok' && body.computerControl?.register?.state === 'registered') return
-        lastState = `Daemon status=${body.status ?? 'unknown'}, register=${body.computerControl?.register?.state ?? 'unknown'}`
+        if (windowsDaemonReadyForInstall(body)) return
+        lastState = `Daemon status=${body.status ?? 'unknown'}`
       } else {
         lastState = `Daemon status HTTP ${response.status}`
       }
@@ -87,7 +89,7 @@ async function waitWindowsInstallReady(): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 250))
   }
   throw new Error(
-    `Daemon health or Server registration did not become ready within 30 seconds: ${lastState}`,
+    `Daemon health did not become ready within 30 seconds: ${lastState}`,
   )
 }
 
