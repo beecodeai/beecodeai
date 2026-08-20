@@ -2,12 +2,16 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it } from 'vitest'
 import { verifyReleaseArtifact } from '../../../src/acceptance/release/artifact'
 
 const root = resolve('../tmp/release-artifact-test')
 const buildId = '20260818000000-123456789abc'
 const sha256 = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex')
+
+afterAll(() => {
+  rmSync(root, { recursive: true, force: true })
+})
 
 function fixture(extraEntry = false, platform = 'linux') {
   rmSync(root, { recursive: true, force: true })
