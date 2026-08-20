@@ -201,7 +201,7 @@ export class WindowsDaemonService {
 
   async stop(): Promise<WindowsDaemonServiceResult> {
     const frozenProcessIds = this.dependencies.readInstallationProcessIds
-      ? await this.dependencies.readInstallationProcessIds()
+      ? (await this.dependencies.readInstallationProcessIds()).filter((pid) => pid !== process.pid)
       : []
     await this.dependencies.runPowerShell(
       `$task = Get-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -ErrorAction SilentlyContinue\n` +
