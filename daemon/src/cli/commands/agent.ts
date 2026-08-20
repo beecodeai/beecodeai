@@ -13,7 +13,7 @@
 import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
-import { output, parsePositiveId, serverApiCall, withErrorHandling } from '../shared'
+import { type CliCommandServices, parsePositiveId } from '../runtime-services'
 
 export const AGENT_LIST_COLUMNS = [
   { header: 'ID', key: 'id' },
@@ -33,7 +33,8 @@ export const AGENT_DETAIL_FIELDS: [string, string][] = [
   ['updatedAt', '更新时间'],
 ]
 
-export function registerAgentCommands(program: Command): void {
+export function registerAgentCommands(program: Command, services: CliCommandServices): void {
+  const { output, serverApiCall, withErrorHandling, write } = services
   const agent = addPublicCommand(program, 'agent')
 
   // agent list
@@ -45,7 +46,7 @@ export function registerAgentCommands(program: Command): void {
         const result = await serverApiCall('agent/list')
         output(result, (data) => {
           const { items } = data as { items: Record<string, unknown>[] }
-          formatTable(items, AGENT_LIST_COLUMNS)
+          formatTable(items, AGENT_LIST_COLUMNS, write)
         })
       }),
     )
@@ -59,7 +60,7 @@ export function registerAgentCommands(program: Command): void {
       withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('agent/get', { id: opts.id })
         output(result, (data) => {
-          formatDetail(data as Record<string, unknown>, AGENT_DETAIL_FIELDS)
+          formatDetail(data as Record<string, unknown>, AGENT_DETAIL_FIELDS, write)
         })
       }),
     )
@@ -97,7 +98,7 @@ export function registerAgentCommands(program: Command): void {
           if (opts.order !== undefined) params.order = parseInt(opts.order, 10)
           const result = await serverApiCall('agent/create', params)
           output(result, (data) => {
-            formatDetail(data as Record<string, unknown>, AGENT_DETAIL_FIELDS)
+            formatDetail(data as Record<string, unknown>, AGENT_DETAIL_FIELDS, write)
           })
         },
       ),
@@ -131,7 +132,7 @@ export function registerAgentCommands(program: Command): void {
           if (opts.order !== undefined) params.order = parseInt(opts.order, 10)
           const result = await serverApiCall('agent/update', params)
           output(result, (data) => {
-            formatDetail(data as Record<string, unknown>, AGENT_DETAIL_FIELDS)
+            formatDetail(data as Record<string, unknown>, AGENT_DETAIL_FIELDS, write)
           })
         },
       ),

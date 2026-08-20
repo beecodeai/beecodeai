@@ -17,8 +17,8 @@ import { buildId } from '../build-id'
 import type { GuardTool } from '../services/command-guard'
 import { runGuard } from '../services/command-guard-runner'
 import { resolveRealBin } from '../services/real-bin'
-import { initializeSessionContext } from '../session-context'
-import { getAgentId, getAuthorTaskId, serverApiCall } from './shared'
+import { CliRuntime } from './runtime'
+import { createCliCommandServices } from './runtime-services'
 
 const GUARD_TOOLS: ReadonlySet<string> = new Set(['git', 'gh', 'glab', 'mcporter'])
 
@@ -98,11 +98,11 @@ export function resolvePushTargets(
 }
 
 /** 查当前 task/agent 的特权授权上下文；失败 → null（fail-closed）。 */
-async function fetchPrivilegeAuthorization() {
-  const id = getAuthorTaskId()
+async function fetchPrivilegeAuthorization(services: ReturnType<typeof createCliCommandServices>) {
+  const id = services.getAuthorTaskId()
   if (!id) return null
   try {
-    const task = (await serverApiCall('task/get', { id })) as {
+    const task = (await services.serverApiCall('task/get', { id })) as {
       status?: string
       privilegedMode?: boolean
       agentIds?: number[]
@@ -111,7 +111,7 @@ async function fetchPrivilegeAuthorization() {
     return {
       taskStatus: task.status ?? 'unknown',
       privilegedMode: task.privilegedMode === true,
-      agentId: getAgentId(),
+      agentId: services.getAgentId(),
       activeAgentIds: Array.isArray(task.agentIds) ? task.agentIds : [],
       executorAgentId: task.executorAgentId ?? null,
     }
@@ -174,10 +174,17 @@ export async function runGuardEntry(argv: readonly string[]): Promise<void> {
     return
   }
 
-  initializeSessionContext()
+  const runtime = new CliRuntime({
+    argv,
+    env: { ...process.env },
+    fetch,
+    stdout: process.stdout,
+    stderr: process.stderr,
+  })
+  const services = createCliCommandServices(runtime)
   const outcome = await runGuard(invocation.tool, invocation.argv, {
     resolvePushTargets,
-    getPrivilegeAuthorization: fetchPrivilegeAuthorization,
+    getPrivilegeAuthorization: () => fetchPrivilegeAuthorization(services),
     resolveBin: (tool) => resolveRealBin(tool),
   })
   if (outcome.stdout) process.stdout.write(`${outcome.stdout}\n`)

@@ -1,0 +1,22 @@
+import { describe, expect, it } from 'vitest'
+import { PUBLIC_COMMAND_NAMES } from '../../src/cli/public-command-catalog'
+import { runCli } from '../../src/cli/run-cli'
+
+describe('public command entry', () => {
+  it.each(PUBLIC_COMMAND_NAMES)(
+    '%s help is assembled through runCli without context',
+    async (command) => {
+      const result = await runCli({
+        argv: [command, '--help'],
+        env: {},
+        fetch: async () => {
+          throw new Error('command help must not fetch')
+        },
+      })
+
+      expect(result.exitCode).toBe(0)
+      expect(result.stdout).toContain(`Usage: beecodeai ${command}`)
+      expect(result.requests).toEqual([])
+    },
+  )
+})

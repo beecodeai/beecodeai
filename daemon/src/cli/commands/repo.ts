@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs'
 import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
-import { output, parsePositiveId, serverApiCall, withErrorHandling } from '../shared'
+import { type CliCommandServices, parsePositiveId } from '../runtime-services'
 
 export const REPO_SETUP_HELP = `
 Repo setup（init.sh / Workdir Cache）：
@@ -59,7 +59,8 @@ const REPO_DETAIL_FIELDS: [string, string][] = [
   ['updatedAt', '更新时间'],
 ]
 
-export function registerRepoCommands(program: Command): void {
+export function registerRepoCommands(program: Command, services: CliCommandServices): void {
+  const { output, serverApiCall, withErrorHandling, write } = services
   const repo = addPublicCommand(program, 'repo')
 
   // repo create
@@ -112,7 +113,7 @@ export function registerRepoCommands(program: Command): void {
 
           const result = await serverApiCall('repo/create', params)
           output(result, (data) => {
-            formatDetail(data as Record<string, unknown>, REPO_DETAIL_FIELDS)
+            formatDetail(data as Record<string, unknown>, REPO_DETAIL_FIELDS, write)
           })
         },
       ),
@@ -127,7 +128,7 @@ export function registerRepoCommands(program: Command): void {
         const result = await serverApiCall('repo/list')
         output(result, (data) => {
           const { items } = data as { items: Record<string, unknown>[] }
-          formatTable(items, REPO_LIST_COLUMNS)
+          formatTable(items, REPO_LIST_COLUMNS, write)
         })
       }),
     )
@@ -141,7 +142,7 @@ export function registerRepoCommands(program: Command): void {
       withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('repo/get', { id: opts.id })
         output(result, (data) => {
-          formatDetail(data as Record<string, unknown>, REPO_DETAIL_FIELDS)
+          formatDetail(data as Record<string, unknown>, REPO_DETAIL_FIELDS, write)
         })
       }),
     )
@@ -207,7 +208,7 @@ export function registerRepoCommands(program: Command): void {
 
           const result = await serverApiCall('repo/update', params)
           output(result, (data) => {
-            formatDetail(data as Record<string, unknown>, REPO_DETAIL_FIELDS)
+            formatDetail(data as Record<string, unknown>, REPO_DETAIL_FIELDS, write)
           })
         },
       ),

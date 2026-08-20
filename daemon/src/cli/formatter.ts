@@ -24,9 +24,13 @@ export interface TableColumn {
  * @param rows 数据行数组
  * @param columns 列定义
  */
-export function formatTable(rows: Record<string, unknown>[], columns: TableColumn[]): void {
+export function formatTable(
+  rows: Record<string, unknown>[],
+  columns: TableColumn[],
+  write: (value: string) => void,
+): void {
   if (rows.length === 0) {
-    console.log('(无数据)')
+    write('(无数据)')
     return
   }
 
@@ -43,7 +47,7 @@ export function formatTable(rows: Record<string, unknown>[], columns: TableColum
 
   // 打印表头
   const headerLine = columns.map((col, i) => col.header.padEnd(widths[i])).join('  ')
-  console.log(headerLine)
+  write(headerLine)
 
   // 打印数据行
   for (const row of rows) {
@@ -54,7 +58,7 @@ export function formatTable(rows: Record<string, unknown>[], columns: TableColum
         return val.padEnd(widths[i])
       })
       .join('  ')
-    console.log(line)
+    write(line)
   }
 }
 
@@ -64,48 +68,59 @@ export function formatTable(rows: Record<string, unknown>[], columns: TableColum
  * @param obj 数据对象
  * @param fields 字段定义 [key, label] 数组
  */
-export function formatDetail(obj: Record<string, unknown>, fields: [string, string][]): void {
+export function formatDetail(
+  obj: Record<string, unknown>,
+  fields: [string, string][],
+  write: (value: string) => void,
+): void {
   // 计算 label 最大宽度
   const maxLabelLen = fields.reduce((max, [, label]) => Math.max(max, label.length), 0)
 
   for (const [key, label] of fields) {
     const raw = obj[key]
     const val = formatValue(raw)
-    console.log(`${label.padEnd(maxLabelLen + 2)}${val}`)
+    write(`${label.padEnd(maxLabelLen + 2)}${val}`)
   }
 }
 
 /** 输出创建评论的轻量摘要，避免长正文再次写入 Agent 上下文。 */
-export function formatCommentCreateResult(obj: Record<string, unknown>): void {
+export function formatCommentCreateResult(
+  obj: Record<string, unknown>,
+  write: (value: string) => void,
+): void {
   const content = String(obj.content ?? '')
   const lines = content.split('\n')
   const labelWidth = Math.max('内容'.length, '开头'.length, '结尾'.length, '阶段'.length)
   const preview = (value: string): string => value.replaceAll('\n', '\\n')
-  formatDetail(obj, [
-    ['id', 'ID'],
-    ['taskId', '任务'],
-    ['authorId', '作者'],
-    ['createdAt', '创建时间'],
-  ])
-  console.log(
+  formatDetail(
+    obj,
+    [
+      ['id', 'ID'],
+      ['taskId', '任务'],
+      ['authorId', '作者'],
+      ['createdAt', '创建时间'],
+    ],
+    write,
+  )
+  write(
     `${'内容'.padEnd(labelWidth + 2)}${content.length} 字符 / ${lines.length} 行 / ${Buffer.byteLength(content, 'utf8')} 字节`,
   )
   if (content.length <= 100) {
-    console.log(`${'内容'.padEnd(labelWidth + 2)}${preview(content)}`)
+    write(`${'内容'.padEnd(labelWidth + 2)}${preview(content)}`)
   } else {
-    console.log(`${'开头'.padEnd(labelWidth + 2)}${preview(content.slice(0, 50))}`)
-    console.log(`${'结尾'.padEnd(labelWidth + 2)}${preview(content.slice(-50))}`)
+    write(`${'开头'.padEnd(labelWidth + 2)}${preview(content.slice(0, 50))}`)
+    write(`${'结尾'.padEnd(labelWidth + 2)}${preview(content.slice(-50))}`)
   }
   if (obj.oldStage !== undefined || obj.newStage !== undefined) {
-    console.log(
+    write(
       `${'阶段'.padEnd(labelWidth + 2)}${String(obj.oldStage ?? '(无)')} → ${String(obj.newStage ?? '(无)')}`,
     )
   }
   if (obj.workflowAction !== undefined) {
-    console.log(`${'流程动作'.padEnd(labelWidth + 2)}${String(obj.workflowAction)}`)
-    console.log(`${'流程'.padEnd(labelWidth + 2)}${String(obj.oldStage)} → ${String(obj.newStage)}`)
+    write(`${'流程动作'.padEnd(labelWidth + 2)}${String(obj.workflowAction)}`)
+    write(`${'流程'.padEnd(labelWidth + 2)}${String(obj.oldStage)} → ${String(obj.newStage)}`)
   }
-  console.log(
+  write(
     '提示：评论已发出，不代表turn结束，不要停下来等回复；若还有可做的工作且无需等待确认的，立即继续执行。',
   )
 }
