@@ -75,25 +75,18 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
     let params: Record<string, unknown>
     try {
       if (
-        ['attachment/upload', 'daemon/attachment/upload'].includes(method) &&
+        method === 'attachment/upload' &&
         ctx.req.header('content-type')?.startsWith('multipart/form-data')
       ) {
         const form = await ctx.req.formData()
         const file = form.get('file')
         if (!(file instanceof File)) throw new Error('missing file')
-        params =
-          method === 'daemon/attachment/upload'
-            ? {
-                sessionId: Number(form.get('sessionId')),
-                ...JSON.parse(String(form.get('metadata') ?? '{}')),
-                bytes: new Uint8Array(await file.arrayBuffer()),
-              }
-            : {
-                ...(form.get('taskId') ? { taskId: Number(form.get('taskId')) } : {}),
-                filename: file.name,
-                mediaType: file.type || 'application/octet-stream',
-                bytes: new Uint8Array(await file.arrayBuffer()),
-              }
+        params = {
+          ...(form.get('taskId') ? { taskId: Number(form.get('taskId')) } : {}),
+          filename: file.name,
+          mediaType: file.type || 'application/octet-stream',
+          bytes: new Uint8Array(await file.arrayBuffer()),
+        }
       } else params = await ctx.req.json<Record<string, unknown>>()
     } catch {
       return ctx.json({ code: 'ParseError', message: 'JSON parse failed' }, 400, {
