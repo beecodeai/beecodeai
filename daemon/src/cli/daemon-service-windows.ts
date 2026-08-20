@@ -199,9 +199,6 @@ export class WindowsDaemonService {
   }
 
   async stop(): Promise<WindowsDaemonServiceResult> {
-    const frozenProcessIds = this.dependencies.readInstallationProcessIds
-      ? (await this.dependencies.readInstallationProcessIds()).filter((pid) => pid !== process.pid)
-      : []
     await this.dependencies.runPowerShell(
       `$task = Get-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -ErrorAction SilentlyContinue\n` +
         `if ($null -ne $task) { Stop-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -ErrorAction Stop }`,
@@ -209,11 +206,7 @@ export class WindowsDaemonService {
     for (let attempt = 0; attempt < 120; attempt += 1) {
       const taskState = await this.dependencies.readTaskState()
       const health = await this.dependencies.readHealth()
-      const remainingProcessIds = this.dependencies.readInstallationProcessIds
-        ? await this.dependencies.readInstallationProcessIds()
-        : []
-      const frozenRemain = remainingProcessIds.some((pid) => frozenProcessIds.includes(pid))
-      if (taskState !== 'Running' && !health && !frozenRemain) {
+      if (taskState !== 'Running' && !health) {
         return { service: WINDOWS_TASK_NAME, active: false }
       }
       await new Promise((resolve) => setTimeout(resolve, 100))

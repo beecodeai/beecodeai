@@ -138,26 +138,6 @@ describe('Windows daemon scheduled task service', () => {
     })
 
     await expect(service.stop()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: false })
-    expect(readProcessIds).toHaveBeenCalledTimes(3)
-  })
-
-  it('does not wait for the CLI process that requested the stop', async () => {
-    const readProcessIds = vi
-      .fn<() => Promise<number[]>>()
-      .mockResolvedValueOnce([process.pid, 101])
-      .mockResolvedValueOnce([process.pid])
-    const service = new WindowsDaemonService({
-      executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
-      hostExecutablePath: 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
-      workingDirectory: 'C:\\BeeCodeAI',
-      logPath: 'C:\\BeeCodeAI\\logs\\daemon.log',
-      runPowerShell: vi.fn(async () => ''),
-      readTaskState: vi.fn(async () => 'Ready'),
-      readHealth: vi.fn(async () => false),
-      readInstallationProcessIds: readProcessIds,
-    })
-
-    await expect(service.stop()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: false })
   })
 
   it('allows the native host enough time to finish a graceful stop', async () => {
