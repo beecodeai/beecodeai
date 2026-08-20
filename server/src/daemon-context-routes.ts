@@ -146,7 +146,17 @@ const credential: RpcHandler = async (ctx, raw) => {
     .from(credentialFiles)
     .where(eq(credentialFiles.credentialId, p.credentialId))
     .orderBy(asc(credentialFiles.name))
-  return { credentialId: credential.id, envText: credential.envText, files }
+  return {
+    credentialId: credential.id,
+    name: credential.name,
+    instructions: credential.instructions,
+    envKeys: credential.envText
+      .split('\n')
+      .map((line) => line.trim().match(/^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=/)?.[1])
+      .filter((key): key is string => Boolean(key)),
+    envText: credential.envText,
+    files,
+  }
 }
 
 const provider: RpcHandler = async (ctx, raw) => {

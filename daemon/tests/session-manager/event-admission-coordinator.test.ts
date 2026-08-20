@@ -95,6 +95,39 @@ describe('EventAdmissionCoordinator', () => {
     ])
   })
 
+  it('refreshes delivery context before admitting a newly mentioned resource', async () => {
+    const queue = new TurnQueue<QueuedTaskEvent>()
+    const order: string[] = []
+    const coordinator = new EventAdmissionCoordinator({
+      persistedCursor: () => 0,
+      fetchPage: async (request) =>
+        request.afterEventId === 0
+          ? {
+              items: [comment(1, '[credential](mention://credential/14)')],
+              readThroughEventId: 1,
+              hasMore: false,
+            }
+          : { items: [], readThroughEventId: request.afterEventId, hasMore: false },
+      materializeDeliveryContext: async (_request, events) => {
+        expect(events).toMatchObject([{ id: 1 }])
+        order.push('context')
+      },
+      materialize: async () => {
+        order.push('attachments')
+        return []
+      },
+      uploadsRoot: (sessionId) => `/cache/${sessionId}/uploads`,
+      queueForSession: () => queue,
+      onAdmitted: () => order.push('admitted'),
+    })
+
+    coordinator.wake({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+    await coordinator.waitForIdle(335153)
+    expect(order).toEqual(['context', 'attachments', 'admitted'])
+    queue.close()
+    await expect(queue.drainAll()).resolves.toMatchObject([{ event: { id: 1 } }])
+  })
+
   it('admits nothing and retries the same page when any attachment fails', async () => {
     const queue = new TurnQueue<QueuedTaskEvent>()
     const cursors: number[] = []

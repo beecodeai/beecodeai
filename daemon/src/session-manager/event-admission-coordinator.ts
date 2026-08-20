@@ -13,6 +13,7 @@ interface FetchRequest extends EnsureSessionRequest {
 export interface EventAdmissionCoordinatorOptions {
   persistedCursor(sessionId: number): number
   fetchPage(request: FetchRequest): Promise<CatchUpPage<TaskEvent> & { agentIds: number[] }>
+  materializeDeliveryContext?(request: EnsureSessionRequest, events: TaskEvent[]): Promise<void>
   materialize(sessionId: number, refs: string[]): Promise<MaterializedAttachment[]>
   uploadsRoot(sessionId: number): string
   queueForSession(sessionId: number): TurnQueue<QueuedTaskEvent> | undefined
@@ -53,6 +54,8 @@ export class EventAdmissionCoordinator {
         persistedCursor: () => this.options.persistedCursor(request.sessionId),
         fetchPage: (afterEventId) => this.options.fetchPage({ ...request, afterEventId }),
         admitBatch: async (events, isCurrent, openingHighWaterMark) => {
+          await this.options.materializeDeliveryContext?.(request, events)
+          if (!isCurrent()) return
           const refs = attachmentRefs(events)
           const materialized = await this.options.materialize(request.sessionId, refs)
           if (!isCurrent()) return

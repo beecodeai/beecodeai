@@ -291,7 +291,15 @@ describe('SessionServerClient', () => {
     const fetch = vi
       .fn()
       .mockResolvedValueOnce(
-        json({ credentialId: 138918, envText: '', files: [], futureExtension: true }),
+        json({
+          credentialId: 138918,
+          name: 'Test',
+          instructions: '',
+          envKeys: [],
+          envText: '',
+          files: [],
+          futureExtension: true,
+        }),
       )
       .mockResolvedValueOnce(
         json({ providerId: 462068, env: { API_KEY: 'secret' }, futureExtension: true }),
@@ -303,6 +311,9 @@ describe('SessionServerClient', () => {
     })
     await expect(client.materializeCredential(335153, 138918)).resolves.toEqual({
       credentialId: 138918,
+      name: 'Test',
+      instructions: '',
+      envKeys: [],
       envText: '',
       files: [],
     })

@@ -1,0 +1,109 @@
+import { join } from 'node:path'
+import { extractMentionedCredentialIds, extractMentionedRepoIds } from '../utils/markdown-mentions'
+
+export interface CredentialPromptMetadata {
+  credentialId: number
+  name: string
+  instructions: string
+  envKeys: string[]
+  files: Array<{ name: string }>
+}
+
+export interface ReferencedRepoPromptMetadata {
+  id: number
+  gitUrl: string | null
+  branch: string | null
+  description: string | null
+}
+
+export interface EventDeliveryContext {
+  credentials: ReadonlyMap<number, string>
+  referencedRepos: ReadonlyMap<number, string>
+}
+
+export function formatMentionedDeliveryContext(
+  content: string,
+  context?: EventDeliveryContext,
+): string {
+  if (!context) return ''
+  return [
+    ...extractMentionedCredentialIds(content)
+      .map((credentialId) => context.credentials.get(credentialId))
+      .filter((node): node is string => Boolean(node)),
+    ...extractMentionedRepoIds(content)
+      .map((repoId) => context.referencedRepos.get(repoId))
+      .filter((node): node is string => Boolean(node)),
+  ].join('\n')
+}
+
+function escapeXml(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => {
+    const entities: Record<string, string> = {
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&apos;',
+    }
+    return entities[character] ?? character
+  })
+}
+
+function cdata(value: string): string {
+  return `<![CDATA[${value.replace(/]]>/g, ']]]]><![CDATA[>')}]]>`
+}
+
+export function formatCredentialContext(input: {
+  credential: CredentialPromptMetadata
+  root: string
+  sessionId: number
+}): string {
+  const { credential } = input
+  const credentialRoot = join(input.root, String(input.sessionId), String(credential.credentialId))
+  const fileNodes = credential.files
+    .map(
+      (file) =>
+        `<file name="${escapeXml(file.name)}" path="${escapeXml(join(credentialRoot, file.name))}"/>`,
+    )
+    .join('\n')
+  const hints = [
+    '禁止将密钥写入代码、日志，或提交到代码库。',
+    credential.files.length > 0
+      ? '文件类凭证请让消费程序直接读取上述文件路径，不要 source 或注入环境变量。'
+      : `如果要让框架自动加载，执行:\n  cp ${join(credentialRoot, 'env')} .env.local （先确认 .env.local 在 .gitignore 中）`,
+  ]
+
+  return [
+    `<credential id="${credential.credentialId}" name="${escapeXml(credential.name)}">`,
+    `<instructions>${cdata(credential.instructions)}</instructions>`,
+    `<env-file>${escapeXml(join(credentialRoot, 'env'))}</env-file>`,
+    `<env-vars>${escapeXml(credential.envKeys.join(', ') || '(空)')}</env-vars>`,
+    credential.files.length > 0 ? `<files>\n${fileNodes}\n</files>` : '',
+    cdata(hints.join('\n')),
+    '</credential>',
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
+export function formatReferencedRepoContext(input: {
+  repo: ReferencedRepoPromptMetadata
+  path: string
+}): string {
+  const { repo } = input
+  return [
+    `<referenced-repo id="${repo.id}">`,
+    `<path>${escapeXml(input.path)}</path>`,
+    repo.gitUrl ? `<git-url>${escapeXml(repo.gitUrl)}</git-url>` : '',
+    repo.branch ? `<branch>${escapeXml(repo.branch)}</branch>` : '',
+    repo.description ? `<description>${cdata(repo.description)}</description>` : '',
+    `<instructions>${cdata('此代码库为只读引用，用于查看代码。使用 Read 工具读取文件。如需修改此代码库，请在对应代码库中创建独立任务跟进。')}</instructions>`,
+    '</referenced-repo>',
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
+export function formatReferencedRepoError(repoId: number, error: string): string {
+  return `<referenced-repo id="${repoId}">\n<error>${cdata(error)}</error>\n</referenced-repo>`
+}

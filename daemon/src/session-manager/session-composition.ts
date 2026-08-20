@@ -1,4 +1,4 @@
-import { existsSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import type { ComputerConfig } from '../computer/config'
 import type { DrizzleDb } from '../db/database'
@@ -13,17 +13,30 @@ import { RpcError } from '../errors'
 import { getGitStatus } from '../handlers/git-status'
 import { getResourceGuard } from '../resources/resource-guard-singleton'
 import { createRuntimeWorkerSession } from '../runtime/worker/runtime-worker-factory'
+import {
+  formatCredentialContext,
+  formatReferencedRepoContext,
+  formatReferencedRepoError,
+} from '../services/event-delivery-context'
 import type { FirstPromptContext } from '../services/event-first-prompt'
 import { observeReplyReminderEvents, updateReplyReminderMembers } from '../services/reply-reminder'
 import { startDriver } from '../services/runtime-session-factory'
-import { taskSessionsDir, taskWorkdir } from '../services/task-paths'
 import {
+  taskReferencedRepoDir,
+  taskReferencedReposDir,
+  taskSessionsDir,
+  taskWorkdir,
+} from '../services/task-paths'
+import {
+  cloneRepo,
+  expandTilde,
   prepareLocalPath,
   prepareWorkdir,
   prepareWorkdirForAgent,
   resolveSubdir,
 } from '../services/workdir'
 import type { SessionRegistry } from '../session/registry'
+import { extractMentionedCredentialIds, extractMentionedRepoIds } from '../utils/markdown-mentions'
 import { SessionAttachmentMaterializer } from './attachment-materializer'
 import { EventAdmissionCoordinator } from './event-admission-coordinator'
 import { openManagedRuntime } from './managed-runtime-adapter'
@@ -119,10 +132,76 @@ function resumableRuntimeId(options: SessionCompositionOptions, sessionId: numbe
   return null
 }
 
+type ExecutionContext = Awaited<ReturnType<SessionServerClient['getExecutionContext']>>
+type ReferencedRepo = ExecutionContext['referencedRepos'][number]
+
+function formatRepoNode(repo: ReferencedRepo, path: string): string {
+  return formatReferencedRepoContext({
+    repo: {
+      id: repo.id,
+      gitUrl: repo.gitUrl,
+      branch: repo.branch,
+      description: repo.description,
+    },
+    path,
+  })
+}
+
+async function materializeReferencedRepoNode(context: ExecutionContext, repo: ReferencedRepo) {
+  if (repo.repoType === 'local_path') {
+    if (!repo.localPath) throw new Error('本地路径未配置')
+    if (!existsSync(expandTilde(repo.localPath))) throw new Error('引用的本地路径不存在。')
+    const prepared = prepareLocalPath(repo.localPath)
+    if (prepared.error) throw new Error(prepared.error)
+    return formatRepoNode(repo, prepared.workdir)
+  }
+  if (repo.repoType !== 'git' || !repo.gitUrl || !repo.branch)
+    throw new Error('引用代码库配置不完整，无法读取。')
+  const target = taskReferencedRepoDir(context.task.id, repo.id)
+  mkdirSync(taskReferencedReposDir(context.task.id), { recursive: true })
+  const error = await cloneRepo(target, {
+    id: repo.id,
+    gitUrl: repo.gitUrl,
+    branch: repo.branch,
+    allowInitScript: false,
+    workdirCacheJson: null,
+  })
+  if (!existsSync(target)) throw new Error(error || '代码库尚未克隆完成。')
+  return formatRepoNode(repo, realpathSync(target))
+}
+
+async function materializeReferencedRepoNodes(
+  context: ExecutionContext,
+): Promise<Map<number, string>> {
+  const nodes = new Map<number, string>()
+  for (const repo of context.referencedRepos) {
+    if (repo.id === context.repo.id) continue
+    try {
+      nodes.set(repo.id, await materializeReferencedRepoNode(context, repo))
+    } catch (error) {
+      nodes.set(
+        repo.id,
+        formatReferencedRepoError(
+          repo.id,
+          error instanceof Error ? error.message : '引用代码库无法读取。',
+        ),
+      )
+    }
+  }
+  return nodes
+}
+
 export function createSessionComposition(options: SessionCompositionOptions): {
   manager: SessionManager
   notifier: StatusNotifier
 } {
+  const deliveryContexts = new Map<
+    number,
+    {
+      context: { credentials: Map<number, string>; referencedRepos: Map<number, string> }
+      signal: AbortSignal
+    }
+  >()
   const server = {
     getExecutionContext: (request: Parameters<SessionServerClient['getExecutionContext']>[0]) =>
       configuredClient(options).getExecutionContext(request),
@@ -141,6 +220,68 @@ export function createSessionComposition(options: SessionCompositionOptions): {
       getOrCreateSessionCheckpoint(options.db, sessionId).lastConsumedEventId,
     fetchPage: ({ sessionId, afterEventId }) =>
       configuredClient(options).catchUpTaskEvents(sessionId, afterEventId, 100),
+    materializeDeliveryContext: async (request, events) => {
+      const active = deliveryContexts.get(request.sessionId)
+      if (!active) throw new Error(`Session ${request.sessionId} delivery context is unavailable`)
+      const contents = events.map((event) =>
+        'content' in event && typeof event.content === 'string' ? event.content : '',
+      )
+      const credentialIds = new Set(contents.flatMap(extractMentionedCredentialIds))
+      const repoIds = new Set(contents.flatMap(extractMentionedRepoIds))
+      const missingCredentialIds = [...credentialIds].filter(
+        (credentialId) => !active.context.credentials.has(credentialId),
+      )
+      const missingRepoIds = [...repoIds].filter(
+        (repoId) => !active.context.referencedRepos.has(repoId),
+      )
+      if (missingCredentialIds.length === 0 && missingRepoIds.length === 0) return
+
+      const context = await configuredClient(options).getExecutionContext(request)
+      if (active.signal.aborted) throw new DOMException('Session preparation aborted', 'AbortError')
+      const knownCredentialIds = new Set([
+        ...context.task.credentialIds,
+        ...context.repo.credentialIds,
+        ...context.referencedRepos.flatMap((repo) => repo.credentialIds),
+      ])
+      for (const credentialId of missingCredentialIds) {
+        if (!knownCredentialIds.has(credentialId))
+          throw new Error(
+            `Mentioned credential ${credentialId} is unavailable in execution context`,
+          )
+        const credential = await configuredClient(options).materializeCredential(
+          request.sessionId,
+          credentialId,
+        )
+        if (active.signal.aborted)
+          throw new DOMException('Session preparation aborted', 'AbortError')
+        await options.materialize(request, credential, active.signal)
+        if (active.signal.aborted)
+          throw new DOMException('Session preparation aborted', 'AbortError')
+        active.context.credentials.set(
+          credentialId,
+          formatCredentialContext({
+            credential: {
+              credentialId: credential.credentialId,
+              name: credential.name,
+              instructions: credential.instructions,
+              envKeys: credential.envKeys,
+              files: credential.files.map((file) => ({ name: file.name })),
+            },
+            root: options.credentialRoot,
+            sessionId: request.sessionId,
+          }),
+        )
+      }
+      for (const repoId of missingRepoIds) {
+        const repo = context.referencedRepos.find((candidate) => candidate.id === repoId)
+        if (!repo)
+          throw new Error(`Mentioned repository ${repoId} is unavailable in execution context`)
+        active.context.referencedRepos.set(
+          repoId,
+          await materializeReferencedRepoNode(context, repo),
+        )
+      }
+    },
     materialize: (sessionId, refs) => attachmentMaterializer.materialize(sessionId, refs),
     uploadsRoot: (sessionId) =>
       join(getBeecodeaiDir(), 'session-event-cache', String(sessionId), 'uploads'),
@@ -171,6 +312,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
           options.prepareManagedRoot,
           options.prepareRepository,
         )
+        const referencedRepoNodes = await materializeReferencedRepoNodes(materialization.context)
         if (signal.aborted) throw new DOMException('Session preparation aborted', 'AbortError')
         const computerConfig = options.getComputerConfig()
         if (!computerConfig) throw new Error('Computer configuration is unavailable')
@@ -184,6 +326,26 @@ export function createSessionComposition(options: SessionCompositionOptions): {
             setRuntimeSessionId(options.db, sessionId, nextRuntimeSessionId),
           startEventDriver: (sessionId, turnQueue, session) => {
             const context = materialization.context
+            const deliveryContext = {
+              credentials: new Map(
+                materialization.credentials.map((credential) => [
+                  credential.credentialId,
+                  formatCredentialContext({
+                    credential: {
+                      credentialId: credential.credentialId,
+                      name: credential.name,
+                      instructions: credential.instructions,
+                      envKeys: credential.envKeys,
+                      files: credential.files.map((file) => ({ name: file.name })),
+                    },
+                    root: options.credentialRoot,
+                    sessionId,
+                  }),
+                ]),
+              ),
+              referencedRepos: referencedRepoNodes,
+            }
+            deliveryContexts.set(sessionId, { context: deliveryContext, signal })
             const firstPromptContext: FirstPromptContext = {
               task: {
                 id: context.task.id,
@@ -198,6 +360,10 @@ export function createSessionComposition(options: SessionCompositionOptions): {
                 agentIds: context.task.agentIds,
               },
               isResume: runtimeSessionId !== null,
+              taskCredentialIds: context.task.credentialIds,
+              repoCredentialIds: context.repo.credentialIds,
+              referencedRepoIds: context.task.referencedRepoIds,
+              deliveryContext,
             }
             startDriver(
               options.registry,
@@ -216,13 +382,15 @@ export function createSessionComposition(options: SessionCompositionOptions): {
           workdir,
           runtimeSessionId,
           signal,
-          credentialRoot: options.credentialRoot,
         })
       },
     }),
     onStatusChanged: (sessionId, status) => notifier.changed(sessionId, status),
     onEventsAvailable: (request) => coordinator.wake(request),
-    onSessionClosing: (sessionId) => void coordinator.close(sessionId),
+    onSessionClosing: (sessionId) => {
+      deliveryContexts.delete(sessionId)
+      void coordinator.close(sessionId)
+    },
     resolveLiveBuffer: (sessionId) => options.registry.getStreamBuffer(sessionId),
     operationDeadlineMs: options.operationDeadlineMs,
     messageStoreBusyTimeoutMs: options.messageStoreBusyTimeoutMs,
