@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import {
 	mkdirSync,
 	readdirSync,
+	existsSync,
 	readFileSync,
 	rmSync,
 	statSync,
@@ -74,4 +75,79 @@ test("packages a daemon target with only the binary and installer in the archive
 	assert.equal(manifest.targets[0].bundle.sha256, sha256(archive));
 	assert.equal(manifest.targets[0].binary.file, "beecodeai");
 	assert.equal(manifest.targets[0].binary.sha256, sha256(binary));
+});
+
+test("publishes Windows as one Setup executable with daemon and desktop audit records", () => {
+	rmSync(testRoot, { recursive: true, force: true });
+	const rawDir = join(testRoot, "raw");
+	const outputDir = join(testRoot, "dist", "daemon");
+	const releaseDir = join(testRoot, "release");
+	mkdirSync(rawDir, { recursive: true });
+	mkdirSync(releaseDir, { recursive: true });
+	const binary = join(rawDir, "beecodeai-windows-x64.exe");
+	const metafile = join(rawDir, "beecodeai-windows-x64.metafile.json");
+	const audit = join(rawDir, "beecodeai-windows-x64.audit.json");
+	const desktop = join(rawDir, "beecodeai-desktop-windows-x64.exe");
+	const desktopAudit = join(rawDir, "beecodeai-desktop-windows-x64.audit.json");
+	writeFileSync(binary, "windows daemon\n");
+	writeFileSync(desktop, "windows desktop\n");
+	writeFileSync(join(releaseDir, "BeeCodeAI-Setup.exe"), "setup\n");
+	writeFileSync(metafile, '{"inputs":{}}\n');
+	writeFileSync(
+		audit,
+		`${JSON.stringify({
+			buildId: "20260818000000-123456789abc",
+			gitSha: "123456789abcdef0123456789abcdef012345678",
+			bunVersion: "1.3.14",
+			platform: "windows",
+			architecture: "x64",
+			file: "beecodeai-windows-x64.exe",
+			fileSize: statSync(binary).size,
+			sha256: sha256(binary),
+		})}\n`,
+	);
+	writeFileSync(
+		desktopAudit,
+		`${JSON.stringify({
+			buildId: "20260818000000-123456789abc",
+			gitSha: "123456789abcdef0123456789abcdef012345678",
+			daemon: {
+				file: "beecodeai.exe",
+				sha256: sha256(binary),
+				fileSize: statSync(binary).size,
+			},
+			desktop: {
+				file: "beecodeai-desktop.exe",
+				sha256: sha256(desktop),
+				fileSize: statSync(desktop).size,
+			},
+			setup: {
+				file: "BeeCodeAI-Setup.exe",
+				sha256: sha256(join(releaseDir, "BeeCodeAI-Setup.exe")),
+				fileSize: statSync(join(releaseDir, "BeeCodeAI-Setup.exe")).size,
+			},
+		})}\n`,
+	);
+	const manifest = packageDaemonArtifacts({
+		buildId: "20260818000000-123456789abc",
+		gitSha: "123456789abcdef0123456789abcdef012345678",
+		rawDir,
+		outputDir,
+		releaseDir,
+		targets: ["windows-x64"],
+		runtimeManifest: { claude: { deliveryLevel: "required" } },
+		windowsDesktopPath: desktop,
+		windowsDesktopAuditPath: desktopAudit,
+	});
+	assert.equal(existsSync(join(outputDir, "windows-x64.zip")), false);
+	assert.deepEqual(manifest.targets[0].setup, {
+		file: "BeeCodeAI-Setup.exe",
+		sha256: sha256(join(releaseDir, "BeeCodeAI-Setup.exe")),
+		size: statSync(join(releaseDir, "BeeCodeAI-Setup.exe")).size,
+	});
+	assert.deepEqual(manifest.targets[0].desktop, {
+		file: "beecodeai-desktop.exe",
+		sha256: sha256(desktop),
+		size: statSync(desktop).size,
+	});
 });

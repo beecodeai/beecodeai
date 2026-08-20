@@ -5,6 +5,10 @@ node_modules/
 # 构建产物
 dist/
 build/
+desktop/src-tauri/target/
+desktop/src-tauri/binaries/
+desktop/src-tauri/gen/
+desktop/.cargo-cache-user/
 
 # 测试与覆盖率
 coverage/

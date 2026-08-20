@@ -1,11 +1,27 @@
 import { spawn } from 'node:child_process'
 import { parseWorkerGateArgs, runWorkerGate } from './worker-gate'
 
+export function resolveWorkerOwnerPid(
+  platform: NodeJS.Platform,
+  env: NodeJS.ProcessEnv,
+  processPid: number,
+): number {
+  const ownerPid =
+    platform === 'win32' && env.BEECODEAI_WORKER_OWNER_PID
+      ? Number(env.BEECODEAI_WORKER_OWNER_PID)
+      : processPid
+  if (!Number.isSafeInteger(ownerPid) || ownerPid <= 0) {
+    throw new Error('BEECODEAI_WORKER_OWNER_PID must be a positive integer')
+  }
+  return ownerPid
+}
+
 export async function runWorkerGateEntry(argv: string[]): Promise<void> {
   const options = parseWorkerGateArgs(argv)
+  const ownerPid = resolveWorkerOwnerPid(process.platform, process.env, process.pid)
   const result = await runWorkerGate({
     ...options,
-    pid: process.pid,
+    pid: ownerPid,
     env: process.env,
     fetchImpl: fetch,
     spawnWorker: spawn,

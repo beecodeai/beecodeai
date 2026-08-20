@@ -57,17 +57,23 @@ describe('Runtime Worker process tree', () => {
     expect(signalGroupImpl).toHaveBeenCalledWith(102)
   })
 
-  it('uses the child process kill contract on Windows', () => {
+  it('starts the worker gate under the native Windows job host', () => {
     const child = new FakeChild()
     const directKill = child.kill
+    const spawnImpl = vi.fn(() => child)
     const managed = spawnWorkerProcessTree('C:\\beecodeai.exe', ['__internal', 'worker-gate'], {
       platform: 'win32',
       cwd: 'C:\\Users\\test',
       env: {},
-      spawnImpl: vi.fn(() => child),
+      spawnImpl,
       killImpl: vi.fn(),
     })
 
+    expect(spawnImpl).toHaveBeenCalledWith(
+      'C:\\beecodeai-desktop.exe',
+      ['--worker-host', '--', 'C:\\beecodeai.exe', '__internal', 'worker-gate'],
+      expect.objectContaining({ detached: false }),
+    )
     expect(managed.kill('SIGKILL')).toBe(true)
     expect(directKill).toHaveBeenCalledWith('SIGKILL')
   })

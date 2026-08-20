@@ -542,6 +542,18 @@ describe('production Git Task WS subscription', () => {
     ).toBe(false)
   })
 
+  it('identifies a Windows command-line Worker for the requested Session', () => {
+    expect(
+      isRuntimeWorkerCommand(
+        'beecodeai.exe __internal worker --session-id 42 --daemon-url http://127.0.0.1',
+        42,
+      ),
+    ).toBe(true)
+    expect(isRuntimeWorkerCommand('beecodeai.exe __internal worker --session-id 43', 42)).toBe(
+      false,
+    )
+  })
+
   it('selects the exec-replaced Worker as the Linux crash target', () => {
     expect(
       selectRuntimeWorkerCrashTarget({

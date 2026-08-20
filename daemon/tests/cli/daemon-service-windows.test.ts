@@ -1,26 +1,270 @@
-import { describe, expect, it } from 'vitest'
-import { WindowsDaemonService } from '../../src/cli/daemon-service-windows'
+import { describe, expect, it, vi } from 'vitest'
+import {
+  createWindowsDaemonService,
+  generateWindowsTaskScript,
+  WINDOWS_TASK_NAME,
+  WindowsDaemonService,
+  windowsDaemonReadyForInstall,
+} from '../../src/cli/daemon-service-windows'
 
-describe('Windows daemon service boundary', () => {
-  it('reports unavailable service operations without claiming success', async () => {
-    const service = new WindowsDaemonService(async () => false)
-
-    await expect(service.install()).resolves.toMatchObject({
-      service: 'unavailable',
-      message: expect.stringContaining('daemon run'),
-    })
-    await expect(service.start()).resolves.toMatchObject({ service: 'unavailable' })
-    await expect(service.stop()).resolves.toMatchObject({ service: 'unavailable' })
-    await expect(service.restart()).resolves.toMatchObject({ service: 'unavailable' })
-    await expect(service.uninstall()).resolves.toMatchObject({ service: 'unavailable' })
+describe('Windows daemon scheduled task service', () => {
+  it('accepts local health while Server registration is retrying', () => {
+    expect(
+      windowsDaemonReadyForInstall({
+        status: 'ok',
+        computerControl: { register: { state: 'retrying' } },
+      }),
+    ).toBe(true)
   })
 
-  it('distinguishes the unavailable service from a reachable foreground daemon', async () => {
-    const service = new WindowsDaemonService(async () => true)
-    await expect(service.status()).resolves.toEqual({
-      service: 'unavailable',
-      active: true,
-      mode: 'foreground',
+  it('generates a current-user logon task that preserves the daemon executable environment', () => {
+    const script = generateWindowsTaskScript({
+      executablePath: 'C:\\Users\\alice\\AppData\\Local\\BeeCodeAI\\bin\\beecodeai.exe',
+      hostExecutablePath: 'C:\\Users\\alice\\AppData\\Local\\BeeCodeAI\\beecodeai-desktop.exe',
+      workingDirectory: 'C:\\Users\\alice\\AppData\\Local\\BeeCodeAI',
+      logPath: 'C:\\Users\\alice\\AppData\\Local\\BeeCodeAI\\logs\\daemon.log',
+      taskName: WINDOWS_TASK_NAME,
     })
+
+    expect(script).toContain('New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME')
+    expect(script).toContain('New-ScheduledTaskSettingsSet -StartWhenAvailable')
+    expect(script).toContain('-ExecutionTimeLimit ([TimeSpan]::Zero)')
+    expect(script).toContain('Register-ScheduledTask')
+    expect(script).toContain(
+      "-Execute 'C:\\Users\\alice\\AppData\\Local\\BeeCodeAI\\beecodeai-desktop.exe'",
+    )
+    expect(script).toContain("-Argument '--daemon-host'")
+    expect(script).not.toContain('BUN_FEATURE_FLAG_NO_ORPHANS')
+  })
+
+  it('runs lifecycle operations through the scheduled-task backend', async () => {
+    const runPowerShell = vi.fn(async () => '')
+    const readTaskState = vi
+      .fn<() => Promise<'Ready' | 'Absent'>>()
+      .mockResolvedValueOnce('Ready')
+      .mockResolvedValueOnce('Ready')
+      .mockResolvedValueOnce('Ready')
+      .mockResolvedValueOnce('Ready')
+      .mockResolvedValueOnce('Ready')
+      .mockResolvedValue('Absent')
+    const service = new WindowsDaemonService({
+      executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
+      hostExecutablePath: 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
+      workingDirectory: 'C:\\BeeCodeAI',
+      logPath: 'C:\\BeeCodeAI\\logs\\daemon.log',
+      runPowerShell,
+      readTaskState,
+      readHealth: vi.fn(async () => false),
+    })
+
+    await expect(service.install()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: true })
+    await expect(service.start()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: true })
+    await expect(service.stop()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: false })
+    await expect(service.restart()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: true })
+    await expect(service.uninstall()).resolves.toEqual({
+      service: WINDOWS_TASK_NAME,
+      active: false,
+    })
+    expect(runPowerShell).toHaveBeenCalled()
+    expect(runPowerShell.mock.calls.map(([script]) => script).join('\n')).not.toContain(
+      'Get-CimInstance Win32_Process',
+    )
+  })
+
+  it('starts the GUI task through the Scheduler API without a pipe hang', async () => {
+    const runPowerShell = vi.fn(async () => '')
+    const service = new WindowsDaemonService({
+      executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
+      hostExecutablePath: 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
+      workingDirectory: 'C:\\BeeCodeAI',
+      logPath: 'C:\\BeeCodeAI\\logs\\daemon.log',
+      runPowerShell,
+      readTaskState: vi.fn(async () => 'Ready'),
+      readHealth: vi.fn(async () => false),
+    })
+
+    await expect(service.start()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: true })
+    expect(runPowerShell).toHaveBeenCalledWith(expect.stringContaining('Start-ScheduledTask'))
+    expect(runPowerShell.mock.calls.at(-1)?.[0]).not.toContain('Enable-ScheduledTask')
+  })
+
+  it('restarts an installed task without re-enabling it', async () => {
+    const runPowerShell = vi.fn(async () => '')
+    const service = new WindowsDaemonService({
+      executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
+      hostExecutablePath: 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
+      workingDirectory: 'C:\\BeeCodeAI',
+      logPath: 'C:\\BeeCodeAI\\logs\\daemon.log',
+      runPowerShell,
+      readTaskState: vi.fn(async () => 'Ready'),
+      readHealth: vi.fn(async () => false),
+    })
+
+    await expect(service.restart()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: true })
+
+    const startScript = runPowerShell.mock.calls.at(-1)?.[0] ?? ''
+    expect(startScript).toContain('Start-ScheduledTask')
+    expect(startScript).not.toContain('Enable-ScheduledTask')
+  })
+
+  it('restarts an existing task without re-registering it', async () => {
+    const runPowerShell = vi.fn(async () => '')
+    const service = new WindowsDaemonService({
+      executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
+      hostExecutablePath: 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
+      workingDirectory: 'C:\\BeeCodeAI',
+      logPath: 'C:\\BeeCodeAI\\logs\\daemon.log',
+      runPowerShell,
+      readTaskState: vi.fn(async () => 'Ready'),
+      readHealth: vi.fn(async () => false),
+    })
+
+    await expect(service.install()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: true })
+
+    expect(runPowerShell.mock.calls.map(([script]) => script).join('\n')).not.toContain(
+      'Register-ScheduledTask',
+    )
+  })
+
+  it('reports task and health state separately', async () => {
+    const service = new WindowsDaemonService({
+      executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
+      hostExecutablePath: 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
+      workingDirectory: 'C:\\BeeCodeAI',
+      logPath: 'C:\\BeeCodeAI\\logs\\daemon.log',
+      runPowerShell: vi.fn(async () => ''),
+      readTaskState: vi.fn(async () => 'Ready'),
+      readHealth: vi.fn(async () => false),
+    })
+
+    await expect(service.status()).resolves.toEqual({
+      service: WINDOWS_TASK_NAME,
+      active: false,
+      mode: 'scheduled-task',
+      enabled: true,
+      taskState: 'Ready',
+      health: false,
+      registered: false,
+    })
+  })
+
+  it('requires registration as well as local health before reporting active', async () => {
+    const service = new WindowsDaemonService({
+      executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
+      hostExecutablePath: 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
+      workingDirectory: 'C:\\BeeCodeAI',
+      logPath: 'C:\\BeeCodeAI\\logs\\daemon.log',
+      runPowerShell: vi.fn(async () => ''),
+      readTaskState: vi.fn(async () => 'Running'),
+      readHealth: vi.fn(async () => true),
+      readRegistered: vi.fn(async () => false),
+    })
+
+    await expect(service.status()).resolves.toMatchObject({
+      active: false,
+      health: true,
+      registered: false,
+    })
+  })
+
+  it('waits for the frozen installation process set to disappear before stopping', async () => {
+    const runPowerShell = vi.fn(async () => '')
+    const readProcessIds = vi
+      .fn<() => Promise<number[]>>()
+      .mockResolvedValueOnce([101, 102])
+      .mockResolvedValueOnce([102])
+      .mockResolvedValue([])
+    const service = new WindowsDaemonService({
+      executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
+      hostExecutablePath: 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
+      workingDirectory: 'C:\\BeeCodeAI',
+      logPath: 'C:\\BeeCodeAI\\logs\\daemon.log',
+      runPowerShell,
+      readTaskState: vi.fn(async () => 'Ready'),
+      readHealth: vi.fn(async () => false),
+      readRegistered: vi.fn(async () => false),
+      readInstallationProcessIds: readProcessIds,
+    })
+
+    await expect(service.stop()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: false })
+  })
+
+  it('allows the native host enough time to finish a graceful stop', async () => {
+    const runPowerShell = vi.fn(async () => '')
+    const readProcessIds = vi
+      .fn<() => Promise<number[]>>()
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([])
+    const service = new WindowsDaemonService({
+      executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
+      hostExecutablePath: 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
+      workingDirectory: 'C:\\BeeCodeAI',
+      logPath: 'C:\\BeeCodeAI\\logs\\daemon.log',
+      runPowerShell,
+      readTaskState: vi.fn(async () => 'Ready'),
+      readHealth: vi.fn(async () => false),
+      readInstallationProcessIds: readProcessIds,
+    })
+
+    await expect(service.stop()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: false })
+  })
+
+  it('can restore a previously disabled task after a failed install', async () => {
+    const runPowerShell = vi.fn(async () => '')
+    const service = new WindowsDaemonService({
+      executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
+      hostExecutablePath: 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
+      workingDirectory: 'C:\\BeeCodeAI',
+      logPath: 'C:\\BeeCodeAI\\logs\\daemon.log',
+      runPowerShell,
+      readTaskState: vi.fn(async () => 'Disabled'),
+      readHealth: vi.fn(async () => false),
+    })
+
+    await expect(service.disable()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: false })
+    expect(runPowerShell).toHaveBeenCalledWith(expect.stringContaining('Disable-ScheduledTask'))
+  })
+
+  it('probes the canonical daemon status endpoint for health', async () => {
+    const fetchMock = vi.fn(
+      async () => new Response(JSON.stringify({ status: 'ok' }), { status: 200 }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      const service = createWindowsDaemonService(
+        'C:\\BeeCodeAI\\beecodeai.exe',
+        'C:\\Users\\alice',
+        'C:\\BeeCodeAI\\beecodeai-desktop.exe',
+      )
+
+      await service.status()
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        'http://127.0.0.1:9690/api/daemon/status',
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      )
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

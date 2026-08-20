@@ -7,6 +7,7 @@ import { SessionMessageReader } from '../../session/message-store/sqlite-store'
 import type { SessionMessage } from '../../session/message-store/types'
 import { type DirectEndpointEvidence, verifyCompiledCliDirectEndpoints } from './direct-endpoints'
 import { runCommand } from './process'
+import { killWindowsProcessTree, listWindowsProcesses } from './process-inspection'
 
 type Rpc = (serverUrl: string, method: string, params: unknown) => Promise<Record<string, unknown>>
 const daemonUrl = 'http://127.0.0.1:9690'
@@ -346,17 +347,27 @@ function readSessionTerminal(reader: SessionMessageReader, reason: 'dead' | 'clo
 }
 
 export function isRuntimeWorkerCommand(commandLine: string, sessionId: number): boolean {
-  const args = commandLine.split('\0')
-  const workerIndex = args.findIndex(
-    (arg, index) => arg === 'worker' && args[index - 1] === '__internal',
-  )
-  const sessionIndex = args.indexOf('--session-id', workerIndex + 1)
+  if (commandLine.includes('\0')) {
+    const args = commandLine.split('\0')
+    const workerIndex = args.findIndex(
+      (arg, index) => arg === 'worker' && args[index - 1] === '__internal',
+    )
+    const sessionIndex = args.indexOf('--session-id', workerIndex + 1)
+    return (
+      workerIndex > 0 && sessionIndex > workerIndex && args[sessionIndex + 1] === String(sessionId)
+    )
+  }
   return (
-    workerIndex > 0 && sessionIndex > workerIndex && args[sessionIndex + 1] === String(sessionId)
+    /(?:^|\s)__internal(?:\s+)worker(?:\s|$)/u.test(commandLine) &&
+    new RegExp(`(?:^|\\s)--session-id(?:\\s+)${sessionId}(?:\\s|$)`, 'u').test(commandLine)
   )
 }
 
 async function findRuntimeWorkerPid(sessionId: number): Promise<number | undefined> {
+  if (process.platform === 'win32') {
+    const processes = await listWindowsProcesses()
+    return processes.find((process) => isRuntimeWorkerCommand(process.commandLine, sessionId))?.pid
+  }
   for (const entry of await readdir('/proc')) {
     if (!/^\d+$/.test(entry)) continue
     try {
@@ -370,6 +381,16 @@ async function findRuntimeWorkerPid(sessionId: number): Promise<number | undefin
 }
 
 async function findRuntimeWorkerGatePid(sessionId: number): Promise<number | undefined> {
+  if (process.platform === 'win32') {
+    const processes = await listWindowsProcesses()
+    return processes.find(
+      (process) =>
+        process.commandLine.includes('__internal worker-gate') &&
+        new RegExp(`(?:^|\\s)--session-id(?:\\s+)${sessionId}(?:\\s|$)`, 'u').test(
+          process.commandLine,
+        ),
+    )?.pid
+  }
   for (const entry of await readdir('/proc')) {
     if (!/^\d+$/.test(entry)) continue
     try {
@@ -397,6 +418,19 @@ export function selectRuntimeWorkerCrashTarget(options: {
 async function hasRuntimeToolProcess(sessionId: number, commandPattern: RegExp): Promise<boolean> {
   const workerPid = await findRuntimeWorkerPid(sessionId)
   if (!workerPid) return false
+  if (process.platform === 'win32') {
+    const processes = await listWindowsProcesses()
+    const byPid = new Map(processes.map((process) => [process.pid, process]))
+    return processes.some((process) => {
+      if (!commandPattern.test(process.commandLine)) return false
+      let currentPid = process.pid
+      for (let depth = 0; depth < 8 && currentPid > 1; depth += 1) {
+        if (currentPid === workerPid) return true
+        currentPid = byPid.get(currentPid)?.parentPid ?? 0
+      }
+      return false
+    })
+  }
   for (const entry of await readdir('/proc')) {
     if (!/^\d+$/.test(entry)) continue
     const pid = Number(entry)
@@ -1096,7 +1130,8 @@ export async function runMinimalGitTask({
       'Git Task Runtime Worker crash target',
       30_000,
     )
-    process.kill(workerCrashPid, 'SIGKILL')
+    if (process.platform === 'win32') await killWindowsProcessTree(workerCrashPid)
+    else process.kill(workerCrashPid, 'SIGKILL')
     await waitFor(async () => {
       const reader = new SessionMessageReader(sessionId, storePath)
       try {

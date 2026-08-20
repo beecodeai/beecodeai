@@ -22,7 +22,8 @@ import { resolveSelfInvocation } from '../../services/self-invocation'
 import { assertServiceInstallInvocation, installDaemon } from '../daemon-install'
 import { LinuxDaemonService, resolveLinuxInstallTarget } from '../daemon-service-linux'
 import { MACOS_SERVICE_LABEL, MacOSDaemonService } from '../daemon-service-macos'
-import { WindowsDaemonService } from '../daemon-service-windows'
+import { createWindowsDaemonService } from '../daemon-service-windows'
+import { readComputerConfig, type ComputerConfigRead } from '../../computer/config'
 import { ensureMacOSCodeSignature } from '../launch-agent'
 import { addPublicCommand } from '../public-command-metadata'
 import type { CliCommandServices } from '../runtime-services'
@@ -99,19 +100,26 @@ function linuxDaemonService(
   return service
 }
 
-type FetchImplementation = (input: string | URL | Request, init?: RequestInit) => Promise<Response>
+function windowsDaemonService() {
+  const home = homedir()
+  return createWindowsDaemonService(
+    join(home, 'AppData', 'Local', 'BeeCodeAI', 'bin', 'beecodeai.exe'),
+    home,
+  )
+}
 
-function windowsDaemonService(fetchImpl: FetchImplementation) {
-  return new WindowsDaemonService(async () => {
-    try {
-      const response = await fetchImpl(`http://localhost:${DEPLOY_PORT}/api/daemon/status`, {
-        signal: AbortSignal.timeout(1000),
-      })
-      return response.ok
-    } catch {
-      return false
-    }
-  })
+export function enrichWindowsDaemonStatus(
+  statusData: object,
+  config: ComputerConfigRead,
+  daemonStatus: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    ...statusData,
+    configured: config.valid,
+    serverUrl: config.valid ? config.config.serverUrl : null,
+    computerId: config.valid ? config.config.computerId : null,
+    ...daemonStatus,
+  }
 }
 
 function macOSInstallService(home: string, executablePath: string, uid: number) {
@@ -165,7 +173,7 @@ function macOSInstallService(home: string, executablePath: string, uid: number) 
 
 export function registerDaemonCommands(program: Command, services: CliCommandServices): void {
   const { output, runtime, write } = services
-  const fetchImpl: FetchImplementation = (input, init) => runtime.fetch(input, init)
+  const fetchImpl = (input: string | URL | Request, init?: RequestInit) => runtime.fetch(input, init)
   const daemon = addPublicCommand(program, 'daemon')
 
   // daemon run [--port PORT]
@@ -211,7 +219,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           writeCanonicalComputerConfig(installConfigPath(home, runtime.env), config)
       } else {
         const home = homedir()
-        service = windowsDaemonService(runtime.fetch.bind(runtime))
+        service = windowsDaemonService()
         writeConfig = (config) =>
           writeCanonicalComputerConfig(installConfigPath(home, runtime.env), config)
       }
@@ -231,8 +239,8 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
     .description('卸载 daemon 系统服务')
     .action(async () => {
       if (runtime.platform === 'win32') {
-        const result = await windowsDaemonService(runtime.fetch.bind(runtime)).uninstall()
-        write(result.message)
+        const result = await windowsDaemonService().uninstall()
+        write(JSON.stringify(result))
         return
       }
       if (runtime.platform === 'darwin') {
@@ -254,8 +262,8 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
     .description('启动 daemon 服务')
     .action(async () => {
       if (runtime.platform === 'win32') {
-        const result = await windowsDaemonService(runtime.fetch.bind(runtime)).start()
-        write(result.message)
+        const result = await windowsDaemonService().start()
+        write(JSON.stringify(result))
         return
       }
       if (runtime.platform === 'darwin') {
@@ -277,8 +285,8 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
     .description('停止 daemon 服务')
     .action(async () => {
       if (runtime.platform === 'win32') {
-        const result = await windowsDaemonService(runtime.fetch.bind(runtime)).stop()
-        write(result.message)
+        const result = await windowsDaemonService().stop()
+        write(JSON.stringify(result))
         return
       }
       if (runtime.platform === 'darwin') {
@@ -296,8 +304,8 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
     .description('重启 daemon 服务')
     .action(async () => {
       if (runtime.platform === 'win32') {
-        const result = await windowsDaemonService(runtime.fetch.bind(runtime)).restart()
-        write(result.message)
+        const result = await windowsDaemonService().restart()
+        write(JSON.stringify(result))
         return
       }
       if (runtime.platform === 'darwin') {
@@ -319,21 +327,22 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
     .description('查看 daemon 状态')
     .action(async () => {
       if (runtime.platform === 'win32') {
-        let active = false
+        const statusData = await windowsDaemonService().status()
+        const config = await readComputerConfig(installConfigPath(homedir(), runtime.env))
+        const enrichedStatus = enrichWindowsDaemonStatus(statusData, config)
         try {
-          const response = await fetchImpl(`http://localhost:${DEPLOY_PORT}/api/daemon/status`, {
-            signal: AbortSignal.timeout(3000),
+          const response = await fetchImpl('http://127.0.0.1:9690/api/daemon/status', {
+            signal: AbortSignal.timeout(1500),
           })
-          active = response.ok
-        } catch {
-          active = false
+          if (response.ok) {
+            Object.assign(enrichedStatus, await response.json())
+          } else {
+            enrichedStatus.httpStatus = response.status
+          }
+        } catch (error) {
+          enrichedStatus.http_error = error instanceof Error ? error.message : String(error)
         }
-        const statusData = { service: 'unavailable', active, mode: 'foreground' }
-        output(statusData, (data) => {
-          const d = data as typeof statusData
-          write('服务: unavailable (Windows 不支持系统服务)')
-          write(`前台 Daemon: ${d.active ? '运行中' : '未运行'}`)
-        })
+        output(enrichedStatus, (data) => write(JSON.stringify(data)))
         return
       }
       if (runtime.platform === 'darwin') {
@@ -450,8 +459,8 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
     .option('-f, --follow', '实时跟踪日志')
     .action(async (opts: { lines: string; follow?: boolean }) => {
       if (runtime.platform === 'win32') {
-        const result = await windowsDaemonService(runtime.fetch.bind(runtime)).logs()
-        write(result.message)
+        const result = await windowsDaemonService().logs(opts.lines, opts.follow ?? false)
+        if (result) write(result)
         return
       }
       if (runtime.platform === 'darwin') {

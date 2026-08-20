@@ -46,6 +46,9 @@ export interface Isolation {
 }
 interface ProcessHandle {
   pid?: number
+  scheduledTask?: string
+  taskRootPid?: number
+  taskProcessIds?: number[]
 }
 interface RoundDependencies {
   createIsolation: (round: number) => Promise<Isolation>
@@ -200,6 +203,16 @@ async function writeDaemonConfig(
   serverUrl: string,
   computerId: number,
 ): Promise<void> {
+  if (process.platform === 'win32' && process.env.BEECODEAI_ACCEPTANCE_WINDOWS_TASK === '1') {
+    const executable = process.env.BEECODEAI_ACCEPTANCE_DAEMON_EXECUTABLE
+    if (!executable) throw new Error('Windows acceptance daemon executable is missing')
+    await execFileAsync(
+      executable,
+      ['daemon', 'install', '--server-url', serverUrl, '--computer-id', String(computerId)],
+      { cwd: isolation.root, env: childEnvironment({ BEECODEAI_ENV: 'v6' }) },
+    )
+    return
+  }
   await writeFile(
     join(isolation.daemonRoot, 'daemon-config.json'),
     `${JSON.stringify({ computerId, serverUrl })}\n`,
@@ -211,6 +224,27 @@ function startDaemon(
   isolation: Isolation,
   onRequestFact: (fact: RequestFact) => void,
 ): ChildProcess {
+  if (process.platform === 'win32' && process.env.BEECODEAI_ACCEPTANCE_WINDOWS_TASK === '1') {
+    const taskName = 'BeeCodeAI Daemon v6'
+    const child = startManagedProcess(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-Command',
+        `Start-ScheduledTask -TaskName '${taskName}' -ErrorAction Stop`,
+      ],
+      {
+        cwd: isolation.root,
+        env: childEnvironment({ BEECODEAI_ENV: 'v6' }),
+        onRequestFact,
+      },
+    )
+    ;(child as ChildProcess & { scheduledTask?: string }).scheduledTask = taskName
+    return child
+  }
   const launch = resolveProductionDaemonLaunch(
     repositoryRoot,
     process.env.BEECODEAI_ACCEPTANCE_DAEMON_EXECUTABLE,
@@ -225,6 +259,79 @@ function startDaemon(
     }),
     onRequestFact,
   })
+}
+
+async function findInstalledTaskProcessIds(): Promise<number[]> {
+  const root = process.env.LOCALAPPDATA
+  if (!root) throw new Error('LOCALAPPDATA is required for Windows acceptance')
+  const executable = join(root, 'BeeCodeAI', 'beecodeai-desktop.exe').replaceAll("'", "''")
+  const script = `$path = [IO.Path]::GetFullPath('${executable}')
+$all = @(Get-CimInstance Win32_Process -ErrorAction Stop)
+$roots = @($all | Where-Object { $_.ExecutablePath -and [IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq $path -and [string]$_.CommandLine -match '--daemon-host' })
+$found = @{}
+$queue = [Collections.Generic.Queue[int]]::new()
+foreach ($rootProcess in $roots) { $queue.Enqueue([int]$rootProcess.ProcessId) }
+while ($queue.Count -gt 0) { $currentPid = $queue.Dequeue(); if ($found.ContainsKey($currentPid)) { continue }; $found[$currentPid] = $true; foreach ($child in $all | Where-Object { [int]$_.ParentProcessId -eq $currentPid }) { $queue.Enqueue([int]$child.ProcessId) } }
+@($all | Where-Object { $found.ContainsKey([int]$_.ProcessId) } | ForEach-Object { $_.ProcessId })`
+  const output = await execFileAsync('powershell.exe', [
+    '-NoProfile',
+    '-NonInteractive',
+    '-ExecutionPolicy',
+    'Bypass',
+    '-Command',
+    script,
+  ])
+  return output.stdout
+    .split(/\r?\n/u)
+    .map((line) => Number.parseInt(line.trim(), 10))
+    .filter((pid) => Number.isSafeInteger(pid) && pid > 0)
+}
+
+async function findInstalledTaskRootPid(): Promise<number | undefined> {
+  const ids = await findInstalledTaskProcessIds()
+  return ids[0]
+}
+
+async function findAliveProcessIds(processIds: number[]): Promise<number[]> {
+  if (processIds.length === 0) return []
+  const script = `$ids = @(${processIds.join(',')})
+@(Get-Process -Id $ids -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })`
+  const output = await execFileAsync('powershell.exe', [
+    '-NoProfile',
+    '-NonInteractive',
+    '-ExecutionPolicy',
+    'Bypass',
+    '-Command',
+    script,
+  ])
+  return output.stdout
+    .split(/\r?\n/u)
+    .map((line) => Number.parseInt(line.trim(), 10))
+    .filter((pid) => Number.isSafeInteger(pid) && pid > 0)
+}
+
+async function waitInstalledTaskTreeEmpty(frozenIds: number[] = []): Promise<void> {
+  for (let attempt = 0; attempt < 120; attempt += 1) {
+    const currentIds = await findInstalledTaskProcessIds()
+    const aliveFrozenIds = await findAliveProcessIds(frozenIds)
+    if (aliveFrozenIds.length === 0 && currentIds.length === 0) return
+    await sleep(250)
+  }
+  throw new Error('Installed Scheduled Task native host did not exit within 30 seconds')
+}
+
+async function waitForValue<T>(
+  read: () => Promise<T | undefined>,
+  description: string,
+  deadlineMs = 30_000,
+): Promise<T> {
+  const deadline = Date.now() + deadlineMs
+  while (Date.now() < deadline) {
+    const value = await read()
+    if (value !== undefined) return value
+    await sleep(500)
+  }
+  throw new Error(`${description} did not become ready within 30 seconds`)
 }
 
 async function waitForRpc(
@@ -300,8 +407,43 @@ const defaults: RoundDependencies = {
   startDaemon,
   waitDaemon,
   waitRegistered,
-  stopProcess: (child) => stopManagedProcess(child as ChildProcess, 10_000),
-  killProcess: (child) => killManagedProcess(child as ChildProcess, 10_000),
+  stopProcess: async (child) => {
+    const task = (child as ChildProcess & { scheduledTask?: string }).scheduledTask
+    if (task && process.platform === 'win32') {
+      const processIds = await findInstalledTaskProcessIds()
+      await execFileAsync('powershell.exe', [
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-Command',
+        `Stop-ScheduledTask -TaskName '${task}' -ErrorAction SilentlyContinue`,
+      ])
+      await waitInstalledTaskTreeEmpty(processIds)
+      return
+    }
+    await stopManagedProcess(child as ChildProcess, 10_000)
+  },
+  killProcess: async (child) => {
+    const task = (child as ChildProcess & { scheduledTask?: string }).scheduledTask
+    if (task && process.platform === 'win32') {
+      const processIds = await findInstalledTaskProcessIds()
+      const taskPid = processIds[0]
+      if (taskPid === undefined)
+        throw new Error('Installed Scheduled Task native host PID is unavailable')
+      await execFileAsync('powershell.exe', [
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-Command',
+        `Stop-Process -Id ${taskPid} -Force -ErrorAction Stop`,
+      ])
+      await waitInstalledTaskTreeEmpty(processIds)
+      return
+    }
+    await killManagedProcess(child as ChildProcess, 10_000)
+  },
   removeIsolation,
   reserveServerPort: reserveLoopbackPort,
 }
@@ -357,15 +499,34 @@ export async function runProductionRound<T>(
     await dependencies.waitRegistered(serverUrl, computerId)
     const restartDaemon = async () => {
       if (!daemon?.pid) throw new Error('Running Daemon PID is unavailable')
-      const previousPid = daemon.pid
+      const scheduledTask = (daemon as ProcessHandle & { scheduledTask?: string }).scheduledTask
+      const previousPid = scheduledTask
+        ? await findInstalledTaskRootPid().then((pid) => {
+            if (pid === undefined) throw new Error('Scheduled Task native host PID is unavailable')
+            return pid
+          })
+        : daemon.pid
+      if (previousPid === undefined) throw new Error('Running Daemon PID is unavailable')
       await dependencies.killProcess(daemon)
       daemon = null
-      const replacement = dependencies.startDaemon(isolation, collectRequestFact)
+      const replacement = scheduledTask
+        ? ({ scheduledTask } as ProcessHandle)
+        : dependencies.startDaemon(isolation, collectRequestFact)
       daemon = replacement
-      if (!replacement.pid) throw new Error('Restarted Daemon PID is unavailable')
+      const currentPid = scheduledTask
+        ? await waitForValue(
+            async () => {
+              const pid = await findInstalledTaskRootPid()
+              return pid !== undefined && pid !== previousPid ? pid : undefined
+            },
+            'Scheduled Task native host restart',
+            90_000,
+          )
+        : replacement.pid
+      if (!currentPid) throw new Error('Restarted Daemon PID is unavailable')
       await dependencies.waitDaemon(computerId)
       await dependencies.waitRegistered(serverUrl, computerId)
-      return { previousPid, currentPid: replacement.pid }
+      return { previousPid, currentPid }
     }
     operationResult = await operation({
       serverUrl,

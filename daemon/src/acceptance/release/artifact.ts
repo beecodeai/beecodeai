@@ -12,7 +12,9 @@ interface TargetRecord {
   target: string
   platform: string
   binary: FileRecord
-  bundle: FileRecord
+  bundle?: FileRecord
+  desktop?: FileRecord
+  setup?: FileRecord
 }
 interface ReleaseManifest {
   schemaVersion: number
@@ -64,6 +66,7 @@ export function verifyReleaseArtifact({
   manifestPath,
   target,
   installedExecutable,
+  installedDesktopExecutable,
   expectedRuntimeManifest,
   verifyMacOSCodeSignature = (path: string) => {
     execFileSync('codesign', ['--verify', '--verbose=2', path], { stdio: 'inherit' })
@@ -71,12 +74,13 @@ export function verifyReleaseArtifact({
 }: {
   manifestPath: string
   target: string
-  installedExecutable: string
+  installedExecutable?: string
+  installedDesktopExecutable?: string
   expectedRuntimeManifest?: unknown
   verifyMacOSCodeSignature?: (path: string) => void
 }) {
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as ReleaseManifest
-  if (manifest.schemaVersion !== 1 || !/^\d{14}-[0-9a-f]{12}$/.test(manifest.buildId)) {
+  if (manifest.schemaVersion !== 2 || !/^\d{14}-[0-9a-f]{12}$/.test(manifest.buildId)) {
     throw new Error('Invalid release manifest')
   }
   if (
@@ -87,13 +91,37 @@ export function verifyReleaseArtifact({
   }
   const record = manifest.targets.find((item) => item.target === target)
   if (!record) throw new Error(`Target is not present in release manifest: ${target}`)
-  const bundlePath = join(dirname(manifestPath), record.bundle.file)
-  assertFile(bundlePath, record.bundle, 'Bundle')
   const windows = target.startsWith('windows-')
-  const expectedEntries = windows ? ['beecodeai.exe', 'install.ps1'] : ['beecodeai', 'install.sh']
-  const entries = archiveEntries(bundlePath)
-  if (JSON.stringify(entries) !== JSON.stringify(expectedEntries.sort())) {
-    throw new Error(`Bundle must contain exactly: ${expectedEntries.join(', ')}`)
+  if (windows) {
+    if (!record.setup || !record.desktop || record.bundle) {
+      throw new Error('Windows release must expose desktop and Setup records without an archive')
+    }
+    assertFile(join(dirname(manifestPath), record.setup.file), record.setup, 'Windows Setup')
+    if (installedDesktopExecutable)
+      assertFile(installedDesktopExecutable, record.desktop, 'Installed Windows Desktop')
+  } else {
+    if (!record.bundle) throw new Error('Non-Windows release must expose a bundle')
+    const bundlePath = join(dirname(manifestPath), record.bundle.file)
+    assertFile(bundlePath, record.bundle, 'Bundle')
+    const expectedEntries = ['beecodeai', 'install.sh']
+    const entries = archiveEntries(bundlePath)
+    if (JSON.stringify(entries) !== JSON.stringify(expectedEntries)) {
+      throw new Error(`Bundle must contain exactly: ${expectedEntries.join(', ')}`)
+    }
+  }
+  if (!installedExecutable) {
+    if (windows) {
+      return {
+        ok: true,
+        buildId: manifest.buildId,
+        target,
+        bundle: record.bundle,
+        binary: record.binary,
+        installedBinary: undefined,
+        installedExecutable: undefined,
+      }
+    }
+    throw new Error('Installed executable is required for non-Windows release acceptance')
   }
   const installedBinary = fileRecord(installedExecutable)
   if (record.platform === 'macos') {

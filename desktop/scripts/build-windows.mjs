@@ -1,0 +1,113 @@
+import { cp, mkdir, rm, stat, writeFile } from 'node:fs/promises'
+import { globSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import { execFileSync, spawn } from 'node:child_process'
+
+const buildId = process.argv[4]
+if (!process.argv[2] || !process.argv[3] || !buildId) {
+  throw new Error('usage: node scripts/build-windows.mjs <daemon.exe> <output-dir> <build-id>')
+}
+const daemon = resolve(process.argv[2])
+const output = resolve(process.argv[3])
+const root = resolve(import.meta.dirname, '..')
+const toolchain = {
+  rustc: '1.89.0',
+  cargoXwin: '0.23.1',
+  clang: '19.1.7',
+  nsis: '3.10',
+  cargoXwinImage:
+    'ghcr.io/rust-cross/cargo-xwin@sha256:9856b895265d4966f212228ba64802cf89337e2a2a537aa2533c1b8784cbc81b',
+}
+
+const nsisImage = 'beecodeai-nsis:3.10'
+const nsisDockerfile = join(root, 'toolchain', 'nsis', 'Dockerfile')
+
+function ensureDockerImage(image) {
+  try {
+    execFileSync('docker', ['image', 'inspect', image], { stdio: 'ignore' })
+  } catch {
+    execFileSync('docker', ['pull', image], { stdio: 'inherit' })
+  }
+}
+
+ensureDockerImage(toolchain.cargoXwinImage)
+execFileSync('docker', ['build', '--pull=false', '-t', nsisImage, '-f', nsisDockerfile, root], {
+  stdio: 'inherit',
+})
+const binaries = join(root, 'src-tauri', 'binaries')
+const cargoCache = join(root, '.cargo-cache-user')
+await rm(binaries, { recursive: true, force: true })
+await mkdir(binaries, { recursive: true })
+await mkdir(cargoCache, { recursive: true })
+await cp(daemon, join(binaries, 'beecodeai-x86_64-pc-windows-msvc.exe'))
+
+function run(command, args, env = process.env) {
+  return new Promise((resolvePromise, reject) => {
+    const child = spawn(command, args, { cwd: root, env, stdio: 'inherit', shell: false })
+    child.once('error', reject)
+    child.once('exit', (code) => code === 0 ? resolvePromise() : reject(new Error(`${command} exited ${code}`)))
+  })
+}
+await run('npm', ['ci'])
+await run('npm', ['run', 'build'])
+const buildEnv = {
+  ...process.env,
+  BEECODEAI_BUILD_ID: buildId,
+  RUSTFLAGS: `${process.env.RUSTFLAGS ?? ''} -C target-feature=+crt-static`.trim(),
+  PATH: `${join(root, 'scripts')}:${process.env.PATH ?? ''}`,
+}
+await run('npx', [
+  'tauri',
+  'build',
+  '--no-bundle',
+  '--target',
+  'x86_64-pc-windows-msvc',
+  '--',
+  '--locked',
+], buildEnv)
+const desktopExe = join(root, 'src-tauri', 'target', 'x86_64-pc-windows-msvc', 'release', 'beecodeai-desktop.exe')
+const loaderCandidates = globSync(
+  join(root, 'src-tauri', 'target', 'x86_64-pc-windows-msvc', 'release', 'build', 'webview2-com-sys-*', 'out', 'x64', 'WebView2Loader.dll'),
+)
+if (loaderCandidates.length === 0) {
+  throw new Error('x64 WebView2Loader.dll was not produced')
+}
+const webView2Loader = loaderCandidates.sort().at(-1)
+const desktopBytes = await readFile(desktopExe)
+if (!desktopBytes.includes(Buffer.from(buildId))) {
+  throw new Error(`Desktop Build ID is not embedded: ${buildId}`)
+}
+const desktopDigest = createHash('sha256').update(desktopBytes).digest('hex')
+const desktopAudit = join(output, 'beecodeai-desktop-windows-x64.audit.json')
+const setup = join(output, 'BeeCodeAI-Setup.exe')
+const repoRoot = resolve(root, '..')
+const winePath = (path) => `Z:\\workspace${path.slice(repoRoot.length).replaceAll('/', '\\')}`
+await mkdir(output, { recursive: true })
+await run('docker', [
+  'run', '--rm',
+  '-v', `${resolve(root, '..')}:/workspace`,
+  '-w', '/workspace',
+  nsisImage,
+  'makensis',
+  `/DBUILD_ID=${buildId}`,
+  `/DDAEMON_EXE=${winePath(daemon)}`,
+  `/DDESKTOP_EXE=${winePath(desktopExe)}`,
+  `/DWEBVIEW2_LOADER_DLL=${winePath(webView2Loader)}`,
+  `/DOUTFILE=${winePath(setup)}`,
+  'desktop/src-tauri/windows/installer.nsi',
+], process.env)
+const setupStats = await stat(setup)
+const setupDigest = createHash('sha256').update(await readFile(setup)).digest('hex')
+await writeFile(
+  desktopAudit,
+  `${JSON.stringify({
+    buildId,
+    daemon: { file: 'beecodeai.exe', sha256: createHash('sha256').update(await readFile(daemon)).digest('hex'), fileSize: (await stat(daemon)).size },
+    desktop: { file: 'beecodeai-desktop.exe', sha256: desktopDigest, fileSize: (await stat(desktopExe)).size },
+    webView2Loader: { file: 'WebView2Loader.dll', sha256: createHash('sha256').update(await readFile(webView2Loader)).digest('hex'), fileSize: (await stat(webView2Loader)).size },
+    setup: { file: 'BeeCodeAI-Setup.exe', sha256: setupDigest, fileSize: setupStats.size },
+    toolchain,
+  }, null, 2)}\n`,
+)

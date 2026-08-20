@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import {
 	chmodSync,
 	copyFileSync,
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
@@ -29,7 +30,7 @@ export const DAEMON_TARGETS = Object.freeze({
 		raw: "windows-x64",
 		platform: "windows",
 		architecture: "x64",
-		archive: "zip",
+		archive: null,
 	},
 	"macos-x64": {
 		raw: "darwin-x64",
@@ -66,8 +67,7 @@ function packageArchive({
 	archive,
 	packageDir,
 	output,
-	binaryName,
-	installerName,
+	files,
 }) {
 	if (archive === "tar") {
 		runArchive("tar", [
@@ -80,14 +80,13 @@ function packageArchive({
 			output,
 			"-C",
 			packageDir,
-			binaryName,
-			installerName,
+			...files,
 		]);
 		return;
 	}
 	runArchive(
 		"zip",
-		["-X", "-q", output, binaryName, installerName],
+	["-X", "-q", output, ...files],
 		packageDir,
 	);
 }
@@ -98,6 +97,9 @@ function packageTarget({
 	rawDir,
 	outputDir,
 	releaseDir,
+	windowsSetupPath,
+	windowsDesktopPath,
+	windowsDesktopAuditPath,
 	packageRoot,
 }) {
 	const definition = targetDefinition(target);
@@ -114,28 +116,63 @@ function packageTarget({
 	const binaryName =
 		definition.platform === "windows" ? "beecodeai.exe" : "beecodeai";
 	const installerName =
-		definition.platform === "windows" ? "install.ps1" : "install.sh";
+		definition.platform === "windows" ? "BeeCodeAI-Setup.exe" : "install.sh";
 	copyFileSync(rawBinary, join(packageDir, binaryName));
-	copyFileSync(
-		join(releaseDir, installerName),
-		join(packageDir, installerName),
-	);
+	const setupPath = windowsSetupPath ?? join(releaseDir, installerName);
+	let desktopAudit;
+	if (definition.platform === "windows") {
+		if (!existsSync(setupPath)) throw new Error(`Windows Setup artifact is required: ${setupPath}`);
+		if (!windowsDesktopPath || !windowsDesktopAuditPath) {
+			throw new Error("Windows Desktop artifact and audit are required");
+		}
+		desktopAudit = JSON.parse(readFileSync(windowsDesktopAuditPath, "utf8"));
+		const daemonStats = statSync(rawBinary);
+		const setupStats = statSync(setupPath);
+		if (
+			desktopAudit.buildId !== buildId ||
+			desktopAudit.daemon?.file !== "beecodeai.exe" ||
+			desktopAudit.daemon?.sha256 !== sha256(rawBinary) ||
+			desktopAudit.daemon?.fileSize !== daemonStats.size ||
+			desktopAudit.desktop?.file !== "beecodeai-desktop.exe" ||
+			desktopAudit.desktop?.sha256 !== sha256(windowsDesktopPath) ||
+			desktopAudit.desktop?.fileSize !== statSync(windowsDesktopPath).size ||
+			desktopAudit.setup?.file !== "BeeCodeAI-Setup.exe" ||
+			desktopAudit.setup?.sha256 !== sha256(setupPath) ||
+			desktopAudit.setup?.fileSize !== setupStats.size
+		) {
+			throw new Error(`Desktop audit mismatch: ${target}`);
+		}
+		copyFileSync(setupPath, join(outputDir, installerName));
+	} else {
+		copyFileSync(join(releaseDir, installerName), join(packageDir, installerName));
+	}
 	if (definition.platform !== "windows") {
 		chmodSync(join(packageDir, binaryName), 0o755);
 		chmodSync(join(packageDir, installerName), 0o755);
 	}
 	copyFileSync(rawMetafile, join(outputDir, "metafile", `${target}.json`));
-	const bundleName = `${target}.${definition.archive === "tar" ? "tar.gz" : "zip"}`;
-	const bundlePath = join(outputDir, bundleName);
-	packageArchive({
-		archive: definition.archive,
-		packageDir,
-		output: bundlePath,
-		binaryName,
-		installerName,
-	});
+	const bundleName = definition.archive
+		? `${target}.${definition.archive === "tar" ? "tar.gz" : "zip"}`
+		: undefined;
+	const bundlePath = bundleName ? join(outputDir, bundleName) : undefined;
+	if (bundlePath) {
+		packageArchive({
+			archive: definition.archive,
+			packageDir,
+			output: bundlePath,
+			files: [binaryName, installerName],
+		});
+	}
+	const desktop = definition.platform === "windows"
+		? {
+			file: "beecodeai-desktop.exe",
+			sha256: desktopAudit.desktop.sha256,
+			size: desktopAudit.desktop.fileSize,
+			...(desktopAudit.toolchain ? { toolchain: desktopAudit.toolchain } : {}),
+		}
+		: undefined;
 	return {
-		audit: { ...audit, target },
+			audit: { ...audit, target, ...(desktopAudit ? { desktop: desktopAudit } : {}) },
 		manifest: {
 			target,
 			platform: definition.platform,
@@ -145,11 +182,19 @@ function packageTarget({
 				sha256: audit.sha256,
 				size: statSync(rawBinary).size,
 			},
-			bundle: {
-				file: bundleName,
-				sha256: sha256(bundlePath),
-				size: statSync(bundlePath).size,
-			},
+			...(bundlePath
+				? { bundle: { file: bundleName, sha256: sha256(bundlePath), size: statSync(bundlePath).size } }
+				: {}),
+			...(definition.platform === "windows"
+				? {
+					desktop,
+					setup: {
+						file: installerName,
+						sha256: sha256(setupPath),
+						size: statSync(setupPath).size,
+					},
+				}
+				: {}),
 			metafile: `metafile/${target}.json`,
 			audit: "audit.json",
 		},
@@ -164,6 +209,9 @@ export function packageDaemonArtifacts({
 	releaseDir,
 	targets,
 	runtimeManifest,
+	windowsSetupPath,
+	windowsDesktopPath,
+	windowsDesktopAuditPath,
 }) {
 	rmSync(outputDir, { recursive: true, force: true });
 	mkdirSync(join(outputDir, "metafile"), { recursive: true });
@@ -176,7 +224,10 @@ export function packageDaemonArtifacts({
 				buildId,
 				rawDir,
 				outputDir,
-				releaseDir,
+					releaseDir,
+					windowsSetupPath,
+					windowsDesktopPath,
+					windowsDesktopAuditPath,
 				packageRoot,
 			}),
 		);
@@ -188,7 +239,7 @@ export function packageDaemonArtifacts({
 	if (bunVersions.length !== 1)
 		throw new Error("Daemon targets were built with different Bun versions");
 	const manifest = {
-		schemaVersion: 1,
+		schemaVersion: 2,
 		buildId,
 		gitSha,
 		bunVersion: bunVersions[0],

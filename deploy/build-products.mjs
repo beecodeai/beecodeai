@@ -103,11 +103,30 @@ export async function buildDaemon(
 		const { MANAGED_RUNTIME_MANIFEST } = await import(
 			"../daemon/src/runtime/managed-runtime-manifest.js"
 		);
+		let windowsDesktopPath;
+		let windowsDesktopAuditPath;
+		if (targets.includes("windows-x64")) {
+			const windowsOutput = join(context.distDir, "windows");
+			const windowsDaemon = join(rawDir, "beecodeai-windows-x64.exe");
+			run(process.execPath, [
+				"desktop/scripts/build-windows.mjs",
+				windowsDaemon,
+				windowsOutput,
+				context.buildId,
+			]);
+			windowsDesktopPath = join(repoRoot, "desktop", "src-tauri", "target", "x86_64-pc-windows-msvc", "release", "beecodeai-desktop.exe");
+			windowsDesktopAuditPath = join(windowsOutput, "beecodeai-desktop-windows-x64.audit.json");
+		}
 		return packageDaemonArtifacts({
 			...context,
 			rawDir,
 			outputDir: join(context.distDir, "daemon"),
 			releaseDir: join(repoRoot, "daemon", "release"),
+			windowsSetupPath: windowsDesktopPath
+				? join(context.distDir, "windows", "BeeCodeAI-Setup.exe")
+				: undefined,
+			windowsDesktopPath,
+			windowsDesktopAuditPath,
 			targets,
 			runtimeManifest: MANAGED_RUNTIME_MANIFEST,
 		});
