@@ -241,9 +241,7 @@ switch ($Phase) {
     }
   }
   'launch' {
-    $hasPreviousInstallation = (Get-Content -Raw -LiteralPath $installationState).Trim() -eq 'True'
-    $launch = -not $hasPreviousInstallation -or (Get-Content -Raw -LiteralPath $desktopState).Trim() -eq 'True'
-    if ($launch) { Start-Process -FilePath $desktop -WorkingDirectory $Root | Out-Null }
+    Start-Process -FilePath $desktop -WorkingDirectory $Root | Out-Null
   }
   'cleanup' {
     if (Test-Path -LiteralPath $previous) { Remove-Item -LiteralPath $previous -Recurse -Force }

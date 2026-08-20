@@ -43,10 +43,7 @@ describe('Windows release lifecycle contracts', () => {
     const source = await readFile(transactionPath, 'utf8')
     expect(source).toMatch(/ValidateSet\([^)]*'launch'/u)
     expect(source).toContain('installation-state.txt')
-    expect(source).toContain('$launch = -not $hasPreviousInstallation')
-    expect(source).toContain(
-      "$hasPreviousInstallation = (Get-Content -Raw -LiteralPath $installationState).Trim() -eq 'True'",
-    )
+    expect(source).toContain('Start-Process -FilePath $desktop -WorkingDirectory $Root')
   })
 
   it('does not overwrite PowerShell automatic variables during process enumeration', async () => {
