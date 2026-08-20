@@ -61,6 +61,25 @@ describe('Windows daemon scheduled task service', () => {
     )
   })
 
+  it('uses the inherited PowerShell runner to start the GUI task without a pipe hang', async () => {
+    const runPowerShell = vi.fn(async () => '')
+    const runPowerShellFollow = vi.fn(async () => undefined)
+    const service = new WindowsDaemonService({
+      executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
+      hostExecutablePath: 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
+      workingDirectory: 'C:\\BeeCodeAI',
+      logPath: 'C:\\BeeCodeAI\\logs\\daemon.log',
+      runPowerShell,
+      runPowerShellFollow,
+      readTaskState: vi.fn(async () => 'Ready'),
+      readHealth: vi.fn(async () => false),
+    })
+
+    await expect(service.start()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: true })
+    expect(runPowerShellFollow).toHaveBeenCalledWith(expect.stringContaining('Start-ScheduledTask'))
+    expect(runPowerShell).not.toHaveBeenCalled()
+  })
+
   it('reports task and health state separately', async () => {
     const service = new WindowsDaemonService({
       executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',

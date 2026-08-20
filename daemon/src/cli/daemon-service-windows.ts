@@ -191,10 +191,11 @@ export class WindowsDaemonService {
   }
 
   async start(): Promise<WindowsDaemonServiceResult> {
-    await this.dependencies.runPowerShell(
+    const script =
       `Enable-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -ErrorAction Stop\n` +
-        `Start-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -ErrorAction Stop`,
-    )
+      `Start-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -ErrorAction Stop`
+    if (this.dependencies.runPowerShellFollow) await this.dependencies.runPowerShellFollow(script)
+    else await this.dependencies.runPowerShell(script)
     return { service: WINDOWS_TASK_NAME, active: true }
   }
 
