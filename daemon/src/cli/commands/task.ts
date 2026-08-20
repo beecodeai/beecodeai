@@ -23,22 +23,18 @@ import { readFileSync } from 'node:fs'
 import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
-import {
-  output,
-  parsePositiveId,
-  parseTaskId,
-  requireAgentId,
-  requireTaskId,
-  serverApiCall,
-  withErrorHandling,
-} from '../shared'
+import { type CliCommandServices, parsePositiveId, parseTaskId } from '../runtime-services'
 
 /** 自动注入调用者身份（agent slug + agent 类型 + 当前 Task 上下文） */
-function author(): { authorId: number; authorType: 'agent'; authorTaskId: number } {
+function author(services: CliCommandServices): {
+  authorId: number
+  authorType: 'agent'
+  authorTaskId: number
+} {
   return {
-    authorId: requireAgentId(),
+    authorId: services.requireAgentId(),
     authorType: 'agent',
-    authorTaskId: requireTaskId(),
+    authorTaskId: services.requireTaskId(),
   }
 }
 
@@ -80,13 +76,16 @@ const TASK_AGENT_COLUMNS = [
   { header: '角色', key: 'roles' },
 ]
 
-export function formatTaskDetail(task: Record<string, unknown>): void {
-  formatDetail({ ...task, id: `#${String(task.id)}` }, TASK_DETAIL_FIELDS)
-  console.log('')
-  formatTaskAgents(task)
+export function formatTaskDetail(
+  task: Record<string, unknown>,
+  write: (value: string) => void,
+): void {
+  formatDetail({ ...task, id: `#${String(task.id)}` }, TASK_DETAIL_FIELDS, write)
+  write('')
+  formatTaskAgents(task, write)
 }
 
-function formatTaskAgents(task: Record<string, unknown>): void {
+function formatTaskAgents(task: Record<string, unknown>, write: (value: string) => void): void {
   const active = Array.isArray(task.agentIds) ? task.agentIds.filter(isNumber) : []
   const paused = Array.isArray(task.pausedAgentIds) ? task.pausedAgentIds.filter(isNumber) : []
   const executor = typeof task.executorAgentId === 'number' ? task.executorAgentId : null
@@ -104,11 +103,11 @@ function formatTaskAgents(task: Record<string, unknown>): void {
   ]
 
   if (rows.length === 0) {
-    console.log('AgentID  状态  角色')
-    console.log('(无成员)')
+    write('AgentID  状态  角色')
+    write('(无成员)')
     return
   }
-  formatTable(rows, TASK_AGENT_COLUMNS)
+  formatTable(rows, TASK_AGENT_COLUMNS, write)
 }
 
 function taskAgentRow(
@@ -149,7 +148,9 @@ const EVENT_DETAIL_FIELDS: [string, string][] = [
   ['relatedTaskId', '关联任务'],
 ]
 
-export function registerTaskCommands(program: Command): void {
+export function registerTaskCommands(program: Command, services: CliCommandServices): void {
+  const { output, serverApiCall, withErrorHandling, write } = services
+  const currentAuthor = () => author(services)
   const task = addPublicCommand(program, 'task')
 
   // task create
@@ -177,14 +178,14 @@ export function registerTaskCommands(program: Command): void {
           const params: Record<string, unknown> = {
             repoId: opts.repoId,
             title: opts.title,
-            ...author(),
+            ...currentAuthor(),
           }
           if (description !== undefined) {
             params.description = description
           }
           const result = await serverApiCall('task/create', params)
           output(result, (data) => {
-            formatTaskDetail(data as Record<string, unknown>)
+            formatTaskDetail(data as Record<string, unknown>, write)
           })
         },
       ),
@@ -204,7 +205,7 @@ export function registerTaskCommands(program: Command): void {
         const result = await serverApiCall('task/list', params)
         output(result, (data) => {
           const { items } = data as { items: Record<string, unknown>[] }
-          formatTable(items, TASK_LIST_COLUMNS)
+          formatTable(items, TASK_LIST_COLUMNS, write)
         })
       }),
     )
@@ -218,7 +219,7 @@ export function registerTaskCommands(program: Command): void {
       withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('task/get', { id: opts.id })
         output(result, (data) => {
-          formatTaskDetail(data as Record<string, unknown>)
+          formatTaskDetail(data as Record<string, unknown>, write)
         })
       }),
     )
@@ -231,13 +232,13 @@ export function registerTaskCommands(program: Command): void {
     .option('--permanent', '永久关闭重复任务（不再自动创建下一个实例）')
     .action(
       withErrorHandling(async (opts: { id: number; permanent?: boolean }) => {
-        const params: Record<string, unknown> = { id: opts.id, ...author() }
+        const params: Record<string, unknown> = { id: opts.id, ...currentAuthor() }
         if (opts.permanent) {
           params.permanent = true
         }
         const result = await serverApiCall('task/close', params)
         output(result, (data) => {
-          formatTaskDetail(data as Record<string, unknown>)
+          formatTaskDetail(data as Record<string, unknown>, write)
         })
       }),
     )
@@ -264,12 +265,12 @@ export function registerTaskCommands(program: Command): void {
           const description = opts.descriptionFile
             ? readFileSync(opts.descriptionFile, 'utf8')
             : opts.description
-          const params: Record<string, unknown> = { id: opts.id, ...author() }
+          const params: Record<string, unknown> = { id: opts.id, ...currentAuthor() }
           if (opts.title) params.title = opts.title
           if (description !== undefined) params.description = description
           const result = await serverApiCall('task/update', params)
           output(result, (data) => {
-            formatTaskDetail(data as Record<string, unknown>)
+            formatTaskDetail(data as Record<string, unknown>, write)
           })
         },
       ),
@@ -282,9 +283,9 @@ export function registerTaskCommands(program: Command): void {
     .requiredOption('--id <id>', '任务 ID', parseTaskId)
     .action(
       withErrorHandling(async (opts: { id: number }) => {
-        const result = await serverApiCall('task/reopen', { id: opts.id, ...author() })
+        const result = await serverApiCall('task/reopen', { id: opts.id, ...currentAuthor() })
         output(result, (data) => {
-          formatTaskDetail(data as Record<string, unknown>)
+          formatTaskDetail(data as Record<string, unknown>, write)
         })
       }),
     )
@@ -300,10 +301,10 @@ export function registerTaskCommands(program: Command): void {
         const result = await serverApiCall('task/setAutoFollowUp', {
           id: opts.id,
           enabled: false,
-          ...author(),
+          ...currentAuthor(),
         })
         output(result, (data) => {
-          formatTaskDetail(data as Record<string, unknown>)
+          formatTaskDetail(data as Record<string, unknown>, write)
         })
       }),
     )
@@ -374,10 +375,10 @@ export function registerTaskCommands(program: Command): void {
           const result = await serverApiCall('task/updateAgents', {
             id: opts.id,
             changes,
-            ...author(),
+            ...currentAuthor(),
           })
           output(result, (data) => {
-            formatTaskDetail(data as Record<string, unknown>)
+            formatTaskDetail(data as Record<string, unknown>, write)
           })
         },
       ),
@@ -413,10 +414,10 @@ export function registerTaskCommands(program: Command): void {
         const result = await serverApiCall('task/link', {
           id: opts.id,
           relatedId: opts.relatedId,
-          ...author(),
+          ...currentAuthor(),
         })
         output(result, (data) => {
-          formatTaskDetail(data as Record<string, unknown>)
+          formatTaskDetail(data as Record<string, unknown>, write)
         })
       }),
     )
@@ -443,13 +444,13 @@ export function registerTaskCommands(program: Command): void {
               resetRequired: boolean
             }
             if (response.resetRequired) {
-              console.log(
+              write(
                 '更换代码库需要清理执行数据。确认后将停止并移除 Agent、关闭自动跟进和重复调度，并删除 Session、消息及 managed workdir。',
               )
-              console.log('确认继续请重新执行并添加 --confirm-reset。')
+              write('确认继续请重新执行并添加 --confirm-reset。')
               return
             }
-            formatTaskDetail(response.task)
+            formatTaskDetail(response.task, write)
           })
         },
       ),
@@ -471,12 +472,12 @@ export function registerTaskCommands(program: Command): void {
         output(result, (data) => {
           const events = (data as { items: Record<string, unknown>[] }).items
           if (events.length === 0) {
-            console.log('(无事件)')
+            write('(无事件)')
             return
           }
           for (const event of events) {
-            console.log('---')
-            formatDetail(event, EVENT_DETAIL_FIELDS)
+            write('---')
+            formatDetail(event, EVENT_DETAIL_FIELDS, write)
           }
         })
       }),
@@ -489,9 +490,9 @@ export function registerTaskCommands(program: Command): void {
     .requiredOption('--id <id>', '任务 ID', parseTaskId)
     .action(
       withErrorHandling(async (opts: { id: number }) => {
-        const result = await serverApiCall('task/trigger', { id: opts.id, ...author() })
+        const result = await serverApiCall('task/trigger', { id: opts.id, ...currentAuthor() })
         output(result, (data) => {
-          formatTaskDetail(data as Record<string, unknown>)
+          formatTaskDetail(data as Record<string, unknown>, write)
         })
       }),
     )

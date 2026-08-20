@@ -8,8 +8,6 @@ export interface SessionContext {
 
 export const SESSION_CONTEXT_ENV = 'BEECODEAI_SESSION_CONTEXT'
 
-let currentSessionContext: SessionContext | null = null
-
 export function encodeSessionContext(context: SessionContext): string {
   return Buffer.from(JSON.stringify(context), 'utf8').toString('base64url')
 }
@@ -76,14 +74,4 @@ export function parseSessionContext(encoded: string): SessionContext {
     agentId: requirePositiveId('agentId', record.agentId),
     taskId: requirePositiveTaskId(record.taskId),
   }
-}
-
-export function initializeSessionContext(sourceEnv: NodeJS.ProcessEnv = process.env): void {
-  currentSessionContext = null
-  const encoded = sourceEnv[SESSION_CONTEXT_ENV]
-  if (encoded !== undefined) currentSessionContext = parseSessionContext(encoded)
-}
-
-export function getSessionContext(): SessionContext | null {
-  return currentSessionContext
 }

@@ -1,12 +1,8 @@
-import { spawn } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { runCli } from '../../src/cli/run-cli'
 import { encodeSessionContext } from '../../src/session-context'
 
-const BIN = resolve(import.meta.dirname, '../../bin/beecodeai')
 const TASK_ID = 1025
 
 type ListCase = {
@@ -115,11 +111,11 @@ async function startEndpoint(responseBody: unknown): Promise<Endpoint> {
   return endpoint
 }
 
-async function runCli(
+async function runListCli(
   serverUrl: string,
   args: string[],
   json: boolean,
-): Promise<{ status: number | null; stdout: string; stderr: string }> {
+): Promise<Awaited<ReturnType<typeof runCli>>> {
   const context = encodeSessionContext({
     serverUrl,
     daemonUrl: 'http://127.0.0.1:1',
@@ -127,28 +123,11 @@ async function runCli(
     agentId: 720410,
     taskId: TASK_ID,
   })
-  const cwd = mkdtempSync(join(tmpdir(), 'cli-list-output-'))
-  try {
-    return await new Promise((resolveRun, reject) => {
-      const child = spawn(BIN, [...(json ? ['--json'] : []), ...args], {
-        cwd,
-        env: { PATH: process.env.PATH ?? '', BEECODEAI_SESSION_CONTEXT: context },
-        stdio: ['ignore', 'pipe', 'pipe'],
-      })
-      const timeout = setTimeout(() => child.kill('SIGKILL'), 15_000)
-      let stdout = ''
-      let stderr = ''
-      child.stdout.setEncoding('utf8').on('data', (chunk) => (stdout += chunk))
-      child.stderr.setEncoding('utf8').on('data', (chunk) => (stderr += chunk))
-      child.on('error', reject)
-      child.on('close', (status) => {
-        clearTimeout(timeout)
-        resolveRun({ status, stdout, stderr })
-      })
-    })
-  } finally {
-    rmSync(cwd, { recursive: true, force: true })
-  }
+  return runCli({
+    argv: [...(json ? ['--json'] : []), ...args],
+    env: { BEECODEAI_SESSION_CONTEXT: context },
+    fetch,
+  })
 }
 
 function expectRequest(endpoint: Endpoint, testCase: ListCase): void {
@@ -163,9 +142,9 @@ describe('compiled CLI list output', () => {
   it.each(LIST_CASES)('$name renders an empty envelope as an empty table', async (testCase) => {
     const endpoint = await startEndpoint({ items: [] })
 
-    const result = await runCli(endpoint.url, testCase.args, false)
+    const result = await runListCli(endpoint.url, testCase.args, false)
 
-    expect(result.status).toBe(0)
+    expect(result.exitCode).toBe(0)
     expect(result.stdout.trim()).toBe('(无数据)')
     expect(result.stderr).toBe('')
     expectRequest(endpoint, testCase)
@@ -175,9 +154,9 @@ describe('compiled CLI list output', () => {
     const rowId = `row-${testCase.name.replace(' ', '-')}`
     const endpoint = await startEndpoint({ items: [{ id: rowId }] })
 
-    const result = await runCli(endpoint.url, testCase.args, false)
+    const result = await runListCli(endpoint.url, testCase.args, false)
 
-    expect(result.status).toBe(0)
+    expect(result.exitCode).toBe(0)
     for (const header of testCase.headers) expect(result.stdout).toContain(header)
     expect(result.stdout).toContain(rowId)
     expect(result.stderr).toBe('')
@@ -188,9 +167,9 @@ describe('compiled CLI list output', () => {
     const responseBody = { items: [{ id: `json-${testCase.name.replace(' ', '-')}` }] }
     const endpoint = await startEndpoint(responseBody)
 
-    const result = await runCli(endpoint.url, testCase.args, true)
+    const result = await runListCli(endpoint.url, testCase.args, true)
 
-    expect(result.status).toBe(0)
+    expect(result.exitCode).toBe(0)
     expect(JSON.parse(result.stdout)).toEqual(responseBody)
     expect(result.stderr).toBe('')
     expectRequest(endpoint, testCase)

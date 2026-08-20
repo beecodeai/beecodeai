@@ -20,7 +20,7 @@ import type { CliFileInput } from '../credential-files'
 import { loadCredentialFile, mergeFileSnapshot } from '../credential-files'
 import { formatDetail, formatTable, formatTimestamp, truncate } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
-import { output, parsePositiveId, serverApiCall, withErrorHandling } from '../shared'
+import { type CliCommandServices, parsePositiveId } from '../runtime-services'
 
 /** commander 收集重复选项为数组 */
 function collect(value: string, previous: string[]): string[] {
@@ -48,7 +48,11 @@ const CREDENTIAL_LIST_COLUMNS = [
  *
  * @param withEnvText — true 表示 get（含 envText），false 表示 list/create/update（envConfigured）
  */
-function formatCredentialDetail(result: Record<string, unknown>, withEnvText: boolean): void {
+function formatCredentialDetail(
+  result: Record<string, unknown>,
+  withEnvText: boolean,
+  write: (value: string) => void,
+): void {
   const obj: Record<string, unknown> = { ...result }
   obj.files = ((result.files as Array<Record<string, unknown>> | undefined) ?? []).map(
     (f) => `${f.name} (${f.contentEncoding}, ${f.sizeBytes} B)`,
@@ -67,7 +71,7 @@ function formatCredentialDetail(result: Record<string, unknown>, withEnvText: bo
   fields.push(['files', '文件'])
   fields.push(['createdAt', '创建时间'])
   fields.push(['updatedAt', '更新时间'])
-  formatDetail(obj, fields)
+  formatDetail(obj, fields, write)
 }
 
 /** 加载本地文件（camelCase 内部结构，转 wire 时再映射） */
@@ -75,7 +79,8 @@ function loadFiles(paths: string[]): CliFileInput[] {
   return paths.map(loadCredentialFile)
 }
 
-export function registerCredentialCommands(program: Command): void {
+export function registerCredentialCommands(program: Command, services: CliCommandServices): void {
+  const { output, serverApiCall, withErrorHandling, write } = services
   const ds = addPublicCommand(program, 'credential')
 
   // credential list
@@ -86,7 +91,7 @@ export function registerCredentialCommands(program: Command): void {
         const result = await serverApiCall('credential/list')
         output(result, (data) => {
           const { items } = data as { items: Record<string, unknown>[] }
-          formatTable(items, CREDENTIAL_LIST_COLUMNS)
+          formatTable(items, CREDENTIAL_LIST_COLUMNS, write)
         })
       }),
     )
@@ -99,7 +104,7 @@ export function registerCredentialCommands(program: Command): void {
       withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('credential/get', { id: opts.id })
         output(result, (data) => {
-          formatCredentialDetail(data as Record<string, unknown>, true)
+          formatCredentialDetail(data as Record<string, unknown>, true, write)
         })
       }),
     )
@@ -137,7 +142,7 @@ export function registerCredentialCommands(program: Command): void {
           }
           const result = await serverApiCall('credential/create', params)
           output(result, (data) => {
-            formatCredentialDetail(data as Record<string, unknown>, false)
+            formatCredentialDetail(data as Record<string, unknown>, false, write)
           })
         },
       ),
@@ -200,7 +205,7 @@ export function registerCredentialCommands(program: Command): void {
 
           const result = await serverApiCall('credential/update', params)
           output(result, (data) => {
-            formatCredentialDetail(data as Record<string, unknown>, false)
+            formatCredentialDetail(data as Record<string, unknown>, false, write)
           })
         },
       ),

@@ -7,7 +7,7 @@
 import type { Command } from 'commander'
 import { formatTable } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
-import { daemonApiCall, output, withErrorHandling } from '../shared'
+import type { CliCommandServices } from '../runtime-services'
 
 const MODEL_LIST_COLUMNS = [
   { header: 'VALUE', key: 'value', format: (v: unknown) => (v ? String(v) : '(默认)') },
@@ -15,7 +15,8 @@ const MODEL_LIST_COLUMNS = [
   { header: 'DESCRIPTION', key: 'description', format: (v: unknown) => String(v ?? '') },
 ]
 
-export function registerRuntimeCommands(program: Command): void {
+export function registerRuntimeCommands(program: Command, services: CliCommandServices): void {
+  const { daemonApiCall, output, withErrorHandling, write } = services
   const rt = addPublicCommand(program, 'runtime')
 
   rt.command('info')
@@ -24,12 +25,16 @@ export function registerRuntimeCommands(program: Command): void {
       withErrorHandling(async () => {
         const result = await daemonApiCall('daemon/runtime/runtimeInfo')
         output(result, (data) =>
-          formatTable(data as Record<string, unknown>[], [
-            { header: 'TYPE', key: 'type' },
-            { header: 'NAME', key: 'name' },
-            { header: 'REGISTERED', key: 'registered' },
-            { header: 'VERSION', key: 'version' },
-          ]),
+          formatTable(
+            data as Record<string, unknown>[],
+            [
+              { header: 'TYPE', key: 'type' },
+              { header: 'NAME', key: 'name' },
+              { header: 'REGISTERED', key: 'registered' },
+              { header: 'VERSION', key: 'version' },
+            ],
+            write,
+          ),
         )
       }),
     )
@@ -49,19 +54,19 @@ export function registerRuntimeCommands(program: Command): void {
         output(result, (data) => {
           const d = data as Record<string, unknown>
           if (!d.supported) {
-            console.log(`Runtime "${opts.runtimeType}" 不支持内置模型`)
+            write(`Runtime "${opts.runtimeType}" 不支持内置模型`)
             return
           }
           if (!d.loggedIn) {
-            console.log(`Runtime "${opts.runtimeType}" 未登录，请先登录后使用内置模型`)
+            write(`Runtime "${opts.runtimeType}" 未登录，请先登录后使用内置模型`)
             return
           }
           const models = d.items as Record<string, unknown>[]
           if (models.length === 0) {
-            console.log(d.emptyMessage || '(无模型)')
+            write(String(d.emptyMessage || '(无模型)'))
             return
           }
-          formatTable(models, MODEL_LIST_COLUMNS)
+          formatTable(models, MODEL_LIST_COLUMNS, write)
         })
       }),
     )

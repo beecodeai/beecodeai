@@ -17,13 +17,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Command } from 'commander'
 import { writeComputerConfigAtomic as writeCanonicalComputerConfig } from '../../../install-support/config-contract.mjs'
-import {
-  DEPLOY_ENV,
-  DEPLOY_PORT,
-  DEV_PORT,
-  getBeecodeaiDir,
-  getEnvSuffixFor,
-} from '../../env-config'
+import { DEPLOY_ENV, DEPLOY_PORT, DEV_PORT, getEnvSuffixFor } from '../../env-config'
 import { resolveSelfInvocation } from '../../services/self-invocation'
 import { assertServiceInstallInvocation, installDaemon } from '../daemon-install'
 import { LinuxDaemonService, resolveLinuxInstallTarget } from '../daemon-service-linux'
@@ -31,7 +25,8 @@ import { MACOS_SERVICE_LABEL, MacOSDaemonService } from '../daemon-service-macos
 import { WindowsDaemonService } from '../daemon-service-windows'
 import { ensureMacOSCodeSignature } from '../launch-agent'
 import { addPublicCommand } from '../public-command-metadata'
-import { output, resolveServicePort } from '../shared'
+import type { CliCommandServices } from '../runtime-services'
+import { resolveServicePort } from '../shared'
 import { registerDaemonResourceCommand } from './daemon-resource'
 
 const SERVICE_NAME = `beecodeai-daemon${getEnvSuffixFor(DEPLOY_ENV)}`
@@ -42,8 +37,8 @@ function launchAgentPath(home = homedir()): string {
   return join(home, 'Library', 'LaunchAgents', `${LAUNCH_AGENT_LABEL}.plist`)
 }
 
-function launchAgentDomain(): string {
-  return `gui/${process.getuid?.() ?? 0}`
+function launchAgentDomain(uid: number): string {
+  return `gui/${uid}`
 }
 
 function runLaunchctl(args: string[]): string {
@@ -58,8 +53,11 @@ function parseComputerId(value: string): number {
   return computerId
 }
 
-function installConfigPath(home: string): string {
-  if (process.env.BEECODEAI_DIR) return join(getBeecodeaiDir(), 'daemon-config.json')
+function installConfigPath(
+  home: string,
+  env: Readonly<Record<string, string | undefined>>,
+): string {
+  if (env.BEECODEAI_DIR) return join(env.BEECODEAI_DIR, 'daemon-config.json')
   return join(home, `.beecodeai${getEnvSuffixFor(DEPLOY_ENV)}`, 'daemon-config.json')
 }
 
@@ -101,10 +99,12 @@ function linuxDaemonService(
   return service
 }
 
-function windowsDaemonService() {
+type FetchImplementation = (input: string | URL | Request, init?: RequestInit) => Promise<Response>
+
+function windowsDaemonService(fetchImpl: FetchImplementation) {
   return new WindowsDaemonService(async () => {
     try {
-      const response = await fetch(`http://localhost:${DEPLOY_PORT}/api/daemon/status`, {
+      const response = await fetchImpl(`http://localhost:${DEPLOY_PORT}/api/daemon/status`, {
         signal: AbortSignal.timeout(1000),
       })
       return response.ok
@@ -114,9 +114,9 @@ function windowsDaemonService() {
   })
 }
 
-function macOSInstallService(home: string, executablePath: string) {
+function macOSInstallService(home: string, executablePath: string, uid: number) {
   const service = new MacOSDaemonService(
-    { home, executablePath, uid: process.getuid?.() ?? 0 },
+    { home, executablePath, uid },
     {
       ensureSignature: async () =>
         ensureMacOSCodeSignature(executablePath, (args) =>
@@ -138,7 +138,7 @@ function macOSInstallService(home: string, executablePath: string) {
       },
       readActive: async () => {
         try {
-          runLaunchctl(['print', `${launchAgentDomain()}/${MACOS_SERVICE_LABEL}`])
+          runLaunchctl(['print', `${launchAgentDomain(uid)}/${MACOS_SERVICE_LABEL}`])
           return true
         } catch {
           return false
@@ -163,7 +163,9 @@ function macOSInstallService(home: string, executablePath: string) {
   return service
 }
 
-export function registerDaemonCommands(program: Command): void {
+export function registerDaemonCommands(program: Command, services: CliCommandServices): void {
+  const { output, runtime, write } = services
+  const fetchImpl: FetchImplementation = (input, init) => runtime.fetch(input, init)
   const daemon = addPublicCommand(program, 'daemon')
 
   // daemon run [--port PORT]
@@ -172,8 +174,7 @@ export function registerDaemonCommands(program: Command): void {
     .description('前台运行 daemon（开发用）')
     .option('-p, --port <port>', '监听端口', String(DEV_PORT))
     .action(async (opts: { port: string }) => {
-      process.env.PORT = opts.port
-      await import('../../index')
+      await runtime.runDaemon(opts.port)
     })
 
   daemon
@@ -185,32 +186,34 @@ export function registerDaemonCommands(program: Command): void {
       const self = resolveSelfInvocation()
       let service: { install(): Promise<unknown> }
       let writeConfig: (config: { computerId: number; serverUrl: string }) => Promise<void>
-      if (process.platform === 'linux') {
-        assertServiceInstallInvocation(process.platform, self.argsPrefix)
+      if (runtime.platform === 'linux') {
+        assertServiceInstallInvocation(runtime.platform, self.argsPrefix)
         const target = resolveLinuxInstallTarget(
-          process.env,
+          runtime.env,
           (user) => execFileSync('getent', ['passwd', user], { encoding: 'utf8' }),
           (gid) => execFileSync('getent', ['group', String(gid)], { encoding: 'utf8' }),
         )
         service = linuxDaemonService(self.executable, target)
         writeConfig = (config) =>
-          writeCanonicalComputerConfig(installConfigPath(target.home), config, {
+          writeCanonicalComputerConfig(installConfigPath(target.home, runtime.env), config, {
             uid: target.uid,
             gid: target.gid,
             dataRoot: join(target.home, `.beecodeai${getEnvSuffixFor(DEPLOY_ENV)}`),
           })
-      } else if (process.platform === 'darwin') {
-        assertServiceInstallInvocation(process.platform, self.argsPrefix)
-        if ((process.getuid?.() ?? 0) === 0) {
+      } else if (runtime.platform === 'darwin') {
+        assertServiceInstallInvocation(runtime.platform, self.argsPrefix)
+        if (runtime.uid === 0) {
           throw new Error('macOS daemon install must run as the desktop user, without sudo')
         }
         const home = homedir()
-        service = macOSInstallService(home, self.executable)
-        writeConfig = (config) => writeCanonicalComputerConfig(installConfigPath(home), config)
+        service = macOSInstallService(home, self.executable, runtime.uid)
+        writeConfig = (config) =>
+          writeCanonicalComputerConfig(installConfigPath(home, runtime.env), config)
       } else {
         const home = homedir()
-        service = windowsDaemonService()
-        writeConfig = (config) => writeCanonicalComputerConfig(installConfigPath(home), config)
+        service = windowsDaemonService(runtime.fetch.bind(runtime))
+        writeConfig = (config) =>
+          writeCanonicalComputerConfig(installConfigPath(home, runtime.env), config)
       }
       let result: unknown
       await installDaemon(options, {
@@ -219,7 +222,7 @@ export function registerDaemonCommands(program: Command): void {
           result = await service.install()
         },
       })
-      output(result ?? { ok: true }, (value) => console.log(JSON.stringify(value)))
+      output(result ?? { ok: true }, (value) => write(JSON.stringify(value)))
     })
 
   // daemon uninstall
@@ -227,18 +230,22 @@ export function registerDaemonCommands(program: Command): void {
     .command('uninstall')
     .description('卸载 daemon 系统服务')
     .action(async () => {
-      if (process.platform === 'win32') {
-        const result = await windowsDaemonService().uninstall()
-        console.log(result.message)
+      if (runtime.platform === 'win32') {
+        const result = await windowsDaemonService(runtime.fetch.bind(runtime)).uninstall()
+        write(result.message)
         return
       }
-      if (process.platform === 'darwin') {
-        await macOSInstallService(homedir(), resolveSelfInvocation().executable).uninstall()
-        console.log('服务已卸载')
+      if (runtime.platform === 'darwin') {
+        await macOSInstallService(
+          homedir(),
+          resolveSelfInvocation().executable,
+          runtime.uid,
+        ).uninstall()
+        write('服务已卸载')
         return
       }
       await linuxDaemonService(resolveSelfInvocation().executable).uninstall()
-      console.log('服务已卸载')
+      write('服务已卸载')
     })
 
   // daemon start
@@ -246,18 +253,22 @@ export function registerDaemonCommands(program: Command): void {
     .command('start')
     .description('启动 daemon 服务')
     .action(async () => {
-      if (process.platform === 'win32') {
-        const result = await windowsDaemonService().start()
-        console.log(result.message)
+      if (runtime.platform === 'win32') {
+        const result = await windowsDaemonService(runtime.fetch.bind(runtime)).start()
+        write(result.message)
         return
       }
-      if (process.platform === 'darwin') {
-        await macOSInstallService(homedir(), resolveSelfInvocation().executable).start()
-        console.log('服务已启动')
+      if (runtime.platform === 'darwin') {
+        await macOSInstallService(
+          homedir(),
+          resolveSelfInvocation().executable,
+          runtime.uid,
+        ).start()
+        write('服务已启动')
         return
       }
       await linuxDaemonService(resolveSelfInvocation().executable).start()
-      console.log('服务已启动')
+      write('服务已启动')
     })
 
   // daemon stop
@@ -265,18 +276,18 @@ export function registerDaemonCommands(program: Command): void {
     .command('stop')
     .description('停止 daemon 服务')
     .action(async () => {
-      if (process.platform === 'win32') {
-        const result = await windowsDaemonService().stop()
-        console.log(result.message)
+      if (runtime.platform === 'win32') {
+        const result = await windowsDaemonService(runtime.fetch.bind(runtime)).stop()
+        write(result.message)
         return
       }
-      if (process.platform === 'darwin') {
-        await macOSInstallService(homedir(), resolveSelfInvocation().executable).stop()
-        console.log('服务已停止')
+      if (runtime.platform === 'darwin') {
+        await macOSInstallService(homedir(), resolveSelfInvocation().executable, runtime.uid).stop()
+        write('服务已停止')
         return
       }
       await linuxDaemonService(resolveSelfInvocation().executable).stop()
-      console.log('服务已停止')
+      write('服务已停止')
     })
 
   // daemon restart
@@ -284,18 +295,22 @@ export function registerDaemonCommands(program: Command): void {
     .command('restart')
     .description('重启 daemon 服务')
     .action(async () => {
-      if (process.platform === 'win32') {
-        const result = await windowsDaemonService().restart()
-        console.log(result.message)
+      if (runtime.platform === 'win32') {
+        const result = await windowsDaemonService(runtime.fetch.bind(runtime)).restart()
+        write(result.message)
         return
       }
-      if (process.platform === 'darwin') {
-        await macOSInstallService(homedir(), resolveSelfInvocation().executable).restart()
-        console.log('服务已重启')
+      if (runtime.platform === 'darwin') {
+        await macOSInstallService(
+          homedir(),
+          resolveSelfInvocation().executable,
+          runtime.uid,
+        ).restart()
+        write('服务已重启')
         return
       }
       await linuxDaemonService(resolveSelfInvocation().executable).restart()
-      console.log('服务已重启')
+      write('服务已重启')
     })
 
   // daemon status
@@ -303,10 +318,10 @@ export function registerDaemonCommands(program: Command): void {
     .command('status')
     .description('查看 daemon 状态')
     .action(async () => {
-      if (process.platform === 'win32') {
+      if (runtime.platform === 'win32') {
         let active = false
         try {
-          const response = await fetch(`http://localhost:${DEPLOY_PORT}/api/daemon/status`, {
+          const response = await fetchImpl(`http://localhost:${DEPLOY_PORT}/api/daemon/status`, {
             signal: AbortSignal.timeout(3000),
           })
           active = response.ok
@@ -316,15 +331,15 @@ export function registerDaemonCommands(program: Command): void {
         const statusData = { service: 'unavailable', active, mode: 'foreground' }
         output(statusData, (data) => {
           const d = data as typeof statusData
-          console.log('服务: unavailable (Windows 不支持系统服务)')
-          console.log(`前台 Daemon: ${d.active ? '运行中' : '未运行'}`)
+          write('服务: unavailable (Windows 不支持系统服务)')
+          write(`前台 Daemon: ${d.active ? '运行中' : '未运行'}`)
         })
         return
       }
-      if (process.platform === 'darwin') {
+      if (runtime.platform === 'darwin') {
         let isActive = false
         try {
-          runLaunchctl(['print', `${launchAgentDomain()}/${LAUNCH_AGENT_LABEL}`])
+          runLaunchctl(['print', `${launchAgentDomain(runtime.uid)}/${LAUNCH_AGENT_LABEL}`])
           isActive = true
         } catch {
           isActive = false
@@ -336,7 +351,7 @@ export function registerDaemonCommands(program: Command): void {
         }
         if (isActive) {
           try {
-            const response = await fetch(`http://localhost:${DEPLOY_PORT}/api/daemon/status`, {
+            const response = await fetchImpl(`http://localhost:${DEPLOY_PORT}/api/daemon/status`, {
               signal: AbortSignal.timeout(3000),
             })
             if (response.ok) Object.assign(statusData, await response.json())
@@ -347,9 +362,9 @@ export function registerDaemonCommands(program: Command): void {
         }
         output(statusData, (data) => {
           const d = data as Record<string, unknown>
-          console.log(`服务: ${d.service}`)
-          console.log(`状态: ${d.active ? '运行中' : '未运行'}`)
-          console.log(`端口: ${d.port}`)
+          write(`服务: ${d.service}`)
+          write(`状态: ${d.active ? '运行中' : '未运行'}`)
+          write(`端口: ${d.port}`)
         })
         return
       }
@@ -378,7 +393,7 @@ export function registerDaemonCommands(program: Command): void {
           statusData.port = port
           const url = `http://localhost:${port}/api/daemon/status`
           try {
-            const response = await fetch(url, {
+            const response = await fetchImpl(url, {
               signal: AbortSignal.timeout(3000),
             })
             if (response.ok) {
@@ -400,29 +415,29 @@ export function registerDaemonCommands(program: Command): void {
 
       output(statusData, (data) => {
         const d = data as Record<string, unknown>
-        console.log(`服务: ${d.service}`)
-        console.log(`状态: ${d.active ? '运行中' : '未运行'}`)
+        write(`服务: ${d.service}`)
+        write(`状态: ${d.active ? '运行中' : '未运行'}`)
         if (d.port) {
-          console.log(`端口: ${d.port}`)
-          console.log(`构建: ${d.buildId ?? '开发构建'}`)
-          console.log(`SDK 版本: ${d.sdkVersion}`)
-          console.log(`活跃查询: ${d.activeQueries}`)
+          write(`端口: ${d.port}`)
+          write(`构建: ${d.buildId ?? '开发构建'}`)
+          write(`SDK 版本: ${d.sdkVersion}`)
+          write(`活跃查询: ${d.activeQueries}`)
         }
         if (d.resourceMonitor) {
           const rm = d.resourceMonitor as Record<string, unknown>
           const psi = rm.psi as Record<string, unknown> | undefined
           if (psi) {
-            console.log(`PSI 健康: memory=${psi.memory ?? 'unknown'} io=${psi.io ?? 'unknown'}`)
+            write(`PSI 健康: memory=${psi.memory ?? 'unknown'} io=${psi.io ?? 'unknown'}`)
           }
         }
         if (d.port_error) {
-          console.log(`端口: ${d.port_error}`)
+          write(`端口: ${d.port_error}`)
         }
         if (d.http_error) {
-          console.log(`HTTP: ${d.http_error}`)
+          write(`HTTP: ${d.http_error}`)
         }
         if (d.httpStatus) {
-          console.log(`HTTP 状态: ${d.httpStatus}`)
+          write(`HTTP 状态: ${d.httpStatus}`)
         }
       })
     })
@@ -434,13 +449,13 @@ export function registerDaemonCommands(program: Command): void {
     .option('-n, --lines <n>', '显示行数', '50')
     .option('-f, --follow', '实时跟踪日志')
     .action(async (opts: { lines: string; follow?: boolean }) => {
-      if (process.platform === 'win32') {
-        const result = await windowsDaemonService().logs()
-        console.log(result.message)
+      if (runtime.platform === 'win32') {
+        const result = await windowsDaemonService(runtime.fetch.bind(runtime)).logs()
+        write(result.message)
         return
       }
-      if (process.platform === 'darwin') {
-        await macOSInstallService(homedir(), resolveSelfInvocation().executable).logs(
+      if (runtime.platform === 'darwin') {
+        await macOSInstallService(homedir(), resolveSelfInvocation().executable, runtime.uid).logs(
           opts.lines,
           opts.follow ?? false,
         )
@@ -452,5 +467,5 @@ export function registerDaemonCommands(program: Command): void {
       )
     })
 
-  registerDaemonResourceCommand(daemon)
+  registerDaemonResourceCommand(daemon, services)
 }

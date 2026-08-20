@@ -17,15 +17,7 @@
 import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
-import {
-  daemonApiCall,
-  getAuthorTaskId,
-  output,
-  parsePositiveId,
-  parseTaskId,
-  serverApiCall,
-  withErrorHandling,
-} from '../shared'
+import { type CliCommandServices, parsePositiveId, parseTaskId } from '../runtime-services'
 
 // ============================================================================
 // 列/字段定义
@@ -63,7 +55,9 @@ const SESSION_DETAIL_FIELDS: [string, string][] = [
 // 命令注册
 // ============================================================================
 
-export function registerSessionCommands(program: Command): void {
+export function registerSessionCommands(program: Command, services: CliCommandServices): void {
+  const { daemonApiCall, getAuthorTaskId, output, serverApiCall, withErrorHandling, write } =
+    services
   const session = addPublicCommand(program, 'session')
 
   // session list
@@ -86,7 +80,7 @@ export function registerSessionCommands(program: Command): void {
         const result = await serverApiCall('session/list', params)
         output(result, (data) => {
           const { items } = data as { items: Record<string, unknown>[] }
-          formatTable(items, SESSION_LIST_COLUMNS)
+          formatTable(items, SESSION_LIST_COLUMNS, write)
         })
       }),
     )
@@ -100,7 +94,7 @@ export function registerSessionCommands(program: Command): void {
       withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('session/get', { sessionId: opts.id })
         output(result, (data) => {
-          formatDetail(data as Record<string, unknown>, SESSION_DETAIL_FIELDS)
+          formatDetail(data as Record<string, unknown>, SESSION_DETAIL_FIELDS, write)
         })
       }),
     )
@@ -125,14 +119,14 @@ export function registerSessionCommands(program: Command): void {
             hasMore?: boolean
           }
           if (envelope.messages.length === 0) {
-            console.log('(无消息)')
+            write('(无消息)')
             return
           }
-          console.log(`snapshotSeq: ${envelope.snapshotSeq}  hasMore: ${envelope.hasMore ?? false}`)
-          console.log('---')
+          write(`snapshotSeq: ${envelope.snapshotSeq}  hasMore: ${envelope.hasMore ?? false}`)
+          write('---')
           for (const msg of envelope.messages) {
-            console.log(JSON.stringify(msg, null, 2))
-            console.log('---')
+            write(JSON.stringify(msg, null, 2))
+            write('---')
           }
         })
       }),
@@ -147,7 +141,7 @@ export function registerSessionCommands(program: Command): void {
       withErrorHandling(async (opts: { id: number }) => {
         const result = await daemonApiCall('daemon/session/interrupt', { sessionId: opts.id })
         output(result, (data) => {
-          console.log(data)
+          write(String(data))
         })
       }),
     )
@@ -163,7 +157,7 @@ export function registerSessionCommands(program: Command): void {
       .action(
         withErrorHandling(async (opts: { id: number }) => {
           const result = await daemonApiCall(operation[2], { sessionId: opts.id })
-          output(result, (data) => console.log(JSON.stringify(data, null, 2)))
+          output(result, (data) => write(JSON.stringify(data, null, 2)))
         }),
       )
   }
@@ -177,7 +171,7 @@ export function registerSessionCommands(program: Command): void {
       withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('session/close', { sessionId: opts.id })
         output(result, (data) => {
-          formatDetail(data as Record<string, unknown>, SESSION_DETAIL_FIELDS)
+          formatDetail(data as Record<string, unknown>, SESSION_DETAIL_FIELDS, write)
         })
       }),
     )
@@ -191,7 +185,7 @@ export function registerSessionCommands(program: Command): void {
       withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('session/abandon', { sessionId: opts.id })
         output(result, (data) => {
-          formatDetail(data as Record<string, unknown>, SESSION_DETAIL_FIELDS)
+          formatDetail(data as Record<string, unknown>, SESSION_DETAIL_FIELDS, write)
         })
       }),
     )

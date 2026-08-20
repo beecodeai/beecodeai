@@ -1,22 +1,23 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { formatCommentCreateResult } from '../../src/cli/formatter.js'
 
 describe('comment create CLI output', () => {
-  afterEach(() => vi.restoreAllMocks())
-
   it('只输出评论统计和固定长度首尾预览，不输出完整正文', () => {
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const lines: string[] = []
     const content = `首行 ${'a'.repeat(100)}\n中间正文\n尾行 ${'z'.repeat(100)}`
 
-    formatCommentCreateResult({
-      id: 12,
-      taskId: 1017,
-      authorId: 282554,
-      createdAt: 0,
-      content,
-    })
+    formatCommentCreateResult(
+      {
+        id: 12,
+        taskId: 1017,
+        authorId: 282554,
+        createdAt: 0,
+        content,
+      },
+      (value) => lines.push(value),
+    )
 
-    const output = log.mock.calls.flat().join('\n')
+    const output = lines.join('\n')
     expect(output).toContain(
       `${content.length} 字符 / 3 行 / ${Buffer.byteLength(content, 'utf8')} 字节`,
     )
@@ -28,50 +29,52 @@ describe('comment create CLI output', () => {
   })
 
   it('带 stage 信息时输出阶段变化', () => {
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const lines: string[] = []
 
-    formatCommentCreateResult({
-      id: 12,
-      taskId: 1017,
-      authorId: 282554,
-      createdAt: 0,
-      content: 'hello',
-      oldStage: 'discussing',
-      newStage: 'developing',
-    })
+    formatCommentCreateResult(
+      {
+        id: 12,
+        taskId: 1017,
+        authorId: 282554,
+        createdAt: 0,
+        content: 'hello',
+        oldStage: 'discussing',
+        newStage: 'developing',
+      },
+      (value) => lines.push(value),
+    )
 
-    expect(log.mock.calls.flat().join('\n')).toContain('discussing')
-    expect(log.mock.calls.flat().join('\n')).toContain('developing')
+    expect(lines.join('\n')).toContain('discussing')
+    expect(lines.join('\n')).toContain('developing')
   })
 
   it('内容以换行结尾时仍输出固定长度结尾', () => {
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const lines: string[] = []
 
     const content = `${'a'.repeat(80)}\n`
-    formatCommentCreateResult({ content })
+    formatCommentCreateResult({ content }, (value) => lines.push(value))
 
-    const output = log.mock.calls.flat().join('\n')
+    const output = lines.join('\n')
     expect(output).toContain(`内容  ${content.replaceAll('\n', '\\n')}`)
   })
 
   it('短内容只显示一次，避免开头和结尾重叠', () => {
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const lines: string[] = []
 
-    formatCommentCreateResult({ content: 'short content' })
+    formatCommentCreateResult({ content: 'short content' }, (value) => lines.push(value))
 
-    const output = log.mock.calls.flat().join('\n')
+    const output = lines.join('\n')
     expect(output).toContain('内容  short content')
     expect(output).not.toContain('开头')
     expect(output).not.toContain('结尾')
   })
 
   it('末行提示：评论不代表 turn 结束、不要停下来等回复、可做则继续执行', () => {
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const lines: string[] = []
 
-    formatCommentCreateResult({ content: 'hello' })
+    formatCommentCreateResult({ content: 'hello' }, (value) => lines.push(value))
 
-    const calls = log.mock.calls.flat()
-    const lastLine = String(calls[calls.length - 1])
+    const lastLine = String(lines.at(-1))
     expect(lastLine).toContain('评论已发出')
     expect(lastLine).toContain('不代表turn结束')
     expect(lastLine).toContain('不要停下来等回复')

@@ -14,14 +14,7 @@ import type { Command } from 'commander'
 import { isWorkflowAction } from '../../services/task-workflow'
 import { formatCommentCreateResult, formatTable, formatTimestamp, truncate } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
-import {
-  output,
-  parseTaskId,
-  requireAgentId,
-  requireTaskId,
-  serverApiCall,
-  withErrorHandling,
-} from '../shared'
+import { type CliCommandServices, parseTaskId } from '../runtime-services'
 
 const COMMENT_LIST_COLUMNS = [
   { header: 'ID', key: 'id' },
@@ -38,7 +31,9 @@ const COMMENT_LIST_COLUMNS = [
   { header: 'CREATED', key: 'createdAt', format: (v: unknown) => formatTimestamp(v) },
 ]
 
-export function registerCommentCommands(program: Command): void {
+export function registerCommentCommands(program: Command, services: CliCommandServices): void {
+  const { output, requireAgentId, requireTaskId, serverApiCall, withErrorHandling, write } =
+    services
   const comment = addPublicCommand(program, 'comment')
 
   // comment list
@@ -56,7 +51,7 @@ export function registerCommentCommands(program: Command): void {
         const result = await serverApiCall('comment/list', params)
         output(result, (data) => {
           const { items } = data as { items: Record<string, unknown>[] }
-          formatTable(items, COMMENT_LIST_COLUMNS)
+          formatTable(items, COMMENT_LIST_COLUMNS, write)
         })
       }),
     )
@@ -109,7 +104,7 @@ export function registerCommentCommands(program: Command): void {
 
           const result = await serverApiCall('comment/create', params)
           output(result, (data) => {
-            formatCommentCreateResult(data as Record<string, unknown>)
+            formatCommentCreateResult(data as Record<string, unknown>, write)
           })
         },
       ),
