@@ -43,6 +43,23 @@ const feedback = byId<HTMLElement>('feedback')
 const statusText = byId<HTMLElement>('status')
 const statusDot = byId<HTMLElement>('status-dot')
 const serverStatus = byId<HTMLElement>('server-status')
+const serverInput = byId<HTMLInputElement>('server')
+const computerInput = byId<HTMLInputElement>('computer')
+
+let configLoaded = false
+
+function clearErrorDetails() {
+  errorBox.textContent = ''
+  errorDetails.hidden = true
+  errorDetails.open = false
+}
+
+function clearFeedback() {
+  feedback.textContent = ''
+  feedback.className = 'feedback'
+  feedback.hidden = true
+  clearErrorDetails()
+}
 
 function showError(error: unknown) {
   errorBox.textContent = String(error)
@@ -53,12 +70,13 @@ function showError(error: unknown) {
 }
 
 function showFeedback(message: string, kind: 'success' | 'info' = 'success') {
+  if (kind === 'success') clearErrorDetails()
   feedback.textContent = message
   feedback.className = `feedback ${kind}`
   feedback.hidden = false
 }
 
-async function refresh() {
+async function refresh(syncConfig = false) {
   try {
     const value = await invoke<UiStatus>('status')
     const daemon = value.output
@@ -75,8 +93,11 @@ async function refresh() {
         ? 'Server 已连接'
         : 'Server 未连接，Daemon 会自动重试。'
     serverStatus.className = value.register_state === 'registered' ? 'connected' : 'retrying'
-    byId<HTMLInputElement>('server').value = value.server_url ?? ''
-    byId<HTMLInputElement>('computer').value = value.computer_id ? String(value.computer_id) : ''
+    if (!configLoaded || syncConfig) {
+      serverInput.value = value.server_url ?? ''
+      computerInput.value = value.computer_id ? String(value.computer_id) : ''
+      configLoaded = true
+    }
     if (value.startup_error) showError(value.startup_error)
   } catch (error) {
     showError(error)
@@ -87,6 +108,7 @@ let busy = false
 async function withBusy(progress: string, action: () => Promise<void>) {
   if (busy) return
   busy = true
+  clearFeedback()
   statusText.textContent = progress
   statusDot.className = 'status-dot working'
   showFeedback(progress, 'info')
@@ -100,10 +122,10 @@ async function withBusy(progress: string, action: () => Promise<void>) {
 byId<HTMLButtonElement>('save').onclick = () => withBusy('正在保存并重启…', async () => {
   try {
     await invoke('save_config', {
-      serverUrl: byId<HTMLInputElement>('server').value,
-      computerId: byId<HTMLInputElement>('computer').value,
+      serverUrl: serverInput.value,
+      computerId: computerInput.value,
     })
-    await refresh()
+    await refresh(true)
     showFeedback('配置已保存，Daemon 已重启。')
   } catch (error) { showError(error) }
 })
