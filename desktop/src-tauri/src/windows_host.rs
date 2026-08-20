@@ -220,6 +220,9 @@
     }
 
     pub fn run(args: &[String]) -> Result<(), String> {
+        if std::fs::metadata(super::quit_marker_path()).is_ok() {
+            return Ok(());
+        }
         let mode = if args.get(1).map(String::as_str) == Some("--worker-host") {
             let separator = args.iter().position(|arg| arg == "--");
             let worker_args = separator

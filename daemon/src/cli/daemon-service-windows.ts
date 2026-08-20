@@ -191,9 +191,6 @@ export class WindowsDaemonService {
   }
 
   async start(): Promise<WindowsDaemonServiceResult> {
-    await this.dependencies.runPowerShell(
-      `Enable-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -ErrorAction Stop`,
-    )
     return this.startTask()
   }
 

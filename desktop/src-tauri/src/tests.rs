@@ -40,6 +40,13 @@ fn daemon_restart_ready_does_not_require_server_registration() {
     assert!(daemon_health_ready(&status));
 }
 
+#[test]
+fn quit_marker_blocks_login_autostart_but_not_manual_open() {
+    assert!(!super::should_start_configured_daemon(true, true));
+    assert!(!super::should_start_configured_daemon(false, true));
+    assert!(super::should_start_configured_daemon(false, false));
+}
+
 #[cfg(windows)]
 #[test]
 fn windows_command_line_quotes_backslashes_and_quotes_for_round_trip() {

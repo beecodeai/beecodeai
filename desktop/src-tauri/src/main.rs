@@ -2,6 +2,7 @@
 
 use std::env;
 use std::ffi::OsStr;
+use std::fs;
 use std::process::Command;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
@@ -54,6 +55,18 @@ fn parse_host_mode(args: &[&str]) -> HostMode {
 
 fn app_root() -> PathBuf {
     PathBuf::from(env::var("LOCALAPPDATA").expect("LOCALAPPDATA is required")).join("BeeCodeAI")
+}
+
+fn quit_marker_path() -> PathBuf {
+    app_root().join(".quit")
+}
+
+fn should_start_configured_daemon(start_hidden: bool, quit_requested: bool) -> bool {
+    !start_hidden && !quit_requested
+}
+
+fn quit_requested() -> bool {
+    quit_marker_path().is_file()
 }
 
 fn adjacent_daemon() -> PathBuf {
@@ -197,6 +210,9 @@ fn wait_for_registered() -> Result<(), String> {
 }
 
 fn start_configured_daemon() -> Result<(), String> {
+    if !should_start_configured_daemon(false, quit_requested()) {
+        return Ok(());
+    }
     let output = run_daemon_cli(&["daemon", "status", "--json"])?;
     let status = serde_json::from_str::<serde_json::Value>(&output)
         .map_err(|error| format!("invalid daemon status response: {error}"))?;
@@ -226,43 +242,31 @@ fn open_logs() -> Result<(), String> {
 #[tauri::command]
 fn quit_daemon(app: tauri::AppHandle) -> Result<(), String> {
     let _guard = lifecycle_lock().lock().map_err(|_| "lifecycle lock poisoned".to_owned())?;
+    fs::write(quit_marker_path(), b"quit\n").map_err(|error| error.to_string())?;
     run_daemon_cli(&["daemon", "stop"])?;
-    let status = hidden_command(OsStr::new("powershell.exe"))
+    let autostart = hidden_command(OsStr::new("powershell.exe"))
         .args([
             "-NoProfile",
             "-NonInteractive",
             "-ExecutionPolicy",
             "Bypass",
             "-Command",
-            "Disable-ScheduledTask -TaskName 'BeeCodeAI Daemon v6' -ErrorAction SilentlyContinue",
+            "Remove-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -Name 'BeeCodeAI' -ErrorAction SilentlyContinue",
         ])
         .status()
         .map_err(|error| error.to_string())?;
-    if status.success() {
-        let autostart = hidden_command(OsStr::new("powershell.exe"))
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-Command",
-                "Remove-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -Name 'BeeCodeAI' -ErrorAction SilentlyContinue",
-            ])
-            .status()
-            .map_err(|error| error.to_string())?;
-        if autostart.success() {
-            app.exit(0);
-            Ok(())
-        } else {
-            Err(format!("disable desktop autostart failed: {autostart}"))
-        }
-    } else {
-        Err(format!("disable scheduled task failed: {status}"))
+    if !autostart.success() {
+        return Err(format!("disable desktop autostart failed: {autostart}"));
     }
+    app.exit(0);
+    Ok(())
 }
 
 fn run_gui(start_hidden: bool) {
-    if let Err(error) = start_configured_daemon() {
+    if !start_hidden && !quit_requested() {
+        let _ = fs::remove_file(quit_marker_path());
+    }
+    if let Err(error) = if start_hidden { Ok(()) } else { start_configured_daemon() } {
         if let Ok(mut startup) = startup_error().lock() {
             *startup = Some(error);
         }

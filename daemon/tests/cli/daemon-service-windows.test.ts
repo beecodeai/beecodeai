@@ -75,6 +75,7 @@ describe('Windows daemon scheduled task service', () => {
 
     await expect(service.start()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: true })
     expect(runPowerShell).toHaveBeenCalledWith(expect.stringContaining('Start-ScheduledTask'))
+    expect(runPowerShell.mock.calls.at(-1)?.[0]).not.toContain('Enable-ScheduledTask')
   })
 
   it('restarts an installed task without re-enabling it', async () => {
