@@ -13,6 +13,8 @@ import {
 
 const daemonRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const cli = join(daemonRoot, 'bin', 'beecodeai')
+const envWithoutSessionContext = { ...process.env }
+delete envWithoutSessionContext[SESSION_CONTEXT_ENV]
 
 const context: SessionContext = {
   serverUrl: 'https://server.example.test/api/',
@@ -102,7 +104,7 @@ describe('CLI session context environment', () => {
     const result = spawnSync(cli, ['task', 'create', '--repo-id', '323794', '--title', 'title'], {
       encoding: 'utf8',
       env: {
-        ...process.env,
+        ...envWithoutSessionContext,
         BEECODEAI_ENV: 'dev',
         BEECODEAI_AGENT_ID: 'legacy-env-agent',
         BEECODEAI_TASK_ID: 'legacy-env-task',
@@ -118,7 +120,7 @@ describe('CLI session context environment', () => {
     const result = spawnSync(cli, ['session', 'list'], {
       encoding: 'utf8',
       env: {
-        ...process.env,
+        ...envWithoutSessionContext,
         BEECODEAI_ENV: 'dev',
         BEECODEAI_AGENT_ID: 'legacy-env-agent',
         BEECODEAI_TASK_ID: 'legacy-env-task',

@@ -19,5 +19,5 @@ export function setTestSessionContext(overrides: Partial<SessionContext> = {}): 
 }
 
 export function clearTestSessionContext(): void {
-  initializeSessionContext()
+  initializeSessionContext({})
 }
