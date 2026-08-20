@@ -206,7 +206,7 @@ export class WindowsDaemonService {
       `$task = Get-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -ErrorAction SilentlyContinue\n` +
         `if ($null -ne $task) { Stop-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -ErrorAction Stop }`,
     )
-    for (let attempt = 0; attempt < 20; attempt += 1) {
+    for (let attempt = 0; attempt < 120; attempt += 1) {
       const taskState = await this.dependencies.readTaskState()
       const health = await this.dependencies.readHealth()
       const remainingProcessIds = this.dependencies.readInstallationProcessIds
@@ -218,7 +218,7 @@ export class WindowsDaemonService {
       }
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
-    throw new Error('Windows daemon task did not stop within 2 seconds')
+    throw new Error('Windows daemon task did not stop within 12 seconds')
   }
 
   async disable(): Promise<WindowsDaemonServiceResult> {

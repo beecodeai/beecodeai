@@ -125,6 +125,46 @@ describe('Windows daemon scheduled task service', () => {
     expect(readProcessIds).toHaveBeenCalledTimes(3)
   })
 
+  it('allows the native host enough time to finish a graceful stop', async () => {
+    const runPowerShell = vi.fn(async () => '')
+    const readProcessIds = vi
+      .fn<() => Promise<number[]>>()
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([101])
+      .mockResolvedValueOnce([])
+    const service = new WindowsDaemonService({
+      executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
+      hostExecutablePath: 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
+      workingDirectory: 'C:\\BeeCodeAI',
+      logPath: 'C:\\BeeCodeAI\\logs\\daemon.log',
+      runPowerShell,
+      readTaskState: vi.fn(async () => 'Ready'),
+      readHealth: vi.fn(async () => false),
+      readInstallationProcessIds: readProcessIds,
+    })
+
+    await expect(service.stop()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: false })
+  })
+
   it('can restore a previously disabled task after a failed install', async () => {
     const runPowerShell = vi.fn(async () => '')
     const service = new WindowsDaemonService({
