@@ -48,6 +48,12 @@ fn quit_marker_blocks_login_autostart_but_not_manual_open() {
 }
 
 #[test]
+fn manual_open_clears_quit_marker_before_starting_daemon() {
+    assert!(super::manual_open_clears_quit_marker(false));
+    assert!(!super::manual_open_clears_quit_marker(true));
+}
+
+#[test]
 fn save_restart_readiness_accepts_healthy_daemon_when_server_is_retrying() {
     let status = serde_json::json!({
         "health": true,

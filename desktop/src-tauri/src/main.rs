@@ -65,6 +65,10 @@ fn should_start_configured_daemon(start_hidden: bool, quit_requested: bool) -> b
     !start_hidden && !quit_requested
 }
 
+fn manual_open_clears_quit_marker(start_hidden: bool) -> bool {
+    !start_hidden
+}
+
 fn quit_requested() -> bool {
     quit_marker_path().is_file()
 }
@@ -247,7 +251,7 @@ fn quit_daemon(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 fn run_gui(start_hidden: bool) {
-    if !start_hidden && !quit_requested() {
+    if manual_open_clears_quit_marker(start_hidden) {
         let _ = fs::remove_file(quit_marker_path());
     }
     if let Err(error) = if start_hidden { Ok(()) } else { start_configured_daemon() } {
