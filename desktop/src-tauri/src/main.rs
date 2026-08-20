@@ -152,11 +152,28 @@ fn save_config(server_url: String, computer_id: String) -> Result<String, String
 fn restart_daemon() -> Result<String, String> {
     let _guard = lifecycle_lock().lock().map_err(|_| "lifecycle lock poisoned".to_owned())?;
     let result = run_daemon_cli(&["daemon", "restart"])?;
-    wait_for_registered()?;
+    wait_for_health()?;
     if let Ok(mut error) = startup_error().lock() {
         *error = None;
     }
     Ok(result)
+}
+
+fn daemon_health_ready(status: &serde_json::Value) -> bool {
+    status.get("health").and_then(serde_json::Value::as_bool) == Some(true)
+}
+
+fn wait_for_health() -> Result<(), String> {
+    for _ in 0..120 {
+        let output = run_daemon_cli(&["daemon", "status", "--json"])?;
+        let status: serde_json::Value = serde_json::from_str(&output)
+            .map_err(|error| format!("invalid daemon status response: {error}"))?;
+        if daemon_health_ready(&status) {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    Err("Daemon health did not become ready within 30 seconds".to_owned())
 }
 
 fn wait_for_registered() -> Result<(), String> {
@@ -164,10 +181,7 @@ fn wait_for_registered() -> Result<(), String> {
         let output = run_daemon_cli(&["daemon", "status", "--json"])?;
         let status: serde_json::Value = serde_json::from_str(&output)
             .map_err(|error| format!("invalid daemon status response: {error}"))?;
-        let health = status
-            .get("health")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(false);
+        let health = daemon_health_ready(&status);
         let registered = status
             .get("computerControl")
             .and_then(|value| value.get("register"))

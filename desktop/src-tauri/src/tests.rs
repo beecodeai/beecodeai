@@ -1,4 +1,5 @@
-use super::{parse_host_mode, HostMode};
+use serde_json::json;
+use super::{daemon_health_ready, parse_host_mode, HostMode};
 
 #[test]
 fn daemon_host_mode_keeps_the_daemon_entrypoint_private() {
@@ -28,6 +29,15 @@ fn worker_host_forwards_only_arguments_after_separator() {
 fn owned_child_exit_code_must_be_zero() {
     assert!(super::child_exit_result(0).is_ok());
     assert_eq!(super::child_exit_result(1), Err("owned child exited with code 1".to_owned()));
+}
+
+#[test]
+fn daemon_restart_ready_does_not_require_server_registration() {
+    let status = json!({
+        "health": true,
+        "computerControl": { "register": { "state": "retrying" } }
+    });
+    assert!(daemon_health_ready(&status));
 }
 
 #[cfg(windows)]
