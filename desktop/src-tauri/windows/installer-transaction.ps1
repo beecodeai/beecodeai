@@ -72,6 +72,20 @@ function Get-InstallationProcesses {
 }
 
 function Stop-Desktop {
+  $desktopPath = [IO.Path]::GetFullPath($desktop)
+  $roots = @(
+    Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+      Where-Object {
+        $_.ExecutablePath -and
+        [IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq $desktopPath
+      }
+  )
+  foreach ($root in $roots) {
+    & "$env:SystemRoot\System32\taskkill.exe" /PID ([int]$root.ProcessId) /T /F 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+      Stop-Process -Id ([int]$root.ProcessId) -Force -ErrorAction SilentlyContinue
+    }
+  }
   foreach ($process in @(Get-InstallationProcesses | Sort-Object @{Expression = { [int]$_.ParentProcessId }; Descending = $true})) {
     Stop-Process -Id ([int]$process.ProcessId) -Force -ErrorAction SilentlyContinue
   }
