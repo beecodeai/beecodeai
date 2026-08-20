@@ -23,13 +23,16 @@ describe('APK core route parent contracts', () => {
     for (const [path, contract] of contracts) expect(source(path), path).toContain(contract)
   })
 
-  it('exposes the version page from My and outside the Server initialization gate', () => {
+  it('keeps the version page under the persistent runtime shell and outside the bootstrap gate', () => {
+    const appSource = source('src/App.tsx')
     expect(source('src/pages/profile.tsx')).toContain('label="版本信息"')
     expect(source('src/pages/profile.tsx')).toContain("navigate('/version')")
-    expect(source('src/App.tsx')).toContain('path="/version"')
-    expect(source('src/App.tsx').indexOf('<BrowserRouter>')).toBeLessThan(
-      source('src/App.tsx').indexOf("status === 'setup'"),
-    )
+    expect(appSource).toContain('path="/version"')
+    expect(appSource.indexOf('<BrowserRouter>')).toBeLessThan(appSource.indexOf('<AppController>'))
+    expect(appSource.indexOf('<AppController>')).toBeLessThan(appSource.indexOf('<PlatformShell>'))
+    expect(appSource.indexOf('<PlatformShell>')).toBeLessThan(appSource.indexOf('<AppRoutes />'))
+    expect(appSource.indexOf('path="/version"')).toBeLessThan(appSource.indexOf('<BootstrapGate>'))
+    expect(source('src/pages/version.tsx')).toContain('backButtonReplace')
   })
 
   it('Collection mutations return to the Collection list without history back', () => {

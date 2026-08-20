@@ -1,7 +1,6 @@
 import { ArrowRight, Server } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Button, Input } from '@/components/ui'
-import { useVisualViewportHeight } from '@/hooks/use-visual-viewport-height'
 import { createClient } from '@/lib/sdk/client'
 import { getServerUrl, normalizeServerUrl, setServerUrl } from '@/services/server-url'
 
@@ -10,7 +9,6 @@ interface SetupScreenProps {
 }
 
 export function SetupScreen({ onComplete }: SetupScreenProps) {
-  useVisualViewportHeight()
   const [url, setUrl] = useState(() => getServerUrl() ?? 'http://localhost:9630')
   const [testing, setTesting] = useState(false)
   const [error, setError] = useState('')
@@ -38,7 +36,7 @@ export function SetupScreen({ onComplete }: SetupScreenProps) {
   }
 
   return (
-    <main className="flex min-h-[var(--visual-viewport-height,100dvh)] items-center justify-center bg-background px-6">
+    <main className="flex h-full items-center justify-center bg-background px-6">
       <div
         className={`w-full max-w-md transition-all ${visible ? 'translate-y-0 opacity-100' : 'translate-y-2 opacity-0'}`}
       >

@@ -6,16 +6,24 @@ import { cn } from '@/lib/utils'
 interface PageHeaderProps {
   title: string
   backButton?: boolean | string
+  backButtonReplace?: boolean
   rightAction?: React.ReactNode
   className?: string
 }
 
-export function PageHeader({ title, backButton, rightAction, className }: PageHeaderProps) {
+export function PageHeader({
+  title,
+  backButton,
+  backButtonReplace,
+  rightAction,
+  className,
+}: PageHeaderProps) {
   const navigate = useNavigate()
 
   const handleBack = () => {
     if (typeof backButton === 'string') {
-      navigate(backButton)
+      if (backButtonReplace) navigate(backButton, { replace: true })
+      else navigate(backButton)
     } else {
       navigate(-1)
     }

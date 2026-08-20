@@ -1,0 +1,62 @@
+import { useEffect, useRef } from 'react'
+import { useLocation, useNavigate } from 'react-router'
+import { useAppRuntime } from '@/app/app-controller'
+import { resolveNativeBackAction, resolveRootBackAction } from '@/navigation/native-back-policy'
+import { isCapacitor } from '@/utils/platform'
+
+export function NativeBackCoordinator() {
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
+  const { status } = useAppRuntime()
+  const currentRef = useRef({ pathname, status, navigate })
+  const lastBackTimeRef = useRef<number | null>(null)
+  currentRef.current = { pathname, status, navigate }
+
+  useEffect(() => {
+    if (!isCapacitor()) return
+
+    let disposed = false
+    let listener: { remove(): Promise<void> } | null = null
+
+    void import('@capacitor/app')
+      .then(({ App }) =>
+        App.addListener('backButton', ({ canGoBack }) => {
+          const current = currentRef.current
+          const action = resolveNativeBackAction({
+            pathname: current.pathname,
+            appStatus: current.status,
+            canGoBack,
+          })
+          if (action === 'version-parent') {
+            current.navigate('/home?tab=profile', { replace: true })
+            return
+          }
+          if (action === 'history-back') {
+            window.history.back()
+            return
+          }
+          const rootAction = resolveRootBackAction({
+            lastBackTime: lastBackTimeRef.current,
+            now: Date.now(),
+          })
+          lastBackTimeRef.current = rootAction.lastBackTime
+          if (rootAction.action === 'exit') void App.exitApp()
+          else void App.minimizeApp()
+        }),
+      )
+      .then((handle) => {
+        if (disposed) void handle.remove()
+        else listener = handle
+      })
+      .catch((error: unknown) => {
+        console.error('[NativeBackCoordinator] failed to register backButton listener', error)
+      })
+
+    return () => {
+      disposed = true
+      if (listener) void listener.remove()
+    }
+  }, [])
+
+  return null
+}

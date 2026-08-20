@@ -1,9 +1,22 @@
 import { render, screen } from '@testing-library/react'
-import { MemoryRouter, Outlet } from 'react-router'
+import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 
-vi.mock('@/pages/layout', () => ({ Layout: () => <Outlet /> }))
+const mocks = vi.hoisted(() => ({ appStatus: 'ready' as 'setup' | 'loading' | 'error' | 'ready' }))
+
+vi.mock('@/app/app-controller', () => ({
+  useAppRuntime: () => ({
+    status: mocks.appStatus,
+    error: mocks.appStatus === 'error' ? 'offline' : null,
+    retry: vi.fn(),
+    handleSetupComplete: vi.fn(),
+  }),
+}))
 vi.mock('@/pages/tabs-layout', () => ({ TabsLayout: () => <h1>Home route</h1> }))
+vi.mock('@/pages/version', () => ({ VersionPage: () => <h1>Version route</h1> }))
+vi.mock('@/pages/setup', () => ({ SetupScreen: () => <h1>Setup route</h1> }))
+vi.mock('@/components/loading-screen', () => ({ LoadingScreen: () => <h1>Loading route</h1> }))
+vi.mock('@/components/error-screen', () => ({ ErrorScreen: () => <h1>Error route</h1> }))
 vi.mock('@/pages/agents/memories', () => ({
   AgentMemories: () => <h1>Agent Memory route</h1>,
   RepoMemories: () => <h1>Repo Memory route</h1>,
@@ -20,7 +33,34 @@ vi.mock('@/pages/collections/detail', () => ({
 vi.mock('@/pages/usage', () => ({ UsagePage: () => <h1>Usage route</h1> }))
 vi.mock('@/pages/computers/list', () => ({ ComputersList: () => <h1>Computer list route</h1> }))
 
-import { ProductRoutes } from '@/App'
+import { AppRoutes, ProductRoutes } from '@/App'
+
+describe('app route bootstrap gate', () => {
+  it('keeps the version page visible outside the bootstrap gate', () => {
+    mocks.appStatus = 'setup'
+    render(
+      <MemoryRouter initialEntries={['/version']}>
+        <AppRoutes />
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('heading', { name: 'Version route' })).toBeInTheDocument()
+  })
+
+  it.each([
+    ['setup', 'Setup route'],
+    ['loading', 'Loading route'],
+    ['error', 'Error route'],
+    ['ready', 'Home route'],
+  ] as const)('shows the %s screen for ordinary routes', (status, title) => {
+    mocks.appStatus = status
+    render(
+      <MemoryRouter initialEntries={['/home']}>
+        <AppRoutes />
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('heading', { name: title })).toBeInTheDocument()
+  })
+})
 
 describe('central product route reachability', () => {
   for (const [path, title] of [

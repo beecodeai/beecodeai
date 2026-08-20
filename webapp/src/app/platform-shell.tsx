@@ -1,0 +1,30 @@
+import type { ReactNode } from 'react'
+import { NativeBackCoordinator } from '@/app/native-back-coordinator'
+import { ErrorBoundary } from '@/components/error-boundary'
+import { Toaster } from '@/components/ui/sonner'
+import { useVisualViewportHeight } from '@/hooks/use-visual-viewport-height'
+
+interface PlatformShellProps {
+  children: ReactNode
+}
+
+export function PlatformShell({ children }: PlatformShellProps) {
+  useVisualViewportHeight()
+
+  return (
+    <div
+      className="flex h-full flex-col overflow-hidden"
+      style={{ paddingTop: 'var(--safe-area-top)' }}
+    >
+      <NativeBackCoordinator />
+      <Toaster
+        position="top-center"
+        theme="system"
+        richColors
+        closeButton
+        style={{ top: 'calc(16px + var(--safe-area-top))' }}
+      />
+      <ErrorBoundary>{children}</ErrorBoundary>
+    </div>
+  )
+}

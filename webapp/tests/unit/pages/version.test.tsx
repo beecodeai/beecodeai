@@ -1,47 +1,44 @@
-import { render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { fireEvent, render, screen } from '@testing-library/react'
+import { MemoryRouter, useLocation, useNavigationType } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
-  health: vi.fn(),
-  initClient: vi.fn(),
-  clientAvailable: true,
-  storedServerUrl: null as string | null,
   buildId: '20260816051456-6a335a4155d9' as string | undefined,
+  serverBuild: {
+    state: 'ready' as 'loading' | 'unavailable' | 'ready',
+    buildId: '20260816051456-server',
+  },
+  refreshServerInfo: vi.fn(),
 }))
-const { health, initClient } = mocks
+
 vi.mock('@/lib/build-id', () => ({
   get buildId() {
     return mocks.buildId
   },
 }))
-vi.mock('@/services/agent-client', () => ({
-  getClient: () => (mocks.clientAvailable ? { server: { health } } : null),
-  initClient: (url: string) => {
-    initClient(url)
-    mocks.clientAvailable = true
-  },
-}))
-vi.mock('@/services/server-url', () => ({
-  getServerUrl: () => mocks.storedServerUrl,
+vi.mock('@/app/app-controller', () => ({
+  useAppRuntime: () => ({
+    serverBuild: mocks.serverBuild,
+    refreshServerInfo: mocks.refreshServerInfo,
+  }),
 }))
 
 import { VersionPage } from '@/pages/version'
 
+function LocationProbe() {
+  const location = useLocation()
+  const navigationType = useNavigationType()
+  return <p>{`${location.pathname}${location.search}:${navigationType}`}</p>
+}
+
 describe('Version page', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mocks.clientAvailable = true
-    mocks.storedServerUrl = null
     mocks.buildId = '20260816051456-6a335a4155d9'
-    health.mockResolvedValue({
-      service: 'beecodeai-server',
-      ready: true,
-      buildId: '20260816051456-6a335a4155d9',
-    })
+    mocks.serverBuild = { state: 'ready', buildId: '20260816051456-server' }
   })
 
-  it('shows the local and connected Server build identities', async () => {
+  it('shows local and Server build identities in one two-row list', () => {
     render(
       <MemoryRouter>
         <VersionPage />
@@ -49,57 +46,49 @@ describe('Version page', () => {
     )
 
     expect(screen.getByText('Web/APP')).toBeInTheDocument()
-    await waitFor(() => expect(screen.getAllByText('20260816051456-6a335a4155d9')).toHaveLength(2))
-    expect(health).toHaveBeenCalledTimes(1)
-  })
-
-  it('keeps the local build visible and marks Server unavailable after failure', async () => {
-    health.mockRejectedValue(new Error('offline'))
-    render(
-      <MemoryRouter>
-        <VersionPage />
-      </MemoryRouter>,
-    )
-
+    expect(screen.getByText('Server')).toBeInTheDocument()
     expect(screen.getByText('20260816051456-6a335a4155d9')).toBeInTheDocument()
-    expect(await screen.findByText('不可用')).toBeInTheDocument()
+    expect(screen.getByText('20260816051456-server')).toBeInTheDocument()
+    expect(screen.getByRole('list').children).toHaveLength(2)
+    expect(mocks.refreshServerInfo).toHaveBeenCalledOnce()
   })
 
-  it('loads Server build information on a direct version-page visit with a saved URL', async () => {
-    mocks.clientAvailable = false
-    mocks.storedServerUrl = 'http://server.test'
+  it.each([
+    [{ state: 'loading' }, '正在读取…'],
+    [{ state: 'unavailable' }, '不可用'],
+    [{ state: 'ready' }, '开发构建'],
+  ] as const)('renders the Server %s state', (serverBuild, text) => {
+    mocks.serverBuild = serverBuild
     render(
       <MemoryRouter>
         <VersionPage />
       </MemoryRouter>,
     )
-
-    await waitFor(() => expect(initClient).toHaveBeenCalledWith('http://server.test'))
-    await waitFor(() => expect(screen.getAllByText('20260816051456-6a335a4155d9')).toHaveLength(2))
+    expect(screen.getByText(text)).toBeInTheDocument()
   })
 
-  it('always shows a local development build without requiring Server health', async () => {
+  it('always shows a local development build without requiring Server data', () => {
     mocks.buildId = undefined
-    mocks.clientAvailable = false
+    mocks.serverBuild = { state: 'unavailable' }
     render(
       <MemoryRouter>
         <VersionPage />
       </MemoryRouter>,
     )
-
-    expect(screen.getByText('Web/APP')).toBeInTheDocument()
     expect(screen.getByText('开发构建')).toBeInTheDocument()
-    expect(await screen.findByText('不可用')).toBeInTheDocument()
-    expect(health).not.toHaveBeenCalled()
+    expect(screen.getByText('不可用')).toBeInTheDocument()
   })
 
-  it('distinguishes a development Server from an unavailable Server', async () => {
-    health.mockResolvedValue({ service: 'beecodeai-server', ready: true })
+  it('replaces the version route with its explicit parent from the header', () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={['/home?tab=profile', '/version']} initialIndex={1}>
         <VersionPage />
+        <LocationProbe />
       </MemoryRouter>,
     )
-    expect(await screen.findByText('开发构建')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '返回' }))
+
+    expect(screen.getByText('/home?tab=profile:REPLACE')).toBeInTheDocument()
   })
 })
