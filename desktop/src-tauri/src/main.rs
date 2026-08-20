@@ -206,6 +206,14 @@ fn start_configured_daemon() -> Result<(), String> {
     Ok(())
 }
 
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
 #[tauri::command]
 fn open_logs() -> Result<(), String> {
     hidden_command(OsStr::new("explorer.exe"))
@@ -278,10 +286,7 @@ fn run_gui(start_hidden: bool) {
     }
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
+            show_main_window(app);
         }))
         .setup(move |app| {
             let open = tauri::menu::MenuItem::with_id(app, "open", "打开", true, None::<&str>)?;
@@ -292,10 +297,7 @@ fn run_gui(start_hidden: bool) {
             }
             tray.on_menu_event(|app, event| {
                 if event.id.as_ref() == "open" {
-                    if let Some(window) = app.get_webview_window("main") {
-                        let _ = window.show();
-                        let _ = window.set_focus();
-                    }
+                    show_main_window(app);
                 }
             })
             .on_tray_icon_event(|tray, event| {
@@ -303,10 +305,7 @@ fn run_gui(start_hidden: bool) {
                     if button == tauri::tray::MouseButton::Left
                         && button_state == tauri::tray::MouseButtonState::Up
                     {
-                        if let Some(window) = tray.app_handle().get_webview_window("main") {
-                            let _ = window.show();
-                            let _ = window.set_focus();
-                        }
+                        show_main_window(&tray.app_handle());
                     }
                 }
             })
