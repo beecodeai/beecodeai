@@ -60,6 +60,7 @@ describe('successful production Daemon Session composition', () => {
     const requests: Array<{ method: string; path: string; body: unknown }> = []
     const acceptedPrompts: string[] = []
     const attachmentBytes = Buffer.from('ATTACHMENT_CANARY')
+    let dynamicMentionReady = false
     const context = {
       session: { id: 335153, taskId: 1013, agentId: 603396, computerId: 859458 },
       agent: {
@@ -145,7 +146,25 @@ describe('successful production Daemon Session composition', () => {
           return response.end(JSON.stringify(context))
         if (request.url === '/api/daemon/credential/materialize')
           return response.end(
-            '{"credentialId":514511,"name":"Fixture credential","instructions":"","envKeys":["TOKEN"],"envText":"TOKEN=CREDENTIAL_CANARY","files":[]}',
+            JSON.stringify(
+              (JSON.parse(raw) as { credentialId: number }).credentialId === 514511
+                ? {
+                    credentialId: 514511,
+                    name: 'Fixture credential',
+                    instructions: '',
+                    envKeys: ['TOKEN'],
+                    envText: 'TOKEN=CREDENTIAL_CANARY',
+                    files: [],
+                  }
+                : {
+                    credentialId: 649512,
+                    name: 'Dynamic credential',
+                    instructions: 'Use the materialized environment file.',
+                    envKeys: ['DYNAMIC_TOKEN'],
+                    envText: 'DYNAMIC_TOKEN=DYNAMIC_SECRET',
+                    files: [],
+                  },
+            ),
           )
         if (request.url === '/api/daemon/provider/materialize')
           return response.end('{"providerId":462068,"env":{"MODEL_TOKEN":"PROVIDER_CANARY"}}')
@@ -171,12 +190,31 @@ describe('successful production Daemon Session composition', () => {
                     readThroughEventId: 1,
                     hasMore: false,
                   }
-                : {
-                    agentIds: [603396],
-                    items: [],
-                    readThroughEventId: body.afterEventId,
-                    hasMore: false,
-                  },
+                : body.afterEventId === 1 && dynamicMentionReady
+                  ? {
+                      agentIds: [603396],
+                      items: [
+                        {
+                          id: 2,
+                          taskId: 1013,
+                          authorId: null,
+                          authorType: 'human',
+                          authorTaskId: null,
+                          createdAt: 2,
+                          type: 'comment',
+                          content:
+                            '[credential](mention://credential/649512) [repo](mention://repo/932288)',
+                        },
+                      ],
+                      readThroughEventId: 2,
+                      hasMore: false,
+                    }
+                  : {
+                      agentIds: [603396],
+                      items: [],
+                      readThroughEventId: body.afterEventId,
+                      hasMore: false,
+                    },
             ),
           )
         }
@@ -320,6 +358,38 @@ describe('successful production Daemon Session composition', () => {
       expect(acceptedPrompts[0]).toContain('<attachment-paths>')
       expect(acceptedPrompts[0]).toContain(materializedPath)
       expect(await readFile(materializedPath)).toEqual(attachmentBytes)
+      context.task.credentialIds.push(649512)
+      context.task.referencedRepoIds.push(932288)
+      context.referencedRepos.push({
+        id: 932288,
+        name: 'Referenced local repository',
+        repoType: 'local_path',
+        computerId: 859458,
+        gitUrl: null,
+        branch: null,
+        localPath: dir,
+        description: 'Dynamic referenced repository',
+        subdirectory: null,
+        allowInitScript: false,
+        initSh: null,
+        workdirCacheJson: null,
+        credentialIds: [],
+        createdAt: 1,
+        updatedAt: 2,
+      })
+      dynamicMentionReady = true
+      expect(
+        await post(daemonPort, 'daemon.session.eventsAvailable', { sessionId: 335153 }),
+      ).toEqual({ status: 200, body: { status: 'accepted' } })
+      await waitFor(() => acceptedPrompts.length === 2)
+      const dynamicPrompt = acceptedPrompts[1]
+      expect(dynamicPrompt).toContain('<credential id="649512" name="Dynamic credential">')
+      expect(dynamicPrompt).toContain(
+        join(dir, 'data', 'session-materializations', '335153', '649512', 'env'),
+      )
+      expect(dynamicPrompt).toContain(`<referenced-repo id="932288">`)
+      expect(dynamicPrompt).toContain(`<path>${dir}</path>`)
+      expect(dynamicPrompt).not.toContain('DYNAMIC_SECRET')
       const checkpoint = (await import('../../src/db/session-checkpoints')).getSessionCheckpoint(
         (await import('../../src/db/database')).getDatabase(),
         335153,
@@ -327,7 +397,7 @@ describe('successful production Daemon Session composition', () => {
       expect(checkpoint).toEqual({
         sessionId: 335153,
         runtimeSessionId: 'runtime-1',
-        lastConsumedEventId: 1,
+        lastConsumedEventId: 2,
       })
       const messages = await post(daemonPort, 'daemon.session.messages', {
         sessionId: 335153,
@@ -426,7 +496,7 @@ describe('successful production Daemon Session composition', () => {
       ).toEqual({
         sessionId: 335153,
         runtimeSessionId: 'runtime-1',
-        lastConsumedEventId: 1,
+        lastConsumedEventId: 2,
       })
       expect(new Set(requests.map((request) => request.method))).toEqual(new Set(['GET', 'POST']))
       expect(
