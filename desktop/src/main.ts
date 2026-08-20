@@ -15,12 +15,12 @@ app.innerHTML = `
   <main class="shell">
     <header class="header"><div class="brand"><span class="brand-mark">✦</span><span>BEE CODE AI</span></div></header>
     <section class="status-card" aria-live="polite">
-      <div class="status-heading"><span class="status-dot" id="status-dot"></span><span>Daemon 状态</span></div>
+      <div class="status-heading">Daemon 状态</div>
       <strong id="status">正在读取状态…</strong>
       <p id="server-status">正在检查 Server 连接…</p>
     </section>
     <section class="panel">
-      <div class="section-title"><span class="section-kicker">配置</span><span class="section-note">保存后自动重启</span></div>
+      <div class="section-title"><span class="section-kicker">配置</span></div>
       <label>Server URL<input id="server" autocomplete="url" placeholder="例如：http://127.0.0.1:9630" /></label>
       <label>Computer ID<input id="computer" inputmode="numeric" placeholder="请输入 Computer ID" /></label>
     </section>
@@ -39,7 +39,6 @@ const errorBox = byId<HTMLPreElement>('error')
 const errorDetails = byId<HTMLDetailsElement>('error-details')
 const feedback = byId<HTMLElement>('feedback')
 const statusText = byId<HTMLElement>('status')
-const statusDot = byId<HTMLElement>('status-dot')
 const serverStatus = byId<HTMLElement>('server-status')
 const serverInput = byId<HTMLInputElement>('server')
 const computerInput = byId<HTMLInputElement>('computer')
@@ -84,7 +83,6 @@ async function refresh(syncConfig = false) {
     statusText.textContent = !value.configured
       ? '需要配置'
       : healthy ? '运行中' : daemon.taskState === 'Running' ? '启动中' : '已停止'
-    statusDot.className = `status-dot ${!value.configured ? 'neutral' : healthy ? 'healthy' : 'stopped'}`
     serverStatus.textContent = !value.configured
       ? '完成配置后，Daemon 才会连接 Server。'
       : value.register_state === 'registered'
@@ -108,7 +106,6 @@ async function withBusy(progress: string, action: () => Promise<void>) {
   busy = true
   clearFeedback()
   statusText.textContent = progress
-  statusDot.className = 'status-dot working'
   showFeedback(progress, 'info')
   for (const id of ['save', 'restart', 'quit']) byId<HTMLButtonElement>(id).disabled = true
   try { await action() } finally {

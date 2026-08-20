@@ -12,19 +12,14 @@ button, input { font: inherit; }
 .brand { display: flex; align-items: center; gap: 9px; font-weight: 700; }
 .brand-mark { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 8px; color: #fff; background: #2167d5; box-shadow: 0 5px 12px #2167d533; }
 .status-card, .panel { border: 1px solid #d8e0e6; border-radius: 16px; background: #fff; box-shadow: 0 12px 28px #26384b0b; }
-.status-card { padding: 11px 16px 10px; border-left: 4px solid #2167d5; }
-.status-heading { display: flex; align-items: center; gap: 9px; color: #697887; font-size: 13px; font-weight: 600; }
+.status-card { padding: 11px 16px 10px; }
+.status-heading { color: #697887; font-size: 13px; font-weight: 600; }
 .status-card strong { display: block; margin-top: 5px; font-size: 21px; letter-spacing: -.02em; }
 .status-card p { margin: 3px 0 0; color: #8a651d; font-size: 12px; }
 .status-card p.connected { color: #2d8057; }
-.status-dot { width: 9px; height: 9px; border-radius: 50%; background: #aab5bf; }
-.status-dot.healthy { background: #29a56a; box-shadow: 0 0 0 4px #29a56a1f; }
-.status-dot.working { background: #d5932a; animation: pulse 1s infinite; }
-.status-dot.stopped { background: #9ca8b3; }
 .panel { margin-top: 8px; padding: 12px 16px 12px; }
 .section-title { display: flex; align-items: baseline; justify-content: space-between; }
 .section-kicker { color: #2167d5; font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
-.section-note { color: #87939e; font-size: 12px; }
 label { display: block; margin-top: 10px; color: #4c5b68; font-size: 12px; font-weight: 600; }
 input { display: block; width: 100%; margin-top: 5px; padding: 9px 10px; border: 1px solid #cbd5dd; border-radius: 8px; outline: 0; color: #18212b; background: #fbfcfd; transition: border-color .15s, box-shadow .15s; }
 input:focus { border-color: #2167d5; box-shadow: 0 0 0 3px #2167d51c; background: #fff; }
