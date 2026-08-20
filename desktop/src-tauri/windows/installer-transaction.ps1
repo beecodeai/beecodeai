@@ -239,11 +239,20 @@ switch ($Phase) {
     }
     if (Test-Path -LiteralPath $taskXml) {
       $enabled = (Get-Content -Raw -LiteralPath $taskEnabled).Trim() -eq 'True'
-      if ($enabled) { Enable-ScheduledTask -TaskName $TaskName -ErrorAction Stop | Out-Null }
-      else { Disable-ScheduledTask -TaskName $TaskName -ErrorAction Stop | Out-Null }
+      $currentTask = Get-Task
+      if ($enabled) {
+        if ($null -eq $currentTask -or -not [bool]$currentTask.Settings.Enabled) {
+          Enable-ScheduledTask -TaskName $TaskName -ErrorAction Stop | Out-Null
+        }
+      } elseif ($null -ne $currentTask -and [bool]$currentTask.Settings.Enabled) {
+        Disable-ScheduledTask -TaskName $TaskName -ErrorAction Stop | Out-Null
+      }
     }
     if ((Test-Path -LiteralPath $taskState) -and (Get-Content -Raw -LiteralPath $taskState).Trim() -eq 'Running') {
-      Enable-ScheduledTask -TaskName $TaskName -ErrorAction Stop | Out-Null
+      $currentTask = Get-Task
+      if ($null -eq $currentTask -or -not [bool]$currentTask.Settings.Enabled) {
+        Enable-ScheduledTask -TaskName $TaskName -ErrorAction Stop | Out-Null
+      }
       Start-ScheduledTask -TaskName $TaskName -ErrorAction Stop
       for ($i = 0; $i -lt 60; $i++) {
         $health = $false
