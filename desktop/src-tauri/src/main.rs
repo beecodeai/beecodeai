@@ -154,7 +154,7 @@ fn save_config(server_url: String, computer_id: String) -> Result<String, String
         "--computer-id",
         computer_id.trim(),
     ])?;
-    wait_for_registered()?;
+    wait_for_health()?;
     if let Ok(mut error) = startup_error().lock() {
         *error = None;
     }
@@ -176,37 +176,21 @@ fn daemon_health_ready(status: &serde_json::Value) -> bool {
     status.get("health").and_then(serde_json::Value::as_bool) == Some(true)
 }
 
+fn save_restart_ready(status: &serde_json::Value) -> bool {
+    daemon_health_ready(status)
+}
+
 fn wait_for_health() -> Result<(), String> {
     for _ in 0..120 {
         let output = run_daemon_cli(&["daemon", "status", "--json"])?;
         let status: serde_json::Value = serde_json::from_str(&output)
             .map_err(|error| format!("invalid daemon status response: {error}"))?;
-        if daemon_health_ready(&status) {
+        if save_restart_ready(&status) {
             return Ok(());
         }
         std::thread::sleep(std::time::Duration::from_millis(250));
     }
     Err("Daemon health did not become ready within 30 seconds".to_owned())
-}
-
-fn wait_for_registered() -> Result<(), String> {
-    for _ in 0..120 {
-        let output = run_daemon_cli(&["daemon", "status", "--json"])?;
-        let status: serde_json::Value = serde_json::from_str(&output)
-            .map_err(|error| format!("invalid daemon status response: {error}"))?;
-        let health = daemon_health_ready(&status);
-        let registered = status
-            .get("computerControl")
-            .and_then(|value| value.get("register"))
-            .and_then(|value| value.get("state"))
-            .and_then(serde_json::Value::as_str)
-            == Some("registered");
-        if health && registered {
-            return Ok(());
-        }
-        std::thread::sleep(std::time::Duration::from_millis(250));
-    }
-    Err("Daemon health or Server registration did not become ready within 30 seconds".to_owned())
 }
 
 fn start_configured_daemon() -> Result<(), String> {
