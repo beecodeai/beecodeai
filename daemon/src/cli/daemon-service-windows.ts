@@ -191,11 +191,10 @@ export class WindowsDaemonService {
   }
 
   async start(): Promise<WindowsDaemonServiceResult> {
-    const script =
-      `Enable-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -ErrorAction Stop\n` +
-      `Start-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -ErrorAction Stop`
-    await this.dependencies.runPowerShell(script)
-    return { service: WINDOWS_TASK_NAME, active: true }
+    await this.dependencies.runPowerShell(
+      `Enable-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -ErrorAction Stop`,
+    )
+    return this.startTask()
   }
 
   async stop(): Promise<WindowsDaemonServiceResult> {
@@ -223,7 +222,7 @@ export class WindowsDaemonService {
 
   async restart(): Promise<WindowsDaemonServiceResult> {
     await this.stopIfInstalled()
-    return this.start()
+    return this.startTask()
   }
 
   async uninstall(): Promise<WindowsDaemonServiceResult> {
@@ -283,5 +282,12 @@ export class WindowsDaemonService {
   private async stopIfInstalled(): Promise<void> {
     const state = await this.dependencies.readTaskState()
     if (state !== 'Absent') await this.stop()
+  }
+
+  private async startTask(): Promise<WindowsDaemonServiceResult> {
+    await this.dependencies.runPowerShell(
+      `Start-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -ErrorAction Stop`,
+    )
+    return { service: WINDOWS_TASK_NAME, active: true }
   }
 }
