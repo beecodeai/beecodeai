@@ -242,6 +242,7 @@ switch ($Phase) {
   }
   'launch' {
     Start-Process -FilePath $desktop -WorkingDirectory $Root | Out-Null
+    Start-Sleep -Seconds 1
     $run = Start-Process -FilePath 'schtasks.exe' -ArgumentList @('/Run', '/TN', $TaskName) -WindowStyle Hidden -Wait -PassThru
     if ($run.ExitCode -ne 0) { throw "schtasks.exe failed with exit code $($run.ExitCode)" }
   }
