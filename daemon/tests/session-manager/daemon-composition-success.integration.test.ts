@@ -145,7 +145,7 @@ describe('successful production Daemon Session composition', () => {
           return response.end(JSON.stringify(context))
         if (request.url === '/api/daemon/credential/materialize')
           return response.end(
-            '{"credentialId":514511,"envText":"TOKEN=CREDENTIAL_CANARY","files":[]}',
+            '{"credentialId":514511,"name":"Fixture credential","instructions":"","envKeys":["TOKEN"],"envText":"TOKEN=CREDENTIAL_CANARY","files":[]}',
           )
         if (request.url === '/api/daemon/provider/materialize')
           return response.end('{"providerId":462068,"env":{"MODEL_TOKEN":"PROVIDER_CANARY"}}')

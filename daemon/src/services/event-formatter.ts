@@ -21,6 +21,7 @@
 import type { TaskEvent } from '../schemas/task-events'
 import { extractAttachmentRelpaths } from '../utils/markdown-attachments'
 import { extractMentionedAgentIds } from '../utils/markdown-mentions'
+import { type EventDeliveryContext, formatMentionedDeliveryContext } from './event-delivery-context'
 
 function formatTime(ts: number): string {
   const date = new Date(ts)
@@ -271,8 +272,14 @@ export function formatBatch(
   selfAgentId: number,
   isSoleAgent = false,
   attachmentPaths?: Readonly<Record<string, string>>,
+  deliveryContext?: EventDeliveryContext,
 ): string {
   return events
-    .map((event) => formatTaskEvent(event, selfAgentId, isSoleAgent, attachmentPaths))
+    .map((event) => {
+      const formatted = formatTaskEvent(event, selfAgentId, isSoleAgent, attachmentPaths)
+      const content = 'content' in event ? event.content : ''
+      const extra = formatMentionedDeliveryContext(content, deliveryContext)
+      return extra ? `${formatted}\n${extra}` : formatted
+    })
     .join('\n\n')
 }

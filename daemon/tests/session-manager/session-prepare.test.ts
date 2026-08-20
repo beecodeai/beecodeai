@@ -26,7 +26,14 @@ describe('createSessionPrepare', () => {
         }),
         materializeCredential: vi.fn(async (_sessionId, credentialId) => {
           calls.push(`credential:${credentialId}`)
-          return { credentialId, envText: '', files: [] }
+          return {
+            credentialId,
+            name: 'Fixture credential',
+            instructions: '',
+            envKeys: [],
+            envText: '',
+            files: [],
+          }
         }),
         materializeProvider: vi.fn(async () => {
           calls.push('provider')
@@ -124,7 +131,14 @@ describe('createSessionPrepare', () => {
         getExecutionContext: async () => twoCredentials,
         materializeCredential: vi
           .fn()
-          .mockResolvedValueOnce({ credentialId: 859458, envText: 'CANARY', files: [] })
+          .mockResolvedValueOnce({
+            credentialId: 859458,
+            name: 'Fixture credential',
+            instructions: '',
+            envKeys: [],
+            envText: 'CANARY',
+            files: [],
+          })
           .mockRejectedValueOnce(new Error('second credential failed')),
         materializeProvider: vi.fn(),
       },
@@ -144,7 +158,14 @@ describe('createSessionPrepare', () => {
     const prepare = createSessionPrepare({
       server: {
         getExecutionContext: async () => context,
-        materializeCredential: async () => ({ credentialId: 859458, envText: 'CANARY', files: [] }),
+        materializeCredential: async () => ({
+          credentialId: 859458,
+          name: 'Fixture credential',
+          instructions: '',
+          envKeys: [],
+          envText: 'CANARY',
+          files: [],
+        }),
         materializeProvider: async () => ({ providerId: 462068, env: {} }),
       },
       materialize: vi.fn(async () => undefined),

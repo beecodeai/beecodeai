@@ -135,7 +135,13 @@ export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator
           attachmentPaths,
         )
       } else {
-        prompt = formatBatch(filtered, agentId, isSoleAgent, attachmentPaths)
+        prompt = formatBatch(
+          filtered,
+          agentId,
+          isSoleAgent,
+          attachmentPaths,
+          firstPromptContext.deliveryContext,
+        )
       }
     } else {
       // 仅有合成 prompt，无真实事件

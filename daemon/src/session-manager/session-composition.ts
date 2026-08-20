@@ -1,4 +1,4 @@
-import { existsSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import type { ComputerConfig } from '../computer/config'
 import type { DrizzleDb } from '../db/database'
@@ -13,11 +13,23 @@ import { RpcError } from '../errors'
 import { getGitStatus } from '../handlers/git-status'
 import { getResourceGuard } from '../resources/resource-guard-singleton'
 import { createRuntimeWorkerSession } from '../runtime/worker/runtime-worker-factory'
+import {
+  formatCredentialContext,
+  formatReferencedRepoContext,
+  formatReferencedRepoError,
+} from '../services/event-delivery-context'
 import type { FirstPromptContext } from '../services/event-first-prompt'
 import { observeReplyReminderEvents, updateReplyReminderMembers } from '../services/reply-reminder'
 import { startDriver } from '../services/runtime-session-factory'
-import { taskSessionsDir, taskWorkdir } from '../services/task-paths'
 import {
+  taskReferencedRepoDir,
+  taskReferencedReposDir,
+  taskSessionsDir,
+  taskWorkdir,
+} from '../services/task-paths'
+import {
+  cloneRepo,
+  expandTilde,
   prepareLocalPath,
   prepareWorkdir,
   prepareWorkdirForAgent,
@@ -119,6 +131,73 @@ function resumableRuntimeId(options: SessionCompositionOptions, sessionId: numbe
   return null
 }
 
+async function materializeReferencedRepoNodes(
+  context: Awaited<ReturnType<SessionServerClient['getExecutionContext']>>,
+): Promise<Map<number, string>> {
+  const nodes = new Map<number, string>()
+  for (const repo of context.referencedRepos) {
+    if (repo.id === context.repo.id) continue
+    if (repo.repoType === 'local_path') {
+      if (!repo.localPath) {
+        nodes.set(repo.id, formatReferencedRepoError(repo.id, '本地路径未配置'))
+        continue
+      }
+      if (!existsSync(expandTilde(repo.localPath))) {
+        nodes.set(repo.id, formatReferencedRepoError(repo.id, '引用的本地路径不存在。'))
+        continue
+      }
+      const prepared = prepareLocalPath(repo.localPath)
+      if (prepared.error) {
+        nodes.set(repo.id, formatReferencedRepoError(repo.id, prepared.error))
+      } else {
+        nodes.set(
+          repo.id,
+          formatReferencedRepoContext({
+            repo: {
+              id: repo.id,
+              gitUrl: repo.gitUrl,
+              branch: repo.branch,
+              description: repo.description,
+            },
+            path: prepared.workdir,
+          }),
+        )
+      }
+      continue
+    }
+    if (repo.repoType !== 'git' || !repo.gitUrl || !repo.branch) {
+      nodes.set(repo.id, formatReferencedRepoError(repo.id, '引用代码库配置不完整，无法读取。'))
+      continue
+    }
+    const target = taskReferencedRepoDir(context.task.id, repo.id)
+    mkdirSync(taskReferencedReposDir(context.task.id), { recursive: true })
+    const error = await cloneRepo(target, {
+      id: repo.id,
+      gitUrl: repo.gitUrl,
+      branch: repo.branch,
+      allowInitScript: false,
+      workdirCacheJson: null,
+    })
+    if (!existsSync(target)) {
+      nodes.set(repo.id, formatReferencedRepoError(repo.id, error || '代码库尚未克隆完成。'))
+      continue
+    }
+    nodes.set(
+      repo.id,
+      formatReferencedRepoContext({
+        repo: {
+          id: repo.id,
+          gitUrl: repo.gitUrl,
+          branch: repo.branch,
+          description: repo.description,
+        },
+        path: realpathSync(target),
+      }),
+    )
+  }
+  return nodes
+}
+
 export function createSessionComposition(options: SessionCompositionOptions): {
   manager: SessionManager
   notifier: StatusNotifier
@@ -171,6 +250,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
           options.prepareManagedRoot,
           options.prepareRepository,
         )
+        const referencedRepoNodes = await materializeReferencedRepoNodes(materialization.context)
         if (signal.aborted) throw new DOMException('Session preparation aborted', 'AbortError')
         const computerConfig = options.getComputerConfig()
         if (!computerConfig) throw new Error('Computer configuration is unavailable')
@@ -198,6 +278,28 @@ export function createSessionComposition(options: SessionCompositionOptions): {
                 agentIds: context.task.agentIds,
               },
               isResume: runtimeSessionId !== null,
+              taskCredentialIds: context.task.credentialIds,
+              repoCredentialIds: context.repo.credentialIds,
+              referencedRepoIds: context.task.referencedRepoIds,
+              deliveryContext: {
+                credentials: new Map(
+                  materialization.credentials.map((credential) => [
+                    credential.credentialId,
+                    formatCredentialContext({
+                      credential: {
+                        credentialId: credential.credentialId,
+                        name: credential.name,
+                        instructions: credential.instructions,
+                        envKeys: credential.envKeys,
+                        files: credential.files.map((file) => ({ name: file.name })),
+                      },
+                      root: options.credentialRoot,
+                      sessionId,
+                    }),
+                  ]),
+                ),
+                referencedRepos: referencedRepoNodes,
+              },
             }
             startDriver(
               options.registry,
@@ -216,7 +318,6 @@ export function createSessionComposition(options: SessionCompositionOptions): {
           workdir,
           runtimeSessionId,
           signal,
-          credentialRoot: options.credentialRoot,
         })
       },
     }),

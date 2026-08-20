@@ -127,6 +127,9 @@ const credentialFileSchema = z
 const credentialSchema = z
   .object({
     credentialId: id,
+    name: z.string().max(10_000),
+    instructions: z.string().max(1_000_000),
+    envKeys: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/)).max(128),
     envText: z.string().refine((value) => Buffer.byteLength(value, 'utf8') <= 100 * 1024),
     files: z.array(credentialFileSchema).max(32),
   })
