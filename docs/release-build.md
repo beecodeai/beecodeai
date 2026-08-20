@@ -63,7 +63,11 @@ Windows 安装到 `%LOCALAPPDATA%\BeeCodeAI`，由当前用户 Scheduled Task �
 
 ## 安装后验收
 
-安装完成后，在具备仓库构建依赖与 Runtime 登录状态的验收机上，以绝对路径运行：
+安装完成后，在控制机运行验收入口；Windows 目标机只接收 Setup 与
+`desktop/src-tauri/windows/release-acceptance-controller.ps1`，不安装 Node.js、Bun、源码或
+`node_modules`。控制机通过 `BEECODEAI_WINDOWS_ACCEPTANCE_COMMAND` 指向一个 SSH/WinRM
+包装器；包装器把 Setup、可选旧版 Setup 和 controller 脚本传到 Win11，再把 JSON 请求转发给
+PowerShell，并只返回单个 JSON 结果：
 
 ```bash
 npm --prefix daemon run acceptance:release -- \
@@ -72,5 +76,21 @@ npm --prefix daemon run acceptance:release -- \
   --installed-executable=/usr/local/bin/beecodeai \
   --acceptance-env-file=/secure/acceptance.env
 ```
+
+Windows 控制机命令示例（包装器负责 staging 请求中的制品并在 Win11 执行
+`release-acceptance-controller.ps1`）：
+
+```bash
+export BEECODEAI_WINDOWS_ACCEPTANCE_COMMAND='["./scripts/run-win11-acceptance"]'
+npm --prefix daemon run acceptance:release -- \
+  --manifest="$PWD/dist/daemon/manifest.json" \
+  --target=windows-x64 \
+  --acceptance-env-file=/secure/acceptance.env
+```
+
+controller 会真实执行 clean install、同版重装、可选旧版升级、`BEECODEAI_INSTALL_FAIL_PHASE`
+失败注入回滚和卸载，并核对安装后的 Daemon/Desktop Build ID、Scheduled Task 定义、Task
+无限运行设置、Run/ARP 与用户数据 marker。`oldSetupPath` 和 `failurePhase` 必须由控制机包装器
+在 request 中显式提供；缺少 Win11 返回或返回非零时 acceptance fail closed。
 
 该入口不重新构建 Daemon。它先校验 bundle/binary SHA、安装文件 SHA、Build ID 与 Runtime manifest，再用已安装二进制执行现有完整 production acceptance。Windows 验收由正式 `BeeCodeAI-Setup.exe` 驱动 clean install、升级/回滚和卸载；每个声明支持的平台必须分别保留成功报告；没有真机或 required Runtime 真 API 结果的平台保持未验证。

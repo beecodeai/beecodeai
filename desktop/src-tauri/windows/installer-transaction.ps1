@@ -6,6 +6,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if ($env:BEECODEAI_INSTALL_FAIL_PHASE -and $env:BEECODEAI_INSTALL_FAIL_PHASE -eq $Phase) {
+  throw "Acceptance failure injection for phase $Phase"
+}
 $previous = Join-Path $Root '.previous'
 $staging = Join-Path $Root '.previous.staging'
 $backup = Join-Path $Root '.previous.old'
@@ -213,9 +216,12 @@ switch ($Phase) {
     if (-not (Test-Path -LiteralPath $desktop -PathType Leaf)) { throw 'Installed desktop executable is missing' }
     if ($BuildId) {
       $daemonBuildId = (& $daemon --version 2>$null | Out-String).Trim()
-      $desktopBuildId = (& $desktop --build-id 2>$null | Out-String).Trim()
+      # The Desktop binary uses the Windows GUI subsystem, so stdout is not
+      # available when it is launched by an installer. Validate its embedded
+      # build marker directly instead of starting a second GUI process.
+      $desktopBuildId = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($desktop))
       if ($daemonBuildId -ne $BuildId) { throw "Installed daemon Build ID mismatch: $daemonBuildId" }
-      if ($desktopBuildId -ne $BuildId) { throw "Installed Desktop Build ID mismatch: $desktopBuildId" }
+      if (-not $desktopBuildId.Contains($BuildId)) { throw "Installed Desktop Build ID mismatch" }
     }
     if (Test-Path -LiteralPath $taskXml) {
       $enabled = (Get-Content -Raw -LiteralPath $taskEnabled).Trim() -eq 'True'

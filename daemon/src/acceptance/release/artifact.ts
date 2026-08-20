@@ -74,7 +74,7 @@ export function verifyReleaseArtifact({
 }: {
   manifestPath: string
   target: string
-  installedExecutable: string
+  installedExecutable?: string
   installedDesktopExecutable?: string
   expectedRuntimeManifest?: unknown
   verifyMacOSCodeSignature?: (path: string) => void
@@ -97,9 +97,8 @@ export function verifyReleaseArtifact({
       throw new Error('Windows release must expose desktop and Setup records without an archive')
     }
     assertFile(join(dirname(manifestPath), record.setup.file), record.setup, 'Windows Setup')
-    if (!installedDesktopExecutable)
-      throw new Error('Installed Windows Desktop executable is required')
-    assertFile(installedDesktopExecutable, record.desktop, 'Installed Windows Desktop')
+    if (installedDesktopExecutable)
+      assertFile(installedDesktopExecutable, record.desktop, 'Installed Windows Desktop')
   } else {
     if (!record.bundle) throw new Error('Non-Windows release must expose a bundle')
     const bundlePath = join(dirname(manifestPath), record.bundle.file)
@@ -109,6 +108,20 @@ export function verifyReleaseArtifact({
     if (JSON.stringify(entries) !== JSON.stringify(expectedEntries)) {
       throw new Error(`Bundle must contain exactly: ${expectedEntries.join(', ')}`)
     }
+  }
+  if (!installedExecutable) {
+    if (windows) {
+      return {
+        ok: true,
+        buildId: manifest.buildId,
+        target,
+        bundle: record.bundle,
+        binary: record.binary,
+        installedBinary: undefined,
+        installedExecutable: undefined,
+      }
+    }
+    throw new Error('Installed executable is required for non-Windows release acceptance')
   }
   const installedBinary = fileRecord(installedExecutable)
   if (record.platform === 'macos') {

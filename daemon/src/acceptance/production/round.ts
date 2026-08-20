@@ -48,6 +48,7 @@ interface ProcessHandle {
   pid?: number
   scheduledTask?: string
   taskRootPid?: number
+  taskProcessIds?: number[]
 }
 interface RoundDependencies {
   createIsolation: (round: number) => Promise<Isolation>
@@ -260,13 +261,18 @@ function startDaemon(
   })
 }
 
-async function findInstalledTaskRootPid(): Promise<number | undefined> {
+async function findInstalledTaskProcessIds(): Promise<number[]> {
   const root = process.env.LOCALAPPDATA
   if (!root) throw new Error('LOCALAPPDATA is required for Windows acceptance')
   const executable = join(root, 'BeeCodeAI', 'beecodeai-desktop.exe').replaceAll("'", "''")
   const script = `$path = [IO.Path]::GetFullPath('${executable}')
-$process = Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object { $_.ExecutablePath -and [IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq $path -and [string]$_.CommandLine -match '--daemon-host' } | Select-Object -First 1
-if ($null -ne $process) { $process.ProcessId }`
+$all = @(Get-CimInstance Win32_Process -ErrorAction Stop)
+$roots = @($all | Where-Object { $_.ExecutablePath -and [IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq $path -and [string]$_.CommandLine -match '--daemon-host' })
+$found = @{}
+$queue = [Collections.Generic.Queue[int]]::new()
+foreach ($rootProcess in $roots) { $queue.Enqueue([int]$rootProcess.ProcessId) }
+while ($queue.Count -gt 0) { $currentPid = $queue.Dequeue(); if ($found.ContainsKey($currentPid)) { continue }; $found[$currentPid] = $true; foreach ($child in $all | Where-Object { [int]$_.ParentProcessId -eq $currentPid }) { $queue.Enqueue([int]$child.ProcessId) } }
+@($all | Where-Object { $found.ContainsKey([int]$_.ProcessId) } | ForEach-Object { $_.ProcessId })`
   const output = await execFileAsync('powershell.exe', [
     '-NoProfile',
     '-NonInteractive',
@@ -275,23 +281,55 @@ if ($null -ne $process) { $process.ProcessId }`
     '-Command',
     script,
   ])
-  const value = Number.parseInt(output.stdout.trim(), 10)
-  return Number.isSafeInteger(value) && value > 0 ? value : undefined
+  return output.stdout
+    .split(/\r?\n/u)
+    .map((line) => Number.parseInt(line.trim(), 10))
+    .filter((pid) => Number.isSafeInteger(pid) && pid > 0)
 }
 
-async function waitInstalledTaskTreeEmpty(): Promise<void> {
+async function findInstalledTaskRootPid(): Promise<number | undefined> {
+  const ids = await findInstalledTaskProcessIds()
+  return ids[0]
+}
+
+async function findAliveProcessIds(processIds: number[]): Promise<number[]> {
+  if (processIds.length === 0) return []
+  const script = `$ids = @(${processIds.join(',')})
+@(Get-Process -Id $ids -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })`
+  const output = await execFileAsync('powershell.exe', [
+    '-NoProfile',
+    '-NonInteractive',
+    '-ExecutionPolicy',
+    'Bypass',
+    '-Command',
+    script,
+  ])
+  return output.stdout
+    .split(/\r?\n/u)
+    .map((line) => Number.parseInt(line.trim(), 10))
+    .filter((pid) => Number.isSafeInteger(pid) && pid > 0)
+}
+
+async function waitInstalledTaskTreeEmpty(frozenIds: number[] = []): Promise<void> {
   for (let attempt = 0; attempt < 120; attempt += 1) {
-    if ((await findInstalledTaskRootPid()) === undefined) return
+    const currentIds = await findInstalledTaskProcessIds()
+    const aliveFrozenIds = await findAliveProcessIds(frozenIds)
+    if (aliveFrozenIds.length === 0 && currentIds.length === 0) return
     await sleep(250)
   }
   throw new Error('Installed Scheduled Task native host did not exit within 30 seconds')
 }
 
-async function waitForValue<T>(read: () => Promise<T | undefined>, description: string): Promise<T> {
-  for (let attempt = 0; attempt < 120; attempt += 1) {
+async function waitForValue<T>(
+  read: () => Promise<T | undefined>,
+  description: string,
+  deadlineMs = 30_000,
+): Promise<T> {
+  const deadline = Date.now() + deadlineMs
+  while (Date.now() < deadline) {
     const value = await read()
     if (value !== undefined) return value
-    await sleep(250)
+    await sleep(500)
   }
   throw new Error(`${description} did not become ready within 30 seconds`)
 }
@@ -372,6 +410,7 @@ const defaults: RoundDependencies = {
   stopProcess: async (child) => {
     const task = (child as ChildProcess & { scheduledTask?: string }).scheduledTask
     if (task && process.platform === 'win32') {
+      const processIds = await findInstalledTaskProcessIds()
       await execFileAsync('powershell.exe', [
         '-NoProfile',
         '-NonInteractive',
@@ -380,7 +419,7 @@ const defaults: RoundDependencies = {
         '-Command',
         `Stop-ScheduledTask -TaskName '${task}' -ErrorAction SilentlyContinue`,
       ])
-      await waitInstalledTaskTreeEmpty()
+      await waitInstalledTaskTreeEmpty(processIds)
       return
     }
     await stopManagedProcess(child as ChildProcess, 10_000)
@@ -388,8 +427,10 @@ const defaults: RoundDependencies = {
   killProcess: async (child) => {
     const task = (child as ChildProcess & { scheduledTask?: string }).scheduledTask
     if (task && process.platform === 'win32') {
-      const taskPid = await findInstalledTaskRootPid()
-      if (taskPid === undefined) throw new Error('Installed Scheduled Task native host PID is unavailable')
+      const processIds = await findInstalledTaskProcessIds()
+      const taskPid = processIds[0]
+      if (taskPid === undefined)
+        throw new Error('Installed Scheduled Task native host PID is unavailable')
       await execFileAsync('powershell.exe', [
         '-NoProfile',
         '-NonInteractive',
@@ -398,7 +439,7 @@ const defaults: RoundDependencies = {
         '-Command',
         `Stop-Process -Id ${taskPid} -Force -ErrorAction Stop`,
       ])
-      await waitInstalledTaskTreeEmpty()
+      await waitInstalledTaskTreeEmpty(processIds)
       return
     }
     await killManagedProcess(child as ChildProcess, 10_000)
@@ -473,10 +514,14 @@ export async function runProductionRound<T>(
         : dependencies.startDaemon(isolation, collectRequestFact)
       daemon = replacement
       const currentPid = scheduledTask
-        ? await waitForValue(async () => {
-            const pid = await findInstalledTaskRootPid()
-            return pid !== undefined && pid !== previousPid ? pid : undefined
-          }, 'Scheduled Task native host restart')
+        ? await waitForValue(
+            async () => {
+              const pid = await findInstalledTaskRootPid()
+              return pid !== undefined && pid !== previousPid ? pid : undefined
+            },
+            'Scheduled Task native host restart',
+            90_000,
+          )
         : replacement.pid
       if (!currentPid) throw new Error('Restarted Daemon PID is unavailable')
       await dependencies.waitDaemon(computerId)

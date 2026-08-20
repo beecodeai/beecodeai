@@ -35,10 +35,10 @@ fn owned_child_exit_code_must_be_zero() {
 fn windows_command_line_quotes_backslashes_and_quotes_for_round_trip() {
     assert_eq!(
         super::windows_host::quote_arg("C:\\Program Files\\Bee\\"),
-        "\"C:\\\\Program Files\\\\Bee\\\\\"",
+        "\"C:\\Program Files\\Bee\\\\\"",
     );
     assert_eq!(
         super::windows_host::quote_arg("a\\\\b\"c"),
-        "\"a\\\\\\\\b\\\"c\"",
+        "\"a\\\\b\\\"c\"",
     );
 }

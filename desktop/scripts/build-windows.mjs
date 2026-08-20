@@ -1,4 +1,5 @@
 import { cp, mkdir, rm, stat, writeFile } from 'node:fs/promises'
+import { globSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -54,6 +55,7 @@ await run('npm', ['run', 'build'])
 const buildEnv = {
   ...process.env,
   BEECODEAI_BUILD_ID: buildId,
+  RUSTFLAGS: `${process.env.RUSTFLAGS ?? ''} -C target-feature=+crt-static`.trim(),
   PATH: `${join(root, 'scripts')}:${process.env.PATH ?? ''}`,
 }
 await run('npx', [
@@ -66,6 +68,13 @@ await run('npx', [
   '--locked',
 ], buildEnv)
 const desktopExe = join(root, 'src-tauri', 'target', 'x86_64-pc-windows-msvc', 'release', 'beecodeai-desktop.exe')
+const loaderCandidates = globSync(
+  join(root, 'src-tauri', 'target', 'x86_64-pc-windows-msvc', 'release', 'build', 'webview2-com-sys-*', 'out', 'x64', 'WebView2Loader.dll'),
+)
+if (loaderCandidates.length === 0) {
+  throw new Error('x64 WebView2Loader.dll was not produced')
+}
+const webView2Loader = loaderCandidates.sort().at(-1)
 const desktopBytes = await readFile(desktopExe)
 if (!desktopBytes.includes(Buffer.from(buildId))) {
   throw new Error(`Desktop Build ID is not embedded: ${buildId}`)
@@ -85,6 +94,7 @@ await run('docker', [
   `/DBUILD_ID=${buildId}`,
   `/DDAEMON_EXE=${winePath(daemon)}`,
   `/DDESKTOP_EXE=${winePath(desktopExe)}`,
+  `/DWEBVIEW2_LOADER_DLL=${winePath(webView2Loader)}`,
   `/DOUTFILE=${winePath(setup)}`,
   'desktop/src-tauri/windows/installer.nsi',
 ], process.env)
@@ -96,6 +106,7 @@ await writeFile(
     buildId,
     daemon: { file: 'beecodeai.exe', sha256: createHash('sha256').update(await readFile(daemon)).digest('hex'), fileSize: (await stat(daemon)).size },
     desktop: { file: 'beecodeai-desktop.exe', sha256: desktopDigest, fileSize: (await stat(desktopExe)).size },
+    webView2Loader: { file: 'WebView2Loader.dll', sha256: createHash('sha256').update(await readFile(webView2Loader)).digest('hex'), fileSize: (await stat(webView2Loader)).size },
     setup: { file: 'BeeCodeAI-Setup.exe', sha256: setupDigest, fileSize: setupStats.size },
     toolchain,
   }, null, 2)}\n`,

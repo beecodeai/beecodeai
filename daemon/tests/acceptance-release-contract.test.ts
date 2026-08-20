@@ -16,7 +16,8 @@ describe('Windows release lifecycle contracts', () => {
     expect(source).not.toMatch(
       /runCommand\(uninstaller, \['\/S'\], dirname\(uninstaller\)\)\.catch\(\(\) => undefined\)/u,
     )
-    expect(source).toContain("await runCommand(uninstaller, ['/S'], dirname(uninstaller))")
+    expect(source).toContain('runWindowsController')
+    expect(source).toContain('uninstall')
   })
 
   it('snapshots and restores the complete per-user installation state', async () => {
@@ -43,7 +44,9 @@ describe('Windows release lifecycle contracts', () => {
     expect(source).toMatch(/ValidateSet\([^)]*'launch'/u)
     expect(source).toContain('installation-state.txt')
     expect(source).toContain('$launch = -not $hasPreviousInstallation')
-    expect(source).toContain("$hasPreviousInstallation = (Get-Content -Raw -LiteralPath $installationState).Trim() -eq 'True'")
+    expect(source).toContain(
+      "$hasPreviousInstallation = (Get-Content -Raw -LiteralPath $installationState).Trim() -eq 'True'",
+    )
   })
 
   it('does not overwrite PowerShell automatic variables during process enumeration', async () => {
@@ -88,13 +91,25 @@ describe('Windows release lifecycle contracts', () => {
     expect(source).toContain('Function RunCommittedCleanup')
     expect(source).toContain('Phase cleanup')
     expect(source).toContain('post-commit cleanup failed')
-    expect(source.indexOf('Call RunCommittedCleanup')).toBeGreaterThan(source.indexOf('Call RunTransaction'))
+    expect(source.indexOf('Call RunCommittedCleanup')).toBeGreaterThan(
+      source.indexOf('Call RunTransaction'),
+    )
   })
 
   it('keeps the original install failure visible when rollback also fails', async () => {
     const source = await readFile(installerPath, 'utf8')
     expect(source).toContain('original install failure')
     expect(source).toContain('rollback failure')
+  })
+
+  it('fails closed on NSIS file, registry, shortcut, and WebView2 operations', async () => {
+    const source = await readFile(installerPath, 'utf8')
+    expect(source).toContain('Function CheckWebView2')
+    expect(source).toContain('Call CheckWebView2')
+    expect(source).toContain('File write failed')
+    expect(source).toContain('WriteUninstaller failed')
+    expect(source).toContain('WriteRegStr failed')
+    expect(source).toContain('CreateShortCut failed')
   })
 
   it('does not roll back before the current snapshot is committed', async () => {
@@ -112,5 +127,14 @@ describe('Windows release lifecycle contracts', () => {
         '--acceptance-env-file=/workspace/acceptance.env',
       ]),
     ).not.toThrow()
+  })
+
+  it('delegates Windows installation and lifecycle evidence to an external controller', async () => {
+    const source = await readFile(sourcePath, 'utf8')
+    expect(source).toContain('BEECODEAI_WINDOWS_ACCEPTANCE_COMMAND')
+    expect(source).toContain('runWindowsController')
+    expect(source).toContain('setupPath')
+    expect(source).not.toMatch(/process\.env\.LOCALAPPDATA/u)
+    expect(source).not.toMatch(/BEECODEAI_ACCEPTANCE_WINDOWS_TASK/u)
   })
 })

@@ -76,10 +76,7 @@ async function waitWindowsInstallReady(): Promise<void> {
           status?: string
           computerControl?: { register?: { state?: string } }
         }
-        if (
-          body.status === 'ok' &&
-          body.computerControl?.register?.state === 'registered'
-        ) return
+        if (body.status === 'ok' && body.computerControl?.register?.state === 'registered') return
         lastState = `Daemon status=${body.status ?? 'unknown'}, register=${body.computerControl?.register?.state ?? 'unknown'}`
       } else {
         lastState = `Daemon status HTTP ${response.status}`
@@ -89,7 +86,9 @@ async function waitWindowsInstallReady(): Promise<void> {
     }
     await new Promise((resolve) => setTimeout(resolve, 250))
   }
-  throw new Error(`Daemon health or Server registration did not become ready within 30 seconds: ${lastState}`)
+  throw new Error(
+    `Daemon health or Server registration did not become ready within 30 seconds: ${lastState}`,
+  )
 }
 
 function installConfigPath(home: string): string {
@@ -266,22 +265,24 @@ export function registerDaemonCommands(program: Command): void {
           } catch (rollbackError) {
             rollbackErrors.push(rollbackError)
           }
-          if (previousStatus.taskState !== 'Unknown') {
+          if (previousStatus.taskState === 'Absent') {
             try {
-              if (previousStatus.taskState === 'Running') await windowsService.restart()
-              else if (!previousStatus.enabled) {
-                await windowsService.stop()
-                await windowsService.disable()
-              } else {
-                await windowsService.start()
-                await windowsService.stop()
-              }
+              await windowsService.uninstall()
             } catch (rollbackError) {
               rollbackErrors.push(rollbackError)
             }
+          } else if (previousStatus.taskState === 'Unknown') {
+            rollbackErrors.push(new Error('Cannot restore Windows daemon: task state query failed'))
           } else {
             try {
-              await windowsService.uninstall()
+              if (previousStatus.taskState === 'Running') await windowsService.restart()
+              else if (previousStatus.enabled) {
+                await windowsService.start()
+                await windowsService.stop()
+              } else {
+                await windowsService.stop()
+                await windowsService.disable()
+              }
             } catch (rollbackError) {
               rollbackErrors.push(rollbackError)
             }
@@ -384,7 +385,7 @@ export function registerDaemonCommands(program: Command): void {
       if (process.platform === 'win32') {
         const statusData = await windowsDaemonService().status()
         const config = await readComputerConfig(installConfigPath(homedir()))
-        const enrichedStatus = {
+        const enrichedStatus: Record<string, unknown> = {
           ...statusData,
           configured: config.valid,
           serverUrl: config.valid ? config.config.serverUrl : null,
@@ -400,7 +401,7 @@ export function registerDaemonCommands(program: Command): void {
           enrichedStatus.http_error = error instanceof Error ? error.message : String(error)
         }
         output(enrichedStatus, (data) => {
-          const d = data as typeof statusData
+          const d = data as Record<string, unknown>
           console.log(`任务: ${d.service}`)
           console.log(`状态: ${d.active ? '运行中' : '未运行'}`)
           console.log(`任务状态: ${d.taskState}`)

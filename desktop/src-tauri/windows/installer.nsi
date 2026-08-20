@@ -7,6 +7,9 @@
 !ifndef DESKTOP_EXE
   !error "DESKTOP_EXE is required"
 !endif
+!ifndef WEBVIEW2_LOADER_DLL
+  !error "WEBVIEW2_LOADER_DLL is required"
+!endif
 !ifndef OUTFILE
   !define OUTFILE "BeeCodeAI-Setup.exe"
 !endif
@@ -30,6 +33,7 @@ VIAddVersionKey "ProductVersion" "0.1.0.0"
 VIAddVersionKey "LegalCopyright" "BeeCodeAI"
 
 !insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_LANGUAGE "SimpChinese"
@@ -72,6 +76,21 @@ Function RunCommittedCleanup
   ${EndIf}
 FunctionEnd
 
+Function CheckWebView2
+  ClearErrors
+  ReadRegStr $0 HKCU "Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
+  ${If} $0 == ""
+    ReadRegStr $0 HKLM "Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
+  ${EndIf}
+  ${If} $0 == ""
+    ReadRegStr $0 HKLM "Software\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
+  ${EndIf}
+  ${If} $0 == ""
+    MessageBox MB_ICONSTOP "BeeCodeAI 需要 Microsoft Edge WebView2 Runtime。请先安装 WebView2 后重试。"
+    Abort
+  ${EndIf}
+FunctionEnd
+
 Section "BeeCodeAI"
   InitPluginsDir
   SetOutPath "$PLUGINSDIR"
@@ -82,21 +101,49 @@ Section "BeeCodeAI"
   Push "stop"
   Call RunTransaction
 
+  Call CheckWebView2
+
   SetOutPath "$INSTDIR"
+  ClearErrors
   File "installer-transaction.ps1"
   File "/oname=beecodeai.exe" "${DAEMON_EXE}"
   File "/oname=beecodeai-desktop.exe" "${DESKTOP_EXE}"
+  File "/oname=WebView2Loader.dll" "${WEBVIEW2_LOADER_DLL}"
+  IfErrors 0 files_written
+    StrCpy $installFailure "File write failed"
+    Abort
+files_written:
+  ClearErrors
   WriteUninstaller "$INSTDIR\uninstall.exe"
+  IfErrors 0 uninstaller_written
+    StrCpy $installFailure "WriteUninstaller failed"
+    Abort
+uninstaller_written:
   Push "register"
   Call RunTransaction
+  ClearErrors
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "BeeCodeAI" '"$INSTDIR\beecodeai-desktop.exe"'
+  IfErrors 0 run_registered
+    StrCpy $installFailure "WriteRegStr failed for Run entry"
+    Abort
+run_registered:
+  ClearErrors
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI" "DisplayName" "BeeCodeAI"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI" "UninstallString" '"$INSTDIR\uninstall.exe"'
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI" "BuildId" "${BUILD_ID}"
+  IfErrors 0 arp_registered
+    StrCpy $installFailure "WriteRegStr failed for ARP entry"
+    Abort
+arp_registered:
   Push "validate"
   Call RunTransaction
+  ClearErrors
   CreateShortCut "$SMPROGRAMS\BeeCodeAI.lnk" "$INSTDIR\beecodeai-desktop.exe"
+  IfErrors 0 shortcut_written
+    StrCpy $installFailure "CreateShortCut failed"
+    Abort
+shortcut_written:
   Push "launch"
   Call RunTransaction
   Call RunCommittedCleanup
@@ -113,6 +160,7 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\BeeCodeAI.lnk"
   Delete "$INSTDIR\beecodeai.exe"
   Delete "$INSTDIR\beecodeai-desktop.exe"
+  Delete "$INSTDIR\WebView2Loader.dll"
   RMDir /r "$INSTDIR\logs"
   RMDir /r "$INSTDIR\.previous"
   RMDir /r "$INSTDIR\.previous.staging"
