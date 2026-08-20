@@ -193,8 +193,7 @@ export class WindowsDaemonService {
   async start(): Promise<WindowsDaemonServiceResult> {
     const script =
       `Enable-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -ErrorAction Stop\n` +
-      `$run = Start-Process -FilePath 'schtasks.exe' -ArgumentList @('/Run', '/TN', ${quotePowerShell(WINDOWS_TASK_NAME)}) -WindowStyle Hidden -Wait -PassThru\n` +
-      `if ($run.ExitCode -ne 0) { throw \"schtasks.exe failed with exit code $($run.ExitCode)\" }`
+      `Start-ScheduledTask -TaskName ${quotePowerShell(WINDOWS_TASK_NAME)} -ErrorAction Stop`
     await this.dependencies.runPowerShell(script)
     return { service: WINDOWS_TASK_NAME, active: true }
   }

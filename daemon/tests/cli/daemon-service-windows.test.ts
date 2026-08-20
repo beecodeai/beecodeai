@@ -61,7 +61,7 @@ describe('Windows daemon scheduled task service', () => {
     )
   })
 
-  it('starts the GUI task through detached schtasks without a pipe hang', async () => {
+  it('starts the GUI task through the Scheduler API without a pipe hang', async () => {
     const runPowerShell = vi.fn(async () => '')
     const service = new WindowsDaemonService({
       executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
@@ -74,7 +74,7 @@ describe('Windows daemon scheduled task service', () => {
     })
 
     await expect(service.start()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: true })
-    expect(runPowerShell).toHaveBeenCalledWith(expect.stringContaining('schtasks.exe'))
+    expect(runPowerShell).toHaveBeenCalledWith(expect.stringContaining('Start-ScheduledTask'))
   })
 
   it('reports task and health state separately', async () => {
