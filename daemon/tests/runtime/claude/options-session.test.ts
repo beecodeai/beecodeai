@@ -4,6 +4,10 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+vi.mock('../../../src/runtime/claude/path.js', () => ({
+  findClaudeCodePath: vi.fn().mockResolvedValue('/usr/bin/claude'),
+}))
+
 vi.mock('@anthropic-ai/claude-agent-sdk', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@anthropic-ai/claude-agent-sdk')>()
   return {

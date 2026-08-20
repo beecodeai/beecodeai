@@ -316,14 +316,27 @@ function killProcessTree(child: {
   child.kill('SIGKILL')
 }
 
-function cleanupExitedProcessGroup(child: { pid?: number }): void {
+async function cleanupExitedProcessGroup(child: { pid?: number }): Promise<void> {
   if (process.platform === 'win32' || !child.pid) return
   try {
     process.kill(-child.pid, 0)
     process.kill(-child.pid, 'SIGKILL')
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
+    return
   }
+
+  const deadline = Date.now() + 1_000
+  while (Date.now() < deadline) {
+    try {
+      process.kill(-child.pid, 0)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ESRCH') return
+      throw error
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  throw new Error(`login shell process group ${child.pid} survived SIGKILL`)
 }
 
 interface LoginShellProcessOptions {
@@ -369,7 +382,7 @@ export function runLoginShellProcess(
         let stderrBytes = 0
         let settled = false
         let outputError: LoginShellCommandError | undefined
-        let cleanupFailure: Error | undefined
+        let cleanup: Promise<void> = Promise.resolve()
         const stdout = captureStdout ? child.stdout : undefined
         const stderr = captureStderr ? child.stderr : undefined
 
@@ -418,16 +431,13 @@ export function runLoginShellProcess(
           )
         })
         child.once('exit', () => {
-          try {
-            cleanupExitedProcessGroup(child)
-          } catch (error) {
-            cleanupFailure = error instanceof Error ? error : new Error(String(error))
-            finish(cleanupFailure)
-          }
+          cleanup = cleanupExitedProcessGroup(child)
         })
-        child.once('close', (code, signal) => {
-          if (cleanupFailure) {
-            finish(cleanupFailure)
+        child.once('close', async (code, signal) => {
+          try {
+            await cleanup
+          } catch (error) {
+            finish(error instanceof Error ? error : new Error(String(error)))
             return
           }
           if (outputError) {

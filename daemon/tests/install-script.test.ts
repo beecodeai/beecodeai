@@ -34,5 +34,4 @@ describe('release install.sh contract', () => {
     expect(script).not.toMatch(/versions|current|ln -s/)
     expect(script).not.toMatch(/service|plist|codesign|stop|restart/i)
   })
-
 })

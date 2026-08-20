@@ -17,13 +17,13 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Command } from 'commander'
 import { writeComputerConfigAtomic as writeCanonicalComputerConfig } from '../../../install-support/config-contract.mjs'
+import { type ComputerConfigRead, readComputerConfig } from '../../computer/config'
 import { DEPLOY_ENV, DEPLOY_PORT, DEV_PORT, getEnvSuffixFor } from '../../env-config'
 import { resolveSelfInvocation } from '../../services/self-invocation'
 import { assertServiceInstallInvocation, installDaemon } from '../daemon-install'
 import { LinuxDaemonService, resolveLinuxInstallTarget } from '../daemon-service-linux'
 import { MACOS_SERVICE_LABEL, MacOSDaemonService } from '../daemon-service-macos'
 import { createWindowsDaemonService } from '../daemon-service-windows'
-import { readComputerConfig, type ComputerConfigRead } from '../../computer/config'
 import { ensureMacOSCodeSignature } from '../launch-agent'
 import { addPublicCommand } from '../public-command-metadata'
 import type { CliCommandServices } from '../runtime-services'
@@ -173,7 +173,8 @@ function macOSInstallService(home: string, executablePath: string, uid: number) 
 
 export function registerDaemonCommands(program: Command, services: CliCommandServices): void {
   const { output, runtime, write } = services
-  const fetchImpl = (input: string | URL | Request, init?: RequestInit) => runtime.fetch(input, init)
+  const fetchImpl = (input: string | URL | Request, init?: RequestInit) =>
+    runtime.fetch(input, init)
   const daemon = addPublicCommand(program, 'daemon')
 
   // daemon run [--port PORT]
