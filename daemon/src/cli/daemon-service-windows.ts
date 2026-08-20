@@ -158,7 +158,7 @@ export function createWindowsDaemonService(
       const root = `${process.env.LOCALAPPDATA ?? ''}\\BeeCodeAI`
       const script = `$root = [IO.Path]::GetFullPath(${quotePowerShell(root)})
 $all = @(Get-CimInstance Win32_Process -ErrorAction Stop)
-$roots = @($all | Where-Object { $_.ExecutablePath -and ([IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq (Join-Path $root 'beecodeai.exe') -or [IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq (Join-Path $root 'beecodeai-desktop.exe')) })
+$roots = @($all | Where-Object { $_.ExecutablePath -and ([IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq (Join-Path $root 'beecodeai.exe') -or ([IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq (Join-Path $root 'beecodeai-desktop.exe') -and [string]$_.CommandLine -match '--daemon-host')) })
 $found = @{}
 $queue = [Collections.Generic.Queue[int]]::new()
 foreach ($rootProcess in $roots) { $queue.Enqueue([int]$rootProcess.ProcessId) }
