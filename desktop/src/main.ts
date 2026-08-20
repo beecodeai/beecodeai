@@ -38,13 +38,13 @@ async function refresh() {
     const daemon = value.output ? JSON.parse(value.output) as { active?: boolean; health?: boolean; taskState?: string } : {}
     byId('status').textContent = !value.configured
       ? '需要配置'
-      : daemon.active && daemon.health
-      ? value.register_state === 'registered'
-        ? '运行中'
-        : '启动中（Server 尚未注册）'
-      : daemon.taskState === 'Running'
-          ? '启动中'
-          : '已停止'
+      : daemon.health
+        ? value.register_state === 'registered'
+          ? '运行中'
+          : '运行中（Server 重试中）'
+        : daemon.taskState === 'Running'
+            ? '启动中'
+            : '已停止'
     byId<HTMLInputElement>('server').value = value.server_url ?? ''
     byId<HTMLInputElement>('computer').value = value.computer_id ? String(value.computer_id) : ''
     errorBox.hidden = true
