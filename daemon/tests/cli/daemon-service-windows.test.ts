@@ -107,6 +107,25 @@ describe('Windows daemon scheduled task service', () => {
     expect(startScript).not.toContain('Enable-ScheduledTask')
   })
 
+  it('restarts an existing task without re-registering it', async () => {
+    const runPowerShell = vi.fn(async () => '')
+    const service = new WindowsDaemonService({
+      executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
+      hostExecutablePath: 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
+      workingDirectory: 'C:\\BeeCodeAI',
+      logPath: 'C:\\BeeCodeAI\\logs\\daemon.log',
+      runPowerShell,
+      readTaskState: vi.fn(async () => 'Ready'),
+      readHealth: vi.fn(async () => false),
+    })
+
+    await expect(service.install()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: true })
+
+    expect(runPowerShell.mock.calls.map(([script]) => script).join('\n')).not.toContain(
+      'Register-ScheduledTask',
+    )
+  })
+
   it('reports task and health state separately', async () => {
     const service = new WindowsDaemonService({
       executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',

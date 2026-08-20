@@ -182,15 +182,17 @@ export class WindowsDaemonService {
 
   async install(): Promise<WindowsDaemonServiceResult> {
     await mkdir(this.dependencies.workingDirectory, { recursive: true })
-    await this.dependencies.runPowerShell(
-      generateWindowsTaskScript({
-        executablePath: this.dependencies.executablePath,
-        hostExecutablePath: this.dependencies.hostExecutablePath,
-        workingDirectory: this.dependencies.workingDirectory,
-        logPath: this.dependencies.logPath,
-        taskName: WINDOWS_TASK_NAME,
-      }),
-    )
+    if ((await this.dependencies.readTaskState()) === 'Absent') {
+      await this.dependencies.runPowerShell(
+        generateWindowsTaskScript({
+          executablePath: this.dependencies.executablePath,
+          hostExecutablePath: this.dependencies.hostExecutablePath,
+          workingDirectory: this.dependencies.workingDirectory,
+          logPath: this.dependencies.logPath,
+          taskName: WINDOWS_TASK_NAME,
+        }),
+      )
+    }
     return this.restart()
   }
 
