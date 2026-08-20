@@ -1,44 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
+import { useAppRuntime } from '@/app/app-controller'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { buildId } from '@/lib/build-id'
-import { getClient, initClient } from '@/services/agent-client'
-import { getServerUrl } from '@/services/server-url'
-
-type ServerBuild = { state: 'loading' | 'unavailable' | 'ready'; buildId?: string }
 
 export function VersionPage() {
-  const [serverBuild, setServerBuild] = useState<ServerBuild>({ state: 'loading' })
+  const { serverBuild, refreshServerInfo } = useAppRuntime()
 
   useEffect(() => {
-    let active = true
-    let client = getClient()
-    const serverUrl = getServerUrl()
-    if (!client && serverUrl) {
-      initClient(serverUrl)
-      client = getClient()
-    }
-    if (!client) {
-      setServerBuild({ state: 'unavailable' })
-      return () => {
-        active = false
-      }
-    }
-    void client.server
-      .health()
-      .then((health) => {
-        if (active)
-          setServerBuild(
-            health.buildId ? { state: 'ready', buildId: health.buildId } : { state: 'ready' },
-          )
-      })
-      .catch(() => {
-        if (active) setServerBuild({ state: 'unavailable' })
-      })
-    return () => {
-      active = false
-    }
-  }, [])
+    void refreshServerInfo()
+  }, [refreshServerInfo])
 
   const serverText =
     serverBuild.state === 'loading'
@@ -48,21 +19,45 @@ export function VersionPage() {
         : (serverBuild.buildId ?? '开发构建')
 
   return (
-    <PageLayout>
-      <PageHeader title="版本信息" backButton="/home?tab=profile" />
-      <div className="flex-1 space-y-4 overflow-auto p-4">
-        <BuildCard label="Web/APP" value={buildId ?? '开发构建'} />
-        <BuildCard label="Server" value={serverText} />
+    <PageLayout className="bg-muted/30">
+      <PageHeader title="版本信息" backButton="/home?tab=profile" backButtonReplace />
+      <div
+        className="flex-1 overflow-auto px-4 py-4"
+        style={{ paddingBottom: 'calc(1rem + var(--safe-area-bottom))' }}
+      >
+        <ul className="divide-y divide-border overflow-hidden rounded-lg bg-background">
+          <BuildRow label="Web/APP" value={buildId ?? '开发构建'} />
+          <BuildRow
+            label="Server"
+            value={serverText}
+            state={serverBuild.state === 'ready' ? 'neutral' : serverBuild.state}
+          />
+        </ul>
       </div>
     </PageLayout>
   )
 }
 
-function BuildCard({ label, value }: { label: string; value: string }) {
+interface BuildRowProps {
+  label: string
+  value: string
+  state?: 'neutral' | 'loading' | 'unavailable'
+}
+
+function BuildRow({ label, value, state = 'neutral' }: BuildRowProps) {
+  const valueColor =
+    state === 'unavailable'
+      ? 'text-destructive'
+      : state === 'loading'
+        ? 'text-muted-foreground'
+        : 'text-foreground'
+
   return (
-    <section className="rounded-xl border p-4">
-      <h2 className="font-medium">{label}</h2>
-      <p className="mt-2 break-all font-mono text-sm text-muted-foreground">{value}</p>
-    </section>
+    <li className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-4 px-4 py-4">
+      <span className="text-[17px] text-foreground">{label}</span>
+      <span className={`min-w-0 break-all text-right font-mono text-sm leading-6 ${valueColor}`}>
+        {value}
+      </span>
+    </li>
   )
 }

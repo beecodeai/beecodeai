@@ -62,7 +62,7 @@ describe('useAppState Server bootstrap', () => {
     }
     mocks.getServerUrl.mockReturnValue('http://server.test')
     mocks.getClient.mockReturnValue({ server: { health: mocks.health } })
-    mocks.health.mockResolvedValue({ ok: true })
+    mocks.health.mockResolvedValue({ ok: true, buildId: 'server-build-1' })
     mocks.ensureConnected.mockResolvedValue(undefined)
     for (const mock of [
       mocks.fetchComputers,
@@ -94,6 +94,69 @@ describe('useAppState Server bootstrap', () => {
     expect(mocks.loadTask).toHaveBeenCalledOnce()
     expect(mocks.loadTask).toHaveBeenCalledWith(101, { throwOnError: true })
     expect(mocks.ensureConnected).toHaveBeenCalledOnce()
+    expect(result.current.serverBuild).toEqual({ state: 'ready', buildId: 'server-build-1' })
+  })
+
+  it('refreshes Server build information without rerunning product bootstrap', async () => {
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    vi.clearAllMocks()
+    mocks.health.mockResolvedValue({ ok: true, buildId: 'server-build-2' })
+
+    await act(async () => result.current.refreshServerInfo())
+
+    expect(result.current.serverBuild).toEqual({ state: 'ready', buildId: 'server-build-2' })
+    expect(mocks.health).toHaveBeenCalledOnce()
+    expect(mocks.ensureConnected).not.toHaveBeenCalled()
+    expect(mocks.fetchTasks).not.toHaveBeenCalled()
+    expect(mocks.fetchAllSessions).not.toHaveBeenCalled()
+  })
+
+  it('keeps the public Server refresh action stable across state updates', async () => {
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    const refreshServerInfo = result.current.refreshServerInfo
+    mocks.health.mockResolvedValue({ ok: true, buildId: 'server-build-2' })
+
+    await act(async () => result.current.refreshServerInfo())
+
+    expect(result.current.refreshServerInfo).toBe(refreshServerInfo)
+  })
+
+  it('keeps a ready product usable when a later Server build refresh fails', async () => {
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    mocks.health.mockRejectedValueOnce(new Error('offline'))
+
+    await act(async () => result.current.refreshServerInfo())
+
+    expect(result.current.status).toBe('ready')
+    expect(result.current.serverBuild).toEqual({ state: 'unavailable' })
+  })
+
+  it('shares one in-flight Server health request between bootstrap and version refresh', async () => {
+    let finishHealth: (value: { ok: true; buildId: string }) => void = () => undefined
+    mocks.health.mockReturnValue(
+      new Promise<{ ok: true; buildId: string }>((resolve) => {
+        finishHealth = resolve
+      }),
+    )
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(mocks.health).toHaveBeenCalledOnce())
+
+    let refreshPromise: Promise<void> | undefined
+    act(() => {
+      refreshPromise = result.current.refreshServerInfo()
+    })
+
+    expect(mocks.health).toHaveBeenCalledOnce()
+    await act(async () => finishHealth({ ok: true, buildId: 'server-build-shared' }))
+    await refreshPromise
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    expect(result.current.serverBuild).toEqual({
+      state: 'ready',
+      buildId: 'server-build-shared',
+    })
   })
 
   it('does not become ready until open Task events finish loading', async () => {

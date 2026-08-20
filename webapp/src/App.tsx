@@ -1,10 +1,9 @@
 import { useMemo } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
-import { ErrorScreen } from './components/error-screen'
-import { LoadingScreen } from './components/loading-screen'
+import { AppController } from './app/app-controller'
+import { BootstrapGate } from './app/bootstrap-gate'
+import { PlatformShell } from './app/platform-shell'
 import { CapacitorBleTransport } from './features/provisioning/ble/capacitor-transport'
-import { useProvisioningLifecycle } from './features/provisioning/lifecycle'
-import { useAppState } from './hooks/use-app-state'
 import { AgentCreate } from './pages/agents/create'
 import { AgentDetail } from './pages/agents/detail'
 import { AgentsList } from './pages/agents/list'
@@ -20,14 +19,12 @@ import { CredentialList } from './pages/credentials/list'
 import { DeviceConnect } from './pages/devices/connect'
 import { DeviceDiscover } from './pages/devices/discover'
 import { DeviceInstall } from './pages/devices/install'
-import { Layout } from './pages/layout'
 import { Models } from './pages/models'
 import { ProviderCreate } from './pages/providers/create'
 import { ProviderEdit } from './pages/providers/edit'
 import { RepoCreate } from './pages/repos/create'
 import { RepoDetail } from './pages/repos/detail'
 import { ReposList } from './pages/repos/list'
-import { SetupScreen } from './pages/setup'
 import { TabsLayout } from './pages/tabs-layout'
 import { TaskCreate } from './pages/tasks/create'
 import { TaskDetail } from './pages/tasks/detail'
@@ -35,46 +32,59 @@ import { TaskEdit } from './pages/tasks/edit'
 import { SessionDetail } from './pages/tasks/session-detail'
 import { UsagePage } from './pages/usage'
 import { VersionPage } from './pages/version'
-import { clearServerUrl } from './services/server-url'
 
 export function ProductRoutes() {
   return (
     <Routes>
       <Route path="/" element={<Navigate to="/home" replace />} />
-      <Route element={<Layout />}>
-        <Route path="/home" element={<TabsLayout />}>
-          <Route index element={null} />
-          <Route path="tasks/create" element={<TaskCreate />} />
-          <Route path="tasks/:id" element={<TaskDetail />} />
-          <Route path="tasks/:id/edit" element={<TaskEdit />} />
-          <Route path="tasks/:id/sessions/:sessionId" element={<SessionDetail />} />
-        </Route>
-        <Route path="/agents" element={<AgentsList />} />
-        <Route path="/agents/create" element={<AgentCreate />} />
-        <Route path="/agents/:id" element={<AgentDetail />} />
-        <Route path="/agents/:id/memories" element={<AgentMemories />} />
-        <Route path="/repos" element={<ReposList />} />
-        <Route path="/repos/create" element={<RepoCreate />} />
-        <Route path="/repos/:id" element={<RepoDetail />} />
-        <Route path="/repos/:id/memories" element={<RepoMemories />} />
-        <Route path="/models" element={<Models />} />
-        <Route path="/models/create" element={<ProviderCreate />} />
-        <Route path="/models/:id/edit" element={<ProviderEdit />} />
-        <Route path="/credentials" element={<CredentialList />} />
-        <Route path="/credentials/create" element={<CredentialCreate />} />
-        <Route path="/credentials/:id/edit" element={<CredentialCreate />} />
-        <Route path="/collections" element={<CollectionsList />} />
-        <Route path="/collections/create" element={<CollectionCreate />} />
-        <Route path="/collections/:id" element={<CollectionDetail />} />
-        <Route path="/usage" element={<UsagePage />} />
-        <Route path="/computers" element={<ComputersList />} />
-        <Route path="/computers/create" element={<ComputerCreate />} />
-        <Route path="/computers/:computerId" element={<ComputerDetail />} />
-        <Route path="/devices/discover" element={<DeviceDiscoverRoute />} />
-        <Route path="/devices/connect" element={<DeviceConnect />} />
-        <Route path="/devices/install" element={<DeviceInstall />} />
+      <Route path="/home" element={<TabsLayout />}>
+        <Route index element={null} />
+        <Route path="tasks/create" element={<TaskCreate />} />
+        <Route path="tasks/:id" element={<TaskDetail />} />
+        <Route path="tasks/:id/edit" element={<TaskEdit />} />
+        <Route path="tasks/:id/sessions/:sessionId" element={<SessionDetail />} />
       </Route>
+      <Route path="/agents" element={<AgentsList />} />
+      <Route path="/agents/create" element={<AgentCreate />} />
+      <Route path="/agents/:id" element={<AgentDetail />} />
+      <Route path="/agents/:id/memories" element={<AgentMemories />} />
+      <Route path="/repos" element={<ReposList />} />
+      <Route path="/repos/create" element={<RepoCreate />} />
+      <Route path="/repos/:id" element={<RepoDetail />} />
+      <Route path="/repos/:id/memories" element={<RepoMemories />} />
+      <Route path="/models" element={<Models />} />
+      <Route path="/models/create" element={<ProviderCreate />} />
+      <Route path="/models/:id/edit" element={<ProviderEdit />} />
+      <Route path="/credentials" element={<CredentialList />} />
+      <Route path="/credentials/create" element={<CredentialCreate />} />
+      <Route path="/credentials/:id/edit" element={<CredentialCreate />} />
+      <Route path="/collections" element={<CollectionsList />} />
+      <Route path="/collections/create" element={<CollectionCreate />} />
+      <Route path="/collections/:id" element={<CollectionDetail />} />
+      <Route path="/usage" element={<UsagePage />} />
+      <Route path="/computers" element={<ComputersList />} />
+      <Route path="/computers/create" element={<ComputerCreate />} />
+      <Route path="/computers/:computerId" element={<ComputerDetail />} />
+      <Route path="/devices/discover" element={<DeviceDiscoverRoute />} />
+      <Route path="/devices/connect" element={<DeviceConnect />} />
+      <Route path="/devices/install" element={<DeviceInstall />} />
       <Route path="*" element={<Navigate to="/home" replace />} />
+    </Routes>
+  )
+}
+
+export function AppRoutes() {
+  return (
+    <Routes>
+      <Route path="/version" element={<VersionPage />} />
+      <Route
+        path="*"
+        element={
+          <BootstrapGate>
+            <ProductRoutes />
+          </BootstrapGate>
+        }
+      />
     </Routes>
   )
 }
@@ -82,31 +92,13 @@ export function ProductRoutes() {
 export default function App() {
   return (
     <BrowserRouter>
-      <Routes>
-        <Route path="/version" element={<VersionPage />} />
-        <Route path="*" element={<InitializedProduct />} />
-      </Routes>
+      <AppController>
+        <PlatformShell>
+          <AppRoutes />
+        </PlatformShell>
+      </AppController>
     </BrowserRouter>
   )
-}
-
-function InitializedProduct() {
-  const { status, error, retry, handleSetupComplete } = useAppState()
-  useProvisioningLifecycle()
-  if (status === 'setup') return <SetupScreen onComplete={handleSetupComplete} />
-  if (status === 'loading' || status === 'init') return <LoadingScreen />
-  if (status === 'error')
-    return (
-      <ErrorScreen
-        error={error || '未知错误'}
-        onRetry={retry}
-        onReconfigure={() => {
-          clearServerUrl()
-          window.location.reload()
-        }}
-      />
-    )
-  return <ProductRoutes />
 }
 function DeviceDiscoverRoute() {
   const transport = useMemo(() => new CapacitorBleTransport(), [])
