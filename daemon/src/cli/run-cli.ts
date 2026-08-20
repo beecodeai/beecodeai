@@ -32,7 +32,7 @@ export async function runCli(invocation: CliInvocation): Promise<CliRunResult> {
   const route = resolveEntryRoute(invocation.argv)
   try {
     if (route.kind === 'root-cli') {
-      const program = createRootProgram(true)
+      const program = createRootProgram()
       configureProgramOutput(program, runtime)
       await program.parseAsync(['node', 'beecodeai', ...invocation.argv])
     } else if (route.kind === 'public-command') {

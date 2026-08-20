@@ -17,12 +17,12 @@ function createProgram(): Command {
   return program
 }
 
-export function createRootProgram(showHelpByDefault = true): Command {
+export function createRootProgram(): Command {
   const program = createProgram()
   for (const entry of publicCommandCatalog) {
     program.command(entry.name).description(entry.description)
   }
-  if (showHelpByDefault) program.action(() => program.outputHelp())
+  program.action(() => program.outputHelp())
   return program
 }
 
@@ -41,30 +41,6 @@ export async function createInternalProgram(): Promise<Command> {
   const { registerInternalCommands } = await import('./commands/internal')
   registerInternalCommands(program)
   return program
-}
-
-export function shouldShowRootHelpByDefault(argv: readonly string[]): boolean {
-  return (
-    argv.every((value) => value === '--json') ||
-    argv.some((value) => ['--help', '-h', '--version', '-V'].includes(value))
-  )
-}
-
-export async function runRootCli(argv: readonly string[]): Promise<void> {
-  const showHelpByDefault = shouldShowRootHelpByDefault(argv)
-  await createRootProgram(showHelpByDefault).parseAsync(['node', 'beecodeai', ...argv])
-}
-
-export async function runPublicCommand(
-  command: PublicCommandName,
-  argv: readonly string[],
-  services: CliCommandServices,
-): Promise<void> {
-  await (await createPublicCommandProgram(command, services)).parseAsync([
-    'node',
-    'beecodeai',
-    ...argv,
-  ])
 }
 
 export async function runInternal(argv: readonly string[]): Promise<void> {
