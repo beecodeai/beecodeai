@@ -64,7 +64,7 @@ Windows 安装到 `%LOCALAPPDATA%\BeeCodeAI`，由当前用户 Scheduled Task �
 ## 安装后验收
 
 安装完成后，在控制机运行验收入口；Windows 目标机只接收 Setup 与
-`desktop/src-tauri/windows/release-acceptance-controller.ps1`，不安装 Node.js、Bun、源码或
+`daemon/desktop/src-tauri/windows/release-acceptance-controller.ps1`，不安装 Node.js、Bun、源码或
 `node_modules`。控制机通过 `BEECODEAI_WINDOWS_ACCEPTANCE_COMMAND` 指向一个 SSH/WinRM
 包装器；包装器把 Setup、可选旧版 Setup 和 controller 脚本传到 Win11，再把 JSON 请求转发给
 PowerShell，并只返回单个 JSON 结果：
