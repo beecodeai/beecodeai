@@ -99,7 +99,7 @@ test('real LLM Session lifecycle keeps reusable identity and exposes failures', 
   page,
   request,
 }, testInfo) => {
-  test.setTimeout(360_000)
+  test.setTimeout(540_000)
   const envFile = process.env.ST5_ACCEPTANCE_ENV_FILE
   const daemonPort = process.env.ST5_DAEMON_PORT
   if (!envFile) throw new Error('ST5_ACCEPTANCE_ENV_FILE is required')
