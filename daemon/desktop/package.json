@@ -3,6 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test": "node --test scripts/build-windows.test.mjs src-tauri/windows/installer-contract.test.mjs",
+    "test:rust:compile-windows": "node scripts/test-rust.mjs compile-windows",
+    "test:rust:windows": "node scripts/test-rust.mjs windows",
     "dev": "vite",
     "build": "vite build",
     "tauri": "tauri"

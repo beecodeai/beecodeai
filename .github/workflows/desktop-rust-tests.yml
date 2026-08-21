@@ -1,0 +1,42 @@
+name: Desktop Rust tests
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/desktop-rust-tests.yml'
+      - 'daemon/desktop/package.json'
+      - 'daemon/desktop/package-lock.json'
+      - 'daemon/desktop/scripts/build-windows.test.mjs'
+      - 'daemon/desktop/scripts/test-rust.mjs'
+      - 'daemon/desktop/src-tauri/**'
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/desktop-rust-tests.yml'
+      - 'daemon/desktop/package.json'
+      - 'daemon/desktop/package-lock.json'
+      - 'daemon/desktop/scripts/build-windows.test.mjs'
+      - 'daemon/desktop/scripts/test-rust.mjs'
+      - 'daemon/desktop/src-tauri/**'
+
+jobs:
+  windows-rust-tests:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: daemon/desktop
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: daemon/desktop/package-lock.json
+      - name: Install Desktop dependencies
+        run: npm ci
+      - name: Run Desktop JavaScript contracts
+        run: npm test
+      - uses: dtolnay/rust-toolchain@1.89.0
+      - name: Run Windows Rust tests
+        run: npm run test:rust:windows

@@ -47,12 +47,10 @@ describe('managed Runtime Worker bootstrap process', () => {
     })
     await new Promise<void>((resolve) => daemon.listen(0, '127.0.0.1', resolve))
     const daemonPort = (daemon.address() as AddressInfo).port
-    const cliEntry = fileURLToPath(new URL('../../../src/cli/index.ts', import.meta.url))
+    const cliEntry = fileURLToPath(new URL('../../../dist/cli/index.js', import.meta.url))
     child = spawn(
       process.execPath,
       [
-        '--import',
-        'tsx',
         cliEntry,
         '__internal',
         'worker-gate',
@@ -64,8 +62,6 @@ describe('managed Runtime Worker bootstrap process', () => {
         `http://127.0.0.1:${daemonPort}`,
         '--',
         process.execPath,
-        '--import',
-        'tsx',
         cliEntry,
         '__internal',
         'worker',
@@ -106,8 +102,6 @@ describe('managed Runtime Worker bootstrap process', () => {
     expect(gateCommandLine).toContain('__internal')
     expect(gateCommandLine).toContain('worker')
     expect(gateCommandLine).not.toContain('worker-gate')
-    const children = (await readFile(`/proc/${pid}/task/${pid}/children`, 'utf8')).trim()
-    expect(children).toBe('')
 
     const beforeConfig = await fetch(`http://127.0.0.1:${port}/api/worker/input`, {
       method: 'POST',

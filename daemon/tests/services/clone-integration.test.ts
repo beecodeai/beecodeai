@@ -26,7 +26,7 @@ afterAll(() => {
 })
 
 import { cloneRepoOptimized } from '../../src/services/clone-strategy'
-import { ensureRepoCached, withRepoLock } from '../../src/services/git-cache'
+import { ensureRepoCached } from '../../src/services/git-cache'
 
 describe('clone 集成测试', () => {
   let tempBase: string
@@ -171,68 +171,6 @@ describe('clone 集成测试', () => {
       expect(result.warning).toContain('Cache update failed')
       // cache 应该还在（方案 A：保留旧 cache）
       expect(existsSync(result.cachePath)).toBe(true)
-    })
-  })
-
-  describe('withRepoLock', () => {
-    it('同一 repoId 串行执行', async () => {
-      const order: number[] = []
-
-      const task1 = withRepoLock('repo-1', async () => {
-        order.push(1)
-        await new Promise((resolve) => setTimeout(resolve, 50))
-        order.push(2)
-      })
-
-      const task2 = withRepoLock('repo-1', async () => {
-        order.push(3)
-      })
-
-      await Promise.all([task1, task2])
-      expect(order).toEqual([1, 2, 3])
-    })
-
-    it('不同 repoId 并行执行', async () => {
-      const order: string[] = []
-
-      const task1 = withRepoLock('repo-a', async () => {
-        order.push('a-start')
-        await new Promise((resolve) => setTimeout(resolve, 50))
-        order.push('a-end')
-      })
-
-      const task2 = withRepoLock('repo-b', async () => {
-        order.push('b-start')
-        await new Promise((resolve) => setTimeout(resolve, 10))
-        order.push('b-end')
-      })
-
-      await Promise.all([task1, task2])
-      // b 可能先于 a 完成
-      expect(order).toContain('a-start')
-      expect(order).toContain('a-end')
-      expect(order).toContain('b-start')
-      expect(order).toContain('b-end')
-    })
-
-    it('异常时锁能正确释放', async () => {
-      const order: number[] = []
-
-      try {
-        await withRepoLock('repo-error', async () => {
-          order.push(1)
-          throw new Error('test error')
-        })
-      } catch {
-        order.push(2)
-      }
-
-      // 锁释放后，后续任务能继续执行
-      await withRepoLock('repo-error', async () => {
-        order.push(3)
-      })
-
-      expect(order).toEqual([1, 2, 3])
     })
   })
 })

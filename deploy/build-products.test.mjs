@@ -11,10 +11,11 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
-import test from "node:test";
+import test, { after } from "node:test";
 import { packageDaemonArtifacts } from "./build-products.mjs";
 
 const testRoot = resolve("tmp/build-products-test");
+after(() => rmSync(testRoot, { recursive: true, force: true }));
 
 function sha256(path) {
 	return createHash("sha256").update(readFileSync(path)).digest("hex");

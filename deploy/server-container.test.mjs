@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -7,8 +7,9 @@ import test from 'node:test'
 
 const script = resolve('deploy/server-container.sh')
 
-test('recreates one constrained bridge container from a local Build ID image', () => {
+test('recreates one constrained bridge container from a local Build ID image', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'beecodeai-deploy-test-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
   const log = join(root, 'docker.log')
   const docker = join(root, 'docker')
   const envFile = join(root, 'server.env')
