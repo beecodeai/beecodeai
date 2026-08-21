@@ -68,17 +68,17 @@ describe('Computer pages', () => {
     api.delete.mockResolvedValue({ deleted: true })
   })
 
-  it('provides a visible product entry from the Computer page', async () => {
+  it('opens the create page from the round plus action', async () => {
     render(
       <MemoryRouter initialEntries={['/computers']}>
         <Routes>
           <Route path="/computers" element={<ComputersList />} />
-          <Route path="/home" element={<div>Home destination</div>} />
+          <Route path="/computers/create" element={<div>Create destination</div>} />
         </Routes>
       </MemoryRouter>,
     )
-    fireEvent.click(screen.getByRole('button', { name: '进入首页' }))
-    expect(await screen.findByText('Home destination')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '添加电脑' }))
+    expect(await screen.findByText('Create destination')).toBeInTheDocument()
   })
 
   it('does not request Computer capabilities for a deleted Computer', async () => {
@@ -106,7 +106,7 @@ describe('Computer pages', () => {
         </Routes>
       </MemoryRouter>,
     )
-    await screen.findByText('运行正常 · 隔离生效 · 0 个会话')
+    await screen.findByText('运行正常')
     fireEvent.click(screen.getByRole('button', { name: '删除电脑' }))
     expect(await screen.findByText('delete failed')).toBeInTheDocument()
     expect(screen.queryByText('删除已提交')).not.toBeInTheDocument()

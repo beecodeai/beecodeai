@@ -1,35 +1,26 @@
-import { Cpu, Gauge, Layers, RefreshCw, Server } from 'lucide-react'
+import { ChevronDown, Loader2, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { useLocation, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button, Input } from '@/components/ui'
-import { formatTaskReference } from '@/lib/display-labels'
-import type { RuntimeInfo } from '@/lib/schemas/computer-capabilities'
-import type { Computer, ComputerResource } from '@/lib/schemas/computers-api'
+import type { Computer } from '@/lib/schemas/computers-api'
 import type { ConnectionStatus } from '@/lib/sdk'
 import { isSdkError } from '@/lib/sdk'
+import { cn } from '@/lib/utils'
 import { getClient, onStatus } from '@/services/agent-client'
-import { useAgentStore } from '@/services/agent-store'
 import { useComputerStore } from '@/services/computer-store'
-import { useRepoStore } from '@/services/repo-store'
 import { useRuntimeInfoStore } from '@/services/runtime-info-store'
-import { useTaskStore } from '@/services/task-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
-import { HeavyResourceRow } from './heavy-resource-row'
-import { HealthBanner, InfoRow, PsiPill } from './overview'
-import {
-  btrfsHealthSummary,
-  btrfsSubvolumeSummary,
-  deriveHealth,
-  formatAgo,
-  formatBytes,
-  formatCores,
-  sortSessions,
-} from './resource-format'
-import { SessionResourceRow } from './session-resource-row'
-import { cpuTemperatureSummary, ThermalSection } from './thermal-section'
+import type { ComputerCreateState } from './create'
+import { InstallPanel } from './install-panel'
+import { StatusBanner } from './overview'
+import { formatAgo } from './resource-format'
+import { ResourceSection } from './resource-section'
+import { RuntimeSection } from './runtime-section'
+import { summarizeStatus } from './status-summary'
+import { TechInfo } from './tech-info'
 
 function errorCode(error: unknown): string | undefined {
   if (isSdkError(error)) return error.code
@@ -49,10 +40,22 @@ function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback
 }
 
+type DaemonBuild =
+  | { computerId: number | undefined; state: 'loading'; buildId?: never }
+  | { computerId: number | undefined; state: 'ready'; buildId?: string }
+  | { computerId: number | undefined; state: 'unavailable'; buildId?: never }
+
+function daemonBuildText(build: DaemonBuild): string {
+  if (build.state === 'loading') return '正在读取…'
+  if (build.state === 'unavailable') return '暂不可获取'
+  return build.buildId ?? '开发构建'
+}
+
 export function ComputerDetail() {
   const { computerId: computerIdParam } = useParams()
   const computerId = parsePositiveIdParam(computerIdParam)
   const navigate = useNavigate()
+  const location = useLocation()
   const existing = useComputerStore((state) =>
     state.computers.find((item) => item.id === computerId),
   )
@@ -62,25 +65,33 @@ export function ComputerDetail() {
   const [name, setName] = useState(existing?.name ?? '')
   const [centralLoading, setCentralLoading] = useState(!existing)
   const [centralError, setCentralError] = useState<string | null>(null)
-  const runtimeInfos = useRuntimeInfoStore((state) => state.itemsByComputerId[computerId ?? 0])
-  const runtimeLoading = useRuntimeInfoStore((state) => state.loadingByComputerId[computerId ?? 0])
-  const runtimeError = useRuntimeInfoStore((state) => state.errorByComputerId[computerId ?? 0])
+  const runtimeInfos = useRuntimeInfoStore((state) =>
+    computerId === undefined ? undefined : state.itemsByComputerId[computerId],
+  )
+  const runtimeLoading = useRuntimeInfoStore((state) =>
+    computerId === undefined ? undefined : state.loadingByComputerId[computerId],
+  )
+  const runtimeError = useRuntimeInfoStore((state) =>
+    computerId === undefined ? undefined : state.errorByComputerId[computerId],
+  )
   const fetchRuntimeInfos = useRuntimeInfoStore((state) => state.fetchRuntimeInfos)
   const [deletedCommitted, setDeletedCommitted] = useState(false)
   const [mutationError, setMutationError] = useState<string | null>(null)
   const [closingSessionId, setClosingSessionId] = useState<number | null>(null)
   const [, setClock] = useState(0)
+  const [installOpen, setInstallOpen] = useState(false)
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
   const currentComputerId = useRef(computerId)
   currentComputerId.current = computerId
   const realtimeGeneration = useRef(0)
-  const [daemonBuild, setDaemonBuild] = useState<{
-    computerId: number | undefined
-    state: 'loading' | 'ready' | 'unavailable'
-    buildId?: string
-  }>({ computerId, state: 'loading' })
-  const currentDaemonBuild =
-    daemonBuild.computerId === computerId ? daemonBuild : { state: 'loading' as const }
+  const [daemonBuild, setDaemonBuild] = useState<DaemonBuild>({ computerId, state: 'loading' })
+  const currentDaemonBuild: DaemonBuild =
+    daemonBuild.computerId === computerId ? daemonBuild : { computerId, state: 'loading' }
+
+  // 从创建页 replace 过来时默认展开安装指引
+  useEffect(() => {
+    if ((location.state as ComputerCreateState | null)?.justCreated) setInstallOpen(true)
+  }, [location.state])
 
   const loadCentral = useCallback(async (): Promise<Computer | null> => {
     if (computerId === undefined) return null
@@ -99,7 +110,7 @@ export function ComputerDetail() {
       if (currentComputerId.current !== requestedComputerId) return null
       if (isSdkError(error) && error.code === 'ComputerNotFound') {
         setComputer(null)
-        setCentralError('Computer 不存在')
+        setCentralError('电脑不存在')
       } else {
         setCentralError(errorMessage(error, '中心信息不可用'))
       }
@@ -172,6 +183,7 @@ export function ComputerDetail() {
     }
   }, [computerId, loadCentral, loadRealtime])
 
+  // 定时重渲染，让「X 分钟前」保持新鲜
   useEffect(() => {
     const timer = window.setInterval(() => setClock((value) => value + 1), 30_000)
     return () => window.clearInterval(timer)
@@ -235,7 +247,7 @@ export function ComputerDetail() {
   if (centralLoading && !computer) {
     return (
       <PageLayout>
-        <PageHeader title="电脑" backButton />
+        <PageHeader title="电脑" backButton="/computers" />
         <p className="p-4 text-sm text-muted-foreground">正在读取中心信息…</p>
       </PageLayout>
     )
@@ -244,127 +256,121 @@ export function ComputerDetail() {
   if (!computer) {
     return (
       <PageLayout>
-        <PageHeader title="电脑" backButton />
+        <PageHeader title="电脑" backButton="/computers" />
         <div className="space-y-3 p-4">
-          <p>{centralError ?? 'Computer 不存在'}</p>
+          <p>{centralError ?? '电脑不存在'}</p>
           <Button variant="outline" onClick={() => void loadCentral()}>
-            重试中心信息
+            重试
           </Button>
         </div>
       </PageLayout>
     )
   }
 
+  const summary = summarizeStatus(health)
+  const lastKnown = Boolean(health?.resource && (health.error || connectionStatus !== 'connected'))
+
   return (
     <PageLayout>
-      <PageHeader
-        title={computer.name}
-        backButton
-        rightAction={
-          !deleted && (
-            <Button
-              size="icon"
-              variant="ghost"
-              aria-label="刷新实时状态"
-              disabled={health?.loading}
-              onClick={() => void refreshAll()}
-            >
-              <RefreshCw size={18} className={health?.loading ? 'animate-spin' : undefined} />
-            </Button>
-          )
-        }
-      />
-      <div className="flex-1 space-y-4 overflow-auto p-4">
-        {deletedCommitted && (
-          <div className="rounded-lg bg-emerald-500/10 p-3 text-sm text-emerald-700">
-            删除已提交
-          </div>
-        )}
-        {mutationError && (
-          <div className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
-            {mutationError}
-          </div>
-        )}
-        {deleted && <div className="rounded-lg bg-muted p-3 text-sm">已删除</div>}
+      <PageHeader title={computer.name} backButton="/computers" />
+      <div className="flex-1 space-y-4 overflow-auto p-0">
+        {!deleted && <StatusBanner summary={summary} lastKnown={lastKnown} />}
 
-        <section className="rounded-xl border p-4">
-          <h2 className="font-medium">中心信息</h2>
-          <p className="mt-2 text-xs text-muted-foreground">ID</p>
-          <p className="break-all font-mono text-sm">{computer.id}</p>
-          {!deleted && (
-            <div className="mt-3 flex gap-2">
-              <Input
-                aria-label="显示名称"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-              />
-              <Button variant="outline" disabled={!name.trim()} onClick={() => void rename()}>
-                保存名称
-              </Button>
-            </div>
-          )}
-        </section>
+        {(deletedCommitted || mutationError || deleted) && (
+          <div className="space-y-2 px-4 pt-3">
+            {deletedCommitted && (
+              <div className="rounded-lg bg-emerald-500/10 p-3 text-sm text-emerald-700">
+                删除已提交
+              </div>
+            )}
+            {mutationError && (
+              <div className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
+                {mutationError}
+              </div>
+            )}
+            {deleted && <div className="rounded-lg bg-muted p-3 text-sm">已删除</div>}
+          </div>
+        )}
 
         {!deleted && (
           <>
-            <section className="rounded-xl border p-4">
-              <h2 className="font-medium">Daemon 构建</h2>
-              <p className="mt-2 break-all font-mono text-sm text-muted-foreground">
-                {currentDaemonBuild.state === 'loading'
-                  ? '正在读取…'
-                  : currentDaemonBuild.state === 'unavailable'
-                    ? '不可获取'
-                    : (currentDaemonBuild.buildId ?? '开发构建')}
-              </p>
+            {/* 设置 */}
+            <section className="divide-y divide-border">
+              <div className="flex items-center gap-2 px-4 py-3">
+                <span className="shrink-0 text-[15px] text-foreground/70">名称</span>
+                <Input
+                  aria-label="显示名称"
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  className="flex-1"
+                />
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!name.trim()}
+                  onClick={() => void rename()}
+                >
+                  保存
+                </Button>
+              </div>
+              {computerId !== undefined && (
+                <>
+                  <button
+                    type="button"
+                    aria-expanded={installOpen}
+                    onClick={() => setInstallOpen((value) => !value)}
+                    className="flex w-full items-center justify-between px-4 py-3 text-left transition-colors active:bg-muted/50"
+                  >
+                    <span className="text-[15px]">安装 / 重新安装</span>
+                    <ChevronDown
+                      size={16}
+                      className={cn(
+                        'text-muted-foreground transition-transform',
+                        installOpen && 'rotate-180',
+                      )}
+                    />
+                  </button>
+                  {installOpen && <InstallPanel computerId={computerId} />}
+                  <TechInfo
+                    computerId={computerId}
+                    daemonBuildText={daemonBuildText(currentDaemonBuild)}
+                    entry={health}
+                  />
+                </>
+              )}
             </section>
 
-            <section className="overflow-hidden rounded-xl border">
-              <div className="flex items-center justify-between border-b px-4 py-3">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h2 className="font-medium">资源状态</h2>
-                    <span className="text-xs text-muted-foreground">
-                      {health?.loading
-                        ? '检测中…'
-                        : !health || health.reachability === 'unknown'
-                          ? '未检测'
-                          : health.reachability === 'online'
-                            ? '在线'
-                            : health.reachability === 'offline'
-                              ? '离线'
-                              : '状态异常'}
-                    </span>
-                  </div>
+            {/* 资源状态 */}
+            <section>
+              <div className="flex items-center justify-between px-4 py-3">
+                <h2 className="text-sm font-medium text-muted-foreground">
+                  资源状态
                   {health?.fetchedAt !== null && health?.fetchedAt !== undefined && (
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      {health.error ? '上次更新于' : '更新于'}{' '}
-                      {formatAgo(Date.now() - health.fetchedAt)}
-                    </p>
+                    <span className="ml-2 text-xs text-muted-foreground">
+                      更新于 {formatAgo(Date.now() - health.fetchedAt)}
+                    </span>
                   )}
-                </div>
+                </h2>
                 <Button
                   variant="ghost"
                   size="sm"
                   aria-label="刷新实时资源"
                   disabled={health?.loading}
-                  onClick={() => computerId !== undefined && void refreshComputerHealth(computerId)}
+                  onClick={() => void refreshAll()}
                 >
-                  <RefreshCw size={14} />
+                  {health?.loading ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <RefreshCw size={14} />
+                  )}
                 </Button>
               </div>
               {health?.error && (
-                <p className="px-4 pt-3 text-sm text-destructive">{health.error}</p>
+                <p className="px-4 pb-2 text-sm text-destructive">{health.error}</p>
               )}
-              {!health?.resource && health?.loading && (
-                <p className="p-4 text-sm text-muted-foreground">正在刷新…</p>
-              )}
-              {!health?.resource && !health?.loading && !health?.error && (
-                <p className="p-4 text-sm text-muted-foreground">暂无资源数据</p>
-              )}
-              {health?.resource && (
-                <ResourceSnapshot
+              {health?.resource ? (
+                <ResourceSection
                   resource={health.resource}
-                  lastKnown={Boolean(health.error || connectionStatus !== 'connected')}
                   closingSessionId={closingSessionId}
                   runtimeInfos={runtimeInfos}
                   onOpenSession={(taskId, sessionId) =>
@@ -372,181 +378,33 @@ export function ComputerDetail() {
                   }
                   onCloseSession={(sessionId) => void closeSession(sessionId)}
                 />
+              ) : (
+                <p className="px-4 pb-4 text-sm text-muted-foreground">
+                  {health?.loading ? '正在刷新…' : '暂无资源数据'}
+                </p>
               )}
             </section>
 
-            <section className="overflow-hidden rounded-xl border">
-              <div className="flex items-center justify-between border-b px-4 py-3">
-                <h2 className="font-medium">Runtime 信息</h2>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  aria-label="重试 Runtime 信息"
-                  disabled={runtimeLoading}
-                  onClick={() =>
-                    computerId !== undefined && void fetchRuntimeInfos(computerId, { force: true })
-                  }
-                >
-                  <RefreshCw size={14} />
-                </Button>
-              </div>
-              <div className="p-4">
-                {runtimeError && <p className="mb-3 text-sm text-destructive">{runtimeError}</p>}
-                {runtimeLoading && !runtimeInfos ? (
-                  <p className="text-sm text-muted-foreground">正在刷新…</p>
-                ) : (
-                  <RuntimeSnapshot runtimeInfos={runtimeInfos ?? []} />
-                )}
-              </div>
+            {/* 运行环境 */}
+            <section className="border-t">
+              <RuntimeSection
+                runtimeInfos={runtimeInfos ?? []}
+                loading={Boolean(runtimeLoading)}
+                error={runtimeError ?? null}
+                onRetry={() =>
+                  computerId !== undefined && void fetchRuntimeInfos(computerId, { force: true })
+                }
+              />
             </section>
 
-            <Button variant="destructive" className="w-full" onClick={() => void remove()}>
-              删除电脑
-            </Button>
+            <div className="px-4 py-3" style={{ paddingBottom: 'var(--safe-area-bottom)' }}>
+              <Button variant="destructive" className="w-full" onClick={() => void remove()}>
+                删除电脑
+              </Button>
+            </div>
           </>
         )}
       </div>
     </PageLayout>
-  )
-}
-
-function ResourceSnapshot({
-  resource,
-  lastKnown,
-  closingSessionId,
-  runtimeInfos,
-  onOpenSession,
-  onCloseSession,
-}: {
-  resource: ComputerResource
-  lastKnown: boolean
-  closingSessionId: number | null
-  runtimeInfos?: RuntimeInfo[]
-  onOpenSession(taskId: number, sessionId: number): void
-  onCloseSession(sessionId: number): void
-}) {
-  const sessions = sortSessions(resource.sessions)
-  const health = deriveHealth(resource)
-  const tasks = useTaskStore((state) => state.tasks)
-  const repos = useRepoStore((state) => state.repos)
-  const agents = useAgentStore((state) => state.agents)
-  return (
-    <div>
-      <HealthBanner
-        level={health.level}
-        text={lastKnown ? `上次状态：${health.text}` : health.text}
-      />
-      <p className="sr-only">活跃会话 {resource.activeSessionCount}</p>
-      <div className="divide-y divide-border">
-        <div className="flex items-center gap-3 px-4 py-3">
-          <Gauge size={18} className="text-muted-foreground" />
-          <span className="text-[15px] text-foreground/70">系统压力</span>
-          <div className="ml-auto flex gap-3">
-            <PsiPill label="内存" level={resource.guard.psi.memory} />
-            <PsiPill label="IO" level={resource.guard.psi.io} />
-          </div>
-        </div>
-        <InfoRow
-          icon={Cpu}
-          label="配额"
-          value={`CPU ${formatCores(resource.guard.limits.cpuCores)} 核 · 内存 ${formatBytes(resource.guard.limits.memoryHighBytes)}/${formatBytes(resource.guard.limits.memoryMaxBytes)}`}
-        />
-        <InfoRow
-          icon={Server}
-          label="磁盘"
-          value={
-            resource.disk.status === 'unavailable'
-              ? `不可读取：${resource.disk.error}`
-              : `${resource.disk.usedPercent}% 已用 · 可用 ${formatBytes(resource.disk.availableBytes)}`
-          }
-        />
-        <InfoRow
-          icon={Gauge}
-          label="BTRFS 元数据"
-          value={btrfsHealthSummary(resource.btrfs.health)}
-        />
-        <InfoRow
-          icon={Layers}
-          label="BTRFS 子卷"
-          value={btrfsSubvolumeSummary(resource.btrfs.subvolumes)}
-        />
-        <InfoRow
-          icon={Layers}
-          label="CPU 温度"
-          value={cpuTemperatureSummary(resource.thermal.sensors)}
-        />
-        <InfoRow icon={Layers} label="活跃会话" value={String(resource.activeSessionCount)} />
-      </div>
-      <ThermalSection sensors={resource.thermal.sensors} />
-      <div className="border-t px-4 py-3 text-sm font-medium">会话 · {sessions.length} 个</div>
-      {sessions.length === 0 ? (
-        <p className="px-4 pb-4 text-sm text-muted-foreground">当前没有活跃会话</p>
-      ) : (
-        <div className="divide-y border-t">
-          {sessions.map((session) => {
-            const task = tasks[session.taskId]
-            const repoName = task ? repos.find((repo) => repo.id === task.repoId)?.name : undefined
-            const agentName = agents.find((agent) => agent.id === session.agentId)?.name
-            return (
-              <SessionResourceRow
-                key={session.sessionId}
-                session={session}
-                taskTitle={task?.title}
-                taskReference={formatTaskReference(session.taskId, repoName)}
-                agentName={agentName}
-                closing={closingSessionId === session.sessionId}
-                runtimeInfos={runtimeInfos}
-                onClick={() => onOpenSession(session.taskId, session.sessionId)}
-                onClose={() => onCloseSession(session.sessionId)}
-              />
-            )
-          })}
-        </div>
-      )}
-      {resource.isolation === 'cgroup' && (
-        <>
-          <div className="border-t px-4 py-3 text-sm font-medium">
-            Heavy 任务 · {resource.heavyWorkloads.length} 个
-          </div>
-          {resource.heavyWorkloads.length === 0 ? (
-            <p className="px-4 pb-4 text-sm text-muted-foreground">当前没有 Heavy 任务</p>
-          ) : (
-            <div className="divide-y border-t">
-              {resource.heavyWorkloads.map((workload) => (
-                <HeavyResourceRow key={workload.name} workload={workload} />
-              ))}
-            </div>
-          )}
-        </>
-      )}
-    </div>
-  )
-}
-
-function RuntimeSnapshot({ runtimeInfos }: { runtimeInfos: RuntimeInfo[] }) {
-  if (runtimeInfos.length === 0) {
-    return <p className="text-sm text-muted-foreground">未注册 Runtime</p>
-  }
-  return (
-    <div className="divide-y">
-      {runtimeInfos.map((info) => (
-        <div
-          key={info.type}
-          className="flex items-center justify-between py-2 first:pt-0 last:pb-0"
-        >
-          <div>
-            <p className="font-medium">{info.name}</p>
-            <p className="text-xs text-muted-foreground">{info.type}</p>
-          </div>
-          <span className="text-sm text-muted-foreground">
-            {info.availability === 'unavailable'
-              ? (info.unavailableReason ?? '不可用')
-              : info.version
-                ? `v${info.version}`
-                : '可用'}
-          </span>
-        </div>
-      ))}
-    </div>
   )
 }

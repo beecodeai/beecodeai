@@ -1,11 +1,12 @@
 /**
- * 系统页概览区展示组件 — 健康横幅 / PSI 圆点 / 信息行
+ * 系统页概览区展示组件 — 健康横幅 / 人话结论横幅 / PSI 圆点 / 信息行
  */
 
-import { AlertTriangle, CheckCircle2, ShieldAlert } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Info, ShieldAlert } from 'lucide-react'
 import type { PsiLevel } from '@/lib/schemas/computer-capabilities'
 import { cn } from '@/lib/utils'
 import { type HealthLevel, psiDotColor, psiLabel } from './resource-format'
+import type { ComputerStatusSummary, StatusTone } from './status-summary'
 
 const HEALTH_STYLE: Record<HealthLevel, { bg: string; text: string; icon: React.ElementType }> = {
   ok: { bg: 'bg-emerald-500/10', text: 'text-emerald-600', icon: CheckCircle2 },
@@ -21,6 +22,40 @@ export function HealthBanner({ level, text }: { level: HealthLevel; text: string
     <div className={cn('flex items-center gap-2 px-4 py-3', style.bg)}>
       <Icon size={18} className={cn('shrink-0', style.text)} />
       <span className={cn('text-sm font-medium', style.text)}>{text}</span>
+    </div>
+  )
+}
+
+const TONE_STYLE: Record<StatusTone, { bg: string; text: string; icon: React.ElementType }> = {
+  ok: { bg: 'bg-emerald-500/10', text: 'text-emerald-600', icon: CheckCircle2 },
+  attention: { bg: 'bg-yellow-500/10', text: 'text-yellow-600', icon: AlertTriangle },
+  danger: { bg: 'bg-destructive/10', text: 'text-destructive', icon: AlertTriangle },
+  muted: { bg: 'bg-muted', text: 'text-muted-foreground', icon: Info },
+}
+
+/** 详情页结论横幅：一句话结论 + 人话问题列表 */
+export function StatusBanner({
+  summary,
+  lastKnown,
+}: {
+  summary: ComputerStatusSummary
+  lastKnown?: boolean
+}) {
+  const style = TONE_STYLE[summary.tone]
+  const Icon = style.icon
+  return (
+    <div className={cn('flex items-start gap-2 px-4 py-3', style.bg)}>
+      <Icon size={18} className={cn('mt-0.5 shrink-0', style.text)} />
+      <div className="min-w-0">
+        <p className={cn('text-sm font-medium', style.text)}>
+          {lastKnown ? `上次状态：${summary.headline}` : summary.headline}
+        </p>
+        {summary.issues.map((issue) => (
+          <p key={issue} className="mt-0.5 text-xs text-muted-foreground">
+            {issue}
+          </p>
+        ))}
+      </div>
     </div>
   )
 }

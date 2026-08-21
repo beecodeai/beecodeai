@@ -98,9 +98,25 @@ export function btrfsSubvolumeSummary(subvolumes: BtrfsSubvolumes): string {
 
 export type HealthLevel = 'ok' | 'busy' | 'critical' | 'degraded'
 
+/** 结构化问题键：deriveHealth 的判定结果，供人话摘要层（status-summary）消费 */
+export type HealthIssueKey =
+  | 'disk-unreadable'
+  | 'disk-full'
+  | 'disk-tight'
+  | 'btrfs-metadata'
+  | 'sessions-throttled'
+  | 'memory-pressure'
+  | 'io-pressure'
+  | 'cpu-overheat-critical'
+  | 'cpu-overheat-warning'
+  | 'near-cpu-limit'
+  | 'subvolume-residue'
+
 export interface HealthStatus {
   level: HealthLevel
   text: string
+  /** 本次判定命中的问题键；正常运行时为空数组 */
+  issueKeys: HealthIssueKey[]
 }
 
 /** CPU 是否接近配额（>80%），用于"资源紧张"判定 */
@@ -115,15 +131,24 @@ function nearCpuLimit(s: DaemonResourceSession): boolean {
  */
 export function deriveHealth(r: DaemonResource): HealthStatus {
   if (r.disk.status === 'unavailable') {
-    return { level: 'critical', text: `磁盘容量不可读取：${r.disk.error}` }
+    return {
+      level: 'critical',
+      text: `磁盘容量不可读取：${r.disk.error}`,
+      issueKeys: ['disk-unreadable'],
+    }
   }
   if (r.disk.status === 'critical') {
-    return { level: 'critical', text: `磁盘空间不足（已使用 ${r.disk.usedPercent}%）` }
+    return {
+      level: 'critical',
+      text: `磁盘空间不足（已使用 ${r.disk.usedPercent}%）`,
+      issueKeys: ['disk-full'],
+    }
   }
   if (r.btrfs.health.status === 'critical') {
     return {
       level: 'critical',
       text: `BTRFS 元数据安全余量不足（${r.btrfs.health.metadataRunway.chunks.toFixed(1)} chunks）`,
+      issueKeys: ['btrfs-metadata'],
     }
   }
   const interrupted = r.sessions.filter((s) => s.breaker.state === 'interrupted').length
@@ -132,10 +157,20 @@ export function deriveHealth(r: DaemonResource): HealthStatus {
 
   if (interrupted > 0 || memCritical || ioCritical) {
     const parts: string[] = []
-    if (interrupted > 0) parts.push(`${interrupted} 个会话正被系统压制`)
-    if (memCritical) parts.push('内存高压')
-    if (ioCritical) parts.push('IO 高压')
-    return { level: 'critical', text: parts.join(' · ') }
+    const issueKeys: HealthIssueKey[] = []
+    if (interrupted > 0) {
+      parts.push(`${interrupted} 个会话正被系统压制`)
+      issueKeys.push('sessions-throttled')
+    }
+    if (memCritical) {
+      parts.push('内存高压')
+      issueKeys.push('memory-pressure')
+    }
+    if (ioCritical) {
+      parts.push('IO 高压')
+      issueKeys.push('io-pressure')
+    }
+    return { level: 'critical', text: parts.join(' · '), issueKeys }
   }
 
   const cpu = r.thermal.sensors.find((sensor) => sensor.category === 'cpu')
@@ -143,24 +178,37 @@ export function deriveHealth(r: DaemonResource): HealthStatus {
     return {
       level: 'critical',
       text: `CPU 温度过高（${formatTemperature(cpu.inputMillicelsius)}）`,
+      issueKeys: ['cpu-overheat-critical'],
     }
   }
   if (r.disk.status === 'warning') {
-    return { level: 'busy', text: `磁盘空间紧张（已使用 ${r.disk.usedPercent}%）` }
+    return {
+      level: 'busy',
+      text: `磁盘空间紧张（已使用 ${r.disk.usedPercent}%）`,
+      issueKeys: ['disk-tight'],
+    }
   }
   if (r.btrfs.health.status === 'warning') {
     return {
       level: 'busy',
       text: `BTRFS 元数据安全余量偏低（${r.btrfs.health.metadataRunway.chunks.toFixed(1)} chunks）`,
+      issueKeys: ['btrfs-metadata'],
     }
   }
   if (cpu?.status === 'warning') {
-    return { level: 'busy', text: `CPU 温度偏高（${formatTemperature(cpu.inputMillicelsius)}）` }
+    return {
+      level: 'busy',
+      text: `CPU 温度偏高（${formatTemperature(cpu.inputMillicelsius)}）`,
+      issueKeys: ['cpu-overheat-warning'],
+    }
   }
 
-  const psiWarn = r.guard.psi.memory === 'warning' || r.guard.psi.io === 'warning'
-  if (psiWarn || r.sessions.some(nearCpuLimit)) {
-    return { level: 'busy', text: '资源紧张' }
+  if (r.guard.psi.memory !== 'ok' || r.guard.psi.io !== 'ok' || r.sessions.some(nearCpuLimit)) {
+    const issueKeys: HealthIssueKey[] = []
+    if (r.guard.psi.memory !== 'ok') issueKeys.push('memory-pressure')
+    if (r.guard.psi.io !== 'ok') issueKeys.push('io-pressure')
+    if (r.sessions.some(nearCpuLimit)) issueKeys.push('near-cpu-limit')
+    return { level: 'busy', text: '资源紧张', issueKeys }
   }
 
   if (
@@ -170,14 +218,19 @@ export function deriveHealth(r: DaemonResource): HealthStatus {
     return {
       level: 'busy',
       text: `Task 子卷生命周期异常（嵌套 ${r.btrfs.subvolumes.nested} · 过期残留 ${r.btrfs.subvolumes.expiredClosed}）`,
+      issueKeys: ['subvolume-residue'],
     }
   }
 
   if (r.isolation === 'noop') {
-    return { level: 'ok', text: '运行正常 · 未启用 cgroup 隔离' }
+    return { level: 'ok', text: '运行正常 · 未启用 cgroup 隔离', issueKeys: [] }
   }
 
-  return { level: 'ok', text: `运行正常 · 隔离生效 · ${r.activeSessionCount} 个会话` }
+  return {
+    level: 'ok',
+    text: `运行正常 · 隔离生效 · ${r.activeSessionCount} 个会话`,
+    issueKeys: [],
+  }
 }
 
 /** 会话排序：熔断中置顶，其余按内存占用降序 */

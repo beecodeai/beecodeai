@@ -228,7 +228,9 @@ describe('Computer store', () => {
   it('adds the created Computer to the list and returns it without a creation result', async () => {
     api.create.mockResolvedValue({ computerId: 31 })
     api.get.mockResolvedValue(computer)
-    await expect(useComputerStore.getState().createComputer(' Workstation ')).resolves.toBe(computer)
+    await expect(useComputerStore.getState().createComputer(' Workstation ')).resolves.toBe(
+      computer,
+    )
     expect(useComputerStore.getState().computers).toEqual([computer])
     expect(api.create).toHaveBeenCalledWith({ name: 'Workstation' })
     expect(useComputerStore.getState()).not.toHaveProperty('creationResult')

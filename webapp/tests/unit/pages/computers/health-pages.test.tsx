@@ -185,16 +185,15 @@ describe('Computer health pages', () => {
     close.mockResolvedValue({ closed: true })
   })
 
-  it('lists reachability, resource health, and the last update from the global store', async () => {
+  it('lists the human-readable status and the last update from the global store', async () => {
     render(
       <MemoryRouter>
         <ComputersList />
       </MemoryRouter>,
     )
 
-    expect(await screen.findByText('在线')).toBeInTheDocument()
-    expect(screen.getByText('系统运行正常')).toBeInTheDocument()
-    expect(screen.getByText(/更新于/)).toBeInTheDocument()
+    const row = await screen.findByRole('button', { name: '打开电脑 Workstation' })
+    expect(row).toHaveTextContent('运行正常')
     expect(api.resource).toHaveBeenCalledWith({ computerId: 1 })
     expect(api.status).not.toHaveBeenCalled()
   })
@@ -205,11 +204,11 @@ describe('Computer health pages', () => {
         <ComputersList />
       </MemoryRouter>,
     )
-    await screen.findByText('系统运行正常')
+    await screen.findByRole('button', { name: '打开电脑 Workstation' })
 
     act(() => statusCallback?.('disconnected'))
 
-    expect(screen.getByText(/上次状态：系统运行正常/)).toBeInTheDocument()
+    expect(screen.getByText(/上次状态：运行正常/)).toBeInTheDocument()
   })
 
   it('renders the complete Session resource row and navigates to the Session', async () => {
@@ -259,7 +258,7 @@ describe('Computer health pages', () => {
 
     expect(await screen.findByText('20260816051456-6a335a4155d9')).toBeInTheDocument()
     act(() => statusCallback?.('disconnected'))
-    expect(screen.getByText('不可获取')).toBeInTheDocument()
+    expect(screen.getByText('暂不可获取')).toBeInTheDocument()
     expect(screen.queryByText('20260816051456-6a335a4155d9')).not.toBeInTheDocument()
   })
 
@@ -281,7 +280,7 @@ describe('Computer health pages', () => {
     expect(await screen.findByText('20260816051456-6a335a4155d9')).toBeInTheDocument()
     fireEvent.click(screen.getByText('Second computer'))
     expect(screen.queryByText('20260816051456-6a335a4155d9')).not.toBeInTheDocument()
-    expect(await screen.findByText('不可获取')).toBeInTheDocument()
+    expect(await screen.findByText('暂不可获取')).toBeInTheDocument()
     expect(api.status).toHaveBeenCalledTimes(1)
   })
 
@@ -346,7 +345,7 @@ describe('Computer health pages', () => {
     )
 
     expect(await screen.findByText('Daemon 构建')).toBeInTheDocument()
-    expect(await screen.findByText('不可获取')).toBeInTheDocument()
+    expect(await screen.findByText('暂不可获取')).toBeInTheDocument()
   })
 
   it('closes a Session by sessionId and refreshes the current Computer', async () => {
@@ -376,8 +375,8 @@ describe('Computer health pages', () => {
     api.resource.mockRejectedValueOnce(new Error('资源不可用'))
     fireEvent.click(screen.getByRole('button', { name: '刷新实时资源' }))
 
-    expect(await screen.findByText('资源不可用')).toBeInTheDocument()
+    expect((await screen.findAllByText('资源不可用')).length).toBeGreaterThan(0)
     expect(screen.getByText('运行中 · 3 秒')).toBeInTheDocument()
-    expect(screen.getByText(/上次更新于/)).toBeInTheDocument()
+    expect(screen.getByText(/更新于/)).toBeInTheDocument()
   })
 })

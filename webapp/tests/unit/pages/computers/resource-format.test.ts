@@ -201,7 +201,11 @@ describe('deriveHealth', () => {
         },
       }),
     )
-    expect(h).toEqual({ level: 'critical', text: 'BTRFS 元数据安全余量不足（3.6 chunks）' })
+    expect(h).toEqual({
+      level: 'critical',
+      text: 'BTRFS 元数据安全余量不足（3.6 chunks）',
+      issueKeys: ['btrfs-metadata'],
+    })
   })
 
   it('Metadata runway warning → busy', () => {
@@ -225,7 +229,11 @@ describe('deriveHealth', () => {
         },
       }),
     )
-    expect(h).toEqual({ level: 'busy', text: 'BTRFS 元数据安全余量偏低（7.5 chunks）' })
+    expect(h).toEqual({
+      level: 'busy',
+      text: 'BTRFS 元数据安全余量偏低（7.5 chunks）',
+      issueKeys: ['btrfs-metadata'],
+    })
   })
 
   it('嵌套或过期 Task 子卷只产生 lifecycle warning', () => {
@@ -238,7 +246,11 @@ describe('deriveHealth', () => {
         },
       }),
     )
-    expect(h).toEqual({ level: 'busy', text: 'Task 子卷生命周期异常（嵌套 3 · 过期残留 2）' })
+    expect(h).toEqual({
+      level: 'busy',
+      text: 'Task 子卷生命周期异常（嵌套 3 · 过期残留 2）',
+      issueKeys: ['subvolume-residue'],
+    })
   })
 
   it('一切正常 → ok', () => {
@@ -269,7 +281,11 @@ describe('deriveHealth', () => {
         },
       }),
     )
-    expect(h).toEqual({ level: 'critical', text: 'CPU 温度过高（90.0°C）' })
+    expect(h).toEqual({
+      level: 'critical',
+      text: 'CPU 温度过高（90.0°C）',
+      issueKeys: ['cpu-overheat-critical'],
+    })
   })
 
   it('CPU 温度预警会使健康横幅变为 busy', () => {
@@ -295,7 +311,11 @@ describe('deriveHealth', () => {
       }),
     )
 
-    expect(h).toEqual({ level: 'busy', text: 'CPU 温度偏高（80.0°C）' })
+    expect(h).toEqual({
+      level: 'busy',
+      text: 'CPU 温度偏高（80.0°C）',
+      issueKeys: ['cpu-overheat-warning'],
+    })
   })
 
   it('CPU 温度预警不会掩盖被熔断会话的 critical 状态', () => {
@@ -322,7 +342,11 @@ describe('deriveHealth', () => {
       }),
     )
 
-    expect(h).toEqual({ level: 'critical', text: '1 个会话正被系统压制' })
+    expect(h).toEqual({
+      level: 'critical',
+      text: '1 个会话正被系统压制',
+      issueKeys: ['sessions-throttled'],
+    })
   })
 
   it('未启用 cgroup 隔离时 CPU 高温仍会显示 critical', () => {
@@ -349,7 +373,11 @@ describe('deriveHealth', () => {
       }),
     )
 
-    expect(h).toEqual({ level: 'critical', text: 'CPU 温度过高（90.0°C）' })
+    expect(h).toEqual({
+      level: 'critical',
+      text: 'CPU 温度过高（90.0°C）',
+      issueKeys: ['cpu-overheat-critical'],
+    })
   })
 
   it('磁盘空间预警不会掩盖 CPU 高温的 critical 状态', () => {
@@ -385,7 +413,11 @@ describe('deriveHealth', () => {
       }),
     )
 
-    expect(h).toEqual({ level: 'critical', text: 'CPU 温度过高（90.0°C）' })
+    expect(h).toEqual({
+      level: 'critical',
+      text: 'CPU 温度过高（90.0°C）',
+      issueKeys: ['cpu-overheat-critical'],
+    })
   })
 
   it('磁盘空间预警不会掩盖被熔断会话的 critical 状态', () => {
@@ -407,7 +439,89 @@ describe('deriveHealth', () => {
       }),
     )
 
-    expect(h).toEqual({ level: 'critical', text: '1 个会话正被系统压制' })
+    expect(h).toEqual({
+      level: 'critical',
+      text: '1 个会话正被系统压制',
+      issueKeys: ['sessions-throttled'],
+    })
+  })
+})
+
+describe('deriveHealth 结构化问题标记', () => {
+  it('正常时问题列表为空', () => {
+    expect(deriveHealth(makeResource()).issueKeys).toEqual([])
+    expect(
+      deriveHealth(makeResource({ isolation: 'noop', fallbackReason: 'not-delegated' })).issueKeys,
+    ).toEqual([])
+  })
+
+  it('磁盘不可读取 → disk-unreadable', () => {
+    const h = deriveHealth(
+      makeResource({ disk: { ...makeResource().disk, status: 'unavailable', error: 'timeout' } }),
+    )
+    expect(h.issueKeys).toEqual(['disk-unreadable'])
+  })
+
+  it('磁盘不足/紧张 → disk-full / disk-tight', () => {
+    const full = { ...makeResource().disk, status: 'critical' as const, usedPercent: 96 }
+    expect(deriveHealth(makeResource({ disk: full })).issueKeys).toEqual(['disk-full'])
+    const tight = { ...makeResource().disk, status: 'warning' as const, usedPercent: 85 }
+    expect(deriveHealth(makeResource({ disk: tight })).issueKeys).toEqual(['disk-tight'])
+  })
+
+  it('BTRFS 元数据余量不足（critical 与 warning）→ btrfs-metadata', () => {
+    const base = makeResource()
+    const health = (chunks: number) => ({
+      status: 'ok' as const,
+      path: '/data/tasks',
+      metadataRunway: {
+        chunks,
+        currentChunks: 5,
+        expandableChunks: 0,
+        chunkSizeBytes: 1024 ** 3,
+        warningChunks: 8,
+        criticalChunks: 4,
+      },
+    })
+    const critical = deriveHealth(
+      makeResource({
+        btrfs: { ...base.btrfs, health: { ...health(3.5), status: 'critical' as const } },
+      }),
+    )
+    expect(critical.issueKeys).toEqual(['btrfs-metadata'])
+    const warning = deriveHealth(
+      makeResource({
+        btrfs: { ...base.btrfs, health: { ...health(7.5), status: 'warning' as const } },
+      }),
+    )
+    expect(warning.issueKeys).toEqual(['btrfs-metadata'])
+  })
+
+  it('被压制/内存高压/IO 高压按来源给出对应键', () => {
+    const throttled = deriveHealth(
+      makeResource({
+        sessions: [makeSession({ breaker: { state: 'interrupted', dimension: 'cpu', since: 1 } })],
+      }),
+    )
+    expect(throttled.issueKeys).toEqual(['sessions-throttled'])
+
+    const combined = deriveHealth(
+      makeResource({
+        guard: { psi: { memory: 'critical', io: 'critical' }, limits: makeResource().guard.limits },
+      }),
+    )
+    expect(combined.issueKeys).toEqual(['memory-pressure', 'io-pressure'])
+  })
+
+  it('PSI warning 与接近配额的 busy 键', () => {
+    const h = deriveHealth(
+      makeResource({
+        guard: { psi: { memory: 'ok', io: 'warning' }, limits: makeResource().guard.limits },
+        sessions: [makeSession({ cpu: { cores: 5.0, quotaCores: 5.6, throttleRatio: 0 } })],
+      }),
+    )
+    expect(h.level).toBe('busy')
+    expect(h.issueKeys).toEqual(['io-pressure', 'near-cpu-limit'])
   })
 })
 

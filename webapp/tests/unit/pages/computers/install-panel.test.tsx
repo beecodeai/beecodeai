@@ -1,0 +1,66 @@
+/**
+ * 安装面板单测：命令获取状态机与平台指引文案
+ *
+ * 重点回归：POSIX 命令按 Server 下发的原样展示；Windows 指引不再引用
+ * 不存在的 install.ps1；失败可重试且保留完整错误。
+ */
+
+import { fireEvent, render, screen } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const { copy, installCommand } = vi.hoisted(() => ({
+  copy: vi.fn(),
+  installCommand: vi.fn(),
+}))
+
+vi.mock('@/hooks/use-clipboard', () => ({
+  useClipboard: () => ({ copy, copied: false }),
+}))
+vi.mock('@/services/agent-client', () => ({
+  getClient: () => ({ computer: { installCommand } }),
+}))
+
+import { InstallPanel } from '@/pages/computers/install-panel'
+
+const result = {
+  computerId: 7,
+  serverUrl: 'http://server.tailnet.test:9630',
+  posixCommand: "./install.sh --server-url 'http://server.tailnet.test:9630' --computer-id '7'",
+}
+
+describe('InstallPanel', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('shows POSIX command and Windows guidance without referencing install.ps1', async () => {
+    installCommand.mockResolvedValue(result)
+    render(<InstallPanel computerId={7} />)
+
+    expect(await screen.findByText(result.posixCommand)).toBeInTheDocument()
+    expect(screen.getByLabelText('Server 地址')).toHaveValue('http://server.tailnet.test:9630')
+    expect(screen.getByLabelText('电脑 ID')).toHaveValue('7')
+    expect(screen.queryByText(/install\.ps1/)).not.toBeInTheDocument()
+    expect(screen.getAllByText(/BeeCodeAI-Setup\.exe/).length).toBeGreaterThan(0)
+  })
+
+  it('copies the POSIX command verbatim', async () => {
+    installCommand.mockResolvedValue(result)
+    render(<InstallPanel computerId={7} />)
+    await screen.findByText(result.posixCommand)
+
+    fireEvent.click(screen.getByRole('button', { name: '复制安装命令' }))
+    expect(copy).toHaveBeenCalledWith(result.posixCommand)
+  })
+
+  it('keeps the failure visible and recovers after retry', async () => {
+    installCommand.mockRejectedValueOnce(new Error('电脑离线'))
+    render(<InstallPanel computerId={7} />)
+
+    expect(await screen.findByText('电脑离线')).toBeInTheDocument()
+
+    installCommand.mockResolvedValue(result)
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    expect(await screen.findByText(result.posixCommand)).toBeInTheDocument()
+  })
+})
