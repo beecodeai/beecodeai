@@ -69,6 +69,7 @@ const reportRoot = join(webappRoot, 'playwright-report', 'real-environment')
 
 export function parseRunnerArguments(argv) {
   let acceptanceEnvFile
+  let businessSpec
   let keepData = false
   for (const argument of argv) {
     if (argument === '--keep-data') {
@@ -82,11 +83,15 @@ export function parseRunnerArguments(argv) {
       acceptanceEnvFile = argument.slice('--acceptance-env-file='.length)
       continue
     }
+    if (argument.startsWith('--business-spec=')) {
+      businessSpec = argument.slice('--business-spec='.length)
+      continue
+    }
     throw new Error(`Unknown argument: ${argument}`)
   }
   if (!acceptanceEnvFile) throw new Error('--acceptance-env-file is required')
   if (!isAbsolute(acceptanceEnvFile)) throw new Error('--acceptance-env-file must be absolute')
-  return { acceptanceEnvFile, keepData }
+  return { acceptanceEnvFile, businessSpec, keepData }
 }
 
 export function parseComputerCreatedMarker(line) {
@@ -232,7 +237,7 @@ function installSignalHandlers() {
 }
 
 export async function runRealEnvironmentE2E(argv = process.argv.slice(2), options = {}) {
-  const { acceptanceEnvFile, keepData } = parseRunnerArguments(argv)
+  const { acceptanceEnvFile, businessSpec, keepData } = parseRunnerArguments(argv)
   const runResultsRoot = options.resultsRoot ?? resultsRoot
   const runReportRoot = options.reportRoot ?? reportRoot
   let ports = null
@@ -346,6 +351,7 @@ export async function runRealEnvironmentE2E(argv = process.argv.slice(2), option
           'playwright.real.config.ts',
           phase === 'setup' ? '--grep' : '--grep-invert',
           '@phase1',
+          ...(phase === 'business' && businessSpec ? [businessSpec] : []),
         ],
         cwd: webappRoot,
         env: {
