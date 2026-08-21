@@ -11,7 +11,7 @@ type Status =
   | 'turn_error'
   | 'ended'
   | 'failed'
-type Publish = (event: { type: 'session.updated'; session: Record<string, unknown> }) => void
+type Publish = (event: { type: 'session.updated'; sessionId: number; taskId: number }) => void
 
 export interface ComputerStatusReport {
   computerId: number
@@ -24,10 +24,11 @@ export class StatusProjector {
   constructor(
     private readonly db: ServerOrm,
     private readonly publish: Publish,
+    private readonly noteEvidence: (computerId: number, at: number) => void = () => undefined,
   ) {}
 
   async applyReport(report: ComputerStatusReport): Promise<void> {
-    const updated = await this.db.transaction(async (tx) => {
+    const result = await this.db.transaction(async (tx) => {
       const [computer] = await tx
         .select()
         .from(computers)
@@ -50,7 +51,7 @@ export class StatusProjector {
           .update(computers)
           .set({ lastSeenAt: at })
           .where(eq(computers.id, report.computerId))
-        return []
+        return { at, updated: [] }
       }
 
       const found = new Set(report.sessions.map((item) => item.sessionId))
@@ -90,10 +91,16 @@ export class StatusProjector {
       }
       await tx
         .update(computers)
-        .set({ lastReportSeq: report.reportSeq, lastSeenAt: at, updatedAt: at })
+        .set({ lastReportSeq: report.reportSeq, lastSeenAt: at })
         .where(eq(computers.id, report.computerId))
-      return changed
+      return { at, updated: changed }
     })
-    for (const session of updated) this.publish({ type: 'session.updated', session })
+    this.noteEvidence(report.computerId, result.at)
+    for (const session of result.updated)
+      this.publish({
+        type: 'session.updated',
+        sessionId: Number(session.id),
+        taskId: Number(session.taskId),
+      })
   }
 }

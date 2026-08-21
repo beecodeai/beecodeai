@@ -22,6 +22,7 @@ interface ComputerState {
   creationResult: CreateComputerResult | null
   healthByComputerId: Record<number, ComputerHealthEntry>
   fetchComputers(): Promise<void>
+  refreshComputer(computerId: number): Promise<void>
   createComputer(name: string): Promise<CreateComputerResult>
   renameComputer(id: number, name: string): Promise<void>
   deleteComputer(id: number): Promise<void>
@@ -72,6 +73,20 @@ export const useComputerStore = create<ComputerState>()((set) => ({
       set({ loading: false, error: error instanceof Error ? error.message : '加载电脑失败' })
       throw error
     }
+  },
+  async refreshComputer(computerId) {
+    const client = getClient()
+    if (!client) throw new Error('未连接 Server')
+    const refreshed = await client.computer.get({ id: computerId })
+    set((state) => {
+      const remaining = state.computers.filter((computer) => computer.id !== computerId)
+      if (refreshed.deletedAt !== null) return { computers: remaining }
+      const existingIndex = state.computers.findIndex((computer) => computer.id === computerId)
+      if (existingIndex < 0) return { computers: [...state.computers, refreshed] }
+      const computers = [...state.computers]
+      computers[existingIndex] = refreshed
+      return { computers }
+    })
   },
   async createComputer(name) {
     const client = getClient()

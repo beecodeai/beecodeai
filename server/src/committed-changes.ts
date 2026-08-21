@@ -75,9 +75,13 @@ export class CommittedChangePublisher {
 
   publish(changes: CommittedChangeSet): void {
     for (const change of changes.tasks.values())
-      this.globalEvents.publish({ type: `task.${change.kind}`, task: change.row })
+      this.globalEvents.publish({ type: `task.${change.kind}`, taskId: Number(change.row.id) })
     for (const change of changes.sessions.values())
-      this.globalEvents.publish({ type: `session.${change.kind}`, session: change.row })
+      this.globalEvents.publish({
+        type: `session.${change.kind}`,
+        sessionId: Number(change.row.id),
+        taskId: Number(change.row.taskId),
+      })
     for (const event of changes.taskEvents) this.taskEventPublisher.publish(event)
   }
 }

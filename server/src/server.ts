@@ -62,6 +62,7 @@ export class BeeCodeAIServer {
       taskTtlMs: this.config.taskTtlMs ?? integerEnv('BEECODEAI_SERVER_TASK_TTL_MS', 0, false),
     })
     this.dependencies = dependencies
+    await dependencies.computerReachability.start()
     const app = buildApp({
       deps: dependencies,
       router: createRouter(),
@@ -86,6 +87,7 @@ export class BeeCodeAIServer {
       this.closeWebSocket = null
       this.httpServer = null
       this.dependencies = null
+      await dependencies.computerReachability.stop()
       await this.database?.close()
       this.database = null
       throw error
@@ -112,6 +114,7 @@ export class BeeCodeAIServer {
     this.httpServer = null
     await this.dependencies?.scheduler.stop()
     await this.dependencies?.cleaner.stop()
+    await this.dependencies?.computerReachability.stop()
     await this.closeWebSocket?.()
     this.closeWebSocket = null
     if (server)

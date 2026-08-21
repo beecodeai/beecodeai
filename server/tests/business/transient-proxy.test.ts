@@ -18,6 +18,7 @@ let daemon: Server
 let base: string
 let daemonBase: string
 const calls: Array<{ path: string; body: unknown; requestId?: string }> = []
+const INSTANCE_ID = '11111111-1111-4111-8111-111111111111'
 let daemonHandler: (path: string, body: unknown) => { status?: number; body: unknown }
 
 beforeEach(async () => {
@@ -29,6 +30,7 @@ beforeEach(async () => {
         body: {
           ok: true,
           computerId: 1,
+          instanceId: INSTANCE_ID,
           buildId: '20260816051456-6a335a4155d9',
         },
       }
@@ -105,8 +107,8 @@ beforeEach(async () => {
   target = await openTestDatabase('transient_proxy')
   db = target.database
   await target.client.query(
-    `INSERT INTO "computers" ("id","name","daemonEndpoint","createdAt","updatedAt") VALUES (1,'C1',$1,1,1),(2,'C2',NULL,1,1)`,
-    [daemonBase],
+    `INSERT INTO "computers" ("id","name","daemonEndpoint","instanceId","createdAt","updatedAt") VALUES (1,'C1',$1,$2,1,1),(2,'C2',NULL,NULL,1,1)`,
+    [daemonBase, INSTANCE_ID],
   )
   await target.client.query(
     `INSERT INTO "modelProviders" ("id","name","createdAt","updatedAt") VALUES (1,'Provider 1',1,1)`,
@@ -143,8 +145,13 @@ afterEach(async () => {
 async function snapshotDatabase() {
   const tables = ['computers', 'modelProviders', 'agents', 'repos', 'tasks', 'sessions']
   const snapshot: Record<string, unknown[]> = {}
-  for (const table of tables)
-    snapshot[table] = await target.query(`SELECT * FROM "${table}" ORDER BY "id"`)
+  for (const table of tables) {
+    snapshot[table] = await target.query(
+      table === 'computers'
+        ? 'SELECT "id","name","daemonEndpoint","instanceId","deletedAt","createdAt","updatedAt" FROM "computers" ORDER BY "id"'
+        : `SELECT * FROM "${table}" ORDER BY "id"`,
+    )
+  }
   return snapshot
 }
 
@@ -160,7 +167,12 @@ async function rpc(method: string, params: unknown, requestId = 'request-1') {
 it('validates canonical relations then routes transient calls with exact bodies and no persistence', async () => {
   const before = await snapshotDatabase()
   const cases = [
-    ['computer/status', { computerId: 1 }, '/api/daemon/computer/health', { computerId: 1 }],
+    [
+      'computer/status',
+      { computerId: 1 },
+      '/api/daemon/computer/health',
+      { computerId: 1, instanceId: INSTANCE_ID },
+    ],
     [
       'runtime/listModels',
       { computerId: 1, runtimeType: 'claude' },
@@ -196,7 +208,12 @@ it('forwards the target Daemon buildId and rejects a malformed one', async () =>
   })
 
   daemonHandler = () => ({
-    body: { ok: true, computerId: 1, buildId: '20260230051456-6a335a4155d9' },
+    body: {
+      ok: true,
+      computerId: 1,
+      instanceId: INSTANCE_ID,
+      buildId: '20260230051456-6a335a4155d9',
+    },
   })
   const malformed = await rpc('computer/status', { computerId: 1 })
   expect(malformed.response.status).toBe(502)

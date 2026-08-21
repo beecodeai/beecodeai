@@ -43,9 +43,9 @@ afterEach(async () => {
   await target.cleanup()
   rmSync(root, { recursive: true, force: true })
 })
-async function until(check: () => boolean, timeoutMs = 500): Promise<void> {
+async function until(check: () => boolean | Promise<boolean>, timeoutMs = 500): Promise<void> {
   const deadline = Date.now() + timeoutMs
-  while (!check()) {
+  while (!(await check())) {
     if (Date.now() >= deadline) throw new Error('condition timeout')
     await new Promise((resolve) => setTimeout(resolve, 2))
   }
@@ -95,12 +95,37 @@ describe('server session control', () => {
     })
     expect(registered.response.status).toBe(200)
     expect(registered.body).toEqual({ ok: true, computerId: c })
-    expect((await rpc('computer/get', { id: c })).body.daemonEndpoint).toBe(
-      `http://127.0.0.1:${port}`,
-    )
+    expect(await target.one('SELECT "daemonEndpoint" FROM "computers" WHERE id=$1', [c])).toEqual({
+      daemonEndpoint: `http://127.0.0.1:${port}`,
+    })
     const before = seen.length
     await rpc('session/list', {})
     expect(seen).toHaveLength(before)
+  })
+  it('records a successful existing Daemon RPC as fresh Computer evidence', async () => {
+    const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
+    const seen: string[] = []
+    const port = await daemon(c, seen)
+    await rpc('daemon/computer/register', {
+      computerId: c,
+      instanceId: INSTANCE_ID,
+      daemonUrl: `http://127.0.0.1:${port}`,
+    })
+    await target.client.query('UPDATE "computers" SET "lastSeenAt"=NULL WHERE id=$1', [c])
+
+    const result = await rpc('computer/status', { computerId: c })
+
+    expect(result.response.status).toBe(200)
+    await until(async () =>
+      Boolean(
+        (
+          await target.one<{ lastSeenAt: string | null }>(
+            'SELECT "lastSeenAt"::text AS "lastSeenAt" FROM "computers" WHERE id=$1',
+            [c],
+          )
+        )?.lastSeenAt,
+      ),
+    )
   })
   it('atomically plans desired sessions and dispatches ensure after commit', async () => {
     const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
@@ -144,9 +169,9 @@ describe('server session control', () => {
     })
     expect(failed.response.status).toBe(503)
     expect(failed.body.code).toBe('EndpointUnreachable')
-    expect((await rpc('computer/get', { id: c })).body.daemonEndpoint).toBe(
-      `http://127.0.0.1:${goodPort}`,
-    )
+    expect(await target.one('SELECT "daemonEndpoint" FROM "computers" WHERE id=$1', [c])).toEqual({
+      daemonEndpoint: `http://127.0.0.1:${goodPort}`,
+    })
   })
   it('keeps committed desired state when post-commit delivery fails', async () => {
     const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
@@ -260,9 +285,9 @@ describe('server session control', () => {
     })
     expect(registered.response.status).toBe(200)
     expect(registered.body).toEqual({ ok: true, computerId: c })
-    expect((await rpc('computer/get', { id: c })).body.daemonEndpoint).toBe(
-      `http://127.0.0.1:${port}`,
-    )
+    expect(await target.one('SELECT "daemonEndpoint" FROM "computers" WHERE id=$1', [c])).toEqual({
+      daemonEndpoint: `http://127.0.0.1:${port}`,
+    })
   })
 
   it('rejects daemon URLs that are not plain HTTP origins', async () => {

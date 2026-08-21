@@ -144,7 +144,7 @@ describe('PostgreSQL task event transaction', () => {
       expect(taskPublished).toEqual([])
     })
 
-    expect(globalPublished).toMatchObject([{ type: 'task.updated', task: { id: 1 } }])
+    expect(globalPublished).toEqual([{ type: 'task.updated', taskId: 1 }])
     expect(taskPublished).toMatchObject([{ id: 1, taskId: 1, content: 'committed' }])
   })
 

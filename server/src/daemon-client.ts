@@ -41,12 +41,29 @@ const stopResponse = z.object({ status: z.enum(['stopped', 'already_stopped']) }
 export class DaemonClient {
   private readonly timeoutMs: number
   private readonly fetcher: typeof fetch
-  constructor(options: { timeoutMs?: number; fetch?: typeof fetch } = {}) {
+  private readonly onSuccess: ((endpoint: string) => void) | undefined
+  constructor(
+    options: {
+      timeoutMs?: number
+      fetch?: typeof fetch
+      onSuccess?: (endpoint: string) => void
+    } = {},
+  ) {
     this.timeoutMs = options.timeoutMs ?? 5000
     this.fetcher = options.fetch ?? fetch
+    this.onSuccess = options.onSuccess
   }
   health(e: string, c: number, instanceId: string, r: string, signal?: AbortSignal) {
-    return this.call(e, 'computer/health', { computerId: c, instanceId }, healthResponse, r, signal)
+    return this.call(
+      e,
+      'computer/health',
+      { computerId: c, instanceId },
+      healthResponse,
+      r,
+      signal,
+      this.timeoutMs,
+      false,
+    )
   }
   ensure(
     e: string,
@@ -111,6 +128,7 @@ export class DaemonClient {
     requestId: string,
     externalSignal?: AbortSignal,
     timeoutMs = this.timeoutMs,
+    recordEvidence = true,
   ): Promise<T> {
     const controller = new AbortController(),
       timer = setTimeout(() => controller.abort(), timeoutMs)
@@ -155,6 +173,7 @@ export class DaemonClient {
         'InvalidDaemonResponse',
         'Daemon returned an invalid success response',
       )
+    if (recordEvidence) this.onSuccess?.(endpoint.replace(/\/+$/, ''))
     return p.data
   }
 }

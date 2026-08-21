@@ -282,7 +282,10 @@ it('applies ordered Computer status snapshots without letting duplicates overwri
       'SELECT "lastReportSeq","lastSeenAt" IS NOT NULL AS "seen","lastStatus" FROM "computers" JOIN "sessions" ON "sessions"."computerId"="computers"."id" WHERE "computers"."id"=1',
     ),
   ).toEqual({ lastReportSeq: '1', seen: true, lastStatus: 'turn_error' })
-  expect(published).toHaveLength(1)
+  expect(published).toEqual([
+    { type: 'computer.updated', computerId: 1 },
+    { type: 'session.updated', sessionId: 1, taskId: 1 },
+  ])
 
   const duplicate = await rpc('daemon/computer/reportStatus', {
     computerId: 1,
@@ -294,7 +297,10 @@ it('applies ordered Computer status snapshots without letting duplicates overwri
   expect(await target.one('SELECT "lastStatus" FROM "sessions" WHERE "id"=1')).toEqual({
     lastStatus: 'turn_error',
   })
-  expect(published).toHaveLength(1)
+  expect(published).toEqual([
+    { type: 'computer.updated', computerId: 1 },
+    { type: 'session.updated', sessionId: 1, taskId: 1 },
+  ])
 
   const staleInstance = await rpc('daemon/computer/reportStatus', {
     computerId: 1,

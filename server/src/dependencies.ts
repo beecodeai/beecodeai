@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { Cleaner } from './cleaner.js'
 import { CommittedChangePublisher } from './committed-changes.js'
+import { ComputerReachabilityService } from './computer-reachability.js'
 import { DaemonClient } from './daemon-client.js'
 import type { ServerDatabase } from './db/database.js'
 import { GlobalEventPublisher } from './global-events.js'
@@ -27,6 +28,7 @@ export interface ServerDependencies {
   readonly internalUrl: string
   readonly attachmentDir: string
   readonly daemonClient: DaemonClient
+  readonly computerReachability: ComputerReachabilityService
   readonly coordinator: SessionCoordinator
   readonly statusProjector: StatusProjector
   readonly globalEvents: GlobalEventPublisher
@@ -54,13 +56,27 @@ export function createServerDependencies(
     throw new Error('BEECODEAI_SERVER_INTERNAL_URL must be an HTTP(S) URL')
   const attachmentDir = options.attachmentDir ?? join(process.cwd(), 'data', 'attachments')
   mkdirSync(attachmentDir, { recursive: true })
-  const daemonClient = new DaemonClient(
-    options.daemonTimeoutMs === undefined ? {} : { timeoutMs: options.daemonTimeoutMs },
-  )
   const globalEvents = new GlobalEventPublisher()
+  const computerReachability = new ComputerReachabilityService(db.orm, {
+    publish: (event) => globalEvents.publish(event),
+  })
+  const daemonClient = new DaemonClient({
+    ...(options.daemonTimeoutMs === undefined ? {} : { timeoutMs: options.daemonTimeoutMs }),
+    onSuccess: (endpoint) => {
+      void computerReachability
+        .recordSuccessfulRpc(endpoint)
+        .catch((error) =>
+          console.error('[computer-reachability] failed to record Daemon RPC success:', error),
+        )
+    },
+  })
   const taskEvents = new TaskEventPublisher()
   const committedChanges = new CommittedChangePublisher(globalEvents, taskEvents)
-  const statusProjector = new StatusProjector(db.orm, (event) => globalEvents.publish(event))
+  const statusProjector = new StatusProjector(
+    db.orm,
+    (event) => globalEvents.publish(event),
+    (computerId, at) => computerReachability.notePersistedEvidence(computerId, at),
+  )
   const coordinator = new SessionCoordinator(
     db.orm,
     daemonClient,
@@ -87,6 +103,7 @@ export function createServerDependencies(
     internalUrl,
     attachmentDir,
     daemonClient,
+    computerReachability,
     coordinator,
     statusProjector,
     globalEvents,

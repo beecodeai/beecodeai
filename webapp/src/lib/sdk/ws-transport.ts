@@ -3,7 +3,7 @@
  *
  * v4.3 协议帧：
  *  - global-event 帧（无需订阅）：broadcastToAll 推送给所有 WS 连接
- *    event 是 GlobalStreamEvent（task.created / session.created / session.updated）
+ *    event 是只携带对象 ID 的 GlobalStreamEvent 缓存失效提示
  *  - session-event 帧（Server per-session relay）：subscribe 后才会收到
  *    event 是 StreamEvent（SDKMessage 或 SessionTerminated）
  *

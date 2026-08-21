@@ -1,31 +1,58 @@
 import type { GlobalStreamEvent } from '@/lib/schemas/index.js'
+import { useComputerStore } from '@/services/computer-store.js'
 import { useSessionStore } from '@/services/session-store.js'
 import { useTaskStore } from '@/services/task-store.js'
 
-const refreshes = new Map<string, Promise<unknown>>()
+interface RefreshState {
+  dirty: boolean
+}
 
-function refreshOnce(key: string, refresh: () => Promise<unknown>): void {
-  if (refreshes.has(key)) return
+const refreshes = new Map<string, RefreshState>()
+
+function runRefresh(key: string, state: RefreshState, refresh: () => Promise<unknown>): void {
   const current = refresh().catch((error) => {
     console.warn(`[GlobalEvents] refresh failed for ${key}`, error)
   })
-  refreshes.set(key, current)
   void current.finally(() => {
-    if (refreshes.get(key) === current) refreshes.delete(key)
+    if (refreshes.get(key) !== state) return
+    if (state.dirty) {
+      state.dirty = false
+      runRefresh(key, state, refresh)
+      return
+    }
+    refreshes.delete(key)
   })
+}
+
+function refreshOnce(key: string, refresh: () => Promise<unknown>): void {
+  const existing = refreshes.get(key)
+  if (existing) {
+    existing.dirty = true
+    return
+  }
+  const state = { dirty: false }
+  refreshes.set(key, state)
+  runRefresh(key, state, refresh)
 }
 
 export function handleGlobalEvent(event: GlobalStreamEvent | null | undefined): void {
   if (!event || typeof event !== 'object') return
   if (event.type === 'task.created' || event.type === 'task.updated') {
-    if (!event.task?.id) return
-    refreshOnce(`task:${event.task.id}`, () => useTaskStore.getState().loadTask(event.task.id))
+    if (!event.taskId) return
+    refreshOnce(`task:${event.taskId}`, () => useTaskStore.getState().loadTask(event.taskId))
     return
   }
   if (event.type === 'session.created' || event.type === 'session.updated') {
-    if (!event.session?.id || !event.session.taskId) return
-    refreshOnce(`sessions:${event.session.taskId}`, () =>
-      useSessionStore.getState().fetchSessions(event.session.taskId),
+    if (!event.sessionId || !event.taskId) return
+    refreshOnce(`sessions:${event.taskId}`, () =>
+      useSessionStore.getState().fetchSessions(event.taskId),
+    )
+    return
+  }
+  if (event.type === 'computer.updated') {
+    if (!event.computerId) return
+    refreshOnce(`computer:${event.computerId}`, () =>
+      useComputerStore.getState().refreshComputer(event.computerId),
     )
     return
   }

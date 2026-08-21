@@ -28,12 +28,16 @@ import {
   usageResponse,
 } from './transient-schemas.js'
 
-type Target = { endpoint: string; computerId: number }
+type Target = { endpoint: string; computerId: number; instanceId?: string }
 async function computerTarget(ctx: Parameters<RpcHandler>[0], computerId: number): Promise<Target> {
   const row = await assertComputer(sql(ctx), computerId)
   if (!row.daemonEndpoint)
     throw new RpcError('ComputerOffline', 'Computer is offline', { computerId: computerId })
-  return { endpoint: String(row.daemonEndpoint), computerId }
+  return {
+    endpoint: String(row.daemonEndpoint),
+    computerId,
+    ...(row.instanceId ? { instanceId: String(row.instanceId) } : {}),
+  }
 }
 async function sessionTarget(ctx: Parameters<RpcHandler>[0], sessionId: number): Promise<Target> {
   const [row] = await sql(ctx)
@@ -96,19 +100,29 @@ async function call<T>(
 const computerStatus: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ computerId: IdSchema }).strict(), raw)
   const target = await computerTarget(ctx, p.computerId)
-  return call(
+  if (!target.instanceId)
+    throw new RpcError('ComputerOffline', 'Computer has no registered Daemon instance', {
+      computerId: p.computerId,
+    })
+  const result = await call(
     ctx,
     target,
     'computer/health',
-    { computerId: p.computerId },
+    { computerId: p.computerId, instanceId: target.instanceId },
     z
       .object({
         ok: z.literal(true),
         computerId: z.literal(p.computerId),
+        instanceId: z.literal(target.instanceId),
         buildId: BuildIdSchema.optional(),
       })
       .strict(),
   )
+  return {
+    ok: result.ok,
+    computerId: result.computerId,
+    ...(result.buildId ? { buildId: result.buildId } : {}),
+  }
 }
 const computerResource: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ computerId: IdSchema }).strict(), raw)

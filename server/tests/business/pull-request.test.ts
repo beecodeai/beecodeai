@@ -225,8 +225,9 @@ it('writes exactly one system success comment for concurrent confirmed merges', 
   expect(String(events[0]?.content)).toContain('https://github.com/acme/repo/pull/42')
   expect(published).toHaveLength(1)
   expect(published[0]).toMatchObject({ type: 'pull_request_merged', taskId: 1 })
-  expect(projections).toHaveLength(1)
-  expect(projections[0]).toMatchObject({ type: 'task.updated', task: { id: 1 } })
+  expect(projections.filter((event) => event.type === 'task.updated')).toEqual([
+    { type: 'task.updated', taskId: 1 },
+  ])
 })
 
 it('enriches explicit Markdown PR links in comment and Task Event reads from the latest snapshot', async () => {

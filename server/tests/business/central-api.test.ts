@@ -107,7 +107,36 @@ describe('central business HTTP API', () => {
       installCommand: expected,
     })
     expect((await rpc('computer/list')).body).toMatchObject({
-      items: [{ name: "Boss's laptop" }],
+      items: [
+        {
+          name: "Boss's laptop",
+          reachability: 'unknown',
+          lastSeenAt: null,
+        },
+      ],
+    })
+    expect(JSON.stringify((await rpc('computer/get', { id: body.computerId })).body)).not.toContain(
+      'lastReportSeq',
+    )
+  })
+
+  it('derives Computer reachability from the latest Server observation', async () => {
+    const computerId = (await rpc('computer/create', { name: 'Reachability' })).body
+      .computerId as number
+    await target.client.query('UPDATE "computers" SET "lastSeenAt"=$1 WHERE id=$2', [
+      Date.now(),
+      computerId,
+    ])
+    expect((await rpc('computer/get', { id: computerId })).body).toMatchObject({
+      reachability: 'online',
+    })
+
+    await target.client.query('UPDATE "computers" SET "lastSeenAt"=$1 WHERE id=$2', [
+      Date.now() - 90_001,
+      computerId,
+    ])
+    expect((await rpc('computer/get', { id: computerId })).body).toMatchObject({
+      reachability: 'offline',
     })
   })
 
@@ -525,8 +554,8 @@ describe('central business HTTP API', () => {
         session?.id,
       ]),
     ).toEqual({ desiredState: 'ended', desiredReason: 'abandon' })
-    expect(published).toMatchObject([
-      { type: 'session.updated', session: { id: session?.id, desiredReason: 'abandon' } },
+    expect(published).toEqual([
+      { type: 'session.updated', sessionId: session?.id, taskId: task.id },
     ])
   })
 })

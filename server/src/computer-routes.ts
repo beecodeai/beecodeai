@@ -10,6 +10,7 @@ import {
   parse,
   type Register,
 } from './business-shared.js'
+import { deriveComputerReachability } from './computer-reachability.js'
 import { computers, sessions } from './db/schema.js'
 import { mapPostgresError } from './postgres-errors.js'
 import { RpcError, type RpcHandler } from './rpc.js'
@@ -19,6 +20,18 @@ function shellQuote(value: string) {
 }
 function installCommand(internalUrl: string, computerId: number): string {
   return `./install.sh install --server-url ${shellQuote(internalUrl)} --computer-id ${shellQuote(String(computerId))}`
+}
+
+function computerResponse(row: typeof computers.$inferSelect) {
+  return {
+    id: row.id,
+    name: row.name,
+    reachability: deriveComputerReachability(row.lastSeenAt),
+    lastSeenAt: row.lastSeenAt,
+    deletedAt: row.deletedAt,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  }
 }
 
 const computerCreate: RpcHandler = async (ctx, raw) => {
@@ -41,20 +54,21 @@ const computerCreate: RpcHandler = async (ctx, raw) => {
 
 const computerList: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ includeDeleted: z.boolean().optional() }), raw)
+  const rows = await db(ctx)
+    .select()
+    .from(computers)
+    .where(p.includeDeleted ? undefined : isNull(computers.deletedAt))
+    .orderBy(asc(computers.createdAt), asc(computers.id))
   return {
-    items: await db(ctx)
-      .select()
-      .from(computers)
-      .where(p.includeDeleted ? undefined : isNull(computers.deletedAt))
-      .orderBy(asc(computers.createdAt), asc(computers.id)),
+    items: rows.map(computerResponse),
   }
 }
 
 const computerGet: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
-  const row = await getRow(db(ctx), 'computers', p.id)
+  const [row] = await db(ctx).select().from(computers).where(eq(computers.id, p.id))
   if (!row) throw new RpcError('ComputerNotFound', 'Computer not found', { computerId: p.id })
-  return row
+  return computerResponse(row)
 }
 
 const computerRename: RpcHandler = async (ctx, raw) => {
@@ -66,7 +80,7 @@ const computerRename: RpcHandler = async (ctx, raw) => {
       .where(eq(computers.id, p.id))
       .returning()
     if (!updated) throw new RpcError('ComputerNotFound', 'Computer not found', { computerId: p.id })
-    return updated
+    return computerResponse(updated)
   } catch (error) {
     throw mapPostgresError(error)
   }
@@ -149,6 +163,7 @@ const computerRegister: RpcHandler = async (ctx, raw) => {
       'DaemonInstanceSuperseded',
       'Computer registration changed while endpoint identity was checked',
     )
+  ctx.deps.computerReachability.notePersistedEvidence(p.computerId, at)
   queueMicrotask(() => ctx.deps.coordinator.enqueueComputer(p.computerId))
   return { ok: true, computerId: p.computerId }
 }
