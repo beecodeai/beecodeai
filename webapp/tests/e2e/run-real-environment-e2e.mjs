@@ -358,6 +358,7 @@ export async function runRealEnvironmentE2E(argv = process.argv.slice(2), option
           ...process.env,
           PLAYWRIGHT_BASE_URL: networkMarker.webappUrl,
           PLAYWRIGHT_SERVER_URL: networkMarker.serverUrl,
+          ST5_DAEMON_PORT: String(networkMarker.daemonPort),
           ST5_RUN_PREFIX: prefix,
           ST5_ACCEPTANCE_ENV_FILE: acceptanceEnvFile,
           ST5_PHASE: phase,

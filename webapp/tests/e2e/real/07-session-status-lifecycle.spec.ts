@@ -75,13 +75,35 @@ async function findRuntimeWorkerPid(sessionId: number, workdir: string): Promise
   throw new Error(`Runtime Worker not found for Session ${sessionId}`)
 }
 
+async function findAcceptanceDaemonPid(port: string): Promise<number> {
+  for (const entry of await readdir('/proc')) {
+    if (!/^\d+$/u.test(entry)) continue
+    try {
+      const command = (await readFile(`/proc/${entry}/cmdline`, 'utf8')).split('\0')
+      if (!command.includes('dist/index.js')) continue
+      const environment = (await readFile(`/proc/${entry}/environ`, 'utf8')).split('\0')
+      if (
+        environment.includes('BEECODEAI_ENV=acceptance') &&
+        environment.includes(`BEECODEAI_PORT=${port}`)
+      ) {
+        return Number(entry)
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    }
+  }
+  throw new Error(`Acceptance Daemon not found on port ${port}`)
+}
+
 test('real LLM Session lifecycle keeps reusable identity and exposes failures', async ({
   page,
   request,
 }, testInfo) => {
-  test.setTimeout(300_000)
+  test.setTimeout(360_000)
   const envFile = process.env.ST5_ACCEPTANCE_ENV_FILE
+  const daemonPort = process.env.ST5_DAEMON_PORT
   if (!envFile) throw new Error('ST5_ACCEPTANCE_ENV_FILE is required')
+  if (!daemonPort) throw new Error('ST5_DAEMON_PORT is required')
   const computer = await anchorComputer(request)
   const repositoryPath = resolve('tmp', `${runPrefix}-session-lifecycle`)
   const agentName = `${runPrefix} Session Agent`
@@ -183,6 +205,18 @@ test('real LLM Session lifecycle keeps reusable identity and exposes failures', 
       contentType: 'image/png',
     })
 
+    await rpc(request, 'session/close', { sessionId: firstSession.id })
+    await page.reload()
+    await expect(
+      page.locator('[data-state="closed"]').filter({ hasText: agentName }).last(),
+    ).toBeVisible()
+    const failedClosedScreenshot = testInfo.outputPath('session-runtime-failed-closed.png')
+    await page.screenshot({ path: failedClosedScreenshot, fullPage: true })
+    await testInfo.attach('session-runtime-failed-closed', {
+      path: failedClosedScreenshot,
+      contentType: 'image/png',
+    })
+
     await rpc(request, 'comment/create', {
       taskId: task.id,
       content: `Runtime 已恢复后，请通过任务评论回复 ${recoveredReply}。`,
@@ -231,6 +265,54 @@ test('real LLM Session lifecycle keeps reusable identity and exposes failures', 
         { timeout: 60_000 },
       )
       .toEqual({ count: 1, id: firstSession.id, state: 'active' })
+
+    const daemonPid = await findAcceptanceDaemonPid(daemonPort)
+    process.kill(daemonPid, 'SIGSTOP')
+    try {
+      await rpc(request, 'session/close', { sessionId: firstSession.id })
+      await page.reload()
+      await expect(
+        page.locator('[data-state="stopping"]').filter({ hasText: agentName }).last(),
+      ).toBeVisible()
+      const stoppingScreenshot = testInfo.outputPath('session-stopping.png')
+      await page.screenshot({ path: stoppingScreenshot, fullPage: true })
+      await testInfo.attach('session-stopping', {
+        path: stoppingScreenshot,
+        contentType: 'image/png',
+      })
+
+      await expect
+        .poll(
+          async () =>
+            (
+              await rpc<{ reachability: string }>(request, 'computer/get', {
+                id: computer.id,
+              })
+            ).reachability,
+          { timeout: 130_000 },
+        )
+        .toBe('offline')
+      await page.reload()
+      await expect(
+        page.locator('[data-state="unknown"]').filter({ hasText: agentName }).last(),
+      ).toBeVisible()
+      const unknownScreenshot = testInfo.outputPath('session-computer-offline.png')
+      await page.screenshot({ path: unknownScreenshot, fullPage: true })
+      await testInfo.attach('session-computer-offline', {
+        path: unknownScreenshot,
+        contentType: 'image/png',
+      })
+    } finally {
+      process.kill(daemonPid, 'SIGCONT')
+    }
+    await expect
+      .poll(
+        async () =>
+          (await rpc<{ reachability: string }>(request, 'computer/get', { id: computer.id }))
+            .reachability,
+        { timeout: 60_000 },
+      )
+      .toBe('online')
 
     await rpc(request, 'session/abandon', { sessionId: firstSession.id })
     await rpc(request, 'comment/create', {
