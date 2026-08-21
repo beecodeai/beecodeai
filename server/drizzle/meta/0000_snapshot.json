@@ -301,25 +301,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "instanceId": {
-          "name": "instanceId",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "lastReportSeq": {
-          "name": "lastReportSeq",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "lastSeenAt": {
-          "name": "lastSeenAt",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
         "deletedAt": {
           "name": "deletedAt",
           "type": "bigint",
@@ -364,10 +345,6 @@
         "computers_name_nonempty": {
           "name": "computers_name_nonempty",
           "value": "length(trim(\"computers\".\"name\")) > 0"
-        },
-        "computers_lastReportSeq": {
-          "name": "computers_lastReportSeq",
-          "value": "\"computers\".\"lastReportSeq\" >= 0"
         }
       },
       "isRLSEnabled": false
