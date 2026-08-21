@@ -7,7 +7,6 @@ import { recurringCursor } from './recurrence.js'
 import { closeTaskAndChainRecurring, triggerRecurringTask } from './recurring-task.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
-import { planSessionTarget } from './session-planner.js'
 import {
   type Author,
   type LockedTask,
@@ -18,18 +17,38 @@ import {
 
 const workflow: Record<
   string,
-  { from: string[]; to: string; actor: 'human' | 'executor' | 'reviewer' | 'human-or-reviewer' }
+  {
+    from: string[]
+    to: string
+    actor: 'human' | 'executor' | 'reviewer' | 'human-or-reviewer'
+  }
 > = {
-  propose: { from: ['discussing', 'proposed'], to: 'proposed', actor: 'reviewer' },
+  propose: {
+    from: ['discussing', 'proposed'],
+    to: 'proposed',
+    actor: 'reviewer',
+  },
   'approve-proposal': { from: ['proposed'], to: 'developing', actor: 'human' },
-  'request-review': { from: ['developing'], to: 'reviewing', actor: 'executor' },
-  'request-changes': { from: ['reviewing'], to: 'developing', actor: 'reviewer' },
+  'request-review': {
+    from: ['developing'],
+    to: 'reviewing',
+    actor: 'executor',
+  },
+  'request-changes': {
+    from: ['reviewing'],
+    to: 'developing',
+    actor: 'reviewer',
+  },
   'approve-for-acceptance': {
     from: ['reviewing', 'acceptance'],
     to: 'acceptance',
     actor: 'reviewer',
   },
-  reject: { from: ['acceptance'], to: 'developing', actor: 'human-or-reviewer' },
+  reject: {
+    from: ['acceptance'],
+    to: 'developing',
+    actor: 'human-or-reviewer',
+  },
   accept: { from: ['acceptance'], to: 'done', actor: 'human' },
   rediscuss: {
     from: ['proposed', 'developing', 'reviewing', 'acceptance', 'done'],
@@ -154,7 +173,11 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
       const recurrenceRule =
         input.recurrenceRule === undefined ? current.recurrenceRule : input.recurrenceRule
       const dtstart = input.dtstart === undefined ? current.dtstart : input.dtstart
-      const nextRunAt = recurringCursor({ enabled: isRecurring, recurrenceRule, dtstart })
+      const nextRunAt = recurringCursor({
+        enabled: isRecurring,
+        recurrenceRule,
+        dtstart,
+      })
       const [task] = await tx
         .update(tasks)
         .set({
@@ -187,7 +210,11 @@ const taskAuto: RpcHandler = async (ctx, raw) => {
     const at = Date.now()
     const [task] = await tx
       .update(tasks)
-      .set({ autoFollowUpEnabled: input.enabled, autoFollowUpLastActivityAt: at, updatedAt: at })
+      .set({
+        autoFollowUpEnabled: input.enabled,
+        autoFollowUpLastActivityAt: at,
+        updatedAt: at,
+      })
       .where(eq(tasks.id, input.id))
       .returning()
     if (!task) objectNotFound('task', input.id)
@@ -227,15 +254,6 @@ const taskLifecycle =
             { taskId: input.id, type: 'task_reopened', author, at },
             changes,
           )
-          await (
-            planSessionTarget as unknown as (
-              tx: TaskTransaction,
-              taskId: number,
-              at: number,
-              options: undefined,
-              changes: CommittedChangeSet,
-            ) => Promise<void>
-          )(tx, input.id, at, undefined, changes)
         }
         return requiredTask(tx, input.id)
       },
@@ -270,7 +288,10 @@ export async function linkTasks(
 
 const taskLink: RpcHandler = async (ctx, raw) => {
   const input = parse(
-    z.object({ id: z.number().int().positive(), relatedId: z.number().int().positive() }),
+    z.object({
+      id: z.number().int().positive(),
+      relatedId: z.number().int().positive(),
+    }),
     raw,
   )
   const author = await Promise.resolve(resolveRequestAuthor(ctx))

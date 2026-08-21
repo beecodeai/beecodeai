@@ -2,7 +2,6 @@ import { and, desc, eq, exists, gt, inArray, ne } from 'drizzle-orm'
 import { z } from 'zod'
 import { parseAttachmentRef } from './attachment-ref.js'
 import { IdSchema, objectNotFound, parse, type Register, taskRow } from './business-shared.js'
-import type { CommittedChangeSet } from './committed-changes.js'
 import {
   agents,
   attachments,
@@ -17,27 +16,8 @@ import { enrichPullRequestLinks } from './pull-request-links.js'
 import { recurringCursor } from './recurrence.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
-import { planSessionTarget } from './session-planner.js'
 import { planAgentChanges, type RequestedTaskAgentChange } from './task-agent-changes.js'
-import { lockTaskRows, recordTaskEvent, type TaskTransaction, taskEventRow } from './task-events.js'
-
-async function projectSessionTarget(
-  tx: TaskTransaction,
-  changes: CommittedChangeSet,
-  taskId: number,
-  at: number,
-  options?: { endReason?: 'agent_paused' },
-): Promise<void> {
-  await (
-    planSessionTarget as unknown as (
-      tx: TaskTransaction,
-      taskId: number,
-      at: number,
-      options: { endReason?: 'agent_paused' } | undefined,
-      changes: CommittedChangeSet,
-    ) => Promise<void>
-  )(tx, taskId, at, options, changes)
-}
+import { lockTaskRows, recordTaskEvent, taskEventRow } from './task-events.js'
 
 const taskCreate: RpcHandler = async (ctx, raw) => {
   const input = parse(
@@ -188,7 +168,10 @@ const changeSchema = z.discriminatedUnion('action', [
 
 const updateAgents: RpcHandler = async (ctx, raw) => {
   const input = parse(
-    z.object({ id: z.number().int().positive(), changes: z.array(changeSchema).min(1) }),
+    z.object({
+      id: z.number().int().positive(),
+      changes: z.array(changeSchema).min(1),
+    }),
     raw,
   )
   const author = await resolveRequestAuthor(ctx)
@@ -270,7 +253,6 @@ const updateAgents: RpcHandler = async (ctx, raw) => {
         },
         changes,
       )
-    await projectSessionTarget(tx, changes, input.id, Date.now(), { endReason: 'agent_paused' })
     return (await lockTaskRows(tx, [input.id]))[0] ?? current
   })
   ctx.deps.coordinator.wakeTask(input.id)

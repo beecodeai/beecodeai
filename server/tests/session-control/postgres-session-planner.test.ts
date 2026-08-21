@@ -1,7 +1,10 @@
+import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, expect, it } from 'vitest'
+import { createCommittedChangeSet } from '../../src/committed-changes.js'
 import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
 import { agents, computers, repos, sessions, tasks } from '../../src/db/schema.js'
 import { planSessionTarget } from '../../src/session-planner.js'
+import { recordTaskEvent } from '../../src/task-events.js'
 import { createTestDatabase, type TestDatabase } from '../fixtures/postgres.js'
 
 let provisioned: TestDatabase
@@ -51,9 +54,160 @@ it('creates one active session when concurrent planners target the same task and
 
   const rows = await db.orm.select().from(sessions)
   expect(rows).toHaveLength(1)
-  expect(rows[0]).toMatchObject({ taskId: 1, agentId: 1, desiredState: 'active' })
+  expect(rows[0]).toMatchObject({
+    taskId: 1,
+    agentId: 1,
+    desiredState: 'active',
+  })
   expect([...first.ensure, ...second.ensure]).toHaveLength(2)
   expect(new Set([...first.ensure, ...second.ensure].map((item) => item.sessionId))).toEqual(
     new Set([rows[0]?.id]),
   )
+})
+
+it('reactivates the newest reusable ended session and clears its end metadata', async () => {
+  await db.orm.insert(sessions).values([
+    {
+      id: 10,
+      taskId: 1,
+      agentId: 1,
+      computerId: 1,
+      desiredState: 'ended',
+      desiredReason: 'close',
+      desiredEndedAt: 10,
+      createdAt: 1,
+      updatedAt: 10,
+    },
+    {
+      id: 11,
+      taskId: 1,
+      agentId: 1,
+      computerId: 1,
+      desiredState: 'ended',
+      desiredReason: 'task_lifecycle',
+      desiredEndedAt: 20,
+      createdAt: 2,
+      updatedAt: 20,
+    },
+  ])
+
+  const plan = await planSessionTarget(db.orm, 1, 30)
+
+  const rows = await db.orm.select().from(sessions)
+  expect(rows).toHaveLength(2)
+  expect(rows.find((row) => row.id === 11)).toMatchObject({
+    desiredState: 'active',
+    desiredReason: null,
+    desiredEndedAt: null,
+    updatedAt: 30,
+  })
+  expect(plan.ensure).toEqual([{ sessionId: 11, taskId: 1, agentId: 1, computerId: 1 }])
+})
+
+it('creates a new session when ended history is permanently abandoned', async () => {
+  await db.orm.insert(sessions).values([
+    {
+      id: 10,
+      taskId: 1,
+      agentId: 1,
+      computerId: 1,
+      desiredState: 'ended',
+      desiredReason: 'abandon',
+      desiredEndedAt: 10,
+      createdAt: 1,
+      updatedAt: 10,
+    },
+    {
+      id: 11,
+      taskId: 1,
+      agentId: 1,
+      computerId: 1,
+      desiredState: 'ended',
+      desiredReason: 'computer_deleted',
+      desiredEndedAt: 20,
+      createdAt: 2,
+      updatedAt: 20,
+    },
+  ])
+
+  const plan = await planSessionTarget(db.orm, 1, 30)
+
+  const rows = await db.orm.select().from(sessions)
+  expect(rows).toHaveLength(3)
+  const active = rows.find((row) => row.desiredState === 'active')
+  expect(active?.id).not.toBe(10)
+  expect(active?.id).not.toBe(11)
+  expect(plan.ensure).toEqual([{ sessionId: active?.id, taskId: 1, agentId: 1, computerId: 1 }])
+})
+
+it('reactivates the session in the same transaction that records an agent-visible event', async () => {
+  await db.orm.insert(sessions).values({
+    id: 10,
+    taskId: 1,
+    agentId: 1,
+    computerId: 1,
+    desiredState: 'ended',
+    desiredReason: 'close',
+    desiredEndedAt: 10,
+    createdAt: 1,
+    updatedAt: 10,
+  })
+
+  const changes = createCommittedChangeSet()
+  await db.orm.transaction(async (tx) => {
+    await recordTaskEvent(
+      tx,
+      {
+        taskId: 1,
+        type: 'comment',
+        author: { type: 'human', id: null, taskId: null },
+        content: 'continue',
+        at: 20,
+      },
+      changes,
+    )
+    const [inside] = await tx.select().from(sessions).where(eq(sessions.id, 10))
+    expect(inside?.desiredState).toBe('active')
+  })
+
+  expect(changes.sessions.get(10)).toMatchObject({ kind: 'updated' })
+})
+
+it('reopens a task with every agent paused and no active session', async () => {
+  await db.orm.insert(sessions).values({
+    id: 10,
+    taskId: 1,
+    agentId: 1,
+    computerId: 1,
+    desiredState: 'active',
+    createdAt: 1,
+    updatedAt: 1,
+  })
+  await db.orm.update(tasks).set({ status: 'closed', closedAt: 10 }).where(eq(tasks.id, 1))
+
+  await db.orm.transaction((tx) =>
+    recordTaskEvent(
+      tx,
+      {
+        taskId: 1,
+        type: 'task_reopened',
+        author: { type: 'human', id: null, taskId: null },
+        at: 20,
+      },
+      createCommittedChangeSet(),
+    ),
+  )
+
+  const [task] = await db.orm.select().from(tasks).where(eq(tasks.id, 1))
+  const [session] = await db.orm.select().from(sessions).where(eq(sessions.id, 10))
+  expect(task).toMatchObject({
+    status: 'open',
+    agentIds: [],
+    pausedAgentIds: [1],
+  })
+  expect(session).toMatchObject({
+    desiredState: 'ended',
+    desiredReason: 'task_lifecycle',
+    desiredEndedAt: 20,
+  })
 })
