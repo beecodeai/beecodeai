@@ -94,17 +94,20 @@ describe('central business HTTP API', () => {
     }
   })
 
-  it('creates computers and returns a safely quoted install command', async () => {
+  it('creates computers and serves a contract-correct install command by id', async () => {
     const { response, body } = await rpc('computer/create', {
       name: "Boss's laptop",
     })
     expect(response.status).toBe(200)
     expect(body.computerId).toEqual(expect.any(Number))
-    const expected = `./install.sh install --server-url 'http://server.tailnet.test:9630' --computer-id '${body.computerId}'`
-    expect(body.installCommand).toBe(expected)
-    expect((await rpc('computer/installCommand', { id: body.computerId })).body).toEqual({
+    expect(body.installCommand).toBeUndefined()
+    const expected = `./install.sh --server-url 'http://server.tailnet.test:9630' --computer-id '${body.computerId}'`
+    const installed = await rpc('computer/installCommand', { id: body.computerId })
+    expect(installed.response.status).toBe(200)
+    expect(installed.body).toEqual({
       computerId: body.computerId,
-      installCommand: expected,
+      serverUrl: 'http://server.tailnet.test:9630',
+      posixCommand: expected,
     })
     expect((await rpc('computer/list')).body).toMatchObject({
       items: [

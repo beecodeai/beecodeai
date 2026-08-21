@@ -15,9 +15,15 @@ export type Computer = z.infer<typeof ComputerSchema>
 
 export const CreateComputerResultSchema = z.object({
   computerId: z.number().int().positive().safe(),
-  installCommand: z.string().min(1),
 })
 export type CreateComputerResult = z.infer<typeof CreateComputerResultSchema>
+
+export const InstallCommandResultSchema = z.object({
+  computerId: z.number().int().positive().safe(),
+  serverUrl: z.string().min(1),
+  posixCommand: z.string().min(1),
+})
+export type InstallCommandResult = z.infer<typeof InstallCommandResultSchema>
 
 export const DeleteComputerResultSchema = z.object({ deleted: z.literal(true) })
 export type DeleteComputerResult = z.infer<typeof DeleteComputerResultSchema>

@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Computer, ComputerResource, CreateComputerResult } from '@/lib/schemas/computers-api'
+import type { Computer, ComputerResource } from '@/lib/schemas/computers-api'
 import { isSdkError } from '@/lib/sdk'
 import type { HealthStatus } from '@/pages/computers/resource-format'
 import { deriveHealth } from '@/pages/computers/resource-format'
@@ -19,16 +19,14 @@ interface ComputerState {
   computers: Computer[]
   loading: boolean
   error: string | null
-  creationResult: CreateComputerResult | null
   healthByComputerId: Record<number, ComputerHealthEntry>
   fetchComputers(): Promise<void>
   refreshComputer(computerId: number): Promise<void>
-  createComputer(name: string): Promise<CreateComputerResult>
+  createComputer(name: string): Promise<Computer>
   renameComputer(id: number, name: string): Promise<void>
   deleteComputer(id: number): Promise<void>
   refreshComputerHealth(computerId: number): Promise<void>
   refreshComputerHealthList(computerIds: number[]): Promise<void>
-  clearCreationResult(): void
   reset(): void
 }
 
@@ -57,7 +55,6 @@ const initialState = {
   computers: [] as Computer[],
   loading: false,
   error: null as string | null,
-  creationResult: null as CreateComputerResult | null,
   healthByComputerId: {} as Record<number, ComputerHealthEntry>,
 }
 
@@ -94,8 +91,8 @@ export const useComputerStore = create<ComputerState>()((set) => ({
     try {
       const result = await client.computer.create({ name: name.trim() })
       const created = await client.computer.get({ id: result.computerId })
-      set((state) => ({ computers: [...state.computers, created], creationResult: result }))
-      return result
+      set((state) => ({ computers: [...state.computers, created] }))
+      return created
     } catch (error) {
       if (isOutcomeUnknown(error)) {
         set({ computers: await client.computer.list() })
@@ -289,7 +286,6 @@ export const useComputerStore = create<ComputerState>()((set) => ({
       computerIds.map((id) => useComputerStore.getState().refreshComputerHealth(id)),
     )
   },
-  clearCreationResult: () => set({ creationResult: null }),
   reset: () => {
     healthGeneration += 1
     healthInFlight.clear()

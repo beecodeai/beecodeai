@@ -52,7 +52,9 @@ it('creates named product objects with Server-generated numeric IDs', async () =
   const computer = await rpc('computer/create', { id: 'ignored', name: '  开发电脑  ' })
   expect(computer.response.status).toBe(200)
   expect(computer.body).toMatchObject({ computerId: 1 })
-  expect(computer.body.installCommand).toContain("--computer-id '1'")
+  expect((await rpc('computer/installCommand', { id: 1 })).body.posixCommand).toBe(
+    "./install.sh --server-url 'https://center.example.test' --computer-id '1'",
+  )
 
   const provider = await rpc('modelProvider/create', { id: 'ignored', name: '供应商' })
   const credential = await rpc('credential/create', { id: 'ignored', name: '凭证' })

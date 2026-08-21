@@ -18,8 +18,8 @@ import { RpcError, type RpcHandler } from './rpc.js'
 function shellQuote(value: string) {
   return `'${value.replaceAll("'", `'"'"'`)}'`
 }
-function installCommand(internalUrl: string, computerId: number): string {
-  return `./install.sh install --server-url ${shellQuote(internalUrl)} --computer-id ${shellQuote(String(computerId))}`
+function posixInstallCommand(internalUrl: string, computerId: number): string {
+  return `./install.sh --server-url ${shellQuote(internalUrl)} --computer-id ${shellQuote(String(computerId))}`
 }
 
 function computerResponse(row: typeof computers.$inferSelect) {
@@ -43,10 +43,7 @@ const computerCreate: RpcHandler = async (ctx, raw) => {
       .values({ name: p.name, createdAt: time, updatedAt: time })
       .returning({ id: computers.id })
     if (!created) throw new Error('Computer insert returned no row')
-    return {
-      computerId: created.id,
-      installCommand: installCommand(ctx.deps.internalUrl, created.id),
-    }
+    return { computerId: created.id }
   } catch (error) {
     throw mapPostgresError(error)
   }
@@ -89,7 +86,11 @@ const computerRename: RpcHandler = async (ctx, raw) => {
 const computerInstall: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
   await assertComputer(db(ctx), p.id)
-  return { computerId: p.id, installCommand: installCommand(ctx.deps.internalUrl, p.id) }
+  return {
+    computerId: p.id,
+    serverUrl: ctx.deps.internalUrl,
+    posixCommand: posixInstallCommand(ctx.deps.internalUrl, p.id),
+  }
 }
 
 const computerRegister: RpcHandler = async (ctx, raw) => {
