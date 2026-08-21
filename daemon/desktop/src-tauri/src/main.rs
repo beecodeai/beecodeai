@@ -1,12 +1,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use serde::Serialize;
 use std::env;
 use std::ffi::OsStr;
 use std::fs;
-use std::process::Command;
 use std::path::PathBuf;
+use std::process::Command;
 use std::sync::{Mutex, OnceLock};
-use serde::Serialize;
 use tauri::Manager;
 
 const BUILD_ID: &str = match option_env!("BEECODEAI_BUILD_ID") {
@@ -136,8 +136,14 @@ fn status() -> Result<UiStatus, String> {
     let status: serde_json::Value = serde_json::from_str(&output)
         .map_err(|error| format!("invalid daemon status response: {error}"))?;
     Ok(UiStatus {
-        configured: status.get("configured").and_then(serde_json::Value::as_bool).unwrap_or(false),
-        server_url: status.get("serverUrl").and_then(serde_json::Value::as_str).map(str::to_owned),
+        configured: status
+            .get("configured")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false),
+        server_url: status
+            .get("serverUrl")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned),
         computer_id: status.get("computerId").and_then(serde_json::Value::as_u64),
         output: output.trim().to_owned(),
         register_state: status
@@ -152,7 +158,9 @@ fn status() -> Result<UiStatus, String> {
 
 #[tauri::command]
 fn save_config(server_url: String, computer_id: String) -> Result<String, String> {
-    let _guard = lifecycle_lock().lock().map_err(|_| "lifecycle lock poisoned".to_owned())?;
+    let _guard = lifecycle_lock()
+        .lock()
+        .map_err(|_| "lifecycle lock poisoned".to_owned())?;
     if server_url.trim().is_empty() || computer_id.trim().is_empty() {
         return Err("Server URL 和 Computer ID 不能为空".to_owned());
     }
@@ -173,7 +181,9 @@ fn save_config(server_url: String, computer_id: String) -> Result<String, String
 
 #[tauri::command]
 fn restart_daemon() -> Result<String, String> {
-    let _guard = lifecycle_lock().lock().map_err(|_| "lifecycle lock poisoned".to_owned())?;
+    let _guard = lifecycle_lock()
+        .lock()
+        .map_err(|_| "lifecycle lock poisoned".to_owned())?;
     let result = run_daemon_cli(&["daemon", "restart"])?;
     wait_for_health()?;
     if let Ok(mut error) = startup_error().lock() {
@@ -210,7 +220,11 @@ fn start_configured_daemon() -> Result<(), String> {
     let output = run_daemon_cli(&["daemon", "status", "--json"])?;
     let status = serde_json::from_str::<serde_json::Value>(&output)
         .map_err(|error| format!("invalid daemon status response: {error}"))?;
-    if status.get("configured").and_then(serde_json::Value::as_bool) == Some(true) {
+    if status
+        .get("configured")
+        .and_then(serde_json::Value::as_bool)
+        == Some(true)
+    {
         run_daemon_cli(&["daemon", "start"])?;
     }
     Ok(())
@@ -235,7 +249,9 @@ fn open_logs() -> Result<(), String> {
 
 #[tauri::command]
 fn quit_daemon(app: tauri::AppHandle) -> Result<(), String> {
-    let _guard = lifecycle_lock().lock().map_err(|_| "lifecycle lock poisoned".to_owned())?;
+    let _guard = lifecycle_lock()
+        .lock()
+        .map_err(|_| "lifecycle lock poisoned".to_owned())?;
     fs::write(quit_marker_path(), b"quit\n").map_err(|error| error.to_string())?;
     run_daemon_cli(&["daemon", "stop"])?;
     let autostart = hidden_command(OsStr::new("powershell.exe"))
@@ -260,7 +276,11 @@ fn run_gui(start_hidden: bool) {
     if manual_open_clears_quit_marker(start_hidden) {
         let _ = fs::remove_file(quit_marker_path());
     }
-    if let Err(error) = if start_hidden { Ok(()) } else { start_configured_daemon() } {
+    if let Err(error) = if start_hidden {
+        Ok(())
+    } else {
+        start_configured_daemon()
+    } {
         if let Ok(mut startup) = startup_error().lock() {
             *startup = Some(error);
         }
@@ -299,7 +319,12 @@ fn run_gui(start_hidden: bool) {
                 }
             })
             .on_tray_icon_event(|tray, event| {
-                if let tauri::tray::TrayIconEvent::Click { button, button_state, .. } = event {
+                if let tauri::tray::TrayIconEvent::Click {
+                    button,
+                    button_state,
+                    ..
+                } = event
+                {
                     if button == tauri::tray::MouseButton::Left
                         && button_state == tauri::tray::MouseButtonState::Up
                     {
@@ -321,14 +346,23 @@ fn run_gui(start_hidden: bool) {
                 let _ = window.hide();
             }
         })
-        .invoke_handler(tauri::generate_handler![status, save_config, restart_daemon, open_logs, quit_daemon])
+        .invoke_handler(tauri::generate_handler![
+            status,
+            save_config,
+            restart_daemon,
+            open_logs,
+            quit_daemon
+        ])
         .run(tauri::generate_context!())
         .expect("error while running BeeCodeAI desktop");
 }
 
 fn main() {
     let args: Vec<String> = env::args().collect();
-    if args.iter().any(|arg| arg == "--version" || arg == "--build-id") {
+    if args
+        .iter()
+        .any(|arg| arg == "--version" || arg == "--build-id")
+    {
         println!("{BUILD_ID}");
         return;
     }
