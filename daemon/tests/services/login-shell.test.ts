@@ -1,5 +1,13 @@
 import { execFileSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -25,6 +33,45 @@ function isolatedLoginEnv(home: string): Record<string, string> {
       LANG: 'C.UTF-8',
     },
   })
+}
+
+interface ProcessGroupMarker {
+  directory: string
+  leader: string
+  child: string
+}
+
+function createProcessGroupMarker(): ProcessGroupMarker {
+  const root = join(process.cwd(), 'tmp', 'login-shell-process-groups')
+  mkdirSync(root, { recursive: true })
+  const directory = mkdtempSync(join(root, 'case-'))
+  return { directory, leader: join(directory, 'leader.pid'), child: join(directory, 'child.pid') }
+}
+
+function markerCommand(marker: ProcessGroupMarker, tail: string): string {
+  return `echo $$ > ${JSON.stringify(marker.leader)}; sleep 30 & echo $! > ${JSON.stringify(marker.child)}; ${tail}`
+}
+
+function expectMarkedProcessGroupGone(marker: ProcessGroupMarker): void {
+  const leaderPid = Number(readFileSync(marker.leader, 'utf8'))
+  const childPid = Number(readFileSync(marker.child, 'utf8'))
+  expect(() => process.kill(childPid, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }))
+  expect(() => process.kill(-leaderPid, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }))
+}
+
+function cleanupMarkedProcessGroup(marker: ProcessGroupMarker): void {
+  for (const path of [marker.leader, marker.child]) {
+    if (!existsSync(path)) continue
+    const pid = Number(readFileSync(path, 'utf8'))
+    if (!Number.isSafeInteger(pid) || pid <= 0) continue
+    try {
+      process.kill(-pid, 'SIGKILL')
+    } catch {}
+    try {
+      process.kill(pid, 'SIGKILL')
+    } catch {}
+  }
+  rmSync(marker.directory, { recursive: true, force: true })
 }
 
 describe('buildLoginSeed', () => {
@@ -146,34 +193,87 @@ describe('buildLoginShellInvocation', () => {
 
 describe('runLoginShellCommand', () => {
   it('preserves success when a detached background child outlives the leader', async () => {
-    const marker = join(mkdtempSync(join(tmpdir(), 'login-shell-pgid-')), 'pid')
-    await expect(
-      runLoginShellCommand({
-        cwd: process.cwd(),
-        command: `sleep 30 & echo $! > ${JSON.stringify(marker)}; exit 0`,
-        timeoutMs: 2_000,
-        captureStdout: true,
-        label: 'background-success-test',
-      }),
-    ).resolves.toEqual(Buffer.alloc(0))
-    expect(() => process.kill(Number(readFileSync(marker, 'utf8')), 0)).toThrow()
-    rmSync(marker, { force: true })
+    const marker = createProcessGroupMarker()
+    try {
+      await expect(
+        runLoginShellCommand({
+          cwd: process.cwd(),
+          command: markerCommand(marker, 'exit 0'),
+          timeoutMs: 2_000,
+          captureStdout: true,
+          label: 'background-success-test',
+        }),
+      ).resolves.toEqual(Buffer.alloc(0))
+      expectMarkedProcessGroupGone(marker)
+    } finally {
+      cleanupMarkedProcessGroup(marker)
+    }
   })
 
   it('preserves nonzero exit when a detached background child outlives the leader', async () => {
-    const marker = join(mkdtempSync(join(tmpdir(), 'login-shell-pgid-')), 'pid')
-    await expect(
-      runLoginShellCommand({
-        cwd: process.cwd(),
-        command: `sleep 30 & echo $! > ${JSON.stringify(marker)}; exit 7`,
-        timeoutMs: 2_000,
-        captureStdout: true,
-        label: 'background-failure-test',
-      }),
-    ).rejects.toMatchObject({ kind: 'nonzero_exit', exitCode: 7 })
-    expect(() => process.kill(Number(readFileSync(marker, 'utf8')), 0)).toThrow()
-    rmSync(marker, { force: true })
+    const marker = createProcessGroupMarker()
+    try {
+      await expect(
+        runLoginShellCommand({
+          cwd: process.cwd(),
+          command: markerCommand(marker, 'exit 7'),
+          timeoutMs: 2_000,
+          captureStdout: true,
+          label: 'background-failure-test',
+        }),
+      ).rejects.toMatchObject({ kind: 'nonzero_exit', exitCode: 7 })
+      expectMarkedProcessGroupGone(marker)
+    } finally {
+      cleanupMarkedProcessGroup(marker)
+    }
   })
+
+  it.skipIf(process.platform === 'win32')(
+    'preserves timeout when a detached background child holds the process group',
+    async () => {
+      const marker = createProcessGroupMarker()
+      try {
+        await expect(
+          runLoginShellCommand({
+            cwd: process.cwd(),
+            command: markerCommand(marker, 'wait'),
+            timeoutMs: 25,
+            captureStdout: true,
+            label: 'background-timeout-test',
+          }),
+        ).rejects.toMatchObject({ kind: 'timeout' })
+        expectMarkedProcessGroupGone(marker)
+      } finally {
+        cleanupMarkedProcessGroup(marker)
+      }
+    },
+  )
+
+  it.skipIf(process.platform === 'win32')(
+    'preserves overflow when a detached background child holds the process group',
+    async () => {
+      const marker = createProcessGroupMarker()
+      try {
+        await expect(
+          runLoginShellCommand({
+            cwd: process.cwd(),
+            command: markerCommand(marker, 'printf 12345; wait'),
+            timeoutMs: 2_000,
+            maxOutputBytes: 4,
+            captureStdout: true,
+            label: 'background-overflow-test',
+          }),
+        ).rejects.toMatchObject({
+          kind: 'output_overflow',
+          stream: 'stdout',
+          maxBytes: 4,
+        })
+        expectMarkedProcessGroupGone(marker)
+      } finally {
+        cleanupMarkedProcessGroup(marker)
+      }
+    },
+  )
 
   it('uses an already resolved environment without collecting the profile again', async () => {
     const home = mkdtempSync(join(tmpdir(), 'login-shell-home-'))

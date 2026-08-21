@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -34,8 +34,15 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-  await server?.stop()
-  await target?.drop()
+  try {
+    await server?.stop()
+  } finally {
+    try {
+      await target?.drop()
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }
 })
 
 describe('Server Web static listener', () => {

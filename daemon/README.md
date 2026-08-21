@@ -89,13 +89,18 @@ Linux 安装固定 systemd 服务，macOS 安装当前用户 LaunchAgent；Windo
 ## 开发与验证
 
 ```bash
-npm test
-npm run test:all
+npm run test:unit
+npm run test:integration
+npm run test:full
 npm run lint
 npm run typecheck
 npm run build
 npm run db:check
 ```
+
+`test:unit` 不构建产物，运行纯逻辑与隔离测试；`test:integration` 构建一次后运行真实
+Git、外部命令、Worker 和进程生命周期测试；`test:full` 构建一次并顺序运行两层，
+`npm test` 与它等价。三层命令都有总超时，超时会终止本次命令创建的进程组并返回非零。
 
 `db:check` 在隔离临时目录重新生成 migration 并与当前 `drizzle/` 逐文件比较，不依赖 Git merge-base。
 

@@ -17,6 +17,7 @@ vi.mock('../../../src/runtime/external-product', () => ({
 
 import { createCodeBuddyWorkerSession } from '../../../src/runtime/codebuddy/worker-adapter'
 
+const sessionRoot = `${process.cwd()}/tmp/codebuddy-test`
 const config: WorkerStartConfig = {
   runtimeType: 'codebuddy',
   sessionId: 138811,
@@ -24,7 +25,7 @@ const config: WorkerStartConfig = {
   agentId: 529838,
   workdir: '/workspace/a',
   messageStorePath: '/messages/a.sqlite',
-  sessionDir: `${process.cwd()}/tmp/codebuddy-test/138811`,
+  sessionDir: `${sessionRoot}/138811`,
   runtimeEnv: {
     PATH: '/managed/bin',
   },
@@ -50,7 +51,7 @@ function queryStub() {
 
 describe('createCodeBuddyWorkerSession', () => {
   beforeEach(() => vi.clearAllMocks())
-  afterEach(() => rmSync(config.sessionDir!, { recursive: true, force: true }))
+  afterEach(() => rmSync(sessionRoot, { recursive: true, force: true }))
 
   it('keeps self-configured provider credentials inside the Worker Query options', async () => {
     mockQuery.mockReturnValue(queryStub())

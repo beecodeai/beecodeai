@@ -3,6 +3,9 @@ set -euo pipefail
 
 image='ghcr.io/rust-cross/cargo-xwin@sha256:9856b895265d4966f212228ba64802cf89337e2a2a537aa2533c1b8784cbc81b'
 repo_root="$(cd "$(dirname "$0")/../../.." && pwd)"
+cargo_cache="$repo_root/daemon/desktop/.cargo-cache-user"
+
+mkdir -p "$cargo_cache"
 
 exec docker run --rm \
   --user "$(id -u):$(id -g)" \
@@ -15,6 +18,6 @@ exec docker run --rm \
   -e CC_x86_64_pc_windows_msvc=/usr/bin/clang \
   -e CXX_x86_64_pc_windows_msvc=/usr/bin/clang++ \
   -v "$repo_root:$repo_root" \
-  -v "$repo_root/daemon/desktop/.cargo-cache-user:/usr/local/cargo/registry" \
+  -v "$cargo_cache:/usr/local/cargo/registry" \
   -w "$repo_root/daemon/desktop/src-tauri" \
   "$image" cargo-xwin "$@"

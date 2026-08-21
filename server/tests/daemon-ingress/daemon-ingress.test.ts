@@ -103,15 +103,18 @@ describe('daemon ingress', () => {
     expect(context.body.referencedRepos).toEqual([
       expect.objectContaining({ id: 2, credentialIds: [2] }),
     ])
-    expect(
-      (
-        await rpc('daemon/credential/materialize', {
-          sessionId: 1,
-          credentialId: 1,
-          futureExtension: true,
-        })
-      ).body,
-    ).toMatchObject({ envText: 'TOKEN=credential-canary' })
+    const materializedCredential = await rpc('daemon/credential/materialize', {
+      sessionId: 1,
+      credentialId: 1,
+      futureExtension: true,
+    })
+    expect(materializedCredential.body).toMatchObject({
+      credentialId: 1,
+      name: 'Cred',
+      instructions: '',
+      envKeys: ['TOKEN'],
+      envText: 'TOKEN=credential-canary',
+    })
     expect(
       (
         await rpc('daemon/provider/materialize', {

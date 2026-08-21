@@ -9,6 +9,7 @@
  * 从 event-formatter.ts 中拆出，减少单文件行数。
  */
 import type { TaskEvent } from '../schemas/task-events'
+import type { EventDeliveryContext } from './event-delivery-context'
 import { formatBatch } from './event-formatter'
 import { getEffectiveWorkflowStage } from './task-workflow'
 
@@ -27,6 +28,10 @@ export interface FirstPromptContext {
   }
   /** 是否为恢复 session（SDK resume 已恢复完整对话历史）。true 时 consumeEvents 跳过 buildFirstPrompt */
   isResume?: boolean
+  deliveryContext?: EventDeliveryContext
+  taskCredentialIds?: number[]
+  repoCredentialIds?: number[]
+  referencedRepoIds?: number[]
 }
 
 const WORKFLOW_STAGE_LABELS: Record<string, string> = {
@@ -131,6 +136,29 @@ export function buildFirstPrompt(
   }
   const header = lines.join('\n')
 
-  const eventsText = formatBatch(events, selfAgentId, isSoleAgent, attachmentPaths)
-  return eventsText ? `${header}\n\n---\n\n${eventsText}` : header
+  const formatCredentials = (credentialIds: number[]) =>
+    credentialIds
+      .map((credentialId) => ctx.deliveryContext?.credentials.get(credentialId))
+      .filter((node): node is string => Boolean(node))
+      .join('\n')
+  const taskCredentials = formatCredentials(ctx.taskCredentialIds ?? [])
+  const repoCredentials = formatCredentials(ctx.repoCredentialIds ?? [])
+  const referencedRepos = (ctx.referencedRepoIds ?? [])
+    .map((repoId) => ctx.deliveryContext?.referencedRepos.get(repoId))
+    .filter((node): node is string => Boolean(node))
+    .join('\n')
+  const eventsText = formatBatch(
+    events,
+    selfAgentId,
+    isSoleAgent,
+    attachmentPaths,
+    ctx.deliveryContext,
+  )
+  const sections = [
+    taskCredentials ? `<task-credentials>\n${taskCredentials}\n</task-credentials>` : '',
+    repoCredentials ? `<repo-credentials>\n${repoCredentials}\n</repo-credentials>` : '',
+    referencedRepos ? `<referenced-repos>\n${referencedRepos}\n</referenced-repos>` : '',
+  ].filter(Boolean)
+  const prefix = sections.length > 0 ? `${header}\n\n${sections.join('\n\n')}` : header
+  return eventsText ? `${prefix}\n\n---\n\n${eventsText}` : prefix
 }

@@ -88,7 +88,14 @@ function strictCompositionFetch(context: ReturnType<typeof validContext>) {
     const body = path.endsWith('executionContext/get')
       ? context
       : path.endsWith('credential/materialize')
-        ? { credentialId: 138918, envText: 'TOKEN=value', files: [] }
+        ? {
+            credentialId: 138918,
+            name: 'Fixture credential',
+            instructions: '',
+            envKeys: ['TOKEN'],
+            envText: 'TOKEN=value',
+            files: [],
+          }
         : path.endsWith('provider/materialize')
           ? { providerId: 462068, env: { MODEL_TOKEN: 'value' } }
           : { status: 'acknowledged', sessionId: 335153, observedStatus: 'idle' }
@@ -238,7 +245,14 @@ describe('Session composition restart boundary', () => {
         const body = path.endsWith('executionContext/get')
           ? context
           : path.endsWith('credential/materialize')
-            ? { credentialId: 138918, envText: 'TOKEN=CANARY', files: [] }
+            ? {
+                credentialId: 138918,
+                name: 'Fixture credential',
+                instructions: '',
+                envKeys: ['TOKEN'],
+                envText: 'TOKEN=CANARY',
+                files: [],
+              }
             : path.endsWith('provider/materialize')
               ? { providerId: 462068, env: { MODEL_TOKEN: 'CANARY' } }
               : { status: 'acknowledged', sessionId: 335153, observedStatus: 'idle' }
@@ -423,7 +437,14 @@ describe('Session composition accepted checkpoint boundary', () => {
       let body: unknown
       if (path.endsWith('executionContext/get')) body = context
       else if (path.endsWith('credential/materialize'))
-        body = { credentialId: 138918, envText: 'TOKEN=value', files: [] }
+        body = {
+          credentialId: 138918,
+          name: 'Fixture credential',
+          instructions: '',
+          envKeys: ['TOKEN'],
+          envText: 'TOKEN=value',
+          files: [],
+        }
       else if (path.endsWith('provider/materialize'))
         body = { providerId: 462068, env: { MODEL_TOKEN: 'value' } }
       else if (path.endsWith('taskEventsCatchUp')) {

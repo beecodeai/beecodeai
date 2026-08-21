@@ -1,0 +1,133 @@
+import { describe, expect, it } from 'vitest'
+import {
+  formatCredentialContext,
+  formatReferencedRepoContext,
+} from '../../src/services/event-delivery-context'
+import { buildFirstPrompt } from '../../src/services/event-first-prompt'
+import { formatBatch } from '../../src/services/event-formatter'
+
+describe('event delivery context', () => {
+  it('renders public credential metadata with its session materialization paths', () => {
+    const prompt = formatCredentialContext({
+      credential: {
+        credentialId: 14,
+        name: 'staging database',
+        instructions: 'Use only for local verification.',
+        envKeys: ['DATABASE_URL'],
+        files: [{ name: 'ca.pem' }],
+      },
+      root: '/daemon/session-materializations',
+      sessionId: 77,
+    })
+
+    expect(prompt).toContain('<credential id="14" name="staging database">')
+    expect(prompt).toContain('Use only for local verification.')
+    expect(prompt).toContain('<env-vars>DATABASE_URL</env-vars>')
+    expect(prompt).toContain('<env-file>/daemon/session-materializations/77/14/env</env-file>')
+    expect(prompt).toContain('name="ca.pem" path="/daemon/session-materializations/77/14/ca.pem"')
+    expect(prompt).not.toContain('postgres://')
+  })
+
+  it('renders a materialized referenced repository as a read-only path', () => {
+    const prompt = formatReferencedRepoContext({
+      repo: {
+        id: 23,
+        gitUrl: 'https://example.test/owner/reference.git',
+        branch: 'main',
+        description: 'Shared API schemas',
+      },
+      path: '/daemon/tasks/9/referenced-repos/23',
+    })
+
+    expect(prompt).toContain('<referenced-repo id="23">')
+    expect(prompt).toContain('<path>/daemon/tasks/9/referenced-repos/23</path>')
+    expect(prompt).toContain('<git-url>https://example.test/owner/reference.git</git-url>')
+    expect(prompt).toContain('Shared API schemas')
+    expect(prompt).toContain('只读引用')
+  })
+
+  it('adds explicitly mentioned context after its event', () => {
+    const credential = formatCredentialContext({
+      credential: { credentialId: 14, name: 'staging', instructions: '', envKeys: [], files: [] },
+      root: '/materializations',
+      sessionId: 77,
+    })
+    const repo = formatReferencedRepoContext({
+      repo: { id: 23, gitUrl: null, branch: null, description: null },
+      path: '/references/23',
+    })
+    const prompt = (formatBatch as unknown as (...args: unknown[]) => string)(
+      [
+        {
+          id: 1,
+          taskId: 9,
+          authorId: null,
+          authorType: 'human',
+          authorTaskId: null,
+          createdAt: 1,
+          type: 'comment',
+          content: '[credential](mention://credential/14) [repo](mention://repo/23)',
+        },
+      ],
+      7,
+      false,
+      undefined,
+      { credentials: new Map([[14, credential]]), referencedRepos: new Map([[23, repo]]) },
+    )
+
+    expect(prompt).toContain('<credential id="14"')
+    expect(prompt).toContain('<referenced-repo id="23">')
+  })
+
+  it('keeps Task and main Repo credentials in their distinct initial-prompt sections', () => {
+    const taskCredential = formatCredentialContext({
+      credential: {
+        credentialId: 14,
+        name: 'task credential',
+        instructions: '',
+        envKeys: [],
+        files: [],
+      },
+      root: '/materializations',
+      sessionId: 77,
+    })
+    const repoCredential = formatCredentialContext({
+      credential: {
+        credentialId: 15,
+        name: 'repo credential',
+        instructions: '',
+        envKeys: [],
+        files: [],
+      },
+      root: '/materializations',
+      sessionId: 77,
+    })
+
+    const prompt = buildFirstPrompt([], 7, {
+      task: {
+        id: 9,
+        title: 'Task',
+        workflowStage: 'developing',
+        privilegedMode: false,
+        isRecurring: false,
+        recurrenceRule: null,
+        executorAgentId: 7,
+        reviewerAgentId: null,
+        agentIds: [7],
+      },
+      taskCredentialIds: [14],
+      repoCredentialIds: [15],
+      deliveryContext: {
+        credentials: new Map([
+          [14, taskCredential],
+          [15, repoCredential],
+        ]),
+        referencedRepos: new Map(),
+      },
+    })
+
+    expect(prompt).toContain(`<task-credentials>\n${taskCredential}\n</task-credentials>`)
+    expect(prompt).toContain(`<repo-credentials>\n${repoCredential}\n</repo-credentials>`)
+    expect(prompt).not.toContain('TOKEN=')
+  })
+})

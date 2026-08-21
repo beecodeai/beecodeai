@@ -1,4 +1,3 @@
-import { join } from 'node:path'
 import type { RuntimeResourceScope } from '../resources/interface'
 import type { RuntimeSessionHandle } from '../runtime/interface'
 import type { ManagedRuntimeType } from '../runtime/managed-runtime-manifest'
@@ -75,18 +74,13 @@ export interface OpenManagedRuntimeOptions {
   workdir: string
   runtimeSessionId: string | null
   signal: AbortSignal
-  credentialRoot: string
 }
 
 function throwIfAborted(signal: AbortSignal): void {
   if (signal.aborted) throw new DOMException('Session preparation aborted', 'AbortError')
 }
 
-function toAgentContext(
-  request: EnsureSessionRequest,
-  materialization: SessionMaterialization,
-  credentialRoot: string,
-): AgentContext {
+function toAgentContext(materialization: SessionMaterialization): AgentContext {
   const { context } = materialization
   return {
     agent: {
@@ -104,15 +98,7 @@ function toAgentContext(
       localPath: context.repo.localPath,
     },
     taskId: context.task.id,
-    agentMemory: [
-      context.agentMemory,
-      ...materialization.credentials.map(
-        (credential) =>
-          `Credential ${credential.credentialId}: env file ${join(credentialRoot, String(request.sessionId), String(credential.credentialId), 'env')}; files directory ${join(credentialRoot, String(request.sessionId), String(credential.credentialId))}`,
-      ),
-    ]
-      .filter(Boolean)
-      .join('\n'),
+    agentMemory: context.agentMemory,
   }
 }
 
@@ -138,7 +124,7 @@ export async function openManagedRuntime(
       taskId: options.request.taskId,
       agentId: options.request.agentId,
       workdir: options.workdir,
-      context: toAgentContext(options.request, options.materialization, options.credentialRoot),
+      context: toAgentContext(options.materialization),
       providerEnv: options.materialization.provider?.env ?? {},
       modelProviderId: options.materialization.provider?.providerId,
       runtimeSessionId: options.runtimeSessionId ?? undefined,

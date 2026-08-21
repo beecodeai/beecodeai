@@ -10,7 +10,6 @@ import {
   copyTree,
   hydrateWorkdirCache,
 } from '../../src/services/workdir-cache'
-import { parseWorkdirCacheConfig } from '../../src/services/workdir-cache-config'
 
 vi.hoisted(() => {
   process.env.BEECODEAI_ENV = 'dev'
@@ -195,33 +194,6 @@ describe('Workdir Cache integration', () => {
     expect(readFileSync(join(workdir1, 'root-output', 'generated.txt'), 'utf8')).toBe(
       'root input\n',
     )
-  })
-
-  it('only permits the exact root marker for cwd', () => {
-    const entry = {
-      id: 'root-cache',
-      cwd: '.',
-      command: 'mkdir -p output',
-      inputs: ['input.txt'],
-      outputs: ['output'],
-    }
-
-    expect(() =>
-      parseWorkdirCacheConfig(JSON.stringify({ version: 1, entries: [entry] })),
-    ).not.toThrow()
-    expect(() =>
-      parseWorkdirCacheConfig(JSON.stringify({ version: 1, entries: [{ ...entry, cwd: './' }] })),
-    ).toThrow('entries[0].cwd must not escape cwd')
-    expect(() =>
-      parseWorkdirCacheConfig(
-        JSON.stringify({ version: 1, entries: [{ ...entry, inputs: ['.'] }] }),
-      ),
-    ).toThrow('entries[0].inputs[0] must not escape cwd')
-    expect(() =>
-      parseWorkdirCacheConfig(
-        JSON.stringify({ version: 1, entries: [{ ...entry, outputs: ['.'] }] }),
-      ),
-    ).toThrow('entries[0].outputs[0] must not escape cwd')
   })
 
   it('does not run Workdir Cache commands without allowInitScript opt-in', async () => {

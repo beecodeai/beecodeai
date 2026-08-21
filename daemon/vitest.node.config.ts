@@ -5,7 +5,6 @@ export default defineConfig({
   test: {
     name: 'node-compat',
     include: nodeCompatTestFiles,
-    globalSetup: ['tests/global-setup.ts'],
     setupFiles: ['tests/setup.ts'],
   },
 })
