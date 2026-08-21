@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { SdkError } from '@/lib/sdk/errors'
 import { useRuntimeInfoStore } from '@/services/runtime-info-store'
 
 const { runtimeInfo, getClient } = vi.hoisted(() => ({
@@ -56,6 +57,14 @@ describe('runtime info store', () => {
     expect(runtimeInfo).toHaveBeenCalledTimes(1)
     resolveRequest({ items: [alphaRuntime] })
     await Promise.all([first, second])
+  })
+
+  it('maps the offline SDK error to a plain-language message', async () => {
+    runtimeInfo.mockRejectedValue(new SdkError('Computer is offline', 503, 'ComputerOffline'))
+
+    await useRuntimeInfoStore.getState().fetchRuntimeInfos('alpha')
+
+    expect(useRuntimeInfoStore.getState().errorByComputerId.alpha).toBe('电脑离线')
   })
 
   it('keeps one Computer usable when another fails and retries only the failed Computer', async () => {

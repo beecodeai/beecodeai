@@ -57,7 +57,7 @@ export function ResourceSection({
           value={
             resource.disk.status === 'unavailable'
               ? '不可读取'
-              : `${resource.disk.usedPercent}% 已用 · 可用 ${formatBytes(resource.disk.availableBytes)}`
+              : `${Math.round(resource.disk.usedPercent)}% 已用 · 可用 ${formatBytes(resource.disk.availableBytes)}`
           }
         />
         <InfoRow

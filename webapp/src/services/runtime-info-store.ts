@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { RuntimeInfo } from '@/lib/schemas/computer-capabilities.js'
+import { isSdkError } from '@/lib/sdk/errors.js'
 import { getClient } from '@/services/agent-client.js'
 
 interface RuntimeInfoState {
@@ -60,6 +61,12 @@ export const useRuntimeInfoStore = create<RuntimeInfoState>()((set, get) => ({
         }))
       } catch (error) {
         if (requestGeneration !== connectionGeneration) return
+        const message =
+          isSdkError(error) && error.code === 'ComputerOffline'
+            ? '电脑离线'
+            : error instanceof Error
+              ? error.message
+              : '加载 Runtime 信息失败'
         set((state) => {
           const itemsByComputerId = { ...state.itemsByComputerId }
           delete itemsByComputerId[computerId]
@@ -68,7 +75,7 @@ export const useRuntimeInfoStore = create<RuntimeInfoState>()((set, get) => ({
             loadingByComputerId: { ...state.loadingByComputerId, [computerId]: false },
             errorByComputerId: {
               ...state.errorByComputerId,
-              [computerId]: error instanceof Error ? error.message : '加载 Runtime 信息失败',
+              [computerId]: message,
             },
           }
         })

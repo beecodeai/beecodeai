@@ -83,14 +83,15 @@ export function formatTemperature(value: number | null): string {
 
 export function btrfsHealthSummary(health: BtrfsHealth): string {
   if (health.status === 'not_btrfs') return '非 BTRFS'
-  if (health.status === 'unavailable') return `不可读取：${health.error}`
+  // 采集失败只显示灰态摘要；完整错误保留在技术信息折叠区
+  if (health.status === 'unavailable') return '不可读取'
   const status = health.status === 'ok' ? '正常' : health.status === 'warning' ? '预警' : '危险'
   const runway = health.metadataRunway
   return `${status} · ${runway.chunks.toFixed(1)} chunks · 当前 ${runway.currentChunks.toFixed(1)} + 可扩 ${runway.expandableChunks}`
 }
 
 export function btrfsSubvolumeSummary(subvolumes: BtrfsSubvolumes): string {
-  if (subvolumes.status === 'unavailable') return `不可读取：${subvolumes.error}`
+  if (subvolumes.status === 'unavailable') return '不可读取'
   return `总计 ${subvolumes.total} · Task 树 ${subvolumes.task} · 嵌套 ${subvolumes.nested} · 过期残留 ${subvolumes.expiredClosed}`
 }
 

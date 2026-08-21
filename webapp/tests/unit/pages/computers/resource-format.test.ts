@@ -37,11 +37,14 @@ describe('BTRFS 展示摘要', () => {
     ).toBe('预警 · 7.6 chunks · 当前 5.6 + 可扩 2')
   })
 
-  it('非 BTRFS 和采集失败显示明确的灰态文本', () => {
+  it('非 BTRFS 和采集失败显示明确的灰态文本（不透出原始错误）', () => {
     expect(btrfsHealthSummary({ status: 'not_btrfs', path: '/data/tasks' })).toBe('非 BTRFS')
     expect(
       btrfsHealthSummary({ status: 'unavailable', path: '/data/tasks', error: 'timeout' }),
-    ).toBe('不可读取：timeout')
+    ).toBe('不可读取')
+    expect(btrfsSubvolumeSummary({ status: 'unavailable', error: 'ENOENT: no such file' })).toBe(
+      '不可读取',
+    )
   })
 
   it('显示总数、Task、嵌套和过期残留子卷数', () => {

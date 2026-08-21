@@ -65,7 +65,13 @@ export function TechInfo({
               }
             />
             <TechRow label="BTRFS 健康" value={btrfsHealthSummary(resource.btrfs.health)} />
+            {resource.btrfs.health.status === 'unavailable' && (
+              <TechRow label="BTRFS 错误" value={resource.btrfs.health.error} />
+            )}
             <TechRow label="BTRFS 子卷" value={btrfsSubvolumeSummary(resource.btrfs.subvolumes)} />
+            {resource.btrfs.subvolumes.status === 'unavailable' && (
+              <TechRow label="BTRFS 子卷错误" value={resource.btrfs.subvolumes.error} />
+            )}
           </>
         )}
         {entry?.error && <TechRow label="最近错误" value={entry.error} />}
