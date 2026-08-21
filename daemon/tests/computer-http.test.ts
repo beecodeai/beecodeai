@@ -16,17 +16,21 @@ describe('computer HTTP surface', () => {
     }
     const app = buildApp({
       registry,
-      router: createRouter({ getComputerConfig: config }),
+      router: createRouter({ instanceId: 'instance-current', getComputerConfig: config }),
       getComputerControlStatus: () => status as never,
     })
     const health = await app.request('/api/daemon/computer/health', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-request-id': 'r1' },
-      body: '{"computerId":859458}',
+      body: '{"computerId":859458,"instanceId":"instance-current"}',
     })
     expect(health.status).toBe(200)
     expect(health.headers.get('x-request-id')).toBe('r1')
-    expect(await health.json()).toEqual({ ok: true, computerId: 859458 })
+    expect(await health.json()).toEqual({
+      ok: true,
+      computerId: 859458,
+      instanceId: 'instance-current',
+    })
     const current = await app.request('/api/daemon/status')
     expect(await current.json()).toMatchObject({ computerControl: status })
   })

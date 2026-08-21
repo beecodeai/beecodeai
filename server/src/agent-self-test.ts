@@ -252,12 +252,15 @@ export async function runAgentSelfTest(
     }
     if (!terminalClosed || stopCount !== 1)
       throw new RpcError('OutcomeUnknown', 'Agent self-test terminal outcome is unknown')
-    while (
-      Date.now() < deadline &&
-      ctx.deps.statusProjector.acknowledgedStatus(sessionId) !== 'ended'
-    )
-      await sleep(100)
-    const statusAcked = ctx.deps.statusProjector.acknowledgedStatus(sessionId) === 'ended'
+    let statusAcked = false
+    while (Date.now() < deadline && !statusAcked) {
+      const [projection] = await db
+        .select({ lastStatus: sessions.lastStatus })
+        .from(sessions)
+        .where(eq(sessions.id, sessionId))
+      statusAcked = projection?.lastStatus === 'ended'
+      if (!statusAcked) await sleep(100)
+    }
     if (!statusAcked)
       throw new RpcError('OutcomeUnknown', 'Agent self-test status ACK outcome is unknown')
     relayController.abort()

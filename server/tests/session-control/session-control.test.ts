@@ -106,12 +106,14 @@ describe('typed daemon client', () => {
 
   it('maps timeout and malformed success without guessing', async () => {
     const slow = await fake((_req, _res) => {})
-    await expect(new DaemonClient({ timeoutMs: 10 }).health(slow, 1, 'rid')).rejects.toMatchObject({
+    await expect(
+      new DaemonClient({ timeoutMs: 10 }).health(slow, 1, 'instance-current', 'rid'),
+    ).rejects.toMatchObject({
       code: 'DaemonTimeout',
     })
     const malformed = await fake((_req, res) => res.end('{}'))
     await expect(
-      new DaemonClient({ timeoutMs: 100 }).health(malformed, 1, 'rid'),
+      new DaemonClient({ timeoutMs: 100 }).health(malformed, 1, 'instance-current', 'rid'),
     ).rejects.toBeInstanceOf(DaemonClientError)
   })
 })
@@ -324,5 +326,26 @@ describe('session coordinator reconciliation', () => {
     await restarted.startup()
     expect(calls).toBe(0)
     await restarted.stop()
+  })
+
+  it('does not repeat stop after an ended Session is already confirmed absent', async () => {
+    const { db, target } = await coordinatorFixture()
+    await target.client.query(
+      `UPDATE "sessions" SET "desiredState"='ended',"desiredReason"='close',"desiredEndedAt"=2,"lastStatus"='ended'`,
+    )
+    let calls = 0
+    const client = new DaemonClient({
+      fetch: (async () => {
+        calls++
+        return Response.json({ status: 'already_stopped' })
+      }) as typeof fetch,
+    })
+    const coordinator = trackCoordinator(new SessionCoordinator(db, client, 5, 5))
+
+    await coordinator.startup()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+
+    expect(calls).toBe(0)
+    await coordinator.stop()
   })
 })

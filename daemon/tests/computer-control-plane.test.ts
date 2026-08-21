@@ -31,6 +31,7 @@ describe('ComputerControlPlane', () => {
     const onRegistered = vi.fn()
     const plane = new ComputerControlPlane({
       configPath: path,
+      instanceId: 'instance-current',
       client,
       stopRuntimes: async () => [],
       onRegistered,
@@ -58,6 +59,7 @@ describe('ComputerControlPlane', () => {
     const firstClient = vi.fn(async () => ({ kind: 'success' as const, computerId: 859458 }))
     const plane = new ComputerControlPlane({
       configPath: path,
+      instanceId: 'instance-first',
       client: firstClient,
       stopRuntimes: async () => [],
     })
@@ -79,6 +81,7 @@ describe('ComputerControlPlane', () => {
     const secondClient = vi.fn(async () => ({ kind: 'success' as const, computerId: 872965 }))
     const restarted = new ComputerControlPlane({
       configPath: path,
+      instanceId: 'instance-second',
       client: secondClient,
       stopRuntimes: async () => [],
     })
@@ -98,6 +101,7 @@ describe('ComputerControlPlane', () => {
     const client = vi.fn()
     const plane = new ComputerControlPlane({
       configPath: join(dir, 'missing.json'),
+      instanceId: 'instance-current',
       client,
       stopRuntimes: async () => [],
     })

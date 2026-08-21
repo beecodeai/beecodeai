@@ -1,13 +1,10 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { eq } from 'drizzle-orm'
 import { Cleaner } from './cleaner.js'
 import { CommittedChangePublisher } from './committed-changes.js'
-import { DaemonClient, DaemonClientError } from './daemon-client.js'
+import { DaemonClient } from './daemon-client.js'
 import type { ServerDatabase } from './db/database.js'
-import { computers, sessions } from './db/schema.js'
 import { GlobalEventPublisher } from './global-events.js'
-import { RpcError } from './rpc.js'
 import { Scheduler } from './scheduler.js'
 import { SessionCoordinator } from './session-coordinator.js'
 import { StatusProjector } from './status-projector.js'
@@ -63,44 +60,13 @@ export function createServerDependencies(
   const globalEvents = new GlobalEventPublisher()
   const taskEvents = new TaskEventPublisher()
   const committedChanges = new CommittedChangePublisher(globalEvents, taskEvents)
-  const statusProjector = new StatusProjector(
-    db.orm,
-    async (sessionId) => {
-      const [row] = await db.orm
-        .select({ daemonEndpoint: computers.daemonEndpoint })
-        .from(sessions)
-        .innerJoin(computers, eq(computers.id, sessions.computerId))
-        .where(eq(sessions.id, sessionId))
-        .limit(1)
-      if (!row?.daemonEndpoint) throw new RpcError('ComputerOffline', 'Computer is offline')
-      try {
-        const result = await daemonClient.status(
-          row.daemonEndpoint,
-          [sessionId],
-          crypto.randomUUID(),
-        )
-        if (result.sessions.length !== 1 || result.sessions[0]?.sessionId !== sessionId)
-          throw new RpcError('InvalidDaemonResponse', 'Daemon returned wrong Session status')
-        return result.sessions[0].lastStatus
-      } catch (error) {
-        if (error instanceof RpcError) throw error
-        if (error instanceof DaemonClientError) {
-          if (error.code === 'InvalidDaemonResponse')
-            throw new RpcError('InvalidDaemonResponse', error.message)
-          if (error.code === 'ComputerOffline') throw new RpcError('ComputerOffline', error.message)
-        }
-        throw new RpcError('OutcomeUnknown', 'Daemon status outcome is unknown')
-      }
-    },
-    (event) => globalEvents.publish(event),
-  )
+  const statusProjector = new StatusProjector(db.orm, (event) => globalEvents.publish(event))
   const coordinator = new SessionCoordinator(
     db.orm,
     daemonClient,
     options.retryBaseMs,
     options.retryMaxMs,
     Math.random,
-    statusProjector,
   )
   const scheduler = new Scheduler(db.orm, {
     wakeTask: (taskId) => coordinator.wakeTask(taskId),

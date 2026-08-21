@@ -8,9 +8,11 @@ import {
 
 export interface ComputerControlPlaneOptions {
   configPath: string
+  instanceId: string
   client?: (
     config: ComputerConfig,
     listenPort: number,
+    instanceId: string,
     signal: AbortSignal,
   ) => Promise<RegisterResult>
   stopRuntimes: (
@@ -29,7 +31,8 @@ export class ComputerControlPlane {
     this.configPath = options.configPath
     this.controller = new RegisterController({
       getConfig: () => this.configurationSnapshot(),
-      client: options.client ?? registerComputer,
+      client: (config, listenPort, signal) =>
+        (options.client ?? registerComputer)(config, listenPort, options.instanceId, signal),
       stopRuntimes: options.stopRuntimes,
       sleep: options.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
       now: options.now ?? Date.now,

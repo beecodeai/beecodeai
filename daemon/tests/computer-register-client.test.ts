@@ -16,6 +16,7 @@ async function server(handler: Parameters<typeof createServer>[0]) {
   return `http://127.0.0.1:${a.port}`
 }
 const config = { computerId: 356799, serverUrl: '' } as const
+const instanceId = 'instance-current'
 
 function nonLoopbackIpv4(): string {
   for (const addresses of Object.values(networkInterfaces())) {
@@ -48,10 +49,11 @@ describe('registerComputer', () => {
       registerComputer(
         { ...config, serverUrl: `http://${host}:${address.port}` },
         9690,
+        instanceId,
         AbortSignal.timeout(1000),
       ),
     ).resolves.toEqual({ kind: 'success', computerId: 356799 })
-    expect(seen).toEqual({ computerId: 356799, daemonUrl: `http://${host}:9690` })
+    expect(seen).toEqual({ computerId: 356799, instanceId, daemonUrl: `http://${host}:9690` })
   })
   it('sends only the approved body and accepts strict success', async () => {
     let seen: unknown
@@ -68,13 +70,14 @@ describe('registerComputer', () => {
       registerComputer(
         { ...config, serverUrl: url.replace('127.0.0.1', 'localhost') },
         9690,
+        instanceId,
         AbortSignal.timeout(1000),
       ),
     ).resolves.toEqual({ kind: 'success', computerId: 356799 })
     expect(seen).toEqual({
       url: '/api/daemon/computer/register',
       method: 'POST',
-      body: { computerId: 356799, daemonUrl: 'http://127.0.0.1:9690' },
+      body: { computerId: 356799, instanceId, daemonUrl: 'http://127.0.0.1:9690' },
     })
   })
   it('classifies only structured errors and does not follow redirects', async () => {
@@ -84,14 +87,24 @@ describe('registerComputer', () => {
       res.end('{"code":"ComputerDeleted","message":"gone"}')
     })
     await expect(
-      registerComputer({ ...config, serverUrl: deleted }, 9690, AbortSignal.timeout(1000)),
+      registerComputer(
+        { ...config, serverUrl: deleted },
+        9690,
+        instanceId,
+        AbortSignal.timeout(1000),
+      ),
     ).resolves.toMatchObject({ kind: 'deleted' })
     const unknown = await server((_req, res) => {
       res.statusCode = 404
       res.end('ComputerDeleted')
     })
     await expect(
-      registerComputer({ ...config, serverUrl: unknown }, 9690, AbortSignal.timeout(1000)),
+      registerComputer(
+        { ...config, serverUrl: unknown },
+        9690,
+        instanceId,
+        AbortSignal.timeout(1000),
+      ),
     ).resolves.toMatchObject({ kind: 'blocked', status: 404 })
     const redirect = await server((_req, res) => {
       res.statusCode = 302
@@ -99,7 +112,12 @@ describe('registerComputer', () => {
       res.end()
     })
     await expect(
-      registerComputer({ ...config, serverUrl: redirect }, 9690, AbortSignal.timeout(1000)),
+      registerComputer(
+        { ...config, serverUrl: redirect },
+        9690,
+        instanceId,
+        AbortSignal.timeout(1000),
+      ),
     ).resolves.toMatchObject({ kind: 'transient', status: 302 })
   })
   it('treats endpoint unreachable and malformed success correctly', async () => {
@@ -109,14 +127,41 @@ describe('registerComputer', () => {
       res.end('{"code":"EndpointUnreachable","message":"no route"}')
     })
     await expect(
-      registerComputer({ ...config, serverUrl: endpoint }, 9690, AbortSignal.timeout(1000)),
+      registerComputer(
+        { ...config, serverUrl: endpoint },
+        9690,
+        instanceId,
+        AbortSignal.timeout(1000),
+      ),
     ).resolves.toMatchObject({ kind: 'transient', code: 'EndpointUnreachable' })
     const malformed = await server((_req, res) => {
       res.setHeader('content-type', 'application/json')
       res.end('{"ok":true,"computerId":999999}')
     })
     await expect(
-      registerComputer({ ...config, serverUrl: malformed }, 9690, AbortSignal.timeout(1000)),
+      registerComputer(
+        { ...config, serverUrl: malformed },
+        9690,
+        instanceId,
+        AbortSignal.timeout(1000),
+      ),
     ).resolves.toMatchObject({ kind: 'transient' })
+  })
+
+  it('retries when a concurrent registration changes the current instance', async () => {
+    const endpoint = await server((_req, res) => {
+      res.statusCode = 409
+      res.setHeader('content-type', 'application/json')
+      res.end('{"code":"DaemonInstanceSuperseded","message":"registration changed while checking"}')
+    })
+
+    await expect(
+      registerComputer(
+        { ...config, serverUrl: endpoint },
+        9690,
+        instanceId,
+        AbortSignal.timeout(1000),
+      ),
+    ).resolves.toMatchObject({ kind: 'transient', code: 'DaemonInstanceSuperseded' })
   })
 })

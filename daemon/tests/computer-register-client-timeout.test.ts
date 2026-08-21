@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { registerComputer } from '../src/computer/register-client'
 
 const servers: ReturnType<typeof createServer>[] = []
+const INSTANCE_ID = '11111111-1111-4111-8111-111111111111'
 afterEach(async () =>
   Promise.all(servers.splice(0).map((s) => new Promise<void>((r) => s.close(() => r())))),
 )
@@ -17,6 +18,7 @@ describe('registerComputer timeout and codes', () => {
       registerComputer(
         { computerId: 344656, serverUrl: `http://127.0.0.1:${a.port}` },
         9690,
+        INSTANCE_ID,
         undefined,
         20,
       ),
@@ -35,6 +37,7 @@ describe('registerComputer timeout and codes', () => {
       registerComputer(
         { computerId: 344656, serverUrl: `http://127.0.0.1:${a.port}` },
         9690,
+        INSTANCE_ID,
         undefined,
         20,
       ),
@@ -53,12 +56,12 @@ describe('registerComputer timeout and codes', () => {
     const a = server.address()
     if (!a || typeof a === 'string') throw new Error()
     const config = { computerId: 344656, serverUrl: `http://127.0.0.1:${a.port}` }
-    await expect(registerComputer(config, 9690)).resolves.toMatchObject({
+    await expect(registerComputer(config, 9690, INSTANCE_ID)).resolves.toMatchObject({
       kind: 'transient',
       code: 'EndpointUnreachable',
     })
     response = { status: 500, body: { code: 'ComputerNotFound', message: 'missing' } }
-    await expect(registerComputer(config, 9690)).resolves.toMatchObject({
+    await expect(registerComputer(config, 9690, INSTANCE_ID)).resolves.toMatchObject({
       kind: 'blocked',
       code: 'ComputerNotFound',
     })
@@ -74,7 +77,11 @@ describe('registerComputer timeout and codes', () => {
     const address = server.address()
     if (!address || typeof address === 'string') throw new Error()
     await expect(
-      registerComputer({ computerId: 344656, serverUrl: `http://127.0.0.1:${address.port}` }, 9690),
+      registerComputer(
+        { computerId: 344656, serverUrl: `http://127.0.0.1:${address.port}` },
+        9690,
+        INSTANCE_ID,
+      ),
     ).resolves.toMatchObject({ kind: 'blocked', status: 404 })
   })
 
@@ -88,7 +95,11 @@ describe('registerComputer timeout and codes', () => {
     const a = server.address()
     if (!a || typeof a === 'string') throw new Error()
     await expect(
-      registerComputer({ computerId: 344656, serverUrl: `http://127.0.0.1:${a.port}` }, 9690),
+      registerComputer(
+        { computerId: 344656, serverUrl: `http://127.0.0.1:${a.port}` },
+        9690,
+        INSTANCE_ID,
+      ),
     ).resolves.toMatchObject({ kind: 'transient' })
   })
 
@@ -99,7 +110,11 @@ describe('registerComputer timeout and codes', () => {
     const a = server.address()
     if (!a || typeof a === 'string') throw new Error()
     await expect(
-      registerComputer({ computerId: 344656, serverUrl: `http://127.0.0.1:${a.port}` }, 9690),
+      registerComputer(
+        { computerId: 344656, serverUrl: `http://127.0.0.1:${a.port}` },
+        9690,
+        INSTANCE_ID,
+      ),
     ).resolves.toMatchObject({ kind: 'transient' })
   })
 })

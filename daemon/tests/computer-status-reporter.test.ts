@@ -1,0 +1,124 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ComputerStatusReporter } from '../src/computer/status-reporter'
+import { RpcError } from '../src/errors'
+
+afterEach(() => vi.useRealTimers())
+
+describe('ComputerStatusReporter', () => {
+  it('sends ordered full snapshots and immediately trails changes made in flight', async () => {
+    let status: 'idle' | 'turn_running' = 'idle'
+    let resolveFirst!: (value: { status: 'acknowledged'; reportSeq: number }) => void
+    const first = new Promise<{ status: 'acknowledged'; reportSeq: number }>((resolve) => {
+      resolveFirst = resolve
+    })
+    const send = vi
+      .fn()
+      .mockImplementationOnce(() => first)
+      .mockResolvedValueOnce({ status: 'acknowledged', reportSeq: 2 })
+    const acknowledged = vi.fn()
+    const reporter = new ComputerStatusReporter({
+      snapshot: () => [
+        { sessionId: 335153, lastStatus: status },
+        { sessionId: 536641, lastStatus: 'ended' as const },
+      ],
+      send,
+      sleep: async () => undefined,
+      onAcknowledged: acknowledged,
+    })
+
+    reporter.start()
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    status = 'turn_running'
+    reporter.changed()
+    resolveFirst({ status: 'acknowledged', reportSeq: 1 })
+    await reporter.waitForIdle()
+
+    expect(send.mock.calls).toEqual([
+      [
+        {
+          reportSeq: 1,
+          sessions: [
+            { sessionId: 335153, lastStatus: 'idle' },
+            { sessionId: 536641, lastStatus: 'ended' },
+          ],
+        },
+      ],
+      [
+        {
+          reportSeq: 2,
+          sessions: [
+            { sessionId: 335153, lastStatus: 'turn_running' },
+            { sessionId: 536641, lastStatus: 'ended' },
+          ],
+        },
+      ],
+    ])
+    expect(acknowledged).toHaveBeenCalledTimes(2)
+    await reporter.stop()
+  })
+
+  it('retries the same snapshot after 100ms and 1s, then waits for another trigger', async () => {
+    const sleeps: number[] = []
+    const send = vi.fn(async () => {
+      throw new Error('offline')
+    })
+    const reporter = new ComputerStatusReporter({
+      snapshot: () => [{ sessionId: 335153, lastStatus: 'idle' as const }],
+      send,
+      sleep: async (ms) => {
+        sleeps.push(ms)
+      },
+    })
+
+    reporter.start()
+    await reporter.waitForIdle()
+
+    expect(send).toHaveBeenCalledTimes(3)
+    expect(send.mock.calls[0][0]).toEqual(send.mock.calls[1][0])
+    expect(send.mock.calls[1][0]).toEqual(send.mock.calls[2][0])
+    expect(sleeps).toEqual([100, 1_000])
+    await reporter.stop()
+  })
+
+  it('uses the same ordered reporting path for the 30 second heartbeat', async () => {
+    vi.useFakeTimers()
+    const send = vi.fn(async ({ reportSeq }: { reportSeq: number }) => ({
+      status: 'acknowledged' as const,
+      reportSeq,
+    }))
+    const reporter = new ComputerStatusReporter({
+      snapshot: () => [],
+      send,
+      sleep: async () => undefined,
+    })
+
+    reporter.start()
+    await vi.runAllTicks()
+    await reporter.waitForIdle()
+    await vi.advanceTimersByTimeAsync(30_000)
+    await reporter.waitForIdle()
+
+    expect(send.mock.calls.map(([report]) => report.reportSeq)).toEqual([1, 2])
+    await reporter.stop()
+  })
+
+  it('stops reporting and drains when the Server fences this instance', async () => {
+    const superseded = vi.fn(async () => undefined)
+    const reporter = new ComputerStatusReporter({
+      snapshot: () => [],
+      send: async () => {
+        throw new RpcError('DaemonInstanceSuperseded', 'stale instance')
+      },
+      sleep: async () => undefined,
+      onSuperseded: superseded,
+    })
+
+    reporter.start()
+    await reporter.waitForIdle()
+
+    expect(superseded).toHaveBeenCalledOnce()
+    reporter.changed()
+    expect(superseded).toHaveBeenCalledOnce()
+    await reporter.stop()
+  })
+})

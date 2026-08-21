@@ -1,0 +1,102 @@
+import { RpcError } from '../errors'
+import type { PublicSessionStatus } from '../session-manager/session-manager'
+
+export interface ComputerStatusSnapshot {
+  reportSeq: number
+  sessions: Array<{ sessionId: number; lastStatus: PublicSessionStatus }>
+}
+
+export interface ComputerStatusReporterOptions {
+  snapshot(): ComputerStatusSnapshot['sessions']
+  send(report: ComputerStatusSnapshot): Promise<{ status: 'acknowledged'; reportSeq: number }>
+  sleep(ms: number): Promise<void>
+  onAcknowledged?(sessions: ComputerStatusSnapshot['sessions']): void | Promise<void>
+  onSuperseded?(): void | Promise<void>
+  heartbeatMs?: number
+}
+
+export class ComputerStatusReporter {
+  private readonly options: ComputerStatusReporterOptions
+  private readonly heartbeatMs: number
+  private active = false
+  private dirty = false
+  private reportSeq = 0
+  private running: Promise<void> | null = null
+  private heartbeat: ReturnType<typeof setInterval> | null = null
+
+  constructor(options: ComputerStatusReporterOptions) {
+    this.options = options
+    this.heartbeatMs = options.heartbeatMs ?? 30_000
+  }
+
+  start(): void {
+    if (this.active) return
+    this.active = true
+    this.trigger()
+    this.heartbeat = setInterval(() => this.trigger(), this.heartbeatMs)
+  }
+
+  changed(): void {
+    if (this.active) this.trigger()
+  }
+
+  waitForIdle(): Promise<void> {
+    return this.running ?? Promise.resolve()
+  }
+
+  async stop(): Promise<void> {
+    this.active = false
+    this.dirty = false
+    if (this.heartbeat) clearInterval(this.heartbeat)
+    this.heartbeat = null
+    await this.waitForIdle()
+  }
+
+  private trigger(): void {
+    this.dirty = true
+    if (this.running) return
+    const running = this.run().finally(() => {
+      if (this.running === running) this.running = null
+    })
+    this.running = running
+  }
+
+  private async run(): Promise<void> {
+    while (this.active && this.dirty) {
+      this.dirty = false
+      const report = {
+        reportSeq: ++this.reportSeq,
+        sessions: this.options.snapshot(),
+      }
+      const acknowledged = await this.sendWithRetry(report)
+      if (acknowledged) await this.options.onAcknowledged?.(report.sessions)
+    }
+  }
+
+  private async sendWithRetry(report: ComputerStatusSnapshot): Promise<boolean> {
+    const delays = [0, 100, 1_000]
+    for (const delay of delays) {
+      if (!this.active) return false
+      if (delay > 0) await this.options.sleep(delay)
+      try {
+        const acknowledgement = await this.options.send(report)
+        if (
+          acknowledgement.status !== 'acknowledged' ||
+          acknowledgement.reportSeq !== report.reportSeq
+        )
+          throw new Error('Invalid status report acknowledgement')
+        return true
+      } catch (error) {
+        if (error instanceof RpcError && error.code === 'DaemonInstanceSuperseded') {
+          this.active = false
+          this.dirty = false
+          if (this.heartbeat) clearInterval(this.heartbeat)
+          this.heartbeat = null
+          await this.options.onSuperseded?.()
+          return false
+        }
+      }
+    }
+    return false
+  }
+}

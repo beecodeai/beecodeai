@@ -79,12 +79,20 @@ const computerInstall: RpcHandler = async (ctx, raw) => {
 }
 
 const computerRegister: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ computerId: IdSchema, daemonUrl: z.string() }), raw)
+  const p = parse(
+    z.object({
+      computerId: IdSchema,
+      instanceId: z.string().min(1).max(200),
+      daemonUrl: z.string(),
+    }),
+    raw,
+  )
   const computer = await getRow(db(ctx), 'computers', p.computerId)
   if (!computer)
     throw new RpcError('ComputerNotFound', 'Computer not found', { computerId: p.computerId })
   if (computer.deletedAt !== null)
     throw new RpcError('ComputerDeleted', 'Computer is deleted', { computerId: p.computerId })
+  const priorInstanceId = computer.instanceId === null ? null : String(computer.instanceId)
   let endpoint: string
   try {
     const url = new URL(p.daemonUrl)
@@ -103,17 +111,44 @@ const computerRegister: RpcHandler = async (ctx, raw) => {
     throw new RpcError('InvalidDaemonUrl', 'Daemon URL must be an HTTP(S) origin')
   }
   try {
-    const health = await ctx.deps.daemonClient.health(endpoint, p.computerId, ctx.requestId)
-    if (health.computerId !== p.computerId)
+    const health = await ctx.deps.daemonClient.health(
+      endpoint,
+      p.computerId,
+      p.instanceId,
+      ctx.requestId,
+    )
+    if (health.computerId !== p.computerId || health.instanceId !== p.instanceId)
       throw new RpcError('EndpointUnreachable', 'Daemon endpoint identity does not match')
   } catch (error) {
     if (error instanceof RpcError) throw error
     throw new RpcError('EndpointUnreachable', 'Daemon endpoint is unreachable')
   }
-  await db(ctx)
+  const at = now()
+  const sameInstance = priorInstanceId === p.instanceId
+  const [updated] = await db(ctx)
     .update(computers)
-    .set({ daemonEndpoint: endpoint, updatedAt: now() })
-    .where(and(eq(computers.id, p.computerId), isNull(computers.deletedAt)))
+    .set({
+      daemonEndpoint: endpoint,
+      instanceId: p.instanceId,
+      lastSeenAt: at,
+      updatedAt: at,
+      ...(sameInstance ? {} : { lastReportSeq: 0 }),
+    })
+    .where(
+      and(
+        eq(computers.id, p.computerId),
+        isNull(computers.deletedAt),
+        priorInstanceId === null
+          ? isNull(computers.instanceId)
+          : eq(computers.instanceId, priorInstanceId),
+      ),
+    )
+    .returning({ id: computers.id })
+  if (!updated)
+    throw new RpcError(
+      'DaemonInstanceSuperseded',
+      'Computer registration changed while endpoint identity was checked',
+    )
   queueMicrotask(() => ctx.deps.coordinator.enqueueComputer(p.computerId))
   return { ok: true, computerId: p.computerId }
 }

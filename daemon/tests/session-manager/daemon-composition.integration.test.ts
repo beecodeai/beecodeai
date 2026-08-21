@@ -24,7 +24,7 @@ async function waitFor(check: () => boolean | Promise<boolean>): Promise<void> {
 }
 
 describe('production Daemon Session composition', () => {
-  it('registers canonical routes and retains a strict context failure until a fresh status ACK', async () => {
+  it('registers canonical routes and retains a strict context failure until a snapshot ACK', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'daemon-session-composition-'))
     dirs.push(dir)
     vi.stubEnv('BEECODEAI_ENV', 'test')
@@ -39,7 +39,7 @@ describe('production Daemon Session composition', () => {
       request.on('end', async () => {
         response.setHeader('content-type', 'application/json')
         if (request.url === '/api/daemon/computer/register') {
-          response.end('{"ok":true,"computerId":"c1"}')
+          response.end('{"ok":true,"computerId":859458}')
           return
         }
         if (request.url === '/api/daemon/executionContext/get') {
@@ -47,24 +47,13 @@ describe('production Daemon Session composition', () => {
           response.end('{"secret":"CONTEXT_CANARY"}')
           return
         }
-        if (request.url === '/api/daemon/session/statusChanged') {
-          const { sessionId } = JSON.parse(raw) as { sessionId: string }
-          const status = await fetch(`http://127.0.0.1:${daemonPort}/api/daemon/session/status`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ sessionIds: [sessionId] }),
-          })
-          const body = (await status.json()) as {
-            sessions: Array<{ lastStatus: string; runtimePresent: boolean }>
+        if (request.url === '/api/daemon/computer/reportStatus') {
+          const report = JSON.parse(raw) as {
+            reportSeq: number
+            sessions: Array<{ lastStatus: string }>
           }
-          observed.push(body.sessions[0].lastStatus)
-          response.end(
-            JSON.stringify({
-              status: 'acknowledged',
-              sessionId,
-              observedStatus: body.sessions[0].lastStatus,
-            }),
-          )
+          observed.push(...report.sessions.map((session) => session.lastStatus))
+          response.end(JSON.stringify({ status: 'acknowledged', reportSeq: report.reportSeq }))
           return
         }
         response.statusCode = 404

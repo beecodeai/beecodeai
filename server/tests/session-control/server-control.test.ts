@@ -17,6 +17,7 @@ let server: Server
 let base: string
 let deps: ServerDependencies
 const daemons: Server[] = []
+const INSTANCE_ID = 'instance-current'
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'control-'))
   target = await openTestDatabase('server_control')
@@ -58,7 +59,7 @@ async function rpc(method: string, params: unknown = {}, headers: Record<string,
   })
   return { response, body: (await response.json()) as Record<string, unknown> }
 }
-async function daemon(computerId: number, seen: string[]) {
+async function daemon(computerId: number | string, seen: string[], instanceId = INSTANCE_ID) {
   const s = createServer(async (req, res) => {
     seen.push(req.url ?? '')
     const chunks = []
@@ -66,7 +67,7 @@ async function daemon(computerId: number, seen: string[]) {
     const body = JSON.parse(Buffer.concat(chunks).toString())
     res.setHeader('content-type', 'application/json')
     if (req.url?.endsWith('/computer/health'))
-      res.end(JSON.stringify({ ok: true, computerId: computerId }))
+      res.end(JSON.stringify({ ok: true, computerId: computerId, instanceId }))
     else if (req.url?.endsWith('/session/ensure'))
       res.end(JSON.stringify({ status: 'accepted', lastStatus: 'preparing' }))
     else if (req.url?.endsWith('/session/eventsAvailable'))
@@ -88,6 +89,7 @@ describe('server session control', () => {
     const port = await daemon(c, seen)
     const registered = await rpc('daemon/computer/register', {
       computerId: c,
+      instanceId: INSTANCE_ID,
       daemonUrl: `http://127.0.0.1:${port}`,
       futureExtension: true,
     })
@@ -104,7 +106,11 @@ describe('server session control', () => {
     const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const seen: string[] = []
     const port = await daemon(c, seen)
-    await rpc('daemon/computer/register', { computerId: c, daemonUrl: `http://127.0.0.1:${port}` })
+    await rpc('daemon/computer/register', {
+      computerId: c,
+      instanceId: INSTANCE_ID,
+      daemonUrl: `http://127.0.0.1:${port}`,
+    })
     await rpc('agent/create', { name: 'Fixture agent a1', computerId: c, runtimeType: 'claude' })
     await rpc('repo/create', {
       name: 'Fixture repo r1',
@@ -126,12 +132,14 @@ describe('server session control', () => {
     const goodPort = await daemon(c, goodSeen)
     await rpc('daemon/computer/register', {
       computerId: c,
+      instanceId: INSTANCE_ID,
       daemonUrl: `http://127.0.0.1:${goodPort}`,
     })
     const wrongSeen: string[] = []
     const wrongPort = await daemon('other', wrongSeen)
     const failed = await rpc('daemon/computer/register', {
       computerId: c,
+      instanceId: INSTANCE_ID,
       daemonUrl: `http://127.0.0.1:${wrongPort}`,
     })
     expect(failed.response.status).toBe(503)
@@ -147,7 +155,7 @@ describe('server session control', () => {
       for await (const chunk of req) chunks.push(chunk)
       res.setHeader('content-type', 'application/json')
       if (req.url?.endsWith('/computer/health'))
-        res.end(JSON.stringify({ ok: true, computerId: c }))
+        res.end(JSON.stringify({ ok: true, computerId: c, instanceId: INSTANCE_ID }))
       else {
         res.statusCode = 503
         res.end(JSON.stringify({ code: 'Busy', message: 'offline' }))
@@ -159,6 +167,7 @@ describe('server session control', () => {
     if (!address || typeof address === 'string') throw 0
     await rpc('daemon/computer/register', {
       computerId: c,
+      instanceId: INSTANCE_ID,
       daemonUrl: `http://127.0.0.1:${address.port}`,
     })
     await rpc('agent/create', { name: 'Fixture agent a1', computerId: c, runtimeType: 'claude' })
@@ -184,7 +193,11 @@ describe('server session control', () => {
     const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const seen: string[] = []
     const port = await daemon(c, seen)
-    await rpc('daemon/computer/register', { computerId: c, daemonUrl: `http://127.0.0.1:${port}` })
+    await rpc('daemon/computer/register', {
+      computerId: c,
+      instanceId: INSTANCE_ID,
+      daemonUrl: `http://127.0.0.1:${port}`,
+    })
     await rpc('agent/create', { name: 'Fixture agent a1', computerId: c, runtimeType: 'claude' })
     await rpc('repo/create', {
       name: 'Fixture repo r1',
@@ -214,7 +227,11 @@ describe('server session control', () => {
     const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const seen: string[] = []
     const port = await daemon(c, seen)
-    await rpc('daemon/computer/register', { computerId: c, daemonUrl: `http://127.0.0.1:${port}` })
+    await rpc('daemon/computer/register', {
+      computerId: c,
+      instanceId: INSTANCE_ID,
+      daemonUrl: `http://127.0.0.1:${port}`,
+    })
     await rpc('agent/create', { name: 'Fixture agent a1', computerId: c, runtimeType: 'claude' })
     await rpc('repo/create', {
       name: 'Fixture repo r1',
@@ -237,6 +254,7 @@ describe('server session control', () => {
     const port = await daemon(c, seen)
     const registered = await rpc('daemon/computer/register', {
       computerId: c,
+      instanceId: INSTANCE_ID,
       daemonUrl: `http://127.0.0.1:${port}`,
       futureExtension: { value: true },
     })
@@ -256,7 +274,11 @@ describe('server session control', () => {
       'http://127.0.0.1:9690?query=1',
       'http://127.0.0.1:9690#fragment',
     ]) {
-      const result = await rpc('daemon/computer/register', { computerId: c, daemonUrl })
+      const result = await rpc('daemon/computer/register', {
+        computerId: c,
+        instanceId: INSTANCE_ID,
+        daemonUrl,
+      })
       expect(result.response.status, daemonUrl).toBe(400)
       expect(result.body.code, daemonUrl).toBe('InvalidDaemonUrl')
     }
@@ -277,7 +299,11 @@ describe('server session control', () => {
     const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const seen: string[] = []
     const port = await daemon(c, seen)
-    await rpc('daemon/computer/register', { computerId: c, daemonUrl: `http://127.0.0.1:${port}` })
+    await rpc('daemon/computer/register', {
+      computerId: c,
+      instanceId: INSTANCE_ID,
+      daemonUrl: `http://127.0.0.1:${port}`,
+    })
     await rpc('agent/create', { name: 'Fixture agent a1', computerId: c, runtimeType: 'claude' })
     await rpc('repo/create', {
       name: 'Fixture repo r1',
@@ -324,7 +350,7 @@ describe('server session control', () => {
       }
       res.setHeader('content-type', 'application/json')
       if (req.url?.endsWith('/computer/health'))
-        res.end(JSON.stringify({ ok: true, computerId: c }))
+        res.end(JSON.stringify({ ok: true, computerId: c, instanceId: INSTANCE_ID }))
       else if (req.url?.endsWith('/session/ensure')) {
         ensureStarted = true
         await ensureBlocked
@@ -338,6 +364,7 @@ describe('server session control', () => {
     let registerSettled = false
     const register = rpc('daemon/computer/register', {
       computerId: c,
+      instanceId: INSTANCE_ID,
       daemonUrl: `http://127.0.0.1:${address.port}`,
     }).finally(() => {
       registerSettled = true

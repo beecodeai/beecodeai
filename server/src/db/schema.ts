@@ -25,12 +25,16 @@ export const computers = pgTable(
     id: id(),
     name: text('name').notNull(),
     daemonEndpoint: text('daemonEndpoint'),
+    instanceId: text('instanceId'),
+    lastReportSeq: bigint('lastReportSeq', { mode: 'number' }).notNull().default(0),
+    lastSeenAt: timestamp('lastSeenAt'),
     deletedAt: timestamp('deletedAt'),
     createdAt: timestamp('createdAt').notNull(),
     updatedAt: timestamp('updatedAt').notNull(),
   },
   (table) => [
     check('computers_name_nonempty', sql`length(trim(${table.name})) > 0`),
+    check('computers_lastReportSeq', sql`${table.lastReportSeq} >= 0`),
     caseInsensitiveName('idx_computers_name', table.name),
   ],
 )

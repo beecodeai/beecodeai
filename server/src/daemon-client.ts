@@ -19,6 +19,7 @@ const healthResponse = z
   .object({
     ok: z.literal(true),
     computerId: z.number().int().positive().safe(),
+    instanceId: z.string().min(1),
     buildId: BuildIdSchema.optional(),
   })
   .strict()
@@ -44,8 +45,8 @@ export class DaemonClient {
     this.timeoutMs = options.timeoutMs ?? 5000
     this.fetcher = options.fetch ?? fetch
   }
-  health(e: string, c: number, r: string, signal?: AbortSignal) {
-    return this.call(e, 'computer/health', { computerId: c }, healthResponse, r, signal)
+  health(e: string, c: number, instanceId: string, r: string, signal?: AbortSignal) {
+    return this.call(e, 'computer/health', { computerId: c, instanceId }, healthResponse, r, signal)
   }
   ensure(
     e: string,

@@ -3,7 +3,6 @@ import { and, eq, isNotNull, isNull } from 'drizzle-orm'
 import type { DaemonClient } from './daemon-client.js'
 import type { ServerOrm } from './db/database.js'
 import { computers, sessions } from './db/schema.js'
-import type { StatusProjector } from './status-projector.js'
 
 type Job = {
   dirty: boolean
@@ -16,10 +15,6 @@ type Job = {
 
 export class SessionCoordinator {
   private readonly jobs = new Map<number, Job>()
-  private readonly inventoryJobs = new Map<
-    number,
-    { controller: AbortController; running: Promise<void> }
-  >()
   private readonly queryJobs = new Set<Promise<void>>()
   private stopped = false
 
@@ -29,7 +24,6 @@ export class SessionCoordinator {
     private readonly retryBaseMs = 250,
     private readonly retryMaxMs = 30_000,
     private readonly random: () => number = Math.random,
-    private readonly statusProjector?: StatusProjector,
   ) {}
 
   enqueueSession(sessionId: number, endpointOverride?: string) {
@@ -84,68 +78,40 @@ export class SessionCoordinator {
   }
 
   enqueueComputer(computerId: number) {
-    if (this.stopped || this.inventoryJobs.has(computerId)) return
-    const controller = new AbortController()
-    const running = this.refreshInventory(computerId, controller.signal)
-      .finally(async () => {
-        this.inventoryJobs.delete(computerId)
-        if (this.stopped) return
-        const rows = await this.db
-          .select({ id: sessions.id })
-          .from(sessions)
-          .where(eq(sessions.computerId, computerId))
-        for (const row of rows) this.enqueueSession(row.id)
-      })
-      .catch(() => undefined)
-    this.inventoryJobs.set(computerId, { controller, running })
+    if (this.stopped) return
+    void this.trackQuery(async () => {
+      const rows = await this.db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(eq(sessions.computerId, computerId))
+      for (const row of rows) this.enqueueSession(row.id)
+    })
   }
 
   startup(): Promise<void> {
     return this.trackQuery(async () => {
       const rows = await this.db
-        .select({ id: computers.id })
-        .from(computers)
+        .select({ id: sessions.id })
+        .from(sessions)
+        .innerJoin(computers, eq(computers.id, sessions.computerId))
         .where(and(isNull(computers.deletedAt), isNotNull(computers.daemonEndpoint)))
-      for (const row of rows) this.enqueueComputer(row.id)
+      for (const row of rows) this.enqueueSession(row.id)
     })
-  }
-
-  private async refreshInventory(computerId: number, signal: AbortSignal) {
-    if (!this.statusProjector || this.stopped) return
-    const [row] = await this.db
-      .select({ daemonEndpoint: computers.daemonEndpoint })
-      .from(computers)
-      .where(and(eq(computers.id, computerId), isNull(computers.deletedAt)))
-    if (!row?.daemonEndpoint) return
-    try {
-      const result = await this.client.status(row.daemonEndpoint, undefined, randomUUID(), signal)
-      await this.statusProjector.applyInventory(
-        computerId,
-        result.sessions.map((item) => ({ sessionId: item.sessionId, lastStatus: item.lastStatus })),
-      )
-    } catch {
-      // Offline or malformed inventory preserves the previous projection.
-    }
   }
 
   async stop() {
     this.stopped = true
     const jobs = [...this.jobs.values()]
-    const inventoryJobs = [...this.inventoryJobs.values()]
-    for (const job of inventoryJobs) job.controller.abort()
     for (const job of jobs) {
       if (job.timer) clearTimeout(job.timer)
       job.controller?.abort()
     }
     await Promise.allSettled([
       ...jobs.flatMap((job) => (job.running ? [job.running] : [])),
-      ...inventoryJobs.map((job) => job.running),
       ...this.queryJobs,
     ])
     this.jobs.clear()
-    this.inventoryJobs.clear()
     this.queryJobs.clear()
-    await this.statusProjector?.stop()
   }
 
   private trackQuery(work: () => Promise<void>): Promise<void> {
@@ -171,6 +137,7 @@ export class SessionCoordinator {
         agentId: sessions.agentId,
         desiredState: sessions.desiredState,
         desiredReason: sessions.desiredReason,
+        lastStatus: sessions.lastStatus,
         daemonEndpoint: computers.daemonEndpoint,
         deletedAt: computers.deletedAt,
       })
@@ -178,6 +145,15 @@ export class SessionCoordinator {
       .innerJoin(computers, eq(computers.id, sessions.computerId))
       .where(eq(sessions.id, id))
     if (!row) {
+      this.jobs.delete(id)
+      return
+    }
+    if (
+      row.desiredState === 'ended' &&
+      (row.lastStatus === 'not_running' ||
+        row.lastStatus === 'ended' ||
+        row.lastStatus === 'failed')
+    ) {
       this.jobs.delete(id)
       return
     }

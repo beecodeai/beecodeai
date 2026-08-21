@@ -5,7 +5,6 @@ import { MANAGED_RUNTIME_TYPES } from '../runtime/managed-runtime-manifest'
 import { WORKFLOW_ACTIONS, WORKFLOW_STAGES } from '../services/task-workflow'
 import { attachmentDownloadPath, attachmentRelativePath } from '../utils/attachment-ref.js'
 import type { EnsureSessionRequest } from './session-manager'
-import type { StatusAcknowledgement } from './status-notifier'
 
 const id = z.number().int().positive().safe()
 const nullableId = id.nullable()
@@ -164,18 +163,9 @@ const providerEnvSchema = z
   })
   .transform((value) => value as Record<string, string>)
 const providerSchema = z.object({ providerId: id, env: providerEnvSchema })
-const acknowledgementSchema = z.object({
+const reportAcknowledgementSchema = z.object({
   status: z.literal('acknowledged'),
-  sessionId: id,
-  observedStatus: z.enum([
-    'not_running',
-    'preparing',
-    'idle',
-    'turn_running',
-    'turn_error',
-    'ended',
-    'failed',
-  ]),
+  reportSeq: z.number().int().positive().safe(),
 })
 const taskEventBaseSchema = z.object({
   id: z.number().int().positive().safe(),
@@ -422,14 +412,31 @@ export class SessionServerClient {
     }
   }
 
-  async notifyStatusChanged(sessionId: number): Promise<StatusAcknowledgement> {
-    const parsed = acknowledgementSchema.safeParse(
-      await this.post('/api/daemon/session/statusChanged', {
-        sessionId: sessionId,
+  async reportStatus(
+    instanceId: string,
+    reportSeq: number,
+    sessions: Array<{
+      sessionId: number
+      lastStatus:
+        | 'not_running'
+        | 'preparing'
+        | 'idle'
+        | 'turn_running'
+        | 'turn_error'
+        | 'ended'
+        | 'failed'
+    }>,
+  ): Promise<z.infer<typeof reportAcknowledgementSchema>> {
+    const parsed = reportAcknowledgementSchema.safeParse(
+      await this.post('/api/daemon/computer/reportStatus', {
+        computerId: this.computerId,
+        instanceId,
+        reportSeq,
+        sessions,
       }),
     )
-    if (!parsed.success || parsed.data.sessionId !== sessionId)
-      throw new Error('Invalid status acknowledgement')
+    if (!parsed.success || parsed.data.reportSeq !== reportSeq)
+      throw new Error('Invalid status report acknowledgement')
     return parsed.data
   }
 

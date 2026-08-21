@@ -352,36 +352,35 @@ describe('SessionServerClient', () => {
     expect(String(error)).not.toContain('x'.repeat(100))
   })
 
-  it('accepts a matching status acknowledgement with future response fields', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () =>
-        json({
-          status: 'acknowledged',
-          sessionId: 335153,
-          observedStatus: 'ended',
-          futureExtension: true,
-        }),
-      ),
-    )
+  it('reports one ordered full Computer status snapshot', async () => {
+    const fetch = vi.fn(async () => json({ status: 'acknowledged', reportSeq: 7 }))
+    vi.stubGlobal('fetch', fetch)
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
       computerId: 859458,
     })
-    await expect(client.notifyStatusChanged(335153)).resolves.toEqual({
-      status: 'acknowledged',
-      sessionId: 335153,
-      observedStatus: 'ended',
+
+    await expect(
+      client.reportStatus('instance-current', 7, [
+        { sessionId: 335153, lastStatus: 'turn_error' },
+        { sessionId: 536641, lastStatus: 'ended' },
+      ]),
+    ).resolves.toEqual({ status: 'acknowledged', reportSeq: 7 })
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
+      computerId: 859458,
+      instanceId: 'instance-current',
+      reportSeq: 7,
+      sessions: [
+        { sessionId: 335153, lastStatus: 'turn_error' },
+        { sessionId: 536641, lastStatus: 'ended' },
+      ],
     })
   })
 
-  it('validates provider and status acknowledgement IDs exactly', async () => {
+  it('validates provider IDs exactly', async () => {
     const fetch = vi
       .fn()
       .mockResolvedValueOnce(json({ providerId: 462068, env: { API_KEY: 'secret' } }))
-      .mockResolvedValueOnce(
-        json({ status: 'acknowledged', sessionId: 536641, observedStatus: 'idle' }),
-      )
     vi.stubGlobal('fetch', fetch)
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
@@ -391,10 +390,6 @@ describe('SessionServerClient', () => {
       providerId: 462068,
       env: { API_KEY: 'secret' },
     })
-    await expect(client.notifyStatusChanged(335153)).rejects.toThrow(
-      'Invalid status acknowledgement',
-    )
-    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ sessionId: 335153 })
   })
 
   it('fails closed on disconnects and malformed non-2xx envelopes', async () => {
