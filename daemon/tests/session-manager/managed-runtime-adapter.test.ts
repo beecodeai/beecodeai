@@ -108,6 +108,8 @@ describe('openManagedRuntime', () => {
       reg.openWorkerSession.mock.invocationCallOrder[0]!,
     )
     expect(runtime.workdir).toBe('/tmp/workdir')
+    reg.get.mockReturnValue({ status: 'turn-error' })
+    expect(runtime.status()).toBe('turn_error')
     await runtime.close('stop')
     expect(reg.close).toHaveBeenCalledWith(335153, { closeCause: 'stop' })
   })

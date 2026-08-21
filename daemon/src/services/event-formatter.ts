@@ -207,12 +207,6 @@ export function formatTaskEvent(
       return `<agents-updated ${attrs.join(' ')} />`
     }
 
-    case 'task_closed':
-      return `<task-closed id="${id}" author="${author}" time="${escapeAttr(time)}" privileged="off" />`
-
-    case 'task_reopened':
-      return `<task-reopened id="${id}" author="${author}" time="${escapeAttr(time)}" privileged="off" />`
-
     case 'comment':
     case 'auto_follow_up':
     case 'pull_request_merged': {

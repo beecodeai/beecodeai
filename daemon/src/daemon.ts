@@ -189,12 +189,7 @@ export class Daemon {
       sessionManager.observeRuntimeTerminal(sessionId, error.code, true)
     })
     runtimeHost.registry.subscribeTurnError((sessionId) => {
-      void sessionManager.failRuntime(sessionId).catch((error) => {
-        console.error(
-          `[daemon] failed to close turn-error Runtime for session ${sessionId}:`,
-          error,
-        )
-      })
+      sessionManager.observeRuntimeStatus(sessionId, 'turn_error')
     })
     const app = buildApp({
       registry: runtimeHost.registry,

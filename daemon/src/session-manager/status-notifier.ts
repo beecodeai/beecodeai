@@ -3,6 +3,7 @@ export type ObservedSessionStatus =
   | 'preparing'
   | 'idle'
   | 'turn_running'
+  | 'turn_error'
   | 'ended'
   | 'failed'
 

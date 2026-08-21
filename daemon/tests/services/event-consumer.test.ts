@@ -201,6 +201,27 @@ describe('consumeEvents', () => {
     expect(onCommitted).toHaveBeenCalledWith(1)
   })
 
+  it('task close and reopen stay out of the prompt but advance the durable watermark', async () => {
+    tq.pushBatch([
+      H(makeEvent({ type: 'task_closed', id: 1 })),
+      H(makeEvent({ type: 'task_reopened', id: 2 })),
+    ])
+    tq.close()
+
+    const batches = await takeN(
+      consumeEvents({
+        sessionId: 335153,
+        agentId: SELF,
+        turnQueue: tq,
+        firstPromptContext: makeCtx(),
+      }),
+      1,
+    )
+
+    expect(batches).toEqual([])
+    expect(advanceConsumedEventId).toHaveBeenCalledWith(expect.anything(), 335153, 2)
+  })
+
   it('live self-only durable write failure rejects the consumer without acknowledging the lane', async () => {
     vi.mocked(advanceConsumedEventId).mockImplementationOnce(() => {
       throw new Error('DB write failed')

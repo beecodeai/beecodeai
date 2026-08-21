@@ -61,6 +61,10 @@ function shouldFilterSelfEcho(
   )
 }
 
+function shouldFilterControlEvent(event: TaskEvent): boolean {
+  return event.type === 'task_closed' || event.type === 'task_reopened'
+}
+
 /**
  * 消费 TurnQueue<TaskEvent>，产出 EventBatch（含延迟 commit）。
  *
@@ -101,6 +105,7 @@ export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator
       lastConsumed = item.event.id
       Object.assign(attachmentPaths, item.attachmentPaths)
       if (shouldFilterSelfEcho(item, agentId)) continue
+      if (shouldFilterControlEvent(item.event)) continue
       filtered.push(item.event)
     }
 
