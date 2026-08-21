@@ -147,6 +147,30 @@ describe('message relay', () => {
       error: { code: 'SessionNotFound', message: 'Session not found' },
     })
   })
+  it('announces turn-error without downgrading it to idle', async () => {
+    const endpoint = await fake(async (req, res) => {
+      for await (const _ of req) {
+      }
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.end(terminalSse(1))
+    })
+    await fixture(endpoint)
+    await target.client.query(`UPDATE "sessions" SET "lastStatus" = 'turn_error' WHERE "id" = 1`)
+    const ws = await connect(),
+      got = frames(ws)
+
+    ws.send(
+      JSON.stringify({ type: 'subscribe', requestId: 'turn-error', sessionId: 1, lastSeq: 0 }),
+    )
+
+    await waitFor(() => got.some((frame) => frame.type === 'subscribe-response'))
+    expect(got).toContainEqual({
+      type: 'subscribe-response',
+      requestId: 'turn-error',
+      ok: true,
+      result: { status: 'turn-error' },
+    })
+  })
   it('relays byte-split UTF-8 and preserves gappy seq', async () => {
     const requests: unknown[] = []
     const endpoint = await fake(async (req, res) => {

@@ -20,7 +20,7 @@ import { classifyRrule, describeRrule, type RecurrenceKind } from '@/lib/rrule-u
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import { cn } from '@/lib/utils'
 import { useRepoStore } from '@/services/repo-store'
-import { RUNNING_COLOR, UNREAD_COLOR } from '@/utils/agent-state'
+import { RUNNING_COLOR, UNREAD_COLOR } from '@/utils/task-status-colors'
 
 interface RecurringTaskCardProps {
   task: TaskConfig

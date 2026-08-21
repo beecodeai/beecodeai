@@ -19,7 +19,6 @@
  *  - WsRpc（ws-rpc.ts）：requestId 生成、inflight Map、pendingCalls、超时
  */
 
-import type { AgentState } from '@/utils/agent-state'
 import type { ConnectionStatus, GlobalStreamEvent, StreamEvent } from '../schemas/index.js'
 import { SessionRelayEventSchema } from '../schemas/index.js'
 import { SdkError } from './errors.js'
@@ -36,8 +35,16 @@ export interface WsTransportConfig {
 }
 
 /** subscribe RPC 应答内容（subscribe-response.result）。 */
+export type SessionRelayStatus =
+  | 'preparing'
+  | 'idle'
+  | 'turn-running'
+  | 'turn-error'
+  | 'ended'
+  | 'failed'
+
 export interface SubscribeResult {
-  status: AgentState
+  status: SessionRelayStatus
 }
 
 export type { WsCallOptions } from './ws-rpc.js'

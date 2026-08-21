@@ -322,7 +322,7 @@ describe('buildSystemPrompt', () => {
       )
       expect(result).not.toContain('beecodeai task copy')
       expect(result).not.toContain('beecodeai task update-agents --id <task-id> --add')
-      expect(result).toContain('Agent 之间的 @ 不会唤醒待命成员')
+      expect(result).toContain('Agent 之间的 @ 不会恢复已停用成员')
     })
 
     it('包含 Agent 工作流所需的其他 CLI 命令', () => {

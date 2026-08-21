@@ -3,7 +3,7 @@ import { useTaskAgentPresentations } from '@/components/tasks/use-task-agent-pre
 import { formatTaskReference } from '@/lib/display-labels'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import { useRepoStore } from '@/services/repo-store'
-import { RUNNING_COLOR, UNREAD_COLOR } from '@/utils/agent-state'
+import { RUNNING_COLOR, UNREAD_COLOR } from '@/utils/task-status-colors'
 import { formatTime } from '@/utils/time-format'
 
 interface TaskCardProps {
