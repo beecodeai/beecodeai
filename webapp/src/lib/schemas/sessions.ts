@@ -13,6 +13,7 @@ export const SESSION_LAST_STATUS_VALUES = [
   'preparing',
   'idle',
   'turn_running',
+  'turn_error',
   'ended',
   'failed',
 ] as const
@@ -41,7 +42,7 @@ export const SessionStatusSchema = z.discriminatedUnion('runtimePresent', [
     .object({
       sessionId: z.number().int().positive().safe(),
       runtimePresent: z.literal(true),
-      lastStatus: z.enum(['idle', 'turn_running']),
+      lastStatus: z.enum(['idle', 'turn_running', 'turn_error']),
       workdir: z.string().min(1),
     })
     .strict(),

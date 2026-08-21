@@ -1,10 +1,11 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgentButtonRow } from '@/components/tasks/agent-button-row'
 import { RecurringTaskCard } from '@/components/tasks/recurring-task-card'
 import { SessionDetailHeader } from '@/components/tasks/session-detail-header'
 import { TaskCard } from '@/components/tasks/task-card'
+import { SessionLoadingPage } from '@/pages/tasks/session-detail-page-states'
 import { useAgentStore } from '@/services/agent-store'
 import { useComputerStore } from '@/services/computer-store'
 import { useSessionStore } from '@/services/session-store'
@@ -35,7 +36,12 @@ const session = {
 
 describe('Session state components', () => {
   beforeEach(() => {
-    useSessionStore.setState({ sessions: { 1: [session] } })
+    useSessionStore.setState({
+      sessions: { 1: [session] },
+      loadedTaskIds: { 1: true },
+      loadingTaskIds: {},
+      taskErrors: {},
+    })
     useAgentStore.setState({
       agents: [
         {
@@ -57,6 +63,8 @@ describe('Session state components', () => {
         {
           id: 1,
           name: 'Computer A',
+          reachability: 'online',
+          lastSeenAt: 100,
           deletedAt: null,
           createdAt: 1,
           updatedAt: 1,
@@ -76,6 +84,57 @@ describe('Session state components', () => {
     })
   })
 
+  it('shows a loading placeholder before this Task Session list is known', () => {
+    useSessionStore.setState({
+      sessions: {},
+      loadedTaskIds: {},
+      loadingTaskIds: { 1: true },
+      taskErrors: {},
+    })
+
+    render(<TaskCard task={task} isUnread={false} commentPreview={null} onClick={vi.fn()} />)
+
+    expect(screen.getByText('Session 加载中')).toBeInTheDocument()
+    expect(screen.queryByText('Session 数据异常')).not.toBeInTheDocument()
+  })
+
+  it('shows a load error instead of claiming the Task is still loading', () => {
+    useSessionStore.setState({
+      sessions: {},
+      loadedTaskIds: {},
+      loadingTaskIds: { 1: false },
+      taskErrors: { 1: 'network failed' },
+    })
+
+    render(<TaskCard task={task} isUnread={false} commentPreview={null} onClick={vi.fn()} />)
+
+    expect(screen.getByText('Session 加载失败')).toBeInTheDocument()
+    expect(screen.queryByText('Session 加载中')).not.toBeInTheDocument()
+  })
+
+  it('offers a retry when the Session detail list failed to load', () => {
+    const onRetry = vi.fn()
+    render(<SessionLoadingPage error="network failed" loading={false} onRetry={onRetry} />)
+
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+
+    expect(screen.getByText('Session 加载失败')).toBeInTheDocument()
+    expect(onRetry).toHaveBeenCalledOnce()
+  })
+
+  it('exposes an invariant error when a loaded active Agent has no Session', () => {
+    useSessionStore.setState({
+      sessions: { 1: [] },
+      loadedTaskIds: { 1: true },
+      loadingTaskIds: { 1: false },
+    })
+
+    render(<TaskCard task={task} isUnread={false} commentPreview={null} onClick={vi.fn()} />)
+
+    expect(screen.getByText(/Session 数据异常/)).toBeInTheDocument()
+    expect(screen.queryByText('状态未知')).not.toBeInTheDocument()
+  })
+
   it('renders RecurringTaskCard and AgentButtonRow from the same projected badge', () => {
     const { container, rerender } = render(
       <RecurringTaskCard
@@ -91,6 +150,24 @@ describe('Session state components', () => {
     rerender(<AgentButtonRow taskId={1} onAgentClick={vi.fn()} />)
     expect(container.querySelector('[data-state="idle"]')).toHaveTextContent('Agent A')
     expect(screen.queryByText(/目标：/)).not.toBeInTheDocument()
+  })
+
+  it('distinguishes an unloaded Agent history row from a loaded empty row', () => {
+    useSessionStore.setState({
+      sessions: {},
+      loadedTaskIds: {},
+      loadingTaskIds: { 1: true },
+    })
+    const { rerender } = render(<AgentButtonRow taskId={1} onAgentClick={vi.fn()} />)
+    expect(screen.getByText('Session 加载中')).toBeInTheDocument()
+
+    useSessionStore.setState({
+      sessions: { 1: [] },
+      loadedTaskIds: { 1: true },
+      loadingTaskIds: { 1: false },
+    })
+    rerender(<AgentButtonRow taskId={1} onAgentClick={vi.fn()} />)
+    expect(screen.queryByText('Session 加载中')).not.toBeInTheDocument()
   })
 
   it('marks a Session ended by Computer deletion even when deleted Computers are absent from list', () => {
@@ -111,8 +188,8 @@ describe('Session state components', () => {
     const { container } = render(
       <TaskCard task={task} isUnread={false} commentPreview={null} onClick={vi.fn()} />,
     )
-    const badge = container.querySelector('[data-state="closing"]')
-    expect(badge).toHaveTextContent('已删除')
+    const badge = container.querySelector('[data-state="unknown"]')
+    expect(badge).toHaveTextContent('状态未知')
     expect(badge).toHaveAttribute('data-reachability', 'deleted')
     expect(badge).toHaveAttribute('data-live', 'false')
   })
@@ -134,8 +211,9 @@ describe('Session state components', () => {
         />
       </MemoryRouter>,
     )
-    expect(container.querySelector('[data-state="turn-running"]')).toHaveTextContent('Agent A')
-    expect(screen.getByText('离线')).toBeInTheDocument()
+    const badge = container.querySelector('[data-state="unknown"]')
+    expect(badge).toHaveTextContent('Agent A')
+    expect(badge?.querySelector('[aria-hidden="true"]')).toHaveTextContent('状态未知')
     expect(screen.getByText('State task')).toBeInTheDocument()
     expect(screen.queryByText(/目标：/)).not.toBeInTheDocument()
     expect(screen.queryByText(/Computer：/)).not.toBeInTheDocument()

@@ -13,21 +13,13 @@
  */
 
 import { Calendar, CalendarDays, Clock, Hand, Loader2, Settings2, Timer, Zap } from 'lucide-react'
-import { useMemo } from 'react'
-import { AgentStateBadge } from '@/components/agent-state-badge'
+import { TaskAgentSessionBadges } from '@/components/tasks/task-agent-session-badges'
+import { useTaskAgentPresentations } from '@/components/tasks/use-task-agent-presentations'
 import { formatTaskReference } from '@/lib/display-labels'
 import { classifyRrule, describeRrule, type RecurrenceKind } from '@/lib/rrule-utils'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import { cn } from '@/lib/utils'
-import { useAgentStore } from '@/services/agent-store'
-import { getKnownComputerReachability } from '@/services/computer-ownership'
-import { useComputerStore } from '@/services/computer-store'
 import { useRepoStore } from '@/services/repo-store'
-import {
-  deriveSessionPresentation,
-  getLatestSessionProjection,
-} from '@/services/session-presentation'
-import { useSessionStore } from '@/services/session-store'
 import { RUNNING_COLOR, UNREAD_COLOR } from '@/utils/agent-state'
 
 interface RecurringTaskCardProps {
@@ -109,36 +101,8 @@ export function RecurringTaskCard({
   const ruleMeta = RULE_PILL_META[kind]
   const RuleIcon = ruleMeta.Icon
 
-  // 只订阅当前 task 的 sessions，避免全局 sessions 变化导致所有卡片重渲染
-  const taskSessions = useSessionStore((s) => s.sessions[task.id])
-  const computers = useComputerStore((state) => state.computers)
-  const agents = useAgentStore((state) => state.agents)
   const repos = useRepoStore((state) => state.repos)
-  const agentStates = useMemo(
-    () =>
-      task.agentIds.map((agentId) => {
-        const session = getLatestSessionProjection(taskSessions ?? [], agentId)
-        const presentation = session
-          ? deriveSessionPresentation({
-              desiredState: session.desiredState,
-              lastStatus: session.lastStatus,
-              lastStatusAt: session.lastStatusAt,
-              reachability: getKnownComputerReachability(
-                session.computerId,
-                computers,
-                session.desiredReason,
-              ),
-            })
-          : null
-        return {
-          id: agentId,
-          name: agents.find((agent) => agent.id === agentId)?.name ?? '已删除 Agent',
-          presentation,
-        }
-      }),
-    [agents, computers, taskSessions, task.agentIds],
-  )
-  const hasRunningAgent = agentStates.some((agent) => agent.presentation?.isObservedActive)
+  const { agents: agentStates, loaded, error, hasRunningAgent } = useTaskAgentPresentations(task)
   const dotColor = getTaskDotColor(task.status, isUnread, hasRunningAgent)
   const isRunning = task.agentIds.length > 0
   const showRunButton = !isRunning && !triggering
@@ -208,15 +172,7 @@ export function RecurringTaskCard({
           <>
             <span className="text-slate-300 shrink-0">·</span>
             <span className="flex items-center gap-1.5 min-w-0 truncate">
-              {agentStates.map(({ id, name, presentation }) => (
-                <AgentStateBadge
-                  key={id}
-                  state={presentation?.badgeState ?? 'not-running'}
-                  name={name}
-                  label={presentation?.badgeLabel ?? '无 Session'}
-                  reachability={presentation?.reachability}
-                />
-              ))}
+              <TaskAgentSessionBadges agents={agentStates} loaded={loaded} error={error} />
             </span>
           </>
         )}

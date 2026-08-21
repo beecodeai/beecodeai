@@ -1,49 +1,27 @@
-/**
- * TaskDetail — 任务详情页
- *
- * 标题区域 + Agent 按钮行 + Comments 列表 + 底部操作区域
- * 默认滚动到页面底部，进入页面时 markAsRead
- *
- * 回调逻辑已提取到 useTaskDetailActions hook。
- */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import type { VirtuosoHandle } from 'react-virtuoso'
-import { Virtuoso } from 'react-virtuoso'
 import { TaskAttachmentPreview } from '@/components/attachment-preview/task-attachment-preview'
 import type { AttachmentPreviewTarget } from '@/components/attachment-preview/types'
 import { usePreviewHistory } from '@/components/attachment-preview/use-preview-history'
-import { MarkdownRenderer } from '@/components/markdown/markdown-renderer.js'
 import { PageLayout } from '@/components/page-layout'
 import { AgentButtonRow } from '@/components/tasks/agent-button-row'
-import { CommentCard } from '@/components/tasks/comment-card'
 import { PullRequestDetailSheet } from '@/components/tasks/pull-request-detail-sheet'
-import { SystemEventCard } from '@/components/tasks/system-event-card'
 import { TaskDetailHeader } from '@/components/tasks/task-detail-header'
 import { TaskDetailSheet } from '@/components/tasks/task-detail-sheet'
 import { TaskInputBar } from '@/components/tasks/task-input-bar'
 import { Button } from '@/components/ui'
 import { PerformanceProfiler } from '@/lib/performance-profiler'
-import type { PullRequestLink, TaskEvent } from '@/lib/schemas/task-events'
+import type { PullRequestLink } from '@/lib/schemas/task-events'
 import type { WorkflowAction } from '@/lib/task-workflow.js'
 import { useAgentStore } from '@/services/agent-store'
 import { useRepoStore } from '@/services/repo-store'
 import { useSessionStore } from '@/services/session-store'
 import { useTaskStore } from '@/services/task-store'
-import { estimateEventHeights } from '@/utils/comment-height-estimate'
 import { parseTaskIdParam } from '@/utils/task-id'
-import { formatDateTime } from '@/utils/time-format'
+import { buildTaskDisplayItems, estimateTaskDisplayItems } from './task-display-items'
+import { TaskEventList } from './task-event-list'
 import { useTaskDetailActions } from './use-task-detail-actions'
-
-/** 合成展示项：任务描述气泡（不在事件流中，仅 UI 层构造） */
-interface TaskDescriptionItem {
-  type: 'task_description'
-  id: string
-  description: string
-  createdAt: number
-}
-
-type DisplayItem = TaskEvent | TaskDescriptionItem
 
 export function TaskDetail() {
   const { id: idParam } = useParams<{ id: string }>()
@@ -60,6 +38,9 @@ export function TaskDetail() {
     recordPullRequestState,
   } = useTaskStore()
   const { fetchSessions, sessions: sessionsMap } = useSessionStore()
+  const sessionsLoaded = useSessionStore((state) =>
+    id === undefined ? false : state.loadedTaskIds[id] === true,
+  )
   const { agents, fetchAgents } = useAgentStore()
   const repos = useRepoStore((state) => state.repos)
 
@@ -92,7 +73,6 @@ export function TaskDetail() {
   )
   const dismissPreview = usePreviewHistory(activePreview !== null, closePreview)
 
-  // 回调 handlers 提取到 hook
   const {
     handleSend,
     handleRetry,
@@ -111,7 +91,6 @@ export function TaskDetail() {
     reopening,
   } = useTaskDetailActions(id)
 
-  // 初始加载
   useEffect(() => {
     if (!id) return
     loadTask(id)
@@ -133,29 +112,8 @@ export function TaskDetail() {
   const eventsForTask = eventLogs[id ?? '']
   const eventsLoaded = id !== undefined && Object.hasOwn(eventLogs, id)
   const allEvents = useMemo(() => eventsForTask ?? [], [eventsForTask])
-  const displayItems = useMemo<DisplayItem[]>(() => {
-    const events = allEvents.filter((e) => e.type !== 'task_created')
-    if (task?.description) {
-      const descItem: TaskDescriptionItem = {
-        type: 'task_description',
-        id: `${task.id}__description`,
-        description: task.description,
-        createdAt: task.createdAt,
-      }
-      return [descItem, ...events]
-    }
-    return events
-  }, [allEvents, task?.description, task?.id, task?.createdAt])
-  const heightEstimates = useMemo(() => {
-    return displayItems.map((item) => {
-      if (item.type === 'task_description') {
-        return estimateEventHeights([
-          { type: 'comment', content: item.description, authorType: 'human' },
-        ])[0]
-      }
-      return estimateEventHeights([item])[0]
-    })
-  }, [displayItems])
+  const displayItems = useMemo(() => buildTaskDisplayItems(task, allEvents), [allEvents, task])
+  const heightEstimates = useMemo(() => estimateTaskDisplayItems(displayItems), [displayItems])
 
   // 当前路由任务的事件加载完成且有展示内容后滚到底部。
   // TaskDetail 在 /tasks/:id 之间跳转时会复用，不能只依赖 hasData：
@@ -209,7 +167,10 @@ export function TaskDetail() {
     scrollAfterLocalSendRef.current = false
   })
 
-  const hasSessions = useMemo(() => (sessionsMap[id ?? ''] ?? []).length > 0, [sessionsMap, id])
+  const hasSessions = useMemo(
+    () => sessionsLoaded && (sessionsMap[id ?? ''] ?? []).length > 0,
+    [sessionsLoaded, sessionsMap, id],
+  )
   const executorSessionId = useMemo(() => {
     const matches = (sessionsMap[id ?? ''] ?? []).filter(
       (session) => session.agentId === task?.executorAgentId && session.desiredState === 'active',
@@ -234,7 +195,6 @@ export function TaskDetail() {
     })
   }, [])
 
-  // 404 处理
   if (!task) {
     return (
       <PageLayout>
@@ -266,75 +226,19 @@ export function TaskDetail() {
             />
             <AgentButtonRow taskId={id ?? 0} onAgentClick={handleAgentClick} />
 
-            <Virtuoso
-              ref={virtuosoRef}
-              className="flex-1 bg-muted/30"
-              data={displayItems}
+            <TaskEventList
+              virtuosoRef={virtuosoRef}
+              items={displayItems}
               heightEstimates={heightEstimates}
-              defaultItemHeight={120}
-              increaseViewportBy={{ top: 800, bottom: 800 }}
-              minOverscanItemCount={4}
-              skipAnimationFrameInResizeObserver
-              computeItemKey={(_index, item) => {
-                if (item.type === 'task_description') return item.id
-                if (item.type === 'comment') return item.optimisticKey ?? item.id
-                return item.id
-              }}
-              itemContent={(_index, item) => {
-                if (item.type === 'task_description') {
-                  return (
-                    <div className="px-3 py-2 flex flex-col items-end">
-                      <div className="flex items-center gap-2 mb-1 flex-row-reverse">
-                        <span className="text-[16px] font-medium text-slate-600">Boss</span>
-                        <span className="text-[12px] text-slate-400">
-                          {formatDateTime(item.createdAt)}
-                        </span>
-                      </div>
-                      <div className="w-full rounded-2xl bg-primary/10 text-foreground rounded-tr-md px-4 py-2.5 break-words">
-                        <MarkdownRenderer
-                          content={item.description}
-                          className="text-[16px] leading-relaxed"
-                          enableImagePreview
-                          onMentionClick={handleMentionClick}
-                          onPreviewRequest={handlePreviewRequest}
-                        />
-                      </div>
-                    </div>
-                  )
-                }
-                if (item.type === 'comment') {
-                  return (
-                    <div className="px-3 py-2 comment-card-container">
-                      <CommentCard
-                        comment={item}
-                        agentName={item.authorId === null ? undefined : getAgentName(item.authorId)}
-                        onMentionClick={handleMentionClick}
-                        onRetry={handleRetry}
-                        expanded={expandedComments.has(item.id)}
-                        onToggleExpand={() => handleToggleCommentExpand(item.id)}
-                        currentTaskId={id}
-                        onPullRequestClick={setPullRequestLink}
-                        pullRequestStates={pullRequestStates}
-                        onPreviewRequest={handlePreviewRequest}
-                      />
-                    </div>
-                  )
-                }
-                return (
-                  <div className="px-3 py-2">
-                    <SystemEventCard
-                      event={item}
-                      getAgentName={getAgentName}
-                      currentTaskId={id}
-                      onMentionClick={handleMentionClick}
-                      onPullRequestClick={setPullRequestLink}
-                      pullRequestStates={pullRequestStates}
-                      onRetry={handleRetry}
-                      onPreviewRequest={handlePreviewRequest}
-                    />
-                  </div>
-                )
-              }}
+              taskId={id!}
+              getAgentName={getAgentName}
+              onMentionClick={handleMentionClick}
+              onRetry={handleRetry}
+              expandedComments={expandedComments}
+              onToggleCommentExpand={handleToggleCommentExpand}
+              onPullRequestClick={setPullRequestLink}
+              pullRequestStates={pullRequestStates}
+              onPreviewRequest={handlePreviewRequest}
             />
           </div>
           {activePreview && (
@@ -352,6 +256,7 @@ export function TaskDetail() {
           isClosed={isClosed}
           isRecurring={task?.isRecurring ?? false}
           hasSessions={hasSessions}
+          sessionsLoaded={sessionsLoaded}
           triggering={triggering}
           closing={closing}
           reopening={reopening}

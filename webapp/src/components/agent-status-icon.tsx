@@ -2,7 +2,7 @@
  * AgentStatusIcon — Agent 状态图标
  *
  * 多 path SVG 渲染器，支持把 "M... M... M..." 格式的 path data 拆成多段渲染。
- * 被 AgentStateBadge 复用，所有展示 Agent 状态的地方统一调用。
+ * 被 SessionStateBadge 复用，所有展示 Session 状态的地方统一调用。
  */
 
 interface AgentStatusIconProps {

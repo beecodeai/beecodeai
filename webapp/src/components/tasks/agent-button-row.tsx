@@ -1,5 +1,5 @@
 import { memo, useMemo } from 'react'
-import { AgentStateBadge } from '@/components/agent-state-badge'
+import { SessionStateBadge } from '@/components/session-state-badge'
 import { useAgentStore } from '@/services/agent-store'
 import { getKnownComputerReachability } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
@@ -15,14 +15,32 @@ export const AgentButtonRow = memo(function AgentButtonRow({
   taskId,
   onAgentClick,
 }: AgentButtonRowProps) {
-  const sessionsMap = useSessionStore((state) => state.sessions)
+  const taskSessions = useSessionStore((state) => state.sessions[taskId])
+  const sessionsLoaded = useSessionStore((state) => state.loadedTaskIds[taskId] === true)
+  const sessionsError = useSessionStore((state) => state.taskErrors[taskId])
   const computers = useComputerStore((state) => state.computers)
   const agents = useAgentStore((state) => state.agents)
   const sessions = useMemo(
-    () => (sessionsMap[taskId] ?? []).toSorted((left, right) => right.createdAt - left.createdAt),
-    [sessionsMap, taskId],
+    () => (taskSessions ?? []).toSorted((left, right) => right.createdAt - left.createdAt),
+    [taskSessions],
   )
 
+  if (!sessionsLoaded) {
+    return (
+      <div className="shrink-0 bg-white border-b border-slate-100 px-4 py-2">
+        {sessionsError ? (
+          <span className="text-xs font-medium text-red-600" title={sessionsError}>
+            Session 加载失败
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1 text-xs text-slate-400">
+            <span className="size-3 rounded-full bg-slate-200 animate-pulse" />
+            Session 加载中
+          </span>
+        )}
+      </div>
+    )
+  }
   if (sessions.length === 0) return null
 
   return (
@@ -31,6 +49,7 @@ export const AgentButtonRow = memo(function AgentButtonRow({
         {sessions.map((session) => {
           const presentation = deriveSessionPresentation({
             desiredState: session.desiredState,
+            desiredReason: session.desiredReason,
             lastStatus: session.lastStatus,
             lastStatusAt: session.lastStatusAt,
             reachability: getKnownComputerReachability(
@@ -46,11 +65,12 @@ export const AgentButtonRow = memo(function AgentButtonRow({
               className="shrink-0 rounded-full px-2 py-1"
               onClick={() => onAgentClick?.(session.id)}
             >
-              <AgentStateBadge
-                state={presentation.badgeState}
+              <SessionStateBadge
+                state={presentation.state}
                 name={agents.find((agent) => agent.id === session.agentId)?.name ?? '已删除 Agent'}
                 size="md"
-                label={presentation.badgeLabel}
+                label={presentation.label}
+                detail={presentation.detail}
                 reachability={presentation.reachability}
               />
             </button>

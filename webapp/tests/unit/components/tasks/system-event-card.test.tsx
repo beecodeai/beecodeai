@@ -183,7 +183,7 @@ describe('SystemEventCard', () => {
         fromStatus: 'active' as const,
         toStatus: 'paused' as const,
       },
-      'alpha 待命',
+      'alpha 已停用',
     ],
     [
       {

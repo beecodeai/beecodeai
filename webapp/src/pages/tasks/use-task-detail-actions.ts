@@ -107,7 +107,7 @@ export function useTaskDetailActions(taskId: number | undefined) {
         await pauseTaskAgent(taskId, agentId)
         void fetchSessions(taskId)
       } catch (e) {
-        toast.error(e instanceof Error ? e.message : '待命 Agent 失败')
+        toast.error(e instanceof Error ? e.message : '停用 Agent 失败')
         await loadTask(taskId)
       }
     },

@@ -2,12 +2,29 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   getComputerLabel,
   getComputerOwnedAgentLabel,
+  getKnownComputerReachability,
   groupAgentsByComputer,
 } from '@/services/computer-ownership'
 
 const computers = [
-  { id: 1, name: 'Alpha', deletedAt: null, createdAt: 1, updatedAt: 1 },
-  { id: 2, name: 'Beta', deletedAt: 2, createdAt: 1, updatedAt: 2 },
+  {
+    id: 1,
+    name: 'Alpha',
+    reachability: 'online' as const,
+    lastSeenAt: 1,
+    deletedAt: null,
+    createdAt: 1,
+    updatedAt: 1,
+  },
+  {
+    id: 2,
+    name: 'Beta',
+    reachability: 'offline' as const,
+    lastSeenAt: 1,
+    deletedAt: 2,
+    createdAt: 1,
+    updatedAt: 2,
+  },
 ]
 
 const agents = [
@@ -37,5 +54,12 @@ describe('Computer ownership labels', () => {
       ['未知 Computer', [13]],
     ])
     expect(localeCompare).toHaveBeenCalledWith('Alpha', 'en-US')
+  })
+
+  it('uses the central reachability fact and preserves deletion evidence', () => {
+    expect(getKnownComputerReachability(1, computers)).toBe('online')
+    expect(getKnownComputerReachability(2, computers)).toBe('deleted')
+    expect(getKnownComputerReachability(99, computers)).toBe('unknown')
+    expect(getKnownComputerReachability(99, computers, 'computer_deleted')).toBe('deleted')
   })
 })

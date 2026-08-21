@@ -1,152 +1,224 @@
 import { describe, expect, it } from 'vitest'
 import {
-  canSubmitSessionEndMutation,
   deriveSessionPresentation,
   formatSessionLastKnownStatus,
   getLatestSessionProjection,
-  shouldSubscribeSessionMessages,
 } from '@/services/session-presentation.js'
 
-const observedStatuses = [
-  null,
-  'not_running',
-  'preparing',
-  'idle',
-  'turn_running',
-  'ended',
-  'failed',
-] as const
-
-describe('central Session presentation', () => {
-  it('maps active desired Sessions from observed status without treating desired active as running', () => {
-    const expected = {
-      null: 'not-running',
-      not_running: 'not-running',
-      preparing: 'preparing',
-      idle: 'idle',
-      turn_running: 'turn-running',
-      ended: 'ended',
-      failed: 'failed',
-    } as const
-
-    for (const lastStatus of observedStatuses) {
-      const presentation = deriveSessionPresentation({
-        desiredState: 'active',
-        lastStatus,
-        lastStatusAt: 100,
-        reachability: 'online',
-      })
-      expect(presentation.badgeState).toBe(expected[String(lastStatus) as keyof typeof expected])
-      expect(presentation.isObservedActive).toBe(
-        lastStatus === 'preparing' || lastStatus === 'turn_running',
-      )
-    }
+describe('canonical Session presentation', () => {
+  it.each([
+    [null, 'starting', '启动中'],
+    ['preparing', 'starting', '启动中'],
+    ['idle', 'idle', '空闲'],
+    ['turn_running', 'running', '运行中'],
+    ['turn_error', 'failed', '异常'],
+    ['failed', 'failed', '异常'],
+    ['not_running', 'closed', '已关闭'],
+    ['ended', 'closed', '已关闭'],
+  ] as const)('maps active + online + %s to %s', (lastStatus, state, label) => {
+    const presentation = deriveSessionPresentation({
+      desiredState: 'active',
+      desiredReason: null,
+      lastStatus,
+      lastStatusAt: 100,
+      reachability: 'online',
+    })
+    expect(presentation.state).toBe(state)
+    expect(presentation.label).toBe(label)
   })
 
-  it('maps ended desired Sessions to closing until an observed terminal state arrives', () => {
-    for (const lastStatus of observedStatuses) {
+  it.each(['offline', 'unknown'] as const)(
+    'maps every active Session to unknown when its Computer is %s',
+    (reachability) => {
+      for (const lastStatus of [
+        null,
+        'preparing',
+        'idle',
+        'turn_running',
+        'turn_error',
+        'failed',
+        'not_running',
+        'ended',
+      ] as const) {
+        const presentation = deriveSessionPresentation({
+          desiredState: 'active',
+          desiredReason: null,
+          lastStatus,
+          lastStatusAt: 100,
+          reachability,
+        })
+        expect(presentation.state).toBe('unknown')
+        expect(presentation.detail).toContain('最后观测')
+      }
+    },
+  )
+
+  it.each([
+    ['close', 'closed', '已关闭'],
+    ['agent_paused', 'closed', '已关闭'],
+    ['task_lifecycle', 'closed', '已关闭'],
+    ['abandon', 'ended', '已结束'],
+    ['computer_deleted', 'ended', '已结束'],
+  ] as const)('uses ended reason %s after Runtime absence is confirmed', (reason, state, label) => {
+    for (const lastStatus of ['not_running', 'ended', 'failed'] as const) {
       const presentation = deriveSessionPresentation({
         desiredState: 'ended',
+        desiredReason: reason,
         lastStatus,
         lastStatusAt: 100,
-        reachability: 'online',
+        reachability: 'offline',
       })
-      expect(presentation.badgeState).toBe(
-        lastStatus === 'ended' ? 'ended' : lastStatus === 'failed' ? 'failed' : 'closing',
-      )
-      expect(presentation.isObservedActive).toBe(false)
+      expect(presentation.state).toBe(state)
+      expect(presentation.label).toBe(label)
     }
   })
 
-  it('keeps last-known state but suppresses activity and controls when the Computer is unreachable', () => {
-    for (const reachability of ['offline', 'deleted'] as const) {
-      const presentation = deriveSessionPresentation({
-        desiredState: 'active',
-        lastStatus: 'turn_running',
+  it('shows stopping only while an ended target is still observed on an online Computer', () => {
+    expect(
+      deriveSessionPresentation({
+        desiredState: 'ended',
+        desiredReason: 'close',
+        lastStatus: 'idle',
         lastStatusAt: 100,
-        reachability,
-      })
-      expect(presentation.badgeState).toBe('turn-running')
-      expect(presentation.isObservedActive).toBe(false)
-      expect(presentation.canInterrupt).toBe(false)
-      expect(presentation.canClose).toBe(false)
-      expect(presentation.canControl).toBe(false)
-      expect(presentation.badgeLabel).toContain(reachability === 'offline' ? '离线' : '已删除')
-      expect(presentation.lastKnownText).toContain('记录于')
-    }
+        reachability: 'online',
+      }).state,
+    ).toBe('stopping')
+    expect(
+      deriveSessionPresentation({
+        desiredState: 'ended',
+        desiredReason: 'close',
+        lastStatus: 'idle',
+        lastStatusAt: 100,
+        reachability: 'offline',
+      }).state,
+    ).toBe('unknown')
   })
 
-  it('separates interrupt and close conditions', () => {
-    const idle = deriveSessionPresentation({
-      desiredState: 'active',
-      lastStatus: 'idle',
+  it('does not guess an ended Session state when its reason is missing', () => {
+    const presentation = deriveSessionPresentation({
+      desiredState: 'ended',
+      desiredReason: null,
+      lastStatus: 'ended',
       lastStatusAt: 100,
       reachability: 'online',
     })
-    expect(idle.canInterrupt).toBe(false)
-    expect(idle.canClose).toBe(true)
+    expect(presentation.state).toBe('unknown')
+    expect(presentation.detail).toContain('结束原因缺失')
+  })
 
+  it('distinguishes turn error from Runtime failure details without changing the main state', () => {
+    const turnError = deriveSessionPresentation({
+      desiredState: 'active',
+      desiredReason: null,
+      lastStatus: 'turn_error',
+      lastStatusAt: 100,
+      reachability: 'online',
+    })
+    const runtimeFailure = deriveSessionPresentation({
+      desiredState: 'active',
+      desiredReason: null,
+      lastStatus: 'failed',
+      lastStatusAt: 100,
+      reachability: 'online',
+    })
+    expect(turnError.state).toBe('failed')
+    expect(runtimeFailure.state).toBe('failed')
+    expect(turnError.detail).toContain('上一轮失败')
+    expect(runtimeFailure.detail).toContain('Runtime 故障')
+  })
+
+  it('derives controls from the canonical state and keeps abandon available after close', () => {
     const running = deriveSessionPresentation({
       desiredState: 'active',
+      desiredReason: null,
       lastStatus: 'turn_running',
       lastStatusAt: 100,
       reachability: 'online',
     })
-    expect(running.canInterrupt).toBe(true)
-    expect(running.canClose).toBe(true)
+    expect(running).toMatchObject({ canInterrupt: true, canClose: true, canAbandon: true })
 
-    const unknown = deriveSessionPresentation({
-      desiredState: 'active',
-      lastStatus: 'turn_running',
+    const closed = deriveSessionPresentation({
+      desiredState: 'ended',
+      desiredReason: 'close',
+      lastStatus: 'ended',
       lastStatusAt: 100,
-      reachability: 'unknown',
+      reachability: 'online',
     })
-    expect(unknown.isObservedActive).toBe(true)
-    expect(unknown.canInterrupt).toBe(false)
-    expect(unknown.canClose).toBe(false)
+    expect(closed).toMatchObject({ canInterrupt: false, canClose: false, canAbandon: true })
+
+    const abandoned = deriveSessionPresentation({
+      desiredState: 'ended',
+      desiredReason: 'abandon',
+      lastStatus: 'ended',
+      lastStatusAt: 100,
+      reachability: 'online',
+    })
+    expect(abandoned.canAbandon).toBe(false)
   })
 
-  it('preserves null and not_running instead of presenting either as idle', () => {
+  it('keeps Server-owned close and abandon actions available while the Computer is offline', () => {
+    const active = deriveSessionPresentation({
+      desiredState: 'active',
+      desiredReason: null,
+      lastStatus: 'idle',
+      lastStatusAt: 100,
+      reachability: 'offline',
+    })
+    expect(active).toMatchObject({ canInterrupt: false, canClose: true, canAbandon: true })
+
+    const closed = deriveSessionPresentation({
+      desiredState: 'ended',
+      desiredReason: 'close',
+      lastStatus: 'ended',
+      lastStatusAt: 100,
+      reachability: 'offline',
+    })
+    expect(closed.canAbandon).toBe(true)
+  })
+
+  it('formats the full last observation without calling it current state', () => {
     expect(formatSessionLastKnownStatus(null, null)).toBe('尚无执行状态')
     expect(formatSessionLastKnownStatus('not_running', 100)).toContain('未运行')
-    expect(formatSessionLastKnownStatus('not_running', 100)).not.toContain('空闲')
+    expect(formatSessionLastKnownStatus('turn_error', 100)).toContain('上一轮失败')
   })
 
-  it('shows failed as a dated last-known observation without ending an active desired Session', () => {
-    expect(formatSessionLastKnownStatus('failed', 100)).toContain('最近失败')
-    expect(shouldSubscribeSessionMessages({ desiredState: 'active', lastStatus: 'failed' })).toBe(
-      true,
-    )
-    expect(canSubmitSessionEndMutation('active')).toBe(true)
-  })
-
-  it('uses desiredState, not stale lastStatus, to constrain end mutations and message subscription', () => {
-    expect(shouldSubscribeSessionMessages({ desiredState: 'ended', lastStatus: 'idle' })).toBe(true)
-    expect(canSubmitSessionEndMutation('ended')).toBe(false)
+  it('only calls a Runtime observed active after preparing or turn_running evidence', () => {
+    const withoutObservation = deriveSessionPresentation({
+      desiredState: 'active',
+      desiredReason: null,
+      lastStatus: null,
+      lastStatusAt: null,
+      reachability: 'online',
+    })
+    const preparing = deriveSessionPresentation({
+      desiredState: 'active',
+      desiredReason: null,
+      lastStatus: 'preparing',
+      lastStatusAt: 100,
+      reachability: 'online',
+    })
+    expect(withoutObservation.isObservedActive).toBe(false)
+    expect(preparing.isObservedActive).toBe(true)
   })
 })
 
-it('selects a projection without converting last-known status into Agent current state', () => {
+it('selects the latest Session for an Agent without discarding history elsewhere', () => {
   const sessions = [
     {
-      id: 'older',
-      agentId: 'agent-a',
+      id: 1,
+      agentId: 11,
       createdAt: 10,
       desiredState: 'active' as const,
       lastStatus: 'idle' as const,
     },
     {
-      id: 'newer',
-      agentId: 'agent-a',
+      id: 2,
+      agentId: 11,
       createdAt: 20,
-      desiredState: 'active' as const,
-      lastStatus: 'failed' as const,
+      desiredState: 'ended' as const,
+      lastStatus: 'ended' as const,
     },
   ]
-  expect(getLatestSessionProjection(sessions, 'agent-a')).toMatchObject({
-    id: 'newer',
-    desiredState: 'active',
-    lastStatus: 'failed',
-  })
-  expect(getLatestSessionProjection(sessions, 'missing')).toBeNull()
+  expect(getLatestSessionProjection(sessions, 11)?.id).toBe(2)
+  expect(getLatestSessionProjection(sessions, 99)).toBeNull()
 })

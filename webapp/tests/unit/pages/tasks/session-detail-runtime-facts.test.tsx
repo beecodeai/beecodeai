@@ -121,16 +121,21 @@ vi.mock('@/services/agent-client', () => ({ getClient: () => null }))
 vi.mock('@/services/task-store', () => ({
   useTaskStore: (selector: (state: unknown) => unknown) =>
     selector({
-      tasks: { 101: { id: 101, title: 'Task', status: 'open' } },
+      tasks: {
+        101: { id: 101, title: 'Task', status: 'open' },
+        102: { id: 102, title: 'Empty task', status: 'open' },
+      },
       fetchTasks: vi.fn(),
     }),
 }))
 vi.mock('@/services/session-store', () => ({
   useSessionStore: (selector: (state: unknown) => unknown) =>
     selector({
-      sessions: { 101: sessions },
+      sessions: { 101: sessions, 102: [] },
       blocks: {},
-      loading: false,
+      loadedTaskIds: { 101: true, 102: true },
+      loadingTaskIds: {},
+      taskErrors: {},
       fetchSessions: vi.fn(),
       updateSessionFromApi: vi.fn(),
     }),
@@ -147,10 +152,11 @@ vi.mock('@/services/computer-store', () => ({
   useComputerStore: (selector: (state: unknown) => unknown) =>
     selector({
       computers: [
-        { id: 11, name: 'A' },
-        { id: 12, name: 'B' },
+        { id: 11, name: 'A', reachability: 'online', deletedAt: null },
+        { id: 12, name: 'B', reachability: 'online', deletedAt: null },
       ],
       fetchComputers: vi.fn(),
+      refreshComputer: vi.fn(),
       healthByComputerId: mocks.healthByComputerId,
       refreshComputerHealth: mocks.refreshComputerHealth,
     }),
@@ -179,6 +185,16 @@ function Subject() {
   return (
     <MemoryRouter initialEntries={['/home/tasks/101/sessions/1']}>
       <Navigation />
+      <Routes>
+        <Route path="/home/tasks/:id/sessions/:sessionId" element={<SessionDetail />} />
+      </Routes>
+    </MemoryRouter>
+  )
+}
+
+function MissingSessionSubject() {
+  return (
+    <MemoryRouter initialEntries={['/home/tasks/102/sessions/999']}>
       <Routes>
         <Route path="/home/tasks/:id/sessions/:sessionId" element={<SessionDetail />} />
       </Routes>
@@ -221,5 +237,11 @@ describe('SessionDetail runtime facts', () => {
     fireEvent.click(screen.getByText('retry resource'))
     expect(mocks.refreshSessionStatus).toHaveBeenCalledWith(2)
     expect(mocks.refreshComputerHealth).toHaveBeenCalledWith(12)
+  })
+
+  it('shows not found after an empty Task Session list has loaded', () => {
+    render(<MissingSessionSubject />)
+
+    expect(screen.getByText('会话不存在')).toBeInTheDocument()
   })
 })

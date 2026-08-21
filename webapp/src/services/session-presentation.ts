@@ -1,6 +1,9 @@
-import type { SessionDesiredState, SessionLastStatus } from '@/lib/schemas/sessions.js'
+import type {
+  SessionDesiredReason,
+  SessionDesiredState,
+  SessionLastStatus,
+} from '@/lib/schemas/sessions.js'
 import type { ComputerReachability } from '@/services/session-lifecycle.js'
-import type { AgentState } from '@/utils/agent-state.js'
 import { formatDateTime } from '@/utils/time-format.js'
 
 const LAST_STATUS_LABELS: Record<NonNullable<SessionLastStatus>, string> = {
@@ -8,23 +11,32 @@ const LAST_STATUS_LABELS: Record<NonNullable<SessionLastStatus>, string> = {
   preparing: '准备中',
   idle: '空闲',
   turn_running: '执行中',
-  ended: '最近结束',
-  failed: '最近失败',
+  turn_error: '上一轮失败',
+  ended: 'Runtime 已结束',
+  failed: 'Runtime 故障',
 }
 
-const REACHABILITY_LABELS: Record<ComputerReachability, string> = {
-  online: '在线',
-  offline: 'Computer 离线',
-  deleted: 'Computer 已删除',
-  unknown: 'Computer 可达性未知',
-}
+const PRESENTATION_LABELS = {
+  starting: '启动中',
+  idle: '空闲',
+  running: '运行中',
+  stopping: '停止中',
+  closed: '已关闭',
+  ended: '已结束',
+  failed: '异常',
+  unknown: '状态未知',
+} as const
+
+export type SessionPresentationState = keyof typeof PRESENTATION_LABELS
 
 export interface SessionPresentation {
-  badgeState: AgentState
-  badgeLabel: string
+  state: SessionPresentationState
+  label: string
+  detail: string
   isObservedActive: boolean
   canInterrupt: boolean
   canClose: boolean
+  canAbandon: boolean
   canControl: boolean
   lastKnownText: string
   reachability: ComputerReachability
@@ -41,72 +53,104 @@ export function formatSessionLastKnownStatus(
     : `${label}（记录于 ${formatDateTime(recordedAt)}）`
 }
 
-function deriveBadgeState(
-  desiredState: SessionDesiredState,
-  lastStatus: SessionLastStatus,
-): AgentState {
-  if (desiredState === 'ended') {
-    if (lastStatus === 'ended') return 'ended'
-    if (lastStatus === 'failed') return 'failed'
-    return 'closing'
-  }
+function endedState(reason: SessionDesiredReason): SessionPresentationState {
+  if (reason === 'abandon' || reason === 'computer_deleted') return 'ended'
+  if (reason === 'close' || reason === 'agent_paused' || reason === 'task_lifecycle')
+    return 'closed'
+  return 'unknown'
+}
 
+function activeOnlineState(lastStatus: SessionLastStatus): SessionPresentationState {
   switch (lastStatus) {
+    case null:
     case 'preparing':
-      return 'preparing'
+      return 'starting'
     case 'idle':
       return 'idle'
     case 'turn_running':
-      return 'turn-running'
-    case 'ended':
-      return 'ended'
+      return 'running'
+    case 'turn_error':
     case 'failed':
       return 'failed'
     case 'not_running':
-    case null:
-      return 'not-running'
+    case 'ended':
+      return 'closed'
   }
+}
+
+function reachabilityDetail(
+  reachability: Exclude<ComputerReachability, 'online'>,
+  lastKnownText: string,
+): string {
+  const label =
+    reachability === 'offline'
+      ? 'Computer 离线'
+      : reachability === 'deleted'
+        ? 'Computer 已删除'
+        : 'Computer 可达性未知'
+  return `${label} · 最后观测：${lastKnownText}`
+}
+
+function stateDetail(
+  state: SessionPresentationState,
+  lastStatus: SessionLastStatus,
+  lastKnownText: string,
+  desiredReason: SessionDesiredReason,
+): string {
+  if (state === 'unknown' && desiredReason === null)
+    return `结束原因缺失 · 最后观测：${lastKnownText}`
+  if (state === 'failed' && lastStatus === 'turn_error')
+    return `上一轮失败，Runtime 仍可继续 · ${lastKnownText}`
+  if (state === 'failed' && lastStatus === 'failed')
+    return `Runtime 故障，下一条消息会重新启动 · ${lastKnownText}`
+  return lastKnownText
 }
 
 export function deriveSessionPresentation(input: {
   desiredState: SessionDesiredState
+  desiredReason: SessionDesiredReason
   lastStatus: SessionLastStatus
   lastStatusAt: number | null
   reachability: ComputerReachability
 }): SessionPresentation {
-  const badgeState = deriveBadgeState(input.desiredState, input.lastStatus)
   const lastKnownText = formatSessionLastKnownStatus(input.lastStatus, input.lastStatusAt)
-  const canControl = input.reachability === 'online'
-  const hasActiveObservation =
-    input.desiredState === 'active' &&
-    (input.lastStatus === 'preparing' || input.lastStatus === 'turn_running')
-  const isKnownUnreachable = input.reachability === 'offline' || input.reachability === 'deleted'
+  const runtimeAbsent =
+    input.lastStatus === 'not_running' ||
+    input.lastStatus === 'ended' ||
+    input.lastStatus === 'failed'
 
+  let state: SessionPresentationState
+  let detail: string
+  if (input.desiredState === 'ended' && runtimeAbsent) {
+    state = endedState(input.desiredReason)
+    detail = stateDetail(state, input.lastStatus, lastKnownText, input.desiredReason)
+  } else if (input.reachability !== 'online') {
+    state = 'unknown'
+    detail = reachabilityDetail(input.reachability, lastKnownText)
+  } else if (input.desiredState === 'ended') {
+    state = 'stopping'
+    detail = lastKnownText
+  } else {
+    state = activeOnlineState(input.lastStatus)
+    detail = stateDetail(state, input.lastStatus, lastKnownText, input.desiredReason)
+  }
+
+  const canControl = input.reachability === 'online'
   return {
-    badgeState,
-    badgeLabel:
-      input.reachability === 'online'
-        ? lastKnownText
-        : `${lastKnownText} · ${REACHABILITY_LABELS[input.reachability]}`,
-    isObservedActive: hasActiveObservation && !isKnownUnreachable,
-    canInterrupt:
-      canControl && input.desiredState === 'active' && input.lastStatus === 'turn_running',
-    canClose: canControl && input.desiredState === 'active',
+    state,
+    label: PRESENTATION_LABELS[state],
+    detail,
+    isObservedActive:
+      input.desiredState === 'active' &&
+      input.reachability === 'online' &&
+      (input.lastStatus === 'preparing' || input.lastStatus === 'turn_running'),
+    canInterrupt: canControl && input.desiredState === 'active' && state === 'running',
+    canClose: input.desiredState === 'active',
+    canAbandon: input.desiredReason !== 'abandon' && input.desiredReason !== 'computer_deleted',
     canControl,
     lastKnownText,
     reachability: input.reachability,
   }
-}
-
-export function shouldSubscribeSessionMessages(_session: {
-  desiredState: SessionDesiredState
-  lastStatus: SessionLastStatus
-}): boolean {
-  return true
-}
-
-export function canSubmitSessionEndMutation(desiredState: SessionDesiredState): boolean {
-  return desiredState === 'active'
 }
 
 export function getLatestSessionProjection<
