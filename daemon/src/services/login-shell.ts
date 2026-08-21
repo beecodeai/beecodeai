@@ -111,7 +111,12 @@ export interface LoginShellCommandOutput {
   stderr: Buffer
 }
 
-export type LoginShellCommandFailureKind = 'spawn' | 'timeout' | 'output_overflow' | 'nonzero_exit'
+export type LoginShellCommandFailureKind =
+  | 'spawn'
+  | 'timeout'
+  | 'output_overflow'
+  | 'nonzero_exit'
+  | 'cleanup'
 
 export class LoginShellCommandError extends Error {
   constructor(
@@ -123,6 +128,8 @@ export class LoginShellCommandError extends Error {
       stream?: 'stdout' | 'stderr'
       maxBytes?: number
       stderr?: Buffer
+      cleanupCode?: string
+      originalKind?: Exclude<LoginShellCommandFailureKind, 'cleanup'>
     } = {},
   ) {
     super(message)
@@ -316,6 +323,22 @@ function killProcessTree(child: {
   child.kill('SIGKILL')
 }
 
+function killCommandProcessTree(child: {
+  pid?: number
+  kill: (signal?: NodeJS.Signals) => boolean
+}): void {
+  if (process.platform !== 'win32' && child.pid) {
+    try {
+      process.kill(-child.pid, 'SIGKILL')
+      return
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ESRCH') return
+      throw error
+    }
+  }
+  child.kill('SIGKILL')
+}
+
 async function cleanupExitedProcessGroup(child: { pid?: number }): Promise<void> {
   if (process.platform === 'win32' || !child.pid) return
   try {
@@ -383,6 +406,7 @@ export function runLoginShellProcess(
         let settled = false
         let outputError: LoginShellCommandError | undefined
         let cleanup: Promise<void> = Promise.resolve()
+        let cleanupFailure: Error | undefined
         const stdout = captureStdout ? child.stdout : undefined
         const stderr = captureStderr ? child.stderr : undefined
 
@@ -390,12 +414,13 @@ export function runLoginShellProcess(
           const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
           stdoutBytes += buffer.length
           if (stdoutBytes > (options.maxOutputBytes ?? Number.POSITIVE_INFINITY)) {
-            outputError = new LoginShellCommandError(
-              'output_overflow',
-              `${options.label} stdout exceeded ${options.maxOutputBytes} bytes`,
-              { stream: 'stdout', maxBytes: options.maxOutputBytes },
+            failCommand(
+              new LoginShellCommandError(
+                'output_overflow',
+                `${options.label} stdout exceeded ${options.maxOutputBytes} bytes`,
+                { stream: 'stdout', maxBytes: options.maxOutputBytes },
+              ),
             )
-            killProcessTree(child)
             return
           }
           stdoutChunks.push(buffer)
@@ -404,22 +429,24 @@ export function runLoginShellProcess(
           const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
           stderrBytes += buffer.length
           if (stderrBytes > (options.maxStderrBytes ?? Number.POSITIVE_INFINITY)) {
-            outputError = new LoginShellCommandError(
-              'output_overflow',
-              `${options.label} stderr exceeded ${options.maxStderrBytes} bytes`,
-              { stream: 'stderr', maxBytes: options.maxStderrBytes },
+            failCommand(
+              new LoginShellCommandError(
+                'output_overflow',
+                `${options.label} stderr exceeded ${options.maxStderrBytes} bytes`,
+                { stream: 'stderr', maxBytes: options.maxStderrBytes },
+              ),
             )
-            killProcessTree(child)
             return
           }
           stderrChunks.push(buffer)
         })
         const timer = setTimeout(() => {
-          outputError = new LoginShellCommandError(
-            'timeout',
-            `${options.label} timed out after ${options.timeoutMs}ms`,
+          failCommand(
+            new LoginShellCommandError(
+              'timeout',
+              `${options.label} timed out after ${options.timeoutMs}ms`,
+            ),
           )
-          killProcessTree(child)
         }, options.timeoutMs)
 
         child.once('error', (error) => {
@@ -430,14 +457,17 @@ export function runLoginShellProcess(
             ),
           )
         })
-        child.once('exit', () => {
-          cleanup = cleanupExitedProcessGroup(child)
+        child.once('exit', (code, signal) => {
+          clearTimeout(timer)
+          cleanup = cleanupExitedProcessGroup(child).catch((error) => {
+            cleanupFailure = createCleanupFailure(error, code, signal)
+            finish(cleanupFailure)
+          })
         })
         child.once('close', async (code, signal) => {
-          try {
-            await cleanup
-          } catch (error) {
-            finish(error instanceof Error ? error : new Error(String(error)))
+          await cleanup
+          if (cleanupFailure) {
+            finish(cleanupFailure)
             return
           }
           if (outputError) {
@@ -475,6 +505,36 @@ export function runLoginShellProcess(
           clearTimeout(timer)
           if (error) reject(error)
           else resolve(result)
+        }
+
+        function failCommand(error: LoginShellCommandError): void {
+          if (settled || outputError) return
+          outputError = error
+          try {
+            killCommandProcessTree(child)
+          } catch (cleanupError) {
+            cleanupFailure = createCleanupFailure(cleanupError)
+            finish(cleanupFailure)
+          }
+        }
+
+        function createCleanupFailure(
+          error: unknown,
+          exitCode?: number | null,
+          signal?: NodeJS.Signals | null,
+        ): LoginShellCommandError {
+          const cause = error instanceof Error ? error : new Error(String(error))
+          return new LoginShellCommandError(
+            'cleanup',
+            `${options.label} process group cleanup failed: ${cause.message}`,
+            {
+              exitCode,
+              signal,
+              stderr: Buffer.concat(stderrChunks),
+              cleanupCode: (cause as NodeJS.ErrnoException).code,
+              originalKind: outputError?.kind === 'cleanup' ? undefined : outputError?.kind,
+            },
+          )
         }
       }),
   )

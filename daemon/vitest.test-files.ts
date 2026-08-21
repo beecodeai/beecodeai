@@ -6,6 +6,7 @@ export const nodeCompatTestFiles = [
   'tests/cli/endpoint-routing.integration.test.ts',
   'tests/services/clone-integration.test.ts',
   'tests/services/git-cache.test.ts',
+  'tests/services/login-shell-lifecycle.test.ts',
   'tests/services/login-shell.test.ts',
   'tests/services/workdir-cache.test.ts',
   'tests/runtime/goose/terminal-manager-cleanup.test.ts',
