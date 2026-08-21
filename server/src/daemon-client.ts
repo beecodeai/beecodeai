@@ -25,7 +25,10 @@ const healthResponse = z
 const ensureResponse = z.discriminatedUnion('status', [
   z.object({ status: z.literal('accepted'), lastStatus: z.literal('preparing') }).strict(),
   z
-    .object({ status: z.literal('already_exists'), lastStatus: z.enum(['idle', 'turn_running']) })
+    .object({
+      status: z.literal('already_exists'),
+      lastStatus: z.enum(['idle', 'turn_running', 'turn_error']),
+    })
     .strict(),
 ])
 const stopResponse = z.object({ status: z.enum(['stopped', 'already_stopped']) }).strict(),

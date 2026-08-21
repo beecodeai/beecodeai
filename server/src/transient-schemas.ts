@@ -16,7 +16,7 @@ export const sessionStatusItemResponse = z.discriminatedUnion('runtimePresent', 
   strict({
     sessionId: z.number().int().positive(),
     runtimePresent: z.literal(true),
-    lastStatus: z.enum(['idle', 'turn_running']),
+    lastStatus: z.enum(['idle', 'turn_running', 'turn_error']),
     workdir: z.string().min(1),
   }),
   strict({

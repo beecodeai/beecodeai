@@ -276,7 +276,7 @@ it('serializes statusChanged pulls and leaves projection unchanged on malformed 
                 {
                   sessionId: 1,
                   runtimePresent: true,
-                  lastStatus: 'turn_running',
+                  lastStatus: 'turn_error',
                   workdir: '/runtime/s',
                 },
               ],
@@ -304,10 +304,10 @@ it('serializes statusChanged pulls and leaves projection unchanged on malformed 
   expect(changed.body).toEqual({
     status: 'acknowledged',
     sessionId: 1,
-    observedStatus: 'turn_running',
+    observedStatus: 'turn_error',
   })
   expect(await target.one('SELECT "lastStatus" FROM "sessions" WHERE "id"=$1', [1])).toEqual({
-    lastStatus: 'turn_running',
+    lastStatus: 'turn_error',
   })
   expect(published).toHaveLength(1)
   mode = 'malformed'

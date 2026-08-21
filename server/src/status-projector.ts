@@ -2,7 +2,14 @@ import { eq } from 'drizzle-orm'
 import type { ServerOrm } from './db/database.js'
 import { sessions } from './db/schema.js'
 
-type Status = 'not_running' | 'preparing' | 'idle' | 'turn_running' | 'ended' | 'failed'
+type Status =
+  | 'not_running'
+  | 'preparing'
+  | 'idle'
+  | 'turn_running'
+  | 'turn_error'
+  | 'ended'
+  | 'failed'
 type Publish = (event: { type: 'session.updated'; session: Record<string, unknown> }) => void
 
 export class StatusProjector {
