@@ -80,13 +80,19 @@ fn adjacent_daemon() -> PathBuf {
 }
 
 fn hidden_command(program: &OsStr) -> Command {
-    let mut command = Command::new(program);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
+
+        let mut command = Command::new(program);
         command.creation_flags(0x08000000);
+        return command;
     }
-    command
+
+    #[cfg(not(windows))]
+    {
+        Command::new(program)
+    }
 }
 
 #[cfg(windows)]
