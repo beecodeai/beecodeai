@@ -22,7 +22,12 @@ if (!selected) {
 }
 
 const binaries = join(desktopRoot, 'src-tauri', 'binaries')
-const sidecar = join(binaries, 'beecodeai-x86_64-pc-windows-msvc.exe')
+const sidecar = join(
+  binaries,
+  process.platform === 'linux'
+    ? 'beecodeai-x86_64-unknown-linux-gnu'
+    : 'beecodeai-x86_64-pc-windows-msvc.exe',
+)
 
 let createdBinaries = false
 try {
