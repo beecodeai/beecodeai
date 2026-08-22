@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { UsageSourceReport } from '@/lib/sdk/modules/usage'
-import { combineDailyUsage, formatPercent, formatTokens } from '@/pages/usage-format'
+import { combineDailyUsage, formatPercent, formatTokens } from '@/pages/usage/usage-format'
 
 describe('usage formatting', () => {
   it('combines healthy source daily rows and ignores failed sources', () => {
