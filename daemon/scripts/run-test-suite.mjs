@@ -11,7 +11,7 @@ const commands = {
   runnerContracts: [
     'runner contracts',
     process.execPath,
-    ['--test', 'scripts/run-test-suite.test.mjs'],
+    ['--test', 'scripts/run-test-suite.test.mjs', 'scripts/build-production.test.mjs'],
   ],
   unit: [
     'unit',
