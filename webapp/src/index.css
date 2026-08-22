@@ -199,7 +199,7 @@
   animation: message-enter 0.25s ease-out both;
 }
 
-/* Agent running status — icon breathe + name shimmer */
+/* Session process status — motion belongs to the icon, never the Agent name. */
 @keyframes agent-icon-breathe {
   0%,
   100% {
@@ -210,39 +210,53 @@
   }
 }
 
-@keyframes agent-name-shimmer {
-  0% {
-    left: -70%;
-  }
-  100% {
-    left: 160%;
+@keyframes agent-icon-spin {
+  to {
+    transform: rotate(360deg);
   }
 }
 
-/* 仅启动中和运行中启用 breathe + shimmer 动画 */
-.agent-status-row[data-live="true"][data-state="running"] .agent-status-icon,
-.agent-status-row[data-live="true"][data-state="starting"] .agent-status-icon {
+@keyframes agent-icon-halo {
+  0%,
+  100% {
+    opacity: 0.15;
+    transform: scale(0.8);
+  }
+  50% {
+    opacity: 0;
+    transform: scale(1.65);
+  }
+}
+
+.agent-status-row[data-motion="spin"] .agent-status-icon {
+  animation: agent-icon-spin 1s linear infinite;
+}
+
+.agent-status-row[data-motion="pulse"] .agent-status-icon {
   animation: agent-icon-breathe 1.2s ease-in-out infinite;
 }
 
-.agent-status-row[data-live="true"][data-state="running"] .agent-status-name,
-.agent-status-row[data-live="true"][data-state="starting"] .agent-status-name {
-  position: relative;
-  display: inline-block;
-  overflow: hidden;
+.agent-status-row[data-motion="pulse"] .agent-status-icon::after {
+  position: absolute;
+  inset: 1px;
+  border: 1px solid currentColor;
+  border-radius: 9999px;
+  content: "";
+  animation: agent-icon-halo 1.5s ease-out infinite;
+  pointer-events: none;
 }
 
-.agent-status-row[data-live="true"][data-state="running"] .agent-status-name::after,
-.agent-status-row[data-live="true"][data-state="starting"] .agent-status-name::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: -70%;
-  width: 45%;
-  height: 100%;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.6), transparent);
-  animation: agent-name-shimmer 2.4s ease-in-out infinite;
-  pointer-events: none;
+.agent-status-row[data-motion="breathe"] .agent-status-icon {
+  animation: agent-icon-breathe 2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-status-row[data-motion="spin"] .agent-status-icon,
+  .agent-status-row[data-motion="pulse"] .agent-status-icon,
+  .agent-status-row[data-motion="breathe"] .agent-status-icon,
+  .agent-status-row[data-motion="pulse"] .agent-status-icon::after {
+    animation: none;
+  }
 }
 
 /* --- Mention Editor Styles --- */

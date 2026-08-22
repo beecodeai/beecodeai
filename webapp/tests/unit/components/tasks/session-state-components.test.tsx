@@ -189,9 +189,10 @@ describe('Session state components', () => {
       <TaskCard task={task} isUnread={false} commentPreview={null} onClick={vi.fn()} />,
     )
     const badge = container.querySelector('[data-state="unknown"]')
-    expect(badge).toHaveTextContent('状态未知')
+    expect(badge).toHaveTextContent('Agent A')
+    expect(badge).not.toHaveTextContent('状态未知')
     expect(badge).toHaveAttribute('data-reachability', 'deleted')
-    expect(badge).toHaveAttribute('data-live', 'false')
+    expect(badge).toHaveAttribute('data-motion', 'none')
   })
 
   it('keeps SessionDetailHeader compact and places exact state outside the title', () => {
@@ -213,7 +214,8 @@ describe('Session state components', () => {
     )
     const badge = container.querySelector('[data-state="unknown"]')
     expect(badge).toHaveTextContent('Agent A')
-    expect(badge?.querySelector('[aria-hidden="true"]')).toHaveTextContent('状态未知')
+    expect(badge).not.toHaveTextContent('状态未知')
+    expect(badge).toHaveAttribute('aria-label', expect.stringContaining('Agent A：状态未知'))
     expect(screen.getByText('State task')).toBeInTheDocument()
     expect(screen.queryByText(/目标：/)).not.toBeInTheDocument()
     expect(screen.queryByText(/Computer：/)).not.toBeInTheDocument()

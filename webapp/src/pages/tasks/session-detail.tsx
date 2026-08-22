@@ -251,7 +251,6 @@ export function SessionDetail() {
         desiredReason={session?.desiredReason}
         lastStatus={session?.lastStatus}
         lastStatusAt={session?.lastStatusAt}
-        presentationState={presentation?.state}
         computerName={
           session?.computerId
             ? computers.find((computer) => computer.id === session.computerId)?.name

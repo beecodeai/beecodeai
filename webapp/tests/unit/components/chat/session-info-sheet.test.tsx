@@ -33,7 +33,7 @@ describe('SessionInfoSheet Git changes', () => {
 })
 
 describe('SessionInfoSheet central state facts', () => {
-  it('shows desired, last observed, Computer ownership, reachability, and projected state separately', () => {
+  it('shows raw desired, observed, Computer ownership, and reachability facts without projected status text', () => {
     render(
       <SessionInfoSheet
         open
@@ -43,7 +43,6 @@ describe('SessionInfoSheet central state facts', () => {
         desiredReason="close"
         lastStatus="turn_running"
         lastStatusAt={100}
-        presentationState="stopping"
         computerName="Workstation"
         computerId="computer-a"
         reachability="offline"
@@ -56,8 +55,8 @@ describe('SessionInfoSheet central state facts', () => {
     expect(screen.getByText('close')).toBeInTheDocument()
     expect(screen.getByText('最后观测')).toBeInTheDocument()
     expect(screen.getByText(/执行中（记录于/)).toBeInTheDocument()
-    expect(screen.getByText('展示状态')).toBeInTheDocument()
-    expect(screen.getByText('stopping')).toBeInTheDocument()
+    expect(screen.queryByText('展示状态')).not.toBeInTheDocument()
+    expect(screen.queryByText('stopping')).not.toBeInTheDocument()
     expect(screen.getByText('Computer')).toBeInTheDocument()
     expect(screen.getByText('Workstation')).toBeInTheDocument()
     expect(screen.queryByText(/computer-a/)).not.toBeInTheDocument()
