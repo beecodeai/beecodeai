@@ -1,4 +1,4 @@
-import { SessionStateBadge } from '@/components/session-state-badge'
+import { SessionStateIndicator } from '@/components/session-state-indicator'
 import type { TaskAgentPresentation } from '@/components/tasks/use-task-agent-presentations'
 
 interface TaskAgentSessionBadgesProps {
@@ -26,11 +26,10 @@ export function TaskAgentSessionBadges({ agents, loaded, error }: TaskAgentSessi
 
   return agents.map(({ id, name, presentation }) =>
     presentation ? (
-      <SessionStateBadge
+      <SessionStateIndicator
         key={id}
         state={presentation.state}
         name={name}
-        label={presentation.label}
         detail={presentation.detail}
         reachability={presentation.reachability}
       />

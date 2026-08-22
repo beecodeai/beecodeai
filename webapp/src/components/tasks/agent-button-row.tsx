@@ -1,5 +1,5 @@
 import { memo, useMemo } from 'react'
-import { SessionStateBadge } from '@/components/session-state-badge'
+import { SessionStateIndicator } from '@/components/session-state-indicator'
 import { useAgentStore } from '@/services/agent-store'
 import { getKnownComputerReachability } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
@@ -59,21 +59,15 @@ export const AgentButtonRow = memo(function AgentButtonRow({
             ),
           })
           return (
-            <button
+            <SessionStateIndicator
               key={session.id}
-              type="button"
-              className="shrink-0 rounded-full px-2 py-1"
-              onClick={() => onAgentClick?.(session.id)}
-            >
-              <SessionStateBadge
-                state={presentation.state}
-                name={agents.find((agent) => agent.id === session.agentId)?.name ?? '已删除 Agent'}
-                size="md"
-                label={presentation.label}
-                detail={presentation.detail}
-                reachability={presentation.reachability}
-              />
-            </button>
+              state={presentation.state}
+              name={agents.find((agent) => agent.id === session.agentId)?.name ?? '已删除 Agent'}
+              size="md"
+              detail={presentation.detail}
+              reachability={presentation.reachability}
+              onClick={onAgentClick ? () => onAgentClick(session.id) : undefined}
+            />
           )
         })}
       </div>

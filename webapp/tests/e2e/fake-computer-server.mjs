@@ -55,6 +55,7 @@ let repos = acceptance
     ]
   : []
 let taskSession = acceptance
+let sessionVisuals = false
 let taskEventVersion = 1
 const requests = []
 let wsConnections = 0
@@ -100,6 +101,48 @@ const runtimeInfo = {
       version: 'test',
     },
   ],
+}
+
+const visualSessions = [
+  ['preparing', 'active', 'task_lifecycle', 1],
+  ['idle', 'active', 'task_lifecycle', 1],
+  ['turn_running', 'active', 'task_lifecycle', 1],
+  ['turn_running', 'ended', 'close', 1],
+  ['ended', 'ended', 'close', 1],
+  ['ended', 'ended', 'abandon', 1],
+  ['failed', 'active', 'task_lifecycle', 1],
+  ['idle', 'active', 'task_lifecycle', 2],
+].map(([lastStatus, desiredState, desiredReason, computerId], index) => ({
+  id: 201 + index,
+  taskId: 81,
+  agentId: 101 + index,
+  computerId,
+  desiredState,
+  desiredReason,
+  lastStatus,
+  lastStatusAt: 1000 + index,
+  createdAt: 1000 + index,
+  updatedAt: 1000 + index,
+  desiredEndedAt: desiredState === 'ended' ? 2000 + index : null,
+}))
+
+function visualTask() {
+  return {
+    id: 81,
+    repoId: 91,
+    title: 'Session 状态视觉验收',
+    status: 'open',
+    agentIds: visualSessions.map((session) => session.agentId),
+    pausedAgentIds: [],
+    executorAgentId: 101,
+    reviewerAgentId: 102,
+    workflowStage: 'developing',
+    privilegedMode: false,
+    lastEventId: null,
+    createdAt: 1,
+    updatedAt: 1,
+    closedAt: null,
+  }
 }
 
 function readBody(req) {
@@ -162,6 +205,7 @@ const server = http
       agents = []
       repos = []
       taskSession = false
+      sessionVisuals = false
       taskEventVersion = 1
       requests.length = 0
       wsConnections = 0
@@ -232,6 +276,58 @@ const server = http
           repoType: 'local_path',
           computerId: 1,
           localPath: '/srv/repo',
+          credentialIds: [],
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ]
+      return send(res, 200, { ok: true })
+    }
+    if (req.url === '/__test/session-visuals') {
+      sessionVisuals = true
+      computers = [
+        {
+          id: 1,
+          name: 'Online Computer',
+          reachability: 'online',
+          lastSeenAt: Date.now(),
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        {
+          id: 2,
+          name: 'Offline Computer',
+          reachability: 'offline',
+          lastSeenAt: 1,
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ]
+      agents = visualSessions.map((session, index) => ({
+        id: session.agentId,
+        computerId: session.computerId,
+        name:
+          index === 0
+            ? '超长中英文混合 Agent Alpha Engineering Assistant'
+            : `Visual Agent ${index + 1}`,
+        providerId: null,
+        builtinModel: '',
+        description: '',
+        runtimeType: 'claude',
+        order: index + 1,
+        createdAt: 1,
+        updatedAt: 1,
+      }))
+      repos = [
+        {
+          id: 91,
+          name: 'Visual Repo',
+          repoType: 'git',
+          computerId: null,
+          gitUrl: 'git@example/visual.git',
+          branch: 'feature/session-state-visual-layout',
           credentialIds: [],
           createdAt: 1,
           updatedAt: 1,
@@ -396,6 +492,9 @@ const server = http
         ],
       })
     }
+    if (sessionVisuals && req.url === '/api/task/list') {
+      return send(res, 200, { items: [visualTask()] })
+    }
     if (taskSession && req.url === '/api/task/list') {
       return send(res, 200, {
         items: [31, 32].map((id) => ({
@@ -436,6 +535,9 @@ const server = http
         updatedAt: 1,
         closedAt: null,
       })
+    }
+    if (sessionVisuals && req.url === '/api/task/get') {
+      return send(res, 200, visualTask())
     }
     if (taskSession && req.url === '/api/task/get') {
       const local = params.id === 32
@@ -485,6 +587,9 @@ const server = http
         items: events.filter((event) => event.id > (params.afterEventId ?? 0)),
       })
     }
+    if (sessionVisuals && req.url === '/api/task/getEvents') {
+      return send(res, 200, { items: [] })
+    }
     if (taskSession && req.url === '/api/task/updateAgents')
       return send(res, 200, {
         id: params.id,
@@ -503,6 +608,9 @@ const server = http
         closedAt: null,
       })
     if (acceptance && req.url === '/api/session/list') return send(res, 200, { items: [] })
+    if (sessionVisuals && req.url === '/api/session/list') {
+      return send(res, 200, { items: visualSessions })
+    }
     if (taskSession && req.url === '/api/session/list')
       return send(res, 200, {
         items: [
@@ -536,18 +644,54 @@ const server = http
         updatedAt: 2,
         desiredEndedAt: null,
       })
+    if (sessionVisuals && req.url === '/api/session/get') {
+      const session = visualSessions.find((item) => item.id === params.id)
+      return session
+        ? send(res, 200, session)
+        : send(res, 404, { code: 'SessionNotFound', message: 'not found' })
+    }
+    if (sessionVisuals && req.url === '/api/session/status') {
+      const session = visualSessions.find((item) => item.id === params.sessionId)
+      if (!session) return send(res, 404, { code: 'SessionNotFound', message: 'not found' })
+      if (['idle', 'turn_running', 'turn_error'].includes(session.lastStatus)) {
+        return send(res, 200, {
+          sessionId: session.id,
+          runtimePresent: true,
+          lastStatus: session.lastStatus,
+          workdir: '/workspace/session-state-visuals',
+        })
+      }
+      return send(res, 200, {
+        sessionId: session.id,
+        runtimePresent: false,
+        lastStatus: session.lastStatus,
+      })
+    }
     if (taskSession && req.url === '/api/session/close')
       return send(res, 503, { code: 'OutcomeUnknown', message: 'unknown' })
     if (
-      taskSession &&
+      (taskSession || sessionVisuals) &&
       (req.url === '/api/session/gitStatus' || req.url === '/api/session/contextUsage')
     )
       return send(
         res,
         200,
         req.url.endsWith('gitStatus')
-          ? { status: 'not_git' }
-          : { status: 'unavailable', runtime: 'claude', reason: 'not_running' },
+          ? sessionVisuals
+            ? {
+                status: 'git',
+                branch: { kind: 'branch', name: 'feature/session-state-visual-layout' },
+                isClean: true,
+                changes: [],
+              }
+            : { status: 'not_git' }
+          : sessionVisuals
+            ? {
+                status: 'available',
+                runtime: 'claude',
+                usage: { totalTokens: 32000, maxTokens: 200000, percentage: 16 },
+              }
+            : { status: 'unavailable', runtime: 'claude', reason: 'not_running' },
       )
     if (req.url === '/api/modelProvider/list') return send(res, 200, { items: [] })
     if (req.url === '/api/credential/list') return send(res, 200, { items: [] })

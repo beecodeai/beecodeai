@@ -29,10 +29,7 @@ import type {
   SessionLastStatus,
 } from '@/lib/schemas/sessions'
 import type { ComputerReachability } from '@/services/session-lifecycle'
-import {
-  formatSessionLastKnownStatus,
-  type SessionPresentationState,
-} from '@/services/session-presentation'
+import { formatSessionLastKnownStatus } from '@/services/session-presentation'
 
 export type { ResourceFact, WorkdirFact } from '@/components/chat/session-info-fact-sections'
 
@@ -50,7 +47,6 @@ interface SessionInfoSheetProps {
   desiredReason?: SessionDesiredReason
   lastStatus?: SessionLastStatus
   lastStatusAt?: number | null
-  presentationState?: SessionPresentationState
   computerName?: string
   computerId?: number
   reachability?: ComputerReachability
@@ -78,7 +74,6 @@ export function SessionInfoSheet({
   desiredReason,
   lastStatus,
   lastStatusAt,
-  presentationState,
   computerName,
   computerId,
   reachability,
@@ -122,7 +117,6 @@ export function SessionInfoSheet({
                 value={formatSessionLastKnownStatus(lastStatus, lastStatusAt ?? null)}
               />
             )}
-            {presentationState && <InfoRow label="展示状态" value={presentationState} />}
             {computerId && <InfoRow label="Computer" value={computerName ?? '未知 Computer'} />}
             {reachability && <InfoRow label="可达性" value={reachability} />}
             {model && <InfoRow label="模型" value={model} />}
