@@ -21,6 +21,11 @@ interface WorkerGateChild {
   once(event: 'error', listener: (error: Error) => void): this
 }
 
+interface SignalProcess {
+  on(signal: NodeJS.Signals, listener: () => void): unknown
+  off(signal: NodeJS.Signals, listener: () => void): unknown
+}
+
 interface RunWorkerGateOptions extends WorkerGateArguments {
   pid: number
   env: NodeJS.ProcessEnv
@@ -84,8 +89,10 @@ export async function runWorkerGate(options: RunWorkerGateOptions): Promise<Work
     env: options.env,
     stdio: 'inherit',
   })
-  const addSignalListener = options.addSignalListener ?? process.on.bind(process)
-  const removeSignalListener = options.removeSignalListener ?? process.off.bind(process)
+  // Bun 1.4 adds a memoryPressure overload that hides Node's signal overloads.
+  const signalProcess = process as unknown as SignalProcess
+  const addSignalListener = options.addSignalListener ?? signalProcess.on.bind(signalProcess)
+  const removeSignalListener = options.removeSignalListener ?? signalProcess.off.bind(signalProcess)
   const forwarders = new Map<NodeJS.Signals, () => void>()
   for (const signal of FORWARDED_SIGNALS) {
     const forward = () => child.kill(signal)

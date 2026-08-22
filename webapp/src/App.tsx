@@ -1,9 +1,7 @@
-import { useMemo } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { AppController } from './app/app-controller'
 import { BootstrapGate } from './app/bootstrap-gate'
 import { PlatformShell } from './app/platform-shell'
-import { CapacitorBleTransport } from './features/provisioning/ble/capacitor-transport'
 import { AgentCreate } from './pages/agents/create'
 import { AgentDetail } from './pages/agents/detail'
 import { AgentsList } from './pages/agents/list'
@@ -18,9 +16,6 @@ import { ComputerResourcesPage } from './pages/computers/resources'
 import { ResourcesHome } from './pages/computers/resources-home'
 import { CredentialCreate } from './pages/credentials/create'
 import { CredentialList } from './pages/credentials/list'
-import { DeviceConnect } from './pages/devices/connect'
-import { DeviceDiscover } from './pages/devices/discover'
-import { DeviceInstall } from './pages/devices/install'
 import { Models } from './pages/models'
 import { ProviderCreate } from './pages/providers/create'
 import { ProviderEdit } from './pages/providers/edit'
@@ -69,9 +64,6 @@ export function ProductRoutes() {
       <Route path="/computers/:computerId" element={<ComputerDetail />} />
       <Route path="/resources" element={<ResourcesHome />} />
       <Route path="/resources/:computerId" element={<ComputerResourcesPage />} />
-      <Route path="/devices/discover" element={<DeviceDiscoverRoute />} />
-      <Route path="/devices/connect" element={<DeviceConnect />} />
-      <Route path="/devices/install" element={<DeviceInstall />} />
       <Route path="*" element={<Navigate to="/home" replace />} />
     </Routes>
   )
@@ -103,8 +95,4 @@ export default function App() {
       </AppController>
     </BrowserRouter>
   )
-}
-function DeviceDiscoverRoute() {
-  const transport = useMemo(() => new CapacitorBleTransport(), [])
-  return <DeviceDiscover transport={transport} />
 }

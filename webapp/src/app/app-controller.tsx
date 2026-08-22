@@ -1,5 +1,4 @@
 import { createContext, type ReactNode, useContext } from 'react'
-import { useProvisioningLifecycle } from '@/features/provisioning/lifecycle'
 import { type AppState, useAppState } from '@/hooks/use-app-state'
 
 const AppRuntimeContext = createContext<AppState | null>(null)
@@ -10,7 +9,6 @@ interface AppControllerProps {
 
 export function AppController({ children }: AppControllerProps) {
   const runtime = useAppState()
-  useProvisioningLifecycle()
   return <AppRuntimeContext.Provider value={runtime}>{children}</AppRuntimeContext.Provider>
 }
 

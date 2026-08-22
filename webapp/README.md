@@ -30,7 +30,7 @@ BeeCodeAI Server
   · AI Runtime / Git / 文件 / 资源
 ```
 
-Webapp 不保存或访问 daemon URL，也不在 Server 失败后直连电脑。BLE 只用于安装电脑时的 discovery、admission、登录和网络配置。
+Webapp 不保存或访问 daemon URL，也不在 Server 失败后直连电脑。
 
 
 ## 技术栈总览

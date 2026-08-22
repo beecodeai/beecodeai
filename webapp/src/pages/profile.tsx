@@ -8,7 +8,6 @@ import {
   Activity,
   ArrowRight,
   BarChart3,
-  Bluetooth,
   Bot,
   Cpu,
   FolderOpen,
@@ -144,7 +143,6 @@ export function Profile() {
           </div>
           <ArrowRight size={18} className="text-muted-foreground/50" />
         </div>
-        <ListItem icon={Bluetooth} label="安装电脑" onClick={() => navigate('/devices/discover')} />
       </div>
 
       {/* 底部安全区域 */}
