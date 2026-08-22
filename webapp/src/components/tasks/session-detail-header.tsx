@@ -64,7 +64,6 @@ export function SessionDetailHeader({
             <SessionStateIndicator
               state={presentation.state}
               name={agentName ?? '已删除 Agent'}
-              size="md"
               detail={presentation.detail}
               reachability={presentation.reachability}
             />

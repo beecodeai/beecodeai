@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildSessionStateLabel,
-  SESSION_STATE_SIZES,
+  SESSION_STATE_SIZE,
   SESSION_STATE_VISUALS,
 } from '@/components/session-state-visuals'
 import type { SessionPresentationState } from '@/services/session-presentation'
@@ -33,9 +33,18 @@ describe('Session state visuals', () => {
     ])
   })
 
-  it('keeps compact name widths in the shared size contract', () => {
-    expect(SESSION_STATE_SIZES.sm.nameClassName).toContain('max-w-24')
-    expect(SESSION_STATE_SIZES.md.nameClassName).toContain('max-w-32')
+  it('keeps the single shared size tier aligned with the V5 md badge', () => {
+    expect(SESSION_STATE_SIZE.nameClassName).toContain('max-w-32')
+    expect(SESSION_STATE_SIZE.nameClassName).toContain('text-[13px]')
+    expect(SESSION_STATE_SIZE.nameClassName).toContain('leading-[14px]')
+    expect(SESSION_STATE_SIZE.iconClassName).toContain('size-3.5')
+  })
+
+  it('restores the V5 hand-drawn path icons for starting and idle', () => {
+    const { starting, idle } = SESSION_STATE_VISUALS
+    expect(starting.icon.kind === 'path' && starting.icon.viewBox).toBe(24)
+    expect(starting.icon.kind === 'path' && starting.icon.d.startsWith('M12 2v4')).toBe(true)
+    expect(idle.icon.kind === 'path' && idle.icon.fill && idle.icon.viewBox).toBe(16)
   })
 
   it('builds the complete accessible label from canonical state and diagnostic detail', () => {
