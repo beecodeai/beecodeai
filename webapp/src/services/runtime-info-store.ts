@@ -66,7 +66,7 @@ export const useRuntimeInfoStore = create<RuntimeInfoState>()((set, get) => ({
             ? '电脑离线'
             : error instanceof Error
               ? error.message
-              : '加载 Runtime 信息失败'
+              : '暂时无法获取编程工具信息'
         set((state) => {
           const itemsByComputerId = { ...state.itemsByComputerId }
           delete itemsByComputerId[computerId]

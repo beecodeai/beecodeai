@@ -38,7 +38,7 @@ export function RuntimeSection({
         <Button
           variant="ghost"
           size="sm"
-          aria-label="重试 Runtime 信息"
+          aria-label="重试编程工具信息"
           disabled={loading}
           onClick={onRetry}
         >
@@ -50,7 +50,7 @@ export function RuntimeSection({
         {loading && runtimeInfos.length === 0 ? (
           <p className="text-sm text-muted-foreground">正在读取…</p>
         ) : runtimeInfos.length === 0 ? (
-          <p className="text-sm text-muted-foreground">未注册 Runtime</p>
+          <p className="text-sm text-muted-foreground">暂无可用的编程工具</p>
         ) : (
           <div className="divide-y divide-border">
             {runtimeInfos.map((info) => (
