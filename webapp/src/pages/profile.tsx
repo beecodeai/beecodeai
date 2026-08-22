@@ -5,6 +5,7 @@
  */
 
 import {
+  Activity,
   ArrowRight,
   BarChart3,
   Bluetooth,
@@ -115,6 +116,7 @@ export function Profile() {
         <ListItem icon={Key} label="凭证" onClick={() => navigate('/credentials')} />
         <ListItem icon={Cpu} label="模型" count={modelCount} onClick={() => navigate('/models')} />
         <ListItem icon={Server} label="电脑" onClick={() => navigate('/computers')} />
+        <ListItem icon={Activity} label="资源监控" onClick={() => navigate('/resources')} />
         <ListItem icon={BarChart3} label="用量分析" onClick={() => navigate('/usage')} />
         <ListItem icon={Info} label="版本信息" onClick={() => navigate('/version')} />
       </div>

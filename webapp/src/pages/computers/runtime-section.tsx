@@ -55,10 +55,7 @@ export function RuntimeSection({
           <div className="divide-y divide-border">
             {runtimeInfos.map((info) => (
               <div key={info.type} className="flex items-center justify-between py-2.5">
-                <div>
-                  <p className="text-[15px] font-medium">{info.name}</p>
-                  <p className="text-xs text-muted-foreground">{info.type}</p>
-                </div>
+                <p className="text-[15px] font-medium">{info.name}</p>
                 <span
                   className={
                     info.availability === 'available'

@@ -4,9 +4,6 @@ import { formatTemperature } from './resource-format'
 export function ThermalSection({ sensors }: { sensors: ThermalSensor[] }) {
   return (
     <>
-      <div className="border-b border-border px-4 py-3">
-        <h2 className="text-sm font-semibold text-foreground">温度 · {sensors.length} 项</h2>
-      </div>
       {sensors.length === 0 ? (
         <p className="px-4 py-6 text-center text-sm text-muted-foreground">设备未提供温度传感器</p>
       ) : (

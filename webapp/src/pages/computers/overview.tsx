@@ -60,6 +60,14 @@ export function StatusBanner({
   )
 }
 
+/** 状态色点：列表行与详情信息页共用同一套色调 */
+export const STATUS_DOT_CLASS: Record<StatusTone, string> = {
+  ok: 'bg-emerald-500',
+  attention: 'bg-yellow-500',
+  danger: 'bg-destructive',
+  muted: 'bg-muted-foreground/40',
+}
+
 export function PsiPill({ label, level }: { label: string; level: PsiLevel }) {
   return (
     <span className="flex items-center gap-1.5 text-sm text-foreground/80">

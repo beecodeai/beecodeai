@@ -7,7 +7,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { HealthIssueKey } from '@/pages/computers/resource-format'
-import { summarizeStatus } from '@/pages/computers/status-summary'
+import { listRowStatusText, summarizeStatus } from '@/pages/computers/status-summary'
 import type { ComputerHealthEntry } from '@/services/computer-store'
 
 function makeEntry(over: Partial<ComputerHealthEntry> = {}): ComputerHealthEntry {
@@ -117,5 +117,37 @@ describe('summarizeStatus', () => {
     expect(summary.headline).toBe('需要关注')
     expect(summary.tone).toBe('attention')
     expect(summary.issues).toEqual(['磁盘空间紧张'])
+  })
+})
+
+describe('listRowStatusText', () => {
+  const now = 1_000_000_000
+
+  it('canonical 离线优先：显示上次在线时间，不依赖健康检查结果', () => {
+    expect(
+      listRowStatusText({ reachability: 'offline', lastSeenAt: now - 5 * 60_000 }, undefined, now),
+    ).toEqual({ tone: 'muted', text: '上次在线 5 分钟前' })
+  })
+
+  it('离线但从未上线只显示电脑离线', () => {
+    expect(
+      listRowStatusText({ reachability: 'offline', lastSeenAt: null }, undefined, now),
+    ).toEqual({ tone: 'muted', text: '电脑离线' })
+  })
+
+  it('canonical 在线使用健康摘要的问题清单', () => {
+    const entry = makeEntry({
+      reachability: 'online',
+      health: { level: 'busy', text: '', issueKeys: ['memory-pressure', 'io-pressure'] },
+    })
+    expect(
+      listRowStatusText({ reachability: 'online', lastSeenAt: now - 1000 }, entry, now),
+    ).toEqual({ tone: 'attention', text: '内存压力过大 · 磁盘读写压力过大' })
+  })
+
+  it('canonical 未知时用健康检查结果兜底', () => {
+    expect(
+      listRowStatusText({ reachability: 'unknown', lastSeenAt: null }, makeEntry(), now),
+    ).toEqual({ tone: 'ok', text: '运行正常' })
   })
 })

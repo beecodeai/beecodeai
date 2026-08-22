@@ -14,6 +14,8 @@ import { CollectionsList } from './pages/collections/list'
 import { ComputerCreate } from './pages/computers/create'
 import { ComputerDetail } from './pages/computers/detail'
 import { ComputersList } from './pages/computers/list'
+import { ComputerResourcesPage } from './pages/computers/resources'
+import { ResourcesHome } from './pages/computers/resources-home'
 import { CredentialCreate } from './pages/credentials/create'
 import { CredentialList } from './pages/credentials/list'
 import { DeviceConnect } from './pages/devices/connect'
@@ -65,6 +67,8 @@ export function ProductRoutes() {
       <Route path="/computers" element={<ComputersList />} />
       <Route path="/computers/create" element={<ComputerCreate />} />
       <Route path="/computers/:computerId" element={<ComputerDetail />} />
+      <Route path="/resources" element={<ResourcesHome />} />
+      <Route path="/resources/:computerId" element={<ComputerResourcesPage />} />
       <Route path="/devices/discover" element={<DeviceDiscoverRoute />} />
       <Route path="/devices/connect" element={<DeviceConnect />} />
       <Route path="/devices/install" element={<DeviceInstall />} />

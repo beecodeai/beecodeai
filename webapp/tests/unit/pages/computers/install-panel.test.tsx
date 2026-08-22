@@ -38,8 +38,8 @@ describe('InstallPanel', () => {
     render(<InstallPanel computerId={7} />)
 
     expect(await screen.findByText(result.posixCommand)).toBeInTheDocument()
-    expect(screen.getByLabelText('Server 地址')).toHaveValue('http://server.tailnet.test:9630')
-    expect(screen.getByLabelText('电脑 ID')).toHaveValue('7')
+    expect(screen.getByText('http://server.tailnet.test:9630')).toBeInTheDocument()
+    expect(screen.getByText('7')).toBeInTheDocument()
     expect(screen.queryByText(/install\.ps1/)).not.toBeInTheDocument()
     expect(screen.getAllByText(/BeeCodeAI-Setup\.exe/).length).toBeGreaterThan(0)
   })
@@ -51,6 +51,19 @@ describe('InstallPanel', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '复制安装命令' }))
     expect(copy).toHaveBeenCalledWith(result.posixCommand)
+  })
+
+  it('copies the Server address and Computer ID from the value rows', async () => {
+    installCommand.mockResolvedValue(result)
+    render(<InstallPanel computerId={7} />)
+    await screen.findByText(result.posixCommand)
+
+    const copyButtons = screen.getAllByRole('button', { name: '复制' })
+    expect(copyButtons).toHaveLength(2)
+    fireEvent.click(copyButtons[0])
+    expect(copy).toHaveBeenCalledWith('http://server.tailnet.test:9630')
+    fireEvent.click(copyButtons[1])
+    expect(copy).toHaveBeenCalledWith('7')
   })
 
   it('keeps the failure visible and recovers after retry', async () => {

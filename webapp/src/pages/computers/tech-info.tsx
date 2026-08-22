@@ -8,7 +8,6 @@
 import type { ComputerResource } from '@/lib/schemas/computers-api'
 import type { ComputerHealthEntry } from '@/services/computer-store'
 import { btrfsHealthSummary, btrfsSubvolumeSummary, formatBytes } from './resource-format'
-import { ThermalSection } from './thermal-section'
 
 function TechRow({ label, value }: { label: string; value: string }) {
   return (
@@ -76,11 +75,6 @@ export function TechInfo({
         )}
         {entry?.error && <TechRow label="最近错误" value={entry.error} />}
       </div>
-      {resource && resource.thermal.sensors.length > 0 && (
-        <div className="mt-3">
-          <ThermalSection sensors={resource.thermal.sensors} />
-        </div>
-      )}
     </details>
   )
 }

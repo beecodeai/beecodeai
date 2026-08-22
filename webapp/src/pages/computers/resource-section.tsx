@@ -62,7 +62,7 @@ export function ResourceSection({
         />
         <InfoRow
           icon={Layers}
-          label="BTRFS"
+          label="文件系统"
           value={
             resource.btrfs.health.status === 'not_btrfs'
               ? '未使用'
@@ -72,11 +72,13 @@ export function ResourceSection({
         <InfoRow icon={Layers} label="活跃会话" value={String(resource.activeSessionCount)} />
       </div>
 
-      <div className="border-t px-4 py-3 text-sm font-medium">会话 · {sessions.length} 个</div>
+      <h2 className="px-4 pt-5 pb-1 text-sm font-medium text-muted-foreground">
+        会话 · {sessions.length} 个
+      </h2>
       {sessions.length === 0 ? (
         <p className="px-4 pb-4 text-sm text-muted-foreground">当前没有活跃会话</p>
       ) : (
-        <div className="divide-y border-t">
+        <div className="divide-y divide-border">
           {sessions.map((session) => {
             const task = tasks[session.taskId]
             const repoName = task ? repos.find((repo) => repo.id === task.repoId)?.name : undefined
@@ -100,13 +102,13 @@ export function ResourceSection({
 
       {resource.isolation === 'cgroup' && (
         <>
-          <div className="border-t px-4 py-3 text-sm font-medium">
-            Heavy 任务 · {resource.heavyWorkloads.length} 个
-          </div>
+          <h2 className="px-4 pt-5 pb-1 text-sm font-medium text-muted-foreground">
+            重负载任务 · {resource.heavyWorkloads.length} 个
+          </h2>
           {resource.heavyWorkloads.length === 0 ? (
-            <p className="px-4 pb-4 text-sm text-muted-foreground">当前没有 Heavy 任务</p>
+            <p className="px-4 pb-4 text-sm text-muted-foreground">当前没有重负载任务</p>
           ) : (
-            <div className="divide-y border-t">
+            <div className="divide-y divide-border">
               {resource.heavyWorkloads.map((workload) => (
                 <HeavyResourceRow key={workload.name} workload={workload} />
               ))}

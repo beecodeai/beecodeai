@@ -5,7 +5,9 @@
  * 与问题清单；列表页副标题与详情页结论横幅共用，避免各页自造文案。
  */
 
+import type { Computer } from '@/lib/schemas/computers-api'
 import type { HealthIssueKey } from '@/pages/computers/resource-format'
+import { formatAgo } from '@/pages/computers/resource-format'
 import type { ComputerHealthEntry } from '@/services/computer-store'
 
 export type StatusTone = 'ok' | 'attention' | 'danger' | 'muted'
@@ -67,4 +69,31 @@ export function summarizeStatus(entry: ComputerHealthEntry | undefined): Compute
     return { headline: '需要关注', tone: 'attention', issues: [entry.health.text] }
   }
   return { headline: '运行正常', tone: 'ok', issues: [] }
+}
+
+/**
+ * 列表行状态文本：canonical 在线事实（Server 投影）优先于本地健康检查
+ *
+ * Server 已知离线时直接展示「上次在线」，不再依赖逐台 resource 探测；
+ * online / unknown 仍用健康检查结论兜底（压力、磁盘等）。
+ */
+export function listRowStatusText(
+  computer: Pick<Computer, 'reachability' | 'lastSeenAt'>,
+  entry: ComputerHealthEntry | undefined,
+  now: number,
+): { tone: StatusTone; text: string } {
+  if (computer.reachability === 'offline') {
+    return {
+      tone: 'muted',
+      text:
+        computer.lastSeenAt !== null
+          ? `上次在线 ${formatAgo(Math.max(0, now - computer.lastSeenAt))}`
+          : '电脑离线',
+    }
+  }
+  const summary = summarizeStatus(entry)
+  return {
+    tone: summary.tone,
+    text: summary.issues.length > 0 ? summary.issues.join(' · ') : summary.headline,
+  }
 }

@@ -1,6 +1,6 @@
 import { expect, test } from './fixtures'
 
-test('Computer create, install guidance, rename, offline and delete stay on Server', async ({
+test('Computer create, install guidance, rename, monitor page and delete stay on Server', async ({
   page,
 }) => {
   const serverUrl = process.env.PLAYWRIGHT_SERVER_URL!
@@ -21,15 +21,14 @@ test('Computer create, install guidance, rename, offline and delete stay on Serv
   await expect(page.getByText(posixCommand)).toBeVisible()
   await expect(page.getByRole('button', { name: '复制安装命令' })).toBeVisible()
   await expect(page.getByText(/BeeCodeAI-Setup\.exe/).first()).toBeVisible()
-  await expect(page.getByLabel('Server 地址')).toHaveValue(serverUrl)
-  await expect(page.getByLabel('电脑 ID')).toHaveValue('1')
+  await expect(page.getByLabel('Server 地址')).toHaveText(serverUrl)
+  await expect(page.getByLabel('电脑 ID', { exact: true })).toHaveText('1')
 
   // 收起安装面板，回到列表再进入详情
   await page.getByRole('button', { name: '安装 / 重新安装' }).click()
   await page.getByRole('button', { name: '返回' }).click()
   await page.getByRole('button', { name: '打开电脑 Workstation' }).click()
   await expect(page.getByText('运行正常')).toBeVisible()
-  await expect(page.getByText('活跃会话 0')).toBeVisible()
   await expect(page.getByText('Claude', { exact: true })).toBeVisible()
   await expect(page.getByText('vtest')).toBeVisible()
 
@@ -37,13 +36,31 @@ test('Computer create, install guidance, rename, offline and delete stay on Serv
   await page.getByText('技术信息').click()
   await expect(page.getByText('20260816051456-6a335a4155d9')).toBeVisible()
 
+  // 重命名走底部主按钮
   await page.getByLabel('显示名称').fill('Renamed')
   await page.getByRole('button', { name: '保存' }).click()
   await expect(page.getByRole('heading', { name: 'Renamed' })).toBeVisible()
 
+  // 资源监控从「我的」进入，与电脑管理完全分离
+  await page.getByRole('button', { name: '返回' }).click()
+  await page.getByRole('button', { name: '返回' }).click()
+  await page.getByRole('button', { name: '资源监控' }).click()
+  await expect(page.getByRole('heading', { name: '资源监控' })).toBeVisible()
+  await page.getByRole('button', { name: '查看资源监控 Renamed' }).click()
+  await expect(page.getByText('资源状态')).toBeVisible()
+  await expect(page.getByText('活跃会话 0')).toBeVisible()
+
+  // 离线后手动刷新仍保留在监控页，结论横幅人话化
   await page.request.post(`${serverUrl}/__test/offline`)
   await page.getByRole('button', { name: '刷新实时资源' }).click()
   await expect(page.getByText('电脑离线').first()).toBeVisible()
+
+  // 回到详情页执行删除
+  await page.getByRole('button', { name: '返回' }).click()
+  await page.getByRole('button', { name: '返回' }).click()
+  await page.getByRole('button', { name: '电脑', exact: true }).click()
+  await page.getByRole('button', { name: '打开电脑 Renamed' }).click()
+  await page.getByText('技术信息').click()
   await expect(page.getByText('暂不可获取')).toBeVisible()
   page.on('dialog', (dialog) => dialog.accept())
   await page.getByRole('button', { name: '删除电脑' }).click()

@@ -54,7 +54,21 @@ vi.mock('@/services/agent-client', () => ({
 
 import { ComputerDetail } from '@/pages/computers/detail'
 import { ComputersList } from '@/pages/computers/list'
+import { ComputerResourcesPage } from '@/pages/computers/resources'
+import { ResourcesHome } from '@/pages/computers/resources-home'
 import { useComputerStore } from '@/services/computer-store'
+
+function renderAt(initialEntry: string) {
+  return render(
+    <MemoryRouter initialEntries={[initialEntry]}>
+      <Routes>
+        <Route path="/computers/:computerId" element={<ComputerDetail />} />
+        <Route path="/resources" element={<ResourcesHome />} />
+        <Route path="/resources/:computerId" element={<ComputerResourcesPage />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
 
 describe('Computer pages', () => {
   beforeEach(() => {
@@ -84,28 +98,32 @@ describe('Computer pages', () => {
   it('does not request Computer capabilities for a deleted Computer', async () => {
     api.get.mockResolvedValue({ ...computer, deletedAt: 100 })
     useComputerStore.setState({ computers: [] })
-    render(
-      <MemoryRouter initialEntries={['/computers/1']}>
-        <Routes>
-          <Route path="/computers/:computerId" element={<ComputerDetail />} />
-        </Routes>
-      </MemoryRouter>,
-    )
+    renderAt('/computers/1')
     expect(await screen.findByText('已删除')).toBeInTheDocument()
     expect(api.resource).not.toHaveBeenCalled()
     expect(api.runtimeInfo).not.toHaveBeenCalled()
   })
 
+  it('shows management sections on the detail page and monitoring on the resources page', async () => {
+    renderAt('/computers/1')
+    expect(await screen.findByText('设置')).toBeInTheDocument()
+
+    renderAt('/resources/1')
+    expect(await screen.findByText('资源状态')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '刷新实时资源' })).toBeInTheDocument()
+  })
+
+  it('lists computers on the resources home and opens one monitor page', async () => {
+    renderAt('/resources')
+    const row = await screen.findByRole('button', { name: '查看资源监控 Workstation' })
+    fireEvent.click(row)
+    expect(await screen.findByText('资源状态')).toBeInTheDocument()
+  })
+
   it('reports deletion as committed only after the Server confirms it', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     api.delete.mockRejectedValueOnce(new Error('delete failed'))
-    render(
-      <MemoryRouter initialEntries={['/computers/1']}>
-        <Routes>
-          <Route path="/computers/:computerId" element={<ComputerDetail />} />
-        </Routes>
-      </MemoryRouter>,
-    )
+    renderAt('/computers/1')
     await screen.findByText('运行正常')
     fireEvent.click(screen.getByRole('button', { name: '删除电脑' }))
     expect(await screen.findByText('delete failed')).toBeInTheDocument()

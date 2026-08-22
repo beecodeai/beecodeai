@@ -89,6 +89,7 @@ vi.mock('@/services/agent-client', () => ({
 
 import { ComputerDetail } from '@/pages/computers/detail'
 import { ComputersList } from '@/pages/computers/list'
+import { ComputerResourcesPage } from '@/pages/computers/resources'
 import { useAgentStore } from '@/services/agent-store'
 import { useComputerStore } from '@/services/computer-store'
 import { useRepoStore } from '@/services/repo-store'
@@ -102,6 +103,22 @@ function NavigateToSecondComputer() {
     <button type="button" onClick={() => navigate('/computers/2')}>
       Second computer
     </button>
+  )
+}
+
+/** 详情页在 /computers/:id，资源监控页在 /resources/:id */
+function renderComputerPage(initialEntry: string) {
+  return render(
+    <MemoryRouter initialEntries={[initialEntry]}>
+      <Routes>
+        <Route path="/computers/:computerId" element={<ComputerDetail />} />
+        <Route path="/resources/:computerId" element={<ComputerResourcesPage />} />
+        <Route
+          path="/home/tasks/:taskId/sessions/:sessionId"
+          element={<div>Session destination</div>}
+        />
+      </Routes>
+    </MemoryRouter>,
   )
 }
 
@@ -212,17 +229,7 @@ describe('Computer health pages', () => {
   })
 
   it('renders the complete Session resource row and navigates to the Session', async () => {
-    render(
-      <MemoryRouter initialEntries={['/computers/1']}>
-        <Routes>
-          <Route path="/computers/:computerId" element={<ComputerDetail />} />
-          <Route
-            path="/home/tasks/:taskId/sessions/:sessionId"
-            element={<div>Session destination</div>}
-          />
-        </Routes>
-      </MemoryRouter>,
-    )
+    renderComputerPage('/resources/1')
 
     expect(await screen.findByText('运行中 · 3 秒')).toBeInTheDocument()
     expect(screen.getByText('BeeCodeAI#201')).toBeInTheDocument()
@@ -350,13 +357,7 @@ describe('Computer health pages', () => {
 
   it('closes a Session by sessionId and refreshes the current Computer', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true)
-    render(
-      <MemoryRouter initialEntries={['/computers/1']}>
-        <Routes>
-          <Route path="/computers/:computerId" element={<ComputerDetail />} />
-        </Routes>
-      </MemoryRouter>,
-    )
+    renderComputerPage('/resources/1')
     await screen.findByText('运行中 · 3 秒')
     fireEvent.click(screen.getByTitle('关闭会话并释放资源'))
     await waitFor(() => expect(close).toHaveBeenCalledWith({ sessionId: 101 }))
@@ -364,13 +365,7 @@ describe('Computer health pages', () => {
   })
 
   it('keeps the last resource snapshot visible when manual refresh fails', async () => {
-    render(
-      <MemoryRouter initialEntries={['/computers/1']}>
-        <Routes>
-          <Route path="/computers/:computerId" element={<ComputerDetail />} />
-        </Routes>
-      </MemoryRouter>,
-    )
+    renderComputerPage('/resources/1')
     await screen.findByText('运行中 · 3 秒')
     api.resource.mockRejectedValueOnce(new Error('资源不可用'))
     fireEvent.click(screen.getByRole('button', { name: '刷新实时资源' }))

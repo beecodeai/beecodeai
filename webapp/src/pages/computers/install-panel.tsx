@@ -8,7 +8,7 @@
 
 import { Loader2, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Button, Input } from '@/components/ui'
+import { Button } from '@/components/ui'
 import { useClipboard } from '@/hooks/use-clipboard'
 import type { InstallCommandResult } from '@/lib/schemas/computers-api'
 import { isSdkError } from '@/lib/sdk'
@@ -104,28 +104,16 @@ export function InstallPanel({ computerId }: { computerId: number }) {
             双击 BeeCodeAI-Setup.exe 完成安装，首次打开时把下面两项填进主界面：
           </p>
           <div className="mt-2 space-y-2">
-            <div>
-              <p className="mb-1 text-xs text-muted-foreground">Server 地址</p>
-              <div className="flex gap-2">
-                <Input readOnly value={result.serverUrl} aria-label="Server 地址" />
-                <Button variant="outline" size="sm" onClick={() => void copy(result.serverUrl)}>
-                  复制
-                </Button>
-              </div>
-            </div>
-            <div>
-              <p className="mb-1 text-xs text-muted-foreground">电脑 ID</p>
-              <div className="flex gap-2">
-                <Input readOnly value={String(result.computerId)} aria-label="电脑 ID" />
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void copy(String(result.computerId))}
-                >
-                  复制
-                </Button>
-              </div>
-            </div>
+            <CopyValueRow
+              label="Server 地址"
+              value={result.serverUrl}
+              onCopy={() => void copy(result.serverUrl)}
+            />
+            <CopyValueRow
+              label="电脑 ID"
+              value={String(result.computerId)}
+              onCopy={() => void copy(String(result.computerId))}
+            />
           </div>
         </li>
         <li>
@@ -133,6 +121,23 @@ export function InstallPanel({ computerId }: { computerId: number }) {
           <p className="text-sm text-muted-foreground">安装完成后，这台电脑会自动显示为在线。</p>
         </li>
       </ol>
+    </div>
+  )
+}
+
+/** 只读值行：label + mono 值 + 复制按钮，两行尺寸一致 */
+function CopyValueRow({ label, value, onCopy }: { label: string; value: string; onCopy(): void }) {
+  return (
+    <div className="flex items-center gap-2">
+      <div className="min-w-0 flex-1">
+        <p className="text-xs text-muted-foreground">{label}</p>
+        <output className="block truncate font-mono text-sm" aria-label={label}>
+          {value}
+        </output>
+      </div>
+      <Button variant="outline" size="sm" onClick={onCopy}>
+        复制
+      </Button>
     </div>
   )
 }

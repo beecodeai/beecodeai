@@ -8,15 +8,9 @@ import type { ConnectionStatus } from '@/lib/sdk'
 import { cn } from '@/lib/utils'
 import { onStatus } from '@/services/agent-client'
 import { useComputerStore } from '@/services/computer-store'
+import { STATUS_DOT_CLASS } from './overview'
 import { formatAgo } from './resource-format'
-import { type StatusTone, summarizeStatus } from './status-summary'
-
-const TONE_DOT: Record<StatusTone, string> = {
-  ok: 'bg-emerald-500',
-  attention: 'bg-yellow-500',
-  danger: 'bg-destructive',
-  muted: 'bg-muted-foreground/40',
-}
+import { listRowStatusText } from './status-summary'
 
 export function ComputersList() {
   const navigate = useNavigate()
@@ -69,12 +63,10 @@ export function ComputersList() {
           <div className="divide-y divide-border animate-page-enter">
             {computers.map((computer) => {
               const entry = healthByComputerId[computer.id]
-              const summary = summarizeStatus(entry)
-              const lastKnown = Boolean(
-                entry?.resource && (entry.error || connectionStatus !== 'connected'),
-              )
-              const subtitle =
-                summary.issues.length > 0 ? summary.issues.join(' · ') : summary.headline
+              const status = listRowStatusText(computer, entry, Date.now())
+              const lastKnown =
+                computer.reachability !== 'offline' &&
+                Boolean(entry?.resource && (entry.error || connectionStatus !== 'connected'))
               return (
                 <div
                   role="button"
@@ -91,13 +83,18 @@ export function ComputersList() {
                   className="flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-left transition-colors active:bg-muted/50"
                 >
                   <span
-                    className={cn('h-2.5 w-2.5 shrink-0 rounded-full', TONE_DOT[summary.tone])}
+                    className={cn(
+                      'h-2.5 w-2.5 shrink-0 rounded-full',
+                      STATUS_DOT_CLASS[status.tone],
+                    )}
                   />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[17px] font-medium">{computer.name}</p>
                     <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                      {lastKnown ? `上次状态：${subtitle}` : subtitle}
-                      {entry?.fetchedAt != null && ` · ${formatAgo(Date.now() - entry.fetchedAt)}`}
+                      {lastKnown ? `上次状态：${status.text}` : status.text}
+                      {entry?.fetchedAt != null &&
+                        computer.reachability !== 'offline' &&
+                        ` · ${formatAgo(Date.now() - entry.fetchedAt)}`}
                     </p>
                   </div>
                   <ChevronRight size={18} className="shrink-0 text-muted-foreground" />
