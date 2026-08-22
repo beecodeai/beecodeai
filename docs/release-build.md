@@ -77,6 +77,10 @@ npm --prefix daemon run acceptance:release -- \
   --acceptance-env-file=/secure/acceptance.env
 ```
 
+Linux 可用一个 canonical `--runtime=<type>` 按优先级对单个 Runtime 执行两轮完整生命周期；
+省略时仍要求 canonical manifest 全部 Runtime。单 Runtime 正式结果只证明该 Runtime，且必须
+绑定同一个最终制品，不能外推为完整 Runtime 支持矩阵。Windows 不接受该过滤参数。
+
 Windows 控制机命令示例（包装器负责 staging 请求中的制品并在 Win11 执行
 `release-acceptance-controller.ps1`）：
 

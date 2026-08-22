@@ -3,7 +3,10 @@ import { spawn } from 'node:child_process'
 import { dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { verifyReleaseArtifact } from '../src/acceptance/release/artifact.ts'
-import { MANAGED_RUNTIME_MANIFEST } from '../src/runtime/managed-runtime-manifest.js'
+import {
+  assertManagedRuntimeType,
+  MANAGED_RUNTIME_MANIFEST,
+} from '../src/runtime/managed-runtime-manifest.js'
 import { runHostPreflight } from './acceptance-source-preflight.mjs'
 
 const daemonRoot = dirname(dirname(fileURLToPath(import.meta.url)))
@@ -15,7 +18,11 @@ export function parseReleaseAcceptanceArgs(args) {
     const separator = arg.indexOf('=')
     if (separator < 3 || !arg.startsWith('--')) throw new Error(`Unknown option: ${arg}`)
     const name = arg.slice(2, separator)
-    if (!['manifest', 'target', 'installed-executable', 'acceptance-env-file'].includes(name)) {
+    if (
+      !['manifest', 'target', 'installed-executable', 'acceptance-env-file', 'runtime'].includes(
+        name,
+      )
+    ) {
       throw new Error(`Unknown option: --${name}`)
     }
     if (values.has(name)) throw new Error(`Duplicate option: --${name}`)
@@ -33,11 +40,18 @@ export function parseReleaseAcceptanceArgs(args) {
   if (values.get('installed-executable') && !isAbsolute(values.get('installed-executable'))) {
     throw new Error('--installed-executable must be an absolute path')
   }
+  const runtime = values.get('runtime') || null
+  if (runtime) {
+    assertManagedRuntimeType(runtime)
+    if (values.get('target').startsWith('windows-'))
+      throw new Error('--runtime formal acceptance is supported only for Linux targets')
+  }
   return {
     manifestPath: values.get('manifest'),
     target: values.get('target'),
     installedExecutable: values.get('installed-executable'),
     envFile: values.get('acceptance-env-file'),
+    runtime,
   }
 }
 
@@ -182,7 +196,7 @@ export async function runReleaseAcceptance(args) {
     ).href
     const { runProduction } = await import(`${entry}?release=${Date.now()}`)
     result = await runProduction(
-      { diagnosticOnly: false, envFile: options.envFile, runtime: null },
+      { diagnosticOnly: false, envFile: options.envFile, runtime: options.runtime },
       sourceEvidence,
     )
   } catch (error) {

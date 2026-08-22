@@ -18,7 +18,6 @@ export function parseProductionAcceptanceArgs(args, { diagnostic }) {
       continue
     }
     if (arg.startsWith('--runtime=')) {
-      if (!diagnostic) throw new Error('--runtime is not allowed in formal acceptance')
       if (runtime !== null) throw new Error('--runtime must be provided exactly once')
       runtime = arg.slice('--runtime='.length)
       continue
@@ -31,9 +30,9 @@ export function parseProductionAcceptanceArgs(args, { diagnostic }) {
 
   if (!envFile) throw new Error('--acceptance-env-file is required')
   if (!isAbsolute(envFile)) throw new Error('--acceptance-env-file must be an absolute path')
+  if (runtime) assertManagedRuntimeType(runtime)
   if (diagnostic) {
     if (!runtime) throw new Error('--runtime is required in diagnostic mode')
-    assertManagedRuntimeType(runtime)
   }
 
   return {

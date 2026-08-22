@@ -127,6 +127,35 @@ describe('Windows release lifecycle contracts', () => {
     ).not.toThrow()
   })
 
+  it('accepts one canonical Runtime for prioritized formal Linux acceptance', () => {
+    expect(
+      parseReleaseAcceptanceArgs([
+        '--manifest=/workspace/manifest.json',
+        '--target=linux-x64',
+        '--installed-executable=/installed/beecodeai',
+        '--acceptance-env-file=/workspace/acceptance.env',
+        '--runtime=goose',
+      ]),
+    ).toMatchObject({ runtime: 'goose' })
+    expect(() =>
+      parseReleaseAcceptanceArgs([
+        '--manifest=/workspace/manifest.json',
+        '--target=linux-x64',
+        '--installed-executable=/installed/beecodeai',
+        '--acceptance-env-file=/workspace/acceptance.env',
+        '--runtime=future',
+      ]),
+    ).toThrow(/Unsupported managed runtime type/)
+    expect(() =>
+      parseReleaseAcceptanceArgs([
+        '--manifest=/workspace/manifest.json',
+        '--target=windows-x64',
+        '--acceptance-env-file=/workspace/acceptance.env',
+        '--runtime=goose',
+      ]),
+    ).toThrow(/Linux targets/)
+  })
+
   it('delegates Windows installation and lifecycle evidence to an external controller', async () => {
     const source = await readFile(sourcePath, 'utf8')
     expect(source).toContain('BEECODEAI_WINDOWS_ACCEPTANCE_COMMAND')

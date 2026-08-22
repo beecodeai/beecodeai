@@ -13,6 +13,10 @@ const options = {
   runtime: null,
 }
 
+function completeLifecycle() {
+  return Object.fromEntries(LIFECYCLE_SCENARIOS.map((scenario) => [scenario, true]))
+}
+
 describe('compiled production runner', () => {
   it('does not create rounds when artifact preflight fails', async () => {
     const runRounds = vi.fn()
@@ -186,4 +190,36 @@ it('completes a single-Runtime diagnostic without applying the formal nine-Runti
 
   expect(code).toBe(0)
   expect(reports.at(-1)).toEqual({ status: 'diagnostic-complete', diagnosticOnly: true })
+})
+
+it('requires a complete lifecycle matrix for the selected formal Runtime in both rounds', async () => {
+  const reports: unknown[] = []
+  const code = await runProduction(
+    { diagnosticOnly: false, envFile: '/secure/acceptance.env', runtime: 'claude' },
+    { ok: true },
+    {
+      artifactPreflight: async () => ({ ok: true, issues: [] }),
+      runRound: async (round) => ({
+        round,
+        computerId: 248727,
+        serverDatabaseName: `beecodeai_test_claude_${round}`,
+        daemonRoot: `/isolated/claude-${round}/daemon`,
+        cleanupConfirmed: true as const,
+        cleanupIssues: [],
+        operation: {
+          runtimeSelfTests: {
+            results: [{ runtimeType: 'claude', lifecycle: completeLifecycle() }],
+          },
+          gitTasks: [],
+        },
+      }),
+      writeReport: (report: unknown) => reports.push(report),
+    },
+  )
+
+  expect(code).toBe(0)
+  expect(reports.at(-1)).toEqual({ status: 'acceptance-complete', diagnosticOnly: false })
+  expect(
+    reports.filter((report) => (report as { phase?: string }).phase === 'productionRound'),
+  ).toHaveLength(2)
 })

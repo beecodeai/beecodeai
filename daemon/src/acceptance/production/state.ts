@@ -9,7 +9,7 @@ export function createExecutionPlan({ diagnosticOnly, runtime }: ProductionAccep
     diagnosticOnly,
     phases: ['sourcePreflight', 'cleanBuild', 'artifactPreflight'],
     rounds: diagnosticOnly ? ['diagnostic'] : [1, 2],
-    runtimes: diagnosticOnly ? [runtime] : REQUIRED_MANAGED_RUNTIME_TYPES,
+    runtimes: runtime ? [runtime] : REQUIRED_MANAGED_RUNTIME_TYPES,
   }
 }
 

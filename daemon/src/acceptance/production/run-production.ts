@@ -105,7 +105,7 @@ export async function runProduction(
   if (!options.diagnosticOnly) {
     try {
       for (const lifecycleResults of lifecycleResultsByRound)
-        assertCompleteRuntimeLifecycleResults(lifecycleResults)
+        assertCompleteRuntimeLifecycleResults(lifecycleResults, runtimeTypes)
     } catch (error) {
       writeReport({
         phase: 'lifecycleMatrix',
