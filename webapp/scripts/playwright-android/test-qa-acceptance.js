@@ -123,7 +123,7 @@ async function runQATest() {
 
   try {
     // Step 1: Connect to device
-    console.log('[1/8] Connecting to Android device...')
+    console.log('[1/7] Connecting to Android device...')
     if (!config.appPkg) throw new Error('QA_APP_PKG is required')
     const devices = await android.devices()
     const device = devices.find((d) => d.serial() === config.deviceSerial)
@@ -136,7 +136,7 @@ async function runQATest() {
     results.passed.push('Device connection')
 
     // Step 2: Get WebView
-    console.log('[2/8] Getting WebView...')
+    console.log('[2/7] Getting WebView...')
     const webviews = await device.webViews()
     console.log(`  Found ${webviews.length} webviews`)
     for (const wv of webviews) console.log(`  WebView: ${wv.pkg()}`)
@@ -174,13 +174,13 @@ async function runQATest() {
     })
 
     // Step 3: Screenshot initial state (setup page)
-    console.log('[3/8] Capturing setup page...')
+    console.log('[3/7] Capturing setup page...')
     await targetPage.waitForTimeout(2000)
     await captureDeviceScreenshot('01-setup-page.png')
     console.log('  Screenshot: 01-setup-page.png')
 
     // Step 4: Configure Server connection
-    console.log('[4/8] Configuring Server connection...')
+    console.log('[4/7] Configuring Server connection...')
     const serverInput = await targetPage.$('#server-url')
     if (!serverInput) throw new Error('Server URL input not found')
     if (!config.serverUrl) throw new Error('QA_SERVER_URL is required')
@@ -191,7 +191,7 @@ async function runQATest() {
     console.log('  Screenshot: 02-server-config.png')
 
     // Step 5: Click connect
-    console.log('[5/8] Connecting to Server...')
+    console.log('[5/7] Connecting to Server...')
     const connectButton = await targetPage.$('button:has-text("连接")')
     if (connectButton) {
       await connectButton.click()
@@ -230,7 +230,7 @@ async function runQATest() {
     }
 
     // Step 6: Verify central product routes through visible product entry points.
-    console.log('[6/8] Verifying central product routes...')
+    console.log('[6/7] Verifying central product routes...')
     await targetPage.getByRole('button', { name: '进入首页' }).click()
     await targetPage.waitForURL(/\/home(?:\?|$)/)
     await targetPage.getByRole('button', { name: '我的' }).click()
@@ -296,8 +296,8 @@ async function runQATest() {
     await targetPage.waitForURL(/\/home\?tab=profile/)
     results.passed.push('Profile -> Agent detail -> Memory')
 
-    // Step 7: Verify an existing Task Attachment and BLE installation boundary.
-    console.log('[7/8] Verifying Attachment and BLE installation paths...')
+    // Step 7: Verify an existing Task Attachment.
+    console.log('[7/7] Verifying Attachment...')
     if (!config.taskId) throw new Error('QA_TASK_ID is required for existing Task Attachment QA')
     await targetPage.getByRole('button', { name: '任务' }).click()
     await targetPage.waitForURL(/\/home(?:\?|$)/)
@@ -309,20 +309,6 @@ async function runQATest() {
     await targetPage.getByRole('button', { name: '返回任务列表' }).click()
     await targetPage.waitForURL(/\/home(?:\?|$)/)
     results.passed.push('Task list -> existing Task canonical Attachment preview')
-
-    await targetPage.getByRole('button', { name: '我的' }).click()
-    await targetPage.waitForURL(/\/home\?tab=profile/)
-    await targetPage.getByRole('button', { name: '安装电脑' }).click()
-    await targetPage.waitForURL(/\/devices\/discover/)
-    const installText = await targetPage.locator('body').innerText()
-    for (const legacy of ['系统信息', '安全设置', '设备状态']) {
-      if (installText.includes(legacy))
-        throw new Error(`Legacy device management entry visible: ${legacy}`)
-    }
-    results.passed.push('Profile -> BLE installation assistance only')
-
-    // Step 8: Enforce Server-only network and diagnostics.
-    console.log('[8/8] Checking Server-only network and diagnostics...')
     await targetPage.waitForTimeout(1000)
     const serverOrigin = new URL(config.serverUrl).origin
     const appAssetTypes = new Set([

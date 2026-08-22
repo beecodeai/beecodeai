@@ -70,7 +70,6 @@ describe('central product route reachability', () => {
     ['/collections/create', 'Collection create route'],
     ['/collections/2', 'Collection detail route'],
     ['/usage', 'Usage route'],
-    ['/devices/install', '安装电脑'],
   ]) {
     it(`reaches ${path} instead of the wildcard redirect`, () => {
       render(

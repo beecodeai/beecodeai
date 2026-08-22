@@ -3,13 +3,9 @@ import { describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   useAppState: vi.fn(),
-  useProvisioningLifecycle: vi.fn(),
 }))
 
 vi.mock('@/hooks/use-app-state', () => ({ useAppState: mocks.useAppState }))
-vi.mock('@/features/provisioning/lifecycle', () => ({
-  useProvisioningLifecycle: mocks.useProvisioningLifecycle,
-}))
 
 import { AppController, useAppRuntime } from '@/app/app-controller'
 
@@ -19,7 +15,7 @@ function RuntimeProbe() {
 }
 
 describe('AppController', () => {
-  it('provides one app runtime and owns the provisioning lifecycle', () => {
+  it('provides one app runtime', () => {
     mocks.useAppState.mockReturnValue({
       status: 'ready',
       error: null,
@@ -37,6 +33,5 @@ describe('AppController', () => {
 
     expect(screen.getByText('ready:ready')).toBeInTheDocument()
     expect(mocks.useAppState).toHaveBeenCalledOnce()
-    expect(mocks.useProvisioningLifecycle).toHaveBeenCalledOnce()
   })
 })
