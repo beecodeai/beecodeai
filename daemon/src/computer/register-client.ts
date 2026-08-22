@@ -47,6 +47,7 @@ function sourceAddressForServer(url: URL, signal: AbortSignal): Promise<string> 
 async function sendRegisterRequest(
   config: ComputerConfig,
   listenPort: number,
+  instanceId: string,
   signal: AbortSignal,
 ): Promise<RegisterResponse> {
   const url = new URL('/api/daemon/computer/register', config.serverUrl)
@@ -86,6 +87,7 @@ async function sendRegisterRequest(
     req.end(
       JSON.stringify({
         computerId: config.computerId,
+        instanceId,
         daemonUrl: daemonUrlForSource(localAddress, listenPort),
       }),
     )
@@ -95,6 +97,7 @@ async function sendRegisterRequest(
 export async function registerComputer(
   config: ComputerConfig,
   listenPort: number,
+  instanceId: string,
   signal?: AbortSignal,
   timeoutMs = 10_000,
 ): Promise<RegisterResult> {
@@ -102,7 +105,7 @@ export async function registerComputer(
   const timeout = AbortSignal.timeout(timeoutMs)
   const combinedSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
   try {
-    response = await sendRegisterRequest(config, listenPort, combinedSignal)
+    response = await sendRegisterRequest(config, listenPort, instanceId, combinedSignal)
   } catch (error) {
     return { kind: 'transient', message: error instanceof Error ? error.message : String(error) }
   }
@@ -133,7 +136,10 @@ export async function registerComputer(
     : { success: false as const }
   if (parsed.success && parsed.data.code === 'ComputerDeleted')
     return { kind: 'deleted', code: 'ComputerDeleted', message: parsed.data.message }
-  if (parsed.success && parsed.data.code === 'EndpointUnreachable')
+  if (
+    parsed.success &&
+    (parsed.data.code === 'EndpointUnreachable' || parsed.data.code === 'DaemonInstanceSuperseded')
+  )
     return {
       kind: 'transient',
       status: response.status,

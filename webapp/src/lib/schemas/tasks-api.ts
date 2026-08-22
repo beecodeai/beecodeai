@@ -9,7 +9,7 @@ export interface TaskResponse {
   description?: string
   status: 'open' | 'closed'
   agentIds: number[]
-  /** 暂停（待命）的 agent ID 列表，与 agentIds 互斥 */
+  /** 停用的 agent ID 列表，与 agentIds 互斥 */
   pausedAgentIds?: number[]
   executorAgentId?: number | null
   reviewerAgentId?: number | null

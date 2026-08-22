@@ -85,7 +85,7 @@ describe('getGroupedTasks: recurring 分组', () => {
     expect(result.backlog[0].id).toBe('t-2')
   })
 
-  it('有待命 Agent（pausedAgentIds 非空）但无在岗 Agent 的任务 → inProgress（被认领过，不落 backlog）', () => {
+  it('有已停用 Agent（pausedAgentIds 非空）但无在岗 Agent 的任务 → inProgress（被认领过，不落 backlog）', () => {
     useTaskStore.setState({
       tasks: {
         'p-1': makeTask({ id: 'p-1', agentIds: [], pausedAgentIds: ['agent-1'] }),

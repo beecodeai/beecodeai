@@ -5,6 +5,7 @@ import { recordTaskChange, recordTaskEventChange } from './committed-changes.js'
 import type { ServerOrm } from './db/database.js'
 import { taskEvents, tasks } from './db/schema.js'
 import { extractMentions } from './markdown-mentions.js'
+import { planSessionTargetInTransaction } from './session-planner.js'
 import type { AppliedTaskAgentChange, TaskAgentSnapshot } from './task-agent-changes.js'
 
 export type Author =
@@ -20,7 +21,10 @@ export type TaskEventInput =
       changes: AppliedTaskAgentChange[]
       task: TaskAgentSnapshot
     })
-  | (Base & { type: 'task_closed' | 'task_reopened' | 'task_triggered'; author: Author })
+  | (Base & {
+      type: 'task_closed' | 'task_reopened' | 'task_triggered'
+      author: Author
+    })
   | (Base & { type: 'comment'; author: Author; content: string })
   | (Base & { type: 'auto_follow_up' | 'pull_request_merged'; content: string })
   | (Base & { type: 'tasks_linked'; author: Author; relatedTaskId: number })
@@ -59,7 +63,11 @@ export function taskEventAuthor(row: Record<string, unknown>): Author {
       Number(row.authorTaskId) <= 0
     )
       throw new Error('Invalid agent event author')
-    return { type: 'agent', id: Number(row.authorId), taskId: Number(row.authorTaskId) }
+    return {
+      type: 'agent',
+      id: Number(row.authorId),
+      taskId: Number(row.authorTaskId),
+    }
   }
   if (authorType === 'human' || authorType === 'system') {
     if (row.authorId !== null || row.authorTaskId !== null)
@@ -120,6 +128,8 @@ export async function recordTaskEvent(
     updates.status = 'open'
     updates.closedAt = null
     updates.privilegedMode = false
+    updates.agentIds = []
+    updates.pausedAgentIds = [...new Set([...task.pausedAgentIds, ...task.agentIds])]
   } else if (input.type === 'tasks_linked') {
     updates.relatedIds = task.relatedIds.includes(input.relatedTaskId)
       ? task.relatedIds
@@ -161,6 +171,17 @@ export async function recordTaskEvent(
     recordTaskChange(changes, input.type === 'task_created' ? 'created' : 'updated', updated)
     recordTaskEventChange(changes, event)
   }
+  await planSessionTargetInTransaction(
+    tx,
+    input.taskId,
+    at,
+    input.type === 'task_closed' || input.type === 'task_reopened'
+      ? { endReason: 'task_lifecycle' }
+      : input.type === 'agents_updated'
+        ? { endReason: 'agent_paused' }
+        : undefined,
+    changes,
+  )
   return event.id
 }
 

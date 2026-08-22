@@ -96,7 +96,7 @@ function formatTaskAgents(task: Record<string, unknown>, write: (value: string) 
   )
   const rows = [
     ...active.map((agentId) => taskAgentRow(agentId, '在岗', executor, reviewer)),
-    ...paused.map((agentId) => taskAgentRow(agentId, '待命', executor, reviewer)),
+    ...paused.map((agentId) => taskAgentRow(agentId, '已停用', executor, reviewer)),
     ...invalidRoleAgentIds.map((agentId) =>
       taskAgentRow(agentId, '异常（非成员）', executor, reviewer),
     ),
@@ -112,7 +112,7 @@ function formatTaskAgents(task: Record<string, unknown>, write: (value: string) 
 
 function taskAgentRow(
   agentId: number,
-  status: '在岗' | '待命' | '异常（非成员）',
+  status: '在岗' | '已停用' | '异常（非成员）',
   executor: number | null,
   reviewer: number | null,
 ): Record<string, unknown> {
@@ -314,8 +314,8 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     .command('update-agents')
     .description('管理已有 Agent 的状态、职责和成员关系')
     .requiredOption('--id <id>', '任务 ID', parseTaskId)
-    .option('--pause <agents>', '暂停在岗 Agent（逗号分隔）')
-    .option('--resume <agents>', '恢复待命 Agent（逗号分隔）')
+    .option('--pause <agents>', '停用在岗 Agent（逗号分隔）')
+    .option('--resume <agents>', '恢复已停用 Agent（逗号分隔）')
     .option('--executor <agent>', '设置执行者')
     .option('--reviewer <agent>', '设置审查者')
     .option('--remove <agents>', '移除成员（逗号分隔）')
@@ -392,7 +392,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
   - 特权任务的当前在岗 executor 可跨任务管理，权限与 Boss 相同。
   - 职责目标必须是本次变更完成后的任务成员。
   - 移除执行者或审查者时，必须在同一命令中完成职责交接。
-  - 暂停和恢复只改变运行状态，不改变职责。
+  - 停用和恢复只改变运行状态，不改变职责。
   - 已关闭任务必须先 reopen。
   - 同一 Agent 不能在一次命令中同时 pause、resume 或 remove。
 

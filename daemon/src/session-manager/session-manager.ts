@@ -17,6 +17,7 @@ export type PublicSessionStatus =
   | 'preparing'
   | 'idle'
   | 'turn_running'
+  | 'turn_error'
   | 'ended'
   | 'failed'
 
@@ -25,7 +26,7 @@ export interface PreparedRuntime {
   close(reason: string): Promise<void>
   interrupt?(): Promise<void>
   getContextUsage?(): Promise<RuntimeContextUsageResult>
-  status(): 'idle' | 'turn_running'
+  status(): 'idle' | 'turn_running' | 'turn_error'
 }
 
 export interface EnsureSessionRequest {
@@ -108,7 +109,7 @@ export class SessionManager {
     request: EnsureSessionRequest,
   ): Promise<
     | { status: 'accepted'; lastStatus: 'preparing' }
-    | { status: 'already_exists'; lastStatus: 'idle' | 'turn_running' }
+    | { status: 'already_exists'; lastStatus: 'idle' | 'turn_running' | 'turn_error' }
   > {
     if (!this.accepting) throw new RpcError('SessionUnavailable', 'Daemon Sessions are draining')
     const existing = this.entries.get(request.sessionId)
@@ -551,7 +552,7 @@ export class SessionManager {
     return stopping
   }
 
-  observeRuntimeStatus(sessionId: number, status: 'idle' | 'turn_running'): void {
+  observeRuntimeStatus(sessionId: number, status: 'idle' | 'turn_running' | 'turn_error'): void {
     const entry = this.entries.get(sessionId)
     if (entry?.state !== 'active' || !entry.runtime) return
     this.onStatusChanged(sessionId, status)
@@ -589,7 +590,7 @@ export class SessionManager {
       | {
           sessionId: number
           runtimePresent: true
-          lastStatus: 'idle' | 'turn_running'
+          lastStatus: 'idle' | 'turn_running' | 'turn_error'
           workdir: string
         }
       | {

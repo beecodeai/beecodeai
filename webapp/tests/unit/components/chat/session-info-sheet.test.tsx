@@ -43,7 +43,7 @@ describe('SessionInfoSheet central state facts', () => {
         desiredReason="close"
         lastStatus="turn_running"
         lastStatusAt={100}
-        presentationState="closing"
+        presentationState="stopping"
         computerName="Workstation"
         computerId="computer-a"
         reachability="offline"
@@ -57,7 +57,7 @@ describe('SessionInfoSheet central state facts', () => {
     expect(screen.getByText('最后观测')).toBeInTheDocument()
     expect(screen.getByText(/执行中（记录于/)).toBeInTheDocument()
     expect(screen.getByText('展示状态')).toBeInTheDocument()
-    expect(screen.getByText('closing')).toBeInTheDocument()
+    expect(screen.getByText('stopping')).toBeInTheDocument()
     expect(screen.getByText('Computer')).toBeInTheDocument()
     expect(screen.getByText('Workstation')).toBeInTheDocument()
     expect(screen.queryByText(/computer-a/)).not.toBeInTheDocument()

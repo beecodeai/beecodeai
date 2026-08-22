@@ -11,6 +11,8 @@ function jsonResponse(body: unknown, status = 200): Response {
 const computer = {
   id: 31,
   name: 'Workstation',
+  reachability: 'online',
+  lastSeenAt: 10,
   deletedAt: null,
   createdAt: 1,
   updatedAt: 2,
@@ -202,6 +204,8 @@ describe('Computer SDK HTTP contract', () => {
     await expect(client.computer.get({ id: 31 })).resolves.toEqual({
       id: 31,
       name: 'Workstation',
+      reachability: 'online',
+      lastSeenAt: 10,
       deletedAt: null,
       createdAt: 1,
       updatedAt: 2,

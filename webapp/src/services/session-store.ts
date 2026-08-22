@@ -18,29 +18,29 @@ import { fromApi, type SessionConfig, type SessionRowResponse } from './session-
 
 export type { SessionConfig, SessionRowResponse } from './session-store-types.js'
 
-// ---------------------------------------------------------------------------
-// Store 内部类型
-// ---------------------------------------------------------------------------
-
 type SessionMessages = Record<number, unknown[]>
 type SessionBlocks = Record<number, ContentBlock[]>
 type SessionSMContexts = Record<number, StateMachineContext>
 type NormalizedSessionEvent = Record<string, unknown>
+const taskFetchTails = new Map<number, Promise<void>>()
+let completeFetchTail = Promise.resolve()
 
 interface SessionState {
   sessions: Record<string, SessionConfig[]>
   messages: SessionMessages
   lastSeq: Record<number, number>
-  /** 每个 session 的 flat block 列表 */
   blocks: SessionBlocks
   smContexts: SessionSMContexts
   loading: boolean
+  loadingTaskIds: Record<number, boolean>
+  loadedTaskIds: Record<number, boolean>
+  taskErrors: Record<number, string | undefined>
   error: string | null
 }
 
 interface SessionActions {
   fetchSessions: (taskId: number) => Promise<void>
-  fetchAllSessions: (options?: { throwOnError?: boolean }) => Promise<void>
+  fetchAllSessions: (options?: { throwOnError?: boolean; taskIds?: number[] }) => Promise<void>
   addSessionOptimistic: (taskId: number, session: SessionConfig) => void
   addSessionFromApi: (session: SessionRowResponse) => void
   updateSessionFromApi: (session: SessionRowResponse) => void
@@ -65,47 +65,88 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
   blocks: {},
   smContexts: {},
   loading: false,
+  loadingTaskIds: {},
+  loadedTaskIds: {},
+  taskErrors: {},
   error: null,
 
-  fetchSessions: async (taskId) => {
-    set({ loading: true, error: null })
-    try {
-      const client = getClient()
-      if (!client) {
-        set({ loading: false, error: '客户端未连接' })
-        return
+  fetchSessions: (taskId) => {
+    set((state) => ({
+      loadingTaskIds: { ...state.loadingTaskIds, [taskId]: true },
+      taskErrors: { ...state.taskErrors, [taskId]: undefined },
+      error: null,
+    }))
+    const previous = taskFetchTails.get(taskId) ?? Promise.resolve()
+    const completePredecessor = completeFetchTail
+    const request = Promise.all([previous, completePredecessor]).then(async () => {
+      try {
+        const client = getClient()
+        if (!client) {
+          set((state) => ({
+            taskErrors: { ...state.taskErrors, [taskId]: '客户端未连接' },
+            error: '客户端未连接',
+          }))
+          return
+        }
+        const list = await client.session.list({ taskId: taskId })
+        set((state) => ({
+          sessions: { ...state.sessions, [taskId]: list.map(fromApi) },
+          loadedTaskIds: { ...state.loadedTaskIds, [taskId]: true },
+          taskErrors: { ...state.taskErrors, [taskId]: undefined },
+        }))
+      } catch (e) {
+        const message = e instanceof Error ? e.message : '加载会话列表失败'
+        set((state) => ({
+          taskErrors: { ...state.taskErrors, [taskId]: message },
+          error: message,
+        }))
       }
-      const list = await client.session.list({ taskId: taskId })
+    })
+    taskFetchTails.set(taskId, request)
+    void request.finally(() => {
+      if (taskFetchTails.get(taskId) !== request) return
+      taskFetchTails.delete(taskId)
       set((state) => ({
-        sessions: { ...state.sessions, [taskId]: list.map(fromApi) },
-        loading: false,
+        loadingTaskIds: { ...state.loadingTaskIds, [taskId]: false },
       }))
-    } catch (e) {
-      set({ loading: false, error: e instanceof Error ? e.message : '加载会话列表失败' })
-    }
+    })
+    return request
   },
 
-  fetchAllSessions: async (options) => {
+  fetchAllSessions: (options) => {
     set({ loading: true, error: null })
-    try {
-      const client = getClient()
-      if (!client) {
-        const error = new Error('客户端未连接')
-        set({ loading: false, error: error.message })
-        if (options?.throwOnError) throw error
-        return
+    const predecessors = [completeFetchTail, ...taskFetchTails.values()]
+    const request = Promise.all(predecessors).then(async () => {
+      try {
+        const client = getClient()
+        if (!client) {
+          const error = new Error('客户端未连接')
+          set({ loading: false, error: error.message })
+          if (options?.throwOnError) throw error
+          return
+        }
+        const list = await client.session.list({})
+        const grouped: Record<string, SessionConfig[]> = {}
+        for (const taskId of options?.taskIds ?? []) grouped[taskId] = []
+        for (const s of list) {
+          if (!grouped[s.taskId]) grouped[s.taskId] = []
+          grouped[s.taskId].push(fromApi(s))
+        }
+        set({
+          sessions: grouped,
+          loadedTaskIds: Object.fromEntries(
+            Object.keys(grouped).map((taskId) => [Number(taskId), true]),
+          ),
+          taskErrors: {},
+          loading: false,
+        })
+      } catch (e) {
+        set({ loading: false, error: e instanceof Error ? e.message : '加载全部会话失败' })
+        if (options?.throwOnError) throw e
       }
-      const list = await client.session.list({})
-      const grouped: Record<string, SessionConfig[]> = {}
-      for (const s of list) {
-        if (!grouped[s.taskId]) grouped[s.taskId] = []
-        grouped[s.taskId].push(fromApi(s))
-      }
-      set({ sessions: grouped, loading: false })
-    } catch (e) {
-      set({ loading: false, error: e instanceof Error ? e.message : '加载全部会话失败' })
-      if (options?.throwOnError) throw e
-    }
+    })
+    completeFetchTail = request.catch(() => undefined)
+    return request
   },
 
   addSessionOptimistic: (taskId, session) => {
@@ -160,6 +201,7 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
         )
       return {
         sessions: { ...state.sessions, [taskId]: [] },
+        loadedTaskIds: { ...state.loadedTaskIds, [taskId]: true },
         messages: withoutTaskSessions(state.messages),
         lastSeq: withoutTaskSessions(state.lastSeq),
         blocks: withoutTaskSessions(state.blocks),

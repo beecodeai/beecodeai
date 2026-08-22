@@ -5,6 +5,8 @@ import { DaemonResourceSchema, RuntimeInfoSchema } from './computer-capabilities
 export const ComputerSchema = z.object({
   id: z.number().int().positive().safe(),
   name: z.string(),
+  reachability: z.enum(['unknown', 'online', 'offline']),
+  lastSeenAt: z.number().nullable(),
   deletedAt: z.number().nullable(),
   createdAt: z.number(),
   updatedAt: z.number(),

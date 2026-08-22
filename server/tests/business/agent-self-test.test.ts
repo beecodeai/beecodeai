@@ -119,7 +119,12 @@ it('orchestrates nonce, completed turn, single stop, terminal, ACK, cleanup and 
     status: vi.fn(async (_endpoint: string, sessionIds: number[]) => ({
       sessions: [{ sessionId: sessionIds[0], lastStatus: 'idle' }],
     })),
-    stop: vi.fn(async () => ({ status: 'stopped' })),
+    stop: vi.fn(async (_endpoint: string, request: { sessionId: number }) => {
+      await target.client.query(`UPDATE "sessions" SET "lastStatus"='ended' WHERE "id"=$1`, [
+        request.sessionId,
+      ])
+      return { status: 'stopped' }
+    }),
     transient: vi.fn(async () => ({ status: 'cleaned' })),
   }
   const ctx = {
@@ -127,7 +132,7 @@ it('orchestrates nonce, completed turn, single stop, terminal, ACK, cleanup and 
     deps: {
       db: database,
       daemonClient,
-      statusProjector: { acknowledgedStatus: vi.fn(() => 'ended') },
+      statusProjector: {},
     },
   } as unknown as HandlerCtx
   const relay = vi.fn(
@@ -214,7 +219,12 @@ it('runs two self-tests for the same Agent concurrently with isolated sessions',
       status: 'accepted',
       lastStatus: 'preparing',
     })),
-    stop = vi.fn(async () => ({ status: 'stopped' })),
+    stop = vi.fn(async (_endpoint: string, request: { sessionId: number }) => {
+      await target.client.query(`UPDATE "sessions" SET "lastStatus"='ended' WHERE "id"=$1`, [
+        request.sessionId,
+      ])
+      return { status: 'stopped' }
+    }),
     cleanup = vi.fn(async () => ({ status: 'cleaned' })),
     daemonClient = {
       ensure,
@@ -258,7 +268,7 @@ it('runs two self-tests for the same Agent concurrently with isolated sessions',
   const deps = {
     db: database,
     daemonClient,
-    statusProjector: { acknowledgedStatus: vi.fn(() => 'ended') },
+    statusProjector: {},
   }
   const results = await Promise.allSettled([
     runAgentSelfTest({ requestId: 'r1', deps } as unknown as HandlerCtx, 1, 2_000, relay),
@@ -309,7 +319,7 @@ it('preserves unknown hidden records without blocking a later independent self-t
         stop: vi.fn(async () => ({ status: 'stopped' })),
         transient: cleanup,
       },
-      statusProjector: { acknowledgedStatus: vi.fn(() => undefined) },
+      statusProjector: {},
     },
   } as unknown as HandlerCtx
   let relayAborted = false
@@ -405,10 +415,15 @@ it('preserves unknown hidden records without blocking a later independent self-t
         status: vi.fn(async (_endpoint: string, sessionIds: number[]) => ({
           sessions: [{ sessionId: sessionIds[0], lastStatus: 'idle' }],
         })),
-        stop: vi.fn(async () => ({ status: 'stopped' })),
+        stop: vi.fn(async (_endpoint: string, request: { sessionId: number }) => {
+          await target.client.query(`UPDATE "sessions" SET "lastStatus"='ended' WHERE "id"=$1`, [
+            request.sessionId,
+          ])
+          return { status: 'stopped' }
+        }),
         transient: successfulCleanup,
       },
-      statusProjector: { acknowledgedStatus: vi.fn(() => 'ended') },
+      statusProjector: {},
     },
   } as unknown as HandlerCtx
   const successfulRelay = vi.fn(
@@ -469,7 +484,7 @@ it.each(['subscription-error', 'early-eof', 'reader-error'] as const)(
           })),
           transient: cleanup,
         },
-        statusProjector: { acknowledgedStatus: vi.fn(() => undefined) },
+        statusProjector: {},
       },
     } as unknown as HandlerCtx
     const relay = vi.fn(
@@ -526,7 +541,7 @@ it('does not retry a timed out cleanup mutation and preserves unknown state', as
         }),
         transient: cleanup,
       },
-      statusProjector: { acknowledgedStatus: vi.fn(() => undefined) },
+      statusProjector: {},
     },
   } as unknown as HandlerCtx
   const relay = vi.fn(async () => undefined)

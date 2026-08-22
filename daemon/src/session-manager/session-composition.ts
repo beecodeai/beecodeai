@@ -43,7 +43,6 @@ import { openManagedRuntime } from './managed-runtime-adapter'
 import { SessionServerClient } from './server-client'
 import { SessionManager } from './session-manager'
 import { createSessionPrepare } from './session-prepare'
-import { StatusNotifier } from './status-notifier'
 
 export interface SessionCompositionOptions {
   db: DrizzleDb
@@ -58,6 +57,7 @@ export interface SessionCompositionOptions {
   prepareRepository?: typeof prepareWorkdirForAgent
   operationDeadlineMs?: number
   messageStoreBusyTimeoutMs?: number
+  onStatusChanged?(sessionId: number): void
 }
 
 function configuredClient(options: SessionCompositionOptions): SessionServerClient {
@@ -193,7 +193,6 @@ async function materializeReferencedRepoNodes(
 
 export function createSessionComposition(options: SessionCompositionOptions): {
   manager: SessionManager
-  notifier: StatusNotifier
 } {
   const deliveryContexts = new Map<
     number,
@@ -297,7 +296,6 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     onError: (sessionId, error) =>
       console.error(`[event-catch-up] session ${sessionId} failed:`, error),
   })
-  let notifier!: StatusNotifier
   let manager!: SessionManager
   manager = new SessionManager({
     prepare: createSessionPrepare({
@@ -385,7 +383,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
         })
       },
     }),
-    onStatusChanged: (sessionId, status) => notifier.changed(sessionId, status),
+    onStatusChanged: (sessionId) => options.onStatusChanged?.(sessionId),
     onEventsAvailable: (request) => coordinator.wake(request),
     onSessionClosing: (sessionId) => {
       deliveryContexts.delete(sessionId)
@@ -443,10 +441,5 @@ export function createSessionComposition(options: SessionCompositionOptions): {
       return join(taskSessionsDir(context.session.taskId), `${sessionId}.sqlite`)
     },
   })
-  notifier = new StatusNotifier({
-    send: (sessionId) => configuredClient(options).notifyStatusChanged(sessionId),
-    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-    onAcknowledged: (sessionId, status) => manager.acknowledgeStatus(sessionId, status),
-  })
-  return { manager, notifier }
+  return { manager }
 }

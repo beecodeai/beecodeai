@@ -18,11 +18,23 @@ import {
 test('parseRunnerArguments requires one absolute acceptance env file', () => {
   assert.deepEqual(parseRunnerArguments(['--acceptance-env-file=/tmp/acceptance.env']), {
     acceptanceEnvFile: '/tmp/acceptance.env',
+    businessSpec: undefined,
     keepData: false,
   })
   assert.deepEqual(
     parseRunnerArguments(['--keep-data', '--acceptance-env-file=/tmp/acceptance.env']),
-    { acceptanceEnvFile: '/tmp/acceptance.env', keepData: true },
+    { acceptanceEnvFile: '/tmp/acceptance.env', businessSpec: undefined, keepData: true },
+  )
+  assert.deepEqual(
+    parseRunnerArguments([
+      '--acceptance-env-file=/tmp/acceptance.env',
+      '--business-spec=tests/e2e/real/07-session-status-lifecycle.spec.ts',
+    ]),
+    {
+      acceptanceEnvFile: '/tmp/acceptance.env',
+      businessSpec: 'tests/e2e/real/07-session-status-lifecycle.spec.ts',
+      keepData: false,
+    },
   )
   assert.throws(() => parseRunnerArguments([]), /--acceptance-env-file is required/)
   assert.throws(

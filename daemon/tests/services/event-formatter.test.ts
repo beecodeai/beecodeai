@@ -63,8 +63,6 @@ describe('formatTaskEvent — XML 格式化', () => {
         }),
         tag: 'agents-updated',
       },
-      { event: makeEvent({ type: 'task_closed' }), tag: 'task-closed' },
-      { event: makeEvent({ type: 'task_reopened' }), tag: 'task-reopened' },
       {
         event: makeEvent({ type: 'comment', content: '评论' }),
         tag: 'boss-comment',
@@ -207,24 +205,6 @@ describe('formatTaskEvent — XML 格式化', () => {
       // agent id 本身不含双引号，但 escape 逻辑仍生效
       const out = formatTaskEvent(event, 529838)
       expect(out).toContain('added="346360"')
-    })
-  })
-
-  describe('task_closed / task_reopened', () => {
-    it('task_closed 输出自闭合标签 + time 属性', () => {
-      const event = makeEvent({ type: 'task_closed', authorId: null })
-      const out = formatTaskEvent(event, 529838)
-      expect(out).toBe(
-        `<task-closed id="1" author="boss" time="${BASE_TIME_STR}" privileged="off" />`,
-      )
-    })
-
-    it('task_reopened 输出自闭合标签 + time 属性', () => {
-      const event = makeEvent({ type: 'task_reopened', authorId: null })
-      const out = formatTaskEvent(event, 529838)
-      expect(out).toBe(
-        `<task-reopened id="1" author="boss" time="${BASE_TIME_STR}" privileged="off" />`,
-      )
     })
   })
 

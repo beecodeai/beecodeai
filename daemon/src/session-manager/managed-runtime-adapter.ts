@@ -177,7 +177,12 @@ export async function openManagedRuntime(
 
   return {
     workdir: options.workdir,
-    status: () => (registry.get(sessionId)?.status === 'turn-running' ? 'turn_running' : 'idle'),
+    status: () => {
+      const status = registry.get(sessionId)?.status
+      if (status === 'turn-running') return 'turn_running'
+      if (status === 'turn-error') return 'turn_error'
+      return 'idle'
+    },
     interrupt: async () => {
       const entry = registry.get(sessionId)
       if (!entry) throw new Error(`managed Runtime ${sessionId} is unavailable`)

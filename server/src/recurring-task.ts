@@ -3,29 +3,10 @@ import rrule from 'rrule'
 import { type CommittedChangeSet, recordTaskChange } from './committed-changes.js'
 import { sessions, tasks } from './db/schema.js'
 import { RpcError } from './rpc.js'
-import { planSessionTarget } from './session-planner.js'
 import { planAgentChanges } from './task-agent-changes.js'
 import { type Author, lockTaskRows, recordTaskEvent, type TaskTransaction } from './task-events.js'
 
 const { RRule } = rrule
-
-async function projectSessionTarget(
-  tx: TaskTransaction,
-  changes: CommittedChangeSet,
-  taskId: number,
-  at: number,
-  options?: { endReason?: string },
-): Promise<void> {
-  await (
-    planSessionTarget as unknown as (
-      tx: TaskTransaction,
-      taskId: number,
-      at: number,
-      options: { endReason?: string } | undefined,
-      changes: CommittedChangeSet,
-    ) => Promise<void>
-  )(tx, taskId, at, options, changes)
-}
 
 export async function closeTaskAndChainRecurring(
   tx: TaskTransaction,
@@ -39,7 +20,6 @@ export async function closeTaskAndChainRecurring(
   if (!task) throw new Error('TaskNotFound')
   if (task.status !== 'open') return null
   await recordTaskEvent(tx, { taskId, type: 'task_closed', author, at }, changes)
-  await projectSessionTarget(tx, changes, taskId, at, { endReason: 'task_lifecycle' })
   if (!task.isRecurring) return null
   if (permanent) {
     const [updated] = await tx
@@ -189,6 +169,5 @@ export async function triggerRecurringTask(
       },
       changes,
     )
-  await projectSessionTarget(tx, changes, taskId, at)
   return true
 }

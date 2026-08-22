@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
 import type { ServerDatabase } from '../../src/db/database.js'
-import { createServerDependencies } from '../../src/dependencies.js'
+import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
@@ -15,6 +15,7 @@ let db: ServerDatabase
 let server: Server
 let base: string
 let target: OpenTestDatabase
+let deps: ServerDependencies
 
 function rawAttachmentRef(value: unknown): string {
   const ref = String(value)
@@ -51,7 +52,7 @@ beforeEach(async () => {
     }
     return {}
   })
-  const deps = createServerDependencies(db, {
+  deps = createServerDependencies(db, {
     publicUrl: 'https://center.example.test',
     internalUrl: 'http://server.tailnet.test:9630',
     attachmentDir: join(root, 'attachments'),
@@ -106,7 +107,36 @@ describe('central business HTTP API', () => {
       installCommand: expected,
     })
     expect((await rpc('computer/list')).body).toMatchObject({
-      items: [{ name: "Boss's laptop" }],
+      items: [
+        {
+          name: "Boss's laptop",
+          reachability: 'unknown',
+          lastSeenAt: null,
+        },
+      ],
+    })
+    expect(JSON.stringify((await rpc('computer/get', { id: body.computerId })).body)).not.toContain(
+      'lastReportSeq',
+    )
+  })
+
+  it('derives Computer reachability from the latest Server observation', async () => {
+    const computerId = (await rpc('computer/create', { name: 'Reachability' })).body
+      .computerId as number
+    await target.client.query('UPDATE "computers" SET "lastSeenAt"=$1 WHERE id=$2', [
+      Date.now(),
+      computerId,
+    ])
+    expect((await rpc('computer/get', { id: computerId })).body).toMatchObject({
+      reachability: 'online',
+    })
+
+    await target.client.query('UPDATE "computers" SET "lastSeenAt"=$1 WHERE id=$2', [
+      Date.now() - 90_001,
+      computerId,
+    ])
+    expect((await rpc('computer/get', { id: computerId })).body).toMatchObject({
+      reachability: 'offline',
     })
   })
 
@@ -487,6 +517,46 @@ describe('central business HTTP API', () => {
       reviewerAgentId: 1,
       lastEventId: events[2]?.id,
     })
+  })
+
+  it('makes a previously closed session permanently abandoned and publishes the change', async () => {
+    const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
+    await rpc('agent/create', {
+      name: 'Fixture agent',
+      computerId: computer,
+      runtimeType: 'claude',
+    })
+    await rpc('repo/create', {
+      name: 'Fixture repo',
+      repoType: 'git',
+      gitUrl: 'git@example/repo.git',
+    })
+    const task = (await rpc('task/create', { repoId: 1, title: 'Task' })).body
+    await rpc('task/updateAgents', {
+      id: task.id,
+      changes: [{ action: 'assign_agent', agentId: 1 }],
+    })
+    const session = await target.one<{ id: number }>(
+      'SELECT "id" FROM "sessions" WHERE "taskId"=$1 AND "agentId"=1',
+      [task.id],
+    )
+    expect(session).toBeDefined()
+    await rpc('session/close', { sessionId: session?.id })
+
+    const published: Array<Record<string, unknown>> = []
+    const unsubscribe = deps.globalEvents.subscribe((event) => published.push(event))
+    const abandoned = await rpc('session/abandon', { sessionId: session?.id })
+    unsubscribe()
+
+    expect(abandoned.response.status).toBe(200)
+    expect(
+      await target.one('SELECT "desiredState","desiredReason" FROM "sessions" WHERE "id"=$1', [
+        session?.id,
+      ]),
+    ).toEqual({ desiredState: 'ended', desiredReason: 'abandon' })
+    expect(published).toEqual([
+      { type: 'session.updated', sessionId: session?.id, taskId: task.id },
+    ])
   })
 })
 

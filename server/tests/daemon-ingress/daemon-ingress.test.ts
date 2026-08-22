@@ -260,70 +260,57 @@ describe('daemon ingress', () => {
   })
 })
 
-it('serializes statusChanged pulls and leaves projection unchanged on malformed responses', async () => {
+it('applies ordered Computer status snapshots without letting duplicates overwrite newer facts', async () => {
   await fixture()
-  let mode: 'valid' | 'malformed' = 'valid'
-  let pulls = 0
-  const fake = createServer(async (req, res) => {
-    for await (const _ of req) void _
-    res.setHeader('content-type', 'application/json')
-    if (req.url?.endsWith('/session/status')) {
-      pulls++
-      res.end(
-        mode === 'valid'
-          ? JSON.stringify({
-              sessions: [
-                {
-                  sessionId: 1,
-                  runtimePresent: true,
-                  lastStatus: 'turn_running',
-                  workdir: '/runtime/s',
-                },
-              ],
-            })
-          : JSON.stringify({
-              sessions: [{ sessionId: 1, lastStatus: 'bogus' }],
-            }),
-      )
-    } else res.end(JSON.stringify({ ok: true, computerId: 1 }))
-  })
-  await new Promise<void>((resolve) => fake.listen(0, '127.0.0.1', resolve))
-  const address = fake.address()
-  if (!address || typeof address === 'string') throw new Error('missing fake address')
-  await target.client.query('UPDATE "computers" SET "daemonEndpoint"=$1 WHERE "id"=$2', [
-    `http://127.0.0.1:${address.port}`,
-    1,
-  ])
+  await target.client.query(
+    'UPDATE "computers" SET "instanceId"=$1,"lastReportSeq"=0 WHERE "id"=1',
+    ['instance-current'],
+  )
   const published: unknown[] = []
   const unsubscribe = deps.globalEvents.subscribe((event) => published.push(event))
-  const changed = await rpc('daemon/session/statusChanged', {
-    sessionId: 1,
-    futureExtension: true,
+
+  const first = await rpc('daemon/computer/reportStatus', {
+    computerId: 1,
+    instanceId: 'instance-current',
+    reportSeq: 1,
+    sessions: [{ sessionId: 1, lastStatus: 'turn_error' }],
   })
-  expect(changed.response.status).toBe(200)
-  expect(changed.body).toEqual({
-    status: 'acknowledged',
-    sessionId: 1,
-    observedStatus: 'turn_running',
-  })
-  expect(await target.one('SELECT "lastStatus" FROM "sessions" WHERE "id"=$1', [1])).toEqual({
-    lastStatus: 'turn_running',
-  })
-  expect(published).toHaveLength(1)
-  mode = 'malformed'
-  const before = await target.one(
-    'SELECT "lastStatus","lastStatusAt" FROM "sessions" WHERE "id"=$1',
-    [1],
-  )
-  const failed = await rpc('daemon/session/statusChanged', { sessionId: 1 })
-  expect(failed.response.status).toBe(502)
+  expect(first.response.status).toBe(200)
+  expect(first.body).toEqual({ status: 'acknowledged', reportSeq: 1 })
   expect(
-    await target.one('SELECT "lastStatus","lastStatusAt" FROM "sessions" WHERE "id"=$1', [1]),
-  ).toEqual(before)
-  expect(published).toHaveLength(1)
-  expect(pulls).toBe(2)
+    await target.one(
+      'SELECT "lastReportSeq","lastSeenAt" IS NOT NULL AS "seen","lastStatus" FROM "computers" JOIN "sessions" ON "sessions"."computerId"="computers"."id" WHERE "computers"."id"=1',
+    ),
+  ).toEqual({ lastReportSeq: '1', seen: true, lastStatus: 'turn_error' })
+  expect(published).toEqual([
+    { type: 'computer.updated', computerId: 1 },
+    { type: 'session.updated', sessionId: 1, taskId: 1 },
+  ])
+
+  const duplicate = await rpc('daemon/computer/reportStatus', {
+    computerId: 1,
+    instanceId: 'instance-current',
+    reportSeq: 1,
+    sessions: [{ sessionId: 1, lastStatus: 'idle' }],
+  })
+  expect(duplicate.response.status).toBe(200)
+  expect(await target.one('SELECT "lastStatus" FROM "sessions" WHERE "id"=1')).toEqual({
+    lastStatus: 'turn_error',
+  })
+  expect(published).toEqual([
+    { type: 'computer.updated', computerId: 1 },
+    { type: 'session.updated', sessionId: 1, taskId: 1 },
+  ])
+
+  const staleInstance = await rpc('daemon/computer/reportStatus', {
+    computerId: 1,
+    instanceId: 'instance-old',
+    reportSeq: 2,
+    sessions: [{ sessionId: 1, lastStatus: 'idle' }],
+  })
+  expect(staleInstance.response.status).toBe(409)
+  expect(staleInstance.body.code).toBe('DaemonInstanceSuperseded')
   unsubscribe()
-  await new Promise<void>((resolve) => fake.close(() => resolve()))
 })
 
 it('materializes assets by ID and redacts their secrets from logs', async () => {

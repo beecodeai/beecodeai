@@ -8,10 +8,11 @@
  * 使用 TaskMessageEditor 共享组件复用详情页输入能力。
  */
 
-import { AtSign, GitBranch, Loader2, Play, Send, XCircle } from 'lucide-react'
+import { Loader2, Send } from 'lucide-react'
 import { useCallback, useRef, useState } from 'react'
 import { getAttachmentMarkdown } from '@/components/tasks/attachment-utils.js'
 import { TaskAgentSheet } from '@/components/tasks/task-agent-sheet.js'
+import { TaskInputQuickActions } from '@/components/tasks/task-input-quick-actions.js'
 import {
   TaskMessageEditor,
   type TaskMessageEditorRef,
@@ -25,7 +26,6 @@ import {
   type WorkflowAction,
   type WorkflowStage,
 } from '@/lib/task-workflow.js'
-import { cn } from '@/lib/utils.js'
 import type { AgentConfig } from '@/services/agent-store.js'
 import { type TaskDraftAttachment, useTaskDraftStore } from '@/services/task-draft-store.js'
 
@@ -39,6 +39,7 @@ interface TaskInputBarProps {
   isClosed: boolean
   isRecurring?: boolean
   hasSessions?: boolean
+  sessionsLoaded?: boolean
   /** 触发中（API 调用中） */
   triggering?: boolean
   /** 关闭中（API 调用中） */
@@ -66,6 +67,7 @@ export function TaskInputBar({
   isClosed,
   isRecurring = false,
   hasSessions = false,
+  sessionsLoaded = true,
   triggering = false,
   closing = false,
   reopening = false,
@@ -192,73 +194,22 @@ export function TaskInputBar({
           boxShadow: '0 -2px 12px rgba(0,0,0,0.06)',
         }}
       >
-        {/* Row 1: Quick action pills + Workflow 操作 */}
-        <div className="flex items-center gap-2 px-4 pt-3 pb-2 overflow-x-auto">
-          {/* 重复任务空闲：执行按钮 */}
-          {isRecurring && !hasSessions && !isClosed && (
-            <button
-              type="button"
-              onClick={onTrigger}
-              disabled={triggering}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium bg-[#F5F5F5] text-[#333] hover:bg-[#EDEDED] active:scale-95 transition-all disabled:opacity-50"
-            >
-              {triggering ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />}
-              {triggering ? '触发中…' : '执行'}
-            </button>
-          )}
-
-          {/* 分配 Agent（@ 图标，触发 mention picker） */}
-          <button
-            type="button"
-            onClick={() => setMentionPickerOpen(true)}
-            disabled={sending || isClosed}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium bg-[#F5F5F5] text-[#333] hover:bg-[#EDEDED] active:scale-95 transition-all disabled:opacity-50"
-          >
-            <AtSign size={13} />
-            智能体
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setWorkflowSheetOpen(true)}
-            className={cn(
-              'inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[14px] font-medium transition-all active:scale-95',
-              selectedWorkflowAction
-                ? 'bg-primary text-primary-foreground'
-                : 'bg-[#F5F5F5] text-[#333] hover:bg-[#EDEDED]',
-            )}
-          >
-            <GitBranch size={13} />
-            {selectedWorkflowAction ? WORKFLOW_ACTION_LABELS[selectedWorkflowAction] : '流程'}
-          </button>
-
-          {/* 关闭/重新打开按钮 */}
-          {isClosed ? (
-            <button
-              type="button"
-              onClick={onReopenTask}
-              disabled={reopening}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium bg-[#F5F5F5] text-[#333] hover:bg-[#EDEDED] active:scale-95 transition-all disabled:opacity-50"
-            >
-              重新打开
-            </button>
-          ) : (
-            <>
-              {/* 普通任务 或 重复任务执行中：显示关闭按钮 */}
-              {(!isRecurring || hasSessions) && (
-                <button
-                  type="button"
-                  onClick={onCloseTask}
-                  disabled={closing}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium bg-[#F5F5F5] text-[#DC3545] hover:bg-[#FDE8E8] active:scale-95 transition-all disabled:opacity-50"
-                >
-                  {closing ? <Loader2 size={13} className="animate-spin" /> : <XCircle size={13} />}
-                  关闭任务
-                </button>
-              )}
-            </>
-          )}
-        </div>
+        <TaskInputQuickActions
+          isRecurring={isRecurring}
+          sessionsLoaded={sessionsLoaded}
+          hasSessions={hasSessions}
+          isClosed={isClosed}
+          triggering={triggering}
+          sending={sending}
+          closing={closing}
+          reopening={reopening}
+          selectedWorkflowAction={selectedWorkflowAction}
+          onTrigger={onTrigger}
+          onOpenAgents={() => setMentionPickerOpen(true)}
+          onOpenWorkflow={() => setWorkflowSheetOpen(true)}
+          onCloseTask={onCloseTask}
+          onReopenTask={onReopenTask}
+        />
 
         {/* Separator */}
         <div className="mx-4 h-px bg-[#F0F0F0]" />

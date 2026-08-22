@@ -24,6 +24,7 @@ import type { SessionManager } from './session-manager/session-manager'
 
 export interface RouterSetupOptions {
   buildId?: string
+  instanceId?: string
   getComputerConfig?: () => ComputerConfigRead
   sessionManager?: SessionManager
   heavyOperations?: HeavyOperations
@@ -43,6 +44,7 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
     createComputerHealthHandler(
       options.getComputerConfig ??
         (() => ({ valid: false, issues: ['computer control is not configured'] })),
+      options.instanceId ?? 'unconfigured-instance',
       options.buildId,
     ),
   )

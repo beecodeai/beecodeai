@@ -252,6 +252,31 @@ describe('SessionManager', () => {
 })
 
 describe('SessionManager runtime observations', () => {
+  it('keeps a turn error as a live Runtime observation until the next turn', async () => {
+    let status: 'idle' | 'turn_running' | 'turn_error' = 'idle'
+    const close = vi.fn(async () => undefined)
+    const changes: string[] = []
+    const manager = new SessionManager({
+      prepare: async () => ({ status: () => status, close }),
+      onStatusChanged: (_sessionId, next) => changes.push(next),
+    })
+    await manager.ensure({ sessionId: 788087, taskId: 1013, agentId: 603396 })
+    await manager.waitForBackground(788087)
+
+    status = 'turn_error'
+    manager.observeRuntimeStatus(788087, 'turn_error')
+
+    expect(manager.status([788087]).sessions[0]).toMatchObject({
+      runtimePresent: true,
+      lastStatus: 'turn_error',
+    })
+    await expect(
+      manager.ensure({ sessionId: 788087, taskId: 1013, agentId: 603396 }),
+    ).resolves.toEqual({ status: 'already_exists', lastStatus: 'turn_error' })
+    expect(changes.at(-1)).toBe('turn_error')
+    expect(close).not.toHaveBeenCalled()
+  })
+
   it('retains an unexpected Runtime terminal until acknowledgement, then returns not_running', async () => {
     const changes: Array<[number, string]> = []
     const onSessionClosing = vi.fn()

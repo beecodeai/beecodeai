@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const computer = {
   id: 31,
   name: 'Workstation',
+  reachability: 'online' as const,
+  lastSeenAt: 10,
   deletedAt: null,
   createdAt: 1,
   updatedAt: 2,
@@ -67,10 +69,39 @@ describe('Computer store', () => {
     useComputerStore.getState().reset()
   })
 
-  it('loads central Computers without reachability projection', async () => {
+  it('loads central Computers with canonical reachability', async () => {
     api.list.mockResolvedValue([computer])
     await useComputerStore.getState().fetchComputers()
     expect(useComputerStore.getState().computers).toEqual([computer])
+  })
+
+  it('refreshes only one Computer from a global update hint', async () => {
+    const other = { ...computer, id: 32, name: 'Other' }
+    useComputerStore.setState({ computers: [computer, other] })
+    api.get.mockResolvedValue({
+      ...computer,
+      name: 'Renamed elsewhere',
+      reachability: 'offline',
+      lastSeenAt: 20,
+    })
+
+    await useComputerStore.getState().refreshComputer(31)
+
+    expect(api.get).toHaveBeenCalledWith({ id: 31 })
+    expect(useComputerStore.getState().computers).toEqual([
+      { ...computer, name: 'Renamed elsewhere', reachability: 'offline', lastSeenAt: 20 },
+      other,
+    ])
+  })
+
+  it('adds a newly observed Computer and removes a deleted one', async () => {
+    api.get.mockResolvedValueOnce(computer)
+    await useComputerStore.getState().refreshComputer(31)
+    expect(useComputerStore.getState().computers).toEqual([computer])
+
+    api.get.mockResolvedValueOnce({ ...computer, deletedAt: 30 })
+    await useComputerStore.getState().refreshComputer(31)
+    expect(useComputerStore.getState().computers).toEqual([])
   })
 
   it('does not turn a missing Server connection into a Computer reachability error', async () => {

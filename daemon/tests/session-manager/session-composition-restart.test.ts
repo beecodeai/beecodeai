@@ -471,16 +471,6 @@ describe('Session composition accepted checkpoint boundary', () => {
                   readThroughEventId: request.afterEventId,
                   hasMore: false,
                 }
-      } else if (path.endsWith('session/statusChanged')) {
-        const request = JSON.parse(String(init?.body)) as {
-          sessionId: string
-          status: string
-        }
-        body = {
-          status: 'acknowledged',
-          sessionId: request.sessionId,
-          observedStatus: request.status,
-        }
       } else throw new Error(`unexpected Server endpoint ${path}`)
       return new Response(JSON.stringify(body), {
         status: 200,

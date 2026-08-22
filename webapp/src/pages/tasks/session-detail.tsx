@@ -8,30 +8,27 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { toast } from 'sonner'
 import { ChatMessageList } from '@/components/chat/chat-message-list'
-import { type ResourceFact, SessionInfoSheet } from '@/components/chat/session-info-sheet'
+import { SessionInfoSheet } from '@/components/chat/session-info-sheet'
 import { PageLayout } from '@/components/page-layout'
 import { SessionDetailHeader } from '@/components/tasks/session-detail-header'
-import { Button } from '@/components/ui'
-import type { GitStatusResult } from '@/lib/schemas/agents-api'
-import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
+import { getKnownComputerReachability } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
 import { getProviderModel } from '@/services/provider-manager'
 import { useProviderStore } from '@/services/provider-store'
 import { useRepoStore } from '@/services/repo-store'
-import { deriveResourceFact, deriveWorkdirFact } from '@/services/session-info-facts'
-import type { ComputerReachability, SessionOperationResult } from '@/services/session-lifecycle'
-import {
-  executeSessionLifecycleMutation,
-  readComputerReachability,
-} from '@/services/session-lifecycle'
 import { deriveSessionPresentation } from '@/services/session-presentation'
-import { useSessionStatusStore } from '@/services/session-status-store'
 import { useSessionStore } from '@/services/session-store'
 import { useTaskStore } from '@/services/task-store'
 import { SessionConfirmDialogs } from './session-confirm-dialogs'
+import {
+  SessionActionBar,
+  SessionLoadingPage,
+  SessionNotFoundPage,
+} from './session-detail-page-states'
+import { useSessionDetailFacts } from './use-session-detail-facts'
+import { useSessionLifecycleActions } from './use-session-lifecycle-actions'
 import { useSessionSubscription } from './use-session-subscription'
 
 // ---------------------------------------------------------------------------
@@ -56,28 +53,27 @@ export function SessionDetail() {
   const fetchTasks = useTaskStore((s) => s.fetchTasks)
   const sessionMap = useSessionStore((s) => s.sessions)
   const fetchSessions = useSessionStore((s) => s.fetchSessions)
-  const updateSessionFromApi = useSessionStore((s) => s.updateSessionFromApi)
   const blocksMap = useSessionStore((s) => s.blocks)
-  const loading = useSessionStore((s) => s.loading)
+  const sessionsLoaded = useSessionStore((s) =>
+    taskId === undefined ? false : s.loadedTaskIds[taskId] === true,
+  )
+  const sessionsError = useSessionStore((s) =>
+    taskId === undefined ? undefined : s.taskErrors[taskId],
+  )
+  const sessionsLoading = useSessionStore((s) =>
+    taskId === undefined ? false : s.loadingTaskIds[taskId] === true,
+  )
   const agents = useAgentStore((s) => s.agents)
   const fetchAgents = useAgentStore((s) => s.fetchAgents)
   const providers = useProviderStore((s) => s.providers)
   const repos = useRepoStore((state) => state.repos)
   const computers = useComputerStore((state) => state.computers)
   const fetchComputers = useComputerStore((state) => state.fetchComputers)
-  const refreshComputerHealth = useComputerStore((state) => state.refreshComputerHealth)
   const fetchProviders = useProviderStore((s) => s.fetchProviders)
-  const refreshSessionStatus = useSessionStatusStore((state) => state.refreshSessionStatus)
 
   const task = tasks[taskId ?? '']
   const allSessions = sessionMap[taskId ?? ''] ?? []
   const session = allSessions.find((s) => s.id === sessionId)
-  const sessionStatusEntry = useSessionStatusStore((state) =>
-    session ? state.statusBySessionId[session.id] : undefined,
-  )
-  const computerHealthEntry = useComputerStore((state) =>
-    session?.computerId ? state.healthByComputerId[session.computerId] : undefined,
-  )
   const blocks = useMemo(
     () => (sessionId === undefined ? [] : (blocksMap[sessionId] ?? [])),
     [blocksMap, sessionId],
@@ -92,20 +88,21 @@ export function SessionDetail() {
       taskId,
     })
 
-  // 操作/UI 状态
-  const [isInterrupting, setIsInterrupting] = useState(false)
-  const [isClosing, setIsClosing] = useState(false)
-  const [isAbandoning, setIsAbandoning] = useState(false)
-  const [showInterruptDialog, setShowInterruptDialog] = useState(false)
-  const [showCloseDialog, setShowCloseDialog] = useState(false)
-  const [showAbandonDialog, setShowAbandonDialog] = useState(false)
-  const [gitInfo, setGitInfo] = useState<Extract<GitStatusResult, { status: 'git' }> | null>(null)
-  const [gitStatusMessage, setGitStatusMessage] = useState<string | null>(null)
-  const [contextUsage, setContextUsage] = useState<{ used: number; total: number } | null>(null)
-  const [contextUsageMessage, setContextUsageMessage] = useState<string | null>(null)
   const [showSessionInfo, setShowSessionInfo] = useState(false)
-  const [reachability, setReachability] = useState<ComputerReachability>('unknown')
-  const [operationResult, setOperationResult] = useState<SessionOperationResult | null>(null)
+  const reachability = session
+    ? getKnownComputerReachability(session.computerId, computers, session.desiredReason)
+    : 'unknown'
+  const {
+    gitInfo,
+    gitStatusMessage,
+    contextUsage,
+    contextUsageMessage,
+    workdirFact,
+    resourceFact,
+    retryWorkdir,
+    retryResource,
+  } = useSessionDetailFacts(sessionId, session)
+  const lifecycle = useSessionLifecycleActions(sessionId, session?.computerId)
 
   // ─── 初始化 ───────────────────────────────────────────────────────
 
@@ -124,95 +121,6 @@ export function SessionDetail() {
     fetchProviders,
     fetchComputers,
   ])
-
-  // ─── 加载 Session 信息（Git 状态、上下文用量） ──────────────────────
-
-  useEffect(() => {
-    if (!sessionId || !session?.computerId) return
-
-    const client = getClient()
-    if (!client) return
-
-    // 获取 Git 状态
-    void (async () => {
-      try {
-        const result = await client.session.gitStatus({
-          sessionId: sessionId,
-          computerId: session.computerId,
-        })
-        setGitInfo(result.status === 'git' ? result : null)
-        setGitStatusMessage(result.status === 'error' ? result.message : null)
-      } catch (err) {
-        console.error('[SessionDetail] Failed to load git status:', err)
-      }
-    })()
-
-    // 获取上下文用量
-    void (async () => {
-      try {
-        const result = await client.session.getContextUsage({
-          sessionId: sessionId,
-          computerId: session.computerId,
-        })
-        if (result.status === 'available' && result.usage) {
-          setContextUsage({ used: result.usage.totalTokens, total: result.usage.maxTokens })
-          setContextUsageMessage(null)
-        } else if (result.status === 'unavailable' && result.message) {
-          setContextUsage(null)
-          setContextUsageMessage(result.message)
-        }
-      } catch (err) {
-        console.error('[SessionDetail] Failed to load context usage:', err)
-      }
-    })()
-  }, [session?.computerId, sessionId])
-
-  useEffect(() => {
-    if (!session) return
-    void refreshSessionStatus(session.id)
-    void refreshComputerHealth(session.computerId)
-  }, [refreshComputerHealth, refreshSessionStatus, session])
-
-  const workdirFact = useMemo(() => deriveWorkdirFact(sessionStatusEntry), [sessionStatusEntry])
-  const resourceFact: ResourceFact = session
-    ? deriveResourceFact(computerHealthEntry, session.id)
-    : { status: 'loading' }
-
-  const retryWorkdir = useCallback(() => {
-    if (session) void refreshSessionStatus(session.id)
-  }, [refreshSessionStatus, session])
-
-  const retryResource = useCallback(() => {
-    if (session) void refreshComputerHealth(session.computerId)
-  }, [refreshComputerHealth, session])
-
-  const refreshSessionFacts = useCallback(async () => {
-    if (!sessionId) return
-    const client = getClient()
-    if (!client) return
-    updateSessionFromApi(await client.session.get({ sessionId: sessionId }))
-  }, [sessionId, updateSessionFromApi])
-
-  const refreshReachability = useCallback(async () => {
-    if (!session?.computerId) {
-      setReachability('unknown')
-      return
-    }
-    const client = getClient()
-    if (!client) {
-      setReachability('unknown')
-      return
-    }
-    setReachability(
-      await readComputerReachability(() =>
-        client.computer.status({ computerId: session.computerId }),
-      ),
-    )
-  }, [session?.computerId])
-
-  useEffect(() => {
-    void refreshReachability()
-  }, [refreshReachability])
 
   // ─── Callback handlers (no-ops for read-only mode) ────────────────
 
@@ -233,83 +141,31 @@ export function SessionDetail() {
     [toggleSetItem],
   )
 
-  // ─── 中断 / 关闭 / 废弃 Session ────────────────────────────────────
-
-  const handleSessionAction = useCallback(
-    async (
-      action: 'interrupt' | 'close' | 'abandon',
-      setLoading: (v: boolean) => void,
-      closeDialog: () => void,
-    ) => {
-      if (!sessionId) return
-      setLoading(true)
-      const client = getClient()
-      if (!client) {
-        toast.error('客户端未连接')
-        setLoading(false)
-        return
-      }
-      const result = await executeSessionLifecycleMutation({
-        mutate: () => {
-          if (action === 'interrupt') return client.session.interrupt({ sessionId: sessionId })
-          if (action === 'close') return client.session.close({ sessionId: sessionId })
-          return client.session.abandon({ sessionId: sessionId })
-        },
-        refreshSession: refreshSessionFacts,
-        refreshReachability,
-      })
-      setOperationResult(result)
-      closeDialog()
-      if (result.kind === 'accepted') toast.success('Server 已接受操作；中心状态已刷新')
-      else if (result.kind === 'unknown') toast.error('操作结果未知；已读取中心状态，未自动重试')
-      else toast.error(`${result.code}: ${result.message}`)
-      setLoading(false)
-    },
-    [refreshReachability, refreshSessionFacts, sessionId],
-  )
-
-  const handleInterrupt = useCallback(
-    () => handleSessionAction('interrupt', setIsInterrupting, () => setShowInterruptDialog(false)),
-    [handleSessionAction],
-  )
-  const handleClose = useCallback(
-    () => handleSessionAction('close', setIsClosing, () => setShowCloseDialog(false)),
-    [handleSessionAction],
-  )
-  const handleAbandon = useCallback(
-    () => handleSessionAction('abandon', setIsAbandoning, () => setShowAbandonDialog(false)),
-    [handleSessionAction],
-  )
-
   // ─── 404 处理 ─────────────────────────────────────────────────────
 
-  if (!session && allSessions.length > 0) {
+  if (!sessionsLoaded) {
     return (
-      <PageLayout>
-        <div className="flex items-center px-4 py-3 border-b border-border">
-          <Button variant="ghost" size="icon" onClick={() => navigate(`/home/tasks/${taskId}`)}>
-            <span className="sr-only">返回</span>←
-          </Button>
-          <span className="ml-2 font-semibold">会话</span>
-        </div>
-        <div className="flex-1 flex flex-col items-center justify-center px-6 gap-3">
-          <p className="text-muted-foreground text-sm">会话不存在</p>
-          <Button variant="ghost" size="sm" onClick={() => navigate(`/home/tasks/${taskId}`)}>
-            返回任务
-          </Button>
-        </div>
-      </PageLayout>
+      <SessionLoadingPage
+        error={sessionsError}
+        loading={sessionsLoading}
+        onRetry={() => {
+          if (taskId !== undefined) void fetchSessions(taskId)
+        }}
+      />
     )
   }
 
-  const presentation = session
-    ? deriveSessionPresentation({
-        desiredState: session.desiredState,
-        lastStatus: session.lastStatus,
-        lastStatusAt: session.lastStatusAt,
-        reachability,
-      })
-    : null
+  if (!session) {
+    return <SessionNotFoundPage onBack={() => navigate(`/home/tasks/${taskId}`)} />
+  }
+
+  const presentation = deriveSessionPresentation({
+    desiredState: session.desiredState,
+    desiredReason: session.desiredReason,
+    lastStatus: session.lastStatus,
+    lastStatusAt: session.lastStatusAt,
+    reachability,
+  })
   const agentConfig = session?.agentId ? agents.find((a) => a.id === session.agentId) : undefined
   const model =
     agentConfig?.providerId !== null && agentConfig !== undefined && providers.length > 0
@@ -333,14 +189,14 @@ export function SessionDetail() {
         onClick={() => setShowSessionInfo(true)}
       />
 
-      {operationResult && (
+      {lifecycle.operationResult && (
         <div className="px-4 py-2 text-xs border-b border-slate-100 bg-white">
           同步操作：
-          {operationResult.kind === 'accepted'
+          {lifecycle.operationResult.kind === 'accepted'
             ? 'Server 已接受；以下状态来自刷新后的中心快照'
-            : operationResult.kind === 'unknown'
+            : lifecycle.operationResult.kind === 'unknown'
               ? '结果未知；已刷新中心快照，未自动重试'
-              : `${operationResult.code}: ${operationResult.message}`}
+              : `${lifecycle.operationResult.code}: ${lifecycle.operationResult.message}`}
         </div>
       )}
 
@@ -349,7 +205,7 @@ export function SessionDetail() {
         blocks={blocks}
         expandedBlocks={expandedBlocks}
         isStreaming={isStreaming}
-        loading={loading}
+        loading={!sessionsLoaded}
         sessionFailed={sessionFailed}
         loadPhase={loadPhase}
         loadTiming={loadTiming}
@@ -359,58 +215,25 @@ export function SessionDetail() {
         onToggleExpand={handleToggleExpand}
       />
 
-      {/* 底部操作栏 - 废弃后不显示，其他状态均显示 */}
-      {session?.desiredReason !== 'abandon' && (
-        <div
-          className="shrink-0 border-t border-border bg-white px-4 py-3 rounded-t-xl shadow-lg"
-          style={{ paddingBottom: 'max(var(--safe-area-bottom), 0px)' }}
-        >
-          <div className="flex gap-3">
-            {presentation?.canInterrupt && (
-              <Button
-                variant="ghost"
-                className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-full"
-                onClick={() => setShowInterruptDialog(true)}
-                disabled={isInterrupting}
-              >
-                {isInterrupting ? '中断中...' : '中断会话'}
-              </Button>
-            )}
-            {presentation?.canClose && (
-              <Button
-                variant="ghost"
-                className="flex-1 bg-red-50 hover:bg-red-100 text-red-600 rounded-full"
-                onClick={() => setShowCloseDialog(true)}
-                disabled={isClosing}
-              >
-                {isClosing ? '关闭中...' : '关闭 Session'}
-              </Button>
-            )}
-            <Button
-              variant="ghost"
-              className="flex-1 bg-amber-50 hover:bg-amber-100 text-amber-700 rounded-full"
-              onClick={() => setShowAbandonDialog(true)}
-              disabled={isAbandoning || !presentation?.canControl}
-            >
-              {isAbandoning ? '废弃中...' : '废弃 Session'}
-            </Button>
-          </div>
-        </div>
-      )}
+      <SessionActionBar
+        desiredReason={session.desiredReason}
+        presentation={presentation}
+        lifecycle={lifecycle}
+      />
 
       <SessionConfirmDialogs
-        showInterruptDialog={showInterruptDialog}
-        setShowInterruptDialog={setShowInterruptDialog}
-        isInterrupting={isInterrupting}
-        handleInterrupt={handleInterrupt}
-        showCloseDialog={showCloseDialog}
-        setShowCloseDialog={setShowCloseDialog}
-        isClosing={isClosing}
-        handleClose={handleClose}
-        showAbandonDialog={showAbandonDialog}
-        setShowAbandonDialog={setShowAbandonDialog}
-        isAbandoning={isAbandoning}
-        handleAbandon={handleAbandon}
+        showInterruptDialog={lifecycle.showInterruptDialog}
+        setShowInterruptDialog={lifecycle.setShowInterruptDialog}
+        isInterrupting={lifecycle.isInterrupting}
+        handleInterrupt={lifecycle.handleInterrupt}
+        showCloseDialog={lifecycle.showCloseDialog}
+        setShowCloseDialog={lifecycle.setShowCloseDialog}
+        isClosing={lifecycle.isClosing}
+        handleClose={lifecycle.handleClose}
+        showAbandonDialog={lifecycle.showAbandonDialog}
+        setShowAbandonDialog={lifecycle.setShowAbandonDialog}
+        isAbandoning={lifecycle.isAbandoning}
+        handleAbandon={lifecycle.handleAbandon}
       />
 
       {/* Session 信息面板 */}
@@ -428,7 +251,7 @@ export function SessionDetail() {
         desiredReason={session?.desiredReason}
         lastStatus={session?.lastStatus}
         lastStatusAt={session?.lastStatusAt}
-        presentationState={presentation?.badgeState}
+        presentationState={presentation?.state}
         computerName={
           session?.computerId
             ? computers.find((computer) => computer.id === session.computerId)?.name

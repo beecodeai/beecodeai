@@ -219,24 +219,21 @@
   }
 }
 
-/* 仅活跃状态（turn-running / preparing / opening）启用 breathe + shimmer 动画 */
-.agent-status-row[data-live="true"][data-state="turn-running"] .agent-status-icon,
-.agent-status-row[data-live="true"][data-state="preparing"] .agent-status-icon,
-.agent-status-row[data-live="true"][data-state="opening"] .agent-status-icon {
+/* 仅启动中和运行中启用 breathe + shimmer 动画 */
+.agent-status-row[data-live="true"][data-state="running"] .agent-status-icon,
+.agent-status-row[data-live="true"][data-state="starting"] .agent-status-icon {
   animation: agent-icon-breathe 1.2s ease-in-out infinite;
 }
 
-.agent-status-row[data-live="true"][data-state="turn-running"] .agent-status-name,
-.agent-status-row[data-live="true"][data-state="preparing"] .agent-status-name,
-.agent-status-row[data-live="true"][data-state="opening"] .agent-status-name {
+.agent-status-row[data-live="true"][data-state="running"] .agent-status-name,
+.agent-status-row[data-live="true"][data-state="starting"] .agent-status-name {
   position: relative;
   display: inline-block;
   overflow: hidden;
 }
 
-.agent-status-row[data-live="true"][data-state="turn-running"] .agent-status-name::after,
-.agent-status-row[data-live="true"][data-state="preparing"] .agent-status-name::after,
-.agent-status-row[data-live="true"][data-state="opening"] .agent-status-name::after {
+.agent-status-row[data-live="true"][data-state="running"] .agent-status-name::after,
+.agent-status-row[data-live="true"][data-state="starting"] .agent-status-name::after {
   content: "";
   position: absolute;
   top: 0;

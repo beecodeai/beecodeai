@@ -38,8 +38,11 @@ async function refresh(): Promise<void> {
     useCollectionStore.getState().fetchCollections({ throwOnError: true }),
     useProviderStore.getState().fetchProviders({ throwOnError: true }),
     useTaskStore.getState().fetchTasks(undefined, { throwOnError: true }),
-    useSessionStore.getState().fetchAllSessions({ throwOnError: true }),
   ])
+  await useSessionStore.getState().fetchAllSessions({
+    throwOnError: true,
+    taskIds: Object.keys(useTaskStore.getState().tasks).map(Number),
+  })
   await loadOpenTaskEvents()
 }
 

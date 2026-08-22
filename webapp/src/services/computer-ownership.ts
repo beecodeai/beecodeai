@@ -52,5 +52,6 @@ export function getKnownComputerReachability(
 ): ComputerReachability {
   if (desiredReason === 'computer_deleted') return 'deleted'
   const computer = computers.find((item) => item.id === computerId)
-  return computer?.deletedAt != null ? 'deleted' : 'unknown'
+  if (!computer || computer.deletedAt !== null) return computer ? 'deleted' : 'unknown'
+  return computer.reachability
 }

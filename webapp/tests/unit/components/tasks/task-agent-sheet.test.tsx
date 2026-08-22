@@ -261,13 +261,13 @@ describe('TaskAgentSheet', () => {
         .getAllByRole('button', { name: /为审查者/ })
         .every((button) => !(button as HTMLButtonElement).disabled),
     ).toBe(true)
-    fireEvent.click(screen.getByRole('button', { name: '待命 Alpha' }))
+    fireEvent.click(screen.getByRole('button', { name: '停用 Alpha' }))
     expect(onPause).toHaveBeenCalledWith(1)
 
     await act(async () => resolveExecutor())
   })
 
-  it('待命请求中保持发起时文案，仅当前按钮显示 loading', async () => {
+  it('停用请求中保持发起时文案，仅当前按钮显示 loading', async () => {
     let resolvePause: () => void = () => undefined
     const onPause = vi.fn(
       () =>
@@ -286,10 +286,10 @@ describe('TaskAgentSheet', () => {
     }
     const { rerender } = render(<TaskAgentSheet {...props} task={task as any} />)
 
-    fireEvent.click(screen.getByRole('button', { name: '待命 Alpha' }))
+    fireEvent.click(screen.getByRole('button', { name: '停用 Alpha' }))
 
     expect(
-      screen.getByRole('button', { name: '待命 Alpha' }).querySelector('.animate-spin'),
+      screen.getByRole('button', { name: '停用 Alpha' }).querySelector('.animate-spin'),
     ).toBeTruthy()
     expect(
       screen.getByRole('button', { name: '恢复 Beta' }).querySelector('.animate-spin'),
@@ -304,7 +304,7 @@ describe('TaskAgentSheet', () => {
       <TaskAgentSheet {...props} task={{ ...task, agentIds: [], pausedAgentIds: [1, 2] } as any} />,
     )
 
-    expect(screen.getByRole('button', { name: '待命 Alpha' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '停用 Alpha' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '恢复 Alpha' })).not.toBeInTheDocument()
 
     await act(async () => resolvePause())

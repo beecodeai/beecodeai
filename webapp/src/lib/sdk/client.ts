@@ -148,7 +148,7 @@ export class SdkClient {
    * 注册全局通知事件回调（v4.3 三类事件模型）。
    *
    * Server 通过 global-event 帧广播给所有 WS 连接，无需订阅。
-   * 事件类型：task.created / session.created / session.updated。
+   * 事件只携带对象 ID，客户端收到后重新读取权威数据。
    */
   onGlobalEvent(cb: (event: GlobalStreamEvent) => void): () => void {
     return this.#ws.onGlobalEvent(cb)

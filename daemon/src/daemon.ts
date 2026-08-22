@@ -105,18 +105,21 @@ export class DaemonLifecycle {
   }
 }
 
+import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { buildApp } from './app-builder'
 import { buildId } from './build-id'
 import type { ComputerConfigRead } from './computer/config'
 import { ComputerControlPlane as ComputerControl } from './computer/control-plane'
 import { RuntimeStopCoordinator } from './computer/runtime-stop-coordinator'
+import { ComputerStatusReporter } from './computer/status-reporter'
 import { closeDatabase, getDatabase } from './db/database'
 import { getBeecodeaiDir } from './env-config'
 import { createRouter } from './router-setup'
 import { DaemonRuntimeHost as RuntimeHost } from './runtime/daemon-runtime-host'
 import { createPullRequestExecutionOperations } from './services/pull-request-execution'
 import { SessionCredentialWriter } from './session-manager/credential-writer'
+import { SessionServerClient } from './session-manager/server-client'
 import { createSessionComposition } from './session-manager/session-composition'
 import type { SessionManager } from './session-manager/session-manager'
 import { DaemonTransport as Transport } from './transport/daemon-transport'
@@ -136,8 +139,14 @@ export class Daemon {
 
   constructor(config?: Partial<DaemonConfig>) {
     const resolved = { ...DEFAULT_CONFIG, ...config }
+    const instanceId = randomUUID()
     const runtimeHost = new RuntimeHost(resolved.idleTimeoutMs)
     let sessionManager!: SessionManager
+    let statusReporter!: ComputerStatusReporter
+    let startupComputerConfig: ComputerConfigRead = {
+      valid: false,
+      issues: ['not started'],
+    }
     const stopCoordinator = new RuntimeStopCoordinator({
       beginDrain: () => sessionManager.beginDrain(),
       listActive: () => sessionManager.listRuntimeSessionIds(),
@@ -147,8 +156,10 @@ export class Daemon {
     })
     const computerControl = new ComputerControl({
       configPath: resolved.computerConfigPath ?? join(getBeecodeaiDir(), 'daemon-config.json'),
+      instanceId,
       stopRuntimes: (reason) => stopCoordinator.drain(reason),
       onRegistered: () => {
+        statusReporter.start()
         for (const sessionId of sessionManager.listRuntimeSessionIds()) {
           try {
             sessionManager.eventsAvailable(sessionId)
@@ -158,10 +169,6 @@ export class Daemon {
         }
       },
     })
-    let startupComputerConfig: ComputerConfigRead = {
-      valid: false,
-      issues: ['not started'],
-    }
     const credentialRoot = join(getBeecodeaiDir(), 'session-materializations')
     const credentials = new SessionCredentialWriter(credentialRoot)
     sessionManager = createSessionComposition({
@@ -174,7 +181,34 @@ export class Daemon {
         credentials.materialize(request, credential, signal),
       rollback: (sessionId) => credentials.rollback(sessionId),
       credentialRoot,
+      onStatusChanged: () => statusReporter.changed(),
     }).manager
+    statusReporter = new ComputerStatusReporter({
+      snapshot: () =>
+        sessionManager
+          .status(sessionManager.listSessionIds())
+          .sessions.map(({ sessionId, lastStatus }) => ({ sessionId, lastStatus })),
+      send: ({ reportSeq, sessions }) => {
+        if (!startupComputerConfig.valid) throw new Error('Computer configuration is unavailable')
+        return new SessionServerClient({
+          serverUrl: startupComputerConfig.config.serverUrl,
+          computerId: startupComputerConfig.config.computerId,
+        }).reportStatus(instanceId, reportSeq, sessions)
+      },
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      onAcknowledged: (sessions) => {
+        for (const session of sessions) {
+          if (session.lastStatus === 'ended' || session.lastStatus === 'failed')
+            sessionManager.acknowledgeStatus(session.sessionId, session.lastStatus)
+        }
+      },
+      onSuperseded: async () => {
+        sessionManager.beginDrain()
+        const errors = await stopCoordinator.drain('daemon_shutdown')
+        if (errors.length > 0)
+          console.error('[status-report] failed to drain superseded Daemon runtimes:', errors)
+      },
+    })
     runtimeHost.registry.subscribeStatus((sessionId, status) => {
       if (status === 'idle' || status === 'turn-running')
         sessionManager.observeRuntimeStatus(
@@ -189,18 +223,14 @@ export class Daemon {
       sessionManager.observeRuntimeTerminal(sessionId, error.code, true)
     })
     runtimeHost.registry.subscribeTurnError((sessionId) => {
-      void sessionManager.failRuntime(sessionId).catch((error) => {
-        console.error(
-          `[daemon] failed to close turn-error Runtime for session ${sessionId}:`,
-          error,
-        )
-      })
+      sessionManager.observeRuntimeStatus(sessionId, 'turn_error')
     })
     const app = buildApp({
       registry: runtimeHost.registry,
       sessionManager,
       router: createRouter({
         buildId,
+        instanceId,
         getComputerConfig: () => structuredClone(startupComputerConfig),
         sessionManager,
         pullRequestOperations: createPullRequestExecutionOperations({
@@ -230,7 +260,10 @@ export class Daemon {
           resolved.onListenerReady?.(port)
           computerControl.listenerReady(port)
         },
-        stop: () => computerControl.stop(),
+        stop: async () => {
+          await statusReporter.stop()
+          await computerControl.stop()
+        },
       },
       runtimeHost,
     })

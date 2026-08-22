@@ -1,17 +1,9 @@
-import { useMemo } from 'react'
-import { AgentStateBadge } from '@/components/agent-state-badge'
+import { TaskAgentSessionBadges } from '@/components/tasks/task-agent-session-badges'
+import { useTaskAgentPresentations } from '@/components/tasks/use-task-agent-presentations'
 import { formatTaskReference } from '@/lib/display-labels'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
-import { useAgentStore } from '@/services/agent-store'
-import { getKnownComputerReachability } from '@/services/computer-ownership'
-import { useComputerStore } from '@/services/computer-store'
 import { useRepoStore } from '@/services/repo-store'
-import {
-  deriveSessionPresentation,
-  getLatestSessionProjection,
-} from '@/services/session-presentation'
-import { useSessionStore } from '@/services/session-store'
-import { RUNNING_COLOR, UNREAD_COLOR } from '@/utils/agent-state'
+import { RUNNING_COLOR, UNREAD_COLOR } from '@/utils/task-status-colors'
 import { formatTime } from '@/utils/time-format'
 
 interface TaskCardProps {
@@ -34,35 +26,8 @@ function getTaskDotColor(
 
 export function TaskCard({ task, isUnread, commentPreview, onClick }: TaskCardProps) {
   const timeDisplay = formatTime(task.lastEventId ? task.updatedAt : task.createdAt)
-  const taskSessions = useSessionStore((state) => state.sessions[task.id])
-  const computers = useComputerStore((state) => state.computers)
-  const agents = useAgentStore((state) => state.agents)
   const repos = useRepoStore((state) => state.repos)
-  const agentStates = useMemo(
-    () =>
-      task.agentIds.map((agentId) => {
-        const session = getLatestSessionProjection(taskSessions ?? [], agentId)
-        const presentation = session
-          ? deriveSessionPresentation({
-              desiredState: session.desiredState,
-              lastStatus: session.lastStatus,
-              lastStatusAt: session.lastStatusAt,
-              reachability: getKnownComputerReachability(
-                session.computerId,
-                computers,
-                session.desiredReason,
-              ),
-            })
-          : null
-        return {
-          id: agentId,
-          name: agents.find((agent) => agent.id === agentId)?.name ?? '已删除 Agent',
-          presentation,
-        }
-      }),
-    [agents, computers, task.agentIds, taskSessions],
-  )
-  const hasRunningAgent = agentStates.some((agent) => agent.presentation?.isObservedActive)
+  const { agents: agentStates, loaded, error, hasRunningAgent } = useTaskAgentPresentations(task)
   const dotColor = getTaskDotColor(task.status, isUnread, hasRunningAgent)
 
   return (
@@ -103,15 +68,7 @@ export function TaskCard({ task, isUnread, commentPreview, onClick }: TaskCardPr
             <>
               <span className="text-slate-300">·</span>
               <span className="flex items-center gap-1.5 min-w-0 truncate">
-                {agentStates.map(({ id, name, presentation }) => (
-                  <AgentStateBadge
-                    key={id}
-                    state={presentation?.badgeState ?? 'not-running'}
-                    name={name}
-                    label={presentation?.badgeLabel ?? '无 Session'}
-                    reachability={presentation?.reachability}
-                  />
-                ))}
+                <TaskAgentSessionBadges agents={agentStates} loaded={loaded} error={error} />
               </span>
             </>
           )}

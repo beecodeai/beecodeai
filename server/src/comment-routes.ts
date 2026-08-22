@@ -2,16 +2,14 @@ import { and, eq, gt, inArray } from 'drizzle-orm'
 import { z } from 'zod'
 import { parseAttachmentRef } from './attachment-ref.js'
 import { objectNotFound, parse, type Register } from './business-shared.js'
-import type { CommittedChangeSet } from './committed-changes.js'
 import { agents, attachments, computers, repos, taskEvents, tasks } from './db/schema.js'
 import { extractAttachmentRefs } from './markdown-attachments.js'
 import { extractMentions } from './markdown-mentions.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
-import { planSessionTarget } from './session-planner.js'
 import { planAgentChanges, type RequestedTaskAgentChange } from './task-agent-changes.js'
-import { lockTaskRows, recordTaskEvent, type TaskTransaction } from './task-events.js'
+import { lockTaskRows, recordTaskEvent } from './task-events.js'
 import { applyWorkflow } from './workflow-routes.js'
 
 const HUMAN_OPTIONAL_CONTENT_ACTIONS = new Set([
@@ -44,22 +42,6 @@ async function commentRow(db: Parameters<RpcHandler>[0]['deps']['db']['orm'], ev
     },
   ])
   return { ...row, pullRequestLinks: row?.pullRequestLinks ?? [] }
-}
-
-async function projectSessionTarget(
-  tx: TaskTransaction,
-  changes: CommittedChangeSet,
-  taskId: number,
-): Promise<void> {
-  await (
-    planSessionTarget as unknown as (
-      tx: TaskTransaction,
-      taskId: number,
-      at: number,
-      options: { endReason: 'agent_paused' },
-      changes: CommittedChangeSet,
-    ) => Promise<void>
-  )(tx, taskId, Date.now(), { endReason: 'agent_paused' }, changes)
 }
 
 const commentCreate: RpcHandler = async (ctx, raw) => {
@@ -172,7 +154,6 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
               },
               changes,
             )
-            await projectSessionTarget(tx, changes, input.taskId)
             membershipChanged = true
           }
         }
@@ -194,7 +175,12 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
           )
         : await recordTaskEvent(
             tx,
-            { taskId: input.taskId, type: 'comment', content: input.content, author },
+            {
+              taskId: input.taskId,
+              type: 'comment',
+              content: input.content,
+              author,
+            },
             changes,
           )
 
@@ -210,7 +196,12 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
           if (!task.relatedIds.includes(otherTaskId))
             await recordTaskEvent(
               tx,
-              { taskId, type: 'tasks_linked', relatedTaskId: otherTaskId, author },
+              {
+                taskId,
+                type: 'tasks_linked',
+                relatedTaskId: otherTaskId,
+                author,
+              },
               changes,
             )
           wakeTaskIds.add(taskId)
@@ -250,7 +241,9 @@ const commentList: RpcHandler = async (ctx, raw) => {
       ),
     )
     .orderBy(taskEvents.id)
-  return { items: await Promise.all(rows.map((row) => commentRow(ctx.deps.db.orm, row.id))) }
+  return {
+    items: await Promise.all(rows.map((row) => commentRow(ctx.deps.db.orm, row.id))),
+  }
 }
 
 export function registerCommentRoutes(register: Register) {

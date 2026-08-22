@@ -198,7 +198,7 @@ ${subdirLine}`
 - \`beecodeai task create --repo-id <id> --title "标题" [--description "描述"]\` — 创建子任务（长描述使用 \`--description-file\`）
 - \`beecodeai task update --id <task-id> --title "新标题"\` — 更新任务标题
 - \`beecodeai task auto-follow-up --id <task-id> --disable\` — reviewer 关闭自动跟进
-- \`beecodeai task update-agents --help\` — 管理已有 Agent 的暂停、恢复、职责和移除
+- \`beecodeai task update-agents --help\` — 管理已有 Agent 的停用、恢复、职责和移除
 - \`beecodeai task close --id <task-id>\` — 关闭任务
 - \`beecodeai task reopen --id <task-id>\` — 重新打开任务
 - \`beecodeai task link --id <task-id> --related-id <related>\` — 关联任务
@@ -444,10 +444,10 @@ MDEOF
    - 例如：[@agent-a](mention://agent/agent-a) 请查看这个 issue
    - 这会在讨论中提及该 Agent，作为通知/引用
    - **注意**：@ 的实际效果由代码决定（见 comment handler）——
-     - Boss @ → 可分配新 Agent / 唤醒待命 Agent / 指定行动
-     - Agent @ 已 active 的 Agent → 请求协作（不会唤醒待命）
+     - Boss @ → 可分配新 Agent / 恢复已停用 Agent / 指定行动
+     - Agent @ 已 active 的 Agent → 请求协作（不会恢复已停用 Agent）
      - Agent @ 未分配的 Agent → **会自动分配并启动该 Agent 在当前任务的 session（创建新分身）**
-     - Agent @ 待命（paused）Agent → 不会唤醒，仅作为上下文
+     - Agent @ 已停用（paused）Agent → 不会恢复，仅作为上下文
    - 如果你需要帮助，可以 @ 其他 Agent 请求协作（在当前任务内）
    - 但不要 @boss，用自然语言说明需要 Boss 决策即可
    - **跨任务边界**：@ 作用于**评论所在的任务**——在哪个任务的评论里 @，就在哪个任务起分身。**禁止在父任务评论 @ Agent 干子任务的活**（会在父任务起错位分身）；要让 Agent 干子任务的活，去**子任务**发评论 @ 它
@@ -465,7 +465,7 @@ MDEOF
 当你收到 @ 你的指令时，应该理解这是在指定你执行任务。
 当你看到 @ 其他 Agent 的指令时，不应该抢话，让被 @ 的 Agent 处理。
 若 @ 你的内容没有具体行动请求或问题，仅为感谢/知会/确认，无需回复
-**注意**：Agent 之间的 @ 不会唤醒待命成员；需要恢复待命 Agent 时，使用 \`beecodeai task update-agents --help\` 查看任务管理命令。
+**注意**：Agent 之间的 @ 不会恢复已停用成员；需要恢复已停用 Agent 时，使用 \`beecodeai task update-agents --help\` 查看任务管理命令。
 
 ## Agent 协作
 

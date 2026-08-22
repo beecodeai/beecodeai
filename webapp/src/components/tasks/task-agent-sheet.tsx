@@ -185,7 +185,7 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
                     </button>
                     <button
                       type="button"
-                      aria-label={displayedPaused ? `恢复 ${agent.name}` : `待命 ${agent.name}`}
+                      aria-label={displayedPaused ? `恢复 ${agent.name}` : `停用 ${agent.name}`}
                       aria-disabled={pendingActions.status !== null}
                       onClick={() =>
                         run('status', `${paused ? 'resume' : 'pause'}:${agent.id}`, () =>
@@ -201,7 +201,7 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
                       ) : (
                         <Pause size={16} />
                       )}
-                      {displayedPaused ? '恢复' : '待命'}
+                      {displayedPaused ? '恢复' : '停用'}
                     </button>
                   </>
                 )}

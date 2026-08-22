@@ -80,7 +80,6 @@ test('@phase1 Same-origin fallback and Setup create the Computer install identit
     `./install.sh install --server-url '${serverUrl}' --computer-id '${created.computerId}'`,
   )
 
-  await expect(page.getByText(String(created.computerId), { exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: '1. 下载并解压安装包' })).toBeVisible()
   await expect(page.getByRole('heading', { name: '2. 执行安装命令' })).toBeVisible()
   await expect(page.getByText(created.installCommand, { exact: true })).toBeVisible()

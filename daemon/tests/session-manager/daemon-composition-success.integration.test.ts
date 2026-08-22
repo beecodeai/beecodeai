@@ -218,19 +218,17 @@ describe('successful production Daemon Session composition', () => {
             ),
           )
         }
-        if (request.url === '/api/daemon/session/statusChanged') {
-          const { sessionId } = JSON.parse(raw) as { sessionId: string }
+        if (request.url === '/api/daemon/computer/reportStatus') {
+          const report = JSON.parse(raw) as {
+            reportSeq: number
+            sessions: Array<{ lastStatus: string }>
+          }
           notifications += 1
-          const status = await post(daemonPort, 'daemon.session.status', {
-            sessionIds: [sessionId],
-          })
-          const snapshot = (status.body as { sessions: Array<{ lastStatus: string }> }).sessions[0]
-          observed.push(snapshot.lastStatus)
+          observed.push(...report.sessions.map((session) => session.lastStatus))
           return response.end(
             JSON.stringify({
               status: 'acknowledged',
-              sessionId,
-              observedStatus: snapshot.lastStatus,
+              reportSeq: report.reportSeq,
             }),
           )
         }
@@ -505,7 +503,11 @@ describe('successful production Daemon Session composition', () => {
         {
           method: 'POST',
           path: '/api/daemon/computer/register',
-          body: { computerId: 859458, daemonUrl: `http://127.0.0.1:${daemonPort}` },
+          body: {
+            computerId: 859458,
+            instanceId: expect.any(String),
+            daemonUrl: `http://127.0.0.1:${daemonPort}`,
+          },
         },
       ])
       expect(
@@ -522,7 +524,7 @@ describe('successful production Daemon Session composition', () => {
         '/api/daemon/provider/materialize',
         '/api/daemon/session/taskEventsCatchUp',
         '/api/attachment/20260813/walking.txt',
-        '/api/daemon/session/statusChanged',
+        '/api/daemon/computer/reportStatus',
       ])
       expect(requests.filter((request) => !allowedServerPaths.has(request.path))).toEqual([])
     } finally {

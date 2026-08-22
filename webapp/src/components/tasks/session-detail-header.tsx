@@ -1,7 +1,7 @@
 import { ArrowLeft } from 'lucide-react'
 import { useNavigate } from 'react-router'
-import { AgentStateBadge } from '@/components/agent-state-badge'
 import { ContextRingIndicator } from '@/components/chat/context-ring-indicator'
+import { SessionStateBadge } from '@/components/session-state-badge'
 import { type GitStatusResult, getGitBranchLabel } from '@/lib/schemas/agents-api'
 import type {
   SessionDesiredReason,
@@ -30,6 +30,7 @@ interface SessionDetailHeaderProps {
 export function SessionDetailHeader({
   agentName,
   desiredState,
+  desiredReason,
   lastStatus,
   lastStatusAt,
   taskTitle,
@@ -41,6 +42,7 @@ export function SessionDetailHeader({
   const navigate = useNavigate()
   const presentation = deriveSessionPresentation({
     desiredState,
+    desiredReason,
     lastStatus,
     lastStatusAt,
     reachability,
@@ -59,11 +61,12 @@ export function SessionDetailHeader({
         </button>
         <button type="button" className="flex-1 min-w-0 text-center" onClick={onClick}>
           <div className="flex items-center justify-center gap-2 min-w-0">
-            <AgentStateBadge
-              state={presentation.badgeState}
+            <SessionStateBadge
+              state={presentation.state}
               name={agentName ?? '已删除 Agent'}
               size="md"
-              label={presentation.badgeLabel}
+              label={presentation.label}
+              detail={presentation.detail}
               reachability={presentation.reachability}
             />
             {gitInfo && (

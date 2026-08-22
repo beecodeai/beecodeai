@@ -22,22 +22,40 @@ describe('Computer register walking skeleton', () => {
   it('registers only after the real listener is ready and permits synchronous health callback', async () => {
     let daemonPort = 0
     let registers = 0
+    let reports = 0
     let healthBody: unknown
     let registerCompleted = false
     const fake = createServer((req, res) => {
       let body = ''
       req.on('data', (c) => (body += c))
       req.on('end', async () => {
+        if (req.url === '/api/daemon/computer/reportStatus') {
+          const report = JSON.parse(body)
+          expect(report).toMatchObject({
+            computerId: 859458,
+            reportSeq: 1,
+            sessions: [],
+          })
+          expect(report.instanceId).toEqual(expect.any(String))
+          reports++
+          res.setHeader('content-type', 'application/json')
+          res.end(JSON.stringify({ status: 'acknowledged', reportSeq: report.reportSeq }))
+          return
+        }
         registers++
         const register = JSON.parse(body)
-        expect(register).toEqual({
+        expect(register).toMatchObject({
           computerId: 859458,
           daemonUrl: `http://127.0.0.1:${daemonPort}`,
         })
+        expect(register.instanceId).toEqual(expect.any(String))
         const health = await fetch(`http://127.0.0.1:${daemonPort}/api/daemon/computer/health`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ computerId: register.computerId }),
+          body: JSON.stringify({
+            computerId: register.computerId,
+            instanceId: register.instanceId,
+          }),
         })
         healthBody = await health.json()
         res.setHeader('content-type', 'application/json')
@@ -66,7 +84,8 @@ describe('Computer register walking skeleton', () => {
     expect(registers).toBe(0)
     await daemon.start()
     await waitFor(() => registerCompleted)
-    expect(healthBody).toEqual({ ok: true, computerId: 859458 })
+    await waitFor(() => reports === 1)
+    expect(healthBody).toMatchObject({ ok: true, computerId: 859458 })
     await waitFor(async () => {
       const status = await fetch(`http://127.0.0.1:${daemonPort}/api/daemon/status`)
       const body = (await status.json()) as { computerControl?: { register?: { state?: string } } }
