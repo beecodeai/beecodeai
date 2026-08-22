@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { isCanonicalBuildId } from '../../build-id-format'
 import type { RequestFact } from '../../request-fact'
 import {
   killManagedProcess,
@@ -61,7 +60,6 @@ interface RoundDependencies {
   createComputer: (serverUrl: string, round: number) => Promise<number>
   writeDaemonConfig: (isolation: Isolation, serverUrl: string, computerId: number) => Promise<void>
   startDaemon: (isolation: Isolation, onRequestFact: (fact: RequestFact) => void) => ProcessHandle
-  waitDaemon: (computerId: number) => Promise<void>
   waitRegistered: (serverUrl: string, computerId: number) => Promise<void>
   stopProcess: (process: ProcessHandle) => Promise<void>
   killProcess: (process: ProcessHandle) => Promise<void>
@@ -352,30 +350,6 @@ async function waitForRpc(
   throw new Error(`${description} deadline exceeded: ${lastError.message}`)
 }
 
-export function isCanonicalDaemonHealth(value: unknown, computerId: number): boolean {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
-  const health = value as Record<string, unknown>
-  const keys = Object.keys(health).sort().join(',')
-  if (keys !== 'computerId,ok' && keys !== 'buildId,computerId,ok') return false
-  if (health.ok !== true || health.computerId !== computerId) return false
-  return (
-    health.buildId === undefined ||
-    (typeof health.buildId === 'string' && isCanonicalBuildId(health.buildId))
-  )
-}
-
-async function waitDaemon(computerId: number): Promise<void> {
-  await waitForRpc(async () => {
-    const response = await fetch('http://127.0.0.1:9690/api/daemon/computer/health', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ computerId }),
-    })
-    if (!response.ok) return false
-    return isCanonicalDaemonHealth(await response.json(), computerId)
-  }, 'Daemon health')
-}
-
 async function waitRegistered(serverUrl: string, computerId: number): Promise<void> {
   await waitForRpc(async () => {
     const body = await serverRpc(serverUrl, 'computer/status', { computerId })
@@ -405,7 +379,6 @@ const defaults: RoundDependencies = {
   createComputer,
   writeDaemonConfig,
   startDaemon,
-  waitDaemon,
   waitRegistered,
   stopProcess: async (child) => {
     const task = (child as ChildProcess & { scheduledTask?: string }).scheduledTask
@@ -495,7 +468,6 @@ export async function runProductionRound<T>(
     computerId = await dependencies.createComputer(serverUrl, round)
     await dependencies.writeDaemonConfig(isolation, serverUrl, computerId)
     daemon = dependencies.startDaemon(isolation, collectRequestFact)
-    await dependencies.waitDaemon(computerId)
     await dependencies.waitRegistered(serverUrl, computerId)
     const restartDaemon = async () => {
       if (!daemon?.pid) throw new Error('Running Daemon PID is unavailable')
@@ -524,7 +496,6 @@ export async function runProductionRound<T>(
           )
         : replacement.pid
       if (!currentPid) throw new Error('Restarted Daemon PID is unavailable')
-      await dependencies.waitDaemon(computerId)
       await dependencies.waitRegistered(serverUrl, computerId)
       return { previousPid, currentPid }
     }

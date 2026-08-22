@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import {
+  ACCEPTANCE_CONFIG_NAMES,
   ACCEPTANCE_SECRET_NAMES,
   parseAcceptanceEnv,
   runtimePreflightPlan,
@@ -15,6 +16,7 @@ const execFileAsync = promisify(execFile)
 const daemonRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 const repositoryRoot = dirname(daemonRoot)
 const frozenIntegrationSha = 'c9ccf4de355e6beab354297e53e7650df604a7fa'
+const databaseEnvironmentName = 'PG17_APP_DATABASE_URL'
 
 async function defaultReadCredentialFile(path) {
   const stat = await lstat(path)
@@ -143,6 +145,7 @@ export async function runHostPreflight(envFile, overrides = {}) {
     checkDaemonPort: () => checkPortAvailable(9690),
     checkGit: () => findExecutable('git'),
     checkSource: checkSourceState,
+    readEnvironmentVariable: (name) => process.env[name],
     ...overrides,
   }
   const issues = []
@@ -155,19 +158,35 @@ export async function runHostPreflight(envFile, overrides = {}) {
       errors: source.issues,
     })
   }
-  let credentials = ACCEPTANCE_SECRET_NAMES.map((name) => ({ name, present: false }))
+  const providerEnvironmentNames = [...ACCEPTANCE_SECRET_NAMES, ...ACCEPTANCE_CONFIG_NAMES]
+  let credentials = providerEnvironmentNames.map((name) => ({ name, present: false }))
   try {
     const envelope = await dependencies.readCredentialFile(envFile)
     if (!envelope.isFile) throw new Error('Acceptance credential path is not a regular file')
     validateEnvFileMode(envelope.mode)
     const values = parseAcceptanceEnv(envelope.content)
-    credentials = ACCEPTANCE_SECRET_NAMES.map((name) => ({ name, present: Boolean(values[name]) }))
+    credentials = providerEnvironmentNames.map((name) => ({
+      name,
+      present: Boolean(values[name]),
+    }))
   } catch (error) {
     issues.push({
       category: 'credentialFile',
       required: envFile,
       remediation: `install -m 600 <authorized-env> ${envFile}`,
       error: error instanceof Error ? error.message : String(error),
+    })
+  }
+
+  const databasePresent = Boolean(
+    dependencies.readEnvironmentVariable(databaseEnvironmentName)?.trim(),
+  )
+  const database = { name: databaseEnvironmentName, present: databasePresent }
+  if (!databasePresent) {
+    issues.push({
+      category: 'database',
+      required: databaseEnvironmentName,
+      remediation: `load ${databaseEnvironmentName} from the authorized PostgreSQL environment`,
     })
   }
 
@@ -219,6 +238,7 @@ export async function runHostPreflight(envFile, overrides = {}) {
     ok: issues.length === 0,
     source,
     credentials,
+    database,
     requirements,
     git: git ? { present: true, path: git.path, version: git.version } : { present: false },
     daemonPort: { port: 9690, available: !issues.some((issue) => issue.category === 'daemonPort') },

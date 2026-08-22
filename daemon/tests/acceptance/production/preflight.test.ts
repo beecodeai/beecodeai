@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  ACCEPTANCE_CONFIG_NAMES,
   ACCEPTANCE_SECRET_NAMES,
   parseAcceptanceEnv,
   runtimePreflightPlan,
@@ -30,17 +31,37 @@ describe('production acceptance preflight', () => {
     )
   })
 
-  it('accepts exactly the three non-empty acceptance secrets without exposing values', () => {
+  it('accepts all non-empty acceptance provider settings without exposing values', () => {
     const secrets = parseAcceptanceEnv(
       [
         'ACCEPTANCE_ANTHROPIC_API_KEY=anthropic-canary',
+        'ACCEPTANCE_ANTHROPIC_BASE_URL=https://anthropic.example/v1',
+        'ACCEPTANCE_ANTHROPIC_MODEL=claude-canary',
         'ACCEPTANCE_OPENAI_API_KEY=openai-canary',
+        'ACCEPTANCE_OPENAI_BASE_URL=https://openai.example/v1',
+        'ACCEPTANCE_OPENAI_MODEL=openai-canary',
         'ACCEPTANCE_OPENAI_RESPONSE_API_KEY=response-canary',
+        'ACCEPTANCE_OPENAI_RESPONSE_BASE_URL=https://responses.example/v1',
+        'ACCEPTANCE_OPENAI_RESPONSE_MODEL=response-canary',
       ].join('\n'),
     )
 
-    expect(Object.keys(secrets)).toEqual(ACCEPTANCE_SECRET_NAMES)
+    expect(new Set(Object.keys(secrets))).toEqual(
+      new Set([...ACCEPTANCE_SECRET_NAMES, ...ACCEPTANCE_CONFIG_NAMES]),
+    )
     expect(JSON.stringify({ present: Object.keys(secrets) })).not.toContain('canary')
+  })
+
+  it('fails closed when provider URLs and models are missing', () => {
+    expect(() =>
+      parseAcceptanceEnv(
+        [
+          'ACCEPTANCE_ANTHROPIC_API_KEY=a',
+          'ACCEPTANCE_OPENAI_API_KEY=b',
+          'ACCEPTANCE_OPENAI_RESPONSE_API_KEY=c',
+        ].join('\n'),
+      ),
+    ).toThrow('Missing acceptance env key: ACCEPTANCE_ANTHROPIC_BASE_URL')
   })
 
   it.each([
@@ -90,14 +111,20 @@ describe('runtime requirement probes', () => {
   })
 })
 
-it('validates the credential file and three required host runtimes before side effects', async () => {
+it('validates the credential file and required host runtimes before side effects', async () => {
   const { runHostPreflight } = await import('../../../bin/acceptance-source-preflight.mjs')
   const result = await runHostPreflight('/secure/acceptance.env', {
     readCredentialFile: async () => ({
       content: [
         'ACCEPTANCE_ANTHROPIC_API_KEY=anthropic-secret',
+        'ACCEPTANCE_ANTHROPIC_BASE_URL=https://anthropic.example/v1',
+        'ACCEPTANCE_ANTHROPIC_MODEL=claude-model',
         'ACCEPTANCE_OPENAI_API_KEY=openai-secret',
+        'ACCEPTANCE_OPENAI_BASE_URL=https://openai.example/v1',
+        'ACCEPTANCE_OPENAI_MODEL=openai-model',
         'ACCEPTANCE_OPENAI_RESPONSE_API_KEY=response-secret',
+        'ACCEPTANCE_OPENAI_RESPONSE_BASE_URL=https://responses.example/v1',
+        'ACCEPTANCE_OPENAI_RESPONSE_MODEL=response-model',
       ].join('\n'),
       mode: 0o100600,
       isFile: true,
@@ -113,14 +140,20 @@ it('validates the credential file and three required host runtimes before side e
     checkDaemonPort: async () => true,
     checkGit: async () => ({ path: '/usr/bin/git', version: '2.0.0' }),
     checkSource: async () => ({ ok: true, sha: 'a'.repeat(40), node: '24.14.0' }),
+    readEnvironmentVariable: () => 'postgresql://database-sensitive-value',
   })
 
   expect(result.ok).toBe(true)
   expect(result.requirements).toHaveLength(9)
   expect(result.credentials).toEqual(
-    ACCEPTANCE_SECRET_NAMES.map((name) => ({ name, present: true })),
+    [...ACCEPTANCE_SECRET_NAMES, ...ACCEPTANCE_CONFIG_NAMES].map((name) => ({
+      name,
+      present: true,
+    })),
   )
+  expect(result.database).toEqual({ name: 'PG17_APP_DATABASE_URL', present: true })
   expect(JSON.stringify(result)).not.toContain('secret')
+  expect(JSON.stringify(result)).not.toContain('database-sensitive-value')
 })
 
 it('reports every missing host capability without reading or exposing secret values', async () => {
@@ -132,12 +165,21 @@ it('reports every missing host capability without reading or exposing secret val
     checkDaemonPort: async () => false,
     checkGit: async () => null,
     checkSource: async () => ({ ok: false, issues: ['git tree is not clean'] }),
+    readEnvironmentVariable: () => undefined,
   })
 
   expect(result.ok).toBe(false)
   expect(result.issues.map(({ category }: { category: string }) => category)).toEqual(
-    expect.arrayContaining(['credentialFile', 'runtime', 'daemonPort', 'git', 'source']),
+    expect.arrayContaining([
+      'credentialFile',
+      'database',
+      'runtime',
+      'daemonPort',
+      'git',
+      'source',
+    ]),
   )
+  expect(result.database).toEqual({ name: 'PG17_APP_DATABASE_URL', present: false })
   expect(
     result.issues.filter(({ category }: { category: string }) => category === 'runtime'),
   ).toHaveLength(9)
