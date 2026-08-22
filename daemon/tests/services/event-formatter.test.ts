@@ -479,7 +479,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       expect(matches).toHaveLength(1)
     })
 
-    it('同一 ref 在两个 Session 的最终 prompt 中使用各自隔离路径', () => {
+    it('同一 Task 的两个 Session 复用相同附件路径', () => {
       const ref = 'attachment://20260617/shared.png'
       const event = makeEvent({
         type: 'comment',
@@ -487,16 +487,11 @@ describe('formatTaskEvent — XML 格式化', () => {
         authorType: 'human',
         content: `![shared](${ref})`,
       })
-      const first = formatBatch([event], 529838, false, {
-        [ref]: '/session-event-cache/session-a/uploads/20260617/shared.png',
-      })
-      const second = formatBatch([event], 529838, false, {
-        [ref]: '/session-event-cache/session-b/uploads/20260617/shared.png',
-      })
-      expect(first).toContain('/session-event-cache/session-a/uploads/20260617/shared.png')
-      expect(first).not.toContain('/session-event-cache/session-b/')
-      expect(second).toContain('/session-event-cache/session-b/uploads/20260617/shared.png')
-      expect(second).not.toContain('/session-event-cache/session-a/')
+      const sharedPath = '/tasks/1013/uploads/20260617/shared.png'
+      const first = formatBatch([event], 529838, false, { [ref]: sharedPath })
+      const second = formatBatch([event], 529838, false, { [ref]: sharedPath })
+      expect(first).toContain(sharedPath)
+      expect(second).toContain(sharedPath)
     })
 
     it('有 AST attachment ref 但缺少本批 mapping 时 fail closed', () => {

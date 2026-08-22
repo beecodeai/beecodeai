@@ -385,14 +385,14 @@ export class SessionServerClient {
     return parsed.data
   }
 
-  async downloadAttachment(attachmentRef: string) {
+  async downloadAttachment(attachmentRef: string, signal: AbortSignal) {
     const relative = attachmentRelativePath(attachmentRef)
     let response: Response
     try {
       response = await this.request(`${this.serverUrl}${attachmentDownloadPath(attachmentRef)}`, {
         method: 'GET',
         redirect: 'manual',
-        signal: AbortSignal.timeout(this.timeoutMs),
+        signal,
         headers: { 'x-request-id': crypto.randomUUID() },
       })
     } catch {
@@ -413,10 +413,12 @@ export class SessionServerClient {
       throwServerRejection(parsed.data, response.status)
     }
 
-    const bytes = Buffer.from(await response.arrayBuffer())
+    if (!response.body) throw new Error('Attachment response body is missing')
+    const rawContentLength = response.headers.get('content-length')
+    const contentLength = rawContentLength === null ? undefined : Number(rawContentLength)
     return {
-      bytes,
-      contentLength: bytes.length,
+      body: response.body,
+      contentLength,
       filename: basename(relative),
       mediaType: response.headers.get('content-type') || 'application/octet-stream',
     }

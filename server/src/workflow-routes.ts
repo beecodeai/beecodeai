@@ -317,12 +317,6 @@ const taskTrigger: RpcHandler = async (ctx, raw) => {
   return result.task
 }
 
-export interface BinaryResult {
-  kind: 'binary'
-  bytes: Buffer
-  filename: string
-  mediaType: string
-}
 export function registerWorkflowRoutes(register: Register) {
   for (const [method, handler] of Object.entries({
     'task/update': taskUpdate,

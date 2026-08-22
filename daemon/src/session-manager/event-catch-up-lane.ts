@@ -14,7 +14,12 @@ export interface EventCatchUpLaneOptions<Event extends CatchUpEvent> {
   taskId: number
   persistedCursor(): number
   fetchPage(afterEventId: number): Promise<CatchUpPage<Event>>
-  admitBatch(events: Event[], isCurrent: () => boolean, openingHighWaterMark: number): Promise<void>
+  admitBatch(
+    events: Event[],
+    isCurrent: () => boolean,
+    openingHighWaterMark: number,
+    signal: AbortSignal,
+  ): Promise<void>
   initialAdmittedEventIds?: Iterable<number>
   sleep?(delayMs: number): Promise<void>
   now?(): number
@@ -40,6 +45,7 @@ export class EventCatchUpLane<Event extends CatchUpEvent> {
     events: Event[],
     isCurrent: () => boolean,
     openingHighWaterMark: number,
+    signal: AbortSignal,
   ) => Promise<void>
   private readonly sleep: (delayMs: number) => Promise<void>
   private readonly now: () => number
@@ -129,6 +135,7 @@ export class EventCatchUpLane<Event extends CatchUpEvent> {
         this.lastError = null
         return
       } catch (error) {
+        if (this.closed) return
         this.lastError = error
         this.onError(error)
         const delay = RETRY_DELAYS_MS[Math.min(retryIndex, RETRY_DELAYS_MS.length - 1)]
@@ -172,7 +179,12 @@ export class EventCatchUpLane<Event extends CatchUpEvent> {
         (event) => event.id > currentPersisted && !this.admittedIds.has(event.id),
       )
       if (candidates.length > 0) {
-        await this.admitBatch(candidates, () => !this.closed, this.openingHighWaterMark)
+        await this.admitBatch(
+          candidates,
+          () => !this.closed,
+          this.openingHighWaterMark,
+          this.closeController.signal,
+        )
         if (this.closed) return
         for (const event of candidates) this.admittedIds.add(event.id)
       }

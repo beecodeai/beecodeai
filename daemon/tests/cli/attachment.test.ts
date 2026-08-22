@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { runCli } from '../../src/cli/run-cli'
@@ -13,21 +13,21 @@ describe('attachment CLI', () => {
     mkdirSync(tempDir, { recursive: true })
     const path = join(tempDir, 'note.txt')
     writeFileSync(path, 'hello')
-    let request: Request | undefined
+    let request: { url: string; init?: RequestInit } | undefined
     const result = await runCli({
       argv: ['attachment', 'upload', '--file', path],
       env: { BEECODEAI_SESSION_CONTEXT: testContext },
-      fetch: async (input, init) => {
-        request = new Request(input, init)
+      attachmentFetch: async (input, init) => {
+        request = { url: input, init }
         return Response.json({ attachmentRef: 'attachment://20260813/note.txt' })
       },
     })
 
     expect(result.exitCode).toBe(0)
     expect(request?.url).toBe('https://server.example.test/control/api/attachment/upload')
-    expect(request?.headers.get('x-beecodeai-session-context')).toBe(testContext)
+    expect(new Headers(request?.init?.headers).get('x-beecodeai-session-context')).toBe(testContext)
     expect(request).toBeDefined()
-    const form = await request!.formData()
+    const form = request!.init?.body as unknown as FormData
     expect(form.get('taskId')).toBe('1019')
     expect(await (form.get('file') as File).text()).toBe('hello')
   })
@@ -39,13 +39,30 @@ describe('attachment CLI', () => {
     const result = await runCli({
       argv: ['attachment', 'upload', '--file', path],
       env: {},
-      fetch: async () => {
+      attachmentFetch: async () => {
         throw new Error('must not fetch')
       },
     })
 
     expect(result.exitCode).toBe(1)
     expect(result.stderr).toContain('缺少 session context')
+    expect(result.requests).toEqual([])
+  })
+
+  it('rejects an oversized upload before opening HTTP', async () => {
+    mkdirSync(tempDir, { recursive: true })
+    const path = join(tempDir, 'large.bin')
+    writeFileSync(path, Buffer.alloc(25 * 1024 * 1024 + 1))
+    const result = await runCli({
+      argv: ['attachment', 'upload', '--file', path],
+      env: { BEECODEAI_SESSION_CONTEXT: testContext },
+      attachmentFetch: async () => {
+        throw new Error('must not fetch')
+      },
+    })
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr).toContain('25 MiB')
     expect(result.requests).toEqual([])
   })
 
@@ -63,7 +80,7 @@ describe('attachment CLI', () => {
         target,
       ],
       env: { BEECODEAI_SESSION_CONTEXT: testContext },
-      fetch: async () =>
+      attachmentFetch: async () =>
         new Response(Buffer.from('hello'), {
           headers: { 'content-type': 'application/octet-stream' },
         }),
@@ -75,5 +92,201 @@ describe('attachment CLI', () => {
       method: 'GET',
     })
     expect(readFileSync(target)).toEqual(Buffer.from('hello'))
+  })
+
+  it('removes the output when the response ends before its declared length', async () => {
+    mkdirSync(tempDir, { recursive: true })
+    const target = join(tempDir, 'short.bin')
+    const result = await runCli({
+      argv: [
+        'attachment',
+        'download',
+        '--ref',
+        'attachment://20260813/note.txt',
+        '--output',
+        target,
+      ],
+      env: { BEECODEAI_SESSION_CONTEXT: testContext },
+      attachmentFetch: async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode('short'))
+              controller.close()
+            },
+          }),
+          { headers: { 'content-length': '10' } },
+        ),
+    })
+
+    expect(result.exitCode).toBe(1)
+    expect(statSync(target, { throwIfNoEntry: false })).toBeUndefined()
+  })
+
+  it('rejects an oversized declared download before reading its body', async () => {
+    mkdirSync(tempDir, { recursive: true })
+    const target = join(tempDir, 'large.bin')
+    let cancelled = false
+    const result = await runCli({
+      argv: [
+        'attachment',
+        'download',
+        '--ref',
+        'attachment://20260813/large.bin',
+        '--output',
+        target,
+      ],
+      env: { BEECODEAI_SESSION_CONTEXT: testContext },
+      attachmentFetch: async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            cancel() {
+              cancelled = true
+            },
+          }),
+          {
+            headers: { 'content-length': String(25 * 1024 * 1024 + 1) },
+          },
+        ),
+    })
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr).toContain('25 MiB')
+    expect(cancelled).toBe(true)
+    expect(statSync(target, { throwIfNoEntry: false })).toBeUndefined()
+  })
+
+  it('cancels the response body when the declared download length is invalid', async () => {
+    mkdirSync(tempDir, { recursive: true })
+    const target = join(tempDir, 'invalid-length.bin')
+    let cancelled = false
+    const result = await runCli({
+      argv: [
+        'attachment',
+        'download',
+        '--ref',
+        'attachment://20260813/invalid-length.bin',
+        '--output',
+        target,
+      ],
+      env: { BEECODEAI_SESSION_CONTEXT: testContext },
+      attachmentFetch: async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            cancel() {
+              cancelled = true
+            },
+          }),
+          { headers: { 'content-length': 'invalid' } },
+        ),
+    })
+
+    expect(result.exitCode).toBe(1)
+    expect(cancelled).toBe(true)
+    expect(statSync(target, { throwIfNoEntry: false })).toBeUndefined()
+  })
+
+  it('stops an unknown-length download at 25 MiB plus one byte and removes the partial file', async () => {
+    mkdirSync(tempDir, { recursive: true })
+    const target = join(tempDir, 'chunked.bin')
+    let cancelled = false
+    const chunk = new Uint8Array(1024 * 1024)
+    let emitted = 0
+    const result = await runCli({
+      argv: [
+        'attachment',
+        'download',
+        '--ref',
+        'attachment://20260813/chunked.bin',
+        '--output',
+        target,
+      ],
+      env: { BEECODEAI_SESSION_CONTEXT: testContext },
+      attachmentFetch: async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            pull(controller) {
+              if (emitted++ < 25) controller.enqueue(chunk)
+              else controller.enqueue(new Uint8Array(1))
+            },
+            cancel() {
+              cancelled = true
+            },
+          }),
+        ),
+    })
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr).toContain('25 MiB')
+    expect(cancelled).toBe(true)
+    expect(statSync(target, { throwIfNoEntry: false })).toBeUndefined()
+  })
+
+  it('shows the fixed limit for a non-JSON 413 response', async () => {
+    mkdirSync(tempDir, { recursive: true })
+    const target = join(tempDir, 'large.bin')
+    const result = await runCli({
+      argv: [
+        'attachment',
+        'download',
+        '--ref',
+        'attachment://20260813/large.bin',
+        '--output',
+        target,
+      ],
+      env: { BEECODEAI_SESSION_CONTEXT: testContext },
+      attachmentFetch: async () => new Response('too large', { status: 413 }),
+    })
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr).toContain('25 MiB')
+  })
+
+  it('propagates caller cancellation to an in-progress download', async () => {
+    mkdirSync(tempDir, { recursive: true })
+    const target = join(tempDir, 'cancelled.bin')
+    const abort = new AbortController()
+    let upstreamAborted = false
+    let markFetchStarted: (() => void) | undefined
+    const fetchStarted = new Promise<void>((resolve) => {
+      markFetchStarted = resolve
+    })
+    const running = runCli({
+      argv: [
+        'attachment',
+        'download',
+        '--ref',
+        'attachment://20260813/slow.bin',
+        '--output',
+        target,
+      ],
+      env: { BEECODEAI_SESSION_CONTEXT: testContext },
+      signal: abort.signal,
+      attachmentFetch: async (input, init) => {
+        const request = new Request(input, init)
+        markFetchStarted?.()
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new Uint8Array([1]))
+            request.signal.addEventListener(
+              'abort',
+              () => {
+                upstreamAborted = true
+                controller.error(request.signal.reason)
+              },
+              { once: true },
+            )
+          },
+        })
+        return new Response(body)
+      },
+    })
+    await fetchStarted
+    abort.abort()
+    const result = await running
+
+    expect(result.exitCode).toBe(1)
+    expect(upstreamAborted).toBe(true)
+    expect(statSync(target, { throwIfNoEntry: false })).toBeUndefined()
   })
 })

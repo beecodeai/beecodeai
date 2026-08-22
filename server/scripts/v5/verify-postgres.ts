@@ -149,12 +149,16 @@ export async function verifyV5Import(options: {
   const recordedAttachmentRefs = [
     ...Object.keys(options.report.attachments.sha256),
     ...options.report.attachments.missingRefs,
+    ...options.report.attachments.oversizedRefs,
   ].sort()
   if (JSON.stringify(sourceAttachmentRefs) !== JSON.stringify(recordedAttachmentRefs))
     mismatches.push('attachment reference reconciliation failed')
   if (
     options.report.attachments.imported !== Object.keys(options.report.attachments.sha256).length ||
-    options.report.attachments.missing !== options.report.attachments.missingRefs.length
+    options.report.attachments.missing !== options.report.attachments.missingRefs.length ||
+    options.report.attachments.oversized !== options.report.attachments.oversizedRefs.length ||
+    JSON.stringify(Object.keys(options.report.attachments.oversizedSizeBytes).sort()) !==
+      JSON.stringify([...options.report.attachments.oversizedRefs].sort())
   )
     mismatches.push('attachment report counts failed')
 

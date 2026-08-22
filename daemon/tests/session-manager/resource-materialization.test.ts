@@ -19,6 +19,9 @@ describe('materializeResource', () => {
       reason: 'invalid_config',
       retryable: false,
     })
+    expect(classifyServerResourceError(new RpcError('PayloadTooLarge', 'too large'))).toMatchObject(
+      { reason: 'too_large', retryable: false },
+    )
   })
 
   it('does not retry a deterministic failure', async () => {

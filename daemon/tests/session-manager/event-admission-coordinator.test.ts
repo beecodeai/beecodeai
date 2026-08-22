@@ -65,10 +65,10 @@ describe('EventAdmissionCoordinator', () => {
     dirs.push(root)
     const queue = new TurnQueue<QueuedTaskEvent>()
     const order: string[] = []
-    const materialize = vi.fn(async (_sessionId: number, refs: string[]) => {
+    const materialize = vi.fn(async (_taskId: number, refs: string[], _signal: AbortSignal) => {
       order.push('materialize')
       expect(refs).toEqual(['attachment://20260813/a.txt'])
-      return [{ ref: refs[0], path: join(root, String(335153), 'uploads', '20260813', 'a.txt') }]
+      return [{ ref: refs[0], path: join(root, String(1013), 'uploads', '20260813', 'a.txt') }]
     })
     const coordinator = new EventAdmissionCoordinator({
       persistedCursor: () => 0,
@@ -81,7 +81,7 @@ describe('EventAdmissionCoordinator', () => {
             }
           : { items: [], readThroughEventId: request.afterEventId, hasMore: false },
       materialize,
-      uploadsRoot: (sessionId) => join(root, String(sessionId), 'uploads'),
+      uploadsRoot: (taskId) => join(root, String(taskId), 'uploads'),
       queueForSession: () => queue,
       onAdmitted: () => order.push('admitted'),
     })
@@ -89,6 +89,11 @@ describe('EventAdmissionCoordinator', () => {
     coordinator.wake({ sessionId: 335153, taskId: 1013, agentId: 603396 })
     await coordinator.waitForIdle(335153)
     expect(order).toEqual(['materialize', 'admitted'])
+    expect(materialize).toHaveBeenCalledWith(
+      1013,
+      ['attachment://20260813/a.txt'],
+      expect.any(AbortSignal),
+    )
     queue.close()
     await expect(queue.drainAll()).resolves.toMatchObject([
       { kind: 'task-event', source: 'history', event: { id: 1 } },
@@ -199,28 +204,65 @@ describe('EventAdmissionCoordinator', () => {
     expect(onAdmitted).not.toHaveBeenCalled()
   })
 
-  it('fails closed when materializer mapping is missing, extra, escaped, or cross-Session', async () => {
+  it('passes lane cancellation into active attachment materialization', async () => {
+    const queue = new TurnQueue<QueuedTaskEvent>()
+    let started!: () => void
+    const materializing = new Promise<void>((resolve) => {
+      started = resolve
+    })
+    let receivedSignal: AbortSignal | undefined
+    const coordinator = new EventAdmissionCoordinator({
+      persistedCursor: () => 0,
+      fetchPage: async (request) =>
+        request.afterEventId === 0
+          ? {
+              items: [comment(1, '[a](attachment://date/a)')],
+              readThroughEventId: 1,
+              hasMore: false,
+            }
+          : { items: [], readThroughEventId: request.afterEventId, hasMore: false },
+      uploadsRoot: (taskId) => `/cache/tasks/${taskId}/uploads`,
+      materialize: async (_taskId, _refs, signal) => {
+        receivedSignal = signal
+        started()
+        await new Promise<void>((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+        })
+        return []
+      },
+      queueForSession: () => queue,
+    })
+
+    coordinator.wake({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+    await materializing
+    await coordinator.close(335153)
+
+    expect(receivedSignal?.aborted).toBe(true)
+    queue.close()
+  })
+
+  it('fails closed when materializer mapping is missing, extra, escaped, or cross-Task', async () => {
     const root = await mkdtemp(join(tmpdir(), 'event-admission-provenance-'))
     dirs.push(root)
     const invalidResults = [
       [],
       [
-        { ref: 'attachment://date/a', path: join(root, String(335153), 'uploads', 'date', 'a') },
+        { ref: 'attachment://date/a', path: join(root, String(1013), 'uploads', 'date', 'a') },
         {
           ref: 'attachment://date/extra',
           path: join(root, String(335153), 'uploads', 'date', 'extra'),
         },
       ],
       [
-        { ref: 'attachment://date/a', path: join(root, String(335153), 'uploads', 'date', 'a') },
-        { ref: 'attachment://date/a', path: join(root, String(335153), 'uploads', 'date', 'a') },
+        { ref: 'attachment://date/a', path: join(root, String(1013), 'uploads', 'date', 'a') },
+        { ref: 'attachment://date/a', path: join(root, String(1013), 'uploads', 'date', 'a') },
       ],
       [{ ref: 'attachment://date/a', path: join(root, 'outside', 'a') }],
-      [{ ref: 'attachment://date/a', path: join(root, String(549306), 'uploads', 'date', 'a') }],
+      [{ ref: 'attachment://date/a', path: join(root, String(1014), 'uploads', 'date', 'a') }],
       [
         {
           ref: 'attachment://date/a',
-          path: join(root, String(335153), 'uploads', 'date', '..', 'a'),
+          path: join(root, String(1013), 'uploads', 'date', '..', 'a'),
         },
       ],
     ]
@@ -234,7 +276,7 @@ describe('EventAdmissionCoordinator', () => {
           readThroughEventId: 1,
           hasMore: false,
         }),
-        uploadsRoot: (sessionId) => join(root, String(sessionId), 'uploads'),
+        uploadsRoot: (taskId) => join(root, String(taskId), 'uploads'),
         materialize: async () => result,
         queueForSession: () => queue,
         sleep: async () => new Promise(() => undefined),
@@ -273,11 +315,11 @@ describe('EventAdmissionCoordinator', () => {
           hasMore: false,
         }
       },
-      uploadsRoot: (sessionId) => join(root, String(sessionId), 'uploads'),
-      materialize: async (_sessionId, refs) => {
+      uploadsRoot: (taskId) => join(root, String(taskId), 'uploads'),
+      materialize: async (taskId, refs) => {
         materializations += 1
         if (materializations === 1) await blocked
-        return [{ ref: refs[0], path: resolve(root, String(335153), 'uploads', 'date', 'a') }]
+        return [{ ref: refs[0], path: resolve(root, String(taskId), 'uploads', 'date', 'a') }]
       },
       queueForSession: () => activeQueue,
       onAdmitted,
@@ -330,13 +372,13 @@ describe('EventAdmissionCoordinator', () => {
             }
           : { items: [], readThroughEventId: request.afterEventId, hasMore: false }
       },
-      materialize: async (sessionId, refs) => [
+      materialize: async (taskId, refs) => [
         {
           ref: refs[0],
-          path: resolve(root, String(sessionId), 'uploads', 'date', 'shared.txt'),
+          path: resolve(root, String(taskId), 'uploads', 'date', 'shared.txt'),
         },
       ],
-      uploadsRoot: (sessionId) => join(root, String(sessionId), 'uploads'),
+      uploadsRoot: (taskId) => join(root, String(taskId), 'uploads'),
       queueForSession: (sessionId) => queues.get(sessionId),
     })
 
@@ -348,6 +390,7 @@ describe('EventAdmissionCoordinator', () => {
     expect(requested.get(335153)).toEqual([0, 1])
     expect(requested.get(549306)).toEqual([10, 11])
     for (const [sessionId, queue] of queues) {
+      const taskId = sessionId === 335153 ? 1013 : 1014
       await coordinator.close(sessionId)
       queue.close()
       const items = await queue.drainAll()
@@ -356,7 +399,7 @@ describe('EventAdmissionCoordinator', () => {
         kind: 'task-event',
         attachmentPaths: {
           'attachment://date/shared.txt': {
-            path: resolve(root, String(sessionId), 'uploads', 'date', 'shared.txt'),
+            path: resolve(root, String(taskId), 'uploads', 'date', 'shared.txt'),
           },
         },
       })

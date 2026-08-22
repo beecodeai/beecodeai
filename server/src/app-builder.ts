@@ -27,12 +27,12 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
     }),
   )
   const binaryResponse = (result: BinaryResult, requestId: string): Response =>
-    new Response(result.bytes, {
+    new Response(result.stream, {
       status: 200,
       headers: {
         'content-type': result.mediaType,
         'x-request-id': requestId,
-        'content-length': String(result.bytes.length),
+        'content-length': String(result.sizeBytes),
       },
     })
   app.get('/api/attachment/:date/:file', async (ctx) => {
@@ -45,7 +45,7 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
         requestId,
         'out',
         ctx.req.path,
-        { bytes: '[REDACTED]', sizeBytes: result.bytes.length },
+        { bytes: '[REDACTED]', sizeBytes: result.sizeBytes },
         200,
       )
       return binaryResponse(result, requestId)
@@ -74,20 +74,7 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
     const method = ctx.req.path.slice('/api/'.length)
     let params: Record<string, unknown>
     try {
-      if (
-        method === 'attachment/upload' &&
-        ctx.req.header('content-type')?.startsWith('multipart/form-data')
-      ) {
-        const form = await ctx.req.formData()
-        const file = form.get('file')
-        if (!(file instanceof File)) throw new Error('missing file')
-        params = {
-          ...(form.get('taskId') ? { taskId: Number(form.get('taskId')) } : {}),
-          filename: file.name,
-          mediaType: file.type || 'application/octet-stream',
-          bytes: new Uint8Array(await file.arrayBuffer()),
-        }
-      } else params = await ctx.req.json<Record<string, unknown>>()
+      params = await ctx.req.json<Record<string, unknown>>()
     } catch {
       return ctx.json({ code: 'ParseError', message: 'JSON parse failed' }, 400, {
         'x-request-id': requestId,
@@ -107,7 +94,7 @@ export function buildApp({ deps, router, buildId, webRoot }: AppDeps): Hono {
           requestId,
           'out',
           ctx.req.path,
-          { bytes: '[REDACTED]', sizeBytes: result.bytes.length },
+          { bytes: '[REDACTED]', sizeBytes: result.sizeBytes },
           200,
         )
         return binaryResponse(result, requestId)

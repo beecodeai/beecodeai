@@ -15,8 +15,12 @@ export interface EventAdmissionCoordinatorOptions {
   persistedCursor(sessionId: number): number
   fetchPage(request: FetchRequest): Promise<CatchUpPage<TaskEvent> & { agentIds: number[] }>
   materializeDeliveryContext?(request: EnsureSessionRequest, events: TaskEvent[]): Promise<void>
-  materialize(sessionId: number, refs: string[]): Promise<MaterializedAttachment[]>
-  uploadsRoot(sessionId: number): string
+  materialize(
+    taskId: number,
+    refs: string[],
+    signal: AbortSignal,
+  ): Promise<MaterializedAttachment[]>
+  uploadsRoot(taskId: number): string
   queueForSession(sessionId: number): TurnQueue<QueuedTaskEvent> | undefined
   sleep?(delayMs: number): Promise<void>
   onError?(sessionId: number, error: unknown): void
@@ -54,14 +58,14 @@ export class EventAdmissionCoordinator {
         taskId: request.taskId,
         persistedCursor: () => this.options.persistedCursor(request.sessionId),
         fetchPage: (afterEventId) => this.options.fetchPage({ ...request, afterEventId }),
-        admitBatch: async (events, isCurrent, openingHighWaterMark) => {
+        admitBatch: async (events, isCurrent, openingHighWaterMark, signal) => {
           await this.options.materializeDeliveryContext?.(request, events)
           if (!isCurrent()) return
           const refs = attachmentRefs(events)
-          const materialized = await this.options.materialize(request.sessionId, refs)
+          const materialized = await this.options.materialize(request.taskId, refs, signal)
           if (!isCurrent()) return
           const expectedRefs = new Set(refs)
-          const uploadsRoot = resolve(this.options.uploadsRoot(request.sessionId))
+          const uploadsRoot = resolve(this.options.uploadsRoot(request.taskId))
           const attachmentPaths: Record<string, AttachmentDelivery> = {}
           for (const item of materialized) {
             if (!expectedRefs.has(item.ref) || attachmentPaths[item.ref])
@@ -81,7 +85,7 @@ export class EventAdmissionCoordinator {
               !canonicalPath.startsWith(`${uploadsRoot}${sep}`) ||
               posix.normalize(relative) !== relative
             )
-              throw new Error('Attachment path mapping is outside the Session uploads root')
+              throw new Error('Attachment path mapping is outside the Task uploads root')
             attachmentPaths[item.ref] = { path: canonicalPath }
           }
           if (Object.keys(attachmentPaths).length !== expectedRefs.size)

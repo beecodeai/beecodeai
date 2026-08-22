@@ -9,7 +9,6 @@ import {
   resetSessionCheckpointForFreshExecution,
   setRuntimeSessionId,
 } from '../db/session-checkpoints'
-import { getBeecodeaiDir } from '../env-config'
 import { RpcError } from '../errors'
 import { getGitStatus } from '../handlers/git-status'
 import { getResourceGuard } from '../resources/resource-guard-singleton'
@@ -27,6 +26,7 @@ import {
   taskReferencedRepoDir,
   taskReferencedReposDir,
   taskSessionsDir,
+  taskUploadsDir,
   taskWorkdir,
 } from '../services/task-paths'
 import {
@@ -265,9 +265,8 @@ export function createSessionComposition(options: SessionCompositionOptions): {
       configuredClient(options).materializeProvider(sessionId, providerId),
   }
   const attachmentMaterializer = new SessionAttachmentMaterializer({
-    root: join(getBeecodeaiDir(), 'session-event-cache'),
-    download: (_sessionId, attachmentRef) =>
-      configuredClient(options).downloadAttachment(attachmentRef),
+    download: (_taskId, attachmentRef, signal) =>
+      configuredClient(options).downloadAttachment(attachmentRef, signal),
   })
   const coordinator = new EventAdmissionCoordinator({
     persistedCursor: (sessionId) =>
@@ -415,9 +414,8 @@ export function createSessionComposition(options: SessionCompositionOptions): {
           await materializeCredential(credentialId)
       }
     },
-    materialize: (sessionId, refs) => attachmentMaterializer.materialize(sessionId, refs),
-    uploadsRoot: (sessionId) =>
-      join(getBeecodeaiDir(), 'session-event-cache', String(sessionId), 'uploads'),
+    materialize: (taskId, refs, signal) => attachmentMaterializer.materialize(taskId, refs, signal),
+    uploadsRoot: taskUploadsDir,
     queueForSession: (sessionId) => options.registry.get(sessionId)?.turnQueue,
     onAgentIds: (sessionId, agentIds) => {
       const entry = options.registry.get(sessionId)

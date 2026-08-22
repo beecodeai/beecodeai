@@ -1,174 +1,307 @@
 import { lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ATTACHMENT_MAX_BYTES } from '../../src/attachment-limits'
 import { SessionAttachmentMaterializer } from '../../src/session-manager/attachment-materializer'
+
+function downloaded(value: string, contentLength?: number) {
+  const bytes = new TextEncoder().encode(value)
+  return {
+    body: new Blob([bytes]).stream(),
+    contentLength: contentLength ?? bytes.length,
+    mediaType: 'text/plain',
+    filename: 'file',
+  }
+}
 
 const roots: string[] = []
 async function root() {
-  const value = await mkdtemp(join(tmpdir(), 'event-attachments-'))
+  const tempBase = join(process.cwd(), 'tmp')
+  await mkdir(tempBase, { recursive: true })
+  const value = await mkdtemp(join(tempBase, 'event-attachments-'))
   roots.push(value)
   return value
 }
+
 afterEach(async () =>
   Promise.all(roots.splice(0).map((path) => rm(path, { recursive: true, force: true }))),
 )
 
 describe('SessionAttachmentMaterializer', () => {
-  it.each([
-    '',
-    '.',
-    '..',
-    '../other',
-    '/absolute',
-    'nested/session',
-    'nested\\session',
-    'mixed/\\path',
-    'nul\0id',
-  ])(
-    'rejects non-canonical Session ID %j before download or directory creation',
-    async (sessionId) => {
-      const base = await root()
-      const download = vi.fn()
-      const materializer = new SessionAttachmentMaterializer({ root: base, download })
-
-      await expect(
-        materializer.materialize(sessionId, ['attachment://20260813/a.txt']),
-      ).rejects.toThrow('Invalid Session ID')
-      expect(download).not.toHaveBeenCalled()
-      expect(await readdir(base)).toEqual([])
-    },
-  )
-
-  it('downloads all references to a session-isolated staging area before publishing', async () => {
-    const base = await root()
-    const download = vi.fn(async (_session: string, ref: string) => ({
-      bytes: Buffer.from(ref),
-      contentLength: Buffer.byteLength(ref),
-      mediaType: 'text/plain',
-      filename: ref.split('/').at(-1)!,
-    }))
-    const materializer = new SessionAttachmentMaterializer({ root: base, download })
-
-    await expect(
-      materializer.materialize(335153, [
-        'attachment://20260813/a.txt',
-        'attachment://20260813/b.txt',
-      ]),
-    ).resolves.toEqual([
-      {
-        ref: 'attachment://20260813/a.txt',
-        path: join(base, String(335153), 'uploads', '20260813', 'a.txt'),
-      },
-      {
-        ref: 'attachment://20260813/b.txt',
-        path: join(base, String(335153), 'uploads', '20260813', 'b.txt'),
-      },
-    ])
-    expect(await readFile(join(base, String(335153), 'uploads', '20260813', 'a.txt'), 'utf8')).toBe(
-      'attachment://20260813/a.txt',
-    )
-    expect(download).toHaveBeenCalledTimes(2)
-  })
-
-  it.each([
-    'attachment:///absolute',
-    'attachment://../escape',
-    'attachment://date/../escape',
-    'attachment://date\\escape',
-    'attachment://date//empty',
-    'attachment://date/%2e%2e/escape',
-  ])('rejects non-canonical attachment ref %s before download', async (ref) => {
-    const download = vi.fn()
-    const materializer = new SessionAttachmentMaterializer({ root: await root(), download })
-    await expect(materializer.materialize(335153, [ref])).rejects.toThrow('Invalid attachment ref')
-    expect(download).not.toHaveBeenCalled()
-  })
-
-  it('keeps successful attachments when another download is truncated', async () => {
+  it('publishes Task-level files and keeps another success when one attachment is truncated', async () => {
     const base = await root()
     const materializer = new SessionAttachmentMaterializer({
       root: base,
-      download: async (_session, ref) => ({
-        bytes: Buffer.from(ref.endsWith('bad') ? 'short' : 'complete'),
-        contentLength: ref.endsWith('bad') ? 20 : 8,
-        mediaType: 'text/plain',
-        filename: ref.split('/').at(-1)!,
-      }),
+      download: async (_taskId, ref) =>
+        ref.endsWith('/bad') ? downloaded('short', 20) : downloaded('complete'),
     })
+
     await expect(
-      materializer.materialize(335153, ['attachment://date/good', 'attachment://date/bad']),
+      materializer.materialize(335153, ['attachment://20260813/good', 'attachment://20260813/bad']),
     ).resolves.toEqual([
       {
-        ref: 'attachment://date/good',
-        path: join(base, String(335153), 'uploads', 'date', 'good'),
+        ref: 'attachment://20260813/good',
+        path: join(base, 'tasks', '335153', 'uploads', '20260813', 'good'),
       },
-      { ref: 'attachment://date/bad', error: '下载内容校验失败' },
+      { ref: 'attachment://20260813/bad', error: '下载内容校验失败' },
     ])
-    expect(await readFile(join(base, String(335153), 'uploads', 'date', 'good'), 'utf8')).toBe(
-      'complete',
-    )
-    await expect(lstat(join(base, String(335153), 'uploads', 'date', 'bad'))).rejects.toThrow()
+    expect(
+      await readFile(join(base, 'tasks', '335153', 'uploads', '20260813', 'good'), 'utf8'),
+    ).toBe('complete')
+    await expect(
+      lstat(join(base, 'tasks', '335153', 'uploads', '20260813', 'bad')),
+    ).rejects.toThrow()
+    expect(await readdir(join(base, 'tasks', '335153', '.attachment-staging'))).toEqual([])
   })
 
-  it('fails closed when the canonical destination escapes through a symlink', async () => {
+  it('reuses an existing regular file without downloading or replacing it', async () => {
     const base = await root()
-    const outside = await root()
-    await mkdir(join(base, String(335153), 'uploads'), { recursive: true })
-    await symlink(outside, join(base, String(335153), 'uploads', 'date'))
+    const target = join(base, 'tasks', '335153', 'uploads', 'date')
+    await mkdir(target, { recursive: true })
+    await writeFile(join(target, 'file'), 'existing')
+    const download = vi.fn(async () => downloaded('replacement'))
+    const materializer = new SessionAttachmentMaterializer({ root: base, download })
+
+    await expect(materializer.materialize(335153, ['attachment://date/file'])).resolves.toEqual([
+      { ref: 'attachment://date/file', path: join(target, 'file') },
+    ])
+    expect(download).not.toHaveBeenCalled()
+    expect(await readFile(join(target, 'file'), 'utf8')).toBe('existing')
+  })
+
+  it('shares one in-flight download between Sessions for the same Task and ref', async () => {
+    const base = await root()
+    let release!: () => void
+    const pending = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const download = vi.fn(async () => {
+      await pending
+      return downloaded('shared')
+    })
+    const materializer = new SessionAttachmentMaterializer({ root: base, download })
+
+    const first = materializer.materialize(335153, ['attachment://date/file'])
+    const second = materializer.materialize(335153, ['attachment://date/file'])
+    await vi.waitFor(() => expect(download).toHaveBeenCalledOnce())
+    release()
+
+    const expected = [
+      {
+        ref: 'attachment://date/file',
+        path: join(base, 'tasks', '335153', 'uploads', 'date', 'file'),
+      },
+    ]
+    await expect(first).resolves.toEqual(expected)
+    await expect(second).resolves.toEqual(expected)
+  })
+
+  it('keeps the shared download alive when one waiter is cancelled', async () => {
+    const base = await root()
+    let release!: () => void
+    const pending = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const download = vi.fn(async () => {
+      await pending
+      return downloaded('shared')
+    })
+    const materializer = new SessionAttachmentMaterializer({ root: base, download })
+    const cancelled = new AbortController()
+
+    const first = materializer.materialize(335153, ['attachment://date/file'], cancelled.signal)
+    const second = materializer.materialize(335153, ['attachment://date/file'])
+    await vi.waitFor(() => expect(download).toHaveBeenCalledOnce())
+    cancelled.abort()
+    await expect(first).rejects.toMatchObject({ name: 'AbortError' })
+    release()
+    await expect(second).resolves.toMatchObject([{ path: expect.stringContaining('/date/file') }])
+  })
+
+  it('aborts the source and removes staging when the final waiter is cancelled', async () => {
+    const base = await root()
+    let sourceSignal!: AbortSignal
+    const download = vi.fn(async (_taskId: number, _ref: string, signal: AbortSignal) => {
+      sourceSignal = signal
+      return {
+        body: new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new Uint8Array([1]))
+          },
+        }),
+        mediaType: 'application/octet-stream',
+        filename: 'file',
+      }
+    })
+    const materializer = new SessionAttachmentMaterializer({ root: base, download })
+    const abort = new AbortController()
+
+    const result = materializer.materialize(335153, ['attachment://date/file'], abort.signal)
+    await vi.waitFor(() => expect(download).toHaveBeenCalledOnce())
+    abort.abort()
+    await expect(result).rejects.toMatchObject({ name: 'AbortError' })
+    await vi.waitFor(() => expect(sourceSignal.aborted).toBe(true))
+    await vi.waitFor(async () => {
+      expect(await readdir(join(base, 'tasks', '335153', '.attachment-staging'))).toEqual([])
+    })
+  })
+
+  it('accepts exactly 25 MiB and rejects the next streamed byte without a target or half-file', async () => {
+    const base = await root()
+    const exact = new Uint8Array(ATTACHMENT_MAX_BYTES)
+    const materializer = new SessionAttachmentMaterializer({
+      root: base,
+      download: async (_taskId, ref) => ({
+        body: new Blob([
+          ref.endsWith('/exact') ? exact : new Uint8Array(ATTACHMENT_MAX_BYTES + 1),
+        ]).stream(),
+        mediaType: 'application/octet-stream',
+        filename: 'file',
+      }),
+    })
+
+    await expect(
+      materializer.materialize(335153, ['attachment://date/exact', 'attachment://date/over']),
+    ).resolves.toEqual([
+      {
+        ref: 'attachment://date/exact',
+        path: join(base, 'tasks', '335153', 'uploads', 'date', 'exact'),
+      },
+      { ref: 'attachment://date/over', error: '超过 25 MiB 上限' },
+    ])
+    expect((await lstat(join(base, 'tasks', '335153', 'uploads', 'date', 'exact'))).size).toBe(
+      ATTACHMENT_MAX_BYTES,
+    )
+    await expect(lstat(join(base, 'tasks', '335153', 'uploads', 'date', 'over'))).rejects.toThrow()
+    expect(await readdir(join(base, 'tasks', '335153', '.attachment-staging'))).toEqual([])
+  })
+
+  it('preserves bytes from a source that emits immediately while applying the stream limit', async () => {
+    const base = await root()
     const materializer = new SessionAttachmentMaterializer({
       root: base,
       download: async () => ({
-        bytes: Buffer.from('secret'),
-        contentLength: 6,
+        body: new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('first'))
+            controller.enqueue(new TextEncoder().encode('second'))
+            controller.close()
+          },
+        }),
         mediaType: 'text/plain',
         filename: 'file',
       }),
     })
+
+    const destination = join(base, 'tasks', '335153', 'uploads', 'date', 'file')
+    await expect(materializer.materialize(335153, ['attachment://date/file'])).resolves.toEqual([
+      { ref: 'attachment://date/file', path: destination },
+    ])
+    await expect(readFile(destination, 'utf8')).resolves.toBe('firstsecond')
+  })
+
+  it('rejects an oversized declared length before consuming the response body', async () => {
+    const base = await root()
+    const pull = vi.fn()
+    const cancel = vi.fn()
+    const materializer = new SessionAttachmentMaterializer({
+      root: base,
+      download: async () => ({
+        body: new ReadableStream<Uint8Array>({ pull, cancel }, { highWaterMark: 0 }),
+        contentLength: ATTACHMENT_MAX_BYTES + 1,
+        mediaType: 'application/octet-stream',
+        filename: 'file',
+      }),
+    })
+
+    await expect(materializer.materialize(335153, ['attachment://date/file'])).resolves.toEqual([
+      { ref: 'attachment://date/file', error: '超过 25 MiB 上限' },
+    ])
+    expect(pull).not.toHaveBeenCalled()
+    expect(cancel).toHaveBeenCalledOnce()
+  })
+
+  it('does not retry after the 90 second materialization timeout', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const base = await root()
+      const download = vi.fn(
+        async (_taskId: number, _ref: string, signal: AbortSignal) =>
+          new Promise<never>((_resolve, reject) => {
+            signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+          }),
+      )
+      const materializer = new SessionAttachmentMaterializer({ root: base, download })
+
+      const result = materializer.materialize(335153, ['attachment://date/file'])
+      while (download.mock.calls.length === 0) await new Promise(setImmediate)
+      await vi.advanceTimersByTimeAsync(90_000)
+
+      await expect(result).resolves.toEqual([{ ref: 'attachment://date/file', error: '下载超时' }])
+      expect(download).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+    }
+  }, 10_000)
+
+  it('retries an interrupted response stream and replaces the partial staging file', async () => {
+    const base = await root()
+    const download = vi
+      .fn()
+      .mockResolvedValueOnce({
+        body: new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('partial'))
+          },
+          pull(controller) {
+            controller.error(new Error('connection reset'))
+          },
+        }),
+        mediaType: 'text/plain',
+        filename: 'file',
+      })
+      .mockResolvedValueOnce(downloaded('complete'))
+    const materializer = new SessionAttachmentMaterializer({ root: base, download })
+
+    await expect(materializer.materialize(335153, ['attachment://date/file'])).resolves.toEqual([
+      {
+        ref: 'attachment://date/file',
+        path: join(base, 'tasks', '335153', 'uploads', 'date', 'file'),
+      },
+    ])
+    expect(download).toHaveBeenCalledTimes(2)
+    expect(await readFile(join(base, 'tasks', '335153', 'uploads', 'date', 'file'), 'utf8')).toBe(
+      'complete',
+    )
+  })
+
+  it('fails closed when the destination path crosses a symlink', async () => {
+    const base = await root()
+    const outside = await root()
+    await mkdir(join(base, 'tasks', '335153', 'uploads'), { recursive: true })
+    await symlink(outside, join(base, 'tasks', '335153', 'uploads', 'date'))
+    const materializer = new SessionAttachmentMaterializer({
+      root: base,
+      download: async () => downloaded('secret'),
+    })
+
     await expect(materializer.materialize(335153, ['attachment://date/file'])).rejects.toThrow(
       'Attachment destination is not a directory',
     )
     await expect(lstat(join(outside, 'file'))).rejects.toThrow()
   })
 
-  it('reuses only byte-identical immutable files and reports conflicts', async () => {
-    const base = await root()
-    const target = join(base, String(335153), 'uploads', 'date')
-    await mkdir(target, { recursive: true })
-    await writeFile(join(target, 'file'), 'old')
-    const materializer = new SessionAttachmentMaterializer({
-      root: base,
-      download: async () => ({
-        bytes: Buffer.from('new'),
-        contentLength: 3,
-        mediaType: 'text/plain',
-        filename: 'file',
-      }),
-    })
-    await expect(materializer.materialize(335153, ['attachment://date/file'])).resolves.toEqual([
-      { ref: 'attachment://date/file', error: '本地内容冲突' },
-    ])
-    expect(await readFile(join(target, 'file'), 'utf8')).toBe('old')
-  })
-
-  it('rejects a byte-identical leaf symlink that escapes the uploads root', async () => {
-    const base = await root()
-    const outside = await root()
-    await mkdir(join(base, String(335153), 'uploads', 'date'), { recursive: true })
-    await writeFile(join(outside, 'file'), 'same')
-    await symlink(join(outside, 'file'), join(base, String(335153), 'uploads', 'date', 'file'))
-    const materializer = new SessionAttachmentMaterializer({
-      root: base,
-      download: async () => ({
-        bytes: Buffer.from('same'),
-        contentLength: 4,
-        mediaType: 'text/plain',
-        filename: 'file',
-      }),
-    })
-    await expect(materializer.materialize(335153, ['attachment://date/file'])).rejects.toThrow(
-      'Attachment destination is not a regular file',
-    )
-    expect(await readFile(join(outside, 'file'), 'utf8')).toBe('same')
-  })
+  it.each([0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1])(
+    'rejects invalid Task ID %s before download',
+    async (taskId) => {
+      const base = await root()
+      const download = vi.fn()
+      const materializer = new SessionAttachmentMaterializer({ root: base, download })
+      await expect(materializer.materialize(taskId, ['attachment://date/file'])).rejects.toThrow(
+        'Invalid Task ID',
+      )
+      expect(download).not.toHaveBeenCalled()
+      expect(await readdir(base)).toEqual([])
+    },
+  )
 })

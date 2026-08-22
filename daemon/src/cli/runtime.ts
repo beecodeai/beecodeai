@@ -1,9 +1,11 @@
+import { Agent, fetch as undiciFetch } from 'undici'
 import {
   encodeSessionContext,
   parseSessionContext,
   SESSION_CONTEXT_ENV,
   type SessionContext,
 } from '../session-context'
+import type { AttachmentFetchResponse } from './runtime-services'
 
 export interface CliWriter {
   write(value: string): void
@@ -16,7 +18,9 @@ export interface CliInvocation {
   platform?: NodeJS.Platform
   uid?: number
   runDaemon?: (port: string) => Promise<void>
-  fetch: typeof fetch
+  fetch?: typeof fetch
+  attachmentFetch?: (url: string, init?: RequestInit) => Promise<AttachmentFetchResponse>
+  signal?: AbortSignal
   stdout?: CliWriter
   stderr?: CliWriter
 }
@@ -70,10 +74,14 @@ export class CliRuntime {
     this.json = invocation.argv.includes('--json')
     this.stdout = invocation.stdout ?? { write: () => undefined }
     this.stderr = invocation.stderr ?? { write: () => undefined }
-    this.fetchImpl = invocation.fetch
+    this.fetchImpl = invocation.fetch ?? globalThis.fetch
+    this.attachmentFetchImpl = invocation.attachmentFetch
+    this.signal = invocation.signal
   }
 
   private readonly fetchImpl: typeof fetch
+  private readonly attachmentFetchImpl?: CliInvocation['attachmentFetch']
+  private readonly signal?: AbortSignal
   private readonly runDaemonImpl?: (port: string) => Promise<void>
 
   result(stdout: string, stderr: string): CliRunResult {
@@ -163,6 +171,42 @@ export class CliRuntime {
     const headers = new Headers(init?.headers)
     headers.set('x-beecodeai-session-context', encodeSessionContext(context))
     return this.fetch(`${this.resolveServerBaseUrl()}${path}`, { ...init, headers })
+  }
+
+  async withServerAttachmentFetch<T>(
+    path: string,
+    init: RequestInit | undefined,
+    consume: (response: AttachmentFetchResponse) => Promise<T>,
+  ): Promise<T> {
+    const context = this.requireContext()
+    const headers = new Headers(init?.headers)
+    headers.set('x-beecodeai-session-context', encodeSessionContext(context))
+    const url = `${this.resolveServerBaseUrl()}${path}`
+    const signals = [init?.signal, this.signal].filter(
+      (signal): signal is AbortSignal => signal !== null && signal !== undefined,
+    )
+    const signal =
+      signals.length === 0
+        ? undefined
+        : signals.length === 1
+          ? signals[0]
+          : AbortSignal.any(signals)
+    const requestInit = { ...init, headers, signal }
+    if (this.attachmentFetchImpl) {
+      this.requests.push({ url, method: init?.method ?? 'GET' })
+      return consume(await this.attachmentFetchImpl(url, requestInit))
+    }
+    const dispatcher = new Agent({
+      headersTimeout: 60 * 60 * 1000,
+      bodyTimeout: 60 * 60 * 1000,
+    })
+    try {
+      const response = await undiciFetch(url, { ...requestInit, dispatcher } as never)
+      this.requests.push({ url, method: init?.method ?? 'GET' })
+      return await consume(response)
+    } finally {
+      await dispatcher.close()
+    }
   }
 
   async fetch(url: string | URL | Request, init?: RequestInit): Promise<Response> {

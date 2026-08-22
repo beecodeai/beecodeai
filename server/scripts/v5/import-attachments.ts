@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
+import { ATTACHMENT_MAX_BYTES } from '../../src/attachment-limits.js'
 import { attachmentRelativePath, parseAttachmentRef } from '../../src/attachment-ref.js'
 import { extractAttachmentRefs } from '../../src/markdown-attachments.js'
 import { isDroppedEventType } from './import-mapping.js'
@@ -100,6 +101,12 @@ export function buildAttachmentRows(
     if (!file) {
       ctx.report.attachments.missing += 1
       ctx.report.attachments.missingRefs.push(ref)
+      continue
+    }
+    if (file.sizeBytes > ATTACHMENT_MAX_BYTES) {
+      ctx.report.attachments.oversized += 1
+      ctx.report.attachments.oversizedRefs.push(ref)
+      ctx.report.attachments.oversizedSizeBytes[ref] = file.sizeBytes
       continue
     }
     let location: ReturnType<typeof parseAttachmentRef>

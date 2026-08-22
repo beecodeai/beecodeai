@@ -34,6 +34,9 @@ export interface V5ImportReport {
     orphans: number
     missing: number
     missingRefs: string[]
+    oversized: number
+    oversizedRefs: string[]
+    oversizedSizeBytes: Record<string, number>
     sha256: Record<string, string>
   }
 }

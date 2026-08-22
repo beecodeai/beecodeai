@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import type { Hono } from 'hono'
 import { handleAttachmentStreamUpload } from './attachment-stream-upload.js'
 import type { ServerDependencies } from './dependencies.js'
@@ -24,11 +26,27 @@ export function toNodeHandler(
     const requestId = (Array.isArray(rawId) ? rawId[0] : rawId)?.trim() || randomUUID()
     try {
       const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`)
-      if (
-        req.method === 'POST' &&
-        url.pathname === '/api/attachment/upload' &&
-        req.headers['content-type']?.startsWith('multipart/form-data')
-      ) {
+      if (req.method === 'POST' && url.pathname === '/api/attachment/upload') {
+        if (!req.headers['content-type']?.startsWith('multipart/form-data')) {
+          req.resume()
+          const status = 400
+          writeError(
+            res,
+            status,
+            'InvalidParams',
+            'Attachment upload requires multipart/form-data',
+            requestId,
+          )
+          emitRequestFact({
+            endpointRole: 'server',
+            requestId,
+            method: req.method,
+            path: url.pathname,
+            status,
+            at: Date.now(),
+          })
+          return
+        }
         const status = await handleAttachmentStreamUpload(req, res, deps, requestId)
         emitRequestFact({
           endpointRole: 'server',
@@ -81,9 +99,25 @@ export function toNodeHandler(
       })
       responseHeaders['x-request-id'] = requestId
       res.writeHead(response.status, responseHeaders)
-      res.end(response.body ? Buffer.from(await response.arrayBuffer()) : undefined)
+      if (!response.body) {
+        res.end()
+        return
+      }
+      const body = Readable.fromWeb(response.body as never)
+      const cancelBody = () => {
+        if (!res.writableEnded) body.destroy(new Error('HTTP client disconnected'))
+      }
+      res.once('close', cancelBody)
+      try {
+        await pipeline(body, res)
+      } finally {
+        res.off('close', cancelBody)
+      }
     } catch (error) {
-      console.error(error)
+      if (res.headersSent || res.destroyed || res.writableEnded) return
+      console.error('HTTP bridge failed', {
+        errorName: error instanceof Error ? error.name : 'UnknownError',
+      })
       writeError(res, 500, 'InternalError', 'Internal error', requestId)
     }
   }

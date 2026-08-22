@@ -91,6 +91,9 @@ export function createImportContext(options: {
       orphans: 0,
       missing: 0,
       missingRefs: [],
+      oversized: 0,
+      oversizedRefs: [],
+      oversizedSizeBytes: {},
       sha256: {},
     },
   }
