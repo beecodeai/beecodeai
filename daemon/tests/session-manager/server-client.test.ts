@@ -622,7 +622,7 @@ describe('SessionServerClient task event catch-up', () => {
 })
 
 describe('SessionServerClient attachment download', () => {
-  const ref = 'attachment://20260813/0198a123-4567-7890-abcd-ef0123456789.txt'
+  const ref = 'mention://attachment/20260813/0198a123-4567-7890-abcd-ef0123456789.txt'
 
   it('returns the response stream and declared length without buffering the body', async () => {
     let pulls = 0

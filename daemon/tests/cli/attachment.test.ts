@@ -19,7 +19,7 @@ describe('attachment CLI', () => {
       env: { BEECODEAI_SESSION_CONTEXT: testContext },
       attachmentFetch: async (input, init) => {
         request = { url: input, init }
-        return Response.json({ attachmentRef: 'attachment://20260813/note.txt' })
+        return Response.json({ attachmentRef: 'mention://attachment/20260813/note.txt' })
       },
     })
 
@@ -75,7 +75,7 @@ describe('attachment CLI', () => {
         'attachment',
         'download',
         '--ref',
-        'attachment://20260813/note.txt',
+        'mention://attachment/20260813/note.txt',
         '--output',
         target,
       ],
@@ -102,7 +102,7 @@ describe('attachment CLI', () => {
         'attachment',
         'download',
         '--ref',
-        'attachment://20260813/note.txt',
+        'mention://attachment/20260813/note.txt',
         '--output',
         target,
       ],
@@ -132,7 +132,7 @@ describe('attachment CLI', () => {
         'attachment',
         'download',
         '--ref',
-        'attachment://20260813/large.bin',
+        'mention://attachment/20260813/large.bin',
         '--output',
         target,
       ],
@@ -165,7 +165,7 @@ describe('attachment CLI', () => {
         'attachment',
         'download',
         '--ref',
-        'attachment://20260813/invalid-length.bin',
+        'mention://attachment/20260813/invalid-length.bin',
         '--output',
         target,
       ],
@@ -197,7 +197,7 @@ describe('attachment CLI', () => {
         'attachment',
         'download',
         '--ref',
-        'attachment://20260813/chunked.bin',
+        'mention://attachment/20260813/chunked.bin',
         '--output',
         target,
       ],
@@ -230,7 +230,7 @@ describe('attachment CLI', () => {
         'attachment',
         'download',
         '--ref',
-        'attachment://20260813/large.bin',
+        'mention://attachment/20260813/large.bin',
         '--output',
         target,
       ],
@@ -256,7 +256,7 @@ describe('attachment CLI', () => {
         'attachment',
         'download',
         '--ref',
-        'attachment://20260813/slow.bin',
+        'mention://attachment/20260813/slow.bin',
         '--output',
         target,
       ],

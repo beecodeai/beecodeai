@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
+  extractV5AttachmentRefs,
   rewriteAgentChanges,
   rewriteIdArray,
   rewriteMentions,
+  rewriteV5AttachmentRefs,
 } from '../../scripts/v5/import-text.js'
 
 const maps = {
@@ -53,7 +55,7 @@ describe('rewriteMentions', () => {
   })
 
   it('does not touch attachment references', () => {
-    const text = '![img](attachment://20260801/019ed118-5560-70ba-bf51-695eeca23abe.png)'
+    const text = '![img](mention://attachment/20260801/019ed118-5560-70ba-bf51-695eeca23abe.png)'
     expect(rewriteMentions(text, maps).text).toBe(text)
   })
 
@@ -73,6 +75,21 @@ describe('rewriteMentions', () => {
     )
     expect(result.rewritten).toBe(1)
     expect(result.matched).toBe(2)
+  })
+})
+
+describe('rewriteV5AttachmentRefs', () => {
+  it('rewrites only markdown attachment links to the V6 mention URI', () => {
+    const text = '![img](attachment://20260801/file.png) and `attachment://20260801/code.png`'
+    expect(rewriteV5AttachmentRefs(text)).toBe(
+      '![img](mention://attachment/20260801/file.png) and `attachment://20260801/code.png`',
+    )
+  })
+
+  it('extracts only V5 attachment links for offline import', () => {
+    expect(
+      extractV5AttachmentRefs('![img](attachment://20260801/file.png) `attachment://x.txt`'),
+    ).toEqual(new Set(['20260801/file.png']))
   })
 })
 

@@ -37,7 +37,7 @@ describe('TaskAttachmentPreview', () => {
     downloadUrl
       .mockReset()
       .mockImplementation(
-        (ref) => `https://server.test/api/attachment/${ref.slice('attachment://'.length)}`,
+        (ref) => `https://server.test/api/attachment/${ref.slice('mention://attachment/'.length)}`,
       )
     mockEnqueueDownload.mockReset().mockResolvedValue({ downloadId: 1, status: 'enqueued' })
     mockOpenLinkInBrowser.mockClear()
@@ -49,7 +49,7 @@ describe('TaskAttachmentPreview', () => {
         <TaskAttachmentPreview
           target={{
             kind: 'text',
-            attachmentSrc: 'attachment://20260815/4594e2bb-28a7-4a5d-a32c-172664141f04.bin',
+            attachmentSrc: 'mention://attachment/20260815/4594e2bb-28a7-4a5d-a32c-172664141f04.bin',
             filename: 'note.txt',
             typeFilename: 'note.txt',
           }}
@@ -60,7 +60,7 @@ describe('TaskAttachmentPreview', () => {
 
     expect(await screen.findByText('hello preview')).toBeInTheDocument()
     expect(read).toHaveBeenCalledWith(
-      'attachment://20260815/4594e2bb-28a7-4a5d-a32c-172664141f04.bin',
+      'mention://attachment/20260815/4594e2bb-28a7-4a5d-a32c-172664141f04.bin',
       expect.any(AbortSignal),
     )
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
@@ -73,7 +73,7 @@ describe('TaskAttachmentPreview', () => {
       <TaskAttachmentPreview
         target={{
           kind: 'text',
-          attachmentSrc: 'attachment://20260815/5e878c50-7541-4f2a-a3a7-3643058acba6.bin',
+          attachmentSrc: 'mention://attachment/20260815/5e878c50-7541-4f2a-a3a7-3643058acba6.bin',
           filename: 'README.md',
           typeFilename: 'readme.md',
         }}
@@ -90,7 +90,7 @@ describe('TaskAttachmentPreview', () => {
   it('downloads text and image attachments only through SDK-derived Server URLs', async () => {
     const text = {
       kind: 'text' as const,
-      attachmentSrc: 'attachment://20260815/4594e2bb-28a7-4a5d-a32c-172664141f04.bin',
+      attachmentSrc: 'mention://attachment/20260815/4594e2bb-28a7-4a5d-a32c-172664141f04.bin',
       filename: 'note.txt',
       typeFilename: 'note.txt',
     }
@@ -99,7 +99,7 @@ describe('TaskAttachmentPreview', () => {
     fireEvent.click(screen.getByLabelText('更多操作'))
     fireEvent.click(await screen.findByText('下载文件'))
     expect(downloadUrl).toHaveBeenCalledWith(
-      'attachment://20260815/4594e2bb-28a7-4a5d-a32c-172664141f04.bin',
+      'mention://attachment/20260815/4594e2bb-28a7-4a5d-a32c-172664141f04.bin',
     )
     expect(mockEnqueueDownload).toHaveBeenCalledWith({
       url: SERVER_URL,
@@ -113,7 +113,7 @@ describe('TaskAttachmentPreview', () => {
       <TaskAttachmentPreview
         target={{
           kind: 'image',
-          attachmentSrc: 'attachment://20260815/5a910a49-fe73-400f-ab03-8ad698a99726.bin',
+          attachmentSrc: 'mention://attachment/20260815/5a910a49-fe73-400f-ab03-8ad698a99726.bin',
           url: 'https://server.test/api/attachment/20260815/5a910a49-fe73-400f-ab03-8ad698a99726.bin',
           alt: 'photo.png',
         }}
@@ -123,7 +123,7 @@ describe('TaskAttachmentPreview', () => {
     fireEvent.click(screen.getByLabelText('更多操作'))
     fireEvent.click(await screen.findByRole('button', { name: '下载图片' }))
     expect(downloadUrl).toHaveBeenCalledWith(
-      'attachment://20260815/5a910a49-fe73-400f-ab03-8ad698a99726.bin',
+      'mention://attachment/20260815/5a910a49-fe73-400f-ab03-8ad698a99726.bin',
     )
     expect(mockEnqueueDownload).toHaveBeenLastCalledWith({
       url: 'https://server.test/api/attachment/20260815/5a910a49-fe73-400f-ab03-8ad698a99726.bin',
@@ -154,7 +154,7 @@ describe('TaskAttachmentPreview', () => {
       <TaskAttachmentPreview
         target={{
           kind: 'text',
-          attachmentSrc: 'attachment://20260815/a6a4bd57-2c98-4a55-ab58-5fc4d9487cde.bin',
+          attachmentSrc: 'mention://attachment/20260815/a6a4bd57-2c98-4a55-ab58-5fc4d9487cde.bin',
           filename: 'large.txt',
           typeFilename: 'large.txt',
         }}
@@ -179,7 +179,7 @@ describe('TaskAttachmentPreview', () => {
     )
     const first = {
       kind: 'text' as const,
-      attachmentSrc: 'attachment://20260815/5292813b-6526-471d-a112-f0447e1b871d.bin',
+      attachmentSrc: 'mention://attachment/20260815/5292813b-6526-471d-a112-f0447e1b871d.bin',
       filename: 'first.txt',
       typeFilename: 'first.txt',
     }
@@ -190,7 +190,7 @@ describe('TaskAttachmentPreview', () => {
       <TaskAttachmentPreview
         target={{
           ...first,
-          attachmentSrc: 'attachment://20260815/e2e2544c-5610-46e0-afc8-e8c50f7f3e4b.bin',
+          attachmentSrc: 'mention://attachment/20260815/e2e2544c-5610-46e0-afc8-e8c50f7f3e4b.bin',
           filename: 'second.txt',
         }}
         onClose={vi.fn()}
@@ -205,7 +205,7 @@ describe('TaskAttachmentPreview', () => {
   it('does not reread the same canonical ref when its host rerenders', async () => {
     const target = {
       kind: 'text' as const,
-      attachmentSrc: 'attachment://20260815/c34252fd-0398-44db-a9a6-48bcbffd5e53.bin',
+      attachmentSrc: 'mention://attachment/20260815/c34252fd-0398-44db-a9a6-48bcbffd5e53.bin',
       filename: 'stable.txt',
       typeFilename: 'stable.txt',
     }

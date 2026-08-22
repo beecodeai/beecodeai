@@ -182,7 +182,7 @@ describe('CLI endpoint routing', () => {
       'attachment',
       'download',
       '--ref',
-      'attachment://20260813/strict-fake.bin',
+      'mention://attachment/20260813/strict-fake.bin',
       '--output',
       output,
     ])

@@ -109,7 +109,7 @@ vi.mock('@/services/agent-client.js', () => ({
 function uploaded(file: File, id = 'att-1') {
   return {
     id,
-    attachmentRef: `attachment://${id}`,
+    attachmentRef: `mention://attachment/${id}`,
     filename: file.name,
     mediaType: file.type || 'application/octet-stream',
     sizeBytes: file.size,
@@ -274,7 +274,7 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
     await waitFor(() => {
       const d = useTaskDraftStore.getState().drafts[1]
       expect(d?.attachments).toHaveLength(1)
-      expect(d?.attachments[0]?.contentRef).toBe('attachment://att-1')
+      expect(d?.attachments[0]?.contentRef).toBe('mention://attachment/att-1')
     })
   })
 
@@ -440,7 +440,7 @@ describe('TaskInputBar — 多文件上传', () => {
 
     await waitFor(() => {
       expect(useTaskDraftStore.getState().drafts[1]?.attachments).toEqual([
-        expect.objectContaining({ name: 'a.pdf', contentRef: 'attachment://att-a' }),
+        expect.objectContaining({ name: 'a.pdf', contentRef: 'mention://attachment/att-a' }),
       ])
     })
     expect(editor).toHaveTextContent('b.pdf')
@@ -467,7 +467,7 @@ describe('TaskInputBar — 多文件上传', () => {
 
     await waitFor(() => {
       expect(useTaskDraftStore.getState().drafts[1]?.attachments).toEqual([
-        expect.objectContaining({ name: 'a.pdf', contentRef: 'attachment://att-a' }),
+        expect.objectContaining({ name: 'a.pdf', contentRef: 'mention://attachment/att-a' }),
       ])
       expect(toast.error).toHaveBeenCalledWith('b.pdf 上传失败')
     })
@@ -538,7 +538,7 @@ describe('TaskInputBar — 回归测试', () => {
     const onSend = vi.fn().mockResolvedValue(false)
     const attachment = {
       id: 'att-report',
-      contentRef: 'attachment://att-report',
+      contentRef: 'mention://attachment/att-report',
       name: 'report.pdf',
       previewData: '',
       type: 'file' as const,
@@ -552,7 +552,7 @@ describe('TaskInputBar — 回归测试', () => {
     fireEvent.click(screen.getByTitle(SEND_TITLE))
 
     await waitFor(() =>
-      expect(onSend).toHaveBeenCalledWith('保留草稿\n\n[report.pdf](attachment://att-report)'),
+      expect(onSend).toHaveBeenCalledWith('保留草稿\n\n[report.pdf](mention://attachment/att-report)'),
     )
     expect(useTaskDraftStore.getState().drafts[1]).toEqual({
       text: '保留草稿',

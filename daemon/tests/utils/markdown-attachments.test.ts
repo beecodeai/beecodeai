@@ -1,8 +1,8 @@
 /**
  * utils/markdown-attachments.ts 单元测试
  *
- * 验证 attachment:// 相对路径提取：
- *  - 只识别 markdown 链接/图片语法里的 attachment://
+ * 验证 mention://attachment/ 相对路径提取：
+ *  - 只识别 markdown 链接/图片语法里的 mention://attachment/
  *  - 代码块、行内代码、裸文本里的不被识别
  *  - 多个去重，list 里的也能提取
  */
@@ -11,46 +11,46 @@ import { extractAttachmentRelpaths } from '../../src/utils/markdown-attachments'
 
 describe('extractAttachmentRelpaths', () => {
   it('提取 markdown 图片里的 attachment 相对路径', () => {
-    expect(extractAttachmentRelpaths('看图：![](attachment://20260630/abc.png)')).toEqual([
+    expect(extractAttachmentRelpaths('看图：![](mention://attachment/20260630/abc.png)')).toEqual([
       '20260630/abc.png',
     ])
   })
 
   it('提取 markdown 文件链接里的 attachment 相对路径', () => {
-    expect(extractAttachmentRelpaths('[x.py](attachment://20260630/abc.py)')).toEqual([
+    expect(extractAttachmentRelpaths('[x.py](mention://attachment/20260630/abc.py)')).toEqual([
       '20260630/abc.py',
     ])
   })
 
   it('多个 attachment 全部提取并去重（保序）', () => {
     const content =
-      '![](attachment://20260630/a.png) ![](attachment://20260630/b.png) 再 ![](attachment://20260630/a.png)'
+      '![](mention://attachment/20260630/a.png) ![](mention://attachment/20260630/b.png) 再 ![](mention://attachment/20260630/a.png)'
     expect(extractAttachmentRelpaths(content)).toEqual(['20260630/a.png', '20260630/b.png'])
   })
 
   it('代码块里的 attachment 不被提取', () => {
     const content =
-      '```ts\nconst u = "attachment://20260630/fake.png"\n```\n![](attachment://20260630/real.png)'
+      '```ts\nconst u = "mention://attachment/20260630/fake.png"\n```\n![](mention://attachment/20260630/real.png)'
     expect(extractAttachmentRelpaths(content)).toEqual(['20260630/real.png'])
   })
 
   it('行内代码里的 attachment 不被提取', () => {
     const content =
-      '见 `attachment://20260630/inline.png`，真实 ![](attachment://20260630/real.png)'
+      '见 `mention://attachment/20260630/inline.png`，真实 ![](mention://attachment/20260630/real.png)'
     expect(extractAttachmentRelpaths(content)).toEqual(['20260630/real.png'])
   })
 
   it('裸文本（非链接语法）里的 attachment 不被提取', () => {
-    expect(extractAttachmentRelpaths('这个 attachment://20260630/bare.png 不是链接')).toEqual([])
+    expect(extractAttachmentRelpaths('这个 mention://attachment/20260630/bare.png 不是链接')).toEqual([])
   })
 
   it('list 里的 attachment 链接被提取', () => {
     const content =
-      '- 项一 ![](attachment://20260630/a.png)\n- 项二 [f](attachment://20260630/b.txt)'
+      '- 项一 ![](mention://attachment/20260630/a.png)\n- 项二 [f](mention://attachment/20260630/b.txt)'
     expect(extractAttachmentRelpaths(content)).toEqual(['20260630/a.png', '20260630/b.txt'])
   })
 
-  it('非 attachment:// 的链接不被提取', () => {
+  it('非 mention://attachment/ 的链接不被提取', () => {
     expect(extractAttachmentRelpaths('[x](https://example.com/a.png)')).toEqual([])
   })
 
@@ -58,13 +58,13 @@ describe('extractAttachmentRelpaths', () => {
     const content = [
       '| 图 | 说明 |',
       '| --- | --- |',
-      '| ![](attachment://20260630/a.png) | ok |',
+      '| ![](mention://attachment/20260630/a.png) | ok |',
     ].join('\n')
     expect(extractAttachmentRelpaths(content)).toEqual(['20260630/a.png'])
   })
 
   it('GFM 表格单元格里的 attachment 文件链接被提取', () => {
-    const content = ['| 文件 |', '| --- |', '| [f](attachment://20260630/b.txt) |'].join('\n')
+    const content = ['| 文件 |', '| --- |', '| [f](mention://attachment/20260630/b.txt) |'].join('\n')
     expect(extractAttachmentRelpaths(content)).toEqual(['20260630/b.txt'])
   })
 

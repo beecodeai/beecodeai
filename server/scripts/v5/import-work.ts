@@ -6,7 +6,12 @@ import {
   normalizeEventAuthor,
   resolveWorkflowStage,
 } from './import-mapping.js'
-import { rewriteAgentChanges, rewriteIdArray, rewriteMentions } from './import-text.js'
+import {
+  rewriteAgentChanges,
+  rewriteIdArray,
+  rewriteMentions,
+  rewriteV5AttachmentRefs,
+} from './import-text.js'
 import {
   type ImportContext,
   type ImportRows,
@@ -32,7 +37,7 @@ function rewriteText(ctx: ImportContext, value: string | null): string | null {
   })
   ctx.report.mentions.rewritten += result.rewritten
   ctx.report.mentions.keptUnmapped += result.matched - result.rewritten
-  return result.text
+  return rewriteV5AttachmentRefs(result.text)
 }
 
 export function buildWorkRows(ctx: ImportContext, rows: ImportRows): void {

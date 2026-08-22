@@ -1,6 +1,7 @@
 export interface BinaryResult {
   kind: 'binary'
   stream: ReadableStream<Uint8Array>
+  body?: BodyInit
   sizeBytes: number
   mediaType: string
 }

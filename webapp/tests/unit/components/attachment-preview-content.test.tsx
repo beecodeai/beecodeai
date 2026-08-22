@@ -29,7 +29,7 @@ vi.mock('@/hooks/use-clipboard', () => ({
 
 const read = vi.fn()
 const downloadUrl = vi.fn(
-  (ref: string) => `https://server.test/api/attachment/${ref.slice('attachment://'.length)}`,
+  (ref: string) => `https://server.test/api/attachment/${ref.slice('mention://attachment/'.length)}`,
 )
 const readWorkfile = vi.fn()
 const downloadWorkfileUrl = vi.fn(
@@ -54,7 +54,7 @@ function response(content: string): Response {
 describe('MarkdownContent central Attachment links', () => {
   it('uses the SDK Server URL for canonical file and image refs', () => {
     render(
-      <MarkdownContent content="[报告.pdf](attachment://20260815/8b402b2c-5355-48d9-ab93-d3c3820c45d1.bin) ![图片.png](attachment://20260815/c578bc9c-85b7-4218-a303-0c8e83496f1c.bin)" />,
+      <MarkdownContent content="[报告.pdf](mention://attachment/20260815/8b402b2c-5355-48d9-ab93-d3c3820c45d1.bin) ![图片.png](mention://attachment/20260815/c578bc9c-85b7-4218-a303-0c8e83496f1c.bin)" />,
     )
     expect(screen.getByText('报告.pdf')).toHaveAttribute(
       'href',
@@ -75,7 +75,7 @@ describe('MarkdownContent central Attachment links', () => {
     const onPreviewRequest = vi.fn()
     render(
       <MarkdownContent
-        content="[笔记.txt](attachment://20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt)"
+        content="[笔记.txt](mention://attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt)"
         onPreviewRequest={onPreviewRequest}
       />,
     )
@@ -84,7 +84,7 @@ describe('MarkdownContent central Attachment links', () => {
       kind: 'text',
       filename: '笔记.txt',
       typeFilename: '20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt',
-      attachmentSrc: 'attachment://20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt',
+      attachmentSrc: 'mention://attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt',
     })
   })
 
@@ -134,7 +134,7 @@ describe('MarkdownContent central Attachment links', () => {
 })
 
 describe('TextAttachmentPreviewContent central actions', () => {
-  const testAttachmentSrc = 'attachment://20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt'
+  const testAttachmentSrc = 'mention://attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt'
 
   beforeEach(() => {
     read.mockReset().mockResolvedValue(response('hello'))
@@ -196,7 +196,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
     await renderAndLoad('release [candidate].txt')
     fireEvent.click(screen.getByText('复制引用'))
     expect(mockCopy).toHaveBeenCalledWith(
-      '[release \\[candidate\\].txt](attachment://20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt)',
+      '[release \\[candidate\\].txt](mention://attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt)',
     )
   })
 
@@ -208,14 +208,14 @@ describe('TextAttachmentPreviewContent central actions', () => {
           kind: 'text',
           filename: 'diagram.md',
           typeFilename: 'diagram.md',
-          attachmentSrc: 'attachment://20260815/f844b8a0-aa28-483a-ac3d-c6e81c71e054.bin',
+          attachmentSrc: 'mention://attachment/20260815/f844b8a0-aa28-483a-ac3d-c6e81c71e054.bin',
         }}
         onClose={vi.fn()}
       />,
     )
     expect(await screen.findByTestId('mermaid-diagram')).toBeInTheDocument()
     expect(read).toHaveBeenCalledWith(
-      'attachment://20260815/f844b8a0-aa28-483a-ac3d-c6e81c71e054.bin',
+      'mention://attachment/20260815/f844b8a0-aa28-483a-ac3d-c6e81c71e054.bin',
       expect.any(AbortSignal),
     )
     expect(mockRenderMermaid).toHaveBeenCalledOnce()

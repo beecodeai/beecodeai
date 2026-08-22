@@ -32,7 +32,8 @@ function attachmentRefs(events: TaskEvent[]): string[] {
   const refs = new Set<string>()
   for (const event of events) {
     const content = 'content' in event && typeof event.content === 'string' ? event.content : ''
-    for (const relative of extractAttachmentRelpaths(content)) refs.add(`attachment://${relative}`)
+    for (const relative of extractAttachmentRelpaths(content))
+      refs.add(`mention://attachment/${relative}`)
   }
   return [...refs]
 }
@@ -76,7 +77,7 @@ export class EventAdmissionCoordinator {
             }
             if (!item.path || item.error)
               throw new Error('Attachment materialization result is invalid')
-            const relative = item.ref.slice('attachment://'.length)
+            const relative = item.ref.slice('mention://attachment/'.length)
             const expectedPath = resolve(uploadsRoot, ...relative.split('/'))
             const canonicalPath = resolve(item.path)
             if (

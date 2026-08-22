@@ -261,7 +261,7 @@ async function dispatchRpc(
         undefined,
         true,
       )
-      return new Response(result.stream, {
+      return new Response(result.body ?? result.stream, {
         status: 200,
         headers: {
           'Content-Type': result.mediaType,

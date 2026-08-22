@@ -88,13 +88,13 @@ export function cdata(s: string): string {
 /**
  * 构建 attachment 路径映射节点。
  *
- * 投递给 Agent 时，评论原文（CDATA）保持原始 `attachment://` 链接不动——markdown 语法不被
+ * 投递给 Agent 时，评论原文（CDATA）保持原始 `mention://attachment/` 链接不动——markdown 语法不被
  * 破坏，且与 DB 存储一致，避免 Agent 把"resolve 后的格式"误当成引用格式模仿回写（历史教训：
  * 旧实现把 `(file: /abs/path)` 内联追加进原文，既破坏 `](url)` 链接，又制造认知错位）。
  *
  * 绝对路径以独立的 `<attachment-paths>` 节点给出，供 Agent 用 Read 工具读取附件。
  * 用 markdown AST 提取（extractAttachmentRelpaths），只识别真正的链接/图片，跳过代码块。
- * 不校验文件是否存在（由上游保证引用有效）。无 attachment:// 链接时返回空串。
+ * 不校验文件是否存在（由上游保证引用有效）。无 mention://attachment/ 链接时返回空串。
  */
 function buildAttachmentPathsNode(
   content: string,
@@ -103,7 +103,7 @@ function buildAttachmentPathsNode(
   const relpaths = extractAttachmentRelpaths(content)
   if (relpaths.length === 0) return ''
   const lines = relpaths.map((rp) => {
-    const ref = `attachment://${rp}`
+    const ref = `mention://attachment/${rp}`
     const delivery = attachmentPaths?.[ref]
     if (!delivery) throw new Error(`Missing materialized attachment path for ${ref}`)
     if (typeof delivery === 'string') return `${ref} → ${delivery}`
