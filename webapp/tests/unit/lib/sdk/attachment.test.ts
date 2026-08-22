@@ -11,6 +11,15 @@ const READY = {
 }
 
 describe('central Attachment module', () => {
+  it('rejects a file larger than 25 MiB before creating a request', async () => {
+    const postForm = vi.fn()
+    const attachment = new AttachmentModule({ postForm } as never)
+    const file = new File([new Uint8Array(25 * 1024 * 1024 + 1)], 'large.bin')
+
+    await expect(attachment.upload({ file })).rejects.toThrow('25 MiB')
+    expect(postForm).not.toHaveBeenCalled()
+  })
+
   it('uploads before Task creation using only the multipart file part', async () => {
     const postForm = vi.fn().mockResolvedValue(READY)
     const attachment = new AttachmentModule({ postForm } as never)

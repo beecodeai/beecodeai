@@ -25,6 +25,8 @@ const SESSIONS_DIR = 'sessions'
 const CREDENTIALS_DIR = 'credentials'
 /** 引用代码库目录名 */
 const REFERENCED_REPOS_DIR = 'referenced-repos'
+/** 长期附件的 Task 级物化目录名 */
+const UPLOADS_DIR = 'uploads'
 
 /**
  * 校验 id 安全：非空、不含路径分隔符、不是 . 或 .. 段。
@@ -66,6 +68,11 @@ export function taskWorkdir(taskId: number, agentId: number): string {
 /** task 的 session store 目录：{beecodeaiDir}/tasks/{taskId}/sessions */
 export function taskSessionsDir(taskId: number): string {
   return join(tasksRoot(), taskSegment(taskId), SESSIONS_DIR)
+}
+
+/** task 的长期附件物化目录：{beecodeaiDir}/tasks/{taskId}/uploads */
+export function taskUploadsDir(taskId: number): string {
+  return join(tasksRoot(), taskSegment(taskId), UPLOADS_DIR)
 }
 
 /** Session 私有 guard wrapper 目录。随 task 数据统一清理。 */

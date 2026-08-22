@@ -1,9 +1,11 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
+import { ATTACHMENT_MAX_BYTES } from '../../src/attachment-limits.js'
+import { commitAttachment } from '../../src/attachment-routes.js'
 import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
@@ -237,10 +239,9 @@ describe('legacy workflow and event query behavior', () => {
   })
 })
 
-describe('legacy attachment upload limit', () => {
-  it('streams multipart independently while JSON remains capped at 10 MiB', async () => {
-    const maxBytes = 10 * 1024 * 1024 + 1024
-    process.env.BEECODEAI_UPLOAD_MAX_BYTES = String(maxBytes)
+describe('attachment upload limit', () => {
+  it('uses the fixed 25 MiB limit and rejects one byte over it', async () => {
+    const maxBytes = 25 * 1024 * 1024
     const task = await createRepoAndTask()
 
     const upload = async (size: number) => {
@@ -249,9 +250,9 @@ describe('legacy attachment upload limit', () => {
       form.set('file', new File([new Uint8Array(size)], 'large.bin'))
       return fetch(`${base}/api/attachment/upload`, { method: 'POST', body: form })
     }
-    const defaulted = await upload(maxBytes)
-    expect(defaulted.status).toBe(200)
-    expect(await defaulted.json()).toMatchObject({
+    const accepted = await upload(maxBytes)
+    expect(accepted.status).toBe(200)
+    expect(await accepted.json()).toMatchObject({
       filename: 'large.bin',
       mediaType: 'application/octet-stream',
       sizeBytes: maxBytes,
@@ -285,6 +286,48 @@ describe('legacy attachment upload limit', () => {
       body: JSON.stringify({ id: task.id, padding: 'x'.repeat(10 * 1024 * 1024) }),
     })
     expect(json.status).toBe(413)
+  })
+
+  it('rejects non-multipart attachment uploads without buffering their body', async () => {
+    const response = await fetch(`${base}/api/attachment/upload`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/octet-stream' },
+      body: new Uint8Array(10 * 1024 * 1024 + 1),
+    })
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({
+      code: 'InvalidParams',
+      message: 'Attachment upload requires multipart/form-data',
+    })
+  })
+
+  it('rejects commit metadata that disagrees with the staged file', async () => {
+    const tempPath = join(root, 'mismatch.uploading')
+    writeFileSync(tempPath, new Uint8Array([1, 2]))
+
+    await expect(
+      commitAttachment(deps, {
+        filename: 'mismatch.bin',
+        mediaType: 'application/octet-stream',
+        tempPath,
+        sizeBytes: 1,
+      }),
+    ).rejects.toMatchObject({ code: 'InternalError', message: 'Attachment size mismatch' })
+  })
+
+  it('rejects an oversized staged file even when the declared size is within the limit', async () => {
+    const tempPath = join(root, 'oversized.uploading')
+    writeFileSync(tempPath, new Uint8Array(ATTACHMENT_MAX_BYTES + 1))
+
+    await expect(
+      commitAttachment(deps, {
+        filename: 'oversized.bin',
+        mediaType: 'application/octet-stream',
+        tempPath,
+        sizeBytes: ATTACHMENT_MAX_BYTES,
+      }),
+    ).rejects.toMatchObject({ code: 'PayloadTooLarge', message: '长期附件最大 25 MiB' })
   })
 })
 

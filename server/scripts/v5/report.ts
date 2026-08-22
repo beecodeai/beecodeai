@@ -33,9 +33,16 @@ export function reportMarkdown(report: V5ImportReport): string {
     `- 丢弃 agentChanges 条目：${report.droppedAgentChanges}`,
     `- mention 重写：${report.mentions.rewritten}`,
     `- mention 保留未映射：${report.mentions.keptUnmapped}`,
-    `- 附件：found=${report.attachments.filesFound}, imported=${report.attachments.imported}, orphan=${report.attachments.orphans}, missing=${report.attachments.missing}`,
+    `- 附件：found=${report.attachments.filesFound}, imported=${report.attachments.imported}, orphan=${report.attachments.orphans}, missing=${report.attachments.missing}, oversized=${report.attachments.oversized}`,
+    `- 超过 25 MiB、保留原引用但未导入正文：${report.attachments.oversizedRefs.length}`,
     '',
   )
+  if (report.attachments.oversizedRefs.length > 0) {
+    lines.push('### 超限附件', '')
+    for (const ref of report.attachments.oversizedRefs)
+      lines.push(`- ${ref} (${report.attachments.oversizedSizeBytes[ref]} bytes)`)
+    lines.push('')
+  }
   return `${lines.join('\n')}\n`
 }
 

@@ -3,21 +3,14 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import Busboy from 'busboy'
 import { createAttachmentId } from './attachment-id.js'
+import { ATTACHMENT_MAX_BYTES, attachmentTooLargeMessage } from './attachment-limits.js'
 import { AttachmentUploadMetadataSchema, commitAttachment } from './attachment-routes.js'
 import { parse } from './business-shared.js'
 import type { ServerDependencies } from './dependencies.js'
 import { errorCodeToHttpStatus, RpcError } from './errors.js'
 import { logHttp } from './request-logger.js'
 
-const DEFAULT_UPLOAD_MAX_BYTES = 200 * 1024 * 1024
 const MAX_MULTIPART_OVERHEAD_BYTES = 64 * 1024
-
-export function getUploadMaxBytes(): number {
-  const raw = process.env.BEECODEAI_UPLOAD_MAX_BYTES
-  if (raw === undefined) return DEFAULT_UPLOAD_MAX_BYTES
-  const parsed = Number(raw)
-  return Number.isSafeInteger(parsed) && parsed >= 1 ? parsed : DEFAULT_UPLOAD_MAX_BYTES
-}
 
 function writeJson(
   res: ServerResponse,
@@ -41,11 +34,15 @@ export async function handleAttachmentStreamUpload(
   deps: ServerDependencies,
   requestId: string,
 ): Promise<number> {
-  const maxBytes = getUploadMaxBytes()
+  const maxBytes = ATTACHMENT_MAX_BYTES
   const declaredLength = Number(req.headers['content-length'])
   if (Number.isFinite(declaredLength) && declaredLength > maxBytes + MAX_MULTIPART_OVERHEAD_BYTES) {
     req.resume()
-    const body = { code: 'PayloadTooLarge', message: 'Request body too large' }
+    const body = {
+      code: 'PayloadTooLarge',
+      message: attachmentTooLargeMessage(),
+      maxBytes,
+    }
     logHttp(requestId, 'out', '/api/attachment/upload', body, 413)
     writeJson(res, 413, body, requestId)
     return 413
@@ -161,7 +158,8 @@ export async function handleAttachmentStreamUpload(
         if (tooLarge) {
           finish(413, {
             code: 'PayloadTooLarge',
-            message: 'Request body too large',
+            message: attachmentTooLargeMessage(),
+            maxBytes,
           })
           return
         }

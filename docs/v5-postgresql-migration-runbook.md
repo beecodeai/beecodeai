@@ -85,7 +85,7 @@ npm run v5:verify -- \
   --uploads "$V5_UPLOADS_OLDER"
 ```
 
-导入在单个 PostgreSQL 事务中按依赖顺序批量写入，显式 ID 完成后校正 identity sequence。数据库失败、引用审计失败或附件写入失败都会回滚并清理本轮 staging。验证必须报告并核对：表行数、ID/reference、Task Event、mention、墓碑/补桩、丢弃项、附件存在性/大小/sha256、抽样字段和 sequence。任一不一致均以非零退出。
+导入在单个 PostgreSQL 事务中按依赖顺序批量写入，显式 ID 完成后校正 identity sequence。超过 25 MiB 的附件保留原引用，跳过正文和附件行，并单独进入 `oversizedRefs` 报告；其他数据继续导入。数据库失败、引用审计失败或附件写入失败都会回滚并清理本轮 staging。验证必须报告并核对：表行数、ID/reference、Task Event、mention、墓碑/补桩、丢弃项、附件存在性/大小/sha256、超限附件清单、抽样字段和 sequence。任一不一致均以非零退出。
 
 失败后不要修补目标重跑：删除隔离数据库和附件 staging，重新从快照开始。
 

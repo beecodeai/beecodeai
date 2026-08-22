@@ -4,12 +4,17 @@
  * beecodeai upload --file <path>
  */
 
-import { link, open, readFile, unlink } from 'node:fs/promises'
+import { createWriteStream, openAsBlob } from 'node:fs'
+import { link, open, stat, unlink } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
+import { Readable, Transform } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import type { Command } from 'commander'
+import { FormData } from 'undici'
+import { ATTACHMENT_MAX_BYTES, attachmentTooLargeMessage } from '../../attachment-limits.js'
 import { attachmentDownloadPath, attachmentRelativePath } from '../../utils/attachment-ref.js'
 import { addPublicCommand } from '../public-command-metadata'
-import type { CliCommandServices } from '../runtime-services'
+import type { AttachmentFetchResponse, CliCommandServices } from '../runtime-services'
 
 const MIME_MAP: Record<string, string> = {
   // 图片
@@ -58,16 +63,20 @@ async function doUpload(filePath: string, services: CliCommandServices): Promise
   const fileName = basename(filePath)
   const ext = extname(filePath).toLowerCase().slice(1)
   const mimeType = MIME_MAP[ext] ?? 'application/octet-stream'
-  const payload = await readFile(filePath)
+  const fileStat = await stat(filePath)
+  if (!fileStat.isFile()) throw new Error('附件必须是常规文件')
+  if (fileStat.size > ATTACHMENT_MAX_BYTES) throw new Error(attachmentTooLargeMessage())
   const form = new FormData()
   form.set('taskId', String(services.requireTaskId()))
-  form.set('file', new Blob([payload], { type: mimeType }), fileName)
-  const response = await services.serverFetch('/api/attachment/upload', {
-    method: 'POST',
-    body: form,
-  })
-  if (!response.ok) throw await parseAttachmentError(response)
-  const result = await response.json()
+  form.set('file', await openAsBlob(filePath, { type: mimeType }), fileName)
+  const result = await services.withServerAttachmentFetch(
+    '/api/attachment/upload',
+    { method: 'POST', body: form as unknown as BodyInit },
+    async (response) => {
+      if (!response.ok) throw await parseAttachmentError(response)
+      return response.json()
+    },
+  )
   services.output(result, (data) => {
     const d = data as Record<string, unknown>
     services.write(`上传成功: ${d.attachmentRef}`)
@@ -78,15 +87,25 @@ function attachmentContext(services: CliCommandServices): { sessionId: number; t
   return { sessionId: services.requireSessionId(), taskId: services.requireTaskId() }
 }
 
-async function parseAttachmentError(response: Response): Promise<UploadCommandError> {
+async function parseAttachmentError(
+  response: AttachmentFetchResponse,
+): Promise<UploadCommandError> {
   const fallback = `HTTP ${response.status}`
   const value = await response.json().catch(() => null)
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return new UploadCommandError(fallback, 'HttpError', response.status)
+    return new UploadCommandError(
+      response.status === 413 ? attachmentTooLargeMessage() : fallback,
+      'HttpError',
+      response.status,
+    )
   }
   const detail = value as Record<string, unknown>
   return new UploadCommandError(
-    typeof detail.message === 'string' ? detail.message : fallback,
+    response.status === 413
+      ? attachmentTooLargeMessage()
+      : typeof detail.message === 'string'
+        ? detail.message
+        : fallback,
     typeof detail.code === 'string' ? detail.code : 'HttpError',
     response.status,
     typeof detail.maxBytes === 'number' ? detail.maxBytes : undefined,
@@ -100,32 +119,68 @@ async function downloadAttachment(
   services: CliCommandServices,
 ): Promise<void> {
   const relative = attachmentRelativePath(attachmentRef)
-  const response = await services.serverFetch(attachmentDownloadPath(attachmentRef))
-  if (!response.ok) throw await parseAttachmentError(response)
-
-  const bytes = Buffer.from(await response.arrayBuffer())
   const filename = basename(relative)
-  const mediaType = response.headers.get('content-type') || 'application/octet-stream'
   const targetDir = dirname(outputPath)
   const tempPath = join(targetDir, `.${basename(outputPath)}.beecodeai-${crypto.randomUUID()}.tmp`)
-  let handle: Awaited<ReturnType<typeof open>> | undefined
   try {
-    handle = await open(tempPath, 'wx', 0o600)
-    await handle.write(bytes)
-    await handle.sync()
-    await handle.close()
-    handle = undefined
-    await link(tempPath, outputPath)
-    await unlink(tempPath)
+    const result = await services.withServerAttachmentFetch(
+      attachmentDownloadPath(attachmentRef),
+      undefined,
+      async (response) => {
+        if (!response.ok) throw await parseAttachmentError(response)
+        if (!response.body) throw new Error('附件响应缺少正文')
+        const rawLength = response.headers.get('content-length')
+        const contentLength = rawLength === null ? undefined : Number(rawLength)
+        if (
+          contentLength !== undefined &&
+          (!Number.isSafeInteger(contentLength) || contentLength < 0)
+        ) {
+          await response.body.cancel()
+          throw new Error('附件响应长度无效')
+        }
+        if (contentLength !== undefined && contentLength > ATTACHMENT_MAX_BYTES) {
+          await response.body.cancel()
+          throw new Error(attachmentTooLargeMessage())
+        }
+
+        let size = 0
+        const limiter = new Transform({
+          transform(chunk: Buffer, _encoding, callback) {
+            size += chunk.length
+            callback(
+              size > ATTACHMENT_MAX_BYTES ? new Error(attachmentTooLargeMessage()) : null,
+              chunk,
+            )
+          },
+        })
+        const destination = createWriteStream(tempPath, { flags: 'wx', mode: 0o600 })
+        const source = Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0])
+        await pipeline(source, limiter, destination)
+        if (contentLength !== undefined && size !== contentLength) throw new Error('附件下载不完整')
+        return {
+          mediaType: response.headers.get('content-type') || 'application/octet-stream',
+          size,
+        }
+      },
+    )
+    const handle = await open(tempPath, 'r+')
+    try {
+      await handle.sync()
+    } finally {
+      await handle.close()
+    }
+    try {
+      await link(tempPath, outputPath)
+    } finally {
+      await unlink(tempPath).catch(() => undefined)
+    }
+    services.output({ path: outputPath, filename, ...result }, () =>
+      services.write(`下载成功: ${outputPath}`),
+    )
   } catch (error) {
-    await handle?.close().catch(() => undefined)
     await unlink(tempPath).catch(() => undefined)
     throw error
   }
-
-  services.output({ path: outputPath, filename, mediaType, size: bytes.length }, () =>
-    services.write(`下载成功: ${outputPath}`),
-  )
 }
 
 export function registerAttachmentCommands(program: Command, services: CliCommandServices): void {

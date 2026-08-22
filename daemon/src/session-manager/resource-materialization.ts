@@ -8,6 +8,8 @@ export type ResourceFailureReason =
   | 'remote_transient'
   | 'local_write_failed'
   | 'validation_failed'
+  | 'timeout'
+  | 'too_large'
   | 'conflict'
   | 'unknown'
 
@@ -36,6 +38,7 @@ export function classifyServerResourceError(error: unknown): ResourceMaterializa
   const code =
     error instanceof ServerRequestError || error instanceof RpcError ? error.code : undefined
   if (code && NOT_FOUND_CODES.has(code)) return new ResourceMaterializationError('not_found', false)
+  if (code === 'PayloadTooLarge') return new ResourceMaterializationError('too_large', false)
   if (code === 'InvalidParams' || code === 'ComputerDeleted')
     return new ResourceMaterializationError('invalid_config', false)
   if (error instanceof ServerRequestError) {
@@ -109,6 +112,8 @@ const FAILURE_MESSAGES: Record<ResourceFailureReason, string> = {
   remote_transient: '服务器暂时不可用',
   local_write_failed: '本地写入失败',
   validation_failed: '下载内容校验失败',
+  timeout: '下载超时',
+  too_large: '超过 25 MiB 上限',
   conflict: '本地内容冲突',
   unknown: '暂时不可用',
 }

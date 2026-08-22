@@ -56,7 +56,7 @@ POST /api/daemon/session/messages
 POST /api/daemon/session/messagesStream
 ```
 
-显式附件 upload/get/download/delete 由 CLI 或 Server 直连 Server。Daemon 仅在 Session catch-up/materialize 时下载当前 prompt 所需附件到 Session 隔离路径，不提供附件 HTTP proxy。
+显式附件 upload/get/download/delete 由 CLI 或 Server 直连 Server。Daemon 仅在 Session catch-up/materialize 时下载当前 prompt 所需附件到对应 Task 的 `uploads/` 隔离路径，不提供附件 HTTP proxy。
 
 ## 持久化
 

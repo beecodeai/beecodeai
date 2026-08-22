@@ -624,10 +624,21 @@ describe('SessionServerClient task event catch-up', () => {
 describe('SessionServerClient attachment download', () => {
   const ref = 'attachment://20260813/0198a123-4567-7890-abcd-ef0123456789.txt'
 
-  it('downloads exact bytes from the direct Attachment path', async () => {
+  it('returns the response stream and declared length without buffering the body', async () => {
+    let pulls = 0
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          pulls += 1
+          controller.enqueue(new TextEncoder().encode('hello'))
+          controller.close()
+        },
+      },
+      { highWaterMark: 0 },
+    )
     const request = vi.fn(
       async () =>
-        new Response(Buffer.from('hello'), {
+        new Response(body, {
           status: 200,
           headers: { 'content-type': 'text/plain', 'content-length': '5' },
         }),
@@ -638,17 +649,31 @@ describe('SessionServerClient attachment download', () => {
       fetch: request,
     })
 
-    await expect(client.downloadAttachment(ref)).resolves.toEqual({
-      bytes: Buffer.from('hello'),
+    const controller = new AbortController()
+    const downloaded = await client.downloadAttachment(ref, controller.signal)
+    expect(downloaded).toMatchObject({
+      body,
       contentLength: 5,
       filename: '0198a123-4567-7890-abcd-ef0123456789.txt',
       mediaType: 'text/plain',
     })
+    expect(pulls).toBe(0)
     expect(request.mock.calls[0][0]).toBe(
       'https://server.example/api/attachment/20260813/0198a123-4567-7890-abcd-ef0123456789.txt',
     )
-    expect(request.mock.calls[0][1]).toMatchObject({ method: 'GET' })
+    expect(request.mock.calls[0][1]).toMatchObject({ method: 'GET', signal: controller.signal })
     expect(request.mock.calls[0][1]).not.toHaveProperty('body')
+  })
+
+  it('rejects a successful response without a body', async () => {
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 859458,
+      fetch: async () => new Response(null, { status: 200 }),
+    })
+    await expect(client.downloadAttachment(ref, new AbortController().signal)).rejects.toThrow(
+      'Attachment response body is missing',
+    )
   })
 
   it('rejects a structured Server error without treating it as binary', async () => {
@@ -657,7 +682,7 @@ describe('SessionServerClient attachment download', () => {
       computerId: 859458,
       fetch: async () => json({ code: 'AttachmentNotFound', message: 'missing' }, 404),
     })
-    await expect(client.downloadAttachment(ref)).rejects.toThrow(
+    await expect(client.downloadAttachment(ref, new AbortController().signal)).rejects.toThrow(
       'Server request rejected: AttachmentNotFound',
     )
   })

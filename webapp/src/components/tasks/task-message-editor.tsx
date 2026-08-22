@@ -19,6 +19,7 @@ import { MentionEditor, type MentionEditorRef } from '@/components/mention-edito
 import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
 import { getFileIcon, truncateName } from '@/components/tasks/attachment-utils.js'
 import type { RepoListResponse } from '@/lib/schemas/repos-api.js'
+import { ATTACHMENT_MAX_BYTES, attachmentTooLargeMessage } from '@/lib/sdk/modules/attachment.js'
 import type { CredentialSummary } from '@/lib/sdk/modules/credential.js'
 import { getClient } from '@/services/agent-client.js'
 import type { TaskDraftAttachment } from '@/services/task-draft-store.js'
@@ -177,6 +178,17 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
         if (!client) {
           toast.error('上传服务未就绪，请稍后重试')
           return
+        }
+
+        const oversized = files.filter((file) => file.size > ATTACHMENT_MAX_BYTES)
+        if (oversized.length > 0) {
+          toast.error(
+            oversized.length === 1
+              ? `${oversized[0].name}: ${attachmentTooLargeMessage()}`
+              : `${oversized.length} 个文件超过 25 MiB 上限`,
+          )
+          files = files.filter((file) => file.size <= ATTACHMENT_MAX_BYTES)
+          if (files.length === 0) return
         }
 
         const pendingAttachments = files.map((file) => ({

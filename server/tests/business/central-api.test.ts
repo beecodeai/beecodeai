@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -861,6 +861,42 @@ describe('center secrets, workflow, context, and attachments', () => {
     const response = await fetch(`${base}/api/attachment/${path}`)
 
     expect(response.status).toBe(500)
+    expect(await response.json()).toEqual({
+      code: 'InternalError',
+      message: 'Attachment storage read failed',
+    })
+  })
+
+  it('rejects an oversized stored attachment before opening its file', async () => {
+    const id = '0198a123-4567-7890-abcd-ef0123456789'
+    await target.client.query(
+      `INSERT INTO "attachments" ("id","taskId","filename","extension","mediaType","sizeBytes","createdAt") VALUES ($1,NULL,'oversized.bin','bin','application/octet-stream',$2,$3)`,
+      [id, 25 * 1024 * 1024 + 1, Date.UTC(2026, 7, 15)],
+    )
+
+    const response = await fetch(`${base}/api/attachment/20260815/${id}.bin`)
+
+    expect(response.status).toBe(413)
+    expect(await response.json()).toEqual({
+      code: 'PayloadTooLarge',
+      message: '长期附件最大 25 MiB',
+      data: { maxBytes: 25 * 1024 * 1024 },
+    })
+  })
+
+  it('reports a stored attachment size mismatch before sending binary headers', async () => {
+    const form = new FormData()
+    form.set('file', new File([new Uint8Array([1, 2, 3])], 'mismatch.bin'))
+    const attachment = (await (
+      await fetch(`${base}/api/attachment/upload`, { method: 'POST', body: form })
+    ).json()) as { attachmentRef: string }
+    const path = rawAttachmentRef(attachment.attachmentRef)
+    writeFileSync(join(root, 'attachments', path), new Uint8Array([1, 2]))
+
+    const response = await fetch(`${base}/api/attachment/${path}`)
+
+    expect(response.status).toBe(500)
+    expect(response.headers.get('content-type')).toContain('application/json')
     expect(await response.json()).toEqual({
       code: 'InternalError',
       message: 'Attachment storage read failed',

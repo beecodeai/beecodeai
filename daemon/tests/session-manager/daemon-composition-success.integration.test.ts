@@ -411,8 +411,8 @@ describe('successful production Daemon Session composition', () => {
       const materializedPath = join(
         dir,
         'data',
-        'session-event-cache',
-        '335153',
+        'tasks',
+        '1013',
         'uploads',
         '20260813',
         'walking.txt',
@@ -538,7 +538,7 @@ describe('successful production Daemon Session composition', () => {
       )
       const cleanup = await post(daemonPort, 'daemon.task.cleanup', { taskId: 1013 })
       expect(cleanup).toEqual({ status: 200, body: { status: 'cleaned' } })
-      expect(existsSync(join(dir, 'data', 'session-event-cache', '335153'))).toBe(true)
+      expect(existsSync(join(dir, 'data', 'tasks', '1013', 'uploads'))).toBe(false)
       expect(existsSync(join(dir, 'data', 'session-materializations', '335153'))).toBe(true)
       expect(existsSync(join(dir, 'data', 'tasks', 't1', 'sessions', 's1.sqlite'))).toBe(false)
       expect(

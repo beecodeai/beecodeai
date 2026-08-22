@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { createAttachmentId } from './attachment-id.js'
+import { ATTACHMENT_MAX_BYTES, attachmentTooLargeMessage } from './attachment-limits.js'
 import {
   type AttachmentLocation,
   attachmentDate,
@@ -47,6 +48,21 @@ export async function commitAttachment(
   deps: ServerDependencies,
   input: z.infer<typeof AttachmentUploadMetadataSchema> & { tempPath: string; sizeBytes: number },
 ): Promise<Record<string, unknown>> {
+  if (
+    !Number.isSafeInteger(input.sizeBytes) ||
+    input.sizeBytes < 0 ||
+    input.sizeBytes > ATTACHMENT_MAX_BYTES
+  )
+    throw new RpcError('PayloadTooLarge', attachmentTooLargeMessage(), {
+      maxBytes: ATTACHMENT_MAX_BYTES,
+    })
+  const actual = await stat(input.tempPath)
+  if (actual.size > ATTACHMENT_MAX_BYTES)
+    throw new RpcError('PayloadTooLarge', attachmentTooLargeMessage(), {
+      maxBytes: ATTACHMENT_MAX_BYTES,
+    })
+  if (actual.size !== input.sizeBytes)
+    throw new RpcError('InternalError', 'Attachment size mismatch')
   if (input.taskId) {
     const [task] = await deps.db.orm
       .select({ id: tasks.id })

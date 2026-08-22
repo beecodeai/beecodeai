@@ -1,3 +1,4 @@
+import { closeSync, ftruncateSync, openSync } from 'node:fs'
 import { expect, test } from './fixtures'
 
 test.beforeEach(async ({ page }) => {
@@ -52,4 +53,23 @@ test('Task agent sheet mentions non-members without exposing membership mutation
     path: string
   }>
   expect(requests.filter((request) => request.path === '/api/task/updateAgents')).toHaveLength(0)
+})
+
+test('rejects an attachment over 25 MiB before upload', async ({ page }, testInfo) => {
+  const oversizedPath = testInfo.outputPath('oversized.bin')
+  const handle = openSync(oversizedPath, 'w')
+  ftruncateSync(handle, 25 * 1024 * 1024 + 1)
+  closeSync(handle)
+  const uploads: string[] = []
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/attachment/upload') uploads.push(request.url())
+  })
+
+  await page.goto('/')
+  await page.evaluate(() => history.pushState({}, '', '/home/tasks/31'))
+  await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')))
+  await page.locator('input[type="file"]').nth(1).setInputFiles(oversizedPath)
+
+  await expect(page.getByText('oversized.bin: 附件超过 25 MiB 上限')).toBeVisible()
+  expect(uploads).toEqual([])
 })

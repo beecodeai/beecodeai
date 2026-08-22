@@ -346,6 +346,45 @@ describe('EventCatchUpLane fail-closed recovery', () => {
     await lane.waitForIdle()
   })
 
+  it('close aborts an active admission call', async () => {
+    let admissionSignal: AbortSignal | undefined
+    const onError = vi.fn()
+    let started!: () => void
+    const active = new Promise<void>((resolve) => {
+      started = resolve
+    })
+    const lane = new EventCatchUpLane<Event>({
+      sessionId: 335153,
+      taskId: 1013,
+      persistedCursor: () => 0,
+      fetchPage: async (after) =>
+        after === 0
+          ? {
+              items: [{ id: 1, taskId: 1013, value: 'attachment' }],
+              readThroughEventId: 1,
+              hasMore: false,
+            }
+          : { items: [], readThroughEventId: after, hasMore: false },
+      admitBatch: async (_events, _isCurrent, _openingHighWaterMark, signal) => {
+        admissionSignal = signal
+        started()
+        await new Promise<void>((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+        })
+      },
+      onError,
+    })
+
+    lane.wake()
+    await active
+    lane.close()
+    await lane.waitForIdle()
+
+    expect(admissionSignal?.aborted).toBe(true)
+    expect(onError).not.toHaveBeenCalled()
+    expect(lane.error).toBeNull()
+  })
+
   it('rejects an unseen event at or below the requested cursor without admission', async () => {
     const admitBatch = vi.fn()
     const onError = vi.fn()
