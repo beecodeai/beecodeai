@@ -46,9 +46,11 @@ export function RuntimeSection({
         </Button>
       </div>
       <div className="px-4 pb-3">
-        {error && <p className="mb-2 text-sm text-destructive">{error}</p>}
         {loading && runtimeInfos.length === 0 ? (
           <p className="text-sm text-muted-foreground">正在读取…</p>
+        ) : error ? (
+          // 失败只表达一次事实：离线/出错时不能断言"没有可用工具"，故不叠加空态文案
+          <p className="text-sm text-muted-foreground">{error}</p>
         ) : runtimeInfos.length === 0 ? (
           <p className="text-sm text-muted-foreground">暂无可用的编程工具</p>
         ) : (

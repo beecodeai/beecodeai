@@ -64,7 +64,9 @@ describe('runtime info store', () => {
 
     await useRuntimeInfoStore.getState().fetchRuntimeInfos('alpha')
 
-    expect(useRuntimeInfoStore.getState().errorByComputerId.alpha).toBe('电脑离线')
+    expect(useRuntimeInfoStore.getState().errorByComputerId.alpha).toBe(
+      '电脑离线，暂时无法查看编程工具',
+    )
   })
 
   it('keeps one Computer usable when another fails and retries only the failed Computer', async () => {

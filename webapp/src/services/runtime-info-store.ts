@@ -63,7 +63,7 @@ export const useRuntimeInfoStore = create<RuntimeInfoState>()((set, get) => ({
         if (requestGeneration !== connectionGeneration) return
         const message =
           isSdkError(error) && error.code === 'ComputerOffline'
-            ? '电脑离线'
+            ? '电脑离线，暂时无法查看编程工具'
             : error instanceof Error
               ? error.message
               : '暂时无法获取编程工具信息'
