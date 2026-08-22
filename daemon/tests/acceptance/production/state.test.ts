@@ -13,6 +13,12 @@ describe('production acceptance execution state', () => {
       rounds: [1, 2],
       runtimes: REQUIRED_MANAGED_RUNTIME_TYPES,
     })
+    expect(createExecutionPlan({ diagnosticOnly: false, runtime: 'claude' })).toEqual({
+      diagnosticOnly: false,
+      phases: ['sourcePreflight', 'cleanBuild', 'artifactPreflight'],
+      rounds: [1, 2],
+      runtimes: ['claude'],
+    })
   })
 
   it('keeps diagnostic execution outside the formal two-round result', () => {

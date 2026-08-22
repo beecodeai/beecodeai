@@ -8,9 +8,15 @@ describe('production acceptance options', () => {
         diagnostic: false,
       }),
     ).toEqual({ diagnosticOnly: false, envFile: '/secure/acceptance.env', runtime: null })
+    expect(
+      parseProductionAcceptanceArgs(
+        ['--acceptance-env-file=/secure/acceptance.env', '--runtime=claude'],
+        { diagnostic: false },
+      ),
+    ).toEqual({ diagnosticOnly: false, envFile: '/secure/acceptance.env', runtime: 'claude' })
   })
 
-  it.each(['--runtime=claude', '--skip-webapp', '--keep-artifacts', '--mode=test'])(
+  it.each(['--skip-webapp', '--keep-artifacts', '--mode=test'])(
     'rejects formal scope reduction option %s',
     (option) => {
       expect(() =>
@@ -20,6 +26,15 @@ describe('production acceptance options', () => {
       ).toThrow(/not allowed in formal acceptance/)
     },
   )
+
+  it('rejects an unknown Runtime in formal mode', () => {
+    expect(() =>
+      parseProductionAcceptanceArgs(
+        ['--acceptance-env-file=/secure/acceptance.env', '--runtime=future'],
+        { diagnostic: false },
+      ),
+    ).toThrow(/Unsupported managed runtime type/)
+  })
 
   it('requires exactly one canonical runtime in diagnostic mode', () => {
     expect(

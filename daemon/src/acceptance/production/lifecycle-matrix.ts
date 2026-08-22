@@ -57,14 +57,17 @@ export function assertLifecycleMatrix(value: unknown): LifecycleMatrix {
   return value as LifecycleMatrix
 }
 
-export function assertRuntimeLifecycleResults(value: unknown): RuntimeLifecycleResult[] {
+export function assertRuntimeLifecycleResults(
+  value: unknown,
+  expectedRuntimeTypes: readonly ManagedRuntimeType[] = MANAGED_RUNTIME_TYPES,
+): RuntimeLifecycleResult[] {
   if (!Array.isArray(value)) throw new Error('Runtime lifecycle results must be an array')
-  if (value.length !== MANAGED_RUNTIME_TYPES.length)
+  if (value.length !== expectedRuntimeTypes.length)
     throw new Error(
-      `Runtime lifecycle results must contain exactly ${MANAGED_RUNTIME_TYPES.length} runtimes`,
+      `Runtime lifecycle results must contain exactly ${expectedRuntimeTypes.length} runtimes`,
     )
 
-  const expected = new Set<string>(MANAGED_RUNTIME_TYPES)
+  const expected = new Set<string>(expectedRuntimeTypes)
   const seen = new Set<string>()
   for (const item of value) {
     if (!item || typeof item !== 'object' || Array.isArray(item))
@@ -79,7 +82,7 @@ export function assertRuntimeLifecycleResults(value: unknown): RuntimeLifecycleR
     if (Object.values(lifecycle).every((verified) => verified !== true))
       throw new Error(`Runtime lifecycle result has no verified scenarios: ${result.runtimeType}`)
   }
-  for (const runtimeType of MANAGED_RUNTIME_TYPES) {
+  for (const runtimeType of expectedRuntimeTypes) {
     if (!seen.has(runtimeType)) throw new Error(`Missing runtime lifecycle result: ${runtimeType}`)
   }
   return value as RuntimeLifecycleResult[]
@@ -87,8 +90,9 @@ export function assertRuntimeLifecycleResults(value: unknown): RuntimeLifecycleR
 
 export function assertCompleteRuntimeLifecycleResults(
   value: unknown,
+  expectedRuntimeTypes: readonly ManagedRuntimeType[] = MANAGED_RUNTIME_TYPES,
 ): Array<{ runtimeType: ManagedRuntimeType; lifecycle: LifecycleMatrix }> {
-  const results = assertRuntimeLifecycleResults(value)
+  const results = assertRuntimeLifecycleResults(value, expectedRuntimeTypes)
   return results.map((result) => ({
     runtimeType: result.runtimeType,
     lifecycle: assertLifecycleMatrix(result.lifecycle),

@@ -185,6 +185,48 @@ describe('daemon session message SSE', () => {
     expect(buffer.listenerCount).toBe(0)
   })
 
+  it('ends an active stream after a recoverable dead terminal completes its live buffer', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'message-sse-dead-completed-'))
+    dirs.push(dir)
+    const storePath = join(dir, 's1.sqlite')
+    const writer = new SessionMessageWriter(335153, storePath)
+    append(writer, 'before worker crash')
+    const buffer = new SessionStreamBuffer(335153)
+    const port = await start(storePath, buffer)
+    const response = await open(port)
+    const reader = response.body!.getReader()
+    await expect(nextEvent(reader)).resolves.toMatchObject({ id: 2 })
+    await expectListenerCount(buffer, 1)
+
+    buffer.broadcast({
+      sessionId: 335153,
+      seq: 3,
+      timestamp: Date.now(),
+      event: {
+        kind: 'control_fact',
+        data: {
+          type: 'session-terminal',
+          reason: 'dead',
+          code: 'RUNTIME_WORKER_EXITED',
+          message: 'worker exited',
+        },
+      },
+    })
+    buffer.markCompleted()
+
+    await expect(nextEvent(reader)).resolves.toMatchObject({
+      id: 3,
+      event: {
+        seq: 3,
+        type: 'session-terminal',
+        data: { reason: 'dead', code: 'RUNTIME_WORKER_EXITED' },
+      },
+    })
+    await expect(reader.read()).resolves.toMatchObject({ done: true })
+    expect(buffer.listenerCount).toBe(0)
+    writer.close()
+  })
+
   it('relays committed lifecycle control facts in replay then live order', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'message-sse-lifecycle-'))
     dirs.push(dir)

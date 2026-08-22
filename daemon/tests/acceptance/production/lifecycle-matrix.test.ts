@@ -47,5 +47,6 @@ describe('production lifecycle matrix', () => {
     expect(() => assertRuntimeLifecycleResults([...results, results[0]!])).toThrow(
       'exactly 9 runtimes',
     )
+    expect(assertRuntimeLifecycleResults([results[0]], ['claude'])).toEqual([results[0]])
   })
 })

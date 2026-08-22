@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os'
 import { describe, expect, it, vi } from 'vitest'
 import {
   buildAcceptanceLoginProfile,
-  isCanonicalDaemonHealth,
   resolveProductionDaemonExecutable,
   resolveProductionDaemonLaunch,
   resolveProductionServerLaunch,
@@ -45,25 +44,6 @@ describe('production round process/readiness orchestration', () => {
     })
   })
 
-  it('accepts the compiled Daemon health response with its canonical build ID', () => {
-    expect(
-      isCanonicalDaemonHealth(
-        {
-          ok: true,
-          computerId: 483267,
-          buildId: '20260816223137-ffa8f34d6b21',
-        },
-        483267,
-      ),
-    ).toBe(true)
-    expect(
-      isCanonicalDaemonHealth(
-        { ok: true, computerId: 483267, buildId: 'development-build' },
-        483267,
-      ),
-    ).toBe(false)
-  })
-
   it('runs the x64 single-file Daemon artifact through the explicit daemon command', () => {
     expect(resolveProductionDaemonExecutable('/repo')).toBe(
       '/repo/daemon/dist/production/beecodeai-linux-x64',
@@ -86,12 +66,18 @@ describe('production round process/readiness orchestration', () => {
 
   it('starts compiled Server and Daemon through canonical readiness and always cleans in reverse order', async () => {
     const order: string[] = []
+    const obsoleteReadiness = {
+      waitDaemon: async () => {
+        throw new Error('obsolete direct Daemon readiness was called')
+      },
+    }
     const result = await runProductionRound(
       1,
       async ({ computerId, requestFacts }) => {
         order.push(`execute:${computerId}:${requestFacts.length}`)
       },
       {
+        ...obsoleteReadiness,
         createIsolation: async () => ({
           root: '/tmp/round-1',
           serverDatabaseName: 'beecodeai_test_rround1',
@@ -131,9 +117,6 @@ describe('production round process/readiness orchestration', () => {
           })
           return { pid: 2 }
         },
-        waitDaemon: async () => {
-          order.push('daemonHealth')
-        },
         waitRegistered: async () => {
           order.push('serverStatus')
         },
@@ -149,7 +132,6 @@ describe('production round process/readiness orchestration', () => {
       'computerCreate',
       'writeConfig',
       'startDaemon',
-      'daemonHealth',
       'serverStatus',
       'execute:483267:2',
       'stop:2',
@@ -161,6 +143,11 @@ describe('production round process/readiness orchestration', () => {
   it('SIGKILLs and replaces the installed Daemon while preserving the production round', async () => {
     const order: string[] = []
     let daemonPid = 20
+    const obsoleteReadiness = {
+      waitDaemon: async () => {
+        throw new Error('obsolete direct Daemon readiness was called after restart')
+      },
+    }
     await runProductionRound(
       3,
       async ({ restartDaemon }) => {
@@ -168,6 +155,7 @@ describe('production round process/readiness orchestration', () => {
         expect(restarted).toEqual({ previousPid: 20, currentPid: 21 })
       },
       {
+        ...obsoleteReadiness,
         createIsolation: async () => ({
           root: '/tmp/round-3',
           serverDatabaseName: 'beecodeai_test_rround3',
@@ -179,7 +167,6 @@ describe('production round process/readiness orchestration', () => {
         createComputer: async () => 772654,
         writeDaemonConfig: async () => undefined,
         startDaemon: () => ({ pid: daemonPid++ }),
-        waitDaemon: async () => order.push('daemon-ready'),
         waitRegistered: async () => order.push('registered'),
         killProcess: async (process: { pid: number }) => order.push(`kill:${process.pid}`),
         stopProcess: async (process: { pid: number }) => order.push(`stop:${process.pid}`),
@@ -188,10 +175,8 @@ describe('production round process/readiness orchestration', () => {
     )
 
     expect(order).toEqual([
-      'daemon-ready',
       'registered',
       'kill:20',
-      'daemon-ready',
       'registered',
       'stop:21',
       'stop:10',
@@ -220,7 +205,6 @@ it('reports failed operations only after attempting every cleanup step', async (
       createComputer: async () => 772653,
       writeDaemonConfig: async () => undefined,
       startDaemon: () => ({ pid: 2 }),
-      waitDaemon: async () => undefined,
       waitRegistered: async () => undefined,
       stopProcess: async (process: { pid: number }) => {
         order.push(`stop:${process.pid}`)

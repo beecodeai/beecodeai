@@ -64,7 +64,7 @@ export function parseAcceptanceEnv(content) {
     if (!value) throw new Error(`Acceptance env key is empty: ${configName}`)
     values[configName] = value
   }
-  for (const name of ACCEPTANCE_SECRET_NAMES) {
+  for (const name of [...ACCEPTANCE_SECRET_NAMES, ...ACCEPTANCE_CONFIG_NAMES]) {
     if (!Object.hasOwn(values, name)) throw new Error(`Missing acceptance env key: ${name}`)
   }
   return /** @type {Record<AcceptanceSecretName | AcceptanceConfigName, string>} */ (values)
