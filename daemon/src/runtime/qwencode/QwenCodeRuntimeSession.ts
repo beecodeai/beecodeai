@@ -15,6 +15,7 @@ import type {
   RuntimeInput,
 } from '../interface'
 import { InputInbox } from '../shared/input-inbox'
+import { toSDKMessage } from '../types'
 
 /** QwenCodeRuntimeSession 初始化参数 */
 export interface QwenCodeSessionInit {
@@ -31,6 +32,7 @@ export class QwenCodeRuntimeSession implements IRuntimeSession {
   private readonly inbox: InputInbox<QwenSDKUserMessage>
   private _closing = false
   private _dead = false
+  private interruptedResultPending = false
   private closePromise: Promise<void> | undefined
 
   constructor(init: QwenCodeSessionInit) {
@@ -70,6 +72,15 @@ export class QwenCodeRuntimeSession implements IRuntimeSession {
     for await (const msg of this.query) {
       const qmsg = msg
 
+      if (this.consumeInterruptedResult(qmsg)) {
+        yield {
+          raw: qmsg,
+          normalized: [toSDKMessage({ type: 'interrupted' })],
+          rawContentType: 'sdk_message',
+        }
+        continue
+      }
+
       // Internal telemetry / lifecycle events: keep raw for auditing,
       // skip normalized — they are never user-visible content.
       // Note: system/init is kept — it marks turn boundaries and carries
@@ -100,6 +111,7 @@ export class QwenCodeRuntimeSession implements IRuntimeSession {
   async interrupt(): Promise<void> {
     try {
       await this.query.interrupt()
+      this.interruptedResultPending = true
     } catch {
       // SDK 端 interrupt 抛错时忽略
     }
@@ -133,6 +145,25 @@ export class QwenCodeRuntimeSession implements IRuntimeSession {
         message: 'Qwen Code SDK getContextUsage() 调用失败。',
       }
     }
+  }
+
+  private consumeInterruptedResult(message: unknown): boolean {
+    if (!this.interruptedResultPending || typeof message !== 'object' || message === null) {
+      return false
+    }
+    const result = message as {
+      type?: unknown
+      subtype?: unknown
+      is_error?: unknown
+      error?: { message?: unknown }
+    }
+    if (result.type !== 'result') return false
+    this.interruptedResultPending = false
+    return (
+      result.subtype === 'error_during_execution' &&
+      result.is_error === true &&
+      result.error?.message === 'Operation cancelled.'
+    )
   }
 }
 
