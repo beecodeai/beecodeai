@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { SessionServerClient } from '../../src/session-manager/server-client'
+import { ServerRequestError, SessionServerClient } from '../../src/session-manager/server-client'
 
 const validContext = {
   session: { id: 335153, taskId: 1013, agentId: 603396, computerId: 859458 },
@@ -90,6 +90,37 @@ function json(body: unknown, status = 200) {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('SessionServerClient', () => {
+  it('preserves canonical Server error codes for resource classification', async () => {
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 859458,
+      fetch: async () => json({ code: 'ObjectNotFound', message: 'secret remote body' }, 404),
+    })
+
+    const error = await client.materializeCredential(335153, 138918).catch((value) => value)
+    expect(error).toBeInstanceOf(ServerRequestError)
+    expect(error).toMatchObject({ code: 'ObjectNotFound', status: 404 })
+  })
+
+  it('does not expose Server error bodies for shared RPC error codes', async () => {
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 859458,
+      fetch: async () =>
+        json(
+          { code: 'InternalError', message: 'secret remote body', data: { token: 'secret' } },
+          500,
+        ),
+    })
+
+    const error = await client.materializeProvider(335153, 462068).catch((value) => value)
+    expect(error).toMatchObject({
+      code: 'InternalError',
+      message: 'Server request rejected: InternalError',
+    })
+    expect(error.data).toBeUndefined()
+  })
+
   it('accepts canonical context with future fields and verifies the ensured relationship and computer', async () => {
     vi.stubGlobal(
       'fetch',

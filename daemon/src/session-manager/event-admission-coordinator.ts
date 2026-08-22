@@ -1,5 +1,6 @@
 import { posix, resolve, sep } from 'node:path'
 import type { TaskEvent } from '../schemas/task-events'
+import type { AttachmentDelivery } from '../services/event-formatter'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
 import { extractAttachmentRelpaths } from '../utils/markdown-attachments'
 import type { MaterializedAttachment } from './attachment-materializer'
@@ -61,10 +62,16 @@ export class EventAdmissionCoordinator {
           if (!isCurrent()) return
           const expectedRefs = new Set(refs)
           const uploadsRoot = resolve(this.options.uploadsRoot(request.sessionId))
-          const attachmentPaths: Record<string, string> = {}
+          const attachmentPaths: Record<string, AttachmentDelivery> = {}
           for (const item of materialized) {
             if (!expectedRefs.has(item.ref) || attachmentPaths[item.ref])
               throw new Error('Attachment path mapping does not match requested refs')
+            if (item.error && !item.path) {
+              attachmentPaths[item.ref] = { error: item.error }
+              continue
+            }
+            if (!item.path || item.error)
+              throw new Error('Attachment materialization result is invalid')
             const relative = item.ref.slice('attachment://'.length)
             const expectedPath = resolve(uploadsRoot, ...relative.split('/'))
             const canonicalPath = resolve(item.path)
@@ -75,7 +82,7 @@ export class EventAdmissionCoordinator {
               posix.normalize(relative) !== relative
             )
               throw new Error('Attachment path mapping is outside the Session uploads root')
-            attachmentPaths[item.ref] = canonicalPath
+            attachmentPaths[item.ref] = { path: canonicalPath }
           }
           if (Object.keys(attachmentPaths).length !== expectedRefs.size)
             throw new Error('Attachment path mapping is incomplete')

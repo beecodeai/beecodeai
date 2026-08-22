@@ -85,7 +85,7 @@ describe('SessionAttachmentMaterializer', () => {
     expect(download).not.toHaveBeenCalled()
   })
 
-  it('keeps the whole batch unpublished when one download is truncated', async () => {
+  it('keeps successful attachments when another download is truncated', async () => {
     const base = await root()
     const materializer = new SessionAttachmentMaterializer({
       root: base,
@@ -98,8 +98,16 @@ describe('SessionAttachmentMaterializer', () => {
     })
     await expect(
       materializer.materialize(335153, ['attachment://date/good', 'attachment://date/bad']),
-    ).rejects.toThrow('Attachment length mismatch')
-    await expect(lstat(join(base, String(335153), 'uploads', 'date', 'good'))).rejects.toThrow()
+    ).resolves.toEqual([
+      {
+        ref: 'attachment://date/good',
+        path: join(base, String(335153), 'uploads', 'date', 'good'),
+      },
+      { ref: 'attachment://date/bad', error: '下载内容校验失败' },
+    ])
+    expect(await readFile(join(base, String(335153), 'uploads', 'date', 'good'), 'utf8')).toBe(
+      'complete',
+    )
     await expect(lstat(join(base, String(335153), 'uploads', 'date', 'bad'))).rejects.toThrow()
   })
 
@@ -123,7 +131,7 @@ describe('SessionAttachmentMaterializer', () => {
     await expect(lstat(join(outside, 'file'))).rejects.toThrow()
   })
 
-  it('reuses only byte-identical immutable files and rejects conflicts', async () => {
+  it('reuses only byte-identical immutable files and reports conflicts', async () => {
     const base = await root()
     const target = join(base, String(335153), 'uploads', 'date')
     await mkdir(target, { recursive: true })
@@ -137,9 +145,9 @@ describe('SessionAttachmentMaterializer', () => {
         filename: 'file',
       }),
     })
-    await expect(materializer.materialize(335153, ['attachment://date/file'])).rejects.toThrow(
-      'Attachment content conflict',
-    )
+    await expect(materializer.materialize(335153, ['attachment://date/file'])).resolves.toEqual([
+      { ref: 'attachment://date/file', error: '本地内容冲突' },
+    ])
     expect(await readFile(join(target, 'file'), 'utf8')).toBe('old')
   })
 

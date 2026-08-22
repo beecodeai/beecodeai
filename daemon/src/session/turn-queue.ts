@@ -1,4 +1,5 @@
 import type { TaskEvent } from '../schemas/task-events'
+import type { AttachmentDelivery } from '../services/event-formatter'
 
 /**
  * TurnQueue 元素类型 — 支持两种投递来源。
@@ -13,7 +14,7 @@ export type QueuedTaskEvent =
       kind: 'task-event'
       event: TaskEvent
       source: 'history' | 'live'
-      attachmentPaths?: Readonly<Record<string, string>>
+      attachmentPaths?: Readonly<Record<string, AttachmentDelivery>>
     }
   | {
       kind: 'synthetic-prompt'

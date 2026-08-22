@@ -19,7 +19,7 @@ export async function readAttachmentBinary(
   try {
     bytes = await readFile(attachmentFilePath(ctx.deps.attachmentDir, location))
   } catch {
-    throw new RpcError('ObjectNotFound', 'Attachment not found')
+    throw new RpcError('InternalError', 'Attachment storage read failed')
   }
   return { kind: 'binary', bytes, filename: row.filename, mediaType: row.mediaType }
 }

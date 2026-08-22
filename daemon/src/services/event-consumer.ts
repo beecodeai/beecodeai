@@ -24,7 +24,7 @@ import { advanceConsumedEventId, getOrCreateSessionCheckpoint } from '../db/sess
 import type { TaskEvent } from '../schemas/task-events'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
 import { buildFirstPrompt, type FirstPromptContext } from './event-first-prompt'
-import { formatBatch } from './event-formatter'
+import { type AttachmentDelivery, formatBatch } from './event-formatter'
 
 /** consumeEvents 产出的一批事件 */
 export interface EventBatch {
@@ -99,7 +99,7 @@ export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator
 
     // 过滤 + 去重（仅真实事件）
     const filtered: TaskEvent[] = []
-    const attachmentPaths: Record<string, string> = {}
+    const attachmentPaths: Record<string, AttachmentDelivery> = {}
     for (const item of realItems) {
       if (item.event.id <= lastConsumed) continue
       lastConsumed = item.event.id

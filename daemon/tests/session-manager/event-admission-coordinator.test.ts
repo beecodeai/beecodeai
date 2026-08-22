@@ -128,30 +128,40 @@ describe('EventAdmissionCoordinator', () => {
     await expect(queue.drainAll()).resolves.toMatchObject([{ event: { id: 1 } }])
   })
 
-  it('admits nothing and retries the same page when any attachment fails', async () => {
+  it('admits the page with an attachment failure result', async () => {
     const queue = new TurnQueue<QueuedTaskEvent>()
     const cursors: number[] = []
     const coordinator = new EventAdmissionCoordinator({
       persistedCursor: () => 0,
       fetchPage: async (request) => {
         cursors.push(request.afterEventId)
-        return {
-          items: [comment(1, '[a](attachment://date/a)')],
-          readThroughEventId: 1,
-          hasMore: false,
-        }
+        return request.afterEventId === 0
+          ? {
+              items: [comment(1, '[a](attachment://date/a)')],
+              readThroughEventId: 1,
+              hasMore: false,
+            }
+          : { items: [], readThroughEventId: request.afterEventId, hasMore: false }
       },
-      materialize: vi.fn().mockRejectedValue(new Error('attachment 404')),
+      materialize: vi.fn(async () => [
+        { ref: 'attachment://date/a', error: '不存在，可能已被移除' },
+      ]),
       uploadsRoot: (sessionId) => `/cache/${sessionId}/uploads`,
       queueForSession: () => queue,
-      sleep: async () => new Promise(() => undefined),
     })
     coordinator.wake({ sessionId: 335153, taskId: 1013, agentId: 603396 })
-    await vi.waitFor(() => expect(coordinator.error(335153)).toBeInstanceOf(Error))
-    expect(cursors).toEqual([0])
+    await coordinator.waitForIdle(335153)
+    expect(cursors).toEqual([0, 1])
     coordinator.close(335153)
     queue.close()
-    await expect(queue.drainAll()).resolves.toEqual([])
+    await expect(queue.drainAll()).resolves.toMatchObject([
+      {
+        event: { id: 1 },
+        attachmentPaths: {
+          'attachment://date/a': { error: '不存在，可能已被移除' },
+        },
+      },
+    ])
   })
 
   it('does not admit when the Session closes while materialization is in flight', async () => {
@@ -345,13 +355,9 @@ describe('EventAdmissionCoordinator', () => {
       expect(items[0]).toMatchObject({
         kind: 'task-event',
         attachmentPaths: {
-          'attachment://date/shared.txt': resolve(
-            root,
-            String(sessionId),
-            'uploads',
-            'date',
-            'shared.txt',
-          ),
+          'attachment://date/shared.txt': {
+            path: resolve(root, String(sessionId), 'uploads', 'date', 'shared.txt'),
+          },
         },
       })
     }

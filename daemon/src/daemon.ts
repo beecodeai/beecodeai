@@ -163,8 +163,8 @@ export class Daemon {
         for (const sessionId of sessionManager.listRuntimeSessionIds()) {
           try {
             sessionManager.eventsAvailable(sessionId)
-          } catch (error) {
-            console.error(`[event-catch-up] register wake failed for session ${sessionId}:`, error)
+          } catch {
+            console.error(`[event-catch-up] register wake failed for session ${sessionId}`)
           }
         }
       },
@@ -180,6 +180,8 @@ export class Daemon {
       materialize: (request, credential, signal) =>
         credentials.materialize(request, credential, signal),
       rollback: (sessionId) => credentials.rollback(sessionId),
+      cleanupCredential: (sessionId, credentialId) =>
+        credentials.cleanupCredential(sessionId, credentialId),
       credentialRoot,
       onStatusChanged: () => statusReporter.changed(),
     }).manager

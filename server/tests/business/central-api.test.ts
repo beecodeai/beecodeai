@@ -849,6 +849,24 @@ describe('center secrets, workflow, context, and attachments', () => {
     expect((await response.arrayBuffer()).byteLength).toBe(0)
   })
 
+  it('reports a missing stored attachment file as an internal read failure', async () => {
+    const form = new FormData()
+    form.set('file', new File([new Uint8Array([1, 2, 3])], 'missing.bin'))
+    const attachment = (await (
+      await fetch(`${base}/api/attachment/upload`, { method: 'POST', body: form })
+    ).json()) as { attachmentRef: string }
+    const path = rawAttachmentRef(attachment.attachmentRef)
+    rmSync(join(root, 'attachments', path))
+
+    const response = await fetch(`${base}/api/attachment/${path}`)
+
+    expect(response.status).toBe(500)
+    expect(await response.json()).toEqual({
+      code: 'InternalError',
+      message: 'Attachment storage read failed',
+    })
+  })
+
   it('reuses an Attachment reference across Tasks without copying bytes or changing its source', async () => {
     await rpc('repo/create', {
       name: 'Fixture repo source',

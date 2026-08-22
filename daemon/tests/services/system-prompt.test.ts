@@ -13,6 +13,15 @@ import { describe, expect, it } from 'vitest'
 import { buildSystemPrompt } from '../../src/services/system-prompt'
 
 describe('buildSystemPrompt', () => {
+  it('明确说明主代码库准备失败时当前目录仅是 best effort 内容', () => {
+    const result = buildSystemPrompt({
+      ...baseContext,
+      repoPreparationWarning: '代码库本次没有准备好，当前工作目录可能是已有旧内容或空白目录。',
+    })
+    expect(result).toContain('代码库本次没有准备好')
+    expect(result).toContain('已有旧内容或空白目录')
+  })
+
   it('注入稳定排序的 Effective Memory，并说明优先级与维护标准', () => {
     const result = buildSystemPrompt({
       ...baseContext,

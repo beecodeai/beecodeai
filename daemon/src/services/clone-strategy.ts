@@ -44,8 +44,8 @@ async function cloneWithCoW(cachePath: string, tmpWorkdir: string): Promise<bool
     await cleanupDir(tmpWorkdir)
     await execFileAsync('cp', ['--reflink=always', '-r', `${cachePath}/.`, tmpWorkdir])
     return true
-  } catch (err) {
-    console.error('[clone-strategy] CoW failed:', err instanceof Error ? err.message : String(err))
+  } catch {
+    console.error('[clone-strategy] CoW clone failed')
     return false
   }
 }
@@ -78,11 +78,8 @@ async function cloneWithReference(
       tmpWorkdir,
     )
     return true
-  } catch (err) {
-    console.error(
-      '[clone-strategy] Reference clone failed:',
-      err instanceof Error ? err.message : String(err),
-    )
+  } catch {
+    console.error('[clone-strategy] Reference clone failed')
     return false
   }
 }
@@ -146,7 +143,7 @@ export async function cloneToWorkdir(
       await hydrateWorkdirCache(tmpWorkdir, preparedCache)
     } catch (error) {
       const warning = formatWorkdirCacheWarning(error)
-      console.error(`[clone-strategy] ${warning}`)
+      console.error('[clone-strategy] Workdir cache hydration failed; using source-only workdir')
       await cloneSourceToTemp(repoId, cachePath, gitUrl, branch, tmpWorkdir)
       await replaceWorkdir(tmpWorkdir, workdir)
       return warning

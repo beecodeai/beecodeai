@@ -79,6 +79,51 @@ describe('event delivery context', () => {
     expect(prompt).toContain('<referenced-repo id="23">')
   })
 
+  it('adds a mentioned repository associated credentials after the same event', () => {
+    const credential = formatCredentialContext({
+      credential: {
+        credentialId: 15,
+        name: 'repo token',
+        instructions: '',
+        envKeys: [],
+        files: [],
+      },
+      root: '/materializations',
+      sessionId: 77,
+    })
+    const repo = formatReferencedRepoContext({
+      repo: { id: 23, gitUrl: null, branch: null, description: null },
+      path: '/references/23',
+    })
+    const prompt = (formatBatch as unknown as (...args: unknown[]) => string)(
+      [
+        {
+          id: 1,
+          taskId: 9,
+          authorId: null,
+          authorType: 'human',
+          authorTaskId: null,
+          createdAt: 1,
+          type: 'comment',
+          content: '[repo](mention://repo/23)',
+        },
+      ],
+      7,
+      false,
+      undefined,
+      {
+        credentials: new Map([[15, credential]]),
+        referencedRepos: new Map([[23, repo]]),
+        repoCredentials: new Map([[23, [15]]]),
+      },
+    )
+
+    expect(prompt.indexOf('<credential id="15"')).toBeGreaterThan(-1)
+    expect(prompt.indexOf('<credential id="15"')).toBeLessThan(
+      prompt.indexOf('<referenced-repo id="23">'),
+    )
+  })
+
   it('keeps Task and main Repo credentials in their distinct initial-prompt sections', () => {
     const taskCredential = formatCredentialContext({
       credential: {

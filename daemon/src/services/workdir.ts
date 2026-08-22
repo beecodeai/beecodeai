@@ -7,7 +7,6 @@
  */
 
 import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join, normalize, relative, sep } from 'node:path'
 import { getDiskCapacityService } from '../resources/disk-capacity'
@@ -88,21 +87,9 @@ export async function cloneRepo(
   // 检测 remote URL 是否变更
   if (existsSync(gitDir)) {
     const currentRemoteUrl = await getWorkdirRemoteUrl(workdir)
-    if (currentRemoteUrl !== null && currentRemoteUrl !== repo.gitUrl) {
-      console.log(
-        `[workdir] Remote URL changed (${currentRemoteUrl} → ${repo.gitUrl}), re-cloning to ${workdir}`,
-      )
-      try {
-        await rm(workdir, { recursive: true, force: true })
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
-        console.error(`[workdir] Failed to remove old workdir ${workdir}:`, message)
-        return message
-      }
-      // 继续执行克隆逻辑
-    } else {
-      return null
-    }
+    if (currentRemoteUrl === null) return 'Existing Git workdir is unreadable'
+    if (currentRemoteUrl === repo.gitUrl) return null
+    console.log(`[workdir] Repo ${repo.id} remote changed; preparing replacement`)
   }
 
   try {
@@ -115,14 +102,12 @@ export async function cloneRepo(
       repo.workdirCacheJson,
     )
     if (warning) {
-      console.warn(`[workdir] Clone warning for ${repo.gitUrl}: ${warning}`)
-      return warning
+      console.warn(`[workdir] Repo ${repo.id} cache unavailable; using source-only workdir`)
     }
     return null
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    console.error(`[workdir] Failed to clone ${repo.gitUrl} to ${workdir}:`, message)
-    return message
+    console.error(`[workdir] Repo ${repo.id} clone failed`)
+    return error instanceof Error ? error.message : 'Clone failed'
   }
 }
 
@@ -212,8 +197,8 @@ export function resolveExistingSubdir(
   let candidate: string
   try {
     candidate = resolveSubdir(cloneRoot, subdirectory)
-  } catch (error) {
-    return fallbackSubdirectory(cloneRoot, subdirectory, errorMessage(error))
+  } catch {
+    return fallbackSubdirectory(cloneRoot, subdirectory, '路径配置无效')
   }
 
   let stat: ReturnType<typeof statSync>
@@ -237,8 +222,8 @@ export function resolveExistingSubdir(
     ) {
       return fallbackSubdirectory(cloneRoot, subdirectory, '真实路径超出仓库范围')
     }
-  } catch (error) {
-    return fallbackSubdirectory(cloneRoot, subdirectory, `真实路径校验失败: ${errorMessage(error)}`)
+  } catch {
+    return fallbackSubdirectory(cloneRoot, subdirectory, '真实路径校验失败')
   }
 
   return { cwd: candidate, warning: null }
@@ -253,10 +238,6 @@ function fallbackSubdirectory(
     cwd: cloneRoot,
     warning: `配置的工作子目录 \`${subdirectory}\` 无效（${reason}），已回退到仓库根目录。请修正 Repo 配置；初始化脚本不能再负责创建该目录。`,
   }
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 /**
@@ -313,10 +294,10 @@ export function prepareLocalPath(localPath: string): {
   if (!existsSync(normalized)) {
     try {
       mkdirSync(normalized, { recursive: true })
-      console.log(`[workdir] Created localPath directory: ${normalized}`)
+      console.log('[workdir] Created configured localPath directory')
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
-      console.error(`[workdir] Failed to create localPath directory ${normalized}:`, message)
+      console.error('[workdir] Failed to create configured localPath directory')
       return {
         workdir: normalized,
         error: `无法创建固定路径目录: ${message}`,

@@ -10,7 +10,7 @@
  */
 import type { TaskEvent } from '../schemas/task-events'
 import type { EventDeliveryContext } from './event-delivery-context'
-import { formatBatch } from './event-formatter'
+import { type AttachmentDelivery, formatBatch } from './event-formatter'
 import { getEffectiveWorkflowStage } from './task-workflow'
 
 export interface FirstPromptContext {
@@ -104,7 +104,7 @@ export function buildFirstPrompt(
   selfAgentId: number,
   ctx: FirstPromptContext,
   isSoleAgent = false,
-  attachmentPaths?: Readonly<Record<string, string>>,
+  attachmentPaths?: Readonly<Record<string, AttachmentDelivery>>,
 ): string {
   const { task } = ctx
   const stageHint = resolveStageHint(task)

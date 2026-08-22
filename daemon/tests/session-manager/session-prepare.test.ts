@@ -69,8 +69,13 @@ describe('createSessionPrepare', () => {
     ])
   })
 
-  it('never opens runtime when any strict Server/materialize step fails', async () => {
-    const openRuntime = vi.fn()
+  it('continues with an independent failure when an optional credential is unavailable', async () => {
+    const runtime = { close: vi.fn(), status: () => 'idle' as const }
+    const openRuntime = vi.fn(async (_request, materialization) => {
+      expect(materialization.credentials).toEqual([])
+      expect(materialization.credentialFailures).toEqual(new Map([[150227, 'not_found']]))
+      return runtime
+    })
     const prepare = createSessionPrepare({
       server: {
         getExecutionContext: async () =>
@@ -81,7 +86,10 @@ describe('createSessionPrepare', () => {
             referencedRepos: [],
           }) as never,
         materializeCredential: async () => {
-          throw new Error('invalid credential')
+          const { ResourceMaterializationError } = await import(
+            '../../src/session-manager/resource-materialization'
+          )
+          throw new ResourceMaterializationError('not_found', false)
         },
         materializeProvider: vi.fn(),
       },
@@ -91,8 +99,8 @@ describe('createSessionPrepare', () => {
     })
     await expect(
       prepare({ sessionId: 335153, taskId: 1013, agentId: 603396 }, new AbortController().signal),
-    ).rejects.toThrow('invalid credential')
-    expect(openRuntime).not.toHaveBeenCalled()
+    ).resolves.toBe(runtime)
+    expect(openRuntime).toHaveBeenCalledOnce()
   })
 
   it('checks abort after every await boundary', async () => {
@@ -117,9 +125,12 @@ describe('createSessionPrepare', () => {
     expect(openRuntime).not.toHaveBeenCalled()
   })
 
-  it('rolls back all materialized assets when a later credential fails', async () => {
+  it('keeps successful credentials when a later credential fails', async () => {
     const rollback = vi.fn(async () => undefined)
-    const openRuntime = vi.fn()
+    const openRuntime = vi.fn(async (_request, materialization) => {
+      expect(materialization.credentials.map((item) => item.credentialId)).toEqual([859458])
+      expect(materialization.credentialFailures).toEqual(new Map([[140408, 'not_found']]))
+    })
     const twoCredentials = {
       ...context,
       task: { credentialIds: [859458] },
@@ -129,17 +140,22 @@ describe('createSessionPrepare', () => {
     const prepare = createSessionPrepare({
       server: {
         getExecutionContext: async () => twoCredentials,
-        materializeCredential: vi
-          .fn()
-          .mockResolvedValueOnce({
+        materializeCredential: vi.fn(async (_sessionId, credentialId) => {
+          if (credentialId === 140408) {
+            const { ResourceMaterializationError } = await import(
+              '../../src/session-manager/resource-materialization'
+            )
+            throw new ResourceMaterializationError('not_found', false)
+          }
+          return {
             credentialId: 859458,
             name: 'Fixture credential',
             instructions: '',
             envKeys: [],
             envText: 'CANARY',
             files: [],
-          })
-          .mockRejectedValueOnce(new Error('second credential failed')),
+          }
+        }),
         materializeProvider: vi.fn(),
       },
       materialize: vi.fn(async () => undefined),
@@ -148,9 +164,9 @@ describe('createSessionPrepare', () => {
     })
     await expect(
       prepare({ sessionId: 335153, taskId: 1013, agentId: 603396 }, new AbortController().signal),
-    ).rejects.toThrow('second credential failed')
-    expect(rollback).toHaveBeenCalledWith(335153)
-    expect(openRuntime).not.toHaveBeenCalled()
+    ).resolves.toBeUndefined()
+    expect(rollback).not.toHaveBeenCalled()
+    expect(openRuntime).toHaveBeenCalledOnce()
   })
 
   it('rolls back materialized assets when provider or Runtime opening fails', async () => {

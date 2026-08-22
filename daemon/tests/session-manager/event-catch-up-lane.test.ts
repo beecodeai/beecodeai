@@ -292,6 +292,60 @@ describe('EventCatchUpLane', () => {
 })
 
 describe('EventCatchUpLane fail-closed recovery', () => {
+  it('uses bounded backoff and waits for a later wake after the retry window is exhausted', async () => {
+    let now = 0
+    let available = false
+    const delays: number[] = []
+    const fetchPage = vi.fn(async () => {
+      if (!available) throw new Error('server unavailable')
+      return { items: [], readThroughEventId: 0, hasMore: false }
+    })
+    const lane = new EventCatchUpLane<Event>({
+      sessionId: 335153,
+      taskId: 1013,
+      persistedCursor: () => 0,
+      fetchPage,
+      admitBatch: vi.fn(),
+      now: () => now,
+      retryWindowMs: 21_101,
+      sleep: async (delay) => {
+        delays.push(delay)
+        now += delay
+      },
+    })
+
+    lane.wake()
+    await lane.waitForIdle()
+
+    expect(delays).toEqual([100, 1_000, 5_000, 15_000])
+    expect(fetchPage).toHaveBeenCalledTimes(5)
+    expect(lane.error).toBeInstanceOf(Error)
+
+    available = true
+    lane.wake()
+    await lane.waitForIdle()
+    expect(fetchPage).toHaveBeenCalledTimes(6)
+    expect(lane.error).toBeNull()
+  })
+
+  it('close interrupts a pending retry wait', async () => {
+    const lane = new EventCatchUpLane<Event>({
+      sessionId: 335153,
+      taskId: 1013,
+      persistedCursor: () => 0,
+      fetchPage: async () => {
+        throw new Error('server unavailable')
+      },
+      admitBatch: vi.fn(),
+      sleep: async () => new Promise(() => undefined),
+    })
+
+    lane.wake()
+    await vi.waitFor(() => expect(lane.error).toBeInstanceOf(Error))
+    lane.close()
+    await lane.waitForIdle()
+  })
+
   it('rejects an unseen event at or below the requested cursor without admission', async () => {
     const admitBatch = vi.fn()
     const onError = vi.fn()

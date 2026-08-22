@@ -424,6 +424,22 @@ describe('formatTaskEvent — XML 格式化', () => {
       expect(out).toContain('/uploads/20260617/0197e1a2-b3c4-7568-9abc-def012345678.png')
     })
 
+    it('附件失败时保留评论正文并在路径位置说明不可用', () => {
+      const ref = 'attachment://20260617/private.txt'
+      const event = makeEvent({
+        type: 'comment',
+        authorId: null,
+        authorType: 'human',
+        content: `请看 [附件](${ref})`,
+      })
+      const out = formatTaskEvent(event, 529838, false, {
+        [ref]: { error: '网络暂时不可用' },
+      })
+      expect(out).toContain(`请看 [附件](${ref})`)
+      expect(out).toContain(`${ref} → 不可用：网络暂时不可用`)
+      expect(out).not.toContain('private.txt → /')
+    })
+
     it('多个 attachment:// 链接 → 原文各自完整，映射各自给出', () => {
       const event = makeEvent({
         type: 'comment',

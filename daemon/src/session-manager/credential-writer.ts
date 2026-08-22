@@ -83,4 +83,11 @@ export class SessionCredentialWriter {
     ensureDirectory(this.root, true)
     rmSync(join(this.root, safeComponent(String(sessionId))), { recursive: true, force: true })
   }
+
+  async cleanupCredential(sessionId: number, credentialId: number): Promise<void> {
+    rmSync(join(this.root, safeComponent(String(sessionId)), safeComponent(String(credentialId))), {
+      recursive: true,
+      force: true,
+    })
+  }
 }

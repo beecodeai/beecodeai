@@ -2,6 +2,11 @@ import { constants } from 'node:fs'
 import { access, lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, posix, resolve, sep } from 'node:path'
 import { attachmentRelativePath } from '../utils/attachment-ref.js'
+import {
+  classifyServerResourceError,
+  materializeResource,
+  resourceFailureMessage,
+} from './resource-materialization'
 
 export interface DownloadedAttachment {
   bytes: Buffer
@@ -12,20 +17,13 @@ export interface DownloadedAttachment {
 
 export interface MaterializedAttachment {
   ref: string
-  path: string
+  path?: string
+  error?: string
 }
 
 export interface SessionAttachmentMaterializerOptions {
   root: string
   download(sessionId: number, attachmentRef: string): Promise<DownloadedAttachment>
-}
-
-interface PreparedFile {
-  ref: string
-  relativePath: string
-  temporaryPath: string
-  destinationPath: string
-  bytes: Buffer
 }
 
 function assertCanonicalSessionId(sessionId: number): void {
@@ -72,57 +70,62 @@ export class SessionAttachmentMaterializer {
     const sessionRoot = join(this.root, String(sessionId))
     const uploadsRoot = join(sessionRoot, 'uploads')
     const stagingRoot = join(sessionRoot, '.attachment-staging', crypto.randomUUID())
-    const prepared: PreparedFile[] = []
-    const published: string[] = []
+    const results: MaterializedAttachment[] = []
 
     try {
       await mkdir(stagingRoot, { recursive: true, mode: 0o700 })
-      for (const ref of unique) {
+      for (const [index, ref] of unique.entries()) {
         const relativePath = attachmentRelativePath(ref)
         const destinationPath = join(uploadsRoot, ...relativePath.split('/'))
         if (!isInside(uploadsRoot, destinationPath)) throw new Error('Invalid attachment ref')
-        const downloaded = await this.download(sessionId, ref)
-        if (
-          !Number.isSafeInteger(downloaded.contentLength) ||
-          downloaded.contentLength < 0 ||
-          downloaded.bytes.length !== downloaded.contentLength
-        )
-          throw new Error('Attachment length mismatch')
-        if (!downloaded.mediaType || !downloaded.filename)
-          throw new Error('Invalid attachment metadata')
-        const temporaryPath = join(stagingRoot, `${prepared.length}.part`)
-        await writeFile(temporaryPath, downloaded.bytes, { mode: 0o600, flag: 'wx' })
-        prepared.push({
-          ref,
-          relativePath,
-          temporaryPath,
-          destinationPath,
-          bytes: downloaded.bytes,
+        const downloaded = await materializeResource(async () => {
+          try {
+            return await this.download(sessionId, ref)
+          } catch (error) {
+            throw classifyServerResourceError(error)
+          }
         })
-      }
-
-      for (const file of prepared) {
-        await ensureRealDirectories(uploadsRoot, posix.dirname(file.relativePath))
+        if (downloaded.status === 'failed') {
+          results.push({ ref, error: resourceFailureMessage(downloaded.reason) })
+          continue
+        }
+        if (
+          !Number.isSafeInteger(downloaded.value.contentLength) ||
+          downloaded.value.contentLength < 0 ||
+          downloaded.value.bytes.length !== downloaded.value.contentLength ||
+          !downloaded.value.mediaType ||
+          !downloaded.value.filename
+        ) {
+          results.push({ ref, error: resourceFailureMessage('validation_failed') })
+          continue
+        }
+        await ensureRealDirectories(uploadsRoot, posix.dirname(relativePath))
         try {
-          await access(file.destinationPath, constants.F_OK)
-          const destinationStat = await lstat(file.destinationPath)
+          await access(destinationPath, constants.F_OK)
+          const destinationStat = await lstat(destinationPath)
           if (!destinationStat.isFile() || destinationStat.isSymbolicLink())
             throw new Error('Attachment destination is not a regular file')
-          const existing = await readFile(file.destinationPath)
-          if (!existing.equals(file.bytes)) throw new Error('Attachment content conflict')
-          await rm(file.temporaryPath, { force: true })
+          const existing = await readFile(destinationPath)
+          if (!existing.equals(downloaded.value.bytes)) {
+            results.push({ ref, error: resourceFailureMessage('conflict') })
+            continue
+          }
+          results.push({ ref, path: resolve(destinationPath) })
           continue
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
         }
-        await rename(file.temporaryPath, file.destinationPath)
-        published.push(file.destinationPath)
+        const temporaryPath = join(stagingRoot, `${index}.part`)
+        try {
+          await writeFile(temporaryPath, downloaded.value.bytes, { mode: 0o600, flag: 'wx' })
+          await rename(temporaryPath, destinationPath)
+          results.push({ ref, path: resolve(destinationPath) })
+        } catch {
+          await rm(temporaryPath, { force: true })
+          results.push({ ref, error: resourceFailureMessage('local_write_failed') })
+        }
       }
-
-      return prepared.map((file) => ({ ref: file.ref, path: resolve(file.destinationPath) }))
-    } catch (error) {
-      await Promise.all(published.map((path) => rm(path, { force: true })))
-      throw error
+      return results
     } finally {
       await rm(dirname(stagingRoot), { recursive: true, force: true })
     }
