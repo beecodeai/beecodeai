@@ -13,6 +13,7 @@ import type { Context as HonoContext } from 'hono'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
+import { isBinaryResult } from './binary-result'
 import { CLAUDE_AGENT_SDK_VERSION } from './build-metadata'
 import type { PublicComputerConfiguration } from './computer/control-plane'
 import type { RegisterSnapshot } from './computer/register-controller'
@@ -210,10 +211,12 @@ export function buildApp(deps: AppDeps): Hono {
  * 请求/响应 body 含 secret 的 credential 方法：日志只统计字节数，不输出 body 内容。
  * list/delete 响应为公开元数据，可正常记录。
  */
-const CREDENTIAL_NO_BODY_LOG_METHODS: ReadonlySet<string> = new Set([
+const NO_BODY_LOG_METHODS: ReadonlySet<string> = new Set([
   'credential/get',
   'credential/create',
   'credential/update',
+  'daemon/workfile/validate',
+  'daemon/workfile/read',
 ])
 
 async function dispatchRpc(
@@ -229,7 +232,7 @@ async function dispatchRpc(
   const requestId = c.req.raw.headers.get('X-Request-Id') ?? randomUUID()
   const path = new URL(c.req.url).pathname
   const clientIp = getClientIp(c.req.raw)
-  const redactBody = CREDENTIAL_NO_BODY_LOG_METHODS.has(method)
+  const redactBody = NO_BODY_LOG_METHODS.has(method)
 
   let body: unknown
   try {
@@ -249,6 +252,24 @@ async function dispatchRpc(
 
   try {
     const result = await router.dispatch(ctx, method, params)
+    if (isBinaryResult(result)) {
+      logHttpOut(
+        requestId,
+        200,
+        Date.now() - start,
+        { bytes: '[REDACTED]', sizeBytes: result.sizeBytes },
+        undefined,
+        true,
+      )
+      return new Response(result.stream, {
+        status: 200,
+        headers: {
+          'Content-Type': result.mediaType,
+          'Content-Length': String(result.sizeBytes),
+          'X-Request-Id': requestId,
+        },
+      })
+    }
     const respBody = result ?? null
     logHttpOut(requestId, 200, Date.now() - start, respBody, undefined, redactBody)
     return Response.json(respBody, { status: 200, headers: { 'X-Request-Id': requestId } })

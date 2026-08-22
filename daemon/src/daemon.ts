@@ -118,6 +118,7 @@ import { getBeecodeaiDir } from './env-config'
 import { createRouter } from './router-setup'
 import { DaemonRuntimeHost as RuntimeHost } from './runtime/daemon-runtime-host'
 import { createPullRequestExecutionOperations } from './services/pull-request-execution'
+import { WorkfileService } from './services/workfile-service'
 import { SessionCredentialWriter } from './session-manager/credential-writer'
 import { SessionServerClient } from './session-manager/server-client'
 import { createSessionComposition } from './session-manager/session-composition'
@@ -238,6 +239,7 @@ export class Daemon {
         pullRequestOperations: createPullRequestExecutionOperations({
           resolveWorkdir: (sessionId) => sessionManager.workdir(sessionId),
         }),
+        workfileOperations: new WorkfileService((sessionId) => sessionManager.workdir(sessionId)),
       }),
       buildId,
       getResourceMonitorHealth: () => runtimeHost.getResourceMonitorHealth(),

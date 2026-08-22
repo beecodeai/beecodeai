@@ -24,6 +24,36 @@ async function listen(app: Hono): Promise<string> {
 }
 
 describe('HTTP bridge response streaming', () => {
+  it('aborts the Hono request when the HTTP client disconnects before response headers', async () => {
+    let handlerStarted: (() => void) | undefined
+    const started = new Promise<void>((resolve) => {
+      handlerStarted = resolve
+    })
+    let requestAborted = false
+    const app = new Hono().get('/pending', async (ctx) => {
+      handlerStarted?.()
+      await new Promise<void>((resolve) => {
+        ctx.req.raw.signal.addEventListener(
+          'abort',
+          () => {
+            requestAborted = true
+            resolve()
+          },
+          { once: true },
+        )
+      })
+      return new Response(null, { status: 499 })
+    })
+    const base = await listen(app)
+
+    const request = get(`${base}/pending`)
+    request.on('error', () => undefined)
+    await started
+    request.destroy()
+
+    await expect.poll(() => requestAborted).toBe(true)
+  })
+
   it('backpressures the Web stream when the HTTP client pauses', async () => {
     const chunkCount = 32
     let produced = 0

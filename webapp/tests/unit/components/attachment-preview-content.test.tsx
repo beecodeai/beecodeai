@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ImagePreviewContent } from '@/components/attachment-preview/image-preview-content'
 import { TextAttachmentPreviewContent } from '@/components/attachment-preview/text-attachment-preview-content'
 import { MarkdownContent } from '@/components/markdown/markdown-content'
 import { enqueueDownload } from '@/plugins/file-download'
@@ -30,8 +31,15 @@ const read = vi.fn()
 const downloadUrl = vi.fn(
   (ref: string) => `https://server.test/api/attachment/${ref.slice('attachment://'.length)}`,
 )
+const readWorkfile = vi.fn()
+const downloadWorkfileUrl = vi.fn(
+  (ref: string) => `https://server.test/api/workfile/${ref.slice('mention://workfile/'.length)}`,
+)
 vi.mock('@/services/agent-client', () => ({
-  getClient: () => ({ attachment: { read, downloadUrl } }),
+  getClient: () => ({
+    attachment: { read, downloadUrl },
+    workfile: { read: readWorkfile, downloadUrl: downloadWorkfileUrl },
+  }),
 }))
 
 const mockEnqueueDownload = vi.mocked(enqueueDownload)
@@ -79,6 +87,50 @@ describe('MarkdownContent central Attachment links', () => {
       attachmentSrc: 'attachment://20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt',
     })
   })
+
+  it('uses the live Workfile relay for text and image references', () => {
+    const onPreviewRequest = vi.fn()
+    render(
+      <MarkdownContent
+        content="[方案](mention://workfile/12/345.md) ![截图](mention://workfile/12/346.png)"
+        enableImagePreview
+        onPreviewRequest={onPreviewRequest}
+      />,
+    )
+
+    expect(screen.getByText('方案')).toHaveAttribute(
+      'href',
+      'https://server.test/api/workfile/12/345.md',
+    )
+    fireEvent.click(screen.getByText('方案'))
+    expect(onPreviewRequest).toHaveBeenCalledWith({
+      kind: 'text',
+      filename: '方案',
+      typeFilename: '12/345.md',
+      attachmentSrc: 'mention://workfile/12/345.md',
+    })
+
+    expect(screen.getByAltText('截图')).toHaveAttribute(
+      'src',
+      'https://server.test/api/workfile/12/346.png',
+    )
+    fireEvent.click(screen.getByRole('button', { name: '截图' }))
+    expect(onPreviewRequest).toHaveBeenCalledWith({
+      kind: 'image',
+      url: 'https://server.test/api/workfile/12/346.png',
+      attachmentSrc: 'mention://workfile/12/346.png',
+      alt: '截图',
+    })
+  })
+
+  it('shows a clear unavailable state when a Workfile image cannot be read', () => {
+    render(<MarkdownContent content="![截图](mention://workfile/12/346.png)" />)
+
+    fireEvent.error(screen.getByAltText('截图'))
+
+    expect(screen.getByText('工作区文件当前不可用')).toBeInTheDocument()
+    expect(screen.queryByAltText('截图')).not.toBeInTheDocument()
+  })
 })
 
 describe('TextAttachmentPreviewContent central actions', () => {
@@ -86,7 +138,9 @@ describe('TextAttachmentPreviewContent central actions', () => {
 
   beforeEach(() => {
     read.mockReset().mockResolvedValue(response('hello'))
+    readWorkfile.mockReset().mockResolvedValue(response('live'))
     downloadUrl.mockClear()
+    downloadWorkfileUrl.mockClear()
     mockEnqueueDownload.mockReset().mockResolvedValue({ downloadId: 1, status: 'enqueued' })
     mockOpenLinkInBrowser.mockClear()
     mockCopy.mockClear()
@@ -166,5 +220,45 @@ describe('TextAttachmentPreviewContent central actions', () => {
     )
     expect(mockRenderMermaid).toHaveBeenCalledOnce()
     expect(document.querySelector('.markdown-body')).toHaveClass('markdown-body-document')
+  })
+
+  it('downloads a Workfile through its live Server relay', async () => {
+    render(
+      <TextAttachmentPreviewContent
+        target={{
+          kind: 'text',
+          filename: 'live.md',
+          typeFilename: '12/345.md',
+          attachmentSrc: 'mention://workfile/12/345.md',
+        }}
+        onClose={vi.fn()}
+      />,
+    )
+    await screen.findByText('live')
+    fireEvent.click(screen.getByLabelText('更多操作'))
+    fireEvent.click(await screen.findByText('下载文件'))
+
+    expect(downloadWorkfileUrl).toHaveBeenCalledWith('mention://workfile/12/345.md')
+    expect(mockEnqueueDownload).toHaveBeenCalledWith({
+      url: 'https://server.test/api/workfile/12/345.md',
+      filename: 'live.md',
+    })
+  })
+})
+
+describe('ImagePreviewContent Workfile state', () => {
+  it('replaces a failed live image with an unavailable message', () => {
+    render(
+      <ImagePreviewContent
+        url="https://server.test/api/workfile/12/346.png"
+        attachmentSrc="mention://workfile/12/346.png"
+        alt="截图"
+        onClose={vi.fn()}
+      />,
+    )
+
+    fireEvent.error(screen.getByAltText('截图'))
+
+    expect(screen.getByText('工作区文件当前不可用')).toBeInTheDocument()
   })
 })

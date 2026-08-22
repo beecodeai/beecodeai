@@ -22,7 +22,7 @@ describe('downloadPreviewFile', () => {
 
   it('rejects arbitrary HTTP URLs before DownloadManager', async () => {
     await expect(downloadPreviewFile('https://files.example.test/a-1', 'a-1')).rejects.toThrow(
-      '不支持下载此附件地址',
+      '不支持下载此文件地址',
     )
     expect(downloadUrl).not.toHaveBeenCalled()
     expect(mockEnqueueDownload).not.toHaveBeenCalled()

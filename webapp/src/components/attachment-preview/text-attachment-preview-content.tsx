@@ -5,6 +5,7 @@ import { MarkdownContent } from '@/components/markdown/markdown-content'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { getHighlighter, guessLangFromPath } from '@/lib/shiki'
 import { getClient } from '@/services/agent-client'
+import { fileResourceKind } from '@/utils/file-resource-url'
 import { getPreviewType } from '@/utils/file-type'
 import { openAttachment, openLinkInBrowser } from '@/utils/open-link'
 import { AttachmentPreviewToolbar } from './attachment-preview-toolbar'
@@ -22,7 +23,9 @@ type PreviewMode = 'reading' | 'raw'
 function getAttachmentDownloadUrl(attachmentSrc: string, _filename: string): string {
   const client = getClient()
   if (!client) throw new Error('未初始化，请先连接 Server')
-  return client.attachment.downloadUrl(attachmentSrc)
+  const kind = fileResourceKind(attachmentSrc)
+  if (!kind) throw new Error('不支持的文件引用')
+  return client[kind].downloadUrl(attachmentSrc)
 }
 
 function formatSize(bytes: number): string {
@@ -179,10 +182,11 @@ export function TextAttachmentPreviewContent({
       </div>
     )
   } else if (status === 'error') {
+    const isWorkfile = fileResourceKind(target.attachmentSrc) === 'workfile'
     body = (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
         <FileWarning className="size-8 text-destructive" aria-hidden="true" />
-        <p className="font-medium">附件读取失败</p>
+        <p className="font-medium">{isWorkfile ? '工作区文件当前不可用' : '附件读取失败'}</p>
         <p className="text-sm text-muted-foreground break-all">{attachment.error}</p>
       </div>
     )

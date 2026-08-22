@@ -39,6 +39,10 @@ All duration values are integer milliseconds. Invalid, negative, or (where requi
 
 V1 permits one active Server process. PostgreSQL is an external dependency; the repository does not manage its container or lifecycle. The attachment path requires persistent storage and must never be shared with a Daemon database or Message/workdir tree. Shutdown on SIGTERM/SIGINT stops new scheduler/cleaner ticks, drains in-flight work, closes WebSocket/HTTP, then closes the PostgreSQL pool.
 
+## Workfile 实时中转
+
+Workfile 使用 `mention://workfile/<computerId>/<fileId>.<ext>` 引用 Agent execution workdir 中的实时文件。Server 只保存 owner Computer、创建来源、canonical path 和安全展示文件名，不保存正文、大小、hash 或可用状态。`GET /api/workfile/<computerId>/<fileId>.<ext>` 每次请求 owner Daemon 打开当前文件并直接流式中转；等待 Daemon 响应头沿用 `BEECODEAI_SERVER_DAEMON_TIMEOUT_MS`，收到响应头后不再施加 JSON RPC 总时限，调用方取消会继续取消上游读取。
+
 ## Container
 
 The production image includes the Server, migrations and Web static output on one listener. Build from the repository root with the A1 Build ID, then deploy through the maintained bridge-network script:

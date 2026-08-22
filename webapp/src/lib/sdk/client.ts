@@ -24,6 +24,7 @@ import { ServerModule } from './modules/server.js'
 import { SessionModule } from './modules/session.js'
 import { TaskModule } from './modules/task.js'
 import { UsageModule } from './modules/usage.js'
+import { WorkfileModule } from './modules/workfile.js'
 import type { ReconnectReason } from './ws-transport.js'
 import { WsTransport } from './ws-transport.js'
 
@@ -75,6 +76,7 @@ export class SdkClient {
   readonly pullRequest: PullRequestModule
   readonly usage: UsageModule
   readonly memory: MemoryModule
+  readonly workfile: WorkfileModule
 
   constructor(config: SdkClientConfig) {
     this.#logger = config.logger ?? new ConsoleLogger()
@@ -110,6 +112,7 @@ export class SdkClient {
     this.pullRequest = new PullRequestModule(http)
     this.usage = new UsageModule(http)
     this.memory = new MemoryModule(http)
+    this.workfile = new WorkfileModule(http)
   }
 
   // ─── 连接管理 ──────────────────────────────────────────────────────

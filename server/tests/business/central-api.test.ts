@@ -770,6 +770,8 @@ describe('center secrets, workflow, context, and attachments', () => {
       ).toEqual({ taskId: task.id })
       const path = String(attachment?.attachmentRef).slice('attachment://'.length)
       const downloaded = await fetch(`${base}/api/attachment/${path}`)
+      expect(downloaded.headers.get('content-disposition')).toBeNull()
+      expect(downloaded.headers.get('access-control-expose-headers')).toBe('Content-Length')
       expect(downloaded.status).toBe(200)
       expect(downloaded.headers.get('content-type')).toBe(source?.mediaType)
       expect(downloaded.headers.get('content-length')).toBe(String(source?.bytes.length))

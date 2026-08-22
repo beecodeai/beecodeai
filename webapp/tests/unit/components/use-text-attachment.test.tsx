@@ -6,22 +6,44 @@ import {
 } from '@/components/attachment-preview/use-text-attachment'
 
 const read = vi.fn()
+const readWorkfile = vi.fn()
+const attachmentRef = 'attachment://20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt'
+const nextAttachmentRef = 'attachment://20260815/f844b8a0-aa28-483a-ac3d-c6e81c71e054.txt'
 vi.mock('@/services/agent-client', () => ({
-  getClient: () => ({ attachment: { read } }),
+  getClient: () => ({ attachment: { read }, workfile: { read: readWorkfile } }),
 }))
 
 describe('useTextAttachment', () => {
-  beforeEach(() => read.mockReset())
+  beforeEach(() => {
+    read.mockReset()
+    readWorkfile.mockReset()
+  })
+
+  it('reads Workfile content through the live relay and hides transport errors', async () => {
+    readWorkfile.mockRejectedValue(new Error('host /private/work/report.md refused'))
+    const { result } = renderHook(() => useTextAttachment('mention://workfile/12/345.md'))
+
+    await waitFor(() => expect(result.current.status).toBe('error'))
+    expect(readWorkfile).toHaveBeenCalledWith(
+      'mention://workfile/12/345.md',
+      expect.any(AbortSignal),
+    )
+    expect(read).not.toHaveBeenCalled()
+    expect(result.current).toMatchObject({
+      status: 'error',
+      error: '工作区文件当前不可用',
+    })
+  })
 
   it('reads canonical content through Attachment SDK, never direct fetch', async () => {
     const directFetch = vi.spyOn(globalThis, 'fetch')
     read.mockResolvedValue(new Response('# Real proposal'))
     const fallback = vi.fn()
 
-    const { result } = renderHook(() => useTextAttachment('attachment://att-1'))
+    const { result } = renderHook(() => useTextAttachment(attachmentRef))
 
     await waitFor(() => expect(result.current.status).toBe('ready'))
-    expect(read).toHaveBeenCalledWith('attachment://att-1', expect.any(AbortSignal))
+    expect(read).toHaveBeenCalledWith(attachmentRef, expect.any(AbortSignal))
     expect(directFetch).not.toHaveBeenCalled()
     expect(result.current.content).toBe('# Real proposal')
     expect(fallback).not.toHaveBeenCalled()
@@ -43,7 +65,7 @@ describe('useTextAttachment', () => {
       },
     })
 
-    const { result } = renderHook(() => useTextAttachment('attachment://att-exact'))
+    const { result } = renderHook(() => useTextAttachment(attachmentRef))
     await waitFor(() => expect(result.current.status).toBe('ready'))
     expect(result.current.fileSize).toBe(MAX_TEXT_PREVIEW_SIZE)
   })
@@ -53,7 +75,7 @@ describe('useTextAttachment', () => {
       headers: new Headers({ 'Content-Length': String(MAX_TEXT_PREVIEW_SIZE + 1) }),
     })
     const fallback = vi.fn()
-    const { result } = renderHook(() => useTextAttachment('attachment://att-large'))
+    const { result } = renderHook(() => useTextAttachment(attachmentRef))
     await waitFor(() => expect(result.current.status).toBe('too-large'))
     expect(fallback).not.toHaveBeenCalled()
   })
@@ -73,7 +95,7 @@ describe('useTextAttachment', () => {
       },
     })
     const fallback = vi.fn()
-    const { result } = renderHook(() => useTextAttachment('attachment://att-stream'))
+    const { result } = renderHook(() => useTextAttachment(attachmentRef))
     await waitFor(() => expect(result.current.status).toBe('too-large'))
     expect(cancel).toHaveBeenCalledOnce()
     expect(fallback).not.toHaveBeenCalled()
@@ -91,7 +113,7 @@ describe('useTextAttachment', () => {
       },
     })
     const fallback = vi.fn()
-    const { result } = renderHook(() => useTextAttachment('attachment://att-offline'))
+    const { result } = renderHook(() => useTextAttachment(attachmentRef))
 
     await waitFor(() => expect(result.current.status).toBe('error'))
     expect(result.current).toMatchObject({ status: 'error', error: 'Server unavailable' })
@@ -113,10 +135,10 @@ describe('useTextAttachment', () => {
       )
 
     const { result, rerender } = renderHook(({ ref }) => useTextAttachment(ref), {
-      initialProps: { ref: 'attachment://att-large' },
+      initialProps: { ref: attachmentRef },
     })
     await waitFor(() => expect(result.current.status).toBe('too-large'))
-    rerender({ ref: 'attachment://att-next' })
+    rerender({ ref: nextAttachmentRef })
     expect(result.current.status).toBe('loading')
     await act(async () => {
       resolveSecond?.(new Response('next'))

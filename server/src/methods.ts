@@ -79,6 +79,7 @@ export const SERVER_METHODS = [
   'task/update',
   'task/updateAgents',
   'usage/generate',
+  'workfile/create',
 ] as const
 export const DAEMON_EXECUTION_METHODS = [
   'computer/health',
@@ -99,4 +100,6 @@ export const DAEMON_EXECUTION_METHODS = [
   'session/messagesStream',
   'session/status',
   'session/stop',
+  'workfile/read',
+  'workfile/validate',
 ] as const

@@ -6,7 +6,7 @@
  */
 
 import { GitPullRequest } from 'lucide-react'
-import { memo } from 'react'
+import { memo, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
 import remarkBreaks from 'remark-breaks'
@@ -18,12 +18,13 @@ import type {
 import type { PullRequestLink } from '@/lib/schemas/task-events'
 import { cn } from '@/lib/utils'
 import {
-  buildAttachmentUrl,
+  buildFileResourceUrl,
   extractStoredFilename,
-  isAttachmentUrl,
-  resolveAttachmentSrc,
+  fileResourceKind,
+  isFileResourceUrl,
+  resolveFileResourceSrc,
   withExtensionFallback,
-} from '@/utils/attachment-url'
+} from '@/utils/file-resource-url'
 import { isTextPreviewable } from '@/utils/file-type'
 import { CodeBlock } from './code-block'
 import { InlineCode } from './inline-code'
@@ -50,6 +51,34 @@ interface MarkdownContentProps {
   onLinkClick?: (url: string) => void
   pullRequestLinks?: PullRequestLink[]
   onPullRequestClick?: (link: PullRequestLink) => void
+}
+
+function MarkdownImage({
+  src,
+  alt,
+  className,
+  style,
+  unavailableOnError,
+}: {
+  src?: string
+  alt?: string
+  className: string
+  style: React.CSSProperties
+  unavailableOnError: boolean
+}) {
+  const [unavailable, setUnavailable] = useState(false)
+  if (unavailable) {
+    return <span className="text-sm text-muted-foreground">工作区文件当前不可用</span>
+  }
+  return (
+    <img
+      src={src}
+      alt={alt}
+      className={className}
+      style={style}
+      onError={unavailableOnError ? () => setUnavailable(true) : undefined}
+    />
+  )
 }
 
 /** Repair an unfinished fenced block while assistant content is streaming. */
@@ -133,11 +162,11 @@ export const MarkdownContent = memo(function MarkdownContent({
         )
       }
 
-      if (isAttachmentUrl(href)) {
+      if (isFileResourceUrl(href)) {
         const linkText = typeof props.children === 'string' ? props.children : ''
         const filename = withExtensionFallback(linkText, href)
         const typeFilename = extractStoredFilename(href)
-        const url = buildAttachmentUrl(href, filename)
+        const url = buildFileResourceUrl(href)
         const handleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
           event.preventDefault()
           if (isTextPreviewable(typeFilename) && onPreviewRequest) {
@@ -239,12 +268,10 @@ export const MarkdownContent = memo(function MarkdownContent({
       return <ol className="list-decimal pl-5 my-1 space-y-0.5">{props.children}</ol>
     },
     img(props: React.ImgHTMLAttributes<HTMLImageElement>) {
-      const src = isAttachmentUrl(props.src)
-        ? buildAttachmentUrl(props.src, props.alt || '')
-        : props.src
-      const previewSrc = resolveAttachmentSrc(props.src) ?? props.src
+      const src = isFileResourceUrl(props.src) ? buildFileResourceUrl(props.src) : props.src
+      const previewSrc = resolveFileResourceSrc(props.src) ?? props.src
       const image = (
-        <img
+        <MarkdownImage
           src={src}
           alt={props.alt}
           className={cn(
@@ -254,6 +281,7 @@ export const MarkdownContent = memo(function MarkdownContent({
               'cursor-pointer hover:opacity-80 transition-opacity',
           )}
           style={{ maxHeight: '200px' }}
+          unavailableOnError={fileResourceKind(props.src) === 'workfile'}
         />
       )
 
@@ -266,7 +294,7 @@ export const MarkdownContent = memo(function MarkdownContent({
             onPreviewRequest({
               kind: 'image',
               url: previewSrc,
-              attachmentSrc: isAttachmentUrl(props.src) ? props.src : undefined,
+              attachmentSrc: isFileResourceUrl(props.src) ? props.src : undefined,
               alt: props.alt ?? undefined,
             })
           }

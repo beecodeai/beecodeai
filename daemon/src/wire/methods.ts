@@ -38,6 +38,10 @@ export const Methods = {
     startupResult: 'daemon/runtimeWorker/startupResult',
     messageCommitted: 'daemon/runtimeWorker/messageCommitted',
   },
+  workfile: {
+    validate: 'daemon/workfile/validate',
+    read: 'daemon/workfile/read',
+  },
 } as const
 
 export type MethodPath =
@@ -48,5 +52,6 @@ export type MethodPath =
   | (typeof Methods.heavy)[keyof typeof Methods.heavy]
   | (typeof Methods.runtime)[keyof typeof Methods.runtime]
   | (typeof Methods.runtimeWorker)[keyof typeof Methods.runtimeWorker]
+  | (typeof Methods.workfile)[keyof typeof Methods.workfile]
 
 export type ModuleName = keyof typeof Methods

@@ -11,6 +11,7 @@ export function AttachmentPreviewContent({ target, onClose }: AttachmentPreviewC
   if (target.kind === 'image') {
     return (
       <ImagePreviewContent
+        key={target.url}
         url={target.url}
         attachmentSrc={target.attachmentSrc}
         alt={target.alt}

@@ -26,7 +26,7 @@ export interface CliCommandServices {
   readonly serverApiCall: (method: string, params?: Record<string, unknown>) => Promise<unknown>
   readonly daemonApiCall: (method: string, params?: Record<string, unknown>) => Promise<unknown>
   readonly serverFetch: (path: string, init?: RequestInit) => Promise<Response>
-  readonly withServerAttachmentFetch: <T>(
+  readonly withServerBinaryFetch: <T>(
     path: string,
     init: RequestInit | undefined,
     consume: (response: AttachmentFetchResponse) => Promise<T>,
@@ -54,7 +54,7 @@ export function createCliCommandServices(runtime: CliRuntime): CliCommandService
     serverApiCall: runtime.serverApiCall.bind(runtime),
     daemonApiCall: runtime.daemonApiCall.bind(runtime),
     serverFetch: runtime.serverFetch.bind(runtime),
-    withServerAttachmentFetch: runtime.withServerAttachmentFetch.bind(runtime),
+    withServerBinaryFetch: runtime.withServerBinaryFetch.bind(runtime),
     requireAgentId: runtime.requireAgentId.bind(runtime),
     requireTaskId: runtime.requireTaskId.bind(runtime),
     requireSessionId: runtime.requireSessionId.bind(runtime),

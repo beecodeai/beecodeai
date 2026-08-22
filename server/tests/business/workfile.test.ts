@@ -1,0 +1,184 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { buildApp } from '../../src/app-builder.js'
+import { agents, computers, repos, sessions, tasks, workfiles } from '../../src/db/schema.js'
+import type { Router } from '../../src/router.js'
+import type { HandlerCtx, RpcHandler } from '../../src/rpc.js'
+import { readWorkfileBinary } from '../../src/workfile-binary.js'
+import { registerWorkfileRoutes } from '../../src/workfile-routes.js'
+import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+
+const handlers = new Map<string, RpcHandler>()
+registerWorkfileRoutes((method, handler) => handlers.set(method, handler))
+
+let target: OpenTestDatabase
+let ctx: HandlerCtx
+let daemonResponse = new Response()
+const transient = vi.fn(async () => ({
+  canonicalPath: '/work/task/report.md',
+  filename: 'report.md',
+}))
+const stream = vi.fn(async () => daemonResponse)
+
+async function rpc(method: string, params: Record<string, unknown>) {
+  const handler = handlers.get(method)
+  if (!handler) throw new Error(`Missing handler: ${method}`)
+  return handler(ctx, params) as Promise<Record<string, unknown>>
+}
+
+beforeAll(async () => {
+  target = await openTestDatabase('workfile')
+  const now = Date.now()
+  const [computer] = await target.database.orm
+    .insert(computers)
+    .values({
+      name: 'Workfile computer',
+      daemonEndpoint: 'http://daemon.test',
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning()
+  const [agent] = await target.database.orm
+    .insert(agents)
+    .values({
+      computerId: computer!.id,
+      name: 'Workfile agent',
+      runtimeType: 'claude',
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning()
+  const [repo] = await target.database.orm
+    .insert(repos)
+    .values({ name: 'Workfile repo', repoType: 'test', createdAt: now, updatedAt: now })
+    .returning()
+  const [task] = await target.database.orm
+    .insert(tasks)
+    .values({
+      repoId: repo!.id,
+      title: 'Workfile task',
+      status: 'open',
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning()
+  const [session] = await target.database.orm
+    .insert(sessions)
+    .values({
+      taskId: task!.id,
+      agentId: agent!.id,
+      computerId: computer!.id,
+      desiredState: 'active',
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning()
+  ctx = {
+    deps: {
+      db: target.database,
+      daemonClient: { transient, stream },
+    } as unknown as HandlerCtx['deps'],
+    requestId: 'workfile-test',
+  }
+  Object.assign(ctx, { sessionId: session!.id })
+})
+
+afterAll(async () => target.cleanup())
+
+describe('Workfile routes', () => {
+  it('records source metadata while keeping the canonical path private', async () => {
+    const sessionId = (await target.database.orm.select().from(sessions))[0]!.id
+    const created = await rpc('workfile/create', {
+      sessionId,
+      candidatePath: '/work/task/report.md',
+    })
+
+    expect(created).toMatchObject({
+      id: expect.any(Number),
+      workfileRef: expect.stringMatching(/^mention:\/\/workfile\/\d+\/\d+\.md$/),
+      filename: 'report.md',
+      extension: 'md',
+    })
+    expect(created).not.toHaveProperty('canonicalPath')
+    const [stored] = await target.database.orm.select().from(workfiles)
+    expect(stored).toMatchObject({
+      sourceTaskId: (await target.database.orm.select().from(tasks))[0]!.id,
+      sourceAgentId: (await target.database.orm.select().from(agents))[0]!.id,
+      canonicalPath: '/work/task/report.md',
+      filename: 'report.md',
+      extension: 'md',
+    })
+  })
+
+  it('relays the Daemon stream and rejects computer or extension mismatches', async () => {
+    const [row] = await target.database.orm.select().from(workfiles)
+    daemonResponse = new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('current'))
+          controller.close()
+        },
+      }),
+      { headers: { 'content-length': '7', 'content-type': 'text/markdown' } },
+    )
+
+    const result = await readWorkfileBinary(
+      ctx,
+      `${row!.computerId}/${row!.id}.${row!.extension}`,
+      new AbortController().signal,
+    )
+    expect(await new Response(result.stream).text()).toBe('current')
+    expect(result).toMatchObject({
+      filename: 'report.md',
+      mediaType: 'text/markdown',
+      sizeBytes: 7,
+    })
+    expect(stream).toHaveBeenCalledWith(
+      'http://daemon.test',
+      'workfile/read',
+      { canonicalPath: '/work/task/report.md' },
+      'workfile-test',
+      expect.any(AbortSignal),
+    )
+
+    await expect(readWorkfileBinary(ctx, `999/${row!.id}.${row!.extension}`)).rejects.toMatchObject(
+      { code: 'WorkfileReferenceMismatch' },
+    )
+    await expect(
+      readWorkfileBinary(ctx, `${row!.computerId}/${row!.id}.txt`),
+    ).rejects.toMatchObject({ code: 'WorkfileReferenceMismatch' })
+  })
+
+  it('serves Workfiles with a safe live-download filename', async () => {
+    const [row] = await target.database.orm.select().from(workfiles)
+    daemonResponse = new Response('current', {
+      headers: { 'content-length': '7', 'content-type': 'text/markdown' },
+    })
+    const app = buildApp({ deps: ctx.deps, router: {} as Router })
+
+    const response = await app.request(
+      `/api/workfile/${row!.computerId}/${row!.id}.${row!.extension}`,
+    )
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-disposition')).toBe("inline; filename*=UTF-8''report.md")
+    expect(await response.text()).toBe('current')
+  })
+
+  it('cancels an invalid Daemon response body before rejecting it', async () => {
+    const [row] = await target.database.orm.select().from(workfiles)
+    let cancelled = false
+    daemonResponse = new Response(
+      new ReadableStream<Uint8Array>({
+        cancel() {
+          cancelled = true
+        },
+      }),
+      { headers: { 'content-type': 'text/markdown' } },
+    )
+
+    await expect(
+      readWorkfileBinary(ctx, `${row!.computerId}/${row!.id}.${row!.extension}`),
+    ).rejects.toMatchObject({ code: 'InvalidDaemonResponse' })
+    expect(cancelled).toBe(true)
+  })
+})
