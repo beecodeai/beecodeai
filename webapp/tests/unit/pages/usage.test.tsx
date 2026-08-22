@@ -89,12 +89,18 @@ describe('UsagePage', () => {
     act(() => {
       useUsageStore.getState().selectComputer(1)
     })
-    let resolveGenerate: (value: any) => void
-    generate.mockReturnValue(
-      new Promise((resolve) => {
-        resolveGenerate = resolve
-      }),
-    )
+    let resolveInitial: (value: any) => void
+    let resolveSwitched: (value: any) => void
+    generate.mockImplementation(({ days }: { days: number }) => {
+      if (days === 7) {
+        return new Promise((resolve) => {
+          resolveInitial = resolve
+        })
+      }
+      return new Promise((resolve) => {
+        resolveSwitched = resolve
+      })
+    })
 
     await act(async () => {
       render(
@@ -106,29 +112,41 @@ describe('UsagePage', () => {
 
     await waitFor(() => expect(generate).toHaveBeenCalledWith({ computerId: 1, days: 7 }))
 
-    // Directly test store's setDays action
     act(() => {
-      useUsageStore.getState().setDays(14)
+      resolveInitial!({
+        generatedAt: Date.now(),
+        durationMs: 100,
+        since: '2026-08-01',
+        until: '2026-08-07',
+        timezone: 'Asia/Shanghai',
+        ccusageVersion: '1.0.0',
+        sources: [],
+        taskUsage: [],
+        attribution: {
+          matchedSessions: 0,
+          totalSessions: 0,
+          matchedTokens: 0,
+          totalSessionTokens: 0,
+          sessionTokenCoverage: null,
+        },
+      })
     })
-    expect(useUsageStore.getState().pendingDays).toBe(14)
+    await waitFor(() => expect(screen.getByText(/2026-08-01 至 2026-08-07/)).toBeInTheDocument())
 
-    // Now trigger refresh via the component
     await act(async () => {
-      const button14 = screen.getByText('14 天')
-      button14.click()
+      screen.getByRole('button', { name: '14 天' }).click()
     })
 
-    // Wait for pending state to appear in UI
     await waitFor(
       () => {
         expect(screen.getByText('正在生成 14 天报告…')).toBeInTheDocument()
+        expect(generate).toHaveBeenCalledWith({ computerId: 1, days: 14 })
       },
       { timeout: 3000 },
     )
 
-    // Resolve the pending request
     act(() => {
-      resolveGenerate!({
+      resolveSwitched!({
         generatedAt: Date.now(),
         durationMs: 100,
         since: '2026-08-01',
@@ -150,5 +168,7 @@ describe('UsagePage', () => {
     await waitFor(() => expect(screen.queryByText('正在生成 14 天报告…')).not.toBeInTheDocument(), {
       timeout: 2000,
     })
+    expect(useUsageStore.getState().days).toBe(14)
+    expect(useUsageStore.getState().report?.until).toBe('2026-08-14')
   })
 })
