@@ -47,7 +47,7 @@ describe('production Daemon Session composition', () => {
           response.end('{"secret":"CONTEXT_CANARY"}')
           return
         }
-        if (request.url === '/api/daemon/computer/reportStatus') {
+        if (request.url === '/api/daemon/computer/heartbeat') {
           const report = JSON.parse(raw) as {
             reportSeq: number
             sessions: Array<{ lastStatus: string }>

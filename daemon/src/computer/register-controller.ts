@@ -1,9 +1,10 @@
 import type { ComputerConfig, ComputerConfigRead } from './config'
 
 export type RegisterResult =
-  | { kind: 'success'; computerId: number }
+  | { kind: 'success'; computerId: number; daemonUrl: string }
   | { kind: 'transient'; message: string; status?: number; code?: string }
   | { kind: 'blocked'; message: string; status?: number; code?: string }
+  | { kind: 'superseded'; message: string; code: 'DaemonInstanceSuperseded' }
   | { kind: 'deleted'; message: string; code: 'ComputerDeleted' }
 
 export type RegisterState =
@@ -12,6 +13,7 @@ export type RegisterState =
   | 'retrying'
   | 'blocked'
   | 'registered'
+  | 'superseded'
   | 'deleting'
   | 'deleted'
   | 'stopped'
@@ -36,6 +38,7 @@ export interface RegisterControllerDeps {
   now(): number
   random(): number
   onState?(state: RegisterSnapshot): void
+  onRegistered?(daemonUrl: string): void
 }
 
 export class RegisterController {
@@ -68,6 +71,18 @@ export class RegisterController {
   listenerReady(port: number): void {
     this.port = port
     this.wake()
+  }
+  markSuperseded(): void {
+    if (this.terminal || this.stopped) return
+    this.terminal = true
+    this.publish({
+      state: 'superseded',
+      last_error: {
+        code: 'DaemonInstanceSuperseded',
+        message: 'Another Daemon instance is current',
+      },
+      next_retry_at: null,
+    })
   }
   async stop(): Promise<void> {
     this.stopped = true
@@ -130,6 +145,19 @@ export class RegisterController {
             last_error: null,
             next_retry_at: null,
             registered_at: this.deps.now(),
+          })
+          this.deps.onRegistered?.(result.daemonUrl)
+          return
+        }
+        if (result.kind === 'superseded') {
+          this.terminal = true
+          const errors = await this.drainRuntimes('daemon_shutdown')
+          this.publish({
+            state: 'superseded',
+            last_error: result,
+            next_retry_at: null,
+            runtime_stop_attempt: 1,
+            runtime_stop_errors: errors,
           })
           return
         }

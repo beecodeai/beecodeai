@@ -173,6 +173,86 @@ describe('server session control', () => {
       daemonEndpoint: `http://127.0.0.1:${goodPort}`,
     })
   })
+
+  it('keeps the healthy current Daemon when another instance tries to register', async () => {
+    const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
+    const currentPort = await daemon(c, [], 'instance-current')
+    await rpc('daemon/computer/register', {
+      computerId: c,
+      instanceId: 'instance-current',
+      daemonUrl: `http://127.0.0.1:${currentPort}`,
+    })
+    const challengerPort = await daemon(c, [], 'instance-challenger')
+
+    const challenged = await rpc('daemon/computer/register', {
+      computerId: c,
+      instanceId: 'instance-challenger',
+      daemonUrl: `http://127.0.0.1:${challengerPort}`,
+    })
+
+    expect(challenged.response.status).toBe(409)
+    expect(challenged.body.code).toBe('DaemonInstanceSuperseded')
+    expect(
+      await target.one('SELECT "daemonEndpoint","instanceId" FROM "computers" WHERE id=$1', [c]),
+    ).toEqual({
+      daemonEndpoint: `http://127.0.0.1:${currentPort}`,
+      instanceId: 'instance-current',
+    })
+  })
+
+  it('updates the endpoint when the same Daemon instance reports a new URL', async () => {
+    const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
+    const currentPort = await daemon(c, [], 'instance-current')
+    await rpc('daemon/computer/register', {
+      computerId: c,
+      instanceId: 'instance-current',
+      daemonUrl: `http://127.0.0.1:${currentPort}`,
+    })
+    const newPort = await daemon(c, [], 'instance-current')
+
+    const heartbeat = await rpc('daemon/computer/heartbeat', {
+      computerId: c,
+      instanceId: 'instance-current',
+      daemonUrl: `http://127.0.0.1:${newPort}`,
+      reportSeq: 1,
+      sessions: [],
+    })
+
+    expect(heartbeat.response.status).toBe(200)
+    expect(
+      await target.one('SELECT "daemonEndpoint","instanceId" FROM "computers" WHERE id=$1', [c]),
+    ).toEqual({
+      daemonEndpoint: `http://127.0.0.1:${newPort}`,
+      instanceId: 'instance-current',
+    })
+  })
+
+  it('restores missing registration and applies the same heartbeat snapshot', async () => {
+    const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
+    const port = await daemon(c, [], 'instance-current')
+
+    const heartbeat = await rpc('daemon/computer/heartbeat', {
+      computerId: c,
+      instanceId: 'instance-current',
+      daemonUrl: `http://127.0.0.1:${port}`,
+      reportSeq: 7,
+      sessions: [],
+    })
+
+    expect(heartbeat.response.status).toBe(200)
+    expect(heartbeat.body).toEqual({ status: 'acknowledged', reportSeq: 7 })
+    expect(
+      await target.one(
+        'SELECT "daemonEndpoint","instanceId","lastSeenAt" IS NOT NULL AS seen,"lastReportSeq" FROM "computers" WHERE id=$1',
+        [c],
+      ),
+    ).toEqual({
+      daemonEndpoint: `http://127.0.0.1:${port}`,
+      instanceId: 'instance-current',
+      seen: true,
+      lastReportSeq: '7',
+    })
+  })
   it('keeps committed desired state when post-commit delivery fails', async () => {
     const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const failing = createServer(async (req, res) => {

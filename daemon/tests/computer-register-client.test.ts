@@ -52,7 +52,11 @@ describe('registerComputer', () => {
         instanceId,
         AbortSignal.timeout(1000),
       ),
-    ).resolves.toEqual({ kind: 'success', computerId: 356799 })
+    ).resolves.toEqual({
+      kind: 'success',
+      computerId: 356799,
+      daemonUrl: `http://${host}:9690`,
+    })
     expect(seen).toEqual({ computerId: 356799, instanceId, daemonUrl: `http://${host}:9690` })
   })
   it('sends only the approved body and accepts strict success', async () => {
@@ -73,7 +77,11 @@ describe('registerComputer', () => {
         instanceId,
         AbortSignal.timeout(1000),
       ),
-    ).resolves.toEqual({ kind: 'success', computerId: 356799 })
+    ).resolves.toEqual({
+      kind: 'success',
+      computerId: 356799,
+      daemonUrl: 'http://127.0.0.1:9690',
+    })
     expect(seen).toEqual({
       url: '/api/daemon/computer/register',
       method: 'POST',
@@ -148,11 +156,13 @@ describe('registerComputer', () => {
     ).resolves.toMatchObject({ kind: 'transient' })
   })
 
-  it('retries when a concurrent registration changes the current instance', async () => {
+  it('retries a concurrent registration write conflict', async () => {
     const endpoint = await server((_req, res) => {
       res.statusCode = 409
       res.setHeader('content-type', 'application/json')
-      res.end('{"code":"DaemonInstanceSuperseded","message":"registration changed while checking"}')
+      res.end(
+        '{"code":"DaemonRegistrationConflict","message":"registration changed while checking"}',
+      )
     })
 
     await expect(
@@ -162,6 +172,23 @@ describe('registerComputer', () => {
         instanceId,
         AbortSignal.timeout(1000),
       ),
-    ).resolves.toMatchObject({ kind: 'transient', code: 'DaemonInstanceSuperseded' })
+    ).resolves.toMatchObject({ kind: 'transient', code: 'DaemonRegistrationConflict' })
+  })
+
+  it('treats a confirmed healthy incumbent as terminal superseded', async () => {
+    const endpoint = await server((_req, res) => {
+      res.statusCode = 409
+      res.setHeader('content-type', 'application/json')
+      res.end('{"code":"DaemonInstanceSuperseded","message":"another instance is current"}')
+    })
+
+    await expect(
+      registerComputer(
+        { ...config, serverUrl: endpoint },
+        9690,
+        instanceId,
+        AbortSignal.timeout(1000),
+      ),
+    ).resolves.toMatchObject({ kind: 'superseded', code: 'DaemonInstanceSuperseded' })
   })
 })

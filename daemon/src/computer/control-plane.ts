@@ -21,7 +21,7 @@ export interface ComputerControlPlaneOptions {
   sleep?: (ms: number) => Promise<void>
   now?: () => number
   random?: () => number
-  onRegistered?(): void
+  onRegistered?(daemonUrl: string): void
 }
 export class ComputerControlPlane {
   private configuration: ComputerConfigRead = { valid: false, issues: ['not started'] }
@@ -37,9 +37,7 @@ export class ComputerControlPlane {
       sleep: options.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
       now: options.now ?? Date.now,
       random: options.random ?? Math.random,
-      onState: (state) => {
-        if (state.state === 'registered') options.onRegistered?.()
-      },
+      onRegistered: (daemonUrl) => options.onRegistered?.(daemonUrl),
     })
   }
   async start() {
@@ -47,6 +45,9 @@ export class ComputerControlPlane {
   }
   listenerReady(port: number) {
     this.controller.listenerReady(port)
+  }
+  markSuperseded() {
+    this.controller.markSuperseded()
   }
   async stop() {
     await this.controller.stop()

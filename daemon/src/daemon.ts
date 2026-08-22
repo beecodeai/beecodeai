@@ -144,6 +144,7 @@ export class Daemon {
     const runtimeHost = new RuntimeHost(resolved.idleTimeoutMs)
     let sessionManager!: SessionManager
     let statusReporter!: ComputerStatusReporter
+    let daemonUrl: string | null = null
     let startupComputerConfig: ComputerConfigRead = {
       valid: false,
       issues: ['not started'],
@@ -159,7 +160,8 @@ export class Daemon {
       configPath: resolved.computerConfigPath ?? join(getBeecodeaiDir(), 'daemon-config.json'),
       instanceId,
       stopRuntimes: (reason) => stopCoordinator.drain(reason),
-      onRegistered: () => {
+      onRegistered: (registeredDaemonUrl) => {
+        daemonUrl = registeredDaemonUrl
         statusReporter.start()
         for (const sessionId of sessionManager.listRuntimeSessionIds()) {
           try {
@@ -193,10 +195,11 @@ export class Daemon {
           .sessions.map(({ sessionId, lastStatus }) => ({ sessionId, lastStatus })),
       send: ({ reportSeq, sessions }) => {
         if (!startupComputerConfig.valid) throw new Error('Computer configuration is unavailable')
+        if (!daemonUrl) throw new Error('Daemon callback URL is unavailable')
         return new SessionServerClient({
           serverUrl: startupComputerConfig.config.serverUrl,
           computerId: startupComputerConfig.config.computerId,
-        }).reportStatus(instanceId, reportSeq, sessions)
+        }).heartbeat(instanceId, daemonUrl, reportSeq, sessions)
       },
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       onAcknowledged: (sessions) => {
@@ -206,6 +209,7 @@ export class Daemon {
         }
       },
       onSuperseded: async () => {
+        computerControl.markSuperseded()
         sessionManager.beginDrain()
         const errors = await stopCoordinator.drain('daemon_shutdown')
         if (errors.length > 0)

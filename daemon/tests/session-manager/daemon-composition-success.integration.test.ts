@@ -282,7 +282,7 @@ describe('successful production Daemon Session composition', () => {
             ),
           )
         }
-        if (request.url === '/api/daemon/computer/reportStatus') {
+        if (request.url === '/api/daemon/computer/heartbeat') {
           const report = JSON.parse(raw) as {
             reportSeq: number
             sessions: Array<{ lastStatus: string }>
@@ -579,7 +579,7 @@ describe('successful production Daemon Session composition', () => {
         '/api/daemon/provider/materialize',
         '/api/daemon/session/taskEventsCatchUp',
         '/api/attachment/20260813/walking.txt',
-        '/api/daemon/computer/reportStatus',
+        '/api/daemon/computer/heartbeat',
       ])
       expect(requests.filter((request) => !allowedServerPaths.has(request.path))).toEqual([])
     } finally {

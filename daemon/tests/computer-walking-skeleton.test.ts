@@ -29,10 +29,11 @@ describe('Computer register walking skeleton', () => {
       let body = ''
       req.on('data', (c) => (body += c))
       req.on('end', async () => {
-        if (req.url === '/api/daemon/computer/reportStatus') {
+        if (req.url === '/api/daemon/computer/heartbeat') {
           const report = JSON.parse(body)
           expect(report).toMatchObject({
             computerId: 859458,
+            daemonUrl: `http://127.0.0.1:${daemonPort}`,
             reportSeq: 1,
             sessions: [],
           })

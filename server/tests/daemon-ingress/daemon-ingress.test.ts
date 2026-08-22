@@ -260,7 +260,7 @@ describe('daemon ingress', () => {
   })
 })
 
-it('applies ordered Computer status snapshots without letting duplicates overwrite newer facts', async () => {
+it('applies ordered Computer heartbeats without letting duplicates overwrite newer facts', async () => {
   await fixture()
   await target.client.query(
     'UPDATE "computers" SET "instanceId"=$1,"lastReportSeq"=0 WHERE "id"=1',
@@ -269,9 +269,10 @@ it('applies ordered Computer status snapshots without letting duplicates overwri
   const published: unknown[] = []
   const unsubscribe = deps.globalEvents.subscribe((event) => published.push(event))
 
-  const first = await rpc('daemon/computer/reportStatus', {
+  const first = await rpc('daemon/computer/heartbeat', {
     computerId: 1,
     instanceId: 'instance-current',
+    daemonUrl: 'http://127.0.0.1:1',
     reportSeq: 1,
     sessions: [{ sessionId: 1, lastStatus: 'turn_error' }],
   })
@@ -287,9 +288,10 @@ it('applies ordered Computer status snapshots without letting duplicates overwri
     { type: 'session.updated', sessionId: 1, taskId: 1 },
   ])
 
-  const duplicate = await rpc('daemon/computer/reportStatus', {
+  const duplicate = await rpc('daemon/computer/heartbeat', {
     computerId: 1,
     instanceId: 'instance-current',
+    daemonUrl: 'http://127.0.0.1:1',
     reportSeq: 1,
     sessions: [{ sessionId: 1, lastStatus: 'idle' }],
   })
@@ -302,14 +304,6 @@ it('applies ordered Computer status snapshots without letting duplicates overwri
     { type: 'session.updated', sessionId: 1, taskId: 1 },
   ])
 
-  const staleInstance = await rpc('daemon/computer/reportStatus', {
-    computerId: 1,
-    instanceId: 'instance-old',
-    reportSeq: 2,
-    sessions: [{ sessionId: 1, lastStatus: 'idle' }],
-  })
-  expect(staleInstance.response.status).toBe(409)
-  expect(staleInstance.body.code).toBe('DaemonInstanceSuperseded')
   unsubscribe()
 })
 

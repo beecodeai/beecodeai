@@ -12,7 +12,8 @@ it('publishes only camelCase HTTP module and action segments', () => {
 
 it('keeps canonical retained method spellings', () => {
   expect(SERVER_METHODS).toContain('modelProvider/list')
-  expect(SERVER_METHODS).toContain('daemon/computer/reportStatus')
+  expect(SERVER_METHODS).toContain('daemon/computer/heartbeat')
+  expect(SERVER_METHODS).not.toContain('daemon/computer/reportStatus')
   expect(SERVER_METHODS).toContain('daemon/session/taskEventsCatchUp')
   expect(DAEMON_EXECUTION_METHODS).toContain('session/messagesStream')
   expect(DAEMON_EXECUTION_METHODS).toContain('runtime/runtimeInfo')

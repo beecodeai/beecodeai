@@ -383,7 +383,7 @@ describe('SessionServerClient', () => {
     expect(String(error)).not.toContain('x'.repeat(100))
   })
 
-  it('reports one ordered full Computer status snapshot', async () => {
+  it('sends one ordered full Computer heartbeat with its callback URL', async () => {
     const fetch = vi.fn(async () => json({ status: 'acknowledged', reportSeq: 7 }))
     vi.stubGlobal('fetch', fetch)
     const client = new SessionServerClient({
@@ -392,7 +392,7 @@ describe('SessionServerClient', () => {
     })
 
     await expect(
-      client.reportStatus('instance-current', 7, [
+      client.heartbeat('instance-current', 'http://10.0.0.5:9690', 7, [
         { sessionId: 335153, lastStatus: 'turn_error' },
         { sessionId: 536641, lastStatus: 'ended' },
       ]),
@@ -400,6 +400,7 @@ describe('SessionServerClient', () => {
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
       computerId: 859458,
       instanceId: 'instance-current',
+      daemonUrl: 'http://10.0.0.5:9690',
       reportSeq: 7,
       sessions: [
         { sessionId: 335153, lastStatus: 'turn_error' },
