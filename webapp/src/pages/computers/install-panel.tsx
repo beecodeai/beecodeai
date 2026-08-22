@@ -21,8 +21,9 @@ type InstallCommandState =
 
 function installCommandErrorMessage(error: unknown): string {
   if (isSdkError(error) && error.code === 'ComputerOffline') return '电脑离线，无法获取安装命令'
-  // 原始错误可能含英文/内部术语，不上界面；经 console.error 进诊断日志保留事实
-  console.error('[install-panel] install command failed:', error)
+  // 原始错误可能含英文/内部术语，不上界面；以 Error 实体作为首参记录，
+  // 让全局诊断拦截器走 reportError 完整保留 message 与调用栈
+  console.error(error)
   return '获取安装命令失败，请稍后重试'
 }
 

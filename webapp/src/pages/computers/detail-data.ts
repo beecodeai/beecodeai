@@ -31,8 +31,9 @@ export function errorMessage(error: unknown, fallback: string): string {
   if (code === 'OutcomeUnknown' || code === 'Timeout') {
     return '操作结果未知，已重新检查电脑状态，请确认后再操作'
   }
-  // 原始错误可能含内部术语或英文原文，不上主界面；经 console.error 进诊断日志保留事实
-  console.error('[computer-detail] operation failed:', error)
+  // 原始错误可能含内部术语或英文原文，不上主界面；以 Error 实体作为首参
+  // 记录，让全局诊断拦截器走 reportError 完整保留 message 与调用栈
+  console.error(error)
   return fallback
 }
 

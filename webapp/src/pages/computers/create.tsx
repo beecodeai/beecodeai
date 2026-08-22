@@ -32,13 +32,14 @@ export function ComputerCreate() {
         state: { justCreated: true } satisfies ComputerCreateState,
       })
     } catch (error) {
-      // 原始错误可能含英文/内部术语，不上界面；经 console.error 进诊断日志保留事实
-      console.error('[computer-create] create failed:', error)
-      toast.error(
-        isSdkError(error) && error.code === 'ObjectAlreadyExists'
-          ? '已存在同名的电脑，换一个显示名称再试'
-          : '创建失败，请稍后再试',
-      )
+      // 重名是预期业务状态，不作为异常噪音上报；其余错误可能含英文/内部术语，
+      // 不上界面，以 Error 实体作为首参记录，让全局诊断拦截器完整保留 message 与调用栈
+      if (isSdkError(error) && error.code === 'ObjectAlreadyExists') {
+        toast.error('已存在同名的电脑，换一个显示名称再试')
+      } else {
+        console.error(error)
+        toast.error('创建失败，请稍后再试')
+      }
     } finally {
       setSaving(false)
     }

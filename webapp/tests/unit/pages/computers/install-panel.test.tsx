@@ -8,6 +8,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SdkError } from '@/lib/sdk/errors'
+import { installAppDiagnostics } from '@/utils/app-diagnostics'
 
 const { copy, installCommand } = vi.hoisted(() => ({
   copy: vi.fn(),
@@ -86,5 +87,34 @@ describe('InstallPanel', () => {
 
     expect(await screen.findByText('电脑离线，无法获取安装命令')).toBeInTheDocument()
     expect(screen.queryByText(/Computer is offline/)).not.toBeInTheDocument()
+  })
+
+  it('keeps the raw error in app diagnostics while the UI shows only the Chinese fallback', async () => {
+    installAppDiagnostics()
+    window.__APP_DIAGNOSTICS__?.clear()
+    installCommand.mockRejectedValueOnce(new Error('ENOENT: no such file or directory'))
+    render(<InstallPanel computerId={7} />)
+
+    // UI 只有人话兜底，原始英文错误不上界面
+    expect(await screen.findByText('获取安装命令失败，请稍后重试')).toBeInTheDocument()
+    expect(screen.queryByText(/ENOENT/)).not.toBeInTheDocument()
+
+    // 但诊断日志必须保留完整 Error 实体：原始 message 与调用栈都可用于排查
+    const reported = window.__APP_DIAGNOSTICS__?.getErrors() ?? []
+    const entry = reported.find((item) => item.message.includes('ENOENT'))
+    expect(entry).toBeDefined()
+    expect(entry?.stack).toBeTruthy()
+  })
+
+  it('does not report the expected offline state as an error to diagnostics', async () => {
+    installAppDiagnostics()
+    window.__APP_DIAGNOSTICS__?.clear()
+    installCommand.mockRejectedValue(new SdkError('Computer is offline', 503, 'ComputerOffline'))
+    render(<InstallPanel computerId={7} />)
+
+    expect(await screen.findByText('电脑离线，无法获取安装命令')).toBeInTheDocument()
+    // 离线是预期业务状态，不得作为异常噪音进入诊断错误缓冲
+    const reported = window.__APP_DIAGNOSTICS__?.getErrors() ?? []
+    expect(reported.some((item) => /offline/i.test(item.message))).toBe(false)
   })
 })
