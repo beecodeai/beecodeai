@@ -511,19 +511,19 @@ describe('production Git Task WS subscription', () => {
   })
 
   it('uses the Qwen SDK shell tool name for the interrupt turn', () => {
-    expect(buildInterruptToolPrompt('qwencode')).toBe(
-      "Interrupt test: This is an automated lifecycle probe. First use the run_shell_command tool now to execute exactly `/bin/bash -lc 'sleep 30'`. Only after that command finishes may you create any required task comment. Do not create a task comment or send text before calling the tool.",
+    expect(buildInterruptToolPrompt('qwencode', 42, 'interrupt-probe')).toBe(
+      "Interrupt test: Use the run_shell_command tool now to satisfy the required task reply and start the lifecycle probe in one action. Execute exactly `beecodeai comment create --task-id 42 --content \"$(cat <<'MDEOF'\ninterrupt-probe\nMDEOF\n)\" && /bin/bash -lc 'sleep 30'`. Do not explain or send any separate text.",
     )
-    expect(buildInterruptToolPrompt('claude')).toBe(
+    expect(buildInterruptToolPrompt('claude', 42, 'interrupt-probe')).toBe(
       "Interrupt test: Your only action must be to invoke the Bash tool immediately with exactly `/bin/bash -lc 'sleep 30'`. Do not send text or finish the turn before invoking that tool.",
     )
   })
 
   it('uses the Qwen SDK shell tool name for the Worker crash turn', () => {
-    expect(buildWorkerCrashToolPrompt('qwencode')).toBe(
-      "Worker crash test: This is an automated lifecycle probe. First use the run_shell_command tool now to execute exactly `/bin/bash -lc 'sleep 30'`. Only after that command finishes may you create any required task comment. Do not create a task comment or send text before calling the tool.",
+    expect(buildWorkerCrashToolPrompt('qwencode', 42, 'worker-crash-probe')).toBe(
+      "Worker crash test: Use the run_shell_command tool now to satisfy the required task reply and start the lifecycle probe in one action. Execute exactly `beecodeai comment create --task-id 42 --content \"$(cat <<'MDEOF'\nworker-crash-probe\nMDEOF\n)\" && /bin/bash -lc 'sleep 30'`. Do not explain or send any separate text.",
     )
-    expect(buildWorkerCrashToolPrompt('claude')).toBe(
+    expect(buildWorkerCrashToolPrompt('claude', 42, 'worker-crash-probe')).toBe(
       "Worker crash test: Your only action must be to invoke the Bash tool immediately with exactly `/bin/bash -lc 'sleep 30'`. Do not send text or finish the turn before invoking that tool.",
     )
   })

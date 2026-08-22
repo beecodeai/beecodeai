@@ -233,6 +233,7 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
       }
       flushPendingAssistant()
     } catch (err) {
+      flushPendingAssistant()
       if (this._interrupted) {
         // 用户 interrupt 触发 CLI 产出 error result（SDK 抛 ExecutionError，不 yield 该 result）
         // → 视为正常中断：产出 interrupted 并回到可用状态，而非把 session 打死。

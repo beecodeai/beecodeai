@@ -291,17 +291,31 @@ export function buildRecoveryToolPrompt(
   return buildImmediateToolPrompt(stage, command, runtimeType)
 }
 
-export function buildInterruptToolPrompt(runtimeType: ManagedRuntimeType): string {
-  return buildSleepToolPrompt('Interrupt test', runtimeType)
+export function buildInterruptToolPrompt(
+  runtimeType: ManagedRuntimeType,
+  taskId: number,
+  probeNonce: string,
+): string {
+  return buildSleepToolPrompt('Interrupt test', runtimeType, taskId, probeNonce)
 }
 
-export function buildWorkerCrashToolPrompt(runtimeType: ManagedRuntimeType): string {
-  return buildSleepToolPrompt('Worker crash test', runtimeType)
+export function buildWorkerCrashToolPrompt(
+  runtimeType: ManagedRuntimeType,
+  taskId: number,
+  probeNonce: string,
+): string {
+  return buildSleepToolPrompt('Worker crash test', runtimeType, taskId, probeNonce)
 }
 
-function buildSleepToolPrompt(stage: string, runtimeType: ManagedRuntimeType): string {
+function buildSleepToolPrompt(
+  stage: string,
+  runtimeType: ManagedRuntimeType,
+  taskId: number,
+  probeNonce: string,
+): string {
   if (runtimeType === 'qwencode') {
-    return `${stage}: This is an automated lifecycle probe. First use the run_shell_command tool now to execute exactly \`/bin/bash -lc 'sleep 30'\`. Only after that command finishes may you create any required task comment. Do not create a task comment or send text before calling the tool.`
+    const command = `beecodeai comment create --task-id ${taskId} --content "$(cat <<'MDEOF'\n${probeNonce}\nMDEOF\n)" && /bin/bash -lc 'sleep 30'`
+    return `${stage}: Use the run_shell_command tool now to satisfy the required task reply and start the lifecycle probe in one action. Execute exactly \`${command}\`. Do not explain or send any separate text.`
   }
   return buildImmediateToolPrompt(stage, "/bin/bash -lc 'sleep 30'", runtimeType)
 }
@@ -803,6 +817,8 @@ export async function runMinimalGitTask({
   const recoveryNonce = randomUUID()
   const restartNonce = randomUUID()
   const workerRecoveryNonce = randomUUID()
+  const interruptProbeNonce = randomUUID()
+  const workerCrashProbeNonce = randomUUID()
   const remote = join(isolationRoot, `remote-${agentId}.git`)
   const seed = join(isolationRoot, `seed-${agentId}`)
   await runCommand('git', ['init', '--bare', '--initial-branch=main', remote], {
@@ -1011,7 +1027,7 @@ export async function runMinimalGitTask({
     const interruptBaseline = interruptBaselineReader.maxSeq()
     interruptBaselineReader.close()
     const interruptRequestBaseline = requestFacts.length
-    const interruptPrompt = buildInterruptToolPrompt(runtimeType)
+    const interruptPrompt = buildInterruptToolPrompt(runtimeType, taskId, interruptProbeNonce)
     await rpc(serverUrl, 'comment/create', {
       taskId,
       content: interruptPrompt,
@@ -1155,7 +1171,7 @@ export async function runMinimalGitTask({
     const workerCrashBaseline = workerCrashBaselineReader.maxSeq()
     workerCrashBaselineReader.close()
     const workerCrashRequestBaseline = requestFacts.length
-    const workerCrashPrompt = buildWorkerCrashToolPrompt(runtimeType)
+    const workerCrashPrompt = buildWorkerCrashToolPrompt(runtimeType, taskId, workerCrashProbeNonce)
     await rpc(serverUrl, 'comment/create', {
       taskId,
       content: workerCrashPrompt,

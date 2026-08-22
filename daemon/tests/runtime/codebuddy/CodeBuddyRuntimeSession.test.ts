@@ -450,7 +450,11 @@ describe('CodeBuddyRuntimeSession V1 — 多轮与 mid-turn 注入', () => {
       messages: [
         {
           type: 'assistant',
-          message: { role: 'assistant', content: [{ type: 'text', text: 'hi' }] },
+          message: {
+            id: 'assistant-before-error',
+            role: 'assistant',
+            content: [{ type: 'text', text: 'hi' }],
+          },
         },
       ],
       iteratorThrows: 'CLI crashed: ECONNRESET',
@@ -462,6 +466,14 @@ describe('CodeBuddyRuntimeSession V1 — 多轮与 mid-turn 注入', () => {
     await tick(60) // 等待后台迭代器抛错 → catch → markDead + closeQuery
 
     const out = await drained
+    expect(
+      out.some(
+        (m) =>
+          (m as { type: string }).type === 'assistant' &&
+          (m as { message?: { content?: Array<{ text?: string }> } }).message?.content?.[0]
+            ?.text === 'hi',
+      ),
+    ).toBe(true)
     // 运行期异常 → error_during_execution（非 interrupted）
     expect(
       out.some(
