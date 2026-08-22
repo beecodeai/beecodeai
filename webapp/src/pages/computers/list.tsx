@@ -1,34 +1,22 @@
-import { House, Monitor, Plus, RefreshCw } from 'lucide-react'
+import { ChevronRight, Monitor, Plus } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
 import type { ConnectionStatus } from '@/lib/sdk'
+import { cn } from '@/lib/utils'
 import { onStatus } from '@/services/agent-client'
-import { type ComputerHealthEntry, useComputerStore } from '@/services/computer-store'
+import { useComputerStore } from '@/services/computer-store'
+import { STATUS_DOT_CLASS } from './overview'
 import { formatAgo } from './resource-format'
-
-function reachabilityText(entry: ComputerHealthEntry | undefined): string {
-  if (entry?.loading) return '检测中…'
-  if (!entry || entry.reachability === 'unknown') return '未检测'
-  if (entry.reachability === 'online') return '在线'
-  if (entry.reachability === 'offline') return '离线'
-  return '状态异常'
-}
-
-function healthText(entry: ComputerHealthEntry | undefined): string | null {
-  if (!entry?.health) return null
-  if (entry.health.level === 'ok') return '系统运行正常'
-  return entry.health.text
-}
+import { listRowStatusText } from './status-summary'
 
 export function ComputersList() {
   const navigate = useNavigate()
   const computers = useComputerStore((state) => state.computers)
   const healthByComputerId = useComputerStore((state) => state.healthByComputerId)
   const refreshComputerHealthList = useComputerStore((state) => state.refreshComputerHealthList)
-  const refreshComputerHealth = useComputerStore((state) => state.refreshComputerHealth)
   const [, setClock] = useState(0)
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
 
@@ -36,12 +24,11 @@ export function ComputersList() {
 
   useEffect(() => {
     if (connectionStatus !== 'connected') return
-    const ids = computers
-      .filter((computer) => computer.deletedAt === null)
-      .map((computer) => computer.id)
+    const ids = computers.map((computer) => computer.id)
     void refreshComputerHealthList(ids)
   }, [computers, connectionStatus, refreshComputerHealthList])
 
+  // 定时重渲染，让「X 分钟前」保持新鲜
   useEffect(() => {
     const timer = window.setInterval(() => setClock((value) => value + 1), 30_000)
     return () => window.clearInterval(timer)
@@ -51,87 +38,66 @@ export function ComputersList() {
     <PageLayout>
       <PageHeader
         title="电脑"
-        backButton
+        backButton="/home?tab=profile"
         rightAction={
-          <div className="flex items-center gap-1">
-            <Button
-              size="icon"
-              variant="ghost"
-              aria-label="进入首页"
-              onClick={() => navigate('/home')}
-            >
-              <House size={20} />
-            </Button>
-            <Button
-              size="icon"
-              variant="ghost"
-              aria-label="添加电脑"
-              onClick={() => navigate('/computers/create')}
-            >
-              <Plus size={20} />
-            </Button>
-          </div>
+          <Button
+            variant="primary"
+            size="icon"
+            className="rounded-full"
+            aria-label="添加电脑"
+            onClick={() => navigate('/computers/create')}
+          >
+            <Plus size={20} />
+          </Button>
         }
       />
-      <div className="flex-1 overflow-auto p-4">
+      <div className="flex-1 overflow-auto" style={{ paddingBottom: 'var(--safe-area-bottom)' }}>
         {computers.length === 0 ? (
-          <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3 text-center">
-            <Monitor size={40} className="text-muted-foreground" />
-            <p className="font-medium">还没有电脑</p>
-            <p className="text-sm text-muted-foreground">添加电脑后会获得安装命令</p>
-            <Button onClick={() => navigate('/computers/create')}>添加电脑</Button>
+          <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 text-muted-foreground">
+            <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-muted">
+              <Monitor size={32} />
+            </div>
+            <p className="text-sm">还没有电脑，点击右上角添加</p>
           </div>
         ) : (
-          <div className="divide-y divide-border rounded-xl border">
+          <div className="divide-y divide-border animate-page-enter">
             {computers.map((computer) => {
               const entry = healthByComputerId[computer.id]
-              const health = healthText(entry)
-              const lastKnown = Boolean(
-                entry?.resource && (entry.error || connectionStatus !== 'connected'),
-              )
+              const status = listRowStatusText(computer, entry, Date.now())
+              const lastKnown =
+                computer.reachability !== 'offline' &&
+                Boolean(entry?.resource && (entry.error || connectionStatus !== 'connected'))
               return (
-                <div key={computer.id} className="flex items-center gap-2 p-4">
-                  <button
-                    type="button"
-                    aria-label={`打开电脑 ${computer.name}`}
-                    className="min-w-0 flex-1 text-left"
-                    onClick={() => navigate(`/computers/${computer.id}`)}
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <p className="font-medium">{computer.name}</p>
-                      <span
-                        className={
-                          entry?.reachability === 'online'
-                            ? 'text-xs font-medium text-emerald-600'
-                            : 'text-xs font-medium text-muted-foreground'
-                        }
-                      >
-                        {reachabilityText(entry)}
-                      </span>
-                    </div>
-                    {health && (
-                      <p className="mt-2 text-sm">
-                        {lastKnown ? '上次状态：' : ''}
-                        {health}
-                      </p>
+                <div
+                  role="button"
+                  tabIndex={0}
+                  key={computer.id}
+                  aria-label={`打开电脑 ${computer.name}`}
+                  onClick={() => navigate(`/computers/${computer.id}`)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault()
+                      navigate(`/computers/${computer.id}`)
+                    }
+                  }}
+                  className="flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-left transition-colors active:bg-muted/50"
+                >
+                  <span
+                    className={cn(
+                      'h-2.5 w-2.5 shrink-0 rounded-full',
+                      STATUS_DOT_CLASS[status.tone],
                     )}
-                    {entry?.error && <p className="mt-1 text-xs text-destructive">{entry.error}</p>}
-                    {entry?.fetchedAt !== null && entry?.fetchedAt !== undefined && (
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        {lastKnown ? '上次更新于' : '更新于'}{' '}
-                        {formatAgo(Date.now() - entry.fetchedAt)}
-                      </p>
-                    )}
-                  </button>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    aria-label={`刷新 ${computer.name}`}
-                    disabled={entry?.loading}
-                    onClick={() => void refreshComputerHealth(computer.id)}
-                  >
-                    <RefreshCw size={16} className={entry?.loading ? 'animate-spin' : undefined} />
-                  </Button>
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[17px] font-medium">{computer.name}</p>
+                    <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                      {lastKnown ? `上次状态：${status.text}` : status.text}
+                      {entry?.fetchedAt != null &&
+                        computer.reachability !== 'offline' &&
+                        ` · ${formatAgo(Date.now() - entry.fetchedAt)}`}
+                    </p>
+                  </div>
+                  <ChevronRight size={18} className="shrink-0 text-muted-foreground" />
                 </div>
               )
             })}

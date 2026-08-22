@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { RuntimeInfo } from '@/lib/schemas/computer-capabilities.js'
+import { isSdkError } from '@/lib/sdk/errors.js'
 import { getClient } from '@/services/agent-client.js'
 
 interface RuntimeInfoState {
@@ -60,6 +61,10 @@ export const useRuntimeInfoStore = create<RuntimeInfoState>()((set, get) => ({
         }))
       } catch (error) {
         if (requestGeneration !== connectionGeneration) return
+        // 离线是预期业务状态，不作为异常噪音上报；其余错误可能含英文/内部术语，
+        // 不上界面，以 Error 实体作为首参记录，让全局诊断拦截器完整保留 message 与调用栈
+        const offline = isSdkError(error) && error.code === 'ComputerOffline'
+        if (!offline) console.error(error)
         set((state) => {
           const itemsByComputerId = { ...state.itemsByComputerId }
           delete itemsByComputerId[computerId]
@@ -68,7 +73,7 @@ export const useRuntimeInfoStore = create<RuntimeInfoState>()((set, get) => ({
             loadingByComputerId: { ...state.loadingByComputerId, [computerId]: false },
             errorByComputerId: {
               ...state.errorByComputerId,
-              [computerId]: error instanceof Error ? error.message : '加载 Runtime 信息失败',
+              [computerId]: offline ? '电脑离线，暂时无法查看编程工具' : '暂时无法获取编程工具信息',
             },
           }
         })

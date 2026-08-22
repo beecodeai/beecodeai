@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { SdkError } from '@/lib/sdk/errors'
 
 const computer = {
   id: 1,
@@ -54,7 +55,32 @@ vi.mock('@/services/agent-client', () => ({
 
 import { ComputerDetail } from '@/pages/computers/detail'
 import { ComputersList } from '@/pages/computers/list'
+import { ComputerResourcesPage } from '@/pages/computers/resources'
+import { ResourcesHome } from '@/pages/computers/resources-home'
 import { useComputerStore } from '@/services/computer-store'
+
+let navigateRef: ((to: string, options?: { replace?: boolean }) => void) | null = null
+
+/** 测试内驱动路由切换的探针：暴露 useNavigate 给断言使用 */
+function NavigateProbe() {
+  const navigate = useNavigate()
+  navigateRef = navigate
+  return null
+}
+
+function renderAt(initialEntry: string) {
+  return render(
+    <MemoryRouter initialEntries={[initialEntry]}>
+      <NavigateProbe />
+      <Routes>
+        <Route path="/computers" element={<div>Computers list destination</div>} />
+        <Route path="/computers/:computerId" element={<ComputerDetail />} />
+        <Route path="/resources" element={<ResourcesHome />} />
+        <Route path="/resources/:computerId" element={<ComputerResourcesPage />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
 
 describe('Computer pages', () => {
   beforeEach(() => {
@@ -68,51 +94,159 @@ describe('Computer pages', () => {
     api.delete.mockResolvedValue({ deleted: true })
   })
 
-  it('provides a visible product entry from the Computer page', async () => {
+  it('opens the create page from the round plus action', async () => {
     render(
       <MemoryRouter initialEntries={['/computers']}>
         <Routes>
           <Route path="/computers" element={<ComputersList />} />
-          <Route path="/home" element={<div>Home destination</div>} />
+          <Route path="/computers/create" element={<div>Create destination</div>} />
         </Routes>
       </MemoryRouter>,
     )
-    fireEvent.click(screen.getByRole('button', { name: '进入首页' }))
-    expect(await screen.findByText('Home destination')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '添加电脑' }))
+    expect(await screen.findByText('Create destination')).toBeInTheDocument()
   })
 
   it('does not request Computer capabilities for a deleted Computer', async () => {
     api.get.mockResolvedValue({ ...computer, deletedAt: 100 })
     useComputerStore.setState({ computers: [] })
-    render(
-      <MemoryRouter initialEntries={['/computers/1']}>
-        <Routes>
-          <Route path="/computers/:computerId" element={<ComputerDetail />} />
-        </Routes>
-      </MemoryRouter>,
-    )
+    renderAt('/computers/1')
     expect(await screen.findByText('已删除')).toBeInTheDocument()
     expect(api.resource).not.toHaveBeenCalled()
     expect(api.runtimeInfo).not.toHaveBeenCalled()
   })
 
-  it('reports deletion as committed only after the Server confirms it', async () => {
+  it('shows management sections on the detail page and monitoring on the resources page', async () => {
+    renderAt('/computers/1')
+    expect(await screen.findByText('设置')).toBeInTheDocument()
+
+    renderAt('/resources/1')
+    expect(await screen.findByText('资源状态')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '刷新实时资源' })).toBeInTheDocument()
+  })
+
+  it('lists computers on the resources home and opens one monitor page', async () => {
+    renderAt('/resources')
+    const row = await screen.findByRole('button', { name: '查看资源监控 Workstation' })
+    fireEvent.click(row)
+    expect(await screen.findByText('资源状态')).toBeInTheDocument()
+  })
+
+  it('keeps the detail page with an error when deletion fails, and returns to the list once the Server confirms it', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     api.delete.mockRejectedValueOnce(new Error('delete failed'))
-    render(
-      <MemoryRouter initialEntries={['/computers/1']}>
-        <Routes>
-          <Route path="/computers/:computerId" element={<ComputerDetail />} />
-        </Routes>
-      </MemoryRouter>,
-    )
-    await screen.findByText('运行正常 · 隔离生效 · 0 个会话')
+    renderAt('/computers/1')
+    await screen.findByText('运行正常')
     fireEvent.click(screen.getByRole('button', { name: '删除电脑' }))
-    expect(await screen.findByText('delete failed')).toBeInTheDocument()
-    expect(screen.queryByText('删除已提交')).not.toBeInTheDocument()
+    // 未知异常只显示上下文中文兜底，原始英文错误不上主界面
+    expect(await screen.findByText('删除失败')).toBeInTheDocument()
+    expect(screen.queryByText(/delete failed/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/中心信息|中心事实|Runtime/)).not.toBeInTheDocument()
+    // 失败必须留在详情页，不能跳走也不能出现已删除结论
+    expect(screen.getByText('设置')).toBeInTheDocument()
+    expect(screen.queryByText('Computers list destination')).not.toBeInTheDocument()
 
     api.delete.mockResolvedValueOnce({ deleted: true })
     fireEvent.click(screen.getByRole('button', { name: '删除电脑' }))
-    await waitFor(() => expect(screen.getByText('删除已提交')).toBeInTheDocument())
+    // Server 明确确认成功后 replace 回电脑列表
+    await screen.findByText('Computers list destination')
+    expect(screen.queryByRole('button', { name: '删除电脑' })).not.toBeInTheDocument()
+  })
+
+  it('returns to the list after an unknown deletion outcome is confirmed by re-reading the central fact', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    api.delete.mockRejectedValueOnce(new SdkError('outcome unknown', 0, 'OutcomeUnknown'))
+    api.get.mockResolvedValueOnce(computer) // 首次加载：正常电脑
+    api.get.mockResolvedValueOnce({ ...computer, deletedAt: 123 }) // store 层未知结果回读
+    api.get.mockResolvedValueOnce({ ...computer, deletedAt: 123 }) // 数据层确认回读
+    renderAt('/computers/1')
+    await screen.findByText('运行正常')
+    fireEvent.click(screen.getByRole('button', { name: '删除电脑' }))
+    // 回读中心事实确认 deletedAt !== null 后走同一 committed 跳转
+    await screen.findByText('Computers list destination')
+  })
+
+  it.each([
+    {
+      name: 'fails to re-read',
+      thirdRead: () => Promise.reject(new Error('re-read failed')),
+      expectedError: /操作结果未知/,
+    },
+    {
+      name: 're-reads a computer that is not deleted',
+      thirdRead: () => Promise.resolve({ ...computer }),
+      expectedError: /操作结果未知/,
+    },
+  ])(
+    'stays on the detail page without a committed toast when the unknown-outcome re-read $name',
+    async ({ thirdRead, expectedError }) => {
+      vi.spyOn(window, 'confirm').mockReturnValue(true)
+      api.delete.mockRejectedValueOnce(new SdkError('outcome unknown', 0, 'OutcomeUnknown'))
+      api.get.mockResolvedValueOnce(computer) // 首次加载：正常电脑
+      api.get.mockResolvedValueOnce(computer) // store 层未知结果回读：未删除
+      api.get.mockImplementationOnce(thirdRead) // 数据层确认回读：无事实证明
+      renderAt('/computers/1')
+      await screen.findByText('运行正常')
+      fireEvent.click(screen.getByRole('button', { name: '删除电脑' }))
+      // 回读拿不到"已删除"的中心事实证明时，必须留在详情页并保留可读错误
+      expect(await screen.findByText(expectedError)).toBeInTheDocument()
+      expect(screen.getByText('设置')).toBeInTheDocument()
+      expect(screen.queryByText('Computers list destination')).not.toBeInTheDocument()
+      expect(screen.queryByText('删除已提交')).not.toBeInTheDocument()
+    },
+  )
+
+  it('does not keep the previous computer when the route switches to another id and the second read fails', async () => {
+    api.get.mockImplementation(async ({ id }: { id: number }) => {
+      if (id === 1) return computer
+      throw new Error('central read failed')
+    })
+    renderAt('/computers/1')
+    await screen.findByText('设置')
+    expect(screen.getByDisplayValue('Workstation')).toBeInTheDocument()
+
+    navigateRef?.('/computers/2')
+    // 第二台读取失败：第一台的一切（名称/设置/安装/删除）必须立即消失，
+    // 只显示第二台的中文人话错误，内部口径与英文原文不得上主界面
+    expect(await screen.findByText('电脑信息暂时不可用')).toBeInTheDocument()
+    expect(screen.queryByText(/central read failed/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/中心信息|中心事实|Runtime/)).not.toBeInTheDocument()
+    expect(screen.queryByDisplayValue('Workstation')).not.toBeInTheDocument()
+    expect(screen.queryByText('设置')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '删除电脑' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '安装 / 重新安装' })).not.toBeInTheDocument()
+  })
+
+  it('renders only the second computer with its own id after the route switches successfully', async () => {
+    const second = { ...computer, id: 2, name: 'Laptop' }
+    let resolveSecond!: (value: typeof second) => void
+    api.get.mockImplementation(({ id }: { id: number }) =>
+      id === 1
+        ? Promise.resolve(computer)
+        : new Promise<typeof second>((resolve) => {
+            resolveSecond = resolve
+          }),
+    )
+    api.rename.mockResolvedValue(second)
+    renderAt('/computers/1')
+    await screen.findByText('设置')
+
+    act(() => {
+      navigateRef?.('/computers/2')
+    })
+    // 切换瞬间：旧电脑必须立即消失并进入加载态，不得等第二台读取完成
+    expect(screen.queryByDisplayValue('Workstation')).not.toBeInTheDocument()
+    expect(screen.getByText('正在读取电脑信息…')).toBeInTheDocument()
+    resolveSecond(second)
+    expect(await screen.findByDisplayValue('Laptop')).toBeInTheDocument()
+    expect(screen.queryByDisplayValue('Workstation')).not.toBeInTheDocument()
+
+    // 所有动作必须指向第二台：rename 收到 id=2
+    const nameInput = screen.getByDisplayValue('Laptop')
+    fireEvent.change(nameInput, { target: { value: 'Laptop X' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() =>
+      expect(api.rename).toHaveBeenCalledWith(expect.objectContaining({ id: 2, name: 'Laptop X' })),
+    )
   })
 })

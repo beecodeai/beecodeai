@@ -66,9 +66,19 @@ describe('Computer SDK HTTP contract', () => {
   )
 
   it.each([
-    ['create', { name: 'Workstation' }, { computerId: 31, installCommand: 'install' }],
+    ['create', { name: 'Workstation' }, { computerId: 31 }],
     ['list', {}, { items: [computer] }],
     ['get', { id: 31 }, computer],
+    [
+      'installCommand',
+      { id: 31 },
+      {
+        computerId: 31,
+        serverUrl: 'http://server.tailnet.test:9630',
+        posixCommand:
+          "./install.sh --server-url 'http://server.tailnet.test:9630' --computer-id '31'",
+      },
+    ],
     ['rename', { id: 31, name: 'Renamed' }, { ...computer, name: 'Renamed' }],
     ['delete', { id: 31 }, { deleted: true }],
     [

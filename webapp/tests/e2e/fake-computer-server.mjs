@@ -480,10 +480,15 @@ const server = http
         createdAt: 1,
         updatedAt: 1,
       }
+      return send(res, 200, { computerId: 1 })
+    }
+    if (req.url === '/api/computer/installCommand') {
+      const id = String(params.id ?? 1)
+      const base = `http://${req.headers.host || `${host}:${port}`}`
       return send(res, 200, {
-        computerId: 1,
-        installCommand:
-          "./install.sh install --server-url 'http://127.0.0.1:9628' --computer-id '1'",
+        computerId: Number(id),
+        serverUrl: base,
+        posixCommand: `./install.sh --server-url '${base}' --computer-id '${id}'`,
       })
     }
     if (req.url === '/api/computer/get') {

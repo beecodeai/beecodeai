@@ -225,17 +225,15 @@ describe('Computer store', () => {
     )
   })
 
-  it('keeps install command only in transient creation result', async () => {
-    api.create.mockResolvedValue({ computerId: 31, installCommand: 'install now' })
+  it('adds the created Computer to the list and returns it without a creation result', async () => {
+    api.create.mockResolvedValue({ computerId: 31 })
     api.get.mockResolvedValue(computer)
-    await expect(useComputerStore.getState().createComputer(' Workstation ')).resolves.toEqual({
-      computerId: 31,
-      installCommand: 'install now',
-    })
-    expect(useComputerStore.getState().creationResult?.installCommand).toBe('install now')
-    useComputerStore.getState().clearCreationResult()
-    expect(useComputerStore.getState().creationResult).toBeNull()
+    await expect(useComputerStore.getState().createComputer(' Workstation ')).resolves.toBe(
+      computer,
+    )
+    expect(useComputerStore.getState().computers).toEqual([computer])
     expect(api.create).toHaveBeenCalledWith({ name: 'Workstation' })
+    expect(useComputerStore.getState()).not.toHaveProperty('creationResult')
   })
 
   it('updates only after rename succeeds', async () => {

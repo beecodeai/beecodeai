@@ -627,7 +627,7 @@ export async function startLocalAcceptanceEnvironment(
       input: process.stdin,
       createComputer: () =>
         postRpc(network.daemonServerUrl, 'computer/create', {
-          displayName: 'Local acceptance computer',
+          name: 'Local acceptance computer',
         }),
       getComputer: (id) => postRpc(network.daemonServerUrl, 'computer/get', { id }),
     })

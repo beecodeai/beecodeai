@@ -1,6 +1,6 @@
 import { expect, test } from './fixtures'
 
-test('Computer create, realtime capabilities, rename, offline and delete stay on Server', async ({
+test('Computer create, install guidance, rename, monitor page and delete stay on Server', async ({
   page,
 }) => {
   const serverUrl = process.env.PLAYWRIGHT_SERVER_URL!
@@ -14,32 +14,62 @@ test('Computer create, realtime capabilities, rename, offline and delete stay on
   await expect(page.getByRole('heading', { name: '电脑' })).toBeVisible()
   await page.getByLabel('添加电脑').click()
   await page.getByLabel('显示名称').fill('Workstation')
-  await page.getByRole('button', { name: '创建并生成安装命令' }).click()
-  await expect(page.getByRole('heading', { name: '1. 下载并解压安装包' })).toBeVisible()
-  await expect(page.getByText('下载目标平台安装包并解压，目录内只有程序和安装脚本。')).toBeVisible()
-  await expect(page.getByRole('heading', { name: '2. 执行安装命令' })).toBeVisible()
-  await expect(
-    page.getByText("./install.sh install --server-url 'http://127.0.0.1:9628' --computer-id '1'"),
-  ).toBeVisible()
+  await page.getByRole('button', { name: '创建', exact: true }).click()
+
+  // 创建成功后 replace 到详情页，安装指引默认展开
+  const posixCommand = `./install.sh --server-url '${serverUrl}' --computer-id '1'`
+  await expect(page.getByText(posixCommand)).toBeVisible()
   await expect(page.getByRole('button', { name: '复制安装命令' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: '3. 等待电脑上线' })).toBeVisible()
+  await expect(page.getByText(/BeeCodeAI-Setup\.exe/).first()).toBeVisible()
+  await expect(page.getByLabel('Server 地址')).toHaveText(serverUrl)
+  await expect(page.getByLabel('电脑 ID', { exact: true })).toHaveText('1')
+
+  // 收起安装面板，回到列表再进入详情
+  await page.getByRole('button', { name: '安装 / 重新安装' }).click()
   await page.getByRole('button', { name: '返回' }).click()
   await page.getByRole('button', { name: '打开电脑 Workstation' }).click()
-  await expect(page.getByText('在线')).toBeVisible()
-  await expect(page.getByText('活跃会话 0')).toBeVisible()
+  await expect(page.getByText('运行正常')).toBeVisible()
   await expect(page.getByText('Claude', { exact: true })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Daemon 构建' })).toBeVisible()
+  await expect(page.getByText('vtest')).toBeVisible()
+
+  // 技术信息折叠区包含 Daemon 构建号
+  await page.getByText('技术信息').click()
   await expect(page.getByText('20260816051456-6a335a4155d9')).toBeVisible()
+
+  // 重命名走底部主按钮
   await page.getByLabel('显示名称').fill('Renamed')
-  await page.getByRole('button', { name: '保存名称' }).click()
+  await page.getByRole('button', { name: '保存' }).click()
   await expect(page.getByRole('heading', { name: 'Renamed' })).toBeVisible()
+
+  // 资源监控从「我的」进入，与电脑管理完全分离
+  await page.getByRole('button', { name: '返回' }).click()
+  await page.getByRole('button', { name: '返回' }).click()
+  await page.getByRole('button', { name: '资源监控' }).click()
+  await expect(page.getByRole('heading', { name: '资源监控' })).toBeVisible()
+  await page.getByRole('button', { name: '查看资源监控 Renamed' }).click()
+  await expect(page.getByText('资源状态')).toBeVisible()
+  await expect(page.getByText('活跃会话 0')).toBeVisible()
+
+  // 离线后手动刷新仍保留在监控页，结论横幅人话化
   await page.request.post(`${serverUrl}/__test/offline`)
-  await page.getByRole('button', { name: '刷新实时状态' }).click()
-  await expect(page.getByText('电脑离线')).toBeVisible()
-  await expect(page.getByText('不可获取')).toBeVisible()
+  await page.getByRole('button', { name: '刷新实时资源' }).click()
+  await expect(page.getByText('电脑离线').first()).toBeVisible()
+
+  // 回到详情页执行删除
+  await page.getByRole('button', { name: '返回' }).click()
+  await page.getByRole('button', { name: '返回' }).click()
+  await page.getByRole('button', { name: '电脑', exact: true }).click()
+  await page.getByRole('button', { name: '打开电脑 Renamed' }).click()
+  await page.getByText('技术信息').click()
+  await expect(page.getByText('暂不可获取')).toBeVisible()
   page.on('dialog', (dialog) => dialog.accept())
   await page.getByRole('button', { name: '删除电脑' }).click()
-  await expect(page.getByText('删除已提交')).toBeVisible()
+  // 删除提交成功后 replace 回电脑列表，Back 不再进入已删除详情
+  await page.waitForURL(/\/computers$/)
+  await expect(page.getByRole('heading', { name: '电脑', exact: true })).toBeVisible()
+  await page.goBack()
+  await expect(page.getByRole('heading', { name: '电脑', exact: true })).toBeVisible()
+  await expect(page).toHaveURL(/\/computers$/)
   expect(businessRequests.every((url) => url.startsWith(serverUrl))).toBe(true)
   const recorded = (await (
     await page.request.get(`${serverUrl}/__test/requests`)
@@ -48,7 +78,12 @@ test('Computer create, realtime capabilities, rename, offline and delete stay on
     path: string
     body: Record<string, unknown>
   }>
-  for (const path of ['/api/computer/get', '/api/computer/resource', '/api/computer/runtimeInfo']) {
+  for (const path of [
+    '/api/computer/installCommand',
+    '/api/computer/get',
+    '/api/computer/resource',
+    '/api/computer/runtimeInfo',
+  ]) {
     expect(recorded.some((request) => request.method === 'POST' && request.path === path)).toBe(
       true,
     )
@@ -58,7 +93,7 @@ test('Computer create, realtime capabilities, rename, offline and delete stay on
   }
   expect(
     businessRequests.every((url) =>
-      /\/api\/(server\/health|computer\/(create|list|get|rename|delete|status|resource|runtimeInfo)|agent\/list|repo\/list|collection\/list|modelProvider\/list|task\/list|session\/list)$/.test(
+      /\/api\/(server\/health|computer\/(create|installCommand|list|get|rename|delete|status|resource|runtimeInfo)|agent\/list|repo\/list|collection\/list|modelProvider\/list|task\/list|session\/list)$/.test(
         new URL(url).pathname,
       ),
     ),

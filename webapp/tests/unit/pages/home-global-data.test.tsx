@@ -132,13 +132,13 @@ describe('Home pages consume App-owned global data', () => {
     expect(mocks.listTasks).not.toHaveBeenCalled()
   })
 
-  it('refreshes Computer health on connection and every 60 seconds, then opens the abnormal Computer', async () => {
+  it('refreshes Computer health on connection and every 60 seconds, then opens the abnormal Computer resources page', async () => {
     vi.useFakeTimers()
     render(
       <MemoryRouter initialEntries={['/home']}>
         <Routes>
           <Route path="/home" element={<TaskList />} />
-          <Route path="/computers/:computerId" element={<div>Computer detail</div>} />
+          <Route path="/resources/:computerId" element={<div>Computer resources</div>} />
         </Routes>
       </MemoryRouter>,
     )
@@ -159,11 +159,11 @@ describe('Home pages consume App-owned global data', () => {
     expect(mocks.refreshComputerHealthList).toHaveBeenCalledTimes(2)
 
     fireEvent.click(screen.getByRole('button', { name: '上次状态：资源紧张' }))
-    expect(screen.getByText('Computer detail')).toBeInTheDocument()
+    expect(screen.getByText('Computer resources')).toBeInTheDocument()
     vi.useRealTimers()
   })
 
-  it('opens the Computer list when multiple Computers share the highest alert', () => {
+  it('opens the resources home when multiple Computers share the highest alert', () => {
     mocks.computerState = {
       computers: [
         { id: 'computer-1', displayName: 'One', deletedAt: null, createdAt: 1, updatedAt: 1 },
@@ -192,12 +192,12 @@ describe('Home pages consume App-owned global data', () => {
       <MemoryRouter initialEntries={['/home']}>
         <Routes>
           <Route path="/home" element={<TaskList />} />
-          <Route path="/computers" element={<div>Computer list</div>} />
+          <Route path="/resources" element={<div>Resources home</div>} />
         </Routes>
       </MemoryRouter>,
     )
 
     fireEvent.click(screen.getByRole('button', { name: '上次状态：2 台电脑严重' }))
-    expect(screen.getByText('Computer list')).toBeInTheDocument()
+    expect(screen.getByText('Resources home')).toBeInTheDocument()
   })
 })

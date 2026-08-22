@@ -1,54 +1,69 @@
-import { fireEvent, render, screen } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { copy, createComputer } = vi.hoisted(() => ({
-  copy: vi.fn(),
+const { createComputer } = vi.hoisted(() => ({
   createComputer: vi.fn(),
 }))
 
-const installCommand =
-  "./install.sh install --server-url 'https://center.example.test' --computer-id 'computer-1'"
-const state = {
-  creationResult: { computerId: 'computer-1', installCommand },
+const computer = {
+  id: 7,
+  name: '工作站',
+  deletedAt: null,
+  createdAt: 1,
+  updatedAt: 2,
+}
+
+vi.mock('@/services/computer-store', () => ({
+  useComputerStore: (selector: (value: typeof storeState) => unknown) => selector(storeState),
+}))
+
+const storeState = {
+  computers: [],
   createComputer,
 }
 
-vi.mock('@/hooks/use-clipboard', () => ({
-  useClipboard: () => ({ copy, copied: false }),
-}))
-vi.mock('@/services/computer-store', () => ({
-  useComputerStore: (selector: (value: typeof state) => unknown) => selector(state),
-}))
-
 import { ComputerCreate } from '@/pages/computers/create'
 
-describe('ComputerCreate installation instructions', () => {
+describe('ComputerCreate', () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
 
-  it('shows release download, install, and online steps with a copyable command', () => {
+  it('submits the trimmed name and lands on the created computer detail', async () => {
+    createComputer.mockResolvedValue(computer)
     render(
-      <MemoryRouter>
-        <ComputerCreate />
+      <MemoryRouter initialEntries={['/computers/create']}>
+        <Routes>
+          <Route path="/computers/create" element={<ComputerCreate />} />
+          <Route path="/computers/:computerId" element={<div>detail destination</div>} />
+        </Routes>
       </MemoryRouter>,
     )
 
-    expect(screen.getByRole('heading', { name: '1. 下载并解压安装包' })).toBeInTheDocument()
-    expect(
-      screen.getByText('下载目标平台安装包并解压，目录内只有程序和安装脚本。'),
-    ).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '2. 执行安装命令' })).toBeInTheDocument()
-    expect(
-      screen.getByText(
-        'Linux 或 macOS 在解压目录执行以下命令；Windows 按发布文档用 PowerShell 执行同目录的 install.ps1。',
-      ),
-    ).toBeInTheDocument()
-    expect(screen.getByText(installCommand)).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '3. 等待电脑上线' })).toBeInTheDocument()
+    fireEvent.change(screen.getByPlaceholderText('例如：工作站'), { target: { value: ' 工作站 ' } })
+    fireEvent.click(screen.getByRole('button', { name: '创建' }))
 
-    fireEvent.click(screen.getByRole('button', { name: '复制安装命令' }))
-    expect(copy).toHaveBeenCalledWith(installCommand)
+    await waitFor(() => expect(screen.getByText('detail destination')).toBeInTheDocument())
+    expect(createComputer).toHaveBeenCalledWith('工作站')
+  })
+
+  it('keeps the form when creation fails', async () => {
+    createComputer.mockRejectedValue(new Error('创建失败'))
+    render(
+      <MemoryRouter initialEntries={['/computers/create']}>
+        <Routes>
+          <Route path="/computers/create" element={<ComputerCreate />} />
+          <Route path="/computers/:computerId" element={<div>detail destination</div>} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    fireEvent.change(screen.getByPlaceholderText('例如：工作站'), { target: { value: '工作站' } })
+    fireEvent.click(screen.getByRole('button', { name: '创建' }))
+
+    await waitFor(() => expect(createComputer).toHaveBeenCalled())
+    expect(screen.queryByText('detail destination')).not.toBeInTheDocument()
+    expect(screen.getByPlaceholderText('例如：工作站')).toHaveValue('工作站')
   })
 })

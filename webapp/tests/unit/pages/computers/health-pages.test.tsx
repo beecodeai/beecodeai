@@ -89,6 +89,7 @@ vi.mock('@/services/agent-client', () => ({
 
 import { ComputerDetail } from '@/pages/computers/detail'
 import { ComputersList } from '@/pages/computers/list'
+import { ComputerResourcesPage } from '@/pages/computers/resources'
 import { useAgentStore } from '@/services/agent-store'
 import { useComputerStore } from '@/services/computer-store'
 import { useRepoStore } from '@/services/repo-store'
@@ -102,6 +103,22 @@ function NavigateToSecondComputer() {
     <button type="button" onClick={() => navigate('/computers/2')}>
       Second computer
     </button>
+  )
+}
+
+/** 详情页在 /computers/:id，资源监控页在 /resources/:id */
+function renderComputerPage(initialEntry: string) {
+  return render(
+    <MemoryRouter initialEntries={[initialEntry]}>
+      <Routes>
+        <Route path="/computers/:computerId" element={<ComputerDetail />} />
+        <Route path="/resources/:computerId" element={<ComputerResourcesPage />} />
+        <Route
+          path="/home/tasks/:taskId/sessions/:sessionId"
+          element={<div>Session destination</div>}
+        />
+      </Routes>
+    </MemoryRouter>,
   )
 }
 
@@ -185,16 +202,15 @@ describe('Computer health pages', () => {
     close.mockResolvedValue({ closed: true })
   })
 
-  it('lists reachability, resource health, and the last update from the global store', async () => {
+  it('lists the human-readable status and the last update from the global store', async () => {
     render(
       <MemoryRouter>
         <ComputersList />
       </MemoryRouter>,
     )
 
-    expect(await screen.findByText('在线')).toBeInTheDocument()
-    expect(screen.getByText('系统运行正常')).toBeInTheDocument()
-    expect(screen.getByText(/更新于/)).toBeInTheDocument()
+    const row = await screen.findByRole('button', { name: '打开电脑 Workstation' })
+    expect(row).toHaveTextContent('运行正常')
     expect(api.resource).toHaveBeenCalledWith({ computerId: 1 })
     expect(api.status).not.toHaveBeenCalled()
   })
@@ -205,25 +221,15 @@ describe('Computer health pages', () => {
         <ComputersList />
       </MemoryRouter>,
     )
-    await screen.findByText('系统运行正常')
+    await screen.findByRole('button', { name: '打开电脑 Workstation' })
 
     act(() => statusCallback?.('disconnected'))
 
-    expect(screen.getByText(/上次状态：系统运行正常/)).toBeInTheDocument()
+    expect(screen.getByText(/上次状态：运行正常/)).toBeInTheDocument()
   })
 
   it('renders the complete Session resource row and navigates to the Session', async () => {
-    render(
-      <MemoryRouter initialEntries={['/computers/1']}>
-        <Routes>
-          <Route path="/computers/:computerId" element={<ComputerDetail />} />
-          <Route
-            path="/home/tasks/:taskId/sessions/:sessionId"
-            element={<div>Session destination</div>}
-          />
-        </Routes>
-      </MemoryRouter>,
-    )
+    renderComputerPage('/resources/1')
 
     expect(await screen.findByText('运行中 · 3 秒')).toBeInTheDocument()
     expect(screen.getByText('BeeCodeAI#201')).toBeInTheDocument()
@@ -259,11 +265,11 @@ describe('Computer health pages', () => {
 
     expect(await screen.findByText('20260816051456-6a335a4155d9')).toBeInTheDocument()
     act(() => statusCallback?.('disconnected'))
-    expect(screen.getByText('不可获取')).toBeInTheDocument()
+    expect(screen.getByText('暂不可获取')).toBeInTheDocument()
     expect(screen.queryByText('20260816051456-6a335a4155d9')).not.toBeInTheDocument()
   })
 
-  it('immediately hides the previous Daemon build when navigating to a Computer whose center lookup fails', async () => {
+  it('shows only the second computer center error and drops the previous identity when its lookup fails', async () => {
     api.get.mockImplementation(async ({ id }: { id: number }) => {
       if (id === 2) throw new Error('center unavailable')
       return computer
@@ -280,8 +286,15 @@ describe('Computer health pages', () => {
 
     expect(await screen.findByText('20260816051456-6a335a4155d9')).toBeInTheDocument()
     fireEvent.click(screen.getByText('Second computer'))
+    // 第一台的 Daemon build 与管理内容立即消失，不得带着旧身份渲染
     expect(screen.queryByText('20260816051456-6a335a4155d9')).not.toBeInTheDocument()
-    expect(await screen.findByText('不可获取')).toBeInTheDocument()
+    // 中心读取失败只显示中文人话错误，内部口径与英文原文不上主界面
+    expect(await screen.findByText('电脑信息暂时不可用')).toBeInTheDocument()
+    expect(screen.queryByText(/center unavailable/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/中心信息|中心事实|Runtime/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Workstation')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '删除电脑' })).not.toBeInTheDocument()
+    // 第二台中心读取失败，不触发其 Daemon status 查询
     expect(api.status).toHaveBeenCalledTimes(1)
   })
 
@@ -346,18 +359,12 @@ describe('Computer health pages', () => {
     )
 
     expect(await screen.findByText('Daemon 构建')).toBeInTheDocument()
-    expect(await screen.findByText('不可获取')).toBeInTheDocument()
+    expect(await screen.findByText('暂不可获取')).toBeInTheDocument()
   })
 
   it('closes a Session by sessionId and refreshes the current Computer', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true)
-    render(
-      <MemoryRouter initialEntries={['/computers/1']}>
-        <Routes>
-          <Route path="/computers/:computerId" element={<ComputerDetail />} />
-        </Routes>
-      </MemoryRouter>,
-    )
+    renderComputerPage('/resources/1')
     await screen.findByText('运行中 · 3 秒')
     fireEvent.click(screen.getByTitle('关闭会话并释放资源'))
     await waitFor(() => expect(close).toHaveBeenCalledWith({ sessionId: 101 }))
@@ -365,19 +372,13 @@ describe('Computer health pages', () => {
   })
 
   it('keeps the last resource snapshot visible when manual refresh fails', async () => {
-    render(
-      <MemoryRouter initialEntries={['/computers/1']}>
-        <Routes>
-          <Route path="/computers/:computerId" element={<ComputerDetail />} />
-        </Routes>
-      </MemoryRouter>,
-    )
+    renderComputerPage('/resources/1')
     await screen.findByText('运行中 · 3 秒')
     api.resource.mockRejectedValueOnce(new Error('资源不可用'))
     fireEvent.click(screen.getByRole('button', { name: '刷新实时资源' }))
 
-    expect(await screen.findByText('资源不可用')).toBeInTheDocument()
+    expect((await screen.findAllByText('资源不可用')).length).toBeGreaterThan(0)
     expect(screen.getByText('运行中 · 3 秒')).toBeInTheDocument()
-    expect(screen.getByText(/上次更新于/)).toBeInTheDocument()
+    expect(screen.getByText(/更新于/)).toBeInTheDocument()
   })
 })
