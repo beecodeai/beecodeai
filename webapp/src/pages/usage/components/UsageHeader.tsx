@@ -28,11 +28,13 @@ export const UsageHeader: FC<UsageHeaderProps> = ({ onRefresh }) => {
 
   const selectedComputer = computers.find((computer) => computer.id === computerId)
   const selectedHealth = computerId ? healthByComputerId[computerId] : null
-  const isOnline = selectedHealth?.reachability === 'online'
+  const selectedReachability = selectedHealth?.reachability ?? selectedComputer?.reachability
+  const isOnline = selectedReachability === 'online'
 
   const computerItems: PickerItem[] = computers.map((computer) => {
     const health = healthByComputerId[computer.id]
-    const online = health?.reachability === 'online'
+    const reachability = health?.reachability ?? computer.reachability
+    const online = reachability === 'online'
     return {
       id: computer.id,
       label: computer.name,
