@@ -101,15 +101,15 @@ function getClientIp(req: Request): string | undefined {
 export function buildApp(deps: AppDeps): Hono {
   const { registry, router } = deps
   const app = new Hono()
+  const corsMiddleware = cors({
+    origin: '*',
+    allowMethods: ['GET', 'POST', 'OPTIONS'],
+    allowHeaders: ['Content-Type', 'X-Request-Id'],
+    exposeHeaders: ['X-Request-Id'],
+  })
 
-  app.use(
-    '*',
-    cors({
-      origin: '*',
-      allowMethods: ['GET', 'POST', 'OPTIONS'],
-      allowHeaders: ['Content-Type', 'X-Request-Id'],
-      exposeHeaders: ['X-Request-Id'],
-    }),
+  app.use('*', (c, next) =>
+    c.req.path === '/api/daemon/workfile/read' ? next() : corsMiddleware(c, next),
   )
 
   // GET /api/daemon/status — 健康检查（特例，唯一 GET 端点）

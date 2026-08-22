@@ -1,4 +1,6 @@
-import { describe, expect, it, vi } from 'vitest'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildApp } from '../src/app-builder'
 import { createRouter } from '../src/router-setup'
 import { SessionRegistry } from '../src/session/registry'
@@ -9,6 +11,10 @@ function createApp(operations: Parameters<typeof createRouter>[0]['workfileOpera
 }
 
 describe('Daemon Workfile HTTP API', () => {
+  const tempRoot = join(process.cwd(), 'tmp', 'workfile-http-test')
+
+  afterEach(() => rmSync(tempRoot, { recursive: true, force: true }))
+
   it('validates a Session path without logging either path', async () => {
     const validate = vi.fn(async () => ({
       canonicalPath: '/private/work/report.md',
@@ -60,5 +66,35 @@ describe('Daemon Workfile HTTP API', () => {
     await response.body?.cancel('caller stopped')
     expect(cancel).toHaveBeenCalled()
     expect(open).toHaveBeenCalledWith('/private/work/report.md')
+  })
+
+  it('preserves Content-Length for a large binary response over real Bun HTTP', async () => {
+    mkdirSync(tempRoot, { recursive: true })
+    const path = join(tempRoot, 'large.md')
+    writeFileSync(path, 'x'.repeat(400))
+    const bytes = Bun.file(path)
+    const app = createApp({
+      validate: vi.fn(),
+      open: vi.fn(async () => ({
+        stream: bytes.stream(),
+        body: bytes,
+        sizeBytes: 400,
+        mediaType: 'text/markdown',
+      })),
+    })
+    const server = Bun.serve({ port: 0, fetch: app.fetch })
+    try {
+      const response = await fetch(`http://127.0.0.1:${server.port}/api/daemon/workfile/read`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ canonicalPath: path }),
+      })
+      expect(response.status).toBe(200)
+      expect(response.headers.get('content-length')).toBe('400')
+      expect(response.headers.get('transfer-encoding')).toBeNull()
+      expect((await response.text()).length).toBe(400)
+    } finally {
+      server.stop(true)
+    }
   })
 })
