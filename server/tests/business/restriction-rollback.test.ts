@@ -18,13 +18,11 @@ let server: Server
 let base: string
 let deps: ServerDependencies
 let target: OpenTestDatabase
-let previousUploadMax: string | undefined
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'restriction-rollback-'))
   target = await openTestDatabase('restriction_rollback')
   db = target.database
-  previousUploadMax = process.env.BEECODEAI_UPLOAD_MAX_BYTES
   deps = createServerDependencies(db, {
     publicUrl: 'https://center.example.test',
     attachmentDir: join(root, 'attachments'),
@@ -40,8 +38,6 @@ beforeEach(async () => {
 afterEach(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()))
   await target.cleanup()
-  if (previousUploadMax === undefined) delete process.env.BEECODEAI_UPLOAD_MAX_BYTES
-  else process.env.BEECODEAI_UPLOAD_MAX_BYTES = previousUploadMax
   rmSync(root, { recursive: true, force: true })
 })
 
