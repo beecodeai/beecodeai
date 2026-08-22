@@ -1,85 +1,98 @@
-import {
-  CircleAlert,
-  CircleCheck,
-  CircleDot,
-  CircleHelp,
-  CircleMinus,
-  CircleStop,
-  LoaderCircle,
-  type LucideIcon,
-  Zap,
-} from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+import { CircleAlert, CircleCheck, CircleHelp, CircleStop, CircleX, Zap } from 'lucide-react'
 import type { SessionPresentationState } from '@/services/session-presentation'
 
-type SessionStateMotion = 'spin' | 'pulse' | 'breathe' | 'none'
+type SessionStateMotion = 'breathe-shimmer' | 'breathe-slow' | 'none'
+
+/** 自绘 SVG 图标（path data 多段用 " M" 分隔），用于 lucide 组件库没有对应形态的 V5 原样图标 */
+export interface SessionStatePathIcon {
+  kind: 'path'
+  d: string
+  viewBox: 16 | 24
+  /** true 时使用填充模式渲染（默认描边） */
+  fill?: boolean
+}
+
+interface SessionStateLucideIcon {
+  kind: 'lucide'
+  icon: LucideIcon
+}
+
+export type SessionStateIcon = SessionStatePathIcon | SessionStateLucideIcon
 
 interface SessionStateVisual {
-  icon: LucideIcon
+  icon: SessionStateIcon
   label: string
   colorClassName: string
   motion: SessionStateMotion
 }
 
+// V5 光芒线（启动中）：多段放射线条，viewBox 24 描边
+const RAY_ICON_D =
+  'M12 2v4m0 12v4 M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83 M2 12h4m12 0h4 M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83'
+// V5 同心圆点（空闲）：viewBox 16 填充
+const CONCENTRIC_DOT_D =
+  'M8 9.5a1.5 1.5 0 100-3 1.5 1.5 0 000 3z M8 0a8 8 0 110 16A8 8 0 018 0zM1.5 8a6.5 6.5 0 1013 0 6.5 6.5 0 00-13 0z'
+
+/**
+ * 全部状态的视觉元数据（唯一权威来源，规格见 docs/proposals/beecodeai_602-session-status-ui-redesign.md §3）。
+ * task 卡片 / agent 按钮行 / session 详情头部通过 state 反查图标、颜色与动画。
+ */
 export const SESSION_STATE_VISUALS: Record<SessionPresentationState, SessionStateVisual> = {
   starting: {
-    icon: LoaderCircle,
+    icon: { kind: 'path', d: RAY_ICON_D, viewBox: 24 },
     label: '启动中',
-    colorClassName: 'text-[#0A84FF]',
-    motion: 'spin',
+    colorClassName: 'text-[#64D2FF]',
+    motion: 'breathe-shimmer',
   },
   idle: {
-    icon: CircleDot,
+    icon: { kind: 'path', d: CONCENTRIC_DOT_D, viewBox: 16, fill: true },
     label: '空闲',
-    colorClassName: 'text-[#0E7490]',
+    colorClassName: 'text-[#6FBFAF]',
     motion: 'none',
   },
   running: {
-    icon: Zap,
+    icon: { kind: 'lucide', icon: Zap },
     label: '运行中',
     colorClassName: 'text-[#16A34A]',
-    motion: 'pulse',
+    motion: 'breathe-shimmer',
   },
   stopping: {
-    icon: CircleStop,
+    icon: { kind: 'lucide', icon: CircleStop },
     label: '停止中',
-    colorClassName: 'text-[#D97706]',
-    motion: 'breathe',
+    colorClassName: 'text-[#678D72]',
+    motion: 'breathe-slow',
   },
   closed: {
-    icon: CircleMinus,
+    icon: { kind: 'lucide', icon: CircleCheck },
     label: '已关闭',
-    colorClassName: 'text-[#64748B]',
+    colorClassName: 'text-[#8E8E93]',
     motion: 'none',
   },
   ended: {
-    icon: CircleCheck,
+    icon: { kind: 'lucide', icon: CircleX },
     label: '已结束',
-    colorClassName: 'text-[#4F46E5]',
+    colorClassName: 'text-[#8E8E93]',
     motion: 'none',
   },
   failed: {
-    icon: CircleAlert,
+    icon: { kind: 'lucide', icon: CircleAlert },
     label: '异常',
-    colorClassName: 'text-[#DC2626]',
+    colorClassName: 'text-[#FF9500]',
     motion: 'none',
   },
   unknown: {
-    icon: CircleHelp,
+    icon: { kind: 'lucide', icon: CircleHelp },
     label: '状态未知',
-    colorClassName: 'text-[#64748B]',
+    colorClassName: 'text-[#8B5CF6]',
     motion: 'none',
   },
 }
 
-export const SESSION_STATE_SIZES = {
-  sm: {
-    iconClassName: 'size-[15px]',
-    nameClassName: 'max-w-24 text-[12px]',
-  },
-  md: {
-    iconClassName: 'size-4',
-    nameClassName: 'max-w-32 text-[13px]',
-  },
+/** 统一单档尺寸：图标 14px / 名称 13px 固定行高 14px / 截断 ≤128px */
+export const SESSION_STATE_SIZE = {
+  iconClassName: 'size-3.5',
+  nameClassName: 'max-w-32 text-[13px] leading-[14px]',
 } as const
 
 export function buildSessionStateLabel({
