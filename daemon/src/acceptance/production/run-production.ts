@@ -102,17 +102,19 @@ export async function runProduction(
       throw error
     }
   }
-  try {
-    for (const lifecycleResults of lifecycleResultsByRound)
-      assertCompleteRuntimeLifecycleResults(lifecycleResults)
-  } catch (error) {
-    writeReport({
-      phase: 'lifecycleMatrix',
-      ok: false,
-      error: error instanceof Error ? error.message : String(error),
-      rounds: lifecycleResultsByRound,
-    })
-    return 1
+  if (!options.diagnosticOnly) {
+    try {
+      for (const lifecycleResults of lifecycleResultsByRound)
+        assertCompleteRuntimeLifecycleResults(lifecycleResults)
+    } catch (error) {
+      writeReport({
+        phase: 'lifecycleMatrix',
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+        rounds: lifecycleResultsByRound,
+      })
+      return 1
+    }
   }
   writeReport({
     status: options.diagnosticOnly ? 'diagnostic-complete' : 'acceptance-complete',

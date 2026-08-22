@@ -148,3 +148,42 @@ it('fails closed after both rounds when any Runtime lifecycle scenario is unveri
     reports.filter((report) => (report as { phase?: string }).phase === 'productionRound'),
   ).toHaveLength(2)
 })
+
+it('completes a single-Runtime diagnostic without applying the formal nine-Runtime matrix', async () => {
+  const reports: unknown[] = []
+  const code = await runProduction(
+    { diagnosticOnly: true, envFile: '/secure/acceptance.env', runtime: 'claude' },
+    { ok: true },
+    {
+      artifactPreflight: async () => ({ ok: true, issues: [] }),
+      runRound: async (round) => ({
+        round,
+        computerId: 248727,
+        serverDatabaseName: 'beecodeai_test_diagnostic',
+        daemonRoot: '/isolated/diagnostic/daemon',
+        cleanupConfirmed: true as const,
+        cleanupIssues: [],
+        operation: {
+          runtimeSelfTests: {
+            results: [
+              {
+                runtimeType: 'claude',
+                lifecycle: Object.fromEntries(
+                  LIFECYCLE_SCENARIOS.map((scenario) => [
+                    scenario,
+                    ['startup', 'firstTurn', 'close'].includes(scenario),
+                  ]),
+                ),
+              },
+            ],
+          },
+          gitTasks: [],
+        },
+      }),
+      writeReport: (report: unknown) => reports.push(report),
+    },
+  )
+
+  expect(code).toBe(0)
+  expect(reports.at(-1)).toEqual({ status: 'diagnostic-complete', diagnosticOnly: true })
+})
