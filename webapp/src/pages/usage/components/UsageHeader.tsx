@@ -1,0 +1,136 @@
+import { ChevronRight, Loader2, RefreshCw, Wifi, WifiOff } from 'lucide-react'
+import { type FC, useEffect, useState } from 'react'
+import { PageHeader } from '@/components/page-header'
+import type { PickerItem } from '@/components/picker-modal'
+import { PickerModal } from '@/components/picker-modal'
+import { Button } from '@/components/ui'
+import { useComputerStore } from '@/services/computer-store'
+import { useUsageStore } from '@/services/usage-store'
+
+const DAY_OPTIONS = [7, 14, 30] as const
+
+interface UsageHeaderProps {
+  onRefresh: () => void
+}
+
+export const UsageHeader: FC<UsageHeaderProps> = ({ onRefresh }) => {
+  const [computerPickerOpen, setComputerPickerOpen] = useState(false)
+  const computers = useComputerStore((state) => state.computers)
+  const fetchComputers = useComputerStore((state) => state.fetchComputers)
+  const healthByComputerId = useComputerStore((state) => state.healthByComputerId)
+  const computerId = useUsageStore((state) => state.computerId)
+  const selectComputer = useUsageStore((state) => state.selectComputer)
+  const days = useUsageStore((state) => state.days)
+  const pendingDays = useUsageStore((state) => state.pendingDays)
+  const loading = useUsageStore((state) => state.loading)
+  const report = useUsageStore((state) => state.report)
+  const error = useUsageStore((state) => state.error)
+
+  const selectedComputer = computers.find((computer) => computer.id === computerId)
+  const selectedHealth = computerId ? healthByComputerId[computerId] : null
+  const isOnline = selectedHealth?.reachability === 'online'
+
+  const computerItems: PickerItem[] = computers.map((computer) => {
+    const health = healthByComputerId[computer.id]
+    const online = health?.reachability === 'online'
+    return {
+      id: computer.id,
+      label: computer.name,
+      subtitle: online ? '在线' : '离线',
+    }
+  })
+
+  const isGenerating = loading || (!!computerId && !report && !error)
+  const effectiveDays = pendingDays ?? days
+
+  useEffect(() => {
+    if (computers.length === 0) void fetchComputers()
+  }, [computers.length, fetchComputers])
+
+  const handleDaySelect = (option: (typeof DAY_OPTIONS)[number]) => {
+    useUsageStore.getState().setDays(option)
+    onRefresh()
+  }
+
+  return (
+    <>
+      <PageHeader
+        title="用量概览"
+        backButton="/home?tab=profile"
+        rightAction={
+          <Button size="sm" variant="ghost" disabled={isGenerating} onClick={onRefresh}>
+            {isGenerating ? (
+              <Loader2 size={15} className="mr-1.5 animate-spin" />
+            ) : (
+              <RefreshCw size={15} className="mr-1.5" />
+            )}
+            {report ? '刷新' : isGenerating ? '生成中' : '生成'}
+          </Button>
+        }
+      />
+
+      <div className="bg-background px-4 py-3 space-y-3">
+        <Button
+          className="w-full justify-between"
+          variant="outline"
+          onClick={() => setComputerPickerOpen(true)}
+        >
+          <div className="flex items-center gap-2">
+            <span>{selectedComputer?.name ?? '选择电脑'}</span>
+            {computerId && (
+              <span className="flex items-center gap-1 text-[11px]">
+                {isOnline ? (
+                  <Wifi size={10} className="text-green-500" />
+                ) : (
+                  <WifiOff size={10} className="text-muted-foreground" />
+                )}
+                <span className={isOnline ? 'text-green-500' : 'text-muted-foreground'}>
+                  {isOnline ? '在线' : '离线'}
+                </span>
+              </span>
+            )}
+          </div>
+          <ChevronRight size={16} />
+        </Button>
+
+        <div className="grid grid-cols-3 rounded-lg bg-muted p-1">
+          {DAY_OPTIONS.map((option) => (
+            <button
+              key={option}
+              type="button"
+              disabled={loading}
+              onClick={() => handleDaySelect(option)}
+              className={`rounded-md py-1.5 text-sm font-medium transition-colors ${
+                effectiveDays === option
+                  ? 'bg-background text-foreground shadow-sm'
+                  : 'text-muted-foreground'
+              }`}
+            >
+              {option} 天
+            </button>
+          ))}
+        </div>
+
+        {pendingDays && (
+          <p className="text-center text-xs text-primary">正在生成 {pendingDays} 天报告…</p>
+        )}
+
+        <p className="text-center text-xs text-muted-foreground">
+          北京时间 · 读取所选电脑的 Claude 与 Codex 用量日志
+        </p>
+      </div>
+
+      <PickerModal
+        visible={computerPickerOpen}
+        title="选择电脑"
+        items={computerItems}
+        selectedId={computerId}
+        onSelect={(item) => {
+          if (typeof item.id === 'number') selectComputer(item.id)
+        }}
+        onClose={() => setComputerPickerOpen(false)}
+        emptyText="暂无电脑"
+      />
+    </>
+  )
+}

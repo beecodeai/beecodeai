@@ -1,0 +1,100 @@
+import { AlertCircle } from 'lucide-react'
+import { type FC, useEffect } from 'react'
+import { PageLayout } from '@/components/page-layout'
+import { useComputerStore } from '@/services/computer-store'
+import { useUsageStore } from '@/services/usage-store'
+import { DailyTrend } from './components/DailyTrend'
+import { ModelUsage } from './components/ModelUsage'
+import { SectionHeader } from './components/SectionHeader'
+import { SourceOverview } from './components/SourceOverview'
+import { TaskUsage } from './components/TaskUsage'
+import { UsageHeader } from './components/UsageHeader'
+import { combineDailyUsage } from './usage-format'
+import { FirstLoadSkeleton } from './usage-skeleton'
+
+export const UsagePage: FC = () => {
+  const report = useUsageStore((state) => state.report)
+  const days = useUsageStore((state) => state.days)
+  const loading = useUsageStore((state) => state.loading)
+  const error = useUsageStore((state) => state.error)
+  const computerId = useUsageStore((state) => state.computerId)
+  const refresh = useUsageStore((state) => state.refresh)
+  const computers = useComputerStore((state) => state.computers)
+  const fetchComputers = useComputerStore((state) => state.fetchComputers)
+
+  useEffect(() => {
+    if (computers.length === 0) void fetchComputers()
+  }, [computers.length, fetchComputers])
+
+  useEffect(() => {
+    if (computerId && !report && !loading && !error) void refresh(days)
+  }, [computerId, days, error, loading, refresh, report])
+
+  const daily = combineDailyUsage(report?.sources ?? [])
+  const models = (report?.sources ?? []).flatMap((source) =>
+    source.status === 'ok'
+      ? source.models.map((model) => ({ ...model, source: source.source }))
+      : [],
+  )
+
+  const formatDuration = (durationMs: number): string =>
+    durationMs < 1_000 ? `${durationMs}ms` : `${(durationMs / 1_000).toFixed(1)} 秒`
+
+  const formatGeneratedAt = (timestamp: number): string =>
+    new Intl.DateTimeFormat('zh-CN', {
+      month: 'numeric',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(timestamp)
+
+  return (
+    <PageLayout className="bg-muted/30">
+      <UsageHeader onRefresh={() => void refresh()} />
+
+      <div className="flex-1 overflow-auto" style={{ paddingBottom: 'var(--safe-area-bottom)' }}>
+        {computerId && !report && !error && <FirstLoadSkeleton />}
+
+        {!computerId && (
+          <div className="px-6 py-12 text-center text-sm text-muted-foreground">
+            请选择电脑后生成用量报告
+          </div>
+        )}
+
+        {error && (
+          <div className="mx-4 mt-3 flex items-start gap-2 rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive">
+            <AlertCircle size={17} className="mt-0.5 shrink-0" />
+            <span>
+              {error}。{report ? '下方仍显示上一次成功结果。' : ''}
+            </span>
+          </div>
+        )}
+
+        {report && (
+          <div className="animate-page-enter space-y-6 pb-6 px-4">
+            <div className="text-xs text-muted-foreground">
+              {report.since} 至 {report.until} · 用时 {formatDuration(report.durationMs)} ·{' '}
+              {formatGeneratedAt(report.generatedAt)}
+              {loading && <span className="ml-2 text-foreground">正在刷新…</span>}
+            </div>
+
+            <SectionHeader title="Claude 与 Codex 用量" />
+            <SourceOverview sources={report.sources} />
+
+            <SectionHeader title="每日趋势" subtitle="Claude + Codex" />
+            <DailyTrend daily={daily} />
+
+            <SectionHeader title="模型用量" subtitle={`${models.length} 个`} />
+            <ModelUsage models={models} />
+
+            <SectionHeader
+              title="任务用量明细"
+              subtitle={`按会话统计 · 覆盖 ${(report.attribution.sessionTokenCoverage ?? 0) * 100}%`}
+            />
+            <TaskUsage taskUsage={report.taskUsage} attribution={report.attribution} />
+          </div>
+        )}
+      </div>
+    </PageLayout>
+  )
+}
