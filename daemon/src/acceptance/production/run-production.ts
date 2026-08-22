@@ -58,6 +58,7 @@ export async function runProduction(
               try {
                 gitTask = await runMinimalGitTask({
                   round,
+                  runtimeType: result.runtimeType,
                   serverUrl,
                   isolationRoot: isolation.root,
                   agentId: result.agentId,

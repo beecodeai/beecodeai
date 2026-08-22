@@ -145,6 +145,16 @@ async function drainMessages(session: CodeBuddyRuntimeSession): Promise<unknown[
   return out
 }
 
+async function drainOutputs(session: CodeBuddyRuntimeSession): Promise<unknown[]> {
+  const out: unknown[] = []
+  try {
+    for await (const output of session.messages()) out.push(output)
+  } catch {
+    /* ignore */
+  }
+  return out
+}
+
 const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms))
 
 // ═══ 测试用例 ═══════════════════════════════════════════════════
@@ -216,6 +226,65 @@ describe('CodeBuddyRuntimeSession V1 — 多轮与 mid-turn 注入', () => {
         (m) => (m as { message: { content: Array<{ text?: string }> } }).message.content[0]?.text,
       )
     expect(texts).toEqual(['turn1-out', 'turn2-out'])
+  })
+
+  it('同 id assistant 增量补全时只规范化最终完整版', async () => {
+    perTurnMessages = [
+      [
+        {
+          type: 'assistant',
+          message: {
+            id: 'assistant-1',
+            role: 'assistant',
+            content: [{ type: 'text', text: 'working' }],
+          },
+        },
+        {
+          type: 'assistant',
+          message: {
+            id: 'assistant-1',
+            role: 'assistant',
+            content: [
+              { type: 'text', text: 'working' },
+              { type: 'tool_use', id: 'tool-1', name: 'Bash', input: { command: 'true' } },
+            ],
+          },
+        },
+        {
+          type: 'user',
+          message: {
+            role: 'user',
+            content: [
+              { type: 'tool_result', tool_use_id: 'tool-1', content: 'ok', is_error: false },
+            ],
+          },
+        },
+        { type: 'result', subtype: 'success', result: 'ok', is_error: false },
+      ],
+    ]
+    mockConfig = {}
+    const session = makeSession({})
+
+    const drained = drainOutputs(session)
+    await session.prompt({ text: 'run the tool' })
+    await tick()
+    await session.close()
+    const outputs = (await drained) as Array<{
+      raw: { type?: string }
+      normalized: unknown[]
+    }>
+    const out = outputs.flatMap((output) => output.normalized)
+
+    const assistants = out.filter((message) => (message as { type: string }).type === 'assistant')
+    expect(assistants).toHaveLength(1)
+    expect(
+      (
+        assistants[0] as {
+          message: { content: Array<{ type: string; id?: string }> }
+        }
+      ).message.content,
+    ).toContainEqual(expect.objectContaining({ type: 'tool_use', id: 'tool-1' }))
+    expect(outputs.filter((output) => output.raw.type === 'assistant')).toHaveLength(2)
   })
 
   it('interrupt：active query interrupt 后 iterator throw，产出 interrupted 且仍可接受下一轮', async () => {
@@ -381,7 +450,11 @@ describe('CodeBuddyRuntimeSession V1 — 多轮与 mid-turn 注入', () => {
       messages: [
         {
           type: 'assistant',
-          message: { role: 'assistant', content: [{ type: 'text', text: 'hi' }] },
+          message: {
+            id: 'assistant-before-error',
+            role: 'assistant',
+            content: [{ type: 'text', text: 'hi' }],
+          },
         },
       ],
       iteratorThrows: 'CLI crashed: ECONNRESET',
@@ -393,6 +466,14 @@ describe('CodeBuddyRuntimeSession V1 — 多轮与 mid-turn 注入', () => {
     await tick(60) // 等待后台迭代器抛错 → catch → markDead + closeQuery
 
     const out = await drained
+    expect(
+      out.some(
+        (m) =>
+          (m as { type: string }).type === 'assistant' &&
+          (m as { message?: { content?: Array<{ text?: string }> } }).message?.content?.[0]
+            ?.text === 'hi',
+      ),
+    ).toBe(true)
     // 运行期异常 → error_during_execution（非 interrupted）
     expect(
       out.some(

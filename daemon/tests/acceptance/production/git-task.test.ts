@@ -9,8 +9,10 @@ import {
   assertUnsubscribeResponse,
   buildCloseFailureEvidence,
   buildGitTurnPrompt,
+  buildInterruptToolPrompt,
   buildRecoveryToolPrompt,
   buildTurnFailureEvidence,
+  buildWorkerCrashToolPrompt,
   countCompletedTurnFacts,
   hasAgentCommentAfterPrompt,
   hasCompletedToolCall,
@@ -500,8 +502,29 @@ describe('production Git Task WS subscription', () => {
   })
 
   it('builds a single deterministic recovery API command', () => {
-    expect(buildRecoveryToolPrompt('Recovery turn', 'nonce-123', 42)).toBe(
+    expect(buildRecoveryToolPrompt('Recovery turn', 'nonce-123', 42, 'claude')).toBe(
       'Recovery turn: Your only action must be to invoke the Bash tool immediately with exactly `beecodeai comment create --task-id 42 --content nonce-123`. Do not send text or finish the turn before invoking that tool.',
+    )
+    expect(buildRecoveryToolPrompt('Recovery turn', 'nonce-123', 42, 'qwencode')).toBe(
+      'Recovery turn: Use the run_shell_command tool now. Execute exactly `beecodeai comment create --task-id 42 --content nonce-123`. Do not explain, do not reply with text, and do not finish before calling the tool.',
+    )
+  })
+
+  it('uses the Qwen SDK shell tool name for the interrupt turn', () => {
+    expect(buildInterruptToolPrompt('qwencode', 42, 'interrupt-probe')).toBe(
+      "Interrupt test: Use the run_shell_command tool now to satisfy the required task reply and start the lifecycle probe in one action. Execute exactly `beecodeai comment create --task-id 42 --content \"$(cat <<'MDEOF'\ninterrupt-probe\nMDEOF\n)\" && /bin/bash -lc 'sleep 30'`. Do not explain or send any separate text.",
+    )
+    expect(buildInterruptToolPrompt('claude', 42, 'interrupt-probe')).toBe(
+      "Interrupt test: Your only action must be to invoke the Bash tool immediately with exactly `/bin/bash -lc 'sleep 30'`. Do not send text or finish the turn before invoking that tool.",
+    )
+  })
+
+  it('uses the Qwen SDK shell tool name for the Worker crash turn', () => {
+    expect(buildWorkerCrashToolPrompt('qwencode', 42, 'worker-crash-probe')).toBe(
+      "Worker crash test: Use the run_shell_command tool now to satisfy the required task reply and start the lifecycle probe in one action. Execute exactly `beecodeai comment create --task-id 42 --content \"$(cat <<'MDEOF'\nworker-crash-probe\nMDEOF\n)\" && /bin/bash -lc 'sleep 30'`. Do not explain or send any separate text.",
+    )
+    expect(buildWorkerCrashToolPrompt('claude', 42, 'worker-crash-probe')).toBe(
+      "Worker crash test: Your only action must be to invoke the Bash tool immediately with exactly `/bin/bash -lc 'sleep 30'`. Do not send text or finish the turn before invoking that tool.",
     )
   })
 

@@ -145,6 +145,62 @@ describe('QwenCodeRuntimeSession', () => {
   })
 
   describe('interrupt', () => {
+    it('maps the Qwen cancellation result after an acknowledged interrupt to the canonical terminal', async () => {
+      const cancelled = {
+        type: 'result',
+        subtype: 'error_during_execution',
+        is_error: true,
+        error: { message: 'Operation cancelled.' },
+      }
+      const { query } = makeMockQuery([cancelled])
+      const session = new QwenCodeRuntimeSession({
+        sessionId: 191205,
+        runtimeSessionId: 'qwen-native-001',
+        query: query as never,
+      })
+
+      await session.interrupt()
+      const outputs = []
+      for await (const output of session.messages()) outputs.push(output)
+
+      expect(outputs).toEqual([
+        {
+          raw: cancelled,
+          normalized: [
+            expect.objectContaining({
+              type: 'result',
+              subtype: 'success',
+              is_error: false,
+              terminal_reason: 'aborted_streaming',
+            }),
+          ],
+          rawContentType: 'sdk_message',
+        },
+      ])
+    })
+
+    it('keeps a Qwen cancellation-shaped error when no local interrupt was requested', async () => {
+      const failed = {
+        type: 'result',
+        subtype: 'error_during_execution',
+        is_error: true,
+        error: { message: 'Operation cancelled.' },
+      }
+      const { query } = makeMockQuery([failed])
+      const session = new QwenCodeRuntimeSession({
+        sessionId: 191205,
+        runtimeSessionId: 'qwen-native-001',
+        query: query as never,
+      })
+
+      const outputs = []
+      for await (const output of session.messages()) outputs.push(output)
+
+      expect(outputs).toEqual([
+        { raw: failed, normalized: [failed], rawContentType: 'sdk_message' },
+      ])
+    })
+
     it('委托 query.interrupt()', async () => {
       const { query, interrupt } = makeMockQuery()
       const session = new QwenCodeRuntimeSession({
