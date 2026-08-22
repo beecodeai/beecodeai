@@ -42,6 +42,15 @@ test('full builds once before running every test layer', () => {
   )
 })
 
+test('runner contracts cover the production build runtime gate', () => {
+  const runnerContracts = createSuiteCommands('unit').at(0)
+  assert.deepEqual(runnerContracts.args, [
+    '--test',
+    'scripts/run-test-suite.test.mjs',
+    'scripts/build-production.test.mjs',
+  ])
+})
+
 test('runCommand terminates the timed-out process group and reports a non-zero failure', async (t) => {
   if (process.platform === 'win32') return
   await mkdir(new URL('../tmp/', import.meta.url), { recursive: true })

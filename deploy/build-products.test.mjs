@@ -39,7 +39,7 @@ test("packages a daemon target with only the binary and installer in the archive
 		`${JSON.stringify({
 			buildId: "20260818000000-123456789abc",
 			gitSha: "123456789abcdef0123456789abcdef012345678",
-			bunVersion: "1.3.14",
+			bunVersion: "1.4.0",
 			platform: "linux",
 			architecture: "x64",
 			file: "beecodeai-linux-x64",
@@ -99,7 +99,7 @@ test("publishes Windows as one Setup executable with daemon and desktop audit re
 		`${JSON.stringify({
 			buildId: "20260818000000-123456789abc",
 			gitSha: "123456789abcdef0123456789abcdef012345678",
-			bunVersion: "1.3.14",
+			bunVersion: "1.4.0",
 			platform: "windows",
 			architecture: "x64",
 			file: "beecodeai-windows-x64.exe",
