@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { access, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { RequestFact } from '../../request-fact'
+import type { ManagedRuntimeType } from '../../runtime/managed-runtime-manifest'
 import { SessionMessageReader } from '../../session/message-store/sqlite-store'
 import type { SessionMessage } from '../../session/message-store/types'
 import { type DirectEndpointEvidence, verifyCompiledCliDirectEndpoints } from './direct-endpoints'
@@ -280,8 +281,39 @@ export function hasAgentCommentAfterPrompt(
   )
 }
 
-export function buildRecoveryToolPrompt(stage: string, nonce: string, taskId: number): string {
+export function buildRecoveryToolPrompt(
+  stage: string,
+  nonce: string,
+  taskId: number,
+  runtimeType: ManagedRuntimeType,
+): string {
   const command = `beecodeai comment create --task-id ${taskId} --content ${nonce}`
+  return buildImmediateToolPrompt(stage, command, runtimeType)
+}
+
+export function buildInterruptToolPrompt(runtimeType: ManagedRuntimeType): string {
+  return buildSleepToolPrompt('Interrupt test', runtimeType)
+}
+
+export function buildWorkerCrashToolPrompt(runtimeType: ManagedRuntimeType): string {
+  return buildSleepToolPrompt('Worker crash test', runtimeType)
+}
+
+function buildSleepToolPrompt(stage: string, runtimeType: ManagedRuntimeType): string {
+  if (runtimeType === 'qwencode') {
+    return `${stage}: This is an automated lifecycle probe. First use the run_shell_command tool now to execute exactly \`/bin/bash -lc 'sleep 30'\`. Only after that command finishes may you create any required task comment. Do not create a task comment or send text before calling the tool.`
+  }
+  return buildImmediateToolPrompt(stage, "/bin/bash -lc 'sleep 30'", runtimeType)
+}
+
+function buildImmediateToolPrompt(
+  stage: string,
+  command: string,
+  runtimeType: ManagedRuntimeType,
+): string {
+  if (runtimeType === 'qwencode') {
+    return `${stage}: Use the run_shell_command tool now. Execute exactly \`${command}\`. Do not explain, do not reply with text, and do not finish before calling the tool.`
+  }
   return `${stage}: Your only action must be to invoke the Bash tool immediately with exactly \`${command}\`. Do not send text or finish the turn before invoking that tool.`
 }
 
@@ -749,6 +781,7 @@ export interface GitTaskEvidence {
 
 export async function runMinimalGitTask({
   round,
+  runtimeType,
   serverUrl,
   isolationRoot,
   agentId,
@@ -757,6 +790,7 @@ export async function runMinimalGitTask({
   restartDaemon,
 }: {
   round: number
+  runtimeType: ManagedRuntimeType
   serverUrl: string
   isolationRoot: string
   agentId: number
@@ -976,37 +1010,48 @@ export async function runMinimalGitTask({
     const interruptBaselineReader = new SessionMessageReader(sessionId, storePath)
     const interruptBaseline = interruptBaselineReader.maxSeq()
     interruptBaselineReader.close()
+    const interruptRequestBaseline = requestFacts.length
+    const interruptPrompt = buildInterruptToolPrompt(runtimeType)
     await rpc(serverUrl, 'comment/create', {
       taskId,
-      content:
-        "Interrupt test: Your only action must be to invoke the Bash tool immediately with exactly `/bin/bash -lc 'sleep 30'`. Do not send text or finish the turn before invoking that tool.",
+      content: interruptPrompt,
     })
-    await waitFor(async () => {
-      const pendingReader = new SessionMessageReader(sessionId, storePath)
-      try {
-        const hasPendingFact = hasPendingToolCall(
-          pendingReader
-            .listAfter(interruptBaseline, pendingReader.maxSeq())
-            .map((message) => message.content),
-        )
-        if (
-          !hasPendingFact &&
-          !(await hasRuntimeToolProcess(sessionId, /sleep(?:\0|\s+)30(?:\0|$)/))
-        )
-          return undefined
+    try {
+      await waitFor(async () => {
+        const pendingReader = new SessionMessageReader(sessionId, storePath)
         try {
-          const interrupted = await daemonRpc('daemon/session/interrupt', { sessionId })
-          if (interrupted.interrupted !== true)
-            throw new Error('Git Task interrupt returned an invalid response')
-          return true
-        } catch (error) {
-          if (isRetryableInterruptError(error)) return undefined
-          throw error
+          const hasPendingFact = hasPendingToolCall(
+            pendingReader
+              .listAfter(interruptBaseline, pendingReader.maxSeq())
+              .map((message) => message.content),
+          )
+          if (
+            !hasPendingFact &&
+            !(await hasRuntimeToolProcess(sessionId, /sleep(?:\0|\s+)30(?:\0|$)/))
+          )
+            return undefined
+          try {
+            const interrupted = await daemonRpc('daemon/session/interrupt', { sessionId })
+            if (interrupted.interrupted !== true)
+              throw new Error('Git Task interrupt returned an invalid response')
+            return true
+          } catch (error) {
+            if (isRetryableInterruptError(error)) return undefined
+            throw error
+          }
+        } finally {
+          pendingReader.close()
         }
-      } finally {
-        pendingReader.close()
-      }
-    }, 'Git Task pending tool before interrupt')
+      }, 'Git Task pending tool before interrupt')
+    } catch (error) {
+      await rethrowWithTurnEvidence(
+        error,
+        'interrupt-pending-tool',
+        interruptPrompt,
+        interruptBaseline,
+        interruptRequestBaseline,
+      )
+    }
     await waitFor(async () => {
       const interruptedReader = new SessionMessageReader(sessionId, storePath)
       try {
@@ -1025,7 +1070,12 @@ export async function runMinimalGitTask({
     const recoveryBaselineSeq = recoveryBaselineReader.maxSeq()
     recoveryBaselineReader.close()
     const recoveryRequestBaseline = requestFacts.length
-    const recoveryPrompt = buildRecoveryToolPrompt('Recovery turn', recoveryNonce, taskId)
+    const recoveryPrompt = buildRecoveryToolPrompt(
+      'Recovery turn',
+      recoveryNonce,
+      taskId,
+      runtimeType,
+    )
     await rpc(serverUrl, 'comment/create', {
       taskId,
       content: recoveryPrompt,
@@ -1067,7 +1117,12 @@ export async function runMinimalGitTask({
     completedBeforeRestartReader.close()
     const restart = await restartDaemon()
     const serverSession = await rpc(serverUrl, 'session/get', { sessionId })
-    const restartPrompt = buildRecoveryToolPrompt('Daemon restart turn', restartNonce, taskId)
+    const restartPrompt = buildRecoveryToolPrompt(
+      'Daemon restart turn',
+      restartNonce,
+      taskId,
+      runtimeType,
+    )
     await rpc(serverUrl, 'comment/create', {
       taskId,
       content: restartPrompt,
@@ -1099,27 +1154,38 @@ export async function runMinimalGitTask({
     const workerCrashBaselineReader = new SessionMessageReader(sessionId, storePath)
     const workerCrashBaseline = workerCrashBaselineReader.maxSeq()
     workerCrashBaselineReader.close()
+    const workerCrashRequestBaseline = requestFacts.length
+    const workerCrashPrompt = buildWorkerCrashToolPrompt(runtimeType)
     await rpc(serverUrl, 'comment/create', {
       taskId,
-      content:
-        "Worker crash test: Your only action must be to invoke the Bash tool immediately with exactly `/bin/bash -lc 'sleep 30'`. Do not send text or finish the turn before invoking that tool.",
+      content: workerCrashPrompt,
     })
-    await waitFor(async () => {
-      const pendingReader = new SessionMessageReader(sessionId, storePath)
-      try {
-        const hasPendingFact = hasPendingToolCall(
-          pendingReader
-            .listAfter(workerCrashBaseline, pendingReader.maxSeq())
-            .map((message) => message.content),
-        )
-        return hasPendingFact ||
-          (await hasRuntimeToolProcess(sessionId, /sleep(?:\0|\s+)30(?:\0|$)/))
-          ? true
-          : undefined
-      } finally {
-        pendingReader.close()
-      }
-    }, 'Git Task pending tool before Worker crash')
+    try {
+      await waitFor(async () => {
+        const pendingReader = new SessionMessageReader(sessionId, storePath)
+        try {
+          const hasPendingFact = hasPendingToolCall(
+            pendingReader
+              .listAfter(workerCrashBaseline, pendingReader.maxSeq())
+              .map((message) => message.content),
+          )
+          return hasPendingFact ||
+            (await hasRuntimeToolProcess(sessionId, /sleep(?:\0|\s+)30(?:\0|$)/))
+            ? true
+            : undefined
+        } finally {
+          pendingReader.close()
+        }
+      }, 'Git Task pending tool before Worker crash')
+    } catch (error) {
+      await rethrowWithTurnEvidence(
+        error,
+        'worker-crash-pending-tool',
+        workerCrashPrompt,
+        workerCrashBaseline,
+        workerCrashRequestBaseline,
+      )
+    }
     const workerCrashPid = await waitFor(
       async () =>
         selectRuntimeWorkerCrashTarget({
@@ -1162,6 +1228,7 @@ export async function runMinimalGitTask({
       'Worker recovery turn',
       workerRecoveryNonce,
       taskId,
+      runtimeType,
     )
     await rpc(serverUrl, 'comment/create', {
       taskId,

@@ -9,8 +9,10 @@ import {
   assertUnsubscribeResponse,
   buildCloseFailureEvidence,
   buildGitTurnPrompt,
+  buildInterruptToolPrompt,
   buildRecoveryToolPrompt,
   buildTurnFailureEvidence,
+  buildWorkerCrashToolPrompt,
   countCompletedTurnFacts,
   hasAgentCommentAfterPrompt,
   hasCompletedToolCall,
@@ -500,8 +502,29 @@ describe('production Git Task WS subscription', () => {
   })
 
   it('builds a single deterministic recovery API command', () => {
-    expect(buildRecoveryToolPrompt('Recovery turn', 'nonce-123', 42)).toBe(
+    expect(buildRecoveryToolPrompt('Recovery turn', 'nonce-123', 42, 'claude')).toBe(
       'Recovery turn: Your only action must be to invoke the Bash tool immediately with exactly `beecodeai comment create --task-id 42 --content nonce-123`. Do not send text or finish the turn before invoking that tool.',
+    )
+    expect(buildRecoveryToolPrompt('Recovery turn', 'nonce-123', 42, 'qwencode')).toBe(
+      'Recovery turn: Use the run_shell_command tool now. Execute exactly `beecodeai comment create --task-id 42 --content nonce-123`. Do not explain, do not reply with text, and do not finish before calling the tool.',
+    )
+  })
+
+  it('uses the Qwen SDK shell tool name for the interrupt turn', () => {
+    expect(buildInterruptToolPrompt('qwencode')).toBe(
+      "Interrupt test: This is an automated lifecycle probe. First use the run_shell_command tool now to execute exactly `/bin/bash -lc 'sleep 30'`. Only after that command finishes may you create any required task comment. Do not create a task comment or send text before calling the tool.",
+    )
+    expect(buildInterruptToolPrompt('claude')).toBe(
+      "Interrupt test: Your only action must be to invoke the Bash tool immediately with exactly `/bin/bash -lc 'sleep 30'`. Do not send text or finish the turn before invoking that tool.",
+    )
+  })
+
+  it('uses the Qwen SDK shell tool name for the Worker crash turn', () => {
+    expect(buildWorkerCrashToolPrompt('qwencode')).toBe(
+      "Worker crash test: This is an automated lifecycle probe. First use the run_shell_command tool now to execute exactly `/bin/bash -lc 'sleep 30'`. Only after that command finishes may you create any required task comment. Do not create a task comment or send text before calling the tool.",
+    )
+    expect(buildWorkerCrashToolPrompt('claude')).toBe(
+      "Worker crash test: Your only action must be to invoke the Bash tool immediately with exactly `/bin/bash -lc 'sleep 30'`. Do not send text or finish the turn before invoking that tool.",
     )
   })
 
