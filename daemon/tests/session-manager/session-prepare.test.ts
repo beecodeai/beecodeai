@@ -15,6 +15,65 @@ const context = {
 } as never
 
 describe('createSessionPrepare', () => {
+  it('retries a temporary execution context failure before preparing resources', async () => {
+    const getExecutionContext = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('temporary disconnect'))
+      .mockResolvedValueOnce({
+        ...context,
+        agent: { ...context.agent, providerId: null },
+        task: { credentialIds: [] },
+        repo: { ...context.repo, credentialIds: [] },
+        referencedRepos: [],
+      })
+    const openRuntime = vi.fn(async () => ({ close: vi.fn(), status: () => 'idle' as const }))
+    const prepare = createSessionPrepare({
+      server: {
+        getExecutionContext,
+        materializeCredential: vi.fn(),
+        materializeProvider: vi.fn(),
+      },
+      rollback: vi.fn(async () => undefined),
+      materialize: vi.fn(),
+      openRuntime,
+    })
+
+    await expect(
+      prepare({ sessionId: 335153, taskId: 1013, agentId: 603396 }, new AbortController().signal),
+    ).resolves.toBeDefined()
+    expect(getExecutionContext).toHaveBeenCalledTimes(2)
+    expect(openRuntime).toHaveBeenCalledOnce()
+  })
+
+  it('retries a temporary provider failure before opening the Runtime', async () => {
+    const materializeProvider = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('temporary disconnect'))
+      .mockResolvedValueOnce({ providerId: 462068, env: {} })
+    const openRuntime = vi.fn(async () => ({ close: vi.fn(), status: () => 'idle' as const }))
+    const prepare = createSessionPrepare({
+      server: {
+        getExecutionContext: async () => ({
+          ...context,
+          task: { credentialIds: [] },
+          repo: { ...context.repo, credentialIds: [] },
+          referencedRepos: [],
+        }),
+        materializeCredential: vi.fn(),
+        materializeProvider,
+      },
+      rollback: vi.fn(async () => undefined),
+      materialize: vi.fn(),
+      openRuntime,
+    })
+
+    await expect(
+      prepare({ sessionId: 335153, taskId: 1013, agentId: 603396 }, new AbortController().signal),
+    ).resolves.toBeDefined()
+    expect(materializeProvider).toHaveBeenCalledTimes(2)
+    expect(openRuntime).toHaveBeenCalledOnce()
+  })
+
   it('materializes Task, current Repo, and referenced Repo credentials once in canonical order', async () => {
     const calls: string[] = []
     const runtime = { close: vi.fn(), status: () => 'idle' as const }

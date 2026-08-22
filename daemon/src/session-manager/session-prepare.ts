@@ -2,6 +2,7 @@ import {
   classifyServerResourceError,
   materializeResource,
   type ResourceFailureReason,
+  ResourceMaterializationError,
 } from './resource-materialization'
 import type {
   CredentialMaterialization,
@@ -44,6 +45,24 @@ function throwIfAborted(signal: AbortSignal): void {
   if (signal.aborted) throw new DOMException('Session preparation aborted', 'AbortError')
 }
 
+async function materializeRequiredResource<T>(
+  operation: () => Promise<T>,
+  signal: AbortSignal,
+): Promise<T> {
+  const result = await materializeResource(
+    async () => {
+      try {
+        return await operation()
+      } catch (error) {
+        throw classifyServerResourceError(error)
+      }
+    },
+    { signal },
+  )
+  if (result.status === 'failed') throw new ResourceMaterializationError(result.reason, false)
+  return result.value
+}
+
 export function createSessionPrepare<TPreflight = void>(
   options: SessionPrepareOptions<TPreflight>,
 ): (request: EnsureSessionRequest, signal: AbortSignal) => Promise<PreparedRuntime> {
@@ -53,7 +72,10 @@ export function createSessionPrepare<TPreflight = void>(
       throwIfAborted(signal)
       const preflight = options.preflight ? await options.preflight(request, signal) : undefined
       throwIfAborted(signal)
-      const context = await options.server.getExecutionContext(request)
+      const context = await materializeRequiredResource(
+        () => options.server.getExecutionContext(request),
+        signal,
+      )
       throwIfAborted(signal)
 
       const credentialIds = [
@@ -92,8 +114,12 @@ export function createSessionPrepare<TPreflight = void>(
         credentials.push(fetched.value)
       }
 
-      const provider = context.agent.providerId
-        ? await options.server.materializeProvider(request.sessionId, context.agent.providerId)
+      const providerId = context.agent.providerId
+      const provider = providerId
+        ? await materializeRequiredResource(
+            () => options.server.materializeProvider(request.sessionId, providerId),
+            signal,
+          )
         : null
       throwIfAborted(signal)
       return await options.openRuntime(
