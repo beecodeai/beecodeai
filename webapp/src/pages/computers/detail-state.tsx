@@ -60,13 +60,8 @@ export function ComputerPageGate({
   return (
     <PageLayout>
       <PageHeader title={title ?? computer.name} backButton={backTarget} />
-      {(controller.deletedCommitted || controller.mutationError || controller.deleted) && (
+      {(controller.mutationError || controller.deleted) && (
         <div className="space-y-2 px-4 pt-3">
-          {controller.deletedCommitted && (
-            <div className="rounded-lg bg-emerald-500/10 p-3 text-sm text-emerald-700">
-              删除已提交
-            </div>
-          )}
           {controller.mutationError && (
             <div className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
               {controller.mutationError}

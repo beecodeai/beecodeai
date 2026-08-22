@@ -64,7 +64,12 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
   await expect(page.getByText('暂不可获取')).toBeVisible()
   page.on('dialog', (dialog) => dialog.accept())
   await page.getByRole('button', { name: '删除电脑' }).click()
-  await expect(page.getByText('删除已提交')).toBeVisible()
+  // 删除提交成功后 replace 回电脑列表，Back 不再进入已删除详情
+  await page.waitForURL(/\/computers$/)
+  await expect(page.getByRole('heading', { name: '电脑', exact: true })).toBeVisible()
+  await page.goBack()
+  await expect(page.getByRole('heading', { name: '电脑', exact: true })).toBeVisible()
+  await expect(page).toHaveURL(/\/computers$/)
   expect(businessRequests.every((url) => url.startsWith(serverUrl))).toBe(true)
   const recorded = (await (
     await page.request.get(`${serverUrl}/__test/requests`)

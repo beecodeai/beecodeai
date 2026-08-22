@@ -269,7 +269,7 @@ describe('Computer health pages', () => {
     expect(screen.queryByText('20260816051456-6a335a4155d9')).not.toBeInTheDocument()
   })
 
-  it('immediately hides the previous Daemon build when navigating to a Computer whose center lookup fails', async () => {
+  it('shows only the second computer center error and drops the previous identity when its lookup fails', async () => {
     api.get.mockImplementation(async ({ id }: { id: number }) => {
       if (id === 2) throw new Error('center unavailable')
       return computer
@@ -286,8 +286,12 @@ describe('Computer health pages', () => {
 
     expect(await screen.findByText('20260816051456-6a335a4155d9')).toBeInTheDocument()
     fireEvent.click(screen.getByText('Second computer'))
+    // 第一台的 Daemon build 与管理内容立即消失，不得带着旧身份渲染
     expect(screen.queryByText('20260816051456-6a335a4155d9')).not.toBeInTheDocument()
-    expect(await screen.findByText('暂不可获取')).toBeInTheDocument()
+    expect(await screen.findByText('center unavailable')).toBeInTheDocument()
+    expect(screen.queryByText('Workstation')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '删除电脑' })).not.toBeInTheDocument()
+    // 第二台中心读取失败，不触发其 Daemon status 查询
     expect(api.status).toHaveBeenCalledTimes(1)
   })
 

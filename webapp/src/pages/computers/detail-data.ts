@@ -45,6 +45,18 @@ function daemonBuildText(build: DaemonBuild): string {
   return build.buildId ?? '开发构建'
 }
 
+/**
+ * 中心事实按 computerId 打标签隔离：路由切换到另一台电脑的瞬间，
+ * 上一台的实体与错误立即失效（回退为按 store 缓存/加载态展示），
+ * 避免同一路由先后渲染两台电脑或对旧实体继续操作。
+ */
+interface CentralState {
+  computerId: number | undefined
+  loading: boolean
+  computer: Computer | null
+  error: string | null
+}
+
 /** 详情/资源页共享的数据与动作；computer 判空由 ComputerPageGate 收口 */
 export interface ComputerDetailData {
   computerId: number
@@ -55,13 +67,13 @@ export interface ComputerDetailData {
   runtimeError: string | null
   daemonBuildTextValue: string
   deleted: boolean
-  deletedCommitted: boolean
   mutationError: string | null
   lastKnown: boolean
   closingSessionId: number | null
   refreshAll(): Promise<void>
   rename(name: string): Promise<void>
-  remove(): Promise<void>
+  /** Server 确认删除提交后返回 true（含未知结果回读确认）；失败返回 false */
+  remove(): Promise<boolean>
   closeSession(sessionId: number): Promise<void>
 }
 
@@ -73,9 +85,17 @@ export function useComputerDetailData(computerId: number | undefined) {
     computerId === undefined ? undefined : state.healthByComputerId[computerId],
   )
   const refreshComputerHealth = useComputerStore((state) => state.refreshComputerHealth)
-  const [computer, setComputer] = useState<Computer | null>(existing ?? null)
-  const [centralLoading, setCentralLoading] = useState(!existing)
-  const [centralError, setCentralError] = useState<string | null>(null)
+  const [central, setCentral] = useState<CentralState>(() => ({
+    computerId,
+    loading: !existing,
+    computer: existing ?? null,
+    error: null,
+  }))
+  // ID 切换瞬间旧标签状态立即失效，防止渲染上一台电脑
+  const currentCentral: CentralState =
+    central.computerId === computerId
+      ? central
+      : { computerId, loading: !existing, computer: existing ?? null, error: null }
   const runtimeInfos = useRuntimeInfoStore((state) =>
     computerId === undefined ? undefined : state.itemsByComputerId[computerId],
   )
@@ -86,7 +106,6 @@ export function useComputerDetailData(computerId: number | undefined) {
     computerId === undefined ? undefined : state.errorByComputerId[computerId],
   )
   const fetchRuntimeInfos = useRuntimeInfoStore((state) => state.fetchRuntimeInfos)
-  const [deletedCommitted, setDeletedCommitted] = useState(false)
   const [mutationError, setMutationError] = useState<string | null>(null)
   const [closingSessionId, setClosingSessionId] = useState<number | null>(null)
   const [, setClock] = useState(0)
@@ -103,24 +122,42 @@ export function useComputerDetailData(computerId: number | undefined) {
     const requestedComputerId = computerId
     const client = getClient()
     if (!client) return null
-    setCentralLoading(true)
-    setCentralError(null)
+    // 只保留同一台电脑的旧实体；跨 ID 一律从空白/加载态开始
+    setCentral((prev) => ({
+      computerId: requestedComputerId,
+      loading: true,
+      computer: prev.computerId === requestedComputerId ? prev.computer : null,
+      error: null,
+    }))
     try {
       const value = await client.computer.get({ id: requestedComputerId })
       if (currentComputerId.current !== requestedComputerId) return null
-      setComputer(value)
+      setCentral({
+        computerId: requestedComputerId,
+        loading: false,
+        computer: value,
+        error: null,
+      })
       return value
     } catch (error) {
       if (currentComputerId.current !== requestedComputerId) return null
       if (isSdkError(error) && error.code === 'ComputerNotFound') {
-        setComputer(null)
-        setCentralError('电脑不存在')
+        setCentral({
+          computerId: requestedComputerId,
+          loading: false,
+          computer: null,
+          error: '电脑不存在',
+        })
       } else {
-        setCentralError(errorMessage(error, '中心信息不可用'))
+        // 非确认性失败：仅保留本机旧数据，绝不能带着别的电脑的实体继续渲染
+        setCentral((prev) => ({
+          computerId: requestedComputerId,
+          loading: false,
+          computer: prev.computerId === requestedComputerId ? prev.computer : null,
+          error: errorMessage(error, '中心信息不可用'),
+        }))
       }
       return null
-    } finally {
-      if (currentComputerId.current === requestedComputerId) setCentralLoading(false)
     }
   }, [computerId])
 
@@ -216,20 +253,31 @@ export function useComputerDetailData(computerId: number | undefined) {
     [computerId, loadCentral],
   )
 
-  const remove = useCallback(async () => {
-    if (computerId === undefined) return
-    if (!window.confirm('删除这台电脑？中心删除会结束其未完成 Session。')) return
+  /** Server 确认删除提交后返回 true；页面据此跳回列表，失败留在详情页 */
+  const remove = useCallback(async (): Promise<boolean> => {
+    if (computerId === undefined) return false
+    const requestedComputerId = computerId
+    if (!window.confirm('删除这台电脑？中心删除会结束其未完成 Session。')) return false
     setMutationError(null)
     try {
-      await useComputerStore.getState().deleteComputer(computerId)
-      setDeletedCommitted(true)
-      setComputer((value) => (value ? { ...value, deletedAt: Date.now() } : value))
+      await useComputerStore.getState().deleteComputer(requestedComputerId)
+      setCentral((prev) =>
+        prev.computerId === requestedComputerId && prev.computer
+          ? { ...prev, computer: { ...prev.computer, deletedAt: Date.now() } }
+          : prev,
+      )
+      toast.success('删除已提交')
+      return true
     } catch (error) {
       setMutationError(errorMessage(error, '删除失败'))
       if (isSdkError(error) && (error.code === 'OutcomeUnknown' || error.code === 'Timeout')) {
         const actual = await loadCentral()
-        if (actual?.deletedAt !== null) setDeletedCommitted(true)
+        if (actual?.deletedAt !== null) {
+          toast.success('删除已提交')
+          return true
+        }
       }
+      return false
     }
   }, [computerId, loadCentral])
 
@@ -260,17 +308,16 @@ export function useComputerDetailData(computerId: number | undefined) {
 
   return {
     computerId,
-    computer,
-    centralLoading,
-    centralError,
+    computer: currentCentral.computer,
+    centralLoading: currentCentral.loading,
+    centralError: currentCentral.error,
     health,
     connectionStatus,
     runtimeInfos,
     runtimeLoading,
     runtimeError,
     daemonBuildTextValue: daemonBuildText(currentDaemonBuild),
-    deleted: computer !== null && computer.deletedAt !== null,
-    deletedCommitted,
+    deleted: currentCentral.computer !== null && currentCentral.computer.deletedAt !== null,
     mutationError,
     lastKnown: Boolean(health?.resource && (health.error || connectionStatus !== 'connected')),
     closingSessionId,

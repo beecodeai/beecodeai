@@ -8,7 +8,7 @@
 
 import { ChevronDown, Loader2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { useLocation, useParams } from 'react-router'
+import { useLocation, useNavigate, useParams } from 'react-router'
 import { PageFooter } from '@/components/page-footer'
 import { Button, FormField, Input } from '@/components/ui'
 import { cn } from '@/lib/utils'
@@ -34,6 +34,7 @@ export function ComputerDetail() {
 
 function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
   const location = useLocation()
+  const navigate = useNavigate()
   const [name, setName] = useState(data.computer.name)
   const [renaming, setRenaming] = useState(false)
   // 从创建页 replace 过来时默认展开安装指引
@@ -53,6 +54,12 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
     } finally {
       setRenaming(false)
     }
+  }
+
+  // 删除提交成功（含未知结果回读确认）后 replace 回列表，Back 不再进入已删除详情
+  async function removeAndReturnToList() {
+    const committed = await data.remove()
+    if (committed) navigate('/computers', { replace: true })
   }
 
   const status = listRowStatusText(data.computer, data.health, Date.now())
@@ -117,7 +124,7 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
             variant="outline"
             size="lg"
             className="w-full text-destructive"
-            onClick={() => void data.remove()}
+            onClick={() => void removeAndReturnToList()}
           >
             删除电脑
           </Button>
