@@ -144,9 +144,7 @@ export async function ensureRepoCached(
   // 检测 remote URL 是否变更
   const currentRemoteUrl = await getCurrentRemoteUrl(repoId, cachePath)
   if (currentRemoteUrl && currentRemoteUrl !== gitUrl) {
-    console.log(
-      `[git-cache] Remote URL changed (${currentRemoteUrl} → ${gitUrl}), rebuilding cache ${cachePath}`,
-    )
+    console.log(`[git-cache] Repo ${repoId} remote changed; rebuilding cache`)
     await rebuildCache(repoId, cachePath, gitUrl, branch)
     return { cachePath }
   }
@@ -155,20 +153,15 @@ export async function ensureRepoCached(
   let currentBranch: string
   try {
     currentBranch = await getCurrentBranch(repoId, cachePath)
-  } catch (err) {
+  } catch {
     // detached HEAD 或其他异常，记录原因后重建
-    console.error(
-      `[git-cache] Failed to read branch of cache ${cachePath}:`,
-      err instanceof Error ? err.message : String(err),
-    )
+    console.error(`[git-cache] Repo ${repoId} cache branch unavailable; rebuilding cache`)
     await rebuildCache(repoId, cachePath, gitUrl, branch)
     return { cachePath }
   }
 
   if (currentBranch !== branch) {
-    console.log(
-      `[git-cache] Branch changed (${currentBranch} → ${branch}), rebuilding cache ${cachePath}`,
-    )
+    console.log(`[git-cache] Repo ${repoId} branch changed; rebuilding cache`)
     await rebuildCache(repoId, cachePath, gitUrl, branch)
     return { cachePath }
   }
@@ -178,7 +171,7 @@ export async function ensureRepoCached(
     await gitFetchAndReset(repoId, cachePath, branch)
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error)
-    console.error(`[git-cache] Cache update failed for ${cachePath}: ${msg}`)
+    console.error(`[git-cache] Repo ${repoId} cache update failed; using stale cache`)
     return { cachePath, warning: `Cache update failed, using stale cache: ${msg}` }
   }
 

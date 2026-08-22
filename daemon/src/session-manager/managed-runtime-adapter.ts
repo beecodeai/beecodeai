@@ -99,6 +99,7 @@ function toAgentContext(materialization: SessionMaterialization): AgentContext {
     },
     taskId: context.task.id,
     agentMemory: context.agentMemory,
+    repoPreparationWarning: materialization.repoPreparationWarning,
   }
 }
 

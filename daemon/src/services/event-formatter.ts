@@ -98,15 +98,18 @@ export function cdata(s: string): string {
  */
 function buildAttachmentPathsNode(
   content: string,
-  attachmentPaths?: Readonly<Record<string, string>>,
+  attachmentPaths?: Readonly<Record<string, AttachmentDelivery>>,
 ): string {
   const relpaths = extractAttachmentRelpaths(content)
   if (relpaths.length === 0) return ''
   const lines = relpaths.map((rp) => {
     const ref = `attachment://${rp}`
-    const absolutePath = attachmentPaths?.[ref]
-    if (!absolutePath) throw new Error(`Missing materialized attachment path for ${ref}`)
-    return `${ref} → ${absolutePath}`
+    const delivery = attachmentPaths?.[ref]
+    if (!delivery) throw new Error(`Missing materialized attachment path for ${ref}`)
+    if (typeof delivery === 'string') return `${ref} → ${delivery}`
+    if (delivery.path) return `${ref} → ${delivery.path}`
+    if (delivery.error) return `${ref} → 不可用：${delivery.error}`
+    throw new Error(`Missing materialized attachment result for ${ref}`)
   })
   return `\n<attachment-paths>\n${lines.join('\n')}\n</attachment-paths>`
 }
@@ -166,7 +169,7 @@ export function formatTaskEvent(
   event: TaskEvent,
   selfAgentId: number,
   isSoleAgent = false,
-  attachmentPaths?: Readonly<Record<string, string>>,
+  attachmentPaths?: Readonly<Record<string, AttachmentDelivery>>,
 ): string {
   const time = formatTime(event.createdAt)
   const author = formatAuthor(event, selfAgentId)
@@ -265,7 +268,7 @@ export function formatBatch(
   events: TaskEvent[],
   selfAgentId: number,
   isSoleAgent = false,
-  attachmentPaths?: Readonly<Record<string, string>>,
+  attachmentPaths?: Readonly<Record<string, AttachmentDelivery>>,
   deliveryContext?: EventDeliveryContext,
 ): string {
   return events
@@ -277,3 +280,4 @@ export function formatBatch(
     })
     .join('\n\n')
 }
+export type AttachmentDelivery = string | { path?: string; error?: string }

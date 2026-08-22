@@ -17,10 +17,13 @@ export interface EventCatchUpLaneOptions<Event extends CatchUpEvent> {
   admitBatch(events: Event[], isCurrent: () => boolean, openingHighWaterMark: number): Promise<void>
   initialAdmittedEventIds?: Iterable<number>
   sleep?(delayMs: number): Promise<void>
+  now?(): number
   onError?(error: unknown): void
   onPage?(page: CatchUpPage<Event>): void
-  retryDelayMs?: number
+  retryWindowMs?: number
 }
+
+const RETRY_DELAYS_MS = [100, 1_000, 5_000, 15_000, 30_000] as const
 
 function safeNonNegativeInteger(value: number, label: string): void {
   if (!Number.isSafeInteger(value) || value < 0)
@@ -39,10 +42,12 @@ export class EventCatchUpLane<Event extends CatchUpEvent> {
     openingHighWaterMark: number,
   ) => Promise<void>
   private readonly sleep: (delayMs: number) => Promise<void>
+  private readonly now: () => number
   private readonly onError: (error: unknown) => void
   private readonly onPage: (page: CatchUpPage<Event>) => void
-  private readonly retryDelayMs: number
+  private readonly retryWindowMs: number
   private readonly admittedIds: Set<number>
+  private readonly closeController = new AbortController()
   private openingHighWaterMark: number | null = null
   private running: Promise<void> | null = null
   private dirty = false
@@ -58,9 +63,10 @@ export class EventCatchUpLane<Event extends CatchUpEvent> {
     this.admittedIds = new Set(options.initialAdmittedEventIds)
     this.sleep =
       options.sleep ?? ((delayMs) => new Promise((resolve) => setTimeout(resolve, delayMs)))
+    this.now = options.now ?? Date.now
     this.onError = options.onError ?? (() => undefined)
     this.onPage = options.onPage ?? (() => undefined)
-    this.retryDelayMs = options.retryDelayMs ?? 250
+    this.retryWindowMs = options.retryWindowMs ?? 5 * 60_000
   }
 
   get maxUncommittedEventId(): number {
@@ -100,6 +106,7 @@ export class EventCatchUpLane<Event extends CatchUpEvent> {
   close(): void {
     this.closed = true
     this.dirty = false
+    this.closeController.abort()
   }
 
   waitForIdle(): Promise<void> {
@@ -109,16 +116,41 @@ export class EventCatchUpLane<Event extends CatchUpEvent> {
   private async run(): Promise<void> {
     while (!this.closed && this.dirty) {
       this.dirty = false
+      await this.runRetryWindow()
+    }
+  }
+
+  private async runRetryWindow(): Promise<void> {
+    const startedAt = this.now()
+    let retryIndex = 0
+    while (!this.closed) {
       try {
         await this.catchUpRound()
         this.lastError = null
+        return
       } catch (error) {
         this.lastError = error
         this.onError(error)
-        this.dirty = true
-        await this.sleep(this.retryDelayMs)
+        const delay = RETRY_DELAYS_MS[Math.min(retryIndex, RETRY_DELAYS_MS.length - 1)]
+        if (this.now() - startedAt + delay >= this.retryWindowMs) return
+        retryIndex += 1
+        if (!(await this.waitForRetry(delay))) return
       }
     }
+  }
+
+  private async waitForRetry(delayMs: number): Promise<boolean> {
+    if (this.closed) return false
+    const signal = this.closeController.signal
+    return new Promise<boolean>((resolve, reject) => {
+      const onClose = () => finish(false)
+      const finish = (result: boolean) => {
+        signal.removeEventListener('abort', onClose)
+        resolve(result)
+      }
+      signal.addEventListener('abort', onClose, { once: true })
+      void this.sleep(delayMs).then(() => finish(true), reject)
+    })
   }
 
   private async catchUpRound(): Promise<void> {

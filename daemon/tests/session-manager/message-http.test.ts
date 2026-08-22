@@ -293,7 +293,7 @@ describe('daemon session messages HTTP', () => {
     expect(result.status).toBe(404)
     expect(result.body).toEqual({
       code: 'SessionNotFound',
-      message: 'missing',
+      message: 'Server request rejected: SessionNotFound',
     })
     expect(requests).toEqual([{ sessionId: 335153 }])
   })

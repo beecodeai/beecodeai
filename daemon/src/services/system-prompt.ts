@@ -26,6 +26,7 @@ export interface AgentContext {
   }
   taskId: number
   agentMemory?: string
+  repoPreparationWarning?: string
 }
 
 /**
@@ -38,6 +39,9 @@ export function buildSystemPrompt(context: AgentContext): string {
   const { agent, repo } = context
   const descPart = agent.description ? `，${agent.description}` : ''
   const repoDescLine = repo.description ? `- **描述**: ${repo.description}` : ''
+  const repoWarningLine = context.repoPreparationWarning
+    ? `- **准备状态**: ${context.repoPreparationWarning}`
+    : ''
 
   // 根据 repo 类型构建代码库信息
   let repoSection: string
@@ -61,6 +65,7 @@ ${repoDescLine}`
 ${repoDescLine}
 ${subdirLine}`
   }
+  if (repoWarningLine) repoSection = `${repoSection}\n${repoWarningLine}`
 
   return `## 核心约束
 

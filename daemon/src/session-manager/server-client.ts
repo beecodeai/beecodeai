@@ -280,11 +280,21 @@ const errorSchema = z
 const JSON_CONTENT_TYPE = /^application\/json(?:\s*;|$)/i
 const SERVER_ERROR_CODES = new Set<string>(Object.values(ErrorCode))
 
-function throwServerRejection(error: z.infer<typeof errorSchema>): never {
-  if (SERVER_ERROR_CODES.has(error.code)) {
-    throw new RpcError(error.code as ErrorCodeValue, error.message, error.data)
+export class ServerRequestError extends Error {
+  constructor(
+    public readonly code: string,
+    public readonly status: number,
+  ) {
+    super(`Server request rejected: ${code}`)
+    this.name = 'ServerRequestError'
   }
-  throw new Error(`Server request rejected: ${error.code}`)
+}
+
+function throwServerRejection(error: z.infer<typeof errorSchema>, status: number): never {
+  if (SERVER_ERROR_CODES.has(error.code)) {
+    throw new RpcError(error.code as ErrorCodeValue, `Server request rejected: ${error.code}`)
+  }
+  throw new ServerRequestError(error.code, status)
 }
 
 export type ExecutionContext = z.infer<typeof executionContextSchema>
@@ -400,7 +410,7 @@ export class SessionServerClient {
         ? errorSchema.safeParse(raw)
         : { success: false as const }
       if (!parsed.success) throw new Error('Malformed Server error')
-      throwServerRejection(parsed.data)
+      throwServerRejection(parsed.data, response.status)
     }
 
     const bytes = Buffer.from(await response.arrayBuffer())
@@ -512,7 +522,7 @@ export class SessionServerClient {
         ? errorSchema.safeParse(raw)
         : { success: false as const }
       if (!parsed.success) throw new Error('Malformed Server error')
-      throwServerRejection(parsed.data)
+      throwServerRejection(parsed.data, response.status)
     }
     if (!JSON_CONTENT_TYPE.test(contentType) || raw === undefined)
       throw new Error('Malformed Server success response')

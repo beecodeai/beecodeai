@@ -19,6 +19,7 @@ export interface ReferencedRepoPromptMetadata {
 export interface EventDeliveryContext {
   credentials: ReadonlyMap<number, string>
   referencedRepos: ReadonlyMap<number, string>
+  repoCredentials?: ReadonlyMap<number, readonly number[]>
 }
 
 export function formatMentionedDeliveryContext(
@@ -26,11 +27,18 @@ export function formatMentionedDeliveryContext(
   context?: EventDeliveryContext,
 ): string {
   if (!context) return ''
+  const credentialIds = new Set(extractMentionedCredentialIds(content))
+  const repoIds = extractMentionedRepoIds(content)
+  for (const repoId of repoIds) {
+    for (const credentialId of context.repoCredentials?.get(repoId) ?? []) {
+      credentialIds.add(credentialId)
+    }
+  }
   return [
-    ...extractMentionedCredentialIds(content)
+    ...[...credentialIds]
       .map((credentialId) => context.credentials.get(credentialId))
       .filter((node): node is string => Boolean(node)),
-    ...extractMentionedRepoIds(content)
+    ...repoIds
       .map((repoId) => context.referencedRepos.get(repoId))
       .filter((node): node is string => Boolean(node)),
   ].join('\n')
@@ -84,6 +92,10 @@ export function formatCredentialContext(input: {
   ]
     .filter(Boolean)
     .join('\n')
+}
+
+export function formatCredentialError(credentialId: number, error: string): string {
+  return `<credential id="${credentialId}">\n<error>${cdata(error)}</error>\n</credential>`
 }
 
 export function formatReferencedRepoContext(input: {

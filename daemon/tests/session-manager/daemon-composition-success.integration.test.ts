@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -47,6 +47,43 @@ async function post(port: number, method: string, body: object) {
 }
 
 describe('successful production Daemon Session composition', () => {
+  it('keeps existing managed workdir content when the main repository configuration is invalid', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'daemon-session-workdir-fallback-'))
+    dirs.push(dir)
+    vi.stubEnv('BEECODEAI_ENV', 'test')
+    vi.stubEnv('BEECODEAI_DIR', join(dir, 'data'))
+    const { taskWorkdir } = await import('../../src/services/task-paths')
+    const managedRoot = taskWorkdir(1013, 603396)
+    await mkdir(managedRoot, { recursive: true })
+    const existingFile = join(managedRoot, 'uncommitted.txt')
+    await writeFile(existingFile, 'keep me')
+    const { prepareExecutionWorkdir } = await import(
+      '../../src/session-manager/session-composition'
+    )
+
+    const result = await prepareExecutionWorkdir(
+      {
+        agent: { id: 603396 },
+        task: { id: 1013 },
+        repo: {
+          id: 323794,
+          repoType: 'git',
+          gitUrl: null,
+          branch: null,
+          allowInitScript: false,
+          workdirCacheJson: null,
+        },
+      } as never,
+      async () => managedRoot,
+    )
+
+    expect(result).toEqual({
+      path: managedRoot,
+      warning: '代码库配置无效，当前工作目录可能是已有旧内容或空白目录。',
+    })
+    expect(await readFile(existingFile, 'utf8')).toBe('keep me')
+  })
+
   it('walks register, context/materialize, attachment catch-up, Runtime, Message HTTP/SSE, and terminal Task cleanup', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'daemon-session-success-'))
     dirs.push(dir)
@@ -99,7 +136,7 @@ describe('successful production Daemon Session composition', () => {
         workflowStage: 'developing',
         privilegedMode: false,
         credentialIds: [514511],
-        referencedRepoIds: [],
+        referencedRepoIds: [932288],
         autoFollowUpEnabled: false,
         autoFollowUpLastActivityAt: null,
       },
@@ -120,7 +157,25 @@ describe('successful production Daemon Session composition', () => {
         createdAt: 1,
         updatedAt: 2,
       },
-      referencedRepos: [],
+      referencedRepos: [
+        {
+          id: 932288,
+          name: 'Referenced local repository',
+          repoType: 'local_path' as const,
+          computerId: 859458,
+          gitUrl: null,
+          branch: null,
+          localPath: dir,
+          description: 'Dynamic referenced repository',
+          subdirectory: null,
+          allowInitScript: false,
+          initSh: null,
+          workdirCacheJson: null,
+          credentialIds: [] as number[],
+          createdAt: 1,
+          updatedAt: 2,
+        },
+      ],
       agentMemory: '',
       memories: [],
     }
@@ -156,14 +211,23 @@ describe('successful production Daemon Session composition', () => {
                     envText: 'TOKEN=CREDENTIAL_CANARY',
                     files: [],
                   }
-                : {
-                    credentialId: 649512,
-                    name: 'Dynamic credential',
-                    instructions: 'Use the materialized environment file.',
-                    envKeys: ['DYNAMIC_TOKEN'],
-                    envText: 'DYNAMIC_TOKEN=DYNAMIC_SECRET',
-                    files: [],
-                  },
+                : (JSON.parse(raw) as { credentialId: number }).credentialId === 649512
+                  ? {
+                      credentialId: 649512,
+                      name: 'Dynamic credential',
+                      instructions: 'Use the materialized environment file.',
+                      envKeys: ['DYNAMIC_TOKEN'],
+                      envText: 'DYNAMIC_TOKEN=DYNAMIC_SECRET',
+                      files: [],
+                    }
+                  : {
+                      credentialId: 649513,
+                      name: 'Referenced repository credential',
+                      instructions: 'Use for the referenced repository.',
+                      envKeys: ['REPO_TOKEN'],
+                      envText: 'REPO_TOKEN=REPO_SECRET',
+                      files: [],
+                    },
             ),
           )
         if (request.url === '/api/daemon/provider/materialize')
@@ -203,7 +267,7 @@ describe('successful production Daemon Session composition', () => {
                           createdAt: 2,
                           type: 'comment',
                           content:
-                            '[credential](mention://credential/649512) [repo](mention://repo/932288)',
+                            '请继续处理 [credential](mention://credential/649512) [missing](mention://credential/649599) [repo](mention://repo/932288)',
                         },
                       ],
                       readThroughEventId: 2,
@@ -357,24 +421,7 @@ describe('successful production Daemon Session composition', () => {
       expect(acceptedPrompts[0]).toContain(materializedPath)
       expect(await readFile(materializedPath)).toEqual(attachmentBytes)
       context.task.credentialIds.push(649512)
-      context.task.referencedRepoIds.push(932288)
-      context.referencedRepos.push({
-        id: 932288,
-        name: 'Referenced local repository',
-        repoType: 'local_path',
-        computerId: 859458,
-        gitUrl: null,
-        branch: null,
-        localPath: dir,
-        description: 'Dynamic referenced repository',
-        subdirectory: null,
-        allowInitScript: false,
-        initSh: null,
-        workdirCacheJson: null,
-        credentialIds: [],
-        createdAt: 1,
-        updatedAt: 2,
-      })
+      context.referencedRepos[0].credentialIds.push(649513)
       dynamicMentionReady = true
       expect(
         await post(daemonPort, 'daemon.session.eventsAvailable', { sessionId: 335153 }),
@@ -387,7 +434,15 @@ describe('successful production Daemon Session composition', () => {
       )
       expect(dynamicPrompt).toContain(`<referenced-repo id="932288">`)
       expect(dynamicPrompt).toContain(`<path>${dir}</path>`)
+      expect(dynamicPrompt).toContain(
+        '<credential id="649513" name="Referenced repository credential">',
+      )
+      expect(dynamicPrompt).toContain('请继续处理')
+      expect(dynamicPrompt).toContain(
+        '<credential id="649599">\n<error><![CDATA[不存在，可能已被移除]]></error>',
+      )
       expect(dynamicPrompt).not.toContain('DYNAMIC_SECRET')
+      expect(dynamicPrompt).not.toContain('REPO_SECRET')
       const checkpoint = (await import('../../src/db/session-checkpoints')).getSessionCheckpoint(
         (await import('../../src/db/database')).getDatabase(),
         335153,
