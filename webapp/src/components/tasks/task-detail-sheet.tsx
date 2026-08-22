@@ -21,6 +21,7 @@ import { formatTaskReference } from '@/lib/display-labels'
 import { describeRrule } from '@/lib/rrule-utils'
 import type { TaskConfig, TaskEvent } from '@/lib/schemas/task-events'
 import { cn } from '@/lib/utils'
+import { useAgentStore } from '@/services/agent-store'
 import { formatDateTime } from '@/utils/time-format'
 
 interface TaskDetailSheetProps {
@@ -45,6 +46,7 @@ export function TaskDetailSheet({
   onAutoFollowUpChange,
 }: TaskDetailSheetProps) {
   const navigate = useNavigate()
+  const agents = useAgentStore((state) => state.agents)
   const isClosed = task.status === 'closed'
   const [changeRepoDialogOpen, setChangeRepoDialogOpen] = useState(false)
   const [pendingMoving, setPendingMoving] = useState(false)
@@ -235,7 +237,14 @@ export function TaskDetailSheet({
                 {task.recurringAgentIds.length > 0 && (
                   <div className="flex justify-between">
                     <span className="text-slate-500">默认执行</span>
-                    <span>{task.recurringAgentIds.join(', ')}</span>
+                    <span>
+                      {task.recurringAgentIds
+                        .map(
+                          (agentId) =>
+                            agents.find((agent) => agent.id === agentId)?.name ?? '已删除 Agent',
+                        )
+                        .join(', ')}
+                    </span>
                   </div>
                 )}
                 <div className="flex justify-between">

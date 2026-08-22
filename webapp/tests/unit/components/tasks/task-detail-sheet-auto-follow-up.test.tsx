@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TaskDetailSheet } from '@/components/tasks/task-detail-sheet'
 import type { TaskConfig } from '@/lib/schemas/task-events'
+import { useAgentStore } from '@/services/agent-store'
 
 function task(overrides: Partial<TaskConfig> = {}): TaskConfig {
   return {
@@ -53,6 +54,8 @@ function renderSheet(taskConfig: TaskConfig, onAutoFollowUpChange = vi.fn()) {
 }
 
 describe('TaskDetailSheet auto follow-up', () => {
+  afterEach(() => useAgentStore.setState({ agents: [], loading: false, error: null }))
+
   it('shows the fixed interval and lets Boss toggle the switch', async () => {
     const onChange = renderSheet(task())
 
@@ -67,5 +70,34 @@ describe('TaskDetailSheet auto follow-up', () => {
     renderSheet(task({ autoFollowUpEnabled: true, workflowStage: 'done' }))
 
     expect(screen.getByText('已暂停：任务已完成')).toBeInTheDocument()
+  })
+
+  it('shows the Agent name for a recurring Task default executor', () => {
+    useAgentStore.setState({
+      agents: [
+        {
+          id: 7,
+          computerId: 1,
+          name: '执行 Agent',
+          providerId: null,
+          builtinModel: '',
+          description: '',
+          runtimeType: 'claude',
+          order: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    })
+
+    renderSheet(task({ isRecurring: true, recurringAgentIds: [7] }))
+
+    expect(screen.getByText('执行 Agent')).toBeInTheDocument()
+  })
+
+  it('shows the deleted Agent label for a missing recurring default executor', () => {
+    renderSheet(task({ isRecurring: true, recurringAgentIds: [7] }))
+
+    expect(screen.getByText('已删除 Agent')).toBeInTheDocument()
   })
 })
