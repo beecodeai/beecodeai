@@ -105,7 +105,6 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
           />
         </div>
 
-        <h2 className="px-4 pt-3 pb-1 text-sm font-medium text-muted-foreground">运行环境</h2>
         <RuntimeSection
           runtimeInfos={data.runtimeInfos ?? []}
           loading={Boolean(data.runtimeLoading)}
