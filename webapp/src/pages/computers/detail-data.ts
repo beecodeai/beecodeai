@@ -272,7 +272,9 @@ export function useComputerDetailData(computerId: number | undefined) {
       setMutationError(errorMessage(error, '删除失败'))
       if (isSdkError(error) && (error.code === 'OutcomeUnknown' || error.code === 'Timeout')) {
         const actual = await loadCentral()
-        if (actual?.deletedAt !== null) {
+        // 必须拿到"已删除"的中心事实证明才允许 committed；回读无结果
+        // （null）或实体未删除都留在详情页，不能把无法确认当成成功
+        if (actual !== null && actual.deletedAt !== null) {
           toast.success('删除已提交')
           return true
         }

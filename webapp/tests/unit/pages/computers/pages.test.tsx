@@ -163,6 +163,36 @@ describe('Computer pages', () => {
     await screen.findByText('Computers list destination')
   })
 
+  it.each([
+    {
+      name: 'fails to re-read',
+      thirdRead: () => Promise.reject(new Error('re-read failed')),
+      expectedError: /操作结果未知/,
+    },
+    {
+      name: 're-reads a computer that is not deleted',
+      thirdRead: () => Promise.resolve({ ...computer }),
+      expectedError: /操作结果未知/,
+    },
+  ])(
+    'stays on the detail page without a committed toast when the unknown-outcome re-read $name',
+    async ({ thirdRead, expectedError }) => {
+      vi.spyOn(window, 'confirm').mockReturnValue(true)
+      api.delete.mockRejectedValueOnce(new SdkError('outcome unknown', 0, 'OutcomeUnknown'))
+      api.get.mockResolvedValueOnce(computer) // 首次加载：正常电脑
+      api.get.mockResolvedValueOnce(computer) // store 层未知结果回读：未删除
+      api.get.mockImplementationOnce(thirdRead) // 数据层确认回读：无事实证明
+      renderAt('/computers/1')
+      await screen.findByText('运行正常')
+      fireEvent.click(screen.getByRole('button', { name: '删除电脑' }))
+      // 回读拿不到"已删除"的中心事实证明时，必须留在详情页并保留可读错误
+      expect(await screen.findByText(expectedError)).toBeInTheDocument()
+      expect(screen.getByText('设置')).toBeInTheDocument()
+      expect(screen.queryByText('Computers list destination')).not.toBeInTheDocument()
+      expect(screen.queryByText('删除已提交')).not.toBeInTheDocument()
+    },
+  )
+
   it('does not keep the previous computer when the route switches to another id and the second read fails', async () => {
     api.get.mockImplementation(async ({ id }: { id: number }) => {
       if (id === 1) return computer
