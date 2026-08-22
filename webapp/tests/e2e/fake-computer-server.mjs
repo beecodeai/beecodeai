@@ -12,6 +12,8 @@ let computers = acceptance
       {
         id: 901,
         name: 'BPR 5 验收电脑',
+        reachability: 'online',
+        lastSeenAt: 1,
         deletedAt: null,
         createdAt: 1,
         updatedAt: 1,
@@ -214,10 +216,20 @@ const server = http
     if (req.url === '/__test/ownership') {
       ownership = true
       computers = [
-        { id: 1, name: 'Alpha', deletedAt: null, createdAt: 1, updatedAt: 1 },
+        {
+          id: 1,
+          name: 'Alpha',
+          reachability: 'online',
+          lastSeenAt: 1,
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
         {
           id: 2,
           name: 'Beta Offline',
+          reachability: 'offline',
+          lastSeenAt: 1,
           deletedAt: null,
           createdAt: 1,
           updatedAt: 1,
@@ -225,6 +237,8 @@ const server = http
         {
           id: 3,
           name: 'Retired',
+          reachability: 'offline',
+          lastSeenAt: 1,
           deletedAt: 2,
           createdAt: 1,
           updatedAt: 2,
@@ -237,8 +251,24 @@ const server = http
     if (req.url === '/__test/task-session') {
       taskSession = true
       computers = [
-        { id: 1, name: 'Alpha', deletedAt: null, createdAt: 1, updatedAt: 1 },
-        { id: 2, name: 'Beta', deletedAt: null, createdAt: 1, updatedAt: 1 },
+        {
+          id: 1,
+          name: 'Alpha',
+          reachability: 'online',
+          lastSeenAt: 1,
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        {
+          id: 2,
+          name: 'Beta',
+          reachability: 'online',
+          lastSeenAt: 1,
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
       ]
       agents = [
         {
@@ -444,6 +474,8 @@ const server = http
       computer = {
         id: 1,
         name: params.name,
+        reachability: 'online',
+        lastSeenAt: 1,
         deletedAt: null,
         createdAt: 1,
         updatedAt: 1,

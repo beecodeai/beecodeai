@@ -42,9 +42,9 @@ test('Task agent sheet mentions non-members without exposing membership mutation
   await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')))
   await page.getByRole('button', { name: '智能体' }).click()
 
-  await expect(page.getByRole('button', { name: '添加 12' })).toHaveCount(0)
-  await page.getByRole('button', { name: '引用 12' }).click()
-  await expect(page.getByText('@#12', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '添加 Agent B' })).toHaveCount(0)
+  await page.getByRole('button', { name: '引用 Agent B' }).click()
+  await expect(page.getByText('@Agent B', { exact: true })).toBeVisible()
 
   const requests = (await (
     await page.request.get(`${serverUrl}/__test/requests`)
