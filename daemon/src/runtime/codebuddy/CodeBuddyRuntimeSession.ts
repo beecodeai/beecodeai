@@ -16,7 +16,7 @@
  *   后代在创建时自然继承该 scope，无需读取私有 PID 或逐轮 attach。
  */
 
-import type { Options, Query, UserMessage } from '@tencent-ai/agent-sdk'
+import type { Message, Options, Query, UserMessage } from '@tencent-ai/agent-sdk'
 import { query as sdkQuery } from '@tencent-ai/agent-sdk'
 import { InputInbox } from '../shared/input-inbox'
 import { TurnOrientedSession } from '../shared/turn-oriented-session'
@@ -162,7 +162,20 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
     const inbox = this.inbox
     // CodeBuddy CLI 在流式输出过程中会增量重发同一 assistant message
     //（message.id 不变，content 逐步补全）。去重：同一 turn 内同 id 只保留最后一次。
-    let lastAssistantMsgId: string | null = null
+    let pendingAssistant: Message | null = null
+    const emitNormalized = (message: Message): void => {
+      const sdk = convertCodeBuddyMessage(message)
+      if (sdk) {
+        this.pushOutput({ raw: message, normalized: [sdk], rawContentType: 'sdk_message' })
+      } else {
+        this.pushOutput({ raw: message, normalized: [], rawContentType: 'durable_event' })
+      }
+    }
+    const flushPendingAssistant = (): void => {
+      if (!pendingAssistant) return
+      emitNormalized(pendingAssistant)
+      pendingAssistant = null
+    }
     try {
       for await (const msg of query) {
         const m = msg as { type: string; subtype?: string; message?: { id?: string } }
@@ -180,13 +193,23 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
         if (m.type === 'assistant') {
           const msgId = m.message?.id
           if (msgId) {
-            if (lastAssistantMsgId === msgId) {
-              this.pushOutput({ raw: msg, normalized: [], rawContentType: 'delta_chunk' })
-              continue
+            const pendingId = (pendingAssistant as unknown as { message?: { id?: string } } | null)
+              ?.message?.id
+            if (pendingAssistant && pendingId === msgId) {
+              this.pushOutput({
+                raw: pendingAssistant,
+                normalized: [],
+                rawContentType: 'delta_chunk',
+              })
+            } else {
+              flushPendingAssistant()
             }
-            lastAssistantMsgId = msgId
+            pendingAssistant = msg
+            continue
           }
         }
+
+        flushPendingAssistant()
 
         const sdk = convertCodeBuddyMessage(msg)
         if (sdk) {
@@ -208,6 +231,7 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
           this.markTurnEnded()
         }
       }
+      flushPendingAssistant()
     } catch (err) {
       if (this._interrupted) {
         // 用户 interrupt 触发 CLI 产出 error result（SDK 抛 ExecutionError，不 yield 该 result）
