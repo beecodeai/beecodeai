@@ -75,9 +75,22 @@ export async function runBootstrap(
   return launch(options, sourceEvidence)
 }
 
+export async function runProductionAcceptanceCli(
+  args,
+  {
+    run = runBootstrap,
+    flushStderr = () => new Promise((resolve) => process.stderr.write('', resolve)),
+    exit = (code) => process.exit(code),
+  } = {},
+) {
+  const exitCode = await run(args)
+  await flushStderr()
+  exit(exitCode)
+}
+
 if (
   process.argv[1] &&
   fileURLToPath(import.meta.url) === fileURLToPath(pathToFileURL(process.argv[1]))
 ) {
-  process.exitCode = await runBootstrap(process.argv.slice(2))
+  await runProductionAcceptanceCli(process.argv.slice(2))
 }

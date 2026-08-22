@@ -425,6 +425,7 @@ export class SessionManager {
       closed = true
       buffer?.removeListener(listener)
       buffer?.removeErrorListener(onBufferError)
+      buffer?.removeCompletionListener(onBufferCompleted)
       reader.close()
       releaseMessageUser()
       for (const waiter of waiters.splice(0)) waiter.reject(error)
@@ -434,14 +435,16 @@ export class SessionManager {
       closed = true
       buffer?.removeListener(listener)
       buffer?.removeErrorListener(onBufferError)
+      buffer?.removeCompletionListener(onBufferCompleted)
       reader.close()
       releaseMessageUser()
       for (const waiter of waiters.splice(0)) waiter.resolve({ done: true, value: undefined })
     }
-
+    const onBufferCompleted = () => close()
     if (buffer && !buffer.completed) {
       buffer.addListener(listener)
       buffer.addErrorListener(onBufferError)
+      buffer.addCompletionListener(onBufferCompleted)
     }
     try {
       const replay = reader.listAfter(params.afterSeq, reader.maxSeq())
