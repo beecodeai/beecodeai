@@ -154,6 +154,7 @@ export const SystemEventCard = memo(function SystemEventCard({
         <div className="w-full mt-1">
           <CommentCard
             comment={contentAsComment}
+            agentName={event.authorId === null ? undefined : getAgentName(event.authorId)}
             currentTaskId={currentTaskId}
             onMentionClick={onMentionClick}
             onPullRequestClick={onPullRequestClick}

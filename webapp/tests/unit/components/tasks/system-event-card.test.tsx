@@ -174,6 +174,28 @@ describe('SystemEventCard', () => {
     expect(screen.queryByRole('button', { name: /验收|退回/ })).not.toBeInTheDocument()
   })
 
+  it('shows the resolved Agent name above workflow comment content', () => {
+    render(
+      <MemoryRouter>
+        <SystemEventCard
+          event={{
+            ...baseEvent,
+            authorId: 7,
+            authorType: 'agent',
+            type: 'workflow_action',
+            workflowAction: 'request-review',
+            oldStage: 'developing',
+            newStage: 'reviewing',
+            content: '请审查本次改动',
+          }}
+          getAgentName={() => '代码审查 Agent'}
+        />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText('代码审查 Agent')).toBeInTheDocument()
+  })
+
   it.each([
     [{ action: 'assign_agent' as const, agentId: 'alpha' }, '分配了 Agent: alpha'],
     [
