@@ -27,11 +27,13 @@ function errorCode(error: unknown): string | undefined {
 export function errorMessage(error: unknown, fallback: string): string {
   const code = errorCode(error)
   if (code === 'ComputerOffline') return '电脑离线'
-  if (code === 'RuntimeUnavailable') return 'Runtime 信息当前不可用'
+  if (code === 'RuntimeUnavailable') return '编程工具信息当前不可用'
   if (code === 'OutcomeUnknown' || code === 'Timeout') {
-    return '操作结果未知，已重新读取中心事实，请确认后再操作'
+    return '操作结果未知，已重新检查电脑状态，请确认后再操作'
   }
-  return error instanceof Error ? error.message : fallback
+  // 原始错误可能含内部术语或英文原文，不上主界面；经 console.error 进诊断日志保留事实
+  console.error('[computer-detail] operation failed:', error)
+  return fallback
 }
 
 type DaemonBuild =
@@ -154,7 +156,7 @@ export function useComputerDetailData(computerId: number | undefined) {
           computerId: requestedComputerId,
           loading: false,
           computer: prev.computerId === requestedComputerId ? prev.computer : null,
-          error: errorMessage(error, '中心信息不可用'),
+          error: errorMessage(error, '电脑信息暂时不可用'),
         }))
       }
       return null

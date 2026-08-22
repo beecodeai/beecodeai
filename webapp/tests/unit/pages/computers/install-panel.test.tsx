@@ -7,6 +7,7 @@
 
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { SdkError } from '@/lib/sdk/errors'
 
 const { copy, installCommand } = vi.hoisted(() => ({
   copy: vi.fn(),
@@ -66,14 +67,24 @@ describe('InstallPanel', () => {
     expect(copy).toHaveBeenCalledWith('7')
   })
 
-  it('keeps the failure visible and recovers after retry', async () => {
-    installCommand.mockRejectedValueOnce(new Error('电脑离线'))
+  it('shows a Chinese fallback instead of the raw error and recovers after retry', async () => {
+    installCommand.mockRejectedValueOnce(new Error('ENOENT: command not found'))
     render(<InstallPanel computerId={7} />)
 
-    expect(await screen.findByText('电脑离线')).toBeInTheDocument()
+    // 原始英文错误不上界面，只有上下文中文兜底
+    expect(await screen.findByText('获取安装命令失败，请稍后重试')).toBeInTheDocument()
+    expect(screen.queryByText(/ENOENT/)).not.toBeInTheDocument()
 
     installCommand.mockResolvedValue(result)
     fireEvent.click(screen.getByRole('button', { name: '重试' }))
     expect(await screen.findByText(result.posixCommand)).toBeInTheDocument()
+  })
+
+  it('maps the offline error to a plain-language message', async () => {
+    installCommand.mockRejectedValue(new SdkError('Computer is offline', 503, 'ComputerOffline'))
+    render(<InstallPanel computerId={7} />)
+
+    expect(await screen.findByText('电脑离线，无法获取安装命令')).toBeInTheDocument()
+    expect(screen.queryByText(/Computer is offline/)).not.toBeInTheDocument()
   })
 })

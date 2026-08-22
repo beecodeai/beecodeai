@@ -138,7 +138,10 @@ describe('Computer pages', () => {
     renderAt('/computers/1')
     await screen.findByText('运行正常')
     fireEvent.click(screen.getByRole('button', { name: '删除电脑' }))
-    expect(await screen.findByText('delete failed')).toBeInTheDocument()
+    // 未知异常只显示上下文中文兜底，原始英文错误不上主界面
+    expect(await screen.findByText('删除失败')).toBeInTheDocument()
+    expect(screen.queryByText(/delete failed/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/中心信息|中心事实|Runtime/)).not.toBeInTheDocument()
     // 失败必须留在详情页，不能跳走也不能出现已删除结论
     expect(screen.getByText('设置')).toBeInTheDocument()
     expect(screen.queryByText('Computers list destination')).not.toBeInTheDocument()
@@ -203,8 +206,11 @@ describe('Computer pages', () => {
     expect(screen.getByDisplayValue('Workstation')).toBeInTheDocument()
 
     navigateRef?.('/computers/2')
-    // 第二台读取失败：第一台的一切（名称/设置/安装/删除）必须立即消失，只显示第二台的错误
-    expect(await screen.findByText('central read failed')).toBeInTheDocument()
+    // 第二台读取失败：第一台的一切（名称/设置/安装/删除）必须立即消失，
+    // 只显示第二台的中文人话错误，内部口径与英文原文不得上主界面
+    expect(await screen.findByText('电脑信息暂时不可用')).toBeInTheDocument()
+    expect(screen.queryByText(/central read failed/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/中心信息|中心事实|Runtime/)).not.toBeInTheDocument()
     expect(screen.queryByDisplayValue('Workstation')).not.toBeInTheDocument()
     expect(screen.queryByText('设置')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '删除电脑' })).not.toBeInTheDocument()
@@ -230,7 +236,7 @@ describe('Computer pages', () => {
     })
     // 切换瞬间：旧电脑必须立即消失并进入加载态，不得等第二台读取完成
     expect(screen.queryByDisplayValue('Workstation')).not.toBeInTheDocument()
-    expect(screen.getByText('正在读取中心信息…')).toBeInTheDocument()
+    expect(screen.getByText('正在读取电脑信息…')).toBeInTheDocument()
     resolveSecond(second)
     expect(await screen.findByDisplayValue('Laptop')).toBeInTheDocument()
     expect(screen.queryByDisplayValue('Workstation')).not.toBeInTheDocument()

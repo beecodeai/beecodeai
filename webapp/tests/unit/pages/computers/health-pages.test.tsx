@@ -288,7 +288,10 @@ describe('Computer health pages', () => {
     fireEvent.click(screen.getByText('Second computer'))
     // 第一台的 Daemon build 与管理内容立即消失，不得带着旧身份渲染
     expect(screen.queryByText('20260816051456-6a335a4155d9')).not.toBeInTheDocument()
-    expect(await screen.findByText('center unavailable')).toBeInTheDocument()
+    // 中心读取失败只显示中文人话错误，内部口径与英文原文不上主界面
+    expect(await screen.findByText('电脑信息暂时不可用')).toBeInTheDocument()
+    expect(screen.queryByText(/center unavailable/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/中心信息|中心事实|Runtime/)).not.toBeInTheDocument()
     expect(screen.queryByText('Workstation')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '删除电脑' })).not.toBeInTheDocument()
     // 第二台中心读取失败，不触发其 Daemon status 查询

@@ -82,7 +82,8 @@ describe('runtime info store', () => {
 
     let state = useRuntimeInfoStore.getState()
     expect(state.itemsByComputerId.alpha).toEqual([alphaRuntime])
-    expect(state.errorByComputerId.beta).toBe('Computer offline')
+    // 未知异常不上界面原文，统一为中文兜底
+    expect(state.errorByComputerId.beta).toBe('暂时无法获取编程工具信息')
 
     runtimeInfo.mockResolvedValue({ items: [betaRuntime] })
     await useRuntimeInfoStore.getState().fetchRuntimeInfos('beta', { force: true })
@@ -96,7 +97,17 @@ describe('runtime info store', () => {
     await useRuntimeInfoStore.getState().fetchRuntimeInfos('beta', { force: true })
     state = useRuntimeInfoStore.getState()
     expect(state.itemsByComputerId.beta).toBeUndefined()
-    expect(state.errorByComputerId.beta).toBe('Computer offline again')
+    expect(state.errorByComputerId.beta).toBe('暂时无法获取编程工具信息')
+  })
+
+  it('maps unknown errors to a plain-language fallback instead of the raw message', async () => {
+    runtimeInfo.mockRejectedValue(new Error('ENOENT: no such file or directory'))
+
+    await useRuntimeInfoStore.getState().fetchRuntimeInfos('alpha')
+
+    const state = useRuntimeInfoStore.getState()
+    expect(state.errorByComputerId.alpha).toBe('暂时无法获取编程工具信息')
+    expect(state.errorByComputerId.alpha).not.toMatch(/ENOENT/)
   })
 })
 

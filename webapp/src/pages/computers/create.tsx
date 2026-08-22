@@ -6,6 +6,7 @@ import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button, FormField, Input } from '@/components/ui'
+import { isSdkError } from '@/lib/sdk'
 import { useComputerStore } from '@/services/computer-store'
 
 export interface ComputerCreateState {
@@ -31,7 +32,13 @@ export function ComputerCreate() {
         state: { justCreated: true } satisfies ComputerCreateState,
       })
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : '创建失败')
+      // 原始错误可能含英文/内部术语，不上界面；经 console.error 进诊断日志保留事实
+      console.error('[computer-create] create failed:', error)
+      toast.error(
+        isSdkError(error) && error.code === 'ObjectAlreadyExists'
+          ? '已存在同名的电脑，换一个显示名称再试'
+          : '创建失败，请稍后再试',
+      )
     } finally {
       setSaving(false)
     }

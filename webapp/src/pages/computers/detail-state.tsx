@@ -36,7 +36,7 @@ export function ComputerPageGate({
     return (
       <PageLayout>
         <PageHeader title={title ?? '电脑'} backButton={backTarget} />
-        <p className="p-4 text-sm text-muted-foreground">正在读取中心信息…</p>
+        <p className="p-4 text-sm text-muted-foreground">正在读取电脑信息…</p>
       </PageLayout>
     )
   }

@@ -61,12 +61,12 @@ export const useRuntimeInfoStore = create<RuntimeInfoState>()((set, get) => ({
         }))
       } catch (error) {
         if (requestGeneration !== connectionGeneration) return
+        // 原始错误可能含英文/内部术语，不上界面；经 console.error 进诊断日志保留事实
+        console.error('[runtime-info] fetch failed:', error)
         const message =
           isSdkError(error) && error.code === 'ComputerOffline'
             ? '电脑离线，暂时无法查看编程工具'
-            : error instanceof Error
-              ? error.message
-              : '暂时无法获取编程工具信息'
+            : '暂时无法获取编程工具信息'
         set((state) => {
           const itemsByComputerId = { ...state.itemsByComputerId }
           delete itemsByComputerId[computerId]
